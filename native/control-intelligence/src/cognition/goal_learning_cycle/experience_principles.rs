@@ -1,0 +1,238 @@
+//! Induction over independently observed relational structure, not vocabulary
+//! or previous outputs. Structural roles permit renamed source schemas, but
+//! ambiguous mappings and held-out contradictions are explicit.
+use super::*;
+#[derive(Clone)]
+struct Table { source:String,pin:String,scope:Value,path:String,rows:Vec<BTreeMap<String,Value>>,roles:BTreeMap<String,String>, mappings:BTreeMap<(String,String),Vec<(String,String)>> }
+fn kind(v:&Value)->String{match v{Value::Null=>"null".into(),Value::Bool(_)=>"bool".into(),Value::Number(_)=>"number".into(),Value::String(_)=>"string".into(),Value::Array(a)=>{
+ let kinds=a.iter().map(kind).collect::<BTreeSet<_>>();format!("array:{kinds:?}")},Value::Object(o)=>{let mut children=o.values().map(kind).collect::<Vec<_>>();children.sort();format!("object:{children:?}")}}}
+fn leaves(v:&Value,path:&str,context:&str,fields:&mut BTreeMap<String,(String,Value)>,depth:usize){if depth>8{return;}
+ if let Value::Object(o)=v{for(k,x)in o{let parent=kind(v);let path=format!("{path}/{}",k.replace('~',"~0").replace('/',"~1"));leaves(x,&path,&format!("{context}/{parent}"),fields,depth+1);}}
+ else if !v.is_null(){fields.insert(path.into(),(format!("{context}/{}",kind(v)),v.clone()));}}
+fn find(v:&Value,path:&str,source:&Value,out:&mut Vec<Table>,depth:usize){if depth>8||out.len()>=32{return;}
+ if let Some(rows)=v.as_array(){
+ // A nested member collection remains an original observation at its exact
+ // pointer; do not combine separate parent records into an invented table.
+ for (i,row) in rows.iter().enumerate().take(128){if out.len()>=32{break;}if row.is_object()||row.is_array(){find(row,&format!("{path}/{i}"),source,out,depth+1);}}
+ if out.len()>=32{return;}if (3..=128).contains(&rows.len())&&rows.iter().all(Value::is_object){
+  let mut records=Vec::new();let mut roles=BTreeMap::new();
+  for row in rows{let mut fields=BTreeMap::new();leaves(row,"","",&mut fields,0);
+   if fields.len()>32||fields.is_empty(){return;}
+   let shape=fields.iter().map(|(p,(r,_))|(p.clone(),r.clone())).collect::<BTreeMap<_,_>>();
+   if records.is_empty(){roles=shape;}else if shape!=roles{return;}
+   records.push(fields.into_iter().map(|(p,(_,v))|(p,v)).collect());}
+  let mut table=Table{source:source["sourceId"].as_str().unwrap_or("").into(),pin:source["sourceSha256"].as_str().unwrap_or("").into(),scope:source["sourceScopeDigest"].clone(),path:path.into(),rows:records,roles,mappings:BTreeMap::new()};
+  let topology=role_topology(&table);let profiles=table.roles.keys().map(|p|(p.clone(),profile(&table,p))).collect::<BTreeMap<_,_>>();
+  for a in table.roles.keys(){for b in table.roles.keys(){if a!=b{let key=(signature(&table,&profiles,&topology,a,b),signature(&table,&profiles,&topology,b,a));table.mappings.entry(key).or_default().push((a.clone(),b.clone()));}}}
+  out.push(table);
+ }}else if let Some(o)=v.as_object(){for(k,x)in o{find(x,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),source,out,depth+1);}}
+}
+fn tables(q:&Value,ids:&BTreeSet<String>,c:&AtomicBool)->R<Vec<Table>>{let mut out=Vec::new();for row in q["sourceObservations"].as_array().into_iter().flatten(){stop(c)?;if !row["sourceId"].as_str().is_some_and(|id|ids.contains(id)){continue;}
+ let raw=st(row,"sourceJson")?;if sha(raw)!=row["sourceSha256"].as_str().unwrap_or("")||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: principle source identity changed".into());}
+ let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: relational observation source")?;
+ if let Some(paths)=row.get("selectedPointers"){for p in paths.as_array().ok_or("E_SCOPE: relational selected pointers")?{let p=p.as_str().ok_or("E_SCOPE: relational pointer")?;find(doc.pointer(p).ok_or("E_SCOPE: relational observation pointer not available")?,p,row,&mut out,0);}}
+ else{find(&doc,"",row,&mut out,0);}}
+ Ok(out)}
+#[derive(Clone,Ord,PartialOrd,Eq,PartialEq)]
+struct Rule {a:String,b:String,op:&'static str}
+const OPS:[&str;9]=["identity","strict-order","implication","membership","same-cardinality","functional-determination","varying-within-group","ordered-change-cooccurrence","next-observed-change-correspondence"];
+fn relation(op:&str,a:&Value,b:&Value)->Option<bool>{match op{
+ "identity" if kind(a)==kind(b)=>Some(a==b),
+ "strict-order"=>Some(a.as_f64()?<b.as_f64()?),
+ "implication"=>Some(!a.as_bool()?||b.as_bool()?),
+ "membership"=>Some(b.as_array()?.contains(a)),
+ "same-cardinality"=>Some(a.as_array()?.len()==b.as_array()?.len()),_=>None}}
+fn profile(t:&Table,p:&str)->String{
+ let values=t.rows.iter().map(|r|&r[p]).collect::<Vec<_>>();
+ let counts=values.iter().fold(BTreeMap::<String,usize>::new(),|mut m,v|{*m.entry(v.to_string()).or_default()+=1;m});
+ let repetition=if counts.len()==1{"constant"}else if counts.len()==values.len(){"unique"}else if counts.values().all(|n|*n>1){"all-repeated"}else{"mixed-repetition"};
+ let equal_adjacent=values.windows(2).filter(|w|w[0]==w[1]).count();
+ let sequence=if equal_adjacent+1==values.len(){"unchanging"}else if equal_adjacent==0{"always-changing"}else{"intermittent-change"};
+ // Sequence stability describes observed order only, not inferred time.
+ format!("{repetition}/{sequence}")
+}
+/// Relation topology to other fields supplies a value-free fingerprint. Never
+/// include the other endpoint of the proposed relation; heldout outcomes must
+/// not participate in choosing the mapping for the relation under evaluation.
+fn role_topology(t:&Table)->BTreeMap<(String,String),Vec<String>>{
+ let mut topology=BTreeMap::new();for p in t.roles.keys(){for other in t.roles.keys().filter(|x|*x!=p){
+  let mut edges=Vec::new();for op in &OPS[..5]{for (tag,a,b) in [("out",p.as_str(),other.as_str()),("in",other.as_str(),p.as_str())]{
+   if let Some(results)=t.rows.iter().map(|r|relation(op,&r[a],&r[b])).collect::<Option<Vec<_>>>(){
+    let n=results.iter().filter(|v|**v).count();if n==results.len(){edges.push(format!("{tag}:{op}:all"));}else if n==0{edges.push(format!("{tag}:{op}:none"));}else{edges.push(format!("{tag}:{op}:mixed"));}
+   }
+  }}edges.sort();topology.insert((p.clone(),other.clone()),edges);
+ }}topology}
+fn signature(t:&Table,profiles:&BTreeMap<String,String>,topology:&BTreeMap<(String,String),Vec<String>>,p:&str,exclude:&str)->String{
+ let mut neighbors=Vec::new();for other in t.roles.keys().filter(|x|x.as_str()!=p&&x.as_str()!=exclude){let edges=&topology[&(p.to_owned(),other.clone())];neighbors.push(format!("{}:{}:{edges:?}",t.roles[other],profiles[other]));}
+ neighbors.sort();format!("{}:{}:{neighbors:?}",t.roles[p],profiles[p])
+}
+fn pairs(t:&Table,r:&Rule)->Vec<(String,String)>{t.mappings.get(&(r.a.clone(),r.b.clone())).cloned().unwrap_or_default()}
+fn pair_evidence(t:&Table,r:&Rule,a:&str,b:&str)->Option<Value>{
+ let varying=|p:&str|t.rows.iter().map(|row|row[p].to_string()).collect::<BTreeSet<_>>().len()>1;
+ let outcomes=if matches!(r.op,"ordered-change-cooccurrence"|"next-observed-change-correspondence"){
+  let first=t.rows.windows(2).map(|w|w[0][a]!=w[1][a]).collect::<Vec<_>>();let second=t.rows.windows(2).map(|w|w[0][b]!=w[1][b]).collect::<Vec<_>>();
+  let (left,right)=if r.op=="ordered-change-cooccurrence"{(&first[..],&second[..])}else{(&first[..first.len()-1],&second[1..])};
+  // Demand both observed change and observed persistence, not a pattern
+  // satisfied solely because all values differ at every observation.
+  if left.len()<4||!left.contains(&true)||!left.contains(&false)||!right.contains(&true)||!right.contains(&false){return None;}
+  left.iter().zip(right).map(|(x,y)|x==y).collect::<Vec<_>>()
+ }else if matches!(r.op,"functional-determination"|"varying-within-group"){
+  let mut groups=BTreeMap::<String,Vec<String>>::new();for row in &t.rows{groups.entry(row[a].to_string()).or_default().push(row[b].to_string());}
+  // Repeated independent observations of each key are needed. Uniqueness alone
+  // never establishes stability, and constant attributes are not evidence.
+  if groups.len()<2||groups.values().filter(|v|v.len()>=2).count()<2||!varying(b){return None;}
+  groups.values().filter(|v|v.len()>=2).map(|v|{let stable=v.iter().all(|x|x==&v[0]);if r.op=="functional-determination"{stable}else{!stable}}).collect::<Vec<_>>()
+ }else{t.rows.iter().map(|row|relation(r.op,&row[a],&row[b])).collect::<Option<Vec<_>>>()?};
+ let positive=outcomes.iter().filter(|x|**x).count();
+ Some(json!({"sourceId":t.source,"sourceSha256":t.pin,"sourceScopeDigest":t.scope,"recordCollection":t.path,"firstRolePath":a,"secondRolePath":b,"cases":outcomes.len(),"satisfied":positive,"contradicted":outcomes.len()-positive,"varyingRoles":varying(a)&&varying(b),"firstRoleObservationProfile":profile(t,a),"secondRoleObservationProfile":profile(t,b),"observationOrderOnly":matches!(r.op,"ordered-change-cooccurrence"|"next-observed-change-correspondence"),"temporalCausalityEstablished":false}))
+}
+fn evaluate(t:&Table,r:&Rule)->Option<Value>{let maps=pairs(t,r);if maps.is_empty(){return None;}
+ if maps.len()!=1{return Some(json!({"sourceId":t.source,"sourceSha256":t.pin,"sourceScopeDigest":t.scope,"recordCollection":t.path,"mappingAmbiguous":true,"competingRoleMappings":maps}));}
+ let (a,b)=&maps[0];pair_evidence(t,r,a,b)
+}
+fn hypotheses(t:&Table)->BTreeSet<Rule>{let mut out=BTreeSet::new();for ((sa,sb),maps) in &t.mappings{if maps.len()!=1{continue;}let (a,b)=&maps[0];
+ for op in OPS{if matches!(op,"identity"|"same-cardinality"|"ordered-change-cooccurrence")&&sa>sb{continue;}let r=Rule{a:sa.clone(),b:sb.clone(),op};if pair_evidence(t,&r,a,b).is_some_and(|e|e["contradicted"]==0&&e["varyingRoles"]==true){out.insert(r);}}
+ }out}
+/// A conditioned relationship separates recurring context from an observed
+/// variation and its associated outcome. It does not confuse observational
+/// dependence with causality: no intervention flag is inferred from data.
+#[derive(Clone,Ord,PartialOrd,Eq,PartialEq)]
+struct Conditional {context:String,contrast:String,outcome:String}
+fn conditional_maps(t:&Table)->BTreeMap<Conditional,Vec<(String,String,String)>>{
+ let mut result=BTreeMap::<Conditional,Vec<(String,String,String)>>::new();
+ // Enumerating every possible three-way mapping has a cubic bound.
+ if t.roles.len()>12{return result;}
+ let profiles=t.roles.keys().map(|p|(p.clone(),profile(t,p))).collect::<BTreeMap<_,_>>();let topology=role_topology(t);
+ let sig=|p:&String,a:&String,b:&String|{
+  let mut neighbors=Vec::new();for other in t.roles.keys().filter(|x|*x!=p&&*x!=a&&*x!=b){let e=&topology[&(p.clone(),other.clone())];neighbors.push(format!("{}:{}:{e:?}",t.roles[other],profiles[other]));}
+  neighbors.sort();format!("{}:{}:{neighbors:?}",t.roles[p],profiles[p])
+ };
+ for a in t.roles.keys(){for b in t.roles.keys(){for z in t.roles.keys(){if a==b||a==z||b==z{continue;}
+  let rule=Conditional{context:sig(a,b,z),contrast:sig(b,a,z),outcome:sig(z,a,b)};
+  result.entry(rule).or_default().push((a.clone(),b.clone(),z.clone()));
+ }}}result
+}
+fn conditional_evidence(t:&Table,roles:&(String,String,String))->Option<Value>{
+ let(a,b,z)=roles;let mut groups=BTreeMap::<String,BTreeMap<String,Vec<String>>>::new();
+ for row in &t.rows{groups.entry(row[a].to_string()).or_default().entry(row[b].to_string()).or_default().push(row[z].to_string());}
+ // A contrast needs repeated observations in each condition; permit several
+ // conditions but every condition must be represented more than once.
+ let mut supported=0usize;let mut contradicted=0usize;let mut unobserved=0usize;
+ for conditions in groups.values(){if conditions.len()<2||conditions.values().any(|v|v.len()<2){unobserved+=1;continue;}
+  let stable=conditions.values().all(|v|v.iter().all(|x|x==&v[0]));
+  let distinct=conditions.values().map(|v|&v[0]).collect::<BTreeSet<_>>().len();
+  if stable&&distinct==conditions.len(){supported+=1;}else{contradicted+=1;}
+ }
+ if supported+contradicted<2{return None;}
+ Some(json!({"sourceId":t.source,"sourceSha256":t.pin,"sourceScopeDigest":t.scope,"recordCollection":t.path,"contextRolePath":a,"contrastRolePath":b,"outcomeRolePath":z,"supportedIndependentContextGroups":supported,"contradictedContextGroups":contradicted,"insufficientlyRepeatedContexts":unobserved,"allObservedContextGroupsSupported":contradicted==0&&unobserved==0,"interventionCausalityEstablished":false}))
+}
+fn conditional_reports(fit:&[Table],fresh:&[Table],c:&AtomicBool)->R<Vec<Value>>{
+ let fm=fit.iter().map(conditional_maps).collect::<Vec<_>>();let em=fresh.iter().map(conditional_maps).collect::<Vec<_>>();let mut candidates=BTreeSet::new();
+ for(m,t)in fm.iter().zip(fit){stop(c)?;for(rule,mappings)in m{if mappings.len()==1&&conditional_evidence(t,&mappings[0]).is_some_and(|e|e["allObservedContextGroupsSupported"]==true){candidates.insert(rule.clone());}}}
+ let mut reports=Vec::new();for rule in candidates{stop(c)?;let mut train=Vec::new();let mut reject=false;
+  for(m,t)in fm.iter().zip(fit){if let Some(maps)=m.get(&rule){if maps.len()!=1{reject=true;break;}if let Some(e)=conditional_evidence(t,&maps[0]){if e["allObservedContextGroupsSupported"]!=true{reject=true;break;}train.push(e);}}}
+  let pins=train.iter().filter_map(|e|e["sourceSha256"].as_str()).collect::<BTreeSet<_>>();if reject||pins.len()<2{continue;}
+  let mut observations=Vec::new();let mut ambiguous=false;for(m,t)in em.iter().zip(fresh){if pins.contains(t.pin.as_str()){continue;}if let Some(maps)=m.get(&rule){if maps.len()!=1{ambiguous=true;observations.push(json!({"sourceId":t.source,"sourceSha256":t.pin,"sourceScopeDigest":t.scope,"competingRoleMappings":maps,"mappingAmbiguous":true}));}else if let Some(e)=conditional_evidence(t,&maps[0]){observations.push(e);}}}
+  let passed=!ambiguous&&!observations.is_empty()&&observations.iter().all(|e|e["allObservedContextGroupsSupported"]==true);
+  reports.push(json!({"relation":"conditioned-contrast-outcome-stability","contextStructuralRole":rule.context,"contrastStructuralRole":rule.contrast,"outcomeStructuralRole":rule.outcome,"fitEvidence":train,"freshActualEvidence":observations,"freshActualEvaluationPassed":passed,"interventionCausalityEstablished":false,"state":if passed{"source-disjoint-observed-invariant"}else if ambiguous||observations.is_empty(){"fresh-structural-correspondence-unresolved"}else{"fresh-outcome-rejected"},"historicalValuesReused":false}));
+  if reports.len()>=256{break;}
+ }Ok(reports)
+}
+/// Discover source-local graph correspondence from actual references. A key
+/// candidate is a unique varying scalar column, whereas a reference candidate
+/// may consist of scalar or array-valued foreign identities. No field name or
+/// historical identifier survives as a learned role.
+#[derive(Clone,Ord,PartialOrd,Eq,PartialEq)]
+struct GraphRule {from:String,to:String,relation:&'static str}
+#[derive(Clone)]
+struct GraphMapping {from_table:usize,to_table:usize,from_role:String,to_role:String}
+fn scalar_type(v:&Value)->Option<&'static str>{if v.is_string(){Some("string")}else if v.is_number(){Some("number")}else{None}}
+fn graph_role(t:&Table,p:&str)->Option<(String,&'static str,bool)>{let first=&t.rows.first()?[p];let(ty,array)=if let Some(a)=first.as_array(){(scalar_type(a.first()?)?,true)}else{(scalar_type(first)?,false)};
+ if !t.rows.iter().all(|r|if array{r[p].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|x|scalar_type(x)==Some(ty)))}else{scalar_type(&r[p])==Some(ty)}){return None;}
+ // Leaf type, cardinality pattern and scalar/collection form survive nesting
+ // changes and renamed schemas. Richer local topology is evidence, not a
+ // vocabulary-dependent hard requirement for graph-role transfer.
+ Some((format!("{ty}/{}:{}",if array{"array"}else{"scalar"},profile(t,p)),ty,array))}
+fn graph_mappings(tables:&[Table])->BTreeMap<GraphRule,Vec<GraphMapping>>{
+ let mut out=BTreeMap::<GraphRule,Vec<GraphMapping>>::new();for(i,a)in tables.iter().enumerate(){for(j,b)in tables.iter().enumerate(){if i==j||a.source!=b.source||a.pin!=b.pin||a.path==b.path{continue;}
+ for x in a.roles.keys(){let Some((xr,xt,xa))=graph_role(a,x)else{continue;};for y in b.roles.keys(){let Some((yr,yt,ya))=graph_role(b,y)else{continue;};if xt!=yt||ya||b.rows.iter().map(|r|r[y].to_string()).collect::<BTreeSet<_>>().len()!=b.rows.len(){continue;}
+  for relation in ["reference-resolution","reversible-correspondence"]{if relation=="reversible-correspondence"&&xa{continue;}
+   let rule=GraphRule{from:xr.clone(),to:yr.clone(),relation};out.entry(rule).or_default().push(GraphMapping{from_table:i,to_table:j,from_role:x.clone(),to_role:y.clone()});}
+ }}
+ }}out}
+fn graph_evidence(tables:&[Table],m:&GraphMapping,r:&GraphRule)->Value{let a=&tables[m.from_table];let b=&tables[m.to_table];let x=&m.from_role;let y=&m.to_role;
+ let target=b.rows.iter().map(|row|row[y].to_string()).collect::<BTreeSet<_>>();let mut seen=BTreeSet::new();let mut count=0usize;let mut missing=0usize;
+ for row in &a.rows{let references=row[x].as_array().map(|v|v.iter().collect::<Vec<_>>()).unwrap_or_else(||vec![&row[x]]);for value in references{let id=value.to_string();count+=1;if !target.contains(&id){missing+=1;}seen.insert(id);}}
+ let reverse=missing==0&&count==seen.len()&&seen==target;
+ let supported=seen.len()>=2&&missing==0&&if r.relation=="reversible-correspondence"{reverse}else{true};
+ json!({"sourceId":a.source,"sourceSha256":a.pin,"sourceScopeDigest":a.scope,"fromCollectionPointer":a.path,"fromRolePointer":x,"toCollectionPointer":b.path,"toRolePointer":y,"referenceCount":count,"distinctObservedReferences":seen.len(),"unresolvedReferenceCount":missing,"unreferencedTargets":target.difference(&seen).count(),"reversibleMappingEstablished":reverse,"relationObserved":supported,"historicalIdentityValuesRetained":false})}
+fn graph_reports(fit:&[Table],fresh:&[Table],c:&AtomicBool)->R<Vec<Value>>{
+ let fm=graph_mappings(fit);let em=graph_mappings(fresh);let mut out=Vec::new();for(rule,mappings)in &fm{stop(c)?;
+  // Fit may disambiguate by actual relation observations. Fresh role mapping
+  // never selects by outcome: retain and report all ambiguous alternatives.
+  let mut by_source=BTreeMap::<String,Vec<&GraphMapping>>::new();for m in mappings{by_source.entry(fit[m.from_table].pin.clone()).or_default().push(m);}
+  let mut train=Vec::new();for choices in by_source.values(){let supported=choices.iter().map(|m|graph_evidence(fit,m,rule)).filter(|e|e["relationObserved"]==true).collect::<Vec<_>>();if supported.len()==1{train.push(supported[0].clone());}}
+  let roots=train.iter().filter_map(|x|x["sourceSha256"].as_str()).collect::<BTreeSet<_>>();if roots.len()<2{continue;}
+  let mut eval_by_root=BTreeMap::<String,Vec<&GraphMapping>>::new();for m in em.get(rule).into_iter().flatten(){let t=&fresh[m.from_table];if !roots.contains(t.pin.as_str()){eval_by_root.entry(t.pin.clone()).or_default().push(m);}}
+  let mut evidence=Vec::new();let mut ambiguous=false;for choices in eval_by_root.values(){if choices.len()==1{evidence.push(graph_evidence(fresh,choices[0],rule));}else{ambiguous=true;let options=choices.iter().map(|m|json!({"fromCollectionPointer":fresh[m.from_table].path,"fromRolePointer":m.from_role,"toCollectionPointer":fresh[m.to_table].path,"toRolePointer":m.to_role})).collect::<Vec<_>>();evidence.push(json!({"sourceSha256":fresh[choices[0].from_table].pin,"sourceId":fresh[choices[0].from_table].source,"sourceScopeDigest":fresh[choices[0].from_table].scope,"competingRoleMappings":options,"mappingAmbiguous":true}));}}
+  let passed=!ambiguous&&!evidence.is_empty()&&evidence.iter().all(|e|e["relationObserved"]==true);
+  out.push(json!({"relation":rule.relation,"referenceStructuralRole":rule.from,"referentStructuralRole":rule.to,"fitEvidence":train,"freshActualEvidence":evidence,"freshActualEvaluationPassed":passed,"state":if passed{"source-disjoint-graph-correspondence"}else if ambiguous||evidence.is_empty(){"fresh-structural-correspondence-unresolved"}else{"fresh-outcome-rejected"},"historicalValuesReused":false}));if out.len()>=256{break;}
+ }Ok(out)
+}
+pub(in crate::cognition) fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeSet<String>,c:&AtomicBool)->R<Value>{
+ if fit.len()<2||heldout.is_empty()||!fit.is_disjoint(heldout){return Ok(json!({"state":"independent-principle-examples-needed"}));}
+ let fit_tables=tables(q,fit,c)?;let evaluation=tables(q,heldout,c)?;
+ let mut candidates=BTreeSet::new();for t in &fit_tables{stop(c)?;candidates.extend(hypotheses(t));if candidates.len()>1024{return Err("E_RESOURCE: relational principle candidate extent".into());}}
+ let mut reports=Vec::new();for rule in candidates{stop(c)?;
+  let train=fit_tables.iter().filter_map(|t|evaluate(t,&rule)).collect::<Vec<_>>();
+  let roots=train.iter().filter_map(|r|r["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
+  if roots.len()<2||train.iter().any(|e|e["contradicted"]!=0||e["varyingRoles"]!=true){continue;}
+  let fresh=evaluation.iter().filter(|t|!roots.contains(t.pin.as_str())).filter_map(|t|evaluate(t,&rule)).collect::<Vec<_>>();
+  let ambiguous=fresh.iter().any(|e|e["mappingAmbiguous"]==true);
+  let passed=!fresh.is_empty()&&!ambiguous&&fresh.iter().all(|e|e["contradicted"]==0&&e["varyingRoles"]==true);
+  reports.push(json!({"relation":rule.op,"firstStructuralRole":rule.a,"secondStructuralRole":rule.b,"fitEvidence":train,"freshActualEvidence":fresh,"state":if passed{"source-disjoint-observed-invariant"}else if fresh.is_empty()||ambiguous{"fresh-structural-correspondence-unresolved"}else{"fresh-outcome-rejected"},"freshActualEvaluationPassed":passed,"historicalValuesReused":false}));
+ }
+ let conditioned=conditional_reports(&fit_tables,&evaluation,c)?;
+ let graph=graph_reports(&fit_tables,&evaluation,c)?;
+ let body=json!({"schema":"asterion.control.source-relational-principle-evidence/1","principles":reports,"conditionedPrinciples":conditioned,"graphCorrespondencePrinciples":graph,"fitSourceIds":fit,"independentEvaluationSourceIds":heldout,"externalEffectsAuthorized":false,"activationAuthorized":false,"generalizationBeyondObservedCasesEstablished":false});
+ Ok(json!({"body":body,"digest":sha(&body.to_string())}))
+}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ fn source(id:&str,fields:(&str,&str),negative:bool)->Value{
+  let rows=(0..4).map(|i|{let a=format!("{id}-{i}");let b=if negative{format!("other-{i}")}else{a.clone()};let mut row=serde_json::Map::new();row.insert(fields.0.into(),json!(a));row.insert(fields.1.into(),json!([b]));Value::Object(row)}).collect::<Vec<_>>();
+  let raw=json!({"records":rows}).to_string();json!({"sourceId":id,"sourceJson":raw,"sourceSha256":sha(&raw),"originalSourceSelected":true,"externalEffectsAuthorized":false})
+ }
+ #[test]fn renamed_roles_retain_observed_membership(){let f=BTreeSet::from(["code".to_owned(),"document".to_owned()]);let h=BTreeSet::from(["vision".to_owned()]);let mut q=json!({"sourceObservations":[source("code",("member","container"),false),source("document",("word","phrase"),false),source("vision",("object","region"),false)]});let c=AtomicBool::new(false);
+ let result=study(&q,&f,&h,&c).unwrap();assert!(result["body"]["principles"].as_array().unwrap().iter().any(|r|r["relation"]=="membership"&&r["freshActualEvaluationPassed"]==true));
+ q["sourceObservations"][2]=source("vision",("object","region"),true);let result=study(&q,&f,&h,&c).unwrap();assert!(result["body"]["principles"].as_array().unwrap().iter().any(|r|r["relation"]=="membership"&&r["state"]=="fresh-outcome-rejected"));}
+ #[test]fn same_type_distinct_roles_are_mapped_by_observed_repetition(){
+  let create=|id:&str,keys:(&str,&str,&str)|{
+   let rows=(0..6).map(|i|{let mut r=serde_json::Map::new();r.insert(keys.0.into(),json!(format!("{id}-{i}")));r.insert(keys.1.into(),json!(format!("{id}-attribute-{}",i%2)));r.insert(keys.2.into(),json!([format!("{id}-{i}")]));Value::Object(r)}).collect::<Vec<_>>();
+   let raw=json!({"records":rows}).to_string();json!({"sourceId":id,"sourceJson":raw,"sourceSha256":sha(&raw),"originalSourceSelected":true,"externalEffectsAuthorized":false})};
+  let q=json!({"sourceObservations":[create("a",("id","color","group")),create("b",("symbol","attribute","container")),create("c",("object","texture","region"))]});
+  let f=BTreeSet::from(["a".to_owned(),"b".to_owned()]);let h=BTreeSet::from(["c".to_owned()]);let result=study(&q,&f,&h,&AtomicBool::new(false)).unwrap();
+  assert!(result["body"]["principles"].as_array().unwrap().iter().any(|r|r["relation"]=="membership"&&r["freshActualEvaluationPassed"]==true&&r["freshActualEvidence"][0]["firstRolePath"]=="/object"));
+ }
+
+ #[test]fn conditioned_contrasts_transfer_without_causal_claim(){
+  let create=|id:&str,keys:(&str,&str,&str),bad:bool|{
+   let mut rows=Vec::new();for context in 0..3{for contrast in [false,true]{for repeat in 0..2{let mut row=serde_json::Map::new();row.insert(keys.0.into(),json!(format!("{id}-{context}")));row.insert(keys.1.into(),json!(contrast));row.insert(keys.2.into(),json!(context*10+if contrast{1}else{0}+if bad&&repeat==1&&context==0{5}else{0}));rows.push(Value::Object(row));}}}
+   let raw=json!({"records":rows}).to_string();json!({"sourceId":id,"sourceJson":raw,"sourceSha256":sha(&raw),"originalSourceSelected":true,"externalEffectsAuthorized":false})};
+  let q=json!({"sourceObservations":[create("a",("state","mode","count"),false),create("b",("scene","switch","score"),false),create("c",("subject","condition","measure"),false)]});let f=BTreeSet::from(["a".to_owned(),"b".to_owned()]);let h=BTreeSet::from(["c".to_owned()]);let result=study(&q,&f,&h,&AtomicBool::new(false)).unwrap();
+  assert!(result["body"]["conditionedPrinciples"].as_array().unwrap().iter().any(|r|r["freshActualEvaluationPassed"]==true&&r["interventionCausalityEstablished"]==false));
+ }
+
+ #[test]fn nested_graph_reference_resolution_transfers_without_identifiers(){
+  let create=|id:&str,keys:(&str,&str,&str,&str),bad:bool|{
+   let nodes=(0..4).map(|i|json!({(keys.0):format!("{id}-{i}")})).collect::<Vec<_>>();
+   let edges=(0..4).map(|i|json!({(keys.1):[format!("{id}-{i}"),if bad&&i==0{"absent".into()}else{format!("{id}-{}",(i+1)%4)}]})).collect::<Vec<_>>();
+   let doc=json!({"outer":[{"nested":{(keys.2):nodes,(keys.3):edges}}]});let raw=doc.to_string();json!({"sourceId":id,"sourceJson":raw,"sourceSha256":sha(&raw),"originalSourceSelected":true,"externalEffectsAuthorized":false})};
+  let f=BTreeSet::from(["code".to_owned(),"document".to_owned()]);let h=BTreeSet::from(["vision".to_owned()]);let mut q=json!({"sourceObservations":[create("code",("id","dependencies","declarations","calls"),false),create("document",("ref","citations","paragraphs","mentions"),false),create("vision",("object","members","detections","regions"),false)]});let c=AtomicBool::new(false);
+  let result=study(&q,&f,&h,&c).unwrap();assert!(result["body"]["graphCorrespondencePrinciples"].as_array().unwrap().iter().any(|r|r["relation"]=="reference-resolution"&&r["freshActualEvaluationPassed"]==true));
+  q["sourceObservations"][2]=create("vision",("object","members","detections","regions"),true);let result=study(&q,&f,&h,&c).unwrap();assert!(result["body"]["graphCorrespondencePrinciples"].as_array().unwrap().iter().any(|r|r["state"]=="fresh-outcome-rejected"));
+ }
+
+}

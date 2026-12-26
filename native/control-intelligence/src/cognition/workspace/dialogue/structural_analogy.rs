@@ -15,6 +15,9 @@ fn source_edges(s:&Interaction)->Vec<Edge>{
  for f in eligible{
   let [a,b]=f.atom.arguments.as_slice()else{continue;};let(Some(a),Some(b))=(a.as_str(),b.as_str())else{continue;};
   if a==b||f.sources.is_empty()||actual.contains(&f.atom.opposite().key())||!seen.insert(f.atom.key()){continue;}
+  // Retained bases can be defeated by derived negative evidence too. A
+  // surface assertion alone is not an unambiguous observation for transfer.
+  if !s.knowledge.query(&f.atom,s.time).ok().is_some_and(|r|r["status"]=="supported"){continue;}
   out.push(Edge{a:a.into(),b:b.into(),predicate:f.atom.predicate.clone(),negative:f.atom.negative,id:f.id.clone(),sources:f.sources.iter().cloned().collect()});
  }out
 }
@@ -58,12 +61,13 @@ fn graph_roots(edges:&[Edge],m:&Mapping,source_side:bool)->BTreeSet<String>{m.ma
 fn observation(s:&Interaction,query:&Atom,entity:&str,fixed_slot:usize,edges:&[Edge],source:&str,m:&Mapping)->Vec<Value>{
  let mut out=vec![];
  for fact in s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==query.predicate&&f.atom.arguments.len()==2&&f.atom.arguments[fixed_slot].as_str()==Some(source)){
+  if !s.knowledge.query(&fact.atom,s.time).ok().is_some_and(|r|r["status"]=="supported"){continue;}
   let Some(value)=fact.atom.arguments[1-fixed_slot].as_str()else{continue;};let Some(mapped)=m.entities.get(value)else{continue;};
   let mut proposal=query.clone();proposal.arguments[fixed_slot]=json!(entity);proposal.arguments[1-fixed_slot]=json!(mapped);proposal.negative=fact.atom.negative;
   if proposal.validate(true).is_err(){continue;}
   let src=graph_roots(edges,m,true);let target=graph_roots(edges,m,false);let mut actual=src.clone();actual.extend(fact.sources.iter().cloned());
   if !actual.is_disjoint(&target)||fact.sources.is_empty(){continue;}
-  out.push(json!({"proposal":proposal,"sourceCaseAnchor":source,"sourceOutcomeWitness":{"fact":fact.id,"atom":fact.atom,"sources":fact.sources},"structuralMapping":receipt(edges,m),"sourceCaseEvidenceRoots":actual,"targetStructureEvidenceRoots":target,"outcomeExcludedFromMappingFormation":true,"stillNeedsIndependentTargetObservation":true}));
+  out.push(json!({"proposal":proposal,"sourceCaseAnchor":source,"sourceOutcomeWitness":{"fact":fact.id,"atom":fact.atom,"sources":fact.sources},"structuralMapping":receipt(edges,m),"sourceCaseEvidenceRoots":actual,"targetStructureEvidenceRoots":target,"outcomeExcludedFromMappingFormation":true,"stillNeedsIndependentTargetObservation":true,"outcomeWitnessCurrentlySupported":true}));
  }
  out
 }
@@ -79,8 +83,19 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  for source in cases{if remaining<128||cancel.load(Ordering::Acquire){break;}
   let bucket=source.bytes().fold(2166136261u32,|h,b|(h^b as u32).wrapping_mul(16777619))%3;
   let mappings=align(&edges,&source,entity,Some(&query.predicate),&mut remaining,cancel);
-  let mut outcomes=vec![];for m in &mappings{outcomes.extend(observation(s,query,entity,slot,&edges,&source,m));}
-  let proposals=outcomes.iter().map(|r|r["proposal"].to_string()).collect::<BTreeSet<_>>();if proposals.len()!=1{continue;}
+  // Every equally strong correspondence must license the same outcome.
+  // Ignoring a mapping with an unmapped outcome silently turns incomplete
+  // structure into agreement, especially across unfamiliar domains.
+  let mut outcomes=vec![];let mut consensus:Option<String>=None;let mut ambiguous=mappings.is_empty();
+  for m in &mappings{
+   let rows=observation(s,query,entity,slot,&edges,&source,m);
+   let proposals=rows.iter().map(|r|r["proposal"].to_string()).collect::<BTreeSet<_>>();
+   if proposals.len()!=1{ambiguous=true;break;}
+   let proposed=proposals.into_iter().next().unwrap();
+   if consensus.as_ref().is_some_and(|prior|prior!=&proposed){ambiguous=true;break;}
+   consensus=Some(proposed);outcomes.extend(rows);
+  }
+  if ambiguous{continue;}
   if let Some(row)=outcomes.into_iter().next(){if bucket==0{held.push(row);}else{fit.push(row);}}
  }
  let mut families=BTreeMap::<String,Vec<Value>>::new();for row in fit{families.entry(row["proposal"].to_string()).or_default().push(row);}

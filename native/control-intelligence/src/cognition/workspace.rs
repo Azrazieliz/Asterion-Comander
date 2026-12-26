@@ -998,6 +998,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&source_preview_current_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_tracking_semantic_association::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::document_spatial_answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_context_graph::recording_visual_text_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_recording_speech_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::joint_source_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::source_region_count_answer(s,grant,cancel)?{return Ok(());}

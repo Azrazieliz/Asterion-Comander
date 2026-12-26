@@ -32,6 +32,9 @@ final class ControlGoalLearningCycleWork {
                 if(!possible)throw new SecurityException("Original source is not an eligible independent assessment/fit observation for this role.");
                 String old=contentRoles.put(row.getString("sourceSha256"),role);
                 if(old!=null&&!old.equals(role))throw new SecurityException("Identical original source content crosses construction and assessment.");
+                JSONArray upstream=row.optJSONArray("originalIndependentWitnessSha256s");for(int k=0;upstream!=null&&k<upstream.length();k++){
+                    String witness=upstream.getString(k);String prior=contentRoles.put(witness,role);if(prior!=null&&!prior.equals(role))throw new SecurityException("The same original execution experience evidence crosses construction and assessment.");
+                }
             }
             result.put(role,new JSONArray(ordered));
         }

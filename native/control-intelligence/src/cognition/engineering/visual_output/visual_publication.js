@@ -63,16 +63,18 @@ const CVPublication=(()=>{
   const model=parse(q),variants=plans(model,changes),attempts=[];let best=null;
   const inspectCandidate=async(p,appliedCorrection={})=>{
    const built=build(model,p);stage.replaceChildren(...built.svgs);const report=inspect(model,p,built);
+   report.actualObjectiveGeometryEvidence=CVLayoutEvidence.evaluate(model.brief,built.svgs.map((svg,i)=>({id:i+1,elements:[...svg.querySelectorAll('[data-source-fragment] text[data-source-line-index]')].map(n=>{const b=n.getBBox(),id=n.closest('[data-source-block]').dataset.sourceBlock;return{bounds:[b.x,b.y,b.width,b.height],fontSize:Number(n.getAttribute('font-size')),role:model.rows.find(r=>r.id===id)?.kind==='heading'?'heading':'body'};})})));
    if(report.unresolvedIssues.length)return{p,built,report,paint:null,appliedCorrection};
    let paint=null;if(typeof CVPublicationPaint!=='undefined')try{paint=await CVPublicationPaint.measure(built.svgs);report.independentActualPaintedEvidence=paint.report;}catch(e){report.independentActualPaintedEvidence={state:'raster-inspection-unavailable',reason:String(e.message||e),actualHumanReadabilityOrProfessionalQualityEstablished:false};}
    return{p,built,report,paint,appliedCorrection};
   };
-  const record=(r,comparison=null,accepted=false)=>{attempts.push({variant:r.p.t.variant,columns:r.p.t.columns,actualMeasuredPageCount:r.report.pageCount,actualUnresolvedIssues:r.report.unresolvedIssues,actualSourceCopyCoverageEstablished:r.report.sourceCopyCoverageEstablished,actualPaintLoss:r.paint?.report.actualPaintProxyLoss??null,actualPaintComparison:comparison,actualRenderDerivedCorrection:r.appliedCorrection,accepted});};
+  const record=(r,comparison=null,accepted=false)=>{attempts.push({variant:r.p.t.variant,columns:r.p.t.columns,actualMeasuredPageCount:r.report.pageCount,actualUnresolvedIssues:r.report.unresolvedIssues,actualSourceCopyCoverageEstablished:r.report.sourceCopyCoverageEstablished,actualPaintLoss:r.paint?.report.actualPaintProxyLoss??null,actualObjectiveGeometryEvidence:r.report.actualObjectiveGeometryEvidence,actualPaintComparison:comparison,actualRenderDerivedCorrection:r.appliedCorrection,accepted});};
   // First establish valid geometry/copy, then inspect independent actual
   // painted evidence and at most one locally derived typography correction.
   for(const p of variants.slice(0,4)){try{const r=await inspectCandidate(p);const hard=r.report.unresolvedIssues.length;
-   if(!best||hard<best.report.unresolvedIssues.length){best=r;record(r,null,true);}else record(r);
-   if(hard===0)break;
+   const prior=best,comparison=prior&&CVLayoutEvidence.compare(prior.report.actualObjectiveGeometryEvidence,r.report.actualObjectiveGeometryEvidence,prior.report.sourceCoverage.filter(v=>v.actualRenderedCopyRetained).map(v=>v.sourceId),r.report.sourceCoverage.filter(v=>v.actualRenderedCopyRetained).map(v=>v.sourceId));
+   if(!best||hard<best.report.unresolvedIssues.length||hard===0&&comparison?.actualObjectiveGeometryImproved&&r.report.sourceCopyCoverageEstablished){best=r;record(r,comparison,true);}else record(r,comparison);
+   if(hard===0&&!r.report.actualObjectiveGeometryEvidence.actualComparableConstraintCount)break;
   }catch(e){attempts.push({variant:p.t.variant,columns:p.t.columns,actualLayoutUnresolved:String(e.message||e)});}}
   if(!best)throw Error('No current adaptive publication candidate could be rendered.');
   if(best.paint){const baseline=best,correction=CVPublicationPaint.correction(best.paint.report,model,changes);

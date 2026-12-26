@@ -113,7 +113,9 @@ final class ControlSelfSourceWork {
         JSONObject grant=ControlSourceSystemInvention.admittedBudget(scope,request);grant.put("work",Math.min(scope.getJSONObject("localBudget").getLong("work"),request.getJSONObject("grant").optLong("work",64)));
         JSONObject q=new JSONObject().put("operation","cognition.engineering.self.source_upgrade.propose").put("probeObjective",scope.getString("originalObjective")).put("snapshot",actualBase).put("grant",grant)
             .put("repairFromOriginalAuthoredEvidence",scope.getBoolean("repairFromOriginalAuthoredEvidence")).put("requestId",request.getString("requestId"));if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
-        if(upgrade!=null)q.put("actualOwnedSourceConstructionHistory",ControlSelfUpgradeFailureDiscovery.constructionHistory(tasks,upgrade));
+        if(upgrade!=null){q.put("actualOwnedSourceConstructionHistory",ControlSelfUpgradeFailureDiscovery.constructionHistory(tasks,upgrade));
+            JSONObject compiler=ControlSelfUpgradeFailureDiscovery.compilerObservation(tasks,upgrade);if(compiler!=null)q.put("actualOwnedCompilerFailureObservation",compiler);
+        }
         JSONObject failure=scope.optJSONObject("failureBasis");if(failure!=null&&failure.optJSONArray("actualNativeFailureComponentWitnesses")!=null)q.put("actualNativeFailureComponentWitnesses",failure.getJSONArray("actualNativeFailureComponentWitnesses"));
         JSONObject result=call.call(q);execution.checkCancelled();admit(app,tasks,store,scope,call);
         if(!"suspended".equals(result.optString("state"))&&(!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))))throw new SecurityException("Unexpected source-improvement effect authority.");

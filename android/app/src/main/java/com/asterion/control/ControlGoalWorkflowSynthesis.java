@@ -89,6 +89,19 @@ final class ControlGoalWorkflowSynthesis {
                     .put("independentOutcomeEvidenceEstablished",false)
                     .put("originalProviderReceiptSha256",projection.getString("originalProviderReceiptSha256"));
                 extent+=text.length();
+            }else if("source-experience".equals(kind)){
+                String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
+                if(!seen.add(id)||!ts.reviewedResultCurrent(id,resultPin,project,conversation))throw new SecurityException("Select actual current source execution experience.");
+                JSONObject task=ts.task(id),result=task.getJSONObject("result"),experience=result.getJSONObject("actualSourceExecutionExperience");
+                if(!ControlProjectCompilerContinuation.OP.equals(task.getJSONObject("request").optString("operation"))||!pin(result).equals(resultPin)||!Boolean.TRUE.equals(result.opt("actualPairedWorkerReceiptSourceMatched"))||!result.getString("actualPairedWorkerReceiptSha256").equals(experience.opt("actualWorkerReceiptSha256"))||!"asterion.control.actual-source-execution-experience/1".equals(experience.opt("schema"))||!Boolean.FALSE.equals(experience.opt("candidateExpectedOutputsCopied"))||!Boolean.FALSE.equals(experience.opt("externalEffectsAuthorized"))||experience.getJSONArray("actualOriginalObservedRecords").length()==0)throw new SecurityException("Exact authenticated original execution outcome experience required.");
+                JSONObject witnesses=experience.getJSONObject("originalIndependentSourceWitnesses");JSONArray sourceWitnessPins=new JSONArray();java.util.TreeSet<String> uniqueWitnesses=new java.util.TreeSet<>();
+                for(var it=witnesses.keys();it.hasNext();){String root=it.next(),sha=witnesses.getString(root);JSONObject original=store.sourceSnapshot(root);if(original==null||!sha.equals(original.optString("sha256"))||!NexusLibraryProtocol.sha(sha))throw new SecurityException("Original independent execution experience source changed.");roots.add(root);uniqueWitnesses.add(sha);}
+                for(String h:uniqueWitnesses)sourceWitnessPins.put(h);if(sourceWitnessPins.length()==0)throw new SecurityException("Exact original experience source witnesses required.");
+                String text=new JSONObject().put("actualOriginalObservedRecords",experience.getJSONArray("actualOriginalObservedRecords")).toString(),scope=pin(new JSONObject().put("taskId",id).put("resultPin",resultPin).put("actualReceipt",experience.getString("actualWorkerReceiptSha256")).put("originalEvidence",witnesses));
+                int previousObservationCount=observations.length();
+                source(observations,scopes,"experience:"+id+":"+scope,"reviewed-actual-source-experience",scope,task.optString("objective","Actual original source execution experience"),text,new JSONArray().put("/actualOriginalObservedRecords"));
+                if(observations.length()!=previousObservationCount+1)throw new SecurityException("Original source execution experience exceeds the structured study extent.");
+                observations.getJSONObject(observations.length()-1).put("actualPairedWorkerExecutionEvidenceRevalidated",true).put("originalIndependentWitnessSha256s",sourceWitnessPins).put("originalExperienceWorkResultPin",resultPin).put("independentOutcomeEvidenceEstablished",true);work.add(id);extent+=text.length();
             }else if("laboratory-work".equals(kind)){
                 String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
                 if(!seen.add(id)||!ts.reviewedResultCurrent(id,resultPin,project,conversation))
@@ -468,7 +481,7 @@ final class ControlGoalWorkflowSynthesis {
             if(row==null)throw new SecurityException("Selected source has no admitted original study body.");
             boolean structured=row.has("sourceJson"),previous=historicalRoots.contains(id)||historicalContentPins.contains(row.getString("sourceSha256"));
             String kind=scope.getString("sourceKind"),label=scope.optString("name",id);
-            boolean evaluation=structured&&!previous&&!row.optBoolean("providerReportedOnly")&&java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind);
+            boolean evaluation=structured&&!previous&&!row.optBoolean("providerReportedOnly")&&(java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind)||"reviewed-actual-source-experience".equals(kind)&&row.optBoolean("actualPairedWorkerExecutionEvidenceRevalidated"));
             JSONArray allowed=new JSONArray().put("goalSourceIds");
             if(structured&&!row.optBoolean("providerReportedOnly"))allowed.put("fitSourceIds").put("operatorSourceIds");
             if(evaluation)allowed.put("competenceEvaluationSourceIds").put("wholeGoalEvaluationSourceIds");
@@ -480,7 +493,7 @@ final class ControlGoalWorkflowSynthesis {
             suggestion.getJSONArray(proposed).put(id);
             choices.put(new JSONObject().put("sourceId",id).put("sourceSha256",row.getString("sourceSha256")).put("sourceScopeDigest",row.getString("sourceScopeDigest"))
                 .put("sourceKind",kind).put("label",label).put("allowedStudyRoles",allowed).put("suggestedStudyRole",proposed)
-                .put("knownHistoricalSkillSource",previous).put("sourceRoleSuggestionNotIndependenceProof",true));
+                .put("knownHistoricalSkillSource",previous).put("originalIndependentWitnessSha256s",row.optJSONArray("originalIndependentWitnessSha256s")==null?new JSONArray():row.getJSONArray("originalIndependentWitnessSha256s")).put("sourceRoleSuggestionNotIndependenceProof",true));
         }
         JSONObject evidenceIdentity=new JSONObject().put("sourceObservations",originals.observations).put("originalDocuments",originals.explanatoryDocuments)
             .put("sourceScopes",originals.scopes).put("skills",skills).put("projectCapsulePins",capPins)

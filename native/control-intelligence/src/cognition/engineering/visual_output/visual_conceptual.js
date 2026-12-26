@@ -30,6 +30,17 @@ const CVConceptual=(()=>{
   const normalized=(semantic||p).toLowerCase(),label=semantic||p,aliases=[normalized,words(normalized).at(-1)].filter(Boolean);
   return{label,normalized,aliases,phrase:p,modifiers:[...new Set(mods)]};
  }
+ // Bind a source mention through the same identity projection used during
+ // construction. Surface decoration is evidence about appearance, not an ID.
+ // Exact semantic identities outrank aliases; unresolved aliases never pick
+ // the first actor, which would silently substitute a different participant.
+ function bindMention(nodes,phrase){
+  const mention=descriptor(phrase),exact=nodes.filter(n=>n.normalized===mention.normalized),
+   candidates=exact.length?exact:nodes.filter(n=>(n.aliases||[]).includes(mention.normalized));
+  const compatible=candidates.filter(n=>{const a=new Set(n.modifiers||[]),color=mention.modifiers.filter(v=>Object.hasOwn(colors,v));return !color.length||!Object.keys(colors).some(v=>a.has(v))||color.some(v=>a.has(v));});
+  const selected=compatible.length===1?compatible[0]:null;
+  return{node:selected,receipt:{originalMention:phrase,projectedSemanticIdentity:mention.normalized,originalAppearanceModifiers:mention.modifiers,candidateIds:candidates.map(n=>n.id),compatibleCandidateIds:compatible.map(n=>n.id),selectedId:selected?.id||null,uniqueSourceBindingEstablished:!!selected,physicalIdentityEstablished:false}};
+ }
  function shapeMeaning(node,model){
   const t=node.descriptions.map(x=>x.text).join(' ').toLowerCase(),m=new Set(node.modifiers),has=(...v)=>v.some(x=>m.has(x));
   const hueWord=Object.keys(colors).find(v=>m.has(v)),refs=node.referenceAnchors||[],
@@ -71,7 +82,7 @@ const CVConceptual=(()=>{
     relations.push({id:'relation-'+(relations.length+1),a:a.id,b:b.id,kind:r.kind,originalPredicate:r.text,source:clause,predicateSpan:[clause.start+r.index,clause.start+r.index+r.text.length],origin:'original-objective',conditional:false});
    }else{
     const attr=text.match(/^(.+?)\s+(?:is|are|should be|must be)\s+(.+)$/i);
-    if(attr){const a=descriptor(attr[1]),n=nodes.find(x=>x.normalized===a.normalized||x.aliases.includes(a.normalized))||register(attr[1],CVObjective.span(body,clause.start,clause.end-attr[2].length-3));if(!n){unknown.push({source:clause,reason:'Attribute subject unresolved'});continue;}
+    if(attr){const binding=bindMention(nodes,attr[1]),n=binding.node||(binding.receipt.candidateIds.length===0?register(attr[1],CVObjective.span(body,clause.start,clause.end-attr[2].length-3)):null);if(!n){unknown.push({source:clause,reason:'Attribute subject unresolved or ambiguous',originalMentionBinding:binding.receipt});continue;}
      if(/\b(?:not|without|no)\b/i.test(attr[2])&&!/\bno (?:hole|aperture|opening)s?\b/i.test(attr[2])){unknown.push({source:clause,reason:'Unresolved visual attribute negation'});continue;}
      n.descriptions.push(clause);n.modifiers=[...new Set([...n.modifiers,...((attr[2].match(visualModifiers)||[]).map(v=>v.toLowerCase()))])];
     }else if(/^(?:draw|show|create|make|depict|illustrate|place|add|form)\b/i.test(text)){if(!register(text,clause))unknown.push({source:clause,reason:'Unresolved concept'});}
@@ -283,5 +294,5 @@ const CVConceptual=(()=>{
   return{svg:scene.svg,model:m,report};
  }
  async function compose(input,stage,options={}){const prepared=await prepare(input,options);return renderPrepared(prepared,stage,options);}
- return{model,shapeMeaning,spatialPlan,prepare,renderPrepared,compose};
+ return{model,descriptor,bindMention,shapeMeaning,spatialPlan,prepare,renderPrepared,compose};
 })();

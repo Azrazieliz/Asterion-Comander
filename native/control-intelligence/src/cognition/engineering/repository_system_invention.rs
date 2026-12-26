@@ -40,7 +40,7 @@ fn acquire(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let 
 fn key(v:&[Value])->String{json!(v).to_string()}
 fn keep(pool:&mut BTreeMap<String,Term>,term:Term,cap:usize)->Result<(),String>{let k=key(&term.values);if let Some(old)=pool.get_mut(&k){if term.cost<old.cost{*old=term;}else if term.cost==old.cost&&(term.description!=old.description||term.ambiguous){old.ambiguous=true;for code in std::iter::once(term.code).chain(term.alternatives){if code!=old.code&&!old.alternatives.contains(&code)&&old.alternatives.len()<4{old.alternatives.push(code);}}}return Ok(());}if pool.len()>=cap{return Err("E_RESOURCE: compositional observation class extent".into());}pool.insert(k,term);Ok(())}
 fn projects(term:&Term)->Vec<Term>{let mut paths=BTreeSet::new();fields(&term.values[0],"",&mut paths);paths.into_iter().filter(|p|!p.is_empty()&&term.values.iter().all(|v|v.pointer(p).is_some())).map(|path|Term{code:json!({"op":"get","value":term.code,"path":path}),values:term.values.iter().map(|v|v.pointer(&path).unwrap().clone()).collect(),cost:term.cost+1,sources:term.sources.clone(),description:json!({"project":path,"from":term.description}),ambiguous:term.ambiguous,alternatives:term.alternatives.iter().map(|code|json!({"op":"get","value":code,"path":path})).collect()}).collect()}
-fn tuple_indices<T>(lists:&[Vec<T>],limit:usize,mut f:impl FnMut(&[usize])->Result<(),String>)->Result<(),String>{if lists.iter().any(Vec::is_empty){return Ok(());}let mut idx=vec![0;lists.len()];let mut visited=0;loop{if visited>=limit{return Err("E_RESOURCE: source interface assignment enumeration exceeded".into());}visited+=1;f(&idx)?;let mut at=idx.len();loop{if at==0{return Ok(());}at-=1;idx[at]+=1;if idx[at]<lists[at].len(){break;}idx[at]=0;}}}
+fn tuple_indices<T>(lists:&[Vec<T>],limit:usize,mut f:impl FnMut(&[usize])->Result<(),String>)->Result<(),String>{if lists.iter().any(Vec::is_empty){return Ok(());}if lists.is_empty(){return f(&[]);}let mut idx=vec![0;lists.len()];let mut visited=0;loop{if visited>=limit{return Err("E_RESOURCE: source interface assignment enumeration exceeded".into());}visited+=1;f(&idx)?;let mut at=idx.len();loop{if at==0{return Ok(());}at-=1;idx[at]+=1;if idx[at]<lists[at].len(){break;}idx[at]=0;}}}
 fn desired(rows:&[Value],pool:&BTreeMap<String,Term>)->Option<Term>{let direct=pool.get(&key(rows)).cloned();let record=(||{if rows.iter().all(Value::is_object){let first=rows[0].as_object()?;if rows.iter().any(|v|v.as_object().is_none_or(|o|o.keys().ne(first.keys()))){None}else{let mut fields=BTreeMap::new();let mut describe=BTreeMap::new();let mut sources=BTreeSet::new();let mut cost=1;let mut ambiguous=false;let mut replacement_fields=vec![];for k in first.keys(){let values=rows.iter().map(|v|v[k].clone()).collect::<Vec<_>>();let t=desired(&values,pool)?;for alternative in &t.alternatives{replacement_fields.push((k.clone(),alternative.clone()));}fields.insert(k.clone(),t.code);describe.insert(k.clone(),t.description);cost+=t.cost;sources.extend(t.sources);ambiguous|=t.ambiguous;}Some(Term{code:json!({"op":"record","fields":fields}),values:rows.to_vec(),cost,sources,description:json!({"assemblePublicOutputRecord":describe}),ambiguous,alternatives:replacement_fields.iter().take(4).map(|(k,code)|{let mut f=fields.clone();f.insert(k.clone(),code.clone());json!({"op":"record","fields":f})}).collect()})}}else{None}})();
  match(direct,record){(Some(a),Some(b))if a.cost==b.cost=>Some(Term{ambiguous:true,alternatives:std::iter::once(b.code).chain(a.alternatives.clone()).take(4).collect(),..a}),(Some(a),Some(b))=>Some(if a.cost<b.cost{a}else{b}),(a,b)=>a.or(b)}}
 // A restricted source-equivalence proof: substitute exact linked lexical
@@ -111,13 +111,118 @@ fn main(){let result=(||->Result<serde_json::Value,String>{let mut raw=String::n
  Ok(vec![file("Cargo.toml","[package]\nname = \"invented-source-system\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nserde_json = \"1\"\n".into()),file("src/engine.rs",engine),file("src/interfaces.rs",interface.into()),file("src/lib.rs",boundary),file("src/store.rs",state_module),file("src/main.rs",cli.into()),file("README.md",readme)])
 }
 #[path="source_system_packages.rs"] mod packages;
+// Derive interface adapters from the acquired type, never from output labels
+// or domain-specific field names. A port can require a record not present in
+// any original input: search its fields recursively and retain each wiring.
+fn structural_arguments(shape:&Value,base:&[Term],rows:usize,limit:usize,work:&mut usize,c:&AtomicBool,depth:usize)->Result<Vec<Term>,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: typed source interface construction".into());}
+ let mut terms=base.iter().filter(|t|t.values.iter().all(|v|source_projection::matches_value_shape(shape,v).unwrap_or(false))).cloned().collect::<Vec<_>>();
+ if shape["kind"]!="record"{return Ok(terms);}
+ if depth>=16{return Err("E_RESOURCE: nested source interface construction depth".into());}
+ let fields=shape["fields"].as_object().ok_or("E_TYPE: source record interface fields")?;
+ let names=fields.keys().cloned().collect::<Vec<_>>();let mut lists=vec![];
+ for name in &names{lists.push(structural_arguments(&fields[name],base,rows,limit,work,c,depth+1)?);}
+ tuple_indices(&lists,limit,|idx|{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: typed source interface construction".into());}
+  if *work>=limit{return Err("E_RESOURCE: shared source system composition grant exhausted".into());}*work+=1;
+  let selected=idx.iter().enumerate().map(|(i,j)|&lists[i][*j]).collect::<Vec<_>>();
+  let code=json!({"op":"record","fields":names.iter().zip(&selected).map(|(n,t)|(n,t.code.clone())).collect::<BTreeMap<_,_>>()});
+  if terms.iter().any(|t|t.code==code){return Ok(());}
+  let values=(0..rows).map(|row|json!(names.iter().zip(&selected).map(|(n,t)|(n,t.values[row].clone())).collect::<BTreeMap<_,_>>())).collect::<Vec<_>>();
+  let sources=selected.iter().flat_map(|t|t.sources.iter().copied()).collect();
+  let alternatives=selected.iter().enumerate().flat_map(|(slot,t)|t.alternatives.iter().map({let names=&names;let selected=&selected;move|alternative|json!({"op":"record","fields":names.iter().zip(selected.iter()).enumerate().map(|(i,(n,t))|(n,if i==slot{alternative.clone()}else{t.code.clone()})).collect::<BTreeMap<_,_>>()})})).take(4).collect();
+  terms.push(Term{code,values,cost:1+selected.iter().map(|t|t.cost).sum::<usize>(),sources,description:json!({"sourceTypedRecordAdapter":names.iter().zip(&selected).map(|(n,t)|(n,t.description.clone())).collect::<BTreeMap<_,_>>()}),ambiguous:selected.iter().any(|t|t.ambiguous),alternatives});Ok(())
+ })?;Ok(terms)
+}
+// Build missing decision topology over acquired producers. Candidate leaves
+// must already be executable source terms; branch boundaries are constrained
+// by observed predicate vectors and both sides independently supported.
+fn conditional_architecture(outputs:&[Value],pool:&BTreeMap<String,Term>,cap:usize,counter:&mut usize,c:&AtomicBool)->Result<Option<Term>,String>{
+ let terms=pool.values().collect::<Vec<_>>();let mut predicates=BTreeMap::new();
+ for t in &terms{if t.values.iter().all(Value::is_boolean)&&t.values.iter().any(|v|v==true)&&t.values.iter().any(|v|v==false){keep(&mut predicates,(**t).clone(),cap)?;}}
+ for (i,a) in terms.iter().enumerate(){for b in terms.iter().skip(i+1){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: source decision topology".into());}
+  if !a.values.iter().chain(&b.values).all(|v|v.as_i64().is_some()){continue;}
+  for op in ["eq","lt","gt"]{
+   if *counter>=cap{return Ok(None);}*counter+=1;
+   let values=a.values.iter().zip(&b.values).map(|(x,y)|{let(x,y)=(x.as_i64().unwrap(),y.as_i64().unwrap());json!(match op{"eq"=>x==y,"lt"=>x<y,_=>x>y})}).collect::<Vec<_>>();
+   if values.iter().all(|v|v==&values[0]){continue;}
+   let sources=a.sources.union(&b.sources).copied().collect();let code=json!({"op":"compare","operator":op,"args":[a.code,b.code]});
+   let alternatives=a.alternatives.iter().map(|x|json!({"op":"compare","operator":op,"args":[x,b.code]})).chain(b.alternatives.iter().map(|x|json!({"op":"compare","operator":op,"args":[a.code,x]}))).take(4).collect();
+   keep(&mut predicates,Term{code,values,cost:1+a.cost+b.cost,sources,description:json!({"derivedComparison":op,"left":a.description,"right":b.description}),ambiguous:a.ambiguous||b.ambiguous,alternatives},cap)?;
+  }
+ }}
+ let rows=(0..outputs.len()).collect::<Vec<_>>();
+ fn search(rows:&[usize],depth:usize,outputs:&[Value],terms:&[&Term],predicates:&BTreeMap<String,Term>,memo:&mut BTreeMap<(Vec<usize>,usize),Option<Term>>,work:&mut usize,cap:usize,c:&AtomicBool)->Result<Option<Term>,String>{
+  let key=(rows.to_vec(),depth);if let Some(v)=memo.get(&key){return Ok(v.clone());}
+  let mut found=BTreeMap::new();let ys=rows.iter().map(|i|outputs[*i].clone()).collect::<Vec<_>>();
+  for t in terms{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source decision topology".into());}if *work>=cap{return Ok(None);}*work+=1;
+   if rows.iter().all(|i|t.values[*i]==outputs[*i]){let mut leaf=(**t).clone();leaf.values=ys.clone();keep(&mut found,leaf,1)?;}}
+  if depth>0&&found.is_empty(){for p in predicates.values(){if *work>=cap{return Ok(None);}*work+=1;
+   let (left,right):(Vec<usize>,Vec<usize>)=rows.iter().copied().partition(|i|p.values[*i]==true);if left.len()<2||right.len()<2{continue;}
+   let Some(a)=search(&left,depth-1,outputs,terms,predicates,memo,work,cap,c)?else{continue;};let Some(b)=search(&right,depth-1,outputs,terms,predicates,memo,work,cap,c)?else{continue;};
+   let sources=p.sources.iter().chain(&a.sources).chain(&b.sources).copied().collect();let code=json!({"op":"if","condition":p.code,"then":a.code,"else":b.code});let alternatives=p.alternatives.iter().map(|x|json!({"op":"if","condition":x,"then":a.code,"else":b.code})).chain(a.alternatives.iter().map(|x|json!({"op":"if","condition":p.code,"then":x,"else":b.code}))).chain(b.alternatives.iter().map(|x|json!({"op":"if","condition":p.code,"then":a.code,"else":x}))).take(4).collect();
+   keep(&mut found,Term{code,values:ys.clone(),cost:1+p.cost+a.cost+b.cost,sources,description:json!({"inventedSourceDecisionTopology":{"predicate":p.description,"trueProducer":a.description,"falseProducer":b.description,"trueSupport":left.len(),"falseSupport":right.len()}}),ambiguous:p.ambiguous||a.ambiguous||b.ambiguous,alternatives},1)?;
+  }}
+  let answer=found.into_values().next();memo.insert(key,answer.clone());Ok(answer)
+ }
+ fn goal(outputs:&[Value],rows:&[usize],terms:&[&Term],predicates:&BTreeMap<String,Term>,counter:&mut usize,cap:usize,c:&AtomicBool)->Result<Option<Term>,String>{
+  if let Some(t)=search(rows,2,outputs,terms,predicates,&mut BTreeMap::new(),counter,cap,c)?{return Ok(Some(t));}
+  let Some(first)=outputs.first().and_then(Value::as_object)else{return Ok(None);};if first.is_empty()||outputs.iter().any(|o|o.as_object().is_none_or(|o|o.keys().ne(first.keys()))){return Ok(None);}
+  let mut children=BTreeMap::new();for k in first.keys(){let values=outputs.iter().map(|o|o[k].clone()).collect::<Vec<_>>();let Some(t)=goal(&values,rows,terms,predicates,counter,cap,c)?else{return Ok(None);};children.insert(k.clone(),t);}
+  let fields=children.iter().map(|(k,t)|(k.clone(),t.code.clone())).collect::<BTreeMap<_,_>>();let alternatives=children.iter().flat_map(|(k,t)|t.alternatives.iter().map({let fields=&fields;move|x|{let mut f=fields.clone();f.insert(k.clone(),x.clone());json!({"op":"record","fields":f})}})).take(4).collect();
+  Ok(Some(Term{code:json!({"op":"record","fields":fields}),values:outputs.to_vec(),cost:1+children.values().map(|t|t.cost).sum::<usize>(),sources:children.values().flat_map(|t|t.sources.iter().copied()).collect(),description:json!({"composedConditionalOutputRoles":children.iter().map(|(k,t)|(k,t.description.clone())).collect::<BTreeMap<_,_>>()}),ambiguous:children.values().any(|t|t.ambiguous),alternatives}))
+ }
+ goal(outputs,&rows,&terms,&predicates,counter,cap,c)
+}
+// A reusable higher-order abstraction: lift a single-step source closure
+// into a sequential state machine. Role assignment is inferred from types
+// and actual collection elements, not operation or domain names.
+fn recurrent_producers(base:&[Term],donors:&[Donor],inputs:&[Value],pool:&mut BTreeMap<String,Term>,limit:usize,cap:usize,counter:&mut usize,b:&mut Budget,c:&AtomicBool)->Result<(),String>{
+ for sequence in base.iter().filter(|t|t.values.iter().all(Value::is_array)){
+  let items=sequence.values.iter().flat_map(|v|v.as_array().unwrap().iter()).collect::<Vec<_>>();if items.len()<3||!sequence.values.iter().any(|v|v.as_array().unwrap().len()>1){continue;}
+  let mut item_paths=BTreeSet::new();fields(items[0],"",&mut item_paths);
+  for (i,d) in donors.iter().enumerate(){if d.names.len()<2{continue;}
+   for (state_slot,(_,state_type)) in d.names.iter().enumerate(){
+    // Candidate accumulator seeds are real available context values; never
+    // infer a seed by copying a desired output. Every feedback projection
+    // comes from the independently acquired return type.
+    let mut return_paths=vec![(String::new(),&d.return_shape)];let mut k=0;
+    while k<return_paths.len(){let (p,s)=return_paths[k].clone();k+=1;if let Some(fs)=s["fields"].as_object(){for(n,t)in fs{return_paths.push((format!("{p}/{}",escape(n)),t));}}if return_paths.len()>64{return Err("E_RESOURCE: recurrent feedback interface extent".into());}}
+    for (feedback,_) in return_paths.iter().filter(|(_,t)|*t==state_type||state_type["kind"]=="any"){
+     for (item_slot,(_,item_type)) in d.names.iter().enumerate(){if item_slot==state_slot{continue;}
+      for path in &item_paths{if !items.iter().all(|v|v.pointer(path).is_some_and(|x|source_projection::matches_value_shape(item_type,x).unwrap_or(false))){continue;}
+       let mut lists=vec![];for (slot,(_,s)) in d.names.iter().enumerate(){if slot==item_slot{lists.push(vec![sequence.clone()]);}else{lists.push(base.iter().filter(|t|t.values.iter().all(|v|source_projection::matches_value_shape(s,v).unwrap_or(false))).cloned().collect());}}
+       tuple_indices(&lists,cap,|ids|{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: recurrent source coordination".into());}if *counter>=cap{return Err("E_RESOURCE: recurrent source assignment grant exhausted".into());}*counter+=1;
+        let args=ids.iter().enumerate().map(|(slot,j)|&lists[slot][*j]).collect::<Vec<_>>();let accumulator="source_recurrence_accumulator";let item="source_recurrence_item";
+        let body=|argument_codes:&[Value]|{let mut fields=d.names.iter().enumerate().map(|(slot,(name,_))|(name.clone(),argument_codes[slot].clone())).collect::<BTreeMap<_,_>>();fields.insert(d.names[state_slot].0.clone(),json!({"op":"var","name":accumulator}));let v=json!({"op":"var","name":item});fields.insert(d.names[item_slot].0.clone(),if path.is_empty(){v}else{json!({"op":"get","value":v,"path":path})});let call=json!({"op":"call","name":d.entry,"args":[{"op":"record","fields":fields}]});if feedback.is_empty(){call}else{json!({"op":"get","value":call,"path":feedback})}};
+        let make=|codes:&[Value]|json!({"op":"fold","value":codes[item_slot],"initial":codes[state_slot],"itemName":item,"indexName":"source_recurrence_position","accumulatorName":accumulator,"body":body(codes)});
+        let codes=args.iter().map(|t|t.code.clone()).collect::<Vec<_>>();let code=make(&codes);
+        let mut sources=BTreeSet::from([i]);for t in &args{sources.extend(t.sources.iter().copied());}let mut functions=BTreeMap::new();for id in &sources{for(n,f)in &donors[*id].link{functions.insert(n.clone(),f.clone());}}let p=program(code.clone(),&functions);let mut values=vec![];
+        for input in inputs{match b.run(&p,input,c){Ok(r)=>{if !source_projection::matches_value_shape(state_type,&r["output"])?{return Ok(());}values.push(r["output"].clone());},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>return Ok(()),Err(e)=>return Err(e)}}
+        let mut alternatives=vec![];for (slot,t) in args.iter().enumerate(){for alt in &t.alternatives{let mut codes=codes.clone();codes[slot]=alt.clone();alternatives.push(make(&codes));if alternatives.len()>=4{break;}}if alternatives.len()>=4{break;}}
+        let new=Term{code,values,cost:3+args.iter().map(|t|t.cost).sum::<usize>(),sources,description:json!({"inventedRecurrentSourceCoordination":{"sourceRoot":d.root,"sourceTransitionPort":d.symbol,"sourceDigest":d.pin,"stateArgument":d.names[state_slot].0,"stateFeedbackProjection":feedback,"itemArgument":d.names[item_slot].0,"elementProjection":path,"initialState":args[state_slot].description,"sequence":sequence.description,"invariantArguments":d.names.iter().enumerate().filter(|(slot,_)|*slot!=state_slot&&*slot!=item_slot).map(|(slot,(name,_))|(name,args[slot].description.clone())).collect::<BTreeMap<_,_>>()}}),ambiguous:args.iter().any(|t|t.ambiguous),alternatives};
+        for term in projects(&new){keep(pool,term,limit)?;}keep(pool,new,limit)?;Ok(())
+       })?;
+      }
+     }
+    }
+   }
+  }
+ }
+ Ok(())
+}
 fn compose_grid(inputs:&[Value],outputs:&[Value],donors:&[Donor],q:&Value,b:&mut Budget,c:&AtomicBool,counter:&mut usize)->Result<(Option<Term>,usize,usize),String>{
  let max=q["grant"]["maxObservationClasses"].as_u64().unwrap_or(512).clamp(16,4096)as usize;let cap=q["grant"]["maxAssignments"].as_u64().unwrap_or(4000).clamp(1,50000)as usize;let depth=q["grant"]["maxCompositionDepth"].as_u64().unwrap_or(3).clamp(1,5)as usize;let mut pool=BTreeMap::new();let mut paths=BTreeSet::new();fields(&inputs[0],"",&mut paths);for p in paths{if inputs.iter().all(|x|x.pointer(&p).is_some()){keep(&mut pool,Term{code:json!({"op":"input","path":p}),values:inputs.iter().map(|x|x.pointer(&p).unwrap().clone()).collect(),cost:1,sources:BTreeSet::new(),description:json!({"originalInputField":p}),ambiguous:false,alternatives:vec![]},max)?;}}
- let mut tried=BTreeSet::new();let mut assignments=0;let mut depth_done=0;for round in 1..=depth{if c.load(Ordering::Acquire){return Err("E_CANCELLED: independent source system invention".into());}let base=pool.values().cloned().collect::<Vec<_>>();for (i,donor)in donors.iter().enumerate(){let lists=donor.names.iter().map(|(_,s)|base.iter().filter(|t|t.values.iter().all(|v|source_projection::matches_value_shape(s,v).unwrap_or(false))).cloned().collect::<Vec<_>>()).collect::<Vec<_>>();tuple_indices(&lists,cap,|idx|{let args=idx.iter().enumerate().map(|(j,&k)|&lists[j][k]).collect::<Vec<_>>();let identity=json!([i,args.iter().map(|t|&t.description).collect::<Vec<_>>()]).to_string();if !tried.insert(identity){return Ok(());}if *counter>=cap{return Err("E_RESOURCE: shared source system composition grant exhausted".into());}assignments+=1;*counter+=1;let mut ys=vec![];for row in 0..inputs.len(){let input=Value::Object(donor.names.iter().zip(&args).map(|((n,_),t)|(n.clone(),t.values[row].clone())).collect());match b.run(&donor.program,&input,c){Ok(v)=>{if !source_projection::matches_value_shape(&donor.return_shape,&v["output"])?{return Ok(());}ys.push(v["output"].clone());},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>return Ok(()),Err(e)=>return Err(e)}}
+ let mut tried=BTreeSet::new();let mut assignments=0;let mut depth_done=0;for round in 1..=depth{if c.load(Ordering::Acquire){return Err("E_CANCELLED: independent source system invention".into());}let base=pool.values().cloned().collect::<Vec<_>>();for (i,donor)in donors.iter().enumerate(){let mut lists=vec![];for (_,s) in &donor.names{lists.push(structural_arguments(s,&base,inputs.len(),cap,counter,c,0)?);}tuple_indices(&lists,cap,|idx|{let args=idx.iter().enumerate().map(|(j,&k)|&lists[j][k]).collect::<Vec<_>>();let identity=json!([i,args.iter().map(|t|&t.description).collect::<Vec<_>>()]).to_string();if !tried.insert(identity){return Ok(());}if *counter>=cap{return Err("E_RESOURCE: shared source system composition grant exhausted".into());}assignments+=1;*counter+=1;let mut ys=vec![];for row in 0..inputs.len(){let input=Value::Object(donor.names.iter().zip(&args).map(|((n,_),t)|(n.clone(),t.values[row].clone())).collect());match b.run(&donor.program,&input,c){Ok(v)=>{if !source_projection::matches_value_shape(&donor.return_shape,&v["output"])?{return Ok(());}ys.push(v["output"].clone());},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>return Ok(()),Err(e)=>return Err(e)}}
  let mut sources=BTreeSet::from([i]);for t in &args{sources.extend(t.sources.iter().copied());}let new=Term{code:json!({"op":"call","name":donor.entry,"args":[{"op":"record","fields":donor.names.iter().zip(&args).map(|((n,_),t)|(n,t.code.clone())).collect::<BTreeMap<_,_>>()}]}),values:ys,cost:1+args.iter().map(|t|t.cost).sum::<usize>(),sources,description:json!({"originalSourcePort":donor.symbol,"originalSourceRoot":donor.root,"sourceDigest":donor.pin,"operands":donor.names.iter().zip(&args).map(|((n,_),t)|(n,&t.description)).collect::<BTreeMap<_,_>>() }),ambiguous:args.iter().any(|t|t.ambiguous),alternatives:args.iter().enumerate().flat_map(|(slot,t)|t.alternatives.iter().map({let args=&args;move |code|json!({"op":"call","name":donor.entry,"args":[{"op":"record","fields":donor.names.iter().zip(args.iter()).enumerate().map(|(j,((n,_),t))|(n,if j==slot{code.clone()}else{t.code.clone()})).collect::<BTreeMap<_,_>>()}]})})).take(4).collect()};
  for t in projects(&new){keep(&mut pool,t,max)?;}keep(&mut pool,new,max)?;Ok(())})?;}
- depth_done=round;if let Some(t)=desired(&outputs,&pool){if !t.sources.is_empty()&&!t.ambiguous{break;}}}
- Ok((desired(outputs,&pool),assignments,depth_done))
+ depth_done=round;if let Some(t)=desired(&outputs,&pool){if !t.sources.is_empty()&&!t.ambiguous{break;}}
+ if round==1||round==depth{let available=pool.values().cloned().collect::<Vec<_>>();recurrent_producers(&available,donors,inputs,&mut pool,max,cap,counter,b,c)?;if let Some(t)=desired(outputs,&pool){if !t.sources.is_empty()&&!t.ambiguous{break;}}}
+ }
+ let direct=desired(outputs,&pool);let selected=if direct.is_none(){conditional_architecture(outputs,&pool,cap,counter,c)?}else{direct};
+ Ok((selected,assignments,depth_done))
 }
 fn dispatch_system(inputs:&[Value],outputs:&[Value],donors:&[Donor],q:&Value,b:&mut Budget,c:&AtomicBool,counter:&mut usize)->Result<Option<Term>,String>{
  let Some(first)=inputs[0].as_object()else{return Ok(None);};let mut architectures=vec![];
@@ -133,6 +238,36 @@ fn dispatch_system(inputs:&[Value],outputs:&[Value],donors:&[Donor],q:&Value,b:&
  let description=json!({"derivedOperationDiscriminator":path,"operationArchitectures":branches.iter().map(|(a,t)|json!({"originalOperationValue":a,"inferredBranch":t.description})).collect::<Vec<_>>(),"unknownOperationSemantics":"explicit rejection; not silent fallback"});
  architectures.push(Term{code:body,values:outputs.to_vec(),cost,sources,description,ambiguous:false,alternatives:vec![]});}
  architectures.sort_by_key(|t|(t.cost,t.code.to_string()));if architectures.len()==1{Ok(architectures.pop())}else if architectures.len()>1{let mut t=architectures.remove(0);t.ambiguous=true;t.alternatives=architectures.into_iter().map(|x|x.code).take(4).collect();Ok(Some(t))}else{Ok(None)}
+}
+// Recover portable, lexical-scope-closed abstractions from actual multi-stage
+// source dataflow. Rename target-specific public paths to typed formal ports;
+// preserve every exact acquired function and the independently replayed I/O.
+fn composite_abstractions(p:&Value,donors:&[Donor],fit:&[Example],independent:&[Value],b:&mut Budget,c:&AtomicBool)->Result<Vec<Value>,String>{
+ if independent.len()<2{return Ok(vec![]);}let (nodes,_)=analysis::inspect_nodes(p,None)?;let mut candidates=vec![];
+ fn source_dependencies(v:&Value,entries:&BTreeMap<String,usize>,out:&mut BTreeSet<usize>){match v{Value::Object(o)=>{if v["op"]=="const"{return;}if v["op"]=="call"{if let Some(i)=v["name"].as_str().and_then(|n|entries.get(n)){out.insert(*i);}}for x in o.values(){source_dependencies(x,entries,out);}},Value::Array(a)=>for x in a{source_dependencies(x,entries,out);},_=>{}}}
+ let entries=donors.iter().enumerate().map(|(i,d)|(d.entry.clone(),i)).collect::<BTreeMap<_,_>>();
+ for n in nodes.iter().filter(|n|n.path.starts_with("/body")&&matches!(n.operation.as_str(),"call"|"fold"|"map"|"if")){
+  let Some(expr)=p.pointer(&n.path)else{continue;};let mut used=BTreeSet::new();source_dependencies(expr,&entries,&mut used);if used.len()<2{continue;}
+  candidates.push((expr.clone(),used,n.path.clone()));
+ }
+ candidates.sort_by_key(|(e,used,path)|(std::cmp::Reverse(used.len()),e.to_string().len(),path.clone()));let mut retained=vec![];let mut seen=BTreeSet::new();
+ for (body,used,path) in candidates.into_iter().take(16){if retained.len()>=4{break;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: composite abstraction extraction".into());}
+  let mut functions=BTreeMap::new();for id in &used{for(n,f)in &donors[*id].link{functions.insert(n.clone(),f.clone());}}let original=program(body,&functions);if analysis::pure_closed(&original).is_err(){continue;}
+  let (nodes,_)=analysis::inspect_nodes(&original,None)?;let mut paths=BTreeSet::new();for n in nodes.iter().filter(|n|n.path.starts_with("/body")&&n.operation=="input"){let x=original.pointer(&n.path).ok_or("E_INVARIANT: abstraction source input node")?;paths.insert(x["path"].as_str().unwrap_or("").to_owned());}
+  if paths.is_empty()||paths.len()>6{continue;}let names=paths.into_iter().enumerate().map(|(i,p)|(p,format!("argument_{i}"))).collect::<BTreeMap<_,_>>();
+  let mut generalized=original.clone();for n in nodes.iter().filter(|n|n.path.starts_with("/body")&&n.operation=="input"){let x=generalized.pointer_mut(&n.path).ok_or("E_INVARIANT: abstraction original port")?;let old=x["path"].as_str().unwrap_or("");*x=json!({"op":"input","path":format!("/{}",names[old])});}analysis::pure_closed(&generalized)?;
+  let pin=digest("control.target-source-program",&generalized)?;if !seen.insert(pin.clone()){continue;}
+  let mut fit_inputs=vec![];let mut fit_outputs=vec![];let mut witnesses=vec![];let mut failed=false;
+  for (input,independent_row) in fit.iter().map(|e|(&e.input,false)).chain(independent.iter().map(|r|(&r["input"],true))){
+   let Some(record)=names.iter().map(|(p,name)|input.pointer(p).map(|v|(name.clone(),v.clone()))).collect::<Option<serde_json::Map<String,Value>>>()else{failed=true;break;};let args=Value::Object(record);
+   let expected=match b.run(&original,input,c){Ok(r)=>r["output"].clone(),Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>{failed=true;break;},Err(e)=>return Err(e)};
+   let actual=b.run(&generalized,&args,c)?;if actual["output"]!=expected{return Err("E_INTEGRITY: extracted formal abstraction changed source-stage behavior".into());}
+   if !independent_row{fit_inputs.push(args.clone());fit_outputs.push(expected.clone());}witnesses.push(json!({"input":args,"expected":expected,"actual":actual["output"],"sourceStageReplay":true,"independentOriginalSystemInput":independent_row}));
+  }
+  if failed||fit_inputs.len()<3{continue;}let input=shape(&fit_inputs);let output=shape(&fit_outputs);let emitted=super::source_backends::emit(&json!({"program":generalized,"language":"python"}));let generated=emitted.ok().map(|v|v["generatedFiles"].clone()).unwrap_or(Value::Null);
+  let abstraction=json!({"schema":"asterion.control.derived-composite-source-abstraction/1","program":generalized,"programDigest":pin,"inputInterface":input,"outputInterface":output,"originalSystemProgramDigest":digest("control.target-source-program",p)?,"originalStagePath":path,"originalInputRoleBindings":names,"sourceDependencies":used.iter().map(|i|json!({"root":donors[*i].root,"port":donors[*i].symbol,"programDigest":donors[*i].pin})).collect::<Vec<_>>(),"actualAbstractionReplays":witnesses,"generatedFiles":generated,"independentStageBehaviorDerivedFromOriginalSystem":true,"independentAbstractionObjectiveEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});retained.push(abstraction);
+ }
+ Ok(retained)
 }
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut b=Budget::new(q)?;b.memory(q)?;let fit=examples(&objective)?;if fit.len()<3{return Err("E_EVIDENCE: original natural-language objective must contain at least three distinct complete input/output examples".into());}if q.get("histories").is_some()||q.get("program").is_some()||q.get("operators").is_some()||q.get("stateField").is_some(){return Err("E_SCOPE: source invention derives wiring and state roles independently".into());}
@@ -166,6 +301,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let workflows=super::inferred_state_workflow::qualify(q,&objective,state,&input_shape,&p,&mut b,c)?;let workflow_required=durable&&t.description.get("derivedOperationDiscriminator").is_some();
  if workflows.as_ref().is_some_and(|x|x["allOriginalWorkflowObservationsMatched"]!=true){result["state"]=json!("native-frozen-source-system-failed-independent-state-workflow");result["independentStateWorkflowEvaluation"]=json!(workflows);return Ok(result);}
  let workflow_qualified=!workflow_required||workflows.is_some();result["independentStateWorkflowEvaluation"]=json!(workflows);result["independentStateWorkflowRequired"]=json!(workflow_required);result["independentStateWorkflowDocument"]=q["independentStateWorkflowDocument"].clone();
+ let abstractions=composite_abstractions(&p,&donors,&fit,&independent,&mut b,c)?;result["derivedCompositeSourceAbstractions"]=json!(abstractions);
  let effects=super::source_effect_architecture::qualify(q,&objective,&input_shape,state,&p,&mut b,c)?;result["effectArchitecture"]=json!(effects);let (files,language,complete_package)=packages::select(&p,state,&input_shape,&output_shape,&objective,&donors,&t.sources,&independent,effects.as_ref())?;result["receipt"]=b.receipt();result["program"]=p;result["generatedFiles"]=json!(files);result["targetLanguageSelection"]=language;result["completeTargetSourcePackage"]=json!(complete_package);result["state"]=json!(if !complete_package{"native-source-system-target-platform-package-unresolved"}else if independent.len()>=2&&(!durable||state.is_some())&&workflow_qualified{"native-independent-source-system-package-proposed"}else{"native-source-system-package-needs-independent-objective-evidence"});Ok(result)
 }
 
@@ -202,4 +338,49 @@ pub(super) fn package_invented_algorithm(p:&Value,input:&Value,output:&Value,obj
 /// independent behavior remain distinct from this source lowering.
 pub(super) fn package_inferred_source_workflow(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str,independent:&[Value],effects:Option<&Value>)->Result<(Vec<Value>,Value,bool),String>{
  packages::select(p,state,input,output,objective,&[],&BTreeSet::new(),independent,effects)
+}
+
+#[cfg(test)]
+mod structural_adapter_tests{
+ use super::*;
+ fn seed(path:&str,values:Vec<Value>)->Term{Term{code:json!({"op":"input","path":path}),values,cost:1,sources:BTreeSet::new(),description:json!({"originalInputField":path}),ambiguous:false,alternatives:vec![]}}
+ #[test]fn nested_interface_is_assembled_without_name_correspondence(){
+  let base=vec![seed("/arbitrary",vec![json!(3),json!(8)]),seed("/other",vec![json!("alpha"),json!("beta")])];
+  let shape=json!({"kind":"record","fields":{"envelope":{"kind":"record","fields":{"amount":{"kind":"integer"},"label":{"kind":"string"}},"additional":false}},"additional":false});
+  let mut work=0;let terms=structural_arguments(&shape,&base,2,100,&mut work,&AtomicBool::new(false),0).unwrap();
+  assert_eq!(terms.len(),1);assert_eq!(terms[0].values,vec![json!({"envelope":{"amount":3,"label":"alpha"}}),json!({"envelope":{"amount":8,"label":"beta"}})]);
+  assert_eq!(terms[0].code["fields"]["envelope"]["fields"]["amount"]["path"],"/arbitrary");assert_eq!(work,2);
+ }
+ #[test]fn interface_search_keeps_competing_wirings_and_honors_shared_budget(){
+  let base=vec![seed("/a",vec![json!(1)]),seed("/b",vec![json!(2)])];let shape=json!({"kind":"record","fields":{"x":{"kind":"integer"}},"additional":false});
+  let terms=structural_arguments(&shape,&base,1,20,&mut 0,&AtomicBool::new(false),0).unwrap();assert_eq!(terms.len(),2);assert_ne!(terms[0].code,terms[1].code);
+  assert!(structural_arguments(&shape,&base,1,1,&mut 0,&AtomicBool::new(false),0).err().unwrap().starts_with("E_RESOURCE"));
+ }
+ #[test]fn empty_record_and_cancellation_are_explicit(){
+  let shape=json!({"kind":"record","fields":{},"additional":false});let terms=structural_arguments(&shape,&[],2,10,&mut 0,&AtomicBool::new(false),0).unwrap();assert_eq!(terms[0].values,vec![json!({}),json!({})]);
+  assert!(structural_arguments(&shape,&[],2,10,&mut 0,&AtomicBool::new(true),0).is_err());
+ }
+}
+#[cfg(test)]
+mod source_decision_topology_tests{
+ use super::*;
+ fn source(name:&str,values:Vec<Value>,source:usize)->Term{Term{code:json!({"op":"input","path":format!("/{name}")}),values,cost:1,sources:BTreeSet::from([source]),description:json!({"producer":name}),ambiguous:false,alternatives:vec![]}}
+ #[test]fn derive_branch_and_output_role_from_producer_vectors(){
+  let mut pool=BTreeMap::new();for t in [source("predicate",vec![json!(true),json!(false),json!(true),json!(false)],0),source("a",vec![json!("aa"),json!("bb"),json!("cc"),json!("dd")],1),source("b",vec![json!("ee"),json!("ff"),json!("gg"),json!("hh")],2)]{keep(&mut pool,t,20).unwrap();}
+  let outputs=vec![json!({"arbitrary":"aa"}),json!({"arbitrary":"ff"}),json!({"arbitrary":"cc"}),json!({"arbitrary":"hh"})];
+  let t=conditional_architecture(&outputs,&pool,1000,&mut 0,&AtomicBool::new(false)).unwrap().unwrap();
+  assert_eq!(t.code["fields"]["arbitrary"]["op"],"if");assert_eq!(t.sources,BTreeSet::from([0,1,2]));assert!(!t.ambiguous);
+ }
+}
+#[cfg(test)]
+mod recurrent_source_coordination_tests{
+ use super::*;
+ #[test]fn compose_source_transition_as_variable_length_feedback_loop(){
+  let original=program(json!({"op":"integer","operator":"sub","args":[{"op":"input","path":"/acc"},{"op":"input","path":"/incoming"}]}),&BTreeMap::new());
+  let (link,entry)=mechanism_linker::link(&original,"source-recurrence-test").unwrap();let ty=json!({"kind":"integer"});let donor=Donor{root:"reviewed-source".into(),symbol:"transition".into(),language:"native".into(),program:original.clone(),names:vec![("acc".into(),ty.clone()),("incoming".into(),ty.clone())],return_shape:ty,source_binding:json!({}),link,entry,pin:digest("control.target-source-program",&original).unwrap()};
+  let inputs=vec![json!({"basis":10,"list":[1,2]}),json!({"basis":20,"list":[3]}),json!({"basis":5,"list":[]})];
+  let base=["/basis","/list"].iter().map(|p|Term{code:json!({"op":"input","path":p}),values:inputs.iter().map(|v|v.pointer(p).unwrap().clone()).collect(),cost:1,sources:BTreeSet::new(),description:json!({"originalInputField":p}),ambiguous:false,alternatives:vec![]}).collect::<Vec<_>>();
+  let mut pool=BTreeMap::new();let mut b=Budget::new(&json!({})).unwrap();recurrent_producers(&base,&[donor],&inputs,&mut pool,128,100,&mut 0,&mut b,&AtomicBool::new(false)).unwrap();
+  let t=pool.get(&key(&[json!(7),json!(17),json!(5)])).unwrap();assert_eq!(t.code["op"],"fold");assert_eq!(t.description["inventedRecurrentSourceCoordination"]["stateArgument"],"acc");assert_eq!(t.sources,BTreeSet::from([0]));
+ }
 }

@@ -25,7 +25,7 @@ final class ControlCompetenceAcquisitionWork {
         for(int i=0;i<refs.length();i++){
             JSONObject row=refs.getJSONObject(i);String kind=row.getString("kind");JSONObject x=new JSONObject().put("kind",kind);
             if("document".equals(kind))x.put("source",ControlDocumentObjectiveWork.scope(store,row.getJSONObject("source"),project));
-            else if(java.util.Set.of("contract","repository-work","laboratory-work").contains(kind)){
+            else if(java.util.Set.of("contract","repository-work","laboratory-work","source-experience").contains(kind)){
                 String p=row.getString("resultPin");if(!sha(p))throw new SecurityException("Exact original source Work result required.");
                 x.put("taskId",row.getString("taskId")).put("resultPin",p);
                 if("laboratory-work".equals(kind))x.put("originalPointer",row.getString("originalPointer"));

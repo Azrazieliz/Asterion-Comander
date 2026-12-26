@@ -2,10 +2,36 @@
 //! default; independently established original source declarations may also
 //! introduce genuinely new attached owned modules. No production source
 //! changes, build or install are performed by native computation.
-use super::{natural_source_project,nonempty,digest,repository_architecture_repair,transfer_learning::Budget};
+use super::{natural_source_project,nonempty,digest,repository_architecture_repair,compiler_diagnostic_adapter,compiler_source_repair,transfer_learning::Budget};
+use std::collections::BTreeMap;
 use serde_json::{json,Value};
 use std::sync::atomic::AtomicBool;
 
+fn actual_compiler_revision(q:&Value,snapshot:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ let Some(observation)=q.get("actualOwnedCompilerFailureObservation")else{return Ok(None);};
+ if observation["schema"]!="asterion.control.actual-owned-rust-compiler-failure-observation/1"||observation["exactPairedWorkerFailureRevalidated"]!=true||observation["externalEffectsAuthorized"]!=false||observation["actualBuiltSourceIdentity"]!=snapshot["revision"]||observation["priorCandidateTransport"]!=snapshot["priorCandidateTransport"]{return Err("E_INTEGRITY: previous actual owned compiler evidence identity changed".into());}
+ let failures=observation["actualObservedFailures"].as_array().filter(|v|!v.is_empty()&&v.len()<=8).ok_or("E_SCOPE: exact prior actual compiler failure observations")?;
+ let mut raw=String::new();for row in failures{
+  let text=row["originalCandidateDiagnosticText"].as_str().ok_or("E_SCOPE: exact actual compiler transcript")?;
+  if row["verificationProfile"]!="reviewed-locked-offline-rust-integration-v1"||row["actualCandidateExitCode"].as_i64().is_none_or(|n|n==0)||row["diagnosticTextSha256"]!=compiler_diagnostic_adapter::sha(text)||text.len()>65536{return Err("E_INTEGRITY: actual prior compiler transcript changed".into());}
+  raw.push_str(text);raw.push('\n');
+ }
+ let mut files=BTreeMap::new();for f in snapshot["files"].as_array().ok_or("E_SCOPE: exact current isolated own source candidate")?{
+    let path=nonempty(f,"path")?;let source=f["source"].as_str().ok_or("E_SCOPE: actual source bytes")?;
+    if f["sha256"]!=compiler_diagnostic_adapter::sha(source)||files.insert(path,source.to_owned()).is_some(){return Err("E_INTEGRITY: current own source compiler repair preimage changed".into());}
+ }
+ let mut budget=Budget::new(q)?;budget.memory(q)?;let compiler=json!({"compiler":"cargo","diagnosticText":raw,"diagnosticSha256":compiler_diagnostic_adapter::sha(&raw),"sourceManifest":compiler_diagnostic_adapter::manifest(&files),"exitCode":failures[0]["actualCandidateExitCode"],"diagnosticTranscriptComplete":false});
+ let normalized=compiler_diagnostic_adapter::normalize(&compiler,&files,&mut budget,c)?;let repaired=compiler_source_repair::propose(&normalized,&files,&mut budget,c)?;
+ let edits=repaired["actualSourceTransaction"].as_array().ok_or("E_SCOPE: actual isolated compiler source transaction")?;
+ // A failed implementation may propose exact source corrections, not edit
+ // an independent assessment, build configuration or authority catalogue.
+ let mut admitted=Vec::new();for edit in edits{
+    let path=nonempty(edit,"path")?;if !(path.starts_with("native/control-")&&path.contains("/src/")&&path.ends_with(".rs")&&!path.ends_with("/independent_intelligence_suite.rs"))||path.split('/').any(|p|matches!(p,"test"|"tests"|"androidTest")){continue;}admitted.push(edit.clone());
+ }
+ if admitted.is_empty(){return Ok(None);}
+ let tx=json!({"sourceEdits":admitted,"actualOriginalCompilerReceiptSha256":observation["actualWorkerReceiptSha256"],"actualPriorCandidateTransport":observation["priorCandidateTransport"],"independentAcceptanceSourcesModified":false});
+ Ok(Some(json!({"schema":"asterion.control.actual-own-compiler-failure-source-candidate/1","state":"native-exact-prior-compiler-repair-source-candidate","isolatedSourceTransaction":tx,"actualCompilerSourceDiagnosis":normalized,"actualCompilerSourceRepairAlternatives":repaired["conflictingSourceRepairAlternatives"],"actualOwnedSourceConstructionRoute":"exact-actual-worker-compiler-diagnostic-source-repair","originalInstalledSourceIdentity":snapshot["revision"],"actualOriginalSourcePreimagesRevalidated":true,"actualCandidateCompilerExecutionEstablished":false,"independentOriginalBehaviorPreservationEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false})))
+}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=nonempty(q,"probeObjective")?;
  let snapshot=&q["snapshot"];let revision=nonempty(snapshot,"revision")?;
@@ -25,6 +51,13 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     prefer_alternative=history["actualPersistentComparableFailureObserved"]==true&&!previous_route.is_empty()&&rows.iter().take(2).all(|r|r["actualOwnedSourceConstructionRoute"]==previous_route)&&rows.len()>=2;
  }
  let strategy_receipt=json!({"actualPreviousRoute":previous_route,"persistentComparableFailureLedToAlternativePreference":prefer_alternative,"actualLineageDigest":history["lineageDigest"],"priorIndependentOracleValuesProvided":false});
+ // Previous actual compiler failure can directly ground exact source edits
+ // before a generic re-interpretation of the repair objective. Repeated
+ // unchanged source transports remain rejected by the host evolutionary
+ // lineage and independently observed builds.
+ if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="exact-actual-worker-compiler-diagnostic-source-repair"){
+    match actual_compiler_revision(q,snapshot,c){Ok(Some(mut result))=>{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);},Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>return Err(e)}
+ }
  let mut direct_issue=None;
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="ordinary-original-source-declaration-and-module-extension")&&natural_source_project::admitted_original_declarations(&objective){
     let mut child=json!({"operation":"cognition.engineering.project.construct_ordinary_source",

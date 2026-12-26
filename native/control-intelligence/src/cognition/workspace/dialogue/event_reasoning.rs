@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 mod event_graph;
 mod causal_counterfactual;
 mod topic_narrative;
+mod counterpart_projection;
 const SCHEMA:&str="asterion.control.source-event-reasoning/1";
 const FIELD:&str="sourceEventConversationFocus";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -286,6 +287,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{if root
 /// not an inverse logical rule. A related source event may help answer an
 /// ordinary question even when its exact requested predicate is unknown.
 pub(super) fn perspective_evidence(s:&Interaction,q:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
+ if let Some(counterpart)=counterpart_projection::compose(s,q,grant,cancel)?{return Ok(Some(counterpart));}
  if q.arguments.len()!=2||q.predicate.starts_with("event_")||q.predicate.contains(':'){return Ok(None);}
  let (entity,fixed)=match(q.arguments[0].as_str(),q.arguments[1].as_str()){
   (Some(x),None)if !semantic::variables(&q.arguments[1]).is_empty()=>(x,0),

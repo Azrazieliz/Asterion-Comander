@@ -2503,10 +2503,10 @@ public final class AssistantActivity extends Activity {
     private void studyOriginalProjectSources(AssistantConversation owner,AssistantConversation.Message message){
         if(!idle()||session.conversation!=owner||!owner.messages.contains(message))return;AssistantConversation.Review review=owner.review();String objective=message.text;
         session.work.execute(()->{
-            JSONArray docs=null;try{docs=ControlCognitionRuntime.get(this).sourceSystemInventionChoices(owner.project);}catch(Exception unavailable){}
+            JSONArray docs=null;try{docs=ControlCognitionRuntime.get(this).originalSourceStudyChoices(owner.project,owner.id);}catch(Exception unavailable){}
             final JSONArray ready=docs;runOnUiThread(()->{
                 if(!alive||!idle()||!review.matches(session.conversation))return;
-                if(ready==null||ready.length()==0){notice("Retain the original project documents first.");return;}
+                if(ready==null||ready.length()==0){notice("Retain original project documents or complete original execution observations first.");return;}
                 try{
                     String[] labels=new String[ready.length()];boolean[] checked=new boolean[ready.length()];
                     java.util.Set<String> originalPins=new java.util.HashSet<>();AssistantProjectSelection selection=message.reviewedSources;
@@ -2533,7 +2533,7 @@ public final class AssistantActivity extends Activity {
         });
     }
     private static JSONArray selectedStudyReferences(JSONArray ready,boolean[] checked)throws Exception{
-        JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i])refs.put(new JSONObject().put("kind","document").put("source",ready.getJSONObject(i)));return refs;
+        JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i]){JSONObject row=ready.getJSONObject(i);if("source-experience".equals(row.optString("kind")))refs.put(new JSONObject().put("kind","source-experience").put("taskId",row.getString("taskId")).put("resultPin",row.getString("resultPin")));else refs.put(new JSONObject().put("kind","document").put("source",row));}return refs;
     }
     private static final String[] STUDY_ROLES={"goalSourceIds","fitSourceIds","competenceEvaluationSourceIds","wholeGoalEvaluationSourceIds","operatorSourceIds"};
     private static String studyRoleLabel(String key){return switch(key){case "goalSourceIds"->"Original goal / reference";case "fitSourceIds"->"Original learning examples";case "competenceEvaluationSourceIds"->"Independent skill evaluation";case "wholeGoalEvaluationSourceIds"->"Independent whole-goal outcomes";case "operatorSourceIds"->"Original operator / implementation";default->"Unknown role";};}

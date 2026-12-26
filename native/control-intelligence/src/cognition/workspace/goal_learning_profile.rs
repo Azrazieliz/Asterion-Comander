@@ -21,6 +21,8 @@ pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,obse
   let consumer=l["toNode"].as_str().and_then(|id|ids.get(id)).ok_or("E_INTEGRITY: original goal consumer identity")?;
   links.push(json!({"producerCapabilityDigest":producer,"producerOutputRole":l["fromPath"],"consumerCapabilityDigest":consumer,"consumerInputRole":l["toPath"]}));
  }
+ let available=project_competence_dialogue::skills(s);
+ let contracts=available.as_object().into_iter().flatten().filter(|(_,capsule)|ids.values().any(|d|capsule["digest"].as_str()==Some(*d))).map(|(_,capsule)|json!({"capabilityDigest":capsule["digest"],"externalInputShape":capsule["body"]["externalInputShape"],"outputShape":capsule["body"]["outputShape"]})).collect::<Vec<_>>();
  let selected=&b["selectedGoal"];let digest=selected["node"].as_str().and_then(|id|ids.get(id)).ok_or("E_INTEGRITY: selected original output goal identity")?;
  let original_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]})).collect::<Vec<_>>();
  let mut roots=original_pins.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(root.to_owned());
@@ -31,7 +33,7 @@ pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,obse
  }
  let payload=json!({"schema":"asterion.control.original-goal-execution-role-profile-candidate/1","originalObjective":objective,"originalSource":root,
   "originalObjectiveSha256":sha(objective),"originalGoalDraftDigest":goal["digest"],"selectedCapabilityDigest":digest,"selectedOutputRole":selected["outputPath"],"selectedOutputShape":selected["shape"],
-  "actualGraphCapabilityDigests":ids.values().copied().collect::<BTreeSet<_>>(),"typedGoalDependencyRoles":links,"originalSourceContentPins":original_pins,
+  "actualGraphCapabilityDigests":ids.values().copied().collect::<BTreeSet<_>>(),"typedGoalDependencyRoles":links,"actualCapabilityContracts":contracts,"originalSourceContentPins":original_pins,
   "sourceDependencies":roots,"historicalInputOrOutputValuesRetained":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false});
  Ok(json!({"body":payload,"digest":sha(&payload.to_string())}))
 }
@@ -75,11 +77,68 @@ pub(super) fn priors(s:&Interaction,objective:&str,current:&Value,skills:&Value)
   if b["schema"]!="asterion.control.actual-native-goal-execution-role-profile/1"||p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||
    b["actualExecutionEstablished"]!=true||b["historicalInputOrOutputValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
   let historical=b["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(|r|r["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
-  if current_hashes.is_empty()||historical.is_empty()||!current_hashes.is_disjoint(&historical)||
-   b["actualGraphCapabilityDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|d|!skill_digests.contains(d)){continue;}
+  if current_hashes.is_empty()||historical.is_empty()||!current_hashes.is_disjoint(&historical){continue;}
   let role=words(b["selectedOutputRole"].as_str().unwrap_or(""));
   if intent.is_disjoint(&role){continue;}
-  out.push(p.clone());
+  if b["actualGraphCapabilityDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|d|skill_digests.contains(d)){
+   out.push(p.clone());
+  }else if let Some(mapped)=structural_transfer(p,skills){out.push(mapped);}
+
  }
  json!(out)
+}
+
+/// A source-independent principle is the typed dependency relationship, not
+/// an old answer or an old implementation identity. Substitute only uniquely
+/// corresponding complete contracts. This is a search-order hypothesis; the
+/// planner still binds fresh observations and executes the current capsules.
+fn structural_transfer(profile:&Value,skills:&Value)->Option<Value>{
+ let b=&profile["body"];
+ let contracts=b["actualCapabilityContracts"].as_array()?;
+ let graph=b["actualGraphCapabilityDigests"].as_array()?;
+ if graph.is_empty()||contracts.len()!=graph.len(){return None;}
+ let mut mapping=BTreeMap::<String,String>::new();let mut used=BTreeSet::new();
+ for old in graph{
+  let old=old.as_str()?;
+  let contract=contracts.iter().find(|c|c["capabilityDigest"]==old)?;
+  // Null/unspecified contracts do not establish structural correspondence.
+  if !contract["externalInputShape"].is_object()||!contract["outputShape"].is_object(){return None;}
+  let matches=skills.as_object()?.values().filter(|c|
+   c["body"]["externalInputShape"]==contract["externalInputShape"]&&
+   c["body"]["outputShape"]==contract["outputShape"])
+   .filter_map(|c|c["digest"].as_str()).collect::<BTreeSet<_>>();
+  // Never pick an implementation by iteration order when several share IO.
+  let next=if matches.contains(old){old}else if matches.len()==1{*matches.first()?}else{return None;};
+  if !used.insert(next.to_owned()){return None;}
+  mapping.insert(old.to_owned(),next.to_owned());
+ }
+ if mapping.iter().all(|(a,b)|a==b){return None;}
+ let mut transferred=b.clone();
+ transferred["structuralTransferBasis"]=json!({"originalActualExecutionProfileDigest":profile["digest"],
+  "completeTypedContractSubstitution":mapping,"freshOutcomeEstablished":false,
+  "roleGraphIsSearchHypothesisOnly":true,"historicalValuesReused":false});
+ let remap=|v:&Value|mapping.get(v.as_str()?).cloned().map(Value::String);
+ transferred["selectedCapabilityDigest"]=remap(&b["selectedCapabilityDigest"])?;
+ transferred["actualGraphCapabilityDigests"]=json!(used);
+ for edge in transferred["typedGoalDependencyRoles"].as_array_mut()?{
+  edge["producerCapabilityDigest"]=remap(&edge["producerCapabilityDigest"])?;
+  edge["consumerCapabilityDigest"]=remap(&edge["consumerCapabilityDigest"])?;
+ }
+ // Retain original evidence separately rather than claiming that the newly
+ // substituted graph has already executed successfully.
+ transferred["originalObservedCapabilityContracts"]=b["actualCapabilityContracts"].clone();
+ transferred["actualCapabilityContracts"]=json!(contracts.iter().map(|c|{
+  let mut c=c.clone();if let Some(d)=remap(&c["capabilityDigest"]){c["capabilityDigest"]=d;}c
+ }).collect::<Vec<_>>());
+ Some(json!({"digest":sha(&transferred.to_string()),"body":transferred}))
+}
+
+#[cfg(test)]
+mod structural_tests{
+ use super::*;
+ fn capsule(d:&str)->Value{json!({"digest":d,"body":{"externalInputShape":{"kind":"object","fields":{"observations":{"kind":"array","item":{"kind":"number"}}}},"outputShape":{"kind":"number"}}})}
+ fn profile()->Value{let c=capsule("old");json!({"digest":"original","body":{"actualGraphCapabilityDigests":["old"],"selectedCapabilityDigest":"old","typedGoalDependencyRoles":[],"actualCapabilityContracts":[{"capabilityDigest":"old","externalInputShape":c["body"]["externalInputShape"],"outputShape":c["body"]["outputShape"]}]}})}
+ #[test]fn transfers_unique_contract_not_values(){let p=structural_transfer(&profile(),&json!({"fresh":capsule("new")})).unwrap();assert_eq!(p["body"]["selectedCapabilityDigest"],"new");assert_eq!(p["body"]["structuralTransferBasis"]["freshOutcomeEstablished"],false);assert_eq!(p["digest"],sha(&p["body"].to_string()));}
+ #[test]fn ambiguity_is_not_learning(){assert!(structural_transfer(&profile(),&json!({"a":capsule("new"),"b":capsule("other")})).is_none());}
+ #[test]fn changed_contract_is_not_correspondence(){let mut c=capsule("new");c["body"]["outputShape"]=json!({"kind":"string"});assert!(structural_transfer(&profile(),&json!({"fresh":c})).is_none());}
 }

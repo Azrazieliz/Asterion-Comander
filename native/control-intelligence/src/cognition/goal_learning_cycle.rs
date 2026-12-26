@@ -10,6 +10,8 @@ use std::collections::{BTreeMap,BTreeSet,VecDeque};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{goal_workflow_adapter,goal_competence_acquisition,goal_composite_skill,hybrid_workflow,native_skill};
 type R<T>=Result<T,String>;
+mod experience_principles;
+pub(super) use experience_principles::study as study_experience_principles;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_INPUT: unified source study {k}"))}
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: unified original goal learning cycle".into())}else{Ok(())}}
@@ -39,6 +41,13 @@ fn partitions(q:&Value)->R<Partitions>{
       return Err("E_SCOPE: current original source study identity or scope changed".into());
   }
   if original_pins.insert(pin.to_owned(),partition).is_some_and(|prior|prior!=partition){return Err("E_SCOPE: identical original bytes cannot cross study partitions".into());}
+  if row["sourceKind"]=="reviewed-actual-source-experience"{
+    if row["actualPairedWorkerExecutionEvidenceRevalidated"]!=true||row["independentOutcomeEvidenceEstablished"]!=true{return Err("E_SCOPE: actual original execution experience provenance required".into());}
+    for witness in row["originalIndependentWitnessSha256s"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: actual original execution experience source witnesses")?{
+      let witness=witness.as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_INTEGRITY: original execution experience source witness pin")?;
+      if original_pins.insert(witness.to_owned(),partition).is_some_and(|prior|prior!=partition){return Err("E_SCOPE: shared original execution experience source cannot cross study partitions".into());}
+    }
+  }
   // A fit/evaluation case table must be a selected original observation, not
   // an unresolved text summary or an unverified provider-claimed outcome.
   if partition==1||partition==2||partition==3{
@@ -61,7 +70,7 @@ fn scoped(q:&Value,selected:&BTreeSet<String>)->Value{
 fn original_revision(q:&Value)->String{
  sha(&json!({"objective":q["objective"],"studyPartitions":q["studyPartitions"],
   "sourcePins":q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten())
-    .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"]])).collect::<Vec<_>>(),
+    .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>(),
   "retainedSkills":q["skills"].as_object().into_iter().flatten().map(|(k,r)|json!([k,r["digest"]])).collect::<Vec<_>>(),
   "catalogRevision":q["catalog"]["catalogRevision"],"reviewedOriginalStudyScope":q["reviewedOriginalStudyScope"]}).to_string())
 }
@@ -105,7 +114,7 @@ fn finish(v:&Value,state:&str,detail:Value)->Value{
   "portableGoalCapsule":if whole{v["wholeGoalIndependentAssessment"]["capsule"].clone()}else{Value::Null},
   "wholeGoalSourceDisjointAssessmentPassed":whole,"actualOriginalGoalExecutionEstablished":executed,"actualOriginalGoalExecution":v["actualOriginalExecution"],"actualSelectedOriginalGoalResult":selected_result,
   "actualSelectedOriginalGoalResultDigest":selected_result.map(|r|sha(&r.to_string())),
-  "nextOriginalStudyRequirement":detail,"historicalHoldoutLabelsUsedInGoalDiscoveryOrConstruction":false,"transientCapabilitiesActivated":false,
+  "sourceRelationalPrincipleEvidence":v["sourceRelationalPrincipleEvidence"],"nextOriginalStudyRequirement":detail,"historicalHoldoutLabelsUsedInGoalDiscoveryOrConstruction":false,"transientCapabilitiesActivated":false,
   "actualObjectiveFulfillmentEstablished":false,"wholeGoalObservedBehaviorQualifiedOnlyForSelectedOriginalAssessment":whole,
   "complete":true,"objectiveComplete":false,"externalEffectsAuthorized":false,"activationAuthorized":false,"publicationAuthorized":false})
 }
@@ -152,6 +161,8 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  if q.to_string().len() as u64>memory/3{return Err("E_RESOURCE: selected original study source extent".into());}
  let mut v=if q["checkpoint"].is_null(){initial(q)?}else{unseal(&q["checkpoint"])?};
  validate_cursor(q,&v)?;
+ // Principle evidence is discovered from the distinct fitting/holdout sources independently of the goal DAG. It is not passed to goal construction.
+ if v["sourceRelationalPrincipleEvidence"].is_null(){v["sourceRelationalPrincipleEvidence"]=study_experience_principles(q,&p.fit,&p.whole,c)?;}
  match v["phase"].as_str(){
   Some("discover")=>{
    let goal=goal_query(q,&p,&v);

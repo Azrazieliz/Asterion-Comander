@@ -64,6 +64,7 @@ mod plain_dataflow_android_source;
 mod plain_source_task_project;
 mod original_source_architecture_dag;
 mod original_constraint_project;
+mod original_relational_rule_project;
 mod compiler_diagnostic_adapter;
 mod compiler_source_repair;
 mod compiler_repair_continuation;

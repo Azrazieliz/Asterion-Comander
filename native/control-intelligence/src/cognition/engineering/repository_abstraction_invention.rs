@@ -53,7 +53,7 @@ fn member<'a>(q:&Value,s:&'a Symbol,b:&mut Budget,c:&AtomicBool)->Result<Option<
  let Ok(f)=rust_function(&q["snapshot"],s)else{return Ok(None)};if f.sig.asyncness.is_some()||f.sig.generics.where_clause.is_some()||f.attrs.iter().any(|a|!a.path().is_ident("doc")&&!a.path().is_ident("inline")){return Ok(None);}
  let(Some(parameters),Some(order))=(rust_params(&f),rust_order(&f))else{return Ok(None)};let syn::ReturnType::Type(_,ret)=&f.sig.output else{return Ok(None)};let result=ret.to_token_stream().to_string();if !is_type(&result)||parameters.values().any(|t|!is_type(t)){return Ok(None);}
  let mut params=vec![];for (n,a)in order.iter().zip(&f.sig.inputs){let syn::FnArg::Typed(a)=a else{return Ok(None)};let syn::Pat::Ident(p)=a.pat.as_ref()else{return Ok(None)};params.push((n.clone(),parameters[n].clone(),p.mutability.is_some()));}
- let mut normalized=Normalize{frames:vec![order.iter().enumerate().map(|(i,n)|(n.clone(),format!("input_{i}"))).collect()],locals:0,operations:0,literals:vec![],error:None};let mut body=(*f.block).clone();normalized.visit_block_mut(&mut body);
+ let mut normalized=Normalize{frames:vec![order.iter().enumerate().map(|(i,n)|(n.clone(),format!("input_{i}"))).collect()],locals:0,operations:0,literals:vec![],error:None};let mut body=*f.block;normalized.visit_block_mut(&mut body);
  // Skip tiny wrappers and scalar transforms: architectural extraction is
  // admitted only for actual substantial original implementation bodies.
  if normalized.error.is_some()||normalized.operations<18||normalized.locals<2||normalized.literals.len()>24{return Ok(None);}

@@ -11,7 +11,7 @@ pub(super) fn pack(f:&BTreeMap<String,String>)->Value{json!(f.iter().map(|(k,s)|
 fn resolve(path:&str,f:&BTreeMap<String,String>)->Option<String>{
  let path=path.trim().trim_matches('"').replace('\\',"/");let p=path.strip_prefix("file://").unwrap_or(&path);
  if f.contains_key(p){return Some(p.into());}
- let matches=f.keys().filter(|k|p.strip_suffix(k.as_str()).is_some_and(|s|s.ends_with('/'))).collect::<Vec<_>>();
+ let matches=f.keys().filter(|k|p.strip_suffix(k.as_str()).is_some_and(|s|s.ends_with('/'))||k.strip_suffix(p).is_some_and(|s|s.ends_with('/'))).collect::<Vec<_>>();
  if matches.len()==1{Some(matches[0].clone())}else{None}
 }
 fn valid_ident(s:&str)->bool{!s.is_empty()&&s.len()<=128&&s.bytes().next().is_some_and(|b|b.is_ascii_alphabetic()||b==b'_')&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')}
@@ -63,12 +63,53 @@ fn textual(raw:&str,compiler:&str,f:&BTreeMap<String,String>,out:&mut Vec<Value>
  if compiler=="python"{let mut current=None;for line in lines{let t=line.trim();if let Some(rest)=t.strip_prefix("File \""){if let Some((path,tail))=rest.split_once("\", line "){if let Some(p)=resolve(path,f){if let Some(n)=tail.split(|c:char|!c.is_ascii_digit()).next().and_then(|s|s.parse::<usize>().ok()){current=Some((p,n));}}}}
  if t.starts_with("NameError:")||t.starts_with("ImportError:"){if let Some((p,n))=&current{let names=quoted_names(t);let mut candidates=names.iter().filter_map(|name|token_diag(p,&f[p],*n,None,t,name,"unresolved-symbol")).collect::<Vec<_>>();if candidates.len()==1{out.push(candidates.remove(0));}}}}}
 }
+/// Rust's ordinary retained human diagnostics are useful when a trusted
+/// worker did not emit JSON. A help diff is a source candidate only when
+/// the exact complete old source line is present and the replacement can
+/// be projected to one bounded original byte edit. No command, location
+/// outside the frozen source manifest, or candidate self-report is followed.
+fn rust_human_location(line:&str,f:&BTreeMap<String,String>)->Option<(String,usize,usize)>{
+ let text=line.trim().strip_prefix("-->")?.trim();let(pathline,col)=text.rsplit_once(':')?;let(path,line)=pathline.rsplit_once(':')?;
+ Some((resolve(path,f)?,line.parse().ok()?,col.parse().ok()?))
+}
+fn rust_diff_line(line:&str,sign:char)->Option<(usize,&str)>{
+ let text=line.trim_start();let n=text.bytes().take_while(|b|b.is_ascii_digit()).count();if n==0{return None;}
+ let line=text[..n].parse().ok()?;let tail=text[n..].trim_start();let tail=tail.strip_prefix(sign)?.strip_prefix(' ')?;Some((line,tail))
+}
+fn exact_line_edit(file:&str,src:&str,line:usize,before:&str,after:&str,code:&str,message:&str)->Option<Value>{
+ let(a,z)=line_range(src,line)?;let original=src.get(a..z)?.trim_end_matches(['\r','\n']);if original!=before||before==after||after.len()>32768{return None;}
+ let mut prefix=before.bytes().zip(after.bytes()).take_while(|(a,b)|a==b).count();while !before.is_char_boundary(prefix)||!after.is_char_boundary(prefix){prefix=prefix.saturating_sub(1);}
+ let mut suffix=before[prefix..].bytes().rev().zip(after[prefix..].bytes().rev()).take_while(|(a,b)|a==b).count();while !before.is_char_boundary(before.len()-suffix)||!after.is_char_boundary(after.len()-suffix){suffix=suffix.saturating_sub(1);}
+ let old=before.get(prefix..before.len()-suffix)?;let new=after.get(prefix..after.len()-suffix)?;if old.len()>4096||new.len()>4096{return None;}
+ Some(json!({"path":file,"sourceSha256":sha(src),"sourceLine":line,"startByte":a+prefix,"endByte":a+before.len()-suffix,"exactToken":old,"suggestedReplacement":new,"compilerApplicability":"ExactHumanReadableCandidateOnly","compilerDiagnosticCode":code,"compilerMessage":message,"actualFullOriginalLineSha256":sha(before),"exactFullOriginalLineRevalidated":true,"candidateOnly":true}))
+}
+fn rust_human(raw:&str,files:&BTreeMap<String,String>,out:&mut Vec<Value>,suggestions:&mut Vec<Value>,unknown:&mut Vec<Value>,c:&AtomicBool)->Result<(),String>{
+ let lines=raw.lines().collect::<Vec<_>>();let mut i=0;
+ while i<lines.len(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: exact original human compiler diagnostics".into());}
+  let first=lines[i].trim();if !first.starts_with("error[")&&!first.starts_with("error:"){i+=1;continue;}
+  let code=first.strip_prefix("error[").and_then(|v|v.split(']').next()).unwrap_or("compiler-error");let message=first.split_once(':').map(|(_,m)|m.trim()).unwrap_or(first);
+  let start=i;i+=1;while i<lines.len(){let t=lines[i].trim();if t.starts_with("error[")||t.starts_with("error:")||t.starts_with("warning:")||t.starts_with("warning["){break;}i+=1;}
+  let block=&lines[start+1..i];let Some((path,line,col))=block.iter().find_map(|l|rust_human_location(l,files))else{continue;};let src=&files[&path];
+  let unresolved=matches!(code,"E0425"|"E0432"|"E0433")||message.contains("cannot find");let mut names=quoted_names(message);names.sort();names.dedup();let mut candidates=names.iter().filter_map(|name|token_diag(&path,src,line,Some(col),message,name,if unresolved{"unresolved-symbol"}else{"compiler-syntax-or-type-diagnostic"})).collect::<Vec<_>>();
+  if candidates.len()==1{let mut d=candidates.remove(0);d["compilerDiagnosticCode"]=json!(code);out.push(d);}else if let Some((a,z))=line_range(src,line){unknown.push(json!({"path":path,"sourceSha256":sha(src),"sourceLine":line,"sourceColumn":col,"compilerDiagnosticCode":code,"compilerMessage":message,"actualOriginalLineSha256":sha(&src[a..z]),"exactSymbolSpanUnresolved":true,"wholeOriginalSourceLineIsNotAnEditAuthorization":true}));}
+  let mut help=false;let mut pending:Option<(usize,&str)>=None;let mut group=Vec::new();
+  for line_text in block{
+   let trimmed=line_text.trim_start();if trimmed.starts_with("help:"){if !group.is_empty(){suggestions.push(json!({"diagnosticCode":code,"atomicExactHumanReadableCandidateEdits":std::mem::take(&mut group),"candidateOnly":true}));}help=true;pending=None;continue;}
+   if trimmed.starts_with("note:"){if !group.is_empty(){suggestions.push(json!({"diagnosticCode":code,"atomicExactHumanReadableCandidateEdits":std::mem::take(&mut group),"candidateOnly":true}));}help=false;pending=None;continue;}
+   if !help{continue;}
+   if let Some((n,before))=rust_diff_line(line_text,'-'){pending=Some((n,before));continue;}
+   if let Some((n,after))=rust_diff_line(line_text,'+'){if let Some((old_n,before))=pending.take(){if n==old_n{if let Some(edit)=exact_line_edit(&path,src,n,before,after,code,message){group.push(edit);continue;}}group.clear();help=false;}}
+  }
+  if !group.is_empty(){suggestions.push(json!({"diagnosticCode":code,"atomicExactHumanReadableCandidateEdits":group,"candidateOnly":true}));}
+ }
+ Ok(())
+}
 pub(super) fn normalize(observation:&Value,files:&BTreeMap<String,String>,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let compiler=nonempty(observation,"compiler")?;let raw=observation["diagnosticText"].as_str().ok_or("E_SCOPE: exact retained compiler diagnostic text")?;if observation["sourceManifest"]!=json!(manifest(files))||observation["diagnosticSha256"]!=sha(&raw)||observation["exitCode"].as_i64().is_none()||raw.len()>2*1024*1024{return Err("E_INTEGRITY: exact compiler observation source/log bytes required".into());}
- let mut diagnostics=vec![];let mut machine=vec![];let mut unresolved=vec![];b.spend(1,(raw.len()/32+1)as u64)?;
- if matches!(compiler.as_str(),"rustc"|"cargo"){for line in raw.lines(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: compiler diagnostic normalization".into());}if let Ok(v)=serde_json::from_str::<Value>(line){let message=if v["reason"]=="compiler-message"{&v["message"]}else{&v};if message["spans"].is_array(){rust_record(message,files,&mut diagnostics,&mut machine);}}}}
+ let mut diagnostics=vec![];let mut machine=vec![];let mut human=vec![];let mut unresolved=vec![];b.spend(1,(raw.len()/32+1)as u64)?;
+ if matches!(compiler.as_str(),"rustc"|"cargo"){for line in raw.lines(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: compiler diagnostic normalization".into());}if let Ok(v)=serde_json::from_str::<Value>(line){let message=if v["reason"]=="compiler-message"{&v["message"]}else{&v};if message["spans"].is_array(){rust_record(message,files,&mut diagnostics,&mut machine);}}}rust_human(&raw,files,&mut diagnostics,&mut human,&mut unresolved,c)?;}
  else if matches!(compiler.as_str(),"javac"|"kotlinc"|"tsc"|"clang"|"gcc"|"g++"|"clang++"|"python"){textual(&raw,&compiler,files,&mut diagnostics,&mut unresolved);}
  else{unresolved.push(json!({"compiler":compiler,"reason":"unadmitted compiler diagnostic format"}));}
- if diagnostics.is_empty()&&machine.is_empty()&&observation["exitCode"]!=0{unresolved.push(json!({"compiler":compiler,"reason":"compiler failed without an admitted exact source diagnostic"}));}let mut seen=BTreeSet::new();diagnostics.retain(|d|seen.insert(d.to_string()));let mut seen=BTreeSet::new();machine.retain(|d|seen.insert(d.to_string()));
- Ok(json!({"schema":"asterion.control.source-bound-compiler-diagnostics/1","compiler":compiler,"compilerExitCode":observation["exitCode"],"exactSourceManifest":manifest(files),"diagnosticSha256":observation["diagnosticSha256"],"diagnostics":diagnostics,"atomicMachineApplicableSuggestionGroups":machine,"unresolvedDiagnostics":unresolved,"diagnosticTranscriptComplete":observation["diagnosticTranscriptComplete"]==true,"nativeCompilerInvoked":false,"actualWorkerReceiptAuthenticatedByNative":false,"normalizationDigest":digest("control.source-bound-compiler-diagnostics",&json!([observation["diagnosticSha256"],manifest(files)]))?}))
+ if diagnostics.is_empty()&&machine.is_empty()&&human.is_empty()&&observation["exitCode"]!=0{unresolved.push(json!({"compiler":compiler,"reason":"compiler failed without an admitted exact source diagnostic"}));}let mut seen=BTreeSet::new();diagnostics.retain(|d|seen.insert(d.to_string()));let mut seen=BTreeSet::new();machine.retain(|d|seen.insert(d.to_string()));
+ Ok(json!({"schema":"asterion.control.source-bound-compiler-diagnostics/1","compiler":compiler,"compilerExitCode":observation["exitCode"],"exactSourceManifest":manifest(files),"diagnosticSha256":observation["diagnosticSha256"],"diagnostics":diagnostics,"atomicMachineApplicableSuggestionGroups":machine,"atomicExactHumanReadableCompilerCandidateGroups":human,"humanReadableCompilerCandidateEditsAreNotMachineApplicableOrIndependentlyVerified":true,"unresolvedDiagnostics":unresolved,"diagnosticTranscriptComplete":observation["diagnosticTranscriptComplete"]==true,"nativeCompilerInvoked":false,"actualWorkerReceiptAuthenticatedByNative":false,"normalizationDigest":digest("control.source-bound-compiler-diagnostics",&json!([observation["diagnosticSha256"],manifest(files)]))?}))
 }

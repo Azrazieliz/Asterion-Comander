@@ -39,6 +39,16 @@ fn machine_group(row:&Value,f:&BTreeMap<String,String>)->Result<Vec<Edit>,String
  out.push(Edit{path,start:a,end:z,before:before.into(),after:after.into(),basis:"actual-machine-applicable-compiler-suggestion".into()});}
  Ok(out)
 }
+fn human_group(row:&Value,f:&BTreeMap<String,String>)->Result<Vec<Edit>,String>{
+ if row["candidateOnly"]!=true{return Err("E_SCOPE: compiler human suggestion must remain a source candidate".into());}let mut out=vec![];
+ for d in row["atomicExactHumanReadableCandidateEdits"].as_array().ok_or("E_SCOPE: exact human compiler candidate source edits")?{
+    let path=nonempty(d,"path")?;let source=f.get(&path).ok_or("E_INTEGRITY: compiler candidate outside source manifest")?;
+    let(a,z)=d["startByte"].as_u64().zip(d["endByte"].as_u64()).ok_or("E_SCOPE: exact human compiler candidate extent")?;let(a,z)=(a as usize,z as usize);let before=d["exactToken"].as_str().ok_or("E_SCOPE: exact compiler preimage")?;let after=d["suggestedReplacement"].as_str().ok_or("E_SCOPE: exact compiler replacement")?;
+    let actual_line=d["sourceLine"].as_u64().and_then(|n|n.checked_sub(1)).and_then(|n|source.lines().nth(n as usize)).ok_or("E_SCOPE: exact source line for human compiler alternative")?;
+    if !path.ends_with(".rs")||d["compilerApplicability"]!="ExactHumanReadableCandidateOnly"||d["candidateOnly"]!=true||d["exactFullOriginalLineRevalidated"]!=true||d["actualFullOriginalLineSha256"]!=adapter::sha(actual_line)||d["sourceSha256"]!=adapter::sha(source)||source.get(a..z)!=Some(before)||after.len()>4096||before.len()>4096{return Err("E_INTEGRITY: exact human compiler alternative candidate changed".into());}
+    out.push(Edit{path,start:a,end:z,before:before.into(),after:after.into(),basis:"exact-source-human-readable-compiler-suggestion-candidate-not-yet-verified".into()});
+ }Ok(out)
+}
 fn overlaps(a:&Edit,b:&Edit)->bool{a.path==b.path&&(a.start<b.end&&b.start<a.end||a.start==a.end&&b.start==b.end&&a.start==b.start||a.start==a.end&&b.start<a.start&&a.start<b.end||b.start==b.end&&a.start<b.start&&b.start<a.end)}
 fn apply(f:&BTreeMap<String,String>,edits:&[Edit])->Result<(BTreeMap<String,String>,Vec<Value>),String>{
  let mut result=f.clone();let mut groups=BTreeMap::<String,Vec<&Edit>>::new();for e in edits{groups.entry(e.path.clone()).or_default().push(e);}
@@ -52,6 +62,7 @@ fn apply(f:&BTreeMap<String,String>,edits:&[Edit])->Result<(BTreeMap<String,Stri
 pub(super) fn propose(normalized:&Value,f:&BTreeMap<String,String>,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let mut groups=vec![];let mut unresolved=normalized["unresolvedDiagnostics"].as_array().cloned().unwrap_or_default();
  for r in normalized["atomicMachineApplicableSuggestionGroups"].as_array().into_iter().flatten(){let group=machine_group(r,f)?;if !group.is_empty(){groups.push(group);}}
+ for r in normalized["atomicExactHumanReadableCompilerCandidateGroups"].as_array().into_iter().flatten(){let group=human_group(r,f)?;if !group.is_empty(){groups.push(group);}}
  for d in normalized["diagnostics"].as_array().into_iter().flatten(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: source repair".into());}b.spend(1,1)?;let path=nonempty(d,"path")?;let source=f.get(&path).ok_or("E_INTEGRITY: diagnostic path absent")?;let(a,z)=d["startByte"].as_u64().zip(d["endByte"].as_u64()).ok_or("E_SCOPE: original diagnostic byte extent")?;let name=d["exactToken"].as_str().ok_or("E_SCOPE: original diagnostic token")?;
  if d["sourceSha256"]!=adapter::sha(source)||source.get(a as usize..z as usize)!=Some(name){return Err("E_INTEGRITY: original diagnostic source span changed".into());}
  if groups.iter().flatten().any(|e|e.path==path&&e.start<=z as usize&&e.end>=a as usize){continue;}

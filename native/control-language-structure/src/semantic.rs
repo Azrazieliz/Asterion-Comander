@@ -49,6 +49,32 @@ impl SemanticSpace{
         if !available{for id in grams(&word){if let Some(vector)=self.subwords.get(&id){available=true;for(i,v)in vector.iter().enumerate(){values[i]+=f64::from(*v);}}}}
         available.then(||normalize(&values))
     }
+    /// Recover a local semantic representation for an unseen or ambiguous
+    /// surface from its actual parsed dependency context. These are the same
+    /// signed context coordinates used during source learning. No new word
+    /// equivalence or facts are installed and no persistent weights change.
+    pub fn contextual_representation(&self,surface:&str,pos:&str,governor:Option<(&str,&str)>,dependents:&[(&str,&str)],neighbors:&[(&str,usize)])->Option<Vec<i16>>{
+        let base=self.representation(surface);
+        let lemmas=self.lemmas(surface);
+        if lemmas.len()==1{return base;}
+        if self.dimensions==0{return base;}
+        let mut local=vec![0.;self.dimensions];let mut observations=0usize;
+        let representative=|w:&str|self.lemmas(w).into_iter().next().unwrap_or_else(||w.to_lowercase());
+        if let Some((word,relation))=governor{let key=representative(word);projection(&mut local,feature(&["governor",relation,&key]),1.);projection(&mut local,feature(&["governor-word",&key]),0.5);observations+=1;}
+        for (word,relation) in dependents{let key=representative(word);projection(&mut local,feature(&["dependent",relation,&key]),1.);projection(&mut local,feature(&["dependent-word",&key]),0.5);observations+=1;}
+        for (word,distance) in neighbors{let key=representative(word);projection(&mut local,feature(&["neighbor",&key]),1./(*distance).max(1)as f64);observations+=1;}
+        if observations<2{return base;}
+        if !pos.is_empty(){projection(&mut local,feature(&["grammatical-profile",pos]),0.5);}
+        let context=normalize(&local);
+        if !context.iter().any(|&v|v!=0){return base;}
+        // A known lexical form retains its learned prior. For a completely
+        // unseen form, its spelling alone need not determine its semantics.
+        if lemmas.is_empty(){if let Some(prior)=base{return Some(normalize(&prior.iter().zip(&context).map(|(&a,&b)|0.5*f64::from(a)+0.5*f64::from(b)).collect::<Vec<_>>()));}return Some(context);}
+        let mut mixture=vec![0.;self.dimensions];let mut total=0.;
+        let Some(choices)=self.forms.get(&surface.to_lowercase())else{return base;};
+        for (key,count) in choices{if let Some(vector)=self.lexemes.get(key){let agreement=vector.iter().zip(&context).map(|(&a,&b)|f64::from(a)*f64::from(b)).sum::<f64>()/900_000_000.;let weight=f64::from(*count).sqrt()*(2.*agreement.clamp(-1.,1.)).exp();for(i,&v)in vector.iter().enumerate(){mixture[i]+=weight*f64::from(v);}total+=weight;}}
+        if total<=f64::EPSILON{return base;}Some(normalize(&mixture))
+    }
     pub fn similarity(&self,a:&str,b:&str)->Option<f64>{
         if a.eq_ignore_ascii_case(b){return Some(1.);}let la=self.lemmas(a);let lb=self.lemmas(b);if la.iter().any(|a|lb.contains(a)){return Some(1.);}
         let av=self.representation(a)?;let bv=self.representation(b)?;let mut dot=0f64;let mut an=0f64;let mut bn=0f64;

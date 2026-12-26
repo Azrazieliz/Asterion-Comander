@@ -1,0 +1,17 @@
+// Cross-medium objective-grounded evaluation of actual visible geometry.
+// Adapters supply observed bounds, not template intentions. The same scoring
+// works for document pages, interactive screens, and arbitrary textual forms.
+const CVLayoutEvidence=(()=>{
+ const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+ function goals(brief){return CVObjective.qualifiers(brief||'',{density:{compact:/\b(compact|dense|information-rich)\b/i,spacious:/\b(spacious|airy|generous spacing|breathing room)\b/i},hierarchy:{strong:/\b(clear hierarchy|strong hierarchy|prominent headings|distinct headings)\b/i},legibility:{large:/\b(large text|large type|large font|easy to read|easy-to-read)\b/i}});}
+ function evaluate(brief,surfaces){const intent=goals(brief),observations=[],issues=[];let loss=0,n=0;
+  for(const s of surfaces){const rows=s.elements.filter(v=>v.bounds.every(Number.isFinite)&&v.bounds[2]>0&&v.bounds[3]>0&&v.fontSize>0),body=rows.filter(v=>v.role==='body'),heads=rows.filter(v=>v.role==='heading');if(!rows.length)continue;
+   const median=a=>{const r=a.slice().sort((x,y)=>x-y);return r[Math.floor(r.length/2)]??null;},bodySize=median(body.map(v=>v.fontSize)),headingSize=median(heads.map(v=>v.fontSize)),ratios=[],gaps=[];
+   for(const a of rows){const [x,y,w,h]=a.bounds;const below=rows.filter(b=>b!==a&&b.bounds[1]>=y+h-.5&&Math.min(x+w,b.bounds[0]+b.bounds[2])-Math.max(x,b.bounds[0])>Math.min(w,b.bounds[2])*.35).sort((a,b)=>a.bounds[1]-b.bounds[1])[0];if(below)gaps.push(Math.max(0,below.bounds[1]-y-h)/a.fontSize);if(a.role==='body')ratios.push(w/a.fontSize);}
+   const gap=median(gaps),hierarchy=bodySize&&headingSize?headingSize/bodySize:null,minBody=body.length?Math.min(...body.map(v=>v.fontSize)):null,readability=median(ratios);const measured={surfaceId:s.id,observedElementCount:rows.length,observedBodyMedianFontSize:bodySize,observedMinimumBodyFontSize:minBody,observedHeadingToBodyRatio:hierarchy,observedVerticalGapInEm:gap,observedMedianBodyLineWidthInEm:readability};observations.push(measured);
+   for(const r of intent.requirements){if(r.polarity!=='require')continue;let deficit=null;if(r.domain==='density'&&gap!==null)deficit=r.value==='spacious'?Math.max(0,.35-gap):Math.max(0,gap-1.1);else if(r.domain==='hierarchy'&&hierarchy!==null)deficit=Math.max(0,1.3-hierarchy);else if(r.domain==='legibility'&&minBody!==null)deficit=Math.max(0,18-minBody)/18;if(deficit!==null){loss+=cl(deficit,0,3);n++;if(deficit>.02)issues.push({surfaceId:s.id,originalRequirement:r,actualDeficit:deficit});}}
+  }return{schema:'asterion.control.cross-medium-layout-geometry/1',originalObjective:brief,originalStyleRequirements:intent.requirements,unresolvedStyleConflicts:intent.conflicts,observations,measuredObjectiveDeficits:issues,actualComparableConstraintCount:n,objectiveGeometryLoss:n?loss/n:0,professionalQualityEstablished:false};}
+ // Only compare candidates retaining the complete original semantic scope.
+ function compare(a,b,baseIds,candidateIds){const canonical=x=>JSON.stringify([...new Set(x)].sort()),scope=canonical(baseIds)===canonical(candidateIds),sameCount=a.actualComparableConstraintCount===b.actualComparableConstraintCount;return{sourceScopePreserved:scope,comparableObservationCountPreserved:sameCount,baselineObjectiveLoss:a.objectiveGeometryLoss,candidateObjectiveLoss:b.objectiveGeometryLoss,actualObjectiveGeometryImproved:scope&&sameCount&&a.actualComparableConstraintCount>0&&b.objectiveGeometryLoss+0.005<a.objectiveGeometryLoss};}
+ return{evaluate,compare};
+})();

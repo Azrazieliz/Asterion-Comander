@@ -448,6 +448,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let search=if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
                 else if structured{super::structured_program_synthesis::resume(&v["child"],&v["constructionGrammar"],&v["fit"],&g,c)?}
                 else{engineering::resume_search(&v["child"],&g,c)?};
+            let search_reason=search["reason"].clone();
             if search["state"]=="candidate"{
                 let candidate=search["candidate"].clone();
                 let contract=actual_input_contract(&candidate["program"],&effective_mapping,&v["fit"])?;
@@ -485,7 +486,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             else{return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,
                 "constructionReceipt":search["receipt"],"actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
-            Ok(suspended(&v,search["reason"].clone()))
+            Ok(suspended(&v,search_reason))
         }
         Some("independent-source-evaluation")=>{
             let assessed=engineering::resume_evaluation(&v["child"],&g,c)?;

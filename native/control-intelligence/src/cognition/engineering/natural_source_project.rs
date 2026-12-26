@@ -188,6 +188,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}
    if let Some(project)=super::plain_state_android_source::run(q,&objective,&contract,c)?{return Ok(project);}
    if let Some(project)=super::plain_dataflow_android_source::run(q,&objective,&contract,c)?{return Ok(project);}
+   if let Some(project)=super::original_relational_rule_project::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}
    if let Some(project)=super::original_constraint_project::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}
    if let Some(project)=super::plain_goal_dataflow_source::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}
    if let Some(project)=super::plain_goal_state_architecture::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}

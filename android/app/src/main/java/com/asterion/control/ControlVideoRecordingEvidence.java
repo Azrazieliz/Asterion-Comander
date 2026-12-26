@@ -233,6 +233,12 @@ final class ControlVideoRecordingEvidence {
                 // Release the already-completed video decoder before any
                 // optional same-recording PCM decoding.
                 if(codec!=null){if(started)codec.stop();codec.release();codec=null;started=false;}
+                // OCR the actual selected source rasters before the more expensive
+                // optional native semantic observer. Preserve independent source
+                // text evidence if native semantic inference later abstains.
+                result.put("nativeVisualObjectiveActualWorkingRasterReceipts",workingReceipts(chosen));
+                try{JSONObject visualText=ControlRecordingVisualTextEvidence.inspect(chosen,objective,cancelled);if(visualText!=null){ControlRecordingVisualTextEvidence.validate(visualText,result.getJSONArray("nativeVisualObjectiveActualWorkingRasterReceipts"));result.put("nativeActualRecordingVisualTextCandidates",visualText);}}
+                catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* No fabricated visual text; preserve independently decoded source context. */}
                 ControlRecordingAudioSource.Evidence selectedAudio=null;if(audioObjective(objective))try{selectedAudio=ControlRecordingAudioSource.decode(app,uri,file,semantic.preferredAudioStart(audioStart(objective,timestamps.get(0),timestamps.get(timestamps.size()-1)),objective),cancelled);}
                 catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve actual original visual source evidence. */}
                 try(ControlRecordingAudioSource.Evidence audio=selectedAudio){

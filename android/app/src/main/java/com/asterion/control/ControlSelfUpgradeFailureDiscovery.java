@@ -125,6 +125,24 @@ final class ControlSelfUpgradeFailureDiscovery {
         JSONArray source=history.getJSONArray("latestToEarliest"),routes=new JSONArray();for(int i=0;i<source.length();i++){JSONObject row=source.getJSONObject(i);routes.put(new JSONObject().put("candidateTransport",row.getString("candidateTransport")).put("actualOwnedSourceConstructionRoute",row.getString("actualOwnedSourceConstructionRoute")).put("workerReceiptSha256",row.getString("workerReceiptSha256")));}
         return new JSONObject().put("schema","asterion.control.actual-owned-source-construction-history/1").put("lineageDigest",history.getString("digest")).put("actualOriginalBuiltSourceIdentity",history.getString("actualOriginalBuiltSourceIdentity")).put("latestToEarliest",routes).put("actualPersistentComparableFailureObserved",basis.optBoolean("actualPersistentComparableFailureObserved",false)).put("allLinkedActualRecordsRevalidated",true);
     }
+    /** Actual prior failed compiler evidence from an authenticated paired
+     * worker assessment. Diagnostics are supplied as source data only; the
+     * current isolated candidate has already been reconstructed from exact
+     * preimages and transport. They cannot authorize commands or installation. */
+    static JSONObject compilerObservation(ControlCognitiveTasks tasks,JSONObject basis)throws Exception{
+        Origin original=origin(tasks,basis.getString("assessmentTaskId"),basis.getString("assessmentResultPin"));
+        JSONArray failures=original.assessment.optJSONArray("actualOutstandingWorkerDiagnostics"),selected=new JSONArray();
+        for(int i=0;failures!=null&&i<failures.length();i++){
+            JSONObject row=failures.getJSONObject(i);String profile=row.getString("verificationProfile"),text=row.optString("originalCandidateDiagnosticText","");
+            if(!"reviewed-locked-offline-rust-integration-v1".equals(profile)||text.isBlank()||text.length()>65536)continue;
+            if(!basis.getString("priorCandidateTransport").equals(row.optString("sourceUpgradeTransport"))||row.getInt("actualCandidateExitCode")==0)throw new SecurityException("Previous actual compiler candidate identity changed.");
+            selected.put(new JSONObject().put("verificationProfile",profile).put("actualCandidateExitCode",row.getInt("actualCandidateExitCode")).put("originalCandidateDiagnosticText",text).put("diagnosticTextSha256",sha(text)));
+        }
+        if(selected.length()==0)return null;
+        return new JSONObject().put("schema","asterion.control.actual-owned-rust-compiler-failure-observation/1").put("actualBuiltSourceIdentity",original.assessment.getString("actualBuiltSourceIdentity"))
+            .put("priorCandidateTransport",basis.getString("priorCandidateTransport")).put("actualWorkerReceiptSha256",original.assessment.getString("actualWorkerReceiptSha256"))
+            .put("actualObservedFailures",selected).put("exactPairedWorkerFailureRevalidated",true).put("externalEffectsAuthorized",false);
+    }
     static boolean repeatsFailedTransport(ControlCognitiveTasks tasks,JSONObject basis,String transport)throws Exception{
         JSONArray rows=lineage(tasks,basis.getString("assessmentTaskId"),basis.getString("assessmentResultPin")).getJSONArray("latestToEarliest");
         for(int i=0;i<rows.length();i++)if(transport.equals(rows.getJSONObject(i).getString("candidateTransport")))return true;

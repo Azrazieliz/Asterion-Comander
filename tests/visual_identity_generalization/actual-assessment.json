@@ -1,0 +1,51 @@
+{
+  "schema": "asterion.control.source-mention-generalization-assessment/1",
+  "sourceFiles": [
+    "visual_conceptual.js",
+    "visual_storyboard.js"
+  ],
+  "actualSourceInterpreter": true,
+  "receipts": [
+    {
+      "semanticIdentity": "disk",
+      "actorId": "actor-1",
+      "actualFrames": 4,
+      "attributeBearingTemporalBindingsRetained": true
+    },
+    {
+      "semanticIdentity": "square",
+      "actorId": "actor-1",
+      "actualFrames": 4,
+      "attributeBearingTemporalBindingsRetained": true
+    },
+    {
+      "semanticIdentity": "reservoir",
+      "actorId": "actor-1",
+      "actualFrames": 4,
+      "attributeBearingTemporalBindingsRetained": true
+    },
+    {
+      "semanticIdentity": "signal relay",
+      "actorId": "actor-1",
+      "actualFrames": 4,
+      "attributeBearingTemporalBindingsRetained": true
+    },
+    {
+      "semanticIdentity": "memory archive",
+      "actorId": "actor-1",
+      "actualFrames": 4,
+      "attributeBearingTemporalBindingsRetained": true
+    },
+    {
+      "semanticIdentity": "weather observatory",
+      "actorId": "actor-1",
+      "actualFrames": 4,
+      "attributeBearingTemporalBindingsRetained": true
+    }
+  ],
+  "ambiguousBareAliasRejected": true,
+  "appearanceQualifiedAliasResolved": true,
+  "incompatibleAppearanceRejected": true,
+  "rasterQualityEstablished": false,
+  "deviceQualified": false
+}

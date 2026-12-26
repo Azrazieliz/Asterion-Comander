@@ -82,7 +82,10 @@ fn graph_features(model:&StructureModel,tokens:&[Token],tags:&[usize],state:&Sta
     }}
     if let Some(semantic)=&model.semantic{
         for lemma in semantic.lemmas(word){f(&mut out,&["semantic","lemma",&lemma]);f(&mut out,&["semantic","lemma-relation",&lemma,rel]);}
-        if let Some(vector)=semantic.representation(word){
+        let governor=token_at(tokens,Some(head)).map(|parent|(parent.lower.as_str(),rel.as_str()));
+        let dependents=children[id].iter().map(|&child|(tokens[child-1].lower.as_str(),model.relations[state.relations[child]].as_str())).collect::<Vec<_>>();
+        let neighbors=[-2isize,-1,1,2].into_iter().filter_map(|delta|id.checked_add_signed(delta).filter(|n|*n>0&&*n<=tokens.len()).map(|n|(tokens[n-1].lower.as_str(),delta.unsigned_abs()))).collect::<Vec<_>>();
+        if let Some(vector)=semantic.contextual_representation(word,pos,governor,&dependents,&neighbors){
             let mut dimensions=vector.iter().enumerate().collect::<Vec<_>>();dimensions.sort_by_key(|(i,v)|(std::cmp::Reverse(v.unsigned_abs()),*i));
             for (dimension,value) in dimensions.into_iter().take(8).filter(|(_,v)|**v!=0){
                 let d=dimension.to_string();let sign=if *value<0{"negative"}else{"positive"};

@@ -1430,6 +1430,18 @@ public final class ControlCognitionRuntime {
     JSONObject reviewSelfEvolutionBundle(String priorTask,String priorDigest,String objective,JSONArray upgrades,JSONObject acceptance,JSONObject scenarios,String migrationObjective,JSONObject migrationAcceptance)throws Exception{return ControlSelfEvolutionBundle.review(tasks,cognition,priorTask,priorDigest,objective,upgrades,acceptance,scenarios,migrationObjective,migrationAcceptance);}
     String submitSelfEvolutionBundle(JSONObject scope)throws Exception{JSONObject r=ControlSelfEvolutionBundle.admit(tasks,cognition,scope);return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.SELF_EVOLUTION_BUNDLE);}
     JSONArray sourceSystemInventionChoices(String project)throws Exception{return ControlSourceSystemInvention.choices(cognition,project);}
+    JSONArray originalSourceStudyChoices(String project,String conversation)throws Exception{
+        JSONArray choices=sourceSystemInventionChoices(project),rows=tasks.snapshot().optJSONArray("tasks");
+        for(int i=0;rows!=null&&i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i),request=row==null?null:row.optJSONObject("request"),result=row==null?null:row.optJSONObject("result");
+            if(request==null||result==null||!ControlProjectCompilerContinuation.OP.equals(request.optString("operation"))||!Boolean.TRUE.equals(result.opt("actualPairedWorkerReceiptSourceMatched")))continue;
+            JSONObject experience=result.optJSONObject("actualSourceExecutionExperience");
+            if(experience==null||experience.optJSONArray("actualOriginalObservedRecords")==null||experience.getJSONArray("actualOriginalObservedRecords").length()==0||!result.optString("actualPairedWorkerReceiptSha256").equals(experience.optString("actualWorkerReceiptSha256")))continue;
+            String id=row.getString("id"),pin=ControlCognitiveTasks.requestSha256(result);
+            if(tasks.reviewedResultCurrent(id,pin,project,conversation))choices.put(new JSONObject().put("kind","source-experience").put("taskId",id).put("resultPin",pin).put("name","Execution experience: "+row.optString("objective","original source observations")));
+        }
+        return choices;
+    }
     JSONObject reviewSourceSystemInvention(String project,String objective,JSONArray selected,JSONObject independent)throws Exception{return ControlSourceSystemInvention.review(cognition,project,objective,selected,independent);}
     JSONObject reviewSourceSystemInventionWithEffects(String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject workflow)throws Exception{return ControlSourceSystemInvention.reviewWithEffects(cognition,project,objective,selected,independent,service,workflow);}
     JSONObject reviewSourceSystemInventionWithAlgorithms(String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject effects,JSONArray algorithms,JSONObject stateWorkflow)throws Exception{return ControlSourceSystemInvention.reviewWithAlgorithms(cognition,project,objective,selected,independent,service,effects,algorithms,stateWorkflow);}

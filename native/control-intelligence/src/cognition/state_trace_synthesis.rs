@@ -20,6 +20,18 @@ fn input(n:&str)->Value{json!({"op":"input","path":format!("/{}",esc(n))})}
 fn get(v:Value,path:&str)->Value{json!({"op":"get","value":v,"path":path})}
 fn arr(items:Vec<Value>)->Value{json!({"op":"array","items":items})}
 fn append(a:Value,b:Value)->Value{json!({"op":"concat","args":[a,arr(vec![b])]})}
+fn fit_protocol_step(event:&Value,state:&Value,initial:&Value,context:&BTreeMap<String,Value>)->Value{json!({"event":{"event":event,"initial":initial,"context":context},"output":state})}
+fn fit_protocol_traces_complete(fit:&[Value],event:&str,trace:Option<&str>,context:&[String])->Vec<Value>{
+ let mut rows=Vec::new();let mut total=0usize;
+ for row in fit{
+    let Some(events)=row["input"][event].as_array()else{return vec![];};let states=if let Some(role)=trace{row["input"][role].as_array()}else{row["output"].as_array()};let Some(states)=states else{return vec![];};if states.len()!=events.len()+1||events.is_empty(){continue;}
+    total+=events.len();if total>4096{return vec![];}
+    let source_context=context.iter().map(|name|(name.clone(),row["input"][name.as_str()].clone())).collect::<BTreeMap<_,_>>();
+    let steps=events.iter().enumerate().map(|(i,e)|fit_protocol_step(e,&states[i+1],&states[0],&source_context)).collect::<Vec<_>>();
+    rows.push(json!({"id":row["id"],"partition":"fit","originalSourceRoot":row["sourceRoot"],"steps":steps}));
+ }
+ rows
+}
 /// Detect observation columns that structurally reveal the target through
 /// an aligned state history. If the event/initial-state role remains
 /// ambiguous, request exact role review instead of letting a generic
@@ -80,7 +92,12 @@ fn detect_prefix_observations(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R
       source_pairs.push(json!({"transitionId":id,"actualEarlierPrefixCaseId":before["id"],"actualLaterPrefixCaseId":after["id"],"actualEarlierOriginalSourceRoot":before["sourceRoot"],"actualLaterOriginalSourceRoot":after["sourceRoot"],"actualExactOneEventPrefixWitness":true}));
     }
     if !consistent||transitions.len()<4||transitions.len()>2048||transitions.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{continue;}
-    let body=json!({"schema":"asterion.control.observed-original-transition-role-study/1","eventInputRole":event,"observedTraceRole":null,"outputMode":"final-state","initialState":initial,"stateShape":state_shape,"contextRoles":context,"excludedObservationOnlyInputRoles":excluded,"actualOriginalFitTransitionCases":transitions,"actualOriginalAdjacentPrefixSourceWitnesses":source_pairs,"derivedFromObservedAdjacentPrefixesRatherThanAvailableFullTrace":true,"independentOriginalWholeSequenceAssessmentRequired":true,"heldOutLabelsUsedInTransitionDerivation":false});candidates.push(seal(&body));
+    let mut protocol_traces=Vec::new();let mut protocol_steps=0usize;
+    for (i,(init,context_value,events)) in pieces.iter().enumerate(){if events.is_empty(){continue;}let mut steps=Vec::new();let mut complete=true;
+      for at in 0..events.len(){let next=sha(&json!([init,context_value,&events[..=at]]).to_string());let Some(&p)=prefixes.get(&next)else{complete=false;break;};steps.push(fit_protocol_step(&events[at],&fit[p]["output"],init,context_value));}
+      if complete{protocol_steps+=steps.len();if protocol_steps>4096{protocol_traces.clear();break;}protocol_traces.push(json!({"id":fit[i]["id"],"partition":"fit","originalSourceRoot":fit[i]["sourceRoot"],"steps":steps}));}
+    }
+    let body=json!({"schema":"asterion.control.observed-original-transition-role-study/1","eventInputRole":event,"observedTraceRole":null,"outputMode":"final-state","initialState":initial,"stateShape":state_shape,"contextRoles":context,"excludedObservationOnlyInputRoles":excluded,"actualOriginalFitTransitionCases":transitions,"actualOriginalFitProtocolTraces":protocol_traces,"actualOriginalAdjacentPrefixSourceWitnesses":source_pairs,"derivedFromObservedAdjacentPrefixesRatherThanAvailableFullTrace":true,"independentOriginalWholeSequenceAssessmentRequired":true,"heldOutLabelsUsedInTransitionDerivation":false});candidates.push(seal(&body));
  }
  if candidates.len()==1{Ok(candidates.pop())}else{Ok(None)}
 }
@@ -142,9 +159,10 @@ pub(super) fn detect(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R<Option<V
     if !consistent{break;}
    }
    if !consistent||transitions.len()<4||transitions.len()>2048||transitions.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{continue;}
+   let protocol_traces=fit_protocol_traces_complete(fit,event,trace,&context);
    let body=json!({"schema":"asterion.control.observed-original-transition-role-study/1","eventInputRole":event,"observedTraceRole":trace,
     "outputMode":if trace.is_some(){"final-state"}else{"complete-state-history"},"initialState":initial,"stateShape":state_shape,
-    "contextRoles":context,"excludedObservationOnlyInputRoles":excluded,"actualOriginalFitTransitionCases":transitions,
+    "contextRoles":context,"excludedObservationOnlyInputRoles":excluded,"actualOriginalFitTransitionCases":transitions,"actualOriginalFitProtocolTraces":protocol_traces,
     "independentOriginalWholeSequenceAssessmentRequired":true,"heldOutLabelsUsedInTransitionDerivation":false});
    candidates.push(seal(&body));
   }
@@ -227,6 +245,33 @@ fn compose(plan:&Value,candidate:&Value)->R<Value>{
    "observedTraceAlignmentDigest":plan["digest"],"actualDerivedExternalContextRoles":context_roles,"originalObservationOnlyRolesExcluded":b["excludedObservationOnlyInputRoles"],
    "wholeOriginalEventSequenceFitReplayPending":true,"independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false}))
 }
+/// A latent discrete state mechanism is a distinct source-derived alternative
+/// when the direct typed transition program cannot be constructed. The
+/// source protocol learner merges actual observed prefixes by deterministic
+/// congruence, preserving every observed output. The emitted WP09 fold fails
+/// on an unknown event, rather than inventing a transition or world effect.
+fn compose_protocol(plan:&Value,observed:&Value)->R<Value>{
+ let b=unseal(plan)?;let model=&observed["candidate"]["model"];
+ if observed["originalObservedTransitionsReplayed"]!=true||observed["heldCasesUsed"]!=false||model["initialState"]!=0{return Err("E_EVIDENCE: exact original fitted protocol quotient required".into());}
+ let states=model["states"].as_array().filter(|v|!v.is_empty()&&v.len()<=1024).ok_or("E_RESOURCE: fitted latent state model extent")?;
+ let mut transitions=Vec::new();for (i,row) in states.iter().enumerate(){if row["state"]!=json!(i){return Err("E_INTEGRITY: inferred latent state identity changed".into());}
+  for edge in row["transitions"].as_array().ok_or("E_SCOPE: original fitted latent transitions")?{if edge["nextState"].as_u64().is_none_or(|n|n>=states.len() as u64){return Err("E_INTEGRITY: original fitted latent transition destination".into());}transitions.push(json!({"state":i,"event":edge["event"],"next":edge["nextState"],"output":edge["output"]}));}}
+ if transitions.is_empty()||transitions.len()>4096{return Err("E_RESOURCE: original fitted latent transition extent".into());}
+ let event=st(&b,"eventInputRole")?;let prefix=format!("latent_{}",&sha(&model.to_string())[..12]);let item=format!("{prefix}_event");let acc=format!("{prefix}_acc");let index=format!("{prefix}_index");let edge=format!("{prefix}_edge");let matches=format!("{prefix}_matches");let selected=format!("{prefix}_selected");
+ let initial=if b["initialState"]["kind"]=="actual-original-input-role"{input(st(&b["initialState"],"role")?)}else{c(b["initialState"]["value"].clone())};
+ let context_roles=b["contextRoles"].as_array().ok_or("E_SCOPE: actual latent protocol context roles")?.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+ let context=json!({"op":"record","fields":context_roles.iter().map(|r|(r.clone(),input(r))).collect::<BTreeMap<_,_>>()});
+ let event_key=json!({"op":"record","fields":{"event":var(&item),"initial":initial.clone(),"context":context}});
+ let same_state=json!({"op":"compare","operator":"eq","args":[get(var(&edge),"/state"),get(var(&acc),"/latentState")]});let same_event=json!({"op":"compare","operator":"eq","args":[get(var(&edge),"/event"),event_key]});
+ let choose=json!({"op":"filter","value":c(json!(transitions)),"itemName":edge,"indexName":format!("{prefix}_candidate_index"),"body":{"op":"and","items":[same_state,same_event]}});
+ let one=json!({"op":"assert","condition":{"op":"compare","operator":"eq","args":[{"op":"length","value":var(&matches)},c(json!(1))]},"code":"original-latent-protocol-event-not-independently-observed","value":get(var(&matches),"/0")});
+ let mut start=BTreeMap::from([("latentState",c(json!(0))),("current",initial.clone())]);let mut result=BTreeMap::from([("latentState",get(var(&selected),"/next")),("current",get(var(&selected),"/output"))]);
+ let output=if b["outputMode"]=="complete-state-history"{start.insert("history",arr(vec![initial]));result.insert("history",append(get(var(&acc),"/history"),get(var(&selected),"/output")));"/history"}else{"/current"};
+ let body=json!({"op":"fold","value":input(event),"initial":{"op":"record","fields":start},"itemName":item,"indexName":index,"accumulatorName":acc,"body":{"op":"let","bindings":[{"name":matches,"value":choose},{"name":selected,"value":one}],"body":{"op":"record","fields":result}}});
+ let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":get(body,output)});engineering::validate_owned_execution(&program)?;
+ let roots=b["actualOriginalFitProtocolTraces"].as_array().into_iter().flatten().filter_map(|r|r["originalSourceRoot"].as_str()).collect::<BTreeSet<_>>();
+ Ok(json!({"schema":"asterion.control.constructed-procedure/1","program":program,"programDigest":engineering::digest("control.engineering.source",&program)?,"constructedBy":"native-original-fitted-latent-protocol-state-synthesis","trainingRoots":roots,"actualInferredLatentStateSourceModel":model,"actualInferredLatentStateModelDigest":observed["candidate"]["modelDigest"],"observedTraceAlignmentDigest":plan["digest"],"actualDerivedExternalContextRoles":context_roles,"originalObservationOnlyRolesExcluded":b["excludedObservationOnlyInputRoles"],"wholeOriginalEventSequenceFitReplayPending":true,"independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false}))
+}
 pub(super) fn start(grammar:&Value,plan:&Value,mapping:&Value)->R<Value>{
  let b=unseal(plan)?;let grammar=transition_grammar(grammar,plan,mapping)?;
  let rows=&b["actualOriginalFitTransitionCases"];
@@ -238,11 +283,19 @@ pub(super) fn resume(cursor:&Value,plan:&Value,grant:&Value,cancel:&AtomicBool)-
  let mut v=unseal(cursor)?;let b=unseal(plan)?;
  if v["schema"]!="asterion.control.original-state-transition-search/1"||v["planDigest"]!=plan["digest"]{return Err("E_SCOPE: original observed transition alignment changed".into());}
  let rows=&b["actualOriginalFitTransitionCases"];
+ if v["phase"]=="latent-protocol"{
+    let mut q=json!({"traces":b["actualOriginalFitProtocolTraces"],"grant":grant});if !v["child"].is_null(){q["checkpoint"]=v["child"].clone();}
+    let observed=match super::protocol_learning::infer(&q,cancel){Ok(r)=>r,Err(e)if e.starts_with("E_PROFILE")||e.starts_with("E_EVIDENCE")=>return Ok(json!({"state":"original-state-transition-construction-unresolved","actualLatentProtocolAdmissionUnresolved":e,"independentWholeSequenceLabelsConsulted":false})),Err(e)=>return Err(e)};
+    if observed["state"]=="suspended"{if !observed["checkpoint"].is_null(){v["child"]=observed["checkpoint"].clone();}return Ok(json!({"state":"suspended","checkpoint":seal(&v),"blocker":observed["blocker"]}));}
+    if observed["state"]=="candidate"{return Ok(json!({"state":"candidate","candidate":compose_protocol(plan,&observed)?,"actualOriginalWholeSequenceIndependentEvaluationRequired":true}));}
+    return Ok(json!({"state":"original-state-transition-construction-unresolved","actualLatentProtocolDisposition":observed,"independentWholeSequenceLabelsConsulted":false}));
+ }
  let actual=if v["phase"]=="structured-transition"{super::structured_program_synthesis::resume(&v["child"],&v["grammar"],rows,grant,cancel)?}
   else{engineering::resume_search(&v["child"],grant,cancel)?};
  if actual["state"]=="suspended"{v["child"]=actual["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(&v)}));}
  if actual["state"]=="candidate"{return Ok(json!({"state":"candidate","candidate":compose(plan,&actual["candidate"])?,"actualOriginalWholeSequenceIndependentEvaluationRequired":true}));}
  if v["phase"]=="structured-transition"{v["phase"]=json!("transition");v["child"]=engineering::start_search(&json!({"grammar":v["grammar"],"observations":rows}),false)?;
   return Ok(json!({"state":"suspended","checkpoint":seal(&v)}));}
+ if b["actualOriginalFitProtocolTraces"].as_array().is_some_and(|r|r.len()>=2){v["phase"]=json!("latent-protocol");v["child"]=Value::Null;v["actualDirectTransitionConstructionUnresolved"]=actual;return Ok(json!({"state":"suspended","checkpoint":seal(&v)}));}
  Ok(json!({"state":"original-state-transition-construction-unresolved","actualTransitionSearchDisposition":actual,"independentWholeSequenceLabelsConsulted":false}))
 }

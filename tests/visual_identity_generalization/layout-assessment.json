@@ -1,0 +1,48 @@
+{
+  "schema": "asterion.control.cross-medium-layout-unit-assessment/1",
+  "actualSharedEvaluatorExecuted": true,
+  "syntheticGeometryOnly": true,
+  "physicalRenderEstablished": false,
+  "observations": [
+    {
+      "id": "publication-page",
+      "comparison": {
+        "sourceScopePreserved": true,
+        "comparableObservationCountPreserved": true,
+        "baselineObjectiveLoss": 0.23287037037037037,
+        "candidateObjectiveLoss": 0,
+        "actualObjectiveGeometryImproved": true
+      }
+    },
+    {
+      "id": "application-panel",
+      "comparison": {
+        "sourceScopePreserved": true,
+        "comparableObservationCountPreserved": true,
+        "baselineObjectiveLoss": 0.23287037037037037,
+        "candidateObjectiveLoss": 0,
+        "actualObjectiveGeometryImproved": true
+      }
+    },
+    {
+      "id": "article",
+      "comparison": {
+        "sourceScopePreserved": true,
+        "comparableObservationCountPreserved": true,
+        "baselineObjectiveLoss": 0.23287037037037037,
+        "candidateObjectiveLoss": 0,
+        "actualObjectiveGeometryImproved": true
+      }
+    },
+    {
+      "id": "settings-screen",
+      "comparison": {
+        "sourceScopePreserved": true,
+        "comparableObservationCountPreserved": true,
+        "baselineObjectiveLoss": 0.23287037037037037,
+        "candidateObjectiveLoss": 0,
+        "actualObjectiveGeometryImproved": true
+      }
+    }
+  ]
+}
