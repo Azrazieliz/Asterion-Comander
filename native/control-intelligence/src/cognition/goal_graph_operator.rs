@@ -7,6 +7,7 @@ use std::collections::{BTreeMap,BTreeSet};
 #[path="goal_graph_link_overlay.rs"] mod link_overlay;
 #[path="goal_graph_direct_search.rs"] pub(super) mod direct_search;
 #[path="goal_graph_role_decomposition.rs"] mod role_decomposition;
+#[path="goal_graph_input_identity.rs"] pub(super) mod input_identity;
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
 fn related(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}

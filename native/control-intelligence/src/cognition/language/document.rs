@@ -128,16 +128,34 @@ const STRUCTURAL_PENDING:&str="asterion.control.document.awaiting-structural-mem
 fn structural_memory_needed(detail:&str)->Option<u64>{
     if !detail.starts_with("E_RESOURCE:"){return None;}detail.split_whitespace().collect::<Vec<_>>().windows(3).find_map(|w|if matches!(w[0],"needs"|"requires")&&w[2].trim_end_matches(['.',','])=="bytes"{w[1].parse().ok()}else{None})
 }
+// The exact original source, model and already decoded records do not
+// change inside a renewable document quantum. Count their serialized
+// extent once, then charge only appended records/facts/rules and the
+// replaced child checkpoint. The estimate is conservative (array commas
+// and scalar cursor growth are included), with no full-document byte
+// allocation or repeated reserialization per acquired span.
+struct DocumentExtent{raw:u64,records:usize,facts:usize,rules:usize,pending:u64}
+impl DocumentExtent{
+ fn count<T:Serialize>(v:&T)->Result<u64,String>{crate::cognition::workspace::serialized_extent(v)}
+ fn new(s:&Document)->Result<Self,String>{Ok(Self{raw:Self::count(s)?.saturating_add(256),records:s.records.len(),facts:s.facts.len(),rules:s.rules.len(),pending:Self::count(&s.pending)?})}
+ fn retained(&self)->u64{self.raw.saturating_mul(4)}
+ fn refresh(&mut self,s:&Document)->Result<u64,String>{
+  if self.records>s.records.len()||self.facts>s.facts.len()||self.rules>s.rules.len(){return Err("E_INTEGRITY: original document extent append invariant".into());}
+  for v in &s.records[self.records..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
+  for v in &s.facts[self.facts..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
+  for v in &s.rules[self.rules..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
+  let pending=Self::count(&s.pending)?;self.raw=self.raw.saturating_sub(self.pending).saturating_add(pending);self.pending=pending;
+  self.records=s.records.len();self.facts=s.facts.len();self.rules=s.rules.len();Ok(self.retained())
+ }
+}
 pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{acquire_retained(q,&[],cancel)}
 pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let work=q["grant"]["work"].as_u64().unwrap_or(100000);
     let mut s=load(q,cancel)?;
-    let estimate=|state:&Document|->Result<u64,String>{
-        Ok((serde_json::to_vec(state).map_err(|e|e.to_string())?.len() as u64).saturating_mul(4))
-    };
-    let mut retained=estimate(&s)?;
+    let mut extent=DocumentExtent::new(&s)?;
+    let mut retained=extent.retained();
     let mut blocker=Value::Null;let mut boundary=Value::Null;let mut advanced=false;let mut used=0u64;
     // Process as many exact spans as the physical quantum permits. Earlier
     // versions marshalled the entire retained document after every sentence.
@@ -158,7 +176,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
             if s.pending.is_none(){if let Some(row)=retained_spans.iter().find(|r|r["record"]["id"]==span_id&&r["record"]["byteStart"]==a&&r["record"]["byteEnd"]==b){
                 let mut record=row["record"].clone();let facts:Vec<Fact>=typed(&row["facts"])?;let rules:Vec<Rule>=typed(&row["rules"])?;
                 if record["state"]=="understood"&&record["sourceRoot"]==s.source_root&&record["sourceRevision"]==s.source_revision&&record["sourceSha256"]==s.source_sha256&&facts.iter().all(|f|f.epistemic==Epistemic::Hypothesis&&f.sources.contains(&s.source_root))&&rules.iter().all(|r|r.epistemic==Epistemic::Hypothesis&&r.sources.contains(&s.source_root))&&(!facts.is_empty()||!rules.is_empty()){
-                    record["actualExactRetainedSemanticReadingReused"]=json!(true);record["newIndependentSourceObservation"]=json!(false);s.records.push(record);s.facts.extend(facts);s.rules.extend(rules);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=estimate(&s)?;continue;
+                    record["actualExactRetainedSemanticReadingReused"]=json!(true);record["newIndependentSourceObservation"]=json!(false);s.records.push(record);s.facts.extend(facts);s.rules.extend(rules);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=extent.refresh(&s)?;continue;
                 }
             }}
             // Interactive source questions use the existing general learned
@@ -173,7 +191,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
                         if let Some(reading)=reading{let(facts,rules)=claims(&reading["meaning"],&[s.source_root.clone()],&span_id)?;
                             if !facts.is_empty()||!rules.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
                         }
-                        s.records.push(record);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=estimate(&s)?;continue;
+                        s.records.push(record);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=extent.refresh(&s)?;continue;
                     },
                     Err(error)if structural_memory_needed(&error).is_some()=>{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(structural_memory_needed(&error).unwrap()),"scope":"focused original document shared structural reader","detail":error,"originalSpanId":span_id});break;},
                     Err(error)if error.starts_with("E_CANCELLED")=>return Err(error),
@@ -203,7 +221,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
                 let cp=result["checkpoint"].clone();
                 advanced|=chart_work>0&&s.pending.as_ref()!=Some(&cp);
                 s.pending=Some(cp);
-                retained=estimate(&s)?;
+                retained=extent.refresh(&s)?;
                 break;
             }else{
                 let mut record=json!({"id":span_id,"byteStart":a,"byteEnd":b,"state":result["state"],
@@ -253,14 +271,14 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
                         },
                         Ok(None)=>{},
                         Err(error)if structural_memory_needed(&error).is_some()=>{
-                            let minimum=structural_memory_needed(&error).unwrap();let next=json!({"schema":STRUCTURAL_PENDING,"originalSpanId":span_id,"chartResult":result});advanced|=s.pending.as_ref()!=Some(&next);s.pending=Some(next);retained=estimate(&s)?;blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(minimum),"scope":"shared original document structural reader","detail":error,"originalSpanId":span_id,"chartReceiptRetained":true});break;
+                            let minimum=structural_memory_needed(&error).unwrap();let next=json!({"schema":STRUCTURAL_PENDING,"originalSpanId":span_id,"chartResult":result});advanced|=s.pending.as_ref()!=Some(&next);s.pending=Some(next);retained=extent.refresh(&s)?;blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(minimum),"scope":"shared original document structural reader","detail":error,"originalSpanId":span_id,"chartReceiptRetained":true});break;
                         },
                         Err(error)=>return Err(error),
                     }
                 }
                 if resumed_structural{used=used.checked_add(1).ok_or("E_DOCUMENT: structural work overflow")?;s.work=s.work.checked_add(1).ok_or("E_DOCUMENT: work overflow")?;}
                 s.records.push(record);s.cursor+=1;s.pending=None;advanced=true;
-                retained=estimate(&s)?;
+                retained=extent.refresh(&s)?;
             }
         }
     }
