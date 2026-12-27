@@ -83,7 +83,8 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
    let exact_vocab=!contextual&&rows.iter().any(|(facts,target)|target.predicate==rule.conclusion.predicate&&target.negative==rule.conclusion.negative&&rule.premises.iter().all(|p|facts.iter().any(|f|p.index_key()==f.index_key())));
    let mut just_completed=vec![];
    for(facts,target)in rows{
-    if target.arguments.len()!=rule.conclusion.arguments.len()||exact_vocab&&target.predicate==rule.conclusion.predicate&&target.negative==rule.conclusion.negative{continue;}
+    let bridge=crate::cognition::research_investigation::role_transfer::representation_bridge_relevant(&template,facts,target);
+    if !bridge&&(target.arguments.len()!=rule.conclusion.arguments.len()||exact_vocab&&target.predicate==rule.conclusion.predicate&&target.negative==rule.conclusion.negative){continue;}
     let key=hash(&json!([cert,fp,qp,facts,target]));if complete_keys.contains(&key){continue;}
     if work==0{pending.push(json!({"originalInputOnlySearchKey":key,"originalWitnessDigest":cert,"currentFactsPort":fp,"currentQueryPort":qp,"actualOwnerGrantExhausted":true}));continue;}
     let allowance=quantum.min(work);
@@ -92,7 +93,7 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
     if result["complete"]!=true{cursors.insert(key.clone(),result["checkpoint"].clone());pending.push(json!({"originalInputOnlySearchKey":key,"originalWitnessDigest":cert,"currentFactsPort":fp,"currentQueryPort":qp,"actualPendingRoleSearch":result["actualPendingInputRoleSearchCount"],"actualResourceBlocker":result["blocker"]}));}
     else{just_completed.push((key,result["checkpoint"].clone()));}
     for r in result["candidateRules"].as_array().into_iter().flatten(){let Ok(current)=serde_json::from_value::<semantic::Rule>(r["actualCurrentExecutableCandidateRule"].clone())else{continue;};
-     let identity=hash(&json!([current.premises,current.conclusion]));candidates.entry(identity).or_insert((current,json!({"actualCurrentInputOnlyRoleMappingDigest":r["mappingDigest"],"actualCurrentPremiseGraphWitness":r["actualOriginalInputRelationDigest"],"actualFreshContextualRoleBindingDigest":r["actualCurrentContextualRoleBindingDigest"],"actualFreshFieldRoleBindingDigest":r["actualCurrentFieldRoleBindingDigest"]})));
+     let identity=hash(&json!([current.premises,current.conclusion]));candidates.entry(identity).or_insert((current,json!({"actualCurrentInputOnlyRoleMappingDigest":r["mappingDigest"],"actualCurrentPremiseGraphWitness":r["actualOriginalInputRelationDigest"],"actualFreshContextualRoleBindingDigest":r["actualCurrentContextualRoleBindingDigest"],"actualFreshFieldRoleBindingDigest":r["actualCurrentFieldRoleBindingDigest"],"actualReversibleRepresentationRoleBridge":r["actualReversibleRepresentationRoleBridge"]})));
     }
    }
    let mut pair_memory_pending=false;

@@ -8,6 +8,7 @@ use serde::{Serialize,Deserialize};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
+#[path="research_relation_representation.rs"] mod representation;
 type Role=(String,usize);
 type Map=BTreeMap<Role,(String,Vec<usize>)>;
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
@@ -170,7 +171,34 @@ pub(in crate::cognition) fn validate_attributed_report(w:&Value,rule:&Rule,curre
 pub(in crate::cognition) fn propose_input_mappings(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
  let mut result=propose_input_mappings_step(rule,facts,target,grant,memory,c,None)?;if let Some(row)=result.as_object_mut(){row.remove("checkpoint");}Ok(result)
 }
+pub(in crate::cognition) fn representation_bridge_relevant(rule:&Rule,facts:&[Atom],target:&Atom)->bool{representation::relevant(rule,facts,target)}
 pub(in crate::cognition) fn propose_input_mappings_step(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
+ target.validate(false)?;
+ const SCHEMA:&str="asterion.control.input-only-relation-representation-frontier/1";
+ // Preserve the exact existing fixed-role cursor recipe on resume.
+ if checkpoint.is_some_and(|p|p["body"]["schema"]=="asterion.control.input-only-relational-role-search-cursor/1"){return propose_fixed_step(rule,facts,target,grant,memory,c,checkpoint);}
+ let bridge=representation::prepare(rule,facts,target)?;
+ if bridge.is_none()&&checkpoint.is_none(){return propose_fixed_step(rule,facts,target,grant,memory,c,None);}
+ let bridge=bridge.ok_or("E_REVISION: original reversible relation representation changed")?;
+ let basis=bridge.basis();let mut state=if let Some(cursor)=checkpoint{if cursor["digest"]!=hash(&cursor["body"])||cursor["body"]["schema"]!=SCHEMA||cursor["body"]["actualOriginalRepresentationBasis"]!=basis{return Err("E_INTEGRITY: exact reversible relation representation cursor changed".into());}cursor["body"].clone()}else{json!({"schema":SCHEMA,"actualOriginalRepresentationBasis":basis,"fixed":null,"structural":null,"fixedComplete":false,"structuralComplete":false})};
+ let resident=bridge.resident_bytes()?.saturating_add((state.to_string().len() as u64).saturating_mul(4));
+ if resident>=memory{return Ok(json!({"candidateRules":[],"complete":false,"used":0,"actualPendingInputRoleSearchCount":1,"checkpoint":{"digest":hash(&state),"body":state},"blocker":{"kind":"memory","minimumMemoryBytes":resident.saturating_add(1)},"actualSearchUsedCurrentOutcomeLabel":false,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}));}
+ let remaining_memory=memory-resident;
+ let fixed_grant=if state["fixedComplete"]==true{0}else if state["structuralComplete"]==true||rule.conclusion.arguments.len()!=target.arguments.len(){grant}else{grant/2};
+ let fixed=propose_fixed_step(rule,facts,target,fixed_grant,remaining_memory/2,c,(!state["fixed"].is_null()).then_some(&state["fixed"]))?;
+ let used_fixed=fixed["used"].as_u64().unwrap_or(0);if used_fixed>fixed_grant{return Err("E_RESOURCE: fixed relation transfer exceeded native grant".into());}
+ if !fixed["checkpoint"].is_null(){state["fixed"]=fixed["checkpoint"].clone();}state["fixedComplete"]=fixed["complete"].clone();
+ let structural_grant=if state["structuralComplete"]==true{0}else{grant.saturating_sub(used_fixed)};
+ let lifted=propose_fixed_step(&bridge.rule,&bridge.facts,&bridge.target,structural_grant,remaining_memory/2,c,(!state["structural"].is_null()).then_some(&state["structural"]))?;
+ let used_structural=lifted["used"].as_u64().unwrap_or(0);if used_structural>structural_grant{return Err("E_RESOURCE: reversible relation role transfer exceeded native grant".into());}
+ if !lifted["checkpoint"].is_null(){state["structural"]=lifted["checkpoint"].clone();}state["structuralComplete"]=lifted["complete"].clone();
+ let mut candidates=fixed["candidateRules"].as_array().cloned().unwrap_or_default();let mut seen=candidates.iter().map(|r|{let a=&r["actualCurrentExecutableCandidateRule"];hash(&json!([a["premises"],a["conclusion"]]))}).collect::<BTreeSet<_>>();
+ for row in bridge.restore_candidates(lifted["candidateRules"].as_array().map(Vec::as_slice).unwrap_or(&[]))?{let a=&row["actualCurrentExecutableCandidateRule"];if seen.insert(hash(&json!([a["premises"],a["conclusion"]]))){candidates.push(row);}}
+ let complete=state["fixedComplete"]==true&&state["structuralComplete"]==true;let pending=fixed["actualPendingInputRoleSearchCount"].as_u64().unwrap_or(0).saturating_add(lifted["actualPendingInputRoleSearchCount"].as_u64().unwrap_or(0));
+ let blocker=if !fixed["blocker"].is_null(){fixed["blocker"].clone()}else{lifted["blocker"].clone()};let used=used_fixed.saturating_add(used_structural);
+ Ok(json!({"candidateRules":candidates,"complete":complete,"used":used,"actualPendingInputRoleSearchCount":pending,"checkpoint":{"digest":hash(&state),"body":state},"blocker":blocker,"actualReversibleRepresentationRoleSearch":true,"actualOriginalRepresentationBasis":basis,"actualSearchUsedCurrentOutcomeLabel":false,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))
+}
+fn propose_fixed_step(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
  target.validate(false)?;if target.arguments.len()!=rule.conclusion.arguments.len(){return Ok(json!({"candidateRules":[],"complete":true,"used":0,"externalEffectsAuthorized":false}));}
  let mut current=facts.iter().filter(|a|a.validate(true).is_ok()&&*a!=target&&*a!=&target.opposite()).cloned().collect::<Vec<_>>();current.sort_by_key(Atom::key);current.dedup();let input=original_relational_input_pin(&current)?;
  let record=Record{source:Value::Null,pointer:String::new(),facts:current,target:Atom{negative:false,..target.clone()},input:input.clone(),expected:false};

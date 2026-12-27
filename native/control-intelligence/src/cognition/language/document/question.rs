@@ -46,7 +46,7 @@ fn step(s:&mut Value,work:u64,memory:u64,cancel:&AtomicBool)->Result<u64,String>
             let mut r=json!({"model":s["document"]["model"],"text":s["question"],"grant":grant});
             if !s["questionLanguage"].is_null(){r["language"]=s["questionLanguage"].clone();}
             if !s["pending"].is_null(){r["checkpoint"]=s["pending"].clone();}
-            let retry=!s["retainedQuestionChart"].is_null();let mut out=if retry{s["retainedQuestionChart"].clone()}else{parse(&r,cancel)?};s["interpretations"]=out["interpretations"].clone();
+            let retry=!s["retainedQuestionChart"].is_null();let mut foreign_charge=None;let mut out=if retry{s["retainedQuestionChart"].clone()}else{parse(&r,cancel)?};s["interpretations"]=out["interpretations"].clone();
             let interpretation=&out["interpretations"][0];
             if out["state"]=="suspended"{
                 s["pending"]=out["checkpoint"].clone();s["blocker"]=json!({"kind":out["suspension"],"policyBoundary":out["policyBoundary"]});
@@ -60,15 +60,31 @@ fn step(s:&mut Value,work:u64,memory:u64,cancel:&AtomicBool)->Result<u64,String>
             }else{
                 let question=s["question"].as_str().ok_or("E_DOCUMENT: original question")?;
                 let source=s["questionSource"].as_str().ok_or("E_DOCUMENT: original question source")?;
-                match workspace::document_open_reading(question,source,&s["document"]["model"],Some(&s["knowledge"]),true,memory,cancel){
+                let declared=s["questionLanguage"].as_str().unwrap_or("en");
+                let native_language=if matches!(declared,"fr"|"de"|"ja"){declared.to_owned()}else{let id=control_language_structure::language_id_runtime::identify(question,memory/4).unwrap_or(Value::Null);id["bestCandidate"].as_str().filter(|l|matches!(*l,"fr"|"de"|"ja")&&id["sourceEvidenceQualified"]==true&&id["relativeSourceEvidenceQualified"]==true).unwrap_or("en").to_owned()};
+                if native_language!="en"{
+                    let chart_charge=if retry{0}else{out["progress"]["grantWork"].as_u64().unwrap_or(0)};
+                    let foreign_grant=work.saturating_sub(chart_charge);
+                    if foreign_grant==0{s["retainedQuestionChart"]=out.clone();s["pending"]=Value::Null;s["blocker"]=json!({"kind":"work-grant","scope":"original multilingual source question interpretation"});foreign_charge=Some(chart_charge);}
+                    else{
+                        let foreign=workspace::original_foreign_document_query(&json!({"question":question,"source":source,"language":native_language,"model":s["document"]["model"],"knowledge":s["knowledge"],"cursor":s["foreignScopedQuestionCursor"],"grant":{"work":foreign_grant,"memoryBytes":memory}}),cancel)?;
+                        foreign_charge=Some(chart_charge.saturating_add(foreign["actualWorkThisGrant"].as_u64().unwrap_or(0)));
+                        match foreign["state"].as_str(){
+                            Some("completed")=>{let reading=&foreign["reading"];s["meaning"]=reading["meaning"].clone();s["interpretations"]=json!([reading]);s["pending"]=Value::Null;s["phase"]=json!("reason");s["blocker"]=Value::Null;s.as_object_mut().unwrap().remove("foreignScopedQuestionCursor");}
+                            Some("suspended")=>{s["foreignScopedQuestionCursor"]=foreign["cursor"].clone();s["retainedQuestionChart"]=out.clone();s["pending"]=Value::Null;s["blocker"]=if foreign["blocker"].is_null(){json!({"kind":"work-grant","scope":"original multilingual scoped native source question"})}else{foreign["blocker"].clone()};}
+                            _=>{s.as_object_mut().unwrap().remove("foreignScopedQuestionCursor");block(s,"unresolved-or-nonquery-meaning",&foreign);}
+                        }
+                    }
+                }else{match workspace::document_open_reading(question,source,&s["document"]["model"],Some(&s["knowledge"]),true,memory,cancel){
                     Ok(Some(reading))=>{s["meaning"]=reading["meaning"].clone();s["interpretations"]=json!([reading]);s["pending"]=Value::Null;s["phase"]=json!("reason");s["blocker"]=Value::Null;},
                     Ok(None)=>block(s,"unresolved-or-nonquery-meaning",&out),
                     Err(error)if structural_memory_needed(&error).is_some()=>{s["retainedQuestionChart"]=out.clone();s["pending"]=Value::Null;s["blocker"]=json!({"kind":"memory","minimumMemoryBytes":structural_memory_needed(&error).unwrap(),"chartReceiptRetained":true,"detail":error,"scope":"shared original document question structural reader"});},
                     Err(error)=>return Err(error),
-                }
+                }}
+
             }
-            if s["phase"]!="interpret"||s["blocker"]["kind"]!="memory"{s.as_object_mut().unwrap().remove("retainedQuestionChart");}
-            if retry{out["progress"]["grantWork"]=json!(if s["phase"]=="interpret"{0u64}else{1u64});}
+            if s["phase"]!="interpret"||s["blocker"]["kind"]!="memory"&&s["foreignScopedQuestionCursor"].is_null()&&foreign_charge.is_none(){s.as_object_mut().unwrap().remove("retainedQuestionChart");}
+            if let Some(charged)=foreign_charge{out["progress"]["grantWork"]=json!(charged);}else if retry{out["progress"]["grantWork"]=json!(if s["phase"]=="interpret"{0u64}else{1u64});}
             (out,"/progress/grantWork")
         },
         "reason"=>{
