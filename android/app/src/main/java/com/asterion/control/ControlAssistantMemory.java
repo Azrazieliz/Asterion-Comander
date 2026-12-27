@@ -725,6 +725,7 @@ final class ControlAssistantMemory {
                 boolean exact=artifacts.contains(w.optString("artifactIdentity"))||!term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
                 JSONObject e=w.optJSONObject("originalEvidenceReceipt");boolean executable="native-inductive-rule-outcome".equals(kind)&&"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))&&e!=null&&e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}");
                 boolean sourceMechanism="native-attributed-explanation-mechanism".equals(kind)&&"independently-supported-source-attributed-explanation-mechanism".equals(w.opt("epistemicState"))&&e!=null&&e.optBoolean("actualAttributedSourceConceptCanBeNativeCandidate",false)&&e.optJSONArray("actualOriginalSourceIdentities")!=null;
+                sourceMechanism|="native-acquired-relational-concept-bridge".equals(kind)&&"independently-supported-source-acquired-relational-concept".equals(w.opt("epistemicState"))&&e!=null&&e.optBoolean("actualIndependentWrapperBehaviorPassed",false)&&e.optJSONArray("actualOriginalSourceIdentities")!=null;
                 if(exact){if(named.length()<16)named.put(v);}else if(executable){if(qualifiedPrograms.length()<16)qualifiedPrograms.put(v);}else if(sourceMechanism){if(sourceMechanisms.length()<16)sourceMechanisms.put(v);}else if(unnamed){if(structural.length()<16)structural.put(v);}else if(named.length()<16)named.put(v);
             }
             // Preserve exact current scope matches, then executable native

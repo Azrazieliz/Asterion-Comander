@@ -12,7 +12,7 @@ fn normalized_role(v:&Value,slots:&mut BTreeMap<String,usize>)->Value{if let Som
 /// Anonymous full premise shape is not the competition key: a different
 /// algorithm or premise graph can establish the same required conclusion.
 fn contract(w:&Value)->Option<Value>{let f=&w["typedFamily"];match w["kind"].as_str()?{
- "native-inductive-rule-outcome"=>Some(json!({"kind":"conditional-relation","conclusion":normalized_role(&f["conclusion"],&mut BTreeMap::new())})),
+ "native-inductive-rule-outcome"|"native-acquired-relational-concept-bridge"=>Some(json!({"kind":"conditional-relation","conclusion":normalized_role(&f["conclusion"],&mut BTreeMap::new())})),
  "native-attributed-explanation-mechanism"=>Some(json!({"kind":"source-attributed-conditional-relation","conclusion":normalized_role(&f["conclusion"],&mut BTreeMap::new())})),
  "native-executable-outcome"=>Some(json!({"kind":"native-executable-contract","inputRoles":f["inputRoles"],"outputRole":f["outputRole"]})),
  "native-qualified-observed-principle"=>Some(json!({"kind":"portable-observed-principle","qualifiedRelations":f["qualifiedRelations"]})),
@@ -31,6 +31,15 @@ fn evidence(w:&Value,c:&mut Candidate){
 
  if !fit.is_empty()&&!held.is_empty()&&fit.is_disjoint(&held){
   for r in e["actualCompactIndependentOutcomeComparisons"].as_array().into_iter().flatten(){let Some(source)=r["sourceSha256"].as_str().filter(|x|held.contains(*x))else{continue;};let Some(input)=r["exactOriginalInputRelationDigest"].as_str().filter(|x|hex(x))else{continue;};let Some(observed)=r["actualObservedOutcomePolarity"].as_bool()else{continue;};let Some(predicted)=r["actualFrozenCandidatePrediction"].as_bool()else{continue;};if r["actualPredictionMatched"]!=json!(observed==predicted){continue;}let key=hash(&json!([source,input,observed,r["actualContextualRoleBindingDigest"],r["actualFieldRoleBindingDigest"]]));record(c,key,observed==predicted);}
+  if w["kind"]=="native-acquired-relational-concept-bridge"&&e["actualIndependentWrapperBehaviorPassed"]==true{
+   // Exact structured outcome hashes are not reduced to truth polarity.
+   // Shared comparison scope requires the same original source, logical
+   // inputs and full expected output; no equivalence from similar shapes.
+   for r in e["actualCompactIndependentWrapperComparisons"].as_array().into_iter().flatten(){
+    if !r["sourceSha256"].as_str().is_some_and(|x|held.contains(x))||!r["actualMappedNativeRelationInputDigest"].as_str().is_some_and(hex)||!r["actualObservedCompleteOutcomeDigest"].as_str().is_some_and(hex)||r["actualFullOutcomeMatched"]!=true{continue;}
+    record(c,hash(&json!(["native-complete-relation-wrapper",r["sourceSha256"],r["actualMappedNativeRelationInputDigest"],r["actualObservedCompleteOutcomeDigest"]])),true);
+   }
+  }
   if w["kind"]=="native-executable-outcome"{if let Some(d)=e["actualFrozenAssessmentEvidenceDigest"].as_str().filter(|x|hex(x)){let k=hash(&json!([d,held]));match w["epistemicState"].as_str(){Some("independent-native-success")=>record(c,k,true),Some("independent-native-counterexample")=>record(c,k,false),_=>{}}}}
  }
  // Exact independent comparison metadata is preserved by existing native

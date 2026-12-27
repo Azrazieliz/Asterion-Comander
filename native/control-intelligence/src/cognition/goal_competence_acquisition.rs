@@ -1136,7 +1136,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             };
             let competition=portable_incumbent_decision(&v,q,&capsule);
             let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&competition);
-            let acquired_concept_bridge=relational_donors::acquired_concept_bridge(&v,&unified_outcome);
+            let acquired_concept_bridge=relational_donors::acquired_concept_bridge(&v,&unified_outcome,&outcome_sources);
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
                 "actualAcquiredRelationalConceptBridge":acquired_concept_bridge,"capsule":capsule,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
                 "actualIndependentIncumbentCompetition":competition,

@@ -349,6 +349,10 @@ final class ControlGoalWorkflowSynthesis {
         // a native computation, not claim an already qualified executable.
         // Exact Work reopening below retains the original source scope.
         JSONArray originals=e.optJSONArray("actualOriginalSourceIdentities");
+        if("native-acquired-relational-concept-bridge".equals(w.opt("kind"))&&"independently-supported-source-acquired-relational-concept".equals(w.opt("epistemicState")))return
+            e.optBoolean("actualIndependentWrapperBehaviorPassed",false)&&Boolean.FALSE.equals(e.opt("actualPriorCanonicalRuleProgramIndependentlyQualified"))&&
+            Boolean.TRUE.equals(e.opt("actualCurrentContextRequiresFreshBindingAndProof"))&&e.optString("actualOriginalAcquiredConceptBridgeDigest").matches("[a-f0-9]{64}")&&
+            originals!=null&&originals.length()>=2&&e.optJSONObject("conditionalCandidateRule")!=null;
         return "native-attributed-explanation-mechanism".equals(w.opt("kind"))&&"independently-supported-source-attributed-explanation-mechanism".equals(w.opt("epistemicState"))&&
             e.optBoolean("actualAttributedSourceConceptCanBeNativeCandidate",false)&&Boolean.FALSE.equals(e.opt("priorOwnedProgramIndependentlyQualified"))&&
             e.optBoolean("sourceAttributedConditionalOnly",false)&&e.optLong("actualSupportingConditionalCount")>0&&e.optLong("actualContraryConditionalCount",-1)==0&&
@@ -866,16 +870,27 @@ final class ControlGoalWorkflowSynthesis {
         java.util.Set<String> fit=new java.util.HashSet<>(),held=new java.util.HashSet<>(),sourceRoots=new java.util.HashSet<>();
         for(String k:new String[]{"constructionContentPins","independentHeldContentPins","originalSourceDependencies"}){
             JSONArray a=b.getJSONArray(k),expected=outBody.getJSONArray(k.equals("constructionContentPins")?"originalConstructionSourcePins":k.equals("independentHeldContentPins")?"originalIndependentSourcePins":"sourceDependencies");
-            java.util.Set<String> got=new java.util.HashSet<>(),want=new java.util.HashSet<>();for(int j=0;j<a.length();j++)got.add(a.getString(j));for(int j=0;j<expected.length();j++)want.add(expected.getString(j));if(!got.equals(want)||got.isEmpty())return false;
+            java.util.Set<String> got=new java.util.HashSet<>(),want=new java.util.HashSet<>();for(int j=0;j<a.length();j++)got.add(a.getString(j));for(int j=0;j<expected.length();j++)want.add(expected.getString(j));if(got.isEmpty()||!got.containsAll(want)||k.equals("originalSourceDependencies")&&!got.equals(want))return false;
             (k.equals("constructionContentPins")?fit:k.equals("independentHeldContentPins")?held:sourceRoots).addAll(got);
         }
         if(!java.util.Collections.disjoint(fit,held))return false;
+        JSONArray identities=b.optJSONArray("actualOriginalSourceIdentities");
+        java.util.Map<String,JSONObject> byRoot=new java.util.HashMap<>();
+        if(identities!=null){for(int j=0;j<identities.length();j++){JSONObject r=identities.getJSONObject(j);String root=r.getString("sourceRoot"),partition=r.getString("partition");
+            if(!sourceRoots.contains(root)||byRoot.put(root,r)!=null||!java.util.Set.of("fit","held").contains(partition))return false;
+            java.util.Set<String> pins="held".equals(partition)?held:fit;
+            if(!pins.contains(r.getString("sourceSha256"))||!pins.contains(r.getString("sourceScopeDigest")))return false;
+            JSONArray upstream=r.getJSONArray("originalIndependentWitnessSha256s");for(int k=0;k<upstream.length();k++)if(!pins.contains(upstream.getString(k)))return false;}
+            if(!byRoot.keySet().equals(sourceRoots))return false;
+        }
         for(boolean independent:new boolean[]{false,true}){
             JSONArray tables=mapping.optJSONArray(independent?"evaluationTables":"fitTables");if(tables==null)tables=new JSONArray().put(mapping.getJSONObject(independent?"evaluationTable":"fitTable"));
             java.util.Set<String> pins=independent?held:fit;
             if(tables.length()==0)return false;for(int j=0;j<tables.length();j++){JSONObject table=tables.getJSONObject(j);boolean exact=false;
                 for(int k=0;k<original.observations.length();k++){JSONObject row=original.observations.getJSONObject(k);if(table.optString("sourceId").equals(row.opt("sourceId"))&&table.optString("sourceSha256").equals(row.opt("sourceSha256"))&&table.optString("scopeDigest").equals(row.opt("sourceScopeDigest"))){exact=true;break;}}
                 if(!exact||!sourceRoots.contains(table.getString("sourceId"))||!pins.contains(table.getString("sourceSha256")))return false;
+                if(identities!=null){JSONObject id=byRoot.get(table.getString("sourceId"));if(id==null||!table.getString("sourceSha256").equals(id.opt("sourceSha256"))||!table.getString("scopeDigest").equals(id.opt("sourceScopeDigest"))||!(independent?"held":"fit").equals(id.opt("partition")))return false;}
+
             }
         }
         // Every held case was actually evaluated on the frozen program.
