@@ -399,7 +399,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let context_bound=s.meaning.get("selectionBinding").is_some()||matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"|"conversation-sequence"|"topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"))||read_only_context(&s.meaning)||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"confirm-equivalent-wording"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
-    evidence::revoke_packet_cache(&removed);host_context_validation_cache::clear();document_native_attempt_cache::revoke(&removed);
+    evidence::revoke_packet_cache(&removed);host_context_validation_cache::clear();document_native_attempt_cache::revoke(&removed);binary_meaning::revoke_cached_roots(&removed);
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
     if reviewed_revoked{s.evidence=evidence::Evidence::default();s.input_bindings.remove("reviewedSources");}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}

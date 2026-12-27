@@ -269,7 +269,7 @@ pub(crate) fn execute_original(a:&[u8],expected:&str,other:Option<(&[u8],&str)>,
  if a.is_empty()||a.len()>MAX_BYTES{return Err("E_RESOURCE: bounded static original artifact extent".into());}
  let pa=pin(a);if pa!=expected{return Err("E_EVIDENCE: original artifact identity changed".into());}
  if objective.len()>16384{return Err("E_RESOURCE: original artifact objective extent".into());}
- let mut result=analyze(a,c)?;if result["format"]=="ELF"{result["actualNativeElfInterfaceEvidence"]=elf_interfaces::inspect(a,&json!({"work":4096,"memoryBytes":16<<20}),&Value::Null,c)?;}let goal=super::binary_objective::evidence(&result,&pa,objective);let interfaces=interface_graph::build(&result,&pa,objective,&json!({"work":50000,"memoryBytes":32<<20}),c)?;check(c)?;
+ let mut result=analyze(a,c)?;if result["format"]=="ELF"{result["actualNativeElfInterfaceEvidence"]=elf_interfaces::inspect(a,&json!({"work":4096,"memoryBytes":16<<20}),&Value::Null,c)?;}let goal=super::binary_objective::evidence_with_grant(&result,&pa,objective,&super::binary_objective::static_goal_grant(),false,c)?;let interfaces=interface_graph::build(&result,&pa,objective,&json!({"work":50000,"memoryBytes":32<<20}),c)?;check(c)?;
  if let Some((b,expected))=other{
   if b.is_empty()||b.len()>MAX_BYTES{return Err("E_RESOURCE: bounded static candidate extent".into());}
   let pb=pin(b);if pb!=expected{return Err("E_EVIDENCE: candidate artifact identity changed".into());}

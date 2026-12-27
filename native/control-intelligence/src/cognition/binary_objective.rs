@@ -12,23 +12,37 @@ fn tokens(text:&str)->BTreeSet<String>{
 #[derive(Clone)]
 struct Node{id:String,label:String,kind:&'static str,source:Value,terms:BTreeSet<String>}
 #[derive(Default)]
-struct Graph{nodes:BTreeMap<String,Node>,edges:BTreeMap<String,BTreeSet<(String,String)>>,witnesses:BTreeMap<(String,String,String),Vec<Value>>}
+struct GraphBudget{remaining_work:u64,remaining_bytes:u64,deferred_nodes:u64,deferred_edges:u64,deferred_witnesses:u64}
+#[derive(Default)]
+struct Graph{nodes:BTreeMap<String,Node>,edges:BTreeMap<String,BTreeSet<(String,String)>>,witnesses:BTreeMap<(String,String,String),Vec<Value>>,resource:Option<GraphBudget>}
+#[path="binary_goal_graph.rs"] mod binary_goal_graph;
+pub(super) use binary_goal_graph::evidence_with_grant;
+pub(super) fn static_goal_grant()->Value{json!({"work":50000,"memoryBytes":64u64<<20})}
+impl GraphBudget{fn reserve(&mut self,work:u64,bytes:u64)->bool{if work>self.remaining_work||bytes>self.remaining_bytes{return false;}self.remaining_work-=work;self.remaining_bytes-=bytes;true}}
+
 impl Graph{
  fn node(&mut self,id:String,label:String,kind:&'static str,source:Value,extra:&str){
-  if self.nodes.len()>=65536||id.len()>1024||label.len()>1024{return;}let mut ts=tokens(&label);ts.extend(tokens(extra));self.nodes.entry(id.clone()).or_insert(Node{id,label,kind,source,terms:ts});
+  if let Some(b)=&mut self.resource{if self.nodes.contains_key(&id){return;}let bytes=super::engineering::resident_bytes(&source).unwrap_or(u64::MAX).saturating_mul(2).saturating_add((id.len()+label.len()+extra.len()+192)as u64);if !b.reserve(1,bytes){b.deferred_nodes+=1;return;}}else if self.nodes.len()>=65536||id.len()>1024||label.len()>1024{return;}let mut ts=tokens(&label);ts.extend(tokens(extra));self.nodes.entry(id.clone()).or_insert(Node{id,label,kind,source,terms:ts});
  }
  fn connect(&mut self,a:&str,b:&str,relation:&str){
   if a==b||!self.nodes.contains_key(a)||!self.nodes.contains_key(b){return;}
-  if self.edges.get(a).map_or(0,BTreeSet::len)<128{self.edges.entry(a.into()).or_default().insert((b.into(),relation.into()));}
-  if self.edges.get(b).map_or(0,BTreeSet::len)<128{self.edges.entry(b.into()).or_default().insert((a.into(),format!("inverse-of-{relation}")));}
+  if let Some(budget)=&mut self.resource{
+   if self.edges.get(a).is_some_and(|v|v.contains(&(b.into(),relation.into()))){return;}
+   if !budget.reserve(1,(a.len()+b.len()+relation.len()+128)as u64*2){budget.deferred_edges+=1;return;}
+   self.edges.entry(a.into()).or_default().insert((b.into(),relation.into()));
+   self.edges.entry(b.into()).or_default().insert((a.into(),format!("inverse-of-{relation}")));
+  }else{
+   if self.edges.get(a).map_or(0,BTreeSet::len)<128{self.edges.entry(a.into()).or_default().insert((b.into(),relation.into()));}
+   if self.edges.get(b).map_or(0,BTreeSet::len)<128{self.edges.entry(b.into()).or_default().insert((a.into(),format!("inverse-of-{relation}")));}
+  }
  }
  fn witnessed(&mut self,a:&str,b:&str,relation:&str,source:&Value){
   self.connect(a,b,relation);
-  if self.edges.get(a).is_some_and(|e|e.contains(&(b.into(),relation.into()))){let rows=self.witnesses.entry((a.into(),b.into(),relation.into())).or_default();if rows.len()<8&&!rows.contains(source){rows.push(source.clone());}}
+  if self.edges.get(a).is_some_and(|e|e.contains(&(b.into(),relation.into()))){let rows=self.witnesses.entry((a.into(),b.into(),relation.into())).or_default();if !rows.contains(source){if let Some(b)=&mut self.resource{let bytes=super::engineering::resident_bytes(source).unwrap_or(u64::MAX).saturating_mul(2);if b.reserve(1,bytes){rows.push(source.clone());}else{b.deferred_witnesses+=1;}}else if rows.len()<8{rows.push(source.clone());}}}
  }
 }
 fn graph(g:&mut Graph,report:&Value,parent:&str,root:&str,depth:usize){
- if depth>3{return;}
+ if g.resource.is_none()&&depth>3{return;}if let Some(b)=&mut g.resource{if !b.reserve(1,parent.len()as u64+64){b.deferred_nodes+=1;return;}}
  let prefix=format!("{parent}/");
  let mut sections=Vec::<(u64,u64,String)>::new();
  for row in report["sections"].as_array().into_iter().flatten(){

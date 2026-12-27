@@ -1,4 +1,4 @@
-//! Native original goal-role relevance to previously unseen service fields.
+//! Native original goal-role relevance to unfamiliar source fields and artifact roles.
 //! This is an independently acquired lexical concept bridge, not a provider
 //! classifier, inferred response value, or permission to contact a service.
 use serde_json::{json,Value};
@@ -49,7 +49,7 @@ impl Matcher{
  pub(super) fn used(&self)->u64{self.initial.saturating_sub(self.remaining)}
  pub(super) fn deferred(&self)->bool{self.deferred}
  pub(super) fn field(&mut self,label:&str,hint:&str,c:&AtomicBool)->R<Option<Value>>{
-  let labels=super::tokens(label);let clues=super::tokens(hint);
+  let labels=super::contract_source::tokens(label);let clues=super::contract_source::tokens(hint);
   let mut witnesses=Vec::new();let mut goal_roles=BTreeSet::new();let mut matching_ids=BTreeSet::new();let mut field_complete=true;
   for word in labels.union(&clues){stopped(c)?;if self.remaining==0{self.deferred=true;field_complete=false;break;}self.remaining-=1;
    let inv=if let Some(row)=self.cached.get(word){row.clone()}else{

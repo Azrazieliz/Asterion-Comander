@@ -52,6 +52,7 @@ mod binary_objective;
 mod objective_audit;
 mod integration_report;
 mod contract_source;
+mod source_native_goal_role_relevance;
 mod contract_schema;
 mod contract_evidence_document;
 mod source_work_skill;

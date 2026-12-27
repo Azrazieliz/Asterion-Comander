@@ -2,7 +2,7 @@
 //! probes, plugin code, example output, external schema resolver or network.
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
-#[path="contract_goal_role_semantics.rs"] mod contract_goal_role_semantics;
+use super::source_native_goal_role_relevance as contract_goal_role_semantics;
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|x|!x.is_empty()).ok_or_else(||format!("E_INPUT: contract {k}"))}
 fn scalar(v:&Value,t:&str)->bool{match t{"string"=>v.as_str().is_some_and(|s|!s.is_empty()&&s.len()<=256&&s.chars().all(|c|!c.is_control())),"integer"=>v.is_i64()||v.is_u64(),"number"=>v.is_number(),"boolean"=>v.is_boolean(),_=>false}}
 fn schema_type(v:&Value)->Option<&str>{v["type"].as_str().filter(|t|matches!(*t,"string"|"integer"|"number"|"boolean"))}
