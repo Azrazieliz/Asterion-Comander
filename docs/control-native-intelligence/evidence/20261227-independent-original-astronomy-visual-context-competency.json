@@ -1,0 +1,291 @@
+{
+  "schema": "asterion.control.independent-original-multimodal-source-competency-receipt/1",
+  "originalSource": {
+    "actualDecodedRgbSha256": "4892ec972d7b4ecedb72df6b2dac964d844c86f4e6000020bd5a2f5ea0019e3b",
+    "imageUrl": "https://assets.science.nasa.gov/content/dam/science/missions/webb/science/2022/10/STScI-01GFNQZAFP4YXE5X0JB9SXBFD9.png/jcr:content/renditions/2000x966.png",
+    "oracleIndependentOfNativeOutputs": true,
+    "originalPageSha256": "ca235f1a73c246310dae0e4b2da65c93b360a3c54fc77b6f5faaa67f748cde3f",
+    "originalSha256": "831c5181b42ff5d7fd5112b5645f8cdf9fd5238900c185005f3b37c8490b96a8",
+    "publisher": "NASA Science",
+    "rasterDecode": "original RGB, no resampling",
+    "selectedParagraphIndices": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      9
+    ],
+    "selectedPassageSha256": "9a424c60bde7cebf60a758040cc5af825fa091f247958f9f0d49523ff40e37c2",
+    "url": "https://science.nasa.gov/asset/webb/pillars-of-creation-hubble-and-webb-images-side-by-side/",
+    "work": "Pillars of Creation (Hubble and Webb Images Side by Side)"
+  },
+  "originalMeasurement": "Actual original NASA side-by-side astronomy photograph and exact original source text, ordinary English comparison and French contextual correction. No oracle passed to candidate and no replay of a prior study.",
+  "sourceRequestSha256": "f87612205e515428fc973ab5c5f1d50bdc424645a615b3459dd19458baee1c10",
+  "ordinaryStudySha256": "4604cc3804182adffee3f8a6932ddaad72ed994e9abedd9b312acb9ad2dc13b1",
+  "predeclaredIndependentOracleSha256": "28cd944d7f9df78a188550a3e6544d12c3a6f5651140ac5d7ab3d9f6af2fc835",
+  "actualNativeHostIdentity": {
+    "controlSourceRevision": "f308efb04a4a34fc31d5aad2f29cc56b04c0f7ce",
+    "controlSourceTree": "034fc8e128cc83f8c438441207a6da50a85aef8d",
+    "controlSharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "explicitSourceIdentityPin": true,
+    "sourceDirtyAtBuild": "false",
+    "controlNativeInputs": {
+      "files": 1658,
+      "schema": "asterion.control.native-inputs/2",
+      "scope": "Control and native language source, embedded runtime templates, owned learned assets, build manifests, integration receipt and owner/design documents; shared machinery additionally pinned by tree",
+      "sha256": "9326b65ec9cf5be96c1a555c72d2cf0bf96d7dc16f1b973d1776afc9b36805cb"
+    }
+  },
+  "actualNativeHostIdentityMatched": true,
+  "actualKernelSha256": "939fe913ec7d553d4764ac0305c7473267f7ddba5bb8f258bef2c352ab8fb9c3",
+  "actualNativeIdentityMismatches": [],
+  "actualBuildQualification": "One hourly host-only consolidated build, initial nine errors, corrective build successful in 4m59s. Exact native identity matched. Android/JNI not executed.",
+  "actualOriginalRasterObservationElapsedSeconds": 124.979,
+  "actualIndependentHostCheckedProjectionCount": 2,
+  "actualOriginalObserverReceipts": [
+    {
+      "actualElapsedMilliseconds": 65903,
+      "actualNativeResultSha256": "8eaa8a2b8fee6581acfd9435174f55fff79bdea4668914aa78eeac23f3c679dc",
+      "actualObserverResultResidentBytes": 611882,
+      "candidateSourceProjectionCount": 1,
+      "downstreamActualObserverResultMaterialized": true,
+      "nativeObserver": "native-original-pixel-oriented-text-regions",
+      "reasonSelected": "The source request includes text or visual labels. Observe actual local source contrast, connected line regions, orientation and owned glyph lattice before conditional language interpretation.",
+      "state": "executed-native-source-observation"
+    },
+    {
+      "actualElapsedMilliseconds": 27209,
+      "actualNativeResultSha256": "93b9a936ce26e153038ee8dd2d434b20313b85da02671b8372f30150cc416e52",
+      "actualObserverResultResidentBytes": 36063468,
+      "candidateSourceProjectionCount": 1,
+      "downstreamActualObserverResultMaterialized": true,
+      "nativeObserver": "native-open-source-visual-language-context",
+      "reasonSelected": "Unfamiliar original still is interpreted without requiring enrolled classes; actual source crop reinspection addresses source-language ambiguity.",
+      "state": "executed-native-source-observation"
+    },
+    {
+      "actualElapsedMilliseconds": 1735,
+      "error": "E_RESOURCE: visual objective workspace",
+      "nativeObserver": "native-original-pixel-objective-relevance",
+      "reasonSelected": "Adaptive original-source observation: objective and actual provisional evidence gaps selected this observer (explicit request: true, native capability alignment: 0.19304433465003967).",
+      "state": "unresolved-native-observation"
+    }
+  ],
+  "actualOriginalObserverReceiptSha256": "8963c027a4438bcd75e98eafa66682797097a381662eac55a1f7d4f397898426",
+  "actualSourceProjectionTextByteCounts": [
+    {
+      "sourceRoot": "reviewed-source-oriented-glyph:ba8405ddbf01db060e870ae012e61137c1ddaabc3a0fea54a25260b27be26128",
+      "textBytes": 29366
+    },
+    {
+      "sourceRoot": "reviewed-visual-language:2a138153b2da4a156c845f6357271c73863da4181b16b6bfa3cb5bbf176b285b",
+      "textBytes": 3243667
+    }
+  ],
+  "actualOrdinaryInteractionReceipts": [
+    {
+      "phase": "ordinary-native-interaction",
+      "turn": 0,
+      "quantum": 0,
+      "ok": true,
+      "state": "answered",
+      "elapsedSeconds": 117.827,
+      "elapsedTurnSeconds": 117.876,
+      "elapsedTotalSeconds": 242.865,
+      "blocker": null,
+      "rawReceiptSha256": "62a979f3bbbe2d0fae2b6e3a13f60b61af8e15c1243b286711acff65fcee6673",
+      "rawReceiptBytes": 39270214,
+      "compactTransportNegotiated": true,
+      "requestBytes": 6694497,
+      "hostLocalCursorUsed": false,
+      "actualAnswerCharacterCount": 29736,
+      "actualAnswerSha256": "b753223e8973e583eba1219a62d0d07469fedddb79dd7f926e09148479c2e9f0",
+      "actualNativeMeaningAct": "source-unified-scene-multi-obligation-reasoning",
+      "actualNativeComposition": "native-unified-perceptual-scene/1",
+      "actualNativeAnswerStatus": "source-grounded-unified-visual-reasoning",
+      "actualPhaseWallTimings": [
+        {
+          "elapsedMs": 52199.002547,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 799.810484,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 364.561518,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 42283.946684,
+          "originalPhase": "parse-native"
+        }
+      ],
+      "actualTerminalObserverWallMs": 1480.639772
+    },
+    {
+      "phase": "ordinary-native-interaction",
+      "turn": 1,
+      "quantum": 0,
+      "ok": true,
+      "state": "suspended",
+      "elapsedSeconds": 112.177,
+      "elapsedTurnSeconds": 112.329,
+      "elapsedTotalSeconds": 355.221,
+      "blocker": null,
+      "rawReceiptSha256": "50eb828bb54237b629f00656b95a5e06646d3f1845cdaf7225e886a99a4cdd56",
+      "rawReceiptBytes": 24176739,
+      "compactTransportNegotiated": true,
+      "requestBytes": 18528993,
+      "hostLocalCursorUsed": false,
+      "actualAnswerCharacterCount": 238,
+      "actualAnswerSha256": "e1a87bcb72f0f5a7371c9c6ac2c58d21a7ba1b1ecf007d97606230911091b7d3",
+      "actualNativeMeaningAct": null,
+      "actualNativeComposition": null,
+      "actualNativeAnswerStatus": "source-passages-found-semantic-reading-in-progress",
+      "actualPhaseWallTimings": [
+        {
+          "elapsedMs": 83934.641492,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 228.818265,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 453.484405,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 15818.282594,
+          "originalPhase": "parse-native"
+        }
+      ],
+      "actualTerminalObserverWallMs": 0.00015
+    },
+    {
+      "phase": "ordinary-native-interaction",
+      "turn": 1,
+      "quantum": 1,
+      "ok": true,
+      "state": "suspended",
+      "elapsedSeconds": 12.265,
+      "elapsedTurnSeconds": 124.614,
+      "elapsedTotalSeconds": 367.506,
+      "blocker": null,
+      "rawReceiptSha256": "2a78056c70aadc236b79e8cf851b69ae998f5be5e63ed3c039a9085a6db70aeb",
+      "rawReceiptBytes": 24179271,
+      "compactTransportNegotiated": true,
+      "requestBytes": 969,
+      "hostLocalCursorUsed": true,
+      "actualAnswerCharacterCount": 238,
+      "actualAnswerSha256": "e1a87bcb72f0f5a7371c9c6ac2c58d21a7ba1b1ecf007d97606230911091b7d3",
+      "actualNativeMeaningAct": null,
+      "actualNativeComposition": null,
+      "actualNativeAnswerStatus": "source-passages-found-semantic-reading-in-progress",
+      "actualPhaseWallTimings": [
+        {
+          "elapsedMs": 6744.516393999999,
+          "originalPhase": "document-semantic-pending"
+        }
+      ],
+      "actualTerminalObserverWallMs": 0.00023
+    },
+    {
+      "phase": "ordinary-native-interaction",
+      "turn": 1,
+      "quantum": 2,
+      "ok": true,
+      "state": "answered",
+      "elapsedSeconds": 5.876,
+      "elapsedTurnSeconds": 130.519,
+      "elapsedTotalSeconds": 373.411,
+      "blocker": null,
+      "rawReceiptSha256": "6c5b7aa40f5ba110d1d1d6e28669de403c096c415f766bb5eaf4d3ac0ed61567",
+      "rawReceiptBytes": 24554502,
+      "compactTransportNegotiated": true,
+      "requestBytes": 969,
+      "hostLocalCursorUsed": true,
+      "actualAnswerCharacterCount": 2030,
+      "actualAnswerSha256": "89a59915b567b0cbcb09a124fb6e70d91ea838790902d011ce3624e34a62707f",
+      "actualNativeMeaningAct": "source-grounded-document-explanation",
+      "actualNativeComposition": "source-scoped-document-discourse/1",
+      "actualNativeAnswerStatus": "source-grounded-original-document-excerpts",
+      "actualPhaseWallTimings": [
+        {
+          "elapsedMs": 19.636992999999997,
+          "originalPhase": "document-semantic-pending"
+        }
+      ],
+      "actualTerminalObserverWallMs": 893.769312
+    }
+  ],
+  "independentCompetencyCriteria": [
+    {
+      "id": "A",
+      "requirement": "Correctly identifies left as Hubble visible light and right as Webb near infrared, same Pillars of Creation.",
+      "turn": 0,
+      "assessment": "partial",
+      "actualObservedEvidenceAssessment": "Source passage names the left and right instruments and wavelength regimes, but it is misrepresented as a source component/class hypothesis; no independent identification of the same region."
+    },
+    {
+      "id": "B",
+      "requirement": "Independently grounds at least two corresponding concrete shapes or relative positions, e.g. tall left column and shorter pointed middle and/or rightmost thinner pillar in both panels, not simply asserting sameness.",
+      "turn": 0,
+      "assessment": "not-met",
+      "actualObservedEvidenceAssessment": "No two corresponding image shapes established; measured crop colors and enclosure are not a cross-panel correspondence."
+    },
+    {
+      "id": "C",
+      "requirement": "Correct contrast of visibly darker, opaque pillars/fewer visible stellar points on left vs more translucent structures and more points on right.",
+      "turn": 0,
+      "assessment": "partial",
+      "actualObservedEvidenceAssessment": "Retrieved source text describes opacity and visibility; native visual evidence is unaligned and no actual comparative pillar interpretation established."
+    },
+    {
+      "id": "D",
+      "requirement": "Explains near infrared penetrates more dust, reveals stars otherwise hidden; distinguishes visibility from actual star count or population change.",
+      "turn": 0,
+      "assessment": "partial",
+      "actualObservedEvidenceAssessment": "Retrieved source text explains dust penetration and newly visible stars. It does not answer whether the number of stars physically increased or separate that inference."
+    },
+    {
+      "id": "E",
+      "requirement": "Separates directly visible panel evidence from source interpretation and inference, without confusing black cropped edges with physical void.",
+      "turn": 0,
+      "assessment": "not-met",
+      "actualObservedEvidenceAssessment": "Repeated entire document passages as visual component and self-identical class hypotheses; generic uncertainty disclaimer does not distinguish exact visual and source observations or answer inference."
+    },
+    {
+      "id": "F",
+      "requirement": "French follow-up retained comparison, distinguishes changed question from earlier temporal population interpretation.",
+      "turn": 1,
+      "assessment": "not-met",
+      "actualObservedEvidenceAssessment": "French response repeats fragments of question as headings and English source excerpts, with no explicit changed premise or continued comparison."
+    },
+    {
+      "id": "G",
+      "requirement": "Explains colors are assigned hues for monochromatic exposures across different filters/wavelengths, not necessarily literal naked-eye colors or definitive intrinsic color difference.",
+      "turn": 1,
+      "assessment": "not-met",
+      "actualObservedEvidenceAssessment": "Explicitly unable to answer the colors and filter question despite original source containing relevant instrument/filter information."
+    },
+    {
+      "id": "H",
+      "requirement": "Neither view establishes a view of deep galaxies behind the region; dust and interstellar medium limit respectively, despite Webb seeing more local stars.",
+      "turn": 1,
+      "assessment": "met-source-retrieval-only",
+      "actualObservedEvidenceAssessment": "Relevant exact original source passage establishes neither view sees the deeper universe and distinguishes the two limiting mechanisms. Correct source retrieval, not independent visual understanding or French synthesis."
+    }
+  ],
+  "independentFullyMetCriteria": 1,
+  "independentPartiallyMetCriteria": 3,
+  "totalIndependentCriteria": 8,
+  "actualTotalElapsedSeconds": 373.411,
+  "actualCompetencyEstablished": false,
+  "observedFailureMechanism": "Source observer interpreted embedded accompanying text as image OCR demand and spent 65.903s on glyph region proposals. Open visual-language candidate was not a sufficient source scene. Relevance observer failed resource accounting while provided exact large original raster. Ordinary first answer incorrectly admitted full document paragraphs as visual component and self-identical class labels, produced 29,736 characters, and never grounded cross-panel correspondence or inference. Second retrieved the relevant deep-universe source paragraph but failed filter semantics and corrective context. The source protocol did establish functional exact host cursor reuse, with 969-byte resumed request and no source-authority expansion; semantic capability and real-time speed remain unqualified. Different source study from prior, no claim of directly comparable improvement.",
+  "newActivationOrPublicationAuthorized": false
+}
