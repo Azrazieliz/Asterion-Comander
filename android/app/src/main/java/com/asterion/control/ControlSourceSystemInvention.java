@@ -160,24 +160,6 @@ final class ControlSourceSystemInvention {
         }
         return reviewed;
     }
-    private static void addPortablePin(JSONArray rows,java.util.Set<String> seen,JSONObject doc,String use)throws Exception{
-        if(seen.add(doc.getString("sourceRoot")))rows.put(new JSONObject().put("sourceId",doc.getString("sourceRoot")).put("sourceSha256",doc.getString("sourceSha256")).put("sourceScopeDigest",doc.getString("scopeDigest")).put("supportKind",use));
-    }
-    private static void addRetainedNativeOperatorPins(JSONArray target,JSONObject result,JSONObject catalog)throws Exception{
-        JSONArray selected=result.optJSONArray("actualSelectedNativeExperienceSourceMechanisms");if(selected==null)return;
-        Set<String> seen=new HashSet<>();for(int i=0;i<target.length();i++){JSONObject row=target.getJSONObject(i);seen.add(row.getString("sourceId")+"\n"+row.getString("sourceSha256")+"\n"+row.getString("sourceScopeDigest"));}
-        JSONObject caps=catalog.getJSONObject("capsules");JSONArray pins=catalog.getJSONArray("capsulePins");
-        for(int i=0;i<selected.length();i++){JSONObject row=selected.getJSONObject(i),cap=null,identity=null;for(var it=caps.keys();it.hasNext();){JSONObject x=caps.getJSONObject(it.next());if(x.getString("digest").equals(row.optString("actualRetainedCapsuleDigest"))){cap=x;break;}}
-            if(cap==null)throw new SecurityException("Selected native source mechanism not in the exact reviewed project corpus.");
-            for(int j=0;j<pins.length();j++){JSONObject pin=pins.getJSONObject(j);if(pin.getString("artifactDigest").equals(cap.getString("digest"))&&pin.getString("originResultPin").equals(row.optString("actualReviewedProjectOriginResultPin"))){identity=pin;break;}}
-            JSONArray stages=cap.getJSONObject("body").getJSONArray("stages");JSONObject stage=null;for(int j=0;j<stages.length();j++){JSONObject x=stages.getJSONObject(j);if(x.getString("id").equals(row.optString("actualOriginalStage"))){stage=x;break;}}
-            if(identity==null||stage==null||!identity.getString("originResultPin").equals(row.optString("actualReviewedProjectOriginResultPin"))||!stage.getString("programDigest").equals(row.optString("actualOriginalProgramDigest"))||!("retained-native-experience:"+cap.getString("digest")+":"+stage.getString("id")).equals(row.opt("actualSelectedSourceRoot")))throw new SecurityException("Exact selected acquired source mechanism changed.");
-            JSONArray support=stage.optJSONArray("originalEvidenceSources");for(int j=0;support!=null&&j<support.length();j++){
-                JSONObject original=support.getJSONObject(j),p=new JSONObject().put("sourceId",original.getString("sourceId")).put("sourceSha256",original.getString("sourceSha256")).put("sourceScopeDigest",original.getString("sourceScopeDigest")).put("supportKind","source-operator");JSONArray upstream=original.optJSONArray("originalIndependentWitnessSha256s");if(upstream!=null)p.put("originalIndependentWitnessSha256s",upstream);
-                if(seen.add(p.getString("sourceId")+"\n"+p.getString("sourceSha256")+"\n"+p.getString("sourceScopeDigest")))target.put(p);
-            }
-        }
-    }
     static JSONObject quantum(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostSourceSystemInventionAuthority")))throw new SecurityException("Reviewed original source invention required.");
         for(String k:new String[]{"program","operators","stateField","reviewedSourceRepositories","reviewedInventedAlgorithms","reviewedCompositeAbstractions","independentStateWorkflowDocument","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","portableSkillOriginalEvidenceSources","checkpoint"})if(request.has(k))throw new SecurityException("Caller-directed source machinery not admitted.");
@@ -199,26 +181,17 @@ final class ControlSourceSystemInvention {
         // Preserve the exact already selected repository and independent
         // acceptance scopes in any portable pure native skill export.
         JSONArray portablePins=new JSONArray();java.util.HashSet<String> seenPortable=new java.util.HashSet<>();
-        for(int i=0;i<docs.length();i++)addPortablePin(portablePins,seenPortable,docs.getJSONObject(i),"construction");
-        if(independent!=null)addPortablePin(portablePins,seenPortable,independent,"independent-assessment");
-        if(algorithms!=null)for(int i=0;i<algorithms.length();i++)for(String key:new String[]{"artifactDocument","originalObjectiveDocument","independentEvaluationDocument"})addPortablePin(portablePins,seenPortable,algorithms.getJSONObject(i).getJSONObject(key),"source-operator");
-        JSONArray priorDocs=scope.optJSONArray("selectedCompositeSourceDocuments");if(priorDocs!=null)for(int i=0;i<priorDocs.length();i++)addPortablePin(portablePins,seenPortable,priorDocs.getJSONObject(i),"source-operator");
+        for(int i=0;i<docs.length();i++)ControlSourceSystemQualification.addPortablePin(portablePins,seenPortable,docs.getJSONObject(i),"construction");
+        if(independent!=null)ControlSourceSystemQualification.addPortablePin(portablePins,seenPortable,independent,"independent-assessment");
+        if(algorithms!=null)for(int i=0;i<algorithms.length();i++)for(String key:new String[]{"artifactDocument","originalObjectiveDocument","independentEvaluationDocument"})ControlSourceSystemQualification.addPortablePin(portablePins,seenPortable,algorithms.getJSONObject(i).getJSONObject(key),"source-operator");
+        JSONArray priorDocs=scope.optJSONArray("selectedCompositeSourceDocuments");if(priorDocs!=null)for(int i=0;i<priorDocs.length();i++)ControlSourceSystemQualification.addPortablePin(portablePins,seenPortable,priorDocs.getJSONObject(i),"source-operator");
         q.put("portableSkillOriginalEvidenceSources",portablePins);
         JSONObject r=call.call(q);ControlSourceConstructionCompetence.validateAfter(tasks,store,retained,request,admit(store,scope),call);
         if(!"asterion.control.invented-source-system/1".equals(r.opt("schema"))||!root.equals(r.opt("sourceRoot"))||!scope.getString("objective").equals(r.opt("originalObjective"))||
             !Boolean.FALSE.equals(r.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(r.opt("publicationAuthorized"))||
             !Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(r.opt("actualTargetPackageCompilationEstablished")))throw new SecurityException("Unexpected native source package authority.");
         validateFiles(r);
-        JSONObject portable=r.optJSONObject("portableNativeSystemSkill"),qualification=r.optJSONObject("portableNativeSystemSkillQualification");
-        if(portable!=null||qualification!=null){
-            addRetainedNativeOperatorPins(portablePins,r,retained);
-            JSONObject body=qualification==null?null:qualification.optJSONObject("body");JSONArray stages=portable==null?null:portable.getJSONObject("body").optJSONArray("stages"),held=r.optJSONArray("independentFrozenObjectiveEvaluation");
-            if(body==null||stages==null||stages.length()!=1||held==null||held.length()<2||independent==null||!ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",portablePins)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("pins",body.getJSONArray("sourceEvidencePins"))))||!r.getString("frozenProgramDigest").equals(stages.getJSONObject(0).optString("programDigest"))||!r.getString("frozenProgramDigest").equals(body.optString("originalSourceSystemDigest"))||!portable.getString("digest").equals(body.optString("capsuleDigest"))||body.optInt("actualIndependentOutcomeCount")!=held.length()||!independent.getString("sourceRoot").equals(body.optString("actualIndependentEvaluationSourceRoot"))||!independent.getString("sourceSha256").equals(body.optString("actualIndependentEvaluationSourceSha256"))||!Boolean.TRUE.equals(body.opt("actualNativeInterpretedProgramQualified"))||!Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(body.opt("actualGeneratedPackageCompiled")))throw new SecurityException("Portable source-system qualification does not match exact original evaluated mechanism.");
-            JSONArray inherited=body.optJSONArray("actualInheritedOriginalSourceContentPins"),capsuleInherited=portable.getJSONObject("body").optJSONArray("originalSourceContentPins");
-            if(inherited!=null){if(capsuleInherited==null||!inherited.toString().equals(capsuleInherited.toString()))throw new SecurityException("Original acquired source content lineage changed.");for(int i=0;i<inherited.length();i++)if(independent.getString("sourceSha256").equals(inherited.getString(i)))throw new SecurityException("Previous acquired source cannot supply independent current outcome.");}
-            for(int i=0;i<held.length();i++){JSONObject h=held.getJSONObject(i);if(!Boolean.TRUE.equals(h.opt("matched"))||!independent.getString("sourceSha256").equals(h.opt("sourceSha256"))||!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",h.get("actual"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",h.get("expected")))))throw new SecurityException("Original independently authored source system evaluation changed.");}
-            r.put("hostOriginalCompetenceSourcesRevalidated",true);
-        }
+        ControlSourceSystemQualification.verify(r,portablePins,independent,retained);
         return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",true).put("objectiveComplete",false);
     }
 }

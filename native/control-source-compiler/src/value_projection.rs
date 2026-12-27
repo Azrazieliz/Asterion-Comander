@@ -72,3 +72,45 @@ pub fn rust(profile:&Value)->Result<Value,String>{
         _=>return Err("E_TYPE: original Rust value projection".into())};fields.insert(name.clone(),shape);}
     let projection=serde_json::json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"rust","shape":{"kind":"record","fields":fields,"additional":true}});validate(&projection)?;Ok(projection)
 }
+
+/// A total, conservative interface implication: every value admitted by
+/// the original producer must also be admitted by the original consumer.
+/// This is not a claim that same-typed roles have the same meaning.
+pub fn implies(producer:&Value,consumer:&Value)->Result<bool,String>{
+    schema(producer,0)?;schema(consumer,0)?;
+    fn bounds(s:&Value)->Option<(i128,i128)>{match s["kind"].as_str()?{
+        "integer"=>Some((s["minimum"].as_i64().unwrap_or(i64::MIN)as i128,s["maximum"].as_i64().unwrap_or(i64::MAX)as i128)),
+        "unsignedInteger"=>Some((s["minimum"].as_u64().unwrap_or(0)as i128,s["maximum"].as_u64().unwrap_or(u64::MAX)as i128)),_=>None}}
+    fn proof(a:&Value,b:&Value)->bool{
+        if a==b||b["kind"]=="any"{return true;}
+        if a["kind"]=="union"{return a["options"].as_array().unwrap().iter().all(|v|proof(v,b));}
+        if b["kind"]=="union"{let options=b["options"].as_array().unwrap();if options.iter().any(|v|proof(a,v)){return true;}
+            // Integer ranges can be covered jointly by disjoint/overlapping
+            // alternatives without changing the value representation.
+            if let Some((lo,hi))=bounds(a){let mut interval=vec![];fn gather(v:&Value,out:&mut Vec<(i128,i128)>){if let Some(r)=bounds(v){out.push(r);}else if v["kind"]=="union"{for x in v["options"].as_array().unwrap(){gather(x,out);}}}for v in options{gather(v,&mut interval);}interval.sort_unstable();let mut remaining=lo;for (l,h)in interval{if h<remaining{continue;}if l>remaining{return false;}if h>=hi{return true;}remaining=h+1;}}
+            return false;}
+        if let (Some((al,ah)),Some((bl,bh)))=(bounds(a),bounds(b)){return al>=bl&&ah<=bh;}
+        if b["kind"]=="number"&&bounds(a).is_some(){return true;}
+        if a["kind"]!=b["kind"]{return false;}
+        match a["kind"].as_str(){Some("array")=>b.get("length").is_none_or(|v|a.get("length")==Some(v))&&proof(&a["items"],&b["items"]),
+            Some("record")=>{let af=a["fields"].as_object().unwrap();let bf=b["fields"].as_object().unwrap();
+                if b["additional"]==false&&(a["additional"]==true||af.keys().any(|k|!bf.contains_key(k))){return false;}
+                for(k,t)in bf{match af.get(k){
+                    Some(s)=>{if record_field_optional(a,k)&&!record_field_optional(b,k)||!proof(s,t){return false;}},
+                    None=>{if !record_field_optional(b,k)||a["additional"]==true&&t["kind"]!="any"{return false;}}
+                }}true},_=>false}
+    }Ok(proof(producer,consumer))
+}
+/// Exact field projections which exist on every admitted value. A union of
+/// records exposes only shared mandatory fields, preserving branch-specific
+/// value domains rather than guessing a common scalar type.
+pub fn guaranteed_fields(shape:&Value)->Result<std::collections::BTreeMap<String,Value>,String>{
+    schema(shape,0)?;
+    fn known(s:&Value)->std::collections::BTreeMap<String,Value>{
+        if s["kind"]=="record"{return s["fields"].as_object().unwrap().iter().filter(|(k,_)|!record_field_optional(s,k)).map(|(k,v)|(k.clone(),v.clone())).collect();}
+        if s["kind"]!="union"{return Default::default();}
+        let mut rows=s["options"].as_array().unwrap().iter().map(known);let Some(first)=rows.next()else{return Default::default();};let mut common=first.into_iter().map(|(k,v)|(k,vec![v])).collect::<std::collections::BTreeMap<_,_>>();
+        for row in rows{common.retain(|k,options|{if let Some(t)=row.get(k){if !options.contains(t){options.push(t.clone());}true}else{false}});}
+        common.into_iter().map(|(k,mut options)|(k,if options.len()==1{options.pop().unwrap()}else{serde_json::json!({"kind":"union","options":options})})).collect()
+    }Ok(known(shape))
+}

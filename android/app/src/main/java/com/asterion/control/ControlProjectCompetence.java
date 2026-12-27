@@ -107,6 +107,9 @@ final class ControlProjectCompetence {
     static JSONArray retentionStudyChoices(JSONObject full)throws Exception{
         JSONObject result=full.optJSONObject("nativeContinuationResult");if(result==null)result=full;
         JSONArray components=qualifiedStudyComponents(full,result),choices=new JSONArray();
+        JSONArray sourceSystems=ControlSourceSystemQualification.wholeProjectCandidates(full,result);
+        for(int i=0;i<sourceSystems.length();i++)choices.put(choice(sourceSystems.getJSONObject(i).getJSONObject("capsule"),true));
+        if(sourceSystems.length()>0)return choices;
         JSONObject standalone=standaloneLocalTransition(full,result);
         if(standalone!=null){choices.put(choice(result.getJSONObject("capsule"),false));choices.put(choice(standalone.getJSONObject("capsule"),true));return choices;}
         if(components.length()==0)return choices;
@@ -192,7 +195,18 @@ final class ControlProjectCompetence {
             if(!requested.isBlank()){for(int i=0;i<components.length();i++){JSONObject rowComponent=components.getJSONObject(i);if(requested.equals(rowComponent.getJSONObject("actualAcquisition").getJSONObject("capsule").getString("digest")))chosenComponent=rowComponent;}}
             else if(!"unified-goal-learning-study-qualified".equals(state)){if(components.length()==1)chosenComponent=components.getJSONObject(0);else throw new SecurityException("Select the exact independently assessed component to retain.");}
         }
-        if(chosenComponent!=null){
+        JSONObject chosenSourceSystem=null;JSONArray sourceSystems=ControlSourceSystemQualification.wholeProjectCandidates(full,result);
+        if(sourceSystems.length()>0){String requested=requestedArtifactDigest==null?"":requestedArtifactDigest;
+            if(requested.isBlank()){if(sourceSystems.length()!=1)throw new SecurityException("Select the exact independently assessed source computation to retain.");chosenSourceSystem=sourceSystems.getJSONObject(0);}
+            else for(int i=0;i<sourceSystems.length();i++){JSONObject source=sourceSystems.getJSONObject(i);if(requested.equals(source.getJSONObject("capsule").getString("digest")))chosenSourceSystem=source;}
+        }
+        if(chosenSourceSystem!=null){
+            if(!ControlWholeProjectGoal.OP.equals(request.optString("operation")))throw new SecurityException("Exact original whole-project source computation Work required.");
+            JSONObject admitted=ControlWholeProjectGoal.admit(store,request.getJSONObject("reviewedWholeProjectGoal"));
+            if(!project.equals(admitted.getString("project")))throw new SecurityException("Original independently assessed source computation project changed.");
+            JSONObject nested=chosenSourceSystem.getJSONObject("result"),qualified=nested.getJSONObject("portableNativeSystemSkillQualification");artifact=chosenSourceSystem.getJSONObject("capsule");kind="native-computation";
+            assessment=new JSONObject().put("actualNativeSystemQualification",qualified).put("actualIndependentOriginalOutcomeComparisons",nested.getJSONArray("independentFrozenObjectiveEvaluation")).put("exactOriginalSourceComputationRoute",chosenSourceSystem.getJSONObject("origin")).put("componentOnly",true).put("wholeOriginalGoalQualified",false);
+        }else if(chosenComponent!=null){
             validateComponentScope(request,full,chosenComponent);JSONObject a=chosenComponent.getJSONObject("actualAcquisition");
             selectedAcquisition=a;artifact=a.getJSONObject("capsule");kind="native-computation";
             assessment=new JSONObject().put("actualComponentIndependentAssessment",a.getJSONObject("independentAssessment"))
@@ -296,7 +310,7 @@ final class ControlProjectCompetence {
             JSONObject body=artifact.getJSONObject("body");
             descriptor.put("originalObjective",body.getString("originalObjective")).put("externalInputShape",body.getJSONObject("externalInputShape"))
                 .put("outputShape",body.getJSONObject("outputShape")).put("portablePureExecution",true);
-            if(chosenComponent!=null||chosenLocal!=null)descriptor.put("componentOnly",true).put("wholeOriginalGoalQualificationImplied",false);
+            if(chosenComponent!=null||chosenLocal!=null||chosenSourceSystem!=null)descriptor.put("componentOnly",true).put("wholeOriginalGoalQualificationImplied",false);
             if(selectedAcquisition!=null){
                 JSONObject unified=selectedAcquisition.optJSONObject("actualUnifiedExperienceOutcome"),ub=unified==null?null:unified.optJSONObject("body");
                 if(ub!=null&&"asterion.control.unified-native-experience-outcome/1".equals(ub.opt("schema"))&&artifact.getString("digest").equals(ub.opt("mechanismArtifactDigest"))
@@ -329,7 +343,7 @@ final class ControlProjectCompetence {
     static boolean supportsRetention(JSONObject full){
         JSONObject r=full.optJSONObject("nativeContinuationResult");if(r==null)r=full;
         String state=r.optString("state");JSONObject body=r.optJSONObject("body");
-        return qualifiedStudyComponents(full,r).length()>0||java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified","unified-goal-learning-study-qualified","cross-project-native-competence-independently-requalified","cross-project-source-method-freshly-supported","cross-project-relational-abstraction-fresh-source-supported").contains(state)
+        return ControlSourceSystemQualification.wholeProjectCandidates(full,r).length()>0||qualifiedStudyComponents(full,r).length()>0||java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified","unified-goal-learning-study-qualified","cross-project-native-competence-independently-requalified","cross-project-source-method-freshly-supported","cross-project-relational-abstraction-fresh-source-supported").contains(state)
             ||"native-independent-source-system-package-proposed".equals(state)&&r.optJSONObject("portableNativeSystemSkill")!=null&&full.optBoolean("hostOriginalCompetenceSourcesRevalidated")
             ||full.optJSONObject("sourceWorkSkill")!=null&&full.optBoolean("originalObservationsReplayed")
             ||body!=null&&("asterion.control.original-source-research-synthesis/1".equals(body.opt("schema"))&&body.optJSONObject("portableMethodCandidate")!=null&&full.optBoolean("hostSourceSynthesisMethodInputsRevalidated")

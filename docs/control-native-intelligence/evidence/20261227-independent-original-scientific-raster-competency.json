@@ -126,5 +126,22 @@
     "The original photo-scene observer could not acquire boundary workspace.",
     "Canonical provisional source interpretation contained 15 obligation rows but zero structured operation answers.",
     "Ordinary reviewed interaction returned compound-comprehension-partial and never explained original source facts."
-  ]
+  ],
+  "actualLearnedVisualRepresentationLimitations": {
+    "exactRuntimeManifestSha256": "914159b53b81949c57eabbfdd86dc21269b8e1bc672e9d3da06a491fdd257b9d",
+    "exactNativeEncoderBytesSha256": "a1651f0574ee6cfca0c3a1a472051d0a56f55d96ad98768d07ee592a9337116b",
+    "actualStoredFloatValues": 269268,
+    "imageSideStoredFloatValues": 70612,
+    "nativeCropSidePixels": 96,
+    "nativeEmbeddingDimensions": 96,
+    "actualOriginalCaptionFitPairs": 12950,
+    "actualFitOnlyAnaloguePrototypeCount": 2048,
+    "actualIndependentHistoricalHeldPhotoCount": 1000,
+    "actualHistoricalHeldNarrativeContentJaccard": 0.08737690608441531,
+    "actualHistoricalHeldBaselineNarrativeContentJaccard": 0.04655724344060973,
+    "actualGeneralVisualMasteryEstablished": false,
+    "capacityAloneEstablishesCompetence": false,
+    "sourceModelNative": true,
+    "externalModelUsed": false
+  }
 }

@@ -73,8 +73,9 @@ final class ControlWholeProjectGoal {
         if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
         for(String key:OPTIONAL)if(!key.equals("originalRepository")){JSONObject doc=docs.optJSONObject(key);if(doc!=null)q.put(key,document(store,doc));}
         JSONArray services=docs.optJSONArray("reviewedServiceContractDocuments");if(services!=null){JSONArray originalContracts=new JSONArray();for(int i=0;i<services.length();i++)originalContracts.put(document(store,services.getJSONObject(i)));q.put("reviewedServiceContractDocuments",originalContracts);}
+        JSONArray portablePins=ControlSourceSystemQualification.wholeProjectOriginalPins(scope);q.put("portableSkillOriginalEvidenceSources",portablePins);
         JSONObject r=call.call(q);ControlSourceConstructionCompetence.validateAfter(tasks,store,retained,request,admit(store,scope),call);
-        return finalizeResult(r,root,scope.getString("objective"));
+        JSONObject finalized=finalizeResult(r,root,scope.getString("objective"));if(Boolean.TRUE.equals(finalized.opt("complete")))ControlSourceSystemQualification.attachWholeProject(finalized,scope,portablePins,retained);return finalized;
     }
     static JSONObject finalizeResult(JSONObject r,String root,String objective)throws Exception{
         if(!"asterion.control.whole-project-original-goal/1".equals(r.opt("schema"))||!root.equals(r.opt("sourceRoot"))||!objective.equals(r.opt("originalObjective"))||!Boolean.FALSE.equals(r.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(r.opt("publicationAuthorized")))throw new SecurityException("Unexpected original whole-project result.");
