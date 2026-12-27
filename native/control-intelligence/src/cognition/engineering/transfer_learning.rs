@@ -38,6 +38,11 @@ impl Budget {
   self.spend(steps.max(1),native)?;
   match actual["state"].as_str(){Some("completed")=>Ok(json!({"output":actual["result"],"receipt":receipt})),Some("suspended")=>Err("E_RESOURCE: transfer evaluation needs a larger renewable work or memory grant".into()),_=>Err(format!("E_EXECUTION: native transfer evaluation blocked: {}",actual["blocker"]))}
  }
+ /// Isolate speculative source investigation under a fraction of the
+ /// remaining native grant. Only work actually consumed in this child is
+ /// settled against the original budget; no additional execution authority.
+ pub(super) fn investigation_slice(&self,divisor:u64)->Result<Self,String>{let n=divisor.max(1);let steps=self.steps/n;let primitive=self.primitive/n;if steps==0||primitive==0{return Err("E_RESOURCE: native source investigation quantum unavailable".into());}Ok(Self{steps,primitive,memory:self.memory,consumed:0,native_work:0})}
+ pub(super) fn settle_investigation(&mut self,child:&Self)->Result<(),String>{self.spend(child.consumed,child.native_work)}
  pub(super) fn receipt(&self)->Value{json!({"nativeSteps":self.consumed,"nativePrimitiveWork":self.native_work,"candidateExecutionAuthority":"pure owned native program; no ambient effects"})}
 }
 pub(super) fn prefix(parent:&str,child:&str)->bool{parent==child||child.strip_prefix(parent).is_some_and(|p|p.starts_with('/'))}

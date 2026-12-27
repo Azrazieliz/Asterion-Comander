@@ -39,7 +39,7 @@ fn enumerate_current_rule(rule:&Rule,query:&Atom,facts:&[&Fact],initial:&Binding
  if result["state"]!="completed"{return Ok(None);}let rows=result["result"].as_array().ok_or("E_INTEGRITY: native conditional proof enumeration must return actual proof rows")?;
  if rows.len()as u64>*work{return Ok(None);}
  let variables=std::iter::once(&rule.conclusion).chain(rule.premises.iter()).flat_map(|a|semantic::variables(&json!(a.arguments))).collect::<BTreeSet<_>>();
- let facts_pin=semantic::original_relational_input_pin(&actual_facts)?;let input_pin=hash(&input);let result_pin=hash(&result["result"]);let mut accepted=vec![];
+ let facts_pin=semantic::original_relational_input_pin(&actual_facts)?;let input_pin=hash(&input);let result_pin=hash(&result["result"]);let conclusion_count=rows.iter().map(|r|hash(&r["conclusion"])).collect::<BTreeSet<_>>().len();let mut accepted=vec![];
  for row in rows{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current native query proof enumeration".into());}*work-=1;
   let conclusion:Atom=serde_json::from_value(row["conclusion"].clone()).map_err(|e|e.to_string())?;conclusion.validate(true)?;
@@ -48,13 +48,55 @@ fn enumerate_current_rule(rule:&Rule,query:&Atom,facts:&[&Fact],initial:&Binding
   let mut bindings=initial.clone();for(name,value)in &raw{if !semantic::unify(&json!({"var":name}),value,&mut bindings)?{return Err("E_INTEGRITY: native query enumeration returned a contradictory original query binding".into());}}
   if semantic::substitute_atom(query,&bindings)?!=conclusion||semantic::substitute_atom(&rule.conclusion,&bindings)?!=conclusion{return Err("E_INTEGRITY: native query enumeration conclusion binding changed".into());}
   let receipt=json!({"actualReconstructedQualifiedOwnedProgramDigest":evidence["actualIndependentlyQualifiedOwnedProgramDigest"],"actualCurrentExecutableProgramDigest":digest,"actualCurrentProgramIsExactQualifiedIncumbent":false,
-   "actualCurrentNativeQueryEnumerationProof":true,"actualCurrentOriginalQueryInputDigest":input_pin,"actualCurrentOriginalInputRelationDigest":facts_pin,"actualCurrentEnumerationResultsDigest":result_pin,
+   "actualCurrentNativeQueryEnumerationProof":true,"actualCurrentOriginalQueryInputDigest":input_pin,"actualCurrentOriginalInputRelationDigest":facts_pin,"actualCurrentEnumerationResultsDigest":result_pin,"actualCurrentEnumerationDistinctConclusionCount":conclusion_count,"actualCurrentEnumerationProofRowCount":rows.len(),
    "actualCurrentGroundedConclusionWitnessDigest":hash(row),"actualCurrentConditionalPremisesSupported":true,"actualCurrentExecutionReceipt":result["receipt"],"absenceIsNotAnObservedNegative":true,"actualCurrentIndependentOutcomeStillRequired":true});
   accepted.push((bindings,receipt));
  }
  Ok(Some(accepted))
 }
 fn source_pins(roots:&BTreeSet<String>,live:&BTreeMap<String,BTreeSet<String>>)->Option<BTreeSet<String>>{let mut pins=BTreeSet::new();for root in roots{pins.extend(live.get(root)?.iter().cloned());}(!pins.is_empty()&&pins.iter().all(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))).then_some(pins)}
+/// Realize a whole multi-answer query only when one exact completed
+/// current native enumeration accounts for every independently source-
+/// supported conditional conclusion and no actual current contrary
+/// comparison or other supported explanation adds an incompatible result.
+/// This is complete within the admitted current facts, not world truth.
+fn realize_enumerated_set(s:&mut Interaction,best:&Value,plans:&[Value],query_count:usize,work:u64,c:&AtomicBool)->Result<bool,String>{
+ if query_count!=1||work==0{return Ok(false);}
+ let native=&best["actualCurrentOwnedRelationalProofExecution"];if native["actualCurrentNativeQueryEnumerationProof"]!=true{return Ok(false);}
+ let expected=native["actualCurrentEnumerationDistinctConclusionCount"].as_u64().unwrap_or(0)as usize;if expected<2||expected as u64>work{return Ok(false);}
+ let original=&best["actualOriginalOwnerQueryPattern"];let program=&native["actualCurrentExecutableProgramDigest"];let input=&native["actualCurrentOriginalQueryInputDigest"];let result=&native["actualCurrentEnumerationResultsDigest"];
+ if [program,input,result].iter().any(|v|v.as_str().is_none_or(|x|x.len()!=64||!x.bytes().all(|b|b.is_ascii_hexdigit()))){return Ok(false);}
+ let mut all_supported=BTreeSet::new();let mut selected=BTreeMap::<String,Value>::new();
+ for p in plans{
+  if p["actualOriginalOwnerQueryPattern"]!=*original||p["actualCurrentConditionalPremiseProofEstablished"]!=true||p["actualPreviousCounterevidenceRequiresScopeReview"]==true||p["actualCurrentIndependentOutcomeComparison"]["actualPredictionMatched"]==false{continue;}
+  let key=hash(&p["actualCurrentQuery"]);all_supported.insert(key.clone());let proof=&p["actualCurrentOwnedRelationalProofExecution"];
+  if proof["actualCurrentNativeQueryEnumerationProof"]==true&&proof["actualCurrentExecutableProgramDigest"]==*program&&proof["actualCurrentOriginalQueryInputDigest"]==*input&&proof["actualCurrentEnumerationResultsDigest"]==*result&&proof["actualCurrentEnumerationDistinctConclusionCount"].as_u64()==Some(expected as u64){selected.entry(key).or_insert_with(||p["actualCurrentQuery"].clone());}
+ }
+ if selected.len()!=expected||selected.keys().cloned().collect::<BTreeSet<_>>()!=all_supported{return Ok(false);}
+ for p in plans{if p["actualOriginalOwnerQueryPattern"]==*original&&p["actualCurrentIndependentOutcomeComparison"]["actualPredictionMatched"]==false&&selected.contains_key(&hash(&p["actualCurrentQuery"])){return Ok(false);}}
+ let share=work/expected as u64;let mut answers=Vec::new();for atom in selected.values(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: realize current conditional conclusion set".into());}
+  let Some(text)=dialogue::realize_document_conclusion(s,atom,&json!({"work":share,"steps":share,"memoryBytes":s.meaning_memory_grant/4}),c)?else{return Ok(false);};
+  if text.trim().is_empty(){return Ok(false);}answers.push(text);
+ }
+ let text=answers.join("
+• ");
+ let message=match s.language.as_str(){
+  "fr"=>format!("Selon la relation apprise et les prémisses actuelles :
+• {text}
+Ces conclusions sont des inférences conditionnelles."),
+  "de"=>format!("Aus der erlernten Beziehung und den aktuellen Prämissen folgen bedingt:
+• {text}
+Das sind keine direkten Beobachtungen."),
+  "ja"=>format!("学習した関係と現在の前提から条件付きで推論できる結果：
+• {text}
+直接観察された事実ではありません。"),
+  _=>format!("The learned relation and the current source premises conditionally imply:
+• {text}
+These are inferred conclusions, not directly observed results.")
+ };
+ s.responses.push(json!({"text":message,"basis":"native-typed-next-inquiry","actualSourceDocumentConceptProofPlan":true,"actualConditionalConclusionSetRealized":true,"actualConditionalConclusionCount":expected,"actualCompleteWithinCurrentAdmittedNativeEnumeration":true,"actualCurrentWorldTruthEstablished":false,"actualCurrentEnumerationResultsDigest":result}));Ok(true)
+}
 pub(super) fn observe(s:&mut Interaction,memory:&Value,grant:u64,c:&AtomicBool)->Result<(),String>{
  if !matches!(s.meaning["act"].as_str(),Some("query"|"goal"))||grant==0||memory["digest"]!=hash(&memory["body"]){return Ok(());}
  let queries=s.meaning["atoms"].as_array().into_iter().flatten().filter_map(|v|serde_json::from_value::<Atom>(v.clone()).ok()).filter(|a|a.validate(false).is_ok()).collect::<Vec<_>>();if queries.is_empty(){return Ok(());}
@@ -121,6 +163,7 @@ pub(super) fn observe(s:&mut Interaction,memory:&Value,grant:u64,c:&AtomicBool)-
  if matches!(s.answers["status"].as_str(),Some("unknown"|"conditional"|"inconsistent")){let best=&body["actualSourceConditionalProofPlanAlternatives"][0];
  let contradictory=body["actualSourceConditionalProofPlanAlternatives"].as_array().into_iter().flatten().any(|p|p["actualCurrentQuery"]==best["actualCurrentQuery"]&&p["actualCurrentIndependentOutcomeComparison"]["actualPredictionMatched"]==false);
  if work>0&&!contradictory&&best["actualCurrentConditionalPremiseProofEstablished"]==true&&best["actualPreviousCounterevidenceRequiresScopeReview"]==false&&best["actualCurrentIndependentOutcomeComparison"]["actualPredictionMatched"]!=false{
+  if let Some(alternatives)=body["actualSourceConditionalProofPlanAlternatives"].as_array(){if realize_enumerated_set(s,best,alternatives,queries.len(),work,c)?{return Ok(());}}
   let same=body["actualSourceConditionalProofPlanAlternatives"].as_array().into_iter().flatten().filter(|p|p["actualCurrentConditionalPremiseProofEstablished"]==true&&p["actualPreviousCounterevidenceRequiresScopeReview"]==false).map(|p|hash(&p["actualCurrentQuery"])).collect::<BTreeSet<_>>();
   if same.len()==1{let grant_left=work;if let Some(text)=dialogue::realize_document_conclusion(s,&best["actualCurrentQuery"],&json!({"work":grant_left,"steps":grant_left,"memoryBytes":s.meaning_memory_grant/4}),c)?{let message=match s.language.as_str(){"fr"=>format!("Selon la relation apprise et les prémisses actuelles : {text} Cela reste une inférence conditionnelle."),"de"=>format!("Aus der erlernten Beziehung und den aktuellen Prämissen folgt bedingt: {text} Das ist keine direkte Beobachtung."),"ja"=>format!("学習した関係と現在の前提から条件付きで推論すると、{text}。直接観察された事実ではありません。"),_=>format!("The learned relation and the current source premises conditionally imply: {text} This is an inference rather than a directly observed result.")};s.responses.push(json!({"text":message,"basis":"native-typed-next-inquiry","actualSourceDocumentConceptProofPlan":true,"actualConditionalConclusionRealized":true}));return Ok(());}}
  }

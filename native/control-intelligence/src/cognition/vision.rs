@@ -476,12 +476,23 @@ pub fn embedded_scene_graph_with_boundary_cache(q:&Value,c:&AtomicBool,boundary_
 /// original pixels in that region are replaced by the surrounding mean.
 /// The counterfactual is a sensitivity probe, not causal evidence.
 pub fn objective_relevance(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let objective=q["objective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_VISUAL_INPUT: original visual objective")?;
  let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: original complete photograph pixels")?;
+ objective_relevance_impl(q,&rgb,true,c)
+}
+/// Already decoded, source-digest-verified native raster. The caller still
+/// pays the real resident RGB bytes; no multi-million individual JSON
+/// numbers are constructed solely to move pixels between native observers.
+pub(super) fn objective_relevance_borrowed(q:&Value,rgb:&[u8],c:&AtomicBool)->Result<Value,String>{
+ if q.get("rgb").is_some(){return Err("E_INTEGRITY: duplicate borrowed visual source payload".into());}
+ objective_relevance_impl(q,rgb,false,c)
+}
+fn objective_relevance_impl(q:&Value,rgb:&[u8],json_payload:bool,c:&AtomicBool)->Result<Value,String>{
+ let objective=q["objective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_VISUAL_INPUT: original visual objective")?;
  let extent=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or_else(||format!("E_VISUAL_INPUT: {key}"));
  let width=extent("width")?;let height=extent("height")?;
+ if width.checked_mul(height).and_then(|n|n.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: exact original RGB extent".into());}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
- let used=super::engineering::resident_bytes(q)?.saturating_mul(2).saturating_add(12<<20);let available=memory.checked_sub(used).ok_or("E_RESOURCE: visual objective workspace")?;
+ let used=super::engineering::resident_bytes(q)?.saturating_mul(2).saturating_add(if json_payload{0}else{(rgb.len()as u64).saturating_mul(2)}).saturating_add(12<<20);let available=memory.checked_sub(used).ok_or("E_RESOURCE: visual objective workspace")?;
  let full=resize_scene_region(&rgb,width,height,[0.,0.,1.,1.],c)?;
  let (image,text)=super::vision_narrative::encode(&full,&[objective.into()],available,c)?;
  let text=&text[0];let dot=|image:&[f32]|image.iter().zip(text).map(|(&a,&b)|a*b).sum::<f32>();
