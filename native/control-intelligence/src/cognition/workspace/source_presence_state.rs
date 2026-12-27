@@ -3,6 +3,7 @@
 //! independent persona or affect-driven authorization policy. Sensor-derived
 //! references survive only while their original reviewed sources do.
 use super::*;
+#[path="source_presence_intent_needs.rs"] mod source_presence_intent_needs;
 const FIELD:&str="nativeUnifiedPresenceContinuity";
 const SCHEMA:&str="asterion.control.native-unified-presence-continuity/1";
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native presence continuity".into())}else{Ok(())}}
@@ -105,7 +106,7 @@ fn appraisal(s:&Interaction,scene:&Value,prior:&[Value])->Value{
 pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  if !matches!(s.phase.as_str(),"done"|"blocked")||answer.is_empty(){return Ok(Value::Null);}stop(c)?;
  let live=Live::new(s);let mut prior=prior_rows(s,&live);let sc=scene(s);let metrics=appraisal(s,sc,&prior);
- let mut needs=scene_needs(s,&live,sc,answer);needs.extend(native_conversation_needs(s,answer));needs.extend(document_needs(s,&live,grant,c,answer)?);
+ let mut needs=scene_needs(s,&live,sc,answer);needs.extend(native_conversation_needs(s,answer));needs.extend(document_needs(s,&live,grant,c,answer)?);needs.extend(source_presence_intent_needs::needs(s,&live,sc,grant,c,answer)?);
  let prior_proposals=prior.iter().filter_map(|r|r["actualProposedInitiativeIdentity"].as_str()).collect::<BTreeSet<_>>();
  let earlier_pending=prior.iter().flat_map(|r|r["actualPendingSourceEvidenceNeedKeys"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
  for n in &mut needs{if earlier_pending.contains(&n.key){n.score+=1;}}
