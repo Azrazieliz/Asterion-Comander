@@ -180,7 +180,7 @@ pub(super) fn answer_prioritized_original_read(s:&mut Interaction,grant:&Value,c
  let ontology=json!([{"operationId":"ordinary-original-source-understanding","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["explain","analyze","describe","interpret","inspect","compare","identify","examine","summarize","count","trace"])},{"operationId":"specialized-source-creation-or-acquisition","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["learn","acquire","generate","create","construct","repair","edit","execute","hypothesize","generalize"])}]);
  let proof=super::source_requested_operation::select(s,model,&ontology,grant,c)?;
  let Some(operations)=proof["actualQualifiedRequestedOperationScopes"].as_array().filter(|v|!v.is_empty())else{return Ok(false);};
- if proof["actualOriginalOperationGroundingComplete"]!=true||!operations.iter().all(|r|r["actualRequestedNativeOperation"]=="ordinary-original-source-understanding"){return Ok(false);}
+ if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryDirectivePresent"]==true||!operations.iter().all(|r|r["actualRequestedNativeOperation"]=="ordinary-original-source-understanding"){return Ok(false);}
  // The existing general interpretation preserves each exact original
  // compound obligation and all unresolved source scopes; no action dispatch.
  let accepted=answer_selected_vector(s,grant,c)?;

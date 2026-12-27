@@ -33,6 +33,11 @@ fn cached_contract(s:&Interaction,revision:&str)->Option<Value>{
  let previous=&s.discourse[FIELD];let valid=previous["actualOriginalRequestSha256"]==pin(&s.text)&&previous["actualOriginalSource"]==s.source&&previous["actualNativeStructureRevision"]==revision&&previous["actualOriginalRequestContractSha256"]==pin(&previous["actualOriginalRequestContract"].to_string());
  valid.then(||previous["actualOriginalRequestContract"].clone())
 }
+/// Existing exact current-source contract only; this read does not run
+/// structural acquisition or confer operation/act authority.
+pub(super) fn cached_current_contract(s:&Interaction)->Option<&Value>{
+ let row=&s.discourse[FIELD];let contract=&row["actualOriginalRequestContract"];if row["actualOriginalRequestSha256"]==pin(&s.text)&&row["actualOriginalSource"]==s.source&&row["actualNativeStructureRevision"].is_string()&&row["actualOriginalRequestContractSha256"]==pin(&contract.to_string()){Some(contract)}else{None}
+}
 fn store_contract(s:&mut Interaction,revision:&str,contract:&Value){
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!({"actualOriginalRequestSha256":pin(&s.text),"actualOriginalSource":s.source,"actualNativeStructureRevision":revision,"actualOriginalRequestContractSha256":pin(&contract.to_string()),"actualOriginalRequestContract":contract});
 }
@@ -77,5 +82,6 @@ pub(super) fn select(s:&mut Interaction,model:&control_language_structure::Struc
   if predicate&&(!required||object){candidates.push(json!({"actualRequestedNativeOperation":id,"actualOriginalSourceOwnedOperationScope":r,"actualOriginalArgumentRoleGrounded":object,"actualPrimarySourceRequestForceEstablished":true}));}
  }
  let other=primary_requests.iter().any(|o|!candidates.iter().any(|r|r["actualOriginalSourceOwnedOperationScope"]["originalClauseId"]==*o));
- Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":candidates,"actualOtherPrimaryRequestedOperationPresent":other,"actualOriginalOperationGroundingComplete":acquired["complete"],"effectAuthorityGranted":false}))
+ let other_directive=rows.iter().filter(|o|o["directiveMorphology"]==true&&primary_requests.contains(&o["clauseId"])).any(|o|!candidates.iter().any(|r|r["actualOriginalSourceOwnedOperationScope"]["originalClauseId"]==o["clauseId"]));
+ Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":candidates,"actualOtherPrimaryRequestedOperationPresent":other,"actualOtherPrimaryDirectivePresent":other_directive,"actualOriginalOperationGroundingComplete":acquired["complete"],"effectAuthorityGranted":false}))
 }
