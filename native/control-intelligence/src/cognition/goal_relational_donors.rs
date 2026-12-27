@@ -96,6 +96,7 @@ pub(super) fn ordinary_composition_hypotheses(witnesses:&[Value],prior:&Value,ex
  }
  Ok(json!({"actualSourceConditionalCompositionHypotheses":candidates,"actualCompositionFrontier":batch.cursor,"actualSearchComplete":batch.complete&&!pending_replay,"actualWorkUsed":used,"actualResourceBlocker":if pending_replay&&batch.blocker.is_null(){json!({"kind":"work","actualPendingSourceCompositionReplay":true})}else{batch.blocker},"actualOriginalMemberBasis":basis,"actualOriginalMemberWitnessDigests":base.iter().flat_map(|m|m.witnesses.iter().cloned()).collect::<BTreeSet<_>>(),"externalEffectsAuthorized":false}))
 }
+pub(super) fn compile_current_relational_recurrence(rule:&semantic::Rule,enumerate:bool)->R<(Value,Value)>{recurrence::compile(rule,enumerate)}
 pub(super) fn scope_pins(q:&Value)->BTreeSet<String>{q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|proof(w).is_some()).filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect()}
 #[derive(Clone)]
 struct InputPair{facts_port:String,query_port:String,facts_encoding:Option<Encoding>,query_encoding:Option<Encoding>}

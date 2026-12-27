@@ -12,6 +12,9 @@ type R<T>=Result<T,String>;
 #[path="goal_program_abstraction.rs"] mod program_abstraction;
 #[path="goal_relational_donors.rs"] mod relational_donors;
 #[path="goal_relational_fit_selection.rs"] mod relational_fit_selection;
+pub(in crate::cognition) fn compile_current_relational_recurrence(rule:&super::semantic::Rule,enumerate:bool)->R<(Value,Value)>{
+ relational_donors::compile_current_relational_recurrence(rule,enumerate)
+}
 pub(in crate::cognition) fn propose_source_conditional_compositions(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,c:&AtomicBool)->R<Value>{
  relational_donors::ordinary_composition_hypotheses(witnesses,prior,excluded,work,memory,c)
 }
