@@ -21,9 +21,18 @@ def exact(text):
 def validate(request):
     if not isinstance(request,dict) or set(request)!={'goal','events'} or not isinstance(request['goal'],list) or not request['goal'] or not isinstance(request['events'],list):raise ValueError('explicit original goal projection and action domain required')
     fields=CONTRACT['actualExactDeclaredGoalProjectionRoles'];seen=set()
+    predicates={r['actualGoalIdentity']:r for r in CONTRACT.get('actualSourceBooleanGoalConditions',[])}
     for r in request['goal']:
-        if not isinstance(r,dict) or set(r)!={'path','equals'} or r['path'] not in fields or r['path'] in seen or not shape(fields[r['path']],r['equals']):raise ValueError('original typed target projection mismatch')
-        seen.add(r['path'])
+        if not isinstance(r,dict):raise ValueError('original typed goal required')
+        if set(r)=={'path','equals'}:
+            if not isinstance(r['path'],str) or r['path'] not in fields or not shape(fields[r['path']],r['equals']):raise ValueError('original typed target projection mismatch')
+            key=('projection',r['path'])
+        elif set(r)=={'predicate','arguments','equals'}:
+            if not isinstance(r['predicate'],str) or r['predicate'] not in predicates or type(r['equals']) is not bool or not shape(predicates[r['predicate']]['actualOriginalTypedArguments'],r['arguments']):raise ValueError('original typed Boolean source predicate mismatch')
+            key=('source-predicate',r['predicate'],wire(r['arguments']))
+        else:raise ValueError('unrecognized source goal condition')
+        if key in seen:raise ValueError('duplicate original source goal condition')
+        seen.add(key)
     ops={r['actualCommandIdentity']:r['actualOriginalTypedArguments'] for r in CONTRACT['actualOriginalCommandInterfaces']}
     for r in request['events']:
         if not isinstance(r,dict) or set(r)!={'operation','arguments'} or r['operation'] not in ops or not shape(ops[r['operation']],r['arguments']):raise ValueError('explicit original typed source event mismatch')
@@ -48,7 +57,8 @@ def resume(path,ident,expansions,session=None):
     request=exact(row['request']);validate(request);cursor=exact(row['cursor']) if row['cursor'] else None
     if row['status']!='pending':
         return summary(ident,row['base_revision'],row['status'],cursor)
-    result=solve({'initial':s['state'],'goal':request['goal'],'events':request['events'],'cursor':cursor,'maxExpansions':expansions})
+    goals=[{'kind':'projection' if 'path' in r else 'source-predicate',**r} for r in request['goal']]
+    result=solve({'initial':s['state'],'goal':goals,'events':request['events'],'cursor':cursor,'maxExpansions':expansions})
     if result['executionAuthorized'] is not False:raise ValueError('planner cannot authorize event execution')
     state=result['cursor']
     s=snapshot(path,row['session'])

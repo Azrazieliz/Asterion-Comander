@@ -10,8 +10,16 @@ function sorted(v){if(Array.isArray(v))return v.map(sorted);if(v&&typeof v==='ob
 function wire(v){return stringify(sorted(v));}
 function validate(request){
  if(!request||typeof request!=='object'||Array.isArray(request)||Object.keys(request).length!==2||!Array.isArray(request.goal)||!request.goal.length||!Array.isArray(request.events))throw Error('explicit original goal projection and action domain required');
- const fields=CONTRACT.actualExactDeclaredGoalProjectionRoles,seen=new Set();
- for(const r of request.goal){if(!r||Object.keys(r).length!==2||typeof r.path!=='string'||!Object.hasOwn(fields,r.path)||seen.has(r.path)||!shape(fields[r.path],r.equals))throw Error('original typed target projection mismatch');seen.add(r.path);}
+ const fields=CONTRACT.actualExactDeclaredGoalProjectionRoles,seen=new Set(),predicates=new Map((CONTRACT.actualSourceBooleanGoalConditions||[]).map(r=>[r.actualGoalIdentity,r]));
+ for(const r of request.goal){
+  if(!r||typeof r!=='object'||Array.isArray(r))throw Error('original typed source goal required');let key;
+  if(Object.keys(r).length===2&&typeof r.path==='string'&&Object.hasOwn(r,'equals')){
+   if(!Object.hasOwn(fields,r.path)||!shape(fields[r.path],r.equals))throw Error('original typed target projection mismatch');key=wire(['projection',r.path]);
+  }else if(Object.keys(r).length===3&&typeof r.predicate==='string'&&Object.hasOwn(r,'arguments')&&typeof r.equals==='boolean'){
+   if(!predicates.has(r.predicate)||!shape(predicates.get(r.predicate).actualOriginalTypedArguments,r.arguments))throw Error('original typed Boolean source predicate mismatch');key=wire(['source-predicate',r.predicate,r.arguments]);
+  }else throw Error('unrecognized source goal condition');
+  if(seen.has(key))throw Error('duplicate original source goal condition');seen.add(key);
+ }
  const ops=new Map(CONTRACT.actualOriginalCommandInterfaces.map(r=>[r.actualCommandIdentity,r.actualOriginalTypedArguments]));
  for(const r of request.events){if(!r||Object.keys(r).length!==2||!ops.has(r.operation)||!shape(ops.get(r.operation),r.arguments))throw Error('explicit original typed source event mismatch');}
 }
@@ -26,7 +34,7 @@ function resume(file,id,expansions,session){
  let s=snapshot(file,row.session);if(String(s.version)!==String(row.base_revision)||wire(s.state)!==row.initial)throw Error('original application state changed; create a new preview');
  const request=parse(row.request),cursor=row.cursor?parse(row.cursor):null;validate(request);
  if(row.status!=='pending')return summary(id,row.base_revision,row.status,cursor);
- const result=solve({initial:s.state,goal:request.goal,events:request.events,cursor,maxExpansions:expansions});if(result.executionAuthorized!==false)throw Error('planner cannot authorize event execution');
+ const goals=request.goal.map(r=>({kind:Object.hasOwn(r,"path")?"projection":"source-predicate",...r}));const result=solve({initial:s.state,goal:goals,events:request.events,cursor,maxExpansions:expansions});if(result.executionAuthorized!==false)throw Error('planner cannot authorize event execution');
  db.exec('BEGIN IMMEDIATE');try{
  const read=db.prepare('SELECT version,state FROM sessions WHERE identity=?');read.setReadBigInts(true);const live=read.get(row.session);if(!live||String(live.version)!==String(row.base_revision)||wire(parse(live.state))!==row.initial)throw Error('application state changed during planning; preview not published');
  const update=db.prepare('UPDATE source_goal_preview SET cursor=?,revision=revision+1,status=? WHERE id=? AND revision=?').run(wire(result.cursor),result.status==='resource-frontier-pending'?'pending':result.status,id,row.revision);if(BigInt(update.changes)!==1n)throw Error('preview cursor changed; reopen current preview');db.exec('COMMIT');

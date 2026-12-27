@@ -6,7 +6,8 @@ const CVArgumentAtlas=(()=>{
  const norm=s=>String(s).replace(/\s+/gu,'');
  function verify(program){
   if(program?.schema!=='asterion.control.native-argument-visual-program/1'||program.causalRelationsInferred!==false||program.allOriginalArgumentClaimsAndEdgesRepresented!==true||program.externalEffectsAuthorized!==false||program.visualGroupingIsExplanatoryNotInferredMeaning!==true)return null;
-  if(!Array.isArray(program.nodes)||!Array.isArray(program.edges)||program.nodes.length>36||program.edges.length>180||!Array.isArray(program.narrativePanels))return null;
+  if(!Array.isArray(program.nodes)||!Array.isArray(program.edges)||!Array.isArray(program.narrativePanels))return null;
+  const grant=program.actualNativeArgumentVisualResourceGrant;if(grant){if(grant.intrinsicPermanentClaimCountCeiling!==false||grant.actualOriginalClaimCount!==program.nodes.length||grant.actualOriginalRelationCount!==program.edges.length||grant.actualConsumedGroupingWork>grant.actualGrantedWork)return null;}else if(program.nodes.length>36||program.edges.length>180)return null;
   const nodes=new Map(),edges=new Map(),panelOf=new Map();
   for(const n of program.nodes){if(!Number.isInteger(n.id)||nodes.has(n.id)||typeof n.exactOriginalClaimText!=='string'||n.originalClaimPointer!==`/answers/argumentPlan/claims/${n.id}`)return null;nodes.set(n.id,n);}
   for(const e of program.edges){if(!Number.isInteger(e.id)||edges.has(e.id)||!nodes.has(e.from)||!nodes.has(e.to)||e.from===e.to||!kindInfo[e.kind]||e.originalRelationPointer!==`/answers/argumentPlan/logicalAndRhetoricalEdges/${e.id}`||e.causalDirectionNotInferred!==true||e.actualOriginalRelation?.kind!==e.kind||e.actualOriginalRelation?.from!==e.from||e.actualOriginalRelation?.to!==e.to)return null;edges.set(e.id,e);}

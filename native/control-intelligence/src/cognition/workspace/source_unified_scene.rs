@@ -164,7 +164,7 @@ fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Valu
  let mut scene=Scene::new(grant);let mut revision=source_unified_scene_memory::WorkingRevision::from_interaction(s,grant);let facts=Facts::new(s);
  admit_graph_nodes(&mut scene,g,&facts,objective,grant,c)?;
  if g.source_roots.is_empty()||g.source_roots.iter().any(|r|!r.starts_with("reviewed-preview:"))||s.evidence.selected_only_vector_documents(){let adapter=super::source_unified_artifact_scene::observe(s,objective,grant,c)?;scene.admission["actualAdaptiveOriginalArtifactProjection"]=adapter["actualAdaptiveOriginalArtifactProjection"].clone();let documents=s.evidence.explanatory_document_refs()?;admit_artifacts(&mut scene,&documents,&facts,&adapter,c)?;}
- let multimodal=source_unified_multimodal::admit(&mut scene,s,goal,c)?;let auditory=source_unified_auditory::admit(&mut scene,s,c)?;
+ let multimodal=source_unified_multimodal::admit(&mut scene,s,goal,grant,c)?;let auditory=source_unified_auditory::admit(&mut scene,s,c)?;
  admit_graph_links(&mut scene,g,&facts,c)?;
  let pair_admission=source_scene_admission::pairs(&mut scene,&mut revision,objective,grant,c)?;scene.admission["actualScopeLocalPairAdmission"]=pair_admission;
  let occurrences=scene.occurrences.values().cloned().collect::<Vec<_>>();for o in &occurrences{for cue in o.source_cues.iter().filter(|v|source_role_identity::cue_can_create_class_role(o,v)){scene.concept(&o.id,&cue.text,&cue.authority,cue.source_facts.clone(),None);}}

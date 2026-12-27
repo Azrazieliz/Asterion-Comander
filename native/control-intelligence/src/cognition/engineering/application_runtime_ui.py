@@ -97,7 +97,9 @@ def dispatch(args, action, body):
             quantum=int(raw);manifest=planner["actualSourcePlannerManifest"]
             if action=="goal-preview-start":
                 paths=manifest["actualExactDeclaredGoalProjectionRoles"];ops={r["actualCommandIdentity"]:r["actualOriginalTypedArguments"] for r in manifest["actualOriginalCommandInterfaces"]}
-                request={"goal":[{"path":r["path"],"equals":typed(paths[r["path"]],r["equals"])} for r in body["goal"]],"events":[{"operation":r["operation"],"arguments":typed(ops[r["operation"]],r["arguments"])} for r in body["events"]]}
+                predicates={r["actualGoalIdentity"]:r for r in manifest.get("actualSourceBooleanGoalConditions",[])}
+                goals=[{"path":r["path"],"equals":typed(paths[r["path"]],r["equals"])} if "path" in r else {"predicate":r["predicate"],"arguments":typed(predicates[r["predicate"]]["actualOriginalTypedArguments"],r["arguments"]),"equals":r["equals"]} for r in body["goal"]]
+                request={"goal":goals,"events":[{"operation":r["operation"],"arguments":typed(ops[r["operation"]],r["arguments"])} for r in body["events"]]}
                 preview=start(args.db,session,request,quantum)
             else:preview=resume(args.db,body["preview"],quantum,session)
             return {"session":session,**journal.snapshot(session),"goalPreview":preview}

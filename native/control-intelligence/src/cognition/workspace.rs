@@ -2396,7 +2396,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     dialogue::existential_context_observe(&mut s);
     dialogue::owner_lexeme_observe(&mut s);
     let visual_budget=limit.saturating_sub(s.total_work-before).min(4096);visual_augmentation::observe(&mut s,visual_budget,cancel);
-    let publication_budget=limit.saturating_sub(s.total_work-before).min(32768);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
+    let publication_budget=limit.saturating_sub(s.total_work-before);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
     visual_artifact_dialogue::observe(&mut s);
     let consolidation_budget=limit.saturating_sub(s.total_work-before).min(8192);continual_memory::observe(&mut s,consolidation_budget,cancel);
     }
