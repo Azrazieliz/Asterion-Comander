@@ -5,6 +5,9 @@ use super::*;
 mod repository_compare;
 mod pixel_source;
 mod document_span_cache;
+mod source_packet_cache;
+use std::sync::Arc;
+pub(super) fn revoke_packet_cache(removed:&BTreeSet<String>){source_packet_cache::revoke(removed)}
 fn is_zero(value:&u64)->bool{*value==0}
 fn is_zero_usize(value:&usize)->bool{*value==0}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -364,7 +367,7 @@ struct DocumentIdentity{source_index:usize,scope:String,structured_body:bool}
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(super) struct Evidence{
-    sources:Vec<Source>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
+    sources:Arc<Vec<Source>>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
     #[serde(default)] link_cursor:usize,#[serde(default)] cross_candidates:u64,
     #[serde(default,skip_serializing_if="is_zero_usize")] visual_cursor:usize,
     #[serde(default,skip_serializing_if="Vec::is_empty")] supplemental:Vec<Value>,
@@ -382,7 +385,7 @@ impl Evidence{
     pub(super) fn only_reviewed_static_artifacts(&self)->bool{!self.sources.is_empty()&&self.sources.iter().all(|s|s.kind=="reviewed-static-artifact")}
     pub(super) fn has_reviewed_static_artifact(&self)->bool{self.sources.iter().any(|s|s.kind=="reviewed-static-artifact")}
     pub(super) fn reviewed_static_artifacts(&self)->Result<Vec<(String,String,String,Value)>,String>{
-        let mut out=Vec::new();for source in &self.sources{if source.kind!="reviewed-static-artifact"{continue;}
+        let mut out=Vec::new();for source in self.sources.iter(){if source.kind!="reviewed-static-artifact"{continue;}
             if !source.facts.is_empty()||!source.rules.is_empty()||source.text.len()>8*1024*1024||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: reviewed binary original source boundary".into());}
             let row:Value=serde_json::from_str(&source.text).map_err(|e|e.to_string())?;super::binary_meaning::validate_source(&row,&source.source_root,&source.source_revision)?;
             out.push((source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),row));}
@@ -392,7 +395,7 @@ impl Evidence{
     pub(super) fn historical_replay_cursor(&self)->&Value{&self.historical_replay}
     pub(super) fn set_historical_replay_cursor(&mut self,cursor:Value){self.historical_replay=cursor;}
     pub(super) fn historical_owner_passages(&self)->Result<Vec<Value>,String>{
-        let mut rows=vec![];for source in &self.sources{if let Some(row)=source.historical_owner_provenance()?{rows.push(row);}}Ok(rows)
+        let mut rows=vec![];for source in self.sources.iter(){if let Some(row)=source.historical_owner_provenance()?{rows.push(row);}}Ok(rows)
     }
     pub(super) fn historical_owner_answer_sources(&self,answer:&Value)->Result<Vec<Value>,String>{
         let roots=answer["conditionalSolutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()).chain(answer["conditionalRefutations"].as_array().into_iter().flatten().map(|r|&r["evidence"]))
@@ -449,7 +452,7 @@ impl Evidence{
     }
     pub(super) fn goal_workflow_sources(&self)->Result<(Value,Value),String>{
         let mut scopes=Vec::new();let mut observations=Vec::new();
-        for source in &self.sources{
+        for source in self.sources.iter(){
             let kind=match source.kind.as_str(){
                 "document"|"retained-conditional-document"=>"reviewed-original-document",
                 "local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement"=>"reviewed-original-visual-observation",
@@ -474,7 +477,7 @@ impl Evidence{
         Ok((json!(observations),json!(scopes)))
     }
     pub(super) fn reviewed_work_principle_attachments(&self)->Result<Vec<Value>,String>{
-        let mut out=Vec::new();for source in &self.sources{if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.starts_with('{'){continue;}
+        let mut out=Vec::new();for source in self.sources.iter(){if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.starts_with('{'){continue;}
             let Ok(a)=serde_json::from_str::<Value>(&source.text)else{continue;};if a["schema"]!="asterion.control.reviewed-work-principle-attachment/1"{continue;}
             let pin=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
             if !pin(&a["resultDigest"])||a["resultDigest"]!=source.source_revision||a["sourceRoot"]!=source.source_root||
@@ -490,7 +493,7 @@ impl Evidence{
     /// simulated outcome. A joint principle attachment may carry the same
     /// compact independently assessed experience alongside source replay.
     pub(super) fn reviewed_work_continual_attachments(&self)->Result<Vec<Value>,String>{
-        let mut out=Vec::new();for source in &self.sources{
+        let mut out=Vec::new();for source in self.sources.iter(){
             if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.starts_with('{'){continue;}
             let Ok(raw)=serde_json::from_str::<Value>(&source.text)else{continue;};
             let a=if raw["schema"]=="asterion.control.reviewed-work-continual-experience-attachment/1"{&raw}else if raw["schema"]=="asterion.control.reviewed-work-principle-attachment/1"{&raw["actualContinualExperienceAttachment"]}else{continue;};
@@ -507,7 +510,7 @@ impl Evidence{
     /// Only actual selected immutable public research Work may provide
     /// captured original statements; no additional public read is implied.
     pub(super) fn reviewed_work_research_studies(&self)->Result<Vec<Value>,String>{
-        let mut out=Vec::new();for source in &self.sources{
+        let mut out=Vec::new();for source in self.sources.iter(){
             if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.starts_with('{'){continue;}
             let Ok(a)=serde_json::from_str::<Value>(&source.text)else{continue;};let row=if a["schema"]=="asterion.control.reviewed-work-public-research-attachment/1"{&a}else{&a["actualPublicResearchAttachment"]};if row.is_null(){continue;}
             let id=row["taskId"].as_str().filter(|s|!s.is_empty()).ok_or("E_SCOPE: original public research Work identity")?;let digest=row["resultDigest"].as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_SCOPE: original public research result pin")?;
@@ -529,7 +532,7 @@ impl Evidence{
     /// select between equal names from different repository revisions.
     pub(super) fn mapped_entry_selector(&self,label:&str,time:Option<i64>,cancel:&AtomicBool)->Result<Option<Value>,String>{
         let mut candidates=Vec::new();
-        for source in &self.sources{
+        for source in self.sources.iter(){
             if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed entry selection".into());}
             if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-repository:"){continue;}
             let current=|fact:&Fact|fact.epistemic==Epistemic::Observed&&fact.valid.contains(time)&&
@@ -571,7 +574,7 @@ impl Evidence{
     pub(super) fn planned_goal_origin(&self,desired:&[Atom],reference:&BTreeSet<String>,model_revision:&str)->Result<Option<Value>,String>{
         let goal_keys=desired.iter().map(Atom::key).collect::<BTreeSet<_>>();
         let mut origins:BTreeMap<String,(BTreeSet<String>,Value)>=BTreeMap::new();
-        for source in &self.sources{
+        for source in self.sources.iter(){
             if source.kind!="reviewed-local-work-result"{continue;}
             source.local_work_result()?;
             let body:Value=serde_json::from_str(&source.text).map_err(|e|e.to_string())?;
@@ -600,15 +603,17 @@ impl Evidence{
     }
     pub(super) fn operators(&self)->Result<Vec<planning::Operator>,String>{
         let mut operators=Vec::new();
-        for source in &self.sources{if let Some(operator)=source.transition()?{operators.push(operator);}}
+        for source in self.sources.iter(){if let Some(operator)=source.transition()?{operators.push(operator);}}
         Ok(operators)
     }
-    pub(super) fn open(value:Option<&Value>,utterance:&str,model:&Value)->Result<Self,String>{
-        let Some(value)=value else{return Ok(Self::default());};
-        let sources:Vec<Source>=decode(value,"reviewed source evidence")?;
-        let mut roots=BTreeSet::new();
+    pub(super) fn open(value:Option<&Value>,utterance:&str,model:&Value,memory:u64,use_exact_packet_cache:bool)->Result<Self,String>{
+        let Some(value)=value else{source_packet_cache::clear();return Ok(Self::default());};
         let model_roots=model["evidence"].as_array().into_iter().flatten().chain(model["sourceWorks"].as_array().into_iter().flatten())
             .filter_map(Value::as_str).collect::<BTreeSet<_>>();
+        let key=source_packet_cache::identity(value,&model_roots,memory,use_exact_packet_cache);
+        if let Some(sources)=key.as_ref().and_then(|k|source_packet_cache::find(k,utterance,memory)){return Ok(Self{sources,..Self::default()});}
+        let sources:Vec<Source>=decode(value,"reviewed source evidence")?;
+        let mut roots=BTreeSet::new();
         for source in &sources{
             if source.source_root.is_empty()||source.source_root==utterance||!roots.insert(&source.source_root)
                 ||source.source_revision.is_empty()||source.kind.is_empty()||source.text.trim().is_empty()
@@ -639,7 +644,7 @@ impl Evidence{
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
         }
-        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,current_document_identity:std::sync::OnceLock::new()})
+        let sources=Arc::new(sources);if let Some(key)=key{source_packet_cache::retain(key,&sources);}Ok(Self{sources,..Self::default()})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -687,7 +692,7 @@ impl Evidence{
     }
     fn visual_text_rows(&self)->Vec<(String,String,String)>{
         let mut rows=vec![];
-        for source in &self.sources{
+        for source in self.sources.iter(){
             if source.kind!="local-image-measurement"||!source.source_root.starts_with("reviewed-image:"){continue;}
             let emitted=source.facts.iter().filter(|f|f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.atom.predicate=="local_ocr_tentative_text"&&f.atom.arguments.len()==2)
                 .filter_map(|f|Some((f.atom.arguments[0].as_str()?,f.atom.arguments[1].as_str()?))).collect::<BTreeSet<_>>();
@@ -766,7 +771,7 @@ pub(super) fn append_planning_observation(s:&mut Interaction,value:&Value,requir
         return Err(invalid());
     }
     integrate(s,vec![fact.clone()],vec![])?;
-    s.evidence.sources[index].facts.push(fact.clone());
+    Arc::make_mut(&mut s.evidence.sources)[index].facts.push(fact.clone());
     let receipt=json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"atom":fact.atom,"factId":fact.id,
         "epistemic":"observed","externalEffectsAuthorized":false,"originalSourcePreserved":true});
     s.evidence.supplemental.push(receipt.clone());
@@ -934,7 +939,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                 let typed=s.evidence.sources.iter().filter(|v|v.kind=="retained-conditional-document").map(|v|(v.source_root.clone(),v.facts.clone(),v.rules.clone())).collect::<Vec<_>>();
                 for (root,facts,rules) in typed{let(nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;retained_receipts.push(json!({"sourceRoot":root,"actualConditionalFactCount":nf,"actualConditionalRuleCount":nr,"ordinaryNativeIntegrationUsed":true,"conditionalClaimsNotPromoted":true,"usedToEstablishOriginalDocumentStatement":false}));}
             }
-            for source in &s.evidence.sources{let typed=source.kind=="retained-conditional-document";s.evidence.receipts.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":source.kind,"assertionCount":if typed{source.facts.len()}else{0},"ruleCount":if typed{source.rules.len()}else{0},"unresolvedSpans":source.unresolved_spans,"basis":if typed{"exact retained conditional document claims, admitted without original-prose reparse"}else{"bounded exact source role reading; no conditional facts inferred from original prose"},"sourceCoverageComplete":false,"actualBoundedExactSourceFastPathUsed":true,"sourceTruthIndependentlyEstablished":false}));}
+            for source in s.evidence.sources.iter(){let typed=source.kind=="retained-conditional-document";s.evidence.receipts.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":source.kind,"assertionCount":if typed{source.facts.len()}else{0},"ruleCount":if typed{source.rules.len()}else{0},"unresolvedSpans":source.unresolved_spans,"basis":if typed{"exact retained conditional document claims, admitted without original-prose reparse"}else{"bounded exact source role reading; no conditional facts inferred from original prose"},"sourceCoverageComplete":false,"actualBoundedExactSourceFastPathUsed":true,"sourceTruthIndependentlyEstablished":false}));}
             s.answers["actualMixedSourceFastPath"]=json!({"used":mixed_conditional,"originalDocumentReadOnlyScope":true,"exactRetainedConditionalRecordsIntegrated":retained_receipts,"currentConditionalProofClosureComplete":s.knowledge.complete(),"crossSourceEntailmentNotEstablishedByExcerpt":true,"sourceAccessOrExecutionAuthorityExpanded":false});
             s.evidence.cursor=s.evidence.sources.len();let scanned=s.answers["crossFormatOriginalDocumentRoleReading"]["actualExaminedOriginalCandidateCount"].as_u64().unwrap_or(1);s.total_work=s.total_work.saturating_add(1+scanned/64);return Ok(());
         }

@@ -222,7 +222,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let integration_catalog=q.get("integrationCatalog").cloned().unwrap_or(Value::Null);
     let objective_analysis_authorized=q["objectiveAnalysisAuthorized"]==true;
     let context_feedback_parent=context_command(&text).and_then(|action|context_feedback_target(&discourse,action)).map(str::to_owned);
-    let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source,&model)?;
+    let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source,&model,q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),q["cacheContinuation"]==true)?;
     for operator in evidence.operators()?{
         if operators.iter().any(|existing|existing.id==operator.id){return Err("E_EVIDENCE: duplicate reviewed transition identity".into());}
         operators.push(operator);
@@ -395,6 +395,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let context_bound=s.meaning.get("selectionBinding").is_some()||matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"|"conversation-sequence"|"topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"))||read_only_context(&s.meaning)||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"confirm-equivalent-wording"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
+    evidence::revoke_packet_cache(&removed);
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
     if reviewed_revoked{s.evidence=evidence::Evidence::default();s.input_bindings.remove("reviewedSources");}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}

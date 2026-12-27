@@ -195,3 +195,47 @@ pub(super) fn qualification(study:&Value,corpus:&Value,candidate:&Value,assessme
  }
  report["actualCurrentSelectedRelationalDonorQualifications"]=json!(receipts);report
 }
+
+fn anonymous_query_pin(query:&semantic::Atom)->String{
+ fn term(value:&Value,slots:&mut BTreeMap<String,usize>)->Value{
+  if let Some(name)=semantic::variable(value){let at=slots.len();let id=*slots.entry(name.to_owned()).or_insert(at);return json!({"var":format!("role_{id}")});}
+  match value{Value::Array(a)=>Value::Array(a.iter().map(|x|term(x,slots)).collect()),Value::Object(o)=>Value::Object(o.iter().map(|(k,x)|(k.clone(),term(x,slots))).collect()),_=>value.clone()}
+ }
+ let mut slots=BTreeMap::new();hash(&json!({"predicate":query.predicate,"negative":query.negative,"arguments":query.arguments.iter().map(|x|term(x,&mut slots)).collect::<Vec<_>>()}))
+}
+/// Once the complete pure relation program has been frozen from its actual
+/// fit execution, independently establish mapped source input identities.
+/// Different raw source wrappers or query-variable spellings cannot turn
+/// an already seen logical query/fact input into fresh qualification.
+pub(super) fn protected_mapped_inputs(q:&Value,corpus:&Value,candidate:&Value,fit:&[Value],held:&[Value],cancel:&AtomicBool)->R<Value>{
+ let spec=&candidate["actualFrozenRelationalDonor"];if spec.is_null(){return Ok(Value::Null);}
+ let selected=corpus.as_array().into_iter().flatten().find(|r|r["sourceRoot"]==spec["sourceRoot"]&&r["program"]==candidate["program"]&&r["actualFrozenWholeGraphDonor"]==spec["actualOriginalRoleAndRepresentationBinding"]).ok_or("E_INTEGRITY: exact selected source relational donor unavailable")?;
+ if spec["programContentSha256"]!=hash(&candidate["program"]){return Err("E_INTEGRITY: frozen original relation executable changed".into());}
+ let source=&selected["actualFrozenWholeGraphDonor"];if source["actualOriginalRelationalWitnessDigest"]!=spec["sourceWitnessDigest"]{return Err("E_INTEGRITY: frozen original relational source scope changed".into());}
+ let witness=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().find(|w|w["witnessDigest"]==spec["sourceWitnessDigest"]).ok_or("E_PROVENANCE: selected original relational source witness unavailable")?;
+ if proof(witness).is_none(){return Err("E_PROVENANCE: original relational source candidate evidence changed".into());}
+ let adapter=&source["actualCurrentRawRelationRecordAdapter"];
+ let facts_encoding=if adapter.is_object(){serde_json::from_value::<Option<Encoding>>(adapter["actualFactsRecordRoleEncoding"].clone()).map_err(|e|e.to_string())?}else{None};
+ let query_encoding=if adapter.is_object(){serde_json::from_value::<Option<Encoding>>(adapter["actualQueryRecordRoleEncoding"].clone()).map_err(|e|e.to_string())?}else{None};
+ let pair=InputPair{facts_port:source["actualCurrentFactsPort"].as_str().ok_or("E_INTEGRITY: frozen facts input port")?.to_owned(),query_port:source["actualCurrentQueryPort"].as_str().ok_or("E_INTEGRITY: frozen query input port")?.to_owned(),facts_encoding,query_encoding};
+ let enumerate=source["actualRelationalComputationMode"]=="current-query-grounded-conditional-conclusion-enumeration";
+ let history=strings(&witness["originalEvidenceReceipt"]["originalFitInputRelationPins"]).union(&strings(&witness["originalEvidenceReceipt"]["originalIndependentHeldInputRelationPins"])).cloned().collect::<BTreeSet<_>>();
+ let mut fit_pins=BTreeSet::new();let mut held_pins=BTreeSet::new();let mut fit_witnesses=vec![];let mut held_witnesses=vec![];let mut overlaps=vec![];
+ for (is_held,rows) in [(false,fit),(true,held)]{
+  for row in rows{
+   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: protected mapped original relation input identity".into());}
+   if row["partition"]!=(if is_held{"evaluation"}else{"fit"}){return Err("E_SCOPE: protected native relation input partition changed".into());}
+   let facts=pair.actual_facts(row).ok_or("E_EVIDENCE: current original source omits frozen raw relation fact role")?;let query=pair.actual_query(row,enumerate).ok_or("E_EVIDENCE: current original source omits frozen raw relation query role")?;
+   let facts_pin=semantic::original_relational_input_pin(&facts)?;let query_pin=anonymous_query_pin(&query);let combined=hash(&json!([facts_pin,query_pin]));
+   let mut identity=json!({"originalCaseId":row["id"],"originalSourceRoot":row["sourceRoot"],"actualCanonicalOriginalFactRelationDigest":facts_pin,"actualAnonymousOriginalQueryRoleDigest":query_pin,"actualMappedNativeRelationInputDigest":combined});
+   if is_held{
+    let overlap=fit_pins.contains(&combined)||history.contains(&facts_pin)||!held_pins.insert(combined)||known_query(&facts,&query);
+    identity["actualRepeatedOrTargetContaminatedInput"]=json!(overlap);if overlap{overlaps.push(identity.clone());}held_witnesses.push(identity);
+   }else{fit_pins.insert(combined);fit_witnesses.push(identity);}
+  }
+ }
+ let novel=overlaps.is_empty()&&fit_pins.len()>=2&&held_pins.len()>=2;
+ let body=json!({"schema":"asterion.control.protected-mapped-native-relational-input-identities/1","actualOriginalSourceWitnessDigest":spec["sourceWitnessDigest"],"actualFrozenExecutableProgramContentSha256":spec["programContentSha256"],"actualMappedOriginalFitInputWitnesses":fit_witnesses,"actualMappedIndependentInputWitnesses":held_witnesses,"actualRepeatedOrContaminatedOriginalInputs":overlaps,
+  "actualDistinctMappedFitInputCount":fit_pins.len(),"actualDistinctMappedIndependentInputCount":held_pins.len(),"actualIndependentMappedRelationInputsNovelWithinOriginalScope":novel,"actualQueryVariableSpellingsExcludedFromInputIdentity":true,"independentOutcomeLabelsRead":false,"heldIdentityUsedToSelectAlternativeMechanism":false,"externalEffectsAuthorized":false});
+ Ok(json!({"digest":hash(&body),"body":body}))
+}

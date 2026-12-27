@@ -36,7 +36,7 @@ control-perception-core = { path = "../control-perception-core", optional = true
 control-source-compiler = { path = "../control-source-compiler", optional = true }
 control-language-structure = { path = "../control-language-structure", optional = true }
 asterion-store = { path = "../../shared/asterion-files/native" }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 num-bigint = { version = "0.4", optional = true }

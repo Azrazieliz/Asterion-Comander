@@ -80,7 +80,7 @@ fn binary<'a>(source:&'a Source,predicate:&str)->Result<Option<(&'a str,&'a Valu
 }
 fn selected_snapshots(s:&Interaction,cancel:&AtomicBool)->Result<Vec<Snapshot>,String>{
     let mut snapshots=BTreeMap::<String,Snapshot>::new();
-    for source in &s.evidence.sources{
+    for source in s.evidence.sources.iter(){
         if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: repository source comparison".into());}
         if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-repository:"){continue;}
         let Some((id,file))=binary(source,"snapshot_file")?else{continue;};
@@ -134,7 +134,7 @@ fn dependency_target<'a>(source:&Source,fact:&'a Fact)->Option<(&'static str,&'a
 fn selected_dependencies(s:&Interaction,snapshots:&[Snapshot],cancel:&AtomicBool)->Result<Vec<Dependency>,String>{
     let roots=snapshots.iter().enumerate().flat_map(|(i,snapshot)|snapshot.files.values().map(move |file|(file.root.as_str(),i))).collect::<BTreeMap<_,_>>();
     let mut edges=BTreeMap::<(String,String),Dependency>::new();
-    for source in &s.evidence.sources{
+    for source in s.evidence.sources.iter(){
         if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed repository candidate dependencies".into());}
         let Some(snapshot)=roots.get(source.source_root.as_str()).copied()else{continue;};
         for fact in &source.facts{
