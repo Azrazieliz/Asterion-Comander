@@ -43,6 +43,10 @@ fn get(v:&V,path:&str)->R{
  }Ok(value.clone())
 }
 fn at(v:V,key:V)->R{match (v,key){(V::List(a),V::Int(i))=>usize::try_from(i).ok().and_then(|i|a.get(i).cloned()).ok_or("native index".into()),(V::Record(m),V::Text(k))=>m.get(&k).cloned().ok_or("native key".into()),_=>Err("native index".into())}}
+fn keys(v:V)->R{if let V::Record(m)=v{Ok(V::List(m.into_keys().map(V::Text).collect()))}else{Err("native keys operand".into())}}
+fn entries(v:V)->R{if let V::Record(m)=v{Ok(V::List(m.into_iter().map(|(k,v)|V::List(vec![V::Text(k),v])).collect()))}else{Err("native entries operand".into())}}
+fn object(v:V)->R{let mut result=BTreeMap::new();for row in list(v)?{let mut pair=list(row)?;if pair.len()!=2{return Err("native computed object entry arity".into());}let value=pair.pop().ok_or("native computed object entry value")?;let key=pair.pop().ok_or("native computed object entry key")?;let V::Text(key)=key else{return Err("native computed object key".into());};if result.insert(key,value).is_some(){return Err("native duplicate computed object key".into());}}Ok(V::Record(result))}
+fn merge(args:Vec<V>,replace:bool)->R{let mut result=BTreeMap::new();for arg in args{let V::Record(m)=arg else{return Err("native merge operand".into());};for(k,v)in m{if !replace&&result.get(&k).is_some_and(|old|old!=&v){return Err("native explicit field merge required".into());}result.insert(k,v);}}Ok(V::Record(result))}
 fn length(v:V)->R{let len=match v{V::List(a)=>a.len(),V::Record(m)=>m.len(),V::Text(s)=>s.chars().count(),_=>return Err("native extent".into())};Ok(V::Int(i64::try_from(len).map_err(|_|"native extent overflow")?))}
 fn exact_unsigned(v:&V)->Option<u64>{match v{V::Int(n)=>u64::try_from(*n).ok(),V::UInt(n)=>Some(*n),_=>None}}
 #[derive(Clone,Copy)]struct Real{negative:bool,numerator:u128,denominator:u128,exponent:i32}
@@ -104,6 +108,9 @@ impl Emitter{
    "get"=>{if n.get("default").is_some(){return Err("E_UNSUPPORTED: default Rust path".into());}format!("get(&({}),{})?",self.expression(&n["value"],env,d)?,quoted(n["path"].as_str().ok_or("E_TYPE: Rust path")?))},
    "at"=>format!("at({}, {})?",self.expression(&n["value"],env,d)?,self.expression(&n["key"],env,d)?),
    "length"=>format!("length({})?",self.expression(&n["value"],env,d)?),
+   "keys"|"entries"=>format!("{op}({})?",self.expression(&n["value"],env,d)?),
+   "object"=>format!("object({})?",self.expression(&n["entries"],env,d)?),
+   "merge"=>{let args=n["args"].as_array().ok_or("E_TYPE: Rust object merge operands")?.iter().map(|v|self.expression(v,env,d)).collect::<Result<Vec<_>,_>>()?.join(",");format!("merge(vec![{args}],{})?",n["replace"]==true)},
    "match"=>format!("pattern_result({},&({}))?",self.expression(&n["value"],env,d)?,literal(&n["pattern"])?),
    "range"=>format!("range({}, {})?",self.expression(&n["start"],env,d)?,self.expression(&n["end"],env,d)?),
    "array"|"concat"=>{let v=if op=="array"{&n["items"]}else{&n["args"]};let a=v.as_array().ok_or("E_TYPE: Rust array operands")?.iter().map(|v|self.expression(v,env,d)).collect::<Result<Vec<_>,_>>()?.join(",");if op=="array"{format!("V::List(vec![{a}])")}else{format!("concat(vec![{a}])?")}},

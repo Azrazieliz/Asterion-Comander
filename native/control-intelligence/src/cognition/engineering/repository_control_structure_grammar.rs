@@ -5,6 +5,7 @@
 //! bounded by a searched original-input-derived expression and must finish.
 use super::*;
 #[path="repository_latent_state_types.rs"] mod latent_state_types;
+#[path="repository_dynamic_collection_grammar.rs"] mod dynamic_collections;
 fn hole(id:&str,t:&str,scope:&BTreeMap<String,String>)->Value{json!({"$hole":id,"type":t,"bind":scope})}
 fn unbound(id:&str,t:&str)->Value{hole(id,t,&BTreeMap::new())}
 fn var(n:&str)->Value{json!({"op":"var","name":n})}
@@ -25,7 +26,14 @@ pub(super) fn augment(prior:&Value,input:&Value,output:&Value,donors:&[Donor],so
  let (latent,latent_report)=latent_state_types::derive(input,output,donors,&schemas,(steps/8).max(1),memory,c)?;
  let mut observed=schemas.values().collect::<Vec<_>>();observed.sort_by_key(|s|(std::cmp::Reverse(usize::from(**s==*output)),std::cmp::Reverse(usize::from(s["kind"]=="record")),s.to_string()));
  let mut ordered=vec![];let mut observed=observed.into_iter();let mut latent_iter=latent.iter();loop{let a=observed.next();let z=latent_iter.next();if a.is_none()&&z.is_none(){break;}if let Some(v)=a{ordered.push(v);}if let Some(v)=z{ordered.push(v);}}
- let scope_root=format!("original-repository-control-state-schema:{fit_pin}");let roots=std::iter::once(source_root.to_owned()).chain(std::iter::once(scope_root.clone())).chain(donors.iter().map(|d|d.root.clone())).collect::<BTreeSet<_>>().into_iter().collect();let mut b=GrammarBuilder{rows:vec![],roots,seen:BTreeSet::new(),bytes:0,limit:memory/8,work:0,max_work:steps.max(1),pending:0};let empty=BTreeMap::new();let mut considered=0usize;for s in ordered{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native repository control grammar".into());}let nominal=state_type(s)?;let base=kind(s);let state=format!("native_state_{}",&nominal[nominal.len()-20..]);let index=format!("native_iteration_{}",&nominal[nominal.len()-20..]);let scope=BTreeMap::from([(state.clone(),nominal.clone()),(index.clone(),"integer".into())]);
+ let scope_root=format!("original-repository-control-state-schema:{fit_pin}");let roots=std::iter::once(source_root.to_owned()).chain(std::iter::once(scope_root.clone())).chain(donors.iter().map(|d|d.root.clone())).collect::<BTreeSet<_>>().into_iter().collect();let mut roots:Vec<String>=roots;if let Some(source_roots)=prior["sourceDigests"].as_object(){roots.extend(source_roots.keys().filter(|k|k.starts_with("owned-wp09-pure-language:")).cloned());}roots.sort();roots.dedup();
+ // The existing shared search refinement appends grammar productions.
+ // Previously admitted exact production identities cost no additional
+ // construction quantum, so a same-sized renewed grant can reach the
+ // deferred structural alternatives rather than rebuild its old prefix.
+ let mut prior_ids=BTreeSet::new();for row in prior["productions"].as_array().into_iter().flatten(){if let Some(id)=row["id"].as_str(){prior_ids.insert(id.to_owned());}prior_ids.insert(digest("control.repository.native-control-production",&json!([row["resultType"],row["template"],row["requires"]]))?);}
+ let dynamic_work=(steps/3).max(1);let (dynamic_rows,dynamic_report)=dynamic_collections::augment(input,output,donors,&latent,roots.clone(),&prior_ids,dynamic_work,memory/24,c)?;
+ let mut b=GrammarBuilder{rows:vec![],roots,seen:prior_ids,bytes:0,limit:memory/8,work:0,max_work:steps.saturating_sub(dynamic_work).max(1),pending:0};let empty=BTreeMap::new();let mut considered=0usize;for s in ordered{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native repository control grammar".into());}let nominal=state_type(s)?;let base=kind(s);let state=format!("native_state_{}",&nominal[nominal.len()-20..]);let index=format!("native_iteration_{}",&nominal[nominal.len()-20..]);let scope=BTreeMap::from([(state.clone(),nominal.clone()),(index.clone(),"integer".into())]);
   // The initializer and transition are independent effect-free holes. Exact
   // record fields and operand shapes derive from original source declarations.
   if s["kind"]=="record"{b.add(&nominal,record_body(s,&empty),&empty)?;}else{b.add(&nominal,unbound("initial_value",&base),&empty)?;}
@@ -55,7 +63,10 @@ pub(super) fn augment(prior:&Value,input:&Value,output:&Value,donors:&[Donor],so
   }
   considered+=1;if b.work>=b.max_work||b.bytes>=b.limit{break;}
  }
- let mut grammar=prior.clone();let productions=grammar["productions"].as_array_mut().ok_or("E_SCHEMA: native original source production inventory")?;let mut existing=productions.iter().map(|p|json!([p["resultType"],p["template"],p["requires"]]).to_string()).collect::<BTreeSet<_>>();for row in b.rows{if existing.insert(json!([row["resultType"],row["template"],row["requires"]]).to_string()){productions.push(row);}}
- grammar["sourceDigests"][scope_root.as_str()]=json!(digest("control.repository.control-shape-evidence",&json!({"source":source_root,"fit":fit_pin,"shapes":schemas,"latentShapes":latent}))?);
- Ok((grammar,json!({"actualOriginalTypedStateShapeCount":schemas.len(),"actualLatentStateRepresentationSearch":latent_report,"actualNewCandidateStateShapeCount":latent.len(),"actualStateShapesConsidered":considered,"actualIntroducedLexicalControlProductions":b.work,"actualApproximateGrammarMemoryBytes":b.bytes,"actualDeferredControlProductionCountLowerBound":b.pending,"actualControlGrammarInventoryIncomplete":considered<schemas.len()+latent.len()||b.pending>0,"actualLoopTerminationRequired":true,"actualOriginalIndependentEvaluationOpened":false})))
+ let mut grammar=prior.clone();let productions=grammar["productions"].as_array_mut().ok_or("E_SCHEMA: native original source production inventory")?;let mut existing=productions.iter().map(|p|json!([p["resultType"],p["template"],p["requires"]]).to_string()).collect::<BTreeSet<_>>();for row in b.rows.into_iter().chain(dynamic_rows){if existing.insert(json!([row["resultType"],row["template"],row["requires"]]).to_string()){productions.push(row);}}
+ // The stable source pin concerns exact original observed/source types,
+ // not how many speculative state representations fit one work grant.
+ // A resumed exact source-scoped grammar retains its already admitted pin.
+ if grammar["sourceDigests"][scope_root.as_str()].is_null(){grammar["sourceDigests"][scope_root.as_str()]=json!(digest("control.repository.control-shape-evidence",&json!({"source":source_root,"fit":fit_pin,"shapes":schemas}))?);}
+ Ok((grammar,json!({"actualOriginalTypedStateShapeCount":schemas.len(),"actualLatentStateRepresentationSearch":latent_report,"actualDynamicCollectionMechanismGrammar":dynamic_report,"actualNewCandidateStateShapeCount":latent.len(),"actualStateShapesConsidered":considered,"actualIntroducedLexicalControlProductions":b.work,"actualApproximateGrammarMemoryBytes":b.bytes,"actualDeferredControlProductionCountLowerBound":b.pending,"actualControlGrammarInventoryIncomplete":considered<schemas.len()+latent.len()||b.pending>0||dynamic_report["actualDynamicGrammarInventoryIncomplete"]==true,"actualLoopTerminationRequired":true,"actualOriginalIndependentEvaluationOpened":false})))
 }

@@ -30,6 +30,12 @@ const RUNTIME:&str=r#"
         return x
     }
     private fun at(v: Any?, k: Any?): Any? = when(v) { is List<*> -> v[Math.toIntExact(integer(k))]; is Map<*,*> -> { require(v.containsKey(k)); v[k] }; else -> error("native index") }
+    private fun unicodeKeyCompare(a:String,b:String):Int{var i=0;var j=0;while(i<a.length&&j<b.length){val x=a.codePointAt(i);val y=b.codePointAt(j);if(x!=y)return x.compareTo(y);i+=Character.charCount(x);j+=Character.charCount(y)};return if(i==a.length){if(j==b.length)0 else -1}else 1}
+    private fun keys(v:Any?):List<String>{val m=v as? Map<*,*>?:error("native keys operand");return m.keys.map{it as? String?:error("native record key")}.sortedWith(Comparator { a,b -> unicodeKeyCompare(a,b) })}
+    private fun entries(v:Any?):List<Any?> = keys(v).map{arr(it,at(v,it))}
+    private fun computedObject(v:Any?):Map<String,Any?>{val out=linkedMapOf<String,Any?>();for(row in list(v)){val p=list(row);require(p.size==2);val k=p[0] as? String?:error("native computed object key");require(!out.containsKey(k));out[k]=p[1]};return out}
+    private fun merge(replace:Boolean,vararg values:Any?):Map<String,Any?>{val out=linkedMapOf<String,Any?>();for(v in values){val m=v as? Map<*,*>?:error("native merge operand");for((key,value) in m){val k=key as? String?:error("native merge key");require(replace||!out.containsKey(k)||equal(out[k],value));out[k]=value}};return out}
+    private fun iterate(initial:Any?,maximum:Any?,condition:(Any?,Long)->Any?,body:(Any?,Long)->Any?):Map<String,Any?>{val max=integer(maximum);require(max>=0);var state=initial;var index=0L;while(true){val running=truth(condition(state,index));if(!running||index==max)return rec("state" to state,"iterations" to index,"complete" to !running);state=body(state,index);index=Math.addExact(index,1L)}}
     private fun length(v: Any?): Long = when(v) { is List<*> -> v.size.toLong(); is Map<*,*> -> v.size.toLong(); is String -> v.codePointCount(0,v.length).toLong(); else -> error("native extent") }
     private fun equal(a: Any?,b: Any?): Boolean = when { a is Number||b is Number->when{integral(a)&&integral(b)->integerData(a)==integerData(b);floating(a)&&floating(b)->real(a)==real(b);else->false}; a is List<*> && b is List<*> -> a.size==b.size&&a.indices.all{equal(a[it],b[it])}; a is Map<*,*> && b is Map<*,*> -> a.keys==b.keys&&a.keys.all{equal(a[it],b[it])}; else -> a==b }
     private fun canonicalValue(v:Any?):Any?=when(v){is String->java.text.Normalizer.normalize(v,java.text.Normalizer.Form.NFC);is List<*>->v.map{canonicalValue(it)};is Map<*,*>->{val out=linkedMapOf<String,Any?>();for((k,value) in v){require(k is String);val name=java.text.Normalizer.normalize(k,java.text.Normalizer.Form.NFC);require(!out.containsKey(name));out[name]=canonicalValue(value)};out};else->v}
@@ -65,18 +71,26 @@ impl Emit{
    "get"=>{if n.get("default").is_some(){return Err("E_UNSUPPORTED: default Kotlin path".into());}format!("get({}, {})",self.expr(&n["value"],env,depth)?,quoted(n["path"].as_str().ok_or("E_TYPE: Kotlin path")?))},
    "at"=>format!("at({}, {})",self.expr(&n["value"],env,depth)?,self.expr(&n["key"],env,depth)?),
    "length"=>format!("length({})",self.expr(&n["value"],env,depth)?),
+   "keys"|"entries"=>format!("{op}({})",self.expr(&n["value"],env,depth)?),
+   "object"=>format!("computedObject({})",self.expr(&n["entries"],env,depth)?),
+   "merge"=>{let args=n["args"].as_array().ok_or("E_TYPE: Kotlin object merge operands")?.iter().map(|v|self.expr(v,env,depth)).collect::<Result<Vec<_>,_>>()?.join(",");format!("merge({}{})",n["replace"]==true,if args.is_empty(){String::new()}else{format!(",{args}")})},
    "match"=>format!("matchResult({}, {})",self.expr(&n["value"],env,depth)?,literal(&n["pattern"])?),
    "range"=>format!("range({}, {})",self.expr(&n["start"],env,depth)?,self.expr(&n["end"],env,depth)?),
    "array"|"concat"=>{let v=if op=="array"{&n["items"]}else{&n["args"]};let a=v.as_array().ok_or("E_TYPE: Kotlin array")?.iter().map(|x|self.expr(x,env,depth)).collect::<Result<Vec<_>,_>>()?.join(",");format!("{}({a})",if op=="array"{"arr"}else{"concat"})},
    "record"=>{let a=n["fields"].as_object().ok_or("E_TYPE: Kotlin record")?.iter().map(|(k,v)|Ok(format!("{} to ({})",quoted(k),self.expr(v,env,depth)?))).collect::<Result<Vec<_>,String>>()?.join(",");format!("rec({a})")},
    "if"=>format!("(if (truth({})) ({}) else ({}))",self.expr(&n["condition"],env,depth)?,self.expr(&n["then"],env,depth)?,self.expr(&n["else"],env,depth)?),
+   "assert"=>{let code=match n.get("code"){None=>"required owned constraint",Some(v)=>v.as_str().ok_or("E_TYPE: Kotlin owned predicate identifier")?};format!("run {{ if(!truth({}))error({}); {} }}",self.expr(&n["condition"],env,depth)?,quoted(code),self.expr(&n["value"],env,depth)?)},
+   "iterate"=>{let initial=self.expr(&n["initial"],env,depth)?;let maximum=self.expr(&n["maximum"],env,depth)?;
+    let state=n["stateName"].as_str().unwrap_or("state");let index=n["indexName"].as_str().unwrap_or("iteration");if state.is_empty()||index.is_empty()||state==index{return Err("E_TYPE: distinct iterate state/index bindings".into());}
+    let mut scope=env.clone();let s=self.fresh();let i=self.fresh();scope.insert(state.into(),s.clone());scope.insert(index.into(),i.clone());let condition=self.expr(&n["condition"],&scope,depth)?;let body=self.expr(&n["body"],&scope,depth)?;
+    format!("iterate({initial},{maximum},{{ {s},{i} -> {condition} }},{{ {s},{i} -> {body} }})")},
    "compare"|"integer"=>{let a=n["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: Kotlin binary operands")?;let operator=n["operator"].as_str().ok_or("E_TYPE: Kotlin op")?;let left=self.expr(&a[0],env,depth)?;let right=self.expr(&a[1],env,depth)?;if op=="compare"{if !matches!(operator,"eq"|"ne"|"in")&&n.get("numeric").is_some()&&n["numeric"]!="exact-real"{return Err("E_TYPE: Kotlin comparison numeric policy".into());}format!("cmp({}, {left}, {right}, {})",quoted(operator),n["numeric"]=="exact-real")}else{format!("math({}, {left}, {right})",quoted(operator))}},
    "and"|"or"=>{let a=n["items"].as_array().ok_or("E_TYPE: Kotlin logic")?.iter().map(|v|Ok(format!("truth({})",self.expr(v,env,depth)?))).collect::<Result<Vec<_>,String>>()?;if a.is_empty(){(op=="and").to_string()}else{format!("({})",a.join(if op=="and"{" && "}else{" || "}))}},
    "not"=>format!("(!truth({}))",self.expr(&n["value"],env,depth)?),
    "let"=>{let mut env=env.clone();let mut out=String::from("run {");for b in n["bindings"].as_array().ok_or("E_TYPE: Kotlin lexical block")?{let value=self.expr(&b["value"],&env,depth)?;let alias=self.fresh();out.push_str(&format!("val {alias}:Any? = {value};"));env.insert(b["name"].as_str().ok_or("E_TYPE: Kotlin name")?.into(),alias);}out.push_str(&self.expr(&n["body"],&env,depth)?);out.push('}');out},
    "fold"|"map"|"filter"|"sort"|"unique"=>{
-    let values=self.expr(&n["value"],env,depth)?;let item=self.fresh();let i=self.fresh();let mut env=env.clone();env.insert(n["itemName"].as_str().unwrap_or("item").into(),item.clone());env.insert(n["indexName"].as_str().unwrap_or("index").into(),i.clone());
-    if op=="fold"{let acc=self.fresh();let init=self.expr(&n["initial"],&env,depth)?;env.insert(n["accumulatorName"].as_str().unwrap_or("acc").into(),acc.clone());format!("fold({values},{init}) {{ {item},{i},{acc} -> {} }}",self.expr(&n["body"],&env,depth)?)}
+    let values=self.expr(&n["value"],env,depth)?;let initial=if op=="fold"{Some(self.expr(&n["initial"],env,depth)?)}else{None};let item=self.fresh();let i=self.fresh();let mut env=env.clone();env.insert(n["itemName"].as_str().unwrap_or("item").into(),item.clone());env.insert(n["indexName"].as_str().unwrap_or("index").into(),i.clone());
+    if op=="fold"{let acc=self.fresh();let init=initial.ok_or("E_INTEGRITY: Kotlin original fold initializer")?;env.insert(n["accumulatorName"].as_str().unwrap_or("acc").into(),acc.clone());format!("fold({values},{init}) {{ {item},{i},{acc} -> {} }}",self.expr(&n["body"],&env,depth)?)}
     else if matches!(op,"sort"|"unique"){if n["order"]!="numeric"{return Err("E_UNSUPPORTED: Kotlin sort order".into());}format!("sort({values},{{ {item},{i} -> {} }},{})",self.expr(&n["key"],&env,depth)?,op=="unique")}
     else{format!("{op}({values}) {{ {item},{i} -> {} }}",self.expr(&n["body"],&env,depth)?)}
    },
