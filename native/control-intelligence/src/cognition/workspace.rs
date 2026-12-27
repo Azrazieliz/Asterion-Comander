@@ -155,7 +155,7 @@ fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-structural-analogy"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
@@ -1016,6 +1016,7 @@ fn clarify_source_edit(s:&mut Interaction)->bool{
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
         "source-structural-analogy"=>dialogue::structural_analogy_advance(s,grant,cancel)?,
+        "source-structural-analogy-inference"=>dialogue::structural_transfer_advance(s,grant,cancel)?,
         "visual-page-translation"=>visual_page_translation::advance(s,grant,cancel)?,
         "evidence-acquire"=>evidence::advance(s,grant,cancel)?,
         "document-semantic-pending"=>document_question_dialogue::advance_deferred(s,grant,cancel)?,
@@ -2057,7 +2058,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 proposal["utteranceSource"]=json!(s.source);proposal["knowledgeRevision"]=json!(s.knowledge.revision);
                 s.answers["analogicalHypothesis"]=proposal;
             }
-            dialogue::source_structural_analogy(s,grant,cancel)?;
+            if dialogue::source_structural_analogy(s,grant,cancel)?{return Ok(());}
             experience(s,"semantic.analogy",1,Some(s.answers.get("analogicalHypothesis").is_some()),Value::Null);s.pending=None;s.blocker=Value::Null;s.phase="realize".into();
         },
         "plan"=>{

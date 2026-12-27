@@ -16,7 +16,8 @@ pub(super) fn source_revision_observe(s:&mut Interaction){if let Err(e)=source_r
 mod structural_analogy;
 pub(super) fn structural_analogy_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::advance(s,grant,cancel)}
 pub(super) fn structural_analogy_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{structural_analogy::begin(s,grant,cancel)}
-pub(super) fn source_structural_analogy(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::explain(s,grant,cancel)}
+pub(super) fn source_structural_analogy(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{structural_analogy::explain(s,grant,cancel)}
+pub(super) fn structural_transfer_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::advance_inference(s,grant,cancel)}
 mod source_lexeme_context;
 pub(super) fn owner_lexeme_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{source_lexeme_context::begin(s,grant,cancel)}
 pub(super) fn owner_lexeme_observe(s:&mut Interaction){if let Err(e)=source_lexeme_context::observe(s){if s.answers.is_object(){s.answers["sourceOwnerLexemeError"]=json!(e);}}}

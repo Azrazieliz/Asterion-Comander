@@ -21,7 +21,6 @@ fn source_edge(s:&Interaction,f:&semantic::Fact)->Option<Edge>{
  let mut entities=BTreeSet::new();for (i,v) in f.atom.arguments.iter().enumerate(){if !literal_role(&f.atom.predicate,i){term_entities(v,&mut entities);}}if entities.is_empty(){return None;}
  Some(Edge{arguments:f.atom.arguments.clone(),entities,predicate:f.atom.predicate.clone(),negative:f.atom.negative,id:f.id.clone(),sources:f.sources.iter().cloned().collect()})
 }
-fn source_edges(s:&Interaction)->Vec<Edge>{s.knowledge.bases.iter().filter_map(|f|source_edge(s,f)).collect()}
 fn incident(e:&Edge,at:&str)->bool{e.entities.contains(at)}
 fn component(edges:&[Edge],anchor:&str,exclude:Option<&str>)->Vec<usize>{
  let mut adjacency=BTreeMap::<&str,Vec<usize>>::new();for(i,e)in edges.iter().enumerate(){if exclude==Some(e.predicate.as_str()){continue;}for name in &e.entities{adjacency.entry(name.as_str()).or_default().push(i);}}
@@ -40,7 +39,7 @@ fn align_term(a:&Value,b:&Value,bindings:&mut BTreeMap<String,String>)->bool{mat
 fn extend(edges:&[Edge],base:&Mapping,ai:usize,bi:usize)->Option<Mapping>{
  let a=&edges[ai];let b=&edges[bi];
  if ai==bi||a.negative!=b.negative||a.arguments.len()!=b.arguments.len()||base.matched.iter().any(|(i,j)|*i==ai||*j==bi){return None;}
- if !a.entities.iter().any(|v|base.entities.contains_key(v)){return None;}
+ if !a.entities.iter().any(|v|base.entities.contains_key(v))||!a.entities.iter().filter_map(|v|base.entities.get(v)).all(|v|b.entities.contains(v)){return None;}
  let mut next=base.clone();if !a.arguments.iter().zip(&b.arguments).enumerate().all(|(i,(x,y))|{let left=literal_role(&a.predicate,i);let right=literal_role(&b.predicate,i);left==right&&if left{x==y}else{align_term(x,y,&mut next.entities)}})||!bind(&mut next.relations,&a.predicate,&b.predicate){return None;}
  // The two graphs must not be supported by the same original evidence.
  if !a.sources.is_disjoint(&b.sources)||base.matched.iter().any(|(i,j)|!edges[*i].sources.is_disjoint(&b.sources)||!edges[*j].sources.is_disjoint(&a.sources)){return None;}
@@ -76,7 +75,7 @@ impl Search{
    let admitted=if let Some(ref candidate)=candidate{let key=mapping_key(candidate);if self.visited.contains(&key){None}else{Some(key)}}else{None};
    if let(Some(candidate),Some(key))=(&candidate,&admitted){
     let extra=super::super::serialized_extent(candidate)?.saturating_mul(24).saturating_add(key.len()as u64*8+512);
-    if resident.saturating_add(extra)>memory{return Ok(Some(resident.saturating_add(extra)));}resident=resident.saturating_add(extra);
+    if resident.saturating_add(extra)>memory{resident=super::super::serialized_extent(self)?.saturating_mul(8);if resident.saturating_add(extra)>memory{return Ok(Some(resident.saturating_add(extra)));}}resident=resident.saturating_add(extra);
    }
    let frame=self.frontier.last_mut().unwrap();frame.target+=1;if frame.target==target_count{frame.target=0;frame.source+=1;}
    *budget-=1;self.work=self.work.saturating_add(1);
@@ -101,70 +100,116 @@ fn transfer_term(v:&Value,mapping:&Mapping)->Option<Value>{match v{
  Value::Object(o)=>o.iter().map(|(k,x)|Some((k.clone(),transfer_term(x,mapping)?))).collect::<Option<serde_json::Map<String,Value>>>().map(Value::Object),
  _=>Some(v.clone())
 }}
-fn observation(s:&Interaction,query:&Atom,entity:&str,fixed_slot:usize,edges:&[Edge],source:&str,m:&Mapping)->Vec<Value>{
- let mut out=vec![];
- for fact in s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==query.predicate&&f.atom.arguments.len()==query.arguments.len()&&f.atom.arguments[fixed_slot].as_str()==Some(source)){
-  if !s.knowledge.query(&fact.atom,s.time).ok().is_some_and(|r|r["status"]=="supported"){continue;}
-  let Some(arguments)=fact.atom.arguments.iter().enumerate().map(|(i,v)|if literal_role(&fact.atom.predicate,i){Some(v.clone())}else{transfer_term(v,m)}).collect::<Option<Vec<_>>>()else{continue;};
-  let mut proposal=query.clone();proposal.arguments=arguments;proposal.negative=fact.atom.negative;
-  if proposal.arguments[fixed_slot].as_str()!=Some(entity)||proposal.validate(true).is_err(){continue;}
-  let mut pattern=query.clone();pattern.negative=proposal.negative;
-  if !semantic::unify_atom(&pattern,&proposal,&mut semantic::Bindings::new()).unwrap_or(false){continue;}
-  let src=graph_roots(edges,m,true);let target=graph_roots(edges,m,false);let mut actual=src.clone();actual.extend(fact.sources.iter().cloned());
-  if !actual.is_disjoint(&target)||fact.sources.is_empty(){continue;}
-  out.push(json!({"proposal":proposal,"sourceCaseAnchor":source,"sourceOutcomeWitness":{"fact":fact.id,"atom":fact.atom,"sources":fact.sources},"structuralMapping":receipt(edges,m),"sourceCaseEvidenceRoots":actual,"targetStructureEvidenceRoots":target,"outcomeExcludedFromMappingFormation":true,"stillNeedsIndependentTargetObservation":true,"outcomeWitnessCurrentlySupported":true}));
- }
- out
+fn observation(s:&Interaction,query:&Atom,entity:&str,fixed_slot:usize,edges:&[Edge],source:&str,m:&Mapping,fact:&Fact)->Option<Value>{
+ if fact.epistemic.conditional()||!fact.valid.contains(s.time)||fact.atom.predicate!=query.predicate||fact.atom.arguments.len()!=query.arguments.len()||fact.atom.arguments[fixed_slot].as_str()!=Some(source){return None;}
+ if !s.knowledge.query(&fact.atom,s.time).ok().is_some_and(|r|r["status"]=="supported"){return None;}
+ let arguments=fact.atom.arguments.iter().enumerate().map(|(i,v)|if literal_role(&fact.atom.predicate,i){Some(v.clone())}else{transfer_term(v,m)}).collect::<Option<Vec<_>>>()?;
+ let mut proposal=query.clone();proposal.arguments=arguments;proposal.negative=fact.atom.negative;
+ if proposal.arguments[fixed_slot].as_str()!=Some(entity)||proposal.validate(true).is_err(){return None;}
+ let mut pattern=query.clone();pattern.negative=proposal.negative;
+ if !semantic::unify_atom(&pattern,&proposal,&mut semantic::Bindings::new()).ok()?{return None;}
+ let src=graph_roots(edges,m,true);let target=graph_roots(edges,m,false);let mut actual=src.clone();actual.extend(fact.sources.iter().cloned());
+ if !actual.is_disjoint(&target)||fact.sources.is_empty(){return None;}
+ Some(json!({"proposal":proposal,"sourceCaseAnchor":source,"sourceOutcomeWitness":{"fact":fact.id,"atom":fact.atom,"sources":fact.sources},"structuralMapping":receipt(edges,m),"sourceCaseEvidenceRoots":actual,"targetStructureEvidenceRoots":target,"outcomeExcludedFromMappingFormation":true,"stillNeedsIndependentTargetObservation":true,"outcomeWitnessCurrentlySupported":true}))
 }
-pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- if s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||s.meaning["act"]!="query"{return Ok(());}
- let query=atoms(&s.meaning)?;let [query]=query.as_slice()else{return Ok(());};
- if !query.arguments.iter().any(|v|!semantic::variables(v).is_empty()){return Ok(());}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct TransferCase{anchor:String,slots:Vec<usize>,held:bool}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct TransferCursor{
+ revision:String,source:String,time:Option<i64>,query:Atom,entity:String,slot:usize,next_fact:usize,
+ edges:Vec<Edge>,cases:Vec<TransferCase>,case_at:usize,search:Option<Search>,mapping_at:usize,outcome_at:usize,
+ current_proposals:BTreeMap<String,Value>,case_consensus:Option<Value>,fit:Vec<Value>,held:Vec<Value>,ambiguous:Vec<Value>,
+ fit_frozen:bool
+}
+pub(super) fn explain(s:&mut Interaction,_grant:&Value,_cancel:&AtomicBool)->Result<bool,String>{
+ if s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||s.meaning["act"]!="query"{return Ok(false);}
+ let query=atoms(&s.meaning)?;let [query]=query.as_slice()else{return Ok(false);};
+ if !query.arguments.iter().any(|v|!semantic::variables(v).is_empty()){return Ok(false);}
  let anchors=query.arguments.iter().enumerate().filter(|(i,_)|!literal_role(&query.predicate,*i)).filter_map(|(i,v)|v.as_str().map(|e|(e,i))).collect::<Vec<_>>();
- // A query with more than one explicit entity can use each as an anchor in
- // the explicit comparison route; do not silently select one here.
- let [(entity,slot)]=anchors.as_slice()else{return Ok(());};let (entity,slot)=(*entity,*slot);
- let edges=source_edges(s);if component(&edges,entity,Some(&query.predicate)).is_empty(){return Ok(());}
- let mut cases=s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==query.predicate&&f.atom.arguments.len()==query.arguments.len()).filter_map(|f|f.atom.arguments[slot].as_str()).filter(|v|*v!=entity).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
- // Partition source case identity before inspecting mapped outputs.
- cases.sort_by_key(|v|asterion_store::persistence::hash(v.as_bytes()));
- let mut remaining=grant["work"].as_u64().unwrap_or(0);let initial=remaining;let case_count=cases.len();let mut cases_completed=0usize;let mut fit=vec![];let mut held=vec![];
- for source in cases{if remaining==0||cancel.load(Ordering::Acquire){break;}
-  let bucket=source.bytes().fold(2166136261u32,|h,b|(h^b as u32).wrapping_mul(16777619))%3;
-  let mut search=Search::new(&edges,&source,entity,Some(&query.predicate));
-  search.advance(&edges,&mut remaining,grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4,cancel)?;
-  if !search.complete(){break;}cases_completed+=1;let mappings=search.best;
-  // Every equally strong correspondence must license the same outcome.
-  // Ignoring a mapping with an unmapped outcome silently turns incomplete
-  // structure into agreement, especially across unfamiliar domains.
-  let mut outcomes=vec![];let mut consensus:Option<String>=None;let mut ambiguous=mappings.is_empty();
-  for m in &mappings{
-   let rows=observation(s,query,entity,slot,&edges,&source,m);
-   let proposals=rows.iter().map(|r|r["proposal"].to_string()).collect::<BTreeSet<_>>();
-   if proposals.len()!=1{ambiguous=true;break;}
-   let proposed=proposals.into_iter().next().unwrap();
-   if consensus.as_ref().is_some_and(|prior|prior!=&proposed){ambiguous=true;break;}
-   consensus=Some(proposed);outcomes.extend(rows);
+ let [(entity,slot)]=anchors.as_slice()else{return Ok(false);};let(entity,slot)=(*entity,*slot);
+ // The predecessor exact predicate scan already retained all actual source
+ // row identities. Use them, rather than scan the same outcome corpus again.
+ let Some(rows)=s.pending.as_ref().and_then(|v|v.get("slots")).and_then(Value::as_array)else{return Ok(false);};
+ let mut candidates=BTreeMap::<String,Vec<usize>>::new();
+ for row in rows{let Some(index)=row.as_u64().and_then(|i|usize::try_from(i).ok())else{continue;};let Some(f)=s.knowledge.bases.get(index)else{continue;};
+  if f.atom.predicate==query.predicate&&f.atom.arguments.len()==query.arguments.len()&&!f.epistemic.conditional()&&f.valid.contains(s.time){if let Some(source)=f.atom.arguments[slot].as_str().filter(|v|*v!=entity){candidates.entry(source.into()).or_default().push(index);}}
+ }
+ if candidates.is_empty(){return Ok(false);}
+ let mut cases=candidates.into_iter().map(|(anchor,slots)|TransferCase{anchor,slots,held:false}).collect::<Vec<_>>();
+ // Decide membership using case identity, not outcome. Complete the fit
+ // partition before independently observing any held outcome.
+ cases.sort_by_key(|c|asterion_store::persistence::hash(c.anchor.as_bytes()));let held_start=if cases.len()>1{cases.len()-(cases.len()/3).max(1)}else{cases.len()};for case in &mut cases[held_start..]{case.held=true;}
+ let cursor=TransferCursor{revision:s.knowledge.revision.clone(),source:s.source.clone(),time:s.time,query:query.clone(),entity:entity.into(),slot,next_fact:0,edges:vec![],cases,case_at:0,search:None,mapping_at:0,outcome_at:0,current_proposals:BTreeMap::new(),case_consensus:None,fit:vec![],held:vec![],ambiguous:vec![],fit_frozen:false};
+ s.pending=Some(json!(cursor));s.phase="source-structural-analogy-inference".into();s.blocker=Value::Null;Ok(true)
+}
+fn reset_case(c:&mut TransferCursor){c.case_at+=1;c.search=None;c.mapping_at=0;c.outcome_at=0;c.current_proposals.clear();c.case_consensus=None;}
+pub(super) fn advance_inference(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ let mut c:TransferCursor=decode(s.pending.as_ref().ok_or("E_CONTINUATION: missing structural transfer cursor")?,"resumable structural transfer")?;
+ if c.revision!=s.knowledge.revision||c.source!=s.source||c.time!=s.time||c.next_fact>s.knowledge.bases.len()||c.case_at>c.cases.len()||c.slot>=c.query.arguments.len(){return Err("E_REVISION: structural transfer evidence changed".into());}
+ let mut budget=grant["work"].as_u64().unwrap_or(10000);let initial=budget;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let cursor_memory=super::super::serialized_extent(&c)?.saturating_mul(8);let parent=super::super::serialized_extent(s)?.saturating_mul(8).saturating_sub(cursor_memory);
+ let available=memory.saturating_sub(parent);let mut resident=cursor_memory;let mut blocked=None;
+ while c.next_fact<s.knowledge.bases.len()&&budget>0&&!cancel.load(Ordering::Acquire){
+  if let Some(edge)=source_edge(s,&s.knowledge.bases[c.next_fact]){
+   // No outcome predicate can be used to form a structural correspondence.
+   if edge.predicate!=c.query.predicate{let extra=super::super::serialized_extent(&edge)?.saturating_mul(12);
+    if resident.saturating_add(extra)>available{blocked=Some(parent.saturating_add(resident).saturating_add(extra));break;}resident=resident.saturating_add(extra);c.edges.push(edge);}
   }
-  if ambiguous{continue;}
-  if let Some(row)=outcomes.into_iter().next(){if bucket==0{held.push(row);}else{fit.push(row);}}
+  c.next_fact+=1;budget-=1;
  }
- let mut families=BTreeMap::<String,Vec<Value>>::new();for row in fit{families.entry(row["proposal"].to_string()).or_default().push(row);}
+ while blocked.is_none()&&c.next_fact==s.knowledge.bases.len()&&c.case_at<c.cases.len()&&budget>0&&!cancel.load(Ordering::Acquire){
+  let case=&c.cases[c.case_at];
+  if case.held&&!c.fit_frozen{c.fit_frozen=true;}
+  if c.search.is_none(){c.search=Some(Search::new(&c.edges,&case.anchor,&c.entity,None));budget-=1;if budget==0{break;}}
+  if !c.search.as_ref().unwrap().complete(){
+   let search_memory=super::super::serialized_extent(c.search.as_ref().unwrap())?.saturating_mul(8);
+   let fixed=super::super::serialized_extent(&c)?.saturating_mul(8).saturating_sub(search_memory);
+   blocked=c.search.as_mut().unwrap().advance(&c.edges,&mut budget,available.saturating_sub(fixed),cancel)?.map(|n|parent.saturating_add(fixed).saturating_add(n));
+  }
+  let search=c.search.as_ref().unwrap();
+  if blocked.is_some()||!search.complete()||budget==0{break;}
+  if search.best.is_empty(){c.ambiguous.push(json!({"sourceCase":case.anchor,"held":case.held,"reason":"no-connected-structural-correspondence"}));reset_case(&mut c);continue;}
+  // Every optimal structure must license the same outcome. Evaluate one
+  // original outcome row at a time and retain the precise progress cursor.
+  if c.mapping_at>=search.best.len(){if let Some(row)=c.case_consensus.take(){if case.held{c.held.push(row);}else{c.fit.push(row);}}reset_case(&mut c);continue;}
+  let mapping=&search.best[c.mapping_at];
+  if c.outcome_at<case.slots.len(){
+   let index=case.slots[c.outcome_at];let fact=s.knowledge.bases.get(index).ok_or("E_CONTINUATION: source outcome index changed")?;
+   if let Some(row)=observation(s,&c.query,&c.entity,c.slot,&c.edges,&case.anchor,mapping,fact){
+    let key=row["proposal"].to_string();
+    if !c.current_proposals.contains_key(&key){let extra=super::super::serialized_extent(&row)?.saturating_mul(8);
+     if super::super::serialized_extent(&c)?.saturating_mul(8).saturating_add(extra)>available{blocked=Some(parent.saturating_add(super::super::serialized_extent(&c)?.saturating_mul(8)).saturating_add(extra));break;}
+     c.current_proposals.insert(key,row);
+    }
+   }c.outcome_at+=1;budget-=1;continue;
+  }
+  let agrees=c.current_proposals.len()==1&&c.case_consensus.as_ref().is_none_or(|previous|c.current_proposals.values().next().is_some_and(|row|row["proposal"]==previous["proposal"]));
+  if !agrees{c.ambiguous.push(json!({"sourceCase":case.anchor,"held":case.held,"reason":"optimal-structural-mappings-do-not-imply-one-outcome","competingOutcomes":c.current_proposals.keys().collect::<Vec<_>>(),"sourceCaseStillUnresolved":true}));reset_case(&mut c);}
+  else{if c.case_consensus.is_none(){c.case_consensus=c.current_proposals.values().next().cloned();}c.current_proposals.clear();c.mapping_at+=1;c.outcome_at=0;}budget-=1;
+ }
+ let done=c.next_fact==s.knowledge.bases.len()&&c.case_at==c.cases.len();
+ if !done{
+  experience(s,"semantic.source-structural-analogy",initial-budget,None,Value::Null);
+  s.answers["structuralTransferProgress"]=json!({"actualSourceCases":c.cases.len(),"evaluatedCases":c.case_at,"fitPartitionFrozen":c.fit_frozen,"knowledgeRevision":c.revision,"sourceObservationsScanned":c.next_fact,"searchComplete":false,"renewableResourceBudget":true});
+  s.pending=Some(json!(c));s.blocker=if let Some(n)=blocked{json!({"kind":"memory","minimumMemoryBytes":n})}else if cancel.load(Ordering::Acquire){json!({"kind":"interrupted"})}else{Value::Null};return Ok(());
+ }
+ let mut families=BTreeMap::<String,Vec<Value>>::new();for row in c.fit{families.entry(row["proposal"].to_string()).or_default().push(row);}
  let mut results=vec![];
- for(_,group)in families{let mut used=BTreeSet::<String>::new();let mut independent=vec![];for row in group{let roots=row["sourceCaseEvidenceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty()||!roots.is_disjoint(&used){continue;}used.extend(roots);independent.push(row);}
+ for(_,group)in families{
+  let mut used=BTreeSet::<String>::new();let mut independent=vec![];
+  for row in group{let roots=row["sourceCaseEvidenceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty()||!roots.is_disjoint(&used){continue;}used.extend(roots);independent.push(row);}
   if independent.is_empty(){continue;}let proposed=&independent[0]["proposal"];let mut validation=vec![];let mut contrary=vec![];let mut held_roots=BTreeSet::<String>::new();
-  for row in &held{let roots=row["sourceCaseEvidenceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty()||!roots.is_disjoint(&used)||!roots.is_disjoint(&held_roots){continue;}held_roots.extend(roots);if row["proposal"]==*proposed{validation.push(row.clone());}else{contrary.push(row.clone());}}
-  results.push(json!({"proposedTargetRelation":proposed,"actualFitCaseMappings":independent,"independentHeldoutCaseMappings":validation,"differentHeldoutOutcomes":contrary,"sourceDisjointValidation":cases_completed==case_count&&!validation.is_empty()&&contrary.is_empty(),"hypothesisNotWorldFact":true,"requiresActualTargetObservation":true}));
+  for row in &c.held{let roots=row["sourceCaseEvidenceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty()||!roots.is_disjoint(&used)||!roots.is_disjoint(&held_roots){continue;}held_roots.extend(roots);if row["proposal"]==*proposed{validation.push(row.clone());}else{contrary.push(row.clone());}}
+  results.push(json!({"proposedTargetRelation":proposed,"actualFitCaseMappings":independent,"independentHeldoutCaseMappings":validation,"differentHeldoutOutcomes":contrary,"sourceDisjointValidation":!validation.is_empty()&&contrary.is_empty()&&!c.ambiguous.iter().any(|v|v["held"]==true),"hypothesisNotWorldFact":true,"requiresActualTargetObservation":true}));
  }
- if !results.is_empty(){
-  results.sort_by_key(|r|(r["sourceDisjointValidation"]!=true,std::cmp::Reverse(r["actualFitCaseMappings"].as_array().map(Vec::len).unwrap_or(0))));
-  s.answers["sourceStructuralAnalogy"]=json!({"originalUnresolvedQuery":query,"candidateTransferredRelations":results,"sourceCasesExamined":cases_completed,"sourceCaseCount":case_count,"completeCaseSearch":cases_completed==case_count,"actualCaseOutcomeExcludedFromMapping":true,"heldoutNotUsedForFormation":true,"targetAnswerStillUnknown":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
-  let mut suggestions=vec![];for r in results.iter().take(3){if let Ok(atom)=decode::<Atom>(&r["proposedTargetRelation"],"source structural analogy proposal"){let t=if s.language=="en"{realize_scoped_leaf(s,&json!(atom),grant,cancel)?.unwrap_or_else(||format!("{} {}",atom.predicate,atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))}else{surface_graph::realize_multilingual(s,&atom,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)).unwrap_or_else(||format!("{} {}",atom.predicate,atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))};
-   let qualification=if r["sourceDisjointValidation"]==true{"an independently checked structural analogy"}else{"a provisional structural analogy"};suggestions.push(format!("{t} ({qualification})"));
-  }}
-  if !suggestions.is_empty(){s.responses.push(json!({"text":format!("I can’t establish the answer directly. Connected similarities in the retained source cases suggest these possibilities to investigate: {}. They are not confirmed observations of the target.",suggestions.join(" / ")),"basis":"source-structural-analogy"}));}
- }
- if initial>remaining{experience(s,"semantic.source-structural-analogy",initial-remaining,Some(!results.is_empty()),Value::Null);}Ok(())
+ results.sort_by_key(|r|(r["sourceDisjointValidation"]!=true,std::cmp::Reverse(r["actualFitCaseMappings"].as_array().map(Vec::len).unwrap_or(0))));
+ s.answers["sourceStructuralAnalogy"]=json!({"originalUnresolvedQuery":c.query,"candidateTransferredRelations":results,"actualUnresolvedSourceCases":c.ambiguous,"sourceCaseCount":c.cases.len(),"completeCaseSearch":true,"actualCaseOutcomeExcludedFromMapping":true,"heldoutNotUsedForFormation":true,"targetAnswerStillUnknown":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ let mut suggestions=vec![];for r in results.iter().take(3){if let Ok(atom)=decode::<Atom>(&r["proposedTargetRelation"],"source structural analogy proposal"){
+  let text=if s.language=="en"{realize_scoped_leaf(s,&json!(atom),grant,cancel)?.unwrap_or_else(||format!("{} {}",atom.predicate,atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))}else{surface_graph::realize_multilingual(s,&atom,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)).unwrap_or_else(||format!("{} {}",atom.predicate,atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))};
+  let qualification=if r["sourceDisjointValidation"]==true{"an independently checked structural analogy"}else{"a provisional structural analogy"};suggestions.push(format!("{text} ({qualification})"));
+ }}
+ if !suggestions.is_empty(){s.responses.push(json!({"text":format!("I can’t establish the answer directly. Connected similarities in the retained source cases suggest these possibilities to investigate: {}. They are not confirmed observations of the target.",suggestions.join(" / ")),"basis":"source-structural-analogy"}));}
+ experience(s,"semantic.source-structural-analogy",initial-budget,Some(!results.is_empty()),Value::Null);s.pending=None;s.blocker=Value::Null;s.phase="realize".into();Ok(())
 }
 
 const FOCUS:&str="sourceStructuralAnalogyFocus";
