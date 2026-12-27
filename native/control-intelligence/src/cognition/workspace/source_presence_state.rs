@@ -62,6 +62,30 @@ fn native_conversation_needs(s:&Interaction,answer:&str)->Vec<Need>{
  }}}
  out
 }
+/// Elysium's initiative also follows the actual native document proof frontier,
+/// rather than ranking only completed work or visual/utterance cues. A missing
+/// premise is a useful proposed inquiry only if the original rule is still
+/// within the current source grant. It never becomes an asserted world fact.
+fn document_needs(s:&Interaction,live:&Live,grant:&Value,c:&AtomicBool,answer:&str)->Result<Vec<Need>,String>{
+ let composition=&s.answers["crossFormatOriginalDocumentRoleReading"]["actualSourceDiscourseComposition"];
+ if composition.is_null(){return Ok(vec![]);}
+ let docs=s.evidence.explanatory_prose_documents()?;let mut result=Vec::new();let mut seen=BTreeSet::new();
+ let mut work=grant["work"].as_u64().unwrap_or(4096)/32;
+ for row in composition["unresolvedOriginalRulePremises"].as_array().into_iter().flatten(){
+  stop(c)?;if work==0{break;}work-=1;
+  let witness=&row["originalRuleReceipt"];let Some(root)=witness["actualOriginalSourceRoot"].as_str()else{continue;};
+  let Some((a,b))=witness["exactOriginalClauseByteSpan"][0].as_u64().zip(witness["exactOriginalClauseByteSpan"][1].as_u64())else{continue;};
+  if !live.reviewed_roots.contains(root)||!docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==root&&d["sourceSha256"]==witness["actualOriginalSourceSha256"]&&d["sourceScopeDigest"]==witness["actualOriginalSourceScopeDigest"]&&d["originalText"].as_str().and_then(|v|v.get(a as usize..b as usize)).is_some_and(|v|witness["exactOriginalClauseSha256"]==exact_hash(v))){continue;}
+  for atom in row["unestablishedPremises"].as_array().into_iter().flatten(){
+   stop(c)?;if work==0{break;}work-=1;
+   let key=need_key("native-document-prerequisite",root,&json!([witness,atom]));if !seen.insert(key.clone()){continue;}
+   let Some(premise)=dialogue::realize_document_conclusion(s,atom,grant,c)?else{continue;};let premise=premise.trim().trim_end_matches(['.','。']);if premise.is_empty()||answer.contains(premise){continue;}
+   let text=match s.language.as_str(){"fr"=>format!("Une condition de la source reste à établir : {premise}. Il faudrait vérifier cette condition avant de conclure."),"de"=>format!("Eine Voraussetzung der Quelle bleibt ungeklärt: {premise}. Sie sollte vor der Schlussfolgerung geprüft werden."),"ja"=>format!("資料の未確認条件があります：{premise}。結論の前にこの条件を確認する必要があります。"),_=>format!("One prerequisite in the source is still unestablished: {premise}. Checking it would help settle the conclusion.")};
+   result.push(Need{key,source:root.into(),text,kind:"native-document-prerequisite".into(),roots:BTreeSet::from([root.into(),s.source.clone()]),refs:vec![],score:8});
+  }
+ }
+ Ok(result)
+}
 fn appraisal(s:&Interaction,scene:&Value,prior:&[Value])->Value{
  let status=s.answers["status"].as_str().unwrap_or("");let proved=s.answers["closureComplete"]==true&&matches!(status,"supported"|"refuted")||s.answers["actualMeaningCommunicativeProgram"]["allCurrentAnswerBindingsRealized"]==true;
  let complete=s.phase=="done";let joint=&scene["actualJointSceneInference"];let unresolved=joint["actualCompetingInterpretationEvidenceNeeds"].as_array().map_or(0,Vec::len);let counter=scene["semanticHypotheses"].as_array().into_iter().flatten().filter(|r|r["counterRelations"].as_array().is_some_and(|v|!v.is_empty())).count();
@@ -81,7 +105,7 @@ fn appraisal(s:&Interaction,scene:&Value,prior:&[Value])->Value{
 pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  if !matches!(s.phase.as_str(),"done"|"blocked")||answer.is_empty(){return Ok(Value::Null);}stop(c)?;
  let live=Live::new(s);let mut prior=prior_rows(s,&live);let sc=scene(s);let metrics=appraisal(s,sc,&prior);
- let mut needs=scene_needs(s,&live,sc,answer);needs.extend(native_conversation_needs(s,answer));
+ let mut needs=scene_needs(s,&live,sc,answer);needs.extend(native_conversation_needs(s,answer));needs.extend(document_needs(s,&live,grant,c,answer)?);
  let prior_proposals=prior.iter().filter_map(|r|r["actualProposedInitiativeIdentity"].as_str()).collect::<BTreeSet<_>>();
  let earlier_pending=prior.iter().flat_map(|r|r["actualPendingSourceEvidenceNeedKeys"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
  for n in &mut needs{if earlier_pending.contains(&n.key){n.score+=1;}}
@@ -100,7 +124,7 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  // The native author decision graph is a different evidence surface from
  // Elysium's expressive stance. Preserve identifiers only; never equate
  // owner choice with the intelligence's independent judgment.
- let author=&s.discourse["sourceAuthorDecisionGraph"];let retained_choices=author["relations"].as_array().into_iter().flatten().filter(|r|r["conflictingObservationsRetained"]==false&&r["ownerSources"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|v.as_str().is_some_and(|r|live.roots.contains(r))))).map(hash).take(16).collect::<Vec<_>>();
+ let author=&s.discourse["sourceAuthorDecisionGraph"];let retained_choices=author["relations"].as_array().into_iter().flatten().filter(|r|r["conflictingObservationsRetained"]==false&&r["ownerSources"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|v.as_str().is_some_and(|r|live.roots.contains(r))))).map(hash).collect::<Vec<_>>();
  let pending_keys=needs.iter().map(|n|n.key.clone()).collect::<Vec<_>>();let event=hash(&json!([s.source,exact_hash(answer),metrics,initiative["actualPresenceInitiativeIdentity"]]));
  if !prior.iter().any(|r|r["actualPresenceObservationIdentity"]==event){prior.push(json!({"actualPresenceObservationIdentity":event,"originalUtteranceSource":s.source,"actualSourceRoots":dependencies,"actualReviewedPerceptualRoots":reviewed_roots,"actualReviewedSourceFactReferences":refs,"actualCognitiveAppraisal":metrics,"actualProposedInitiativeIdentity":initiative["actualPresenceInitiativeIdentity"],"actualPendingSourceEvidenceNeedKeys":pending_keys,"actualRetainedOwnerDecisionGraphRelationPins":retained_choices}));}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let reserve=(memory/96).max(8192).min(memory/4);let mut removed=0usize;
