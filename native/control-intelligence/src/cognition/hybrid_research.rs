@@ -120,7 +120,7 @@ fn validate_against(result:&Value,sources:Vec<Value>,failures:Vec<Value>,digests
  if !result["crossSourceProof"].is_null(){let stop=AtomicBool::new(false);research_source_proof::validate(&result["crossSourceProof"],&sources,|q|super::super::semantic::execute_cancelable(q,&stop))?;}
  if !result["actualGeneralizedDocumentExplanationStudy"].is_null(){document_concept_induction::validate(&result["actualGeneralizedDocumentExplanationStudy"],&sources,&AtomicBool::new(false))?;}
  let expected=finish(&json!({"privateStudy":study,"crossSourceProof":result["crossSourceProof"],"originalObjective":result["originalObjective"],"sources":sources,"failures":failures,"receiptDigests":digests,"claims":result["claims"],"coverage":result["coverage"],"totalWork":result["actualSourceWork"]}),&AtomicBool::new(false))?;
- if !result["crossSourceSynthesis"].is_null()&&result["crossSourceSynthesis"]!=expected["crossSourceSynthesis"]{return Err("E_INTEGRITY: cross-source agreement/opposition synthesis changed".into());}
+ if !result["crossSourceSynthesis"].is_null()&&!research_source_synthesis::same_reopened_synthesis(&result["crossSourceSynthesis"],&expected["crossSourceSynthesis"]){return Err("E_INTEGRITY: cross-source agreement/opposition synthesis changed".into());}
  for field in ["agreements","oppositions","sourceRows","objectiveEvaluation"]{if expected[field]!=result[field]{return Err("E_INTEGRITY: research findings changed".into());}}Ok(())
 }
 /// The same exact document interpreter and concept acquisition frontier is

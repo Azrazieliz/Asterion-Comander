@@ -10,5 +10,6 @@
 #[path="../../control-intelligence/src/cognition/semantic/demand.rs"] mod demand;
 #[path="../../control-intelligence/src/cognition/semantic/base_index.rs"] pub mod base_index;
 #[path="../../control-intelligence/src/cognition/semantic/meaning_graph.rs"] pub mod meaning_graph;
+pub mod source_dependency;
 pub use terms::{Atom,Bindings,variables,substitute,substitute_atom,unify_atom,unify};
 pub use reason::{Belief,Epistemic,Fact,Interval,Rule,ReasonState};
