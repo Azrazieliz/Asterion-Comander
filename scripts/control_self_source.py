@@ -17,6 +17,7 @@ def build(output: Path, native_files: bool = False):
                        list((ROOT / 'native/control-source-compiler/src').rglob('*.rs')) +
                        list((ROOT / 'native/control-perception-core/src').rglob('*.rs')) +
                        list((ROOT / 'native/control-engineering-core/src').rglob('*.rs')) +
+                       list((ROOT / 'native/control-semantic-core/src').rglob('*.rs')) + [ROOT / 'native/control-semantic-core/Cargo.toml'] +
                        [ROOT / 'native/control-engineering-core/Cargo.toml', ROOT / 'native/control-engineering-core/build.rs'] +
                        list((ROOT / 'native/control-python-syntax/src').rglob('*.rs')) +
                        [ROOT / 'native/control-python-syntax/Cargo.toml'] +
@@ -35,7 +36,7 @@ def build(output: Path, native_files: bool = False):
     # build declarations and separately authored native/device checks.
     extra_roots = [ROOT / 'native/control-intelligence/src', ROOT / 'native/control-intelligence/tests',
                    ROOT / 'native/control-language-structure/src', ROOT / 'native/control-perception-core/src',
-                   ROOT / 'native/control-source-compiler/src', ROOT / 'native/control-engineering-core/src', ROOT / 'android/app/src/main/java',
+                   ROOT / 'native/control-source-compiler/src', ROOT / 'native/control-engineering-core/src', ROOT / 'native/control-semantic-core/src', ROOT / 'android/app/src/main/java',
                    ROOT / 'android/app/src/test', ROOT / 'android/app/src/androidTest']
     source_suffixes = {'.rs', '.java', '.kt', '.kts', '.js', '.ts', '.c', '.cpp', '.h', '.hpp', '.py', '.xml', '.toml', '.gradle'}
     extra = {path for base in extra_roots if base.is_dir() for path in base.rglob('*')

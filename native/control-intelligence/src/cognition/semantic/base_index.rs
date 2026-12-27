@@ -4,7 +4,7 @@ use super::{Fact,Bindings,substitute};
 use serde_json::Value;
 use std::{collections::BTreeMap,sync::atomic::{AtomicBool,Ordering}};
 
-pub(crate) struct BaseFactIndex{
+pub struct BaseFactIndex{
     shape:BTreeMap<(usize,bool),Vec<usize>>,
     relation:BTreeMap<(String,usize,bool),Vec<usize>>,
     scalar:BTreeMap<(usize,bool,usize,String),Vec<usize>>,
@@ -14,7 +14,7 @@ fn scalar_key(value:&Value)->Option<String>{
     (value.is_string()||value.is_boolean()).then(||value.to_string())
 }
 impl BaseFactIndex{
-    pub(crate) fn build(facts:&[Fact],available:u64,cancel:&AtomicBool)->Result<Option<Self>,String>{
+    pub fn build(facts:&[Fact],available:u64,cancel:&AtomicBool)->Result<Option<Self>,String>{
         let mut reservation=0u64;
         for fact in facts{
             if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: contextual base fact index".into());}
@@ -38,8 +38,8 @@ impl BaseFactIndex{
         }
         Ok(Some(index))
     }
-    pub(crate) fn reservation(&self)->u64{self.reservation}
-    pub(crate) fn next(&self,pattern:&Value,bindings:&Bindings,at:usize)->Result<Option<usize>,String>{
+    pub fn reservation(&self)->u64{self.reservation}
+    pub fn next(&self,pattern:&Value,bindings:&Bindings,at:usize)->Result<Option<usize>,String>{
         let args=pattern["arguments"].as_array().ok_or("E_STATE: contextual indexed atom arguments")?;
         let polarity=pattern["negative"].as_bool().ok_or("E_STATE: contextual indexed atom polarity")?;
         let predicate=substitute(&pattern["predicate"],bindings)?;

@@ -8,7 +8,7 @@ build = "build.rs"
 # acoustic acquisition can compile the exact same voice modules independently
 # rather than relinking the whole engineering and language intelligence.
 default = ["full-runtime"]
-full-runtime = ["dep:control-engineering-core", "dep:control-perception-core", "dep:control-source-compiler", "dep:control-language-structure", "dep:jni", "dep:control-python-syntax", "dep:syn", "dep:proc-macro2", "dep:quote", "dep:num-bigint", "dep:num-rational", "dep:num-traits", "dep:unicode-normalization", "dep:zip", "dep:wasmparser"]
+full-runtime = ["dep:control-semantic-core", "dep:control-engineering-core", "dep:control-perception-core", "dep:control-source-compiler", "dep:control-language-structure", "dep:jni", "dep:control-python-syntax", "dep:syn", "dep:proc-macro2", "dep:quote", "dep:num-bigint", "dep:num-rational", "dep:num-traits", "dep:unicode-normalization", "dep:zip", "dep:wasmparser"]
 [lib]
 crate-type = ["rlib", "cdylib"]
 [[bin]]
@@ -33,6 +33,7 @@ name = "control-voice-calibrate"
 path = "src/bin/control-voice-calibrate.rs"
 [dependencies]
 control-engineering-core = { path = "../control-engineering-core", optional = true }
+control-semantic-core = { path = "../control-semantic-core", optional = true }
 control-perception-core = { path = "../control-perception-core", optional = true }
 control-source-compiler = { path = "../control-source-compiler", optional = true }
 control-language-structure = { path = "../control-language-structure", optional = true }

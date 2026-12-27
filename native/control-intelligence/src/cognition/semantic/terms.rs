@@ -145,7 +145,7 @@ pub fn anti_unify(examples:&[Value])->Result<Value,String>{
 /// whose represented numeric equality cannot be guaranteed by a key (e.g.
 /// floating-point signed zero or implementation-specific decimal encodings)
 /// deliberately fall back to structural unification instead of being pruned.
-pub(crate) fn exact_term_posting_key(value:&Value)->Option<String>{
+pub fn exact_term_posting_key(value:&Value)->Option<String>{
  fn append(v:&Value,out:&mut String,depth:usize)->Option<()>{
   if depth>64||out.len()>512{return None;}
   match v{
@@ -159,7 +159,7 @@ pub(crate) fn exact_term_posting_key(value:&Value)->Option<String>{
  }
  let mut out=String::new();append(value,&mut out,0)?;Some(out)
 }
-pub(crate) fn exact_atom_posting_key(atom:&Atom)->Option<String>{
+pub fn exact_atom_posting_key(atom:&Atom)->Option<String>{
  let keys=atom.arguments.iter().map(exact_term_posting_key).collect::<Option<Vec<_>>>()?;
  serde_json::to_string(&(atom.index_key(),keys)).ok().filter(|s|s.len()<=4096)
 }

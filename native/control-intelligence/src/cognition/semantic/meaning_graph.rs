@@ -10,7 +10,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 
-pub(crate) const SCHEMA:&str="asterion.control.native-meaning-graph/1";
+pub const SCHEMA:&str="asterion.control.native-meaning-graph/1";
 
 
 fn digest(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
@@ -21,10 +21,10 @@ fn stopped(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E
 
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
 #[serde(rename_all="kebab-case")]
-pub(crate) enum Modality{OwnerUtterance,NativeKnowledge,OriginalDocument,Image,Video,Audio,Screen,StructuredWork,LearnedSource,Unknown}
+pub enum Modality{OwnerUtterance,NativeKnowledge,OriginalDocument,Image,Video,Audio,Screen,StructuredWork,LearnedSource,Unknown}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct SourcePin{
+pub struct SourcePin{
  pub root:String,pub modality:Modality,
  #[serde(default,skip_serializing_if="Option::is_none")]pub sha256:Option<String>,
  #[serde(default,skip_serializing_if="Option::is_none")]pub sha256_kind:Option<String>,
@@ -47,10 +47,10 @@ impl SourcePin{
 }
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
 #[serde(rename_all="kebab-case")]
-pub(crate) enum ScopeMode{NativeContext,SourceAttributed,Hypothetical,Desired,Observation,Reported,Unresolved}
+pub enum ScopeMode{NativeContext,SourceAttributed,Hypothetical,Desired,Observation,Reported,Unresolved}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct ContextScope{
+pub struct ContextScope{
  pub mode:ScopeMode,pub identity:String,
  #[serde(default,skip_serializing_if="Option::is_none")]pub original_source:Option<String>,
  #[serde(default,skip_serializing_if="Option::is_none")]pub project_identity:Option<String>,
@@ -61,7 +61,7 @@ pub(crate) struct ContextScope{
 impl ContextScope{pub fn validate(&self)->Result<(),String>{if self.identity.is_empty()||self.identity.len()>512||self.binding_scope.as_ref().is_some_and(|v|v.is_empty()||v.len()>512){return Err("E_SCOPE: native meaning context identity".into());}if self.mode!=ScopeMode::NativeContext&&self.original_source.as_ref().is_none_or(String::is_empty){return Err("E_SCOPE: source-specific meaning requires original source".into());}Ok(())}}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(tag="kind",rename_all="kebab-case")]
-pub(crate) enum TermKind{
+pub enum TermKind{
  Entity{canonical:Value},
  Concept{namespace:String,identity:String},
  Event{identity:String},
@@ -72,16 +72,16 @@ pub(crate) enum TermKind{
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct TermNode{pub scope:String,pub term:TermKind}
+pub struct TermNode{pub scope:String,pub term:TermKind}
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
 #[serde(rename_all="kebab-case")]
-pub(crate) enum Qualification{NativeAdmittedMeaning,ExplicitOwnerStatement,SourceAttributed,ObservedSourceMeasurement,ProofBacked,Hypothetical,Desired,CompetingInterpretation,Unresolved}
+pub enum Qualification{NativeAdmittedMeaning,ExplicitOwnerStatement,SourceAttributed,ObservedSourceMeasurement,ProofBacked,Hypothetical,Desired,CompetingInterpretation,Unresolved}
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
 #[serde(rename_all="kebab-case")]
-pub(crate) enum SpeechForce{Assert,Question,Explain,Correct,Goal,Plan,Compare,Count,Alternative,Report,Other}
+pub enum SpeechForce{Assert,Question,Explain,Correct,Goal,Plan,Compare,Count,Alternative,Report,Other}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(tag="kind",rename_all="kebab-case")]
-pub(crate) enum Expression{
+pub enum Expression{
  Atom{atom:Atom,predicate_term:String,argument_terms:Vec<String>},
  All{children:Vec<String>},
  Any{children:Vec<String>},
@@ -104,10 +104,10 @@ pub(crate) enum Expression{
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct SourceRole{pub role:String,pub term:String,pub original_span:Option<[u64;2]>,pub span_coordinate:String}
+pub struct SourceRole{pub role:String,pub term:String,pub original_span:Option<[u64;2]>,pub span_coordinate:String}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct TypeConstraint{pub variable_term:String,pub class_term:String,pub original_descriptor:Value,pub original_role_position:Option<u64>}
+pub struct TypeConstraint{pub variable_term:String,pub class_term:String,pub original_descriptor:Value,pub original_role_position:Option<u64>}
 impl Expression{
  pub fn children(&self)->Vec<&str>{match self{
   Self::Atom{..}|Self::SourceRole{..}|Self::Unresolved{..}=>vec![],
@@ -138,7 +138,7 @@ impl Expression{
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct ProofReference{pub atom:Atom,pub belief_id:String,pub source_roots:BTreeSet<String>,pub original_time:Option<i64>,pub epistemic:Value,pub valid_interval:Value}
+pub struct ProofReference{pub atom:Atom,pub belief_id:String,pub source_roots:BTreeSet<String>,pub original_time:Option<i64>,pub epistemic:Value,pub valid_interval:Value}
 impl ProofReference{
  pub fn current(&self,knowledge:&ReasonState,time:Option<i64>)->bool{
   knowledge.live_relation_beliefs(&self.atom.predicate,self.atom.arguments.len(),time).any(|b|b.id==self.belief_id&&b.atom==self.atom&&b.sources==self.source_roots&&!b.epistemic.conditional()&&body(&b.epistemic).ok().as_ref()==Some(&self.epistemic)&&body(&b.valid).ok().as_ref()==Some(&self.valid_interval))
@@ -146,7 +146,7 @@ impl ProofReference{
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct ExpressionNode{
+pub struct ExpressionNode{
  pub scope:ContextScope,pub expression:Expression,pub qualification:Qualification,
  pub source_pins:BTreeSet<String>,
  pub source_support_sets:Vec<BTreeSet<String>>,
@@ -154,22 +154,22 @@ pub(crate) struct ExpressionNode{
 }
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="kebab-case")]
-pub(crate) enum Admission{IndependentlyAdmitted,CompetingCompleteReading,StructuralAlternative,Unresolved}
+pub enum Admission{IndependentlyAdmitted,CompetingCompleteReading,StructuralAlternative,Unresolved}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct Alternative{
+pub struct Alternative{
  pub expression:String,pub original_source_pin:String,pub original_meaning_digest:String,pub admission:Admission,pub turn_position:u64,
  #[serde(default,skip_serializing_if="Option::is_none")]pub original_span:Option<[u64;2]>,
 }
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="kebab-case")]
-pub(crate) enum ContextLinkKind{ExactSemanticContent,SharedCanonicalTerm,SourceDependency,ExplicitCorrection,TemporalContinuation,DerivedFrom,SupportingEvidence,ContraryEvidence}
+pub enum ContextLinkKind{ExactSemanticContent,SharedCanonicalTerm,SourceDependency,ExplicitCorrection,TemporalContinuation,DerivedFrom,SupportingEvidence,ContraryEvidence}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct ContextLink{pub from:String,pub to:String,pub kind:ContextLinkKind,pub source_pins:BTreeSet<String>}
+pub struct ContextLink{pub from:String,pub to:String,pub kind:ContextLinkKind,pub source_pins:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub(crate) struct MeaningGraph{
+pub struct MeaningGraph{
  pub schema:String,pub sources:BTreeMap<String,SourcePin>,pub terms:BTreeMap<String,TermNode>,pub expressions:BTreeMap<String,ExpressionNode>,
  pub alternatives:Vec<Alternative>,#[serde(default)]pub context_links:Vec<ContextLink>,
  #[serde(skip)]admission_limit:Option<u64>,#[serde(skip)]admitted_bytes:u64,
@@ -448,7 +448,7 @@ impl MeaningGraph{
  }
 }
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq,Serialize,Deserialize)]
-pub(crate) struct TruthSupport{pub yes:bool,pub no:bool}
+pub struct TruthSupport{pub yes:bool,pub no:bool}
 impl TruthSupport{
  pub fn status(self)->&'static str{match(self.yes,self.no){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"}}
  pub fn from_status(v:&Value)->Self{match v.as_str(){Some("supported")=>Self{yes:true,no:false},Some("refuted")=>Self{yes:false,no:true},Some("inconsistent")=>Self{yes:true,no:true},_=>Self::default()}}
@@ -458,7 +458,7 @@ impl TruthSupport{
 /// A solver request is generated only from actually admitted typed
 /// expression structure, not the original words or response sentences.
 #[derive(Clone,Debug)]
-pub(crate) enum ProofRequest{
+pub enum ProofRequest{
  Ground(Atom),Joined(Vec<Atom>),All(Vec<ProofRequest>),Any(Vec<ProofRequest>),Not(Box<ProofRequest>),
  Quantified{operator:String,binder:String,restriction:Vec<Atom>,conclusion:Atom,outer_negative:bool},
  Hypothetical{assumptions:Vec<Atom>,conclusions:Vec<Atom>},

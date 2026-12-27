@@ -35,6 +35,8 @@ fn main() {
     let compiler=root.join("native/control-source-compiler");
     let perception=root.join("native/control-perception-core");
     let engineering=root.join("native/control-engineering-core");
+    let semantic=root.join("native/control-semantic-core");
+    collect_owned_inputs(&semantic.join("src"),&mut paths);paths.push(semantic.join("Cargo.toml"));
     collect_owned_inputs(&engineering.join("src"),&mut paths);
     paths.push(engineering.join("Cargo.toml"));paths.push(engineering.join("build.rs"));
     let python_syntax=root.join("native/control-python-syntax");

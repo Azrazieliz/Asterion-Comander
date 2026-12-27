@@ -7,6 +7,7 @@ build = "build.rs"
 [dependencies]
 asterion-store = { path = "../../shared/asterion-files/native" }
 control-perception-core = { path = "../control-perception-core" }
+control-semantic-core = { path = "../control-semantic-core" }
 control-source-compiler = { path = "../control-source-compiler" }
 control-language-structure = { path = "../control-language-structure" }
 control-python-syntax = { path = "../control-python-syntax" }

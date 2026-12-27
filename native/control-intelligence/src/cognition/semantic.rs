@@ -1,15 +1,9 @@
 //! Native semantic working cognition over WP09 values. These are Control-specific
 //! working-state contracts, not another package format or source of authority.
-mod terms;
-mod reason;
+pub(crate) use control_semantic_core::{terms,reason,base_index,meaning_graph};
 mod learning;
 mod causal;
 mod hypothetical;
-mod proof;
-mod base_index;
-pub(crate) mod meaning_graph;
-mod delta_join;
-mod demand;
 mod relational_induction;
 pub(in crate::cognition) mod relational_context_identity;
 pub(in crate::cognition) mod rule_program;

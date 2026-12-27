@@ -17,8 +17,8 @@ impl Epistemic {pub fn conditional(&self)->bool{matches!(self,Self::Hypothesis|S
 #[serde(deny_unknown_fields)]
 pub struct Interval {#[serde(default)]pub from:Option<i64>,#[serde(default)]pub until:Option<i64>}
 impl Interval{
-    pub(crate) fn validate(&self)->Result<(),String>{if self.from.zip(self.until).is_some_and(|(a,z)|a>=z){Err("E_TIME: half-open nonempty validity interval".into())}else{Ok(())}}
-    pub(crate) fn intersect(&self,other:&Self)->Option<Self>{
+    pub fn validate(&self)->Result<(),String>{if self.from.zip(self.until).is_some_and(|(a,z)|a>=z){Err("E_TIME: half-open nonempty validity interval".into())}else{Ok(())}}
+    pub fn intersect(&self,other:&Self)->Option<Self>{
         let from=match(self.from,other.from){(Some(a),Some(b))=>Some(a.max(b)),(a,b)=>a.or(b)};
         let until=match(self.until,other.until){(Some(a),Some(b))=>Some(a.min(b)),(a,b)=>a.or(b)};
         let v=Self{from,until};if v.validate().is_ok(){Some(v)}else{None}
@@ -125,7 +125,7 @@ pub fn validate_rule(rule:&Rule)->Result<(),String>{
         return Err("E_RULE: conclusion variables must be bound by structural premises".into());
     }Ok(())
 }
-pub(super) fn validate_fact(f:&Fact)->Result<(),String>{
+pub fn validate_fact(f:&Fact)->Result<(),String>{
     if f.id.is_empty(){return Err("E_ID: source fact identity".into());}f.atom.validate(true)?;validate_sources(&f.sources)?;f.valid.validate()?;
     if matches!(f.epistemic,Epistemic::Inferred){return Err("E_PROVENANCE: source facts cannot self-certify inferred proofs".into());}Ok(())
 }
@@ -276,19 +276,19 @@ impl ReasonState{
     }
     /// Next potentially matching belief in original monotonic slot order.
     /// Both polarities are considered; the full query unifier still decides.
-    pub(crate) fn next_query_candidate(&self,query:&Atom,at:usize)->Option<usize>{
+    pub fn next_query_candidate(&self,query:&Atom,at:usize)->Option<usize>{
         let mut rows=self.read_candidates(query);rows.a=rows.left.partition_point(|slot|*slot<at);rows.b=rows.right.partition_point(|slot|*slot<at);rows.next()
     }
     /// Read-only predicate/arity candidates, both polarities, with actual
     /// valid nonconditional witness identity. This is retrieval, not proof.
-    pub(crate) fn live_relation_beliefs(&self,predicate:&str,arity:usize,time:Option<i64>)->impl Iterator<Item=&Belief>{
+    pub fn live_relation_beliefs(&self,predicate:&str,arity:usize,time:Option<i64>)->impl Iterator<Item=&Belief>{
         let a=format!("false:{arity}:{predicate}");let b=format!("true:{arity}:{predicate}");
         let slots=ReadSlots{left:self.index.get(&a).map(Vec::as_slice).unwrap_or(&[]),right:self.index.get(&b).map(Vec::as_slice).unwrap_or(&[]),a:0,b:0};
         slots.filter_map(move|i|self.beliefs.get(i).and_then(Option::as_ref)).filter(move|b|!b.epistemic.conditional()&&b.valid.contains(time))
     }
     /// Cheap exact existence of either supported polarity for a complete
     /// query role pattern. No proof receipts or answers are materialized.
-    pub(crate) fn has_live_query_witness(&self,query:&Atom,time:Option<i64>)->Result<bool,String>{
+    pub fn has_live_query_witness(&self,query:&Atom,time:Option<i64>)->Result<bool,String>{
         let opposite=query.opposite();for slot in self.read_candidates(query){let Some(b)=self.beliefs.get(slot).and_then(Option::as_ref)else{continue;};if b.epistemic.conditional()||!b.valid.contains(time){continue;}let pattern=if b.atom.negative==query.negative{query}else{&opposite};if unify_atom(pattern,&b.atom,&mut Bindings::new())?{return Ok(true);}}Ok(false)
     }
     pub fn query(&self,query:&Atom,time:Option<i64>)->Result<Value,String>{
@@ -473,7 +473,7 @@ impl ReasonState{
  /// directly. Derived term/dependency indexes survive between ordinary
  /// interaction transitions, rather than being rebuilt after a JSON copy.
  /// Public checkpoints still undergo full source and cursor validation.
- pub(crate) fn advance_native(&mut self,maximum:u64,memory:u64,requested:&[Atom],cancel:&AtomicBool)->Result<Value,String>{
+ pub fn advance_native(&mut self,maximum:u64,memory:u64,requested:&[Atom],cancel:&AtomicBool)->Result<Value,String>{
   if memory==0{return Err("E_TYPE: positive native reason memory grant".into());}
   for a in requested{a.validate(false)?;}
   let initial=reason_extent(self)?;let start=self.work;let mut reason="work-grant".to_owned();let mut blocked=false;
