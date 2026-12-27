@@ -5,9 +5,10 @@
 //! They do not execute work, silently edit requirements or fabricate results.
 use super::*;
 mod observed_procedure;
+mod semantic_conditions;
 const FIELD:&str="sourceSemanticTaskContinuity";
 const SCHEMA:&str="asterion.control.source-semantic-task-continuity/1";
-const MAX:usize=16;
+
 fn task_kind(act:&str)->Option<&'static str>{match act{
  "construct-original-native-mechanism"|"construct-hybrid-native-workflow"|"native-computation-skill-proposal"=>Some("project-construction"),
  "run-native-computation-skill"=>Some("retained-skill"),
@@ -18,24 +19,19 @@ fn task_kind(act:&str)->Option<&'static str>{match act{
  _=>None,
 }}
 fn source_roots(v:&Value)->BTreeSet<String>{
- fn walk(v:&Value,o:&mut BTreeSet<String>,depth:usize){
-  if depth>16||o.len()>128{return;}
-  match v{Value::Object(m)=>for(k,v)in m{
-   if matches!(k.as_str(),"source"|"sourceRoot"|"originalSource"|"utteranceSource"|"goalSource"|"originalProgramSource"|"creationSource"|"priorQuerySource"|"originalQuestionSource"){
-    if let Some(id)=v.as_str().filter(|v|!v.is_empty()&&v.len()<=256){o.insert(id.to_owned());}
-   }else if matches!(k.as_str(),"sourceRoots"|"operandSources"|"sourceDependencies"|"derivedSkillSources"|"referenceSources"|"fitSources"|"heldoutSources"){
-    o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|!v.is_empty()&&v.len()<=256).map(str::to_owned));
-   }else if !matches!(k.as_str(),"generatedFiles"|"sourceText"|"program"|"code"|"rawBody"){walk(v,o,depth+1);}
-  },Value::Array(a)=>for v in a.iter().take(128){walk(v,o,depth+1)},_=>{}}
- }
- let mut out=BTreeSet::new();walk(v,&mut out,0);out
+ let mut out=BTreeSet::new();let mut pending=vec![v];
+ while let Some(v)=pending.pop(){match v{Value::Object(m)=>for(k,v)in m{
+  if matches!(k.as_str(),"source"|"sourceRoot"|"originalSource"|"utteranceSource"|"goalSource"|"originalProgramSource"|"creationSource"|"priorQuerySource"|"originalQuestionSource"|"newEvidenceSource"|"taskSource"){if let Some(id)=v.as_str().filter(|v|!v.is_empty()&&v.len()<=512){out.insert(id.to_owned());}}
+  else if matches!(k.as_str(),"sourceRoots"|"operandSources"|"sourceDependencies"|"derivedSkillSources"|"referenceSources"|"fitSources"|"heldoutSources"|"actualCurrentConditionDependencySourceRoots"){out.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|!v.is_empty()&&v.len()<=512).map(str::to_owned));}
+  else if !matches!(k.as_str(),"generatedFiles"|"sourceText"|"program"|"code"|"rawBody"){pending.push(v);}
+ },Value::Array(a)=>pending.extend(a),_=>{}}}out
 }
 fn pin(record:&Value)->Result<String,String>{let mut r=record.clone();if let Some(o)=r.as_object_mut(){o.remove("digest");}digest("control.source-task-continuity",&r)}
 fn seal(mut record:Value)->Result<Value,String>{record["digest"]=json!(pin(&record)?);Ok(record)}
 fn valid(record:&Value)->bool{
- record["schema"]==SCHEMA&&record["taskSource"].as_str().is_some_and(registered_utterance)&&record["digest"].as_str()==pin(record).ok().as_deref()&&record["externalEffectsAuthorized"]==false&&record["sourceRoots"].as_array().is_some_and(|v|v.len()<=128)&&record["conditions"].as_array().is_some_and(|v|v.len()<=32)&&serde_json::to_vec(record).is_ok_and(|v|v.len()<=192<<10)
+ record["schema"]==SCHEMA&&record["taskSource"].as_str().is_some_and(registered_utterance)&&record["digest"].as_str()==pin(record).ok().as_deref()&&record["externalEffectsAuthorized"]==false&&record["sourceRoots"].as_array().is_some_and(|v|v.iter().all(|id|id.as_str().is_some_and(|id|!id.is_empty()&&id.len()<=512)))&&record["conditions"].is_array()
 }
-fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|valid(v)).take(MAX).cloned().collect()}
+fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|valid(v)).filter(|r|r.get("projectIdentity").is_none_or(|p|p==&json!(super::super::meaning_context::project_identity(s)))).cloned().collect()}
 fn write(s:&mut Interaction,rows:&[Value]){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(rows);}
 fn condition(s:&Interaction,atom:Atom,kind:&str,source:Value,cancel:&AtomicBool)->Option<Value>{
  if atom.validate(true).is_err(){return None;}
@@ -43,16 +39,16 @@ fn condition(s:&Interaction,atom:Atom,kind:&str,source:Value,cancel:&AtomicBool)
  let canonical=if atom.predicate.contains(':')&&candidates.len()==1{candidates[0].clone()}else{Value::Null};
  Some(json!({"atom":atom,"kind":kind,"originalSourceEvidence":source,"qualifiedCanonicalReading":canonical,"conditionIsWorldFact":false}))
 }
-fn add_condition(out:&mut Vec<Value>,seen:&mut BTreeSet<String>,row:Value){let key=json!([row["atom"],row["kind"],row["originalSourceEvidence"]["source"]]).to_string();if out.len()<32&&seen.insert(key){out.push(row);}}
+fn add_condition(out:&mut Vec<Value>,seen:&mut BTreeSet<String>,row:Value){let key=json!([row["atom"],row["kind"],row["originalSourceEvidence"]["source"],row["originalSourceEvidence"]["actualSourceScopeAnchor"]]).to_string();if seen.insert(key){out.push(row);}}
 fn original_spans(text:&str)->Vec<(usize,usize)>{
  let mut spans=vec![];let mut start=0;
  for(i,c)in text.char_indices(){if !matches!(c,'.'|';'|'\n'){continue;}let end=i+c.len_utf8();
   if c=='.'&&text.get(end..).and_then(|v|v.chars().next()).is_some_and(|v|!v.is_whitespace()){continue;}
   let raw=text.get(start..end).unwrap_or_default();let trimmed=raw.trim();let a=start+raw.find(trimmed).unwrap_or_default();
   if !trimmed.is_empty(){spans.push((a,a+trimmed.len()));}
-  start=end;if spans.len()>=12{break;}
+  start=end;
  }
- if spans.len()<12{let raw=text.get(start..).unwrap_or_default();let trimmed=raw.trim();let a=start+raw.find(trimmed).unwrap_or_default();if !trimmed.is_empty(){spans.push((a,a+trimmed.len()));}}spans
+ {let raw=text.get(start..).unwrap_or_default();let trimmed=raw.trim();let a=start+raw.find(trimmed).unwrap_or_default();if !trimmed.is_empty(){spans.push((a,a+trimmed.len()));}}spans
 }
 fn read_source_condition(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  // Independent declarations in a task objective are not silently promoted
@@ -64,24 +60,25 @@ fn read_source_condition(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBoo
 }
 fn conditions(s:&Interaction,kind:&str,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mut out=vec![];let mut seen=BTreeSet::new();
- if matches!(kind,"goal"){
+ for row in semantic_conditions::acquire(s,kind,grant,cancel)?{add_condition(&mut out,&mut seen,row);}
+ if out.is_empty()&&matches!(kind,"goal"){
   for atom in atoms(&s.meaning).unwrap_or_default(){if let Some(row)=condition(s,atom,"desired-goal-condition",json!({"source":s.source,"meaning":s.meaning}),cancel){add_condition(&mut out,&mut seen,row);}}
  }
  if kind=="research"{
-  for claim in s.answers["claims"].as_array().into_iter().flatten().take(32){
+  for claim in s.answers["claims"].as_array().into_iter().flatten(){
    if claim["sourceRoot"].as_str().is_none_or(str::is_empty)||!claim["sourceSpan"].is_array()||claim["sourceReceiptSha256"].as_str().is_none_or(str::is_empty){continue;}
    let Ok(atom)=decode::<Atom>(&claim["atom"],"actual attributed claim")else{continue;};
    if let Some(row)=condition(s,atom,"research-attributed-claim",json!({"source":claim["sourceRoot"],"originalSpan":claim["originalSpan"],"sourceSpan":claim["sourceSpan"],"sourceReceiptSha256":claim["sourceReceiptSha256"],"factId":claim["factId"]}),cancel){add_condition(&mut out,&mut seen,row);}
   }
  }
- if matches!(kind,"project-construction"|"proposed-integration"|"retained-skill"){
+ if out.is_empty()&&matches!(kind,"project-construction"|"proposed-integration"|"retained-skill"){
   // Source spans are independently parsed from the original objective, not
   // generated output, task labels, inferred requirements or guessed aliases.
   // Limit structural parsing to explicit sentence-like source conditions.
-  if s.text.len()<=8192{for(start,end)in original_spans(&s.text){
+  {let mut remaining=grant["work"].as_u64().unwrap_or(0);for(start,end)in original_spans(&s.text){
    if cancel.load(Ordering::Acquire){break;}
    let raw=s.text.get(start..end).unwrap_or_default();let text=raw.trim_end_matches(';');
-   if text.len()>768||text.split_whitespace().count()<3{continue;}
+   let cost=text.split_whitespace().count()as u64;if cost<3{continue;}if cost>remaining{break;}remaining=remaining.saturating_sub(cost);
    let Some(meaning)=read_source_condition(s,text,grant,cancel)?else{continue;};
    let Ok(atoms)=decode::<Vec<Atom>>(&meaning["atoms"],"original task condition")else{continue;};
    for atom in atoms{if let Some(row)=condition(s,atom,"original-task-declaration",json!({"source":s.source,"sourceSpan":[start,start+text.len()],"originalText":text,"independentlyParsedMeaning":meaning,"sourceConditionNotObserved":true}),cancel){add_condition(&mut out,&mut seen,row);}}
@@ -96,19 +93,18 @@ fn capture(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>
  // Only original artifact/source references; do not make generated source
  // proof roots a new owner's requirement.
  for v in [&s.answers["candidate"]["sourceRoot"],&s.answers["goalDeliberation"]["agendaIdentitySource"]]{if let Some(id)=v.as_str(){roots.insert(id.to_owned());}}
- if roots.len()>128{return Ok(None);}
- let mut conditions=conditions(s,kind,grant,cancel)?;
+ let mut conditions=conditions(s,kind,grant,cancel)?;let corrections=source_revision_discourse::applicable_role_corrections(s);for cond in &mut conditions{condition_identity(cond)?;if let Some(projection)=local_repair(cond,&corrections){cond["qualifiedCanonicalReading"]=projection;}}
  let procedure=observed_procedure::capture(s)?;roots.extend(source_roots(&procedure));
- for c in &conditions{roots.extend(source_roots(c));}if roots.len()>128{return Ok(None);}
+ for c in &conditions{roots.extend(source_roots(c));}
  // Capture actual status where current closure is independently complete.
- let cost=s.knowledge.beliefs.len().max(1).saturating_mul(conditions.len());
- if s.knowledge.complete()&&cost<=8192{for c in &mut conditions{
+ let mut available=grant["work"].as_u64().unwrap_or(0);
+ {for c in &mut conditions{if available==0{break;}available-=1;
   let atom=decode::<Atom>(c.get("qualifiedCanonicalReading").and_then(|v|v.get("atom")).filter(|v|!v.is_null()).unwrap_or(&c["atom"]),"task condition projection")?;
-  c["lastActualStatus"]=s.knowledge.query(&atom,s.time)?["status"].clone();
+  if s.knowledge.query_complete(std::slice::from_ref(&atom)){c["lastActualStatus"]=s.knowledge.query(&atom,s.time)?["status"].clone();}
  }}
  let identity=digest("control.semantic-task-identity",&json!([s.id,s.source,s.meaning["act"]]))?;
- let record=seal(json!({"schema":SCHEMA,"taskIdentity":identity,"taskSource":s.source,"taskKind":kind,"originalObjective":s.text.chars().take(16384).collect::<String>(),"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalObjectiveTruncated":s.text.chars().count()>16384,"meaningAct":s.meaning["act"],"originalTaskState":s.answers["status"],"originalTaskPhase":s.phase,"originalTaskReceiptIdentity":s.answers["candidate"]["mechanismDigest"],"originalSourceObligationContract":if s.objective_analysis["originalObjective"]==s.text{s.objective_analysis["sourceObligationContract"].clone()}else{s.meaning["sourceObligationContract"].clone()},"candidateTraceNotIndependentFulfillment":true,"sourceRoots":roots,"conditions":conditions,"actualObservedReusableProcedure":procedure,"originalTime":s.time,"externalEffectsAuthorized":false,"actualExecutionInferred":false,"originalObjectiveModified":false}))?;
- Ok(valid(&record).then_some(record))
+ let record=seal(json!({"schema":SCHEMA,"taskIdentity":identity,"taskSource":s.source,"taskKind":kind,"originalObjective":s.text,"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalObjectiveTruncated":false,"projectIdentity":super::super::meaning_context::project_identity(s),"meaningAct":s.meaning["act"],"originalTaskState":s.answers["status"],"originalTaskPhase":s.phase,"originalTaskReceiptIdentity":s.answers["candidate"]["mechanismDigest"],"originalSourceObligationContract":if s.objective_analysis["originalObjective"]==s.text{s.objective_analysis["sourceObligationContract"].clone()}else{s.meaning["sourceObligationContract"].clone()},"candidateTraceNotIndependentFulfillment":true,"sourceRoots":roots,"conditions":conditions,"actualObservedReusableProcedure":procedure,"originalTime":s.time,"externalEffectsAuthorized":false,"actualExecutionInferred":false,"originalObjectiveModified":false}))?;
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);Ok((valid(&record)&&crate::cognition::workspace::serialized_extent(&record)?.saturating_mul(8)<=memory/2).then_some(record))
 }
 fn predicate(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
 fn exact_condition(v:&Value)->Option<Atom>{
@@ -116,64 +112,136 @@ fn exact_condition(v:&Value)->Option<Atom>{
 }
 fn affected(s:&Interaction)->BTreeSet<(String,usize)>{
  let mut changed=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|predicate(&f.atom)).collect::<BTreeSet<_>>();
- for v in std::iter::once(&s.revision_receipt["priorAtom"]).chain(s.revision_receipt["priorAtoms"].as_array().into_iter().flatten()){if let Ok(a)=decode::<Atom>(v,"revised source task relation"){changed.insert(predicate(&a));}}
- for rule in &s.knowledge.rules{if rule.sources.contains(&s.source){changed.insert(predicate(&rule.conclusion));}}
- for _ in 0..64{let next=changed.iter().cloned().chain(s.knowledge.rules.iter().filter(|r|r.premises.iter().any(|a|changed.contains(&predicate(a)))).map(|r|predicate(&r.conclusion))).collect::<BTreeSet<_>>();if next==changed||next.len()>256{break;}changed=next;}changed
+ let revision=&s.answers["sourceRevisionConversationRecord"];
+ for v in std::iter::once(&s.revision_receipt["priorAtom"]).chain(s.revision_receipt["priorAtoms"].as_array().into_iter().flatten()).chain(revision["changes"].as_array().into_iter().flatten().map(|r|&r["priorAtom"])).chain(revision["changes"].as_array().into_iter().flatten().flat_map(|r|r["replacementAtoms"].as_array().into_iter().flatten())){
+  if let Ok(a)=decode::<Atom>(v,"revised source task relation"){changed.insert(predicate(&a));}
+ }
+ let mut dependents=BTreeMap::<(String,usize),BTreeSet<(String,usize)>>::new();
+ for rule in &s.knowledge.rules{let output=predicate(&rule.conclusion);if rule.sources.contains(&s.source){changed.insert(output.clone());}for p in &rule.premises{dependents.entry(predicate(p)).or_default().insert(output.clone());}}
+ let mut agenda=changed.iter().cloned().collect::<Vec<_>>();while let Some(key)=agenda.pop(){for next in dependents.get(&key).into_iter().flatten(){if changed.insert(next.clone()){agenda.push(next.clone());}}}changed
 }
-/// Relevant actual source changes are evaluated on original task conditions.
-/// Dependencies then propagate only along registered task source identities,
-/// not matching names, guesses about intent or generated project content.
-pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
- if !matches!(s.phase.as_str(),"done"|"awaiting-action")||cancel.load(Ordering::Acquire){return Ok(());}
- let mut rows=entries(s);
- if let Some(record)=capture(s,grant,cancel)?{rows.retain(|r|r["taskIdentity"]!=record["taskIdentity"]);rows.insert(0,record);rows.truncate(MAX);write(s,&rows);}
- if s.phase!="done"||!s.knowledge.complete()||!matches!(s.meaning["act"].as_str(),Some("assert"|"rule"))||!registered_utterance(&s.source){return Ok(());}
- let affected=affected(s);let mut remaining=budget;let scan=s.knowledge.beliefs.len().max(1)as u64;
- let mut direct=BTreeMap::<String,Value>::new();let mut changed_sources=BTreeSet::new();
- for update in s.answers["goalAgendaUpdates"].as_array().into_iter().flatten(){if let Some(id)=update["goalSource"].as_str(){changed_sources.insert(id.to_owned());}}
- for update in s.answers["conversationPurposeUpdates"].as_array().into_iter().flatten(){if let Some(id)=update["originalQuestionSource"].as_str(){changed_sources.insert(id.to_owned());}}
- let previous_atom=decode::<Atom>(&s.revision_receipt["priorAtom"],"superseded actual owner atom").ok().or_else(||decode::<Atom>(&s.meaning["crossContextCorrection"]["target"]["priorAtom"],"superseded interlingual owner atom").ok());let previous_batch=s.revision_receipt["priorAtoms"].as_array().into_iter().flatten().filter_map(|v|decode::<Atom>(v,"superseded atomic owner statement").ok()).collect::<Vec<_>>();
- for record in &mut rows{
-  let mut changes=vec![];let mut new_conditions=record["conditions"].as_array().cloned().unwrap_or_default();
-  for c in &mut new_conditions{
-   if remaining<scan||cancel.load(Ordering::Acquire){break;}
-   let Some(atom)=exact_condition(c)else{continue;};
-   if !affected.contains(&predicate(&atom)){continue;}
-   let proof=s.knowledge.query(&atom,s.time)?;remaining=remaining.saturating_sub(scan);
-   let status=proof["status"].as_str().unwrap_or("unknown");let old=c["lastActualStatus"].as_str().unwrap_or("unassessed");
-   let explicitly_revised=previous_atom.as_ref().is_some_and(|a|*a==atom)||previous_batch.contains(&atom);
-   if status!=old||explicitly_revised{
-    changes.push(json!({"originalCondition":c["atom"],"actualQueryAtom":atom,"conditionKind":c["kind"],"previousActualStatus":old,"currentActualStatus":status,"currentProof":proof,"earlierStatementExplicitlyRevised":explicitly_revised,"originalConditionModified":false}));
-    c["lastActualStatus"]=json!(status);
-   }
+fn condition_identity(c:&mut Value)->Result<String,String>{if let Some(id)=c["actualOriginalConditionIdentity"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())){return Ok(id.to_owned());}let id=digest("control.source-task-condition",&json!([c["atom"],c["kind"],c["originalSourceEvidence"]]))?;c["actualOriginalConditionIdentity"]=json!(id);Ok(id)}
+fn local_repair(condition:&Value,corrections:&[Value])->Option<Value>{
+ let original=decode::<Atom>(&condition["atom"],"actual original objective native atom").ok()?;if !original.predicate.contains(':'){return None;}let mut candidates=BTreeMap::<String,(Atom,Vec<Value>)>::new();
+ for correction in corrections{if correction["historicalConditionalOnly"]==true{continue;}let(Ok(foreign),Ok(mut target))=(decode::<Atom>(&correction["foreignAtom"],"actual local repair source relation"),decode::<Atom>(&correction["targetAtom"],"actual local repair canonical relation"))else{continue;};
+  if foreign.predicate!=original.predicate||foreign.arguments!=original.arguments||foreign.negative!=target.negative{continue;}target.negative=original.negative;
+  let row=candidates.entry(target.key()).or_insert_with(||(target,vec![]));row.1.push(json!({"foreignAtom":correction["foreignAtom"],"targetAtom":correction["targetAtom"],"sourceRoots":correction["sourceRoots"],"revisionSource":correction["revisionSource"],"actualOriginalRoleEvidenceDigest":digest("control.task-source-role-correction",&correction["originalRoleEvidence"]).ok(),"actualOwnerConfirmedReading":correction["ownerConfirmedReading"]}));
+ }
+ if candidates.len()!=1{return None;}let (_, (atom,receipts))=candidates.into_iter().next().unwrap();let roots=receipts.iter().flat_map(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();
+ Some(json!({"atom":atom,"actualSourceLocalCorrectionRoleReceipts":receipts,"sourceRoots":roots,"exactOriginalObjectiveParticipantTuple":true,"globalLexicalEquivalenceNotInferred":true,"originalObjectiveConditionNotRewritten":true}))
+}
+fn exact_prior_revisions(s:&Interaction)->BTreeSet<String>{
+ let mut ids=BTreeSet::new();for row in s.answers["sourceRevisionConversationRecord"]["changes"].as_array().into_iter().flatten(){if let Ok(atom)=decode::<Atom>(&row["priorAtom"],"actual corrected prior proposition"){ids.insert(atom.key());}}
+ for v in std::iter::once(&s.revision_receipt["priorAtom"]).chain(s.revision_receipt["priorAtoms"].as_array().into_iter().flatten()){if let Ok(a)=decode::<Atom>(v,"actual original source correction"){ids.insert(a.key());}}ids
+}
+fn condition_surface(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{
+ let rendered=if s.language=="en"||s.language=="auto"{surface_graph::realize_atom(s,a,grant,c)}else{surface_graph::realize_multilingual(s,a,grant,c)};
+ match rendered{Ok(v)=>Ok(v.and_then(|r|r["text"].as_str().map(str::to_owned))),Err(e)if e.starts_with("E_RESOURCE")=>Ok(None),Err(e)=>Err(e)}
+}
+fn explain_updates(s:&Interaction,updates:&[Value],rows:&[Value],grant:&Value,remaining:&mut u64,c:&AtomicBool)->Result<String,String>{
+ let mut lines=vec![];let lang=s.language.as_str();
+ for update in updates{
+  let Some(record)=rows.iter().find(|r|r["taskIdentity"]==update["taskIdentity"])else{continue;};if record["taskKind"]=="goal"{continue;}
+  let label=record["originalObjective"].as_str().unwrap_or("").trim().lines().next().unwrap_or("").chars().take(120).collect::<String>();
+  let changed=update["directConditionChanges"].as_array().cloned().unwrap_or_default();let mut details=vec![];
+  for change in changed{if c.load(Ordering::Acquire)||*remaining<16{break;}let Ok(mut a)=decode::<Atom>(&change["actualQueryAtom"],"actual reassessed task condition")else{continue;};let status=change["currentActualStatus"].as_str().unwrap_or("unknown");if status=="refuted"{a.negative=!a.negative;}*remaining-=16;
+   if let Some(text)=condition_surface(s,&a,grant,c)?{let detail=match (lang,status){
+    ("fr","supported")=>format!("Les éléments actuels confirment : {text}"),("fr","refuted")=>format!("Les éléments actuels contredisent la condition initiale : {text}"),("fr",_)=>format!("Cette condition n’est pas actuellement établie : {text}"),
+    ("de","supported")=>format!("Aktuell belegt: {text}"),("de","refuted")=>format!("Die ursprüngliche Bedingung ist widersprochen: {text}"),("de",_)=>format!("Diese Bedingung ist derzeit nicht abschließend belegt: {text}"),
+    ("ja","supported")=>format!("現在確認できる条件：{text}"),("ja","refuted")=>format!("元の条件とは反対の証拠があります：{text}"),("ja",_)=>format!("現在確定できていない条件：{text}"),
+    (_,"supported")=>format!("Now supported: {text}"),(_,"refuted")=>format!("The original condition is contradicted: {text}"),_=>format!("Not currently established: {text}")};details.push(detail);}
   }
-  if changes.is_empty(){continue;}
-  let id=record["taskSource"].as_str().unwrap_or_default().to_owned();changed_sources.insert(id.clone());
-  direct.insert(id,json!(changes));record["conditions"]=json!(new_conditions);
+  let intro=match lang{"fr"=>format!("Cela concerne aussi votre objectif antérieur : « {label} »."),"de"=>format!("Das betrifft auch dein früheres Ziel: „{label}“."),"ja"=>format!("これは以前の目標「{label}」にも関係します。"),_=>format!("This also affects your earlier objective: “{label}”.")};
+  if !details.is_empty(){lines.push(format!("{intro} {}",details.join(" ")));}else{lines.push(intro);}
  }
- let mut updates=vec![];
- // Transitive effect through explicit (actual) artifact/source dependencies.
- for _ in 0..MAX{
-  let before=changed_sources.clone();
-  for record in &rows{if record["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|id|before.contains(id)){if let Some(id)=record["taskSource"].as_str(){changed_sources.insert(id.to_owned());}}}
-  if before==changed_sources{break;}
+ if lines.is_empty(){return Ok(String::new());}lines.push(match lang{"fr"=>"Les exigences originales restent inchangées ; leurs conséquences doivent être réévaluées.","de"=>"Die ursprünglichen Anforderungen bleiben unverändert; ihre Folgen müssen neu bewertet werden.","ja"=>"元の要件は変更せず、その影響を再評価する必要があります。",_=>"The original requirements remain unchanged; their consequences need reassessment."}.into());Ok(lines.join("\n"))
+}
+/// Reuse original task identities and exact scoped condition dependencies
+/// after intervening unrelated turns. Incomplete proof work is retained on
+/// the original task record and revalidated against the next native grant.
+pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
+ if !matches!(s.phase.as_str(),"done"|"awaiting-action")||cancel.load(Ordering::Acquire)||!registered_utterance(&s.source){return Ok(());}
+ let mut rows=entries(s);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut dirty=false;
+ if let Some(record)=capture(s,grant,cancel)?{rows.retain(|r|r["taskIdentity"]!=record["taskIdentity"]);rows.insert(0,record);dirty=true;}
+ let mutation=s.phase=="done"&&matches!(s.meaning["act"].as_str(),Some("assert"|"rule"));
+ let affected=if mutation{affected(s)}else{BTreeSet::new()};let prior=if mutation{exact_prior_revisions(s)}else{BTreeSet::new()};
+ let revision=&s.answers["sourceRevisionConversationRecord"];let revision_roots=if mutation{revision["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|*v!=s.source).map(str::to_owned).collect::<BTreeSet<_>>()}else{BTreeSet::new()};
+ let mut changed_sources=BTreeSet::new();if mutation{
+  for update in s.answers["goalAgendaUpdates"].as_array().into_iter().flatten(){if let Some(id)=update["goalSource"].as_str(){changed_sources.insert(id.to_owned());}}
+  for update in s.answers["conversationPurposeUpdates"].as_array().into_iter().flatten(){if let Some(id)=update["originalQuestionSource"].as_str(){changed_sources.insert(id.to_owned());}}
  }
+ let mut demand=BTreeMap::<String,Atom>::new();let corrections=if mutation{source_revision_discourse::applicable_role_corrections(s)}else{vec![]};
+ // Build exact source-indexed pending work, including any directly acquired
+ // local bilingual role correction to an old original task condition.
  for record in &mut rows{
-  let id=record["taskSource"].as_str().unwrap_or_default();
-  if !changed_sources.contains(id){continue;}
-  let dependencies=record["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|root|*root!=id&&changed_sources.contains(*root)).map(str::to_owned).collect::<Vec<_>>();
-  let changes=direct.get(id).cloned().unwrap_or_else(||json!([]));
-  let update=json!({"schema":SCHEMA,"taskIdentity":record["taskIdentity"],"taskSource":id,"newEvidenceSource":s.source,"knowledgeRevision":s.knowledge.revision,"directConditionChanges":changes,"changedSourceDependencies":dependencies,"reassessmentRequired":true,"originalObjectiveModified":false,"artifactModified":false,"actualExecutionPerformed":false,"externalEffectsAuthorized":false});
-  let mut candidate=record.clone();candidate["lastReassessment"]=update.clone();candidate=seal(candidate)?;
-  if valid(&candidate){*record=candidate;updates.push(update);}
+  let mut conditions=record["conditions"].as_array().cloned().unwrap_or_default();let mut pending=record["actualPendingConditionReassessments"].as_object().cloned().unwrap_or_default();
+  let task_source=record["taskSource"].as_str().unwrap_or_default();
+  if mutation&&revision_roots.iter().any(|id|record["sourceRoots"].as_array().into_iter().flatten().any(|v|v.as_str()==Some(id.as_str()))){changed_sources.insert(task_source.into());}
+  for cond in &mut conditions{
+   let id=condition_identity(cond)?;let old_atom=exact_condition(cond);
+   let mut changed_projection=false;
+   if mutation{
+    if let Some(projection)=local_repair(cond,&corrections){if cond["qualifiedCanonicalReading"]!=projection{cond["qualifiedCanonicalReading"]=projection;changed_projection=true;}}else if cond["qualifiedCanonicalReading"]["actualSourceLocalCorrectionRoleReceipts"].is_array(){cond["qualifiedCanonicalReading"]=Value::Null;changed_projection=true;}
+   }
+   let Some(atom)=exact_condition(cond)else{pending.remove(&id);continue;};
+   let explicit=prior.contains(&atom.key())||old_atom.as_ref().is_some_and(|a|prior.contains(&a.key()));
+   if mutation&&(affected.contains(&predicate(&atom))||old_atom.as_ref().is_some_and(|a|affected.contains(&predicate(a)))||changed_projection||explicit){
+    let mut entry=pending.get(&id).cloned().unwrap_or_else(||json!({"actualOriginalConditionIdentity":id,"originalPreviousActualStatus":cond["lastActualStatus"],"sourceRoots":[],"actualPriorPropositionExplicitlyRevised":false,"actualLocalMeaningProjectionChanged":false}));
+    let mut triggers=entry["sourceRoots"].as_array().cloned().unwrap_or_default();let root=json!(s.source);if !triggers.contains(&root){triggers.push(root);}entry["sourceRoots"]=json!(triggers);entry["actualPriorPropositionExplicitlyRevised"]=json!(entry["actualPriorPropositionExplicitlyRevised"]==true||explicit);entry["actualLocalMeaningProjectionChanged"]=json!(entry["actualLocalMeaningProjectionChanged"]==true||changed_projection);entry["actualLatestTriggerKnowledgeRevision"]=json!(s.knowledge.revision);entry["actualCurrentQueryAtom"]=json!(atom);pending.insert(id.clone(),entry);dirty=true;
+   }
+   if pending.contains_key(&id){demand.insert(atom.key(),atom);}
+  }
+  let condition_roots=conditions.iter().flat_map(|v|source_roots(&v["qualifiedCanonicalReading"])).collect::<BTreeSet<_>>();record["actualCurrentConditionDependencySourceRoots"]=json!(condition_roots);record["conditions"]=json!(conditions);record["actualPendingConditionReassessments"]=json!(pending);if !record["actualPendingConditionReassessments"].as_object().is_some_and(serde_json::Map::is_empty){dirty=true;}
  }
- if !updates.is_empty(){
-  write(s,&rows);let names=updates.iter().filter_map(|u|rows.iter().find(|r|r["taskIdentity"]==u["taskIdentity"]&&r["taskKind"]!="goal").and_then(|r|r["originalObjective"].as_str())).take(2).map(|v|v.chars().take(120).collect::<String>()).collect::<Vec<_>>();
-  if !names.is_empty(){s.responses.push(json!({"basis":"source-task-continuity","text":format!("This also affects the evidence or assumptions behind {} of your retained tasks, including {}. Their original specifications are preserved; they need reassessment, not automatic modification.",updates.len(),names.join(" / "))}));}
-  s.answers["semanticTaskContinuityUpdates"]=json!(updates);
+ // Publish the exact outstanding queue before expensive closure work.
+ // A later resource/cancellation boundary cannot drop the acquired task
+ // source or pending original condition.
+ if dirty{for record in &mut rows{*record=seal(record.clone())?;}if crate::cognition::workspace::serialized_extent(&rows)?.saturating_mul(8)>memory{return Err("E_RESOURCE: native task continuity source queue exceeds this grant".into());}write(s,&rows);}
+ let mut remaining=budget;
+ // A proof demand is finite and resumable in the native ReasonState. Use
+ // only actual outstanding task conditions, not unrestricted global closure.
+ if !demand.is_empty()&&remaining>0{
+  let atoms=demand.into_values().collect::<Vec<_>>();
+  if !s.knowledge.query_complete(&atoms){let res=s.knowledge.advance_native(remaining,memory,&atoms,cancel)?;remaining=remaining.saturating_sub(res["progress"]["workThisGrant"].as_u64().unwrap_or(0));}
  }
- if remaining<budget{experience(s,"language.task-source-continuity",budget.saturating_sub(remaining),Some(true),Value::Null);}
- Ok(())
+ let mut direct=BTreeMap::<String,Value>::new();let mut pending_count=0usize;
+ for record in &mut rows{
+  let mut conditions=record["conditions"].as_array().cloned().unwrap_or_default();let mut pending=record["actualPendingConditionReassessments"].as_object().cloned().unwrap_or_default();let mut changes=vec![];
+  for cond in &mut conditions{
+   let id=condition_identity(cond)?;let Some(trigger)=pending.get(&id).cloned()else{continue;};let Some(atom)=exact_condition(cond)else{continue;};
+   if remaining==0||cancel.load(Ordering::Acquire)||!s.knowledge.query_complete(std::slice::from_ref(&atom)){continue;}
+   // Count the exact indexed candidate work, not the entire belief bank.
+   let mut at=0usize;let mut count=1u64;while let Some(slot)=s.knowledge.next_query_candidate(&atom,at){count=count.saturating_add(1);if count>remaining{break;}at=slot.saturating_add(1);}
+   if count>remaining{continue;}remaining-=count;
+   let proof=s.knowledge.query(&atom,s.time)?;if proof["closureComplete"]!=true{continue;}
+   let status=proof["status"].as_str().unwrap_or("unknown");let old=trigger["originalPreviousActualStatus"].as_str().unwrap_or("unassessed");
+   if status!=old||trigger["actualPriorPropositionExplicitlyRevised"]==true||trigger["actualLocalMeaningProjectionChanged"]==true{
+    changes.push(json!({"originalCondition":cond["atom"],"actualQueryAtom":atom,"conditionKind":cond["kind"],"actualOriginalConditionScope":cond["originalSourceEvidence"],"previousActualStatus":old,"currentActualStatus":status,"currentProof":proof,"earlierStatementExplicitlyRevised":trigger["actualPriorPropositionExplicitlyRevised"],"actualLocalMeaningProjectionChanged":trigger["actualLocalMeaningProjectionChanged"],"sourceRoots":trigger["sourceRoots"],"originalConditionModified":false,"actualConditionTruthNotWholeObjectiveAchievement":true}));
+   }
+   cond["lastActualStatus"]=json!(status);cond["lastActualProofRevision"]=json!(s.knowledge.revision);pending.remove(&id);dirty=true;
+  }
+  pending_count+=pending.len();record["conditions"]=json!(conditions);record["actualPendingConditionReassessments"]=json!(pending);
+  if !changes.is_empty(){let id=record["taskSource"].as_str().unwrap_or_default().to_owned();changed_sources.insert(id.clone());direct.insert(id,json!(changes));}
+ }
+ // Exact source dependency propagation is finite even through cycles.
+ loop{let before=changed_sources.clone();for record in &rows{if record["sourceRoots"].as_array().into_iter().flatten().chain(record["actualCurrentConditionDependencySourceRoots"].as_array().into_iter().flatten()).filter_map(Value::as_str).any(|id|before.contains(id)){if let Some(id)=record["taskSource"].as_str(){changed_sources.insert(id.to_owned());}}}if before==changed_sources{break;}}
+ let mut updates=vec![];
+ for record in &mut rows{
+  let id=record["taskSource"].as_str().unwrap_or_default();if changed_sources.contains(id){
+   let dependencies=record["sourceRoots"].as_array().into_iter().flatten().chain(record["actualCurrentConditionDependencySourceRoots"].as_array().into_iter().flatten()).filter_map(Value::as_str).filter(|root|*root!=id&&changed_sources.contains(*root)).map(str::to_owned).collect::<Vec<_>>();
+   let changes=direct.get(id).cloned().unwrap_or_else(||json!([]));
+   let update=json!({"schema":SCHEMA,"taskIdentity":record["taskIdentity"],"taskSource":id,"newEvidenceSource":s.source,"knowledgeRevision":s.knowledge.revision,"directConditionChanges":changes,"changedSourceDependencies":dependencies,"actualPendingConditionCount":record["actualPendingConditionReassessments"].as_object().map_or(0,serde_json::Map::len),"reassessmentRequired":true,"originalObjectiveModified":false,"artifactModified":false,"actualExecutionPerformed":false,"externalEffectsAuthorized":false});
+   record["lastReassessment"]=update.clone();updates.push(update);dirty=true;
+  }
+  *record=seal(record.clone())?;
+ }
+ if dirty{
+  if crate::cognition::workspace::serialized_extent(&rows)?.saturating_mul(8)>memory{return Err("E_RESOURCE: native task continuity retained source ledger exceeds this grant".into());}
+  write(s,&rows);
+ }
+ if pending_count>0{s.answers["actualPendingSourceTaskConditionReassessments"]=json!({"actualUnfinishedOriginalConditionCount":pending_count,"actualSourceProofDemandRetained":true,"actualOriginalObjectivesUnmodified":true,"externalEffectsAuthorized":false});}
+ if !updates.is_empty(){let text=explain_updates(s,&updates,&rows,grant,&mut remaining,cancel)?;if !text.is_empty(){s.responses.push(json!({"basis":"source-task-continuity","text":text}));}s.answers["semanticTaskContinuityUpdates"]=json!(updates);}
+ if remaining<budget{experience(s,"language.task-source-continuity",budget.saturating_sub(remaining),Some(pending_count==0),Value::Null);}Ok(())
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{entries(s).iter().flat_map(source_roots).collect()}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
@@ -183,7 +251,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
   if !source_roots(&r).is_disjoint(removed){
    if let Some(conditions)=r["conditions"].as_array_mut(){conditions.retain(|v|source_roots(&v["originalSourceEvidence"]).is_disjoint(removed));for v in conditions{if !source_roots(v).is_disjoint(removed){v["qualifiedCanonicalReading"]=Value::Null;v["lastActualStatus"]=Value::Null;}}}
    if let Some(roots)=r["sourceRoots"].as_array_mut(){roots.retain(|v|v.as_str().is_some_and(|id|!removed.contains(id)));}
-   if !source_roots(&r["actualObservedReusableProcedure"]).is_disjoint(removed){r["actualObservedReusableProcedure"]=Value::Null;}r.as_object_mut().map(|m|m.remove("lastReassessment"));r["reassessmentRequiredAfterWithdrawal"]=json!(true);
+   if !source_roots(&r["actualObservedReusableProcedure"]).is_disjoint(removed){r["actualObservedReusableProcedure"]=Value::Null;}if let Some(current)=r["actualCurrentConditionDependencySourceRoots"].as_array_mut(){current.retain(|v|v.as_str().is_some_and(|id|!removed.contains(id)));}if let Some(pending)=r["actualPendingConditionReassessments"].as_object_mut(){pending.retain(|_,v|source_roots(v).is_disjoint(removed));}r.as_object_mut().map(|m|m.remove("lastReassessment"));r["reassessmentRequiredAfterWithdrawal"]=json!(true);
   }
   if let Ok(r)=seal(r){if valid(&r){out.push(r);}}
  }

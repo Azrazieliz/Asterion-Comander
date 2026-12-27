@@ -13,6 +13,7 @@ fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_byt
 #[derive(Clone,Serialize,Deserialize)]
 pub(super) struct Mechanism{
  pub rule:semantic::Rule,
+ #[serde(default,skip_serializing_if="Vec::is_empty")]pub observed_interfaces:Vec<Value>,
  pub witnesses:BTreeSet<String>,
  pub roots:BTreeSet<String>,
  pub content:BTreeSet<String>,
@@ -29,13 +30,48 @@ fn rename(rule:&semantic::Rule,side:&str)->R<semantic::Rule>{
  let mut result=rule.clone();result.conclusion=semantic::substitute_atom(&rule.conclusion,&bindings)?;result.premises=rule.premises.iter().map(|a|semantic::substitute_atom(a,&bindings)).collect::<R<Vec<_>>>()?;Ok(result)
 }
 fn next_permutation(p:&mut[usize])->bool{let Some(i)=(0..p.len().saturating_sub(1)).rev().find(|&i|p[i]<p[i+1])else{return false;};let j=(i+1..p.len()).rev().find(|&j|p[i]<p[j]).unwrap();p.swap(i,j);p[i+1..].reverse();true}
-fn resolved(outer:&Mechanism,producer:&Mechanism,index:usize,permutation:&[usize])->R<Option<Mechanism>>{
+fn explicit_leaves(args:&[Value])->(Vec<Value>,Vec<String>){
+ fn visit(v:&Value,path:String,values:&mut Vec<Value>,paths:&mut Vec<String>){
+  if semantic::variable(v).is_none(){match v{
+   Value::Array(a)if !a.is_empty()=>{for(i,x)in a.iter().enumerate(){visit(x,format!("{path}/{i}"),values,paths);}return;},
+   Value::Object(o)if !o.is_empty()=>{for(k,x)in o{visit(x,format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),values,paths);}return;},_=>{}
+  }}values.push(v.clone());paths.push(path);
+ }
+ let mut values=vec![];let mut paths=vec![];for(i,a)in args.iter().enumerate(){visit(a,format!("/{i}"),&mut values,&mut paths);}(values,paths)
+}
+fn interface(a:&semantic::Atom,b:&semantic::Atom,mode:u8)->Option<(Vec<Value>,Vec<Value>,Vec<String>,Vec<String>)>{
+ if a.negative!=b.negative{return None;}
+ let (l,lp,r,rp)=if mode==0{(a.arguments.clone(),(0..a.arguments.len()).map(|i|format!("/{i}")).collect(),b.arguments.clone(),(0..b.arguments.len()).map(|i|format!("/{i}")).collect())}
+ else if mode==1{let(l,lp)=explicit_leaves(&a.arguments);let(r,rp)=explicit_leaves(&b.arguments);if lp.iter().chain(&rp).all(|p|p.bytes().filter(|x|*x==b'/').count()==1){return None;}(l,lp,r,rp)}
+ else{return None;};
+ (l.len()==r.len()).then_some((l,r,lp,rp))
+}
+fn observed_interface_roles(m:&Mechanism,a:&semantic::Atom,mode:u8,extent:usize)->Vec<BTreeSet<String>>{
+ let mut types=vec![BTreeSet::new();extent];for profile in &m.observed_interfaces{for(i,row)in super::observed_interface::observed_roles(profile,a,mode==1,extent).into_iter().enumerate(){types[i].extend(row);}}types
+}
+fn preference(outer:&Mechanism,producer:&Mechanism,a:&semantic::Atom,b:&semantic::Atom,mode:u8,n:usize)->Option<Vec<usize>>{
+ let lhs=observed_interface_roles(outer,a,mode,n);let rhs=observed_interface_roles(producer,b,mode,n);
+ // Maximize independently observed input/output type correspondences
+ // first. Unseen or changed type roles remain open hypotheses and every
+ // other permutation stays in the resumable source-fit search.
+ let compatible=|i:usize,j:usize|!lhs[i].is_empty()&&!rhs[j].is_empty()&&(!lhs[i].is_disjoint(&rhs[j])||lhs[i].contains("integer")&&rhs[j].contains("number")||lhs[i].contains("number")&&rhs[j].contains("integer"));
+ fn augment(i:usize,seen:&mut BTreeSet<usize>,assigned:&mut[Option<usize>],compatible:&impl Fn(usize,usize)->bool)->bool{
+  for j in 0..assigned.len(){if !compatible(i,j)||!seen.insert(j){continue;}if assigned[j].is_none()||augment(assigned[j].unwrap(),seen,assigned,compatible){assigned[j]=Some(i);return true;}}
+  false
+ }
+ let mut assigned=vec![None;n];let mut matched=0;for i in 0..n{if augment(i,&mut BTreeSet::new(),&mut assigned,&compatible){matched+=1;}}
+ if matched==0{return None;}
+ let mut permutation=vec![usize::MAX;n];for(j,i)in assigned.iter().enumerate(){if let Some(i)=i{permutation[*i]=j;}}
+ let mut unassigned=(0..n).filter(|j|assigned[*j].is_none());for i in &mut permutation{if *i==usize::MAX{*i=unassigned.next()?;}}Some(permutation)
+}
+fn resolved(outer:&Mechanism,producer:&Mechanism,index:usize,permutation:&[usize],mode:u8)->R<Option<Mechanism>>{
  if !outer.witnesses.is_disjoint(&producer.witnesses)||!outer.roots.is_disjoint(&producer.roots)||!outer.content.is_disjoint(&producer.content){return Ok(None);}
  let left=rename(&outer.rule,"outer")?;let right=rename(&producer.rule,"producer")?;
- let premise=&left.premises[index];if premise.negative!=right.conclusion.negative||premise.arguments.len()!=right.conclusion.arguments.len(){return Ok(None);}
+ let premise=&left.premises[index];let Some((consumer,producer_values,consumer_paths,producer_paths))=interface(premise,&right.conclusion,mode)else{return Ok(None);};
+ if permutation.len()!=producer_values.len()||permutation.iter().copied().collect::<BTreeSet<_>>()!=(0..producer_values.len()).collect(){return Ok(None);}
  let mut bindings=semantic::Bindings::new();
- let output=json!(permutation.iter().map(|i|right.conclusion.arguments[*i].clone()).collect::<Vec<_>>());
- if !semantic::unify(&json!(premise.arguments),&output,&mut bindings)?{return Ok(None);}
+ let output=json!(permutation.iter().map(|i|producer_values[*i].clone()).collect::<Vec<_>>());
+ if !semantic::unify(&json!(consumer),&output,&mut bindings)?{return Ok(None);}
  // Preserve every contextual constant's original type constraint when
  // ordinary symbolic unification aliases variables through the interface.
  let mut typed:BTreeMap<String,String>=BTreeMap::new();for name in vars(&left).into_iter().chain(vars(&right)){
@@ -74,9 +110,13 @@ fn resolved(outer:&Mechanism,producer:&Mechanism,index:usize,permutation:&[usize
  let bound=rule.premises.iter().flat_map(|a|a.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();
  if rule.conclusion.arguments.iter().flat_map(semantic::variables).any(|n|!bound.contains(&n)&&contextual(&n).is_none()){return Ok(None);}
  if rule.conclusion.validate(false).is_err()||rule.premises.iter().any(|a|a.validate(false).is_err()){return Ok(None);}
- let mut edges=outer.edges.clone();edges.extend(producer.edges.iter().cloned());edges.push(json!({"actualOuterMechanismIdentity":outer.identity(),"actualProducerMechanismIdentity":producer.identity(),"actualResolvedConsumerPremiseIndex":index,"actualProducerRoleAtConsumerPosition":permutation,"actualExactSourcePredicateInterface":premise.predicate==right.conclusion.predicate,"actualIntermediateInterfaceStructureUnified":true,"intermediateWorldFactEstablished":false}));
+ let mut edges=outer.edges.clone();edges.extend(producer.edges.iter().cloned());let mut edge=json!({"actualOuterMechanismIdentity":outer.identity(),"actualProducerMechanismIdentity":producer.identity(),"actualResolvedConsumerPremiseIndex":index,"actualProducerRoleAtConsumerPosition":permutation,"actualExactSourcePredicateInterface":premise.predicate==right.conclusion.predicate,"actualIntermediateInterfaceStructureUnified":true,"intermediateWorldFactEstablished":false});
+ if mode==1{edge["actualIntermediateInterfaceMode"]=json!(1);edge["actualReversibleConsumerStructuralLeafPaths"]=json!(consumer_paths);edge["actualReversibleProducerStructuralLeafPaths"]=json!(producer_paths);}
+ let lhs=observed_interface_roles(outer,&outer.rule.premises[index],mode,consumer.len());let rhs=observed_interface_roles(producer,&producer.rule.conclusion,mode,producer_values.len());
+ if lhs.iter().any(|x|!x.is_empty())&&rhs.iter().any(|x|!x.is_empty()){edge["actualIndependentlyObservedConsumerRoleTypes"]=json!(lhs);edge["actualIndependentlyObservedProducerRoleTypes"]=json!(rhs);edge["actualObservedTypeEvidenceOnlyOrdersHypotheses"]=json!(true);}
+ edges.push(edge);let mut observed_interfaces=outer.observed_interfaces.clone();for profile in &producer.observed_interfaces{if !observed_interfaces.contains(profile){observed_interfaces.push(profile.clone());}}
  let mut support=outer.support.clone();support.extend(producer.support.iter().cloned());let historical_inputs=outer.historical_inputs.union(&producer.historical_inputs).cloned().collect();
- Ok(Some(Mechanism{rule,witnesses,roots,content,support,historical_inputs,edges}))
+ Ok(Some(Mechanism{rule,observed_interfaces,witnesses,roots,content,support,historical_inputs,edges}))
 }
 /// Reconstruct every symbolic resolution from the exact admitted member
 /// rules; the composition's self-description is not its qualification.
@@ -89,8 +129,9 @@ pub(super) fn replay(base:&[Mechanism],receipt:&Value)->R<Mechanism>{
   let producer=pool.get(edge["actualProducerMechanismIdentity"].as_str().ok_or("E_INTEGRITY: source composition producer identity")?).ok_or("E_PROVENANCE: source composition producer member not current")?;
   let index=edge["actualResolvedConsumerPremiseIndex"].as_u64().ok_or("E_INTEGRITY: source composition premise position")? as usize;
   let perm:Vec<usize>=serde_json::from_value(edge["actualProducerRoleAtConsumerPosition"].clone()).map_err(|e|e.to_string())?;
-  if index>=outer.rule.premises.len()||perm.len()!=producer.rule.conclusion.arguments.len()||perm.iter().copied().collect::<BTreeSet<_>>()!=(0..perm.len()).collect(){return Err("E_INTEGRITY: source composition role permutation".into());}
-  let next=resolved(outer,producer,index,&perm)?.ok_or("E_INTEGRITY: source composition no longer resolves")?;
+  let mode=edge["actualIntermediateInterfaceMode"].as_u64().unwrap_or(0) as u8;
+  if index>=outer.rule.premises.len()||interface(&outer.rule.premises[index],&producer.rule.conclusion,mode).is_none_or(|(a,b,_,_)|a.len()!=perm.len()||b.len()!=perm.len())||perm.iter().copied().collect::<BTreeSet<_>>()!=(0..perm.len()).collect(){return Err("E_INTEGRITY: source composition role permutation".into());}
+  let next=resolved(outer,producer,index,&perm,mode)?.ok_or("E_INTEGRITY: source composition no longer resolves")?;
   if next.edges.last()!=Some(edge){return Err("E_INTEGRITY: source composition resolution evidence changed".into());}
   pool.insert(next.identity(),next);
  }
@@ -98,7 +139,7 @@ pub(super) fn replay(base:&[Mechanism],receipt:&Value)->R<Mechanism>{
  if json!(actual)!=*body||actual.witnesses.len()<2{return Err("E_INTEGRITY: source relation composition mechanism changed".into());}Ok(actual.clone())
 }
 #[derive(Clone,Default,Serialize,Deserialize)]
-struct Cursor{basis:String,outer:usize,producer:usize,premise:usize,permutation:Option<Vec<usize>>,generated:Vec<Mechanism>,complete:bool}
+struct Cursor{basis:String,outer:usize,producer:usize,premise:usize,permutation:Option<Vec<usize>>,#[serde(default)]interface_mode:u8,#[serde(default)]preferred_done:bool,generated:Vec<Mechanism>,complete:bool}
 pub(super) struct Batch{pub candidates:Vec<Mechanism>,pub cursor:Value,pub complete:bool,pub used:u64,pub blocker:Value}
 /// Expand a resumable portfolio of acyclic source-independent compositions.
 /// Each slice is bounded by the actual work and resident transport grant;
@@ -112,18 +153,20 @@ pub(super) fn expand(base:&[Mechanism],prior:&Value,grant:u64,memory:u64,cancel:
  while !state.complete&&used<grant{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native relation mechanism composition".into());}
   if state.outer>=base.len()+state.generated.len(){state.complete=true;break;}
-  if state.producer>=base.len(){state.outer+=1;state.producer=0;state.premise=0;state.permutation=None;continue;}
+  if state.producer>=base.len(){state.outer+=1;state.producer=0;state.premise=0;state.permutation=None;state.interface_mode=0;state.preferred_done=false;continue;}
   let outer=if state.outer<base.len(){&base[state.outer]}else{&state.generated[state.outer-base.len()]};let producer=&base[state.producer];
-  if state.premise>=outer.rule.premises.len()||!outer.witnesses.is_disjoint(&producer.witnesses)||!outer.roots.is_disjoint(&producer.roots)||!outer.content.is_disjoint(&producer.content){state.producer+=1;state.premise=0;state.permutation=None;used+=1;continue;}
-  let premise=&outer.rule.premises[state.premise];if premise.negative!=producer.rule.conclusion.negative||premise.arguments.len()!=producer.rule.conclusion.arguments.len(){state.premise+=1;state.permutation=None;used+=1;continue;}
-  let mut permutation=state.permutation.clone().unwrap_or_else(||(0..premise.arguments.len()).collect());
-  let candidate=resolved(outer,producer,state.premise,&permutation)?;used+=1;
+  if state.premise>=outer.rule.premises.len()||!outer.witnesses.is_disjoint(&producer.witnesses)||!outer.roots.is_disjoint(&producer.roots)||!outer.content.is_disjoint(&producer.content){state.producer+=1;state.premise=0;state.permutation=None;state.interface_mode=0;state.preferred_done=false;used+=1;continue;}
+  let premise=&outer.rule.premises[state.premise];let mode=state.interface_mode;
+  let Some((consumer,_,_,_))=interface(premise,&producer.rule.conclusion,mode)else{if mode==0{state.interface_mode=1;}else{state.premise+=1;state.interface_mode=0;}state.permutation=None;state.preferred_done=false;used+=1;continue;};
+  let preferred=preference(outer,producer,premise,&producer.rule.conclusion,mode,consumer.len());
+  let preferential=!state.preferred_done&&preferred.is_some();let mut permutation=if preferential{preferred.clone().unwrap()}else{state.permutation.clone().unwrap_or_else(||(0..consumer.len()).collect())};
+  let candidate=if !preferential&&preferred.as_ref()==Some(&permutation){None}else{resolved(outer,producer,state.premise,&permutation,mode)?};used+=1;
   if let Some(candidate)=candidate{let id=candidate.identity();if !seen.contains(&id){
    let size=crate::cognition::engineering::resident_bytes(&json!(state))?.saturating_add(crate::cognition::engineering::resident_bytes(&json!(candidate))?).saturating_mul(4);
    if size>memory{blocker=json!({"kind":"memory","actualMinimumCompositionPortfolioBytes":size});break;}
    seen.insert(id);state.generated.push(candidate);
   }}
-  if next_permutation(&mut permutation){state.permutation=Some(permutation);}else{state.permutation=None;state.premise+=1;}
+  if preferential{state.preferred_done=true;}else if next_permutation(&mut permutation){state.permutation=Some(permutation);state.preferred_done=true;}else{state.permutation=None;state.preferred_done=false;if mode==0{state.interface_mode=1;}else{state.interface_mode=0;state.premise+=1;}}
   // Give the normal owned fit evaluator an opportunity before exploring
   // a large portfolio of unrelated or equivalent source compositions.
   if state.generated.len()>start{break;}
