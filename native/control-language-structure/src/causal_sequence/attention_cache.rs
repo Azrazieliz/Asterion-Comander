@@ -6,7 +6,7 @@ use super::*;
 use sha2::{Digest,Sha256};
 use std::{collections::VecDeque,io::{Read,Write}};
 #[derive(Clone,Serialize,Deserialize)]pub(super) struct CacheBlob{pub positions:usize,width:usize,heads:usize,encoding:String,payload:String,sha256:String}
-pub(super) struct Cache{keys:VecDeque<Vec<f32>>,values:VecDeque<Vec<f32>>,positions:usize}
+#[derive(Clone)]pub(super) struct Cache{keys:VecDeque<Vec<f32>>,values:VecDeque<Vec<f32>>,positions:usize}
 impl Cache{
  pub(super) fn new()->Self{Self{keys:VecDeque::new(),values:VecDeque::new(),positions:0}}
  pub(super) fn len(&self)->usize{self.positions}

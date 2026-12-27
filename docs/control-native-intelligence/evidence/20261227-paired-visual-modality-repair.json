@@ -1,0 +1,56 @@
+{
+  "schema": "asterion.control.paired-original-visual-modality-repair-evidence/1",
+  "originalIndependentAssessment": "docs/control-native-intelligence/evidence/20261227-independent-complex-visual-understanding.json",
+  "qualifiedNativeHost": {
+    "sourceRevision": "1d9b1f9b76d39a6eaf57609c0281d8cd5b9f891b",
+    "sourceTree": "078a6d4b660205682fa227a154cf16ffb6c1dd6c",
+    "binarySha256": "bae4b9d1608830ea5dd6e31114be905aa0b5f2c69484b5fca6d77835e3250882",
+    "nativeInputSha256": "9d7f3d81107ad7f619409e3531f1ed733e882616e01f2cb29dfc13c6d0df5e47",
+    "nativeInputCount": 1358,
+    "identityMismatches": 0,
+    "buildLogSha256": "7bb6acff3f18f586cff88903af29bb502809592d408fbb20972b5b459e9b9dc6",
+    "identityReceiptSha256": "4471cc940604c91a38b066567498c29b58d467df114a49cabb94ed503fa721ae",
+    "hostOnly": true,
+    "androidQualified": false
+  },
+  "exactSameOriginalRequestSha256": "0841c090b018707c65796d92feea811ba66913e8a2e9a1abd3bb5f000dd97f4a",
+  "exactSameIndependentOracleSha256": "a25525cd3ea7b1a5f542b1a1395243b19ec844cc1d6013c03af7f289679f7adc",
+  "actualReceiptSha256": "c5719114d3f6f45f32632b8962f97591cceef080ff7b53c591a43a46303fd196",
+  "previousTerminalSeconds": 13.021,
+  "actualTerminalSeconds": 1.37,
+  "actualNativePhaseTiming": {
+    "actualNativeRequestWallMs": 973.5772069999999,
+    "actualPhaseWallTimings": [
+      {
+        "elapsedMs": 367.45018600000003,
+        "originalPhase": "evidence-acquire"
+      }
+    ],
+    "actualTerminalObserverWallMs": 31.847898999999998,
+    "previousComputationalWorkReplayed": 0,
+    "revision": 1,
+    "terminalTurnObserversExecuted": true,
+    "transitions": 1,
+    "workThisGrant": 2,
+    "workTotal": 2,
+    "zeroProgress": false
+  },
+  "actualMeasuredRegionCount": 41,
+  "actualConnectorCount": 49,
+  "originalDirectedEdges": 49,
+  "actualQualifiedDirectedEdges": 45,
+  "actualCorrectDirectedEdges": 45,
+  "actualIncorrectDirectedEdges": 0,
+  "actualUnresolvedDirectedEdges": 4,
+  "actualSourceDirectionEvidenceBases": {
+    "independent-measured-source-terminal-geometry": 45
+  },
+  "actualDirectedRecall": 0.9183673469387755,
+  "actualDirectedPrecision": 1.0,
+  "requestedMultiStepPathsCorrect": 1,
+  "requestedMultiStepPathsTotal": 2,
+  "actualSourceTruthOrCausationEstablished": false,
+  "actualPixelRenderingEstablished": false,
+  "actualProducerSemanticMetadataUsed": false,
+  "result": "Paired repair qualification: correct modality dispatch and real measured vector geometry. All 45 independently resolved directed source connections match the original graph; four remain unresolved. One requested path is correct; the other is unresolved due missing source connection. This is not a new held-out generalization assessment, general visual perception, or full objective fulfillment. Original diagram source remains private; no original artifact text copied here."
+}

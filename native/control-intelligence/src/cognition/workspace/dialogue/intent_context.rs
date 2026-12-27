@@ -59,11 +59,11 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   ingest(&mut out,old,"task",src,id,text,conditions,&r["originalSourceObligationContract"],roots(r),json!({"originalSourceLanguage":r["sourceLanguage"],"taskKind":r["taskKind"],"taskState":r["originalTaskState"],"taskReceiptIdentity":r["originalTaskReceiptIdentity"],"lastNativeTaskReassessment":r["lastReassessment"]}))?;
  }
  for r in s.discourse["sourceGoalAgenda"].as_array().into_iter().flatten(){
-  let(Some(src),Some(id))=(r["goalSource"].as_str(),r["agendaIdentitySource"].as_str())else{continue;};let text=r["goalComponents"].as_array().into_iter().flatten().filter_map(|v|v["text"].as_str()).collect::<Vec<_>>().join(" + ");
+  let(Some(src),Some(id))=(r["goalSource"].as_str(),r["agendaIdentity"].as_str().or(r["agendaIdentitySource"].as_str()))else{continue;};let text=r["goalComponents"].as_array().into_iter().flatten().filter_map(|v|v["text"].as_str()).collect::<Vec<_>>().join(" + ");
   let mut c=vec![];for a in r["goals"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"desired-goal-condition",json!({"goalSource":src,"originalGoalComponents":r["goalComponents"]}));}
   for route in r["alternatives"].as_array().into_iter().flatten().filter(|v|v["sourceProofGraph"]["independentProofVerified"]==true){for a in route["unobservedPrerequisites"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"provisional-route-prerequisite",json!({"goalSource":src,"sourceRoots":route["sourceRoots"],"conditionalRoute":true}));}}
   let contract=json!({"sourceComponentContracts":r["goalComponents"].as_array().into_iter().flatten().map(|v|&v["originalStructuralEvidence"]["sourceObligationContract"]).collect::<Vec<_>>(),"coverageNotFulfillment":true});
-  ingest(&mut out,old,"goal",src,id,&text,c,&contract,roots(r),json!({"originalSourceLanguage":r["originalLanguage"],"goalState":r["state"],"agendaIdentitySource":id,"lastObservedGoalProgress":r["observedGoalProgress"]}))?;
+  ingest(&mut out,old,"goal",src,id,&text,c,&contract,roots(r),json!({"originalSourceLanguage":r["originalLanguage"],"goalState":r["state"],"agendaIdentitySource":r["agendaIdentitySource"],"agendaIdentity":id,"lastObservedGoalProgress":r["observedGoalProgress"]}))?;
  }
  for r in s.discourse["sourceDialoguePurposes"].as_array().into_iter().flatten(){
   let(Some(src),Some(id),Some(text))=(r["originalSource"].as_str(),r["queryIdentity"].as_str(),r["originalText"].as_str())else{continue;};

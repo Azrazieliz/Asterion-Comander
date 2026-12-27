@@ -7,10 +7,12 @@ use super::*;
 #[path="visual_artifact_region_topology.rs"]mod visual_artifact_region_topology;
 #[path="visual_artifact_semantic_composition.rs"]mod visual_artifact_semantic_composition;
 #[path="visual_artifact_direction_geometry.rs"]mod visual_artifact_direction_geometry;
+#[path="visual_artifact_endpoint_assignment.rs"]mod visual_artifact_endpoint_assignment;
 #[path="visual_publication_semantic_review.rs"]mod visual_publication_semantic_review;
 use visual_publication_semantic_review::{SemanticPage,SemanticText,SemanticMark,SemanticAxisLine};
 #[path="visual_interface_semantic_review.rs"]mod visual_interface_semantic_review;
 use visual_interface_semantic_review::{UiLabel,UiStructure};
+pub(super) fn scene_composition_observations(s:&Interaction,c:&AtomicBool)->Result<Vec<Value>,String>{let mut out=vec![];for(root,facts)in s.evidence.original_image_facts().take(4){if let Some(row)=visual_artifact_region_topology::scene_composition_observation(root,facts,s.time,c)?{out.push(row);}}Ok(out)}
 pub(super) fn competence_hint(s:&Interaction,copy:&str,objective:&str)->Value{visual_competence::hint(s,copy,objective)}
 pub(super) fn competence_roots(s:&Interaction)->impl Iterator<Item=&str>{visual_competence::roots(s)}
 pub(super) fn competence_retract(s:&mut Interaction,removed:&BTreeSet<String>){visual_competence::retract(s,removed)}

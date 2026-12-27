@@ -8,6 +8,7 @@ use crate::cognition::{goal_workflow_adapter,hybrid_workflow,next_discovery_supe
 type R<T>=Result<T,String>;
 #[path="principle_inference_dialogue.rs"] mod principle_inference_dialogue;
 #[path="principle_proof_plans.rs"] mod principle_proof_plans;
+#[path="adaptive_concept_repair.rs"] mod adaptive_concept_repair;
 const KEY:&str="pendingAutonomousSourceGoal";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn cue(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),
@@ -84,6 +85,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
  let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations)?;
  let composed_proofs=principle_proof_plans::evaluate(s,&principle_checks,&observations,c)?;
+ let adaptive_repairs=adaptive_concept_repair::evaluate(s,&principle_checks,&observations,c)?;
  let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills);
  let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":scopes,
     "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks});
@@ -103,6 +105,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let strong=source_relevant(goal);
  let directive=analysis.is_some_and(original_directive)||root!=s.source;
  let semantic=semantic_pure_candidate(goal);
+ if goal["body"]["status"]!="review-source-derived-workflow"&&adaptive_concept_repair::answer(s,objective,root,analysis,&adaptive_repairs)?{return Ok(true);}
  if goal["body"]["status"]!="review-source-derived-workflow"&&principle_proof_plans::answer(s,objective,root,analysis,&composed_proofs)?{return Ok(true);}
  if goal["body"]["status"]!="review-source-derived-workflow"&&principle_inference_dialogue::answer(s,objective,root,analysis,&principle_checks,&observations)?{return Ok(true);}
  if !directive&&!strong&&!semantic{return Ok(false);}
@@ -143,7 +146,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
    s.meaning=json!({"act":"source-grounded-native-goal","composition":"ordinary-original-source-pure-goal/1","utteranceSource":s.source,"operandSources":operands});
    let profile=goal_learning_profile::candidate(s,goal,objective,root,&observations)?;
    s.answers=json!({"status":"source-grounded-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,"actualGoalDraftDigest":goal["digest"],
-     "actualOriginalObjective":objective,"actualExactSemanticIntentConfirmation":reviewed,"originalFreshInputWitnesses":literal_witnesses,"valueFreeGoalProfileCandidate":profile,"sourcePrinciplePlanningChecks":principle_checks,"sourceComposedPrincipleProofPlans":composed_proofs,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"externalEffectsAuthorized":false});
+     "actualOriginalObjective":objective,"actualExactSemanticIntentConfirmation":reviewed,"originalFreshInputWitnesses":literal_witnesses,"valueFreeGoalProfileCandidate":profile,"sourcePrinciplePlanningChecks":principle_checks,"sourceComposedPrincipleProofPlans":composed_proofs,"sourceAdaptiveConceptRepairs":adaptive_repairs,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"externalEffectsAuthorized":false});
    clear(s);s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;return Ok(true);
   }
  }
@@ -174,7 +177,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let text=if same{format!("The original goal still needs {title}. No newly selected source or capability changed the plan, so I have not repeated its execution.")}else{format!("For the original objective, the next useful step is: {title}. I derived this from the currently available source and capability requirements. If you add the missing original evidence, say “continue the objective”; I will replan without reusing old values or permissions.")};
  s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
  s.answers=json!({"status":"ordinary-original-source-goal-discovery","actualNativeGoalPlan":discovery,
-  "candidateNextDiscovery":next,"sourcePrinciplePlanningChecks":principle_checks,"sourceComposedPrincipleProofPlans":composed_proofs,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
+  "candidateNextDiscovery":next,"sourcePrinciplePlanningChecks":principle_checks,"sourceComposedPrincipleProofPlans":composed_proofs,"sourceAdaptiveConceptRepairs":adaptive_repairs,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  Ok(true)
 }

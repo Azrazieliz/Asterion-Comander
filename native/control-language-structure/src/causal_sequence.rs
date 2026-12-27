@@ -7,6 +7,7 @@ use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::AtomicBool};
 use crate::{Result,hash,cancelled};
 mod assessment;
+mod candidate_decoding;
 mod attention_cache;
 mod training_attention;
 mod numerics;
@@ -188,6 +189,7 @@ pub fn execute(q:&Value,c:&AtomicBool)->Result<Value>{
  }
  if op.ends_with(".pack"){let quantize=q["quantizeInt8"].as_bool().unwrap_or(true);let (data,sha)=pack_response(&m,quantize,memory,c)?;return Ok(json!({"checkpointPacked":data,"checkpointSha256":sha,"checkpointFormat":if quantize||m.quantized.is_some(){"ASTSEQ01-int8-block64"}else{"ASTSEQ01-f32"},"inferenceOnly":quantize||m.quantized.is_some(),"parameterCount":m.parameter_count(),"quantizationRequiresIndependentAssessment":quantize||m.quantized.is_some(),"candidateActivated":false}));}
  if op.ends_with(".assess"){return assessment::run(q,&m,work,memory,c);}
+ if op.ends_with(".generate_candidates"){return candidate_decoding::run(q,&m,work,memory,c);}
 
  if op.ends_with(".generate"){
   let text=q["prompt"].as_str().ok_or("E_INPUT: original prompt")?;if text.len()as u64>memory/16{return Err("E_RESOURCE: prompt exceeds memory grant".into());}let limit=q["maxNewTokens"].as_u64().unwrap_or(32).min(4096);take_work(&mut work,(text.len()as u64)*(m.merges.len()as u64+1))?;let sha=q["checkpointSha256"].as_str().ok_or("E_INPUT: exact generation checkpoint fingerprint")?.to_owned();let mut state=m.initial();let mut cache=attention_cache::Cache::new();let mut previous_tokens=0u64;let mut resumed=false;

@@ -6,6 +6,7 @@
 //! are deliberately not admitted through this ordinary conversation path.
 use super::*;
 mod response_plan;
+mod subgoal_synthesis;
 mod coordination;
 const SCHEMA:&str="asterion.control.conversational-sequence/1";
 #[derive(Clone,Serialize,Deserialize)]
@@ -114,7 +115,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  }
  if c.meaning.is_null(){let _=turn_synthesis::conceptual(&mut c,grant,cancel)?;}
  if c.meaning.is_null(){let _=social_act::recover(&mut c,memory,cancel)?;}
- let _=defer_computational_goal(&mut c,span);
+ if !goal_deliberation::adopt_semantic_goal(&mut c)?{let _=defer_computational_goal(&mut c,span);}
  if !allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"done"|"blocked"){return Ok(None);}
  // Child admissions are exact span readings; every durable assertion uses
  // the original owner's utterance identity, so deleting that utterance

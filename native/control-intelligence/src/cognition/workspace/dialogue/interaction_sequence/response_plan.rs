@@ -106,6 +106,11 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   if let Some((note,rechecked))=changed_since_answer(s,row,&rows[i+1..],&arm_language,grant,cancel,&mut reassess_budget)?{text=note;evidence["subsequentCorrectionRevalidation"]=rechecked;}
   units.push(Utterance{indices:vec![i],text,evidence,category,language:arm_language});i+=1;
  }
+ // The independent child receipts are not the complete mixed-intent
+ // response. Where native goals exist, independently verify a whole-turn
+ // conditional route and actual current dependencies before synthesis.
+ let mut semantic_subgoals=Value::Null;let old_language=std::mem::replace(&mut s.language,lang.clone());let synthesis=super::subgoal_synthesis::compose(s,rows,grant,cancel);s.language=old_language;
+ if let Some((text,whole,indices))=synthesis?{if !text.is_empty(){units.push(Utterance{indices,text,evidence:json!({"actualSemanticSubgoalPlanDigest":digest("control.whole-turn-semantic-subgoals",&whole)?,"additionalJointInferenceVerifiedSeparately":true}),category:"whole-turn-subgoal-synthesis",language:lang.clone()});}semantic_subgoals=whole;}
  // Only grammar-complete independently replayed clauses are connected
  // into one paragraph. Original explanations, corrections and ambiguity
  // retain their own paragraph and semantic boundary.
@@ -128,5 +133,5 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   plan.push(json!({"originalClauseIndices":u.indices,"communicativeFunction":u.category,"actualText":u.text,"surfaceLanguage":u.language,"sourceEvidence":u.evidence,"paragraphIndex":paragraph,"semanticJoining":false}));previous=Some((u.category,u.language));
  }
  let homogeneous=if languages.len()==1{languages.iter().next().cloned()}else{None};
- Ok((output.clone(),json!({"schema":"asterion.control.independent-dialogue-turn-realization/1","originalClauseCoverage":rows.len(),"discourseUnits":plan,"allOriginalAnswerReceiptsRetained":true,"independentQuestionScopesPreserved":true,"speechPresentation":{"schema":"asterion.control.exact-native-discourse-speech-presentation/1","finalAnswerSha256":asterion_store::persistence::hash(output.as_bytes()),"exactSpeechUnits":speech,"homogeneousLanguage":homogeneous,"mixedLanguage":languages.len()>1,"sharedConversationIdentityPreserved":true,"playbackAuthorized":false},"externalEffectsAuthorized":false})))
+ Ok((output.clone(),json!({"schema":"asterion.control.independent-dialogue-turn-realization/1","originalClauseCoverage":rows.len(),"discourseUnits":plan,"actualWholeTurnSemanticSubgoalPlan":semantic_subgoals,"allOriginalAnswerReceiptsRetained":true,"independentQuestionScopesPreserved":true,"speechPresentation":{"schema":"asterion.control.exact-native-discourse-speech-presentation/1","finalAnswerSha256":asterion_store::persistence::hash(output.as_bytes()),"exactSpeechUnits":speech,"homogeneousLanguage":homogeneous,"mixedLanguage":languages.len()>1,"sharedConversationIdentityPreserved":true,"playbackAuthorized":false},"externalEffectsAuthorized":false})))
 }

@@ -7,6 +7,7 @@ const SELECT:&str="pendingSourceGoalSelection";
 const MAX:usize=8;
 const VERSION:&str="asterion.control.source-goal-agenda/1";
 fn normalized(text:&str)->String{text.split_whitespace().map(|w|w.trim_matches(|c:char|!c.is_alphanumeric()).to_lowercase()).filter(|v|!v.is_empty()).collect::<Vec<_>>().join(" ")}
+fn identity(r:&Value)->&Value{r.get("agendaIdentity").filter(|v|v.is_string()).unwrap_or(&r["agendaIdentitySource"])}
 fn registered(v:&Value)->bool{v.as_str().is_some_and(registered_utterance)}
 fn goal_atoms(v:&Value)->Option<Vec<Atom>>{let atoms=decode::<Vec<Atom>>(v,"retained goal atoms").ok()?;(!atoms.is_empty()&&atoms.len()<=12&&atoms.iter().all(|a|a.validate(true).is_ok())).then_some(atoms)}
 fn component(source:&str,text:&str,atoms:&[Atom],evidence:Value,span:Value)->Value{json!({"source":source,"text":text,"atoms":atoms,"originalStructuralEvidence":evidence,"originalSourceByteSpan":span})}
@@ -47,14 +48,14 @@ fn graph(rows:&[Value])->Value{
   let(Some(a),Some(b))=(goal_atoms(&rows[i]["goals"]),goal_atoms(&rows[j]["goals"]))else{continue;};
   let aa=a.iter().map(Atom::key).collect::<BTreeSet<_>>();let bb=b.iter().map(Atom::key).collect::<BTreeSet<_>>();
   let common=aa.intersection(&bb).cloned().collect::<Vec<_>>();
-  if !common.is_empty(){relations.push(json!({"from":rows[i]["agendaIdentitySource"],"to":rows[j]["agendaIdentitySource"],"kind":"shared-goal-condition","conditionKeys":common}));}
+  if !common.is_empty(){relations.push(json!({"from":identity(&rows[i]),"to":identity(&rows[j]),"kind":"shared-goal-condition","conditionKeys":common}));}
   for (from,to,keys) in [(i,j,&aa),(j,i,&bb)]{
    let prerequisites=rows[to]["alternatives"].as_array().into_iter().flatten().filter(|v|v["sourceProofGraph"]["independentProofVerified"]==true).flat_map(|v|goal_atoms(&v["unobservedPrerequisites"]).unwrap_or_default()).map(|a|a.key()).collect::<BTreeSet<_>>();
    let linked=keys.intersection(&prerequisites).cloned().collect::<Vec<_>>();
-   if !linked.is_empty(){relations.push(json!({"from":rows[from]["agendaIdentitySource"],"to":rows[to]["agendaIdentitySource"],"kind":"target-matches-prior-verified-route-prerequisite","conditionKeys":linked,"routeRevision":rows[to]["knowledgeRevision"],"actualActionDependencyEstablished":false}));}
+   if !linked.is_empty(){relations.push(json!({"from":identity(&rows[from]),"to":identity(&rows[to]),"kind":"target-matches-prior-verified-route-prerequisite","conditionKeys":linked,"routeRevision":rows[to]["knowledgeRevision"],"actualActionDependencyEstablished":false}));}
   }
  }}
- json!({"schema":VERSION,"goals":rows.iter().map(|r|&r["agendaIdentitySource"]).collect::<Vec<_>>(),"relations":relations,"worldFactsAsserted":false,"externalEffectsAuthorized":false})
+ json!({"schema":VERSION,"goals":rows.iter().map(identity).collect::<Vec<_>>(),"relations":relations,"worldFactsAsserted":false,"externalEffectsAuthorized":false})
 }
 fn write(s:&mut Interaction,rows:&[Value]){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse["sourceGoalAgendaGraph"]=graph(rows);s.discourse[CATALOG]=json!(rows);}
 fn label(r:&Value)->String{r["goalComponents"].as_array().into_iter().flatten().filter_map(|c|c["text"].as_str()).collect::<Vec<_>>().join(" + ")}
@@ -63,20 +64,19 @@ fn meaning(goals:&[Atom],components:Vec<Value>,source:Value,identity:Value,revis
 }
 pub(super) fn new_meaning(s:&Interaction,goals:Vec<Atom>,evidence:Value)->Result<Value,String>{
  let text=s.text.trim();let start=s.text.find(text).unwrap_or(0);
- let parts=vec![component(&s.source,text,&goals,evidence,json!([start,start+text.len()]))];
- let goals=collect_atoms(&parts).ok_or("E_GOAL_AGENDA: unsupported goal composition")?;
- Ok(meaning(&goals,parts,json!(s.source),json!(s.source),"new-objective",Value::Null))
+ let span=json!([s.source_text_origin_offset.saturating_add(start as u64),s.source_text_origin_offset.saturating_add((start+text.len())as u64)]);let parts=vec![component(&s.source,text,&goals,evidence,span.clone())];
+ let goals=collect_atoms(&parts).ok_or("E_GOAL_AGENDA: unsupported goal composition")?;let mut result=meaning(&goals,parts,json!(s.source),json!(s.source),"new-objective",Value::Null);result["agendaIdentity"]=json!(digest("control.source-goal-component-identity",&json!([s.source,span,goals]))?);Ok(result)
 }
 fn replay(r:&Value)->Option<Value>{
  let components=r["goalComponents"].as_array()?.clone();let goals=collect_atoms(&components)?;
- Some(meaning(&goals,components,r["goalSource"].clone(),r["agendaIdentitySource"].clone(),"reconsider-existing-objective",r["goalSource"].clone()))
+ let mut result=meaning(&goals,components,r["goalSource"].clone(),r["agendaIdentitySource"].clone(),"reconsider-existing-objective",r["goalSource"].clone());result["agendaIdentity"]=identity(r).clone();Some(result)
 }
 fn selected(s:&Interaction,rows:&[Value])->Option<Value>{
  let active=&s.discourse[FIELD];
- rows.iter().find(|r|r["agendaIdentitySource"]==active["agendaIdentitySource"]||r["goalSource"]==active["goalSource"]).cloned().or_else(||(rows.len()==1).then(||rows[0].clone()))
+ rows.iter().find(|r|identity(r)==identity(active)).cloned().or_else(||(rows.len()==1).then(||rows[0].clone()))
 }
 fn offer(s:&mut Interaction,rows:&[Value],operation:&str,followup:Option<Value>)->Value{
- s.discourse[SELECT]=json!({"source":s.source,"identities":rows.iter().map(|r|&r["agendaIdentitySource"]).collect::<Vec<_>>(),"operation":operation,"newComponent":followup});
+ s.discourse[SELECT]=json!({"source":s.source,"identities":rows.iter().map(identity).collect::<Vec<_>>(),"operation":operation,"newComponent":followup});
  s.responses.push(json!({"text":format!("Which objective do you mean?\n{}",rows.iter().enumerate().map(|(i,r)|format!("{}. {}",i+1,label(r))).collect::<Vec<_>>().join("\n")),"state":"clarification"}));
  reject(s,"source-goal-selection",json!({"options":rows.iter().map(label).collect::<Vec<_>>(),"goalSelectionNotAssumed":true}));Value::Null
 }
@@ -87,7 +87,7 @@ fn amend(r:&Value,new:Value,operation:&str)->Option<Value>{
  // Explicit contrary obligations are not silently resolved by the latest
  // one. The goal can only be revised by an explicit replacement request.
  if goals.iter().any(|a|goals.iter().any(|b|*b==a.opposite())){return None;}
- Some(meaning(&goals,parts,source,r["agendaIdentitySource"].clone(),operation,r["goalSource"].clone()))
+ let mut result=meaning(&goals,parts,source,r["agendaIdentitySource"].clone(),operation,r["goalSource"].clone());result["agendaIdentity"]=identity(r).clone();Some(result)
 }
 fn amendment(s:&mut Interaction,r:&Value,new:Value,op:&str)->Value{
  if let Some(m)=amend(r,new,op){return m;}
@@ -119,7 +119,7 @@ pub(super) fn select(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let rows=entries(s);if rows.is_empty(){return Ok(None);}
  let raw=s.text.trim().to_owned();let lower=raw.to_lowercase();let text=normalized(&raw);
  if let Some(pending)=s.discourse.get(SELECT).filter(|p|registered(&p["source"])).cloned(){
-  let options=pending["identities"].as_array().into_iter().flatten().filter_map(|id|rows.iter().find(|r|&r["agendaIdentitySource"]==id).cloned()).collect::<Vec<_>>();
+  let options=pending["identities"].as_array().into_iter().flatten().filter_map(|id|rows.iter().find(|r|identity(r)==id).cloned()).collect::<Vec<_>>();
   let ordinal=text.strip_prefix("option ").unwrap_or(&text).parse::<usize>().ok().and_then(|n|n.checked_sub(1)).or_else(||match text.as_str(){"first"|"the first one"=>Some(0),"second"|"the second one"=>Some(1),"third"|"the third one"=>Some(2),_=>None});
   let chosen=ordinal.and_then(|i|options.get(i)).or_else(||options.iter().find(|r|normalized(&label(r))==text));
   if let Some(r)=chosen{
@@ -158,9 +158,9 @@ pub(super) fn select(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
 }
 /// Retain all independent intents; revisions replace just their own lineage.
 pub(super) fn retain_finished(s:&mut Interaction,record:&mut Value){
- record["agendaSchema"]=json!(VERSION);record["agendaIdentitySource"]=s.meaning["agendaIdentitySource"].clone();record["goalComponents"]=s.meaning["goalComponents"].clone();
+ record["agendaSchema"]=json!(VERSION);record["agendaIdentitySource"]=s.meaning["agendaIdentitySource"].clone();record["agendaIdentity"]=identity(&s.meaning).clone();record["goalComponents"]=s.meaning["goalComponents"].clone();
  if !valid_record(record){return;}
- let mut rows=entries(s);rows.retain(|r|r["agendaIdentitySource"]!=record["agendaIdentitySource"]);rows.insert(0,record.clone());rows.truncate(MAX);write(s,&rows);
+ let mut rows=entries(s);rows.retain(|r|identity(r)!=identity(record));rows.insert(0,record.clone());rows.truncate(MAX);write(s,&rows);
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
  let mut roots=BTreeSet::new();for r in entries(s){roots.extend(source_roots(&r));if let Some(id)=r["agendaIdentitySource"].as_str(){roots.insert(id.to_owned());}}
@@ -176,14 +176,14 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
     if let Some(m)=r.as_object_mut(){for k in ["currentGoalEvidence","alternatives","transitionPlan","independentSymbolicVerification","initialEvidence","sourceRoots","observedGoalProgress"]{m.remove(k);}}
    }
    if r["agendaIdentitySource"].as_str().is_some_and(|id|removed.contains(id)){
-    r["agendaIdentitySource"]=r["goalSource"].clone();
+    r["agendaIdentitySource"]=r["goalSource"].clone();r["agendaIdentity"]=r["goalSource"].clone();
     if let Some(o)=r["originalGoalEvidence"].as_object_mut(){o.remove("priorGoalSource");}
    }
    if valid_record(&r){rows.push(r);}
   }
  }
- let active=s.discourse[FIELD]["agendaIdentitySource"].as_str().or(s.discourse[FIELD]["goalSource"].as_str());
- let focus=rows.iter().find(|r|r["agendaIdentitySource"].as_str()==active).cloned().unwrap_or_default();
+ let active=identity(&s.discourse[FIELD]).as_str().or(s.discourse[FIELD]["goalSource"].as_str());
+ let focus=rows.iter().find(|r|identity(r).as_str()==active).cloned().unwrap_or_default();
  json!({(CATALOG):rows,(FIELD):focus,"sourceGoalAgendaGraph":graph(&rows)})
 }
 fn predicate(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
@@ -250,7 +250,7 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<
   if established==total{response.push_str(" All of its stated conditions are supported by the current record; this is not evidence that I performed an action.");}
   else if modifications.iter().any(|v|matches!(v["currentStatus"].as_str(),Some("refuted"|"inconsistent"))){response.push_str(" Some conditions now have contrary or conflicting evidence. The previous route should be reconsidered.");}
   else if modifications.iter().any(|v|v["kind"]=="prior-route-prerequisite"&&v["currentStatus"]=="supported"){response.push_str(" A previously missing route prerequisite now has support. The route itself still needs fresh deliberation.");}
-  let progress=json!({"schema":"asterion.control.source-goal-progress/1","agendaIdentitySource":r["agendaIdentitySource"],"goalSource":r["goalSource"],"newEvidenceSource":s.source,"knowledgeRevision":s.knowledge.revision,"conditions":fresh,"changedConditions":modifications,"establishedGoalConditions":established,"totalGoalConditions":total,"routeRequiresFreshDeliberation":established!=total,"proofQueryPerformed":true,"externalEffectsAuthorized":false,"actualExecutionPerformed":false,"worldFactsAsserted":false});
+  let progress=json!({"schema":"asterion.control.source-goal-progress/1","agendaIdentitySource":r["agendaIdentitySource"],"agendaIdentity":identity(r),"goalSource":r["goalSource"],"newEvidenceSource":s.source,"knowledgeRevision":s.knowledge.revision,"conditions":fresh,"changedConditions":modifications,"establishedGoalConditions":established,"totalGoalConditions":total,"routeRequiresFreshDeliberation":established!=total,"proofQueryPerformed":true,"externalEffectsAuthorized":false,"actualExecutionPerformed":false,"worldFactsAsserted":false});
   if serde_json::to_vec(&progress).is_ok_and(|v|v.len()<=96<<10){
    let mut amended=r.clone();amended["observedGoalProgress"]=progress.clone();
    amended["sourceRoots"]=json!(source_roots(&amended));
@@ -258,12 +258,12 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<
   }
  }
  if !updates.is_empty(){
-  let active=s.discourse[FIELD]["agendaIdentitySource"].clone();
-  if let Some(r)=rows.iter().find(|r|r["agendaIdentitySource"]==active){s.discourse[FIELD]=r.clone();}
+  let active=identity(&s.discourse[FIELD]).clone();
+  if let Some(r)=rows.iter().find(|r|identity(r)==&active){s.discourse[FIELD]=r.clone();}
   write(s,&rows);s.answers["goalAgendaUpdates"]=json!(updates);
  }
  if remaining<budget{experience(s,"language.reassess-conversational-goals",budget.saturating_sub(remaining),Some(true),Value::Null);}
  Ok(())
 }
 
-pub(super) fn resume_identity(s:&Interaction,identity:&str)->Option<Value>{let r=entries(s).into_iter().find(|r|r["agendaIdentitySource"]==identity)?;replay(&r)}
+pub(super) fn resume_identity(s:&Interaction,identity:&str)->Option<Value>{let r=entries(s).into_iter().find(|r|self::identity(r).as_str()==Some(identity))?;replay(&r)}
