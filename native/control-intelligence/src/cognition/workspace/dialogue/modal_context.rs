@@ -4,6 +4,7 @@
 //! without promoting them to facts or treating ability as authorization.
 use super::*;
 mod predicate_modal;
+mod lexical_clause;
 const FIELD:&str="sourceModalIntentGraph";
 const SCHEMA:&str="asterion.control.source-modal-intent/1";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -54,7 +55,7 @@ fn text(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<String,S
 /// A clearly predicative foreign modal must precede generic foreign class
 /// admission. Full coverage is still required; multi-sentence turns are
 /// delegated to the independent source-clause dispatcher instead.
-fn try_predicative(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{match predicate_modal::begin(s,grant,cancel){Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_SOURCE")=>Ok(false),other=>other}}
+fn try_predicative(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{match lexical_clause::begin(s,grant,cancel){Ok(true)=>return Ok(true),Ok(false)=>{},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_SOURCE")=>{},Err(e)=>return Err(e)}match predicate_modal::begin(s,grant,cancel){Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_SOURCE")=>Ok(false),other=>other}}
 pub(super) fn predicative_foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"fr"|"de")||s.text.char_indices().filter(|(i,ch)|matches!(*ch,'.'|'?'|'!'|'。'|'？')&&s.text[*i+ch.len_utf8()..].chars().next().is_none_or(char::is_whitespace)).count()>1{return Ok(false);}try_predicative(s,grant,cancel)}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||s.text.len()>1024{return Ok(false);}if !matches!(s.language.as_str(),"en"|"auto"){return try_predicative(s,grant,cancel);}
@@ -107,5 +108,5 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<
  if !updates.is_empty(){s.discourse[FIELD]=json!(prior);s.answers["sourceModalContextUpdates"]=json!(updates);}
  Ok(())
 }
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for r in all_rows(s){for v in [&r["originalSource"],&r["lastContentReassessmentSource"],&r["supersededBy"],&r["constraintRevision"]["priorModalSource"],&r["reading"]["actualPriorModalScopeReference"]["source"]]{if let Some(v)=v.as_str().filter(|v|registered_utterance(v)){out.insert(v.into());}}}out}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=lexical_clause::pending_roots(s);for r in all_rows(s){for v in [&r["originalSource"],&r["lastContentReassessmentSource"],&r["supersededBy"],&r["constraintRevision"]["priorModalSource"],&r["reading"]["actualPriorModalScopeReference"]["source"]]{if let Some(v)=v.as_str().filter(|v|registered_utterance(v)){out.insert(v.into());}}}out}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(all_rows(s).into_iter().filter(|r|[&r["originalSource"],&r["constraintRevision"]["priorModalSource"],&r["reading"]["actualPriorModalScopeReference"]["source"]].iter().all(|v|v.as_str().is_none_or(|v|!removed.contains(v)))).map(|mut r|{r["actualContentAssessment"]=Value::Null;r["lastContentReassessmentSource"]=Value::Null;if r["supersededBy"].as_str().is_some_and(|v|removed.contains(v)){r["supersededBy"]=Value::Null;r["revisionWithdrawn"]=json!(true);}seal(r.clone()).unwrap_or(r)}).collect::<Vec<_>>())}

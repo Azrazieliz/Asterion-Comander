@@ -413,3 +413,5 @@ pub mod nary_discourse;
 pub mod orthographic_clause;
 
 pub fn structure_coefficient_count(model:&StructureModel)->usize{model.tagger.coefficient_count()+model.parser.coefficient_count()+model.semantic.as_ref().map(|s|s.lexemes.values().map(Vec::len).sum::<usize>()+s.subwords.values().map(Vec::len).sum::<usize>()).unwrap_or(0)}
+
+pub mod lexical_scope_semantics;

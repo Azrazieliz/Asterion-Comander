@@ -20,21 +20,23 @@ pub struct Constraint {pub relation:String,pub left:Value,pub right:Value}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct PlanStep {pub operator:String,pub action:Value,pub bindings:Bindings,pub sources:Vec<String>,pub before:String,pub after:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Node {facts:Vec<Atom>,parent:Option<usize>,step:Option<PlanStep>,#[serde(default)] milestone:usize}
+struct Node {facts:Vec<Atom>,parent:Option<usize>,step:Option<PlanStep>,#[serde(default)] milestone:usize,#[serde(default)] depth:usize}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct MatchFrame {premise:usize,candidate:usize,bindings:Bindings}
+struct MatchFrame {premise:usize,candidate:usize,bindings:Bindings,#[serde(default,skip_serializing_if="Option::is_none")]remaining:Option<Vec<usize>>,#[serde(default,skip_serializing_if="Option::is_none")]selected:Option<usize>}
+impl MatchFrame{fn start(arity:usize,guided:bool)->Self{Self{premise:0,candidate:0,bindings:Bindings::new(),remaining:guided.then(||(0..arity).collect()),selected:None}}}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Expansion {node:usize,operator:usize,stack:Vec<MatchFrame>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct PlanState {
     schema:String,revision:String,initial:Vec<Atom>,goal:Vec<Atom>,operators:Vec<Operator>,nodes:Vec<Node>,
-    frontier:VecDeque<usize>,visited:BTreeMap<String,usize>,expansion:Option<Expansion>,found:Option<usize>,work:u64,
+    frontier:BTreeSet<usize>,visited:BTreeMap<String,usize>,expansion:Option<Expansion>,found:Option<usize>,work:u64,
     #[serde(default)] parallel_checkpoint:Option<Value>,#[serde(default)] verification:Option<Value>,
     #[serde(default)] milestones:Vec<Vec<Atom>>,#[serde(default)] invariants:Vec<Atom>,
     // Derived only from the actual current problem/state. Neither a saved nor
     // an externally supplied checkpoint can inject these accelerators.
     #[serde(skip)] relevant:Option<BTreeSet<usize>>,
-    #[serde(skip)] match_index:Option<(usize,BTreeMap<String,Vec<usize>>)>,
+    #[serde(skip)] match_index:Option<binding_agenda::MatchIndex>,
+    #[serde(default)] causal_guidance:bool,#[serde(default)] agenda_turn:u64,#[serde(default,skip_serializing_if="BTreeMap::is_empty")] agenda_scores:BTreeMap<usize,causal_agenda::Priority>,#[serde(skip)] agenda:Option<causal_agenda::Agenda>,
 }
 fn canonical(mut facts:Vec<Atom>)->Vec<Atom>{facts.sort_by_key(Atom::key);facts.dedup();facts}
 fn state_key(facts:&[Atom])->Result<String,String>{digest("control.plan.world",&json!(facts))}
@@ -89,18 +91,18 @@ pub fn validate_operator(op:&Operator)->Result<(),String>{
         return Err("E_CONSTRAINT: unsupported exact structural/numeric relation".into());
     }}Ok(())
 }
+fn exact_constraint(c:&Constraint,left:&Value,right:&Value)->Result<bool,String>{
+ Ok(match c.relation.as_str(){"equal"=>left==right,"different"=>left!=right,_=>{
+  let operator=match c.relation.as_str(){"less"=>"lt","less_equal"=>"le","greater"=>"gt","greater_equal"=>"ge",_=>return Err("E_CONSTRAINT: numeric comparison".into())};
+  let stop=AtomicBool::new(false);let mut budget=asterion_store::operative::Budget::new(asterion_store::operative::Limits::default(),&stop);
+  let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"compare","operator":operator,"numeric":"exact-real","args":[{"op":"const","value":left},{"op":"const","value":right}]}});
+  let mut reject=|_:u32,_:&Value,_:u64,_:u64|->asterion_store::Result<(Value,u64)>{Err("E_PERMISSION: pure planning constraint".into())};
+  asterion_store::native_program::execute(&program,&Value::Null,&mut budget,&mut reject).map_err(|e|e.to_string())?.as_bool().ok_or("E_TYPE: exact constraint result")?
+ }})
+}
 fn constraints_hold(op:&Operator,b:&Bindings)->Result<bool,String>{
-    for c in &op.constraints{let left=substitute(&c.left,b)?;let right=substitute(&c.right,b)?;
-        let holds=match c.relation.as_str(){"equal"=>left==right,"different"=>left!=right,_=>{
-            let operator=match c.relation.as_str(){"less"=>"lt","less_equal"=>"le","greater"=>"gt","greater_equal"=>"ge",_=>return Err("E_CONSTRAINT: numeric comparison".into())};
-            // Reuse WP09's represented-real comparison: no lossy u64/f64 bridge.
-            let stop=AtomicBool::new(false);let mut budget=asterion_store::operative::Budget::new(asterion_store::operative::Limits::default(),&stop);
-            let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"compare","operator":operator,"numeric":"exact-real","args":[{"op":"const","value":left},{"op":"const","value":right}]}});
-            let mut reject=|_:u32,_:&Value,_:u64,_:u64|->asterion_store::Result<(Value,u64)>{Err("E_PERMISSION: pure planning constraint".into())};
-            asterion_store::native_program::execute(&program,&Value::Null,&mut budget,&mut reject).map_err(|e|e.to_string())?.as_bool().ok_or("E_TYPE: exact constraint result")?
-
-        }};if !holds{return Ok(false);}
-    }Ok(true)
+ for c in &op.constraints{let left=substitute(&c.left,b)?;let right=substitute(&c.right,b)?;if !variables(&left).is_empty()||!variables(&right).is_empty(){return Err("E_GROUND: unresolved planning constraint".into());}if !exact_constraint(c,&left,&right)?{return Ok(false);}}
+ Ok(true)
 }
 pub fn apply_operator(facts:&[Atom],op:&Operator,b:&Bindings)->Result<Option<(Vec<Atom>,Value)>,String>{
     if !constraints_hold(op,b)?{return Ok(None);}
@@ -133,14 +135,14 @@ impl PlanState{
         let milestone=advance_milestones(&initial,&milestones,0);let root=search_key(&initial,milestone,!milestones.is_empty())?;
         let revision=problem_revision(&initial,&goal,&operators,&milestones,&invariants)?;
         Ok(Self{schema:"asterion.control.planning-continuation/1".into(),revision,initial:initial.clone(),goal,operators,
-            nodes:vec![Node{facts:initial,parent:None,step:None,milestone}],frontier:VecDeque::from([0]),visited:BTreeMap::from([(root,0)]),expansion:None,found:None,work:0,parallel_checkpoint:None,verification:None,relevant:None,match_index:None,milestones,invariants})
+            nodes:vec![Node{facts:initial,parent:None,step:None,milestone,depth:0}],frontier:BTreeSet::from([0]),visited:BTreeMap::from([(root,0)]),expansion:None,found:None,work:0,parallel_checkpoint:None,verification:None,relevant:None,match_index:None,milestones,invariants,causal_guidance:true,agenda_turn:0,agenda_scores:BTreeMap::new(),agenda:None})
     }
     fn complete(&self)->bool{self.found.is_some()||(self.frontier.is_empty()&&self.expansion.is_none())}
     fn index_reservation(&self)->u64{
-        let atoms=self.expansion.as_ref().map(|e|e.node).or_else(||self.frontier.front().copied())
+        let atoms=self.expansion.as_ref().map(|e|e.node).or_else(||self.frontier.first().copied())
             .and_then(|i|self.nodes.get(i)).map_or(0,|node|node.facts.len() as u64);
         let schema_atoms=self.operators.iter().fold(0u64,|n,op|n.saturating_add((op.preconditions.len()+op.add.len()+op.delete.len()) as u64));
-        atoms.saturating_add(schema_atoms).saturating_mul(160)
+        atoms.saturating_add(schema_atoms).saturating_mul(160).saturating_add(self.match_index.as_ref().map(binding_agenda::MatchIndex::reserve).unwrap_or_else(||if self.causal_guidance{atoms.saturating_mul(512).min(8<<20)}else{0})).saturating_add(self.agenda.as_ref().map(causal_agenda::Agenda::reserve).unwrap_or_else(||if self.causal_guidance{schema_atoms.saturating_mul(384).saturating_add(self.frontier.len()as u64*128)}else{0}))
     }
     pub fn step(&mut self)->Result<bool,String>{
         if self.found.is_some(){return Ok(false);}
@@ -149,6 +151,7 @@ impl PlanState{
             self.relevant=Some(relevant_operators(&obligations,&self.operators));
         }
         let relevant=self.relevant.as_ref().unwrap();
+        if self.causal_guidance&&self.agenda.is_none(){let mut agenda=causal_agenda::Agenda::compile(&self.operators,relevant,&self.goal,&self.milestones)?;agenda.rebuild(&self.nodes,&self.frontier,&mut self.agenda_scores);self.agenda=Some(agenda);}
         if let Some(mut ex)=self.expansion.clone(){
             if ex.operator>=self.operators.len(){return Err("E_CONTINUATION: operator cursor".into());}
             // An older checkpoint may be expanding an operator now proven
@@ -157,11 +160,7 @@ impl PlanState{
                 ex.stack.clear();
             }else{
                 let op=&self.operators[ex.operator];let world=&self.nodes[ex.node].facts;
-                if self.match_index.as_ref().is_none_or(|(node,_)|*node!=ex.node){
-                    let mut index:BTreeMap<String,Vec<usize>>=BTreeMap::new();
-                    for (i,atom) in world.iter().enumerate(){index.entry(atom.index_key()).or_default().push(i);}
-                    self.match_index=Some((ex.node,index));
-                }
+                if self.match_index.as_ref().is_none_or(|index|index.node!=ex.node){self.match_index=Some(binding_agenda::MatchIndex::build(ex.node,world,self.causal_guidance));}
                 if let Some(mut frame)=ex.stack.pop(){
                     if frame.premise==op.preconditions.len(){
                         if let Some((after,action))=apply_operator(world,op,&frame.bindings)?{
@@ -170,21 +169,22 @@ impl PlanState{
                                 let key=search_key(&after,milestone,!self.milestones.is_empty())?;
                                 if !self.visited.contains_key(&key){
                                     let receipt=state_key(&after)?;
-                                    let node=Node{facts:after,parent:Some(ex.node),step:Some(PlanStep{operator:op.id.clone(),action,bindings:frame.bindings,sources:op.sources.clone(),before:state_key(world)?,after:receipt}),milestone};
-                                    let index=self.nodes.len();self.nodes.push(node);self.visited.insert(key,index);self.frontier.push_back(index);
+                                    let node=Node{facts:after,parent:Some(ex.node),step:Some(PlanStep{operator:op.id.clone(),action,bindings:frame.bindings,sources:op.sources.clone(),before:state_key(world)?,after:receipt}),milestone,depth:self.nodes[ex.node].depth.saturating_add(1)};
+                                    let index=self.nodes.len();self.nodes.push(node);self.visited.insert(key,index);self.frontier.insert(index);if let Some(agenda)=self.agenda.as_mut(){let rank=agenda.push(&self.nodes[index],index);self.agenda_scores.insert(index,rank);}
                                 }
                             }
                         }
                     }else{
-                        let premise=&op.preconditions[frame.premise];
-                        let candidates=self.match_index.as_ref().unwrap().1.get(&premise.index_key());
-                        // candidate is still a global world offset, so a saved
-                        // pre-index cursor resumes exactly without rescanning
-                        // unrelated predicates or changing binding order.
-                        if let Some(i)=candidates.and_then(|rows|rows.get(rows.partition_point(|i|*i<frame.candidate))).copied(){
-                            let candidate=&world[i];frame.candidate=i+1;ex.stack.push(frame.clone());let mut b=frame.bindings;
-                            if !world.contains(&candidate.opposite())&&unify_atom(premise,candidate,&mut b)?{
-                                ex.stack.push(MatchFrame{premise:frame.premise+1,candidate:0,bindings:b});
+                        let index=self.match_index.as_ref().ok_or("E_CONTINUATION: exact state join index")?;
+                        let chosen=if let Some(remaining)=&frame.remaining{match frame.selected{Some(i)=>Some(i),None=>index.choose(op,remaining,&frame.bindings)?}}else{Some(frame.premise)};
+                        if let Some(at)=chosen{
+                            frame.selected=frame.remaining.as_ref().map(|_|at);
+                            if let Some(i)=index.next(op,at,&frame.bindings,frame.candidate)?{
+                                let candidate=&world[i];frame.candidate=i+1;ex.stack.push(frame.clone());let mut b=frame.bindings.clone();
+                                if !index.has(&candidate.opposite())&&unify_atom(&op.preconditions[at],candidate,&mut b)?&&(!self.causal_guidance||binding_agenda::newly_grounded_constraints(op,&frame.bindings,&b)?){
+                                    let remaining=frame.remaining.map(|mut rows|{rows.retain(|i|*i!=at);rows});
+                                    ex.stack.push(MatchFrame{premise:frame.premise+1,candidate:0,bindings:b,remaining,selected:None});
+                                }
                             }
                         }
                     }
@@ -196,12 +196,12 @@ impl PlanState{
                 }
             }
             if let Some(&next)=relevant.range(ex.operator+1..).next(){
-                ex.operator=next;ex.stack.push(MatchFrame{premise:0,candidate:0,bindings:Bindings::new()});
+                ex.operator=next;ex.stack.push(MatchFrame::start(self.operators[next].preconditions.len(),self.causal_guidance));
                 self.expansion=Some(ex);
             }else{self.expansion=None;self.match_index=None;}
-        }else if let Some(node)=self.frontier.pop_front(){
+        }else if let Some(node)=if let Some(agenda)=self.agenda.as_mut(){let node=agenda.select(&self.nodes,&mut self.frontier,&mut self.agenda_scores,self.agenda_turn);self.agenda_turn=self.agenda_turn.saturating_add(u64::from(node.is_some()));node}else{self.frontier.pop_first()}{
             if self.nodes[node].milestone==self.milestones.len()&&satisfied(&self.nodes[node].facts,&self.goal){self.found=Some(node);}
-            else if let Some(&operator)=relevant.iter().next(){self.expansion=Some(Expansion{node,operator,stack:vec![MatchFrame{premise:0,candidate:0,bindings:Bindings::new()}]});}
+            else if let Some(&operator)=relevant.iter().next(){self.expansion=Some(Expansion{node,operator,stack:vec![MatchFrame::start(self.operators[operator].preconditions.len(),self.causal_guidance)]});}
         }else{return Ok(false);}
         self.work=self.work.checked_add(1).ok_or("E_RESOURCE: planning counter representation")?;Ok(true)
     }
@@ -219,7 +219,7 @@ impl PlanState{
         }
         if self.nodes.iter().any(|n|n.milestone>self.milestones.len()||!satisfied(&n.facts,&self.invariants)){return Err("E_CONTINUATION: constrained planning ancestry".into());}
         if self.frontier.iter().any(|&i|i>=self.nodes.len())||self.found.is_some_and(|i|i>=self.nodes.len()){return Err("E_CONTINUATION: planning node cursor".into());}
-        if let Some(e)=&self.expansion{if e.node>=self.nodes.len()||e.operator>=self.operators.len()||e.stack.iter().any(|f|f.premise>self.operators[e.operator].preconditions.len()){
+        if let Some(e)=&self.expansion{if e.node>=self.nodes.len()||e.operator>=self.operators.len()||e.stack.iter().any(|f|{let arity=self.operators[e.operator].preconditions.len();f.premise>arity||f.remaining.as_ref().is_some_and(|r|r.len()+f.premise!=arity||r.iter().any(|&i|i>=arity)||r.iter().collect::<BTreeSet<_>>().len()!=r.len()||f.selected.is_some_and(|i|!r.contains(&i)))||f.remaining.is_none()&&f.selected.is_some()}){
             return Err("E_CONTINUATION: planning binding cursor".into());}}
         Ok(())
     }
@@ -268,6 +268,8 @@ fn transition_shape(t:&Transition)->Result<Value,String>{
     Ok(json!({"action":t.action,"preconditions":before,"add":add,"delete":delete}))
 }
 mod acquisition;
+mod causal_agenda;
+mod binding_agenda;
 mod parallel;
 mod regression;
 // Internal contextual language acquisition only. The public planning
@@ -319,12 +321,14 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
     }else{Value::Null};
     let complete=found&&parallelism["complete"]==true;
+    let causal_progress=s.agenda.as_ref().map(causal_agenda::Agenda::progress).unwrap_or(Value::Null);
+    let causal_gaps=if exhausted{let best=s.nodes.iter().min_by_key(|n|(s.milestones.len().saturating_sub(n.milestone),s.goal.iter().filter(|g|!n.facts.contains(g)||n.facts.contains(&g.opposite())).count(),n.depth));match (s.agenda.as_ref(),best){(Some(a),Some(n))=>a.gaps(n,&s.operators),_=>Value::Null}}else{Value::Null};
     let verification=s.verification.clone().unwrap_or(Value::Null);
     Ok(json!({"state":if complete{"plan_found"}else if exhausted{"unresolved"}else if blocked||parallelism["state"]=="blocked"{"blocked"}else{"suspended"},"complete":complete,"objectiveComplete":false,
         "reason":if complete{"execution-and-observation-required"}else if found{"parallel-decomposition"}else if exhausted{"no-plan-in-current-acquired-transition-model"}else{&why},"plan":plan,"verification":verification,"parallelism":parallelism,
         "progress":{"workThisGrant":s.work-start,"workTotal":s.work,"states":s.nodes.len(),"frontier":s.frontier.len(),"previousWorkReplayed":0,
-            "relevantOperators":s.relevant.as_ref().map(BTreeSet::len),"totalOperators":s.operators.len(),"predicateIndexed":true},
-        "checkpoint":s,"blocker":blocker,"hostAuthorityGranted":false,"missingCompetence":if exhausted{json!(["acquire additional transitions or reconcile the goal and observations"])}else{json!([])}}))
+            "relevantOperators":s.relevant.as_ref().map(BTreeSet::len),"totalOperators":s.operators.len(),"predicateIndexed":true,"causalAgenda":causal_progress},
+        "actualCausalCompetenceGaps":causal_gaps,"checkpoint":s,"blocker":blocker,"hostAuthorityGranted":false,"missingCompetence":if exhausted{json!(["acquire additional transitions or reconcile the goal and observations"])}else{json!([])}}))
 }
 #[cfg(test)]mod tests{
     use super::*;

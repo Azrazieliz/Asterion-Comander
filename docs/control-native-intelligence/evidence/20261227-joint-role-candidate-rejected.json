@@ -1,0 +1,50 @@
+{
+  "schema": "asterion.control.independent-joint-role-candidate-selection/1",
+  "originalFittingSha256": "92289bf55b64678e6840d4457655b650053b3c7a54b451895f352bd20751267d",
+  "independentOriginalEvaluationSha256": "a814a21bc27194e65d67d0941cb863a50a19c81fe7c32e9be603246bc1b54098",
+  "actualCandidateSha256": "07e0b056f0fad685822a7112c679f6a606fcb7e16f1c0fbc5792aa1623909897",
+  "nativeParameterCount": 5410613,
+  "actualOriginalRoleTargetCount": 44704,
+  "actualAlignedEvaluationRoleTargets": 32847,
+  "actualAlignedRoleAccuracy": 0.1499680336103754,
+  "actualAllOriginalRoleCoverage": 0.7347664638511096,
+  "actualMeanRoleCrossEntropy": 3.664705001769314,
+  "actualIndependentGroups": 704,
+  "exactOriginalSourceAndTextDisjoint": true,
+  "independentReference": {
+    "schema": "asterion.control.independent-original-structural-reference/1",
+    "originalFittingSha256": "92289bf55b64678e6840d4457655b650053b3c7a54b451895f352bd20751267d",
+    "originalEvaluationSha256": "a814a21bc27194e65d67d0941cb863a50a19c81fe7c32e9be603246bc1b54098",
+    "exactFrozenVocabularyCheckpointSha256": "9ffe583937146363f87bff34d247dce219dabe3ee8d5fa065d86fd4ab0a2dcce",
+    "originalRoles": 437,
+    "actualAlignedFitTargets": 352126,
+    "originalSourceAndTextDisjoint": true,
+    "candidateWeightsUsedForPrediction": false,
+    "candidateActivated": false,
+    "scores": [
+      {
+        "language": "all",
+        "alignedTargets": 32847,
+        "accuracy": 0.6679757664322464,
+        "meanCrossEntropy": 1.7317904416554792
+      },
+      {
+        "language": "en",
+        "alignedTargets": 16313,
+        "accuracy": 0.6562250965487648,
+        "meanCrossEntropy": 1.5664853519418633
+      },
+      {
+        "language": "fr",
+        "alignedTargets": 16534,
+        "accuracy": 0.6795693722027337,
+        "meanCrossEntropy": 1.894885997993773
+      }
+    ]
+  },
+  "candidateRejected": true,
+  "candidateActivated": false,
+  "originalFinalTokenHoldoutUnopened": true,
+  "note": "The structurally supervised native fitting candidate remains substantially weaker than even a bounded empirical surface-conditioned reference on the same aligned original targets. No additional fitting or numerical qualification claimed; the stronger previously preserved unqualified candidate remains available. Do not equate role accuracy with general understanding.",
+  "generalIntelligenceQualified": false
+}

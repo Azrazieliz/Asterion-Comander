@@ -1,0 +1,23 @@
+{
+  "schema": "asterion.control.independent-real-source-chart-understanding/1",
+  "originalVisualSource": "https://ourworldindata.org/grapher/elec-mix-bar.svg?tab=chart&country=FRA~DEU~GBR~JPN~USA&time=2025",
+  "originalVisualSha256": "97a067fe6b484bf9e77f03b2a77395ef42f9fc3c5fcc489990fd2ab0c1e00e96",
+  "independentOriginalDataSource": "https://ourworldindata.org/grapher/elec-mix-bar.csv?time=2025",
+  "independentOriginalDataSha256": "4c78b15b02ee6ba365a99d65c33327a7f9c88d8bdab9d1527b4c8871e02d6829",
+  "sourceAttribution": "Our World in Data / Ember and other sources; visual CC BY as displayed",
+  "requestSha256": "704d63d2c1ef10347d753650d651e353d1061286abc4c4b39f0d73b1c0401e4a",
+  "preRegisteredOracleSha256": "ea1d2e4f2ebadfdad0faa9e3c4e1c8b0e11cbcb718fbe34e9eb8b88be6ac22a6",
+  "hostSourceRevision": "3c5e2bf33d445975ddf98fccc7a76780c9ee9c57",
+  "hostBinarySha256": "419405efb9e601878e97f0c75f0a6067d52d0fd10a6cbaa9e2a4756a14b4204a",
+  "nativeInputsSha256": "bca5d5e7ed69553c9afb76dcdd6dc152712264a95899a1c9d387f30bdcdaac86",
+  "sourceIdentityMismatches": 0,
+  "actualElapsedSeconds": 0.631,
+  "actualNativeRequestWallMs": 450.295247,
+  "actualRawReceiptSha256": "9963dad1763690b539ad0c64aacc6cf72dcafd1c71a2728dfc577355119f660f",
+  "actualMeasuredRegions": 17,
+  "actualConnectorHypotheses": 7,
+  "actualChartSemanticInterpretation": false,
+  "actualCorrectIndependentRequiredInterpretations": 0,
+  "generalPerceptionQualified": false,
+  "finding": "Actual chart interpreted as generic connector geometry despite plain-language request for comparative source meaning. The visible original stack percentages and category/legend relationships were not used. Independent source CSV never provided to candidate. No claim of substantive chart understanding."
+}

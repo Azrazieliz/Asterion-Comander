@@ -3,7 +3,7 @@
 //! predictions invented by the learner. Incomplete evidence is explicit.
 use super::*;
 #[derive(Clone)]
-pub(super) struct Projection { pub source:String,pub pin:String,pub scope:Value,pub domain:&'static str,pub path:String,pub first_role:String,pub second_role:String,pairs:Vec<(String,String)>,unresolved:usize,contrary:usize,pub witness_pins:BTreeSet<String>,conditional:bool }
+pub(super) struct Projection { pub source:String,pub pin:String,pub scope:Value,pub domain:&'static str,pub path:String,pub first_role:String,pub second_role:String,pub(super) pairs:Vec<(String,String)>,unresolved:usize,contrary:usize,pub witness_pins:BTreeSet<String>,conditional:bool }
 fn vkey(v:&Value)->Option<String>{(!v.is_null()).then(||v.to_string())}
 fn available(row:&Value,path:&str)->bool{row.get("selectedPointers").is_none_or(|a|a.as_array().is_some_and(|p|p.iter().filter_map(Value::as_str).any(|p|p.is_empty()||path==p||path.strip_prefix(p).is_some_and(|s|s.starts_with('/')))))}
 fn projection(row:&Value,domain:&'static str,path:&str,pairs:Vec<(String,String)>,unresolved:usize,contrary:usize,conditional:bool)->Option<Projection>{
