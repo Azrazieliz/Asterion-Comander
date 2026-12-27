@@ -1265,6 +1265,32 @@ public final class ControlCognitionRuntime {
         return ControlCompetenceAcquisitionWork.review(app,tasks,cognition,nativeCognition,project,conversation,goalDraft,selectedGap,
             selectedSources,fitSourceIds,evaluationSourceIds,operatorSourceIds,scopeDigest,mappingDigest,this::cognitiveQuantum);
     }
+    JSONObject failedProjectCompetenceRevisionBasis(String project,String conversation,String task,String resultPin)throws Exception{
+        ControlCompetenceAcquisitionWork.PriorFailure prior=ControlCompetenceAcquisitionWork.priorFailure(tasks,project,conversation,new JSONObject().put("taskId",task).put("resultPin",resultPin));
+        return new JSONObject().put("reviewedPriorFailureRef",prior.reference()).put("originalGoalDraft",prior.goalDraft()).put("selectedGap",prior.selectedGap()==null?JSONObject.NULL:prior.selectedGap()).put("externalEffectsAuthorized",false);
+    }
+    JSONObject projectCompetenceRevisionSourceChoices(String project,String conversation,JSONObject reviewedPriorFailure,JSONArray sources)throws Exception{
+        ControlCompetenceAcquisitionWork.PriorFailure prior=ControlCompetenceAcquisitionWork.priorFailure(tasks,project,conversation,reviewedPriorFailure);
+        JSONObject basis=originalGoalLearningStudySourceChoices(project,conversation,prior.goalDraft().getJSONObject("body").getString("originalObjective"),sources);
+        JSONObject failure=prior.receipt().getJSONObject("body"),program=failure.getJSONObject("failedExecutable");
+        java.util.HashSet<String> priorFit=new java.util.HashSet<>(),priorHoldout=new java.util.HashSet<>();
+        for(boolean hold:new boolean[]{false,true}){String one=hold?"previousEvaluationTable":"previousFitTable",many=hold?"previousEvaluationTables":"previousFitTables";JSONArray rows=failure.optJSONArray(many);if(rows==null)rows=new JSONArray().put(failure.getJSONObject(one));java.util.Set<String> pins=hold?priorHoldout:priorFit;
+            for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);pins.add(row.getString("sourceSha256"));JSONArray upstream=row.optJSONArray("originalIndependentWitnessSha256s");for(int j=0;upstream!=null&&j<upstream.length();j++)pins.add(upstream.getString(j));}}
+        JSONObject sourceScope=program.optJSONObject("exactOriginalConstructionScope"),body=sourceScope==null?null:sourceScope.optJSONObject("body");JSONArray old=body==null?null:body.optJSONArray("originalConstructionContentPins");for(int i=0;old!=null&&i<old.length();i++)priorFit.add(old.getString(i));
+        JSONArray rows=basis.getJSONArray("actualOriginalStudySources");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);java.util.HashSet<String> current=new java.util.HashSet<>();current.add(row.getString("sourceSha256"));JSONArray upstream=row.optJSONArray("originalIndependentWitnessSha256s");for(int j=0;upstream!=null&&j<upstream.length();j++)current.add(upstream.getString(j));
+            JSONArray allowed=row.getJSONArray("allowedStudyRoles"),eligible=new JSONArray();boolean protectedInput=!java.util.Collections.disjoint(current,priorHoldout),historical=!java.util.Collections.disjoint(current,priorFit);
+            for(int j=0;j<allowed.length();j++){String role=allowed.getString(j);if(!protectedInput&&(role.equals("fitSourceIds")||role.equals("operatorSourceIds")||role.equals("competenceEvaluationSourceIds")&&!historical))eligible.put(role);}
+            row.put("allowedRevisionRoles",eligible);}
+        return basis.put("reviewedPriorFailureRef",prior.reference()).put("externalEffectsAuthorized",false);
+    }
+    JSONObject previewProjectCompetenceRevision(String project,String conversation,JSONObject reviewedPriorFailure,JSONArray selectedSources,JSONArray fit,JSONArray evaluation,JSONArray operators)throws Exception{
+        ControlCompetenceAcquisitionWork.PriorFailure prior=ControlCompetenceAcquisitionWork.priorFailure(tasks,project,conversation,reviewedPriorFailure);
+        return ControlGoalWorkflowSynthesis.acquireCompetence(app,tasks,cognition,nativeCognition,project,conversation,prior.goalDraft(),prior.selectedGap(),selectedSources,fit,evaluation,operators,null,null,null,prior.reference(),this::cognitiveQuantum);
+    }
+    JSONObject reviewProjectCompetenceRevision(String project,String conversation,JSONObject reviewedPriorFailure,JSONArray selectedSources,JSONArray fit,JSONArray evaluation,JSONArray operators,String scope,String mapping)throws Exception{
+        ControlCompetenceAcquisitionWork.PriorFailure prior=ControlCompetenceAcquisitionWork.priorFailure(tasks,project,conversation,reviewedPriorFailure);
+        return ControlCompetenceAcquisitionWork.review(app,tasks,cognition,nativeCognition,project,conversation,prior.goalDraft(),prior.selectedGap(),selectedSources,fit,evaluation,operators,scope,mapping,prior.reference(),this::cognitiveQuantum);
+    }
     String submitProjectCompetenceAcquisition(JSONObject scope)throws Exception{
         JSONObject req=ControlCompetenceAcquisitionWork.admit(app,tasks,cognition,nativeCognition,scope,this::cognitiveQuantum);
         return submit(new JSONObject().put("objective",scope.getJSONObject("originalGoalDraft").getJSONObject("body").getString("originalObjective")).put("request",req),

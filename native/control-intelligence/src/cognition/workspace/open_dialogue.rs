@@ -387,7 +387,8 @@ fn lexical_role_search(s:&Interaction,model:&control_language_structure::Structu
 /// hard-coded domain predicate. A shared grammatical subject is inherited
 /// only across an explicitly attested coordinating conjunction. No unknown
 /// clause is silently dropped.
-fn coordinated(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
+fn coordinated(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{coordinated_scoped(s,model,graph,rank,memory,cancel,lex,false)}
+fn coordinated_scoped(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery,typed_mode:bool)->Result<Vec<Value>,String>{
  if correction_requested(s){return Ok(vec![]);}
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
  let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
@@ -420,10 +421,11 @@ fn coordinated(s:&Interaction,model:&control_language_structure::StructureModel,
   let subject=match direct.as_slice(){[id]=>*id,[]=>{let Some(parent)=parents.get(&clause).and_then(|r|subjects.get(r))else{return Ok(vec![]);};let mut inherited=BTreeSet::new();if !descend(nodes,*parent,&skip,&mut inherited){return Ok(vec![]);}ids.extend(inherited);*parent},_=>return Ok(vec![])};
   subjects.insert(clause,subject);
   let selected=nodes.iter().filter(|n|n["id"].as_u64().is_some_and(|v|ids.contains(&v))).map(|n|{let mut n=n.clone();if n["id"]==clause{n["head"]=json!(0);n["relation"]=json!("root");}else if n["id"]==subject{n["head"]=json!(clause);}n}).collect::<Vec<_>>();
-  let local=json!({"root":clause,"tokens":selected});let candidates=derive(s,model,&local,rank,memory,cancel,lex)?;
+  let local=json!({"root":clause,"tokens":selected});let candidates=if typed_mode{derive_scoped_mode(s,model,&local,rank,memory,true,false,true,cancel,lex)?}else{derive(s,model,&local,rank,memory,cancel,lex)?};
   if candidates.is_empty(){return Ok(vec![]);}
   let mut joined=vec![];
   for (atoms,provenance,known) in combinations{for candidate in &candidates{
+   if typed_mode&&!provenance.is_empty(){let old=&provenance[0]["meaning"]["sourceTypedAnswerConstraint"];let new=&candidate["meaning"]["sourceTypedAnswerConstraint"];if old["originalTypedNominalSpan"]!=new["originalTypedNominalSpan"]||old["classDescriptorSourceSpan"]!=new["classDescriptorSourceSpan"]||old["answerRolePosition"]!=new["answerRolePosition"]{continue;}}
    let mut a=atoms.clone();a.extend(candidate["meaning"]["atoms"].as_array().into_iter().flatten().cloned());
    let mut p=provenance.clone();p.push(candidate.clone());
    joined.push((a,p,known&&candidate["knownPredicateInConversation"]==true));if joined.len()>64{return Ok(vec![]);}
@@ -432,7 +434,7 @@ fn coordinated(s:&Interaction,model:&control_language_structure::StructureModel,
  }
  if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|id|!covered.contains(&id))){return Ok(vec![]);}
  let ask=s.text.trim_end().ends_with('?');
- let result=combinations.into_iter().map(|(atoms,provenance,known)|json!({"meaning":{"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"coordination":"conjunction"},"sourceClauseEvidence":provenance,"connectorTokens":connectors,"sourceTokensCovered":covered,"structureRank":rank,"knownPredicateInConversation":known,"completeSourceCoverage":true})).collect::<Vec<_>>();
+ let result=combinations.into_iter().map(|(atoms,provenance,known)|{let mut meaning=json!({"act":if ask||typed_mode{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"coordination":"conjunction"});if typed_mode{meaning["sourceTypedAnswerConstraint"]=provenance[0]["meaning"]["sourceTypedAnswerConstraint"].clone();meaning["actualSharedTypedVariableAcrossOriginalCoordination"]=json!(true);}json!({"meaning":meaning,"sourceClauseEvidence":provenance,"connectorTokens":connectors,"sourceTokensCovered":covered,"structureRank":rank,"knownPredicateInConversation":known,"completeSourceCoverage":true})}).collect::<Vec<_>>();
  if crate::cognition::engineering::resident_bytes(&json!(result))?.saturating_mul(2)>memory{return Ok(vec![]);}
  Ok(result)
 }
@@ -724,7 +726,7 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
  // alternatives; retain its strongest (earliest) source interpretation.
  if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string()||p["meaning"]["eventCorrection"].is_object());}
  proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|{let mut meaning=p["meaning"].clone();meaning.as_object_mut().map(|m|m.remove("sourceRoleParticipants"));seen.insert(meaning.to_string())});
- if proposals.is_empty(){if s.text.trim_end().ends_with('?')&&typed_role_query::interpret(s,model,baseline,lattice,memory,cancel,&mut lex)?{return Ok(true);}return Ok(false);}
+ if proposals.is_empty(){if s.text.trim_end().ends_with('?')&&typed_role_query::interpret(s,model,baseline,lattice,memory,grant,cancel,&mut lex)?{return Ok(true);}return Ok(false);}
  // A complete, unique source-covered utterance is an ordinary attributed
  // owner statement or read-only question. Do not turn every understood
  // new predicate into an intrusive confirmation. Genuine ambiguity,
@@ -866,7 +868,7 @@ pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&A
  if rows.is_empty(){for g in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){rows.extend(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,true)?);}}
  let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["atoms"].as_array().is_some_and(|v|v.len()==1&&v[0]["arguments"].as_array().is_some_and(|args|args.iter().filter(|a|a["var"]=="answer").count()==1))&&seen.insert(r["meaning"]["atoms"].to_string()));
  if rows.len()>1{let known=rows.iter().filter(|r|r["knownPredicateInConversation"]==true).cloned().collect::<Vec<_>>();if known.len()==1{rows=known;}}
- if rows.is_empty(){if typed_role_query::interpret(s,model,&graph,&lattice,memory,cancel,&mut lex)?{s.meaning["independentCoordinatedQuestionArm"]=json!(true);return Ok(true);}}let [r]=rows.as_slice()else{return Ok(false);};s.meaning=r["meaning"].clone();s.meaning["independentCoordinatedQuestionArm"]=json!(true);s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,"independentStructuralWitness":true,"uniqueInterpretableProposition":true,"separateAnswerVariableScope":true,"externalEffectsAuthorized":false});
+ if rows.is_empty(){if typed_role_query::interpret(s,model,&graph,&lattice,memory,Some(grant),cancel,&mut lex)?{s.meaning["independentCoordinatedQuestionArm"]=json!(true);return Ok(true);}}let [r]=rows.as_slice()else{return Ok(false);};s.meaning=r["meaning"].clone();s.meaning["independentCoordinatedQuestionArm"]=json!(true);s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,"independentStructuralWitness":true,"uniqueInterpretableProposition":true,"separateAnswerVariableScope":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":r,"questionForceInheritedFromOriginalCoordination":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
 }
 pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
@@ -897,6 +899,7 @@ pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&Atomic
 mod role_shapes;
 mod linear_role_recovery;
 mod typed_role_query;
+pub(super) fn typed_source_readings(s:&mut Interaction,meanings:&[Value],language:&str,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{typed_role_query::evaluate_readings(s,meanings,language,grant,cancel)}
 
 mod reference_suspension;
 pub(super) use reference_suspension::revalidate as revalidate_source_reference;

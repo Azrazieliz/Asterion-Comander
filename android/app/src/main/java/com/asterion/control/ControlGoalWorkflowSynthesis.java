@@ -323,6 +323,14 @@ final class ControlGoalWorkflowSynthesis {
             String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,JSONArray selectedSources,
             JSONArray fitSourceIds,JSONArray evaluationSourceIds,JSONArray operatorSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,
             ControlNativeCognition.Kernel call)throws Exception{
+        return acquireCompetence(app,ts,store,cognition,project,conversation,goalDraft,selectedGap,selectedSources,fitSourceIds,evaluationSourceIds,operatorSourceIds,scopeDigest,mappingDigest,checkpoint,null,call);
+    }
+    static JSONObject acquireCompetence(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,JSONArray selectedSources,
+            JSONArray fitSourceIds,JSONArray evaluationSourceIds,JSONArray operatorSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,JSONObject selectedPriorFailure,
+            ControlNativeCognition.Kernel call)throws Exception{
+        ControlCompetenceAcquisitionWork.PriorFailure prior=ControlCompetenceAcquisitionWork.priorFailure(ts,project,conversation,selectedPriorFailure);
+        if(prior!=null&&(!pin(prior.goalDraft()).equals(pin(goalDraft))||!java.util.Objects.equals(prior.selectedGap()==null?null:pin(prior.selectedGap()),selectedGap==null?null:pin(selectedGap))))throw new SecurityException("Exact original failure role changed.");
         if(project.isBlank()||conversation.isBlank())throw new SecurityException("Exact acquisition project conversation required.");
         JSONObject context=cognition.reviewedContext(project,conversation);
         JSONObject discourse=context==null?null:context.optJSONObject("discourse");
@@ -334,10 +342,11 @@ final class ControlGoalWorkflowSynthesis {
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();skills.put(name,projectCaps.getJSONObject(name));}
         Selected selected=select(app,ts,store,project,conversation,selectedSources,call,true);
         JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.acquire_competence")
-            .put("goalDraft",goalDraft).put("skills",skills).put("sourceObservations",selected.observations)
+            .put("goalDraft",goalDraft).put("skills",skills).put("sourceObservations",selected.observations).put("sourceScopes",selected.scopes)
             .put("fitSourceIds",fitSourceIds).put("evaluationSourceIds",evaluationSourceIds).put("operatorSourceIds",operatorSourceIds)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(selectedGap!=null)q.put("selectedGap",selectedGap);
+        if(prior!=null)q.put("priorFailureLearningReceipt",prior.receipt()).put("previousFailureDiagnosticReviewed",true);
         if(scopeDigest!=null&&!scopeDigest.isBlank()){
             if(mappingDigest==null||!scopeDigest.matches("[0-9a-f]{64}")||!mappingDigest.matches("[0-9a-f]{64}"))
                 throw new SecurityException("Exact original source-role mapping review required.");
@@ -345,6 +354,7 @@ final class ControlGoalWorkflowSynthesis {
         }
         if(checkpoint!=null)q.put("checkpoint",checkpoint);
         JSONObject result=call.call(q);
+        if(prior!=null){ControlCompetenceAcquisitionWork.PriorFailure currentPrior=ControlCompetenceAcquisitionWork.priorFailure(ts,project,conversation,prior.reference());if(!pin(prior.reference()).equals(pin(currentPrior.reference())))throw new SecurityException("Original prior failed mechanism changed.");}
         Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);
         JSONObject now=cognition.reviewedContext(project,conversation);
         JSONObject next=now==null?null:now.optJSONObject("discourse");
@@ -362,6 +372,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONArray retained=projectCatalog.getJSONArray("capsulePins"),retainedRoots=projectCatalog.getJSONArray("sourceDependencies");
         for(int i=0;i<retained.length();i++)work.add(retained.getJSONObject(i).getString("originTaskId"));
         for(int i=0;i<retainedRoots.length();i++)roots.add(retainedRoots.getString(i));
+        if(prior!=null){for(int i=0;i<prior.sourceDependencies().length();i++)roots.add(prior.sourceDependencies().getString(i));for(int i=0;i<prior.taskDependencies().length();i++)work.add(prior.taskDependencies().getString(i));result.put("actualReviewedPriorFailureRef",prior.reference()).put("hostOriginalPriorFailedCompetenceRevalidated",true);}
         return result.put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(work))
             .put("actualRetainedOperatorCorpusPin",pin(skills)).put("hostSelectedOriginalSourcesRevalidated",true).put("executionAuthorized",false);
     }
