@@ -58,6 +58,7 @@ mod compound;
 mod semantic_choice;
 mod meaning_context;
 mod meaning_frontier;
+mod binary_meaning;
 mod joint_meaning;
 mod product_dialogue;
 mod integration_dialogue;
@@ -1874,6 +1875,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
             if result["complete"]==true{
                 s.answers=result["answer"].clone();s.pending=None;
+                if s.answers["status"]=="unknown"&&binary_meaning::answer(s,grant,cancel)?{return Ok(());}
                 if dialogue::purpose_explanation_finish(s)?{return Ok(());}
                 if let Some(reply)=dialogue::owner_lexeme_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply,"basis":"source-owner-lexeme-answer"}));s.phase="done".into();s.blocker=Value::Null;return Ok(());}
                 let mut lexical_grant=grant.clone();lexical_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0)));
@@ -2304,6 +2306,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
     meaning_context::observe(&mut s,&grant,cancel);
+    let investigation_budget=limit.saturating_sub(s.total_work-before).min(8192);let _=autonomous_goal_dialogue::observe_conceptual_investigation(&mut s,cancel,investigation_budget);
     dialogue::source_revision_observe(&mut s);
     let conditional_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::conditional_goal_observe(&mut s,conditional_budget,cancel);
     dialogue::source_event_observe(&mut s);

@@ -50,6 +50,24 @@ final class ControlGoalWorkflowSynthesis {
                     explanatoryDocuments.put(new JSONObject().put("sourceId",id).put("sourceSha256",sha(text)).put("sourceScopeDigest",pin(scope))
                         .put("originalText",text).put("originalSourceSelected",true).put("externalEffectsAuthorized",false));
                 roots.add(id);extent+=text.length();
+            }else if("public-research-document".equals(kind)){
+                String task=ref.getString("taskId"),resultPin=ref.getString("resultPin"),root=ref.getString("originalSourceRoot");
+                if(!seen.add(root)||!ts.reviewedResultCurrent(task,resultPin,project,conversation))throw new SecurityException("Exact original public research document changed.");
+                ControlWorkEvidence.Admission admission=ControlWorkEvidence.open(ts,store,project,conversation,task,resultPin);
+                JSONObject attachment=reviewedPublicResearchAttachment(ts,admission.lease());if(attachment==null)throw new SecurityException("Original public research capture unavailable.");
+                JSONObject study=attachment.getJSONObject("actualOriginalResearchStudy"),research=study.getJSONObject("researchResult");JSONArray rows=research.getJSONArray("sourceRows");JSONObject selected=null;
+                for(int j=0;j<rows.length();j++){JSONObject candidate=rows.getJSONObject(j);if(root.equals(candidate.opt("sourceRoot"))){if(selected!=null)throw new SecurityException("Ambiguous original captured source.");selected=candidate;}}
+                if(selected==null||!root.startsWith("crawler-source:")||!selected.getString("sourceSha256").equals(sha(selected.getString("sourceText"))))throw new SecurityException("Exact original public source text changed.");
+                String text=selected.getString("sourceText"),receiptPin=selected.getString("receiptSha256"),contentPin=selected.getString("sourceRevision"),url=selected.getString("url");
+                JSONArray receipts=study.getJSONArray("originalObservations");boolean matched=false;
+                for(int j=0;j<receipts.length();j++){JSONObject receipt=receipts.getJSONObject(j),p=receipt.optJSONObject("payload");if(!receiptPin.equals(receipt.opt("payloadSha256"))||p==null||!sha(receipt.getString("payloadJson")).equals(receiptPin))continue;
+                    if(Boolean.TRUE.equals(p.opt("ok"))&&text.equals(p.opt("text"))&&contentPin.equals(p.opt("content_sha256"))&&(url.equals(p.opt("source_url"))||url.equals(p.opt("original_url"))))matched=true;}
+                if(!matched||!admission.lease().current()||text.length()>512*1024||explanatoryDocuments.length()>=8)throw new SecurityException("Exact public source receipt or original extent changed.");
+                String scope=pin(new JSONObject().put("taskId",task).put("resultPin",resultPin).put("originalSourceRoot",root).put("captureReceiptPin",receiptPin).put("textPin",selected.getString("sourceSha256")));
+                scopes.put(new JSONObject().put("sourceId",root).put("sourceKind","reviewed-original-public-research-document").put("scopeDigest",scope).put("name",url).put("description","Original selected captured public document; statements are attributed, not independently established truth.").put("ownerSelected",true).put("externalEffectsAuthorized",false));
+                explanatoryDocuments.put(new JSONObject().put("sourceId",root).put("sourceSha256",selected.getString("sourceSha256")).put("sourceScopeDigest",scope)
+                    .put("originalText",text).put("originalIndependentWitnessSha256s",new JSONArray().put(receiptPin).put(contentPin)).put("originalSourceSelected",true).put("externalEffectsAuthorized",false));
+                work.add(task);extent+=text.length(); // immutable original public Work lease, not a fabricated project source ID
             }else if("contract".equals(kind)){
                 String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
                 if(!seen.add(id))throw new SecurityException("Duplicate original connector result.");
@@ -955,6 +973,27 @@ final class ControlGoalWorkflowSynthesis {
     /** Exact current progress supervisor. This may derive a pure local source
      * candidate or a scoped next-step review, never a generic action executor.
      * Work settlement metadata is not certified original outcome evidence. */
+    static JSONObject reviewedPublicResearchAttachment(ControlCognitiveTasks ts,ControlWorkEvidence.Lease lease)throws Exception{
+        if(!ControlPublicResearchWork.OPERATION.equals(lease.request().opt("operation")))return null;
+        if(!lease.current())throw new SecurityException("Original selected public research changed.");
+        JSONObject task=ts.task(lease.id()),result=task.optJSONObject("result");if(result==null||!"completed-source-comparison".equals(result.opt("state")))return null;
+        JSONObject archived=ControlPrivateResearchStudy.archive(task,lease.project()),origin=archived.getJSONObject("origin");
+        if(!lease.digest().equals(origin.opt("resultPin")))throw new SecurityException("Original public research result pin changed.");
+        JSONObject study=new JSONObject().put("researchResult",new JSONObject(archived.getString("exactNativeResearchJson"))).put("originalObservations",archived.getJSONArray("observations")).put("originalResearchWorkPin",origin);
+        if(study.toString().getBytes(StandardCharsets.UTF_8).length>2L*1024*1024)return null;
+        if(!lease.current())throw new SecurityException("Original selected public research source revoked.");
+        return new JSONObject().put("schema","asterion.control.reviewed-work-public-research-attachment/1").put("taskId",lease.id()).put("resultDigest",lease.digest())
+            .put("actualOriginalResearchStudy",study).put("sourceTruthEstablished",false).put("externalEffectsAuthorized",false);
+    }
+    private static JSONArray selectedResearchStudies(ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,JSONArray selectedWork)throws Exception{
+        JSONArray studies=new JSONArray();long bytes=0;
+        for(int i=0;i<selectedWork.length()&&studies.length()<8;i++){JSONObject ref=selectedWork.getJSONObject(i);String task=ref.getString("taskId"),digest=ref.getString("resultPin");
+            if(!ts.reviewedResultCurrent(task,digest,project,conversation))throw new SecurityException("Original research Work scope changed.");
+            JSONObject request=ts.task(task).getJSONObject("request");if(!ControlPublicResearchWork.OPERATION.equals(request.opt("operation")))continue;
+            ControlWorkEvidence.Admission admission=ControlWorkEvidence.open(ts,store,project,conversation,task,digest);JSONObject a=reviewedPublicResearchAttachment(ts,admission.lease());if(a==null)continue;JSONObject study=a.getJSONObject("actualOriginalResearchStudy");
+            bytes+=study.toString().getBytes(StandardCharsets.UTF_8).length;if(bytes>3L*1024*1024)break;studies.put(study);
+        }return studies;
+    }
     static JSONObject nextDiscovery(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedWork,
             JSONObject goalDraft,JSONObject researchAgenda,JSONObject priorDiscovery,JSONObject reviewedDiscovery,String selectedActionDigest,
@@ -990,10 +1029,11 @@ final class ControlGoalWorkflowSynthesis {
             }
         }
         JSONArray progress=settledProgress(ts,project,conversation,selectedWork);
+        JSONArray researchStudies=selectedResearchStudies(ts,store,project,conversation,selectedWork);
         JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"build hybrid workflow to "+objective,call);
         JSONObject q=new JSONObject().put("operation",reviewedDiscovery==null?"cognition.integration.hybrid_workflow.next_discovery":"cognition.integration.hybrid_workflow.advance_next_discovery")
             .put("objective",objective).put("skills",skills).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes).put("originalExplanatoryDocuments",evidence.explanatoryDocuments)
-            .put("selectedSettledWork",progress).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory).put("actualHostRevalidatedDurableExperienceWitnesses",reopened).put("externalEffectsAuthorized",false)
+            .put("selectedSettledWork",progress).put("sourceResearchStudies",researchStudies).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory).put("actualHostRevalidatedDurableExperienceWitnesses",reopened).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(catalog!=null)q.put("catalog",catalog);
         if(goalDraft!=null)q.put("goalDraft",goalDraft);
@@ -1012,7 +1052,12 @@ final class ControlGoalWorkflowSynthesis {
                 "connectorPublicInputs","connectorPublicInputsDeclared","fitSourceIds","evaluationSourceIds","operatorSourceIds","scopeDigest","selectedMappingDigest",
                 "selectedStrategyDigest","reviewedFirstStrategyStage","checkpoint","constructionCheckpoint","reviewedEvidenceGraphJoins","evidenceGraphScopeDigest","priorEvidenceGraph","knowledgeRevision","priorKnowledgeRevision","transferAbstraction","selectedAbstractionDigest","selectedTransferDigest","abstractionTransferScopeDigest","differentialCheckpoint","priorFailureTaskId","priorFailureResultPin","previousFailureDiagnosticReviewed","selectedStudy","researchSkill","selectedHypothesisSkills","priorAgenda","skillAssessmentCheckpoint"};
             java.util.Set<String> accepted=java.util.Set.of(allowed);
-            for(var keys=continuationInputs.keys();keys.hasNext();){String key=keys.next();if(!accepted.contains(key))throw new SecurityException("Unexpected discovery continuation field.");q.put(key,continuationInputs.get(key));}
+            for(var keys=continuationInputs.keys();keys.hasNext();){String key=keys.next();
+                // This host-only field selects an exact public crawler scope.
+                // The native proposal may nominate a query, never a public
+                // origin or read permission. Do not send this to the kernel.
+                if("reviewedPublicResearchOrigin".equals(key)){if(reviewedDiscovery==null)throw new SecurityException("Select the exact reviewed native investigation first.");continue;}
+                if(!accepted.contains(key))throw new SecurityException("Unexpected discovery continuation field.");q.put(key,continuationInputs.get(key));}
         }
         if(continuationInputs!=null&&continuationInputs.has("priorFailureTaskId")){
             String id=continuationInputs.getString("priorFailureTaskId"),resultPin=continuationInputs.getString("priorFailureResultPin");
@@ -1032,6 +1077,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject result=call.call(q);
         Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);
         JSONArray currentProgress=settledProgress(ts,project,conversation,selectedWork);
+        JSONArray currentStudies=selectedResearchStudies(ts,store,project,conversation,selectedWork);
         JSONObject now=cognition.reviewedContext(project,conversation),next=now==null?null:now.optJSONObject("discourse");
         JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
         if(currentSkills==null)currentSkills=new JSONObject();else currentSkills=new JSONObject(currentSkills.toString());
@@ -1040,7 +1086,7 @@ final class ControlGoalWorkflowSynthesis {
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
         for(var group:witnessGroups.entrySet())if(durableWorkIds.contains(group.getKey()))ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());
         if(!pin(skills).equals(pin(currentSkills))||!evidence.observations.toString().equals(current.observations.toString())
-            ||!evidence.scopes.toString().equals(current.scopes.toString())||!progress.toString().equals(currentProgress.toString())
+            ||!evidence.scopes.toString().equals(current.scopes.toString())||!progress.toString().equals(currentProgress.toString())||!researchStudies.toString().equals(currentStudies.toString())
             ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
             throw new SecurityException("Original discovery evidence or retained capability scope changed during planning.");
         LinkedHashSet<String> deps=new LinkedHashSet<>();
@@ -1061,6 +1107,23 @@ final class ControlGoalWorkflowSynthesis {
         if(memory!=null&&retrieval!=null&&memory.optString("digest").equals(retrieval.optString("actualRetainedContinualMemoryDigest"))){
             JSONArray witnesses=retrieval.optJSONArray("reopenedRelevantHistoricalWitnesses");
             if(witnesses!=null)for(int j=0;j<witnesses.length();j++){JSONArray rs=witnesses.getJSONObject(j).optJSONArray("originalSourceDependencies");if(rs!=null)for(int k=0;k<rs.length();k++)roots.add(rs.getString(k));}
+        }
+        JSONObject selectedAction=result.optJSONObject("selectedAction");
+        if(selectedAction!=null&&"review-original-source-conceptual-synthesis".equals(selectedAction.opt("kind"))){
+            JSONObject exact=selectedAction.getJSONObject("exactScope");
+            JSONObject review=ControlSourceSynthesisWork.review(app,ts,store,cognition,project,conversation,exact.getString("proposedOriginalSourceQuery"),exact.getJSONArray("selectedOriginalSourceRefs"),call);
+            result.put("reviewedExistingSourceSynthesisWorkCandidate",review).put("requiresSeparateOwnerSourceSynthesisWorkAdmission",true).put("additionalPublicFetchAuthorized",false);
+        }
+        if(continuationInputs!=null&&continuationInputs.has("reviewedPublicResearchOrigin")){
+            JSONObject chosen=continuationInputs.getJSONObject("reviewedPublicResearchOrigin"),nativeScope=result.optJSONObject("selectedScope");
+            JSONObject actualResult=result.optJSONObject("nativeContinuationResult");if(nativeScope==null&&actualResult!=null)nativeScope=actualResult.optJSONObject("selectedScope");
+            if(nativeScope==null||!Boolean.FALSE.equals(nativeScope.opt("queryDisclosedExternally"))||
+                !"crawler.scoped_capture".equals(nativeScope.opt("capabilityId"))||!chosen.optString("selectedActionDigest").equals(selectedActionDigest)||
+                !chosen.optString("actualTypedInquiryDigest").matches("[a-f0-9]{64}")||!chosen.optString("actualTypedInquiryDigest").equals(nativeScope.optString("actualTypedInquiryDigest"))||!Boolean.TRUE.equals(chosen.opt("ownerPublicScopeSelected")))
+                throw new SecurityException("Exact original inquiry and public-source scope review required.");
+            JSONObject scope=ControlPublicResearchWork.scope(nativeScope.getString("proposedOriginalSourceQuery"),chosen.getString("seed"),chosen.getInt("maxPages"),chosen.getInt("maxDepth"));
+            JSONObject review=ControlPublicResearchWork.prepare(app,scope,call);if(!nativeScope.getString("revision").equals(review.optString("descriptorRevision")))throw new SecurityException("Original crawler capability revision changed.");
+            result.put("reviewedExistingPublicResearchWorkCandidate",review).put("actualPublicSourceReadAuthorized",false).put("requiresSeparateOwnerResearchWorkAdmission",true);
         }
         return result.put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(deps))
             .put("hostSelectedOriginalSourcesRevalidated",true).put("externalEffectsAuthorized",false);

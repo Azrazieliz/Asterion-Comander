@@ -84,6 +84,7 @@ mod cross_project_learning;
 mod cross_project_method;
 mod goal_source_discovery;
 mod research_explanatory_agenda;
+mod research_investigation;
 mod research_evidence_graph;
 mod knowledge_revision;
 mod knowledge_improvement;

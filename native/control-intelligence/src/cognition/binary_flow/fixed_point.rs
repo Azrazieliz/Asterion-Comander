@@ -92,7 +92,7 @@ fn transfer(words:&[u32],address:u64,start:usize,first:u64,last:u64,mut state:St
 pub(super) fn analyze(words:&[u32],address:u64,start:usize,blocks:&[Value],all_blocks:bool,budget:&mut usize,c:&AtomicBool)->Result<Value,String>{
  if !all_blocks||blocks.is_empty()||blocks.len()>MAX_BLOCKS||*budget<16{return Ok(json!({"state":"source-flow-scope-unresolved","allOriginalBlocksAdmitted":all_blocks,"dynamicExecutionEstablished":false}));}
  let mut map=BTreeMap::<u64,usize>::new();for(i,b)in blocks.iter().enumerate(){let at=b["start"].as_u64().ok_or("E_INTEGRITY: original flow block start")?;map.insert(at,i);}
- let Some(&entry)=map.get(&address)else{return Err("E_INTEGRITY: declared original function entry block")};
+ let Some(&entry)=map.get(&address)else{return Err("E_INTEGRITY: declared original function entry block".into())};
  let max_work=words.len().saturating_mul(16).min((*budget).saturating_mul(32)).min(200000).max(words.len().min(4096));let mut work=0usize;let mut states=vec![None::<State>;blocks.len()];states[entry]=Some(State::entry());let mut pending=VecDeque::from([entry]);let mut queued=BTreeSet::from([entry]);let mut exits=BTreeMap::<usize,State>::new();let mut complete=true;let mut merges=0usize;
  while let Some(i)=pending.pop_front(){queued.remove(&i);let b=&blocks[i];let first=b["start"].as_u64().unwrap();let last=b["endExclusive"].as_u64().ok_or("E_INTEGRITY: block end")?;
   let Some(s)=transfer(words,address,start,first,last,states[i].as_ref().unwrap().clone(),None,0,&mut work,max_work,c)?else{complete=false;break;};exits.insert(i,s.clone());

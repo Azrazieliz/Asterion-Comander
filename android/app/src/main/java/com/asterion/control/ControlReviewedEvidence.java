@@ -228,6 +228,11 @@ final class ControlReviewedEvidence {
         if(!roots.add(root))return;
         int captureBoundary="browser-capture".equals(kind)?BrowserResearchText.validateCapture(original):0;
         String body=original.substring(captureBoundary);
+        if(captureBoundary==0&&ControlReviewedBinarySource.storageReceipt(original)){
+            JSONObject receipt=ControlAssistantMemory.openReviewedBinarySource(project,original);
+            if(receipt!=null){receipt.put("sourceRoot",root).put("projectSourceRevision",digest).put("hostSelectedOriginalSourceRevalidated",true);
+                body=receipt.toString();kind="reviewed-static-artifact";language="";}
+        }
         Pin pin=new Pin(project,id,digest);
         if(!pins.contains(pin))pins.add(pin);
         JSONObject evidence=new JSONObject().put("sourceRoot",root).put("sourceRevision",digest)

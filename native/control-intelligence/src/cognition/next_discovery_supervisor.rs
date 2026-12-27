@@ -40,7 +40,7 @@ fn revision(q:&Value,goal:&Value,research:&Value,work:&[Value])->String{
     sha(&json!({"objective":q["objective"],"goalDigest":goal["digest"],"researchDigest":research["digest"],"skills":skills,
         "originalSources":sources,"originalTextDocuments":q["originalExplanatoryDocuments"].as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]])).collect::<Vec<_>>(),
         "selectedScopes":scopes,"catalogRevision":q["catalog"]["catalogRevision"],"currentPrinciplePlanningChecks":q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().map(|p|p["digest"].clone()).collect::<Vec<_>>(),
-        "acceptedMeaningProjection":q["acceptedMeaningExperienceProjection"]["digest"],"continualMemoryDigest":q["actualContinualExperienceMemory"]["digest"],"durableQualifiedExperienceWitnessDigests":q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|r["witnessDigest"].clone()).collect::<Vec<_>>(),"currentProjectMethodArtifactDigests":q["currentProjectMethodArtifactDigests"],"settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
+        "acceptedMeaningProjection":q["acceptedMeaningExperienceProjection"]["digest"],"continualMemoryDigest":q["actualContinualExperienceMemory"]["digest"],"durableQualifiedExperienceWitnessDigests":q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|r["witnessDigest"].clone()).collect::<Vec<_>>(),"currentProjectMethodArtifactDigests":q["currentProjectMethodArtifactDigests"],"actualOriginalResearchStudyPins":q["sourceResearchStudies"].as_array().into_iter().flatten().map(|s|s["originalResearchWorkPin"].clone()).collect::<Vec<_>>(),"settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
 }
 fn downstream(body:&Value,start:&str)->usize{
     let mut visited=BTreeSet::new();let mut queue=VecDeque::from([start.to_owned()]);
@@ -261,6 +261,18 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let mut proposals=BTreeMap::new();
     obligations(&mut proposals,gb,rb,objective);
     let acquisition=super::experience_acquisition::study(q,&goal,&research,&work);
+    let investigation=super::research_investigation::derive(q,&goal,&research,c)?;
+    for inquiry in investigation["body"]["actualUnansweredTypedInquiries"].as_array().into_iter().flatten().take(24){
+        let Some(role)=inquiry["logicalRole"].as_str()else{continue;};let question=inquiry["proposedOriginalResearchQuestion"].as_str().unwrap_or("");
+        let opposite=inquiry["actualComparedAttributedEvidence"].as_array().is_some_and(|v|v.iter().any(|r|r["actualOpposingSourceStatements"]==true));
+        let routes=inquiry["actualSelectedSourceAndReadMechanismAlternatives"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Investigate the unresolved original {role} relation"),json!({"actualInvestigationDigest":investigation["digest"],"actualTypedInquiry":inquiry,"proposedOriginalSourceQuery":question,"sourceDraftDigest":goal["digest"],"sourceTruthEstablished":false,"queryDisclosedExternally":false}),role,if opposite{4}else{2},if opposite{116}else{82},1,true);
+        let refs=inquiry["actualOriginalPublicCaptureCandidates"].as_array().into_iter().flatten().map(|r|&r["actualSelectedResearchSourceRef"]).filter(|r|r["kind"]=="public-research-document"&&r["taskId"].is_string()&&r["resultPin"].as_str().is_some_and(hex)&&r["originalSourceRoot"].is_string()).take(8).cloned().collect::<Vec<_>>();
+        if !refs.is_empty(){offer(&mut proposals,"review-original-source-conceptual-synthesis",&format!("Compare original captured definitions and evidence for {role}"),json!({"actualInvestigationDigest":investigation["digest"],"actualTypedInquiryDigest":inquiry["inquiryDigest"],"actualOriginalQuestionRole":role,"proposedOriginalSourceQuery":question,"selectedOriginalSourceRefs":refs,"hostContinuation":"reviewOriginalSourceSynthesis","additionalPublicFetchAuthorized":false,"actualTypedConceptualTruthEstablished":false}),role,3,if opposite{118}else{94},5,true);}
+        for route in routes.iter().take(4){if route["access"]=="public-source-read"{
+            offer(&mut proposals,"review-original-public-research-query",&format!("Review independent original public evidence for {role}"),json!({"actualInvestigationDigest":investigation["digest"],"actualTypedInquiryDigest":inquiry["inquiryDigest"],"actualOriginalQuestionRole":role,"proposedOriginalSourceQuery":question,"capabilityId":route["capabilityId"],"revision":route["revision"],"actualReadMechanismDescriptorDigest":route["actualDescriptorDigest"],"originalPublicCaptureCandidates":inquiry["actualOriginalPublicCaptureCandidates"],"queryDisclosedExternally":false,"separatePublicSourceScopeRequired":true,"actualOriginalScopeNotYetSelected":true}),role,3,if opposite{109}else{90},3,true);
+        }}
+    }
     for need in acquisition["body"]["actualTypedAcquisitionNeeds"].as_array().into_iter().flatten(){
         let role=need["logicalRole"].as_str().unwrap_or("original source role");
         let basis=&need["exactOriginalBasis"];
@@ -435,7 +447,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let mut outcomes=graph_input["actualExperienceOutcomeLedger"].as_array().cloned().unwrap_or_default();
     outcomes.extend(acquisition["body"]["selectedActualWorkLearningTransitions"].as_array().into_iter().flatten().map(|r|r["actualUnifiedExperienceOutcome"].clone()).filter(Value::is_object));graph_input["actualExperienceOutcomeLedger"]=json!(outcomes);
     let graph=super::experience_kernel::build(&graph_input,c)?;let graph=super::experience_kernel::planning_view(&graph);
-    let body=json!({"schema":"asterion.control.next-discovery-supervisor/1","originalObjective":objective,"actualUnifiedExperienceAcquisitionAgenda":acquisition,"actualUnifiedExperienceGraph":graph,"suppressedExperienceActions":suppressed,
+    let body=json!({"schema":"asterion.control.next-discovery-supervisor/1","originalObjective":objective,"actualUnifiedExperienceAcquisitionAgenda":acquisition,"actualSharedConceptualInvestigation":investigation,"actualUnifiedExperienceGraph":graph,"suppressedExperienceActions":suppressed,
         "goalDraftDigest":goal["digest"],"researchAgendaDigest":research["digest"],"evidenceRevision":current_revision,
         "originalSourceObligationContract":gb["sourceObligationContract"],"independentOriginalObjectiveCoverageReview":gb["independentOriginalObjectiveCoverageReview"],
         "rankedActions":actions,"candidateOriginalGoalStrategies":strategies,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),

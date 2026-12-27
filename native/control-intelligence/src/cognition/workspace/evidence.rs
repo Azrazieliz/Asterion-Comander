@@ -368,6 +368,16 @@ impl Evidence{
         self.receipts.retain(|r|r["basis"]!="exact selected original prose admitted for focused read-only clause analysis");
     }
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
+    pub(super) fn only_reviewed_static_artifacts(&self)->bool{!self.sources.is_empty()&&self.sources.iter().all(|s|s.kind=="reviewed-static-artifact")}
+    pub(super) fn has_reviewed_static_artifact(&self)->bool{self.sources.iter().any(|s|s.kind=="reviewed-static-artifact")}
+    pub(super) fn reviewed_static_artifacts(&self)->Result<Vec<(String,String,String,Value)>,String>{
+        let mut out=Vec::new();for source in &self.sources{if source.kind!="reviewed-static-artifact"{continue;}
+            if !source.facts.is_empty()||!source.rules.is_empty()||source.text.len()>8*1024*1024||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: reviewed binary original source boundary".into());}
+            let row:Value=serde_json::from_str(&source.text).map_err(|e|e.to_string())?;super::binary_meaning::validate_source(&row,&source.source_root,&source.source_revision)?;
+            out.push((source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),row));}
+        Ok(out)
+    }
+
     pub(super) fn historical_owner_passages(&self)->Result<Vec<Value>,String>{
         let mut rows=vec![];for source in &self.sources{if let Some(row)=source.historical_owner_provenance()?{rows.push(row);if rows.len()>=12{break;}}}Ok(rows)
     }
@@ -462,6 +472,18 @@ impl Evidence{
               a["externalEffectsAuthorized"]!=false||a["activationAuthorized"]!=false||!source.rules.is_empty()||source.text.len()>3*1024*1024{return Err("E_EVIDENCE: reviewed native experience Work source changed".into());}
             if a["actualNativeIndependentOutcomes"].as_array().is_none_or(|v|v.len()>32)||a["actualIndependentRelationalMechanismStudies"].as_array().is_none_or(|v|v.len()>6){return Err("E_RESOURCE: reviewed native experience Work extent".into());}
             out.push(a.clone());
+        }Ok(out)
+    }
+    /// Only actual selected immutable public research Work may provide
+    /// captured original statements; no additional public read is implied.
+    pub(super) fn reviewed_work_research_studies(&self)->Result<Vec<Value>,String>{
+        let mut out=Vec::new();for source in &self.sources{
+            if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.starts_with('{'){continue;}
+            let Ok(a)=serde_json::from_str::<Value>(&source.text)else{continue;};let row=if a["schema"]=="asterion.control.reviewed-work-public-research-attachment/1"{&a}else{&a["actualPublicResearchAttachment"]};if row.is_null(){continue;}
+            let id=row["taskId"].as_str().filter(|s|!s.is_empty()).ok_or("E_SCOPE: original public research Work identity")?;let digest=row["resultDigest"].as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_SCOPE: original public research result pin")?;
+            let expected=format!("reviewed-work:{}",asterion_store::persistence::hash(json!({"id":id,"digest":digest}).to_string().as_bytes()));let study=&row["actualOriginalResearchStudy"];
+            if row["schema"]!="asterion.control.reviewed-work-public-research-attachment/1"||source.source_root!=expected||row["sourceRoot"]!=expected||source.source_revision!=digest||study["originalResearchWorkPin"]["taskId"]!=id||study["originalResearchWorkPin"]["resultPin"]!=digest||row["externalEffectsAuthorized"]!=false||row["sourceTruthEstablished"]!=false||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||source.text.len()>3*1024*1024||!source.rules.is_empty(){return Err("E_INTEGRITY: original selected public research Work evidence changed".into());}
+            let mut selected=study.clone();selected["currentReviewedWorkSourceRoot"]=json!(expected);out.push(selected);
         }Ok(out)
     }
     pub(super) fn actual_selected_pdf_text_sources(&self)->impl Iterator<Item=(&str,&str,&str,&str)>{self.sources.iter().filter(|s|s.kind=="document"&&s.source_root.starts_with("reviewed-selected-pdf-text:")).map(|s|(s.source_root.as_str(),s.source_revision.as_str(),s.source_sha256.as_str(),s.text.as_str()))}
@@ -571,6 +593,7 @@ impl Evidence{
                 return Err("E_EVIDENCE: transient screen scope required".into());
             }
             source.historical_owner_provenance()?;source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;source.diagram_topology_provenance()?;source.visual_language_context_provenance()?;source.scene_continuity_provenance()?;source.open_visual_concept_provenance()?;source.visual_source_memory_provenance()?;source.source_objective_projection_provenance()?;source.document_visual_panel_provenance()?;source.highres_projected_video_provenance()?;source.audiovisual_source_context_provenance()?;source.stereo_source_depth_provenance()?;source.stereo_spatial_map_provenance()?;source.original_source_visibility_provenance()?;source.exact_decoded_raster_equivalence_provenance()?;source.original_pdf_grayscale_replication_provenance()?;source.selected_pdf_text_source_provenance()?;source.articulated_source_part_provenance()?;source.original_recording_attention_provenance()?;source.original_recording_visual_text_provenance()?;source.original_recording_speech_source_provenance()?;source.original_recording_visual_working_clock_provenance()?;source.original_source_contour_layering_provenance()?;source.original_source_reflection_provenance()?;source.original_source_monocular_perspective_provenance()?;source.elysium_voice_source_provenance()?;source.explicit_preview_endpoint_provenance()?;source.continuous_screen_tracker_provenance()?;
+            if source.kind=="reviewed-static-artifact"{if !source.facts.is_empty()||!source.rules.is_empty()||source.text.len()>8*1024*1024{return Err("E_EVIDENCE: exact reviewed static source extent and scope".into());}let row:Value=serde_json::from_str(&source.text).map_err(|e|e.to_string())?;super::binary_meaning::validate_source(&row,&source.source_root,&source.source_revision)?;}
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
                 let valid=|roots:&[String]|roots.contains(&source.source_root)&&roots.iter().all(|root|root==&source.source_root||grammar.contains(root.as_str()));
@@ -892,12 +915,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}
     let source=&s.evidence.sources[s.evidence.cursor];
     let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());
+    if kind=="reviewed-static-artifact"{
+        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,"assertionCount":0,"ruleCount":0,"basis":"authenticated exact selected original artifact static report, source-meaning projection only","sourceTruthIndependentlyEstablished":false,"actualArtifactExecutionEstablished":false,"externalEffectsAuthorized":false}));s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);return Ok(());
+    }
     if kind=="document"&&is_vector_document(&source.text)&&source.facts.is_empty()&&source.rules.is_empty(){
         if sha!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: original vector source changed".into());}
         s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,"sourceMediaForm":"original-vector-geometry","assertionCount":0,"ruleCount":0,"basis":"exact original visual artifact, pending native perceptual interpretation; not sentence prose","sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false}));s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
     }
 
-    if kind=="typed-observation"&&root.starts_with("reviewed-work:")&&source.text.starts_with('{')&&serde_json::from_str::<Value>(&source.text).is_ok_and(|v|matches!(v["schema"].as_str(),Some("asterion.control.reviewed-work-principle-attachment/1"|"asterion.control.reviewed-work-continual-experience-attachment/1"))){
+    if kind=="typed-observation"&&root.starts_with("reviewed-work:")&&source.text.starts_with('{')&&serde_json::from_str::<Value>(&source.text).is_ok_and(|v|matches!(v["schema"].as_str(),Some("asterion.control.reviewed-work-principle-attachment/1"|"asterion.control.reviewed-work-continual-experience-attachment/1"|"asterion.control.reviewed-work-public-research-attachment/1"))){
         // This is a bounded selected source study. It is not natural-language
         // text for adaptation or a direct world assertion. Preserve only
         // existing Work-status observations and replay study evidence separately.

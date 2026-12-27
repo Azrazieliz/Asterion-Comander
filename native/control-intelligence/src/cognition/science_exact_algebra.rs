@@ -3,6 +3,7 @@
 //! original divisor domains survive cancellation and differentiation.
 use num_bigint::BigInt;use num_rational::BigRational as Q;use num_traits::{One,Zero,Signed};use serde_json::{json,Value};use std::{collections::BTreeMap,sync::atomic::{AtomicBool,Ordering}};
 type Mono=Vec<(String,u32)>;type Poly=BTreeMap<Mono,Q>;
+#[path="science_exact_algebra/real_analysis.rs"]mod real_analysis;
 #[derive(Clone,Debug)]struct Rational{num:Poly,den:Poly,domain:Vec<Poly>}
 struct Budget<'a>{work:u64,memory:u64,used:u64,cancel:&'a AtomicBool}
 impl Budget<'_>{
@@ -91,6 +92,9 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let p=parse(original,&mut budget)?;let mut output=json!({"schema":"asterion.control.native-exact-symbolic-algebra/1","state":"native-exact-symbolic-algebra-completed","originalExpression":original,"sourceRoot":root,"normalizedOriginal":rational_json(&p),"exactArbitraryPrecisionRationalArithmetic":true,"originalDomainPreserved":true,"floatingApproximationUsed":false,"externalEffectsAuthorized":false});
  match mode{
  "normalize"=>output["result"]=rational_json(&p),
+ "roots"|"solve-real"=>{let var=q["variable"].as_str().filter(|s|!s.is_empty()).ok_or("E_TYPE: original nonlinear equation variable")?;output["realRootAnalysis"]=real_analysis::roots(&p,var,q,&mut budget)?;},
+ "limit"=>{let var=q["variable"].as_str().filter(|s|!s.is_empty()).ok_or("E_TYPE: original limit variable")?;let at=q["at"].as_str().ok_or("E_TYPE: exact original limit approach")?;output["limitAnalysis"]=real_analysis::limit(&p,var,at,&mut budget)?;},
+ "sign-chart"|"inequality-domain"=>{let var=q["variable"].as_str().filter(|s|!s.is_empty()).ok_or("E_TYPE: original sign analysis variable")?;output["signAnalysis"]=real_analysis::sign_chart(&p,var,q,&mut budget)?;},
  "differentiate"|"gradient"=>{let vars=if mode=="differentiate"{vec![q["variable"].as_str().ok_or("E_TYPE: original derivative variable")?.to_owned()]}else{q["variables"].as_array().ok_or("E_TYPE: derivative variables")?.iter().map(|x|x.as_str().map(str::to_owned).ok_or("E_TYPE: derivative variable string")).collect::<Result<Vec<_>,_>>()?};if vars.is_empty()||vars.len()>16||vars.iter().any(|s|s.is_empty()){return Err("E_TYPE: exact derivative variables".into());}
   let mut derivatives=vec![];for var in vars{let d=derivative(&p,&var,&mut budget)?;derivatives.push(json!({"variable":var,"result":rational_json(&d),"rule":"formal exact polynomial derivative and quotient rule"}));}output["derivatives"]=json!(derivatives);},
  "identity"=>{let other=q["otherExpression"].as_str().ok_or("E_TYPE: other original expression")?;let b=parse(other,&mut budget)?;let difference=cross(&p,&b,&mut budget)?;let domain=union_domain(&p.domain,&b.domain)?;output["identityHoldsOnCommonOriginalDomain"]=json!(difference.is_empty());output["exactCrossPolynomialDifference"]=poly_json(&difference);output["commonOriginalNonzeroDomains"]=json!(domain.iter().map(|p|format!("{} != 0",poly_text(p))).collect::<Vec<_>>());},

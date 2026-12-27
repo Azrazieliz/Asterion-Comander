@@ -804,6 +804,10 @@ fn pre_observation_agenda(q:&Value,objective:&str,c:&AtomicBool)->R<Value>{
         "missingEvidence":missing,"sourceTruthIndependentlyEstablished":false,"causalDirectionEstablished":false,
         "externalEffectsAuthorized":false,"ownerReviewRequired":true});
     let mut agenda=json!({"state":"research-evidence-acquisition-needed","body":body,"digest":sha(&body.to_string()),"externalEffectsAuthorized":false});
+    let shared=super::research_investigation::derive(q,&q["goalDraft"],&agenda,c)?;
+    if shared.is_object(){let mut missing=agenda["body"]["missingEvidence"].as_array().cloned().unwrap_or_default();let mut represented=missing.iter().filter_map(|m|m["logicalRole"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+        for row in shared["body"]["actualUnansweredTypedInquiries"].as_array().into_iter().flatten(){if let Some(role)=row["logicalRole"].as_str(){if represented.insert(role.into()){missing.push(json!({"logicalRole":role,"requiredShape":row["requiredEvidenceShape"],"reason":"actual unresolved typed conceptual inquiry","acquisitionObjective":row["proposedOriginalResearchQuestion"],"actualOriginalInquiryDigest":row["inquiryDigest"],"actualOriginalRequirementBasis":row["exactOriginalRequirementBasis"],"acquisitionCandidates":row["actualSelectedSourceAndReadMechanismAlternatives"],"newEffectsAuthorized":false}));}}}
+        agenda["body"]["missingEvidence"]=json!(missing);agenda["body"]["actualSharedConceptualInvestigation"]=shared;agenda["digest"]=json!(sha(&agenda["body"].to_string()));}
     attach_source_obligations(q,&mut agenda,c)?;
     attach_acquisition_plans(q,&mut agenda,c)?;
     Ok(agenda)

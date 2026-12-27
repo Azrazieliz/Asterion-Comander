@@ -1829,7 +1829,7 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Build shared objective context","Attach small text to next message","Import searchable project text","Manage imported project sources","Import PDF text by page range","Analyze a selected image or video locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results","Use acquired native model in Chat"},(dialog,choice)->{
+            .setItems(new String[]{"Build shared objective context","Attach small text to next message","Import project text or software source","Manage imported project sources","Import PDF text by page range","Analyze a selected image or video locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results","Use acquired native model in Chat"},(dialog,choice)->{
                 if(!idle()||original!=session.conversation)return;
                 if(choice==0){showUnifiedObjectiveContext(original.project);return;}
                 int which=choice-1;
@@ -1857,7 +1857,7 @@ public final class AssistantActivity extends Activity {
                     catch(RuntimeException failure){cancelTextAttachment();notice("Document picker unavailable.");}
                     return;
                 }
-                picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml","application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+                picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/octet-stream","application/zip","application/vnd.android.package-archive","application/x-executable","application/wasm","application/x-msdownload"});
                 openSourcePicker(AssistantSourceIntake.Kind.TEXT,picker);
             }).setNegativeButton("Cancel",null).show();
     }
@@ -2435,7 +2435,7 @@ public final class AssistantActivity extends Activity {
     }
     private void reviewProjectTextSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Import searchable project source")
-            .setMessage("Store a private encrypted source in "+attempt.project+"? UTF-8 text and Word DOCX main-body text are supported within available memory. Original DOCX images and non-body parts are not interpreted by this text importer. The selected source is reference data, never executed or uploaded.")
+            .setMessage("Store a private encrypted source in "+attempt.project+"? UTF-8 text, Office main-body projections and supported software artifacts are reviewed locally within available memory. Software import stores only an authenticated static-analysis receipt bound to the exact original bytes; the original is not executed, uploaded or retained as conversational text.")
             .setPositiveButton("Import",(d,w)->{
                 if(admitSource(attempt,uri)&&!session.importProjectText(this,attempt,uri))notice("Text import was not admitted.");
             })
@@ -2533,7 +2533,7 @@ public final class AssistantActivity extends Activity {
         });
     }
     private static JSONArray selectedStudyReferences(JSONArray ready,boolean[] checked)throws Exception{
-        JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i]){JSONObject row=ready.getJSONObject(i);if("source-experience".equals(row.optString("kind"))||ControlProjectCompilerContinuation.REVISION_STUDY_KIND.equals(row.optString("kind"))||ControlOriginalRelationStudySources.KIND.equals(row.optString("kind"))){JSONObject ref=new JSONObject().put("kind",row.getString("kind")).put("taskId",row.getString("taskId")).put("resultPin",row.getString("resultPin"));if(row.has("originalPointer"))ref.put("originalPointer",row.getString("originalPointer"));refs.put(ref);}else refs.put(new JSONObject().put("kind","document").put("source",row));}return refs;
+        JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i]){JSONObject row=ready.getJSONObject(i);if("source-experience".equals(row.optString("kind"))||ControlProjectCompilerContinuation.REVISION_STUDY_KIND.equals(row.optString("kind"))||ControlOriginalRelationStudySources.KIND.equals(row.optString("kind"))||ControlFailedCompetenceOperatorSource.KIND.equals(row.optString("kind"))||"public-research-document".equals(row.optString("kind"))){JSONObject ref=new JSONObject().put("kind",row.getString("kind")).put("taskId",row.getString("taskId")).put("resultPin",row.getString("resultPin"));if(row.has("originalPointer"))ref.put("originalPointer",row.getString("originalPointer"));if(row.has("originalSourceRoot"))ref.put("originalSourceRoot",row.getString("originalSourceRoot"));refs.put(ref);}else refs.put(new JSONObject().put("kind","document").put("source",row));}return refs;
     }
     private static final String[] STUDY_ROLES={"goalSourceIds","fitSourceIds","competenceEvaluationSourceIds","wholeGoalEvaluationSourceIds","operatorSourceIds"};
     private static String studyRoleLabel(String key){return switch(key){case "goalSourceIds"->"Original goal / reference";case "fitSourceIds"->"Original learning examples";case "competenceEvaluationSourceIds"->"Independent skill evaluation";case "wholeGoalEvaluationSourceIds"->"Independent whole-goal outcomes";case "operatorSourceIds"->"Original operator / implementation";default->"Unknown role";};}

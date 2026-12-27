@@ -9,7 +9,7 @@ struct Group{name:String,members:BTreeSet<String>}
 fn reachable(start:&str,defs:&BTreeMap<String,Value>)->Result<BTreeSet<String>,String>{let f=defs.get(start).ok_or("E_INTEGRITY: original selected callable missing")?;Ok(closure(&f["body"],defs)?.into_keys().collect())}
 fn groups(selected:&BTreeSet<String>,defs:&BTreeMap<String,Value>)->Result<Vec<Group>,String>{
  let reach=selected.iter().map(|n|Ok((n.clone(),reachable(n,defs)?))).collect::<Result<BTreeMap<_,_>,String>>()?;
- let mut remaining=selected.clone();let mut result=vec![];while let Some(n)=remaining.pop_first(){let members=remaining.iter().filter(|x|reach[&n].contains(*x)&&reach[*x].contains(&n)).cloned().chain(std::iter::once(n)).collect::<BTreeSet<_>>();for m in &members{remaining.remove(m);}result.push(Group{name:format!("native_scope_{}",result.len()),members});}Ok(result)
+ let mut remaining=selected.clone();let mut result=vec![];while let Some(n)=remaining.pop_first(){let members=remaining.iter().filter(|x|reach[&n].contains(*x)&&reach[*x].contains(&n)).cloned().chain(std::iter::once(n.clone())).collect::<BTreeSet<_>>();for m in &members{remaining.remove(m);}result.push(Group{name:format!("native_scope_{}",result.len()),members});}Ok(result)
 }
 fn input(path:&str,inside:bool)->Value{json!({"op":"input","path":if inside{format!("/context{path}")}else{path.to_owned()}})}
 fn rewrite(v:&Value,inside:bool,owner:Option<usize>,membership:&BTreeMap<String,usize>,ports:&[String])->Result<Value,String>{

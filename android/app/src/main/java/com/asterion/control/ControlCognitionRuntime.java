@@ -568,9 +568,11 @@ public final class ControlCognitionRuntime {
         ControlWorkEvidence.Admission admission=ControlWorkEvidence.open(tasks,cognition,project,conversation,task,digest);
         JSONObject attachment=ControlGoalLearningCycleWork.reviewedPrincipleAttachment(app,tasks,cognition,nativeCognition,admission.lease(),this::cognitiveQuantum);
         JSONObject experience=ControlGoalWorkflowSynthesis.reviewedContinualExperienceAttachment(app,tasks,cognition,nativeCognition,admission.lease(),this::cognitiveQuantum);
-        if(attachment==null&&experience==null)return admission;
+        JSONObject research=ControlGoalWorkflowSynthesis.reviewedPublicResearchAttachment(tasks,admission.lease());
+        if(attachment==null&&experience==null&&research==null)return admission;
         JSONObject row=new JSONObject(admission.evidence().toString());String root=row.getString("sourceRoot");
         if(experience!=null){experience.put("sourceRoot",root);if(attachment==null)attachment=experience;else attachment.put("actualContinualExperienceAttachment",experience);}
+        if(research!=null){research.put("sourceRoot",root);if(attachment==null)attachment=research;else attachment.put("actualPublicResearchAttachment",research);}
         attachment.put("sourceRoot",root);String text=attachment.toString();
         row.put("text",text).put("sourceSha256",NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         return new ControlWorkEvidence.Admission(admission.lease(),row);
@@ -1554,6 +1556,12 @@ public final class ControlCognitionRuntime {
             }
         }
         JSONArray relation=ControlOriginalRelationStudySources.choices(tasks,project,conversation,rows);for(int i=0;i<relation.length();i++)choices.put(relation.getJSONObject(i));
+        for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i),request=row==null?null:row.optJSONObject("request"),result=row==null?null:row.optJSONObject("result");
+            if(request==null||result==null||!ControlPublicResearchWork.OPERATION.equals(request.opt("operation"))||!"completed-source-comparison".equals(result.opt("state")))continue;String id=row.getString("id"),pin=ControlCognitiveTasks.requestSha256(result);
+            if(!tasks.reviewedResultCurrent(id,pin,project,conversation))continue;
+            JSONObject research=result.optJSONObject("research");JSONArray original=research==null?null:research.optJSONArray("sourceRows");
+            for(int j=0;original!=null&&j<original.length();j++){JSONObject captured=original.getJSONObject(j);if(captured.optString("sourceRoot").startsWith("crawler-source:")&&captured.optString("sourceSha256").matches("[a-f0-9]{64}"))choices.put(new JSONObject().put("kind","public-research-document").put("taskId",id).put("resultPin",pin).put("originalSourceRoot",captured.getString("sourceRoot")).put("name","Captured original: "+captured.optString("url")));}
+        }
         return choices;
     }
     JSONObject reviewSourceSystemInvention(String project,String objective,JSONArray selected,JSONObject independent)throws Exception{return ControlSourceSystemInvention.review(cognition,project,objective,selected,independent);}

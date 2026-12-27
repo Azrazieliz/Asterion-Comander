@@ -1,0 +1,18 @@
+{
+  "schema": "asterion.control.later-consolidated-native-source-type-qualification/1",
+  "originalIntegratedSourceCheckpoint": "e8898927dc6bca09fe698cce4bae6d3b11c2fce5",
+  "hostCorrectedSourceRevision": "8c3be145ce5930fd6f4a1a012481797220811091",
+  "hostCorrectedSourceTree": "b24d018dbf677fe12d34321b0a4b9057441983aa",
+  "actualConsolidatedRustTypeCheck": true,
+  "actualCompilationMode": "cargo check --offline --locked --bin control-kernel; isolated host rlib; no executable codegen",
+  "actualTypeCheckLogSha256": "442d37791abf3223c46f00cbdf16cc934b2dea684bc61faf13453811f04a48f1",
+  "actualFinalCheckDurationSeconds": 242,
+  "actualParserOnlyPreflightChangedFiles": 71,
+  "actualParserBlockersAtFrozenRevision": 0,
+  "actualTypeIntegrationDiagnosticsCorrected": 3,
+  "runtimeBehaviorQualified": false,
+  "androidQualified": false,
+  "generalIntelligenceQualified": false,
+  "newIntermediateModelTraining": false,
+  "laterSourceExtensionsNotIncluded": true
+}

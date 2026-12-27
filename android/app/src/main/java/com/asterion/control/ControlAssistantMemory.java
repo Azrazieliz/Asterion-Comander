@@ -113,6 +113,25 @@ final class ControlAssistantMemory {
         try{return new String(plain,StandardCharsets.UTF_8);}
         finally{java.util.Arrays.fill(plain,(byte)0);}
     }
+    /** Authenticate a native static artifact receipt at its selected project
+     * boundary. Importing ordinary JSON with the same schema cannot grant
+     * the authenticated typed-source provenance. */
+    static String sealReviewedBinarySource(String project,JSONObject body)throws Exception{
+        String encoded=body.toString(),digest=ControlReviewedEvidence.sha(encoded);
+        ContentValues seal=new ContentValues();sealSource(seal,key(),"reviewed-static-artifact-v1\n"+project,digest);
+        return new JSONObject().put("schema",ControlReviewedBinarySource.STORAGE_SCHEMA).put("body",encoded)
+            .put("nonce",android.util.Base64.encodeToString(seal.getAsByteArray("nonce"),android.util.Base64.NO_WRAP))
+            .put("payload",android.util.Base64.encodeToString(seal.getAsByteArray("payload"),android.util.Base64.NO_WRAP)).toString();
+    }
+    static JSONObject openReviewedBinarySource(String project,String exactStorage)throws Exception{
+        JSONObject stored=new JSONObject(exactStorage);
+        if(!ControlReviewedBinarySource.STORAGE_SCHEMA.equals(stored.opt("schema")))return null;
+        String body=stored.getString("body"),digest=ControlReviewedEvidence.sha(body);
+        byte[] nonce=android.util.Base64.decode(stored.getString("nonce"),android.util.Base64.NO_WRAP),payload=android.util.Base64.decode(stored.getString("payload"),android.util.Base64.NO_WRAP);
+        try{if(nonce.length!=12||payload.length>256||!digest.equals(openSource(key(),"reviewed-static-artifact-v1\n"+project,nonce,payload)))throw new SecurityException("reviewed_binary_receipt_authentication");
+            JSONObject source=new JSONObject(body);if(!ControlReviewedBinarySource.ENVELOPE_SCHEMA.equals(source.opt("schema")))throw new SecurityException("reviewed_binary_receipt_schema");return source;
+        }finally{java.util.Arrays.fill(nonce,(byte)0);java.util.Arrays.fill(payload,(byte)0);}
+    }
     static String importProjectSource(Context c,String project,ProjectSourceText document)throws Exception{
         if(project==null||!project.matches("[A-Za-z0-9_. -]{1,80}"))
             throw new IllegalArgumentException("invalid_project");
@@ -317,6 +336,7 @@ final class ControlAssistantMemory {
             if(!ProjectSourceText.validMetadata(chars,bytes)||ordinal<0||start<0||end<=start||end>chars)
                 throw new SecurityException("reviewed_project_passage_span");
             String name=openSource(secret,sourceAad(id,project,digest,"name"),row.getBlob(3),row.getBlob(4));
+            if(name.startsWith(ControlReviewedBinarySource.NAME_PREFIX))throw new SecurityException("reviewed_binary_requires_complete_explicit_source");
             String part=openSource(secret,sourceAad(id,project,digest,ordinal+":"+start+":"+end),row.getBlob(7),row.getBlob(8));
             if(part.length()!=end-start)throw new SecurityException("reviewed_project_passage_extent");
             return new ProjectPassage(project,id,name,digest,ordinal,start,end,chars,part);
@@ -393,6 +413,7 @@ final class ControlAssistantMemory {
                             byte[] payload=sources.getBlob(5);
                             name=openSource(secret,sourceAad(id,project,digest,"name"),sources.getBlob(4),payload);
                         }catch(Exception invalid){unreadable++;continue;}
+                        if(name.startsWith(ControlReviewedBinarySource.NAME_PREFIX))continue;
                         // Under real heap contention, do not allocate all
                         // passage metadata or attempt an optional cache.
                         // Stream the authenticated rows, score exact text,

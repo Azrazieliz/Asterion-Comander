@@ -4,7 +4,7 @@
 //! authored outcomes are opened only after the actual source link is frozen.
 use super::*;
 use super::super::{repository,repository_autodiscovery};
-fn lang(p:&str)->Option<&'static str>{match p.rsplit('.').next()?{"py"=>"python","rs"=>"rust","go"=>"go","java"=>"java","kt"=>"kotlin","js"|"mjs"|"cjs"=>"javascript","ts"|"tsx"|"mts"|"cts"=>"typescript","c"|"h"=>"c","cpp"|"cc"|"cxx"|"hpp"=>"cpp",_=>None}}
+fn lang(p:&str)->Option<&'static str>{Some(match p.rsplit('.').next()?{"py"=>"python","rs"=>"rust","go"=>"go","java"=>"java","kt"=>"kotlin","js"|"mjs"|"cjs"=>"javascript","ts"|"tsx"|"mts"|"cts"=>"typescript","c"|"h"=>"c","cpp"|"cc"|"cxx"|"hpp"=>"cpp",_=>return None})}
 fn development_source(path:&str)->bool{!path.split('/').any(|p|matches!(p,"tests"|"test"|"fixtures"|"benchmarks"|"node_modules"|"target"))&&!path.rsplit('/').next().is_some_and(|p|p.starts_with("test_")||p.ends_with("_test.go")||p.contains(".test.")||p.contains(".spec.")||p.starts_with("acceptance")||p.starts_with("independent_")||p.ends_with("_laws.py"))}
 fn bind(shape:&Value,input_shape:&Value)->Option<Option<String>>{let f=shape["fields"].as_object()?;if input_shape["kind"]=="record"&&input_shape["fields"].as_object().is_some_and(|a|a.keys().eq(f.keys())){return Some(None);}if f.len()==1{let(k,v)=f.iter().next()?;if v["kind"]==input_shape["kind"]{return Some(Some(k.clone()));}}None}
 fn projected(input:&Value,key:&Option<String>)->Value{if let Some(k)=key{let mut o=serde_json::Map::new();o.insert(k.clone(),input.clone());Value::Object(o)}else{input.clone()}}

@@ -1377,10 +1377,10 @@ final class AssistantSession {
         work.execute(()->{
             String outcome,sourceId="",sourceName="";
             try{
-                ProjectSourceText source=pdf?AssistantPdfImport.extract(app,uri,first,last):readProjectText(app,uri);
+                ProjectSourceText source=pdf?AssistantPdfImport.extract(app,uri,first,last):readProjectText(app,uri,scope);
                 sourceId=ControlAssistantMemory.importProjectSource(app,scope,source);sourceName=source.name;
                 outcome=pdf?"Encrypted PDF text available: "+source.name+
-                    ". Only extracted text is searchable; images and diagrams have not been analyzed.":"Encrypted source available: "+source.name+".";
+                    ". Only extracted text is searchable; images and diagrams have not been analyzed.":(source.name.startsWith(ControlReviewedBinarySource.NAME_PREFIX)?"Private static software receipt available: "+source.name+". No original executable retained or run.":"Encrypted source available: "+source.name+".");
             }catch(Exception failure){
                 String reason=failure.getMessage();
                 if(pdf&&"no_extractable_text".equals(reason))outcome="No extractable text on the selected pages. Image-only pages require a vision or OCR engine.";
@@ -1401,7 +1401,7 @@ final class AssistantSession {
         });
         return true;
     }
-    private static ProjectSourceText readProjectText(Context app,android.net.Uri uri)throws Exception{
+    private static ProjectSourceText readProjectText(Context app,android.net.Uri uri,String project)throws Exception{
         android.content.ContentResolver provider=app.getContentResolver();
         String name="Imported text";
         try(android.database.Cursor cursor=provider.query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
@@ -1445,6 +1445,7 @@ final class AssistantSession {
                 String shortName=name.length()>54?name.substring(0,54):name;
                 return new ProjectSourceText(shortName+" [DOCX main body, original SHA-256 "+digest+"]",text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
+            if(ControlReviewedBinarySource.recognized(raw))return ControlReviewedBinarySource.inspect(project,name,raw);
             return new ProjectSourceText(name,raw);
         }finally{java.util.Arrays.fill(raw,(byte)0);}
     }

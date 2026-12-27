@@ -1351,7 +1351,22 @@ int shown=0;
         return inertAnswer("One possible answer is "+values+". A pattern derived from separate source examples also matched "+review.length()+" other source observations, but it does not establish this answer.");
     }
     /** A typed native evidence-gap receipt, never a marker parsed from document or image text. */
-    static String nativeResearchQuery(JSONObject result){return result==null?null:verifiedResearchGap(result,result.optJSONObject("answers"));}
+    static String nativeResearchQuery(JSONObject result){
+        if(result==null)return null;String existing=verifiedResearchGap(result,result.optJSONObject("answers"));if(existing!=null)return existing;
+        JSONObject b=verifiedConceptualInvestigation(result);if(b==null)return null;JSONArray rows=b.optJSONArray("actualUnansweredTypedInquiries");if(rows==null||rows.length()==0)return null;
+        JSONObject first=rows.optJSONObject(0);if(first==null||!Boolean.FALSE.equals(first.opt("answerEstablished"))||!Boolean.FALSE.equals(first.opt("publicDisclosureAuthorized")))return null;
+        try{return AssistantResearchPlan.query(first.optString("proposedOriginalResearchQuestion"));}catch(IllegalArgumentException invalid){return null;}
+    }
+    private static JSONObject verifiedConceptualInvestigation(JSONObject result){
+        if(result==null||!INTERACTION.equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;
+        JSONObject answers=result.optJSONObject("answers"),grounding=result.optJSONObject("grounding"),p=answers==null?null:answers.optJSONObject("actualSharedConceptualInvestigation"),b=p==null?null:p.optJSONObject("body");
+        if(b==null||grounding==null||!"asterion.control.source-bound-native-conceptual-investigation/1".equals(b.opt("schema"))||
+            !b.optString("originalObjectiveDigest").matches("[a-f0-9]{64}")||!b.optString("actualAcceptedMeaningProjectionDigest").matches("[a-f0-9]{64}")||
+            !grounding.optString("utteranceSource").equals(b.optString("originalOwnerSource"))||!Boolean.FALSE.equals(b.opt("sourceTruthEstablished"))||!Boolean.FALSE.equals(b.opt("externalEffectsAuthorized"))||
+            !Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
+        if(!java.util.Set.of("unknown","planning-evidence-required","ordinary-original-source-goal-discovery").contains(answers.optString("status"))&&!"unresolved".equals(result.opt("state")))return null;
+        try{return ControlCognitiveTasks.requestSha256(b).equals(p.optString("digest"))?b:null;}catch(Exception invalid){return null;}
+    }
     /** Native, exactly verified unestablished read-only question. This may
      * request existing local project evidence, not execution or external fetch. */
     static String nativeLocalEvidenceGapQuery(JSONObject result){
@@ -1364,7 +1379,8 @@ int shown=0;
         if(nativeResearchQuery(result)==null)return "";
         JSONObject answers=result.optJSONObject("answers"),gap=answers==null?null:answers.optJSONObject("evidenceGap");
         JSONObject scope=gap==null?null:gap.optJSONObject("candidateObservationScope"),interpretation=scope==null?null:scope.optJSONObject("contextualInterpretation");
-        return interpretation==null?"":interpretation.optString("originalQuestionTextSha256","");
+        if(interpretation!=null)return interpretation.optString("originalQuestionTextSha256","");
+        JSONObject investigation=verifiedConceptualInvestigation(result);return investigation==null?"":investigation.optString("originalObjectiveDigest","");
     }
     private static boolean ownerContinuedGoal(JSONObject result,String original,Object current){
         JSONObject meaning=result.optJSONObject("meaning"),receipt=meaning==null?null:meaning.optJSONObject("goalInputContinuation");

@@ -243,3 +243,21 @@ pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());
  plan(s,&objective,&root,original_analysis,if confirm{Some(b)}else{None},grant,c)
 }
+
+/// Ordinary unresolved native questions use the same conceptual
+/// investigation as Work. The existing typed semantic evidence gap is
+/// preserved; this supplements it with exact current role/claim contrasts,
+/// without granting a public read or inventing a source answer.
+pub(super) fn observe_conceptual_investigation(s:&mut Interaction,c:&AtomicBool,budget:u64)->R<()>{
+ if budget<64||c.load(Ordering::Acquire){return Ok(());}
+ let state=s.answers["status"].as_str().unwrap_or("");let unresolved=matches!(state,"unknown"|"planning-evidence-required"|"ordinary-original-source-goal-discovery")||s.phase=="blocked";
+ if !unresolved{return Ok(());}
+ let accepted=super::meaning_context::accepted_context_projection(s)?;let projection=crate::cognition::experience_acquisition::project_accepted(&accepted,&s.text);
+ let studies=s.evidence.reviewed_work_research_studies()?;if projection.is_null()&&studies.is_empty(){return Ok(());}
+ let(observations,scopes)=actual_original_observations(s)?;
+ let q=json!({"objective":s.text,"acceptedMeaningExperienceProjection":projection,"sourceObservations":observations,"sourceScopes":scopes,"catalog":s.integration_catalog,"sourceResearchStudies":studies,"externalEffectsAuthorized":false});
+ let mut goal=s.answers["actualNativeGoalPlan"]["draft"].clone();if goal.is_null(){goal=s.answers["candidateNextDiscovery"]["goalDraft"].clone();}
+ if goal.is_null(){let e=&s.answers["evidenceGap"];if e["observationEstablished"]==false&&e["externalEffectsAuthorized"]==false{if let Some(role)=e["candidateObservation"]["predicate"].as_str(){goal=json!({"body":{"missingEvidence":[{"logicalRole":role,"requiredShape":{"kind":"source-qualified-query-answer"},"reason":"actual native unresolved evidence gap","actualOriginalGapDigest":sha(&e.to_string())}]},"digest":sha(&e.to_string())});}}}
+ let investigation=crate::cognition::research_investigation::derive(&q,&goal,&Value::Null,c)?;
+ if investigation.is_object(){s.answers["actualSharedConceptualInvestigation"]=investigation;}Ok(())
+}
