@@ -166,6 +166,27 @@ pub(super) fn explain_unified_scene(scene:&Value,objective:&str,c:&AtomicBool)->
 pub(super) fn unified_original_vector_observation(root:&str,sha:&str,digest:&str,source:&str,c:&AtomicBool)->Result<Option<Value>,String>{check(c)?;if sha!=hash(source){return Ok(None);}let Some(mut r)=visual_artifact_structural_semantics::unified_observation(source,c)?else{return Ok(None)};r["actualSelectedOriginalSourceRoot"]=json!(root);r["actualSelectedOriginalSourceScopeDigest"]=json!(digest);if let Some(mut chart)=r.as_object_mut().and_then(|v|v.remove("actualUnifiedSourceChartObservableGeometry")).filter(Value::is_object){chart["actualSelectedOriginalSourceRoot"]=json!(root);chart["actualSelectedOriginalSourceScopeDigest"]=json!(digest);if let Some(v)=super::visual_chart::unified_grouped_scene_observation(&chart,c)?{r["actualUnifiedSourceGroupedChartInterpretation"]=v;}}Ok(Some(r))}
 pub(super) fn source_raster_composition_observation(root:&str,facts:&[Fact],time:Option<i64>,grant:&Value,prior:&Value,c:&AtomicBool)->Result<Option<Value>,String>{visual_artifact_region_topology::scene_composition_observation_with_grant(root,facts,time,grant,prior,c)}
 pub(super) fn vector_chart_sources(s:&Interaction,c:&AtomicBool)->Result<Vec<Value>,String>{let docs=s.evidence.explanatory_documents()?;let mut result=vec![];for d in docs.as_array().into_iter().flatten().take(6){check(c)?;let Some(source)=d["originalText"].as_str()else{continue};if d["sourceSha256"]!=hash(source){continue;}if let Some(mut r)=visual_artifact_structural_semantics::chart_source_observation(source,c)?{r["actualSelectedOriginalSourceRoot"]=d["sourceId"].clone();r["actualSelectedOriginalSourceScopeDigest"]=d["sourceScopeDigest"].clone();result.push(r);}}Ok(result)}
+/// The general original-source reader has priority when the independently
+/// acquired root operation is explanation/inspection. Learning, creation,
+/// editing or execution vocabulary in an embedded source proposition is not
+/// a competing requested operation. This prevents isolated terminal handlers
+/// from intercepting ordinary multi-source understanding.
+pub(super) fn answer_prioritized_original_read(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if !s.meaning.is_null()||!s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:")){return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let model=if matches!(s.language.as_str(),"en"|"auto"){control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&s.language,memory/2).ok().flatten().map(|p|&p.model)};
+ let Some(model)=model else{return Ok(false);};
+ let anchors=|names:&[&str]|names.iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
+ let ontology=json!([{"operationId":"ordinary-original-source-understanding","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["explain","analyze","describe","interpret","inspect","compare","identify","examine","summarize","count","trace"])},{"operationId":"specialized-source-creation-or-acquisition","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["learn","acquire","generate","create","construct","repair","edit","execute","hypothesize","generalize"])}]);
+ let proof=super::source_requested_operation::select(s,model,&ontology,grant,c)?;
+ let Some(operations)=proof["actualQualifiedRequestedOperationScopes"].as_array().filter(|v|!v.is_empty())else{return Ok(false);};
+ if proof["actualOriginalOperationGroundingComplete"]!=true||!operations.iter().all(|r|r["actualRequestedNativeOperation"]=="ordinary-original-source-understanding"){return Ok(false);}
+ // The existing general interpretation preserves each exact original
+ // compound obligation and all unresolved source scopes; no action dispatch.
+ let accepted=answer_selected_vector(s,grant,c)?;
+ if accepted&&s.answers.is_object(){s.answers["actualPrimaryOriginalSourceReadRoutingProof"]=proof;}
+ Ok(accepted)
+}
 pub(super) fn answer_selected_vector(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null(){return Ok(false);}let native_english=matches!(s.language.as_str(),"en"|"auto");if !native_english&&!matches!(s.language.as_str(),"fr"|"de"|"ja"){return Ok(false);}
  let vector_only=s.evidence.selected_only_vector_documents();

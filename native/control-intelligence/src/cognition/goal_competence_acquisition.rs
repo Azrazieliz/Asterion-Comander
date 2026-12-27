@@ -318,18 +318,20 @@ fn cohort_cases(ts:&[Table],mapping:&Value,eval:bool)->R<Vec<Value>>{
  if !eval&&out.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{return Err("E_EVIDENCE: original construction observations do not distinguish a varying output from a constant".into());}
  Ok(out)
 }
-fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:bool)->R<Vec<Value>>{
+fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:bool,adaptive_inventory:bool)->R<Vec<Value>>{
     let mut corpus=Vec::new();
     let assessment_roots:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let assessment_content=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|assessment_roots.contains(id))).flat_map(|r|witness_pins(r)).collect::<BTreeSet<_>>();
-    let memory=&q["actualContinualExperienceMemory"];let null=Value::Null;let ledger=if memory["digest"]==sha(&memory["body"].to_string()){&memory["body"]["actualSelectiveMechanismCompetition"]}else{&null};let ranked_skills=super::experience_kernel::rank_skills_with_evidence(&q["skills"],mapping,ledger);
-    for(name,skill)in ranked_skills.iter().take(32){
+    let memory=&q["actualContinualExperienceMemory"];let null=Value::Null;let ledger=if memory["digest"]==sha(&memory["body"].to_string()){&memory["body"]["actualSelectiveMechanismCompetition"]}else{&null};let ranked_skills=super::experience_kernel::rank_skill_references_with_evidence(&q["skills"],mapping,ledger);
+    let extent=if adaptive_inventory{ranked_skills.len()}else{ranked_skills.len().min(32)};
+    for(name,skill)in ranked_skills.into_iter().take(extent){
         stop(c)?;native_skill::validate_capsule(skill)?;
         // A catalog can contain unrelated previously qualified mechanisms.
         // Exclude the entire overlapping capsule rather than poison the new
         // fit/holdout study or admit a leakage-bearing sibling stage.
         let overlap=skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|assessment_content.contains(p))||skill["body"]["creationSource"].as_str().is_some_and(|r|assessment_roots.contains(r))||skill["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|assessment_roots.contains(r))||skill["body"]["stages"].as_array().into_iter().flatten().any(|stage|stage["sourceRoot"].as_str().is_some_and(|r|assessment_roots.contains(r))||stage["originalEvidenceSources"].as_array().into_iter().flatten().any(|r|r["sourceId"].as_str().is_some_and(|r|assessment_roots.contains(r))||!witness_pins(r).is_disjoint(&assessment_content)));
-        if overlap{continue;}
+        let whole=&skill["body"]["wholeGraphIndependentAssessmentSource"];
+        if overlap||adaptive_inventory&&whole.is_object()&&(whole["sourceId"].as_str().is_some_and(|r|assessment_roots.contains(r))||!witness_pins(whole).is_disjoint(&assessment_content)){continue;}
         // A whole learned dataflow graph is a candidate computation in
         // its own right. Source-independent current fit/evaluation still
         // judge it exactly like a newly acquired expression.
@@ -346,7 +348,7 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
             let mut content=support.iter().flat_map(witness_pins).collect::<BTreeSet<_>>();content.extend(skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
             corpus.push(json!({"sourceRoot":format!("acquired-skill:{}:{}:{}",name,skill["digest"],stage["id"]),
                 "sourceLineage":lineage,"sourceContentLineage":content,"retainedSourceEvidence":support,"program":stage["program"],"inputTypes":program_abstraction::input_types(&stage["inputShape"]),"originalComputationDomainIdentity":sha(&stage["sourceObjective"].to_string())}));
-            if corpus.len()>64{return Err("E_RESOURCE: source program acquisition corpus".into());}
+            if !adaptive_inventory&&corpus.len()>64{return Err("E_RESOURCE: source program acquisition corpus".into());}
         }
     }
     corpus.extend(discovered.iter().cloned());
@@ -378,7 +380,7 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
             let input_types=json!({(path.clone()):typ});
             corpus.push(json!({"sourceRoot":format!("workflow-observed-input-port:{}",sha(&json!([mapping["fitTable"]["sourceId"],mapping["fitTable"]["sourceSha256"],mapping["fitTable"]["collectionPointer"],path,typ]).to_string())),
                 "program":{"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":{"op":"input","path":path}},"inputTypes":input_types}));
-            if corpus.len()>192{return Err("E_RESOURCE: original structured input projection extent".into());}
+            if !adaptive_inventory&&corpus.len()>192{return Err("E_RESOURCE: original structured input projection extent".into());}
         }
     }
     Ok(corpus)
@@ -737,6 +739,9 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         ts=old_tables;choices=old_choices;scope=old_scope;variant_interface=false;
     }
     let mapping=choices.iter().find(|m|m["mappingDigest"]==selected).ok_or("E_SCOPE: unreviewed original competence mapping")?;
+    // New reviewed studies enumerate every currently admitted source role;
+    // old sealed cursors retain their exact prior inventory recipe.
+    let adaptive_inventory=variant_interface&&(q["checkpoint"].is_null()||q["checkpoint"]["body"]["actualSourceInventoryVersion"]==2);
     let causal_basis=if q["selectedGap"].is_null(){super::experience_kernel::selected_gap_basis(&q["goalDraft"]).unwrap_or(Value::Null)}else{Value::Null};
     let gap_construction_pins=causal_basis["originalIndependentSourcePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
     if mapping_tables(mapping,true).iter().any(|r|!witness_pins(r).is_disjoint(&gap_construction_pins)){return Err("E_SCOPE: actual causal-gap construction observations cannot also qualify the new executable".into());}
@@ -776,12 +781,12 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         let fit_inputs:BTreeSet<_>=fit_cases.iter().map(|r|sha(&r["input"].to_string())).collect();
         if !fit_inputs.is_disjoint(&former_inputs)||fit_cases.iter().any(|r|prior_executable["actualInputContract"]["selectedActualInputRoles"].as_array().and_then(|roles|roles.iter().map(|role|{let key=role.as_str()?;Some((key,r["input"].get(key)?))}).collect::<Option<BTreeMap<_,_>>>()).is_some_and(|input|former_inputs.contains(&sha(&json!(input).to_string())))){return Err("E_SCOPE: prior protected independent input cannot become construction label through another wrapper".into());}
         if eval_cases.iter().any(|r|{let h=sha(&r["input"].to_string());fit_inputs.contains(&h)||former_inputs.contains(&h)}){return Err("E_EVIDENCE: evaluation contains an already observed construction input".into());}
-        let source_corpus=corpus(q,&effective_mapping,&discovered,c,variant_interface)?;
+        let source_corpus=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory)?;
         let base_corpus_digest=sha(&json!(source_corpus).to_string());
         let donor_study=Value::Null;
         let has_relational_donors=effective_mapping["outputType"]=="boolean"&&q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().is_some_and(|a|!a.is_empty());
         let corpus_digest=sha(&json!(source_corpus).to_string());
-        json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},
+        json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},"actualSourceInventoryVersion":if adaptive_inventory{2}else{1},
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
             "corpusDigest":corpus_digest,"baseCorpusDigest":base_corpus_digest,"actualRelationalDonorStudy":donor_study,"actualUnifiedCausalGapBasis":causal_basis,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
             "nextSourceGrammarPhase":if has_relational_donors{"acquire-qualified-relational-donors"}else{"acquire-source-grammar"},
@@ -790,13 +795,13 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     let effective_mapping=if v["originalObservedStateTracePlan"].is_object(){super::state_trace_synthesis::sanitized_mapping(mapping,&v["originalObservedStateTracePlan"])?}else{mapping.clone()};
     if v["schema"]!="asterion.control.goal-competence-acquisition-cursor/1"||
         v["scopeDigest"]!=scope||v["mapping"]!=*mapping||(!v["effectiveOriginalConstructionMapping"].is_null()&&v["effectiveOriginalConstructionMapping"]!=effective_mapping)||
-        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["baseCorpusDigest"].as_str().unwrap_or(v["corpusDigest"].as_str().unwrap_or(""))!=sha(&json!(corpus(q,&effective_mapping,&discovered,c,variant_interface)?).to_string())||v["corpusDigest"]!=sha(&v["corpus"].to_string()){
+        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["baseCorpusDigest"].as_str().unwrap_or(v["corpusDigest"].as_str().unwrap_or(""))!=sha(&json!(corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory)?).to_string())||v["corpusDigest"]!=sha(&v["corpus"].to_string()){
         return Err("E_SCOPE: resumed original competence evidence or source skill inventory changed".into());
     }
-    let g=grant(q,&v)?;
+    let g=match grant(q,&v){Ok(g)=>g,Err(e)if adaptive_inventory&&e.starts_with("E_RESOURCE")=>{let minimum=(v.to_string().len() as u64).saturating_mul(8).saturating_add(65537);return Ok(suspended(&v,json!({"kind":"memory","actualSourceInventoryRetained":true,"minimumMemoryBytes":minimum,"actualOriginalSourceOperatorCount":v["corpus"].as_array().map_or(0,Vec::len)})));},Err(e)=>return Err(e)};
     match v["phase"].as_str(){
         Some("acquire-qualified-relational-donors")=>{
-            let mut base=corpus(q,&effective_mapping,&discovered,c,variant_interface)?;
+            let mut base=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory)?;
             let previous=v["corpus"].as_array().into_iter().flatten().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation").cloned().collect::<Vec<_>>();
             let fit=v["fit"].as_array().ok_or("E_INTEGRITY: exact current relational donor construction inputs")?;
             let held=v["evaluation"].as_array().ok_or("E_INTEGRITY: exact current relational donor independent inputs")?;
