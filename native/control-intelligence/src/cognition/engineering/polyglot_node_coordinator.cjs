@@ -16,10 +16,13 @@ function dispatch(name,value){
  else if(executable==='./worker')executable=path.join(directory,process.platform==='win32'?'worker.exe':'worker');
  const argv=spec.runtimeArgv.map(x=>x==='.:mechanism.jar'?['.','mechanism.jar'].join(path.delimiter):x);
  const timeout=Number(process.env.ASTERION_COMPONENT_TIMEOUT_MS||30000);if(!Number.isSafeInteger(timeout)||timeout<=0)throw Error('explicit component timeout extent');
- const result=child.spawnSync(executable,argv,{input:wireEncode(value),cwd:directory,timeout,maxBuffer:WMAX+1,shell:false,windowsHide:true});
+ const now=Date.now(),inherited=Number(process.env.ASTERION_COMPONENT_CALLBACK_DEADLINE_MS||now+timeout),deadline=Math.min(now+timeout,inherited);
+ if(!Number.isSafeInteger(deadline)||deadline<=now)throw Error('original component call deadline exhausted');
+ const result=child.spawnSync(executable,argv,{input:wireEncode(value),cwd:directory,timeout:deadline-now,maxBuffer:WMAX+1,shell:false,windowsHide:true,env:{...process.env,ASTERION_COMPONENT_CALLBACK_EXECUTABLE:process.execPath,ASTERION_COMPONENT_CALLBACK_DEADLINE_MS:String(deadline)}});
  if(result.error||result.status!==0||!result.stdout||!result.stdout.length||result.stdout.length>WMAX+1)throw Error('component process failure: '+name);
  const status=result.stdout[0],valueOut=wireDecode(result.stdout.subarray(1));if(status!==0)throw Error('component rejected execution: '+name);
  if(!shape(spec.output,valueOut)||!numericScope(valueOut,spec.actualExtendedNumericWireSupported))throw Error('component output contract: '+name);
  return valueOut;
 }
-module.exports={dispatch};
+function dispatchNested(caller,callee,value){if(!Object.hasOwn(ports,caller)||!Array.isArray(ports[caller].actualNestedComponentPortIds)||!ports[caller].actualNestedComponentPortIds.includes(callee))throw Error("source callback not in reviewed component dependency graph");return dispatch(callee,value);}
+module.exports={dispatch,dispatchNested};

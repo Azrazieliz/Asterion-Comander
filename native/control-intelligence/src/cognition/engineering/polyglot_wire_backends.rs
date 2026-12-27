@@ -2,6 +2,8 @@
 //! Language wrappers only convert this value algebra to the existing native
 //! source compiler's runtime ABI. No task-specific code is generated here.
 use super::*;
+#[path="polyglot_nested_worker_lowering.rs"] mod nested_worker;
+pub(super) fn lower_nested(p:&Value,language:&str,ports:&BTreeMap<String,String>,caller:&str,coordinator:&str)->Result<(Vec<Value>,Value),String>{nested_worker::lower(p,language,ports,caller,coordinator)}
 const MAX:usize=16*1024*1024;const DEPTH:usize=96;const ITEMS:usize=1_000_000;
 pub(super) fn abi()->Value{json!({"schema":"asterion.control.canonical-component-wire/2","valueProfile":"exact signed i64, negotiated unsigned u64 and finite binary64, Boolean, null, strict UTF-8 strings, arrays, string-key records","unsignedInteger":"tag 7, canonical values above signed i64 maximum, unsigned 64-bit big-endian","finiteFloat":"tag 8, finite IEEE-754 binary64 bits, canonical positive zero","integer":"tag 3, signed two's-complement 64-bit big-endian","nullTag":0,"falseTag":1,"trueTag":2,"stringTag":4,"arrayTag":5,"recordTag":6,"length":"unsigned 32-bit big-endian","recordOrder":"ascending UTF-8 key bytes; duplicate keys rejected","request":"one complete encoded value on stdin","response":"single status byte (0 success, 1 component failure) followed by one complete encoded value","actualMaximumFrameBytes":MAX,"actualMaximumDepth":DEPTH,"actualMaximumCollectionItems":ITEMS,"floatingPointCrossRuntimeAbiEstablished":false,"actualHostCodecExecutionEstablished":false})}
 fn n(out:&mut Vec<u8>,n:usize)->Result<(),String>{let n=u32::try_from(n).map_err(|_|"E_RESOURCE: native component wire extent")?;out.extend(n.to_be_bytes());Ok(())}

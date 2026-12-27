@@ -78,7 +78,7 @@ fn open(value: &Value) -> Result<Search, String> {
         state.trial.as_ref().is_some_and(|t|t.next_case > state.observations.len() || t.outputs.len() != t.next_case) {
         return Err("E_CHECKPOINT: engineering search cursor".into());
     }
-    if state.emission_profile>1{return Err("E_REVISION: unsupported engineering emission profile".into());}
+    if state.emission_profile>2{return Err("E_REVISION: unsupported engineering emission profile".into());}
     if state.priority_profile>1{return Err("E_REVISION: unsupported engineering frontier priority profile".into());}
     if state.priority_profile==0{
         // Legacy cursors retain every candidate, trial, observation and seen
@@ -240,12 +240,17 @@ fn take_frontier(state:&mut Search)->Option<SearchNode>{
     node
 }
 fn emitted_program(state:&Search,body:Value)->Value{
-    let mut emitted=state.source.clone().unwrap_or_else(||program(Value::Null,&state.grammar.functions));
-    if state.source.is_none()||state.emission_profile==0{emitted["body"]=body;if emitted.get("functions").is_some()||!state.grammar.functions.is_empty(){emitted["functions"]=json!(state.grammar.functions);}return emitted;}
+    let mut emitted=state.source.clone().unwrap_or_else(||if state.emission_profile==2{program(Value::Null,&BTreeMap::new())}else{program(Value::Null,&state.grammar.functions)});
+    if state.emission_profile==0||state.source.is_none()&&state.emission_profile<2{emitted["body"]=body;if emitted.get("functions").is_some()||!state.grammar.functions.is_empty(){emitted["functions"]=json!(state.grammar.functions);}return emitted;}
     // An acquired source grammar is evidence and a search vocabulary, not
     // ownership of every helper it contains. Preserve all original helpers
     // verbatim; include only new dependencies the proposed body actually calls.
-    let mut functions=emitted["functions"].as_object().cloned().unwrap_or_default();
+    // Source-free synthesis owns only the exact reachable callable closure
+    // of the proposed program, not every unrelated acquired helper.
+    // Profile v2 uses this same source for actual fit VM and candidate
+    // output; old construction cursors and original-source repairs retain
+    // their previous emission recipe and exact original declarations.
+    let mut functions=if state.source.is_none(){serde_json::Map::new()}else{emitted["functions"].as_object().cloned().unwrap_or_default()};
     let mut reached=BTreeSet::new();let mut pending=vec![&body];
     while let Some(node)=pending.pop(){
         if node["op"]=="const"{continue;}
@@ -341,7 +346,7 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
     let absolute_tolerances=crate::cognition::induction::tolerances(request,&observations)?;
     let mut state=Search{schema:SCHEMA.into(),grammar,observations,source:None,baseline:None,frontier:BTreeMap::new(),expanding:None,
         expanded_nodes:vec![],expanded_choices:BTreeMap::new(),reconsider:VecDeque::new(),trial:None,retest:VecDeque::new(),
-        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,native_primitive_work:0,revisions:0,absolute_tolerances,structural_refutations:0,semantic_refutations:0,propagated_hole_constraints:0,semantic_native_probe_steps:0,priority_profile:1,emission_profile:1};
+        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,native_primitive_work:0,revisions:0,absolute_tolerances,structural_refutations:0,semantic_refutations:0,propagated_hole_constraints:0,semantic_native_probe_steps:0,priority_profile:1,emission_profile:if repair{1}else{2}};
     if repair {
         let source=required(request,"program")?.clone();
         analysis::pure_closed(&source)?;
@@ -444,6 +449,13 @@ fn candidate(state:&Search,trial:&Trial)->Result<Value,String>{
         "attribution":{"external":"generic algorithms, supplied originals/measurements and independent evaluation",
             "native":"typed scoped composition and observed execution","programNoveltyQualified":false,"noveltyRequiresOriginalArtifactComparison":true},
         "independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false});
+    if state.source.is_none()&&state.emission_profile==2{
+        let selected=trial.node.derivation.iter().map(String::as_str).collect::<BTreeSet<_>>();
+        let mut production_witnesses=Vec::new();for production in &state.grammar.productions{if selected.contains(production.id.as_str()){production_witnesses.push(json!({"productionId":production.id,"originalSourceRoots":production.source_roots,"exactProductionTemplateDigest":digest("control.engineering.production", &json!({"type":production.result_type,"template":production.template,"requires":production.requires}))?}));}}
+        let functions=emitted["functions"].as_object();let mut reached=Vec::new();for(name,definition)in functions.into_iter().flatten(){reached.push(json!({"callable":name,"exactOriginalCallableDefinitionDigest":digest("control.engineering.retained-callable",definition)?}));}
+        result["actualSelectedAcquiredSourceMechanismClosure"]=json!({"schema":"asterion.control.selected-native-construction-closure/1","actualEmittedProgramDigest":result["programDigest"],"actualSelectedSourceProductionWitnesses":production_witnesses,"actualReachedCallableDefinitionWitnesses":reached,
+            "actualOriginalAcquiredGrammarCallableCount":state.grammar.functions.len(),"actualReachableEmittedCallableCount":functions.map_or(0,serde_json::Map::len),"actualUnreachableAcquiredCallableDefinitionsNotRetained":true,"actualConservativeFullSourceExposurePreservedForIndependentAssessment":true,"actualSourceFreeFitAndCandidateUseSameEmissionRecipe":true});
+    }
     if let Some(source)=&state.source{
         let path=trial.node.repair_path.as_deref().ok_or("E_INVARIANT: source candidate repair point")?;
         let body_patch=json!({"operation":"replace","path":path,"before":source.pointer(path),"after":emitted.pointer(path)});
