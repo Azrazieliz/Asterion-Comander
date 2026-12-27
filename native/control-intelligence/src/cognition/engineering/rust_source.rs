@@ -5,7 +5,7 @@ use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 use syn::{spanned::Spanned,FnArg,Item,Pat,Type};
 pub(super) use control_source_compiler::rust_semantics::{path,uses,use_has_glob,exact_import,standard_variant,contract_literal,rewrite_json_macro,declaration_profiles};
-use control_source_compiler::rust_semantics::{Projection,projection,exact_return_projection};
+use control_source_compiler::rust_semantics::{Projection,projection,exact_return_projection,primitive_return_type};
 pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let source=required(q,"source")?.as_str().ok_or("E_TYPE: exact original Rust source")?;let _entry=nonempty(q,"entry")?;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let admitted=crate::reasoning::source::admit_rust_source(source,memory,cancel)?;

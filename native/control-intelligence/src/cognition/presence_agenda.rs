@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Node{id:String,digest:String,project:String,objective:String,status:String,priority:i64,prerequisites:Vec<String>}
 #[derive(Default)]
-pub(super) struct Impact{pub count:usize,pub highest_priority:Option<i64>,pub witness:Value,pub unresolved_cycle:bool}
+pub(super) struct Impact{pub count:usize,pub highest_priority:Option<i64>,pub witness:Value,pub unresolved_cycle:bool,pub immediate_readiness_count:usize,pub transitively_proposed_count:usize,pub unresolved_prerequisite_count:usize,pub readiness_witness:Value}
 pub(super) struct Agenda{nodes:BTreeMap<String,Node>,dependents:BTreeMap<String,Vec<String>>}
 impl Agenda{
  pub(super) fn from_request(q:&Value)->Result<Self,String>{
@@ -50,12 +50,34 @@ impl Agenda{
    while let Some(k)=ready.pop_front(){visited+=1;for child in self.dependents.get(k).into_iter().flatten(){if let Some(n)=indegree.get_mut(child.as_str()){*n-=1;if *n==0{ready.push_back(child);}}}}
    cycle=visited!=indegree.len();
   }
+  // Counterfactual readiness of the exact dependency graph, not predicted
+  // task success. A completed node only establishes its own work receipt;
+  // independently blocked prerequisites and missing graph nodes stay open.
+  let completed=self.nodes.values().filter(|n|n.status=="completed").map(|n|n.id.as_str()).collect::<BTreeSet<_>>();
+  let mut conditional=completed.clone();conditional.insert(id);
+  let immediate=targets.iter().filter(|(n,d)|*d==1&&n.prerequisites.iter().all(|p|conditional.contains(p.as_str()))&&!n.prerequisites.iter().all(|p|completed.contains(p.as_str()))).map(|(n,_)|n.id.as_str()).collect::<BTreeSet<_>>();
+  // Successive rounds expose potential dependency chains only if every
+  // other exact prerequisite can also be supported by this same graph.
+  // This is a proposal dependency analysis, not a permission or completion.
+  loop{if c.load(Ordering::Acquire){return Err("E_CANCELLED: initiative readiness closure".into());}let before=conditional.len();
+   for(n,_) in &targets{if !conditional.contains(n.id.as_str())&&n.prerequisites.iter().all(|p|conditional.contains(p.as_str())){conditional.insert(n.id.as_str());}}
+   if conditional.len()==before{break;}
+  }
+  let mut unresolved=BTreeMap::<String,Value>::new();for(n,_)in &targets{
+   if conditional.contains(n.id.as_str()){continue;}
+   for p in &n.prerequisites{if conditional.contains(p.as_str()){continue;}
+    let v=if let Some(source)=self.nodes.get(p){json!({"actualPrerequisiteTaskId":p,"actualPrerequisiteTaskDigest":source.digest,"actualPrerequisiteStatus":source.status,"actualOriginalPrerequisiteObjective":source.objective,"outsideHypotheticalReadinessClosure":true})}
+    else{json!({"actualPrerequisiteTaskId":p,"actualPrerequisiteStatus":"not-present-in-reviewed-work-graph","outsideHypotheticalReadinessClosure":true})};unresolved.entry(p.clone()).or_insert(v);
+   }
+  }
+  let transitively_proposed_count=targets.iter().filter(|(n,_)|conditional.contains(n.id.as_str())).count();
+  let readiness_witness=json!({"assumedOnlySelectedTaskBecomesComplete":id,"actuallyCompletedPrerequisiteTaskIds":completed,"immediatelyEligibleDependentTaskIds":immediate,"conditionallyPotentialDownstreamTaskIds":targets.iter().filter(|(n,_)|conditional.contains(n.id.as_str())).map(|(n,_)|json!({"taskId":n.id,"taskDigest":n.digest,"originalObjective":n.objective})).collect::<Vec<_>>(),"otherUnresolvedExactPrerequisites":unresolved.values().collect::<Vec<_>>(),"actualTaskSuccessOrActionAuthorized":false});
   targets.sort_by(|a,b|b.0.priority.cmp(&a.0.priority).then(a.1.cmp(&b.1)).then(a.0.id.cmp(&b.0.id)));
   let witness=targets.first().map(|(target,_)|{
    let mut path=vec![target.id.clone()];let mut k=target.id.clone();
    while let Some(p)=parents.get(&k){path.push(p.clone());k=p.clone();}path.reverse();
    json!({"objective":target.objective,"project":target.project,"status":target.status,"priority":target.priority,"exactDependencyPath":path.iter().map(|p|json!({"taskId":p,"taskDigest":self.nodes[p].digest})).collect::<Vec<_>>(),"objectiveFulfillmentEstablished":false})
   }).unwrap_or(Value::Null);
-  Ok(Impact{count:targets.len(),highest_priority:targets.first().map(|(n,_)|n.priority),witness,unresolved_cycle:cycle})
+  Ok(Impact{count:targets.len(),highest_priority:targets.first().map(|(n,_)|n.priority),witness,unresolved_cycle:cycle,immediate_readiness_count:immediate.len(),transitively_proposed_count,unresolved_prerequisite_count:unresolved.len(),readiness_witness})
  }
 }

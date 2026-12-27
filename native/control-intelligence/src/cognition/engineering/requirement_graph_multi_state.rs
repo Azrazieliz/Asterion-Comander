@@ -20,7 +20,7 @@ fn state_return(m:&Mechanism,name:&str,shape:&Value,allow_root:bool)->Option<Str
  let mut paths=vec![];fields(&m.output,"",&mut paths).ok()?;let exact=paths.into_iter().filter(|(k,_,s)|k==name&&implies(s,shape).unwrap_or(false)).map(|(_,p,_)|p).collect::<Vec<_>>();
  match exact.as_slice(){[p]=>Some(p.clone()),[] if allow_root&&implies(&m.output,shape).unwrap_or(false)=>Some(String::new()),_=>None}
 }
-fn union(values:impl IntoIterator<Item=Value>)->Value{let mut all=values.map(|v|(v.to_string(),v)).collect::<BTreeMap<_,_>>().into_values().collect::<Vec<_>>();if all.len()==1{all.pop().unwrap()}else{json!({"kind":"union","options":all})}}
+fn union(values:impl IntoIterator<Item=Value>)->Value{let mut all=values.into_iter().map(|v|(v.to_string(),v)).collect::<BTreeMap<_,_>>().into_values().collect::<Vec<_>>();if all.len()==1{all.pop().unwrap()}else{json!({"kind":"union","options":all})}}
 fn discover(nodes:&[Node],objective:&str,relations:&BTreeSet<(u64,u64)>,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Slot>,Vec<Operation>,Value),String>{
  let terms=words(objective);let mut slot_options=BTreeMap::<String,Vec<Slot>>::new();
  for(i,n)in nodes.iter().enumerate(){for m in &n.options{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native heterogeneous state role inventory".into());}b.spend(1,1)?;let Some(forms)=root_input(&m.input)else{continue;};

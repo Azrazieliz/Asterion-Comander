@@ -107,7 +107,7 @@ pub(super) fn qualified_local_projection(s:&Interaction,canonical:&Atom)->Option
  };
  let correction=&s.meaning["crossContextCorrection"];let target=&correction["target"];for row in target["batchTargets"].as_array().into_iter().flatten().chain(std::iter::once(target)){if row["actualSourceClassConceptMapping"]==true{collect(&row["sourceLexicalMapping"],&row["replacementAtom"],correction["ownerConfirmedReading"]==true);}}
  for row in s.meaning["historicalOwnerCorrection"]["historicalCorrectionTargets"].as_array().into_iter().flatten(){for witness in row["historicalCandidateWitnesses"].as_array().into_iter().flatten(){collect(&witness["actualSourceClassConceptMapping"],&row["replacementAtom"],false);}}
- drop(collect);if proposals.len()!=1{return None;}let (target,witnesses)=proposals.into_values().next()?;Some((target,json!({"actualOriginalCanonicalClass":canonical,"actualOwnerCorrectionSourceClass":target,"actualExactSourceConceptWitnesses":witnesses,"onlyCurrentOwnerCorrectionScope":true,"noGeneralConceptIdentityPromoted":true})))
+ drop(collect);if proposals.len()!=1{return None;}let (target,witnesses)=proposals.into_values().next()?;let receipt=json!({"actualOriginalCanonicalClass":canonical,"actualOwnerCorrectionSourceClass":target,"actualExactSourceConceptWitnesses":witnesses,"onlyCurrentOwnerCorrectionScope":true,"noGeneralConceptIdentityPromoted":true});Some((target,receipt))
 }
 /// Direct class assertions/queries use the same verified semantic surface
 /// as multi-clause proof discourse. No world proposition is established by

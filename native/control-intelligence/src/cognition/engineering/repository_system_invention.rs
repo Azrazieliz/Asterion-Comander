@@ -477,6 +477,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{let objective=no
 /// independently labeled evaluation. Keep the exact original objective and
 /// independently qualify all emitted mechanisms as before.
 pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&AtomicBool)->Result<Value,String>{
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut b=Budget::new(q)?;b.memory(q)?;if q.get("histories").is_some()||q.get("program").is_some()||q.get("operators").is_some()||q.get("stateField").is_some(){return Err("E_SCOPE: source invention derives wiring and state roles independently".into());}
  if fit.len()<3{let donors=acquire(q,&mut b,c)?;return goal_architecture::discover(q,&objective,&root,&fit,&donors,&mut b,c);}
  let inputs=fit.iter().map(|e|e.input.clone()).collect::<Vec<_>>();let outputs=fit.iter().map(|e|e.output.clone()).collect::<Vec<_>>();let input_shape=shape(&inputs);let output_shape=shape(&outputs);if input_shape["kind"]!="record"||output_shape["kind"]!="record"{return Err("E_SCOPE: stable original public record examples required".into());}
@@ -495,7 +496,6 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
  result["actualReviewedNativeExperienceSourceCorpus"]=retained_experience;result["actualNativeRepositorySharedSearch"]=native_shared_report;result["actualCrossSourceExecutableAbstractionAcquisition"]=abstraction_report;result["actualSourceBearingCrossLanguageAbstractions"]=json!(retained_abstractions);result["actualExperienceIndependentIdentity"]=json!({"sourceRoot":q["independentEvaluationDocument"]["sourceRoot"],"sha256":q["independentEvaluationDocument"]["sha256"]});
  if let Some(model)=derived{result["objectiveExamples"]=json!([]);result["sourceDerivedConstraintFitEvidence"]=model["fitEvidence"].clone();result["sourceDerivedConstraintCasesAreIndependentOriginalEvaluation"]=json!(false);}
  if explicit_operations||q["reviewedInventedAlgorithms"].as_array().is_some_and(|x|!x.is_empty()){
- let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;
  result["originalObligationContract"]=language::source_contract(m,Some(sem),Some(bd),&objective,memory,c)?;
  }
