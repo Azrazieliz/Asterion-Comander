@@ -11,6 +11,7 @@ type R<T>=Result<T,String>;
 #[path="goal_relation_record_adapter.rs"] mod record_adapter;
 #[path="goal_relational_composition.rs"] mod composition;
 #[path="goal_relational_observed_interface.rs"] mod observed_interface;
+#[path="goal_relational_recurrence.rs"] mod recurrence;
 use record_adapter::Encoding;
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -106,7 +107,10 @@ impl InputPair{
  fn rows(&self,fit:&[Value],enumerate:bool)->Option<Vec<(Vec<semantic::Atom>,semantic::Atom)>>{fit.iter().map(|r|Some((self.actual_facts(r)?,self.actual_query(r,enumerate)?))).collect()}
 }
 fn wrapper(rule:&semantic::Rule,pair:&InputPair,namespace:&str,enumerate:bool)->R<Value>{
- let p=if enumerate{semantic::rule_program::compile_query_results(rule)?}else{semantic::rule_program::compile_rule(rule)?};let(functions,call)=engineering::link_pure_mechanism(&p,namespace)?;
+ let p=if enumerate{semantic::rule_program::compile_query_results(rule)?}else{semantic::rule_program::compile_rule(rule)?};wrapper_program(&p,pair,namespace)
+}
+fn wrapper_program(p:&Value,pair:&InputPair,namespace:&str)->R<Value>{
+ let(functions,call)=engineering::link_pure_mechanism(p,namespace)?;
  let facts=json!({"op":"input","path":pair.facts_port});let query=json!({"op":"input","path":pair.query_port});
  let facts=if let Some(mode)=&pair.facts_encoding{mode.facts_expression(facts)}else{facts};let query=if let Some(mode)=&pair.query_encoding{mode.expression(query)}else{query};
  let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,
@@ -214,16 +218,27 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
    for(_, (candidate,role_proof))in candidates{
     let identity=if pair.adapted(){hash(&json!([cert,fp,qp,adapter,candidate.premises,candidate.conclusion,enumerate]))}else if enumerate{hash(&json!([cert,fp,qp,candidate.premises,candidate.conclusion,"query-conclusion-enumeration"]))}else{hash(&json!([cert,fp,qp,candidate.premises,candidate.conclusion]))};
     let Ok(program)=wrapper(&candidate,pair,&identity,enumerate)else{continue;};
+    let mut variants=vec![(identity.clone(),program,Value::Null)];
+    // The existing source-owned conditional rule is a one-step candidate;
+    // a source recurrent typed interface also permits a finite repeated
+    // computation hypothesis. The same original fit and held evaluator
+    // must establish whether that actually improves unfamiliar behavior.
+    if let Ok((closure,basis))=recurrence::compile(&candidate,enumerate){
+      let recurrent_identity=hash(&json!([identity,"source-finite-relational-recurrence",basis]));
+      if let Ok(program)=wrapper_program(&closure,pair,&recurrent_identity){variants.push((recurrent_identity,program,basis));}
+    }
+    for(identity,program,recurrence_basis)in variants{
     let actual_digest=hash(&program);if out.contains_key(&actual_digest){continue;}
     let row=json!({"sourceRoot":format!("qualified-relational-operator:{identity}"),"sourceLineage":roots,"sourceContentLineage":content,"retainedSourceEvidence":support,
-     "program":program,"inputTypes":{(fp.clone()):"array",(qp.clone()):"object"},"originalComputationDomainIdentity":hash(&json!([rule.premises,rule.conclusion])),
-     "actualFrozenWholeGraphDonor":{"currentOutputType":mapping["outputType"],"actualRelationalComputationMode":if enumerate{"current-query-grounded-conditional-conclusion-enumeration"}else{"grounded-conditional-relation-proof"},"actualOriginalRelationalWitnessDigest":cert,"actualPriorHistoricalFactRelationInputPins":strings(&w["originalEvidenceReceipt"]["originalFitInputRelationPins"]).union(&strings(&w["originalEvidenceReceipt"]["originalIndependentHeldInputRelationPins"])).cloned().collect::<BTreeSet<_>>(),"actualOriginalPortableRuleProgramDigest":w["originalEvidenceReceipt"]["actualIndependentlyQualifiedOwnedProgramDigest"],"actualOriginalSourceMechanismKind":w["kind"],"actualSourceCompositionBasis":w["actualSourceCompositionBasis"],"priorOwnedProgramAlreadyQualified":w["kind"]=="native-inductive-rule-outcome","actualOriginalSourceAttributedConceptArtifact":if w["kind"]=="native-attributed-explanation-mechanism"{w["artifactIdentity"].clone()}else{Value::Null},"actualCurrentValueFreeConditionalRule":crate::cognition::research_investigation::role_transfer::portable_rule_template(&candidate),"actualCurrentExecutableRuleDigest":hash(&json!(candidate)),"actualCurrentFactsPort":fp,"actualCurrentQueryPort":qp,"actualCurrentInputOnlyRoleCorrespondence":role_proof,"actualCurrentRawRelationRecordAdapter":adapter,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false},
+      "program":program,"actualConstructionOnlyRecursiveRelationRule":if recurrence_basis.is_object(){json!(candidate)}else{Value::Null},"inputTypes":{(fp.clone()):"array",(qp.clone()):"object"},"originalComputationDomainIdentity":hash(&json!([rule.premises,rule.conclusion])),
+     "actualFrozenWholeGraphDonor":{"currentOutputType":mapping["outputType"],"actualRelationalComputationMode":if enumerate{"current-query-grounded-conditional-conclusion-enumeration"}else{"grounded-conditional-relation-proof"},"actualOriginalRelationalWitnessDigest":cert,"actualPriorHistoricalFactRelationInputPins":strings(&w["originalEvidenceReceipt"]["originalFitInputRelationPins"]).union(&strings(&w["originalEvidenceReceipt"]["originalIndependentHeldInputRelationPins"])).cloned().collect::<BTreeSet<_>>(),"actualOriginalPortableRuleProgramDigest":w["originalEvidenceReceipt"]["actualIndependentlyQualifiedOwnedProgramDigest"],"actualOriginalSourceMechanismKind":w["kind"],"actualSourceRecurrenceBasis":recurrence_basis,"actualSourceRecurrenceAlreadyIndependentlyQualified":false,"actualSourceCompositionBasis":w["actualSourceCompositionBasis"],"priorOwnedProgramAlreadyQualified":w["kind"]=="native-inductive-rule-outcome","actualOriginalSourceAttributedConceptArtifact":if w["kind"]=="native-attributed-explanation-mechanism"{w["artifactIdentity"].clone()}else{Value::Null},"actualCurrentValueFreeConditionalRule":crate::cognition::research_investigation::role_transfer::portable_rule_template(&candidate),"actualCurrentExecutableRuleDigest":hash(&json!(candidate)),"actualCurrentFactsPort":fp,"actualCurrentQueryPort":qp,"actualCurrentInputOnlyRoleCorrespondence":role_proof,"actualCurrentRawRelationRecordAdapter":adapter,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false},
      "actualAcquisitionSourceKind":"source-qualified-relational-native-computation"});
     // Admit the actual serialized donor corpus under the existing memory
     // grant. No hard intrinsic bound on relation/pattern alternatives.
     let bytes=out.values().map(|r|r.to_string().len()as u64).sum::<u64>().saturating_add(row.to_string().len()as u64);
     if bytes.saturating_mul(8)>memory{memory_pending=true;pair_memory_pending=true;pending.push(json!({"originalWitnessDigest":cert,"actualDonorMemoryGrantExhausted":true,"minimumEstimatedBytes":bytes.saturating_mul(8)}));continue;}
     out.insert(actual_digest,row);
+    }
    }
    for(key,cursor)in just_completed{if pair_memory_pending{cursors.insert(key,cursor);}else{cursors.remove(&key);complete_keys.insert(key);}}
   }
@@ -237,13 +252,14 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
 /// a shared grammar helper is not independent acquired competence.
 pub(super) fn qualification(study:&Value,corpus:&Value,candidate:&Value,assessment:&Value)->Value{
  if study.is_null(){return Value::Null;}
- let mut report=study.clone();if let Some(o)=report.as_object_mut(){o.remove("actualInputRoleSearchCheckpoints");o.remove("actualCompletedInputRoleSearchKeys");}
+ let mut report=study.clone();if let Some(o)=report.as_object_mut(){o.remove("actualInputRoleSearchCheckpoints");o.remove("actualCompletedInputRoleSearchKeys");if let Some(frontier)=o.remove("actualSourceCompositionFrontier"){if frontier.is_object(){o.insert("actualCompactSourceCompositionFrontierReceipt".into(),json!({"actualExactConstructionFrontierDigest":hash(&frontier),"actualComposedMechanismCount":frontier["generated"].as_array().map(Vec::len).unwrap_or(0),"actualSearchComplete":frontier["complete"],"historicalValuesRetained":false}));}}}
  let passed=assessment["state"]=="evaluated"&&assessment["passed"]==true&&assessment["programDigest"]==candidate["programDigest"];
  let derivation=strings(&candidate["productionDerivation"]);let mut receipts=vec![];
  for row in corpus.as_array().into_iter().flatten().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation"){
   let program=&row["program"];let id=format!("whole-graph-{}",&hash(program)[..20]);
   let selected=derivation.contains(&id)||candidate["program"]["body"]==program["body"]&&program["functions"].as_object().is_some_and(|m|m.iter().all(|(k,f)|candidate["program"]["functions"].get(k)==Some(f)));
-  receipts.push(json!({"actualOriginalRelationalWitnessDigest":row["actualFrozenWholeGraphDonor"]["actualOriginalRelationalWitnessDigest"],"actualOriginalSourceMechanismKind":row["actualFrozenWholeGraphDonor"]["actualOriginalSourceMechanismKind"],"actualRelationalComputationMode":row["actualFrozenWholeGraphDonor"]["actualRelationalComputationMode"],"actualDonorProgramDigest":hash(program),"actualWholeDonorProductionId":id,"actuallySelectedExecutableCompetence":selected,"actualIndependentQualificationEstablished":selected&&passed,"actualFreshIndependentAssessmentDigest":if selected&&passed{assessment["resultDigest"].clone()}else{Value::Null}}));
+  let exact_recurrence=selected&&passed&&candidate["program"]==*program&&row["actualFrozenWholeGraphDonor"]["actualSourceRecurrenceBasis"].is_object();
+  receipts.push(json!({"actualOriginalRelationalWitnessDigest":row["actualFrozenWholeGraphDonor"]["actualOriginalRelationalWitnessDigest"],"actualOriginalSourceMechanismKind":row["actualFrozenWholeGraphDonor"]["actualOriginalSourceMechanismKind"],"actualSelectedSourceRecurrenceBasis":if exact_recurrence{row["actualFrozenWholeGraphDonor"]["actualSourceRecurrenceBasis"].clone()}else{Value::Null},"actualIndependentRecurrentBehaviorQualified":exact_recurrence,"actualSourceRecurrenceComponentPresent":selected&&row["actualFrozenWholeGraphDonor"]["actualSourceRecurrenceBasis"].is_object(),"actualRelationalComputationMode":row["actualFrozenWholeGraphDonor"]["actualRelationalComputationMode"],"actualDonorProgramDigest":hash(program),"actualWholeDonorProductionId":id,"actuallySelectedExecutableCompetence":selected,"actualIndependentQualificationEstablished":selected&&passed,"actualFreshIndependentAssessmentDigest":if selected&&passed{assessment["resultDigest"].clone()}else{Value::Null}}));
  }
  report["actualCurrentSelectedRelationalDonorQualifications"]=json!(receipts);report
 }
@@ -280,6 +296,16 @@ pub(super) fn protected_mapped_inputs(q:&Value,corpus:&Value,candidate:&Value,fi
  let query_encoding=if adapter.is_object(){serde_json::from_value::<Option<Encoding>>(adapter["actualQueryRecordRoleEncoding"].clone()).map_err(|e|e.to_string())?}else{None};
  let pair=InputPair{facts_port:source["actualCurrentFactsPort"].as_str().ok_or("E_INTEGRITY: frozen facts input port")?.to_owned(),query_port:source["actualCurrentQueryPort"].as_str().ok_or("E_INTEGRITY: frozen query input port")?.to_owned(),facts_encoding,query_encoding};
  let enumerate=source["actualRelationalComputationMode"]=="current-query-grounded-conditional-conclusion-enumeration";
+ if source["actualSourceRecurrenceBasis"].is_object(){
+  // Reconstruct the exact finite recursive native program from the
+  // selected current role binding, not from a self-described program.
+  let rule:semantic::Rule=serde_json::from_value(selected["actualConstructionOnlyRecursiveRelationRule"].clone()).map_err(|e|e.to_string())?;
+  if source["actualCurrentExecutableRuleDigest"]!=hash(&json!(rule)){return Err("E_INTEGRITY: selected original recursive rule changed".into());}
+  let(program,basis)=recurrence::compile(&rule,enumerate)?;
+  let namespace=selected["sourceRoot"].as_str().and_then(|r|r.strip_prefix("qualified-relational-operator:")).ok_or("E_INTEGRITY: original recursive program namespace")?;
+  if basis!=source["actualSourceRecurrenceBasis"]||wrapper_program(&program,&pair,namespace)?!=candidate["program"]{return Err("E_INTEGRITY: selected original source recurrence semantic replay changed".into());}
+ }
+
  let observed_rule=serde_json::from_value::<semantic::Rule>(source["actualCurrentValueFreeConditionalRule"].clone()).ok();
 
  let mut fit_pins=BTreeSet::new();let mut held_pins=BTreeSet::new();let mut fit_witnesses=vec![];let mut held_witnesses=vec![];let mut overlaps=vec![];
@@ -348,6 +374,6 @@ pub(super) fn acquired_concept_bridge(v:&Value,outcome:&Value,source_rows:&[Valu
  rule.sources=original_roots.iter().cloned().collect();
  rule.id=format!("source-acquired-concept:{}",hash(&json!([rule.premises,rule.conclusion])));
  let actual_observed_interfaces=observed_interface::consolidate(&rule,fit_rows,held_rows,results);
- let body=json!({"schema":"asterion.control.independently-acquired-relational-concept-bridge/1","conditionalCandidateRule":rule,"actualSourceObservedRelationInterfaces":actual_observed_interfaces,"actualCurrentExecutableRuleDigest":donor["actualCurrentExecutableRuleDigest"],"actualOriginalSourceWitnessDigest":spec["sourceWitnessDigest"],"actualSelectedNativeProgramDigest":candidate["programDigest"],"actualSelectedNativeProgramContentSha256":spec["programContentSha256"],"actualIndependentAssessmentDigest":assessment["resultDigest"],"actualFrozenAssessmentEvidenceDigest":assessment["evidenceDigest"],"actualMappedInputIdentityProofDigest":identities["digest"],"actualUnifiedExperienceOutcomeDigest":outcome["digest"],"originalSourceDependencies":original_roots,"actualOriginalSourceIdentities":source_identities.into_values().collect::<Vec<_>>(),"actualCompactIndependentWrapperComparisons":comparisons,"constructionContentPins":fit,"independentHeldContentPins":held,"originalFitInputRelationPins":fit_rel,"originalIndependentHeldInputRelationPins":held_rel,"actualSupportingConditionalCount":positive,"actualContraryConditionalCount":0,"actualIndependentWrapperBehaviorPassed":true,"actualPriorCanonicalRuleProgramIndependentlyQualified":false,"actualCurrentContextRequiresFreshBindingAndProof":true,"conditionalMechanismNotSemanticTruth":true,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
+ let body=json!({"schema":"asterion.control.independently-acquired-relational-concept-bridge/1","conditionalCandidateRule":rule,"actualSourceObservedRelationInterfaces":actual_observed_interfaces,"actualSourceQualifiedRecurrenceBasis":donor["actualSourceRecurrenceBasis"],"actualIndependentRecurrentBehaviorQualified":donor["actualSourceRecurrenceBasis"].is_object(),"actualCurrentExecutableRuleDigest":donor["actualCurrentExecutableRuleDigest"],"actualOriginalSourceWitnessDigest":spec["sourceWitnessDigest"],"actualSelectedNativeProgramDigest":candidate["programDigest"],"actualSelectedNativeProgramContentSha256":spec["programContentSha256"],"actualIndependentAssessmentDigest":assessment["resultDigest"],"actualFrozenAssessmentEvidenceDigest":assessment["evidenceDigest"],"actualMappedInputIdentityProofDigest":identities["digest"],"actualUnifiedExperienceOutcomeDigest":outcome["digest"],"originalSourceDependencies":original_roots,"actualOriginalSourceIdentities":source_identities.into_values().collect::<Vec<_>>(),"actualCompactIndependentWrapperComparisons":comparisons,"constructionContentPins":fit,"independentHeldContentPins":held,"originalFitInputRelationPins":fit_rel,"originalIndependentHeldInputRelationPins":held_rel,"actualSupportingConditionalCount":positive,"actualContraryConditionalCount":0,"actualIndependentWrapperBehaviorPassed":true,"actualPriorCanonicalRuleProgramIndependentlyQualified":false,"actualCurrentContextRequiresFreshBindingAndProof":true,"conditionalMechanismNotSemanticTruth":true,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
  json!({"digest":hash(&body),"body":body})
 }

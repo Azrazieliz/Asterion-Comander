@@ -139,7 +139,7 @@ pub(super) fn replay(base:&[Mechanism],receipt:&Value)->R<Mechanism>{
  if json!(actual)!=*body||actual.witnesses.len()<2{return Err("E_INTEGRITY: source relation composition mechanism changed".into());}Ok(actual.clone())
 }
 #[derive(Clone,Default,Serialize,Deserialize)]
-struct Cursor{basis:String,outer:usize,producer:usize,premise:usize,permutation:Option<Vec<usize>>,#[serde(default)]interface_mode:u8,#[serde(default)]preferred_done:bool,generated:Vec<Mechanism>,complete:bool}
+struct Cursor{basis:String,outer:usize,producer:usize,premise:usize,permutation:Option<Vec<usize>>,#[serde(default)]interface_mode:u8,#[serde(default)]preferred_done:bool,#[serde(default)]preference_initialized:bool,#[serde(default)]preferred_permutation:Option<Vec<usize>>,generated:Vec<Mechanism>,complete:bool}
 pub(super) struct Batch{pub candidates:Vec<Mechanism>,pub cursor:Value,pub complete:bool,pub used:u64,pub blocker:Value}
 /// Expand a resumable portfolio of acyclic source-independent compositions.
 /// Each slice is bounded by the actual work and resident transport grant;
@@ -153,12 +153,12 @@ pub(super) fn expand(base:&[Mechanism],prior:&Value,grant:u64,memory:u64,cancel:
  while !state.complete&&used<grant{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native relation mechanism composition".into());}
   if state.outer>=base.len()+state.generated.len(){state.complete=true;break;}
-  if state.producer>=base.len(){state.outer+=1;state.producer=0;state.premise=0;state.permutation=None;state.interface_mode=0;state.preferred_done=false;continue;}
+  if state.producer>=base.len(){state.outer+=1;state.producer=0;state.premise=0;state.permutation=None;state.interface_mode=0;state.preferred_done=false;state.preference_initialized=false;state.preferred_permutation=None;continue;}
   let outer=if state.outer<base.len(){&base[state.outer]}else{&state.generated[state.outer-base.len()]};let producer=&base[state.producer];
-  if state.premise>=outer.rule.premises.len()||!outer.witnesses.is_disjoint(&producer.witnesses)||!outer.roots.is_disjoint(&producer.roots)||!outer.content.is_disjoint(&producer.content){state.producer+=1;state.premise=0;state.permutation=None;state.interface_mode=0;state.preferred_done=false;used+=1;continue;}
+  if state.premise>=outer.rule.premises.len()||!outer.witnesses.is_disjoint(&producer.witnesses)||!outer.roots.is_disjoint(&producer.roots)||!outer.content.is_disjoint(&producer.content){state.producer+=1;state.premise=0;state.permutation=None;state.interface_mode=0;state.preferred_done=false;state.preference_initialized=false;state.preferred_permutation=None;used+=1;continue;}
   let premise=&outer.rule.premises[state.premise];let mode=state.interface_mode;
-  let Some((consumer,_,_,_))=interface(premise,&producer.rule.conclusion,mode)else{if mode==0{state.interface_mode=1;}else{state.premise+=1;state.interface_mode=0;}state.permutation=None;state.preferred_done=false;used+=1;continue;};
-  let preferred=preference(outer,producer,premise,&producer.rule.conclusion,mode,consumer.len());
+  let Some((consumer,_,_,_))=interface(premise,&producer.rule.conclusion,mode)else{if mode==0{state.interface_mode=1;}else{state.premise+=1;state.interface_mode=0;}state.permutation=None;state.preferred_done=false;state.preference_initialized=false;state.preferred_permutation=None;used+=1;continue;};
+  if !state.preference_initialized{state.preferred_permutation=preference(outer,producer,premise,&producer.rule.conclusion,mode,consumer.len());state.preference_initialized=true;}let preferred=state.preferred_permutation.clone();
   let preferential=!state.preferred_done&&preferred.is_some();let mut permutation=if preferential{preferred.clone().unwrap()}else{state.permutation.clone().unwrap_or_else(||(0..consumer.len()).collect())};
   let candidate=if !preferential&&preferred.as_ref()==Some(&permutation){None}else{resolved(outer,producer,state.premise,&permutation,mode)?};used+=1;
   if let Some(candidate)=candidate{let id=candidate.identity();if !seen.contains(&id){
@@ -166,7 +166,7 @@ pub(super) fn expand(base:&[Mechanism],prior:&Value,grant:u64,memory:u64,cancel:
    if size>memory{blocker=json!({"kind":"memory","actualMinimumCompositionPortfolioBytes":size});break;}
    seen.insert(id);state.generated.push(candidate);
   }}
-  if preferential{state.preferred_done=true;}else if next_permutation(&mut permutation){state.permutation=Some(permutation);state.preferred_done=true;}else{state.permutation=None;state.preferred_done=false;if mode==0{state.interface_mode=1;}else{state.interface_mode=0;state.premise+=1;}}
+  if preferential{state.preferred_done=true;}else if next_permutation(&mut permutation){state.permutation=Some(permutation);state.preferred_done=true;}else{state.permutation=None;state.preferred_done=false;state.preference_initialized=false;state.preferred_permutation=None;if mode==0{state.interface_mode=1;}else{state.interface_mode=0;state.premise+=1;}}
   // Give the normal owned fit evaluator an opportunity before exploring
   // a large portfolio of unrelated or equivalent source compositions.
   if state.generated.len()>start{break;}

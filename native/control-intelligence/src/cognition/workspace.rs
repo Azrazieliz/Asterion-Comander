@@ -635,6 +635,10 @@ fn registered_utterance(source:&str)->bool{
 /// and document questions. The temporary interaction is purely a parser:
 /// no interpretation is executed, no tool is invoked, no owner statement
 /// is admitted, and the caller assigns the document's conditional sources.
+pub(super) fn cached_original_document_reading(text:&str,source:&str,model:&Value,memory:u64)->Option<Option<Value>>{
+ let key=document_native_attempt_cache::key(text,source,model)?;
+ document_native_attempt_cache::get(&key,memory)
+}
 pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source assertion reading".into());}
  let key=if !want_query&&knowledge.is_none(){document_native_attempt_cache::key(text,source,model)}else{None};
