@@ -24,6 +24,9 @@ pub(super) fn owner_lexeme_observe(s:&mut Interaction){if let Err(e)=source_lexe
 pub(super) fn owner_verb_candidates(s:&Interaction,model:&control_language_structure::StructureModel,surface:&str,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{source_lexeme_context::verb_candidates(s,model,surface,memory,cancel)}
 pub(super) fn opaque_verb_candidate(s:&Interaction,model:&control_language_structure::StructureModel,surface:&str,root:&Value,arity:usize,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{source_lexeme_context::propose_opaque(s,model,surface,root,arity,memory,cancel)}
 pub(super) fn owner_defined_lexeme_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{source_lexeme_context::query(s,grant,cancel)}
+pub(super) fn validated_owner_definition(s:&Interaction,record:&Value)->bool{source_lexeme_context::validated_definition(s,record)}
+pub(super) fn owner_definition_expansion(s:&Interaction,record:&Value,atom:&Atom)->Result<Option<Vec<Atom>>,String>{source_lexeme_context::definition_expansion(s,record,atom)}
+pub(super) fn advance_owner_definition(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{source_lexeme_context::advance(s,grant,cancel)}
 pub(super) fn owner_lexeme_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{source_lexeme_context::reply(s,grant,cancel)}
 
 mod binding_discourse;

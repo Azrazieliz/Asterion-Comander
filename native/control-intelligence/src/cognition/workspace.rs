@@ -159,7 +159,7 @@ fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value,host_resident:bool)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"cross-context-correction-resolve"|"typed-source-query-evaluate"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"compound-context-recover"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"cross-context-correction-resolve"|"typed-source-query-evaluate"|"source-owner-definition-evaluate"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"compound-context-recover"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
@@ -1029,6 +1029,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "evidence-acquire"=>evidence::advance(s,grant,cancel)?,
         "cross-context-correction-resolve"=>dialogue::advance_cross_context_correction(s,grant,cancel)?,
         "typed-source-query-evaluate"=>open_dialogue::advance_typed_source_query(s,grant,cancel)?,
+        "source-owner-definition-evaluate"=>dialogue::advance_owner_definition(s,grant,cancel)?,
         "document-semantic-pending"=>document_question_dialogue::advance_deferred(s,grant,cancel)?,
         "reviewed-prerequisite-admission"=>advance_reviewed_planning(s,grant)?,
         "adapt"=>adaptation::advance(s,grant,cancel)?,
@@ -1150,6 +1151,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::composed_scope_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_foreign_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::owner_lexeme_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::scoped_query_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
@@ -1165,7 +1167,6 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::context_resume_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::proposition_context_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_context_first(s,grant,cancel)?{return Ok(());}
-            if s.pending.is_none()&&dialogue::owner_lexeme_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_review(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::structural_analogy_first(s,grant,cancel)?{return Ok(());}

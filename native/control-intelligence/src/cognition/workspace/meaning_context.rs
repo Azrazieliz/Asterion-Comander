@@ -95,6 +95,7 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  let act=m["act"].as_str().unwrap_or("");let q=qualification(act,&sc.mode);let mut contents=vec![];
  match act{
   "formal-computation" if m["composition"]=="native-exact-formal-discourse/1"=>{if let Some(intent)=super::formal_discourse::validated_intent(s)?{let primary=canonical_formal_intent(s,g,sc,pin,&intent)?;contents.push(primary);}},
+  "source-owner-lexical-definition"=>{if let Some(id)=owner_definition_expression(s,g,&m["ownerLexicalMeaning"])?{contents.push(id);}},
   "rule"=>{if let(Some(premises),Ok(head))=(actual_atoms(&m["premises"]),decode::<Atom>(&m["conclusion"],"native rule conclusion")){let guard=atoms_expression(g,sc,&premises,Qualification::Hypothetical,pin)?;let conclusion=g.add_atom(sc,&head,pin,q.clone())?;contents.push(expr(g,sc,Expression::Conditional{guard,consequence:conclusion,source_operator:Some("native-admitted-rule".into()),necessary_only:false},q.clone(),pin)?);}},
   "scoped-quantified-query"=>for row in m["readings"].as_array().into_iter().flatten(){if let Some(id)=quantified(g,sc,row,pin,q.clone())?{contents.push(id);}},
   "source-composed-scope-query"=>for row in m["actualOriginalScopes"].as_array().into_iter().flatten(){if let Some(id)=composed(g,sc,row,pin,q.clone(),0)?{contents.push(id);}},
@@ -121,7 +122,7 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  }
  Ok(out)
 }
-fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("goal"|"goal-deliberation"|"source-deferred-computational-objective")=>ScopeMode::Desired,Some("source-modal-conversation")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
+fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("goal"|"goal-deliberation"|"source-deferred-computational-objective")=>ScopeMode::Desired,Some("source-modal-conversation")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review"|"source-owner-lexical-definition")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
 fn meaning_digest(s:&Interaction)->Result<String,String>{digest("control.meaning.actual-native-input",&s.meaning)}
 fn original_span(s:&Interaction)->Option<[u64;2]>{(!s.text.is_empty()).then_some([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)])}
 fn add_role_transfers(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{
@@ -241,11 +242,58 @@ fn add_factorized_answers(s:&Interaction,g:&mut MeaningGraph,root:&str,pin:&str)
   }
  }Ok(true)
 }
+/// An exact owner lexical definition stays a relation between two
+/// source-attributed expressions. It is not a native world rule.
+fn owner_definition_pin(s:&Interaction,g:&mut MeaningGraph,record:&Value)->Result<Option<String>,String>{
+ if !dialogue::validated_owner_definition(s,record){return Ok(None);}
+ let (Some(root),Some(text),Some(receipt))=(record["originalSource"].as_str(),record["originalOwnerUtterance"].as_str(),record["digest"].as_str())else{return Ok(None);};
+ let span=record["originalUtteranceByteSpan"][0].as_u64().zip(record["originalUtteranceByteSpan"][1].as_u64()).filter(|(a,b)|b.saturating_sub(*a)==text.len()as u64).map(|(a,b)|[a,b]);
+ let pin=SourcePin{root:root.into(),modality:Modality::OwnerUtterance,sha256:Some(hash(text)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:Some(receipt.into()),original_byte_span:span,original_time_interval_us:None,model_revision:None,receipt_digest:Some(receipt.into())};
+ Ok(Some(g.add_source(pin)?))
+}
+fn owner_definition_expression(s:&Interaction,g:&mut MeaningGraph,record:&Value)->Result<Option<String>,String>{
+ let Some(pin)=owner_definition_pin(s,g,record)?else{return Ok(None);};let p=&record["actualSourceDefinitionProgram"];let Some(predicate)=record["semanticPredicate"].as_str()else{return Ok(None);};
+ let roles=p["originalRoleBindings"].as_array().ok_or("E_INTEGRITY: source owner role definition")?;let mut arguments=Vec::new();for(i,row)in roles.iter().enumerate(){if row["slot"].as_u64()!=Some(i as u64){return Ok(None);}arguments.push(if row["binding"]=="fixed"{row["fixedValue"].clone()}else{json!({"var":format!("defined_role_{i}")})});}
+ let original=Atom{predicate:predicate.into(),arguments,negative:false};let Some(body)=dialogue::owner_definition_expansion(s,record,&original)?else{return Ok(None);};
+ let binder=digest("control.meaning.owner-definition-binder",&json!([record["originalSource"],record["digest"]]))?;
+ let mut sc=scope(s,ScopeMode::SourceAttributed,record["originalSource"].as_str().unwrap_or(""),&binder,record["language"].as_str().unwrap_or("en"),None)?;sc.project_identity=record["actualSourceProjectIdentity"].as_str().map(str::to_owned);
+ let before=g.add_atom(&sc,&original,&pin,Qualification::SourceAttributed)?;let after=atoms_expression(g,&sc,&body,Qualification::SourceAttributed,&pin)?;let mapping=expr(g,&sc,Expression::RoleEquivalence{original:before,projected:after,original_mapping_digest:digest("control.meaning.owner-definition-expression",p)?,source_disjoint_qualified:false},Qualification::SourceAttributed,&pin)?;
+ Ok(Some(mapping))
+}
+/// Source-definition evaluation links actual current constituent proof
+/// evidence to the conditional/attributed query, never attaches those
+/// proofs to the original opaque relation as if directly observed.
+fn add_owner_definition_proof(s:&Interaction,g:&mut MeaningGraph,root:&str,owner:&str)->Result<(),String>{
+ let receipt=&s.answers["sourceOwnerDefinedRelationQuery"];if receipt["originalSemanticQueryNotReplaced"]!=true||receipt["worldFactsAsserted"]!=false||receipt["actualTargetProof"]["closureComplete"]!=true{return Ok(());}
+ let Some(original)=actual_atoms(&receipt["actualOriginalQuery"])else{return Ok(());};let Some(target)=actual_atoms(&receipt["actualExpandedQuery"])else{return Ok(());};if actual_atoms(&s.meaning["atoms"]).as_ref()!=Some(&original){return Ok(());}
+ let Some(witnesses)=receipt["actualOwnerDefinitionWitnesses"].as_array()else{return Ok(());};let mut actual=vec![];let mut source_pins=BTreeSet::from([owner.into()]);let mut definitions=vec![];
+ for atom in &original{let found=witnesses.iter().filter(|w|w["actualOriginalOwnerLexicalAtom"]==json!(atom)).collect::<Vec<_>>();
+  if found.is_empty(){if !actual.contains(atom){actual.push(atom.clone());}continue;}let [witness]=found.as_slice()else{return Ok(());};let record=&witness["actualOwnerDefinition"];
+  let Some(expanded)=dialogue::owner_definition_expansion(s,record,atom)?else{return Ok(());};if witness["actualConstituentQueryAtoms"]!=json!(expanded){return Ok(());}
+  let Some(pin)=owner_definition_pin(s,g,record)?else{return Ok(());};let Some(expr)=owner_definition_expression(s,g,record)?else{return Ok(());};source_pins.insert(pin);definitions.push(expr);for a in expanded{if !actual.contains(&a){actual.push(a);}}
+ }
+ if actual!=target||definitions.is_empty(){return Ok(());}
+ let binder=digest("control.meaning.owner-defined-query-binder",&json!([s.source,original,target,source_pins]))?;let sc=scope(s,ScopeMode::SourceAttributed,&s.source,&binder,&s.language,s.time)?;
+ let before=atoms_expression(g,&sc,&original,Qualification::SourceAttributed,owner)?;let after=atoms_expression(g,&sc,&target,Qualification::SourceAttributed,owner)?;
+ let mapping=g.add_expression(&sc,Expression::RoleEquivalence{original:before,projected:after,original_mapping_digest:digest("control.meaning.owner-definition-current-mapping",&json!(witnesses))?,source_disjoint_qualified:false},Qualification::SourceAttributed,source_pins.clone())?;
+ g.link(root,&mapping,ContextLinkKind::SourceDependency,source_pins.clone())?;for definition in definitions{g.link(&mapping,&definition,ContextLinkKind::SourceDependency,source_pins.clone())?;}
+ let native=scope(s,ScopeMode::NativeContext,&s.source,&binder,&s.language,s.time)?;let proof=&receipt["actualTargetProof"];
+ for solution in proof_rows(proof){let Ok(bindings)=decode::<Bindings>(&solution["bindings"],"native owner definition binding")else{continue;};let grounded=target.iter().map(|a|semantic::substitute_atom(a,&bindings)).collect::<Result<Vec<_>,_>>()?;
+  if grounded.iter().any(|a|a.validate(true).is_err()){continue;}let mut claims=vec![];let mut checked=BTreeSet::new();
+  for w in solution["evidence"].as_array().into_iter().flatten(){let Ok(atom)=decode::<Atom>(&w["atom"],"actual owner definition constituent")else{continue;};if !grounded.contains(&atom){continue;}let claim=g.add_atom(&native,&atom,owner,Qualification::ProofBacked)?;if g.attach_live_proof(&claim,w,&s.knowledge,s.time)?{checked.insert(atom.key());claims.push(claim);}}
+  if grounded.iter().any(|a|!checked.contains(&a.key())){continue;}
+  let projected=atoms_expression(g,&sc,&grounded,Qualification::SourceAttributed,owner)?;let answer=g.add_expression(&sc,Expression::Answer{content:projected,original_query:mapping.clone(),bindings},Qualification::SourceAttributed,source_pins.clone())?;
+  g.link(&mapping,&answer,ContextLinkKind::DerivedFrom,source_pins.clone())?;for claim in claims{g.link(&answer,&claim,ContextLinkKind::SupportingEvidence,source_pins.clone())?;}
+ }
+ for row in proof["conjuncts"].as_array().into_iter().flatten(){let Ok(query)=decode::<Atom>(&row["query"],"exact source definition query conjunct")else{continue;};if !target.contains(&query){continue;}for side in ["positive","negative"]{let requested=if side=="positive"{query.clone()}else{query.opposite()};for witness in row[side].as_array().into_iter().flatten(){let Ok(atom)=decode::<Atom>(&witness["atom"],"actual independent definition constituent")else{continue;};let mut bindings=Bindings::new();if atom.validate(true).is_err()||!semantic::unify_atom(&requested,&atom,&mut bindings)?||semantic::substitute_atom(&requested,&bindings)?!=atom{continue;}let claim=g.add_atom(&native,&atom,owner,Qualification::ProofBacked)?;if g.attach_live_proof(&claim,witness,&s.knowledge,s.time)?{g.link(&mapping,&claim,if side=="positive"{ContextLinkKind::SupportingEvidence}else{ContextLinkKind::ContraryEvidence},source_pins.clone())?;}}}}
+ Ok(())
+}
 fn add_actual_proofs(s:&Interaction,g:&mut MeaningGraph,roots:&[String],pin:&str)->Result<(),String>{
  if s.answers["reviewedSourceQuery"].is_object(){return Ok(());}
  if let [root]=roots{if add_factorized_answers(s,g,root,pin)?{return Ok(());}}
  if s.answers["closureComplete"]!=true{return Ok(());}
  let query=roots.first().filter(|_|roots.len()==1);let Some(query)=query else{return Ok(());};
+ if s.answers["sourceOwnerDefinedRelationQuery"].is_object(){add_owner_definition_proof(s,g,query,pin)?;}
  let proof_scope=scope(s,ScopeMode::NativeContext,&s.source,&digest("control.meaning.answer-binding",&json!([s.source,s.time]))?,&s.language,s.time)?;
  for row in proof_rows(&s.answers).into_iter(){
   let bindings=decode::<Bindings>(&row["bindings"],"native answer binding").unwrap_or_default();let mut claims=vec![];
@@ -544,9 +592,17 @@ fn add_engineering(s:&Interaction,g:&mut MeaningGraph,owner:&str)->Result<(),Str
 pub(super) fn retained(s:&Interaction)->Result<Option<MeaningGraph>,String>{
  let row=&s.discourse[CONTEXT];if !valid(row,RETAINED_SCHEMA){return Ok(None);}let graph:MeaningGraph=decode(&row["graph"],"retained native semantic meaning context")?;graph.validate()?;Ok(Some(graph))
 }
+fn link_owner_definition_revision(s:&Interaction,g:&mut MeaningGraph)->Result<(),String>{
+ let record=&s.meaning["ownerLexicalMeaning"];if !dialogue::validated_owner_definition(s,record){return Ok(());}
+ let (Some(old),Some(new),Some(predicate))=(record["supersededOwnerLexicalSource"].as_str(),record["originalSource"].as_str(),record["semanticPredicate"].as_str())else{return Ok(());};if old==new{return Ok(());}
+ let mut endpoints=Vec::new();for (id,node) in &g.expressions{let Expression::RoleEquivalence{original,..}=&node.expression else{continue;};let Some(source)=node.scope.original_source.as_deref()else{continue;};if source!=old&&source!=new{continue;}let Some(original)=g.expressions.get(original)else{continue;};let Expression::Atom{atom,..}=&original.expression else{continue;};if atom.predicate==predicate{endpoints.push((source.to_owned(),id.clone(),node.source_pins.clone()));}}
+ let previous=endpoints.iter().filter(|(source,_,_)|source==old).collect::<Vec<_>>();let current=endpoints.iter().filter(|(source,_,_)|source==new).collect::<Vec<_>>();
+ if let ([(_,from,from_pins)],[(_,to,to_pins)])=(current.as_slice(),previous.as_slice()){let pins=from_pins.union(to_pins).cloned().collect();g.link(from,to,ContextLinkKind::ExplicitCorrection,pins)?;}
+ Ok(())
+}
 fn next_context(s:&Interaction,current:MeaningGraph)->Result<(MeaningGraph,Vec<Value>,BTreeSet<String>),String>{
  let mut graph=retained(s)?.unwrap_or_default();let mut current_roots=current.alternatives.iter().map(|r|r.expression.clone()).collect::<BTreeSet<_>>();
- let evicted=graph.merge_resource_scoped(&current,graph_budget(s).saturating_sub(4096))?;current_roots.extend(s.discourse[CONTEXT]["optionalAdjacencyDeferredRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|graph.expressions.contains_key(*v)).map(str::to_owned));let deferred=graph.relate_current(&current_roots)?;graph.validate()?;Ok((graph,evicted,deferred))
+ let evicted=graph.merge_resource_scoped(&current,graph_budget(s).saturating_sub(4096))?;match link_owner_definition_revision(s,&mut graph){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}current_roots.extend(s.discourse[CONTEXT]["optionalAdjacencyDeferredRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|graph.expressions.contains_key(*v)).map(str::to_owned));let deferred=graph.relate_current(&current_roots)?;graph.validate()?;Ok((graph,evicted,deferred))
 }
 /// Terminal acquisition includes actual native answer proof, original
 /// document semantic receipts and exact measured/perceptual source terms.
