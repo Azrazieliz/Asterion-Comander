@@ -65,14 +65,14 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
     source_survey::tables(doc.pointer(path).ok_or("E_SCOPE: exact selected destination pointer unavailable")?,path,&mut candidates,&mut survey,c)?;}
   }else{source_survey::tables(&doc,"",&mut candidates,&mut survey,c)?;}
   let mut compatible=Vec::new();
-  for(path,rows)in candidates{
+  for collection in candidates{let path=&collection.path;let rows=&collection.rows;
    let Some(binding)=source_binding::freeze(rows,&cap["body"]["externalInputShape"],target,target_shape,assessment,&mut survey,c)?else{continue;};
    let mut cases=Vec::new();let mapping=binding.witness();
    for(i,r)in rows.iter().enumerate(){stop(c)?;let(input,expected)=binding.apply(r,&cap["body"]["externalInputShape"])?;let retained=super::engineering::resident_bytes(&json!([input,expected])).unwrap_or(u64::MAX).saturating_mul(2);survey.charge(1,retained,"retained exact original mapped case")?;
-    let proof=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"collectionPointer":path,"rowOrdinal":i,"originalRowSha256":sha(&r.to_string()),"exactOriginalRoleMappingDigest":mapping["digest"]});
+    let proof=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"collectionPointer":path,"rowOrdinal":i,"actualOriginalRowPointer":collection.original_row_pointers[i],"actualOriginalCollectionRepresentation":collection.kind,"originalRowSha256":sha(&r.to_string()),"exactOriginalRoleMappingDigest":mapping["digest"]});
     cases.push(json!({"input":input,"expected":expected,"inputPin":sha(&input.to_string()),"originalWitness":proof}));
    }
-   if cases.len()==rows.len()&&cases.len()>=2{compatible.push((path,cases,mapping));}
+   if cases.len()==rows.len()&&cases.len()>=2{compatible.push((path.clone(),cases,mapping));}
   }
   if compatible.len()!=1{return Err(format!("E_SCOPE: select unique exact original destination case collection for {id}"));}
   let(path,cases,mapping)=compatible.pop().unwrap();

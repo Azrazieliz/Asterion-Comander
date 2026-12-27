@@ -10,16 +10,16 @@ pub(super) struct Binding{roles:Vec<Role>,whole:Option<String>,output:Option<Str
 fn overlap(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|s|s.starts_with('/'))||b.strip_prefix(a).is_some_and(|s|s.starts_with('/'))}
 fn decode(p:&str)->Vec<String>{p.split('/').filter(|s|!s.is_empty()).map(|s|canon(&s.replace("~1","/").replace("~0","~"))).collect()}
 fn rank(port:&str,path:&str)->usize{decode(port).iter().rev().zip(decode(path).iter().rev()).take_while(|(a,b)|a==b).count()}
-fn allowed(rows:&[Value],path:&str,shape:&Value)->bool{rows.iter().all(|r|r.pointer(path).is_some_and(|v|fits(v,shape)))}
+fn allowed(rows:&[&Value],path:&str,shape:&Value)->bool{rows.iter().all(|r|r.pointer(path).is_some_and(|v|fits(v,shape)))}
 fn output_wrapper(p:&str)->bool{["/expected","/observedOutput","/originalOutcome"].iter().any(|w|overlap(p,w))}
-fn unique_role(rows:&[Value],paths:&[String],port:&str,shape:&Value,excluded:&BTreeSet<String>,input:bool)->Option<String>{
+fn unique_role(rows:&[&Value],paths:&[String],port:&str,shape:&Value,excluded:&BTreeSet<String>,input:bool)->Option<String>{
  let mut best=0;let mut selected=Vec::new();for p in paths{
   if excluded.iter().any(|x|overlap(p,x))||input&&output_wrapper(p)||!allowed(rows,p,shape){continue;}
   let r=rank(port,p);if r==0{continue;}if r>best{selected.clear();best=r;}if r==best{selected.push(p.clone());}
  }if selected.len()==1{selected.pop()}else{None}
 }
 fn internal(s:&Value)->bool{s["kind"]=="supplied-by-upstream"||s["fields"].as_object().is_some_and(|f|f.values().any(internal))}
-fn input_roles(rows:&[Value],paths:&[String],port:&str,shape:&Value,depth:usize,excluded:&mut BTreeSet<String>,binding:&mut Binding,grant:&mut Survey,c:&AtomicBool)->R<bool>{
+fn input_roles(rows:&[&Value],paths:&[String],port:&str,shape:&Value,depth:usize,excluded:&mut BTreeSet<String>,binding:&mut Binding,grant:&mut Survey,c:&AtomicBool)->R<bool>{
  stop(c)?;grant.charge((rows.len() as u64).saturating_mul(paths.len()as u64).max(1),port.len().saturating_add(80)as u64,"typed role comparison")?;
  if shape["kind"]=="supplied-by-upstream"{return Ok(true);}
  if depth>=2&&!internal(shape){if let Some(p)=unique_role(rows,paths,port,shape,excluded,true){excluded.insert(p.clone());binding.roles.push(Role{port:port.into(),source:p});return Ok(true);}}
@@ -35,7 +35,7 @@ fn input_roles(rows:&[Value],paths:&[String],port:&str,shape:&Value,depth:usize,
  }
  let Some(p)=unique_role(rows,paths,port,shape,excluded,true)else{return Ok(false);};excluded.insert(p.clone());binding.roles.push(Role{port:port.into(),source:p});Ok(true)
 }
-fn output_path(rows:&[Value],paths:&[String],target:&str,shape:&Value)->Option<String>{
+fn output_path(rows:&[&Value],paths:&[String],target:&str,shape:&Value)->Option<String>{
  // The explicit source outcome envelopes are supported as original data
  // contracts; actual nested target pointers are preferred within them.
  let mut explicit=BTreeSet::new();for envelope in ["/expected","/observedOutput","/originalOutcome"]{
@@ -54,7 +54,7 @@ impl Binding{
   let expected=if let Some(p)=&self.output{row.pointer(p).ok_or("E_SCOPE: frozen independent original outcome missing")?.clone()}else{Value::Null};Ok((input,expected))
  }
 }
-pub(super) fn freeze(rows:&[Value],shape:&Value,target:&str,target_shape:&Value,assessment:bool,grant:&mut Survey,c:&AtomicBool)->R<Option<Binding>>{
+pub(super) fn freeze(rows:&[&Value],shape:&Value,target:&str,target_shape:&Value,assessment:bool,grant:&mut Survey,c:&AtomicBool)->R<Option<Binding>>{
  if rows.len()<2{return Ok(None);}let mut seen=BTreeSet::new();
  for row in rows{record_paths(row,&mut seen,grant,c)?;}
  let paths=seen.into_iter().collect::<Vec<_>>();
