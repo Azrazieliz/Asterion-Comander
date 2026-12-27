@@ -493,7 +493,7 @@ pub fn objective_relevance(q:&Value,c:&AtomicBool)->Result<Value,String>{
 /// Already decoded, source-digest-verified native raster. The caller still
 /// pays the real resident RGB bytes; no multi-million individual JSON
 /// numbers are constructed solely to move pixels between native observers.
-pub(super) fn objective_relevance_borrowed(q:&Value,rgb:&[u8],c:&AtomicBool)->Result<Value,String>{
+pub fn objective_relevance_borrowed(q:&Value,rgb:&[u8],c:&AtomicBool)->Result<Value,String>{
  if q.get("rgb").is_some(){return Err("E_INTEGRITY: duplicate borrowed visual source payload".into());}
  objective_relevance_impl(q,rgb,false,c)
 }

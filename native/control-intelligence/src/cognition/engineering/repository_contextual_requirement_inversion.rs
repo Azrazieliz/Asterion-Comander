@@ -42,7 +42,7 @@ pub(super) fn acquire(q:&Value,development:&Value,snapshot:&Value,stub:&Stub,b:&
  let(Some(data),[output])=(arg,possibilities.as_slice())else{ambiguous.push(evidence);continue;};if !complete{ambiguous.push(evidence);continue;}let key=data.to_string();if let Some((old,_))=inputs.get(&key){if old.output!=*output{contradictions.insert(key.clone());}}else{inputs.insert(key,(Example{input:data,output:output.clone(),span:(0,0)},evidence));}b.memory(&json!(inputs.values().map(|(_,v)|v).collect::<Vec<_>>()))?;
  }}
  if !contradictions.is_empty(){inputs.clear();}let mut fit=vec![];let mut witnesses=vec![];for (_, (f,v))in inputs{fit.push(f);witnesses.push(json!({"id":digest("control.source-contextual-inverse-requirement",&v)?,"evidence":v}));}
- Ok((fit,witnesses,json!({"actualExhaustiveDeclaredReturnDomain":domain,"actualContextualCallerCount":contexts,"actualOriginalCallerDiscovery":assessed,"actualAmbiguousOrUnobservableInverseRequirements":ambiguous,"actualContradictoryInverseInputs":contradictions,"actualUniqueOriginalContextualRequirements":witnesses.len(),"actualGeneratedHostSourceExecuted":false})))}
+ let requirement_count=witnesses.len();Ok((fit,witnesses,json!({"actualExhaustiveDeclaredReturnDomain":domain,"actualContextualCallerCount":contexts,"actualOriginalCallerDiscovery":assessed,"actualAmbiguousOrUnobservableInverseRequirements":ambiguous,"actualContradictoryInverseInputs":contradictions,"actualUniqueOriginalContextualRequirements":requirement_count,"actualGeneratedHostSourceExecuted":false})))}
 
 /// After the complete source transaction freezes, independently re-open actual
 /// caller functions in the generated snapshot and evaluate only original
