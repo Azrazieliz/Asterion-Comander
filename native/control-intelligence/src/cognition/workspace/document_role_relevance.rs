@@ -274,7 +274,7 @@ pub(super) fn advance_deferred(s:&Interaction,plan:&mut Value,next:usize,cache:&
  Ok(Some(next+1))
 }
 pub(super) fn complete_deferred(s:&Interaction,mut plan:Value,cache:&BTreeMap<String,Value>,c:&AtomicBool)->Result<Value,String>{
- let composition=document_source_composition::compose(s,cache,c)?;let mut roots=plan["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ let composition=document_source_composition::compose(s,cache,plan["actualOriginalSemanticWorkGrant"].as_u64().unwrap_or(4096),c)?;let mut roots=plan["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
  for row in composition["implications"].as_array().into_iter().flatten().chain(composition["actualStrictTemporalSourceChains"].as_array().into_iter().flatten()).chain(composition["actualUnobservedSourceConditionalChains"].as_array().into_iter().flatten()){roots.extend(row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
  plan["sourceRoots"]=json!(roots);plan["actualSourceLinkedConditionalImplications"]=composition["implications"].clone();plan["actualSourceDiscourseComposition"]=composition;plan["deferredOriginalSemanticAcquisitionCompleted"]=json!(true);Ok(plan)
 }

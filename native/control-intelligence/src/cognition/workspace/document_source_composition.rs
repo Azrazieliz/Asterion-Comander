@@ -9,10 +9,11 @@ use super::*;
 // result; no missing premise is treated as false due to search exhaustion.
 struct ProofGrant { bytes:usize, work:usize, nodes:usize, output_bytes:usize }
 impl ProofGrant {
- fn from_interaction(s:&Interaction)->Self{
+ fn from_interaction(s:&Interaction,work_grant:u64)->Self{
   let available=usize::try_from(s.meaning_memory_grant).unwrap_or(usize::MAX);
   let bytes=if available==0{192<<10}else{available/8};
-  Self{bytes,work:bytes/64,nodes:bytes/1024,output_bytes:bytes/3}
+  let work=(bytes/64).min(usize::try_from(work_grant).unwrap_or(usize::MAX));
+  Self{bytes,work,nodes:(bytes/1024).min(work),output_bytes:bytes/3}
  }
 }
 type Shape=(String,usize,bool);
@@ -122,8 +123,8 @@ pub(super) fn realize_source_conditionals(s:&Interaction,composition:&Value,gran
  }
  Ok(output)
 }
-pub(super) fn compose(s:&Interaction,receipts:&BTreeMap<String,Value>,c:&AtomicBool)->Result<Value,String>{
- let docs=s.evidence.explanatory_prose_documents()?;let mut selected=BTreeMap::new();let grant=ProofGrant::from_interaction(s);let mut bounded=false;
+pub(super) fn compose(s:&Interaction,receipts:&BTreeMap<String,Value>,work_grant:u64,c:&AtomicBool)->Result<Value,String>{
+ let docs=s.evidence.explanatory_prose_documents()?;let mut selected=BTreeMap::new();let grant=ProofGrant::from_interaction(s,work_grant);let mut bounded=false;
  for receipt in receipts.values(){if receipt_valid(receipt,&docs){selected.insert(receipt_key(receipt),receipt.clone());}}
  let current_keys=selected.keys().cloned().collect::<BTreeSet<_>>();let previous=&s.discourse[FIELD];
  // Prior language interpretations are reusable only with identical native
