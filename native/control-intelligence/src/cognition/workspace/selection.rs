@@ -11,6 +11,7 @@ struct Selector {
 }
 
 pub(super) fn ground_goal(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<bool,String>{
+    super::source_visual_proof_transfer::planning_context(s,grant,cancel)?;
     let Some(raw)=s.meaning.get("selectionBinding")else{return Ok(true);};
     let selector:Selector=match decode(raw,"reviewed goal selector"){
         Ok(value)=>value,Err(e)=>{reject(s,"reference-resolution",json!({"detail":e}));return Ok(false);}

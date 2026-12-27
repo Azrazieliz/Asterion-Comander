@@ -13,6 +13,7 @@ mod open_dialogue;
 mod social_act;
 mod visual_topology;
 mod visual_chart;
+mod source_visual_proof_transfer;
 mod visual_line_series;
 mod document_plot_reasoning;
 mod visual_scene_dialogue;
@@ -1030,6 +1031,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&source_preview_continuity_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_preview_current_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_tracking_semantic_association::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&s.evidence.original_visual_facts().next().is_some(){let _=source_visual_proof_transfer::acquire(s,grant,cancel)?;if source_visual_proof_transfer::answer(s,grant,cancel)?{return Ok(());}}
             if s.pending.is_none()&&visual_context_graph::document_spatial_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::recording_visual_text_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_recording_speech_dialogue::answer(s,grant,cancel)?{return Ok(());}
