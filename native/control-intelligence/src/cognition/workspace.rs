@@ -56,6 +56,7 @@ mod selection;
 mod compound;
 mod semantic_choice;
 mod meaning_context;
+mod meaning_frontier;
 mod joint_meaning;
 mod product_dialogue;
 mod integration_dialogue;
@@ -1034,6 +1035,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&meaning_frontier::choose(s)?{return Ok(());}
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_elysium_av_context::answer(s,grant,cancel)?{return Ok(());}

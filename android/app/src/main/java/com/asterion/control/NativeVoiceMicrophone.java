@@ -39,7 +39,7 @@ final class NativeVoiceMicrophone implements AutoCloseable {
     /** Actual device clock witness and conservative host-clock sampling bracket.
      * This is metadata only, not a retained recording or word timing. */
     record AcceptedDeviceClockAnchor(long readFrameCount,long deviceFramePosition,long deviceMonotonicNs,long hostMonotonicBeforeNs,long hostMonotonicAfterNs,long hostElapsedBeforeNs,long hostElapsedAfterNs,int deviceBufferFrames){}
-    record AcceptedPcmReceipt(long epoch,String pcm16LeSha256,long frames,int rate,int channels,long openedElapsedMs,long firstAcceptedElapsedMs,long lastAcceptedElapsedMs,long closedElapsedMs,long deviceClockWitnessCount,long lastDeviceFrame,long lastDeviceMonotonicNs,String acceptanceId,String artifactSha256,String language,long bindingGeneration,java.util.List<AcceptedAcousticSpan> acousticSpans,java.util.List<AcceptedDeviceClockAnchor> deviceClockAnchors){AcceptedPcmReceipt{acousticSpans=java.util.List.copyOf(acousticSpans);deviceClockAnchors=java.util.List.copyOf(deviceClockAnchors);}}
+    record AcceptedPcmReceipt(long epoch,String pcm16LeSha256,long frames,int rate,int channels,long openedElapsedMs,long firstAcceptedElapsedMs,long lastAcceptedElapsedMs,long closedElapsedMs,long deviceClockWitnessCount,long lastDeviceFrame,long lastDeviceMonotonicNs,String acceptanceId,String artifactSha256,String language,long bindingGeneration,java.util.List<AcceptedAcousticSpan> acousticSpans,java.util.List<AcceptedDeviceClockAnchor> deviceClockAnchors,String completionReason,String nativeTurnBoundaryReceipt){AcceptedPcmReceipt{acousticSpans=java.util.List.copyOf(acousticSpans);deviceClockAnchors=java.util.List.copyOf(deviceClockAnchors);}}
     final class TurnCapture implements NativeVoiceRuntime.Capture{
         private long retiredThrough,lastBegun;
         private final boolean sourceReceiptEnabled;
@@ -53,25 +53,41 @@ final class NativeVoiceMicrophone implements AutoCloseable {
                 if(session!=null&&session.capture==this&&session.epoch==epoch)stopLocked(session);
             }
         }
+        @Override public void sourceTurnTiming(long epoch,NativeVoiceRuntime.NativeTurnTiming observation){
+            synchronized(gate){Session s=session;if(s==null||s.capture!=this||s.epoch!=epoch||s.retired||s.finish||!s.nativeBoundary)return;
+                s.latestNativeTiming=observation;if(observation.boundaryProposed())s.applyNativeBoundary();
+                else s.pendingNativeBoundary=null;
+            }
+        }
         private boolean belongsTo(NativeVoiceMicrophone owner){return NativeVoiceMicrophone.this==owner;}
     }
     TurnCapture turnCapture(){return new TurnCapture(false);}
     TurnCapture turnCapture(boolean includeAcceptedSourceReceipt){return new TurnCapture(includeAcceptedSourceReceipt);}
     private static final class Session{
         final NativeVoiceRuntime runtime;final long epoch;final TurnCapture capture;
-        final NativeVoiceKernelEngine.ActiveBinding binding;final BooleanSupplier owner;final NativeWakeGate.Endpoint endpoint;
+        final NativeVoiceKernelEngine.ActiveBinding binding;final BooleanSupplier owner;final NativeWakeGate.Endpoint endpoint;final boolean nativeBoundary;
         volatile boolean retired,finish;
+        NativeVoiceRuntime.NativeTurnTiming latestNativeTiming,pendingNativeBoundary;String completionReason,nativeTurnBoundaryReceipt;
         AudioRecord record;int route=-1,bufferFrames;long readFrames,lastDeviceFrame=-1,lastDeviceTime=-1;
         final java.security.MessageDigest acceptedDigest;long acceptedFrames,openedElapsed=-1,firstAcceptedElapsed=-1,lastAcceptedElapsed=-1,deviceClockWitnesses;String completedSourceDigest;
         final java.util.ArrayList<AcceptedAcousticSpan> acousticSpans=new java.util.ArrayList<>();final java.util.ArrayList<AcceptedDeviceClockAnchor> acousticClockAnchors=new java.util.ArrayList<>();AcceptedDeviceClockAnchor latestAcousticAnchor;long spanStart,spanFrames,spanSquared;int spanPeak;
         private static java.security.MessageDigest digest(){try{return java.security.MessageDigest.getInstance("SHA-256");}catch(java.security.NoSuchAlgorithmException unavailable){throw new IllegalStateException(unavailable);}}
-        void observeAccepted(long first,short[] pcm){if(acceptedDigest==null)return;if(first!=acceptedFrames||pcm.length%binding.channels()!=0)throw new IllegalStateException("accepted_pcm_source_clock_changed");long elapsed=android.os.SystemClock.elapsedRealtime();if(firstAcceptedElapsed<0)firstAcceptedElapsed=elapsed;lastAcceptedElapsed=elapsed;int channels=binding.channels(),extent=Math.max(1,binding.rate()/5);for(int i=0;i<pcm.length;i+=channels){for(int k=0;k<channels;k++){short v=pcm[i+k];acceptedDigest.update((byte)v);acceptedDigest.update((byte)(v>>>8));int magnitude=Math.abs((int)v);spanSquared+=(long)v*v;spanPeak=Math.max(spanPeak,magnitude);}spanFrames++;if(spanFrames==extent)sealAcousticSpan();}acceptedFrames=Math.addExact(acceptedFrames,pcm.length/channels);}
+        void observeAccepted(long first,short[] pcm){if(acceptedDigest==null)return;if(first!=acceptedFrames||pcm.length%binding.channels()!=0)throw new IllegalStateException("accepted_pcm_source_clock_changed");long elapsed=android.os.SystemClock.elapsedRealtime();if(firstAcceptedElapsed<0)firstAcceptedElapsed=elapsed;lastAcceptedElapsed=elapsed;int channels=binding.channels(),extent=Math.max(1,binding.rate()/5);for(int i=0;i<pcm.length;i+=channels){for(int k=0;k<channels;k++){short v=pcm[i+k];acceptedDigest.update((byte)v);acceptedDigest.update((byte)(v>>>8));int magnitude=Math.abs((int)v);spanSquared+=(long)v*v;spanPeak=Math.max(spanPeak,magnitude);}spanFrames++;if(spanFrames==extent)sealAcousticSpan();}acceptedFrames=Math.addExact(acceptedFrames,pcm.length/channels);if(pendingNativeBoundary!=null)applyNativeBoundary();}
+        void applyNativeBoundary(){
+            NativeVoiceRuntime.NativeTurnTiming candidate=latestNativeTiming;if(candidate==null||!candidate.boundaryProposed()||finish)return;
+            long through=candidate.acceptedSourceFrames();
+            if(through>acceptedFrames){pendingNativeBoundary=candidate;return;}
+            // A queued old proposal cannot close a substantially newer
+            // capture. Native continues observing and emits fresh proposals.
+            if(acceptedFrames-through>Math.max(1,binding.rate()/12)){pendingNativeBoundary=null;return;}
+            pendingNativeBoundary=null;completionReason="native-acoustic-boundary-proposal";nativeTurnBoundaryReceipt=candidate.exactReceipt();finish=true;
+        }
         void sealAcousticSpan(){if(spanFrames==0)return;acousticSpans.add(new AcceptedAcousticSpan(spanStart,spanStart+spanFrames,spanSquared,spanPeak));spanStart+=spanFrames;spanFrames=0;spanSquared=0;spanPeak=0;}
         void observeClockAnchor(AcceptedDeviceClockAnchor a){if(acceptedDigest==null)return;if(latestAcousticAnchor!=null&&(a.deviceFramePosition()<=latestAcousticAnchor.deviceFramePosition()||a.deviceMonotonicNs()<=latestAcousticAnchor.deviceMonotonicNs()||a.readFrameCount()<latestAcousticAnchor.readFrameCount()))return;latestAcousticAnchor=a;if(acousticClockAnchors.isEmpty()||a.deviceFramePosition()>acousticClockAnchors.get(acousticClockAnchors.size()-1).deviceFramePosition()+Math.max(1,binding.rate()/2)){if(acousticClockAnchors.size()>=30)acousticClockAnchors.remove(1);acousticClockAnchors.add(a);}}
         java.util.List<AcceptedDeviceClockAnchor> finalClockAnchors(long count){var out=new java.util.ArrayList<AcceptedDeviceClockAnchor>();for(var a:acousticClockAnchors)if(a.readFrameCount()<=count)out.add(a);var x=latestAcousticAnchor;if(x!=null&&x.readFrameCount()<=count&&(out.isEmpty()||x.deviceFramePosition()>out.get(out.size()-1).deviceFramePosition()))out.add(x);return out;}
         void completeSource(long frames){if(acceptedDigest==null||frames<=0||frames!=acceptedFrames||openedElapsed<0||firstAcceptedElapsed<openedElapsed||lastAcceptedElapsed<firstAcceptedElapsed)return;sealAcousticSpan();StringBuilder hex=new StringBuilder();for(byte b:acceptedDigest.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));completedSourceDigest=hex.toString();}
         Session(TurnCapture capture,NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner,boolean detectEnd){
-            endpoint=detectEnd?new NativeWakeGate.Endpoint(binding.rate(),binding.channels()):null;
+            nativeBoundary=detectEnd&&capture.sourceReceiptEnabled&&runtime.sourceTurnTimingSupported();endpoint=detectEnd&&!nativeBoundary?new NativeWakeGate.Endpoint(binding.rate(),binding.channels()):null;
             this.capture=capture;this.runtime=runtime;this.epoch=epoch;this.binding=binding;this.owner=owner;acceptedDigest=capture.sourceReceiptEnabled?digest():null;
         }
     }
@@ -114,7 +130,7 @@ final class NativeVoiceMicrophone implements AutoCloseable {
     boolean canBegin(){synchronized(gate){return !closed&&!uncertain&&session==null&&DEVICE.get()==null;}}
     boolean stopUnconfirmed(){synchronized(gate){return uncertain;}}
     void finish(long epoch){
-        synchronized(gate){if(session!=null&&session.epoch==epoch&&!session.retired&&session.record!=null)session.finish=true;}
+        synchronized(gate){if(session!=null&&session.epoch==epoch&&!session.retired&&session.record!=null){session.completionReason="explicit-owner-finish";session.nativeTurnBoundaryReceipt=null;session.finish=true;}}
     }
     private void open(Session s)throws Exception{
         ownerCheck(s);
@@ -208,10 +224,10 @@ final class NativeVoiceMicrophone implements AutoCloseable {
                 if(s.acceptedDigest!=null){synchronized(gate){if(session!=s||s.retired)return false;s.observeAccepted(first,pcm);}}
                 // Inspect original samples only after this exact chunk was
                 // accepted. Backpressure retries never double-count time.
-                if(s.endpoint!=null&&s.endpoint.accept(pcm))s.finish=true;
+                if(s.endpoint!=null&&s.endpoint.accept(pcm)){s.completionReason="existing-host-utterance-endpoint";s.finish=true;}
                 return true;
             },s.binding.rate(),s.binding.channels(),
-                Math.multiplyExact(s.endpoint==null?s.binding.maximumSeconds():Math.min(30L,s.binding.maximumSeconds()),s.binding.rate()),s.bufferFrames,
+                Math.multiplyExact(s.endpoint==null&&!s.nativeBoundary?s.binding.maximumSeconds():Math.min(30L,s.binding.maximumSeconds()),s.binding.rate()),s.bufferFrames,
                 ()->s.retired,()->s.finish,System::nanoTime,()->Thread.sleep(2));
             if(result.outcome()!=NativeVoiceInputPump.Outcome.RETIRED&&!s.retired){
                 ownerCheck(s);
@@ -247,7 +263,7 @@ final class NativeVoiceMicrophone implements AutoCloseable {
                 }
             }
             if(s.completedSourceDigest!=null&&s.capture.sourceReceiptEnabled){long closedAt=android.os.SystemClock.elapsedRealtime();if(closedAt>=s.lastAcceptedElapsed){
-                s.capture.sourceReceipt=new AcceptedPcmReceipt(s.epoch,s.completedSourceDigest,s.acceptedFrames,s.binding.rate(),s.binding.channels(),s.openedElapsed,s.firstAcceptedElapsed,s.lastAcceptedElapsed,closedAt,s.deviceClockWitnesses,s.lastDeviceFrame,s.lastDeviceTime,s.binding.id(),s.binding.artifact(),s.binding.language(),s.binding.generation(),s.acousticSpans,s.finalClockAnchors(s.acceptedFrames));}}
+                s.capture.sourceReceipt=new AcceptedPcmReceipt(s.epoch,s.completedSourceDigest,s.acceptedFrames,s.binding.rate(),s.binding.channels(),s.openedElapsed,s.firstAcceptedElapsed,s.lastAcceptedElapsed,closedAt,s.deviceClockWitnesses,s.lastDeviceFrame,s.lastDeviceTime,s.binding.id(),s.binding.artifact(),s.binding.language(),s.binding.generation(),s.acousticSpans,s.finalClockAnchors(s.acceptedFrames),s.completionReason==null?"explicit-owner-finish":s.completionReason,s.nativeTurnBoundaryReceipt);}}
             uncertain=false;session=null;DEVICE.compareAndSet(this,null);
     }
     @Override public void close(){

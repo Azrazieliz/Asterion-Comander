@@ -1,0 +1,59 @@
+//! Shared incremental turn-taking state over the existing native input
+//! observer and accepted prefix decoder. No new VAD/model and no microphone
+//! authority. A candidate boundary proposes transport closure only; observed
+//! acoustic activity and candidate sequence stability never prove speech or
+//! semantic completeness.
+use super::input::{InputBatch,EndpointEvent,EndpointReason};
+use serde_json::{json,Value};
+
+#[derive(Default)]
+pub(super) struct TurnTiming{
+ source_rate:u64,complete_through:u64,active_start:Option<u64>,last_active_end:u64,
+ quiet_start:Option<u64>,last_native_end:Option<u64>,onsets:Vec<Value>,ends:Vec<Value>,
+ recent_prefix:String,prefix_changed_through:u64,prefix_revision_count:u64,prefix_stable_count:u64,
+ last_proposal:Option<Value>,proposals:Vec<Value>,superseded:u64,invalid:bool
+}
+impl TurnTiming{
+ pub(super) fn new(rate:u32)->Self{Self{source_rate:rate as u64,..Self::default()}}
+ pub(super) fn prefix(&mut self,v:&Value){
+  let Some(text)=v["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str()else{return;};if text.trim().is_empty(){return;}
+  let Some(n)=v["actualOriginalAcceptedPcmSourceFrames"].as_u64()else{return;};
+  if text==self.recent_prefix{self.prefix_stable_count=self.prefix_stable_count.saturating_add(1);}else{self.recent_prefix=text.into();self.prefix_changed_through=n;self.prefix_revision_count=self.prefix_revision_count.saturating_add(1);self.prefix_stable_count=0;}
+ }
+ pub(super) fn observe(&mut self,b:&InputBatch){
+  for f in &b.frames{if !f.complete{continue;}
+   if f.start_sample!=self.complete_through&&self.complete_through!=0{self.invalid=true;}
+   self.complete_through=f.end_sample;
+   if f.candidate_activity{if self.last_proposal.take().is_some(){self.superseded=self.superseded.saturating_add(1);}self.last_active_end=f.end_sample;self.quiet_start=None;self.last_native_end=None;}
+   else if self.quiet_start.is_none(){self.quiet_start=Some(f.start_sample);}
+  }
+  for e in &b.events{match e{
+   EndpointEvent::Started{start_sample}=>{self.active_start=Some(*start_sample);if self.onsets.len()<48{self.onsets.push(json!({"actualNativeActivityStartSourceFrame":start_sample,"recognizedSpeechEstablished":false}));}},
+   EndpointEvent::Ended{start_sample,end_sample,reason}=>{if self.ends.len()<48{self.ends.push(json!({"actualNativeActivityStartSourceFrame":start_sample,"actualNativeLastActiveEndSourceFrame":end_sample,"actualNativeEndpointReason":format!("{reason:?}").to_lowercase(),"recognizedSpeechEstablished":false}));}
+    if *reason==EndpointReason::Silence&&self.last_active_end==*end_sample{self.last_native_end=Some(*end_sample);}else if matches!(reason,EndpointReason::Gap|EndpointReason::Truncated|EndpointReason::Cancelled){self.invalid=true;}
+   },
+   EndpointEvent::Gap{..}=>{self.invalid=true;self.last_proposal=None;}
+  }}
+ }
+ pub(super) fn observation(&mut self,source_frames:u64,prefix_sha:&str,epoch:u64)->Value{
+  if self.source_rate==0||self.complete_through>source_frames{return Value::Null;}
+  let quiet=self.quiet_start.map_or(0,|a|self.complete_through.saturating_sub(a));
+  // Existing automatic endpoint had 900ms silence. Keep that lower
+  // bound when the accepted decoder has a stable surviving prefix;
+  // extend while candidate composition continues changing, rather than
+  // close on the native activity observer's initial 300ms acoustic end.
+  let recent_change=source_frames.saturating_sub(self.prefix_changed_through)<self.source_rate*3/4;
+  let hold_ms=if self.recent_prefix.is_empty(){1650}else if recent_change||self.prefix_stable_count<1{1400}else{900};
+  let required=self.source_rate*hold_ms/1000;
+  let eligible=!self.invalid&&self.active_start.is_some()&&self.last_native_end.is_some()&&quiet>=required&&self.last_native_end==Some(self.last_active_end);
+  let mut current=json!({"schema":"asterion.control.native-source-turn-timing/1","actualNativeSessionEpoch":epoch,"actualOriginalAcceptedPcmPrefixSha256":prefix_sha,"actualOriginalAcceptedPcmSourceFrames":source_frames,"actualCompleteNativeObservedSourceFrames":self.complete_through,"actualSourceSampleRateHz":self.source_rate,"actualNativeAcousticActivityStartFrame":self.active_start,"actualNativeLastActiveEndSourceFrame":self.last_active_end,"actualNativeAcousticEndCandidateFrame":self.last_native_end,"actualCurrentQuietSourceFrameCount":quiet,"conditionalRequiredContinuationPauseMs":hold_ms,"actualObservedPrefixRevisionCount":self.prefix_revision_count,"actualConsecutiveUnchangedPrefixObservations":self.prefix_stable_count,"conditionalTurnBoundaryProposal":eligible,"acousticActivityOrQuietNotSpeechOrMeaningCompletion":true,"newCaptureOrExecutionAuthorized":false});
+  if eligible{
+   let record=self.last_proposal.as_ref().and_then(|v|v["actualOriginalAcceptedPcmSourceFrames"].as_u64()).is_none_or(|a|source_frames.saturating_sub(a)>=self.source_rate/20);
+   if record{self.last_proposal=Some(current.clone());if self.proposals.len()>=8{self.proposals.remove(0);}self.proposals.push(current.clone());}else{current["conditionalTurnBoundaryProposal"]=json!(false);}
+  }
+  current
+ }
+ pub(super) fn final_receipt(&self,frames:u64,sha:&str)->Value{
+  json!({"schema":"asterion.control.native-acoustic-turn-timing-receipt/1","actualFinalOriginalAcceptedPcmSha256":sha,"actualFinalOriginalAcceptedPcmSourceFrames":frames,"actualSourceSampleRateHz":self.source_rate,"actualCompleteNativeObservedSourceFrames":self.complete_through,"actualNativeAcousticActivityOnsets":self.onsets,"actualNativeAcousticActivityEndCandidates":self.ends,"actualRecentSourceTurnBoundaryProposals":self.proposals,"actualBoundaryCandidatesSupersededByLaterActivity":self.superseded,"actualSourceClockDiscontinuity":self.invalid,"speechOnsetEndOrSemanticCompletionEstablished":false,"newCaptureOrExecutionAuthorized":false})
+ }
+}

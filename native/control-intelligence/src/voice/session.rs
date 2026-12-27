@@ -27,6 +27,8 @@ struct State {
     prefix_observations: Vec<Value>,
     prefix_last_source_frames: u64,
     final_source_identity: Value,
+    turn_timing:super::source_turn_timing::TurnTiming,
+    final_turn_timing:Value,
     source_rate: u32,
     source_channels: u16,
     resampler: Option<RationalResampler>,
@@ -182,7 +184,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_last_source_frames:0,final_source_identity:Value::Null,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_last_source_frames:0,final_source_identity:Value::Null,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate),final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -198,7 +200,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
-            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.final_source_identity=Value::Null;
+            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.final_source_identity=Value::Null;s.final_turn_timing=Value::Null;
             if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
             if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
@@ -233,9 +235,10 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             }else if s.accepted_binding.is_some(){return Err("E_ACCEPTANCE_STALE: accepted input has been retired".into());}
             if !pcm.is_empty()&&s.first_input_us.is_none(){s.first_input_us=Some(micros(s.created));}
             check(&slot)?;
+            let timing=if let Some(accepted)=&s.accepted{let frames=accepted.source_frames();let sha=accepted.original_prefix_sha256();s.turn_timing.observe(&batch);s.turn_timing.observation(frames,&sha,slot.epoch)}else{Value::Null};
             let audio=batch_json(batch,&mut s,&slot)?;check(&slot)?;
             let mut out=summary(handle,&slot,&s);out["audio"]=audio;
-            out["resampleGap"]=resample_gap;Ok(out)
+            out["actualNativeSourceTurnTimingObservation"]=timing;out["resampleGap"]=resample_gap;Ok(out)
         },
         // A read-only observation of the already incrementally scored,
         // accepted source prefix. It is not recognition or dispatch authority.
@@ -252,7 +255,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 let previous=s.prefix_observations.last().and_then(|v|v["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str()).unwrap_or("");
                 let common=previous.chars().zip(new.chars()).take_while(|(a,b)|a==b).count();
                 observed["actualPriorLeadingCandidateCommonUnicodePrefixLength"]=json!(common);observed["actualPreviousLeadingCandidateChanged"]=json!(!previous.is_empty()&&previous!=new);observed["actualNativeSessionEpoch"]=json!(slot.epoch);observed["actualPriorObservationSha256"]=s.prefix_observations.last().map(|p|json!(scorer::sha256(p.to_string().as_bytes()))).unwrap_or(Value::Null);
-                if s.first_partial_us.is_none(){s.first_partial_us=Some(micros(s.created));}
+                if s.first_partial_us.is_none(){s.first_partial_us=Some(micros(s.created));}s.turn_timing.prefix(&observed);
                 if s.prefix_observations.len()>=12{s.prefix_observations.remove(0);}s.prefix_observations.push(observed.clone());
             }
             Ok(json!({"handle":handle,"epoch":slot.epoch,"conditionalPrefixObservation":observed,"recognitionAcquired":false,"finalSegment":false}))
@@ -262,10 +265,11 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
             let truncated=match q.get("truncated"){None=>false,Some(v)=>v.as_bool().ok_or("E_TYPE: truncated must be boolean")?};
             if let Some(r)=&mut s.resampler{r.finish(truncated)?;}
-            let batch=s.input.finish(truncated)?;s.phase="input_finished";
+            let batch=s.input.finish(truncated)?;s.phase="input_finished";if s.accepted.is_some(){s.turn_timing.observe(&batch);}
             check(&slot)?;let audio=batch_json(batch,&mut s,&slot)?;
             if let Some(scorer)=&mut s.scorer{scorer.finish(truncated)?;}
             if let Some(accepted)=s.accepted.take(){
+                s.final_turn_timing=s.turn_timing.final_receipt(accepted.source_frames(),&accepted.original_prefix_sha256());
                 s.final_source_identity=json!({"actualOriginalAcceptedPcmSha256":accepted.original_prefix_sha256(),"actualOriginalAcceptedPcmSourceFrames":accepted.source_frames(),"actualSpeechAcceptanceId":accepted.acceptance_id(),"actualAcceptedModelArtifactSha256":accepted.artifact_sha256(),"actualNativeSessionEpoch":slot.epoch});
                 let (recognition,clock)=temporal_admission::with_host_registry(|registry|accepted.finish_with_clock(registry,truncated,&slot.stopped))?;
                 s.pending_recognition=recognition;s.accepted_clock=clock;
@@ -295,7 +299,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if !s.final_source_identity.is_null(){
                 let prior=s.prefix_observations.last().and_then(|v|v["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str()).unwrap_or("");
                 let common=prior.chars().zip(text.chars()).take_while(|(a,b)|a==b).count();
-                out["actualStreamingSourceRevisionReceipt"]=json!({"schema":"asterion.control.native-accepted-acoustic-revision/1","actualFinalSourceIdentity":s.final_source_identity,"actualConfirmedTranscriptSha256":scorer::sha256(text.as_bytes()),"actualObservedPrefixHypotheses":s.prefix_observations,"actualLastCandidateFinalCommonUnicodePrefixLength":common,"partialHypothesesNeverAuthorizedDispatch":true,"rawAudioRetained":false,"wordTimingOrSpeechTruthEstablished":false});
+                out["actualStreamingSourceRevisionReceipt"]=json!({"schema":"asterion.control.native-accepted-acoustic-revision/1","actualFinalSourceIdentity":s.final_source_identity,"actualConfirmedTranscriptSha256":scorer::sha256(text.as_bytes()),"actualObservedPrefixHypotheses":s.prefix_observations,"actualNativeTurnTakingReceipt":s.final_turn_timing,"actualLastCandidateFinalCommonUnicodePrefixLength":common,"partialHypothesesNeverAuthorizedDispatch":true,"rawAudioRetained":false,"wordTimingOrSpeechTruthEstablished":false});
             }
             s.prefix_observations.clear();s.confirmed_recognition=Some(recognition);Ok(out)
         },

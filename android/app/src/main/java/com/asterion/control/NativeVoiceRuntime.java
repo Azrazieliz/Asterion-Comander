@@ -21,6 +21,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status){this(transcript,language,acquired,finalSegment,status,null);}
     }
     public record ProvisionalHypothesis(String leadingCandidate,long acceptedSourceFrames,String receipt) {}
+    public record NativeTurnTiming(long acceptedSourceFrames,boolean boundaryProposed,String exactReceipt) {}
     /** firstSample is the zero-based per-channel frame clock, not a byte offset. */
     public record Chunk(long firstSample, short[] pcm, int sampleRate, int channels, boolean finished,java.util.List<NativeVoicePlayback.PhoneSpan> phones) {
         public Chunk(long firstSample,short[] pcm,int sampleRate,int channels,boolean finished){this(firstSample,pcm,sampleRate,channels,finished,java.util.List.of());}
@@ -33,6 +34,9 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         NativeId open(int sampleRate, int channels, String language) throws Exception;
         default NativeId openSynthesis(String language) throws Exception { return open(16000, 1, language); }
         void input(NativeId id, long firstSample, short[] pcm) throws Exception;
+        default NativeTurnTiming inputProgress(NativeId id,long firstSample,short[] pcm)throws Exception{input(id,firstSample,pcm);return null;}
+        default boolean sourceTurnTimingSupported(){return false;}
+
         default ProvisionalHypothesis observeHypothesis(NativeId id)throws Exception{return null;}
         Recognition finish(NativeId id, boolean truncated) throws Exception;
         /** Native accepted-model engines revalidate their signed recognition lease
@@ -60,6 +64,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public interface Capture {
         /** Stop the exact capture generation, including an opening device. */
         void stop(long epoch);
+        default void sourceTurnTiming(long epoch,NativeTurnTiming observation){}
     }
     public interface Listener {
         void changed(Status status);
@@ -172,6 +177,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
 
     /** Host must not open the microphone until native admission succeeded.
      * A LISTENING state alone may mean the accepted model is still opening. */
+    boolean sourceTurnTimingSupported(){return engine.sourceTurnTimingSupported();}
     public boolean captureReady(long turn){
         synchronized(gate){
             return live(turn)&&state==State.LISTENING&&inputSource==Input.OWNER_MICROPHONE&&nativeId!=null&&permission&&!muted&&!ended;
@@ -214,7 +220,9 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                 try {
                     NativeId id = currentId(turn);
                     if (id != null) {
-                        engine.input(id, firstSample, copy);
+                        NativeTurnTiming timing=engine.inputProgress(id,firstSample,copy);
+                        boolean timingCurrent; synchronized(gate){timingCurrent=live(turn)&&state==State.LISTENING&&!ended;}
+                        if(timingCurrent&&timing!=null)capture.sourceTurnTiming(turn,timing);
                         boolean observe=false;
                         synchronized(gate){if(live(turn)&&state==State.LISTENING&&!ended&&listener.wantsProvisionalHypotheses()){
                             long through=firstSample+copy.length/inputChannels;

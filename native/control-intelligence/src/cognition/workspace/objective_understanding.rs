@@ -284,6 +284,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if old["acquiredCompoundReceipt"].is_object(){compound::retain_partial(s,old["acquiredCompoundReceipt"].clone())?;return Ok(());}
     if dialogue::conceptual_turn(s,grant,cancel)?{return Ok(());}
     if autonomous_goal_dialogue::consider(s,&result,grant,cancel)?{return Ok(());}
+    // Retain every unresolved source role and competing acquired concept in
+    // the same native meaning/experience graph; no action or world fact is
+    // inferred until the original scope is independently interpreted.
+    let _=super::meaning_context::admit(s)?;
+    if super::meaning_frontier::communicate(s,grant,cancel)?{return Ok(());}
     // Analysis is useful evidence even without a reviewed capability scope;
     // preserve any exact prior gap rather than advertising semantic mastery.
     if old["reviewedFirst"]==true{

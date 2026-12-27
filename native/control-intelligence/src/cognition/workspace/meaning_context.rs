@@ -142,12 +142,14 @@ fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  let mut graph=MeaningGraph::default();let pin=graph.add_source(owner_pin(s,original_span(s)))?;
  let input_digest=meaning_digest(s)?;let binder=digest("control.meaning.current-binding",&json!([s.source,s.source_text_origin_offset,input_digest]))?;
  let sc=scope(s,meaning_mode(&s.meaning),&s.source,&binder,&s.language,s.time)?;
- let roots=meaning_roots(s,&mut graph,&s.meaning,&sc,&pin,0)?;
+ let mut roots=meaning_roots(s,&mut graph,&s.meaning,&sc,&pin,0)?;let mut structural_only=false;
  if roots.is_empty()&&s.objective_analysis["originalObjective"]==s.text&&s.objective_analysis["meaningEstablished"]==false{
   let contract=&s.objective_analysis["sourceObligationContract"];let unknown_scope=scope(s,ScopeMode::Unresolved,&s.source,&binder,&s.language,s.time)?;
-  if let Some(root)=source_contract(&mut graph,&unknown_scope,contract,&pin)?{graph.admit_alternative(root,pin.clone(),digest("control.meaning.original-unresolved-objective",contract)?,Admission::StructuralAlternative,semantic_position(s),original_span(s))?;}
+  roots=super::meaning_frontier::acquire(s,&mut graph,&unknown_scope,&pin,&s.objective_analysis)?;
+  if roots.is_empty(){if let Some(root)=source_contract(&mut graph,&unknown_scope,contract,&pin)?{roots.push(root);}}
+  structural_only=!roots.is_empty();
  }
- let admission=if roots.len()>1{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted};
+ let admission=if structural_only{Admission::StructuralAlternative}else if roots.len()>1{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted};
  for r in &roots{graph.admit_alternative(r.clone(),pin.clone(),input_digest.clone(),admission.clone(),semantic_position(s),original_span(s))?;}
  // Independent parser readings remain distinct alternatives; only actual
  // acquired compositional meanings enter, not scored token hypotheses.
@@ -159,7 +161,7 @@ fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  add_role_transfers(s,&mut graph,&roots,&pin)?;graph.validate()?;Ok((graph,roots))
 }
 pub(super) fn admit(s:&mut Interaction)->Result<bool,String>{
- if s.meaning.is_null()||!registered_utterance(&s.source){return Ok(false);}
+ if !registered_utterance(&s.source)||s.meaning.is_null()&&(s.objective_analysis["originalObjective"]!=s.text||s.objective_analysis["meaningEstablished"]!=false){return Ok(false);}
  let identity=meaning_digest(s)?;let current=&s.discourse[CURRENT];
  if valid(current,CURRENT_SCHEMA)&&current["originalUtteranceSource"]==s.source&&current["originalMeaningDigest"]==identity{return Ok(true);}
  let (graph,roots)=match build_current(s){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
@@ -552,7 +554,7 @@ pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,S
 /// imported merely because a related concept appeared in memory.
 pub(super) fn accepted_context_projection(s:&Interaction)->Result<Value,String>{
  let Some((graph,roots))=current(s)?else{return Ok(Value::Null);};
- let mut pending=roots.clone();let mut visited=BTreeSet::new();let mut unknown=vec![];let mut goals=vec![];let mut class_constraints=vec![];
+ let mut pending=roots.clone();let mut visited=BTreeSet::new();let mut unknown=vec![];let mut goals=vec![];let mut class_constraints=vec![];let mut concept_candidates=vec![];
  while let Some(id)=pending.pop(){if !visited.insert(id.clone())||visited.len()>96{continue;}let Some(node)=graph.expressions.get(&id)else{continue;};
   match &node.expression{
    Expression::Unresolved{original_scope_digest,reason}=>unknown.push(json!({"expressionId":id,"originalScopeDigest":original_scope_digest,"reason":reason,"sourcePinIds":node.source_pins,"actualQualification":node.qualification})),
@@ -561,11 +563,15 @@ pub(super) fn accepted_context_projection(s:&Interaction)->Result<Value,String>{
    Expression::QueryScope{class_constraints:required,..}=>class_constraints.extend(required.iter().map(|r|json!({"actualVariableTerm":r.variable_term,"actualClassTerm":r.class_term,"actualOriginalTypeDescriptor":r.original_descriptor,"actualRolePosition":r.original_role_position}))),
    _=>{}
   }
+  if node.qualification==Qualification::Unresolved||node.qualification==Qualification::CompetingInterpretation{
+   pending.extend(graph.context_links.iter().filter(|l|l.from==id&&l.kind==ContextLinkKind::SupportingEvidence).map(|l|l.to.clone()));
+  }
+  if let Expression::SourceRole{predicate,roles,original_scope_digest}= &node.expression{if node.qualification==Qualification::CompetingInterpretation{concept_candidates.push(json!({"expressionId":id,"sourceRole":predicate,"actualTypedRoles":roles.iter().map(|r|json!({"role":r.role,"term":graph.terms.get(&r.term),"sourceSpan":r.original_span})).collect::<Vec<_>>(),"originalScopeDigest":original_scope_digest,"sourcePinIds":node.source_pins,"senseSelected":false}));}}
   pending.extend(node.expression.children().into_iter().map(str::to_owned));
  }
  let source_pins=visited.iter().filter_map(|id|graph.expressions.get(id)).flat_map(|node|node.source_pins.iter().cloned()).collect::<BTreeSet<_>>();
  let pins=source_pins.iter().filter_map(|id|graph.sources.get(id).map(|p|json!({"pinIdentity":id,"actualSourcePin":p}))).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.accepted-native-meaning-acquisition-input/1","actualOriginalOwnerSource":s.source,"actualAcceptedMeaningDigest":meaning_digest(s)?,"actualCurrentGraphDigest":digest("control.meaning.actual-current-graph",&json!(graph))?,"actualPrimaryExpressionIds":roots,"actualTypedUnresolvedScopes":unknown,"actualTypedDesiredGoals":goals,"actualTypedClassConstraints":class_constraints,"actualCurrentSourcePins":pins,"actualCurrentNativeProofStatus":s.answers["status"],"goalAchievementNotEstablished":true,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.accepted-native-meaning-acquisition-input/1","actualOriginalOwnerSource":s.source,"actualAcceptedMeaningDigest":meaning_digest(s)?,"actualCurrentGraphDigest":digest("control.meaning.actual-current-graph",&json!(graph))?,"actualPrimaryExpressionIds":roots,"actualTypedUnresolvedScopes":unknown,"actualSourceConceptCandidates":concept_candidates,"actualOriginalMeaningAdmitted":!s.meaning.is_null(),"actualTypedDesiredGoals":goals,"actualTypedClassConstraints":class_constraints,"actualCurrentSourcePins":pins,"actualCurrentNativeProofStatus":s.answers["status"],"goalAchievementNotEstablished":true,"externalEffectsAuthorized":false}))
 }
 /// Compile the actual independently admitted source conditional/modal
 /// clauses into typed source scope expressions before the existing exact
@@ -634,7 +640,29 @@ pub(super) fn current_voice_delivery(s:&Interaction)->Result<Value,String>{
   let prior=v["actualPreviousReviewedVoiceSourceRoot"].as_str().and_then(|p|all.iter().find(|(root,_)|*root==p));
   let interruption=if super::source_native_voice_revision::interruption_valid(v,pcm)&&prior.is_some_and(|(_,rows)|rows.iter().any(|f|f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"&&f.valid.contains(s.time)&&f.atom.arguments.get(1).is_some_and(|p|["actualCaptureGeneration","reviewedFrozenOriginalRasterRoot","actualFrozenPreviewElapsedMs","actualNativeWidth","actualNativeHeight"].iter().all(|k|!source[*k].is_null()&&p[*k]==source[*k])&&p["actualForegroundPcmCaptureReceipt"]["actualNativeVoiceTurnEpoch"]==v["actualPreviousHostVoiceTurnEpoch"]))) {v.clone()}else{Value::Null};
   let prefix=&r["actualNativeAcousticPrefixRevision"];let accepted=super::source_native_voice_revision::validated(prefix,pcm,r);
-  found.push(json!({"actualVoiceSourceRoot":root,"actualFinalCandidateFactId":candidate.id,"actualAcceptedCaptureFactId":capture.id,"actualOriginalPcmSha256":pcm["actualPcm16LittleEndianSha256"],"actualFinalRecognitionCandidateSha256":r["actualRecognitionCandidateTextSha256"],"actualAcousticPrefixRevisionDigest":if accepted{json!(digest("control.meaning.voice-prefix-revision",prefix)?)}else{Value::Null},"actualPriorReplyInterruption":interruption,"previousReplyFullyHeardEstablished":false,"nativeSpeechTruthEstablished":false,"partialHypothesesUsedAsMeaning":false}));
+  found.push(json!({"actualVoiceSourceRoot":root,"actualFinalCandidateFactId":candidate.id,"actualAcceptedCaptureFactId":capture.id,"actualOriginalPcmSha256":pcm["actualPcm16LittleEndianSha256"],"actualFinalRecognitionCandidateSha256":r["actualRecognitionCandidateTextSha256"],"actualAcousticPrefixRevisionDigest":if accepted{json!(digest("control.meaning.voice-prefix-revision",prefix)?)}else{Value::Null},"actualCaptureCompletionReason":pcm["actualCaptureCompletionReason"],"actualPriorCandidateCount":if accepted{json!(prefix["actualObservedPrefixHypotheses"].as_array().map_or(0,Vec::len))}else{Value::Null},"speechCompletionEstablished":false,"actualPriorReplyInterruption":interruption,"previousReplyFullyHeardEstablished":false,"nativeSpeechTruthEstablished":false,"partialHypothesesUsedAsMeaning":false}));
  }
  Ok(if found.len()==1{found.pop().unwrap()}else{Value::Null})
+}
+
+pub(super) fn frontier_graph(s:&Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{
+ let Some((g,roots))=current(s)?else{return Ok(None);};if roots.is_empty()||roots.iter().any(|r|g.expressions.get(r).is_none_or(|n|n.qualification!=Qualification::Unresolved)){return Ok(None);}Ok(Some((g,roots)))
+}
+/// A local owner sense choice is a typed source-context revision with two
+/// original sources, not a new factual predicate or global lexical rule.
+pub(super) fn confirm_frontier(s:&mut Interaction,body:&Value,option:&Value)->Result<bool,String>{
+ if !registered_utterance(&s.source)||body["originalSource"]==s.source||s.discourse[CONTEXT]["lastOriginalOwnerSource"]!=body["originalSource"]{return Ok(false);}
+ let Some(mut graph)=retained(s)?else{return Ok(false);};let Some(previous)=body["originalSource"].as_str()else{return Ok(false);};
+ let Some(old_pin)=graph.sources.iter().find(|(_,p)|p.root==previous&&p.modality==Modality::OwnerUtterance&&p.sha256.as_deref()==body["originalUtteranceSha256"].as_str()).map(|(id,_)|id.clone())else{return Ok(false);};
+ let Some(choice)=body["choiceExpression"].as_str()else{return Ok(false);};let Some(candidate)=option["candidateExpression"].as_str()else{return Ok(false);};
+ let Some(n)=graph.expressions.get(choice)else{return Ok(false);};if n.scope.project_identity!=project_identity(s)||!matches!(&n.expression,Expression::Any{children}if children.iter().any(|v|v==candidate))||!n.source_pins.contains(&old_pin){return Ok(false);}
+ let Some(n)=graph.expressions.get(candidate)else{return Ok(false);};let Expression::SourceRole{roles,..}=&n.expression else{return Ok(false);};let Some(form)=roles.iter().find(|r|r.role=="exact-source-form")else{return Ok(false);};let Some(concept)=roles.iter().find(|r|r.role=="source-lexical-sense-candidate")else{return Ok(false);};
+ let Some(t)=graph.terms.get(&concept.term)else{return Ok(false);};if !matches!(&t.term,TermKind::Concept{namespace,identity}if namespace=="original-lexical-synset"&&Some(identity.as_str())==option["synset"].as_str())||json!(form.original_span)!=body["sourceSpan"]||!n.source_pins.contains(&old_pin){return Ok(false);}
+ let original_roles=roles.clone();let mut pins=n.source_pins.clone();let owner=graph.add_source(owner_pin(s,original_span(s)))?;pins.insert(owner.clone());let binder=digest("control.meaning.owner-source-sense-choice",&json!([s.source,previous,candidate]))?;let sc=scope(s,ScopeMode::Reported,previous,&binder,&s.language,s.time)?;
+ let node=graph.add_expression(&sc,Expression::SourceRole{predicate:"owner-confirmed-original-concept-sense".into(),roles:original_roles,original_scope_digest:binder.clone()},Qualification::ExplicitOwnerStatement,pins.clone())?;
+ if !graph.link(&node,candidate,ContextLinkKind::ExplicitCorrection,pins)?{return Ok(false);}
+ let meaning=json!({"act":"source-local-concept-sense-choice","actualPriorOriginalSource":previous,"actualSelectedSense":option["synset"],"actualSelectedMeaningExpression":node,"actualOwnerChoiceSource":s.source,"sourceScopeOnly":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});let identity=digest("control.meaning.actual-native-input",&meaning)?;
+ graph.admit_alternative(node.clone(),owner,identity.clone(),Admission::IndependentlyAdmitted,semantic_position(s),original_span(s))?;graph.validate()?;
+ let record=seal(json!({"schema":CURRENT_SCHEMA,"originalUtteranceSource":s.source,"originalUtteranceSha256":hash(&s.text),"originalMeaningDigest":identity,"actualPrimaryRoots":[node],"graph":graph,"externalEffectsAuthorized":false}))?;
+ if !serialized_extent(&record).is_ok_and(|n|n<=MAX_RECEIPT_BYTES){return Ok(false);}s.meaning=meaning;s.discourse[CURRENT]=record;Ok(true)
 }

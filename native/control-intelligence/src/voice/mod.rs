@@ -29,6 +29,7 @@ pub mod synthesis;
 pub mod wav_stream;
 mod session;
 mod source_dialogue_expression;
+mod source_turn_timing;
 
 use serde_json::{json, Value};
 

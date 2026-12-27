@@ -166,12 +166,18 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                 .put("channels", 1).put("language", language));
         return new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));
     }
-    @Override public void input(NativeVoiceRuntime.NativeId id, long firstSample, short[] samples) throws Exception {
+    @Override public boolean sourceTurnTimingSupported(){return acceptedBinding!=null;}
+    @Override public void input(NativeVoiceRuntime.NativeId id,long firstSample,short[] samples)throws Exception{inputProgress(id,firstSample,samples);}
+    @Override public NativeVoiceRuntime.NativeTurnTiming inputProgress(NativeVoiceRuntime.NativeId id, long firstSample, short[] samples) throws Exception {
         JSONArray pcm = new JSONArray();
         for (short sample : samples) pcm.put((int) sample);
         JSONObject result = call(request("voice.input", id).put("firstSample", firstSample).put("pcm", pcm));
         observeCandidate(id, result);
-        if (acceptedBinding != null) verifyAccepted(id, result);
+        if (acceptedBinding == null)return null;
+        verifyAccepted(id, result);JSONObject t=result.optJSONObject("actualNativeSourceTurnTimingObservation");if(t==null)return null;
+        long source=unsignedInteger(t,"actualOriginalAcceptedPcmSourceFrames"),through=unsignedInteger(t,"actualCompleteNativeObservedSourceFrames");
+        if(!"asterion.control.native-source-turn-timing/1".equals(t.optString("schema"))||unsignedInteger(t,"actualNativeSessionEpoch")!=id.epoch()||source!=firstSample+samples.length/acceptedBinding.channels()||through>source||unsignedInteger(t,"actualSourceSampleRateHz")!=acceptedBinding.rate()||!t.optString("actualOriginalAcceptedPcmPrefixSha256").matches("[a-f0-9]{64}")||!Boolean.TRUE.equals(t.opt("acousticActivityOrQuietNotSpeechOrMeaningCompletion"))||!Boolean.FALSE.equals(t.opt("newCaptureOrExecutionAuthorized")))throw new IllegalStateException("E_PROTOCOL: source turn timing changed its accepted clock");
+        return new NativeVoiceRuntime.NativeTurnTiming(source,exactBoolean(t,"conditionalTurnBoundaryProposal"),t.toString());
     }
     @Override public NativeVoiceRuntime.ProvisionalHypothesis observeHypothesis(NativeVoiceRuntime.NativeId id)throws Exception{
         if(acceptedBinding==null)return null;
