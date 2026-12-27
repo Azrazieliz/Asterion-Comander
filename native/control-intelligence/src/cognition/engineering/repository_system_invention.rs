@@ -31,6 +31,21 @@ pub(super) fn shape(rows:&[Value])->Value{
  let mut options=groups.values().map(|r|shape(r)).collect::<Vec<_>>();options.sort_by_key(Value::to_string);options.dedup();if options.len()==1{options.pop().unwrap()}else{json!({"kind":"union","options":options})}
 }
 #[derive(Clone)]struct Donor{root:String,symbol:String,language:String,program:Value,names:Vec<(String,Value)>,return_shape:Value,source_binding:Value,link:BTreeMap<String,Value>,entry:String,pin:String}
+// A selected composite source operator can carry an exact historically
+// retained native stage even where that stage is not a direct production
+// in the current grammar. Flatten only actually selected source closure
+// identities and evidence; never the old concrete input/output examples.
+fn selected_native_experience(donors:&[Donor],selected:&BTreeSet<usize>)->Vec<Value>{
+ let mut pending=selected.iter().copied().collect::<Vec<_>>();let mut visited=BTreeSet::new();
+ let mut stages=BTreeMap::<(String,String,String),Value>::new();
+ while let Some(i)=pending.pop(){if !visited.insert(i){continue;}let d=&donors[i];
+  for key in ["originalSourceEvidence","actualAuxiliaryOriginalSourceMechanisms"]{for source in d.source_binding[key].as_array().into_iter().flatten(){if let Some(i)=donors.iter().position(|candidate|source["actualOriginalSourceRoot"]==candidate.root&&source["actualOriginalSourcePort"]==candidate.symbol&&source["actualOriginalProgramDigest"]==candidate.pin){pending.push(i);}}}
+  let binding=&d.source_binding;
+  let rows=if binding["actualRetainedCapsuleDigest"].is_string(){vec![json!({"actualRetainedCapsuleDigest":binding["actualRetainedCapsuleDigest"],"actualOriginalStage":binding["actualOriginalStage"],"actualOriginalProgramDigest":d.pin,"actualSelectedSourceRoot":d.root,"actualReviewedProjectOriginResultPin":binding["actualReviewedProjectOriginResultPin"],"originalEvidenceSources":binding["originalEvidenceSources"]})]}else{binding["actualInheritedNativeExperienceSourceMechanisms"].as_array().cloned().unwrap_or_default()};
+  for row in rows{if let (Some(root),Some(pin),Some(result))=(row["actualSelectedSourceRoot"].as_str(),row["actualOriginalProgramDigest"].as_str(),row["actualReviewedProjectOriginResultPin"].as_str()){stages.entry((root.to_owned(),pin.to_owned(),result.to_owned())).or_insert(row);}}
+ }
+ stages.into_values().collect()
+}
 fn source_donor_capacity(q:&Value)->usize{let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);q["grant"]["maxSourceDonorPorts"].as_u64().unwrap_or_else(||memory/(8<<20)).max(1).min(usize::MAX as u64)as usize}
 fn acquire(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let empty=vec![];let repos=q["reviewedSourceRepositories"].as_array().unwrap_or(&empty);let algorithms=q["reviewedInventedAlgorithms"].as_array().unwrap_or(&empty);let composites=q["reviewedCompositeAbstractions"].as_array().unwrap_or(&empty);if repos.len()+algorithms.len()+composites.len()==0||repos.len()+algorithms.len()+composites.len()>source_donor_capacity(q){return Err("E_SCOPE: independently reviewed original source or invented algorithm components exceed current resource admission".into());}let m=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let mut roots=BTreeSet::new();let mut hashes=BTreeSet::new();let mut ds=vec![];
  for repo in repos{let root=nonempty(repo,"sourceRoot")?;if !roots.insert(root.clone())||root==q["sourceRoot"].as_str().unwrap_or(""){return Err("E_PROVENANCE: duplicate donor or target source identity".into());}let snap=&repo["snapshot"];for f in snap["files"].as_array().ok_or("E_SCOPE: exact source unit inventory")?{let text=f["source"].as_str().ok_or("E_SCOPE: original source bytes")?;let hash=asterion_store::persistence::hash(text.as_bytes());if f.get("sha256").is_some()&&f["sha256"]!=hash||!hashes.insert(hash){return Err("E_PROVENANCE: duplicate or substituted original repository source bytes".into());}}
@@ -53,6 +68,16 @@ fn acquire(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let 
  for row in composites{
  let prior=&row["priorSystemArtifact"];if prior["reviewedCompositeAbstractions"].as_array().is_some_and(|x|!x.is_empty()){return Err("E_SCOPE: recursive composite abstraction admission requires explicit flattened source closure".into());}
  let prior_root=nonempty(prior,"sourceRoot")?;if prior_root==q["sourceRoot"].as_str().unwrap_or("")||!roots.insert(prior_root.clone()){return Err("E_PROVENANCE: prior composite system must have a distinct original objective".into());}
+ // The original artifact catalog is historical evidence, not current
+ // authority. The ordinary reviewed host reopens these exact active project
+ // records; verify the same capsule bytes and record pins before replay.
+ let historical=&prior["actualReviewedNativeExperienceSourceCorpus"];
+ if historical["capsules"].as_object().is_some_and(|x|!x.is_empty()){
+  let current=&q["liveProjectCompetenceCatalog"];
+  if current["schema"]!="asterion.control.transient-qualified-project-competence-catalog/1"||current["externalEffectsAuthorized"]!=false||
+     historical["capsules"].as_object().unwrap().iter().any(|(name,cap)|current["capsules"].get(name)!=Some(cap))||
+     historical["capsulePins"].as_array().is_none_or(|pins|pins.iter().any(|p|current["capsulePins"].as_array().is_none_or(|active|!active.contains(p)))){return Err("E_PROVENANCE: prior composite requires exact currently reviewed original retained native source closure".into());}
+ }
  let prior_repositories=&row["reviewedOriginalSourceRepositories"];verify_bound_system(prior,prior_repositories,&q["grant"],b,c)?;
  let doc=&row["originalIndependentEvaluationDocument"];let text=nonempty(doc,"text")?;let sha=asterion_store::persistence::hash(text.as_bytes());let independent_root=nonempty(doc,"sourceRoot")?;if doc["sha256"]!=sha||independent_root==prior_root||independent_root==q["sourceRoot"].as_str().unwrap_or("")||q["independentEvaluationDocument"]["sourceRoot"]==independent_root||q["independentEvaluationDocument"]["sha256"]==sha||!hashes.insert(sha.clone()){return Err("E_PROVENANCE: distinct prior original composite acceptance required".into());}
  let held=examples(&text)?;let prior_held=prior["independentFrozenObjectiveEvaluation"].as_array().ok_or("E_SCOPE: prior composite independent evaluation required")?;
@@ -60,8 +85,15 @@ fn acquire(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let 
  let prior_objective=nonempty(prior,"originalObjective")?;let fit=examples(&prior_objective)?;
  let prior_donors=reopen_bound_donors(prior,prior_repositories,&q["grant"],b,c)?;
  let recovered=composite_abstractions(&prior["program"],&prior_donors,&fit,prior_held,b,c)?;let pin=nonempty(row,"abstractionProgramDigest")?;let component=recovered.into_iter().find(|r|r["programDigest"]==pin).ok_or("E_INTEGRITY: requested abstraction is not independently reopened from prior source system")?;
+ let mut source_closure=BTreeSet::from([prior_root.clone(),independent_root.clone(),sha.clone(),asterion_store::persistence::hash(prior_objective.as_bytes())]);let mut selected_prior=BTreeSet::new();
+ for row in component["sourceDependencies"].as_array().ok_or("E_INTEGRITY: exact prior composite source operator closure")?{
+  let i=prior_donors.iter().position(|d|row["root"]==d.root&&row["port"]==d.symbol&&row["programDigest"]==d.pin).ok_or("E_PROVENANCE: selected composite original source operator unavailable")?;
+  selected_prior.insert(i);let (roots,pins)=repository_cross_source_abstraction::lineage(&prior_donors[i]);source_closure.extend(roots);source_closure.extend(pins);
+ }
+ let prior_native_stages=selected_native_experience(&prior_donors,&selected_prior);
+ for stage in &prior_native_stages{source_closure.insert(stage["actualSelectedSourceRoot"].as_str().ok_or("E_INTEGRITY: prior native experience root")?.to_owned());for row in stage["originalEvidenceSources"].as_array().into_iter().flatten(){for key in ["sourceId","sourceSha256"]{if let Some(x)=row[key].as_str(){source_closure.insert(x.to_owned());}}for x in row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str){source_closure.insert(x.to_owned());}}}
  let name=format!("composition_{}",&pin[..16]);let p=component["program"].clone();let args=component["inputInterface"]["fields"].as_object().ok_or("E_SCOPE: typed composite interface")?;let(link,entry)=mechanism_linker::link(&p,&format!("new-system:{prior_root}:{name}"))?;
- ds.push(Donor{root:prior_root,symbol:name,language:"native-composite".into(),program:p,names:args.iter().map(|(k,v)|(k.clone(),v.clone())).collect(),return_shape:component["outputInterface"].clone(),source_binding:json!({"priorCompositeAbstraction":component,"priorIndependentSourceRoot":independent_root,"priorIndependentSha256":sha}),link,entry,pin});if ds.len()>source_donor_capacity(q){return Err("E_RESOURCE: bounded independently inventoried donor ports exceeded".into());}
+ ds.push(Donor{root:prior_root,symbol:name,language:"native-composite".into(),program:p,names:args.iter().map(|(k,v)|(k.clone(),v.clone())).collect(),return_shape:component["outputInterface"].clone(),source_binding:json!({"priorCompositeAbstraction":component,"priorIndependentSourceRoot":independent_root,"priorIndependentSha256":sha,"inheritedOriginalSourceIdentities":source_closure,"actualInheritedNativeExperienceSourceMechanisms":prior_native_stages}),link,entry,pin});if ds.len()>source_donor_capacity(q){return Err("E_RESOURCE: bounded independently inventoried donor ports exceeded".into());}
  }
  Ok(ds)}
 #[derive(Clone)]struct Term{code:Value,values:Vec<Value>,cost:usize,sources:BTreeSet<usize>,description:Value,ambiguous:bool,alternatives:Vec<Value>}
@@ -481,9 +513,8 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
    result["receipt"]=b.receipt();return Ok(result);
  }
  let pin=digest("control.target-source-program",&p)?;result["frozenProgramDigest"]=json!(pin);result["qualifiedRecoveredSourcePorts"]=q["qualifiedRecoveredSourcePorts"].clone();result["reviewedInventedAlgorithms"]=q["reviewedInventedAlgorithms"].clone();result["reviewedCompositeAbstractions"]=q["reviewedCompositeAbstractions"].clone();result["inferredArchitecture"]=t.description.clone();result["independentlyWiredSourcePortCount"]=json!(t.sources.len());result["actualSelectedCrossSourceAbstractionDigests"]=json!(t.sources.iter().filter_map(|i|donors[*i].source_binding["actualCrossSourceAbstractionDigest"].as_str()).collect::<Vec<_>>());
- let used_source_roots=t.sources.iter().flat_map(|i|repository_cross_source_abstraction::lineage(&donors[*i]).0).collect::<BTreeSet<_>>();
- let selected_experience=donors.iter().filter(|d|used_source_roots.contains(&d.root)&&d.source_binding["actualRetainedCapsuleDigest"].is_string()).collect::<Vec<_>>();
- result["actualSelectedNativeExperienceSourceMechanisms"]=json!(selected_experience.iter().map(|d|json!({"actualRetainedCapsuleDigest":d.source_binding["actualRetainedCapsuleDigest"],"actualOriginalStage":d.source_binding["actualOriginalStage"],"actualOriginalProgramDigest":d.pin,"actualSelectedSourceRoot":d.root,"actualReviewedProjectOriginResultPin":d.source_binding["actualReviewedProjectOriginResultPin"]})).collect::<Vec<_>>());
+ let selected_experience=selected_native_experience(&donors,&t.sources);
+ result["actualSelectedNativeExperienceSourceMechanisms"]=json!(selected_experience.iter().map(|d|{let mut receipt=d.clone();receipt.as_object_mut().unwrap().remove("originalEvidenceSources");receipt}).collect::<Vec<_>>());
  let lower=objective.to_ascii_lowercase();let durable=lower.split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"durable"|"persist"|"persistent"|"resume"|"restart"));let mut eligible_state=vec![];if durable{for(k,v)in input_shape["fields"].as_object().unwrap(){if output_shape["fields"].get(k)==Some(v)&&fit.iter().any(|e|e.input[k]!=e.output[k]){eligible_state.push(k.clone());}}}
  let state=if eligible_state.len()==1{eligible_state.first().map(String::as_str)}else{None};result["derivedStateRoundtripPort"]=json!(state);result["durabilityRequested"]=json!(durable);result["durableRepresentationUnresolved"]=json!(durable&&state.is_none());
  let mut partitioned=None;
@@ -543,7 +574,7 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
   let mut seen=support.iter().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]]).to_string()).collect::<BTreeSet<_>>();
   let mut inherited=t.sources.iter().flat_map(|i|repository_cross_source_abstraction::lineage(&donors[*i]).1).collect::<BTreeSet<_>>();inherited.insert(asterion_store::persistence::hash(objective.as_bytes()));
   for donor in &selected_experience{
-    for r in donor.source_binding["originalEvidenceSources"].as_array().into_iter().flatten(){
+    for r in donor["originalEvidenceSources"].as_array().into_iter().flatten(){
       let mut source=json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"supportKind":"source-operator"});
       if r["originalIndependentWitnessSha256s"].is_array(){source["originalIndependentWitnessSha256s"]=r["originalIndependentWitnessSha256s"].clone();}
       if seen.insert(json!([source["sourceId"],source["sourceSha256"],source["sourceScopeDigest"]]).to_string()){support.push(source);}

@@ -6,3 +6,6 @@ edition = "2021"
 [dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut"] }
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
+quote = { version = "=1.0.47" }

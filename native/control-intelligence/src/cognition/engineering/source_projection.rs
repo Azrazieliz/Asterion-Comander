@@ -146,16 +146,7 @@ pub(crate) fn python_declared_signature(definition:&Value)->Option<Value>{
 pub(crate) fn rust_declaration_profiles(parsed:&syn::File,cancel:&std::sync::atomic::AtomicBool)->Result<std::collections::BTreeMap<String,Value>,String>{
     super::rust_source::declaration_profiles(parsed,cancel)
 }
-pub(crate) fn rust(profile:&Value)->Result<Value,String>{
-    let params=profile["parameters"].as_object().ok_or("E_TYPE: original Rust parameter profile")?;let mut fields=serde_json::Map::new();
-    for(name,ty)in params{let shape=match ty.as_str(){
-        Some("Value"|"BorrowedValue")=>json!({"kind":"any"}),Some("ValueSlice"|"ValueVector")=>json!({"kind":"array","items":{"kind":"any"}}),Some("Str"|"String")=>json!({"kind":"string"}),Some("Bool")=>json!({"kind":"boolean"}),
-        Some("I64")=>json!({"kind":"integer"}),Some("I32")=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),
-        Some("U64")=>json!({"kind":"unsignedInteger"}),Some("U32")=>json!({"kind":"unsignedInteger","maximum":u32::MAX}),
-        Some("Usize")=>match profile["usizeBits"].as_u64(){Some(32)=>json!({"kind":"unsignedInteger","maximum":u32::MAX}),Some(64)=>json!({"kind":"unsignedInteger"}),_=>return Err("E_TYPE: original Rust usize representation".into())},
-        _=>return Err("E_TYPE: original Rust value projection".into())};fields.insert(name.clone(),shape);}
-    let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"rust","shape":{"kind":"record","fields":fields,"additional":true}});validate(&projection)?;Ok(projection)
-}
+pub(crate) use control_source_compiler::value_projection::rust;
 /// Bind a pool of owner-supplied values to an exact source projection.
 /// Every value is consumed once. An alternating-path matching finds a
 /// complete assignment; a distinct alternative is explicitly ambiguous.

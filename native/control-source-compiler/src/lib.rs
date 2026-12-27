@@ -31,3 +31,6 @@ pub mod value_projection;
 pub mod go_semantics;
 pub mod typescript_authored_evidence;
 pub mod plain_python_lowering;
+
+pub mod rust_semantics;
+pub mod rust_primitive_conversion;

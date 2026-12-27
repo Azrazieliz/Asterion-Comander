@@ -173,18 +173,12 @@ pub fn prototype_indices(image:&[f32],objective:Option<&str>,memory:u64,c:&Atomi
 /// Objective alignment is calculated only for the actually retained
 /// visual witnesses: it never changes the rank, so scoring it on every
 /// discarded prototype for every current crop wastes substantial work.
-pub(crate) fn prototype_top_indices(image:&[f32],objective_vector:Option<&[f32]>,limit:usize,memory:u64,c:&AtomicBool)->Result<(Vec<(usize,f32,Option<f32>)>,usize),String>{
- if image.len()!=EMBED||image.iter().any(|v|!v.is_finite())||objective_vector.is_some_and(|v|v.len()!=EMBED||v.iter().any(|x|!x.is_finite())){return Err("E_VISUAL_INPUT: original visual embedding extent".into());}
- let m=model(memory)?;let bank=prototypes(memory,m)?;let n=bank.rows.len();let budget=(n as u64).saturating_mul(16);if budget>memory/4{return Err(format!("E_RESOURCE: native analogue rank requires {budget} bytes"));}
- let mut scores=Vec::<(usize,f32)>::with_capacity(n);
- for(i,prototype)in PROTOTYPES.chunks_exact(EMBED).enumerate(){if i%64==0{check(c)?;}let score=image.iter().zip(prototype).map(|(&x,&q)|x*(q as i8 as f32)/127.0).sum::<f32>();scores.push((i,score));}
- let ordering=|a:&(usize,f32),b:&(usize,f32)|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0));let keep=limit.min(n);
- if keep==0{return Ok((vec![],n));}
- if keep<scores.len(){scores.select_nth_unstable_by(keep,ordering);scores.truncate(keep);}
- scores.sort_by(ordering);
- let rows=scores.into_iter().map(|(i,sim)|{let original=&PROTOTYPES[i*EMBED..(i+1)*EMBED];let relevance=objective_vector.map(|v|v.iter().zip(original).map(|(&x,&q)|x*(q as i8 as f32)/127.0).sum::<f32>());(i,sim,relevance)}).collect();
- Ok((rows,n))
-}
+pub(crate) fn prototype_top_indices(image:&[f32],objective_vector:Option<&[f32]>,limit:usize,memory:u64,c:&AtomicBool)->Result<(Vec<(usize,f32,Option<f32>)>,usize),String>{let(rows,n,_)=prototype_top_indices_with_scores(image,objective_vector,limit,memory,c)?;Ok((rows,n))}
+/// Exact per-prototype similarities retained once per actual source crop.
+/// Same-source contrastive regional ranking reuses these actual native image
+/// embeddings without a second convolution or rescoring the entire bank.
+pub(crate) fn prototype_top_indices_with_scores(image:&[f32],objective_vector:Option<&[f32]>,limit:usize,memory:u64,c:&AtomicBool)->Result<(Vec<(usize,f32,Option<f32>)>,usize,Vec<f32>),String>{if image.len()!=EMBED||image.iter().any(|v|!v.is_finite())||objective_vector.is_some_and(|v|v.len()!=EMBED||v.iter().any(|x|!x.is_finite())){return Err("E_VISUAL_INPUT: original visual embedding extent".into());}let m=model(memory)?;let bank=prototypes(memory,m)?;let n=bank.rows.len();let budget=(n as u64).saturating_mul(20);if budget>memory/4{return Err(format!("E_RESOURCE: native analogue rank requires {budget} bytes"));}let mut scores=Vec::<(usize,f32)>::with_capacity(n);let mut original=Vec::with_capacity(n);for(i,prototype)in PROTOTYPES.chunks_exact(EMBED).enumerate(){if i%64==0{check(c)?;}let score=image.iter().zip(prototype).map(|(&x,&q)|x*(q as i8 as f32)/127.0).sum::<f32>();scores.push((i,score));original.push(score);}let ordering=|a:&(usize,f32),b:&(usize,f32)|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0));let keep=limit.min(n);if keep==0{return Ok((vec![],n,original));}if keep<scores.len(){scores.select_nth_unstable_by(keep,ordering);scores.truncate(keep);}scores.sort_by(ordering);let rows=scores.into_iter().map(|(i,sim)|(i,sim,prototype_objective_score(i,objective_vector))).collect();Ok((rows,n,original))}
+pub(crate) fn prototype_objective_score(i:usize,objective_vector:Option<&[f32]>)->Option<f32>{let v=objective_vector?;if v.len()!=EMBED{return None;}let start=i.checked_mul(EMBED)?;let original=PROTOTYPES.get(start..start.checked_add(EMBED)?)?;Some(v.iter().zip(original).map(|(&x,&q)|x*(q as i8 as f32)/127.0).sum::<f32>())}
 /// Internal source bank access for cross-view semantic induction. It returns
 /// the exact immutable fit-caption receipts, never labels inferred from an
 /// unrelated caller or a second external model.

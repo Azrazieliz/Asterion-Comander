@@ -61,3 +61,14 @@ pub fn validate(projection:&Value)->Result<(),String>{
 }
 pub fn matches_value_shape(shape:&Value,value:&Value)->Result<bool,String>{schema(shape,0)?;matches_shape(shape,value,0)}
 pub fn matches(projection:&Value,value:&Value)->Result<bool,String>{validate(projection)?;matches_shape(&projection["shape"],value,0)}
+
+pub fn rust(profile:&Value)->Result<Value,String>{
+    let params=profile["parameters"].as_object().ok_or("E_TYPE: original Rust parameter profile")?;let mut fields=serde_json::Map::new();
+    for(name,ty)in params{let shape=match ty.as_str(){
+        Some("Value"|"BorrowedValue")=>serde_json::json!({"kind":"any"}),Some("ValueSlice"|"ValueVector")=>serde_json::json!({"kind":"array","items":{"kind":"any"}}),Some("Str"|"String")=>serde_json::json!({"kind":"string"}),Some("Bool")=>serde_json::json!({"kind":"boolean"}),
+        Some("I64")=>serde_json::json!({"kind":"integer"}),Some("I32")=>serde_json::json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),
+        Some("U64")=>serde_json::json!({"kind":"unsignedInteger"}),Some("U32")=>serde_json::json!({"kind":"unsignedInteger","maximum":u32::MAX}),
+        Some("Usize")=>match profile["usizeBits"].as_u64(){Some(32)=>serde_json::json!({"kind":"unsignedInteger","maximum":u32::MAX}),Some(64)=>serde_json::json!({"kind":"unsignedInteger"}),_=>return Err("E_TYPE: original Rust usize representation".into())},
+        _=>return Err("E_TYPE: original Rust value projection".into())};fields.insert(name.clone(),shape);}
+    let projection=serde_json::json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"rust","shape":{"kind":"record","fields":fields,"additional":true}});validate(&projection)?;Ok(projection)
+}
