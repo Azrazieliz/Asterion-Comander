@@ -153,7 +153,10 @@ pub(super) fn serialized_extent<T:Serialize>(value:&T)->Result<u64,String>{
     let mut counter=Counter(0);serde_json::to_writer(&mut counter,value).map_err(|e|e.to_string())?;Ok(counter.0)
 }
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}
-fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{serde_json::from_value(v.clone()).map_err(|e|format!("E_TYPE: {name}: {e}"))}
+// Deserialize owned native values from the existing borrowed JSON tree.
+// This preserves serde validation but avoids copying entire source packets
+// and checkpoints before each typed conversion.
+fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{T::deserialize(v).map_err(|e|format!("E_TYPE: {name}: {e}"))}
 fn digest(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or_else(||format!("E_INPUT: nonempty {key}"))}
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}

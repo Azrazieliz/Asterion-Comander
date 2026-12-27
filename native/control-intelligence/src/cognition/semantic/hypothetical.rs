@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool,Ordering};
 
 fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{
-    serde_json::from_value(v.clone()).map_err(|e|format!("E_TYPE: {name}: {e}"))
+    T::deserialize(v).map_err(|e|format!("E_TYPE: {name}: {e}"))
 }
 fn digest(domain:&str,v:&Value)->Result<String,String>{
     asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())

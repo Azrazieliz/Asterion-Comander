@@ -4,7 +4,7 @@ use super::reason::{replay_belief,validate_fact,validate_rule,Belief,Fact,Rule};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{collections::BTreeSet,sync::atomic::{AtomicBool,Ordering}};
-fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{serde_json::from_value(v.clone()).map_err(|e|format!("E_TYPE: {name}: {e}"))}
+fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{T::deserialize(v).map_err(|e|format!("E_TYPE: {name}: {e}"))}
 fn digest(v:&Value)->Result<String,String>{asterion_store::operative::digest("control.semantic.proof-inputs",v).map_err(|e|e.to_string())}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
