@@ -56,7 +56,7 @@ pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
 pub(super) fn offer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !catalog_ready(s)||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
  let (sources,_)=s.evidence.goal_workflow_sources()?;
- let result=super::super::integration::execute(&json!({"objective":s.text,"catalog":s.integration_catalog,"sourceObservations":sources,"grant":grant}),cancel);
+ let result=super::super::integration::execute(&json!({"objective":s.text,"language":s.language,"catalog":s.integration_catalog,"sourceObservations":sources,"grant":grant}),cancel);
  let result=match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  if result["state"]!="hypotheses"{return Ok(false);}
  let options=result["options"].as_array().into_iter().flatten().filter(|v|v["score"].as_f64().unwrap_or(0.)>0.0&&v["catalogSpecificity"]["distinctOriginalCatalogTerms"].as_array().is_some_and(|r|!r.is_empty())).cloned().collect::<Vec<_>>();

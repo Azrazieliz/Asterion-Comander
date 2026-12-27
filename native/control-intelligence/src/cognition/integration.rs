@@ -1,5 +1,6 @@
 //! Native tool intelligence over live, source-pinned capability descriptions.
 //! The planner owns no bearer, endpoint selection, credential or effect grant.
+#[path="integration_multilingual.rs"] mod integration_multilingual;
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
 fn hash(v:&Value)->Result<String,String>{Ok(asterion_store::persistence::hash(&serde_json::to_vec(v).map_err(|e|e.to_string())?))}
 fn catalog(c:&Value)->Result<&Vec<Value>,String>{
@@ -102,10 +103,9 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let descriptors=rows.iter().map(|r|json!({"id":r["id"],"title":r["title"],"description":r["description"],"sourceKind":"live-integration","inputFields":["objective"],"argumentContracts":[{"name":"objective","role":"original-user-objective"}],"pure":false,"publicationAuthorized":false})).collect::<Vec<_>>();
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
  let model=control_language_structure::embedded::model(memory)?;
- let semantic=control_language_structure::embedded_semantic::model(model,memory)?;
- let boundary=control_language_structure::embedded_boundary::model(memory)?;
- let evidence=control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),text,&descriptors,memory,cancel)?;
- let distinctive=specificity(rows,text,model);
+ let language=integration_multilingual::language(text,q["language"].as_str(),memory)?;
+ let(evidence,distinctive)=if language=="en"{let semantic=control_language_structure::embedded_semantic::model(model,memory)?;let boundary=control_language_structure::embedded_boundary::model(memory)?;let evidence=control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),text,&descriptors,memory,cancel)?;(evidence,specificity(rows,text,model))}
+ else{integration_multilingual::align(text,&language,rows,model,memory,q["grant"]["work"].as_u64().unwrap_or(4096),cancel)?};
  let mut options=vec![];
  for hypothesis in evidence["hypotheses"].as_array().into_iter().flatten(){
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: integration intent".into());}
@@ -133,7 +133,7 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }
  options.sort_by(|a,b|b["readyForOwnerReview"].as_bool().cmp(&a["readyForOwnerReview"].as_bool()).then_with(||b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.))));
  let state=if options.is_empty(){"unresolved"}else{"hypotheses"};
- Ok(json!({"schema":"asterion.control.integration-intent/1","state":state,"originalObjective":text,"originalObjectiveSha256":asterion_store::persistence::hash(text.as_bytes()),"catalogRevision":c["catalogRevision"],
+ Ok(json!({"schema":"asterion.control.integration-intent/1","state":state,"originalObjective":text,"originalObjectiveSha256":asterion_store::persistence::hash(text.as_bytes()),"catalogRevision":c["catalogRevision"],"actualOriginalRequestLanguage":language,
     "options":options,"sourceObligationContract":evidence["sourceObligationContract"],"sourceWorkflowHypothesis":evidence["workflowHypothesis"],"unresolvedOriginalObjectivePreserved":true,"externalEffectsAuthorized":false,"executionObserved":false,"confirmationOrVerifiedIntentRequired":true}))
 }
 
