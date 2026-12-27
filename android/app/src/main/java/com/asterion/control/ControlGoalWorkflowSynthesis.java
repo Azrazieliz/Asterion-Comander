@@ -844,6 +844,49 @@ final class ControlGoalWorkflowSynthesis {
     /** Reopen exact settled native competence Work through its current
      * owner-reviewed lease. No original examples or held labels are copied
      * into ordinary context; only sealed actual qualifications/counterexamples. */
+    /** Reopen exact original fit/held tables of the selected completed local
+     * native relation computation. This authenticates a conditional concept
+     * candidate, not a current fact or an already qualified canonical rule. */
+    private static boolean acquiredRelationConceptCurrent(JSONObject acquisition,JSONObject bridge,Selected original)throws Exception{
+        JSONObject b=bridge.optJSONObject("body"),candidate=acquisition.optJSONObject("constructionCandidate"),assessment=acquisition.optJSONObject("independentAssessment"),
+            identity=acquisition.optJSONObject("actualProtectedMappedRelationalInputIdentityStudy"),outcome=acquisition.optJSONObject("actualUnifiedExperienceOutcome"),mapping=acquisition.optJSONObject("selectedMapping");
+        if(b==null||candidate==null||assessment==null||identity==null||outcome==null||mapping==null||!"acquired-source-derived-workflow-competence".equals(acquisition.opt("state"))||
+            !"asterion.control.independently-acquired-relational-concept-bridge/1".equals(b.opt("schema"))||!pin(b).equals(bridge.opt("digest"))||
+            !Boolean.TRUE.equals(b.opt("actualIndependentWrapperBehaviorPassed"))||!Boolean.FALSE.equals(b.opt("actualPriorCanonicalRuleProgramIndependentlyQualified"))||
+            !Boolean.TRUE.equals(b.opt("actualCurrentContextRequiresFreshBindingAndProof"))||!Boolean.TRUE.equals(b.opt("conditionalMechanismNotSemanticTruth"))||
+            !Boolean.FALSE.equals(b.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(b.opt("activationAuthorized"))||!Boolean.FALSE.equals(b.opt("externalEffectsAuthorized"))||
+            !Boolean.TRUE.equals(assessment.opt("passed"))||!"evaluated".equals(assessment.opt("state"))||!candidate.optString("programDigest").equals(assessment.opt("programDigest"))||
+            !candidate.optString("programDigest").equals(b.opt("actualSelectedNativeProgramDigest"))||!assessment.optString("resultDigest").equals(b.opt("actualIndependentAssessmentDigest"))||
+            !assessment.optString("evidenceDigest").equals(b.opt("actualFrozenAssessmentEvidenceDigest"))||!identity.optString("digest").equals(b.opt("actualMappedInputIdentityProofDigest"))||
+            !outcome.optString("digest").equals(b.opt("actualUnifiedExperienceOutcomeDigest")))return false;
+        JSONObject frozen=candidate.optJSONObject("actualFrozenRelationalDonor"),idBody=identity.getJSONObject("body"),outBody=outcome.getJSONObject("body");
+        if(frozen==null||!pin(idBody).equals(identity.opt("digest"))||!pin(outBody).equals(outcome.opt("digest"))||
+            !Boolean.TRUE.equals(idBody.opt("actualIndependentMappedRelationInputsNovelWithinOriginalScope"))||!Boolean.TRUE.equals(outBody.opt("independentActualBehaviorPassed"))||
+            !frozen.optString("sourceWitnessDigest").equals(b.opt("actualOriginalSourceWitnessDigest"))||!frozen.optString("programContentSha256").equals(b.opt("actualSelectedNativeProgramContentSha256")))return false;
+        java.util.Set<String> fit=new java.util.HashSet<>(),held=new java.util.HashSet<>(),sourceRoots=new java.util.HashSet<>();
+        for(String k:new String[]{"constructionContentPins","independentHeldContentPins","originalSourceDependencies"}){
+            JSONArray a=b.getJSONArray(k),expected=outBody.getJSONArray(k.equals("constructionContentPins")?"originalConstructionSourcePins":k.equals("independentHeldContentPins")?"originalIndependentSourcePins":"sourceDependencies");
+            java.util.Set<String> got=new java.util.HashSet<>(),want=new java.util.HashSet<>();for(int j=0;j<a.length();j++)got.add(a.getString(j));for(int j=0;j<expected.length();j++)want.add(expected.getString(j));if(!got.equals(want)||got.isEmpty())return false;
+            (k.equals("constructionContentPins")?fit:k.equals("independentHeldContentPins")?held:sourceRoots).addAll(got);
+        }
+        if(!java.util.Collections.disjoint(fit,held))return false;
+        for(boolean independent:new boolean[]{false,true}){
+            JSONArray tables=mapping.optJSONArray(independent?"evaluationTables":"fitTables");if(tables==null)tables=new JSONArray().put(mapping.getJSONObject(independent?"evaluationTable":"fitTable"));
+            java.util.Set<String> pins=independent?held:fit;
+            if(tables.length()==0)return false;for(int j=0;j<tables.length();j++){JSONObject table=tables.getJSONObject(j);boolean exact=false;
+                for(int k=0;k<original.observations.length();k++){JSONObject row=original.observations.getJSONObject(k);if(table.optString("sourceId").equals(row.opt("sourceId"))&&table.optString("sourceSha256").equals(row.opt("sourceSha256"))&&table.optString("scopeDigest").equals(row.opt("sourceScopeDigest"))){exact=true;break;}}
+                if(!exact||!sourceRoots.contains(table.getString("sourceId"))||!pins.contains(table.getString("sourceSha256")))return false;
+            }
+        }
+        // Every held case was actually evaluated on the frozen program.
+        JSONArray results=assessment.getJSONArray("results"),ids=idBody.getJSONArray("actualMappedIndependentInputWitnesses");if(results.length()!=ids.length()||results.length()<2)return false;
+        java.util.Set<String> observed=new java.util.HashSet<>();int positive=0;
+        for(int j=0;j<results.length();j++){JSONObject r=results.getJSONObject(j);if(!Boolean.TRUE.equals(r.opt("passed"))||!observed.add(r.getString("observation")))return false;boolean exact=false;
+            for(int k=0;k<ids.length();k++){JSONObject id=ids.getJSONObject(k);if(r.optString("observation").equals(id.opt("originalCaseId"))&&r.optString("sourceRoot").equals(id.opt("originalSourceRoot"))){exact=true;break;}}
+            if(!exact)return false;Object actual=r.opt("actual");if(Boolean.TRUE.equals(actual)||actual instanceof JSONArray a&&a.length()>0)positive++;
+        }
+        return positive>0&&positive==b.optLong("actualSupportingConditionalCount")&&b.optLong("actualContraryConditionalCount",-1)==0;
+    }
     static JSONObject reviewedContinualExperienceAttachment(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             ControlWorkEvidence.Lease lease,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject req=lease.request();String op=req.optString("operation");
@@ -872,7 +915,7 @@ final class ControlGoalWorkflowSynthesis {
             relational=reviewedRelationalStudies(app,ts,store,cognition,scope,full,call);
         }else if(lab){relational=ControlMeasurementLabWork.reviewedRelationalStudies(store,req,full);}
         else if(!req.getJSONObject("reviewedCompetenceAcquisition").getString("reviewDigest").equals(full.opt("reviewedCompetenceAcquisitionScopeDigest")))throw new SecurityException("Selected competence acquisition scope changed.");
-        java.util.HashSet<String> seen=new java.util.HashSet<>();JSONArray outcomes=new JSONArray();
+        java.util.HashSet<String> seen=new java.util.HashSet<>();JSONArray outcomes=new JSONArray();JSONArray bridges=new JSONArray();Selected conceptOriginals=null;java.util.HashSet<String> seenBridges=new java.util.HashSet<>();
         for(int i=0;i<candidates.length();i++){JSONObject c=candidates.getJSONObject(i),outcome=c.optJSONObject("actualUnifiedExperienceOutcome");
             if(outcome==null){JSONObject wrapped=c.optJSONObject("actualAcquisition");if(wrapped!=null)outcome=wrapped.optJSONObject("actualUnifiedExperienceOutcome");}
             JSONObject b=outcome==null?null:outcome.optJSONObject("body");if(b==null||!"asterion.control.unified-native-experience-outcome/1".equals(b.opt("schema"))||!Boolean.TRUE.equals(b.opt("actualEvaluationEstablished"))||
@@ -880,11 +923,18 @@ final class ControlGoalWorkflowSynthesis {
                !outcome.optString("digest").matches("[a-f0-9]{64}")||!seen.add(outcome.getString("digest")))continue;
             boolean passed=Boolean.TRUE.equals(b.opt("independentActualBehaviorPassed")),failed=Boolean.TRUE.equals(b.opt("independentActualBehaviorFailed"));if(passed==failed)continue;
             outcomes.put(outcome);
+            JSONObject acquisition=c.optJSONObject("actualAcquisition");if(acquisition==null)acquisition=c;
+            JSONObject bridge=acquisition.optJSONObject("actualAcquiredRelationalConceptBridge");
+            if(bridge!=null&&!lab&&seenBridges.add(bridge.getString("digest"))){
+                if(conceptOriginals==null){JSONObject scope=req.getJSONObject(unified?"reviewedGoalLearningCycle":"reviewedCompetenceAcquisition");conceptOriginals=select(app,ts,store,lease.project(),scope.getString("conversation"),scope.getJSONArray("reviewedSourceRefs"),call,false);}
+                if(!acquiredRelationConceptCurrent(acquisition,bridge,conceptOriginals))throw new SecurityException("Selected source-acquired relation computation qualification changed.");
+                bridges.put(bridge);
+            }
         }
         if(outcomes.length()==0&&relational.length()==0)return null;
         if(!lease.current())throw new SecurityException("Selected original Work revoked while retaining experience.");
         return new JSONObject().put("schema","asterion.control.reviewed-work-continual-experience-attachment/1").put("taskId",lease.id()).put("resultDigest",lease.digest())
-            .put("actualNativeIndependentOutcomes",outcomes).put("actualIndependentRelationalMechanismStudies",relational)
+            .put("actualNativeIndependentOutcomes",outcomes).put("actualIndependentRelationalMechanismStudies",relational).put("actualAcquiredRelationalConceptBridges",bridges)
             .put("hostSelectedOriginalSourcesRevalidated",true).put("historicalValuesAreNotInvocationDefaults",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
     }
     private static JSONArray settledProgress(ControlCognitiveTasks ts,String project,String conversation,JSONArray selectedWork)throws Exception{

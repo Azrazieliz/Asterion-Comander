@@ -601,6 +601,13 @@ public final class ControlCognitionRuntime {
                 }else{JSONArray assessments=study.getJSONObject("body").getJSONArray("actualIndependentConditionalAssessments");
                     for(int j=0;j<assessments.length();j++){JSONObject a=assessments.getJSONObject(j);if(w.optString("artifactIdentity").equals(a.optString("abstractExplanationGraphIdentity",a.optString("abstractExplanationGraphDigest")))&&a.optLong("actualSupportedConditionalConsequenceCount")==e.optLong("actualSupportingConditionalCount")&&a.optLong("actualExplicitCounterexampleCount")==e.optLong("actualContraryConditionalCount")&&ControlCognitiveTasks.requestSha256(a.getJSONObject("abstractExplanationGraph")).equals(ControlCognitiveTasks.requestSha256(e.getJSONObject("abstractExplanationGraph"))))exact=true;}}
                 if(!exact)throw new SecurityException("retained_document_explanation_actual_comparison_changed");
+             }else if("native-acquired-relational-concept-bridge".equals(w.opt("kind"))){
+                JSONArray bridges=current==null?null:current.optJSONArray("actualAcquiredRelationalConceptBridges");boolean exact=false;
+                if(bridges!=null)for(int j=0;j<bridges.length();j++){JSONObject bridge=bridges.getJSONObject(j),expected=new JSONObject(e.toString());
+                    if(!bridge.optString("digest").equals(expected.opt("actualOriginalAcquiredConceptBridgeDigest")))continue;
+                    expected.remove("actualOriginalAcquiredConceptBridgeDigest");expected.remove("actualComparisonDigest");
+                    if(ControlCognitiveTasks.requestSha256(expected).equals(ControlCognitiveTasks.requestSha256(bridge.getJSONObject("body"))))exact=true;}
+                if(!exact)throw new SecurityException("retained_source_acquired_relation_original_computation_changed");
             }else if("native-inductive-rule-outcome".equals(w.opt("kind"))){
                 if(current==null)throw new SecurityException("retained_relational_original_qualification_revoked");
                 JSONArray studies=current.optJSONArray("actualIndependentRelationalMechanismStudies");boolean exact=false;

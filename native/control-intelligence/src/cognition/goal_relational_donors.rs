@@ -166,7 +166,7 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
     let actual_digest=hash(&program);if out.contains_key(&actual_digest){continue;}
     let row=json!({"sourceRoot":format!("qualified-relational-operator:{identity}"),"sourceLineage":roots,"sourceContentLineage":content,"retainedSourceEvidence":support,
      "program":program,"inputTypes":{(fp.clone()):"array",(qp.clone()):"object"},"originalComputationDomainIdentity":hash(&json!([rule.premises,rule.conclusion])),
-     "actualFrozenWholeGraphDonor":{"currentOutputType":mapping["outputType"],"actualRelationalComputationMode":if enumerate{"current-query-grounded-conditional-conclusion-enumeration"}else{"grounded-conditional-relation-proof"},"actualOriginalRelationalWitnessDigest":cert,"actualOriginalPortableRuleProgramDigest":w["originalEvidenceReceipt"]["actualIndependentlyQualifiedOwnedProgramDigest"],"actualOriginalSourceMechanismKind":w["kind"],"priorOwnedProgramAlreadyQualified":w["kind"]=="native-inductive-rule-outcome","actualOriginalSourceAttributedConceptArtifact":if w["kind"]=="native-attributed-explanation-mechanism"{w["artifactIdentity"].clone()}else{Value::Null},"actualCurrentFactsPort":fp,"actualCurrentQueryPort":qp,"actualCurrentInputOnlyRoleCorrespondence":role_proof,"actualCurrentRawRelationRecordAdapter":adapter,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false},
+     "actualFrozenWholeGraphDonor":{"currentOutputType":mapping["outputType"],"actualRelationalComputationMode":if enumerate{"current-query-grounded-conditional-conclusion-enumeration"}else{"grounded-conditional-relation-proof"},"actualOriginalRelationalWitnessDigest":cert,"actualOriginalPortableRuleProgramDigest":w["originalEvidenceReceipt"]["actualIndependentlyQualifiedOwnedProgramDigest"],"actualOriginalSourceMechanismKind":w["kind"],"priorOwnedProgramAlreadyQualified":w["kind"]=="native-inductive-rule-outcome","actualOriginalSourceAttributedConceptArtifact":if w["kind"]=="native-attributed-explanation-mechanism"{w["artifactIdentity"].clone()}else{Value::Null},"actualCurrentValueFreeConditionalRule":crate::cognition::research_investigation::role_transfer::portable_rule_template(&candidate),"actualCurrentExecutableRuleDigest":hash(&json!(candidate)),"actualCurrentFactsPort":fp,"actualCurrentQueryPort":qp,"actualCurrentInputOnlyRoleCorrespondence":role_proof,"actualCurrentRawRelationRecordAdapter":adapter,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false},
      "actualAcquisitionSourceKind":"source-qualified-relational-native-computation"});
     // Admit the actual serialized donor corpus under the existing memory
     // grant. No hard intrinsic bound on relation/pattern alternatives.
@@ -238,4 +238,33 @@ pub(super) fn protected_mapped_inputs(q:&Value,corpus:&Value,candidate:&Value,fi
  let body=json!({"schema":"asterion.control.protected-mapped-native-relational-input-identities/1","actualOriginalSourceWitnessDigest":spec["sourceWitnessDigest"],"actualFrozenExecutableProgramContentSha256":spec["programContentSha256"],"actualMappedOriginalFitInputWitnesses":fit_witnesses,"actualMappedIndependentInputWitnesses":held_witnesses,"actualRepeatedOrContaminatedOriginalInputs":overlaps,
   "actualDistinctMappedFitInputCount":fit_pins.len(),"actualDistinctMappedIndependentInputCount":held_pins.len(),"actualIndependentMappedRelationInputsNovelWithinOriginalScope":novel,"actualQueryVariableSpellingsExcludedFromInputIdentity":true,"independentOutcomeLabelsRead":false,"heldIdentityUsedToSelectAlternativeMechanism":false,"externalEffectsAuthorized":false});
  Ok(json!({"digest":hash(&body),"body":body}))
+}
+
+/// Retain the selected current rule topology only after the actual frozen
+/// wrapper passed novel independent mapped inputs. No historical literal
+/// or authored expected value becomes a future reasoning premise.
+pub(super) fn acquired_concept_bridge(v:&Value,outcome:&Value)->Value{
+ let candidate=&v["candidate"];let spec=&candidate["actualFrozenRelationalDonor"];
+ if !spec.is_object(){return Value::Null;}
+ let Some(row)=v["corpus"].as_array().into_iter().flatten().find(|r|r["sourceRoot"]==spec["sourceRoot"]&&r["program"]==candidate["program"]&&r["actualFrozenWholeGraphDonor"]==spec["actualOriginalRoleAndRepresentationBinding"])else{return Value::Null;};
+ let donor=&row["actualFrozenWholeGraphDonor"];let assessment=&v["assessment"];let identities=&v["actualProtectedMappedRelationalInputIdentityStudy"];let identity=&identities["body"];let experience=&outcome["body"];
+ if donor["actualOriginalRelationalWitnessDigest"]!=spec["sourceWitnessDigest"]||spec["programContentSha256"]!=hash(&candidate["program"])||identities["digest"]!=hash(identity)||identity["actualFrozenExecutableProgramContentSha256"]!=spec["programContentSha256"]||identity["actualIndependentMappedRelationInputsNovelWithinOriginalScope"]!=true||
+ assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=candidate["programDigest"]||experience["independentActualBehaviorPassed"]!=true||outcome["digest"]!=hash(experience)||experience["actualNativeAssessmentDigest"]!=assessment["resultDigest"]{return Value::Null;}
+ let Some(mut rule)=serde_json::from_value::<semantic::Rule>(donor["actualCurrentValueFreeConditionalRule"].clone()).ok()else{return Value::Null;};
+ if rule.epistemic!=semantic::Epistemic::Hypothesis{return Value::Null;}
+ let fit=strings(&experience["originalConstructionSourcePins"]);let held=strings(&experience["originalIndependentSourcePins"]);let original_roots=strings(&experience["sourceDependencies"]);
+ if fit.is_empty()||held.is_empty()||!fit.is_disjoint(&held)||original_roots.is_empty(){return Value::Null;}
+ let fit_rows=&identity["actualMappedOriginalFitInputWitnesses"];let held_rows=&identity["actualMappedIndependentInputWitnesses"];
+ let fit_rel=fit_rows.as_array().into_iter().flatten().filter_map(|r|r["actualCanonicalOriginalFactRelationDigest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let held_rel=held_rows.as_array().into_iter().flatten().filter_map(|r|r["actualCanonicalOriginalFactRelationDigest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let Some(results)=assessment["results"].as_array()else{return Value::Null;};
+ if results.len()!=held_rows.as_array().map(Vec::len).unwrap_or(0)||results.iter().any(|r|r["passed"]!=true||!held_rows.as_array().into_iter().flatten().any(|i|i["originalCaseId"]==r["observation"]&&i["originalSourceRoot"]==r["sourceRoot"])){return Value::Null;}
+ let positive=results.iter().filter(|r|r["actual"]==true||r["actual"].as_array().is_some_and(|a|!a.is_empty())).count();
+ if positive==0||fit_rel.is_empty()||held_rel.is_empty()||!fit_rel.is_disjoint(&held_rel){return Value::Null;}
+ // Preserve current predicate/variable structure. The rule has no
+ // original literals or record keys; sources are the exact scope roots.
+ rule.sources=original_roots.iter().cloned().collect();
+ rule.id=format!("source-acquired-concept:{}",hash(&json!([rule.premises,rule.conclusion])));
+ let body=json!({"schema":"asterion.control.independently-acquired-relational-concept-bridge/1","conditionalCandidateRule":rule,"actualCurrentExecutableRuleDigest":donor["actualCurrentExecutableRuleDigest"],"actualOriginalSourceWitnessDigest":spec["sourceWitnessDigest"],"actualSelectedNativeProgramDigest":candidate["programDigest"],"actualSelectedNativeProgramContentSha256":spec["programContentSha256"],"actualIndependentAssessmentDigest":assessment["resultDigest"],"actualFrozenAssessmentEvidenceDigest":assessment["evidenceDigest"],"actualMappedInputIdentityProofDigest":identities["digest"],"actualUnifiedExperienceOutcomeDigest":outcome["digest"],"originalSourceDependencies":original_roots,"constructionContentPins":fit,"independentHeldContentPins":held,"originalFitInputRelationPins":fit_rel,"originalIndependentHeldInputRelationPins":held_rel,"actualSupportingConditionalCount":positive,"actualContraryConditionalCount":0,"actualIndependentWrapperBehaviorPassed":true,"actualPriorCanonicalRuleProgramIndependentlyQualified":false,"actualCurrentContextRequiresFreshBindingAndProof":true,"conditionalMechanismNotSemanticTruth":true,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
+ json!({"digest":hash(&body),"body":body})
 }

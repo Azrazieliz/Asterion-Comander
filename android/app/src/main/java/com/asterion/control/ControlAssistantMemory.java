@@ -658,7 +658,7 @@ final class ControlAssistantMemory {
     private static boolean qualifiedWitness(JSONObject w){
         if(w==null||!Boolean.TRUE.equals(w.opt("independentQualificationEstablished"))||!Boolean.FALSE.equals(w.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(w.opt("externalEffectsAuthorized"))||
             !w.optString("experienceId").matches("[a-f0-9]{64}")||!w.optString("witnessDigest").matches("[a-f0-9]{64}"))return false;
-        return java.util.Set.of("native-executable-outcome","native-inductive-rule-outcome","native-qualified-observed-principle","native-qualified-document-explanation","native-attributed-explanation-mechanism").contains(w.optString("kind"));
+        return java.util.Set.of("native-executable-outcome","native-inductive-rule-outcome","native-qualified-observed-principle","native-qualified-document-explanation","native-attributed-explanation-mechanism","native-acquired-relational-concept-bridge").contains(w.optString("kind"));
     }
     private static void clearContinualExperience(SQLiteDatabase db,String id){
         db.delete("continual_experience_dependency","id=?",new String[]{id});db.delete("continual_experience","id=?",new String[]{id});
@@ -704,7 +704,7 @@ final class ControlAssistantMemory {
         if("native-inductive-rule-outcome".equals(w.opt("kind"))&&"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))&&artifacts.contains("current-original-structured-observation")){
             JSONObject e=w.optJSONObject("originalEvidenceReceipt");if(e!=null&&e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}"))return true;
         }
-        if("native-qualified-document-explanation".equals(w.opt("kind"))||"native-attributed-explanation-mechanism".equals(w.opt("kind")))return !query.isBlank();
+        if("native-qualified-document-explanation".equals(w.opt("kind"))||"native-attributed-explanation-mechanism".equals(w.opt("kind"))||"native-acquired-relational-concept-bridge".equals(w.opt("kind")))return !query.isBlank();
         JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
         if(role.isBlank())return false;
         // Exact logical role names are retrieval cues only; native source
@@ -719,7 +719,7 @@ final class ControlAssistantMemory {
                 // Unnamed structural concepts are useful to unfamiliar
                 // native roles, but must not crowd exact current artifacts
                 // or typed named-source matches out of a bounded reopen.
-                String kind=w.optString("kind");boolean unnamed="native-qualified-document-explanation".equals(kind)||"native-attributed-explanation-mechanism".equals(kind)||"native-inductive-rule-outcome".equals(kind);
+                String kind=w.optString("kind");boolean unnamed="native-qualified-document-explanation".equals(kind)||"native-attributed-explanation-mechanism".equals(kind)||"native-inductive-rule-outcome".equals(kind)||"native-acquired-relational-concept-bridge".equals(kind);
                 JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
                 String text=query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," "),term=role.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").strip();
                 boolean exact=artifacts.contains(w.optString("artifactIdentity"))||!term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
