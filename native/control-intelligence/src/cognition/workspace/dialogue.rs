@@ -1355,6 +1355,8 @@ pub(super) fn composed_scope_advance(s:&mut Interaction,grant:&Value,cancel:&Ato
 pub(super) fn composed_scope_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{composed_scope::begin(s,grant,cancel)}
 mod discourse_hypothetical;
 pub(super) fn proposition_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::choose(s,grant,cancel)}
+pub(super) fn comparison_context_source_group(s:&Interaction,source:&str,span:&Value,claim:&Value)->Option<Value>{semantic_context::reference_propositions(s).iter_source_groups(source).find(|group|&group["actualOriginalSourceSpan"]==span&&group["actualGroundedPropositions"].as_array().is_some_and(|v|v.contains(claim))).cloned()}
+pub(super) fn advance_context_contrast(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{discourse_proposition_context::advance_contrast(s,grant,c)}
 pub(super) fn proposition_context_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::begin(s,grant,cancel)}
 pub(super) fn conversation_graph_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{conversation_graph::reply(s,grant,cancel)}
 pub(super) fn conversation_graph_choose(s:&mut Interaction)->Result<bool,String>{conversation_graph::choose(s)}

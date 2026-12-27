@@ -34,6 +34,7 @@ fn qualification(act:&str,mode:&ScopeMode)->Qualification{
  match mode{ScopeMode::Hypothetical=>Qualification::Hypothetical,ScopeMode::Desired=>Qualification::Desired,ScopeMode::SourceAttributed|ScopeMode::Reported=>Qualification::SourceAttributed,ScopeMode::Observation=>Qualification::ObservedSourceMeasurement,ScopeMode::Unresolved=>Qualification::Unresolved,_=>if act=="assert"{Qualification::ExplicitOwnerStatement}else{Qualification::NativeAdmittedMeaning}}
 }
 fn force(act:&str,meaning:&Value)->SpeechForce{match act{
+ "source-proposition-discourse-query" if meaning["actualOriginalContextOperation"]["operation"]=="compare"=>SpeechForce::Compare,
  "assert"|"rule"=>SpeechForce::Assert,"query"|"source-typed-role-query"|"source-meaning-invariant-query"|"source-composed-scope-query"|"source-proposition-discourse-query"|"source-event-relation-query"=>if meaning["explain"]==true{SpeechForce::Explain}else{SpeechForce::Question},
  "count-query"=>SpeechForce::Count,"alternative-query"=>SpeechForce::Alternative,"goal"=>SpeechForce::Goal,"goal-deliberation"=>SpeechForce::Plan,"counterfactual-query"|"causal-query"|"source-grounded-document-explanation"=>SpeechForce::Explain,
  "source-modal-conversation"=>if meaning["modalReading"]["originalQuestion"]==true{SpeechForce::Question}else{SpeechForce::Report},
@@ -95,6 +96,7 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  let act=m["act"].as_str().unwrap_or("");let q=qualification(act,&sc.mode);let mut contents=vec![];
  match act{
   "formal-computation" if m["composition"]=="native-exact-formal-discourse/1"=>{if let Some(intent)=super::formal_discourse::validated_intent(s)?{let primary=canonical_formal_intent(s,g,sc,pin,&intent)?;contents.push(primary);}},
+  "source-proposition-discourse-query" if m["actualOriginalContextOperation"]["operation"]=="compare"=>{let mut roles=vec![];for row in m["actualIndirectContrastRoleContexts"].as_array().into_iter().flatten(){let Some((a,b))=row["originalMentionSpan"][0].as_u64().zip(row["originalMentionSpan"][1].as_u64())else{continue;};if s.text.get(a as usize..b as usize)!=row["originalMention"].as_str(){continue;}let Some(entity)=row["actualCanonicalSourceEntity"].as_str()else{continue;};roles.push(json!({"role":"comparison-operand","exactParticipantLabel":entity,"originalSpan":[a,b]}));}if roles.len()>=2{contents.push(source_role(g,sc,&m["actualOriginalContextOperation"],pin,"compare-contextual-source-roles",&roles,q.clone())?);}},
   "source-owner-lexical-definition"=>{if let Some(id)=owner_definition_expression(s,g,&m["ownerLexicalMeaning"])?{contents.push(id);}},
   "rule"=>{if let(Some(premises),Ok(head))=(actual_atoms(&m["premises"]),decode::<Atom>(&m["conclusion"],"native rule conclusion")){let guard=atoms_expression(g,sc,&premises,Qualification::Hypothetical,pin)?;let conclusion=g.add_atom(sc,&head,pin,q.clone())?;contents.push(expr(g,sc,Expression::Conditional{guard,consequence:conclusion,source_operator:Some("native-admitted-rule".into()),necessary_only:false},q.clone(),pin)?);}},
   "scoped-quantified-query"=>for row in m["readings"].as_array().into_iter().flatten(){if let Some(id)=quantified(g,sc,row,pin,q.clone())?{contents.push(id);}},
@@ -288,9 +290,33 @@ fn add_owner_definition_proof(s:&Interaction,g:&mut MeaningGraph,root:&str,owner
  for row in proof["conjuncts"].as_array().into_iter().flatten(){let Ok(query)=decode::<Atom>(&row["query"],"exact source definition query conjunct")else{continue;};if !target.contains(&query){continue;}for side in ["positive","negative"]{let requested=if side=="positive"{query.clone()}else{query.opposite()};for witness in row[side].as_array().into_iter().flatten(){let Ok(atom)=decode::<Atom>(&witness["atom"],"actual independent definition constituent")else{continue;};let mut bindings=Bindings::new();if atom.validate(true).is_err()||!semantic::unify_atom(&requested,&atom,&mut bindings)?||semantic::substitute_atom(&requested,&bindings)?!=atom{continue;}let claim=g.add_atom(&native,&atom,owner,Qualification::ProofBacked)?;if g.attach_live_proof(&claim,witness,&s.knowledge,s.time)?{g.link(&mapping,&claim,if side=="positive"{ContextLinkKind::SupportingEvidence}else{ContextLinkKind::ContraryEvidence},source_pins.clone())?;}}}}
  Ok(())
 }
+/// Native comparison cell proofs stay independently scoped to the
+/// requested entity and original relation-role dimension. No absence is
+/// transformed into a difference, and no new world claim is asserted.
+fn add_actual_comparison_proof(s:&Interaction,g:&mut MeaningGraph,root:&str,owner:&str)->Result<(),String>{
+ let Some(cells)=s.answers["actualComparisonCells"].as_array()else{return Ok(());};let Some(families)=s.answers["actualComparisonSourceRoleDimensions"].as_array()else{return Ok(());};let Some(entities)=s.answers["actualComparedEntities"].as_array()else{return Ok(());};
+ if s.meaning["actualOriginalContextOperation"]["operation"]!="compare"||s.meaning["actualIndirectContrastRoleContexts"]!=json!(entities){return Ok(());}
+ let binder=digest("control.meaning.source-context-comparison",&json!([s.source,s.time]))?;
+ let native=scope(s,ScopeMode::NativeContext,&s.source,&binder,&s.language,s.time)?;let attributed=scope(s,ScopeMode::SourceAttributed,&s.source,&binder,&s.language,s.time)?;
+ let mut dimension_pins=BTreeMap::<usize,BTreeSet<String>>::new();
+ for (i,family) in families.iter().enumerate(){let mut pins=BTreeSet::from([owner.into()]);let mut valid=true;for witness in family["sourceWitnesses"].as_array().into_iter().flatten(){let Some(source)=witness["actualOriginalSource"].as_str()else{valid=false;break;};
+  let Some(group)=dialogue::comparison_context_source_group(s,source,&witness["actualOriginalSourceSpan"],&witness["actualOriginalProposition"])else{valid=false;break;};
+  let span=decode::<[u64;2]>(&group["actualOriginalSourceSpan"],"context comparison original source span").ok();let receipt=digest("control.meaning.context-comparison-proposition-source",&group)?;
+  let pin=SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:None,sha256_kind:None,scope_digest:Some(receipt.clone()),original_byte_span:span,original_time_interval_us:None,model_revision:None,receipt_digest:Some(receipt)};
+  pins.insert(g.add_source(pin)?);
+ }if valid{dimension_pins.insert(i,pins);}}
+ for cell in cells{let Some((i,j,k))=cell["dimension"].as_u64().zip(cell["tuple"].as_u64()).zip(cell["entity"].as_u64()).map(|((i,j),k)|(i as usize,j as usize,k as usize))else{continue;};
+  let (Some(family),Some(entity),Some(pins))=(families.get(i),entities.get(k),dimension_pins.get(&i))else{continue;};
+  let Ok(mut args)=decode::<Vec<Value>>(&family["tuples"][j],"actual scoped comparison tuple")else{continue;};let Some(slot)=family["role"].as_u64().map(|n|n as usize).filter(|n|*n<=args.len())else{continue;};let Some(predicate)=family["predicate"].as_str()else{continue;};args.insert(slot,entity["actualCanonicalSourceEntity"].clone());let expected=Atom{predicate:predicate.into(),arguments:args,negative:false};
+  if cell["actualComparedAtom"]!=json!(expected)||expected.validate(true).is_err(){continue;}let proof=&cell["actualCurrentProof"];if proof["closureComplete"]!=true||proof["query"]!=json!(expected)||proof["status"]!=cell["actualCurrentStatus"]{continue;}
+  let projection=g.add_atom(&attributed,&expected,owner,Qualification::SourceAttributed)?;g.require_source_dependencies(&projection,pins)?;g.link(root,&projection,ContextLinkKind::SourceDependency,pins.clone())?;
+  for side in ["positive","negative"]{let requested=if side=="positive"{expected.clone()}else{expected.opposite()};for witness in proof[side].as_array().into_iter().flatten(){if witness["atom"]!=json!(requested){continue;}let actual=g.add_atom(&native,&requested,owner,Qualification::ProofBacked)?;if g.attach_live_proof(&actual,witness,&s.knowledge,s.time)?{g.link(&projection,&actual,if side=="positive"{ContextLinkKind::SupportingEvidence}else{ContextLinkKind::ContraryEvidence},pins.clone())?;}}}
+ }
+ Ok(())
+}
 fn add_actual_proofs(s:&Interaction,g:&mut MeaningGraph,roots:&[String],pin:&str)->Result<(),String>{
  if s.answers["reviewedSourceQuery"].is_object(){return Ok(());}
- if let [root]=roots{if add_factorized_answers(s,g,root,pin)?{return Ok(());}}
+ if let [root]=roots{if s.answers["actualComparisonCells"].is_array(){add_actual_comparison_proof(s,g,root,pin)?;return Ok(());}if add_factorized_answers(s,g,root,pin)?{return Ok(());}}
  if s.answers["closureComplete"]!=true{return Ok(());}
  let query=roots.first().filter(|_|roots.len()==1);let Some(query)=query else{return Ok(());};
  if s.answers["sourceOwnerDefinedRelationQuery"].is_object(){add_owner_definition_proof(s,g,query,pin)?;}

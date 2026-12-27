@@ -16,7 +16,14 @@ pub(super) fn tree(shape:&Value,path:&str,current:&[Port],depth:u8)->R<Option<Va
   choices.push(json!({"kind":"linked-only","literalRoleScore":0}));
  }else{
   for port in current.iter().filter(|p|native_skill::compatible(&p.shape,shape)){
-   choices.push(json!({"kind":"binding","path":port.path,"literalRoleScore":exact_rank(path,&port.path)}));
+   let mut choice=json!({"kind":"binding","path":port.path,"literalRoleScore":exact_rank(path,&port.path)});
+   if port.shape["optional"]==true{
+    // Stage root absence has link-dependent native semantics. Only bind
+    // observed optional record fields through exact conditional insertion.
+    if shape["optional"]!=true||path.matches('/').count()<2{continue;}
+    choice["actualCurrentRoleMayBeAbsent"]=json!(true);
+   }
+   choices.push(choice);
   }
   let records=if shape["kind"]=="record"{vec![(Value::Null,shape)]}else if shape["kind"]=="union"{shape["variants"].as_array().into_iter().flatten().enumerate().filter(|(_,r)|r["kind"]=="record").map(|(i,r)|(json!(i),r)).collect::<Vec<_>>()}else{vec![]};
   for (variant,record) in records{
@@ -42,19 +49,19 @@ pub(super) fn upper(node:&Value)->u64{node["choices"].as_array().into_iter().fla
 /// Reconstruct exactly the selected prefix on each renewal. A tree node's
 /// children enter the pending frontier only when assembly was selected.
 fn prefix<'a>(roots:&'a[Value],choices:&[usize])->R<(Vec<&'a Value>,Value)>{
- let mut pending=roots.iter().rev().collect::<Vec<_>>();let mut bindings=BTreeMap::new();let mut assembled=BTreeMap::new();let mut omitted=BTreeSet::new();let mut score=0u64;
+ let mut pending=roots.iter().rev().collect::<Vec<_>>();let mut bindings=BTreeMap::new();let mut assembled=BTreeMap::new();let mut omitted=BTreeSet::new();let mut optional=BTreeSet::new();let mut score=0u64;
  for &at in choices{
   let node=pending.pop().ok_or("E_INTEGRITY: structural role prefix exceeded exact original obligations")?;
   let path=st(node,"path")?;let alt=node["choices"].as_array().and_then(|a|a.get(at)).ok_or("E_INTEGRITY: exact original structural role choice index")?;
   match st(alt,"kind")?{
-   "binding"=>{if bindings.insert(path.to_owned(),st(alt,"path")?.to_owned()).is_some(){return Err("E_INTEGRITY: original native role duplicated".into());}score=score.saturating_add(alt["literalRoleScore"].as_u64().unwrap_or(0));},
+   "binding"=>{if bindings.insert(path.to_owned(),st(alt,"path")?.to_owned()).is_some(){return Err("E_INTEGRITY: original native role duplicated".into());}score=score.saturating_add(alt["literalRoleScore"].as_u64().unwrap_or(0));if alt["actualCurrentRoleMayBeAbsent"]==true{optional.insert(path.to_owned());}},
    "assemble"=>{assembled.insert(path.to_owned(),alt["originalRecordVariant"].clone());pending.extend(alt["children"].as_array().ok_or("E_INTEGRITY: original record child role obligations")?.iter().rev());},
    "omit"=>{omitted.insert(path.to_owned());},
    "linked-only"=>{},
    _=>return Err("E_INTEGRITY: unknown original graph structural role mode".into())
   }
  }
- Ok((pending,json!({"bindings":bindings,"assembled":assembled,"omitted":omitted,"literalRoleScore":score,"actualRoleDecompositionDecisions":choices})))
+ let mut assignment=json!({"bindings":bindings,"assembled":assembled,"omitted":omitted,"literalRoleScore":score,"actualRoleDecompositionDecisions":choices});if !optional.is_empty(){assignment["actualOptionalCurrentRoleBindings"]=json!(optional);}Ok((pending,assignment))
 }
 fn indices(value:&Value)->R<Vec<usize>>{value.as_array().ok_or("E_INTEGRITY: original structural role frontier")?.iter().map(|v|v.as_u64().and_then(|n|usize::try_from(n).ok()).ok_or_else(||"E_INTEGRITY: exact structural role choice index".to_owned())).collect()}
 pub(super) fn next(roots:&[Value],cursor:&mut Value,work:&mut u64)->R<Option<Value>>{
