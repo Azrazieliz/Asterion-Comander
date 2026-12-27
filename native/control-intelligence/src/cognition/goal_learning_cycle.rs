@@ -72,12 +72,14 @@ fn scoped(q:&Value,selected:&BTreeSet<String>)->Value{
     "originalExplanatoryDocuments":rows("originalExplanatoryDocuments"),"catalog":q["catalog"],"grant":q["grant"],"externalEffectsAuthorized":false})
 }
 fn original_revision(q:&Value)->String{
- sha(&json!({"objective":q["objective"],"studyPartitions":q["studyPartitions"],
+ let mut body=json!({"objective":q["objective"],"studyPartitions":q["studyPartitions"],
   "sourcePins":q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten())
     .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>(),
   "retainedSkills":q["skills"].as_object().into_iter().flatten().map(|(k,r)|json!([k,r["digest"]])).collect::<Vec<_>>(),
   "actualHostRevalidatedDurableExperienceWitnessDigests":q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|&r["witnessDigest"]).collect::<Vec<_>>(),
-  "catalogRevision":q["catalog"]["catalogRevision"],"reviewedOriginalStudyScope":q["reviewedOriginalStudyScope"]}).to_string())
+  "catalogRevision":q["catalog"]["catalogRevision"],"reviewedOriginalStudyScope":q["reviewedOriginalStudyScope"]});
+ if q["actualHostRevalidatedNativeOutcomeStudies"].as_array().is_some_and(|a|!a.is_empty())||q["actualHostNativeCaseCoverageTransportComplete"]==false{body["actualHostRevalidatedNativeOutcomeStudyScopeDigest"]=json!(sha(&q["actualHostRevalidatedNativeOutcomeStudies"].to_string()));body["actualHostNativeCaseCoverageTransportComplete"]=q["actualHostNativeCaseCoverageTransportComplete"].clone();}
+ sha(&body.to_string())
 }
 fn initial(q:&Value)->R<Value>{
  let mut skills=BTreeMap::new();for(k,v)in q["skills"].as_object().into_iter().flatten(){native_skill::validate_capsule(v)?;skills.insert(k.clone(),v.clone());}
@@ -153,6 +155,7 @@ fn acquisition_query(q:&Value,p:&Partitions,v:&Value,gap:&Value)->R<Value>{
  let mut a=scoped(q,&all);a["goalDraft"]=v["goalDraft"].clone();a["skills"]=v["skills"].clone();if !gap.is_null(){a["selectedGap"]=gap.clone();}
  a["fitSourceIds"]=json!(p.fit);a["evaluationSourceIds"]=json!(evaluation);a["operatorSourceIds"]=json!(p.operators);
  a["actualHostRevalidatedDurableExperienceWitnesses"]=q["actualHostRevalidatedDurableExperienceWitnesses"].clone();
+ a["actualHostRevalidatedNativeOutcomeStudies"]=q["actualHostRevalidatedNativeOutcomeStudies"].clone();a["actualHostNativeCaseCoverageTransportComplete"]=q["actualHostNativeCaseCoverageTransportComplete"].clone();
  Ok(a)
 }
 fn exact_mapping(m:&Value)->bool{

@@ -1,0 +1,70 @@
+//! Exact native source outcome witnesses shared by ordinary continual
+//! memory and project/goal acquisition. Immutable original Work case
+//! studies can be reopened on demand; durable indexes need not duplicate
+//! all original case comparison shards.
+use serde_json::{json,Value};
+use std::collections::BTreeSet;
+use super::source_experience_witness as witness;
+fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
+fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
+fn sealed(v:&Value)->bool{v["digest"].as_str()==Some(hash(&v["body"]).as_str())}
+fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s|!s.is_empty()).map(str::to_owned).collect()}
+fn pins(v:&Value)->BTreeSet<String>{strings(v).into_iter().filter(|s|hex(s)).collect()}
+/// Preserve actual exact successful and failed source cases individually.
+/// A capability and an evaluated historical incumbent share a comparable
+/// case only when the complete original input/output/source scope matches.
+fn executable_case_witnesses(out:&mut Vec<Value>,study:&Value,id:&str,family:&Value,roots:&BTreeSet<String>,fit:&BTreeSet<String>,held:&BTreeSet<String>,original_roots:&BTreeSet<String>,outcome_digest:&Value,incumbent:&Value,admission:&str){
+ if !sealed(study)||fit.is_empty()||held.is_empty()||!fit.is_disjoint(held){return;}let b=&study["body"];
+ if b["schema"]!="asterion.control.actual-independent-executable-case-study/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||!b["actualFullOutcomePassed"].is_boolean(){return;}
+ let Some(rows)=b["actualIndependentExecutableCaseComparisons"].as_array().filter(|a|a.len()as u64==b["actualIndependentCaseCount"].as_u64().unwrap_or(u64::MAX))else{return;};
+ let content=fit.union(held).cloned().collect::<BTreeSet<_>>();
+ if incumbent.is_object(){
+  let e=json!({"nativeOutcomeDigest":outcome_digest,"actualComparisonDigest":hash(&json!([study["digest"],id,"original-executable-case-study-index"])),"actualOriginalExecutableCaseStudyDigest":study["digest"],"actualNativeAssessmentDigest":b["actualNativeAssessmentDigest"],"actualFrozenAssessmentEvidenceDigest":b["actualOriginalFrozenAssessmentEvidenceDigest"],"actualEvaluatedProgramDigest":b["actualEvaluatedProgramDigest"],"actualOriginalComparedIncumbent":incumbent,"actualOriginalIndependentExecutableCaseCount":b["actualIndependentCaseCount"],"actualOriginalCompleteIndependentExecutableCaseComparisonCount":b["actualCompleteOutputComparisonCount"],"actualOriginalIndependentExecutableCaseStudyIndex":true,"originalOutcomeSourceDependencies":original_roots,"constructionContentPins":fit,"independentHeldContentPins":held,"actualCaseComparisonOnlyNotWholeProgramQualification":true,"originalAdmission":admission});
+  if let Some(row)=witness(family,id,family,roots,&content,&e,"independently-compared-native-executable-study-index",true,"native-executable-outcome"){out.push(row);}
+ }
+
+ let mut chunk=Vec::<Value>::new();let mut size=0usize;
+ let mut flush=|rows:&mut Vec<Value>|{if rows.is_empty(){return;}let observations=std::mem::take(rows);let has_failure=observations.iter().any(|r|r["actualCompleteOutcomeMatched"]==false);
+  let e=json!({"nativeOutcomeDigest":outcome_digest,"actualComparisonDigest":hash(&json!([study["digest"],id,observations])),"actualOriginalExecutableCaseStudyDigest":study["digest"],"actualNativeAssessmentDigest":b["actualNativeAssessmentDigest"],"actualFrozenAssessmentEvidenceDigest":b["actualOriginalFrozenAssessmentEvidenceDigest"],"actualEvaluatedProgramDigest":b["actualEvaluatedProgramDigest"],"actualCompactIndependentExecutableCaseComparisons":observations,"actualOriginalIndependentExecutableCaseCount":b["actualIndependentCaseCount"],"actualOriginalCompleteIndependentExecutableCaseComparisonCount":b["actualCompleteOutputComparisonCount"],"actualOriginalComparedIncumbent":incumbent,"originalOutcomeSourceDependencies":original_roots,"constructionContentPins":fit,"independentHeldContentPins":held,"actualCaseComparisonOnlyNotWholeProgramQualification":true,"originalAdmission":admission});
+  if let Some(row)=witness(family,id,family,roots,&content,&e,if has_failure{"independently-observed-native-executable-case-counterexample"}else{"independently-observed-native-executable-case-comparison"},true,"native-executable-outcome"){out.push(row);}
+ };
+ for r in rows{let n=r.to_string().len();if size+n>4000&&!chunk.is_empty(){flush(&mut chunk);size=0;}chunk.push(r.clone());size+=n;}flush(&mut chunk);
+}
+pub(in crate::cognition) fn outcome_witnesses(r:&Value,qualification:&str,work_lease:Option<&str>)->Vec<Value>{
+ let mut out=Vec::new();
+ if !sealed(r){return out;}let b=&r["body"];if b["schema"]!="asterion.control.unified-native-experience-outcome/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||b["actualEvaluationEstablished"]!=true{return out;}
+ let Some(id)=b["mechanismArtifactDigest"].as_str().filter(|s|hex(s))else{return out;};let fit=pins(&b["originalConstructionSourcePins"]);let held=pins(&b["originalIndependentSourcePins"]);if fit.is_empty()||held.is_empty()||!fit.is_disjoint(&held){return out;}
+ let(actual_pass,actual_fail)=(b["independentActualBehaviorPassed"]==true,b["independentActualBehaviorFailed"]==true);if actual_pass==actual_fail{return out;}
+ let mut compact_competition=b["exactNativeIncumbentComparison"].clone();if compact_competition.is_object(){if let Some(rows)=compact_competition["actualSameFreshSourceCompetitorComparisons"].as_array_mut(){for row in rows{if let Some(obj)=row.as_object_mut(){if let Some(study)=obj.remove("actualIndependentExecutableCaseStudy"){obj.insert("actualIndependentExecutableCaseStudyDigest".into(),study["digest"].clone());}}}}}
+ let family=json!({"kind":"native-executable-competence","inputRoles":b["anonymousInputRoles"],"outputRole":b["anonymousOutputRole"]});let original_roots=strings(&b["sourceDependencies"]);let roots=work_lease.map(|root|BTreeSet::from([root.to_owned()])).unwrap_or_else(||original_roots.clone());let evidence=json!({"originalOutcomeSourceDependencies":original_roots,"nativeOutcomeDigest":r["digest"],"actualAssessmentDigest":b["actualNativeAssessmentDigest"],"actualFrozenAssessmentEvidenceDigest":b["actualFrozenAssessmentEvidenceDigest"],"constructionContentPins":fit,"independentHeldContentPins":held,"actualIndependentIncumbentCompetitionDigest":b["actualIndependentIncumbentCompetitionDigest"],"actualIndependentExecutableCaseStudyDigest":b["actualIndependentExecutableCaseStudy"]["digest"],"actualOriginalIndependentExecutableCaseCount":b["actualIndependentExecutableCaseStudy"]["body"]["actualIndependentCaseCount"],"actualOriginalCompleteIndependentExecutableCaseComparisonCount":b["actualIndependentExecutableCaseStudy"]["body"]["actualCompleteOutputComparisonCount"],"actualExactExecutableCaseCoverageEstablished":sealed(&b["actualIndependentExecutableCaseStudy"])&&b["actualIndependentExecutableCaseStudy"]["body"]["actualIndependentCaseCount"]==b["actualIndependentExecutableCaseStudy"]["body"]["actualCompleteOutputComparisonCount"],"exactNativeIncumbentComparison":compact_competition,"recoverablePredecessorArtifactDigest":b["recoverablePredecessorArtifactDigest"],"originalAdmission":qualification});
+ let all=fit.union(&held).cloned().collect();if let Some(row)=witness(&family,id,&family,&roots,&all,&evidence,if actual_pass{"independent-native-success"}else{"independent-native-counterexample"},true,"native-executable-outcome"){out.push(row);}
+ let study=&b["actualIndependentExecutableCaseStudy"];if study["body"]["actualNativeAssessmentDigest"]==b["actualNativeAssessmentDigest"]&&study["body"]["actualOriginalFrozenAssessmentEvidenceDigest"]==b["actualFrozenAssessmentEvidenceDigest"]&&study["body"]["actualEvaluatedProgramDigest"]==b["nativeProgramDigest"]{executable_case_witnesses(&mut out,study,id,&family,&roots,&fit,&held,&original_roots,&r["digest"],&Value::Null,qualification);}
+ for comparison in b["exactNativeIncumbentComparison"]["actualSameFreshSourceCompetitorComparisons"].as_array().into_iter().flatten(){
+  if comparison["actualOriginalFitAllMatched"]!=true{continue;}let study=&comparison["actualIndependentExecutableCaseStudy"];if study["body"]["actualNativeAssessmentDigest"]!=comparison["actualIndependentResultDigest"]||study["body"]["actualOriginalFrozenAssessmentEvidenceDigest"]!=comparison["actualIndependentEvidenceDigest"]||study["body"]["actualEvaluatedProgramDigest"]!=comparison["actualComparedProgramDigest"]{continue;}
+  let exact= comparison["exactSameExternalRoleContract"]==true;let artifact=if exact{comparison["retainedCapsuleDigest"].as_str()}else{comparison["actualComparedProgramDigest"].as_str()};
+  let Some(artifact)=artifact.filter(|x|hex(x))else{continue;};let old_fit=pins(&comparison["actualIncumbentComparisonConstructionContentPins"]);
+  let origin=json!({"actualRetainedCapsuleDigest":comparison["retainedCapsuleDigest"],"actualExactSameExternalRoleContract":exact,"actualComparedProgramDigest":comparison["actualComparedProgramDigest"],"actualIndependentlyObservedSameFreshCaseOutcome":comparison["actualIndependentResultDigest"]});
+  executable_case_witnesses(&mut out,study,artifact,&family,&roots,&old_fit,&held,&original_roots,&r["digest"],&origin,qualification);
+ }
+ out
+}
+/// The host reopens an exact immutable Work result from an admitted durable
+/// primary/index witness. Derive compact case witnesses on demand, only for
+/// the selected currently live executable artifact(s). No sibling outcome,
+/// raw input, old expected value or source action authority is introduced.
+pub(in crate::cognition) fn reopened_outcome_witnesses(q:&Value)->Vec<Value>{
+ let live=q["skills"].as_object().into_iter().flatten().filter_map(|(_,cap)|cap["digest"].as_str()).collect::<BTreeSet<_>>();
+ let admitted=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|{
+  if w["kind"]!="native-executable-outcome"||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{return false;}
+  let mut b=(**w).clone();b.as_object_mut().and_then(|o|o.remove("witnessDigest")).is_some_and(|pin|pin==hash(&b))&&live.contains(w["artifactIdentity"].as_str().unwrap_or(""))
+ }).collect::<Vec<_>>();
+ let mut out=Vec::new();let mut seen=BTreeSet::new();
+ for selected in q["actualHostRevalidatedNativeOutcomeStudies"].as_array().into_iter().flatten(){
+  let Some(task)=selected["taskId"].as_str().filter(|s|!s.is_empty())else{continue;};let Some(result)=selected["resultDigest"].as_str().filter(|s|hex(s))else{continue;};let expected=format!("reviewed-work:{}",hash(&json!({"id":task,"digest":result})));
+  if selected["schema"]!="asterion.control.host-reopened-original-native-outcome-study/1"||selected["sourceRoot"]!=expected||selected["hostSelectedOriginalSourcesRevalidated"]!=true||selected["externalEffectsAuthorized"]!=false{continue;}
+  let outcome=&selected["nativeOutcome"];let artifacts=strings(&selected["selectedArtifactIdentities"]);
+  let exact=admitted.iter().filter(|w|w["originalEvidenceReceipt"]["nativeOutcomeDigest"]==outcome["digest"]&&strings(&w["sourceDependencies"])==BTreeSet::from([expected.clone()])).filter_map(|w|w["artifactIdentity"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+  if artifacts.is_empty()||!artifacts.is_subset(&exact){continue;}
+  for row in outcome_witnesses(outcome,"host-current-reviewed-original-work-assessment",Some(&expected)){if row["artifactIdentity"].as_str().is_some_and(|id|artifacts.contains(id))&&row["experienceId"].as_str().is_some_and(|id|seen.insert(id.to_owned())){out.push(row);}}
+ }out
+}

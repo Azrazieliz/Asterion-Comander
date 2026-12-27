@@ -584,7 +584,7 @@ public final class ControlCognitionRuntime {
         // Revalidate exact original source/pointer identities; this only
         // reopens the existing receipt and never executes its old study.
         JSONObject current=ControlGoalWorkflowSynthesis.reviewedContinualExperienceAttachment(app,tasks,cognition,nativeCognition,original.lease(),this::cognitiveQuantum);
-        JSONObject principle=null,documentResearch=null;
+        JSONObject principle=null,documentResearch=null;java.util.LinkedHashMap<String,JSONObject> selectedNativeOutcomes=new java.util.LinkedHashMap<>();JSONArray selectedNativeOutcomeArtifacts=new JSONArray();java.util.HashSet<String> selectedNativeArtifactKeys=new java.util.HashSet<>();
         for(int i=0;i<witnesses.length();i++){JSONObject w=witnesses.getJSONObject(i),e=w.getJSONObject("originalEvidenceReceipt");
             if("native-qualified-observed-principle".equals(w.opt("kind"))){
                 if(principle==null)principle=ControlGoalLearningCycleWork.reviewedPrincipleAttachment(app,tasks,cognition,nativeCognition,original.lease(),this::cognitiveQuantum);
@@ -612,16 +612,16 @@ public final class ControlCognitionRuntime {
                 // Reopen the exact completed Work outcome which produced
                 // this concrete executable assessment or compact current
                 // case witness. Competing incumbents are not new skills.
-                JSONArray outcomes=current==null?null:current.optJSONArray("actualNativeIndependentOutcomes");boolean exact=false;
+                JSONArray outcomes=current==null?null:current.optJSONArray("actualNativeIndependentOutcomes");boolean exact=false;JSONObject selectedOutcome=null;
                 if(outcomes!=null)for(int j=0;j<outcomes.length();j++){JSONObject outcome=outcomes.getJSONObject(j),b=outcome.optJSONObject("body");
                     if(b==null||!outcome.optString("digest").equals(e.opt("nativeOutcomeDigest")))continue;
-                    JSONArray compact=e.optJSONArray("actualCompactIndependentExecutableCaseComparisons");
-                    if(compact==null){boolean passed="independent-native-success".equals(w.opt("epistemicState")),failed="independent-native-counterexample".equals(w.opt("epistemicState"));
+                    JSONArray compact=e.optJSONArray("actualCompactIndependentExecutableCaseComparisons");JSONObject origin=e.optJSONObject("actualOriginalComparedIncumbent");
+                    if(compact==null&&origin==null){boolean passed="independent-native-success".equals(w.opt("epistemicState")),failed="independent-native-counterexample".equals(w.opt("epistemicState"));
                         if(w.optString("artifactIdentity").equals(b.opt("mechanismArtifactDigest"))&&e.optString("actualAssessmentDigest").equals(b.opt("actualNativeAssessmentDigest"))&&e.optString("actualFrozenAssessmentEvidenceDigest").equals(b.opt("actualFrozenAssessmentEvidenceDigest"))&&
-                           (passed&&Boolean.TRUE.equals(b.opt("independentActualBehaviorPassed"))||failed&&Boolean.TRUE.equals(b.opt("independentActualBehaviorFailed"))))exact=true;
+                           (passed&&Boolean.TRUE.equals(b.opt("independentActualBehaviorPassed"))||failed&&Boolean.TRUE.equals(b.opt("independentActualBehaviorFailed")))){exact=true;selectedOutcome=outcome;}
                         continue;
                     }
-                    JSONObject origin=e.optJSONObject("actualOriginalComparedIncumbent"),study=null;JSONArray fit=null,held=b.optJSONArray("originalIndependentSourcePins");
+                    JSONObject study=null;JSONArray fit=null,held=b.optJSONArray("originalIndependentSourcePins");
                     if(origin==null){if(!w.optString("artifactIdentity").equals(b.opt("mechanismArtifactDigest")))continue;study=b.optJSONObject("actualIndependentExecutableCaseStudy");fit=b.optJSONArray("originalConstructionSourcePins");}
                     else{JSONObject competition=b.optJSONObject("exactNativeIncumbentComparison");JSONArray comparisons=competition==null?null:competition.optJSONArray("actualSameFreshSourceCompetitorComparisons");
                         if(comparisons!=null)for(int k=0;k<comparisons.length();k++){JSONObject row=comparisons.getJSONObject(k);boolean sameContract=row.optBoolean("exactSameExternalRoleContract");
@@ -631,11 +631,15 @@ public final class ControlCognitionRuntime {
                     if(study==null||fit==null||held==null||!study.optString("digest").equals(e.opt("actualOriginalExecutableCaseStudyDigest")))continue;
                     if(!exactDocumentStrings(fit).equals(exactDocumentStrings(e.optJSONArray("constructionContentPins")))||!exactDocumentStrings(held).equals(exactDocumentStrings(e.optJSONArray("independentHeldContentPins"))))continue;
                     JSONObject body=study.getJSONObject("body");if(!body.optString("actualNativeAssessmentDigest").equals(e.opt("actualNativeAssessmentDigest"))||!body.optString("actualOriginalFrozenAssessmentEvidenceDigest").equals(e.opt("actualFrozenAssessmentEvidenceDigest"))||!body.optString("actualEvaluatedProgramDigest").equals(e.opt("actualEvaluatedProgramDigest")))continue;
-                    JSONArray actual=body.getJSONArray("actualIndependentExecutableCaseComparisons");if(compact.length()==0)continue;java.util.HashSet<String> pins=new java.util.HashSet<>();
+                    JSONArray actual=body.getJSONArray("actualIndependentExecutableCaseComparisons");
+                    if(compact==null){if(!"independently-compared-native-executable-study-index".equals(w.opt("epistemicState"))||!Boolean.TRUE.equals(e.opt("actualOriginalIndependentExecutableCaseStudyIndex"))||e.optLong("actualOriginalIndependentExecutableCaseCount",-1)!=body.optLong("actualIndependentCaseCount",-2))continue;exact=true;selectedOutcome=outcome;continue;}
+                    if(compact.length()==0)continue;java.util.HashSet<String> pins=new java.util.HashSet<>();
                     for(int k=0;k<actual.length();k++)pins.add(ControlCognitiveTasks.requestSha256(actual.getJSONObject(k)));
-                    boolean all=true;for(int k=0;k<compact.length();k++)if(!pins.contains(ControlCognitiveTasks.requestSha256(compact.getJSONObject(k)))){all=false;break;}if(all)exact=true;
+                    boolean all=true;for(int k=0;k<compact.length();k++)if(!pins.contains(ControlCognitiveTasks.requestSha256(compact.getJSONObject(k)))){all=false;break;}if(all){exact=true;selectedOutcome=outcome;}
                 }
-                if(!exact)throw new SecurityException("retained_exact_native_executable_assessment_changed");
+                if(!exact||selectedOutcome==null)throw new SecurityException("retained_exact_native_executable_assessment_changed");
+                String outcomeDigest=selectedOutcome.getString("digest"),artifact=w.getString("artifactIdentity");selectedNativeOutcomes.put(outcomeDigest,selectedOutcome);
+                if(selectedNativeArtifactKeys.add(outcomeDigest+":"+artifact))selectedNativeOutcomeArtifacts.put(new JSONObject().put("outcomeDigest",outcomeDigest).put("artifactIdentity",artifact));
             }else if("native-inductive-rule-outcome".equals(w.opt("kind"))){
                 if(current==null)throw new SecurityException("retained_relational_original_qualification_revoked");
                 JSONArray studies=current.optJSONArray("actualIndependentRelationalMechanismStudies");boolean exact=false;
@@ -680,7 +684,7 @@ public final class ControlCognitionRuntime {
         }
         JSONObject row=new JSONObject(original.evidence().toString()),attachment=new JSONObject().put("schema","asterion.control.reviewed-work-continual-experience-attachment/1")
             .put("taskId",original.lease().id()).put("resultDigest",original.lease().digest()).put("sourceRoot",row.getString("sourceRoot"))
-            .put("actualNativeIndependentOutcomes",new JSONArray()).put("actualIndependentRelationalMechanismStudies",new JSONArray()).put("actualRetainedQualifiedExperienceWitnesses",witnesses)
+            .put("actualNativeIndependentOutcomes",new JSONArray(selectedNativeOutcomes.values())).put("actualRetainedNativeOutcomeArtifactSelection",selectedNativeOutcomeArtifacts).put("actualIndependentRelationalMechanismStudies",new JSONArray()).put("actualRetainedQualifiedExperienceWitnesses",witnesses)
             .put("hostSelectedOriginalSourcesRevalidated",true).put("historicalValuesAreNotInvocationDefaults",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
         String text=attachment.toString();row.put("text",text).put("sourceSha256",sha256(text)).put("facts",new JSONArray());
         return new ControlWorkEvidence.Admission(original.lease(),row);

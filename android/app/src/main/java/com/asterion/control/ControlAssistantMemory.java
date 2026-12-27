@@ -660,6 +660,24 @@ final class ControlAssistantMemory {
             !w.optString("experienceId").matches("[a-f0-9]{64}")||!w.optString("witnessDigest").matches("[a-f0-9]{64}"))return false;
         return java.util.Set.of("native-executable-outcome","native-inductive-rule-outcome","native-qualified-observed-principle","native-qualified-document-explanation","native-attributed-explanation-mechanism","native-acquired-relational-concept-bridge").contains(w.optString("kind"));
     }
+    private static boolean executableCaseShard(JSONObject w){
+        JSONObject e=w==null?null:w.optJSONObject("originalEvidenceReceipt");return w!=null&&"native-executable-outcome".equals(w.opt("kind"))&&e!=null&&e.optJSONArray("actualCompactIndependentExecutableCaseComparisons")!=null;
+    }
+    private static boolean executableOutcomeIndex(JSONObject w){
+        if(w==null||!"native-executable-outcome".equals(w.opt("kind"))||executableCaseShard(w))return false;
+        return java.util.Set.of("independent-native-success","independent-native-counterexample","independently-compared-native-executable-study-index").contains(w.optString("epistemicState"));
+    }
+    /** One immutable Work study remains reopenable by exact selected
+     * source scope even when its redundant compact case shards are not
+     * all held in the durable conversational transport. */
+    private static String executableStudyKey(JSONObject w){
+        if(w==null||!"native-executable-outcome".equals(w.opt("kind")))return null;
+        JSONObject e=w.optJSONObject("originalEvidenceReceipt");JSONArray roots=w.optJSONArray("sourceDependencies");
+        if(e==null||roots==null||roots.length()!=1||!e.optString("nativeOutcomeDigest").matches("[a-f0-9]{64}"))return null;
+        String study=e.optString("actualOriginalExecutableCaseStudyDigest",e.optString("actualIndependentExecutableCaseStudyDigest",""));
+        if(!study.matches("[a-f0-9]{64}"))return null;
+        return roots.optString(0)+":"+w.optString("artifactIdentity")+":"+e.optString("nativeOutcomeDigest")+":"+study;
+    }
     private static void clearContinualExperience(SQLiteDatabase db,String id){
         db.delete("continual_experience_dependency","id=?",new String[]{id});db.delete("continual_experience","id=?",new String[]{id});
     }
@@ -670,8 +688,10 @@ final class ControlAssistantMemory {
         JSONObject context=body.getJSONObject("context"),discourse=context.optJSONObject("discourse"),memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience"),mb=memory==null?null:memory.optJSONObject("body");
         if(mb==null||!"asterion.control.source-unified-continual-experience/1".equals(mb.opt("schema"))||!Boolean.FALSE.equals(mb.opt("externalEffectsAuthorized")))return;
         JSONArray witnesses=mb.optJSONArray("witnesses"),work=body.getJSONObject("pins").getJSONArray("work");
-        for(int i=0;witnesses!=null&&i<witnesses.length();i++){
-            JSONObject row=witnesses.optJSONObject(i);if(!qualifiedWitness(row))continue;
+        java.util.ArrayList<JSONObject> ordered=new java.util.ArrayList<>();for(int i=0;witnesses!=null&&i<witnesses.length();i++){JSONObject w=witnesses.optJSONObject(i);if(qualifiedWitness(w))ordered.add(w);}
+        ordered.sort(java.util.Comparator.comparingInt(w->executableOutcomeIndex(w)?0:executableCaseShard(w)?2:1));java.util.HashSet<String> savedExecutableIndexes=new java.util.HashSet<>();
+        for(JSONObject row:ordered){
+            String caseKey=executableStudyKey(row);if(caseKey!=null&&executableCaseShard(row)&&savedExecutableIndexes.contains(caseKey))continue;
             JSONArray roots=row.optJSONArray("sourceDependencies");if(roots==null||roots.length()!=1)continue;String root=roots.getString(0);if(!root.startsWith("reviewed-work:"))continue;
             JSONObject own=null;for(int j=0;j<work.length();j++){JSONObject p=work.getJSONObject(j);if(root.equals(p.opt("sourceRoot"))&&!p.optBoolean("automatic")){own=p;break;}}
             if(own==null||!owner.project.equals(own.opt("project"))||!owner.id.equals(own.opt("conversation")))continue;
@@ -681,16 +701,27 @@ final class ControlAssistantMemory {
             for(String field:new String[]{"originalSourceDependencies","originalOutcomeSourceDependencies"}){JSONArray originals=evidence.optJSONArray(field);if(originals!=null)for(int j=0;j<originals.length();j++)deps.add(originals.getString(j));}
             boolean revoked=false;java.util.TreeSet<String> hashes=new java.util.TreeSet<>();for(String dep:deps){String hash=continuationDependency(dep);try(Cursor fence=db.rawQuery("SELECT 1 FROM reviewed_continuation_revoked WHERE dependency=?",new String[]{hash})){if(fence.moveToFirst()){revoked=true;break;}}hashes.add(hash);}
             if(revoked){clearContinualExperience(db,id);continue;}
-            try(Cursor existing=db.rawQuery("SELECT 1 FROM continual_experience WHERE id=?",new String[]{id})){if(existing.moveToFirst())continue;}
+            try(Cursor existing=db.rawQuery("SELECT 1 FROM continual_experience WHERE id=?",new String[]{id})){if(existing.moveToFirst()){if(caseKey!=null&&executableOutcomeIndex(row))savedExecutableIndexes.add(caseKey);continue;}}
             JSONObject retained=new JSONObject().put("schema","asterion.control.durable-qualified-experience-witness/1").put("project",owner.project).put("conversation",owner.id).put("witness",row).put("originalWorkPin",own).put("sourceDependencies",new JSONArray(deps));
             if(retained.toString().getBytes(StandardCharsets.UTF_8).length>32*1024)continue;
             ContentValues values=new ContentValues();values.put("id",id);values.put("project",owner.project);values.put("conversation",owner.id);values.put("updated_ms",System.currentTimeMillis());
             sealSource(values,key(),"continual-experience:"+id+":"+owner.project+":"+owner.id,retained.toString());db.insertOrThrow("continual_experience",null,values);
             for(String hash:hashes){ContentValues pin=new ContentValues();pin.put("id",id);pin.put("dependency",hash);db.insertOrThrow("continual_experience_dependency",null,pin);}
+            if(caseKey!=null&&executableOutcomeIndex(row))savedExecutableIndexes.add(caseKey);
         }
-        // Keep bounded selective witness history; the exact original Work
-        // remains available for explicitly reviewed reacquisition.
-        ArrayList<String> overflow=new ArrayList<>();try(Cursor c=db.rawQuery("SELECT id FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id LIMIT -1 OFFSET 256",new String[]{owner.project,owner.id})){while(c.moveToNext())overflow.add(c.getString(0));}
+        // Remove a redundant case shard only after its exact immutable
+        // original Work study index is durably available. This is not
+        // deletion of original observations or a mechanism's evidence.
+        if(!savedExecutableIndexes.isEmpty()){java.util.ArrayList<String> redundant=new java.util.ArrayList<>();
+            try(Cursor c=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=?",new String[]{owner.project,owner.id})){
+                while(c.moveToNext()){JSONObject old=openContinualExperience(c,owner.project,owner.id);if(old==null)continue;JSONObject w=old.getJSONObject("witness");String key=executableStudyKey(w);if(key!=null&&executableCaseShard(w)&&savedExecutableIndexes.contains(key))redundant.add(c.getString(0));}}
+            for(String id:redundant)clearContinualExperience(db,id);
+        }
+        // Preserve one exact index per original executable outcome study;
+        // it is the compact entry to cumulative validated competence, not
+        // ordinary conversational history. Other history keeps its existing
+        // selective bound. Exact original Work and revocation remain checked.
+        ArrayList<String> overflow=new ArrayList<>();int ordinary=0;try(Cursor c=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id",new String[]{owner.project,owner.id})){while(c.moveToNext()){JSONObject stored=openContinualExperience(c,owner.project,owner.id);if(stored!=null&&executableOutcomeIndex(stored.getJSONObject("witness")))continue;if(++ordinary>256)overflow.add(c.getString(0));}}
         for(String id:overflow)clearContinualExperience(db,id);
     }
     private static JSONObject openContinualExperience(Cursor row,String project,String conversation)throws Exception{
@@ -711,6 +742,20 @@ final class ControlAssistantMemory {
         // binding and conditional proof remain separate requirements.
         String text=query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," "),term=role.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").strip();
         return !term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
+    }
+    /** Exact active capability artifacts request their original study
+     * indexes separately from conversational role retrieval. No unrelated
+     * source Work or raw historical invocation value is exposed. */
+    static JSONObject continualExecutableOutcomeIndexes(Context app,String project,String conversation,java.util.Set<String> artifacts,long transportBytes)throws Exception{
+        JSONArray out=new JSONArray();boolean complete=true;if(!ControlAssistantPreferences.reuseHistory(app)||artifacts.isEmpty())return new JSONObject().put("indexes",out).put("complete",true);
+        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id",new String[]{project,conversation})){
+            java.util.LinkedHashMap<String,JSONObject> byStudy=new java.util.LinkedHashMap<>();while(row.moveToNext()){JSONObject v=openContinualExperience(row,project,conversation);if(v==null)continue;JSONObject w=v.getJSONObject("witness");if(!"native-executable-outcome".equals(w.opt("kind"))||!artifacts.contains(w.optString("artifactIdentity")))continue;
+                String key=executableStudyKey(w);if(key==null){JSONObject e=w.getJSONObject("originalEvidenceReceipt");key=w.optString("artifactIdentity")+":"+e.optString("nativeOutcomeDigest")+":"+v.getJSONObject("originalWorkPin").optString("sourceRoot");}
+                JSONObject old=byStudy.get(key);if(old==null||executableOutcomeIndex(w)&&!executableOutcomeIndex(old.getJSONObject("witness")))byStudy.put(key,v);
+            }
+            long used=0;for(JSONObject v:byStudy.values()){long bytes=v.toString().getBytes(StandardCharsets.UTF_8).length;if(used+bytes>transportBytes){complete=false;continue;}out.put(v);used+=bytes;}
+        }finally{helper.close();}}
+        return new JSONObject().put("indexes",out).put("complete",complete);
     }
     static JSONArray continualExperienceCandidates(Context app,String project,String conversation,String query,java.util.Set<String> artifacts)throws Exception{
         JSONArray out=new JSONArray(),structural=new JSONArray(),qualifiedPrograms=new JSONArray(),sourceMechanisms=new JSONArray(),named=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;

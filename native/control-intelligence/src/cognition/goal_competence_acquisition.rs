@@ -706,14 +706,39 @@ fn incumbent_decision(v:&Value)->Value{
   "newIndependentBehavioralOrMeasuredExecutionBenefitEstablished":recommendation=="replace-exact-incumbent-after-owner-review",
   "historicalLabelsUsedToConstructAlternateCandidate":false,"activationAuthorized":false,"externalEffectsAuthorized":false})
 }
-fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value)->Value{
- if v["actualIndependentIncumbentCompetition"].is_null(){return Value::Null;}
- let mut comparisons=v["actualIncumbentComparisons"].as_array().cloned().unwrap_or_default();let Some([current])=cap["body"]["stages"].as_array().map(Vec::as_slice)else{return v["actualIndependentIncumbentCompetition"].clone();};
+fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value])->R<(Value,Value)>{
+ let current_fit=source_rows.iter().filter(|r|r["supportKind"]=="construction"||r["supportKind"]=="source-operator").flat_map(witness_pins).collect::<BTreeSet<_>>();
+ let current_held=source_rows.iter().filter(|r|r["supportKind"]=="independent-assessment").flat_map(witness_pins).collect::<BTreeSet<_>>();
+ let cases=super::experience_kernel::executable_case_identity::assessed_cases(&v["assessment"],&v["evaluation"],source_rows,&v["mapping"],&current_fit)?;
+ if v["actualIndependentIncumbentCompetition"].is_null(){return Ok((Value::Null,cases));}
+ let mut comparisons=v["actualIncumbentComparisons"].as_array().cloned().unwrap_or_default();let Some([current])=cap["body"]["stages"].as_array().map(Vec::as_slice)else{return Ok((v["actualIndependentIncumbentCompetition"].clone(),cases));};
  for row in &mut comparisons{if row["exactSameExternalRoleContract"]!=true{continue;}let prior=q["skills"].as_object().into_iter().flatten().map(|(_,skill)|skill).find(|skill|skill["digest"]==row["retainedCapsuleDigest"]);
   let exact=prior.and_then(|skill|skill["body"]["stages"].as_array()).and_then(|stages|if stages.len()==1{Some(&stages[0])}else{None}).is_some_and(|stage|stage["inputShape"]==current["inputShape"]&&stage["outputShape"]==current["outputShape"]);
   if !exact{row["exactSameExternalRoleContract"]=json!(false);row["comparableDirectNativeProgram"]=json!(false);row["actualPortableObservedTypeContractDiffers"]=json!(true);}
  }
- let basis=json!({"actualIncumbentComparisons":comparisons,"frozenIncumbentCompetition":v["frozenIncumbentCompetition"],"assessment":v["assessment"]});let mut decision=incumbent_decision(&basis);decision["actualPortableObservedRoleComparisonRevalidated"]=json!(true);decision
+ let basis=json!({"actualIncumbentComparisons":comparisons,"frozenIncumbentCompetition":v["frozenIncumbentCompetition"],"assessment":v["assessment"]});let mut decision=incumbent_decision(&basis);decision["actualPortableObservedRoleComparisonRevalidated"]=json!(true);
+ if decision["recommendedRetention"]=="replace-exact-incumbent-after-owner-review"{
+  let old=decision["exactImprovedIncumbentCapsuleDigest"].clone();let prior=q["skills"].as_object().into_iter().flatten().map(|(_,skill)|skill).find(|skill|skill["digest"]==old);
+  let required_pairs=prior.and_then(|skill|skill["body"]["stages"].as_array()).into_iter().flatten().flat_map(|stage|stage["actualIndependentObservedInterfaceExpansion"]["body"]["actualIndependentRowWitnesses"].as_array().into_iter().flatten()).filter_map(|row|Some((row["actualIndependentInputDigest"].as_str()?.to_owned(),row["actualIndependentOutputDigest"].as_str()?.to_owned()))).collect::<BTreeSet<_>>();
+  let historical=super::experience_kernel::executable_experience::reopened_outcome_witnesses(q);
+  let mut previous_cases=BTreeSet::<String>::new();let mut represented_pairs=BTreeSet::<(String,String)>::new();let mut prior_sources=BTreeSet::<String>::new();
+  for w in historical.iter().filter(|w|w["artifactIdentity"]==old){
+   let e=&w["originalEvidenceReceipt"];let fit=e["constructionContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let held=e["independentHeldContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+   for row in e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten(){if let Some((pin,sources,true))=super::experience_kernel::executable_case_identity::verified_pin(row,&fit,&held){previous_cases.insert(pin);prior_sources.extend(sources);if let(Some(a),Some(b))=(row["actualOriginalPortableStageInputWitnessDigest"].as_str(),row["actualOriginalPortableStageExpectedOutputWitnessDigest"].as_str()){represented_pairs.insert((a.to_owned(),b.to_owned()));}}}
+  }
+  let current_success=cases["body"]["actualIndependentExecutableCaseComparisons"].as_array().into_iter().flatten().filter_map(|row|{let(pin,_,passed)=super::experience_kernel::executable_case_identity::verified_pin(row,&current_fit,&current_held)?;passed.then_some(pin)}).collect::<BTreeSet<_>>();
+  let missing=previous_cases.difference(&current_success).cloned().collect::<BTreeSet<_>>();let linked=!required_pairs.is_empty()&&required_pairs.is_subset(&represented_pairs);
+  let complete=q["actualHostNativeCaseCoverageTransportComplete"]==true&&linked&&!previous_cases.is_empty()&&missing.is_empty()&&!prior_sources.is_empty()&&prior_sources.is_disjoint(&current_held);
+  decision["actualCumulativeHistoricalNonregressionBasis"]=json!({"actualPreviouslyQualifiedIncumbentArtifact":old,"actualPreviouslyIndependentStageProofCaseCount":required_pairs.len(),"actualReopenedPriorStageProofCaseCount":represented_pairs.len(),"actualExactKnownSuccessfulPriorCasePins":previous_cases,"actualPreviouslySuccessfulCasesNotYetVerifiedOnFrozenCandidate":missing,"actualOriginalPriorStageProofScopeRepresented":linked,"actualCompletePreviouslyQualifiedBehaviorPreserved":complete,"actualCurrentIndependentGainIsSeparateFromPriorSourceScopes":prior_sources.is_disjoint(&current_held),"actualHistoricalRegressionReplayOnlyAfterFrozenCandidate":true,"actualPriorRegressionReplayIsNotNewIndependentGain":true,"existingExactOwnerReviewedOriginalSourceRequired":true,"activationAuthorized":false});
+  if !complete{
+   // A faster or more successful fresh case is actual progress, but
+   // cannot evict the earlier independently acquired competence while
+   // original validated historical cases remain unverified on this
+   // frozen candidate. Retain the new contender and incumbent separately.
+   decision["actualFreshScopedImprovementCandidate"]=old;decision["recommendedRetention"]=json!("retain-new-source-derived-candidate");decision["exactImprovedIncumbentCapsuleDigest"]=Value::Null;decision["actualHistoricalReplacementDeferred"]=json!(true);
+  }
+ }
+ Ok((decision,cases))
 }
 
 fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
@@ -729,6 +754,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     if !q["priorFailureLearningReceipt"].is_null(){let prior=checkpoint(&q["priorFailureLearningReceipt"])?;if prior["schema"]!="asterion.control.original-competence-failure/1"||prior["externalEffectsAuthorized"]!=false||q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: exact owner-reviewed prior failed competence required".into());}}
     let scope_for=|options:&[Value]|{let mut basis=json!([q["goalDraft"]["digest"],q["selectedGap"],options,discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>()]);
         if !retained_relational.is_empty(){basis.as_array_mut().unwrap().push(json!(retained_relational));}
+        if q["actualHostRevalidatedNativeOutcomeStudies"].as_array().is_some_and(|a|!a.is_empty())||q["actualHostNativeCaseCoverageTransportComplete"]==false{basis.as_array_mut().unwrap().push(json!({"actualHostRetainedNativeOutcomeScopeDigest":sha(&q["actualHostRevalidatedNativeOutcomeStudies"].to_string()),"actualHostNativeCaseCoverageTransportComplete":q["actualHostNativeCaseCoverageTransportComplete"]}));}
+
         if q["priorFailureLearningReceipt"].is_null(){sha(&basis.to_string())}else{sha(&json!([basis,q["priorFailureLearningReceipt"]["digest"]]).to_string())}
     };
     let mut scope=scope_for(&choices);
@@ -993,7 +1020,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             {let candidate=v["candidate"].clone();program_abstraction::qualify(&mut v["actualSourceDisjointProgramAbstractionStudy"],&candidate,&assessed);}
             if assessed["state"]!="evaluated"||assessed["passed"]!=true{
                 let (sources,inherited)=acquisition_source_lineage(&v,mapping);let construction_scope=prior_repair::construction_scope(&sources,&inherited);
-                let unified_outcome=super::experience_kernel::acquired_outcome(&json!({"digest":v["candidate"]["programDigest"]}),&v["candidate"],&assessed,mapping,&sources,&Value::Null,&v["evaluation"])?;
+                let unified_outcome=super::experience_kernel::acquired_outcome(&json!({"digest":v["candidate"]["programDigest"]}),&v["candidate"],&assessed,mapping,&sources,&Value::Null,&v["evaluation"],None)?;
                 let failure=seal(&json!({"schema":"asterion.control.original-competence-failure/1",
                     "goalDigest":q["goalDraft"]["digest"],"originalObjective":mapping["originalObjective"],
                     "failedCandidateDigest":sha(&v["candidate"].to_string()),"originalAssessment":assessed,"actualProtectedGraphInputIdentityStudy":v["actualProtectedGraphInputIdentityStudy"],"actualProtectedMappedRelationalInputIdentityStudy":v["actualProtectedMappedRelationalInputIdentityStudy"],
@@ -1154,8 +1181,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 Ok(qualified)=>qualified,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE: native skill requires at least ")=>{let minimum=e.strip_prefix("E_RESOURCE: native skill requires at least ").and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<u64>().ok()).unwrap_or(memory.saturating_add(1));return Ok(suspended(&v,json!({"kind":"memory","minimumMemoryBytes":minimum,"detail":e})));},
                 Err(e)=>return Ok(json!({"state":"source-derived-workflow-portable-interface-unresolved","selectedMapping":mapping,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],"actualOriginalIndependentNativeProgramPassed":true,"actualPortableInterfaceQualified":false,"actualOriginalInterfaceProofBlocker":e,"sourceDisjointEvaluationPassed":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
             };
-            let competition=portable_incumbent_decision(&v,q,&capsule);
-            let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&competition,&v["evaluation"])?;
+            let (competition,exact_cases)=portable_incumbent_decision(&v,q,&capsule,&outcome_sources)?;
+            let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&competition,&v["evaluation"],Some(&exact_cases))?;
             let acquired_concept_bridge=relational_donors::acquired_concept_bridge(&v,&unified_outcome,&outcome_sources);
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
                 "actualAcquiredRelationalConceptBridge":acquired_concept_bridge,"capsule":capsule,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],

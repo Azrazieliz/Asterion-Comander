@@ -23,9 +23,7 @@ fn shape(v:&Value,slots:&mut BTreeMap<String,usize>,depth:usize,remaining:&mut u
 }
 fn atom(a:&Atom,slots:&mut BTreeMap<String,usize>)->Value{let mut remaining=256;json!({"predicate":a.predicate,"argumentRoles":a.arguments.iter().take(64).map(|x|shape(x,slots,0,&mut remaining)).collect::<Vec<_>>(),"negative":a.negative,"extentComplete":remaining>0&&a.arguments.len()<=64})}
 fn positive_schema(mut a:Value)->Value{if a.is_object(){a["negative"]=json!(false);}a}
-fn witness(family:&Value,artifact:&str,role:&Value,source:&BTreeSet<String>,content:&BTreeSet<String>,evidence:&Value,state:&str,actual_qualification:bool,kind:&str)->Option<Value>{
- if source.is_empty()||artifact.is_empty(){return None;}let family_key=hash(family);let identity=hash(&json!([kind,artifact,evidence.get("actualComparisonDigest").or_else(||evidence.get("nativeOutcomeDigest")).unwrap_or(evidence)]));let mut row=json!({"experienceId":identity,"familyDigest":family_key,"typedFamily":family,"artifactIdentity":artifact,"typedRole":role,"sourceDependencies":source,"originalEvidenceContentPins":content,"originalEvidenceReceipt":evidence,"epistemicState":state,"independentQualificationEstablished":actual_qualification,"kind":kind,"historicalValuesRetained":false,"externalEffectsAuthorized":false});row["witnessDigest"]=json!(hash(&row));Some(row)
-}
+use crate::cognition::experience_kernel::source_experience_witness as witness;
 fn insert(map:&mut BTreeMap<String,Value>,row:Option<Value>){if let Some(x)=row{if x.to_string().len()<=16*1024{if let Some(id)=x["experienceId"].as_str(){if map.get(id).is_some_and(|old|old["originalEvidenceReceipt"]["originalAdmission"]=="host-current-reviewed-original-work-assessment")&&x["originalEvidenceReceipt"]["originalAdmission"]!="host-current-reviewed-original-work-assessment"{return;}map.insert(id.into(),x);}}}}
 fn semantic_objects(s:&Interaction,out:&mut BTreeMap<String,Value>,extent:usize){
  // Every source-attributed fact is indexed by role topology without values.
@@ -34,36 +32,8 @@ fn semantic_objects(s:&Interaction,out:&mut BTreeMap<String,Value>,extent:usize)
   let roots=f.sources.iter().cloned().collect::<BTreeSet<_>>();insert(out,witness(&family,&f.id,&role,&roots,&BTreeSet::new(),&json!({"nativeFactId":f.id,"nativeValidity":f.valid}),state,false,"native-fact-reference"));}
  for r in s.knowledge.rules.iter().rev().take(extent/2){let mut slots=BTreeMap::new();let premises=r.premises.iter().map(|a|atom(a,&mut slots)).collect::<Vec<_>>();let conclusion=atom(&r.conclusion,&mut slots);let family=json!({"kind":"native-relation-computation","premises":premises,"conclusion":conclusion});let roots=r.sources.iter().cloned().collect::<BTreeSet<_>>();insert(out,witness(&family,&r.id,&family,&roots,&BTreeSet::new(),&json!({"nativeRuleId":r.id}),if r.epistemic.conditional(){"conditional-native-rule"}else{"native-rule-with-exact-existing-source-scope"},false,"native-rule-reference"));}
 }
-/// Preserve actual exact successful and failed source cases individually.
-/// A capability and an evaluated historical incumbent share a comparable
-/// case only when the complete original input/output/source scope matches.
-fn executable_case_witnesses(out:&mut BTreeMap<String,Value>,study:&Value,id:&str,family:&Value,roots:&BTreeSet<String>,fit:&BTreeSet<String>,held:&BTreeSet<String>,original_roots:&BTreeSet<String>,outcome_digest:&Value,incumbent:&Value,admission:&str){
- if !sealed(study)||fit.is_empty()||held.is_empty()||!fit.is_disjoint(held){return;}let b=&study["body"];
- if b["schema"]!="asterion.control.actual-independent-executable-case-study/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||!b["actualFullOutcomePassed"].is_boolean(){return;}
- let Some(rows)=b["actualIndependentExecutableCaseComparisons"].as_array().filter(|a|a.len()as u64==b["actualIndependentCaseCount"].as_u64().unwrap_or(u64::MAX))else{return;};
- let content=fit.union(held).cloned().collect::<BTreeSet<_>>();
- let mut chunk=Vec::<Value>::new();let mut size=0usize;
- let mut flush=|rows:&mut Vec<Value>|{if rows.is_empty(){return;}let observations=std::mem::take(rows);let has_failure=observations.iter().any(|r|r["actualCompleteOutcomeMatched"]==false);
-  let e=json!({"nativeOutcomeDigest":outcome_digest,"actualComparisonDigest":hash(&json!([study["digest"],id,observations])),"actualOriginalExecutableCaseStudyDigest":study["digest"],"actualNativeAssessmentDigest":b["actualNativeAssessmentDigest"],"actualFrozenAssessmentEvidenceDigest":b["actualOriginalFrozenAssessmentEvidenceDigest"],"actualEvaluatedProgramDigest":b["actualEvaluatedProgramDigest"],"actualCompactIndependentExecutableCaseComparisons":observations,"actualOriginalComparedIncumbent":incumbent,"originalOutcomeSourceDependencies":original_roots,"constructionContentPins":fit,"independentHeldContentPins":held,"actualCaseComparisonOnlyNotWholeProgramQualification":true,"originalAdmission":admission});
-  insert(out,witness(family,id,family,roots,&content,&e,if has_failure{"independently-observed-native-executable-case-counterexample"}else{"independently-observed-native-executable-case-comparison"},true,"native-executable-outcome"));
- };
- for r in rows{let n=r.to_string().len();if size+n>4000&&!chunk.is_empty(){flush(&mut chunk);size=0;}chunk.push(r.clone());size+=n;}flush(&mut chunk);
-}
 fn acquisition_outcome(out:&mut BTreeMap<String,Value>,r:&Value,qualification:&str,work_lease:Option<&str>){
- if !sealed(r){return;}let b=&r["body"];if b["schema"]!="asterion.control.unified-native-experience-outcome/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||b["actualEvaluationEstablished"]!=true{return;}
- let Some(id)=b["mechanismArtifactDigest"].as_str().filter(|s|hex(s))else{return;};let fit=pins(&b["originalConstructionSourcePins"]);let held=pins(&b["originalIndependentSourcePins"]);if fit.is_empty()||held.is_empty()||!fit.is_disjoint(&held){return;}
- let(actual_pass,actual_fail)=(b["independentActualBehaviorPassed"]==true,b["independentActualBehaviorFailed"]==true);if actual_pass==actual_fail{return;}
- let mut compact_competition=b["exactNativeIncumbentComparison"].clone();if compact_competition.is_object(){if let Some(rows)=compact_competition["actualSameFreshSourceCompetitorComparisons"].as_array_mut(){for row in rows{if let Some(obj)=row.as_object_mut(){if let Some(study)=obj.remove("actualIndependentExecutableCaseStudy"){obj.insert("actualIndependentExecutableCaseStudyDigest".into(),study["digest"].clone());}}}}}
- let family=json!({"kind":"native-executable-competence","inputRoles":b["anonymousInputRoles"],"outputRole":b["anonymousOutputRole"]});let original_roots=strings(&b["sourceDependencies"]);let roots=work_lease.map(|root|BTreeSet::from([root.to_owned()])).unwrap_or_else(||original_roots.clone());let evidence=json!({"originalOutcomeSourceDependencies":original_roots,"nativeOutcomeDigest":r["digest"],"actualAssessmentDigest":b["actualNativeAssessmentDigest"],"actualFrozenAssessmentEvidenceDigest":b["actualFrozenAssessmentEvidenceDigest"],"constructionContentPins":fit,"independentHeldContentPins":held,"actualIndependentIncumbentCompetitionDigest":b["actualIndependentIncumbentCompetitionDigest"],"actualIndependentExecutableCaseStudyDigest":b["actualIndependentExecutableCaseStudy"]["digest"],"actualExactExecutableCaseCoverageEstablished":sealed(&b["actualIndependentExecutableCaseStudy"])&&b["actualIndependentExecutableCaseStudy"]["body"]["actualIndependentCaseCount"]==b["actualIndependentExecutableCaseStudy"]["body"]["actualCompleteOutputComparisonCount"],"exactNativeIncumbentComparison":compact_competition,"recoverablePredecessorArtifactDigest":b["recoverablePredecessorArtifactDigest"],"originalAdmission":qualification});
- let all=fit.union(&held).cloned().collect();insert(out,witness(&family,id,&family,&roots,&all,&evidence,if actual_pass{"independent-native-success"}else{"independent-native-counterexample"},true,"native-executable-outcome"));
- let study=&b["actualIndependentExecutableCaseStudy"];if study["body"]["actualNativeAssessmentDigest"]==b["actualNativeAssessmentDigest"]&&study["body"]["actualOriginalFrozenAssessmentEvidenceDigest"]==b["actualFrozenAssessmentEvidenceDigest"]&&study["body"]["actualEvaluatedProgramDigest"]==b["nativeProgramDigest"]{executable_case_witnesses(out,study,id,&family,&roots,&fit,&held,&original_roots,&r["digest"],&Value::Null,qualification);}
- for comparison in b["exactNativeIncumbentComparison"]["actualSameFreshSourceCompetitorComparisons"].as_array().into_iter().flatten(){
-  if comparison["actualOriginalFitAllMatched"]!=true{continue;}let study=&comparison["actualIndependentExecutableCaseStudy"];if study["body"]["actualNativeAssessmentDigest"]!=comparison["actualIndependentResultDigest"]||study["body"]["actualOriginalFrozenAssessmentEvidenceDigest"]!=comparison["actualIndependentEvidenceDigest"]||study["body"]["actualEvaluatedProgramDigest"]!=comparison["actualComparedProgramDigest"]{continue;}
-  let exact= comparison["exactSameExternalRoleContract"]==true;let artifact=if exact{comparison["retainedCapsuleDigest"].as_str()}else{comparison["actualComparedProgramDigest"].as_str()};
-  let Some(artifact)=artifact.filter(|x|hex(x))else{continue;};let old_fit=pins(&comparison["actualIncumbentComparisonConstructionContentPins"]);
-  let origin=json!({"actualRetainedCapsuleDigest":comparison["retainedCapsuleDigest"],"actualExactSameExternalRoleContract":exact,"actualComparedProgramDigest":comparison["actualComparedProgramDigest"],"actualIndependentlyObservedSameFreshCaseOutcome":comparison["actualIndependentResultDigest"]});
-  executable_case_witnesses(out,study,artifact,&family,&roots,&old_fit,&held,&original_roots,&r["digest"],&origin,qualification);
- }
+ for row in crate::cognition::experience_kernel::executable_experience::outcome_witnesses(r,qualification,work_lease){insert(out,Some(row));}
 }
 fn principle_profile(out:&mut BTreeMap<String,Value>,p:&Value){
  if !sealed(p){return;}let b=&p["body"];let cap=&b["portablePrincipleCapsule"];let cb=&cap["body"];
@@ -200,7 +170,12 @@ fn acquired_relational_bridge(out:&mut BTreeMap<String,Value>,receipt:&Value,lea
 }
 fn selected_work(s:&Interaction,out:&mut BTreeMap<String,Value>)->R<()>{
  selected_document_explanations(s,out)?;
- for attachment in s.evidence.reviewed_work_continual_attachments()?{let lease=attachment["sourceRoot"].as_str().ok_or("E_EVIDENCE: selected Work lease")?;for a in attachment["actualNativeIndependentOutcomes"].as_array().into_iter().flatten(){acquisition_outcome(out,a,"host-current-reviewed-original-work-assessment",Some(lease));}for study in attachment["actualIndependentRelationalMechanismStudies"].as_array().into_iter().flatten(){relational_assessment(out,study,lease)?;}
+ for attachment in s.evidence.reviewed_work_continual_attachments()?{let lease=attachment["sourceRoot"].as_str().ok_or("E_EVIDENCE: selected Work lease")?;for a in attachment["actualNativeIndependentOutcomes"].as_array().into_iter().flatten(){
+  if let Some(selected)=attachment["actualRetainedNativeOutcomeArtifactSelection"].as_array(){
+   let artifacts=selected.iter().filter(|r|r["outcomeDigest"]==a["digest"]).filter_map(|r|r["artifactIdentity"].as_str()).collect::<BTreeSet<_>>();
+   for row in crate::cognition::experience_kernel::executable_experience::outcome_witnesses(a,"host-current-reviewed-original-work-assessment",Some(lease)){if row["artifactIdentity"].as_str().is_some_and(|id|artifacts.contains(id)){insert(out,Some(row));}}
+  }else{acquisition_outcome(out,a,"host-current-reviewed-original-work-assessment",Some(lease));}
+ }for study in attachment["actualIndependentRelationalMechanismStudies"].as_array().into_iter().flatten(){relational_assessment(out,study,lease)?;}
  for bridge in attachment["actualAcquiredRelationalConceptBridges"].as_array().into_iter().flatten(){acquired_relational_bridge(out,bridge,lease)?;}
  for a in attachment["actualIndependentDocumentExplanationStudies"].as_array().into_iter().flatten(){if a["hostSelectedOriginalSourcesRevalidated"]!=true||a["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact selected original document explanation Work required".into());}let study=&a["documentExplanationStudy"];if reuse_exact_document_study_witnesses(s,out,study,lease){continue;}crate::cognition::hybrid_workflow::hybrid_research::validate_selected_document_concept(a,study,&AtomicBool::new(false))?;document_explanation_witnesses(out,study,lease)?;}
 
