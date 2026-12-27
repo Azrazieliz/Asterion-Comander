@@ -77,6 +77,9 @@ pub(super) fn unified_artifact_scene_with_intent(s:&Interaction,objective:&str,p
 }
 pub(super) fn unified_artifact_statements(v:&Value)->Vec<String>{source_unified_scene::statements(v)}
 pub(super) fn unified_auditory_statements(v:&Value)->Vec<String>{source_unified_scene::auditory_statements(v)}
+pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_unified_scene::owner_role_correction(s,grant,c)}
+pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::owner_role_correction_roots(s)}
+pub(super) fn owner_role_concept_anchors(s:&Interaction)->Vec<Value>{source_unified_scene::owner_role_concept_anchors(s)}
 pub(super) fn remember_unified_scene(s:&mut Interaction,state:&Value){source_open_perceptual_concept::remember(s,&state["actualSharedOriginalSourceOpenConceptContext"]);source_unified_scene::remember(s,state)}
 /// Same scene cognition for a reviewed live/ordinary source without
 /// rerunning all independent long-form observer interpretations.

@@ -27,13 +27,13 @@ impl Problem{
 fn set(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn words0(s:&str)->BTreeSet<String>{token(s).into_iter().filter(|x|x.len()>1&&!matches!(x.as_str(),"the"|"and"|"with"|"from"|"source"|"region"|"actual"|"conditional")).collect()}
 fn overlap_terms(a:&str,b:&str)->bool{let a=words0(a);let b=words0(b);!a.is_empty()&&!b.is_empty()&&!a.is_disjoint(&b)}
-fn cue_weight(c:&ConceptCandidate)->f64{
- if c.qualified_prior_reference.is_some(){1.35}else if c.authority=="conditional-same-original-raster-localized-role-association"{0.78}else if c.authority.contains("enrolled-class-hypothesis"){0.20}else if c.authority=="conditional-source-symbol-attachment-role"{0.95}else if c.authority=="exact-same-lease-retained-native-class-hypothesis"{0.9}
+fn cue_weight(scene:&Scene,c:&ConceptCandidate)->f64{
+ let base=if c.qualified_prior_reference.is_some(){1.35}else if c.authority=="conditional-same-original-raster-localized-role-association"{0.78}else if c.authority.contains("enrolled-class-hypothesis"){0.20}else if c.authority=="conditional-source-symbol-attachment-role"{0.95}else if c.authority=="exact-same-lease-retained-native-class-hypothesis"{0.9}
  else if c.authority.contains("original-document-text-geometry")||c.authority=="exact-selected-serialized-source-text"{0.8}
- else if c.authority.contains("class-hypothesis")||c.authority.contains("crop-conditional-phrase"){0.42}else{0.25}
+ else if c.authority=="owner-attributed-exact-source-role-interpretation-not-observed-class"{0.5}else if c.authority.contains("class-hypothesis")||c.authority.contains("crop-conditional-phrase"){0.42}else{0.25};let latest=scene.occurrences.get(&c.occurrence).into_iter().flat_map(|o|o.source_attributes.iter()).filter_map(|v|v.get("actualOwnerAttributedSourceRoleCorrection")).filter(|v|v["actualOwnerAttributedRolePhrase"].as_str().is_some_and(|p|token(p).join(" ")==token(&c.phrase).join(" "))).last();base+match latest{Some(r)if r["actualOwnerAttributedRoleNegativePolarity"]==true=>-1.0,Some(_)=>1.4,None=>0.}
 }
 fn roles(scene:&Scene,o:&str)->Vec<String>{
- let mut rows=scene.concepts.iter().filter(|c|c.occurrence==o).collect::<Vec<_>>();rows.sort_by(|a,b|cue_weight(b).total_cmp(&cue_weight(a)).then(a.id.cmp(&b.id)));
+ let mut rows=scene.concepts.iter().filter(|c|c.occurrence==o).collect::<Vec<_>>();rows.sort_by(|a,b|cue_weight(scene,b).total_cmp(&cue_weight(scene,a)).then(a.id.cmp(&b.id)));
  let mut seen=BTreeSet::new();rows.into_iter().filter(|c|seen.insert(token(&c.phrase).join(" "))).map(|c|c.id.clone()).collect()
 }
 fn recurrence_support(r:&Relation)->f64{
@@ -81,7 +81,7 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
   let rows=choices.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();let refs=rows.iter().flat_map(|x|x.source_facts.iter().cloned()).collect::<Vec<_>>();
   // Each source role alternative uses its strongest original cue; repeated
   // observations of the same pixels do not get stacked as separate votes.
-  p.factor(vec![i],"competing-source-role-evidence",refs,vec![],|a|Some(if a[&i]==0{0.5}else{cue_weight(rows[a[&i]-1])}));
+  p.factor(vec![i],"competing-source-role-evidence",refs,vec![],|a|Some(if a[&i]==0{0.5}else{cue_weight(scene,rows[a[&i]-1])}));
  }
  // Conditional recurrence links introduce a separate unknown/association
  // variable, not an automatic merge of the two source occurrences.

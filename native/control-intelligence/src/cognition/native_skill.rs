@@ -52,22 +52,71 @@ pub(super) fn shape(values:&[&Value])->Result<Value,String>{
         _=>Ok(json!({"kind":kind}))
     }
 }
-fn projected<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};s=next;}Ok(Some(s))}
-fn total_path<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;if s["optional"]==true||s["nullable"]==true{return Ok(None);}for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};if next["optional"]==true||next["nullable"]==true{return Ok(None);}s=next;}Ok(Some(s))}
+fn legacy_projected<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};s=next;}Ok(Some(s))}
+fn legacy_total_path<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;if s["optional"]==true||s["nullable"]==true{return Ok(None);}for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};if next["optional"]==true||next["nullable"]==true{return Ok(None);}s=next;}Ok(Some(s))}
 /// A link must prove that every value in the observed producer port shape
 /// is admitted by the consumer port, not merely overlap on one sample.
-pub(super) fn compatible(source:&Value,target:&Value)->bool{
+fn legacy_compatible(source:&Value,target:&Value)->bool{
     if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true{return false;}
     if source["nullable"]==true&&target["nullable"]!=true{return false;}
-    if source["kind"]=="union"{return source["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|compatible(v,target)));}
-    if target["kind"]=="union"{return target["variants"].as_array().is_some_and(|a|a.iter().any(|v|compatible(source,v)));}
+    if source["kind"]=="union"{return source["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|legacy_compatible(v,target)));}
+    if target["kind"]=="union"{return target["variants"].as_array().is_some_and(|a|a.iter().any(|v|legacy_compatible(source,v)));}
     if source["kind"]=="integer"&&target["kind"]=="number"{return true;}
     if source["kind"]!=target["kind"]{return false;}
-    match source["kind"].as_str(){Some("record")=>target["fields"].as_object().is_some_and(|fields|fields.iter().all(|(k,t)|source["fields"].get(k).map(|s|compatible(s,t)||t["optional"]==true&&s["optional"]==true&&s["kind"]==t["kind"]).unwrap_or(t["optional"]==true))),Some("array")=>compatible(&source["item"],&target["item"]),Some(_)=>true,None=>false}
+    match source["kind"].as_str(){Some("record")=>target["fields"].as_object().is_some_and(|fields|fields.iter().all(|(k,t)|source["fields"].get(k).map(|s|legacy_compatible(s,t)||t["optional"]==true&&s["optional"]==true&&s["kind"]==t["kind"]).unwrap_or(t["optional"]==true))),Some("array")=>legacy_compatible(&source["item"],&target["item"]),Some(_)=>true,None=>false}
 }
-fn validate_value(v:&Value,s:&Value,path:&str)->Result<(),String>{
+// Source-shape projection keeps a finite union of actual possible role
+// types. A producer link requires the path on every possible variant;
+// observed connector binding may target a known variant-specific path,
+// with the assembled complete stage still validated at actual execution.
+fn project_contract(shape:&Value,path:&[String],total:bool,all_variants:bool)->Option<Value>{
+ if total&&shape["optional"]==true{return None;}
+ if path.is_empty(){return Some(shape.clone());}
+ if total&&shape["nullable"]==true{return None;}
+ if shape["kind"]=="union"{let variants=shape["variants"].as_array()?;let mut found=vec![];for variant in variants{match project_contract(variant,path,total,all_variants){Some(v)=>found.push(v),None if all_variants=>return None,None=>{}}}found.sort_by_key(Value::to_string);found.dedup();return match found.len(){0=>None,1=>found.pop(),_=>Some(json!({"kind":"union","variants":found}))};}
+ if shape["kind"]!="record"{return None;}project_contract(shape["fields"].get(&path[0])?,&path[1..],total,all_variants)
+}
+pub(super) fn observed_port_shape(shape:&Value,path:&[String])->Option<Value>{project_contract(shape,path,false,false)}
+fn accepts_null(shape:&Value)->bool{shape["nullable"]==true||shape["kind"]=="null"||shape["kind"]=="union"&&shape["variants"].as_array().is_some_and(|a|a.iter().any(accepts_null))}
+fn compatible_type(source:&Value,target:&Value)->bool{
+ if source["kind"]=="null"{return accepts_null(target);}
+ if source["kind"]=="union"{return source["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|compatible(v,target)));}
+ if target["kind"]=="union"{return target["variants"].as_array().is_some_and(|a|a.iter().any(|v|compatible_type(source,v)));}
+ if source["kind"]=="integer"&&target["kind"]=="number"{return true;}
+ if source["kind"]!=target["kind"]{return false;}
+ match source["kind"].as_str(){
+  Some("record")=>target["fields"].as_object().is_some_and(|fields|fields.iter().all(|(k,t)|source["fields"].get(k).map(|s|compatible(s,t)).unwrap_or(t["optional"]==true))),
+  Some("array")=>compatible(&source["item"],&target["item"]),
+  Some("integer"|"number"|"boolean"|"string"|"null")=>true,
+  _=>false
+ }
+}
+/// Require actual assignability across every observed producer alternative,
+/// including null and nested optional roles, rather than equal outer tags.
+pub(super) fn compatible(source:&Value,target:&Value)->bool{
+ if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true&&target["optional"]!=true||source["nullable"]==true&&!accepts_null(target){return false;}
+ compatible_type(source,target)
+}
+pub(super) fn validate_value(v:&Value,s:&Value,path:&str)->Result<(),String>{
     if v.is_null()&&s["nullable"]==true{return Ok(());} let ok=match s["kind"].as_str(){Some("null")=>v.is_null(),Some("boolean")=>v.is_boolean(),Some("string")=>v.is_string(),Some("integer")=>v.as_i64().is_some(),Some("number")=>v.is_number(),Some("unobserved")=>true,Some("union")=>s["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().any(|variant|validate_value(v,variant,path).is_ok())),Some("array")=>{if let Some(a)=v.as_array(){for (i,x) in a.iter().enumerate(){validate_value(x,&s["item"],&join(path,&i.to_string()))?;}true}else{false}},Some("record")=>{if let Some(m)=v.as_object(){for(k,t)in object(&s["fields"],"shape fields")?{if let Some(x)=m.get(k){validate_value(x,t,&join(path,k))?;}else if t["optional"]!=true{return Err(format!("E_INPUT: required native skill input {}",join(path,k)));}}true}else{false}},_=>false};
     if ok{Ok(())}else{Err(format!("E_TYPE: native skill port {path} expects {}",s["kind"]))}
+}
+/// An observed connector value cannot establish a previously unobserved
+/// collection element type merely because the execution validator accepts an
+/// empty-derived wildcard. Retain the same shared type algebra and require
+/// actual shape evidence at every bound, nonempty leaf.
+pub(super) fn validate_observed_value(value:&Value,shape:&Value,path:&str)->Result<(),String>{
+ validate_value(value,shape,path)?;
+ fn observed(v:&Value,s:&Value)->bool{
+  if v.is_null()&&s["nullable"]==true{return true;}match s["kind"].as_str(){
+   Some("unobserved")=>false,
+   Some("union")=>s["variants"].as_array().is_some_and(|a|a.iter().any(|variant|validate_value(v,variant,"observed-variant").is_ok()&&observed(v,variant))),
+   Some("array")=>v.as_array().is_some_and(|a|a.iter().all(|item|observed(item,&s["item"]))),
+   Some("record")=>v.as_object().is_some_and(|o|s["fields"].as_object().is_some_and(|fields|fields.iter().all(|(k,f)|o.get(k).map(|value|observed(value,f)).unwrap_or(f["optional"]==true)))),
+   _=>true
+  }
+ }
+ if !observed(value,shape){return Err("E_TYPE: observed connector input requires an actually observed native role type".into());}Ok(())
 }
 fn input_paths(node:&Value,paths:&mut BTreeSet<String>){match node{Value::Object(v)=>{if v.get("op").and_then(Value::as_str)==Some("input"){paths.insert(v.get("path").and_then(Value::as_str).unwrap_or("").into());}for x in v.values(){input_paths(x,paths);}},Value::Array(v)=>for x in v{input_paths(x,paths);},_=>{}}}
 fn original_content_pins(v:&Value)->Result<BTreeSet<String>,String>{
@@ -139,23 +188,39 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
     }
     Ok(json!({"id":stage,"sourceRoot":source,"sourceObjective":original,"sourceCandidateDigest":pin("control.native-skill.candidate",c)?,"program":program,"programDigest":digest,"inputShape":input,"outputShape":output,"sourceInputPaths":paths,"sourceExamples":examples,"sourceExamplesReplayed":replayed,"sourceExamplesAreExecutablePredictions":predictive,"predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false,"originalEvidenceSources":support}))
 }
+fn common_record_keys(shape:&Value)->BTreeSet<String>{
+ if let Some(fields)=shape["fields"].as_object().filter(|_|shape["kind"]=="record"){return fields.keys().cloned().collect();}
+ if shape["kind"]=="union"{let mut variants=shape["variants"].as_array().into_iter().flatten();if let Some(first)=variants.next(){let mut keys=common_record_keys(first);for variant in variants{keys=keys.intersection(&common_record_keys(variant)).cloned().collect();}return keys;}}
+ BTreeSet::new()
+}
 fn collect_ports(shape:&Value,path:&str,out:&mut Vec<(String,Value)>){
-    if shape["optional"]==true||shape["nullable"]==true{return;}
+    if shape["optional"]==true{return;}
     if !path.is_empty(){out.push((path.to_owned(),shape.clone()));}
-    if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{collect_ports(v,&join(path,k),out);}}}
+    // A nullable value may be linked as a whole; its descendants are not
+    // total until actual non-null branch observation.
+    if shape["nullable"]==true{return;}
+    for key in common_record_keys(shape){if let Some(field)=project_contract(shape,&[key.clone()],true,true){collect_ports(&field,&join(path,&key),out);}}
 }
 fn port_leaf(path:&str)->String{pointer(path).ok().and_then(|p|p.last().cloned()).unwrap_or_default().to_ascii_lowercase()}
 fn index(stages:&[Value],name:&str)->Option<usize>{stages.iter().position(|v|v["id"]==name)}
-fn link_record(stages:&[Value],row:&Value,origin:&str)->Result<Value,String>{
+fn link_record_version(stages:&[Value],row:&Value,origin:&str,strict:bool)->Result<Value,String>{
     let from=str_field(row,"fromStage")?;let to=str_field(row,"toStage")?;
     let from_path=row["fromPath"].as_str().ok_or("E_TYPE: fromPath must be JSON pointer")?;let to_path=row["toPath"].as_str().ok_or("E_TYPE: toPath must be JSON pointer")?;
     let a=index(stages,from).ok_or("E_INPUT: unknown producer stage")?;let b=index(stages,to).ok_or("E_INPUT: unknown consumer stage")?;
     if a>=b{return Err("E_SCOPE: native skill links only from a prior stage to a later stage".into());}
-    let src=total_path(&stages[a]["outputShape"],from_path)?.ok_or("E_TYPE: producer port absent, optional, or nullable in original evidence")?;
-    let dst=projected(&stages[b]["inputShape"],to_path)?.ok_or("E_TYPE: consumer port absent from original evidence")?;
-    if !compatible(src,dst){return Err("E_TYPE: native skill producer/consumer port shapes not demonstrably compatible".into());}
+    let src=(if strict{project_contract(&stages[a]["outputShape"],&pointer(from_path)?,true,true)}else{legacy_total_path(&stages[a]["outputShape"],from_path)?.cloned()}).ok_or("E_TYPE: producer port absent, optional, or nullable in original evidence")?;
+    let dst=(if strict{project_contract(&stages[b]["inputShape"],&pointer(to_path)?,false,true)}else{legacy_projected(&stages[b]["inputShape"],to_path)?.cloned()}).ok_or("E_TYPE: consumer port absent from original evidence")?;
+    if !(if strict{compatible(&src,&dst)}else{legacy_compatible(&src,&dst)}){return Err("E_TYPE: native skill producer/consumer port shapes not demonstrably compatible".into());}
     if !stages[b]["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|overlap(p,to_path)) {return Err("E_SCOPE: consumer port is not read by native source program".into());}
-    Ok(json!({"fromStage":from,"fromPath":from_path,"toStage":to,"toPath":to_path,"producerShape":src,"consumerShape":dst,"bindingOrigin":origin}))
+    let mut binding=json!({"fromStage":from,"fromPath":from_path,"toStage":to,"toPath":to_path,"producerShape":src,"consumerShape":dst,"bindingOrigin":origin});if strict{binding["typedRoleContractVersion"]=json!(2);}Ok(binding)
+}
+fn link_record(stages:&[Value],row:&Value,origin:&str)->Result<Value,String>{
+ let strict=link_record_version(stages,row,origin,true)?;
+ // Preserve exact historical fixed-shape link representation when the
+ // stronger proof is identical. A versioned derived link is needed only
+ // for actual newly admitted role projection/type behavior.
+ if let Ok(legacy)=link_record_version(stages,row,origin,false){let mut previous=strict.clone();previous.as_object_mut().unwrap().remove("typedRoleContractVersion");if previous==legacy{return Ok(legacy);}}
+ Ok(strict)
 }
 /// Automatic links are allowed only after an explicit request to connect
 /// equally named output/input ports and only when a unique earlier port
@@ -171,9 +236,9 @@ fn infer_links(stages:&[Value],prior:&[Value])->Result<(Vec<Value>,Vec<Value>),S
         }
     }Ok((links,ambiguity))
 }
-fn omit_linked(shape:&mut Value,parts:&[String])->Result<(),String>{if parts.is_empty(){*shape=json!({"kind":"supplied-by-upstream","optional":true});return Ok(());}let Some(fields)=shape["fields"].as_object_mut()else{return Err("E_INVARIANT: linked native skill input shape changed".into());};let Some(child)=fields.get_mut(&parts[0])else{return Err("E_INVARIANT: linked native skill field disappeared".into());};omit_linked(child,&parts[1..])?;Ok(())}
+fn omit_linked(shape:&mut Value,parts:&[String])->Result<(),String>{if parts.is_empty(){*shape=json!({"kind":"supplied-by-upstream","optional":true});return Ok(());}if shape["kind"]=="union"{let variants=shape["variants"].as_array_mut().ok_or("E_INTEGRITY: linked source input variants")?;for variant in variants{omit_linked(variant,parts)?;}return Ok(());}let Some(fields)=shape["fields"].as_object_mut()else{return Err("E_INVARIANT: linked native skill input shape changed".into());};let Some(child)=fields.get_mut(&parts[0])else{return Err("E_INVARIANT: linked native skill field disappeared".into());};omit_linked(child,&parts[1..])?;Ok(())}
 fn derived_inputs(stages:&[Value],links:&[Value])->Result<Value,String>{let mut fields=Map::new();for stage in stages{let id=str_field(stage,"id")?;let mut shape=stage["inputShape"].clone();for l in links.iter().filter(|l|l["toStage"]==id){omit_linked(&mut shape,&pointer(l["toPath"].as_str().unwrap_or(""))?)?;}fields.insert(id.into(),shape);}Ok(json!({"kind":"record","fields":fields}))}
-fn validate_links(stages:&[Value],links:&[Value])->Result<(),String>{for (i,l) in links.iter().enumerate(){let origin=str_field(l,"bindingOrigin")?;if !matches!(origin,"explicit-owner-link"|"unique-observed-name-and-shape"|"requalified-destination-original-program-link"){return Err("E_EVIDENCE: unrecognized native skill binding origin".into());}if link_record(stages,l,origin)?!=*l{return Err("E_INTEGRITY: native skill link contract changed".into());}if links[..i].iter().any(|p|p["toStage"]==l["toStage"]&&overlap(p["toPath"].as_str().unwrap_or(""),l["toPath"].as_str().unwrap_or(""))){return Err("E_SCOPE: overlapping native skill consumers".into());}}Ok(())}
+fn validate_links(stages:&[Value],links:&[Value])->Result<(),String>{for (i,l) in links.iter().enumerate(){let origin=str_field(l,"bindingOrigin")?;if !matches!(origin,"explicit-owner-link"|"unique-observed-name-and-shape"|"requalified-destination-original-program-link"){return Err("E_EVIDENCE: unrecognized native skill binding origin".into());}let strict=match l.get("typedRoleContractVersion"){None=>false,Some(v)if v.as_u64()==Some(2)=>true,_=>return Err("E_INTEGRITY: native skill typed role contract version".into())};if link_record_version(stages,l,origin,strict)?!=*l{return Err("E_INTEGRITY: native skill link contract changed".into());}if links[..i].iter().any(|p|p["toStage"]==l["toStage"]&&overlap(p["toPath"].as_str().unwrap_or(""),l["toPath"].as_str().unwrap_or(""))){return Err("E_SCOPE: overlapping native skill consumers".into());}}Ok(())}
 pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;
     let name=str_field(q,"name")?;if !key_name(name){return Err("E_INPUT: native skill name must be an identifier".into());}

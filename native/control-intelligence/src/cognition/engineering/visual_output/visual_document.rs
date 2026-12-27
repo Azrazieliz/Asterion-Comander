@@ -81,7 +81,13 @@ fn validate(s:&Value)->Result<(&'static str,usize),String>{
    return Ok(("editorial-design",s["prose"].as_str().unwrap().len()/8+1));
  }
  if s["kind"]=="constructive-illustration"{
-   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],8_192)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||obj.contains_key("title")&&!bounded_text(&s["title"],180){return Err(err("provide one bounded original structural visual description"));}
+   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"|"nativeConstruction"))||!bounded_text(&s["prose"],8_192)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||obj.contains_key("title")&&!bounded_text(&s["title"],180){return Err(err("provide one bounded original structural visual description"));}
+   if let Some(plan)=s.get("nativeConstruction"){let original=s["prose"].as_str().unwrap();let valid_span=|span:&Value,raw:&Value|{let a=span[0].as_u64().and_then(|v|usize::try_from(v).ok());let b=span[1].as_u64().and_then(|v|usize::try_from(v).ok());a.zip(b).and_then(|(a,b)|original.get(a..b)).is_some_and(|text|raw==text)};
+    if plan["schema"]!="asterion.control.native-original-constructive-geometry/1"||plan["originalObjective"]!=original||plan["originalObjectiveSha256"]!=asterion_store::persistence::hash(original.as_bytes())||plan["externalEffectsAuthorized"]!=false||plan["actualOriginalObjectiveFulfillmentEstablished"]!=false||plan["forms"].as_array().is_none_or(Vec::is_empty){return Err(err("native geometry intent source changed"));}
+    for f in plan["forms"].as_array().into_iter().flatten(){if !valid_span(&f["sourceSpan"],&f["source"])||!matches!(f["base"].as_str(),Some("disk"|"ellipse"|"rectangle"|"triangle"|"diamond"|"polygon"|"star"|"ring"|"crescent"|"capsule"|"teardrop"|"rounded rectangle")){return Err(err("native geometry base role source changed"));}
+      for r in f["requirements"].as_array().into_iter().flatten(){let a=r["source"]["start"].clone();let b=r["source"]["end"].clone();if !valid_span(&json!([a,b]),&r["source"]["text"])||!matches!(r["selector"]["operation"].as_str(),Some("subtract"|"subtract-open"|"union"))||r["quantity"]["min"].as_u64().zip(r["quantity"]["max"].as_u64()).is_none_or(|(a,b)|a>b){return Err(err("native geometry original feature scope changed"));}}
+    }
+   }
    return Ok(("constructive-illustration",s["prose"].as_str().unwrap().len()/8+1))
  }
  if s["kind"]=="notation-scene"{

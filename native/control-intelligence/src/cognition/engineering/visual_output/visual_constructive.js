@@ -2,6 +2,9 @@
 // templates. Candidate Boolean structure is checked against actual raster topology.
 const CVConstruct=(()=>{
  const words=s=>s.toLowerCase(),P=192,TAU=Math.PI*2;
+ // A current raster needs distinct foreground/void neighborhoods. This
+ // is a renderer resource extent, not the intelligence quantity domain.
+ const geometryCapacity=()=>Math.floor(P*P/64);
  const TYPES=[['rounded rectangle',/\brounded\s+rectang(?:le|ular)\b/i],['capsule',/\bcapsule[s]?\b/i],['ellipse',/\b(?:ellipse[s]?|oval[s]?|elliptical)\b/i],['disk',/\b(?:disk[s]?|disc[s]?|circle[s]?|circular)\b/i],['rectangle',/\b(?:rectangle[s]?|rectangular|square[s]?)\b/i],['triangle',/\b(?:triangle[s]?|triangular)\b/i],['diamond',/\b(?:diamond[s]?|rhombus)\b/i],['star',/\b(?:star[s]?|star-shaped)\b/i],['polygon',/\b(?:polygon[s]?|hexagon[s]?|hexagonal)\b/i],['ring',/\b(?:ring[s]?|annular)\b/i],['crescent',/\b(?:crescent[s]?)\b/i],['teardrop',/\b(?:teardrop[s]?)\b/i]];
  const COLORS={'copper':'#b26f48','ochre':'#b18b4e','gold':'#ba9443','silver':'#babfc5','teal':'#267d78','turquoise':'#2c9996','blue':'#385f83','navy':'#24394d','purple':'#69486d','violet':'#7564a0','green':'#507455','red':'#ae4144','coral':'#bc6b60','black':'#24282c','cream':'#e3d8b8','white':'#f1f0eb','rose':'#ae7888','orange':'#be7440','grey':'#6c7377','gray':'#6c7377'};
  const kind=s=>TYPES.find(([,p])=>p.test(s))?.[0]||null;
@@ -16,7 +19,7 @@ const CVConstruct=(()=>{
   const shape=kind(l)||(role==='slot'?'capsule':null),place=/\b(row|linear|across|line of|horizontal)\b/.test(l)?'linear':
     /\b(vertical|column)\b/.test(l)?'vertical':/\b(radial(?:ly)?|around|circumferential)\b/.test(l)?'radial':
     /\b(center(?:ed|al)?|centre(?:d|al)?)\b/.test(l)?'center':open?'offset':null;
-  const quantity=CVObjective.quantity(l.slice(0,f.index),{negatedScope:negative,plural:/s$|ches$/.test(term)});
+  const quantity=CVObjective.quantity(l.slice(0,f.index),{negatedScope:negative,plural:/s$|ches$/.test(term),max:geometryCapacity()});
   if(quantity.unresolved)return{unresolved:quantity.unresolved};
   if(/\b(?:additional|extra|other than|either|except|unless|neither|nor)\b/.test(l))return{unresolved:'The feature scope refers to an additional, exceptional or alternative group that is not identified'};
   const residual=l.slice(0,f.index)+l.slice(f.index+term.length);
@@ -24,7 +27,7 @@ const CVConstruct=(()=>{
   if(/\b(?:not|without|avoid|exclude|except|unless)\b/.test(negativeModifier))return{unresolved:'A negated feature modifier is not a cardinality requirement'};
   return{selector:{operation,role,kind:shape,placement:place},quantity:{...quantity,sourceSpan:quantity.localSpan?[part.start+quantity.localSpan[0],part.start+quantity.localSpan[1]]:null},source:part,origin:'explicit-objective-constraint'};
  }
- function variableDomain(requirements){
+ function variableDomain(requirements,capacity=geometryCapacity()){
   const ops=['subtract','subtract-open','union'],vs=[];
   for(const operation of ops){
    const rs=requirements.filter(r=>r.selector.operation===operation&&r.quantity.max>0);if(!rs.length)continue;
@@ -34,7 +37,7 @@ const CVConstruct=(()=>{
    if(positiveUnspecifiedRole||!roles.size)roles.add(operation==='union'?'attachment':operation==='subtract-open'?'notch':'hole');
    const placements=operation==='subtract-open'?['offset']:['center','radial','linear','vertical'];
    for(const role of roles)for(const kind of kinds)for(const placement of placements){
-    const v={operation,role,kind,placement,max:placement==='center'||placement==='offset'?1:12};
+    const v={operation,role,kind,placement,max:placement==='center'||placement==='offset'?1:capacity};
     if(!rs.some(r=>r.quantity.min>0&&CVObjective.matches(r.selector,v)))continue;
     const explicit=rs.some(r=>r.quantity.min>0&&r.selector.kind===kind),roleExplicit=rs.some(r=>r.quantity.min>0&&r.selector.role===role),
      placeExplicit=rs.some(r=>r.quantity.min>0&&r.selector.placement===placement);
@@ -71,20 +74,39 @@ const CVConstruct=(()=>{
     if(r.unresolved){unknown.push({form:name,clause:part.text,sourceSpan:[part.start,part.end],reason:r.unresolved});continue;}
     obj.requirements.push(r);scope=r.quantity.max===0;if(scope&&!scopeIntroducedBy)scopeIntroducedBy='explicit-absence';if(!scope)scopeIntroducedBy=null;
    }
-   const solution=CVObjective.solve(obj.requirements,variableDomain(obj.requirements));
+   const capacity=geometryCapacity();const solution=obj.requirements.some(r=>r.quantity.min>capacity)?{state:'search-unresolved',reason:'The requested count exceeds this raster’s current distinguishable-feature allocation.'}:CVObjective.solve(obj.requirements,variableDomain(obj.requirements,capacity),{limit:capacity});
    obj.interpretation={state:solution.state,requirements:solution.requirements||obj.requirements,statesExamined:solution.statesExamined||0,optimalityEstablished:solution.optimalityEstablished===true,conflictSources:solution.conflictSources||[]};
    if(solution.state!=='satisfied'){unknown.push({form:name,clause:sentence,sourceSpan:[clause.start,clause.end],reason:solution.reason});}
    else for(const group of solution.groups){
     const related=obj.requirements.filter(r=>CVObjective.matches(r.selector,group)),feature={n:group.n,kind:group.kind,role:group.role,placement:group.placement,source:related.map(r=>r.source.text).join(' · '),sourceSpans:related.map(r=>[r.source.start,r.source.end])};
     (group.operation==='union'?obj.attachments:obj.holes).push(feature);
    }
-   if(obj.holes.reduce((s,v)=>s+v.n,0)>12||obj.attachments.reduce((s,v)=>s+v.n,0)>12)unknown.push({form:name,clause:sentence,sourceSpan:obj.sourceSpan,reason:'The combined feature count exceeds the geometry generation domain'});
+   if(obj.holes.reduce((s,v)=>s+v.n,0)>geometryCapacity()||obj.attachments.reduce((s,v)=>s+v.n,0)>geometryCapacity())unknown.push({form:name,clause:sentence,sourceSpan:obj.sourceSpan,reason:'The combined feature count exceeds the current raster distinction allocation'});
    forms.push(obj);if(forms.length>6)throw Error('Use at most six distinct original geometric forms.');
   }
   if(!forms.length)throw Error('Describe at least one new form, for example: Create "Halo" from a disk with six circular holes arranged radially.');
   const relationText=relations.map(r=>r.text).join('. ');if(forms.length>1){let rel;try{rel=CVAssembly.read(relationText,forms);}catch(e){throw Error('The original form relationships remain unresolved: '+e.message);}const matched=rel.constraints.map(c=>c.source.toLowerCase());for(const r of relations)if(!matched.some(v=>r.text.toLowerCase().includes(v)))unknown.push({clause:r.text,sourceSpan:[r.start,r.end],reason:'Unrepresented relation'});}
   else if(relations.length)unknown.push(...relations.map(r=>({clause:r.text,sourceSpan:[r.start,r.end],reason:'Unrepresented relation'})));
   return{forms,relations:relationText,unknown,source:body,requestedSymmetry:forms.map(f=>f.symmetry),objectiveInterpretationEstablished:unknown.length===0};
+ }
+ function fromNative(input){
+  const plan=input.source.nativeConstruction,original=input.source.prose;
+  if(plan.schema!=='asterion.control.native-original-constructive-geometry/1'||plan.originalObjective!==original||plan.externalEffectsAuthorized!==false)throw Error('Native original geometry program source changed.');
+  const unknown=Array.isArray(plan.unresolved)?plan.unresolved.slice():[],forms=[],names=new Set();
+  for(const [index,role] of plan.forms.entries()){
+   if(!TYPES.some(([type])=>type===role.base)||names.has(role.name))throw Error('Native original form role is unresolved.');names.add(role.name);
+   const excluded=new Set(role.actualOriginalExcludedColorCandidates||[]),nativeColor=role.actualOriginalColorCandidate;const fallback=Object.keys(COLORS).filter(k=>!excluded.has(k));const chosen=nativeColor&&COLORS[nativeColor]&&!excluded.has(nativeColor)?nativeColor:fallback[index%Math.max(1,fallback.length)];if(!chosen)throw Error('The original color constraints leave no available native palette choice.');const form={...role,aspect:role.aspect||1,color:COLORS[chosen],colorExplicit:!!nativeColor,symmetry:role.symmetry==='unresolved'?'none':role.symmetry,holes:[],attachments:[],requirements:role.requirements.slice()};
+   // Intrinsic base geometry is a renderer mechanism, not invented owner evidence.
+   if(form.base==='ring'||form.base==='crescent')form.requirements.push({selector:{operation:form.base==='ring'?'subtract':'subtract-open',role:null,kind:'disk',placement:form.base==='ring'?'center':'offset'},quantity:{min:1,max:1,mode:'intrinsic',explicit:false},source:{text:role.source,start:role.sourceSpan[0],end:role.sourceSpan[1]},origin:'base-geometry-definition'});
+   const capacity=geometryCapacity(),work=Number(plan.actualNativeGeometrySearchWorkGrant);const allocated=Number.isSafeInteger(work)&&work>0?work:20000;
+   const invalidCount=form.requirements.some(r=>!Number.isSafeInteger(r.quantity.min)||!Number.isSafeInteger(r.quantity.max)||r.quantity.min>capacity);
+   const solution=invalidCount?{state:'search-unresolved',reason:'The requested original count requires a greater exact renderer allocation.'}:CVObjective.solve(form.requirements,variableDomain(form.requirements,capacity),{limit:capacity,states:allocated});
+   form.interpretation={state:solution.state,requirements:solution.requirements||form.requirements,statesExamined:solution.statesExamined||0,optimalityEstablished:solution.optimalityEstablished===true,conflictSources:solution.conflictSources||[]};
+   if(solution.state!=='satisfied'){unknown.push({form:form.name,clause:role.source,sourceSpan:role.sourceSpan,reason:solution.reason});}
+   else for(const group of solution.groups){const related=form.requirements.filter(r=>CVObjective.matches(r.selector,group)),feature={n:group.n,kind:group.kind,role:group.role,placement:group.placement,source:related.map(r=>r.source.text).join(' · '),sourceSpans:related.map(r=>[r.source.start,r.source.end])};(group.operation==='union'?form.attachments:form.holes).push(feature);}
+   forms.push(form);
+  }
+  return{forms,relations:plan.actualExplicitOriginalRelationText||'',unknown,source:original,requestedSymmetry:forms.map(f=>f.symmetry),objectiveInterpretationEstablished:unknown.length===0&&plan.actualCompleteOriginalIntentIndependentlyEstablished===true,nativeOriginalSourceRoleProgram:true};
  }
  function primitive(ctx,type,x,y,w,h,rotation=0){ctx.save();ctx.translate(x,y);ctx.rotate(rotation);ctx.scale(w/2,h/2);ctx.beginPath();
   if(['disk','ellipse','ring','crescent'].includes(type))ctx.ellipse(0,0,1,1,0,0,TAU);
@@ -121,7 +143,7 @@ const CVConstruct=(()=>{
  async function compose(input,host,options={}){
   const retained=options.prior?.constructedProgram;let program;
   if(retained){if(retained.objective!==input.source.prose)throw Error('The original construction objective changed.');program={...retained,reused:true};}
-  else {const spec=parse(input.brief,input.source.prose);if(spec.unknown.length)throw Error('Unresolved geometry interpretation: '+spec.unknown.map(v=>v.clause+' ('+v.reason+')').join(' · '));const constructed=spec.forms.map(build),data={brief:input.brief+'. '+spec.relations,source:{title:input.source.title||'Original constructed geometry',kind:'source-illustration',assets:constructed.map(a=>a.asset)}};program={objective:input.source.prose,spec,data,receipts:constructed.map(a=>a.receipt),reused:false};}
+  else {const spec=input.source.nativeConstruction?fromNative(input):parse(input.brief,input.source.prose);if(spec.unknown.length)throw Error('Unresolved geometry interpretation: '+spec.unknown.map(v=>v.clause+' ('+v.reason+')').join(' · '));const constructed=spec.forms.map(build),data={brief:input.brief+'. '+spec.relations,source:{title:input.source.title||'Original constructed geometry',kind:'source-illustration',assets:constructed.map(a=>a.asset)}};program={objective:input.source.prose,spec,data,receipts:constructed.map(a=>a.receipt),reused:false};}
   const scene=await CVAssembly.compose(program.data,host,{...options,relationText:program.spec.relations});
   return evidence(scene,program,options.revision);
  }

@@ -162,7 +162,7 @@ fn obligation_contract(model:&StructureModel,original:&str,graph:&Value,semantic
 /// Reuse an already acquired original graph; no second structural decode.
 pub fn source_contract_from_graph(model:&StructureModel,original:&str,graph:&Value,semantic:&Value)->Result<Value>{
     let parsed=clauses(graph,semantic)?;
-    Ok(obligation_contract(model,original,graph,semantic,&parsed))
+    let mut contract=obligation_contract(model,original,graph,semantic,&parsed);contract["actualOriginalScopedQuantityCandidates"]=crate::source_quantification::acquire(&contract,original,&model.language);Ok(contract)
 }
 
 fn shift_alternative_spans(v:&mut Value,offset:u64){fn shift(v:&mut Value,offset:u64){if let Some(row)=v.as_array_mut(){if row.len()==2&&row.iter().all(|n|n.is_u64()){for n in row{*n=json!(n.as_u64().unwrap().saturating_add(offset));}}}}match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"originalSpan"|"originalSourceSpan"|"sourceSpan"|"predicateSpan"|"byteSpan"){shift(v,offset);}else if k=="sourceSpans"{if let Some(rows)=v.as_array_mut(){for span in rows{shift(span,offset);}}}else{shift_alternative_spans(v,offset);}},Value::Array(a)=>for v in a{shift_alternative_spans(v,offset)},_=>{}}}
@@ -189,7 +189,7 @@ fn structural_alternatives(model:&StructureModel,original:&str,graph:&Value,cont
 pub fn source_contract(model:&StructureModel,semantic:Option<&SemanticGraphModel>,boundary:Option<&BoundaryModel>,original:&str,memory:u64,c:&AtomicBool)->Result<Value>{
     let graph=analyze_text(model,boundary,original,memory,c)?;
     let semantics=annotate(model,semantic,original,&graph,memory,c)?;
-    let parsed=clauses(&graph,&semantics)?;let mut contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut contract,memory,c)?;
+    let parsed=clauses(&graph,&semantics)?;let mut contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut contract,memory,c)?;contract["actualOriginalScopedQuantityCandidates"]=crate::source_quantification::acquire(&contract,original,&model.language);
     Ok(contract)
 }
 

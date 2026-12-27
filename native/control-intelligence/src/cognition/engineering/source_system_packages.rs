@@ -6,17 +6,25 @@ use super::super::source_backends;
 #[path="source_system_partition.rs"] mod partition;
 #[path="source_relational_persistence.rs"] mod relational_persistence;
 fn explicit_language(objective:&str)->Option<&'static str>{let prose=objective.split('{').next().unwrap_or(objective).to_ascii_lowercase();for(lang,aliases)in [("rust",&["rust"][..]),("python",&["python"]),("javascript",&["javascript","node.js","nodejs"]),("typescript",&["typescript"]),("kotlin",&["kotlin"]),("java",&["java"]),("go",&["go","golang"]),("cpp",&["c++","cpp"]),("c",&[" c "])]{for alias in aliases{if ["in ","using ","with ","written in "].iter().any(|prefix|prose.contains(&format!("{prefix}{alias}"))){return Some(lang);}}}if prose.contains("browser application")||prose.contains("web app"){return Some("javascript");}None}
-const PY_INTERFACE:&str=r#"import json
+const PY_INTERFACE:&str=r#"import json, math
 def shape(s,x):
     k=s['kind']
     if k=='any': return True
     if k=='null': return x is None
-    if k=='boolean': return isinstance(x,bool)
+    if k=='boolean': return type(x) is bool
     if k=='string': return isinstance(x,str)
-    if k=='integer': return type(x) is int and -(2**63)<=x<2**63
-    if k=='number': return type(x) in (int,float)
-    if k=='array': return isinstance(x,list) and all(shape(s['items'],v) for v in x)
-    if k=='record': return isinstance(x,dict) and set(x)==set(s['fields']) and all(shape(t,x[n]) for n,t in s['fields'].items())
+    if k in ('integer','unsignedInteger'):
+        lo=s.get('minimum',0 if k=='unsignedInteger' else -(2**63))
+        hi=s.get('maximum',2**64-1 if k=='unsignedInteger' else 2**63-1)
+        return type(x) is int and lo<=x<=hi
+    if k=='number': return type(x) is int and -(2**63)<=x<=2**64-1 or type(x) is float and math.isfinite(x)
+    if k=='array': return isinstance(x,list) and ('length' not in s or len(x)==s['length']) and all(shape(s['items'],v) for v in x)
+    if k=='record':
+        if not isinstance(x,dict): return False
+        fields=s['fields']; optional=set(s.get('optionalFields',()))
+        if not s.get('additional',False) and any(n not in fields for n in x):return False
+        return all((n in optional if n not in x else shape(t,x[n])) for n,t in fields.items())
+    if k=='union':return any(shape(t,x) for t in s['options'])
     return False
 "#;
 const PY_STORE:&str=r#"import json,os,tempfile
@@ -66,8 +74,16 @@ function parse(text) {
   }
   const v=value();space();if(i!==text.length)throw Error('trailing JSON');return v;
 }
-function stringify(v){if(typeof v==='bigint')return v.toString();if(v===null||typeof v==='string'||typeof v==='boolean')return JSON.stringify(v);if(typeof v==='number'){if(!Number.isFinite(v))throw Error('finite number required');return JSON.stringify(v)}if(Array.isArray(v))return '['+v.map(stringify).join(',')+']';if(typeof v==='object')return '{'+Object.keys(v).map(k=>JSON.stringify(k)+':'+stringify(v[k])).join(',')+'}';throw Error('JSON value required')}
-function shape(s,x){switch(s.kind){case'any':return true;case'null':return x===null;case'boolean':return typeof x==='boolean';case'string':return typeof x==='string';case'integer':return typeof x==='bigint'&&x>=-(1n<<63n)&&x<(1n<<63n);case'number':return typeof x==='number'&&Number.isFinite(x);case'array':return Array.isArray(x)&&x.every(v=>shape(s.items,v));case'record':return x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===Object.keys(s.fields).length&&Object.entries(s.fields).every(([k,v])=>Object.hasOwn(x,k)&&shape(v,x[k]));default:return false}}
+function stringify(v){if(typeof v==='bigint')return v.toString();if(v===null||typeof v==='string'||typeof v==='boolean')return JSON.stringify(v);if(typeof v==='number'){if(!Number.isFinite(v))throw Error('finite number required');if(Object.is(v,-0))return '-0.0';const t=JSON.stringify(v);return Number.isInteger(v)&&!/[.eE]/.test(t)?t+'.0':t;}if(Array.isArray(v))return '['+v.map(stringify).join(',')+']';if(typeof v==='object')return '{'+Object.keys(v).map(k=>JSON.stringify(k)+':'+stringify(v[k])).join(',')+'}';throw Error('JSON value required')}
+function shape(s,x){switch(s.kind){
+ case'any':return true;case'null':return x===null;case'boolean':return typeof x==='boolean';case'string':return typeof x==='string';
+ case'integer':case'unsignedInteger':{const unsigned=s.kind==='unsignedInteger',lo=s.minimum===undefined?(unsigned?0n:-(1n<<63n)):BigInt(s.minimum),hi=s.maximum===undefined?(unsigned?(1n<<64n)-1n:(1n<<63n)-1n):BigInt(s.maximum);return typeof x==='bigint'&&x>=lo&&x<=hi;}
+ case'number':return typeof x==='bigint'?x>=-(1n<<63n)&&x<(1n<<64n):typeof x==='number'&&Number.isFinite(x);
+ case'array':return Array.isArray(x)&&(s.length===undefined||BigInt(x.length)===BigInt(s.length))&&x.every(v=>shape(s.items,v));
+ case'record':{if(x===null||typeof x!=='object'||Array.isArray(x))return false;const fields=s.fields,optional=new Set(s.optionalFields||[]);if(s.additional!==true&&Object.keys(x).some(k=>!Object.hasOwn(fields,k)))return false;return Object.entries(fields).every(([k,v])=>Object.hasOwn(x,k)?shape(v,x[k]):optional.has(k));}
+ case'union':return s.options.some(v=>shape(v,x));default:return false;
+}}
+
 module.exports={parse,stringify,shape};
 "#;
 const JS_STORE:&str=r#"'use strict';
@@ -81,7 +97,7 @@ function step(file,input,run,stateField){if(stateField===null)throw Error('no un
 "#;
 fn js_package(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{
  let emitted=source_backends::emit(&json!({"program":p,"language":"javascript"}))?;let mut engine=nonempty(&emitted["generatedFiles"][0],"source")?;engine.push_str("\nmodule.exports={solve};\n");
- let system=format!("const {{solve}}=require('./engine'),{{shape}}=require('./interfaces');\nconst input=JSON.parse({}),output=JSON.parse({}),stateField={};\nfunction run(x){{if(!shape(input,x))throw Error('input does not satisfy inferred interface');const y=solve(x);if(!shape(output,y))throw Error('result does not satisfy inferred interface');return y;}}module.exports={{run,stateField}};\n",json!(input.to_string()),json!(output.to_string()),json!(state));
+ let system=format!("const {{solve}}=require('./engine'),{{shape,parse}}=require('./interfaces');\nconst input=parse({}),output=parse({}),stateField={};\nfunction run(x){{if(!shape(input,x))throw Error('input does not satisfy inferred interface');const y=solve(x);if(!shape(output,y))throw Error('result does not satisfy inferred interface');return y;}}module.exports={{run,stateField}};\n",json!(input.to_string()),json!(output.to_string()),json!(state));
  let cli="const fs=require('node:fs'),{parse,stringify}=require('./interfaces'),{run,stateField}=require('./system'),{step}=require('./state_store');\ntry{const x=parse(fs.readFileSync(0,'utf8')),a=process.argv.slice(2);let y;if(a.length===0)y=run(x);else if(a.length===2&&a[0]==='--state')y=step(a[1],x,run,stateField);else throw Error('usage: node cli.js [--state PATH] < input.json');console.log(stringify(y));}catch(e){console.error(String(e));process.exitCode=1;}\n";
  Ok(vec![file("engine.js",engine),file("interfaces.js",JS_INTERFACE.into()),file("system.js",system),file("state_store.js",JS_STORE.into()),file("cli.js",cli.into()),file("package.json","{\"name\":\"invented-source-system\",\"version\":\"0.1.0\",\"private\":true,\"type\":\"commonjs\"}".into()),file("README.md",format!("# Original objective\n{objective}\n\nRun node cli.js with exact JSON input; --state PATH explicitly authorizes state persistence."))])
 }

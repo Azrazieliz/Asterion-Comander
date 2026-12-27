@@ -14,7 +14,7 @@ class EventJournal {
   constructor(file) {
     const bytes=fs.readFileSync(path.join(__dirname,'event_journal_contract.json'));
     if(crypto.createHash('sha256').update(bytes).digest('hex')!==EXPECTED_CONTRACT_SHA) throw Error('event journal contract identity changed');
-    this.file=String(file);this.contract=JSON.parse(bytes.toString('utf8'));this.db=new DatabaseSync(this.file);
+    this.file=String(file);this.contract=parse(bytes.toString('utf8'));this.db=new DatabaseSync(this.file);
     this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=30000; CREATE TABLE IF NOT EXISTS metadata(id INTEGER PRIMARY KEY CHECK(id=1),contract TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(identity TEXT PRIMARY KEY,version INTEGER NOT NULL,state TEXT NOT NULL,initial TEXT NOT NULL); CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,session TEXT NOT NULL REFERENCES sessions(identity),identity TEXT NOT NULL,argument TEXT NOT NULL,phase TEXT NOT NULL CHECK(phase IN (\'queued\',\'completed\',\'rejected\')),result TEXT,error TEXT,UNIQUE(session,identity));');
     this.db.prepare('INSERT OR IGNORE INTO metadata VALUES(1,?)').run(EXPECTED_CONTRACT_SHA);
     if(this.db.prepare('SELECT contract FROM metadata WHERE id=1').get().contract!==EXPECTED_CONTRACT_SHA){this.close();throw Error('stored journal belongs to another transition contract');}

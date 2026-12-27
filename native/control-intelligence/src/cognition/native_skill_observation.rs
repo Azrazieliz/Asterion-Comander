@@ -9,10 +9,7 @@ fn pin(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::d
 fn field<'a>(v:&'a Value,k:&str)->Result<&'a str,String>{v[k].as_str().filter(|v|!v.is_empty()).ok_or_else(||format!("E_TYPE: observation skill bridge missing {k}"))}
 fn parts(p:&str)->Result<Vec<String>,String>{if p.is_empty(){return Ok(vec![]);}if !p.starts_with('/') {return Err("E_TYPE: observation binding requires a JSON pointer".into());}p[1..].split('/').map(|s|{let mut chars=s.chars();let mut result=String::new();while let Some(c)=chars.next(){if c!='~'{result.push(c);continue;}match chars.next(){Some('0')=>result.push('~'),Some('1')=>result.push('/'),_=>return Err("E_TYPE: invalid observation port pointer".into())}}Ok(result)}).collect()}
 fn overlap(a:&str,b:&str)->bool{a.is_empty()||b.is_empty()||a==b||a.starts_with(&(b.to_owned()+"/"))||b.starts_with(&(a.to_owned()+"/"))}
-fn shape_at<'a>(shape:&'a Value,path:&[String])->Option<&'a Value>{let mut s=shape;for k in path{if s["kind"]!="record"{return None;}s=s["fields"].get(k)?;}Some(s)}
-fn check(value:&Value,s:&Value)->bool{
- if value.is_null()&&s["nullable"]==true{return true;}match s["kind"].as_str(){Some("null")=>value.is_null(),Some("boolean")=>value.is_boolean(),Some("integer")=>value.as_i64().is_some(),Some("number")=>value.is_number(),Some("string")=>value.is_string(),Some("array")=>value.as_array().is_some_and(|v|v.iter().all(|v|check(v,&s["item"]))),Some("record")=>value.as_object().is_some_and(|v|s["fields"].as_object().is_some_and(|fields|fields.iter().all(|(k,f)|v.get(k).map(|v|check(v,f)).unwrap_or(f["optional"]==true)))),_=>false}
-}
+
 fn insert(dst:&mut Value,path:&[String],value:&Value)->Result<(),String>{
  if path.is_empty(){if dst==value{return Ok(());}return Err("E_INPUT: observation port conflicts with explicitly provided native skill input".into());}
  if dst.is_null(){*dst=json!({});}let target=dst.as_object_mut().ok_or("E_TYPE: observation input port parent is not a record")?;
@@ -85,7 +82,7 @@ pub(crate) fn bind(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if seen.iter().any(|(s,p)|s==stage&&overlap(p,to))||internal_links.iter().any(|l|l["toStage"]==stage&&l["toPath"].as_str().is_some_and(|p|overlap(p,to))){return Err("E_SCOPE: observed input overlaps a different dataflow producer".into());}
   let Some(target)=stages.iter().find(|s|s["id"]==stage)else{return Err("E_SCOPE: observed input target stage does not exist".into());};
   if !target["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|overlap(p,to)){return Err("E_SCOPE: original native program does not read the observed input port".into());}
-  let shape=shape_at(&target["inputShape"],&path).ok_or("E_TYPE: observed input is not a known source-shaped native skill port")?;
+  let shape=native_skill::observed_port_shape(&target["inputShape"],&path).ok_or("E_TYPE: observed input is not a known source-shaped native skill port")?;
   let observation=observations.get(request).ok_or("E_EVIDENCE: no such observed connector request")?;
   let selected_partner=observation.partner_paths.as_ref();
   if selected_partner.is_some()&&b["payloadProjection"]!="reviewed-typed-partner-outcome"{
@@ -98,7 +95,7 @@ pub(crate) fn bind(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
       _ => return Err("E_SCOPE: unknown explicitly selected observation projection".into()),
   };
   let value=projected.as_ref().unwrap_or(&observation.payload).pointer(from).ok_or("E_EVIDENCE: original payload field not observed")?;
-  if !check(value,shape){return Err("E_TYPE: observed connector field does not conform to native skill port shape".into());}
+  native_skill::validate_observed_value(value,&shape,to).map_err(|_|"E_TYPE: observed connector field does not conform to native skill port shape".to_owned())?;
   if !inputs.as_object().unwrap().contains_key(stage)&&path.is_empty(){inputs[stage]=value.clone();}else{insert(inputs.as_object_mut().unwrap().entry(stage.to_owned()).or_insert(Value::Null),&path,value)?;}
   seen.insert((stage.to_owned(),to.to_owned()));let mut receipt=json!({"requestId":request,"capability":observation.capability,"originalCapabilityRevision":observation.revision,"sourceRoot":observation.root,"originalReceiptSha256":observation.sha,"payloadPath":from,"stageId":stage,"inputPath":to,"targetShape":shape,"observedValueDigest":pin("control.native-skill.observed-port",value)?});
   if projected.is_some(){receipt["payloadProjection"]=json!("reviewed-json-response");receipt["originalResponseSha256"]=observation.payload["responseSha256"].clone();receipt["originalRequestSha256"]=observation.payload["requestSha256"].clone();}

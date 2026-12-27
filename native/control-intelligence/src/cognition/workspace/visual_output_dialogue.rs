@@ -7,6 +7,7 @@ use super::*;
 #[path="reviewed_visual_edit.rs"]mod reviewed_edit;
 #[path="selected_source_publication.rs"]mod selected_source_publication;
 #[path="project_evidence_publication.rs"]mod project_evidence_publication;
+#[path="source_native_geometry.rs"]mod source_native_geometry;
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.objective_analysis_authorized||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||
   !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|x|x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit())){return Ok(false);}
@@ -29,7 +30,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    let shared=super::visual_context_graph::goal_evidence(s,&s.text,grant,cancel)?.unwrap_or(Value::Null);
    let reviewed_kind=if storyboard{"reviewed-storyboard"}else if artifact&&learned{"reviewed-learned-visual-artifact"}else if artifact{"reviewed-visual-artifact"}else if learned{"reviewed-learned-conceptual-illustration"}else if interface["kind"]=="conceptual-illustration"{"reviewed-conceptual-illustration"}else{"reviewed-interaction-design"};interface["kind"]=json!(reviewed_kind);interface["reference"]=reference;interface["sharedVisualGoalEvidence"]=shared;(brief,interface,true)
   }else{(brief,interface,false)}
- }else if let Some((b,v))=reviewed_design::source(s,grant,cancel)?{(b,v,true)}else if let Some((b,v))=super::super::engineering::visual_document::from_utterance(&s.text)?{(b,v,false)}else if let Some((b,v))=reviewed_argument::source(s,grant,cancel)?{(b,v,true)}else{return Ok(false);};
+ }else if let Some((b,v))=reviewed_design::source(s,grant,cancel)?{(b,v,true)}else if let Some((b,v))=super::super::engineering::visual_document::from_utterance(&s.text)?{(b,v,false)}else if let Some((b,v))=reviewed_argument::source(s,grant,cancel)?{(b,v,true)}else if let Some((b,v))=source_native_geometry::acquire(s,grant,cancel)?{(b,v,false)}else{return Ok(false);};
  let mem=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=super::super::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
  let Some(available)=mem.checked_sub(held).filter(|m|*m>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(true)};
  let mut child=grant.clone();child["memoryBytes"]=json!(available);

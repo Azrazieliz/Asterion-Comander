@@ -1,7 +1,9 @@
 import argparse
 import hmac
 import json
+import math
 import secrets
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from interfaces import shape
@@ -9,24 +11,62 @@ from interfaces import shape
 BASE = Path(__file__).resolve().parent
 PLAN = json.loads((BASE / "application_ui_plan.json").read_text(encoding="utf-8"))
 MODE = PLAN["runtimeMode"]
+if MODE == "state" and PLAN["stateContract"] != json.loads((BASE / "event_journal_contract.json").read_text(encoding="utf-8")):
+    raise ValueError("exact state UI contract identity mismatch")
+
+def exact_json(text):
+    if not isinstance(text, str): raise ValueError("exact JSON text required")
+    def unique(rows):
+        result={}
+        for key,value in rows:
+            if key in result: raise ValueError("duplicate exact JSON field")
+            result[key]=value
+        return result
+    def finite(text):
+        n=float(text)
+        if not math.isfinite(n):raise ValueError("finite JSON number required")
+        return n
+    def integer(text):
+        n=int(text)
+        if not -(1<<63)<=n<(1<<64):raise ValueError("original JSON integer extent")
+        return n
+    return json.loads(text,object_pairs_hook=unique,parse_float=finite,parse_int=integer,parse_constant=lambda x: (_ for _ in ()).throw(ValueError("finite JSON number required")))
 
 def typed(spec, value):
     k = spec["kind"]
-    if k == "integer":
+    if k in ("integer", "unsignedInteger"):
         if not isinstance(value, str) or not value.lstrip("-").isdigit():
             raise ValueError("exact decimal integer required")
         n = int(value)
-        if not -(1 << 63) <= n < (1 << 63): raise ValueError("signed integer extent")
+        lo=spec.get("minimum",0 if k=="unsignedInteger" else -(1<<63))
+        hi=spec.get("maximum",(1<<64)-1 if k=="unsignedInteger" else (1<<63)-1)
+        if not lo<=n<=hi: raise ValueError("original integer extent")
         return n
+    if k == "number":
+        n=exact_json(value)
+        if type(n) not in (int,float): raise ValueError("exact JSON number required")
+        return n
+    if k == "union":
+        if not isinstance(value,dict) or set(value)!={"branch","value"} or type(value["branch"]) is not int:
+            raise ValueError("explicit original representation alternative required")
+        i=value["branch"]
+        if not 0<=i<len(spec["options"]):raise ValueError("unknown representation alternative")
+        return typed(spec["options"][i],value["value"])
     if k == "record":
-        if not isinstance(value, dict): raise ValueError("named record required")
-        return {key: typed(s, value[key]) for key, s in spec["fields"].items() if key in value}
+        if not isinstance(value,dict) or not isinstance(value.get("fields"),dict): raise ValueError("named record required")
+        rows=value["fields"]
+        if any(key not in spec["fields"] for key in rows):raise ValueError("unknown named record field")
+        result={key:typed(s,rows[key]) for key,s in spec["fields"].items() if key in rows}
+        if spec.get("additional"):
+            extras=exact_json(value.get("additional","{}"))
+            if not isinstance(extras,dict) or any(k in spec["fields"] for k in extras):raise ValueError("additional record field conflicts with declared fields")
+            result.update(extras)
+        return result
     if k == "array":
         if not isinstance(value, list): raise ValueError("array required")
         return [typed(spec["items"], x) for x in value]
     if k == "any":
-        if not isinstance(value, str): raise ValueError("exact JSON text required")
-        return json.loads(value)
+        return exact_json(value)
     return value
 
 def display(value):
@@ -38,6 +78,33 @@ def display(value):
     return value
 
 def dispatch(args, action, body):
+    if MODE == "state":
+        from event_journal import EventJournal
+        session=body["session"]
+        if not isinstance(session,str) or not session.strip():raise ValueError("explicit existing or new session identity required")
+        journal=EventJournal(args.db)
+        if action=="initialize":
+            state=typed(PLAN["stateContract"]["stateShape"],body["state"])
+            journal.initialize(session,state)
+            return {"session":session,**journal.snapshot(session)}
+        if action=="inspect":return {"session":session,**journal.snapshot(session)}
+        if action=="submit-event":
+            op=next((r for r in PLAN["stateContract"]["actualOriginalCommandInterfaces"] if r["actualCommandIdentity"]==body["operation"]),None)
+            if op is None:raise ValueError("unknown original source operation")
+            identity=body["eventIdentity"]
+            if not isinstance(identity,str) or not identity.strip():raise ValueError("explicit event identity required")
+            arguments=typed(op["actualOriginalTypedArguments"],body["arguments"])
+            if not shape(op["actualOriginalTypedArguments"],arguments):raise ValueError("original command argument mismatch")
+            journal.snapshot(session)
+            journal.submit(session,identity,{"operation":body["operation"],"arguments":arguments})
+            return {"session":session,**journal.snapshot(session)}
+        if action in ("process","process-background"):
+            if action=="process-background":
+                import asyncio
+                result=asyncio.run(journal.process_one_async(session))
+            else:result=journal.process_one(session)
+            return {"session":session,"lastOperation":result,**journal.snapshot(session)}
+        raise ValueError("unknown original state lifecycle operation")
     if action == "submit":
         value = typed(PLAN["publicInput"], body["input"])
         if not shape(PLAN["publicInput"], value): raise ValueError("original input interface mismatch")
@@ -129,6 +196,6 @@ def main():
                 if not 0<n<=2*1024*1024: raise ValueError("request extent")
                 body=json.loads(self.rfile.read(n))
                 self.json(200,display(dispatch(args,self.path.removeprefix("/operation/"),body)))
-            except (ValueError, KeyError, TypeError, RuntimeError) as exc: self.json(400,{"error":str(exc)})
+            except (ValueError, KeyError, TypeError, RuntimeError, sqlite3.Error) as exc: self.json(400,{"error":str(exc)})
     ThreadingHTTPServer(("127.0.0.1",args.port),Handler).serve_forever()
 if __name__ == "__main__": main()

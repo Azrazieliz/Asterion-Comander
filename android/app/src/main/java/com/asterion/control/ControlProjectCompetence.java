@@ -205,7 +205,7 @@ final class ControlProjectCompetence {
             JSONObject admitted=ControlWholeProjectGoal.admit(store,request.getJSONObject("reviewedWholeProjectGoal"));
             if(!project.equals(admitted.getString("project")))throw new SecurityException("Original independently assessed source computation project changed.");
             JSONObject nested=chosenSourceSystem.getJSONObject("result"),qualified=nested.getJSONObject("portableNativeSystemSkillQualification");artifact=chosenSourceSystem.getJSONObject("capsule");kind="native-computation";
-            assessment=new JSONObject().put("actualNativeSystemQualification",qualified).put("actualIndependentOriginalOutcomeComparisons",nested.getJSONArray("independentFrozenObjectiveEvaluation")).put("exactOriginalSourceComputationRoute",chosenSourceSystem.getJSONObject("origin")).put("componentOnly",true).put("wholeOriginalGoalQualified",false);
+            assessment=new JSONObject().put("actualNativeSystemQualification",qualified).put("actualIndependentOriginalOutcomeComparisons",ControlSourceSystemQualification.nativeIndependentComparisons(nested)).put("exactOriginalSourceComputationRoute",chosenSourceSystem.getJSONObject("origin")).put("componentOnly",true).put("wholeOriginalGoalQualified",false);
         }else if(chosenComponent!=null){
             validateComponentScope(request,full,chosenComponent);JSONObject a=chosenComponent.getJSONObject("actualAcquisition");
             selectedAcquisition=a;artifact=a.getJSONObject("capsule");kind="native-computation";
@@ -220,14 +220,14 @@ final class ControlProjectCompetence {
             validateStandaloneTransitionScope(request,full,result);
             if(!request.getJSONObject("reviewedCompetenceAcquisition").getString("mappingDigest").equals(result.getJSONObject("selectedMapping").optString("mappingDigest")))throw new SecurityException("Selected original executable mapping changed.");
             selectedAcquisition=result;artifact=result.optJSONObject("capsule");assessment=result.optJSONObject("independentAssessment");kind="native-computation";
-        }else if("native-independent-source-system-package-proposed".equals(state)&&ControlSourceSystemInvention.OP.equals(request.optString("operation"))&&Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))){
+        }else if(ControlSourceSystemQualification.nativeQualifiedState(result)&&ControlSourceSystemInvention.OP.equals(request.optString("operation"))&&Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))){
             // Exact original source Work was independently evaluated by the
             // native interpreter. Generated package compilation is separate.
             ControlSourceSystemInvention.admit(store,request.getJSONObject("reviewedSystemInvention"));
             artifact=result.optJSONObject("portableNativeSystemSkill");JSONObject qualification=result.optJSONObject("portableNativeSystemSkillQualification");
-            JSONObject body=qualification==null?null:qualification.optJSONObject("body");JSONArray independent=result.optJSONArray("independentFrozenObjectiveEvaluation");
+            JSONObject body=qualification==null?null:qualification.optJSONObject("body");JSONArray independent=ControlSourceSystemQualification.nativeIndependentComparisons(result);
             if(artifact!=null&&body!=null&&independent!=null&&independent.length()>=2&&artifact.getString("digest").equals(body.optString("capsuleDigest"))&&result.getString("frozenProgramDigest").equals(body.optString("originalSourceSystemDigest"))&&Boolean.TRUE.equals(body.opt("actualNativeInterpretedProgramQualified"))&&Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(body.opt("actualGeneratedPackageCompiled"))){
-                assessment=new JSONObject().put("actualNativeSystemQualification",qualification).put("actualIndependentOriginalOutcomeComparisons",independent);kind="native-computation";
+                assessment=new JSONObject().put("actualNativeSystemQualification",qualification).put("actualIndependentOriginalOutcomeComparisons",independent);if(!"native-independent-source-system-package-proposed".equals(state))assessment.put("actualGeneratedPackageExecutionEstablished",false).put("nativeComputationOnly",true);kind="native-computation";
             }
         }else if("cross-project-native-competence-independently-requalified".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))&&
             Boolean.TRUE.equals(full.opt("hostCrossProjectOriginRevalidated"))){
@@ -310,7 +310,7 @@ final class ControlProjectCompetence {
             JSONObject body=artifact.getJSONObject("body");
             descriptor.put("originalObjective",body.getString("originalObjective")).put("externalInputShape",body.getJSONObject("externalInputShape"))
                 .put("outputShape",body.getJSONObject("outputShape")).put("portablePureExecution",true);
-            if(chosenComponent!=null||chosenLocal!=null||chosenSourceSystem!=null)descriptor.put("componentOnly",true).put("wholeOriginalGoalQualificationImplied",false);
+            if(chosenComponent!=null||chosenLocal!=null||chosenSourceSystem!=null||ControlSourceSystemInvention.OP.equals(request.optString("operation"))&&ControlSourceSystemQualification.nativeQualifiedState(result)&&!"native-independent-source-system-package-proposed".equals(state))descriptor.put("componentOnly",true).put("wholeOriginalGoalQualificationImplied",false);
             if(selectedAcquisition!=null){
                 JSONObject unified=selectedAcquisition.optJSONObject("actualUnifiedExperienceOutcome"),ub=unified==null?null:unified.optJSONObject("body");
                 if(ub!=null&&"asterion.control.unified-native-experience-outcome/1".equals(ub.opt("schema"))&&artifact.getString("digest").equals(ub.opt("mechanismArtifactDigest"))
@@ -344,7 +344,7 @@ final class ControlProjectCompetence {
         JSONObject r=full.optJSONObject("nativeContinuationResult");if(r==null)r=full;
         String state=r.optString("state");JSONObject body=r.optJSONObject("body");
         return ControlSourceSystemQualification.wholeProjectCandidates(full,r).length()>0||qualifiedStudyComponents(full,r).length()>0||java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified","unified-goal-learning-study-qualified","cross-project-native-competence-independently-requalified","cross-project-source-method-freshly-supported","cross-project-relational-abstraction-fresh-source-supported").contains(state)
-            ||"native-independent-source-system-package-proposed".equals(state)&&r.optJSONObject("portableNativeSystemSkill")!=null&&full.optBoolean("hostOriginalCompetenceSourcesRevalidated")
+            ||ControlSourceSystemQualification.nativeQualifiedState(r)&&r.optJSONObject("portableNativeSystemSkill")!=null&&full.optBoolean("hostOriginalCompetenceSourcesRevalidated")
             ||full.optJSONObject("sourceWorkSkill")!=null&&full.optBoolean("originalObservationsReplayed")
             ||body!=null&&("asterion.control.original-source-research-synthesis/1".equals(body.opt("schema"))&&body.optJSONObject("portableMethodCandidate")!=null&&full.optBoolean("hostSourceSynthesisMethodInputsRevalidated")
             ||"asterion.control.explanatory-research-agenda/1".equals(body.opt("schema"))&&body.optJSONObject("reusableResearchSkill")!=null

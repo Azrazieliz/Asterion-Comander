@@ -281,7 +281,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(operational_self_dialogue::roots(s).map(str::to_owned));
     sources.extend(dialogue::discourse_roots(s));
     sources.extend(meaning_context::roots(s));
-    sources.extend(source_presence_state::roots(s));
+    sources.extend(source_presence_state::roots(s));sources.extend(visual_context_graph::owner_role_correction_roots(s));
     sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
     sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
@@ -1644,6 +1644,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let act=s.meaning["act"].as_str().unwrap_or("").to_owned();
             match act.as_str(){
                 "assert"=>{
+                    if visual_context_graph::owner_role_correction(s,grant,cancel)?{return Ok(());}
                     let mut facts=Vec::new();for atom in interpreted_atoms(s)?{
                         if let Err(e)=atom.validate(true){reject(s,"reference-resolution",json!({"detail":e,"atom":atom}));return Ok(());}
                         let fact=owner_statement_fact(s,atom)?;
