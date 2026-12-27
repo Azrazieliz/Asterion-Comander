@@ -182,6 +182,9 @@ pub(crate) fn prototype_objective_score(i:usize,objective_vector:Option<&[f32]>)
 /// Internal source bank access for cross-view semantic induction. It returns
 /// the exact immutable fit-caption receipts, never labels inferred from an
 /// unrelated caller or a second external model.
+/// Exact packed original fit-source visual embeddings, exposed only after the
+/// existing corpus/model revision and source provenance verification.
+pub(crate) fn original_analogue_vector(index:usize,memory:u64)->Result<Vec<f32>,String>{let m=model(memory)?;let b=prototypes(memory,m)?;if index>=b.rows.len(){return Err("E_INTEGRITY: source analogue index".into());}let start=index*EMBED;Ok(PROTOTYPES[start..start+EMBED].iter().map(|&v|(v as i8 as f32)/127.).collect())}
 pub(crate) fn original_analogue_bank(memory:u64)->Result<(&'static [Value],Value),String>{let m=model(memory)?;let b=prototypes(memory,m)?;Ok((&b.rows,json!({"modelSha256":m.manifest["packedModelSha256"],"sourcePrototypeMetadataSha256":b.assessment["prototypeMetadataSha256"],"exactFitPrototypeCount":b.rows.len(),"externalModel":false})))}
 pub fn analogue_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: source-preprocessed RGB bytes")?;

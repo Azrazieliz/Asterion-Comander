@@ -15,6 +15,27 @@ fn term(nodes:&[Value],semantic:&Value,id:usize,role:&str)->Option<Term>{let n=n
 fn content(term:&Term)->bool{matches!(term.pos.as_str(),"NOUN"|"PROPN"|"VERB"|"ADJ"|"ADV"|"PRON"|"NUM"|"X")}
 fn clauses(graph:&Value,semantic:&Value)->Result<Vec<Clause>>{
     let nodes=graph["tokens"].as_array().ok_or("E_OBJECTIVE: original token graph")?;let frames=graph["frames"].as_array().ok_or("E_OBJECTIVE: original clause graph")?;
+    // Original clause force is a graph, not the incidental traversal order
+    // of the dependency parser's frames. A coordinated subjectless bare
+    // clause can inherit a directive candidate from its actual source
+    // parent (including a negative finite-auxiliary construction).
+    let mut directive_heads=BTreeSet::<usize>::new();let mut inherited=BTreeMap::<usize,usize>::new();let mut children=BTreeMap::<usize,Vec<usize>>::new();
+    for frame in frames{
+        let Some(id)=frame["head"].as_u64().and_then(|v|usize::try_from(v).ok())else{continue;};
+        let local=nodes.iter().filter(|row|row["head"]==json!(id)).collect::<Vec<_>>();
+        let direct=frame["directiveMorphology"]==true||local.iter().any(|row|row["relation"]=="aux"&&row["tag"].as_str().is_some_and(|tag|tag.contains("Mood=Imp")));
+        if direct{directive_heads.insert(id);}
+        let question=frame.get("questionPunctuation").unwrap_or(&graph["questionPunctuation"])==true;
+        let head_tag=nodes.get(id.saturating_sub(1)).and_then(|v|v["tag"].as_str()).unwrap_or("");
+        let finite_aux=local.iter().any(|row|row["relation"]=="aux"&&row["partOfSpeech"]=="AUX"&&row["tag"].as_str().is_some_and(|tag|tag.contains("VerbForm=Fin")));
+        let negative=local.iter().any(|row|row["tag"].as_str().is_some_and(|tag|tag.contains("Polarity=Neg")));
+        let subject=local.iter().any(|row|row["relation"].as_str().is_some_and(|v|v.starts_with("nsubj")||v.starts_with("csubj")))||frame["arguments"].as_array().into_iter().flatten().any(|r|r["relation"].as_str().is_some_and(|v|v.starts_with("nsubj")||v.starts_with("csubj")));
+        if question||subject||!head_tag.contains("VerbForm=Inf"){continue;}
+        let relation=frame["parentRelation"].as_str().unwrap_or("");let parent=frame["parent"].as_u64().and_then(|v|usize::try_from(v).ok()).unwrap_or(0);
+        if (parent==0||relation=="root")&&finite_aux&&negative{directive_heads.insert(id);}
+        else if parent!=id&&parent>0&&matches!(relation,"parataxis"|"conj")&&(!finite_aux||negative){children.entry(parent).or_default().push(id);}
+    }
+    let mut agenda=directive_heads.iter().copied().collect::<Vec<_>>();while let Some(parent)=agenda.pop(){for &child in children.get(&parent).into_iter().flatten(){if directive_heads.insert(child){inherited.insert(child,parent);agenda.push(child);}}}
     let mut result=vec![];
     for frame in frames{let head_id=frame["head"].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_OBJECTIVE: clause head")?;
         let head=term(nodes,semantic,head_id,"predicate").ok_or("E_OBJECTIVE: predicate span")?;
@@ -29,17 +50,16 @@ fn clauses(graph:&Value,semantic:&Value)->Result<Vec<Clause>>{
         let head_tag=nodes.get(head_id.saturating_sub(1)).and_then(|v|v["tag"].as_str()).unwrap_or("");
         let finite_aux=local_children.iter().filter(|row|row["relation"]=="aux"&&row["partOfSpeech"]=="AUX"&&row["tag"].as_str().is_some_and(|tag|tag.contains("VerbForm=Fin"))).map(|row|row["id"].clone()).collect::<Vec<_>>();
         let has_subject=local_children.iter().any(|row|row["relation"].as_str().is_some_and(|v|v.starts_with("nsubj")||v.starts_with("csubj")))||frame["arguments"].as_array().into_iter().flatten().any(|r|r["relation"].as_str().is_some_and(|v|v.starts_with("nsubj")||v.starts_with("csubj")));
-        let independent_or_coordinated=matches!(frame["parentRelation"].as_str(),Some("root"|"parataxis"|"conj"))||frame["parent"].as_u64()==Some(0);
-        let parent_directive=result.iter().any(|prior:&Clause|prior.head_id as u64==frame["parent"].as_u64().unwrap_or(0)&&prior.directive);
-        let negative_auxiliary_directive=!question&&negative&&!has_subject&&!finite_aux.is_empty()&&head_tag.contains("VerbForm=Inf")&&independent_or_coordinated&&(frame["parent"].as_u64()==Some(0)||parent_directive);
-        let directive=direct_morphology||negative_auxiliary_directive;
+        let negative_auxiliary_directive=!direct_morphology&&directive_heads.contains(&head_id)&&negative&&!finite_aux.is_empty();
+        let inherited_directive=inherited.get(&head_id).copied();
+        let directive=direct_morphology||directive_heads.contains(&head_id);
         let constraint=directive&&negative&&!question;
         let mut terms=vec![];let mut seen=BTreeSet::new();
         for arg in frame["arguments"].as_array().ok_or("E_OBJECTIVE: argument graph")?{let role=arg["relation"].as_str().ok_or("E_OBJECTIVE: observed dependency role")?;
             for id in arg["tokens"].as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|v|usize::try_from(v).ok()){
                 if seen.insert(id){if let Some(token)=term(nodes,semantic,id,role){if content(&token){terms.push(token);}}}
             }}
-        result.push(Clause{head,terms,parent:frame["parent"].as_u64().unwrap_or(0)as usize,head_id,relation:frame["parentRelation"].as_str().unwrap_or("").to_owned(),directive,constraint,sentence:frame["sentence"].as_u64().unwrap_or(0),spans:frame["sourceSpans"].clone(),scope:json!({"actualOriginalNegativeAuxiliaryDirectiveCandidate":negative_auxiliary_directive,"originalFiniteAuxiliaryTokenIds":finite_aux,"actualOriginalSubjectRolePresent":has_subject,"originalHeadMorphology":head_tag,"originalDirectiveMorphologyCandidateNotCompleteMeaning":true,"construction":semantic["constructionRoleHypotheses"].as_array().into_iter().flatten().filter(|row|row["roleToken"]==json!(head_id)).collect::<Vec<_>>(),"sourceRelations":semantic["relationalHypotheses"].as_array().into_iter().flatten().filter(|row|row["governorCandidate"]==json!(head_id)||row["objectCandidate"]==json!(head_id)).collect::<Vec<_>>()})});
+        result.push(Clause{head,terms,parent:frame["parent"].as_u64().unwrap_or(0)as usize,head_id,relation:frame["parentRelation"].as_str().unwrap_or("").to_owned(),directive,constraint,sentence:frame["sentence"].as_u64().unwrap_or(0),spans:frame["sourceSpans"].clone(),scope:json!({"actualOriginalNegativeAuxiliaryDirectiveCandidate":negative_auxiliary_directive,"actualInheritedOriginalDirectiveParentCandidate":inherited_directive,"originalFiniteAuxiliaryTokenIds":finite_aux,"actualOriginalSubjectRolePresent":has_subject,"originalHeadMorphology":head_tag,"originalDirectiveMorphologyCandidateNotCompleteMeaning":true,"construction":semantic["constructionRoleHypotheses"].as_array().into_iter().flatten().filter(|row|row["roleToken"]==json!(head_id)).collect::<Vec<_>>(),"sourceRelations":semantic["relationalHypotheses"].as_array().into_iter().flatten().filter(|row|row["governorCandidate"]==json!(head_id)||row["objectCandidate"]==json!(head_id)).collect::<Vec<_>>()})});
     }Ok(result)
 }
 fn subwords(text:&str)->BTreeSet<String>{let s=format!("^{}$",text.to_lowercase());let chars=s.chars().collect::<Vec<_>>();let mut result=BTreeSet::new();for n in 2..=chars.len().min(4){for part in chars.windows(n){result.insert(part.iter().collect());}}result}

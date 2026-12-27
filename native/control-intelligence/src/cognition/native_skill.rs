@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use super::{continuation, engineering};
 
+#[path="native_skill_observed_interface.rs"]
+mod observed_interface;
+
 const CAPSULE: &str = "asterion.control.native-computation-skill/1";
 const CURSOR: &str = "asterion.control.native-computation-skill-cursor/1";
 fn pin(domain: &str, value: &Value) -> Result<String, String> {
@@ -214,6 +217,9 @@ pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let capsule=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&capsule)?;bound_size(&capsule,memory)?;
     Ok(json!({"state":"native-computation-skill-created","capsule":capsule,"skillDigest":capsule["digest"],"portableCompositionEstablished":true,"executionEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
+/// Internal post-freeze actual source-system qualification can widen the
+/// observed typed contract without copying independent held values.
+pub(super) fn expand_independently_observed_source_interface(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{observed_interface::expand(cap,held,source,memory)}
 pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
     let b=&cap["body"];if b["schema"]!=CAPSULE||cap["digest"]!=pin("control.native-skill.capsule",b)?||b["ambientCapabilitiesAllowed"]!=false||b["externalEffectsAuthorized"]!=false||b["publicationAuthorized"]!=false||b["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill capsule identity or authority".into());}
     original_content_pins(&b["originalSourceContentPins"])?;
@@ -224,7 +230,7 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
         let rows=s["sourceExamples"].as_array().filter(|v|v.len()>=2).ok_or("E_EVIDENCE: native skill source examples")?;
         if s["sourceExamplesAreExecutablePredictions"]==true&&(s["predictionReplayEstablishesMeasuredObservation"]!=false||rows.iter().any(|r|r["evidenceKind"]!="source-executable-prediction-replay"||r["actualReplayReceipt"].is_null())){return Err("E_EVIDENCE: predictive source replay is not a measured observation".into());}
         if rows.iter().any(|r|r.get("input").is_none()||r.get("output").is_none()||r["sourceRowDigest"].as_str().is_none_or(|v|v.len()!=64)){return Err("E_EVIDENCE: incomplete skill source row".into());}
-        if s["inputShape"]!=shape(&rows.iter().map(|e|&e["input"]).collect::<Vec<_>>())?||s["outputShape"]!=shape(&rows.iter().map(|e|&e["output"]).collect::<Vec<_>>())?{return Err("E_INTEGRITY: native skill evidence shape changed".into());}
+        let fit_input=shape(&rows.iter().map(|e|&e["input"]).collect::<Vec<_>>())?;let fit_output=shape(&rows.iter().map(|e|&e["output"]).collect::<Vec<_>>())?;observed_interface::validate_stage(s,&fit_input,&fit_output)?;
         if let Some(support)=s.get("originalEvidenceSources"){
             let rows=support.as_array().filter(|a|a.len()<=96).ok_or("E_SCOPE: retained native skill evidence support")?;
             for row in rows{if evidence_support(row)?!=*row{return Err("E_INTEGRITY: native skill original source support changed".into());}}
