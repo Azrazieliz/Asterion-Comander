@@ -1,0 +1,608 @@
+//! Actual workspace acquisition/evaluation adapter for the unified native
+//! meaning graph. The original source admission remains authoritative;
+//! the canonical graph supplies the incumbent native proof/planning inputs
+//! and stores exact source-backed discourse, not another world fact store.
+use super::*;
+use semantic::meaning_graph::{Admission,ContextLinkKind,ContextScope,Expression,MeaningGraph,Modality,ProofRequest,Qualification,ScopeMode,SourcePin,SourceRole,SpeechForce,TermKind,TruthSupport,TypeConstraint};
+
+const CURRENT:&str="nativeCurrentMeaningGraph";
+const CONTEXT:&str="sourceNativeSemanticMeaningContext";
+const CURRENT_SCHEMA:&str="asterion.control.native-current-meaning/1";
+const RETAINED_SCHEMA:&str="asterion.control.retained-native-meaning/1";
+const MAX_RECEIPT_BYTES:u64=192<<10;
+fn hash(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
+fn seal_digest(v:&Value)->Result<String,String>{let mut body=v.clone();if let Some(row)=body.as_object_mut(){row.remove("digest");}digest("control.workspace.meaning-context",&body)}
+fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(seal_digest(&v)?);Ok(v)}
+fn valid(v:&Value,schema:&str)->bool{v["schema"]==schema&&v["digest"].as_str()==seal_digest(v).ok().as_deref()}
+fn semantic_position(s:&Interaction)->u64{
+ let row=&s.discourse[CONTEXT];let prior=row["lastSemanticTurnPosition"].as_u64().unwrap_or(0);
+ if row["lastOriginalOwnerSource"]==s.source&&prior>0{prior}else{prior.saturating_add(1)}
+}
+fn project_identity(s:&Interaction)->Option<String>{
+ if s.project_intent_continuity.is_object(){for k in ["projectId","projectIdentity","projectScopeIdentity","scopeIdentity"]{if let Some(v)=s.project_intent_continuity[k].as_str().filter(|v|!v.is_empty()){return Some(v.to_owned());}}}
+ None
+}
+fn owner_pin(s:&Interaction,span:Option<[u64;2]>)->SourcePin{
+ SourcePin{root:s.source.clone(),modality:Modality::OwnerUtterance,sha256:Some(hash(&s.text)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:None,original_byte_span:span.or_else(||(!s.text.is_empty()).then_some([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)])),original_time_interval_us:None,model_revision:s.model["revision"].as_str().map(str::to_owned),receipt_digest:None}
+}
+fn scope(s:&Interaction,mode:ScopeMode,source:&str,binder:&str,lang:&str,time:Option<i64>)->Result<ContextScope,String>{
+ let project=project_identity(s);let identity=if mode==ScopeMode::NativeContext{digest("control.meaning.native-context",&json!([project,"retained-native-world"]))?}else{digest("control.meaning.source-context",&json!([project,source,mode]))?};
+ Ok(ContextScope{mode:mode.clone(),identity,original_source:if mode==ScopeMode::NativeContext{None}else{Some(source.into())},project_identity:project,language:Some(lang.into()),time,binding_scope:Some(binder.into())})
+}
+fn qualification(act:&str,mode:&ScopeMode)->Qualification{
+ match mode{ScopeMode::Hypothetical=>Qualification::Hypothetical,ScopeMode::Desired=>Qualification::Desired,ScopeMode::SourceAttributed|ScopeMode::Reported=>Qualification::SourceAttributed,ScopeMode::Observation=>Qualification::ObservedSourceMeasurement,ScopeMode::Unresolved=>Qualification::Unresolved,_=>if act=="assert"{Qualification::ExplicitOwnerStatement}else{Qualification::NativeAdmittedMeaning}}
+}
+fn force(act:&str,meaning:&Value)->SpeechForce{match act{
+ "assert"|"rule"=>SpeechForce::Assert,"query"|"source-typed-role-query"|"source-meaning-invariant-query"|"source-composed-scope-query"|"source-proposition-discourse-query"|"source-event-relation-query"=>if meaning["explain"]==true{SpeechForce::Explain}else{SpeechForce::Question},
+ "count-query"=>SpeechForce::Count,"alternative-query"=>SpeechForce::Alternative,"goal"=>SpeechForce::Goal,"goal-deliberation"=>SpeechForce::Plan,"counterfactual-query"|"causal-query"|"source-grounded-document-explanation"=>SpeechForce::Explain,
+ "source-modal-conversation"=>if meaning["modalReading"]["originalQuestion"]==true{SpeechForce::Question}else{SpeechForce::Report},
+ "source-context-comparison"|"judgment-comparison"=>SpeechForce::Compare,_=>SpeechForce::Other,
+}}
+fn expr(g:&mut MeaningGraph,sc:&ContextScope,expression:Expression,q:Qualification,pin:&str)->Result<String,String>{g.add_expression(sc,expression,q,BTreeSet::from([pin.into()]))}
+fn actual_atoms(v:&Value)->Option<Vec<Atom>>{let rows=decode::<Vec<Atom>>(v,"native meaning graph atoms").ok()?;(!rows.is_empty()&&rows.len()<=16&&rows.iter().all(|a|a.validate(false).is_ok())).then_some(rows)}
+fn atoms_expression(g:&mut MeaningGraph,sc:&ContextScope,atoms:&[Atom],q:Qualification,pin:&str)->Result<String,String>{
+ let children=atoms.iter().map(|a|g.add_atom(sc,a,pin,q.clone())).collect::<Result<Vec<_>,_>>()?;g.add_conjunction(sc,children,q,pin)
+}
+fn unresolved(g:&mut MeaningGraph,sc:&ContextScope,value:&Value,pin:&str,reason:&str)->Result<String,String>{expr(g,sc,Expression::Unresolved{original_scope_digest:digest("control.meaning.original-unresolved-scope",value)?,reason:reason.into()},Qualification::Unresolved,pin)}
+fn source_role(g:&mut MeaningGraph,sc:&ContextScope,original:&Value,pin:&str,predicate:&str,roles:&[Value],q:Qualification)->Result<String,String>{
+ let mut out=vec![];for r in roles.iter().take(16){
+  let label=r["originalText"].as_str().or_else(||r["exactParticipantLabel"].as_str()).or_else(||r["actualRoleHead"]["originalText"].as_str()).or_else(||r["surface"].as_str());let Some(label)=label.filter(|v|!v.is_empty()&&v.len()<=512)else{continue;};
+  let role=r["role"].as_str().or_else(||r["actualRoleHead"]["predictedDependencyRole"].as_str()).or_else(||r["sourceRootRole"].as_str()).unwrap_or("original-source-role").to_owned();
+  let term=g.add_term(sc,TermKind::Entity{canonical:json!(label)})?;
+  let span=decode::<[u64;2]>(r.get("originalSpan").or_else(||r.get("originalByteSpan")).unwrap_or(&r["actualRoleHead"]["originalSpan"]),"exact role span").ok().filter(|[a,b]|a<b);
+  out.push(SourceRole{role,term,original_span:span,span_coordinate:"exact-original-local-structural-source-span".into()});
+ }
+ if predicate.is_empty(){return unresolved(g,sc,original,pin,"source role predicate unresolved");}
+ expr(g,sc,Expression::SourceRole{predicate:predicate.into(),roles:out,original_scope_digest:digest("control.meaning.original-role-scope",original)?},q,pin)
+}
+fn source_contract(g:&mut MeaningGraph,sc:&ContextScope,contract:&Value,pin:&str)->Result<Option<String>,String>{
+ let mut rows=vec![];for row in contract["candidateObligations"].as_array().into_iter().flatten().take(16){
+  let Some(predicate)=row["originalPredicate"].as_str()else{continue;};let roles=row["originalArgumentRoles"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  rows.push(source_role(g,sc,row,pin,predicate,roles,Qualification::Unresolved)?);
+ }
+ if rows.is_empty(){Ok(None)}else{Ok(Some(g.add_conjunction(sc,rows,Qualification::Unresolved,pin)?))}
+}
+fn quantified(g:&mut MeaningGraph,sc:&ContextScope,row:&Value,pin:&str,q:Qualification)->Result<Option<String>,String>{
+ let Some(premises)=actual_atoms(&row["premises"])else{return Ok(None);};let Ok(head)=decode::<Atom>(&row["conclusion"],"native quantified conclusion")else{return Ok(None);};let Some(binder)=row["quantifierScope"]["boundVariable"]["var"].as_str()else{return Ok(None);};
+ let mut scope=sc.clone();scope.binding_scope=Some(digest("control.meaning.quantified-binding-scope",&json!([sc.binding_scope,row["quantifierScope"],binder]))?);
+ let term=g.add_term(&scope,TermKind::Variable{name:binder.into(),binder:scope.binding_scope.clone().unwrap()})?;
+ let restriction=atoms_expression(g,&scope,&premises,q.clone(),pin)?;let conclusion=g.add_atom(&scope,&head,pin,q.clone())?;
+ let id=expr(g,&scope,Expression::Quantified{operator:row["quantifier"].as_str().unwrap_or("unresolved").into(),binder:term,restriction,conclusion,outer_negative:row["quantifierScope"]["quantifierOperatorNegated"]==true},q,pin)?;Ok(Some(id))
+}
+fn composed(g:&mut MeaningGraph,sc:&ContextScope,v:&Value,pin:&str,q:Qualification,depth:usize)->Result<Option<String>,String>{
+ if depth>16{return Ok(None);}let row=match v["kind"].as_str(){
+  Some("ground")=>return actual_atoms(&v["atoms"]).map(|a|atoms_expression(g,sc,&a,q,pin)).transpose(),
+  Some("quantified")=>return quantified(g,sc,&v["reading"],pin,q),
+  Some("event")=>return actual_atoms(&v["atoms"]).map(|a|atoms_expression(g,sc,&a,q,pin)).transpose(),
+  Some("all"|"any")=>{let mut children=vec![];for child in v["children"].as_array().into_iter().flatten(){let Some(id)=composed(g,sc,child,pin,q.clone(),depth+1)?else{return Ok(None);};children.push(id);}if children.is_empty(){return Ok(None);}if v["kind"]=="all"{Expression::All{children}}else{Expression::Any{children}}},
+  Some("not")=>{let Some(child)=composed(g,sc,&v["child"],pin,q.clone(),depth+1)?else{return Ok(None);};Expression::Not{child}},
+  Some("given")=>{let Some(guard)=composed(g,sc,&v["guard"],pin,Qualification::Hypothetical,depth+1)?else{return Ok(None);};let Some(consequence)=composed(g,sc,&v["then"],pin,q.clone(),depth+1)?else{return Ok(None);};Expression::Conditional{guard,consequence,source_operator:Some("explicit-hypothetical-guard".into()),necessary_only:false}},
+  _=>return Ok(None),
+ };Ok(Some(expr(g,sc,row,q,pin)?))
+}
+fn modal(g:&mut MeaningGraph,sc:&ContextScope,r:&Value,pin:&str,q:Qualification)->Result<Option<String>,String>{
+ let forces=r["possibleScopes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();if forces.is_empty(){return Ok(None);}
+ let content=if let Some(atoms)=actual_atoms(&r["contentMeaning"]["atoms"]){atoms_expression(g,sc,&atoms,q.clone(),pin)?}else{
+  let mut roles=vec![];for name in ["subjectRole","objectiveRole"]{if r[name].is_object(){let mut role=r[name].clone();role["role"]=json!(name);roles.push(role);}}
+  source_role(g,sc,r,pin,r["modalOperator"].as_str().unwrap_or("reported-modality"),&roles,q.clone())?
+ };
+ let condition=if r["conditionClause"].is_object(){Some(unresolved(g,sc,&r["conditionClause"],pin,"original modal condition requires independent scope interpretation")?)}else if r["conditionClause"].as_array().is_some_and(|v|!v.is_empty()){Some(unresolved(g,sc,&r["conditionClause"],pin,"original modal condition alternatives retained")?)}else{None};
+ let negation=r["possibleNegationScopes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+ Ok(Some(expr(g,sc,Expression::Modal{forces,content,negation_scopes:negation,condition,authority_term:None},q,pin)?))
+}
+fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pin:&str,depth:usize)->Result<Vec<String>,String>{
+ if depth>8{return Ok(vec![]);}let act=m["act"].as_str().unwrap_or("");let q=qualification(act,&sc.mode);let mut contents=vec![];
+ match act{
+  "rule"=>{if let(Some(premises),Ok(head))=(actual_atoms(&m["premises"]),decode::<Atom>(&m["conclusion"],"native rule conclusion")){let guard=atoms_expression(g,sc,&premises,Qualification::Hypothetical,pin)?;let conclusion=g.add_atom(sc,&head,q.clone(),pin)?;contents.push(expr(g,sc,Expression::Conditional{guard,consequence:conclusion,source_operator:Some("native-admitted-rule".into()),necessary_only:false},q.clone(),pin)?);}},
+  "scoped-quantified-query"=>for row in m["readings"].as_array().into_iter().flatten().take(8){if let Some(id)=quantified(g,sc,row,pin,q.clone())?{contents.push(id);}},
+  "source-composed-scope-query"=>for row in m["actualOriginalScopes"].as_array().into_iter().flatten().take(12){if let Some(id)=composed(g,sc,row,pin,q.clone(),0)?{contents.push(id);}},
+  "source-modal-conversation"=>{if let Some(id)=modal(g,sc,&m["modalReading"],pin,q.clone())?{contents.push(id);}},
+  "counterfactual-query"=>{if let Some(b)=actual_atoms(&m["atoms"]){
+   let assumptions=actual_atoms(&m["assumptions"]).map(|a|atoms_expression(g,sc,&a,Qualification::Hypothetical,pin)).transpose()?;
+   let retract=actual_atoms(&m["retract"]).map(|a|atoms_expression(g,sc,&a,Qualification::Hypothetical,pin)).transpose()?;
+   let mut purposes=vec![];for row in m["conversationPurposes"].as_array().into_iter().flatten().take(6){if let Some(atoms)=actual_atoms(&row["query"]){purposes.push(atoms_expression(g,sc,&atoms,Qualification::NativeAdmittedMeaning,pin)?);}}
+   if assumptions.is_some()||retract.is_some(){let target=atoms_expression(g,sc,&b,q.clone(),pin)?;contents.push(expr(g,sc,Expression::Hypothetical{assumptions,retract,query:target,replace_opposites:m["replaceOpposites"]==true,query_excluded:m.get("queryExcluded").filter(|v|!v.is_null()).cloned(),purpose_queries:purposes},q.clone(),pin)?);}}},
+  "goal"=>{if let Some(atoms)=actual_atoms(&m["atoms"]){let desired=atoms_expression(g,sc,&atoms,Qualification::Desired,pin)?;let mut constraints=vec![];for row in m["orderedMilestones"].as_array().into_iter().flatten().take(8){if let Some(atoms)=actual_atoms(row){constraints.push(atoms_expression(g,sc,&atoms,Qualification::Desired,pin)?);}}
+   contents.push(expr(g,sc,Expression::Goal{desired,conditions:vec![],constraints},Qualification::Desired,pin)?);}},
+  "conversation-sequence"=>{for row in s.answers["clauses"].as_array().into_iter().flatten().take(16){if row["answered"]!=true{continue;}let child=&row["meaning"];let child_act=child["act"].as_str().unwrap_or("");let mode=if child_act=="goal"{ScopeMode::Desired}else if child_act=="source-modal-conversation"{ScopeMode::Reported}else{sc.mode.clone()};let binder=digest("control.meaning.sequence-clause-binding",&json!([sc.binding_scope,row["sourceSpan"]]))?;let child_scope=scope(s,mode,&s.source,&binder,&s.language,decode(&row["answerTime"],"source clause answer time").unwrap_or(s.time))?;
+    let child_pin=if let Some((a,b))=row["sourceSpan"][0].as_u64().zip(row["sourceSpan"][1].as_u64()){if s.text.get(a as usize..b as usize)==row["originalText"].as_str(){g.add_source(owner_pin(s,Some([s.source_text_origin_offset.saturating_add(a),s.source_text_origin_offset.saturating_add(b)])))?}else{continue;}}else{pin.into()};contents.extend(meaning_roots(s,g,child,&child_scope,&child_pin,depth+1)?);}},
+  _=>{if let Some(atoms)=actual_atoms(&m["atoms"]){contents.push(atoms_expression(g,sc,&atoms,q.clone(),pin)?);}},
+ }
+ if contents.is_empty(){if let Some(id)=source_contract(g,sc,&m["sourceObligationContract"],pin)?{contents.push(id);}else if act.is_empty(){return Ok(vec![]);}else{contents.push(unresolved(g,sc,m,pin,"original meaning route has no independently admitted canonical proposition")?);}}
+ let mut out=vec![];for mut content in contents{
+  let f=force(act,m);if matches!(f,SpeechForce::Question|SpeechForce::Count|SpeechForce::Alternative|SpeechForce::Explain){
+   let descriptors=m["sourceTypedAnswerConstraints"].as_array().cloned().unwrap_or_else(||if m["sourceTypedAnswerConstraint"].is_object(){vec![m["sourceTypedAnswerConstraint"].clone()]}else{vec![]});let mut constraints=vec![];
+   for descriptor in descriptors{let Some(label)=descriptor["classDescriptor"].as_str().filter(|v|!v.is_empty())else{continue;};let name=descriptor["answerVariable"].as_str().unwrap_or("answer");let variable=g.add_term(sc,TermKind::Variable{name:name.into(),binder:sc.binding_scope.clone().unwrap_or_else(||sc.identity.clone())})?;let class=g.add_term(sc,TermKind::Concept{namespace:format!("{}:source-class",sc.language.as_deref().unwrap_or("unknown")),identity:label.into()})?;constraints.push(TypeConstraint{variable_term:variable,class_term:class,original_descriptor:descriptor.clone(),original_role_position:descriptor["answerRolePosition"].as_u64()});}
+   let excluded=m.get("excludedBinding").filter(|v|!v.is_null()).cloned();if !constraints.is_empty()||excluded.is_some(){content=expr(g,sc,Expression::QueryScope{content,class_constraints:constraints,excluded_binding:excluded},q.clone(),pin)?;}
+  }
+  out.push(expr(g,sc,Expression::Speech{force:f,content,original_act:act.into()},q.clone(),pin)?);
+ }
+ Ok(out)
+}
+fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("goal"|"goal-deliberation"|"source-deferred-computational-objective")=>ScopeMode::Desired,Some("source-modal-conversation")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
+fn meaning_digest(s:&Interaction)->Result<String,String>{digest("control.meaning.actual-native-input",&s.meaning)}
+fn original_span(s:&Interaction)->Option<[u64;2]>{(!s.text.is_empty()).then_some([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)])}
+fn add_role_transfers(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{
+ for mapping in s.meaning["roleEquivalenceTransfer"].as_array().into_iter().flatten().take(8){
+  if mapping["sourceDisjointValidated"]!=true||mapping["worldFactsAsserted"]!=false{continue;}
+  let(Ok(original),Ok(projected))=(decode::<Atom>(&mapping["originalAtom"],"actual original role mapping"),decode::<Atom>(&mapping["transformedAtom"],"actual projected role mapping"))else{continue;};
+  let mut sources=mapping["fitSources"].as_array().into_iter().flatten().chain(mapping["heldoutSources"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+  for edge in mapping["mappingPath"].as_array().into_iter().flatten(){sources.extend(edge["fitSources"].as_array().into_iter().flatten().chain(edge["heldoutSources"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));}
+  if sources.len()<3||sources.iter().any(|v|!registered_utterance(v)){continue;}
+  let digest=digest("control.meaning.independently-qualified-role-transfer",mapping)?;let mut pins=BTreeSet::from([owner.into()]);
+  for source in sources{pins.insert(g.add_source(SourcePin{root:source,modality:Modality::LearnedSource,sha256:None,sha256_kind:None,scope_digest:None,original_byte_span:None,original_time_interval_us:None,model_revision:s.model["revision"].as_str().map(str::to_owned),receipt_digest:Some(digest.clone())})?);}
+  let sc=scope(s,ScopeMode::SourceAttributed,&s.source,&digest,&s.language,s.time)?;
+  let old=g.add_atom(&sc,&original,owner,Qualification::SourceAttributed)?;let new=g.add_atom(&sc,&projected,owner,Qualification::SourceAttributed)?;
+  let e=g.add_expression(&sc,Expression::RoleEquivalence{original:old,projected:new,original_mapping_digest:digest.clone(),source_disjoint_qualified:true},Qualification::SourceAttributed,pins.clone())?;
+  for root in roots{if g.exact_atoms(root).is_some_and(|atoms|atoms.contains(&projected)){g.require_source_dependencies(root,&pins)?;g.link(root,&e,ContextLinkKind::SourceDependency,pins.clone())?;}}
+ }
+ Ok(())
+}
+fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
+ let mut graph=MeaningGraph::default();let pin=graph.add_source(owner_pin(s,original_span(s)))?;
+ let input_digest=meaning_digest(s)?;let binder=digest("control.meaning.current-binding",&json!([s.source,s.source_text_origin_offset,input_digest]))?;
+ let sc=scope(s,meaning_mode(&s.meaning),&s.source,&binder,&s.language,s.time)?;
+ let roots=meaning_roots(s,&mut graph,&s.meaning,&sc,&pin,0)?;
+ if roots.is_empty()&&s.objective_analysis["originalObjective"]==s.text&&s.objective_analysis["meaningEstablished"]==false{
+  let contract=&s.objective_analysis["sourceObligationContract"];let unknown_scope=scope(s,ScopeMode::Unresolved,&s.source,&binder,&s.language,s.time)?;
+  if let Some(root)=source_contract(&mut graph,&unknown_scope,contract,&pin)?{graph.admit_alternative(root,pin.clone(),digest("control.meaning.original-unresolved-objective",contract)?,Admission::StructuralAlternative,semantic_position(s),original_span(s))?;}
+ }
+ let admission=if roots.len()>1{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted};
+ for r in &roots{graph.admit_alternative(r.clone(),pin.clone(),input_digest.clone(),admission.clone(),semantic_position(s),original_span(s))?;}
+ // Independent parser readings remain distinct alternatives; only actual
+ // acquired compositional meanings enter, not scored token hypotheses.
+ let mut alternatives=BTreeMap::<String,Value>::new();for row in s.interpretations.as_array().into_iter().flatten().take(8){
+  let meaning=&row["meaning"];if !meaning.is_object()||meaning==&s.meaning||meaning["act"].is_null(){continue;}let core=digest("control.meaning.independent-reading",meaning)?;alternatives.entry(core).or_insert_with(||meaning.clone());
+ }
+ for row in s.meaning["actualIndependentTypedMeaningAlternatives"].as_array().into_iter().flatten().take(8){let core=digest("control.meaning.independent-reading",row)?;if row!=&s.meaning{alternatives.entry(core).or_insert_with(||row.clone());}}
+ for (identity,m) in alternatives.into_iter().take(8){let binder=digest("control.meaning.competing-reading-binding",&json!([s.source,identity]))?;let sc=scope(s,meaning_mode(&m),&s.source,&binder,&s.language,s.time)?;let rs=meaning_roots(s,&mut graph,&m,&sc,&pin,0)?;for r in rs{graph.admit_alternative(r,pin.clone(),identity.clone(),Admission::CompetingCompleteReading,semantic_position(s),original_span(s))?;}}
+ add_role_transfers(s,&mut graph,&roots,&pin)?;graph.validate()?;Ok((graph,roots))
+}
+pub(super) fn admit(s:&mut Interaction)->Result<bool,String>{
+ if s.meaning.is_null()||!registered_utterance(&s.source){return Ok(false);}
+ let identity=meaning_digest(s)?;let current=&s.discourse[CURRENT];
+ if valid(current,CURRENT_SCHEMA)&&current["originalUtteranceSource"]==s.source&&current["originalMeaningDigest"]==identity{return Ok(true);}
+ let (graph,roots)=match build_current(s){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
+ if roots.is_empty(){return Ok(false);}let record=seal(json!({"schema":CURRENT_SCHEMA,"originalUtteranceSource":s.source,"originalUtteranceSha256":hash(&s.text),"originalMeaningDigest":identity,"actualPrimaryRoots":roots,"graph":graph,"externalEffectsAuthorized":false}))?;
+ if !serialized_extent(&record).is_ok_and(|n|n<=MAX_RECEIPT_BYTES){return Ok(false);}
+ s.discourse[CURRENT]=record;Ok(true)
+}
+fn current(s:&Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{
+ let row=&s.discourse[CURRENT];if !valid(row,CURRENT_SCHEMA)||row["originalUtteranceSource"]!=s.source||row["originalUtteranceSha256"]!=hash(&s.text)||row["originalMeaningDigest"]!=meaning_digest(s)?{return Ok(None);}
+ let graph:MeaningGraph=decode(&row["graph"],"current native typed meaning graph")?;graph.validate()?;let roots=decode::<Vec<String>>(&row["actualPrimaryRoots"],"native current meaning roots")?;
+ if roots.is_empty()||roots.iter().any(|r|!graph.expressions.contains_key(r)){return Ok(None);}Ok(Some((graph,roots)))
+}
+fn ensure_current(s:&mut Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{if let Some(v)=current(s)?{return Ok(Some(v));}if !admit(s)?{return Ok(None);}current(s)}
+/// The exact accepted canonical graph is the actual incumbent semantic
+/// engine's request input. Legacy routes remain available if a richer typed
+/// graph cannot be admitted; no transformed candidate is silently executed.
+pub(super) fn accepted_atoms(s:&mut Interaction)->Result<Option<Vec<Atom>>,String>{
+ let Some((graph,roots))=ensure_current(s)?else{return Ok(None);};let [root]=roots.as_slice()else{return Ok(None);};let Some(n)=graph.expressions.get(root)else{return Ok(None);};
+ let Expression::Speech{force,content,..}=&n.expression else{return Ok(None);};
+ let projected=if matches!(force,SpeechForce::Question|SpeechForce::Explain|SpeechForce::Count|SpeechForce::Alternative|SpeechForce::Assert){graph.native_atoms(root)}else if force==&SpeechForce::Goal{let Some(goal)=graph.expressions.get(content)else{return Ok(None);};if let Expression::Goal{desired,..}=&goal.expression{graph.exact_atoms(desired)}else{None}}else{None};
+ let Some(projected)=projected else{return Ok(None);};let Some(original)=actual_atoms(&s.meaning["atoms"])else{return Ok(None);};
+ if projected!=original{return Err("E_INTEGRITY: canonical native meaning changed admitted predicate or arguments".into());}Ok(Some(projected))
+}
+pub(super) fn accepted_rule(s:&mut Interaction)->Result<Option<(Vec<Atom>,Atom)>,String>{
+ let Some((g,roots))=ensure_current(s)?else{return Ok(None);};let [r]=roots.as_slice()else{return Ok(None);};let Some(n)=g.expressions.get(r)else{return Ok(None);};let Expression::Speech{force:SpeechForce::Assert,content,..}=&n.expression else{return Ok(None);};let Some(n)=g.expressions.get(content)else{return Ok(None);};let Expression::Conditional{guard,consequence,necessary_only:false,..}=&n.expression else{return Ok(None);};
+ let Some(premises)=g.exact_atoms(guard)else{return Ok(None);};let Some(conclusions)=g.exact_atoms(consequence)else{return Ok(None);};let [head]=conclusions.as_slice()else{return Ok(None);};
+ let original=actual_atoms(&s.meaning["premises"]);let old=decode::<Atom>(&s.meaning["conclusion"],"original native rule conclusion")?;
+ if original.as_ref()!=Some(&premises)||*head!=old{return Err("E_INTEGRITY: canonical rule changed original scope".into());}Ok(Some((premises,head.clone())))
+}
+pub(super) fn accepted_milestones(s:&mut Interaction)->Result<Option<Value>,String>{
+ let Some((g,roots))=ensure_current(s)?else{return Ok(None);};let [r]=roots.as_slice()else{return Ok(None);};let Some(n)=g.expressions.get(r)else{return Ok(None);};let Expression::Speech{force:SpeechForce::Goal,content,..}=&n.expression else{return Ok(None);};let Some(n)=g.expressions.get(content)else{return Ok(None);};let Expression::Goal{constraints,..}=&n.expression else{return Ok(None);};if constraints.is_empty(){return Ok(None);}
+ let rows=constraints.iter().map(|r|g.exact_atoms(r)).collect::<Option<Vec<_>>>();let Some(rows)=rows else{return Ok(None);};let value=json!(rows);if value!=s.meaning["orderedMilestones"]{return Err("E_INTEGRITY: canonical milestone scope changed".into());}Ok(Some(value))
+}
+fn proof_rows(answer:&Value)->Vec<&Value>{
+ let mut rows=answer["solutions"].as_array().into_iter().flatten().collect::<Vec<_>>();
+ if answer["answerInvariantAcrossCompleteReadings"]==true{rows.extend(answer["typedQualifiedRelationBindings"].as_array().into_iter().flatten().map(|r|&r["actualJoinedRelationBinding"]));}
+ rows
+}
+fn add_actual_proofs(s:&Interaction,g:&mut MeaningGraph,roots:&[String],pin:&str)->Result<(),String>{
+ if s.answers["closureComplete"]!=true||s.answers["reviewedSourceQuery"].is_object(){return Ok(());}
+ let query=roots.first().filter(|_|roots.len()==1);let Some(query)=query else{return Ok(());};
+ let proof_scope=scope(s,ScopeMode::NativeContext,&s.source,&digest("control.meaning.answer-binding",&json!([s.source,s.time]))?,&s.language,s.time)?;
+ for row in proof_rows(&s.answers).into_iter().take(16){
+  let bindings=decode::<Bindings>(&row["bindings"],"native answer binding").unwrap_or_default();let mut claims=vec![];
+  for witness in row["evidence"].as_array().into_iter().flatten().take(16){
+   let Ok(atom)=decode::<Atom>(&witness["atom"],"actual proof proposition")else{continue;};if atom.validate(true).is_err(){continue;}
+   let id=g.add_atom(&proof_scope,&atom,pin,Qualification::ProofBacked)?;
+   if g.attach_live_proof(&id,witness,&s.knowledge,s.time)?&&!claims.contains(&id){claims.push(id);}
+  }
+  if claims.is_empty(){continue;}
+  let content=g.add_conjunction(&proof_scope,claims,Qualification::ProofBacked,pin)?;
+  let answer=expr(g,&proof_scope,Expression::Answer{content,original_query:query.clone(),bindings},Qualification::ProofBacked,pin)?;
+  g.link(query,&answer,ContextLinkKind::DerivedFrom,BTreeSet::from([pin.into()]))?;
+  for typed in s.answers["typedQualifiedRelationBindings"].as_array().into_iter().flatten().filter(|v|v["actualJoinedRelationBinding"]["bindings"]==row["bindings"]){
+   for assessment in typed["actualClassAssessmentsForSameBinding"].as_array().into_iter().flatten(){if assessment["status"]!="supported"{continue;}
+    for membership in assessment["actualPositiveMembershipEvidence"].as_array().into_iter().flatten(){
+     let Ok(atom)=decode::<Atom>(&membership["actualMembershipAtom"],"actual class qualification proposition")else{continue;};if atom.validate(true).is_err(){continue;}
+     let class=g.add_atom(&proof_scope,&atom,pin,Qualification::ProofBacked)?;let mut admitted=false;
+     for witness in membership["actualCurrentClassProof"]["positive"].as_array().into_iter().flatten(){admitted|=g.attach_live_proof(&class,witness,&s.knowledge,s.time)?;}
+     if admitted{g.link(&answer,&class,ContextLinkKind::SupportingEvidence,BTreeSet::from([pin.into()]))?;}
+    }
+   }
+  }
+ }
+ Ok(())
+}
+fn document_pin(receipt:&Value,docs:&Value)->Option<(SourcePin,String)>{
+ let root=receipt["actualOriginalSourceRoot"].as_str()?;let sha=receipt["actualOriginalSourceSha256"].as_str()?;let scope=receipt["actualOriginalSourceScopeDigest"].as_str()?;let [a,b]=decode::<[u64;2]>(&receipt["exactOriginalClauseByteSpan"],"original document clause span").ok()?;let raw=receipt["exactOriginalClauseText"].as_str()?;
+ if a>=b||receipt["exactOriginalClauseSha256"]!=hash(raw)||!docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==root&&d["sourceSha256"]==sha&&d["sourceScopeDigest"]==scope&&d["originalText"].as_str().and_then(|t|t.get(a as usize..b as usize))==Some(raw)){return None;}
+ Some((SourcePin{root:root.into(),modality:Modality::OriginalDocument,sha256:Some(sha.into()),sha256_kind:Some("original-document-bytes".into()),scope_digest:Some(scope.into()),original_byte_span:Some([a,b]),original_time_interval_us:None,model_revision:None,receipt_digest:Some(hash(raw))},raw.into()))
+}
+fn original_role_rows(scope:&Value,roles:&Value)->Vec<Value>{
+ let mut out=vec![];for role in roles.as_array().into_iter().flatten().take(12){
+  let ids=role["sourceRoleScopeTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
+  let mut tokens=scope["originalSourceTokens"].as_array().into_iter().flatten().filter(|n|n["tokenId"].as_u64().is_some_and(|id|ids.contains(&id))).collect::<Vec<_>>();tokens.sort_by_key(|n|n["originalSpan"][0].as_u64().unwrap_or(0));
+  let label=tokens.iter().filter_map(|n|n["originalText"].as_str()).collect::<Vec<_>>().join(" ");if label.is_empty(){continue;}
+  let span=tokens.first().and_then(|n|n["originalSpan"][0].as_u64()).zip(tokens.last().and_then(|n|n["originalSpan"][1].as_u64())).map(|(a,b)|json!([a,b])).unwrap_or_default();
+  out.push(json!({"exactParticipantLabel":label,"originalSpan":span,"role":role["actualRoleHead"]["predictedDependencyRole"],"actualOriginalRoleWitness":role}));
+ }out
+}
+fn attributed_scope_expression(g:&mut MeaningGraph,sc:&ContextScope,meaning:&Value,pin:&str)->Result<Option<String>,String>{
+ let mut expressions=vec![];
+ let conditional=&meaning["actualSourceConditionalPlan"];if conditional.is_object(){
+  let mut guards=vec![];for guard in conditional["originalGuardClauses"].as_array().into_iter().flatten().take(8){
+   let predicate=guard["originalPredicate"]["originalText"].as_str().unwrap_or("");let roles=guard["originalRoleWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);guards.push(source_role(g,sc,guard,pin,predicate,roles,Qualification::SourceAttributed)?);
+  }
+  let consequence=&conditional["originalGuardedConsequence"];let predicate=consequence["originalPredicate"]["originalText"].as_str().unwrap_or("");let roles=consequence["originalRoleWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  if !guards.is_empty()&&!predicate.is_empty(){let guard=if conditional["guardCombination"]=="any"{expr(g,sc,Expression::Any{children:guards},Qualification::SourceAttributed,pin)?}else{g.add_conjunction(sc,guards,Qualification::SourceAttributed,pin)?};let result=source_role(g,sc,consequence,pin,predicate,roles,Qualification::SourceAttributed)?;
+   expressions.push(expr(g,sc,Expression::Conditional{guard,consequence:result,source_operator:conditional["possibleGuardMeanings"].as_array().filter(|v|v.len()==1).and_then(|v|v[0].as_str()).map(str::to_owned),necessary_only:conditional["possibleGuardMeanings"].as_array().is_some_and(|v|v.iter().any(|w|w=="necessary-condition"))},Qualification::SourceAttributed,pin)?);}
+ }
+ for lexical in meaning["actualLexicalOperatorScopes"].as_array().into_iter().flatten().take(8){
+  let graph=&lexical["originalScopeGraph"];let matrix=&lexical["actualOriginalMatrixRoleScope"];let roles=original_role_rows(graph,&matrix["argumentRoleWitnesses"]);let predicate=lexical["originalMatrixPredicate"]["surface"].as_str().unwrap_or("");
+  let content=source_role(g,sc,lexical,pin,predicate,&roles,Qualification::SourceAttributed)?;let forces=lexical["actualCandidateModalForces"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();if forces.is_empty(){continue;}
+  let negation=if lexical["actualOriginalMatrixNegation"].as_array().is_some_and(|v|!v.is_empty()){vec!["matrix-operator-negated".into()]}else{vec!["none".into()]};
+  let condition=if graph["scopeEdges"].as_array().is_some_and(|v|v.iter().any(|r|r["actualPredictedAttachment"]=="advcl")){Some(unresolved(g,sc,graph,pin,"source modality has condition attachment alternatives")?)}else{None};
+  expressions.push(expr(g,sc,Expression::Modal{forces,content,negation_scopes:negation,condition,authority_term:None},Qualification::SourceAttributed,pin)?);
+ }
+ for relation in meaning["actualSourceScopeRelations"].as_array().into_iter().flatten().take(8){
+  let main=&relation["originalMainClause"];let predicate=main["originalPredicate"]["originalText"].as_str().unwrap_or("");let roles=main["originalRoleWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);if predicate.is_empty(){continue;}
+  let content=source_role(g,sc,main,pin,predicate,roles,Qualification::SourceAttributed)?;
+  let candidates=relation["possibleOperatorMeanings"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+  if relation["operatorKind"]=="modal-scope"&&!candidates.is_empty(){expressions.push(expr(g,sc,Expression::Modal{forces:candidates,content,negation_scopes:vec!["original-scope-not-resolved".into()],condition:None,authority_term:None},Qualification::SourceAttributed,pin)?);}
+  else if let Some(predicate)=relation["originalSubordinateClause"]["originalPredicate"]["originalText"].as_str(){
+   let sub=&relation["originalSubordinateClause"];let roles=sub["originalRoleWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);let other=source_role(g,sc,sub,pin,predicate,roles,Qualification::SourceAttributed)?;
+   for candidate in candidates{let body=match candidate.as_str(){
+    "conditional-trigger"=>Expression::Conditional{guard:other.clone(),consequence:content.clone(),source_operator:Some(candidate),necessary_only:false},
+    "necessary-condition"=>Expression::Conditional{guard:other.clone(),consequence:content.clone(),source_operator:Some(candidate),necessary_only:true},
+    "main-before-subordinate"=>Expression::Temporal{relation:"before".into(),left:content.clone(),right:other.clone()},
+    "subordinate-before-main"=>Expression::Temporal{relation:"before".into(),left:other.clone(),right:content.clone()},
+    "temporal-overlap"|"temporal-association"=>Expression::Temporal{relation:candidate,left:content.clone(),right:other.clone()},
+    "subordinate-reported-explanation"=>Expression::Causal{causes:vec![other.clone()],result:content.clone(),reported_only:true,identification_receipt:None},
+    _=>Expression::Unresolved{original_scope_digest:digest("control.meaning.unresolved-source-operator",relation)?,reason:format!("original operator {candidate} remains independently unresolved")},
+   };expressions.push(expr(g,sc,body,Qualification::SourceAttributed,pin)?);}
+  }
+ }
+ if expressions.is_empty(){Ok(None)}else{Ok(Some(g.add_conjunction(sc,expressions,Qualification::SourceAttributed,pin)?))}
+}
+fn add_documents(s:&Interaction,g:&mut MeaningGraph,owner:&str)->Result<(),String>{
+ let role=&s.answers["crossFormatOriginalDocumentRoleReading"];if !role.is_object(){return Ok(());}
+ let docs=s.evidence.explanatory_prose_documents()?;if docs.as_array().is_none_or(Vec::is_empty){return Ok(());}
+ let composition=&role["actualSourceDiscourseComposition"];let mut by_key=BTreeMap::<String,Value>::new();
+ for receipt in role["actualCanonicalFocusedSemanticReceipts"].as_object().into_iter().flatten().map(|(_,r)|r).chain(composition["revalidatedOriginalClauseReceipts"].as_array().into_iter().flatten()).take(32){
+  let Some((pin,_))=document_pin(receipt,&docs)else{continue;};let key=json!([pin.root,pin.sha256,pin.original_byte_span,pin.receipt_digest]).to_string();by_key.entry(key).or_insert_with(||receipt.clone());
+ }
+ for receipt in by_key.into_values().take(16){
+  let Some((pin,raw))=document_pin(&receipt,&docs)else{continue;};let pin_id=g.add_source(pin.clone())?;
+  let sc=scope(s,ScopeMode::SourceAttributed,&pin.root,&digest("control.meaning.document-scope-binding",&json!([pin.root,pin.original_byte_span,pin.receipt_digest]))?,"en",None)?;
+  let reading=&receipt["actualIndependentNativeSemanticReading"];let mut contents=vec![];
+  if reading.is_object()&&reading["actualSource"]==pin.root&&reading["externalEffectsAuthorized"]==false{
+   let m=&reading["meaning"];if m["act"]=="source-attributed-operator-scope"{if let Some(r)=attributed_scope_expression(g,&sc,m,&pin_id)?{contents.push(r);}}
+   else{contents.extend(meaning_roots(s,g,m,&sc,&pin_id,0)?);}
+  }
+  // An exact lexical/role receipt without semantic admission is a
+  // source role alternative, never a new assertion.
+  if contents.is_empty(){continue;}
+  for content in contents{let root=expr(g,&sc,Expression::Attributed{content,attribution:pin.root.clone()},Qualification::SourceAttributed,&pin_id)?;
+   g.admit_alternative(root,pin_id.clone(),digest("control.meaning.document-clause-admission",&json!([raw,reading]))?,Admission::IndependentlyAdmitted,semantic_position(s),pin.original_byte_span)?;
+  }
+ }
+ let _=owner;Ok(())
+}
+struct VisualProofIndex<'a>{facts:BTreeMap<(String,String),&'a semantic::Fact>,digests:BTreeMap<(String,String),String>}
+impl<'a> VisualProofIndex<'a>{
+ fn new(s:&'a Interaction)->Self{let mut facts=BTreeMap::new();for(root,rows)in s.evidence.original_visual_facts(){for f in rows{if f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root{facts.insert((root.into(),f.id.clone()),f);}}}Self{facts,digests:BTreeMap::new()}}
+ fn valid(&mut self,row:&Value)->bool{
+  if row["authority"]!="originalFact"{return false;}let(Some(root),Some(id),Some(digest))=(row["sourceRoot"].as_str(),row["sourceFactId"].as_str(),row["sourceFactDigest"].as_str())else{return false;};let key=(root.to_owned(),id.to_owned());
+  if let Some(value)=self.digests.get(&key){return value==digest;}let Some(f)=self.facts.get(&key)else{return false;};let actual=asterion_store::persistence::hash(&serde_json::to_vec(f).unwrap_or_default());self.digests.insert(key,actual.clone());actual==digest
+ }
+}
+fn artifact_ref_valid(row:&Value,docs:&Value)->bool{
+ if row["authority"]!="selectedArtifactSpan"{return false;}let(Some(root),Some(sha),Some(scope))=(row["sourceRoot"].as_str(),row["sourceArtifactSha256"].as_str(),row["sourceSelectedScopeDigest"].as_str())else{return false;};
+ let Some((a,b))=row["sourceByteSpan"][0].as_u64().zip(row["sourceByteSpan"][1].as_u64())else{return false;};docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==root&&d["sourceSha256"]==sha&&d["sourceScopeDigest"]==scope&&d["originalText"].as_str().and_then(|v|v.get(a as usize..b as usize)).is_some_and(|v|row["sourceByteSpanDigest"]==hash(v)))
+}
+fn source_measurement_ref_valid(facts:&mut VisualProofIndex,row:&Value,docs:&Value)->bool{match row["authority"].as_str(){Some("originalFact")=>facts.valid(row),Some("selectedArtifactSpan")=>artifact_ref_valid(row,docs),_=>false}}
+fn visual_pin(facts:&mut VisualProofIndex,o:&Value,docs:&Value)->Option<SourcePin>{
+ let root=o["sourceRoot"].as_str()?;let scope=&o["scope"];let refs=o["sourceFacts"].as_array()?;if refs.is_empty(){return None;}
+ let (modality,sha,scope_digest,span,time)=match scope["kind"].as_str()?{
+  "raster"=>(Modality::Image,scope["pin"].as_str()?.to_owned(),scope["coordinates"].as_str()?.to_owned(),None,None),
+  "clock"=>{
+   let clock=scope["clock"].as_str()?;let units=scope["units"].as_str()?;let observation=o["observationKind"].as_str().unwrap_or("");
+   let audio=matches!(observation,"reviewed-foreground-accepted-audio-envelope"|"reviewed-accepted-pcm-energy-span"|"conditional-accepted-pcm-host-clock-projection");
+   let sha=if audio{o["sourceAttributes"].as_array().into_iter().flatten().find_map(|r|r["actualOriginalPcmSha256"].as_str()).or_else(||o["actualOriginalPcmSha256"].as_str())?.to_owned()}else{clock.to_owned()};
+   if sha.len()!=64||!sha.bytes().all(|b|b.is_ascii_hexdigit()){return None;}
+   // PCM frame coordinates and conditional device-clock projections are
+   // not original presentation microsecond times. Preserve their exact
+   // clock scope separately from the original media byte identity.
+   let interval=if units=="presentation-us"&&!audio{decode::<[i64;2]>(&json!([o["sourceInterval"]["start"],o["sourceInterval"]["end"]]),"original recording interval").ok().filter(|[a,b]|a<b)}else{None};
+   (if audio{Modality::Audio}else{Modality::Video},sha,format!("{clock}:{units}"),None,interval)
+  },
+  "artifact"=>{let sha=scope["pin"].as_str()?.to_owned();let witness=refs.iter().find(|r|r["authority"]=="selectedArtifactSpan"&&r["sourceRoot"]==root&&r["sourceArtifactSha256"]==sha)?;
+   let span=decode::<[u64;2]>(&witness["sourceByteSpan"],"original artifact span").ok()?;let scope_digest=witness["sourceSelectedScopeDigest"].as_str()?.to_owned();
+   if !docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==root&&d["sourceSha256"]==sha&&d["sourceScopeDigest"]==scope_digest&&d["originalText"].as_str().and_then(|v|v.get(span[0]as usize..span[1]as usize)).is_some_and(|v|witness["sourceByteSpanDigest"]==hash(v))){return None;}
+   (Modality::OriginalDocument,sha,scope_digest,Some(span),None)
+  },_=>return None,
+ };
+ if scope["kind"]!="artifact"&&!refs.iter().all(|r|facts.valid(r)){return None;}
+ Some(SourcePin{root:root.into(),modality,sha256:Some(sha),sha256_kind:Some(match scope["kind"].as_str(){Some("raster")=>"original-source-raster-bytes",Some("clock")if modality==Modality::Audio=>"original-accepted-pcm-bytes",Some("clock")=>"original-source-timeline-receipt",_=>"original-artifact-bytes"}.into()),scope_digest:Some(scope_digest),original_byte_span:span,original_time_interval_us:time,model_revision:None,receipt_digest:Some(asterion_store::persistence::hash(&serde_json::to_vec(refs).ok()?))})
+}
+fn add_visual(s:&Interaction,g:&mut MeaningGraph,_owner:&str)->Result<(),String>{
+ let scene=if s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){&s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"]}else{&s.answers["actualNativeUnifiedVisualScene"]};
+ add_visual_scene(s,g,scene).map(|_|())
+}
+fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTreeMap<String,String>,String>{
+ let mut relation_roots=BTreeMap::<String,String>::new();
+ if scene["schema"]!="asterion.control.native-unified-perceptual-scene/1"{return Ok(relation_roots);}
+ let docs=s.evidence.explanatory_prose_documents()?;let mut facts=VisualProofIndex::new(s);let mut nodes=BTreeMap::<String,(String,String,ContextScope)>::new();
+ let selected=scene["objectiveInterpretation"]["selectedOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let relation_ids=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let endpoints=scene["relations"].as_object().into_iter().flatten().filter(|(id,_)|relation_ids.contains(id.as_str())).flat_map(|(_,r)|[r["from"].as_str(),r["to"].as_str()].into_iter().flatten()).collect::<BTreeSet<_>>();
+ let mut occ=scene["occurrences"].as_object().into_iter().flatten().collect::<Vec<_>>();occ.sort_by(|(a,_),(b,_)|(!selected.contains(a.as_str()),!endpoints.contains(a.as_str())).cmp(&(!selected.contains(b.as_str()),!endpoints.contains(b.as_str()))).then(a.cmp(b)));
+ for (id,o) in occ.into_iter().take(32){let Some(source)=visual_pin(&mut facts,o,&docs)else{continue;};let pin=g.add_source(source.clone())?;
+  let projected=o["observationKind"]=="conditional-accepted-pcm-host-clock-projection";let sc=scope(s,if projected{ScopeMode::Hypothetical}else{ScopeMode::Observation},&source.root,&digest("control.meaning.source-occurrence-binding",&json!([source.root,o["scope"]]))?,&s.language,s.time)?;
+  let term=g.add_term(&sc,if o["sourceInterval"].is_object(){TermKind::Event{identity:id.clone()}}else{TermKind::Entity{canonical:json!(id)}})?;
+  let receipt=digest("control.meaning.exact-source-observation",o)?;
+  let observation=expr(g,&sc,Expression::SourceObservation{content:None,modality:source.modality.clone(),occurrence:Some(term.clone()),receipt_digest:receipt.clone()},if projected{Qualification::Hypothetical}else{Qualification::ObservedSourceMeasurement},&pin)?;
+  g.admit_alternative(observation,pin.clone(),receipt,Admission::IndependentlyAdmitted,semantic_position(s),source.original_byte_span)?;nodes.insert(id.clone(),(term,pin,sc));
+ }
+ // Source-scoped relation arguments refer to the same exact occurrence
+ // nodes even when their coordinate/time scope differs. No cross-frame
+ // physical identity is introduced by this graph.
+ let relevant=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let mut relations=scene["relations"].as_object().into_iter().flatten().collect::<Vec<_>>();relations.sort_by(|(a,_),(b,_)|(!relevant.contains(a.as_str())).cmp(&(!relevant.contains(b.as_str()))).then(a.cmp(b)));
+ for (relation_id,r) in relations.into_iter().take(80){
+  let(Some(a),Some(b))=(r["from"].as_str().and_then(|v|nodes.get(v)),r["to"].as_str().and_then(|v|nodes.get(v)))else{continue;};
+  let refs=r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|v|!source_measurement_ref_valid(&mut facts,v,&docs)){continue;}
+  let Some(relation)=r["relation"].as_str()else{continue;};let (left,right)=(r["from"].clone(),r["to"].clone());let predicate=format!("source-perceptual:{relation}");
+  let sc=scope(s,ScopeMode::SourceAttributed,&g.sources[&a.1].root,&digest("control.meaning.source-relational-binding",&json!([a.1,b.1,r["id"]]))?,&s.language,s.time)?;
+  let pred=g.add_term(&sc,TermKind::Concept{namespace:"source-perceptual".into(),identity:predicate.clone()})?;
+  let atom=Atom{predicate,arguments:vec![left,right],negative:false};
+  let qual=if a.2.mode==ScopeMode::Hypothetical||b.2.mode==ScopeMode::Hypothetical{Qualification::Hypothetical}else{match r["status"].as_str(){Some("measured")=>Qualification::ObservedSourceMeasurement,Some("conditional")=>Qualification::CompetingInterpretation,Some("derived"|"attributed")=>Qualification::SourceAttributed,_=>Qualification::Unresolved}};
+  let pins=BTreeSet::from([a.1.clone(),b.1.clone()]);
+  let e=g.add_expression(&sc,Expression::Atom{atom,predicate_term:pred,argument_terms:vec![a.0.clone(),b.0.clone()]},qual.clone(),pins.clone())?;
+  let root=g.add_expression(&sc,Expression::SourceObservation{content:Some(e),modality:g.sources[&a.1].modality.clone(),occurrence:None,receipt_digest:digest("control.meaning.exact-source-relation",r)?},qual.clone(),pins)?;
+  relation_roots.insert(relation_id.clone(),root.clone());g.admit_alternative(root,a.1.clone(),digest("control.meaning.exact-source-relation",r)?,if qual==Qualification::CompetingInterpretation{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted},semantic_position(s),None)?;
+  if g.alternatives.len()>=48{break;}
+ }
+ for (id,r) in scene["relations"].as_object().into_iter().flatten(){let Some(from)=relation_roots.get(id)else{continue;};for dep in r["derivation"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(to)=relation_roots.get(dep){let pins=g.expressions[from].source_pins.union(&g.expressions[to].source_pins).cloned().collect();g.link(from,to,ContextLinkKind::SourceDependency,pins)?;}}}
+ // Source labels are candidates for the exact measured occurrence, never
+ // the identity of a physical object. They remain typed alternative roles.
+ for r in scene["conceptCandidates"].as_array().into_iter().flatten().take(12){let Some(node)=r["occurrence"].as_str().and_then(|id|nodes.get(id))else{continue;};let Some(label)=r["phrase"].as_str().filter(|v|!v.is_empty()&&v.len()<=256)else{continue;};if r["sourceFacts"].as_array().is_none_or(|v|v.is_empty()||v.iter().any(|f|!source_measurement_ref_valid(&mut facts,f,&docs))){continue;}
+  let class=g.add_term(&node.2,TermKind::Concept{namespace:"source-perceptual-lexical-candidate".into(),identity:label.into()})?;
+  let roles=vec![SourceRole{role:"source-occurrence".into(),term:node.0.clone(),original_span:None,span_coordinate:"exact-source-occurrence".into()},SourceRole{role:"candidate-source-class".into(),term:class,original_span:None,span_coordinate:"source-role-candidate".into()}];
+  let e=expr(g,&node.2,Expression::SourceRole{predicate:"source-perceptual-concept-candidate".into(),roles,original_scope_digest:digest("control.meaning.source-concept-candidate",r)?},Qualification::CompetingInterpretation,&node.1)?;
+  g.admit_alternative(e,node.1.clone(),digest("control.meaning.source-concept-candidate",r)?,Admission::CompetingCompleteReading,semantic_position(s),None)?;if g.alternatives.len()>=52{break;}
+ }
+ for r in scene["semanticHypotheses"].as_array().into_iter().flatten().take(16){
+  let Some(subjects)=r["subjects"].as_array()else{continue;};let terms=subjects.iter().map(|v|v.as_str().and_then(|id|nodes.get(id))).collect::<Option<Vec<_>>>();let Some(terms)=terms else{continue;};let Some(first)=terms.first()else{continue;};
+  let refs=r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|v|!source_measurement_ref_valid(&mut facts,v,&docs)){continue;}
+  let Some(predicate)=r["predicate"].as_str().filter(|v|!v.is_empty())else{continue;};let predicate=format!("source-perceptual-hypothesis:{predicate}");
+  let sc=scope(s,ScopeMode::SourceAttributed,&g.sources[&first.1].root,&digest("control.meaning.source-visual-hypothesis-binding",&json!([r["alternativeGroup"],r["id"]]))?,&s.language,s.time)?;let pred=g.add_term(&sc,TermKind::Concept{namespace:"source-perceptual-hypothesis".into(),identity:predicate.clone()})?;
+  let atom=Atom{predicate,arguments:subjects.clone(),negative:r["negative"]==true};let pins=terms.iter().map(|t|t.1.clone()).collect::<BTreeSet<_>>();
+  let e=g.add_expression(&sc,Expression::Atom{atom,predicate_term:pred,argument_terms:terms.iter().map(|t|t.0.clone()).collect()},Qualification::CompetingInterpretation,pins)?;
+  for (field,kind) in [("supportRelations",ContextLinkKind::SupportingEvidence),("counterRelations",ContextLinkKind::ContraryEvidence)]{for relation in r[field].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(target)=relation_roots.get(relation){let pins=g.expressions[&e].source_pins.union(&g.expressions[target].source_pins).cloned().collect();g.link(&e,target,kind.clone(),pins)?;}}}
+  if let Some(id)=r["id"].as_str(){relation_roots.insert(id.into(),e.clone());}
+  g.admit_alternative(e,first.1.clone(),digest("control.meaning.source-visual-hypothesis",r)?,Admission::CompetingCompleteReading,semantic_position(s),None)?;if g.alternatives.len()>=56{break;}
+ }
+ Ok(relation_roots)
+}
+fn add_engineering(s:&Interaction,g:&mut MeaningGraph,owner:&str)->Result<(),String>{
+ // These are exact requirement/architecture receipts emitted by the
+ // original objective-to-program path, not generated artifacts promoted to
+ // verified behavior. Work qualification remains an independently scoped
+ // proposition.
+ let graph=if s.answers["nativeOriginalRequirementGraph"].is_object(){&s.answers["nativeOriginalRequirementGraph"]}else if s.answers["candidate"]["nativeOriginalRequirementGraph"].is_object(){&s.answers["candidate"]["nativeOriginalRequirementGraph"]}else{&s.plan["nativeOriginalRequirementGraph"]};
+ let body=&graph["body"];if body["originalObjectiveSha256"]!=hash(&s.text){return Ok(());}
+ let sc=scope(s,ScopeMode::Desired,&s.source,&digest("control.meaning.engineering-requirement-binding",body)?,&s.language,s.time)?;
+ let nodes=body["originalRequirementNodes"].as_array().into_iter().flatten().collect::<Vec<_>>();let mut constraints=vec![];
+ for node in nodes.into_iter().take(24){let predicate=node["originalPredicate"].as_str().or_else(||node["predicate"].as_str()).unwrap_or("original requirement");
+  let roles=node["originalArgumentRoles"].as_array().or_else(||node["argumentRoles"].as_array()).map(Vec::as_slice).unwrap_or(&[]);
+  constraints.push(source_role(g,&sc,node,owner,predicate,roles,Qualification::Desired)?);}
+ if constraints.is_empty(){return Ok(());}let desired=g.add_conjunction(&sc,constraints,Qualification::Desired,owner)?;
+ let root=expr(g,&sc,Expression::Goal{desired,conditions:vec![],constraints:vec![]},Qualification::Desired,owner)?;
+ g.admit_alternative(root,owner.into(),digest("control.meaning.actual-original-requirement-graph",graph)?,Admission::IndependentlyAdmitted,semantic_position(s),original_span(s))?;
+ Ok(())
+}
+fn retained(s:&Interaction)->Result<Option<MeaningGraph>,String>{
+ let row=&s.discourse[CONTEXT];if !valid(row,RETAINED_SCHEMA){return Ok(None);}let graph:MeaningGraph=decode(&row["graph"],"retained native semantic meaning context")?;graph.validate()?;Ok(Some(graph))
+}
+fn next_context(s:&Interaction,current:MeaningGraph)->Result<MeaningGraph,String>{
+ let mut graph=retained(s)?.unwrap_or_default();let current_roots=current.alternatives.iter().map(|r|r.expression.clone()).collect::<BTreeSet<_>>();
+ graph.merge_recent(&current,12)?;graph.relate_current(&current_roots)?;graph.validate()?;Ok(graph)
+}
+/// Terminal acquisition includes actual native answer proof, original
+/// document semantic receipts and exact measured/perceptual source terms.
+/// No observer recomputes the original parse or proof; missing semantics
+/// remain original scope alternatives.
+pub(super) fn observe(s:&mut Interaction,grant:&Value,c:&AtomicBool){
+ if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source){return;}
+ let result=(||->Result<Option<Value>,String>{
+  if c.load(Ordering::Acquire){return Ok(None);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+  let (mut current,roots)=match current(s)?{Some(v)=>v,None=>build_current(s)?};
+  if current.alternatives.is_empty(){return Ok(None);}let owner=current.add_source(owner_pin(s,original_span(s)))?;
+  add_actual_proofs(s,&mut current,&roots,&owner)?;
+  // Each source kind is independently bounded. A large optional modality
+  // cannot erase a complete current admitted language interpretation.
+  for acquire in [add_documents as fn(&Interaction,&mut MeaningGraph,&str)->Result<(),String>,add_visual,add_engineering]{
+   let before=current.clone();match acquire(s,&mut current,&owner){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{current=before.clone();},Err(e)=>return Err(e)}
+   if !serialized_extent(&current).is_ok_and(|n|n<=MAX_RECEIPT_BYTES&&n.saturating_mul(8)<=memory){current=before;}
+  }
+  let graph=next_context(s,current)?;let record=seal(json!({"schema":RETAINED_SCHEMA,"graph":graph,"lastOriginalOwnerSource":s.source,"lastSemanticTurnPosition":semantic_position(s),"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"externalEffectsAuthorized":false}))?;
+  if !serialized_extent(&record).is_ok_and(|n|n<=MAX_RECEIPT_BYTES&&n.saturating_mul(8)<=memory){return Ok(None);}
+  Ok(Some(record))
+ })();
+ match result{Ok(Some(record))=>{let graph=&record["graph"];if s.answers.is_object(){s.answers["nativeMeaningContextReceipt"]=json!({"actualRetainedMeaningGraphDigest":record["digest"],"actualTermCount":graph["terms"].as_object().map_or(0,|v|v.len()),"actualScopedExpressionCount":graph["expressions"].as_object().map_or(0,|v|v.len()),"actualOriginalAlternativeCount":graph["alternatives"].as_array().map_or(0,Vec::len),"nativeProofEnginePreserved":true,"externalEffectsAuthorized":false});}s.discourse[CONTEXT]=record;},Ok(None)=>{},Err(detail)=>{if s.answers.is_object(){s.answers["nativeMeaningContextAdmissionGap"]=json!({"detail":detail,"ordinaryNativeAnswerPreserved":true});}}}
+ if let Some(o)=s.discourse.as_object_mut(){o.remove(CURRENT);}
+}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for field in [CONTEXT,CURRENT]{let graph=&s.discourse[field]["graph"];out.extend(graph["sources"].as_object().into_iter().flatten().filter_map(|(_,p)|p["root"].as_str().map(str::to_owned)));for (_,node) in graph["expressions"].as_object().into_iter().flatten(){out.extend(node["proofReferences"].as_array().into_iter().flatten().flat_map(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)));}}out}
+pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{let Some(graph)=retained(s).ok().flatten()else{return Value::Null;};let Ok(graph)=graph.surviving(removed)else{return Value::Null;};if graph.alternatives.is_empty(){return Value::Null;}let position=graph.alternatives.iter().map(|a|a.turn_position).max().unwrap_or(0);let source=graph.alternatives.iter().filter(|a|a.turn_position==position).filter_map(|a|graph.sources.get(&a.original_source_pin)).find(|p|p.modality==Modality::OwnerUtterance).map(|p|p.root.clone());seal(json!({"schema":RETAINED_SCHEMA,"graph":graph,"lastOriginalOwnerSource":source,"lastSemanticTurnPosition":position,"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"originalSourceRetractionApplied":true,"externalEffectsAuthorized":false})).unwrap_or_default()}
+pub(super) fn restore_surviving(s:&mut Interaction,value:Value){if value.is_object(){s.discourse[CONTEXT]=value;}}
+/// Independently admitted complete alternative reads use the same graph
+/// compiler before entering native proof. The caller has already checked
+/// full original surface/role admission; the graph won't widen scope.
+pub(super) fn alternative_query(s:&Interaction,m:&Value)->Result<Option<(Vec<Atom>,query::Projection,Option<Value>)>,String>{
+ let mut graph=MeaningGraph::default();let pin=graph.add_source(owner_pin(s,original_span(s)))?;
+ let sc=scope(s,ScopeMode::NativeContext,&s.source,&digest("control.meaning.independent-query-binding",m)?,&s.language,s.time)?;
+ let roots=meaning_roots(s,&mut graph,m,&sc,&pin,0)?;let [root]=roots.as_slice()else{return Ok(None);};let Some((force,atoms))=graph.exact_native_query(root)else{return Ok(None);};
+ let projection=match force{SpeechForce::Count=>query::Projection::DistinctCount,SpeechForce::Alternative=>query::Projection::GroundedAlternatives,_=>query::Projection::Bindings};
+ let original=actual_atoms(&m["atoms"]);if original.as_ref()!=Some(&atoms){return Err("E_INTEGRITY: independent canonical query changed original atoms".into());}
+ let excluded=graph.expressions.get(root).and_then(|n|if let Expression::Speech{content,..}=&n.expression{graph.expressions.get(content)}else{None}).and_then(|n|if let Expression::QueryScope{excluded_binding,..}=&n.expression{excluded_binding.clone()}else{None});
+ if excluded.as_ref()!=m.get("excludedBinding").filter(|v|!v.is_null()){return Err("E_INTEGRITY: independent canonical query changed original exclusions".into());}
+ Ok(Some((atoms,projection,excluded)))
+}
+pub(super) fn typed_query(s:&Interaction,m:&Value)->Result<Option<(Vec<Atom>,Vec<Value>)>,String>{
+ let mut graph=MeaningGraph::default();let pin=graph.add_source(owner_pin(s,original_span(s)))?;let sc=scope(s,ScopeMode::NativeContext,&s.source,&digest("control.meaning.independent-typed-query-binding",m)?,&s.language,s.time)?;
+ let roots=meaning_roots(s,&mut graph,m,&sc,&pin,0)?;let [root]=roots.as_slice()else{return Ok(None);};let Some(n)=graph.expressions.get(root)else{return Ok(None);};let Expression::Speech{content,..}=&n.expression else{return Ok(None);};let Some(n)=graph.expressions.get(content)else{return Ok(None);};
+ let Expression::QueryScope{content,class_constraints,..}=&n.expression else{return Ok(None);};let Some(atoms)=graph.native_atoms(content)else{return Ok(None);};if class_constraints.is_empty(){return Ok(None);}
+ let constraints=class_constraints.iter().map(|c|c.original_descriptor.clone()).collect::<Vec<_>>();
+ if actual_atoms(&m["atoms"]).as_ref()!=Some(&atoms){return Err("E_INTEGRITY: typed canonical query changed original joined atoms".into());}Ok(Some((atoms,constraints)))
+}
+/// Exact retained typed answer/proof groups are a shared input to entity
+/// and proposition reference resolution. Source attribution and original
+/// time survive even if later evidence changes; the new question rechecks
+/// the actual live belief rather than repeating the historical answer.
+pub(super) fn proposition_groups(s:&Interaction)->Vec<Value>{
+ let Some(graph)=retained(s).ok().flatten()else{return vec![];};let mut rows=vec![];
+ let mut alternatives=graph.alternatives.iter().filter(|a|graph.sources.get(&a.original_source_pin).is_some_and(|p|p.modality==Modality::OwnerUtterance)).collect::<Vec<_>>();alternatives.sort_by_key(|a|std::cmp::Reverse(a.turn_position));
+ for alternative in alternatives{
+  let Some(pin)=graph.sources.get(&alternative.original_source_pin)else{continue;};let Some([a,b])=pin.original_byte_span else{continue;};
+  if pin.root==s.source&&b>s.source_text_origin_offset{continue;}
+  let Some(root)=graph.expressions.get(&alternative.expression)else{continue;};if root.scope.mode!=ScopeMode::NativeContext||root.scope.project_identity!=project_identity(s){continue;}
+  let Expression::Speech{original_act,content,..}=&root.expression else{continue;};let typed_scope=graph.expressions.get(content).and_then(|n|if let Expression::QueryScope{class_constraints,..}=&n.expression{Some(json!(class_constraints.iter().map(|r|&r.original_descriptor).collect::<Vec<_>>()))}else{None}).unwrap_or_default();
+  // Every joined answer is its own actual binding group. No union of
+  // separate solution tuples is treated as one conjunction.
+  for link in graph.context_links.iter().filter(|l|l.from==alternative.expression&&l.kind==ContextLinkKind::DerivedFrom){
+   let Some(answer)=graph.expressions.get(&link.to)else{continue;};let Expression::Answer{content,bindings,..}=&answer.expression else{continue;};
+   let mut pending=vec![content.as_str()];let mut claims=vec![];let mut seen=BTreeSet::new();
+   while let Some(id)=pending.pop(){if !seen.insert(id.to_owned())||seen.len()>24{continue;}let Some(node)=graph.expressions.get(id)else{continue;};
+    if let Expression::Atom{atom,..}=&node.expression{if atom.predicate.starts_with("event_"){continue;}for proof in &node.proof_references{
+      if claims.iter().any(|r:&Value|r["atom"]==json!(atom)){continue;}claims.push(json!({"atom":atom,"originalBeliefId":proof.belief_id,"sourceRoots":proof.source_roots,"actualOriginalEpistemicScope":proof.epistemic}));
+    }}else{pending.extend(node.expression.children());}
+   }
+   if claims.is_empty(){continue;}
+   rows.push(json!({"actualOriginalSource":pin.root,"actualOriginalSourceSpan":[a,b],"actualOriginalAct":original_act,"actualOriginalAnswerBindings":bindings,"originalQuestionTime":answer.scope.time,"actualGroundedPropositions":claims,"actualOriginalTypedScope":typed_scope,"originalSourceScopeNotExpanded":true,"sourceAttributionNotWorldTruth":true,"actualTypedMeaningProofGroupIdentity":link.to,"actualNativeSemanticTurnPosition":alternative.turn_position}));
+   if rows.len()>=32{return rows;}
+  }
+ }
+ rows
+}
+pub(super) fn proposition_group_available(s:&Interaction,group:&Value)->bool{proposition_groups(s).contains(group)}
+pub(super) fn source_order(s:&Interaction)->Vec<String>{let Some(graph)=retained(s).ok().flatten()else{return vec![];};let mut rows=graph.alternatives.iter().filter_map(|a|{let p=graph.sources.get(&a.original_source_pin)?;(p.modality==Modality::OwnerUtterance).then_some((a.turn_position,p.root.clone()))}).collect::<Vec<_>>();rows.sort_by_key(|(i,_)|std::cmp::Reverse(*i));let mut seen=BTreeSet::new();rows.into_iter().filter_map(|(_,r)|if seen.insert(r.clone()){Some(r)}else{None}).collect()}
+pub(super) fn accepted_hypothetical(s:&mut Interaction)->Result<Option<Value>,String>{
+ let Some((g,roots))=ensure_current(s)?else{return Ok(None);};let [root]=roots.as_slice()else{return Ok(None);};let Some(n)=g.expressions.get(root)else{return Ok(None);};let Expression::Speech{content,..}=&n.expression else{return Ok(None);};let Some(n)=g.expressions.get(content)else{return Ok(None);};
+ let Expression::Hypothetical{assumptions,retract,query,replace_opposites,query_excluded,..}=&n.expression else{return Ok(None);};
+ let a=if let Some(id)=assumptions{let Some(v)=g.exact_atoms(id)else{return Ok(None);};v}else{vec![]};let r=if let Some(id)=retract{let Some(v)=g.exact_atoms(id)else{return Ok(None);};v}else{vec![]};let Some(target)=g.exact_atoms(query)else{return Ok(None);};
+ if json!(a)!=s.meaning.get("assumptions").cloned().unwrap_or(json!([]))||json!(r)!=s.meaning.get("retract").cloned().unwrap_or(json!([]))||actual_atoms(&s.meaning["atoms"]).as_ref()!=Some(&target)||*replace_opposites!=(s.meaning["replaceOpposites"]==true)||query_excluded.as_ref()!=s.meaning.get("queryExcluded").filter(|v|!v.is_null()){return Err("E_INTEGRITY: canonical hypothetical changed explicit branch scope".into());}
+ Ok(Some(json!({"query":target,"assumptions":a,"retract":r,"replaceOpposites":replace_opposites,"queryExcluded":query_excluded})))
+}
+pub(super) fn accepted_quantifier_readings(s:&mut Interaction)->Result<Option<Value>,String>{
+ let Some((g,roots))=ensure_current(s)?else{return Ok(None);};let Some(original)=s.meaning["readings"].as_array()else{return Ok(None);};if roots.len()!=original.len(){return Ok(None);}
+ let mut readings=vec![];for (root,row)in roots.iter().zip(original){
+  let Some(n)=g.expressions.get(root)else{return Ok(None);};let Expression::Speech{content,..}=&n.expression else{return Ok(None);};let Some(n)=g.expressions.get(content)else{return Ok(None);};
+  let Expression::Quantified{operator,binder,restriction,conclusion,outer_negative}=&n.expression else{return Ok(None);};
+  let Some(term)=g.terms.get(binder)else{return Ok(None);};let TermKind::Variable{name,..}=&term.term else{return Ok(None);};
+  let Some(premises)=g.exact_atoms(restriction)else{return Ok(None);};let Some(head)=g.exact_atoms(conclusion)else{return Ok(None);};let [head]=head.as_slice()else{return Ok(None);};
+  if row["quantifier"]!=operator.as_str()||row["quantifierScope"]["boundVariable"]["var"]!=name.as_str()||row["premises"]!=json!(premises)||row["conclusion"]!=json!(head)||*outer_negative!=(row["quantifierScope"]["quantifierOperatorNegated"]==true){return Err("E_INTEGRITY: canonical quantified scope changed original restriction".into());}
+  let mut r=row.clone();r["premises"]=json!(premises);r["conclusion"]=json!(head);r["quantifierScope"]["boundVariable"]=json!({"var":name});readings.push(r);
+ }
+ Ok(Some(json!(readings)))
+}
+fn purely_ground(r:&ProofRequest)->bool{match r{ProofRequest::Ground(a)=>!a.predicate.starts_with("event_"),ProofRequest::All(v)|ProofRequest::Any(v)=>!v.is_empty()&&v.iter().all(purely_ground),ProofRequest::Not(v)=>purely_ground(v),_=>false}}
+fn composed_proof_surface(v:&Value)->Value{
+ if let Some(atom)=v.get("requestedAtom"){return json!({"kind":"ground","status":v["status"],"proofs":[{"atom":atom,"status":v["status"],"actualCurrentProof":v["actualNativeProof"],"actualHypotheticalDerivation":[]}]});}
+ if matches!(v["kind"].as_str(),Some("all"|"any")){return json!({"kind":v["kind"],"status":v["status"],"children":v["actualIndependentScopedProofs"].as_array().into_iter().flatten().map(composed_proof_surface).collect::<Vec<_>>(),"actualCanonicalMeaningProof":true});}
+ if v["actualNegatedScopeProof"].is_object(){return json!({"kind":"not","status":v["status"],"child":composed_proof_surface(&v["actualNegatedScopeProof"]),"actualCanonicalMeaningProof":true});}v.clone()
+}
+/// The composed ordinary clause engine uses this shared canonical proof
+/// carrier for all admitted ground Boolean scopes; its existing richer
+/// hypothetical/quantifier/event mechanisms remain the scoped fallback.
+pub(super) fn composed_ground_proof(s:&Interaction,original:&Value,work:&mut u64,c:&AtomicBool)->Result<Option<(TruthSupport,Value)>,String>{
+ if *work==0{return Ok(None);}let mut g=MeaningGraph::default();let pin=g.add_source(owner_pin(s,original_span(s)))?;
+ let sc=scope(s,ScopeMode::NativeContext,&s.source,&digest("control.meaning.composed-current-binding",original)?,&s.language,s.time)?;
+ let Some(root)=composed(&mut g,&sc,original,&pin,Qualification::NativeAdmittedMeaning,0)?else{return Ok(None);};
+ let Some(request)=g.proof_request(&root,0)else{return Ok(None);};if !purely_ground(&request){return Ok(None);}
+ let (status,proof)=g.evaluate_ground(&request,&s.knowledge,s.time,work,c)?;Ok(Some((status,composed_proof_surface(&proof))))
+}
+
+pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,String>{
+ let mut graph=MeaningGraph::default();let roots=add_visual_scene(s,&mut graph,scene)?;graph.validate()?;
+ // Every admitted pin in this graph was just independently validated
+ // against the current source Fact or selected artifact bytes.
+ let pins=graph.sources.keys().cloned().collect::<BTreeSet<_>>();let wanted=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let mut proofs=vec![];let mut unresolved=vec![];
+ for id in wanted{if let Some(root)=roots.get(id){if let Some(proof)=graph.source_qualified_proof(root,&pins){proofs.push(json!({"actualOriginalSceneRelationId":id,"actualTypedSourceProof":proof}));}else{unresolved.push(id.to_owned());}}else{unresolved.push(id.to_owned());}}
+ let hypotheses=scene["objectiveInterpretation"]["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).filter_map(|id|roots.get(id).and_then(|root|graph.source_qualified_proof(root,&pins)).map(|proof|json!({"actualOriginalSceneHypothesisId":id,"actualTypedSourceProof":proof}))).collect::<Vec<_>>();
+ Ok(json!({"schema":"asterion.control.native-unified-scene-meaning-proof/1","actualCanonicalMeaningGraphDigest":digest("control.meaning.actual-selected-scene",&json!(graph))?,"actualSelectedSourceRelationProofs":proofs,"actualSelectedSourceHypothesisProofs":hypotheses,"unresolvedOriginalRelationIds":unresolved,"originalScopeAndAlternativesPreserved":true,"actualWorldIdentityEstablished":false,"externalEffectsAuthorized":false}))
+}
+/// Source-bound acquisition input for native Research/Lab/skill/connector
+/// deliberation. It exposes the actual current accepted graph and typed
+/// unknowns; no old goal, source permission or execution authority is
+/// imported merely because a related concept appeared in memory.
+pub(super) fn accepted_context_projection(s:&Interaction)->Result<Value,String>{
+ let Some((graph,roots))=current(s)?else{return Ok(Value::Null);};
+ let mut pending=roots.clone();let mut visited=BTreeSet::new();let mut unknown=vec![];let mut goals=vec![];let mut class_constraints=vec![];
+ while let Some(id)=pending.pop(){if !visited.insert(id.clone())||visited.len()>96{continue;}let Some(node)=graph.expressions.get(&id)else{continue;};
+  match &node.expression{
+   Expression::Unresolved{original_scope_digest,reason}=>unknown.push(json!({"expressionId":id,"originalScopeDigest":original_scope_digest,"reason":reason,"sourcePinIds":node.source_pins,"actualQualification":node.qualification})),
+   Expression::SourceRole{predicate,roles,original_scope_digest} if node.qualification==Qualification::Unresolved=>unknown.push(json!({"expressionId":id,"originalSourcePredicate":predicate,"typedSourceRoles":roles,"originalScopeDigest":original_scope_digest,"sourcePinIds":node.source_pins,"actualQualification":node.qualification})),
+   Expression::Goal{desired,conditions,constraints}=>goals.push(json!({"expressionId":id,"actualTypedDesiredExpression":desired,"actualOriginalDesiredAtoms":graph.exact_atoms(desired),"actualConditionExpressionIds":conditions,"actualConstraintExpressionIds":constraints,"sourcePinIds":node.source_pins,"desiredNotObserved":true})),
+   Expression::QueryScope{class_constraints:required,..}=>class_constraints.extend(required.iter().map(|r|json!({"actualVariableTerm":r.variable_term,"actualClassTerm":r.class_term,"actualOriginalTypeDescriptor":r.original_descriptor,"actualRolePosition":r.original_role_position}))),
+   _=>{}
+  }
+  pending.extend(node.expression.children().into_iter().map(str::to_owned));
+ }
+ let source_pins=visited.iter().filter_map(|id|graph.expressions.get(id)).flat_map(|node|node.source_pins.iter().cloned()).collect::<BTreeSet<_>>();
+ let pins=source_pins.iter().filter_map(|id|graph.sources.get(id).map(|p|json!({"pinIdentity":id,"actualSourcePin":p}))).collect::<Vec<_>>();
+ Ok(json!({"schema":"asterion.control.accepted-native-meaning-acquisition-input/1","actualOriginalOwnerSource":s.source,"actualAcceptedMeaningDigest":meaning_digest(s)?,"actualCurrentGraphDigest":digest("control.meaning.actual-current-graph",&json!(graph))?,"actualPrimaryExpressionIds":roots,"actualTypedUnresolvedScopes":unknown,"actualTypedDesiredGoals":goals,"actualTypedClassConstraints":class_constraints,"actualCurrentSourcePins":pins,"actualCurrentNativeProofStatus":s.answers["status"],"goalAchievementNotEstablished":true,"externalEffectsAuthorized":false}))
+}
+/// Compile the actual independently admitted source conditional/modal
+/// clauses into typed source scope expressions before the existing exact
+/// guard aligner consumes them. Original clause receipts remain the input
+/// to the native role proof; no flattened atom or assumed truth replaces
+/// their full source morphology/conditions.
+pub(super) fn canonical_document_scope_rows(s:&Interaction,composition:&Value)->Result<Option<Vec<Value>>,String>{
+ if composition["sourcePermissionsRevalidated"]!=true{return Ok(None);}
+ let Some(original_rows)=composition["actualAttributedOperatorScopes"].as_array()else{return Ok(None);};if original_rows.is_empty()||original_rows.len()>24{return Ok(None);}
+ let mut graph=MeaningGraph::default();let mut out=vec![];
+ for original in original_rows{
+  let receipt=&original["originalSourceReceipt"];
+  let Some(full)=composition["revalidatedOriginalClauseReceipts"].as_array().into_iter().flatten().find(|r|r["actualOriginalSourceRoot"]==receipt["actualOriginalSourceRoot"]&&r["actualOriginalSourceSha256"]==receipt["actualOriginalSourceSha256"]&&r["actualOriginalSourceScopeDigest"]==receipt["actualOriginalSourceScopeDigest"]&&r["exactOriginalClauseByteSpan"]==receipt["exactOriginalClauseByteSpan"]&&r["exactOriginalClauseSha256"]==receipt["exactOriginalClauseSha256"])else{return Ok(None);};
+  let Some(root)=full["actualOriginalSourceRoot"].as_str()else{return Ok(None);};let Some(sha)=full["actualOriginalSourceSha256"].as_str()else{return Ok(None);};let Some(scope_digest)=full["actualOriginalSourceScopeDigest"].as_str()else{return Ok(None);};let Some(raw)=full["exactOriginalClauseText"].as_str()else{return Ok(None);};
+  if full["exactOriginalClauseSha256"]!=hash(raw){return Err("E_INTEGRITY: revalidated original source role clause bytes".into());}
+  let source=SourcePin{root:root.into(),modality:Modality::OriginalDocument,sha256:Some(sha.into()),sha256_kind:Some("original-document-bytes".into()),scope_digest:Some(scope_digest.into()),original_byte_span:decode(&full["exactOriginalClauseByteSpan"],"exact source conditional span").ok(),original_time_interval_us:None,model_revision:None,receipt_digest:Some(hash(raw))};let pin=graph.add_source(source)?;
+  let meaning=&original["exactSourceOperatorScope"];let sc=scope(s,ScopeMode::SourceAttributed,root,&digest("control.meaning.source-clause-context",receipt)?,meaning["originalSourceLanguage"].as_str().unwrap_or("en"),None)?;
+  let Some(expression)=attributed_scope_expression(&mut graph,&sc,meaning,&pin)?else{return Ok(None);};
+  graph.admit_alternative(expression.clone(),pin.clone(),digest("control.meaning.actual-original-source-operator",meaning)?,if meaning["alternativeScopeAgreement"]==true{Admission::IndependentlyAdmitted}else{Admission::CompetingCompleteReading},semantic_position(s),None)?;
+  let mut row=original.clone();row["actualCanonicalMeaningExpression"]=json!(expression);row["actualCanonicalSourcePinIdentity"]=json!(pin);out.push(row);
+ }
+ graph.validate()?;Ok(Some(out))
+}
+/// Complete backward-closure demand for an ordinary source-independent
+/// grounded factual inquiry. Richer typed, temporal, causal, explanatory,
+/// reviewed-source, modal or conditional purposes deliberately retain the
+/// full incumbent closure until all their dependencies are represented.
+pub(super) fn demand_atoms(s:&mut Interaction)->Result<Option<Vec<Atom>>,String>{
+ if s.meaning["act"]!="query"||s.meaning["explain"]==true||!s.evidence.is_empty()||s.meaning["sourcePragmaticRoleReferences"].is_array()||s.meaning["roleEquivalenceTransfer"].is_array(){return Ok(None);}
+ let Some(original)=s.meaning.as_object()else{return Ok(None);};
+ // The native admitted simple relational speech-act contract. Do not
+ // infer completeness merely from the presence of an atoms field.
+ if original.keys().any(|k|!matches!(k.as_str(),"act"|"atoms"|"composition"|"sourceRoleParticipants"|"sourcePragmaticRoleReferences"|"sourceOwnerLexicalEvidence"|"coordination"|"originalUtteranceSource"|"utteranceSource"|"openSourceAdmission"|"roleEquivalenceTransfer"|"sourceCanonicalRoleAlternation"|"sourceMultiwordPredicateWitness")){return Ok(None);}
+ if s.meaning["composition"].as_str().is_some_and(|v|!matches!(v,"relational-discourse/1"|"asterion.control.open-dialogue-frame/1")){return Ok(None);}
+ if !s.meaning["coordination"].is_null()&&s.meaning["coordination"]!="conjunction"{return Ok(None);}
+ let Some((graph,roots))=ensure_current(s)?else{return Ok(None);};let [root]=roots.as_slice()else{return Ok(None);};let Some((force,atoms))=graph.exact_native_query(root)else{return Ok(None);};
+ if force!=SpeechForce::Question||atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")||a.arguments.iter().any(|v|v.get("proposition").is_some())){return Ok(None);}
+ let exact=actual_atoms(&s.meaning["atoms"]);if exact.as_ref()!=Some(&atoms){return Err("E_INTEGRITY: native demand graph differs from admitted factual query".into());}
+ Ok(Some(atoms))
+}

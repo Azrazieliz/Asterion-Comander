@@ -47,7 +47,8 @@ pub(super) fn assess(s:&Interaction,composition:&Value,question:&Value,grant:&Va
  if question["completeOriginalClauseScope"]!=true||question["possibleGuardMeanings"]!=json!(["conditional-trigger"])||question["guardCombination"]!="all"{return Ok(vec![]);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let qlang=question["originalSourceLanguage"].as_str().unwrap_or("en");let Some(gm)=model(qlang,memory)?else{return Ok(vec![]);};
  let mut bank=control_language_structure::lexical_scope_semantics::Bank::new(memory,768);let mut out=vec![];
- for row in composition["actualAttributedOperatorScopes"].as_array().into_iter().flatten().filter(|r|r["exactSourceOperatorScope"]["alternativeScopeAgreement"]==true){
+ let original_rows=match crate::cognition::workspace::meaning_context::canonical_document_scope_rows(s,composition){Ok(Some(rows))=>rows,Ok(None)=>composition["actualAttributedOperatorScopes"].as_array().cloned().unwrap_or_default(),Err(e)if e.starts_with("E_RESOURCE")=>composition["actualAttributedOperatorScopes"].as_array().cloned().unwrap_or_default(),Err(e)=>return Err(e)};
+ for row in original_rows.iter().filter(|r|r["exactSourceOperatorScope"]["alternativeScopeAgreement"]==true){
   for scope in row["exactSourceOperatorScope"]["actualLexicalOperatorScopes"].as_array().into_iter().flatten().filter(|r|r["actualLexicalPreconditionDirection"].is_object()){
    // A source requirement with its own separate guard has not yet been
    // established by this nominal state match; retain other source path.
@@ -63,7 +64,7 @@ pub(super) fn assess(s:&Interaction,composition:&Value,question:&Value,grant:&Va
     if tokens.iter().any(|n|n["originalMorphology"].as_str().is_some_and(|t|t.contains("PronType=Neg")||t.contains("PronType=Tot"))){continue;}let negative=tokens.iter().filter(|n|n["originalParentTokenId"].as_u64().is_some_and(|i|predicate_heads.contains(&i))&&matches!(n["role"].as_str(),Some("advmod"|"neg"))).any(|n|n["originalMorphology"].as_str().is_some_and(|t|t.contains("Polarity=Neg"))||matches!((qlang,n["surface"].as_str().unwrap_or("")),("en","not"|"n't")|("fr","pas")|("de","nicht")));
     if kind=="absence"&&negative{continue;}
     let absent=kind=="absence"||kind=="possession"&&negative;
-    out.push(json!({"originalSourceReceipt":row["originalSourceReceipt"],"actualOriginalLexicalPrecondition":pre,"actualQuestionHypotheticalGuard":guard,"actualDependentRoleAlignment":dep,"actualPrerequisiteRoleAlignment":prereq,"actualGuardStateLexicalEvidence":categories,"actualGuardLocalPolarityNegative":negative,"sourcePrerequisiteHypotheticallyAbsent":absent,"sourcePrerequisiteHypotheticallyPresent":!absent,"sourceRequirementCannotBeSatisfiedUnderThisHypothesis":absent,"sourceRequirementFulfilledOrSufficient":false,"actualOccurrenceEstablished":false,"actualCurrentKnowledgeRevision":s.knowledge.revision,"externalEffectsAuthorized":false}));
+    out.push(json!({"originalSourceReceipt":row["originalSourceReceipt"],"actualCanonicalMeaningExpression":row["actualCanonicalMeaningExpression"],"actualCanonicalSourcePinIdentity":row["actualCanonicalSourcePinIdentity"],"actualOriginalLexicalPrecondition":pre,"actualQuestionHypotheticalGuard":guard,"actualDependentRoleAlignment":dep,"actualPrerequisiteRoleAlignment":prereq,"actualGuardStateLexicalEvidence":categories,"actualGuardLocalPolarityNegative":negative,"sourcePrerequisiteHypotheticallyAbsent":absent,"sourcePrerequisiteHypotheticallyPresent":!absent,"sourceRequirementCannotBeSatisfiedUnderThisHypothesis":absent,"sourceRequirementFulfilledOrSufficient":false,"actualOccurrenceEstablished":false,"actualCurrentKnowledgeRevision":s.knowledge.revision,"externalEffectsAuthorized":false}));
     if out.len()>=8{return Ok(out);}
    }
   }

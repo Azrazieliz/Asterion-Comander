@@ -40,7 +40,7 @@ fn revision(q:&Value,goal:&Value,research:&Value,work:&[Value])->String{
     sha(&json!({"objective":q["objective"],"goalDigest":goal["digest"],"researchDigest":research["digest"],"skills":skills,
         "originalSources":sources,"originalTextDocuments":q["originalExplanatoryDocuments"].as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]])).collect::<Vec<_>>(),
         "selectedScopes":scopes,"catalogRevision":q["catalog"]["catalogRevision"],"currentPrinciplePlanningChecks":q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().map(|p|p["digest"].clone()).collect::<Vec<_>>(),
-        "settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
+        "acceptedMeaningProjection":q["acceptedMeaningExperienceProjection"]["digest"],"currentProjectMethodArtifactDigests":q["currentProjectMethodArtifactDigests"],"settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
 }
 fn downstream(body:&Value,start:&str)->usize{
     let mut visited=BTreeSet::new();let mut queue=VecDeque::from([start.to_owned()]);
@@ -248,6 +248,19 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let current_revision=revision(q,&goal,&research,&work);
     let mut proposals=BTreeMap::new();
     obligations(&mut proposals,gb,rb,objective);
+    let acquisition=super::experience_acquisition::study(q,&goal,&research,&work);
+    for need in acquisition["body"]["actualTypedAcquisitionNeeds"].as_array().into_iter().flatten(){
+        let role=need["logicalRole"].as_str().unwrap_or("original source role");
+        let basis=&need["exactOriginalBasis"];
+        if basis["actualAcceptedMeaningProjectionDigest"].is_string()&&matches!(need["needKind"].as_str(),Some("meaning-role-unresolved"|"missing-original-information"|"missing-information-or-mechanism-unresolved")){
+            offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Resolve the original typed meaning or evidence for {role}"),json!({"actualTypedAcquisitionNeed":need,"sourceDraftDigest":goal["digest"],"actualOriginalEvidenceStillRequired":true}),role,2,76,0,true);
+        }
+    }
+    for w in acquisition["body"]["selectedActualWorkLearningTransitions"].as_array().into_iter().flatten(){
+        if w["state"]!="actual-independent-mechanism-counterexample"||w["originalObjectiveDigest"]!=sha(objective)||w["currentFreshOriginalSourceCandidates"].as_array().is_some_and(|a|!a.is_empty()){continue;}
+        let role=w["originalRoleObligation"]["logicalRole"].as_str().unwrap_or("failed original competence");
+        offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Acquire independent new evidence for {role} before another mechanism attempt"),json!({"taskId":w["taskId"],"resultPin":w["resultPin"],"originalFailedMechanismSourcePins":w["originalWorkSourcePins"],"actualPriorFailureOutcomeDigest":w["actualUnifiedExperienceOutcome"]["digest"],"sourceDraftDigest":goal["digest"]}),role,3,111,0,true);
+    }
     // A previously acquired principle is only a hypothesis about fresh
     // selected roles. Use it to propose relevant discriminating observations,
     // never to fabricate an answer or skip the original independent outcome.
@@ -383,10 +396,13 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
             old_actions.extend(body["unchangedPreviouslyPresentedActionDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
         }
     }
-    let mut ranked=Vec::new();
+    let mut ranked=Vec::new();let mut suppressed=Vec::new();
     for(_,mut p)in proposals{
+        let disposition=super::experience_acquisition::action_disposition(&acquisition,&p.body,&p.roles);
+        if disposition["redundantAlreadyRetainedCapabilityReview"]==true||disposition["requiresFreshOriginalEvidenceBeforeRepeatedMechanismAcquisition"]==true{suppressed.push(json!({"actionDigest":p.body["actionDigest"],"kind":p.body["kind"],"disposition":disposition}));continue;}
+        p.body["actualUnifiedAcquisitionDisposition"]=disposition.clone();
         let old=old_actions.contains(st(&p.body,"actionDigest")?);
-        let score=p.base+((p.impact.min(32) as f64).ln_1p()*15.) as i64+p.readiness+if p.novel{8}else{0}-if old{60}else{0};
+        let score=p.base+((p.impact.min(32) as f64).ln_1p()*15.) as i64+p.readiness+disposition["typedAcquisitionPriorityAdjustment"].as_i64().unwrap_or(0)+if p.novel{8}else{0}-if old{60}else{0};
         p.body["priority"]=json!({"score":score,"actualGoalOrEvidenceDependenciesUnblocked":p.impact,
             "newCapabilityOrEvidenceRequested":p.novel,"reviewReadiness":p.readiness,
             "sameProposalAlreadyPresentedWithUnchangedEvidence":old,"priorityIsNotOutcomeQualification":true});
@@ -402,7 +418,11 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         .filter_map(|id|actions.iter().find(|a|a["actionDigest"]==id&&a["priority"]["sameProposalAlreadyPresentedWithUnchangedEvidence"]==false))
         .max_by_key(|a|a["priority"]["score"].as_i64().unwrap_or(0));
     let next=strategic_first.or_else(||actions.iter().find(|a|a["priority"]["sameProposalAlreadyPresentedWithUnchangedEvidence"]==false)).cloned().unwrap_or(Value::Null);
-    let body=json!({"schema":"asterion.control.next-discovery-supervisor/1","originalObjective":objective,
+    let mut graph_input=q.clone();graph_input["actualUnifiedAcquisitionAgenda"]=acquisition.clone();
+    let mut outcomes=graph_input["actualExperienceOutcomeLedger"].as_array().cloned().unwrap_or_default();
+    outcomes.extend(acquisition["body"]["selectedActualWorkLearningTransitions"].as_array().into_iter().flatten().map(|r|r["actualUnifiedExperienceOutcome"].clone()).filter(Value::is_object));graph_input["actualExperienceOutcomeLedger"]=json!(outcomes);
+    let graph=super::experience_kernel::build(&graph_input,c)?;let graph=super::experience_kernel::planning_view(&graph);
+    let body=json!({"schema":"asterion.control.next-discovery-supervisor/1","originalObjective":objective,"actualUnifiedExperienceAcquisitionAgenda":acquisition,"actualUnifiedExperienceGraph":graph,"suppressedExperienceActions":suppressed,
         "goalDraftDigest":goal["digest"],"researchAgendaDigest":research["digest"],"evidenceRevision":current_revision,
         "originalSourceObligationContract":gb["sourceObligationContract"],"independentOriginalObjectiveCoverageReview":gb["independentOriginalObjectiveCoverageReview"],
         "rankedActions":actions,"candidateOriginalGoalStrategies":strategies,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),

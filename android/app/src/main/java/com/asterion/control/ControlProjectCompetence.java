@@ -297,6 +297,12 @@ final class ControlProjectCompetence {
             descriptor.put("originalObjective",body.getString("originalObjective")).put("externalInputShape",body.getJSONObject("externalInputShape"))
                 .put("outputShape",body.getJSONObject("outputShape")).put("portablePureExecution",true);
             if(chosenComponent!=null||chosenLocal!=null)descriptor.put("componentOnly",true).put("wholeOriginalGoalQualificationImplied",false);
+            if(selectedAcquisition!=null){
+                JSONObject unified=selectedAcquisition.optJSONObject("actualUnifiedExperienceOutcome"),ub=unified==null?null:unified.optJSONObject("body");
+                if(ub!=null&&"asterion.control.unified-native-experience-outcome/1".equals(ub.opt("schema"))&&artifact.getString("digest").equals(ub.opt("mechanismArtifactDigest"))
+                    &&Boolean.TRUE.equals(ub.opt("actualEvaluationEstablished"))&&Boolean.TRUE.equals(ub.opt("independentActualBehaviorPassed"))&&Boolean.FALSE.equals(ub.opt("historicalValuesRetained"))&&Boolean.FALSE.equals(ub.opt("externalEffectsAuthorized"))&&NexusLibraryProtocol.sha(unified.optString("digest")))
+                    descriptor.put("unifiedExperienceOutcome",unified);
+            }
             if(selectedAcquisition!=null&&Boolean.TRUE.equals(selectedAcquisition.opt("singleStateTransitionCompetence")))descriptor.put("singleStateTransitionCompetence",true);
             if(competition!=null){descriptor.put("freshIncumbentCompetitionDisposition",competition.getString("recommendedRetention"));
                 if("reuse-existing-equally-qualified-incumbent".equals(competition.opt("recommendedRetention")))descriptor.put("preferredExistingCompetenceDigest",competition.getString("preferredExistingCompetenceDigest"));
@@ -547,6 +553,8 @@ final class ControlProjectCompetence {
             JSONObject identity=new JSONObject().put("recordId",item.record.getString("id")).put("recordPin",pin(item.record))
                 .put("originTaskId",original.task).put("originResultPin",original.resultPin).put("artifactDigest",original.artifact.getString("digest"))
                 .put("sourceDependencies",sourcePins);
+            String predecessor=item.record.getJSONObject("value").optString("predecessorRecord","");
+            if(!predecessor.isBlank())identity.put("recoverablePredecessorRecord",predecessor);
             if(!"native-computation".equals(original.kind))identity.put("originalSourceContentPins",methodOriginalContentPins(tasks,store,original));
             descriptors.put(new JSONObject(original.descriptor.toString()).put("alias",name).put("sourceWorkIdentity",identity)
                 .put("currentProjectScoped",true).put("externalEffectsAuthorized",false));

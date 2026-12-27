@@ -33,8 +33,10 @@ fn actual_compiler_revision(q:&Value,snapshot:&Value,c:&AtomicBool)->Result<Opti
  let tx=json!({"sourceEdits":admitted,"actualOriginalCompilerReceiptSha256":observation["actualWorkerReceiptSha256"],"actualPriorCandidateTransport":observation["priorCandidateTransport"],"independentAcceptanceSourcesModified":false});
  Ok(Some(json!({"schema":"asterion.control.actual-own-compiler-failure-source-candidate/1","state":"native-exact-prior-compiler-repair-source-candidate","isolatedSourceTransaction":tx,"actualCompilerSourceDiagnosis":normalized,"actualCompilerSourceRepairAlternatives":repaired["conflictingSourceRepairAlternatives"],"actualOwnedSourceConstructionRoute":"exact-actual-worker-compiler-diagnostic-source-repair","originalInstalledSourceIdentity":snapshot["revision"],"actualOriginalSourcePreimagesRevalidated":true,"actualCandidateCompilerExecutionEstablished":false,"independentOriginalBehaviorPreservationEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false})))
 }
+fn actual_deficiency(q:&Value)->Result<Value,String>{let x=&q["actualUnifiedExperienceDeficiency"];if x.is_null(){return Ok(Value::Null);}let b=&x["body"];if q["hostOriginalUnifiedExperienceDeficiencyRevalidated"]!=true||x["digest"]!=asterion_store::persistence::hash(b.to_string().as_bytes())||b["schema"]!="asterion.control.actual-native-unfulfilled-competence-observation/1"||b["historicalValuesRetained"]!=false||b["stateWasHypotheticalSearchState"]!=true||b["actualWorldOutcomeEstablished"]!=false||b["externalEffectsAuthorized"]!=false||b["actualUnfulfilledTypedRoles"].as_array().is_none_or(|a|a.is_empty()){return Err("E_SCOPE: exact source-qualified unified native experience deficiency".into());}Ok(x.clone())}
+fn bind_deficiency(child:&mut Value,q:&Value,deficiency:&Value){if !deficiency.is_null(){child["actualUnifiedExperienceDeficiency"]=deficiency.clone();child["hostOriginalUnifiedExperienceDeficiencyRevalidated"]=json!(true);}if let Some(w)=q.get("actualNativeFailureComponentWitnesses"){child["actualNativeFailureComponentWitnesses"]=w.clone();}}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let objective=nonempty(q,"probeObjective")?;
+ let objective=nonempty(q,"probeObjective")?;let deficiency=actual_deficiency(q)?;
  let snapshot=&q["snapshot"];let revision=nonempty(snapshot,"revision")?;
  if snapshot["repositoryId"]!="Control/actual-built-intelligence"||revision.len()!=64||
     !revision.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))||
@@ -42,16 +44,19 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     return Err("E_SCOPE: exact installed Control owned source snapshot required".into());
  }
  let history=&q["actualOwnedSourceConstructionHistory"];
- let mut prefer_alternative=false;let mut previous_route="";
+ let mut prefer_alternative=false;let mut previous_route="";let mut unified_history=Vec::new();let mut persistent_typed_failure=false;
  if !history.is_null(){
     let rows=history["latestToEarliest"].as_array().filter(|v|!v.is_empty()&&v.len()<=64).ok_or("E_SCOPE: actual reviewed source construction history")?;
     if history["schema"]!="asterion.control.actual-owned-source-construction-history/1"||history["allLinkedActualRecordsRevalidated"]!=true||history["actualOriginalBuiltSourceIdentity"]!=revision||rows[0]["candidateTransport"]!=snapshot["priorCandidateTransport"]{return Err("E_INTEGRITY: previous actual source construction history mismatch".into());}
     previous_route=rows[0]["actualOwnedSourceConstructionRoute"].as_str().unwrap_or("");
+    for row in rows{let outcome=&row["actualUnifiedExperienceOutcome"];if outcome.is_null(){continue;}let b=&outcome["body"];if outcome["digest"]!=asterion_store::persistence::hash(b.to_string().as_bytes())||b["schema"]!="asterion.control.unified-native-experience-outcome/1"||b["mechanismKind"]!="native-source-architecture"||b["mechanismArtifactDigest"]!=row["candidateTransport"]||b["recoverablePredecessorArtifactDigest"]!=revision||b["actualEvaluationEstablished"]!=true||b["historicalValuesRetained"]!=false||b["activationAuthorized"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact prior unified architecture qualification witness changed".into());}unified_history.push(outcome.clone());}
+    persistent_typed_failure=rows.len()>=2&&history["actualPersistentComparableFailureObserved"]==true&&rows.iter().take(2).all(|r|r["actualUnifiedExperienceOutcome"]["body"]["independentActualBehaviorFailed"]==true);
+
     // Alternate construction paths only after recurrence of an exact comparable
     // independent failure, not merely after a failed compile or new test case.
     prefer_alternative=history["actualPersistentComparableFailureObserved"]==true&&!previous_route.is_empty()&&rows.iter().take(2).all(|r|r["actualOwnedSourceConstructionRoute"]==previous_route)&&rows.len()>=2;
  }
- let strategy_receipt=json!({"actualPreviousRoute":previous_route,"persistentComparableFailureLedToAlternativePreference":prefer_alternative,"actualLineageDigest":history["lineageDigest"],"priorIndependentOracleValuesProvided":false});
+ let strategy_receipt=json!({"actualPreviousRoute":previous_route,"persistentComparableFailureLedToAlternativePreference":prefer_alternative,"actualLineageDigest":history["lineageDigest"],"priorIndependentOracleValuesProvided":false,"actualTypedArchitectureOutcomeLineageDigests":unified_history.iter().map(|r|&r["digest"]).collect::<Vec<_>>(),"actualRepeatedComparableIndependentTypedFailure":persistent_typed_failure,"actualUnifiedExperienceDeficiencyDigest":deficiency["digest"],"hypotheticalDeficiencyStateTreatedAsObservation":false});
  // Previous actual compiler failure can directly ground exact source edits
  // before a generic re-interpretation of the repair objective. Repeated
  // unchanged source transports remain rejected by the host evolutionary
@@ -66,7 +71,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="ordinary-original-source-declaration-and-module-extension")&&natural_source_project::admitted_original_declarations(&objective){
     let mut child=json!({"operation":"cognition.engineering.project.construct_ordinary_source",
       "objective":objective,"sourceRoot":format!("self-source:{revision}"),"snapshot":snapshot,"grant":q["grant"]});
-    if let Some(id)=q.get("requestId"){child["requestId"]=id.clone();}
+    bind_deficiency(&mut child,q,&deficiency);if let Some(id)=q.get("requestId"){child["requestId"]=id.clone();}
     match natural_source_project::run(&child,c){
       Ok(mut candidate)=>{
         if matches!(candidate["targetLanguage"].as_str(),Some("rust"|"java"|"kotlin"))&&
@@ -90,13 +95,14 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  }
  let mut architecture_issue=Value::Null;
  let architecture_cursor=q["checkpoint"]["body"]["schema"]=="asterion.control.self-source-architecture-cursor/1";
- if architecture_cursor||q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="original-source-architecture-and-multi-module-repair")&&repository_architecture_repair::applicable(&objective){
+ if architecture_cursor||q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="original-source-architecture-and-multi-module-repair")&&(repository_architecture_repair::applicable(&objective)||!deficiency.is_null()){
     let mut child=json!({"operation":"cognition.engineering.project.solve_original_goal","objective":objective,
         "sourceRoot":format!("self-source:{revision}"),"snapshot":snapshot,"grant":q["grant"]});
+    bind_deficiency(&mut child,q,&deficiency);
     if architecture_cursor{
         let cp=&q["checkpoint"];let body=&cp["body"];
         if cp["digest"]!=digest("control.self-source-architecture.cursor",body)?||body["sourceIdentity"]!=revision||
-           body["originalObjectiveSha256"]!=asterion_store::persistence::hash(objective.as_bytes()){
+           body["originalObjectiveSha256"]!=asterion_store::persistence::hash(objective.as_bytes())||body["actualUnifiedExperienceDeficiencyDigest"]!=deficiency["digest"]{
             return Err("E_INTEGRITY: exact original self architecture continuation changed".into());
         }
         child["architectureIndexCheckpoint"]=body["indexCheckpoint"].clone();
@@ -112,7 +118,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
                 let cp=result["architectureIndexCheckpoint"].clone();
                 if cp.is_null(){return Err("E_RESOURCE: original architecture index did not retain a continuation".into());}
                 let body=json!({"schema":"asterion.control.self-source-architecture-cursor/1","sourceIdentity":revision,
-                    "originalObjectiveSha256":asterion_store::persistence::hash(objective.as_bytes()),"indexCheckpoint":cp});
+                    "originalObjectiveSha256":asterion_store::persistence::hash(objective.as_bytes()),"actualUnifiedExperienceDeficiencyDigest":deficiency["digest"],"indexCheckpoint":cp});
                 let checkpoint=json!({"body":body,"digest":digest("control.self-source-architecture.cursor",&body)?});
                 result["state"]=json!("suspended");result["checkpoint"]=checkpoint;result["progress"]=result["originalSourceIndexProgress"].clone();
                 result.as_object_mut().unwrap().remove("architectureIndexCheckpoint");

@@ -1,0 +1,97 @@
+//! Native multimodal observation ingress into the canonical perceptual scene.
+//! Actual foreground accepted PCM evidence, reviewed screen samples, and
+//! existing source-clock bridges use one work graph. The shared lease clock
+//! is a coordinate identity, never an audio file hash or word timestamp.
+use super::*;
+
+fn lease(v:&Value,generation_key:&str)->Option<String>{
+ let root=v["reviewedFrozenOriginalRasterRoot"].as_str()?;let gen=v[generation_key].as_u64()?;
+ let frozen=v["actualFrozenPreviewElapsedMs"].as_u64()?;let width=v["actualNativeWidth"].as_u64()?;let height=v["actualNativeHeight"].as_u64()?;
+ if root.is_empty()||width==0||height==0{return None;}
+ Some(fingerprint(&("actual-reviewed-source-lease-elapsed-clock/1",root,gen,frozen,width,height)))
+}
+fn ms_us(v:u64)->Option<i64>{i64::try_from(v.checked_mul(1000)?).ok()}
+fn interval_ms(a:u64,b:u64)->Option<Interval>{let a=ms_us(a)?;let b=ms_us(b)?;(a<b).then_some(Interval{start:a,end:b,guard:0})}
+fn valid(f:&Fact,root:&str,s:&Interaction)->bool{!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.arguments.len()==2&&f.atom.arguments[0]==root}
+fn clock_scope(clock:&str)->Scope{Scope::Clock{clock:clock.into(),units:"same-lease-elapsed-us".into()}}
+fn make(scene:&mut Scene,root:&str,node:&str,scope:Scope,kind:&str,interval:Option<Interval>,refs:Vec<SourceRef>,attributes:Value,cues:Vec<Cue>)->Option<String>{
+ scene.observe(Occurrence{id:String::new(),source_root:root.into(),source_node:node.into(),scope,observation_kind:kind.into(),source_facts:refs,normalized_bounds:None,source_interval:interval,source_attributes:vec![attributes],source_cues:cues});
+ scene.by_node.get(node).and_then(|v|v.last()).cloned()
+}
+struct Voice{root:String,clock:String,pcm:String,envelope:String,refs:Vec<SourceRef>}
+pub(super) fn admit(scene:&mut Scene,s:&Interaction,goal:&Value,c:&AtomicBool)->Result<Value,String>{
+ let facts=Facts::new(s);let av=&goal["actualSameLeaseVoiceAndVisualSourceContext"];let timeline=&av["actualSameLeaseAudioVisualEnergyEventTimeline"];
+ let mut voices=Vec::<Voice>::new();let mut visual_clocks=BTreeMap::<String,String>::new();let mut events=BTreeMap::<(String,u64,u64),String>::new();let mut cross=Vec::new();
+ for(root,fs)in s.evidence.original_visual_facts(){stop(c)?;let roots=BTreeSet::from([root.to_owned()]);
+  if root.starts_with("reviewed-elysium-voice:"){
+   for f in fs.iter().filter(|f|valid(f,root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"){
+    let voice=&f.atom.arguments[1];if voice["schema"]!="asterion.control.elysium-reviewed-live-voice-source/1"{continue;}
+    let pcm=&voice["actualForegroundPcmCaptureReceipt"];let(Some(clock),Some(pin),Some(open),Some(closed),Some(rate),Some(frames))=(lease(voice,"actualCaptureGeneration"),pcm["actualPcm16LittleEndianSha256"].as_str().filter(|v|valid_pin(v)),pcm["actualCaptureOpenedElapsedMs"].as_u64(),pcm["actualCaptureClosedElapsedMs"].as_u64(),pcm["actualSampleRateHz"].as_u64(),pcm["actualAcceptedPcmFrameCount"].as_u64())else{continue;};
+    if !(8000..=96000).contains(&rate)||frames==0{continue;}let Some(envelope)=interval_ms(open,closed)else{continue;};
+    let refs=facts.refs([f.id.clone()],&roots);let mut recognition=Vec::new();
+    if let Some(r)=fs.iter().find(|r|valid(r,root,s)&&r.epistemic==Epistemic::Hypothesis&&r.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&r.atom.arguments[1]["speechRecognitionTruthOrGeneralCompetenceEstablished"]==false){let body=&r.atom.arguments[1];if body["actualNativeUtteranceSource"]!=s.source||body["actualRecognitionCandidateText"]==s.text{if let Some(text)=body["actualRecognitionCandidateText"].as_str(){let rr=facts.refs([r.id.clone()],&roots);recognition.push(Cue{text:text.chars().take(512).collect(),authority:"unverified-native-speech-recognition-candidate".into(),source_facts:rr});}}}
+    let mut attrs=json!({"actualOriginalPcmSha256":pin,"actualSourceTemporalCoordinateDigest":clock,"actualAcceptedPcmFrameCount":frames,"actualSampleRateHz":rate,"actualForegroundHostCaptureEnvelopeMs":[open,closed],"hostCaptureEnvelopeNotSpeechTiming":true});
+    attrs["actualOriginalNativeVoiceRecognitionCandidateAttached"]=json!(!recognition.is_empty());
+    let Some(envelope_id)=make(scene,root,&format!("{root}:native-accepted-foreground-envelope"),clock_scope(&clock),"reviewed-foreground-accepted-audio-envelope",Some(envelope),refs.clone(),attrs,recognition)else{continue;};
+    let pcm_clock=fingerprint(&("actual-accepted-pcm-relative-frame-domain/1",root,pin,rate,frames));
+    // Original accepted PCM sample-frame energy observations. No host
+    // alignment is guessed when device timestamp bridge is unavailable.
+    let mut observed=Vec::new();for r in pcm["actualAcceptedAcousticEnergySpans"].as_array().into_iter().flatten().take(48){
+     let(Some(a),Some(b),Some(sum),Some(peak))=(r["actualFirstAcceptedSampleFrame"].as_u64(),r["actualEndExclusiveAcceptedSampleFrame"].as_u64(),r["actualSumSquaredPcm16Samples"].as_u64(),r["actualAbsolutePeakPcm16"].as_u64())else{continue;};if a>=b||b>frames||peak>32768{continue;}
+     let channels=pcm["actualInterleavedChannelCount"].as_u64().unwrap_or(0);if channels==0||sum>(b-a).saturating_mul(channels).saturating_mul(32768u64.pow(2)){continue;}
+     let (Ok(a),Ok(b))=(i64::try_from(a),i64::try_from(b))else{continue;};
+     let i=Interval{start:a,end:b,guard:0};let attrs=json!({"actualOriginalPcmSha256":pin,"actualSourceTemporalCoordinateDigest":pcm_clock,"actualSampleRateHz":rate,"actualAcceptedPcmEnergySpan":r,"actualNormalizedRms":(sum as f64/((b-a)as f64*channels as f64)).sqrt()/32768.,"speechOrSpeakerIdentityEstablished":false});
+     if let Some(id)=make(scene,root,&format!("{root}:native-pcm-energy-span:{a}:{b}"),Scope::Clock{clock:pcm_clock.clone(),units:"accepted-pcm-frame".into()},"reviewed-accepted-pcm-energy-span",Some(i),refs.clone(),attrs,vec![]){observed.push(id);}
+    }
+    for id in observed{scene.relation(&envelope_id,&id,RelationKind::SourcePart,"actual accepted PCM sample-span membership (separate source clocks)",Status::Measured,refs.clone(),vec![]);}
+    voices.push(Voice{root:root.into(),clock,pcm:pin.into(),envelope:envelope_id,refs});
+   }
+  }else if root.starts_with("reviewed-preview:"){
+   let Some(f)=fs.iter().find(|f|valid(f,root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_original_same_lease_clock_receipt")else{continue;};let v=&f.atom.arguments[1];
+   let(Some(clock),Some(a),Some(b))=(lease(v,"actualCaptureGeneration"),v["actualEarlierPreviewElapsedMs"].as_u64(),v["actualLaterPreviewElapsedMs"].as_u64())else{continue;};let Some(interval)=interval_ms(a,b)else{continue;};
+   let mut refs=facts.refs([f.id.clone()],&roots);let mut delta=None;for f in fs.iter().filter(|f|valid(f,root,s)&&f.epistemic==Epistemic::Hypothesis&&f.atom.predicate=="preview_original_selective_region_delta_hypothesis"){if super::super::super::source_preview_region_delta::validated(&f.atom.arguments[1],v){delta=Some(&f.atom.arguments[1]);refs.extend(facts.refs([f.id.clone()],&roots));break;}}
+   let attrs=json!({"actualSourceTemporalCoordinateDigest":clock,"actualEarlierAndLaterSourceEndpointElapsedMs":[a,b],"actualEarlierSourceRasterSha256":v["actualEarlierSampledRgbSha256"],"actualLaterSourceRasterSha256":v["actualLaterSampledRgbSha256"],"actualChangedSourcePixelFraction":delta.map(|d|&d["actualExactChangedSourcePixelFraction"]),"actualChangedSourceTileGroups":delta.map(|d|&d["actualChangedSourceTileGroups"]),"unobservedIntermediateVisualStateNotReconstructed":true});
+   if let Some(id)=make(scene,root,&format!("{root}:native-reviewed-preview-clock-pair"),clock_scope(&clock),"reviewed-source-preview-endpoint-interval",Some(interval),refs,attrs,vec![]){events.insert((root.into(),a,b),id);}
+   visual_clocks.insert(root.into(),clock);
+  }else if root.starts_with("reviewed-screen-tracker:"){
+   for f in fs.iter().filter(|f|valid(f,root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_consented_aggregate_source_timeline"){let v=&f.atom.arguments[1];let Some(clock)=lease(v,"captureGeneration")else{continue;};let refs=facts.refs([f.id.clone()],&roots);
+    for r in v["retainedAggregateIntervals"].as_array().into_iter().flatten().take(24){if r["actualComparableSampleInterval"]!=true{continue;}let(Some(a),Some(b))=(r["earlierElapsedMs"].as_u64(),r["laterElapsedMs"].as_u64())else{continue;};let Some(interval)=interval_ms(a,b)else{continue;};
+     if let Some(id)=make(scene,root,&format!("{root}:native-aggregate-screen-interval:{a}:{b}"),clock_scope(&clock),"reviewed-source-aggregate-screen-interval",Some(interval),refs.clone(),json!({"actualSourceTemporalCoordinateDigest":clock,"actualOriginalAggregateInterval":r,"aggregateChangeNotSemanticEvent":true}),vec![]){events.insert((root.into(),a,b),id);}
+    }visual_clocks.insert(root.into(),clock);
+   }
+  }
+ }
+ // Link the actual preview region occurrences to the admitted endpoint
+ // interval without fabricating a time of change inside that interval.
+ for ((root,_,_),id)in &events{let candidates=scene.occurrences.values().filter(|o|o.source_root==*root&&matches!(&o.scope,Scope::Raster{..})).map(|o|(o.id.clone(),o.source_facts.clone())).take(36).collect::<Vec<_>>();for(o,mut refs)in candidates{refs.extend(scene.occurrences[id].source_facts.clone());scene.relation(id,&o,RelationKind::EventParticipation,"source region within reviewed endpoint observation interval, exact change instant unresolved",Status::Conditional,refs,vec![]);}}
+ // Associate projected acoustic intervals only with existing qualified
+ // device-clock bridge operands from the same current foreground source.
+ if let Some(voice)=voices.iter().find(|r|av["actualVoiceSourceRoot"]==r.root.as_str()&&av["actualForegroundPcmCaptureReceipt"]["actualPcm16LittleEndianSha256"]==r.pcm.as_str()){
+  let mut projected=BTreeMap::<u64,String>::new();
+  for e in timeline["actualAcceptedPcmEnergyEventCandidates"].as_array().into_iter().flatten().take(24){stop(c)?;
+   let Some(id)=e["acousticEnergyEventId"].as_u64()else{continue;};let p=&e["conditionalHostElapsedAcousticFrameProjection"];let (Ok(start),Ok(end))=(serde_json::from_value::<[u64;2]>(p["conditionalAcceptedPcmStartHostElapsedRangeMs"].clone()),serde_json::from_value::<[u64;2]>(p["conditionalAcceptedPcmEndHostElapsedRangeMs"].clone()))else{continue;};
+   if start[0]>start[1]||end[0]>end[1]||end[1]<=start[0]{continue;}let mid=|a:[u64;2]|a[0]+(a[1]-a[0])/2;let Some(mut i)=interval_ms(mid(start),mid(end))else{continue;};i.guard=(start[1]-start[0]).max(end[1]-end[0]).saturating_add(1).div_ceil(2).saturating_mul(1000);
+   let attrs=json!({"actualOriginalPcmSha256":voice.pcm,"actualSourceTemporalCoordinateDigest":voice.clock,"actualSourceEnergyEventCandidate":e,"conditionalClockMapping":timeline["conditionalDeviceClockBridge"],"conditionalSourceClockProjectionNotAbsoluteEventTime":true});
+   if let Some(p)=make(scene,&voice.root,&format!("{}:native-conditional-energy-projection:{id}",voice.root),clock_scope(&voice.clock),"conditional-accepted-pcm-host-clock-projection",Some(i),voice.refs.clone(),attrs,vec![]){projected.insert(id,p);}
+  }
+  for r in timeline["actualSelectiveCrossModalEnergyAndVisualIntervalComparisons"].as_array().into_iter().flatten().take(36){let(Some(a),Some(b),Some(root),Some(rel))=(r["actualAcousticEnergyEventId"].as_u64(),r["actualVisualChangeEventId"].as_u64(),r["actualVisualSourceRoot"].as_str(),r["conditionalAudioVisualTemporalRelation"].as_str())else{continue;};
+   let Some(a)=projected.get(&a)else{continue;};if visual_clocks.get(root)!=Some(&voice.clock){continue;}
+   let Some(v)=timeline["actualObservedVisualChangeEvents"].as_array().into_iter().flatten().find(|v|v["actualVisualChangeEventId"]==b)else{continue;};let Ok([lo,hi])=serde_json::from_value::<[u64;2]>(v["actualObservedSourceIntervalElapsedMs"].clone())else{continue;};let Some(b)=events.get(&(root.into(),lo,hi))else{continue;};
+   let mut refs=voice.refs.clone();refs.extend(scene.occurrences[b].source_facts.clone());if let Some(id)=scene.relation(a,b,RelationKind::EventParticipation,rel,Status::Conditional,refs,vec![]){cross.push(id);}
+  }
+  // The lexical comparison is between two unverified native recognition
+  // candidates; preserve competing source occurrences, no verified words.
+  for r in av["actualCandidateSpokenAndVisualOcrReferentAgreements"].as_array().into_iter().flatten().take(12){let(Some(root),Some(f),Some(pin),Some(text),Some(rf))=(r["actualVisualSourceRoot"].as_str(),r["actualVisualSourceWitnessFactId"].as_str(),r["actualSampledPreviewRgbSha256"].as_str(),r["actualVisualOcrCandidate"]["actualAdmittedOcrCandidate"].as_str(),av["actualUnverifiedRecognitionWitnessFactId"].as_str())else{continue;};if visual_clocks.get(root)!=Some(&voice.clock){continue;}
+   let mut refs=facts.refs([f.into(),rf.into()],&BTreeSet::from([root.into(),voice.root.clone()]));if refs.len()<2{continue;}refs.extend(voice.refs.clone());let os=scene.occurrences.values().filter(|o|o.source_root==root&&matches!(&o.scope,Scope::Raster{pin:p,..} if p==pin)&&o.source_cues.iter().any(|c|c.text==text&&c.source_facts.iter().any(|p|matches!(p,SourceRef::OriginalFact{source_fact_id,..} if source_fact_id==f)))).map(|o|o.id.clone()).collect::<Vec<_>>();
+   for o in os.into_iter().take(4){if let Some(id)=scene.relation(&voice.envelope,&o,RelationKind::SemanticProposition,"conditional same-lease native voice recognition and visual OCR lexical reference candidate",Status::Conditional,refs.clone(),vec![]){cross.push(id);}}
+  }
+ }
+ // Earlier distinct actual captures can establish host capture order or
+ // overlap, not speech interruption, speaker identity or intervening action.
+ let mut turns=Vec::new();voices.sort_by_key(|v|scene.occurrences[&v.envelope].source_interval.as_ref().map(|i|i.start).unwrap_or(0));
+ for pair in voices.windows(2){if pair[0].clock!=pair[1].clock{continue;}let a=&scene.occurrences[&pair[0].envelope];let b=&scene.occurrences[&pair[1].envelope];let(Some(x),Some(y))=(&a.source_interval,&b.source_interval)else{continue;};let gap=y.start.saturating_sub(x.end);let mut refs=pair[0].refs.clone();refs.extend(pair[1].refs.clone());let name=if gap>=0{"distinct admitted host captures ordered; intervening interaction unknown"}else{"distinct admitted host capture envelopes overlap; actual speech interruption unknown"};let relation=if gap>0{RelationKind::EarlierThan}else{RelationKind::EventParticipation};
+  if let Some(id)=scene.relation(&pair[0].envelope,&pair[1].envelope,relation,name,Status::Measured,refs,vec![]){turns.push(json!({"actualSourceRelationId":id,"actualEarlierAndLaterAcceptedAudioOccurrences":[pair[0].envelope,pair[1].envelope],"actualHostCaptureSeparationUs":gap,"interruptionOrSpeakerChangeEstablished":false}));}
+ }
+ if voices.is_empty()&&events.is_empty(){return Ok(Value::Null);}
+ Ok(json!({"schema":"asterion.control.common-perceptual-multimodal-source-update/1","actualAdmittedVoiceOccurrenceIds":voices.iter().map(|v|&v.envelope).collect::<Vec<_>>(),"actualAdmittedScreenIntervalOccurrenceIds":events.values().collect::<Vec<_>>(),"actualConditionalCrossModalRelationIds":cross,"actualSuccessiveForegroundCaptureContexts":turns,"silenceSpeechInterruptionOrSourceIdentityNotIndependentlyEstablished":true,"newCaptureOrExecutionAuthorized":false}))
+}

@@ -59,11 +59,14 @@ fn declarations(items:&[Item],root:&str,manifest:&str,path:&str,file_sha:&str,pr
     }
     Ok(())
 }
+fn unified_deficiency<'a>(q:&'a Value,observation:&Value)->R<Option<&'a Value>>{let record=&q["actualUnifiedExperienceDeficiency"];if record.is_null(){return Ok(None);}let b=&record["body"];
+ if q["hostOriginalUnifiedExperienceDeficiencyRevalidated"]!=true||record["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.actual-native-unfulfilled-competence-observation/1"||b["originalObjectiveDigest"]!=observation["body"]["originalObjectiveSha256"]||b["stateWasHypotheticalSearchState"]!=true||b["historicalValuesRetained"]!=false||b["actualWorldOutcomeEstablished"]!=false||b["externalEffectsAuthorized"]!=false||b["sourceDependencies"].as_array().is_none_or(|a|a.is_empty())||b["originalIndependentSourcePins"].as_array().is_none_or(|a|a.is_empty())||b["actualUnfulfilledTypedRoles"].as_array().is_none_or(|a|a.is_empty()||a.len()>64){return Err("E_SCOPE: exact source-bound unified native experience deficiency required".into());}Ok(Some(record))}
+fn deficiency_symbols(record:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for row in record["body"]["actualUnfulfilledTypedRoles"].as_array().into_iter().flatten(){if let Some(p)=row["unfulfilledObjectiveRole"]["actualPredicateSymbol"].as_str().filter(|s|!s.is_empty()&&s.len()<=192){out.insert(p.into());}for p in row["candidateProducers"].as_array().into_iter().flatten(){if let Some(s)=p["actualOriginalCandidateOperator"].as_str().filter(|s|!s.is_empty()&&s.len()<=192){out.insert(s.into());}for need in p["missingPrerequisiteRoles"].as_array().into_iter().flatten(){if let Some(s)=need["role"]["actualPredicateSymbol"].as_str().filter(|s|!s.is_empty()&&s.len()<=192){out.insert(s.into());}}}}out}
 fn source_nodes(q:&Value,c:&AtomicBool)->R<Vec<Node>>{
     let mut out=Vec::new();let mut roots=BTreeSet::new();
     let failure=&q["failureObservation"]["body"];
     let mut terms=words(&format!("{} {}",failure["originalObjective"],failure["selectedOriginalCorrection"]));
-    let mut routes=BTreeSet::new();if let Some(r)=failure["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}for row in q["additionalOriginalFailureObservations"].as_array().into_iter().flatten().take(7){let b=&row["failureObservation"]["body"];terms.extend(words(&format!("{} {}",b["originalObjective"],b["selectedOriginalCorrection"])));if let Some(r)=b["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}}
+    let typed_symbols=deficiency_symbols(&q["actualUnifiedExperienceDeficiency"]);let mut routes=BTreeSet::new();if let Some(r)=failure["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}for row in q["additionalOriginalFailureObservations"].as_array().into_iter().flatten().take(7){let b=&row["failureObservation"]["body"];terms.extend(words(&format!("{} {}",b["originalObjective"],b["selectedOriginalCorrection"])));if let Some(r)=b["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}}
     for row in q["reviewedSourceRepositories"].as_array().into_iter().flatten(){
         stop(c)?;let root=st(row,"sourceRoot")?;
         if !roots.insert(root){return Err("E_SCOPE: duplicate selected original cognition repository".into());}
@@ -84,7 +87,7 @@ fn source_nodes(q:&Value,c:&AtomicBool)->R<Vec<Node>>{
             let source=f["source"].as_str().ok_or("E_SCOPE: original source text")?;
             let named=terms.intersection(&words(path)).count();
             let text_terms=terms.iter().filter(|w|source.contains(w.as_str())).count();
-            let score=if routes.iter().any(|route|!route.is_empty()&&source.contains(route.as_str())){10000}else{0}+named*50+text_terms;
+            let score=if routes.iter().any(|route|!route.is_empty()&&source.contains(route.as_str())){10000}else{0}+typed_symbols.iter().filter(|s|source.contains(s.as_str())).count()*500+named*50+text_terms;
             ranked.push((score,path,source));
         }
         ranked.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(b.1)));
@@ -205,7 +208,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     }
     let audit=if contract.is_object(){super::objective_audit::review_contract(&json!({"originalObjective":original,"originalSha256":sha(original),
         "candidateOriginalObjective":original,"candidateTrace":traces,"producerClaimsObjectiveComplete":false}),contract,c)?}else{Value::Null};
-    let replay=reviewed_replay(q,observation)?;let(replay_tokens,reproduced)=replay_gates(replay);
+    let replay=reviewed_replay(q,observation)?;let(replay_tokens,reproduced)=replay_gates(replay);let deficiency=unified_deficiency(q,observation)?;
     let nodes=source_nodes(q,c)?;let edges=call_graph(&nodes);
     let diagnosis=source_diagnosis(&nodes,&edges,body,original,correction,replay,c)?;
     let mut by_root:BTreeMap<String,Vec<Value>>=BTreeMap::new();
@@ -225,6 +228,23 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
             "productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
         suggested["repairProposalDigest"]=json!(sha(&suggested.to_string()));repair_goals.push(suggested);
     }
+    let mut typed_acquisition=Vec::new();
+    if let Some(record)=deficiency{
+        let symbols=deficiency_symbols(record);let mut matched=BTreeMap::<String,Vec<Value>>::new();
+        for n in &nodes{let exact=symbols.intersection(&n.literals).cloned().chain(symbols.iter().filter(|p|n.name==**p||n.qualified.ends_with(&format!("::{p}"))).cloned()).collect::<BTreeSet<_>>();if exact.is_empty(){continue;}
+            let associated=diagnosis.iter().find(|row|row["component"]["declarationDigest"]==n.key);
+            // Exact source occurrence alone is not causal evidence. Only a
+            // declaration in the existing original failure/replay diagnosis
+            // can become an isolated source repair candidate.
+            if let Some(d)=associated{let mut role=d.clone();role["actualExactTypedDeficiencySymbols"]=json!(exact);matched.entry(n.root.clone()).or_default().push(role);}
+        }
+        for r in record["body"]["actualUnfulfilledTypedRoles"].as_array().into_iter().flatten(){let missing=r["missingAcquiredProducer"]==true;typed_acquisition.push(json!({"actualUnfulfilledTypedRole":r["unfulfilledObjectiveRole"],"actualCandidateProducerPrerequisites":r["candidateProducers"],"requiredObservationOrCompetenceOutcomeShape":r["requiredObservationOrCompetenceOutcomeShape"],"nextAcquisitionKind":if missing{"acquire-or-synthesize-missing-typed-transition-producer"}else{"resolve-missing-original-observation-or-binding-before-repair"},"actualOriginalDeficiencyDigest":record["digest"],"freshOriginalSourceAndIndependentOutcomeRequired":true,"hypotheticalStateIsObservation":false,"externalEffectsAuthorized":false}));}
+        for(root,mut components)in matched{components.sort_by(|a,b|b["rank"].as_u64().cmp(&a["rank"].as_u64()));components.truncate(12);let missing=record["body"]["actualUnfulfilledTypedRoles"].as_array().into_iter().flatten().filter(|r|r["missingAcquiredProducer"]==true).map(|r|r["unfulfilledObjectiveRole"].to_string()).collect::<Vec<_>>();if missing.is_empty()||!reproduced{continue;}
+            let repair=format!("Repair the source mechanism underlying the independently retained ordinary cognition deficiency, not the hypothetical state. The original objective was {original}. Preserve the actual observed source constraints and independently authored behavior. Derive a reusable typed mechanism for the following actual unfulfilled relational roles and missing producers: {}. Reconcile any unresolved prerequisites using original sources; compare an isolated candidate to the unchanged incumbent without copying held outcomes.",missing.join("; "));
+            let mut candidate=json!({"sourceRoot":root,"candidateAffectedNativeComponents":components,"originalFailureObservationDigest":observation["digest"],"actualUnifiedExperienceDeficiencyDigest":record["digest"],"repairObjective":repair,"independentOriginalReplayObligations":typed_acquisition,"requiresActualSourceDiagnosisBeforeChange":true,"requiresActualWholeWorkflowRegressionBeforeActivation":true,"productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
+            candidate["repairProposalDigest"]=json!(sha(&candidate.to_string()));repair_goals.push(candidate);
+        }
+    }
     let convergences=cognition_failure_convergence::converge(q,observation,&nodes,&edges,c)?;
     for witness in &convergences{let b=&witness["body"];let component=&b["sharedOriginalSourceDeclaration"];let root=st(component,"sourceRoot")?;let cases=b["actualIndependentFailureWitnesses"].as_array().ok_or("E_SCOPE: exact independent original failures")?;
         let behavior=cases.iter().map(|w|format!("Original objective: {}. Selected original correction: {}.",w["originalObjective"].as_str().unwrap_or(""),w["selectedOriginalCorrection"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n");
@@ -239,6 +259,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
         "candidateCrossComponentRepairObjectives":repair_goals,"actualBaselineFailureReproduced":false,
         "independentOriginalOutcomeEvidenceStillRequired":true,"productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
     if !convergences.is_empty(){result["actualCrossDomainFailureConvergences"]=json!(convergences);}
+    if let Some(record)=deficiency{result["actualUnifiedExperienceDeficiencyDigest"]=record["digest"].clone();result["actualUnifiedExperienceAcquisitionNeeds"]=json!(typed_acquisition);}
     Ok(json!({"state":"review-source-bound-ordinary-cognition-evolution-agenda","body":result,"digest":sha(&result.to_string()),"externalEffectsAuthorized":false}))
 }
 pub(super) fn capture(q:&Value,c:&AtomicBool)->R<Value>{

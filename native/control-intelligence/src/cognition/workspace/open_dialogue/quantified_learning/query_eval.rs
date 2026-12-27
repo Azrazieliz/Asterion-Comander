@@ -124,7 +124,7 @@ pub(super) fn execute(knowledge:&ReasonState,readings:&Value,time:Option<i64>,ch
  Ok(json!({"complete":complete,"state":if complete{"evaluated"}else{"suspended"},"status":status,"readings":cursor.completed,"allOriginalReadingsEvaluated":complete,"conclusionInvariantAcrossReadings":invariant,"absenceIsFalse":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"checkpoint":cursor,"blocker":blocker,"progress":{"workThisGrant":cursor.work-start}}))
 }
 pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let r=execute(&s.knowledge,&s.meaning["readings"],s.time,s.pending.as_ref(),grant,cancel)?;
+ let canonical=super::super::super::meaning_context::accepted_quantifier_readings(s)?.unwrap_or_else(||s.meaning["readings"].clone());let r=execute(&s.knowledge,&canonical,s.time,s.pending.as_ref(),grant,cancel)?;
  experience(s,"semantic.scoped-native-quantifier",r["progress"]["workThisGrant"].as_u64().unwrap_or(0),(r["complete"]==true).then_some(true),Value::Null);
  if r["complete"]!=true{
   if r["state"]=="blocked"{reject(s,"scoped-quantifier-proof",r["blocker"].clone());}

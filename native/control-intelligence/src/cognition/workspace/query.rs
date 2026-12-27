@@ -204,7 +204,7 @@ impl State{
             json!({"query":q,"status":status,"positive":s.positive.iter().map(|r|&r.evidence).collect::<Vec<_>>(),"negative":s.negative.iter().map(|r|&r.evidence).collect::<Vec<_>>(),"conditional":s.conditional.iter().map(|r|&r.evidence).collect::<Vec<_>>()})
         }).collect::<Vec<_>>();
         if projection==Projection::GroundedAlternatives{
-            let closure=knowledge.complete();
+            let closure=knowledge.query_complete(&self.queries);
             let supported=summaries.iter().filter(|row|row["status"]=="supported").count();
             let refuted=summaries.iter().filter(|row|row["status"]=="refuted").count();
             let status=if !closure{"unknown"}
@@ -272,7 +272,7 @@ impl State{
         let status=if !conflicts.is_empty(){"inconsistent"}else if !supported.is_empty(){"supported"}
             else if !conditional_solutions.is_empty(){"conditional"}
             else if summaries.iter().any(|a|a["status"]=="refuted"){"refuted"}else{"unknown"};
-        let closure=knowledge.complete();
+        let closure=knowledge.query_complete(&self.queries);
         let aggregate=if count_bindings&&closure&&status=="supported"&&exact_count&&!bindings_seen.is_empty(){
             json!({"operation":"count-distinct-bindings","count":bindings_seen.len(),"verifiedMatchesOnly":true})
         }else{Value::Null};

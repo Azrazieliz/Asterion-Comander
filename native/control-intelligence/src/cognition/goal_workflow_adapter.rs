@@ -145,7 +145,7 @@ fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Optio
     // Only the ordinary native conversation's validated live profile
     // projection can affect bounded search order. A caller-supplied prior
     // JSON body cannot create an asserted actual execution.
-    if let Some(m)=input.as_object_mut(){m.remove("priorGoalExecutionProfiles");if profiles.is_none(){m.remove("priorStrategyPlanningChecks");}}
+    if let Some(m)=input.as_object_mut(){m.remove("priorGoalExecutionProfiles");if profiles.is_none(){m.remove("priorStrategyPlanningChecks");m.remove("priorUnifiedExperienceGraph");}}
     if let Some(profiles)=profiles{input["priorGoalExecutionProfiles"]=profiles.clone();}
     input["readMechanisms"]=catalog["descriptors"].clone();
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);

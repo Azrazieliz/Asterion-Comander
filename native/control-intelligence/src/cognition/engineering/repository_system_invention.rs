@@ -131,6 +131,7 @@ fn main(){let result=(||->Result<serde_json::Value,String>{let mut raw=String::n
 #[path="grid_recurrence_synthesis.rs"] mod grid_recurrence_synthesis;
 #[path="relational_state_synthesis.rs"] mod relational_state_synthesis;
 #[path="graph_label_algorithm_synthesis.rs"] mod graph_label_algorithm_synthesis;
+#[path="repository_shared_synthesis_kernel.rs"] mod repository_shared_synthesis_kernel;
 #[path="relational_group_invention.rs"] mod relational_group_invention;
 #[path="pairwise_relation_invention.rs"] mod pairwise_relation_invention;
 #[path="recursive_structure_invention.rs"] mod recursive_structure_invention;
@@ -345,13 +346,14 @@ pub(super) fn invent_repository_feature(q:&Value,fit:&[Example],ports:&[(String,
   let (link,entry)=mechanism_linker::link(&port.program,&format!("repository-original-feature:{root}:{}",port.declaration.name))?;
   donors.push(Donor{root:root.clone(),symbol:port.declaration.name.clone(),language:port.declaration.language.clone(),program:port.program.clone(),names:args.iter().map(|(k,v)|(k.clone(),v.clone())).collect(),return_shape,source_binding:json!({"actualOriginalDeclaration":port.declaration.entry,"actualOriginalSourceBinding":port.actual_source_binding}),link,entry,pin});
  }
- let mut count=0;let latent=latent_stream_invention::search(&inputs,&outputs,q,&objective,b,c)?;
+ let mut count=0;let shared=repository_shared_synthesis_kernel::search(&inputs,&outputs,&donors,q,&objective,b,c)?;
+ let latent=if shared.as_ref().is_some_and(|t|!t.ambiguous){shared.clone()}else{latent_stream_invention::search(&inputs,&outputs,q,&objective,b,c)?};
  let state=if latent.is_none(){relational_state_synthesis::search(&inputs,&outputs,q,b,c)?}else{None};
  let latent=latent.or_else(||state.clone().filter(|t|!t.ambiguous));
  let graph=if latent.is_none()&&donors.is_empty(){graph_label_algorithm_synthesis::search(&inputs,&outputs,q,b,c)?}else{None};
  let latent=latent.or_else(||graph.clone().filter(|t|!t.ambiguous));
  let recurrence=if latent.is_none()&&donors.is_empty(){grid_recurrence_synthesis::search(&inputs,&outputs,q,b,c)?}else{None};
- let (candidate,assignments,depth)=if latent.is_some()||recurrence.as_ref().is_some_and(|t|!t.ambiguous){(latent.or(recurrence),0,0)}else{let (existing,assignments,depth)=compose_grid(&inputs,&outputs,&donors,q,b,c,&mut count)?;(if existing.as_ref().is_some_and(|t|!t.ambiguous){existing}else{state.or(graph).or(recurrence).or(existing)},assignments,depth)};
+ let (candidate,assignments,depth)=if latent.is_some()||recurrence.as_ref().is_some_and(|t|!t.ambiguous){(latent.or(recurrence),0,0)}else{let (existing,assignments,depth)=compose_grid(&inputs,&outputs,&donors,q,b,c,&mut count)?;(if existing.as_ref().is_some_and(|t|!t.ambiguous){existing}else{shared.or(state).or(graph).or(recurrence).or(existing)},assignments,depth)};
  let mut result=json!({"actualSourceRoleInventory":donors.iter().map(|d|json!({"sourceRoot":d.root,"sourcePort":d.symbol,"programDigest":d.pin,"originalSourceBinding":d.source_binding})).collect::<Vec<_>>(),"actualSourceOperandAssignments":count,"initialDirectAssignments":assignments,"completedCompositionDepth":depth,"fitOnlyOriginalObjectiveEvidence":true,"independentOriginalEvidenceUsed":false,"actualOriginalRepositoryWritten":false});
  let Some(mut t)=candidate else{result["state"]=json!("native-original-repository-feature-mechanism-unresolved");return Ok(result);};
  if t.ambiguous&&!t.alternatives.is_empty(){let defs=donors.iter().flat_map(|d|d.link.iter().map(|(k,v)|(k.clone(),v.clone()))).collect::<BTreeMap<_,_>>();let input=shape(&inputs);
@@ -365,6 +367,7 @@ pub(super) fn invent_repository_feature(q:&Value,fit:&[Example],ports:&[(String,
  result["selectedStaticSourceDependencies"]=json!(t.sources.iter().map(|i|{let d=&donors[*i];json!({"sourceRoot":d.root,"sourcePort":d.symbol,"language":d.language,"originalSourceBinding":d.source_binding,"linkedEntry":d.entry,"exactLinkedFunctionNames":d.link.keys().collect::<Vec<_>>(),"originalProgramDigest":d.pin})}).collect::<Vec<_>>());
  Ok(result)
 }
+pub(super) fn unified_deficiency_requirements(q:&Value)->Result<(BTreeSet<String>,Value),String>{repository_shared_synthesis_kernel::deficiency(q)}
 pub(super) fn replay_synthesized_ui_action(plan:&Value,input:&Value,expected:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{synthesized_interaction_ui::independent_replay(plan,input,expected,b,c)}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{let objective=nonempty(q,"objective")?;let fit=examples(&objective)?;run_with_fit(q,fit,None,c)}
 /// Internally derived fit constraints are not owner-provided examples or
@@ -376,14 +379,15 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
  let inputs=fit.iter().map(|e|e.input.clone()).collect::<Vec<_>>();let outputs=fit.iter().map(|e|e.output.clone()).collect::<Vec<_>>();let input_shape=shape(&inputs);let output_shape=shape(&outputs);if input_shape["kind"]!="record"||output_shape["kind"]!="record"{return Err("E_SCOPE: stable original public record examples required".into());}
  let no_prior_components=["reviewedSourceRepositories","reviewedInventedAlgorithms","reviewedCompositeAbstractions"].iter().all(|k|q[*k].as_array().is_none_or(|a|a.is_empty()));let donors=if no_prior_components{vec![]}else{acquire(q,&mut b,c)?};let mut total_assignments=0;
  let operation_goal=objective.split('{').next().unwrap_or(&objective).to_ascii_lowercase();let explicit_operations=operation_goal.split(|c:char|!c.is_alphabetic()).any(|x|matches!(x,"operations"|"commands"|"actions"|"workflows"));
- let latent=latent_stream_invention::search(&inputs,&outputs,q,&objective,&mut b,c)?;
+ let shared=repository_shared_synthesis_kernel::search(&inputs,&outputs,&donors,q,&objective,&mut b,c)?;
+ let latent=if shared.as_ref().is_some_and(|t|!t.ambiguous){shared.clone()}else{latent_stream_invention::search(&inputs,&outputs,q,&objective,&mut b,c)?};
  let state=if latent.is_none(){relational_state_synthesis::search(&inputs,&outputs,q,&mut b,c)?}else{None};
  let latent=latent.or_else(||state.clone().filter(|t|!t.ambiguous));
  let graph=if latent.is_none()&&!explicit_operations&&donors.is_empty(){graph_label_algorithm_synthesis::search(&inputs,&outputs,q,&mut b,c)?}else{None};
  let latent=latent.or_else(||graph.clone().filter(|t|!t.ambiguous));
  let recurrence=if latent.is_none()&&!explicit_operations&&donors.is_empty(){grid_recurrence_synthesis::search(&inputs,&outputs,q,&mut b,c)?}else{None};
  let early=if latent.is_some(){latent}else if explicit_operations{dispatch_system(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?}else{recurrence.clone().filter(|t|!t.ambiguous)};
- let (term,assignments,depth_done)=if early.is_some(){(early,0,0)}else{let (direct,assignments,depth_done)=compose_grid(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?;let t=if direct.as_ref().is_some_and(|t|!t.ambiguous){direct}else{state.or(graph).or(recurrence).or(direct)};(t,assignments,depth_done)};
+ let (term,assignments,depth_done)=if early.is_some(){(early,0,0)}else{let (direct,assignments,depth_done)=compose_grid(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?;let t=if direct.as_ref().is_some_and(|t|!t.ambiguous){direct}else{shared.or(state).or(graph).or(recurrence).or(direct)};(t,assignments,depth_done)};
  let mut result=json!({"schema":"asterion.control.invented-source-system/1","originalObjective":objective,"sourceRoot":root,"objectiveExamples":fit.iter().map(|e|json!({"sourceSpan":[e.span.0,e.span.1],"input":e.input,"output":e.output})).collect::<Vec<_>>(),"derivedPublicInputInterface":input_shape,"derivedPublicOutputInterface":output_shape,"originalOperatorPortsInventoried":donors.iter().map(|d|json!({"root":d.root,"port":d.symbol,"programDigest":d.pin})).collect::<Vec<_>>(),"originalMultilingualSourcePorts":donors.iter().map(|d|json!({"root":d.root,"port":d.symbol,"language":d.language,"sourceBinding":d.source_binding,"typedReturnShape":d.return_shape})).collect::<Vec<_>>(),"actualSourceOperandAssignments":total_assignments,"initialDirectOperandAssignments":assignments,"completedCompositionDepth":depth_done,"manuallySuppliedSourceWiring":false,"originalMechanismFromIntrinsicProductionBasis":no_prior_components,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false,"actualTargetPackageCompilationEstablished":false,"naturalLanguageObjectiveInterpretationProven":false});
  if let Some(model)=derived{result["objectiveExamples"]=json!([]);result["sourceDerivedConstraintFitEvidence"]=model["fitEvidence"].clone();result["sourceDerivedConstraintCasesAreIndependentOriginalEvaluation"]=json!(false);}
  if explicit_operations||q["reviewedInventedAlgorithms"].as_array().is_some_and(|x|!x.is_empty()){

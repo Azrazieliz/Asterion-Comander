@@ -53,6 +53,7 @@ mod work_results;
 mod selection;
 mod compound;
 mod semantic_choice;
+mod meaning_context;
 mod joint_meaning;
 mod product_dialogue;
 mod integration_dialogue;
@@ -267,6 +268,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(hybrid_workflow_dialogue::roots(s).map(str::to_owned));
     sources.extend(operational_self_dialogue::roots(s).map(str::to_owned));
     sources.extend(dialogue::discourse_roots(s));
+    sources.extend(meaning_context::roots(s));
     sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
     sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
@@ -335,11 +337,13 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let source_purposes=dialogue::surviving_conversation_purposes(s,&removed,!rules.is_empty());
     let pragmatic=dialogue::pragmatic_retained(s,&removed);
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
+    let meaning_retained=meaning_context::surviving(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceVisualMechanismCompetence"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);autonomous_goal_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     if source_purposes.as_array().is_some_and(|v|!v.is_empty()){s.discourse["sourceDialoguePurposes"]=source_purposes;}
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     if let Some(fields)=learned_reasoning.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
+    meaning_context::restore_surviving(s,meaning_retained);
     operational_self_dialogue::retract(s,&removed);
     original_construction::retract(s,&removed);
     native_skill_dialogue::retract(s,&removed);
@@ -418,6 +422,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     experience(s,"context.rebase",0,Some(true),Value::Null);Ok(())
 }
 
+fn interpreted_atoms(s:&mut Interaction)->Result<Vec<Atom>,String>{if let Some(atoms)=meaning_context::accepted_atoms(s)?{Ok(atoms)}else{atoms(&s.meaning)}}
 fn atoms(value:&Value)->Result<Vec<Atom>,String>{
     let rows=value.get("atoms").ok_or("E_SEMANTIC_GAP: acquired speech act lacks compositional atoms")?;
     let a:Vec<Atom>=decode(rows,"interpreted atoms")?;if a.is_empty(){return Err("E_SEMANTIC_GAP: no interpreted proposition".into());}
@@ -1526,10 +1531,9 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
             let held=(serialized_extent(s)?).saturating_mul(8);
             if held>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
-            let mut request=json!({"operation":"cognition.semantic.hypothetical","knowledge":s.knowledge,"query":atoms(&s.meaning)?,
-                "assumptions":s.meaning.get("assumptions").cloned().unwrap_or(json!([])),
-                "retract":s.meaning.get("retract").cloned().unwrap_or(json!([])),
-                "replaceOpposites":s.meaning.get("replaceOpposites").cloned().unwrap_or(json!(false)),
+            let canonical=meaning_context::accepted_hypothetical(s)?.unwrap_or_else(||json!({"query":s.meaning["atoms"],"assumptions":s.meaning.get("assumptions").cloned().unwrap_or(json!([])),"retract":s.meaning.get("retract").cloned().unwrap_or(json!([])),"replaceOpposites":s.meaning.get("replaceOpposites").cloned().unwrap_or(json!(false))}));
+            let mut request=json!({"operation":"cognition.semantic.hypothetical","knowledge":s.knowledge,"query":canonical["query"],
+                "assumptions":canonical["assumptions"],"retract":canonical["retract"],"replaceOpposites":canonical["replaceOpposites"],
                 "sourceRoot":s.source,"time":time,"grant":{"work":grant["work"],"memoryBytes":limit-held}});
             if let Some(excluded)=s.meaning.get("queryExcluded").filter(|v|!v.is_null()){request["queryExcluded"]=excluded.clone();}
             if let Some(purposes)=s.meaning.get("conversationPurposes").filter(|v|v.as_array().is_some_and(|r|!r.is_empty())){request["conversationPurposes"]=purposes.clone();}
@@ -1605,10 +1609,11 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             goal_input::clear(s);
             let _=dialogue::role_equivalence_apply(s,grant,cancel)?;
             dialogue::annotate_history(s);
-            let act=s.meaning["act"].as_str().unwrap_or("");
-            match act{
+            let _=meaning_context::admit(s)?;
+            let act=s.meaning["act"].as_str().unwrap_or("").to_owned();
+            match act.as_str(){
                 "assert"=>{
-                    let mut facts=Vec::new();for atom in atoms(&s.meaning)?{
+                    let mut facts=Vec::new();for atom in interpreted_atoms(s)?{
                         if let Err(e)=atom.validate(true){reject(s,"reference-resolution",json!({"detail":e,"atom":atom}));return Ok(());}
                         let fact=owner_statement_fact(s,atom)?;
                         if !s.knowledge.bases.iter().any(|f|f.id==fact.id){facts.push(fact);}
@@ -1616,14 +1621,15 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     dialogue::revise(s,facts)?;s.phase="reason".into();
                 },
                 "rule"=>{
+                    let (premises,conclusion)=if let Some(rule)=meaning_context::accepted_rule(s)?{rule}else{(decode(&s.meaning["premises"],"acquired conditional premises")?,decode(&s.meaning["conclusion"],"acquired conditional conclusion")?)};
                     let r=Rule{id:digest("control.utterance.rule",&json!({"source":s.source,"meaning":s.meaning}))?,
-                        premises:decode(&s.meaning["premises"],"acquired conditional premises")?,conclusion:decode(&s.meaning["conclusion"],"acquired conditional conclusion")?,
+                        premises,conclusion,
                         sources:owner_statement_sources(s),epistemic:Epistemic::Trusted};
                     if !s.knowledge.rules.iter().any(|old|old.id==r.id){s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),vec![],vec![r])?;}
                     s.phase="reason".into();
                 },
-                "goal"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?&&selection::ground_goal(s,grant,time,cancel)?{s.meaning["utteranceSource"]=json!(s.source);s.phase="reason".into();}},
-                "query"|"count-query"|"alternative-query"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?{s.phase="reason".into();}},
+                "goal"=>{let requested=interpreted_atoms(s)?;if evidence::project_image_relations(s,&requested,grant,cancel)?&&selection::ground_goal(s,grant,time,cancel)?{s.meaning["utteranceSource"]=json!(s.source);s.phase="reason".into();}},
+                "query"|"count-query"|"alternative-query"=>{let requested=interpreted_atoms(s)?;if evidence::project_image_relations(s,&requested,grant,cancel)?{s.phase="reason".into();}},
                 "topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"|"scoped-quantified-query"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"source-event-relation-query"=>s.phase="reason".into(),
                 "concept-catalog"=>s.phase="concept-catalog".into(),
                 "apply-concept"=>{match concept_input::prepare(s,grant,cancel){
@@ -1645,13 +1651,15 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if !dialogue::taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if !dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if matches!(s.meaning["act"].as_str(),Some("goal"|"query"|"count-query"|"alternative-query")){
-                let requested=atoms(&s.meaning)?;
+                let requested=interpreted_atoms(s)?;
                 if !evidence::project_image_relations(s,&requested,grant,cancel)?{return Ok(());}
             }
             if !evidence::prepare_dependency_paths(s,grant,cancel)?{return Ok(());}
             }
-            let result=semantic::execute_cancelable(&json!({"operation":"cognition.semantic.reason","checkpoint":s.knowledge,
-                "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)}),cancel)?;
+            let demand=meaning_context::demand_atoms(s)?;let mut request=json!({"operation":"cognition.semantic.reason","checkpoint":s.knowledge,
+                "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)});
+            if let Some(atoms)=demand{request["demandAtoms"]=json!(atoms);}
+            let result=semantic::execute_cancelable(&request,cancel)?;
             s.knowledge=decode(&result["checkpoint"],"semantic result")?;
             experience(s,"semantic.reason",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(true),Value::Null);
             if result["state"]=="blocked"{reject(s,"semantic-inference",result);}
@@ -1848,7 +1856,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if s.meaning["act"]=="topic-summary"{return dialogue::topic_finish(s,grant,cancel);}
             if s.meaning["act"]=="semantic-long-form-synthesis"{return dialogue::long_form_finish(s,grant,cancel);}
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
-            let queries=atoms(&s.meaning)?;
+            let queries=interpreted_atoms(s)?;
             let projection=match s.meaning["act"].as_str(){
                 Some("count-query")=>query::Projection::DistinctCount,
                 Some("alternative-query")=>query::Projection::GroundedAlternatives,
@@ -2049,9 +2057,9 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     s.phase="done".into();return Ok(());
                 }
             }
-            let mut request=json!({"operation":"cognition.plan.search","initial":initial,"goal":atoms(&s.meaning)?,"operators":s.operators,
+            let goal=interpreted_atoms(s)?;let mut request=json!({"operation":"cognition.plan.search","initial":initial,"goal":goal,"operators":s.operators,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent});
-            if let Some(stages)=s.meaning.get("orderedMilestones"){request["milestones"]=stages.clone();}
+            if let Some(stages)=meaning_context::accepted_milestones(s)?{request["milestones"]=stages;}else if let Some(stages)=s.meaning.get("orderedMilestones"){request["milestones"]=stages.clone();}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=planning::execute_cancelable(&request,cancel)?;
             experience(s,"plan.search",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="plan_found"),result["missingCompetence"].clone());
@@ -2075,6 +2083,15 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     }
                     s.phase="awaiting-action".into();
                 }else if result["state"]=="unresolved"{
+                    // Persist only the actual exhausted search's typed acquisition
+                    // gap. Its surviving hypothetical state is never a belief or
+                    // an observed outcome. Ordinary native goal Work can reuse
+                    // the exact missing producer/observation need.
+                    let (mut original_sources,_)=autonomous_goal_dialogue::actual_original_observations(s)?;
+                    if let Some(rows)=original_sources.as_array_mut(){rows.push(json!({"sourceId":s.source,"sourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalIndependentWitnessSha256s":[]}));}
+                    let mut gap_roots=evidence["premisesConsidered"].as_array().into_iter().flatten().flat_map(|r|r["sources"].as_array().into_iter().flatten().filter_map(Value::as_str)).chain(s.meaning["operandSources"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
+                    gap_roots.insert(s.source.clone());let gap_record=goal_learning_profile::remember_causal_competence_gap(s,&result,&original_sources,&json!(gap_roots))?;
+                    if !gap_record.is_null(){s.plan["actualUnifiedExperienceGapWitness"]=gap_record;}
                     // If the actual observations do not support a route, an
                     // attributed document or knowledge hypothesis can support
                     // a separate draft, but never an actual execution claim.
@@ -2278,6 +2295,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let hypothesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::general_hypothesis_observe(&mut s,hypothesis_budget,cancel);
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
+    meaning_context::observe(&mut s,&grant,cancel);
     dialogue::source_revision_observe(&mut s);
     let conditional_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::conditional_goal_observe(&mut s,conditional_budget,cancel);
     dialogue::source_event_observe(&mut s);

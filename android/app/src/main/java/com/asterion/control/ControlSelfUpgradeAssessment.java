@@ -34,8 +34,15 @@ final class ControlSelfUpgradeAssessment {
         JSONObject scope=request.getJSONObject("reviewedSelfUpgradeAssessment");admit(app,tasks,scope);JSONObject original=origin(app,tasks,scope.getString("taskId"),scope.getString("resultDigest")),input=fields(original);input.put("receipt_sha",scope.getString("receiptSha256"));
         JSONObject observed=ControlIntegrationServices.priorBuildRead(app,scope.getString("pair"),"projects.self_upgrade_receipt",input);admit(app,tasks,scope);
         JSONObject edits=new JSONObject();java.util.TreeSet<String> additions=new java.util.TreeSet<>();JSONArray changes=original.getJSONObject("body").getJSONArray("exactChangedFileTransaction");for(int i=0;i<changes.length();i++){JSONObject row=changes.getJSONObject(i);edits.put(row.getString("path"),row.getString("afterSha256"));if(row.has("beforeSha256")&&row.isNull("beforeSha256"))additions.add(row.getString("path"));}
-        JSONObject result=call.call(new JSONObject().put("operation",NATIVE).put("workerObservation",observed).put("selectedReceiptSha256",scope.getString("receiptSha256")).put("actualChangedSourcePins",edits)
-            .put("actualAddedSourcePaths",new JSONArray(additions)).put("approvedTransportSha256",input.getString("transport")).put("actualBuiltSourceIdentity",input.getString("built_source")).put("originalObjective",scope.getString("originalObjective")));
+        JSONObject query=new JSONObject().put("operation",NATIVE).put("workerObservation",observed).put("selectedReceiptSha256",scope.getString("receiptSha256")).put("actualChangedSourcePins",edits)
+            .put("actualAddedSourcePaths",new JSONArray(additions)).put("approvedTransportSha256",input.getString("transport")).put("actualBuiltSourceIdentity",input.getString("built_source")).put("originalObjective",scope.getString("originalObjective"));
+        JSONObject sourceScope=original.getJSONObject("request").getJSONObject("reviewedSelfSourceObjective"),failure=sourceScope.optJSONObject("failureBasis");
+        if(failure!=null&&failure.has("actualUnifiedExperienceDeficiencyReview"))query.put("actualUnifiedExperienceConstructionScope",new JSONObject()
+            .put("deficiencyDigest",failure.getJSONObject("actualUnifiedExperienceDeficiencyReview").getString("gapDigest"))
+            .put("originalConstructionContentPins",failure.getJSONArray("originalUnifiedExperienceConstructionSourcePins"))
+            .put("sourceDependencies",failure.getJSONArray("originalUnifiedExperienceSourceDependencies"))
+            .put("originalOwnerReviewedFailureBasisDigest",failure.getString("basisDigest")).put("externalEffectsAuthorized",false));
+        JSONObject result=call.call(query);
         admit(app,tasks,scope);if(!"asterion.control.self-upgrade-worker-assessment/1".equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("productionKernelActivated"))||!Boolean.FALSE.equals(result.opt("actualWholeIntelligenceBehaviorEstablished")))throw new SecurityException("Unexpected independent self-upgrade observation.");
         return result.put("exactPairedWorkerReceiptRevalidated",true).put("actualOriginalSourceUpgradeTaskId",scope.getString("taskId")).put("complete",true).put("objectiveComplete",false);
     }

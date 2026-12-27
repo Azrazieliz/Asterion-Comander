@@ -152,7 +152,7 @@ fn trim_joint_states(states:&mut Vec<(Plan,Value)>)->bool{
  let incomplete=states.len()>24;states.truncate(24);incomplete
 }
 struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,search_incomplete:bool,
-    prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>}
+    prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>,experience_priority:BTreeMap<String,i64>}
 impl<'a> Search<'a>{
     fn node_id(&self,ix:usize)->String{format!("discovered-{}",ix+1)}
     fn acquisition(&self,port:&Port)->Vec<Value>{
@@ -233,7 +233,7 @@ impl<'a> Search<'a>{
                 for output in &producer.outputs{if named_role(&output.path,&port.path)&&compatible(&output.shape,&port.shape,0){candidates.push((j,output.clone()));}}
             }}
             let prior=&self.prior_links;
-            candidates.sort_by_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
+            candidates.sort_by_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0)),std::cmp::Reverse(*self.experience_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
             for(mut plan,mut inputs)in states{
                 if bad||conflict{
                     let reason=if bad{"explicit named owner input does not conform to the original typed role"}else{"ambiguous or conflicting exact named inputs"};
@@ -381,8 +381,9 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         }}
         strategy_digests.push(p["digest"].clone());
     }
-    targets.sort_by_key(|(score,i,p,_)|(std::cmp::Reverse(*score),std::cmp::Reverse(prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))),std::cmp::Reverse(*strategy_priority.get(&caps[*i].digest).unwrap_or(&0))));
-    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,search_incomplete:false,prior_links,strategy_priority:strategy_priority.clone()};
+    let experience_priority=super::experience_kernel::priorities(&q["priorUnifiedExperienceGraph"]);
+    targets.sort_by_key(|(score,i,p,_)|(std::cmp::Reverse(*score),std::cmp::Reverse(prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))),std::cmp::Reverse(*strategy_priority.get(&caps[*i].digest).unwrap_or(&0)),std::cmp::Reverse(*experience_priority.get(&caps[*i].digest).unwrap_or(&0))));
+    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,search_incomplete:false,prior_links,strategy_priority:strategy_priority.clone(),experience_priority:experience_priority.clone()};
     let mut alternatives=Vec::new();
     let top_score=targets.first().map(|t|t.0);
     let top_targets=targets.iter().take_while(|t|Some(t.0)==top_score).count();
@@ -425,7 +426,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         super::objective_audit::review_contract(&json!({"originalObjective":objective,"originalSha256":sha(objective),
             "candidateOriginalObjective":objective,"candidateTrace":trace,"producerClaimsObjectiveComplete":false}),contract,c)?
     }else{json!({"state":"source-obligation-inventory-unavailable","actualObjectiveFulfillmentEstablished":false,"independentOutcomeEvidenceRequired":true})};
-    let body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":status,
+    let mut body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":status,
         "selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,"actualJointDependencyClosureSearchComplete":!search.search_incomplete,"actualJointDependencyClosureAlternativeCount":alternatives.len()+usize::from(unique),"lowerSemanticTargetCandidatesNotExecuted":targets.iter().skip(top_targets).take(16).map(|(score,ix,port,_)|json!({"capabilityId":caps[*ix].id,"outputPath":port.path,"intentScore":score})).collect::<Vec<_>>(),
         "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
@@ -435,6 +436,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         "sharedObjectiveAnalysis":{"primaryClauses":q["nativeObjectiveAnalysis"]["primaryClauses"],"constraintClauses":q["nativeObjectiveAnalysis"]["constraintClauses"],"modelRevision":q["nativeObjectiveAnalysis"]["modelRevision"]},
         "userSuppliedGraph":false,"noValuesInvented":true,
         "objectiveSemanticEquivalenceIndependentlyEstablished":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false,"ownerReviewRequired":true});
+    if q["priorUnifiedExperienceGraph"].is_object(){body["actualUnifiedExperienceSearchPrior"]=json!({"experienceGraphDigest":q["priorUnifiedExperienceGraph"]["digest"],"boundedTypedClosureOrder":experience_priority,"currentSemanticBindingAndSourceEvidenceStillRequired":true,"alternativesPrunedByPrior":false});if q["priorUnifiedExperienceGraph"]["body"]["actualCausalGapAcquisitionObligations"].as_array().is_some_and(|a|!a.is_empty()){body["actualUnifiedExperienceAcquisitionObligations"]=q["priorUnifiedExperienceGraph"]["body"]["actualCausalGapAcquisitionObligations"].clone();}}
     if status!="review-source-derived-workflow"{
         if let Some(recurrent)=recurrence::propose(q,caps,&observed,&inputs,&body,c)?{
             return Ok(json!({"state":"review-source-derived-workflow","body":recurrent,"digest":sha(&recurrent.to_string()),"externalEffectsAuthorized":false}));

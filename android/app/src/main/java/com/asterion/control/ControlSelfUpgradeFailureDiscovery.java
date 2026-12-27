@@ -71,6 +71,9 @@ final class ControlSelfUpgradeFailureDiscovery {
             for(int i=0;i<transaction.length();i++){JSONObject file=transaction.getJSONObject(i);String path=file.getString("path"),after=file.getString("afterSha256");Object before=file.opt("beforeSha256");
                 if(changePins.has(path)||!NexusLibraryProtocol.sha(after)||before!=JSONObject.NULL&&(!(before instanceof String b)||!NexusLibraryProtocol.sha(b)))throw new SecurityException("Exact prior source-change identity changed.");
                 changePins.put(path,new JSONObject().put("beforeSha256",before).put("afterSha256",after));}
+            JSONObject unified=o.assessment.optJSONObject("actualUnifiedExperienceOutcome"),ub=unified==null?null:unified.optJSONObject("body");
+            if(ub!=null&&"asterion.control.unified-native-experience-outcome/1".equals(ub.opt("schema"))&&transport.equals(ub.opt("mechanismArtifactDigest"))&&built.equals(ub.opt("recoverablePredecessorArtifactDigest"))
+                &&Boolean.TRUE.equals(ub.opt("actualEvaluationEstablished"))&&Boolean.FALSE.equals(ub.opt("historicalValuesRetained"))&&Boolean.FALSE.equals(ub.opt("externalEffectsAuthorized"))&&NexusLibraryProtocol.sha(unified.optString("digest")))row.put("actualUnifiedExperienceOutcome",unified);
             row.put("actualCandidateChangedSourcePins",changePins).put("profiles",profiles).put("cases",cases).put("continuity",continuity).put("addedSourceCoverageFailures",added);
             chain.put(row);JSONObject prior=originalScope.optJSONObject("upgradeRevisionBasis");
             if(prior==null){rootObjective=originalScope.getString("originalObjective");break;}

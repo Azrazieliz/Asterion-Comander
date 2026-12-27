@@ -2,6 +2,7 @@
 //! search node, case cursor and unfinished execution survives a yield.
 use super::{analysis, digest, encode, grammar, observations, program, required, resident_bytes, Grammar, Observation};
 use crate::cognition::continuation;
+#[path="semantic_constraint_frontier.rs"] mod semantic_constraint_frontier;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::atomic::{AtomicBool, Ordering}};
@@ -19,7 +20,10 @@ struct SearchNode {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
-struct Expansion { node: SearchNode, hole: String, kind: String, scope: BTreeMap<String, String>, next_production: usize }
+struct Expansion { node: SearchNode, hole: String, kind: String, scope: BTreeMap<String, String>, next_production: usize, #[serde(default,skip_serializing_if="Option::is_none")] order:Option<Vec<usize>> }
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct ExpandedChoice{hole:String,kind:String,scope:BTreeMap<String,String>}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 struct Trial { node: SearchNode, next_case: usize, vm: Option<Value>, outputs: Vec<Value>, baseline: bool,
@@ -35,6 +39,7 @@ struct Search {
     frontier: BTreeMap<u64, VecDeque<SearchNode>>,
     expanding: Option<Expansion>,
     expanded_nodes: Vec<SearchNode>,
+    #[serde(default)] expanded_choices:BTreeMap<String,ExpandedChoice>,
     reconsider: VecDeque<Expansion>,
     trial: Option<Trial>,
     retest: VecDeque<Trial>,
@@ -46,9 +51,13 @@ struct Search {
     rejected: u64,
     invalid: u64,
     native_steps: u64,
+    #[serde(default)] native_primitive_work:u64,
     revisions: u64,
     #[serde(default)] absolute_tolerances: BTreeMap<String,f64>,
     #[serde(default)] structural_refutations:u64,
+    #[serde(default)] semantic_refutations:u64,
+    #[serde(default)] propagated_hole_constraints:u64,
+    #[serde(default)] semantic_native_probe_steps:u64,
     #[serde(default)] priority_profile:u8,
     #[serde(default)] emission_profile:u8,
 }
@@ -64,7 +73,8 @@ fn open(value: &Value) -> Result<Search, String> {
     let mut state: Search = serde_json::from_value(value["state"].clone()).map_err(|e| format!("E_CHECKPOINT: engineering search: {e}"))?;
     if state.schema != SCHEMA { return Err("E_SCHEMA: engineering search version".into()); }
     state.grammar.validate()?;
-    if state.expanding.as_ref().is_some_and(|e|e.next_production > state.grammar.productions.len()) ||
+    let valid_expansion=|e:&Expansion|{if let Some(order)=&e.order{e.next_production<=order.len()&&order.iter().all(|i|*i<state.grammar.productions.len())&&order.iter().copied().collect::<BTreeSet<_>>().len()==order.len()}else{e.next_production<=state.grammar.productions.len()}};
+    if state.expanding.as_ref().is_some_and(|e|!valid_expansion(e))||state.reconsider.iter().any(|e|!valid_expansion(e)) ||
         state.trial.as_ref().is_some_and(|t|t.next_case > state.observations.len() || t.outputs.len() != t.next_case) {
         return Err("E_CHECKPOINT: engineering search cursor".into());
     }
@@ -330,8 +340,8 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
     let observations=observations(required(request,"observations")?,true)?;
     let absolute_tolerances=crate::cognition::induction::tolerances(request,&observations)?;
     let mut state=Search{schema:SCHEMA.into(),grammar,observations,source:None,baseline:None,frontier:BTreeMap::new(),expanding:None,
-        expanded_nodes:vec![],reconsider:VecDeque::new(),trial:None,retest:VecDeque::new(),
-        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0,absolute_tolerances,structural_refutations:0,priority_profile:1,emission_profile:1};
+        expanded_nodes:vec![],expanded_choices:BTreeMap::new(),reconsider:VecDeque::new(),trial:None,retest:VecDeque::new(),
+        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,native_primitive_work:0,revisions:0,absolute_tolerances,structural_refutations:0,semantic_refutations:0,propagated_hole_constraints:0,semantic_native_probe_steps:0,priority_profile:1,emission_profile:1};
     if repair {
         let source=required(request,"program")?.clone();
         analysis::pure_closed(&source)?;
@@ -456,14 +466,16 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
     let steps=grant["steps"].as_u64().unwrap_or(4096);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let vm_steps=grant["executionSteps"].as_u64().unwrap_or(512);
-    let primitive_work=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
+    let primitive_work=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);let total_primitive=grant["totalPrimitiveWork"].as_u64().unwrap_or(u64::MAX);let total_native_steps=grant["totalNativeSteps"].as_u64().unwrap_or(u64::MAX);
     if steps==0||memory==0||vm_steps==0||primitive_work==0{return Err("E_RESOURCE: positive renewable engineering grants required".into());}
-    let before=state.expanded;let before_native=state.native_steps;let before_tested=state.executed;
+    let before=state.expanded;let before_native=state.native_steps;let before_primitive=state.native_primitive_work;let before_tested=state.executed;
     let mut used=0;let mut status="suspended";let mut reason=json!({"kind":"work-grant"});let mut found=None;
     let mut resident=resident_bytes(&encode(&state)?)?.saturating_mul(2);
+    let mut semantic_meter=semantic_constraint_frontier::Meter::new(primitive_work.min(total_primitive),total_native_steps);
     loop{
         if cancel.load(Ordering::Acquire){reason=json!({"kind":"interrupted"});break;}
         if used>=steps{break;}
+        let remaining_primitive=total_primitive.saturating_sub(state.native_primitive_work-before_primitive).saturating_sub(semantic_meter.probe_work);if remaining_primitive==0{reason=json!({"kind":"shared-primitive-work-grant"});break;}let remaining_native=total_native_steps.saturating_sub(state.native_steps-before_native).saturating_sub(semantic_meter.probe_steps);if remaining_native==0{reason=json!({"kind":"shared-native-step-grant"});break;}semantic_meter.constrain_grant(remaining_primitive,remaining_native);
         if resident>memory{reason=json!({"kind":"memory","minimumMemoryBytes":resident});break;}
         used+=1;
         if let Some(mut trial)=state.trial.take(){
@@ -502,9 +514,9 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
                 .saturating_add(resident_bytes(&encode(&trial)?)?.saturating_mul(2))
                 .saturating_add(resident_bytes(&source)?);
             if resident>memory{state.trial=Some(trial);reason=json!({"kind":"memory","minimumMemoryBytes":resident});break;}
-            let vm_grant=json!({"steps":vm_steps,"memoryBytes":memory.saturating_sub(resident/2).max(memory/4),"primitiveWork":primitive_work});
+            let vm_grant=json!({"steps":vm_steps.min(remaining_native),"memoryBytes":memory.saturating_sub(resident/2).max(memory/4),"primitiveWork":primitive_work.min(remaining_primitive)});
             let result=continuation::resume(trial.vm.as_ref().unwrap(),&vm_grant,cancel)?;
-            state.native_steps=state.native_steps.checked_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0)).ok_or("E_RESOURCE: engineering execution steps")?;
+            state.native_steps=state.native_steps.checked_add(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0)).ok_or("E_RESOURCE: engineering execution steps")?;state.native_primitive_work=state.native_primitive_work.checked_add(result["receipt"]["nativeWorkThisGrant"].as_u64().unwrap_or(0)).ok_or("E_RESOURCE: engineering primitive work")?;
             trial.vm=Some(result["checkpoint"].clone());
             match result["state"].as_str().unwrap_or(""){
                 "suspended"=>{
@@ -551,12 +563,13 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
             continue;
         }
         if let Some(mut expansion)=state.expanding.take(){
-            if expansion.next_production==state.grammar.productions.len(){
+            if expansion.next_production==expansion.order.as_ref().map_or(state.grammar.productions.len(),Vec::len){
                 state.expanded+=1;
+                let pin=digest("control.engineering.partial-program",&expansion.node.body)?;state.expanded_choices.insert(pin,ExpandedChoice{hole:expansion.hole.clone(),kind:expansion.kind.clone(),scope:expansion.scope.clone()});
                 if !state.expanded_nodes.iter().any(|n|n.body==expansion.node.body){state.expanded_nodes.push(expansion.node);}
-                continue;
+                resident=resident_bytes(&encode(&state)?)?.saturating_mul(2);continue;
             }
-            let production=&state.grammar.productions[expansion.next_production];
+            let index=expansion.order.as_ref().map_or(expansion.next_production,|order|order[expansion.next_production]);let production=&state.grammar.productions[index];
             if !analysis::compatible(&expansion.kind,&production.result_type)||production.requires.iter().any(|(name,kind)|
                 expansion.scope.get(name).is_none_or(|bound|!analysis::compatible(kind,bound))){
                 expansion.next_production+=1;state.expanding=Some(expansion);continue;
@@ -582,22 +595,27 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
             state.structural_refutations=state.structural_refutations.checked_add(1).ok_or("E_RESOURCE: structural refutation counter")?;
             continue;
         }
-        if let Some((id,kind,scope))=first_hole(&node.body)?{
-            state.expanding=Some(Expansion{node,hole:id,kind,scope,next_production:0});
+        let strict=state.source.as_ref().is_none_or(|p|p["numericPolicy"]=="strict-reference-v1"||p["numericPolicy"].is_null());
+        let constraints=if strict{semantic_constraint_frontier::analyze(&node.body,&state.observations,&state.absolute_tolerances,&state.grammar.functions,&mut semantic_meter,cancel)}else{semantic_constraint_frontier::Constraints::default()};
+        state.propagated_hole_constraints=state.propagated_hole_constraints.saturating_add(constraints.propagated);
+        if constraints.refuted{state.semantic_refutations=state.semantic_refutations.saturating_add(1);continue;}
+        if let Some((id,kind,scope,order))=semantic_constraint_frontier::select(&node.body,&state.grammar,&constraints,&state.observations,&mut semantic_meter,cancel)?{
+            state.expanding=Some(Expansion{node,hole:id,kind,scope,next_production:0,order:Some(order)});
         }else{
             state.trial=Some(Trial{node,next_case:0,vm:None,outputs:vec![],baseline:false,generated:None,construction_receipt:None,generated_semantics:None});
         }
     }
+    state.semantic_native_probe_steps=state.semantic_native_probe_steps.saturating_add(semantic_meter.probe_steps);
     state.revisions=state.revisions.checked_add(1).ok_or("E_RESOURCE: engineering checkpoint revision")?;
     let count=state.frontier.values().map(VecDeque::len).sum::<usize>();
     let mut result=json!({"state":status,"checkpoint":seal(&state)?,"reason":reason,
         "receipt":{"schedulingStepsThisGrant":used,"expandedThisGrant":state.expanded-before,"expandedTotal":state.expanded,
             "executedThisGrant":state.executed-before_tested,"executedTotal":state.executed,"rejected":state.rejected,"invalid":state.invalid,
-            "structurallyRefutedTerms":state.structural_refutations,
-            "nativeStepsThisGrant":state.native_steps-before_native,"nativeStepsTotal":state.native_steps,"frontierSize":count,
+            "structurallyRefutedTerms":state.structural_refutations,"semanticConstraintRefutedTerms":state.semantic_refutations,"actualPropagatedTypedHoleConstraints":state.propagated_hole_constraints,"actualNativeSemanticProbeStepsTotal":state.semantic_native_probe_steps,"actualNativeSemanticProbesThisGrant":semantic_meter.probes,"actualNativeSemanticProbeStepsThisGrant":semantic_meter.probe_steps,"actualNativeSemanticProbePrimitiveWorkThisGrant":semantic_meter.probe_work,"actualSemanticProbeCacheHitsThisGrant":semantic_meter.hits,
+            "nativeStepsThisGrant":state.native_steps-before_native,"nativeStepsTotal":state.native_steps,"nativePrimitiveWorkThisGrant":state.native_primitive_work-before_primitive,"nativePrimitiveWorkTotal":state.native_primitive_work,"actualSharedPrimitiveWorkThisGrant":(state.native_primitive_work-before_primitive).saturating_add(semantic_meter.probe_work),"frontierSize":count,
             "deferred":state.deferred.len(),"revision":state.revisions,"lifetimeAllowance":Value::Null},
         "objectiveComplete":false,"independentQualification":false,"canonicalWrite":false});
-    result["searchOrdering"]=json!({"profile":"production-cost-plus-unfilled-holes/1","admissibleCompletionLowerBound":true,"frontierPrunedByHeuristic":false,"exactFitConstraintPropagation":"known input, literal, fixed record/array structure and definitely incompatible conditional branches; unknown remains searchable","structuralRefutationsUseFitOnly":true});
+    result["searchOrdering"]=json!({"profile":"production-cost-plus-unfilled-holes/1","admissibleCompletionLowerBound":true,"frontierPrunedByHeuristic":false,"exactFitConstraintPropagation":"typed lexical def-use, actual source callable parameters, exact primitive inverse constraints, known higher-order collection element obligations and branch contradiction; unknown remains searchable","actualHoleScheduling":"most constrained original fit role then type/scope-admissible production count; all compatible productions remain queued","structuralRefutationsUseFitOnly":true});
     if let Some(candidate)=found{result["candidate"]=candidate;}
     Ok(result)
 }
@@ -630,9 +648,17 @@ pub(crate) fn refine(request:&Value)->Result<Value,String>{
         // their old branches and completed trials are never replayed.
         let old_productions=state.grammar.productions.len();
         for node in &state.expanded_nodes{
-            if let Some((id,kind,scope))=first_hole(&node.body)?{
-                state.reconsider.push_back(Expansion{node:node.clone(),hole:id,kind,scope,next_production:old_productions});
+            let pin=digest("control.engineering.partial-program",&node.body)?;
+            let selection=state.expanded_choices.get(&pin).map(|h|(h.hole.clone(),h.kind.clone(),h.scope.clone()));
+            if let Some((id,kind,scope))=selection.or(first_hole(&node.body)?){
+                let order=semantic_constraint_frontier::extension_order(&next,&kind,&scope,old_productions);
+                if !order.is_empty(){state.reconsider.push_back(Expansion{node:node.clone(),hole:id,kind,scope,next_production:0,order:Some(order)});}
             }
+        }
+        // A live/reconsidered cursor with an explicit order retains all old
+        // remaining operands and appends every newly admitted production.
+        for expansion in state.expanding.iter_mut().chain(state.reconsider.iter_mut()){
+            if let Some(order)=&mut expansion.order{let added=semantic_constraint_frontier::extension_order(&next,&expansion.kind,&expansion.scope,old_productions);for index in added{if !order.contains(&index){order.push(index);}}}
         }
         state.grammar=next;
         // Newly acquired complete procedures are directly testable. Existing

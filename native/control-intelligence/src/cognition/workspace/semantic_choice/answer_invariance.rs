@@ -71,10 +71,10 @@ fn evaluate_readings(s:&mut Interaction,mut readings:Vec<Value>,grant:&Value,can
  if readings.iter().any(|r|candidate(&r["meaning"]).is_none_or(|(_,v,p)|v!=vars||p!=projection)){return Ok(None);}
  let lang=language(s,&readings);let mut used=0u64;let mut proof_bytes=crate::cognition::workspace::serialized_extent(&readings)?.saturating_mul(8);if proof_bytes>memory/4{return Ok(None);}
  for row in &mut readings{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: source meaning ambiguity proof".into());}
-  let (queries,_,_)=candidate(&row["meaning"]).unwrap();let mut local=grant.clone();local["work"]=json!(per);local["memoryBytes"]=json!(memory.saturating_sub(proof_bytes));
+  let Some((queries,canonical_projection,excluded))=super::super::meaning_context::alternative_query(s,&row["meaning"])?else{return Ok(None);};if canonical_projection!=projection{return Ok(None);}let mut local=grant.clone();local["work"]=json!(per);local["memoryBytes"]=json!(memory.saturating_sub(proof_bytes));
   // Conjunctive evaluator preserves original exclusions and original proof
   // ordering; each reading gets a separate cursor and no factual mutation.
-  let proof=query::execute(&s.knowledge,&queries,s.time,None,&local,projection,row["meaning"].get("excludedBinding").filter(|v|!v.is_null()),cancel)?;
+  let proof=query::execute(&s.knowledge,&queries,s.time,None,&local,projection,excluded.as_ref(),cancel)?;
   used=used.saturating_add(proof["progress"]["workThisGrant"].as_u64().unwrap_or(0));
   if proof["complete"]==true&&proof["answer"]["closureComplete"]==true{let answer=&proof["answer"];proof_bytes=proof_bytes.saturating_add(crate::cognition::workspace::serialized_extent(answer)?.saturating_mul(8));if proof_bytes>memory/4{return Ok(None);}row["actualIndependentProof"]=answer.clone();}
   else{row["proofIncomplete"]=json!(true);}

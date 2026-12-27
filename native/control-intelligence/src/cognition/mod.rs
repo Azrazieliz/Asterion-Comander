@@ -70,6 +70,8 @@ mod native_skill;
 mod native_skill_observation;
 mod hybrid_workflow;
 mod goal_workflow_discovery;
+mod experience_kernel;
+mod experience_acquisition;
 mod goal_workflow_adapter;
 mod goal_competence_acquisition;
 mod intrinsic_grammar;

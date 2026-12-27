@@ -135,6 +135,9 @@ final class ControlIndependentEvidenceSuiteAcquisition {
                     }
                 }catch(InterruptedException stopped){throw stopped;}catch(Exception withdrawn){complete=false;}
             }
+            JSONArray unifiedPins=failure.optJSONArray("originalUnifiedExperienceConstructionSourcePins"),unifiedRoots=failure.optJSONArray("originalUnifiedExperienceSourceDependencies");
+            for(int i=0;unifiedPins!=null&&i<unifiedPins.length();i++)addPin(hashes,unifiedPins.opt(i));
+            for(int i=0;unifiedRoots!=null&&i<unifiedRoots.length();i++)roots.add(unifiedRoots.getString(i));
             JSONArray originalSources=failure.optJSONArray("reviewedSourceScopes");
             if(originalSources!=null)for(int i=0;i<originalSources.length();i++){
                 JSONObject source=originalSources.getJSONObject(i);roots.add(source.getString("sourceRoot"));addPin(hashes,source.opt("sourceSha256"));

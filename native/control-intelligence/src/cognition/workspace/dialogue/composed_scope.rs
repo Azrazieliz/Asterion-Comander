@@ -393,7 +393,9 @@ fn finish(s:&mut Interaction,expressions:Vec<Expr>,language:String,grant:&Value,
  // budget is shared rather than multiplied by the number of alternatives.
  let mut evaluator=Evaluator{s,grant,cancel:c,work:0,max:work.min(8192)};
  let mut rows=vec![];let mut statuses=BTreeSet::new();
- for expr in &expressions{let(status,proof)=evaluator.eval(expr,None,0)?;statuses.insert(status.status());rows.push(json!({"actualOriginalScope":expr,"actualIndependentScopeProof":proof,"status":status.status(),"hypotheticalScope":contains_given(expr)}));}
+ for expr in &expressions{let mut remaining=evaluator.max.saturating_sub(evaluator.work);let initial=remaining;
+  let canonical=super::super::meaning_context::composed_ground_proof(s,&json!(expr),&mut remaining,c)?;
+  let(status,proof)=if let Some((status,proof))=canonical{evaluator.work=evaluator.work.saturating_add(initial.saturating_sub(remaining));(Support{yes:status.yes,no:status.no},proof)}else{evaluator.eval(expr,None,0)?};statuses.insert(status.status());rows.push(json!({"actualOriginalScope":expr,"actualIndependentScopeProof":proof,"status":status.status(),"hypotheticalScope":contains_given(expr)}));}
  let used=evaluator.work;drop(evaluator);if crate::cognition::workspace::serialized_extent(&rows)?.saturating_mul(4)>grant["memoryBytes"].as_u64().unwrap_or(64<<20){return Ok(false);}
  let invariant=statuses.len()==1;let status=if invariant{statuses.first().copied().unwrap_or("unknown")}else{"ambiguous"};
  let previous=std::mem::replace(&mut s.language,language.clone());

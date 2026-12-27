@@ -309,6 +309,26 @@ pub(super) fn principle_planning_priors(s:&Interaction,current:&Value,c:&AtomicB
  }
  Ok(json!(out))
 }
+pub(super) fn remember_causal_competence_gap(s:&mut Interaction,result:&Value,original_sources:&Value,source_roots:&Value)->R<Value>{
+ let Some(record)=crate::cognition::experience_kernel::causal_gap_record(result,&s.text,original_sources,source_roots)else{return Ok(Value::Null);};let mut history=s.discourse[CREDIBILITY].as_array().cloned().unwrap_or_default();if !history.iter().any(|r|r["digest"]==record["digest"]){history.push(record.clone());scope_consolidation::trim(&mut history,512);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CREDIBILITY]=json!(history);}Ok(record)
+}
+/// Retain value-free acquisition obligations at actual accepted semantic
+/// admission, not when a later goal happens to use matching words.
+pub(super) fn retain_current_accepted_meaning(s:&mut Interaction)->R<Value>{
+ let accepted=super::meaning_context::accepted_context_projection(s)?;
+ let meaning=crate::cognition::experience_acquisition::project_accepted(&accepted,&s.text);
+ if !meaning.is_null(){let mut records=s.discourse[CREDIBILITY].as_array().cloned().unwrap_or_default();records.retain(|r|!(r["body"]["schema"]==meaning["body"]["schema"]&&r["body"]["originalObjectiveDigest"]==meaning["body"]["originalObjectiveDigest"]&&r["body"]["actualOriginalOwnerSource"]==meaning["body"]["actualOriginalOwnerSource"]));records.push(meaning.clone());scope_consolidation::trim(&mut records,512);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CREDIBILITY]=json!(records);}
+ Ok(meaning)
+}
+pub(super) fn unified_experience(s:&mut Interaction,objective:&str,root:&str,observations:&Value,skills:&Value,principle_checks:&Value,c:&AtomicBool)->R<Value>{
+ let mut meaning=retain_current_accepted_meaning(s)?;
+ if meaning.is_null()&&!s.meaning.is_null(){if super::meaning_context::admit(s)?{meaning=retain_current_accepted_meaning(s)?;}}
+ if !crate::cognition::experience_acquisition::valid_projection(&meaning,objective)||meaning["body"]["actualOriginalOwnerSource"]!=root{meaning=s.discourse[CREDIBILITY].as_array().into_iter().flatten().rev().find(|r|crate::cognition::experience_acquisition::valid_projection(r,objective)&&r["body"]["actualOriginalOwnerSource"]==root).cloned().unwrap_or(Value::Null);}
+ let history=s.discourse[CREDIBILITY].as_array().map(Vec::as_slice).unwrap_or(&[]);let outcome_ledger=history.iter().filter(|r|r["body"]["schema"]=="asterion.control.unified-native-experience-outcome/1").cloned().chain(s.project_competence_catalog["descriptors"].as_array().into_iter().flatten().filter_map(|r|r.get("unifiedExperienceOutcome").cloned())).collect::<Vec<_>>();
+ let gaps=history.iter().filter(|r|r["body"]["schema"]=="asterion.control.actual-native-unfulfilled-competence-observation/1").cloned().collect::<Vec<_>>();
+ let q=json!({"objective":objective,"sourceObservations":observations,"skills":skills,"liveProjectCompetenceCatalog":s.project_competence_catalog,"currentPrincipleChecks":principle_checks,"actualNativeStrategyWitnesses":s.discourse[STRATEGY_WITNESSES],"actualExperienceOutcomeLedger":outcome_ledger,"actualCausalGapLedger":gaps,"acceptedMeaningExperienceProjection":meaning});
+ let graph=crate::cognition::experience_kernel::build(&q,c)?;Ok(crate::cognition::experience_kernel::planning_view(&graph))
+}
 pub(super) fn conditional_scope_allows(check:&Value,source:&Value)->bool{
  let direct=check["currentRelationAssessments"].as_array().into_iter().flatten().find(|r|{let e=&r["actualCurrentObservationRelationAssessment"];e["sourceId"]==source["sourceId"]&&e["sourceSha256"]==source["sourceSha256"]&&e["sourceScopeDigest"]==source["sourceScopeDigest"]});
  if direct.is_some_and(|r|r["state"]=="contradicted-on-current-observations"){return false;}

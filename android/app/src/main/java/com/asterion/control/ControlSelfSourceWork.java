@@ -43,6 +43,8 @@ final class ControlSelfSourceWork {
             ControlCognitionFailureDiscovery.revalidateFailureBasis(app,tasks,store,basis,scope.getString("originalObjective"),call);
             fresh.remove("reviewDigest");fresh.put("failureBasis",basis);fresh.put("reviewDigest",pin(fresh));
             JSONArray selected=basis.getJSONArray("reviewedSourceScopes");for(int i=0;i<selected.length();i++)sourceDeps.put(selected.getJSONObject(i).getString("sourceRoot"));String related=basis.getJSONObject("selection").optString("selectedWorkId","");if(!related.isBlank())workDeps.put(related);
+            JSONArray deficiencyRoots=basis.optJSONArray("originalUnifiedExperienceSourceDependencies");
+            for(int i=0;deficiencyRoots!=null&&i<deficiencyRoots.length();i++)sourceDeps.put(deficiencyRoots.getString(i));
             JSONArray additional=basis.getJSONObject("selection").optJSONArray("selectedAdditionalFailureScopes");
             if(additional!=null)for(int i=0;i<additional.length();i++){String work=additional.getJSONObject(i).getJSONObject("selection").optString("selectedWorkId","");if(!work.isBlank())workDeps.put(work);}
         }
@@ -119,6 +121,11 @@ final class ControlSelfSourceWork {
             JSONObject compiler=ControlSelfUpgradeFailureDiscovery.compilerObservation(tasks,upgrade);if(compiler!=null)q.put("actualOwnedCompilerFailureObservation",compiler);
         }
         JSONObject failure=scope.optJSONObject("failureBasis");if(failure!=null&&failure.optJSONArray("actualNativeFailureComponentWitnesses")!=null)q.put("actualNativeFailureComponentWitnesses",failure.getJSONArray("actualNativeFailureComponentWitnesses"));
+        if(failure!=null&&failure.has("actualUnifiedExperienceDeficiencyReview")){
+            JSONObject actualFailure=ControlCognitionFailureDiscovery.capture(app,tasks,failure.getString("project"),failure.getString("conversation"),failure.getJSONObject("selection"),call);
+            JSONObject actual=ControlUnifiedExperienceEvolution.current(store,failure.getString("project"),failure.getString("conversation"),actualFailure,failure.getJSONObject("actualUnifiedExperienceDeficiencyReview"));
+            q.put("actualUnifiedExperienceDeficiency",actual.getJSONObject("gapRecord")).put("hostOriginalUnifiedExperienceDeficiencyRevalidated",true);
+        }
         JSONObject result=call.call(q);execution.checkCancelled();admit(app,tasks,store,scope,call);
         if(!"suspended".equals(result.optString("state"))&&(!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))))throw new SecurityException("Unexpected source-improvement effect authority.");
         if(!"suspended".equals(result.optString("state"))){JSONObject candidate=reversibleCandidate(result,snapshot,actualBase);if(candidate!=null){

@@ -178,11 +178,14 @@ final class ControlCognitionFailureDiscovery {
         JSONObject query=new JSONObject().put("operation",DISCOVER).put("failureObservation",failure)
             .put("reviewedSourceRepositories",original.rows).put("grant",new JSONObject().put("memoryBytes",memory).put("steps",12000000));
         if(replay!=null)query.put("actualReplayBoundaryEvidence",replay).put("actualReplayKernelSourcePin",replaySource).put("hostOriginalReplayScopeRevalidated",true);
+        JSONObject unified=ControlUnifiedExperienceEvolution.current(store,project,conversation,failure,selection.optJSONObject("reviewedUnifiedExperienceGap"));
+        if(unified!=null)query.put("actualUnifiedExperienceDeficiency",unified.getJSONObject("gapRecord")).put("hostOriginalUnifiedExperienceDeficiencyRevalidated",true);
         JSONArray additional=additionalFailures(app,tasks,project,conversation,selection,replaySource,true,call);
         if(additional.length()>0){if(replay==null)throw new SecurityException("Complete the primary selected original failure replay first.");query.put("additionalOriginalFailureObservations",additional).put("hostAllSelectedOriginalFailureScopesRevalidated",true);}
         JSONObject result=call.call(query);
         JSONObject current=capture(app,tasks,project,conversation,selection,call);
         Repositories now=repositories(store,project,selectedSources);
+        if(unified!=null){JSONObject nowGap=ControlUnifiedExperienceEvolution.current(store,project,conversation,current,unified.getJSONObject("review"));if(!pin(unified).equals(pin(nowGap)))throw new SecurityException("Original typed experience deficiency changed.");result.put("actualUnifiedExperienceDeficiencyReview",unified.getJSONObject("review"));}
         JSONArray additionalNow=additionalFailures(app,tasks,project,conversation,selection,replaySource,false,call);
         if(additional.length()!=additionalNow.length())throw new SecurityException("Selected original failure scope changed.");
         for(int i=0;i<additional.length();i++)if(!additional.getJSONObject(i).getJSONObject("failureObservation").getString("digest").equals(additionalNow.getJSONObject(i).getJSONObject("failureObservation").getString("digest")))throw new SecurityException("Selected additional original failure changed.");
@@ -238,6 +241,14 @@ final class ControlCognitionFailureDiscovery {
                     .put("repairObjectiveSha256",sha(row.getString("repairObjective"))).put("actualNativeFailureComponentWitnesses",componentWitnesses)
                     .put("repairFromOriginalAuthoredEvidence",authoredEvidence)
                     .put("originalMessageBodiesRetainedInBasis",false).put("externalEffectsAuthorized",false);
+                if(row.has("actualUnifiedExperienceDeficiencyDigest")){
+                    JSONObject gapReview=agenda.getJSONObject("actualUnifiedExperienceDeficiencyReview");
+                    if(!row.getString("actualUnifiedExperienceDeficiencyDigest").equals(gapReview.getString("gapDigest")))throw new SecurityException("Original source repair typed deficiency changed.");
+                    normalizedSelection.put("reviewedUnifiedExperienceGap",gapReview);
+                    JSONObject originalGap=ControlUnifiedExperienceEvolution.current(store,project,conversation,capture(app,tasks,project,conversation,selection,call),gapReview);
+                    basis.put("actualUnifiedExperienceDeficiencyReview",gapReview).put("originalUnifiedExperienceConstructionSourcePins",originalGap.getJSONArray("originalConstructionContentPins"))
+                        .put("originalUnifiedExperienceSourceDependencies",originalGap.getJSONArray("sourceDependencies"));
+                }
                 if(row.has("crossDomainFailureConvergenceDigest")){
                     basis.put("crossDomainFailureConvergenceDigest",row.getString("crossDomainFailureConvergenceDigest"));
                     JSONArray witnesses=agenda.getJSONObject("body").getJSONArray("actualCrossDomainFailureConvergences"),used=new JSONArray();
@@ -274,6 +285,10 @@ final class ControlCognitionFailureDiscovery {
         if(!basis.getString("reviewedFailureDigest").equals(failure.getString("digest")))
             throw new SecurityException("Original retained failure or owner correction changed.");
         additionalFailures(app,tasks,basis.getString("project"),basis.getString("conversation"),basis.getJSONObject("selection"),replayKernelSourcePin(app),false,call);
+        if(basis.has("actualUnifiedExperienceDeficiencyReview")){
+            JSONObject actual=ControlUnifiedExperienceEvolution.current(store,basis.getString("project"),basis.getString("conversation"),failure,basis.getJSONObject("actualUnifiedExperienceDeficiencyReview"));
+            if(!actual.getJSONArray("originalConstructionContentPins").toString().equals(basis.getJSONArray("originalUnifiedExperienceConstructionSourcePins").toString())||!actual.getJSONArray("sourceDependencies").toString().equals(basis.getJSONArray("originalUnifiedExperienceSourceDependencies").toString()))throw new SecurityException("Original typed experience construction scope changed.");
+        }
         JSONArray scopes=basis.getJSONArray("reviewedSourceScopes");
         for(int i=0;i<scopes.length();i++)if(!ControlDocumentObjectiveWork.current(store,scopes.getJSONObject(i)))
             throw new SecurityException("Original selected source evidence was withdrawn.");

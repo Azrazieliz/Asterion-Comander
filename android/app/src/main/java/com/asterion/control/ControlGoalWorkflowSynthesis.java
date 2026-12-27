@@ -681,7 +681,10 @@ final class ControlGoalWorkflowSynthesis {
         ResearchOrigins currentResearch=researchOrigins(ts,project,selectedResearch);
         JSONObject newCtx=cognition.reviewedContext(project,conversation),newDiscourse=newCtx==null?null:newCtx.optJSONObject("discourse");
         JSONObject currentSkills=newDiscourse==null?null:newDiscourse.optJSONObject("nativeComputationSkillCatalog");
-        if(currentSkills==null)currentSkills=new JSONObject();
+        if(currentSkills==null)currentSkills=new JSONObject();else currentSkills=new JSONObject(currentSkills.toString());
+        ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
+        cognition.validateReviewedContextPin(ctx,project,conversation);
+        for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
         if(!pin(skills).equals(pin(currentSkills))||!evidence.observations.toString().equals(current.observations.toString())
             ||!evidence.scopes.toString().equals(current.scopes.toString())||!evidence.explanatoryDocuments.toString().equals(current.explanatoryDocuments.toString())||!research.pins.toString().equals(currentResearch.pins.toString())
             ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
@@ -794,6 +797,40 @@ final class ControlGoalWorkflowSynthesis {
                 }
             }
             if(actualFailures.length()>0)row.put("actualOriginalFailureBasis",actualFailures);
+            // Exact selected Work is current; a nested native result may
+            // supply an actual frozen source-disjoint assessment, but only
+            // when its existing host source admission was completed.
+            JSONObject nativeResult=r.optJSONObject("nativeContinuationResult");if(nativeResult==null)nativeResult=r;
+            JSONObject mapping=nativeResult.optJSONObject("selectedMapping"),unified=nativeResult.optJSONObject("actualUnifiedExperienceOutcome");
+            JSONObject ub=unified==null?null:unified.optJSONObject("body");
+            String originalObjective=mapping==null?nativeResult.optString("originalObjective"):mapping.optString("originalObjective");
+            if(!originalObjective.isBlank())row.put("actualOriginalWorkObjectiveDigest",sha(originalObjective));
+            if(mapping!=null)row.put("actualOriginalWorkRoleObligation",new JSONObject().put("logicalRole",mapping.optString("fieldRole")).put("goalDigest",mapping.optString("goalDigest")));
+            boolean admitted=Boolean.TRUE.equals(r.opt("hostSelectedOriginalSourcesRevalidated"))||Boolean.TRUE.equals(r.opt("hostOriginalCompetenceSourcesRevalidated"));
+            if(admitted&&ub!=null&&"asterion.control.unified-native-experience-outcome/1".equals(ub.opt("schema"))&&unified.optString("digest").matches("[0-9a-f]{64}")
+                &&Boolean.TRUE.equals(ub.opt("actualEvaluationEstablished"))&&Boolean.FALSE.equals(ub.opt("historicalValuesRetained"))&&Boolean.FALSE.equals(ub.opt("externalEffectsAuthorized"))){
+                // Native experience kernel replays the exact body seal and
+                // fit/held lineage; this flag identifies the host-selected
+                // original independently assessed source context only.
+                row.put("actualUnifiedExperienceOutcome",unified).put("actualUnifiedOutcomeHostRevalidated",true);
+                JSONObject cap=nativeResult.optJSONObject("capsule");
+                if(cap!=null&&cap.optString("digest").equals(ub.optString("mechanismArtifactDigest"))&&Boolean.TRUE.equals(ub.opt("independentActualBehaviorPassed"))&&Boolean.TRUE.equals(nativeResult.opt("sourceDisjointEvaluationPassed"))){
+                    row.put("portableSkillDigest",cap.getString("digest")).put("sourceDisjointSkillAssessmentReported",true);
+                    JSONObject assessment=nativeResult.optJSONObject("independentAssessment");if(assessment!=null)row.put("independentAssessmentReceiptDigest",pin(assessment));
+                }
+            }
+            JSONObject failedBasis=row.optJSONObject("actualFailedCompetenceLearningBasis");
+            if(failedBasis!=null){
+                JSONObject stable=failedBasis.optJSONObject("originalStableRoleObligation");
+                if(stable!=null)row.put("actualOriginalWorkObjectiveDigest",stable.optString("originalObjectiveSha256"))
+                    .put("actualOriginalWorkRoleObligation",new JSONObject().put("logicalRole",stable.optString("goalLogicalRole",failedBasis.optString("originalFieldRole"))).put("goalDigest",failedBasis.optString("originalGoalDigest")));
+            }
+            if(row.optBoolean("blindMeasuredExperimentReported")){
+                JSONObject skill=r.optJSONObject("frozenSkill");if(skill==null)skill=r.optJSONObject("skill");if(skill!=null)row.put("actualLaboratorySkillDigest",skill.optString("digest"));
+                JSONArray originals=r.optJSONArray("exactOriginals"),pins=new JSONArray();
+                if(originals!=null)for(int j=0;j<originals.length();j++)if(originals.optJSONObject(j)!=null)pins.put(pin(originals.getJSONObject(j)));
+                row.put("actualOriginalWorkSourcePins",pins).put("actualOriginalWorkAcquisitionEvidence",new JSONObject().put("constructionRows",r.optInt("constructionRows")).put("blindRows",r.optInt("blindRows")).put("exactOriginalMeasurementRecordPins",pins).put("independentSourceQualificationEstablished",false).put("acceptableErrorEstablished",false));
+            }
             out.put(row);
         }
         return out;
@@ -809,13 +846,26 @@ final class ControlGoalWorkflowSynthesis {
             throw new SecurityException("Original objective and exact project conversation required.");
         JSONObject ctx=cognition.reviewedContext(project,conversation),discourse=ctx==null?null:ctx.optJSONObject("discourse");
         JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
-        if(skills==null)skills=new JSONObject();
+        if(skills==null)skills=new JSONObject();else skills=new JSONObject(skills.toString());
+        JSONObject projectCatalog=ControlProjectCompetence.catalog(ts,store,project,objective,16,2L*1024*1024,call);
+        JSONObject projectCaps=projectCatalog.getJSONObject("capsules");
+        for(var it=projectCaps.keys();it.hasNext();){String name=it.next();skills.put(name,projectCaps.getJSONObject(name));}
+        JSONArray methodDigests=new JSONArray();JSONArray methodPins=projectCatalog.optJSONArray("methodPins");
+        if(methodPins!=null)for(int i=0;i<methodPins.length();i++)methodDigests.put(methodPins.getJSONObject(i).getString("artifactDigest"));
+        JSONObject acceptedMeaning=null;JSONArray retained=discourse==null?null:discourse.optJSONArray("sourceRelationalPrincipleCredibility");
+        if(retained!=null)for(int i=retained.length()-1;i>=0;i--){
+            JSONObject candidate=retained.optJSONObject(i),b=candidate==null?null:candidate.optJSONObject("body");
+            if(b!=null&&"asterion.control.accepted-native-meaning-experience-projection/1".equals(b.opt("schema"))&&sha(objective).equals(b.optString("originalObjectiveDigest"))&&Boolean.FALSE.equals(b.opt("externalEffectsAuthorized"))){
+                if(acceptedMeaning!=null&&!candidate.optString("digest").equals(acceptedMeaning.optString("digest"))){acceptedMeaning=null;break;}
+                acceptedMeaning=candidate;
+            }
+        }
         Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,true);
         JSONArray progress=settledProgress(ts,project,conversation,selectedWork);
         JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"build hybrid workflow to "+objective,call);
         JSONObject q=new JSONObject().put("operation",reviewedDiscovery==null?"cognition.integration.hybrid_workflow.next_discovery":"cognition.integration.hybrid_workflow.advance_next_discovery")
             .put("objective",objective).put("skills",skills).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes).put("originalExplanatoryDocuments",evidence.explanatoryDocuments)
-            .put("selectedSettledWork",progress).put("externalEffectsAuthorized",false)
+            .put("selectedSettledWork",progress).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(catalog!=null)q.put("catalog",catalog);
         if(goalDraft!=null)q.put("goalDraft",goalDraft);
@@ -864,7 +914,12 @@ final class ControlGoalWorkflowSynthesis {
         LinkedHashSet<String> deps=new LinkedHashSet<>();
         for(int i=0;i<evidence.evidenceDependencies.length();i++)deps.add(evidence.evidenceDependencies.getString(i));
         for(int i=0;i<progress.length();i++)deps.add(progress.getJSONObject(i).getString("taskId"));
-        return result.put("sourceDependencies",evidence.sourceDependencies).put("hostEvidenceTaskDependencies",new JSONArray(deps))
+        LinkedHashSet<String> roots=new LinkedHashSet<>();
+        for(int i=0;i<evidence.sourceDependencies.length();i++)roots.add(evidence.sourceDependencies.getString(i));
+        JSONArray liveRoots=projectCatalog.getJSONArray("sourceDependencies");for(int i=0;i<liveRoots.length();i++)roots.add(liveRoots.getString(i));
+        for(String key:new String[]{"capsulePins","methodPins"}){JSONArray entries=projectCatalog.optJSONArray(key);if(entries!=null)for(int i=0;i<entries.length();i++)deps.add(entries.getJSONObject(i).getString("originTaskId"));}
+        if(acceptedMeaning!=null){JSONArray sr=acceptedMeaning.getJSONObject("body").getJSONArray("sourceDependencies");for(int i=0;i<sr.length();i++)roots.add(sr.getString(i));}
+        return result.put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(deps))
             .put("hostSelectedOriginalSourcesRevalidated",true).put("externalEffectsAuthorized",false);
     }
 

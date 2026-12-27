@@ -97,6 +97,7 @@ fn target(q:&Value)->R<(String,Option<Value>,String)>{
         Ok((st(found,"logicalRole")?.to_owned(),Some(shape),objective.into()))
     }else{
         if body["status"]!="workflow-competence-unresolved"{return Err("E_SCOPE: choose exact missing goal role".into())};
+        if let Some((role,shape))=super::experience_kernel::selected_gap_target(draft){return Ok((role,Some(shape),objective.into()));}
         Ok((String::new(),None,objective.into()))
     }
 }
@@ -276,7 +277,8 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool)->R<Vec<Valu
     let mut corpus=Vec::new();
     let assessment_roots:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let assessment_content=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|assessment_roots.contains(id))).flat_map(|r|witness_pins(r)).collect::<BTreeSet<_>>();
-    for(name,skill)in q["skills"].as_object().into_iter().flatten().take(32){
+    let ranked_skills=super::experience_kernel::rank_skills(&q["skills"],mapping);
+    for(name,skill)in ranked_skills.iter().take(32){
         stop(c)?;native_skill::validate_capsule(skill)?;
         // A catalog can contain unrelated previously qualified mechanisms.
         // Exclude the entire overlapping capsule rather than poison the new
@@ -493,6 +495,7 @@ fn acquisition_source_lineage(v:&Value,mapping:&Value)->(Vec<Value>,BTreeSet<Str
     }
     let mut inherited:BTreeSet<String>=v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect();
     if v["actualPriorStructuralRepair"].is_object(){let scope=&v["priorRepairConstructionScope"]["body"];for r in scope["actualConstructionSourceEvidence"].as_array().into_iter().flatten(){let mut row=r.clone();row["supportKind"]=json!("source-operator");original_sources.push(row);}inherited.extend(scope["originalConstructionContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
+    inherited.extend(v["actualUnifiedCausalGapBasis"]["originalIndependentSourcePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     let mut seen=BTreeSet::new();original_sources.retain(|r|seen.insert(r.to_string()));(original_sources,inherited)
 }
 fn local_transition_available(v:&Value)->bool{
@@ -650,6 +653,10 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     };
     if q["scopeDigest"]!=scope{return Err("E_SCOPE: original source competence mapping changed".into());}
     let mapping=choices.iter().find(|m|m["mappingDigest"]==selected).ok_or("E_SCOPE: unreviewed original competence mapping")?;
+    let causal_basis=if q["selectedGap"].is_null(){super::experience_kernel::selected_gap_basis(&q["goalDraft"]).unwrap_or(Value::Null)}else{Value::Null};
+    let gap_construction_pins=causal_basis["originalIndependentSourcePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+    if mapping_tables(mapping,true).iter().any(|r|!witness_pins(r).is_disjoint(&gap_construction_pins)){return Err("E_SCOPE: actual causal-gap construction observations cannot also qualify the new executable".into());}
+
     let mut former_inputs=BTreeSet::new();let mut prior_executable=Value::Null;let mut prior_scope=Value::Null;let obligation=role_obligation(q,mapping)?;
     if !q["priorFailureLearningReceipt"].is_null(){
         let failure=checkpoint(&q["priorFailureLearningReceipt"])?;
@@ -689,13 +696,13 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         let corpus_digest=sha(&json!(source_corpus).to_string());
         json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
-            "corpusDigest":corpus_digest,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
+            "corpusDigest":corpus_digest,"actualUnifiedCausalGapBasis":causal_basis,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
             "phase":"acquire-source-grammar","child":null,"candidate":null})
     }else{checkpoint(&q["checkpoint"])?};
     let effective_mapping=if v["originalObservedStateTracePlan"].is_object(){super::state_trace_synthesis::sanitized_mapping(mapping,&v["originalObservedStateTracePlan"])?}else{mapping.clone()};
     if v["schema"]!="asterion.control.goal-competence-acquisition-cursor/1"||
         v["scopeDigest"]!=scope||v["mapping"]!=*mapping||(!v["effectiveOriginalConstructionMapping"].is_null()&&v["effectiveOriginalConstructionMapping"]!=effective_mapping)||
-        v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["corpusDigest"]!=sha(&json!(corpus(q,&effective_mapping,&discovered,c)?).to_string()){
+        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["corpusDigest"]!=sha(&json!(corpus(q,&effective_mapping,&discovered,c)?).to_string()){
         return Err("E_SCOPE: resumed original competence evidence or source skill inventory changed".into());
     }
     let g=grant(q,&v)?;
@@ -821,15 +828,16 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             {let candidate=v["candidate"].clone();program_abstraction::qualify(&mut v["actualSourceDisjointProgramAbstractionStudy"],&candidate,&assessed);}
             if assessed["state"]!="evaluated"||assessed["passed"]!=true{
                 let (sources,inherited)=acquisition_source_lineage(&v,mapping);let construction_scope=prior_repair::construction_scope(&sources,&inherited);
+                let unified_outcome=super::experience_kernel::acquired_outcome(&json!({"digest":v["candidate"]["programDigest"]}),&v["candidate"],&assessed,mapping,&sources,&Value::Null);
                 let failure=seal(&json!({"schema":"asterion.control.original-competence-failure/1",
                     "goalDigest":q["goalDraft"]["digest"],"originalObjective":mapping["originalObjective"],
                     "failedCandidateDigest":sha(&v["candidate"].to_string()),"originalAssessment":assessed,
-                    "previousFitTable":mapping["fitTable"],"previousEvaluationTable":mapping["evaluationTable"],"previousFitTables":mapping_tables(mapping,false),"previousEvaluationTables":mapping_tables(mapping,true),"originalStableRoleObligation":obligation,
+                    "previousFitTable":mapping["fitTable"],"previousEvaluationTable":mapping["evaluationTable"],"previousFitTables":mapping_tables(mapping,false),"previousEvaluationTables":mapping_tables(mapping,true),"originalStableRoleObligation":obligation,"actualUnifiedExperienceOutcome":unified_outcome,
                     "failedExecutable":{"program":v["candidate"]["program"],"programContentSha256":sha(&v["candidate"]["program"].to_string()),"programDigest":assessed["programDigest"],"trainingRoots":v["candidate"]["trainingRoots"],"actualInputContract":v["effectiveInputContract"],"exactOriginalConstructionScope":construction_scope},
                     "originalEvaluationInputPins":v["evaluation"].as_array().unwrap().iter().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>(),
                     "externalEffectsAuthorized":false}));
                 return Ok(json!({"state":"competence-independent-evaluation-failed","selectedMapping":mapping,"actualDerivedInputContract":v["effectiveInputContract"],
-                    "independentAssessment":assessed,"failureLearningReceipt":failure,"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],"heldOutLabelsFedBackIntoSearch":false,
+                    "independentAssessment":assessed,"failureLearningReceipt":failure,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],"heldOutLabelsFedBackIntoSearch":false,
                     "requiresNewIndependentEvaluationSourceBeforeAnotherCandidate":true,"externalEffectsAuthorized":false,"activationAuthorized":false}));
             }
             v["assessment"]=assessed;v["phase"]=json!(after_candidate_assessment_phase(&v));v["child"]=Value::Null;
@@ -962,13 +970,15 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             }).collect::<Vec<_>>();
             let source=format!("acquired-workflow-competence:{scope}");
             let (original_sources,inherited)=acquisition_source_lineage(&v,mapping);
+            let outcome_sources=original_sources.clone();
             let candidate=json!({"originalEvidenceSources":original_sources,"originalSourceContentPins":inherited,"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"sourceRoot":source,
                 "originalObjective":mapping["originalObjective"],"program":program,"prospectiveEvaluation":examples,
                 "sourceExamplesAreExecutablePredictions":true});
             let created=native_skill::create(&json!({"name":format!("workflow-role-{}",&scope[..16]),"objective":mapping["originalObjective"],
                 "sourceRoot":source,"candidates":[candidate],"grant":g}),c)?;
             if created["state"]!="native-computation-skill-created"{return Err("E_EVIDENCE: acquired source did not establish a portable typed skill".into());}
-            Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
+            let unified_outcome=super::experience_kernel::acquired_outcome(&created["capsule"],&v["candidate"],&v["assessment"],mapping,&outcome_sources,&v["actualIndependentIncumbentCompetition"]);
+            Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
                 "capsule":created["capsule"],"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
                 "actualIndependentIncumbentCompetition":v["actualIndependentIncumbentCompetition"],
                 "actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
