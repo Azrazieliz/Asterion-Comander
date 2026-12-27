@@ -7,6 +7,8 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{engineering,native_skill};
 type R<T>=Result<T,String>;
+#[path="goal_graph_operator.rs"] mod graph_operator;
+#[path="goal_prior_repair.rs"] mod prior_repair;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -280,6 +282,12 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool)->R<Vec<Valu
         // fit/holdout study or admit a leakage-bearing sibling stage.
         let overlap=skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|assessment_content.contains(p))||skill["body"]["creationSource"].as_str().is_some_and(|r|assessment_roots.contains(r))||skill["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|assessment_roots.contains(r))||skill["body"]["stages"].as_array().into_iter().flatten().any(|stage|stage["sourceRoot"].as_str().is_some_and(|r|assessment_roots.contains(r))||stage["originalEvidenceSources"].as_array().into_iter().flatten().any(|r|r["sourceId"].as_str().is_some_and(|r|assessment_roots.contains(r))||!witness_pins(r).is_disjoint(&assessment_content)));
         if overlap{continue;}
+        // A whole learned dataflow graph is a candidate computation in
+        // its own right. Source-independent current fit/evaluation still
+        // judge it exactly like a newly acquired expression.
+        if corpus.len()<48&&corpus.iter().filter(|r:&&Value|r["actualFrozenWholeGraphDonor"].is_object()).count()<8{
+            let donors=graph_operator::donors(name,skill,mapping)?;let available=8usize.saturating_sub(corpus.iter().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()).count());corpus.extend(donors.into_iter().take(available));
+        }
         for stage in skill["body"]["stages"].as_array().into_iter().flatten(){
             let mut lineage=BTreeSet::new();
             if let Some(root)=stage["sourceRoot"].as_str(){lineage.insert(root);}
@@ -482,9 +490,9 @@ fn acquisition_source_lineage(v:&Value,mapping:&Value)->(Vec<Value>,BTreeSet<Str
     for r in v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["retainedSourceEvidence"].as_array().into_iter().flatten()){
         original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":"source-operator"}));
     }
-    let mut seen=BTreeSet::new();original_sources.retain(|r|seen.insert(r.to_string()));
-    let inherited:BTreeSet<String>=v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect();
-    (original_sources,inherited)
+    let mut inherited:BTreeSet<String>=v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect();
+    if v["actualPriorStructuralRepair"].is_object(){let scope=&v["priorRepairConstructionScope"]["body"];for r in scope["actualConstructionSourceEvidence"].as_array().into_iter().flatten(){let mut row=r.clone();row["supportKind"]=json!("source-operator");original_sources.push(row);}inherited.extend(scope["originalConstructionContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
+    let mut seen=BTreeSet::new();original_sources.retain(|r|seen.insert(r.to_string()));(original_sources,inherited)
 }
 fn local_transition_available(v:&Value)->bool{
  v["candidate"]["actualTransitionSourceCandidate"]["program"].is_object()&&v["originalObservedStateTracePlan"].is_object()
@@ -640,7 +648,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     };
     if q["scopeDigest"]!=scope{return Err("E_SCOPE: original source competence mapping changed".into());}
     let mapping=choices.iter().find(|m|m["mappingDigest"]==selected).ok_or("E_SCOPE: unreviewed original competence mapping")?;
-    let mut former_inputs=BTreeSet::new();let mut prior_executable=Value::Null;let obligation=role_obligation(q,mapping)?;
+    let mut former_inputs=BTreeSet::new();let mut prior_executable=Value::Null;let mut prior_scope=Value::Null;let obligation=role_obligation(q,mapping)?;
     if !q["priorFailureLearningReceipt"].is_null(){
         let failure=checkpoint(&q["priorFailureLearningReceipt"])?;
         if failure["schema"]!="asterion.control.original-competence-failure/1"||
@@ -656,7 +664,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             return Err("E_SCOPE: prior failed independent outcome sources cannot become construction labels or source operators".into());
         }
         if old_fit.iter().chain(old_holdout.iter()).any(|prior|mapping_tables(mapping,true).iter().any(|r|overlap(r,prior))){return Err("E_SCOPE: revised candidate requires a genuinely new independent assessment source".into());}
-        if failure["failedExecutable"]["program"].is_object(){if failure["failedExecutable"]["programDigest"]!=failure["originalAssessment"]["programDigest"]||failure["failedExecutable"]["programContentSha256"]!=sha(&failure["failedExecutable"]["program"].to_string()){return Err("E_INTEGRITY: previous independently assessed failed executable changed".into());}prior_executable=failure["failedExecutable"].clone();}
+        if failure["failedExecutable"]["program"].is_object(){if failure["failedExecutable"]["programDigest"]!=failure["originalAssessment"]["programDigest"]||failure["failedExecutable"]["programContentSha256"]!=sha(&failure["failedExecutable"]["program"].to_string()){return Err("E_INTEGRITY: previous independently assessed failed executable changed".into());}prior_executable=failure["failedExecutable"].clone();if failure["originalAssessment"]["state"]=="evaluated"&&failure["originalAssessment"]["results"].as_array().is_some_and(|a|a.iter().any(|r|r["passed"]==false)){prior_scope=prior_repair::validate_scope(q,&prior_executable)?;}}
         for x in failure["originalEvaluationInputPins"].as_array().into_iter().flatten().filter_map(Value::as_str){former_inputs.insert(x.to_owned());}
     }
     let mut v=if q["checkpoint"].is_null(){
@@ -673,18 +681,19 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 super::state_trace_synthesis::sanitized_cases(&eval_cases,plan)?)
         }else{(mapping.clone(),fit_cases,eval_cases)};
         let fit_inputs:BTreeSet<_>=fit_cases.iter().map(|r|sha(&r["input"].to_string())).collect();
+        if !fit_inputs.is_disjoint(&former_inputs)||fit_cases.iter().any(|r|prior_executable["actualInputContract"]["selectedActualInputRoles"].as_array().and_then(|roles|roles.iter().map(|role|{let key=role.as_str()?;Some((key,r["input"].get(key)?))}).collect::<Option<BTreeMap<_,_>>>()).is_some_and(|input|former_inputs.contains(&sha(&json!(input).to_string())))){return Err("E_SCOPE: prior protected independent input cannot become construction label through another wrapper".into());}
         if eval_cases.iter().any(|r|{let h=sha(&r["input"].to_string());fit_inputs.contains(&h)||former_inputs.contains(&h)}){return Err("E_EVIDENCE: evaluation contains an already observed construction input".into());}
         let source_corpus=corpus(q,&effective_mapping,&discovered,c)?;
         let corpus_digest=sha(&json!(source_corpus).to_string());
         json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
-            "corpusDigest":corpus_digest,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
+            "corpusDigest":corpus_digest,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
             "phase":"acquire-source-grammar","child":null,"candidate":null})
     }else{checkpoint(&q["checkpoint"])?};
     let effective_mapping=if v["originalObservedStateTracePlan"].is_object(){super::state_trace_synthesis::sanitized_mapping(mapping,&v["originalObservedStateTracePlan"])?}else{mapping.clone()};
     if v["schema"]!="asterion.control.goal-competence-acquisition-cursor/1"||
         v["scopeDigest"]!=scope||v["mapping"]!=*mapping||(!v["effectiveOriginalConstructionMapping"].is_null()&&v["effectiveOriginalConstructionMapping"]!=effective_mapping)||
-        v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["corpusDigest"]!=sha(&json!(corpus(q,&effective_mapping,&discovered,c)?).to_string()){
+        v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["corpusDigest"]!=sha(&json!(corpus(q,&effective_mapping,&discovered,c)?).to_string()){
         return Err("E_SCOPE: resumed original competence evidence or source skill inventory changed".into());
     }
     let g=grant(q,&v)?;
@@ -696,6 +705,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if acquired["state"]=="acquired"{
                 let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;
                 let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;
+                let grammar=graph_operator::augment(&grammar,&v["corpus"])?;
+                if prior_scope.is_object(){if let Some(search)=prior_repair::start(&prior_executable,&effective_mapping,&grammar,&v["fit"])?{v["constructionGrammar"]=grammar;v["phase"]=json!("repair-prior-executable-from-fresh-fit");v["child"]=search;return Ok(suspended(&v,Value::Null));}v["actualPriorStructuralRepairDisposition"]=json!("prior-typed-interface-not-exactly-established");}
                 // Automatically factor fixed structured outputs into
                 // original typed field-expression goals. The complete
                 // assembled program still receives one independent
@@ -713,19 +724,21 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             else{return Err("E_EVIDENCE: original program grammar unavailable".into());}
             Ok(suspended(&v,acquired["blocker"].clone()))
         }
-        Some("construct-from-fit-only")|Some("construct-structured-fields")|Some("construct-observed-state-transition")=>{
+        Some("construct-from-fit-only")|Some("construct-structured-fields")|Some("construct-observed-state-transition")|Some("repair-prior-executable-from-fresh-fit")=>{
             // The learner receives the acquisition partition exclusively.
-            let structured=v["phase"]=="construct-structured-fields";let stateful=v["phase"]=="construct-observed-state-transition";
-            let search=if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
+            let structured=v["phase"]=="construct-structured-fields";let stateful=v["phase"]=="construct-observed-state-transition";let repairing=v["phase"]=="repair-prior-executable-from-fresh-fit";
+            let mut search=if repairing{engineering::resume_search(&v["child"],&g,c)?}else if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
                 else if structured{super::structured_program_synthesis::resume(&v["child"],&v["constructionGrammar"],&v["fit"],&g,c)?}
                 else{let grammar=v["constructionGrammar"].clone();let fit=v["fit"].clone();resume_acquired_fit_search(&mut v,&grammar,&fit,&g,c)?};
+            if repairing&&search["state"]=="suspended"&&search["receipt"]["expandedTotal"].as_u64().unwrap_or(0)>=4096&&search["checkpoint"]["state"]["baseline"]["allObservedCasesMatched"]==false{search["state"]=json!("bounded-prior-structural-repair-exhausted");}
             let search_reason=search["reason"].clone();
             if search["state"]=="candidate"{
-                let candidate=search["candidate"].clone();
+                let mut candidate=search["candidate"].clone();if repairing{v["actualPriorStructuralRepair"]=prior_repair::candidate(&prior_executable,&prior_scope,&v["fit"],&mut candidate)?;}
                 if prior_executable["programContentSha256"].as_str()==Some(sha(&candidate["program"].to_string()).as_str()){
                     return Ok(json!({"state":"competence-repeated-previous-failed-mechanism","selectedMapping":mapping,"actualEarlierFailedProgramDigest":prior_executable["programDigest"],"actualRepeatedProgramContentSha256":prior_executable["programContentSha256"],"freshIndependentAssessmentConsumed":false,"requiresNewDiscriminatingConstructionObservationsOrMechanism":true,"heldOutLabelsFedBackIntoSearch":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));
                 }
-                let contract=actual_input_contract(&candidate["program"],&effective_mapping,&v["fit"])?;
+                let mut contract=actual_input_contract(&candidate["program"],&effective_mapping,&v["fit"])?;
+                if repairing&&contract["selectedActualInputRoles"]!=prior_executable["actualInputContract"]["selectedActualInputRoles"]{contract["actualReadRoleSubsetBeforePriorInterfacePreservation"]=contract["selectedActualInputRoles"].clone();contract["selectedActualInputRoles"]=prior_executable["actualInputContract"]["selectedActualInputRoles"].clone();contract["omittedUnusedOriginalTableRoles"]=json!([]);contract["preserveExactPriorPublicInputRoleContract"]=json!(true);}
                 let effective_fit=projected_cases(&v["fit"],&contract)?;
                 let effective_eval=match projected_cases(&v["evaluation"],&contract){
                     Ok(rows)=>rows,
@@ -754,6 +767,12 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     v["candidate"]=candidate;v["phase"]=json!("independent-source-evaluation");v["child"]=eval;v["constructionGrammar"]=Value::Null;v["compactFitPriorityCursor"]=Value::Null;v["collectionFitPriorityCursor"]=Value::Null;
                 }
             }else if search["state"]=="suspended"{v["child"]=search["checkpoint"].clone();}
+            else if repairing{
+                let baseline=&search["checkpoint"]["state"]["baseline"];
+                if search["state"]=="already-satisfies-evidence"{return Ok(json!({"state":"competence-prior-failure-needs-discriminating-fresh-fit","selectedMapping":mapping,"actualPriorFreshFitAllMatched":true,"actualPriorFreshFitReceiptDigest":sha(&baseline.to_string()),"freshIndependentAssessmentConsumed":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
+                if baseline["sourceDigest"]!=prior_executable["programDigest"]||baseline["allObservedCasesMatched"]!=false{return Ok(json!({"state":"competence-prior-structural-repair-baseline-unresolved","actualRepairSearchReceipt":search["receipt"],"freshIndependentAssessmentConsumed":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
+                v["actualPriorStructuralRepairDisposition"]=json!({"state":"bounded-structural-repair-unresolved-derive-alternative-from-current-fit","actualBaselineFitReceiptDigest":sha(&baseline.to_string()),"independentLabelsConsulted":false});v["child"]=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;v["phase"]=json!("construct-from-fit-only");reset_acquired_fit_priority(&mut v);
+            }
             else if stateful{
                 let next=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;
                 v["actualObservedTransitionConstructionUnresolved"]=search;
@@ -797,11 +816,12 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let assessed=engineering::resume_evaluation(&v["child"],&g,c)?;
             if assessed["state"]=="suspended"{v["child"]=assessed["checkpoint"].clone();return Ok(suspended(&v,assessed["blocker"].clone()));}
             if assessed["state"]!="evaluated"||assessed["passed"]!=true{
+                let (sources,inherited)=acquisition_source_lineage(&v,mapping);let construction_scope=prior_repair::construction_scope(&sources,&inherited);
                 let failure=seal(&json!({"schema":"asterion.control.original-competence-failure/1",
                     "goalDigest":q["goalDraft"]["digest"],"originalObjective":mapping["originalObjective"],
                     "failedCandidateDigest":sha(&v["candidate"].to_string()),"originalAssessment":assessed,
                     "previousFitTable":mapping["fitTable"],"previousEvaluationTable":mapping["evaluationTable"],"previousFitTables":mapping_tables(mapping,false),"previousEvaluationTables":mapping_tables(mapping,true),"originalStableRoleObligation":obligation,
-                    "failedExecutable":{"program":v["candidate"]["program"],"programContentSha256":sha(&v["candidate"]["program"].to_string()),"programDigest":assessed["programDigest"],"trainingRoots":v["candidate"]["trainingRoots"],"actualInputContract":v["effectiveInputContract"]},
+                    "failedExecutable":{"program":v["candidate"]["program"],"programContentSha256":sha(&v["candidate"]["program"].to_string()),"programDigest":assessed["programDigest"],"trainingRoots":v["candidate"]["trainingRoots"],"actualInputContract":v["effectiveInputContract"],"exactOriginalConstructionScope":construction_scope},
                     "originalEvaluationInputPins":v["evaluation"].as_array().unwrap().iter().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>(),
                     "externalEffectsAuthorized":false}));
                 return Ok(json!({"state":"competence-independent-evaluation-failed","selectedMapping":mapping,"actualDerivedInputContract":v["effectiveInputContract"],
@@ -809,7 +829,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     "requiresNewIndependentEvaluationSourceBeforeAnotherCandidate":true,"externalEffectsAuthorized":false,"activationAuthorized":false}));
             }
             v["assessment"]=assessed;v["phase"]=json!(after_candidate_assessment_phase(&v));v["child"]=Value::Null;
-            if prior_executable["program"].is_object()&&prior_executable["actualInputContract"]["selectedActualInputRoles"]==v["effectiveInputContract"]["selectedActualInputRoles"]{
+            if prior_scope.is_object()&&prior_executable["program"].is_object()&&prior_executable["actualInputContract"]["selectedActualInputRoles"]==v["effectiveInputContract"]["selectedActualInputRoles"]{
                 let mut baseline=json!({"program":prior_executable["program"],"cases":v["evaluation"]});if prior_executable["trainingRoots"].is_array(){baseline["trainingRoots"]=prior_executable["trainingRoots"].clone();}
                 v["child"]=engineering::start_evaluation(&baseline)?;v["phase"]=json!("independent-prior-mechanism-comparison");
             }
@@ -949,7 +969,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 "actualIndependentIncumbentCompetition":v["actualIndependentIncumbentCompetition"],
                 "actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
                 "localTransitionQualificationDisposition":v["localTransitionQualificationDisposition"],
-                "actualDerivedInputContract":v["effectiveInputContract"],"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
+                "actualDerivedInputContract":v["effectiveInputContract"],"actualPriorStructuralRepair":v["actualPriorStructuralRepair"],"actualPriorStructuralRepairDisposition":v["actualPriorStructuralRepairDisposition"],"actualSourceGroundedGraphDonorCandidates":v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("actualFrozenWholeGraphDonor")).collect::<Vec<_>>(),"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
                 "actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "actualComposedWholeOriginalFitReplay":v["actualComposedWholeOriginalFitReplay"],"actualComposedWholeFitContradiction":v["actualComposedWholeFitContradiction"],
                 "actualObservedTransitionConstructionUnresolved":v["actualObservedTransitionConstructionUnresolved"],

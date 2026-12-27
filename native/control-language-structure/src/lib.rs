@@ -40,6 +40,7 @@ pub mod expert_arbitration;
 pub mod phrase_boundary;
 pub mod joint_structure;
 pub mod conceptual_roles;
+pub mod role_normalization;
 mod phrase_sense;
 pub type Result<T>=std::result::Result<T,String>;
 const SCHEMA:&str="asterion.control.general-structure/1";

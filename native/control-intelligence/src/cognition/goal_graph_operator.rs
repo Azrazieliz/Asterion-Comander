@@ -1,0 +1,85 @@
+//! Transfer an actually qualified multi-stage native computation as a whole
+//! dataflow mechanism, not disconnected stage fragments. Candidate role
+//! assignments are frozen from current construction interfaces only.
+use super::{engineering,native_skill,grammar_type,esc,sha,st,witness_pins,R};
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet};
+fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
+fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
+fn related(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}
+#[derive(Clone)]struct Port{path:String,shape:Value}
+fn ports(s:&Value,p:&str,out:&mut Vec<Port>,depth:u8){if depth>10||out.len()>192||s["optional"]==true||s["kind"]=="supplied-by-upstream"{return;}if !p.is_empty()&&grammar_type(s).is_some(){out.push(Port{path:p.into(),shape:s.clone()});}if let Some(fs)=s["fields"].as_object(){for(k,v)in fs{ports(v,&format!("{p}/{}",esc(k)),out,depth+1);}}}
+fn exact_rank(a:&str,b:&str)->usize{
+ let left=a.split('/').filter(|p|!p.is_empty()).map(canon).collect::<Vec<_>>();let right=b.split('/').filter(|p|!p.is_empty()).map(canon).collect::<Vec<_>>();
+ left.iter().rev().zip(right.iter().rev()).take_while(|(a,b)|a==b).count()*100
+}
+fn stage_roles(shape:&Value,path:&str,stage:&str,links:&[Value],current:&[Port],out:&mut Vec<Port>,depth:u8)->Option<()>{
+ if depth>12||out.len()>64{return None;}if links.iter().any(|l|l["toStage"]==stage&&l["toPath"]==path){return Some(());}
+ let full=format!("/{stage}{path}");let has_link=links.iter().any(|l|l["toStage"]==stage&&l["toPath"].as_str().is_some_and(|p|related(p,path)||path.is_empty()));
+ if !path.is_empty()&&!has_link&&current.iter().any(|r|exact_rank(&full,&r.path)>0&&native_skill::compatible(&r.shape,shape)){
+  out.push(Port{path:full,shape:shape.clone()});return Some(());
+ }
+ if shape["optional"]==true{return Some(());}if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{stage_roles(v,&format!("{path}/{}",esc(k)),stage,links,current,out,depth+1)?;}return Some(());}
+ if grammar_type(shape).is_none(){return None;}out.push(Port{path:full,shape:shape.clone()});Some(())
+}
+fn role_assignments(required:&[Port],current:&[Port])->Vec<(usize,BTreeMap<String,String>)>{
+ let mut roles=required.iter().map(|r|{let mut choices=current.iter().filter(|p|native_skill::compatible(&p.shape,&r.shape)).map(|p|(exact_rank(&r.path,&p.path),p)).collect::<Vec<_>>();choices.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1.path.cmp(&b.1.path)));if choices.first().is_some_and(|x|x.0>0){choices.retain(|c|c.0>0);} (r,choices)}).collect::<Vec<_>>();
+ roles.sort_by_key(|(_,choices)|choices.len());let mut beam=vec![(0usize,BTreeMap::<String,String>::new())];
+ for(r,choices)in roles{let mut next=Vec::new();for(score,bindings)in beam{for(rank,p)in &choices{
+  if bindings.iter().any(|(old,used)|related(used,&p.path)&&!(used==&p.path&&canon(&leaf(old))==canon(&leaf(&r.path))&&*rank>0)){continue;}
+  let mut b=bindings.clone();b.insert(r.path.clone(),p.path.clone());next.push((score+rank,b));
+ }}next.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1.cmp(&b.1)));next.truncate(6);beam=next;if beam.is_empty(){break;}}beam
+}
+fn variable(stage:&str)->Value{json!({"op":"var","name":format!("graph_{stage}")})}
+fn select(value:Value,p:&str)->Value{if p.is_empty(){value}else{json!({"op":"get","value":value,"path":p})}}
+fn argument(shape:&Value,path:&str,stage:&str,links:&[Value],bindings:&BTreeMap<String,String>,depth:u8)->R<Option<Value>>{
+ if depth>12{return Err("E_RESOURCE: transferable original graph input nesting".into());}
+ if let Some(l)=links.iter().find(|l|l["toStage"]==stage&&l["toPath"]==path){return Ok(Some(select(variable(st(l,"fromStage")?),l["fromPath"].as_str().ok_or("E_SCOPE: original graph output path")?)));}
+ if let Some(p)=bindings.get(&format!("/{stage}{path}")){return Ok(Some(json!({"op":"input","path":p})));}
+ if shape["optional"]==true{return Ok(None);}if let Some(fields)=shape["fields"].as_object(){let mut out=BTreeMap::new();for(k,v)in fields{if let Some(x)=argument(v,&format!("{path}/{}",esc(k)),stage,links,bindings,depth+1)?{out.insert(k.clone(),x);}}return Ok(Some(json!({"op":"record","fields":out})));}
+ Err("E_SCOPE: original graph donor has unmapped required input".into())
+}
+fn build(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{
+ let stages=cap["body"]["stages"].as_array().ok_or("E_SCOPE: original graph stages")?;let links=cap["body"]["links"].as_array().ok_or("E_SCOPE: original graph links")?;
+ let mut functions=BTreeMap::new();let mut lets=Vec::new();for stage in stages{let id=st(stage,"id")?;
+  let (f,callable)=engineering::link_pure_mechanism(&stage["program"],&format!("qualified-graph:{scope}:{id}"))?;
+  for(k,v)in f{if functions.insert(k,v).is_some(){return Err("E_INTEGRITY: original graph callable identity collided".into());}}
+  let arg=argument(&stage["inputShape"],"",id,links,bindings,0)?.ok_or("E_SCOPE: original graph donor stage input unresolved")?;
+  lets.push(json!({"name":format!("graph_{id}"),"value":{"op":"call","name":callable,"args":[arg]}}));
+ }
+ let tail=target.strip_prefix('/').ok_or("E_SCOPE: original graph target output")?;let(stage,path)=tail.split_once('/').unwrap_or((tail,""));let path=if path.is_empty(){String::new()}else{format!("/{path}")};
+ let p=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":{"op":"let","bindings":lets,"body":select(variable(stage),&path)}});engineering::validate_owned_execution(&p)?;Ok(p)
+}
+pub(super) fn donors(name:&str,cap:&Value,mapping:&Value)->R<Vec<Value>>{
+ if !name.starts_with("project:")&&!name.starts_with("transient-study:"){return Ok(vec![]);}let b=&cap["body"];
+ let stages=b["stages"].as_array().ok_or("E_SCOPE: actual graph stages")?;if stages.len()<2||stages.len()>8{return Ok(vec![]);}
+ let links=b["links"].as_array().ok_or("E_SCOPE: actual graph links")?;if links.is_empty(){return Ok(vec![]);}
+ let mut support=stages.iter().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();
+ if b["wholeGraphIndependentAssessmentSource"].is_object(){support.push(b["wholeGraphIndependentAssessmentSource"].clone());}
+ if !support.iter().any(|r|r["supportKind"]=="independent-assessment"){return Ok(vec![]);}
+ let mut seen=BTreeSet::new();support.retain(|r|seen.insert(r.to_string()));
+ let mut current=Vec::new();for role in mapping["inputRoles"].as_array().into_iter().flatten(){ports(&role["shape"],&format!("/{}",esc(st(role,"role")?)),&mut current,0);}
+ let mut required=Vec::new();for stage in stages{if stage_roles(&stage["inputShape"],"",st(stage,"id")?,links,&current,&mut required,0).is_none(){return Ok(vec![]);}}
+ let assignments=role_assignments(&required,&current);if assignments.is_empty(){return Ok(vec![]);}
+ let mut outputs=Vec::new();ports(&b["outputShape"],"",&mut outputs,0);let desired=st(mapping,"fieldRole")?;
+ let mut targets=outputs.into_iter().filter(|p|(p.path.matches('/').count()>=2||p.shape["kind"]!="record")&&native_skill::compatible(&p.shape,&mapping["outputShape"])).collect::<Vec<_>>();
+ if targets.iter().any(|p|canon(&leaf(&p.path))==canon(desired)){targets.retain(|p|canon(&leaf(&p.path))==canon(desired));}
+ if targets.is_empty()||targets.len()>4{return Ok(vec![]);}targets.sort_by(|a,b|a.path.cmp(&b.path));
+ let mut roots=stages.iter().filter_map(|s|s["sourceRoot"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(support.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(b["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.insert(st(b,"creationSource")?.to_owned());
+ let mut pins=support.iter().flat_map(witness_pins).collect::<BTreeSet<_>>();pins.extend(b["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+ let types=current.iter().filter_map(|p|Some((p.path.clone(),grammar_type(&p.shape)?))).collect::<BTreeMap<_,_>>();let mut result=Vec::new();
+ for(score,bindings)in assignments{for target in &targets{let identity=sha(&json!([cap["digest"],bindings,target.path]).to_string());let Ok(program)=build(cap,&target.path,&bindings,&identity)else{continue;};
+  result.push(json!({"sourceRoot":format!("qualified-graph-operator:{identity}"),"sourceLineage":roots,"sourceContentLineage":pins,"retainedSourceEvidence":support,"program":program,"inputTypes":types,
+   "actualFrozenWholeGraphDonor":{"originalCapsuleDigest":cap["digest"],"exactStageProgramDigests":stages.iter().map(|s|&s["programDigest"]).collect::<Vec<_>>(),"originalTypedLinkDigest":sha(&json!(links).to_string()),"currentInputRoleCorrespondence":bindings,"originalTargetOutputPath":target.path,"currentOutputType":mapping["outputType"],"literalRoleScore":score,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false}}));if result.len()>=4{return Ok(result);}
+ }}Ok(result)
+}
+/// Keep only explicitly lifted graph bodies as complete reusable production
+/// candidates; ordinary corpus fragments retain their existing policy.
+pub(super) fn augment(grammar:&Value,corpus:&Value)->R<Value>{let mut out=grammar.clone();let mut complete=Vec::new();let mut seen=BTreeSet::new();
+ for row in corpus.as_array().into_iter().flatten().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()){
+  let target=st(&row["actualFrozenWholeGraphDonor"],"currentOutputType")?;let root=st(row,"sourceRoot")?;let p=&row["program"];let key=sha(&p.to_string());if !seen.insert(key.clone()){continue;}
+  let fields=out["functions"].as_object_mut().ok_or("E_TYPE: actual acquired grammar functions")?;for(k,v)in p["functions"].as_object().into_iter().flatten(){if fields.get(k).is_some_and(|old|old!=v){return Err("E_INTEGRITY: original lifted graph source helper changed".into());}fields.insert(k.clone(),v.clone());}
+  let mut lineage=row["sourceLineage"].as_array().cloned().unwrap_or_default();lineage.push(json!(root));complete.push(json!({"id":format!("whole-graph-{}",&key[..20]),"resultType":target,"template":p["body"],"requires":{},"sourceRoots":lineage}));
+ }
+ if !complete.is_empty(){let productions=out["productions"].as_array_mut().ok_or("E_TYPE: actual acquired grammar productions")?;complete.append(productions);*productions=complete;}Ok(out)
+}

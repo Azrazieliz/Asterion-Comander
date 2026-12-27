@@ -20,9 +20,10 @@ fn reading(s:&Interaction,pack:&control_language_structure::multilingual_pack::P
  let quantifiers=nodes.iter().filter_map(|n|operator(n).map(|op|(n,op))).collect::<Vec<_>>();let [(marker,op)]=quantifiers.as_slice()else{return Ok(vec![]);};
  let Some(qid)=id(marker)else{return Ok(vec![]);};if rel(marker)!="det"||children(nodes,qid).next().is_some(){return Ok(vec![]);}
  let Some(noun)=nodes.iter().find(|n|n["id"]==marker["head"]&&n["partOfSpeech"]=="NOUN")else{return Ok(vec![]);};let Some(nid)=id(noun)else{return Ok(vec![]);};
- let slot=if noun["head"]==rid&&rel(noun)=="nsubj"{0}else if noun["head"]==rid&&rel(noun)=="obj"{1}else{return Ok(vec![]);};
+ let passive=control_language_structure::role_normalization::present_passive(&pack.model,g,&s.text);let slot=if let Some(shape)=&passive{if nid==shape.agent{0}else if nid==shape.patient{1}else{return Ok(vec![]);}}else if noun["head"]==rid&&rel(noun)=="nsubj"{0}else if noun["head"]==rid&&rel(noun)=="obj"{1}else{return Ok(vec![]);};
  // Non-intersective modifiers and embedded relatives must not be erased.
- if children(nodes,nid).any(|n|id(n)!=Some(qid)){return Ok(vec![]);}
+ // The explicit agent marker remains part of the original passive frame.
+ if children(nodes,nid).any(|n|id(n)!=Some(qid)&&passive.as_ref().is_none_or(|shape|id(n)!=Some(shape.case))){return Ok(vec![]);}
  let Some(word)=noun["surface"].as_str()else{return Ok(vec![]);};let classes=lexical_classes(pack,word,bank,cancel)?;if classes.is_empty(){return Ok(vec![]);}
  let mut projected=g.clone();projected["tokens"]=json!(nodes.iter().filter(|n|id(n)!=Some(qid)).collect::<Vec<_>>());
  let ask=s.text.trim_end().ends_with(['?','？']);let copular=root["partOfSpeech"]!="VERB";if copular&&slot!=0{return Ok(vec![]);}
@@ -34,7 +35,7 @@ fn reading(s:&Interaction,pack:&control_language_structure::multilingual_pack::P
   // Negative concord is not assumed to be parity.
   if *op=="no"&&head.negative{continue;}head.arguments[slot]=binder.clone();if *op=="no"{head.negative=true;}
   for (label,evidence) in &classes{let premise=Atom{predicate:"be".into(),arguments:vec![binder.clone(),json!(label)],negative:false};if premise.validate(false).is_err()||head.validate(false).is_err(){continue;}
-   result.push(json!({"quantifier":op,"premises":[premise],"conclusion":head,"quantifierScope":{"boundVariable":binder,"quantifierOperatorNegated":false,"quantifierNegatesConclusion":*op=="no","restrictiveNegationPreserved":true,"originalQuantifierSpan":marker["byteSpan"],"originalQuantifierMorphology":tag(marker),"originalClassSpan":noun["byteSpan"],"sourceRoleSlot":slot},"sourceClassAndRelativeEvidence":evidence,"actualForeignRoleEvidence":source,"sourceStructureRevision":pack.model.revision,"sourceDependencyWitness":g,"completeSourceCoverage":true,"rangeRestricted":true,"converseInferred":false,"existentialWitnessInvented":false,"temporalScope":{"past":past,"evaluationTime":s.time,"timeEstablished":!past||s.time.is_some()}}));
+   result.push(json!({"quantifier":op,"premises":[premise],"conclusion":head,"quantifierScope":{"boundVariable":binder,"quantifierOperatorNegated":false,"quantifierNegatesConclusion":*op=="no","restrictiveNegationPreserved":true,"originalQuantifierSpan":marker["byteSpan"],"originalQuantifierMorphology":tag(marker),"originalClassSpan":noun["byteSpan"],"sourceRoleSlot":slot,"originalVoiceRoleAlternation":passive.as_ref().map(|shape|&shape.evidence)},"sourceClassAndRelativeEvidence":evidence,"actualForeignRoleEvidence":source,"sourceStructureRevision":pack.model.revision,"sourceDependencyWitness":g,"completeSourceCoverage":true,"rangeRestricted":true,"converseInferred":false,"existentialWitnessInvented":false,"temporalScope":{"past":past,"evaluationTime":s.time,"timeEstablished":!past||s.time.is_some()}}));
   }
  }Ok(result)
 }
