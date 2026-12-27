@@ -681,7 +681,7 @@ fn structurally_admitted(p:&Value)->bool{
  let roles=if p["meaning"]["openEventFrame"]["retrieveAttributedEvent"]==true{
   exact_span(&spans["predicateSpan"])&&p["meaning"]["openEventFrame"]["roles"].as_array().is_some_and(|rows|rows.len()>=2&&rows.iter().all(|r|exact_span(&r["sourceSpan"])))
  }else{["subjectSpan","predicateSpan","objectSpan"].iter().all(|k|exact_span(&spans[*k]))};
- p["sourceTokensCovered"].as_array().is_some_and(|v|!v.is_empty())&&p["lexicalEvidence"]["sourceAttestedVerb"]==true&&roles
+ p["sourceTokensCovered"].as_array().is_some_and(|v|!v.is_empty())&&(p["lexicalEvidence"]["sourceAttestedVerb"]==true||p["lexicalEvidence"]["actualSourceAttestedCopularClass"]==true&&p["meaning"]["originalForeignClassEvidence"]["completeSourceCoverage"]==true&&p["lexicalEvidence"]["actualOriginalClassSemanticEvidence"]==p["meaning"]["originalForeignClassEvidence"])&&roles
 }
 /// Recover original whole-word lexical clauses independently of a
 /// failed dependency lattice. The corpus-derived finite grammar supplies

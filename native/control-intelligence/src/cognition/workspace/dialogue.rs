@@ -1477,8 +1477,10 @@ pub(super) fn scenario_language_candidates(s:&Interaction,grant:&Value)->Result<
 
 pub(super) fn scenario_latest_source(s:&Interaction)->Option<String>{conversation_graph::entries(s).first().and_then(|r|r["originalSource"].as_str()).map(str::to_owned)}
 
-pub(super) fn joint_foreign_source_rows(s:&Interaction,p:&control_language_structure::multilingual_pack::Pack,g:&Value,i:usize,ask:bool)->Vec<Value>{foreign_roles::factorized_source_rows(s,p,g,i,ask)}
-pub(super) fn joint_foreign_lexical_witness(language:&str,lemma:&str,explicit:bool,evidence:&Value,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{automatic_language::lexical_witness(&automatic_language::Selection{languages:vec![language.into()],explicit,evidence:evidence.clone()},language,lemma,"VERB",grant,c)}
+pub(super) fn joint_foreign_source_rows(s:&Interaction,p:&control_language_structure::multilingual_pack::Pack,g:&Value,i:usize,ask:bool,c:&AtomicBool)->Vec<Value>{foreign_roles::factorized_source_rows(s,p,g,i,ask,c)}
+pub(super) fn joint_description_candidates(descriptor:&Value,rows:&[(Atom,Value)],memory:u64,c:&AtomicBool)->Result<BTreeMap<String,Value>,String>{multilingual_references::evaluate_description(descriptor,rows,memory,Some(c))}
+pub(super) fn joint_description_witnesses(binding:&Value)->Vec<Value>{multilingual_references::description_witnesses(binding)}
+pub(super) fn joint_foreign_lexical_witness(language:&str,lemma:&str,part:&str,explicit:bool,evidence:&Value,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{automatic_language::lexical_witness(&automatic_language::Selection{languages:vec![language.into()],explicit,evidence:evidence.clone()},language,lemma,part,grant,c)}
 pub(super) fn joint_foreign_reference_live(s:&Interaction,row:&Value)->bool{if row["participantDeixis"]==true{return row["sourceMorphology"]["sourceObservations"].as_u64().is_some_and(|n|n>0)&&row["sourceMorphology"]["sourceInventoryRevision"].is_string()&&row["actualSourceOccurrenceIdentity"].is_string();}referent_context::receipt_live(s,row.get("evidence").unwrap_or(row))}
 pub(super) fn joint_correction_targets(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{cross_context_correction::factorized_targets(s,a,grant,c)}
 pub(super) fn joint_correction_automatic(row:&Value)->bool{cross_context_correction::factorized_target_automatic(row)}

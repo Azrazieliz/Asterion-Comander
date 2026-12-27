@@ -5,6 +5,8 @@
 use super::*;
 use super::super::vision_table::{self,Cell};
 use std::collections::{VecDeque,BTreeMap,BTreeSet};
+#[path="source_direct_pixel_projection.rs"]
+mod source_direct_pixel_projection;
 #[path="source_graph_adaptive_admission.rs"]
 mod source_graph_adaptive_admission;
 #[path="source_visual_label_association.rs"]
@@ -77,6 +79,7 @@ pub(super) fn unified_artifact_scene_with_intent(s:&Interaction,objective:&str,p
 }
 pub(super) fn unified_artifact_statements(v:&Value)->Vec<String>{source_unified_scene::statements(v)}
 pub(super) fn unified_auditory_statements(v:&Value)->Vec<String>{source_unified_scene::auditory_statements(v)}
+pub(super) fn align_direct_pixel_reference(attributes:&[Value],phrase:&str,work:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{source_direct_pixel_projection::align_reference(attributes,phrase,work,c)}
 pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_unified_scene::owner_role_correction(s,grant,c)}
 pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::owner_role_correction_roots(s)}
 pub(super) fn owner_role_concept_anchors(s:&Interaction)->Vec<Value>{source_unified_scene::owner_role_concept_anchors(s)}
@@ -184,7 +187,7 @@ fn build_facts<'a>(rows:impl IntoIterator<Item=(&'a str,&'a [Fact])>,time:Option
  for(root,raw)in rows{let facts=raw.iter().filter(|f|!f.atom.negative&&f.valid.contains(time)&&f.sources.len()==1&&f.sources[0]==root&&matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)).collect::<Vec<_>>();
   if (facts.len()as u64).saturating_mul(2048)>memory||g.fact_count.saturating_add(facts.len())as u64>work/2{return Ok(None);}g.source_roots.insert(root.to_owned());
   let mut temporal_intervals=Vec::<(String,u64,u64,String)>::new();
-  for f in &facts{stop(c)?;let p=f.atom.predicate.as_str();if !meaningful(p){continue;}g.fact_count+=1;let args=&f.atom.arguments;let ids=args.iter().filter_map(|v|exact_region(v,root)).collect::<Vec<_>>();for id in &ids{g.node(root,id,&f.id);}
+  for f in &facts{stop(c)?;let p=f.atom.predicate.as_str();if !meaningful(p){continue;}g.fact_count+=1;let args=&f.atom.arguments;if matches!(p,"image_original_pixel_oriented_glyph_regions"|"image_original_pixel_labelled_diagram")&&f.epistemic==Epistemic::Hypothesis{if let Some(body)=args.get(1){source_direct_pixel_projection::append_graph(&mut g,root,&f.id,body);}continue;}let ids=args.iter().filter_map(|v|exact_region(v,root)).collect::<Vec<_>>();for id in &ids{g.node(root,id,&f.id);}
    let kind=if f.epistemic==Epistemic::Hypothesis{"image-derived-hypothesis"}else{"observed-candidate-receipt"};
    if ids.len()>=2{for b in ids.iter().skip(1){g.link(&ids[0],b,p,vec![f.id.clone()],kind);}}
    if let Some(id)=ids.first(){

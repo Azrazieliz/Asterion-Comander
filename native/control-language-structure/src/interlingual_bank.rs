@@ -54,8 +54,8 @@ impl Bank{
  /// adjective sense inventories on both sides. A shared candidate alone
  /// is only a lexical proposal, never a property equivalence rule.
  pub fn exact_property_identity(&mut self,source_language:&str,source_word:&str,target_language:&str,target_word:&str,cancel:&AtomicBool)->Result<Value>{
-  let source=self.english_senses(source_language,source_word,Some("ADJ"),cancel)?;let target=self.english_senses(target_language,target_word,Some("ADJ"),cancel)?;
-  let source_unmapped=self.unmapped_source_senses(source_language,source_word,Some("ADJ"),cancel)?;let target_unmapped=self.unmapped_source_senses(target_language,target_word,Some("ADJ"),cancel)?;
+  let (source,source_unmapped)=if source_language=="en"{let (a,b)=self.english_inventory(source_word,Some("ADJ"),"",cancel)?;(a,Some(b))}else{(self.english_senses(source_language,source_word,Some("ADJ"),cancel)?,self.unmapped_source_senses(source_language,source_word,Some("ADJ"),cancel)?)};
+  let (target,target_unmapped)=if target_language=="en"{let (a,b)=self.english_inventory(target_word,Some("ADJ"),"",cancel)?;(a,Some(b))}else{(self.english_senses(target_language,target_word,Some("ADJ"),cancel)?,self.unmapped_source_senses(target_language,target_word,Some("ADJ"),cancel)?)};
   let a=source.iter().filter_map(|r|r["englishSourceSynset"].as_str()).collect::<BTreeSet<_>>();let b=target.iter().filter_map(|r|r["englishSourceSynset"].as_str()).collect::<BTreeSet<_>>();
   let exact=a.len()==1&&a==b;let source_complete=source_unmapped.as_ref().is_some_and(Vec::is_empty)&&!a.is_empty();let target_complete=target_unmapped.as_ref().is_some_and(Vec::is_empty)&&!b.is_empty();
   let common=target.iter().filter(|r|r["englishSourceSynset"].as_str().is_some_and(|id|a.contains(id))).collect::<Vec<_>>();

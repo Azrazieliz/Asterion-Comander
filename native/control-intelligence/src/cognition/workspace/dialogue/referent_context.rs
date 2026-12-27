@@ -65,5 +65,21 @@ pub(super) fn resolve(s:&Interaction,p:&Profile)->Result<Value,Value>{let key=oc
 /// or clarified interpretation can replace a fact. No older receipt itself
 /// confers authority; a selected participant must still have its actual
 /// live source identity or the same retained project reference.
-pub(super) fn receipt_live(s:&Interaction,row:&Value)->bool{let Some(entity)=row["entity"].as_str()else{return false;};if row["referenceOnly"]==true{return intent_context::active_reference_candidates(s).get(entity).is_some_and(|r|r["intentIdentity"]==row["intentIdentity"]&&r["sourceRoots"]==row["sourceRoots"]);}row["mentionWitnesses"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().any(|w|{let Ok(a)=decode::<Atom>(&w["atom"],"retained exact referent proof")else{return false;};entity_mentions(&a).iter().any(|(_,v)|*v==entity)&&!exact_witnesses(s,&a,&json!([w])).is_empty()}))}
-pub(super) fn correction_references_live(s:&Interaction,meaning:&Value)->bool{for row in meaning["sourcePragmaticRoleReferences"].as_array().into_iter().flatten(){if row["actualOccurrenceIdentity"].is_string()&&!receipt_live(s,row){return false;}}for row in meaning["multilingualDiscourseReferences"].as_array().into_iter().flatten(){if row["participantDeixis"]==true{continue;}if row["actualSourceOccurrenceIdentity"].is_string()&&!receipt_live(s,&row["evidence"]){return false;}}true}
+fn description_receipt_live(s:&Interaction,entity:&str,row:&Value)->bool{
+ let binding=&row["actualSourceDescriptionBinding"];if !binding.is_object(){return false;}
+ let witness_live=|r:&Value|{let w=&r["witness"];let Ok(atom)=decode::<Atom>(&w["atom"],"source description original membership proof")else{return false;};atom.predicate=="be"&&atom.arguments[0].as_str()==Some(entity)&&!atom.negative&&!exact_witnesses(s,&atom,&json!([w])).is_empty()};
+ let lexical_revision=control_language_structure::interlingual_bank::status().ok().and_then(|v|v["revision"].as_str().map(str::to_owned));
+ let mapping_live=|r:&Value|{let m=&r["mapping"];if m["actualExactSameSourceLabel"]==true{return true;}m["actualOriginalCompetingConceptMappings"].as_array().is_some_and(|v|v.iter().any(|r|r["actualOriginalLexicalConceptEvidence"]["interlingualSourcePackRevision"].as_str()==lexical_revision.as_deref()&&lexical_revision.is_some()))};
+ let mut possible=false;for reading in binding["actualCompetingSourceDescriptionBindings"].as_array().into_iter().flatten(){
+  let mut complete=reading["actualAllRestrictionsSupported"]==true;let mut class=false;
+  for condition in reading["actualDescriptionConditions"].as_array().into_iter().flatten(){
+   let support=condition["actualQualifiedMembershipWitnesses"].as_array().into_iter().flatten().any(|v|witness_live(v)&&mapping_live(v));
+   let tentative=condition["actualPossibleMappingWitnesses"].as_array().into_iter().flatten().any(|v|witness_live(v)&&mapping_live(v));
+   if condition["actualOriginalRestriction"]["kind"]=="class"&&(support||tentative){class=true;}complete&=support&&condition["state"]=="supported";
+  }
+  if complete&&class{return true;}possible|=class;
+ }
+ row["actualAutomaticReferenceQualified"]!=true&&possible
+}
+pub(super) fn receipt_live(s:&Interaction,row:&Value)->bool{let Some(entity)=row["entity"].as_str()else{return false;};if row["referenceOnly"]==true{return intent_context::active_reference_candidates(s).get(entity).is_some_and(|r|r["intentIdentity"]==row["intentIdentity"]&&r["sourceRoots"]==row["sourceRoots"]);}if row["actualSourceDescriptionBinding"].is_object(){return description_receipt_live(s,entity,row);}row["mentionWitnesses"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().any(|w|{let Ok(a)=decode::<Atom>(&w["atom"],"retained exact referent proof")else{return false;};entity_mentions(&a).iter().any(|(_,v)|*v==entity)&&!exact_witnesses(s,&a,&json!([w])).is_empty()}))}
+pub(super) fn correction_references_live(s:&Interaction,meaning:&Value)->bool{for row in meaning["sourcePragmaticRoleReferences"].as_array().into_iter().flatten(){if row["actualOccurrenceIdentity"].is_string()&&!receipt_live(s,row){return false;}}for row in meaning["multilingualDiscourseReferences"].as_array().into_iter().flatten(){if row["participantDeixis"]==true{continue;}if row["actualSourceOccurrenceIdentity"].is_string()&&(!receipt_live(s,&row["evidence"])||row["evidence"]["actualSourceDescriptionBinding"].is_object()&&row["evidence"]["actualAutomaticReferenceQualified"]!=true&&row["evidence"]["actualOwnerConfirmedDescriptionReference"]!=true){return false;}}true}

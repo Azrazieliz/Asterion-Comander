@@ -26,10 +26,13 @@ impl Source{
   if is_text{
    let rows=body["actualOriginalTextRegions"].as_array().ok_or_else(invalid)?;
    if body["schema"]!="asterion.control.original-pixel-oriented-text-region-context/1"||body["actualAbsenceOfSourceTextNotEstablished"]!=true||body["actualSourceLabelsOrTextLayerSupplied"]!=false||body["actualLineGeometryNotDocumentMeaningEstablished"]!=true||body["actualInspectedOriginalTextRegionCount"]!=rows.len(){return Err(invalid());}
+   for a in body["actualNativeSourceGlyphRegionAttempts"].as_array().into_iter().flatten(){if !bounds(&a["actualOriginalTextRegionBounds"],w,h)||!pin(&a["actualOriginalCropInkSha256"]){return Err(invalid());}}
    for r in rows{if r["readableTextIdentityEstablished"]!=false||!bounds(&r["actualOriginalTextRegionBounds"],w,h)||!pin(&r["actualOriginalResolutionCropInkSha256"])||!glyph(&r["conditionalGlyphSequenceEvidence"]){return Err(invalid());}}
   }else{
    let geometry=&body["actualSourceRasterGeometry"];let nodes=geometry["sourceFramedNodeCandidates"].as_array().ok_or_else(invalid)?;let edges=geometry["sourceConnectionHypotheses"].as_array().ok_or_else(invalid)?;
-   if body["schema"]!="asterion.control.original-pixel-labelled-diagram/1"||body["state"]!="conditional-original-framed-labelled-source-topology"||body["actualOriginalTextLayerSupplied"]!=false||body["actualDiagramMeaningOrCausalDependencyEstablished"]!=false||geometry["originalExtent"]!=json!([w,h])||geometry["ocrOrSemanticDiagramTruthEstablished"]!=false||nodes.len()<2||edges.is_empty(){return Err(invalid());}
+   if body["schema"]!="asterion.control.original-pixel-labelled-diagram/1"||!matches!(body["state"].as_str(),Some("conditional-original-framed-labelled-source-topology"|"insufficient-original-framed-source-connectivity"))||body["actualOriginalTextLayerSupplied"]!=false||body["actualDiagramMeaningOrCausalDependencyEstablished"]!=false||geometry["originalExtent"]!=json!([w,h])||geometry["ocrOrSemanticDiagramTruthEstablished"]!=false||nodes.is_empty(){return Err(invalid());}
+   if body["state"]=="conditional-original-framed-labelled-source-topology"&&(nodes.len()<2||edges.is_empty()){return Err(invalid());}
+   if body["state"]=="insufficient-original-framed-source-connectivity"&&(body["actualSourceNodeCandidates"]!=nodes.len()||body["actualConditionalSourceConnectionCount"]!=edges.len()||nodes.len()>=2&&!edges.is_empty()){return Err(invalid());}
    for (i,n) in nodes.iter().enumerate(){if n["nodeId"]!=i||!bounds(&n["originalPixelBounds"],w,h)||n["diagramBoxOrTableCellUnverified"]!=true{return Err(invalid());}
     for l in n["conditionalSourceNodeLabelEvidence"].as_array().into_iter().flatten(){if l["sourceLabelIdentityEstablished"]!=false||!bounds(&l["actualOriginalLabelPixelBounds"],w,h)||!pin(&l["actualLabelCropInkSha256"])||!glyph(&l["conditionalGlyphSequenceEvidence"]){return Err(invalid());}}
    }

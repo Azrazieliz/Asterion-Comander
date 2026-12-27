@@ -79,7 +79,7 @@ final class ControlSourceVisualObjectiveEvidence {
             case "asterion.control.original-pixel-oriented-text-region-context/1":
                 expectedPrefix="reviewed-source-oriented-glyph:";confirmed=actual.containsValue(b.optString("originalRasterSha256"))&&Boolean.TRUE.equals(b.opt("actualAbsenceOfSourceTextNotEstablished"))&&Boolean.FALSE.equals(b.opt("actualSourceLabelsOrTextLayerSupplied"))&&Boolean.TRUE.equals(b.opt("actualLineGeometryNotDocumentMeaningEstablished"))&&Boolean.FALSE.equals(b.opt("externalModelUsed"));break;
             case "asterion.control.original-pixel-labelled-diagram/1":
-                expectedPrefix="reviewed-source-labelled-diagram:";confirmed=actual.containsValue(b.optString("originalRasterSha256"))&&"conditional-original-framed-labelled-source-topology".equals(b.optString("state"))&&Boolean.FALSE.equals(b.opt("actualOriginalTextLayerSupplied"))&&Boolean.FALSE.equals(b.opt("actualDiagramMeaningOrCausalDependencyEstablished"))&&Boolean.FALSE.equals(b.opt("externalModelUsed"));break;
+                expectedPrefix="reviewed-source-labelled-diagram:";confirmed=actual.containsValue(b.optString("originalRasterSha256"))&&("conditional-original-framed-labelled-source-topology".equals(b.optString("state"))||"insufficient-original-framed-source-connectivity".equals(b.optString("state")))&&Boolean.FALSE.equals(b.opt("actualOriginalTextLayerSupplied"))&&Boolean.FALSE.equals(b.opt("actualDiagramMeaningOrCausalDependencyEstablished"))&&Boolean.FALSE.equals(b.opt("externalModelUsed"));break;
             case "asterion.control.owned-automatic-consistent-scene-graph/1":
             case "asterion.control.automatic-original-scene-hypotheses/1":
             case "asterion.control.native-objective-visual-relevance/1":

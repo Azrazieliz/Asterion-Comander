@@ -2,6 +2,9 @@
 //! pronoun is not a new literal entity. A third-person reading needs a live,
 //! independently grounded antecedent; unresolved alternatives are preserved.
 use super::*;
+mod description;
+pub(super) fn evaluate_description(descriptor:&Value,rows:&[(Atom,Value)],memory:u64,c:Option<&AtomicBool>)->Result<BTreeMap<String,Value>,String>{description::evaluate(descriptor,rows,memory,c)}
+pub(super) fn description_witnesses(binding:&Value)->Vec<Value>{description::all_witnesses(binding)}
 fn feature<'a>(tag:&'a str,key:&str)->Option<&'a str>{tag.split('|').find_map(|v|v.split_once('=').filter(|(k,_)|*k==key).map(|(_,v)|v))}
 fn profiles(node:&Value,inventory:&Value)->Vec<(String,String,Value)>{if node["partOfSpeech"]!="PRON"{return vec![];}let Some(raw)=node["surface"].as_str().map(str::to_lowercase)else{return vec![];};let tag=node["tag"].as_str().unwrap_or("");let Some(source)=inventory["pronounProfiles"].get(&raw).and_then(Value::as_object)else{return vec![];};source.iter().filter_map(|(k,v)|{let(p,n)=k.split_once(':')?;let count=v.as_u64()?;if count==0||!matches!(p,"1"|"2"|"3")||!matches!(n,"Sing"|"Plur"){return None;}if feature(tag,"Person").is_some_and(|x|x!=p)||feature(tag,"Number").is_some_and(|x|x!=n){return None;}Some((p.to_owned(),n.to_owned(),json!({"originalForm":raw,"originalSpan":node["byteSpan"],"morphologicalProfile":tag,"person":p,"number":n,"sourceObservations":count,"sourceInventoryRevision":inventory["revision"],"sourceFitSha256":inventory["fitSha256"]})))}).collect()}
 /// Exact original source morphology is independent of the predictive
@@ -53,28 +56,43 @@ pub(super) fn resolve_in_source_scoped(s:&Interaction,node:&Value,inventory:&Val
 /// and exact native class membership both hold. Source-specific lexical
 /// concepts are mapped by the existing proof-producing taxonomy, never by
 /// a guessed cross-language string match. All eligible identities survive.
-pub(super) fn resolve_nominal(s:&Interaction,nodes:&[Value],head:&Value,inventory:&Value,slot:usize,text:&str,raw:&str,local_span:&Value,ids:&BTreeSet<u64>)->Option<Result<(Value,Value),Value>>{
+pub(super) fn resolve_nominal(s:&Interaction,nodes:&[Value],head:&Value,inventory:&Value,slot:usize,text:&str,raw:&str,local_span:&Value,ids:&BTreeSet<u64>,cancel:Option<&AtomicBool>,preserve:bool)->Option<Result<(Value,Value),Value>>{
  if head["partOfSpeech"]!="NOUN"||!registered_utterance(&s.source){return None;}let hid=head["id"].as_u64()?;
  let markers=nodes.iter().filter(|n|n["head"].as_u64()==Some(hid)&&n["relation"]=="det"&&n["partOfSpeech"]=="DET").filter_map(|n|{let source=original_token_morphology(s,n,inventory);let definite=source.as_ref().filter(|r|r["actualExactSourceDependencyRelation"]==true).is_some_and(|r|{let rows=r["actualOriginalRoleCompatibleProfiles"].as_array();rows.is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|p|p["features"]["Definite"]=="Def"||p["features"]["PronType"]=="Dem"))})||feature(n["tag"].as_str().unwrap_or(""),"Definite")==Some("Def")||feature(n["tag"].as_str().unwrap_or(""),"PronType")==Some("Dem");definite.then_some((n,source))}).collect::<Vec<_>>();let [(marker,marker_morphology)]=markers.as_slice()else{return None;};
- // More elaborate source descriptions retain all original modifiers for
- // their own semantic parser. Never discard an adjective or quantity to
- // resolve a definite nominal by bare class alone.
- if ids.len()!=2||!ids.contains(&marker["id"].as_u64()?){return None;}
+ if !ids.contains(&marker["id"].as_u64()?){return None;}
  let shift=if text==s.text{0}else{let hits=s.text.match_indices(text).map(|(i,_)|i as u64).take(2).collect::<Vec<_>>();let [i]=hits.as_slice()else{return None;};*i};
  let (a,b)=local_span[0].as_u64()?.checked_add(shift).zip(local_span[1].as_u64()?.checked_add(shift))?;if s.text.get(a as usize..b as usize)!=Some(raw){return None;}
  let language=inventory["language"].as_str()?;if !control_language_structure::multilingual_pack::loaded(language){return None;}
  let pack=control_language_structure::multilingual_pack::get(language,s.meaning_memory_grant).ok()??;if pack.surface["revision"]!=inventory["revision"]{return None;}
- let lexical=head["surface"].as_str()?.to_lowercase();let model=pack.model.semantic.as_ref()?;let mut lemmas=model.lemmas(&lexical);if lemmas.is_empty(){return None;}let class_labels=lemmas.drain(..).map(|lemma|format!("{language}:class:{lemma}")).collect::<BTreeSet<_>>();
- let noun_morphology=original_token_morphology(s,head,inventory);let number=noun_morphology.as_ref().and_then(|r|control_language_structure::source_morphosyntax::unique_feature(r,"Number")).or_else(||feature(head["tag"].as_str().unwrap_or(""),"Number").map(str::to_owned));let gender=noun_morphology.as_ref().and_then(|r|control_language_structure::source_morphosyntax::unique_feature(r,"Gender")).or_else(||feature(head["tag"].as_str().unwrap_or(""),"Gender").map(str::to_owned));let profile=referent_context::Profile{language:language.into(),form:raw.to_lowercase(),numbers:number.filter(|n|matches!(n.as_str(),"Sing"|"Plur")).map(|n|BTreeSet::from([n])).unwrap_or_default(),gender,slot,span:json!([a,b]),source_morphology:json!({"actualOriginalNominalHead":head,"actualOriginalDefiniteMarker":marker,"actualOriginalDeterminerSourceMorphology":marker_morphology,"actualOriginalNominalSourceMorphology":noun_morphology,"actualNativeSourceClassCandidates":class_labels,"actualOriginalLemmaForms":model.forms.get(&lexical),"nativeModelRevision":pack.model.revision,"sourceFitSha256":inventory["fitSha256"]})};
+ let descriptor=description::acquire(s,pack,nodes,head,marker,ids,text,&json!([a,b]),cancel)?;
+ let noun_morphology=original_token_morphology(s,head,inventory);let number=noun_morphology.as_ref().and_then(|r|control_language_structure::source_morphosyntax::unique_feature(r,"Number")).or_else(||feature(head["tag"].as_str().unwrap_or(""),"Number").map(str::to_owned));let gender=noun_morphology.as_ref().and_then(|r|control_language_structure::source_morphosyntax::unique_feature(r,"Gender")).or_else(||feature(head["tag"].as_str().unwrap_or(""),"Gender").map(str::to_owned));
+ let profile=referent_context::Profile{language:language.into(),form:raw.to_lowercase(),numbers:number.filter(|n|matches!(n.as_str(),"Sing"|"Plur")).map(|n|BTreeSet::from([n])).unwrap_or_default(),gender,slot,span:json!([a,b]),source_morphology:json!({"actualOriginalNominalHead":head,"actualOriginalDefiniteMarker":marker,"actualOriginalDeterminerSourceMorphology":marker_morphology,"actualOriginalNominalSourceMorphology":noun_morphology,"actualSourceNominalDescription":descriptor,"nativeModelRevision":pack.model.revision,"sourceFitSha256":inventory["fitSha256"]})};
  let key=referent_context::occurrence_key(s,&profile)?;let mut candidates=BTreeMap::<String,Value>::new();let roles=role_discourse::live_roles(s);
- for b in s.knowledge.live_relation_beliefs("be",2,s.time){if b.epistemic.conditional()||b.atom.negative||!b.atom.arguments.get(1).and_then(Value::as_str).is_some_and(|label|class_labels.contains(label))||s.knowledge.live_relation_beliefs("be",2,s.time).any(|p|p.atom==b.atom.opposite()){continue;}let Some(entity)=b.atom.arguments.first().and_then(Value::as_str).filter(|v|!matches!(*v,"i"|"me"|"you"|"we"|"us"|"he"|"she"|"it"|"they"))else{continue;};
-  let Some(agreement)=referent_context::agreement(s,&profile,entity,&roles)else{continue;};let witness=json!({"id":b.id,"atom":b.atom,"sources":b.sources});let source=b.sources.iter().find(|r|registered_utterance(r)).cloned();
-  let row=candidates.entry(entity.into()).or_insert_with(||json!({"entity":entity,"sourceMorphology":profile.source_morphology,"slot":slot,"actualSourceOccurrenceIdentity":key,"originalMentionSpan":[a,b],"actualRequestedSourceNumbers":profile.numbers,"actualRequestedSourceGender":profile.gender,"actualNativeClassDescriptionReference":true,"evidence":{"entity":entity,"utteranceSource":source,"sourceRoots":[],"mentionWitnesses":[],"classWitnesses":[],"actualSourceAgreement":agreement,"actualNoAnswerBasedIdentitySelection":true}}));
-  let e=&mut row["evidence"];for r in &b.sources{let v=json!(r);let roots=e["sourceRoots"].as_array_mut()?;if !roots.contains(&v){roots.push(v);}}
-  for field in ["mentionWitnesses","classWitnesses"]{let list=e[field].as_array_mut()?;if !list.contains(&witness){list.push(witness.clone());}}
+ let proofs=s.knowledge.live_relation_beliefs("be",2,s.time).filter(|b|!b.epistemic.conditional()).map(|b|(b.atom.clone(),json!({"id":b.id,"atom":b.atom,"sources":b.sources}))).collect::<Vec<_>>();
+ let mut resource_gap=None;
+ let bindings=match description::evaluate(&descriptor,&proofs,s.meaning_memory_grant,cancel){Ok(v)=>v,Err(e)=>{resource_gap=Some(e);BTreeMap::new()}};
+ for (entity,binding) in bindings{
+  let Some(agreement)=referent_context::agreement(s,&profile,&entity,&roles)else{continue;};let witnesses=description::all_witnesses(&binding);
+  if witnesses.is_empty(){continue;}
+  let roots=witnesses.iter().flat_map(|w|w["sources"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
+  let source=roots.iter().find(|r|registered_utterance(r)).cloned();
+  let qualified=binding["actualCompleteDescriptionSupported"]==true;
+  candidates.insert(entity.clone(),json!({"entity":entity,"sourceMorphology":profile.source_morphology,"slot":slot,"actualSourceOccurrenceIdentity":key,"originalMentionSpan":[a,b],"actualRequestedSourceNumbers":profile.numbers,"actualRequestedSourceGender":profile.gender,"actualNativeClassDescriptionReference":true,"actualSourceNominalDescription":descriptor,"actualAutomaticReferenceQualified":qualified,"evidence":{"entity":entity,"utteranceSource":source,"sourceRoots":roots,"mentionWitnesses":witnesses,"classWitnesses":witnesses,"actualSourceAgreement":agreement,"actualNoAnswerBasedIdentitySelection":true,"actualSourceDescriptionBinding":binding,"actualSourceNominalDescription":descriptor,"actualAutomaticReferenceQualified":qualified}}));
  }
- if candidates.is_empty(){return None;}let selected=s.discourse["namedReferences"][&key]["value"].as_str().filter(|v|candidates.contains_key(*v)).map(str::to_owned);
- if let Some(chosen)=selected.or_else(||if candidates.len()==1{candidates.keys().next().cloned()}else{None}){return Some(Ok((json!(chosen),candidates.remove(&chosen)?)));}
- Some(Err(json!({"kind":"foreign-reference-ambiguity","mention":key,"originalMentionSpan":[a,b],"originalMention":raw,"slot":slot,"options":candidates.keys().collect::<Vec<_>>(),"sourceWitnesses":candidates,"sourceMorphology":profile.source_morphology,"actualRequestedSourceNumbers":profile.numbers,"actualRequestedSourceGender":profile.gender,"actualNativeClassDescriptionReference":true,"actualAllEligibleClassMembersPreserved":true})))
+ // A still-unresolved definite description can refer to an earlier
+ // independently parsed clause of this same utterance. Preserve its
+ // source scope and restrictions for the joint interpreter rather than
+ // converting the descriptive phrase into an invented literal identifier.
+ if candidates.is_empty()&&resource_gap.is_none()&&ids.len()==2{
+  let earliest=nodes.iter().filter_map(|n|n["byteSpan"][0].as_u64()).min().unwrap_or(0);
+  // No independently selected prior class clause exists at this site.
+  // The unambiguous original nominal role can remain a literal source
+  // label, preserving the existing ordinary first-use conversation path.
+  if !preserve||earliest==0&&proofs.is_empty(){return None;}
+ }
+ let selected=s.discourse["namedReferences"][&key]["value"].as_str().filter(|v|candidates.contains_key(*v)).map(str::to_owned);
+ let automatic=if resource_gap.is_none()&&candidates.len()==1{candidates.iter().next().filter(|(_,r)|r["actualAutomaticReferenceQualified"]==true).map(|(name,_)|name.clone())}else{None};
+ if let Some(chosen)=selected.clone().or(automatic){let mut row=candidates.remove(&chosen)?;if selected.is_some(){row["evidence"]["actualOwnerConfirmedDescriptionReference"]=json!(true);}return Some(Ok((json!(chosen),row)));}
+ Some(Err(json!({"kind":"foreign-reference-ambiguity","mention":key,"originalMentionSpan":[a,b],"originalMention":raw,"slot":slot,"options":candidates.keys().collect::<Vec<_>>(),"sourceWitnesses":candidates,"sourceMorphology":profile.source_morphology,"actualRequestedSourceNumbers":profile.numbers,"actualRequestedSourceGender":profile.gender,"actualNativeClassDescriptionReference":true,"actualSourceNominalDescription":descriptor,"actualAllEligibleClassMembersPreserved":resource_gap.is_none(),"actualDescriptionResourceGap":resource_gap,"actualAutomaticReferenceRequiresCompleteDescriptionProof":true})))
 }
 pub(super) fn roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for r in v["multilingualDiscourseReferences"].as_array().into_iter().flatten(){if let Some(root)=r["evidence"]["utteranceSource"].as_str(){out.insert(root.to_owned());}out.extend(r["evidence"]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));for w in r["evidence"]["mentionWitnesses"].as_array().into_iter().flatten(){out.extend(w["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}out}

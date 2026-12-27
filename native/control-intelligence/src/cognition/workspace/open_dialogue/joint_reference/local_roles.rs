@@ -10,8 +10,33 @@ fn source_agreement(gap:&Value,part:&Value,same_language:bool)->bool{
  if let Some(g)=feature(tag,"Gender"){if gender.is_some_and(|v|v!=g){return false;}}
  true
 }
-pub(super) fn candidates(body:&Value,selected:&[Value],clause:usize,gap:&Value,bindings:&Bindings)->Result<BTreeMap<String,Value>,String>{
+pub(super) fn candidates(body:&Value,selected:&[Value],clause:usize,gap:&Value,bindings:&Bindings,grant:&Value,c:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
  let Some(raw)=body["text"].as_str()else{return Ok(BTreeMap::new());};let Some([mention,_])=span(&gap["actualOriginalReferenceSpan"])else{return Ok(BTreeMap::new());};let language=selected.get(clause).and_then(|r|r["actualOriginalClauseLanguage"].as_str()).or_else(||body["originalLanguage"].as_str()).unwrap_or("en");
+ let descriptor=&gap["actualSourceNominalDescription"];
+ if descriptor.is_object(){
+  // Exact earlier independently admitted assertive class/property facts
+  // constitute a source-local description domain. An earlier question,
+  // conditional proposition or unrelated named mention supplies no class.
+  let mut rows=Vec::<(Atom,Value)>::new();let mut participants=BTreeMap::<String,Value>::new();
+  for(i,row)in selected.iter().take(clause).enumerate(){
+   if row["meaning"]["act"]!="assert"||row["meaning"]["hypothetical"]==true||row["meaning"]["conditional"]==true{continue;}
+   for part in row["meaning"]["sourceRoleParticipants"].as_array().into_iter().flatten(){
+    let Some([a,b])=span(&part["originalSourceSpan"])else{continue;};if a>=b||b>mention||raw.get(a as usize..b as usize).is_none()||!source_agreement(gap,part,row["actualOriginalClauseLanguage"].as_str()==Some(language)){continue;}
+    let entity=part["entity"]["var"].as_str().and_then(|v|bindings.get(v)).unwrap_or(&part["entity"]);let Some(name)=entity.as_str()else{continue;};
+    participants.entry(name.to_owned()).or_insert(json!({"part":part,"span":[a,b],"clause":i,"factorDigest":digest("control.source-local-role-factor",row)?}));
+   }
+   for a in row["meaning"]["atoms"].as_array().into_iter().flatten(){
+    let atom=crate::cognition::semantic::substitute_atom(&decode::<Atom>(a,"original local nominal description proposition")?,bindings)?;
+    if atom.predicate!="be"||atom.arguments.len()!=2||!atom.arguments[0].is_string(){continue;}
+    rows.push((atom,json!({"actualOriginalSource":body["source"],"actualOriginalClauseIndex":i,"actualSourceClauseFactorDigest":digest("control.source-local-role-factor",row)?,"actualOriginalSourceAssertiveProposition":a,"sourceRoots":[body["source"]]})));
+   }
+  }
+  let memory=grant["memoryBytes"].as_u64().unwrap_or(0);
+  let candidates=dialogue::joint_description_candidates(descriptor,&rows,memory,c)?;
+  let mut out=BTreeMap::new();for(name,binding)in candidates{let Some(p)=participants.get(&name)else{continue;};
+   let witnesses=dialogue::joint_description_witnesses(&binding);out.insert(name.clone(),json!({"entity":name,"label":name,"actualSourceLocalOccurrence":true,"actualOriginalSource":body["source"],"actualOriginalTextSha256":body["textSha256"],"actualAntecedentClauseIndex":p["clause"],"actualOriginalAntecedentSpan":p["span"],"actualSourceRoleParticipant":p["part"],"actualSourceClauseFactorDigest":p["factorDigest"],"actualSourceDescriptionBinding":binding,"actualOriginalSourceDescriptionPropositionWitnesses":witnesses,"actualCompleteDescriptionSupported":binding["actualCompleteDescriptionSupported"],"sourceRoots":[body["source"]],"actualReferenceScopeOnly":true,"actualSourceFactNotAssumed":true}));
+  }return Ok(out);
+ }
  // Recency within a single source is exact original clause order. Scan
  // the nearest earlier independently admitted cohort first; an unresolved
  // previous answer role can remain a scoped variable for a later query.
