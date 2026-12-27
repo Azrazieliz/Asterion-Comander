@@ -1,0 +1,99 @@
+{
+  "schema": "asterion.control.independent-native-competency-study/1",
+  "originalStudy": "Independently authored real-world Kubernetes technical visual, held from current implementation and requested meaning.",
+  "officialSourceUrl": "https://kubernetes.io/images/docs/kubernetes-cluster-architecture.svg",
+  "sourceDocumentationUrl": "https://kubernetes.io/docs/concepts/overview/components/",
+  "originalSvgSha256": "3042dc34eeee0e26d8a1c66ecd43f2b15585fa5cabe99f2a15af3acd575d450d",
+  "independentlyRenderedPngSha256": "aa8de6384e4a8dc77f3dba5d9283f01af8e5436d6e4679348068232070be2bcd",
+  "frozenOriginalRequestSha256": "f3af5885a1c436291f86c2fd9d670ba5c41b801d7c683aeaed989fb3326abb23",
+  "frozenIndependentOracleSha256": "3ed93f89cb8557c2de6ca2c5527fbdc1fc5cf524d17e9a1e0cef9634735d841d",
+  "request": "Interpret this original technical diagram for someone deciding how the system is organized. Identify the nested boundaries and what is shown outside the cluster, compare the two worker nodes by their shared components and the number of workload objects drawn in each, and trace the arrows among the scheduler, controller manager, API server, state store and cloud connection. Explain why the central component matters if it becomes unavailable, distinguishing visible direction and grouping from conclusions the image alone cannot establish. Use the actual labels and don't make up a meaning for dashed versus solid lines.",
+  "independentOracleNotSuppliedToNativeCandidate": true,
+  "singleOriginalCompetencyPass": true,
+  "compiler": {
+    "initialFrozenHostRevision": "e26173ae1f78fc60cbb6d7873eb071cbf9fa0c39",
+    "initialBuildExitCode": 101,
+    "initialBuildDiagnostics": 22,
+    "initialLogSha256": "e8a43a2a9a6df688b040004068d10fab27bdec47c6602a2ab94c9b53d2e15608",
+    "correctiveFrozenHostRevision": "1808abacc1026d5ed723c2555943e4d99d14835f",
+    "correctiveFrozenHostTree": "2497241ab11901de33df156e2d23ad33b3a92683",
+    "correctiveBuildExitCode": 0,
+    "correctiveLogSha256": "da1257143ebe3bb7201a1c23edff50edb22e8b7b49e997bdb7bc7cf27b713086",
+    "hostOnlyRlibCli": true,
+    "androidJniOrDeviceQualified": false
+  },
+  "compiledNativeIdentity": {
+    "kernelSha256": "fe8531f5ea8495cefe172b8692a1c9b8f57b7ff924bc7c2f0e990add2da1bb68",
+    "observedRevision": "1808abacc1026d5ed723c2555943e4d99d14835f",
+    "observedTree": "2497241ab11901de33df156e2d23ad33b3a92683",
+    "observedSharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "observedNativeInputManifest": {
+      "files": 1509,
+      "schema": "asterion.control.native-inputs/2",
+      "scope": "Control and native language source, embedded runtime templates, owned learned assets, build manifests, integration receipt and owner/design documents; shared machinery additionally pinned by tree",
+      "sha256": "f58ff21fe6d4eeeb8a0b7afadd5265275bec4da594eb3b5fd43298d0703c8ebd"
+    },
+    "actualExplicitSourceIdentityPin": false,
+    "actualSourceRevisionTreeSharedTreeAndNativeInputBytesMatch": true,
+    "identityQualificationPassed": false,
+    "reason": "The only strict identity mismatch was missing explicit build pin; clean checkout revision/tree/shared tree and all 1509 actual native input file bytes matched."
+  },
+  "actualResponse": "The original source supports this conditional interpretation: “controller manager” → source text candidate region association → “exact serialized vector region” → serialized source projected containment → “scheduler”. 5 nearby alternative source interpretations remain. The source does not uniquely settle the competing role or relationship. The local organization around “exact serialized vector region” has 22 independently admitted source reference neighbors. These visual and attributed relationships do not by themselves establish real-world purpose, causality or successful action.",
+  "actualNativeStatus": "source-grounded-unified-visual-reasoning",
+  "actualNativeMeaningAct": "source-unified-scene-interpretation-search",
+  "actualRuntimeElapsedSeconds": 15.267,
+  "actualNativeRequestWallMs": 14239.210677000001,
+  "actualNativePhaseWallTimings": [
+    {
+      "elapsedMs": 12709.714566,
+      "originalPhase": "evidence-acquire"
+    }
+  ],
+  "rawNativeReceiptSha256": "4c352b3405b3576e772f5c2c8d757cba1a7724a71126e1086595d2c786eea653",
+  "actualExtractedObservationCount": 68,
+  "actualExtractedRelationCount": 558,
+  "actualConceptCandidateCount": 22,
+  "actualNativeGoalConditionedAttentionPresent": false,
+  "actualNativeStructuralPathInterpretationPresent": false,
+  "actualCanonicalRelevantSourceRelationProofCount": 0,
+  "criteria": [
+    {
+      "criterion": "Boundary and hierarchy",
+      "expected": "CLUSTER includes CONTROL PLANE and two separate named node boxes (Node 1 and Node 2); CLOUD PROVIDER API lies outside the CLUSTER boundary. These are containment relationships, not merely nearby labels.",
+      "fullySatisfied": false
+    },
+    {
+      "criterion": "Node comparison",
+      "expected": "Both node boxes contain kubelet, kube-proxy and a nested CRI workload region. Node 1 visibly contains three pod boxes; Node 2 contains one. Four depicted pods total, not a deployment capacity or actual live count.",
+      "fullySatisfied": false
+    },
+    {
+      "criterion": "Control-plane component placement",
+      "expected": "kube-api-server, etcd, scheduler/kube-scheduler, controller manager/kube-controller-manager, and cloud-controller-manager are inside the CONTROL PLANE.",
+      "fullySatisfied": false
+    },
+    {
+      "criterion": "Directed edge trace",
+      "expected": "Visible arrows point from scheduler toward kube-api-server, controller manager toward kube-api-server, and kube-api-server toward etcd. cloud-controller-manager has a dashed horizontal arrow to CLOUD PROVIDER API, and an arrowed connection with kube-api-server (both directions visible).",
+      "fullySatisfied": false
+    },
+    {
+      "criterion": "Visible cross-boundary connections",
+      "expected": "Each worker's kubelet has a visible line toward kube-api-server; dashed branches connect kube-proxy to the API server route, and each node has downward arrow(s) into the nested workload/CRI area. Distinguish solid vs dashed as observed without inventing their meaning.",
+      "fullySatisfied": false
+    },
+    {
+      "criterion": "Meaning and inference",
+      "expected": "API server is central to depicted coordination because several control-plane and worker lines meet there; disruption may impede those relationships. The graphic alone does not establish exact failure behavior, protocols, optionality, redundancy or whether all currently running pods immediately stop.",
+      "fullySatisfied": false
+    }
+  ],
+  "fullySatisfiedCriteria": 0,
+  "criterionCount": 6,
+  "partialEvidence": "Recognized two actual labels and disclosed source role/cause uncertainty; did not establish the requested hierarchy, counts, arrows or central API server meaning.",
+  "observedFirstSharedFailure": "The extracted scene was not converted into typed goal obligations; selected goal attention and structural path interpretation were null, and no selected canonical source relation was independently admitted. Ordinary output collapsed to a single irrelevant conditional local path.",
+  "sourceReviewFindingAfterAssessment": "The common meaning graph visual proof adapter obtained its exact selected artifact witnesses from explanatory_prose_documents(), which deliberately excludes original SVG vector sources, while the actual scene used explanatory_documents(). This source identity mismatch prevents visual relations from entering canonical meaning proofs even with their original byte/span receipts.",
+  "noFurtherRuntimeReplaysOfThisCase": true,
+  "frontierCompetencyQualified": false,
+  "externalEffectsAuthorized": false
+}

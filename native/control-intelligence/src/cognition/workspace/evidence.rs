@@ -394,6 +394,19 @@ impl Evidence{
     /// Exact selected original textual documents for conditional research
     /// attribution. Unstructured text remains an authored source claim,
     /// never a fabricated measurement table or execution instruction.
+    /// Borrow every currently selected original document/artifact byte
+    /// identity for source proof verification. Unlike prose presentation,
+    /// vector markup and structured textual artifacts are not excluded.
+    /// No source is fetched and no text is copied into a new context.
+    pub(super) fn selected_document_witnesses(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
+        let mut rows=Vec::new();
+        for source in &self.sources{
+            if source.kind!="document"{continue;}
+            if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: current selected artifact source bytes changed".into());}
+            let scope=digest("control.explanatory.current-original-document",&json!([source.source_root,source.source_revision,source.source_sha256]))?;
+            rows.push((source.source_root.as_str(),source.source_sha256.as_str(),scope,source.text.as_str()));
+        }Ok(rows)
+    }
     pub(super) fn explanatory_documents(&self)->Result<Value,String>{
         let mut rows=Vec::new();
         for source in &self.sources{

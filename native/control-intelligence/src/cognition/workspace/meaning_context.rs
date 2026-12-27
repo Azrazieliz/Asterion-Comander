@@ -351,12 +351,30 @@ impl<'a> VisualProofIndex<'a>{
   if let Some(value)=self.digests.get(&key){return value==digest;}let Some(f)=self.facts.get(&key)else{return false;};let actual=asterion_store::persistence::hash(&serde_json::to_vec(f).unwrap_or_default());self.digests.insert(key,actual.clone());actual==digest
  }
 }
-fn artifact_ref_valid(row:&Value,docs:&Value)->bool{
- if row["authority"]!="selectedArtifactSpan"{return false;}let(Some(root),Some(sha),Some(scope))=(row["sourceRoot"].as_str(),row["sourceArtifactSha256"].as_str(),row["sourceSelectedScopeDigest"].as_str())else{return false;};
- let Some((a,b))=row["sourceByteSpan"][0].as_u64().zip(row["sourceByteSpan"][1].as_u64())else{return false;};docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==root&&d["sourceSha256"]==sha&&d["sourceScopeDigest"]==scope&&d["originalText"].as_str().and_then(|v|v.get(a as usize..b as usize)).is_some_and(|v|row["sourceByteSpanDigest"]==hash(v)))
+/// Exact currently selected artifact source index. The prose acquisition
+/// route deliberately excludes SVG and must never be used to verify
+/// visual markup spans. Hash each selected source and occurrence span once.
+struct VisualArtifactIndex<'a>{sources:BTreeMap<&'a str,(&'a str,String,&'a str)>,spans:BTreeMap<(String,u64,u64),String>}
+impl<'a> VisualArtifactIndex<'a>{
+ fn new(s:&'a Interaction)->Result<Self,String>{let mut sources=BTreeMap::new();for(root,sha,scope,text)in s.evidence.selected_document_witnesses()?{if let Some(old)=sources.insert(root,(sha,scope.clone(),text)){if old.0!=sha||old.1!=scope||old.2!=text{return Err("E_EVIDENCE: selected artifact source root collision".into());}}}Ok(Self{sources,spans:BTreeMap::new()})}
+ fn valid(&mut self,row:&Value)->bool{
+  if row["authority"]!="selectedArtifactSpan"{return false;}
+  let(Some(root),Some(sha),Some(scope),Some(expected))=(row["sourceRoot"].as_str(),row["sourceArtifactSha256"].as_str(),row["sourceSelectedScopeDigest"].as_str(),row["sourceByteSpanDigest"].as_str())else{return false;};
+  let Some((a,b))=row["sourceByteSpan"][0].as_u64().zip(row["sourceByteSpan"][1].as_u64())else{return false;};if a>=b{return false;}
+  let Some((source_sha,source_scope,text))=self.sources.get(root)else{return false;};if *source_sha!=sha||source_scope!=scope{return false;}
+  let key=(root.to_owned(),a,b);if let Some(actual)=self.spans.get(&key){return actual==expected;}
+  let Some(span)=usize::try_from(a).ok().zip(usize::try_from(b).ok()).and_then(|(a,b)|text.get(a..b))else{return false;};let actual=hash(span);let matches=actual==expected;self.spans.insert(key,actual);matches
+ }
+ fn pin(&mut self,row:&Value)->Option<SourcePin>{if !self.valid(row){return None;}Some(SourcePin{root:row["sourceRoot"].as_str()?.into(),modality:Modality::OriginalDocument,sha256:Some(row["sourceArtifactSha256"].as_str()?.into()),sha256_kind:Some("original-selected-artifact-bytes".into()),scope_digest:Some(row["sourceSelectedScopeDigest"].as_str()?.into()),original_byte_span:decode(&row["sourceByteSpan"],"exact selected artifact byte span").ok(),original_time_interval_us:None,model_revision:None,receipt_digest:Some(row["sourceByteSpanDigest"].as_str()?.into())})}
 }
-fn source_measurement_ref_valid(facts:&mut VisualProofIndex,row:&Value,docs:&Value)->bool{match row["authority"].as_str(){Some("originalFact")=>facts.valid(row),Some("selectedArtifactSpan")=>artifact_ref_valid(row,docs),_=>false}}
-fn visual_pin(facts:&mut VisualProofIndex,o:&Value,docs:&Value)->Option<SourcePin>{
+fn source_measurement_ref_valid(facts:&mut VisualProofIndex,row:&Value,docs:&mut VisualArtifactIndex)->bool{match row["authority"].as_str(){Some("originalFact")=>facts.valid(row),Some("selectedArtifactSpan")=>docs.valid(row),_=>false}}
+fn exact_measurement_pins(g:&mut MeaningGraph,facts:&mut VisualProofIndex,docs:&mut VisualArtifactIndex,refs:&[Value])->Result<BTreeSet<String>,String>{
+ let mut pins=BTreeSet::new();for row in refs{let pin=match row["authority"].as_str(){
+  Some("selectedArtifactSpan")=>docs.pin(row),
+  Some("originalFact")if facts.valid(row)=>{let root=row["sourceRoot"].as_str().ok_or("E_EVIDENCE: measured fact original root")?;let sha=row["sourceFactDigest"].as_str().ok_or("E_EVIDENCE: original measured fact digest")?;Some(SourcePin{root:root.into(),modality:Modality::NativeKnowledge,sha256:None,sha256_kind:None,scope_digest:Some(digest("control.meaning.exact-measured-source-fact",row)?),original_byte_span:None,original_time_interval_us:None,model_revision:None,receipt_digest:Some(sha.into())})},_=>None
+ };let Some(pin)=pin else{return Err("E_EVIDENCE: current exact scene measurement source missing".into());};pins.insert(g.add_source(pin)?);}Ok(pins)
+}
+fn visual_pin(facts:&mut VisualProofIndex,o:&Value,docs:&mut VisualArtifactIndex)->Option<SourcePin>{
  let root=o["sourceRoot"].as_str()?;let scope=&o["scope"];let refs=o["sourceFacts"].as_array()?;if refs.is_empty(){return None;}
  let (modality,sha,scope_digest,span,time)=match scope["kind"].as_str()?{
   "raster"=>(Modality::Image,scope["pin"].as_str()?.to_owned(),scope["coordinates"].as_str()?.to_owned(),None,None),
@@ -374,11 +392,11 @@ fn visual_pin(facts:&mut VisualProofIndex,o:&Value,docs:&Value)->Option<SourcePi
   },
   "artifact"=>{let sha=scope["pin"].as_str()?.to_owned();let witness=refs.iter().find(|r|r["authority"]=="selectedArtifactSpan"&&r["sourceRoot"]==root&&r["sourceArtifactSha256"]==sha)?;
    let span=decode::<[u64;2]>(&witness["sourceByteSpan"],"original artifact span").ok()?;let scope_digest=witness["sourceSelectedScopeDigest"].as_str()?.to_owned();
-   if !docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==root&&d["sourceSha256"]==sha&&d["sourceScopeDigest"]==scope_digest&&d["originalText"].as_str().and_then(|v|v.get(span[0]as usize..span[1]as usize)).is_some_and(|v|witness["sourceByteSpanDigest"]==hash(v))){return None;}
+   if !docs.valid(witness){return None;}
    (Modality::OriginalDocument,sha,scope_digest,Some(span),None)
   },_=>return None,
  };
- if scope["kind"]!="artifact"&&!refs.iter().all(|r|facts.valid(r)){return None;}
+ if !refs.iter().all(|r|source_measurement_ref_valid(facts,r,docs)){return None;}
  Some(SourcePin{root:root.into(),modality,sha256:Some(sha),sha256_kind:Some(match scope["kind"].as_str(){Some("raster")=>"original-source-raster-bytes",Some("clock")if modality==Modality::Audio=>"original-accepted-pcm-bytes",Some("clock")=>"original-source-timeline-receipt",_=>"original-artifact-bytes"}.into()),scope_digest:Some(scope_digest),original_byte_span:span,original_time_interval_us:time,model_revision:None,receipt_digest:Some(asterion_store::persistence::hash(&serde_json::to_vec(refs).ok()?))})
 }
 fn add_visual(s:&Interaction,g:&mut MeaningGraph,_owner:&str)->Result<(),String>{
@@ -388,16 +406,16 @@ fn add_visual(s:&Interaction,g:&mut MeaningGraph,_owner:&str)->Result<(),String>
 fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTreeMap<String,String>,String>{
  let mut relation_roots=BTreeMap::<String,String>::new();
  if scene["schema"]!="asterion.control.native-unified-perceptual-scene/1"{return Ok(relation_roots);}
- let docs=s.evidence.explanatory_prose_documents()?;let mut facts=VisualProofIndex::new(s);let mut nodes=BTreeMap::<String,(String,String,ContextScope)>::new();
+ let mut docs=VisualArtifactIndex::new(s)?;let mut facts=VisualProofIndex::new(s);let mut nodes=BTreeMap::<String,(String,String,ContextScope)>::new();
  let selected=scene["objectiveInterpretation"]["selectedOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let relation_ids=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let endpoints=scene["relations"].as_object().into_iter().flatten().filter(|(id,_)|relation_ids.contains(id.as_str())).flat_map(|(_,r)|[r["from"].as_str(),r["to"].as_str()].into_iter().flatten()).collect::<BTreeSet<_>>();
  let mut occ=scene["occurrences"].as_object().into_iter().flatten().collect::<Vec<_>>();occ.sort_by(|(a,_),(b,_)|(!selected.contains(a.as_str()),!endpoints.contains(a.as_str())).cmp(&(!selected.contains(b.as_str()),!endpoints.contains(b.as_str()))).then(a.cmp(b)));
- for (id,o) in occ.into_iter(){let Some(source)=visual_pin(&mut facts,o,&docs)else{continue;};let pin=g.add_source(source.clone())?;
+ for (id,o) in occ.into_iter(){let Some(source)=visual_pin(&mut facts,o,&mut docs)else{continue;};let pin=g.add_source(source.clone())?;
   let projected=o["observationKind"].as_str().is_some_and(|v|v.starts_with("conditional-"));let sc=scope(s,if projected{ScopeMode::Hypothetical}else{ScopeMode::Observation},&source.root,&digest("control.meaning.source-occurrence-binding",&json!([source.root,o["scope"]]))?,&s.language,s.time)?;
   let term=g.add_term(&sc,if o["sourceInterval"].is_object(){TermKind::Event{identity:id.clone()}}else{TermKind::Entity{canonical:json!(id)}})?;
   let receipt=digest("control.meaning.exact-source-observation",o)?;
-  let observation=expr(g,&sc,Expression::SourceObservation{content:None,modality:source.modality.clone(),occurrence:Some(term.clone()),receipt_digest:receipt.clone()},if projected{Qualification::Hypothetical}else{Qualification::ObservedSourceMeasurement},&pin)?;
+  let mut exact_pins=exact_measurement_pins(g,&mut facts,&mut docs,o["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;exact_pins.insert(pin.clone());let observation=g.add_expression(&sc,Expression::SourceObservation{content:None,modality:source.modality.clone(),occurrence:Some(term.clone()),receipt_digest:receipt.clone()},if projected{Qualification::Hypothetical}else{Qualification::ObservedSourceMeasurement},exact_pins)?;
   g.admit_alternative(observation,pin.clone(),receipt,Admission::IndependentlyAdmitted,semantic_position(s),source.original_byte_span)?;nodes.insert(id.clone(),(term,pin,sc));
  }
  // Source-scoped relation arguments refer to the same exact occurrence
@@ -407,13 +425,13 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTr
  let mut relations=scene["relations"].as_object().into_iter().flatten().collect::<Vec<_>>();relations.sort_by(|(a,_),(b,_)|(!relevant.contains(a.as_str())).cmp(&(!relevant.contains(b.as_str()))).then(a.cmp(b)));
  for (relation_id,r) in relations.into_iter(){
   let(Some(a),Some(b))=(r["from"].as_str().and_then(|v|nodes.get(v)),r["to"].as_str().and_then(|v|nodes.get(v)))else{continue;};
-  let refs=r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|v|!source_measurement_ref_valid(&mut facts,v,&docs)){continue;}
+  let refs=r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|v|!source_measurement_ref_valid(&mut facts,v,&mut docs)){continue;}
   let Some(relation)=r["relation"].as_str()else{continue;};let (left,right)=(r["from"].clone(),r["to"].clone());let predicate=format!("source-perceptual:{relation}");
   let sc=scope(s,ScopeMode::SourceAttributed,&g.sources[&a.1].root,&digest("control.meaning.source-relational-binding",&json!([a.1,b.1,r["id"]]))?,&s.language,s.time)?;
   let pred=g.add_term(&sc,TermKind::Concept{namespace:"source-perceptual".into(),identity:predicate.clone()})?;
   let atom=Atom{predicate,arguments:vec![left,right],negative:false};
   let qual=if a.2.mode==ScopeMode::Hypothetical||b.2.mode==ScopeMode::Hypothetical{Qualification::Hypothetical}else{match r["status"].as_str(){Some("measured")=>Qualification::ObservedSourceMeasurement,Some("conditional")=>Qualification::CompetingInterpretation,Some("derived"|"attributed")=>Qualification::SourceAttributed,_=>Qualification::Unresolved}};
-  let pins=BTreeSet::from([a.1.clone(),b.1.clone()]);
+  let mut pins=BTreeSet::from([a.1.clone(),b.1.clone()]);pins.extend(exact_measurement_pins(g,&mut facts,&mut docs,refs)?);
   let e=g.add_expression(&sc,Expression::Atom{atom,predicate_term:pred,argument_terms:vec![a.0.clone(),b.0.clone()]},qual.clone(),pins.clone())?;
   let root=g.add_expression(&sc,Expression::SourceObservation{content:Some(e),modality:g.sources[&a.1].modality.clone(),occurrence:None,receipt_digest:digest("control.meaning.exact-source-relation",r)?},qual.clone(),pins)?;
   relation_roots.insert(relation_id.clone(),root.clone());g.admit_alternative(root,a.1.clone(),digest("control.meaning.exact-source-relation",r)?,if qual==Qualification::CompetingInterpretation{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted},semantic_position(s),None)?;
@@ -422,18 +440,18 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTr
  for (id,r) in scene["relations"].as_object().into_iter().flatten(){let Some(from)=relation_roots.get(id)else{continue;};for dep in r["derivation"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(to)=relation_roots.get(dep){let pins=g.expressions[from].source_pins.union(&g.expressions[to].source_pins).cloned().collect();g.link(from,to,ContextLinkKind::SourceDependency,pins)?;}}}
  // Source labels are candidates for the exact measured occurrence, never
  // the identity of a physical object. They remain typed alternative roles.
- for r in scene["conceptCandidates"].as_array().into_iter().flatten(){let Some(node)=r["occurrence"].as_str().and_then(|id|nodes.get(id))else{continue;};let Some(label)=r["phrase"].as_str().filter(|v|!v.is_empty())else{continue;};if r["sourceFacts"].as_array().is_none_or(|v|v.is_empty()||v.iter().any(|f|!source_measurement_ref_valid(&mut facts,f,&docs))){continue;}
+ for r in scene["conceptCandidates"].as_array().into_iter().flatten(){let Some(node)=r["occurrence"].as_str().and_then(|id|nodes.get(id))else{continue;};let Some(label)=r["phrase"].as_str().filter(|v|!v.is_empty())else{continue;};if r["sourceFacts"].as_array().is_none_or(|v|v.is_empty()||v.iter().any(|f|!source_measurement_ref_valid(&mut facts,f,&mut docs))){continue;}
   let class=g.add_term(&node.2,TermKind::Concept{namespace:"source-perceptual-lexical-candidate".into(),identity:label.into()})?;
   let roles=vec![SourceRole{role:"source-occurrence".into(),term:node.0.clone(),original_span:None,span_coordinate:"exact-source-occurrence".into()},SourceRole{role:"candidate-source-class".into(),term:class,original_span:None,span_coordinate:"source-role-candidate".into()}];
-  let e=expr(g,&node.2,Expression::SourceRole{predicate:"source-perceptual-concept-candidate".into(),roles,original_scope_digest:digest("control.meaning.source-concept-candidate",r)?},Qualification::CompetingInterpretation,&node.1)?;
+  let mut pins=exact_measurement_pins(g,&mut facts,&mut docs,r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;pins.insert(node.1.clone());let e=g.add_expression(&node.2,Expression::SourceRole{predicate:"source-perceptual-concept-candidate".into(),roles,original_scope_digest:digest("control.meaning.source-concept-candidate",r)?},Qualification::CompetingInterpretation,pins)?;
   g.admit_alternative(e,node.1.clone(),digest("control.meaning.source-concept-candidate",r)?,Admission::CompetingCompleteReading,semantic_position(s),None)?;
  }
  for r in scene["semanticHypotheses"].as_array().into_iter().flatten(){
   let Some(subjects)=r["subjects"].as_array()else{continue;};let terms=subjects.iter().map(|v|v.as_str().and_then(|id|nodes.get(id))).collect::<Option<Vec<_>>>();let Some(terms)=terms else{continue;};let Some(first)=terms.first()else{continue;};
-  let refs=r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|v|!source_measurement_ref_valid(&mut facts,v,&docs)){continue;}
+  let refs=r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|v|!source_measurement_ref_valid(&mut facts,v,&mut docs)){continue;}
   let Some(predicate)=r["predicate"].as_str().filter(|v|!v.is_empty())else{continue;};let predicate=format!("source-perceptual-hypothesis:{predicate}");
   let sc=scope(s,ScopeMode::SourceAttributed,&g.sources[&first.1].root,&digest("control.meaning.source-visual-hypothesis-binding",&json!([r["alternativeGroup"],r["id"]]))?,&s.language,s.time)?;let pred=g.add_term(&sc,TermKind::Concept{namespace:"source-perceptual-hypothesis".into(),identity:predicate.clone()})?;
-  let atom=Atom{predicate,arguments:subjects.clone(),negative:r["negative"]==true};let pins=terms.iter().map(|t|t.1.clone()).collect::<BTreeSet<_>>();
+  let atom=Atom{predicate,arguments:subjects.clone(),negative:r["negative"]==true};let mut pins=terms.iter().map(|t|t.1.clone()).collect::<BTreeSet<_>>();pins.extend(exact_measurement_pins(g,&mut facts,&mut docs,refs)?);
   let e=g.add_expression(&sc,Expression::Atom{atom,predicate_term:pred,argument_terms:terms.iter().map(|t|t.0.clone()).collect()},Qualification::CompetingInterpretation,pins)?;
   for (field,kind) in [("supportRelations",ContextLinkKind::SupportingEvidence),("counterRelations",ContextLinkKind::ContraryEvidence)]{for relation in r[field].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(target)=relation_roots.get(relation){let pins=g.expressions[&e].source_pins.union(&g.expressions[target].source_pins).cloned().collect();g.link(&e,target,kind.clone(),pins)?;}}}
   if let Some(id)=r["id"].as_str(){relation_roots.insert(id.into(),e.clone());}

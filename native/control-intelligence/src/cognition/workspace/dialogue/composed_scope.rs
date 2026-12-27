@@ -289,7 +289,7 @@ impl Evaluator<'_>{
     let mut values=vec![];let mut proof=vec![];
     for mut branch in branches{
      if let Some(parent)=ctx{branch.extend(parent.assumptions.clone());}
-     let Some(context)=self.context(branch)?else{values.push(Support::default());proof.push(json!({"status":"unknown","incompatibleOrIncompleteAssumptions":true}));continue;};
+     let Some(context)=self.context(branch)?else{values.push(Support::default());proof.push(json!({"status":"unknown","incompatibleOrIncompleteAssumptions":true,"boundedIncomplete":self.work>=self.max}));continue;};
      let(v,r)=self.eval(then,Some(&context),depth+1)?;values.push(v);proof.push(json!({"assumptions":context.assumptions,"actualIsolatedReasoning":context.proof,"actualTargetProof":r,"status":v.status()}));
     }
     // A conclusion must hold across each explicit alternative assumption
@@ -430,7 +430,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
   let index=cursor.rows.len();let expression=&cursor.expressions[index];let initial=remaining;
   let canonical=super::super::meaning_context::composed_ground_proof(s,&json!(expression),cursor.native_ground_cursor.as_ref(),&mut remaining,c)?;
   let (status,proof)=if let Some((status,proof,pending))=canonical{
-   if let Some(pending)=pending{cursor.native_ground_cursor=Some(pending);break;}
+   if let Some(pending)=pending{cursor.native_ground_cursor=Some(pending);if let Some(needed)=proof["minimumSerializedProofMemory"].as_u64(){blocked=json!({"kind":"memory","minimumMemoryBytes":needed.saturating_mul(16),"exactGroundProofFrontierRetained":true});}break;}
    cursor.native_ground_cursor=None;(Support{yes:status.yes,no:status.no},proof)
   }else{
    if cursor.native_ground_cursor.is_some(){return Err("E_INTEGRITY: original native ground proof eligibility changed".into());}

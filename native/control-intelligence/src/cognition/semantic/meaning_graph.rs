@@ -441,6 +441,7 @@ impl MeaningGraph{
    if state.schema!="asterion.control.ground-proof-cursor/1"||state.source_graph!=graph_pin||state.knowledge_revision!=knowledge.revision||state.root!=root||state.time!=time||state.pending.iter().any(|(_,id)|!self.expressions.contains_key(id))||state.evaluated.keys().any(|id|!self.expressions.contains_key(id)){return Err("E_REVISION: original ground proof scope changed".into());}state
   }else{GroundDagCursor{schema:"asterion.control.ground-proof-cursor/1".into(),source_graph:graph_pin.clone(),knowledge_revision:knowledge.revision.clone(),root:root.into(),time,pending:vec![(false,root.into())],visiting:BTreeSet::new(),evaluated:BTreeMap::new(),receipts:vec![],all_dependencies_closed:true}};
   let(mut pending,mut visiting,mut evaluated,mut receipts,mut complete)=(state.pending,state.visiting,state.evaluated,state.receipts,state.all_dependencies_closed);
+  let reserve=self.admission_limit.unwrap_or(u64::MAX);let mut receipt_bytes=extent(&receipts)?;let mut required_memory=None;
   while !pending.is_empty()&&*work>0&&!c.load(Ordering::Acquire){
    let(exit,id)=pending.pop().unwrap();*work-=1;if evaluated.contains_key(&id){continue;}
    let n=self.expressions.get(&id).ok_or("E_INTEGRITY: original ground proof graph expression missing")?;
@@ -465,10 +466,12 @@ impl MeaningGraph{
     Expression::Speech{content,..}|Expression::QueryScope{content,..}=>{let v=evaluated.get(content).copied().ok_or("E_INTEGRITY: ground speech content unavailable")?;(v,json!({"kind":"scope-alias","status":v.status(),"childExpressionId":content}))},
     _=>return Ok(None)
    };
-   evaluated.insert(id.clone(),support);receipts.push(json!({"expressionId":id,"proof":proof}));
+   let row=json!({"expressionId":id,"proof":proof});let next=receipt_bytes.saturating_add(extent(&row)?).saturating_add(128);
+   if next>reserve{required_memory=Some(next);visiting.insert(id.clone());pending.push((true,id));break;}
+   receipt_bytes=next;evaluated.insert(id,support);receipts.push(row);
   }
   let support=evaluated.get(root).copied().unwrap_or_default();
-  let proof=json!({"kind":"canonical-proof-dag","status":support.status(),"actualCanonicalMeaningProof":true,"rootExpressionId":root,"actualProofNodes":receipts,"evaluatedDistinctExpressionCount":evaluated.len(),"boundedIncomplete":!pending.is_empty()||!complete||!evaluated.contains_key(root),"worldTruthNotInferredFromSourceAttribution":true});
+  let proof=json!({"kind":"canonical-proof-dag","status":support.status(),"actualCanonicalMeaningProof":true,"rootExpressionId":root,"actualProofNodes":if pending.is_empty(){json!(receipts)}else{Value::Null},"evaluatedDistinctExpressionCount":evaluated.len(),"boundedIncomplete":!pending.is_empty()||!complete||!evaluated.contains_key(root),"actualGroundProofFrontierRetained":!pending.is_empty(),"minimumSerializedProofMemory":required_memory,"worldTruthNotInferredFromSourceAttribution":true});
   let resumed=if pending.is_empty(){None}else{let state=body(&GroundDagCursor{schema:"asterion.control.ground-proof-cursor/1".into(),source_graph:graph_pin,knowledge_revision:knowledge.revision.clone(),root:root.into(),time,pending,visiting,evaluated,receipts,all_dependencies_closed:complete})?;Some(json!({"digest":cursor_pin(&state)?,"state":state}))};
   Ok(Some((support,proof,resumed)))
  }
