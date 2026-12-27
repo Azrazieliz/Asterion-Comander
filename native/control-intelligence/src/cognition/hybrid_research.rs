@@ -12,6 +12,7 @@ use super::super::{engineering,language,semantic::{Fact,Epistemic}};
 #[path="original_scope_question.rs"]pub(in crate::cognition) mod original_scope_question;
 #[path="research_goal_evaluation.rs"]mod research_goal_evaluation;
 #[path="research_source_proof.rs"]mod research_source_proof;
+#[path="document_concept_induction.rs"]mod document_concept_induction;
 #[path="research_source_synthesis.rs"]mod research_source_synthesis;
 #[path="research_missing_evidence.rs"]mod research_missing_evidence;
 #[path="incremental_public_research.rs"]pub(super) mod incremental;
@@ -51,6 +52,7 @@ fn finish(v:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut result=json!({"schema":"asterion.control.hybrid-research-comparison/1","state":"completed","sourceRows":sources,"sourceReceiptDigests":v["receiptDigests"],"claims":claims,"coverage":v["coverage"],"failures":v["failures"],"agreements":agreements,"oppositions":conflicts,"actualSourceWork":v["totalWork"],"sameNativeDocumentInterpreter":true,"sourceTruthIndependentlyEstablished":false,"additionalFetchAuthorized":false,"externalEffectsAuthorized":false});
  if let Some(objective)=v["originalObjective"].as_str().filter(|v|!v.trim().is_empty()){result["originalObjective"]=json!(objective);result["objectiveEvaluation"]=research_goal_evaluation::evaluate(objective,claims,v["coverage"].as_array().ok_or("E_TYPE: actual coverage")?,v["failures"].as_array().ok_or("E_TYPE: actual failed sources")?)?;}
  if !v["privateStudy"].is_null(){result["privateStudy"]=v["privateStudy"].clone();if v["proofLeaves"].is_array(){result["originalQuestionLeaves"]=v["proofLeaves"].clone();result["originalQuestionModelRevision"]=v["originalQuestionModelRevision"].clone();result["originalQuestionLanguage"]=v["language"].clone();}result["visibility"]=json!("project-private");result["publicationAuthorized"]=json!(false);}
+ if !v["documentExplanationStudy"].is_null(){result["actualGeneralizedDocumentExplanationStudy"]=v["documentExplanationStudy"].clone();}
  if !v["crossSourceProof"].is_null(){result["crossSourceProof"]=v["crossSourceProof"].clone();if v["originalObjective"].is_string(){result["crossSourceSynthesis"]=research_source_synthesis::reconcile(v["originalObjective"].as_str().unwrap(),&v["crossSourceProof"],claims,v["sources"].as_array().ok_or("E_TYPE: original proof source labels")?)?;}}
  Ok(result)
 }
@@ -78,9 +80,10 @@ pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let work=q["grant"]["work"].as_u64().or_else(||q["grant"]["steps"].as_u64()).unwrap_or(10000);
  if index==sources.len(){
    let Some(rows)=v["proofLeaves"].as_array()else{return finish(&v,cancel);}; // legacy trusted cursor without native rule witnesses
+   if !v["crossSourceProof"].is_null(){let r=document_concept_induction::study(&sources,rows,&v["documentConceptCursor"],&json!({"work":work,"memoryBytes":available}),cancel)?;let used=r["used"].as_u64().ok_or("E_EVIDENCE: document concept work grant")?;v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));if r["done"]==true{v["documentExplanationStudy"]=r["result"].clone();let mut result=finish(&v,cancel)?;result["workThisGrant"]=json!(used);return Ok(result);}v["documentConceptCursor"]=r["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"externalEffectsAuthorized":false}));}
    let r=research_source_proof::advance(&sources,rows,&v["jointProofCursor"],&json!({"work":work,"memoryBytes":available}),|q|super::super::semantic::execute_cancelable(q,cancel))?;
    let used=r["used"].as_u64().ok_or("E_EVIDENCE: consumed conditional proof grant")?;v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));
-   if r["done"]==true{v["crossSourceProof"]=r["result"].clone();let mut result=finish(&v,cancel)?;result["workThisGrant"]=json!(used);return Ok(result);}
+   if r["done"]==true{v["crossSourceProof"]=r["result"].clone();v["jointProofCursor"]=Value::Null;return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"externalEffectsAuthorized":false}));}
    v["jointProofCursor"]=r["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":r["blocker"],"workThisGrant":used,"externalEffectsAuthorized":false}));
  }
  let source=&sources[index];
@@ -115,6 +118,7 @@ fn validate_against(result:&Value,sources:Vec<Value>,failures:Vec<Value>,digests
  for claim in result["claims"].as_array().ok_or("E_TYPE: source claims")?{let source=sources.iter().find(|r|r["sourceRoot"]==claim["sourceRoot"]).ok_or("E_EVIDENCE: research claim source unavailable")?;let span=claim["sourceSpan"].as_array().filter(|r|r.len()==2).ok_or("E_TYPE: claim span")?;let a=span[0].as_u64().ok_or("E_TYPE: claim start")?as usize;let b=span[1].as_u64().ok_or("E_TYPE: claim end")?as usize;
  if source["sourceText"].as_str().and_then(|v|v.get(a..b))!=claim["originalSpan"].as_str()||claim["sourceReceiptSha256"]!=source["receiptSha256"]||claim["sourceTextSha256"]!=source["sourceSha256"]{return Err("E_INTEGRITY: original research witness changed".into());}}
  if !result["crossSourceProof"].is_null(){let stop=AtomicBool::new(false);research_source_proof::validate(&result["crossSourceProof"],&sources,|q|super::super::semantic::execute_cancelable(q,&stop))?;}
+ if !result["actualGeneralizedDocumentExplanationStudy"].is_null(){document_concept_induction::validate(&result["actualGeneralizedDocumentExplanationStudy"],&sources,&AtomicBool::new(false))?;}
  let expected=finish(&json!({"privateStudy":study,"crossSourceProof":result["crossSourceProof"],"originalObjective":result["originalObjective"],"sources":sources,"failures":failures,"receiptDigests":digests,"claims":result["claims"],"coverage":result["coverage"],"totalWork":result["actualSourceWork"]}),&AtomicBool::new(false))?;
  if !result["crossSourceSynthesis"].is_null()&&result["crossSourceSynthesis"]!=expected["crossSourceSynthesis"]{return Err("E_INTEGRITY: cross-source agreement/opposition synthesis changed".into());}
  for field in ["agreements","oppositions","sourceRows","objectiveEvaluation"]{if expected[field]!=result[field]{return Err("E_INTEGRITY: research findings changed".into());}}Ok(())
