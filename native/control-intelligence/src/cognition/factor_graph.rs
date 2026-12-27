@@ -252,3 +252,25 @@ mod tests{
   assert_eq!(execute(&q,&c).unwrap()["blocker"]["kind"],"memory");
  }
 }
+
+/// Estimate the same min-cardinality exact elimination order using only
+/// domain and scope geometry. This lets a source observer decide which
+/// optional measured relation factors fit a physical work/memory grant
+/// before allocating any induced table or abandoning the entire scene.
+/// It is not a score, probability, or proof of a winning assignment.
+pub(super) fn admission_extent(domains:&[usize],scopes:&[Vec<usize>])->Option<(u64,u64)>{
+ if domains.is_empty()||domains.iter().any(|d|*d==0)||scopes.iter().any(|s|s.iter().any(|i|*i>=domains.len())||s.windows(2).any(|p|p[0]>=p[1])){return None;}
+ let mut pending=scopes.to_vec();let mut remaining=(0..domains.len()).collect::<BTreeSet<_>>();let mut retained_decisions=0u64;let mut operations=0u64;let mut peak=0u64;
+ let base=(domains.len()as u64).checked_mul(128)?.checked_add(1<<20)?;
+ while !remaining.is_empty(){
+  let mut best:Option<(usize,usize,Vec<usize>)>=None;
+  for &v in &remaining{let context=pending.iter().filter(|s|s.binary_search(&v).is_ok()).flat_map(|s|s.iter().copied()).filter(|x|*x!=v).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();let Ok(rows)=extent(domains,&context)else{continue;};if best.as_ref().is_none_or(|b|(rows,v)<(b.0,b.1)){best=Some((rows,v,context));}}
+  let (rows,v,context)=best?;let factors=pending.iter().try_fold(0u64,|sum,s|sum.checked_add((extent(domains,s).ok()?as u64).checked_mul(8)?.checked_add((s.len()as u64).checked_mul(8)?+128)?))?;
+  let related=pending.iter().filter(|s|s.binary_search(&v).is_ok()).count().max(1)as u64;
+  let needed=base.checked_add(factors)?.checked_add(retained_decisions)?.checked_add((rows as u64).checked_mul(16)?)?.checked_add((context.len()as u64).checked_mul(32)?)?.checked_add(256)?;
+  peak=peak.max(needed);operations=operations.checked_add((rows as u64).checked_mul(domains[v]as u64)?.checked_mul(related)?)?;
+  retained_decisions=retained_decisions.checked_add((rows as u64).checked_mul(8)?.checked_add((context.len()as u64).checked_mul(8)?+128)?)?;
+  pending.retain(|s|s.binary_search(&v).is_err());pending.push(context);remaining.remove(&v);
+ }
+ Some((peak,operations))
+}

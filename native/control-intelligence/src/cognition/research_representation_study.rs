@@ -3,6 +3,7 @@
 //! construction are completed and frozen before any held outcome is judged.
 //! A destination representation is not a new factual assertion.
 use super::*;
+#[path="research_projection_qualification.rs"] pub(super) mod projection_qualification;
 const SCHEMA:&str="asterion.control.independent-relation-representation-study/1";
 
 fn collect_represented(w:&Value,current:&[(&Value,String,Value)])->R<BTreeMap<Role,Vec<Record>>>{
