@@ -129,6 +129,7 @@ fn main(){let result=(||->Result<serde_json::Value,String>{let mut raw=String::n
 #[path="higher_order_source_search.rs"] mod higher_order_source_search;
 #[path="latent_stream_invention.rs"] mod latent_stream_invention;
 #[path="relational_group_invention.rs"] mod relational_group_invention;
+#[path="pairwise_relation_invention.rs"] mod pairwise_relation_invention;
 #[path="source_constraint_case_formulation.rs"] mod source_constraint_case_formulation;
 #[path="synthesized_module_graph.rs"] mod synthesized_module_graph;
 #[path="synthesized_interaction_ui.rs"] mod synthesized_interaction_ui;
@@ -269,6 +270,7 @@ fn compose_grid(inputs:&[Value],outputs:&[Value],donors:&[Donor],q:&Value,b:&mut
  }
  let mut direct=desired(outputs,&pool);
  if direct.is_none(){let work=(cap.saturating_sub(*counter)/3).saturating_mul(16);let cost=relational_group_invention::expand(&mut pool,inputs,outputs,q["objective"].as_str().unwrap_or(""),max,work,c)?;*counter=(*counter).saturating_add(cost.div_ceil(16));direct=desired(outputs,&pool);}
+ if direct.is_none(){let work=(cap.saturating_sub(*counter)/3).saturating_mul(16);let cost=pairwise_relation_invention::expand(&mut pool,inputs,outputs,donors,max,work,b,c)?;*counter=(*counter).saturating_add(cost.div_ceil(16));direct=desired(outputs,&pool);}
  if direct.is_none(){let work=(cap.saturating_sub(*counter)/2).saturating_mul(16);let cost=higher_order_source_search::expand(&mut pool,inputs,outputs,donors,max,work,b,c)?;*counter=(*counter).saturating_add(cost.div_ceil(16));direct=desired(outputs,&pool);}
  if direct.is_none(){let work=cap.saturating_sub(*counter)/2;let cost=intrinsic_mechanism::expand(&mut pool,outputs,max,work,c)?;*counter+=cost;direct=desired(outputs,&pool);}
  let selected=if direct.is_none(){conditional_architecture(outputs,&pool,cap,counter,c)?}else{direct};

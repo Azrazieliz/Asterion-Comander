@@ -209,7 +209,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  let factual_admitted=matches!(result["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(result["answers"]["closureComplete"]==true||result["answers"]["status"]=="attributed-rule-retained");
  let clarification_only=accepted&&result["state"]=="blocked"&&result["meaning"]["act"]=="source-conversation-clarification"&&result["context"]["knowledge"]["revision"]==s.knowledge.revision;
  if accepted&&(result["state"]=="answered"||factual_admitted||clarification_only){merge_context(s,&result)?;}
- cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answerLanguage":result["responseLanguage"].as_str().unwrap_or(&child_state.language),"answered":accepted&&result["state"]=="answered"&&result["meaning"]["act"]!="source-deferred-computational-objective","state":result["state"],"externalEffectsAuthorized":false}));
+ cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answerTime":child_state.time,"answerKnowledgeRevision":result["context"]["knowledge"]["revision"],"answerLanguage":result["responseLanguage"].as_str().unwrap_or(&child_state.language),"answered":accepted&&result["state"]=="answered"&&result["meaning"]["act"]!="source-deferred-computational-objective","state":result["state"],"externalEffectsAuthorized":false}));
  cursor.position+=1;cursor.child=None;s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;
  if cursor.position==cursor.spans.len(){finish(s,cursor,grant,cancel)?;}Ok(())
 }

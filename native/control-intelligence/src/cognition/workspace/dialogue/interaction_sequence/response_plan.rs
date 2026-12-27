@@ -70,24 +70,19 @@ fn render_independent(s:&mut Interaction,row:&Value,grant:&Value,cancel:&AtomicB
  }
  Ok(Some((texts.join(if s.language=="ja"{""}else{" "}),json!({"originalIndependentQuestion":row["meaning"],"propositions":rendered,"allWitnessedBindingsRendered":true,"otherArmsNotJoined":true}))))})();s.language=old_language;outcome
 }
-fn changed_since_answer(s:&Interaction,row:&Value,later:&[Value],lang:&str)->Result<Option<(String,Value)>,String>{
- if row["answered"]!=true||row["meaning"]["act"]!="query"||row["answerReceipt"]["status"]!="supported"||!s.knowledge.complete()||later.is_empty(){return Ok(None);}
- let later_revisions=later.iter().filter(|r|r["meaning"]["act"]=="assert"&&r["answered"]==true&&(r["meaning"]["supersedesFact"].is_string()||r["meaning"]["supersedesFacts"].is_array()||r["meaning"]["crossContextCorrection"].is_object()||r["meaning"]["eventCorrection"].is_object()||r["meaning"]["historicalOwnerCorrection"].is_object())).collect::<Vec<_>>();if later_revisions.is_empty(){return Ok(None);}
- let mut changed=vec![];let mut seen=BTreeSet::new();for witness in row["answerReceipt"]["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()){let Ok(atom)=decode::<Atom>(&witness["atom"],"prior clause independently witnessed proposition")else{continue;};if !seen.insert(atom.key()){continue;}let current=s.knowledge.query(&atom,s.time)?;if current["status"]!="supported"{changed.push(json!({"earlierWitness":witness,"earlierAtom":atom,"currentProof":current}));}}
- if changed.is_empty(){return Ok(None);}
- // Re-answer an ordinary single-role question where the complete current
- // proof supports a new answer. Do not lose typed restrictions, exclusions,
- // conditional scope or a joined query when recomputing a projection.
- let mut updated=Value::Null;let mut current_text=None;let meaning=&row["meaning"];
- let scope_safe=meaning.as_object().is_some_and(|m|m.keys().all(|k|matches!(k.as_str(),"act"|"atoms"|"composition"|"neuralCandidates"|"sourceRoleParticipants"|"openOriginalText"|"openQuestionRole"|"openQuestion"|"originalSource")));
- if scope_safe{let qs=atoms(meaning).unwrap_or_default();if let [q]=qs.as_slice(){let vars=q.arguments.iter().flat_map(semantic::variables).collect::<BTreeSet<_>>();if vars.len()==1{let name=vars.first().unwrap();let proof=s.knowledge.query(q,s.time)?;if proof["closureComplete"]==true{let mut supported=BTreeMap::<String,Value>::new();let mut conflicting=vec![];
-  for w in proof["positive"].as_array().into_iter().flatten(){let Some(v)=w["bindings"].get(name)else{continue;};let Ok(a)=decode::<Atom>(&w["atom"],"current corrected question proposition")else{continue;};let current=s.knowledge.query(&a,s.time)?;if current["status"]=="supported"{supported.entry(v.to_string()).or_insert(v.clone());}else{conflicting.push(w.clone());}}
-  if !supported.is_empty()&&conflicting.is_empty(){let values=supported.values().map(|v|v.as_str().map(|text|scoped_subject_label(s,text)).unwrap_or_else(||v.to_string())).collect::<Vec<_>>();let list=values.join(if lang=="ja"{"、"}else{", "});current_text=Some(match lang{"fr"=>format!("Après votre correction, la réponse établie est : {list}."),"de"=>format!("Nach deiner Korrektur lautet die belegte Antwort: {list}."),"ja"=>format!("訂正後に確認できる回答は、{list}です。"),_=>format!("After your correction, the supported answer is: {list}.")});updated=json!({"exactOriginalQuery":q,"currentProof":proof,"currentSupportedBindings":supported.into_values().collect::<Vec<_>>(),"unresolvedBindings":conflicting});}
- }}}}
- let clarification=match lang{"fr"=>"Cette réponse correspondait à l’état des informations avant la correction suivante ; les éléments actuels ne l’établissent plus de la même façon.","de"=>"Diese Antwort entsprach dem Stand vor der folgenden Korrektur; die aktuellen Belege stützen sie nicht mehr in derselben Weise.","ja"=>"この回答は後の訂正前の情報に基づいており、現在の根拠では同じようには確定できません。",_=>"That answer reflected what was established before your later correction. The current evidence no longer supports it in the same way."};let clarification=if let Some(current)=current_text{format!("{clarification} {current}")}else{clarification.into()};Ok(Some((clarification,json!({"currentRecomputedAnswer":updated,"originalEarlierProofsRechecked":changed,"laterCorrectionSourceSpans":later_revisions.iter().map(|r|r["sourceSpan"].clone()).collect::<Vec<_>>(),"originalHistoricalAnswerNotCurrentClaim":true}))))
+fn changed_since_answer(s:&Interaction,row:&Value,later:&[Value],lang:&str,grant:&Value,cancel:&AtomicBool,budget:&mut usize)->Result<Option<(String,Value)>,String>{
+ if row["answered"]!=true||!s.knowledge.complete()||later.is_empty()||*budget==0{return Ok(None);}let later_mutations=later.iter().filter(|r|matches!(r["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(r["answered"]==true||r["answerReceipt"]["closureComplete"]==true)).collect::<Vec<_>>();if later_mutations.is_empty(){return Ok(None);}
+ if row["answerKnowledgeRevision"].as_str()==Some(s.knowledge.revision.as_str()){return Ok(None);}let time:Option<i64>=if row.get("answerTime").is_some(){decode(&row["answerTime"],"original independent answer time")?}else{s.time};
+ if let Some(query)=discourse_purpose::exact_query_descriptor(&row["meaning"],&row["answerReceipt"]){let before=discourse_purpose::canonical_question_outcome(&row["answerReceipt"]);if before.is_some(){*budget=budget.saturating_sub(1);if let Some(current)=discourse_purpose::exact_query_reassessment(s,&query,time,grant,cancel)?{if discourse_purpose::canonical_question_outcome(&current)==before{return Ok(None);}let (text,plan)=discourse_purpose::corrected_question_response(s,row["originalText"].as_str().unwrap_or(""),&query,&row["answerReceipt"],&current,lang,grant,cancel)?;
+ return Ok(Some((text,json!({"exactOriginalAnswerTime":time,"actualCurrentKnowledgeRevision":s.knowledge.revision,"originalHistoricalAnswerNotCurrentClaim":true,"actualLaterMutationSourceSpans":later_mutations.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>(),"currentIndependentProof":current,"actualCorrectedQuestionResponsePlan":plan}))));}}}
+ // If the original scope cannot be safely replayed, do not invent a simpler
+ // question. Mark a previously observed answer as historical only when an
+ // exact earlier witness is no longer supported at the same time.
+ let mut changed=vec![];let mut seen=BTreeSet::new();for witness in row["answerReceipt"]["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()){if *budget==0||seen.len()>=4{break;}let Ok(atom)=decode::<Atom>(&witness["atom"],"earlier exact answer witness")else{continue;};if !seen.insert(atom.key()){continue;}*budget=budget.saturating_sub(1);let current=s.knowledge.query(&atom,time)?;if current["status"]!="supported"{changed.push(json!({"originalWitness":witness,"currentProof":current}));}}
+ if changed.is_empty(){return Ok(None);}let text=match lang{"fr"=>"Les éléments actuels ne confirment plus une partie de la réponse précédente. Je n'ai pas encore revérifié toute la question originale.","de"=>"Die aktuellen Belege stützen einen Teil der früheren Antwort nicht mehr. Die ursprüngliche Frage ist noch nicht vollständig neu geprüft.","ja"=>"先ほどの回答の一部は現在の証拠では確認できません。元の質問全体はまだ再検証していません。",_=>"Part of that earlier answer is no longer supported by the current evidence. I haven't yet reverified the entire original question."};Ok(Some((text.to_owned(),json!({"originalHistoricalAnswerNotCurrentClaim":true,"originalWitnessRechecks":changed,"completeOriginalQuestionReevaluationEstablished":false}))))
 }
 pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
- let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let mut budget=8usize;
+ let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let mut budget=8usize;let mut reassess_budget=4usize;
  while i<rows.len(){
   let row=&rows[i];
   if plain_assertion(row){
@@ -108,7 +103,7 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
    (_,Some(t))=>(t.to_owned(),json!({"originalRouteReceiptDigest":digest("control.source-sequence-answer",&row["answerReceipt"]).ok(),"originalRouteTextPreserved":true}),"native-response"),
    _=>(unresolved(&arm_language,original),json!({"originalSourceReadingUnresolved":true}),"unresolved"),
   };
-  if let Some((note,rechecked))=changed_since_answer(s,row,&rows[i+1..],&arm_language)?{text=note;evidence["subsequentCorrectionRevalidation"]=rechecked;}
+  if let Some((note,rechecked))=changed_since_answer(s,row,&rows[i+1..],&arm_language,grant,cancel,&mut reassess_budget)?{text=note;evidence["subsequentCorrectionRevalidation"]=rechecked;}
   units.push(Utterance{indices:vec![i],text,evidence,category,language:arm_language});i+=1;
  }
  // Only grammar-complete independently replayed clauses are connected
