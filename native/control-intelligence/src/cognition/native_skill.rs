@@ -9,6 +9,8 @@ use super::{continuation, engineering};
 
 #[path="native_skill_observed_interface.rs"]
 mod observed_interface;
+#[path="native_skill_observed_evaluation.rs"]
+mod observed_evaluation;
 
 const CAPSULE: &str = "asterion.control.native-computation-skill/1";
 const CURSOR: &str = "asterion.control.native-computation-skill-cursor/1";
@@ -100,6 +102,15 @@ pub(super) fn compatible(source:&Value,target:&Value)->bool{
 pub(super) fn validate_value(v:&Value,s:&Value,path:&str)->Result<(),String>{
     if v.is_null()&&s["nullable"]==true{return Ok(());} let ok=match s["kind"].as_str(){Some("null")=>v.is_null(),Some("boolean")=>v.is_boolean(),Some("string")=>v.is_string(),Some("integer")=>v.as_i64().is_some(),Some("number")=>v.is_number(),Some("unobserved")=>true,Some("union")=>s["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().any(|variant|validate_value(v,variant,path).is_ok())),Some("array")=>{if let Some(a)=v.as_array(){for (i,x) in a.iter().enumerate(){validate_value(x,&s["item"],&join(path,&i.to_string()))?;}true}else{false}},Some("record")=>{if let Some(m)=v.as_object(){for(k,t)in object(&s["fields"],"shape fields")?{if let Some(x)=m.get(k){validate_value(x,t,&join(path,k))?;}else if t["optional"]!=true{return Err(format!("E_INPUT: required native skill input {}",join(path,k)));}}true}else{false}},_=>false};
     if ok{Ok(())}else{Err(format!("E_TYPE: native skill port {path} expects {}",s["kind"]))}
+}
+/// Value-free identities of all original known inputs, including compact
+/// post-freeze independent witness hashes. Later source-disjoint transfer
+/// cannot count the same already encountered exact input as new behavior.
+pub(super) fn stage_input_witness_digest(value:&Value)->Result<String,String>{pin("control.native-skill.stage-input",value)}
+pub(super) fn stage_observed_input_pins(stage:&Value)->Result<BTreeSet<String>,String>{
+ let mut inputs=stage["sourceExamples"].as_array().ok_or("E_INTEGRITY: original native stage source examples")?.iter().map(|r|stage_input_witness_digest(&r["input"])).collect::<Result<BTreeSet<_>,_>>()?;
+ for row in stage["actualIndependentObservedInterfaceExpansion"]["body"]["actualIndependentRowWitnesses"].as_array().into_iter().flatten(){let digest=str_field(row,"actualIndependentInputDigest")?;if digest.len()!=64||!digest.bytes().all(|b|b.is_ascii_hexdigit()){return Err("E_INTEGRITY: original independent native stage input identity".into());}inputs.insert(digest.to_owned());}
+ Ok(inputs)
 }
 /// An observed connector value cannot establish a previously unobserved
 /// collection element type merely because the execution validator accepts an
@@ -285,6 +296,7 @@ pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 /// Internal post-freeze actual source-system qualification can widen the
 /// observed typed contract without copying independent held values.
 pub(super) fn expand_independently_observed_source_interface(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{observed_interface::expand(cap,held,source,memory)}
+pub(super) fn expand_independently_observed_goal_interface(cap:&Value,assessment:&Value,role:&str,memory:u64)->Result<Value,String>{observed_evaluation::expand(cap,assessment,role,memory)}
 pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
     let b=&cap["body"];if b["schema"]!=CAPSULE||cap["digest"]!=pin("control.native-skill.capsule",b)?||b["ambientCapabilitiesAllowed"]!=false||b["externalEffectsAuthorized"]!=false||b["publicationAuthorized"]!=false||b["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill capsule identity or authority".into());}
     original_content_pins(&b["originalSourceContentPins"])?;
@@ -312,15 +324,15 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
 /// inputs. This is immutable capability metadata, not a fold template or
 /// authority to run new sources. The host still authenticates the exact
 /// original independent assessment before retaining the capsule.
-fn transition_roles(body:&Value)->Result<Option<Value>,String>{
+fn transition_roles_version(body:&Value,strict:bool)->Result<Option<Value>,String>{
  let Some([stage])=body["stages"].as_array().map(Vec::as_slice)else{return Ok(None);};
  if body["links"].as_array().is_none_or(|a|!a.is_empty()){return Ok(None);}
  let Some(inputs)=stage["inputShape"]["fields"].as_object()else{return Ok(None);};
  let Some(outputs)=stage["outputShape"]["fields"].as_object()else{return Ok(None);};
  let (Some(state),Some(event),Some(next))=(inputs.get("state"),inputs.get("event"),outputs.get("state"))else{return Ok(None);};
- if outputs.len()!=1||!compatible(next,state)||inputs.keys().any(|k|!matches!(k.as_str(),"state"|"event"|"index"|"prefix"|"context"))||
+ if outputs.len()!=1||!(if strict{compatible(next,state)}else{legacy_compatible(next,state)})||inputs.keys().any(|k|!matches!(k.as_str(),"state"|"event"|"index"|"prefix"|"context"))||
     state["optional"]==true||event["optional"]==true{return Ok(None);}
- if inputs.get("index").is_some_and(|s|s["kind"]!="integer")||inputs.get("prefix").is_some_and(|s|s["kind"]!="array"||!compatible(event,&s["item"]))||
+ if inputs.get("index").is_some_and(|s|s["kind"]!="integer")||inputs.get("prefix").is_some_and(|s|s["kind"]!="array"||!(if strict{compatible(event,&s["item"])}else{legacy_compatible(event,&s["item"])}))||
     inputs.get("context").is_some_and(|s|s["kind"]!="record"){return Ok(None);}
  let path=|n:&str|if inputs.contains_key(n){json!(format!("/step1/{n}"))}else{Value::Null};
  Ok(Some(json!({"stateInputPath":"/step1/state","stateOutputPath":"/step1/state","orderedElementInputPath":"/step1/event",
@@ -334,7 +346,7 @@ fn transition_program_digest(body:&Value)->RTransition<String>{
 }
 type RTransition<T>=Result<T,String>;
 fn validate_transition_interface(body:&Value,proof:&Value)->Result<(),String>{
- let p=&proof["body"];let Some(roles)=transition_roles(body)?else{return Err("E_INTEGRITY: original transition interface no longer composable".into());};
+ let p=&proof["body"];let strict=match p.get("typedRoleContractVersion"){None=>false,Some(v)if v.as_u64()==Some(2)=>true,_=>return Err("E_INTEGRITY: original transition typed role contract version".into())};let Some(roles)=transition_roles_version(body,strict)?else{return Err("E_INTEGRITY: original transition interface no longer composable".into());};
  let hex=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
  if proof["digest"]!=pin("control.native-skill.original-observed-transition-interface",p)?||p["schema"]!="asterion.control.original-observed-transition-interface/1"||p["roles"]!=roles||
     p["stageProgramDigest"]!=body["stages"][0]["programDigest"]||p["actualFrozenLocalProgramDigest"]!=transition_program_digest(body)?||
@@ -346,15 +358,16 @@ fn validate_transition_interface(body:&Value,proof:&Value)->Result<(),String>{
  Ok(())
 }
 pub(super) fn with_observed_transition_interface(cap:&Value,alignment:&Value,assessment:&Value)->Result<Value,String>{
- validate_capsule(cap)?;let mut body=cap["body"].clone();let Some(roles)=transition_roles(&body)?else{return Ok(cap.clone());};
+ validate_capsule(cap)?;let mut body=cap["body"].clone();let Some(roles)=transition_roles_version(&body,true)?else{return Ok(cap.clone());};
  if assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=transition_program_digest(&body)?||
    assessment["results"].as_array().is_none_or(|a|a.len()<2||a.iter().any(|r|r["partition"]!="evaluation"||r["passed"]!=true)){
       return Err("E_EVIDENCE: exact original local transition assessment required".into());}
- let p=json!({"schema":"asterion.control.original-observed-transition-interface/1","roles":roles,"stageProgramDigest":body["stages"][0]["programDigest"],
+ let mut p=json!({"schema":"asterion.control.original-observed-transition-interface/1","roles":roles,"stageProgramDigest":body["stages"][0]["programDigest"],
    "actualFrozenLocalProgramDigest":assessment["programDigest"],"originalObservedAlignmentDigest":alignment,
    "actualIndependentLocalEvidenceDigest":assessment["evidenceDigest"],"actualIndependentLocalResultDigest":assessment["resultDigest"],
    "actualFreshIndependentTransitionCount":assessment["results"].as_array().unwrap().len(),"actualIndependentOriginalTransitionsPassed":true,
    "freshDestinationSequenceOutcomeEstablished":false,"externalEffectsAuthorized":false});
+ if transition_roles_version(&body,false)?.as_ref()!=Some(&p["roles"]){p["typedRoleContractVersion"]=json!(2);}
  body["originalObservedTransitionInterface"]=json!({"body":p,"digest":pin("control.native-skill.original-observed-transition-interface",&p)?});
  let result=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&result)?;Ok(result)
 }

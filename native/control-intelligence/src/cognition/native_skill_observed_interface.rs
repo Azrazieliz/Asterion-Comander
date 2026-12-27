@@ -9,7 +9,7 @@ fn hex(v:&Value)->bool{v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b
 /// fit contracts, without needing historical held values. Record absence
 /// remains optional and empty collections remain unobserved, not arbitrary
 /// additional data. Null and numeric promotion match the native shape engine.
-fn join_shapes(shapes:&[&Value],depth:usize)->Result<Value,String>{
+pub(super) fn join_shapes(shapes:&[&Value],depth:usize)->Result<Value,String>{
  if depth>64{return Err("E_RESOURCE: observed native skill interface shape nesting".into());}
  let mut groups=BTreeMap::<String,Vec<Value>>::new();let mut nullable=false;let mut optional=false;let mut null=false;
  fn collect(s:&Value,groups:&mut BTreeMap<String,Vec<Value>>,nullable:&mut bool,optional:&mut bool,null:&mut bool,depth:usize)->Result<(),String>{
@@ -38,7 +38,7 @@ fn join_shapes(shapes:&[&Value],depth:usize)->Result<Value,String>{
  let mut joined=match alternatives.len(){0=>json!({"kind":if null||nullable{"null"}else{"unobserved"}}),1=>alternatives.remove(0),_=>json!({"kind":"union","variants":alternatives})};
  if joined["kind"]!="null"&&(nullable||null){joined["nullable"]=json!(true);}if optional{joined["optional"]=json!(true);}Ok(joined)
 }
-fn fit_shape(stage:&Value,key:&str)->Result<Value,String>{let rows=stage["sourceExamples"].as_array().ok_or("E_INTEGRITY: original native skill fit examples")?;shape(&rows.iter().map(|r|&r[key]).collect::<Vec<_>>())}
+pub(super) fn fit_shape(stage:&Value,key:&str)->Result<Value,String>{let rows=stage["sourceExamples"].as_array().ok_or("E_INTEGRITY: original native skill fit examples")?;shape(&rows.iter().map(|r|&r[key]).collect::<Vec<_>>())}
 /// The module is called only by the internal already assessed source-system
 /// path, never as a public caller-provided skill creation parameter.
 pub(super) fn expand(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{
@@ -56,10 +56,10 @@ pub(super) fn expand(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<
  let fit_input=fit_shape(stage,"input")?;let fit_output=fit_shape(stage,"output")?;let held_input=shape(&held.iter().map(|r|&r["input"]).collect::<Vec<_>>())?;let held_output=shape(&held.iter().map(|r|&r["actual"]).collect::<Vec<_>>())?;
  let input=join_shapes(&[&fit_input,&held_input],0)?;let output=join_shapes(&[&fit_output,&held_output],0)?;
  for row in held{validate_value(&row["input"],&input,"independent-observed-input")?;validate_value(&row["actual"],&output,"independent-observed-output")?;}
- if input==stage["inputShape"]&&output==stage["outputShape"]{return Ok(cap.clone());}
+ let widened=input!=stage["inputShape"]||output!=stage["outputShape"];
  let evidence=json!({"schema":SCHEMA,"actualFrozenProgramDigest":stage["programDigest"],"actualOriginalIndependentSourceId":source_id,"actualOriginalIndependentSourceSha256":source_sha,"actualOriginalIndependentSourceScopeDigest":source_scope,
  "actualIndependentComparisonDigest":pin("control.source-system.independent-outcome",&json!(held))?,"actualIndependentObservedInputShape":held_input,"actualIndependentObservedOutputShape":held_output,
- "originalFitInputShape":fit_input,"originalFitOutputShape":fit_output,"actualIndependentRowWitnesses":witnesses,"actualObservedInterfaceExpanded":true,"heldLabelsUsedToConstructProgram":false,"historicalHeldValuesRetained":false,"externalEffectsAuthorized":false});
+ "originalFitInputShape":fit_input,"originalFitOutputShape":fit_output,"actualIndependentRowWitnesses":witnesses,"actualObservedInterfaceExpanded":widened,"heldLabelsUsedToConstructProgram":false,"historicalHeldValuesRetained":false,"externalEffectsAuthorized":false});
  body["stages"][0]["inputShape"]=input;body["stages"][0]["outputShape"]=output;body["stages"][0]["actualIndependentObservedInterfaceExpansion"]=json!({"digest":pin("control.native-skill.observed-interface",&evidence)?,"body":evidence});
  let stages=body["stages"].as_array().unwrap();let links=body["links"].as_array().unwrap();let external=derived_inputs(stages,links)?;let output_contract=json!({"kind":"record","fields":{"step1":body["stages"][0]["outputShape"]}});
  body["externalInputShape"]=external;body["outputShape"]=output_contract;
@@ -72,11 +72,12 @@ pub(super) fn validate_stage(stage:&Value,fit_input:&Value,fit_output:&Value)->R
   if stage["inputShape"]!=*fit_input||stage["outputShape"]!=*fit_output{return Err("E_INTEGRITY: native skill evidence shape changed".into());}return Ok(());
  }
  let body=&evidence["body"];
- if evidence["digest"]!=pin("control.native-skill.observed-interface",body)?||body["schema"]!=SCHEMA||body["actualFrozenProgramDigest"]!=stage["programDigest"]||body["originalFitInputShape"]!=*fit_input||body["originalFitOutputShape"]!=*fit_output||body["actualObservedInterfaceExpanded"]!=true||body["heldLabelsUsedToConstructProgram"]!=false||body["historicalHeldValuesRetained"]!=false||body["externalEffectsAuthorized"]!=false||!hex(&body["actualIndependentComparisonDigest"])||!hex(&body["actualOriginalIndependentSourceSha256"])||!hex(&body["actualOriginalIndependentSourceScopeDigest"]){return Err("E_INTEGRITY: independently observed native role expansion identity changed".into());}
+ if body["schema"]=="asterion.control.independently-observed-goal-skill-interface/1"{return super::observed_evaluation::validate_stage(stage,fit_input,fit_output);}
+ if evidence["digest"]!=pin("control.native-skill.observed-interface",body)?||body["schema"]!=SCHEMA||body["actualFrozenProgramDigest"]!=stage["programDigest"]||body["originalFitInputShape"]!=*fit_input||body["originalFitOutputShape"]!=*fit_output||body["actualObservedInterfaceExpanded"].as_bool().is_none()||body["heldLabelsUsedToConstructProgram"]!=false||body["historicalHeldValuesRetained"]!=false||body["externalEffectsAuthorized"]!=false||!hex(&body["actualIndependentComparisonDigest"])||!hex(&body["actualOriginalIndependentSourceSha256"])||!hex(&body["actualOriginalIndependentSourceScopeDigest"]){return Err("E_INTEGRITY: independently observed native role expansion identity changed".into());}
  if !stage["originalEvidenceSources"].as_array().into_iter().flatten().any(|r|r["sourceId"]==body["actualOriginalIndependentSourceId"]&&r["sourceSha256"]==body["actualOriginalIndependentSourceSha256"]&&r["sourceScopeDigest"]==body["actualOriginalIndependentSourceScopeDigest"]&&r["supportKind"]=="independent-assessment"){return Err("E_PROVENANCE: independently observed native role source missing".into());}
  let fit_inputs=stage["sourceExamples"].as_array().unwrap().iter().map(|r|pin("control.native-skill.stage-input",&r["input"])).collect::<Result<BTreeSet<_>,_>>()?;let mut observed=BTreeSet::new();
  let witnesses=body["actualIndependentRowWitnesses"].as_array().filter(|r|r.len()>=2).ok_or("E_EVIDENCE: independently observed native role witnesses missing")?;
  for row in witnesses{if !hex(&row["actualIndependentInputDigest"])||!hex(&row["actualIndependentOutputDigest"])||!hex(&row["actualOriginalNativeReceiptDigest"])||row["originalSourceSpan"].as_array().is_none_or(|a|a.len()!=2||a[0].as_u64().zip(a[1].as_u64()).is_none_or(|(a,z)|a>=z))||fit_inputs.contains(row["actualIndependentInputDigest"].as_str().unwrap())||!observed.insert(row["actualIndependentInputDigest"].as_str().unwrap()){return Err("E_PROVENANCE: independent observed native role witness changed".into());}}
  let input=join_shapes(&[fit_input,&body["actualIndependentObservedInputShape"]],0)?;let output=join_shapes(&[fit_output,&body["actualIndependentObservedOutputShape"]],0)?;
- if stage["inputShape"]!=input||stage["outputShape"]!=output||(input==*fit_input&&output==*fit_output){return Err("E_INTEGRITY: independently observed role join changed".into());}Ok(())
+ if stage["inputShape"]!=input||stage["outputShape"]!=output||body["actualObservedInterfaceExpanded"]!=json!(input!=*fit_input||output!=*fit_output){return Err("E_INTEGRITY: independently observed role join changed".into());}Ok(())
 }

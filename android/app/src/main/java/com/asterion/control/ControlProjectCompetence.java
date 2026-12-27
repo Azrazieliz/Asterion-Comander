@@ -3,6 +3,7 @@ package com.asterion.control;
 import android.content.Context;
 import org.json.*;
 import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collections;
@@ -63,6 +64,33 @@ final class ControlProjectCompetence {
                 !((evaluation?"evaluation":"fit").equals(table.opt("partition")))||!roots.add(root))throw new SecurityException("Original source cohort member changed.");}
         return roots;
     }
+    /** New ordinary portable goals retain source-disjoint protected evaluator
+     * type evidence even when the observed contract did not widen. Original
+     * held values stay in the reviewed Work, not the retained capsule. */
+    private static boolean actualObservedGoalInterface(JSONObject acquisition,JSONObject body,JSONObject assessment,JSONObject mapping,JSONArray outcomes,Set<String> evaluationRoots)throws Exception{
+        JSONArray stages=body.getJSONArray("stages");if(stages.length()!=1){for(int i=0;i<stages.length();i++)if(stages.getJSONObject(i).optJSONObject("actualIndependentObservedInterfaceExpansion")!=null)return false;return true;}JSONObject stage=stages.getJSONObject(0),expansion=stage.optJSONObject("actualIndependentObservedInterfaceExpansion");
+        if(expansion==null)return true; // Older exact qualified Work remains valid.
+        JSONObject proof=expansion.getJSONObject("body");JSONArray witnesses=proof.getJSONArray("actualIndependentRowWitnesses"),sourcePins=proof.getJSONArray("originalIndependentSourcePins");
+        String role=Boolean.TRUE.equals(acquisition.opt("singleStateTransitionCompetence"))?"state":mapping.getString("fieldRole");
+        if(!"asterion.control.independently-observed-goal-skill-interface/1".equals(proof.opt("schema"))||!sha(expansion.optString("digest"))||
+            !stage.getString("programDigest").equals(proof.optString("actualFrozenWrappedProgramDigest"))||!assessment.getString("programDigest").equals(proof.optString("actualEvaluatedOriginalProgramDigest"))||!role.equals(proof.optString("actualOutputRecordRole"))||
+            !assessment.getString("evidenceDigest").equals(proof.optString("actualIndependentEvidenceDigest"))||!assessment.getString("resultDigest").equals(proof.optString("actualIndependentAssessmentResultDigest"))||!assessment.getJSONObject("checkpoint").getString("digest").equals(proof.optString("actualIndependentEvaluatorCheckpointDigest"))||
+            !(proof.opt("actualObservedInterfaceExpanded") instanceof Boolean)||!Boolean.FALSE.equals(proof.opt("heldLabelsUsedToConstructProgram"))||!Boolean.FALSE.equals(proof.opt("historicalHeldValuesRetained"))||!Boolean.FALSE.equals(proof.opt("externalEffectsAuthorized"))||witnesses.length()!=outcomes.length()||sourcePins.length()==0)return false;
+        java.util.Map<String,JSONObject> tables=new java.util.LinkedHashMap<>();JSONArray cohort=mapping.optJSONArray("evaluationTables");if(cohort==null)cohort=new JSONArray().put(mapping.getJSONObject("evaluationTable"));
+        for(int i=0;i<cohort.length();i++){JSONObject table=cohort.getJSONObject(i);if(tables.put(table.getString("sourceId"),table)!=null)return false;}
+        Set<String> represented=new LinkedHashSet<>(),scopePins=new LinkedHashSet<>();JSONArray support=stage.getJSONArray("originalEvidenceSources");
+        for(int i=0;i<sourcePins.length();i++){JSONObject source=sourcePins.getJSONObject(i);String root=source.getString("sourceId");JSONObject table=tables.get(root);
+            if(table==null||!"independent-assessment".equals(source.opt("supportKind"))||!Boolean.TRUE.equals(source.opt("sourceSupportRequiresHostRevalidation"))||!table.getString("sourceSha256").equals(source.optString("sourceSha256"))||!table.getString("scopeDigest").equals(source.optString("sourceScopeDigest"))||!scopePins.add(pin(source)))return false;
+            Set<String> declared=sourceWitnessPins(source.optJSONArray("originalIndependentWitnessSha256s")),original=sourceWitnessPins(table.optJSONArray("originalIndependentWitnessSha256s"));if(!declared.equals(original))return false;
+            boolean found=false;for(int j=0;j<support.length();j++)if(pin(source).equals(pin(support.getJSONObject(j))))found=true;if(!found)return false;represented.add(root);
+        }
+        if(!represented.equals(evaluationRoots))return false;
+        Set<String> inputs=new LinkedHashSet<>();for(int i=0;i<outcomes.length();i++){JSONObject result=outcomes.getJSONObject(i),row=witnesses.getJSONObject(i);
+            if(!result.getString("observation").equals(row.optString("originalObservationId"))||!result.getString("sourceRoot").equals(row.optString("originalSourceId"))||!sha(row.optString("actualIndependentInputDigest"))||!sha(row.optString("actualIndependentOutputDigest"))||!sha(row.optString("actualOriginalNativeReceiptDigest"))||!inputs.add(row.getString("actualIndependentInputDigest")))return false;
+        }
+        return true;
+    }
+    private static Set<String> sourceWitnessPins(JSONArray rows)throws Exception{Set<String> pins=new LinkedHashSet<>();for(int i=0;rows!=null&&i<rows.length();i++){String p=rows.getString(i);if(!sha(p))throw new SecurityException("Original independently observed goal source witness changed.");pins.add(p);}return pins;}
     private static boolean actualQualifiedAcquisition(JSONObject a)throws Exception{
         if(a==null)return false;
         JSONObject cap=a.getJSONObject("capsule"),body=cap.getJSONObject("body"),assessment=a.getJSONObject("independentAssessment"),construction=a.getJSONObject("constructionCandidate");
@@ -76,7 +104,7 @@ final class ControlProjectCompetence {
         JSONObject mapping=a.getJSONObject("selectedMapping");LinkedHashSet<String> fitRoots=mappingRoots(mapping,false),evaluationRoots=mappingRoots(mapping,true);
         if(!Collections.disjoint(fitRoots,evaluationRoots))return false;LinkedHashSet<String> ids=new LinkedHashSet<>(),actualRoots=new LinkedHashSet<>();
         for(int j=0;j<outcomes.length();j++){JSONObject outcome=outcomes.getJSONObject(j);if(!Boolean.TRUE.equals(outcome.opt("passed"))||!"evaluation".equals(outcome.opt("partition"))||!evaluationRoots.contains(outcome.optString("sourceRoot"))||!ids.add(outcome.getString("observation")))return false;actualRoots.add(outcome.getString("sourceRoot"));}
-        return actualRoots.equals(evaluationRoots);
+        return actualRoots.equals(evaluationRoots)&&actualObservedGoalInterface(a,body,assessment,mapping,outcomes,evaluationRoots);
     }
     private static JSONArray qualifiedStudyComponents(JSONObject full,JSONObject result){
         JSONArray selected=new JSONArray(),primary=result.optJSONArray("actualSourceDerivedCompetenceAcquisitions"),auxiliary=result.optJSONArray("actualSourceDerivedTransitionCompetenceAcquisitions");

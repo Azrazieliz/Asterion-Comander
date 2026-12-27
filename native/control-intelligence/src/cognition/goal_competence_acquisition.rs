@@ -597,13 +597,13 @@ fn freeze_incumbent_competition(q:&Value,mapping:&Value,fit:&[Value],evaluation:
    let [role]=available.as_slice()else{valid=false;break;};correspondence.insert(p.clone(),role.clone());used.insert(role.clone());
   }
   if !valid||correspondence.is_empty(){continue;}
-  let historical_inputs=stage["sourceExamples"].as_array().into_iter().flatten().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>();
+  let historical_inputs=native_skill::stage_observed_input_pins(stage)?;
   // Input identity is not a label. A previously observed identical stage
   // input cannot provide fresh independent behavioral comparison even when
   // it is repackaged in a different current source document.
   if evaluation.iter().any(|r|{
     let fresh=correspondence.iter().map(|(old,current)|r["input"].get(current).map(|v|(old.clone(),v))).collect::<Option<BTreeMap<_,_>>>();
-    fresh.is_none_or(|x|historical_inputs.contains(&sha(&json!(x).to_string())))
+    fresh.is_none_or(|x|native_skill::stage_input_witness_digest(&json!(x)).map_or(true,|digest|historical_inputs.contains(&digest)))
   }){continue;}
   let direct_input=correspondence.iter().all(|(a,b)|a==b)&&current_fields.len()==prior_fields.len();
   let direct_role=direct_input&&output==output_role;
@@ -659,6 +659,16 @@ fn incumbent_decision(v:&Value)->Value{
   "newIndependentBehavioralOrMeasuredExecutionBenefitEstablished":recommendation=="replace-exact-incumbent-after-owner-review",
   "historicalLabelsUsedToConstructAlternateCandidate":false,"activationAuthorized":false,"externalEffectsAuthorized":false})
 }
+fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value)->Value{
+ if v["actualIndependentIncumbentCompetition"].is_null(){return Value::Null;}
+ let mut comparisons=v["actualIncumbentComparisons"].as_array().cloned().unwrap_or_default();let Some([current])=cap["body"]["stages"].as_array().map(Vec::as_slice)else{return v["actualIndependentIncumbentCompetition"].clone();};
+ for row in &mut comparisons{if row["exactSameExternalRoleContract"]!=true{continue;}let prior=q["skills"].as_object().into_iter().flatten().map(|(_,skill)|skill).find(|skill|skill["digest"]==row["retainedCapsuleDigest"]);
+  let exact=prior.and_then(|skill|skill["body"]["stages"].as_array()).and_then(|stages|if stages.len()==1{Some(&stages[0])}else{None}).is_some_and(|stage|stage["inputShape"]==current["inputShape"]&&stage["outputShape"]==current["outputShape"]);
+  if !exact{row["exactSameExternalRoleContract"]=json!(false);row["comparableDirectNativeProgram"]=json!(false);row["actualPortableObservedTypeContractDiffers"]=json!(true);}
+ }
+ let basis=json!({"actualIncumbentComparisons":comparisons,"frozenIncumbentCompetition":v["frozenIncumbentCompetition"],"assessment":v["assessment"]});let mut decision=incumbent_decision(&basis);decision["actualPortableObservedRoleComparisonRevalidated"]=json!(true);decision
+}
+
 fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
  let (role,shape,objective)=target(q)?;let body=&q["goalDraft"]["body"];
  let consumer=if let Some(g)=q.get("selectedGap"){body["nodes"].as_array().into_iter().flatten().find(|n|n["id"]==g["node"]).map(|n|json!({"capabilityDigest":n["capabilityDigest"],"inputPath":g["inputPath"]})).unwrap_or(Value::Null)}else{Value::Null};
@@ -970,10 +980,14 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let source_candidate=json!({"originalEvidenceSources":sources,"originalSourceContentPins":pins,"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,
               "sourceRoot":source,"originalObjective":objective,"program":program,"prospectiveEvaluation":examples,"sourceExamplesAreExecutablePredictions":true});
             match native_skill::create(&json!({"name":format!("local-transition-{}",&scope[..16]),"objective":objective,"sourceRoot":source,"candidates":[source_candidate],"grant":g}),c){
-                Ok(created)if created["state"]=="native-computation-skill-created"&&
-                    native_skill::compatible(&study["independentObservedInputShape"],&created["capsule"]["body"]["stages"][0]["inputShape"])&&
-                    native_skill::compatible(&study["independentObservedOutputShape"],&created["capsule"]["body"]["stages"][0]["outputShape"])=>{
-                    let local_capsule=native_skill::with_observed_transition_interface(&created["capsule"],&study["originalObservedAlignmentDigest"],&study["independentAssessment"])?;
+                Ok(created)if created["state"]=="native-computation-skill-created"=>{
+                    let memory=g["memoryBytes"].as_u64().unwrap_or(64<<20);
+                    let local_capsule=match native_skill::expand_independently_observed_goal_interface(&created["capsule"],&study["independentAssessment"],"state",memory).and_then(|qualified|native_skill::with_observed_transition_interface(&qualified,&study["originalObservedAlignmentDigest"],&study["independentAssessment"])){
+                        Ok(qualified)=>qualified,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{
+                            v["localTransitionQualificationDisposition"]=json!({"state":"portable-local-transition-interface-unresolved","actualIndependentLocalProgramPassed":true,"actualOriginalInterfaceProofBlocker":e,"wholeSequenceQualificationPreserved":true});
+                            v["localTransitionStudy"]=Value::Null;v["phase"]=json!("portable-skill-construction");return Ok(suspended(&v,Value::Null));
+                        }
+                    };
                     let local_stage=&local_capsule["body"]["stages"][0];
                     let identical=q["skills"].as_object().into_iter().flatten().filter(|(name,_)|name.starts_with("project:")||name.starts_with("transient-study:")).find_map(|(_,cap)|{
                         let [stage]=cap["body"]["stages"].as_array()?.as_slice()else{return None;};
@@ -1015,10 +1029,16 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let created=native_skill::create(&json!({"name":format!("workflow-role-{}",&scope[..16]),"objective":mapping["originalObjective"],
                 "sourceRoot":source,"candidates":[candidate],"grant":g}),c)?;
             if created["state"]!="native-computation-skill-created"{return Err("E_EVIDENCE: acquired source did not establish a portable typed skill".into());}
-            let unified_outcome=super::experience_kernel::acquired_outcome(&created["capsule"],&v["candidate"],&v["assessment"],mapping,&outcome_sources,&v["actualIndependentIncumbentCompetition"]);
+            let memory=g["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let capsule=match native_skill::expand_independently_observed_goal_interface(&created["capsule"],&v["assessment"],role,memory){
+                Ok(qualified)=>qualified,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE: native skill requires at least ")=>{let minimum=e.strip_prefix("E_RESOURCE: native skill requires at least ").and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<u64>().ok()).unwrap_or(memory.saturating_add(1));return Ok(suspended(&v,json!({"kind":"memory","minimumMemoryBytes":minimum,"detail":e})));},
+                Err(e)=>return Ok(json!({"state":"source-derived-workflow-portable-interface-unresolved","selectedMapping":mapping,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],"actualOriginalIndependentNativeProgramPassed":true,"actualPortableInterfaceQualified":false,"actualOriginalInterfaceProofBlocker":e,"sourceDisjointEvaluationPassed":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+            };
+            let competition=portable_incumbent_decision(&v,q,&capsule);
+            let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&competition);
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
-                "capsule":created["capsule"],"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
-                "actualIndependentIncumbentCompetition":v["actualIndependentIncumbentCompetition"],
+                "capsule":capsule,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
+                "actualIndependentIncumbentCompetition":competition,
                 "actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
                 "localTransitionQualificationDisposition":v["localTransitionQualificationDisposition"],
                 "actualDerivedInputContract":v["effectiveInputContract"],"actualSourceQualifiedRelationalDonorStudy":relational_donors::qualification(&v["actualRelationalDonorStudy"],&v["corpus"],&v["candidate"],&v["assessment"]),"actualPriorStructuralRepair":v["actualPriorStructuralRepair"],"actualPriorStructuralRepairDisposition":v["actualPriorStructuralRepairDisposition"],"actualSourceGroundedGraphDonorCandidates":v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("actualFrozenWholeGraphDonor")).collect::<Vec<_>>(),"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,

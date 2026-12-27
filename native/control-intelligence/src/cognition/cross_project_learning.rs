@@ -85,13 +85,13 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
  }
  if seen.len()!=fit.len()+eval.len(){return Err("E_SCOPE: original destination selected case sources unavailable".into());}
  let fit_pins=fit_cases.iter().filter_map(|r|r["inputPin"].as_str()).collect::<BTreeSet<_>>();
- let historic_inputs=if cap["body"]["stages"].as_array().is_some_and(|a|a.len()==1)&&cap["body"]["links"].as_array().is_some_and(Vec::is_empty){
-  cap["body"]["stages"][0]["sourceExamples"].as_array().into_iter().flatten().map(|r|sha(&json!({"step1":r["input"]}).to_string())).collect::<BTreeSet<_>>()
- }else{BTreeSet::new()};
+ let single=cap["body"]["stages"].as_array().is_some_and(|a|a.len()==1)&&cap["body"]["links"].as_array().is_some_and(Vec::is_empty);
+ let historic_inputs=if single{native_skill::stage_observed_input_pins(&cap["body"]["stages"][0])?}else{BTreeSet::new()};
  let mut eval_pins=BTreeMap::new();let mut unique_eval=Vec::new();
  for row in eval_cases{
   let input=st(&row,"inputPin")?.to_owned();
-  if fit_pins.contains(input.as_str())||historic_inputs.contains(&input){return Err("E_SCOPE: identical known original input across construction and independent destination outcome assessment".into());}
+  let historic=if single{let effective=row["input"].get("step1").cloned().unwrap_or_else(||if cap["body"]["stages"][0]["inputShape"]["kind"]=="record"{json!({})}else{Value::Null});historic_inputs.contains(&native_skill::stage_input_witness_digest(&effective)?)}else{false};
+  if fit_pins.contains(input.as_str())||historic{return Err("E_SCOPE: identical known original input across construction and independent destination outcome assessment".into());}
   if let Some(old)=eval_pins.insert(input,row["expected"].clone()){if old!=row["expected"]{return Err("E_EVIDENCE: contradictory independent destination outcome labels".into());}continue;}
   unique_eval.push(row);
  }
