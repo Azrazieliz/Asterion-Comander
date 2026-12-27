@@ -243,7 +243,7 @@ pub(super) fn reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Opti
 fn root_set(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>,depth:usize){if depth>12||o.len()>128{return;}match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"originalSource"|"utteranceSource"|"originalUtteranceSource"|"goalSource"|"priorQuerySource"|"originalLexicalSourceRoot"){if let Some(id)=v.as_str().filter(|x|!x.is_empty()){o.insert(id.into());}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"referenceSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,o,depth+1);}},Value::Array(a)=>for v in a.iter().take(64){walk(v,o,depth+1)},_=>{}}}walk(v,&mut out,0);out}
 fn pin(v:&Value)->Result<String,String>{let mut v=v.clone();if let Some(m)=v.as_object_mut(){m.remove("digest");}digest("control.source-conversation-intent",&v)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
-fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref()).take(24).cloned().collect()}
+pub(super) fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref()).take(24).cloned().collect()}
 /// Actual conversation insertion order, not event chronology or source-id sort.
 /// A source may have multiple independently retained clauses; keep its single
 /// conversational position, never derive temporal order from a hash.

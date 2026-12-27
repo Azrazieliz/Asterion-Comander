@@ -9,6 +9,7 @@ use super::{engineering,native_skill};
 type R<T>=Result<T,String>;
 #[path="goal_graph_operator.rs"] mod graph_operator;
 #[path="goal_prior_repair.rs"] mod prior_repair;
+#[path="goal_program_abstraction.rs"] mod program_abstraction;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -297,7 +298,7 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool)->R<Vec<Valu
             lineage.extend(support.iter().filter_map(|r|r["sourceId"].as_str()));
             let mut content=support.iter().flat_map(witness_pins).collect::<BTreeSet<_>>();content.extend(skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
             corpus.push(json!({"sourceRoot":format!("acquired-skill:{}:{}:{}",name,skill["digest"],stage["id"]),
-                "sourceLineage":lineage,"sourceContentLineage":content,"retainedSourceEvidence":support,"program":stage["program"]}));
+                "sourceLineage":lineage,"sourceContentLineage":content,"retainedSourceEvidence":support,"program":stage["program"],"inputTypes":program_abstraction::input_types(&stage["inputShape"]),"originalComputationDomainIdentity":sha(&stage["sourceObjective"].to_string())}));
             if corpus.len()>64{return Err("E_RESOURCE: source program acquisition corpus".into());}
         }
     }
@@ -700,13 +701,14 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     let g=grant(q,&v)?;
     match v["phase"].as_str(){
         Some("acquire-source-grammar")=>{
-            let mut request=json!({"corpus":v["corpus"],"start":mapping["outputType"],"retainWholePrograms":false,"retainClosedSubplans":true,"grant":g});
+            let native_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|r["abstractCandidateOnly"]!=true).cloned().collect::<Vec<_>>();
+            let mut request=json!({"corpus":native_corpus,"start":mapping["outputType"],"retainWholePrograms":false,"retainClosedSubplans":true,"grant":g});
             if !v["child"].is_null(){request["checkpoint"]=v["child"].clone();}
             let acquired=engineering::acquire_grammar(&request,c)?;
             if acquired["state"]=="acquired"{
                 let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;
                 let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;
-                let grammar=graph_operator::augment(&grammar,&v["corpus"])?;
+                let grammar=graph_operator::augment(&grammar,&v["corpus"])?;let (grammar,abstraction)=program_abstraction::augment(&grammar,&v["corpus"],c)?;v["actualSourceDisjointProgramAbstractionStudy"]=abstraction;
                 if prior_scope.is_object(){if let Some(search)=prior_repair::start(&prior_executable,&effective_mapping,&grammar,&v["fit"])?{v["constructionGrammar"]=grammar;v["phase"]=json!("repair-prior-executable-from-fresh-fit");v["child"]=search;return Ok(suspended(&v,Value::Null));}v["actualPriorStructuralRepairDisposition"]=json!("prior-typed-interface-not-exactly-established");}
                 // Automatically factor fixed structured outputs into
                 // original typed field-expression goals. The complete
@@ -816,6 +818,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         Some("independent-source-evaluation")=>{
             let assessed=engineering::resume_evaluation(&v["child"],&g,c)?;
             if assessed["state"]=="suspended"{v["child"]=assessed["checkpoint"].clone();return Ok(suspended(&v,assessed["blocker"].clone()));}
+            {let candidate=v["candidate"].clone();program_abstraction::qualify(&mut v["actualSourceDisjointProgramAbstractionStudy"],&candidate,&assessed);}
             if assessed["state"]!="evaluated"||assessed["passed"]!=true{
                 let (sources,inherited)=acquisition_source_lineage(&v,mapping);let construction_scope=prior_repair::construction_scope(&sources,&inherited);
                 let failure=seal(&json!({"schema":"asterion.control.original-competence-failure/1",
@@ -826,7 +829,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     "originalEvaluationInputPins":v["evaluation"].as_array().unwrap().iter().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>(),
                     "externalEffectsAuthorized":false}));
                 return Ok(json!({"state":"competence-independent-evaluation-failed","selectedMapping":mapping,"actualDerivedInputContract":v["effectiveInputContract"],
-                    "independentAssessment":assessed,"failureLearningReceipt":failure,"heldOutLabelsFedBackIntoSearch":false,
+                    "independentAssessment":assessed,"failureLearningReceipt":failure,"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],"heldOutLabelsFedBackIntoSearch":false,
                     "requiresNewIndependentEvaluationSourceBeforeAnotherCandidate":true,"externalEffectsAuthorized":false,"activationAuthorized":false}));
             }
             v["assessment"]=assessed;v["phase"]=json!(after_candidate_assessment_phase(&v));v["child"]=Value::Null;
@@ -965,7 +968,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let created=native_skill::create(&json!({"name":format!("workflow-role-{}",&scope[..16]),"objective":mapping["originalObjective"],
                 "sourceRoot":source,"candidates":[candidate],"grant":g}),c)?;
             if created["state"]!="native-computation-skill-created"{return Err("E_EVIDENCE: acquired source did not establish a portable typed skill".into());}
-            Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,
+            Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
                 "capsule":created["capsule"],"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
                 "actualIndependentIncumbentCompetition":v["actualIndependentIncumbentCompetition"],
                 "actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],

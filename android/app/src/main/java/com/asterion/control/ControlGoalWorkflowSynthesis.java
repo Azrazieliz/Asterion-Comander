@@ -102,6 +102,17 @@ final class ControlGoalWorkflowSynthesis {
                 if(observations.length()!=before+1)throw new SecurityException("Original native relation observation exceeds structured study extent.");
                 observations.getJSONObject(observations.length()-1).put("actualNativeRelationWorkRevalidated",true).put("originalIndependentWitnessSha256s",projection.getJSONArray("originalIndependentWitnessSha256s")).put("originalRelationWorkResultPin",resultPin);
                 work.add(id);extent+=text.length();
+            }else if(ControlFailedCompetenceOperatorSource.KIND.equals(kind)){
+                String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");if(!seen.add(id))throw new SecurityException("Choose one original failed computation source per Work.");
+                JSONObject original=ControlFailedCompetenceOperatorSource.select(ts,project,conversation,id,resultPin);String text=original.getString("sourceJson");int before=observations.length();
+                source(observations,scopes,original.getString("sourceId"),original.getString("sourceKind"),original.getString("scopeDigest"),original.getString("name"),text,null);
+                if(observations.length()!=before+1)throw new SecurityException("Original failed computation exceeds source abstraction extent.");
+                observations.getJSONObject(observations.length()-1).put("originalSourceOperatorOnly",true).put("actualFailedCompetenceConstructionRevalidated",true)
+                    .put("originalIndependentWitnessSha256s",original.getJSONArray("originalIndependentWitnessSha256s")).put("originalFailedCompetenceWorkResultPin",resultPin);
+                JSONArray sourceRoots=original.getJSONArray("sourceDependencies"),sourceWorks=original.getJSONArray("hostEvidenceTaskDependencies");
+                for(int j=0;j<sourceRoots.length();j++)roots.add(sourceRoots.getString(j));
+                for(int j=0;j<sourceWorks.length();j++)work.add(sourceWorks.getString(j));
+                extent+=text.length();
             }else if(ControlProjectCompilerContinuation.REVISION_STUDY_KIND.equals(kind)){
                 String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");if(!seen.add(id))throw new SecurityException("Choose one original revision evidence projection per settled Work source.");
                 JSONObject revision=ControlProjectCompilerContinuation.revisionStudySource(app,ts,store,project,conversation,id,resultPin);

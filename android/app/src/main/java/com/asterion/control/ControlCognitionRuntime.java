@@ -1492,6 +1492,10 @@ public final class ControlCognitionRuntime {
         JSONArray choices=sourceSystemInventionChoices(project),rows=tasks.snapshot().optJSONArray("tasks");
         for(int i=0;rows!=null&&i<rows.length();i++){
             JSONObject row=rows.optJSONObject(i),request=row==null?null:row.optJSONObject("request"),result=row==null?null:row.optJSONObject("result");
+            if(request!=null&&result!=null&&ControlFailedCompetenceOperatorSource.supports(result)){
+                String failedId=row.getString("id"),failedPin=ControlCognitiveTasks.requestSha256(result);
+                if(tasks.reviewedResultCurrent(failedId,failedPin,project,conversation))choices.put(new JSONObject().put("kind",ControlFailedCompetenceOperatorSource.KIND).put("taskId",failedId).put("resultPin",failedPin).put("name","Failed computation abstraction: "+row.optString("objective","original learned computation")));
+            }
             if(request==null||result==null||!ControlProjectCompilerContinuation.OP.equals(request.optString("operation"))||!Boolean.TRUE.equals(result.opt("actualPairedWorkerReceiptSourceMatched")))continue;
             JSONObject experience=result.optJSONObject("actualSourceExecutionExperience");
             if(experience==null||experience.optJSONArray("actualOriginalObservedRecords")==null||experience.getJSONArray("actualOriginalObservedRecords").length()==0||!result.optString("actualPairedWorkerReceiptSha256").equals(experience.optString("actualWorkerReceiptSha256")))continue;

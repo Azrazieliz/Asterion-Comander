@@ -128,6 +128,7 @@ fn main(){let result=(||->Result<serde_json::Value,String>{let mut raw=String::n
 #[path="repository_intrinsic_mechanism.rs"] mod intrinsic_mechanism;
 #[path="higher_order_source_search.rs"] mod higher_order_source_search;
 #[path="latent_stream_invention.rs"] mod latent_stream_invention;
+#[path="grid_recurrence_synthesis.rs"] mod grid_recurrence_synthesis;
 #[path="relational_group_invention.rs"] mod relational_group_invention;
 #[path="pairwise_relation_invention.rs"] mod pairwise_relation_invention;
 #[path="recursive_structure_invention.rs"] mod recursive_structure_invention;
@@ -272,12 +273,15 @@ fn compose_grid(inputs:&[Value],outputs:&[Value],donors:&[Donor],q:&Value,b:&mut
  if round==1||round==depth{let available=pool.values().cloned().collect::<Vec<_>>();collection_producers(&available,donors,inputs,&mut pool,max,cap,counter,b,c)?;if let Some(t)=desired(outputs,&pool){if !t.sources.is_empty()&&!t.ambiguous{break;}}recurrent_producers(&available,donors,inputs,&mut pool,max,cap,counter,b,c)?;if let Some(t)=desired(outputs,&pool){if !t.sources.is_empty()&&!t.ambiguous{break;}}}
  }
  let mut direct=desired(outputs,&pool);
+ let mut recurrence_alternative=None;
+ if direct.is_none()&&!donors.is_empty(){if let Some(t)=grid_recurrence_synthesis::search(inputs,outputs,q,b,c)?{if !t.ambiguous{return Ok((Some(t),assignments,depth_done));}recurrence_alternative=Some(t);}}
  if direct.is_none(){let work=(cap.saturating_sub(*counter)/3).saturating_mul(16);let cost=relational_group_invention::expand(&mut pool,inputs,outputs,q["objective"].as_str().unwrap_or(""),max,work,c)?;*counter=(*counter).saturating_add(cost.div_ceil(16));direct=desired(outputs,&pool);}
  if direct.is_none(){let work=(cap.saturating_sub(*counter)/3).saturating_mul(16);let cost=recursive_structure_invention::expand(&mut pool,inputs,outputs,donors,max,work,b,c)?;*counter=(*counter).saturating_add(cost.div_ceil(16));direct=desired(outputs,&pool);}
  if direct.is_none(){let work=(cap.saturating_sub(*counter)/3).saturating_mul(16);let cost=pairwise_relation_invention::expand(&mut pool,inputs,outputs,donors,max,work,b,c)?;*counter=(*counter).saturating_add(cost.div_ceil(16));direct=desired(outputs,&pool);}
  if direct.is_none(){let work=(cap.saturating_sub(*counter)/2).saturating_mul(16);let cost=higher_order_source_search::expand(&mut pool,inputs,outputs,donors,max,work,b,c)?;*counter=(*counter).saturating_add(cost.div_ceil(16));direct=desired(outputs,&pool);}
  if direct.is_none(){let work=cap.saturating_sub(*counter)/2;let cost=intrinsic_mechanism::expand(&mut pool,outputs,max,work,c)?;*counter+=cost;direct=desired(outputs,&pool);}
  let selected=if direct.is_none(){conditional_architecture(outputs,&pool,cap,counter,c)?}else{direct};
+ let selected=if selected.as_ref().is_some_and(|t|!t.ambiguous){selected}else{recurrence_alternative.or(selected)};
  Ok((selected,assignments,depth_done))
 }
 fn dispatch_system(inputs:&[Value],outputs:&[Value],donors:&[Donor],q:&Value,b:&mut Budget,c:&AtomicBool,counter:&mut usize)->Result<Option<Term>,String>{
@@ -339,7 +343,8 @@ pub(super) fn invent_repository_feature(q:&Value,fit:&[Example],ports:&[(String,
   donors.push(Donor{root:root.clone(),symbol:port.declaration.name.clone(),language:port.declaration.language.clone(),program:port.program.clone(),names:args.iter().map(|(k,v)|(k.clone(),v.clone())).collect(),return_shape,source_binding:json!({"actualOriginalDeclaration":port.declaration.entry,"actualOriginalSourceBinding":port.actual_source_binding}),link,entry,pin});
  }
  let mut count=0;let latent=latent_stream_invention::search(&inputs,&outputs,q,&objective,b,c)?;
- let (candidate,assignments,depth)=if latent.is_some(){(latent,0,0)}else{compose_grid(&inputs,&outputs,&donors,q,b,c,&mut count)?};
+ let recurrence=if latent.is_none()&&donors.is_empty(){grid_recurrence_synthesis::search(&inputs,&outputs,q,b,c)?}else{None};
+ let (candidate,assignments,depth)=if latent.is_some()||recurrence.as_ref().is_some_and(|t|!t.ambiguous){(latent.or(recurrence),0,0)}else{let (existing,assignments,depth)=compose_grid(&inputs,&outputs,&donors,q,b,c,&mut count)?;(if existing.as_ref().is_some_and(|t|!t.ambiguous){existing}else{recurrence.or(existing)},assignments,depth)};
  let mut result=json!({"actualSourceRoleInventory":donors.iter().map(|d|json!({"sourceRoot":d.root,"sourcePort":d.symbol,"programDigest":d.pin,"originalSourceBinding":d.source_binding})).collect::<Vec<_>>(),"actualSourceOperandAssignments":count,"initialDirectAssignments":assignments,"completedCompositionDepth":depth,"fitOnlyOriginalObjectiveEvidence":true,"independentOriginalEvidenceUsed":false,"actualOriginalRepositoryWritten":false});
  let Some(mut t)=candidate else{result["state"]=json!("native-original-repository-feature-mechanism-unresolved");return Ok(result);};
  if t.ambiguous&&!t.alternatives.is_empty(){let defs=donors.iter().flat_map(|d|d.link.iter().map(|(k,v)|(k.clone(),v.clone()))).collect::<BTreeMap<_,_>>();let input=shape(&inputs);
@@ -365,8 +370,9 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
  let no_prior_components=["reviewedSourceRepositories","reviewedInventedAlgorithms","reviewedCompositeAbstractions"].iter().all(|k|q[*k].as_array().is_none_or(|a|a.is_empty()));let donors=if no_prior_components{vec![]}else{acquire(q,&mut b,c)?};let mut total_assignments=0;
  let operation_goal=objective.split('{').next().unwrap_or(&objective).to_ascii_lowercase();let explicit_operations=operation_goal.split(|c:char|!c.is_alphabetic()).any(|x|matches!(x,"operations"|"commands"|"actions"|"workflows"));
  let latent=latent_stream_invention::search(&inputs,&outputs,q,&objective,&mut b,c)?;
- let early=if latent.is_some(){latent}else if explicit_operations{dispatch_system(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?}else{None};
- let (term,assignments,depth_done)=if early.is_some(){(early,0,0)}else{let (direct,assignments,depth_done)=compose_grid(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?;let t=match direct{Some(t)if !t.ambiguous&&!t.sources.is_empty()=>Some(t),prior=>prior};(t,assignments,depth_done)};
+ let recurrence=if latent.is_none()&&!explicit_operations&&donors.is_empty(){grid_recurrence_synthesis::search(&inputs,&outputs,q,&mut b,c)?}else{None};
+ let early=if latent.is_some(){latent}else if explicit_operations{dispatch_system(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?}else{recurrence.clone().filter(|t|!t.ambiguous)};
+ let (term,assignments,depth_done)=if early.is_some(){(early,0,0)}else{let (direct,assignments,depth_done)=compose_grid(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?;let t=if direct.as_ref().is_some_and(|t|!t.ambiguous){direct}else{recurrence.or(direct)};(t,assignments,depth_done)};
  let mut result=json!({"schema":"asterion.control.invented-source-system/1","originalObjective":objective,"sourceRoot":root,"objectiveExamples":fit.iter().map(|e|json!({"sourceSpan":[e.span.0,e.span.1],"input":e.input,"output":e.output})).collect::<Vec<_>>(),"derivedPublicInputInterface":input_shape,"derivedPublicOutputInterface":output_shape,"originalOperatorPortsInventoried":donors.iter().map(|d|json!({"root":d.root,"port":d.symbol,"programDigest":d.pin})).collect::<Vec<_>>(),"originalMultilingualSourcePorts":donors.iter().map(|d|json!({"root":d.root,"port":d.symbol,"language":d.language,"sourceBinding":d.source_binding,"typedReturnShape":d.return_shape})).collect::<Vec<_>>(),"actualSourceOperandAssignments":total_assignments,"initialDirectOperandAssignments":assignments,"completedCompositionDepth":depth_done,"manuallySuppliedSourceWiring":false,"originalMechanismFromIntrinsicProductionBasis":no_prior_components,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false,"actualTargetPackageCompilationEstablished":false,"naturalLanguageObjectiveInterpretationProven":false});
  if let Some(model)=derived{result["objectiveExamples"]=json!([]);result["sourceDerivedConstraintFitEvidence"]=model["fitEvidence"].clone();result["sourceDerivedConstraintCasesAreIndependentOriginalEvaluation"]=json!(false);}
  if explicit_operations||q["reviewedInventedAlgorithms"].as_array().is_some_and(|x|!x.is_empty()){

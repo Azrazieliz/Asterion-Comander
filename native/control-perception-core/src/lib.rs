@@ -43,6 +43,7 @@ pub mod document_diagram;
 pub mod source_relation_matrix;
 pub mod source_hierarchical_representation;
 pub mod source_object_structure;
+pub mod source_native_region_correspondence;
 pub mod source_role_appearance_transitions;
 pub mod source_stream_delta;
 pub mod source_glyph_sequence;
@@ -78,6 +79,7 @@ pub mod open_visual_concepts;
 pub mod visual_source_memory;
 
 pub mod document_visual_panels;
+mod document_plot_interpretation;
 
 pub mod multi_resolution_regions;
 

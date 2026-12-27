@@ -1,0 +1,81 @@
+//! Shared request-local conversational context. The source-qualified proposition
+//! graph, exact argument identities and active goals are separate projections of
+//! one context; none grants authority or promotes a desire to an observation.
+use super::*;
+
+pub(super) fn normalized(s:&str)->String{
+ s.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ")
+}
+fn participants(group:&Value)->BTreeSet<String>{
+ group["actualGroundedPropositions"].as_array().into_iter().flatten().filter_map(|r|decode::<Atom>(&r["atom"],"context proposition").ok()).flat_map(|a|{
+  a.arguments.into_iter().enumerate().filter(|(i,_)|match a.predicate.as_str(){"be"=>*i==0,"event_argument"=>*i==2,"event_relation"|"event_grammatical_tense"|"event_source_statement"=>false,_=>true}).filter_map(|(_,v)|v.as_str().map(str::to_owned)).collect::<Vec<_>>()
+ }).collect()
+}
+/// Exact source mention identity is only a constraint on contextual
+/// alternatives. A shared noun, goal, or proposition does not establish
+/// equivalence of two relations, and no older source is silently preferred.
+pub(super) fn proposition_candidates(s:&Interaction,mentions:&[String])->(Vec<Value>,Value){
+ if mentions.is_empty(){
+  let groups=conversation_graph::retained_proposition_groups(s);
+  return (groups,json!({"referenceMode":"implicit-nearest-actual-proposition-cohort","currentSource":s.source,"priorTopicNotAutomaticallyResumed":true}));
+ }
+ let wanted=mentions.iter().map(|n|normalized(n)).collect::<BTreeSet<_>>();
+ let mut out=vec![];let mut seen=BTreeSet::new();let mut matching_goals=vec![];let mut overflow=false;
+ for goal in intent_context::planning_references(s){
+  let names=goal["entities"].as_array().into_iter().flatten().filter_map(Value::as_str).map(normalized).collect::<BTreeSet<_>>();
+  if wanted.is_subset(&names){matching_goals.push(goal);}
+ }
+ for row in conversation_graph::entries(s){
+  for group in row["actualPropositionFocus"].as_array().into_iter().flatten(){
+   let Some((a,b))=group["actualOriginalSourceSpan"][0].as_u64().zip(group["actualOriginalSourceSpan"][1].as_u64())else{continue;};
+   if group["actualOriginalSource"]==s.source&&(a>=s.source_text_origin_offset||b>s.source_text_origin_offset){continue;}
+   let names=participants(group).iter().map(|n|normalized(n)).collect::<BTreeSet<_>>();
+   if !wanted.is_subset(&names){continue;}
+   let key=json!([group["actualOriginalSource"],a,b,group["actualOriginalAnswerBindings"],group["actualGroundedPropositions"]]).to_string();
+   if seen.insert(key){if out.len()>=8{overflow=true;break;}out.push(group.clone());}
+  }
+  if overflow{break;}
+ }
+ // Never turn a truncated set into a falsely unique reference.
+ if overflow{out.clear();}
+ (out,json!({"referenceMode":"explicit-shared-source-role-participant","exactMentionConstraints":mentions,"matchingRetainedIntentReferences":matching_goals,"candidateLimitExceeded":overflow,"goalConditionsNotObservations":true,"referenceDoesNotEstablishPropositionIdentity":true}))
+}
+/// Preserve source attribution and independently measure polarity and time.
+/// A withdrawn proof, an opposing proof, and a distinct temporal observation
+/// are three different situations; absence at one time is never negation.
+pub(super) fn reassess(s:&Interaction,group:&Value,claim:&Value)->Result<Value,String>{
+ let a:Atom=decode(&claim["atom"],"retained original proposition")?;
+ a.validate(true)?;
+ let original_time:Option<i64>=decode(&group["originalQuestionTime"],"original proposition time")?;
+ let original_scope=s.knowledge.query(&a,original_time)?;
+ let current_scope=if s.time==original_time{original_scope.clone()}else{s.knowledge.query(&a,s.time)?};
+ let historical_id=claim["originalBeliefId"].as_str();
+ let retained=original_scope["positive"].as_array().is_some_and(|v|v.iter().any(|w|w["belief"].as_str()==historical_id&&w["sources"]==claim["sourceRoots"]));
+ Ok(json!({"originalProposition":claim,"originalSource":group["actualOriginalSource"],"originalSourceSpan":group["actualOriginalSourceSpan"],"originalQuestionTime":original_time,"currentQuestionTime":s.time,"actualCurrentProof":original_scope,"actualCurrentQuestionTimeProof":current_scope,"originalWitnessStillAvailable":retained,"temporalScopesDistinct":original_time!=s.time,"absenceNotNegation":true,"sourceAttributionNotFactualAuthority":true}))
+}
+/// Cheap exact source-preserving activation: implicit continuation needs a
+/// current proposition cohort, otherwise a source role value actually
+/// present as a complete phrase can justify considering an older context.
+pub(super) fn has_candidate(s:&Interaction)->bool{
+ if !conversation_graph::retained_proposition_groups(s).is_empty(){return true;}
+ let current=normalized(&s.text);let current=format!(" {current} ");
+ conversation_graph::entries(s).iter().flat_map(|r|r["actualPropositionFocus"].as_array().into_iter().flatten()).any(|g|participants(g).iter().any(|n|{let v=normalized(n);!v.is_empty()&&current.contains(&format!(" {v} "))}))
+}
+/// Reference candidates use the same validated proposition history as
+/// propositional queries. Returning the explicit conversational order with
+/// original spans avoids separate recency orderings for "it" and "why".
+pub(super) fn reference_propositions(s:&Interaction)->(Vec<String>,BTreeMap<String,Vec<Value>>){
+ let mut order=vec![];let mut groups=BTreeMap::<String,Vec<Value>>::new();
+ for row in conversation_graph::entries(s){
+  let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v))else{continue;};
+  let Some(end)=row["originalUtteranceByteSpan"][1].as_u64()else{continue;};
+  if source==s.source&&end>s.source_text_origin_offset{continue;}
+  if !order.iter().any(|v|v==source){order.push(source.to_owned());}
+  for group in row["actualPropositionFocus"].as_array().into_iter().flatten().take(8){
+   if group["actualOriginalSource"]!=source{continue;}
+   let Some(end)=group["actualOriginalSourceSpan"][1].as_u64()else{continue;};if source==s.source&&end>s.source_text_origin_offset{continue;}
+   let rows=groups.entry(source.into()).or_default();if rows.len()<8&&!rows.contains(group){rows.push(group.clone());}
+  }
+ }
+ (order,groups)
+}
