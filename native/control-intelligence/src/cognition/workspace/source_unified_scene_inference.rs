@@ -37,7 +37,7 @@ fn roles(scene:&Scene,o:&str)->Vec<String>{
  let mut seen=BTreeSet::new();rows.into_iter().filter(|c|seen.insert(token(&c.phrase).join(" "))).map(|c|c.id.clone()).collect()
 }
 fn recurrence_support(r:&Relation)->f64{
- if r.source_relation.contains("exact unchanged source region pixels"){return 1.6;}if r.source_relation=="source-conditional-cross-media-hierarchical-role-reference"&&r.source_attributes.iter().any(|a|a["conditionalHierarchicallyCorroboratedCrossSourceReference"]==true){return 0.9;}if r.source_relation=="source-conditional-cross-media-name-reference"{return 0.45;}
+ if r.source_relation.contains("exact unchanged source region pixels"){return 1.6;}if r.source_relation=="source-conditional-cross-media-hierarchical-role-reference"&&r.source_attributes.iter().any(|a|a["conditionalHierarchicallyCorroboratedCrossSourceReference"]==true){return 0.9;}if r.source_relation=="source-conditional-cross-media-name-reference"{return 0.45;}if r.source_relation=="source-conditional-cross-media-relational-reference"&&r.source_attributes.iter().any(|a|a["conditionalMutuallyLeadingStructuralReference"]==true){return 0.78;}if r.source_relation=="source-conditional-cross-media-topological-role-analogy"{return 0.56;}
  if r.source_attributes.iter().any(|a|a["conditionalSourceTextureRecurrenceSupported"]==true||a["conditionalSourceDistinctTextureRecurrenceSupported"]==true){return 1.4;}
  if r.source_attributes.iter().any(|a|a["conditionalSourceTextureRecurrenceSupported"]==false||a["conditionalSourceDistinctTextureRecurrenceSupported"]==false){return -0.75;}
  if r.source_relation.contains("unresolved")||r.source_relation.contains("competing"){return -0.5;}
@@ -45,6 +45,8 @@ fn recurrence_support(r:&Relation)->f64{
  // context, but alone is not independent physical identity evidence.
  if r.status==Status::Measured{0.5}else{0.15}
 }
+fn reference_dependencies(r:&Relation)->Vec<String>{r.source_attributes.iter().flat_map(|a|a["actualRequiredAnchorRoleReferenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect()}
+fn reference_depth(r:&Relation)->u64{r.source_attributes.iter().filter_map(|a|a["actualSourceRoleCorrespondenceDepth"].as_u64()).max().unwrap_or(0)}
 fn subject_terms(scene:&Scene,goal:&Value,h:&SemanticHypothesis)->Option<(String,String)>{
  let a=scene.occurrences.get(h.subjects.first()?)?;let b=scene.occurrences.get(h.subjects.get(1)?)?;
  let ctx=&goal["actualPerceptualNativeSemanticPropositionContext"];
@@ -83,9 +85,10 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
  // Conditional recurrence links introduce a separate unknown/association
  // variable, not an automatic merge of the two source occurrences.
  let mut links=scene.relations.values().filter(|r|r.relation==RelationKind::RoleRecurrence&&lookup.contains_key(&r.from)&&lookup.contains_key(&r.to)).collect::<Vec<_>>();
- links.sort_by(|a,b|recurrence_support(b).abs().total_cmp(&recurrence_support(a).abs()));let mut used=BTreeSet::new();let mut reference_domains=BTreeMap::<String,usize>::new();
- for r in links.into_iter(){stop(c)?;let a=lookup[&r.from];let b=lookup[&r.to];if a==b||!used.insert((a.min(b),a.max(b))){continue;}if p.remaining_factor_cells<2{p.deferred.push(json!({"kind":"source-recurrence","actualOriginalRelationReferences":[r.id]}));continue;}let z=p.var(Domain::Recurrence{relation:r.id.clone()},2);reference_domains.insert(r.id.clone(),z);let support=recurrence_support(r);
+ links.sort_by(|a,b|reference_depth(a).cmp(&reference_depth(b)).then_with(||recurrence_support(b).abs().total_cmp(&recurrence_support(a).abs())));let mut used=BTreeSet::new();let mut reference_domains=BTreeMap::<String,usize>::new();
+ for r in links.into_iter(){stop(c)?;let a=lookup[&r.from];let b=lookup[&r.to];if a==b||used.contains(&(a.min(b),a.max(b))){continue;}let deps=reference_dependencies(r);let needed=2usize.saturating_add(deps.len().saturating_mul(4));if p.remaining_factor_cells<needed||deps.iter().any(|id|!reference_domains.contains_key(id)){p.deferred.push(json!({"kind":"source-recurrence-and-required-anchor-reference","actualOriginalRelationReferences":[r.id],"actualRequiredAnchorReferenceRelationIds":deps,"actualRequiredFactorCells":needed}));continue;}used.insert((a.min(b),a.max(b)));let z=p.var(Domain::Recurrence{relation:r.id.clone()},2);reference_domains.insert(r.id.clone(),z);let support=recurrence_support(r);
   p.factor(vec![z],"source-recurrence-structural-evidence",r.source_facts.clone(),vec![r.id.clone()],|v|Some(if v[&z]==0{0.5}else{support}));
+  for id in deps{let parent=reference_domains[&id];p.factor(vec![z,parent],"cross-source-topological-reference-requires-original-anchor-reference",r.source_facts.clone(),vec![r.id.clone(),id],|v|if v[&z]==1&&v[&parent]!=1{None}else{Some(0.)});}
   let aa=match &p.vars[a]{Domain::Roles{choices,..}=>choices.clone(),_=>vec![]};let bb=match &p.vars[b]{Domain::Roles{choices,..}=>choices.clone(),_=>vec![]};
   let ca=aa.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();let cb=bb.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();
   // Semantic similarity alone never enables the recurrence state. If
