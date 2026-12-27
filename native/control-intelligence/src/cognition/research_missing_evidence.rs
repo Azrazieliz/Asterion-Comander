@@ -60,7 +60,7 @@ pub(super) fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)-
     if !b.take(cancel)?{bounded=true;break 'rule;}let key=serde_json::to_string(&(&group,target)).map_err(|e|e.to_string())?;if gaps.contains_key(&key){continue;}
     // Rank separate acquisition questions without treating a single answer
     // as sufficient for a conclusion requiring several original premises.
-    let row=json!({"evidenceStatus":if opposed.is_empty(){"required-premise-not-observed-in-current-captures"}else{"opposing-premise-observed"},"requestedPremise":target,"possibleConclusionIfPremiseEstablished":possible,"actualJointOriginalPremiseDemandDigest":group,"actualJointRequiredGroundPremises":jointly_required,"actualUnboundOriginalPremiseRoles":unknown,"singlePremiseSufficient":missing.len()==1&&unknown.is_empty(),"matchedObjectiveTerms":matched,"originalRuleWitness":witness(r),"matchedOriginalPremiseWitnesses":known_witnesses,"opposedOriginalPremiseWitnesses":opposed,"absenceMeansFalse":false,"premiseEstablished":false,"possibleConclusionEstablished":false});
+    let row=json!({"evidenceStatus":if opposed.is_empty(){"required-premise-not-observed-in-current-captures"}else{"opposing-premise-observed"},"requestedPremise":target,"possibleConclusionIfPremiseEstablished":if missing.len()==1&&unknown.is_empty(){json!(possible)}else{Value::Null},"possibleConclusionIfAllJointPremisesEstablished":possible,"actualJointOriginalPremiseDemandDigest":group,"actualJointRequiredGroundPremises":jointly_required,"actualUnboundOriginalPremiseRoles":unknown,"singlePremiseSufficient":missing.len()==1&&unknown.is_empty(),"matchedObjectiveTerms":matched,"originalRuleWitness":witness(r),"matchedOriginalPremiseWitnesses":known_witnesses,"opposedOriginalPremiseWitnesses":opposed,"absenceMeansFalse":false,"premiseEstablished":false,"possibleConclusionEstablished":false});
     let extent=serde_json::to_vec(&row).map_err(|e|e.to_string())?.len()as u64;let cost=extent/64+1;
     if b.used.saturating_add(cost)>b.cap{bounded=true;break 'rule;}b.used+=cost;gaps.insert(key,row);
    }
@@ -72,11 +72,43 @@ pub(super) fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)-
 /// always come first. URL alone cannot win: a source-grounded anchor must
 /// name a bound argument and another discriminating term of the missing claim.
 pub(super) fn rank(candidates:&mut [Value],gaps:&Value)->R<Value>{
- let rows=gaps["missingPremises"].as_array().ok_or("E_TYPE: actual acquired source inference gaps")?;let frontier=&gaps["actualSourceConceptAcquisitionFrontier"];let concept_need=frontier["schema"]=="asterion.control.source-concept-acquisition-frontier/1"&&(frontier["actualAdditionalIndependentSourceCohortsRequired"].as_u64().unwrap_or(0)>0||frontier["actualAdditionalIndependentAuthorRuleSourcesRequired"].as_u64().unwrap_or(0)>0);let role_terms=frontier["actualOriginalConditionalRoleNames"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(tokens).collect::<BTreeSet<_>>();let objective_terms=tokens(gaps["originalObjective"].as_str().unwrap_or(""));let mut ordered=Vec::new();for (i,c) in candidates.iter_mut().enumerate(){let anchor=tokens(c["originalAnchor"].as_str().unwrap_or(""));let mut best=None::<(usize,Value)>;if c["explicitOwnerSeed"]!=true&&c["originalAnchorTextSpan"].is_array(){for g in rows{
-  let a:Atom=serde_json::from_value(g["requestedPremise"].clone()).map_err(|e|e.to_string())?;let args=arg_tokens(&a);let terms=termset(&a);let matched_arguments=args.intersection(&anchor).cloned().collect::<Vec<_>>();let matched=terms.intersection(&anchor).cloned().collect::<Vec<_>>();let predicate_mentioned=!tokens(&a.predicate).is_disjoint(&anchor);let distinct_args=a.arguments.iter().filter_map(Value::as_str).filter(|v|!tokens(v).is_disjoint(&anchor)).collect::<BTreeSet<_>>().len();if matched_arguments.is_empty()||(!predicate_mentioned&&distinct_args<2){continue;}let score=matched.len()+matched_arguments.len();if best.as_ref().is_none_or(|(q,_)|score>*q){best=Some((score,json!({"target":a,"originalRuleWitness":g["originalRuleWitness"],"matchedOriginalPremiseWitnesses":g["matchedOriginalPremiseWitnesses"],"actualAnchorTerms":matched,"actualBoundArgumentTerms":matched_arguments,"anchorIsNotEvidenceThatMissingPremiseIsTrue":true})));}}}
-  if let Some((score,why))=best{c["actualMissingPremisePriority"]=json!(score);c["actualMissingPremiseWitness"]=why;}else{c["actualMissingPremisePriority"]=json!(0);}
-  let concept_matches=if concept_need&&c["explicitOwnerSeed"]!=true&&c["originalAnchorTextSpan"].is_array(){let terms=if role_terms.is_empty(){&objective_terms}else{&role_terms};terms.intersection(&anchor).cloned().collect::<Vec<_>>()}else{vec![]};let concept_score=concept_matches.len();if concept_score>0{c["actualConceptSourceAcquisitionPriority"]=json!(concept_score);c["actualConceptSourceAcquisitionWitness"]=json!({"actualOriginalAnchorMatchedRoleTerms":concept_matches,"actualSourceConceptAcquisitionFrontier":frontier,"anchorNotProofOfRuleOrIndependentSource":true,"newAuthorityGranted":false});}
-  ordered.push((c["explicitOwnerSeed"]==true,c["actualMissingPremisePriority"].as_u64().unwrap_or(0),concept_score,i,c.clone()));}
- ordered.sort_by_key(|(seed,score,concept,i,_)|(std::cmp::Reverse(*seed),std::cmp::Reverse(*score),std::cmp::Reverse(*concept),*i));for (slot,(_,_,_,_,row)) in candidates.iter_mut().zip(ordered){*slot=row;}
+ let rows=gaps["missingPremises"].as_array().ok_or("E_TYPE: actual acquired source inference gaps")?;
+ let frontier=&gaps["actualSourceConceptAcquisitionFrontier"];let concept_need=frontier["schema"]=="asterion.control.source-concept-acquisition-frontier/1"&&(frontier["actualAdditionalIndependentSourceCohortsRequired"].as_u64().unwrap_or(0)>0||frontier["actualAdditionalIndependentAuthorRuleSourcesRequired"].as_u64().unwrap_or(0)>0);
+ let role_terms=frontier["actualOriginalConditionalRoleNames"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(tokens).collect::<BTreeSet<_>>();
+ let objective_terms=tokens(gaps["originalObjective"].as_str().unwrap_or(""));
+ // Build the source-conditioned demand inventory once. Joint original
+ // antecedents support a research acquisition portfolio: a link mentioning
+ // several jointly missing roles can advance more of one actual objective.
+ let mut demands=Vec::new();
+ for g in rows{
+  let a:Atom=serde_json::from_value(g["requestedPremise"].clone()).map_err(|e|e.to_string())?;
+  let args=arg_tokens(&a);let terms=termset(&a);let pred=tokens(&a.predicate);let group=g["actualJointOriginalPremiseDemandDigest"].as_str().map(str::to_owned).unwrap_or_else(||asterion_store::persistence::hash(serde_json::to_string(&a).unwrap_or_default().as_bytes()));
+  demands.push((g,a,args,terms,pred,group));
+ }
+ let mut ordered=Vec::new();
+ for(i,c)in candidates.iter_mut().enumerate(){
+  let anchor=tokens(c["originalAnchor"].as_str().unwrap_or(""));let mut groups=BTreeMap::<String,Vec<(usize,Value)>>::new();
+  if c["explicitOwnerSeed"]!=true&&c["originalAnchorTextSpan"].is_array(){
+   for(g,a,args,terms,predicate,group)in &demands{
+    let matched_arguments=args.intersection(&anchor).cloned().collect::<Vec<_>>();let matched=terms.intersection(&anchor).cloned().collect::<Vec<_>>();let predicate_mentioned=!predicate.is_disjoint(&anchor);
+    let distinct_args=a.arguments.iter().filter_map(Value::as_str).filter(|v|!tokens(v).is_disjoint(&anchor)).collect::<BTreeSet<_>>().len();
+    if matched_arguments.is_empty()||(!predicate_mentioned&&distinct_args<2){continue;}
+    let score=matched.len()+matched_arguments.len();
+    groups.entry(group.clone()).or_default().push((score,json!({"target":a,"originalRuleWitness":g["originalRuleWitness"],"actualJointOriginalPremiseDemandDigest":group,"matchedOriginalPremiseWitnesses":g["matchedOriginalPremiseWitnesses"],"actualAnchorTerms":matched,"actualBoundArgumentTerms":matched_arguments,"anchorIsNotEvidenceThatMissingPremiseIsTrue":true})));
+   }
+  }
+  let best=groups.into_iter().map(|(id,mut evidence)|{evidence.sort_by_key(|(score,_)|std::cmp::Reverse(*score));let score=evidence.iter().map(|r|r.0).sum::<usize>();(evidence.len(),score,id,evidence)}).max_by(|a,b|(a.0,a.1).cmp(&(b.0,b.1)).then_with(||b.2.cmp(&a.2)));
+  let mut coverage=0usize;
+  if let Some((count,score,group,evidence))=best{
+   coverage=count;c["actualMissingPremisePriority"]=json!(score);
+   c["actualMissingPremiseWitness"]=evidence.first().map(|r|r.1.clone()).unwrap_or_default();
+   c["actualJointMissingPremiseAcquisitionCoverage"]=json!({"actualOriginalDemandDigest":group,"actualMatchedGroundPremiseCount":count,"actualMatchedOriginalAnchorWitnesses":evidence.into_iter().map(|r|r.1).collect::<Vec<_>>(),"sourceAnchorCoverageNotOriginalOutcomeProof":true,"newAuthorityGranted":false});
+  }else{c["actualMissingPremisePriority"]=json!(0);}
+  let concept_matches=if concept_need&&c["explicitOwnerSeed"]!=true&&c["originalAnchorTextSpan"].is_array(){let terms=if role_terms.is_empty(){&objective_terms}else{&role_terms};terms.intersection(&anchor).cloned().collect::<Vec<_>>()}else{vec![]};
+  let concept_score=concept_matches.len();if concept_score>0{c["actualConceptSourceAcquisitionPriority"]=json!(concept_score);c["actualConceptSourceAcquisitionWitness"]=json!({"actualOriginalAnchorMatchedRoleTerms":concept_matches,"actualSourceConceptAcquisitionFrontier":frontier,"anchorNotProofOfRuleOrIndependentSource":true,"newAuthorityGranted":false});}
+  ordered.push((c["explicitOwnerSeed"]==true,coverage,c["actualMissingPremisePriority"].as_u64().unwrap_or(0),concept_score,i,c.clone()));
+ }
+ ordered.sort_by_key(|(seed,coverage,score,concept,i,_)|(std::cmp::Reverse(*seed),std::cmp::Reverse(*coverage),std::cmp::Reverse(*score),std::cmp::Reverse(*concept),*i));
+ for(slot,(_,_,_,_,_,row))in candidates.iter_mut().zip(ordered){*slot=row;}
  Ok(json!({"actualGroundedMissingPremises":gaps,"onlyPreviouslyAdmittedCandidatesRanked":true,"newAuthorityGranted":false}))
 }
