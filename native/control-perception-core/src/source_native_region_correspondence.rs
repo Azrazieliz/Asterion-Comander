@@ -7,7 +7,7 @@ type R<T>=Result<T,String>;
 fn check(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native direct original region structure correspondence".into())}else{Ok(())}}
 fn digest(v:&Value)->R<String>{Ok(format!("{:x}",Sha256::digest(serde_json::to_vec(v).map_err(|e|e.to_string())?)))}
 fn box4(v:&Value)->Option<[f64;4]>{let b:[f64;4]=serde_json::from_value(v.clone()).ok()?;(b.iter().all(|n|n.is_finite()&&*n>=0.&&*n<=1.)&&b[0]<b[2]&&b[1]<b[3]).then_some(b)}
-fn arr<const N:usize>(v:&Value)->Option<[f64;N]>{let a:[f64;N]=serde_json::from_value(v.clone()).ok()?;a.iter().all(|n|n.is_finite()&&*n>=0.&&*n<=1.).then_some(a)}
+fn arr<const N:usize>(v:&Value)->Option<[f64;N]>{let values=v.as_array()?;if values.len()!=N{return None;}let a:[f64;N]=values.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()?.try_into().ok()?;a.iter().all(|n|n.is_finite()&&*n>=0.&&*n<=1.).then_some(a)}
 fn area(b:[f64;4])->f64{(b[2]-b[0])*(b[3]-b[1])}
 fn iou(a:[f64;4],b:[f64;4])->f64{let n=(a[2].min(b[2])-a[0].max(b[0])).max(0.)*(a[3].min(b[3])-a[1].max(b[1])).max(0.);n/(area(a)+area(b)-n).max(1e-10)}
 #[derive(Clone)]struct Part{path:String,depth:u64,color:[f64;3],contrast:f64,edges:[f64;2],raw:Value}
