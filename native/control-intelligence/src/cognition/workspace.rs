@@ -224,16 +224,24 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         if operators.iter().any(|existing|existing.id==operator.id){return Err("E_EVIDENCE: duplicate reviewed transition identity".into());}
         operators.push(operator);
     }
-    let mut initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
-        "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences,"discourse":discourse,"nativeLearning":learning});
-    if let Some(sources)=q.get("reviewedSources"){initial["reviewedSources"]=sources.clone();}
-    if q.get("objectiveCatalog").is_some(){initial["objectiveCatalog"]=objective_catalog.clone();}
-    if q.get("integrationCatalog").is_some(){initial["integrationCatalog"]=integration_catalog.clone();}
-    if q.get("objectiveAnalysisAuthorized").is_some(){initial["objectiveAnalysisAuthorized"]=json!(objective_analysis_authorized);}
-    if q.get("projectIntentContinuity").is_some(){initial["projectIntentContinuity"]=project_intent_continuity.clone();}
-    if q.get("projectCompetenceCatalog").is_some(){initial["projectCompetenceCatalog"]=project_competence_catalog.clone();}
-    if q.get("sourceTextOriginOffset").is_some(){initial["sourceTextOriginOffset"]=json!(source_text_origin_offset);}
-    let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
+    // Bind exact current host values directly. Previously the initial
+    // input object eagerly encoded an entire knowledge graph twice (also
+    // its facts and rules), discourse, model, and every reviewed raster
+    // packet even where the original host JSON was already present. The
+    // checkpoint retained only hashes. Lazily encode the exact same
+    // canonical defaults solely for inputs the host actually omitted.
+    let mut input_bindings=BTreeMap::new();
+    macro_rules! bind_input {($key:literal,$value:expr)=>{{
+        let hash=if let Some(value)=q.get($key){input_hash(value)?}else{input_hash(&encode(&$value)?)?};
+        input_bindings.insert($key.to_owned(),hash);
+    }}}
+    bind_input!("text",text);bind_input!("sourceId",source);bind_input!("language",language);bind_input!("objectiveId",id);
+    bind_input!("time",time);bind_input!("model",model);bind_input!("knowledge",knowledge);bind_input!("facts",knowledge.bases);
+    bind_input!("rules",knowledge.rules);bind_input!("operators",operators);bind_input!("selfModel",experiences);
+    bind_input!("discourse",discourse);bind_input!("nativeLearning",learning);
+    for key in ["reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
+        if let Some(value)=q.get(key){input_bindings.insert(key.to_owned(),input_hash(value)?);}
+    }
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
