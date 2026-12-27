@@ -266,3 +266,16 @@ pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
 }
 
 pub(super) fn reviewed_historical_corrections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{historical::project_recalled(s,grant,cancel)}
+
+/// Shared factor solver uses the same exact owner-fact identity and
+/// independently qualified cross-language role mappings as ordinary repairs.
+/// A lexical-only proposal remains an explicit choice, never automatic.
+pub(super) fn factorized_targets(s:&Interaction,atom:&Atom,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{candidate_targets(s,atom,grant,c)}
+pub(super) fn factorized_target_automatic(row:&Value)->bool{automatic(row)}
+pub(super) fn factorized_marker(s:&Interaction,language:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ let raw=s.text.trim_start();let Some(delimiter)=raw.find([',',':','、','：'])else{return Ok(None);};let prefix=raw[..delimiter].trim();if prefix.is_empty(){return Ok(None);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}let start=s.text.len()-raw.len();let end=start+delimiter;let mut evidence=vec![];
+ if language=="en"{let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut anchors=BTreeSet::new();for(w,p)in[("correction","n"),("rectification","n"),("revision","n"),("actually","r"),("rather","r"),("in fact","r"),("no","r")]{anchors.extend(bank.original_candidates(w,p,c)?.into_keys());}for p in ["n","r"]{for id in bank.original_candidates(&prefix.to_lowercase(),p,c)?.into_keys().filter(|v|anchors.contains(v)){if let Some(row)=bank.original_concept(&id,c)?{evidence.push(row);}}}}
+ else{let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);evidence=bank.english_senses(language,&prefix.to_lowercase(),None,c)?.into_iter().filter(marker).collect();}
+ if evidence.is_empty(){return Ok(None);}let width=raw[delimiter..].chars().next().map(char::len_utf8).unwrap_or(1);Ok(Some(json!({"originalMarkerText":prefix,"originalMarkerSpan":[start,end],"originalDelimitedScopeStart":end+width,"actualSourceLexicalSenses":evidence,"actualOriginalRevisionIntent":true,"lexicalSenseNotRoleEquivalence":true})))
+}

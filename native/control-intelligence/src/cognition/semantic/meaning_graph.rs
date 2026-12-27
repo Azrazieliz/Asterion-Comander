@@ -11,11 +11,7 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 
 pub(crate) const SCHEMA:&str="asterion.control.native-meaning-graph/1";
-const MAX_TERMS:usize=512;
-const MAX_EXPRESSIONS:usize=512;
-const MAX_SOURCES:usize=128;
-const MAX_ALTERNATIVES:usize=64;
-const MAX_DEPTH:usize=24;
+
 
 fn digest(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn body<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}
@@ -171,44 +167,66 @@ pub(crate) enum ContextLinkKind{ExactSemanticContent,SharedCanonicalTerm,SourceD
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(crate) struct ContextLink{pub from:String,pub to:String,pub kind:ContextLinkKind,pub source_pins:BTreeSet<String>}
-#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(crate) struct MeaningGraph{
  pub schema:String,pub sources:BTreeMap<String,SourcePin>,pub terms:BTreeMap<String,TermNode>,pub expressions:BTreeMap<String,ExpressionNode>,
  pub alternatives:Vec<Alternative>,#[serde(default)]pub context_links:Vec<ContextLink>,
+ #[serde(skip)]admission_limit:Option<u64>,#[serde(skip)]admitted_bytes:u64,
 }
-impl Default for MeaningGraph{fn default()->Self{Self{schema:SCHEMA.into(),sources:BTreeMap::new(),terms:BTreeMap::new(),expressions:BTreeMap::new(),alternatives:vec![],context_links:vec![]}}}
+impl Default for MeaningGraph{fn default()->Self{Self{schema:SCHEMA.into(),sources:BTreeMap::new(),terms:BTreeMap::new(),expressions:BTreeMap::new(),alternatives:vec![],context_links:vec![],admission_limit:None,admitted_bytes:0}}}
+impl PartialEq for MeaningGraph{fn eq(&self,other:&Self)->bool{self.schema==other.schema&&self.sources==other.sources&&self.terms==other.terms&&self.expressions==other.expressions&&self.alternatives==other.alternatives&&self.context_links==other.context_links}}
+impl Eq for MeaningGraph{}
+fn extent<T:Serialize>(v:&T)->Result<u64,String>{struct Count(u64);impl std::io::Write for Count{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0=self.0.checked_add(bytes.len()as u64).ok_or_else(||std::io::Error::other("meaning graph extent overflow"))?;Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}let mut count=Count(0);serde_json::to_writer(&mut count,v).map_err(|e|e.to_string())?;Ok(count.0)}
 impl MeaningGraph{
- pub fn add_source(&mut self,source:SourcePin)->Result<String,String>{let id=source.identity()?;if self.sources.len()>=MAX_SOURCES&&!self.sources.contains_key(&id){return Err("E_RESOURCE: meaning source pin bound".into());}if self.sources.get(&id).is_some_and(|v|v!=&source){return Err("E_INTEGRITY: conflicting source pin identity".into());}self.sources.insert(id.clone(),source);Ok(id)}
+ /// Runtime-only, renewable serialized allocation share. No field, role,
+ /// graph node, source or alternative count defines semantic expressivity.
+ pub fn set_resource_budget(&mut self,serialized_bytes:u64)->Result<(),String>{self.admitted_bytes=extent(self)?;self.admission_limit=Some(serialized_bytes);Ok(())}
+ fn reserve<T:Serialize>(&mut self,row:&T)->Result<(),String>{if let Some(limit)=self.admission_limit{let next=self.admitted_bytes.saturating_add(extent(row)?).saturating_add(96);if next>limit{return Err(format!("E_RESOURCE: native meaning graph requires at least {next} serialized bytes of renewable allocation"));}self.admitted_bytes=next;}Ok(())}
+ pub fn add_source(&mut self,source:SourcePin)->Result<String,String>{let id=source.identity()?;if !self.sources.contains_key(&id){self.reserve(&source)?;}if self.sources.get(&id).is_some_and(|v|v!=&source){return Err("E_INTEGRITY: conflicting source pin identity".into());}self.sources.insert(id.clone(),source);Ok(id)}
  pub fn add_term(&mut self,scope:&ContextScope,term:TermKind)->Result<String,String>{
   scope.validate()?;let node=TermNode{scope:if let TermKind::Variable{binder,..}=&term{binder.clone()}else{scope.identity.clone()},term};let id=key("control.meaning.term",&node)?;
-  if self.terms.len()>=MAX_TERMS&&!self.terms.contains_key(&id){return Err("E_RESOURCE: meaning term bound".into());}
+  if !self.terms.contains_key(&id){self.reserve(&node)?;}
   if let TermKind::Proposition{expression}=&node.term{if !self.expressions.contains_key(expression){return Err("E_INTEGRITY: proposition term has no expression".into());}}
   self.terms.insert(id.clone(),node);Ok(id)
  }
- fn term(&mut self,scope:&ContextScope,v:&Value,role:Option<&str>,pin:&str,q:Qualification,depth:usize)->Result<String,String>{
-  if depth>MAX_DEPTH{return Err("E_RESOURCE: nested semantic term".into());}
-  let kind=if let Some(name)=super::terms::variable(v){TermKind::Variable{name:name.into(),binder:scope.binding_scope.clone().unwrap_or_else(||scope.identity.clone())}}
-  else if let Some(inner)=v.as_object().filter(|o|o.len()==1).and_then(|o|o.get("proposition")){let a:Atom=serde_json::from_value(inner.clone()).map_err(|e|format!("E_TYPE: proposition term: {e}"))?;let expr=self.atom_inner(scope,&a,pin,q,depth+1)?;TermKind::Proposition{expression:expr}}
-  else if let Some(t)=v.as_str(){if role==Some("concept"){let(namespace,_)=t.split_once(':').unwrap_or(("native-class",t));TermKind::Concept{namespace:namespace.into(),identity:t.into()}}else if role==Some("event"){TermKind::Event{identity:t.into()}}else{TermKind::Entity{canonical:v.clone()}}}
-  else if v.is_object()||v.is_array(){let mut components=BTreeMap::new();if let Some(values)=v.as_object(){if values.len()>32{return Err("E_RESOURCE: structured semantic term members".into());}for(k,value)in values{components.insert(k.clone(),self.term(scope,value,None,pin,q.clone(),depth+1)?);}}else if let Some(values)=v.as_array(){if values.len()>32{return Err("E_RESOURCE: structured semantic term members".into());}for(i,value)in values.iter().enumerate(){components.insert(i.to_string(),self.term(scope,value,None,pin,q.clone(),depth+1)?);}}TermKind::Structure{value:v.clone(),components}}else{TermKind::Literal{value:v.clone()}};
-  self.add_term(scope,kind)
+ fn term(&mut self,scope:&ContextScope,v:&Value,role:Option<&str>,pin:&str,q:Qualification,_depth:usize)->Result<String,String>{
+  enum Task<'a>{Visit(&'a Value,Option<String>),Structure(&'a Value,Vec<String>),Proposition(Atom,usize)}
+  let mut pending=vec![Task::Visit(v,role.map(str::to_owned))];let mut built=Vec::<String>::new();
+  while let Some(task)=pending.pop(){match task{
+   Task::Visit(value,role)=>{
+    if let Some(name)=super::terms::variable(value){built.push(self.add_term(scope,TermKind::Variable{name:name.into(),binder:scope.binding_scope.clone().unwrap_or_else(||scope.identity.clone())})?);continue;}
+    if let Some(inner)=value.as_object().filter(|o|o.len()==1).and_then(|o|o.get("proposition")){
+     let atom:Atom=serde_json::from_value(inner.clone()).map_err(|e|format!("E_TYPE: proposition term: {e}"))?;atom.validate(false)?;
+     let count=atom.arguments.len();let actual=inner.get("arguments").or_else(||inner.get("args")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+     if actual.len()!=count{return Err("E_INTEGRITY: original proposition argument extent".into());}let children=actual.iter().enumerate().map(|(i,v)|(v,Self::atom_arg_role(&atom,i).map(str::to_owned))).collect::<Vec<_>>();
+     pending.push(Task::Proposition(atom,count));for(child,role)in children.into_iter().rev(){pending.push(Task::Visit(child,role));}continue;
+    }
+    if let Some(t)=value.as_str(){let kind=match role.as_deref(){Some("concept")=>{let(namespace,_)=t.split_once(':').unwrap_or(("native-class",t));TermKind::Concept{namespace:namespace.into(),identity:t.into()}},Some("event")=>TermKind::Event{identity:t.into()},_=>TermKind::Entity{canonical:value.clone()}};built.push(self.add_term(scope,kind)?);}
+    else if value.is_object()||value.is_array(){let children=if let Some(o)=value.as_object(){o.iter().map(|(k,v)|(k.clone(),v)).collect::<Vec<_>>()}else{value.as_array().unwrap().iter().enumerate().map(|(i,v)|(i.to_string(),v)).collect()};let keys=children.iter().map(|(k,_)|k.clone()).collect();pending.push(Task::Structure(value,keys));for(_,child)in children.into_iter().rev(){pending.push(Task::Visit(child,None));}}
+    else{built.push(self.add_term(scope,TermKind::Literal{value:value.clone()})?);}
+   },
+   Task::Structure(value,keys)=>{if built.len()<keys.len(){return Err("E_INTEGRITY: structured term construction stack".into());}let ids=built.split_off(built.len()-keys.len());let components=keys.into_iter().zip(ids).collect();built.push(self.add_term(scope,TermKind::Structure{value:value.clone(),components})?);},
+   Task::Proposition(atom,count)=>{if built.len()<count{return Err("E_INTEGRITY: proposition term construction stack".into());}let terms=built.split_off(built.len()-count);let expr=self.atom_with_terms(scope,&atom,terms,pin,q.clone())?;built.push(self.add_term(scope,TermKind::Proposition{expression:expr})?);}
+  }}
+  if built.len()!=1{return Err("E_INTEGRITY: native term construction stack".into());}Ok(built.pop().unwrap())
  }
- fn atom_inner(&mut self,scope:&ContextScope,atom:&Atom,pin:&str,q:Qualification,depth:usize)->Result<String,String>{
-  atom.validate(false)?;if atom.arguments.len()>16||atom.predicate.len()>256||depth>MAX_DEPTH{return Err("E_RESOURCE: typed semantic atom bound".into());}
-  let(namespace,_)=atom.predicate.split_once(':').unwrap_or(("native-predicate",atom.predicate.as_str()));
-  let predicate=self.add_term(scope,TermKind::Concept{namespace:namespace.into(),identity:atom.predicate.clone()})?;
-  let mut terms=vec![];for(i,v)in atom.arguments.iter().enumerate(){let role=if atom.predicate=="be"&&i==1{Some("concept")}else if atom.predicate.starts_with("event_")&&i==0||matches!(atom.predicate.as_str(),"event_before"|"event_overlap"|"event_reported_cause"|"event_reported_contrast"|"event_temporal_association")&&i==1{Some("event")}else if atom.predicate=="event_relation"&&i==1{Some("concept")}else{None};terms.push(self.term(scope,v,role,pin,q.clone(),depth+1)?);}
+ fn atom_arg_role(atom:&Atom,i:usize)->Option<&'static str>{if atom.predicate=="be"&&i==1{Some("concept")}else if atom.predicate.starts_with("event_")&&i==0||matches!(atom.predicate.as_str(),"event_before"|"event_overlap"|"event_reported_cause"|"event_reported_contrast"|"event_temporal_association")&&i==1{Some("event")}else if atom.predicate=="event_relation"&&i==1{Some("concept")}else{None}}
+ fn atom_with_terms(&mut self,scope:&ContextScope,atom:&Atom,terms:Vec<String>,pin:&str,q:Qualification)->Result<String,String>{
+  let(namespace,_)=atom.predicate.split_once(':').unwrap_or(("native-predicate",atom.predicate.as_str()));let predicate=self.add_term(scope,TermKind::Concept{namespace:namespace.into(),identity:atom.predicate.clone()})?;
   self.add_expression(scope,Expression::Atom{atom:atom.clone(),predicate_term:predicate,argument_terms:terms},q,BTreeSet::from([pin.into()]))
+ }
+ fn atom_inner(&mut self,scope:&ContextScope,atom:&Atom,pin:&str,q:Qualification,_depth:usize)->Result<String,String>{
+  atom.validate(false)?;let mut terms=vec![];for(i,v)in atom.arguments.iter().enumerate(){terms.push(self.term(scope,v,Self::atom_arg_role(atom,i),pin,q.clone(),0)?);}self.atom_with_terms(scope,atom,terms,pin,q)
  }
  pub fn add_atom(&mut self,scope:&ContextScope,atom:&Atom,pin:&str,q:Qualification)->Result<String,String>{self.atom_inner(scope,atom,pin,q,0)}
  pub fn add_expression(&mut self,scope:&ContextScope,expression:Expression,qualification:Qualification,source_pins:BTreeSet<String>)->Result<String,String>{
   scope.validate()?;if source_pins.is_empty()||source_pins.iter().any(|id|!self.sources.contains_key(id)){return Err("E_SOURCE: expression source pin missing".into());}
   if expression.children().iter().any(|id|!self.expressions.contains_key(*id))||expression.terms().iter().any(|id|!self.terms.contains_key(*id)){return Err("E_INTEGRITY: expression references unadmitted meaning node".into());}
   let id=key("control.meaning.expression",&json!([scope,expression,qualification]))?;
-  if self.expressions.len()>=MAX_EXPRESSIONS&&!self.expressions.contains_key(&id){return Err("E_RESOURCE: meaning expression bound".into());}
-  if let Some(old)=self.expressions.get_mut(&id){if !old.source_support_sets.contains(&source_pins){if old.source_support_sets.len()>=16{return Err("E_RESOURCE: expression independent source support sets".into());}old.source_support_sets.push(source_pins.clone());}old.source_pins.extend(source_pins);return Ok(id);}
-  self.expressions.insert(id.clone(),ExpressionNode{scope:scope.clone(),expression,qualification,source_pins:source_pins.clone(),source_support_sets:vec![source_pins],proof_references:vec![]});Ok(id)
+
+  if self.expressions.contains_key(&id){let is_new=!self.expressions[&id].source_support_sets.contains(&source_pins);if is_new{self.reserve(&source_pins)?;let old=self.expressions.get_mut(&id).unwrap();old.source_support_sets.push(source_pins.clone());old.source_pins.extend(source_pins);}return Ok(id);}
+  let node=ExpressionNode{scope:scope.clone(),expression,qualification,source_pins:source_pins.clone(),source_support_sets:vec![source_pins],proof_references:vec![]};self.reserve(&node)?;self.expressions.insert(id.clone(),node);Ok(id)
  }
  pub fn add_conjunction(&mut self,scope:&ContextScope,children:Vec<String>,q:Qualification,pin:&str)->Result<String,String>{
   if children.is_empty(){return Err("E_SCOPE: empty semantic conjunction".into());}if children.len()==1{return Ok(children[0].clone());}
@@ -217,60 +235,63 @@ impl MeaningGraph{
  pub fn admit_alternative(&mut self,expression:String,pin:String,meaning_digest:String,admission:Admission,turn_position:u64,span:Option<[u64;2]>)->Result<(),String>{
   if !self.expressions.contains_key(&expression)||!self.sources.contains_key(&pin)||!hex64(&meaning_digest)||span.is_some_and(|[a,b]|a>=b){return Err("E_INTEGRITY: original semantic alternative binding".into());}
   let a=Alternative{expression,original_source_pin:pin,original_meaning_digest:meaning_digest,admission,turn_position,original_span:span};
-  if !self.alternatives.contains(&a){if self.alternatives.len()>=MAX_ALTERNATIVES{return Err("E_RESOURCE: semantic alternative bound".into());}self.alternatives.push(a);}Ok(())
+  if !self.alternatives.contains(&a){self.reserve(&a)?;self.alternatives.push(a);}Ok(())
  }
  pub fn attach_live_proof(&mut self,expression:&str,witness:&Value,knowledge:&ReasonState,time:Option<i64>)->Result<bool,String>{
-  let Some(row)=self.expressions.get_mut(expression)else{return Ok(false);};let Expression::Atom{atom,..}=&row.expression else{return Ok(false);};
+  let Some(row)=self.expressions.get(expression)else{return Ok(false);};let Expression::Atom{atom,..}=&row.expression else{return Ok(false);};
   if !matches!(row.scope.mode,ScopeMode::NativeContext|ScopeMode::Observation)||matches!(row.qualification,Qualification::Hypothetical|Qualification::Desired|Qualification::SourceAttributed|Qualification::Unresolved){return Ok(false);}
   let Some(id)=witness["belief"].as_str().or_else(||witness["id"].as_str())else{return Ok(false);};
   let Some(b)=knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),time).find(|b|b.id==id&&b.atom==*atom&&!b.epistemic.conditional()&&witness["sources"]==json!(b.sources))else{return Ok(false);};
   let proof=ProofReference{atom:atom.clone(),belief_id:b.id.clone(),source_roots:b.sources.clone(),original_time:time,epistemic:body(&b.epistemic)?,valid_interval:body(&b.valid)?};
-  if !row.proof_references.contains(&proof)&&row.proof_references.len()<8{row.proof_references.push(proof);}Ok(true)
+  if !row.proof_references.contains(&proof){self.reserve(&proof)?;self.expressions.get_mut(expression).unwrap().proof_references.push(proof);}Ok(true)
  }
  pub fn link(&mut self,from:&str,to:&str,kind:ContextLinkKind,pins:BTreeSet<String>)->Result<bool,String>{
   if from==to||!self.expressions.contains_key(from)||!self.expressions.contains_key(to)||pins.iter().any(|p|!self.sources.contains_key(p)){return Ok(false);}
-  if self.context_links.len()>=256{return Ok(false);}let row=ContextLink{from:from.into(),to:to.into(),kind,source_pins:pins};if self.context_links.contains(&row){return Ok(false);}self.context_links.push(row);Ok(true)
+  let row=ContextLink{from:from.into(),to:to.into(),kind,source_pins:pins};if self.context_links.contains(&row){return Ok(false);}self.reserve(&row)?;self.context_links.push(row);Ok(true)
  }
  pub fn require_source_dependencies(&mut self,root:&str,pins:&BTreeSet<String>)->Result<(),String>{
   if pins.iter().any(|id|!self.sources.contains_key(id)){return Err("E_SOURCE: required semantic dependency has no source pin".into());}
-  let row=self.expressions.get_mut(root).ok_or("E_INTEGRITY: required semantic dependency expression")?;
+  let row=self.expressions.get(root).ok_or("E_INTEGRITY: required semantic dependency expression")?;
+  let additional=row.source_support_sets.iter().map(|set|pins.difference(set).cloned().collect::<BTreeSet<_>>()).collect::<Vec<_>>();
+  if additional.iter().any(|set|!set.is_empty()){self.reserve(&additional)?;}let row=self.expressions.get_mut(root).unwrap();
   for support in &mut row.source_support_sets{support.extend(pins.iter().cloned());}row.source_pins.extend(pins.iter().cloned());Ok(())
  }
  pub fn roots(&self)->BTreeSet<String>{let mut r=self.sources.values().map(|s|s.root.clone()).collect::<BTreeSet<_>>();for n in self.expressions.values(){for proof in &n.proof_references{r.extend(proof.source_roots.clone());}}r}
 }
 
 impl MeaningGraph{
- fn walk_expression(&self,id:&str,expressions:&mut BTreeSet<String>,terms:&mut BTreeSet<String>,active:&mut BTreeSet<String>,depth:usize)->Result<(),String>{
-  if depth>MAX_DEPTH||!active.insert(format!("e:{id}")){return Err("E_INTEGRITY: cyclic or excessively nested meaning graph".into());}
-  if expressions.insert(id.into()){
-   let row=self.expressions.get(id).ok_or("E_INTEGRITY: meaning expression reference")?;
-   for child in row.expression.children(){self.walk_expression(child,expressions,terms,active,depth+1)?;}
-   for term in row.expression.terms(){self.walk_term(term,expressions,terms,active,depth+1)?;}
-  }
-  active.remove(&format!("e:{id}"));Ok(())
+ fn walk_from(&self,is_expression:bool,id:&str,expressions:&mut BTreeSet<String>,terms:&mut BTreeSet<String>,active:&mut BTreeSet<String>)->Result<(),String>{
+  let mut pending=vec![(false,is_expression,id.to_owned())];
+  while let Some((exit,is_expr,id))=pending.pop(){let active_key=format!("{}:{id}",if is_expr{"e"}else{"t"});
+   if exit{active.remove(&active_key);continue;}
+   if active.contains(&active_key){return Err("E_INTEGRITY: cyclic native meaning graph".into());}
+   if is_expr{
+    if !expressions.insert(id.clone()){continue;}
+    let row=self.expressions.get(&id).ok_or("E_INTEGRITY: meaning expression reference")?;active.insert(active_key);pending.push((true,true,id));
+    for term in row.expression.terms(){pending.push((false,false,term.to_owned()));}for child in row.expression.children(){pending.push((false,true,child.to_owned()));}
+   }else{
+    if !terms.insert(id.clone()){continue;}
+    let row=self.terms.get(&id).ok_or("E_INTEGRITY: meaning term reference")?;active.insert(active_key);pending.push((true,false,id));
+    match &row.term{TermKind::Proposition{expression}=>pending.push((false,true,expression.clone())),TermKind::Structure{components,..}=>for child in components.values(){pending.push((false,false,child.clone()));},_=>{}}
+   }
+  }Ok(())
  }
- fn walk_term(&self,id:&str,expressions:&mut BTreeSet<String>,terms:&mut BTreeSet<String>,active:&mut BTreeSet<String>,depth:usize)->Result<(),String>{
-  if depth>MAX_DEPTH||!active.insert(format!("t:{id}")){return Err("E_INTEGRITY: cyclic or excessively nested meaning term".into());}
-  if terms.insert(id.into()){
-   let row=self.terms.get(id).ok_or("E_INTEGRITY: meaning term reference")?;
-   match &row.term{TermKind::Proposition{expression}=>self.walk_expression(expression,expressions,terms,active,depth+1)?,TermKind::Structure{components,..}=>for child in components.values(){self.walk_term(child,expressions,terms,active,depth+1)?;},_=>{}}
-  }
-  active.remove(&format!("t:{id}"));Ok(())
- }
+ fn walk_expression(&self,id:&str,expressions:&mut BTreeSet<String>,terms:&mut BTreeSet<String>,active:&mut BTreeSet<String>,_depth:usize)->Result<(),String>{self.walk_from(true,id,expressions,terms,active)}
+ fn walk_term(&self,id:&str,expressions:&mut BTreeSet<String>,terms:&mut BTreeSet<String>,active:&mut BTreeSet<String>,_depth:usize)->Result<(),String>{self.walk_from(false,id,expressions,terms,active)}
  fn term_value(&self,id:&str)->Option<Value>{match &self.terms.get(id)?.term{
   TermKind::Entity{canonical}=>Some(canonical.clone()),TermKind::Event{identity}=>Some(json!(identity)),TermKind::Variable{name,..}=>Some(json!({"var":name})),TermKind::Literal{value}|TermKind::Structure{value,..}=>Some(value.clone()),
   TermKind::Concept{identity,..}=>Some(json!(identity)),
   TermKind::Proposition{expression}=>{let n=self.expressions.get(expression)?;let Expression::Atom{atom,..}=&n.expression else{return None;};Some(json!({"proposition":atom}))}
  }}
  pub fn validate(&self)->Result<(),String>{
-  if self.schema!=SCHEMA||self.terms.len()>MAX_TERMS||self.expressions.len()>MAX_EXPRESSIONS||self.sources.len()>MAX_SOURCES||self.alternatives.len()>MAX_ALTERNATIVES||self.context_links.len()>256{return Err("E_RESOURCE: native meaning graph extent".into());}
+  if self.schema!=SCHEMA{return Err("E_INTEGRITY: native meaning graph schema".into());}
   for(id,row)in &self.sources{if row.identity()?!=*id{return Err("E_INTEGRITY: native meaning source digest".into());}}
   for(id,row)in &self.terms{if key("control.meaning.term",row)?!=*id{return Err("E_INTEGRITY: native meaning term digest".into());}}
   let mut visited_expr=BTreeSet::new();let mut visited_term=BTreeSet::new();let mut active=BTreeSet::new();
   for(id,row)in &self.expressions{
-   row.scope.validate()?;if key("control.meaning.expression",&json!([row.scope,row.expression,row.qualification]))?!=*id||row.source_pins.is_empty()||row.source_pins.iter().any(|p|!self.sources.contains_key(p))||row.source_support_sets.is_empty()||row.source_support_sets.len()>16||row.source_support_sets.iter().any(|p|p.is_empty()||!p.is_subset(&row.source_pins))||row.source_support_sets.iter().flat_map(|p|p.iter().cloned()).collect::<BTreeSet<_>>()!=row.source_pins{return Err("E_INTEGRITY: native expression digest or source pins".into());}
+   row.scope.validate()?;if key("control.meaning.expression",&json!([row.scope,row.expression,row.qualification]))?!=*id||row.source_pins.is_empty()||row.source_pins.iter().any(|p|!self.sources.contains_key(p))||row.source_support_sets.is_empty()||row.source_support_sets.iter().any(|p|p.is_empty()||!p.is_subset(&row.source_pins))||row.source_support_sets.iter().flat_map(|p|p.iter().cloned()).collect::<BTreeSet<_>>()!=row.source_pins{return Err("E_INTEGRITY: native expression digest or source pins".into());}
    if let Expression::Atom{atom,argument_terms,predicate_term}= &row.expression{atom.validate(false)?;if atom.arguments.len()!=argument_terms.len()||self.term_value(predicate_term)!=Some(json!(atom.predicate))||argument_terms.iter().zip(&atom.arguments).any(|(term,value)|self.term_value(term).as_ref()!=Some(value)){return Err("E_INTEGRITY: atom/typed argument correspondence".into());}}
-   if row.proof_references.len()>8||row.proof_references.iter().any(|p|!matches!(&row.expression,Expression::Atom{atom,..}if *atom==p.atom)){return Err("E_INTEGRITY: expression proof witness target".into());}
+   if row.proof_references.iter().any(|p|!matches!(&row.expression,Expression::Atom{atom,..}if *atom==p.atom)){return Err("E_INTEGRITY: expression proof witness target".into());}
    self.walk_expression(id,&mut visited_expr,&mut visited_term,&mut active,0)?;
   }
   for id in self.terms.keys(){self.walk_term(id,&mut visited_expr,&mut visited_term,&mut active,0)?;}
@@ -283,28 +304,28 @@ impl MeaningGraph{
   for a in &self.alternatives{if self.expressions.contains_key(&a.expression){self.walk_expression(&a.expression,&mut expressions,&mut terms,&mut active,0)?;}}
   // Only actual derivation/correction links retain their dependency
   // targets. Lexical adjacency cannot keep unrelated source state alive.
-  for _ in 0..4{let old=expressions.len();for l in &self.context_links{if expressions.contains(&l.from)&&matches!(l.kind,ContextLinkKind::DerivedFrom|ContextLinkKind::ExplicitCorrection|ContextLinkKind::SourceDependency|ContextLinkKind::SupportingEvidence|ContextLinkKind::ContraryEvidence)&&self.expressions.contains_key(&l.to){self.walk_expression(&l.to,&mut expressions,&mut terms,&mut active,0)?;}}if expressions.len()==old{break;}}
+  loop{let old=expressions.len();for l in &self.context_links{if expressions.contains(&l.from)&&matches!(l.kind,ContextLinkKind::DerivedFrom|ContextLinkKind::ExplicitCorrection|ContextLinkKind::SourceDependency|ContextLinkKind::SupportingEvidence|ContextLinkKind::ContraryEvidence)&&self.expressions.contains_key(&l.to){self.walk_expression(&l.to,&mut expressions,&mut terms,&mut active,0)?;}}if expressions.len()==old{break;}}
   self.expressions.retain(|id,_|expressions.contains(id));self.terms.retain(|id,_|terms.contains(id));self.context_links.retain(|l|expressions.contains(&l.from)&&expressions.contains(&l.to));
   let mut pins=self.expressions.values().flat_map(|r|r.source_pins.iter().cloned()).collect::<BTreeSet<_>>();pins.extend(self.alternatives.iter().map(|r|r.original_source_pin.clone()));pins.extend(self.context_links.iter().flat_map(|l|l.source_pins.iter().cloned()));self.sources.retain(|id,_|pins.contains(id));Ok(())
  }
- pub fn merge_recent(&mut self,other:&MeaningGraph,keep_turns:usize)->Result<(),String>{
+ pub fn merge_resource_scoped(&mut self,other:&MeaningGraph,serialized_bytes:u64)->Result<Vec<Value>,String>{
   other.validate()?;
   for(id,p)in &other.sources{if self.sources.get(id).is_some_and(|v|v!=p){return Err("E_INTEGRITY: context merge source identity".into());}self.sources.insert(id.clone(),p.clone());}
   for(id,t)in &other.terms{if self.terms.get(id).is_some_and(|v|v!=t){return Err("E_INTEGRITY: context merge term identity".into());}self.terms.insert(id.clone(),t.clone());}
-  for(id,e)in &other.expressions{if let Some(old)=self.expressions.get_mut(id){if old.scope!=e.scope||old.expression!=e.expression||old.qualification!=e.qualification{return Err("E_INTEGRITY: context merge expression identity".into());}for set in &e.source_support_sets{if !old.source_support_sets.contains(set){if old.source_support_sets.len()>=16{return Err("E_RESOURCE: retained expression source alternatives".into());}old.source_support_sets.push(set.clone());}}old.source_pins.extend(e.source_pins.iter().cloned());for p in &e.proof_references{if !old.proof_references.contains(p)&&old.proof_references.len()<8{old.proof_references.push(p.clone());}}}else{self.expressions.insert(id.clone(),e.clone());}}
+  for(id,e)in &other.expressions{if let Some(old)=self.expressions.get_mut(id){if old.scope!=e.scope||old.expression!=e.expression||old.qualification!=e.qualification{return Err("E_INTEGRITY: context merge expression identity".into());}for set in &e.source_support_sets{if !old.source_support_sets.contains(set){old.source_support_sets.push(set.clone());}}old.source_pins.extend(e.source_pins.iter().cloned());for p in &e.proof_references{if !old.proof_references.contains(p){old.proof_references.push(p.clone());}}}else{self.expressions.insert(id.clone(),e.clone());}}
   for a in &other.alternatives{if !self.alternatives.contains(a){self.alternatives.push(a.clone());}}
   for l in &other.context_links{if !self.context_links.contains(l){self.context_links.push(l.clone());}}
-  // Retain full current source alternatives together; never truncate one
-  // selected reading merely to fit a finite context. Older cohorts expire.
-  let current=other.alternatives.iter().map(|v|v.turn_position).max().unwrap_or(0);
-  let mut turns=self.alternatives.iter().map(|a|a.turn_position).collect::<BTreeSet<_>>().into_iter().rev().collect::<Vec<_>>();turns.truncate(keep_turns.max(1));
-  self.alternatives.retain(|a|turns.contains(&a.turn_position));self.retain_reachable()?;
-  while self.terms.len()>MAX_TERMS||self.expressions.len()>MAX_EXPRESSIONS||self.sources.len()>MAX_SOURCES||self.alternatives.len()>MAX_ALTERNATIVES{
-   let Some(old)=self.alternatives.iter().map(|a|a.turn_position).filter(|v|*v!=current).min()else{return Err("E_RESOURCE: complete current meaning cohort exceeds context bound".into());};
+  // Preserve every current alternative together; older active cohorts leave
+  // this in-memory projection only if the actual serialized grant requires
+  // it. Report exact evicted turn identities for source re-acquisition.
+  let current=other.alternatives.iter().map(|v|v.turn_position).max().unwrap_or(0);let mut evicted=vec![];
+  self.retain_reachable()?;
+  while extent(self)?>serialized_bytes{
+   let Some(old)=self.alternatives.iter().map(|a|a.turn_position).filter(|v|*v!=current).min()else{return Err("E_RESOURCE: current complete semantic cohort requires larger renewable memory grant".into());};
+   for a in self.alternatives.iter().filter(|a|a.turn_position==old){if let Some(source)=self.sources.get(&a.original_source_pin){evicted.push(json!({"turnPosition":old,"originalSource":source,"originalMeaningDigest":a.original_meaning_digest,"sourcePermissionMustBeRevalidatedBeforeReacquisition":true}));}}
    self.alternatives.retain(|a|a.turn_position!=old);self.retain_reachable()?;
   }
-  if self.context_links.len()>256{self.context_links.retain(|l|matches!(l.kind,ContextLinkKind::DerivedFrom|ContextLinkKind::ExplicitCorrection|ContextLinkKind::SourceDependency|ContextLinkKind::SupportingEvidence|ContextLinkKind::ContraryEvidence));self.context_links.truncate(256);}
-  self.validate()
+  self.set_resource_budget(serialized_bytes)?;self.validate()?;Ok(evicted)
  }
  pub fn surviving(&self,removed:&BTreeSet<String>)->Result<Self,String>{
   let mut next=self.clone();let pins=next.sources.iter().filter(|(_,r)|removed.contains(&r.root)).map(|(id,_)|id.clone()).collect::<BTreeSet<_>>();
@@ -317,7 +338,7 @@ impl MeaningGraph{
   });
   // Removing original source scope propagates to all dependent expressions
   // and nested proposition terms, not just immediate adjacency edges.
-  for _ in 0..MAX_DEPTH{
+  loop{
    let expr=next.expressions.keys().cloned().collect::<BTreeSet<_>>();let term=next.terms.keys().cloned().collect::<BTreeSet<_>>();
    let before=(expr.len(),term.len());next.terms.retain(|_,t|match &t.term{TermKind::Proposition{expression}=>expr.contains(expression),TermKind::Structure{components,..}=>components.values().all(|v|term.contains(v)),_=>true});
    let live_terms=next.terms.keys().cloned().collect::<BTreeSet<_>>();
@@ -327,18 +348,15 @@ impl MeaningGraph{
   let live_expressions=next.expressions.keys().cloned().collect::<BTreeSet<_>>();let live_pins=next.sources.keys().cloned().collect::<BTreeSet<_>>();
   next.alternatives.retain(|a|live_expressions.contains(&a.expression)&&live_pins.contains(&a.original_source_pin));next.context_links.retain(|l|live_expressions.contains(&l.from)&&live_expressions.contains(&l.to)&&l.source_pins.is_disjoint(&pins));next.retain_reachable()?;next.validate()?;Ok(next)
  }
- pub fn exact_atoms(&self,root:&str)->Option<Vec<Atom>>{
-  let row=self.expressions.get(root)?;match &row.expression{
-   Expression::Atom{atom,..}=>Some(vec![atom.clone()]),
-   Expression::All{children}=>{let mut atoms=vec![];for child in children{atoms.extend(self.exact_atoms(child)?);if atoms.len()>16{return None;}}Some(atoms)},
-   Expression::Speech{content,..}=>self.exact_atoms(content),
-   _=>None,
-  }
+ fn conjunction_atoms(&self,root:&str,native:bool)->Option<Vec<Atom>>{
+  let mut result=Vec::new();let mut pending=vec![(false,root)];let mut active=BTreeSet::new();
+  while let Some((exit,id))=pending.pop(){if exit{active.remove(id);continue;}if !active.insert(id){return None;}let row=self.expressions.get(id)?;
+   if native&&(row.scope.mode!=ScopeMode::NativeContext||matches!(row.qualification,Qualification::SourceAttributed|Qualification::Hypothetical|Qualification::Desired|Qualification::Unresolved)){return None;}
+   pending.push((true,id));match &row.expression{Expression::Atom{atom,..}=>result.push(atom.clone()),Expression::All{children}=>pending.extend(children.iter().rev().map(|v|(false,v.as_str()))),Expression::Speech{content,..}=>pending.push((false,content)),Expression::QueryScope{content,class_constraints,..}if native&&class_constraints.is_empty()=>pending.push((false,content)),_=>return None}
+  }Some(result)
  }
- pub fn native_atoms(&self,root:&str)->Option<Vec<Atom>>{
-  let row=self.expressions.get(root)?;if row.scope.mode!=ScopeMode::NativeContext||matches!(row.qualification,Qualification::SourceAttributed|Qualification::Hypothetical|Qualification::Desired|Qualification::Unresolved){return None;}
-  match &row.expression{Expression::Atom{atom,..}=>Some(vec![atom.clone()]),Expression::All{children}=>{let mut atoms=vec![];for child in children{atoms.extend(self.native_atoms(child)?);if atoms.len()>16{return None;}}Some(atoms)},Expression::Speech{content,..}=>self.native_atoms(content),Expression::QueryScope{content,class_constraints,..}if class_constraints.is_empty()=>self.native_atoms(content),_=>None}
- }
+ pub fn exact_atoms(&self,root:&str)->Option<Vec<Atom>>{self.conjunction_atoms(root,false)}
+ pub fn native_atoms(&self,root:&str)->Option<Vec<Atom>>{self.conjunction_atoms(root,true)}
  pub fn exact_native_query(&self,root:&str)->Option<(SpeechForce,Vec<Atom>)>{
   let row=self.expressions.get(root)?;if row.scope.mode!=ScopeMode::NativeContext{return None;}
   let Expression::Speech{force,content,..}=&row.expression else{return None;};
@@ -348,15 +366,31 @@ impl MeaningGraph{
  }
  /// Exact semantic adjacency that can drive context activation. It never
  /// establishes identity of distinct source-scoped terms or lexical senses.
- pub fn relate_current(&mut self,current:&BTreeSet<String>)->Result<(),String>{
-  let roots=self.alternatives.iter().map(|a|a.expression.clone()).collect::<BTreeSet<_>>();let mut links=vec![];
-  for a in current{let Some(ar)=self.expressions.get(a)else{continue;};let Some(aa)=self.exact_atoms(a)else{continue;};let members=aa.iter().flat_map(|atom|atom.arguments.iter().filter(|v|super::variables(v).is_empty()).map(Value::to_string)).collect::<BTreeSet<_>>();
-   for b in roots.iter().filter(|r|!current.contains(*r)){let Some(br)=self.expressions.get(b)else{continue;};if ar.scope.project_identity!=br.scope.project_identity{continue;}let Some(bb)=self.exact_atoms(b)else{continue;};let mut exact=false;for x in &aa{for y in &bb{if x==y{exact=true;break;}}if exact{break;}}
-    let kind=if exact{Some(ContextLinkKind::ExactSemanticContent)}else if ar.scope.mode==ScopeMode::NativeContext&&br.scope.mode==ScopeMode::NativeContext&&bb.iter().flat_map(|atom|atom.arguments.iter().filter(|v|super::variables(v).is_empty()).map(Value::to_string)).any(|v|members.contains(&v)){Some(ContextLinkKind::SharedCanonicalTerm)}else{None};
-    if let Some(kind)=kind{let pins=ar.source_pins.union(&br.source_pins).cloned().collect();links.push((a.clone(),b.clone(),kind,pins));if links.len()>=64{break;}}
-   }if links.len()>=64{break;}
+ pub fn relate_current(&mut self,current:&BTreeSet<String>)->Result<BTreeSet<String>,String>{
+  // Indexed exact atom/term postings eliminate pairwise cross-turn scans.
+  // Optional adjacency is only a retrieval aid; source dependency links
+  // are separately retained in their entirety.
+  let roots=self.alternatives.iter().map(|a|a.expression.clone()).collect::<BTreeSet<_>>();
+  type PostingKey=(Option<String>,String);let mut atoms=BTreeMap::<PostingKey,BTreeSet<String>>::new();let mut terms=BTreeMap::<PostingKey,BTreeSet<String>>::new();
+  let positions=self.alternatives.iter().fold(BTreeMap::<String,u64>::new(),|mut m,a|{let v=m.entry(a.expression.clone()).or_default();*v=(*v).max(a.turn_position);m});
+  for root in &roots{
+   let Some(node)=self.expressions.get(root)else{continue;};let Some(rows)=self.exact_atoms(root)else{continue;};let project=node.scope.project_identity.clone();
+   for atom in rows{atoms.entry((project.clone(),atom.key())).or_default().insert(root.clone());
+    if node.scope.mode==ScopeMode::NativeContext{for v in atom.arguments.iter().filter(|v|super::variables(v).is_empty()){terms.entry((project.clone(),v.to_string())).or_default().insert(root.clone());}}
+   }
   }
-  for(a,b,kind,pins)in links{self.link(&a,&b,kind,pins)?;}Ok(())
+  let mut deferred=BTreeSet::<String>::new();
+  for root in current{
+   let Some(node)=self.expressions.get(root)else{continue;};let Some(rows)=self.exact_atoms(root)else{continue;};let project=node.scope.project_identity.clone();let pins=node.source_pins.clone();
+   let mut candidates=BTreeMap::<String,ContextLinkKind>::new();
+   for atom in rows{
+    if let Some(matches)=atoms.get(&(project.clone(),atom.key())){for candidate in matches{candidates.insert(candidate.clone(),ContextLinkKind::ExactSemanticContent);}}
+    if node.scope.mode==ScopeMode::NativeContext{for v in atom.arguments.iter().filter(|v|super::variables(v).is_empty()){if let Some(matches)=terms.get(&(project.clone(),v.to_string())){for candidate in matches{candidates.entry(candidate.clone()).or_insert(ContextLinkKind::SharedCanonicalTerm);}}}}
+   }
+   for (candidate,kind) in candidates{if candidate==*root||positions.get(&candidate)>=positions.get(root){continue;}let target=&self.expressions[&candidate];let source_pins=pins.union(&target.source_pins).cloned().collect();
+    match self.link(root,&candidate,kind,source_pins){Ok(_)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{deferred.insert(root.clone());},Err(e)=>return Err(e)}
+   }
+  }Ok(deferred)
  }
  /// Return exact current source-backed reference participants, never a
  /// winner by recency. A caller applies the original grammatical profile
@@ -395,7 +429,7 @@ pub(crate) enum ProofRequest{
 }
 impl MeaningGraph{
  pub fn proof_request(&self,root:&str,depth:usize)->Option<ProofRequest>{
-  if depth>MAX_DEPTH{return None;}let n=self.expressions.get(root)?;
+  if depth>self.expressions.len(){return None;}let n=self.expressions.get(root)?;
   // Source-attributed and desired meanings require separate source proofs;
   // their bare content cannot be treated as an observed proposition.
   if n.scope.mode!=ScopeMode::NativeContext||matches!(n.qualification,Qualification::SourceAttributed|Qualification::Desired|Qualification::Unresolved){return Some(ProofRequest::ReportedScope{expression:root.into()});}

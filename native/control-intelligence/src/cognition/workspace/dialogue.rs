@@ -44,6 +44,8 @@ mod variable_fact_memory;
 mod role_discourse;
 mod referent_context;
 pub(super) fn resolve_original_pronoun(s:&Interaction,node:&Value,slot:usize)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence(s,node,slot)}
+pub(super) fn native_coordination_operator(language:&str,node:&Value)->Option<&'static str>{composed_scope::original_operator(language,node)}
+pub(super) fn joint_reference_witness_live(s:&Interaction,row:&Value)->bool{referent_context::receipt_live(s,row)}
 pub(super) fn retain_history(s:&Interaction,discourse:&mut Value){discourse_history::retain(s,discourse);role_discourse::retain(s,discourse);variable_fact_memory::retain(s,discourse);}
 pub(super) fn surviving_history(s:&Interaction,removed:&BTreeSet<String>)->Value{discourse_history::surviving(s,removed)}
 pub(super) fn annotate_history(s:&mut Interaction){let mut meaning=s.meaning.clone();discourse_history::annotate(s,&mut meaning);role_discourse::annotate(s,&mut meaning);intent_context::annotate_reference(s,&mut meaning);s.meaning=meaning;}
@@ -1465,3 +1467,13 @@ pub(super) fn surviving_conversation_purposes(s:&Interaction,removed:&BTreeSet<S
 pub(super) fn scenario_language_candidates(s:&Interaction,grant:&Value)->Result<Vec<String>,String>{let mut candidates=automatic_language::candidates(s,grant)?.languages;if candidates.is_empty()&&matches!(s.language.as_str(),"en"|"auto"){candidates.push("en".into());}Ok(candidates)}
 
 pub(super) fn scenario_latest_source(s:&Interaction)->Option<String>{conversation_graph::entries(s).first().and_then(|r|r["originalSource"].as_str()).map(str::to_owned)}
+
+pub(super) fn joint_foreign_source_rows(s:&Interaction,p:&control_language_structure::multilingual_pack::Pack,g:&Value,i:usize,ask:bool)->Vec<Value>{foreign_roles::factorized_source_rows(s,p,g,i,ask)}
+pub(super) fn joint_foreign_lexical_witness(language:&str,lemma:&str,explicit:bool,evidence:&Value,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{automatic_language::lexical_witness(&automatic_language::Selection{languages:vec![language.into()],explicit,evidence:evidence.clone()},language,lemma,"VERB",grant,c)}
+pub(super) fn joint_foreign_reference_live(s:&Interaction,row:&Value)->bool{if row["participantDeixis"]==true{return row["sourceMorphology"]["sourceObservations"].as_u64().is_some_and(|n|n>0)&&row["sourceMorphology"]["sourceInventoryRevision"].is_string()&&row["actualSourceOccurrenceIdentity"].is_string();}referent_context::receipt_live(s,row.get("evidence").unwrap_or(row))}
+pub(super) fn joint_correction_targets(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{cross_context_correction::factorized_targets(s,a,grant,c)}
+pub(super) fn joint_correction_automatic(row:&Value)->bool{cross_context_correction::factorized_target_automatic(row)}
+pub(super) fn joint_revision_marker(s:&Interaction,language:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{cross_context_correction::factorized_marker(s,language,grant,c)}
+
+pub(super) fn foreign_factorized_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let sel=automatic_language::candidates(s,grant)?;super::open_dialogue::begin_foreign_joint_reference(s,&sel.languages,sel.explicit,&sel.evidence,grant,c)}
+pub(super) fn joint_answer_surface(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if s.language=="en"{match surface_graph::realize_atom(s,a,grant,c){Ok(Some(v))=>Ok(Some(v)),Ok(None)=>Ok(sentence(s,&json!(a)).map(|text|json!({"text":text,"actualSourceProposition":a}))),Err(e)=>Err(e)}}else{surface_graph::realize_multilingual(s,a,grant,c)}}

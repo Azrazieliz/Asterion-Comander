@@ -277,7 +277,7 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool)->R<Vec<Valu
     let mut corpus=Vec::new();
     let assessment_roots:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let assessment_content=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|assessment_roots.contains(id))).flat_map(|r|witness_pins(r)).collect::<BTreeSet<_>>();
-    let ranked_skills=super::experience_kernel::rank_skills(&q["skills"],mapping);
+    let memory=&q["actualContinualExperienceMemory"];let null=Value::Null;let ledger=if memory["digest"]==sha(&memory["body"].to_string()){&memory["body"]["actualSelectiveMechanismCompetition"]}else{&null};let ranked_skills=super::experience_kernel::rank_skills_with_evidence(&q["skills"],mapping,ledger);
     for(name,skill)in ranked_skills.iter().take(32){
         stop(c)?;native_skill::validate_capsule(skill)?;
         // A catalog can contain unrelated previously qualified mechanisms.

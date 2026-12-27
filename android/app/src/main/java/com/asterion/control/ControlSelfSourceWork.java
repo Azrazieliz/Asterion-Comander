@@ -11,6 +11,7 @@ import org.json.JSONObject;
 final class ControlSelfSourceWork {
     static final String OP="cognition.integration.self_source_objective.work",AUTH="asterion.control.owner-reviewed-built-source-objective/1";
     private static String pin(JSONObject v)throws Exception{return ControlCognitiveTasks.requestSha256(v);}
+    private static JSONArray unique(JSONArray rows)throws Exception{java.util.LinkedHashSet<String> seen=new java.util.LinkedHashSet<>();for(int i=0;i<rows.length();i++)seen.add(rows.getString(i));return new JSONArray(seen);}
     /** Additions are ordinary owned source modules, not build/assessment
      * authority. The isolated worker additionally proves absence from the
      * complete original Git tree, including files outside the built archive. */
@@ -34,7 +35,21 @@ final class ControlSelfSourceWork {
     static JSONObject reviewRevision(Context app,JSONObject proposal)throws Exception{
         JSONObject basis=proposal.getJSONObject("upgradeRevisionBasis"),scope=review(app,proposal.getJSONObject("body").getString("revisionObjective"),false);scope.remove("reviewDigest");scope.put("upgradeRevisionBasis",basis);return scope.put("reviewDigest",pin(scope));
     }
+    /** Only previously owner-retained, currently revalidated Control native
+     * computation capsules may inform owned-source invention. No method
+     * capability or independent target oracle is imported into construction. */
+    private static JSONObject retainedNativeCatalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject scope,ControlNativeCognition.Kernel call)throws Exception{
+        long memory=scope.getJSONObject("localBudget").getLong("memoryBytes");JSONObject all=ControlProjectCompetence.catalog(tasks,store,"Control",scope.getString("originalObjective"),32,memory/8L,call);
+        JSONObject capsules=all.getJSONObject("capsules");JSONArray pins=all.getJSONArray("capsulePins"),descriptors=new JSONArray();java.util.LinkedHashSet<String> roots=new java.util.LinkedHashSet<>(),ids=new java.util.LinkedHashSet<>();
+        for(int i=0;i<pins.length();i++){JSONObject p=pins.getJSONObject(i);ids.add(p.getString("artifactDigest"));JSONArray support=p.getJSONArray("sourceDependencies");for(int j=0;j<support.length();j++)roots.add(support.getString(j));}
+        JSONArray allDescriptors=all.getJSONArray("descriptors");for(int i=0;i<allDescriptors.length();i++){JSONObject d=allDescriptors.getJSONObject(i);if(ids.contains(d.getJSONObject("sourceWorkIdentity").getString("artifactDigest")))descriptors.put(d);}
+        JSONObject retained=new JSONObject().put("schema","asterion.control.transient-qualified-project-competence-catalog/1").put("project","Control").put("capsules",capsules).put("capsulePins",pins).put("methods",new JSONObject()).put("methodPins",new JSONArray()).put("descriptors",descriptors).put("sourceDependencies",new JSONArray(roots)).put("historicalValuesAreNotInvocationDefaults",true).put("externalEffectsAuthorized",false);
+        ControlProjectCompetence.validateCatalog(tasks,store,"Control",retained,call);return retained;
+    }
     static JSONObject admit(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject scope,ControlNativeCognition.Kernel call)throws Exception{
+        return admitWithCatalog(app,tasks,store,scope,retainedNativeCatalog(tasks,store,scope,call),call);
+    }
+    private static JSONObject admitWithCatalog(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject scope,JSONObject retained,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject fresh=review(app,scope.getString("originalObjective"),scope.getBoolean("repairFromOriginalAuthoredEvidence"));JSONObject basis=scope.optJSONObject("failureBasis"),upgrade=scope.optJSONObject("upgradeRevisionBasis");if(basis!=null&&upgrade!=null)throw new SecurityException("Distinct original revision bases required.");JSONArray sourceDeps=new JSONArray(),workDeps=new JSONArray();
         if(basis!=null){
             // Only exact native diagnosis receipts can originate this scope.
@@ -53,10 +68,14 @@ final class ControlSelfSourceWork {
             String assessment=upgrade.getString("assessmentTaskId"),candidate=upgrade.getString("originalCandidateTaskId");workDeps.put(assessment).put(candidate);
             JSONObject prior=tasks.task(candidate).getJSONObject("request");JSONArray old=prior.optJSONArray("sourceDependencies");for(int i=0;old!=null&&i<old.length();i++)sourceDeps.put(old.getString(i));
         }
+        // The already retained native source competence identity (not source
+        // demonstration values) is pinned into the exact Work request.
+        JSONArray retainedRoots=retained.getJSONArray("sourceDependencies");for(int i=0;i<retainedRoots.length();i++)sourceDeps.put(retainedRoots.getString(i));
+        JSONArray retainedPins=retained.getJSONArray("capsulePins");for(int i=0;i<retainedPins.length();i++)workDeps.put(retainedPins.getJSONObject(i).getString("originTaskId"));
         if(!pin(fresh).equals(pin(scope)))throw new SecurityException("Exact built intelligence source review changed.");
         JSONObject request=new JSONObject().put("operation",OP).put("project","Control").put("hostSelfSourceObjectiveAuthority",AUTH).put("reviewedSelfSourceObjective",fresh)
-            .put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L)).put("sourceDependencies",sourceDeps);
-        if(workDeps.length()>0)request.put("hostEvidenceTaskDependencies",workDeps);return request;
+            .put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L)).put("sourceDependencies",unique(sourceDeps)).put("hostSelfSourceRetainedNativeCompetencePin",pin(retained));
+        if(workDeps.length()>0)request.put("hostEvidenceTaskDependencies",unique(workDeps));return request;
     }
     /** Reconstruct reversible complete changed-file bytes from the actual
      * native candidate and the exact installed original source preimages.
@@ -110,23 +129,25 @@ final class ControlSelfSourceWork {
     }
     static JSONObject quantum(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostSelfSourceObjectiveAuthority")))throw new SecurityException("Reviewed built source objective required.");
-        JSONObject scope=request.getJSONObject("reviewedSelfSourceObjective"),fresh=admit(app,tasks,store,scope,call);JSONObject stable=new JSONObject(request.toString());for(String key:new String[]{"requestId","grant","memoryBytes","checkpoint"})stable.remove(key);
+        JSONObject scope=request.getJSONObject("reviewedSelfSourceObjective"),retained=retainedNativeCatalog(tasks,store,scope,call),fresh=admitWithCatalog(app,tasks,store,scope,retained,call);JSONObject stable=new JSONObject(request.toString());for(String key:new String[]{"requestId","grant","memoryBytes","checkpoint"})stable.remove(key);
         if(!pin(fresh).equals(pin(stable)))throw new SecurityException("Original self source improvement scope changed.");
         execution.checkCancelled();String identity=scope.getJSONObject("archive").getString("archiveIdentity");JSONObject snapshot=ControlSelfSource.snapshot(app,identity,()->{try{execution.checkCancelled();return false;}catch(Exception stopped){return true;}});
         JSONObject actualBase=snapshot;JSONObject upgrade=scope.optJSONObject("upgradeRevisionBasis");if(upgrade!=null){JSONObject prior=ControlSelfUpgradeFailureDiscovery.current(app,tasks,upgrade,scope.getString("originalObjective"));actualBase=ControlSelfUpgradeFailureDiscovery.candidateSnapshot(snapshot,prior);}
         JSONObject grant=ControlSourceSystemInvention.admittedBudget(scope,request);grant.put("work",Math.min(scope.getJSONObject("localBudget").getLong("work"),request.getJSONObject("grant").optLong("work",64)));
         JSONObject q=new JSONObject().put("operation","cognition.engineering.self.source_upgrade.propose").put("probeObjective",scope.getString("originalObjective")).put("snapshot",actualBase).put("grant",grant)
-            .put("repairFromOriginalAuthoredEvidence",scope.getBoolean("repairFromOriginalAuthoredEvidence")).put("requestId",request.getString("requestId"));if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
+            .put("repairFromOriginalAuthoredEvidence",scope.getBoolean("repairFromOriginalAuthoredEvidence")).put("requestId",request.getString("requestId")).put("liveProjectCompetenceCatalog",retained);if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
         if(upgrade!=null){q.put("actualOwnedSourceConstructionHistory",ControlSelfUpgradeFailureDiscovery.constructionHistory(tasks,upgrade));
             JSONObject compiler=ControlSelfUpgradeFailureDiscovery.compilerObservation(tasks,upgrade);if(compiler!=null)q.put("actualOwnedCompilerFailureObservation",compiler);
         }
-        JSONObject failure=scope.optJSONObject("failureBasis");if(failure!=null&&failure.optJSONArray("actualNativeFailureComponentWitnesses")!=null)q.put("actualNativeFailureComponentWitnesses",failure.getJSONArray("actualNativeFailureComponentWitnesses"));
+        JSONArray originalSourceIdentities=new JSONArray();JSONObject failure=scope.optJSONObject("failureBasis");
+        if(failure!=null){JSONArray reviewed=failure.optJSONArray("reviewedSourceScopes");for(int i=0;reviewed!=null&&i<reviewed.length();i++){JSONObject previous=reviewed.getJSONObject(i),row=new JSONObject();for(String key:new String[]{"sourceRoot","sourceId","sourceSha256","sha256","sourceScopeDigest","originalSourceContentPins"})if(previous.has(key))row.put(key,previous.get(key));originalSourceIdentities.put(row);}}
+        q.put("sourceObservations",originalSourceIdentities);if(failure!=null&&failure.optJSONArray("actualNativeFailureComponentWitnesses")!=null)q.put("actualNativeFailureComponentWitnesses",failure.getJSONArray("actualNativeFailureComponentWitnesses"));
         if(failure!=null&&failure.has("actualUnifiedExperienceDeficiencyReview")){
             JSONObject actualFailure=ControlCognitionFailureDiscovery.capture(app,tasks,failure.getString("project"),failure.getString("conversation"),failure.getJSONObject("selection"),call);
             JSONObject actual=ControlUnifiedExperienceEvolution.current(store,failure.getString("project"),failure.getString("conversation"),actualFailure,failure.getJSONObject("actualUnifiedExperienceDeficiencyReview"));
-            q.put("actualUnifiedExperienceDeficiency",actual.getJSONObject("gapRecord")).put("hostOriginalUnifiedExperienceDeficiencyRevalidated",true);
+            q.put("actualUnifiedExperienceDeficiency",actual.getJSONObject("gapRecord")).put("hostOriginalUnifiedExperienceDeficiencyRevalidated",true);JSONObject identityOnly=new JSONObject();JSONObject gap=actual.getJSONObject("gapRecord").getJSONObject("body");JSONArray independentPins=gap.optJSONArray("originalIndependentSourcePins");if(independentPins!=null)identityOnly.put("originalSourceContentPins",independentPins);JSONArray sourceRoots=gap.optJSONArray("sourceDependencies");if(sourceRoots!=null)identityOnly.put("sourceDependencies",sourceRoots);originalSourceIdentities.put(identityOnly);
         }
-        JSONObject result=call.call(q);execution.checkCancelled();admit(app,tasks,store,scope,call);
+        JSONObject result=call.call(q);execution.checkCancelled();ControlProjectCompetence.validateCatalog(tasks,store,"Control",retained,call);admitWithCatalog(app,tasks,store,scope,retained,call);
         if(!"suspended".equals(result.optString("state"))&&(!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))))throw new SecurityException("Unexpected source-improvement effect authority.");
         if(!"suspended".equals(result.optString("state"))){JSONObject candidate=reversibleCandidate(result,snapshot,actualBase);if(candidate!=null){
             if(upgrade!=null&&ControlSelfUpgradeFailureDiscovery.repeatsFailedTransport(tasks,upgrade,candidate.getJSONObject("body").getString("transportBindingSha256"))){

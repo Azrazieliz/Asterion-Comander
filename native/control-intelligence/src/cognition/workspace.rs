@@ -135,6 +135,7 @@ struct Interaction{
     #[serde(default,skip_serializing_if="Option::is_none")] image_projection:Option<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] document_semantic_cursor:Option<Value>,
     #[serde(default)] document_preliminary_scope_attempted:bool,
+    #[serde(skip)] meaning_memory_grant:u64,
 }
 mod cursor_cache;
 pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);}
@@ -155,7 +156,7 @@ fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
@@ -230,7 +231,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_preliminary_scope_attempted:false})
+        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_preliminary_scope_attempted:false,meaning_memory_grant:0})
 }
 // Keep reusable source-bound solution hypotheses in the existing durable
 // discourse. Recent success affects order, not admission or qualification.
@@ -1025,6 +1026,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "paraphrase-adapt"=>paraphrase_feedback::advance(s,grant,cancel)?,
         "paraphrase-parse"=>paraphrase_feedback::advance_candidate(s,grant,cancel)?,
         "objective-understand"=>objective_understanding::advance(s,grant,cancel)?,
+        "joint-discourse-acquire"=>open_dialogue::advance_joint_reference(s,grant,cancel)?,
         "original-native-construction"=>original_construction::advance(s,grant,cancel)?,
         "original-native-program-execution"=>original_construction::advance_run(s,grant,cancel)?,
         "native-computation-skill-execution"=>native_skill_dialogue::advance(s,grant,cancel)?,
@@ -1114,6 +1116,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&integration_dialogue::recall(s)?{return Ok(());}
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
+            if s.pending.is_none()&&open_dialogue::choose_joint_reference(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{return Ok(());}
@@ -1127,6 +1130,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::historical_owner_recall_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::project_intent_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::proposition_context_choose(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_factorized_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::composed_scope_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_foreign_first(s,grant,cancel)?{return Ok(());}
@@ -1860,6 +1864,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
         "answer"=>{
+            if open_dialogue::factorized_answer(s,grant,time,cancel)?{return Ok(());}
             if s.meaning["act"]=="source-reference-under-inquiry"{return open_dialogue::finish_ambiguous_source_reference(s,grant,cancel);}
             if s.meaning["act"]=="goal-deliberation"{return dialogue::goal_deliberation_finish(s,grant,cancel);}
             if s.meaning["act"]=="scoped-quantified-query"{return open_dialogue::quantified_query_finish(s,grant,cancel);}
@@ -2262,7 +2267,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
     let turns=grant.get("transitions").map(|v|v.as_u64().ok_or("E_TYPE: cognitive transition grant")).transpose()?.unwrap_or(8);
     let limit=grant.get("work").map(|v|v.as_u64().ok_or("E_TYPE: cognitive work grant")).transpose()?.unwrap_or(10000);
-    let memory=grant.get("memoryBytes").map(|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: cognitive memory grant")).transpose()?.unwrap_or(64<<20);grant["memoryBytes"]=json!(memory);
+    let memory=grant.get("memoryBytes").map(|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: cognitive memory grant")).transpose()?.unwrap_or(64<<20);grant["memoryBytes"]=json!(memory);s.meaning_memory_grant=memory;
     if turns==0{return Err("E_RESOURCE: positive renewable cognitive transition grant".into());}
     let before=s.total_work;let mut transitions=0;let mut zero_progress=false;
     for _ in 0..turns{

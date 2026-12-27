@@ -3,6 +3,7 @@
 //! introduce genuinely new attached owned modules. No production source
 //! changes, build or install are performed by native computation.
 #[path="self_upgrade_differential.rs"] mod differential;
+#[path="self_source_development.rs"] mod whole_development;
 use super::{natural_source_project,nonempty,digest,repository_architecture_repair,compiler_diagnostic_adapter,compiler_source_repair,transfer_learning::Budget};
 use std::collections::BTreeMap;
 use serde_json::{json,Value};
@@ -93,12 +94,18 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       Err(e)=>direct_issue=Some(e),
     }
  }
+ let mut whole_development_issue=Value::Null;let mut completed_index=Value::Null;let whole_cursor=q["checkpoint"]["body"]["schema"]=="asterion.control.self-source-whole-development-cursor/1";
+ if whole_cursor||q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="whole-original-source-development-and-coordinated-evolution"){
+    let mut result=whole_development::run(q,&objective,&deficiency,c)?;result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();
+    if result["state"]=="suspended"||result["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|r|!r.is_empty())||result["state"]=="native-whole-owned-source-evolution-conflicting-candidates"||result["state"]=="native-whole-owned-source-evolution-structurally-unresolved"{return Ok(result);}
+    completed_index=result["actualCompletedOriginalIndexForFallback"].clone();if let Some(o)=result.as_object_mut(){o.remove("actualCompletedOriginalIndexForFallback");}whole_development_issue=result;
+ }
  let mut architecture_issue=Value::Null;
  let architecture_cursor=q["checkpoint"]["body"]["schema"]=="asterion.control.self-source-architecture-cursor/1";
- if architecture_cursor||q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="original-source-architecture-and-multi-module-repair")&&(repository_architecture_repair::applicable(&objective)||!deficiency.is_null()){
+ if architecture_cursor||(q["checkpoint"].is_null()||whole_cursor)&&(!prefer_alternative||previous_route!="original-source-architecture-and-multi-module-repair")&&(repository_architecture_repair::applicable(&objective)||!deficiency.is_null()){
     let mut child=json!({"operation":"cognition.engineering.project.solve_original_goal","objective":objective,
         "sourceRoot":format!("self-source:{revision}"),"snapshot":snapshot,"grant":q["grant"]});
-    bind_deficiency(&mut child,q,&deficiency);
+    bind_deficiency(&mut child,q,&deficiency);if completed_index.is_object(){child["index"]=completed_index.clone();}
     if architecture_cursor{
         let cp=&q["checkpoint"];let body=&cp["body"];
         if cp["digest"]!=digest("control.self-source-architecture.cursor",body)?||body["sourceIdentity"]!=revision||
@@ -138,10 +145,10 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
         Err(e)=>architecture_issue=json!({"state":"architecture-source-evidence-unresolved","reason":e}),
     }
  }
- let mut child=q.clone();child["operation"]=json!("cognition.engineering.repository.objective_repair");if architecture_cursor{child.as_object_mut().unwrap().remove("checkpoint");}
+ let mut child=q.clone();child["operation"]=json!("cognition.engineering.repository.objective_repair");if architecture_cursor||whole_cursor{child.as_object_mut().unwrap().remove("checkpoint");}if completed_index.is_object(){child["index"]=completed_index;}
  let mut result=super::execute_cancelable(&child,c)?;
  result["actualOwnedSourceConstructionRoute"]=json!("original-source-root-cause-diagnosis");result["actualEvolutionConstructionStrategy"]=strategy_receipt;
  if let Some(issue)=direct_issue{result["originalDirectSourceConstructionUnresolved"]=json!(issue);}
- if !architecture_issue.is_null(){result["originalArchitectureSourceDiagnosis"]=architecture_issue;}
+ if !architecture_issue.is_null(){result["originalArchitectureSourceDiagnosis"]=architecture_issue;}if !whole_development_issue.is_null(){result["actualWholeOwnedSourceDevelopmentUnresolved"]=whole_development_issue;}
  Ok(result)
 }

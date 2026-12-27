@@ -9,8 +9,8 @@ const SCHEMA:&str="asterion.control.open-dialogue-frame/1";
 pub(super) fn correction_requested(s:&Interaction)->bool{
     s.discourse["meaning"]["composition"]==SCHEMA&&s.text.trim_start().split_whitespace().next().is_some_and(|word|matches!(word.trim_end_matches([',',':','!']).to_ascii_lowercase().as_str(),"actually"|"rather"|"correction"|"no"))
 }
-pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}}
-pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[PENDING]["body"]["source"].as_str().into_iter()}
+pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);row.remove(factorized_answer::FIELD);}joint_reference::clear(s);}
+pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[PENDING]["body"]["source"].as_str().into_iter().chain(joint_reference::roots(s))}
 fn accepted_subtree(nodes:&[Value],root:u64,words:&mut BTreeSet<u64>)->bool{
  if !words.insert(root){return false;}
  for child in nodes.iter().filter(|n|n["head"].as_u64()==Some(root)){
@@ -111,10 +111,10 @@ fn passive_reading(s:&Interaction,model:&control_language_structure::StructureMo
  let Some(shape)=control_language_structure::role_normalization::present_passive(model,graph,&s.text)else{return Ok(None);};let nodes=graph["tokens"].as_array().ok_or("E_SOURCE: passive original token graph")?;let Some(root)=nodes.iter().find(|n|n["id"].as_u64()==Some(shape.head))else{return Ok(Some(vec![]));};let filtered=nodes.iter().filter(|n|n["id"].as_u64()!=Some(shape.case)).cloned().collect::<Vec<_>>();
  let (Some((a,aa,ap)),Some((b,bb,bp)))=(phrase(&filtered,shape.agent,&s.text),phrase(&filtered,shape.patient,&s.text))else{return Ok(Some(vec![]));};let mut covered=shape.operators.clone();covered.extend(&aa);covered.extend(&bb);if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|i|!covered.contains(&i))||control_language_structure::role_normalization::explicitly_quantified(n)){return Ok(Some(vec![]));}
  let lt=if ask{typed_role_query::descriptor(&filtered,shape.agent,&s.text,0)}else{None};let rt=if ask{typed_role_query::descriptor(&filtered,shape.patient,&s.text,1)}else{None};if typed_mode&&(lt.is_some()==rt.is_some())||!typed_mode&&(lt.is_some()||rt.is_some()){return Ok(Some(vec![]));}
- let term=|id:u64,label:&str,slot:usize,typed:bool|->Option<(Value,Value,Value)>{let node=nodes.iter().find(|n|n["id"].as_u64()==Some(id))?;if typed||interrogative_role(node,label,ask){return Some((json!({"var":"answer"}),Value::Null,Value::Null));}let resolved=dialogue::resolve_original_pronoun(s,node,slot);if let Some(Ok(r))=resolved.as_ref(){return Some((r["entity"].clone(),Value::Null,r.clone()));}let original=resolved.map(|r|r.map(|v|v["entity"].clone())).unwrap_or_else(||dialogue::open_frame_term(s,label,slot,ask));match original{Ok(v)=>Some((v,Value::Null,Value::Null)),Err(mut v)if preserve_reference&&ask&&v["kind"]=="reference-resolution"&&v["slot"]==slot&&v["options"].as_array().is_some_and(|x|(2..=12).contains(&x.len()))=>{v["originalMentionSpan"]=node["byteSpan"].clone();v["originalMention"]=json!(label);Some((json!({"var":format!("unresolved_reference_{slot}")}),v,Value::Null))},_=>None}};
- let (Some((agent,ag,ar)),Some((patient,pg,pr)))=(term(shape.agent,&a,0,lt.is_some()),term(shape.patient,&b,1,rt.is_some()))else{return Ok(Some(vec![]));};if agent.is_object()&&patient.is_object()||!ag.is_null()&&!pg.is_null(){return Ok(Some(vec![]));}
- let surface=root["surface"].as_str().ok_or("E_SOURCE: exact passive predicate")?;let mut result=vec![];for mut evidence in lex.verbs(model,surface,memory,cancel)?{let Some(lemma)=evidence["lemma"].as_str().map(str::to_owned)else{continue;};let mut witnesses=vec![];for synset in evidence["originalSenseIds"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(row)=lex.bank.original_verb_role_witness(&lemma,synset,2,cancel)?{witnesses.push(row);}}if witnesses.is_empty(){continue;}evidence["actualOriginalTransitiveVerbRoleWitnesses"]=json!(witnesses);let atom=Atom{predicate:lemma.clone(),arguments:vec![agent.clone(),patient.clone()],negative:shape.negative};if atom.validate(!ask).is_err(){continue;}
-  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,shape.agent,&ap,&agent,"subject"),participant_witness(nodes,shape.patient,&bp,&patient,"object")],"sourceCanonicalRoleAlternation":shape.evidence});let references=[ar.clone(),pr.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>();if !references.is_empty(){meaning["sourcePragmaticRoleReferences"]=json!(references);}if typed_mode{meaning["sourceTypedAnswerConstraint"]=lt.clone().or_else(||rt.clone()).unwrap_or_default();}let mut candidate=json!({"meaning":meaning,"sourceRoles":{"subjectSpan":ap,"objectSpan":bp,"predicateSpan":root["byteSpan"],"originalPredicate":surface,"negative":shape.negative,"canonicalRolesNotSurfaceOrder":true},"lexicalEvidence":evidence,"structureRank":rank,"sourceTokensCovered":covered,"knownPredicateInConversation":s.knowledge.bases.iter().any(|f|f.atom.predicate==lemma&&f.atom.arguments.len()==2&&f.valid.contains(s.time)),"completeSourceCoverage":true});let gap=if ag.is_null(){&pg}else{&ag};if !gap.is_null(){candidate["unresolvedReference"]=gap.clone();}result.push(candidate);
+ let term=|id:u64,label:&str,slot:usize,typed:bool|->Option<(Value,Value,Value)>{let node=nodes.iter().find(|n|n["id"].as_u64()==Some(id))?;if typed||interrogative_role(node,label,ask){return Some((json!({"var":"answer"}),Value::Null,Value::Null));}let resolved=dialogue::resolve_original_pronoun(s,node,slot);if let Some(Ok(r))=resolved.as_ref(){return Some((r["entity"].clone(),Value::Null,r.clone()));}let original=resolved.map(|r|r.map(|v|v["entity"].clone())).unwrap_or_else(||dialogue::open_frame_term(s,label,slot,ask));match original{Ok(v)=>Some((v,Value::Null,Value::Null)),Err(mut v)if preserve_reference&&v["kind"]=="reference-resolution"&&v["slot"]==slot&&v["options"].as_array().is_some_and(|x|!x.is_empty())=>{v["originalMentionSpan"]=node["byteSpan"].clone();v["originalMention"]=json!(label);Some((json!({"var":format!("unresolved_reference_{slot}")}),v,Value::Null))},_=>None}};
+ let (Some((agent,ag,ar)),Some((patient,pg,pr)))=(term(shape.agent,&a,0,lt.is_some()),term(shape.patient,&b,1,rt.is_some()))else{return Ok(Some(vec![]));};if !preserve_reference&&(agent.is_object()&&patient.is_object()||!ag.is_null()&&!pg.is_null()){return Ok(Some(vec![]));}
+ let surface=root["surface"].as_str().ok_or("E_SOURCE: exact passive predicate")?;let mut result=vec![];for mut evidence in lex.verbs(model,surface,memory,cancel)?{let Some(lemma)=evidence["lemma"].as_str().map(str::to_owned)else{continue;};let mut witnesses=vec![];for synset in evidence["originalSenseIds"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(row)=lex.bank.original_verb_role_witness(&lemma,synset,2,cancel)?{witnesses.push(row);}}if witnesses.is_empty(){continue;}evidence["actualOriginalTransitiveVerbRoleWitnesses"]=json!(witnesses);let atom=Atom{predicate:lemma.clone(),arguments:vec![agent.clone(),patient.clone()],negative:shape.negative};if atom.validate(!ask&&ag.is_null()&&pg.is_null()).is_err(){continue;}
+  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,shape.agent,&ap,&agent,"subject"),participant_witness(nodes,shape.patient,&bp,&patient,"object")],"sourceCanonicalRoleAlternation":shape.evidence});let references=[ar.clone(),pr.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>();if !references.is_empty(){meaning["sourcePragmaticRoleReferences"]=json!(references);}if typed_mode{meaning["sourceTypedAnswerConstraint"]=lt.clone().or_else(||rt.clone()).unwrap_or_default();}let mut candidate=json!({"meaning":meaning,"sourceRoles":{"subjectSpan":ap,"objectSpan":bp,"predicateSpan":root["byteSpan"],"originalPredicate":surface,"negative":shape.negative,"canonicalRolesNotSurfaceOrder":true},"lexicalEvidence":evidence,"structureRank":rank,"sourceTokensCovered":covered,"knownPredicateInConversation":s.knowledge.bases.iter().any(|f|f.atom.predicate==lemma&&f.atom.arguments.len()==2&&f.valid.contains(s.time)),"completeSourceCoverage":true});let gaps=[ag.clone(),pg.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>();if let [gap]=gaps.as_slice(){candidate["unresolvedReference"]=gap.clone();}if !gaps.is_empty(){candidate["unresolvedReferences"]=json!(gaps);}result.push(candidate);
  }Ok(Some(result))
 }
 fn derive_scoped_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,preserve_reference:bool,typed_mode:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
@@ -156,22 +156,22 @@ fn derive_scoped_mode(s:&Interaction,model:&control_language_structure::Structur
   if interrogative_role(node,text,ask){return Some((json!({"var":"answer"}),Value::Null,Value::Null));}
   let resolved=dialogue::resolve_original_pronoun(s,node,slot);if let Some(Ok(r))=resolved.as_ref(){return Some((r["entity"].clone(),Value::Null,r.clone()));}let original=resolved.map(|r|r.map(|v|v["entity"].clone())).unwrap_or_else(||dialogue::open_frame_term(s,text,slot,ask));match original{
    Ok(t)=>Some((t,Value::Null,Value::Null)),
-   Err(mut d) if preserve_reference&&ask&&d["kind"]=="reference-resolution"&&d["slot"]==slot&&d["options"].as_array().is_some_and(|v|(2..=12).contains(&v.len()))=>{
+   Err(mut d) if preserve_reference&&d["kind"]=="reference-resolution"&&d["slot"]==slot&&d["options"].as_array().is_some_and(|v|!v.is_empty())=>{
     d["originalMentionSpan"]=node["byteSpan"].clone();d["originalMention"]=json!(text);
     Some((json!({"var":format!("unresolved_reference_{slot}")}),d,Value::Null))
    }, _=>None,
   }
  };
  let (Some((a_term,left_gap,left_reference)),Some((b_term,right_gap,right_reference)))=(role(left,&a,0),role(right,&b,1))else{return Ok(vec![]);};
- if !left_gap.is_null()&&!right_gap.is_null(){return Ok(vec![]);}
- let gap=if left_gap.is_null(){right_gap}else{left_gap};
- if a_term==b_term&&a_term.is_object(){return Ok(vec![]);}
+ if !preserve_reference&&!left_gap.is_null()&&!right_gap.is_null(){return Ok(vec![]);}
+ let gaps=[left_gap,right_gap].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>();
+ if a_term==b_term&&a_term.is_object()&&!preserve_reference{return Ok(vec![]);}
  let surface=verb["surface"].as_str().ok_or("E_LANGUAGE: original predicate surface")?;
  particles.sort_by_key(|r|r.0);let mut lexical=if particles.is_empty(){let mut rows=lex.verbs(model,surface,memory,cancel)?;rows.extend(dialogue::owner_verb_candidates(s,model,surface,memory,cancel)?);rows}else{particle_verb_candidates(lex,model,surface,&particles.iter().map(|r|r.1.clone()).collect::<Vec<_>>(),memory,cancel)?};
  if particles.is_empty()&&lexical.is_empty()&&!ask&&!correction{if let Some(row)=dialogue::opaque_verb_candidate(s,model,surface,verb,2,memory,cancel)?{lexical.push(row);}}
  let mut out=vec![];
  for evidence in lexical{let predicate=evidence["lemma"].as_str().unwrap_or("");
-  let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
+  let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask&&gaps.is_empty()).is_err(){continue;}
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,left,&ap,&a_term,"subject"),participant_witness(nodes,right,&bp,&b_term,"object")]});if typed_mode{meaning["sourceTypedAnswerConstraint"]=left_type.clone().or_else(||right_type.clone()).unwrap_or(Value::Null);}
   let pronoun_receipts=[left_reference.clone(),right_reference.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>();if !pronoun_receipts.is_empty(){meaning["sourcePragmaticRoleReferences"]=json!(pronoun_receipts);}
   if evidence["ownerLexicalSource"].is_object(){meaning["sourceOwnerLexicalEvidence"]=evidence["ownerLexicalSource"].clone();}if !particles.is_empty(){meaning["sourceMultiwordPredicateWitness"]=json!({"originalHeadByteSpan":verb["byteSpan"],"originalParticleTokens":particles.iter().map(|r|&r.2).collect::<Vec<_>>(),"actualCompletePhraseRoleWitnesses":evidence["originalCompleteMultiwordPredicateRoleWitnesses"],"componentMeaningsNotSubstituted":true});}
@@ -182,11 +182,11 @@ fn derive_scoped_mode(s:&Interaction,model:&control_language_structure::Structur
    // It cannot silently replace multiple statements sharing a predicate.
    let focused=s.discourse["focus"].as_array().into_iter().flatten().filter_map(|row|decode::<Atom>(row,"prior correction focus").ok()).collect::<Vec<_>>();
    let matches=s.knowledge.bases.iter().filter(|fact|fact.atom.predicate==predicate&&fact.atom.arguments.first()==atom.arguments.first()&&fact.atom!=atom&&fact.valid.contains(s.time)&&focused.contains(&fact.atom)).collect::<Vec<_>>();
-   let [prior]=matches.as_slice()else{continue;};meaning["supersedesFact"]=json!(prior.id);meaning["openCorrectionPrior"]=json!(prior.atom);
+   if preserve_reference{meaning["actualSourceCorrectionIntent"]=json!({"explicitOriginalRevisionOperator":true,"originalSourcePredicateSpan":verb["byteSpan"],"sourceCorrectionTargetNotSelected":true});}else{let [prior]=matches.as_slice()else{continue;};meaning["supersedesFact"]=json!(prior.id);meaning["openCorrectionPrior"]=json!(prior.atom);}
   }
   let known=s.knowledge.bases.iter().any(|fact|fact.atom.predicate==predicate&&fact.atom.arguments.len()==2&&fact.valid.contains(s.time));
   let mut candidate=json!({"meaning":meaning,"sourceRoles":{"subjectSpan":ap,"predicateSpan":verb["byteSpan"],"objectSpan":bp,"originalPredicate":surface,"negative":negative,"explicitCorrection":correction},"lexicalEvidence":evidence,"structureRank":rank,"sourceTokensCovered":covered,"knownPredicateInConversation":known,"completeSourceCoverage":true});
-  if !gap.is_null(){candidate["unresolvedReference"]=gap.clone();}out.push(candidate);
+  if let [gap]=gaps.as_slice(){candidate["unresolvedReference"]=gap.clone();}if !gaps.is_empty(){candidate["unresolvedReferences"]=json!(gaps);}out.push(candidate);
  }Ok(out)
 }
 /// Identify one explicitly focused event for revision. A shared
@@ -687,6 +687,7 @@ fn orthographic_recovery(s:&Interaction,model:&control_language_structure::Struc
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{recover_with_grant(s,model,baseline,lattice,memory,None,cancel)}
 pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,grant:Option<&Value>,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
+ if joint_reference::begin(s,model,baseline,lattice,memory,cancel)?{return Ok(true);}
  let mut lex=LexicalRecovery::new(memory);let mut proposals=derive(s,model,baseline,0,memory,cancel,&mut lex)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel,&mut lex)?);
  let mut relatives=relative_conjunction(s,model,baseline,0,memory,cancel,&mut lex)?;
  for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(event_frame(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);relatives.extend(relative_conjunction(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);}
@@ -779,6 +780,7 @@ pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":row,"ownerConfirmed":true}]);s.pending=None;s.phase="interpret".into();s.answers=Value::Null;s.blocker=Value::Null;clear(s);Ok(true)
 }
 pub(super) fn reply(s:&Interaction)->Option<String>{
+ if s.meaning["actualFactorizedJointDiscourse"].is_object()&&s.meaning["actualFactorizedJointDiscourse"]["actualDistinctQueryOccurrenceVariables"].as_array().is_some_and(|v|v.len()>1){return None;}
  if s.meaning["groundedDiscourseReferences"].is_array()&&s.answers["closureComplete"]==true&&s.answers["status"]=="unknown"{return Some("I know which earlier reference you mean, but I cannot establish the requested relationship.".into());}
  if s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true||!s.answers["conflicts"].as_array().is_some_and(Vec::is_empty){return None;}
  let status=s.answers["status"].as_str()?;
@@ -955,3 +957,10 @@ pub(super) fn event_description_candidates(s:&Interaction,model:&control_languag
 }
 
 pub(super) fn composed_quantifier_readings(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{quantified_learning::composed_readings(s,model,graph,rank,memory,cancel)}
+
+mod joint_reference;
+pub(super) fn advance_joint_reference(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{joint_reference::advance(s,grant,c)}
+pub(super) fn choose_joint_reference(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{joint_reference::choose(s,grant,c)}
+pub(super) fn begin_foreign_joint_reference(s:&mut Interaction,languages:&[String],explicit:bool,evidence:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{joint_reference::begin_foreign(s,languages,explicit,evidence,grant,c)}
+mod factorized_answer;
+pub(super) fn factorized_answer(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<bool,String>{factorized_answer::answer(s,grant,time,cancel)}
