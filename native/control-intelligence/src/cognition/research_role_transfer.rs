@@ -9,6 +9,7 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
 #[path="research_relation_representation.rs"] mod representation;
+#[path="research_representation_study.rs"] mod representation_study;
 type Role=(String,usize);
 type Map=BTreeMap<Role,(String,Vec<usize>)>;
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
@@ -112,6 +113,22 @@ pub(super) fn study(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&
 /// no negative world/author assertion; only explicit observed opposition
 /// when premises fire becomes counterevidence.
 pub(in crate::cognition) fn study_partitioned(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&[Value],mapping_roots:Option<&BTreeSet<String>>,attribution_only:bool,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
+ let structural_possible=current.iter().any(|(_,_,row)|{
+  let Ok(target)=serde_json::from_value::<Atom>(row["outcome"].clone())else{return false;};let Ok(facts)=serde_json::from_value::<Vec<Atom>>(row["facts"].clone())else{return false;};
+  representation::relevant(rule,&facts,&target)
+ });
+ if !structural_possible{return study_fixed_partition(w,rule,current,prior,mapping_roots,attribution_only,grant,memory,c);}
+ let allotment=if grant==0{0}else{(grant/2).max(1)};
+ let structural=representation_study::study(w,rule,current,prior,mapping_roots,attribution_only,allotment,memory/2,c)?;let used_structural=structural["used"].as_u64().unwrap_or(0);
+ if used_structural>allotment{return Err("E_RESOURCE: original reversible representation learner exceeded grant".into());}
+ let fixed=study_fixed_partition(w,rule,current,prior,mapping_roots,attribution_only,grant-used_structural,memory/2,c)?;
+ let used_fixed=fixed["used"].as_u64().unwrap_or(0);if used_fixed>grant-used_structural{return Err("E_RESOURCE: original fixed relation study exceeded grant".into());}
+ let mut reports=fixed["reports"].as_array().cloned().unwrap_or_default();reports.extend(structural["reports"].as_array().into_iter().flatten().cloned());
+ let eligible=fixed["actualEligibleTargetCount"].as_u64().unwrap_or(0).saturating_add(structural["actualEligibleTargetCount"].as_u64().unwrap_or(0));let complete=fixed["complete"]==true&&structural["complete"]==true;
+ let blocker=if !structural["blocker"].is_null(){structural["blocker"].clone()}else{fixed["blocker"].clone()};
+ Ok(json!({"reports":reports,"actualEligibleTargetCount":eligible,"complete":complete,"used":used_fixed.saturating_add(used_structural),"blocker":blocker,"externalEffectsAuthorized":false}))
+}
+fn study_fixed_partition(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&[Value],mapping_roots:Option<&BTreeSet<String>>,attribution_only:bool,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
  let mut b=Budget{left:grant,c,exhausted:false,memory,minimum_memory:None,checks:0};let mut reports=Vec::new();let mut eligible=0usize;
  for(target,mut records)in collect(w,rule,current)?{records.sort_by_key(|r|(r.source["sourceSha256"].to_string(),r.input.clone(),r.pointer.clone()));
  let Some(first)=records.iter().find(|r|mapping_roots.is_none_or(|roots|r.source["sourceId"].as_str().is_some_and(|id|roots.contains(id))))else{continue;};let fit_id=first.source["sourceId"].clone();let fit=records.iter().filter(|r|mapping_roots.map_or(r.source["sourceId"]==fit_id,|roots|r.source["sourceId"].as_str().is_some_and(|id|roots.contains(id)))).collect::<Vec<_>>();
@@ -139,6 +156,7 @@ pub(in crate::cognition) fn study_partitioned(w:&Value,rule:&Rule,current:&[(&Va
 /// frozen input-only role source and the actual held author statements.
 /// No new mapping is selected during this replay.
 pub(in crate::cognition) fn validate_attributed_report(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],mapping_roots:&BTreeSet<String>,report:&Value,grant:u64,c:&AtomicBool)->R<()>{
+ if report["actualReversibleRepresentationRoleStudy"]==true{return representation_study::validate_attributed(w,rule,current,mapping_roots,report,grant,c);}
  if report["sourceAttributedConditionalOnly"]!=true||report["outcomeUsedToConstructRoleMapping"]!=false||report["actualSearchFrontierTerminal"]!=true||report["actualCurrentWorldTruthEstablished"]!=false||report["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact attributed structural mapping receipt".into());}
  let target=(report["logicalRole"].as_str().ok_or("E_INTEGRITY: mapped target role")?.to_owned(),report["actualTargetArity"].as_u64().ok_or("E_INTEGRITY: mapped target arity")? as usize);
  let mut groups=collect(w,rule,current)?;let mut records=groups.remove(&target).ok_or("E_INTEGRITY: exact mapped original target records")?;records.sort_by_key(|r|(r.source["sourceSha256"].to_string(),r.input.clone(),r.pointer.clone()));
