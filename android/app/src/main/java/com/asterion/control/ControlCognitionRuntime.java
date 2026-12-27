@@ -623,7 +623,10 @@ public final class ControlCognitionRuntime {
                             if(compact==null||compact.length()==0||actual==null)continue;boolean all=true;
                             for(int l=0;l<compact.length();l++){JSONObject wanted=compact.getJSONObject(l);boolean found=false;
                                 for(int m=0;m<actual.length();m++){JSONObject observed=actual.getJSONObject(m);boolean same=true;
-                                    for(String key:new String[]{"sourceSha256","exactOriginalInputRelationDigest","actualObservedOutcomePolarity","actualFrozenCandidatePrediction","actualPredictionMatched"})if(!java.util.Objects.equals(wanted.opt(key),observed.opt(key))){same=false;break;}if(same){found=true;break;}}
+                                    for(String key:new String[]{"sourceSha256","exactOriginalInputRelationDigest","actualObservedOutcomePolarity","actualFrozenCandidatePrediction","actualPredictionMatched"})if(!java.util.Objects.equals(wanted.opt(key),observed.opt(key))){same=false;break;}
+                                    JSONObject wantedCase=wanted.optJSONObject("actualExactIndependentRelationalCase"),actualCase=observed.optJSONObject("actualExactIndependentRelationalCase");
+                                    if(wantedCase!=null&&(actualCase==null||!ControlCognitiveTasks.requestSha256(wantedCase).equals(ControlCognitiveTasks.requestSha256(actualCase))))same=false;
+                                    if(same){found=true;break;}}
                                 if(!found){all=false;break;}}
                             if(all)exact=true;continue;
                         }

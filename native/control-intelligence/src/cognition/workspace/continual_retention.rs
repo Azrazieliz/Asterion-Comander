@@ -12,7 +12,7 @@ fn obligation(r:&Value)->bool{matches!(r["kind"].as_str(),Some("native-causal-ob
 fn predecessor(r:&Value)->Option<&str>{let e=&r["originalEvidenceReceipt"];if e["actualIndependentIncumbentCompetitionDigest"].as_str().is_some_and(|s|s.len()==64){e["recoverablePredecessorArtifactDigest"].as_str().filter(|s|s.len()==64)}else{None}}
 fn coverage(r:&Value)->BTreeSet<String>{
  let mut out=strings(&r["originalEvidenceContentPins"]);let e=&r["originalEvidenceReceipt"];
- for p in e["actualCompactIndependentOutcomeComparisons"].as_array().into_iter().flatten(){out.insert(hash(&json!([p["sourceSha256"],p["exactOriginalInputRelationDigest"],p["actualObservedOutcomePolarity"],p["actualFrozenCandidatePrediction"],p["actualContextualRoleBindingDigest"],p["actualFieldRoleBindingDigest"]])));}
+ for p in e["actualCompactIndependentOutcomeComparisons"].as_array().into_iter().flatten(){if let Some(pin)=p["actualExactIndependentRelationalCase"]["digest"].as_str(){out.insert(pin.into());}else{out.insert(hash(&json!([p["sourceSha256"],p["exactOriginalInputRelationDigest"],p["actualObservedOutcomePolarity"],p["actualFrozenCandidatePrediction"],p["actualContextualRoleBindingDigest"],p["actualFieldRoleBindingDigest"]])));}}
  for p in e["actualCompactIndependentWrapperComparisons"].as_array().into_iter().flatten(){out.insert(hash(p));}
  if let Some(p)=e["actualFrozenAssessmentEvidenceDigest"].as_str(){out.insert(p.into());}if e["actualCompactIndependentOutcomeComparisons"].as_array().is_none_or(Vec::is_empty){if let Some(p)=e["actualComparisonDigest"].as_str(){out.insert(p.into());}}
  out
@@ -26,12 +26,20 @@ pub(super) fn select(rows:Vec<Value>,live:&BTreeSet<String>)->Selection{
  if let Some(i)=ranked.iter().copied().find(|i|primary(&rows[*i])){primary_by_artifact.insert(id.clone(),i);qualified_artifacts+=1;}let mut counters=indices.iter().copied().filter(|i|negative(&rows[*i])).collect::<Vec<_>>();counters.sort_by_key(|i|(rows[*i]["independentQualificationEstablished"]!=true,std::cmp::Reverse(coverage(&rows[*i]).len()),rows[*i].to_string().len()));if let Some(i)=counters.first(){negative_by_artifact.insert(id.clone(),*i);}
  let representative=primary_by_artifact.get(id).copied().or_else(||negative_by_artifact.get(id).copied()).or_else(||indices.first().copied());if let Some(i)=representative{contracts.insert(id.clone(),crate::cognition::experience_kernel::selective_competence::retention_contract(&rows[i]).unwrap_or_else(||rows[i]["familyDigest"].to_string()));}
  }
+ let cumulative=crate::cognition::experience_kernel::selective_competence::cumulative_predecessor_witnesses(&rows);
+ let by_witness=rows.iter().enumerate().filter_map(|(i,r)|r["experienceId"].as_str().map(|id|(id.to_owned(),i))).collect::<BTreeMap<_,_>>();
  let conflicting=primary_by_artifact.keys().filter(|id|negative_by_artifact.contains_key(*id)).count();let mut units=Vec::new();let mut used=BTreeSet::<usize>::new();
  // Current exact typed unmet requests precede generic past observations,
  // but do not cause the paired competitor evidence to be silently severed.
  for(i,r)in rows.iter().enumerate().filter(|(_,r)|obligation(r)){if used.insert(i){units.push(Unit{indices:vec![i],category:0,contract:r["familyDigest"].to_string(),artifact:r["artifactIdentity"].to_string(),paired:false});}}
- let mut artifacts=groups.keys().cloned().collect::<Vec<_>>();artifacts.sort_by_key(|id|(!live.contains(id),!negative_by_artifact.contains_key(id),!primary_by_artifact.contains_key(id),id.clone()));
- for id in artifacts{let mut indices=Vec::new();if let Some(i)=primary_by_artifact.get(&id){if used.insert(*i){indices.push(*i);}if let Some(old)=predecessor(&rows[*i]){if let Some(j)=primary_by_artifact.get(old){if used.insert(*j){indices.push(*j);}if let Some(k)=negative_by_artifact.get(old){if used.insert(*k){indices.push(*k);}}}}}
+ let mut artifacts=groups.keys().cloned().collect::<Vec<_>>();artifacts.sort_by_key(|id|(!cumulative.contains_key(id),!live.contains(id),!negative_by_artifact.contains_key(id),!primary_by_artifact.contains_key(id),id.clone()));
+ for id in artifacts{let mut indices=Vec::new();
+ if let Some((old,required))=cumulative.get(&id){
+  if let Some(i)=primary_by_artifact.get(&id){if used.insert(*i){indices.push(*i);}}
+  if let Some(i)=primary_by_artifact.get(old){if used.insert(*i){indices.push(*i);}}
+  if let Some(i)=negative_by_artifact.get(old){if used.insert(*i){indices.push(*i);}}
+  for row in required{if let Some(i)=by_witness.get(row){if used.insert(*i){indices.push(*i);}}}
+ }if let Some(i)=primary_by_artifact.get(&id){if used.insert(*i){indices.push(*i);}if let Some(old)=predecessor(&rows[*i]){if let Some(j)=primary_by_artifact.get(old){if used.insert(*j){indices.push(*j);}if let Some(k)=negative_by_artifact.get(old){if used.insert(*k){indices.push(*k);}}}}}
  if let Some(i)=negative_by_artifact.get(&id){if used.insert(*i){indices.push(*i);}}
  if indices.is_empty(){continue;}let paired=indices.iter().any(|i|primary(&rows[*i]))&&indices.iter().any(|i|negative(&rows[*i]));
  for i in &indices{artifact_coverage.entry(rows[*i]["artifactIdentity"].as_str().unwrap_or("").into()).or_default().extend(coverage(&rows[*i]));}

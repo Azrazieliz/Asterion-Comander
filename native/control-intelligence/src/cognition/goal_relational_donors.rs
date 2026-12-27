@@ -265,13 +265,6 @@ pub(super) fn qualification(study:&Value,corpus:&Value,candidate:&Value,assessme
  report["actualCurrentSelectedRelationalDonorQualifications"]=json!(receipts);report
 }
 
-fn anonymous_query_pin(query:&semantic::Atom)->String{
- fn term(value:&Value,slots:&mut BTreeMap<String,usize>)->Value{
-  if let Some(name)=semantic::variable(value){let at=slots.len();let id=*slots.entry(name.to_owned()).or_insert(at);return json!({"var":format!("role_{id}")});}
-  match value{Value::Array(a)=>Value::Array(a.iter().map(|x|term(x,slots)).collect()),Value::Object(o)=>Value::Object(o.iter().map(|(k,x)|(k.clone(),term(x,slots))).collect()),_=>value.clone()}
- }
- let mut slots=BTreeMap::new();hash(&json!({"predicate":query.predicate,"negative":query.negative,"arguments":query.arguments.iter().map(|x|term(x,&mut slots)).collect::<Vec<_>>()}))
-}
 /// Once the complete pure relation program has been frozen from its actual
 /// fit execution, independently establish mapped source input identities.
 /// Different raw source wrappers or query-variable spellings cannot turn
@@ -315,7 +308,7 @@ pub(super) fn protected_mapped_inputs(q:&Value,corpus:&Value,candidate:&Value,fi
    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: protected mapped original relation input identity".into());}
    if row["partition"]!=(if is_held{"evaluation"}else{"fit"}){return Err("E_SCOPE: protected native relation input partition changed".into());}
    let facts=pair.actual_facts(row).ok_or("E_EVIDENCE: current original source omits frozen raw relation fact role")?;let query=pair.actual_query(row,enumerate).ok_or("E_EVIDENCE: current original source omits frozen raw relation query role")?;
-   let facts_pin=semantic::original_relational_input_pin(&facts)?;let query_pin=anonymous_query_pin(&query);let combined=hash(&json!([facts_pin,query_pin]));
+   let facts_pin=semantic::original_relational_input_pin(&facts)?;let query_pin=semantic::relational_context_identity::anonymous_query_pin(&query);let combined=hash(&json!([facts_pin,query_pin]));
    let mut identity=json!({"originalCaseId":row["id"],"originalSourceRoot":row["sourceRoot"],"actualCanonicalOriginalFactRelationDigest":facts_pin,"actualAnonymousOriginalQueryRoleDigest":query_pin,"actualMappedNativeRelationInputDigest":combined});
    if let Some(rule)=observed_rule.as_ref(){identity["actualObservedRelationInterfaceShapes"]=json!(observed_interface::project(rule,facts.iter().cloned().chain(std::iter::once(query.clone()))));}
    if is_held{
@@ -368,7 +361,8 @@ pub(super) fn acquired_concept_bridge(v:&Value,outcome:&Value,source_rows:&[Valu
   let Some(mapped)=held_rows.as_array().into_iter().flatten().find(|r|r["originalCaseId"]==result["observation"]&&r["originalSourceRoot"]==result["sourceRoot"])else{return Value::Null;};
   let Some(source)=result["sourceRoot"].as_str().and_then(|id|source_identities.get(id))else{return Value::Null;};
   if source["partition"]!="held"{return Value::Null;}
-  comparisons.push(json!({"sourceSha256":source["sourceSha256"],"actualMappedNativeRelationInputDigest":mapped["actualMappedNativeRelationInputDigest"],"actualObservedCompleteOutcomeDigest":hash(&result["actual"]),"actualFullOutcomeMatched":true}));
+  let case=semantic::relational_context_identity::original_record_case(source["sourceSha256"].as_str().unwrap_or(""),mapped["actualCanonicalOriginalFactRelationDigest"].as_str().unwrap_or(""),mapped["actualAnonymousOriginalQueryRoleDigest"].as_str().unwrap_or(""),&result["actual"]);
+  comparisons.push(json!({"sourceSha256":source["sourceSha256"],"actualMappedNativeRelationInputDigest":mapped["actualMappedNativeRelationInputDigest"],"actualObservedCompleteOutcomeDigest":hash(&result["actual"]),"actualExactIndependentRelationalCase":case,"actualFullOutcomeMatched":true}));
  }
  // Preserve current predicate/variable structure. The rule has no
  // original literals or record keys; sources are the exact scope roots.

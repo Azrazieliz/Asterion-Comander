@@ -44,7 +44,8 @@ fn compact_alternative(id:&str,row:&Value)->R<Value>{
 }
 fn compare_row(observed:&Record,fire:bool,negative:bool,attributed:bool)->Value{
  let matched=if attributed{if fire{Some(!negative==observed.expected)}else{None}}else{Some(if negative{!fire==observed.expected}else{fire==observed.expected})};
- json!({"source":identity(observed),"actualFrozenPrediction":fire,"actualOriginalObservedOutcomePolarity":observed.expected,"actualPredictionMatched":matched,"actualConditionalPremiseNotEstablished":attributed&&!fire,"actualExplicitContraryConsequenceObserved":attributed&&matched==Some(false),"sourceAttributedConditionalOnly":attributed})
+ let actual_case=crate::cognition::semantic::relational_context_identity::original_record_case(observed.source["sourceSha256"].as_str().unwrap_or(""),&observed.input,&crate::cognition::semantic::relational_context_identity::anonymous_query_pin(&observed.target),&json!(observed.expected));
+ json!({"actualExactIndependentRelationalCase":actual_case,"source":identity(observed),"actualFrozenPrediction":fire,"actualOriginalObservedOutcomePolarity":observed.expected,"actualPredictionMatched":matched,"actualConditionalPremiseNotEstablished":attributed&&!fire,"actualExplicitContraryConsequenceObserved":attributed&&matched==Some(false),"sourceAttributedConditionalOnly":attributed})
 }
 fn assessment(id:&str,row:&Value,comparisons:&[Value],attributed:bool)->Value{
  let r=&row["restored"];let yes=comparisons.iter().filter(|v|v["actualPredictionMatched"]==true).count();let no=comparisons.iter().filter(|v|v["actualPredictionMatched"]==false).count();
@@ -199,7 +200,12 @@ pub(super) fn validate_attributed(w:&Value,rule:&Rule,current:&[(&Value,String,V
   if fire!=Some(true){return Err("E_INTEGRITY: actual original input-only reversible role proof did not replay".into());}
   let mut comparisons=vec![];
   for r in &held{let(fire,used)=predict_conditional_relational_hypothesis_measured(&executable,&r.facts,&r.target,remaining,c)?;remaining=remaining.saturating_sub(used);let fire=fire.ok_or("E_RESOURCE: original independent reversible consequence replay incomplete")?;comparisons.push(compare_row(r,fire,negative,true));}
-  let expected=assessment(id,&candidate,&comparisons,true);if &expected!=observed_assessment{return Err("E_INTEGRITY: exact held reversible original source consequence changed".into());}
+  let mut expected=assessment(id,&candidate,&comparisons,true);
+  // Existing authenticated source studies predate the optional exact
+  // cross-mechanism case identity. Reopen the original older receipt
+  // without silently embellishing it with new qualification evidence.
+  if let(Some(rebuilt),Some(original))=(expected["actualIndependentOutcomeComparisons"].as_array_mut(),observed_assessment["actualIndependentOutcomeComparisons"].as_array()){for(a,b)in rebuilt.iter_mut().zip(original){if b.get("actualExactIndependentRelationalCase").is_none(){if let Some(row)=a.as_object_mut(){row.remove("actualExactIndependentRelationalCase");}}}}
+  if &expected!=observed_assessment{return Err("E_INTEGRITY: exact held reversible original source consequence changed".into());}
   if expected["actualExplicitCounterexampleCount"].as_u64().unwrap_or(0)>0{no+=1;}else if expected["allIndependentObservedOutcomesMatched"]==true{yes+=1;}else{unknown+=1;}
  }
  if report["actualSupportedConditionalMappingCount"]!=json!(yes)||report["actualRejectedConditionalMappingCount"]!=json!(no)||report["actualUnresolvedConditionalMappingCount"]!=json!(unknown){return Err("E_INTEGRITY: exact reversible independent source qualification counts changed".into());}
