@@ -7,6 +7,7 @@ use super::*;
 #[path="plain_python_semantic_lowering.rs"] mod plain_python_semantic_lowering;
 #[path="repository_interaction_invention.rs"] mod repository_interaction_invention;
 #[path="repository_authored_feature_invention.rs"] mod repository_authored_feature_invention;
+#[path="repository_contextual_interface_discovery.rs"] mod contextual_interface_discovery;
 use super::super::repository_system_invention::{Example,examples};
 #[derive(Clone)]struct Source{root:String,port:source_port_inventory::Port,prior_files:Vec<Value>,prior_evidence:Value}
 #[derive(Clone)]struct Stub{path:String,module:String,name:String,start:usize,end:usize,indent:String,parameters:Vec<String>,signature:Value}

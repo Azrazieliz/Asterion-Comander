@@ -6,6 +6,8 @@
 //! constraints; ambiguous inverse images remain unresolved.
 use super::*;
 #[path="repository_joint_contextual_inversion.rs"] mod joint;
+#[path="repository_symbolic_contextual_requirements.rs"] mod symbolic;
+pub(super) fn acquire_symbolic(q:&Value,development:&Value,snapshot:&Value,stubs:&[Stub],direct:&[Vec<Example>],b:&mut Budget,c:&AtomicBool)->R<(BTreeMap<usize,Vec<(Example,Value)>>,Value)>{symbolic::acquire(q,development,snapshot,stubs,direct,b,c)}
 pub(super) fn acquire_joint(q:&Value,development:&Value,snapshot:&Value,stubs:&[Stub],direct:&[Vec<Example>],b:&mut Budget,c:&AtomicBool)->R<(BTreeMap<usize,Vec<(Example,Value)>>,Value)>{joint::acquire(q,development,snapshot,stubs,direct,b,c)}
 type R<T>=Result<T,String>;
 fn finite(shape:&Value,remaining:usize)->Option<Vec<Value>>{if remaining==0{return None;}match shape["kind"].as_str()?{

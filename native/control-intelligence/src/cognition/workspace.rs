@@ -659,8 +659,6 @@ fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Opti
    *completed=reading.is_some();
    return Ok(reading);
  }
- let structure=control_language_structure::embedded::model(memory)?;
- let graph=control_language_structure::analyze(structure,text,memory,cancel)?;
  // In a document a conditional is attributed source evidence, never a
  // command or a fact about the world. Reuse the ordinary language reading
  // only when it reports complete range-restricted source coverage; do not
@@ -673,6 +671,8 @@ fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Opti
   return Ok(Some(json!({"meaning":{"act":"rule","premises":premises,"conclusion":conclusion},"sourceRoleEvidence":temporary.interpretations,"actualSource":source,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})));
  }
  if !want_query{if let Some(mut reading)=dialogue::document_grounded_statement(&temporary,text,cancel)?{reading["actualSource"]=json!(source);return Ok(Some(reading));}}
+ let structure=control_language_structure::embedded::model(memory)?;
+ let graph=control_language_structure::analyze(structure,text,memory,cancel)?;
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
  let recovered=open_dialogue::recover(&mut temporary,structure,&graph,&lattice,memory,cancel)?;
  *completed=temporary.pending.is_none()&&temporary.blocker.is_null();
