@@ -713,7 +713,7 @@ final class ControlAssistantMemory {
         return !term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
     }
     static JSONArray continualExperienceCandidates(Context app,String project,String conversation,String query,java.util.Set<String> artifacts)throws Exception{
-        JSONArray out=new JSONArray(),structural=new JSONArray(),qualifiedPrograms=new JSONArray(),named=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;
+        JSONArray out=new JSONArray(),structural=new JSONArray(),qualifiedPrograms=new JSONArray(),sourceMechanisms=new JSONArray(),named=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;
         synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id LIMIT 256",new String[]{project,conversation})){
             while(row.moveToNext()){JSONObject v=openContinualExperience(row,project,conversation);if(v==null)continue;JSONObject w=v.getJSONObject("witness");if(!relevantExperience(w,query,artifacts))continue;
                 // Unnamed structural concepts are useful to unfamiliar
@@ -724,12 +724,20 @@ final class ControlAssistantMemory {
                 String text=query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," "),term=role.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").strip();
                 boolean exact=artifacts.contains(w.optString("artifactIdentity"))||!term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
                 JSONObject e=w.optJSONObject("originalEvidenceReceipt");boolean executable="native-inductive-rule-outcome".equals(kind)&&"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))&&e!=null&&e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}");
-                if(exact){if(named.length()<16)named.put(v);}else if(executable){if(qualifiedPrograms.length()<16)qualifiedPrograms.put(v);}else if(unnamed){if(structural.length()<16)structural.put(v);}else if(named.length()<16)named.put(v);
+                boolean sourceMechanism="native-attributed-explanation-mechanism".equals(kind)&&"independently-supported-source-attributed-explanation-mechanism".equals(w.opt("epistemicState"))&&e!=null&&e.optBoolean("actualAttributedSourceConceptCanBeNativeCandidate",false)&&e.optJSONArray("actualOriginalSourceIdentities")!=null;
+                if(exact){if(named.length()<16)named.put(v);}else if(executable){if(qualifiedPrograms.length()<16)qualifiedPrograms.put(v);}else if(sourceMechanism){if(sourceMechanisms.length()<16)sourceMechanisms.put(v);}else if(unnamed){if(structural.length()<16)structural.put(v);}else if(named.length()<16)named.put(v);
             }
             // Preserve exact current scope matches, then executable native
             // hypotheses useful to the current original structured input.
             // Source comparison shards do not occupy the whole reopen.
-            for(JSONArray group:new JSONArray[]{named,qualifiedPrograms,structural})for(int i=0;i<group.length()&&out.length()<16;i++)out.put(group.getJSONObject(i));
+            for(int i=0;i<named.length()&&out.length()<16;i++)out.put(named.getJSONObject(i));
+            // Preserve a fair original-source mechanism opportunity when
+            // both executable and independently supported document concepts
+            // can contribute to the current computation qualification.
+            for(int i=0;i<Math.max(qualifiedPrograms.length(),sourceMechanisms.length())&&out.length()<16;i++){
+                if(i<qualifiedPrograms.length())out.put(qualifiedPrograms.getJSONObject(i));
+                if(i<sourceMechanisms.length()&&out.length()<16)out.put(sourceMechanisms.getJSONObject(i));}
+            for(int i=0;i<structural.length()&&out.length()<16;i++)out.put(structural.getJSONObject(i));
         }finally{helper.close();}}return out;
     }
     static JSONObject currentContinualExperience(Context app,String project,String conversation,String id)throws Exception{

@@ -16,22 +16,41 @@ fn facts(v:&Value)->Option<Vec<semantic::Atom>>{v.as_array()?.iter().map(atom).c
 fn paths(v:&Value,at:&str,out:&mut BTreeSet<String>){if !at.is_empty(){out.insert(at.to_owned());}if let Some(o)=v.as_object(){for(k,v)in o{paths(v,&format!("{at}/{}",k.replace('~',"~0").replace('/',"~1")),out);}}}
 fn proof(w:&Value)->Option<(semantic::Rule,BTreeSet<String>,BTreeSet<String>,Vec<Value>)>{
  let mut body=w.clone();let seal=body.as_object_mut()?.remove("witnessDigest")?;
- if seal!=hash(&body)||w["familyDigest"]!=hash(&w["typedFamily"])||w["kind"]!="native-inductive-rule-outcome"||w["epistemicState"]!="independently-qualified-conditional-relation-mechanism"||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{return None;}
+ if seal!=hash(&body)||w["familyDigest"]!=hash(&w["typedFamily"])||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{return None;}
+ let inductive=w["kind"]=="native-inductive-rule-outcome"&&w["epistemicState"]=="independently-qualified-conditional-relation-mechanism";
+ let attributed=w["kind"]=="native-attributed-explanation-mechanism"&&w["epistemicState"]=="independently-supported-source-attributed-explanation-mechanism";
+ if !inductive&&!attributed{return None;}
  let e=&w["originalEvidenceReceipt"];let rule=serde_json::from_value::<semantic::Rule>(e["conditionalCandidateRule"].clone()).ok()?;
- if rule.epistemic!=semantic::Epistemic::Hypothesis||e["conditionalMechanismNotSemanticTruth"]!=true||rule.id.strip_prefix("source-induced:")!=w["artifactIdentity"].as_str(){return None;}
+ if rule.epistemic!=semantic::Epistemic::Hypothesis||semantic::validate_rule(&rule).is_err(){return None;}
  let mut roots=strings(&w["sourceDependencies"]);if roots.len()!=1||!roots.iter().all(|r|r.starts_with("reviewed-work:")){return None;}
- let original=strings(&e["originalSourceDependencies"]);if original.is_empty()||rule.sources.iter().cloned().collect::<BTreeSet<_>>()!=original{return None;}roots.extend(original.iter().cloned());
+ let original=strings(&e["originalSourceDependencies"]);let rule_roots=rule.sources.iter().cloned().collect::<BTreeSet<_>>();
+ if original.is_empty()||rule_roots.is_empty()||!rule_roots.is_subset(&original){return None;}roots.extend(original.iter().cloned());
  let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);let content=fit.union(&held).cloned().collect::<BTreeSet<_>>();
  if fit.is_empty()||held.is_empty()||!fit.is_disjoint(&held)||content!=strings(&w["originalEvidenceContentPins"])||!content.iter().all(|p|hex(p)){return None;}
  let fit_inputs=strings(&e["originalFitInputRelationPins"]);let held_inputs=strings(&e["originalIndependentHeldInputRelationPins"]);
  if fit_inputs.is_empty()||held_inputs.is_empty()||!fit_inputs.is_disjoint(&held_inputs){return None;}
- let digest=e["actualIndependentlyQualifiedOwnedProgramDigest"].as_str()?;semantic::rule_program::reopen_qualified_rule(&rule,digest).ok()?;
- if e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)<2||e["actualOwnedProgramIndependentComparisonDigests"].as_array().is_none_or(|a|a.len()as u64!=e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)||a.iter().any(|p|!p.as_str().is_some_and(hex))){return None;}
+ if inductive{
+  if e["conditionalMechanismNotSemanticTruth"]!=true||rule.id.strip_prefix("source-induced:")!=w["artifactIdentity"].as_str()||rule_roots!=original{return None;}
+  let digest=e["actualIndependentlyQualifiedOwnedProgramDigest"].as_str()?;semantic::rule_program::reopen_qualified_rule(&rule,digest).ok()?;
+  if e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)<2||e["actualOwnedProgramIndependentComparisonDigests"].as_array().is_none_or(|a|a.len()as u64!=e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)||a.iter().any(|p|!p.as_str().is_some_and(hex))){return None;}
+ }else{
+  // Document explanation Work independently supported the original
+  // conditional source relation, not an already qualified owned program.
+  // The host reopens that exact selected Work and source identities; this
+  // prototype still needs fresh current executable fit and held assessment.
+  let graph=e["actualAbstractExplanationGraphIdentity"].as_str().filter(|x|hex(x))?;
+  if e["sourceAttributedConditionalOnly"]!=true||e["actualAttributedSourceConceptCanBeNativeCandidate"]!=true||e["priorOwnedProgramIndependentlyQualified"]!=false||
+     e["actualSupportingConditionalCount"].as_u64().unwrap_or(0)==0||e["actualContraryConditionalCount"]!=0||e["actualAbstractExplanationGraphIdentity"]!=hash(&e["abstractExplanationGraph"])||
+     w["artifactIdentity"]!=hash(&json!([graph,rule.premises,rule.conclusion]))||
+     !["actualComparisonDigest","originalDocumentExplanationStudyDigest","actualInducedMappingDigest","actualInducedMappingReportDigest","actualOriginalSourceIdentitiesDigest"].iter().all(|k|e[*k].as_str().is_some_and(hex))||
+     e["actualOriginalSourceIdentitiesDigest"]!=hash(&e["actualOriginalSourceIdentities"]){return None;}
+ }
  let mut support=Vec::new();let mut seen=BTreeSet::new();
  for r in e["actualOriginalSourceIdentities"].as_array()?{
   let id=r["sourceRoot"].as_str()?;let pin=r["sourceSha256"].as_str()?;let scope=r["sourceScopeDigest"].as_str()?;
   if !original.contains(id)||!content.contains(pin)||!hex(pin)||!hex(scope)||!seen.insert(id.to_owned())||!matches!(r["partition"].as_str(),Some("fit"|"held")){return None;}
   let upstream=strings(&r["originalIndependentWitnessSha256s"]);if !upstream.is_subset(&content){return None;}
+  if attributed{let partition=if r["partition"]=="held"{&held}else{&fit};if !partition.contains(pin)||!partition.contains(scope)||!upstream.is_subset(partition)||r["partition"]=="held"&&rule_roots.contains(id){return None;}}
   support.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"supportKind":"source-operator"}));
  }
  if seen!=original{return None;}Some((rule,roots,content,support))
@@ -103,7 +122,7 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
     let actual_digest=hash(&program);if out.contains_key(&actual_digest){continue;}
     let row=json!({"sourceRoot":format!("qualified-relational-operator:{identity}"),"sourceLineage":roots,"sourceContentLineage":content,"retainedSourceEvidence":support,
      "program":program,"inputTypes":{(fp.clone()):"array",(qp.clone()):"object"},"originalComputationDomainIdentity":hash(&json!([rule.premises,rule.conclusion])),
-     "actualFrozenWholeGraphDonor":{"currentOutputType":"boolean","actualOriginalRelationalWitnessDigest":cert,"actualOriginalPortableRuleProgramDigest":w["originalEvidenceReceipt"]["actualIndependentlyQualifiedOwnedProgramDigest"],"actualCurrentFactsPort":fp,"actualCurrentQueryPort":qp,"actualCurrentInputOnlyRoleCorrespondence":role_proof,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false},
+     "actualFrozenWholeGraphDonor":{"currentOutputType":"boolean","actualOriginalRelationalWitnessDigest":cert,"actualOriginalPortableRuleProgramDigest":w["originalEvidenceReceipt"]["actualIndependentlyQualifiedOwnedProgramDigest"],"actualOriginalSourceMechanismKind":w["kind"],"priorOwnedProgramAlreadyQualified":w["kind"]=="native-inductive-rule-outcome","actualOriginalSourceAttributedConceptArtifact":if w["kind"]=="native-attributed-explanation-mechanism"{w["artifactIdentity"].clone()}else{Value::Null},"actualCurrentFactsPort":fp,"actualCurrentQueryPort":qp,"actualCurrentInputOnlyRoleCorrespondence":role_proof,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false},
      "actualAcquisitionSourceKind":"source-qualified-relational-native-computation"});
     // Admit the actual serialized donor corpus under the existing memory
     // grant. No hard intrinsic bound on relation/pattern alternatives.
@@ -128,7 +147,7 @@ pub(super) fn qualification(study:&Value,corpus:&Value,candidate:&Value,assessme
  for row in corpus.as_array().into_iter().flatten().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation"){
   let program=&row["program"];let id=format!("whole-graph-{}",&hash(program)[..20]);
   let selected=derivation.contains(&id)||candidate["program"]["body"]==program["body"]&&program["functions"].as_object().is_some_and(|m|m.iter().all(|(k,f)|candidate["program"]["functions"].get(k)==Some(f)));
-  receipts.push(json!({"actualOriginalRelationalWitnessDigest":row["actualFrozenWholeGraphDonor"]["actualOriginalRelationalWitnessDigest"],"actualDonorProgramDigest":hash(program),"actualWholeDonorProductionId":id,"actuallySelectedExecutableCompetence":selected,"actualIndependentQualificationEstablished":selected&&passed,"actualFreshIndependentAssessmentDigest":if selected&&passed{assessment["resultDigest"].clone()}else{Value::Null}}));
+  receipts.push(json!({"actualOriginalRelationalWitnessDigest":row["actualFrozenWholeGraphDonor"]["actualOriginalRelationalWitnessDigest"],"actualOriginalSourceMechanismKind":row["actualFrozenWholeGraphDonor"]["actualOriginalSourceMechanismKind"],"actualDonorProgramDigest":hash(program),"actualWholeDonorProductionId":id,"actuallySelectedExecutableCompetence":selected,"actualIndependentQualificationEstablished":selected&&passed,"actualFreshIndependentAssessmentDigest":if selected&&passed{assessment["resultDigest"].clone()}else{Value::Null}}));
  }
  report["actualCurrentSelectedRelationalDonorQualifications"]=json!(receipts);report
 }

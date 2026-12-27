@@ -107,6 +107,28 @@ fn relational_assessment(out:&mut BTreeMap<String,Value>,study:&Value,lease:&str
  }
  Ok(())
 }
+/// Reopen an independently attributed document mechanism as a possible
+/// computational source only when its original fit/held source identities
+/// can be reproduced exactly from the already authenticated Work study.
+/// This does not claim that its owned native program has been qualified.
+fn attributed_source_identities(body:&Value,report:&Value,original:&BTreeSet<String>,fit:&BTreeSet<String>,held:&BTreeSet<String>)->Option<Vec<Value>>{
+ let mut rows=Vec::new();
+ for root in original{
+  let source=body["actualIndependentOriginalSourceScopePins"].as_array()?.iter().find(|r|r["sourceRoot"]==root.as_str())?;
+  let pin=source["sourceSha256"].as_str().filter(|p|hex(p))?;let scope=source["receiptSha256"].as_str().filter(|p|hex(p))?;
+  let is_held=body["originalHeldOutcomeSourceRoots"].as_array()?.iter().any(|id|id==root.as_str());let partition=if is_held{"held"}else{"fit"};let content=if is_held{held}else{fit};
+  if !content.contains(pin)||!content.contains(scope){return None;}
+  let mut upstream=pins(&source["originalIndependentWitnessSha256s"]);
+  for (r,observed_held) in report["actualInputOnlyRoleCorrespondenceSourceRecords"].as_array().into_iter().flatten().map(|r|(r,false)).chain(report["actualIndependentDestinationAssessmentSourceRecords"].as_array().into_iter().flatten().map(|r|(r,true))){
+   if r["sourceId"]!=root.as_str(){continue;}
+   if observed_held!=is_held||r["sourceSha256"]!=pin||r["sourceScopeDigest"]!=scope{return None;}
+   upstream.extend(pins(&r["originalIndependentWitnessSha256s"]));
+  }
+  if !upstream.is_subset(content){return None;}
+  rows.push(json!({"sourceRoot":root,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"partition":partition}));
+ }
+ (!rows.is_empty()).then_some(rows)
+}
 fn induced_document_mechanism_witnesses(out:&mut BTreeMap<String,Value>,study:&Value,lease:&str)->R<()>{
  let roots=BTreeSet::from([lease.to_owned()]);let b=&study["body"];for item in b["actualInducedDestinationExplanationMechanisms"].as_array().into_iter().flatten(){let Some(graph_id)=item["abstractExplanationGraphIdentity"].as_str().filter(|x|hex(x))else{continue;};
  for report in item["actualNewDestinationRoleMapAssessments"].as_array().into_iter().flatten(){if report["sourceAttributedConditionalOnly"]!=true||report["actualSearchFrontierTerminal"]!=true||report["sourceAndInputDisjointFromPriorAndDestinationConstruction"]!=true||report["outcomeUsedToConstructRoleMapping"]!=false||report["externalEffectsAuthorized"]!=false{continue;}
@@ -114,9 +136,10 @@ fn induced_document_mechanism_witnesses(out:&mut BTreeMap<String,Value>,study:&V
  for r in item["actualFitStructuralWitnesses"].as_array().into_iter().flatten(){if let Some(root)=r["sourceRoot"].as_str(){original.insert(root.to_owned());}for p in [r["sourceSha256"].as_str(),r["receiptSha256"].as_str()].into_iter().flatten().filter(|p|hex(p)){fit_pins.insert(p.into());}}
  for(r,held)in report["actualInputOnlyRoleCorrespondenceSourceRecords"].as_array().into_iter().flatten().map(|r|(r,false)).chain(report["actualIndependentDestinationAssessmentSourceRecords"].as_array().into_iter().flatten().map(|r|(r,true))){if let Some(root)=r["sourceId"].as_str(){original.insert(root.into());}let(target,inputs)=if held{(&mut held_pins,&mut held_inputs)}else{(&mut fit_pins,&mut fit_inputs)};target.extend(pins(&r["originalIndependentWitnessSha256s"]));if let Some(p)=r["sourceSha256"].as_str().filter(|p|hex(p)){target.insert(p.into());}if let Some(p)=r["actualInputDigest"].as_str().filter(|p|hex(p)){inputs.insert(p.into());}}
  for source in b["actualIndependentOriginalSourceScopePins"].as_array().into_iter().flatten(){if source["sourceRoot"].as_str().is_some_and(|r|original.contains(r)&&!b["originalHeldOutcomeSourceRoots"].as_array().into_iter().flatten().any(|id|id==r)){fit_pins.extend(pins(&source["originalIndependentWitnessSha256s"]));}}
- if original.len()<4||fit_pins.is_empty()||held_pins.is_empty()||!fit_pins.is_disjoint(&held_pins)||fit_inputs.is_empty()||held_inputs.is_empty()||!fit_inputs.is_disjoint(&held_inputs){continue;}let content=fit_pins.union(&held_pins).cloned().collect::<BTreeSet<_>>();
+ if original.len()<4||fit_pins.is_empty()||held_pins.is_empty()||!fit_pins.is_disjoint(&held_pins)||fit_inputs.is_empty()||held_inputs.is_empty()||!fit_inputs.is_disjoint(&held_inputs){continue;}let content=fit_pins.union(&held_pins).cloned().collect::<BTreeSet<_>>();let source_identities=attributed_source_identities(b,report,&original,&fit_pins,&held_pins);
  for assessed in report["actualIndependentMappingAssessments"].as_array().into_iter().flatten(){let yes=assessed["actualSupportedConditionalConsequenceCount"].as_u64().unwrap_or(0);let no=assessed["actualExplicitCounterexampleCount"].as_u64().unwrap_or(0);if yes+no==0{continue;}let raw=&assessed["conditionalCandidateRule"];let Ok(rule)=serde_json::from_value::<Rule>(raw.clone())else{continue;};if rule.epistemic!=Epistemic::Hypothesis{continue;}let id=hash(&json!([graph_id,rule.premises,rule.conclusion]));let mut slots=BTreeMap::new();let family=json!({"kind":"source-attributed-conditional-mechanism","premises":rule.premises.iter().map(|r|atom(r,&mut slots)).collect::<Vec<_>>(),"conclusion":atom(&rule.conclusion,&mut slots),"abstractExplanationGraphIdentity":graph_id});
  let mut e=json!({"actualComparisonDigest":hash(assessed),"originalDocumentExplanationStudyDigest":study["digest"],"actualInducedMappingDigest":assessed["mappingDigest"],"actualInducedMappingReportDigest":hash(report),"actualFreshContextualRoleBindingDigest":assessed["actualFreshContextualRoleBindingDigest"],"actualFreshFieldRoleBindingDigest":assessed["actualFreshFieldRoleBindingDigest"],"actualAbstractExplanationGraphIdentity":graph_id,"abstractExplanationGraph":item["actualAbstractExplanationGraph"],"conditionalCandidateRule":raw,"actualSupportingConditionalCount":yes,"actualContraryConditionalCount":no,"constructionContentPins":fit_pins,"independentHeldContentPins":held_pins,"originalFitInputRelationPins":fit_inputs,"originalIndependentHeldInputRelationPins":held_inputs,"originalSourceDependencies":original,"actualCompactIndependentOutcomeComparisons":assessed["actualIndependentOutcomeComparisons"].as_array().into_iter().flatten().filter(|r|r["actualFrozenPrediction"]==true).map(|r|json!({"sourceSha256":r["source"]["sourceSha256"],"exactOriginalInputRelationDigest":r["source"]["actualInputDigest"],"actualObservedOutcomePolarity":r["actualOriginalObservedOutcomePolarity"],"actualFrozenCandidatePrediction":!rule.conclusion.negative,"actualPredictionMatched":r["actualPredictionMatched"],"actualContextualRoleBindingDigest":assessed["actualFreshContextualRoleBindingDigest"],"actualFieldRoleBindingDigest":assessed["actualFreshFieldRoleBindingDigest"]})).collect::<Vec<_>>(),"sourceAttributedConditionalOnly":true});
+ if let Some(sources)=&source_identities{e["actualOriginalSourceIdentities"]=json!(sources);e["actualOriginalSourceIdentitiesDigest"]=json!(hash(&json!(sources)));e["actualAttributedSourceConceptCanBeNativeCandidate"]=json!(true);e["priorOwnedProgramIndependentlyQualified"]=json!(false);}
  let state=if yes>0&&no==0{"independently-supported-source-attributed-explanation-mechanism"}else{"source-attributed-explanation-mechanism-counterexample"};
  // Keep compact evidence in the primary record when within transport
  // admission. Otherwise retain comparison shards under the same mechanism
@@ -135,7 +158,7 @@ fn document_explanation_witnesses(out:&mut BTreeMap<String,Value>,study:&Value,l
  Ok(())
 }
 fn reuse_exact_document_study_witnesses(s:&Interaction,out:&mut BTreeMap<String,Value>,study:&Value,lease:&str)->bool{
- if !valid_memory(&s.discourse[KEY])||s.discourse[KEY]["body"]["boundedExtentIncomplete"]==true||study["digest"].is_null(){return false;}let mut found=false;for row in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if matches!(row["kind"].as_str(),Some("native-qualified-document-explanation"|"native-attributed-explanation-mechanism"))&&row["originalEvidenceReceipt"]["originalDocumentExplanationStudyDigest"]==study["digest"]&&strings(&row["sourceDependencies"])==BTreeSet::from([lease.to_owned()])&&durable_witness(row){insert(out,Some(row.clone()));found=true;}}found
+ if !valid_memory(&s.discourse[KEY])||s.discourse[KEY]["body"]["boundedExtentIncomplete"]==true||study["digest"].is_null(){return false;}let mut found=false;for row in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if matches!(row["kind"].as_str(),Some("native-qualified-document-explanation"|"native-attributed-explanation-mechanism"))&&row["originalEvidenceReceipt"]["originalDocumentExplanationStudyDigest"]==study["digest"]&&strings(&row["sourceDependencies"])==BTreeSet::from([lease.to_owned()])&&durable_witness(row){insert(out,Some(row.clone()));if row["kind"]!="native-attributed-explanation-mechanism"||row["epistemicState"]!="independently-supported-source-attributed-explanation-mechanism"||row["originalEvidenceReceipt"]["actualOriginalSourceIdentities"].is_array(){found=true;}else{return false;}}}found
 }
 fn selected_document_explanations(s:&Interaction,out:&mut BTreeMap<String,Value>)->R<()>{
  for selected in s.evidence.reviewed_work_research_studies()?{let result=&selected["researchResult"];let study=&result["actualGeneralizedDocumentExplanationStudy"];if study.is_null(){continue;}let lease=selected["currentReviewedWorkSourceRoot"].as_str().ok_or("E_SCOPE: original document concept Work lease")?;if reuse_exact_document_study_witnesses(s,out,study,lease){continue;}let receipts=selected["originalObservations"].as_array().ok_or("E_EVIDENCE: original document research receipts")?;crate::cognition::hybrid_workflow::hybrid_research::validate_result(result,receipts)?;document_explanation_witnesses(out,study,lease)?;}

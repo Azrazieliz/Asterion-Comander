@@ -530,6 +530,48 @@ public final class ControlCognitionRuntime {
         }
         return new AutomaticWorkRecall(java.util.List.copyOf(selected),java.util.List.copyOf(statuses),partial);
     }
+    private static java.util.TreeSet<String> exactDocumentStrings(JSONArray rows)throws Exception{
+        java.util.TreeSet<String> values=new java.util.TreeSet<>();if(rows!=null)for(int i=0;i<rows.length();i++)values.add(rows.getString(i));return values;
+    }
+    /** The Work's original fit/mapping and independent outcome source
+     * partition is the authority for a document-derived native candidate.
+     * Validate the compact retained identities against that exact selected
+     * original study, not any current document with a similar role name. */
+    private static boolean attributedMechanismSourceProofMatches(JSONObject evidence,JSONObject study,JSONObject mechanism,JSONObject report)throws Exception{
+        if(!evidence.has("actualAttributedSourceConceptCanBeNativeCandidate"))return true; // legacy ordinary dialogue witness
+        if(!Boolean.TRUE.equals(evidence.opt("actualAttributedSourceConceptCanBeNativeCandidate"))||!Boolean.FALSE.equals(evidence.opt("priorOwnedProgramIndependentlyQualified")))return false;
+        JSONObject body=study.getJSONObject("body");JSONArray rows=evidence.optJSONArray("actualOriginalSourceIdentities");
+        if(rows==null)return false;
+        java.util.TreeSet<String> original=new java.util.TreeSet<>(),fitContent=new java.util.TreeSet<>(),heldContent=new java.util.TreeSet<>();
+        java.util.TreeSet<String> fitInputs=exactDocumentStrings(mechanism.optJSONArray("actualPriorFitInputRelationPins")),heldInputs=new java.util.TreeSet<>();
+        java.util.TreeSet<String> fitRoots=exactDocumentStrings(body.optJSONArray("originalFitSourceRoots")),
+            mappingRoots=exactDocumentStrings(body.optJSONArray("originalDestinationRoleSourceRoots")),heldRoots=exactDocumentStrings(body.optJSONArray("originalHeldOutcomeSourceRoots"));
+        JSONArray originalFit=mechanism.getJSONArray("actualFitStructuralWitnesses");
+        for(int i=0;i<originalFit.length();i++){JSONObject r=originalFit.getJSONObject(i);String root=r.getString("sourceRoot");if(!fitRoots.contains(root))return false;
+            original.add(root);fitContent.add(r.getString("sourceSha256"));fitContent.add(r.getString("receiptSha256"));}
+        JSONArray mapping=report.getJSONArray("actualInputOnlyRoleCorrespondenceSourceRecords"),held=report.getJSONArray("actualIndependentDestinationAssessmentSourceRecords");
+        for(int partition=0;partition<2;partition++){boolean independent=partition==1;JSONArray contexts=independent?held:mapping;
+            java.util.TreeSet<String> content=independent?heldContent:fitContent,inputs=independent?heldInputs:fitInputs;
+            for(int i=0;i<contexts.length();i++){JSONObject r=contexts.getJSONObject(i);String root=r.getString("sourceId");
+                if(!(independent?heldRoots:mappingRoots).contains(root))return false;original.add(root);content.add(r.getString("sourceSha256"));content.addAll(exactDocumentStrings(r.optJSONArray("originalIndependentWitnessSha256s")));inputs.add(r.getString("actualInputDigest"));}
+        }
+        if(!original.equals(exactDocumentStrings(evidence.optJSONArray("originalSourceDependencies")))||rows.length()!=original.size())return false;
+        JSONArray scopes=body.getJSONArray("actualIndependentOriginalSourceScopePins");java.util.TreeMap<String,JSONObject> byRoot=new java.util.TreeMap<>();
+        for(int i=0;i<scopes.length();i++){JSONObject r=scopes.getJSONObject(i);String root=r.getString("sourceRoot");if(byRoot.put(root,r)!=null)return false;if(original.contains(root)&&!heldRoots.contains(root))fitContent.addAll(exactDocumentStrings(r.optJSONArray("originalIndependentWitnessSha256s")));}
+        if(!fitContent.equals(exactDocumentStrings(evidence.optJSONArray("constructionContentPins")))||!heldContent.equals(exactDocumentStrings(evidence.optJSONArray("independentHeldContentPins")))||
+            !fitInputs.equals(exactDocumentStrings(evidence.optJSONArray("originalFitInputRelationPins")))||!heldInputs.equals(exactDocumentStrings(evidence.optJSONArray("originalIndependentHeldInputRelationPins")))||
+            !java.util.Collections.disjoint(fitContent,heldContent)||!java.util.Collections.disjoint(fitInputs,heldInputs))return false;
+        java.util.TreeSet<String> seen=new java.util.TreeSet<>();
+        for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);String root=r.getString("sourceRoot");JSONObject source=byRoot.get(root);
+            if(source==null||!original.contains(root)||!seen.add(root))return false;boolean independent=heldRoots.contains(root);
+            String pin=source.getString("sourceSha256"),scope=source.getString("receiptSha256");java.util.TreeSet<String> upstream=exactDocumentStrings(source.optJSONArray("originalIndependentWitnessSha256s"));
+            JSONArray contexts=independent?held:mapping;for(int j=0;j<contexts.length();j++){JSONObject context=contexts.getJSONObject(j);if(!root.equals(context.opt("sourceId")))continue;
+                if(!pin.equals(context.opt("sourceSha256"))||!scope.equals(context.opt("sourceScopeDigest")))return false;upstream.addAll(exactDocumentStrings(context.optJSONArray("originalIndependentWitnessSha256s")));}
+            java.util.TreeSet<String> content=independent?heldContent:fitContent;
+            if(!pin.equals(r.opt("sourceSha256"))||!scope.equals(r.opt("sourceScopeDigest"))||!(independent?"held":"fit").equals(r.opt("partition"))||
+                !upstream.equals(exactDocumentStrings(r.optJSONArray("originalIndependentWitnessSha256s")))||!content.contains(pin)||!content.contains(scope)||!content.containsAll(upstream))return false;}
+        return seen.equals(original);
+    }
     ControlWorkEvidence.Admission reviewedRetainedExperience(String project,String conversation,JSONArray ids)throws Exception{
         if(!ControlAssistantPreferences.reuseHistory(app)||ids.length()==0||ids.length()>16)throw new SecurityException("retained_experience_history_scope");
         JSONArray witnesses=new JSONArray();JSONObject work=null;java.util.HashSet<String> seen=new java.util.HashSet<>();
@@ -555,7 +597,7 @@ public final class ControlCognitionRuntime {
                 boolean exact=false;
                 if("native-attributed-explanation-mechanism".equals(w.opt("kind"))){
                     JSONArray mechanisms=study.getJSONObject("body").optJSONArray("actualInducedDestinationExplanationMechanisms");
-                    if(mechanisms!=null)for(int j=0;j<mechanisms.length();j++){JSONObject mechanism=mechanisms.getJSONObject(j);if(!mechanism.optString("abstractExplanationGraphIdentity").equals(e.opt("actualAbstractExplanationGraphIdentity")))continue;JSONArray reports=mechanism.optJSONArray("actualNewDestinationRoleMapAssessments");if(reports==null)continue;for(int k=0;k<reports.length();k++){JSONArray assessments=reports.getJSONObject(k).getJSONArray("actualIndependentMappingAssessments");for(int l=0;l<assessments.length();l++){JSONObject a=assessments.getJSONObject(l);if(e.optString("actualInducedMappingDigest").equals(a.opt("mappingDigest"))&&(!e.has("actualFreshContextualRoleBindingDigest")||e.optString("actualFreshContextualRoleBindingDigest").equals(a.optString("actualFreshContextualRoleBindingDigest")))&&(!e.has("actualFreshFieldRoleBindingDigest")||e.optString("actualFreshFieldRoleBindingDigest").equals(a.optString("actualFreshFieldRoleBindingDigest")))&&a.optLong("actualSupportedConditionalConsequenceCount")==e.optLong("actualSupportingConditionalCount")&&a.optLong("actualExplicitCounterexampleCount")==e.optLong("actualContraryConditionalCount")&&ControlCognitiveTasks.requestSha256(a.getJSONObject("conditionalCandidateRule")).equals(ControlCognitiveTasks.requestSha256(e.getJSONObject("conditionalCandidateRule"))))exact=true;}}}
+                    if(mechanisms!=null)for(int j=0;j<mechanisms.length();j++){JSONObject mechanism=mechanisms.getJSONObject(j);if(!mechanism.optString("abstractExplanationGraphIdentity").equals(e.opt("actualAbstractExplanationGraphIdentity")))continue;JSONArray reports=mechanism.optJSONArray("actualNewDestinationRoleMapAssessments");if(reports==null)continue;for(int k=0;k<reports.length();k++){JSONArray assessments=reports.getJSONObject(k).getJSONArray("actualIndependentMappingAssessments");for(int l=0;l<assessments.length();l++){JSONObject a=assessments.getJSONObject(l);if(e.optString("actualInducedMappingDigest").equals(a.opt("mappingDigest"))&&(!e.has("actualFreshContextualRoleBindingDigest")||e.optString("actualFreshContextualRoleBindingDigest").equals(a.optString("actualFreshContextualRoleBindingDigest")))&&(!e.has("actualFreshFieldRoleBindingDigest")||e.optString("actualFreshFieldRoleBindingDigest").equals(a.optString("actualFreshFieldRoleBindingDigest")))&&a.optLong("actualSupportedConditionalConsequenceCount")==e.optLong("actualSupportingConditionalCount")&&a.optLong("actualExplicitCounterexampleCount")==e.optLong("actualContraryConditionalCount")&&ControlCognitiveTasks.requestSha256(a.getJSONObject("conditionalCandidateRule")).equals(ControlCognitiveTasks.requestSha256(e.getJSONObject("conditionalCandidateRule")))&&attributedMechanismSourceProofMatches(e,study,mechanism,reports.getJSONObject(k)))exact=true;}}}
                 }else{JSONArray assessments=study.getJSONObject("body").getJSONArray("actualIndependentConditionalAssessments");
                     for(int j=0;j<assessments.length();j++){JSONObject a=assessments.getJSONObject(j);if(w.optString("artifactIdentity").equals(a.optString("abstractExplanationGraphIdentity",a.optString("abstractExplanationGraphDigest")))&&a.optLong("actualSupportedConditionalConsequenceCount")==e.optLong("actualSupportingConditionalCount")&&a.optLong("actualExplicitCounterexampleCount")==e.optLong("actualContraryConditionalCount")&&ControlCognitiveTasks.requestSha256(a.getJSONObject("abstractExplanationGraph")).equals(ControlCognitiveTasks.requestSha256(e.getJSONObject("abstractExplanationGraph"))))exact=true;}}
                 if(!exact)throw new SecurityException("retained_document_explanation_actual_comparison_changed");
