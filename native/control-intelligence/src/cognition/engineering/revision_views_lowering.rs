@@ -1,7 +1,7 @@
 //! Compile the original program's eager binding order and named output shape
 //! into separately observable executable units. Conditional dependency reads
 //! are discovered by executing those units, not inferred from field names.
-use super::{Emitter,compile_exact_i64_script};use super::super::{digest,resident_bytes,validate_owned_execution};
+use super::{Emitter,compile_exact_i64_script,revision_emitter};use super::super::{digest,resident_bytes,validate_owned_execution};
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
 struct Plan<'a>{emitter:Emitter,units:Vec<String>,meta:Vec<Value>,cancel:&'a AtomicBool}
 impl Plan<'_>{
@@ -46,7 +46,7 @@ pub(super) fn lower(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  validate_owned_execution(p)?;let pin=digest("control.target-source-program",p)?;
  if q.get("programDigest").is_some_and(|s|s!=&json!(pin)){return Err("E_INTEGRITY: original revision source".into());}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20).min(256<<20);if resident_bytes(p)?>memory/8{return Err("E_RESOURCE: revision source".into());}
- let fs=p["functions"].as_object().ok_or("E_TYPE: original callable map")?;let mut plan=Plan{emitter:Emitter{names:fs.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0,exact_i64:true},units:vec![],meta:vec![],cancel};
+ let mut plan=Plan{emitter:revision_emitter(p)?,units:vec![],meta:vec![],cancel};
  let mut scope=BTreeMap::new();let mut body=&p["body"];let mut seen=BTreeSet::new();
  while body["op"]=="let"{
   let bindings=body["bindings"].as_array().ok_or("E_SOURCE: revision root bindings")?;
