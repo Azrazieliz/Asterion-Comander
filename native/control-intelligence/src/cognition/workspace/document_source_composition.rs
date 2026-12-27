@@ -113,13 +113,23 @@ pub(super) fn acquire_attributed_scope(raw:&str,root:&str,memory:u64,c:&AtomicBo
 pub(super) fn circumstance_assessment(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{attributed_scope::circumstance_assessment(s,composition,grant,c)}
 pub(super) fn realize_source_conditionals(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<String>,String>{
  let computed;let assessment=if composition["actualCurrentQuestionCircumstanceAssessment"].is_object(){&composition["actualCurrentQuestionCircumstanceAssessment"]}else{computed=circumstance_assessment(s,composition,grant,c)?;&computed};let mut output=attributed_scope::realize_circumstance(assessment);if output.is_empty(){output.extend(attributed_scope::realize(composition,&s.language));}let mut seen=BTreeSet::new();let lang=s.language.as_str();
- for chain in composition["actualUnobservedSourceConditionalChains"].as_array().into_iter().flatten().filter(|r|r["groundExpression"]==true).take(4){
-  stop(c)?;let Some(pre)=chain["conditionalPremises"].as_array()else{continue;};if pre.is_empty()||pre.len()>5||chain["exactGroundContraryEvidence"]==true{continue;}
+ // Prefer exact current question targets over unrelated long derivations.
+ // A source proof can be large; realization reuses identical native atoms
+ // and charges the actual response grant instead of discarding all chains
+ // after a fixed premise or conclusion count.
+ let requested=s.meaning["atoms"].as_array().into_iter().flatten().filter_map(|a|decode::<Atom>(a,"current source question").ok()).collect::<Vec<_>>();
+ let mut ranked=composition["actualUnobservedSourceConditionalChains"].as_array().into_iter().flatten().filter(|r|r["groundExpression"]==true&&r["exactGroundContraryEvidence"]!=true).collect::<Vec<_>>();
+ ranked.sort_by_key(|r|{let matched=decode::<Atom>(&r["conditionalConclusion"],"source conclusion").is_ok_and(|a|requested.iter().any(|q|semantic::unify_atom(q,&a,&mut Bindings::new()).unwrap_or(false)));(!matched,r["conditionalPremises"].as_array().map_or(usize::MAX,Vec::len),std::cmp::Reverse(r["actualChainDepth"].as_u64().unwrap_or(0)))});
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut work=grant["work"].as_u64().unwrap_or(4096)/32;let response_bytes=memory/2048;let mut used=output.iter().map(|x|x.len()as u64).sum::<u64>();let mut memo=BTreeMap::<String,Option<String>>::new();
+ let mut realize=|atom:&Value,work:&mut u64|->Result<Option<String>,String>{let key=atom.to_string();if let Some(v)=memo.get(&key){return Ok(v.clone());}if *work==0{return Ok(None);}*work-=1;let v=dialogue::realize_document_conclusion(s,atom,grant,c)?.map(|t|t.trim().trim_end_matches(['.','。']).to_owned());memo.insert(key,v.clone());Ok(v)};
+ for chain in ranked{
+  stop(c)?;if work==0||used>=response_bytes{break;}work-=1;let Some(pre)=chain["conditionalPremises"].as_array()else{continue;};if pre.is_empty(){continue;}
   let key=json!([pre,chain["conditionalConclusion"]]).to_string();if !seen.insert(key){continue;}
-  let mut parts=vec![];for atom in pre{let Some(text)=dialogue::realize_document_conclusion(s,atom,grant,c)?else{break;};parts.push(text.trim().trim_end_matches(['.','。']).to_owned());}
-  if parts.len()!=pre.len(){continue;}let Some(end)=dialogue::realize_document_conclusion(s,&chain["conditionalConclusion"],grant,c)?else{continue;};let end=end.trim().trim_end_matches(['.','。']);
+  let mut parts=vec![];for atom in pre{let Some(text)=realize(atom,&mut work)?else{break;};parts.push(text);}
+  if parts.len()!=pre.len(){continue;}let Some(end)=realize(&chain["conditionalConclusion"],&mut work)?else{continue;};
   let conjunction=match lang{"fr"=>" et ","de"=>" und ","ja"=>"、かつ ",_=>" and "};let antecedent=parts.join(conjunction);
-  output.push(match lang{"fr"=>format!("En combinant les règles des sources : si {antecedent}, alors {end} (conditions non vérifiées ici)."),"de"=>format!("Aus den Quellenregeln folgt: Wenn {antecedent}, dann {end} (Voraussetzungen hier nicht überprüft)."),"ja"=>format!("資料の規則を組み合わせると、{antecedent}なら、{end}となります（前提は未確認です）。"),_=>format!("Combining the source rules: if {antecedent}, then {end}. The prerequisites have not been independently verified here.")});if output.len()>=2{break;}
+  let sentence=match lang{"fr"=>format!("En combinant les règles des sources : si {antecedent}, alors {end} (conditions non vérifiées ici)."),"de"=>format!("Aus den Quellenregeln folgt: Wenn {antecedent}, dann {end} (Voraussetzungen hier nicht überprüft)."),"ja"=>format!("資料の規則を組み合わせると、{antecedent}なら、{end}となります（前提は未確認です）。"),_=>format!("Combining the source rules: if {antecedent}, then {end}. The prerequisites have not been independently verified here.")};
+  if used.saturating_add(sentence.len()as u64)>response_bytes{break;}used+=sentence.len()as u64;output.push(sentence);
  }
  Ok(output)
 }
