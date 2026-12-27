@@ -15,7 +15,7 @@ mod rust_source_frontier;
 mod rust_repository;
 mod typescript_repository;
 mod rust_linker;
-pub(crate) mod python_syntax;
+pub mod python_syntax;
 mod python_frontend;
 mod repository;
 mod repository_revision;
@@ -39,7 +39,7 @@ mod self_source_upgrade;
 mod self_evolution_bundle;
 mod source_failure_evolution;
 mod source_port_inventory;
-pub(super) use source_port_inventory::acquisition_operators;
+pub use source_port_inventory::acquisition_operators;
 mod android_inferred_system;
 mod source_effect_architecture;
 mod multi_resource_source_architecture;
@@ -58,9 +58,9 @@ mod source_effect_history;
 mod whole_project_goal;
 mod repository_architecture_repair;
 mod plain_goal_lifecycle_source;
-pub(crate) mod plain_goal_dataflow_source;
+pub mod plain_goal_dataflow_source;
 mod natural_requirement_frames;
-pub(crate) mod plain_goal_state_architecture;
+pub mod plain_goal_state_architecture;
 mod plain_state_android_source;
 mod plain_dataflow_android_source;
 mod plain_source_task_project;
@@ -103,12 +103,12 @@ mod mechanism_javascript;
 mod interface_invention;
 mod reachable_interface;
 mod reachable_interface_source;
-#[path="engineering/visual_output/visual_document.rs"] pub(crate) mod visual_document;
+#[path="engineering/visual_output/visual_document.rs"] pub mod visual_document;
 mod interface_construction_continuation;
-pub(crate) fn quote_revision_source(p:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{mechanism_javascript::quote_revision_program(p,cancel)}
-pub(crate) fn compile_revision_source(q:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{mechanism_javascript::lower_revision_program(q,cancel)}
+pub fn quote_revision_source(p:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{mechanism_javascript::quote_revision_program(p,cancel)}
+pub fn compile_revision_source(q:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{mechanism_javascript::lower_revision_program(q,cancel)}
 
-pub(crate) fn advance_source_interface(request:&Value,journal:&Value,grant:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{
+pub fn advance_source_interface(request:&Value,journal:&Value,grant:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{
  interface_construction_continuation::advance(request,journal,grant,cancel)
 }
 mod demand_cache_lowering;
@@ -173,13 +173,13 @@ mod system_workflows;
 mod system_inference;
 mod primitive_fit_search;
 mod element_fit_search;
-pub(crate) mod repository_learning;
-pub(crate) mod repository_grounding;
+pub mod repository_learning;
+pub mod repository_grounding;
 mod python_backend;
 mod python_scan;
 mod hygiene;
 mod edit;
-pub(crate) mod source_projection;
+pub mod source_projection;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -192,14 +192,14 @@ pub use evaluation::{start_evaluation, resume_evaluation};
 
 
 
-pub(crate) fn required<'a>(value: &'a Value, key: &str) -> Result<&'a Value, String> {
+pub fn required<'a>(value: &'a Value, key: &str) -> Result<&'a Value, String> {
     value.get(key).ok_or_else(|| format!("E_INPUT: engineering {key} required"))
 }
-pub(crate) fn nonempty(value: &Value, key: &str) -> Result<String, String> {
+pub fn nonempty(value: &Value, key: &str) -> Result<String, String> {
     required(value, key)?.as_str().filter(|v| !v.is_empty()).map(str::to_owned)
         .ok_or_else(|| format!("E_TYPE: engineering {key} must be nonempty text"))
 }
-pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value {
+pub fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value {
     json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1",
         "functions":functions,"body":body})
 }
@@ -212,20 +212,20 @@ pub(crate) fn program(body: Value, functions: &BTreeMap<String, Value>) -> Value
 /// invention pipeline from ordinary language, without forcing a repository
 /// selection or a special UI mode. A typed source-derived contract is the
 /// admission evidence; no external effects or publication are requested.
-pub(crate) fn source_target(language:&str)->Option<&'static str>{source_backends::canonical(language)}
-pub(crate) fn source_targets()->&'static [&'static str]{source_backends::TARGETS}
-pub(crate) fn probe_network_application(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{network_application::probe(original,root,projects)}
-pub(crate) fn probe_event_workspace(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{event_workspace::probe(original,root,projects)}
-pub(crate) fn probe_event_project(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{event_project::probe(original,root,projects)}
-pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
-pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
-pub(crate) fn probe_protocol_goal_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{protocol_goal_planner::probe(original,root,projects)}
-pub(crate) fn probe_multi_skill_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_multi_skill_planning(original,root,projects)}
-pub(crate) fn probe_learned_state_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_learned_state_planning(original,root,projects)}
-pub(crate) fn probe_whole_project_intent(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub fn source_target(language:&str)->Option<&'static str>{source_backends::canonical(language)}
+pub fn source_targets()->&'static [&'static str]{source_backends::TARGETS}
+pub fn probe_network_application(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{network_application::probe(original,root,projects)}
+pub fn probe_event_workspace(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{event_workspace::probe(original,root,projects)}
+pub fn probe_event_project(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{event_project::probe(original,root,projects)}
+pub fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
+pub fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
+pub fn probe_protocol_goal_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{protocol_goal_planner::probe(original,root,projects)}
+pub fn probe_multi_skill_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_multi_skill_planning(original,root,projects)}
+pub fn probe_learned_state_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_learned_state_planning(original,root,projects)}
+pub fn probe_whole_project_intent(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  whole_project_goal::probe_ordinary_intent(original,root,memory,cancel)
 }
-pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if let Some(contract)=declarative_transition_invention::probe_planning(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.minimum-cost-planning","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=relational_fixed_point_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-fixed-point","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=declarative_transition_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.declarative-transition","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
@@ -252,12 +252,12 @@ pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,can
  }
  Ok(None)
 }
-pub(crate) fn include_parent_memory(blocker:&mut Value,reserved:u64){
+pub fn include_parent_memory(blocker:&mut Value,reserved:u64){
     for field in ["minimumMemoryBytes","requestedMemoryBytes"]{
         if let Some(needed)=blocker[field].as_u64(){blocker[field]=json!(needed.saturating_add(reserved));}
     }
 }
-pub(crate) fn memory_need(blocker:&Value)->Option<u64>{
+pub fn memory_need(blocker:&Value)->Option<u64>{
     ["minimumMemoryBytes","requestedMemoryBytes"].into_iter().filter_map(|field|blocker[field].as_u64()).max()
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -281,7 +281,7 @@ fn fit_partition() -> String { "fit".into() }
 fn present_value<'de,D:serde::Deserializer<'de>>(deserializer:D)->Result<Option<Value>,D::Error>{
     Value::deserialize(deserializer).map(Some)
 }
-pub(crate) fn generated_program(value:&Value,observation:&Observation)->Result<Value,String>{
+pub fn generated_program(value:&Value,observation:&Observation)->Result<Value,String>{
     let mut result=if value["schema"]=="asterion.program/1"{value.clone()}else{program(value.clone(),&BTreeMap::new())};
     if let Some(scope)=&observation.execution_scope{
         let body=result["body"].take();result["body"]=json!({"op":"let","bindings":scope.iter().map(|(name,value)|
@@ -289,7 +289,7 @@ pub(crate) fn generated_program(value:&Value,observation:&Observation)->Result<V
     }Ok(result)
 }
 
-pub(crate) fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observation>, String> {
+pub fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observation>, String> {
     let rows: Vec<Observation> = serde_json::from_value(value.clone()).map_err(|e| format!("E_TYPE: engineering observations: {e}"))?;
     if rows.is_empty() { return Err("E_EVIDENCE: nonempty actual observations required".into()); }
     let mut ids = std::collections::BTreeSet::new();
@@ -309,15 +309,15 @@ pub(crate) fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observat
 }
 
 /// The native conversational runner may invoke only closed, pure owned programs.
-pub(crate) fn validate_owned_execution(program:&Value)->Result<(),String>{analysis::pure_closed(program)}
+pub fn validate_owned_execution(program:&Value)->Result<(),String>{analysis::pure_closed(program)}
 /// Internal native graph lift uses the same observed source contract guard
 /// as repository construction; it does not add a runtime/tool authority.
-pub(super) fn guard_original_native_stage_call(stage:&Value,entry:&str,input:Value)->Result<Value,String>{
+pub fn guard_original_native_stage_call(stage:&Value,entry:&str,input:Value)->Result<Value,String>{
     repository_system_invention::guarded_original_native_stage(stage,entry,input)
 }
 /// Link an actual acquired pure source computation into a new owned
 /// lexical mechanism without interpreting old examples as defaults.
-pub(crate) fn link_pure_mechanism(program:&Value,namespace:&str)->Result<(std::collections::BTreeMap<String,Value>,String),String>{
+pub fn link_pure_mechanism(program:&Value,namespace:&str)->Result<(std::collections::BTreeMap<String,Value>,String),String>{
     mechanism_linker::link(program,namespace)
 }
 
@@ -528,4 +528,4 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
 #[cfg(test)]
 mod tests;
 
-pub(crate) use control_perception_core::resource::{digest,resident_bytes,encode};
+pub use control_perception_core::resource::{digest,resident_bytes,encode};

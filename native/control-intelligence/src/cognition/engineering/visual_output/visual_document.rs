@@ -30,7 +30,7 @@ const LEARN:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!(
 const LEARN_HASH:&str="iIDigCxBKE1uqbHcV9yczfhEPG8K8bGOu2d9Q8f8Rlc=";
 #[path="visual_narrative.rs"]mod narrative;
 #[path="unified_visual_program.rs"]mod unified_visual_program;
-#[path="visual_communication.rs"]pub(crate) mod visual_communication;
+#[path="visual_communication.rs"]pub mod visual_communication;
 const STORY:&str=concat!(include_str!("visual_narrative.js"),"\n",include_str!("visual_page.js"));
 const STORY_HASH:&str="23198mzGyJftsWeFa/YsjaSs9OGPV0KynN1SszeL/M8=";
 const PAGE:&str=include_str!("visual_page.html");
@@ -160,20 +160,20 @@ fn validate(s:&Value)->Result<(&'static str,usize),String>{
  }
 }
 fn script_data(s:&str)->String{let mut o=String::with_capacity(s.len());for ch in s.chars(){match ch{'<'=>o.push_str("\\u003c"),'>'=>o.push_str("\\u003e"),'&'=>o.push_str("\\u0026"),'\u{2028}'=>o.push_str("\\u2028"),'\u{2029}'=>o.push_str("\\u2029"),_=>o.push(ch)}}o}
-pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,false,None,None,None)}
-pub(crate) fn compose_reviewed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,true,None,None,None)}
+pub fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,false,None,None,None)}
+pub fn compose_reviewed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,true,None,None,None)}
 /// Only the native dialogue route supplies authenticated, scope-qualified owner decisions.
-pub(crate) fn compose_author(q:&Value,cancel:&AtomicBool,reviewed:bool,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author),None,None)}
+pub fn compose_author(q:&Value,cancel:&AtomicBool,reviewed:bool,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author),None,None)}
 /// Only the authenticated native dialogue route supplies the independent
 /// original-objective obligation inventory; public direct input cannot forge it.
-pub(crate) fn compose_pixel_edit(q:&Value,cancel:&AtomicBool,reviewed:bool,contract:Option<&Value>)->Result<Value,String>{package(q,cancel,reviewed,None,contract,None)}
-pub(crate) fn compose_native_workflow_interface(q:&Value,cancel:&AtomicBool,reviewed:bool,projection:&Value,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author),None,Some(projection))}
-pub(crate) fn compose_semantic_scene(q:&Value,cancel:&AtomicBool,plan:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(plan))}
-pub(crate) fn compose_semantic_publication(q:&Value,cancel:&AtomicBool,lineage:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(lineage))}
+pub fn compose_pixel_edit(q:&Value,cancel:&AtomicBool,reviewed:bool,contract:Option<&Value>)->Result<Value,String>{package(q,cancel,reviewed,None,contract,None)}
+pub fn compose_native_workflow_interface(q:&Value,cancel:&AtomicBool,reviewed:bool,projection:&Value,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author),None,Some(projection))}
+pub fn compose_semantic_scene(q:&Value,cancel:&AtomicBool,plan:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(plan))}
+pub fn compose_semantic_publication(q:&Value,cancel:&AtomicBool,lineage:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(lineage))}
 // A resource estimate for simultaneous native actor masks, contour programs
 // and pairwise geometry. Capacity is derived from the current grant and can
 // grow; it is not a permanent source-content or intelligence limit.
-pub(crate) fn semantic_actor_capacity(memory:u64)->usize{let budget=(memory/4)as f64;let linear=1_572_864.;let pair=65_536.;(((linear*linear+4.*pair*budget).sqrt()-linear)/(2.*pair)).floor().max(0.)as usize}
+pub fn semantic_actor_capacity(memory:u64)->usize{let budget=(memory/4)as f64;let linear=1_572_864.;let pair=65_536.;(((linear*linear+4.*pair*budget).sqrt()-linear)/(2.*pair)).floor().max(0.)as usize}
 fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contract:Option<&Value>,lineage:Option<&Value>)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document".into());}
  let brief=q["objective"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=4096).ok_or_else(||err("bounded original visual objective required"))?;
@@ -287,7 +287,7 @@ fn table(text:&str)->Result<Option<Value>,String>{let lines=text.lines().map(str
 }
 /// A local pixel edit needs an explicit image-edit act and a selected original
 /// raster. Native packaging does not read or overwrite the user's image.
-pub(crate) fn pixel_edit_from_utterance(text:&str,reviewed_available:bool)->Result<Option<(String,Value)>,String>{
+pub fn pixel_edit_from_utterance(text:&str,reviewed_available:bool)->Result<Option<(String,Value)>,String>{
  let stripped=text.trim();if stripped.is_empty()||stripped.len()>16_384{return Ok(None);}
  let words=visual_words(stripped);let source_appearance_intent=words.iter().any(|w|matches!(w.as_str(),"prominent"|"salient"|"brightness"|"lightness"|"pigment"|"appearance"|"contrast"|"saturation"|"brighter"|"darker"|"emphasize"|"emphasise"|"highlight"|"deemphasize"|"deemphasise"))&&words.iter().take(3).any(|w|matches!(w.as_str(),"make"|"match"|"increase"|"decrease"|"reduce"|"raise"|"lower"|"emphasize"|"emphasise"|"highlight"|"deemphasize"|"deemphasise"));let act=source_appearance_intent||words.iter().take(3).any(|w|matches!(w.as_str(),"edit"|"retouch"|"recolor"|"recolour"|"remove"|"erase"|"move"|"duplicate"|"rotate"|"resize"|"crop"|"blur"|"replace"|"transform"));
  let image=words.iter().any(|w|matches!(w.as_str(),"image"|"photo"|"photograph"|"picture"|"screenshot"|"raster"|"pixels"));
@@ -300,7 +300,7 @@ pub(crate) fn pixel_edit_from_utterance(text:&str,reviewed_available:bool)->Resu
 }
 /// A genuine temporal visual authoring objective is kept separate from a
 /// static multi-view projection, and preserves every original scene clause.
-pub(crate) fn storyboard_from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
+pub fn storyboard_from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
  let stripped=text.trim();if stripped.is_empty()||stripped.len()>16_384{return Ok(None);}
  let Some((lead,body))=stripped.split_once([':', '\n'])else{return Ok(None)};let lead=lead.trim();let body=body.trim();let words=visual_words(lead);let low=lead.to_lowercase();
  let requested=words.iter().take(5).any(|w|matches!(w.as_str(),"design"|"invent"|"create"|"compose"|"draw"|"illustrate"|"make"|"visualize"|"visualise"));
@@ -310,7 +310,7 @@ pub(crate) fn storyboard_from_utterance(text:&str)->Result<Option<(String,Value)
 }
 /// A novel symbolic illustration can invent geometry from an original
 /// concept and relational objective instead of requiring named primitives.
-pub(crate) fn conceptual_from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
+pub fn conceptual_from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
  let stripped=text.trim();if stripped.is_empty()||stripped.len()>16_384{return Ok(None);}
  let (lead,body)=stripped.split_once([':', '\n']).map(|(a,b)|(a.trim(),b.trim())).unwrap_or((stripped,stripped));
  let words=visual_words(lead);let requests=words.iter().take(3).any(|w|matches!(w.as_str(),"design"|"invent"|"create"|"compose"|"draw"|"illustrate"|"make"|"visualize"|"visualise"));
@@ -323,7 +323,7 @@ pub(crate) fn conceptual_from_utterance(text:&str)->Result<Option<(String,Value)
 }
 /// Recognize a visual/interaction design objective, not a request for a
 /// deployed native application. The local prototype cannot create external effects.
-pub(crate) fn interface_from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
+pub fn interface_from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
  let stripped=text.trim();if stripped.is_empty()||stripped.len()>16_384{return Ok(None);}
  let (lead,body)=stripped.split_once([':', '\n']).map(|(a,b)|(a.trim(),b.trim())).unwrap_or((stripped,stripped));
  let words=visual_words(lead);let requests=words.iter().take(3).any(|w|matches!(w.as_str(),"design"|"redesign"|"create"|"make"|"compose"|"prototype"|"plan"));
@@ -335,7 +335,7 @@ pub(crate) fn interface_from_utterance(text:&str)->Result<Option<(String,Value)>
 }
 /// Explicit owner imperative plus actual inline data, or an explicitly
 /// abstract brief. Does not read arbitrary attachments, paths, or websites.
-pub(crate) fn from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
+pub fn from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
  if text.len()>220_000{return Ok(None);}
  let stripped=text.trim();
  if let Some((brief,data))=stripped.split_once('\n'){

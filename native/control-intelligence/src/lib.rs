@@ -5,10 +5,14 @@
 pub mod foundation;
 #[cfg(feature = "full-runtime")]
 mod character;
-#[cfg(feature = "full-runtime")]
+#[cfg(all(feature = "full-runtime",test))]
 pub mod reasoning;
-#[cfg(feature = "full-runtime")]
+#[cfg(all(feature = "full-runtime",not(test)))]
+#[path="reasoning_facade.rs"] pub mod reasoning;
+#[cfg(all(feature = "full-runtime",test))]
 pub mod evolution;
+#[cfg(all(feature = "full-runtime",not(test)))]
+#[path="evolution_facade.rs"] pub mod evolution;
 #[cfg(feature = "full-runtime")]
 pub mod cognition;
 pub mod voice;
@@ -26,6 +30,7 @@ pub fn dispatch(request:Value)->Result<Value,String>{dispatch_with_authority(req
 pub fn dispatch_host(request:Value)->Result<Value,String>{dispatch_with_authority(request,true)}
 #[cfg(feature = "full-runtime")]
 fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result<Value, String> {
+    #[cfg(not(test))] cognition::engineering::initialize_native_shared_services();
     if !request.is_object() { return Err("E_TYPE: computation request object required".into()); }
     if request.get("operation").is_none() {
         if let Some(op) = request.get("op").cloned() { request["operation"] = op; }

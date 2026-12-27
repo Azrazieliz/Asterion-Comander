@@ -61,7 +61,7 @@ pub(super) fn manifest(snapshot:&Value)->Result<BTreeMap<String,String>,String>{
 /// Reuse exact original multilingual source declarations and lowering as
 /// operator construction evidence for the common native goal learner. A
 /// linked callable supplies mechanism, not independent outcome labels.
-pub(in crate::cognition) fn acquisition_operators(snapshot:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+pub fn acquisition_operators(snapshot:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
  let mut b=Budget::new(&json!({"grant":grant}))?;b.memory(snapshot)?;let manifest=manifest(snapshot)?;let mut result=Vec::new();
  fn types(shape:&Value,path:&str,out:&mut BTreeMap<String,String>){if let Some(kind)=shape["kind"].as_str(){let kind=match kind{"record"=>"object",k=>k};if matches!(kind,"object"|"array"|"integer"|"number"|"boolean"|"string"){if !path.is_empty(){out.insert(path.into(),kind.into());}}}if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{if v["optional"]!=true&&v["nullable"]!=true{types(v,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),out);}}}}
  for d in declarations(snapshot,grant,&mut b,c)?{

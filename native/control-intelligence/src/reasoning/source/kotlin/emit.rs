@@ -238,7 +238,7 @@ fn infer_ty(values:&[&Value],package:&str,name:&str,records:&mut BTreeMap<String
 /// Induce a new pure Kotlin interface and nominal data record architecture
 /// from the original owner-approved FIT behavior examples. Independent
 /// evaluation inputs and outputs must not enter this inference.
-pub(crate) fn infer_new_declaration(path:&str,package:&str,function:&str,fit:&[Value])->Result<Value,String>{
+pub fn infer_new_declaration(path:&str,package:&str,function:&str,fit:&[Value])->Result<Value,String>{
     if !canonical(path)||!path.ends_with(".kt")||(!package.is_empty()&&!qualified(package))||!identifier(function)||fit.is_empty(){return Err("E_SOURCE: new Kotlin product component identity".into());}
     if fit.iter().any(|row|row["partition"]!="fit"||!row["input"].is_object()||row.get("output").is_none()){return Err("E_SCOPE: original fit behavior interfaces only".into());}
     let first=fit[0]["input"].as_object().unwrap();let keys=first.keys().collect::<BTreeSet<_>>();

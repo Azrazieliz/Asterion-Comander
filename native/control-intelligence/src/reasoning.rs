@@ -9,9 +9,10 @@ mod experiments;
 mod guarded;
 mod logic;
 mod refinement;
-pub(crate) mod source;
+pub mod source;
 mod synthesis;
 
+#[cfg(not(control_engineering_core))]
 pub fn execute(request: &Value) -> Result<Value, String> {
     crate::foundation::with_work(request, |cancel| execute_cancelable(request, cancel))
 }

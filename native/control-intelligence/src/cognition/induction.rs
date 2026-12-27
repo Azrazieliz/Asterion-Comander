@@ -3,13 +3,14 @@
 //! equations. Observationally equivalent terms share expansion; every tried
 //! alternative survives so new counterexamples can split those classes.
 //! Candidate code receives an input, never its expected output or evaluator.
+pub(crate) use super::native_observation_criterion::{observed_matches,tolerances};
+use super::native_observation_criterion::{decimal_ratio,exact_number};
 use super::{continuation, engineering};
 use engineering::{Grammar, Observation, Production};
-use num_bigint::BigInt;
 use num_rational::BigRational;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::{BTreeMap, BTreeSet}, str::FromStr, sync::atomic::{AtomicBool, Ordering}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::atomic::{AtomicBool, Ordering}};
 
 const SCHEMA: &str = "asterion.control.behavioral-induction/1";
 const DOMAIN: &str = "control.behavioral-induction.checkpoint";
@@ -105,15 +106,6 @@ fn reaches_added_function(body:&Value,functions:&BTreeMap<String,Value>,added:&B
         match node{Value::Array(a)=>pending.extend(a),Value::Object(o)=>pending.extend(o.iter().filter(|(k,_)|node["op"]!="match"||*k!="pattern").map(|(_,v)|v)),_=>{}}
     }false
 }
-fn decimal_ratio(text:&str)->Option<BigRational>{
-    let (mantissa,exponent)=text.split_once(['e','E']).map(|(m,e)|Some((m,e.parse::<i32>().ok()?))).unwrap_or(Some((text,0)))?;
-    let (whole,fraction)=mantissa.split_once('.').unwrap_or((mantissa,""));
-    let numerator=BigInt::from_str(&format!("{whole}{fraction}")).ok()?;
-    let power=exponent.checked_sub(i32::try_from(fraction.len()).ok()?)?;
-    let scale=BigInt::from(10u8).pow(power.unsigned_abs());
-    Some(if power>=0{BigRational::from_integer(numerator*scale)}else{BigRational::new(numerator,scale)})
-}
-fn exact_number(value:&Value)->Option<BigRational>{value.as_number().and_then(|n|decimal_ratio(&n.to_string()))}
 fn consistent(rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> Result<(),String> {
     let mut inputs:BTreeMap<String,(Value,Option<(BigRational,BigRational)>,Option<Value>)>=BTreeMap::new();
     for row in rows {
@@ -132,14 +124,6 @@ fn consistent(rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> Result<(
             }else if prior!=&row.output{return Err("E_EVIDENCE: contradictory outputs for an identical input".into());}
         }else{inputs.insert(pin,(row.output.clone(),interval,strict));}
     } Ok(())
-}
-pub(crate) fn tolerances(q:&Value,rows:&[Observation])->Result<BTreeMap<String,f64>,String>{
-    let values:BTreeMap<String,f64>=serde_json::from_value(q.get("absoluteTolerances").cloned().unwrap_or(json!({}))).map_err(|e|format!("E_TYPE: observation tolerances: {e}"))?;
-    for(id,tolerance)in &values{
-        if !tolerance.is_finite()||*tolerance<0.0||rows.iter().find(|r|&r.id==id).is_none_or(|r|r.output.as_f64().is_none()){
-            return Err("E_EVIDENCE: finite nonnegative tolerances must identify actual numeric observations".into());
-        }
-    }Ok(values)
 }
 pub fn start(q: &Value) -> Result<Value,String> {
     let grammar=Grammar::read(&q["grammar"])?;
@@ -177,10 +161,6 @@ fn fitted(t: &Term, rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> bo
 }
 /// Both construction strategies retain the same exact observation criterion.
 /// Explicit numeric uncertainty does not convert integer inputs to binary64.
-pub(crate) fn observed_matches(actual:&Value,expected:&Value,tolerance:Option<f64>)->bool {
-    actual==expected||tolerance.filter(|t|t.is_finite()&&*t>=0.0).is_some_and(|t|exact_number(actual).zip(exact_number(expected))
-        .zip(decimal_ratio(&t.to_string())).is_some_and(|((a,b),t)|if a>=b{a-b<=t}else{b-a<=t}))
-}
 fn as_program(s: &State, t: &Term) -> Value { engineering::program(t.body.clone(),&s.grammar.functions) }
 fn candidate(s: &State, t: &Term) -> Result<Value,String> {
     let program=as_program(s,t); let analysis=engineering::analyze_program(&program,None)?;

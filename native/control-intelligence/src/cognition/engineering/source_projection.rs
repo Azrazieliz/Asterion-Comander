@@ -3,9 +3,9 @@
 //! The same shape is checked during source execution, acquisition and every
 //! subsequent composition. No new evaluator or external authority is granted.
 use serde_json::{json,Value};
-pub(crate) use control_source_compiler::value_projection::{validate,matches,matches_value_shape};
+pub use control_source_compiler::value_projection::{validate,matches,matches_value_shape};
 pub(super) use control_source_compiler::value_projection::record_field_optional;
-pub(crate) fn java(binding:&Value)->Result<Value,String>{
+pub fn java(binding:&Value)->Result<Value,String>{
     let params=binding["parameters"].as_array().ok_or("E_TYPE: exact Java source parameter profile")?;let mut fields=serde_json::Map::new();
     for p in params{let name=super::nonempty(p,"name")?;let shape=match p["type"].as_str(){Some("String")=>json!({"kind":"string"}),Some("boolean")=>json!({"kind":"boolean"}),Some("int")=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),_=>return Err("E_TYPE: unsupported original Java value projection".into())};
         if fields.insert(name,shape).is_some(){return Err("E_TYPE: duplicate named original argument".into());}}
@@ -113,7 +113,7 @@ pub(super) fn python_witness_projection(signature:&Value)->Value{
 /// independently linked executable input boundary. A candidate is admitted
 /// only when every formal has an explicit supported annotation and capture
 /// conventions do not require a separate vararg/ellipsis adapter.
-pub(crate) fn python_declared_signature(definition:&Value)->Option<Value>{
+pub fn python_declared_signature(definition:&Value)->Option<Value>{
     if definition["_type"]!="FunctionDef"||definition["decorator_list"].as_array().is_none_or(|v|!v.is_empty())||
         definition["type_params"].as_array().is_some_and(|v|!v.is_empty()){return None;}
     let args=&definition["args"];
@@ -143,16 +143,16 @@ pub(crate) fn python_declared_signature(definition:&Value)->Option<Value>{
 /// Native Rust declaration index and semantic compiler share the exact
 /// original admitted primitive/JSON signature projection rather than
 /// manufacturing eligible Rust entries by lexical resemblance.
-pub(crate) fn rust_declaration_profiles(parsed:&syn::File,cancel:&std::sync::atomic::AtomicBool)->Result<std::collections::BTreeMap<String,Value>,String>{
+pub fn rust_declaration_profiles(parsed:&syn::File,cancel:&std::sync::atomic::AtomicBool)->Result<std::collections::BTreeMap<String,Value>,String>{
     super::rust_source::declaration_profiles(parsed,cancel)
 }
-pub(crate) use control_source_compiler::value_projection::rust;
+pub use control_source_compiler::value_projection::rust;
 /// Bind a pool of owner-supplied values to an exact source projection.
 /// Every value is consumed once. An alternating-path matching finds a
 /// complete assignment; a distinct alternative is explicitly ambiguous.
 /// Identical repeated values do not create spurious ambiguity.
-pub(crate) enum ValueBinding { Unique(Value), Ambiguous, Incompatible, Memory(u64) }
-pub(crate) fn bind_value_pool(projection:&Value,values:&[Value],memory:u64,cancel:&std::sync::atomic::AtomicBool)->Result<ValueBinding,String>{
+pub enum ValueBinding { Unique(Value), Ambiguous, Incompatible, Memory(u64) }
+pub fn bind_value_pool(projection:&Value,values:&[Value],memory:u64,cancel:&std::sync::atomic::AtomicBool)->Result<ValueBinding,String>{
     use std::{collections::VecDeque,sync::atomic::Ordering};
     validate(projection)?;
     let check=||if cancel.load(Ordering::Acquire){Err("E_CANCELLED: source argument matching".to_owned())}else{Ok(())};

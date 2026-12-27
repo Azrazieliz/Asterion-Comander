@@ -248,10 +248,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
+name = "control-engineering-core"
+version = "0.1.0"
+dependencies = [
+ "asterion-store",
+ "control-language-structure",
+ "control-perception-core",
+ "control-python-syntax",
+ "control-source-compiler",
+ "ed25519-dalek",
+ "fs2",
+ "getrandom 0.3.4",
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "sha2",
+ "syn 2.0.119",
+ "tempfile",
+ "unicode-normalization",
+ "wasmparser 0.228.0",
+ "zip",
+]
+
+[[package]]
 name = "control-intelligence"
 version = "0.1.0"
 dependencies = [
  "asterion-store",
+ "control-engineering-core",
  "control-language-structure",
  "control-perception-core",
  "control-python-syntax",

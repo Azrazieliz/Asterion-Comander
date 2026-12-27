@@ -165,7 +165,7 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
 /// Shared plain-original dataflow interaction architecture. Native visual
 /// planning can use the typed stages and source requirements without creating
 /// files, reading any input dataset or running the generated application.
-pub(crate) fn interface_projection(objective:&str,obligations:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+pub fn interface_projection(objective:&str,obligations:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original dataflow interaction projection".into());}
  let q=json!({"sourceRoot":"original-visual-dataflow-purpose"});let Some((sources,initial,output,stages,requirements,unresolved))=plan(&q,objective,obligations)?else{return Ok(None)};
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original dataflow interaction projection".into());}

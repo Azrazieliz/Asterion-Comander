@@ -121,7 +121,7 @@ fn observations(job:&Value,partition:&Value)->Result<(Vec<Value>,Vec<Value>),Str
     }
     Ok((fit,held))
 }
-pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let bootstrap;
     let base=match q.get("model"){Some(v)=>v,None=>{
         bootstrap=language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone();&bootstrap}};

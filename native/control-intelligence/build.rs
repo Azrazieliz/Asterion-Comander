@@ -14,6 +14,7 @@ fn collect_owned_inputs(dir:&Path,paths:&mut Vec<PathBuf>){
     }
 }
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(control_engineering_core)");
     let manifest=PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
         .canonicalize().expect("native manifest directory");
     let root = manifest.join("../..").canonicalize().expect("Control source root");
@@ -33,6 +34,9 @@ fn main() {
     let language=root.join("native/control-language-structure");
     let compiler=root.join("native/control-source-compiler");
     let perception=root.join("native/control-perception-core");
+    let engineering=root.join("native/control-engineering-core");
+    collect_owned_inputs(&engineering.join("src"),&mut paths);
+    paths.push(engineering.join("Cargo.toml"));paths.push(engineering.join("build.rs"));
     let python_syntax=root.join("native/control-python-syntax");
     collect_owned_inputs(&python_syntax.join("src"),&mut paths);
     paths.push(python_syntax.join("Cargo.toml"));

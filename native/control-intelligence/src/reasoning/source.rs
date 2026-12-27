@@ -9,7 +9,7 @@ mod java_api_surface;
 pub(crate) mod java_trace;
 mod jvm_numeric;
 pub(crate) mod java_api_repair;
-pub(crate) mod kotlin;
+pub mod kotlin;
 pub(crate) mod gradle_kotlin;
 pub(crate) mod android_xml;
 use serde_json::{json, Value};

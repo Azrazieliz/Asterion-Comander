@@ -42,10 +42,10 @@ struct Acquisition {
     #[serde(default,skip_serializing_if="Option::is_none")] versioned_program:Option<Value>,
 }
 
-pub(crate) fn hole(value: &Value) -> Option<(&str, &str)> {
+pub fn hole(value: &Value) -> Option<(&str, &str)> {
     Some((value.get("$hole")?.as_str()?, value.get("type")?.as_str()?))
 }
-pub(crate) fn holes(value: &Value, out: &mut BTreeMap<String, String>) -> Result<(), String> {
+pub fn holes(value: &Value, out: &mut BTreeMap<String, String>) -> Result<(), String> {
     if let Some((id, kind)) = hole(value) {
         if id.is_empty() || kind.is_empty() { return Err("E_TYPE: nonempty typed construction hole".into()); }
         if out.insert(id.into(), kind.into()).is_some_and(|old| old != kind) {
@@ -78,11 +78,11 @@ fn validate_template(value: &Value, depth: usize) -> Result<(), String> {
 }
 
 impl Grammar {
-    pub(crate) fn read(value: &Value) -> Result<Self, String> {
+    pub fn read(value: &Value) -> Result<Self, String> {
         let result: Self = serde_json::from_value(value.clone()).map_err(|e| format!("E_TYPE: acquired construction grammar: {e}"))?;
         result.validate()?; Ok(result)
     }
-    pub(crate) fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         if self.schema != "asterion.control.program-productions/1" || self.start.is_empty() || self.productions.is_empty() {
             return Err("E_SCHEMA: acquired typed program productions required".into());
         }

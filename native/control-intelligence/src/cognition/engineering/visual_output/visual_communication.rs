@@ -5,7 +5,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 
 #[derive(Clone)]
-pub(crate) struct Unit {
+pub struct Unit {
  pub id:String,pub text:String,pub role:String,pub parent:Option<String>,
  pub witness:Value,pub reference:Option<[f64;4]>,pub scope:String,
 }
@@ -19,7 +19,7 @@ fn reference_extent(u:&Unit)->Option<f64>{let b=u.reference?;if b.iter().any(|v|
 #[derive(Clone)]struct Edge{a:usize,b:usize,weight:f64,relation:&'static str,terms:Vec<String>,cue:Option<String>}
 fn partition(units:&[Unit],edges:&[Edge],capacity:usize,cohesion:f64)->(f64,Vec<(usize,usize)>){let n=units.len();let mut cuts=vec![0.;n+1];for e in edges{let a=e.a.min(e.b);let b=e.a.max(e.b);for k in a+1..=b{cuts[k]+=e.weight;}}let mut dp=vec![f64::INFINITY;n+1];let mut prev=vec![0;n+1];dp[0]=0.;for end in 1..=n{for start in end.saturating_sub(capacity)..end{if units[start..end].iter().any(|u|u.scope!=units[start].scope){continue;}let size=end-start;let orphan=heading(&units[end-1])&&end<n&&units[end].parent.as_deref()==Some(units[end-1].id.as_str());let loss=dp[start]+1.+if end==n{0.}else{cuts[end]*cohesion}+if orphan{9.}else{0.}+if size==1&&!heading(&units[start]){0.48}else{0.}+if start>0&&heading(&units[start]){-0.28}else{0.};if loss<dp[end]{dp[end]=loss;prev[end]=start;}}}let mut groups=vec![];let mut pos=n;while pos>0{let start=prev[pos];groups.push((start,pos));pos=start;}groups.reverse();(dp[n],groups)}
 
-pub(crate) fn derive(objective:&str,units:&[Unit])->Option<Value>{
+pub fn derive(objective:&str,units:&[Unit])->Option<Value>{
  if units.len()<2||units.len()>192{return None;}let n=units.len();let sets=units.iter().map(|u|tokens(&u.text)).collect::<Vec<_>>();let q=tokens(objective);let mut freq=BTreeMap::<String,usize>::new();for set in &sets{for t in set{*freq.entry(t.clone()).or_default()+=1;}}
  let idf=freq.iter().map(|(t,f)|(t.clone(),1.+((n as f64+1.)/(*f as f64+1.)).ln())).collect::<BTreeMap<_,_>>();
  let mut edges=Vec::<Edge>::new();let mut degree=vec![0.;n];let mut objectives=vec![0.;n];for i in 0..n{objectives[i]=overlap(&q,&sets[i],&idf).0;}

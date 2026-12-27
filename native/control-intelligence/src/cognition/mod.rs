@@ -1,7 +1,9 @@
 //! Connected Control cognition over the existing shared Asterion foundation.
 //! The operation boundary is a trusted host adapter, not a conversational grammar.
 pub mod continuation;
-pub mod engineering;
+#[cfg(test)] pub mod engineering;
+#[cfg(not(test))] #[path="engineering_facade.rs"] pub mod engineering;
+mod native_observation_criterion;
 pub mod induction;
 #[path="local_experimental_skill.rs"]mod local_experimental_skill;
 mod protocol_learning;
@@ -96,6 +98,7 @@ mod upgrade_failure_revision;
 mod next_discovery_supervisor;
 mod discovery_strategy;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    #[cfg(not(test))] engineering::initialize_native_shared_services();
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{
         return Ok(json!({"schema":"asterion.control.cognition/1",

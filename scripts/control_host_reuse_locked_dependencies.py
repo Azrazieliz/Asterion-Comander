@@ -191,6 +191,8 @@ if full_runtime and "control-python-syntax" in manifest.get("dependencies",{}):
  if "control_python_syntax" not in extern or "rustpython_parser" in extern:raise ValueError("Full runtime must use only the separately compiled exact Python syntax crate")
 if full_runtime and manifest.get("dependencies",{}).get("control-perception-core") is not None and "control_perception_core" not in extern:
  raise ValueError("Exact separate owned perception dependency is required")
+if full_runtime and manifest.get("dependencies",{}).get("control-engineering-core") is not None and "control_engineering_core" not in extern:
+ raise ValueError("Exact separately compiled owned engineering dependency is required; build the current locked native package graph before reuse")
 libs += [z for p in extern.values()for z in ["-L","dependency="+str(pathlib.Path(p).parent)]]
 for n,p in extern.items():
  if pathlib.Path(p).name==f"lib{n}.rlib":(out/f"lib{n}-locked.rlib").symlink_to(p)

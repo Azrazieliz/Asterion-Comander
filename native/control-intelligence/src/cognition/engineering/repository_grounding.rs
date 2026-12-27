@@ -18,7 +18,7 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
         "checkpoint":{"state":state,"digest":digest("control.engineering.repository-grounding-cursor",state)?},
         "progress":{"stage":state["phase"],"quanta":state["quanta"]},"externalEffectsAuthorized":false,"activationAuthorized":false}))
 }
-pub(crate) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if q.get("candidates").is_some(){return Err("E_SCOPE: original repository grounding constructs its candidate from exact source only".into());}
     let bootstrap;
     let model=match q.get("model"){

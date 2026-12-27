@@ -155,7 +155,7 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
 /// Shared original-purpose interface projection for visual planning. This
 /// derives state-specific interaction semantics without constructing source
 /// files or claiming actual runtime/display qualification.
-pub(crate) fn interface_projection(objective:&str,obligations:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+pub fn interface_projection(objective:&str,obligations:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
  let Some(m)=graph(objective,obligations)?else{return Ok(None)};let topology=topology(&m,c)?;
  let states=m.transitions.iter().flat_map(|t|[t.from.clone(),t.to.clone()]).chain(std::iter::once(m.initial.clone())).collect::<BTreeSet<_>>();
  let scenes=states.iter().map(|name|(name.clone(),json!({"title":name.replace('_'," "),"actions":m.transitions.iter().filter(|t|t.from==*name).map(|t|json!({"event":t.event,"label":t.event.replace('_'," "),"targetState":t.to,"sourceSpan":[t.span.0,t.span.1],"guardCount":t.guards.len()})).collect::<Vec<_>>()}))).collect::<BTreeMap<_,_>>();
