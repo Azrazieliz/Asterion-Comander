@@ -449,7 +449,7 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value,demand:Optio
   let term=g.add_term(&sc,if o["sourceInterval"].is_object(){TermKind::Event{identity:id.clone()}}else{TermKind::Entity{canonical:json!(id)}})?;
   let receipt=digest("control.meaning.exact-source-observation",o)?;
   let mut exact_pins=exact_measurement_pins(g,&mut facts,&mut docs,o["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;exact_pins.insert(pin.clone());let observation=g.add_expression(&sc,Expression::SourceObservation{content:None,modality:source.modality.clone(),occurrence:Some(term.clone()),receipt_digest:receipt.clone()},if projected{Qualification::Hypothetical}else{Qualification::ObservedSourceMeasurement},exact_pins)?;
-  g.admit_alternative(observation,pin.clone(),receipt,Admission::IndependentlyAdmitted,semantic_position(s),source.original_byte_span)?;nodes.insert(id.clone(),(term,pin,sc));
+  g.admit_alternative(observation.clone(),pin.clone(),receipt,Admission::IndependentlyAdmitted,semantic_position(s),source.original_byte_span)?;relation_roots.insert(format!("occurrence:{id}"),observation);nodes.insert(id.clone(),(term,pin,sc));
  }
  // Source-scoped relation arguments refer to the same exact occurrence
  // nodes even when their coordinate/time scope differs. No cross-frame
@@ -491,6 +491,33 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value,demand:Optio
   for (field,kind) in [("supportRelations",ContextLinkKind::SupportingEvidence),("counterRelations",ContextLinkKind::ContraryEvidence)]{for relation in r[field].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(target)=relation_roots.get(relation){let pins=g.expressions[&e].source_pins.union(&g.expressions[target].source_pins).cloned().collect();g.link(&e,target,kind.clone(),pins)?;}}}
   if let Some(id)=r["id"].as_str(){relation_roots.insert(id.into(),e.clone());}
   g.admit_alternative(e,first.1.clone(),digest("control.meaning.source-visual-hypothesis",r)?,Admission::CompetingCompleteReading,semantic_position(s),None)?;
+ }
+ // Each distinct original human obligation gets its own source-bound
+ // interpretation and proof dependency set. Observing a relationship
+ // never by itself establishes that it answers the intended question.
+ for (index,row) in scene["objectiveInterpretation"]["actualExplicitSourceObligationAnswers"].as_array().into_iter().flatten().enumerate(){
+  let (Some(a),Some(b))=(row["actualOriginalObjectiveSpan"][0].as_u64(),row["actualOriginalObjectiveSpan"][1].as_u64())else{continue;};
+  let (Ok(start),Ok(end))=(usize::try_from(a),usize::try_from(b))else{continue;};
+  let Some(raw)=s.text.get(start..end).filter(|v|!v.is_empty())else{continue;};
+  if row["actualOriginalObjectiveClause"]!=raw||row["actualOriginalObjectiveClauseSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){continue;}
+  let exact_span=[s.source_text_origin_offset.checked_add(a).ok_or("E_RESOURCE: visual source span")?,s.source_text_origin_offset.checked_add(b).ok_or("E_RESOURCE: visual source span")?];
+  let owner=g.add_source(owner_pin(s,Some(exact_span)))?;
+  let binder=digest("control.meaning.original-visual-obligation",&json!([s.source,exact_span,row["actualAcquiredObligationKind"],index]))?;
+  let sc=scope(s,ScopeMode::SourceAttributed,&s.source,&binder,&s.language,s.time)?;
+  let text=g.add_term(&sc,TermKind::Literal{value:json!(raw)})?;
+  let mut roles=vec![SourceRole{role:"original-request-scope".into(),term:text,original_span:Some(exact_span),span_coordinate:"original-utterance-byte-span".into()}];
+  let operation=row["actualAcquiredObligationKind"].as_str().filter(|v|!v.is_empty());
+  if let Some(op)=operation{let term=g.add_term(&sc,TermKind::Concept{namespace:"source-operation-reading".into(),identity:op.into()})?;roles.push(SourceRole{role:"candidate-native-operation".into(),term,original_span:Some(exact_span),span_coordinate:"original-utterance-byte-span".into()});}
+  let requested_relations=row["actualSelectedSourceRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned);
+  let requested_occurrences=row["actualSelectedSourceOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|id|format!("occurrence:{id}"));
+  let required=requested_relations.chain(requested_occurrences).collect::<BTreeSet<_>>();
+  let found=required.iter().filter_map(|id|relation_roots.get(id)).cloned().collect::<BTreeSet<_>>();
+  let qualification=if operation.is_some()&&row["actualIntentAdmissionQualification"]=="source-structural-lexical-operation-candidate"&&!required.is_empty()&&found.len()==required.len()&&row["actualSourceObligationState"]=="source-qualified"{Qualification::CompetingInterpretation}else{Qualification::Unresolved};
+  let mut pins=BTreeSet::from([owner.clone()]);for root in &found{pins.extend(g.expressions[root].source_pins.iter().cloned());}
+  let e=g.add_expression(&sc,Expression::SourceRole{predicate:"original-visual-obligation-reading".into(),roles,original_scope_digest:binder.clone()},qualification.clone(),pins.clone())?;
+  for dep in found{let edge_pins=g.expressions[&dep].source_pins.union(&BTreeSet::from([owner.clone()])).cloned().collect();g.link(&e,&dep,ContextLinkKind::SourceDependency,edge_pins)?;}
+  g.admit_alternative(e.clone(),owner,binder,if qualification==Qualification::Unresolved{Admission::Unresolved}else{Admission::CompetingCompleteReading},semantic_position(s),Some(exact_span))?;
+  relation_roots.insert(format!("obligation:{index}"),e);
  }
  Ok(relation_roots)
 }
@@ -646,7 +673,14 @@ pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,S
  let mut proofs=vec![];let mut unresolved=vec![];
  for id in wanted{if let Some(root)=roots.get(id){if let Some(proof)=graph.source_qualified_proof(root,&pins){proofs.push(json!({"actualOriginalSceneRelationId":id,"actualTypedSourceProof":proof}));}else{unresolved.push(id.to_owned());}}else{unresolved.push(id.to_owned());}}
  let hypotheses=scene["objectiveInterpretation"]["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).filter_map(|id|roots.get(id).and_then(|root|graph.source_qualified_proof(root,&pins)).map(|proof|json!({"actualOriginalSceneHypothesisId":id,"actualTypedSourceProof":proof}))).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.native-unified-scene-meaning-proof/1","actualCanonicalMeaningGraphDigest":digest("control.meaning.actual-selected-scene",&json!(graph))?,"actualDemandScopedProjection":demand.is_some(),"actualAdmittedSourceProofExpressions":roots.len(),"actualSelectedSourceRelationProofs":proofs,"actualSelectedSourceHypothesisProofs":hypotheses,"unresolvedOriginalRelationIds":unresolved,"originalScopeAndAlternativesPreserved":true,"actualWorldIdentityEstablished":false,"externalEffectsAuthorized":false}))
+ let obligations=scene["objectiveInterpretation"]["actualExplicitSourceObligationAnswers"].as_array().into_iter().flatten().enumerate().map(|(index,row)|{
+  let root=roots.get(&format!("obligation:{index}"));
+  let proof=root.and_then(|id|graph.source_qualified_proof(id,&pins));
+  let missing_relations=row["actualSelectedSourceRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|!roots.contains_key(*id)).collect::<Vec<_>>();
+  let missing_occurrences=row["actualSelectedSourceOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|!roots.contains_key(&format!("occurrence:{id}"))).collect::<Vec<_>>();
+  json!({"actualOriginalObjectiveSpan":row["actualOriginalObjectiveSpan"],"actualAcquiredObligationKind":row["actualAcquiredObligationKind"],"actualCanonicalObligationReadingProof":proof,"unresolvedOriginalRelationIds":missing_relations,"unresolvedOriginalOccurrenceIds":missing_occurrences,"originalObjectiveFulfillmentIndependentlyEstablished":false})
+ }).collect::<Vec<_>>();
+ Ok(json!({"schema":"asterion.control.native-unified-scene-meaning-proof/1","actualCanonicalMeaningGraphDigest":digest("control.meaning.actual-selected-scene",&json!(graph))?,"actualDemandScopedProjection":demand.is_some(),"actualAdmittedSourceProofExpressions":roots.len(),"actualSelectedSourceRelationProofs":proofs,"actualSelectedSourceHypothesisProofs":hypotheses,"actualOriginalObligationProofs":obligations,"unresolvedOriginalRelationIds":unresolved,"originalScopeAndAlternativesPreserved":true,"actualWorldIdentityEstablished":false,"externalEffectsAuthorized":false}))
 }
 /// Source-bound acquisition input for native Research/Lab/skill/connector
 /// deliberation. It exposes the actual current accepted graph and typed
