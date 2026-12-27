@@ -4,6 +4,7 @@
 //! typed goal/dataflow roles, never inputs or outputs.
 use super::*;
 mod concept_revision;
+mod scope_consolidation;
 type R<T>=Result<T,String>;
 const KEY:&str="sourceGoalExecutionProfiles";
 const PRINCIPLES:&str="sourceRelationalPrincipleProfiles";
@@ -261,20 +262,30 @@ pub(super) fn record_principle_outcomes(s:&mut Interaction,priors:&Value,current
     let witnesses=std::iter::once(pin.clone()).chain(row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect::<BTreeSet<_>>();if witnesses.iter().any(|w|old.contains(w.as_str())){continue;}
     // Any shared upstream witness with an already assessed source does not
     // count twice, even if the derived observation uses a new presentation.
-    if history.iter().any(|r|r["body"]["ruleDigest"]==*rule&&r["body"]["currentIndependentWitnessPins"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|witnesses.contains(p))){continue;}
+    if let Some(i)=history.iter().position(|r|r["body"]["ruleDigest"]==*rule&&r["body"]["currentIndependentWitnessPins"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|witnesses.contains(p))){
+     // Existing exact current evidence predating the richer scope feature
+     // extractor can be upgraded without counting a second observation.
+     let prior=&history[i];let b=&prior["body"];if b["schema"]=="asterion.control.actual-current-principle-credibility-witness/1"&&prior["digest"].as_str()==Some(sha(&b.to_string()).as_str())&&b["scopeConsolidationInputFeatures"].is_null()&&b["currentSourceId"]==row["sourceId"]&&b["currentSourceSha256"]==pin&&b["currentSourceScopeDigest"]==row["sourceScopeDigest"]&&b["currentObservationAssessmentDigest"]==sha(&evidence.to_string())&&b["state"]==status{
+      let(features,domain)=scope_consolidation::describe(row,evidence);if features.is_object(){let mut upgraded=b.clone();upgraded["scopeConsolidationInputFeatures"]=features;upgraded["scopeConsolidationSourceDomain"]=json!(domain);let sealed=json!({"body":upgraded,"digest":sha(&upgraded.to_string())});added.push(sealed["digest"].clone());history[i]=sealed;}
+     }continue;
+    }
     let mut dependencies=original["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let Some(id)=row["sourceId"].as_str()else{continue;};dependencies.insert(id.into());
-    let body=json!({"schema":"asterion.control.actual-current-principle-credibility-witness/1","ruleDigest":rule,"portablePrincipleCapsuleDigest":original["portablePrincipleCapsule"]["digest"],"sourceDependencies":dependencies,"currentSourceId":id,"currentSourceSha256":pin,"currentSourceScopeDigest":row["sourceScopeDigest"],"currentIndependentWitnessPins":witnesses,"currentObservationAssessmentDigest":sha(&evidence.to_string()),"valueFreeContextDescriptors":concept_revision::descriptors(row,evidence),"state":status,"historicalValuesRetained":false,"externalEffectsAuthorized":false});let sealed=json!({"body":body,"digest":sha(&body.to_string())});added.push(sealed["digest"].clone());history.push(sealed);
+    let (scope_features,scope_domain)=scope_consolidation::describe(row,evidence);
+    let body=json!({"schema":"asterion.control.actual-current-principle-credibility-witness/1","ruleDigest":rule,"portablePrincipleCapsuleDigest":original["portablePrincipleCapsule"]["digest"],"sourceDependencies":dependencies,"currentSourceId":id,"currentSourceSha256":pin,"currentSourceScopeDigest":row["sourceScopeDigest"],"currentIndependentWitnessPins":witnesses,"currentObservationAssessmentDigest":sha(&evidence.to_string()),"valueFreeContextDescriptors":concept_revision::descriptors(row,evidence),"scopeConsolidationInputFeatures":scope_features,"scopeConsolidationSourceDomain":scope_domain,"state":status,"historicalValuesRetained":false,"externalEffectsAuthorized":false});let sealed=json!({"body":body,"digest":sha(&body.to_string())});added.push(sealed["digest"].clone());history.push(sealed);
    }
   }
  }
- if !added.is_empty(){if history.len()>512{history.drain(0..history.len()-512);}if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CREDIBILITY]=json!(history);}
+ if !added.is_empty(){let changed=history.iter().filter(|r|added.contains(&r["digest"])).filter_map(|r|r["body"]["ruleDigest"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+  let rules=s.discourse[PRINCIPLES].as_array().into_iter().flatten().flat_map(|p|p["body"]["portablePrincipleCapsule"]["body"]["rules"].as_array().into_iter().flatten()).filter(|r|r["digest"].as_str().is_some_and(|id|changed.contains(id))).cloned().collect::<Vec<_>>();
+  for rule in rules{if let Some(record)=scope_consolidation::refresh(&mut history,&rule){added.push(record["digest"].clone());}}
+  scope_consolidation::trim(&mut history,512);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CREDIBILITY]=json!(history);}
  Ok(json!(added))
 }
 fn credibility(s:&Interaction,cap:&Value)->Value{
  let mut out=Vec::new();for rule in cap["body"]["rules"].as_array().into_iter().flatten(){let mut supported=0usize;let mut contradicted=0usize;let mut witnesses=Vec::new();
   for row in s.discourse[CREDIBILITY].as_array().into_iter().flatten(){let b=&row["body"];if b["schema"]!="asterion.control.actual-current-principle-credibility-witness/1"||row["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["ruleDigest"]!=rule["digest"]||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
    if b["state"]=="supported-on-current-observations"{supported+=1;witnesses.push(b);}else if b["state"]=="contradicted-on-current-observations"{contradicted+=1;witnesses.push(b);}}
-  out.push(json!({"ruleDigest":rule["digest"],"additionalIndependentSupportingSources":supported,"additionalIndependentContradictingSources":contradicted,"candidateConceptScopeRevision":if contradicted>0{concept_revision::propose(&witnesses)}else{Value::Null},"state":if contradicted>0{"contested-requires-revision-or-narrower-scope"}else if supported>0{"additional-source-support-observed"}else{"original-study-only"},"universalGeneralizationEstablished":false}));}
+  out.push(json!({"ruleDigest":rule["digest"],"additionalIndependentSupportingSources":supported,"additionalIndependentContradictingSources":contradicted,"candidateConceptScopeRevision":if contradicted>0{concept_revision::propose(&witnesses)}else{Value::Null},"selectivelyConsolidatedApplicabilityBoundary":scope_consolidation::latest(s.discourse[CREDIBILITY].as_array().map(Vec::as_slice).unwrap_or(&[]),rule),"state":if contradicted>0{"contested-requires-revision-or-narrower-scope"}else if supported>0{"additional-source-support-observed"}else{"original-study-only"},"universalGeneralizationEstablished":false}));}
  json!(out)
 }
 /// A retained profile proposes new checks against current original evidence.
@@ -288,11 +299,26 @@ pub(super) fn principle_planning_priors(s:&Interaction,current:&Value,c:&AtomicB
   if profile["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.retained-original-principle-study-profile/1"||b["actualNativeStudyReplayed"]!=true||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
   let historical=b["originalSourcePins"].as_array().into_iter().flatten().flat_map(|x|std::iter::once(x["sourceSha256"].as_str()).flatten().chain(x["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();
   let eligible=current.as_array().into_iter().flatten().filter(|row|row["sourceSha256"].as_str().is_some_and(|x|!historical.contains(x))&&row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|x|!historical.contains(x))).cloned().collect::<Vec<_>>();
-  let result=crate::cognition::goal_learning_cycle::apply_principle_capsule(&b["portablePrincipleCapsule"],&json!({"sourceObservations":eligible}),&roots,c)?;
+  let mut result=crate::cognition::goal_learning_cycle::apply_principle_capsule(&b["portablePrincipleCapsule"],&json!({"sourceObservations":eligible}),&roots,c)?;
+  let current=json!(eligible);let history=s.discourse[CREDIBILITY].as_array().map(Vec::as_slice).unwrap_or(&[]);let mut augmented=false;
+  for check in result["body"]["currentRoleChecks"].as_array_mut().into_iter().flatten(){let Some(rule)=b["portablePrincipleCapsule"]["body"]["rules"].as_array().into_iter().flatten().find(|r|r["digest"]==check["ruleDigest"])else{continue;};
+   let guard=scope_consolidation::current(history,rule,check,&current);if !guard.is_null(){check["sourceDisjointApplicabilityBoundary"]=guard;augmented=true;}}
+  if augmented{result["digest"]=json!(sha(&result["body"].to_string()));}
   if result["body"]["currentRoleChecks"].as_array().is_some_and(|a|a.iter().any(|r|r["state"]!="current-structural-observation-needed")){
    let body=json!({"schema":"asterion.control.current-goal-principle-planning-profile/1","retainedOriginalStudyProfileDigest":profile["digest"],"currentPrinciplePlanningChecks":result,"retainedPrincipleCredibility":credibility(s,&b["portablePrincipleCapsule"]),"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});out.push(json!({"body":body,"digest":sha(&body.to_string())}));}
  }
  Ok(json!(out))
+}
+pub(super) fn conditional_scope_allows(check:&Value,source:&Value)->bool{
+ let direct=check["currentRelationAssessments"].as_array().into_iter().flatten().find(|r|{let e=&r["actualCurrentObservationRelationAssessment"];e["sourceId"]==source["sourceId"]&&e["sourceSha256"]==source["sourceSha256"]&&e["sourceScopeDigest"]==source["sourceScopeDigest"]});
+ if direct.is_some_and(|r|r["state"]=="contradicted-on-current-observations"){return false;}
+ if direct.is_some_and(|r|r["state"]=="supported-on-current-observations"){return true;} // observed local support is not erased by a stale scope guard
+ let boundary=&check["sourceDisjointApplicabilityBoundary"];if boundary.is_null(){return true;}
+ boundary["currentSourceScopeDecisions"].as_array().into_iter().flatten().any(|r|r["sourceId"]==source["sourceId"]&&r["sourceSha256"]==source["sourceSha256"]&&r["sourceScopeDigest"]==source["sourceScopeDigest"]&&r["state"]=="inside-independently-qualified-applicability"&&r["actualCurrentSourceExcludedFromGuardQualification"]==true&&r["guardDoesNotEstablishCurrentOutcome"]==true)
+}
+pub(super) fn conditional_scope_provenance(check:&Value,source:&Value)->Value{
+ if check["currentRelationAssessments"].as_array().into_iter().flatten().any(|r|{let e=&r["actualCurrentObservationRelationAssessment"];r["state"]=="supported-on-current-observations"&&e["sourceId"]==source["sourceId"]&&e["sourceSha256"]==source["sourceSha256"]&&e["sourceScopeDigest"]==source["sourceScopeDigest"]}){return Value::Null;}
+ check["sourceDisjointApplicabilityBoundary"]["currentSourceScopeDecisions"].as_array().into_iter().flatten().find(|r|r["sourceId"]==source["sourceId"]&&r["sourceSha256"]==source["sourceSha256"]&&r["sourceScopeDigest"]==source["sourceScopeDigest"]&&r["state"]=="inside-independently-qualified-applicability").cloned().unwrap_or(Value::Null)
 }
 pub(super) fn priors(s:&Interaction,objective:&str,current:&Value,skills:&Value)->Value{
  let intent=words(objective);let current_hashes=current.as_array().into_iter().flatten().filter_map(|r|r["sourceSha256"].as_str()).collect::<BTreeSet<_>>();

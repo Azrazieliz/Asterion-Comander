@@ -6,6 +6,8 @@ use super::*;
 #[path="document_scenario_context.rs"]mod document_scenario_context;
 pub(super) fn scenario_correction_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{document_scenario_context::correct_first(s,grant,c)}
 pub(super) fn scenario_roots(s:&Interaction)->BTreeSet<String>{document_scenario_context::roots(s)}
+pub(super) fn retained_clause_roots(s:&Interaction)->BTreeSet<String>{document_role_relevance::cache_roots(s)}
+pub(super) fn retained_clause_surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{document_role_relevance::cache_surviving(s,removed)}
 pub(super) fn scenario_surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{document_scenario_context::surviving(s,removed)}
 #[path="document_structured_observation.rs"]mod document_structured_observation;
 #[path="visual_document_information_hierarchy.rs"]mod visual_document_information_hierarchy;
@@ -58,6 +60,7 @@ pub(super) fn resume_original(s:&mut Interaction,focus:&Value,identity:&str,witn
 /// independently present in the current owner-authorized source packet.
 fn contextual_source_focus(s:&Interaction)->Result<Option<Value>,String>{let focus=&s.discourse[DOCUMENT_FOCUS];if focus["schema"]!="asterion.control.source-document-discourse-focus/1"||s.discourse["sourceConversationIntentGraph"].as_array().and_then(|v|v.first()).is_none_or(|r|r["originalSource"]!=focus["originalOwnerSource"]&&r["originalSource"]!=focus["latestSourceContinuation"]){return Ok(None);}let docs=s.evidence.explanatory_prose_documents()?;let Some(pins)=focus["selectedSourcePins"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};if !pins.iter().all(|p|docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==p["sourceRoot"]&&d["sourceSha256"]==p["sourceSha256"]&&d["sourceScopeDigest"]==p["sourceScopeDigest"])){return Ok(None);}Ok(Some(focus.clone()))}
 fn finish_scoped(s:&mut Interaction,mut plan:Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ document_role_relevance::retain_exact_clause_cache(s,&plan,grant)?;
  let scenario=document_scenario_context::assess(s,&plan,grant,c)?;let scenario_established=scenario["actualScenarioInterpretationEstablished"]==true;
  if plan["actualSourceDiscourseComposition"].is_object(){let assessed=document_role_relevance::circumstance_assessment(s,&plan["actualSourceDiscourseComposition"],grant,c)?;plan["actualSourceDiscourseComposition"]["actualCurrentQuestionCircumstanceAssessment"]=assessed;}
  let Some(facets)=plan["actualRequestFacets"].as_array()else{return Ok(false);};let roots=plan["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty(){return Ok(false);}let lang=s.language.as_str();let mut paragraphs=vec![match lang{"fr"=>"Voici les éléments du document qui répondent aux différentes parties de votre demande.","de"=>"Hier sind die relevanten Aussagen der ausgewählten Dokumente zu den einzelnen Teilen deiner Anfrage.","ja"=>"選択された資料の記述を、依頼の各部分ごとに整理します。",_=>"Here are the source statements relevant to the separate parts of your request."}.to_owned()];if scenario_established{paragraphs=scenario["actualScenarioConsequences"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();}let mut passages=vec![];let mut terms=BTreeSet::new();let mut printed=BTreeSet::new();

@@ -107,6 +107,48 @@ fn select_source_clause(row:&Value,terms:&BTreeSet<String>)->Option<Value>{
 }
 fn clause_key(clause:&Value)->String{sha(&json!([clause["actualOriginalSourceRoot"],clause["actualOriginalSourceSha256"],clause["actualOriginalSourceScopeDigest"],clause["exactOriginalClauseByteSpan"],clause["exactOriginalClauseSha256"]]).to_string())}
 fn receipt_matches(clause:&Value,receipt:&Value)->bool{["actualOriginalSourceRoot","actualOriginalSourceSha256","actualOriginalSourceScopeDigest","exactOriginalClauseByteSpan","exactOriginalClauseSha256","exactOriginalClauseText"].iter().all(|k|clause[*k]==receipt[*k])}
+// Only exact independently decoded source clauses can be reused. A later
+// question still selects its own clause; no previously inferred answer,
+// ambiguity or unsupported source is admitted from the retained cache.
+const SEMANTIC_CACHE_FIELD:&str="sourceRetainedClauseInterpretations";
+fn parser_identity(s:&Interaction)->Result<String,String>{
+ use sha2::{Digest,Sha256};use std::io::Write;
+ struct HashWriter(Sha256);impl Write for HashWriter{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+ let mut writer=HashWriter(Sha256::new());writer.0.update(env!("CONTROL_BUILD_INPUTS_SHA256").as_bytes());serde_json::to_writer(&mut writer,&s.model).map_err(|e|e.to_string())?;Ok(format!("{:x}",writer.0.finalize()))
+}
+fn cache_receipt_digest(row:&Value)->String{sha(&json!([row["parserIdentity"],row["clauseKey"],row["receipt"]]).to_string())}
+fn cache_record_valid(row:&Value)->bool{
+ row["schema"]=="asterion.control.retained-exact-source-clause/1"&&row["digest"].as_str()==Some(cache_receipt_digest(row).as_str())
+ &&row["receipt"]["sourceMeaningState"]=="conditional-native-reading"&&!row["receipt"]["actualIndependentNativeSemanticReading"].is_null()
+ &&row["receipt"]["sourceClaimTruthIndependentlyEstablished"]==false&&row["receipt"]["externalEffectsAuthorized"]==false
+ &&row["clauseKey"].as_str()==Some(clause_key(&row["receipt"]).as_str())
+}
+fn retained_clause(s:&Interaction,clause:&Value,memory:u64)->Result<Option<Value>,String>{
+ let Some(rows)=s.discourse[SEMANTIC_CACHE_FIELD].as_array()else{return Ok(None);};
+ let key=clause_key(clause);if !rows.iter().any(|r|r["clauseKey"]==key){return Ok(None);}
+ let parser=parser_identity(s)?;
+ // The caller has already revalidated current selected root, source bytes,
+ // scope and original witness byte range independently of any cache.
+ for row in rows.iter().take(16){if row["clauseKey"]==key&&row["parserIdentity"]==parser&&cache_record_valid(row)&&receipt_matches(clause,&row["receipt"])&&crate::cognition::workspace::serialized_extent(&row["receipt"]).is_ok_and(|n|n as u64<=memory/24){return Ok(Some(row["receipt"].clone()));}}
+ Ok(None)
+}
+pub(super) fn retain_exact_clause_cache(s:&mut Interaction,plan:&Value,grant:&Value)->Result<(),String>{
+ let Some(receipts)=plan["actualCanonicalFocusedSemanticReceipts"].as_object()else{return Ok(());};if receipts.is_empty(){return Ok(());}
+ let parser=parser_identity(s)?;let mut rows=s.discourse[SEMANTIC_CACHE_FIELD].as_array().cloned().unwrap_or_default();let docs=s.evidence.explanatory_prose_documents()?;
+ let cap=grant["memoryBytes"].as_u64().unwrap_or(0).saturating_div(48).min(128<<10);if cap<1024{return Ok(());}
+ rows.retain(|row|cache_record_valid(row)&&row["parserIdentity"]==parser);
+ for receipt in receipts.values(){if receipt["sourceMeaningState"]!="conditional-native-reading"||receipt["actualIndependentNativeSemanticReading"].is_null(){continue;}
+  let Some(a)=receipt["exactOriginalClauseByteSpan"][0].as_u64().and_then(|n|usize::try_from(n).ok())else{continue;};let Some(b)=receipt["exactOriginalClauseByteSpan"][1].as_u64().and_then(|n|usize::try_from(n).ok())else{continue;};
+  let admitted=docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==receipt["actualOriginalSourceRoot"]&&d["sourceSha256"]==receipt["actualOriginalSourceSha256"]&&d["sourceScopeDigest"]==receipt["actualOriginalSourceScopeDigest"]&&d["originalText"].as_str().and_then(|t|t.get(a..b))==receipt["exactOriginalClauseText"].as_str());
+  if !admitted||!crate::cognition::workspace::serialized_extent(receipt).is_ok_and(|n|n<=cap/3){continue;}
+  let key=clause_key(receipt);let mut row=json!({"schema":"asterion.control.retained-exact-source-clause/1","parserIdentity":parser,"clauseKey":key,"receipt":receipt});row["digest"]=json!(cache_receipt_digest(&row));
+  if !cache_record_valid(&row){continue;}rows.retain(|v|v["clauseKey"]!=key);rows.insert(0,row);
+ }
+ rows.truncate(16);while !rows.is_empty()&&!crate::cognition::workspace::serialized_extent(&json!(rows)).is_ok_and(|n|n<=cap){rows.pop();}
+ s.discourse[SEMANTIC_CACHE_FIELD]=json!(rows);Ok(())
+}
+pub(super) fn cache_roots(s:&Interaction)->BTreeSet<String>{s.discourse[SEMANTIC_CACHE_FIELD].as_array().into_iter().flatten().filter(|v|cache_record_valid(v)).filter_map(|v|v["receipt"]["actualOriginalSourceRoot"].as_str().map(str::to_owned)).collect()}
+pub(super) fn cache_surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(s.discourse[SEMANTIC_CACHE_FIELD].as_array().into_iter().flatten().filter(|v|cache_record_valid(v)&&v["receipt"]["actualOriginalSourceRoot"].as_str().is_some_and(|r|!removed.contains(r))).take(16).cloned().collect::<Vec<_>>())}
 fn acquire_frozen_clause(s:&Interaction,clause:&Value,memory:u64,c:&AtomicBool)->Result<Value,String>{
  let raw=clause["exactOriginalClauseText"].as_str().ok_or("E_INTEGRITY: exact selected source clause text")?;let root=clause["actualOriginalSourceRoot"].as_str().ok_or("E_INTEGRITY: exact selected source root")?;let base=clause["exactOriginalClauseByteSpan"][0].as_u64().ok_or("E_INTEGRITY: exact selected source clause offset")?;
  let reading=match crate::cognition::workspace::document_open_reading(raw,root,&s.model,None,false,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None};
@@ -196,7 +238,7 @@ pub(super) fn advance_deferred(s:&Interaction,plan:&mut Value,next:usize,cache:&
   if !legacy&&clause!=item["exactSelectedClause"]{return Err("E_INTEGRITY: shared original source clause changed".into());}if selected_clause.as_ref().is_some_and(|prior|prior!=&clause){return Err("E_INTEGRITY: shared original clauses differ".into());}selected_clause=Some(clause);dependents.push((facet,index));
  }
  let clause=selected_clause.ok_or("E_INTEGRITY: deferred exact original clause")?;let key=clause_key(&clause);if !legacy&&item["cacheKey"].as_str()!=Some(key.as_str()){return Err("E_INTEGRITY: exact source semantic work identity changed".into());}
- let receipt=if let Some(v)=cache.get(&key){if !receipt_matches(&clause,v){return Err("E_INTEGRITY: shared semantic receipt does not match exact clause".into());}v.clone()}else{plan["actualFocusedSemanticAcquisitionAttempts"]=json!(plan["actualFocusedSemanticAcquisitionAttempts"].as_u64().unwrap_or(0)+1);let obtained=acquire_frozen_clause(s,&clause,memory/3,c)?;cache.insert(key.clone(),obtained.clone());obtained};
+ let receipt=if let Some(v)=cache.get(&key){if !receipt_matches(&clause,v){return Err("E_INTEGRITY: shared semantic receipt does not match exact clause".into());}v.clone()}else if let Some(retained)=retained_clause(s,&clause,memory)?{plan["actualRetainedExactSemanticCacheHits"]=json!(plan["actualRetainedExactSemanticCacheHits"].as_u64().unwrap_or(0)+1);cache.insert(key.clone(),retained.clone());retained}else{plan["actualFocusedSemanticAcquisitionAttempts"]=json!(plan["actualFocusedSemanticAcquisitionAttempts"].as_u64().unwrap_or(0)+1);let obtained=acquire_frozen_clause(s,&clause,memory/3,c)?;cache.insert(key.clone(),obtained.clone());obtained};
  // Canonical receipts contain the source once; each facet keeps its own
  // independent retrieval evidence and a reference, never a proof of coverage.
  let reference=sha(&receipt.to_string());plan["actualCanonicalFocusedSemanticReceipts"][&reference]=receipt;
