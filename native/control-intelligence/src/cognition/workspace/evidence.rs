@@ -607,7 +607,7 @@ impl Evidence{
         Ok(operators)
     }
     pub(super) fn open(value:Option<&Value>,utterance:&str,model:&Value,memory:u64,use_exact_packet_cache:bool)->Result<Self,String>{
-        let Some(value)=value else{source_packet_cache::clear();return Ok(Self::default());};
+        let Some(value)=value else{if use_exact_packet_cache{source_packet_cache::clear();}return Ok(Self::default());};
         let model_roots=model["evidence"].as_array().into_iter().flatten().chain(model["sourceWorks"].as_array().into_iter().flatten())
             .filter_map(Value::as_str).collect::<BTreeSet<_>>();
         let key=source_packet_cache::identity(value,&model_roots,memory,use_exact_packet_cache);

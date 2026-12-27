@@ -32,6 +32,7 @@ mod source_unified_structural_roles;
 #[path="source_native_experience_concept.rs"] mod source_native_experience_concept;
 #[path="source_native_relational_experience.rs"] mod source_native_relational_experience;
 #[path="source_native_visual_organization.rs"] mod source_native_visual_organization;
+#[path="source_native_composition_features.rs"] mod source_native_composition_features;
 #[path="source_visual_definition_grounding.rs"] mod source_visual_definition_grounding;
 #[path="source_native_attributed_joint_learning.rs"] mod source_native_attributed_joint_learning;
 #[path="source_unified_unlabeled_events.rs"] mod source_unified_unlabeled_events;

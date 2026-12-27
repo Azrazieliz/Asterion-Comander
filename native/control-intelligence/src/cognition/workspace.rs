@@ -140,6 +140,7 @@ struct Interaction{
 }
 mod source_requested_operation;
 mod document_foreign_query;
+mod document_native_attempt_cache;
 pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
 mod cursor_cache;
 mod host_context_validation_cache;
@@ -397,7 +398,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let context_bound=s.meaning.get("selectionBinding").is_some()||matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"|"conversation-sequence"|"topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"))||read_only_context(&s.meaning)||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"confirm-equivalent-wording"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
-    evidence::revoke_packet_cache(&removed);host_context_validation_cache::clear();
+    evidence::revoke_packet_cache(&removed);host_context_validation_cache::clear();document_native_attempt_cache::revoke(&removed);
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
     if reviewed_revoked{s.evidence=evidence::Evidence::default();s.input_bindings.remove("reviewedSources");}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
@@ -634,7 +635,15 @@ fn registered_utterance(source:&str)->bool{
 /// no interpretation is executed, no tool is invoked, no owner statement
 /// is admitted, and the caller assigns the document's conditional sources.
 pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if text.trim().is_empty(){return Ok(None);}
+ if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source assertion reading".into());}
+ let key=if !want_query&&knowledge.is_none(){document_native_attempt_cache::key(text,source,model)}else{None};
+ if let Some(result)=key.as_ref().and_then(|key|document_native_attempt_cache::get(key,memory)){return Ok(result);}
+ let mut completed=false;let result=document_open_reading_inner(text,source,model,knowledge,want_query,memory,cancel,&mut completed)?;
+ if let Some(key)=key{if completed||result.is_some(){document_native_attempt_cache::retain(key,&result,memory);}}
+ Ok(result)
+}
+fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool,completed:&mut bool)->Result<Option<Value>,String>{
+ if text.trim().is_empty(){*completed=true;return Ok(None);}
  let structure=control_language_structure::embedded::model(memory)?;
  let graph=control_language_structure::analyze(structure,text,memory,cancel)?;
  let mut q=json!({"text":text,"sourceId":format!("utterance:{}",digest("control.document-parser-scope",&json!({"actualSource":source,"text":text}))?),"language":"en","model":model});
@@ -654,6 +663,7 @@ pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge
  if !want_query{if let Some(mut reading)=dialogue::document_grounded_statement(&temporary,text,cancel)?{reading["actualSource"]=json!(source);return Ok(Some(reading));}}
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
  let recovered=open_dialogue::recover(&mut temporary,structure,&graph,&lattice,memory,cancel)?;
+ *completed=temporary.pending.is_none()&&temporary.blocker.is_null();
  if !recovered||temporary.phase!="interpret"||temporary.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]!=true||temporary.meaning["act"]!=if want_query{"query"}else{"assert"}{return Ok(None);}
  let atoms=temporary.meaning["atoms"].as_array().ok_or("E_DOCUMENT: recovered source atoms")?;
  if atoms.is_empty(){return Ok(None);}

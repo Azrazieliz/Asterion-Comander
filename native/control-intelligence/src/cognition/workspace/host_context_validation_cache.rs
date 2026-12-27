@@ -16,7 +16,7 @@ fn cache()->&'static Mutex<Option<Prior>>{PRIOR.get_or_init(||Mutex::new(None))}
 pub(super) fn clear(){if let Ok(mut memo)=cache().lock(){*memo=None;}}
 pub(super) fn retire(request:&str){if let Ok(mut memo)=cache().lock(){if memo.as_ref().is_some_and(|p|p.request==request){*memo=None;}}}
 pub(super) fn known(value:&Value,enabled:bool)->bool{
- if !enabled{clear();return false;}let Some(key)=exact(value)else{return false;};
+ if !enabled{return false;}let Some(key)=exact(value)else{return false;};
  if let Ok(mut memo)=cache().lock(){let yes=memo.as_ref().is_some_and(|p|p.digest==key);if !yes{*memo=None;}yes}else{false}
 }
 pub(super) fn retain(value:&Value,request:&str,enabled:bool){if !enabled||request.is_empty(){clear();return;}let Some(digest)=exact(value)else{clear();return;};if let Ok(mut memo)=cache().lock(){*memo=Some(Prior{digest,request:request.into()});}}
