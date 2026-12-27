@@ -68,6 +68,7 @@ fn proof_premises(s:&Interaction,u:&Unit)->Result<Option<(Value,Vec<Atom>)>,Stri
 /// obligatory surface or explanation cannot be derived.
 pub(super) fn finish(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if revision_response(s,grant,c)?{return Ok(true);}
+ if class_surface::communicate(s,grant,c)?{return Ok(true);}
  if unresolved_scope_response(s,grant,c)?{return Ok(true);}
  if s.meaning["act"]!="query"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||s.answers["absenceIsFalse"]!=false||s.answers["reviewedSourceQuery"].is_object()||s.answers["conditionalSolutions"].is_array()||read_only_context(&s.meaning)||s.meaning["sourceTypedAnswerConstraint"].is_object()||s.meaning["sourceTypedAnswerConstraints"].is_array()||s.meaning["purposeExplanation"].is_object()||s.meaning["scenarioSource"].is_string()||s.meaning["openEventFrame"].is_object()||s.meaning["relativeConjunction"]==true||s.meaning["excludedBinding"].is_object(){return Ok(false);}
  if !matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(false);}

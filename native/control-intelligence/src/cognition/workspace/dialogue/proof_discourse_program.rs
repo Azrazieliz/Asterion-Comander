@@ -26,7 +26,7 @@ struct Paragraph{group:String,segment:String,text:String,slots:Vec<usize>,actual
 struct Program{
  schema:String,identity:String,source:String,query_expression:String,language:String,explanation:bool,groups:Vec<AnswerGroup>,
  pending:Vec<usize>,nodes:BTreeMap<usize,ProofNode>,render_order:Vec<usize>,render_index:usize,association_index:usize,dependent_groups:BTreeMap<usize,BTreeSet<String>>,
- surfaces:BTreeMap<String,Value>,paragraphs:Vec<Paragraph>,group_index:usize,answer_index:usize,step_index:usize,group_trace:Vec<usize>,
+ surfaces:BTreeMap<String,Value>,#[serde(default)] class_surface_pending:Value,paragraphs:Vec<Paragraph>,group_index:usize,answer_index:usize,step_index:usize,group_trace:Vec<usize>,
  stage:String,actual_grammar_coverage:usize,actual_grammar_gaps:usize,actual_explanation_steps:usize,
 }
 fn identity(s:&Interaction)->Result<String,String>{digest("control.proof-discourse.current-identity",&json!([s.source,s.meaning,s.answers,s.knowledge.revision,s.time,s.language,super::super::meaning_context::project_identity(s)]))}
@@ -66,7 +66,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,
  }
  if groups.keys().cloned().collect::<BTreeSet<_>>()!=wanted{return Ok(false);}
  let groups=groups.into_values().collect::<Vec<_>>();let pending=groups.iter().flat_map(|g|g.claims.iter().map(|c|c.selected)).collect::<BTreeSet<_>>().into_iter().rev().collect::<Vec<_>>();
- let p=Program{schema:SCHEMA.into(),identity:identity(s)?,source:s.source.clone(),query_expression:root.clone(),language:s.language.clone(),explanation,groups,pending,nodes:BTreeMap::new(),render_order:vec![],render_index:0,association_index:0,dependent_groups:BTreeMap::new(),surfaces:BTreeMap::new(),paragraphs:vec![],group_index:0,answer_index:0,step_index:0,group_trace:vec![],stage:"trace".into(),actual_grammar_coverage:0,actual_grammar_gaps:0,actual_explanation_steps:0};
+ let p=Program{schema:SCHEMA.into(),identity:identity(s)?,source:s.source.clone(),query_expression:root.clone(),language:s.language.clone(),explanation,groups,pending,nodes:BTreeMap::new(),render_order:vec![],render_index:0,association_index:0,dependent_groups:BTreeMap::new(),surfaces:BTreeMap::new(),class_surface_pending:Value::Null,paragraphs:vec![],group_index:0,answer_index:0,step_index:0,group_trace:vec![],stage:"trace".into(),actual_grammar_coverage:0,actual_grammar_gaps:0,actual_explanation_steps:0};
  if crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8)>memory.saturating_sub(crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8)){return Ok(false);}
  store(s,&p)?;s.phase="semantic-discourse-realize".into();s.blocker=Value::Null;Ok(true)
 }
@@ -135,8 +135,25 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
   match p.stage.as_str(){
    "trace"=>{if let Some(slot)=p.pending.pop(){if p.nodes.contains_key(&slot){spend(s,&mut remaining,1);continue;}let n=proof_node(s,slot,&prior,p.explanation)?;resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&n)?.saturating_mul(16)).saturating_add((n.parents.len()as u64).saturating_mul(128));p.pending.extend(n.parents.iter().rev().copied());p.nodes.insert(slot,n);spend(s,&mut remaining,1);}else{p.render_order=p.nodes.keys().copied().collect();for g in &p.groups{for claim in &g.claims{p.dependent_groups.entry(claim.selected).or_default().insert(g.identity.clone());}}resident=crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8);p.stage="associate".into();}}
    "associate"=>{if p.association_index>=p.render_order.len(){p.stage="realize".into();continue;}let slot=p.render_order[p.render_order.len()-1-p.association_index];let members=p.dependent_groups.get(&slot).cloned().unwrap_or_default();let parents=&p.nodes[&slot].parents;for parent in parents{let entry=p.dependent_groups.entry(*parent).or_default();for member in &members{if entry.insert(member.clone()){resident=resident.saturating_add((member.len()as u64).saturating_mul(16).saturating_add(256));}}}p.association_index+=1;spend(s,&mut remaining,1);}
-   "realize"=>{if p.render_index>=p.render_order.len(){p.stage="assemble".into();continue;}if remaining<64{store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","minimumWork":64,"detail":"native grammar realization work budget","actualProofDiscourseWorkRetained":true});return Ok(());}let slot=p.render_order[p.render_index];let node=&p.nodes[&slot];let key=node.atom.key();if !p.surfaces.contains_key(&key){let mut local=grant.clone();local["work"]=json!(remaining);match lexical(s,node,&local,c){Ok(Some(v))=>{resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&v)?.saturating_mul(16)).saturating_add(key.len()as u64*16+256);p.surfaces.insert(key,v);p.actual_grammar_coverage+=1;},Ok(None)=>{resident=resident.saturating_add(key.len()as u64*16+256);p.surfaces.insert(key,Value::Null);p.actual_grammar_gaps+=1;},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)}}
-    p.render_index+=1;spend(s,&mut remaining,64);}
+   "realize"=>{
+    if p.render_index>=p.render_order.len(){p.stage="assemble".into();continue;}
+    if remaining<64{store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","minimumWork":64,"detail":"native grammar realization work budget","actualProofDiscourseWorkRetained":true});return Ok(());}
+    let slot=p.render_order[p.render_index];let node=p.nodes[&slot].clone();let key=node.atom.key();let mut consumed=64;
+    if !p.surfaces.contains_key(&key){let mut local=grant.clone();local["work"]=json!(remaining);
+     let result=if node.atom.predicate=="be"&&matches!(s.language.as_str(),"fr"|"de"){
+      match class_surface::search(s,&node.atom,&mut p.class_surface_pending,&local,c){
+       Ok(class_surface::SearchResult::Realized(v,work))=>{consumed=work.max(1);Ok(Some(v))},
+       Ok(class_surface::SearchResult::Exhausted(work))=>{consumed=work.max(1);Ok(None)},
+       Ok(class_surface::SearchResult::Unsupported)=>lexical(s,&node,&local,c),
+       Ok(class_surface::SearchResult::Pending(work))=>{spend(s,&mut remaining,work);store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","minimumWork":64,"actualNativeMorphologicalSearchRetained":true,"actualProofDiscourseWorkRetained":true});return Ok(());},
+       Ok(class_surface::SearchResult::Blocked(detail,work))=>{spend(s,&mut remaining,work);store(s,&p)?;s.blocker=json!({"kind":if detail.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":detail,"actualNativeMorphologicalSearchRetained":true,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>Err(e)
+      }
+     }else{lexical(s,&node,&local,c)};
+     match result{Ok(Some(v))=>{resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&v)?.saturating_mul(16)).saturating_add(key.len()as u64*16+256);p.surfaces.insert(key,v);p.actual_grammar_coverage+=1;},Ok(None)=>{resident=resident.saturating_add(key.len()as u64*16+256);p.surfaces.insert(key,Value::Null);p.actual_grammar_gaps+=1;},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)}
+    }
+    p.class_surface_pending=Value::Null;p.render_index+=1;spend(s,&mut remaining,consumed);
+   }
+
    "assemble"=>{
     if p.group_index<p.groups.len(){let g=p.groups[p.group_index].clone();if p.answer_index>=g.claims.len(){p.group_index+=1;p.answer_index=0;continue;}let mut local=grant.clone();local["work"]=json!(remaining);let (paragraph,used)=match answer_paragraph(s,&p,&g,p.answer_index,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)};resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&paragraph)?.saturating_mul(16));p.paragraphs.push(paragraph);p.answer_index+=used;spend(s,&mut remaining,64u64.saturating_mul(used as u64));continue;}
     p.group_trace=if p.explanation{p.nodes.iter().filter(|(_,n)|n.actual_rule.is_some()).map(|(&i,_)|i).collect()}else{vec![]};p.step_index=0;p.stage="explain".into();

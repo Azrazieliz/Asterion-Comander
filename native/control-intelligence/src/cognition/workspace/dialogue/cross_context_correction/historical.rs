@@ -19,6 +19,15 @@ fn exact_candidates(rows:&[(&Fact,Value)],original:&Atom)->Vec<Value>{
  rows.iter().filter(|(f,_)|f.atom==original.opposite()).map(|(f,p)|json!({"replacementAtom":original,"historicalWitness":witness(f,p),"originalCurrentAtom":original,"exactNativeOppositePolarity":true,"referenceDependsOnHistoricalSource":false})).collect()
 }
 fn cross_candidates(s:&Interaction,rows:&[(&Fact,Value)],original:&Atom,record:&Value,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ if original.predicate=="be"{
+  if record["foreignMeaning"]["originalForeignClassEvidence"]["completeSourceCoverage"]!=true{return Ok(vec![]);}
+  let mut result=vec![];for (f,p) in rows.iter().filter(|(f,_)|f.atom.predicate=="be"&&f.atom.arguments.first()==original.arguments.first()&&f.atom.negative!=original.negative){
+   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed historical class concept identity".into());}
+   let Some(mapping)=super::class_concept_mapping(original,&f.atom,grant,cancel)?else{continue;};if mapping["actualCompleteExactSourceConceptIdentity"]!=true{continue;}
+   result.push(json!({"replacementAtom":f.atom.opposite(),"historicalWitness":witness(f,p),"originalCurrentAtom":original,"actualSourceClassConceptMapping":mapping,"exactNativeOppositePolarity":false,"uniqueRetainedReferentTuple":true,"referenceDependsOnHistoricalSource":true,"actualOriginalSourceConceptIdentityRevalidated":true,"historicalSourceNotCurrentWorldTruth":true}));
+  }return Ok(result);
+ }
+
  let Some((language,lemma))=original.predicate.split_once(':').filter(|(l,w)|matches!(*l,"fr"|"de")&&!w.contains(':'))else{return Ok(vec![]);};let [a,b]=original.arguments.as_slice()else{return Ok(vec![]);};let(Some(a),Some(b))=(a.as_str(),b.as_str())else{return Ok(vec![]);};
  if record["foreignMeaning"]["foreignRoleShape"]["completeSourceCoverage"]!=true{return Ok(vec![]);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?||rows.len()>128{return Ok(vec![]);}

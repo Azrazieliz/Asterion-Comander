@@ -39,13 +39,22 @@ fn projected(graph:&Value,range:[usize;2],root:u64)->Option<Value>{let nodes=gra
  }
  Some(json!({"tokens":selected,"root":root,"frames":[]}))
 }
-fn replay_clause(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,full:&str,graph:&Value,range:[usize;2],root:u64,expected:&Clause)->Option<Value>{
- let text=full.get(range[0]..range[1])?;let projected=projected(graph,range,root)?;
- let rows=foreign_roles::derive_force(s,text,&pack.model.language,pack,&projected,0,false);
- if rows.is_empty()||rows.iter().any(|r|r["meaning"]["atoms"]!=json!([expected.atom])){return None;}
- Some(json!({"exactGeneratedClauseSpan":range,"actualReplayedTargetAtom":expected.atom,"actualCombinedGraphClauseRoot":root,"actualClauseReplayEvidence":rows[0]["sourceEvidence"],"actualIndependentStandaloneReplay":expected.receipt}))
+fn clause_readings(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,text:&str,graph:&Value,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut rows=foreign_roles::derive_force(s,text,&pack.model.language,pack,graph,0,false);
+ if graph["tokens"].as_array().is_some_and(|tokens|tokens.iter().any(|r|r["head"]==0&&matches!(r["partOfSpeech"].as_str(),Some("NOUN"|"ADJ")))){
+  let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);
+  rows.extend(interlingual_class::derive_text(s,text,&pack.model.language,pack,graph,&mut bank,c)?);
+ }
+ Ok(rows)
 }
-fn verify(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,q:&Candidate,graph:&Value,main:&Clause,sub:&Clause,relation:Relation)->Option<Value>{
+fn replay_clause(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,full:&str,graph:&Value,range:[usize;2],root:u64,expected:&Clause,memory:u64,c:&AtomicBool)->Option<Value>{
+ let text=full.get(range[0]..range[1])?;let projected=projected(graph,range,root)?;
+ let rows=clause_readings(s,pack,text,&projected,memory,c).ok()?;
+ if rows.is_empty()||rows.iter().any(|r|r["meaning"]["atoms"]!=json!([expected.atom])){return None;}
+ let evidence=rows[0].get("sourceEvidence").unwrap_or(&rows[0]["meaning"]["originalForeignClassEvidence"]);
+ Some(json!({"exactGeneratedClauseSpan":range,"actualReplayedTargetAtom":expected.atom,"actualCombinedGraphClauseRoot":root,"actualClauseReplayEvidence":evidence,"actualIndependentStandaloneReplay":expected.receipt}))
+}
+fn verify(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,q:&Candidate,graph:&Value,main:&Clause,sub:&Clause,relation:Relation,memory:u64,c:&AtomicBool)->Option<Value>{
  let nodes=graph["tokens"].as_array()?;let marker=nodes.iter().filter(|n|span(n)==Some(q.marker)).collect::<Vec<_>>();let [marker]=marker.as_slice()else{return None;};if !relation.marker(&pack.model.language,marker){return None;}
  let m=root_for(nodes,q.main)?;let n=root_for(nodes,q.sub)?;if m==n||marker["head"].as_u64()!=Some(n){return None;}
  let main_root=nodes.iter().find(|r|id(r)==Some(m))?;let sub_root=nodes.iter().find(|r|id(r)==Some(n))?;
@@ -54,7 +63,7 @@ fn verify(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pa
  // the single checked operator. A punctuation token alone carries no new
  // semantic role, and any extra operator child disqualifies this reading.
  if nodes.iter().any(|v|v["partOfSpeech"]!="PUNCT"&&!inside(v,q.main)&&!inside(v,q.sub)&&span(v)!=Some(q.marker))||nodes.iter().any(|v|v["head"].as_u64()==id(marker)&&v["partOfSpeech"]!="PUNCT"){return None;}
- let a=replay_clause(s,pack,&q.text,graph,q.main,m,main)?;let b=replay_clause(s,pack,&q.text,graph,q.sub,n,sub)?;
+ let a=replay_clause(s,pack,&q.text,graph,q.main,m,main,memory,c)?;let b=replay_clause(s,pack,&q.text,graph,q.sub,n,sub,memory,c)?;
  Some(json!({"actualCombinedStructuralReplay":graph,"actualMainClause":a,"actualSubordinateClause":b,"actualSourceOperator":marker,"actualSemanticOperator":relation.label(),"exactCompleteClauseCoverage":true,"originalPolarityAndParticipantBindingsPreserved":true}))
 }
 /// Realize a relation only after the caller supplies the actual independently
@@ -64,11 +73,11 @@ pub(super) fn compose(s:&Interaction,left:&Value,right:&Value,relation:Relation,
  if !matches!(s.language.as_str(),"fr"|"de")||!witness.is_object()||grant["work"].as_u64().unwrap_or(0)<128{return Ok(None);}
  let(Some(main),Some(sub))=(Clause::from_replay(left),Clause::from_replay(right))else{return Ok(None);};if main.atom==sub.atom||relation==Relation::All&&main.atom.opposite()==sub.atom{return Ok(None);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let pack=match control_language_structure::multilingual_pack::get(&s.language,memory){Ok(Some(v))=>v,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
- let inventory=control_language_structure::discourse_function_inventory::forms(&pack.model,c)?;let markers=inventory.iter().filter(|v|{let mut n=(**v).clone();n["relation"]=json!(if relation.coordination(){"cc"}else{"mark"});relation.marker(&s.language,&n)}).take(4).collect::<Vec<_>>();
- let mut attempts=0u64;let maximum=(grant["work"].as_u64().unwrap_or(0)/128).min(8);for marker in markers{let Some(form)=marker["surface"].as_str()else{continue;};for subordinate in sub.variants(!relation.coordination()){
+ let inventory=control_language_structure::discourse_function_inventory::forms(&pack.model,c)?;let markers=inventory.iter().filter(|v|{let mut n=(**v).clone();n["relation"]=json!(if relation.coordination(){"cc"}else{"mark"});relation.marker(&s.language,&n)}).collect::<Vec<_>>();
+ let mut attempts=0u64;let maximum=grant["work"].as_u64().unwrap_or(0)/128;for marker in markers{let Some(form)=marker["surface"].as_str()else{continue;};for subordinate in sub.variants(!relation.coordination()){
   for front in [false,true]{if relation.coordination()&&front{continue;}if attempts>=maximum{return Ok(None);}if c.load(Ordering::Acquire){return Err("E_CANCELLED: native multilingual discourse composition".into());}attempts+=1;
    let q=proposal(&s.language,&main.surface,&subordinate,form,front,relation.coordination());let graph=match control_language_structure::analyze(&pack.model,&q.text,memory/2,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
-   let Some(proof)=verify(s,pack,&q,&graph,&main,&sub,relation)else{continue;};
+   let Some(proof)=verify(s,pack,&q,&graph,&main,&sub,relation,memory/2,c)else{continue;};
    let decisive=graph["tokens"].as_array().is_some_and(|tokens|tokens.iter().filter(|n|matches!(n["relation"].as_str(),Some("root"|"nsubj"|"obj"|"obl"|"obl:arg"|"advcl"|"conj"|"mark"|"cc"))).all(|n|n["decisionMargin"].as_i64().unwrap_or(0)>256));
    let mut alternative_receipts=Vec::new();if !decisive{
     // Use at most one bounded competing structural lattice for an otherwise
@@ -76,8 +85,8 @@ pub(super) fn compose(s:&Interaction,left:&Value,right:&Value,relation:Relation,
     // with different argument/polarity/scope rejects the composition.
     let lattice=match control_language_structure::joint_structure::analyze_hypotheses(&pack.model,&q.text,4,4,memory/4,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
     for row in lattice["hypotheses"].as_array().into_iter().flatten(){let other=&row["graph"];let Some(tokens)=other["tokens"].as_array()else{continue;};let(Some(m),Some(n))=(root_for(tokens,q.main),root_for(tokens,q.sub))else{continue;};let(Some(a),Some(b))=(projected(other,q.main,m),projected(other,q.sub,n))else{continue;};
-     let x=foreign_roles::derive_force(s,q.text.get(q.main[0]..q.main[1]).unwrap_or(""),&s.language,pack,&a,0,false);let y=foreign_roles::derive_force(s,q.text.get(q.sub[0]..q.sub[1]).unwrap_or(""),&s.language,pack,&b,0,false);if x.is_empty()||y.is_empty(){continue;}
-     let Some(alternative)=verify(s,pack,&q,other,&main,&sub,relation)else{return Ok(None);};alternative_receipts.push(alternative);
+     let x=clause_readings(s,pack,q.text.get(q.main[0]..q.main[1]).unwrap_or(""),&a,memory/2,c)?;let y=clause_readings(s,pack,q.text.get(q.sub[0]..q.sub[1]).unwrap_or(""),&b,memory/2,c)?;if x.is_empty()||y.is_empty(){continue;}
+     let Some(alternative)=verify(s,pack,&q,other,&main,&sub,relation,memory/2,c)else{return Ok(None);};alternative_receipts.push(alternative);
     }
    }
    return Ok(Some(json!({"schema":"asterion.control.native-multilingual-composed-discourse/1","text":q.text,"actualOriginalRelationProof":witness,"actualSourceAcquiredConnective":marker,"actualNativeScopeReplay":proof,"actualDecisiveStructuralMargins":decisive,"independentBoundedCompleteAlternativeReplays":alternative_receipts,"actualLanguageModelRevision":pack.model.revision,"actualSurfaceCandidatesAttempted":attempts,"allOriginalSemanticClausesPreserved":true,"logicalRelationNotPhysicalCausalIdentification":true,"externalModel":false})));

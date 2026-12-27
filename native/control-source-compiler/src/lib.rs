@@ -26,3 +26,8 @@ pub mod competition;
 pub mod missing_callable;
 
 pub mod native_lowering;
+
+pub mod value_projection;
+pub mod go_semantics;
+pub mod typescript_authored_evidence;
+pub mod plain_python_lowering;

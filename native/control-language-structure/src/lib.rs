@@ -13,6 +13,7 @@ pub mod operation_grounding;
 pub mod embedded;
 pub mod multilingual_pack;
 pub mod multilingual_surface;
+pub mod source_morphosyntax;
 pub mod discourse_function_inventory;
 pub mod source_segmentation;
 pub mod parallel_role_acquisition;

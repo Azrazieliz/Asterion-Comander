@@ -21,7 +21,7 @@ fn targets(s:&Interaction,atom:&Atom)->Vec<Value>{
  if atom.negative||rows.iter().any(|f|f.atom.arguments==atom.arguments){
   rows.retain(|f|f.atom.arguments==atom.arguments&&f.atom.negative!=atom.negative);
  }else{rows.retain(|f|!f.atom.negative);}
- rows.into_iter().map(|f|json!({"priorFactId":f.id,"priorAtom":f.atom,"priorSources":f.sources,"replacementAtom":atom})).collect()
+ rows.into_iter().map(|f|{let alternative=atom.predicate=="be"&&f.atom.arguments!=atom.arguments;let mut row=json!({"priorFactId":f.id,"priorAtom":f.atom,"priorSources":f.sources,"replacementAtom":atom});if alternative{row["sourceLexicalMapping"]=json!({"actualDistinctClassOrPropertyNotExclusive":true,"requiresOwnerConfirmation":true,"originalForeignAtom":atom});}row}).collect()
 }
 fn mapping_roots(v:&Value)->BTreeSet<String>{
  let mut out=BTreeSet::new();for row in v.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned));}}
@@ -31,6 +31,7 @@ fn label(v:&Value)->String{if let Some(text)=v["actualNativeCorrectionChoiceLabe
 fn still_valid(s:&Interaction,row:&Value)->bool{
  if let Some(batch)=row["batchTargets"].as_array(){let ids=batch.iter().filter_map(|r|r["priorFactId"].as_str()).collect::<BTreeSet<_>>();return !batch.is_empty()&&ids.len()==batch.len()&&batch.iter().all(|r|still_valid(s,r));}
  let Ok(atom)=decode::<Atom>(&row["replacementAtom"],"cross-context repair replacement")else{return false;};
+ if row["actualSourceClassConceptMapping"]==true{let revision=&row["sourceLexicalMapping"]["actualOriginalConceptIdentityEvidence"]["interlingualSourcePackRevision"];if control_language_structure::interlingual_bank::status().ok().is_none_or(|v|v["revision"]!=*revision){return false;}}
  targets(s,&atom).iter().any(|r|r["priorFactId"]==row["priorFactId"]&&r["priorAtom"]==row["priorAtom"]&&r["priorSources"]==row["priorSources"])
 }
 fn choose(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<bool,String>{
@@ -72,10 +73,10 @@ fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Va
  for language in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de"|"ja")){
   let senses=bank.english_senses(language,&prefix.to_lowercase(),None,cancel)?;
   let witnesses=senses.into_iter().filter(marker).collect::<Vec<_>>();if witnesses.is_empty(){continue;}
-  let reading=if language=="ja"{japanese_roles::read(s,clause,grant,cancel)?}else{foreign_roles::repair_reading(s,clause,language,grant,cancel)?};
+  let reading=if language=="ja"{japanese_roles::read(s,clause,grant,cancel)?}else{let ordinary=foreign_roles::repair_reading(s,clause,language,grant,cancel)?;if ordinary.is_some(){ordinary}else{interlingual_class::repair_reading(s,clause,language,grant,cancel)?}};
   let Some(row)=reading else{continue;};if row["meaning"]["act"]!="assert"||row["sourceEvidence"]["completeSourceCoverage"]!=true{continue;}
   let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or_default();
-  let Some(language_evidence)=automatic_language::lexical_witness(&selection,language,lemma,"VERB",grant,cancel)?else{continue;};
+  let Some(language_evidence)=automatic_language::lexical_witness(&selection,language,lemma,row["sourceEvidence"]["sourceLexicalPart"].as_str().unwrap_or("VERB"),grant,cancel)?else{continue;};
   let start=s.text.find(raw).unwrap_or(0)+raw[delimiter+delimiter_len..].find(clause).unwrap_or(0)+delimiter+delimiter_len;
   candidates.push(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"language":language,"foreignMeaning":row["meaning"],"markerEvidence":{"originalMarkerText":prefix,"originalSourceLexicalSenses":witnesses,"delimitedRepairMarker":true,"languageEvidence":language_evidence,"sourceSenseIsNotRoleEquivalence":true},"clauseSpan":[start,start+clause.len()]}));
  }
@@ -157,7 +158,33 @@ fn lexical_proposals(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBo
  }
  Ok(candidates.into_values().take(12).collect())
 }
+/// Class/property correction is a concept-identity question, not ordinary
+/// object replacement. Shared original ILI identity must be complete before
+/// an automatic cross-language opposing statement can revise a prior fact.
+pub(super) fn class_concept_mapping(original:&Atom,prior:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if original.predicate!="be"||prior.predicate!="be"||original.arguments.len()!=2||prior.arguments.len()!=2||original.arguments[0]!=prior.arguments[0]||original.negative==prior.negative{return Ok(None);}
+ let (Some(a),Some(b))=(original.arguments[1].as_str(),prior.arguments[1].as_str())else{return Ok(None);};let property=a.contains(":property:")&&b.contains(":property:");if a.contains(":property:")!=b.contains(":property:"){return Ok(None);}
+ let(Some((al,av)),Some((bl,bv)))=(interlingual_class::source_concept(a),interlingual_class::source_concept(b))else{return Ok(None);};if al==bl&&av==bv{return Ok(None);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}
+ let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);
+ let proof=if property{bank.exact_property_identity(&al,&av,&bl,&bv,c)?}else{bank.noun_entailment(&al,&av,&bl,&bv,1,1,c)?};
+ let(source,target)=if property{(&proof["sourceOriginalPropertySenses"],&proof["targetOriginalPropertySenses"])}else{(&proof["sourceMappedNounSenses"],&proof["targetMappedNounSenses"])};
+ let ids=|v:&Value|v.as_array().into_iter().flatten().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let a_ids=ids(source);let b_ids=ids(target);let common=a_ids.intersection(&b_ids).cloned().collect::<BTreeSet<_>>();if common.is_empty(){return Ok(None);}
+ let exact=if property{proof["exactSameOriginalPropertyIdentity"]==true}else{proof["exactSharedConceptIdentityFastPath"]==true&&proof["allOriginalSourceSensesCovered"]==true&&proof["targetOriginalSenseMappingComplete"]==true};
+ Ok(Some(json!({"actualOriginalForeignAtom":original,"actualOriginalPriorAtom":prior,"actualOriginalCommonConceptIdentities":common,"actualCompleteExactSourceConceptIdentity":exact,"actualOriginalConceptIdentityEvidence":proof,"actualNoClassAncestryAsIdentity":true,"requiresOwnerConfirmation":!exact,"worldFactsAsserted":false})))
+}
+fn class_targets(s:&Interaction,original:&Atom,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let direct=targets(s,original);let mut exact=direct.iter().filter(|r|decode::<Atom>(&r["priorAtom"],"source class correction prior").ok().is_some_and(|p|p.opposite()==*original)).cloned().collect::<Vec<_>>();let mut conditional=vec![];
+ for fact in s.knowledge.bases.iter().filter(|f|owner_target(f,s)&&f.atom.predicate=="be"&&f.atom.arguments.first()==original.arguments.first()&&f.atom.negative!=original.negative&&f.atom.arguments!=original.arguments){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: source class correction concepts".into());}let Some(mapping)=class_concept_mapping(original,&fact.atom,grant,c)?else{continue;};let qualified=mapping["actualCompleteExactSourceConceptIdentity"]==true;
+  let row=json!({"priorFactId":fact.id,"priorAtom":fact.atom,"priorSources":fact.sources,"replacementAtom":fact.atom.opposite(),"sourceLexicalMapping":mapping,"actualSourceClassConceptMapping":true,"sourceDisjointValidated":qualified});
+  if qualified{exact.push(row);}else{conditional.push(row);}
+ }
+ if !exact.is_empty(){return Ok(exact);}if !conditional.is_empty(){return Ok(conditional);}Ok(direct)
+}
 fn candidate_targets(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ if original.predicate=="be"{return class_targets(s,original,grant,cancel);}
  let direct=targets(s,original);if direct.len()==1{return Ok(direct);}
  let mut rows=direct;
  for candidate in role_equivalence_learning::correction_candidates(s,original,cancel){let Ok(atom)=decode::<Atom>(&candidate["atom"],"validated correction mapping")else{continue;};for mut row in targets(s,&atom){row["mappingPath"]=candidate["mappingPath"].clone();row["sourceDisjointValidated"]=json!(true);rows.push(row);}}
@@ -285,6 +312,14 @@ pub(super) fn factorized_marker(s:&Interaction,language:&str,grant:&Value,c:&Ato
 /// world fact. Source-disjoint role paths qualify a reading; an original
 /// bilingual lexical/role overlap alone remains an explicit owner choice.
 pub(super) fn factorized_local_projections(s:&Interaction,original:&Atom,prior:&Atom,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+ if original.predicate=="be"&&prior.predicate=="be"{
+  if original.arguments.first()!=prior.arguments.first()||original==prior{return Ok(vec![]);}
+  if prior.opposite()==*original{return Ok(vec![json!({"replacementAtom":original,"actualExactSameOriginalConcept":true,"sourceDisjointValidated":true})]);}
+  if let Some(mapping)=class_concept_mapping(original,prior,grant,c)?{let qualified=mapping["actualCompleteExactSourceConceptIdentity"]==true;return Ok(vec![json!({"replacementAtom":prior.opposite(),"sourceLexicalMapping":mapping,"actualSourceClassConceptMapping":true,"sourceDisjointValidated":qualified})]);}
+  if !original.negative&&!prior.negative&&original.arguments!=prior.arguments{return Ok(vec![json!({"replacementAtom":original,"sourceLexicalMapping":{"actualDistinctClassOrPropertyNotExclusive":true,"requiresOwnerConfirmation":true,"originalForeignAtom":original},"sourceDisjointValidated":false})]);}
+  return Ok(vec![]);
+ }
+
  let compatible=|a:&Atom|a.predicate==prior.predicate&&a.arguments.len()==prior.arguments.len()&&a.arguments.first()==prior.arguments.first()&&*a!=*prior&&if a.negative||a.arguments==prior.arguments{a.arguments==prior.arguments&&a.negative!=prior.negative}else{!prior.negative};
  let mut candidates=BTreeMap::<String,Value>::new();if compatible(original){candidates.insert(original.key(),json!({"replacementAtom":original,"actualExactSameOriginalPredicate":true,"sourceDisjointValidated":true}));}
  for row in role_equivalence_learning::correction_candidates(s,original,c){let Ok(a)=decode::<Atom>(&row["atom"],"source-local qualified role projection")else{continue;};if compatible(&a){candidates.entry(a.key()).or_insert_with(||json!({"replacementAtom":a,"mappingPath":row["mappingPath"],"sourceDisjointValidated":true}));}}

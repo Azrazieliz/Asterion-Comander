@@ -34,6 +34,7 @@ pub(super) fn realize_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&Atomic
 /// role equivalence supplies the target atom, including polarity and slots.
 pub(super) fn realize_multilingual(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let language=s.language.as_str();if !matches!(language,"fr"|"de"|"ja")||a.validate(true).is_err(){return Ok(None);}
+ if a.predicate=="be"{if let Some(realized)=class_surface::realize(s,a,grant,cancel)?{return Ok(Some(realized));}if let Some((target,mapping))=class_surface::qualified_local_projection(s,a){if let Some(mut realized)=class_surface::realize(s,&target,grant,cancel)?{realized["meaning"]=json!({"act":"assert","atoms":[a]});realized["actualOriginalCanonicalReplyAtom"]=json!(a);realized["actualQualifiedCurrentClassCorrectionSurface"]=mapping;return Ok(Some(realized));}}}
  let mut mapped=vec![];let prefix=format!("{language}:");
  if a.predicate.starts_with(&prefix){mapped.push((a.clone(),Value::Null));}
  else{

@@ -1447,6 +1447,7 @@ pub(super) fn interlingual_source_query(s:&mut Interaction,grant:&Value,cancel:&
 pub(super) fn interlingual_lexical_translation(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_dialogue::translation(s,grant,cancel)}
 
 mod interlingual_class;
+mod class_surface;
 pub(super) fn interlingual_class_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if modal_context::predicative_foreign_first(s,grant,cancel)?{return Ok(true);}interlingual_class::begin(s,grant,cancel)}
 pub(super) fn interlingual_taxonomy_prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::prepare(s,grant,cancel)}
 pub(super) fn interlingual_class_reply(s:&Interaction)->Option<String>{interlingual_class::reply(s)}
@@ -1487,7 +1488,8 @@ pub(super) fn foreign_factorized_first(s:&mut Interaction,grant:&Value,c:&Atomic
 pub(super) fn joint_answer_surface(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if s.language=="en"{match surface_graph::realize_atom(s,a,grant,c){Ok(Some(v))=>Ok(Some(v)),Ok(None)=>Ok(sentence(s,&json!(a)).map(|text|json!({"text":text,"actualSourceProposition":a}))),Err(e)=>Err(e)}}else{surface_graph::realize_multilingual(s,a,grant,c)}}
 
 pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{proof_discourse_program::advance(s,grant,c)}
-pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);}
+pub(super) fn advance_source_morphological_realization(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{class_surface::advance(s,grant,c)}
+pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);class_surface::clear(s);}
 pub(super) fn resolve_original_pronoun_scoped(s:&Interaction,node:&Value,slot:usize,anchors:&Value)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence_scoped(s,node,slot,anchors)}
 pub(super) fn mixed_source_language_candidates(s:&Interaction,grant:&Value)->Result<(Vec<String>,bool,Value),String>{let selected=automatic_language::candidates(s,grant)?;let mut langs=selected.languages;if langs.is_empty()&&matches!(s.language.as_str(),"en"|"auto"){langs.push("en".into());}Ok((langs,selected.explicit,selected.evidence))}
 
