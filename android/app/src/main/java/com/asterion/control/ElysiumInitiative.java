@@ -283,6 +283,26 @@ final class ElysiumInitiative {
             edges+=node.getJSONArray("prerequisites").length();if(graph.length()>=2048||edges>32768)return new JSONArray();graph.put(node);
         }return graph;
     }
+    /** Revalidate the actual marginal-readiness witness against the current
+     * authorized graph before its explanation can be presented or reused. */
+    private static boolean currentReadinessProof(JSONObject snapshot,String origin,JSONObject proof)throws Exception{
+        if(proof==null||!origin.equals(proof.optString("assumedOnlySelectedTaskBecomesComplete"))||!Boolean.FALSE.equals(proof.opt("actualTaskSuccessOrActionAuthorized")))return false;
+        JSONArray graph=workGraph(snapshot.getJSONArray("tasks"));HashMap<String,JSONObject> byId=new HashMap<>();
+        for(int i=0;i<graph.length();i++){JSONObject n=graph.getJSONObject(i);byId.put(n.getString("id"),n);}
+        if(!byId.containsKey(origin))return false;
+        JSONArray potential=proof.optJSONArray("conditionallyPotentialDownstreamTaskIds"), immediate=proof.optJSONArray("immediatelyEligibleDependentTaskIds"), unresolved=proof.optJSONArray("otherUnresolvedExactPrerequisites");
+        if(potential==null||immediate==null||unresolved==null)return false;
+        Set<String> potentialIds=new java.util.HashSet<>();Set<String> qualifiedImmediate=new java.util.HashSet<>();
+        for(int i=0;i<potential.length();i++){JSONObject exact=potential.getJSONObject(i),n=byId.get(exact.optString("taskId"));if(n==null||!potentialIds.add(n.getString("id"))||!n.getString("digest").equals(exact.optString("taskDigest"))||!n.getString("objective").equals(exact.optString("originalObjective"))||"completed".equals(n.optString("status")))return false;}
+        for(int i=0;i<immediate.length();i++){String id=immediate.getString(i);JSONObject n=byId.get(id);if(n==null||!potentialIds.contains(id)||!qualifiedImmediate.add(id))return false;JSONArray deps=n.getJSONArray("prerequisites");boolean linked=false;
+            for(int j=0;j<deps.length();j++){String dep=deps.getString(j);if(origin.equals(dep)){linked=true;continue;}JSONObject prerequisite=byId.get(dep);if(prerequisite==null||!"completed".equals(prerequisite.optString("status")))return false;}
+            if(!linked)return false;
+        }
+        for(int i=0;i<unresolved.length();i++){JSONObject exact=unresolved.getJSONObject(i);JSONObject n=byId.get(exact.getString("actualPrerequisiteTaskId"));
+            if(n==null){if(!"not-present-in-reviewed-work-graph".equals(exact.optString("actualPrerequisiteStatus")))return false;}
+            else if("completed".equals(n.optString("status"))||!n.getString("status").equals(exact.optString("actualPrerequisiteStatus"))||!n.getString("digest").equals(exact.optString("actualPrerequisiteTaskDigest")))return false;
+        }return true;
+    }
     private static boolean currentDependencyPath(JSONObject snapshot,String origin,JSONObject link)throws Exception{
         JSONArray path=link.optJSONArray("exactDependencyPath");if(path==null||path.length()<2||path.length()>2048||!origin.equals(path.getJSONObject(0).optString("taskId"))||!Boolean.FALSE.equals(link.opt("objectiveFulfillmentEstablished")))return false;
         JSONArray rows=workGraph(snapshot.getJSONArray("tasks"));HashMap<String,JSONObject> byId=new HashMap<>();for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);byId.put(r.getString("id"),r);}
@@ -292,7 +312,7 @@ final class ElysiumInitiative {
             if(prior!=null){JSONArray deps=node.getJSONArray("prerequisites");boolean found=false;for(int j=0;j<deps.length();j++)if(prior.getString("id").equals(deps.getString(j)))found=true;if(!found)return false;}
             prior=node;
         }
-        return prior!=null&&!"completed".equals(prior.optString("status"))&&prior.getString("objective").equals(link.optString("objective"))&&prior.getString("project").equals(link.optString("project"))&&prior.getString("status").equals(link.optString("status"))&&prior.getLong("priority")==link.optLong("priority",Long.MIN_VALUE);
+        return (link.optJSONObject("actualSourceDependencyReadinessReasoning")==null||currentReadinessProof(snapshot,origin,link.optJSONObject("actualSourceDependencyReadinessReasoning")))&&prior!=null&&!"completed".equals(prior.optString("status"))&&prior.getString("objective").equals(link.optString("objective"))&&prior.getString("project").equals(link.optString("project"))&&prior.getString("status").equals(link.optString("status"))&&prior.getLong("priority")==link.optLong("priority",Long.MIN_VALUE);
     }
     /** All actual current candidate descriptors and all surviving explicit
      * owner review observations enter one shared native deliberation. No
@@ -333,7 +353,14 @@ final class ElysiumInitiative {
             JSONObject link=selected.optJSONObject("highestPriorityLinkedObjective");
             if(link!=null&&currentDependencyPath(snapshot,proposal.id,link)){
                 String objective=link.getString("objective");if(objective.length()>180)objective=objective.substring(0,177)+"…";
-                proposal=new Proposal(proposal.index,proposal.id,proposal.created,proposal.digest,proposal.title,proposal.detail+" This result is linked by actual Work dependencies to your ongoing objective: "+objective,new JSONObject(link.toString()));
+                String detail=proposal.detail+" This result is linked by actual Work dependencies to your ongoing objective: "+objective;
+                JSONObject linked=new JSONObject(link.toString()),readiness=selected.optJSONObject("actualSourceDependencyReadinessReasoning");
+                if(readiness!=null&&currentReadinessProof(snapshot,proposal.id,readiness)){int immediate=readiness.getJSONArray("immediatelyEligibleDependentTaskIds").length(),unresolved=readiness.getJSONArray("otherUnresolvedExactPrerequisites").length();
+                    if(immediate>0)detail+=" Resolving this could make "+immediate+" directly dependent "+(immediate==1?"task":"tasks")+" eligible to proceed.";
+                    if(unresolved>0)detail+=" "+unresolved+" other prerequisite"+(unresolved==1?" remains":"s remain")+" unresolved in the current graph.";
+                    linked.put("actualSourceDependencyReadinessReasoning",readiness);
+                }
+                proposal=new Proposal(proposal.index,proposal.id,proposal.created,proposal.digest,proposal.title,detail,linked);
             }
             return proposal;
         }catch(Exception unavailable){return null;}
