@@ -5,6 +5,7 @@
 //! higher-order functions/relations in competing interpretation contexts.
 //! Partial exact inference retains a revalidated, resource-bounded cursor.
 use super::*;
+#[path="source_scene_explanation_search.rs"] mod source_scene_explanation_search;
 #[path="source_native_role_concepts.rs"] mod source_native_role_concepts;
 use crate::cognition::semantic::{ReasonState,Rule,Fact,Epistemic,Interval as ValidInterval,Atom};
 const KEY:&str="nativeUnifiedSourceSceneReasoningCursor";
@@ -142,18 +143,18 @@ fn selected_consequences(state:&ReasonState,seeds:&BTreeMap<String,(Fact,Value)>
  }
  out.sort_by_key(|r|std::cmp::Reverse(r.0));out.into_iter().map(|x|x.1).collect()
 }
-pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,objective:&str,prepared:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if work<512||memory<1<<20{return Ok(Value::Null);}
  let original_rules=source_rules(s,scene,objective,grant,c)?;let mut all_rules=s.knowledge.rules.clone();let existing=all_rules.iter().map(|r|r.id.clone()).collect::<BTreeSet<_>>();all_rules.extend(original_rules.iter().filter(|r|!existing.contains(&r.rule.id)).map(|r|r.rule.clone()));
  let mut vocabulary=all_rules.iter().flat_map(|r|r.premises.iter().chain(std::iter::once(&r.conclusion))).map(|a|a.predicate.clone()).collect::<BTreeSet<_>>();vocabulary.extend(["source_scene_hierarchical_edge","source_scene_connection_edge","source_scene_event_participant"].into_iter().map(str::to_owned));
  let classes=all_rules.iter().flat_map(|r|r.premises.iter().chain(std::iter::once(&r.conclusion))).filter(|a|matches!(a.predicate.as_str(),"instance_of"|"type")).filter_map(|a|a.arguments.get(1).and_then(Value::as_str).map(str::to_owned)).collect::<BTreeSet<_>>();
  let concept_grounding=source_native_role_concepts::acquire(scene,s,joint,&classes,&s.discourse[KEY]["actualNativeRoleConceptAcquisitionCursor"],grant,c)?;
- let mut worlds=Vec::new();let mut cursors=Vec::new();let mut pending=Vec::new();let mut remaining=work/3;let mut resident=0u64;let scopes=scene.occurrences.values().map(|o|o.scope.clone()).collect::<BTreeSet<_>>();
+ let mut worlds=Vec::new();let mut cursors=Vec::new();let mut abductive_cursors=Vec::new();let mut abductive_remaining=work/6;let mut pending=Vec::new();let mut remaining=work/3;let mut resident=0u64;let scopes=scene.occurrences.values().map(|o|o.scope.clone()).collect::<BTreeSet<_>>();let world_count=scene_worlds(joint).len().saturating_mul(scopes.len()).max(1)as u64;let abductive_slice=(work/6/world_count).max(1);
  for world in scene_worlds(joint){stop(c)?;let world_id=world["conditionalSceneInterpretationId"].as_str().unwrap_or("measured-source-only");
   for scope in &scopes{stop(c)?;let seeds=source_atoms(scene,&world,scope,&vocabulary,&classes,&concept_grounding);if seeds.is_empty(){continue;}
    let id=fingerprint(&(world_id,scope,scene.occurrences.values().filter(|o|&o.scope==scope).map(|o|o.id.clone()).collect::<Vec<_>>()));
    if remaining<64{pending.push(json!({"actualSceneInterpretationId":world_id,"actualSourceScope":scope,"actualPendingSourceWorldIdentity":id,"actualConditionedPremiseCount":seeds.len()}));continue;}
-   let mut scoped_rules=all_rules.clone();scoped_rules.extend(algebra(scene,scope));let(rules,bases)=relevant_rules(&seeds,&scoped_rules,&s.knowledge.bases,s.time,c)?;if rules.is_empty(){continue;}
+   let mut scoped_rules=all_rules.clone();scoped_rules.extend(algebra(scene,scope));let(rules,bases)=relevant_rules(&seeds,&scoped_rules,&s.knowledge.bases,s.time,c)?;if rules.is_empty()&&all_rules.is_empty(){continue;}
    let mut facts=seeds.values().map(|p|p.0.clone()).collect::<Vec<_>>();facts.extend(bases);
    let exact=fingerprint(&(world_id,scope,&facts,&rules,&s.knowledge.revision,s.time));
    let mut state=if let Some(v)=live_cursor(s,&exact,&facts,&rules){v}else{ReasonState::new(facts,rules)?};let before=state.work;
@@ -164,12 +165,13 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,objective:&str,gr
    // Output is a bounded current proof surface; exact unfinished inference
    // remains in the reusable cursor rather than being treated as false.
    while crate::cognition::engineering::resident_bytes(&json!(consequences))?.saturating_mul(2)>memory/12&&!consequences.is_empty(){consequences.pop();}
-   worlds.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":scope,"actualSourceWorldInputDigest":exact,"actualOriginalSourceConditionedPremiseCount":seeds.len(),"actualNativeRuleCount":state.rules.len(),"actualNativeStepsThisGrant":state.work.saturating_sub(before),"exactConditionalClosureComplete":state.complete(),"actualConditionalHigherOrderConclusions":consequences,"closureIncompleteNotFalse":true}));
+   let prior_abduction=s.discourse[KEY]["actualSourceSceneExplanationContinuations"].as_array().into_iter().flatten().find(|r|r["actualSourceWorldInputDigest"]==exact).map(|r|&r["checkpoint"]).unwrap_or(&Value::Null);let mut local_abduction=abductive_remaining.min(abductive_slice);let before_abduction=local_abduction;let(abduction,abduction_cursor)=source_scene_explanation_search::analyze(scene,s,world_id,&seeds,&all_rules,&state,prepared,objective,prior_abduction,&mut local_abduction,memory,c)?;abductive_remaining=abductive_remaining.saturating_sub(before_abduction.saturating_sub(local_abduction));if abduction_cursor.is_object(){abductive_cursors.push(json!({"actualSourceWorldInputDigest":exact,"checkpoint":abduction_cursor}));}
+   worlds.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":scope,"actualSourceWorldInputDigest":exact,"actualOriginalSourceConditionedPremiseCount":seeds.len(),"actualNativeRuleCount":state.rules.len(),"actualNativeStepsThisGrant":state.work.saturating_sub(before),"exactConditionalClosureComplete":state.complete(),"actualConditionalHigherOrderConclusions":consequences,"actualNativeSourceConditionalExplanationSearch":abduction,"closureIncompleteNotFalse":true}));
    let checkpoint=serde_json::to_value(&state).map_err(|e|e.to_string())?;let need=crate::cognition::engineering::resident_bytes(&checkpoint)?.saturating_mul(2);if resident.saturating_add(need)<=memory/8{resident=resident.saturating_add(need);cursors.push(json!({"actualSourceWorldInputDigest":exact,"checkpointDigest":fingerprint(&checkpoint),"checkpoint":checkpoint}));}else if !state.complete(){pending.push(json!({"actualSceneInterpretationId":world_id,"actualSourceScope":scope,"actualPendingSourceWorldIdentity":id,"actualContinuationAdditionalResourceBytes":need}));}
   }
  }
  if worlds.is_empty()&&pending.is_empty(){return Ok(Value::Null);}
- let cursor=json!({"schema":VERSION,"actualNativeRoleConceptAcquisitionCursor":concept_grounding.cursor,"actualTypedSourceRuleReferences":original_rules.iter().map(|r|&r.proof).collect::<Vec<_>>(),"actualSourceSceneProofContinuations":cursors,"actualPendingSourceWorlds":pending,"sourceFactsNotAdmittedToSharedWorld":true});
+ let cursor=json!({"schema":VERSION,"actualNativeRoleConceptAcquisitionCursor":concept_grounding.cursor,"actualTypedSourceRuleReferences":original_rules.iter().map(|r|&r.proof).collect::<Vec<_>>(),"actualSourceSceneProofContinuations":cursors,"actualSourceSceneExplanationContinuations":abductive_cursors,"actualPendingSourceWorlds":pending,"sourceFactsNotAdmittedToSharedWorld":true});
  Ok(json!({"schema":"asterion.control.native-source-conditioned-higher-order-scene-reasoning/1","actualOriginalObjective":objective,"actualConditionalSourceWorldProofs":worlds,"actualNativeRoleConceptGrounding":concept_grounding.receipt,"actualPendingSourceWorlds":pending,"actualSourceReasoningContinuation":cursor,"physicalWorldFunctionCauseOrIdentityEstablished":false,"newCaptureOrExecutionAuthorized":false}))
 }
 pub(super) fn remember(s:&mut Interaction,state:&Value){let cursor=&state["actualSourceConditionedHigherOrderReasoning"]["actualSourceReasoningContinuation"];if cursor["schema"]!=VERSION{return;}if s.discourse.is_null(){s.discourse=json!({});}s.discourse[KEY]=cursor.clone();}
