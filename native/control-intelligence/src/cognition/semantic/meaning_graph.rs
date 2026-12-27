@@ -173,8 +173,10 @@ pub(crate) struct MeaningGraph{
  pub schema:String,pub sources:BTreeMap<String,SourcePin>,pub terms:BTreeMap<String,TermNode>,pub expressions:BTreeMap<String,ExpressionNode>,
  pub alternatives:Vec<Alternative>,#[serde(default)]pub context_links:Vec<ContextLink>,
  #[serde(skip)]admission_limit:Option<u64>,#[serde(skip)]admitted_bytes:u64,
+ #[serde(skip)]links_by_source:BTreeMap<String,Vec<usize>>,#[serde(skip)]indexed_link_count:usize,
+ #[serde(skip)]alternatives_by_expression:BTreeMap<String,Vec<usize>>,#[serde(skip)]indexed_alternative_count:usize,
 }
-impl Default for MeaningGraph{fn default()->Self{Self{schema:SCHEMA.into(),sources:BTreeMap::new(),terms:BTreeMap::new(),expressions:BTreeMap::new(),alternatives:vec![],context_links:vec![],admission_limit:None,admitted_bytes:0}}}
+impl Default for MeaningGraph{fn default()->Self{Self{schema:SCHEMA.into(),sources:BTreeMap::new(),terms:BTreeMap::new(),expressions:BTreeMap::new(),alternatives:vec![],context_links:vec![],admission_limit:None,admitted_bytes:0,links_by_source:BTreeMap::new(),indexed_link_count:0,alternatives_by_expression:BTreeMap::new(),indexed_alternative_count:0}}}
 impl PartialEq for MeaningGraph{fn eq(&self,other:&Self)->bool{self.schema==other.schema&&self.sources==other.sources&&self.terms==other.terms&&self.expressions==other.expressions&&self.alternatives==other.alternatives&&self.context_links==other.context_links}}
 impl Eq for MeaningGraph{}
 fn extent<T:Serialize>(v:&T)->Result<u64,String>{struct Count(u64);impl std::io::Write for Count{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0=self.0.checked_add(bytes.len()as u64).ok_or_else(||std::io::Error::other("meaning graph extent overflow"))?;Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}let mut count=Count(0);serde_json::to_writer(&mut count,v).map_err(|e|e.to_string())?;Ok(count.0)}
@@ -183,6 +185,31 @@ impl MeaningGraph{
  /// graph node, source or alternative count defines semantic expressivity.
  pub fn set_resource_budget(&mut self,serialized_bytes:u64)->Result<(),String>{self.admitted_bytes=extent(self)?;self.admission_limit=Some(serialized_bytes);Ok(())}
  fn reserve<T:Serialize>(&mut self,row:&T)->Result<(),String>{if let Some(limit)=self.admission_limit{let next=self.admitted_bytes.saturating_add(extent(row)?).saturating_add(96);if next>limit{return Err(format!("E_RESOURCE: native meaning graph requires at least {next} serialized bytes of renewable allocation"));}self.admitted_bytes=next;}Ok(())}
+ // Native graph lookup indexes are derived from exact serialized rows.
+ // They are never evidence, are not serialized, and are rebuilt after
+ // source withdrawal or pruning. Repeated source scopes no longer require
+ // scanning each unrelated relationship or alternative.
+ fn ensure_link_index(&mut self){
+  if self.indexed_link_count==self.context_links.len(){return;}self.links_by_source.clear();
+  for (i,l) in self.context_links.iter().enumerate(){self.links_by_source.entry(l.from.clone()).or_default().push(i);}self.indexed_link_count=self.context_links.len();
+ }
+ fn ensure_alternative_index(&mut self){
+  if self.indexed_alternative_count==self.alternatives.len(){return;}self.alternatives_by_expression.clear();
+  for(i,a)in self.alternatives.iter().enumerate(){self.alternatives_by_expression.entry(a.expression.clone()).or_default().push(i);}self.indexed_alternative_count=self.alternatives.len();
+ }
+ fn insert_link_row(&mut self,row:ContextLink,charge:bool)->Result<bool,String>{
+  self.ensure_link_index();
+  if self.links_by_source.get(&row.from).is_some_and(|indices|indices.iter().any(|i|self.context_links[*i]==row)){return Ok(false);}
+  if charge{self.reserve(&row)?;}self.links_by_source.entry(row.from.clone()).or_default().push(self.context_links.len());self.context_links.push(row);self.indexed_link_count=self.context_links.len();Ok(true)
+ }
+ fn insert_alternative_row(&mut self,row:Alternative,charge:bool)->Result<bool,String>{
+  self.ensure_alternative_index();if self.alternatives_by_expression.get(&row.expression).is_some_and(|indices|indices.iter().any(|i|self.alternatives[*i]==row)){return Ok(false);}
+  if charge{self.reserve(&row)?;}self.alternatives_by_expression.entry(row.expression.clone()).or_default().push(self.alternatives.len());self.alternatives.push(row);self.indexed_alternative_count=self.alternatives.len();Ok(true)
+ }
+ fn linked_from<'a>(&'a self,expression:&'a str)->Box<dyn Iterator<Item=&'a ContextLink>+'a>{
+  if self.indexed_link_count==self.context_links.len(){Box::new(self.links_by_source.get(expression).into_iter().flatten().map(|i|&self.context_links[*i]))}
+  else{Box::new(self.context_links.iter().filter(move|l|l.from==expression))}
+ }
  pub fn add_source(&mut self,source:SourcePin)->Result<String,String>{let id=source.identity()?;if !self.sources.contains_key(&id){self.reserve(&source)?;}if self.sources.get(&id).is_some_and(|v|v!=&source){return Err("E_INTEGRITY: conflicting source pin identity".into());}self.sources.insert(id.clone(),source);Ok(id)}
  pub fn add_term(&mut self,scope:&ContextScope,term:TermKind)->Result<String,String>{
   scope.validate()?;let node=TermNode{scope:if let TermKind::Variable{binder,..}=&term{binder.clone()}else{scope.identity.clone()},term};let id=key("control.meaning.term",&node)?;
@@ -235,7 +262,7 @@ impl MeaningGraph{
  pub fn admit_alternative(&mut self,expression:String,pin:String,meaning_digest:String,admission:Admission,turn_position:u64,span:Option<[u64;2]>)->Result<(),String>{
   if !self.expressions.contains_key(&expression)||!self.sources.contains_key(&pin)||!hex64(&meaning_digest)||span.is_some_and(|[a,b]|a>=b){return Err("E_INTEGRITY: original semantic alternative binding".into());}
   let a=Alternative{expression,original_source_pin:pin,original_meaning_digest:meaning_digest,admission,turn_position,original_span:span};
-  if !self.alternatives.contains(&a){self.reserve(&a)?;self.alternatives.push(a);}Ok(())
+  self.insert_alternative_row(a,true)?;Ok(())
  }
  pub fn attach_live_proof(&mut self,expression:&str,witness:&Value,knowledge:&ReasonState,time:Option<i64>)->Result<bool,String>{
   let Some(row)=self.expressions.get(expression)else{return Ok(false);};let Expression::Atom{atom,..}=&row.expression else{return Ok(false);};
@@ -247,7 +274,7 @@ impl MeaningGraph{
  }
  pub fn link(&mut self,from:&str,to:&str,kind:ContextLinkKind,pins:BTreeSet<String>)->Result<bool,String>{
   if from==to||!self.expressions.contains_key(from)||!self.expressions.contains_key(to)||pins.iter().any(|p|!self.sources.contains_key(p)){return Ok(false);}
-  let row=ContextLink{from:from.into(),to:to.into(),kind,source_pins:pins};if self.context_links.contains(&row){return Ok(false);}self.reserve(&row)?;self.context_links.push(row);Ok(true)
+  let row=ContextLink{from:from.into(),to:to.into(),kind,source_pins:pins};self.insert_link_row(row,true)
  }
  pub fn require_source_dependencies(&mut self,root:&str,pins:&BTreeSet<String>)->Result<(),String>{
   if pins.iter().any(|id|!self.sources.contains_key(id)){return Err("E_SOURCE: required semantic dependency has no source pin".into());}
@@ -300,12 +327,22 @@ impl MeaningGraph{
   Ok(())
  }
  fn retain_reachable(&mut self)->Result<(),String>{
-  let mut expressions=BTreeSet::new();let mut terms=BTreeSet::new();let mut active=BTreeSet::new();
-  for a in &self.alternatives{if self.expressions.contains_key(&a.expression){self.walk_expression(&a.expression,&mut expressions,&mut terms,&mut active,0)?;}}
-  // Only actual derivation/correction links retain their dependency
-  // targets. Lexical adjacency cannot keep unrelated source state alive.
-  loop{let old=expressions.len();for l in &self.context_links{if expressions.contains(&l.from)&&matches!(l.kind,ContextLinkKind::DerivedFrom|ContextLinkKind::ExplicitCorrection|ContextLinkKind::SourceDependency|ContextLinkKind::SupportingEvidence|ContextLinkKind::ContraryEvidence)&&self.expressions.contains_key(&l.to){self.walk_expression(&l.to,&mut expressions,&mut terms,&mut active,0)?;}}if expressions.len()==old{break;}}
-  self.expressions.retain(|id,_|expressions.contains(id));self.terms.retain(|id,_|terms.contains(id));self.context_links.retain(|l|expressions.contains(&l.from)&&expressions.contains(&l.to));
+  self.ensure_link_index();let mut expressions=BTreeSet::new();let mut terms=BTreeSet::new();
+  let mut pending=self.alternatives.iter().filter(|a|self.expressions.contains_key(&a.expression)).map(|a|(true,a.expression.clone())).collect::<Vec<_>>();
+  // Dependency closure across syntactic nodes and actual context links.
+  // Each node is visited once, including long inference/visual dependency
+  // chains; lexical proximity alone cannot retain an unrelated context.
+  while let Some((is_expression,id))=pending.pop(){
+   if is_expression{
+    if !expressions.insert(id.clone()){continue;}let row=self.expressions.get(&id).ok_or("E_INTEGRITY: retained meaning expression reference")?;
+    pending.extend(row.expression.terms().into_iter().map(|v|(false,v.to_owned())));pending.extend(row.expression.children().into_iter().map(|v|(true,v.to_owned())));
+    for link in self.linked_from(&id){if matches!(link.kind,ContextLinkKind::DerivedFrom|ContextLinkKind::ExplicitCorrection|ContextLinkKind::SourceDependency|ContextLinkKind::SupportingEvidence|ContextLinkKind::ContraryEvidence)&&self.expressions.contains_key(&link.to){pending.push((true,link.to.clone()));}}
+   }else{
+    if !terms.insert(id.clone()){continue;}let row=self.terms.get(&id).ok_or("E_INTEGRITY: retained meaning term reference")?;
+    match &row.term{TermKind::Proposition{expression}=>pending.push((true,expression.clone())),TermKind::Structure{components,..}=>pending.extend(components.values().cloned().map(|v|(false,v))),_=>{}}
+   }
+  }
+  self.expressions.retain(|id,_|expressions.contains(id));self.terms.retain(|id,_|terms.contains(id));self.context_links.retain(|l|expressions.contains(&l.from)&&expressions.contains(&l.to));self.links_by_source.clear();self.indexed_link_count=0;self.alternatives_by_expression.clear();self.indexed_alternative_count=0;
   let mut pins=self.expressions.values().flat_map(|r|r.source_pins.iter().cloned()).collect::<BTreeSet<_>>();pins.extend(self.alternatives.iter().map(|r|r.original_source_pin.clone()));pins.extend(self.context_links.iter().flat_map(|l|l.source_pins.iter().cloned()));self.sources.retain(|id,_|pins.contains(id));Ok(())
  }
  pub fn merge_resource_scoped(&mut self,other:&MeaningGraph,serialized_bytes:u64)->Result<Vec<Value>,String>{
@@ -313,8 +350,8 @@ impl MeaningGraph{
   for(id,p)in &other.sources{if self.sources.get(id).is_some_and(|v|v!=p){return Err("E_INTEGRITY: context merge source identity".into());}self.sources.insert(id.clone(),p.clone());}
   for(id,t)in &other.terms{if self.terms.get(id).is_some_and(|v|v!=t){return Err("E_INTEGRITY: context merge term identity".into());}self.terms.insert(id.clone(),t.clone());}
   for(id,e)in &other.expressions{if let Some(old)=self.expressions.get_mut(id){if old.scope!=e.scope||old.expression!=e.expression||old.qualification!=e.qualification{return Err("E_INTEGRITY: context merge expression identity".into());}for set in &e.source_support_sets{if !old.source_support_sets.contains(set){old.source_support_sets.push(set.clone());}}old.source_pins.extend(e.source_pins.iter().cloned());for p in &e.proof_references{if !old.proof_references.contains(p){old.proof_references.push(p.clone());}}}else{self.expressions.insert(id.clone(),e.clone());}}
-  for a in &other.alternatives{if !self.alternatives.contains(a){self.alternatives.push(a.clone());}}
-  for l in &other.context_links{if !self.context_links.contains(l){self.context_links.push(l.clone());}}
+  for a in &other.alternatives{self.insert_alternative_row(a.clone(),false)?;}
+  for l in &other.context_links{self.insert_link_row(l.clone(),false)?;}
   // Preserve every current alternative together; older active cohorts leave
   // this in-memory projection only if the actual serialized grant requires
   // it. Report exact evicted turn identities for source re-acquisition.
@@ -346,7 +383,7 @@ impl MeaningGraph{
    if before==(next.expressions.len(),next.terms.len()){break;}
   }
   let live_expressions=next.expressions.keys().cloned().collect::<BTreeSet<_>>();let live_pins=next.sources.keys().cloned().collect::<BTreeSet<_>>();
-  next.alternatives.retain(|a|live_expressions.contains(&a.expression)&&live_pins.contains(&a.original_source_pin));next.context_links.retain(|l|live_expressions.contains(&l.from)&&live_expressions.contains(&l.to)&&l.source_pins.is_disjoint(&pins));next.retain_reachable()?;next.validate()?;Ok(next)
+  next.alternatives.retain(|a|live_expressions.contains(&a.expression)&&live_pins.contains(&a.original_source_pin));next.context_links.retain(|l|live_expressions.contains(&l.from)&&live_expressions.contains(&l.to)&&l.source_pins.is_disjoint(&pins));next.indexed_link_count=usize::MAX;next.indexed_alternative_count=usize::MAX;next.retain_reachable()?;next.validate()?;Ok(next)
  }
  fn conjunction_atoms(&self,root:&str,native:bool)->Option<Vec<Atom>>{
   let mut result=Vec::new();let mut pending=vec![(false,root)];let mut active=BTreeSet::new();
@@ -515,9 +552,9 @@ impl MeaningGraph{
  pub fn source_qualified_proof(&self,expression:&str,current_pins:&BTreeSet<String>)->Option<Value>{
   let node=self.expressions.get(expression)?;
   if !node.source_support_sets.iter().any(|set|set.is_subset(current_pins)){return Some(json!({"expression":expression,"status":"original-source-scope-unavailable","worldTruthEstablished":false}));}
-  let supported=self.context_links.iter().filter(|l|l.from==expression&&l.kind==ContextLinkKind::SupportingEvidence&&l.source_pins.is_subset(current_pins)).map(|l|l.to.clone()).collect::<Vec<_>>();
-  let contrary=self.context_links.iter().filter(|l|l.from==expression&&l.kind==ContextLinkKind::ContraryEvidence&&l.source_pins.is_subset(current_pins)).map(|l|l.to.clone()).collect::<Vec<_>>();
-  let requirements=self.context_links.iter().filter(|l|l.from==expression&&l.kind==ContextLinkKind::SourceDependency).collect::<Vec<_>>();
+  let supported=self.linked_from(expression).filter(|l|l.kind==ContextLinkKind::SupportingEvidence&&l.source_pins.is_subset(current_pins)).map(|l|l.to.clone()).collect::<Vec<_>>();
+  let contrary=self.linked_from(expression).filter(|l|l.kind==ContextLinkKind::ContraryEvidence&&l.source_pins.is_subset(current_pins)).map(|l|l.to.clone()).collect::<Vec<_>>();
+  let requirements=self.linked_from(expression).filter(|l|l.kind==ContextLinkKind::SourceDependency).collect::<Vec<_>>();
   let unresolved_dependency=requirements.iter().any(|l|!l.source_pins.is_subset(current_pins)||self.expressions.get(&l.to).is_none());
   let status=if !supported.is_empty()&&!contrary.is_empty(){"source-interpretation-contested"}else if unresolved_dependency{"source-dependency-unresolved"}else{match node.qualification{Qualification::ObservedSourceMeasurement=>"exact-source-measurement-supported",Qualification::CompetingInterpretation=>"competing-source-interpretation",Qualification::SourceAttributed=>"source-attributed",Qualification::Hypothetical=>"conditional-source-interpretation",_=>"source-meaning-not-established-as-observation"}};
   Some(json!({"actualNativeMeaningExpression":expression,"actualQualification":node.qualification,"status":status,"actualSourcePinIds":node.source_pins,"actualSourceSupportExpressionIds":supported,"actualSourceContraryExpressionIds":contrary,"actualSourceDependencyExpressionIds":requirements.iter().map(|l|&l.to).collect::<Vec<_>>(),"sourcePermissionNotInferredFromHistory":true,"physicalIdentityEstablished":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false}))
