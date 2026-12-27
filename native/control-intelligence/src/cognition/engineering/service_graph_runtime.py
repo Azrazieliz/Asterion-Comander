@@ -48,8 +48,22 @@ def scalar(v):
     if isinstance(v,str) or type(v) is int:return str(v)
     raise ValueError('invalid scalar original request parameter')
 
+def stage_identity(stage):
+    if stage in STAGES:return stage,None
+    template,sep,ordinal=stage.rpartition('#')
+    if not sep or template not in STAGES or not STAGES[template].get('cardinality') or not ordinal.isascii() or not ordinal.isdigit() or str(int(ordinal))!=ordinal:raise ValueError('unknown original source occurrence identity')
+    return template,int(ordinal)
+
 def request(stage,context):
-    net=STAGES[stage]['network'];base=urllib.parse.urlsplit(net['originalServiceBaseUrl'])
+    template,ordinal=stage_identity(stage);spec=STAGES[template];card=spec.get('cardinality')
+    if card:
+        if ordinal is None:raise ValueError('collection group is not an external request')
+        rows=pointer(context,card['actualSourceListPath'])
+        if not matches(card['actualSourceListShape'],rows) or ordinal>=len(rows):raise ValueError('source collection occurrence no longer exists')
+        namespace=card['actualRowContextNamespace']
+        if namespace in context:raise ValueError('reserved source occurrence context')
+        context={**context,namespace:rows[ordinal]}
+    net=spec['network'];base=urllib.parse.urlsplit(net['originalServiceBaseUrl'])
     if net['method']!='GET' or base.scheme!='https' or base.netloc!=net['approvedOrigin'] or base.username or base.password or base.query or base.fragment:raise ValueError('reviewed HTTPS origin changed')
     path=net['originalPathTemplate'];query=[]
     for param in net['requestParameterBindings']:
@@ -99,6 +113,7 @@ class Journal:
         CREATE TABLE IF NOT EXISTS graph_jobs(id TEXT PRIMARY KEY,plan TEXT NOT NULL,context TEXT NOT NULL,state TEXT NOT NULL,rev INTEGER NOT NULL DEFAULT 0,base_state_rev INTEGER NOT NULL,created REAL NOT NULL,result TEXT);
         CREATE TABLE IF NOT EXISTS graph_stages(job TEXT NOT NULL REFERENCES graph_jobs(id),stage TEXT NOT NULL,state TEXT NOT NULL,fence INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,request TEXT,approval TEXT,lease REAL,owner TEXT,error TEXT,PRIMARY KEY(job,stage));
         CREATE TABLE IF NOT EXISTS graph_state(plan TEXT PRIMARY KEY,revision INTEGER NOT NULL,value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS graph_occurrence_results(job TEXT NOT NULL REFERENCES graph_jobs(id),template TEXT NOT NULL,ordinal INTEGER NOT NULL,value TEXT NOT NULL,PRIMARY KEY(job,template,ordinal));
         CREATE TABLE IF NOT EXISTS graph_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT NOT NULL,stage TEXT,event TEXT NOT NULL,stamp REAL NOT NULL);
         ''')
     def tx(self,f):
@@ -107,6 +122,7 @@ class Journal:
         except BaseException:self.db.execute('ROLLBACK');raise
     def event(self,job,stage,event):self.db.execute('INSERT INTO graph_events(job,stage,event,stamp) VALUES(?,?,?,?)',(job,stage,event,time.time()))
     def clear_intermediate(self,ident):
+        self.db.execute('DELETE FROM graph_occurrence_results WHERE job=?',(ident,))
         if INTERMEDIATE is None:return
         context=json.loads(self.job(ident)['context'])
         if INTERMEDIATE in context:
@@ -119,7 +135,7 @@ class Journal:
     def submit(self,data):
         if not isinstance(data,dict):raise ValueError('original request input record required')
         context=copy.deepcopy(data);ident=uuid.uuid4().hex
-        if INTERMEDIATE is not None and INTERMEDIATE in context:raise ValueError('source-derived intermediate context cannot be submitted by the caller')
+        if (INTERMEDIATE is not None and INTERMEDIATE in context) or PLAN['architecture'].get('actualSourceOccurrenceContextNamespace') in context:raise ValueError('source-derived intermediate context cannot be submitted by the caller')
         def insert():
             revision=0
             if STATE_FIELD is not None:
@@ -133,16 +149,48 @@ class Journal:
                 except (KeyError,TypeError):continue
                 raise ValueError('service-bound input field must be absent')
             self.db.execute("INSERT INTO graph_jobs(id,plan,context,state,base_state_rev,created) VALUES(?,?,?,'active',?,?)",(ident,PIN,encoded(context),revision,time.time()))
-            self.db.executemany("INSERT INTO graph_stages(job,stage,state) VALUES(?,?,'pending')",((ident,stage) for stage in STAGES));self.event(ident,None,'submitted');return ident
+            self.db.executemany("INSERT INTO graph_stages(job,stage,state) VALUES(?,?,'pending')",((ident,stage) for stage in STAGES));self.event(ident,None,'submitted');self.expand_ready_groups(ident);return ident
         return self.tx(insert)
     def ready(self,ident,stage):
+        template,ordinal=stage_identity(stage)
         states={row['stage']:row['state'] for row in self.db.execute('SELECT stage,state FROM graph_stages WHERE job=?',(ident,))}
-        expected=all(states.get(prior)=='completed' for prior in STAGES[stage]['dependencies'])
+        expected=all(states.get(prior)=='completed' for prior in STAGES[template]['dependencies'])
         if native_dependency_ready is not None:
-            actual=native_dependency_ready({'stage':stage,'states':states})
+            actual=native_dependency_ready({'stage':template,'states':{key:states[key] for key in STAGES}})
             if type(actual) is not bool or actual!=expected:raise ValueError('generated native source readiness disagrees with exact original dependency graph')
-        return expected
+        return expected and (ordinal is None or states.get(template)=='expanded' and stage in states)
+    def expand_ready_groups(self,ident):
+        # Caller holds the same transaction that admitted the parent response.
+        # Occurrence identities persist across worker restarts; duplicate
+        # row values are separate occurrences and empty groups complete now.
+        context=json.loads(self.job(ident)['context'])
+        for template,spec in STAGES.items():
+            card=spec.get('cardinality')
+            if not card:continue
+            state=self.db.execute('SELECT state FROM graph_stages WHERE job=? AND stage=?',(ident,template)).fetchone()
+            if state is None or state['state']!='pending' or not self.ready(ident,template):continue
+            rows=pointer(context,card['actualSourceListPath'])
+            if not matches(card['actualSourceListShape'],rows):raise ValueError('original source collection type mismatch')
+            self.db.executemany("INSERT INTO graph_stages(job,stage,state) VALUES(?,?,'pending')",((ident,f'{template}#{ordinal}') for ordinal in range(len(rows))))
+            self.db.execute("UPDATE graph_stages SET state='expanded' WHERE job=? AND stage=?",(ident,template));self.event(ident,template,'expanded-occurrences')
+            if not rows:
+                set_role(context,card['actualTargetGatherPath'],[])
+                self.db.execute("UPDATE graph_stages SET state='completed' WHERE job=? AND stage=?",(ident,template));self.event(ident,template,'empty-gather')
+                self.db.execute('UPDATE graph_jobs SET context=?,rev=rev+1 WHERE id=?',(encoded(context),ident))
+    def complete_occurrence(self,ident,template,ordinal,response,context):
+        card=STAGES[template]['cardinality'];rows=pointer(context,card['actualSourceListPath'])
+        if not matches(card['actualSourceListShape'],rows) or ordinal>=len(rows):raise ValueError('original source occurrence extent changed')
+        item=project(pointer(response,card['actualResponseItemPath']),card['actualResponseItemProjection'])
+        self.db.execute('INSERT INTO graph_occurrence_results(job,template,ordinal,value) VALUES(?,?,?,?)',(ident,template,ordinal,encoded(item)))
+        gathered=self.db.execute('SELECT ordinal,value FROM graph_occurrence_results WHERE job=? AND template=? ORDER BY ordinal',(ident,template)).fetchall()
+        if len(gathered)==len(rows):
+            if [r['ordinal'] for r in gathered]!=list(range(len(rows))):raise ValueError('source occurrence ordering integrity mismatch')
+            set_role(context,card['actualTargetGatherPath'],[json.loads(r['value']) for r in gathered])
+            self.db.execute("UPDATE graph_stages SET state='completed' WHERE job=? AND stage=? AND state='expanded'",(ident,template));self.event(ident,template,'ordered-gather')
+            self.db.execute('DELETE FROM graph_occurrence_results WHERE job=? AND template=?',(ident,template))
     def prepare(self,ident,stage):
+        template,ordinal=stage_identity(stage)
+        if STAGES[template].get('cardinality') and ordinal is None:raise ValueError('review each original source occurrence, not the collection group')
         def write():
             j=self.job(ident);row=self.db.execute('SELECT * FROM graph_stages WHERE job=? AND stage=?',(ident,stage)).fetchone()
             if j['state']!='active' or row is None or row['state'] not in ('pending','awaiting-approval') or not self.ready(ident,stage):raise ValueError('source stage not ready for separate review')
@@ -183,13 +231,15 @@ class Journal:
             return fresh
         return self.tx(read)
     def receive(self,token,response,*,now=None):
-        now=time.time() if now is None else now;stage=STAGES[token['stage']]
+        now=time.time() if now is None else now;template,ordinal=stage_identity(token['stage']);stage=STAGES[template]
         if not matches(stage['network']['responseSchema'],response):raise ValueError('reviewed service response schema mismatch')
         def write():
             if self.owns(token,now) is None:return False
             j=self.job(token['job']);context=json.loads(j['context'])
-            for binding in stage['responseBindings']:set_role(context,binding['targetInputPath'],project(pointer(response,binding['responsePath']),binding['targetProjection']))
-            self.db.execute('UPDATE graph_jobs SET context=?,rev=rev+1 WHERE id=?',(encoded(context),token['job']));self.db.execute("UPDATE graph_stages SET state='completed',owner=NULL,lease=NULL,request=NULL,approval=NULL WHERE job=? AND stage=?",(token['job'],token['stage']));self.event(token['job'],token['stage'],'response');return True
+            if ordinal is not None:self.complete_occurrence(token['job'],template,ordinal,response,context)
+            else:
+                for binding in stage['responseBindings']:set_role(context,binding['targetInputPath'],project(pointer(response,binding['responsePath']),binding['targetProjection']))
+            self.db.execute('UPDATE graph_jobs SET context=?,rev=rev+1 WHERE id=?',(encoded(context),token['job']));self.db.execute("UPDATE graph_stages SET state='completed',owner=NULL,lease=NULL,request=NULL,approval=NULL WHERE job=? AND stage=?",(token['job'],token['stage']));self.event(token['job'],token['stage'],'response');self.expand_ready_groups(token['job']);return True
         return self.tx(write)
     def fail(self,token,transient=False,*,now=None):
         now=time.time() if now is None else now
@@ -224,4 +274,8 @@ class Journal:
             return bool(changed)
         return self.tx(write)
     def status(self,ident):
-        j=self.job(ident);return {'job':ident,'state':j['state'],'stages':[dict(row) for row in self.db.execute('SELECT stage,state,attempts,fence,error FROM graph_stages WHERE job=?',(ident,))],'result':json.loads(j['result']) if j['result'] else None}
+        j=self.job(ident);stages=[]
+        for row in self.db.execute('SELECT stage,state,attempts,fence,error FROM graph_stages WHERE job=?',(ident,)):
+            item=dict(row);template,ordinal=stage_identity(item['stage']);item['sourceStageTemplate']=template;item['occurrenceOrdinal']=ordinal;item['isOccurrenceGroup']=ordinal is None and bool(STAGES[template].get('cardinality'));stages.append(item)
+        stages.sort(key=lambda r:(list(STAGES).index(r['sourceStageTemplate']),-1 if r['occurrenceOrdinal'] is None else r['occurrenceOrdinal']))
+        return {'job':ident,'state':j['state'],'stages':stages,'result':json.loads(j['result']) if j['result'] else None}

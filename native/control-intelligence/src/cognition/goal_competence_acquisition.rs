@@ -12,6 +12,7 @@ type R<T>=Result<T,String>;
 #[path="goal_program_abstraction.rs"] mod program_abstraction;
 #[path="goal_relational_donors.rs"] mod relational_donors;
 #[path="goal_relational_fit_selection.rs"] mod relational_fit_selection;
+#[path="goal_historical_regression.rs"] mod historical_regression;
 pub(in crate::cognition) fn compile_current_relational_recurrence(rule:&super::semantic::Rule,enumerate:bool)->R<(Value,Value)>{
  relational_donors::compile_current_relational_recurrence(rule,enumerate)
 }
@@ -726,9 +727,15 @@ fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value]
    let e=&w["originalEvidenceReceipt"];let fit=e["constructionContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let held=e["independentHeldContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
    for row in e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten(){if let Some((pin,sources,true))=super::experience_kernel::executable_case_identity::verified_pin(row,&fit,&held){previous_cases.insert(pin);prior_sources.extend(sources);if let(Some(a),Some(b))=(row["actualOriginalPortableStageInputWitnessDigest"].as_str(),row["actualOriginalPortableStageExpectedOutputWitnessDigest"].as_str()){represented_pairs.insert((a.to_owned(),b.to_owned()));}}}
   }
+  for r in historical_regression::previous_regression_refs(q,&old){if let Some(pin)=r["actualOriginalHistoricalCasePin"].as_str(){previous_cases.insert(pin.to_owned());prior_sources.extend(r["actualOriginalHistoricalContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}
   let current_success=cases["body"]["actualIndependentExecutableCaseComparisons"].as_array().into_iter().flatten().filter_map(|row|{let(pin,_,passed)=super::experience_kernel::executable_case_identity::verified_pin(row,&current_fit,&current_held)?;passed.then_some(pin)}).collect::<BTreeSet<_>>();
-  let missing=previous_cases.difference(&current_success).cloned().collect::<BTreeSet<_>>();let linked=!required_pairs.is_empty()&&required_pairs.is_subset(&represented_pairs);
-  let complete=q["actualHostNativeCaseCoverageTransportComplete"]==true&&linked&&!previous_cases.is_empty()&&missing.is_empty()&&!prior_sources.is_empty()&&prior_sources.is_disjoint(&current_held);
+  let replay=&v["actualHistoricalRegressionReceipt"];let rb=&replay["body"];
+  let replay_pins=if replay["state"]=="historical-original-regression-evaluated"&&rb["actualHistoricalIncumbentArtifact"]==old&&rb["actualFrozenCandidateProgramDigest"]==v["assessment"]["programDigest"]&&rb["actualFreshIndependentResultDigest"]==v["assessment"]["resultDigest"]&&rb["historicalRegressionIsNewIndependentGain"]==false{replay["actualHistoricallyPreservedCasePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>()}else{BTreeSet::new()};
+  if !replay_pins.is_empty(){for r in rb["actualHistoricalOriginalWorkCaseReferences"].as_array().into_iter().flatten().filter(|r|r["actualOriginalHistoricalCasePin"].as_str().is_some_and(|p|replay_pins.contains(p))){if let(Some(a),Some(b))=(r["actualOriginalPortableStageInputWitnessDigest"].as_str(),r["actualOriginalPortableStageExpectedOutputWitnessDigest"].as_str()){represented_pairs.insert((a.to_owned(),b.to_owned()));}}}
+  let preserved=current_success.union(&replay_pins).cloned().collect::<BTreeSet<_>>();
+  let missing=previous_cases.difference(&preserved).cloned().collect::<BTreeSet<_>>();let linked=!required_pairs.is_empty()&&required_pairs.is_subset(&represented_pairs);
+  let complete=q["actualHostNativeCaseCoverageTransportComplete"]==true&&linked&&!previous_cases.is_empty()&&missing.is_empty()&&!prior_sources.is_empty()&&prior_sources.is_disjoint(&current_held)&&replay["actualHistoricalReplayComplete"]==true;
+  decision["actualHistoricalRegressionReceipt"]=replay.clone();
   decision["actualCumulativeHistoricalNonregressionBasis"]=json!({"actualPreviouslyQualifiedIncumbentArtifact":old,"actualPreviouslyIndependentStageProofCaseCount":required_pairs.len(),"actualReopenedPriorStageProofCaseCount":represented_pairs.len(),"actualExactKnownSuccessfulPriorCasePins":previous_cases,"actualPreviouslySuccessfulCasesNotYetVerifiedOnFrozenCandidate":missing,"actualOriginalPriorStageProofScopeRepresented":linked,"actualCompletePreviouslyQualifiedBehaviorPreserved":complete,"actualCurrentIndependentGainIsSeparateFromPriorSourceScopes":prior_sources.is_disjoint(&current_held),"actualHistoricalRegressionReplayOnlyAfterFrozenCandidate":true,"actualPriorRegressionReplayIsNotNewIndependentGain":true,"existingExactOwnerReviewedOriginalSourceRequired":true,"activationAuthorized":false});
   if !complete{
    // A faster or more successful fresh case is actual progress, but
@@ -1157,6 +1164,11 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             }
             v["localTransitionStudy"]=Value::Null;v["phase"]=json!("portable-skill-construction");Ok(suspended(&v,Value::Null))
         }
+        Some("historical-original-regression")=>{
+            let replay=historical_regression::resume(&mut v,q,&g,c)?;
+            if replay["state"]=="suspended"{return Ok(suspended(&v,replay["blocker"].clone()));}
+            v["actualHistoricalRegressionReceipt"]=replay;v["phase"]=json!("portable-skill-construction");Ok(suspended(&v,Value::Null))
+        }
         Some("portable-skill-construction")=>{
             let role=st(mapping,"fieldRole")?;
             let mut program=v["candidate"]["program"].clone();
@@ -1173,6 +1185,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let candidate=json!({"originalEvidenceSources":original_sources,"originalSourceContentPins":inherited,"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"sourceRoot":source,
                 "originalObjective":mapping["originalObjective"],"program":program,"prospectiveEvaluation":examples,
                 "sourceExamplesAreExecutablePredictions":true});
+            let capsule=if v["actualFrozenPortableCapsule"].is_object(){native_skill::validate_capsule(&v["actualFrozenPortableCapsule"])?;v["actualFrozenPortableCapsule"].clone()}else{
             let created=native_skill::create(&json!({"name":format!("workflow-role-{}",&scope[..16]),"objective":mapping["originalObjective"],
                 "sourceRoot":source,"candidates":[candidate],"grant":g}),c)?;
             if created["state"]!="native-computation-skill-created"{return Err("E_EVIDENCE: acquired source did not establish a portable typed skill".into());}
@@ -1180,8 +1193,12 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let capsule=match native_skill::expand_independently_observed_goal_interface(&created["capsule"],&v["assessment"],role,memory){
                 Ok(qualified)=>qualified,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE: native skill requires at least ")=>{let minimum=e.strip_prefix("E_RESOURCE: native skill requires at least ").and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<u64>().ok()).unwrap_or(memory.saturating_add(1));return Ok(suspended(&v,json!({"kind":"memory","minimumMemoryBytes":minimum,"detail":e})));},
                 Err(e)=>return Ok(json!({"state":"source-derived-workflow-portable-interface-unresolved","selectedMapping":mapping,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],"actualOriginalIndependentNativeProgramPassed":true,"actualPortableInterfaceQualified":false,"actualOriginalInterfaceProofBlocker":e,"sourceDisjointEvaluationPassed":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
-            };
+            };capsule};
             let (competition,exact_cases)=portable_incumbent_decision(&v,q,&capsule,&outcome_sources)?;
+            if competition["actualHistoricalReplacementDeferred"]==true&&v["actualHistoricalRegressionReceipt"].is_null()&&competition["actualFreshScopedImprovementCandidate"].is_string(){
+                v["actualHistoricalRegressionTarget"]=competition["actualFreshScopedImprovementCandidate"].clone();
+                v["actualFrozenPortableCapsule"]=capsule;v["phase"]=json!("historical-original-regression");return Ok(suspended(&v,Value::Null));
+            }
             let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&competition,&v["evaluation"],Some(&exact_cases))?;
             let acquired_concept_bridge=relational_donors::acquired_concept_bridge(&v,&unified_outcome,&outcome_sources);
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],

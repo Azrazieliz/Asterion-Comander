@@ -25,7 +25,7 @@ fn evidence_roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn wal
 fn read_atoms(r:&Value)->Option<Vec<Atom>>{let a=decode::<Vec<Atom>>(&r["query"]["atoms"],"conversation purpose query").ok()?;if a.is_empty()||a.iter().any(|q|q.validate(false).is_err()){return None;}Some(a)}
 fn valid(r:&Value)->bool{
  if r["schema"]!=SCHEMA||!registered(&r["originalSource"])||r["originalText"].as_str().is_none_or(|v|v.is_empty())||r["digest"].as_str()!=seal(r).ok().as_deref()||(r["query"]["act"].as_str().and_then(projection).is_none()&&!(r["query"]["act"]=="scoped-quantified-query"&&r["query"]["readings"].as_array().is_some_and(|v|!v.is_empty())))||read_atoms(r).is_none(){return false;}
- if r["worldFactsAsserted"]!=false||r["externalEffectsAuthorized"]!=false||r["meaningRoots"].as_array().is_none_or(|v|v.is_empty()||!v.iter().all(Value::is_string))||r["proofRoots"].as_array().is_none_or(|v|v.len()>256||!v.iter().all(Value::is_string)){return false;}
+ if r["worldFactsAsserted"]!=false||r["externalEffectsAuthorized"]!=false||r["meaningRoots"].as_array().is_none_or(|v|v.is_empty()||!v.iter().all(Value::is_string))||r["proofRoots"].as_array().is_none_or(|v|!v.iter().all(Value::is_string)){return false;}
  true
 }
 fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)).cloned().collect()}
@@ -36,7 +36,7 @@ pub(super) fn repair_purposes(s:&Interaction)->Vec<Value>{
  let latest=s.discourse[LAST_TURN].as_str().or_else(||s.discourse["source"].as_str());let focus=&s.discourse[FOCUS];
  let rows=s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|r["queryIntentSupersededBy"].is_null()&&r["query"]["exactNativeQueryScopeVerified"]==true&&r["originalTime"]==json!(s.time)&&
   (r["originalSource"].as_str()==latest||r["queryIdentity"]==*focus&&(
-   s.discourse["meaning"]["actualPragmaticQuestionRevision"].is_object()||s.discourse["meaning"]["purposeExplanation"]["queryIdentity"]==r["queryIdentity"]
+   s.discourse["meaning"]["actualPragmaticQuestionRevision"].is_object()||s.discourse["meaning"]["actualPragmaticQuestionContinuation"].is_object()||s.discourse["meaning"]["purposeExplanation"]["queryIdentity"]==r["queryIdentity"]
   ))).filter(|r|valid(r)).cloned().collect::<Vec<_>>();
  rows
 }
@@ -81,26 +81,42 @@ fn capture_scoped(s:&Interaction,meaning:&Value,answer:&Value,text:&str,span:Val
   let record=pin(json!({"schema":SCHEMA,"queryIdentity":id,"originalSource":s.source,"originalText":text,"originalSourceSpan":span,"originalLanguage":s.language,"originalTime":s.time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
   return Ok(valid(&record).then_some(record));
 }
+fn original_query_roles(s:&Interaction,meaning:&Value)->Vec<Value>{
+ let mut out=meaning["sourceRoleParticipants"].as_array().cloned().unwrap_or_default();if let Some(case)=meaning["foreignRoleShape"]["case"].as_str(){for role in &mut out{if role["role"]=="object"{role["actualOriginalSourceCaseMarker"]=json!(case);}}}
+ let continuation=&meaning["actualPragmaticQuestionContinuation"];if continuation["actualOriginalInquiryNotSuperseded"]!=true{return out;}
+ let prior=&continuation["priorOriginalNativeQuery"];let Ok(prior_atoms)=decode::<Vec<Atom>>(&prior["atoms"],"prior original query role witnesses")else{return out;};
+ let Ok(current_atoms)=decode::<Vec<Atom>>(&meaning["atoms"],"continued current query role witnesses")else{return out;};
+ let changed=continuation["actualChangedArgumentOccurrences"].as_array().into_iter().flatten().filter_map(|v|Some((v[0].as_u64()?as usize,v[1].as_u64()?as usize))).collect::<BTreeSet<_>>();
+ for role in continuation["actualPriorOriginalQueryRoleWitnesses"].as_array().into_iter().flatten(){let slot=match role["role"].as_str(){Some("subject")=>0,Some("object")=>1,_=>continue;};let entity=&role["entity"];
+  if prior_atoms.iter().enumerate().any(|(i,a)|!changed.contains(&(i,slot))&&a.arguments.get(slot)==Some(entity)&&current_atoms.get(i).and_then(|a|a.arguments.get(slot))==Some(entity)){
+   let mut row=role.clone();row["actualInheritedOriginalQueryRoleWitness"]=json!(true);if row["actualOriginalSource"].is_null(){row["actualOriginalSource"]=continuation["priorQuestionSource"].clone();}if !out.contains(&row){out.push(row);}
+  }
+ }
+ let fragment=&continuation["actualOriginalContinuationFragment"];let root=&fragment["actualOriginalFragmentRoot"];let source_case=&fragment["actualOriginalSourceCase"];
+ for (i,j) in changed{let Some(entity)=current_atoms.get(i).and_then(|a|a.arguments.get(j))else{continue;};let label=match j{0=>"subject",1=>"object",_=>continue;};let witness=json!({"entity":entity,"role":label,"sourceHeadTag":root["tag"],"sourceHeadSurface":root["surface"],"originalSourceSpan":fragment["actualOriginalFragmentSpan"],"actualOriginalSource":continuation["actualOriginalOwnerContinuationSource"],"actualInheritedPredicateRoleOccurrence":[i,j],"actualCurrentFragmentGrammaticalCase":source_case,"actualOriginalScopeNotFullNewClause":true});if !out.contains(&witness){out.push(witness);}
+ }
+ out
+}
 fn capture(s:&Interaction)->Result<Option<Value>,String>{
- if !matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source)||s.text.is_empty()||read_only_context(&s.meaning)||s.meaning["purposeExplanation"].is_object()||s.meaning["clarifiedBy"].is_object()&&s.meaning["actualPragmaticQuestionRevision"].is_null()||s.answers["reviewedSourceQuery"].is_object(){return Ok(None);}
+ if !matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source)||s.text.is_empty()||read_only_context(&s.meaning)||s.meaning["purposeExplanation"].is_object()||s.meaning["clarifiedBy"].is_object()&&s.meaning["actualPragmaticQuestionRevision"].is_null()&&s.meaning["actualPragmaticQuestionContinuation"].is_null()||s.answers["reviewedSourceQuery"].is_object(){return Ok(None);}
  if s.meaning["act"]=="scoped-quantified-query"{return capture_scoped(s,&s.meaning,&s.answers,&s.text,Value::Null);}
  if s.meaning["act"].as_str().and_then(projection).is_none(){return Ok(None);}let Some(previous)=outcome(&s.answers)else{return Ok(None);};let queries=atoms(&s.meaning)?;if queries.is_empty()||queries.iter().any(|q|q.validate(false).is_err()){return Ok(None);}
  query::validate_exclusion(&queries,s.meaning.get("excludedBinding").filter(|v|!v.is_null()))?;
  let Some(query)=exact_query_descriptor(&s.meaning,&s.answers)else{return Ok(None);};let key=digest("control.dialogue-purpose-query",&json!([query,s.time]))?;
  let mut roots=BTreeSet::from([s.source.clone()]);roots.extend(evidence_roots(&s.meaning));roots.extend(super::grounded_reference_sources(s));if let Some(source)=s.discourse["source"].as_str().filter(|v|registered_utterance(v)){roots.insert(source.to_owned());}
  let proven=evidence_roots(&s.answers);
- let record=pin(json!({"schema":SCHEMA,"queryIdentity":key,"originalSource":s.source,"originalText":s.text,"originalLanguage":s.language,"originalTime":s.time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
+ let record=pin(json!({"schema":SCHEMA,"queryIdentity":key,"originalSource":s.source,"originalText":s.text,"originalSourceSpan":[0,s.text.len()],"actualAbsoluteOriginalSourceSpan":[s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)],"actualOriginalQuestionSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalQueryRoleWitnesses":original_query_roles(s,&s.meaning),"originalLanguage":s.language,"originalTime":s.time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
  Ok(valid(&record).then_some(record))
 }
 /// A compound turn is several question objects, not a single flattened
 /// witness conjunction. Preserve each exact sentence span and its independently
 /// admitted (possibly source-role projected) query.
 fn capture_compound(s:&Interaction)->Result<Vec<Value>,String>{
- if s.phase!="done"||!matches!(s.answers["status"].as_str(),Some("compound-answered"|"conversation-sequence-complete"))||!registered_utterance(&s.source){return Ok(vec![]);}
+ if s.phase!="done"||!matches!(s.answers["status"].as_str(),Some("compound-answered"|"compound-answered-partial"|"conversation-sequence-complete"))||!registered_utterance(&s.source){return Ok(vec![]);}
  let mut records=vec![];
  for row in s.answers["clauses"].as_array().into_iter() .flatten(){
   let clause=&row["clause"];let meaning=&row["meaning"];let sequence=s.answers["status"]=="conversation-sequence-complete";
-  if read_only_context(meaning)||if sequence{row["answered"]!=true||row["externalEffectsAuthorized"]!=false}else{clause["verifiedSingleMeaning"]!=true}{continue;}
+  if read_only_context(meaning)||if sequence{row["answered"]!=true||row["externalEffectsAuthorized"]!=false}else{row["answered"]!=true||clause["verifiedSingleMeaning"]!=true}{continue;}
   let (a,b,original,answer)=if sequence{(&row["sourceSpan"][0],&row["sourceSpan"][1],&row["originalText"],&row["answerReceipt"])}else{(&clause["startByte"],&clause["endByte"],&clause["text"],&row["answer"])};
   let Some((start,end))=a.as_u64().zip(b.as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{continue;};
   let Some(text)=s.text.get(start..end).filter(|v|Some(*v)==original.as_str())else{continue;};
@@ -114,7 +130,7 @@ fn capture_compound(s:&Interaction)->Result<Vec<Value>,String>{
   let original_time=if sequence&&row.get("answerTime").is_some(){row["answerTime"].clone()}else{json!(s.time)};let id=digest("control.dialogue-purpose-query",&json!([query,original_time,start,end]))?;
   let mut roots=BTreeSet::from([s.source.clone()]);roots.extend(evidence_roots(meaning));roots.extend(evidence_roots(&clause["interpretations"]));
   let proven=evidence_roots(answer);
-  let record=pin(json!({"schema":SCHEMA,"queryIdentity":id,"originalSource":s.source,"originalText":text,"originalSourceSpan":[start,end],"originalLanguage":row["answerLanguage"].as_str().unwrap_or(&s.language),"originalTime":original_time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":row["answerKnowledgeRevision"].as_str().unwrap_or(&s.knowledge.revision),"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
+  let record=pin(json!({"schema":SCHEMA,"queryIdentity":id,"originalSource":s.source,"originalText":text,"originalSourceSpan":[start,end],"actualAbsoluteOriginalSourceSpan":[s.source_text_origin_offset.saturating_add(start as u64),s.source_text_origin_offset.saturating_add(end as u64)],"actualOriginalQuestionSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalQueryRoleWitnesses":original_query_roles(s,meaning),"originalLanguage":row["answerLanguage"].as_str().unwrap_or(&s.language),"originalTime":original_time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":row["answerKnowledgeRevision"].as_str().unwrap_or(&s.knowledge.revision),"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
   if valid(&record){records.push(record);}
  }
  Ok(records)

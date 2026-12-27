@@ -229,6 +229,21 @@ final class ControlProjectCompetence {
                 java.math.BigInteger.valueOf(newSteps).multiply(java.math.BigInteger.valueOf(5)).compareTo(java.math.BigInteger.valueOf(oldSteps).multiply(java.math.BigInteger.valueOf(4)))<0&&
                 java.math.BigInteger.valueOf(newWork).multiply(java.math.BigInteger.valueOf(5)).compareTo(java.math.BigInteger.valueOf(oldWork).multiply(java.math.BigInteger.valueOf(4)))<0;
             if(!Boolean.TRUE.equals(comparison.opt("newIndependentBehavioralOrMeasuredExecutionBenefitEstablished"))||!behavioral&&!measured)throw new SecurityException("Actual original improvement over incumbent not established.");
+            JSONObject historical=comparison.optJSONObject("actualHistoricalRegressionReceipt"),basis=historical==null?null:historical.optJSONObject("body"),coverage=comparison.optJSONObject("actualCumulativeHistoricalNonregressionBasis");
+            // Legacy already-retained artifacts remain readable; the new
+            // replacement review below requires this complete proof.
+            if(historical!=null){if(basis==null||coverage==null||!"historical-original-regression-evaluated".equals(historical.opt("state"))||
+                !Boolean.TRUE.equals(historical.opt("actualHistoricalReplayComplete"))||!Boolean.TRUE.equals(coverage.opt("actualCompletePreviouslyQualifiedBehaviorPreserved"))||
+                !Boolean.TRUE.equals(coverage.opt("actualCurrentIndependentGainIsSeparateFromPriorSourceScopes"))||!Boolean.TRUE.equals(coverage.opt("actualOriginalPriorStageProofScopeRepresented"))||
+                !prior.equals(basis.opt("actualHistoricalIncumbentArtifact"))||!current.getString("programDigest").equals(basis.opt("actualFrozenCandidateProgramDigest"))||
+                !current.getString("resultDigest").equals(basis.opt("actualFreshIndependentResultDigest"))||!Boolean.FALSE.equals(basis.opt("historicalRegressionIsNewIndependentGain"))||
+                !Boolean.FALSE.equals(basis.opt("historicalLabelsUsedToConstructAlternateCandidate"))||!Boolean.FALSE.equals(basis.opt("externalEffectsAuthorized"))||
+                !sha(historical.optString("actualHistoricalRegressionResultDigest")))throw new SecurityException("Original previously qualified behavior has not been cumulatively replayed on the frozen replacement candidate.");
+            java.util.TreeSet<String> required=new java.util.TreeSet<>(),passedCases=new java.util.TreeSet<>(),references=new java.util.TreeSet<>();
+            JSONArray wanted=basis.getJSONArray("actualKnownPriorSuccessCasePins"),passed=historical.getJSONArray("actualHistoricallyPreservedCasePins"),refs=basis.getJSONArray("actualHistoricalOriginalWorkCaseReferences");
+            for(int i=0;i<wanted.length();i++)required.add(wanted.getString(i));for(int i=0;i<passed.length();i++)passedCases.add(passed.getString(i));
+            for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);if(!sha(ref.optString("actualOriginalHistoricalCasePin"))||!sha(ref.optString("resultDigest"))||!sha(ref.optString("nativeOutcomeDigest"))||ref.optString("taskId").isBlank())throw new SecurityException("Original historical source replay witness identity changed.");references.add(ref.getString("actualOriginalHistoricalCasePin"));}
+            if(required.isEmpty()||!required.equals(passedCases)||!required.equals(references)||historical.getJSONArray("actualHistoricalRegressionFailureCasePins").length()!=0||coverage.getJSONArray("actualPreviouslySuccessfulCasesNotYetVerifiedOnFrozenCandidate").length()!=0)throw new SecurityException("Original cumulative historical case coverage incomplete.");}
         }
         return comparison;
     }
@@ -361,6 +376,11 @@ final class ControlProjectCompetence {
             !Boolean.TRUE.equals(full.opt("originalObservationsReplayed")))
             throw new SecurityException("Original competence Work evidence was not host-revalidated.");
         JSONArray sources=dependencies(request,full,"sourceDependencies"),work=dependencies(request,full,"hostEvidenceTaskDependencies");
+        if(competition!=null&&"replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention"))&&competition.optJSONObject("actualHistoricalRegressionReceipt")!=null){
+            JSONArray refs=competition.getJSONObject("actualHistoricalRegressionReceipt").getJSONObject("body").getJSONArray("actualHistoricalOriginalWorkCaseReferences");java.util.HashSet<String> seen=new java.util.HashSet<>();
+            for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);String t=ref.getString("taskId"),digest=ref.getString("resultDigest");if(seen.add(t+":"+digest)){if(!tasks.reviewedResultCurrent(t,digest,project,originalConversation))throw new SecurityException("Original previously validated historical Work source changed.");work.put(t);}}
+            work=unique(work);
+        }
         sourceCurrent(store,project,sources);
         JSONObject descriptor=new JSONObject().put("artifactKind",kind).put("artifactDigest",artifact.getString("digest"));
         if("native-computation".equals(kind)){
@@ -384,7 +404,8 @@ final class ControlProjectCompetence {
             if(competition!=null){descriptor.put("freshIncumbentCompetitionDisposition",competition.getString("recommendedRetention"));
                 if("reuse-existing-equally-qualified-incumbent".equals(competition.opt("recommendedRetention")))descriptor.put("preferredExistingCompetenceDigest",competition.getString("preferredExistingCompetenceDigest"));
                 else if("replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))descriptor.put("exactImprovedIncumbentCapsuleDigest",competition.getString("exactImprovedIncumbentCapsuleDigest"))
-                    .put("actualFreshIncumbentCompetitionReceiptPin",pin(competition)).put("actualFreshIndependentPredecessorImprovement",true);}
+                    .put("actualFreshIncumbentCompetitionReceiptPin",pin(competition)).put("actualFreshIndependentPredecessorImprovement",true);
+                if(competition.optJSONObject("actualHistoricalRegressionReceipt")!=null&&"replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))descriptor.put("actualCumulativeHistoricalNonregressionVerified",true);}
 
         }else{
             JSONObject body=artifact.getJSONObject("body");
@@ -453,7 +474,7 @@ final class ControlProjectCompetence {
         if(prior!=null){
             String old=prior.getJSONObject("value").getString("artifactDigest");
             if(old.equals(original.artifact.getString("digest")))throw new SecurityException("Exact competence is already retained.");
-            if(!"native-computation".equals(original.kind)||!old.equals(original.replacedBaselineDigest))
+            if(!"native-computation".equals(original.kind)||!old.equals(original.replacedBaselineDigest)||!original.descriptor.optBoolean("actualCumulativeHistoricalNonregressionVerified"))
                 throw new SecurityException("A fresh independently assessed differential improvement of the exact incumbent capability is required to replace an active project competence.");
         }
         JSONObject scope=new JSONObject().put("schema",AUTH).put("project",project).put("originalConversation",originalConversation)

@@ -93,6 +93,29 @@ fn modal(g:&mut MeaningGraph,sc:&ContextScope,r:&Value,pin:&str,q:Qualification)
  let negation=r["possibleNegationScopes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
  Ok(Some(expr(g,sc,Expression::Modal{forces,content,negation_scopes:negation,condition,authority_term:None},q,pin)?))
 }
+/// A pragmatic transition depends on its actual prior owner source;
+/// the new report/preference does not. Retraction can remove the historical
+/// edge without invalidating independently admitted present source meaning.
+fn pragmatic_context_links(s:&Interaction,g:&mut MeaningGraph,current:&str,sc:&ContextScope,owner_pin:&str,m:&Value)->Result<(),String>{
+ let transitions=m["actualPragmaticPreferenceTransitions"].as_array().into_iter().flatten().chain(std::iter::once(&m["actualPragmaticPriorReportTransition"]).filter(|v|v.is_object()));
+ for transition in transitions{
+  if transition["externalEffectsAuthorized"]!=false{continue;}let prior=&transition["actualPriorOwnerSourcePin"];let Some(source)=prior["actualOriginalOwnerSource"].as_str().filter(|v|registered_utterance(v))else{continue;};let Some(text)=prior["actualOriginalOwnerSourceText"].as_str()else{continue;};let Some(sha)=prior["actualOriginalOwnerSourceSha256"].as_str()else{continue;};if sha!=hash(text)||prior["actualOriginalProjectIdentity"]!=json!(sc.project_identity){continue;}
+  let Some([a,b])=decode::<[u64;2]>(&prior["actualOriginalOwnerSourceSpan"],"actual original prior pragmatic source span").ok()else{continue;};if a>=b||b-a!=text.len()as u64||source==s.source&&b>g.sources.get(owner_pin).and_then(|p|p.original_byte_span).map(|p|p[0]).unwrap_or(s.source_text_origin_offset){continue;}
+  let Some(language)=prior["actualOriginalLanguage"].as_str()else{continue;};let pin=g.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(sha.into()),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:None,original_byte_span:Some([a,b]),original_time_interval_us:None,model_revision:None,receipt_digest:None})?;
+  let binder=digest("control.meaning.original-pragmatic-transition-scope",transition)?;let prior_scope=scope(s,ScopeMode::Reported,source,&binder,language,None)?;let mut roles=vec![];
+  let preference=transition["actualPreviousCommunicationPreference"].is_object();
+  let original_properties=if preference{vec![&transition["actualPreviousCommunicationPreference"]]}else{transition["actualOriginalReportPropertyComparisons"].as_array().into_iter().flatten().map(|r|&r["actualEarlierOwnerReportedProperty"]).collect::<Vec<_>>()};
+  for row in original_properties{
+   let source_span=if preference{&row["sourcePreferenceSpan"]}else{&row["sourceDescriptorSpan"]};let Some([lo,hi])=decode::<[u64;2]>(source_span,"actual prior pragmatic property span").ok()else{continue;};let Some(raw)=text.get(lo as usize..hi as usize).filter(|v|!v.is_empty())else{continue;};
+   if !preference&&row["sourceDescriptor"].as_str()!=Some(raw){continue;}
+   let term=g.add_term(&prior_scope,TermKind::Concept{namespace:format!("{language}:original-pragmatic-property"),identity:digest("control.meaning.original-pragmatic-property",&json!([raw,row]))?})?;
+   roles.push(SourceRole{role:if preference{"earlier-communication-preference-property".into()}else{"earlier-owner-reported-property".into()},term,original_span:Some([lo,hi]),span_coordinate:"exact-original-local-prior-owner-utterance-source-span".into()});
+  }
+  if roles.is_empty(){continue;}
+  let historical=expr(g,&prior_scope,Expression::SourceRole{predicate:if preference{"native-historical-owner-communication-preference".into()}else{"native-historical-owner-reported-state".into()},roles,original_scope_digest:binder},Qualification::SourceAttributed,&pin)?;
+  g.link(current,&historical,ContextLinkKind::TemporalContinuation,BTreeSet::from([owner_pin.into(),pin]))?;
+ }Ok(())
+}
 fn pragmatic_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pin:&str)->Result<Option<String>,String>{
  if m["actualAllOriginalSourceTokensCovered"]!=true||m["originalSource"]!=s.source||m["externalEffectsAuthorized"]!=false{return Ok(None);}
  let Some(operands)=m["actualPragmaticRoleOperands"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};
@@ -109,6 +132,7 @@ fn pragmatic_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextS
  if !has_owner{return Ok(None);}
  let preference=m["act"]=="communication-preference";let q=if preference&&sc.mode==ScopeMode::Desired{Qualification::Desired}else{Qualification::SourceAttributed};
  let content=expr(g,sc,Expression::SourceRole{predicate:if preference{"native-owner-communication-preference".into()}else{"native-owner-reported-state".into()},roles,original_scope_digest:digest("control.meaning.actual-pragmatic-source-scope",&json!([operands,m["actualPreferenceDimensions"],m["actualPreferenceLifetime"],m["actualOriginalPreferenceTemporalScope"],m["actualReportedStateProperties"],m["qualifiers"],m["actualReportedStateConditional"],m["actualOriginalReportedTemporalScope"]]))?},q.clone(),pin)?;
+ pragmatic_context_links(s,g,&content,sc,pin,m)?;
  if preference{return Ok(Some(expr(g,sc,Expression::Modal{forces:vec!["owner-reported-communication-preference".into(),m["actualPreferenceLifetime"].as_str().unwrap_or("current-turn-only").into()],content,negation_scopes:m["actualPreferenceDimensions"].as_array().into_iter().flatten().filter(|r|r["negativePreference"]==true).map(|r|format!("communication-property-span:{}",r["actualOriginalDescriptorSpan"])).collect(),condition:None,authority_term:None},q,pin)?));}
  let condition=if m["actualReportedStateConditional"]==true&&!qualifier_roles.is_empty(){Some(expr(g,sc,Expression::SourceRole{predicate:"native-original-reported-state-condition".into(),roles:qualifier_roles,original_scope_digest:digest("control.meaning.original-pragmatic-qualifier-scope",&m["qualifiers"])?},Qualification::SourceAttributed,pin)?)}else{None};
  let negations=m["actualReportedStateProperties"].as_array().into_iter().flatten().filter(|r|r["negativeReport"]==true).map(|r|format!("owner-reported-property-span:{}",r["sourceDescriptorSpan"])).collect::<Vec<_>>();
@@ -170,6 +194,43 @@ fn add_role_transfers(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&
  }
  Ok(())
 }
+/// Ellipsis obtains its unstated native predicate and unchanged roles
+/// from the exact earlier inquiry. The earlier query itself is not revised
+/// or re-executed as authority; only the new independent read-only meaning
+/// is admitted, with every inherited source dependency retained.
+fn add_pragmatic_query_continuation(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{
+ let row=&s.meaning["actualPragmaticQuestionContinuation"];if row.is_null(){return Ok(());}
+ if row["actualOriginalInquiryNotSuperseded"]!=true||row["actualPriorInquiryIntentRevised"]!=false||row["actualAllUnchangedOriginalArgumentRolesPreserved"]!=true||row["worldFactsAsserted"]!=false||row["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: native continuation source qualification".into());}
+ let id=row["priorQueryIdentity"].as_str().ok_or("E_SCOPE: original continuation inquiry identity")?;
+ let prior=dialogue::prior_inquiry_for_continuation(s,id).ok_or("E_SCOPE: original continuation inquiry source withdrawn")?;
+ if prior["originalSource"]!=row["priorQuestionSource"]||prior["query"]!=row["priorOriginalNativeQuery"]||prior["originalText"]!=row["priorOriginalQuestionText"]||prior["meaningRoots"]!=row["priorOriginalMeaningRoots"]||!prior["queryIntentSupersededBy"].is_null(){return Err("E_INTEGRITY: inherited original inquiry scope changed".into());}
+ let previous=actual_atoms(&prior["query"]["atoms"]).ok_or("E_SCOPE: original continuation query atoms")?;let current=actual_atoms(&s.meaning["atoms"]).ok_or("E_SCOPE: actual continued query atoms")?;
+ if previous.len()!=current.len()||row["actualContinuedNativeQuery"]["atoms"]!=json!(current)||row["actualContinuedNativeQuery"]["act"]!=s.meaning["act"]||prior["query"]["act"]!=s.meaning["act"]||prior["query"]["excludedBinding"]!=s.meaning["excludedBinding"]{return Err("E_INTEGRITY: current continuation changed original query projection".into());}
+ let changes=decode::<Vec<(usize,usize)>>(&row["actualChangedArgumentOccurrences"],"exact continuation changed role occurrences")?;let changed=changes.iter().copied().collect::<BTreeSet<_>>();if changed.is_empty()||changed.len()!=changes.len(){return Err("E_INTEGRITY: duplicate or empty continuation role scope".into());}
+ for (i,(a,b)) in previous.iter().zip(&current).enumerate(){if a.predicate!=b.predicate||a.negative!=b.negative||a.arguments.len()!=b.arguments.len(){return Err("E_INTEGRITY: inherited continuation predicate or polarity changed".into());}
+  for(j,(x,y))in a.arguments.iter().zip(&b.arguments).enumerate(){if !changed.contains(&(i,j))&&x!=y{return Err("E_INTEGRITY: inherited continuation altered unrelated argument".into());}}
+ }
+ if changed.iter().any(|(i,j)|previous.get(*i).and_then(|a|a.arguments.get(*j)).is_none()){return Err("E_INTEGRITY: continuation role occurrence outside exact original query".into());}
+ if let Some(var)=row["actualSharedVariableBindingPreserved"].as_str(){
+  let value=changed.iter().find_map(|&(i,j)|if previous[i].arguments[j]["var"].as_str()==Some(var){Some(current[i].arguments[j].clone())}else{None}).ok_or("E_INTEGRITY: original continued answer role binding absent")?;let mut binding=Bindings::new();binding.insert(var.into(),value);
+  let rebuilt=previous.iter().map(|a|semantic::substitute_atom(a,&binding)).collect::<Result<Vec<_>,_>>()?;if rebuilt!=current{return Err("E_INTEGRITY: continuation broke shared original answer variable identity".into());}
+ }else{let(first_i,first_j)=changes[0];let old=&previous[first_i].arguments[first_j];let new=&current[first_i].arguments[first_j];if !semantic::variables(old).is_empty()||changed.iter().any(|&(i,j)|previous[i].arguments[j]!=*old||current[i].arguments[j]!=*new){return Err("E_INTEGRITY: continuation changed unrelated original participant identity".into());}}
+ let [root]=roots else{return Err("E_INTEGRITY: continued query did not retain one independently admitted native meaning".into());};if g.exact_native_query(root).is_none_or(|(_,atoms)|atoms!=current){return Err("E_INTEGRITY: continued graph query differs from source-role projection".into());}
+ let prior_source=prior["originalSource"].as_str().filter(|v|registered_utterance(v)).ok_or("E_SCOPE: continued prior owner source")?;let prior_text=prior["originalText"].as_str().ok_or("E_SCOPE: original inquiry source text")?;let prior_sha=hash(prior_text);if row["priorOriginalQuestionSha256"]!=prior_sha{return Err("E_INTEGRITY: inherited original question bytes changed".into());}
+ let original_span=decode::<[u64;2]>(&row["priorOriginalQuestionSpan"],"original prior inquiry source span").ok().filter(|[a,b]|a<b&&b-a==prior_text.len()as u64);
+ let prior_pin=g.add_source(SourcePin{root:prior_source.into(),modality:Modality::OwnerUtterance,sha256:Some(prior_sha),sha256_kind:Some(if original_span.is_some(){"original-utterance-span-bytes".into()}else{"original-utterance-bytes".into()}),scope_digest:None,original_byte_span:original_span,original_time_interval_us:None,model_revision:None,receipt_digest:None})?;
+ let source=row["actualOriginalOwnerContinuationSource"].as_str().filter(|v|registered_utterance(v)).ok_or("E_SCOPE: source continuation original fragment utterance")?;let fragment_text=row["actualOriginalOwnerContinuationText"].as_str().ok_or("E_SCOPE: source continuation original bytes")?;let fragment_sha=hash(fragment_text);
+ if row["actualOriginalOwnerContinuationSha256"]!=fragment_sha{return Err("E_INTEGRITY: continued original fragment source bytes changed".into());}let fragment=&row["actualOriginalContinuationFragment"];let Some([a,b])=decode::<[u64;2]>(&fragment["actualOriginalFragmentSpan"],"exact source continuation operand span").ok()else{return Err("E_SCOPE: original continuation operand span".into());};
+ if fragment_text.get(a as usize..b as usize)!=fragment["actualOriginalFragmentText"].as_str(){return Err("E_INTEGRITY: original continuation operand text changed".into());}
+ let offset=row["actualOriginalOwnerContinuationSourceOffset"].as_u64().ok_or("E_SCOPE: original continuation source offset")?;let fragment_pin=g.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(fragment_sha),sha256_kind:Some("original-utterance-span-bytes".into()),scope_digest:None,original_byte_span:Some([offset,offset.saturating_add(fragment_text.len()as u64)]),original_time_interval_us:None,model_revision:fragment["actualOriginalStructureRevision"].as_str().map(str::to_owned),receipt_digest:None})?;
+ let mut pins=BTreeSet::from([owner.into(),prior_pin.clone(),fragment_pin]);for source in prior["meaningRoots"].as_array().into_iter().flatten().chain(row["sourceRoots"].as_array().into_iter().flatten()).filter_map(Value::as_str).filter(|v|registered_utterance(v)){
+  if pins.iter().any(|id|g.sources.get(id).is_some_and(|p|p.root==source)){continue;}let originals=g.sources.iter().filter(|(_,p)|p.root==source).map(|(id,_)|id.clone()).collect::<Vec<_>>();if originals.is_empty(){pins.insert(g.add_source(SourcePin{root:source.into(),modality:Modality::LearnedSource,sha256:None,sha256_kind:None,scope_digest:None,original_byte_span:None,original_time_interval_us:None,model_revision:None,receipt_digest:row["priorQuestionDigest"].as_str().map(str::to_owned)})?);}else{pins.extend(originals);}
+ }
+ let old=g.alternatives.iter().filter(|a|g.sources.get(&a.original_source_pin).is_some_and(|p|p.root==prior_source&&p.sha256.as_deref()==prior["actualOriginalQuestionSha256"].as_str().or(row["priorOriginalQuestionSha256"].as_str()))).find(|a|g.exact_native_query(&a.expression).is_some_and(|(_,v)|v==previous)).map(|a|a.expression.clone());
+ let old=if let Some(old)=old{old}else{let binder=digest("control.meaning.inherited-original-query-scope",&prior["query"])?;let sc=scope(s,ScopeMode::SourceAttributed,prior_source,&binder,prior["originalLanguage"].as_str().unwrap_or(&s.language),decode(&prior["originalTime"],"source original question time")?)?;
+  let content=atoms_expression(g,&sc,&previous,Qualification::SourceAttributed,&prior_pin)?;let f=if prior["query"]["act"]=="count-query"{SpeechForce::Count}else{SpeechForce::Question};expr(g,&sc,Expression::Speech{force:f,content,original_act:prior["query"]["act"].as_str().unwrap_or("query").into()},Qualification::SourceAttributed,&prior_pin)?};
+ g.require_source_dependencies(root,&pins)?;g.link(root,&old,ContextLinkKind::SourceDependency,pins)?;Ok(())
+}
 fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  let mut graph=graph_for(s)?;let pin=graph.add_source(owner_pin(s,original_span(s)))?;
  let input_digest=meaning_digest(s)?;let binder=digest("control.meaning.current-binding",&json!([s.source,s.source_text_origin_offset,input_digest]))?;
@@ -191,6 +252,7 @@ fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  for row in s.meaning["actualIndependentTypedMeaningAlternatives"].as_array().into_iter().flatten(){let core=digest("control.meaning.independent-reading",row)?;if row!=&s.meaning{alternatives.entry(core).or_insert_with(||row.clone());}}
  for (identity,m) in alternatives.into_iter(){let binder=digest("control.meaning.competing-reading-binding",&json!([s.source,identity]))?;let sc=scope(s,meaning_mode(&m),&s.source,&binder,&s.language,s.time)?;let rs=meaning_roots(s,&mut graph,&m,&sc,&pin,0)?;for r in rs{graph.admit_alternative(r,pin.clone(),identity.clone(),Admission::CompetingCompleteReading,semantic_position(s),original_span(s))?;}}
  add_role_transfers(s,&mut graph,&roots,&pin)?;
+ add_pragmatic_query_continuation(s,&mut graph,&roots,&pin)?;
  // A current explicitly reviewed binary receipt contributes only selected
  // original static source relationships. Preserve the accepted language
  // graph when the optional bounded source projection exceeds its extent.

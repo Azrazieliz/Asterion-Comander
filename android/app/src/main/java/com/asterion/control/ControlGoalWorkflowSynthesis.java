@@ -392,6 +392,38 @@ final class ControlGoalWorkflowSynthesis {
         JSONArray admitted=new JSONArray();long bytes=0;for(JSONObject row:studies.values()){long extent=row.toString().getBytes(StandardCharsets.UTF_8).length;if(bytes+extent>(8L<<20)){coverage=false;continue;}admitted.put(row);bytes+=extent;}
         return new RelationalExperience(new JSONArray(witnesses.values()),work,roots,admitted,coverage);
     }
+    /** Reopen historic original inputs only in the sealed post-freeze
+     * historical regression phase. No historical body is part of the
+     * construction/selection request or stored as a memory invocation default. */
+    private static JSONArray historicalNativeReplaySources(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,JSONArray studies,JSONObject checkpoint,ControlNativeCognition.Kernel call)throws Exception{
+        JSONArray rows=new JSONArray();JSONObject cursor=checkpoint==null?null:checkpoint.optJSONObject("body");if(cursor==null)return rows;
+        if("acquire".equals(cursor.optString("phase"))){JSONObject child=cursor.optJSONObject("child");cursor=child==null?null:child.optJSONObject("body");}
+        if(cursor==null||!"historical-original-regression".equals(cursor.optString("phase")))return rows;
+        String old=cursor.optString("actualHistoricalRegressionTarget");if(!old.matches("[a-f0-9]{64}"))return rows;
+        long bytes=0;java.util.TreeMap<String,JSONObject> required=new java.util.TreeMap<>();
+        for(int i=0;i<studies.length();i++){JSONObject study=studies.getJSONObject(i);JSONArray ids=study.getJSONArray("selectedArtifactIdentities");boolean chosen=false;for(int k=0;k<ids.length();k++)if(old.equals(ids.getString(k)))chosen=true;if(!chosen)continue;
+            JSONObject outcome=study.getJSONObject("nativeOutcome");String task=study.getString("taskId"),result=study.getString("resultDigest"),digest=outcome.getString("digest");
+            required.put(task+":"+result+":"+digest,new JSONObject().put("taskId",task).put("resultDigest",result).put("nativeOutcomeDigest",digest));
+            JSONObject body=outcome.getJSONObject("body"),comp=body.optJSONObject("exactNativeIncumbentComparison"),replay=comp==null?null:comp.optJSONObject("actualHistoricalRegressionReceipt"),basis=replay==null?null:replay.optJSONObject("body");
+            if(!old.equals(body.opt("mechanismArtifactDigest"))||basis==null||!"historical-original-regression-evaluated".equals(replay.opt("state"))||!body.optString("nativeProgramDigest").equals(basis.opt("actualFrozenCandidateProgramDigest"))||!body.optString("actualNativeAssessmentDigest").equals(basis.opt("actualFreshIndependentResultDigest"))||!Boolean.FALSE.equals(basis.opt("historicalRegressionIsNewIndependentGain")))continue;
+            JSONArray preserved=replay.optJSONArray("actualHistoricallyPreservedCasePins"),refs=basis.optJSONArray("actualHistoricalOriginalWorkCaseReferences");java.util.HashSet<String> known=new java.util.HashSet<>();for(int k=0;preserved!=null&&k<preserved.length();k++)known.add(preserved.getString(k));
+            for(int k=0;refs!=null&&k<refs.length();k++){JSONObject ref=refs.getJSONObject(k);if(!known.contains(ref.optString("actualOriginalHistoricalCasePin")))continue;String t=ref.getString("taskId"),r=ref.getString("resultDigest"),d=ref.getString("nativeOutcomeDigest");required.put(t+":"+r+":"+d,new JSONObject().put("taskId",t).put("resultDigest",r).put("nativeOutcomeDigest",d));}
+        }
+        for(JSONObject study:required.values()){
+            String taskId=study.getString("taskId"),result=study.getString("resultDigest");if(!ts.reviewedResultCurrent(taskId,result,project,conversation))continue;
+            JSONObject task=ts.task(taskId),req=task==null?null:task.optJSONObject("request"),full=task==null?null:task.optJSONObject("result");if(req==null||full==null||!result.equals(pin(full)))continue;
+            boolean unified=ControlGoalLearningCycleWork.OP.equals(req.optString("operation"));boolean component=ControlCompetenceAcquisitionWork.OP.equals(req.optString("operation"));if(!unified&&!component)continue;
+            if(unified)ControlGoalLearningCycleWork.requireAdmitted(req);else ControlCompetenceAcquisitionWork.requireAdmitted(req);
+            JSONObject scope=req.getJSONObject(unified?"reviewedGoalLearningCycle":"reviewedCompetenceAcquisition"),r=full.optJSONObject("nativeContinuationResult");if(r==null)r=full;
+            JSONArray choices=new JSONArray().put(r);if(unified){JSONObject next=r.optJSONObject("nextOriginalStudyRequirement");if(next!=null)choices.put(next);JSONArray acquired=r.optJSONArray("actualSourceDerivedCompetenceAcquisitions");for(int k=0;acquired!=null&&k<acquired.length();k++)choices.put(acquired.getJSONObject(k));}
+            JSONObject original=null;for(int k=0;k<choices.length();k++){JSONObject a=choices.getJSONObject(k),nested=a.optJSONObject("actualAcquisition");if(nested!=null)a=nested;JSONObject out=a.optJSONObject("actualUnifiedExperienceOutcome");if(out!=null&&out.optString("digest").equals(study.optString("nativeOutcomeDigest"))&&a.optJSONObject("selectedMapping")!=null&&a.optJSONObject("actualDerivedInputContract")!=null&&a.optJSONObject("independentAssessment")!=null){original=a;break;}}
+            if(original==null)continue;Selected src=select(app,ts,store,project,conversation,scope.getJSONArray("reviewedSourceRefs"),call,false);
+            if(!ts.reviewedResultCurrent(taskId,result,project,conversation))continue;
+            JSONObject row=new JSONObject().put("schema","asterion.control.host-original-historical-regression-source/1").put("taskId",taskId).put("resultDigest",result).put("nativeOutcomeDigest",study.getString("nativeOutcomeDigest")).put("nativeOutcome",original.getJSONObject("actualUnifiedExperienceOutcome")).put("targetArtifact",old).put("selectedMapping",original.getJSONObject("selectedMapping")).put("actualDerivedInputContract",original.getJSONObject("actualDerivedInputContract")).put("originalNativeAssessment",original.getJSONObject("independentAssessment")).put("sourceObservations",src.observations).put("hostSelectedOriginalSourcesRevalidated",true).put("historicalRegressionOnly",true).put("externalEffectsAuthorized",false);
+            long n=row.toString().getBytes(StandardCharsets.UTF_8).length;if(bytes+n>(8L<<20))continue;bytes+=n;rows.put(row);
+        }
+        return rows;
+    }
     private static void validateRelationalExperience(Context app,String project,String conversation,String objective,boolean structured,JSONObject skills,RelationalExperience expected)throws Exception{
         RelationalExperience current=reopenRelationalExperience(app,project,conversation,objective,structured,skills);
         if(!current.witnesses.toString().equals(expected.witnesses.toString())||!current.workIds.equals(expected.workIds)||!current.roots.equals(expected.roots)||!current.nativeOutcomeStudies.toString().equals(expected.nativeOutcomeStudies.toString())||current.nativeCaseCoverageComplete!=expected.nativeCaseCoverageComplete)throw new SecurityException("Original independently qualified source mechanism scope changed.");
@@ -440,7 +472,7 @@ final class ControlGoalWorkflowSynthesis {
                 throw new SecurityException("Exact original source-role mapping review required.");
             q.put("scopeDigest",scopeDigest).put("selectedMappingDigest",mappingDigest);
         }
-        if(checkpoint!=null)q.put("checkpoint",checkpoint);
+        if(checkpoint!=null){q.put("checkpoint",checkpoint);q.put("actualHostOriginalHistoricalRegressionSources",historicalNativeReplaySources(app,ts,store,project,conversation,relational.nativeOutcomeStudies,checkpoint,call));}
         JSONObject result=call.call(q);
         if(prior!=null){ControlCompetenceAcquisitionWork.PriorFailure currentPrior=ControlCompetenceAcquisitionWork.priorFailure(ts,project,conversation,prior.reference());if(!pin(prior.reference()).equals(pin(currentPrior.reference())))throw new SecurityException("Original prior failed mechanism changed.");}
         Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);
@@ -755,7 +787,7 @@ final class ControlGoalWorkflowSynthesis {
             .put("studyPartitions",scope.getJSONObject("studyPartitions")).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",Math.min(128L<<20,grant==null?128L<<20:grant.optLong("memoryBytes",128L<<20)))
                 .put("work",100_000L).put("steps",100_000L).put("primitiveWork",4_000_000L));
-        if(checkpoint!=null)q.put("checkpoint",checkpoint);
+        if(checkpoint!=null){q.put("checkpoint",checkpoint);q.put("actualHostOriginalHistoricalRegressionSources",historicalNativeReplaySources(app,ts,store,project,conversation,actual.nativeOutcomeStudies,checkpoint,call));}
         JSONObject result=call.call(q);
         if(!"suspended".equals(result.optString("state"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
             result.put("actualIndependentRelationalMechanismStudies",acquireRelationalStudies(actual.originals,scope.getJSONObject("studyPartitions"),call));

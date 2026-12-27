@@ -155,7 +155,7 @@ fn acquisition_query(q:&Value,p:&Partitions,v:&Value,gap:&Value)->R<Value>{
  let mut a=scoped(q,&all);a["goalDraft"]=v["goalDraft"].clone();a["skills"]=v["skills"].clone();if !gap.is_null(){a["selectedGap"]=gap.clone();}
  a["fitSourceIds"]=json!(p.fit);a["evaluationSourceIds"]=json!(evaluation);a["operatorSourceIds"]=json!(p.operators);
  a["actualHostRevalidatedDurableExperienceWitnesses"]=q["actualHostRevalidatedDurableExperienceWitnesses"].clone();
- a["actualHostRevalidatedNativeOutcomeStudies"]=q["actualHostRevalidatedNativeOutcomeStudies"].clone();a["actualHostNativeCaseCoverageTransportComplete"]=q["actualHostNativeCaseCoverageTransportComplete"].clone();
+ a["actualHostRevalidatedNativeOutcomeStudies"]=q["actualHostRevalidatedNativeOutcomeStudies"].clone();a["actualHostNativeCaseCoverageTransportComplete"]=q["actualHostNativeCaseCoverageTransportComplete"].clone();a["actualHostOriginalHistoricalRegressionSources"]=q["actualHostOriginalHistoricalRegressionSources"].clone();
  Ok(a)
 }
 fn exact_mapping(m:&Value)->bool{

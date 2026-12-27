@@ -355,6 +355,7 @@ fn finish_plan(s:&mut Interaction,mut plan:Value,grant:&Value,cancel:&AtomicBool
  offer(s,pending,choices,grant,cancel)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ if pragmatic_revision::advance_continuation(s,grant,cancel)?{return Ok(());}
  let mut plan=s.discourse[ACQUIRE_FIELD].clone();if plan["schema"]!=PLAN_SCHEMA||!valid("control.source-correction-acquisition",&plan)||plan["originalSource"]!=s.source||plan["originalSourceTextOffset"].as_u64()!=Some(s.source_text_origin_offset)||plan["originalTextSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||plan["projectIdentity"]!=scope(s)||plan["knowledgeRevision"]!=s.knowledge.revision{return Err("E_INTEGRITY: exact ongoing correction source plan changed".into());}
  let atoms=decode::<Vec<Atom>>(&plan["originalAtoms"],"original correction source factors")?;let next=plan["nextClause"].as_u64().unwrap_or(0)as usize;
  if next>=atoms.len(){finish_plan(s,plan,grant,cancel)?;return Ok(());}

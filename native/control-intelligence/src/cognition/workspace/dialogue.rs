@@ -1437,6 +1437,7 @@ pub(super) fn concept_induction_feedback(s:&mut Interaction,budget:usize,cancel:
 
 mod pragmatic_dialogue;
 mod pragmatic_frame;
+mod pragmatic_continuity;
 pub(super) fn pragmatic_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{pragmatic_dialogue::begin(s,grant,cancel)}
 pub(super) fn pragmatic_finalize(s:&mut Interaction,grant:&Value,cancel:&AtomicBool){if let Err(detail)=pragmatic_dialogue::finalize(s,grant,cancel){if s.answers.is_object(){s.answers["nativePragmaticPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn pragmatic_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{pragmatic_dialogue::retained_after_retraction(s,removed)}
@@ -1547,3 +1548,7 @@ pub(super) fn foreign_event_continuation_choose(s:&mut Interaction,grant:&Value,
 pub(super) fn foreign_event_continuation_reply(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{foreign_roles::event_continuation_reply(s,grant,c)}
 
 pub(super) fn compose_evaluated_scopes(s:&mut Interaction,rows:&[Value],grant:&Value,c:&AtomicBool)->Result<(String,Value),String>{interaction_sequence::compose_evaluated_scopes(s,rows,grant,c)}
+
+/// Exact retained original inquiry record for source-dependent read-only
+/// continuation admission. The semantic graph revalidates its own operands.
+pub(super) fn prior_inquiry_for_continuation(s:&Interaction,id:&str)->Option<Value>{discourse_purpose::query_identity(s,id)}
