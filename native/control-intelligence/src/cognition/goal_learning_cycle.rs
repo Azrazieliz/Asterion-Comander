@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use super::{goal_workflow_adapter,goal_competence_acquisition,goal_composite_skill,hybrid_workflow,native_skill};
 type R<T>=Result<T,String>;
 mod experience_principles;
-pub(super) use experience_principles::{study as study_experience_principles,apply_principle_capsule};
+pub(super) use experience_principles::{study as study_experience_principles,apply_principle_capsule,execute_context_revision_law};
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_INPUT: unified source study {k}"))}
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: unified original goal learning cycle".into())}else{Ok(())}}

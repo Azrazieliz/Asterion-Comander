@@ -353,3 +353,5 @@ pub(super) fn reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
 pub(super) fn embedded_query(s:&Interaction,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize)->Vec<Value>{
  derive_force(s,&s.text,language,pack,graph,rank,true)
 }
+
+pub(super) fn composed_quantifier_readings(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{quantified::composed_readings(s,pack,graph,rank,memory,cancel)}

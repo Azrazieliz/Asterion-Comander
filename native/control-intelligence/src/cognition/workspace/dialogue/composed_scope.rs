@@ -1,0 +1,446 @@
+//! Native finite-clause composition. Original clause leaves retain their own
+//! complete role/quantifier interpretation, and the dependency attachment
+//! tree determines candidate logical scope, not word-order rewriting.
+//! Four-valued support/refutation is computed independently for every reading.
+use super::*;
+
+const LIMIT:usize=16;
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="kebab-case")]
+enum Expr{
+ Ground{atoms:Vec<Atom>,evidence:Value},
+ Quantified{reading:Value,source_surface:String},
+ Event{atoms:Vec<Atom>,evidence:Value,source_surface:String},
+ All{children:Vec<Expr>,source_operator:Value},
+ Any{children:Vec<Expr>,source_operator:Value},
+ Given{guard:Box<Expr>,then:Box<Expr>,source_operator:Value},
+ Not{child:Box<Expr>,source_operator:Value},
+}
+impl Expr{
+ fn semantic_key(&self)->Value{match self{
+  Self::Ground{atoms,..}=>json!(["ground",atoms]),
+  Self::Quantified{reading:r,..}=>json!(["quantifier",r["quantifier"],r["premises"],r["conclusion"],r["quantifierScope"]["quantifierOperatorNegated"],r["temporalScope"]]),
+  Self::Event{atoms,evidence,..}=>json!(["event",atoms,evidence["actualUnresolvedEventDescriptions"],evidence["originalSourceEventReading"]["relation"],evidence["originalSourceEventReading"]["left"]["signature"],evidence["originalSourceEventReading"]["right"]["signature"]]),
+  Self::All{children,..}|Self::Any{children,..}=>{let mut keys=children.iter().map(Self::semantic_key).collect::<Vec<_>>();keys.sort_by_key(Value::to_string);keys.dedup();json!([if matches!(self,Self::All{..}){"all"}else{"any"},keys])},
+  Self::Given{guard,then,..}=>json!(["given",guard.semantic_key(),then.semantic_key()]),
+  Self::Not{child,..}=>json!(["not",child.semantic_key()])
+ }}
+}
+fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
+fn role(n:&Value)->&str{n["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("")}
+fn original_operator(language:&str,n:&Value)->Option<&'static str>{
+ if role(n)!="cc"||n["partOfSpeech"]!="CCONJ"{return None;}
+ match(language,n["surface"].as_str()?.to_lowercase().as_str()){
+  ("en","and")|("fr","et")|("de","und")=>Some("all"),
+  ("en","or")|("fr","ou")|("de","oder")=>Some("any"),
+  _=>None
+ }
+}
+/// Cheap activation only for structural grammatical forms. They merely
+/// authorize parsing; the acquired graph and all independent readings
+/// determine whether the composed semantic path actually applies.
+fn possible(text:&str)->bool{
+ let words=text.split(|c:char|!c.is_alphabetic()).map(str::to_lowercase).collect::<Vec<_>>();
+ words.iter().any(|w|matches!(w.as_str(),"or"|"ou"|"oder"))||
+ words.iter().filter(|w|matches!(w.as_str(),"and"|"et"|"und"|"or"|"ou"|"oder"|"if"|"si"|"falls"|"wenn"|"unless")).count()>=2
+}
+fn quantifier(n:&Value)->bool{
+ control_language_structure::role_normalization::explicitly_quantified(n)||foreign_roles::quantified_operator(n)||matches!(n["partOfSpeech"].as_str(),Some("DET"|"PRON"))&&n["tag"].as_str().is_some_and(|t|t.contains("PronType=Ind"))
+}
+fn project(graph:&Value,root:u64,ids:&BTreeSet<u64>)->Value{
+ let mut copy=graph.clone();let mut rows=graph["tokens"].as_array().into_iter().flatten().filter(|n|id(n).is_some_and(|i|ids.contains(&i))).cloned().collect::<Vec<_>>();
+ for n in &mut rows{if id(n)==Some(root){n["head"]=json!(0);n["relation"]=json!("root");}}
+ copy["root"]=json!(root);copy["tokens"]=json!(rows);copy
+}
+fn source_surface(graph:&Value,text:&str,ids:&BTreeSet<u64>)->String{
+ let mut spans=graph["tokens"].as_array().into_iter().flatten().filter(|n|id(n).is_some_and(|i|ids.contains(&i))).filter_map(|n|n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64())).collect::<Vec<_>>();spans.sort_unstable();
+ spans.into_iter().filter_map(|(a,b)|text.get(a as usize..b as usize)).collect::<Vec<_>>().join(" ")
+}
+struct Composer<'a>{
+ s:&'a Interaction,model:&'a control_language_structure::StructureModel,
+ pack:Option<&'a control_language_structure::multilingual_pack::Pack>,
+ graph:&'a Value,scope:&'a Value,memory:u64,rank:usize,cancel:&'a AtomicBool,
+ used:BTreeSet<u64>,active:BTreeSet<u64>,work:usize,
+}
+impl Composer<'_>{
+ fn node(&self,token:u64)->Option<&Value>{self.graph["tokens"].as_array()?.iter().find(|n|id(n)==Some(token))}
+ fn clause(&self,root:u64)->Option<&Value>{self.scope["clauses"].as_array()?.iter().find(|n|n["clauseTokenId"].as_u64()==Some(root))}
+ fn leaf(&mut self,root:u64,ids:&BTreeSet<u64>)->Result<Vec<Expr>,String>{
+  if ids.is_empty()||ids.len()>32||self.work>=48{return Ok(vec![]);}self.work+=1;
+  let mut selected=ids.clone();let mut inherited=Value::Null;
+  if self.clause(root).is_some_and(|r|r["hasIndependentSubject"]!=true){
+   let mut parent=root;let mut visited=BTreeSet::new();
+   loop{
+    if !visited.insert(parent)||visited.len()>5{break;}
+    let Some(edge)=self.scope["scopeEdges"].as_array().into_iter().flatten().find(|r|r["childClauseTokenId"].as_u64()==Some(parent)&&r["actualPredictedAttachment"]=="conj")else{break;};
+    let Some(p)=edge["parentClauseTokenId"].as_u64()else{break;};let Some(clause)=self.clause(p)else{break;};
+    let roles=clause["argumentRoleWitnesses"].as_array().into_iter().flatten().filter(|r|r["actualRoleHead"]["predictedDependencyRole"]=="nsubj"&&r["independentEmbeddedClause"]!=true).collect::<Vec<_>>();
+    if let [r]=roles.as_slice(){let Some(subject)=r["actualRoleHead"]["tokenId"].as_u64()else{break;};
+     let shared=r["sourceRoleScopeTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
+     if shared.is_empty()||shared.iter().filter_map(|i|self.node(*i)).any(quantifier){break;}
+     selected.extend(&shared);inherited=json!({"actualOriginalSubjectTokenId":subject,"actualOriginalSubjectRole":r,"originalCoordinationParentScope":p,"projectedChildScope":root,"sourceSubjectIdentityReusedNotInvented":true});break;
+    }else if !roles.is_empty(){break;}parent=p;
+   }
+  }
+  let mut graph=project(self.graph,root,&selected);if let Some(subject)=inherited["actualOriginalSubjectTokenId"].as_u64(){for n in graph["tokens"].as_array_mut().unwrap(){if id(n)==Some(subject){n["head"]=json!(root);}}}
+  let nodes=graph["tokens"].as_array().unwrap();
+  // Quantifier and relative restrictions stay attached to their own leaf,
+  // never turn into a literal nominal string or unbound variable.
+  if nodes.iter().any(quantifier){
+   let rows=if let Some(pack)=self.pack{foreign_roles::composed_quantifier_readings(self.s,pack,&graph,self.rank,self.memory,self.cancel)?}else{open_dialogue::composed_quantifier_readings(self.s,self.model,&graph,self.rank,self.memory,self.cancel)?};
+   let source_surface=source_surface(self.graph,&self.s.text,ids);return Ok(rows.into_iter().map(|reading|Expr::Quantified{reading,source_surface:source_surface.clone()}).collect())
+  }
+  let rows=if let Some(pack)=self.pack{foreign_roles::embedded_query(self.s,&self.model.language,pack,&graph,self.rank)}else{open_dialogue::modal_content_candidates(self.s,self.model,&graph,self.rank,self.memory,true,self.cancel)?};
+  let mut out=vec![];let mut seen=BTreeSet::new();
+  for mut row in rows{
+   let m=&row["meaning"];if m["act"]!="query"||m["sourceTypedAnswerConstraint"].is_object()||m["sourceTypedAnswerConstraints"].is_array()||m["supersedesFact"].is_string()||row["unresolvedReference"].is_object()||m["openEventFrame"].is_object(){continue;}
+   let Ok(atoms)=decode::<Vec<Atom>>(&m["atoms"],"scoped native ground relation")else{continue;};
+   if atoms.is_empty()||atoms.len()>8||atoms.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")){continue;}
+   if seen.insert(json!(&atoms).to_string()){if inherited.is_object(){row["actualInheritedSourceSubject"]=inherited.clone();}out.push(Expr::Ground{atoms,evidence:row});}
+  }
+  Ok(out)
+ }
+ fn scope(&mut self,root:u64,depth:usize,skip:&BTreeSet<u64>)->Result<Vec<Expr>,String>{
+  if depth>5||!self.active.insert(root){return Ok(vec![]);}
+  let Some(clause)=self.clause(root).cloned()else{return Ok(vec![]);};
+  let mut ids=clause["ownedSourceTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
+  let mut edges=self.scope["scopeEdges"].as_array().into_iter().flatten().filter(|e|e["parentClauseTokenId"].as_u64()==Some(root)).cloned().collect::<Vec<_>>();
+  edges.sort_by_key(|e|e["originalEmbeddedClausePredicate"]["originalSpan"][0].as_u64().unwrap_or(0));
+  // Relative or clausal argument content belongs to the leaf's own scope,
+  // not a new factual conjunct. Keep exact descendant token ownership.
+  let embedded=edges.iter().filter(|e|matches!(e["actualPredictedAttachment"].as_str(),Some("acl:relcl"|"acl"|"ccomp"|"xcomp"))).filter_map(|e|e["childClauseTokenId"].as_u64()).collect::<BTreeSet<_>>();
+  let mut embedded_all=embedded.clone();
+  for _ in 0..16{let old=embedded_all.clone();for e in self.scope["scopeEdges"].as_array().into_iter().flatten(){if e["parentClauseTokenId"].as_u64().is_some_and(|v|old.contains(&v)){if let Some(v)=e["childClauseTokenId"].as_u64(){embedded_all.insert(v);}}}if old==embedded_all{break;}}
+  for child in embedded_all{if let Some(c)=self.clause(child){ids.extend(c["ownedSourceTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64));}}
+  edges.retain(|e|e["childClauseTokenId"].as_u64().is_none_or(|v|!embedded.contains(&v)));
+  if !skip.is_subset(&ids){return Ok(vec![]);}ids.retain(|i|!skip.contains(i));
+  for token in ids.iter().chain(skip.iter()){if !self.used.insert(*token){return Ok(vec![]);}}
+  let event_edges=edges.iter().filter(|e|e["actualPredictedAttachment"]=="advcl"&&e["originalOperatorMarkers"].as_array().is_some_and(|m|m.iter().any(|r|r["candidateOperatorMeanings"].as_array().is_some_and(|v|v.iter().any(|x|matches!(x.as_str(),Some("main-before-subordinate"|"subordinate-before-main"|"temporal-overlap"|"temporal-association"|"subordinate-reported-explanation"|"reported-contrast"))))))).cloned().collect::<Vec<_>>();
+  let mut readings=if event_edges.is_empty(){self.leaf(root,&ids)?}else{
+   if self.model.language!="en"||event_edges.len()!=1{return Ok(vec![]);}
+   let edge=&event_edges[0];let Some(child)=edge["childClauseTokenId"].as_u64()else{return Ok(vec![]);};
+   if self.scope["scopeEdges"].as_array().into_iter().flatten().any(|e|e["parentClauseTokenId"].as_u64()==Some(child)){return Ok(vec![]);}
+   let Some(c)=self.clause(child)else{return Ok(vec![]);};let child_ids=c["ownedSourceTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
+   let markers=edge["originalOperatorMarkers"].as_array().map(Vec::as_slice).unwrap_or(&[]);let [marker]=markers else{return Ok(vec![]);};
+   // A temporal/conditional ambiguity cannot be resolved by discarding
+   // the conditional reading merely because event identity is known.
+   if marker["candidateOperatorMeanings"].as_array().is_none_or(|m|m.len()!=1){return Ok(vec![]);}
+   if ids.iter().chain(child_ids.iter()).filter_map(|i|self.node(*i)).any(|n|n["tag"].as_str().is_some_and(|t|t.contains("Polarity=Neg"))||n["surface"].as_str().is_some_and(|v|matches!(v.to_ascii_lowercase().as_str(),"not"|"n't"|"never"))){return Ok(vec![]);}
+   for token in &child_ids{if !self.used.insert(*token){return Ok(vec![]);}}
+   let complete=ids.union(&child_ids).copied().collect::<BTreeSet<_>>();let projected=project(self.graph,root,&complete);
+   let rows=event_reasoning::composed_query_readings(self.s,self.model,&projected,self.rank,self.memory,self.cancel)?;
+   let source_surface=source_surface(self.graph,&self.s.text,&complete);edges.retain(|e|e!=edge);
+   rows.into_iter().filter_map(|r|{let atoms=decode::<Vec<Atom>>(&r["actualEventRelationAtoms"],"composed event relation atoms").ok()?;Some(Expr::Event{atoms,evidence:r,source_surface:source_surface.clone()})}).collect()
+  };if readings.is_empty(){return Ok(vec![]);}
+  let mut coords=vec![];let mut guards=vec![];
+  for edge in edges{
+   let Some(child)=edge["childClauseTokenId"].as_u64()else{return Ok(vec![]);};
+   let markers=edge["originalOperatorMarkers"].as_array().map(Vec::as_slice).unwrap_or(&[]);let [marker]=markers else{return Ok(vec![]);};
+   if marker["originalMarkerModifiers"].as_array().is_none_or(|v|!v.is_empty()){return Ok(vec![]);}
+   let Some(mark)=marker["originalMarker"]["tokenId"].as_u64()else{return Ok(vec![]);};let Some(n)=self.node(mark)else{return Ok(vec![]);};
+   let kind=match edge["actualPredictedAttachment"].as_str(){
+    Some("conj")=>original_operator(&self.model.language,n),
+    Some("advcl")=>match marker["candidateOperatorMeanings"].as_array().map(Vec::as_slice){Some([v])if v=="conditional-trigger"=>Some("given"),Some([v])if v=="exception-condition"=>Some("unless"),_=>None},
+    _=>None
+   };
+   let Some(kind)=kind else{return Ok(vec![]);};
+   let child_rows=self.scope(child,depth+1,&BTreeSet::from([mark]))?;if child_rows.is_empty(){return Ok(vec![]);}
+   if matches!(kind,"given"|"unless"){guards.push((kind,edge,child_rows));}else{coords.push((kind,edge,child_rows));}
+  }
+  // With mixed sibling connectives, association is not assumed. Derive
+  // both complete groupings when a single source graph leaves it open.
+  if coords.len()==2&&coords[0].0!=coords[1].0{
+   let (first_op,first_e,first)=&coords[0];let(second_op,second_e,second)=&coords[1];let mut next=vec![];
+   for a in &readings{for b in first{for c in second{
+    let l=combine(first_op,a.clone(),b.clone(),first_e.clone());
+    next.push(combine(second_op,l,c.clone(),second_e.clone()));
+    let r=combine(second_op,b.clone(),c.clone(),second_e.clone());
+    next.push(combine(first_op,a.clone(),r,first_e.clone()));
+    if next.len()>LIMIT{return Err("E_SCOPE_COMPOSITION_BOUND".into());}
+   }}}readings=next;
+  }else{
+   if coords.len()>2&&coords.windows(2).any(|p|p[0].0!=p[1].0){return Ok(vec![]);}
+   for(op,e,rows)in coords{let mut next=vec![];for a in &readings{for b in &rows{next.push(combine(op,a.clone(),b.clone(),e.clone()));if next.len()>LIMIT{return Err("E_SCOPE_COMPOSITION_BOUND".into());}}}readings=next;}
+  }
+  // Separately attached condition clauses can govern either the whole
+  // coordinate construction or only its parent. Do not select one
+  // silently. This first complete mechanism admits one guard per root;
+  // nested independent guard trees are recursive.
+  if guards.len()>1{return Ok(vec![]);}
+  if let Some((kind,e,rows))=guards.pop(){let mut next=vec![];for a in &readings{for b in &rows{
+   let guard=if kind=="unless"{Expr::Not{child:Box::new(b.clone()),source_operator:e.clone()}}else{b.clone()};
+   next.push(Expr::Given{guard:Box::new(guard.clone()),then:Box::new(a.clone()),source_operator:e.clone()});
+   if let Expr::All{children,source_operator}|Expr::Any{children,source_operator}=a{
+    if children.len()==2{
+     let first=Expr::Given{guard:Box::new(guard),then:Box::new(children[0].clone()),source_operator:e.clone()};
+     next.push(combine(if matches!(a,Expr::All{..}){"all"}else{"any"},first,children[1].clone(),source_operator.clone()));
+    }
+   }
+   if next.len()>LIMIT{return Err("E_SCOPE_COMPOSITION_BOUND".into());}
+  }}readings=next;}
+  self.active.remove(&root);Ok(readings)
+ }
+}
+fn combine(op:&str,a:Expr,b:Expr,source_operator:Value)->Expr{
+ if op=="all"{Expr::All{children:vec![a,b],source_operator}}else{Expr::Any{children:vec![a,b],source_operator}}
+}
+#[derive(Clone,Copy,Default)]
+struct Support{yes:bool,no:bool}
+impl Support{
+ fn status(self)->&'static str{match(self.yes,self.no){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"}}
+ fn from_status(v:&Value)->Self{match v.as_str(){Some("supported")=>Self{yes:true,no:false},Some("refuted")=>Self{yes:false,no:true},Some("inconsistent")=>Self{yes:true,no:true},_=>Self::default()}}
+ fn invert(self)->Self{Self{yes:self.no,no:self.yes}}
+}
+fn aggregate(values:&[Support],all:bool)->Support{if values.is_empty(){return Support::default();}if all{Support{yes:values.iter().all(|v|v.yes),no:values.iter().any(|v|v.no)}}else{Support{yes:values.iter().any(|v|v.yes),no:values.iter().all(|v|v.no)}}}
+/// Guard normalization preserves explicit negation and alternatives; no
+/// material implication, no negation-as-failure and no domain closure.
+fn guard_branches(expr:&Expr,negate:bool)->Option<Vec<Vec<Atom>>>{
+ match expr{
+  Expr::Ground{atoms,..}=>if negate{Some(atoms.iter().map(|a|vec![a.opposite()]).collect())}else{Some(vec![atoms.clone()])},
+  Expr::Not{child,..}=>guard_branches(child,!negate),
+  Expr::All{children,..}|Expr::Any{children,..}=>{
+   let all=matches!(expr,Expr::All{..})!=negate;let mut result=if all{vec![vec![]]}else{vec![]};
+   for child in children{let next=guard_branches(child,negate)?;if all{let mut joined=vec![];for a in &result{for b in &next{let mut v=a.clone();v.extend(b.clone());if v.len()>16{return None;}joined.push(v);if joined.len()>8{return None;}}}result=joined;}else{result.extend(next);if result.len()>8{return None;}}}
+   Some(result)
+  }
+  _=>None,
+ }
+}
+struct Context{assumptions:Vec<Atom>,proof:Value}
+/// A live proof can be reused inside an assumption branch only if no
+/// ancestor asserts the opposite of any assumed premise. Check the actual
+/// native proof DAG, including source validity, rather than a proof label.
+fn compatible_belief(s:&Interaction,id:&str,assumptions:&[Atom])->bool{
+ let Some(slot)=s.knowledge.beliefs.iter().position(|b|b.as_ref().is_some_and(|b|b.id==id))else{return false;};
+ let mut pending=vec![slot];let mut visited=BTreeSet::new();
+ while let Some(i)=pending.pop(){if !visited.insert(i){continue;}if visited.len()>128{return false;}
+  let Some(b)=s.knowledge.beliefs.get(i).and_then(Option::as_ref)else{return false;};
+  if b.epistemic.conditional()||!b.valid.contains(s.time)||assumptions.contains(&b.atom.opposite()){return false;}
+  pending.extend(b.parents.iter().copied());
+ }
+ true
+}
+fn compatible_conditional(s:&Interaction,ctx:&Context,row:&Value)->bool{
+ let Some(slot)=row["actualDerivationNode"].as_u64().map(|v|v as usize)else{return false;};let Some(nodes)=ctx.proof["actualConditionalProofNodes"].as_array()else{return false;};
+ let mut pending=vec![slot];let mut visited=BTreeSet::new();
+ while let Some(i)=pending.pop(){if !visited.insert(i){continue;}if visited.len()>64{return false;}
+  let Some(node)=nodes.get(i)else{return false;};if node["node"].as_u64()!=Some(i as u64){return false;}
+  let receipt=&node["actualProofReceipt"];
+  for observed in receipt["actualObservedSidePremises"].as_array().into_iter().flatten(){let Some(bid)=observed["actualLiveBeliefId"].as_str()else{return false;};if !compatible_belief(s,bid,&ctx.assumptions){return false;}}
+  pending.extend(receipt["conditionalParentNodes"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|v|v as usize));
+ }
+ true
+}
+struct Evaluator<'a>{s:&'a Interaction,grant:&'a Value,cancel:&'a AtomicBool,work:u64,max:u64}
+impl Evaluator<'_>{
+ fn charge(&mut self,n:u64)->Result<bool,String>{if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: composed source scope".into());}if self.work.saturating_add(n)>self.max{return Ok(false);}self.work=self.work.saturating_add(n);Ok(true)}
+ fn context(&mut self,mut assumptions:Vec<Atom>)->Result<Option<Context>,String>{
+  assumptions.sort_by_key(Atom::key);assumptions.dedup();if assumptions.len()>16||assumptions.iter().any(|a|assumptions.contains(&a.opposite())){return Ok(None);}
+  let budget=self.max.saturating_sub(self.work).min(2048);if budget<16{return Ok(None);}let mut grant=self.grant.clone();grant["work"]=json!(budget);
+  let rows=assumptions.iter().map(|a|json!({"originalProposition":{"atom":a,"originalSource":self.s.source,"assumptionNotAsserted":true},"actualCurrentProofNotOverwritten":true})).collect::<Vec<_>>();
+  let proof=discourse_hypothetical::compose(self.s,&rows,self.s.time,&grant,self.cancel)?;
+  self.work=self.work.saturating_add(proof["actualJoinAttempts"].as_u64().unwrap_or(budget).max(1));
+  Ok(Some(Context{assumptions,proof}))
+ }
+ fn atom(&self,a:&Atom,ctx:Option<&Context>)->Result<(Support,Value),String>{
+  let observed=self.s.knowledge.query(a,self.s.time)?;let mut support=Support::from_status(&observed["status"]);
+  let mut assumed=Value::Null;let mut derived=vec![];
+  if let Some(ctx)=ctx{
+   // Assumed alternatives are isolated. A contradictory actual observation
+   // remains visible but cannot override the explicit counterfactual premise.
+   if ctx.assumptions.contains(a){support=Support{yes:true,no:false};assumed=json!(a);}
+   else if ctx.assumptions.contains(&a.opposite()){support=Support{yes:false,no:true};assumed=json!(a.opposite());}
+   else{
+    // Do not import a derived observation whose ancestry depends on an
+    // assumption's opposite. Direct observations not contradicted by
+    // the assumptions remain valid side premises.
+    let usable=|w:&Value|w["belief"].as_str().is_some_and(|bid|compatible_belief(self.s,bid,&ctx.assumptions));
+    support=Support{yes:observed["positive"].as_array().is_some_and(|v|v.iter().any(&usable)),no:observed["negative"].as_array().is_some_and(|v|v.iter().any(&usable))};
+    for row in ctx.proof["actualConditionalConclusions"].as_array().into_iter().flatten(){
+     if row["opposingOriginalAssumption"]==true||row["opposingConditionalConclusion"]==true||row["opposingConditionalPrerequisite"]==true||!compatible_conditional(self.s,ctx,row){continue;}
+     if row["actualConditionalConclusion"]==json!(a){support.yes=true;derived.push(row.clone());}
+     if row["actualConditionalConclusion"]==json!(a.opposite()){support.no=true;derived.push(row.clone());}
+    }
+   }
+  }
+  Ok((support,json!({"atom":a,"status":support.status(),"actualCurrentProof":observed,"exactIsolatedAssumption":assumed,"actualHypotheticalDerivation":derived,"hypotheticalNotObserved":ctx.is_some()})))
+ }
+ fn eval(&mut self,expr:&Expr,ctx:Option<&Context>,depth:usize)->Result<(Support,Value),String>{
+  if depth>8||!self.charge(1)?{return Ok((Support::default(),json!({"status":"unknown","boundedIncomplete":true})));}let result=match expr{
+   Expr::Ground{atoms,..}=>{let mut states=vec![];let mut rows=vec![];for a in atoms{if !self.charge(1)?{states.push(Support::default());continue;}let(v,r)=self.atom(a,ctx)?;states.push(v);rows.push(r);}let v=aggregate(&states,true);(v,json!({"kind":"ground","status":v.status(),"proofs":rows}))}
+   Expr::Quantified{reading,..}=>{
+    if ctx.is_some(){(Support::default(),json!({"kind":"quantified","status":"unknown","conditionalQuantifierProofNotEstablished":true}))}
+    else{let budget=self.max.saturating_sub(self.work);let mut grant=self.grant.clone();grant["work"]=json!(budget);if budget<16{(Support::default(),json!({"kind":"quantified","status":"unknown","boundedIncomplete":true}))}else{
+     let r=open_dialogue::evaluate_quantified_scopes(&self.s.knowledge,&json!([reading]),self.s.time,None,&grant,self.cancel)?;
+     self.work=self.work.saturating_add(r["progress"]["workThisGrant"].as_u64().unwrap_or(budget));
+     let v=if r["complete"]==true{Support::from_status(&r["status"])}else{Support::default()};(v,json!({"kind":"quantified","status":v.status(),"actualScopedQuantifierProof":r,"boundedIncomplete":r["complete"]!=true}))
+    }}
+   }
+   Expr::Event{atoms,evidence,..}=>{
+    if ctx.is_some()||atoms.is_empty(){(Support::default(),json!({"kind":"event","status":"unknown","actualOriginalEventScope":evidence,"eventOccurrenceOrHypotheticalRelationNotEstablished":true}))}
+    else{let mut reports=vec![];let mut values=vec![];for a in atoms{if !self.charge(1)?{values.push(Support::default());continue;}let r=event_reasoning::composed_relation_proof(self.s,a,self.cancel)?;values.push(Support::from_status(&r["status"]));reports.push(r);}let v=aggregate(&values,true);(v,json!({"kind":"event","status":v.status(),"actualRelationProofs":reports,"actualOriginalEventScope":evidence,"causalIdentificationEstablished":false}))}
+   }
+   Expr::All{children,..}|Expr::Any{children,..}=>{let all=matches!(expr,Expr::All{..});let mut values=vec![];let mut proof=vec![];for child in children{let(v,r)=self.eval(child,ctx,depth+1)?;values.push(v);proof.push(r);}let v=aggregate(&values,all);(v,json!({"kind":if all{"all"}else{"any"},"status":v.status(),"children":proof,"noCrossClauseBindingAssumed":true}))}
+   Expr::Not{child,..}=>{let(v,r)=self.eval(child,ctx,depth+1)?;let v=v.invert();(v,json!({"kind":"not","status":v.status(),"child":r,"absenceNotNegation":true}))}
+   Expr::Given{guard,then,..}=>{
+    let Some(branches)=guard_branches(guard,false)else{return Ok((Support::default(),json!({"kind":"given","status":"unknown","exactGuardAssumptionsNotEstablished":true})));};
+    let mut values=vec![];let mut proof=vec![];
+    for mut branch in branches{
+     if let Some(parent)=ctx{branch.extend(parent.assumptions.clone());}
+     let Some(context)=self.context(branch)?else{values.push(Support::default());proof.push(json!({"status":"unknown","incompatibleOrIncompleteAssumptions":true}));continue;};
+     let(v,r)=self.eval(then,Some(&context),depth+1)?;values.push(v);proof.push(json!({"assumptions":context.assumptions,"actualIsolatedReasoning":context.proof,"actualTargetProof":r,"status":v.status()}));
+    }
+    // A conclusion must hold across each explicit alternative assumption
+    // set. A counterfactual conclusion is not a world observation.
+    let v=Support{yes:!values.is_empty()&&values.iter().all(|r|r.yes),no:!values.is_empty()&&values.iter().all(|r|r.no)};
+    (v,json!({"kind":"given","status":v.status(),"branches":proof,"hypotheticalOnly":true,"materialImplicationNotUsed":true}))
+   }
+  };Ok(result)
+ }
+}
+fn render_atom(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{
+ if s.language=="en"{realize_scoped_leaf(s,&json!(a),grant,c)}else{surface_graph::realize_multilingual(s,a,grant,c).map(|r|r.and_then(|v|v["text"].as_str().map(str::to_owned)))}
+}
+fn operator(lang:&str,kind:&str)->&'static str{match(lang,kind){
+ ("fr","all")=>" et ",("fr","any")=>" ou ",("fr","given")=>"si ",("fr","then")=>", alors ",("fr","not")=>"non pas ",("de","all")=>" und ",("de","any")=>" oder ",("de","given")=>"wenn ",("de","then")=>", dann ",("de","not")=>"nicht ",(_,"all")=>" and ",(_,"any")=>" or ",(_,"given")=>"if ",(_,"then")=>", then ",_=>"not "
+}}
+fn render_expr(s:&Interaction,expr:&Expr,grant:&Value,c:&AtomicBool,depth:usize)->Result<Option<String>,String>{
+ if depth>6{return Ok(None);}match expr{
+ Expr::Ground{atoms,..}=>{let mut rows=vec![];for a in atoms{let Some(t)=render_atom(s,a,grant,c)?else{return Ok(None);};rows.push(t.trim_end_matches(['.','!','?','。','！','？']).to_owned());}Ok(Some(rows.join(operator(&s.language,"all"))))}
+ Expr::Quantified{source_surface,..}|Expr::Event{source_surface,..}=>Ok(Some(source_surface.trim_end_matches(['.','!','?']).to_owned())),
+ Expr::All{children,..}|Expr::Any{children,..}=>{let mut out=vec![];for child in children{let Some(text)=render_expr(s,child,grant,c,depth+1)?else{return Ok(None);};out.push(if matches!(child,Expr::Ground{..}){text}else{format!("({text})")});}Ok(Some(out.join(operator(&s.language,if matches!(expr,Expr::All{..}){"all"}else{"any"}))))}
+ Expr::Given{guard,then,..}=>{let Some(a)=render_expr(s,guard,grant,c,depth+1)?else{return Ok(None);};let Some(b)=render_expr(s,then,grant,c,depth+1)?else{return Ok(None);};Ok(Some(format!("{}{}{}{}",operator(&s.language,"given"),a,operator(&s.language,"then"),b)))}
+ Expr::Not{child,..}=>Ok(render_expr(s,child,grant,c,depth+1)?.map(|t|format!("{}({t})",operator(&s.language,"not")))),
+ }
+}
+fn status_label(lang:&str,kind:&str)->&'static str{match(lang,kind){
+ ("fr","supported")=>"Les éléments établis étayent cette conclusion.",("fr","refuted")=>"Les éléments établis étayent le contraire.",("fr","inconsistent")=>"Les éléments établis se contredisent.",("fr",_)=>"Les éléments actuels ne permettent pas de trancher.",
+ ("de","supported")=>"Die belegten Informationen stützen diese Schlussfolgerung.",("de","refuted")=>"Die belegten Informationen stützen das Gegenteil.",("de","inconsistent")=>"Die belegten Informationen widersprechen sich.",("de",_)=>"Die vorliegenden Informationen reichen nicht für eine eindeutige Antwort.",
+ (_,"supported")=>"The established evidence supports that conclusion.",(_,"refuted")=>"The established evidence supports the opposite.",(_,"inconsistent")=>"The established evidence is contradictory.",_=>"The current evidence does not settle that conclusion."
+}}
+fn explain_proof(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool,out:&mut Vec<String>)->Result<(),String>{
+ if out.len()>=4{return Ok(());}
+ match proof["kind"].as_str(){
+  Some("ground")=>for row in proof["proofs"].as_array().into_iter().flatten(){
+   let status=row["status"].as_str().unwrap_or("unknown");let Ok(atom)=decode::<Atom>(&row["atom"],"direct composed proof surface")else{continue;};
+   let a=if status=="refuted"{atom.opposite()}else{atom};
+   if let Some(text)=render_atom(s,&a,grant,c)?{
+    // Do not present an unknown or inconsistent proposition as a fact.
+    let text=if status=="supported"||status=="refuted"{text}else{format!("{} {}",status_label(&s.language,status),text)};
+    if !out.contains(&text){out.push(text);}if out.len()>=4{break;}
+   }
+  },
+  Some("all"|"any")=>for child in proof["children"].as_array().into_iter().flatten(){explain_proof(s,child,grant,c,out)?;},
+  Some("given")=>{
+   // Render separately within each explicitly assumed branch. Combining
+   // branch-specific conclusions into a factual sentence is unsound.
+   for branch in proof["branches"].as_array().into_iter().flatten().take(2){
+    let mut clauses=vec![];for a in branch["assumptions"].as_array().into_iter().flatten(){let Ok(a)=decode::<Atom>(a,"source assumption surface")else{continue;};if let Some(v)=render_atom(s,&a,grant,c)?{clauses.push(v.trim_end_matches(['.','?','!']).to_owned());}}
+    let mut targets=vec![];explain_proof(s,&branch["actualTargetProof"],grant,c,&mut targets)?;
+    if !clauses.is_empty()&&!targets.is_empty(){out.push(format!("{}{}{}{}",operator(&s.language,"given"),clauses.join(operator(&s.language,"all")),operator(&s.language,"then"),targets.join(" ")));}if out.len()>=4{break;}
+   }
+  },
+  // Negation operates on an entire composed expression, so presenting
+  // its child proof by itself could reverse the intended assertion.
+  _=>{}
+ }
+ Ok(())
+}
+fn contains_given(expr:&Expr)->bool{match expr{Expr::Given{..}=>true,Expr::All{children,..}|Expr::Any{children,..}=>children.iter().any(contains_given),Expr::Not{child,..}=>contains_given(child),_=>false}}
+fn scope_readings(s:&Interaction,model:&control_language_structure::StructureModel,pack:Option<&control_language_structure::multilingual_pack::Pack>,graph:&Value,rank:usize,memory:u64,c:&AtomicBool)->Result<Vec<Expr>,String>{
+ let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
+ if nodes.len()>64||nodes.len()<5{return Ok(vec![]);}
+ let Some(root)=nodes.iter().find(|n|n["head"]==0).and_then(id)else{return Ok(vec![]);};
+ let scope=control_language_structure::conceptual_roles::structural_scope(model,graph,&s.text,s.source_text_origin_offset).unwrap_or_default();
+ let Some(edges)=scope["scopeEdges"].as_array()else{return Ok(vec![]);};
+ if scope["unassignedOriginalTokens"].as_array().is_none_or(|v|!v.is_empty())||
+ !edges.iter().any(|e|e["actualPredictedAttachment"]=="conj"&&e["originalOperatorMarkers"].as_array().is_some_and(|m|m.iter().any(|r|r["originalMarker"]["tokenId"].as_u64().and_then(|i|nodes.iter().find(|n|id(n)==Some(i))).and_then(|n|original_operator(&model.language,n))==Some("any"))))&&
+ edges.len()<2{return Ok(vec![]);}
+ // Single conjunction, single condition, and independent WH arms retain
+ // their existing qualified native routes; no compound answer is forced.
+ let mut composer=Composer{s,model,pack,graph,scope:&scope,memory,rank,cancel:c,used:BTreeSet::new(),active:BTreeSet::new(),work:0};
+ let readings=composer.scope(root,0,&BTreeSet::new())?;
+ if composer.used.len()!=nodes.len()||nodes.iter().any(|n|id(n).is_none_or(|i|!composer.used.contains(&i))){return Ok(vec![]);}
+ Ok(readings)
+}
+pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!s.knowledge.complete()||s.text.len()>1024||!s.text.trim_end().ends_with(['?','？'])||!possible(&s.text){return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);
+ if work<512||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
+ let selection=automatic_language::candidates(s,grant)?;let mut total=BTreeMap::<String,(String,Expr)>::new();
+ for language in selection.languages.iter().filter(|l|matches!(l.as_str(),"en"|"fr"|"de")){
+  let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(language,memory)?};
+  let model=if let Some(p)=pack{&p.model}else if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)}}else{continue;};
+  let direct=control_language_structure::analyze(model,&s.text,memory,c)?;
+  let scope=control_language_structure::conceptual_roles::structural_scope(model,&direct,&s.text,s.source_text_origin_offset).unwrap_or_default();
+  if scope["scopeEdges"].as_array().is_none_or(|v|!v.iter().any(|e|e["actualPredictedAttachment"]=="conj"||e["actualPredictedAttachment"]=="advcl")){continue;}
+  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,c)?;
+  for(rank,g)in std::iter::once(&direct).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
+   let scopes=match scope_readings(s,model,pack,g,rank,memory/2,c){Ok(v)=>v,Err(e)if e=="E_SCOPE_COMPOSITION_BOUND"=>return Ok(false),Err(e)=>return Err(e)};for expr in scopes{
+    let key=json!([language,expr.semantic_key()]).to_string();total.entry(key).or_insert((language.clone(),expr));if total.len()>LIMIT||crate::cognition::workspace::serialized_extent(&total)?.saturating_mul(8)>memory{return Ok(false);}
+   }
+  }
+ }
+ if total.is_empty(){return Ok(false);}
+ let languages=total.values().map(|(l,_)|l.as_str()).collect::<BTreeSet<_>>();if languages.len()!=1{return Ok(false);}
+ let language=languages.first().unwrap().to_string();if language!="en"&&automatic_language::english_source_conflict(s,&selection,grant,c)?{return Ok(false);}
+ let expressions=total.into_values().map(|(_,expr)|expr).collect::<Vec<_>>();
+ finish(s,expressions,language,grant,c,Value::Null)
+}
+fn finish(s:&mut Interaction,expressions:Vec<Expr>,language:String,grant:&Value,c:&AtomicBool,reference:Value)->Result<bool,String>{
+ let work=grant["work"].as_u64().unwrap_or(0);
+ // Each original complete reading gets a separately bounded proof. The
+ // budget is shared rather than multiplied by the number of alternatives.
+ let mut evaluator=Evaluator{s,grant,cancel:c,work:0,max:work.min(8192)};
+ let mut rows=vec![];let mut statuses=BTreeSet::new();
+ for expr in &expressions{let(status,proof)=evaluator.eval(expr,None,0)?;statuses.insert(status.status());rows.push(json!({"actualOriginalScope":expr,"actualIndependentScopeProof":proof,"status":status.status(),"hypotheticalScope":contains_given(expr)}));}
+ let used=evaluator.work;drop(evaluator);if crate::cognition::workspace::serialized_extent(&rows)?.saturating_mul(4)>grant["memoryBytes"].as_u64().unwrap_or(64<<20){return Ok(false);}
+ let invariant=statuses.len()==1;let status=if invariant{statuses.first().copied().unwrap_or("unknown")}else{"ambiguous"};
+ let previous=std::mem::replace(&mut s.language,language.clone());
+ let result=(||->Result<String,String>{
+  let mut output=if invariant{if expressions.iter().any(contains_given){match (language.as_str(),status){
+   ("fr","supported")=>"Sous les hypothèses indiquées, les règles et éléments établissent la conclusion.",("fr","refuted")=>"Sous les hypothèses indiquées, les éléments établissent le contraire.",("fr",_)=>"Sous les hypothèses indiquées, la conclusion n'est pas établie sans ambiguïté.",
+   ("de","supported")=>"Unter den genannten Annahmen folgt die Schlussfolgerung aus den Regeln und Belegen.",("de","refuted")=>"Unter den genannten Annahmen ist das Gegenteil belegt.",("de",_)=>"Unter den genannten Annahmen ist die Schlussfolgerung nicht eindeutig belegt.",
+   (_,"supported")=>"Under the stated assumptions, the rules and evidence support the conclusion.",(_,"refuted")=>"Under the stated assumptions, the evidence supports the opposite.",_=>"Under the stated assumptions, the conclusion is not unambiguously established."
+  }}else{status_label(&language,status)}.to_owned()}else{match language.as_str(){"fr"=>"Les lectures possibles n'ont pas la même réponse.","de"=>"Die möglichen Lesarten führen zu unterschiedlichen Antworten.",_=>"The possible readings lead to different answers."}.to_owned()};
+  // Explain the actually composed scopes, not generic proof labels alone.
+  // Show different readings only when they materially change the answer.
+  let mut displayed=BTreeSet::new();
+  for(expr,row)in expressions.iter().zip(&rows).take(if invariant{1}else{4}){
+   let Some(text)=render_expr(s,expr,grant,c,0)?else{continue;};
+   if displayed.insert((text.clone(),row["status"].to_string())){output.push_str("\n");output.push_str(&text);output.push_str(". ");if !invariant{output.push_str(status_label(&language,row["status"].as_str().unwrap_or("unknown")));}}
+  }
+  if displayed.is_empty(){return Ok(String::new());}
+  if invariant&&expressions.len()==1{let mut explanation=vec![];explain_proof(s,&rows[0]["actualIndependentScopeProof"],grant,c,&mut explanation)?;if !explanation.is_empty(){output.push_str("\n");output.push_str(&explanation.join(" "));}}
+  Ok(output)
+ })();
+ let response=match result{Ok(v)=>v,Err(e)=>{s.language=previous;return Err(e);}};if response.is_empty(){s.language=previous;return Ok(false);}
+ s.meaning=json!({"act":"source-composed-scope-query","composition":"asterion.control.composed-source-scope/1","originalUtteranceSource":s.source,"actualIndependentCompleteScopeCount":expressions.len(),"actualOriginalScopes":expressions,"actualPreviousComposedScopeReference":reference,"allSourceTokensAccountedFor":true,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":status,"actualScopeReadings":rows,"answerInvariantAcrossCompleteReadings":invariant,"closureComplete":s.knowledge.complete(),"actualEvaluationWork":used,"actualEvaluationTime":s.time,"boundedScopeEvaluation":used>=work.min(8192),"absenceIsFalse":false,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.responses.push(json!({"text":response,"basis":"actual-composed-source-scope-proof"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
+}
+
+/// Retain the actual admitted compositional formula, not a flattened bag of
+/// its atoms. A future query can re-evaluate it against changed evidence.
+pub(super) fn retained_focus(s:&Interaction)->Value{
+ if s.meaning["act"]!="source-composed-scope-query"{return Value::Null;}
+ let scopes=&s.meaning["actualOriginalScopes"];
+ if scopes.as_array().is_none_or(|v|v.is_empty()||v.len()>LIMIT)||!crate::cognition::workspace::serialized_extent(scopes).is_ok_and(|n|n<=48<<10){return Value::Null;}
+ json!({"actualOriginalScopes":scopes,"originalScopeSource":s.source,"originalUtteranceSource":s.source,"originalSourceTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalSourceLanguage":s.language,"originalResponseStatus":s.answers["status"],"originalQueryTime":s.answers["actualEvaluationTime"],"scopePreservedNotFlattened":true})
+}
+fn prior_scope(s:&Interaction)->Option<Value>{
+ for row in conversation_graph::entries(s){if row["originalSource"]==s.source&&row["originalUtteranceByteSpan"][1].as_u64().is_some_and(|end|end>s.source_text_origin_offset){continue;}
+  let scope=&row["actualComposedScopeFocus"];if scope.is_object()&&scope["originalScopeSource"]==row["originalSource"]&&row["originalText"].as_str().is_some_and(|t|scope["originalSourceTextSha256"]==asterion_store::persistence::hash(t.as_bytes())){return Some(scope.clone());}break;
+ }None
+}
+pub(super) fn available(s:&Interaction)->bool{prior_scope(s).is_some()}
+pub(super) fn followup(s:&mut Interaction,intent:&Value,language:&str,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if !matches!(intent["operation"].as_str(),Some("verify"|"explain"))||intent["isolatedConditionalScope"].is_object()||intent["actualExplicitNominalReferenceConstraints"].as_array().is_some_and(|v|!v.is_empty()){return Ok(false);}
+ let Some(scope)=prior_scope(s)else{return Ok(false);};let expressions=decode::<Vec<Expr>>(&scope["actualOriginalScopes"],"retained composed scope")?;
+ if expressions.is_empty()||expressions.len()>LIMIT{return Ok(false);}
+ let reference=json!({"originalUtteranceSource":scope["originalScopeSource"],"sourceRoots":[scope["originalScopeSource"]],"originalSourceTextSha256":scope["originalSourceTextSha256"],"originalQueryTime":scope["originalQueryTime"],"actualCurrentContextOperation":intent,"priorTruthNotReplayedWithoutProof":true});
+ // If the original scope was explicitly time-indexed, retain it unless
+ // the current request supplied an independent actual time.
+ let old_time=s.time;if s.time.is_none(){s.time=decode(&scope["originalQueryTime"],"retained composed scope time")?;}
+ let r=finish(s,expressions,language.to_owned(),grant,c,reference);s.time=old_time;r
+}

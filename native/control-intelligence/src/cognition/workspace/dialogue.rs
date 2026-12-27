@@ -1336,6 +1336,8 @@ mod multilingual_references;
 mod conversation_graph;
 mod discourse_proposition_context;
 mod semantic_context;
+mod composed_scope;
+pub(super) fn composed_scope_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{composed_scope::begin(s,grant,cancel)}
 mod discourse_hypothetical;
 pub(super) fn proposition_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::choose(s,grant,cancel)}
 pub(super) fn proposition_context_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::begin(s,grant,cancel)}

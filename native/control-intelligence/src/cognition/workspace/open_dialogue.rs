@@ -953,3 +953,5 @@ pub(super) fn event_description_candidates(s:&Interaction,model:&control_languag
  rows.retain(|r|r["completeSourceCoverage"]==true&&r["lexicalEvidence"]["sourceAttestedVerb"]==true&&r["meaning"]["openEventFrame"]["roles"].as_array().is_some_and(|v|!v.is_empty()));
  Ok(rows)
 }
+
+pub(super) fn composed_quantifier_readings(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{quantified_learning::composed_readings(s,model,graph,rank,memory,cancel)}

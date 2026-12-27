@@ -351,3 +351,28 @@ pub(super) fn perspective_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBo
 pub(super) fn contextual_counterfactual(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{causal_counterfactual::compare(s,grant,cancel)}
 
 pub(super) fn topic_narrative(s:&Interaction,topics:&BTreeSet<String>,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{topic_narrative::compose(s,topics,grant,cancel)}
+
+/// Compose an exact projected event pair in a larger Boolean inquiry.
+/// Source descriptors identify a unique retained occurrence or preserve the
+/// alternatives; the temporal/causal relationship itself is not asserted.
+pub(super) fn composed_query_readings(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let ev=events(s);let mut out=vec![];
+ for row in lexical_clauses(s,model,graph,rank,memory,cancel)?{
+  let left=match_events(&ev,&row["left"]);let right=match_events(&ev,&row["right"]);let mut atoms=vec![];let mut unresolved=vec![];
+  if let ([a],[b])=(left.as_slice(),right.as_slice()){if let Some(pred)=row["relation"].as_str(){atoms.push(edge_atom(pred,a,b));}}
+  else{unresolved.push(json!({"leftCandidateOccurrences":left,"rightCandidateOccurrences":right,"occurrenceIdentityNotAssumed":true}));}
+  out.push(json!({"actualEventRelationAtoms":atoms,"actualUnresolvedEventDescriptions":unresolved,"originalSourceEventReading":row,"causalIdentificationEstablished":false}));
+ }
+ Ok(out)
+}
+pub(super) fn composed_relation_proof(s:&Interaction,a:&Atom,cancel:&AtomicBool)->Result<Value,String>{
+ let ev=events(s);let [left,right]=a.arguments.as_slice()else{return Ok(json!({"status":"unknown"}));};
+ let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(json!({"status":"unknown"}));};
+ if !ev.contains_key(left)||!ev.contains_key(right){return Ok(json!({"status":"unknown","eventOccurrenceMissing":true}));}
+ let e=edges(s,&ev,&a.predicate,cancel);let strict=a.predicate=="event_before";let symmetric=matches!(a.predicate.as_str(),"event_overlap"|"event_temporal_association"|"event_reported_contrast");
+ let yes=path(&e,left,right,strict,cancel).or_else(||symmetric.then(||path(&e,right,left,false,cancel)).flatten());
+ let no=if strict{path(&e,right,left,true,cancel)}else{None};
+ let neg=s.knowledge.bases.iter().any(|f|f.atom==a.opposite()&&!f.epistemic.conditional()&&f.valid.contains(s.time));
+ let status=match(yes.is_some(),no.is_some()||neg){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"};
+ Ok(json!({"status":status,"originalRelation":a,"actualSupportPath":path_receipt(&e,yes),"actualContraryPath":path_receipt(&e,no),"explicitContraryEvidence":neg,"onlyStrictPrecedenceTransitive":strict,"causalIdentificationEstablished":false}))
+}

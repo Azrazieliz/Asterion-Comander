@@ -63,3 +63,7 @@ pub(super) fn begin(s:&mut Interaction,selection:&automatic_language::Selection,
  s.interpretations=json!(readings.iter().map(|r|json!({"sourceQuantifiedEvidence":r,"originalUtteranceSource":s.source,"quantifierScopePreserved":true})).collect::<Vec<_>>());s.language=language;s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;
  experience(s,"language.native-multilingual-quantified-source-scope",1,Some(true),Value::Null);Ok(true)
 }
+
+pub(super) fn composed_readings(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);reading(s,pack,graph,rank,&mut bank,cancel)
+}

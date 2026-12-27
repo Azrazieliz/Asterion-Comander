@@ -1,0 +1,47 @@
+{
+  "schema": "asterion.control.independent-ordinary-source-scenario/1",
+  "originalSourceSha256": "9145e45d3abc9d8f18ace484ca8abec1e5b1fe3ca90daa4624613fd18af75937",
+  "requestSha256": "6c23dabffcf49f5ac4d2983410d3e0ade67e232aa331b8786755bbfca9733f6e",
+  "preRegisteredOracleSha256": "f548b19bfb88dd11f1dea8d7a9bdecb19e7bd7390edbce8ef8d303bdef5bf3fa",
+  "hostSourceRevision": "05b7f0427f4b6bcca2f7f50cc554472a5fc01fc4",
+  "hostBinarySha256": "db98758b6a8b2127d3e0f92619a852a9b70d1c1ce55ab1bc899b3ae77efc67f5",
+  "actualNativeInputsSha256": "78dc6b1a522643242ff437d003c1209dcb7b295bfaa18fcc5ce4b646b383dc3b",
+  "hostNativeSourceIdentityMismatches": 0,
+  "turns": [
+    {
+      "scenario": "source-grounded hypothetical changed app and revoked capture permission",
+      "language": "en",
+      "endToEndSeconds": 28.568,
+      "actualSourceRetrieval": true,
+      "actualDerivedConsequencesQualified": false,
+      "actualRawReceiptSha256": "00f263c92696d8ef11df66a0d166f00db46eba00d4928d41aa1f4ab6d75ed51c"
+    },
+    {
+      "scenario": "correction in another language changes which input permission was revoked",
+      "language": "fr",
+      "endToEndSeconds": 68.548,
+      "actualSourceRetrieval": true,
+      "actualCorrectionRevisedConclusions": false,
+      "actualRawReceiptSha256": "1992438eb00af1aa0efa4d30a29cf76b5c8259c405b4945a0934ec10768462e4"
+    }
+  ],
+  "independentAssessment": "Relevant requirements were retrieved; consequence inference and correction continuity failed; do not score quotations as comprehension. Source grounding does not establish real-device behavior. End-to-end latency includes host continuation serialization.",
+  "generalIntelligenceQualified": false,
+  "androidQualified": false,
+  "freshIndependentNumericalPriorReference": {
+    "priorNativeAccuracy": 0.04949859034295707,
+    "priorNativeCrossEntropy": 8.52595193861026,
+    "priorContextualGain": -0.013519619900025603,
+    "independentEmpiricalReference": {
+      "scope": "all",
+      "mode": "conditional",
+      "tokens": 56042,
+      "nextTokenAccuracy": 0.12474572641947111,
+      "meanCrossEntropy": 7.305238879595811,
+      "perplexity": 1488.0753902435054
+    },
+    "sourceDisjoint": true,
+    "adaptiveCandidateAssessmentStillPending": true,
+    "finalHoldoutUnopened": true
+  }
+}
