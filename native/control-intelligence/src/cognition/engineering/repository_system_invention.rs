@@ -194,6 +194,7 @@ fn main(){let result=(||->Result<serde_json::Value,String>{let mut raw=String::n
 #[path="compiled_package_integration.rs"] mod compiled_package_integration;
 pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:Vec<Value>,target:&str,report:&Value)->Result<Value,String>{compiled_package_integration::integrate(files,graph,target,report)}
 #[path="source_system_packages.rs"] mod packages;
+#[path="incremental_program_invention.rs"] mod incremental_program_invention;
 #[path="repository_goal_architecture.rs"] mod goal_architecture;
 #[path="repository_intrinsic_mechanism.rs"] mod intrinsic_mechanism;
 #[path="higher_order_source_search.rs"] mod higher_order_source_search;
@@ -645,6 +646,8 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
    }
   }
  }}}
+ let mut complete_package=complete_package;
+ if effects.is_none()&&!durable&&!files.is_empty(){match incremental_program_invention::augment(q,&objective,&p,&input_shape,&output_shape,&fit,&independent,&language,&mut files,&mut b,c){Ok(Some(report))=>{if report.get("actualIncrementalSourceArchitectureUnresolved").is_some(){complete_package=false;}result["actualNativeIncrementalSourceArchitecture"]=report;},Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{complete_package=false;result["actualNativeIncrementalSourceArchitectureUnresolved"]=json!(e);}}}else if incremental_program_invention::requested(&objective){complete_package=false;result["actualNativeIncrementalSourceArchitectureUnresolved"]=json!("incremental computation across original durable/effect lifecycle or unavailable source package remains unresolved");}
  if effects.is_none(){if let Some((ui,_))=interface_candidate{let adapter_ok=independent.iter().all(|r|r["independentSynthesizedUiActionAdapterReplay"].is_null()||r["independentSynthesizedUiActionAdapterReplay"]["matched"]==true);
  result["actualIndependentSynthesizedUiAdapterBehaviorEstablished"]=json!(adapter_ok&&independent.len()>=2);
  if adapter_ok&&!ui.is_empty(){files.extend(ui);result["actualInteractionUiSourceGenerated"]=json!(true);}

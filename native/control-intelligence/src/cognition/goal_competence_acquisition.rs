@@ -326,11 +326,14 @@ fn cohort_cases(ts:&[Table],mapping:&Value,eval:bool)->R<Vec<Value>>{
  if !eval&&out.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{return Err("E_EVIDENCE: original construction observations do not distinguish a varying output from a constant".into());}
  Ok(out)
 }
-fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:bool,adaptive_inventory:bool)->R<Vec<Value>>{
+fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:bool,adaptive_inventory:bool,structural_fit:Option<&[Value]>,structural_rank:&mut Option<Vec<String>>)->R<Vec<Value>>{
     let mut corpus=Vec::new();
     let assessment_roots:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let assessment_content=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|assessment_roots.contains(id))).flat_map(|r|witness_pins(r)).collect::<BTreeSet<_>>();
-    let memory=&q["actualContinualExperienceMemory"];let null=Value::Null;let ledger=if memory["digest"]==sha(&memory["body"].to_string()){&memory["body"]["actualSelectiveMechanismCompetition"]}else{&null};let ranked_skills=super::experience_kernel::rank_skill_references_with_evidence(&q["skills"],mapping,ledger);
+    let memory=&q["actualContinualExperienceMemory"];let null=Value::Null;let ledger=if memory["digest"]==sha(&memory["body"].to_string()){&memory["body"]["actualSelectiveMechanismCompetition"]}else{&null};let ranked_skills=if let Some(order)=structural_rank.as_ref(){
+        if order.len()!=q["skills"].as_object().map_or(0,|catalog|catalog.len()){return Err("E_INTEGRITY: cached structural capability inventory extent".into());}
+        let mut rows=Vec::new();let mut seen=BTreeSet::new();for name in order{let Some((key,cap))=q["skills"].as_object().into_iter().flatten().find(|(key,_)|*key==name)else{return Err("E_INTEGRITY: cached structural capability source changed".into());};if !seen.insert(key){return Err("E_INTEGRITY: duplicate structural capability rank".into());}rows.push((key.as_str(),cap));}rows
+    }else if let Some(fit)=structural_fit{let current=super::experience_kernel::structural_scope_prior_ledger(q,&assessment_content);let ranked=super::experience_kernel::rank_skill_references_with_structural_scope(&q["skills"],mapping,&current,fit);*structural_rank=Some(ranked.iter().map(|(name,_)|(*name).to_owned()).collect());ranked}else{super::experience_kernel::rank_skill_references_with_evidence(&q["skills"],mapping,ledger)};
     let extent=if adaptive_inventory{ranked_skills.len()}else{ranked_skills.len().min(32)};
     for(name,skill)in ranked_skills.into_iter().take(extent){
         stop(c)?;native_skill::validate_capsule(skill)?;
@@ -782,7 +785,11 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     let mapping=choices.iter().find(|m|m["mappingDigest"]==selected).ok_or("E_SCOPE: unreviewed original competence mapping")?;
     // New reviewed studies enumerate every currently admitted source role;
     // old sealed cursors retain their exact prior inventory recipe.
-    let adaptive_inventory=variant_interface&&(q["checkpoint"].is_null()||q["checkpoint"]["body"]["actualSourceInventoryVersion"]==2);
+    let adaptive_inventory=variant_interface&&(q["checkpoint"].is_null()||matches!(q["checkpoint"]["body"]["actualSourceInventoryVersion"].as_u64(),Some(2|3)));
+    let structural_inventory=adaptive_inventory&&(q["checkpoint"].is_null()||q["checkpoint"]["body"]["actualSourceInventoryVersion"]==3);
+    let structural_rank_revision=if structural_inventory{json!(sha(&json!([mapping["mappingDigest"],q["actualContinualExperienceMemory"]["digest"],q["skills"].as_object().into_iter().flatten().map(|(n,c)|json!([n,c["digest"]])).collect::<Vec<_>>(),q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|&r["witnessDigest"]).collect::<Vec<_>>(),q["actualHostRevalidatedNativeOutcomeStudies"],q["actualHostNativeCaseCoverageTransportComplete"]]).to_string()))}else{Value::Null};
+    let mut structural_rank=if structural_inventory&&q["checkpoint"]["body"]["actualStructuralRankRevision"]==structural_rank_revision{q["checkpoint"]["body"]["actualStructuralSkillRankOrder"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>())}else{None};
+    let structural_fit=if structural_inventory&&structural_rank.is_none(){Some(cohort_cases(&ts,mapping,false)?)}else{None};
     let causal_basis=if q["selectedGap"].is_null(){super::experience_kernel::selected_gap_basis(&q["goalDraft"]).unwrap_or(Value::Null)}else{Value::Null};
     let gap_construction_pins=causal_basis["originalIndependentSourcePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
     if mapping_tables(mapping,true).iter().any(|r|!witness_pins(r).is_disjoint(&gap_construction_pins)){return Err("E_SCOPE: actual causal-gap construction observations cannot also qualify the new executable".into());}
@@ -822,12 +829,12 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         let fit_inputs:BTreeSet<_>=fit_cases.iter().map(|r|sha(&r["input"].to_string())).collect();
         if !fit_inputs.is_disjoint(&former_inputs)||fit_cases.iter().any(|r|prior_executable["actualInputContract"]["selectedActualInputRoles"].as_array().and_then(|roles|roles.iter().map(|role|{let key=role.as_str()?;Some((key,r["input"].get(key)?))}).collect::<Option<BTreeMap<_,_>>>()).is_some_and(|input|former_inputs.contains(&sha(&json!(input).to_string())))){return Err("E_SCOPE: prior protected independent input cannot become construction label through another wrapper".into());}
         if eval_cases.iter().any(|r|{let h=sha(&r["input"].to_string());fit_inputs.contains(&h)||former_inputs.contains(&h)}){return Err("E_EVIDENCE: evaluation contains an already observed construction input".into());}
-        let source_corpus=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory)?;
+        let source_corpus=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory,structural_fit.as_deref(),&mut structural_rank)?;
         let base_corpus_digest=sha(&json!(source_corpus).to_string());
         let donor_study=Value::Null;
         let has_relational_donors=relational_donors::supports_mapping(&effective_mapping)&&q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().is_some_and(|a|!a.is_empty());
         let corpus_digest=sha(&json!(source_corpus).to_string());
-        json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},"actualSourceInventoryVersion":if adaptive_inventory{2}else{1},
+        json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},"actualSourceInventoryVersion":if structural_inventory{3}else if adaptive_inventory{2}else{1},
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
             "corpusDigest":corpus_digest,"baseCorpusDigest":base_corpus_digest,"actualRelationalDonorStudy":donor_study,"actualUnifiedCausalGapBasis":causal_basis,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
             "nextSourceGrammarPhase":if has_relational_donors{"acquire-qualified-relational-donors"}else{"acquire-source-grammar"},"actualDirectRelationalFitSelectionEnabled":variant_interface&&q["priorFailureLearningReceipt"].is_null(),
@@ -836,14 +843,15 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     let effective_mapping=if v["originalObservedStateTracePlan"].is_object(){super::state_trace_synthesis::sanitized_mapping(mapping,&v["originalObservedStateTracePlan"])?}else{mapping.clone()};
     if v["schema"]!="asterion.control.goal-competence-acquisition-cursor/1"||
         v["scopeDigest"]!=scope||v["mapping"]!=*mapping||(!v["effectiveOriginalConstructionMapping"].is_null()&&v["effectiveOriginalConstructionMapping"]!=effective_mapping)||
-        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["baseCorpusDigest"].as_str().unwrap_or(v["corpusDigest"].as_str().unwrap_or(""))!=sha(&json!(corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory)?).to_string())||v["corpusDigest"]!=sha(&v["corpus"].to_string()){
+        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["baseCorpusDigest"].as_str().unwrap_or(v["corpusDigest"].as_str().unwrap_or(""))!=sha(&json!(corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory,structural_fit.as_deref(),&mut structural_rank)?).to_string())||v["corpusDigest"]!=sha(&v["corpus"].to_string()){
         return Err("E_SCOPE: resumed original competence evidence or source skill inventory changed".into());
     }
+    if structural_inventory{v["actualStructuralRankRevision"]=structural_rank_revision;v["actualStructuralSkillRankOrder"]=json!(structural_rank);}
     let g=match grant(q,&v){Ok(g)=>g,Err(e)if adaptive_inventory&&e.starts_with("E_RESOURCE")=>{let minimum=(v.to_string().len() as u64).saturating_mul(8).saturating_add(65537);return Ok(suspended(&v,json!({"kind":"memory","actualSourceInventoryRetained":true,"minimumMemoryBytes":minimum,"actualOriginalSourceOperatorCount":v["corpus"].as_array().map_or(0,Vec::len)})));},Err(e)=>return Err(e)};
     match v["phase"].as_str(){
         Some("acquire-qualified-relational-donors")|Some("acquire-composed-relational-donors")=>{
             let composing=v["phase"]=="acquire-composed-relational-donors";
-            let mut base=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory)?;
+            let mut base=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory,structural_fit.as_deref(),&mut structural_rank)?;
             let previous=v["corpus"].as_array().into_iter().flatten().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation").cloned().collect::<Vec<_>>();
             let fit=v["fit"].as_array().ok_or("E_INTEGRITY: exact current relational donor construction inputs")?;
             let held=v["evaluation"].as_array().ok_or("E_INTEGRITY: exact current relational donor independent inputs")?;

@@ -38,14 +38,38 @@ def build(output: Path, native_files: bool = False):
                    ROOT / 'native/control-language-structure/src', ROOT / 'native/control-perception-core/src',
                    ROOT / 'native/control-source-compiler/src', ROOT / 'native/control-engineering-core/src', ROOT / 'native/control-semantic-core/src', ROOT / 'android/app/src/main/java',
                    ROOT / 'android/app/src/test', ROOT / 'android/app/src/androidTest']
-    source_suffixes = {'.rs', '.java', '.kt', '.kts', '.js', '.ts', '.c', '.cpp', '.h', '.hpp', '.py', '.xml', '.toml', '.gradle'}
+    source_suffixes = {'.rs', '.java', '.kt', '.kts', '.js', '.cjs', '.mjs', '.ts', '.tsx', '.c', '.cpp', '.h', '.hpp', '.py', '.xml', '.toml', '.gradle', '.html', '.css', '.json', '.txt', '.md'}
     extra = {path for base in extra_roots if base.is_dir() for path in base.rglob('*')
              if path.is_file() and not path.is_symlink() and path.suffix in source_suffixes
              and not any(part in {'build', 'target', '.git', '__pycache__'} for part in path.relative_to(base).parts)}
     extra.update(path for path in [ROOT / 'android/app/build.gradle', ROOT / 'android/app/build.gradle.kts',
                                     ROOT / 'android/build.gradle', ROOT / 'android/settings.gradle',
                                     ROOT / 'android/settings.gradle.kts', ROOT / 'android/app/src/main/AndroidManifest.xml'] if path.is_file())
+    # Source evolution must also see the actual build, source provenance and
+    # dependency partition machinery of the installed application, not only
+    # language and UI code. No user-device or external data is added.
+    owned_build_scripts = (
+        "build_control_native.py","control_compiler_resource_profile.py",
+        "control_native_delivery.py","control_self_source.py",
+        "control_host_reuse_locked_dependencies.py","verify_control_native_identity.py",
+        "with_control_native_identity.py","verify_control_wp09.py",
+        "control_network_package.py","control_owner_native_abi_plan.py",
+    )
+    extra.update(ROOT/"scripts"/name for name in owned_build_scripts if (ROOT/"scripts"/name).is_file())
+    for name in ("DESIGN_CLARIFICATIONS.md","OWNER_REQUIREMENTS.md","REQUIREMENTS.json"):
+        path=ROOT/"docs/control-native-intelligence"/name
+        if path.is_file():extra.add(path)
     files = sorted(set(files) | extra)
+    # Large owned learned/native assets are inventoried by actual byte
+    # identity, rather than silently pretending they are source code or
+    # duplicating all compiled weights in the inspectable source archive.
+    owned_asset_pins=[]
+    for base in (ROOT/"native/control-intelligence/assets",ROOT/"native/control-language-structure/assets"):
+        for path in sorted(base.rglob("*")):
+            if not path.is_file() or path.is_symlink():continue
+            with path.open("rb") as stream:digest=hashlib.file_digest(stream,"sha256").hexdigest()
+            owned_asset_pins.append({"path":path.relative_to(ROOT).as_posix(),"sha256":digest,"bytes":path.stat().st_size,"actualSourceBytesInSelfSourceArchive":False})
+    asset_inventory_digest=hashlib.sha256(json.dumps(owned_asset_pins,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     destination = output.resolve() / 'control'
     destination.mkdir(parents=True, exist_ok=True)
     records = []
@@ -59,10 +83,12 @@ def build(output: Path, native_files: bool = False):
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, content)
             records.append({'path': relative, 'sha256': hashlib.sha256(content).hexdigest(),
-                            'bytes': len(content), 'language': {'.java': 'java', '.rs': 'rust', '.py': 'python', '.json': 'json', '.kt': 'kotlin', '.js': 'javascript', '.ts': 'typescript', '.c': 'c', '.cpp': 'cpp', '.h': 'c', '.hpp': 'cpp'}.get(path.suffix, 'text')})
+                            'bytes': len(content), 'language': {'.java': 'java', '.rs': 'rust', '.py': 'python', '.json': 'json', '.kt': 'kotlin', '.js': 'javascript', '.cjs': 'javascript', '.mjs': 'javascript', '.ts': 'typescript', '.tsx': 'typescript', '.html': 'html', '.css': 'css', '.c': 'c', '.cpp': 'cpp', '.h': 'c', '.hpp': 'cpp'}.get(path.suffix, 'text')})
     identity = hashlib.sha256(json.dumps(records, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     manifest = {'schema': 'asterion.control.self-source/1', 'identity': identity, 'sources': records,
                 'sourceAuthority': 'Exact sources selected by the local build; inspection does not establish comprehension or competence.',
+                'actualOwnedNativeAssetInventory': owned_asset_pins, 'actualOwnedNativeAssetInventorySha256': asset_inventory_digest,
+                'assetBytesAreSeparateFromSourceCodeArchive': True,
                 'scope': 'Exact selected local build-owned source and original assessment files, not a claim about a remote branch or binary equivalence.'}
     (destination / 'self-source-index.json').write_text(json.dumps(manifest, indent=2) + '\n')
     return {'identity': identity, 'files': len(records), 'sourceBytes': sum(row['bytes'] for row in records)}

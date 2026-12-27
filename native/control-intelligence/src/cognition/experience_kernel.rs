@@ -6,6 +6,7 @@
 //! distinct from compatibility and from independent qualification.
 #[path="selective_competence.rs"]pub(in crate::cognition) mod selective_competence;
 #[path="executable_case_identity.rs"]pub(in crate::cognition) mod executable_case_identity;
+#[path="executable_scope_learning.rs"]pub(in crate::cognition) mod executable_scope_learning;
 #[path="executable_experience.rs"]pub(in crate::cognition) mod executable_experience;
 use super::{native_skill,goal_workflow_discovery};
 use serde_json::{json,Value};
@@ -124,11 +125,63 @@ pub(super) fn priorities(graph:&Value)->BTreeMap<String,i64>{if !sealed(graph)||
 /// Acquisition uses current fit interface structure only, not held outcome
 /// values. Reuses all admitted original programs in a deterministic order
 /// favoring compatible native roles; semantic/oracle selection is unchanged.
+/// A current goal may only use historical outcome abstractions whose
+/// original evidence is disjoint from its protected fresh assessment. The
+/// host-reopened original Work case identities augment, not replace, the
+/// existing independently reviewed conversational memory.
+pub(super) fn structural_scope_prior_ledger(q:&Value,protected:&BTreeSet<String>)->Value{
+ let memory=&q["actualContinualExperienceMemory"];let b=&memory["body"];
+ let mut rows=Vec::new();let mut seen=BTreeSet::new();
+ let prior=if sealed(memory)&&b["schema"]=="asterion.control.source-unified-continual-experience/1"&&b["externalEffectsAuthorized"]==false{b["witnesses"].as_array().cloned().unwrap_or_default()}else{vec![]};
+ for row in prior.into_iter().chain(q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().cloned()).chain(executable_experience::reopened_outcome_witnesses(q)){
+  let mut body=row.clone();let Some(pin)=body.as_object_mut().and_then(|o|o.remove("witnessDigest"))else{continue;};
+  let content=row["originalEvidenceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|x|hex(x)).map(str::to_owned).collect::<BTreeSet<_>>();
+  if pin!=hash(&body.to_string())||row["familyDigest"]!=hash(&row["typedFamily"].to_string())||row["historicalValuesRetained"]!=false||row["externalEffectsAuthorized"]!=false||content.is_empty()||!content.is_disjoint(protected){continue;}
+  if let Some(id)=row["experienceId"].as_str(){if seen.insert(id.to_owned()){rows.push(row);}}
+ }
+ let mut ledger=selective_competence::build(&rows);
+ if q["actualHostNativeCaseCoverageTransportComplete"]==false||b["actualSelectiveMechanismCompetition"]["body"]["actualCoverageTransportIncomplete"]==true{
+  ledger["body"]["actualCoverageTransportIncomplete"]=json!(true);ledger["body"]["actualCumulativeExactSourceMechanismCompetition"]["actualRecoverablePredecessorProposals"]=json!([]);ledger["digest"]=json!(hash(&ledger["body"].to_string()));
+ }ledger
+}
+fn current_scope_features(cap:&Value,mapping:&Value,fit:&[Value])->Option<Vec<BTreeSet<String>>>{
+ let fields=cap["body"]["externalInputShape"]["fields"].as_object()?;if fields.is_empty()||fit.is_empty(){return None;}
+ let roles=mapping["inputRoles"].as_array()?.iter().filter_map(|r|Some((r["role"].as_str()?.to_owned(),r["shape"].clone()))).collect::<BTreeMap<_,_>>();
+ let mut alternatives=BTreeMap::<String,Vec<String>>::new();
+ for(name,target)in fields{
+  let mut options=roles.iter().filter(|(_,source)|super::native_skill::compatible(source,target)).map(|(r,_)|r.clone()).collect::<Vec<_>>();
+  if options.contains(name){options.retain(|r|r==name);}
+  if options.is_empty(){if target["optional"]==true{continue;}return None;}
+  // Anonymous topology is invariant under ambiguous correspondences only
+  // when every alternative has the same structural observations in every
+  // current original construction record. Otherwise scope reuse is unknown.
+  let exemplar=options.first()?;if options.iter().skip(1).any(|role|fit.iter().any(|r|r["input"].get(role).map(executable_scope_learning::features)!=r["input"].get(exemplar).map(executable_scope_learning::features))){return None;}
+  alternatives.insert(name.clone(),options);
+ }
+ fn augment(port:&str,options:&BTreeMap<String,Vec<String>>,assignment:&mut BTreeMap<String,String>,seen:&mut BTreeSet<String>)->bool{
+  let Some(rows)=options.get(port)else{return false;};for role in rows{if !seen.insert(role.clone()){continue;}let prior=assignment.get(role).cloned();if prior.as_ref().is_none_or(|old|augment(old,options,assignment,seen)){assignment.insert(role.clone(),port.to_owned());return true;}}false
+ }
+ let mut assignment=BTreeMap::new();let mut ports=alternatives.keys().cloned().collect::<Vec<_>>();ports.sort_by_key(|r|(alternatives[r].len(),r.clone()));for port in ports{if !augment(&port,&alternatives,&mut assignment,&mut BTreeSet::new()){return None;}}
+ let mut result=Vec::new();for row in fit{let mut input=BTreeMap::new();for(role,port)in &assignment{if let Some(value)=row["input"].get(role){input.insert(port.clone(),value.clone());}else if fields[port]["optional"]!=true{return None;}}
+  result.push(executable_scope_learning::features(&json!(input)));
+ }Some(result)
+}
+pub(super) fn rank_skill_references_with_structural_scope<'a>(skills:&'a Value,mapping:&Value,ledger:&Value,fit:&[Value])->Vec<(&'a str,&'a Value)>{rank_skill_references(skills,mapping,ledger,Some(fit))}
 pub(super) fn rank_skills(skills:&Value,mapping:&Value)->Vec<(String,Value)>{rank_skills_with_evidence(skills,mapping,&Value::Null)}
 pub(super) fn rank_skills_with_evidence(skills:&Value,mapping:&Value,ledger:&Value)->Vec<(String,Value)>{rank_skill_references_with_evidence(skills,mapping,ledger).into_iter().map(|(name,cap)|(name.to_owned(),cap.clone())).collect()}
-pub(super) fn rank_skill_references_with_evidence<'a>(skills:&'a Value,mapping:&Value,ledger:&Value)->Vec<(&'a str,&'a Value)>{let input=mapping["inputRoles"].as_array().into_iter().flatten().filter_map(|r|canonical_shape(&r["shape"],0)).collect::<Vec<_>>();let expected=canonical_shape(&mapping["outputShape"],0);let mut rows=skills.as_object().into_iter().flatten().map(|(name,cap)|{let mut hit=0usize;let mut needed=0usize;let mut unknown=0usize;for s in cap["body"]["stages"].as_array().into_iter().flatten(){if let Some(shape)=canonical_shape(&s["outputShape"],0){if expected.as_ref().is_some_and(|x|compatible(&shape,x,0)){hit+=1;}if input.iter().any(|x|compatible(x,&shape,0)||compatible(&shape,x,0)){hit+=1;}}
+pub(super) fn rank_skill_references_with_evidence<'a>(skills:&'a Value,mapping:&Value,ledger:&Value)->Vec<(&'a str,&'a Value)>{rank_skill_references(skills,mapping,ledger,None)}
+fn rank_skill_references<'a>(skills:&'a Value,mapping:&Value,ledger:&Value,fit:Option<&[Value]>)->Vec<(&'a str,&'a Value)>{
+ let input=mapping["inputRoles"].as_array().into_iter().flatten().filter_map(|r|canonical_shape(&r["shape"],0)).collect::<Vec<_>>();let expected=canonical_shape(&mapping["outputShape"],0);let models=&ledger["body"]["actualExecutableStructuralScopeModels"];
+ let valid_scope=sealed(ledger)&&ledger["body"]["actualCoverageTransportIncomplete"]!=true;
+ let mut rows=skills.as_object().into_iter().flatten().map(|(name,cap)|{let mut hit=0usize;let mut needed=0usize;let mut unknown=0usize;for s in cap["body"]["stages"].as_array().into_iter().flatten(){if let Some(shape)=canonical_shape(&s["outputShape"],0){if expected.as_ref().is_some_and(|x|compatible(&shape,x,0)){hit+=1;}if input.iter().any(|x|compatible(x,&shape,0)||compatible(&shape,x,0)){hit+=1;}}
  if let Some(fields)=s["inputShape"]["fields"].as_object(){for shape in fields.values().filter_map(|x|canonical_shape(x,0)){needed+=1;if !input.iter().any(|x|compatible(x,&shape,0)){unknown+=1;}}}}
- let disposition=cap["digest"].as_str().map(|id|selective_competence::priority(ledger,id)).unwrap_or((false,false));((std::cmp::Reverse(hit),unknown,needed,disposition.0,disposition.1,name.as_str()),name.as_str(),cap)}).collect::<Vec<_>>();rows.sort_by_key(|r|r.0);rows.into_iter().map(|(_,n,c)|(n,c)).collect()}
+ let id=cap["digest"].as_str();let disposition=id.map(|id|selective_competence::priority(ledger,id)).unwrap_or((false,false));
+ let scope=if valid_scope{fit.and_then(|rows|id.and_then(|id|current_scope_features(cap,mapping,rows).and_then(|features|executable_scope_learning::disposition(models,id,&features))))}else{None};
+ let scope_rank=match scope{Some(true)=>0,Some(false)=>2,None=>1};let broad_counterexample=scope!=Some(true)&&disposition.1;
+ // Type compatibility always precedes a conditional historical preference.
+ // No original counterexample disqualifies a different structural scope.
+ ((std::cmp::Reverse(hit),unknown,needed,disposition.0,scope_rank,broad_counterexample,name.as_str()),name.as_str(),cap)}).collect::<Vec<_>>();rows.sort_by_key(|r|r.0);rows.into_iter().map(|(_,n,c)|(n,c)).collect()
+}
 fn compact_incumbent_competition(c:&Value)->Value{if c["schema"]!="asterion.control.actual-fresh-executable-competence-competition/1"{return Value::Null;}json!({"schema":c["schema"],"actualOriginalCompetitionDigest":hash(&c.to_string()),"actualHistoricalRegressionReceipt":c["actualHistoricalRegressionReceipt"],"actualCumulativeHistoricalNonregressionBasis":c["actualCumulativeHistoricalNonregressionBasis"],"candidateProgramDigest":c["candidateProgramDigest"],"candidateIndependentResultDigest":c["candidateIndependentResultDigest"],"freshIndependentEvidenceDigest":c["freshIndependentEvidenceDigest"],"candidatePassedAllFreshOriginalCases":c["candidatePassedAllFreshOriginalCases"],"newIndependentBehavioralOrMeasuredExecutionBenefitEstablished":c["newIndependentBehavioralOrMeasuredExecutionBenefitEstablished"],"exactImprovedIncumbentCapsuleDigest":c["exactImprovedIncumbentCapsuleDigest"],"activationAuthorized":c["activationAuthorized"],"externalEffectsAuthorized":c["externalEffectsAuthorized"],"actualSameFreshSourceCompetitorComparisons":c["actualSameFreshSourceCompetitorComparisons"].as_array().into_iter().flatten().map(|r|json!({"retainedCapsuleDigest":r["retainedCapsuleDigest"],"actualOriginalFitAllMatched":r["actualOriginalFitAllMatched"],"exactSameExternalRoleContract":r["exactSameExternalRoleContract"],"actualIndependentAssessmentPassed":r["actualIndependentAssessmentPassed"],"actualIndependentEvidenceDigest":r["actualIndependentEvidenceDigest"],"actualIndependentResultDigest":r["actualIndependentResultDigest"],"actualIndependentExecutableCaseStudy":r["actualIndependentExecutableCaseStudy"],"actualIncumbentComparisonConstructionContentPins":r["actualIncumbentComparisonConstructionContentPins"],"actualComparedProgramDigest":r["actualComparedProgramDigest"]})).collect::<Vec<_>>()})}
 pub(super) fn acquired_outcome(artifact:&Value,candidate:&Value,assessment:&Value,mapping:&Value,source_rows:&[Value],competition:&Value,observations:&Value,already_assessed_cases:Option<&Value>)->R<Value>{let program=candidate["programDigest"].clone();let verified=assessment["state"]=="evaluated"&&assessment["programDigest"]==program;let passed=verified&&assessment["passed"]==true;let roots=source_rows.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();let fit=source_rows.iter().filter(|r|r["supportKind"]=="construction"||r["supportKind"]=="source-operator").flat_map(pins).collect::<BTreeSet<_>>();let held=source_rows.iter().filter(|r|r["supportKind"]=="independent-assessment").flat_map(pins).collect::<BTreeSet<_>>();let independent=passed&&!held.is_empty()&&held.is_disjoint(&fit);let exact_cases=if let Some(study)=already_assessed_cases{if study.is_object()&&(!sealed(study)||study["body"]["actualEvaluatedProgramDigest"]!=program||study["body"]["actualNativeAssessmentDigest"]!=assessment["resultDigest"]||study["body"]["actualOriginalFrozenAssessmentEvidenceDigest"]!=assessment["evidenceDigest"]){return Err("E_INTEGRITY: prequalified exact executable source cases changed".into());}study.clone()}else if verified&&!held.is_empty()&&held.is_disjoint(&fit){executable_case_identity::assessed_cases(assessment,observations,source_rows,mapping,&fit)?}else{Value::Null};let inputs=mapping["inputRoles"].as_array().into_iter().flatten().filter_map(|r|canonical_shape(&r["shape"],0)).collect::<Vec<_>>();let output=canonical_shape(&mapping["outputShape"],0);Ok(seal(json!({"schema":OUTCOME,"mechanismArtifactDigest":artifact["digest"],"nativeProgramDigest":program,"anonymousInputRoles":inputs,"anonymousOutputRole":output,"actualNativeAssessmentDigest":assessment["resultDigest"],"actualFrozenAssessmentEvidenceDigest":assessment["evidenceDigest"],"actualEvaluationEstablished":verified,"actualIndependentExecutableCaseStudy":exact_cases,"independentActualBehaviorPassed":independent,"independentActualBehaviorFailed":verified&&assessment["passed"]==false&&!held.is_empty()&&held.is_disjoint(&fit),"originalIndependentSourcePins":held,"originalConstructionSourcePins":fit,"sourceDependencies":roots,"exactNativeIncumbentComparison":compact_incumbent_competition(competition),"actualIndependentIncumbentCompetitionDigest":if competition.is_object(){json!(hash(&competition.to_string()))}else{Value::Null},"recoverablePredecessorArtifactDigest":competition["exactImprovedIncumbentCapsuleDigest"],"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false})))}
 

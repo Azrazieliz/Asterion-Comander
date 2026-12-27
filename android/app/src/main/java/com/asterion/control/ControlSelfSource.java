@@ -24,13 +24,13 @@ final class ControlSelfSource {
         for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);if(!row.getString("path").startsWith(prefix))continue;
             if(matched++<start)continue;if(selected.length()>=limit)break;selected.put(row);next++;}
         return new JSONObject().put("identity",index.getString("identity")).put("sources",selected).put("next",next)
-            .put("total_sources",files.length()).put("source_authority",index.getString("sourceAuthority"));
+            .put("total_sources",files.length()).put("source_authority",index.getString("sourceAuthority")).put("actualOwnedNativeAssetInventorySha256",index.optString("actualOwnedNativeAssetInventorySha256")).put("actualOwnedNativeAssetCount",index.optJSONArray("actualOwnedNativeAssetInventory")==null?0:index.getJSONArray("actualOwnedNativeAssetInventory").length()).put("assetBytesAreSeparateFromSourceCodeArchive",index.optBoolean("assetBytesAreSeparateFromSourceCodeArchive"));
     }
     /** One actual source archive pass for objective-driven self engineering.
      * Immutable verified snapshot may be reused across native computation
      * quanta, without rereading every file or pretending it is live Git. */
     private static java.lang.ref.SoftReference<JSONObject> sourceSnapshot=new java.lang.ref.SoftReference<>(null);
-    private static boolean primary(String p){return p.startsWith("native/control-")||p.startsWith("android/app/src/")||p.startsWith("docs/control-native-intelligence/")||p.startsWith("android/")&&(p.endsWith(".gradle")||p.endsWith(".kts"));}
+    private static boolean primary(String p){return p.startsWith("native/control-")||p.startsWith("android/app/src/")||p.startsWith("docs/control-native-intelligence/")||p.startsWith("android/")&&(p.endsWith(".gradle")||p.endsWith(".kts"))||p.startsWith("scripts/control_")&&p.endsWith(".py")||p.equals("scripts/build_control_native.py")||p.equals("scripts/verify_control_native_identity.py")||p.equals("scripts/with_control_native_identity.py")||p.equals("scripts/verify_control_wp09.py");}
     static JSONObject scope(Context app)throws Exception{
         JSONObject index=index(app);JSONArray files=index.getJSONArray("sources");long bytes=0;int selected=0;for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);if(primary(row.getString("path"))){bytes=Math.addExact(bytes,row.getLong("bytes"));selected++;}}
         if(selected==0||!NexusLibraryProtocol.sha(index.optString("identity")))throw new SecurityException("Exact built intelligence source manifest unavailable.");
