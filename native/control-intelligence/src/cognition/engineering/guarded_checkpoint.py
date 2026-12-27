@@ -25,7 +25,8 @@ def load(db,job):
     return row,public,state
 def initialize(path,job,public):
     if not shape(contract["publicInput"],public):raise ValueError("original typed public input required")
-    state={"pc":contract["entry"],"state":public[contract["initialStateField"]],"complete":False};validate(state)
+    initial={k:public[k] for k in contract["initialStateFields"]} if "initialStateFields" in contract else public[contract["initialStateField"]]
+    state={"pc":contract["entry"],"state":initial,"complete":False};validate(state)
     with closing(connect(path)) as db:
         db.execute("BEGIN IMMEDIATE")
         try:
