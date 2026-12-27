@@ -668,7 +668,8 @@ fn witness_pins(table:&Value)->BTreeSet<String>{std::iter::once(table["sourceSha
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let ts=tables(q,c)?;let choices=mappings(q,&ts,c)?;
     let discovered=super::source_operator_corpus::discover(q,c)?;
-    let basis=json!([q["goalDraft"]["digest"],q["selectedGap"],choices,discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>(),q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|&r["witnessDigest"]).collect::<Vec<_>>()]);
+    let mut basis=json!([q["goalDraft"]["digest"],q["selectedGap"],choices,discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>()]);
+    let retained_relational=relational_donors::scope_pins(q);if !retained_relational.is_empty(){basis.as_array_mut().unwrap().push(json!(retained_relational));}
     let scope=if q["priorFailureLearningReceipt"].is_null(){sha(&basis.to_string())}else{let prior=checkpoint(&q["priorFailureLearningReceipt"])?;if prior["schema"]!="asterion.control.original-competence-failure/1"||prior["externalEffectsAuthorized"]!=false||q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: exact owner-reviewed prior failed competence required".into());}sha(&json!([basis,q["priorFailureLearningReceipt"]["digest"]]).to_string())};
     let Some(selected)=q["selectedMappingDigest"].as_str() else{
         return Ok(json!({"state":"review-original-competence-acquisition","scopeDigest":scope,"choices":choices,"sourceOperatorWitnesses":discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>(),

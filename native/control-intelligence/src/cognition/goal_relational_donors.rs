@@ -36,6 +36,7 @@ fn proof(w:&Value)->Option<(semantic::Rule,BTreeSet<String>,BTreeSet<String>,Vec
  }
  if seen!=original{return None;}Some((rule,roots,content,support))
 }
+pub(super) fn scope_pins(q:&Value)->BTreeSet<String>{q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|proof(w).is_some()).filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect()}
 fn wrapper(rule:&semantic::Rule,fp:&str,qp:&str,namespace:&str)->R<Value>{
  let p=semantic::rule_program::compile_rule(rule)?;let(functions,call)=engineering::link_pure_mechanism(&p,namespace)?;
  let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,

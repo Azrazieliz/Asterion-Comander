@@ -341,6 +341,31 @@ final class ControlGoalWorkflowSynthesis {
      * source sets. Every quantum reconfirms original documents/Work and the
      * current retained operator corpus. A returned skill is a candidate until
      * an explicitly authorized registry/retention path admits it. */
+    private record RelationalExperience(JSONArray witnesses,LinkedHashSet<String> workIds,LinkedHashSet<String> roots){}
+    private static boolean qualifiedRelationalProgram(JSONObject w){
+        JSONObject e=w.optJSONObject("originalEvidenceReceipt");return "native-inductive-rule-outcome".equals(w.opt("kind"))&&"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))&&e!=null&&e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}");
+    }
+    private static void collectRelationalAdmission(ControlWorkEvidence.Admission admission,java.util.TreeMap<String,JSONObject> witnesses,LinkedHashSet<String> work,LinkedHashSet<String> roots)throws Exception{
+        if(admission==null)return;JSONObject attachment=new JSONObject(admission.evidence().getString("text"));JSONArray rows=attachment.getJSONArray("actualRetainedQualifiedExperienceWitnesses");
+        for(int i=0;i<rows.length();i++){JSONObject w=rows.getJSONObject(i);if(!qualifiedRelationalProgram(w))continue;witnesses.put(w.getString("witnessDigest"),w);work.add(admission.lease().id());roots.add(admission.evidence().getString("sourceRoot"));JSONArray deps=w.getJSONObject("originalEvidenceReceipt").optJSONArray("originalSourceDependencies");for(int j=0;deps!=null&&j<deps.length();j++)roots.add(deps.getString(j));}
+    }
+    /** A single review/quantum admission for all ordinary acquisition
+     * paths. Retrieval does not depend on unrelated skill aliases or allow
+     * revoked siblings in the same Work to erase a still-live witness. */
+    private static RelationalExperience reopenRelationalExperience(Context app,String project,String conversation,String objective,boolean structured)throws Exception{
+        java.util.TreeMap<String,JSONObject> witnesses=new java.util.TreeMap<>();LinkedHashSet<String> work=new LinkedHashSet<>(),roots=new LinkedHashSet<>();
+        if(!structured)return new RelationalExperience(new JSONArray(),work,roots);
+        JSONArray durable=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,objective,java.util.Set.of("current-original-structured-observation"));
+        java.util.LinkedHashMap<String,JSONArray> groups=new java.util.LinkedHashMap<>();
+        for(int i=0;i<durable.length();i++){JSONObject saved=durable.getJSONObject(i);if(!qualifiedRelationalProgram(saved.getJSONObject("witness")))continue;String task=saved.getJSONObject("originalWorkPin").getString("taskId");groups.computeIfAbsent(task,k->new JSONArray()).put(saved.getString("recordId"));}
+        for(JSONArray group:groups.values())try{collectRelationalAdmission(ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group),witnesses,work,roots);}
+        catch(SecurityException revoked){for(int i=0;i<group.length();i++)try{collectRelationalAdmission(ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,new JSONArray().put(group.getString(i))),witnesses,work,roots);}catch(SecurityException unavailable){/* This exact original witness is no longer live. */}}
+        return new RelationalExperience(new JSONArray(witnesses.values()),work,roots);
+    }
+    private static void validateRelationalExperience(Context app,String project,String conversation,String objective,boolean structured,RelationalExperience expected)throws Exception{
+        RelationalExperience current=reopenRelationalExperience(app,project,conversation,objective,structured);
+        if(!current.witnesses.toString().equals(expected.witnesses.toString())||!current.workIds.equals(expected.workIds)||!current.roots.equals(expected.roots))throw new SecurityException("Original independently qualified relational competence scope changed.");
+    }
     static JSONObject acquireCompetence(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,JSONArray selectedSources,
             JSONArray fitSourceIds,JSONArray evaluationSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,
@@ -370,9 +395,13 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject projectCaps=projectCatalog.getJSONObject("capsules");
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();skills.put(name,projectCaps.getJSONObject(name));}
         Selected selected=select(app,ts,store,project,conversation,selectedSources,call,true);
+        RelationalExperience relational=reopenRelationalExperience(app,project,conversation,originalObjective,selected.observations.length()>0);
+        JSONObject memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience");
         JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.acquire_competence")
             .put("goalDraft",goalDraft).put("skills",skills).put("sourceObservations",selected.observations).put("sourceScopes",selected.scopes)
             .put("fitSourceIds",fitSourceIds).put("evaluationSourceIds",evaluationSourceIds).put("operatorSourceIds",operatorSourceIds)
+            .put("actualHostRevalidatedDurableExperienceWitnesses",relational.witnesses)
+            .put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(selectedGap!=null)q.put("selectedGap",selectedGap);
         if(prior!=null)q.put("priorFailureLearningReceipt",prior.receipt()).put("previousFailureDiagnosticReviewed",true);
@@ -390,6 +419,9 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
         if(currentSkills==null)currentSkills=new JSONObject();else currentSkills=new JSONObject(currentSkills.toString());
         ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
+        validateRelationalExperience(app,project,conversation,originalObjective,selected.observations.length()>0,relational);
+        JSONObject currentMemory=next==null?null:next.optJSONObject("sourceUnifiedContinualExperience");
+        if(!java.util.Objects.equals(memory==null?null:pin(memory),currentMemory==null?null:pin(currentMemory)))throw new SecurityException("Current continual operator selection changed.");
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
         if(!pin(skills).equals(pin(currentSkills))||!selected.observations.toString().equals(current.observations.toString())
             ||!selected.scopes.toString().equals(current.scopes.toString())||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))
@@ -402,8 +434,10 @@ final class ControlGoalWorkflowSynthesis {
         for(int i=0;i<retained.length();i++)work.add(retained.getJSONObject(i).getString("originTaskId"));
         for(int i=0;i<retainedRoots.length();i++)roots.add(retainedRoots.getString(i));
         if(prior!=null){for(int i=0;i<prior.sourceDependencies().length();i++)roots.add(prior.sourceDependencies().getString(i));for(int i=0;i<prior.taskDependencies().length();i++)work.add(prior.taskDependencies().getString(i));result.put("actualReviewedPriorFailureRef",prior.reference()).put("hostOriginalPriorFailedCompetenceRevalidated",true);}
+        work.addAll(relational.workIds);roots.addAll(relational.roots);
+        String corpusPin=relational.witnesses.length()==0&&memory==null?pin(skills):pin(new JSONObject().put("skills",skills).put("actualIndependentRelationalWitnesses",relational.witnesses).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory));
         return result.put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(work))
-            .put("actualRetainedOperatorCorpusPin",pin(skills)).put("hostSelectedOriginalSourcesRevalidated",true).put("executionAuthorized",false);
+            .put("actualRetainedOperatorCorpusPin",corpusPin).put("hostSelectedOriginalSourcesRevalidated",true).put("executionAuthorized",false);
     }
 
     /** Resolve an actually discovered symbolic service graph from current
@@ -535,25 +569,9 @@ final class ControlGoalWorkflowSynthesis {
         for(String id:historicalRoots)try{
             JSONObject row=store.sourceSnapshot(id);if(row!=null&&row.has("text"))historicalContentPins.add(sha(row.getString("text")));
         }catch(Exception virtualOrUnavailable){}
-        // The same reviewed durable experience lease used by ordinary
-        // next-discovery must also be reopened for the actual partitioned
-        // goal study. Neither the old outcome labels nor old arguments enter
-        // its construction request; only source-scoped conditional witnesses.
-        java.util.HashSet<String> liveArtifacts=new java.util.HashSet<>();for(var it=skills.keys();it.hasNext();){JSONObject cap=skills.optJSONObject(it.next());if(cap!=null)liveArtifacts.add(cap.optString("digest"));}
-        if(originals.observations.length()>0)liveArtifacts.add("current-original-structured-observation");
-        JSONArray durable=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,objective,liveArtifacts),reopened=new JSONArray();
-        java.util.LinkedHashMap<String,JSONArray> witnessGroups=new java.util.LinkedHashMap<>();
-        for(int i=0;i<durable.length();i++){JSONObject saved=durable.getJSONObject(i),w=saved.getJSONObject("witness"),e=w.optJSONObject("originalEvidenceReceipt");if(!"native-inductive-rule-outcome".equals(w.opt("kind"))||!"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))||e==null||!e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}"))continue;
-            String task=saved.getJSONObject("originalWorkPin").getString("taskId");witnessGroups.computeIfAbsent(task,k->new JSONArray()).put(saved.getString("recordId"));}
-        for(var group:witnessGroups.entrySet())try{
-            ControlWorkEvidence.Admission admission=ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());if(admission==null)continue;
-            JSONObject attachment=new JSONObject(admission.evidence().getString("text"));JSONArray witnesses=attachment.getJSONArray("actualRetainedQualifiedExperienceWitnesses");
-            works.add(admission.lease().id());roots.add(admission.evidence().getString("sourceRoot"));
-            for(int j=0;j<witnesses.length();j++){JSONObject witness=witnesses.getJSONObject(j);reopened.put(witness);JSONObject e=witness.getJSONObject("originalEvidenceReceipt");
-                JSONArray deps=e.optJSONArray("originalSourceDependencies");if(deps!=null)for(int k=0;k<deps.length();k++){String id=deps.getString(k);roots.add(id);historicalRoots.add(id);}
-                JSONArray content=witness.optJSONArray("originalEvidenceContentPins");if(content!=null)for(int k=0;k<content.length();k++)historicalContentPins.add(content.getString(k));
-            }
-        }catch(SecurityException revoked){/* Another independently reviewed mechanism may remain available. */}
+        RelationalExperience relational=reopenRelationalExperience(app,project,conversation,objective,originals.observations.length()>0);
+        JSONArray reopened=relational.witnesses;works.addAll(relational.workIds);roots.addAll(relational.roots);
+        for(int i=0;i<reopened.length();i++){JSONObject witness=reopened.getJSONObject(i),e=witness.getJSONObject("originalEvidenceReceipt");JSONArray deps=e.optJSONArray("originalSourceDependencies");if(deps!=null)for(int j=0;j<deps.length();j++)historicalRoots.add(deps.getString(j));JSONArray content=witness.optJSONArray("originalEvidenceContentPins");if(content!=null)for(int j=0;j<content.length();j++)historicalContentPins.add(content.getString(j));}
         java.util.HashMap<String,JSONObject> byId=new java.util.HashMap<>();
         for(JSONArray source:new JSONArray[]{originals.observations,originals.explanatoryDocuments})for(int i=0;i<source.length();i++){
             JSONObject row=source.getJSONObject(i);if(byId.put(row.getString("sourceId"),row)!=null)throw new SecurityException("Duplicate exact original study source identity.");
@@ -1058,6 +1076,10 @@ final class ControlGoalWorkflowSynthesis {
             JSONObject attachment=new JSONObject(admission.evidence().getString("text"));JSONArray witnesses=attachment.getJSONArray("actualRetainedQualifiedExperienceWitnesses");
             for(int j=0;j<witnesses.length();j++)reopened.put(witnesses.getJSONObject(j));durableWorkIds.add(admission.lease().id());durableRoots.add(admission.evidence().getString("sourceRoot"));
         }catch(SecurityException revoked){/* Another independent source may remain live. */}
+        LinkedHashSet<String> broadDurableWorkIds=new LinkedHashSet<>(durableWorkIds);
+        RelationalExperience relational=reopenRelationalExperience(app,project,conversation,objective,evidence.observations.length()>0);
+        JSONArray combined=new JSONArray();for(int i=0;i<reopened.length();i++){JSONObject row=reopened.getJSONObject(i);if(!qualifiedRelationalProgram(row))combined.put(row);}for(int i=0;i<relational.witnesses.length();i++)combined.put(relational.witnesses.getJSONObject(i));reopened=combined;
+        durableWorkIds.addAll(relational.workIds);durableRoots.addAll(relational.roots);
         JSONObject acceptedMeaning=null;JSONArray retained=discourse==null?null:discourse.optJSONArray("sourceRelationalPrincipleCredibility");
         if(retained!=null)for(int i=retained.length()-1;i>=0;i--){
             JSONObject candidate=retained.optJSONObject(i),b=candidate==null?null:candidate.optJSONObject("body");
@@ -1124,7 +1146,8 @@ final class ControlGoalWorkflowSynthesis {
         ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
         cognition.validateReviewedContextPin(ctx,project,conversation);
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
-        for(var group:witnessGroups.entrySet())if(durableWorkIds.contains(group.getKey()))ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());
+        for(var group:witnessGroups.entrySet())if(broadDurableWorkIds.contains(group.getKey()))ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());
+        validateRelationalExperience(app,project,conversation,objective,evidence.observations.length()>0,relational);
         if(!pin(skills).equals(pin(currentSkills))||!evidence.observations.toString().equals(current.observations.toString())
             ||!evidence.scopes.toString().equals(current.scopes.toString())||!progress.toString().equals(currentProgress.toString())||!researchStudies.toString().equals(currentStudies.toString())
             ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
