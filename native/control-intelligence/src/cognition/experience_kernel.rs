@@ -145,7 +145,10 @@ pub(super) fn structural_scope_prior_ledger(q:&Value,protected:&BTreeSet<String>
  }ledger
 }
 fn current_scope_features(cap:&Value,mapping:&Value,fit:&[Value])->Option<Vec<BTreeSet<String>>>{
- let fields=cap["body"]["externalInputShape"]["fields"].as_object()?;if fields.is_empty()||fit.is_empty(){return None;}
+ // The original portable capsule wraps a single acquired program in
+ // its native stage graph; case witnesses describe the program's actual
+ // external argument, not the outer graph-stage envelope.
+ let [stage]=cap["body"]["stages"].as_array()?.as_slice()else{return None;};let fields=stage["inputShape"]["fields"].as_object()?;if fields.is_empty()||fit.is_empty(){return None;}
  let roles=mapping["inputRoles"].as_array()?.iter().filter_map(|r|Some((r["role"].as_str()?.to_owned(),r["shape"].clone()))).collect::<BTreeMap<_,_>>();
  let mut alternatives=BTreeMap::<String,Vec<String>>::new();
  for(name,target)in fields{
@@ -176,7 +179,7 @@ fn rank_skill_references<'a>(skills:&'a Value,mapping:&Value,ledger:&Value,fit:O
  let mut rows=skills.as_object().into_iter().flatten().map(|(name,cap)|{let mut hit=0usize;let mut needed=0usize;let mut unknown=0usize;for s in cap["body"]["stages"].as_array().into_iter().flatten(){if let Some(shape)=canonical_shape(&s["outputShape"],0){if expected.as_ref().is_some_and(|x|compatible(&shape,x,0)){hit+=1;}if input.iter().any(|x|compatible(x,&shape,0)||compatible(&shape,x,0)){hit+=1;}}
  if let Some(fields)=s["inputShape"]["fields"].as_object(){for shape in fields.values().filter_map(|x|canonical_shape(x,0)){needed+=1;if !input.iter().any(|x|compatible(x,&shape,0)){unknown+=1;}}}}
  let id=cap["digest"].as_str();let disposition=id.map(|id|selective_competence::priority(ledger,id)).unwrap_or((false,false));
- let scope=if valid_scope{fit.and_then(|rows|id.and_then(|id|current_scope_features(cap,mapping,rows).and_then(|features|executable_scope_learning::disposition(models,id,&features))))}else{None};
+ let scope=if valid_scope{fit.and_then(|rows|id.filter(|id|models.as_array().is_some_and(|a|a.iter().any(|r|r["body"]["artifactIdentity"]==*id))).and_then(|id|current_scope_features(cap,mapping,rows).and_then(|features|executable_scope_learning::disposition(models,id,&features))))}else{None};
  let scope_rank=match scope{Some(true)=>0,Some(false)=>2,None=>1};let broad_counterexample=scope!=Some(true)&&disposition.1;
  // Type compatibility always precedes a conditional historical preference.
  // No original counterexample disqualifies a different structural scope.

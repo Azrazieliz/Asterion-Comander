@@ -856,7 +856,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let fit=v["fit"].as_array().ok_or("E_INTEGRITY: exact current relational donor construction inputs")?;
             let held=v["evaluation"].as_array().ok_or("E_INTEGRITY: exact current relational donor independent inputs")?;
             let (rows,study)=relational_donors::collect(q,&effective_mapping,fit,held,&previous,&v["actualRelationalDonorStudy"],composing,c)?;
-            base.extend(rows);v["corpusDigest"]=json!(sha(&json!(base).to_string()));v["corpus"]=json!(base);
+            base.extend(rows);base.extend(v["corpus"].as_array().into_iter().flatten().filter(|r|r["actualPartialOriginalFitCoverage"].is_object()).cloned());v["corpusDigest"]=json!(sha(&json!(base).to_string()));v["corpus"]=json!(base);
             let complete=study.is_null()||study["actualConstructionRoleSearchComplete"]==true;let blocker=study["actualUnresolvedResourceFrontier"].clone();v["actualRelationalDonorStudy"]=study;
             if complete{
                 let tried=v["actualPreviouslyComparedComposedRelationPrograms"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
@@ -875,7 +875,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if acquired["state"]=="acquired"{
                 let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;
                 let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;
-                let grammar=graph_operator::augment(&grammar,&v["corpus"])?;let (grammar,abstraction)=program_abstraction::augment(&grammar,&v["corpus"],c)?;v["actualSourceDisjointProgramAbstractionStudy"]=abstraction;
+                let grammar=graph_operator::augment(&grammar,&v["corpus"])?;let abstraction_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|!r["actualPartialOriginalFitCoverage"].is_object()).cloned().collect::<Vec<_>>();let (grammar,abstraction)=program_abstraction::augment(&grammar,&json!(abstraction_corpus),c)?;v["actualSourceDisjointProgramAbstractionStudy"]=abstraction;
+                if prior_scope.is_null(){if let Some(plan)=graph_operator::partial_composition_plan(&v["corpus"],&v["fit"])?{if v["actualPartialGraphCompositionPlan"]["digest"]!=plan["digest"]{v["actualPartialGraphCompositionPlan"]=plan;v["actualPartialGraphCompositionCursor"]=Value::Null;v["actualPartialGraphCompositionDone"]=json!(false);v["actualPartialGraphCompositionTurn"]=json!(true);v["actualGenericConstructionExhausted"]=json!(false);}}}
                 if prior_scope.is_object(){if let Some(search)=prior_repair::start(&prior_executable,&effective_mapping,&grammar,&v["fit"])?{v["constructionGrammar"]=grammar;v["phase"]=json!("repair-prior-executable-from-fresh-fit");v["child"]=search;return Ok(suspended(&v,Value::Null));}v["actualPriorStructuralRepairDisposition"]=json!("prior-typed-interface-not-exactly-established");}
                 // Automatically factor fixed structured outputs into
                 // original typed field-expression goals. The complete
@@ -898,9 +899,17 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             // The learner receives the acquisition partition exclusively.
             let structured=v["phase"]=="construct-structured-fields";let stateful=v["phase"]=="construct-observed-state-transition";let repairing=v["phase"]=="repair-prior-executable-from-fresh-fit";
             let graph_fit=v["phase"]=="construct-qualified-graph-from-fit-only";let composed_relational_fit=v["phase"]=="construct-composed-relational-from-fit-only";let relational_fit=v["phase"]=="construct-qualified-relational-from-fit-only"||composed_relational_fit;
-            let mut search=if relational_fit{relational_fit_selection::resume(&v["corpus"],&v["fit"],&v["child"],&g,&v["actualPreviouslyComparedComposedRelationPrograms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),composed_relational_fit,c)?}else if graph_fit{graph_operator::direct_search::resume(q,&effective_mapping,&v["corpus"],&v["fit"],&v["child"],&g,c)?}else if repairing{engineering::resume_search(&v["child"],&g,c)?}else if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
+            let partial_pending=!graph_fit&&!relational_fit&&!repairing&&v["actualPartialGraphCompositionPlan"].is_object()&&v["actualPartialGraphCompositionDone"]!=true;
+            let partial_turn=partial_pending&&(v["actualPartialGraphCompositionTurn"]==true||v["actualGenericConstructionExhausted"]==true);
+            if partial_pending{v["actualPartialGraphCompositionTurn"]=json!(!partial_turn);}
+            let mut search=if partial_turn{graph_operator::resume_partial_composition(&v["actualPartialGraphCompositionPlan"],&v["fit"],&v["constructionGrammar"],&v["actualPartialGraphCompositionCursor"],&g,c)?}else if relational_fit{relational_fit_selection::resume(&v["corpus"],&v["fit"],&v["child"],&g,&v["actualPreviouslyComparedComposedRelationPrograms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),composed_relational_fit,c)?}else if graph_fit{graph_operator::direct_search::resume(q,&effective_mapping,&v["corpus"],&v["fit"],&v["child"],&g,c)?}else if repairing{engineering::resume_search(&v["child"],&g,c)?}else if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
                 else if structured{super::structured_program_synthesis::resume(&v["child"],&v["constructionGrammar"],&v["fit"],&g,c)?}
                 else{let grammar=v["constructionGrammar"].clone();let fit=v["fit"].clone();resume_acquired_fit_search(&mut v,&grammar,&fit,&g,c)?};
+            if partial_turn{
+                if search["state"]=="suspended"{v["actualPartialGraphCompositionCursor"]=search["checkpoint"].clone();return Ok(suspended(&v,search["reason"].clone()));}
+                v["actualPartialGraphCompositionDone"]=json!(true);v["actualPartialGraphCompositionCursor"]=Value::Null;
+                if search["state"]!="candidate"{v["actualPartialGraphCompositionDisposition"]=search;if v["actualGenericConstructionExhausted"]==true&&v["actualPartialGraphRemainingFrontier"].is_object(){v["child"]=v["actualPartialGraphRemainingFrontier"].take();v["phase"]=json!("construct-qualified-graph-from-fit-only");}return Ok(suspended(&v,Value::Null));}
+            }
             if repairing&&search["state"]=="suspended"&&search["receipt"]["expandedTotal"].as_u64().unwrap_or(0)>=4096&&search["checkpoint"]["state"]["baseline"]["allObservedCasesMatched"]==false{search["state"]=json!("bounded-prior-structural-repair-exhausted");}
             let search_reason=search["reason"].clone();
             if relational_fit{
@@ -916,7 +925,9 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             }
             if graph_fit{
                 v["actualDirectNativeGraphFitStudy"]=search["receipt"].clone();
-                if search["state"]=="exhausted"{
+                if search["state"]=="exhausted"||search["state"]=="partial-composition-ready"{
+                    if let Some(partials)=search["actualPartialGraphDonors"].as_array(){let corpus=v["corpus"].as_array_mut().ok_or("E_INTEGRITY: exact native source operator corpus")?;for donor in partials{if !corpus.iter().any(|r|r["sourceRoot"]==donor["sourceRoot"]&&r["program"]==donor["program"]){corpus.push(donor.clone());}else if let Some(row)=corpus.iter_mut().find(|r|r["sourceRoot"]==donor["sourceRoot"]&&r["program"]==donor["program"]){*row=donor.clone();}}}v["corpusDigest"]=json!(sha(&v["corpus"].to_string()));
+                    v["actualPartialGraphRemainingFrontier"]=if search["state"]=="partial-composition-ready"{search["checkpoint"].clone()}else{Value::Null};
                     let phase=v["nextSourceGrammarPhase"].as_str().filter(|p|matches!(*p,"acquire-qualified-relational-donors"|"acquire-source-grammar")).ok_or("E_INTEGRITY: exact native source grammar fallback phase")?.to_owned();
                     v["phase"]=json!(phase);v["child"]=Value::Null;return Ok(suspended(&v,Value::Null));
                 }
@@ -932,6 +943,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 if prior_executable["programContentSha256"].as_str()==Some(sha(&candidate["program"].to_string()).as_str()){
                     return Ok(json!({"state":"competence-repeated-previous-failed-mechanism","selectedMapping":mapping,"actualEarlierFailedProgramDigest":prior_executable["programDigest"],"actualRepeatedProgramContentSha256":prior_executable["programContentSha256"],"freshIndependentAssessmentConsumed":false,"requiresNewDiscriminatingConstructionObservationsOrMechanism":true,"heldOutLabelsFedBackIntoSearch":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));
                 }
+                v["actualProtectedPartialProcedureInputIdentityStudy"]=Value::Null;
                 let mut contract=actual_input_contract(&candidate["program"],&effective_mapping,&v["fit"])?;
                 if repairing&&contract["selectedActualInputRoles"]!=prior_executable["actualInputContract"]["selectedActualInputRoles"]{contract["actualReadRoleSubsetBeforePriorInterfacePreservation"]=contract["selectedActualInputRoles"].clone();contract["selectedActualInputRoles"]=prior_executable["actualInputContract"]["selectedActualInputRoles"].clone();contract["omittedUnusedOriginalTableRoles"]=json!([]);contract["preserveExactPriorPublicInputRoleContract"]=json!(true);}
                 let effective_fit=projected_cases(&v["fit"],&contract)?;
@@ -955,6 +967,11 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     };
                     if identity["body"]["actualIndependentMappedInputsSourceNovelWithinRetainedWitnesses"]!=true{return Ok(json!({"state":"competence-actual-interface-independent-evidence-unresolved","selectedMapping":mapping,"actualDerivedInputContract":contract,"actualProtectedGraphInputIdentityStudy":identity,"frozenOriginalGraphAdapterProgramDigest":candidate["programDigest"],"actualFailureReason":"current independent source repeats a mapped original graph computational input or does not provide distinct mapped observations","freshIndependentAssessmentSourceRequired":true,"heldOutLabelsFedBackIntoSearch":false,"heldIdentityUsedToSelectAlternativeMechanism":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
                     v["actualProtectedGraphInputIdentityStudy"]=identity;
+                }
+                if candidate["actualFrozenPartialProcedureComposition"].is_object(){
+                    let members=candidate["actualFrozenPartialProcedureComposition"]["plan"]["body"]["actualSourceDisjointMemberProcedures"].as_array().ok_or("E_INTEGRITY: frozen original conditional procedure members")?;let mut proof=Vec::new();
+                    for member in members{let donor=&member["donor"];match graph_operator::input_identity::verify(q,donor,&effective_fit,&effective_eval,c){Ok(p)if p["body"]["actualIndependentMappedInputsSourceNovelWithinRetainedWitnesses"]==true=>proof.push(p),Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Ok(_)|Err(_) =>return Ok(json!({"state":"competence-actual-interface-independent-evidence-unresolved","selectedMapping":mapping,"actualFrozenConditionalProcedureProgramDigest":candidate["programDigest"],"actualFailureReason":"original conditional procedure member lacks fresh source-disjoint mapped input proof","freshIndependentAssessmentSourceRequired":true,"heldOutLabelsFedBackIntoSearch":false,"heldIdentityUsedToSelectAlternativeMechanism":false,"externalEffectsAuthorized":false,"activationAuthorized":false}))}}
+                    v["actualProtectedPartialProcedureInputIdentityStudy"]=seal(&json!({"actualFrozenCompositeProgramContentSha256":sha(&candidate["program"].to_string()),"actualOriginalMemberMappedInputProofs":proof,"actualIndependentOutcomeLabelsRead":false}));
                 }
                 if candidate["actualFrozenRelationalDonor"].is_object(){
                     let identity=match relational_donors::protected_mapped_inputs(q,&v["corpus"],&candidate,&effective_fit,&effective_eval,c){
@@ -1000,6 +1017,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 v["actualFactorizedConstructionUnresolved"]=search;
                 v["phase"]=json!("construct-from-fit-only");v["child"]=next;
             }
+            else if v["actualPartialGraphCompositionPlan"].is_object()&&v["actualPartialGraphCompositionDone"]!=true{v["actualGenericConstructionExhausted"]=json!(true);v["actualPartialGraphCompositionTurn"]=json!(true);return Ok(suspended(&v,Value::Null));}
+            else if v["actualPartialGraphRemainingFrontier"].is_object(){v["child"]=v["actualPartialGraphRemainingFrontier"].take();v["phase"]=json!("construct-qualified-graph-from-fit-only");return Ok(suspended(&v,Value::Null));}
             else{return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,
                 "constructionReceipt":search["receipt"],"actualDirectNativeGraphFitStudy":v["actualDirectNativeGraphFitStudy"],"actualDirectRelationalProgramFitStudy":v["actualDirectRelationalProgramFitStudy"],"actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
@@ -1014,7 +1033,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 // Actual original fit contradiction can guide a different
                 // construction, since protected assessment has not begun.
                 if !v["constructionGrammar"].is_object(){return Ok(json!({"state":"competence-construction-unresolved","actualWholeOriginalFitCounterexample":replay,"independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
-                v["actualComposedWholeFitContradiction"]=replay;v["wholeFitReplay"]=Value::Null;v["candidate"]=Value::Null;v["effectiveInputContract"]=Value::Null;
+                v["actualComposedWholeFitContradiction"]=replay;v["wholeFitReplay"]=Value::Null;v["candidate"]=Value::Null;v["effectiveInputContract"]=Value::Null;v["actualProtectedPartialProcedureInputIdentityStudy"]=Value::Null;
                 v["child"]=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;
                 v["phase"]=json!("construct-from-fit-only");reset_acquired_fit_priority(&mut v);
                 return Ok(suspended(&v,Value::Null));
@@ -1026,6 +1045,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             Ok(suspended(&v,Value::Null))
         }
         Some("independent-source-evaluation")=>{
+            let composite=&v["actualProtectedPartialProcedureInputIdentityStudy"];if composite.is_object()&&(composite["digest"]!=sha(&composite["body"].to_string())||composite["body"]["actualFrozenCompositeProgramContentSha256"]!=sha(&v["candidate"]["program"].to_string())||composite["body"]["actualIndependentOutcomeLabelsRead"]!=false){return Err("E_INTEGRITY: frozen conditional procedure mapped source proof changed".into());}
             let protected=&v["actualProtectedGraphInputIdentityStudy"];
             if protected.is_object()&&(protected["digest"]!=sha(&protected["body"].to_string())||protected["body"]["exactFrozenAdapterProgramContentSha256"]!=sha(&v["candidate"]["program"].to_string())||protected["body"]["actualIndependentMappedInputsSourceNovelWithinRetainedWitnesses"]!=true||protected["body"]["independentOutcomeLabelsRead"]!=false){return Err("E_INTEGRITY: frozen original graph input novelty receipt changed".into());}
             let relational_identity=&v["actualProtectedMappedRelationalInputIdentityStudy"];
@@ -1214,7 +1234,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 "actualIndependentIncumbentCompetition":competition,
                 "actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
                 "localTransitionQualificationDisposition":v["localTransitionQualificationDisposition"],
-                "actualDerivedInputContract":v["effectiveInputContract"],"actualSourceQualifiedRelationalDonorStudy":relational_donors::qualification(&v["actualRelationalDonorStudy"],&v["corpus"],&v["candidate"],&v["assessment"]),"actualPriorStructuralRepair":v["actualPriorStructuralRepair"],"actualPriorStructuralRepairDisposition":v["actualPriorStructuralRepairDisposition"],"actualDirectNativeGraphFitStudy":v["actualDirectNativeGraphFitStudy"],"actualDirectRelationalProgramFitStudy":v["actualDirectRelationalProgramFitStudy"],"actualProtectedMappedRelationalInputIdentityStudy":v["actualProtectedMappedRelationalInputIdentityStudy"],"actualProtectedGraphInputIdentityStudy":v["actualProtectedGraphInputIdentityStudy"],"actualSourceGroundedGraphDonorCandidates":v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("actualFrozenWholeGraphDonor")).collect::<Vec<_>>(),"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
+                "actualDerivedInputContract":v["effectiveInputContract"],"actualSourceQualifiedRelationalDonorStudy":relational_donors::qualification(&v["actualRelationalDonorStudy"],&v["corpus"],&v["candidate"],&v["assessment"]),"actualPriorStructuralRepair":v["actualPriorStructuralRepair"],"actualPriorStructuralRepairDisposition":v["actualPriorStructuralRepairDisposition"],"actualDirectNativeGraphFitStudy":v["actualDirectNativeGraphFitStudy"],"actualDirectRelationalProgramFitStudy":v["actualDirectRelationalProgramFitStudy"],"actualProtectedMappedRelationalInputIdentityStudy":v["actualProtectedMappedRelationalInputIdentityStudy"],"actualProtectedGraphInputIdentityStudy":v["actualProtectedGraphInputIdentityStudy"],"actualProtectedPartialProcedureInputIdentityStudy":v["actualProtectedPartialProcedureInputIdentityStudy"],"actualSourceGroundedGraphDonorCandidates":v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("actualFrozenWholeGraphDonor")).collect::<Vec<_>>(),"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
                 "actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "actualComposedWholeOriginalFitReplay":v["actualComposedWholeOriginalFitReplay"],"actualComposedWholeFitContradiction":v["actualComposedWholeFitContradiction"],
                 "actualObservedTransitionConstructionUnresolved":v["actualObservedTransitionConstructionUnresolved"],

@@ -147,10 +147,73 @@ pub(super) fn donors(name:&str,cap:&Value,mapping:&Value)->R<Vec<Value>>{
 /// Keep only explicitly lifted graph bodies as complete reusable production
 /// candidates; ordinary corpus fragments retain their existing policy.
 pub(super) fn augment(grammar:&Value,corpus:&Value)->R<Value>{let mut out=grammar.clone();let mut complete=Vec::new();let mut seen=BTreeSet::new();
- for row in corpus.as_array().into_iter().flatten().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()){
+ for row in corpus.as_array().into_iter().flatten().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()&&!r["actualPartialOriginalFitCoverage"].is_object()){
   let target=st(&row["actualFrozenWholeGraphDonor"],"currentOutputType")?;let root=st(row,"sourceRoot")?;let p=&row["program"];let key=sha(&p.to_string());if !seen.insert(key.clone()){continue;}
   let fields=out["functions"].as_object_mut().ok_or("E_TYPE: actual acquired grammar functions")?;for(k,v)in p["functions"].as_object().into_iter().flatten(){if fields.get(k).is_some_and(|old|old!=v){return Err("E_INTEGRITY: original lifted graph source helper changed".into());}fields.insert(k.clone(),v.clone());}
   let mut lineage=row["sourceLineage"].as_array().cloned().unwrap_or_default();lineage.push(json!(root));complete.push(json!({"id":format!("whole-graph-{}",&key[..20]),"resultType":target,"template":p["body"],"requires":{},"sourceRoots":lineage}));
  }
  if !complete.is_empty(){let productions=out["productions"].as_array_mut().ok_or("E_TYPE: actual acquired grammar productions")?;complete.append(productions);*productions=complete;}Ok(out)
+}
+
+/// Discover a compositional source procedure from complementary actual
+/// behavior, not a predetermined operation family. Every member is a
+/// previously source-qualified graph/procedure, freshly executed on current
+/// original fit inputs. No held label is consulted by this cover planner.
+pub(super) fn partial_composition_plan(corpus:&Value,fit:&Value)->R<Option<Value>>{
+ let rows=fit.as_array().ok_or("E_INTEGRITY: original partial-composition fit observations")?;if rows.len()<2||rows.iter().any(|r|r["partition"]!="fit"){return Ok(None);}
+ let fit_digest=sha(&fit.to_string());let universe=rows.iter().filter_map(|r|r["id"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();if universe.len()!=rows.len(){return Err("E_INTEGRITY: original partial procedure fit identity extent".into());}
+ let mut candidates=Vec::<(Value,BTreeSet<String>,BTreeSet<String>)>::new();let mut seen=BTreeSet::new();
+ for donor in corpus.as_array().into_iter().flatten(){let coverage=&donor["actualPartialOriginalFitCoverage"];if coverage["actualOriginalFitDigest"]!=fit_digest||coverage["actualCompleteNativeProcedureFitEstablished"]!=false||coverage["independentOutcomeLabelsConsulted"]!=false||!donor["actualFrozenWholeGraphDonor"].is_object(){continue;}
+  let Some(cases)=coverage["actualCompleteComparedFitCases"].as_array().filter(|a|a.len()==rows.len())else{continue;};let mut matched=BTreeSet::new();let mut valid=true;
+  for (case,row) in cases.iter().zip(rows){if case["originalFitObservation"]!=row["id"]||case["originalSourceRoot"]!=row["sourceRoot"]||case["actualOriginalFitInputDigest"]!=sha(&row["input"].to_string())||case["actualNativeFitReceiptDigest"].as_str().is_none_or(|s|s.len()!=64)||!case["actualCompleteOriginalFitOutcomeMatched"].is_boolean(){valid=false;break;}if case["actualCompleteOriginalFitOutcomeMatched"]==true{matched.insert(row["id"].as_str().unwrap().to_owned());}}
+  let origins=donor["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+  if !valid||matched.is_empty()||matched.len()==rows.len()||origins.is_empty()||!seen.insert(sha(&donor["program"].to_string())){continue;}
+  candidates.push((donor.clone(),matched,origins));
+ }
+ if candidates.len()<2||candidates.iter().flat_map(|(_,m,_)|m.iter().cloned()).collect::<BTreeSet<_>>()!=universe{return Ok(None);}
+ candidates.sort_by_key(|(donor,match_,_)|(std::cmp::Reverse(match_.len()),sha(&donor["program"].to_string())));
+ let mut best:Option<(Vec<usize>,usize)>=None;
+ // Greedy source-disjoint cover from every observed first member; new
+ // branches must contribute an actually different successful fit extent.
+ // A complete cover merely proposes a guard-learning problem.
+ for first in 0..candidates.len(){let mut selection=vec![first];let mut covered=candidates[first].1.clone();let mut source=candidates[first].2.clone();
+  while covered!=universe{let next=candidates.iter().enumerate().filter(|(i,(_,_,pins))|!selection.contains(i)&&pins.is_disjoint(&source)).map(|(i,(_,matches,_))|(i,matches.difference(&covered).count())).filter(|(_,n)|*n>0).max_by(|a,b|a.1.cmp(&b.1).then_with(||b.0.cmp(&a.0)));let Some((i,_))=next else{break;};selection.push(i);covered.extend(candidates[i].1.iter().cloned());source.extend(candidates[i].2.iter().cloned());}
+  if covered==universe&&selection.len()>1{let extent=selection.iter().map(|i|candidates[*i].0["program"].to_string().len()).sum();if best.as_ref().is_none_or(|(old,n)|(selection.len(),extent)<(old.len(),*n)){best=Some((selection,extent));}}
+ }
+ let Some((selected,_))=best else{return Ok(None);};let mut remaining=universe.clone();let mut members=Vec::new();
+ for i in selected{let(donor,matched,_)=&candidates[i];let assigned=remaining.intersection(matched).cloned().collect::<BTreeSet<_>>();if assigned.is_empty(){continue;}remaining=remaining.difference(&assigned).cloned().collect();members.push(json!({"donor":donor,"actualAssignedOriginalFitCases":assigned,"actualRemainingAfterMember":remaining}));}
+ if !remaining.is_empty()||members.len()<2{return Ok(None);}let body=json!({"schema":"asterion.control.actual-complementary-source-procedure-construction/1","actualOriginalFitDigest":fit_digest,"actualSourceDisjointMemberProcedures":members,"actualCompleteFitCaseCoverFromObservedMemberExecutions":true,"historicalValuesReused":false,"independentOutcomeLabelsConsulted":false,"externalEffectsAuthorized":false});
+ Ok(Some(json!({"digest":sha(&body.to_string()),"body":body})))
+}
+/// Renewably synthesize the branching guards using the actual original
+/// typed grammar and only the observed current-fit routing obligations.
+/// The resulting complete executable must still replay all whole-fit cases
+/// and pass the existing protected independent assessment.
+pub(super) fn resume_partial_composition(plan:&Value,fit:&Value,grammar:&Value,checkpoint:&Value,grant:&Value,c:&std::sync::atomic::AtomicBool)->R<Value>{
+ let b=&plan["body"];if plan["digest"]!=sha(&b.to_string())||b["actualOriginalFitDigest"]!=sha(&fit.to_string())||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: original conditional composition fit scope changed".into());}
+ let members=b["actualSourceDisjointMemberProcedures"].as_array().filter(|a|a.len()>=2).ok_or("E_EVIDENCE: complementary original procedure cover")?;
+ let mut cursor=if checkpoint.is_null(){json!({"actualPlanDigest":plan["digest"],"actualGrammarDigest":sha(&grammar.to_string()),"nextGuard":0,"guardPrograms":[],"child":null})}else{checkpoint.clone()};
+ if cursor["actualPlanDigest"]!=plan["digest"]||cursor["actualGrammarDigest"]!=sha(&grammar.to_string()){return Err("E_INTEGRITY: original partial procedure guard frontier changed".into());}
+ let at=cursor["nextGuard"].as_u64().unwrap_or(u64::MAX)as usize;if at>=members.len()||cursor["guardPrograms"].as_array().is_none_or(|a|a.len()!=at){return Err("E_INTEGRITY: partial procedure guard cursor position".into());}
+ if at+1<members.len(){
+  if cursor["child"].is_null(){let chosen=members[at]["actualAssignedOriginalFitCases"].as_array().unwrap().iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();let future=members[at]["actualRemainingAfterMember"].as_array().unwrap().iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+   let observations=fit.as_array().unwrap().iter().filter_map(|r|{let id=r["id"].as_str()?;if !chosen.contains(id)&&!future.contains(id){return None;}let mut row=r.clone();row["output"]=json!(chosen.contains(id));Some(row)}).collect::<Vec<_>>();
+   let mut guard_grammar=grammar.clone();guard_grammar["start"]=json!("boolean");
+   cursor["child"]=engineering::start_search(&json!({"grammar":guard_grammar,"observations":observations}),false)?;
+  }
+  let search=engineering::resume_search(&cursor["child"],grant,c)?;
+  match search["state"].as_str(){Some("suspended")=>{cursor["child"]=search["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":cursor,"reason":search["reason"]}));},Some("candidate")=>{
+    let candidate=&search["candidate"];if candidate["fit"]["allObservedCasesMatched"]!=true{return Err("E_INTEGRITY: native conditional guard lacks all original routing fits".into());}
+    cursor["guardPrograms"].as_array_mut().unwrap().push(json!({"program":candidate["program"],"actualGuardProgramDigest":candidate["programDigest"],"actualFitRoutingEvidence":candidate["fit"],"productionDerivation":candidate["productionDerivation"],"actualGuardTrainingRoots":candidate["trainingRoots"]}));
+    cursor["nextGuard"]=json!(at+1);cursor["child"]=Value::Null;return Ok(json!({"state":"suspended","checkpoint":cursor,"reason":{"kind":"next-original-routing-obligation"}}));
+   },_=>return Ok(json!({"state":"exhausted","actualUnresolvedGuardIndex":at,"actualOriginalMemberCoverRetained":true,"independentOutcomeLabelsConsulted":false}))}
+ }
+ let guards=cursor["guardPrograms"].as_array().unwrap();let mut functions=BTreeMap::new();let mut branches=Vec::new();
+ for(i,member)in members.iter().enumerate(){let(d,call)=engineering::link_pure_mechanism(&member["donor"]["program"],&format!("partial-procedure-{}-{i}",plan["digest"].as_str().unwrap_or("")))?;for(k,v)in d{if functions.insert(k,v).is_some(){return Err("E_INTEGRITY: acquired conditional branch callable collision".into());}}branches.push(json!({"op":"call","name":call,"args":[{"op":"input","path":""}]}));}
+ let mut condition_calls=Vec::new();for(i,guard)in guards.iter().enumerate(){let(d,call)=engineering::link_pure_mechanism(&guard["program"],&format!("partial-procedure-guard-{}-{i}",plan["digest"].as_str().unwrap_or("")))?;for(k,v)in d{if functions.insert(k,v).is_some(){return Err("E_INTEGRITY: acquired conditional guard callable collision".into());}}condition_calls.push(json!({"op":"call","name":call,"args":[{"op":"input","path":""}]}));}
+ let mut body=branches.pop().ok_or("E_INVARIANT: complementary native branch")?;for(condition,branch)in condition_calls.into_iter().zip(branches).rev(){body=json!({"op":"if","condition":condition,"then":branch,"else":body});}
+ let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":body});engineering::validate_owned_execution(&program)?;
+ let roots=fit.as_array().into_iter().flatten().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned).chain(members.iter().flat_map(|m|m["donor"]["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned))).chain(guards.iter().flat_map(|r|r["actualGuardTrainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned))).collect::<BTreeSet<_>>();
+ let candidate=json!({"program":program,"programDigest":engineering::digest("control.engineering.source",&program)?,"trainingRoots":roots,"fit":{"allObservedCasesMatched":false,"actualOriginalRoutingGuardFitsEstablished":true,"actualCompleteWholeComposedFitReplayRequired":true},"actualFrozenPartialProcedureComposition":{"plan":plan,"actualGuardPrograms":guards,"actualCompleteWholeComposedFitReplayRequired":true,"independentOutcomeLabelsConsulted":false},"independentOutcomeLabelsConsulted":false});
+ Ok(json!({"state":"candidate","candidate":candidate,"receipt":{"actualSourceDisjointComplementaryProceduresCombined":members.len(),"actualNativeRoutingGuardCount":guards.len(),"actualWholeFitReplayRequired":true,"independentOutcomeLabelsConsulted":false}}))
 }

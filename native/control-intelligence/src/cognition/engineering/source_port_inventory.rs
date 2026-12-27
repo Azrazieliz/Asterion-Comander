@@ -14,8 +14,9 @@ pub(super) fn declarations(snapshot:&Value,grant:&Value,b:&mut Budget,c:&AtomicB
  let mut out=vec![];let mut names=BTreeSet::new();let mut resident=0u64;let mut entries=BTreeSet::new();
  // Preserve exact existing Rust library exported-name identity. In a mixed
  // repository also discover ordinary typed owned non-Rust callable roles.
- if rust_roots==1{for(n,e)in source_project_surface::ports(snapshot,m/4,c)?{entries.insert((e["path"].to_string(),e["symbol"].to_string()));names.insert(n.clone());resident=resident.saturating_add(resident_bytes(&e)?.saturating_mul(2)).saturating_add(n.len()as u64+std::mem::size_of::<Declaration>()as u64);if resident>m{return Err("E_RESOURCE: shared source declaration inventory memory".into());}b.spend(1,1)?;out.push(Declaration{name:n,language:"rust".into(),entry:e,indexed:Value::Null});}}
- if foreign||rust_roots!=1{
+ let mut exact_rust_surface=false;
+ if rust_roots==1{b.spend(1,(files.len()as u64).max(1))?;match source_project_surface::ports(snapshot,m/4,c){Ok(ports)=>{exact_rust_surface=true;for(n,e)in ports{entries.insert((e["path"].to_string(),e["symbol"].to_string()));names.insert(n.clone());resident=resident.saturating_add(resident_bytes(&e)?.saturating_mul(2)).saturating_add(n.len()as u64+std::mem::size_of::<Declaration>()as u64);if resident>m{return Err("E_RESOURCE: shared source declaration inventory memory".into());}b.spend(1,1)?;out.push(Declaration{name:n,language:"rust".into(),entry:e,indexed:Value::Null});}},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{/* complex original crate: local exact typed declaration discovery below is not a public surface claim */}}}
+ if foreign||!exact_rust_surface{
   let available=b.remaining_primitive();let work=grant["maxSourceIndexWork"].as_u64().unwrap_or(available).min(available);if work==0{return Err("E_RESOURCE: shared source declaration inventory work".into());}
   // Index exactly this reviewed original repository. Charge actual completed
   // source work, not the entire upper bound indiscriminately for each source.
@@ -23,7 +24,7 @@ pub(super) fn declarations(snapshot:&Value,grant:&Value,b:&mut Budget,c:&AtomicB
   let spent=index["progress"]["workThisGrant"].as_u64().ok_or("E_EVIDENCE: original index work receipt missing")?;b.spend(1,spent)?;
   if index["state"]!="indexed"{return Err(format!("E_RESOURCE: shared source declaration inventory incomplete: {}",index["blocker"]));}
   repository::validate_completed_index(snapshot,&index,c)?;
-  for unit in index["units"].as_array().ok_or("E_SCOPE: exact source index units")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual source inventory".into());}if unit["status"]!="indexed"{continue;}let(rows,_unsupported)=repository_autodiscovery::unit_candidates(unit);for row in rows{let e=row["entry"].clone();let lang=nonempty(&e,"language")?;if lang=="rust"&&rust_roots==1{continue;}let name=canonical_name(&e)?;if !names.insert(name.clone()){return Err("E_SCOPE: ambiguous original typed callable identity".into());}
+  for unit in index["units"].as_array().ok_or("E_SCOPE: exact source index units")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual source inventory".into());}if unit["status"]!="indexed"{continue;}let(rows,_unsupported)=repository_autodiscovery::unit_candidates(unit);for mut row in rows{let e=row["entry"].clone();let lang=nonempty(&e,"language")?;if lang=="rust"&&exact_rust_surface{continue;}row["actualIndexedLocalDeclarationPublicSurfaceNotEstablished"]=json!(true);let name=canonical_name(&e)?;if !names.insert(name.clone()){return Err("E_SCOPE: ambiguous original typed callable identity".into());}
    resident=resident.saturating_add(resident_bytes(&row)?.saturating_mul(2)).saturating_add(resident_bytes(&e)?).saturating_add((name.len()+lang.len()+std::mem::size_of::<Declaration>())as u64);if resident>m{return Err("E_RESOURCE: shared source declaration inventory memory".into());}b.spend(1,1)?;out.push(Declaration{name,language:lang,entry:e,indexed:row});}}
  }
  Ok(out)
