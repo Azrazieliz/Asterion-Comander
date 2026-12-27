@@ -7,53 +7,102 @@ use super::*;
 fn parse_predicate(p:&str)->Option<(&str,&str)>{
  if p.starts_with("event_")||p.starts_with("preposition:"){return None;}
  if let Some((language,lemma))=p.split_once(':').filter(|(l,w)|matches!(*l,"fr"|"de")&&!w.contains(':')){Some((language,lemma))}
- else if !p.contains(':')&&p.chars().all(|c|c.is_alphabetic()||c=='-'||c==' '){Some(("en",p))}else{None}
+ else if !p.contains(':')&&p.chars().all(|c|c.is_alphabetic()||c=='-'||c==' '||c=='_'){Some(("en",p))}else{None}
 }
 fn source_senses(language:&str,lemma:&str,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
  if language=="en"{let mut out=BTreeMap::new();for id in english.original_candidates(lemma,"v",cancel)?.into_keys(){if let Some(row)=english.original_concept(&id,cancel)?{out.insert(id,row);}}Ok(out)}
  else{Ok(foreign.english_senses(language,lemma,Some("VERB"),cancel)?.into_iter().filter_map(|r|Some((r["englishSourceSynset"].as_str()?.to_owned(),r))).collect())}
 }
 fn role_evidence(language:&str,lemma:&str,arity:usize,id:&str,english:&mut control_language_structure::lexical_knowledge::Bank,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if language=="en"{return english.original_verb_role_witness(lemma,id,arity,cancel);}
+ if language=="en"{
+  let frames=english.original_verb_frame_domains(lemma,cancel)?;
+  let Some(domain)=frames.get(id)else{return Ok(None);};
+  let Some(mut witness)=english.original_verb_role_witness(lemma,id,arity,cancel)?else{return Ok(None);};
+  witness["actualCompleteOriginalLexicalRoleDomain"]=domain.clone();
+  return Ok(Some(witness));
+ }
  if arity!=2{return Ok(None);}let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(v))=>v,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let count=pack.surface["rootTransitivePredicates"][lemma].as_u64().unwrap_or(0);if count==0{return Ok(None);}
  Ok(Some(json!({"sourceLanguage":language,"sourceLexicalLemma":lemma,"actualIndependentTransitiveRoleObservations":count,"sourceFitSha256":pack.surface["fitSha256"]})))
 }
 fn direct(s:&Interaction,q:&Atom)->bool{s.knowledge.has_live_query_witness(q,s.time).unwrap_or(false)}
 fn original_synset(v:&Value)->&Value{v.get("originalSynset").or_else(||v["englishOriginalConcept"].get("originalSynset")).unwrap_or(&Value::Null)}
+/// Invert the original concept membership rather than trying every current
+/// predicate until one answers. Shared source identity provides the candidate
+/// set; native grammatical role evidence and actual argument identity are
+/// separate factors. Current rules are part of the relation inventory even
+/// when no present answer exists.
+fn relation_inventory(s:&Interaction,arity:usize)->BTreeSet<String>{
+ let mut out=BTreeSet::new();
+ for b in s.knowledge.beliefs.iter().flatten(){if !b.epistemic.conditional()&&b.valid.contains(s.time)&&b.atom.arguments.len()==arity{out.insert(b.atom.predicate.clone());}}
+ for r in &s.knowledge.rules{for a in std::iter::once(&r.conclusion).chain(r.premises.iter()){if a.arguments.len()==arity{out.insert(a.predicate.clone());}}}
+ out
+}
+fn normal_lemma(s:&str)->String{s.replace('_'," ").split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
+fn membership_targets(source:&BTreeMap<String,Value>,known:&BTreeSet<String>,foreign:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeMap<String,BTreeSet<String>>,String>{
+ let mut normalized=BTreeMap::<(String,String),Vec<&String>>::new();
+ for p in known{if let Some((l,w))=parse_predicate(p){normalized.entry((l.to_owned(),normal_lemma(w))).or_default().push(p);}}
+ let languages=normalized.keys().map(|(l,_)|l.as_str()).filter(|l|*l!="en").collect::<BTreeSet<_>>();
+ let mut out=BTreeMap::<String,BTreeSet<String>>::new();
+ for(id,row)in source{
+  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native concept role index".into());}
+  let source=original_synset(row);
+  for word in source["members"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(preds)=normalized.get(&("en".to_owned(),normal_lemma(word))){for pred in preds{out.entry((**pred).clone()).or_default().insert(id.clone());}}}
+  let Some(ili)=source["ili"].as_str()else{continue;};
+  for lang in &languages{for r in foreign.target_sense_candidates(lang,id,ili,Some("VERB"),cancel)?{
+   if let Some(word)=r["foreignSourceSurface"].as_str(){if let Some(preds)=normalized.get(&(lang.to_string(),normal_lemma(word))){for pred in preds{out.entry((**pred).clone()).or_default().insert(id.clone());}}}
+  }}
+ }
+ Ok(out)
+}
 /// Original lexical entailment is directional. A more specific observed
 /// positive predicate may support a broader query under a qualified possible
 /// role reading; its negation cannot refute the broader proposition, nor can
 /// it establish the exhaustive count of all broader members.
-fn directional_lexical_witness(source:&BTreeMap<String,Value>,target_id:&str,target:&Value,english:&mut control_language_structure::lexical_knowledge::Bank,cancel:&AtomicBool)->Result<Vec<Value>,String>{
- let mut agenda=std::collections::VecDeque::from([(target_id.to_owned(),target.clone(),Vec::<Value>::new(),BTreeSet::from([target_id.to_owned()]))]);let mut seen=BTreeSet::<String>::new();let mut out=vec![];let mut work=0;
- while let Some((id,current,path,visited))=agenda.pop_front(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: directional lexical source paths".into());}if work>=48||path.len()>=4{break;}work+=1;let concept=original_synset(&current);if concept["partOfSpeech"]!="v"{continue;}
-  for relation in ["hypernym","entails"]{for next in concept[relation].as_array().into_iter().flatten().filter_map(Value::as_str){if visited.contains(next){continue;}let mut trace=path.clone();trace.push(json!({"fromOriginalSynset":id,"toOriginalSynset":next,"originalDirectedLexicalRelation":relation,"exactSourceConcept":current}));
-   if let Some(original)=source.get(next){let key=json!([target_id,next]).to_string();if seen.insert(key){out.push(json!({"originalNarrowerSourceSynset":target_id,"originalBroaderQuerySynset":next,"actualDirectedLexicalRelation":relation,"actualDirectedLexicalPath":trace,"originalObservedPredicateConcept":target,"originalQueryConcept":original,"positiveImplicationOnly":true,"negativeOrExhaustiveInferenceNotLicensed":true,"causalIdentificationEstablished":false}));}continue;}
-   if trace.len()<4&&agenda.len()<48{if let Some(row)=english.original_concept(next,cancel)?{let mut next_visited=visited.clone();next_visited.insert(next.into());agenda.push_back((next.into(),row,trace,next_visited));}}
+fn directional_lexical_witness(source:&BTreeMap<String,Value>,target_id:&str,target:&Value,english:&mut control_language_structure::lexical_knowledge::Bank,cancel:&AtomicBool,work:&mut u64)->Result<Vec<Value>,String>{
+ let mut agenda=std::collections::VecDeque::from([(target_id.to_owned(),target.clone(),Vec::<Value>::new(),BTreeSet::from([target_id.to_owned()]))]);let mut seen=BTreeSet::<String>::new();let mut expanded=BTreeSet::<String>::new();let mut out=vec![];
+ while let Some((id,current,path,visited))=agenda.pop_front(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: directional lexical source paths".into());}if *work==0{return Err("E_RESOURCE: native lexical relation ancestry grant".into());}*work-=1;if !expanded.insert(id.clone()){continue;}let concept=original_synset(&current);if concept["partOfSpeech"]!="v"{continue;}
+  for relation in ["hypernym"]{for next in concept[relation].as_array().into_iter().flatten().filter_map(Value::as_str){if visited.contains(next){continue;}let mut trace=path.clone();trace.push(json!({"fromOriginalSynset":id,"toOriginalSynset":next,"originalDirectedLexicalRelation":relation,"exactSourceConcept":current}));
+   if let Some(original)=source.get(next){let key=json!([target_id,next]).to_string();if seen.insert(key){out.push(json!({"originalNarrowerSourceSynset":target_id,"originalBroaderQuerySynset":next,"actualDirectedLexicalRelation":relation,"actualDirectedLexicalPath":trace,"originalObservedPredicateConcept":target,"originalQueryConcept":original,"positiveImplicationOnly":true,"negativeOrExhaustiveInferenceNotLicensed":true,"causalIdentificationEstablished":false}));}}
+   if !expanded.contains(next){if let Some(row)=english.original_concept(next,cancel)?{let mut next_visited=visited.clone();next_visited.insert(next.into());agenda.push_back((next.into(),row,trace,next_visited));}}
   }}
  }Ok(out)
 }
 fn alternatives(s:&Interaction,q:&Atom,grant:&Value,cancel:&AtomicBool,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,allow_directional:bool)->Result<Vec<Value>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- if direct(s,q){return Ok(vec![json!({"atom":q,"sourceOriginalAtom":q,"exactOriginalPredicate":true,"directSourceEvidenceTookPriority":true})]);}
  let Some((language,lemma))=parse_predicate(&q.predicate)else{return Ok(vec![]);};let arity=q.arguments.len();if !(1..=2).contains(&arity){return Ok(vec![]);}
  // An actual earlier source-bound correction is stronger than an unreviewed
  // lexical proposal at the exact same fixed participant roles. Preserve all
  // competing local correspondences rather than selecting by answer outcome.
  if matches!(language,"fr"|"de"){let local=super::interlingual_dialogue::local_repair_candidates(s,q,cancel);if !local.is_empty(){return Ok(local.into_values().map(|(atom,witnesses)|json!({"atom":atom,"sourceOriginalAtom":q,"actualApplicableLocalOwnerCorrectionWitnesses":witnesses,"localCorrectionInterpretation":true,"lexicalInterpretationCandidateOnly":true,"globalRoleEquivalenceNotEstablished":true})).collect());}}
- let source=source_senses(language,lemma,english,foreign,cancel)?;if source.is_empty(){return Ok(vec![]);}
- let known=s.knowledge.beliefs.iter().flatten().filter(|b|!b.epistemic.conditional()&&b.valid.contains(s.time)&&b.atom.arguments.len()==arity&&b.atom.predicate!=q.predicate).map(|b|b.atom.predicate.as_str()).collect::<BTreeSet<_>>();
- let mut out=BTreeMap::new();let mut memo=BTreeMap::<(String,String),Option<Value>>::new();let mut examined=0usize;for predicate in known{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: compositional lexical meaning".into());}let Some((target_language,target_lemma))=parse_predicate(predicate)else{continue;};
-  let transformed=Atom{predicate:predicate.into(),arguments:q.arguments.clone(),negative:q.negative};let exact=direct(s,&transformed);let project_foreign=language!="en"&&target_language=="en"&&arity==2;if !exact&&!project_foreign{continue;}if examined>=128{break;}examined+=1;
+ let source=source_senses(language,lemma,english,foreign,cancel)?;if source.is_empty(){return Ok(vec![json!({"atom":q,"sourceOriginalAtom":q,"exactOriginalPredicate":true})]);}
+ let mut known=relation_inventory(s,arity);known.remove(&q.predicate);
+ let membership=membership_targets(&source,&known,foreign,cancel)?;
+ let mut candidates=membership.keys().cloned().collect::<BTreeSet<_>>();
+ // A directional narrower relation is considered separately and only when
+ // actual current participant evidence makes it relevant. It is not a
+ // competing equivalent sense nor a basis for negation/exhaustive counts.
+ if allow_directional&&!q.negative{candidates.extend(known.iter().filter(|pred|direct(s,&Atom{predicate:(*pred).clone(),arguments:q.arguments.clone(),negative:false})).cloned());}
+ let mut remaining=grant["work"].as_u64().unwrap_or(0);
+ let mut out=BTreeMap::new();let mut memo=BTreeMap::<(String,String),Option<Value>>::new();for predicate in &candidates{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: compositional lexical meaning".into());}let Some((target_language,target_lemma))=parse_predicate(predicate)else{continue;};
+  let transformed=Atom{predicate:predicate.into(),arguments:q.arguments.clone(),negative:q.negative};let exact=direct(s,&transformed);let project_foreign=language!="en"&&target_language=="en"&&arity==2;
+  if remaining==0{return Err("E_RESOURCE: native relational sense candidate grant".into());}remaining-=1;
   let target=source_senses(target_language,target_lemma,english,foreign,cancel)?;let mut equivalent=vec![];let mut directional=vec![];
-  for(id,original)in &source{let Some(other)=target.get(id)else{continue;};let Some(a)=role_evidence(language,lemma,arity,id,english,memory/3,cancel)?else{continue;};let Some(b)=role_evidence(target_language,target_lemma,arity,id,english,memory/3,cancel)?else{continue;};equivalent.push(json!({"sharedOriginalSynset":id,"originalQueryLexicalSense":original,"actualKnowledgePredicateSense":other,"originalRoleWitness":a,"targetRoleWitness":b,"sameArgumentOrderProposal":true,"actualRoleEquivalenceNotEstablished":true}));}
-  if equivalent.is_empty()&&allow_directional&&!q.negative{for (target_id,original)in &target{for mut w in directional_lexical_witness(&source,target_id,original,english,cancel)?{let Some(source_id)=w["originalBroaderQuerySynset"].as_str()else{continue;};let Some(a)=role_evidence(language,lemma,arity,source_id,english,memory/3,cancel)?else{continue;};let Some(b)=role_evidence(target_language,target_lemma,arity,target_id,english,memory/3,cancel)?else{continue;};w["queryNativeRoleWitness"]=a;w["observedNativeRoleWitness"]=b;w["sameArgumentOrderProposal"]=json!(true);w["actualRoleEntailmentNotEstablished"]=json!(true);directional.push(w);}}}
+  for(id,original)in &source{let Some(other)=target.get(id)else{continue;};let Some(a)=role_evidence(language,lemma,arity,id,english,memory/3,cancel)?else{continue;};let Some(b)=role_evidence(target_language,target_lemma,arity,id,english,memory/3,cancel)?else{continue;};let a_codes=a["actualCompleteOriginalLexicalRoleDomain"]["originalFrameCodes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+   let b_codes=b["actualCompleteOriginalLexicalRoleDomain"]["originalFrameCodes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+   let shared_frames=a_codes.intersection(&b_codes).copied().collect::<Vec<_>>();
+   equivalent.push(json!({"sharedOriginalSynset":id,"actualSharedOriginalSyntacticFrames":shared_frames,"sameFrameNotSemanticRoleIdentity":true,"originalQueryLexicalSense":original,"actualKnowledgePredicateSense":other,"originalRoleWitness":a,"targetRoleWitness":b,"sameArgumentOrderProposal":true,"actualRoleEquivalenceNotEstablished":true}));}
+  if equivalent.is_empty()&&allow_directional&&!q.negative{for (target_id,original)in &target{for mut w in directional_lexical_witness(&source,target_id,original,english,cancel,&mut remaining)?{let Some(source_id)=w["originalBroaderQuerySynset"].as_str()else{continue;};let Some(a)=role_evidence(language,lemma,arity,source_id,english,memory/3,cancel)?else{continue;};let Some(b)=role_evidence(target_language,target_lemma,arity,target_id,english,memory/3,cancel)?else{continue;};w["queryNativeRoleWitness"]=a;w["observedNativeRoleWitness"]=b;w["sameArgumentOrderProposal"]=json!(true);w["actualRoleEntailmentNotEstablished"]=json!(true);directional.push(w);}}}
   if equivalent.is_empty()&&directional.is_empty(){continue;}
-  let projected=if exact{vec![(transformed,json!({"exactOriginalArgumentIdentity":true}))]}else{super::interlingual_dialogue::target_role_queries(s,q,predicate,target_language,language,foreign,english,&mut memo,cancel)?};
+  let projected=if exact||!project_foreign{vec![(transformed,json!({"exactOriginalArgumentIdentity":true}))]}else{
+   let mut projected=super::interlingual_dialogue::target_role_queries(s,q,predicate,target_language,language,foreign,english,&mut memo,cancel)?;
+   if projected.is_empty()&&q.arguments.iter().all(|arg|!semantic::variables(arg).is_empty()){projected.push((transformed,json!({"variableRolesPreserved":true,"crossLanguageParticipantIdentityNotEstablished":true})));}
+   projected
+  };
   for (atom,reference) in projected{let only_directional=equivalent.is_empty();if only_directional&&s.knowledge.query(&atom,s.time)?["positive"].as_array().is_none_or(Vec::is_empty){continue;}out.insert(atom.key(),json!({"atom":atom,"sourceOriginalAtom":q,"originalSenseCount":source.len(),"sharedSenseAndRoleWitnesses":equivalent,"actualDirectionalLexicalWitnesses":directional,"directionalPositiveOnly":only_directional,"sourceBoundReferenceProjection":reference,"lexicalInterpretationCandidateOnly":true}));}
  }
- Ok(out.into_values().take(8).collect())
+ {out.entry(q.key()).or_insert_with(||json!({"atom":q,"sourceOriginalAtom":q,"exactOriginalPredicate":true,"originalReadingRetainedIndependentlyOfAnswer":true}));}
+ Ok(out.into_values().collect())
 }
 /// A fixed original participant repeated across independent constraints must
 /// retain the same proposed canonical identity throughout one reading.
@@ -72,15 +121,17 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  if s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||!matches!(s.meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"))||s.meaning["roleEquivalenceTransfer"].is_array(){return Ok(false);}
  if grant["work"].as_u64().unwrap_or(0)<64{return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
- let original=atoms(&s.meaning)?;if original.is_empty()||original.len()>5||original.iter().any(|a|parse_predicate(&a.predicate).is_none()){return Ok(false);}
+ let original=atoms(&s.meaning)?;if original.is_empty()||original.iter().any(|a|parse_predicate(&a.predicate).is_none()){return Ok(false);}
  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut foreign=control_language_structure::interlingual_bank::Bank::new(memory/2);
  let mut combinations=vec![vec![]];let mut changed=false;
- for q in &original{let alts=alternatives(s,q,grant,cancel,&mut english,&mut foreign,s.meaning["act"]=="query")?;if alts.is_empty(){return Ok(false);}changed|=alts.iter().any(|a|a["lexicalInterpretationCandidateOnly"]==true);
-  let mut next=vec![];for existing in &combinations{for a in &alts{let mut extended=existing.clone();extended.push(a.clone());if !compatible_participants(&extended){continue;}next.push(extended);if next.len()>12{return Ok(false);}}}combinations=next;if combinations.is_empty(){return Ok(false);}
+ for q in &original{let alts=match alternatives(s,q,grant,cancel,&mut english,&mut foreign,s.meaning["act"]=="query"){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.answers["actualDeferredLexicalRoleInterpretation"]=json!({"source":s.source,"originalAtoms":original,"reason":e,"allAlternativesExamined":false,"unknownIsNotFalse":true});return Ok(false);},Err(e)=>return Err(e)};if alts.is_empty(){return Ok(false);}changed|=alts.iter().any(|a|a["lexicalInterpretationCandidateOnly"]==true);
+  let mut next=vec![];let mut combined=0u64;for existing in &combinations{for a in &alts{let mut extended=existing.clone();extended.push(a.clone());if !compatible_participants(&extended){continue;}let extent=serde_json::to_vec(&extended).map_err(|e|e.to_string())?.len()as u64;
+   combined=combined.saturating_add(extent.saturating_mul(4));
+   if combined>memory/8||next.len()as u64>=grant["work"].as_u64().unwrap_or(0)/16{s.answers["actualDeferredLexicalRoleInterpretation"]=json!({"source":s.source,"originalAtoms":original,"allAlternativesExamined":false,"reason":"current grant cannot solve all compatible lexical readings","unknownIsNotFalse":true});return Ok(false);}next.push(extended);}}combinations=next;if combinations.is_empty(){return Ok(false);}
  }
  if !changed{return Ok(false);}
  let projection=match s.meaning["act"].as_str(){Some("count-query")=>query::Projection::DistinctCount,Some("alternative-query")=>query::Projection::GroundedAlternatives,_=>query::Projection::Bindings};
- let total=grant["work"].as_u64().unwrap_or(10000);let per=(total/combinations.len()as u64).min(8192);if per<16{return Ok(false);}
+ let total=grant["work"].as_u64().unwrap_or(10000);let per=total/combinations.len()as u64;if per<16{return Ok(false);}
  let mut readings=vec![];let mut unresolved=vec![];let mut replies=vec![];let mut used=0u64;
  for rows in combinations{if cancel.load(Ordering::Acquire){break;}let candidate=rows.iter().map(|r|decode::<Atom>(&r["atom"],"source lexical query candidate")).collect::<Result<Vec<_>,_>>()?;
   let mut local=grant.clone();local["work"]=json!(per);let result=query::execute(&s.knowledge,&candidate,s.time,None,&local,projection,s.meaning.get("excludedBinding"),cancel)?;
@@ -90,7 +141,7 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
   let lexical=rows.iter().filter(|r|r["lexicalInterpretationCandidateOnly"]==true).map(|r|format!("{} → {}",r["sourceOriginalAtom"]["predicate"].as_str().unwrap_or(""),r["atom"]["predicate"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(", ");
   let vars=original.iter().flat_map(|a|a.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();let mut tuples=BTreeMap::<String,Value>::new();let mut labels=BTreeSet::new();for solution in proof["solutions"].as_array().into_iter().flatten(){let Some(bind)=solution["bindings"].as_object()else{continue;};if vars.iter().any(|v|!bind.contains_key(v)){continue;}let projected=vars.iter().map(|v|(v.clone(),bind.get(v).cloned().unwrap_or(Value::Null))).collect::<BTreeMap<_,_>>();if projected.is_empty(){continue;}let value=json!(projected);let text=projected.iter().map(|(k,v)|{let label=v.as_str().map(|name|scoped_subject_label(s,name)).unwrap_or_else(||v.to_string());if vars.len()==1{label}else{format!("{k}: {label}")}}).collect::<Vec<_>>().join("; ");tuples.entry(value.to_string()).or_insert(value);labels.insert(text);}
   let content=if let Some(n)=proof["aggregate"]["count"].as_u64(){n.to_string()}else if !labels.is_empty(){labels.into_iter().collect::<Vec<_>>().join(if vars.len()==1{", "}else{" | "})}else{match (s.language.as_str(),proof["status"].as_str().unwrap_or("unknown")){("fr","supported")=>"la relation est étayée par les éléments disponibles",("fr","refuted")=>"les éléments disponibles la contredisent",("fr","inconsistent")=>"les éléments disponibles se contredisent",("de","supported")=>"die verfügbaren Belege stützen diese Beziehung",("de","refuted")=>"die verfügbaren Belege widersprechen dieser Beziehung",("de","inconsistent")=>"die verfügbaren Belege widersprechen sich",("ja","supported")=>"利用できる根拠がこの関係を支持します",("ja","refuted")=>"利用できる根拠はこの関係に反します",("ja","inconsistent")=>"利用できる根拠が矛盾しています",(_,"supported")=>"the available evidence supports that relation",(_,"refuted")=>"the available evidence contradicts that relation",(_,"inconsistent")=>"the available evidence is conflicting",_=>"an answer remains unestablished"}.to_owned()};
-  let text=match s.language.as_str(){"fr"=>format!("Si ces mots désignent les relations {lexical} : {content}."),"de"=>format!("Unter der Lesart {lexical}: {content}."),"ja"=>format!("{lexical} という解釈なら：{content}。"),_=>format!("If you mean {lexical}, the current evidence gives: {content}.")};
+  let text=if lexical.is_empty(){content.clone()}else{match s.language.as_str(){"fr"=>format!("Si ces mots désignent les relations {lexical} : {content}."),"de"=>format!("Unter der Lesart {lexical}: {content}."),"ja"=>format!("{lexical} という解釈なら：{content}。"),_=>format!("If you mean {lexical}, the current evidence gives: {content}.")}};
   let directional_note=if directed{match s.language.as_str(){"fr"=>" Les observations sont plus spécifiques ; elles ne rendent pas la réponse générale exhaustive.","de"=>" Die Beobachtungen sind spezifischer; sie ergeben keine vollständige allgemeine Antwort.","ja"=>" これらはより具体的な観測であり、一般的な回答の網羅性は確認できません。",_=>" These are more specific observations, not an exhaustive answer to the broader reading."}}else{""};replies.push(format!("{text}{directional_note}"));readings.push(json!({"originalRelationReadings":rows,"candidateQueryAtoms":candidate,"actualIndependentlySolvedProof":proof,"originalWholeConjunctionAndBindingsPreserved":true,"actualDistinctProjectedBindingTuples":tuples.into_values().collect::<Vec<_>>(),"independentFixedParticipantAlignmentConsistent":true,"directionalPositiveEvidenceOnly":directed,"originalExclusions":s.meaning["excludedBinding"],"conditionalMeaningReadingOnly":true}));
  }
  if readings.is_empty(){if used>0{experience(s,"language.source-compositional-lexical-query",used,Some(false),Value::Null);}return Ok(false);}

@@ -361,6 +361,7 @@ pub(super) struct Evidence{
     #[serde(default)] link_cursor:usize,#[serde(default)] cross_candidates:u64,
     #[serde(default,skip_serializing_if="is_zero_usize")] visual_cursor:usize,
     #[serde(default,skip_serializing_if="Vec::is_empty")] supplemental:Vec<Value>,
+    #[serde(default,skip_serializing_if="Value::is_null")] historical_replay:Value,
     #[serde(default,skip_serializing_if="Option::is_none")] comparison:Option<repository_compare::Cursor>,
     #[serde(skip)] current_document_identity:std::sync::OnceLock<Result<Vec<DocumentIdentity>,String>>,
 }
@@ -381,6 +382,8 @@ impl Evidence{
         Ok(out)
     }
 
+    pub(super) fn historical_replay_cursor(&self)->&Value{&self.historical_replay}
+    pub(super) fn set_historical_replay_cursor(&mut self,cursor:Value){self.historical_replay=cursor;}
     pub(super) fn historical_owner_passages(&self)->Result<Vec<Value>,String>{
         let mut rows=vec![];for source in &self.sources{if let Some(row)=source.historical_owner_provenance()?{rows.push(row);}}Ok(rows)
     }
@@ -629,7 +632,7 @@ impl Evidence{
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
         }
-        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],comparison:None,current_document_identity:std::sync::OnceLock::new()})
+        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,current_document_identity:std::sync::OnceLock::new()})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -694,8 +697,8 @@ impl Evidence{
     /// utterance and may read its exact, fully admitted source scope. Reset
     /// query-specific work; do not reacquire facts or duplicate reviewed
     /// transitions already present in the parent's native state.
-    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],comparison:None,current_document_identity:std::sync::OnceLock::new()})}
-    pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())}
+    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,current_document_identity:std::sync::OnceLock::new()})}
+    pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())&&(self.historical_replay.is_null()||self.cursor==self.sources.len()&&self.historical_replay["schema"]=="asterion.control.reviewed-historical-correction-cursor/1"&&self.historical_replay["nextPair"].as_u64().zip(self.historical_replay["pairCount"].as_u64()).is_some_and(|(next,total)|next<total)&&self.historical_replay["sourceBinding"].is_string()&&self.historical_replay["knowledgeRevision"].is_string())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
             "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
@@ -710,7 +713,7 @@ impl Evidence{
         }
         report
     }
-    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;self.visual_cursor=0;self.comparison=None;}
+    pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;self.visual_cursor=0;self.comparison=None;self.historical_replay=Value::Null;}
 }
 
 fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),String>{
@@ -929,7 +932,12 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         }
     }
     if s.evidence.cursor>=s.evidence.sources.len(){
-        if link_reviewed_code(s,grant,cancel)?&&repository_compare::advance(s,grant,cancel)?&&interpret_visual_text(s,grant,cancel)?{let _=goal_learning_profile::ingest_reviewed_principle_attachments(s,cancel)?;super::continual_memory::retain_selected_work(s,cancel)?;let corrections=dialogue::replay_reviewed_historical_corrections(s,grant,cancel)?;s.evidence.supplemental.extend(corrections);s.phase="parse-native".into();s.blocker=Value::Null;}
+        if s.evidence.historical_replay.is_null(){
+            if !(link_reviewed_code(s,grant,cancel)?&&repository_compare::advance(s,grant,cancel)?&&interpret_visual_text(s,grant,cancel)?){return Ok(());}
+            let _=goal_learning_profile::ingest_reviewed_principle_attachments(s,cancel)?;super::continual_memory::retain_selected_work(s,cancel)?;
+        }
+        let corrections=dialogue::replay_reviewed_historical_corrections(s,grant,cancel)?;s.evidence.supplemental.extend(corrections);
+        if s.evidence.historical_replay.is_null(){s.phase="parse-native".into();s.blocker=Value::Null;}
         return Ok(());
     }
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}

@@ -130,6 +130,22 @@ impl Bank{
             result.entry(label.to_owned()).and_modify(|prior:&mut usize|*prior=(*prior).min(ordinal)).or_insert(ordinal);
         }Ok(result)
     }
+    /// Full original lexical role record for a lemma, including distinct
+    /// sense frames even when no transitive/intransitive frame was supplied.
+    /// The frame set is grammatical attestation, not a thematic role mapping.
+    pub fn original_verb_frame_domains(&mut self,lemma:&str,cancel:&AtomicBool)->Result<BTreeMap<String,Value>>{
+        let key=norm(lemma);let entry=self.lexical(&key,cancel)?;let mut groups=BTreeMap::<String,Vec<Value>>::new();
+        for row in entry["senses"].as_array().into_iter().flatten(){
+            cancelled(cancel)?;if row["pos"]!="v"||row["lemma"].as_str().is_none_or(|v|norm(v)!=key){continue;}
+            let id=row["synset"].as_str().ok_or("E_INTEGRITY: original role domain concept")?;
+            let file=row["sourceFile"].as_str().ok_or("E_INTEGRITY: original role domain file")?;
+            groups.entry(id.into()).or_default().push(json!({"sourceLexicalSenseId":row["sense"],"originalSenseOrdinal":row["originalSenseOrdinal"],"originalSubcategorization":row["subcat"],"originalLexicalFileSha256":manifest()?["sourceFiles"][file]}));
+        }
+        Ok(groups.into_iter().map(|(id,records)|{
+            let frames=records.iter().flat_map(|r|r["originalSubcategorization"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
+            (id,json!({"originalSenseRoleRecords":records,"originalFrameCodes":frames,"sourceRoot":SOURCE_ROOT,"sourceGrammarAttestationOnly":true,"thematicRoleIdentityEstablished":false}))
+        }).collect())
+    }
     /// One exact original verb frame witness for an already identified
     /// synset. No contextual ranking or unrelated sense tree is decoded.
     pub fn original_verb_role_witness(&mut self,lemma:&str,synset:&str,arity:usize,cancel:&AtomicBool)->Result<Option<Value>>{
