@@ -507,6 +507,12 @@ fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,
 /// The same original repository emitter and exact re-link checks govern the
 /// candidate, including coordinated edits to independently localized helpers.
 /// The original snapshot is kept intact; no generic source is installed.
+/// Reference-directed causal synthesis shares the caller's exact native source
+/// work grant. Reference rows remain separate from original authored tests.
+pub(super) fn reference_directed_causal_plans(p:&Value,report:&Value,grant:&Value,memory:u64,b:&mut super::transfer_learning::Budget,c:&AtomicBool)->Result<Vec<Vec<Value>>,String>{
+ if report["actualReferenceDirectedCausalFit"]!=true{return Err("E_EVIDENCE: original reference-directed causal fit required".into());}
+ let mut plans=causal_repair_synthesis::derive_in_budget(p,report,grant,memory,b,c)?.into_iter().map(|m|vec![m]).collect::<Vec<_>>();if plans.is_empty(){plans.extend(causal_repair_synthesis::derive_joint_in_budget(p,report,grant,memory,b,c)?);}Ok(plans)
+}
 pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,original:&Value,program:&Value,memory:u64,c:&AtomicBool)->Result<Value,String>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: verified transfer source materialization".into());}
  if original["state"]!="linked"||original["programDigest"]!=digest("control.engineering.source",&original["program"])?||original["entry"]!=*entry{return Err("E_EVIDENCE: exact original linked repository entry changed".into());}

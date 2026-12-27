@@ -66,7 +66,7 @@ fn sample_rows(report:&Value)->Result<Vec<Sample>,String>{
   let before=r["output"].clone();let contradiction=before!=want;
   if contradiction&&!explicit{continue;}
   let key=r["input"].to_string();if let Some(old)=seen.insert(key,want.clone()){if old!=want{return Err("E_EVIDENCE: inconsistent original causal repair fit expectations".into());}continue;}
-  let sample=Sample{input:r["input"].clone(),before,want,id:r["id"].clone(),contradiction};if contradiction{if bad.len()<4{bad.push(sample);}}else if good.len()<4{good.push(sample);}
+  let sample=Sample{input:r["input"].clone(),before,want,id:r["id"].clone(),contradiction};if contradiction{if report["actualReferenceDirectedCausalFit"]==true||bad.len()<4{bad.push(sample);}}else if report["actualReferenceDirectedCausalFit"]==true||good.len()<4{good.push(sample);}
  }
  if bad.len()<2||good.len()<2{return Ok(vec![]);}bad.extend(good);Ok(bad)
 }
@@ -211,28 +211,32 @@ fn external_check_candidates(original:&Value,candidate:&Value,samples:&[Sample],
  }out
 }
 pub(super) fn derive(p:&Value,report:&Value,grant:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
- let samples=sample_rows(report)?;if samples.is_empty(){return Ok(vec![]);}let (nodes,_)=analysis::inspect_nodes(p,None)?;
  let steps=grant["steps"].as_u64().unwrap_or(4096)/3;let primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000)/3;
  if steps<1024||primitive<4096||memory<16<<20{return Ok(vec![]);}
  let mut b=Budget::new(&json!({"grant":{"steps":steps,"primitiveWork":primitive,"memoryBytes":memory/2}}))?;
+ derive_in_budget(p,report,grant,memory,&mut b,cancel)
+}
+pub(super) fn derive_in_budget(p:&Value,report:&Value,grant:&Value,memory:u64,b:&mut Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let samples=sample_rows(report)?;if samples.is_empty(){return Ok(vec![]);}let (nodes,_)=analysis::inspect_nodes(p,None)?;
+ let steps=grant["steps"].as_u64().unwrap_or(4096)/3;let primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000)/3;if steps<1024||primitive<4096||memory<16<<20{return Ok(vec![]);}
  let mut sites=nodes.iter().filter(|n|n.operation!="let"&&site_owner(&n.path).is_some()).collect::<Vec<_>>();
  // Prefer internal typed computational expressions and conditions. Root
  // whole-body rewriting remains an available lower-priority alternative.
  sites.sort_by_key(|n|(n.path=="/body",n.result_type=="any",usize::from(!matches!(n.operation.as_str(),"compare"|"integer"|"if"|"get"|"record"|"call")),std::cmp::Reverse(n.path.matches('/').count()),n.path.clone()));
- let mut result=vec![];let mut work=40_000;let mut investigated=0;
- for n in sites.into_iter().take(64){
+ let mut result=vec![];let mut work=grant["maxCausalLexicalPrimitiveWork"].as_u64().unwrap_or(40_000).min(usize::MAX as u64)as usize;let mut investigated=0;
+ for n in sites.into_iter(){
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: causal source investigation".into());}
-  let Some(obs)=observer(p,n,&nodes)else{continue;};investigated+=1;if investigated>12{break;}
-  let rows=match observe(p,n,&obs,&samples,&mut b,cancel){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>break,Err(e)=>return Err(e)};
-  let mut expressions=fitting(p,n,&rows,&mut work,cancel)?;let mut higher_order_route=false;if expressions.is_empty(){let local_grant=json!({"steps":steps,"primitiveWork":primitive,"memoryBytes":memory/2,"maxRetainedLocalRepairHypotheses":grant["maxRetainedLocalRepairHypotheses"]});match higher_order_lexical(p,n,&rows,&local_grant,&mut b,cancel){Ok(v)=>{higher_order_route=!v.is_empty();expressions.extend(v);},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(result),Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}}
+  let Some(obs)=observer(p,n,&nodes)else{continue;};investigated+=1;if investigated>grant["maxCausalSourceSites"].as_u64().unwrap_or(if report["actualReferenceDirectedCausalFit"]==true{nodes.len()as u64}else{12})as usize{break;}
+  let rows=match observe(p,n,&obs,&samples,b,cancel){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>break,Err(e)=>return Err(e)};
+  let mut expressions=fitting(p,n,&rows,&mut work,cancel)?;let mut higher_order_route=false;if expressions.is_empty(){let local_grant=json!({"steps":steps,"primitiveWork":primitive,"memoryBytes":memory/2,"maxRetainedLocalRepairHypotheses":grant["maxRetainedLocalRepairHypotheses"]});match higher_order_lexical(p,n,&rows,&local_grant,b,cancel){Ok(v)=>{higher_order_route=!v.is_empty();expressions.extend(v);},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(result),Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}}
   for t in expressions{
    let Some(candidate)=changed(p,&n.path,&t.code)else{continue;};if candidate==*p||analysis::pure_closed(&candidate).is_err(){continue;}
    let mut pass=true;let mut receipts=vec![];
-   for s in &samples{match budgeted(&mut b,&candidate,&s.input,cancel){Ok(Some(r))if r["output"]==s.want=>receipts.push(json!({"originalFitProbeId":s.id,"actualOutput":r["output"],"actualExecutionReceipt":r["receipt"],"independentOriginalEvidence":false})),Ok(_)=>{pass=false;break;},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(result),Err(e)=>return Err(e)}}
+   for s in &samples{match budgeted(b,&candidate,&s.input,cancel){Ok(Some(r))if r["output"]==s.want=>receipts.push(json!({"originalFitProbeId":s.id,"actualOutput":r["output"],"actualExecutionReceipt":r["receipt"],"independentOriginalEvidence":false})),Ok(_)=>{pass=false;break;},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(result),Err(e)=>return Err(e)}}
    if !pass{continue;}
-   let external_checks=if result.is_empty(){external_check_candidates(p,&candidate,&samples,&mut b,cancel)}else{vec![]};if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: causal external check formulation".into());}
+   let external_checks=if result.is_empty(){external_check_candidates(p,&candidate,&samples,b,cancel)}else{vec![]};if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: causal external check formulation".into());}
    result.push(json!({"path":n.path,"field":"$expression","before":p.pointer(&n.path),"after":t.code,"sourceNodeOperation":"causal-observed-lexical-repair-synthesis","actualGeneralDisjunctiveNativeControlSynthesis":higher_order_route,"actualDiagnosticExpectedValuesExcludedFromGeneratedRuntimeOperands":true,"resultType":n.result_type,"actualSourceLexicalDefinitions":n.lexical_definitions,"actualObservedLocalValuesAndBindings":rows.iter().map(|r|json!({"originalFitProbeId":r.sample.id,"actualOriginalLocalValue":r.local,"actualLexicalBindings":r.bindings,"diagnosticAllowedInterventionValues":r.allowed,"actualOriginalContradiction":r.sample.contradiction})).collect::<Vec<_>>(),"actualCompleteCandidateFitReplay":receipts,"diagnosticInterventionValuesAreNotCandidateOutputLiterals":true,"actualOriginalFitEvidenceOnly":true,"independentSourceEvaluationUsedForConstruction":false,"actualSourceReificationAndIndependentEvaluationStillRequired":true, "actualLocalExpressionCost":t.cost,"actualSourceSitesInvestigated":investigated,"proposedDiscriminatingIndependentExternalChecks":external_checks,"sourceInvestigationReceipt":b.receipt()}));
-   if result.len()>=4{return Ok(result);}
+   if result.len()>=grant["maxRetainedLocalRepairHypotheses"].as_u64().unwrap_or(4).max(1)as usize{return Ok(result);}
   }
  }
  Ok(result)
@@ -240,3 +244,4 @@ pub(super) fn derive(p:&Value,report:&Value,grant:&Value,memory:u64,cancel:&Atom
 
 /// New joint hypothesis construction retains multiple coordinated source IR edits.
 pub(super) fn derive_joint(p:&Value,report:&Value,grant:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Vec<Value>>,String>{causal_joint_repair::derive(p,report,grant,memory,cancel)}
+pub(super) fn derive_joint_in_budget(p:&Value,report:&Value,grant:&Value,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Vec<Vec<Value>>,String>{causal_joint_repair::derive_in_budget(p,report,grant,memory,b,c)}
