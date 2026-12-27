@@ -197,10 +197,10 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                 // No all-clause interpretation is claimed. Preserve both
                 // independently acquired and independently inferred clause
                 // evidence rather than reinterpreting explicit questions as work.
-                compound::retain_partial(s,receipt)?;return Ok(());
+                if !super::visual_render_review::recover_compound_source(s,&receipt,grant,cancel)?{compound::retain_partial(s,receipt)?;}return Ok(());
             }else{
                 receipt["allReadOnlyClausesInterpretable"]=json!(true);receipt["containsSourceInferredReadings"]=json!(true);
-                compound::retain_partial(s,receipt)?;return Ok(());
+                if !super::visual_render_review::recover_compound_source(s,&receipt,grant,cancel)?{compound::retain_partial(s,receipt)?;}return Ok(());
             }
         }
     }
@@ -281,7 +281,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         }
     }
     if let Some(prior)=reconsideration{restore_reconsideration(s,&prior)?;return Ok(());}
-    if old["acquiredCompoundReceipt"].is_object(){compound::retain_partial(s,old["acquiredCompoundReceipt"].clone())?;return Ok(());}
+    if old["acquiredCompoundReceipt"].is_object(){let receipt=old["acquiredCompoundReceipt"].clone();if !super::visual_render_review::recover_compound_source(s,&receipt,grant,cancel)?{compound::retain_partial(s,receipt)?;}return Ok(());}
     if dialogue::conceptual_turn(s,grant,cancel)?{return Ok(());}
     if autonomous_goal_dialogue::consider(s,&result,grant,cancel)?{return Ok(());}
     // Retain every unresolved source role and competing acquired concept in

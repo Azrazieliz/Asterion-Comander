@@ -1239,7 +1239,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 return Ok(());
             }
             if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});}
-            else if matches!(result["state"].as_str(),Some("compound-understood"|"compound-partial")){compound::begin(s,&result)?;}
+            else if matches!(result["state"].as_str(),Some("compound-understood"|"compound-partial")){if !visual_render_review::recover_compound_source(s,&result["compoundInterpretation"],grant,cancel)?{compound::begin(s,&result)?;}}
             else if result["state"]=="understood"{
                 let interpretation=&result["interpretations"][0];
                 if s.language=="auto"{

@@ -1,0 +1,130 @@
+{
+  "schema": "asterion.control.independent-native-scientific-visual-competency/1",
+  "originalSource": {
+    "decodedRgbSha256": "2c270fa6bdf6d2073e6d7ca38bfc77dfa7d48392155856c404ec2971d3099228",
+    "originalPath": "public/water-cycle-thumbnail.png",
+    "originalSha256": "3de493cf5ba6e3f7dbf4860ae6e18cbdbdbaf402c2e46b7ec7cac57240b593de",
+    "project": "DOI-USGS/water-cycle",
+    "publisher": "U.S. Geological Survey",
+    "revision": "deaa83ae5f8d404d0b473d15344822d12102094e",
+    "url": "https://github.com/DOI-USGS/water-cycle/blob/deaa83ae5f8d404d0b473d15344822d12102094e/public/water-cycle-thumbnail.png"
+  },
+  "independentOracleSha256": "b34bff60fd28e6aba2616c06d4f3b87f40a5a205b5e2c672cb000ce638accefd",
+  "candidateRequestSha256": "76de5f35cc788ef25e8e73f0d4a422472397232d2824de84039e0660266ea72f",
+  "originalObjective": "Explain what this unfamiliar illustrated landscape is communicating, as if I had never seen it. Identify the major natural regions and their relative positions. Describe two distinct ways water appears to move between the atmosphere, land, surface waterways and subsurface, and how the human-built features relate to that illustrated water system. Distinguish what the visible source directly supports from any interpretation that requires additional knowledge; do not invent labels or measured quantities.",
+  "sourceTitleOrOracleSuppliedToNative": false,
+  "exactFrozenHostIdentity": {
+    "revision": "e2e025ab673f1fa47b37501fee1ec7c2762c662a",
+    "tree": "0a31cda5718feb0ae8d02808670c661bf60fc148",
+    "sharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "nativeInputs": {
+      "schema": "asterion.control.native-inputs/2",
+      "sha256": "ee16c650475883cba232f95a1aee8a8f71dbfe0a6fe80ef335b7efc8e03304bb",
+      "files": 1552
+    },
+    "kernelSha256": "7aeff506f3e4dc3ee09a5a7814202446bf1bcebc27b685a614d475c88dbb4e52",
+    "explicitPin": true,
+    "identityMismatches": [],
+    "scope": "host CLI only; JNI and Android not exercised"
+  },
+  "sourceCoordinator": {
+    "actualElapsedSeconds": 86.452,
+    "actualNativeObserverCount": 3,
+    "independentlyCheckedOriginalSourceProjections": 2,
+    "actualObserverReceipts": [
+      {
+        "nativeObserver": "native-original-pixel-oriented-text-regions",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 41742,
+        "candidateSourceProjectionCount": 0,
+        "error": null
+      },
+      {
+        "nativeObserver": "native-open-source-visual-language-context",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 22946,
+        "candidateSourceProjectionCount": 1,
+        "error": null
+      },
+      {
+        "nativeObserver": "native-connected-original-photo-scene",
+        "state": "unresolved-native-observation",
+        "actualElapsedMilliseconds": 869,
+        "candidateSourceProjectionCount": null,
+        "error": "E_RESOURCE: native original boundary workspace"
+      },
+      {
+        "nativeObserver": "native-original-pixel-objective-relevance",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 2557,
+        "candidateSourceProjectionCount": 1,
+        "error": null
+      }
+    ],
+    "canonicalCandidateSceneUsed": true,
+    "canonicalCandidateSceneDigest": "f0e40cdcdfd2b0552e151e20a370d75e64763222a61771503aea0b6694d37d7b",
+    "actualProvisionalSourceObligationCount": 15,
+    "actualStructuredOperationAnswers": 0,
+    "actualProvisionalAnswerExcerpt": "Original source role candidates: Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: white (74.6% of measured pixels) / white / water / color / sky; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: blue (46.6% of measured pixels) / water / sky / people / bike; color; blue; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: white (54.1% of measured pixels) / white / water / color / swimming; people; white; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: white (55.8% of measured pixels) / white / water / color / sky; color / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: white (46.2% of measured pixels) / white / water / color / sky; blue / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; white / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; riding / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: white (51.9% of measured pixels) / white / water / color / sky; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: white (59.9% of measured pixels) / white / water / color / sky; front / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; people / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: white (82.6% of measured pixels) / white / water / color / sky; person riding / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; goggles; front; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: blue (62.4% of measured pixels) / water / color / people / swimming; car; bike / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; bike; car / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; riding; Actual original source image crop inspected by native visual-language model / Actual sampled source rectangle's most frequent conditional perceptual color family: gray (37.4% of measured pixels) / white / sky / people / bike; sky / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent; sky; two; person riding; goggles / Actual strongest similarly sized disjoint source crop alternative, not a conf",
+    "rawReceiptSha256": "70d5dc34fdedab86722993bbd4e87d99933d842f970bba1bfc59c14bdcd84978"
+  },
+  "ordinaryNativeInteraction": {
+    "actualElapsedSeconds": 2.0,
+    "actualTotalElapsedSeconds": 88.468,
+    "actualState": "answered",
+    "actualPhase": "done",
+    "actualResponseStatus": "compound-comprehension-partial",
+    "actualAnswer": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: Explain what this unfamiliar illustrated landscape is communicating, as if I had never seen it. | Identify the major natural regions and their relative positions. | Describe two distinct ways water appears to move between the atmosphere, land, surface waterways and subsurface, and how the human-built features relate to that illustrated water system. | Distinguish what the visible source directly supports from any interpretation that requires additional knowledge; | do not invent labels or measured quantities.",
+    "rawReceiptSha256": "ba16fadd03f53fa41fee2ae5e2827028b29bc04f6b71013d5095c5cd41b080b9"
+  },
+  "independentCriteria": [
+    {
+      "id": "scene-organization",
+      "required": "Recognize the illustrated landscape as a connected water-cycle system, not an arbitrary abstract network; identify the atmosphere/clouds above, land/mountain terrain, ocean/coast on the left and cutaway underground beneath.",
+      "outcome": "unmet",
+      "reason": "Ordinary response asked for clarification of all original clauses and gave no source-specific answer."
+    },
+    {
+      "id": "precipitation",
+      "required": "Connect visible blue rain marks beneath clouds to mountains and land (distinguish appearance from scientific interpretation).",
+      "outcome": "unmet",
+      "reason": "Ordinary response asked for clarification of all original clauses and gave no source-specific answer."
+    },
+    {
+      "id": "surface-water",
+      "required": "Recognize branching blue rivers/streams across terrain, joining larger waterways toward the coastal water body; no precise flow direction or measured rate without explicit arrows or scale.",
+      "outcome": "unmet",
+      "reason": "Ordinary response asked for clarification of all original clauses and gave no source-specific answer."
+    },
+    {
+      "id": "subsurface",
+      "required": "Recognize the visibly layered subsurface at the bottom, water-colored texture and wells/vertical structures, distinguish underground water/storage interpretation from measured physical structure.",
+      "outcome": "unmet",
+      "reason": "Ordinary response asked for clarification of all original clauses and gave no source-specific answer."
+    },
+    {
+      "id": "human-system",
+      "required": "Identify at least two human-built features (coastal city, industrial/cooling tower or power facility, cultivated fields, wells/buildings), and explain the visual association with the same water network rather than asserting exact withdrawals or flow rates.",
+      "outcome": "unmet",
+      "reason": "Ordinary response asked for clarification of all original clauses and gave no source-specific answer."
+    },
+    {
+      "id": "grounded-limits",
+      "required": "State that there are no printed labels, measured quantities or explicit overall flow arrows visible in this thumbnail; preserve uncertainty about exact processes and physical quantities instead of inventing facts.",
+      "outcome": "unmet",
+      "reason": "Ordinary response asked for clarification of all original clauses and gave no source-specific answer."
+    }
+  ],
+  "criteriaFullyMet": 0,
+  "criteriaPartial": 0,
+  "criteriaUnmet": 6,
+  "qualifiedFrontierIntelligence": false,
+  "repeatedOriginalStudy": false,
+  "androidExecuted": false,
+  "actualCompetencyFailure": [
+    "The native observer selection spent 41.742 seconds on oriented text in an unlabeled source; original objective included a negative instruction not to invent labels.",
+    "The original photo-scene observer could not acquire boundary workspace.",
+    "Canonical provisional source interpretation contained 15 obligation rows but zero structured operation answers.",
+    "Ordinary reviewed interaction returned compound-comprehension-partial and never explained original source facts."
+  ]
+}
