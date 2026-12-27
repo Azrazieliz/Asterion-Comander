@@ -913,6 +913,7 @@ pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&Atomic
 mod role_shapes;
 mod linear_role_recovery;
 mod typed_role_query;
+pub(super) fn advance_typed_source_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{typed_role_query::advance(s,grant,cancel)}
 pub(super) fn typed_source_readings(s:&mut Interaction,meanings:&[Value],language:&str,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{typed_role_query::evaluate_readings(s,meanings,language,grant,cancel)}
 
 mod reference_suspension;

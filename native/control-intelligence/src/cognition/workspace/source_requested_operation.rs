@@ -29,6 +29,20 @@ fn request_force(scope:&Value,tokens:&[Value])->bool{
  let inverted=subject_start.is_some_and(|start|tokens.iter().any(|t|t["predictedParent"]==scope["clauseId"]&&t["partOfSpeech"]=="AUX"&&t["dependentRole"].as_str().is_some_and(|r|r.starts_with("aux"))&&t["originalSpan"][0].as_u64().is_some_and(|a|a<start)&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("VerbForm=Fin")||v.contains("Mood="))));
  addressed||interrogative||inverted
 }
+const LANGUAGE:&str="actualNativeCurrentRequestLanguageSelection";
+/// One independently source-attested language candidate per exact request.
+/// Explicit owner language is preserved; only a qualified long/clear
+/// native identification changes the candidate for structural retrieval.
+/// This is not a translation or an asserted owner choice.
+pub(super) fn language_for_structure(s:&mut Interaction,grant:&Value)->Result<String,String>{
+ let explicit=s.language.split(['-','_']).next().unwrap_or("").to_owned();if matches!(explicit.as_str(),"fr"|"de"|"ja"){return Ok(explicit);}
+ if !matches!(explicit.as_str(),"en"|"auto"){return Ok(explicit);}
+ let sha=pin(&s.text);let cached=&s.discourse[LANGUAGE];
+ if cached["actualOriginalRequestSha256"]==sha&&cached["actualOriginalRequestSource"]==s.source{if let Some(language)=cached["actualCandidateSourceLanguage"].as_str(){return Ok(language.to_owned());}}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let evidence=match control_language_structure::language_id_runtime::identify(&s.text,memory/4){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
+ let language=evidence["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&evidence["relativeSourceEvidenceQualified"]==true&&evidence["sourceEvidenceQualified"]==true&&!matches!(evidence["sourceCalibrationLengthClass"].as_str(),Some("short"|"very-short"))).unwrap_or("en").to_owned();
+ if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[LANGUAGE]=json!({"actualOriginalRequestSha256":sha,"actualOriginalRequestSource":s.source,"actualCandidateSourceLanguage":language,"actualNativeSourceLanguageEvidence":evidence,"actualOwnerLanguageChoiceInferred":false});Ok(language)
+}
 fn cached_contract(s:&Interaction,revision:&str)->Option<Value>{
  let previous=&s.discourse[FIELD];let valid=previous["actualOriginalRequestSha256"]==pin(&s.text)&&previous["actualOriginalSource"]==s.source&&previous["actualNativeStructureRevision"]==revision&&previous["actualOriginalRequestContractSha256"]==pin(&previous["actualOriginalRequestContract"].to_string());
  valid.then(||previous["actualOriginalRequestContract"].clone())

@@ -1346,6 +1346,7 @@ mod multilingual_references;
 mod conversation_graph;
 mod discourse_proposition_context;
 mod semantic_context;
+pub(super) fn native_working_context_scope()->impl Drop{semantic_context::request_scope()}
 mod composed_scope;
 pub(super) fn composed_scope_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{composed_scope::advance(s,grant,cancel)}
 pub(super) fn composed_scope_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{composed_scope::begin(s,grant,cancel)}
@@ -1492,6 +1493,7 @@ pub(super) fn joint_revision_marker(s:&Interaction,language:&str,grant:&Value,c:
 pub(super) fn foreign_factorized_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let sel=automatic_language::candidates(s,grant)?;super::open_dialogue::begin_foreign_joint_reference(s,&sel.languages,sel.explicit,&sel.evidence,grant,c)}
 pub(super) fn joint_answer_surface(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if s.language=="en"{match surface_graph::realize_atom(s,a,grant,c){Ok(Some(v))=>Ok(Some(v)),Ok(None)=>Ok(sentence(s,&json!(a)).map(|text|json!({"text":text,"actualSourceProposition":a}))),Err(e)=>Err(e)}}else{surface_graph::realize_multilingual(s,a,grant,c)}}
 
+pub(super) fn begin_unified_factorized_proof(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{proof_discourse_program::begin_factorized(s,grant,c)}
 pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{proof_discourse_program::advance(s,grant,c)}
 pub(super) fn advance_source_morphological_realization(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{class_surface::advance(s,grant,c)}
 pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);class_surface::clear(s);}

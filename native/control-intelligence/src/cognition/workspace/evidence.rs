@@ -880,6 +880,7 @@ fn is_vector_document(text:&str)->bool{
  let Some(t)=rest.strip_prefix("<svg")else{return false;};t.chars().next().is_some_and(|c|c.is_ascii_whitespace()||c=='>')&&rest.trim_end().ends_with("</svg>")
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    let focus_language=super::source_requested_operation::language_for_structure(s,grant)?;
     // Explicit, strongly source-matched normative/text questions need not
     // acquire an entire original document's language graph before answering.
     // Mixed packets may also contain already qualified conditional claims.
@@ -1041,7 +1042,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         // A specific ordinary document question need not parse every
         // unrelated paragraph before answering. Historical correction
         // sources and broad original objectives remain exhaustive.
-        if kind=="document"&&source.historical_owner_provenance()?.is_none(){q["focusQuestion"]=json!(s.text);q["focusQuestionLanguage"]=json!(s.language);let pin=asterion_store::persistence::hash(s.text.as_bytes());if let Some(plan)=s.evidence.receipts.iter().filter_map(|r|r["focusedOriginalDocumentScope"].get("focusRequestPlan")).find(|p|p["originalQuestionSha256"]==pin){q["focusRequestPlan"]=plan.clone();}}
+        if kind=="document"&&source.historical_owner_provenance()?.is_none(){q["focusQuestion"]=json!(s.text);q["focusQuestionLanguage"]=json!(focus_language);let pin=asterion_store::persistence::hash(s.text.as_bytes());if let Some(plan)=s.evidence.receipts.iter().filter_map(|r|r["focusedOriginalDocumentScope"].get("focusRequestPlan")).find(|p|p["originalQuestionSha256"]==pin){q["focusRequestPlan"]=plan.clone();}}
         if let Some(language)=&source.language{q["language"]=json!(language);}
     }
     let retained=if kind=="document"&&source.historical_owner_provenance()?.is_none(){document_span_cache::current(s,source,available)?}else{vec![]};

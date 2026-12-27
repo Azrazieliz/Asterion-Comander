@@ -88,6 +88,36 @@ fn begin_scoped(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,Stri
  if crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8)>memory.saturating_sub(held){return Ok(false);}
  store(s,&p)?;s.phase="semantic-discourse-realize".into();s.blocker=Value::Null;Ok(true)
 }
+/// Admit independent original question components to the same proof discourse
+/// engine. The source graph fixes component scope, not the available answers.
+pub(super) fn begin_factorized(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ let factor=s.answers["actualFactorizedJointAnswer"].clone();
+ if factor["actualIndependentComponentsNotCartesianExpanded"]!=true||factor["actualJointSolutionsNotInvented"]!=true||s.answers["closureComplete"]!=true||s.meaning["act"]!="query"{return Ok(false);}
+ let queries=atoms(&s.meaning)?;let components=decode::<Vec<Vec<usize>>>(&factor["actualOriginalQueryComponents"],"original independently scoped queries")?;
+ let Some(answers)=factor["actualVerifiedComponentAnswers"].as_array()else{return Ok(false);};if components.len()!=answers.len()||components.len()<2{return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);if held>memory{return Ok(false);}
+ let Some((graph,roots))=super::super::meaning_context::response_graph(s)?else{return Ok(false);};let [root]=roots.as_slice()else{return Ok(false);};
+ let Some((force,original))=graph.exact_native_query(root)else{return Ok(false);};if original!=queries||!matches!(force,SpeechForce::Question|SpeechForce::Explain){return Ok(false);}
+ if graph.alternatives.iter().filter(|a|a.admission==Admission::CompetingCompleteReading&&a.expression!=*root).any(|a|graph.exact_native_query(&a.expression).is_none_or(|(f,atoms)|f!=force||atoms!=queries)){return Ok(false);}
+ let explanation=force==SpeechForce::Explain||s.meaning["explain"]==true||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
+ let mut groups=Vec::new();let mut outcomes=Vec::new();let mut original_indices=BTreeSet::new();
+ for (ordinal,(indices,answer)) in components.iter().zip(answers).enumerate(){
+  if indices.is_empty()||indices.iter().any(|i|*i>=queries.len()||!original_indices.insert(*i)){return Ok(false);}
+  let atoms=indices.iter().map(|&i|queries[i].clone()).collect::<Vec<_>>();let binding_scope=digest("control.meaning.factorized-query-binding",&json!([s.source,indices]))?;
+  let candidates=graph.context_links.iter().filter(|l|l.from==*root&&l.kind==ContextLinkKind::SourceDependency).filter_map(|l|graph.expressions.get(&l.to).filter(|n|n.scope.binding_scope.as_ref()==Some(&binding_scope)).map(|_|&l.to)).collect::<Vec<_>>();
+  let [child]=candidates.as_slice()else{return Ok(false);};
+  if graph.exact_native_query(child).is_none_or(|(f,a)|f!=SpeechForce::Question||a!=atoms){return Ok(false);}
+  let Some(mut plan)=scoped_groups::plan_for(s,child,&atoms,&SpeechForce::Question,explanation,answer,"query",true,c)?else{return Ok(false);};
+  for group in &mut plan.groups{group.scope["actualOriginalQueryComponentIndex"]=json!(ordinal);group.scope["actualOriginalQueryIndices"]=json!(indices);}
+  groups.extend(plan.groups);outcomes.push(plan.outcome);
+ }
+ if original_indices.len()!=queries.len()||!groups.iter().any(|g|!g.claims.is_empty()){return Ok(false);}
+ let pending=groups.iter().flat_map(|g|g.claims.iter().map(|c|c.selected)).collect::<BTreeSet<_>>().into_iter().rev().collect::<Vec<_>>();
+ let outcome=json!({"actualOriginalMeaningGraphQuery":root,"actualOriginalSpeechForce":force,"actualOriginalAnswerStatus":s.answers["status"],"actualIndependentOriginalComponentOutcomes":outcomes,"actualOriginalScopesPreserved":true,"actualJointSolutionsNotInvented":true,"absenceIsFalse":false});
+ let p=Program{schema:SCHEMA.into(),identity:identity(s)?,source:s.source.clone(),query_expression:root.clone(),language:s.language.clone(),explanation,groups,query_outcome:outcome,pending,nodes:BTreeMap::new(),render_order:vec![],render_index:0,association_index:0,dependent_groups:BTreeMap::new(),surfaces:BTreeMap::new(),class_surface_pending:Value::Null,paragraphs:vec![],group_index:0,answer_index:0,step_index:0,group_trace:vec![],stage:"trace".into(),actual_grammar_coverage:0,actual_grammar_gaps:0,actual_explanation_steps:0};
+ if crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8)>memory.saturating_sub(held){return Ok(false);}
+ store(s,&p)?;s.phase="semantic-discourse-realize".into();s.blocker=Value::Null;Ok(true)
+}
 fn proof_node(s:&Interaction,slot:usize,prior:&BTreeMap<String,BTreeSet<String>>,explain:bool)->Result<ProofNode,String>{
  let b=s.knowledge.beliefs.get(slot).and_then(Option::as_ref).ok_or("E_PROOF: discourse live belief disappeared")?;if b.epistemic.conditional()||!b.valid.contains(s.time)||b.atom.validate(true).is_err(){return Err("E_PROOF: discourse belief scope changed".into());}
  let contrary=s.knowledge.live_relation_beliefs(&b.atom.predicate,b.atom.arguments.len(),s.time).filter(|p|p.atom==b.atom.opposite()&&!p.epistemic.conditional()).map(|p|json!({"belief":p.id,"atom":p.atom,"sources":p.sources})).collect::<Vec<_>>();

@@ -32,6 +32,7 @@ struct Document {
     spans:Vec<(usize,usize)>, cursor:usize, pending:Option<Value>, records:Vec<Value>,
     facts:Vec<Fact>, rules:Vec<Rule>, work:u64,
     #[serde(default,skip_serializing_if="Value::is_null")] focused_original_scope:Value,
+    #[serde(default,skip_serializing_if="std::collections::BTreeMap::is_empty")] prepared_structural_spans:std::collections::BTreeMap<String,Value>,
 }
 fn encode(s:&Document)->Result<Value,String>{serde_json::to_value(s).map_err(|e|e.to_string())}
 fn seal(s:&Document)->Result<Value,String>{
@@ -73,7 +74,7 @@ fn load(q:&Value,cancel:&AtomicBool)->Result<Document,String>{
             f["schema"]=="asterion.control.focused-original-document-reading/1"&&f["originalDocumentSha256"]==s.source_sha256&&f["originalSourceSpanCount"]==json!(full.len())&&f["originalDocumentCoverageComplete"]==false&&f["unreadSegmentsNotEvidenceOfAbsence"]==true&&f["externalEffectsAuthorized"]==false&&
             f["selectedSourceSpanIndices"].as_array().and_then(|a|a.iter().map(|i|full.get(i.as_u64()? as usize).copied()).collect::<Option<Vec<_>>>()).is_some_and(|spans|spans==s.spans&&spans.windows(2).all(|p|p[0]<p[1]))&&f["selectedExactOriginalSpans"]==json!(s.spans)
         };
-        if s.schema!=SCHEMA||s.cursor>s.spans.len()||s.records.len()!=s.cursor||!scope_valid||s.source_sha256!=asterion_store::persistence::hash(s.source_text.as_bytes()){
+        if s.schema!=SCHEMA||s.cursor>s.spans.len()||s.records.len()!=s.cursor||!scope_valid||!prepared_scope_valid(&s)?||s.source_sha256!=asterion_store::persistence::hash(s.source_text.as_bytes()){
             return Err("E_DOCUMENT_CHECKPOINT: invalid retained source or cursor".into());
         }
         // Every original input is immutable, even if a direct native caller
@@ -98,7 +99,7 @@ fn load(q:&Value,cancel:&AtomicBool)->Result<Document,String>{
     let (spans,focused_original_scope)=selected.unwrap_or((all,Value::Null));
     Ok(Document{schema:SCHEMA.into(),source_root,source_revision,source_sha256,source_text,
         language:q["language"].clone(),model,spans,cursor:0,pending:None,
-        records:vec![],facts:vec![],rules:vec![],work:0,focused_original_scope})
+        records:vec![],facts:vec![],rules:vec![],work:0,focused_original_scope,prepared_structural_spans:std::collections::BTreeMap::new()})
 }
 fn typed<T:serde::de::DeserializeOwned>(v:&Value)->Result<T,String>{
     serde_json::from_value(v.clone()).map_err(|e|format!("E_DOCUMENT_MEANING: {e}"))
@@ -134,17 +135,45 @@ fn structural_memory_needed(detail:&str)->Option<u64>{
 // replaced child checkpoint. The estimate is conservative (array commas
 // and scalar cursor growth are included), with no full-document byte
 // allocation or repeated reserialization per acquired span.
-struct DocumentExtent{raw:u64,records:usize,facts:usize,rules:usize,pending:u64}
+fn original_span_identity(s:&Document,a:usize,b:usize)->Result<String,String>{digest("control-document-span",&json!({"sourceRoot":s.source_root,"revision":s.source_revision,"sha256":s.source_sha256,"start":a,"end":b}))}
+fn prepared_scope_valid(s:&Document)->Result<bool,String>{
+ let mut ids=std::collections::BTreeMap::new();for &(a,b)in s.spans.iter().skip(s.cursor){ids.insert(original_span_identity(s,a,b)?,(a,b));}
+ for(id,row)in &s.prepared_structural_spans{let Some((a,b))=ids.get(id).copied()else{return Ok(false);};if row["originalSpanId"]!=id.as_str()||row["actualOriginalByteSpan"]!=json!([a,b])||row["sourceSha256"]!=s.source_sha256||row["actualOriginalSpanSha256"]!=asterion_store::persistence::hash(s.source_text[a..b].as_bytes())||row["actualSourceScopedNativeReadCompleted"]!=true{return Ok(false);}}Ok(true)
+}
+// Independent selected original clauses have no order-dependent semantic
+// inputs in the focused reader. Prepare several under separately reserved
+// memory, then admit them in exact source order; completed work is retained
+// across grants, while resource-deferred clauses retry with the full grant.
+fn prepare_independent_spans(s:&mut Document,remaining:u64,available:u64,retained:&[Value],cancel:&AtomicBool)->Result<u64,String>{
+ if s.pending.is_some()||!s.focused_original_scope.is_object()||!s.language.as_str().is_none_or(|l|matches!(l,"en"|"auto")){return Ok(0);}
+ let minimum=control_language_structure::embedded::required_memory().max(control_language_structure::lexical_knowledge::minimum_verification_memory()?.saturating_mul(2)).max(128<<20);
+ let cpu=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1);
+ let workers=cpu.min((available.saturating_mul(3)/4/minimum)as usize).min(remaining as usize);
+ if workers<2{return Ok(0);}
+ let mut jobs=vec![];
+ for &(a,b)in s.spans.iter().skip(s.cursor){if jobs.len()>=workers{break;}if s.source_text[a..b].split_whitespace().count()<=9{break;}
+  let id=original_span_identity(s,a,b)?;if s.prepared_structural_spans.contains_key(&id)||retained.iter().any(|r|r["record"]["id"]==id){continue;}jobs.push((a,b,id));
+ }
+ if jobs.len()<2{return Ok(0);}
+ let per=available.saturating_mul(3)/4/jobs.len()as u64;
+ let completed=std::thread::scope(|scope|{let source=&s.source_text;let root=&s.source_root;let model=&s.model;
+  let tasks=jobs.iter().map(|(a,b,id)|{let (a,b,id)=(*a,*b,id.clone());scope.spawn(move||{let reading=crate::cognition::workspace::document_open_reading(&source[a..b],root,model,None,false,per,cancel);(a,b,id,reading)})}).collect::<Vec<_>>();
+  tasks.into_iter().map(|task|task.join().map_err(|_|"E_INTERNAL: independent native document clause reader failed".to_owned())).collect::<Result<Vec<_>,String>>()
+ })?;
+ let mut count=0u64;for(a,b,id,reading)in completed{match reading{Ok(v)=>{let row=json!({"originalSpanId":id,"actualOriginalByteSpan":[a,b],"sourceSha256":s.source_sha256,"actualOriginalSpanSha256":asterion_store::persistence::hash(s.source_text[a..b].as_bytes()),"actualSourceScopedNativeReadCompleted":true,"reading":v,"actualIndependentParallelSourceRead":true});s.prepared_structural_spans.insert(id,row);count+=1;},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{} }}
+ Ok(count)
+}
+struct DocumentExtent{raw:u64,records:usize,facts:usize,rules:usize,pending:u64,prepared:u64}
 impl DocumentExtent{
  fn count<T:Serialize>(v:&T)->Result<u64,String>{crate::cognition::workspace::serialized_extent(v)}
- fn new(s:&Document)->Result<Self,String>{Ok(Self{raw:Self::count(s)?.saturating_add(256),records:s.records.len(),facts:s.facts.len(),rules:s.rules.len(),pending:Self::count(&s.pending)?})}
+ fn new(s:&Document)->Result<Self,String>{Ok(Self{raw:Self::count(s)?.saturating_add(256),records:s.records.len(),facts:s.facts.len(),rules:s.rules.len(),pending:Self::count(&s.pending)?,prepared:Self::count(&s.prepared_structural_spans)?})}
  fn retained(&self)->u64{self.raw.saturating_mul(4)}
  fn refresh(&mut self,s:&Document)->Result<u64,String>{
   if self.records>s.records.len()||self.facts>s.facts.len()||self.rules>s.rules.len(){return Err("E_INTEGRITY: original document extent append invariant".into());}
   for v in &s.records[self.records..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
   for v in &s.facts[self.facts..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
   for v in &s.rules[self.rules..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
-  let pending=Self::count(&s.pending)?;self.raw=self.raw.saturating_sub(self.pending).saturating_add(pending);self.pending=pending;
+  let pending=Self::count(&s.pending)?;self.raw=self.raw.saturating_sub(self.pending).saturating_add(pending);self.pending=pending;let prepared=Self::count(&s.prepared_structural_spans)?;self.raw=self.raw.saturating_sub(self.prepared).saturating_add(prepared);self.prepared=prepared;
   self.records=s.records.len();self.facts=s.facts.len();self.rules=s.rules.len();Ok(self.retained())
  }
 }
@@ -176,7 +205,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
             if s.pending.is_none(){if let Some(row)=retained_spans.iter().find(|r|r["record"]["id"]==span_id&&r["record"]["byteStart"]==a&&r["record"]["byteEnd"]==b){
                 let mut record=row["record"].clone();let facts:Vec<Fact>=typed(&row["facts"])?;let rules:Vec<Rule>=typed(&row["rules"])?;
                 if record["state"]=="understood"&&record["sourceRoot"]==s.source_root&&record["sourceRevision"]==s.source_revision&&record["sourceSha256"]==s.source_sha256&&facts.iter().all(|f|f.epistemic==Epistemic::Hypothesis&&f.sources.contains(&s.source_root))&&rules.iter().all(|r|r.epistemic==Epistemic::Hypothesis&&r.sources.contains(&s.source_root))&&(!facts.is_empty()||!rules.is_empty()){
-                    record["actualExactRetainedSemanticReadingReused"]=json!(true);record["newIndependentSourceObservation"]=json!(false);s.records.push(record);s.facts.extend(facts);s.rules.extend(rules);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=extent.refresh(&s)?;continue;
+                    record["actualExactRetainedSemanticReadingReused"]=json!(true);record["newIndependentSourceObservation"]=json!(false);s.prepared_structural_spans.remove(&span_id);s.records.push(record);s.facts.extend(facts);s.rules.extend(rules);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=extent.refresh(&s)?;continue;
                 }
             }}
             // Interactive source questions use the existing general learned
@@ -185,13 +214,21 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
             // focused passages stay original, available for exact retrieval
             // or a subsequent full reading; they are never treated as false.
             if s.focused_original_scope.is_object()&&s.pending.is_none()&&s.source_text[a..b].split_whitespace().count()>9&&s.language.as_str().is_none_or(|l|matches!(l,"en"|"auto")){
-                match crate::cognition::workspace::document_open_reading(&s.source_text[a..b],&s.source_root,&s.model,None,false,memory.saturating_sub(retained),cancel){
+                if !s.prepared_structural_spans.contains_key(&span_id){
+                    let charged=prepare_independent_spans(&mut s,remaining,memory.saturating_sub(retained),retained_spans,cancel)?;
+                    if charged>0{used=used.saturating_add(charged);s.work=s.work.saturating_add(charged);advanced=true;retained=extent.refresh(&s)?;}
+                    if retained>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(1)});break;}
+                    if used>=work&&!s.prepared_structural_spans.contains_key(&span_id){blocker=json!({"kind":"work-grant"});break;}
+                }
+                let prepared=s.prepared_structural_spans.remove(&span_id);let already_charged=prepared.is_some();
+                let reading=if let Some(row)=prepared{Ok(serde_json::from_value::<Option<Value>>(row["reading"].clone()).map_err(|e|e.to_string())?)}else{crate::cognition::workspace::document_open_reading(&s.source_text[a..b],&s.source_root,&s.model,None,false,memory.saturating_sub(retained),cancel)};
+                match reading{
                     Ok(reading)=>{
                         let mut record=json!({"id":span_id,"byteStart":a,"byteEnd":b,"state":"unresolved-focused-original-structure","sourceRoot":s.source_root,"sourceRevision":s.source_revision,"sourceSha256":s.source_sha256,"originalExactSpanRetained":true,"fullInverseChartDeferredForFocusedReading":true});
                         if let Some(reading)=reading{let(facts,rules)=claims(&reading["meaning"],&[s.source_root.clone()],&span_id)?;
                             if !facts.is_empty()||!rules.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
                         }
-                        s.records.push(record);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=extent.refresh(&s)?;continue;
+                        if already_charged{record["actualIndependentParallelSourceRead"]=json!(true);}s.records.push(record);s.cursor+=1;if !already_charged{s.work=s.work.saturating_add(1);used=used.saturating_add(1);}advanced=true;retained=extent.refresh(&s)?;continue;
                     },
                     Err(error)if structural_memory_needed(&error).is_some()=>{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(structural_memory_needed(&error).unwrap()),"scope":"focused original document shared structural reader","detail":error,"originalSpanId":span_id});break;},
                     Err(error)if error.starts_with("E_CANCELLED")=>return Err(error),

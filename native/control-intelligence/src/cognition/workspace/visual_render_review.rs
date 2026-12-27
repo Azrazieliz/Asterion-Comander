@@ -174,7 +174,7 @@ pub(super) fn vector_chart_sources(s:&Interaction,c:&AtomicBool)->Result<Vec<Val
 pub(super) fn answer_prioritized_original_read(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null()||!s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:")){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- let model=if matches!(s.language.as_str(),"en"|"auto"){control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&s.language,memory/2).ok().flatten().map(|p|&p.model)};
+ let source_language=crate::cognition::workspace::source_requested_operation::language_for_structure(s,grant)?;let model=if source_language=="en"{control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&source_language,memory/2).ok().flatten().map(|p|&p.model)};
  let Some(model)=model else{return Ok(false);};
  let anchors=|names:&[&str]|names.iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
  let ontology=json!([{"operationId":"ordinary-original-source-understanding","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["explain","analyze","describe","interpret","inspect","compare","identify","examine","summarize","count","trace"])},{"operationId":"specialized-source-creation-or-acquisition","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["learn","acquire","generate","create","construct","repair","edit","execute","hypothesize","generalize"])}]);

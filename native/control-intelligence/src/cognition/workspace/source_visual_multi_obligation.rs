@@ -44,7 +44,7 @@ fn need_for(id:&str)->Option<Need>{[Need::Hierarchy,Need::Outside,Need::Compare,
 /// acquired semantic predicate/argument roles survive the result. A lexical
 /// ontology candidate is not an independently established complete intent.
 fn acquire_structure(s:&mut Interaction,clauses:&mut Vec<Clause>,grant:&Value,c:&AtomicBool)->Result<Value,String>{
- let mem=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let language=if s.language=="auto"{"en"}else{s.language.as_str()};let english=language=="en";
+ let mem=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let actual_language=crate::cognition::workspace::source_requested_operation::language_for_structure(s,grant)?;let language=actual_language.as_str();let english=language=="en";
  let model=if english{match control_language_structure::embedded::model(mem/2){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(json!({"state":"resource-deferred","sourceIntentUnresolved":true})),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(language,mem/2){Ok(Some(v))=>&v.model,Ok(None)=>return Ok(json!({"state":"original-multilingual-structure-not-admitted","sourceIntentUnresolved":true})),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(json!({"state":"resource-deferred","sourceIntentUnresolved":true})),Err(e)=>return Err(e)}};
  let contract=crate::cognition::workspace::source_requested_operation::request_contract(s,model,mem,c)?;
  if contract.is_null(){return Ok(json!({"state":"native-structure-unresolved","sourceIntentUnresolved":true}));}

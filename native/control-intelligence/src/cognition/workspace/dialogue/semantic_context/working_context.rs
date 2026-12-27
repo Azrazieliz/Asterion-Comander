@@ -1,0 +1,69 @@
+//! One exact request-local conversational working index. Original source
+//! cohort order, role identity, proof groups and local owner-qualified
+//! lexical aliases are jointly indexed; no private content survives the
+//! native request boundary. A lexical correction is scoped to its exact
+//! source relation and participant tuple, never a global entity synonym.
+use super::*;
+use std::{cell::RefCell,sync::Arc};
+#[derive(Clone)]
+pub(in crate::cognition::workspace::dialogue) struct WorkingContext{
+ pub groups:Vec<Value>,pub order:Vec<String>,
+ by_source:BTreeMap<String,Vec<usize>>,by_mention:BTreeMap<String,BTreeSet<usize>>,
+ alias_by_group:BTreeMap<usize,Vec<Value>>,alias_by_atom:BTreeMap<String,Vec<Value>>,
+}
+struct Cache{depth:usize,key:String,index:Option<Arc<WorkingContext>>}
+thread_local!{static CONTEXT:RefCell<Cache>=const{RefCell::new(Cache{depth:0,key:String::new(),index:None})};}
+pub(super) struct Scope;
+impl Drop for Scope{fn drop(&mut self){CONTEXT.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.index=None;c.key.clear();}});}}
+pub(super) fn request_scope()->Scope{CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.index=None;c.key.clear();}c.depth+=1;});Scope}
+fn scope_key(s:&Interaction)->Option<String>{
+ let sealed_rows=|field:&str|s.discourse[field].as_array().into_iter().flatten().map(|r|json!([r["digest"],r["originalSource"],r["revisionSource"],r["actualOriginalSourceSpan"]])).collect::<Vec<_>>();
+ digest("control.request-local-conversation-context",&json!([s.source,s.source_text_origin_offset,s.time,s.knowledge.revision,super::super::super::meaning_context::project_identity(s),s.discourse["sourceNativeSemanticMeaningContext"]["digest"],sealed_rows("sourceConversationIntentGraph"),sealed_rows("sourceKnowledgeRevisionDiscourse"),s.evidence.roots().collect::<Vec<_>>()])).ok()
+}
+fn build(s:&Interaction)->WorkingContext{
+ let groups=super::all_proposition_groups(s);let mut order=super::super::super::meaning_context::source_order(s);let mut seen=order.iter().cloned().collect::<BTreeSet<_>>();
+ for row in super::super::conversation_graph::entries(s){if let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v)){if seen.insert(source.into()){order.push(source.into());}}}
+ let mut by_source=BTreeMap::<String,Vec<usize>>::new();let mut by_mention=BTreeMap::<String,BTreeSet<usize>>::new();let mut atom_slots=BTreeMap::<String,Vec<usize>>::new();
+ for(i,g)in groups.iter().enumerate(){if let Some(source)=g["actualOriginalSource"].as_str(){by_source.entry(source.into()).or_default().push(i);}
+  for name in super::participants(g){let name=super::normalized(&name);if !name.is_empty(){by_mention.entry(name).or_default().insert(i);}}
+  for row in g["actualGroundedPropositions"].as_array().into_iter().flatten(){if let Ok(atom)=decode::<Atom>(&row["atom"],"actual retained source alias scope"){atom_slots.entry(atom.key()).or_default().push(i);}}
+ }
+ let mut alias_by_group=BTreeMap::<usize,Vec<Value>>::new();let mut alias_by_atom=BTreeMap::<String,Vec<Value>>::new();
+ for correction in super::super::source_revision_discourse::applicable_role_corrections(s){
+  if correction["historicalConditionalOnly"]==true{continue;}
+  let (Ok(original),Ok(target))=(decode::<Atom>(&correction["foreignAtom"],"actual owner original local role alias"),decode::<Atom>(&correction["targetAtom"],"actual owner canonical local role alias"))else{continue;};
+  if original.arguments.len()!=target.arguments.len(){continue;}
+  // Local source correction relation identity only: it is not permission
+  // to install the same participant spelling as an alias in other domains.
+  let Some(revision_source)=correction["revisionSource"].as_str().filter(|v|registered_utterance(v))else{continue;};
+  let source_roots=correction["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();if !source_roots.contains(revision_source){continue;}
+  for (slot,(a,b)) in original.arguments.iter().zip(&target.arguments).enumerate(){
+   if target.predicate=="be"&&slot!=0||target.predicate.starts_with("event_"){continue;}
+   let (Some(a),Some(b))=(a.as_str(),b.as_str())else{continue;};let norm=super::normalized(a);
+   if norm.is_empty()||norm==super::normalized(b){continue;}
+   let witness=json!({"actualOriginalOwnerRoleSpelling":a,"actualCanonicalParticipant":b,"actualOriginalRolePosition":slot,"actualOriginalSourceRelation":original,"actualCanonicalSourceRelation":target,"actualOwnerCorrectionSource":revision_source,"sourceRoots":source_roots,"actualQualifiedLocalOwnerCorrection":correction["originalRoleEvidence"],"historicalConditionalOnly":false,"actualNoGlobalEntityEquivalence":true,"actualIdentityNotAnswerSelected":true});
+   for atom in [target.clone(),target.opposite()]{let key=atom.key();if let Some(indices)=atom_slots.get(&key){alias_by_atom.entry(key).or_default().push(witness.clone());for &i in indices{alias_by_group.entry(i).or_default().push(witness.clone());by_mention.entry(norm.clone()).or_default().insert(i);}}}
+  }
+ }
+ WorkingContext{groups,order,by_source,by_mention,alias_by_group,alias_by_atom}
+}
+pub(super) fn acquire(s:&Interaction)->Arc<WorkingContext>{
+ let key=scope_key(s);if let Some(key)=key.as_ref(){if let Some(index)=CONTEXT.with(|c|{let c=c.borrow();if c.depth>0&&&c.key==key{c.index.clone()}else{None}}){return index;}}
+ let index=Arc::new(build(s));if let Some(key)=key{
+  // Only an actual physical grant may retain a duplicate source index.
+  let size=crate::cognition::workspace::serialized_extent(&index.groups).unwrap_or(u64::MAX).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_atom).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_group).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.by_mention).unwrap_or(u64::MAX)).saturating_mul(8);
+  if size<=s.meaning_memory_grant/4{CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth>0{c.key=key;c.index=Some(index.clone());}});}
+ }index
+}
+impl WorkingContext{
+ pub fn has_source_groups(&self,source:&str)->bool{self.by_source.get(source).is_some_and(|v|!v.is_empty())}
+ pub fn source_groups(&self,source:&str)->Vec<Value>{self.by_source.get(source).into_iter().flatten().map(|&i|self.groups[i].clone()).collect()}
+ pub fn iter_source_groups(&self,source:&str)->impl Iterator<Item=&Value>{self.by_source.get(source).into_iter().flatten().map(|&i|&self.groups[i])}
+ pub fn match_mentions(&self,wanted:&BTreeSet<String>)->Vec<(Value,Vec<Value>)>{
+  let mut sets=wanted.iter().filter_map(|name|self.by_mention.get(name));let Some(first)=sets.next()else{return vec![];};if wanted.iter().any(|name|!self.by_mention.contains_key(name)){return vec![];}
+  let matches=sets.fold(first.clone(),|prior,next|prior.intersection(next).copied().collect());
+  matches.into_iter().map(|i|{let aliases=self.alias_by_group.get(&i).into_iter().flatten().filter(|r|r["actualOriginalOwnerRoleSpelling"].as_str().is_some_and(|x|wanted.contains(&super::normalized(x)))).cloned().collect::<Vec<_>>();(self.groups[i].clone(),aliases)}).collect()
+ }
+ pub fn has_explicit_mention(&self,text:&str)->bool{let hay=format!(" {} ",super::normalized(text));self.by_mention.keys().any(|v|!v.is_empty()&&hay.contains(&format!(" {v} ")))}
+ pub fn atom_aliases(&self,a:&Atom)->Vec<Value>{self.alias_by_atom.get(&a.key()).cloned().unwrap_or_default()}
+}

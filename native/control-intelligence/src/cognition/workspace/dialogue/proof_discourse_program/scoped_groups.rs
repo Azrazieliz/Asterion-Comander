@@ -82,26 +82,29 @@ fn conflict_groups(index:&ProofIndex<'_>,root:&str,queries:&[Atom],rows:&[Value]
  Ok(Some(groups))
 }
 pub(super) fn plan(s:&Interaction,root:&str,queries:&[Atom],force:&SpeechForce,explanation:bool,c:&AtomicBool)->Result<Option<ScopePlan>,String>{
- if !s.knowledge.query_complete(queries)||s.answers["closureComplete"]!=true||s.answers["absenceIsFalse"]!=false{return Ok(None);}
- let state=s.answers["status"].as_str().unwrap_or("");let act=s.meaning["act"].as_str().unwrap_or("");if !matches!(state,"supported"|"refuted"|"inconsistent"|"unknown"){return Ok(None);}
+ plan_for(s,root,queries,force,explanation,&s.answers,s.meaning["act"].as_str().unwrap_or(""),false,c)
+}
+pub(super) fn plan_for(s:&Interaction,root:&str,queries:&[Atom],force:&SpeechForce,explanation:bool,answer:&Value,act:&str,allow_unknown:bool,c:&AtomicBool)->Result<Option<ScopePlan>,String>{
+ if !s.knowledge.query_complete(queries)||answer["closureComplete"]!=true||answer["absenceIsFalse"]!=false{return Ok(None);}
+ let state=answer["status"].as_str().unwrap_or("");if !matches!(state,"supported"|"refuted"|"inconsistent"|"unknown"){return Ok(None);}
  let is_count=act=="count-query";let is_alternatives=act=="alternative-query";if is_count!=(*force==SpeechForce::Count)||is_alternatives!=(*force==SpeechForce::Alternative){return Ok(None);}
- let index=ProofIndex::new(s,explanation);let mut groups=vec![];let solutions=s.answers["solutions"].as_array().map(Vec::as_slice).unwrap_or(&[]);let conditional=s.answers["conditionalSolutions"].as_array().is_some_and(|v|!v.is_empty());
- if conditional{return Ok(None);}let aggregate=s.answers["aggregate"]["count"].as_u64();
+ let index=ProofIndex::new(s,explanation);let mut groups=vec![];let solutions=answer["solutions"].as_array().map(Vec::as_slice).unwrap_or(&[]);let conditional=answer["conditionalSolutions"].as_array().is_some_and(|v|!v.is_empty());
+ if conditional{return Ok(None);}let aggregate=answer["aggregate"]["count"].as_u64();
  let count_plan=is_count&&state=="supported"&&aggregate.is_some();let Some((joint,joint_count))=full_bindings(&index,root,queries,solutions,!count_plan||explanation,c)?else{return Ok(None);};
- if count_plan{if aggregate!=Some(joint_count as u64)||s.answers["aggregate"]["verifiedMatchesOnly"]!=true||joint_count==0{return Ok(None);}}
+ if count_plan{if aggregate!=Some(joint_count as u64)||answer["aggregate"]["verifiedMatchesOnly"]!=true||joint_count==0{return Ok(None);}}
  groups.extend(joint);
  if is_alternatives{
-  if s.answers["queryOperator"]!="or"||!solutions.is_empty(){return Ok(None);}let Some(rows)=s.answers["alternatives"].as_array()else{return Ok(None);};let Some(scope)=independent_groups(&index,root,queries,rows,true,c)?else{return Ok(None);};groups.extend(scope);
+  if answer["queryOperator"]!="or"||!solutions.is_empty(){return Ok(None);}let Some(rows)=answer["alternatives"].as_array()else{return Ok(None);};let Some(scope)=independent_groups(&index,root,queries,rows,true,c)?else{return Ok(None);};groups.extend(scope);
  }else if state=="inconsistent"{
-  let Some(rows)=s.answers["conflicts"].as_array()else{return Ok(None);};let Some(conflicts)=conflict_groups(&index,root,queries,rows,c)?else{return Ok(None);};if conflicts.is_empty(){return Ok(None);}groups.extend(conflicts);
+  let Some(rows)=answer["conflicts"].as_array()else{return Ok(None);};let Some(conflicts)=conflict_groups(&index,root,queries,rows,c)?else{return Ok(None);};if conflicts.is_empty(){return Ok(None);}groups.extend(conflicts);
  }else if state=="unknown"||state=="refuted"{
-  if joint_count!=0{return Ok(None);}let Some(rows)=s.answers["conjuncts"].as_array()else{return Ok(None);};let Some(scope)=independent_groups(&index,root,queries,rows,false,c)?else{return Ok(None);};groups.extend(scope);
+  if joint_count!=0{return Ok(None);}let Some(rows)=answer["conjuncts"].as_array()else{return Ok(None);};let Some(scope)=independent_groups(&index,root,queries,rows,false,c)?else{return Ok(None);};groups.extend(scope);
  }
  let actual_known=groups.iter().any(|g|!g.claims.is_empty())||count_plan;
  // An all-unknown ordinary request remains available to the existing
  // investigation and reviewed-source mechanisms. Partial source content
  // cannot preempt independently selected evidence that is not processed.
- if !actual_known||state=="unknown"&&!s.evidence.is_empty(){return Ok(None);}
+ if !allow_unknown&&(!actual_known||state=="unknown"&&!s.evidence.is_empty()){return Ok(None);}
  let ground=queries.iter().all(|q|q.validate(true).is_ok());
  let outcome=json!({"actualOriginalMeaningGraphQuery":root,"actualOriginalSpeechForce":force,"actualOriginalQueryAtoms":queries,"actualOriginalAnswerStatus":state,"actualOriginalQueryOperator":if is_alternatives{"or"}else{"all"},"actualDistinctCompleteJointBindingCount":joint_count,"actualVerifiedCount":if count_plan{json!(aggregate)}else{Value::Null},"actualCountRequested":is_count,"actualAlternativeRequested":is_alternatives,"actualGroundedOriginalQuestion":ground,"actualCompleteConjunctionEstablished":!is_alternatives&&state=="supported","actualOriginalScopesPreserved":true,"actualIndependentScopeGroupCount":groups.len(),"actualSharedVariableBindingNotInferredFromIndependentArms":true,"sourceTruthIndependentlyEstablished":false,"absenceIsFalse":false});
  Ok(Some(ScopePlan{groups,outcome}))

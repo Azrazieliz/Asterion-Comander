@@ -116,7 +116,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  if c.meaning.is_null(){let _=turn_synthesis::conceptual(&mut c,grant,cancel)?;}
  if c.meaning.is_null(){let _=social_act::recover(&mut c,memory,cancel)?;}
  if !goal_deliberation::adopt_semantic_goal(&mut c)?{let _=defer_computational_goal(&mut c,span);}
- if !allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"done"|"blocked"){return Ok(None);}
+ if !allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"typed-source-query-evaluate"|"done"|"blocked"){return Ok(None);}
  // Child admissions are exact span readings; every durable assertion uses
  // the original owner's utterance identity, so deleting that utterance
  // withdraws all its dependent clauses together.
