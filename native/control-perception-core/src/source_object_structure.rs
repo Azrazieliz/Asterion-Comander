@@ -26,6 +26,7 @@ pub fn compose(rgb:&[u8],w:usize,h:usize,source_pin:&str,regions:&[(usize,[f64;4
 /// maximum. Unobserved details and unadmitted regions remain explicit.
 pub fn compose_granted(rgb:&[u8],w:usize,h:usize,source_pin:&str,regions:&[(usize,[f64;4])],max_parts:usize,sample_work:u64,memory:u64,c:&AtomicBool)->R<Value>{
  if w==0||h==0||w.checked_mul(h).and_then(|n|n.checked_mul(3))!=Some(rgb.len())||source_pin.len()!=64||max_parts==0{return Err("E_INPUT: exact original source structure extent".into());}
+ if format!("{:x}",Sha256::digest(rgb))!=source_pin{return Err("E_REVISION: original structure raster identity changed".into());}
  struct Region{id:usize,requested:[f64;4],root:[usize;4],nodes:Vec<Part>,expanded:std::collections::BTreeSet<usize>}
  fn samples(b:[usize;4])->u64{let area=(b[2]-b[0]).saturating_mul(b[3]-b[1]);let stride=((area as f64/768.).sqrt().ceil()as usize).max(1);(b[2]-b[0]).div_ceil(stride)as u64*(b[3]-b[1]).div_ceil(stride)as u64}
  let node_budget=memory/2048;let mut nodes=0u64;let mut samples_used=0u64;let mut observed=Vec::<Region>::new();let mut deferred_roots=Vec::new();let mut ids=std::collections::BTreeSet::new();

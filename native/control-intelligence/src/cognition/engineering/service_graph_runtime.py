@@ -8,6 +8,11 @@ from interfaces import shape
 PLAN=json.loads((Path(__file__).parent/'service-graph-plan.json').read_text(encoding='utf-8'))
 STAGES={r['id']:r for r in PLAN['stages']}
 PIN=PLAN['frozenEffectArchitectureDigest']
+INTERMEDIATE=PLAN['architecture'].get('actualLatentContextNamespace')
+if PLAN.get('actualSourceDependencyReadinessProgram'):
+    from service_graph_readiness import solve as native_dependency_ready
+else:
+    native_dependency_ready=None
 MAX_BODY=2*1024*1024
 
 def encoded(value): return json.dumps(value,ensure_ascii=False,allow_nan=False,sort_keys=True,separators=(',',':'))
@@ -101,6 +106,12 @@ class Journal:
         try:r=f();self.db.execute('COMMIT');return r
         except BaseException:self.db.execute('ROLLBACK');raise
     def event(self,job,stage,event):self.db.execute('INSERT INTO graph_events(job,stage,event,stamp) VALUES(?,?,?,?)',(job,stage,event,time.time()))
+    def clear_intermediate(self,ident):
+        if INTERMEDIATE is None:return
+        context=json.loads(self.job(ident)['context'])
+        if INTERMEDIATE in context:
+            context.pop(INTERMEDIATE,None)
+            self.db.execute('UPDATE graph_jobs SET context=? WHERE id=?',(encoded(context),ident))
     def job(self,ident):
         row=self.db.execute('SELECT * FROM graph_jobs WHERE id=? AND plan=?',(ident,PIN)).fetchone()
         if row is None:raise KeyError('unknown source graph job')
@@ -108,6 +119,7 @@ class Journal:
     def submit(self,data):
         if not isinstance(data,dict):raise ValueError('original request input record required')
         context=copy.deepcopy(data);ident=uuid.uuid4().hex
+        if INTERMEDIATE is not None and INTERMEDIATE in context:raise ValueError('source-derived intermediate context cannot be submitted by the caller')
         def insert():
             revision=0
             if STATE_FIELD is not None:
@@ -124,9 +136,12 @@ class Journal:
             self.db.executemany("INSERT INTO graph_stages(job,stage,state) VALUES(?,?,'pending')",((ident,stage) for stage in STAGES));self.event(ident,None,'submitted');return ident
         return self.tx(insert)
     def ready(self,ident,stage):
-        for prior in STAGES[stage]['dependencies']:
-            if self.db.execute('SELECT state FROM graph_stages WHERE job=? AND stage=?',(ident,prior)).fetchone()['state']!='completed':return False
-        return True
+        states={row['stage']:row['state'] for row in self.db.execute('SELECT stage,state FROM graph_stages WHERE job=?',(ident,))}
+        expected=all(states.get(prior)=='completed' for prior in STAGES[stage]['dependencies'])
+        if native_dependency_ready is not None:
+            actual=native_dependency_ready({'stage':stage,'states':states})
+            if type(actual) is not bool or actual!=expected:raise ValueError('generated native source readiness disagrees with exact original dependency graph')
+        return expected
     def prepare(self,ident,stage):
         def write():
             j=self.job(ident);row=self.db.execute('SELECT * FROM graph_stages WHERE job=? AND stage=?',(ident,stage)).fetchone()
@@ -149,7 +164,7 @@ class Journal:
             for row in expired:
                 state='failed' if row['attempts']>=3 else 'pending'
                 self.db.execute('UPDATE graph_stages SET state=?,fence=fence+1,request=NULL,approval=NULL,owner=NULL,lease=NULL WHERE job=? AND stage=?',(state,row['job'],row['stage']));self.event(row['job'],row['stage'],'interrupted')
-                if state=='failed':self.db.execute("UPDATE graph_jobs SET state='failed' WHERE id=?",(row['job'],))
+                if state=='failed':self.db.execute("UPDATE graph_jobs SET state='failed' WHERE id=?",(row['job'],));self.clear_intermediate(row['job'])
             row=self.db.execute("SELECT s.* FROM graph_stages s JOIN graph_jobs j ON j.id=s.job WHERE j.plan=? AND j.state='active' AND s.state='queued' ORDER BY j.created,s.stage LIMIT 1",(PIN,)).fetchone()
             if row is None:return None
             j=self.job(row['job']);packet=json.loads(row['request'])
@@ -182,7 +197,7 @@ class Journal:
             row=self.owns(token,now)
             if row is None:return False
             retry=transient and row['attempts']<3;self.db.execute('UPDATE graph_stages SET state=?,request=NULL,approval=NULL,owner=NULL,lease=NULL,error=? WHERE job=? AND stage=?',('pending' if retry else 'failed','temporary read failure' if transient else 'reviewed read failed',token['job'],token['stage']));self.event(token['job'],token['stage'],'transient-error' if retry else 'permanent-error')
-            if not retry:self.db.execute("UPDATE graph_jobs SET state='failed' WHERE id=?",(token['job'],))
+            if not retry:self.db.execute("UPDATE graph_jobs SET state='failed' WHERE id=?",(token['job'],));self.clear_intermediate(token['job'])
             return True
         return self.tx(write)
     def finish(self,ident):
@@ -192,18 +207,20 @@ class Journal:
             if j['state']!='active' or self.db.execute("SELECT 1 FROM graph_stages WHERE job=? AND state!='completed'",(ident,)).fetchone():raise ValueError('all approved read stages must complete before final source computation')
             if STATE_FIELD is not None:
                 row=self.db.execute('SELECT revision FROM graph_state WHERE plan=?',(PIN,)).fetchone()
-                if row['revision']!=j['base_state_rev']:self.db.execute("UPDATE graph_jobs SET state='conflict' WHERE id=?",(ident,));return {'state':'conflict'}
-            result=run(json.loads(j['context']))
+                if row['revision']!=j['base_state_rev']:self.db.execute("UPDATE graph_jobs SET state='conflict' WHERE id=?",(ident,));self.clear_intermediate(ident);return {'state':'conflict'}
+            context=json.loads(j['context'])
+            if INTERMEDIATE is not None:context.pop(INTERMEDIATE,None)
+            result=run(context)
             if (Path(__file__).parent/'relational-plan.json').exists():
                 from relational_store import persist_output
                 persist_output(self.db,result,ident)
             if STATE_FIELD is not None:self.db.execute('UPDATE graph_state SET revision=revision+1,value=? WHERE plan=?',(encoded(result[STATE_FIELD]),PIN))
-            self.db.execute("UPDATE graph_jobs SET state='completed',result=? WHERE id=?",(encoded(result),ident));self.event(ident,None,'committed');return result
+            self.db.execute("UPDATE graph_jobs SET state='completed',result=?,context=? WHERE id=?",(encoded(result),encoded(context),ident));self.event(ident,None,'committed');return result
         return self.tx(write)
     def cancel(self,ident):
         def write():
             self.job(ident);changed=self.db.execute("UPDATE graph_jobs SET state='cancelled' WHERE id=? AND state='active'",(ident,)).rowcount
-            if changed:self.event(ident,None,'cancelled')
+            if changed:self.event(ident,None,'cancelled');self.clear_intermediate(ident)
             return bool(changed)
         return self.tx(write)
     def status(self,ident):

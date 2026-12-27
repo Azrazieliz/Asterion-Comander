@@ -227,6 +227,32 @@ fn read_mode(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicB
  let mut seen=BTreeSet::new();rows.retain(|r|seen.insert(json!([r["meaning"]["atoms"],r["meaning"]["sourceTypedAnswerConstraints"]]).to_string()));
  if rows.len()==1{Ok(rows.pop())}else if rows.len()>1&&rows.iter().all(|r|r["meaning"]["sourceTypedAnswerConstraints"].is_array()){let mut representative=rows[0].clone();representative["actualIndependentTypedForeignReadings"]=json!(rows);Ok(Some(representative))}else{Ok(None)}
 }
+/// A source-validated independent interrogative arm inherits its question
+/// force from the original multilingual coordination, not from punctuation
+/// added to a synthetic source. Every candidate still establishes its own
+/// original grammatical roles and interrogative binding.
+pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
+ let selection=automatic_language::candidates(s,grant)?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut candidates=BTreeMap::<String,(String,Value)>::new();
+ for language in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){
+  let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+  let graph=control_language_structure::analyze(&pack.model,&s.text,memory,cancel)?;if graph["tokens"].as_array().is_some_and(|v|v.iter().any(quantified_operator)){continue;}
+  let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,&s.text,6,8,memory/4,cancel)?;
+  let graphs=std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();let mut rows=Vec::new();
+  for (rank,g) in graphs.iter().enumerate(){rows.extend(derive_force_mode(s,&s.text,language,pack,g,rank,true,false,Some(cancel)));}
+  if rows.is_empty(){rows=interrogative_role_projection(s,&s.text,language,pack,&graphs);}
+  for mut row in rows{
+   let Some(atoms)=row["meaning"]["atoms"].as_array()else{continue;};if atoms.is_empty()||!atoms.iter().any(|a|a["arguments"].as_array().is_some_and(|args|args.iter().any(|v|v["var"]=="answer"))){continue;}
+   let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let witness=if row["sourceEvidence"]["actualOwnerLexicalRoleEvidence"].is_object(){super::source_lexeme_context::current_language_witness(s,&row["sourceEvidence"]["actualOwnerLexicalRoleEvidence"],language)}else{automatic_language::lexical_witness(&selection,language,lemma,"VERB",grant,cancel)?};let Some(witness)=witness else{continue;};
+   row["meaning"]["sourceLanguageIdentification"]=witness;row["meaning"]["independentCoordinatedQuestionArm"]=json!(true);row["meaning"]["actualOriginalQuestionForceInherited"]=json!(true);
+   let key=json!([language,row["meaning"]["atoms"],row["meaning"]["sourceTypedAnswerConstraints"]]).to_string();candidates.entry(key).or_insert((language.clone(),row));
+  }
+ }
+ if candidates.is_empty()||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}
+ let rows=candidates.into_values().collect::<Vec<_>>();let language=&rows[0].0;if rows.iter().any(|(l,_)|l!=language){return Ok(false);}
+ if rows.iter().all(|(_,r)|r["meaning"]["sourceTypedAnswerConstraints"].is_array()){let meanings=rows.iter().map(|(_,r)|r["meaning"].clone()).collect::<Vec<_>>();return open_dialogue::typed_source_readings(s,&meanings,language,grant,cancel);}
+ let [(_,row)]=rows.as_slice()else{return Ok(false);};s.meaning=row["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"originalIndependentMultilingualQuestionArm":row,"actualOriginalQuestionForceInherited":true}]);s.language=language.clone();s.phase="interpret".into();s.blocker=Value::Null;s.pending=None;Ok(true)
+}
 /// Independent sentence boundaries carry no inferred coordination operator.
 /// Each clause is acquired with the same original native structural model.
 /// Questions keep separate answer-variable scopes; assertions retain their
@@ -347,7 +373,7 @@ pub(super) fn lexical_context(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool
  let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(Value::Null),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Value::Null),Err(e)=>return Err(e)};
  let Some(space)=&pack.model.semantic else{return Ok(Value::Null);};
  let forms=pack.surface["finiteVerbForms"][lemma].clone();let rep=space.representation(lemma);
- let form=text.split(|c:char|!c.is_alphabetic()).find(|w|space.lemmas(w).iter().any(|v|v==lemma));if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual lexical context".into());}
+ let form=text.split(|c:char|!c.is_alphabetic()).find(|w|super::source_lexical_forms::surface_forms(&pack.model,w,memory).ok().is_some_and(|forms|forms.contains_key(lemma)));if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual lexical context".into());}
  Ok(json!({"language":language,"lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"parallelOriginalSourceCorrespondences":control_language_structure::parallel_lexical_bank::lookup(language,"en",lemma,Some("VERB")).unwrap_or(Value::Null),"externalModel":false}))
 }
 fn render(s:&Interaction,atom:&Atom,canonical:Option<&Atom>,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
