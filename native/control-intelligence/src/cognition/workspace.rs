@@ -645,11 +645,18 @@ pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge
 }
 fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool,completed:&mut bool)->Result<Option<Value>,String>{
  if text.trim().is_empty(){*completed=true;return Ok(None);}
- let structure=control_language_structure::embedded::model(memory)?;
- let graph=control_language_structure::analyze(structure,text,memory,cancel)?;
- let mut q=json!({"text":text,"sourceId":format!("utterance:{}",digest("control.document-parser-scope",&json!({"actualSource":source,"text":text}))?),"language":"en","model":model});
+ let identity=match control_language_structure::language_id_runtime::identify(text,memory/4){Ok(value)=>value,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
+ let language=identity["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&identity["relativeSourceEvidenceQualified"]==true&&identity["sourceEvidenceQualified"]==true).unwrap_or("en");
+ let mut q=json!({"text":text,"sourceId":format!("utterance:{}",digest("control.document-parser-scope",&json!({"actualSource":source,"text":text}))?),"language":language,"model":model});
  if let Some(known)=knowledge{q["knowledge"]=known.clone();}
  let mut temporary=open(&q,cancel)?;
+ if language!="en"{
+   let reading=dialogue::document_foreign_reading(&temporary,text,language,&identity,source,want_query,memory,cancel)?;
+   *completed=reading.is_some();
+   return Ok(reading);
+ }
+ let structure=control_language_structure::embedded::model(memory)?;
+ let graph=control_language_structure::analyze(structure,text,memory,cancel)?;
  // In a document a conditional is attributed source evidence, never a
  // command or a fact about the world. Reuse the ordinary language reading
  // only when it reports complete range-restricted source coverage; do not

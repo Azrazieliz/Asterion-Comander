@@ -25,6 +25,19 @@ fn role_atoms(m:&Value)->Vec<(String,String,String,bool)>{let mut out=vec![];let
 // source role as a scene occurrence. The separately acquired open-source
 // witness can name exact nominal ranges even when a phrase occurs twice.
 fn native_role_ranges(reading:&Value,text:&str,subject:&str,predicate:&str,object:&str)->Option<((usize,usize),(usize,usize))>{
+ let foreign=&reading["sourceRoleEvidence"]["actualOriginalMultilingualSourceEvidence"];
+ if foreign["completeSourceCoverage"]==true{
+  let lang=foreign["language"].as_str()?;let lemma=foreign["sourceLemma"].as_str()?;
+  if predicate!=format!("{lang}:{lemma}"){return None;}
+  let participants=reading["sourceRoleEvidence"]["actualOriginalRoleParticipants"].as_array()?;
+  let role=|name:&str,entity:&str,witness:&Value|->Option<(usize,usize)>{
+   let rows=participants.iter().filter(|r|r["role"]==name&&r["entity"]==entity&&r["originalCanonicalSemanticRole"]==true&&r["originalSourceSpan"]==*witness).collect::<Vec<_>>();
+   let [r]=rows.as_slice()else{return None;};let lo=usize::try_from(r["originalSourceSpan"][0].as_u64()?).ok()?;let hi=usize::try_from(r["originalSourceSpan"][1].as_u64()?).ok()?;
+   (lo<hi&&text.get(lo..hi).is_some_and(|x|!x.trim().is_empty())).then_some((lo,hi))
+  };
+  let a=role("subject",subject,&foreign["sourceSubjectSpan"])?;let b=role("object",object,&foreign["sourceObjectSpan"])?;
+  return (a.1<=b.0||b.1<=a.0).then_some((a,b));
+ }
  let proof=&reading["sourceRoleEvidence"]["actualOriginalRoleWitness"];
  let mut clauses=Vec::new();if proof["actualOriginalSubjectObjectRoles"].is_array(){clauses.push(proof);}
  clauses.extend(proof["actualOriginalIndependentConjunctiveRoleWitnesses"].as_array().into_iter().flatten());

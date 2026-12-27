@@ -926,6 +926,22 @@ pub(super) fn document_grounded_statement(s:&Interaction,text:&str,cancel:&Atomi
     if !ok{return Ok(None);}
     Ok(Some(json!({"meaning":{"act":"assert","atoms":atoms},"sourceRoleEvidence":{"basis":"pure-shared-dialogue-composition-and-exact-original-argument-and-predicate-coverage","originalText":original,"observedPredicateSurface":middle,"attributedSubject":left,"attributedObject":right},"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
 }
+/// Reuse the native multilingual source interpretation, not a translated
+/// paraphrase or an English parse of foreign original evidence. The source
+/// language is identified independently; an unqualified parse never becomes
+/// an attributed source proposition. An identified foreign source may remain
+/// unresolved and must not silently be interpreted as English instead.
+pub(super) fn document_foreign_reading(s:&Interaction,text:&str,language:&str,identity:&Value,root:&str,want_query:bool,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let grant=json!({"memoryBytes":memory});
+ let Some(row)=foreign_roles::read(s,text,language,&grant,cancel)?else{return Ok(None);};
+ let meaning=&row["meaning"];let evidence=&row["sourceEvidence"];
+ if meaning["act"]!=if want_query{"query"}else{"assert"}{return Ok(None);}
+ if evidence["completeSourceCoverage"]!=true||row["actualIndependentTypedForeignReadings"].is_array()||meaning["sourceTypedAnswerConstraints"].is_array()||meaning["multilingualDiscourseReferences"].as_array().is_some_and(|v|!v.is_empty())||evidence["sourceAdditiveFocusAmbiguous"]==true{return Ok(None);}
+ let Some(atoms)=meaning["atoms"].as_array()else{return Ok(None);};
+ if atoms.is_empty(){return Ok(None);}
+ for a in atoms{let atom:Atom=decode(a,"native original multilingual document proposition")?;atom.validate(!want_query)?;}
+ Ok(Some(json!({"meaning":{"act":meaning["act"],"atoms":atoms},"sourceRoleEvidence":{"basis":"native-source-multilingual-complete-original-role-coverage/1","actualOriginalMultilingualSourceEvidence":evidence,"actualOriginalSourceLanguageWitness":identity,"actualOriginalRoleParticipants":meaning["sourceRoleParticipants"]},"actualSource":root,"actualOriginalSourceLanguage":language,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
+}
 /// Admit an attributed temporal/causal description through the same
 /// native event grammar, with an isolated original document source identity.
 /// This never promotes the described occurrences to user-world knowledge.
