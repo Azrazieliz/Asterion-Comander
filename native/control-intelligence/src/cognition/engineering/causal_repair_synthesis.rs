@@ -5,6 +5,7 @@
 //! code. New lexical expressions are synthesized from actual source values
 //! and typed algebra, then replayed as complete candidate programs.
 use super::*;
+#[path="causal_joint_repair.rs"] mod causal_joint_repair;
 use super::super::{program,transfer_learning::Budget};
 use std::collections::{BTreeMap,BTreeSet};
 #[derive(Clone)]struct Sample{input:Value,before:Value,want:Value,id:Value,contradiction:bool}
@@ -221,3 +222,6 @@ pub(super) fn derive(p:&Value,report:&Value,grant:&Value,memory:u64,cancel:&Atom
  }
  Ok(result)
 }
+
+/// New joint hypothesis construction retains multiple coordinated source IR edits.
+pub(super) fn derive_joint(p:&Value,report:&Value,grant:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Vec<Value>>,String>{causal_joint_repair::derive(p,report,grant,memory,cancel)}

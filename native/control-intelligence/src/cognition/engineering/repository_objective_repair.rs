@@ -6,6 +6,7 @@ use super::{analysis,digest,repository,repository_probes,required,resident_bytes
 use crate::cognition::continuation;
 use serde_json::{json,Value};use std::sync::atomic::{AtomicBool,Ordering};
 #[path="causal_repair_synthesis.rs"] mod causal_repair_synthesis;
+#[path="repository_joint_semantic_repair.rs"] mod repository_joint_semantic_repair;
 fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?,"probeObjective":required(q,"probeObjective")?});if q["repairFromOriginalAuthoredEvidence"]==true{identity["repairFromOriginalAuthoredEvidence"]=json!(true);}if let Some(mode)=q.get("comparePlausibleRepairs"){identity["comparePlausibleRepairs"]=mode.clone();}digest("control.repository.objective-repair.input",&identity)}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.objective-source-repair/1","state":"suspended","complete":false,"objectiveComplete":false,"checkpoint":{"state":state,"digest":digest("control.repository.objective-repair.cursor",state)?},"blocker":blocker,
  "progress":{"stage":state["phase"],"editCandidate":state["at"],"assessmentCase":state["case"],"assessmentEntry":state["entry"]},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
@@ -283,7 +284,12 @@ fn seed_frontier(program:&Value,binding:&Value,report:&Value,snapshot:&Value,lin
  // Evidence-derived structural construction precedes local mutation when
  // actual requirements/observations provide a new computation. All such
  // candidates still require exact original source reification and replay.
- let mut structural=causal_repair_synthesis::derive(program,report,grant,memory,c)?;if let Some(v)=rust_objective_guard(program,binding,report){structural.push(v);}structural.extend(super::transfer_behavior_regions::derive(program,binding,report,memory,c)?);structural.extend(super::transfer_value_regions::derive(program,binding,report,memory,c)?);
+ let mut structural=causal_repair_synthesis::derive(program,report,grant,memory,c)?;
+ // A single-site causal search may have no complete explanation. Derive
+ // actual coupled source constraints before the generic edit breadth search;
+ // preserve each non-overlapping lexical revision in one frozen hypothesis.
+ if structural.is_empty(){for mutations in causal_repair_synthesis::derive_joint(program,report,grant,memory,c)?{let chain=json!(mutations);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id,"jointSourceDerivedRepairMechanism":true}));}}}
+ if let Some(v)=rust_objective_guard(program,binding,report){structural.push(v);}structural.extend(super::transfer_behavior_regions::derive(program,binding,report,memory,c)?);structural.extend(super::transfer_value_regions::derive(program,binding,report,memory,c)?);
  for mutation in structural{let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}}
  // Exact source-spelling opportunities remain a separately re-lowered
  // candidate family before unconstrained local semantic variations.
@@ -559,6 +565,14 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=&state["report"]["sourceEntries"][target]["entry"];
   let original=match link(&q["snapshot"],entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return finish(&state,"objective-repair-not-supported",json!({"reason":"original target cannot be re-linked","detail":error}))};
   if original["programDigest"]!=state["report"]["sourceEntries"][target]["identity"]["programDigest"]{return Err("E_REVISION: original probed program identity changed".into());}
+  // Multiple contradicted public roots may need distinct coordinated source
+  // revisions rather than a single entry's mutation frontier. Freeze exact
+  // root-derived source transactions and use the same whole-repository
+  // renewable assessment phases before any isolated proposal is returned.
+  if state["jointOriginalRootsTried"]!=true&&!(competition.0&&q.get("comparePlausibleRepairs").is_some())&&state["contradictedEntries"].as_array().is_some_and(|r|r.len()>1){
+   let plans=match repository_joint_semantic_repair::derive(&q["snapshot"],&state["report"],&state["contradictedEntries"],&grant,available,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(e)if e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>vec![]};state["jointOriginalRootsTried"]=json!(true);
+   if !plans.is_empty(){state["frontier"]=json!(plans);state["seen"]=json!([]);state["depth"]=json!(1);state["at"]=json!(0);state["original"]=original;state["lazyJointRootStage"]=json!(true);state["phase"]=json!("candidate");return suspended(&state,Value::Null);}
+  }
   // Compare actual source hypotheses before constructing a potentially
   // expensive global IR frontier. Only the compact source descriptors are
   // retained. If the language or edit family is insufficient we fall back
@@ -590,6 +604,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   }}
   let at=state["at"].as_u64().unwrap_or(0)as usize;
   let Some(candidate)=state["frontier"].as_array().and_then(|r|r.get(at)).cloned()else{
+   if state["lazyJointRootStage"]==true{state["lazyJointRootStage"]=json!(false);state["phase"]=json!("link");state["at"]=json!(0);state["frontier"]=Value::Null;return suspended(&state,Value::Null);}
    if state["lazySourceStage"]==true{
     let t=state["target"].as_u64().unwrap_or(0)as usize;let o=&state["original"];
     let (frontier,seen)=match seed_frontier(&o["program"],&o["originalEntryBinding"],&state["report"]["sourceEntries"][t],&q["snapshot"],o,&grant,available,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(e)if e.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e})),Err(e)=>return Err(e)};
@@ -597,6 +612,12 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }
    state["phase"]=json!("expand-frontier");state["expandAt"]=json!(0);state["nextFrontier"]=json!([]);return suspended(&state,Value::Null);
   };
+  if state["lazyJointRootStage"]==true{
+   let (revised,proposal)=repository_joint_semantic_repair::materialize_plan(&q["snapshot"],&candidate)?;let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=&state["report"]["sourceEntries"][target]["entry"];
+   let linked=match link(&revised,entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"joint-source-root-relink",json!({"error":error}));next_variant(&mut state);return suspended(&state,Value::Null);}};
+   analysis::pure_closed(&linked["program"])?;let id=candidate["jointSourceEditDigest"].clone();if state["seen"].as_array().is_some_and(|s|s.contains(&id)){next_variant(&mut state);return suspended(&state,Value::Null);}state["seen"].as_array_mut().ok_or("E_CHECKPOINT: joint source plan identities")?.push(id);
+   state["comparisonProgram"]=linked["program"].clone();state["proposal"]=proposal;state["revised"]=revised;state["candidateProgram"]=Value::Null;state["selectedEdit"]=candidate["jointOriginalSourceEdits"][0].clone();state["selectedEdits"]=candidate["jointOriginalSourceEdits"].clone();state["phase"]=json!("fit");state["case"]=json!(0);state["entry"]=json!(0);state["vm"]=Value::Null;state["assessment"]=json!([]);return suspended(&state,Value::Null);
+  }
   if state["lazySourceStage"]==true{
    let (revised,proposal,linked)=match super::typescript_repository::portable_source_materialize(&q["snapshot"],&state["original"],&candidate,available,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e})),Err(e)if e.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(e)=>{reject(&mut state,"lazy-original-source-relink",json!({"error":e}));next_variant(&mut state);return suspended(&state,Value::Null);}};
    analysis::pure_closed(&linked["program"])?;let id=linked["programDigest"].clone();if state["seen"].as_array().is_some_and(|s|s.contains(&id)){next_variant(&mut state);return suspended(&state,Value::Null);}state["seen"].as_array_mut().ok_or("E_CHECKPOINT: source hypothesis identities")?.push(id);
