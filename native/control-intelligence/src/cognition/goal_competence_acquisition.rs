@@ -784,7 +784,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         let source_corpus=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory)?;
         let base_corpus_digest=sha(&json!(source_corpus).to_string());
         let donor_study=Value::Null;
-        let has_relational_donors=effective_mapping["outputType"]=="boolean"&&q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().is_some_and(|a|!a.is_empty());
+        let has_relational_donors=relational_donors::supports_mapping(&effective_mapping)&&q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().is_some_and(|a|!a.is_empty());
         let corpus_digest=sha(&json!(source_corpus).to_string());
         json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},"actualSourceInventoryVersion":if adaptive_inventory{2}else{1},
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,

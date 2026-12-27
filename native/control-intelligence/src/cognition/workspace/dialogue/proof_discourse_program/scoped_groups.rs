@@ -5,16 +5,20 @@
 use super::*;
 
 pub(super) struct ScopePlan{pub groups:Vec<AnswerGroup>,pub outcome:Value}
-struct ProofIndex<'a>{s:&'a Interaction,slots:BTreeMap<&'a str,usize>,explanation:bool}
+struct ProofIndex<'a>{s:&'a Interaction,slots:std::cell::RefCell<BTreeMap<(String,String),usize>>,explanation:bool,time:Option<i64>}
 impl<'a> ProofIndex<'a>{
- fn new(s:&'a Interaction,explanation:bool)->Self{Self{s,slots:s.knowledge.beliefs.iter().enumerate().filter_map(|(i,b)|b.as_ref().map(|b|(b.id.as_str(),i))).collect(),explanation}}
- fn exact(&self,w:&Value,atom:&Atom)->Option<usize>{let id=w["belief"].as_str()?;let slot=*self.slots.get(id)?;let b=self.s.knowledge.beliefs[slot].as_ref()?;if b.atom!=*atom||b.epistemic.conditional()||!b.valid.contains(self.s.time)||w["atom"]!=json!(atom)||w["sources"]!=json!(b.sources){return None;}Some(slot)}
+ fn new(s:&'a Interaction,explanation:bool,time:Option<i64>)->Self{Self{s,slots:std::cell::RefCell::new(BTreeMap::new()),explanation,time}}
+ fn slot(&self,atom:&Atom,id:&str)->Option<usize>{
+  let key=(atom.key(),id.to_owned());if let Some(i)=self.slots.borrow().get(&key).copied(){return Some(i);}
+  let mut at=0usize;while let Some(i)=self.s.knowledge.next_query_candidate(atom,at){let Some(next)=i.checked_add(1)else{break;};at=next;if self.s.knowledge.beliefs.get(i).and_then(Option::as_ref).is_some_and(|b|b.id==id&&b.atom==*atom){self.slots.borrow_mut().insert(key,i);return Some(i);}}None
+ }
+ fn exact(&self,w:&Value,atom:&Atom)->Option<usize>{let id=w["belief"].as_str()?;let slot=self.slot(atom,id)?;let b=self.s.knowledge.beliefs[slot].as_ref()?;if b.atom!=*atom||b.epistemic.conditional()||!b.valid.contains(self.time)||w["atom"]!=json!(atom)||w["sources"]!=json!(b.sources){return None;}Some(slot)}
  fn claim(&self,root:&str,atom:&Atom,witnesses:&[Value])->Option<RootClaim>{
   let mut slots=witnesses.iter().filter_map(|w|self.exact(w,atom)).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();if slots.is_empty(){return None;}
   slots.sort_by_key(|i|{let b=self.s.knowledge.beliefs[*i].as_ref().unwrap();(if self.explanation{b.rule.is_none()}else{b.rule.is_some()},b.rules_used.len(),b.bases.len(),b.sources.len(),*i)});
   Some(RootClaim{atom:atom.clone(),expression:root.into(),selected:slots[0],alternative_proof_ids:slots.into_iter().map(|i|self.s.knowledge.beliefs[i].as_ref().unwrap().id.clone()).collect()})
  }
- fn live_opposite(&self,atom:&Atom)->bool{self.s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),self.s.time).any(|b|b.atom==atom.opposite()&&!b.epistemic.conditional())}
+ fn live_opposite(&self,atom:&Atom)->bool{self.s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),self.time).any(|b|b.atom==atom.opposite()&&!b.epistemic.conditional())}
 }
 fn group(root:&str,bindings:Bindings,claims:Vec<RootClaim>,scope:Value,unresolved:Vec<Atom>)->Result<AnswerGroup,String>{
  let identity=digest("control.original-query-communicative-scope",&json!([root,bindings,scope,unresolved,claims.iter().map(|c|&c.atom).collect::<Vec<_>>()]))?;
@@ -51,7 +55,7 @@ fn independent_groups(index:&ProofIndex<'_>,root:&str,queries:&[Atom],summary:&[
     let key=json!(bindings).to_string();let scope=by_binding.entry(key).or_insert_with(||BindingScope{bindings,..Default::default()});let side_rows=if side=="positive"{&mut scope.positive}else{&mut scope.negative};if !side_rows.contains(witness){side_rows.push(witness.clone());}
    }
   }
-  for witness in row["conditional"].as_array().into_iter().flatten(){let atom=decode::<Atom>(&witness["atom"],"actual conditional original query proposition")?;let Some(slot)=witness["belief"].as_str().and_then(|id|index.slots.get(id)).copied()else{return Ok(None);};let Some(belief)=index.s.knowledge.beliefs[slot].as_ref()else{return Ok(None);};if belief.atom!=atom||!belief.epistemic.conditional()||!belief.valid.contains(index.s.time)||witness["sources"]!=json!(belief.sources){return Ok(None);}
+  for witness in row["conditional"].as_array().into_iter().flatten(){let atom=decode::<Atom>(&witness["atom"],"actual conditional original query proposition")?;let Some(slot)=witness["belief"].as_str().and_then(|id|index.slot(&atom,id))else{return Ok(None);};let Some(belief)=index.s.knowledge.beliefs[slot].as_ref()else{return Ok(None);};if belief.atom!=atom||!belief.epistemic.conditional()||!belief.valid.contains(index.time)||witness["sources"]!=json!(belief.sources){return Ok(None);}
    let pattern=if witness["supportsRequestedPolarity"]==true{q.clone()}else{q.opposite()};let mut bindings=Bindings::new();if !semantic::unify_atom(&pattern,&atom,&mut bindings)?||semantic::substitute_atom(&pattern,&bindings)?!=atom{return Ok(None);}let key=json!(bindings).to_string();let scope=by_binding.entry(key).or_insert_with(||BindingScope{bindings,..Default::default()});if !scope.conditional.contains(witness){scope.conditional.push(witness.clone());}
   }
   if by_binding.is_empty(){let state="unknown";groups.push(group(root,Bindings::new(),vec![],json!({"kind":if alternatives{"original-alternative"}else{"independent-query-scope"},"status":state,"originalQueryIndex":ordinal,"actualOriginalQueryAtom":q,"actualOriginalMeaningGraphQuery":root,"jointBindingNotEstablished":true,"conditionalEvidenceNotPromoted":true,"absenceIsFalse":false}),vec![q.clone()])?);continue;}
@@ -85,18 +89,25 @@ pub(super) fn plan(s:&Interaction,root:&str,queries:&[Atom],force:&SpeechForce,e
  plan_for(s,root,queries,force,explanation,&s.answers,s.meaning["act"].as_str().unwrap_or(""),false,c)
 }
 pub(super) fn plan_for(s:&Interaction,root:&str,queries:&[Atom],force:&SpeechForce,explanation:bool,answer:&Value,act:&str,allow_unknown:bool,c:&AtomicBool)->Result<Option<ScopePlan>,String>{
+ plan_for_at(s,root,queries,force,explanation,answer,act,allow_unknown,s.time,c)
+}
+pub(super) fn plan_for_at(s:&Interaction,root:&str,queries:&[Atom],force:&SpeechForce,explanation:bool,answer:&Value,act:&str,allow_unknown:bool,time:Option<i64>,c:&AtomicBool)->Result<Option<ScopePlan>,String>{
  if !s.knowledge.query_complete(queries)||answer["closureComplete"]!=true||answer["absenceIsFalse"]!=false{return Ok(None);}
  let state=answer["status"].as_str().unwrap_or("");if !matches!(state,"supported"|"refuted"|"inconsistent"|"unknown"){return Ok(None);}
  let is_count=act=="count-query";let is_alternatives=act=="alternative-query";if is_count!=(*force==SpeechForce::Count)||is_alternatives!=(*force==SpeechForce::Alternative){return Ok(None);}
- let index=ProofIndex::new(s,explanation);let mut groups=vec![];let solutions=answer["solutions"].as_array().map(Vec::as_slice).unwrap_or(&[]);let conditional=answer["conditionalSolutions"].as_array().is_some_and(|v|!v.is_empty());
- if conditional{return Ok(None);}let aggregate=answer["aggregate"]["count"].as_u64();
+ let index=ProofIndex::new(s,explanation,time);let mut groups=vec![];let solutions=answer["solutions"].as_array().map(Vec::as_slice).unwrap_or(&[]);let conditional=answer["conditionalSolutions"].as_array().is_some_and(|v|!v.is_empty());
+ if conditional&&!allow_unknown{return Ok(None);}let aggregate=answer["aggregate"]["count"].as_u64();
  let count_plan=is_count&&state=="supported"&&aggregate.is_some();let Some((joint,joint_count))=full_bindings(&index,root,queries,solutions,!count_plan||explanation,c)?else{return Ok(None);};
  if count_plan{if aggregate!=Some(joint_count as u64)||answer["aggregate"]["verifiedMatchesOnly"]!=true||joint_count==0{return Ok(None);}}
  groups.extend(joint);
  if is_alternatives{
   if answer["queryOperator"]!="or"||!solutions.is_empty(){return Ok(None);}let Some(rows)=answer["alternatives"].as_array()else{return Ok(None);};let Some(scope)=independent_groups(&index,root,queries,rows,true,c)?else{return Ok(None);};groups.extend(scope);
  }else if state=="inconsistent"{
-  let Some(rows)=answer["conflicts"].as_array()else{return Ok(None);};let Some(conflicts)=conflict_groups(&index,root,queries,rows,c)?else{return Ok(None);};if conflicts.is_empty(){return Ok(None);}groups.extend(conflicts);
+  if allow_unknown&&queries.iter().all(|q|q.validate(true).is_ok()){
+   // A selected original ground proposition cohort preserves every
+   // independent known, contrary, conflicting and unresolved constituent.
+   let Some(rows)=answer["conjuncts"].as_array()else{return Ok(None);};let Some(scopes)=independent_groups(&index,root,queries,rows,false,c)?else{return Ok(None);};groups.extend(scopes);
+  }else{let Some(rows)=answer["conflicts"].as_array()else{return Ok(None);};let Some(conflicts)=conflict_groups(&index,root,queries,rows,c)?else{return Ok(None);};if conflicts.is_empty(){return Ok(None);}groups.extend(conflicts);}
  }else if state=="unknown"||state=="refuted"{
   if joint_count!=0{return Ok(None);}let Some(rows)=answer["conjuncts"].as_array()else{return Ok(None);};let Some(scope)=independent_groups(&index,root,queries,rows,false,c)?else{return Ok(None);};groups.extend(scope);
  }

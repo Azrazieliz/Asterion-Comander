@@ -11,7 +11,9 @@ type R<T>=Result<T,String>;
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
 fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
-fn atom(v:&Value)->Option<semantic::Atom>{let a=serde_json::from_value::<semantic::Atom>(v.clone()).ok()?;if a.validate(true).is_err()||json!(a)!=*v{return None;}Some(a)}
+fn query_atom(v:&Value,grounded:bool)->Option<semantic::Atom>{let a=serde_json::from_value::<semantic::Atom>(v.clone()).ok()?;if a.validate(grounded).is_err()||json!(a)!=*v{return None;}Some(a)}
+fn atom(v:&Value)->Option<semantic::Atom>{query_atom(v,true)}
+fn known_query(facts:&[semantic::Atom],query:&semantic::Atom)->bool{facts.iter().any(|f|semantic::unify_atom(query,f,&mut semantic::Bindings::new()).unwrap_or(false)||semantic::unify_atom(&query.opposite(),f,&mut semantic::Bindings::new()).unwrap_or(false))}
 fn facts(v:&Value)->Option<Vec<semantic::Atom>>{v.as_array()?.iter().map(atom).collect()}
 fn paths(v:&Value,at:&str,out:&mut BTreeSet<String>){if !at.is_empty(){out.insert(at.to_owned());}if let Some(o)=v.as_object(){for(k,v)in o{paths(v,&format!("{at}/{}",k.replace('~',"~0").replace('/',"~1")),out);}}}
 fn proof(w:&Value)->Option<(semantic::Rule,BTreeSet<String>,BTreeSet<String>,Vec<Value>)>{
@@ -56,25 +58,38 @@ fn proof(w:&Value)->Option<(semantic::Rule,BTreeSet<String>,BTreeSet<String>,Vec
  if seen!=original{return None;}Some((rule,roots,content,support))
 }
 pub(super) fn scope_pins(q:&Value)->BTreeSet<String>{q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|proof(w).is_some()).filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect()}
-fn wrapper(rule:&semantic::Rule,fp:&str,qp:&str,namespace:&str)->R<Value>{
- let p=semantic::rule_program::compile_rule(rule)?;let(functions,call)=engineering::link_pure_mechanism(&p,namespace)?;
+fn wrapper(rule:&semantic::Rule,fp:&str,qp:&str,namespace:&str,enumerate:bool)->R<Value>{
+ let p=if enumerate{semantic::rule_program::compile_query_results(rule)?}else{semantic::rule_program::compile_rule(rule)?};let(functions,call)=engineering::link_pure_mechanism(&p,namespace)?;
  let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,
   "body":{"op":"call","name":call,"args":[{"op":"record","fields":{"facts":{"op":"input","path":fp},"query":{"op":"input","path":qp}}}]}});
  engineering::validate_owned_execution(&program)?;Ok(program)
 }
-fn input_pairs(fit:&[Value])->Vec<(String,String,Vec<(Vec<semantic::Atom>,semantic::Atom)>)>{
+fn input_pairs(fit:&[Value],enumerate:bool)->Vec<(String,String,Vec<(Vec<semantic::Atom>,semantic::Atom)>)>{
  let Some(first)=fit.first()else{return vec![]};let mut all=BTreeSet::new();paths(&first["input"],"", &mut all);
  let mut containers=Vec::new();let mut goals=Vec::new();
  for path in all{if let Some(rows)=fit.iter().map(|r|facts(r["input"].pointer(&path)?)).collect::<Option<Vec<_>>>(){if rows.iter().any(|a|!a.is_empty()){containers.push((path.clone(),rows));}}
- if let Some(rows)=fit.iter().map(|r|atom(r["input"].pointer(&path)?)).collect::<Option<Vec<_>>>(){goals.push((path,rows));}}
+ if let Some(rows)=fit.iter().map(|r|query_atom(r["input"].pointer(&path)?,!enumerate)).collect::<Option<Vec<_>>>(){goals.push((path,rows));}}
  let mut out=vec![];for(fp,relations)in &containers{for(qp,queries)in &goals{if fp==qp||fp.starts_with(&(qp.clone()+"/"))||qp.starts_with(&(fp.clone()+"/")){continue;}
-  let rows=relations.iter().cloned().zip(queries.iter().cloned()).collect::<Vec<_>>();if rows.iter().any(|(facts,q)|facts.iter().any(|f|f==q||f==&q.opposite())){continue;}
+  let rows=relations.iter().cloned().zip(queries.iter().cloned()).collect::<Vec<_>>();if rows.iter().any(|(facts,q)|known_query(facts,q)){continue;}
   out.push((fp.clone(),qp.clone(),rows));}}
  out
 }
+pub(super) fn supports_mapping(mapping:&Value)->bool{
+ if mapping["outputType"]=="boolean"{return true;}
+ let item=&mapping["outputShape"]["item"];let fields=&item["fields"];
+ mapping["outputType"]=="array"&&mapping["outputShape"]["kind"]=="array"&&item["kind"]=="record"&&fields["predicate"]["kind"]=="string"&&fields["negative"]["kind"]=="boolean"&&fields["arguments"]["kind"]=="array"
+}
 pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_rows:&[Value],prior:&Value,cancel:&AtomicBool)->R<(Vec<Value>,Value)>{
- if mapping["outputType"]!="boolean"{return Ok((vec![],Value::Null));}
- let pairs=input_pairs(fit);if pairs.is_empty(){return Ok((vec![],Value::Null));}
+ if !supports_mapping(mapping){return Ok((vec![],Value::Null));}
+ let enumerate=mapping["outputType"]=="array";let mut pairs=input_pairs(fit,enumerate);
+ // Selection never sees held outcomes. Reject an original relation/query
+ // input interface if a protected held input already contains the queried
+ // conclusion (or explicit opposite), which cannot independently assess
+ // discovery of that relation. The rest of the goal workflow remains open.
+ let input_pair_count=pairs.len();
+ if enumerate{pairs.retain(|(fp,qp,_)|!held.iter().any(|r|{let a=r["input"].pointer(fp).and_then(facts);let b=r["input"].pointer(qp).and_then(|v|query_atom(v,false));a.zip(b).is_some_and(|(facts,query)|known_query(&facts,&query))}));}
+ let contaminated_pairs=input_pair_count.saturating_sub(pairs.len());
+ if pairs.is_empty(){return Ok((vec![],if contaminated_pairs==0{Value::Null}else{json!({"actualConstructionRoleSearchComplete":true,"actualOriginalQueryInputContaminationCount":contaminated_pairs,"actualHeldSourceLabelsConsulted":false,"externalEffectsAuthorized":false})}));}
  let eval_roots=strings(&q["evaluationSourceIds"]);let eval_content=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|s|eval_roots.contains(s))).flat_map(super::witness_pins).collect::<BTreeSet<_>>();
  // Only normalized held input identities are inspected for leakage;
  // their outcomes are never passed to construction or role mapping.
@@ -117,12 +132,12 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
    }
    let mut pair_memory_pending=false;
    for(_, (candidate,role_proof))in candidates{
-    let identity=hash(&json!([cert,fp,qp,candidate.premises,candidate.conclusion]));
-    let Ok(program)=wrapper(&candidate,fp,qp,&identity)else{continue;};
+    let identity=if enumerate{hash(&json!([cert,fp,qp,candidate.premises,candidate.conclusion,"query-conclusion-enumeration"]))}else{hash(&json!([cert,fp,qp,candidate.premises,candidate.conclusion]))};
+    let Ok(program)=wrapper(&candidate,fp,qp,&identity,enumerate)else{continue;};
     let actual_digest=hash(&program);if out.contains_key(&actual_digest){continue;}
     let row=json!({"sourceRoot":format!("qualified-relational-operator:{identity}"),"sourceLineage":roots,"sourceContentLineage":content,"retainedSourceEvidence":support,
      "program":program,"inputTypes":{(fp.clone()):"array",(qp.clone()):"object"},"originalComputationDomainIdentity":hash(&json!([rule.premises,rule.conclusion])),
-     "actualFrozenWholeGraphDonor":{"currentOutputType":"boolean","actualOriginalRelationalWitnessDigest":cert,"actualOriginalPortableRuleProgramDigest":w["originalEvidenceReceipt"]["actualIndependentlyQualifiedOwnedProgramDigest"],"actualOriginalSourceMechanismKind":w["kind"],"priorOwnedProgramAlreadyQualified":w["kind"]=="native-inductive-rule-outcome","actualOriginalSourceAttributedConceptArtifact":if w["kind"]=="native-attributed-explanation-mechanism"{w["artifactIdentity"].clone()}else{Value::Null},"actualCurrentFactsPort":fp,"actualCurrentQueryPort":qp,"actualCurrentInputOnlyRoleCorrespondence":role_proof,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false},
+     "actualFrozenWholeGraphDonor":{"currentOutputType":mapping["outputType"],"actualRelationalComputationMode":if enumerate{"current-query-grounded-conditional-conclusion-enumeration"}else{"grounded-conditional-relation-proof"},"actualOriginalRelationalWitnessDigest":cert,"actualOriginalPortableRuleProgramDigest":w["originalEvidenceReceipt"]["actualIndependentlyQualifiedOwnedProgramDigest"],"actualOriginalSourceMechanismKind":w["kind"],"priorOwnedProgramAlreadyQualified":w["kind"]=="native-inductive-rule-outcome","actualOriginalSourceAttributedConceptArtifact":if w["kind"]=="native-attributed-explanation-mechanism"{w["artifactIdentity"].clone()}else{Value::Null},"actualCurrentFactsPort":fp,"actualCurrentQueryPort":qp,"actualCurrentInputOnlyRoleCorrespondence":role_proof,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false},
      "actualAcquisitionSourceKind":"source-qualified-relational-native-computation"});
     // Admit the actual serialized donor corpus under the existing memory
     // grant. No hard intrinsic bound on relation/pattern alternatives.
@@ -133,7 +148,7 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
    for(key,cursor)in just_completed{if pair_memory_pending{cursors.insert(key,cursor);}else{cursors.remove(&key);complete_keys.insert(key);}}
   }
  }
- let rows=out.into_values().collect::<Vec<_>>();let study=json!({"schema":"asterion.control.current-relational-program-donor-study/1","actualHostRevalidatedWitnessDigests":seen_witnesses,"actualDonorCandidateDigests":rows.iter().map(hash).collect::<Vec<_>>(),"actualUnresolvedResourceFrontier":pending,"actualCompletedInputRoleSearchKeys":complete_keys,"actualInputRoleSearchCheckpoints":cursors,"actualConstructionRoleSearchComplete":pending.is_empty()&&!memory_pending,"actualFitInputsOnlyUsedToConstructRoleMappings":true,"actualHeldSourceLabelsConsulted":false,"historicalOutcomeValuesReused":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
+ let rows=out.into_values().collect::<Vec<_>>();let study=json!({"schema":"asterion.control.current-relational-program-donor-study/1","actualHostRevalidatedWitnessDigests":seen_witnesses,"actualDonorCandidateDigests":rows.iter().map(hash).collect::<Vec<_>>(),"actualUnresolvedResourceFrontier":pending,"actualCompletedInputRoleSearchKeys":complete_keys,"actualInputRoleSearchCheckpoints":cursors,"actualConstructionRoleSearchComplete":pending.is_empty()&&!memory_pending,"actualFitInputsOnlyUsedToConstructRoleMappings":true,"actualOriginalQueryInputContaminationCount":contaminated_pairs,"actualHeldSourceLabelsConsulted":false,"historicalOutcomeValuesReused":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
  Ok((rows,study))
 }
 
@@ -147,7 +162,7 @@ pub(super) fn qualification(study:&Value,corpus:&Value,candidate:&Value,assessme
  for row in corpus.as_array().into_iter().flatten().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation"){
   let program=&row["program"];let id=format!("whole-graph-{}",&hash(program)[..20]);
   let selected=derivation.contains(&id)||candidate["program"]["body"]==program["body"]&&program["functions"].as_object().is_some_and(|m|m.iter().all(|(k,f)|candidate["program"]["functions"].get(k)==Some(f)));
-  receipts.push(json!({"actualOriginalRelationalWitnessDigest":row["actualFrozenWholeGraphDonor"]["actualOriginalRelationalWitnessDigest"],"actualOriginalSourceMechanismKind":row["actualFrozenWholeGraphDonor"]["actualOriginalSourceMechanismKind"],"actualDonorProgramDigest":hash(program),"actualWholeDonorProductionId":id,"actuallySelectedExecutableCompetence":selected,"actualIndependentQualificationEstablished":selected&&passed,"actualFreshIndependentAssessmentDigest":if selected&&passed{assessment["resultDigest"].clone()}else{Value::Null}}));
+  receipts.push(json!({"actualOriginalRelationalWitnessDigest":row["actualFrozenWholeGraphDonor"]["actualOriginalRelationalWitnessDigest"],"actualOriginalSourceMechanismKind":row["actualFrozenWholeGraphDonor"]["actualOriginalSourceMechanismKind"],"actualRelationalComputationMode":row["actualFrozenWholeGraphDonor"]["actualRelationalComputationMode"],"actualDonorProgramDigest":hash(program),"actualWholeDonorProductionId":id,"actuallySelectedExecutableCompetence":selected,"actualIndependentQualificationEstablished":selected&&passed,"actualFreshIndependentAssessmentDigest":if selected&&passed{assessment["resultDigest"].clone()}else{Value::Null}}));
  }
  report["actualCurrentSelectedRelationalDonorQualifications"]=json!(receipts);report
 }

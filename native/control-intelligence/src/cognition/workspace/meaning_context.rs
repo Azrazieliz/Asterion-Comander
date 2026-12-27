@@ -35,6 +35,7 @@ fn qualification(act:&str,mode:&ScopeMode)->Qualification{
 }
 fn force(act:&str,meaning:&Value)->SpeechForce{match act{
  "source-proposition-discourse-query" if meaning["actualOriginalContextOperation"]["operation"]=="compare"=>SpeechForce::Compare,
+ "source-proposition-discourse-query" if matches!(meaning["actualOriginalContextOperation"]["operation"].as_str(),Some("explain"|"consequence"))=>SpeechForce::Explain,
  "assert"|"rule"=>SpeechForce::Assert,"query"|"source-typed-role-query"|"source-meaning-invariant-query"|"source-composed-scope-query"|"source-proposition-discourse-query"|"source-event-relation-query"=>if meaning["explain"]==true{SpeechForce::Explain}else{SpeechForce::Question},
  "count-query"=>SpeechForce::Count,"alternative-query"=>SpeechForce::Alternative,"goal"=>SpeechForce::Goal,"goal-deliberation"=>SpeechForce::Plan,"counterfactual-query"|"causal-query"|"source-grounded-document-explanation"=>SpeechForce::Explain,
  "source-modal-conversation"=>if meaning["modalReading"]["originalQuestion"]==true{SpeechForce::Question}else{SpeechForce::Report},
@@ -97,6 +98,10 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  match act{
   "formal-computation" if m["composition"]=="native-exact-formal-discourse/1"=>{if let Some(intent)=super::formal_discourse::validated_intent(s)?{let primary=canonical_formal_intent(s,g,sc,pin,&intent)?;contents.push(primary);}},
   "source-proposition-discourse-query" if m["actualOriginalContextOperation"]["operation"]=="compare"=>{let mut roles=vec![];for row in m["actualIndirectContrastRoleContexts"].as_array().into_iter().flatten(){let Some((a,b))=row["originalMentionSpan"][0].as_u64().zip(row["originalMentionSpan"][1].as_u64())else{continue;};if s.text.get(a as usize..b as usize)!=row["originalMention"].as_str(){continue;}let Some(entity)=row["actualCanonicalSourceEntity"].as_str()else{continue;};roles.push(json!({"role":"comparison-operand","exactParticipantLabel":entity,"originalSpan":[a,b]}));}if roles.len()>=2{contents.push(source_role(g,sc,&m["actualOriginalContextOperation"],pin,"compare-contextual-source-roles",&roles,q.clone())?);}},
+  "source-proposition-discourse-query" if m["actualResumableContextualProofAgenda"]==true=>{
+   let mut original=vec![];for group in m["actualRetainedPropositionGroups"].as_array().into_iter().flatten(){let Some((source,pin,atoms,time))=contextual_source_group(s,g,group)?else{continue;};let binder=digest("control.meaning.original-contextual-proposition-cohort",group)?;let original_scope=scope(s,ScopeMode::SourceAttributed,&source,&binder,&s.language,time)?;original.push(atoms_expression(g,&original_scope,&atoms,Qualification::SourceAttributed,&pin)?);}
+   if !original.is_empty(){contents.push(g.add_conjunction(sc,original,Qualification::SourceAttributed,pin)?);}
+  },
   "source-owner-lexical-definition"=>{if let Some(id)=owner_definition_expression(s,g,&m["ownerLexicalMeaning"])?{contents.push(id);}},
   "rule"=>{if let(Some(premises),Ok(head))=(actual_atoms(&m["premises"]),decode::<Atom>(&m["conclusion"],"native rule conclusion")){let guard=atoms_expression(g,sc,&premises,Qualification::Hypothetical,pin)?;let conclusion=g.add_atom(sc,&head,pin,q.clone())?;contents.push(expr(g,sc,Expression::Conditional{guard,consequence:conclusion,source_operator:Some("native-admitted-rule".into()),necessary_only:false},q.clone(),pin)?);}},
   "scoped-quantified-query"=>for row in m["readings"].as_array().into_iter().flatten(){if let Some(id)=quantified(g,sc,row,pin,q.clone())?{contents.push(id);}},
@@ -314,9 +319,52 @@ fn add_actual_comparison_proof(s:&Interaction,g:&mut MeaningGraph,root:&str,owne
  }
  Ok(())
 }
+/// A selected original contextual cohort remains attribution, even if a
+/// later current proof verifies, contradicts, or withdraws its content.
+fn contextual_source_group(s:&Interaction,g:&mut MeaningGraph,group:&Value)->Result<Option<(String,String,Vec<Atom>,Option<i64>)>,String>{
+ let Some(source)=group["actualOriginalSource"].as_str().filter(|v|registered_utterance(v))else{return Ok(None);};if !dialogue::contextual_proposition_group_available(s,group){return Ok(None);}let Some(rows)=group["actualGroundedPropositions"].as_array()else{return Ok(None);};let mut atoms=vec![];
+ for row in rows{let Ok(atom)=decode::<Atom>(&row["atom"],"actual original contextual proposition")else{return Ok(None);};if atom.validate(true).is_err(){return Ok(None);}if !atoms.contains(&atom){atoms.push(atom);}}
+ if atoms.is_empty(){return Ok(None);}let span=decode::<[u64;2]>(&group["actualOriginalSourceSpan"],"contextual original source span").ok();let time=decode::<Option<i64>>(&group["originalQuestionTime"],"original contextual proposition time")?;let receipt=digest("control.meaning.original-proposition-context",group)?;
+ let pin=g.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:None,sha256_kind:None,scope_digest:Some(receipt.clone()),original_byte_span:span,original_time_interval_us:None,model_revision:None,receipt_digest:Some(receipt)})?;
+ Ok(Some((source.into(),pin,atoms,time)))
+}
+fn actual_consequence_dependency(s:&Interaction,atom:&Atom,witness:&Value,original:&[Atom],time:Option<i64>)->bool{
+ if witness["actualConsequenceAtom"]!=json!(atom)||witness["nativeProofDependencyFromPriorProposition"]!=true||witness["actualConclusionTime"]!=json!(time){return false;}let Some(id)=witness["actualDerivationBelief"].as_str()else{return false;};
+ let Some((_,belief))=s.knowledge.beliefs.iter().enumerate().find_map(|(i,b)|b.as_ref().filter(|b|b.id==id&&b.atom==*atom&&!b.epistemic.conditional()&&b.valid.contains(time)&&json!(b.sources)==witness["actualSourceRoots"]&&b.rule.is_some()).map(|b|(i,b)))else{return false;};
+ let mut pending=belief.parents.clone();let mut seen=BTreeSet::new();while let Some(slot)=pending.pop(){if !seen.insert(slot){continue;}let Some(parent)=s.knowledge.beliefs.get(slot).and_then(Option::as_ref)else{return false;};if parent.epistemic.conditional()||!parent.valid.contains(time){return false;}if original.contains(&parent.atom){return true;}pending.extend(parent.parents.iter().copied());}false
+}
+fn add_contextual_proofs(s:&Interaction,g:&mut MeaningGraph,root:&str,owner:&str,selected:Option<&[usize]>)->Result<(),String>{
+ let Some(groups)=s.meaning["actualRetainedPropositionGroups"].as_array()else{return Ok(());};let Some(rows)=s.answers["actualContextualProofQueryScopes"].as_array()else{return Ok(());};
+ if s.meaning["actualResumableContextualProofAgenda"]!=true{return Ok(());}
+ let mut validated_groups=BTreeMap::<usize,(String,Vec<Atom>,Option<i64>)>::new();
+ for (i,row) in rows.iter().enumerate().filter(|(i,_)|selected.is_none_or(|sel|sel.contains(i))){
+  if row["actualIndependentSourceAndTimeScope"]!=true||row["answer"]["closureComplete"]!=true{return Err("E_INTEGRITY: contextual proof scope not completed".into());}
+  let mode=row["mode"].as_str().unwrap_or("");let time=decode::<Option<i64>>(&row["time"],"actual contextual proof scope time")?;let indices=decode::<Vec<usize>>(&row["originalGroupIndices"],"actual original proposition group indices")?;let Some(atoms)=actual_atoms(&row["atoms"])else{return Err("E_INTEGRITY: contextual proof atom scope".into());};
+  let task=json!({"groupIndices":indices,"time":time,"mode":mode,"atoms":atoms,"derived":row["actualDerivedConsequenceWitnesses"]});let expected=digest("control.contextual-proof-scope",&json!([s.source,i,task]))?;if row["actualScopeIdentity"]!=expected{return Err("E_INTEGRITY: contextual proof scope identity".into());}
+  let mut originals=Vec::new();let mut pins=BTreeSet::from([owner.into()]);let mut original_times=BTreeSet::new();for index in &indices{if !validated_groups.contains_key(index){let Some(group)=groups.get(*index)else{return Err("E_INTEGRITY: contextual proof original group missing".into());};let Some((_,pin,group_atoms,original_time))=contextual_source_group(s,g,group)?else{return Err("E_CONTINUATION: contextual proof original source no longer retained".into());};validated_groups.insert(*index,(pin,group_atoms,original_time));}let (pin,group_atoms,original_time)=&validated_groups[index];pins.insert(pin.clone());original_times.insert(*original_time);for atom in group_atoms{if !originals.contains(atom){originals.push(atom.clone());}}}
+  if originals.is_empty(){return Err("E_SCOPE: empty original contextual source scope".into());}
+  if mode=="derived-consequence"{let Some(witnesses)=row["actualDerivedConsequenceWitnesses"].as_array()else{return Err("E_INTEGRITY: actual consequence witnesses".into());};if atoms.iter().any(|a|!witnesses.iter().any(|w|actual_consequence_dependency(s,a,w,&originals,time))){return Err("E_PROOF: contextual consequence not derived from original proposition".into());}}
+  else if !matches!(mode,"current-question-time"|"retained-original-time"|"retained-and-current")||atoms!=originals||matches!(mode,"current-question-time"|"retained-and-current")&&time!=s.time||matches!(mode,"retained-original-time"|"retained-and-current")&&!original_times.contains(&time){return Err("E_SCOPE: contextual query changed original roles or time".into());}
+  let binder=digest("control.meaning.contextual-proof-scope-binding",&json!([s.source,row["actualScopeIdentity"]]))?;let sc=scope(s,ScopeMode::NativeContext,&s.source,&binder,&s.language,time)?;
+  let content=atoms_expression(g,&sc,&atoms,Qualification::NativeAdmittedMeaning,owner)?;let query=g.add_expression(&sc,Expression::Speech{force:SpeechForce::Question,content,original_act:"source-contextual-proof-query".into()},Qualification::NativeAdmittedMeaning,pins.clone())?;g.link(root,&query,ContextLinkKind::SourceDependency,pins.clone())?;
+  let proof=&row["answer"];for solution in proof_rows(proof){let Ok(bindings)=decode::<Bindings>(&solution["bindings"],"native contextual proof binding")else{continue;};let expected=atoms.iter().map(|a|semantic::substitute_atom(a,&bindings)).collect::<Result<Vec<_>,_>>()?;if expected.iter().any(|a|a.validate(true).is_err()){continue;}let mut claims=vec![];let mut checked=BTreeSet::new();
+   for witness in solution["evidence"].as_array().into_iter().flatten(){let Ok(atom)=decode::<Atom>(&witness["atom"],"actual contextual native proof atom")else{continue;};if !expected.contains(&atom){continue;}let claim=g.add_atom(&sc,&atom,owner,Qualification::ProofBacked)?;if g.attach_live_proof(&claim,witness,&s.knowledge,time)?{checked.insert(atom.key());claims.push(claim);}}
+   if expected.iter().any(|a|!checked.contains(&a.key())){continue;}let content=g.add_conjunction(&sc,claims,Qualification::ProofBacked,owner)?;let answer=g.add_expression(&sc,Expression::Answer{content,original_query:query.clone(),bindings},Qualification::ProofBacked,pins.clone())?;g.link(&query,&answer,ContextLinkKind::DerivedFrom,pins.clone())?;
+  }
+  for conjunct in proof["conjuncts"].as_array().into_iter().flatten(){let Ok(original)=decode::<Atom>(&conjunct["query"],"actual source contextual conjunct scope")else{continue;};if !atoms.contains(&original){continue;}for side in ["positive","negative"]{let requested=if side=="positive"{original.clone()}else{original.opposite()};for witness in conjunct[side].as_array().into_iter().flatten(){if witness["atom"]!=json!(requested){continue;}let claim=g.add_atom(&sc,&requested,owner,Qualification::ProofBacked)?;if g.attach_live_proof(&claim,witness,&s.knowledge,time)?{g.link(&query,&claim,if side=="positive"{ContextLinkKind::SupportingEvidence}else{ContextLinkKind::ContraryEvidence},pins.clone())?;}}}}
+ }
+ Ok(())
+}
+/// Only the requested temporal part is projected while realizing it. The
+/// full native answer scopes remain in the durable agenda and are retained
+/// by the terminal shared observer as resources allow.
+pub(super) fn contextual_response_graph(s:&mut Interaction,indices:&[usize])->Result<Option<(MeaningGraph,Vec<String>)>,String>{
+ let Some((mut graph,roots))=ensure_current(s)?else{return Ok(None);};let [root]=roots.as_slice()else{return Ok(None);};let Some(owner)=graph.sources.iter().find(|(_,p)|p.root==s.source&&p.modality==Modality::OwnerUtterance).map(|(id,_)|id.clone())else{return Ok(None);};
+ add_contextual_proofs(s,&mut graph,root,&owner,Some(indices))?;graph.validate()?;Ok(Some((graph,roots)))
+}
 fn add_actual_proofs(s:&Interaction,g:&mut MeaningGraph,roots:&[String],pin:&str)->Result<(),String>{
  if s.answers["reviewedSourceQuery"].is_object(){return Ok(());}
- if let [root]=roots{if s.answers["actualComparisonCells"].is_array(){add_actual_comparison_proof(s,g,root,pin)?;return Ok(());}if add_factorized_answers(s,g,root,pin)?{return Ok(());}}
+ if let [root]=roots{if s.answers["actualContextualProofQueryScopes"].is_array(){add_contextual_proofs(s,g,root,pin,None)?;return Ok(());}if s.answers["actualComparisonCells"].is_array(){add_actual_comparison_proof(s,g,root,pin)?;return Ok(());}if add_factorized_answers(s,g,root,pin)?{return Ok(());}}
  if s.answers["closureComplete"]!=true{return Ok(());}
  let query=roots.first().filter(|_|roots.len()==1);let Some(query)=query else{return Ok(());};
  if s.answers["sourceOwnerDefinedRelationQuery"].is_object(){add_owner_definition_proof(s,g,query,pin)?;}
@@ -640,7 +688,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,c:&AtomicBool){
   if c.load(Ordering::Acquire){return Ok(None);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
   let (mut current,roots)=match current(s)?{Some(v)=>v,None=>{let pending=&s.discourse["nativeMeaningResourceDeferred"];if pending["originalSource"]==s.source&&pending["serializedGraphGrant"].as_u64().unwrap_or(0)>=graph_budget(s){return Err("E_RESOURCE: original semantic cohort retained for larger graph grant".into());}build_current(s)?}};
   if current.alternatives.is_empty(){return Ok(None);}let owner=current.add_source(owner_pin(s,original_span(s)))?;let mut deferred_modalities=Vec::<String>::new();
-  add_actual_proofs(s,&mut current,&roots,&owner)?;
+  if s.answers["actualContextualProofQueryScopes"].is_array(){let before=current.clone();match add_actual_proofs(s,&mut current,&roots,&owner){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{deferred_modalities.push(e);if current.validate().is_err(){current=before;}},Err(e)=>return Err(e)}}else{add_actual_proofs(s,&mut current,&roots,&owner)?;}
   if s.answers["actualNativeExactAlgebraProof"].is_object(){let before=current.clone();match add_formal_proof(s,&mut current,&roots,&owner){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>current=before.clone(),Err(e)=>return Err(e)}if !serialized_extent(&current).is_ok_and(|n|n<=graph_budget(s)&&n.saturating_mul(8)<=memory){current=before;}}
   if s.answers["actualReviewedArtifactMeaning"].is_object(){let before=current.clone();match super::binary_meaning::retain_source_answer(s,&mut current,&roots){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>current=before.clone(),Err(e)=>return Err(e)}if !serialized_extent(&current).is_ok_and(|n|n<=graph_budget(s)&&n.saturating_mul(8)<=memory){current=before;}}
   // Each source kind is independently bounded. A large optional modality

@@ -6,6 +6,7 @@ use super::{Atom,Rule,variable,variables};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 #[path="rule_raw_match.rs"] mod raw_match;
+#[path="rule_query_results.rs"] mod query_results;
 
 fn c(v:Value)->Value{json!({"op":"const","value":v})}
 fn v(n:&str)->Value{json!({"op":"var","name":n})}
@@ -31,6 +32,10 @@ fn matching(value:Value,p:Value)->Value{json!({"op":"match","value":value,"patte
 /// must admit original atom source and verify groundness before execution.
 /// The query polarity is the rule conclusion polarity, not an outcome label.
 pub(in crate::cognition) fn compile_rule(rule:&Rule)->Result<Value,String>{compile_rule_version(rule,3)}
+/// Return exact current grounded conditional conclusions, not world truth.
+pub(in crate::cognition) fn compile_query_results(rule:&Rule)->Result<Value,String>{query_results::compile(rule,false)}
+/// Return actual current rule-variable assignments with each ground proof.
+pub(in crate::cognition) fn compile_query_proof_bindings(rule:&Rule)->Result<Value,String>{query_results::compile(rule,true)}
 /// Version one used canonical compare equality across premise rows, even
 /// though native semantic unification uses exact JSON-value identity.
 /// Existing source-qualified programs remain reopenable by exact digest;

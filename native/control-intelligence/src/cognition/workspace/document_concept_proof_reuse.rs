@@ -24,6 +24,36 @@ fn execute_current_rule(rule:&Rule,query:&Atom,facts:&[&Fact],evidence:&Value,qu
  if result["state"]!="completed"||!result["result"].is_boolean(){return Ok(Value::Null);}
  Ok(json!({"actualReconstructedQualifiedOwnedProgramDigest":evidence["actualIndependentlyQualifiedOwnedProgramDigest"],"actualCurrentExecutableProgramDigest":digest,"actualCurrentProgramIsExactQualifiedIncumbent":evidence["actualIndependentlyQualifiedOwnedProgramDigest"]==digest,"actualCurrentGroundedInputDigest":hash(&input),"actualCurrentOriginalInputRelationDigest":semantic::original_relational_input_pin(&actual_facts)?,"actualCurrentConditionalPremisesSupported":result["result"],"actualCurrentExecutionReceipt":result["receipt"],"absenceIsNotAnObservedNegative":true,"actualCurrentIndependentOutcomeStillRequired":true}))
 }
+/// Reconstruct all currently grounded conditional proof assignments using
+/// one native owned query enumeration. Every returned binding is checked
+/// against the exact original Rule and current accepted query; source proof
+/// witnesses and independent outcome comparisons remain the caller's job.
+fn enumerate_current_rule(rule:&Rule,query:&Atom,facts:&[&Fact],initial:&Bindings,evidence:&Value,qualified:bool,memory:u64,work:&mut u64,c:&AtomicBool)->Result<Option<Vec<(Bindings,Value)>>,String>{
+ if !qualified||query.validate(true).is_ok()||*work==0||memory==0{return Ok(None);}
+ let Ok(program)=crate::cognition::semantic::rule_program::compile_query_proof_bindings(rule)else{return Ok(None);};
+ let digest=asterion_store::operative::digest("control.inductive.relational.query-enumeration",&program).map_err(|e|e.to_string())?;
+ let actual_facts=facts.iter().filter(|f|f.atom.validate(true).is_ok()).map(|f|f.atom.clone()).collect::<Vec<_>>();if actual_facts.is_empty(){return Ok(None);}
+ let input=json!({"facts":actual_facts,"query":query});let allowance=(*work/2).max(1);
+ let Ok(result)=crate::cognition::continuation::run(&program,&input,&json!({"steps":allowance,"memoryBytes":memory}),c)else{return Ok(None);};
+ let used=result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(allowance);*work=work.saturating_sub(used);
+ if result["state"]!="completed"{return Ok(None);}let rows=result["result"].as_array().ok_or("E_INTEGRITY: native conditional proof enumeration must return actual proof rows")?;
+ if rows.len()as u64>*work{return Ok(None);}
+ let variables=std::iter::once(&rule.conclusion).chain(rule.premises.iter()).flat_map(|a|semantic::variables(&json!(a.arguments))).collect::<BTreeSet<_>>();
+ let facts_pin=semantic::original_relational_input_pin(&actual_facts)?;let input_pin=hash(&input);let result_pin=hash(&result["result"]);let mut accepted=vec![];
+ for row in rows{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: current native query proof enumeration".into());}*work-=1;
+  let conclusion:Atom=serde_json::from_value(row["conclusion"].clone()).map_err(|e|e.to_string())?;conclusion.validate(true)?;
+  let raw:Bindings=serde_json::from_value(row["bindings"].clone()).map_err(|e|e.to_string())?;
+  if raw.keys().cloned().collect::<BTreeSet<_>>()!=variables||raw.values().any(|value|!semantic::variables(value).is_empty()){return Err("E_INTEGRITY: native current query proof binding roles changed".into());}
+  let mut bindings=initial.clone();for(name,value)in &raw{if !semantic::unify(&json!({"var":name}),value,&mut bindings)?{return Err("E_INTEGRITY: native query enumeration returned a contradictory original query binding".into());}}
+  if semantic::substitute_atom(query,&bindings)?!=conclusion||semantic::substitute_atom(&rule.conclusion,&bindings)?!=conclusion{return Err("E_INTEGRITY: native query enumeration conclusion binding changed".into());}
+  let receipt=json!({"actualReconstructedQualifiedOwnedProgramDigest":evidence["actualIndependentlyQualifiedOwnedProgramDigest"],"actualCurrentExecutableProgramDigest":digest,"actualCurrentProgramIsExactQualifiedIncumbent":false,
+   "actualCurrentNativeQueryEnumerationProof":true,"actualCurrentOriginalQueryInputDigest":input_pin,"actualCurrentOriginalInputRelationDigest":facts_pin,"actualCurrentEnumerationResultsDigest":result_pin,
+   "actualCurrentGroundedConclusionWitnessDigest":hash(row),"actualCurrentConditionalPremisesSupported":true,"actualCurrentExecutionReceipt":result["receipt"],"absenceIsNotAnObservedNegative":true,"actualCurrentIndependentOutcomeStillRequired":true});
+  accepted.push((bindings,receipt));
+ }
+ Ok(Some(accepted))
+}
 fn source_pins(roots:&BTreeSet<String>,live:&BTreeMap<String,BTreeSet<String>>)->Option<BTreeSet<String>>{let mut pins=BTreeSet::new();for root in roots{pins.extend(live.get(root)?.iter().cloned());}(!pins.is_empty()&&pins.iter().all(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))).then_some(pins)}
 pub(super) fn observe(s:&mut Interaction,memory:&Value,grant:u64,c:&AtomicBool)->Result<(),String>{
  if !matches!(s.meaning["act"].as_str(),Some("query"|"goal"))||grant==0||memory["digest"]!=hash(&memory["body"]){return Ok(());}
@@ -58,10 +88,13 @@ pub(super) fn observe(s:&mut Interaction,memory:&Value,grant:u64,c:&AtomicBool)-
     let mapped_hypothesis=*borrowed&&(proposal["actualCurrentInputPremiseGraphMatched"]==true||proposal["actualPreviouslySourceAttributedMechanism"]==true);let(matched,used)=if mapped_hypothesis{(Some(true),0)}else if evidence["abstractExplanationGraph"].is_object(){crate::cognition::hybrid_workflow::hybrid_research::document_concept_induction::match_current_rule(&evidence["abstractExplanationGraph"],r,work,c)?}else{(Some(false),0)};work=work.saturating_sub(used);if matched!=Some(true){continue;}
     let fresh=independent_premise_inputs(&current_facts,query);
     let qualified=retained_program_qualified||w["kind"]!="native-inductive-rule-outcome"&&evidence["actualSupportingConditionalCount"].as_u64().is_some_and(|n|n>0)&&evidence["actualContraryConditionalCount"]==0;
-    let native_ground=if query.validate(true).is_ok(){execute_current_rule(r,query,&fresh,evidence,qualified,s.meaning_memory_grant/4,&mut work,c)?}else{Value::Null};
-    for bindings in candidate_bindings(&fresh,r,&bindings,&mut work,c)?{
+    let grounded=query.validate(true).is_ok();let native_ground=if grounded{execute_current_rule(r,query,&fresh,evidence,qualified,s.meaning_memory_grant/4,&mut work,c)?}else{Value::Null};
+    let enumerated=if grounded{None}else{enumerate_current_rule(r,query,&fresh,&bindings,evidence,qualified,s.meaning_memory_grant/4,&mut work,c)?};
+    let enumeration_complete=enumerated.is_some();
+    let candidate_rows=match enumerated{Some(rows)if !rows.is_empty()=>rows,_=>candidate_bindings(&fresh,r,&bindings,&mut work,c)?.into_iter().map(|b|(b,Value::Null)).collect()};
+    for (bindings,enumeration_proof) in candidate_rows{
     let current_query=semantic::substitute_atom(query,&bindings)?;
-    let native=if query.validate(true).is_ok(){native_ground.clone()}else{execute_current_rule(r,&current_query,&fresh,evidence,qualified,s.meaning_memory_grant/4,&mut work,c)?};
+    let native=if grounded{native_ground.clone()}else if !enumeration_proof.is_null(){enumeration_proof}else if enumeration_complete{Value::Null}else{execute_current_rule(r,&current_query,&fresh,evidence,qualified,s.meaning_memory_grant/4,&mut work,c)?};
     let mut support=Vec::new();let mut contrary=Vec::new();let mut missing=Vec::new();let mut unbound=Vec::new();for premise in &r.premises{let atom=semantic::substitute_atom(premise,&bindings)?;if atom.validate(true).is_err(){unbound.push(atom);continue;}let yes=fresh.iter().filter(|f|f.atom==atom).map(|f|json!({"actualFactId":f.id,"sourceDependencies":f.sources,"nativeEpistemicState":f.epistemic,"nativeValidity":f.valid})).collect::<Vec<_>>();let no=fresh.iter().filter(|f|f.atom==atom.opposite()).map(|f|json!({"actualFactId":f.id,"sourceDependencies":f.sources,"nativeEpistemicState":f.epistemic,"nativeValidity":f.valid})).collect::<Vec<_>>();
     if yes.is_empty()&&no.is_empty(){missing.push(atom.clone());}if !yes.is_empty(){support.push(json!({"currentPremise":atom,"actualCurrentSourceWitnesses":yes}));}if !no.is_empty(){contrary.push(json!({"currentPremise":atom,"actualCurrentContrarySourceWitnesses":no}));}}
     if support.is_empty()&&contrary.is_empty(){continue;}

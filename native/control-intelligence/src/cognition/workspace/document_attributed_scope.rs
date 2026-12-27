@@ -15,12 +15,17 @@ fn local_text(raw:&str,tokens:&[Value],clause:&Value,excluded:&BTreeSet<u64>)->O
 pub(super) fn circumstance_assessment(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let mut assessment=condition_plan::assessment(s,composition,grant,c)?;
  if composition["actualAttributedOperatorScopes"].as_array().into_iter().flatten().any(|r|r["exactSourceOperatorScope"]["actualLexicalOperatorScopes"].as_array().is_some_and(|v|v.iter().any(|x|x["actualLexicalPreconditionDirection"].is_object()))){
+  if let Some(questions)=assessment["actualQuestionConditionalPlans"].as_array().cloned(){
+   let mut child=grant.clone();child["work"]=json!(grant["work"].as_u64().unwrap_or(4096)/questions.len().max(1)as u64);let mut rows=vec![];
+   for (i,q) in questions.iter().enumerate(){rows.push(json!({"actualOriginalQuestionScenarioIndex":i,"actualLexicalQuestionConditionalPlan":q,"actualLexicalPrerequisiteAssessments":lexical_condition_semantics::assess(s,composition,q,&child,c)?}));}
+   assessment["actualIndependentLexicalQuestionScenarioAssessments"]=json!(rows);return Ok(assessment);
+  }
   let question=if assessment["actualQuestionConditionalPlan"].is_object(){Some(assessment["actualQuestionConditionalPlan"].clone())}else{condition_plan::actual_question_plan(s,grant,c)?};
   if let Some(question)=question{assessment["actualLexicalPrerequisiteAssessments"]=json!(lexical_condition_semantics::assess(s,composition,&question,grant,c)?);assessment["actualLexicalQuestionConditionalPlan"]=question;}
  }
  Ok(assessment)
 }
-pub(super) fn realize_circumstance(assessment:&Value)->Vec<String>{let mut out=condition_plan::realize_assessment(assessment);let language=assessment["actualLexicalQuestionConditionalPlan"]["originalSourceLanguage"].as_str().unwrap_or("en");out.extend(lexical_condition_semantics::realize(assessment,language));out}
+pub(super) fn realize_circumstance(assessment:&Value)->Vec<String>{let mut out=condition_plan::realize_assessment(assessment);let language=assessment["actualLexicalQuestionConditionalPlan"]["originalSourceLanguage"].as_str().unwrap_or("en");out.extend(lexical_condition_semantics::realize(assessment,language));for row in assessment["actualIndependentLexicalQuestionScenarioAssessments"].as_array().into_iter().flatten(){let language=row["actualLexicalQuestionConditionalPlan"]["originalSourceLanguage"].as_str().unwrap_or("en");out.extend(lexical_condition_semantics::realize(row,language));}out}
 fn project(raw:&str,scope:&Value)->Option<Value>{
  let tokens=scope["originalSourceTokens"].as_array()?;let clauses=scope["clauses"].as_array()?;
  if tokens.iter().any(|t|span(t).and_then(|(a,b)|raw.get(a..b))!=t["originalText"].as_str())||scope["unassignedOriginalTokens"].as_array()?.iter().any(|t|t["predictedPartOfSpeech"]!="PUNCT"){return None;}
