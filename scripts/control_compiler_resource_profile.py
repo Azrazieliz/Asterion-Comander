@@ -64,13 +64,13 @@ def available_cpus():
     except AttributeError:
         return list(range(os.cpu_count() or 1))
 
-def profile(source_root, memory_bytes=None, cpus=None):
+def profile(source_root, memory_bytes=None, cpus=None, source_files=None):
     root = Path(source_root)
     cpus = available_cpus() if cpus is None else list(cpus)
     if not cpus:
         raise ValueError("No current compiler CPU allocation")
     roots = [root / "native" / "control-intelligence" / "src"]
-    source_files = [f for p in roots for f in p.rglob("*.rs") if f.is_file()]
+    source_files = [f for p in roots for f in p.rglob("*.rs") if f.is_file()] if source_files is None else list(source_files)
     source_bytes = sum(f.stat().st_size for f in source_files)
     measured = available_memory() if memory_bytes is None else memory_bytes
     # Unknown memory is conservative rather than an invented measurement.
@@ -91,3 +91,26 @@ def profile(source_root, memory_bytes=None, cpus=None):
         "estimatedSourceBytesPerCodegenUnit": target_source_per_unit,
         "compilerSchedulingEstimateNotRuntimeCapabilityLimit": True,
     }
+
+
+def owned_partition_profiles(source_root):
+    root=Path(source_root)
+    source=root/"native/control-intelligence/src"
+    all_files=set(p for p in source.rglob("*.rs") if p.is_file())
+    cognition=source/"cognition"
+    engineering=set(p for directory in (cognition/"engineering",source/"reasoning",source/"evolution")
+                    for p in directory.rglob("*.rs") if p.is_file())
+    engineering.update(p for p in (cognition/"engineering.rs",cognition/"continuation.rs",
+                                  cognition/"native_observation_criterion.rs",source/"reasoning.rs",
+                                  source/"evolution.rs",source/"control_share_d3c77a5d43c9.rs") if p.is_file())
+    semantic=set(cognition/"semantic"/(name+".rs") for name in
+                 ("terms","reason","proof","delta_join","demand","base_index","meaning_graph"))
+    semantic={p for p in semantic if p.is_file()}
+    engineering.update((root/"native/control-engineering-core/src").rglob("*.rs"))
+    semantic.update((root/"native/control-semantic-core/src").rglob("*.rs"))
+    memory=available_memory()
+    cpus=available_cpus()
+    return {name:profile(root,memory,cpus,files) for name,files in (
+        ("control-intelligence",all_files-engineering-semantic),
+        ("control-engineering-core",engineering),
+        ("control-semantic-core",semantic))}

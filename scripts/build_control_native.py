@@ -15,7 +15,7 @@ import zipfile
 from verify_control_wp09 import verify as verify_foundation
 from control_native_delivery import source_inventory, verify_stage, sha
 from control_cellular_asset import CELLULAR_ASSET, read_cellular_asset
-from control_compiler_resource_profile import profile as compiler_profile
+from control_compiler_resource_profile import profile as compiler_profile, owned_partition_profiles
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def run(args,env):subprocess.run([str(x) for x in args],cwd=ROOT,env=env,check=True)
 
@@ -62,8 +62,13 @@ def cargo_stage_environments(env, stage, *, phone=False, offline=False, low_memo
         # Process-local compiler settings, not system-wide changes. Keep
         # release optimization enabled; reduce simultaneous LLVM work.
         base.update(LOW_MEMORY_RELEASE)
-        scheduling=compiler_profile(ROOT)
-        base.update(CARGO_BUILD_JOBS=str(scheduling["compilerWorkers"]), CARGO_PROFILE_RELEASE_CODEGEN_UNITS=str(max(32,scheduling["codegenUnits"])))
+        partitions=owned_partition_profiles(ROOT)
+        scheduling=partitions["control-intelligence"]
+        base.update(CARGO_BUILD_JOBS=str(scheduling["compilerWorkers"]),
+                    CONTROL_NATIVE_COMPILER_PARTITIONS=json.dumps(partitions,separators=(",",":")))
+        # Each separately owned crate gets the partition count derived from
+        # its own canonical source extent; unrelated dependencies keep the
+        # established low-memory profile rather than recompiling unnecessarily.
         local_temp = (stage / "compiler-temp").as_posix()
         base.update(TEMP=local_temp, TMP=local_temp, TMPDIR=local_temp)
     # WP09's phone profile is already offline. Apply that restriction, or
@@ -86,7 +91,14 @@ def cargo_stage_environments(env, stage, *, phone=False, offline=False, low_memo
 
 def control_build_command(triple, env):
     flags = ["--offline"] if env.get("CARGO_NET_OFFLINE") == "true" else []
-    return ["cargo", "build", "--locked", *flags, "--release", "--lib", "--target", triple,
+    partitions=json.loads(env.get("CONTROL_NATIVE_COMPILER_PARTITIONS","{}"))
+    overrides=[]
+    for name in ("control-intelligence","control-engineering-core","control-semantic-core"):
+        if name in partitions:
+            units=int(partitions[name]["codegenUnits"])
+            if units<1:raise ValueError("Invalid owned compiler partition count")
+            overrides.extend(["--config",f"profile.release.package.{name}.codegen-units={units}"])
+    return ["cargo", "build", "--locked", *flags, *overrides, "--release", "--lib", "--target", triple,
             "--manifest-path", ROOT / "native/control-intelligence/Cargo.toml"]
 
 # An emergency reserve, not a promise that a complete build will fit.
@@ -194,7 +206,7 @@ def build(output,abis,*,offline=False,cellular_endpoint=None,low_memory=False):
             target.write_text(source.read_text().replace('System.loadLibrary("asterion_store")','System.loadLibrary("control_intelligence")'))
         if verify_foundation()!=foundation or source_inventory()!=sources:raise ValueError("Source changed during native build; rebuild the exact revision")
         rustc=subprocess.check_output(["rustc","--version","--verbose"],env=control_env,text=True)
-        manifest={"schema":"asterion.control.native-delivery/1","foundation":foundation,"sources":sources,"abis":abis,"generalIntelligenceQualified":False,"deviceQualified":False,"sourceBuilt":True,"files":[],"build":{"rustc":rustc,"host":"phone" if phone else "ndk","api":int(api),"profile":"release","locked":True,"lowMemoryReleaseRequested":low_memory,"cargoReleaseEnvironmentOverrides":{k:control_env[k] for k in LOW_MEMORY_RELEASE if k in control_env},"rustflags":env.get("RUSTFLAGS",""),"controlCargoLockSha256":sha(ROOT/"native/control-intelligence/Cargo.lock")}}
+        manifest={"schema":"asterion.control.native-delivery/1","foundation":foundation,"sources":sources,"abis":abis,"generalIntelligenceQualified":False,"deviceQualified":False,"sourceBuilt":True,"files":[],"build":{"rustc":rustc,"host":"phone" if phone else "ndk","api":int(api),"profile":"release","locked":True,"lowMemoryReleaseRequested":low_memory,"cargoReleaseEnvironmentOverrides":{k:control_env[k] for k in LOW_MEMORY_RELEASE if k in control_env},"actualOwnedCompilerPartitions":json.loads(control_env.get("CONTROL_NATIVE_COMPILER_PARTITIONS","{}")),"rustflags":env.get("RUSTFLAGS",""),"controlCargoLockSha256":sha(ROOT/"native/control-intelligence/Cargo.lock")}}
         for path in sorted(p for p in delivery.rglob("*") if p.is_file()):manifest["files"].append({"path":path.relative_to(delivery).as_posix(),"bytes":path.stat().st_size,"sha256":sha(path)})
         (delivery/"native-delivery.json").write_text(json.dumps(manifest,indent=2)+"\n");report=verify_stage(delivery,readelf);delivery.rename(output)
     return report

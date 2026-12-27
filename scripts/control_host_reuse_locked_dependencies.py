@@ -202,8 +202,8 @@ libs += ["-L","dependency="+str(out)]
 dep=[v for n,p in extern.items()for v in ["--extern",n+"="+p]]
 # Restrict LLVM's view of CPUs to avoid peak compiler concurrency. No code
 # semantics or source identity changes arise from the host build profile.
-from control_compiler_resource_profile import profile as compiler_profile, available_cpus
-available=available_cpus();resource_profile=compiler_profile(root,cpus=available)
+from control_compiler_resource_profile import profile as compiler_profile, available_cpus, owned_partition_profiles
+available=available_cpus();resource_profile=owned_partition_profiles(root)["control-intelligence"] if (root/"native/control-engineering-core/Cargo.toml").is_file() else compiler_profile(root,cpus=available)
 cpu_count=int(os.environ.get("CONTROL_HOST_CPU_COUNT",resource_profile["compilerWorkers"]));codegen_units=int(os.environ.get("CONTROL_HOST_CODEGEN_UNITS",resource_profile["codegenUnits"]))
 if not 1<=cpu_count<=len(available) or codegen_units<1:raise ValueError("Native compiler profile exceeds available CPUs or has no code generation units")
 cpus=set(available[:cpu_count])
