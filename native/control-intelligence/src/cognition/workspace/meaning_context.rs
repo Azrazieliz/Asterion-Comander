@@ -361,7 +361,7 @@ impl<'a> VisualArtifactIndex<'a>{
   if row["authority"]!="selectedArtifactSpan"{return false;}
   let(Some(root),Some(sha),Some(scope),Some(expected))=(row["sourceRoot"].as_str(),row["sourceArtifactSha256"].as_str(),row["sourceSelectedScopeDigest"].as_str(),row["sourceByteSpanDigest"].as_str())else{return false;};
   let Some((a,b))=row["sourceByteSpan"][0].as_u64().zip(row["sourceByteSpan"][1].as_u64())else{return false;};if a>=b{return false;}
-  let Some((source_sha,source_scope,text))=self.sources.get(root)else{return false;};if *source_sha!=sha||source_scope!=scope{return false;}
+  let Some((source_sha,source_scope,text))=self.sources.get(root)else{return false;};if *source_sha!=sha||source_scope.as_str()!=scope{return false;}
   let key=(root.to_owned(),a,b);if let Some(actual)=self.spans.get(&key){return actual==expected;}
   let Some(span)=usize::try_from(a).ok().zip(usize::try_from(b).ok()).and_then(|(a,b)|text.get(a..b))else{return false;};let actual=hash(span);let matches=actual==expected;self.spans.insert(key,actual);matches
  }
@@ -399,11 +399,44 @@ fn visual_pin(facts:&mut VisualProofIndex,o:&Value,docs:&mut VisualArtifactIndex
  if !refs.iter().all(|r|source_measurement_ref_valid(facts,r,docs)){return None;}
  Some(SourcePin{root:root.into(),modality,sha256:Some(sha),sha256_kind:Some(match scope["kind"].as_str(){Some("raster")=>"original-source-raster-bytes",Some("clock")if modality==Modality::Audio=>"original-accepted-pcm-bytes",Some("clock")=>"original-source-timeline-receipt",_=>"original-artifact-bytes"}.into()),scope_digest:Some(scope_digest),original_byte_span:span,original_time_interval_us:time,model_revision:None,receipt_digest:Some(asterion_store::persistence::hash(&serde_json::to_vec(refs).ok()?))})
 }
+/// Materialize the exact proof dependency closure of the admitted source
+/// objective. The complete perceptual graph remains available in the
+/// scene; unrelated pair geometry is not repeatedly copied into the
+/// native meaning/working memory graph merely to answer a narrow question.
+#[derive(Default)]
+struct VisualProofDemand{occurrences:BTreeSet<String>,relations:BTreeSet<String>,hypotheses:BTreeSet<String>}
+impl VisualProofDemand{
+ fn from_scene(scene:&Value)->Option<Self>{
+  let objective=&scene["objectiveInterpretation"];let mut result=Self::default();
+  result.occurrences.extend(objective["selectedOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+  result.relations.extend(objective["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+  result.hypotheses.extend(objective["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).map(str::to_owned));
+  if result.occurrences.is_empty()&&result.relations.is_empty()&&result.hypotheses.is_empty(){return None;}
+  // Every relevant source role alternative and counter-witness remains
+  // available for the objective; never select a winning visual label by
+  // proximity alone. Explicit structural links are expanded, not generic
+  // pairwise disjointness/nearby geometry unrelated to the requested role.
+  let relations=scene["relations"].as_object()?;let mut pending=result.relations.iter().cloned().collect::<Vec<_>>();let mut visited=BTreeSet::new();
+  for h in scene["semanticHypotheses"].as_array().into_iter().flatten(){let Some(id)=h["id"].as_str()else{continue;};if !result.hypotheses.contains(id){continue;}
+   result.occurrences.extend(h["subjects"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+   pending.extend(h["supportRelations"].as_array().into_iter().flatten().chain(h["counterRelations"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));
+  }
+  loop{
+   while let Some(id)=pending.pop(){if !visited.insert(id.clone()){continue;}let Some(row)=relations.get(&id)else{continue;};result.relations.insert(id);result.occurrences.extend([row["from"].as_str(),row["to"].as_str()].into_iter().flatten().map(str::to_owned));pending.extend(row["derivation"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
+   // Preserve competing measured/explicit label attachments and direct
+   // source-defined grouping where either endpoint is already demanded.
+   for(id,row)in relations{if visited.contains(id){continue;}let key=row["sourceRelation"].as_str().unwrap_or("");let from=row["from"].as_str().unwrap_or("");let to=row["to"].as_str().unwrap_or("");
+    if (result.occurrences.contains(from)||result.occurrences.contains(to))&&matches!(key,"source-text-candidate-region-association"|"serialized-source-projected-containment"|"serialized-source-connector-terminal"|"serialized-source-group-membership"|"source-serialized-markup-direct-membership"|"source-serialized-markup-transitive-membership"|"original-source-label-attachment"|"original-source-explicit-part-membership"){pending.push(id.clone());}
+   }
+   if pending.is_empty(){break;}
+  }Some(result)
+ }
+}
 fn add_visual(s:&Interaction,g:&mut MeaningGraph,_owner:&str)->Result<(),String>{
  let scene=if s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){&s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"]}else{&s.answers["actualNativeUnifiedVisualScene"]};
- add_visual_scene(s,g,scene).map(|_|())
+ let demand=VisualProofDemand::from_scene(scene);add_visual_scene(s,g,scene,demand.as_ref()).map(|_|())
 }
-fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTreeMap<String,String>,String>{
+fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value,demand:Option<&VisualProofDemand>)->Result<BTreeMap<String,String>,String>{
  let mut relation_roots=BTreeMap::<String,String>::new();
  if scene["schema"]!="asterion.control.native-unified-perceptual-scene/1"{return Ok(relation_roots);}
  let mut docs=VisualArtifactIndex::new(s)?;let mut facts=VisualProofIndex::new(s);let mut nodes=BTreeMap::<String,(String,String,ContextScope)>::new();
@@ -411,7 +444,7 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTr
  let relation_ids=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let endpoints=scene["relations"].as_object().into_iter().flatten().filter(|(id,_)|relation_ids.contains(id.as_str())).flat_map(|(_,r)|[r["from"].as_str(),r["to"].as_str()].into_iter().flatten()).collect::<BTreeSet<_>>();
  let mut occ=scene["occurrences"].as_object().into_iter().flatten().collect::<Vec<_>>();occ.sort_by(|(a,_),(b,_)|(!selected.contains(a.as_str()),!endpoints.contains(a.as_str())).cmp(&(!selected.contains(b.as_str()),!endpoints.contains(b.as_str()))).then(a.cmp(b)));
- for (id,o) in occ.into_iter(){let Some(source)=visual_pin(&mut facts,o,&mut docs)else{continue;};let pin=g.add_source(source.clone())?;
+ for (id,o) in occ.into_iter(){if demand.is_some_and(|d|!d.occurrences.contains(id)){continue;}let Some(source)=visual_pin(&mut facts,o,&mut docs)else{continue;};let pin=g.add_source(source.clone())?;
   let projected=o["observationKind"].as_str().is_some_and(|v|v.starts_with("conditional-"));let sc=scope(s,if projected{ScopeMode::Hypothetical}else{ScopeMode::Observation},&source.root,&digest("control.meaning.source-occurrence-binding",&json!([source.root,o["scope"]]))?,&s.language,s.time)?;
   let term=g.add_term(&sc,if o["sourceInterval"].is_object(){TermKind::Event{identity:id.clone()}}else{TermKind::Entity{canonical:json!(id)}})?;
   let receipt=digest("control.meaning.exact-source-observation",o)?;
@@ -424,6 +457,7 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTr
  let relevant=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let mut relations=scene["relations"].as_object().into_iter().flatten().collect::<Vec<_>>();relations.sort_by(|(a,_),(b,_)|(!relevant.contains(a.as_str())).cmp(&(!relevant.contains(b.as_str()))).then(a.cmp(b)));
  for (relation_id,r) in relations.into_iter(){
+  if demand.is_some_and(|d|!d.relations.contains(relation_id)){continue;}
   let(Some(a),Some(b))=(r["from"].as_str().and_then(|v|nodes.get(v)),r["to"].as_str().and_then(|v|nodes.get(v)))else{continue;};
   let refs=r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|v|!source_measurement_ref_valid(&mut facts,v,&mut docs)){continue;}
   let Some(relation)=r["relation"].as_str()else{continue;};let (left,right)=(r["from"].clone(),r["to"].clone());let predicate=format!("source-perceptual:{relation}");
@@ -447,6 +481,7 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTr
   g.admit_alternative(e,node.1.clone(),digest("control.meaning.source-concept-candidate",r)?,Admission::CompetingCompleteReading,semantic_position(s),None)?;
  }
  for r in scene["semanticHypotheses"].as_array().into_iter().flatten(){
+  if demand.is_some_and(|d|r["id"].as_str().is_none_or(|id|!d.hypotheses.contains(id))){continue;}
   let Some(subjects)=r["subjects"].as_array()else{continue;};let terms=subjects.iter().map(|v|v.as_str().and_then(|id|nodes.get(id))).collect::<Option<Vec<_>>>();let Some(terms)=terms else{continue;};let Some(first)=terms.first()else{continue;};
   let refs=r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|v|!source_measurement_ref_valid(&mut facts,v,&mut docs)){continue;}
   let Some(predicate)=r["predicate"].as_str().filter(|v|!v.is_empty())else{continue;};let predicate=format!("source-perceptual-hypothesis:{predicate}");
@@ -604,14 +639,14 @@ pub(super) fn composed_ground_proof(s:&Interaction,original:&Value,checkpoint:Op
 }
 
 pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,String>{
- let mut graph=graph_for(s)?;let roots=add_visual_scene(s,&mut graph,scene)?;graph.validate()?;
+ let mut graph=graph_for(s)?;let demand=VisualProofDemand::from_scene(scene);let roots=add_visual_scene(s,&mut graph,scene,demand.as_ref())?;graph.validate()?;
  // Every admitted pin in this graph was just independently validated
  // against the current source Fact or selected artifact bytes.
  let pins=graph.sources.keys().cloned().collect::<BTreeSet<_>>();let wanted=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let mut proofs=vec![];let mut unresolved=vec![];
  for id in wanted{if let Some(root)=roots.get(id){if let Some(proof)=graph.source_qualified_proof(root,&pins){proofs.push(json!({"actualOriginalSceneRelationId":id,"actualTypedSourceProof":proof}));}else{unresolved.push(id.to_owned());}}else{unresolved.push(id.to_owned());}}
  let hypotheses=scene["objectiveInterpretation"]["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).filter_map(|id|roots.get(id).and_then(|root|graph.source_qualified_proof(root,&pins)).map(|proof|json!({"actualOriginalSceneHypothesisId":id,"actualTypedSourceProof":proof}))).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.native-unified-scene-meaning-proof/1","actualCanonicalMeaningGraphDigest":digest("control.meaning.actual-selected-scene",&json!(graph))?,"actualSelectedSourceRelationProofs":proofs,"actualSelectedSourceHypothesisProofs":hypotheses,"unresolvedOriginalRelationIds":unresolved,"originalScopeAndAlternativesPreserved":true,"actualWorldIdentityEstablished":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.native-unified-scene-meaning-proof/1","actualCanonicalMeaningGraphDigest":digest("control.meaning.actual-selected-scene",&json!(graph))?,"actualDemandScopedProjection":demand.is_some(),"actualAdmittedSourceProofExpressions":roots.len(),"actualSelectedSourceRelationProofs":proofs,"actualSelectedSourceHypothesisProofs":hypotheses,"unresolvedOriginalRelationIds":unresolved,"originalScopeAndAlternativesPreserved":true,"actualWorldIdentityEstablished":false,"externalEffectsAuthorized":false}))
 }
 /// Source-bound acquisition input for native Research/Lab/skill/connector
 /// deliberation. It exposes the actual current accepted graph and typed

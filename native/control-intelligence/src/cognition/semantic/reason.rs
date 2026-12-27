@@ -461,6 +461,40 @@ pub fn verify(facts:&[Fact],rules:&[Rule],beliefs:&[Option<Belief>],cancel:&Atom
     Ok(json!({"verified":true,"beliefs":verified.iter().flatten().count(),"derived":derived,"scope":"exact structural derivations from supplied trusted observations and rules","sourceTruthIndependentlyEstablished":false}))
 }
 
+/// Count native continuation bytes without allocating a speculative full
+/// serialization. Memory admission and source proof verification remain
+/// unchanged; only the temporary transport copy is removed.
+fn reason_extent(state:&ReasonState)->Result<u64,String>{
+ struct Count(u64);impl std::io::Write for Count{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0=self.0.checked_add(bytes.len()as u64).ok_or_else(||std::io::Error::other("semantic extent overflow"))?;Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+ let mut count=Count(0);serde_json::to_writer(&mut count,state).map_err(|e|e.to_string())?;Ok(count.0)
+}
+impl ReasonState{
+ /// Internal working cognition advances the already admitted exact state
+ /// directly. Derived term/dependency indexes survive between ordinary
+ /// interaction transitions, rather than being rebuilt after a JSON copy.
+ /// Public checkpoints still undergo full source and cursor validation.
+ pub(crate) fn advance_native(&mut self,maximum:u64,memory:u64,requested:&[Atom],cancel:&AtomicBool)->Result<Value,String>{
+  if memory==0{return Err("E_TYPE: positive native reason memory grant".into());}
+  for a in requested{a.validate(false)?;}
+  let initial=reason_extent(self)?;let start=self.work;let mut reason="work-grant".to_owned();let mut blocked=false;
+  let demand=(!requested.is_empty()).then(||super::demand::Demand::compile(requested,&self.rules));
+  let is_complete=|state:&ReasonState|demand.as_ref().map_or_else(||state.complete(),|d|state.demand_complete(d));
+  let mut admission=initial.saturating_mul(8);if let Some(d)=&demand{self.start_focus(d);}
+  while self.work-start<maximum&&!is_complete(self){
+   if cancel.load(Ordering::Acquire){reason="cancelled".into();break;}
+   let runtime_index=self.exact_term_index.as_ref().map(super::delta_join::TermIndex::bytes).unwrap_or(0).saturating_add(self.dependency_index.as_ref().map(super::delta_join::DependencyIndex::bytes).unwrap_or(0));if admission.saturating_add(runtime_index)>memory{reason="memory-grant".into();break;}
+   let before=self.beliefs.len();let jobs=self.join_pending();
+   if let Err(error)=self.step_selected(demand.as_ref()){blocked=!error.starts_with("E_RESOURCE")&&!error.starts_with("E_LIMIT");reason=error;break;}
+   if self.beliefs.len()>before{if let Some(b)=self.beliefs.last().and_then(Option::as_ref){admission=admission.saturating_add(serde_json::to_vec(b).map_err(|e|e.to_string())?.len()as u64*16+1024);}}
+   if self.join_pending()>jobs{admission=admission.saturating_add((self.join_pending()-jobs)as u64*2048);}
+  }
+  self.finish_focus();let complete=is_complete(self);let used=self.work-start;
+  Ok(json!({"state":if complete{"complete"}else if blocked{"blocked"}else{"suspended"},"complete":complete,"globalClosureComplete":self.complete(),"queryScopedClosureComplete":if demand.is_some(){Some(complete)}else{None},"objectiveComplete":false,"suspensionReason":if complete{Value::Null}else{json!(reason)},
+   "progress":{"workThisGrant":used,"workTotal":self.work,"beliefs":self.keys.len(),"pending":self.pending(),"previousWorkReplayed":0,"sourceIndexedDeltaPivots":self.delta_join_profile,"actualDemandRelevantRuleCount":demand.as_ref().map(|d|d.rules.len()),"actualDemandPremiseRelationCount":demand.as_ref().map(|d|d.pending_premise_relations.len()),"redundantDerivedProofsAvoided":self.redundant_derived_proofs_avoided,"derivedExactTermIndexBytes":self.exact_term_index.as_ref().map(super::delta_join::TermIndex::bytes).unwrap_or(0),"actualDirectNativeWorkingStateAdvanced":true},
+   "independentQualification":false,"continuationAuthority":"trusted-host-owned-checkpoint; untrusted imports require independent proof replay"}))
+ }
+}
+
 pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let operation=q["operation"].as_str().ok_or("E_TYPE: semantic operation")?;
     if operation=="cognition.semantic.verify"{return super::proof::execute(q,cancel);}
@@ -475,30 +509,12 @@ pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let maximum=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
     let memory=q.get("memoryBytes").map_or(Ok(64u64<<20),|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: positive memoryBytes"))?;
-    let initial=serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64;
-    let start=state.work;let mut reason="work-grant".to_owned();let mut blocked=false;
     let requested:Vec<Atom>=q.get("demandAtoms").map(|v|decode(v,"exact semantic demand atoms")).transpose()?.unwrap_or_default();
-    for a in &requested{a.validate(false)?;}
-    let demand=(!requested.is_empty()).then(||super::demand::Demand::compile(&requested,&state.rules));
-    let is_complete=|state:&ReasonState|demand.as_ref().map_or_else(||state.complete(),|d|state.demand_complete(d));
-    // Serialized bytes are charged conservatively for tree, indexes and temporary
-    // substitutions. Host paging owns checkpoint persistence and admission.
-    let mut admission=initial.saturating_mul(8);
-    if let Some(d)=&demand{state.start_focus(d);}
-    while state.work-start<maximum && !is_complete(&state){
-        if cancel.load(Ordering::Acquire){reason="cancelled".into();break;}
-        let runtime_index=state.exact_term_index.as_ref().map(super::delta_join::TermIndex::bytes).unwrap_or(0).saturating_add(state.dependency_index.as_ref().map(super::delta_join::DependencyIndex::bytes).unwrap_or(0));if admission.saturating_add(runtime_index)>memory{reason="memory-grant".into();break;}
-        let before=state.beliefs.len();let jobs=state.join_pending();
-        if let Err(error)=state.step_selected(demand.as_ref()){blocked=!error.starts_with("E_RESOURCE")&&!error.starts_with("E_LIMIT");reason=error;break;}
-        if state.beliefs.len()>before{if let Some(b)=state.beliefs.last().and_then(Option::as_ref){admission=admission.saturating_add(serde_json::to_vec(b).map_err(|e|e.to_string())?.len()as u64*16+1024);}}
-        if state.join_pending()>jobs{admission=admission.saturating_add((state.join_pending()-jobs)as u64*2048);}
-    }
-    state.finish_focus();
-    let query=if let Some(v)=q.get("query"){state.query(&decode(v,"query")?,q["time"].as_i64())?}else{Value::Null};
-    let complete=is_complete(&state);let used=state.work-start;
-    Ok(json!({"state":if complete{"complete"}else if blocked{"blocked"}else{"suspended"},"complete":complete,"globalClosureComplete":state.complete(),"queryScopedClosureComplete":if demand.is_some(){Some(complete)}else{None},"objectiveComplete":false,"suspensionReason":if complete{Value::Null}else{json!(reason)},
-        "progress":{"workThisGrant":used,"workTotal":state.work,"beliefs":state.keys.len(),"pending":state.pending(),"previousWorkReplayed":0,"sourceIndexedDeltaPivots":state.delta_join_profile,"actualDemandRelevantRuleCount":demand.as_ref().map(|d|d.rules.len()),"actualDemandPremiseRelationCount":demand.as_ref().map(|d|d.pending_premise_relations.len()),"redundantDerivedProofsAvoided":state.redundant_derived_proofs_avoided,"derivedExactTermIndexBytes":state.exact_term_index.as_ref().map(super::delta_join::TermIndex::bytes).unwrap_or(0)},
-        "query":query,"revision":revision_receipt,"checkpoint":state,"independentQualification":false,"continuationAuthority":"trusted-host-owned-checkpoint; untrusted imports require independent proof replay"}))
+    let mut result=state.advance_native(maximum,memory,&requested,cancel)?;
+    result["query"]=if let Some(v)=q.get("query"){state.query(&decode(v,"query")?,q["time"].as_i64())?}else{Value::Null};
+    result["revision"]=revision_receipt;
+    result["checkpoint"]=json!(state);
+    Ok(result)
 }
 
 #[cfg(test)]mod tests{

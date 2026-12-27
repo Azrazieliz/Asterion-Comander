@@ -32,7 +32,7 @@ pub(crate) fn step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let mut out=bind("acquiring-original",Value::Null,seal(child)?,Value::Null,result["workThisGrant"].as_u64().unwrap_or(0));out["blocker"]=result["blocker"].clone();return Ok(out);
  }
  if base["state"]!="frontier-exhausted"{
-  let work=q["grant"]["work"].as_u64().unwrap_or(10000);let retained=v["expectedNextUrl"].is_string();let gaps=if retained{v["lastMissingPremiseEvaluation"].clone()}else{research_missing_evidence::analyze(objective,v["proofLeaves"].as_array().ok_or("E_TYPE: acquired partial-join inputs")?,work,cancel)?};
+  let work=q["grant"]["work"].as_u64().unwrap_or(10000);let retained=v["expectedNextUrl"].is_string();let gaps=if retained{v["lastMissingPremiseEvaluation"].clone()}else{let leaves=v["proofLeaves"].as_array().ok_or("E_TYPE: acquired partial-join inputs")?;let mut result=research_missing_evidence::analyze(objective,leaves,work,cancel)?;result["actualSourceConceptAcquisitionFrontier"]=super::document_concept_induction::source_acquisition_frontier(v["sources"].as_array().ok_or("E_TYPE: exact original source inventory")?,leaves);result};
   let choice=source_discovery::execute_ranked(q,cancel,|c|research_missing_evidence::rank(c,&gaps))?;
   let url=choice["nextCandidates"][0]["url"].as_str().ok_or("E_SCOPE: no authorized next source")?;if v["expectedNextUrl"].is_string()&&v["expectedNextUrl"]!=url{return Err("E_EVIDENCE: same retained evidence no longer selects original URL".into());}
   v["expectedNextUrl"]=json!(url);v["lastMissingPremiseEvaluation"]=gaps.clone();

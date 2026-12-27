@@ -64,7 +64,8 @@ fn derive_force(s:&Interaction,text:&str,graph:&Value,profile:&Value,rank:usize,
  for(lemma,attested)in forms.iter().filter(|(lemma,r)|lemma.as_str()==surface&&r.get(surface).is_some()){
   if attested[surface]["occurrences"].as_u64().unwrap_or(0)<1{continue;}let atom=Atom{predicate:format!("ja:unmarked:{lemma}"),arguments:vec![subject.1.clone(),object.1.clone()],negative:false};if atom.validate(!question).is_err(){continue;}
   let evidence=json!({"language":"ja","sourceSpeechForce":force_witness,"sourceCaseRoleProfileRevision":profile["revision"],"sourceCaseRoleFitSha256":profile["sourceSha256"],"sourceRootOrder":role_order,"sourceRootOrderEvidence":profile["sourceRootRoleOrderEvidence"][&role_order],"sourceLemma":lemma,"sourceObservedForm":surface,"sourceUnmarkedTransitiveFormEvidence":attested[surface],"sourceInterrogativeEvidence":[subject.6,object.6],"sourceSubjectSpan":subject.2,"sourceSubjectCaseSpan":subject.3,"sourceSubjectCase":subject.4,"sourceSubjectCaseEvidence":subject.5,"sourceObjectSpan":object.2,"sourceObjectCaseSpan":object.3,"sourceObjectCase":object.4,"sourceObjectCaseEvidence":object.5,"sourcePredicateSpan":root["byteSpan"],"completeSourceCoverage":true,"sourceTokensCovered":covered,"structureRank":rank,"queryOnlyCaseRoleProjection":projection,"canonicalUnmarkedSourceFormOnly":true,"sourceTemporalAndPolarityScopeQualified":false,"crossLanguageRoleEquivalenceAsserted":false,"generalLanguageQualified":false,"externalModel":false});
-  out.push(json!({"meaning":{"act":if question{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence},"sourceEvidence":evidence}));
+  let role_participant=|role:&str,value:&Value,span:&Value|{let head=nodes.iter().find(|n|n["byteSpan"][0]==span[0]&&n["partOfSpeech"]!="ADP");json!({"entity":value,"role":role,"originalSourceSpan":span,"sourceHeadTag":head.map(|n|n["tag"].clone()),"sourceHeadSurface":head.map(|n|n["surface"].clone()),"sourcePossessiveMarkers":[],"actualOriginalCaseRoleWitness":true,"grammaticalRoleNotWorldFact":true})};
+  out.push(json!({"meaning":{"act":if question{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence,"sourceRoleParticipants":[role_participant("subject",&subject.1,&subject.2),role_participant("object",&object.1,&object.2)]},"sourceEvidence":evidence}));
  }out
 }
 /// Independent source-case reconstruction from exact spelling segmentation.
@@ -154,3 +155,8 @@ pub(super) fn render_original_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel
  }}}
  Ok(None)
 }
+
+/// The common source-factor path uses actual original case-role evidence.
+/// Unqualified Japanese pronoun identity remains unresolved; no person,
+/// polarity or tense is invented to obtain an otherwise complete reading.
+pub(super) fn factorized_source_rows(s:&Interaction,graph:&Value,rank:usize,ask:bool,memory:u64)->Result<Vec<Value>,String>{let profile=control_language_structure::case_role_runtime::get(memory/4)?;let mut rows=derive(s,&s.text,graph,profile,rank,false);if rows.is_empty(){rows=derive(s,&s.text,graph,profile,rank,true);}Ok(rows.into_iter().filter(|r|r["meaning"]["act"]==if ask{"query"}else{"assert"}).map(|mut row|{let e=row["sourceEvidence"].clone();row["completeSourceCoverage"]=e["completeSourceCoverage"].clone();row["sourceTokensCovered"]=e["sourceTokensCovered"].clone();row["sourceRoles"]=json!({"subjectSpan":e["sourceSubjectSpan"],"predicateSpan":e["sourcePredicateSpan"],"objectSpan":e["sourceObjectSpan"],"originalPredicate":e["sourceObservedForm"]});row["lexicalEvidence"]=json!({"sourceAttestedVerb":e["sourceUnmarkedTransitiveFormEvidence"]["occurrences"].as_u64().unwrap_or(0)>0,"lemma":e["sourceLemma"],"actualOriginalCaseRoleSourceWitness":e});row}).collect())}

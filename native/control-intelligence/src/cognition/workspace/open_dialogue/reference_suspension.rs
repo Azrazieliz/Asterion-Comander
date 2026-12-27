@@ -15,7 +15,7 @@ pub(super) fn offer(s:&mut Interaction,m:&control_language_structure::StructureM
  let mut unique=BTreeMap::new();
  for (rank,g) in graphs(base,lattice){
   for r in derive_scoped(s,m,g,rank,memory,true,true,cancel,lex)?{
-   if !structurally_admitted(&r)||r["meaning"]["act"]!="query"||r["unresolvedReference"].is_null(){continue;}
+   if !structurally_admitted(&r)||r["meaning"]["act"]!="query"||r["unresolvedReference"].is_null()||r["unresolvedReference"]["options"].as_array().is_none_or(|v|v.len()<2){continue;}
    if independent.as_ref().is_some_and(|v|v["templateAtoms"]!=r["meaning"]["atoms"]){continue;}
    let key=json!([r["meaning"]["atoms"],r["unresolvedReference"],r["sourceRoles"]]).to_string();unique.entry(key).or_insert(r);
   }

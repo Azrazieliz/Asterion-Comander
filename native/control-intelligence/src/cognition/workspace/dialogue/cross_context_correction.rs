@@ -279,3 +279,18 @@ pub(super) fn factorized_marker(s:&Interaction,language:&str,grant:&Value,c:&Ato
  else{let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);evidence=bank.english_senses(language,&prefix.to_lowercase(),None,c)?.into_iter().filter(marker).collect();}
  if evidence.is_empty(){return Ok(None);}let width=raw[delimiter..].chars().next().map(char::len_utf8).unwrap_or(1);Ok(Some(json!({"originalMarkerText":prefix,"originalMarkerSpan":[start,end],"originalDelimitedScopeStart":end+width,"actualSourceLexicalSenses":evidence,"actualOriginalRevisionIntent":true,"lexicalSenseNotRoleEquivalence":true})))
 }
+
+/// Transfer a correction to an independently acquired earlier clause of
+/// the same original utterance. The earlier clause has not become a
+/// world fact. Source-disjoint role paths qualify a reading; an original
+/// bilingual lexical/role overlap alone remains an explicit owner choice.
+pub(super) fn factorized_local_projections(s:&Interaction,original:&Atom,prior:&Atom,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let compatible=|a:&Atom|a.predicate==prior.predicate&&a.arguments.len()==prior.arguments.len()&&a.arguments.first()==prior.arguments.first()&&*a!=*prior&&if a.negative||a.arguments==prior.arguments{a.arguments==prior.arguments&&a.negative!=prior.negative}else{!prior.negative};
+ let mut candidates=BTreeMap::<String,Value>::new();if compatible(original){candidates.insert(original.key(),json!({"replacementAtom":original,"actualExactSameOriginalPredicate":true,"sourceDisjointValidated":true}));}
+ for row in role_equivalence_learning::correction_candidates(s,original,c){let Ok(a)=decode::<Atom>(&row["atom"],"source-local qualified role projection")else{continue;};if compatible(&a){candidates.entry(a.key()).or_insert_with(||json!({"replacementAtom":a,"mappingPath":row["mappingPath"],"sourceDisjointValidated":true}));}}
+ if !candidates.is_empty(){return Ok(candidates.into_values().collect());}
+ let Some((language,lemma))=original.predicate.split_once(':').filter(|(l,w)|matches!(*l,"fr"|"de")&&!w.contains(':'))else{return Ok(vec![]);};if prior.predicate.contains(':'){return Ok(vec![]);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(vec![]);}
+ let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/2);let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);
+ for sense in inter.english_senses(language,lemma,Some("VERB"),c)?{if !marker_members(&sense).iter().any(|w|w==&prior.predicate){continue;}let synset=sense["englishSourceSynset"].as_str().unwrap_or("");let Some(role)=super::interlingual_dialogue::english_role_witness(&mut english,&prior.predicate,synset,c)?else{continue;};let candidate=Atom{predicate:prior.predicate.clone(),arguments:original.arguments.clone(),negative:original.negative};if compatible(&candidate){candidates.entry(candidate.key()).or_insert_with(||json!({"replacementAtom":candidate,"sourceLexicalMapping":{"originalForeignAtom":original,"originalSense":sense,"targetNativeRoleWitness":role,"independentRoleMappingEstablished":false,"requiresOwnerConfirmation":true},"sourceDisjointValidated":false}));}}
+ Ok(candidates.into_values().collect())
+}

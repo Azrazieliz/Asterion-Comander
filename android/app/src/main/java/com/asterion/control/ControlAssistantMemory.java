@@ -658,7 +658,7 @@ final class ControlAssistantMemory {
     private static boolean qualifiedWitness(JSONObject w){
         if(w==null||!Boolean.TRUE.equals(w.opt("independentQualificationEstablished"))||!Boolean.FALSE.equals(w.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(w.opt("externalEffectsAuthorized"))||
             !w.optString("experienceId").matches("[a-f0-9]{64}")||!w.optString("witnessDigest").matches("[a-f0-9]{64}"))return false;
-        return java.util.Set.of("native-executable-outcome","native-inductive-rule-outcome","native-qualified-observed-principle","native-qualified-document-explanation").contains(w.optString("kind"));
+        return java.util.Set.of("native-executable-outcome","native-inductive-rule-outcome","native-qualified-observed-principle","native-qualified-document-explanation","native-attributed-explanation-mechanism").contains(w.optString("kind"));
     }
     private static void clearContinualExperience(SQLiteDatabase db,String id){
         db.delete("continual_experience_dependency","id=?",new String[]{id});db.delete("continual_experience","id=?",new String[]{id});
@@ -701,7 +701,7 @@ final class ControlAssistantMemory {
     private static boolean relevantExperience(JSONObject w,String query,java.util.Set<String> artifacts){
         if(artifacts.contains(w.optString("artifactIdentity")))return true;
         if("native-qualified-observed-principle".equals(w.opt("kind"))&&artifacts.contains("current-original-structured-observation"))return true;
-        if("native-qualified-document-explanation".equals(w.opt("kind")))return !query.isBlank();
+        if("native-qualified-document-explanation".equals(w.opt("kind"))||"native-attributed-explanation-mechanism".equals(w.opt("kind")))return !query.isBlank();
         JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
         if(role.isBlank())return false;
         // Exact logical role names are retrieval cues only; native source
@@ -710,9 +710,19 @@ final class ControlAssistantMemory {
         return !term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
     }
     static JSONArray continualExperienceCandidates(Context app,String project,String conversation,String query,java.util.Set<String> artifacts)throws Exception{
-        JSONArray out=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;
+        JSONArray out=new JSONArray(),structural=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;
         synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id LIMIT 256",new String[]{project,conversation})){
-            while(row.moveToNext()&&out.length()<16){JSONObject v=openContinualExperience(row,project,conversation);if(v!=null&&relevantExperience(v.getJSONObject("witness"),query,artifacts))out.put(v);}
+            while(row.moveToNext()&&out.length()<16){JSONObject v=openContinualExperience(row,project,conversation);if(v==null)continue;JSONObject w=v.getJSONObject("witness");if(!relevantExperience(w,query,artifacts))continue;
+                // Unnamed structural concepts are useful to unfamiliar
+                // native roles, but must not crowd exact current artifacts
+                // or typed named-source matches out of a bounded reopen.
+                String kind=w.optString("kind");boolean unnamed="native-qualified-document-explanation".equals(kind)||"native-attributed-explanation-mechanism".equals(kind);
+                JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
+                String text=query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," "),term=role.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").strip();
+                boolean exact=artifacts.contains(w.optString("artifactIdentity"))||!term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
+                if(unnamed&&!exact){if(structural.length()<16)structural.put(v);}else out.put(v);
+            }
+            for(int i=0;i<structural.length()&&out.length()<16;i++)out.put(structural.getJSONObject(i));
         }finally{helper.close();}}return out;
     }
     static JSONObject currentContinualExperience(Context app,String project,String conversation,String id)throws Exception{

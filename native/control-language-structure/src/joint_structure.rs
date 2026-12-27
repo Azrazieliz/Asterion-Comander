@@ -5,19 +5,28 @@
 //! trained transition model. Scores are hypotheses, not accepted meaning.
 use super::*;
 use std::{cell::RefCell,collections::VecDeque,marker::PhantomData,rc::Rc};
-// Cache only within one native request, never across owner conversations.
-// A key includes exact original bytes, native model identity and search grant.
+// Cache only within one exact native objective. A host-resident continuation
+// can preserve original lexical structure between renewable work slices;
+// a different request, source, model identity, permission context or an
+// untrusted serialized restart still starts a fresh transient scope.
 #[derive(PartialEq,Eq)]struct SyntaxKey{revision:String,model_instance:usize,source_digest:String,width:usize,maximum_graphs:usize,memory:u64,greedy:bool}
 struct SyntaxEntry{key:SyntaxKey,value:Value,minimum:u64,bytes:u64}
-#[derive(Default)]struct RequestCache{depth:usize,bytes:u64,entries:VecDeque<SyntaxEntry>}
+#[derive(Default)]struct RequestCache{depth:usize,bytes:u64,entries:VecDeque<SyntaxEntry>,host_scope:Option<String>}
 thread_local!{static REQUEST_CACHE:RefCell<RequestCache>=RefCell::new(RequestCache::default());}
-/// Keeps transient original source hypotheses available across related native
-/// routes in one request. The non-Send guard clears them on outermost exit.
-pub struct RequestScope(PhantomData<Rc<()>>);
-pub fn request_scope()->RequestScope{REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.entries.clear();c.bytes=0;}c.depth+=1;});RequestScope(PhantomData)}
-impl Drop for RequestScope{fn drop(&mut self){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.entries.clear();c.bytes=0;}});}}
-fn cache_trim(c:&mut RequestCache,budget:u64){while c.bytes>budget||c.entries.len()>12{if let Some(row)=c.entries.pop_front(){c.bytes=c.bytes.saturating_sub(row.bytes);}else{break;}}}
-fn cache_budget(memory:u64)->u64{(memory/32).min(8<<20)}
+/// Only an exact host-native cursor with an admitted continuation lease
+/// may keep the thread-local syntax results on outermost exit. All public
+/// and unrelated conversational scopes clear them as before.
+pub struct RequestScope{_marker:PhantomData<Rc<()>>,host:bool,retain:bool}
+pub fn request_scope()->RequestScope{REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.entries.clear();c.bytes=0;c.host_scope=None;}c.depth+=1;});RequestScope{_marker:PhantomData,host:false,retain:false}}
+pub fn exact_host_request_scope(identity:&str,continuation:bool)->RequestScope{
+ let host=REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();let outer=c.depth==0;if outer{if !continuation||c.host_scope.as_deref()!=Some(identity){c.entries.clear();c.bytes=0;}c.host_scope=Some(identity.into());}c.depth+=1;outer});
+ RequestScope{_marker:PhantomData,host,retain:false}
+}
+pub fn clear_host_continuation_cache(){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0&&c.host_scope.is_some(){c.entries.clear();c.bytes=0;c.host_scope=None;}});}
+impl RequestScope{pub fn retain_exact_host_continuation(&mut self){if self.host{self.retain=true;}}}
+impl Drop for RequestScope{fn drop(&mut self){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0&&!(self.host&&self.retain){c.entries.clear();c.bytes=0;c.host_scope=None;}});}}
+fn cache_trim(c:&mut RequestCache,budget:u64){while c.bytes>budget{if let Some(row)=c.entries.pop_front(){c.bytes=c.bytes.saturating_sub(row.bytes);}else{break;}}}
+fn cache_budget(memory:u64)->u64{memory/32}
 fn cache_key(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,greedy:bool)->SyntaxKey{SyntaxKey{revision:model.revision.clone(),model_instance:model as *const StructureModel as usize,source_digest:hash(text.as_bytes()),width,maximum_graphs,memory,greedy}}
 /// Cache retention must fit alongside the estimated current syntax workspace.
 pub(crate) fn reserve_syntax_workspace(memory:u64,minimum:u64){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache_trim(&mut cache,cache_budget(memory).min(memory.saturating_sub(minimum)));});}

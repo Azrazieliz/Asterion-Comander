@@ -138,7 +138,7 @@ struct Interaction{
     #[serde(skip)] meaning_memory_grant:u64,
 }
 mod cursor_cache;
-pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);}
+pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
 /// Exact serialized extent without allocating a speculative full checkpoint
 /// byte vector for each admission/phase transition.
 pub(super) fn serialized_extent<T:Serialize>(value:&T)->Result<u64,String>{
@@ -155,20 +155,23 @@ fn digest(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative
 fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or_else(||format!("E_INPUT: nonempty {key}"))}
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
-fn validate_resumed_interaction(s:Interaction,q:&Value)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+fn validate_resumed_interaction(s:Interaction,q:&Value,host_resident:bool)->Result<Interaction,String>{
+        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
-    s.knowledge.validate_resume()?;Ok(s)
+    // The local native cursor is a moved working object previously emitted
+    // by this process, bound to the exact host/source/checkpoint token.
+    // Serialized/imported checkpoints still receive the full index replay.
+    if !host_resident{s.knowledge.validate_resume()?;}Ok(s)
 }
 fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
-    if q.get("checkpointReference").is_some(){return validate_resumed_interaction(cursor_cache::take(q)?,q);}
+    if q.get("checkpointReference").is_some(){return validate_resumed_interaction(cursor_cache::take(q)?,q,true);}
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
-        return validate_resumed_interaction(decode(&cp["value"],"interaction checkpoint")?,q);
+        return validate_resumed_interaction(decode(&cp["value"],"interaction checkpoint")?,q,false);
     }
     let text=nonempty(q,"text")?;let source=nonempty(q,"sourceId")?;
     let language=q.get("language").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: language")).transpose()?.unwrap_or_else(||"en".into());
@@ -1028,6 +1031,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "paraphrase-parse"=>paraphrase_feedback::advance_candidate(s,grant,cancel)?,
         "objective-understand"=>objective_understanding::advance(s,grant,cancel)?,
         "joint-discourse-acquire"=>open_dialogue::advance_joint_reference(s,grant,cancel)?,
+        "mixed-source-acquire"=>open_dialogue::advance_mixed_source(s,grant,cancel)?,
         "original-native-construction"=>original_construction::advance(s,grant,cancel)?,
         "original-native-program-execution"=>original_construction::advance_run(s,grant,cancel)?,
         "native-computation-skill-execution"=>native_skill_dialogue::advance(s,grant,cancel)?,
@@ -1132,6 +1136,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::historical_owner_recall_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::project_intent_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::proposition_context_choose(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&open_dialogue::mixed_source_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_factorized_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::composed_scope_first(s,grant,cancel)?{return Ok(());}
@@ -1679,11 +1684,9 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             if !evidence::prepare_dependency_paths(s,grant,cancel)?{return Ok(());}
             }
-            let demand=meaning_context::demand_atoms(s)?;let mut request=json!({"operation":"cognition.semantic.reason","checkpoint":s.knowledge,
-                "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)});
-            if let Some(atoms)=demand{request["demandAtoms"]=json!(atoms);}
-            let result=semantic::execute_cancelable(&request,cancel)?;
-            s.knowledge=decode(&result["checkpoint"],"semantic result")?;
+            let demand=meaning_context::demand_atoms(s)?.unwrap_or_default();
+            let maximum=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let result=s.knowledge.advance_native(maximum,memory,&demand,cancel)?;
             experience(s,"semantic.reason",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(true),Value::Null);
             if result["state"]=="blocked"{reject(s,"semantic-inference",result);}
             else if result["complete"]==true{s.pending=None;s.phase="verify".into();s.blocker=Value::Null;}
@@ -2265,8 +2268,10 @@ fn advance_reviewed_planning(s:&mut Interaction,grant:&Value)->Result<(),String>
 }
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let native_request_started=std::time::Instant::now();let mut phase_wall_receipts=Vec::new();
-    let _syntax_scope=control_language_structure::joint_structure::request_scope();
-    let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;resume_reviewed_planning(&mut s,q)?;let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
+    let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;resume_reviewed_planning(&mut s,q)?;
+    let host_identity=if q["cacheContinuation"]==true&&q["requestId"].as_str().is_some_and(|id|!id.is_empty()){Some(digest("control.interaction.native-syntax-scope",&json!([q["requestId"],s.source,s.id,s.input_bindings.get("text"),s.input_bindings.get("model"),s.input_bindings.get("reviewedSources"),s.input_bindings.get("discourse")]))?)}else{None};
+    let mut syntax_scope=if let Some(id)=&host_identity{control_language_structure::joint_structure::exact_host_request_scope(id,q.get("checkpointReference").is_some())}else{control_language_structure::joint_structure::request_scope()};
+    let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
     if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
     let turns=grant.get("transitions").map(|v|v.as_u64().ok_or("E_TYPE: cognitive transition grant")).transpose()?.unwrap_or(8);
     let limit=grant.get("work").map(|v|v.as_u64().ok_or("E_TYPE: cognitive work grant")).transpose()?.unwrap_or(10000);
@@ -2284,8 +2289,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         phase_wall_receipts.push(json!({"originalPhase":phase,"elapsedMs":phase_started.elapsed().as_secs_f64()*1000.}));
         if let Err(error)=phase_result{
             if error.starts_with("E_CANCELLED")||error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){s.blocker=json!({"kind":"resource","detail":error});zero_progress=true;}
-            else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));compound::advance(&mut s)?;}break;
-        }compound::advance(&mut s)?;
+            else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));compound::advance(&mut s)?;open_dialogue::advance_mixed_execution(&mut s,&grant,cancel)?;}break;
+        }compound::advance(&mut s)?;open_dialogue::advance_mixed_execution(&mut s,&grant,cancel)?;
         if s.phase=="blocked"&&matches!(s.blocker["kind"].as_str(),Some("linguistic-acquisition-required"|"linguistic-or-formal-evidence"|"missing-predicate")){
             objective_understanding::begin(&mut s,false);
         }else if s.phase=="blocked"{objective_understanding::begin_reconsideration(&mut s);}
@@ -2534,7 +2539,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
         "generalLanguageQualified":false,"generalIntelligenceQualified":false});
     if result["state"]=="suspended"&&q["cacheContinuation"]==true{
-        if let Some(reference)=cursor_cache::retain(s,q,&result["checkpoint"],memory){result["continuationReference"]=reference;}
+        if let Some(reference)=cursor_cache::retain(s,q,&result["checkpoint"],memory){syntax_scope.retain_exact_host_continuation();result["continuationReference"]=reference;}
     }else if let Some(id)=q["requestId"].as_str(){cursor_cache::retire(id);}
     Ok(result)
 }

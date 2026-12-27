@@ -1070,7 +1070,9 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
         if let [row]=priors.as_slice(){s.revision_receipt["priorAtom"]=row["priorAtom"].clone();s.revision_receipt["priorSources"]=row["priorSources"].clone();s.revision_receipt["historicalFactId"]=row["factId"].clone();}
     }else if let Some(targets)=s.meaning["supersedesFacts"].as_array(){
         let ids=targets.iter().filter_map(|r|r["priorFactId"].as_str()).collect::<BTreeSet<_>>();
-        if ids.is_empty()||ids.len()!=targets.len()||add.len()!=targets.len(){return Err("E_REVISION: invalid atomic correction scope".into());}
+        let independent=&s.meaning["actualJointCorrectionAndAssertion"];let extra=if independent["actualAllOriginalSourceClausesCovered"]==true&&independent["actualAtomicRevisionScope"]==true&&independent["actualOriginalCorrectionTargets"]==json!(targets)&&s.meaning["actualMixedSourceOperationDigest"].is_string(){decode::<Vec<Atom>>(&independent["actualOriginalIndependentAssertionAtoms"],"independent exact source assertion siblings")?}else{vec![]};
+        let replacement_atoms=targets.iter().map(|r|decode::<Atom>(&r["replacementAtom"],"exact atomic replacement")).collect::<Result<Vec<_>,_>>()?;let expected=extra.iter().chain(&replacement_atoms).map(Atom::key).collect::<BTreeSet<_>>();let actual=add.iter().map(|f|f.atom.key()).collect::<BTreeSet<_>>();
+        if ids.is_empty()||ids.len()!=targets.len()||expected!=actual||actual.len()!=add.len()||extra.iter().any(|a|a.validate(true).is_err()){return Err("E_REVISION: invalid atomic correction and independent sibling scope".into());}
         let mut priors=vec![];
         for target in targets{
             let Some(prior)=s.knowledge.bases.iter().find(|f|Some(f.id.as_str())==target["priorFactId"].as_str()&&json!(f.atom)==target["priorAtom"]&&json!(f.sources)==target["priorSources"]&&f.valid.contains(s.time))else{return Err("E_REVISION: atomic source correction target changed".into());};
@@ -1079,7 +1081,7 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
         }
         let mut bases=s.knowledge.bases.iter().filter(|f|!ids.contains(f.id.as_str())).cloned().collect::<Vec<_>>();let replacement=add.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();bases.extend(add);
         s.knowledge=ReasonState::new(bases,s.knowledge.rules.clone())?;
-        s.revision_receipt=json!({"supersededFacts":ids,"priorAtoms":priors.iter().map(|r|r["priorAtom"].clone()).collect::<Vec<_>>(),"atomicCorrectionTargets":priors,"replacementAtoms":replacement,"replacementSource":s.source,"allOriginalTargetsRevalidated":true,"siblingFactsPreserved":true});
+        s.revision_receipt=json!({"supersededFacts":ids,"priorAtoms":priors.iter().map(|r|r["priorAtom"].clone()).collect::<Vec<_>>(),"atomicCorrectionTargets":priors,"replacementAtoms":replacement,"actualIndependentNewAssertionAtoms":extra,"replacementSource":s.source,"allOriginalTargetsRevalidated":true,"siblingFactsPreserved":true});
     }else if let Some(event)=s.meaning["eventCorrection"]["event"].as_str(){
         let revision=&s.meaning["eventCorrection"];
         let rows=revision["priorFacts"].as_array().ok_or("E_REVISION: event correction target facts")?;
@@ -1485,3 +1487,13 @@ pub(super) fn joint_answer_surface(s:&Interaction,a:&Atom,grant:&Value,c:&Atomic
 pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{proof_discourse_program::advance(s,grant,c)}
 pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);}
 pub(super) fn resolve_original_pronoun_scoped(s:&Interaction,node:&Value,slot:usize,anchors:&Value)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence_scoped(s,node,slot,anchors)}
+pub(super) fn mixed_source_language_candidates(s:&Interaction,grant:&Value)->Result<(Vec<String>,bool,Value),String>{let selected=automatic_language::candidates(s,grant)?;let mut langs=selected.languages;if langs.is_empty()&&matches!(s.language.as_str(),"en"|"auto"){langs.push("en".into());}Ok((langs,selected.explicit,selected.evidence))}
+
+pub(super) fn retain_mixed_operation_history(s:&mut Interaction){let mut delta=json!({});retain_history(s,&mut delta);if let Some(rows)=delta.as_object(){for(k,v)in rows{s.discourse[k]=v.clone();}}}
+
+pub(super) fn joint_japanese_source_rows(s:&Interaction,g:&Value,i:usize,ask:bool,memory:u64)->Result<Vec<Value>,String>{japanese_roles::factorized_source_rows(s,g,i,ask,memory)}
+pub(super) fn mixed_source_reference_candidate(s:&Interaction,language:&str,grant:&Value)->Result<bool,String>{
+ let words=s.text.split(|c:char|!c.is_alphabetic()&&c!='\'').filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();if language=="en"{return Ok(words.iter().any(|w|role_discourse::source_pronoun_profile_candidate(w)));}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if let Some(pack)=control_language_structure::multilingual_pack::get(language,memory)?{return Ok(words.iter().any(|w|pack.surface["pronounProfiles"].get(w.as_str()).and_then(Value::as_object).is_some_and(|r|r.keys().any(|k|k.starts_with("3:")))));}Ok(false)
+}
+pub(super) fn joint_source_local_correction_projections(s:&Interaction,original:&Atom,prior:&Atom,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{cross_context_correction::factorized_local_projections(s,original,prior,grant,c)}

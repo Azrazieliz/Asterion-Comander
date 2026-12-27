@@ -20,7 +20,7 @@ fn latest_groups(s:&Interaction)->Vec<Value>{
  let old=conversation_graph::retained_proposition_groups(s);let order=super::super::meaning_context::source_order(s);
  let Some(source)=order.first().cloned().or_else(||old.first().and_then(|g|g["actualOriginalSource"].as_str()).map(str::to_owned))else{return old;};
  let mut rows=super::super::meaning_context::proposition_groups(s).into_iter().filter(|g|g["actualOriginalSource"]==source).collect::<Vec<_>>();let mut seen=rows.iter().map(group_key).collect::<BTreeSet<_>>();
- for g in old.into_iter().filter(|g|g["actualOriginalSource"]==source){if seen.insert(group_key(&g)){rows.push(g);}}if rows.len()>8{return vec![];}rows
+ for g in old.into_iter().filter(|g|g["actualOriginalSource"]==source){if seen.insert(group_key(&g)){rows.push(g);}}rows
 }
 /// Exact source mention identity is only a constraint on contextual
 /// alternatives. A shared noun, goal, or proposition does not establish
@@ -31,7 +31,7 @@ pub(super) fn proposition_candidates(s:&Interaction,mentions:&[String])->(Vec<Va
   return (groups,json!({"referenceMode":"implicit-nearest-actual-proposition-cohort","currentSource":s.source,"priorTopicNotAutomaticallyResumed":true}));
  }
  let wanted=mentions.iter().map(|n|normalized(n)).collect::<BTreeSet<_>>();
- let mut out=vec![];let mut seen=BTreeSet::new();let mut matching_goals=vec![];let mut overflow=false;
+ let mut out=vec![];let mut seen=BTreeSet::new();let mut matching_goals=vec![];
  for goal in intent_context::planning_references(s){
   let names=goal["entities"].as_array().into_iter().flatten().filter_map(Value::as_str).map(normalized).collect::<BTreeSet<_>>();
   if wanted.is_subset(&names){matching_goals.push(goal);}
@@ -42,11 +42,9 @@ pub(super) fn proposition_candidates(s:&Interaction,mentions:&[String])->(Vec<Va
    let names=participants(&group).iter().map(|n|normalized(n)).collect::<BTreeSet<_>>();
    if !wanted.is_subset(&names){continue;}
    let key=json!([group["actualOriginalSource"],a,b,group["actualOriginalAnswerBindings"],group["actualGroundedPropositions"]]).to_string();
-   if seen.insert(key){if out.len()>=8{overflow=true;break;}out.push(group);}
+   if seen.insert(key){out.push(group);}
  }
- // Never turn a truncated set into a falsely unique reference.
- if overflow{out.clear();}
- (out,json!({"referenceMode":"explicit-shared-source-role-participant","exactMentionConstraints":mentions,"matchingRetainedIntentReferences":matching_goals,"candidateLimitExceeded":overflow,"goalConditionsNotObservations":true,"referenceDoesNotEstablishPropositionIdentity":true}))
+ (out,json!({"referenceMode":"explicit-shared-source-role-participant","exactMentionConstraints":mentions,"matchingRetainedIntentReferences":matching_goals,"actualAllRetainedSourceMatchesConsidered":true,"goalConditionsNotObservations":true,"referenceDoesNotEstablishPropositionIdentity":true}))
 }
 /// Preserve source attribution and independently measure polarity and time.
 /// A withdrawn proof, an opposing proof, and a distinct temporal observation
@@ -74,17 +72,9 @@ pub(super) fn has_candidate(s:&Interaction)->bool{
 /// propositional queries. Returning the explicit conversational order with
 /// original spans avoids separate recency orderings for "it" and "why".
 pub(super) fn reference_propositions(s:&Interaction)->(Vec<String>,BTreeMap<String,Vec<Value>>){
- let mut order=super::super::meaning_context::source_order(s);let mut groups=BTreeMap::<String,Vec<Value>>::new();for group in super::super::meaning_context::proposition_groups(s){if let Some(source)=group["actualOriginalSource"].as_str(){let rows=groups.entry(source.into()).or_default();if rows.len()<8&&!rows.iter().any(|old|group_key(old)==group_key(&group)){rows.push(group);}}}
- for row in conversation_graph::entries(s){
-  let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v))else{continue;};
-  let Some(end)=row["originalUtteranceByteSpan"][1].as_u64()else{continue;};
-  if source==s.source&&end>s.source_text_origin_offset{continue;}
-  if !order.iter().any(|v|v==source){order.push(source.to_owned());}
-  for group in row["actualPropositionFocus"].as_array().into_iter().flatten().take(8){
-   if group["actualOriginalSource"]!=source{continue;}
-   let Some(end)=group["actualOriginalSourceSpan"][1].as_u64()else{continue;};if source==s.source&&end>s.source_text_origin_offset{continue;}
-   let rows=groups.entry(source.into()).or_default();if rows.len()<8&&!rows.iter().any(|old|group_key(old)==group_key(group)){rows.push(group.clone());}
-  }
- }
- (order,groups)
+ let mut order=super::super::meaning_context::source_order(s);let mut order_seen=order.iter().cloned().collect::<BTreeSet<_>>();let mut groups=BTreeMap::<String,Vec<Value>>::new();let mut seen=BTreeSet::<String>::new();
+ for group in super::super::meaning_context::proposition_groups(s){if let Some(source)=group["actualOriginalSource"].as_str(){if seen.insert(group_key(&group)){groups.entry(source.into()).or_default().push(group);}}}
+ for row in conversation_graph::entries(s){let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v))else{continue;};let Some(end)=row["originalUtteranceByteSpan"][1].as_u64()else{continue;};if source==s.source&&end>s.source_text_origin_offset{continue;}if order_seen.insert(source.to_owned()){order.push(source.into());}
+  for group in row["actualPropositionFocus"].as_array().into_iter().flatten(){if group["actualOriginalSource"]!=source{continue;}let Some(end)=group["actualOriginalSourceSpan"][1].as_u64()else{continue;};if source==s.source&&end>s.source_text_origin_offset{continue;}if seen.insert(group_key(group)){groups.entry(source.into()).or_default().push(group.clone());}}
+ }(order,groups)
 }
