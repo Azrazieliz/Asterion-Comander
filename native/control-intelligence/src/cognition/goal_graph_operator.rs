@@ -5,6 +5,7 @@ use super::{engineering,native_skill,grammar_type,esc,sha,st,witness_pins,R};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 #[path="goal_graph_link_overlay.rs"] mod link_overlay;
+#[path="goal_graph_direct_search.rs"] pub(super) mod direct_search;
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
 fn related(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}
@@ -32,7 +33,7 @@ fn variable_role_contract(shape:&Value)->bool{
 /// record is available. Internal linked ports are already marked by the
 /// capsule's derived externalInputShape and never become caller operands.
 fn external_stage_roles(shape:&Value,path:&str,stage:&str,current:&[Port],out:&mut Vec<Port>,depth:u8)->Option<()>{
- if depth>16||out.len()>128{return None;}if shape["kind"]=="supplied-by-upstream"{return Some(());}
+ if depth>64{return None;}if shape["kind"]=="supplied-by-upstream"{return Some(());}
  let full=format!("/{stage}{path}");
  let whole_possible=current.iter().any(|r|native_skill::compatible(&r.shape,shape));
  let exact_whole=whole_possible&&current.iter().any(|r|exact_rank(&full,&r.path)>0&&native_skill::compatible(&r.shape,shape));

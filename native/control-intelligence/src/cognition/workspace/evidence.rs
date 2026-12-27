@@ -1041,7 +1041,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         // A specific ordinary document question need not parse every
         // unrelated paragraph before answering. Historical correction
         // sources and broad original objectives remain exhaustive.
-        if kind=="document"&&source.historical_owner_provenance()?.is_none(){q["focusQuestion"]=json!(s.text);let pin=asterion_store::persistence::hash(s.text.as_bytes());if let Some(plan)=s.evidence.receipts.iter().filter_map(|r|r["focusedOriginalDocumentScope"].get("focusRequestPlan")).find(|p|p["originalQuestionSha256"]==pin){q["focusRequestPlan"]=plan.clone();}}
+        if kind=="document"&&source.historical_owner_provenance()?.is_none(){q["focusQuestion"]=json!(s.text);q["focusQuestionLanguage"]=json!(s.language);let pin=asterion_store::persistence::hash(s.text.as_bytes());if let Some(plan)=s.evidence.receipts.iter().filter_map(|r|r["focusedOriginalDocumentScope"].get("focusRequestPlan")).find(|p|p["originalQuestionSha256"]==pin){q["focusRequestPlan"]=plan.clone();}}
         if let Some(language)=&source.language{q["language"]=json!(language);}
     }
     let retained=if kind=="document"&&source.historical_owner_provenance()?.is_none(){document_span_cache::current(s,source,available)?}else{vec![]};

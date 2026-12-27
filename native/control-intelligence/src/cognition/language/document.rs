@@ -94,7 +94,7 @@ fn load(q:&Value,cancel:&AtomicBool)->Result<Document,String>{
     let model=match q.get("model"){Some(v)=>v.clone(),None=>bootstrap_model(cancel)?};
     read_model(&json!({"model":model}))?;
     let all=split(&source_text);if all.is_empty(){return Err("E_DOCUMENT_SOURCE: no nonempty source spans".into());}
-    let selected=if let Some(question)=q["focusQuestion"].as_str(){focus::choose_prepared(&source_text,&all,question,q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel,q.get("focusRequestPlan"))?}else{None};
+    let selected=if let Some(question)=q["focusQuestion"].as_str(){focus::choose_multilingual(&source_text,&all,question,q["focusQuestionLanguage"].as_str().unwrap_or("en"),q["language"].as_str().unwrap_or("en"),q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel,q.get("focusRequestPlan"))?}else{None};
     let (spans,focused_original_scope)=selected.unwrap_or((all,Value::Null));
     Ok(Document{schema:SCHEMA.into(),source_root,source_revision,source_sha256,source_text,
         language:q["language"].clone(),model,spans,cursor:0,pending:None,

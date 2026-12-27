@@ -50,7 +50,7 @@ fn cross_candidates(s:&Interaction,rows:&[(&Fact,Value)],original:&Atom,record:&
   };
   if predicate_witness.is_empty(){continue;}
   let Some(subject)=nominal(language,a,x,&mut inter,&mut english,cancel,&mut nominal_cache,&mut work)?else{continue;};let Some(object)=nominal(language,b,y,&mut inter,&mut english,cancel,&mut nominal_cache,&mut work)?else{continue;};
-  if !head_overlap(&subject)||!head_overlap(&object){continue;}
+  if ![&subject,&object].iter().all(|r|r["exactSourceLabel"]==true||r["fullLexicalComponentCoverage"]==true&&r["uniqueComponentRoleAlignment"]==true){continue;}
   // Different referents that match the lexical head remain competitors,
   // even where only one carries opposite polarity in the historical data.
   let mut tuples=BTreeSet::new();

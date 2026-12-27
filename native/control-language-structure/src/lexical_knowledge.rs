@@ -29,6 +29,8 @@ struct Cached{value:std::sync::Arc<Value>,estimated:u64,age:u64}
 /// is not inflated in full at app startup or under a narrow phone grant.
 pub struct Bank{memory:u64,used:u64,age:u64,cache:BTreeMap<String,Cached>}
 impl Bank{
+    pub fn memory_budget(&self)->u64{self.memory}
+
     pub fn new(memory:u64)->Self{Self{memory,used:0,age:0,cache:BTreeMap::new()}}
     fn shard(&mut self,kind:&str,key:&str,cancel:&AtomicBool)->Result<&Value>{
         self.shard_id(kind,bucket(key),cancel)
