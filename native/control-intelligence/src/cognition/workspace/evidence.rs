@@ -382,7 +382,7 @@ impl Evidence{
     }
 
     pub(super) fn historical_owner_passages(&self)->Result<Vec<Value>,String>{
-        let mut rows=vec![];for source in &self.sources{if let Some(row)=source.historical_owner_provenance()?{rows.push(row);if rows.len()>=12{break;}}}Ok(rows)
+        let mut rows=vec![];for source in &self.sources{if let Some(row)=source.historical_owner_provenance()?{rows.push(row);}}Ok(rows)
     }
     pub(super) fn historical_owner_answer_sources(&self,answer:&Value)->Result<Vec<Value>,String>{
         let roots=answer["conditionalSolutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()).chain(answer["conditionalRefutations"].as_array().into_iter().flatten().map(|r|&r["evidence"]))

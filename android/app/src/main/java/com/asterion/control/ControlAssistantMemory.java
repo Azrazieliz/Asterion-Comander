@@ -1067,7 +1067,8 @@ final class ControlAssistantMemory {
     static void clearHistoricalOwnerIndex(){synchronized(LOCK){for(HistoricalOwnerIndex v:HISTORICAL_OWNER_INDEX.values())if(v.bits()!=null)java.util.Arrays.fill(v.bits(),(byte)0);HISTORICAL_OWNER_INDEX.clear();}}
     private static void retainHistoricalOwnerIndex(String id,HistoricalOwnerIndex value){
         HistoricalOwnerIndex old=HISTORICAL_OWNER_INDEX.put(id,value);if(old!=null&&old.bits()!=null)java.util.Arrays.fill(old.bits(),(byte)0);
-        while(HISTORICAL_OWNER_INDEX.size()>512){var it=HISTORICAL_OWNER_INDEX.entrySet().iterator();HistoricalOwnerIndex stale=it.next().getValue();it.remove();if(stale.bits()!=null)java.util.Arrays.fill(stale.bits(),(byte)0);}
+        long bytes=0;for(var entry:HISTORICAL_OWNER_INDEX.entrySet())bytes+=128L+entry.getKey().length()*2L+(entry.getValue().bits()==null?0:entry.getValue().bits().length);
+        long allocation=Math.max(0,ProjectSourceText.availableHeap()/64);while(bytes>allocation&&!HISTORICAL_OWNER_INDEX.isEmpty()){var it=HISTORICAL_OWNER_INDEX.entrySet().iterator();var stale=it.next();bytes-=128L+stale.getKey().length()*2L+(stale.getValue().bits()==null?0:stale.getValue().bits().length);HistoricalOwnerIndex dropped=stale.getValue();it.remove();if(dropped.bits()!=null)java.util.Arrays.fill(dropped.bits(),(byte)0);}
     }
     record HistoricalOwnerPassage(String project,String identity,String sourceDigest,int start,int end,String passageDigest,String text,int messageIndex,boolean fullOriginalMessage){}
     record HistoricalOwnerSearch(java.util.List<HistoricalOwnerPassage> passages,boolean partial){HistoricalOwnerSearch{passages=java.util.List.copyOf(passages);}}
@@ -1108,39 +1109,43 @@ final class ControlAssistantMemory {
     static HistoricalOwnerSearch historicalOwnerEvidence(Context c,String project,String currentConversation,String query,InferenceGate.Request request)throws Exception{
         if(!ControlAssistantPreferences.reuseHistory(c)){clearHistoricalOwnerIndex();return new HistoricalOwnerSearch(java.util.List.of(),false);}
         if(BrowserResearchText.PROJECT.equals(project))return new HistoricalOwnerSearch(java.util.List.of(),false);
-        AssistantMemorySearch search=new AssistantMemorySearch(query);if(search.empty())return new HistoricalOwnerSearch(java.util.List.of(),false);
-        int scanned=0,rowsVisited=0;long bytes=0,deadline=android.os.SystemClock.elapsedRealtime()+1800;boolean partial=false;String projectPin=ControlReviewedEvidence.sha(project);
+        long available=ProjectSourceText.availableHeap();int sourceCharacterBudget=(int)Math.min(Integer.MAX_VALUE,available/256L);if(sourceCharacterBudget<4096)return new HistoricalOwnerSearch(java.util.List.of(),true);
+        AssistantMemorySearch search=new AssistantMemorySearch(query,available/32L,sourceCharacterBudget/2);if(search.empty())return new HistoricalOwnerSearch(java.util.List.of(),false);
+        int scanned=0,rowsVisited=0;long bytes=0,deadline=android.os.SystemClock.elapsedRealtime()+1800;long sourceScanWorkBytes=available/3L;boolean partial=false;String projectPin=ControlReviewedEvidence.sha(project);
         java.util.HashMap<String,String> pins=new java.util.HashMap<>();
         synchronized(LOCK){Database helper=new Database(c.getApplicationContext());SecretKey secret=key();try(SQLiteDatabase db=helper.getReadableDatabase();Cursor cursor=db.rawQuery("SELECT id,nonce,updated_ms,length(payload) FROM conversation ORDER BY updated_ms DESC,id",null)){
             while(cursor.moveToNext()){
                 if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");String id=cursor.getString(0);if(currentConversation.equals(id))continue;
-                long size=cursor.getLong(3);if(++rowsVisited>2048||android.os.SystemClock.elapsedRealtime()>deadline){partial=true;break;}
+                long size=cursor.getLong(3);if(++rowsVisited<0||android.os.SystemClock.elapsedRealtime()>deadline){partial=true;break;}
                 byte[] nonce=cursor.getBlob(1);String rowPin=ControlReviewedEvidence.sha(NexusLibraryProtocol.hash(nonce)+":"+size+":"+cursor.getLong(2));
                 HistoricalOwnerIndex cached=HISTORICAL_OWNER_INDEX.get(id);
                 if(cached!=null&&rowPin.equals(cached.rowPin())&&(!projectPin.equals(cached.projectPin())||cached.bits()!=null&&!search.mightMatch(cached.bits())))continue;
-                if(scanned>=256||bytes+size>16L*1024*1024){partial=true;break;}scanned++;bytes+=size;
+                if(size<0||size>sourceScanWorkBytes-bytes||size>ProjectSourceText.availableHeap()/8L){partial=true;break;}scanned++;bytes+=size;
                 try{
                     JSONObject saved=openHistoricalConversation(db,secret,id,nonce,(int)size);String savedProject=saved.getString("project");
                     if(!project.equals(savedProject)){retainHistoricalOwnerIndex(id,new HistoricalOwnerIndex(rowPin,ControlReviewedEvidence.sha(savedProject),null));continue;}
                     JSONArray messages=saved.getJSONArray("messages");byte[] filter=new byte[ProjectSourceIndex.FILTER_BYTES];boolean complete=true;
                     for(int i=messages.length()-1;i>=0;i--){if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");if(android.os.SystemClock.elapsedRealtime()>deadline){partial=true;complete=false;break;}if(!eligibleHistoricalOwner(messages,i))continue;
-                        JSONObject message=messages.getJSONObject(i);String identity=id+"/"+message.getString("id"),text=message.getString("text");if(text.length()>16384)continue;
-                        ProjectSourceIndex.unionHistoryTerms(filter,text);String pin=ControlReviewedEvidence.sha(text);pins.put(identity,pin);search.add(identity,project,"",text,cursor.getLong(2),true);
+                        JSONObject message=messages.getJSONObject(i);String identity=id+"/"+message.getString("id"),text=message.getString("text");ProjectSourceIndex.unionHistoryTerms(filter,text);String pin=ControlReviewedEvidence.sha(text);pins.put(identity,pin);search.add(identity,project,"",text,cursor.getLong(2),true);
                     }
                     if(complete)retainHistoricalOwnerIndex(id,new HistoricalOwnerIndex(rowPin,projectPin,filter));else{java.util.Arrays.fill(filter,(byte)0);break;}
                 }catch(InterruptedException stopped){throw stopped;}catch(Exception unreadable){partial=true;}
             }
         }finally{helper.close();}}
-        java.util.ArrayList<HistoricalOwnerPassage> out=new java.util.ArrayList<>();java.util.HashSet<String> unique=new java.util.HashSet<>();
+        java.util.ArrayList<HistoricalOwnerPassage> out=new java.util.ArrayList<>();java.util.HashSet<String> unique=new java.util.HashSet<>();int used=0;
         for(AssistantMemorySearch.Hit hit:search.selectedHits()){
-            if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");if(!unique.add(hit.id)||out.size()>=4||hit.score<9&&!search.distinctiveExactMatch(hit.excerpt))continue;String pin=pins.get(hit.id);if(pin==null)continue;
-            int start=hit.length<=4096?0:hit.start,end=hit.length<=4096?hit.length:hit.end;String passagePin=hit.length<=4096?pin:ControlReviewedEvidence.sha(hit.excerpt);
-            HistoricalOwnerPassage exact=readPinnedHistoricalOwner(c,project,hit.id,pin,start,end,passagePin);if(exact!=null)out.add(exact);else partial=true;
+            if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");if(hit.score<9&&!search.distinctiveExactMatch(hit.excerpt))continue;String pin=pins.get(hit.id);if(pin==null)continue;
+            int start=hit.length<=4096?0:hit.start,end=hit.length<=4096?hit.length:hit.end;String key=hit.id+":"+start+":"+end;if(!unique.add(key))continue;
+            int extent=end-start;if(extent>sourceCharacterBudget/2-used){partial=true;continue;}String passagePin=hit.length<=4096?pin:ControlReviewedEvidence.sha(hit.excerpt);
+            HistoricalOwnerPassage exact=readPinnedHistoricalOwner(c,project,hit.id,pin,start,end,passagePin);if(exact!=null){out.add(exact);used+=extent;}else partial=true;
         }
-        // Preserve the four directly relevant hits first; add at most two
-        // surrounding owner messages per hit, never search unrelated history.
-        java.util.ArrayList<HistoricalOwnerPassage> anchors=new java.util.ArrayList<>(out);java.util.HashSet<String> selectedIdentities=new java.util.HashSet<>();for(HistoricalOwnerPassage anchor:anchors)selectedIdentities.add(anchor.identity());
-        for(HistoricalOwnerPassage anchor:anchors){if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");if(out.size()>=12||android.os.SystemClock.elapsedRealtime()>deadline+700){partial=true;break;}for(HistoricalOwnerPassage adjacent:adjacentHistoricalOwner(c,anchor)){if(out.size()>=12)break;if(selectedIdentities.add(adjacent.identity()))out.add(adjacent);}}
+        // Keep independent direct anchor scopes first. The remaining real
+        // context allocation can retain nearby authorized owner passages,
+        // including a cross-language correction with different wording.
+        java.util.ArrayList<HistoricalOwnerPassage> anchors=new java.util.ArrayList<>(out);
+        for(HistoricalOwnerPassage anchor:anchors){if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");if(android.os.SystemClock.elapsedRealtime()>deadline+700){partial=true;break;}
+            for(HistoricalOwnerPassage adjacent:adjacentHistoricalOwner(c,anchor)){String key=adjacent.identity()+":"+adjacent.start()+":"+adjacent.end();int extent=adjacent.end()-adjacent.start();if(!unique.add(key))continue;if(extent>sourceCharacterBudget-used){partial=true;continue;}out.add(adjacent);used+=extent;}}
+        partial|=search.deferred();
         return new HistoricalOwnerSearch(out,partial);
     }
     static boolean deleteConversation(Context context,String id){

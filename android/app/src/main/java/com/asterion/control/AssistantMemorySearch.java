@@ -43,11 +43,21 @@ final class AssistantMemorySearch {
     }
     private final Set<String> query=new HashSet<>();
     private final ArrayList<Hit> best=new ArrayList<>();
+    private final boolean nativeScoped; private final long retainedByteBudget; private final int selectedCharacterBudget; private long retainedBytes=0; private boolean deferred=false;
     private static final Comparator<Hit> ORDER=Comparator.comparingInt((Hit h)->h.score).reversed()
         .thenComparing(Comparator.comparingLong((Hit h)->h.created).reversed())
         .thenComparing(h->h.id).thenComparingInt(h->h.start);
-    AssistantMemorySearch(String text){
-        terms(LEADING_REQUEST.matcher(text).replaceFirst(""),term->{if(query.size()<128&&!COMMON.contains(term))query.add(term);});
+    AssistantMemorySearch(String text){this(text,20L*(PASSAGE*2L+512L),LIMIT,false);}
+    AssistantMemorySearch(String text,long retainedByteBudget,int selectedCharacterBudget){this(text,retainedByteBudget,selectedCharacterBudget,true);}
+    private AssistantMemorySearch(String text,long retainedByteBudget,int selectedCharacterBudget,boolean nativeScoped){
+        this.nativeScoped=nativeScoped;this.retainedByteBudget=Math.max(0,retainedByteBudget);this.selectedCharacterBudget=Math.max(0,selectedCharacterBudget);
+        terms(LEADING_REQUEST.matcher(text).replaceFirst(""),term->{if(COMMON.contains(term))return;if(nativeScoped||query.size()<128)query.add(term);else deferred=true;});
+    }
+    boolean deferred(){return deferred;}
+    private static long retainedCost(Hit h){return 256L+2L*(h.id.length()+h.project.length()+h.source.length()+h.excerpt.length());}
+    private void retain(Hit winner){
+        long cost=retainedCost(winner);if(cost>retainedByteBudget){deferred=true;return;}best.add(winner);retainedBytes+=cost;best.sort(ORDER);
+        while(retainedBytes>retainedByteBudget||!nativeScoped&&best.size()>20){Hit removed=best.remove(best.size()-1);retainedBytes-=retainedCost(removed);deferred=true;}
     }
     boolean empty(){return query.isEmpty();}
     private int score(String value){
@@ -109,7 +119,7 @@ final class AssistantMemorySearch {
     void add(String id,String project,String source,String content,long created,boolean exactProject){
         if(empty()||content.isEmpty())return;
         int meta=score(source);
-        Hit winner=null;
+        Hit winner=null;ArrayList<Hit> independent=new ArrayList<>();
         for(int start=0;start<content.length();){
             int end=safeEnd(content,Math.min(content.length(),start+PASSAGE));
             int matches=score(content.substring(start,end));
@@ -117,14 +127,19 @@ final class AssistantMemorySearch {
                 int rank=4*matches+2*meta+(exactProject?1:0);
                 Hit candidate=new Hit(id,project,source,content,start,end,rank,created);
                 if(winner==null||ORDER.compare(candidate,winner)<0)winner=candidate;
+                if(nativeScoped&&matches>0){
+                    // Preserve independently relevant original passage scopes,
+                    // not several overlapping versions of the same words.
+                    int conflict=-1;for(int i=0;i<independent.size();i++){Hit prior=independent.get(i);if(Math.max(prior.start,candidate.start)<Math.min(prior.end,candidate.end)){conflict=i;break;}}
+                    if(conflict>=0){if(ORDER.compare(candidate,independent.get(conflict))<0)independent.set(conflict,candidate);}
+                    else independent.add(candidate);
+                }
             }
             if(end==content.length())break;
             start=safeEnd(content,end-OVERLAP);
         }
-        if(winner!=null){
-            best.add(winner);best.sort(ORDER);
-            if(best.size()>20)best.remove(best.size()-1);
-        }
+        if(nativeScoped&&!independent.isEmpty()){for(Hit hit:independent)retain(hit);}
+        else if(winner!=null)retain(winner);
     }
     /** The same relevance selection feeds legacy excerpts and native evidence.
      * The selected identities are immutable; the source owner reopens the exact
@@ -132,9 +147,9 @@ final class AssistantMemorySearch {
     java.util.List<Hit> selectedHits(){
         ArrayList<Hit> selected=new ArrayList<>();int used=0;
         for(Hit hit:best){
-            if(selected.size()>=5)break;
+            if(!nativeScoped&&selected.size()>=5){deferred=true;break;}
             int size=hit.render().length();
-            if(used+size>LIMIT)continue;
+            if(size>selectedCharacterBudget-used){deferred=true;continue;}
             selected.add(hit);used+=size;
         }
         return java.util.List.copyOf(selected);
