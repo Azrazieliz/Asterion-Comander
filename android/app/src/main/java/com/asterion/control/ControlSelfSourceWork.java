@@ -43,6 +43,8 @@ final class ControlSelfSourceWork {
             ControlCognitionFailureDiscovery.revalidateFailureBasis(app,tasks,store,basis,scope.getString("originalObjective"),call);
             fresh.remove("reviewDigest");fresh.put("failureBasis",basis);fresh.put("reviewDigest",pin(fresh));
             JSONArray selected=basis.getJSONArray("reviewedSourceScopes");for(int i=0;i<selected.length();i++)sourceDeps.put(selected.getJSONObject(i).getString("sourceRoot"));String related=basis.getJSONObject("selection").optString("selectedWorkId","");if(!related.isBlank())workDeps.put(related);
+            JSONArray additional=basis.getJSONObject("selection").optJSONArray("selectedAdditionalFailureScopes");
+            if(additional!=null)for(int i=0;i<additional.length();i++){String work=additional.getJSONObject(i).getJSONObject("selection").optString("selectedWorkId","");if(!work.isBlank())workDeps.put(work);}
         }
         if(upgrade!=null){
             ControlSelfUpgradeFailureDiscovery.current(app,tasks,upgrade,scope.getString("originalObjective"));fresh.remove("reviewDigest");fresh.put("upgradeRevisionBasis",upgrade);fresh.put("reviewDigest",pin(fresh));

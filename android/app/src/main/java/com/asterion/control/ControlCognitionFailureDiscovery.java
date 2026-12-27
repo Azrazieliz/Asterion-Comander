@@ -114,6 +114,52 @@ final class ControlCognitionFailureDiscovery {
         }
         return new Repositories(rows,scopes,roots);
     }
+    /** Additional failures are explicitly selected retained conversation scopes.
+     * Each must be revalidated and isolated replayed through the existing pure
+     * boundary route. No additional conversation is selected automatically. */
+    private static JSONArray normalizedAdditionalSelections(JSONObject selection)throws Exception{
+        JSONArray rows=selection.optJSONArray("selectedAdditionalFailureScopes"),out=new JSONArray();if(rows==null)return out;
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i),input=row.getJSONObject("selection"),scope=new JSONObject()
+                .put("originalRequestId",input.getString("originalRequestId")).put("actualReplyId",input.getString("actualReplyId"))
+                .put("selectedCorrectionId",input.optString("selectedCorrectionId",""))
+                .put("selectedReplayPrefixStartId",input.optString("selectedReplayPrefixStartId",""))
+                .put("selectedWorkId",input.optString("selectedWorkId","")).put("selectedWorkResultPin",input.optString("selectedWorkResultPin",""));
+            out.put(new JSONObject().put("conversation",row.getString("conversation")).put("reviewedFailureDigest",row.getString("reviewedFailureDigest")).put("selection",scope));
+        }
+        return out;
+    }
+    private static JSONArray additionalFailures(Context app,ControlCognitiveTasks tasks,String project,String primaryConversation,
+                                                JSONObject selection,String replaySource,boolean replayMissing,
+                                                ControlNativeCognition.Kernel call)throws Exception{
+        JSONArray selected=selection.optJSONArray("selectedAdditionalFailureScopes"),result=new JSONArray();
+        if(selected==null)return result;if(selected.length()>7)throw new SecurityException("Select at most seven other original failure scopes.");
+        LinkedHashSet<String> seen=new LinkedHashSet<>();seen.add(primaryConversation);
+        for(int i=0;i<selected.length();i++){
+            JSONObject row=selected.getJSONObject(i),scope=row.getJSONObject("selection");
+            String conversation=row.getString("conversation"),expected=row.getString("reviewedFailureDigest");
+            if(!seen.add(conversation)||scope.has("selectedAdditionalFailureScopes")||!NexusLibraryProtocol.sha(expected))
+                throw new SecurityException("Select separate exact original failure conversations.");
+            JSONObject f=capture(app,tasks,project,conversation,scope,call);
+            if(!expected.equals(f.getString("digest")))throw new SecurityException("Selected additional original failure changed.");
+            JSONObject evidence=boundary(expected,replaySource);
+            if(evidence==null&&replayMissing){
+                JSONObject cursor=null;String last="";
+                do{
+                    JSONObject r=replay(app,tasks,project,conversation,scope,expected,cursor,call);
+                    if(!"suspended".equals(r.optString("state")))break;
+                    cursor=r.optJSONObject("replayCheckpoint");if(cursor==null||last.equals(cursor.optString("digest")))break;
+                    last=cursor.optString("digest");
+                }while(!Thread.currentThread().isInterrupted());
+                evidence=boundary(expected,replaySource);
+            }
+            if(replayMissing&&evidence==null)throw new SecurityException("The selected additional original failure replay did not settle. Complete its existing replay before shared diagnosis.");
+            JSONObject entry=new JSONObject().put("failureObservation",f);
+            if(evidence!=null)entry.put("actualReplayBoundaryEvidence",evidence);
+            result.put(entry);
+        }
+        return result;
+    }
     static JSONObject diagnose(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,
                                JSONObject selection,String reviewedFailureDigest,JSONArray selectedSources,
                                ControlNativeCognition.Kernel call)throws Exception{
@@ -132,9 +178,14 @@ final class ControlCognitionFailureDiscovery {
         JSONObject query=new JSONObject().put("operation",DISCOVER).put("failureObservation",failure)
             .put("reviewedSourceRepositories",original.rows).put("grant",new JSONObject().put("memoryBytes",memory).put("steps",12000000));
         if(replay!=null)query.put("actualReplayBoundaryEvidence",replay).put("actualReplayKernelSourcePin",replaySource).put("hostOriginalReplayScopeRevalidated",true);
+        JSONArray additional=additionalFailures(app,tasks,project,conversation,selection,replaySource,true,call);
+        if(additional.length()>0){if(replay==null)throw new SecurityException("Complete the primary selected original failure replay first.");query.put("additionalOriginalFailureObservations",additional).put("hostAllSelectedOriginalFailureScopesRevalidated",true);}
         JSONObject result=call.call(query);
         JSONObject current=capture(app,tasks,project,conversation,selection,call);
         Repositories now=repositories(store,project,selectedSources);
+        JSONArray additionalNow=additionalFailures(app,tasks,project,conversation,selection,replaySource,false,call);
+        if(additional.length()!=additionalNow.length())throw new SecurityException("Selected original failure scope changed.");
+        for(int i=0;i<additional.length();i++)if(!additional.getJSONObject(i).getJSONObject("failureObservation").getString("digest").equals(additionalNow.getJSONObject(i).getJSONObject("failureObservation").getString("digest")))throw new SecurityException("Selected additional original failure changed.");
         if(!reviewedFailureDigest.equals(current.getString("digest"))||!original.scopes.toString().equals(now.scopes.toString())
             ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||replay!=null&&!replaySource.equals(replayKernelSourcePin(app)))
             throw new SecurityException("Exact original failure, replay or affected source review changed.");
@@ -143,6 +194,7 @@ final class ControlCognitionFailureDiscovery {
             result.put("actualControlBuiltSourceScope",built);
         }
         JSONArray work=new JSONArray();if(!selection.optString("selectedWorkId","").isEmpty())work.put(selection.getString("selectedWorkId"));
+        for(int i=0;i<additional.length();i++){String related=additional.getJSONObject(i).getJSONObject("failureObservation").getJSONObject("body").optString("actualWorkTaskId","");if(!related.isEmpty())work.put(related);}
         return result.put("sourceDependencies",original.roots).put("hostEvidenceTaskDependencies",work)
             .put("hostOriginalFailureAndSourceRevalidated",true).put("productionKernelActivationAuthorized",false);
     }
@@ -167,6 +219,7 @@ final class ControlCognitionFailureDiscovery {
                     .put("selectedWorkId",selection.optString("selectedWorkId",""))
                     .put("selectedWorkResultPin",selection.optString("selectedWorkResultPin",""))
                     .put("reviewActualControlBuiltSource",true);
+                if(selection.optJSONArray("selectedAdditionalFailureScopes")!=null)normalizedSelection.put("selectedAdditionalFailureScopes",normalizedAdditionalSelections(selection));
                 Repositories selected=repositories(store,project,selectedSources);
                 JSONArray componentWitnesses=new JSONArray(),components=row.getJSONArray("candidateAffectedNativeComponents");
                 // The native diagnostic located these actual declarations
@@ -185,6 +238,19 @@ final class ControlCognitionFailureDiscovery {
                     .put("repairObjectiveSha256",sha(row.getString("repairObjective"))).put("actualNativeFailureComponentWitnesses",componentWitnesses)
                     .put("repairFromOriginalAuthoredEvidence",authoredEvidence)
                     .put("originalMessageBodiesRetainedInBasis",false).put("externalEffectsAuthorized",false);
+                if(row.has("crossDomainFailureConvergenceDigest")){
+                    basis.put("crossDomainFailureConvergenceDigest",row.getString("crossDomainFailureConvergenceDigest"));
+                    JSONArray witnesses=agenda.getJSONObject("body").getJSONArray("actualCrossDomainFailureConvergences"),used=new JSONArray();
+                    for(int j=0;j<witnesses.length();j++){
+                        JSONObject witness=witnesses.getJSONObject(j);if(!row.getString("crossDomainFailureConvergenceDigest").equals(witness.getString("digest")))continue;
+                        JSONArray items=witness.getJSONObject("body").getJSONArray("actualIndependentFailureWitnesses");
+                        for(int k=0;k<items.length();k++){JSONObject item=items.getJSONObject(k);used.put(new JSONObject()
+                            .put("failureDigest",item.getString("failureDigest")).put("actualReplayBoundaryEvidenceDigest",item.getString("actualReplayBoundaryEvidenceDigest"))
+                            .put("originalIndependentContentPins",item.getJSONArray("originalIndependentContentPins")));}
+                    }
+                    if(used.length()<2)throw new SecurityException("Exact original cross-domain failure convergence changed.");
+                    basis.put("actualCrossDomainFailureWitnessPins",used);
+                }
                 JSONObject replay=agenda.getJSONObject("body").optJSONObject("actualIsolatedReplayBoundaryEvidence");
                 if(replay!=null)basis.put("actualOriginalIsolatedReplayBoundaryEvidenceDigest",replay.getString("digest"))
                     .put("actualReplayKernelSourceArchiveIdentity",replay.getJSONObject("body").getString("exactReplayKernelSourcePin"));
@@ -207,6 +273,7 @@ final class ControlCognitionFailureDiscovery {
         JSONObject failure=capture(app,tasks,basis.getString("project"),basis.getString("conversation"),basis.getJSONObject("selection"),call);
         if(!basis.getString("reviewedFailureDigest").equals(failure.getString("digest")))
             throw new SecurityException("Original retained failure or owner correction changed.");
+        additionalFailures(app,tasks,basis.getString("project"),basis.getString("conversation"),basis.getJSONObject("selection"),replayKernelSourcePin(app),false,call);
         JSONArray scopes=basis.getJSONArray("reviewedSourceScopes");
         for(int i=0;i<scopes.length();i++)if(!ControlDocumentObjectiveWork.current(store,scopes.getJSONObject(i)))
             throw new SecurityException("Original selected source evidence was withdrawn.");

@@ -3,58 +3,22 @@
 //! independently grounded antecedent; unresolved alternatives are preserved.
 use super::*;
 fn feature<'a>(tag:&'a str,key:&str)->Option<&'a str>{tag.split('|').find_map(|v|v.split_once('=').filter(|(k,_)|*k==key).map(|(_,v)|v))}
-pub(super) fn profile(node:&Value,inventory:&Value)->Option<(String,String,Value)>{
- if node["partOfSpeech"]!="PRON"{return None;}
- let raw=node["surface"].as_str()?.to_lowercase();let tag=node["tag"].as_str().unwrap_or("");
- let source=inventory["pronounProfiles"].get(&raw)?.as_object()?;
- let persons=source.iter().filter_map(|(k,v)|{let (p,n)=k.split_once(':')?;let count=v.as_u64()?;if count==0||!matches!(p,"1"|"2"|"3")||!matches!(n,"Sing"|"Plur"){return None;}if feature(tag,"Person").is_some_and(|x|x!=p)||feature(tag,"Number").is_some_and(|x|x!=n){return None;}Some((p.to_owned(),n.to_owned(),count))}).collect::<Vec<_>>();
- let [(person,number,count)]=persons.as_slice()else{return None;};
- Some((person.clone(),number.clone(),json!({"originalForm":raw,"originalSpan":node["byteSpan"],"morphologicalProfile":tag,"person":person,"number":number,"sourceObservations":count,"sourceInventoryRevision":inventory["revision"],"sourceFitSha256":inventory["fitSha256"]})))
-}
+fn profiles(node:&Value,inventory:&Value)->Vec<(String,String,Value)>{if node["partOfSpeech"]!="PRON"{return vec![];}let Some(raw)=node["surface"].as_str().map(str::to_lowercase)else{return vec![];};let tag=node["tag"].as_str().unwrap_or("");let Some(source)=inventory["pronounProfiles"].get(&raw).and_then(Value::as_object)else{return vec![];};source.iter().filter_map(|(k,v)|{let(p,n)=k.split_once(':')?;let count=v.as_u64()?;if count==0||!matches!(p,"1"|"2"|"3")||!matches!(n,"Sing"|"Plur"){return None;}if feature(tag,"Person").is_some_and(|x|x!=p)||feature(tag,"Number").is_some_and(|x|x!=n){return None;}Some((p.to_owned(),n.to_owned(),json!({"originalForm":raw,"originalSpan":node["byteSpan"],"morphologicalProfile":tag,"person":p,"number":n,"sourceObservations":count,"sourceInventoryRevision":inventory["revision"],"sourceFitSha256":inventory["fitSha256"]})))}).collect()}
+pub(super) fn profile(node:&Value,inventory:&Value)->Option<(String,String,Value)>{let mut rows=profiles(node,inventory);if rows.len()==1{rows.pop()}else{None}}
 pub(super) fn participant(node:&Value,inventory:&Value)->Option<&'static str>{
  let(p,n,_)=profile(node,inventory)?;match(p.as_str(),n.as_str()){("1","Sing"|"Plur")=>Some("owner"),("2",_)=>Some("assistant"),_=>None}
 }
-fn supported(s:&Interaction,atom:&Atom)->Vec<Value>{
- let mut out=vec![];if s.knowledge.beliefs.iter().flatten().any(|b|b.atom==atom.opposite()&&!b.epistemic.conditional()&&b.valid.contains(s.time)){return out;}
- for b in s.knowledge.beliefs.iter().flatten().filter(|b|b.atom==*atom&&!b.epistemic.conditional()&&b.valid.contains(s.time)){out.push(json!({"atom":b.atom,"id":b.id,"sources":b.sources}));if out.len()>=8{break;}}
- out
-}
-fn entities(s:&Interaction,slot:usize)->BTreeMap<String,Value>{
- // Pronoun subject and object have different grammatical slots but can
- // refer to any focused participant. Prefer the corresponding slot only if
- // it yields a unique independently supported referent in the newest frame.
- let rows=s.discourse["groundedDiscourseHistory"].as_array().cloned().unwrap_or_default();
- for frame in rows{
-  let Some(src)=frame["utteranceSource"].as_str().filter(|v|registered_utterance(v))else{continue;};let mut all=BTreeMap::new();let mut matching=BTreeMap::new();
-  for r in frame["atoms"].as_array().into_iter().flatten(){
-   let Ok(atom)=decode::<Atom>(&r["atom"],"multilingual reference antecedent")else{continue;};let witnesses=supported(s,&atom);if witnesses.is_empty(){continue;}
-   for(i,a)in atom.arguments.iter().enumerate(){if atom.predicate=="be"&&i>0||atom.predicate=="event_argument"&&i!=2||matches!(atom.predicate.as_str(),"event_relation"|"event_grammatical_tense"|"event_source_statement"){continue;}
-    let Some(name)=a.as_str().filter(|v|!matches!(*v,"i"|"me"|"you"|"we"|"us"))else{continue;};
-    let evidence=json!({"entity":name,"utteranceSource":src,"mentionWitnesses":witnesses,"classWitnesses":[],"originalAntecedentAtom":atom,"currentProofRevalidated":true});
-    all.entry(name.to_owned()).or_insert(evidence.clone());if i==slot{matching.entry(name.to_owned()).or_insert(evidence);}
-   }
-  }
-  if all.len()==1{return all;}if !all.is_empty(){for (name,value) in &mut all{value["sameGrammaticalSlotAsPrior"]=json!(matching.contains_key(name));}return all;}
- }
- intent_context::active_reference_candidates(s)
-}
-/// First/second person preserve conversational identity; a plural third
-/// person is not flattened into a singular entity. Third-person ambiguity
-/// is explicit and never promoted to an attributed statement.
-pub(super) fn resolve(s:&Interaction,node:&Value,inventory:&Value,slot:usize)->Option<Result<(Value,Value),Value>>{
- if node["partOfSpeech"]!="PRON"{return None;}
- let Some((person,number,morphology))=profile(node,inventory)else{return Some(Err(json!({"kind":"foreign-pronoun-unqualified","originalSpan":node["byteSpan"],"surface":node["surface"]})));};
- if person=="1"||person=="2"{
-  let entity=if person=="2"{"you"}else if number=="Sing"{"i"}else{"we"};
-  return Some(Ok((json!(entity),json!({"entity":entity,"sourceMorphology":morphology,"participantDeixis":true,"slot":slot,"originalMentionSpan":node["byteSpan"]}))));
- }
- if number!="Sing"{return Some(Err(json!({"kind":"foreign-plural-reference-unresolved","sourceMorphology":morphology,"groupIdentityNotAssumed":true})));}
- let mut candidates=entities(s,slot);
- let selected=s.discourse["namedReferences"][format!("foreign-role:{slot}")]["value"].as_str();
- if candidates.len()==1||selected.is_some_and(|v|candidates.contains_key(v)){
-  let(entity,evidence)=if let Some(v)=selected.filter(|v|candidates.contains_key(*v)){(v.to_owned(),candidates.remove(v).unwrap())}else{candidates.into_iter().next().unwrap()};
-  return Some(Ok((json!(entity),json!({"entity":entity,"sourceMorphology":morphology,"evidence":evidence,"slot":slot,"originalMentionSpan":node["byteSpan"]}))));
- }
- Some(Err(json!({"kind":"foreign-reference-ambiguity","sourceMorphology":morphology,"slot":slot,"options":candidates.keys().collect::<Vec<_>>(),"sourceWitnesses":candidates,"originalMentionSpan":node["byteSpan"]})))
+/// Every source-qualified person/number interpretation is evaluated over
+/// the same actual occurrence. Direct conversational deixis and actual
+/// third-person antecedents remain distinct alternatives; a plural form
+/// may refer to a source-established plural entity but never invents one.
+pub(super) fn resolve(s:&Interaction,node:&Value,inventory:&Value,slot:usize)->Option<Result<(Value,Value),Value>>{resolve_in_source(s,node,inventory,slot,&s.text)}
+pub(super) fn resolve_in_source(s:&Interaction,node:&Value,inventory:&Value,slot:usize,original_clause:&str)->Option<Result<(Value,Value),Value>>{
+ if node["partOfSpeech"]!="PRON"{return None;}let profiles=profiles(node,inventory);if profiles.is_empty(){return Some(Err(json!({"kind":"foreign-pronoun-unqualified","originalSpan":node["byteSpan"],"surface":node["surface"]})));}
+ let language=inventory["language"].as_str().unwrap_or(&s.language).to_owned();let form=node["surface"].as_str()?.to_lowercase();let numbers=profiles.iter().filter(|(p,_,_)|p=="3").map(|(_,n,_)|n.clone()).collect::<BTreeSet<_>>();let genders=feature(node["tag"].as_str().unwrap_or(""),"Gender").filter(|g|matches!(*g,"Masc"|"Fem"|"Neut"|"Com")).map(str::to_owned);let local=node["byteSpan"][0].as_u64().zip(node["byteSpan"][1].as_u64());let shift=if original_clause==s.text{Some(0u64)}else{let spans=s.text.match_indices(original_clause).map(|(i,_)|i as u64).take(2).collect::<Vec<_>>();if let [i]=spans.as_slice(){Some(*i)}else{None}};let span=local.zip(shift).map(|((a,b),i)|json!([a.saturating_add(i),b.saturating_add(i)])).unwrap_or_default();let p=referent_context::Profile{language,form:form.clone(),numbers,gender:genders,slot,span:span.clone(),source_morphology:json!({"actualOriginalMorphologicalAlternatives":profiles,"originalSourceToken":node})};let key=referent_context::occurrence_key(s,&p);if key.is_none()&&!p.numbers.is_empty(){return Some(Err(json!({"kind":"foreign-pronoun-original-occurrence-unresolved","originalMentionSpan":span})));}let key=key.unwrap_or_else(||"generated-grammatical-participant-replay".into());let mut candidates=BTreeMap::<String,Value>::new();
+ for(person,number,morphology) in &profiles{if person=="3"{continue;}let entity=if person=="2"{"you"}else if number=="Sing"{"i"}else{"we"};candidates.entry(entity.into()).or_insert_with(||json!({"entity":entity,"sourceMorphology":morphology,"participantDeixis":true,"actualSourceOccurrenceIdentity":key,"slot":slot,"originalMentionSpan":span}));}
+ if !p.numbers.is_empty(){for (name,evidence) in referent_context::candidates(s,&p){let row=json!({"entity":name,"sourceMorphology":p.source_morphology,"evidence":evidence,"slot":slot,"actualSourceOccurrenceIdentity":key,"originalMentionSpan":span});candidates.insert(name,row);}}
+ let selected=s.discourse["namedReferences"][&key]["value"].as_str();if candidates.len()==1||selected.is_some_and(|v|candidates.contains_key(v)){let(entity,row)=if let Some(chosen)=selected.filter(|v|candidates.contains_key(*v)){(chosen.to_owned(),candidates.remove(chosen).unwrap())}else{candidates.into_iter().next().unwrap()};return Some(Ok((json!(entity),row)));}
+ Some(Err(json!({"kind":"foreign-reference-ambiguity","mention":key,"sourceMorphology":p.source_morphology,"slot":slot,"options":candidates.keys().collect::<Vec<_>>(),"sourceWitnesses":candidates,"originalMentionSpan":span,"groupIdentityNotAssumed":true})))
 }
 pub(super) fn roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for r in v["multilingualDiscourseReferences"].as_array().into_iter().flatten(){if let Some(root)=r["evidence"]["utteranceSource"].as_str(){out.insert(root.to_owned());}out.extend(r["evidence"]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));for w in r["evidence"]["mentionWitnesses"].as_array().into_iter().flatten(){out.extend(w["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}out}

@@ -1202,8 +1202,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             !result.optBoolean("candidateRetainedInPrivateWorkCheckpoint")||result.optBoolean("candidateActivated",true)||
             !ControlSequenceWork.numericalEvidence(result.optJSONObject("selectionAssessment"))||
             !ControlSequenceWork.numericalEvidence(result.optJSONObject("heldoutAssessment")))throw new SecurityException("sequence_predecessor_not_independently_qualified");
+        if(scope.optBoolean("empiricalReferenceRequired")&&(result.optJSONObject("selectionEmpiricalReferenceComparison")==null||result.optJSONObject("heldoutEmpiricalReferenceComparison")==null||!result.getJSONObject("selectionEmpiricalReferenceComparison").optBoolean("referenceComparisonQualified")||!result.getJSONObject("heldoutEmpiricalReferenceComparison").optBoolean("referenceComparisonQualified")))throw new SecurityException("sequence_predecessor_not_independently_reference_qualified");
         JSONObject cfg=scope.getJSONObject("configuration");
-        if(cfg.optBoolean("gated_memory",false))throw new SecurityException("sequence_predecessor_already_uses_gated_memory");
+        if(cfg.optBoolean("gated_memory",false)&&cfg.optBoolean("adaptive_optimizer",false))throw new SecurityException("sequence_predecessor_already_uses_current_native_architectures");
         JSONObject envelope=task.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint");
         requireEvidenceAvailable(envelope);
         String packed=envelope.optString("checkpointPacked",""),pin=envelope.optString("checkpointSha256","");

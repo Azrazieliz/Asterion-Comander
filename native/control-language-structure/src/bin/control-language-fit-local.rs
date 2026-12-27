@@ -2,7 +2,7 @@
 //! and streamed atomic candidate checkpoints. Never imports an external model,
 //! grants source access, activates a model, or opens independent evaluation
 //! labels. Only the explicitly selected local fitting source file is consumed.
-use control_language_structure::causal_sequence::{Example,LocalFitSession,packed};
+use control_language_structure::causal_sequence::{Example,LocalFitSession,packed,prepare_adaptive_optimizer_candidate};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 use std::{fs::{self,File,OpenOptions},io::{BufReader,BufWriter,Read,Write},path::{Path,PathBuf},sync::atomic::AtomicBool};
@@ -43,7 +43,7 @@ fn checkpoint(dir:&Path,study:&Value,session:&LocalFitSession,result:&Value,ordi
 }
 fn run()->R<()>{
  let args:Vec<String>=std::env::args().skip(1).collect();
- if args.len()!=4{return Err("usage: control-language-fit-local <reviewed-config.json> <original-fit-rows.json> <exact-source-sha256> <dedicated-output-directory>".into());}
+ if args.len()!=4&&args.len()!=6{return Err("usage: control-language-fit-local <reviewed-config.json> <original-fit-rows.json> <exact-source-sha256> <dedicated-output-directory> [exact-predecessor.astseq native-predecessor-sha256]".into());}
  let configuration:Value=serde_json::from_slice(&fs::read(&args[0])?)?;
  let memory=configuration["grant"]["memoryBytes"].as_u64().ok_or("exact native memory grant required")?;
  let work=configuration["grant"]["work"].as_u64().ok_or("exact native renewable work grant required")?;
@@ -59,7 +59,7 @@ fn run()->R<()>{
  fs::create_dir_all(&dir)?;
  let identity=dir.join("study.json");let latest=dir.join("candidate.latest.astseq");let previous=dir.join("candidate.predecessor.astseq");let meta=dir.join("candidate.latest.json");
  let resume=configuration["resume"].as_bool().unwrap_or(false);let cancel=AtomicBool::new(false);
- let mut ordinal=0u64;let mut prior=None;
+ let mut ordinal=0u64;let mut prior=None;if args.len()==6{if resume||identity.exists()||configuration["predecessorNativeSha256"].as_str()!=Some(args[5].as_str()){return Err("explicit new exact predecessor study required".into());}let (old,pin)=packed::read_checkpoint(BufReader::new(File::open(&args[4])?),memory,work,true,&cancel)?;if pin!=args[5]||old.fit_cursor.is_some(){return Err("complete exact native predecessor required".into());}let candidate=if configuration["config"]["adaptive_optimizer"]==true&&!old.config.adaptive_optimizer{prepare_adaptive_optimizer_candidate(old,&pin,memory,work,&cancel)?.0}else{old};prior=Some(candidate);}else if !resume&&configuration.get("predecessorNativeSha256").is_some(){return Err("exact supplied predecessor payload required".into());}
  if identity.exists(){
    let existing:Value=serde_json::from_slice(&fs::read(&identity)?)?;if existing!=study||!resume{return Err("study identity changed or explicit resume not selected".into());}
    if latest.exists(){

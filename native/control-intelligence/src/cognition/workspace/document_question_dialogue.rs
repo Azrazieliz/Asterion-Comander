@@ -4,6 +4,7 @@
 use super::*;
 #[path="document_role_relevance.rs"]mod document_role_relevance;
 #[path="document_structured_observation.rs"]mod document_structured_observation;
+#[path="visual_document_information_hierarchy.rs"]mod visual_document_information_hierarchy;
 pub(super) fn independent_structured_inventory(original:&str,c:&AtomicBool)->Result<Value,String>{document_structured_observation::inventory(original,c)}
 fn normative_question(text:&str)->bool{
  if !text.trim_end().ends_with(['?','？']){return false;}
@@ -162,7 +163,7 @@ fn begin_deferred_plan(s:&mut Interaction,plan:Value,grant:&Value,c:&AtomicBool)
 pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool,require_normative:bool)->Result<bool,String>{answer_mode(s,grant,c,require_normative,false)}
 pub(super) fn answer_scoped_question(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{answer_mode(s,grant,c,false,true)}
 fn answer_mode(s:&mut Interaction,grant:&Value,c:&AtomicBool,require_normative:bool,forced_question:bool)->Result<bool,String>{
- if !s.meaning.is_null(){return Ok(false);}if require_normative&&!forced_question&&dialogue::document_context_resume_first(s,grant,c)?{return Ok(true);}let question=forced_question||s.text.trim_end().ends_with(['?','？']);let eligible=normative_question(&s.text)||explicit_source_question(&s.text)||contextual_source_focus(s)?.is_some();if question&&require_normative&&!eligible{return Ok(false);}
+ if !s.meaning.is_null(){return Ok(false);}if visual_document_information_hierarchy::answer(s,grant,c)?{return Ok(true);}if require_normative&&!forced_question&&dialogue::document_context_resume_first(s,grant,c)?{return Ok(true);}let question=forced_question||s.text.trim_end().ends_with(['?','？']);let eligible=normative_question(&s.text)||explicit_source_question(&s.text)||contextual_source_focus(s)?.is_some();if question&&require_normative&&!eligible{return Ok(false);}
  if structured_answer(s,grant,c)?{return Ok(true);}
  if !question||forced_question||complex_request(&s.text){if let Some(plan)=document_role_relevance::scoped_discourse(s,grant,c,forced_question,require_normative&&!forced_question)?{
    return begin_deferred_plan(s,plan,grant,c);

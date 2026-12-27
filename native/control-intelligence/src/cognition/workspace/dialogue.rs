@@ -40,6 +40,8 @@ pub(super) fn lexical_relation_explain(s:&mut Interaction,grant:&Value,cancel:&A
 mod discourse_history;
 mod variable_fact_memory;
 mod role_discourse;
+mod referent_context;
+pub(super) fn resolve_original_pronoun(s:&Interaction,node:&Value,slot:usize)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence(s,node,slot)}
 pub(super) fn retain_history(s:&Interaction,discourse:&mut Value){discourse_history::retain(s,discourse);role_discourse::retain(s,discourse);variable_fact_memory::retain(s,discourse);}
 pub(super) fn surviving_history(s:&Interaction,removed:&BTreeSet<String>)->Value{discourse_history::surviving(s,removed)}
 pub(super) fn annotate_history(s:&mut Interaction){let mut meaning=s.meaning.clone();discourse_history::annotate(s,&mut meaning);role_discourse::annotate(s,&mut meaning);intent_context::annotate_reference(s,&mut meaning);s.meaning=meaning;}

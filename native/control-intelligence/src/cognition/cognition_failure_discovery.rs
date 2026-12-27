@@ -8,6 +8,7 @@ use std::collections::{BTreeMap,BTreeSet,VecDeque};
 use std::sync::atomic::{AtomicBool,Ordering};
 use syn::{visit::{self,Visit},ExprCall,ExprMethodCall,LitStr,Item,ItemFn,ImplItem};
 type R<T>=Result<T,String>;
+#[path="cognition_failure_convergence.rs"] mod cognition_failure_convergence;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: cognition failure observation {k}"))}
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original cognition failure diagnosis".into())}else{Ok(())}}
@@ -61,8 +62,8 @@ fn declarations(items:&[Item],root:&str,manifest:&str,path:&str,file_sha:&str,pr
 fn source_nodes(q:&Value,c:&AtomicBool)->R<Vec<Node>>{
     let mut out=Vec::new();let mut roots=BTreeSet::new();
     let failure=&q["failureObservation"]["body"];
-    let terms=words(&format!("{} {}",failure["originalObjective"],failure["selectedOriginalCorrection"]));
-    let route=failure["actualWorkOperation"].as_str().unwrap_or("");
+    let mut terms=words(&format!("{} {}",failure["originalObjective"],failure["selectedOriginalCorrection"]));
+    let mut routes=BTreeSet::new();if let Some(r)=failure["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}for row in q["additionalOriginalFailureObservations"].as_array().into_iter().flatten().take(7){let b=&row["failureObservation"]["body"];terms.extend(words(&format!("{} {}",b["originalObjective"],b["selectedOriginalCorrection"])));if let Some(r)=b["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}}
     for row in q["reviewedSourceRepositories"].as_array().into_iter().flatten(){
         stop(c)?;let root=st(row,"sourceRoot")?;
         if !roots.insert(root){return Err("E_SCOPE: duplicate selected original cognition repository".into());}
@@ -83,7 +84,7 @@ fn source_nodes(q:&Value,c:&AtomicBool)->R<Vec<Node>>{
             let source=f["source"].as_str().ok_or("E_SCOPE: original source text")?;
             let named=terms.intersection(&words(path)).count();
             let text_terms=terms.iter().filter(|w|source.contains(w.as_str())).count();
-            let score=if !route.is_empty()&&source.contains(route){10000}else{0}+named*50+text_terms;
+            let score=if routes.iter().any(|route|!route.is_empty()&&source.contains(route.as_str())){10000}else{0}+named*50+text_terms;
             ranked.push((score,path,source));
         }
         ranked.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(b.1)));
@@ -224,12 +225,20 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
             "productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
         suggested["repairProposalDigest"]=json!(sha(&suggested.to_string()));repair_goals.push(suggested);
     }
-    let result=json!({"schema":"asterion.control.ordinary-cognition-failure-evolution-agenda/1","originalObjective":original,
+    let convergences=cognition_failure_convergence::converge(q,observation,&nodes,&edges,c)?;
+    for witness in &convergences{let b=&witness["body"];let component=&b["sharedOriginalSourceDeclaration"];let root=st(component,"sourceRoot")?;let cases=b["actualIndependentFailureWitnesses"].as_array().ok_or("E_SCOPE: exact independent original failures")?;
+        let behavior=cases.iter().map(|w|format!("Original objective: {}. Selected original correction: {}.",w["originalObjective"].as_str().unwrap_or(""),w["selectedOriginalCorrection"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n");
+        let objective=format!("Independently diagnose and repair the shared native mechanism in {} at {} which is reached by distinct reproduced retained failures. Derive a reusable typed representation or algorithm that preserves all original obligations across their domains, not request-specific responses. Compare an isolated candidate to the unchanged incumbent on independently authored native behavior. Original construction evidence:\n{}",component["originalFilePath"].as_str().unwrap_or(""),component["originalSymbol"].as_str().unwrap_or(""),behavior);
+        let mut candidate=json!({"sourceRoot":root,"candidateAffectedNativeComponents":[{"component":component,"rank":b["minimumSourceRelevanceRank"],"actualRuntimeDefectEstablished":false}],"originalFailureObservationDigest":observation["digest"],"crossDomainFailureConvergenceDigest":witness["digest"],"repairObjective":objective,"independentOriginalReplayObligations":cases.iter().map(|w|json!({"originalFailureDigest":w["failureDigest"],"actualOriginalReplayBoundaryEvidenceDigest":w["actualReplayBoundaryEvidenceDigest"],"sourceObligationContract":w["originalSourceObligationContract"],"requiresSeparateAuthoredBehaviorCases":true,"requiresUnchangedIncumbentComparison":true,"constructionCasesExcludedFromIndependentOracle":true})).collect::<Vec<_>>(),"requiresActualSourceDiagnosisBeforeChange":true,"requiresActualWholeWorkflowRegressionBeforeActivation":true,"productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
+        candidate["repairProposalDigest"]=json!(sha(&candidate.to_string()));repair_goals.push(candidate);
+    }
+    let mut result=json!({"schema":"asterion.control.ordinary-cognition-failure-evolution-agenda/1","originalObjective":original,
         "failureObservationDigest":observation["digest"],"originalSourceObligationContract":contract,"actualDeliveredLiteralCoverageReview":audit,
         "selectedCorrectionMeaning":correction_semantics,"actualIsolatedReplayBoundaryEvidence":replay,"actualSelectedOriginalReplyBytesReproducedInReplay":reproduced,"actualReplayNativeGateLiterals":replay_tokens,"sourceDiagnosisCandidates":diagnosis,"actualSourceCallEdgeCount":edges.len(),"actualInspectedNativeDeclarations":nodes.len(),
         "sourceInspectionIsRelevanceBoundedAndNotWholeRepositoryClosure":true,
         "candidateCrossComponentRepairObjectives":repair_goals,"actualBaselineFailureReproduced":false,
         "independentOriginalOutcomeEvidenceStillRequired":true,"productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
+    if !convergences.is_empty(){result["actualCrossDomainFailureConvergences"]=json!(convergences);}
     Ok(json!({"state":"review-source-bound-ordinary-cognition-evolution-agenda","body":result,"digest":sha(&result.to_string()),"externalEffectsAuthorized":false}))
 }
 pub(super) fn capture(q:&Value,c:&AtomicBool)->R<Value>{

@@ -27,17 +27,17 @@ fn mapping_roots(v:&Value)->BTreeSet<String>{
  let mut out=BTreeSet::new();for row in v.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned));}}
  out
 }
-fn label(v:&Value)->String{if let Some(batch)=v["batchTargets"].as_array(){return batch.iter().map(label).collect::<Vec<_>>().join("; ");}let render=|a:&Value|format!("{}{}({})",if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or("?"),a["arguments"].as_array().into_iter().flatten().map(|v|v.as_str().unwrap_or("?")).collect::<Vec<_>>().join(", "));format!("{} → {}",render(&v["priorAtom"]),render(&v["replacementAtom"]))}
+fn label(v:&Value)->String{if let Some(text)=v["actualNativeCorrectionChoiceLabel"].as_str(){return text.to_owned();}if let Some(batch)=v["batchTargets"].as_array(){return batch.iter().map(label).collect::<Vec<_>>().join("; ");}let render=|a:&Value|format!("{}{}({})",if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or("?"),a["arguments"].as_array().into_iter().flatten().map(|v|v.as_str().unwrap_or("?")).collect::<Vec<_>>().join(", "));format!("{} → {}",render(&v["priorAtom"]),render(&v["replacementAtom"]))}
 fn still_valid(s:&Interaction,row:&Value)->bool{
  if let Some(batch)=row["batchTargets"].as_array(){let ids=batch.iter().filter_map(|r|r["priorFactId"].as_str()).collect::<BTreeSet<_>>();return !batch.is_empty()&&ids.len()==batch.len()&&batch.iter().all(|r|still_valid(s,r));}
  let Ok(atom)=decode::<Atom>(&row["replacementAtom"],"cross-context repair replacement")else{return false;};
  targets(s,&atom).iter().any(|r|r["priorFactId"]==row["priorFactId"]&&r["priorAtom"]==row["priorAtom"]&&r["priorSources"]==row["priorSources"])
 }
 fn choose(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<bool,String>{
- if !still_valid(s,row){reject(s,"correction-target-changed",json!({"earlierFactPreserved":true}));return Ok(true);}
+ if !referent_context::correction_references_live(s,&record["foreignMeaning"])||!still_valid(s,row){reject(s,"correction-target-changed",json!({"earlierFactPreserved":true}));return Ok(true);}
  let original=record["originalSource"].as_str().ok_or("E_CORRECTION: missing source")?;
  if !registered_utterance(original){return Err("E_CORRECTION: not an attributed repair".into());}
- let mut roots=mapping_roots(&row["mappingPath"]);roots.insert(original.to_owned());roots.extend(row["contextualExactRepair"]["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+ let mut roots=mapping_roots(&row["mappingPath"]);roots.insert(original.to_owned());roots.extend(role_discourse::roots(&record["foreignMeaning"]));roots.extend(multilingual_references::roots(&record["foreignMeaning"]));roots.extend(row["contextualExactRepair"]["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
  let mut meaning=record["foreignMeaning"].clone();
  if let Some(batch)=row["batchTargets"].as_array(){meaning["atoms"]=json!(batch.iter().map(|r|r["replacementAtom"].clone()).collect::<Vec<_>>());meaning["supersedesFacts"]=json!(batch);for r in batch{roots.extend(mapping_roots(&r["mappingPath"]));roots.extend(r["contextualExactRepair"]["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}
  else{meaning["atoms"]=json!([row["replacementAtom"]]);meaning["supersedesFact"]=row["priorFactId"].clone();}
@@ -47,11 +47,10 @@ fn choose(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<bo
  s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":original,"acceptedRepairSource":s.source}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
  experience(s,"language.cross-context-owner-correction",1,Some(true),Value::Null);Ok(true)
 }
-fn offer(s:&mut Interaction,mut record:Value,rows:Vec<Value>)->Result<bool,String>{
- if !s.discourse.is_object(){s.discourse=json!({});}
- let labels=rows.iter().map(label).collect::<Vec<_>>();
- record["choices"]=json!(rows);s.discourse[FIELD]=record;
- s.responses.push(json!({"text":format!("Which earlier statement are you correcting?\n{}",labels.iter().enumerate().map(|(i,l)|format!("{}. {l}",i+1)).collect::<Vec<_>>().join("\n")),"state":"clarification"}));
+fn offer(s:&mut Interaction,mut record:Value,mut rows:Vec<Value>,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !s.discourse.is_object(){s.discourse=json!({});}let language=record["language"].as_str().unwrap_or("en").to_owned();let old=std::mem::replace(&mut s.language,language.clone());let prepared=(||{let mut budget=8usize;for row in &mut rows{let targets=row["batchTargets"].as_array().cloned().unwrap_or_else(||vec![row.clone()]);if targets.len().saturating_mul(2)>budget{continue;}let mut parts=vec![];for target in targets{let (Ok(a),Ok(b))=(decode::<Atom>(&target["priorAtom"],"original correction choice"),decode::<Atom>(&target["replacementAtom"],"replacement correction choice"))else{continue;};budget=budget.saturating_sub(2);let realize=|atom:&Atom|if language=="en"{realize_scoped_leaf(s,&json!(atom),grant,cancel)}else{surface_graph::realize_multilingual(s,atom,grant,cancel).map(|v|v.and_then(|r|r["text"].as_str().map(str::to_owned)))};if let (Some(a),Some(b))=(realize(&a)?,realize(&b)?){parts.push(match language.as_str(){"fr"=>format!("Remplacer : {a} Par : {b}"),"de"=>format!("Ersetzen: {a} Durch: {b}"),"ja"=>format!("訂正前：{a} 訂正後：{b}"),_=>format!("Replace: {a} With: {b}")});}}let count=row["batchTargets"].as_array().map(Vec::len).unwrap_or(1);if parts.len()==count{row["actualNativeCorrectionChoiceLabel"]=json!(parts.join(" "));}}Ok::<_,String>(())})();s.language=old;prepared?;
+ let labels=rows.iter().map(label).collect::<Vec<_>>();record["choices"]=json!(rows);s.discourse[FIELD]=record;let intro=match language.as_str(){"fr"=>"Quelle déclaration précédente corrigez-vous ?","de"=>"Welche frühere Aussage korrigierst du?","ja"=>"どの以前の記述を訂正しますか？",_=>"Which earlier statement are you correcting?"};
+ s.responses.push(json!({"text":format!("{intro}\n{}",labels.iter().enumerate().map(|(i,l)|format!("{}. {l}",i+1)).collect::<Vec<_>>().join("\n")),"state":"clarification"}));s.language=language;
  reject(s,"cross-context-correction-selection",json!({"options":labels,"earlierFactsPreserved":true}));Ok(true)
 }
 fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
@@ -252,13 +251,13 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   for row in batch.iter_mut(){if !automatic(row){if let Some(local)=contextual_exact_repair(s,&record,row,grant,cancel)?{row["contextualExactRepair"]=local;row["sourceLexicalMapping"]["requiresOwnerConfirmation"]=json!(false);row["sourceLexicalMapping"]["contextualOnly"]=json!(true);}}}
   if batch.iter().all(automatic){let target=if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})};return choose(s,&record,&target,false);}
  }
- if !combinations.is_empty(){let proposals=combinations.into_iter().map(|batch|if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})}).collect();return offer(s,record,proposals);}
+ if !combinations.is_empty(){let proposals=combinations.into_iter().map(|batch|if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})}).collect();return offer(s,record,proposals,grant,cancel);}
  // Do not let a recognized explicit repair become an unrelated new fact.
  s.responses.push(json!({"text":"I understood that you intended a correction, but could not uniquely connect it to an earlier attributed statement. I have kept the earlier information unchanged."}));
  reject(s,"cross-context-correction-target",json!({"originalSourceReading":record,"earlierFactsPreserved":true}));Ok(true)
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
- let r=&s.discourse[FIELD];let mut roots=BTreeSet::new();
+ let r=&s.discourse[FIELD];let mut roots=BTreeSet::new();roots.extend(role_discourse::roots(&r["foreignMeaning"]));roots.extend(multilingual_references::roots(&r["foreignMeaning"]));
  if let Some(id)=r["originalSource"].as_str().filter(|v|registered_utterance(v)){roots.insert(id.to_owned());}
  for row in r["choices"].as_array().into_iter().flatten(){
   for target in row["batchTargets"].as_array().into_iter().flatten(){roots.extend(mapping_roots(&target["mappingPath"]));roots.extend(target["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}

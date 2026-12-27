@@ -26,6 +26,13 @@ impl<'a> Encoder<'a>{
         }else{None};
         Self{merges,ranks,max_bytes}
     }
+    /// Conservative primitive work extent of the actually selected encoder.
+    /// A sparse heap index visits only real adjacency changes, at most a
+    /// bounded number per source byte. Do not charge a full merge scan when
+    /// the exact indexed mechanism is used.
+    pub(super) fn work_extent(&self,bytes:usize)->u64{
+        if self.ranks.is_some()&&bytes>=32&&bytes<=self.max_bytes{let h=(bytes.max(2) as u64).ilog2()as u64+1;let r=(self.merges.len().max(2)as u64).ilog2()as u64+1;(bytes as u64).saturating_mul(32+12*h+8*r)}else{(bytes as u64).saturating_mul(self.merges.len()as u64+1)}
+    }
     fn scan(&self,text:&str)->Vec<usize>{
         let mut row=text.bytes().map(usize::from).collect();
         for(i,&(a,b))in self.merges.iter().enumerate(){merge_row(&mut row,a,b,BASE+i);}

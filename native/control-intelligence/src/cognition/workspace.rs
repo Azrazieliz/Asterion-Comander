@@ -1035,6 +1035,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&source_recording_speech_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_relational_event_principles::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::compositional_perceptual_question_answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_context_graph::perceptual_semantic_proposition_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::projected_dynamics_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::relational_motif_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::local_counterfactual_answer(s,grant,cancel)?{return Ok(());}

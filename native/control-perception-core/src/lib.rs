@@ -2,6 +2,7 @@
  //! This is a compilation boundary, not a second intelligence or provider.
 pub mod resource;
 pub mod document_layout;
+mod document_information_structure;
 pub mod document_viewport;
 pub mod original_scene_motion;
 mod engineering {pub use crate::resource::{digest,resident_bytes,encode};}
@@ -49,6 +50,7 @@ pub mod source_glyph_regions;
 pub mod source_lattice_alignment;
 pub mod source_relational_semantics;
 pub mod source_labelled_diagram;
+pub mod source_region_text_assembly;
 pub mod source_graph_reasoning;
 pub mod source_connector_assignment;
 pub mod source_joint_visual_binding;

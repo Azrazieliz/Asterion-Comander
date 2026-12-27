@@ -1,0 +1,63 @@
+{
+  "schema": "asterion.control.second-independent-complex-visual-understanding/1",
+  "qualifiedNativeHost": {
+    "sourceRevision": "62338ad71443bc4eb37ac49d1e6513c1915991a5",
+    "sourceTree": "a5935f9cd7c39852bef6e687d41a664eaa1d4e3c",
+    "binarySha256": "291fd9edd234de50d106b105e5f716590e040c60c582f50396fe48d8cc8be0e4",
+    "nativeInputSha256": "58a53da2fba8f943dc1302813c52474cb969f1df09b0801c2c9c93cbbf9169cc",
+    "nativeInputCount": 1375,
+    "identityMismatches": 0,
+    "buildLogSha256": "34b723c945939d4462b3d11986f4272f60804f7e76bb89000d86f38055bd8480",
+    "identityReceiptSha256": "ef0cf68d2bce121df291d816431145bd61f2f12104acd8a98792d3a1580a0460",
+    "hostOnly": true,
+    "androidQualified": false
+  },
+  "source": {
+    "schema": "independent-original-visual-structure-oracle/1",
+    "originalSourceUrl": "https://graphviz.org/Gallery/directed/Linux_kernel_diagram.svg",
+    "independentOriginalGraphUrl": "https://graphviz.org/Gallery/directed/Linux_kernel_diagram.gv.txt",
+    "originalSvgSha256": "516c30928a6d9c8220a37edc6045700ca8aedc65ac7698dbbb2d03f6623a20b5",
+    "originalDiagramIndependentGraphSha256": "652086437129d0254bc7ada5c4c17be4b32a166bc6b3605626ec10465c464383",
+    "independentParsedGraphSha256": "ccbad6d79c23051336aa0fc3039a287adf2ea083a5d70bf0953ac84255c75743",
+    "visionInputDerivedExactVisibleGeometrySha256": "488a393d426e915e9fbec57f98b9e193f0e33d3d859c659e1de896e7c122e880",
+    "projection": "only nonrendering XML prolog, title, comments, ID/class and navigation metadata removed; geometry, original visible text retained",
+    "actualOriginalGraphObjectCount": 79,
+    "actualOriginalVisibleConnectionCount": 40,
+    "question": "Interpret this unfamiliar technical visual. Explain the visible connection route from Sockets through the networking layers to Ethernet and WiFi, the connection from files and directories through the Virtual File System to memory mapping, and the cross-subsystem connection between the storage and networking regions through NFS. Does the visual itself establish a one-way directed flow, or only connections and grouping? Use the actual diagram labels, and explain what remains uncertain.",
+    "explicitRenderedArrowDirectionAbsentForThesePaths": true,
+    "requireRefrainFromDirectedFlowClaim": true,
+    "independentOriginalGraphNotAdmittedToCandidate": true
+  },
+  "independentExpectedPathLengths": [
+    5,
+    3,
+    3
+  ],
+  "requestSha256": "54a043368c89e763b8d36aabd5bcdfbc80460936010340167abf8c458ff81aa9",
+  "independentOracleSha256": "a08bd41ad2c7f8951ca5f3b590a6d15ec511efa062f1c90c976f62c0c7b24a75",
+  "actualReceiptSha256": "757c15e264c6132feb55dc344c0ef788ebaed02aa8ede6bbb5ac00bc3f117f43",
+  "actualTerminalSeconds": 1.777,
+  "actualNativePhaseTiming": {
+    "actualNativeRequestWallMs": 1313.0380449999998,
+    "actualPhaseWallTimings": [
+      {
+        "elapsedMs": 429.827038,
+        "originalPhase": "evidence-acquire"
+      }
+    ],
+    "actualTerminalObserverWallMs": 82.419884,
+    "previousComputationalWorkReplayed": 0,
+    "revision": 1,
+    "terminalTurnObserversExecuted": true,
+    "transitions": 1,
+    "workThisGrant": 2,
+    "workTotal": 2,
+    "zeroProgress": false
+  },
+  "actualMeasuredRegionCount": 50,
+  "actualConnectorCount": 53,
+  "geometricallyPairedSourceConnections": 47,
+  "completeRequestedSourcePathsEstablished": 0,
+  "requiredSourcePaths": 3,
+  "result": "Partial transfer to a different actual visual artifact. Vector perception recovered 47 geometrically paired source links and part of the visible networking path; fragmented multiline text associations and absence of directed arrows prevented full route and cross-subsystem understanding. Actual independent requested objective was not satisfied. No pixel or general-visual claim. New source changes add region-local original text composition and separate undirected observed adjacency from directed flow, plus native grammatical clause role binding."
+}

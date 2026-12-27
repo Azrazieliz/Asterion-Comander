@@ -116,6 +116,25 @@ final class ControlIndependentEvidenceSuiteAcquisition {
                     works.put(new JSONObject().put("taskId",selectedWork).put("resultPin",selectedPin));
                 else complete=false;
             }
+            // Every selected additional original failure is construction
+            // evidence. Exclude its actual message/Work/prefix bytes from
+            // independent held behavior, including transitive source aliases.
+            JSONArray additional=selection.optJSONArray("selectedAdditionalFailureScopes");
+            if(additional!=null)for(int i=0;i<additional.length();i++){
+                JSONObject row=additional.getJSONObject(i),selected=row.getJSONObject("selection");String other=row.getString("conversation");
+                roots.add("conversation:"+other+":"+selected.getString("originalRequestId"));
+                String edit=selected.optString("selectedCorrectionId","");if(!edit.isEmpty())roots.add("conversation-correction:"+other+":"+edit);
+                String work=selected.optString("selectedWorkId",""),workPin=selected.optString("selectedWorkResultPin","");
+                if(!work.isEmpty()){roots.add(work);if(tasks.reviewedResultCurrent(work,workPin,failure.getString("project"),other))
+                    works.put(new JSONObject().put("taskId",work).put("resultPin",workPin));else complete=false;}
+                try{JSONObject retained=ControlCognitionFailureDiscovery.capture(app,tasks,failure.getString("project"),other,selected,call),b=retained.getJSONObject("body");
+                    if(!row.getString("reviewedFailureDigest").equals(retained.getString("digest")))complete=false;
+                    else{addPin(hashes,b.opt("originalObjectiveSha256"));addPin(hashes,b.opt("actualDeliveredTextSha256"));addPin(hashes,b.opt("correctionSha256"));addPin(hashes,b.opt("actualWorkResultPin"));
+                        JSONArray prior=b.optJSONArray("selectedReplayPrefix");if(prior!=null)for(int j=0;j<prior.length();j++){JSONObject turn=prior.getJSONObject(j);
+                            roots.add("conversation:"+other+":"+turn.getString("originalRequestId"));addPin(hashes,turn.opt("textSha256"));addPin(hashes,turn.opt("originalReplySha256"));}
+                    }
+                }catch(InterruptedException stopped){throw stopped;}catch(Exception withdrawn){complete=false;}
+            }
             JSONArray originalSources=failure.optJSONArray("reviewedSourceScopes");
             if(originalSources!=null)for(int i=0;i<originalSources.length();i++){
                 JSONObject source=originalSources.getJSONObject(i);roots.add(source.getString("sourceRoot"));addPin(hashes,source.opt("sourceSha256"));

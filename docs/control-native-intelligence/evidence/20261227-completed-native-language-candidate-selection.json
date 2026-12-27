@@ -1,0 +1,126 @@
+{
+  "schema": "asterion.control.completed-native-language-candidate-independent-selection/1",
+  "originalStudyPlan": "docs/control-native-intelligence/evidence/20261227-frozen-multilingual-native-acquisition-plan.json",
+  "actualFrozenCandidateNativeSha256": "e22e826bc7306acc692eee94d2517b47377b88f476c95717a6ac1a4e63d05d10",
+  "actualCandidateFileSha256": "5c0a6cf1155b29b60251727febd28446650d7b3ffae984037505e325d72fbaf0",
+  "actualFitComplete": true,
+  "actualOriginalFitRows": 24454,
+  "actualParameterCount": 5298304,
+  "actualTrainedTargetTokens": 598961,
+  "actualEvaluatedTargetTokens": 598961,
+  "actualSelectionNativeAssessmentReceiptSha256": "f116bdf51e1400697d841c03d355cd878bcb6901348df6e239ffc6b1535e1fb0",
+  "actualSelectionEmpiricalReferenceReceiptSha256": "31d277e0eb5c549b71a1cec6871dd8498fa43d703080e52c2cdfa26bc6dd0f1a",
+  "actualNativeSelectionAssessment": {
+    "ablatedTargetTokens": 11996,
+    "assessmentComplete": true,
+    "assessmentTokensProcessedThisGrant": 15547,
+    "candidateActivated": false,
+    "checkpointSha256": "e22e826bc7306acc692eee94d2517b47377b88f476c95717a6ac1a4e63d05d10",
+    "completedRows": 2182,
+    "conditionalCrossEntropy": 8.468786603293843,
+    "contextAblationCrossEntropy": 8.555487825676536,
+    "contextualCandidateEvidenceQualified": true,
+    "contextualCrossEntropyGain": 0.08670122238269207,
+    "contextualTargetTokens": 11996,
+    "evaluationSourceDigest": "62e8afde8637b447853a531f6a99fb87f03adb5bb4e1e00f7a2f33c4c565454e",
+    "exactSourceAndTextDisjoint": true,
+    "exactTextOverlapRows": 0,
+    "freeformCommunicationQualityNotEstablishedByTokenMetrics": true,
+    "generalLanguageQualified": false,
+    "incrementalProjectedKeyValueCache": true,
+    "meanCrossEntropy": 8.513254334591467,
+    "minimumNextWork": 0,
+    "nextTokenAccuracy": 0.04124772099572179,
+    "perLanguage": [
+      {
+        "language": "en",
+        "meanCrossEntropy": 8.466166515867693,
+        "nextTokenAccuracy": 0.05640207419226167,
+        "tokens": 12535
+      },
+      {
+        "language": "fr",
+        "meanCrossEntropy": 8.527025176075824,
+        "nextTokenAccuracy": 0.036815827539545515,
+        "tokens": 42862
+      }
+    ],
+    "perplexity": 4980.34445148417,
+    "qualificationCriteria": {
+      "completedFitRequired": true,
+      "minimumContextCrossEntropyGain": 0.05,
+      "minimumContextualTargetTokens": 5000,
+      "minimumSourceGroups": 20,
+      "minimumTargetTokens": 20000
+    },
+    "rawAttentionWindowPersisted": false,
+    "remainingWork": 75997239218,
+    "sourceGroups": 41,
+    "sourceIdentityOverlapRows": 0,
+    "sourceLineageBeyondSuppliedIdentityNotEstablished": true,
+    "tokens": 55397,
+    "totalRows": 2182,
+    "trainingSourceInventoryComplete": true,
+    "weightsUpdated": false
+  },
+  "actualIndependentSourceMatchedEmpiricalReference": {
+    "schema": "asterion.control.independent-empirical-native-reference/1",
+    "frozenCandidateSha256": "e22e826bc7306acc692eee94d2517b47377b88f476c95717a6ac1a4e63d05d10",
+    "originalFitSha256": "fe3c199ffef7a7532360d04f79016c594c1ff7b86746ebb499ea735beacf6539",
+    "originalEvaluationSha256": "9177e7403a69e89ceed98b444349dbc29295be59852738fb02b8c932c92fdede",
+    "reference": "interpolated-original-byte-piece-trigram",
+    "originalFitTargets": 598961,
+    "exactFrozenVocabulary": true,
+    "scores": [
+      {
+        "scope": "all",
+        "mode": "conditional",
+        "tokens": 55397,
+        "nextTokenAccuracy": 0.13148726465332058,
+        "meanCrossEntropy": 7.0078117273632365,
+        "perplexity": 1105.2333049456136
+      },
+      {
+        "scope": "contextual-subset",
+        "mode": "ablated",
+        "tokens": 11996,
+        "nextTokenAccuracy": 0.10695231743914638,
+        "meanCrossEntropy": 7.768931384352473,
+        "perplexity": 2365.9416547196624
+      },
+      {
+        "scope": "contextual-subset",
+        "mode": "conditional",
+        "tokens": 11996,
+        "nextTokenAccuracy": 0.10736912304101368,
+        "meanCrossEntropy": 7.753203349300917,
+        "perplexity": 2329.0211460572027
+      },
+      {
+        "scope": "en",
+        "mode": "conditional",
+        "tokens": 12535,
+        "nextTokenAccuracy": 0.10849621061029119,
+        "meanCrossEntropy": 7.734764301631288,
+        "perplexity": 2286.4697235865647
+      },
+      {
+        "scope": "fr",
+        "mode": "conditional",
+        "tokens": 42862,
+        "nextTokenAccuracy": 0.1382110027530213,
+        "meanCrossEntropy": 6.795214309640154,
+        "perplexity": 893.5607377631424
+      }
+    ],
+    "externalModelUsed": false,
+    "candidateWeightsUsedForPrediction": false,
+    "generalLanguageQualified": false,
+    "weightsUpdated": false,
+    "candidateActivated": false
+  },
+  "candidateActivated": false,
+  "generalLanguageQualified": false,
+  "originalFinalHoldoutNotOpenedForNumericalAssessment": true,
+  "result": "Rejected as a general numerical improvement: native contextual ablation gain is measurable, but actual overall next-token accuracy and cross entropy substantially regress versus the inexpensive source-matched empirical reference. Preserve candidate exactly for reviewed evolution; existing validated ordinary dialogue is unchanged. No final independent holdout used. The new blockwise adaptive optimization and empirical-reference acceptance gate are source-level candidates, not yet validated."
+}

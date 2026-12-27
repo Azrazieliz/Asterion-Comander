@@ -43,6 +43,9 @@ impl Buffer{
    Self::Sparse{embedding,body,bias,..}=>{for row in embedding.values(){for &x in row{add(x);}}for &x in body{add(x);}for &x in bias.values(){add(x);}}
   }total
  }
+ pub(super) fn visit_slices(&self,mut visit:impl FnMut(usize,&[f32])){
+  match self{Self::Dense(v)=>visit(0,v),Self::Sparse{width,v,n,embedding,body,bias}=>{for (&row,g) in embedding{visit(row* *width,g);}visit(*v* *width,body);for (&i,g) in bias{visit(*n-*v+i,std::slice::from_ref(g));}}}
+ }
  pub(super) fn apply(self,weights:&mut[f32],scale:f32){
   match self{
    Self::Dense(grad)=>{for(w,g)in weights.iter_mut().zip(grad){*w-=scale*g;}},
