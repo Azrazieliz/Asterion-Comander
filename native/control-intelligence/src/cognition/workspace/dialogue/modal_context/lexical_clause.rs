@@ -58,7 +58,7 @@ fn reads(s:&Interaction,model:&control_language_structure::StructureModel,pack:O
     let Some(local)=projected(graph,&scope,controller)else{continue;};
     let rows=if let Some(pack)=pack{foreign_roles::embedded_query(s,&model.language,pack,&local,rank)}else{open_dialogue::modal_content_candidates(s,model,&local,rank,memory,true,c)?};
     for row in rows{let m=&row["meaning"];let Ok(atoms)=decode::<Vec<Atom>>(&m["atoms"],"lexical modal embedded content")else{continue;};if atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_"))||row["unresolvedReference"].is_object(){continue;}
-     let mut meaning=m.clone();if let Some(controller)=controller{meaning["actualOriginalControllerRole"]=controller.clone();}meaning["independentlyAdmittedEmbeddedRoleContent"]=true;contents.push(meaning);
+     let mut meaning=m.clone();if let Some(controller)=controller{meaning["actualOriginalControllerRole"]=controller.clone();}meaning["independentlyAdmittedEmbeddedRoleContent"]=json!(true);contents.push(meaning);
     }
    }
   }

@@ -10,6 +10,7 @@ mod base_index;
 pub(crate) mod meaning_graph;
 mod delta_join;
 mod demand;
+mod relational_induction;
 pub(crate) use base_index::BaseFactIndex;
 pub(crate) use learning::project_relation;
 pub use terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};
@@ -23,7 +24,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "cognition.semantic.unify"=>{let mut b=q.get("bindings").map(|v|serde_json::from_value(v.clone()).map_err(|e|e.to_string())).transpose()?.unwrap_or_default();
             let matches=unify(&q["left"],&q["right"],&mut b)?;Ok(json!({"matches":matches,"bindings":b,"epistemic":"structural-computation"}))},
         "cognition.semantic.generalize"=>{let e=q["examples"].as_array().ok_or("E_TYPE: examples")?;Ok(json!({"pattern":anti_unify(e)?,"epistemic":"hypothesis","independentValidationRequired":true}))},
-        "cognition.semantic.acquire"=>learning::acquire(q),
+        "cognition.semantic.acquire"=>if q.get("relationalSources").is_some(){relational_induction::acquire(q,cancel)}else{learning::acquire(q)},
         "cognition.semantic.analogy"=>learning::analogy(q),
         "cognition.semantic.abduce"=>learning::abduce(q,cancel),
         "cognition.semantic.causal"=>causal::execute(q,cancel),

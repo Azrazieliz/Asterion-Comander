@@ -93,7 +93,7 @@ fn modal(g:&mut MeaningGraph,sc:&ContextScope,r:&Value,pin:&str,q:Qualification)
 fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pin:&str,depth:usize)->Result<Vec<String>,String>{
  if depth>8{return Ok(vec![]);}let act=m["act"].as_str().unwrap_or("");let q=qualification(act,&sc.mode);let mut contents=vec![];
  match act{
-  "rule"=>{if let(Some(premises),Ok(head))=(actual_atoms(&m["premises"]),decode::<Atom>(&m["conclusion"],"native rule conclusion")){let guard=atoms_expression(g,sc,&premises,Qualification::Hypothetical,pin)?;let conclusion=g.add_atom(sc,&head,q.clone(),pin)?;contents.push(expr(g,sc,Expression::Conditional{guard,consequence:conclusion,source_operator:Some("native-admitted-rule".into()),necessary_only:false},q.clone(),pin)?);}},
+  "rule"=>{if let(Some(premises),Ok(head))=(actual_atoms(&m["premises"]),decode::<Atom>(&m["conclusion"],"native rule conclusion")){let guard=atoms_expression(g,sc,&premises,Qualification::Hypothetical,pin)?;let conclusion=g.add_atom(sc,&head,pin,q.clone())?;contents.push(expr(g,sc,Expression::Conditional{guard,consequence:conclusion,source_operator:Some("native-admitted-rule".into()),necessary_only:false},q.clone(),pin)?);}},
   "scoped-quantified-query"=>for row in m["readings"].as_array().into_iter().flatten().take(8){if let Some(id)=quantified(g,sc,row,pin,q.clone())?{contents.push(id);}},
   "source-composed-scope-query"=>for row in m["actualOriginalScopes"].as_array().into_iter().flatten().take(12){if let Some(id)=composed(g,sc,row,pin,q.clone(),0)?{contents.push(id);}},
   "source-modal-conversation"=>{if let Some(id)=modal(g,sc,&m["modalReading"],pin,q.clone())?{contents.push(id);}},
@@ -605,4 +605,36 @@ pub(super) fn demand_atoms(s:&mut Interaction)->Result<Option<Vec<Atom>>,String>
  if force!=SpeechForce::Question||atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")||a.arguments.iter().any(|v|v.get("proposition").is_some())){return Ok(None);}
  let exact=actual_atoms(&s.meaning["atoms"]);if exact.as_ref()!=Some(&atoms){return Err("E_INTEGRITY: native demand graph differs from admitted factual query".into());}
  Ok(Some(atoms))
+}
+
+/// Response construction works on the exact accepted graph extended by
+/// current proof witnesses, before the terminal discourse observer.
+pub(super) fn response_graph(s:&mut Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{
+ let Some((mut graph,roots))=ensure_current(s)?else{return Ok(None);};let Some(pin)=graph.sources.iter().find(|(_,p)|p.root==s.source&&p.modality==Modality::OwnerUtterance).map(|(id,_)|id.clone())else{return Ok(None);};
+ match add_actual_proofs(s,&mut graph,&roots,&pin){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}
+ let delivery=current_voice_delivery(s)?;
+ if let (Some(root),Some(sha))=(delivery["actualVoiceSourceRoot"].as_str(),delivery["actualOriginalPcmSha256"].as_str()){
+  let body=digest("control.meaning.current-voice-context",&delivery)?;
+  let voice_pin=graph.add_source(SourcePin{root:root.into(),modality:Modality::Audio,sha256:Some(sha.into()),sha256_kind:Some("original-accepted-pcm-bytes".into()),scope_digest:Some(body.clone()),original_byte_span:None,original_time_interval_us:None,model_revision:None,receipt_digest:Some(body.clone())})?;
+  let sc=scope(s,ScopeMode::Reported,root,&body,&s.language,s.time)?;
+  let id=expr(&mut graph,&sc,Expression::SourceObservation{content:None,modality:Modality::Audio,occurrence:None,receipt_digest:body},Qualification::SourceAttributed,&voice_pin)?;
+  for request in &roots{graph.link(request,&id,ContextLinkKind::SourceDependency,BTreeSet::from([pin.clone(),voice_pin.clone()]))?;}
+ }
+ graph.validate()?;Ok(Some((graph,roots)))
+}
+/// Native accepted voice candidates are source context, not recognition
+/// truth or evidence of successful previous reply delivery. Only the exact
+/// current original utterance and current lease may inform response design.
+pub(super) fn current_voice_delivery(s:&Interaction)->Result<Value,String>{
+ let all=s.evidence.original_visual_facts().filter(|(root,_)|root.starts_with("reviewed-elysium-voice:")).collect::<Vec<_>>();let mut found=Vec::new();
+ for (root,rows) in &all{
+  let Some(candidate)=rows.iter().find(|r|r.valid.contains(s.time)&&r.sources.len()==1&&r.sources[0]==*root&&r.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&r.atom.arguments.get(1).is_some_and(|v|v["actualNativeUtteranceSource"]==s.source&&v["actualRecognitionCandidateText"]==s.text&&v["speechRecognitionTruthOrGeneralCompetenceEstablished"]==false))else{continue;};
+  let Some(capture)=rows.iter().find(|r|r.valid.contains(s.time)&&r.sources.len()==1&&r.sources[0]==*root&&r.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt")else{continue;};
+  let r=&candidate.atom.arguments[1];let source=&capture.atom.arguments[1];let pcm=&source["actualForegroundPcmCaptureReceipt"];let v=&r["actualPreviousReplyDeliveryInterruption"];
+  let prior=v["actualPreviousReviewedVoiceSourceRoot"].as_str().and_then(|p|all.iter().find(|(root,_)|*root==p));
+  let interruption=if super::source_native_voice_revision::interruption_valid(v,pcm)&&prior.is_some_and(|(_,rows)|rows.iter().any(|f|f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"&&f.valid.contains(s.time)&&f.atom.arguments.get(1).is_some_and(|p|["actualCaptureGeneration","reviewedFrozenOriginalRasterRoot","actualFrozenPreviewElapsedMs","actualNativeWidth","actualNativeHeight"].iter().all(|k|!source[*k].is_null()&&p[*k]==source[*k])&&p["actualForegroundPcmCaptureReceipt"]["actualNativeVoiceTurnEpoch"]==v["actualPreviousHostVoiceTurnEpoch"]))) {v.clone()}else{Value::Null};
+  let prefix=&r["actualNativeAcousticPrefixRevision"];let accepted=super::source_native_voice_revision::validated(prefix,pcm,r);
+  found.push(json!({"actualVoiceSourceRoot":root,"actualFinalCandidateFactId":candidate.id,"actualAcceptedCaptureFactId":capture.id,"actualOriginalPcmSha256":pcm["actualPcm16LittleEndianSha256"],"actualFinalRecognitionCandidateSha256":r["actualRecognitionCandidateTextSha256"],"actualAcousticPrefixRevisionDigest":if accepted{json!(digest("control.meaning.voice-prefix-revision",prefix)?)}else{Value::Null},"actualPriorReplyInterruption":interruption,"previousReplyFullyHeardEstablished":false,"nativeSpeechTruthEstablished":false,"partialHypothesesUsedAsMeaning":false}));
+ }
+ Ok(if found.len()==1{found.pop().unwrap()}else{Value::Null})
 }

@@ -24,5 +24,6 @@ pub(super) fn validated(v:&Value,p:&Value,r:&Value)->bool{
 pub(super) fn interruption_valid(v:&Value,p:&Value)->bool{
  let root=v["actualPreviousReviewedVoiceSourceRoot"].as_str().and_then(|v|v.strip_prefix("reviewed-elysium-voice:")).is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()));
  let(Some(before),Some(current),Some(at),Some(open),Some(_frames),Some(_rate))=(v["actualPreviousHostVoiceTurnEpoch"].as_u64(),p["actualNativeVoiceTurnEpoch"].as_u64(),v["actualOwnerInterruptionElapsedMs"].as_u64(),p["actualCaptureOpenedElapsedMs"].as_u64(),v["actualPlayedFramesAtOwnerInterruption"].as_u64(),v["actualPlaybackSampleRateHz"].as_u64())else{return false;};
- root&&before>0&&before<current&&at<=open&&v["actualForegroundOwnerInterruptionTap"]==true&&v["actualPreviousReplyFullyHeardEstablished"]==false&&v["wordLevelPlaybackTimingEstablished"]==false
+ let expression=v.get("actualNativeSemanticExpressionDelivery").is_none_or(|x|pin(&x["actualNativeExpressionReceiptSha256"])&&pin(&x["actualSpeakableTextSha256"])&&x["actualPlaybackFramePosition"].as_u64().is_some()&&x["actualCompletePlannedPhraseFrameCount"].as_u64().is_some_and(|v|v<=96)&&x["actualRenderedSourceByteBoundary"].as_u64().is_some_and(|v|v<=16384)&&x["heardWordsOrUnderstandingEstablished"]==false);
+ root&&before>0&&before<current&&at<=open&&v["actualForegroundOwnerInterruptionTap"]==true&&v["actualPreviousReplyFullyHeardEstablished"]==false&&v["wordLevelPlaybackTimingEstablished"]==false&&expression
 }

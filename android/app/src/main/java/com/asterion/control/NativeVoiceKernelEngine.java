@@ -235,8 +235,10 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     }
     @Override public NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id,String text,String language,String voiceId,boolean allowed)throws Exception{return beginSpeech(id,text,language,voiceId,allowed,false);}
     @Override public NativeVoiceRuntime.Format beginDialogueSpeech(NativeVoiceRuntime.NativeId id,String text,String language,String voiceId,boolean allowed)throws Exception{return beginSpeech(id,text,language,voiceId,allowed,true);}
+    @Override public NativeVoiceRuntime.Format beginDialogueSpeech(NativeVoiceRuntime.NativeId id,String text,String language,String voiceId,boolean allowed,String exactExpression)throws Exception{return beginSpeech(id,text,language,voiceId,allowed,true,exactExpression);}
     private NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id, String text,
-            String language, String voiceId, boolean allowed,boolean canonicalDialogue) throws Exception {
+            String language, String voiceId, boolean allowed,boolean canonicalDialogue) throws Exception {return beginSpeech(id,text,language,voiceId,allowed,canonicalDialogue,null);}
+    private NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id, String text, String language,String voiceId, boolean allowed,boolean canonicalDialogue,String exactExpression) throws Exception {
         // A synthesis transition retires diagnostic recognition publication as
         // well as the native input pipeline. A failed transition does not revive it.
         synchronized (this) { candidates.remove(id); acceptedSessions.remove(id); }
@@ -244,6 +246,8 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             .put("language", language).put("voiceId", voiceId).put("allowExperimental", allowed)
             .put("allowApproximatePronunciation", allowed && allowApproximate);
         if(canonicalDialogue&&allowed&&readingSource==null)speech.put("allowSourceDialogueLanguageRouting",true).put("sourceDialogueLanguageMemoryBytes",96L<<20);
+        if(canonicalDialogue&&exactExpression!=null&&exactExpression.length()<=128000){try{JSONObject plan=new JSONObject(exactExpression);if("asterion.control.native-semantic-speech-expression/1".equals(plan.optString("schema"))&&textDigest(text).equals(plan.optString("actualSpeakableTextSha256")))speech.put("sourceDialogueExpressionPlan",plan);}catch(Exception unavailable){/* exact text remains available to incumbent synthesis */}}
+
         if(readingSource!=null){
             if(!allowed||!allowApproximate||!"ja".equals(language))throw new SecurityException("Explicit experimental Japanese readback required");
             readingSource.validate();speech.put("readingCandidate",readingSource.project(text));readingSource.validate();
@@ -251,8 +255,9 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                 throw new IllegalArgumentException("Complete reading projection exceeds native voice request extent");
         }
         JSONObject result=call(speech);
-        return new NativeVoiceRuntime.Format(Math.toIntExact(unsignedInteger(result, "sampleRate")),
-            Math.toIntExact(unsignedInteger(result, "channels")));
+        JSONObject phraseClock=result.optJSONObject("actualNativeExpressionPhraseClock");
+        String exactClock=phraseClock!=null&&"asterion.control.native-expression-phrase-clock/1".equals(phraseClock.optString("schema"))&&textDigest(text).equals(phraseClock.optString("actualSpeakableTextSha256"))?phraseClock.toString():null;
+        return new NativeVoiceRuntime.Format(Math.toIntExact(unsignedInteger(result, "sampleRate")),Math.toIntExact(unsignedInteger(result, "channels")),exactClock);
     }
     @Override public void validatePlayback(NativeVoiceRuntime.NativeId id) throws Exception {
         if(readingSource!=null)readingSource.validate();

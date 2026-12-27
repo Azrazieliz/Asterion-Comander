@@ -15,7 +15,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public enum State { LISTENING, PROCESSING, SPEAKING, INTERRUPTED, STOPPED, FAILED }
     public enum Input { AUTHORIZED_RECORDING, OWNER_MICROPHONE }
     public record NativeId(long handle, long epoch) {}
-    public record Format(int sampleRate, int channels) {}
+    public record Format(int sampleRate, int channels,String exactPhraseClock) {public Format(int sampleRate,int channels){this(sampleRate,channels,null);}}
     public record Recognition(String transcript, String language, boolean acquired,
                               boolean finalSegment, String status,String acousticRevisionReceipt) {
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status){this(transcript,language,acquired,finalSegment,status,null);}
@@ -42,6 +42,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         Format beginSpeech(NativeId id, String text, String language, String voiceId,
                            boolean experimentalAuthorized) throws Exception;
         default Format beginDialogueSpeech(NativeId id,String text,String language,String voiceId,boolean experimentalAuthorized)throws Exception{return beginSpeech(id,text,language,voiceId,experimentalAuthorized);}
+        default Format beginDialogueSpeech(NativeId id,String text,String language,String voiceId,boolean experimentalAuthorized,String exactExpression)throws Exception{return beginDialogueSpeech(id,text,language,voiceId,experimentalAuthorized);}
         Chunk readSpeech(NativeId id, int maximumSamples) throws Exception;
         void stop(NativeId id, String reason) throws Exception;
         void close(NativeId id) throws Exception;
@@ -49,6 +50,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public interface Dialogue {
         interface Reply {
             void complete(String text);
+            default void complete(String text,String nativeLanguage,String exactExpression){complete(text);}
             void failed(String reason);
             default void reviewRequired(){failed("owner_review_required");}
         }
@@ -77,6 +79,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     private long epoch, playbackEpoch, queuedInputSamples, notification, retiringEpoch;
     private int inputChannels,inputRate;
     private long observedPrefixFrames;
+    private long expressionEpoch;private String expressionPhraseClock;
     private Input inputSource;
     private NativeId nativeId;
     private State state = State.STOPPED;
@@ -269,7 +272,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                         pendingReply = true;
                         final boolean accepted;
                         try { accepted = dialogue.submit(turn, result.transcript(), result.language(), new Dialogue.Reply() {
-                            @Override public void complete(String text) {
+                            @Override public void complete(String text) {complete(text,result.language(),null);}
+                            @Override public void complete(String text,String nativeLanguage,String exactExpression) {
                                 synchronized (gate) {
                                     if (!live(turn) || !pendingReply) return;
                                     try { engine.validateRecognitionForDispatch(id, result); }
@@ -277,7 +281,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                                     pendingReply = false;
                                     replyOrigin = "canonical_control_dialogue"; publish(turn);
                                 }
-                                enqueueWork(turn, () -> synthesize(turn, text, result.language()));
+                                String locale=canonicalLanguage(nativeLanguage);if(locale.isEmpty()||"und".equals(locale))locale=result.language();final String selectedLocale=locale;enqueueWork(turn, () -> synthesize(turn, text, selectedLocale,exactExpression));
                             }
                             @Override public void reviewRequired(){
                                 synchronized(gate){
@@ -330,16 +334,17 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         return false;
     }
 
-    private void synthesize(long turn, String text, String selectedLanguage) {
+    private void synthesize(long turn,String text,String selectedLanguage){synthesize(turn,text,selectedLanguage,null);}
+    private void synthesize(long turn, String text, String selectedLanguage,String exactExpression) {
         NativeId id = currentId(turn); if (id == null) return;
         try {
             final String selected; final boolean experimental,dialogue;
             synchronized (gate) { selected = voiceId; experimental = experimentalAuthorized;dialogue="canonical_control_dialogue".equals(replyOrigin); }
-            Format format = dialogue?engine.beginDialogueSpeech(id,text,selectedLanguage,selected,experimental):engine.beginSpeech(id,text,selectedLanguage,selected,experimental);
+            Format format = dialogue?engine.beginDialogueSpeech(id,text,selectedLanguage,selected,experimental,exactExpression):engine.beginSpeech(id,text,selectedLanguage,selected,experimental);
             long output;
             synchronized (gate) {
                 if (!live(turn)) return;
-                output = playback.begin(format.sampleRate(), format.channels(), () -> engine.validatePlayback(id)); playbackEpoch = output;
+                output = playback.begin(format.sampleRate(), format.channels(), () -> engine.validatePlayback(id)); playbackEpoch = output;expressionEpoch=turn;expressionPhraseClock=format.exactPhraseClock();
             }
             long expectedSample = 0;
             while (currentId(turn) != null) {
@@ -438,6 +443,18 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         }
     }
     public Status status() { synchronized (gate) { return snapshot(); } }
+    /** Actual device frame position compared against the immutable native
+     * expression plan. A rendered phrase is not proof of heard words. */
+    public org.json.JSONObject expressionDelivery(long turn){
+        synchronized(gate){try{
+            if(turn!=epoch||turn!=expressionEpoch||state!=State.SPEAKING||expressionPhraseClock==null)return null;
+            NativeVoicePlayback.Presentation p=playback.presentation();if(p.epoch()!=playbackEpoch)return null;
+            org.json.JSONObject clock=new org.json.JSONObject(expressionPhraseClock);if(!"asterion.control.native-expression-phrase-clock/1".equals(clock.optString("schema"))||clock.optInt("actualOutputSampleRateHz")!=p.sampleRate())return null;
+            org.json.JSONArray rows=clock.getJSONArray("actualPlannedPhrasePcmExtents");long played=p.playedFrames(),through=0;int completed=0;
+            for(int i=0;i<rows.length();i++){org.json.JSONObject row=rows.getJSONObject(i);if(row.getLong("actualPlannedEndExclusivePcmFrame")<=played){completed++;through=Math.max(through,row.getLong("actualSourceEndByte"));}}
+            return new org.json.JSONObject().put("actualNativeExpressionReceiptSha256",clock.getString("actualExpressionReceiptSha256")).put("actualSpeakableTextSha256",clock.getString("actualSpeakableTextSha256")).put("actualPlaybackFramePosition",played).put("actualCompletePlannedPhraseFrameCount",completed).put("actualRenderedSourceByteBoundary",through).put("heardWordsOrUnderstandingEstablished",false);
+        }catch(Exception invalid){return null;}}
+    }
     public NativeVoicePlayback.Snapshot playbackStatus() { return playback.snapshot(); }
     public NativeVoicePlayback.Presentation presentation(long expectedEpoch) {
         synchronized (gate) {
@@ -529,7 +546,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         final NativeId retired; final long output;
         synchronized (gate) {
             if (!live(turn)) return;
-            retired = nativeId; nativeId = null; output = playbackEpoch; playbackEpoch = 0;
+            retired = nativeId; nativeId = null; output = playbackEpoch; playbackEpoch = 0;expressionEpoch=0;expressionPhraseClock=null;
             state = terminal; reason = why; ended = true; pendingReply = false;retiringEpoch=turn;
             // Do not publish a terminal state with a fictional closed mic or
             // drained speaker. The epoch is already fenced; retain the last

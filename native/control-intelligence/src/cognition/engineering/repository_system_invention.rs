@@ -123,6 +123,8 @@ fn main(){let result=(||->Result<serde_json::Value,String>{let mut raw=String::n
  let readme=format!("# Inferred source system\n\nOriginal objective:\n{objective}\n\nInputs and outputs are checked against the inferred public record interface. The source engine is pure. {}\n",if state.is_some(){"Use --state PATH and an explicit initial state on the first run; the selected state port is persisted as JSON using atomic replacement. No files are touched unless the caller explicitly runs this command."}else{"No durable state port was uniquely established."});
  Ok(vec![file("Cargo.toml","[package]\nname = \"invented-source-system\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nserde_json = \"1\"\n".into()),file("src/engine.rs",engine),file("src/interfaces.rs",interface.into()),file("src/lib.rs",boundary),file("src/store.rs",state_module),file("src/main.rs",cli.into()),file("README.md",readme)])
 }
+#[path="compiled_package_integration.rs"] mod compiled_package_integration;
+pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:Vec<Value>,target:&str,report:&Value)->Result<Value,String>{compiled_package_integration::integrate(files,graph,target,report)}
 #[path="source_system_packages.rs"] mod packages;
 #[path="repository_goal_architecture.rs"] mod goal_architecture;
 #[path="repository_intrinsic_mechanism.rs"] mod intrinsic_mechanism;
@@ -558,7 +560,27 @@ pub(super) fn polyglot_owned_component_package(p:&Value,modules:&[(String,String
 /// Exact target language assignments originate in distinct admitted natural
 /// component clauses, not a caller-provided override or donor identity.
 pub(super) fn polyglot_owned_component_package_with_targets(p:&Value,modules:&[(String,String,Value,Value,Vec<(Value,Value)>,Option<String>)],input:&Value,output:&Value,state:Option<&str>,objective:&str,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Value>,Value),String>{let specs=modules.iter().map(|(name,role,input,output,samples,target)|polyglot_native_graph::ModuleSpec{name:name.clone(),role:role.clone(),input:input.clone(),output:output.clone(),samples:samples.clone(),source_language:None,explicit_target_language:target.clone()}).collect::<Vec<_>>();polyglot_native_graph::compile_owned(p,&specs,input,output,state,objective,b,c)}
-pub(super) fn contract_component_source_graph(p:&Value,modules:&[String],target:&str,objective:&str)->Result<(Vec<Value>,Value),String>{synthesized_module_graph::derive_contract(p,modules,target,objective)}
+/// Compare the already frozen native source-module reassembly with an
+/// independently observed outcome. No new search or source selection.
+pub(super) fn observe_module_replay(report:&Value,input:&Value,expected:Option<&Value>,rejection:Option<&str>,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ let p=&report["actualReassembledNativeModuleProgram"];if p.is_null()||expected.is_none()&&rejection.is_none(){return Ok(None);}
+ let actual=b.run(p,input,c);match actual{
+ Ok(r)=>{let matched=expected.is_some_and(|x|*x==r["output"]);Ok(Some(json!({"actualOriginalInput":input,"actualFrozenModuleOutput":r["output"],"actualNativeReceipt":r["receipt"],"matched":matched})))},
+ Err(e) if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>Err(e),
+ Err(e)=>Ok(Some(json!({"actualOriginalInput":input,"actualFrozenModuleRejection":e,"matched":rejection.is_some_and(|x|e.contains(x))})))
+ }
+}
+pub(super) fn contract_component_source_graph(p:&Value,modules:&[String],target:&str,objective:&str,development:&[Value],b:&mut Budget,c:&AtomicBool)->Result<(Vec<Value>,Value),String>{
+ let(mut files,mut report)=synthesized_module_graph::derive_contract(p,modules,target,objective)?;
+ let assembled=&report["actualReassembledNativeModuleProgram"];let mut replays=vec![];let mut seen=BTreeSet::new();
+ for input in development.iter().take(24){if !seen.insert(input.to_string()){continue;}let original=b.run(p,input,c);let lowered=b.run(assembled,input,c);let evidence=match(original,lowered){
+ (Ok(x),Ok(y))if x["output"]==y["output"]=>json!({"actualOriginalInput":input,"actualFrozenOriginalOutput":x["output"],"actualReassembledModuleOutput":y["output"],"actualOriginalReceipt":x["receipt"],"actualModuleReceipt":y["receipt"],"matched":true}),
+ (Err(e),_)|(_,Err(e))if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),
+ (Err(x),Err(y))if x==y=>json!({"actualOriginalInput":input,"actualPreservedNativeRejection":x,"matched":true}),
+ _=>return Err("E_INTEGRITY: native source module lowering changed original development behavior".into())};replays.push(evidence);}
+ report["actualNativeReassembledDevelopmentReplays"]=json!(replays);report["actualNativeReassembledDevelopmentEquivalenceEstablished"]=json!(!replays.is_empty());report["actualNativeReassembledBehaviorIndependentlyEstablished"]=json!(false);
+ if let Some(row)=files.iter_mut().find(|r|r["path"]=="checked_contract_source_graph.json"){*row=file("checked_contract_source_graph.json",report.to_string());}Ok((files,report))
+}
 pub(super) fn package_inferred_source_workflow(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str,independent:&[Value],effects:Option<&Value>)->Result<(Vec<Value>,Value,bool),String>{
  packages::select(p,state,input,output,objective,&[],&BTreeSet::new(),independent,effects)
 }

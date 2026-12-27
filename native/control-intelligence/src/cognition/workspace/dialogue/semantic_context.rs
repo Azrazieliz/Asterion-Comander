@@ -39,7 +39,7 @@ pub(super) fn proposition_candidates(s:&Interaction,mentions:&[String])->(Vec<Va
  for group in all_proposition_groups(s){
    let Some((a,b))=group["actualOriginalSourceSpan"][0].as_u64().zip(group["actualOriginalSourceSpan"][1].as_u64())else{continue;};
    if group["actualOriginalSource"]==s.source&&(a>=s.source_text_origin_offset||b>s.source_text_origin_offset){continue;}
-   let names=participants(group).iter().map(|n|normalized(n)).collect::<BTreeSet<_>>();
+   let names=participants(&group).iter().map(|n|normalized(n)).collect::<BTreeSet<_>>();
    if !wanted.is_subset(&names){continue;}
    let key=json!([group["actualOriginalSource"],a,b,group["actualOriginalAnswerBindings"],group["actualGroundedPropositions"]]).to_string();
    if seen.insert(key){if out.len()>=8{overflow=true;break;}out.push(group);}

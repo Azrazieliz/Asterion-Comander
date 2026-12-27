@@ -931,6 +931,7 @@ final class ControlNativeCognition {
         if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",context.optJSONObject("discourse"))
                 .put("nativeLearning",context.optJSONObject("nativeLearning"));
         if(original.has("reviewedSources"))request.put("reviewedSources",original.getJSONArray("reviewedSources"));
+        if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
         if(original.has("objectiveCatalog"))request.put("objectiveCatalog",original.getJSONObject("objectiveCatalog"));
         if(reviewedModel!=null)request.put("model",reviewedModel);
         else if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));

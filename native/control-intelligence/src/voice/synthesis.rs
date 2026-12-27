@@ -177,6 +177,41 @@ impl Synthesizer {
         if !actual_pitch&&!actual_gain{return Err("E_PROSODY_SOURCE: measured contour has no applicable phrase in this utterance".into());}
         Ok((synth,actual_pitch,actual_gain))
     }
+    /// Preserve the source-language pronunciation and lexical stress,
+    /// then apply exact semantic clause pacing and relative focus. The same
+    /// synthesis sample clock remains continuous across all phrases.
+    pub(super) fn with_dialogue_expression(mut plan:PronunciationPlan,rate:u32,expression:&super::source_dialogue_expression::ExpressionPlan)->Result<Self,String>{
+        let mut focus=Vec::with_capacity(plan.units.len());
+        for u in &mut plan.units{
+            let a=u.source_start_byte;let b=u.source_end_byte;let emphasis=expression.accent(a,b);
+            if let Some(p)=expression.at(a,b){
+                if u.phone==Phone::Pause{
+                    // Respect pronunciation-provided separation, lengthen
+                    // only an already admitted phrase-ending silence.
+                    if b>=p.b.saturating_sub(1){u.duration_ms=u.duration_ms.max(p.pause).min(300);}
+                }else{u.duration_ms=((u.duration_ms as f64)*p.duration*(1.+emphasis*0.65)).round().clamp(1.,10000.)as u32;}
+            }
+            focus.push(emphasis);
+        }
+        let mut synth=Self::new(plan,rate)?;
+        for i in 0..synth.plan.units.len(){
+            let u=&synth.plan.units[i];if u.phone==Phone::Pause{continue;}
+            let Some(p)=expression.at(u.source_start_byte,u.source_end_byte)else{continue;};
+            let extent=(p.b-p.a).max(1)as f64;let x=((u.source_start_byte.saturating_sub(p.a))as f64/extent).clamp(0.,1.);let y=((u.source_end_byte.saturating_sub(p.a))as f64/extent).clamp(0.,1.);
+            let contour=|t:f64|{let tail=((t-0.64)/0.36).clamp(0.,1.);let rise=tail*tail*(3.-2.*tail);match p.contour.as_str(){"held-conditional"=>0.045*rise,"contrast-reset"=>0.045*(1.-t)+0.04*(std::f64::consts::PI*t).sin(),"continuing"=>0.035*rise,"open-question"=>0.045*rise,_=>-0.02*rise}};
+            let e=focus[i];let t=&mut synth.trajectories[i];
+            t.pitch[0]=(t.pitch[0]*(1.+contour(x)+e)).clamp(0.70,1.42);t.pitch[1]=(t.pitch[1]*(1.+contour(y)+e*0.75)).clamp(0.70,1.42);
+            t.gain[0]=(t.gain[0]*(1.+e*0.65)).clamp(0.45,1.18);t.gain[1]=(t.gain[1]*(1.+e*0.35)).clamp(0.45,1.18);
+        }Ok(synth)
+    }
+    pub(super) fn dialogue_expression_timing(&self,expression:&super::source_dialogue_expression::ExpressionPlan)->serde_json::Value{
+        let mut rows=Vec::new();
+        for p in &expression.phrases{
+            let ids=self.plan.units.iter().enumerate().filter(|(_,u)|u.source_start_byte<p.b&&p.a<u.source_end_byte).map(|(i,_)|i).collect::<Vec<_>>();
+            if let(Some(a),Some(b))=(ids.first(),ids.last()){rows.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":self.extents[*a].0,"actualPlannedEndExclusivePcmFrame":self.extents[*b].1,"conditionalSemanticPhraseContour":p.contour}));}
+        }
+        serde_json::json!({"schema":"asterion.control.native-expression-phrase-clock/1","actualExpressionReceiptSha256":expression.receipt_sha,"actualSpeakableTextSha256":super::scorer::sha256(self.plan.original_text.as_bytes()),"actualOutputSampleRateHz":self.sample_rate(),"actualOutputTotalPcmFrames":self.total_samples(),"actualPlannedPhrasePcmExtents":rows,"actualPlaybackOrSpeechComprehensionEstablished":false})
+    }
     pub fn acoustic_mechanism_revision(&self)->&'static str{"native-articulatory-source-filter-phrase-continuity/2"}
     pub fn plan(&self)->&PronunciationPlan{&self.plan}
     pub fn total_samples(&self)->u64{self.total_samples}

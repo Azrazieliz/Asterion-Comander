@@ -1,0 +1,35 @@
+//! Exact-text-bound compositional prosodic instructions from native
+//! cognition. No text replacement, action authority, speaker identity or
+//! learned emotion inference. Invalid or altered receipts fall back to
+//! incumbent pronunciation/synthesis rather than inventing semantic focus.
+use serde_json::{json,Value};
+
+#[derive(Clone,Debug)]
+pub(super) struct Phrase{pub a:usize,pub b:usize,pub contour:String,pub duration:f64,pub pause:u32}
+#[derive(Clone,Debug)]
+pub(super) struct Accent{pub a:usize,pub b:usize,pub emphasis:f64}
+#[derive(Clone,Debug)]
+pub(super) struct ExpressionPlan{pub phrases:Vec<Phrase>,pub accents:Vec<Accent>,pub receipt_sha:String}
+fn span(v:&Value,text:&str)->Option<(usize,usize)>{let a=usize::try_from(v["sourceStartByte"].as_u64()?).ok()?;let b=usize::try_from(v["sourceEndByte"].as_u64()?).ok()?;(a<b&&b<=text.len()&&text.is_char_boundary(a)&&text.is_char_boundary(b)).then_some((a,b))}
+fn digest(v:&str)->String{super::scorer::sha256(v.as_bytes())}
+impl ExpressionPlan{
+ pub(super) fn validated(text:&str,v:&Value)->Option<Self>{
+  if v["schema"]!="asterion.control.native-semantic-speech-expression/1"||v["actualSpeakableTextSha256"]!=digest(text)||v["sourceTextUnchangedForExpression"]!=true||v["spokenContentOrEmotionalFidelityQualified"]!=false||v["externalEffectsAuthorized"]!=false{return None;}
+  let mut phrases=Vec::new();let mut end=0;
+  for row in v["sourceSpeechPhrases"].as_array()?.iter().take(96){
+   let(a,b)=span(row,text)?;let c=row["semanticPhraseContour"].as_str()?;let d=row["conditionalDurationScale"].as_f64()?;let p=row["conditionalBoundaryPauseMs"].as_u64()?;
+   if a<end||!(0.90..=1.15).contains(&d)||!(40..=260).contains(&p)||!matches!(c,"open-question"|"held-conditional"|"contrast-reset"|"continuing"|"completed"){return None;}
+   phrases.push(Phrase{a,b,contour:c.into(),duration:d,pause:p as u32});end=b;
+  }
+  if phrases.is_empty(){return None;}
+  let mut accents=Vec::new();end=0;
+  for row in v["actualMeaningAlignedFocusSpans"].as_array()?.iter().take(36){let(a,b)=span(row,text)?;if a<end||row["actualMeaningExpressionId"].as_str().is_none_or(|x|x.is_empty()){return None;}let kind=row["actualSemanticRole"].as_str()?;
+   let proof=row["actualProofBackedSurfaceAnchor"]==true;let emphasis=if kind=="contrast"||kind=="alternatives"{0.12}else if proof{0.09}else{0.055};
+   accents.push(Accent{a,b,emphasis});end=b;
+  }
+  Some(Self{phrases,accents,receipt_sha:digest(&v.to_string())})
+ }
+ pub(super) fn at(&self,a:usize,b:usize)->Option<&Phrase>{self.phrases.iter().find(|p|a<p.b&&p.a<b)}
+ pub(super) fn accent(&self,a:usize,b:usize)->f64{self.accents.iter().find(|p|a<p.b&&p.a<b).map_or(0.0,|p|p.emphasis)}
+ pub(super) fn receipt(&self)->Value{json!({"actualExpressionReceiptSha256":self.receipt_sha,"actualAppliedSemanticPhraseCount":self.phrases.len(),"actualAppliedMeaningFocusCount":self.accents.len(),"wordingOrAuthorityChanged":false,"speechQualityQualified":false})}
+}

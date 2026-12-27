@@ -31,6 +31,8 @@ final class ElysiumReviewedVoiceSource {
         if(!valid(result,originalRoot,Set.of(),utteranceRoot,text))throw new SecurityException("elysium_reviewed_voice_source_scope");return result;
     }
     private static boolean validInterruption(JSONObject v,JSONObject pcm){
+        JSONObject expression=v.optJSONObject("actualNativeSemanticExpressionDelivery");if(expression!=null&&(!pin(expression.optString("actualNativeExpressionReceiptSha256"))||!pin(expression.optString("actualSpeakableTextSha256"))||expression.optLong("actualPlaybackFramePosition",-1)<0||expression.optInt("actualCompletePlannedPhraseFrameCount",-1)<0||expression.optInt("actualCompletePlannedPhraseFrameCount",-1)>96||expression.optLong("actualRenderedSourceByteBoundary",-1)<0||expression.optLong("actualRenderedSourceByteBoundary",16385)>16384||!Boolean.FALSE.equals(expression.opt("heardWordsOrUnderstandingEstablished"))))return false;
+
         return v.optString("actualPreviousReviewedVoiceSourceRoot").matches("reviewed-elysium-voice:[a-f0-9]{64}")&&v.optLong("actualPreviousHostVoiceTurnEpoch",0)>0&&v.optLong("actualPreviousHostVoiceTurnEpoch",0)<pcm.optLong("actualNativeVoiceTurnEpoch",0)&&v.optLong("actualOwnerInterruptionElapsedMs",-1)>=0&&v.optLong("actualOwnerInterruptionElapsedMs",-1)<=pcm.optLong("actualCaptureOpenedElapsedMs",-1)&&v.optLong("actualPlayedFramesAtOwnerInterruption",-1)>=0&&v.optLong("actualPlaybackSampleRateHz",-1)>=0&&Boolean.TRUE.equals(v.opt("actualForegroundOwnerInterruptionTap"))&&Boolean.FALSE.equals(v.opt("actualPreviousReplyFullyHeardEstablished"))&&Boolean.FALSE.equals(v.opt("wordLevelPlaybackTimingEstablished"));
     }
     private static boolean validRevision(JSONObject v,JSONObject pcm,JSONObject recognition)throws Exception{

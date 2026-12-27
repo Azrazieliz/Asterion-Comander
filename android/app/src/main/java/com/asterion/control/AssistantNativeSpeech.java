@@ -19,6 +19,12 @@ final class AssistantNativeSpeech {
         }
         try{return VoiceReplyPolicy.canonicalLocale(candidate);}catch(IllegalArgumentException invalid){return "";}
     }
+    static String expression(JSONObject result,String exactSpokenText){
+        if(result==null||exactSpokenText==null||!"asterion.control.interaction-result/1".equals(result.optString("schema"))||!"answered".equals(result.optString("state")))return null;
+        JSONObject v=result.optJSONObject("nativeSpeechExpression");
+        if(v==null||!"asterion.control.native-semantic-speech-expression/1".equals(v.optString("schema"))||!sha256(result.optString("answer","")).equals(v.optString("actualOriginalAnswerSha256"))||!sha256(exactSpokenText).equals(v.optString("actualSpeakableTextSha256"))||!Boolean.TRUE.equals(v.opt("sourceTextUnchangedForExpression")))return null;
+        String encoded=v.toString();return encoded.length()<=128000?encoded:null;
+    }
     private static String sha256(String text){
         try{
             byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));

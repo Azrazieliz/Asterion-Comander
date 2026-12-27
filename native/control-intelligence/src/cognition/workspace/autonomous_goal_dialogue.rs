@@ -89,7 +89,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills);
  let unified_experience=goal_learning_profile::unified_experience(s,objective,root,&observations,&skills,&principle_checks,c)?;
  let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":scopes,
-    "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks,"priorUnifiedExperienceGraph":unified_experience,"acceptedMeaningExperienceProjection":unified_experience["body"]["acceptedMeaningExperienceProjection"]});
+    "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks,"priorUnifiedExperienceGraph":unified_experience,"acceptedMeaningExperienceProjection":unified_experience["body"]["acceptedMeaningExperienceProjection"],"actualContinualExperienceMemory":super::continual_memory::snapshot(s)});
  // In a mixed source objective, exact user-declared literals and selected
  // current document/connector fields can both feed the same closed graph.
  // Parse the immutable original objective on continuation, not the words

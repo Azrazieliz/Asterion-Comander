@@ -82,17 +82,17 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             if(!visible()||turn!=epoch)return false;
                             long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=previousPlaybackInterruption;previousPlaybackInterruption=null;
                             try{pending=work.submit(()->{
-                                String answer=null;
+                                String answer=null,nativeLocale="",expression=null;
                                 try{
                                     JSONObject result=lease.askVoice(text,actualPcm,acousticRevision,interruption,()->closed||dialogueGeneration.get()!=token||!lease.current(),engine);
-                                    if(result!=null)answer=NativeReadbackText.prose(ControlCognitivePresentation.interaction(result).text());
+                                    if(result!=null){answer=NativeReadbackText.prose(ControlCognitivePresentation.interaction(result).text());nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));expression=AssistantNativeSpeech.expression(result,answer);}
                                 }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}catch(Exception unavailable){}
-                                String exact=answer;
+                                String exact=answer,exactLocale=nativeLocale,exactExpression=expression;
                                 post(()->{
                                     if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
                                     pending=null;
                                     if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed("visual_meaning_unresolved");return;}
-                                    view.reply(exact);reply.complete(exact);
+                                    view.reply(exact);reply.complete(exact,exactLocale,exactExpression);
                                 });
                             });return true;}catch(RuntimeException rejected){return false;}
                         }
@@ -158,7 +158,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         long turn=epoch;NativeVoicePlayback.Presentation played=exact.presentation(turn);
         try{
             JSONObject observed=new JSONObject().put("actualPreviousHostVoiceTurnEpoch",turn).put("actualOwnerInterruptionElapsedMs",android.os.SystemClock.elapsedRealtime()).put("actualPlayedFramesAtOwnerInterruption",Math.max(0,played.playedFrames())).put("actualPlaybackSampleRateHz",Math.max(0,played.sampleRate())).put("actualForegroundOwnerInterruptionTap",true).put("actualPreviousReplyFullyHeardEstablished",false).put("wordLevelPlaybackTimingEstablished",false);
-            previousPlaybackInterruption=observed;ownerInterruptedEpoch=turn;
+            JSONObject delivery=exact.expressionDelivery(turn);if(delivery!=null)observed.put("actualNativeSemanticExpressionDelivery",delivery);previousPlaybackInterruption=observed;ownerInterruptedEpoch=turn;
             if(!exact.ownerInterruption(turn,true,true)){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;}
         }catch(Exception unavailable){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;}
     }

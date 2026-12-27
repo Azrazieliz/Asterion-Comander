@@ -40,7 +40,7 @@ fn revision(q:&Value,goal:&Value,research:&Value,work:&[Value])->String{
     sha(&json!({"objective":q["objective"],"goalDigest":goal["digest"],"researchDigest":research["digest"],"skills":skills,
         "originalSources":sources,"originalTextDocuments":q["originalExplanatoryDocuments"].as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]])).collect::<Vec<_>>(),
         "selectedScopes":scopes,"catalogRevision":q["catalog"]["catalogRevision"],"currentPrinciplePlanningChecks":q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().map(|p|p["digest"].clone()).collect::<Vec<_>>(),
-        "acceptedMeaningProjection":q["acceptedMeaningExperienceProjection"]["digest"],"currentProjectMethodArtifactDigests":q["currentProjectMethodArtifactDigests"],"settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
+        "acceptedMeaningProjection":q["acceptedMeaningExperienceProjection"]["digest"],"continualMemoryDigest":q["actualContinualExperienceMemory"]["digest"],"currentProjectMethodArtifactDigests":q["currentProjectMethodArtifactDigests"],"settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
 }
 fn downstream(body:&Value,start:&str)->usize{
     let mut visited=BTreeSet::new();let mut queue=VecDeque::from([start.to_owned()]);

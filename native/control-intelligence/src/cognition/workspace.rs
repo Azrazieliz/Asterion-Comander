@@ -31,6 +31,7 @@ mod source_conditioned_task_outcomes;
 mod source_preview_region_delta;
 mod source_elysium_av_context;
 mod source_native_voice_revision;
+mod source_speech_expression;
 mod source_elysium_event_timeline;
 mod source_tracking_semantic_association;
 mod source_recording_speech_dialogue;
@@ -64,6 +65,7 @@ mod native_skill_dialogue;
 mod project_competence_dialogue;
 mod autonomous_goal_dialogue;
 mod goal_learning_profile;
+mod continual_memory;
 mod hybrid_workflow_dialogue;
 mod research_explanatory_dialogue;
 mod document_question_dialogue;
@@ -275,6 +277,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
     sources.extend(autonomous_goal_dialogue::roots(s).map(str::to_owned));
     sources.extend(goal_learning_profile::roots(s).map(str::to_owned));
+    sources.extend(continual_memory::roots(s).map(str::to_owned));
     sources.extend(visual_render_review::competence_roots(s).map(str::to_owned));
 
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
@@ -339,7 +342,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let pragmatic=dialogue::pragmatic_retained(s,&removed);
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
     let meaning_retained=meaning_context::surviving(s,&removed);
-    let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceVisualMechanismCompetence"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
+    let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceNativeGoalStrategyOutcomeWitnesses","sourceVisualMechanismCompetence","sourceUnifiedContinualExperience"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);autonomous_goal_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     if source_purposes.as_array().is_some_and(|v|!v.is_empty()){s.discourse["sourceDialoguePurposes"]=source_purposes;}
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
@@ -351,6 +354,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     hybrid_workflow_dialogue::retract(s,&removed);
     goal_learning_profile::retract(s,&removed);
     visual_render_review::competence_retract(s,&removed);
+    continual_memory::retract(s,&removed);
     if s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str().is_some_and(|root|removed.contains(root)){
         if let Some(body)=s.discourse.as_object_mut(){body.remove("lastOriginalConstruction");}
     }
@@ -2311,6 +2315,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let visual_budget=limit.saturating_sub(s.total_work-before).min(4096);visual_augmentation::observe(&mut s,visual_budget,cancel);
     let publication_budget=limit.saturating_sub(s.total_work-before).min(32768);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
     visual_artifact_dialogue::observe(&mut s);
+    let consolidation_budget=limit.saturating_sub(s.total_work-before).min(8192);continual_memory::observe(&mut s,consolidation_budget,cancel);
     }
     let observer_wall_ms=observer_started.elapsed().as_secs_f64()*1000.;
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
@@ -2336,6 +2341,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&s.meaning["composition"]!="independently-learned-semantic-frame/1"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"))||s.phase=="done"&&s.answers["status"]=="compound-answered"&&s.answers["allAnswered"]==true&&s.answers["containsSourceInferredReadings"]!=true;
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
+    let native_speech_expression=if q["nativeSpeechExpressionRequested"]==true{source_speech_expression::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null)}else{Value::Null};
     paraphrase_feedback::observe(&mut s);
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the
@@ -2473,7 +2479,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         // each observed request against the live scoped receipt before use.
         discourse["partnerObservations"]=s.discourse["partnerObservations"].clone();
     }
-    let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,
+    let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,

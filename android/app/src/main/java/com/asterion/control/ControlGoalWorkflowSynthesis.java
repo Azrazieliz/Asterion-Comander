@@ -852,6 +852,7 @@ final class ControlGoalWorkflowSynthesis {
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();skills.put(name,projectCaps.getJSONObject(name));}
         JSONArray methodDigests=new JSONArray();JSONArray methodPins=projectCatalog.optJSONArray("methodPins");
         if(methodPins!=null)for(int i=0;i<methodPins.length();i++)methodDigests.put(methodPins.getJSONObject(i).getString("artifactDigest"));
+        JSONObject memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience");
         JSONObject acceptedMeaning=null;JSONArray retained=discourse==null?null:discourse.optJSONArray("sourceRelationalPrincipleCredibility");
         if(retained!=null)for(int i=retained.length()-1;i>=0;i--){
             JSONObject candidate=retained.optJSONObject(i),b=candidate==null?null:candidate.optJSONObject("body");
@@ -865,7 +866,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"build hybrid workflow to "+objective,call);
         JSONObject q=new JSONObject().put("operation",reviewedDiscovery==null?"cognition.integration.hybrid_workflow.next_discovery":"cognition.integration.hybrid_workflow.advance_next_discovery")
             .put("objective",objective).put("skills",skills).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes).put("originalExplanatoryDocuments",evidence.explanatoryDocuments)
-            .put("selectedSettledWork",progress).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("externalEffectsAuthorized",false)
+            .put("selectedSettledWork",progress).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(catalog!=null)q.put("catalog",catalog);
         if(goalDraft!=null)q.put("goalDraft",goalDraft);
@@ -919,6 +920,15 @@ final class ControlGoalWorkflowSynthesis {
         JSONArray liveRoots=projectCatalog.getJSONArray("sourceDependencies");for(int i=0;i<liveRoots.length();i++)roots.add(liveRoots.getString(i));
         for(String key:new String[]{"capsulePins","methodPins"}){JSONArray entries=projectCatalog.optJSONArray(key);if(entries!=null)for(int i=0;i<entries.length();i++)deps.add(entries.getJSONObject(i).getString("originTaskId"));}
         if(acceptedMeaning!=null){JSONArray sr=acceptedMeaning.getJSONObject("body").getJSONArray("sourceDependencies");for(int i=0;i<sr.length();i++)roots.add(sr.getString(i));}
+        // The native graph only reopened exact relevant historical witnesses.
+        // Its canonical conversation pin and all admitted roots have been
+        // revalidated above; do not attach the entire historical corpus.
+        JSONObject rb=result.optJSONObject("body"),experience=rb==null?null:rb.optJSONObject("actualUnifiedExperienceGraph");
+        JSONObject eb=experience==null?null:experience.optJSONObject("body"),retrieval=eb==null?null:eb.optJSONObject("actualContinualMemoryRetrieval");
+        if(memory!=null&&retrieval!=null&&memory.optString("digest").equals(retrieval.optString("actualRetainedContinualMemoryDigest"))){
+            JSONArray witnesses=retrieval.optJSONArray("reopenedRelevantHistoricalWitnesses");
+            if(witnesses!=null)for(int j=0;j<witnesses.length();j++){JSONArray rs=witnesses.getJSONObject(j).optJSONArray("originalSourceDependencies");if(rs!=null)for(int k=0;k<rs.length();k++)roots.add(rs.getString(k));}
+        }
         return result.put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(deps))
             .put("hostSelectedOriginalSourcesRevalidated",true).put("externalEffectsAuthorized",false);
     }
