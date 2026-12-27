@@ -17,6 +17,10 @@ if PLAN.get('actualSourceOccurrenceReadinessProgram'):
     from service_graph_occurrence_readiness import solve as native_occurrence_ready
 else:
     native_occurrence_ready=None
+if PLAN.get('actualSourceCardinalityProgram'):
+    from service_graph_cardinality import solve as native_cardinality
+else:
+    native_cardinality=None
 _MISSING_ROW=object()
 MAX_BODY=2*1024*1024
 
@@ -59,15 +63,60 @@ def stage_identity(stage):
     if not sep or template not in STAGES or not STAGES[template].get('cardinality') or not ordinal.isascii() or not ordinal.isdigit() or str(int(ordinal))!=ordinal:raise ValueError('unknown original source occurrence identity')
     return template,int(ordinal)
 
+def cardinality_paths(raw,depth):
+    result=[]
+    def visit(value,remaining,path):
+        if not remaining:result.append(path);return
+        if not isinstance(value,list):raise ValueError('original hierarchical source collection shape changed')
+        for index,item in enumerate(value):visit(item,remaining-1,path+[index])
+    visit(raw,depth,[])
+    return result
+
+def source_at_index_path(raw,path):
+    for index in path:
+        if type(index) is not int or index<0 or not isinstance(raw,list) or index>=len(raw):raise ValueError('original source occurrence index path changed')
+        raw=raw[index]
+    return raw
+
+def checked_paths(template,raw):
+    card=STAGES[template]['cardinality'];depth=card.get('actualSourceCollectionDepth',1)
+    if not matches(card['actualSourceListShape'],raw):raise ValueError('original source collection type mismatch')
+    paths=cardinality_paths(raw,depth)
+    if native_cardinality is not None:
+        actual=native_cardinality({'stage':template,'operation':'layout','sourceList':raw,'results':[]})
+        if actual!=paths:raise ValueError('native source cardinality layout disagrees with exact original source traversal')
+    return paths
+
+def checked_gather(template,raw,results):
+    card=STAGES[template]['cardinality'];depth=card.get('actualSourceCollectionDepth',1)
+    if card.get('actualGatherMode')=='preserve-source-shape':
+        iterator=iter(results)
+        def visit(value,remaining):
+            if not remaining:
+                try:return next(iterator)
+                except StopIteration:raise ValueError('missing original nested occurrence result') from None
+            if not isinstance(value,list):raise ValueError('original hierarchical source collection shape changed')
+            return [visit(item,remaining-1) for item in value]
+        gathered=visit(raw,depth)
+        try:next(iterator);raise ValueError('surplus original nested occurrence result')
+        except StopIteration:pass
+    else:
+        if len(cardinality_paths(raw,depth))!=len(results):raise ValueError('original source occurrence count mismatch')
+        gathered=results
+    if native_cardinality is not None:
+        actual=native_cardinality({'stage':template,'operation':'gather','sourceList':raw,'results':results})
+        if encoded(actual)!=encoded(gathered):raise ValueError('native source cardinality gather disagrees with exact source traversal')
+    return gathered
+
 def request(stage,context,occurrence_row=_MISSING_ROW):
     template,ordinal=stage_identity(stage);spec=STAGES[template];card=spec.get('cardinality')
     if card:
         if ordinal is None:raise ValueError('collection group is not an external request')
         if occurrence_row is _MISSING_ROW:
-            rows=pointer(context,card['actualSourceListPath'])
-            if not matches(card['actualSourceListShape'],rows) or ordinal>=len(rows):raise ValueError('source collection occurrence no longer exists')
-            occurrence_row=rows[ordinal]
-        if not matches(card['actualSourceListShape']['items'],occurrence_row):raise ValueError('exact source occurrence row shape changed')
+            rows=pointer(context,card['actualSourceListPath']);paths=checked_paths(template,rows)
+            if ordinal>=len(paths):raise ValueError('source collection occurrence no longer exists')
+            occurrence_row=source_at_index_path(rows,paths[ordinal])
+        if not matches(card.get('actualOccurrenceRowShape',card['actualSourceListShape']['items']),occurrence_row):raise ValueError('exact source occurrence row shape changed')
         namespace=card['actualRowContextNamespace']
         if namespace in context:raise ValueError('reserved source occurrence context')
         context={**context,namespace:occurrence_row}
@@ -123,6 +172,7 @@ class Journal:
         CREATE TABLE IF NOT EXISTS graph_state(plan TEXT PRIMARY KEY,revision INTEGER NOT NULL,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS graph_occurrence_results(job TEXT NOT NULL REFERENCES graph_jobs(id),template TEXT NOT NULL,ordinal INTEGER NOT NULL,value TEXT NOT NULL,PRIMARY KEY(job,template,ordinal));
         CREATE TABLE IF NOT EXISTS graph_occurrence_groups(job TEXT NOT NULL REFERENCES graph_jobs(id),template TEXT NOT NULL,extent INTEGER NOT NULL,received INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(job,template));
+        CREATE TABLE IF NOT EXISTS graph_occurrence_paths(job TEXT NOT NULL REFERENCES graph_jobs(id),template TEXT NOT NULL,ordinal INTEGER NOT NULL,index_path TEXT NOT NULL,PRIMARY KEY(job,template,ordinal));
         CREATE TABLE IF NOT EXISTS graph_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT NOT NULL,stage TEXT,event TEXT NOT NULL,stamp REAL NOT NULL);
         ''')
     def tx(self,f):
@@ -191,6 +241,9 @@ class Journal:
         template,ordinal=stage_identity(stage);card=STAGES[template].get('cardinality') or {};parent=card.get('actualPerOccurrencePredecessor')
         if ordinal is None:return request(stage,context),None
         source_row=_MISSING_ROW
+        index_row=self.db.execute('SELECT index_path FROM graph_occurrence_paths WHERE job=? AND template=? AND ordinal=?',(ident,template,ordinal)).fetchone()
+        if index_row is None:raise ValueError('original durable occurrence index path unavailable')
+        index_path=json.loads(index_row['index_path'])
         if parent is not None:
             predecessor=self.db.execute('SELECT state FROM graph_stages WHERE job=? AND stage=?',(ident,f'{parent}#{ordinal}')).fetchone()
             if predecessor is None or predecessor['state']!='completed':raise ValueError('original same-ordinal source response not admitted')
@@ -202,9 +255,8 @@ class Journal:
             elif self._template_states(ident).get(parent)!='completed':raise ValueError('original source occurrence result unavailable')
         if source_row is _MISSING_ROW:
             rows=pointer(context,card['actualSourceListPath'])
-            if not matches(card['actualSourceListShape'],rows) or ordinal>=len(rows):raise ValueError('original source occurrence collection changed')
-            source_row=rows[ordinal]
-        lineage={'sourceTemplate':template,'sourceOrdinal':ordinal,'originalSourceListPath':card['actualSourceListPath'],'sameOrdinalPredecessorTemplate':parent,'originalSourceRowDigest':digest(source_row)}
+            source_row=source_at_index_path(rows,index_path)
+        lineage={'sourceTemplate':template,'sourceOrdinal':ordinal,'originalSourceIndexPath':index_path,'originalSourceListPath':card['actualSourceListPath'],'sameOrdinalPredecessorTemplate':parent,'originalSourceRowDigest':digest(source_row)}
         return request(stage,context,source_row),lineage
     def exact_request(self,ident,stage,context):
         return self.exact_request_parts(ident,stage,context)[0]
@@ -227,16 +279,16 @@ class Journal:
                 if states.get(parent) not in ('expanded','completed') or not all(states.get(prior)=='completed' for prior in spec['dependencies'] if prior!=parent):continue
                 count=self._extent(ident,parent)
                 if count is None:raise ValueError('source predecessor cardinality not durably admitted')
+                paths=[[n] for n in range(count)]
             else:
                 if not self.ready(ident,template):continue
-                rows=pointer(context,card['actualSourceListPath'])
-                if not matches(card['actualSourceListShape'],rows):raise ValueError('original source collection type mismatch')
-                count=len(rows)
+                rows=pointer(context,card['actualSourceListPath']);paths=checked_paths(template,rows);count=len(paths)
             self.db.execute('INSERT INTO graph_occurrence_groups(job,template,extent) VALUES(?,?,?)',(ident,template,count))
+            self.db.executemany('INSERT INTO graph_occurrence_paths(job,template,ordinal,index_path) VALUES(?,?,?,?)',((ident,template,n,encoded(path)) for n,path in enumerate(paths)))
             self.db.executemany("INSERT INTO graph_stages(job,stage,state) VALUES(?,?,'pending')",((ident,f'{template}#{ordinal}') for ordinal in range(count)))
             self.db.execute("UPDATE graph_stages SET state='expanded' WHERE job=? AND stage=?",(ident,template));self.event(ident,template,'expanded-occurrences')
             if count==0:
-                set_role(context,card['actualTargetGatherPath'],[])
+                raw=pointer(context,card['actualSourceListPath']);set_role(context,card['actualTargetGatherPath'],checked_gather(template,raw,[]))
                 self.db.execute("UPDATE graph_stages SET state='completed' WHERE job=? AND stage=?",(ident,template));self.event(ident,template,'empty-gather')
                 self.db.execute('UPDATE graph_jobs SET context=?,rev=rev+1 WHERE id=?',(encoded(context),ident))
     def complete_occurrence(self,ident,template,ordinal,response,context):
@@ -250,7 +302,7 @@ class Journal:
         if received==count:
             gathered=self.db.execute('SELECT ordinal,value FROM graph_occurrence_results WHERE job=? AND template=? ORDER BY ordinal',(ident,template)).fetchall()
             if [r['ordinal'] for r in gathered]!=list(range(count)):raise ValueError('source occurrence ordering integrity mismatch')
-            set_role(context,card['actualTargetGatherPath'],[json.loads(r['value']) for r in gathered])
+            raw=pointer(context,card['actualSourceListPath']);results=[json.loads(r['value']) for r in gathered];set_role(context,card['actualTargetGatherPath'],checked_gather(template,raw,results))
             self.db.execute("UPDATE graph_stages SET state='completed' WHERE job=? AND stage=? AND state='expanded'",(ident,template));self.event(ident,template,'ordered-gather')
             self.db.execute('DELETE FROM graph_occurrence_results WHERE job=? AND template=?',(ident,template))
     def prepare(self,ident,stage):
@@ -342,8 +394,8 @@ class Journal:
             return bool(changed)
         return self.tx(write)
     def status(self,ident):
-        j=self.job(ident);stages=[];states=self._states(ident)
+        j=self.job(ident);stages=[];states=self._states(ident);paths={(r['template'],r['ordinal']):json.loads(r['index_path']) for r in self.db.execute('SELECT template,ordinal,index_path FROM graph_occurrence_paths WHERE job=?',(ident,))}
         for row in self.db.execute('SELECT stage,state,attempts,fence,error FROM graph_stages WHERE job=?',(ident,)):
-            item=dict(row);template,ordinal=stage_identity(item['stage']);item['sourceStageTemplate']=template;item['occurrenceOrdinal']=ordinal;item['isOccurrenceGroup']=ordinal is None and bool(STAGES[template].get('cardinality'));item['actualReadyForSeparateReview']=j['state']=='active' and not item['isOccurrenceGroup'] and item['state'] in ('pending','awaiting-approval') and self.ready(ident,item['stage'],states);stages.append(item)
+            item=dict(row);template,ordinal=stage_identity(item['stage']);item['sourceStageTemplate']=template;item['occurrenceOrdinal']=ordinal;item['originalOccurrenceIndexPath']=paths.get((template,ordinal));item['isOccurrenceGroup']=ordinal is None and bool(STAGES[template].get('cardinality'));item['actualReadyForSeparateReview']=j['state']=='active' and not item['isOccurrenceGroup'] and item['state'] in ('pending','awaiting-approval') and self.ready(ident,item['stage'],states);stages.append(item)
         stages.sort(key=lambda r:(list(STAGES).index(r['sourceStageTemplate']),-1 if r['occurrenceOrdinal'] is None else r['occurrenceOrdinal']))
         return {'job':ident,'state':j['state'],'stages':stages,'result':json.loads(j['result']) if j['result'] else None}

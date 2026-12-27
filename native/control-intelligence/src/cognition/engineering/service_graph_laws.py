@@ -16,6 +16,7 @@ def run():
                 prepared=j.prepare(ident,stage)
                 assert prepared['review']['exactRequest']['method']==held['expectedRequest']['method']
                 assert prepared['review']['exactRequest']['url']==held['expectedRequest']['url']
+                if 'actualOriginalOccurrenceIndexPath' in held:assert prepared['review']['sourceOccurrenceIdentity']['originalSourceIndexPath']==held['actualOriginalOccurrenceIndexPath']
                 try:j.approve(ident,stage,'wrong-digest');raise AssertionError('wrong approval accepted')
                 except ValueError:pass
                 assert j.approve(ident,stage,prepared['approvalDigest'])

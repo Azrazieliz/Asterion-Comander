@@ -2,6 +2,7 @@
 //! probes, plugin code, example output, external schema resolver or network.
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+#[path="contract_goal_role_semantics.rs"] mod contract_goal_role_semantics;
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|x|!x.is_empty()).ok_or_else(||format!("E_INPUT: contract {k}"))}
 fn scalar(v:&Value,t:&str)->bool{match t{"string"=>v.as_str().is_some_and(|s|!s.is_empty()&&s.len()<=256&&s.chars().all(|c|!c.is_control())),"integer"=>v.is_i64()||v.is_u64(),"number"=>v.is_number(),"boolean"=>v.is_boolean(),_=>false}}
 fn schema_type(v:&Value)->Option<&str>{v["type"].as_str().filter(|t|matches!(*t,"string"|"integer"|"number"|"boolean"))}
@@ -125,27 +126,27 @@ impl<'a> Planner<'a> {
         Ok(Some((steps, positions)))
     }
 }
+fn native_field_candidates<'a>(g:&'a Get,terms:&BTreeSet<String>,matcher:&mut Option<contract_goal_role_semantics::Matcher>,c:&AtomicBool)->R<Vec<(&'a Field,usize,Option<Value>)>>{
+ let mut out=Vec::new();for f in &g.fields{let hit=terms.intersection(&tokens(&format!("{} {}",f.name,f.hint))).count();if hit>0{out.push((f,hit,None));continue;}if let Some(m)=matcher{if let Some(w)=m.field(&f.name,&f.hint,c)?{out.push((f,w["actualMatchedOriginalGoalRoleCount"].as_u64().unwrap_or(1)as usize,Some(w)));}}}Ok(out)
+}
 fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
     let planner = Planner::new(x, ops, false, c)?;
-    let terms = tokens(&x.objective);
+    let terms = tokens(&x.objective);let mut matcher=contract_goal_role_semantics::Matcher::acquire(&x.objective,x.memory/2,planner.remaining.get()/3,c)?;
     let mut out = Vec::new();let mut retained=0u64;
     for (ix, g) in ops.iter().enumerate() {
         planner.charge(g.fields.len()as u64+1,c)?;
-        let relevant: Vec<_> = g.fields.iter().filter_map(|f| {
-            let hit = terms.intersection(&tokens(&format!("{} {}", f.name, f.hint))).count();
-            (hit > 0).then_some((f, hit))
-        }).collect();
+        let relevant=native_field_candidates(g,&terms,&mut matcher,c)?;
         if relevant.is_empty() { continue; }
         let Some((steps, _)) = planner.steps_for(&[ix], c)? else { continue; };
         let oh = terms.intersection(&tokens(&format!("{} {}",g.id,g.hint))).count();
-        for (f, hit) in relevant {
+        for (f, hit,semantic) in relevant {
             planner.charge(1,c)?;
-            let score = (10 * hit + 2 * oh) as i64 - steps.len() as i64;
+            let score = ((if semantic.is_some(){6}else{10}) * hit + 2 * oh) as i64 - steps.len() as i64;
             let mut definition = json!({"schema":"asterion.control.source-bound-public-get-definition/1",
                 "steps":steps,"output":{"pointer":f.path,"type":f.typ},
                 "contractSha256":x.contract_pin.clone(),"origin":x.origin,
                 "externalEffectsAuthorized":false,"approvalCarriedForward":false});
-            definition["definitionDigest"] = json!(hash(&definition.to_string()));
+            if let Some(witness)=semantic{definition["actualOriginalOutputRoleGrounding"]=witness;}definition["definitionDigest"] = json!(hash(&definition.to_string()));
             retained=retained.saturating_add(super::engineering::resident_bytes(&definition)?.saturating_mul(2));if retained>x.memory/4{return Err("E_RESOURCE: original service definition retention requires a greater current grant".into());}out.push((score, definition));
         }
     }
@@ -183,6 +184,7 @@ fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
             }
         }
     }
+    if let Some(m)=&matcher{planner.charge(m.used(),c)?;}
     out.sort_by(|a,b| b.0.cmp(&a.0).then_with(|| a.1["definitionDigest"].as_str().cmp(&b.1["definitionDigest"].as_str())));
     Ok(out.into_iter().map(|p| p.1).collect())
 }
@@ -194,14 +196,11 @@ pub(super) fn symbolic_requirements(q:&Value,c:&AtomicBool)->R<Value>{
     let mut x=inputs(q)?;
     let ops=operations(&mut x,c)?;
     let planner=Planner::new(&x,&ops,true,c)?;
-    let goal_tokens=tokens(&x.objective);
+    let goal_tokens=tokens(&x.objective);let mut matcher=contract_goal_role_semantics::Matcher::acquire(&x.objective,x.memory/2,planner.remaining.get()/3,c)?;
     let mut ranked=Vec::new();let mut retained=0u64;
     for (ix,op) in ops.iter().enumerate(){
         planner.charge(op.fields.len()as u64+1,c)?;
-        let relevant:Vec<_>=op.fields.iter().filter_map(|f|{
-            let ft=tokens(&format!("{} {}",f.name,f.hint));
-            let hit=ft.intersection(&goal_tokens).count();(hit>0).then_some((f,hit))
-        }).collect();
+        let relevant=native_field_candidates(op,&goal_tokens,&mut matcher,c)?;
         if relevant.is_empty(){continue;}
         let Some((steps,_))=planner.steps_for(&[ix],c)? else{continue};
         let mut missing=BTreeMap::new();
@@ -214,16 +213,17 @@ pub(super) fn symbolic_requirements(q:&Value,c:&AtomicBool)->R<Value>{
             }
         }
         if conflict{continue;}
-        for (f,hit) in relevant{
+        for (f,hit,semantic) in relevant{
             planner.charge(1,c)?;
             let mut view=json!({"schema":"asterion.control.symbolic-original-get-requirements/1",
                 "steps":steps,"output":{"fieldName":f.name,"pointer":f.path,"type":f.typ},
                 "requiredOwnerPublicInputs":missing,"sourceContractSha256":x.contract_pin.clone(),"origin":x.origin,
                 "concreteReadDefinition":false,"actualNetworkReadAuthorized":false,"externalEffectsAuthorized":false});
-            view["requirementsDigest"]=json!(hash(&view.to_string()));
-            retained=retained.saturating_add(super::engineering::resident_bytes(&view)?.saturating_mul(2));if retained>x.memory/4{return Err("E_RESOURCE: original symbolic service requirements need greater retained source memory".into());}ranked.push((hit*10,steps.len()+missing.len(),view));
+            if let Some(witness)=&semantic{view["actualOriginalOutputRoleGrounding"]=witness.clone();}view["requirementsDigest"]=json!(hash(&view.to_string()));
+            retained=retained.saturating_add(super::engineering::resident_bytes(&view)?.saturating_mul(2));if retained>x.memory/4{return Err("E_RESOURCE: original symbolic service requirements need greater retained source memory".into());}ranked.push((hit*if semantic.is_some(){6}else{10},steps.len()+missing.len(),view));
         }
     }
+    if let Some(m)=&matcher{planner.charge(m.used(),c)?;}
     ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1.cmp(&b.1)));
     Ok(json!({"state":"review-symbolic-original-read-requirements","choices":ranked.into_iter().map(|p|p.2).collect::<Vec<_>>(),
         "externalEffectsAuthorized":false,"actualNetworkReadAuthorized":false}))
@@ -234,7 +234,7 @@ pub(super) fn symbolic_requirements(q:&Value,c:&AtomicBool)->R<Value>{
 fn selected_definition(x:&Inputs,ops:&[Get],selected:&Value,c:&AtomicBool)->R<Value>{
  if selected["schema"]!="asterion.control.source-bound-public-get-definition/1"||selected["contractSha256"]!=x.contract_pin||selected["origin"]!=x.origin||selected["externalEffectsAuthorized"]!=false||selected["approvalCarriedForward"]!=false{return Err("E_SCOPE: reviewed original definition identity changed".into());}
  let planner=Planner::new(x,ops,false,c)?;let terms=tokens(&x.objective);let output=&selected["output"];
- let (steps,output)=if output["kind"]=="observed-field-bundle"{
+ let mut semantic_witness=None;let (steps,output)=if output["kind"]=="observed-field-bundle"{
   let mut named=BTreeMap::<String,Vec<(usize,&Field)>>::new();
   for(ix,g)in ops.iter().enumerate(){planner.charge(g.fields.len()as u64+1,c)?;for f in &g.fields{let ft=tokens(&f.name);if !ft.is_empty()&&ft.is_subset(&terms){named.entry(f.name.to_ascii_lowercase()).or_default().push((ix,f));}}}
   if named.len()<2||named.values().any(|rows|rows.len()!=1){return Err("E_SCOPE: original selected bundle no longer uniquely grounded".into());}
@@ -247,13 +247,16 @@ fn selected_definition(x:&Inputs,ops:&[Get],selected:&Value,c:&AtomicBool)->R<Va
   let retained=selected["steps"].as_array().and_then(|v|v.last()).ok_or("E_SCOPE: original selected terminal operation missing")?;
   let id=st(retained,"operationId")?;let (ix,g)=ops.iter().enumerate().find(|(_,g)|g.id==id).ok_or("E_SCOPE: original selected terminal operation changed")?;
   planner.charge(g.fields.len()as u64+1,c)?;
-  let candidates=g.fields.iter().filter(|f|output["pointer"]==f.path&&output["type"]==f.typ&&!terms.is_disjoint(&tokens(&format!("{} {}",f.name,f.hint)))).collect::<Vec<_>>();
-  let [field]=candidates.as_slice()else{return Err("E_SCOPE: original selected output no longer uniquely grounded".into());};
+  let candidates=g.fields.iter().filter(|f|output["pointer"]==f.path&&output["type"]==f.typ).collect::<Vec<_>>();
+  let [field]=candidates.as_slice()else{return Err("E_SCOPE: original selected output no longer uniquely grounded".into());};if terms.is_disjoint(&tokens(&format!("{} {}",field.name,field.hint))){
+   let mut matcher=contract_goal_role_semantics::Matcher::acquire(&x.objective,x.memory/2,planner.remaining.get()/3,c)?.ok_or("E_SCOPE: original selected output lexical proof no longer available")?;
+   semantic_witness=matcher.field(&field.name,&field.hint,c)?;planner.charge(matcher.used(),c)?;if semantic_witness.is_none(){return Err("E_SCOPE: original selected output lexical concept proof changed".into());}
+  }
   let Some((steps,_))=planner.steps_for(&[ix],c)?else{return Err("E_SCOPE: original selected dependencies no longer unique".into());};
   (steps,json!({"pointer":field.path,"type":field.typ}))
  };
  let mut definition=json!({"schema":"asterion.control.source-bound-public-get-definition/1","steps":steps,"output":output,"contractSha256":x.contract_pin,"origin":x.origin,"externalEffectsAuthorized":false,"approvalCarriedForward":false});
- definition["definitionDigest"]=json!(hash(&definition.to_string()));
+ if let Some(witness)=semantic_witness{definition["actualOriginalOutputRoleGrounding"]=witness;}definition["definitionDigest"]=json!(hash(&definition.to_string()));
  if &definition!=selected{return Err("E_SCOPE: no current reviewed exact source-derived definition".into());}Ok(definition)
 }
 fn enc(v:&Value)->R<String>{let s=match v{Value::String(s)=>s.clone(),Value::Number(n)=>n.to_string(),Value::Bool(b)=>b.to_string(),_=>return Err("E_TYPE: public argument".into())};if s=="."||s==".."||s.contains(['\\','/'])||s.contains('%'){return Err("E_SCOPE: unambiguous single public argument required".into())}let mut x=String::new();for b in s.bytes(){if b.is_ascii_alphanumeric()||b"-._~".contains(&b){x.push(b as char)}else{x.push_str(&format!("%{b:02X}"))}}Ok(x)}
