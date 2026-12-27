@@ -66,6 +66,25 @@ pub(super) fn arm(s:&mut Interaction,row:&Value,ordinal:usize,grant:&Value,c:&At
   Ok(Some(Arm{ordinal,language:language.clone(),claims:order.into_iter().filter_map(|k|claims.remove(&k)).collect(),receipt}))
  })();s.language=old_lang;result
 }
+/// Reflect independently admitted owner assertions in natural language.
+/// Each surface must realize the exact current proposition and trace the
+/// original owner source. This is acknowledgment, not a new observation.
+pub(super) fn assertion_arm(s:&mut Interaction,row:&Value,ordinal:usize,grant:&Value,c:&AtomicBool,budget:&mut u64)->Result<Option<Arm>,String>{
+ let m=&row["meaning"];let receipt=&row["answerReceipt"];let lang=row["answerLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).unwrap_or(&s.language).to_owned();
+ let time:Option<i64>=if row.get("answerTime").is_some(){decode(&row["answerTime"],"source assertion time")?}else{s.time};if time!=s.time||*budget==0{return Ok(None);}
+ let atoms=atoms(m)?;if atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err())||!s.knowledge.query_complete(&atoms){return Ok(None);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if crate::cognition::workspace::serialized_extent(receipt)?.saturating_mul(8)>memory{return Ok(None);}
+ let surfaces=ReceiptSurfaces::new(receipt,&lang);let old=std::mem::replace(&mut s.language,lang.clone());let result=(||->Result<Option<Arm>,String>{
+  let mut claims=vec![];let mut extent=0u64;for atom in atoms{if c.load(Ordering::Acquire)||*budget==0{return Ok(None);}*budget-=1;
+   let current=s.knowledge.query(&atom,time)?;if current["status"]!="supported"||current["closureComplete"]!=true{return Ok(None);}
+   let exact=receipt["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()).filter(|w|w["atom"]==json!(atom)&&w["sources"].as_array().is_some_and(|sources|sources.iter().any(|source|source.as_str()==Some(s.source.as_str())))&&current["positive"].as_array().into_iter().flatten().any(|p|p["belief"]==w["belief"]&&p["sources"]==w["sources"]&&p["atom"]==w["atom"])).cloned().collect::<Vec<_>>();if exact.is_empty(){return Ok(None);}
+   let surface=if let Some(v)=surfaces.get(&atom.key()){Some(v)}else{if *budget<16{return Ok(None);}*budget-=16;let result=if lang=="en"{surface_graph::realize_atom(s,&atom,grant,c)}else{surface_graph::realize_multilingual(s,&atom,grant,c)};match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>None,Err(e)=>return Err(e)}};let Some(surface)=surface else{return Ok(None);};if surface["text"].as_str().is_none_or(|v|v.trim().is_empty()){return Ok(None);}
+   let evidence=json!({"exactNativeOwnerAssertionWitnesses":exact,"actualOriginalOwnerSource":s.source,"actualOriginalSourceSpan":row["sourceSpan"],"actualCurrentProofBeliefIds":current["positive"].as_array().into_iter().flatten().filter_map(|v|v["belief"].as_str()).collect::<Vec<_>>(),"actualOwnerAttributedNotIndependentObservation":true});extent=extent.saturating_add(crate::cognition::workspace::serialized_extent(&evidence)?.saturating_add(crate::cognition::workspace::serialized_extent(&surface)?).saturating_mul(8));if extent>memory/4{return Ok(None);}
+   claims.push(Claim{atom,surface,evidence,rows:BTreeSet::from([ordinal])});
+  }
+  Ok(Some(Arm{ordinal,language:lang.clone(),claims,receipt:json!({"actualOriginalOwnerStatementOrdinal":ordinal,"actualOriginalSource":s.source,"actualOriginalSourceSpan":row["sourceSpan"],"actualOriginalSourceTextSha256":asterion_store::persistence::hash(row["originalText"].as_str().unwrap_or("").as_bytes()),"actualOriginalAdmittedPropositions":m["atoms"],"actualExactCurrentProofRevision":s.knowledge.revision,"actualOwnerAttributedNotIndependentObservation":true})}))
+ })();s.language=old;result
+}
 fn punctuation(text:&str,lang:&str)->String{let t=text.trim();if t.ends_with(['.','!','?','。','！','？']){t.into()}else{format!("{t}{}",if lang=="ja"{"。"}else{"."})}}
 /// Compress a contiguous set of independent answer arms. All binding
 /// groups remain in the receipt. Shared assertions are uttered once;

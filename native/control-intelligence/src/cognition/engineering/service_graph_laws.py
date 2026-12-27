@@ -57,5 +57,53 @@ def run():
                 by_id={r['stage']:r for r in group_occurrences};j.db.close();j=Journal(pathlib.Path(folder)/'occurrences.sqlite')
                 for token in reversed(tokens):assert j.receive(token,by_id[token['stage']]['originalServiceResponse'],now=201)
             assert j.finish(ident)==case['expectedOutput'];occurrence_replays+=1;j.db.close()
-    return {'actualIndependentlyAuthoredOutOfOrderOccurrenceReplays':occurrence_replays,'authoredFakeTransportCasesMatched':len(results),'generatedRuntimeLawsMatched':len(results)>0,'actualExternalNetworkExecuted':False,'actualIndependentHostExecutionEstablished':False}
+    eager_replays=0
+    for case in cases:
+        held=case['actualReadStages'];by_id={r['stage']:r for r in held}
+        eager=[r for r in held if r.get('actualSameOrdinalSourcePredecessorAdmissionBeforeFullGather')]
+        if not eager:continue
+        row=eager[0];child=row['actualOriginalSourceOccurrenceGroup'];ordinal=row['actualOriginalOccurrenceOrdinal']
+        parent=STAGES[child]['cardinality']['actualPerOccurrencePredecessor'];parent_id=f'{parent}#{ordinal}'
+        with tempfile.TemporaryDirectory() as folder:
+            j=Journal(pathlib.Path(folder)/'eager.sqlite');ident=j.submit(case['originalRequestInput']);processed=set()
+            def complete(stage,now):
+                expected=by_id[stage];review=j.prepare(ident,stage);assert review['review']['exactRequest']['url']==expected['expectedRequest']['url']
+                j.approve(ident,stage,review['approvalDigest']);token=j.claim('native-occurrence-law',now=now);assert token['stage']==stage
+                assert j.receive(token,expected['originalServiceResponse'],now=now+1);processed.add(stage)
+            # Replay the independently authored path until the exact parent
+            # row, rejecting downstream preparation before that row exists.
+            now=100
+            for r in held:
+                if r['stage']==parent_id:
+                    try:j.prepare(ident,row['stage']);raise AssertionError('unadmitted predecessor row accepted')
+                    except ValueError:pass
+                    complete(parent_id,now);now+=200;break
+                complete(r['stage'],now);now+=200
+            assert parent_id in processed
+            prepared=j.prepare(ident,row['stage']);assert prepared['review']['sourceOccurrenceIdentity']['sourceOrdinal']==ordinal
+            # Leave this reviewed child awaiting approval while siblings
+            # finish the parent gather; the exact predecessor row identity
+            # must remain identical through durable partial-to-gather move.
+            def ensure_source_predecessors_then_complete(stage):
+                nonlocal now
+                if stage in processed:return
+                template,sep,position=stage.rpartition('#')
+                if not sep:template=stage
+                spec=STAGES[template];same=(spec.get('cardinality') or {}).get('actualPerOccurrencePredecessor')
+                for dependency in spec['dependencies']:
+                    if dependency==same and sep:ensure_source_predecessors_then_complete(f'{dependency}#{position}')
+                    else:
+                        for original in held:
+                            if original['stage']==dependency or original.get('actualOriginalSourceOccurrenceGroup')==dependency:ensure_source_predecessors_then_complete(original['stage'])
+                complete(stage,now);now+=200
+            for r in held:
+                if r.get('actualOriginalSourceOccurrenceGroup')==parent and r['stage'] not in processed:
+                    ensure_source_predecessors_then_complete(r['stage'])
+            assert j.approve(ident,row['stage'],prepared['approvalDigest'])
+            token=j.claim('native-occurrence-law',now=now);assert token['stage']==row['stage'] and token['request']==prepared['review']['exactRequest']
+            assert j.receive(token,row['originalServiceResponse'],now=now+1);processed.add(row['stage']);now+=200
+            for r in held:
+                if r['stage'] not in processed:complete(r['stage'],now);now+=200
+            assert j.finish(ident)==case['expectedOutput'];eager_replays+=1;j.db.close()
+    return {'actualIndependentlyAuthoredEagerOccurrenceApprovalSurvivesGatherReplays':eager_replays,'actualIndependentlyAuthoredOutOfOrderOccurrenceReplays':occurrence_replays,'authoredFakeTransportCasesMatched':len(results),'generatedRuntimeLawsMatched':len(results)>0,'actualExternalNetworkExecuted':False,'actualIndependentHostExecutionEstablished':False}
 if __name__=='__main__':print(run())

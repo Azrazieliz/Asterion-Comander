@@ -5,6 +5,7 @@ use super::*;
 #[path="latent_service_graph_search.rs"] mod latent_service_graph_search;
 #[path="source_service_dependency_program.rs"] mod source_service_dependency_program;
 #[path="source_service_fanout.rs"] mod source_service_fanout;
+#[path="source_service_occurrence_readiness.rs"] mod source_service_occurrence_readiness;
 fn security(op:&Value,api:&Value)->Option<Value>{
  let req=op.get("security").unwrap_or(&api["security"]);if req.is_null()||req.as_array()?.is_empty(){return Some(Value::Null);}let rows=req.as_array()?;if rows.len()!=1{return None;}let row=rows[0].as_object()?;if row.is_empty(){return Some(Value::Null);}if row.len()!=1{return None;}let (name,scopes)=row.iter().next()?;if !scopes.as_array()?.is_empty(){return None;}let scheme=api["components"]["securitySchemes"].get(name)?;
  let (mode,header)=match scheme["type"].as_str()?{"http" if scheme["scheme"].as_str()?.eq_ignore_ascii_case("bearer")=>("bearer","Authorization"),"apiKey" if scheme["in"]=="header"=>("api-key-header",scheme["name"].as_str()?),_=>return None};

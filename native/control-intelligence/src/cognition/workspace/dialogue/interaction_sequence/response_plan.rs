@@ -13,7 +13,6 @@ fn language(s:&Interaction,rows:&[Value])->String{
  let known=rows.iter().filter_map(|r|r["answerLanguage"].as_str()).filter(|x|*x!="auto").collect::<BTreeSet<_>>();
  if known.len()==1{known.into_iter().next().unwrap_or("en").into()}else{rows.iter().rev().filter_map(|r|r["answerLanguage"].as_str()).find(|x|*x!="auto").unwrap_or("en").into()}
 }
-fn acknowledgment(language:&str)->&'static str{match language{"fr"=>"J'ai bien noté ces informations.","de"=>"Ich habe diese Angaben verstanden.","ja"=>"以上の内容を把握しました。",_=>"I've noted that."}}
 fn unresolved(language:&str,original:&str)->String{match language{
  "fr"=>format!("Je n'ai pas encore compris cette partie avec suffisamment de certitude : « {original} »"),
  "de"=>format!("Diesen Teil habe ich noch nicht eindeutig verstanden: „{original}“"),
@@ -32,7 +31,7 @@ fn plain_assertion(row:&Value)->bool{
  // a generic acknowledgment. Admit any ordinary source-proven assertion,
  // regardless of the grammatical route or the language of its generated text.
  let m=&row["meaning"];let a=&row["answerReceipt"];
- if ["purposeExplanation","revisionProposal","crossContextCorrection","historicalOwnerCorrection","eventCorrection","supersedesFact","supersedesFacts"].iter().any(|k|!m[*k].is_null())||["sourceRevisionConversationRecord","semanticTaskContinuityUpdates","goalAgendaUpdates","generalHypothesisObservationUpdates"].iter().any(|k|!a[*k].is_null()){return false;}
+ if ["purposeExplanation","revisionProposal","crossContextCorrection","historicalOwnerCorrection","eventCorrection","supersedesFact","supersedesFacts","actualPragmaticAnswerRepair","actualPragmaticQuestionRevision","actualSourceCorrection","actualSourceContextCorrection"].iter().any(|k|!m[*k].is_null())||["sourceRevisionConversationRecord","semanticTaskContinuityUpdates","goalAgendaUpdates","generalHypothesisObservationUpdates"].iter().any(|k|!a[*k].is_null()){return false;}
  if a["sourceConversationalTurnPlan"]["communicationMoves"].as_array().is_some_and(|moves|moves.len()>1){return false;}
  let claims=atoms(m).unwrap_or_default();!claims.is_empty()&&claims.iter().all(|atom|atom.validate(true).is_ok()&&a["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()).any(|w|w["atom"]==json!(atom)))&&row["originalText"].as_str().is_some_and(|x|!x.trim().is_empty())
 }
@@ -46,7 +45,7 @@ fn independent_claims(row:&Value)->Option<Vec<Value>>{
  let vars=q[0].arguments.iter().flat_map(semantic::variables).collect::<BTreeSet<_>>();
  if vars.len()!=1{return None;}
  let mut claims=BTreeMap::new();let solutions=answer["solutions"].as_array()?;
- if solutions.is_empty()||solutions.len()>12{return None;}
+ if solutions.is_empty(){return None;}
  for solution in solutions{
   let b=decode::<Bindings>(&solution["bindings"],"independent sequence answer binding").ok()?;
   let a=semantic::substitute_atom(&q[0],&b).ok()?; if a.validate(true).is_err(){return None;}
@@ -56,9 +55,11 @@ fn independent_claims(row:&Value)->Option<Vec<Value>>{
  }
  if claims.is_empty(){None}else{Some(claims.into_values().collect())}
 }
-fn render_independent(s:&mut Interaction,row:&Value,grant:&Value,cancel:&AtomicBool,budget:&mut usize)->Result<Option<(String,Value)>,String>{
+fn render_independent(s:&mut Interaction,row:&Value,grant:&Value,cancel:&AtomicBool,budget:&mut u64)->Result<Option<(String,Value)>,String>{
+ if crate::cognition::workspace::serialized_extent(&row["answerReceipt"])?.saturating_mul(8)>grant["memoryBytes"].as_u64().unwrap_or(64<<20){return Ok(None);}
  let Some(claims)=independent_claims(row)else{return Ok(None);};
- if claims.len()>*budget||claims.len()>4{return Ok(None);}
+ if (claims.len()as u64).saturating_mul(16)>*budget{return Ok(None);}
+ let time:Option<i64>=if row.get("answerTime").is_some(){decode(&row["answerTime"],"source independent answer time")?}else{s.time};if time!=s.time{return Ok(None);}
  let language=row["answerLanguage"].as_str().filter(|x|*x!="auto").unwrap_or(&s.language).to_owned();let old_language=std::mem::replace(&mut s.language,language);
  let outcome=(||{let mut rendered=vec![]; let mut texts=vec![];
  for claim in claims{
@@ -68,7 +69,7 @@ fn render_independent(s:&mut Interaction,row:&Value,grant:&Value,cancel:&AtomicB
   // where the originally witnessed proposition is still supported; the
   // original route's answer remains intact otherwise.
   if !s.knowledge.query(&a,s.time).ok().is_some_and(|v|v["status"]=="supported"){return Ok(None);}
-  *budget=budget.saturating_sub(1);
+  *budget=budget.saturating_sub(16);
   let realization=if s.language=="en"{surface_graph::realize_atom(s,&a,grant,cancel)?}else{surface_graph::realize_multilingual(s,&a,grant,cancel)?};
   let Some(replay)=realization else{return Ok(None);};
   let Some(text)=replay["text"].as_str().filter(|v|!v.trim().is_empty())else{return Ok(None);};
@@ -121,7 +122,7 @@ fn changed_since_answer(s:&mut Interaction,row:&Value,later:&[Value],lang:&str,g
  Ok(Some((text,json!({"originalHistoricalAnswerNotCurrentClaim":true,"actualOriginalEarlierAnswerPreserved":old,"originalWitnessRechecks":changed,"actualAllEarlierWitnessesRechecked":complete_witnesses,"completeOriginalQuestionReevaluationEstablished":false,"actualOriginalExactQuestionScopeRetained":exact,"actualLaterMutationSourceSpans":later_mutations.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>(),"actualCurrentKnowledgeRevision":s.knowledge.revision}))))
 }
 pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
- let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let mut budget=8usize;let physical=grant["work"].as_u64().unwrap_or(0);let reassess_initial=physical/2;let mut reassess_budget=reassess_initial;let joint_initial=physical.saturating_sub(reassess_initial);let mut joint_budget=joint_initial;let mut previous_joint_miss=None;
+ let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let physical=grant["work"].as_u64().unwrap_or(0);let reassess_initial=physical/2;let mut reassess_budget=reassess_initial;let joint_initial=physical.saturating_sub(reassess_initial);let mut joint_budget=joint_initial;let mut previous_joint_miss=None;
  while i<rows.len(){
   let row=&rows[i];
   let is_plain=plain_assertion(row);
@@ -130,13 +131,16 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
    units.push(Utterance{indices:(i..=end).collect(),text,evidence,category:"native-current-revision-chain",language});i=end+1;continue;
   }
   if is_plain{
-   // Contiguous acknowledgments can share one utterance without changing
-   // source state. Do not elide the actual attributed statements.
-   let start=i;let mut originals=vec![];
-   let assertion_language=rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();
-   while i<rows.len()&&plain_assertion(&rows[i])&&rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang)==assertion_language{originals.push(rows[i]["originalText"].as_str().unwrap_or("").trim());i+=1;}
-   let text=if i-start==1{rows[start]["answer"].as_str().unwrap_or(originals[0]).to_owned()}else{acknowledgment(&assertion_language).to_owned()};
-   units.push(Utterance{indices:(start..i).collect(),text,evidence:json!({"actualAttributedSourceStatements":originals,"notIndependentObservations":true}),category:"acknowledgment",language:assertion_language});continue;
+   let start=i;let language=rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();let mut reflected=vec![];
+   while i<rows.len()&&plain_assertion(&rows[i])&&rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang)==language{
+    if let Some(arm)=super::proof_synthesis::assertion_arm(s,&rows[i],i,grant,cancel,&mut joint_budget)?{reflected.push(arm);i+=1;}else{break;}
+   }
+   if !reflected.is_empty(){let(text,mut evidence)=super::proof_synthesis::combine(s,reflected,grant,cancel,&mut joint_budget)?;let intro=match language.as_str(){"fr"=>"J’ai bien retenu ces éléments :", "de"=>"Ich habe festgehalten:", "ja"=>"次の内容を把握しました。", _=>"I've noted the following:"};evidence["actualOwnerStatementAcknowledgmentNotIndependentObservation"]=json!(true);evidence["actualAllOriginalOwnerPropositionsRealized"]=json!(true);units.push(Utterance{indices:(start..i).collect(),text:format!("{intro} {text}"),evidence,category:"native-owner-statement-reflection",language});continue;}
+   // An incomplete surface budget or later contradiction does not make
+   // the original admitted assertion disappear. Preserve its own answer,
+   // separately attributed, without a generic acknowledgment replacing
+   // neighboring unreflected statements.
+   let row=&rows[i];let original=row["originalText"].as_str().unwrap_or("");let text=row["answer"].as_str().filter(|v|!v.trim().is_empty()).unwrap_or(original).to_owned();units.push(Utterance{indices:vec![i],text,evidence:json!({"actualAttributedSourceStatement":original,"originalRouteTextPreserved":true,"actualNativeReflectionUnavailable":true,"notIndependentObservation":true}),category:"acknowledgment",language});i+=1;continue;
   }
   // Every original complete answer arm is a separate proof. Reuse its
   // native surfaces and aggregate exact shared claims across contiguous
@@ -154,7 +158,7 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   let arm_language=row["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();
   let original=row["originalText"].as_str().unwrap_or("");
   let answer=row["answer"].as_str().filter(|t|!t.trim().is_empty());
-  let synthesized=if budget>0{render_independent(s,row,grant,cancel,&mut budget)?}else{None};
+  let synthesized=if joint_budget>=16{render_independent(s,row,grant,cancel,&mut joint_budget)?}else{None};
   let (mut text,mut evidence,category)=match (synthesized,answer){
    (Some((t,r)),_) if !t.is_empty()=>(t,r,"independent-answer"),
    (_,Some(t))=>(t.to_owned(),json!({"originalRouteReceiptDigest":digest("control.source-sequence-answer",&row["answerReceipt"]).ok(),"originalRouteTextPreserved":true}),"native-response"),

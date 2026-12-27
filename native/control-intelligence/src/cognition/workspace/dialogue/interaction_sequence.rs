@@ -113,7 +113,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_cont
   // open predicates. Independent modal/correction and exact proof routes
   // still validate their own meaning and preserve the ordinary fallback.
   let context=dispatch["tryContextFirst"]==true&&intent_context::resume(&mut c,grant,cancel)?;
-  if !context&&!composed_scope::begin(&mut c,grant,cancel)?&&!discourse_proposition_context::begin(&mut c,grant,cancel)?&&!source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!foreign_roles::independent_question_arm(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?&&!super::super::document_question_dialogue::answer_scoped_question(&mut c,grant,cancel)?{return Ok(None);}
+  if !context&&!cross_context_correction::begin_continuation(&mut c,grant,cancel)?&&!composed_scope::begin(&mut c,grant,cancel)?&&!discourse_proposition_context::begin(&mut c,grant,cancel)?&&!source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!foreign_roles::independent_question_arm(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?&&!super::super::document_question_dialogue::answer_scoped_question(&mut c,grant,cancel)?{return Ok(None);}
   c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"requestLocalDiscoursePlan":dispatch,"externalEffectsAuthorized":false}]);return Ok(Some(c));
  }
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -145,10 +145,10 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_cont
   let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&c.text,6,8,memory/4,cancel)?;
   let _=open_dialogue::recover_with_grant(&mut c,model,&graph,&lattice,memory,Some(grant),cancel)?;
  }
- if c.meaning.is_null(){let _=turn_synthesis::conceptual(&mut c,grant,cancel)?;}
- if c.meaning.is_null(){let _=social_act::recover(&mut c,memory,cancel)?;}
- if !goal_deliberation::adopt_semantic_goal(&mut c)?{let _=defer_computational_goal(&mut c,span);}
- if !allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"typed-source-query-evaluate"|"source-context-contrast"|"source-proposition-proof"|"done"|"blocked"){return Ok(None);}
+ if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=turn_synthesis::conceptual(&mut c,grant,cancel)?;}
+ if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=social_act::recover(&mut c,memory,cancel)?;}
+ if !cross_context_correction::admitted_continuation_pending(&c)&&!goal_deliberation::adopt_semantic_goal(&mut c)?{let _=defer_computational_goal(&mut c,span);}
+ if !cross_context_correction::admitted_continuation_pending(&c)&&(!allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"typed-source-query-evaluate"|"source-context-contrast"|"source-proposition-proof"|"done"|"blocked")){return Ok(None);}
  // Child admissions are exact span readings; every durable assertion uses
  // the original owner's utterance identity, so deleting that utterance
  // withdraws all its dependent clauses together.
@@ -247,7 +247,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  }
  let cp=cursor.child.as_ref().ok_or("E_STATE: conversation child checkpoint")?;
  let child_state=open(&json!({"checkpoint":cp}),cancel)?;
- if !allowed(&child_state.meaning["act"])||child_state.source!=s.source||child_state.text!=span.text{return Err("E_INTEGRITY: inadmissible conversation child".into());}
+ if (!allowed(&child_state.meaning["act"])&&!cross_context_correction::admitted_continuation_pending(&child_state))||child_state.source!=s.source||child_state.text!=span.text{return Err("E_INTEGRITY: inadmissible conversation child".into());}
  let result=super::super::execute_cancelable(&json!({"checkpoint":cp,"grant":child_grant}),cancel)?;
  let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);
  experience(s,"language.conversation-sequence-evaluation",used.max(1),None,Value::Null);

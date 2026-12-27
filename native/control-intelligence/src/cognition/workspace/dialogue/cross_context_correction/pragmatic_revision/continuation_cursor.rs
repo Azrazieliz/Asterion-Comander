@@ -20,6 +20,7 @@ fn restore(s:&Interaction)->Result<Cursor,String>{let row=&s.discourse[FIELD];if
  Ok(c)
 }
 pub(super) fn active(s:&Interaction)->bool{s.discourse[FIELD]["body"].is_object()}
+pub(super) fn admitted_pending(s:&Interaction)->bool{s.phase=="cross-context-correction-resolve"&&s.meaning.is_null()&&restore(s).is_ok()}
 pub(super) fn dismissed(s:&Interaction)->bool{let r=&s.discourse[DISMISSED];r["source"]==s.source&&r["sourceSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&r["knowledgeRevision"]==s.knowledge.revision&&r["actualOriginalSourceOffset"].as_u64()==Some(s.source_text_origin_offset)}
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();if let Ok(c)=restore(s){out.insert(c.source);for choice in c.choices.values(){super::source_witness_roots(&choice["sourceRoleBindingWitness"],&mut out);}for row in c.prior_queries{out.extend(row["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if let Some(source)=row["originalSource"].as_str(){out.insert(source.into());}}}out}
 pub(super) fn start(s:&mut Interaction,fragments:Vec<Value>,prior_queries:Vec<Value>,preferred_language:Option<String>,grant:&Value)->Result<bool,String>{

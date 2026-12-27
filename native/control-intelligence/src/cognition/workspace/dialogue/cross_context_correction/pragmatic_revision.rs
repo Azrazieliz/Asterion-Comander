@@ -173,26 +173,31 @@ fn apply(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<boo
 }
 pub(super) fn choose_pending(s:&mut Interaction)->Result<bool,String>{
  let Some(record)=s.discourse.get(FIELD).cloned()else{return Ok(false);};if !valid(&record)||record["projectIdentity"]!=json!(super::super::super::meaning_context::project_identity(s)){s.discourse.as_object_mut().map(|d|d.remove(FIELD));return Ok(false);}
+ if record["source"]==s.source&&record["sourceOriginOffset"].as_u64()!=Some(s.source_text_origin_offset){return Ok(false);}
  let choices=record["choices"].as_array().ok_or("E_STATE: pragmatic source repair choices")?;
  let labels=choices.iter().map(|v|v["label"].clone()).collect::<Vec<_>>();
  let Some(i)=select_option(&s.text,&labels)else{s.discourse.as_object_mut().map(|d|d.remove(FIELD));return Ok(false);};
  let Some(row)=choices.get(i)else{return Ok(false);};apply(s,&record,row,true)
 }
+fn continuation_languages(s:&mut Interaction,purposes:&[Value],grant:&Value)->Result<(Vec<String>,Option<String>),String>{
+ let selected=automatic_language::candidates(s,grant)?;let mut languages=selected.languages.clone();if languages.is_empty(){languages.extend(purposes.iter().filter_map(|r|r["originalLanguage"].as_str().map(str::to_owned)));}let current=super::super::super::source_requested_operation::language_for_structure(s,grant)?;if !languages.contains(&current){languages.push(current.clone());}
+ languages.sort();languages.dedup();let preferred=if selected.explicit||selected.evidence["relativeSourceEvidenceQualified"]==true&&selected.evidence["sourceEvidenceQualified"]==true{Some(current)}else{None};Ok((languages,preferred))
+}
+fn start_continuation(s:&mut Interaction,purposes:Vec<Value>,languages:&[String],preferred:Option<String>,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ let mut readings=vec![];for language in languages.iter().filter(|v|matches!(v.as_str(),"en"|"fr"|"de"|"ja")){readings.extend(continuation::acquire(s,language,grant,c)?);}continuation_cursor::start(s,readings,purposes,preferred,grant)
+}
+pub(super) fn begin_continuation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ let purposes=discourse_purpose::repair_purposes(s);if purposes.is_empty()||!registered_utterance(&s.source)||continuation_cursor::dismissed(s){return Ok(false);}let(languages,preferred)=continuation_languages(s,&purposes,grant)?;start_continuation(s,purposes,&languages,preferred,grant,c)
+}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- let purposes=discourse_purpose::repair_purposes(s);if purposes.is_empty()||!registered_utterance(&s.source){return Ok(false);}
- if continuation_cursor::dismissed(s){return Ok(false);}
- let selected=automatic_language::candidates(s,grant)?;let mut languages=selected.languages.clone();if languages.is_empty(){languages.extend(purposes.iter().filter_map(|r|r["originalLanguage"].as_str().map(str::to_owned)));}let current_candidate=super::super::super::source_requested_operation::language_for_structure(s,grant)?;if !languages.contains(&current_candidate){languages.push(current_candidate.clone());}
- languages.sort();languages.dedup();let mut source_readings=vec![];
+ let purposes=discourse_purpose::repair_purposes(s);if purposes.is_empty()||!registered_utterance(&s.source)||continuation_cursor::dismissed(s){return Ok(false);}
+ let(languages,preferred)=continuation_languages(s,&purposes,grant)?;let mut source_readings=vec![];
  for language in languages.iter().filter(|v|matches!(v.as_str(),"en"|"fr"|"de")){if let Some(row)=repair_fragment(s,language,grant,c)?{source_readings.push(row);}}
- if source_readings.is_empty(){
-  for language in languages.iter().filter(|v|matches!(v.as_str(),"en"|"fr"|"de"|"ja")){source_readings.extend(continuation::acquire(s,language,grant,c)?);}
-  if source_readings.is_empty(){return Ok(false);}
-  let preferred=if selected.explicit||selected.evidence["relativeSourceEvidenceQualified"]==true&&selected.evidence["sourceEvidenceQualified"]==true{Some(current_candidate)}else{None};
-  return continuation_cursor::start(s,source_readings,purposes,preferred,grant);
- }
+ if source_readings.is_empty(){return start_continuation(s,purposes,&languages,preferred,grant,c);}
  let mut choices=BTreeMap::<String,Value>::new();for fragment in source_readings{for prior in &purposes{for row in plans(s,&fragment,prior,grant,c)?{let key=json!([row["kind"],prior["queryIdentity"],row["actualRevisedNativeQuery"],row["actualCorrectedSourceAssertion"],fragment["actualSourceLanguage"]]).to_string();choices.entry(key).or_insert(row);}}}
  finish_choices(s,choices.into_values().collect(),false,grant,c)
 }
+pub(super) fn admitted_continuation_pending(s:&Interaction)->bool{continuation_cursor::admitted_pending(s)}
 pub(super) fn advance_continuation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if !continuation_cursor::active(s){return Ok(false);}continuation_cursor::advance(s,grant,c)?;Ok(true)}
 fn finish_choices(s:&mut Interaction,mut choices:Vec<Value>,is_continuation:bool,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if choices.is_empty(){return Ok(false);}
@@ -204,6 +209,7 @@ fn finish_choices(s:&mut Interaction,mut choices:Vec<Value>,is_continuation:bool
  let labels=choices.iter().map(|r|r["label"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
  let intro=if is_continuation{match source_language.as_str(){"fr"=>"Comment souhaitez-vous poursuivre la question précédente ?","de"=>"Wie möchtest du die frühere Frage fortsetzen?","ja"=>"先ほどの質問をどのように続けますか？",_=>"How did you mean to continue the earlier question?"}}else{match source_language.as_str(){"fr"=>"Quelle interprétation vouliez-vous corriger ?","de"=>"Welche Lesart sollte ich korrigieren?",_=>"Which part did you mean to correct?"}};
  s.responses.push(json!({"text":format!("{intro}\n{}",labels.iter().enumerate().map(|(i,l)|format!("{}. {l}",i+1)).collect::<Vec<_>>().join("\n")),"basis":if is_continuation{"native-source-pragmatic-continuation-clarification"}else{"native-source-pragmatic-repair-clarification"}}));s.language=source_language;
+ if is_continuation{s.meaning=json!({"act":"source-conversation-clarification","originalUtteranceSource":s.source,"actualPragmaticContinuationPending":true,"originalReadingAmbiguous":true,"externalEffectsAuthorized":false});}
  s.discourse[FIELD]=pending;reject(s,if is_continuation{"source-pragmatic-inquiry-continuation-choice"}else{"source-pragmatic-inquiry-repair-choice"},json!({"options":labels,"earlierInquiryAndWorldFactsPreserved":true}));Ok(true)
 }
 /// An explicit full owner statement correcting an actual inferred answer
