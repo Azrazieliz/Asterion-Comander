@@ -4,6 +4,7 @@
 //! model, network, registry edit, physical measurement or automatic approval.
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
 #[path="local_interaction_history_experiment.rs"]mod history;
+#[path="local_relational_experiment.rs"]mod relational;
 type R<T>=Result<T,String>;const KIND:&str="asterion.control.local-experiment-exact-state/1";
 fn t<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: local experiment {k}"))}
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -11,7 +12,8 @@ fn seal(v:&Value)->R<Value>{let s=serde_json::to_string(v).map_err(|e|e.to_strin
 fn open(v:&Value)->R<Value>{let s=t(v,"sourceJson")?;if v["schema"]!=KIND||v["sha256"]!=hash(s)||s.len()>32<<20{return Err("E_INTEGRITY: exact local experiment cursor".into());}serde_json::from_str(s).map_err(|e|e.to_string())}
 fn scope(q:&Value)->R<&Value>{
  let s=&q["reviewedLab"];for k in ["project","objective"]{t(s,k)?;}if s["schema"]!="asterion.control.original-measurement-study/1"||s["rowIndependenceDeclaredByOwner"]!=true||s["additionalReadsAuthorized"]!=false||s["publicationAuthorized"]!=false||s["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: original owner-reviewed local experiment required".into());}for k in ["construction","blind"]{let v=&s[k];if v["project"]!=s["project"]||!t(v,"sourceSha256")?.bytes().all(|b|b.is_ascii_hexdigit())||t(v,"sourceSha256")?.len()!=64{return Err("E_SCOPE: original laboratory table identity".into());}t(v,"sourceRoot")?;t(v,"sourceRevision")?;}
- if s["construction"]["sourceRoot"]==s["blind"]["sourceRoot"]||s["construction"]["sourceSha256"]==s["blind"]["sourceSha256"]{return Err("E_EVIDENCE: construction and blind original must differ".into());}Ok(s)
+ let mut roots=BTreeSet::new();let mut pins=BTreeSet::new();for role in ["construction","blind"]{let k=format!("{role}Sources");let list=s[k.as_str()].as_array().cloned().unwrap_or_else(||vec![s[role].clone()]);if list.is_empty()||list.len()>8||list.first()!=Some(&s[role]){return Err("E_SCOPE: exact bounded experimental source partitions".into());}for row in list{let root=t(&row,"sourceRoot")?;let pin=t(&row,"sourceSha256")?;if row["project"]!=s["project"]||!roots.insert(root.to_owned())||!pins.insert(pin.to_owned())||pin.len()!=64||!pin.bytes().all(|b|b.is_ascii_hexdigit()){return Err("E_EVIDENCE: distinct independently selected original experimental sources".into());}t(&row,"sourceRevision")?;}}
+ Ok(s)
 }
 fn source<'a>(q:&'a Value,s:&Value,k:&str)->R<&'a str>{
  let v=&q["original"];let txt=t(v,"text")?;if q["sourceRole"]!=k||v["sourceRoot"]!=s[k]["sourceRoot"]||v["sourceRevision"]!=s[k]["sourceRevision"]||hash(txt)!=s[k]["sourceSha256"].as_str().unwrap()||txt.len()>512*1024{return Err("E_INTEGRITY: exact reviewed original source bytes required".into());}Ok(txt)
@@ -25,6 +27,10 @@ pub(crate) fn step(q:&Value,c:&AtomicBool,mut call:impl FnMut(&Value)->R<Value>)
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: local experimental creation".into());}let s=scope(q)?;let trial=hash(&s.to_string());let grant=&q["grant"];
  let mut v=if q["checkpoint"].is_null(){json!({"phase":"construct","trial":trial})}else{open(&q["checkpoint"])?};if v["trial"]!=trial{return Err("E_SCOPE: retained experiment changed".into());}
  if matches!(v["phase"].as_str(),Some("historyBlind"|"historyPredict")){return history::resume(q,s,v,grant,call);}
+ if v["phase"]=="relational-fit"{if q.get("original").is_some()||q.get("originals").is_some(){return Err("E_SCOPE: no new original source during retained construction".into());}return relational::advance_construction(v,grant,c);}
+ if v["phase"]=="relational-assess"{if q.get("original").is_some()||q.get("originals").is_some(){return Err("E_SCOPE: no new original source during retained independent assessment".into());}return relational::advance_assessment(s,v,grant,c);}
+ if v["phase"]=="relational-blind"{return relational::assess(q,s,&v,grant,c);}
+ if v["phase"]=="construct"&&s["constructionSources"].as_array().is_some_and(|a|a.len()>1){return relational::construction(q,s,&trial,grant,c);}
  if v["phase"]=="construct"{let raw=source(q,s,"construction")?;if raw.trim_start().starts_with('{'){if let Ok(doc)=serde_json::from_str::<Value>(raw){if doc["schema"]=="asterion.public-interaction-histories/1"{return history::construction(doc,s,&trial,grant,call);}}}}
  match t(&v,"phase")?{
  "construct"=>{let d=call(&contract(s,"construction",source(q,s,"construction")?,grant))?;let candidate=&d["actualSourceQualifiedSkillProposal"]["sourceSkillCandidate"];if !candidate.is_object(){return Ok(abstain("construction did not produce a source-qualified executable candidate",json!({"state":d["state"],"reason":d["unresolvedReason"],"candidateFailure":d["sourceSkillProposalUnavailable"]})));}let roots=measurements(&d)?.iter().map(|r|t(r,"sourceRoot").map(str::to_owned)).collect::<R<BTreeSet<_>>>()?;

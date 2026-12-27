@@ -23,6 +23,9 @@ public class ElysiumPresenceView extends View {
     private final Shader outfit=new LinearGradient(36,107,76,147,new int[]{0xFFE1DFFF,0xFF8F8AE5,0x889EA7FA},null,Shader.TileMode.CLAMP);
     private final Shader face=new LinearGradient(34,32,74,78,new int[]{0xFFFFF1F4,0xFFEBD8ED},null,Shader.TileMode.CLAMP);
     private ControlAffect.Presence target=ControlAffect.presence(null);
+    private ControlAffect.Presence durableTarget=target;
+    private JSONObject ephemeralNativePresence;
+    private Object ephemeralPresenceScope;
     private ControlAffect.Motion motion=ControlAffect.motion(null,target);
     private float accent,lean,brace,targetLean,targetBrace;
     private float valence=target.valence(),arousal=target.arousal(),curiosity=target.curiosity();
@@ -154,8 +157,17 @@ public class ElysiumPresenceView extends View {
         bindFrame(project(affect,new Work(active?1:0,0,0,0,false),surface==Surface.WORKSPACE),quiet);
     }
 
+    /** Only the explicitly opened live conversation owns this transient
+     * plan. It never writes shared persistent experience. */
+    void bindNativePresence(Object scope,JSONObject plan){
+        if(scope==null)return;
+        if(plan==null){if(ephemeralPresenceScope!=scope)return;ephemeralPresenceScope=null;ephemeralNativePresence=null;target=durableTarget;transition();return;}
+        ephemeralPresenceScope=scope;ephemeralNativePresence=plan;
+        target=quiet?durableTarget:ControlAffect.contextualPresence(durableTarget,plan);transition();
+    }
+
     void bindFrame(Frame frame,boolean quiet) {
-        ControlAffect.Presence next=frame.target();
+        durableTarget=frame.target();ControlAffect.Presence next=quiet?durableTarget:ControlAffect.contextualPresence(durableTarget,ephemeralNativePresence);
         ControlAffect.Motion nextMotion=frame.motion();
         Work nextWork=frame.work();
         boolean phrase=discourse.bind(frame.cue(),surface==Surface.WORKSPACE&&!quiet&&isShown()&&getWindowVisibility()==VISIBLE,
@@ -173,7 +185,7 @@ public class ElysiumPresenceView extends View {
     /** Quiet is an immediate display choice, not a new cognitive observation. */
     void setQuiet(boolean quiet){
         if(this.quiet==quiet)return;
-        this.quiet=quiet;if(quiet)discourse.stop();
+        this.quiet=quiet;target=quiet?durableTarget:ControlAffect.contextualPresence(durableTarget,ephemeralNativePresence);if(quiet)discourse.stop();
         describe();transition();
     }
 

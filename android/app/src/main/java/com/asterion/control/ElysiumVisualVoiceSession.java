@@ -16,7 +16,7 @@ import java.util.function.BooleanSupplier;
  * automatic screen capture, background microphone, separate intelligence,
  * durable conversation or connector/action dispatch. */
 final class ElysiumVisualVoiceSession implements AutoCloseable {
-    interface View {void state(String text);void heard(String text);void reply(String text);}
+    interface View {void state(String text);void heard(String text);void reply(String text);default void presencePlan(JSONObject plan){}}
     private final Context app;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ElysiumScreenUnderstanding.Lease lease;
@@ -82,17 +82,17 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             if(!visible()||turn!=epoch)return false;
                             long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=previousPlaybackInterruption;previousPlaybackInterruption=null;
                             try{pending=work.submit(()->{
-                                String answer=null,nativeLocale="",expression=null;
+                                String answer=null,nativeLocale="",expression=null;JSONObject presencePlan=null;
                                 try{
                                     JSONObject result=lease.askVoice(text,actualPcm,acousticRevision,interruption,()->closed||dialogueGeneration.get()!=token||!lease.current(),engine);
-                                    if(result!=null){answer=NativeReadbackText.prose(ControlCognitivePresentation.interaction(result).text());nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));expression=AssistantNativeSpeech.expression(result,answer);}
+                                    if(result!=null){answer=NativeReadbackText.prose(ControlCognitivePresentation.interaction(result).text());nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));expression=AssistantNativeSpeech.expression(result,answer);presencePlan=ControlAffect.nativePresencePlan(result);}
                                 }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}catch(Exception unavailable){}
-                                String exact=answer,exactLocale=nativeLocale,exactExpression=expression;
+                                String exact=answer,exactLocale=nativeLocale,exactExpression=expression;JSONObject exactPresence=presencePlan;
                                 post(()->{
                                     if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
                                     pending=null;
                                     if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed("visual_meaning_unresolved");return;}
-                                    view.reply(exact);reply.complete(exact,exactLocale,exactExpression);
+                                    view.reply(exact);view.presencePlan(exactPresence);reply.complete(exact,exactLocale,exactExpression);
                                 });
                             });return true;}catch(RuntimeException rejected){return false;}
                         }
@@ -163,7 +163,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         }catch(Exception unavailable){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;}
     }
     void stop(){
-        ui.removeCallbacks(monitor);continuity.stop();cancelPending();retireArticulation();
+        ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
         NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;ownerInterruptedEpoch=0;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();lease.retireSpeechSources();
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }

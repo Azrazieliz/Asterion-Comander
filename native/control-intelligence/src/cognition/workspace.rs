@@ -33,6 +33,7 @@ mod source_elysium_av_context;
 mod source_native_voice_revision;
 mod source_auditory_scene_admission;
 mod source_speech_expression;
+mod source_presence_state;
 mod source_elysium_event_timeline;
 mod source_tracking_semantic_association;
 mod source_recording_speech_dialogue;
@@ -59,6 +60,7 @@ mod semantic_choice;
 mod meaning_context;
 mod meaning_frontier;
 mod binary_meaning;
+mod formal_discourse;
 mod joint_meaning;
 mod product_dialogue;
 mod integration_dialogue;
@@ -153,7 +155,7 @@ fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-structural-analogy"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
@@ -275,6 +277,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(operational_self_dialogue::roots(s).map(str::to_owned));
     sources.extend(dialogue::discourse_roots(s));
     sources.extend(meaning_context::roots(s));
+    sources.extend(source_presence_state::roots(s));
     sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
     sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
@@ -1012,6 +1015,7 @@ fn clarify_source_edit(s:&mut Interaction)->bool{
 
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
+        "source-structural-analogy"=>dialogue::structural_analogy_advance(s,grant,cancel)?,
         "visual-page-translation"=>visual_page_translation::advance(s,grant,cancel)?,
         "evidence-acquire"=>evidence::advance(s,grant,cancel)?,
         "document-semantic-pending"=>document_question_dialogue::advance_deferred(s,grant,cancel)?,
@@ -1037,6 +1041,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&s.evidence.is_empty()&&formal_discourse::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&meaning_frontier::choose(s)?{return Ok(());}
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{return Ok(());}
@@ -1177,6 +1182,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&goal_input::interpret(s,grant)?{lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none()&&concept_input::explicit(s,grant,cancel)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}
             if s.pending.is_none(){
+                if !s.evidence.is_empty()&&formal_discourse::begin(s,grant,cancel)?{return Ok(());}
                 if let Some((source,french,explicit))=equations::surface(&s.text,&s.language){
                     // Explicit solve requests are interpreted as formal math.
                     // Bare expressions must first parse completely; prose
@@ -1297,6 +1303,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "generalTranslationQualified":false}));}
         },
         "formal"=>{
+            if s.meaning["composition"]=="native-exact-formal-discourse/1"{return formal_discourse::execute(s,grant,cancel);}
             if s.meaning["composition"]=="linear-equations"{return equations::solve(s,grant,cancel);}
             // Preserve the actual WP09 source compiler/evaluator. Successful full
             // formal parsing is the only selection criterion; there is no text
@@ -2347,6 +2354,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&s.meaning["composition"]!="independently-learned-semantic-frame/1"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"))||s.phase=="done"&&s.answers["status"]=="compound-answered"&&s.answers["allAnswered"]==true&&s.answers["containsSourceInferredReadings"]!=true;
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
+    let native_presence_plan=source_presence_state::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null);
     let native_speech_expression=if q["nativeSpeechExpressionRequested"]==true{source_speech_expression::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null)}else{Value::Null};
     paraphrase_feedback::observe(&mut s);
     let sources=dependencies(&s);
@@ -2485,7 +2493,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         // each observed request against the live scoped receipt before use.
         discourse["partnerObservations"]=s.discourse["partnerObservations"].clone();
     }
-    let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,
+    let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,"nativePresencePlan":native_presence_plan,
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,

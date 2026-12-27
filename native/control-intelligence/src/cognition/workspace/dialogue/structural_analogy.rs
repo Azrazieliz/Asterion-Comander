@@ -4,67 +4,112 @@
 //! similar word. Case outcomes are excluded from formation and independently
 //! held-out source cases test the proposed transfer.
 use super::*;
-const MAX_FACTS:usize=512;
-const MAX_CASES:usize=32;
-#[derive(Clone)]
-struct Edge{a:String,b:String,predicate:String,negative:bool,id:String,sources:BTreeSet<String>}
-#[derive(Clone,Default)]
-struct Mapping{entities:BTreeMap<String,String>,relations:BTreeMap<String,String>,matched:Vec<(usize,usize)>,score:i32}
-fn source_edges(s:&Interaction)->Vec<Edge>{
- let mut out=vec![];let mut seen=BTreeSet::new();let eligible=s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.arguments.len()==2&&!f.atom.predicate.starts_with("event_")).take(MAX_FACTS).collect::<Vec<_>>();let actual=eligible.iter().map(|f|f.atom.key()).collect::<BTreeSet<_>>();
- for f in eligible{
-  let [a,b]=f.atom.arguments.as_slice()else{continue;};let(Some(a),Some(b))=(a.as_str(),b.as_str())else{continue;};
-  if a==b||f.sources.is_empty()||actual.contains(&f.atom.opposite().key())||!seen.insert(f.atom.key()){continue;}
-  // Retained bases can be defeated by derived negative evidence too. A
-  // surface assertion alone is not an unambiguous observation for transfer.
-  if !s.knowledge.query(&f.atom,s.time).ok().is_some_and(|r|r["status"]=="supported"){continue;}
-  out.push(Edge{a:a.into(),b:b.into(),predicate:f.atom.predicate.clone(),negative:f.atom.negative,id:f.id.clone(),sources:f.sources.iter().cloned().collect()});
- }out
+use serde::{Deserialize,Serialize};
+// A resource grant limits a slice, not graph arity, connected depth,
+// candidate count, or total number of source observations.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Edge{arguments:Vec<Value>,entities:BTreeSet<String>,predicate:String,negative:bool,id:String,sources:BTreeSet<String>}
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+struct Mapping{entities:BTreeMap<String,String>,relations:BTreeMap<String,String>,matched:Vec<(usize,usize)>,score:u64}
+fn term_entities(v:&Value,out:&mut BTreeSet<String>){match v{Value::String(s)=>{if !s.is_empty(){out.insert(s.clone());}},Value::Array(a)=>a.iter().for_each(|v|term_entities(v,out)),Value::Object(o)=>o.values().for_each(|v|term_entities(v,out)),_=>{}}}
+fn literal_role(predicate:&str,index:usize)->bool{
+ matches!((predicate,index),("event_argument",1)|("event_relation",1)|("event_grammatical_tense",1))
 }
-fn incident(e:&Edge,at:&str)->bool{e.a==at||e.b==at}
+fn source_edge(s:&Interaction,f:&semantic::Fact)->Option<Edge>{
+ if f.epistemic.conditional()||!f.valid.contains(s.time)||f.sources.is_empty()||f.atom.arguments.is_empty()||f.atom.predicate=="event_source_statement"{return None;}
+ if !s.knowledge.query(&f.atom,s.time).ok().is_some_and(|r|r["status"]=="supported"){return None;}
+ let mut entities=BTreeSet::new();for (i,v) in f.atom.arguments.iter().enumerate(){if !literal_role(&f.atom.predicate,i){term_entities(v,&mut entities);}}if entities.is_empty(){return None;}
+ Some(Edge{arguments:f.atom.arguments.clone(),entities,predicate:f.atom.predicate.clone(),negative:f.atom.negative,id:f.id.clone(),sources:f.sources.iter().cloned().collect()})
+}
+fn source_edges(s:&Interaction)->Vec<Edge>{s.knowledge.bases.iter().filter_map(|f|source_edge(s,f)).collect()}
+fn incident(e:&Edge,at:&str)->bool{e.entities.contains(at)}
 fn component(edges:&[Edge],anchor:&str,exclude:Option<&str>)->Vec<usize>{
- let mut nodes=BTreeSet::from([anchor.to_owned()]);let mut result=BTreeSet::new();
- for _ in 0..3{let old=nodes.clone();for(i,e)in edges.iter().enumerate(){if exclude==Some(e.predicate.as_str())||result.len()>=24{continue;}if old.contains(&e.a)||old.contains(&e.b){result.insert(i);nodes.insert(e.a.clone());nodes.insert(e.b.clone());}}if old==nodes{break;}}
+ let mut adjacency=BTreeMap::<&str,Vec<usize>>::new();for(i,e)in edges.iter().enumerate(){if exclude==Some(e.predicate.as_str()){continue;}for name in &e.entities{adjacency.entry(name.as_str()).or_default().push(i);}}
+ let mut seen=BTreeSet::from([anchor]);let mut frontier=std::collections::VecDeque::from([anchor]);let mut result=BTreeSet::new();
+ while let Some(node)=frontier.pop_front(){if let Some(neighbors)=adjacency.get(node){for &i in neighbors{if result.insert(i){for name in &edges[i].entities{if seen.insert(name.as_str()){frontier.push_back(name.as_str());}}}}}}
  result.into_iter().collect()
 }
 fn bind(map:&mut BTreeMap<String,String>,source:&str,target:&str)->bool{
  if let Some(v)=map.get(source){return v==target;}if map.values().any(|v|v==target){return false;}map.insert(source.into(),target.into());true
 }
-fn extend(base:&Mapping,a:&Edge,b:&Edge,ai:usize,bi:usize)->Option<Mapping>{
- if a.negative!=b.negative||base.matched.iter().any(|(i,j)|*i==ai||*j==bi){return None;}
- // At least one already mapped participant must connect each added edge
- // to the current correspondence graph. No disconnected feature bag.
- if !base.entities.contains_key(&a.a)&&!base.entities.contains_key(&a.b){return None;}
- let mut next=base.clone();if !bind(&mut next.entities,&a.a,&b.a)||!bind(&mut next.entities,&a.b,&b.b)||!bind(&mut next.relations,&a.predicate,&b.predicate){return None;}
- let exact=if a.predicate==b.predicate{3}else{0};let shared=if a.a==b.a||a.b==b.b{1}else{0};
- next.score+=5+exact+shared;next.matched.push((ai,bi));Some(next)
+fn align_term(a:&Value,b:&Value,bindings:&mut BTreeMap<String,String>)->bool{match(a,b){
+ (Value::String(a),Value::String(b))=>bind(bindings,a,b),
+ (Value::Array(a),Value::Array(b))=>a.len()==b.len()&&a.iter().zip(b).all(|(a,b)|align_term(a,b,bindings)),
+ (Value::Object(a),Value::Object(b))=>a.len()==b.len()&&a.iter().all(|(key,value)|b.get(key).is_some_and(|other|align_term(value,other,bindings))),
+ _=>a==b}}
+fn extend(edges:&[Edge],base:&Mapping,ai:usize,bi:usize)->Option<Mapping>{
+ let a=&edges[ai];let b=&edges[bi];
+ if ai==bi||a.negative!=b.negative||a.arguments.len()!=b.arguments.len()||base.matched.iter().any(|(i,j)|*i==ai||*j==bi){return None;}
+ if !a.entities.iter().any(|v|base.entities.contains_key(v)){return None;}
+ let mut next=base.clone();if !a.arguments.iter().zip(&b.arguments).enumerate().all(|(i,(x,y))|{let left=literal_role(&a.predicate,i);let right=literal_role(&b.predicate,i);left==right&&if left{x==y}else{align_term(x,y,&mut next.entities)}})||!bind(&mut next.relations,&a.predicate,&b.predicate){return None;}
+ // The two graphs must not be supported by the same original evidence.
+ if !a.sources.is_disjoint(&b.sources)||base.matched.iter().any(|(i,j)|!edges[*i].sources.is_disjoint(&b.sources)||!edges[*j].sources.is_disjoint(&a.sources)){return None;}
+ let exact=if a.predicate==b.predicate{3}else{0};let shared=if !a.entities.is_disjoint(&b.entities){1}else{0};
+ next.score+=5+exact+shared;next.matched.push((ai,bi));next.matched.sort_unstable();Some(next)
 }
-fn mapping_key(m:&Mapping)->String{let mut edges=m.matched.clone();edges.sort_unstable();json!([m.entities,m.relations,edges]).to_string()}
-fn align(edges:&[Edge],source:&str,target:&str,exclude:Option<&str>,budget:&mut u64,cancel:&AtomicBool)->Vec<Mapping>{
- let a=component(edges,source,exclude);let b=component(edges,target,exclude);if a.len()<3||b.len()<3{return vec![];}
- let seed=Mapping{entities:BTreeMap::from([(source.to_owned(),target.to_owned())]),..Default::default()};let mut beam=vec![seed];let mut best=vec![];
- for _ in 0..8{if *budget<16||cancel.load(Ordering::Acquire){break;}let mut next=BTreeMap::<String,Mapping>::new();
-  'expand:for m in &beam{for &i in &a{for &j in &b{if *budget==0||cancel.load(Ordering::Acquire){break 'expand;}*budget-=1;
-   if let Some(candidate)=extend(m,&edges[i],&edges[j],i,j){let key=mapping_key(&candidate);next.entry(key).or_insert(candidate);}
-  }}}
-  if next.is_empty(){break;}beam=next.into_values().collect();beam.sort_by(|x,y|y.score.cmp(&x.score).then(y.entities.len().cmp(&x.entities.len())).then(mapping_key(x).cmp(&mapping_key(y))));beam.truncate(24);
-  best.extend(beam.iter().filter(|m|m.matched.len()>=3&&m.entities.len()>=3&&m.relations.len()>=2).cloned());best.sort_by_key(|m|std::cmp::Reverse(m.score));best.truncate(24);
+fn mapping_key(m:&Mapping)->String{asterion_store::persistence::hash(json!([m.entities,m.relations,m.matched]).to_string().as_bytes())}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct SearchFrame{mapping:Mapping,source:usize,target:usize}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Search{a:Vec<usize>,b:Vec<usize>,target_postings:BTreeMap<String,Vec<usize>>,frontier:Vec<SearchFrame>,visited:BTreeSet<String>,best:Vec<Mapping>,best_score:u64,work:u64}
+fn signature(e:&Edge)->String{format!("{}:{}",e.negative,e.arguments.len())}
+impl Search{
+ fn new(edges:&[Edge],source:&str,target:&str,exclude:Option<&str>)->Self{
+  let a=component(edges,source,exclude);let b=component(edges,target,exclude);let seed=Mapping{entities:BTreeMap::from([(source.to_owned(),target.to_owned())]),..Default::default()};
+  let mut target_postings=BTreeMap::<String,Vec<usize>>::new();for &i in &b{target_postings.entry(signature(&edges[i])).or_default().push(i);}
+  Self{a,b,target_postings,frontier:vec![SearchFrame{mapping:seed.clone(),source:0,target:0}],visited:BTreeSet::from([mapping_key(&seed)]),best:vec![],best_score:0,work:0}
  }
- let top=best.first().map(|m|m.score).unwrap_or(0);best.retain(|m|m.score==top);let mut seen=BTreeSet::new();best.retain(|m|seen.insert(mapping_key(m)));best
+ fn advance(&mut self,edges:&[Edge],budget:&mut u64,memory:u64,cancel:&AtomicBool)->Result<Option<u64>,String>{
+  if self.a.iter().chain(&self.b).any(|&i|i>=edges.len())||self.target_postings.values().flatten().any(|&i|i>=edges.len()){return Err("E_CONTINUATION: invalid source relation index".into());}
+  if self.frontier.iter().map(|f|&f.mapping).chain(&self.best).any(|m|m.matched.iter().any(|&(i,j)|i>=edges.len()||j>=edges.len())){return Err("E_CONTINUATION: invalid matched relation index".into());}
+  let mut resident=super::super::serialized_extent(self)?.saturating_mul(8);
+  while *budget>0&&!self.frontier.is_empty()&&!cancel.load(Ordering::Acquire){
+   let frame=self.frontier.last().unwrap();let max_edges=self.a.len().min(self.b.len());
+   let upper=frame.mapping.score.saturating_add((max_edges.saturating_sub(frame.mapping.matched.len())as u64).saturating_mul(9));
+   if upper<self.best_score||frame.source>=self.a.len()||self.b.is_empty(){if let Some(old)=self.frontier.pop(){resident=resident.saturating_sub(super::super::serialized_extent(&old)?.saturating_mul(8));}*budget-=1;self.work=self.work.saturating_add(1);continue;}
+   let ai=self.a[frame.source];let posting=self.target_postings.get(&signature(&edges[ai]));
+   let target_count=posting.map_or(0,Vec::len);
+   if frame.target>=target_count||!edges[ai].entities.iter().any(|e|frame.mapping.entities.contains_key(e)){
+    let frame=self.frontier.last_mut().unwrap();frame.source+=1;frame.target=0;*budget-=1;self.work=self.work.saturating_add(1);continue;
+   }
+   let bi=posting.unwrap()[frame.target];let candidate=extend(edges,&frame.mapping,ai,bi);
+   let admitted=if let Some(ref candidate)=candidate{let key=mapping_key(candidate);if self.visited.contains(&key){None}else{Some(key)}}else{None};
+   if let(Some(candidate),Some(key))=(&candidate,&admitted){
+    let extra=super::super::serialized_extent(candidate)?.saturating_mul(24).saturating_add(key.len()as u64*8+512);
+    if resident.saturating_add(extra)>memory{return Ok(Some(resident.saturating_add(extra)));}resident=resident.saturating_add(extra);
+   }
+   let frame=self.frontier.last_mut().unwrap();frame.target+=1;if frame.target==target_count{frame.target=0;frame.source+=1;}
+   *budget-=1;self.work=self.work.saturating_add(1);
+   if let(Some(candidate),Some(key))=(candidate,admitted){
+    self.visited.insert(key);
+    if !candidate.matched.is_empty(){if candidate.score>self.best_score{self.best_score=candidate.score;self.best.clear();}if candidate.score==self.best_score{self.best.push(candidate.clone());}}
+    self.frontier.push(SearchFrame{mapping:candidate,source:0,target:0});
+   }
+  }Ok(None)
+ }
+ fn complete(&self)->bool{self.frontier.is_empty()}
 }
-fn edge_receipt(e:&Edge)->Value{json!({"subject":e.a,"object":e.b,"predicate":e.predicate,"negative":e.negative,"actualFactId":e.id,"sourceRoots":e.sources})}
+fn edge_receipt(e:&Edge)->Value{json!({"arguments":e.arguments,"subject":e.arguments.first(),"object":e.arguments.get(1),"predicate":e.predicate,"negative":e.negative,"actualFactId":e.id,"sourceRoots":e.sources})}
 fn receipt(edges:&[Edge],m:&Mapping)->Value{
  let pairs=m.matched.iter().map(|(i,j)|json!({"sourceEdge":edge_receipt(&edges[*i]),"targetEdge":edge_receipt(&edges[*j]),"samePolarity":true,"sameOrderedRoleCorrespondence":true,"lexicallyIdenticalPredicate":edges[*i].predicate==edges[*j].predicate,"relationSemanticEquivalenceNotAssumed":true})).collect::<Vec<_>>();
  json!({"entityCorrespondences":m.entities,"relationCorrespondences":m.relations,"independentlyObservedStructuralPairs":pairs,"connectedEdgeCount":m.matched.len(),"structuralScore":m.score,"oneToOneEntityMapping":true,"oneToOnePredicateMapping":true,"sourceAnalogicalStructureNotWorldFact":true})
 }
 fn graph_roots(edges:&[Edge],m:&Mapping,source_side:bool)->BTreeSet<String>{m.matched.iter().flat_map(|(i,j)|edges[if source_side{*i}else{*j}].sources.iter().cloned()).collect()}
+fn transfer_term(v:&Value,mapping:&Mapping)->Option<Value>{match v{
+ Value::String(s)=>mapping.entities.get(s).map(|s|json!(s)),
+ Value::Array(a)=>a.iter().map(|x|transfer_term(x,mapping)).collect::<Option<Vec<_>>>().map(Value::Array),
+ Value::Object(o)=>o.iter().map(|(k,x)|Some((k.clone(),transfer_term(x,mapping)?))).collect::<Option<serde_json::Map<String,Value>>>().map(Value::Object),
+ _=>Some(v.clone())
+}}
 fn observation(s:&Interaction,query:&Atom,entity:&str,fixed_slot:usize,edges:&[Edge],source:&str,m:&Mapping)->Vec<Value>{
  let mut out=vec![];
- for fact in s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==query.predicate&&f.atom.arguments.len()==2&&f.atom.arguments[fixed_slot].as_str()==Some(source)){
+ for fact in s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==query.predicate&&f.atom.arguments.len()==query.arguments.len()&&f.atom.arguments[fixed_slot].as_str()==Some(source)){
   if !s.knowledge.query(&fact.atom,s.time).ok().is_some_and(|r|r["status"]=="supported"){continue;}
-  let Some(value)=fact.atom.arguments[1-fixed_slot].as_str()else{continue;};let Some(mapped)=m.entities.get(value)else{continue;};
-  let mut proposal=query.clone();proposal.arguments[fixed_slot]=json!(entity);proposal.arguments[1-fixed_slot]=json!(mapped);proposal.negative=fact.atom.negative;
-  if proposal.validate(true).is_err(){continue;}
+  let Some(arguments)=fact.atom.arguments.iter().enumerate().map(|(i,v)|if literal_role(&fact.atom.predicate,i){Some(v.clone())}else{transfer_term(v,m)}).collect::<Option<Vec<_>>>()else{continue;};
+  let mut proposal=query.clone();proposal.arguments=arguments;proposal.negative=fact.atom.negative;
+  if proposal.arguments[fixed_slot].as_str()!=Some(entity)||proposal.validate(true).is_err(){continue;}
+  let mut pattern=query.clone();pattern.negative=proposal.negative;
+  if !semantic::unify_atom(&pattern,&proposal,&mut semantic::Bindings::new()).unwrap_or(false){continue;}
   let src=graph_roots(edges,m,true);let target=graph_roots(edges,m,false);let mut actual=src.clone();actual.extend(fact.sources.iter().cloned());
   if !actual.is_disjoint(&target)||fact.sources.is_empty(){continue;}
   out.push(json!({"proposal":proposal,"sourceCaseAnchor":source,"sourceOutcomeWitness":{"fact":fact.id,"atom":fact.atom,"sources":fact.sources},"structuralMapping":receipt(edges,m),"sourceCaseEvidenceRoots":actual,"targetStructureEvidenceRoots":target,"outcomeExcludedFromMappingFormation":true,"stillNeedsIndependentTargetObservation":true,"outcomeWitnessCurrentlySupported":true}));
@@ -73,16 +118,22 @@ fn observation(s:&Interaction,query:&Atom,entity:&str,fixed_slot:usize,edges:&[E
 }
 pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  if s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||s.meaning["act"]!="query"{return Ok(());}
- let query=atoms(&s.meaning)?;let [query]=query.as_slice()else{return Ok(());};let [a,b]=query.arguments.as_slice()else{return Ok(());};
- let(entity,slot)=if let(Some(a),true)=(a.as_str(),b.as_object().is_some_and(|o|o.len()==1&&o.get("var").and_then(Value::as_str).is_some())){(a,0)}else if let(Some(b),true)=(b.as_str(),a.as_object().is_some_and(|o|o.len()==1&&o.get("var").and_then(Value::as_str).is_some())){(b,1)}else{return Ok(());};
- let edges=source_edges(s);if component(&edges,entity,Some(&query.predicate)).len()<3{return Ok(());}
- let mut cases=s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==query.predicate&&f.atom.arguments.len()==2).filter_map(|f|f.atom.arguments[slot].as_str()).filter(|v|*v!=entity).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().take(MAX_CASES).collect::<Vec<_>>();
+ let query=atoms(&s.meaning)?;let [query]=query.as_slice()else{return Ok(());};
+ if !query.arguments.iter().any(|v|!semantic::variables(v).is_empty()){return Ok(());}
+ let anchors=query.arguments.iter().enumerate().filter(|(i,_)|!literal_role(&query.predicate,*i)).filter_map(|(i,v)|v.as_str().map(|e|(e,i))).collect::<Vec<_>>();
+ // A query with more than one explicit entity can use each as an anchor in
+ // the explicit comparison route; do not silently select one here.
+ let [(entity,slot)]=anchors.as_slice()else{return Ok(());};let (entity,slot)=(*entity,*slot);
+ let edges=source_edges(s);if component(&edges,entity,Some(&query.predicate)).is_empty(){return Ok(());}
+ let mut cases=s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==query.predicate&&f.atom.arguments.len()==query.arguments.len()).filter_map(|f|f.atom.arguments[slot].as_str()).filter(|v|*v!=entity).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
  // Partition source case identity before inspecting mapped outputs.
  cases.sort_by_key(|v|asterion_store::persistence::hash(v.as_bytes()));
- let mut remaining=grant["work"].as_u64().unwrap_or(0).min(32768);let initial=remaining;let mut fit=vec![];let mut held=vec![];
- for source in cases{if remaining<128||cancel.load(Ordering::Acquire){break;}
+ let mut remaining=grant["work"].as_u64().unwrap_or(0);let initial=remaining;let case_count=cases.len();let mut cases_completed=0usize;let mut fit=vec![];let mut held=vec![];
+ for source in cases{if remaining==0||cancel.load(Ordering::Acquire){break;}
   let bucket=source.bytes().fold(2166136261u32,|h,b|(h^b as u32).wrapping_mul(16777619))%3;
-  let mappings=align(&edges,&source,entity,Some(&query.predicate),&mut remaining,cancel);
+  let mut search=Search::new(&edges,&source,entity,Some(&query.predicate));
+  search.advance(&edges,&mut remaining,grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4,cancel)?;
+  if !search.complete(){break;}cases_completed+=1;let mappings=search.best;
   // Every equally strong correspondence must license the same outcome.
   // Ignoring a mapping with an unmapped outcome silently turns incomplete
   // structure into agreement, especially across unfamiliar domains.
@@ -103,11 +154,11 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  for(_,group)in families{let mut used=BTreeSet::<String>::new();let mut independent=vec![];for row in group{let roots=row["sourceCaseEvidenceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty()||!roots.is_disjoint(&used){continue;}used.extend(roots);independent.push(row);}
   if independent.is_empty(){continue;}let proposed=&independent[0]["proposal"];let mut validation=vec![];let mut contrary=vec![];let mut held_roots=BTreeSet::<String>::new();
   for row in &held{let roots=row["sourceCaseEvidenceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty()||!roots.is_disjoint(&used)||!roots.is_disjoint(&held_roots){continue;}held_roots.extend(roots);if row["proposal"]==*proposed{validation.push(row.clone());}else{contrary.push(row.clone());}}
-  results.push(json!({"proposedTargetRelation":proposed,"actualFitCaseMappings":independent,"independentHeldoutCaseMappings":validation,"differentHeldoutOutcomes":contrary,"sourceDisjointValidation":!validation.is_empty()&&contrary.is_empty(),"hypothesisNotWorldFact":true,"requiresActualTargetObservation":true}));
+  results.push(json!({"proposedTargetRelation":proposed,"actualFitCaseMappings":independent,"independentHeldoutCaseMappings":validation,"differentHeldoutOutcomes":contrary,"sourceDisjointValidation":cases_completed==case_count&&!validation.is_empty()&&contrary.is_empty(),"hypothesisNotWorldFact":true,"requiresActualTargetObservation":true}));
  }
  if !results.is_empty(){
   results.sort_by_key(|r|(r["sourceDisjointValidation"]!=true,std::cmp::Reverse(r["actualFitCaseMappings"].as_array().map(Vec::len).unwrap_or(0))));
-  s.answers["sourceStructuralAnalogy"]=json!({"originalUnresolvedQuery":query,"candidateTransferredRelations":results,"actualCaseOutcomeExcludedFromMapping":true,"heldoutNotUsedForFormation":true,"targetAnswerStillUnknown":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+  s.answers["sourceStructuralAnalogy"]=json!({"originalUnresolvedQuery":query,"candidateTransferredRelations":results,"sourceCasesExamined":cases_completed,"sourceCaseCount":case_count,"completeCaseSearch":cases_completed==case_count,"actualCaseOutcomeExcludedFromMapping":true,"heldoutNotUsedForFormation":true,"targetAnswerStillUnknown":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
   let mut suggestions=vec![];for r in results.iter().take(3){if let Ok(atom)=decode::<Atom>(&r["proposedTargetRelation"],"source structural analogy proposal"){let t=if s.language=="en"{realize_scoped_leaf(s,&json!(atom),grant,cancel)?.unwrap_or_else(||format!("{} {}",atom.predicate,atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))}else{surface_graph::realize_multilingual(s,&atom,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)).unwrap_or_else(||format!("{} {}",atom.predicate,atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))};
    let qualification=if r["sourceDisjointValidation"]==true{"an independently checked structural analogy"}else{"a provisional structural analogy"};suggestions.push(format!("{t} ({qualification})"));
   }}
@@ -140,41 +191,90 @@ fn operation(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Valu
  if witnesses.is_empty(){return Ok(None);}Ok(Some(json!({"sourceLanguage":language,"sourceAnalogyOperationWitnesses":witnesses,"sourceNominalHeadSpans":nominal_spans,"sourceDeicticReference":deictic,"originalStructure":graph,"sourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&Value::Null).unwrap_or(Value::Null)})))
 }
 fn actual_label_matches(s:&Interaction,edges:&[Edge],w:&Value)->Vec<String>{
- let raw=norm(&s.text);let nodes=w["originalStructure"]["tokens"].as_array().cloned().unwrap_or_default();let labels=edges.iter().flat_map(|e|[&e.a,&e.b]).filter(|v|!matches!(v.as_str(),"i"|"me"|"you"|"we"|"us")).cloned().collect::<BTreeSet<_>>();
+ let raw=norm(&s.text);let nodes=w["originalStructure"]["tokens"].as_array().cloned().unwrap_or_default();let labels=edges.iter().flat_map(|e|e.entities.iter()).filter(|v|!matches!(v.as_str(),"i"|"me"|"you"|"we"|"us")).cloned().collect::<BTreeSet<_>>();
  let mut hits=vec![];for label in labels{let normalized=norm(&label);if normalized.is_empty()||!format!(" {raw} ").contains(&format!(" {normalized} ")){continue;}
   let names=normalized.split_whitespace().collect::<BTreeSet<_>>();if nodes.iter().any(|n|matches!(n["partOfSpeech"].as_str(),Some("NOUN"|"PROPN"))&&names.contains(norm(n["surface"].as_str().unwrap_or("")).as_str())){hits.push(label);}}
  // Longer complete owner labels outrank their substring only when they
  // occupy the same overt phrase. Two distinct namesakes remain ambiguous.
  let clone=hits.clone();hits.retain(|v|!clone.iter().any(|other|other!=v&&norm(other).split_whitespace().count()>norm(v).split_whitespace().count()&&format!(" {} ",norm(other)).contains(&format!(" {} ",norm(v)))));hits
 }
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Comparison{revision:String,source:String,time:Option<i64>,parse_phase:String,witness:Value,next_fact:usize,edges:Vec<Edge>,names:Vec<String>,search:Option<Search>}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||s.text.len()>1024||s.knowledge.bases.len()<6{return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||s.knowledge.bases.is_empty()||s.answers["sourceAnalogyAttempted"]==true{return Ok(false);}
  if !s.text.trim_end().ends_with(['?','？'])&&!s.text.split_whitespace().next().is_some_and(|w|matches!(w.to_lowercase().as_str(),"compare"|"contrast"|"relate"|"analogize"|"comparez"|"vergleiche")){return Ok(false);}
- let Some(w)=operation(s,grant,cancel)?else{return Ok(false);};let edges=source_edges(s);let mut names=actual_label_matches(s,&edges,&w);
- if names.is_empty()&&w["sourceDeicticReference"]==true{
-  names=s.discourse[FOCUS]["entityPair"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|edges.iter().any(|e|incident(e,v))).map(str::to_owned).collect();
+ let Some(w)=operation(s,grant,cancel)?else{return Ok(false);};
+ let cursor=Comparison{revision:s.knowledge.revision.clone(),source:s.source.clone(),time:s.time,parse_phase:s.phase.clone(),witness:w,next_fact:0,edges:vec![],names:vec![],search:None};
+ s.phase="source-structural-analogy".into();s.pending=Some(json!(cursor));Ok(true)
+}
+fn fallback(s:&mut Interaction,cursor:&Comparison){
+ s.answers["sourceAnalogyAttempted"]=json!(true);s.phase=cursor.parse_phase.clone();s.pending=None;s.blocker=Value::Null;
+}
+pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ let mut cursor:Comparison=decode(s.pending.as_ref().ok_or("E_CONTINUATION: missing comparison cursor")?,"resumable source comparison")?;
+ if cursor.revision!=s.knowledge.revision||cursor.source!=s.source||cursor.time!=s.time||cursor.next_fact>s.knowledge.bases.len(){return Err("E_REVISION: original comparison evidence changed".into());}
+ let mut budget=grant["work"].as_u64().unwrap_or(10000);let initial=budget;
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let cursor_memory=super::super::serialized_extent(&cursor)?.saturating_mul(8);
+ let parent=super::super::serialized_extent(s)?.saturating_mul(8).saturating_sub(cursor_memory);
+ let available=memory.saturating_sub(parent);
+ let mut resident=cursor_memory;
+ let mut blocked=None;
+ while cursor.search.is_none()&&cursor.next_fact<s.knowledge.bases.len()&&budget>0&&!cancel.load(Ordering::Acquire){
+  let fact=&s.knowledge.bases[cursor.next_fact];let edge=source_edge(s,fact);
+  if let Some(edge)=edge{
+   let extra=super::super::serialized_extent(&edge)?.saturating_mul(12);
+   if resident.saturating_add(extra)>available{blocked=Some(parent.saturating_add(resident).saturating_add(extra));break;}
+   resident=resident.saturating_add(extra);cursor.edges.push(edge);
+  }
+  cursor.next_fact+=1;budget-=1;
  }
- let [a,b]=names.as_slice()else{return Ok(false);};if a==b{return Ok(false);}
- let mut budget=grant["work"].as_u64().unwrap_or(0).min(32768);let initial=budget;let maps=align(&edges,a,b,None,&mut budget,cancel);
+ if blocked.is_none()&&cursor.search.is_none()&&cursor.next_fact==s.knowledge.bases.len()&&budget>0&&!cancel.load(Ordering::Acquire){
+  let mut names=actual_label_matches(s,&cursor.edges,&cursor.witness);
+  if names.is_empty()&&cursor.witness["sourceDeicticReference"]==true{
+   names=s.discourse[FOCUS]["entityPair"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|cursor.edges.iter().any(|e|incident(e,v))).map(str::to_owned).collect();
+  }
+  if names.len()!=2||names[0]==names[1]{experience(s,"language.native-structural-analogy",initial-budget,Some(false),json!({"actualReferenceCandidates":names}));fallback(s,&cursor);return Ok(());}
+  cursor.names=names;cursor.search=Some(Search::new(&cursor.edges,&cursor.names[0],&cursor.names[1],None));budget-=1;
+ }
+ if blocked.is_none()&&budget>0{
+  let graph_memory=super::super::serialized_extent(&cursor.edges)?.saturating_mul(8).saturating_add(super::super::serialized_extent(&cursor.witness)?.saturating_mul(8)).saturating_add(4096);
+  if let Some(search)=cursor.search.as_mut(){
+   blocked=search.advance(&cursor.edges,&mut budget,available.saturating_sub(graph_memory),cancel)?.map(|n|parent.saturating_add(graph_memory).saturating_add(n));
+  }
+ }
+ let complete=cursor.search.as_ref().is_some_and(Search::complete);
+ if !complete{
+  experience(s,"language.native-structural-analogy",initial-budget,None,Value::Null);
+  s.answers["structuralAnalogyProgress"]=json!({"sourceObservationsScanned":cursor.next_fact,"actualSourceObservationCount":s.knowledge.bases.len(),"candidateFrontier":cursor.search.as_ref().map(|v|v.frontier.len()),"bestStructuralScore":cursor.search.as_ref().map(|v|v.best_score),"searchComplete":false,"renewableResourceBudget":true});
+  s.pending=Some(json!(cursor));s.blocker=if let Some(n)=blocked{json!({"kind":"memory","minimumMemoryBytes":n})}else if cancel.load(Ordering::Acquire){json!({"kind":"interrupted"})}else{Value::Null};return Ok(());
+ }
+ let maps=cursor.search.as_ref().unwrap().best.clone();
+ if maps.is_empty(){experience(s,"language.native-structural-analogy",initial-budget,Some(false),Value::Null);fallback(s,&cursor);return Ok(());}
+ let used=initial-budget;finish(s,cursor,maps,used)
+}
+fn finish(s:&mut Interaction,cursor:Comparison,maps:Vec<Mapping>,used:u64)->Result<(),String>{
+ let Comparison{witness:w,edges,names,..}=cursor;let a=&names[0];let b=&names[1];
  let mut results=vec![];for m in maps{let ar=graph_roots(&edges,&m,true);let br=graph_roots(&edges,&m,false);if ar.is_empty()||br.is_empty()||!ar.is_disjoint(&br){continue;}results.push((m,ar,br));}
- if results.is_empty(){return Ok(false);}
+ if results.is_empty(){return Err("E_STATE: no independently sourced structural correspondence".into());}
  let language=w["sourceLanguage"].as_str().unwrap_or("en").to_owned();s.language=language.clone();
  let mut text=match language.as_str(){"fr"=>format!("Voici les correspondances structurelles établies dans les descriptions de {a} et {b} :"),"de"=>format!("Hier sind die strukturellen Entsprechungen in den vorhandenen Beschreibungen von {a} und {b}:"),"ja"=>format!("{a} と {b} の記録から確認できる構造的な対応："),_=>format!("Here are the structural correspondences in the recorded descriptions of {a} and {b}:")};
  let mut reports=vec![];let mut roots=BTreeSet::new();
+ for (_,ar,br) in &results{roots.extend(ar.iter().cloned());roots.extend(br.iter().cloned());}
  for (i,(m,ar,br)) in results.iter().take(3).enumerate(){
   roots.extend(ar.iter().cloned());roots.extend(br.iter().cloned());
-  let map=receipt(&edges,m);let mapped=m.matched.iter().take(8).map(|(x,y)|{let left=&edges[*x];let right=&edges[*y];format!("{} · {} · {} ↔ {} · {} · {}",left.a,left.predicate,left.b,right.a,right.predicate,right.b)}).collect::<Vec<_>>();
+  let map=receipt(&edges,m);let mapped=m.matched.iter().take(8).map(|(x,y)|{let left=&edges[*x];let right=&edges[*y];format!("{}({}) ↔ {}({})",left.predicate,left.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "),right.predicate,right.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "))}).collect::<Vec<_>>();
   if i>0{text.push_str("\nAlternative correspondence:");}text.push_str("\n");text.push_str(&mapped.join("\n"));
   let matched_source=m.matched.iter().map(|(i,_)|*i).collect::<BTreeSet<_>>();let matched_target=m.matched.iter().map(|(_,i)|*i).collect::<BTreeSet<_>>();
-  let source_unmatched=component(&edges,a,None).into_iter().filter(|i|!matched_source.contains(i)).map(|i|edge_receipt(&edges[i])).collect::<Vec<_>>();
-  let target_unmatched=component(&edges,b,None).into_iter().filter(|i|!matched_target.contains(i)).map(|i|edge_receipt(&edges[i])).collect::<Vec<_>>();
+  let source_unmatched=component(&edges,a,None).into_iter().filter(|i|!matched_source.contains(i)).map(|i|{roots.extend(edges[i].sources.iter().cloned());edge_receipt(&edges[i])}).collect::<Vec<_>>();
+  let target_unmatched=component(&edges,b,None).into_iter().filter(|i|!matched_target.contains(i)).map(|i|{roots.extend(edges[i].sources.iter().cloned());edge_receipt(&edges[i])}).collect::<Vec<_>>();
   reports.push(json!({"structuralAnalogy":map,"actualSourceRoots":ar,"actualComparisonRoots":br,"unmatchedObservedSourceRelations":source_unmatched,"unmatchedObservedTargetRelations":target_unmatched,"unmatchedDoesNotMeanFalse":true}));
  }
  text.push_str(match language.as_str(){"fr"=>"\nCes correspondances sont structurelles ; elles ne prouvent pas que les relations ont le même sens ni qu'un résultat se transférera.","de"=>"\nDie Entsprechungen sind strukturell. Sie beweisen weder gleiche Bedeutung noch eine Übertragbarkeit der Ergebnisse.","ja"=>"\n構造上の対応であり、同一の意味や結果の転移を証明するものではありません。",_=>"\nThese are structural correspondences, not proof that the relations have the same meaning or that outcomes will transfer."});
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FOCUS]=json!({"source":s.source,"entityPair":names,"sourceRoots":roots,"actualStructureRevalidated":true});
  s.meaning=json!({"act":"source-structural-analogy","originalSource":s.source,"sourceObligationContract":w["sourceObligationContract"],"selectedAnalogyEntities":names,"sourceRoots":roots});
- s.answers=json!({"status":"source-structural-analogies-found","originalAnalogyWitness":w,"candidateMappings":reports,"competingInterpretationsRetained":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
- s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;experience(s,"language.native-structural-analogy",initial.saturating_sub(budget).max(1),Some(true),Value::Null);Ok(true)
+ s.answers=json!({"status":"source-structural-analogies-found","originalAnalogyWitness":w,"candidateMappings":reports,"allOptimalMappings":results.iter().map(|(m,_,_)|m).collect::<Vec<_>>(),"sharedSourceRelationEvidence":results.iter().flat_map(|(m,_,_)|m.matched.iter().flat_map(|(a,b)|[*a,*b])).collect::<BTreeSet<_>>().into_iter().map(|i|json!({"index":i,"edge":edge_receipt(&edges[i])})).collect::<Vec<_>>(),"exactConnectedSearchComplete":true,"competingInterpretationsRetained":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;experience(s,"language.native-structural-analogy",used.max(1),Some(true),Value::Null);Ok(())
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut r=s.discourse[FOCUS]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if let Some(id)=s.discourse[FOCUS]["source"].as_str().filter(|v|registered_utterance(v)){r.insert(id.into());}r}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{if roots(s).is_disjoint(removed){s.discourse[FOCUS].clone()}else{Value::Null}}

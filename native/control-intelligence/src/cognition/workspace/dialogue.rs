@@ -14,6 +14,7 @@ pub(super) fn source_revision_first(s:&mut Interaction,grant:&Value,cancel:&Atom
 pub(super) fn replay_reviewed_historical_corrections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{let records=cross_context_correction::reviewed_historical_corrections(s,grant,cancel)?;source_revision_discourse::observe_reviewed(s,&records)?;Ok(records)}
 pub(super) fn source_revision_observe(s:&mut Interaction){if let Err(e)=source_revision_discourse::observe(s){if s.answers.is_object(){s.answers["sourceRevisionDiscourseError"]=json!(e);}}}
 mod structural_analogy;
+pub(super) fn structural_analogy_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::advance(s,grant,cancel)}
 pub(super) fn structural_analogy_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{structural_analogy::begin(s,grant,cancel)}
 pub(super) fn source_structural_analogy(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::explain(s,grant,cancel)}
 mod source_lexeme_context;

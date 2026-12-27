@@ -580,7 +580,7 @@ final class ControlGoalWorkflowSynthesis {
         Selected actual=select(app,ts,store,scope.getString("project"),scope.getString("conversation"),scope.getJSONArray("reviewedSourceRefs"),call,false);
         JSONArray live=relationalStudies(actual,scope.getJSONObject("studyPartitions"));
         for(int i=0;i<selected.length();i++){JSONObject x=selected.getJSONObject(i),report=x.optJSONObject("nativeIndependentRelationalAssessment");
-            if(report==null||!Boolean.TRUE.equals(report.opt("generalizedRuleQualified"))||!"asterion.control.independently-qualified-relational-mechanism/1".equals(report.opt("schema"))||
+            if(report==null||!(report.opt("generalizedRuleQualified") instanceof Boolean)||!"asterion.control.independently-qualified-relational-mechanism/1".equals(report.opt("schema"))||
                 !Boolean.TRUE.equals(report.opt("exactFitHeldSourceAndInputDisjoint"))||!Boolean.FALSE.equals(report.opt("semanticTruthEstablished"))||!Boolean.FALSE.equals(report.opt("worldStateModified"))||!Boolean.FALSE.equals(report.opt("activationAuthorized"))||!Boolean.FALSE.equals(report.opt("externalEffectsAuthorized")))continue;
             boolean found=false;for(int j=0;j<live.length();j++){JSONObject y=live.getJSONObject(j);if(!x.getString("logicalRole").equals(y.getString("logicalRole")))continue;JSONArray ids=relationalSourceIdentity(y.getJSONArray("relationalSources"));found=pin(new JSONObject().put("sources",ids)).equals(x.getString("originalRelationalSourceBasisDigest"))&&ids.toString().equals(x.getJSONArray("originalSourceIdentities").toString());}
             if(!found)throw new SecurityException("Independent relational study exact original source pins changed.");out.put(x);
@@ -800,11 +800,11 @@ final class ControlGoalWorkflowSynthesis {
     static JSONObject reviewedContinualExperienceAttachment(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             ControlWorkEvidence.Lease lease,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject req=lease.request();String op=req.optString("operation");
-        boolean unified=ControlGoalLearningCycleWork.OP.equals(op),component=ControlCompetenceAcquisitionWork.OP.equals(op);
-        if(!unified&&!component)return null;
-        if(unified)ControlGoalLearningCycleWork.requireAdmitted(req);else ControlCompetenceAcquisitionWork.requireAdmitted(req);
+        boolean unified=ControlGoalLearningCycleWork.OP.equals(op),component=ControlCompetenceAcquisitionWork.OP.equals(op),lab=ControlMeasurementLabWork.OPERATION.equals(op);
+        if(!unified&&!component&&!lab)return null;
+        if(unified)ControlGoalLearningCycleWork.requireAdmitted(req);else if(component)ControlCompetenceAcquisitionWork.requireAdmitted(req);
         JSONObject task=ts.task(lease.id()),full=task==null?null:task.optJSONObject("result");
-        if(full==null||!lease.current()||!lease.digest().equals(pin(full))||!Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))||
+        if(full==null||!lease.current()||!lease.digest().equals(pin(full))||!(lab?Boolean.TRUE.equals(full.opt("hostOriginalLaboratorySourcesRevalidated")):Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated")))||
             !Boolean.TRUE.equals(full.opt("complete"))||!Boolean.FALSE.equals(full.opt("externalEffectsAuthorized")))return null;
         JSONObject r=full.optJSONObject("nativeContinuationResult");if(r==null)r=full;
         JSONArray candidates=new JSONArray().put(r),relational=new JSONArray();
@@ -815,7 +815,8 @@ final class ControlGoalWorkflowSynthesis {
             if(r.optJSONObject("nextOriginalStudyRequirement")!=null)candidates.put(r.getJSONObject("nextOriginalStudyRequirement"));
             for(String key:new String[]{"actualSourceDerivedCompetenceAcquisitions","actualSourceDerivedTransitionCompetenceAcquisitions"}){JSONArray rows=r.optJSONArray(key);if(rows!=null)for(int j=0;j<rows.length();j++)if(rows.optJSONObject(j)!=null)candidates.put(rows.getJSONObject(j));}
             relational=reviewedRelationalStudies(app,ts,store,cognition,scope,full,call);
-        }else if(!req.getJSONObject("reviewedCompetenceAcquisition").getString("reviewDigest").equals(full.opt("reviewedCompetenceAcquisitionScopeDigest")))throw new SecurityException("Selected competence acquisition scope changed.");
+        }else if(lab){relational=ControlMeasurementLabWork.reviewedRelationalStudies(store,req,full);}
+        else if(!req.getJSONObject("reviewedCompetenceAcquisition").getString("reviewDigest").equals(full.opt("reviewedCompetenceAcquisitionScopeDigest")))throw new SecurityException("Selected competence acquisition scope changed.");
         java.util.HashSet<String> seen=new java.util.HashSet<>();JSONArray outcomes=new JSONArray();
         for(int i=0;i<candidates.length();i++){JSONObject c=candidates.getJSONObject(i),outcome=c.optJSONObject("actualUnifiedExperienceOutcome");
             if(outcome==null){JSONObject wrapped=c.optJSONObject("actualAcquisition");if(wrapped!=null)outcome=wrapped.optJSONObject("actualUnifiedExperienceOutcome");}
@@ -959,6 +960,15 @@ final class ControlGoalWorkflowSynthesis {
                 JSONObject stable=failedBasis.optJSONObject("originalStableRoleObligation");
                 if(stable!=null)row.put("actualOriginalWorkObjectiveDigest",stable.optString("originalObjectiveSha256"))
                     .put("actualOriginalWorkRoleObligation",new JSONObject().put("logicalRole",stable.optString("goalLogicalRole",failedBasis.optString("originalFieldRole"))).put("goalDigest",failedBasis.optString("originalGoalDigest")));
+            }
+            if("completed-typed-relational-experiment".equals(r.optString("state"))&&Boolean.TRUE.equals(r.opt("hostOriginalLaboratorySourcesRevalidated"))){
+                JSONArray exact=r.optJSONArray("actualIndependentRelationalMechanismStudies"),comparisons=new JSONArray();
+                for(int j=0;exact!=null&&j<exact.length();j++){JSONObject study=exact.getJSONObject(j),report=study.optJSONObject("nativeIndependentRelationalAssessment");if(report==null||!Boolean.TRUE.equals(report.opt("exactFitHeldSourceAndInputDisjoint"))||!Boolean.FALSE.equals(report.opt("heldOutcomesUsedToSelectOrFitMechanism")))continue;
+                    JSONArray assessments=report.optJSONArray("independentAssessment");int yes=0,no=0;
+                    for(int k=0;assessments!=null&&k<assessments.length();k++)if(assessments.getJSONObject(k).optBoolean("allIndependentlyObservedHeldOutcomesMatched"))yes++;else no++;
+                    comparisons.put(new JSONObject().put("logicalRole",study.getString("logicalRole")).put("actualNativeIndependentReportDigest",pin(report)).put("originalFitSourcePins",report.getJSONArray("originalFitSourcePins")).put("originalHeldSourcePins",report.getJSONArray("originalIndependentHeldSourcePins")).put("actualSupportedConditionalMechanismCount",yes).put("actualCounterexampleMechanismCount",no)
+                        .put("actualRemainingConditionalExplanationAlternatives",report.optJSONArray("actualRemainingConditionalExplanationAlternatives")).put("sourceTruthEstablished",false).put("causalDirectionEstablished",false));}
+                row.put("actualTypedScientificAssessment",comparisons).put("actualOriginalWorkObjectiveDigest",sha(r.getString("originalObjective")));
             }
             if(row.optBoolean("blindMeasuredExperimentReported")){
                 JSONObject skill=r.optJSONObject("frozenSkill");if(skill==null)skill=r.optJSONObject("skill");if(skill!=null)row.put("actualLaboratorySkillDigest",skill.optString("digest"));

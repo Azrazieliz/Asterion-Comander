@@ -1,0 +1,115 @@
+//! Shared native presence appraisal and initiative. This is the ordinary
+//! intelligence's current evidence/goal/communication continuity, not an
+//! independent persona or affect-driven authorization policy. Sensor-derived
+//! references survive only while their original reviewed sources do.
+use super::*;
+const FIELD:&str="nativeUnifiedPresenceContinuity";
+const SCHEMA:&str="asterion.control.native-unified-presence-continuity/1";
+fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native presence continuity".into())}else{Ok(())}}
+fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
+fn exact_hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
+fn source_terms(v:&str)->BTreeSet<String>{v.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|x|x.len()>2&&!matches!(*x,"the"|"and"|"what"|"which"|"source"|"actual"|"current"|"region"|"meaning"|"evidence")).map(str::to_owned).collect()}
+struct Live<'a>{roots:BTreeSet<String>,reviewed_roots:BTreeSet<String>,reviewed:BTreeMap<(String,String),&'a Fact>}
+impl<'a> Live<'a>{
+ fn new(s:&'a Interaction)->Self{let mut roots=meaning_context::roots(s);roots.insert(s.source.clone());let mut reviewed=BTreeMap::new();for(root,fs)in s.evidence.original_visual_facts(){roots.insert(root.into());for f in fs{if !f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root{reviewed.insert((root.into(),f.id.clone()),f);}}}let reviewed_roots=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(reviewed_roots.iter().cloned());Self{roots,reviewed_roots,reviewed}}
+ fn valid_ref(&self,r:&Value)->bool{let(Some(root),Some(f),Some(d))=(r["sourceRoot"].as_str(),r["sourceFactId"].as_str(),r["sourceFactDigest"].as_str())else{return false;};self.reviewed.get(&(root.into(),f.into())).and_then(|v|serde_json::to_vec(v).ok()).is_some_and(|v|asterion_store::persistence::hash(&v)==d)}
+ fn valid(&self,v:&Value)->bool{let roots=strings(&v["actualSourceRoots"]);!roots.is_empty()&&roots.is_subset(&self.roots)&&strings(&v["actualReviewedPerceptualRoots"]).is_subset(&self.reviewed_roots)&&v["actualReviewedSourceFactReferences"].as_array().is_some_and(|r|r.iter().all(|x|self.valid_ref(x)))&&v["originalUtteranceSource"].as_str().is_some_and(|r|self.roots.contains(r))}
+}
+fn sealed(v:&Value)->bool{if v["schema"]!=SCHEMA{return false;}let mut body=v.clone();let Some(row)=body.as_object_mut()else{return false;};row.remove("digest");v["digest"].as_str()==Some(hash(&body).as_str())}
+fn prior_rows(s:&Interaction,live:&Live)->Vec<Value>{let p=&s.discourse[FIELD];if !sealed(p){return vec![];}p["actualRetainedPresenceObservations"].as_array().into_iter().flatten().filter(|r|live.valid(r)).cloned().collect()}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{if s.discourse[FIELD]["schema"]!=SCHEMA{return BTreeSet::new();}let live=Live::new(s);prior_rows(s,&live).iter().flat_map(|r|strings(&r["actualSourceRoots"])).collect()}
+fn scene(s:&Interaction)->&Value{if s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){&s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"]}else{&s.answers["actualNativeUnifiedVisualScene"]}}
+#[derive(Clone)]struct Need{key:String,source:String,text:String,kind:String,roots:BTreeSet<String>,refs:Vec<Value>,score:i32}
+fn need_key(kind:&str,source:&str,subject:&Value)->String{hash(&json!([kind,source,subject]))}
+fn scene_needs(s:&Interaction,live:&Live,scene:&Value,answer:&str)->Vec<Need>{
+ let mut out=Vec::new();let query=source_terms(&s.text);
+ for r in scene["actualAttentionAgenda"]["actualPrioritizedSourceEvidenceNeeds"].as_array().into_iter().flatten(){
+  let(Some(id),Some(root),Some(text))=(r["actualSourceOccurrence"].as_str(),r["actualSourceRoot"].as_str(),r["conditionalNextEvidenceNeed"].as_str())else{continue;};
+  let refs=r["actualSourceFactReferences"].as_array().into_iter().flatten().filter(|v|live.valid_ref(v)).cloned().collect::<Vec<_>>();if refs.is_empty()||!live.roots.contains(root){continue;}
+  let mut roots=BTreeSet::from([root.into()]);roots.extend(refs.iter().filter_map(|v|v["sourceRoot"].as_str().map(str::to_owned)));
+  let role=scene["conceptCandidates"].as_array().into_iter().flatten().filter(|p|p["occurrence"]==id).filter_map(|p|p["phrase"].as_str()).take(3).collect::<BTreeSet<_>>();
+  let relevant=role.iter().flat_map(|x|source_terms(x)).filter(|x|query.contains(x)).count()as i32;let explicit=r["actualRelevantObjectiveTerms"].as_array().map_or(0,Vec::len)as i32;
+  let joint=r["actualJointInterpretationEvidenceNeeds"].as_array().map_or(0,Vec::len)as i32;let conflict=r["actualCounterevidenceHypothesisIds"].as_array().map_or(0,Vec::len)as i32;
+  if relevant+explicit+joint+conflict==0&&r["actualSurvivingIncrementalVoiceSourceCue"]!=true{continue;}
+  let role_signature=role.iter().map(|x|x.to_lowercase()).collect::<Vec<_>>();let point=if role.is_empty(){"that source region".into()}else{format!("the region with candidate meanings {}",role.into_iter().map(|x|format!("‘{x}’")).collect::<Vec<_>>().join(" / "))};
+  let proposed=format!("For {point}, the useful next step is to {text}. This is a review proposal, not a new observation.");
+  if answer.contains(text){continue;}
+  let mut anchor=id.to_owned();let mut seen=BTreeSet::new();
+  while seen.insert(anchor.clone()){
+   let next=scene["relations"].as_object().into_iter().flatten().map(|(_,r)|r).find(|r|r["to"]==anchor&&r["sourceRelation"].as_str().is_some_and(|x|x.contains("exact unchanged source region pixels"))).and_then(|r|r["from"].as_str());
+   let Some(next)=next else{break;};anchor=next.into();
+  }
+  let anchor_root=scene["occurrences"][&anchor]["sourceRoot"].as_str().unwrap_or(root);
+  let key=need_key("source-attention",anchor_root,&json!([anchor,role_signature,r["actualCompetingRoleMeaningCount"],r["actualCounterevidenceHypothesisIds"].as_array().map_or(0,Vec::len),text]));
+  out.push(Need{key,source:id.into(),kind:"source-attention".into(),text:proposed,roots,refs,score:explicit*3+relevant*4+joint*4+conflict*5+if r["actualSurvivingIncrementalVoiceSourceCue"]==true{3}else{0}});
+ }out
+}
+fn native_conversation_needs(s:&Interaction,answer:&str)->Vec<Need>{
+ let mut out=Vec::new();let plan=&s.answers["sourceConversationalTurnPlan"];
+ // The existing native interpretation has independently formulated these
+ // actual communication moves. Never generate an unrelated task or repeat
+ // a question already delivered by the ordinary assistant.
+ for r in plan["communicationMoves"].as_array().into_iter().flatten(){let Some(text)=r["text"].as_str().filter(|x|!x.trim().is_empty()&&x.len()<=800)else{continue;};
+  if answer.contains(text)||!r["operator"].as_str().is_some_and(|x|x.contains("clarif")||x.contains("inquiry")||x.contains("partial")){continue;}
+  let key=need_key("native-open-meaning",&s.source,&json!([r["operator"],r["actualResponseReceiptDigest"],text]));
+  out.push(Need{key,source:s.source.clone(),kind:"native-open-meaning".into(),text:text.into(),roots:BTreeSet::from([s.source.clone()]),refs:vec![],score:8});
+ }
+ // Evidence inquiry is grounded in the actual native missing-observation
+ // contract, not a made-up future task.
+ let gap=&s.answers["evidenceGap"];if gap["observationEstablished"]==false{if let Some(t)=gap["candidateObservation"].as_object(){let p=t.get("predicate").and_then(Value::as_str).unwrap_or("").replace('_'," ");if !p.is_empty()&&p.len()<=100&&!answer.contains(&p){
+  let key=need_key("native-evidence-obligation",&s.source,&gap["candidateObservation"]);out.push(Need{key,source:s.source.clone(),kind:"native-evidence-obligation".into(),text:format!("The unresolved relationship about ‘{p}’ needs a separately supported observation before I can settle the answer."),roots:BTreeSet::from([s.source.clone()]),refs:vec![],score:6});
+ }}}
+ out
+}
+fn appraisal(s:&Interaction,scene:&Value,prior:&[Value])->Value{
+ let status=s.answers["status"].as_str().unwrap_or("");let proved=s.answers["closureComplete"]==true&&matches!(status,"supported"|"refuted")||s.answers["actualMeaningCommunicativeProgram"]["allCurrentAnswerBindingsRealized"]==true;
+ let complete=s.phase=="done";let joint=&scene["actualJointSceneInference"];let unresolved=joint["actualCompetingInterpretationEvidenceNeeds"].as_array().map_or(0,Vec::len);let counter=scene["semanticHypotheses"].as_array().into_iter().flatten().filter(|r|r["counterRelations"].as_array().is_some_and(|v|!v.is_empty())).count();
+ let open=scene["objectiveInterpretation"]["actualCompetingRoleMeaningGroups"].as_array().map_or(0,Vec::len);
+ let alternatives=s.interpretations.as_array().map_or(0,Vec::len);
+ let scope_proof=scene["actualCanonicalMeaningGraphProof"]["actualSelectedSourceRelationProofs"].as_array().map_or(0,Vec::len);
+ let uncertainty=if proved{0.14}else if !complete{0.92}else if scope_proof>0{(0.35+0.07*(unresolved+counter+open)as f64).min(0.90)}else if alternatives>1{0.82}else{0.55};
+ let progress=if proved{0.85}else if !complete{0.10}else if scope_proof>0{0.62}else{0.42};
+ let revision=scene["actualPerceptualWorkingMemoryRevision"]["actualNewlyAdmittedOccurrenceCount"].as_u64().unwrap_or(0);
+ let count=scene["actualPerceptualWorkingMemoryRevision"]["actualCurrentOccurrenceCount"].as_u64().unwrap_or(0);
+ let novelty=if count>0{(revision as f64/count as f64).clamp(0.,1.)}else{1./(1.+prior.len()as f64).sqrt()};
+ let interest=(0.20+0.45*novelty+0.35*uncertainty).clamp(0.,1.);
+ let concentration=(0.30+0.04*(unresolved+counter+open).min(10)as f64+0.22*uncertainty).clamp(0.,1.);
+ let prior_mean=|key:&str,current:f64|{let v=prior.iter().filter_map(|r|r["actualCognitiveAppraisal"][key].as_f64().filter(|v|v.is_finite())).collect::<Vec<_>>();if v.is_empty(){current}else{(v.iter().sum::<f64>()+current)/(v.len()+1)as f64}};
+ json!({"evidenceBackedProgress":progress,"sourceUncertainty":uncertainty,"sourceNovelty":novelty,"evidenceSeekingEngagement":interest,"cognitiveAttention":concentration,"continuityEngagement":prior_mean("evidenceSeekingEngagement",interest),"continuityPrecision":prior_mean("sourceUncertainty",uncertainty),"actualSourceCompetingDecisionCount":unresolved+open,"actualSourceCounterevidenceCount":counter,"actualMeaningProofGroupEstablished":proved,"actualSourceRelationProofCount":scope_proof,"ownerEmotionOrSubjectiveFeelingInferred":false})
+}
+pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ if !matches!(s.phase.as_str(),"done"|"blocked")||answer.is_empty(){return Ok(Value::Null);}stop(c)?;
+ let live=Live::new(s);let mut prior=prior_rows(s,&live);let sc=scene(s);let metrics=appraisal(s,sc,&prior);
+ let mut needs=scene_needs(s,&live,sc,answer);needs.extend(native_conversation_needs(s,answer));
+ let prior_proposals=prior.iter().filter_map(|r|r["actualProposedInitiativeIdentity"].as_str()).collect::<BTreeSet<_>>();
+ let earlier_pending=prior.iter().flat_map(|r|r["actualPendingSourceEvidenceNeedKeys"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
+ for n in &mut needs{if earlier_pending.contains(&n.key){n.score+=1;}}
+
+ // Revisit only when actual source occurrence or evidence state changes;
+ // repeated unanswered suggestion alone does not increase importance.
+ needs.retain(|n|!prior_proposals.contains(n.key.as_str()));needs.sort_by_key(|r|std::cmp::Reverse(r.score));let selected=needs.first().filter(|n|n.score>=6);
+ let initiative=selected.map(|n|json!({"actualPresenceInitiativeIdentity":n.key,"actualOriginalNeedSource":n.source,"nativeInitiativeKind":n.kind,"actualGroundedPresentationText":n.text,"actualSourceRoots":n.roots,"actualReviewedSourceFactReferences":n.refs,"actualObjectiveRelevanceOrdering":n.score,"reviewOnly":true,"newCaptureOrExternalExecutionAuthorized":false})).unwrap_or(Value::Null);
+ let roots=selected.map(|n|n.roots.clone()).unwrap_or_default();let mut refs=selected.map(|n|n.refs.clone()).unwrap_or_default();let mut dependencies=roots;dependencies.insert(s.source.clone());
+ // The appraisal itself depends on the reviewed scene, not only the
+ // selected initiative. Bind the real source roots and original fact
+ // digests so retirement removes perceptual contribution and attention.
+ let reviewed_roots=strings(&sc["actualSourceRoots"]).into_iter().filter(|r|live.reviewed_roots.contains(r)).collect::<BTreeSet<_>>();dependencies.extend(reviewed_roots.iter().cloned());
+ let mut seen=BTreeSet::new();for (_,o)in sc["occurrences"].as_object().into_iter().flatten(){for r in o["sourceFacts"].as_array().into_iter().flatten().filter(|r|live.valid_ref(r)){let key=hash(r);if seen.insert(key){refs.push(r.clone());}}}
+ refs.sort_by_key(hash);refs.dedup();
+ // The native author decision graph is a different evidence surface from
+ // Elysium's expressive stance. Preserve identifiers only; never equate
+ // owner choice with the intelligence's independent judgment.
+ let author=&s.discourse["sourceAuthorDecisionGraph"];let retained_choices=author["relations"].as_array().into_iter().flatten().filter(|r|r["conflictingObservationsRetained"]==false&&r["ownerSources"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|v.as_str().is_some_and(|r|live.roots.contains(r))))).map(hash).take(16).collect::<Vec<_>>();
+ let pending_keys=needs.iter().map(|n|n.key.clone()).collect::<Vec<_>>();let event=hash(&json!([s.source,exact_hash(answer),metrics,initiative["actualPresenceInitiativeIdentity"]]));
+ if !prior.iter().any(|r|r["actualPresenceObservationIdentity"]==event){prior.push(json!({"actualPresenceObservationIdentity":event,"originalUtteranceSource":s.source,"actualSourceRoots":dependencies,"actualReviewedPerceptualRoots":reviewed_roots,"actualReviewedSourceFactReferences":refs,"actualCognitiveAppraisal":metrics,"actualProposedInitiativeIdentity":initiative["actualPresenceInitiativeIdentity"],"actualPendingSourceEvidenceNeedKeys":pending_keys,"actualRetainedOwnerDecisionGraphRelationPins":retained_choices}));}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let reserve=(memory/96).max(8192).min(memory/4);let mut removed=0usize;
+ while !prior.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(prior))?.saturating_mul(2)>reserve{prior.remove(0);removed+=1;}
+ let pending=needs.iter().map(|n|json!({"actualPresenceInitiativeIdentity":n.key,"nativeInitiativeKind":n.kind,"actualObjectiveRelevanceOrdering":n.score,"actualOriginalNeedSource":n.source})).collect::<Vec<_>>();
+ let mut state=json!({"schema":SCHEMA,"actualRetainedPresenceObservations":prior,"actualSourcePresenceObservationsNotRetainedUnderCurrentMemory":removed,"sourceReferenceStateOnly":true,"rawMediaOrSourceTextRetained":false,"externalEffectsAuthorized":false});state["digest"]=json!(hash(&state));
+ drop(live);
+ if s.discourse.is_null(){s.discourse=json!({});}s.discourse[FIELD]=state;
+ Ok(json!({"schema":"asterion.control.native-unified-presence-plan/1","originalUtteranceSource":s.source,"actualOriginalAnswerSha256":exact_hash(answer),"actualPresenceObservationIdentity":event,"actualCognitiveAppraisal":metrics,"actualCurrentInitiative":initiative,"actualPendingSourceInitiativeAlternatives":pending,"actualEarlierPendingEvidenceNeedIdentitiesForFutureRevalidation":earlier_pending.into_iter().collect::<Vec<_>>(),"actualContextSourceObservationsLimitedByActiveResourceGrant":removed,"actualRetainedOwnerDecisionGraphRelationPins":retained_choices,"actualContextContinuityObservationCount":prior.len(),"sameNativeMeaningAndPerceptionState":true,"personalityOrOwnerIdentityFabricated":false,"subjectiveConsciousnessClaimed":false,"newCaptureOrExternalExecutionAuthorized":false}))
+}
+
+pub(super) fn speech_appraisal(s:&Interaction)->Value{let live=Live::new(s);prior_rows(s,&live).into_iter().rev().find(|r|r["originalUtteranceSource"]==s.source).map(|r|r["actualCognitiveAppraisal"].clone()).unwrap_or(Value::Null)}

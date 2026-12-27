@@ -17,6 +17,35 @@ import java.util.Map;
 public final class ControlAffect {
     private ControlAffect() {}
 
+    /** Exact native response-bound shared presence plan. It conveys
+     * expressive/attention appraisal only, never permission or facts. */
+    static JSONObject nativePresencePlan(JSONObject result){
+        if(result==null||!"asterion.control.interaction-result/1".equals(result.optString("schema")))return null;
+        JSONObject plan=result.optJSONObject("nativePresencePlan"),ground=result.optJSONObject("grounding");
+        if(plan==null||ground==null||!"asterion.control.native-unified-presence-plan/1".equals(plan.optString("schema"))||
+            !ground.optString("utteranceSource").equals(plan.optString("originalUtteranceSource"))||
+            !Boolean.TRUE.equals(plan.opt("sameNativeMeaningAndPerceptionState"))||!Boolean.FALSE.equals(plan.opt("subjectiveConsciousnessClaimed"))||
+            !Boolean.FALSE.equals(plan.opt("newCaptureOrExternalExecutionAuthorized")))return null;
+        try{
+            String answer=result.optString("answer","");if(answer.isBlank()||!NexusLibraryProtocol.hash(answer.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(plan.optString("actualOriginalAnswerSha256")))return null;
+            JSONObject a=plan.optJSONObject("actualCognitiveAppraisal");if(a==null)return null;
+            for(String key:new String[]{"evidenceBackedProgress","sourceUncertainty","sourceNovelty","evidenceSeekingEngagement","cognitiveAttention","continuityEngagement","continuityPrecision"}){double x=a.optDouble(key,Double.NaN);if(!Double.isFinite(x)||x<0||x>1)return null;}
+            if(!Boolean.FALSE.equals(a.opt("ownerEmotionOrSubjectiveFeelingInferred")))return null;
+            JSONObject initiative=plan.optJSONObject("actualCurrentInitiative");if(initiative!=null&&(!Boolean.TRUE.equals(initiative.opt("reviewOnly"))||!Boolean.FALSE.equals(initiative.opt("newCaptureOrExternalExecutionAuthorized"))||initiative.optString("actualGroundedPresentationText").length()>1600))return null;
+            return new JSONObject(plan.toString());
+        }catch(Exception invalid){return null;}
+    }
+    /** The ephemeral foreground pose modulates the same durable baseline.
+     * Uncertainty increases attentive reserve rather than asserting emotion. */
+    static Presence contextualPresence(Presence base,JSONObject plan){
+        if(plan==null)return base;JSONObject a=plan.optJSONObject("actualCognitiveAppraisal");if(a==null)return base;
+        float uncertainty=(float)read(a,"sourceUncertainty",.5,0,1),interest=(float)read(a,"evidenceSeekingEngagement",.4,0,1),attention=(float)read(a,"cognitiveAttention",.4,0,1),progress=(float)read(a,"evidenceBackedProgress",.4,0,1);
+        return new Presence((float)clamp(.65*base.valence()+.35*(2*progress-1)*(1-uncertainty),-1,1),
+            (float)clamp(.65*base.arousal()+.35*interest,0,1),(float)clamp(.55*base.curiosity()+.45*interest,0,1),
+            (float)clamp(.65*base.confidence()+.35*(1-uncertainty),0,1),(float)clamp(.8*base.openness()+.2*(1-uncertainty),0,1),
+            (float)clamp(.45*base.attention()+.55*attention,0,1));
+    }
+
     /** Grounded event appraisal shared by native Work, Chat and Elysium.
      * Success of a finite computation, a conditional plan and a failed goal
      * remain different experiences. This is expressive state, never authority
@@ -70,6 +99,17 @@ public final class ControlAffect {
             .put("reviewed_goal_candidate_established",completed&&reviewedSolved?1:0)
             .put("reviewed_goal_replayed_unestablished",completed&&reviewedUnresolved?1:0);
         ElysiumDiscourseScore.appraise(extra,operation,result,completed);
+        JSONObject sharedPresence=nativePresencePlan(result);
+        if(sharedPresence!=null){
+            JSONObject a=sharedPresence.getJSONObject("actualCognitiveAppraisal");
+            extra.put("native_presence_attention",a.getDouble("cognitiveAttention")).put("native_presence_engagement",a.getDouble("evidenceSeekingEngagement"))
+                .put("native_presence_uncertainty",a.getDouble("sourceUncertainty")).put("native_presence_continuity_engagement",a.getDouble("continuityEngagement"));
+            // Do not turn native expressive metrics into proof, owner
+            // feedback or completion. Actual task appraisal remains authority.
+            novelty=.65*novelty+.35*a.getDouble("sourceNovelty");
+            if(!objective&&a.optInt("actualSourceCompetingDecisionCount")>0)uncertainty=Math.max(uncertainty,a.getDouble("sourceUncertainty"));
+        }
+
         // Keep visual work's affective appraisal consistent with its
         // source-grounded discourse pose. A partial artifact or a qualified
         // contextual reading must not become a completed-world assertion.
@@ -129,6 +169,10 @@ public final class ControlAffect {
             accumulate(state,"confidence",strength*quick*(0.5*progress+0.3*agency-0.4*uncertainty));
             accumulate(state,"focus",strength*quick*effort*(1-0.5*novelty));
             JSONObject extra=a.optJSONObject("dimensions");
+            if(extra!=null&&extra.has("native_presence_attention")){
+                accumulate(state,"focus",.35*strength*quick*value(extra,"native_presence_attention",0,1));
+                accumulate(state,"curiosity",.25*strength*quick*value(extra,"native_presence_engagement",0,1));
+            }
             if(extra!=null)for(Iterator<String> it=extra.keys();it.hasNext();) {
                 String key=it.next();
                 if(!key.startsWith("discourse.")&&key.matches("[A-Za-z][A-Za-z0-9_.-]{0,63}"))

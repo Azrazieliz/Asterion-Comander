@@ -11,6 +11,7 @@ pub(crate) mod meaning_graph;
 mod delta_join;
 mod demand;
 mod relational_induction;
+pub(in crate::cognition) use relational_induction::{freeze_original as freeze_relational_hypotheses,assess_original as assess_relational_hypotheses,predict_conditional as predict_conditional_relational_hypothesis,original_relational_input_pin};
 pub(crate) use base_index::BaseFactIndex;
 pub(crate) use learning::project_relation;
 pub use terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};

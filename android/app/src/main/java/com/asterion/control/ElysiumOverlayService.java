@@ -58,7 +58,7 @@ public final class ElysiumOverlayService extends Service {
     private ElysiumVisualVoiceSession screenVisualVoice;
     private ControlScreenTranslation.Dialogue screenDialogue;
     private ControlCognitionRuntime.ScreenLanguageScope screenLanguageScope;
-    private record ScreenTranslationResult(long ticket,String text){}
+    private record ScreenTranslationResult(long ticket,String text,JSONObject nativePresence){ScreenTranslationResult(long ticket,String text){this(ticket,text,null);}}
     private final java.util.concurrent.atomic.AtomicReference<ScreenTranslationResult> screenTranslationReturn=new java.util.concurrent.atomic.AtomicReference<>();
     private final Runnable translationGrantCheck=new Runnable(){public void run(){
         if(screenTranslationDialog==null)return;
@@ -536,6 +536,7 @@ public final class ElysiumOverlayService extends Service {
         catch(RuntimeException unavailable){return false;}
     }
     private void retireScreenTranslation(){
+        if(presence!=null&&screenVisualLease!=null)presence.bindNativePresence(screenVisualLease,null);
         screenTranslationEpoch.incrementAndGet();screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
         ElysiumVisualVoiceSession voice=screenVisualVoice;screenVisualVoice=null;if(voice!=null)voice.close();
         ElysiumScreenUnderstanding.Lease visual=screenVisualLease;screenVisualLease=null;if(visual!=null)visual.close();
@@ -617,6 +618,16 @@ public final class ElysiumOverlayService extends Service {
                 public void state(String value){state.setText(value);}
                 public void heard(String value){heard.setText(value);}
                 public void reply(String value){answer.setText(value);}
+                public void presencePlan(JSONObject plan){
+                    if(plan==null){if(presence!=null)presence.bindNativePresence(lease,null);return;}
+                    if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.current()||!dialog.isShowing()||settings.getBoolean("quiet",false))return;
+                    if(presence!=null)presence.bindNativePresence(lease,plan);
+                    JSONObject proposal=plan.optJSONObject("actualCurrentInitiative");
+                    if(proposal!=null&&Boolean.TRUE.equals(proposal.opt("reviewOnly"))&&Boolean.FALSE.equals(proposal.opt("newCaptureOrExternalExecutionAuthorized"))){
+                        String suggestion=proposal.optString("actualGroundedPresentationText");
+                        if(!suggestion.isBlank()&&!answer.getText().toString().contains(suggestion))answer.append("\n\nSuggested next step: "+suggestion);
+                    }
+                }
             });
         ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=session;if(old!=null)old.close();
         start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText("Stopped. The selected screen remains available for a text or voice follow-up.");});
@@ -636,20 +647,25 @@ public final class ElysiumOverlayService extends Service {
         android.app.AlertDialog progress=translationDialog().setTitle("Elysium").setMessage("Considering the original visual screen locally.").setNegativeButton("Stop",null).create();
         if(!showVisualDialog(progress,ticket,lease)){retireScreenTranslation();return;}
         try{screenTranslationFuture=screenTranslationWork.submit(()->{
-            String answer;
+            String answer;JSONObject nativePresence=null;
             try{
                 JSONObject result=lease.ask(question,()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),visualLanguageEngine());
-                answer=result==null?null:ControlCognitivePresentation.interaction(result).text();
+                answer=result==null?null:ControlCognitivePresentation.interaction(result).text();nativePresence=ControlAffect.nativePresencePlan(result);
             }catch(InterruptedException stopped){return;}
             catch(Exception unavailable){answer=null;}
             if(ticket!=screenTranslationEpoch.get()||!lease.current())return;
-            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer);screenTranslationReturn.set(returned);
+            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer,nativePresence);screenTranslationReturn.set(returned);
             if(ticket!=screenTranslationEpoch.get()||!lease.current()){screenTranslationReturn.compareAndSet(returned,null);return;}
             boolean posted=ui.post(()->{
                 ScreenTranslationResult ready=screenTranslationReturn.get();
                 if(ready==null||ready.ticket()!=ticket||!screenTranslationReturn.compareAndSet(ready,null)||ticket!=screenTranslationEpoch.get()||!lease.current())return;
+                JSONObject nativePlan=ready.nativePresence();String suggestion="";
+                if(nativePlan!=null&&!settings.getBoolean("quiet",false)){
+                    if(presence!=null)presence.bindNativePresence(lease,nativePlan);
+                    JSONObject proposal=nativePlan.optJSONObject("actualCurrentInitiative");if(proposal!=null&&Boolean.TRUE.equals(proposal.opt("reviewOnly"))&&Boolean.FALSE.equals(proposal.opt("newCaptureOrExternalExecutionAuthorized"))){String note=proposal.optString("actualGroundedPresentationText");if(!note.isBlank()&&(ready.text()==null||!ready.text().contains(note)))suggestion="\n\nSuggested next step: "+note;}
+                }
                 android.app.AlertDialog result=translationDialog().setTitle("About the visual screen")
-                    .setMessage((ready.text()==null?"The local native engine could not establish a visual answer.":ready.text())+((ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed."))
+                    .setMessage((ready.text()==null?"The local native engine could not establish a visual answer.":ready.text())+suggestion+((ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed."))
                     .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton("Done",null).create();
                 if(!showVisualDialog(result,ticket,lease))retireScreenTranslation();
             });

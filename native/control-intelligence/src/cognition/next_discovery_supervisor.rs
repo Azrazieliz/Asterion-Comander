@@ -443,7 +443,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         .filter_map(|id|actions.iter().find(|a|a["actionDigest"]==id&&a["priority"]["sameProposalAlreadyPresentedWithUnchangedEvidence"]==false))
         .max_by_key(|a|a["priority"]["score"].as_i64().unwrap_or(0));
     let next=strategic_first.or_else(||actions.iter().find(|a|a["priority"]["sameProposalAlreadyPresentedWithUnchangedEvidence"]==false)).cloned().unwrap_or(Value::Null);
-    let mut graph_input=q.clone();graph_input["goalDraft"]=goal.clone();graph_input["actualUnifiedAcquisitionAgenda"]=acquisition.clone();
+    let mut graph_input=q.clone();graph_input["goalDraft"]=goal.clone();graph_input["actualUnifiedAcquisitionAgenda"]=acquisition.clone();graph_input["actualSharedConceptualInvestigation"]=investigation.clone();
     let mut outcomes=graph_input["actualExperienceOutcomeLedger"].as_array().cloned().unwrap_or_default();
     outcomes.extend(acquisition["body"]["selectedActualWorkLearningTransitions"].as_array().into_iter().flatten().map(|r|r["actualUnifiedExperienceOutcome"].clone()).filter(Value::is_object));graph_input["actualExperienceOutcomeLedger"]=json!(outcomes);
     let graph=super::experience_kernel::build(&graph_input,c)?;let graph=super::experience_kernel::planning_view(&graph);

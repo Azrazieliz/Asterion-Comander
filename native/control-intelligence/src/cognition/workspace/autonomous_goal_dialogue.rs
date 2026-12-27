@@ -255,7 +255,7 @@ pub(super) fn observe_conceptual_investigation(s:&mut Interaction,c:&AtomicBool,
  let accepted=super::meaning_context::accepted_context_projection(s)?;let projection=crate::cognition::experience_acquisition::project_accepted(&accepted,&s.text);
  let studies=s.evidence.reviewed_work_research_studies()?;if projection.is_null()&&studies.is_empty(){return Ok(());}
  let(observations,scopes)=actual_original_observations(s)?;
- let q=json!({"objective":s.text,"acceptedMeaningExperienceProjection":projection,"sourceObservations":observations,"sourceScopes":scopes,"catalog":s.integration_catalog,"sourceResearchStudies":studies,"externalEffectsAuthorized":false});
+ let q=json!({"objective":s.text,"acceptedMeaningExperienceProjection":projection,"sourceObservations":observations,"sourceScopes":scopes,"catalog":s.integration_catalog,"sourceResearchStudies":studies,"actualContinualExperienceMemory":super::continual_memory::snapshot(s),"externalEffectsAuthorized":false});
  let mut goal=s.answers["actualNativeGoalPlan"]["draft"].clone();if goal.is_null(){goal=s.answers["candidateNextDiscovery"]["goalDraft"].clone();}
  if goal.is_null(){let e=&s.answers["evidenceGap"];if e["observationEstablished"]==false&&e["externalEffectsAuthorized"]==false{if let Some(role)=e["candidateObservation"]["predicate"].as_str(){goal=json!({"body":{"missingEvidence":[{"logicalRole":role,"requiredShape":{"kind":"source-qualified-query-answer"},"reason":"actual native unresolved evidence gap","actualOriginalGapDigest":sha(&e.to_string())}]},"digest":sha(&e.to_string())});}}}
  let investigation=crate::cognition::research_investigation::derive(&q,&goal,&Value::Null,c)?;
