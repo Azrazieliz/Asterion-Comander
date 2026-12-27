@@ -80,6 +80,7 @@ pub(super) fn unified_artifact_scene_with_intent(s:&Interaction,objective:&str,p
 }
 pub(super) fn unified_artifact_statements(v:&Value)->Vec<String>{source_unified_scene::statements(v)}
 pub(super) fn unified_auditory_statements(v:&Value)->Vec<String>{source_unified_scene::auditory_statements(v)}
+pub(super) fn learned_source_property_atoms(o:&Value)->Vec<Value>{source_unified_scene::learned_property_atoms(o)}
 pub(super) fn align_direct_pixel_reference(attributes:&[Value],phrase:&str,work:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{source_direct_pixel_projection::align_reference(attributes,phrase,work,c)}
 pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_unified_scene::owner_role_correction(s,grant,c)}
 pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::owner_role_correction_roots(s)}
