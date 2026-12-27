@@ -159,51 +159,101 @@ fn try_joint_source_meaning(s:&mut Interaction,model:&control_language_structure
     let Some(mut hypotheses)=aggregate else{return open_dialogue::recover_with_grant(s,model,&result["structure"],&lattice,memory,Some(grant),cancel);};hypotheses["jointHypotheses"]=json!(accepted);
     let mut local_grant=grant.clone();local_grant["memoryBytes"]=json!(grant["memoryBytes"].as_u64().unwrap_or(memory).min(memory));if joint_meaning::offer_review_with_invariance(s,&hypotheses,&local_grant,cancel)?{s.objective_analysis["jointStructureRecovery"]["ownerReviewOffered"]=json!(s.phase=="blocked");return Ok(true);}open_dialogue::recover_with_grant(s,model,&result["structure"],&lattice,memory,Some(grant),cancel)
 }
+/// A pure original-scope parser for each independent unresolved question.
+/// It is not a miniature action agent: only native interpretation routines
+/// run in a disposable state; no effect, assertion, proof execution,
+/// context revision or learned update is committed to the current world.
+fn independent_original_question(s:&Interaction,original:&str,offset:u64,model:&control_language_structure::StructureModel,graph:Option<&Value>,memory:u64,grant:&Value,c:&AtomicBool)->Result<(Option<Value>,Value),String>{
+ let mut temp=s.clone();temp.text=original.into();temp.source_text_origin_offset=offset;temp.meaning=Value::Null;temp.interpretations=Value::Null;temp.pending=None;temp.responses.clear();temp.answers=Value::Null;temp.blocker=Value::Null;temp.phase="parse-native".into();temp.objective_analysis=Value::Null;temp.objective_analysis_authorized=false;temp.objective_catalog=Value::Null;temp.integration_catalog=Value::Null;temp.operators.clear();temp.compound=Value::Null;temp.meaning_memory_grant=memory;
+ let mut local=grant.clone();local["memoryBytes"]=json!(memory);
+ let mut handled=false;
+ if matches!(temp.language.as_str(),"auto"|"fr"|"de"|"ja"|"en"){
+  handled=dialogue::interlingual_class_first(&mut temp,&local,c)?||dialogue::japanese_case_first(&mut temp,&local,c)?||dialogue::conversation_graph_foreign_first(&mut temp,&local,c)?||dialogue::foreign_first(&mut temp,&local,c)?;
+ }
+ if !handled&&matches!(temp.language.as_str(),"en"|"auto"){handled=dialogue::conversation_graph_first(&mut temp,&local,c)?||open_dialogue::scoped_query_first(&mut temp,&local,c)?;}
+ if !handled&&matches!(temp.language.as_str(),"en"|"auto"){
+  let direct=if let Some(g)=graph{g.clone()}else{control_language_structure::analyze(model,original,memory,c)?};
+  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,original,6,8,memory/4,c)?;
+  handled=open_dialogue::recover_with_grant(&mut temp,model,&direct,&lattice,memory,Some(&local),c)?;
+ }
+ let source_coverage=temp.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]==true&&temp.meaning["openSourceAdmission"]["completeSourceCoverage"]==true||
+  temp.meaning["foreignRoleShape"]["completeSourceCoverage"]==true||
+  temp.meaning["originalForeignClassEvidence"]["completeSourceCoverage"]==true||
+  temp.meaning["conversationIntent"]["originalSourceTokenCoverage"]==true&&temp.meaning["conversationIntent"]["contentIsAssertion"]==false||
+  temp.meaning["actualAllRoleFactorsResolvedWithoutAnswerSelection"]==true||
+  {let joint=&temp.meaning["actualFactorizedJointDiscourse"];joint["originalSource"]==s.source&&joint["originalTextSha256"]==asterion_store::persistence::hash(original.as_bytes())&&joint["actualNoCartesianExpansion"]==true&&joint["actualSelectedSourceClauseFactors"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["completeSourceCoverage"]==true))};
+ let accepted=handled&&temp.phase=="interpret"&&temp.compound.is_null()&&compound::is_read_only(&temp.meaning)&&source_coverage&&temp.meaning["supersedesFact"].is_null()&&temp.meaning["supersedesFacts"].is_null();
+ let evidence=json!({"actualOriginalQuestionSha256":asterion_store::persistence::hash(original.as_bytes()),"actualOriginalQuestionAbsoluteSpan":[offset,offset.saturating_add(original.len()as u64)],"actualNativeIndependentSourceParserHandled":handled,"actualNativeQuestionInterpretationAdmitted":accepted,"actualNativeSourceParserPhase":temp.phase,"actualNativeSourceParserReportedWork":temp.total_work.saturating_sub(s.total_work),"actualCandidateMeaning":temp.meaning,"actualCandidateInterpretations":temp.interpretations,"actualUnknownSourceScopeRetained":!accepted,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ if accepted{return Ok((Some(json!({"meaning":temp.meaning,"actualOriginalScopeAcquisition":evidence,"actualOriginalClauseSha256":asterion_store::persistence::hash(original.as_bytes()),"actualNativeSourceLanguage":temp.language,"actualIndependentSourceStructureComplete":true,"originalReadOnlyScopeIndependentlyAdmitted":true})),evidence));}
+ Ok((None,evidence))
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    if s.objective_analysis.get("reconsideration").is_none()&&social_act::recover(s,available.saturating_div(4),cancel)?{return Ok(());}
-    let required=memory(s)?;
-    if required>available{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"measured resident native structure component and original objective workspace"});return Ok(());}
     use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse};
-    let model_resident=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
-    let reconsideration=s.objective_analysis.get("reconsideration").cloned();let catalog=if reconsideration.is_some(){None}else{catalog(s)?.cloned()};let analyzer_memory=available.saturating_sub(crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2));
+    let reconsideration=s.objective_analysis.get("reconsideration").cloned();
+    let mut compound_receipt=if reconsideration.is_none(){s.objective_analysis.get("compoundReadOnlyRecovery").cloned().or_else(||s.objective_analysis.get("acquiredCompoundReceipt").cloned()).filter(|row|compound::eligible_read_only_recovery(s,row))}else{None};
+    if compound_receipt.is_none()&&reconsideration.is_none()&&social_act::recover(s,available.saturating_div(4),cancel)?{return Ok(());}
+    if compound_receipt.as_ref().is_some_and(|r|r["clauses"].as_array().is_some_and(|rows|rows.iter().all(|row|row["verifiedSingleMeaning"]==true||row["sourceInferredSingleMeaning"]==true||row["actualIndependentMeaningRecoveryAttempted"]==true))){
+        let mut receipt=compound_receipt.take().unwrap();let complete=receipt["clauses"].as_array().is_some_and(|rows|rows.iter().all(|row|(row["verifiedSingleMeaning"]==true||row["sourceInferredSingleMeaning"]==true)&&row["interpretations"].as_array().is_some_and(|r|r.len()==1)&&compound::is_read_only(&row["interpretations"][0]["meaning"])));
+        receipt["allReadOnlyClausesInterpretable"]=json!(complete);receipt["containsSourceInferredReadings"]=json!(receipt["clauses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["sourceInferredSingleMeaning"]==true)));receipt["actualAllIndependentOriginalScopeRecoveryAttemptsComplete"]=json!(true);
+        if !super::visual_render_review::recover_compound_source(s,&receipt,grant,cancel)?{compound::retain_partial(s,receipt)?;}return Ok(());
+    }
+    let source_bank_active=matches!(s.language.as_str(),"auto"|"en")&&s.learning.source_semantic.active_independent_bank(&s.model["revision"]);
+    // A pure independent original read-only scope does not require
+    // loading unrelated objective/learned-semantic/boundary components.
+    let own=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let required=if compound_receipt.is_some()&&!source_bank_active{own.saturating_add(embedded::required_memory()).saturating_add((s.text.len()as u64).saturating_mul(32)).saturating_add(4<<20)}else{memory(s)?};
+    if required>available{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"measured resident native structure component and original objective workspace"});return Ok(());}
+    let model_resident=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};let analyzer_memory=available.saturating_sub(own);
     let model=embedded::model(analyzer_memory)?;
-    let semantic=embedded_semantic::model(model,analyzer_memory.saturating_sub(model_resident))?;let boundary=embedded_boundary::model(analyzer_memory.saturating_sub(model_resident))?;
-    if reconsideration.is_none()&&matches!(s.language.as_str(),"auto"|"en")&&s.learning.source_semantic.active_independent_bank(&s.model["revision"]){
-        let receipt=s.objective_analysis.get("compoundReadOnlyRecovery").cloned().or_else(||s.objective_analysis.get("acquiredCompoundReceipt").cloned());
-        if let Some(mut receipt)=receipt.filter(|row|compound::eligible_read_only_recovery(s,row)){
-            let required=model.semantic.as_ref().map_or(0,control_language_structure::morphology::required_bytes);
-            if required>analyzer_memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":available.saturating_add(required-analyzer_memory).saturating_add(1<<20)});return Ok(());}
-            let next=receipt["clauses"].as_array().unwrap().iter().position(|row|row["verifiedSingleMeaning"]!=true&&row["sourceInferredSingleMeaning"]!=true);
+    if let Some(mut receipt)=compound_receipt{
+            let next=receipt["clauses"].as_array().unwrap().iter().position(|row|row["verifiedSingleMeaning"]!=true&&row["sourceInferredSingleMeaning"]!=true&&row["actualIndependentMeaningRecoveryAttempted"]!=true);
             if let Some(index)=next{
                 let original=receipt["clauses"][index]["text"].as_str().ok_or("E_LANGUAGE_INVARIANT: original read-only clause")?.to_owned();
-                let graph=discourse::analyze_document(model,boundary,&original,analyzer_memory,cancel)?;
-                let annotation=discourse::annotate_document(semantic,model,&original,&graph,analyzer_memory,cancel)?;
-                let aliases=joint_meaning::source_aliases(s,model,&original,&graph,analyzer_memory,cancel)?;
-                let bank=joint_meaning::bank(s,model)?;let admitted=s.learning.source_semantic.admitted();
-                let readings=control_language_structure::meaning::interpret_graph_admitted(model,bank,&s.model,&original,&graph,&annotation,&aliases,&admitted,analyzer_memory,cancel)?;
-                if let Some(interpretation)=joint_meaning::independent_read_only_clause(s,&original,&readings)?{
-                    let row=&mut receipt["clauses"][index];row["state"]=json!("source-inferred-query");row["sourceInferredSingleMeaning"]=json!(true);row["verifiedSingleMeaning"]=json!(false);row["interpretations"]=json!([interpretation]);
-                    // The native transition remains in objective-understand
-                    // while the next exact clause is pending. Account for the
-                    // actual completed token analysis so the durable driver
-                    // sees forward work rather than a zero-progress stall.
-                    let analyzed=graph["tokens"].as_array().map_or(1,|rows|rows.len().max(1))as u64;
-                    s.total_work=s.total_work.checked_add(analyzed).ok_or("E_RESOURCE: compound source analysis work counter")?;
-                    s.objective_analysis["acquiredCompoundReceipt"]=receipt;
-                    if let Some(state)=s.objective_analysis.as_object_mut(){state.remove("compoundReadOnlyRecovery");}
-                    s.blocker=Value::Null;return Ok(());
+                let start=receipt["clauses"][index]["startByte"].as_u64().ok_or("E_LANGUAGE_INVARIANT: original independent question span")?;let end=receipt["clauses"][index]["endByte"].as_u64().ok_or("E_LANGUAGE_INVARIANT: original independent question span")?;
+                if s.text.get(start as usize..end as usize)!=Some(original.as_str()){return Err("E_INTEGRITY: independent original question bytes changed".into());}
+                let offset=s.source_text_origin_offset.checked_add(start).ok_or("E_RESOURCE: independent question source coordinate")?;
+                let mut inferred=None;let mut original_graph=None;let mut analyzed=original.split_whitespace().count().max(1)as u64;let mut learned_evidence=Value::Null;
+                if source_bank_active{
+                    let semantic=embedded_semantic::model(model,analyzer_memory.saturating_sub(model_resident))?;let boundary=embedded_boundary::model(analyzer_memory.saturating_sub(model_resident))?;
+                    let required=model.semantic.as_ref().map_or(0,control_language_structure::morphology::required_bytes);
+                    if required>analyzer_memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":available.saturating_add(required-analyzer_memory).saturating_add(1<<20)});return Ok(());}
+                    let graph=discourse::analyze_document(model,boundary,&original,analyzer_memory,cancel)?;
+                    let annotation=discourse::annotate_document(semantic,model,&original,&graph,analyzer_memory,cancel)?;
+                    let aliases=joint_meaning::source_aliases(s,model,&original,&graph,analyzer_memory,cancel)?;
+                    let bank=joint_meaning::bank(s,model)?;let admitted=s.learning.source_semantic.admitted();
+                    let readings=control_language_structure::meaning::interpret_graph_admitted(model,bank,&s.model,&original,&graph,&annotation,&aliases,&admitted,analyzer_memory,cancel)?;
+                    inferred=joint_meaning::independent_read_only_clause(s,&original,&readings)?;
+                    analyzed=graph["tokens"].as_array().map_or(1,|rows|rows.len().max(1))as u64;
+                    learned_evidence=json!({"actualOriginalSourceStructuralDigest":digest("control.independent-question-original-structure",&graph)?,"actualOriginalSemanticAlternativesDigest":digest("control.independent-question-original-semantic-readings",&readings)?,"actualCompetingRoleCandidateCount":readings["jointHypotheses"].as_array().map_or(0,Vec::len),"actualQualifiedIndependentFrame":inferred.is_some()});
+                    original_graph=Some(graph);
                 }
-                // No all-clause interpretation is claimed. Preserve both
-                // independently acquired and independently inferred clause
-                // evidence rather than reinterpreting explicit questions as work.
-                if !super::visual_render_review::recover_compound_source(s,&receipt,grant,cancel)?{compound::retain_partial(s,receipt)?;}return Ok(());
+                let native_attempt=if inferred.is_none(){match independent_original_question(s,&original,offset,model,original_graph.as_ref(),analyzer_memory,grant,cancel){
+                    Ok((native,evidence))=>{analyzed=analyzed.max(evidence["actualNativeSourceParserReportedWork"].as_u64().unwrap_or(0));Some((native,evidence))},
+                    Err(e) if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{s.objective_analysis["acquiredCompoundReceipt"]=receipt;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else if e.to_lowercase().contains("memory"){"memory"}else{"primitive-grant"},"detail":e,"actualPendingIndependentOriginalScopePreserved":true});return Ok(());},
+                    Err(e)=>return Err(e)
+                }}else{None};
+                let row=&mut receipt["clauses"][index];
+                if let Some(interpretation)=inferred{
+                    row["state"]=json!("source-inferred-query");row["sourceInferredSingleMeaning"]=json!(true);row["verifiedSingleMeaning"]=json!(false);row["interpretations"]=json!([interpretation]);
+                }else if let Some((native,evidence))=native_attempt{
+                    if let Some(interpretation)=native{row["state"]=json!("understood");row["verifiedSingleMeaning"]=json!(true);row["sourceInferredSingleMeaning"]=json!(false);row["interpretations"]=json!([interpretation]);}
+                    if crate::cognition::workspace::serialized_extent(&evidence)?.saturating_mul(4)<=available/8{row["actualIndependentOriginalQuestionRecoveryEvidence"]=evidence;}else{row["actualIndependentOriginalQuestionRecoveryEvidence"]=json!({"actualExactNativeOriginalScopeReceiptDigest":digest("control.independent-original-question-recovery",&evidence)?,"actualNativeQuestionInterpretationAdmitted":row["verifiedSingleMeaning"],"actualOriginalScopePreserved":true,"sourceCandidateReceiptTooLargeForDuplicateRetention":true});}
+                }
+                row["actualIndependentMeaningRecoveryAttempted"]=json!(true);row["actualIndependentOriginalLearnedMeaningEvidence"]=learned_evidence;
+                // Failure in one original scope never cancels independent
+                // interpretation of later requests in the same utterance.
+                s.total_work=s.total_work.checked_add(analyzed).ok_or("E_RESOURCE: compound source analysis work counter")?;
+                s.objective_analysis["acquiredCompoundReceipt"]=receipt;if let Some(state)=s.objective_analysis.as_object_mut(){state.remove("compoundReadOnlyRecovery");}
+                s.blocker=Value::Null;return Ok(());
             }else{
-                receipt["allReadOnlyClausesInterpretable"]=json!(true);receipt["containsSourceInferredReadings"]=json!(true);
+                let complete=receipt["clauses"].as_array().is_some_and(|rows|rows.iter().all(|row|(row["verifiedSingleMeaning"]==true||row["sourceInferredSingleMeaning"]==true)&&row["interpretations"].as_array().is_some_and(|r|r.len()==1)&&compound::is_read_only(&row["interpretations"][0]["meaning"])));
+                receipt["allReadOnlyClausesInterpretable"]=json!(complete);receipt["containsSourceInferredReadings"]=json!(receipt["clauses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["sourceInferredSingleMeaning"]==true)));receipt["actualAllIndependentOriginalScopeRecoveryAttemptsComplete"]=json!(true);
                 if !super::visual_render_review::recover_compound_source(s,&receipt,grant,cancel)?{compound::retain_partial(s,receipt)?;}return Ok(());
             }
-        }
     }
+    let semantic=embedded_semantic::model(model,analyzer_memory.saturating_sub(model_resident))?;let boundary=embedded_boundary::model(analyzer_memory.saturating_sub(model_resident))?;
+    let catalog=if reconsideration.is_some(){None}else{catalog(s)?.cloned()};
     let mut descriptors=catalog.as_ref().and_then(|r|r["descriptors"].as_array()).cloned().unwrap_or_default();
     if reconsideration.is_none(){
         let skills=project_competence_dialogue::skills(s);

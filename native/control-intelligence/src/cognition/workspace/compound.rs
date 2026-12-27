@@ -3,8 +3,8 @@
 use super::*;
 
 const SCHEMA:&str="asterion.control.compound-query-work/1";
-fn is_read_only(meaning:&Value)->bool{
-    (matches!(meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"))&&meaning["atoms"].as_array().is_some_and(|atoms|!atoms.is_empty()))||(meaning["act"]=="scoped-quantified-query"&&meaning["readings"].as_array().is_some_and(|v|(1..=4).contains(&v.len())))
+pub(super) fn is_read_only(meaning:&Value)->bool{
+    (matches!(meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"))&&meaning["atoms"].as_array().is_some_and(|atoms|!atoms.is_empty()))||(meaning["act"]=="scoped-quantified-query"&&meaning["readings"].as_array().is_some_and(|v|!v.is_empty()))
 }
 fn clause_meaning(row:&Value)->Option<&Value>{
     if row["interpretations"].as_array()?.len()!=1{return None;}
@@ -13,19 +13,105 @@ fn clause_meaning(row:&Value)->Option<&Value>{
     if row["state"]=="source-inferred-query"&&row["sourceInferredSingleMeaning"]==true&&row["verifiedSingleMeaning"]==false&&interpretation["independentlyAssessedFrame"]==true&&meaning["composition"]=="independently-learned-semantic-frame/1"&&is_read_only(meaning){return Some(meaning);}None
 }
 pub(super) fn eligible_read_only_recovery(s:&Interaction,receipt:&Value)->bool{
-    if receipt["complete"]!=true||receipt["originalSurfacePreserved"]!=true||receipt["schema"]!="asterion.control.compound-language/1"{return false;}
-    let Some(rows)=receipt["clauses"].as_array().filter(|rows|rows.len()>1)else{return false;};
-    if !receipt["boundaries"].as_array().is_some_and(|rows|rows.iter().all(|row|row["text"].as_str().is_some_and(|text|text.trim().is_empty()))){return false;}
-    rows.iter().all(|row|{
-        let start=row["startByte"].as_u64().and_then(|n|usize::try_from(n).ok());let end=row["endByte"].as_u64().and_then(|n|usize::try_from(n).ok());
-        start.zip(end).and_then(|(a,b)|s.text.get(a..b)).is_some_and(|text|text.trim_end().ends_with('?')&&Some(text)==row["text"].as_str())&&
-            clause_meaning(row).is_none_or(is_read_only)
-    })
+ if !exact_partition(&s.text,receipt){return false;}let Some(rows)=receipt["clauses"].as_array()else{return false;};
+ rows.iter().all(|row|clause_meaning(row).is_none_or(is_read_only))&&rows.iter().any(|row|clause_meaning(row).is_some_and(is_read_only)||row["text"].as_str().is_some_and(|text|text.trim_end().ends_with(['?','？'])))
+}
+/// Exact original independent sentence scopes, not a split by conjunction
+/// vocabulary. Unknown text is never interpreted as an authorization or as
+/// an implicit condition of a different proof request.
+fn exact_partition(text:&str,receipt:&Value)->bool{
+ if receipt["schema"]!="asterion.control.compound-language/1"||receipt["complete"]!=true||receipt["originalSurfacePreserved"]!=true{return false;}
+ let Some(rows)=receipt["clauses"].as_array().filter(|v|v.len()>1)else{return false;};let mut last=0usize;
+ for row in rows{let Some((a,b))=row["startByte"].as_u64().zip(row["endByte"].as_u64()).and_then(|(a,b)|Some((usize::try_from(a).ok()?,usize::try_from(b).ok()?)))else{return false;};if a<last||a>=b||text.get(a..b)!=row["text"].as_str()||text.get(last..a).is_none_or(|v|!v.trim().is_empty()){return false;}last=b;}
+ if text.get(last..).is_none_or(|v|!v.trim().is_empty()){return false;}
+ receipt["boundaries"].as_array().is_some_and(|bounds|bounds.iter().all(|r|r["startByte"].as_u64().zip(r["endByte"].as_u64()).and_then(|(a,b)|text.get(a as usize..b as usize)).is_some_and(|v|v.trim().is_empty()&&Some(v)==r["text"].as_str())))
+}
+fn admissible_scope_indices(text:&str,receipt:&Value)->Option<Vec<usize>>{
+ if !exact_partition(text,receipt){return None;}let rows=receipt["clauses"].as_array()?;
+ let explicit_independence=receipt["independentClauseScopes"]==true&&receipt["crossClauseVariableBindingAssumed"]==false;
+ // Independent interrogative sentence boundaries are original source
+ // scope evidence; mixed semantic acts require stronger source-qualified
+ // independence rather than a guessed execution order.
+ let all_questions=rows.iter().all(|r|r["text"].as_str().is_some_and(|v|v.trim_end().ends_with(['?','？']))&&clause_meaning(r).is_none_or(is_read_only));
+ let actual_independent_attempts=receipt["actualAllIndependentOriginalScopeRecoveryAttemptsComplete"]==true&&rows.iter().all(|r|clause_meaning(r).is_none_or(is_read_only));if !all_questions&&!explicit_independence&&!actual_independent_attempts{return None;}
+ let eligible=rows.iter().enumerate().filter(|(_,r)|clause_meaning(r).is_some_and(is_read_only)).map(|(i,_)|i).collect::<Vec<_>>();
+ (!eligible.is_empty()).then_some(eligible)
+}
+fn partial_indices(text:&str,receipt:&Value)->Option<Vec<usize>>{let indices=admissible_scope_indices(text,receipt)?;(indices.len()<receipt["clauses"].as_array()?.len()).then_some(indices)}
+fn original_text(s:&Interaction)->&str{s.compound["originalText"].as_str().unwrap_or(&s.text)}
+fn original_offset(s:&Interaction)->u64{s.compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset)}
+fn scope_binding(s:&Interaction,receipt:&Value,text:&str,offset:u64)->Result<String,String>{
+ let clauses=receipt["clauses"].as_array().into_iter().flatten().map(|r|json!({"startByte":r["startByte"],"endByte":r["endByte"],"state":r["state"],"verifiedSingleMeaning":r["verifiedSingleMeaning"],"sourceInferredSingleMeaning":r["sourceInferredSingleMeaning"],"actualAdmittedMeaning":clause_meaning(r),"actualOriginalClauseSha256":r["interpretations"][0]["originalClauseSha256"],"actualIndependentMeaningRecoveryAttempted":r["actualIndependentMeaningRecoveryAttempted"]})).collect::<Vec<_>>();
+ // Bind exact original scope/meaning, not repeated serialized copies of
+ // every independently observed structural candidate receipt.
+ digest("control.native-compound-partial-scope",&json!([s.source,asterion_store::persistence::hash(text.as_bytes()),offset,s.model["revision"],super::meaning_context::project_identity(s),receipt["complete"],receipt["originalSurfacePreserved"],receipt["independentClauseScopes"],receipt["actualAllIndependentOriginalScopeRecoveryAttemptsComplete"],clauses]))
+}
+pub(super) fn current_original_scope(s:&Interaction)->Option<Value>{
+ let index=s.compound["cursor"].as_u64()?;let row=s.compound["receipt"]["clauses"].get(index as usize)?;let(a,b)=row["startByte"].as_u64().zip(row["endByte"].as_u64())?;let text=original_text(s).get(a as usize..b as usize)?;if Some(text)!=row["text"].as_str(){return None;}
+ let base=original_offset(s);Some(json!({"originalUtteranceSource":s.source,"actualOriginalClauseOrdinal":index,"actualOriginalClauseByteSpan":[a,b],"actualAbsoluteOriginalClauseByteSpan":[base.checked_add(a)?,base.checked_add(b)?],"actualOriginalClauseSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalCompoundReceiptDigest":s.compound["originalReceiptDigest"].as_str().map(str::to_owned).or_else(||digest("control.native-compound-original-receipt",&s.compound["receipt"]).ok())?,"independentClauseScopeNotCrossBinding":true}))
+}
+fn initial_state(s:&Interaction,receipt:Value,partial:Option<Vec<usize>>)->Result<Value,String>{
+ let receipt_digest=digest("control.native-compound-original-receipt",&receipt)?;let mut record=json!({"schema":SCHEMA,"originalReceiptDigest":receipt_digest,"originalText":s.text,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalSource":s.source,"originalOffset":s.source_text_origin_offset,"originalLanguage":s.language,"receipt":receipt,"cursor":0,"results":[]});
+ if let Some(indices)=partial{record["mode"]=json!("partial-independent-read-only");record["binding"]=json!(scope_binding(s,&record["receipt"],&s.text,s.source_text_origin_offset)?);record["eligibleIndices"]=json!(indices);}Ok(record)
+}
+pub(super) fn clear_restore(s:&mut Interaction){if let Some(text)=s.compound["originalText"].as_str().map(str::to_owned){s.text=text;s.source_text_origin_offset=s.compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);if let Some(language)=s.compound["originalLanguage"].as_str(){s.language=language.into();}}s.compound=Value::Null;}
+fn skipped(row:&Value,index:usize)->Value{
+ let meaning=clause_meaning(row).cloned().unwrap_or(Value::Null);let understood=meaning.is_object();
+ json!({"clause":row,"meaning":meaning,"actualOriginalClauseOrdinal":index,"answer":{"status":if understood{"independent-action-or-dependent-scope-not-executed"}else{"original-clause-meaning-unresolved"},"originalMeaningEstablished":understood,"actualNoCrossClauseBindingAssumed":true,"externalEffectsAuthorized":false},"responses":[],"blocker":Value::Null,"phase":"unresolved","answered":false,"actualOriginalScopeDeferred":true,"externalEffectsAuthorized":false})
+}
+fn executable(s:&Interaction,index:usize)->bool{
+ if s.compound["mode"]=="partial-independent-read-only"{s.compound["eligibleIndices"].as_array().is_some_and(|r|r.iter().any(|i|i.as_u64()==Some(index as u64)))}else{true}
+}
+fn skip_to_next(s:&mut Interaction,start:usize)->Result<Option<usize>,String>{
+ let count=s.compound["receipt"]["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound clauses")?.len();
+ for index in start..count{if executable(s,index){return Ok(Some(index));}let row=s.compound["receipt"]["clauses"][index].clone();s.compound["results"].as_array_mut().ok_or("E_LANGUAGE_INVARIANT: compound results")?.push(skipped(&row,index));}Ok(None)
+}
+fn preceding_proof(s:&Interaction)->Option<(usize,String)>{
+ let rows=s.compound["results"].as_array()?;let (i,r)=rows.iter().enumerate().rev().find(|(_,r)|r["answered"]==true&&r["actualSourceQuestionEvaluatedIndependently"]==true)?;
+ let pin=digest("control.compound-preceding-actual-proof",&json!([r["actualOriginalClauseScope"],r["meaning"],r["answer"],r["answered"]])).ok()?;Some((i,pin))
+}
+fn load_context_recovery(s:&mut Interaction,index:usize)->Result<(),String>{
+ let row=s.compound["receipt"]["clauses"][index].clone();let(a,b)=row["startByte"].as_u64().zip(row["endByte"].as_u64()).ok_or("E_INTEGRITY: original contextual clause coordinates")?;
+ let raw=original_text(s).get(a as usize..b as usize).ok_or("E_INTEGRITY: original contextual clause bytes")?.to_owned();let base=original_offset(s);let Some((prior,pin))=preceding_proof(s)else{return Err("E_STATE: contextual compound scope lacks an actual earlier proof".into());};
+ s.compound["cursor"]=json!(index);s.compound["contextRecovery"]=json!({"actualOriginalClauseOrdinal":index,"actualOriginalScopeSha256":asterion_store::persistence::hash(raw.as_bytes()),"actualPrecedingVerifiedClauseOrdinal":prior,"actualPrecedingVerifiedClauseProofDigest":pin,"actualKnowledgeRevision":s.knowledge.revision,"actualProjectIdentity":super::meaning_context::project_identity(s)});
+ s.text=raw;s.source_text_origin_offset=base.checked_add(a).ok_or("E_RESOURCE: contextual original source coordinate")?;s.language=s.compound["originalLanguage"].as_str().unwrap_or(&s.language).to_owned();s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.answers=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;s.phase="compound-context-recover".into();s.blocker=Value::Null;Ok(())
+}
+fn next_after_answer(s:&mut Interaction,start:usize)->Result<bool,String>{
+ let count=s.compound["receipt"]["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound clauses")?.len();
+ for index in start..count{if executable(s,index){load(s,index)?;return Ok(true);}let row=s.compound["receipt"]["clauses"][index].clone();if s.compound["mode"]=="partial-independent-read-only"&&clause_meaning(&row).is_none()&&preceding_proof(s).is_some_and(|(prior,_)|prior.checked_add(1)==Some(index)){load_context_recovery(s,index)?;return Ok(true);}
+  s.compound["results"].as_array_mut().ok_or("E_LANGUAGE_INVARIANT: compound results")?.push(skipped(&row,index));}
+ Ok(false)
+}
+pub(super) fn advance_context(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ if !valid(s)||s.phase!="compound-context-recover"{return Err("E_INTEGRITY: exact contextual compound scope changed".into());}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(6);if held>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(4<<20),"actualContextualClauseRecoveryRetained":true});return Ok(());}
+ let mut temp=s.clone();let recovery=&s.compound["contextRecovery"];let prior_index=recovery["actualPrecedingVerifiedClauseOrdinal"].as_u64().ok_or("E_STATE: adjacent source proof ordinal")?as usize;let prior=&s.compound["results"][prior_index];
+ let prior_span=&prior["actualOriginalClauseScope"]["actualAbsoluteOriginalClauseByteSpan"];temp.discourse["actualCompoundAdjacentContext"]=json!({"actualOriginalSource":s.source,"actualPriorClauseSpan":prior_span,"actualCurrentClauseOffset":s.source_text_origin_offset,"actualAdjacentOriginalSourceProofDigest":recovery["actualPrecedingVerifiedClauseProofDigest"],"actualPriorClauseOrdinal":prior_index,"actualCurrentClauseOrdinal":recovery["actualOriginalClauseOrdinal"],"actualNoInterveningOriginalScope":true});
+ let mut event_ids=prior["meaning"]["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();event_ids.extend(prior["answer"]["actualNativeMultilingualEventResponse"]["actualOriginalEventAnswerGroups"].as_array().into_iter().flatten().filter_map(|r|r["event"].as_str()).map(str::to_owned));if let Some(event)=prior["meaning"]["openEventFrame"]["event"].as_str(){event_ids.insert(event.into());}
+ if !event_ids.is_empty(){temp.discourse["sourceEventConversationFocus"]=json!({"currentEventScope":event_ids,"actualAdjacentOriginalContextProof":recovery["actualPrecedingVerifiedClauseProofDigest"]});}
+ temp.compound=Value::Null;temp.meaning=Value::Null;temp.pending=None;temp.interpretations=Value::Null;temp.answers=Value::Null;temp.responses.clear();temp.phase="parse-native".into();temp.operators.clear();temp.objective_analysis_authorized=false;temp.objective_catalog=Value::Null;temp.integration_catalog=Value::Null;
+ let mut local=grant.clone();local["memoryBytes"]=json!(memory.saturating_sub(held/2));
+ let recovered=match (||->Result<bool,String>{Ok((!event_ids.is_empty()&&dialogue::foreign_event_continuation_first(&mut temp,&local,c)?)||dialogue::proposition_context_first(&mut temp,&local,c)?)})(){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualContextualClauseRecoveryRetained":true});return Ok(());},Err(e)=>return Err(e)};
+ if temp.knowledge.revision!=s.knowledge.revision{return Err("E_INTEGRITY: pure contextual clause parser attempted state change".into());}
+ let index=s.compound["cursor"].as_u64().unwrap_or(u64::MAX)as usize;let scope=current_original_scope(s).ok_or("E_STATE: exact contextual original source scope")?;
+ let proof=s.compound["contextRecovery"].clone();let evidence=json!({"actualOriginalContextualSourceScope":scope,"actualPrecedingOriginalScopeProof":proof,"actualNativeContextualParserHandled":recovered,"actualCandidateMeaning":temp.meaning,"actualCandidateInterpretations":temp.interpretations,"actualCandidateResponses":temp.responses,"actualCurrentKnowledgeUnmodified":true,"externalEffectsAuthorized":false});
+ if recovered&&temp.phase=="interpret"&&is_read_only(&temp.meaning)&&temp.meaning["actualMultilingualEventContinuation"]["actualReferenceScopeNotAnswerSelected"]==true{
+  let row=&mut s.compound["receipt"]["clauses"][index];row["state"]=json!("understood");row["verifiedSingleMeaning"]=json!(true);row["interpretations"]=json!([{"meaning":temp.meaning,"actualOriginalContextualSourceRecovery":evidence,"actualNativeSourceLanguage":temp.language,"actualOriginalClauseSha256":scope["actualOriginalClauseSha256"]}]);
+  let eligible=admissible_scope_indices(original_text(s),&s.compound["receipt"]).ok_or("E_INTEGRITY: recovered contextual source partition")?;
+  s.compound["eligibleIndices"]=json!(eligible);s.compound["originalReceiptDigest"]=json!(digest("control.native-compound-original-receipt",&s.compound["receipt"])?);s.compound["binding"]=json!(scope_binding(s,&s.compound["receipt"],original_text(s),original_offset(s))?);s.compound.as_object_mut().map(|o|o.remove("contextRecovery"));return load(s,index);
+ }
+ if recovered&&temp.phase=="done"&&temp.meaning["act"]=="source-proposition-discourse-query"&&temp.answers["currentFactualContextUnmodified"]==true&&temp.answers["actualRevalidatedOriginalPropositions"].as_array().is_some_and(|v|!v.is_empty()){
+  s.language=temp.language;s.meaning=temp.meaning;s.interpretations=temp.interpretations;s.answers=temp.answers;s.responses=temp.responses;s.answers["actualContextualOriginalClauseProof"]=evidence;s.compound["contextRecovery"]["actualCompletedReadOnlyContextualAnswer"]=json!(true);s.phase="done".into();s.blocker=Value::Null;return Ok(());
+ }
+ // A parser proposal, unresolved antecedent, or mistaken assertion is
+ // not a completed source scope. Preserve the actual reading gap.
+ s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=json!({"status":"original-contextual-scope-unresolved","actualContextualOriginalClauseRecoveryEvidence":evidence,"actualNoCrossClauseBindingAssumed":true,"externalEffectsAuthorized":false});s.responses.clear();s.phase="done".into();s.blocker=Value::Null;Ok(())
 }
 /// A query's source identity survives independently validated role
 /// projection. The checkpoint must still replay the exact original clause
 /// rather than accepting arbitrary new current meaning.
 fn same_clause_meaning(original:&Value,current:&Value)->bool{
+ let mut comparable=current.clone();comparable.as_object_mut().map(|m|m.remove("actualOriginalCompoundClauseScope"));let current=&comparable;
  if original==current{return true;}
  let Some(receipts)=current["roleEquivalenceTransfer"].as_array().filter(|v|!v.is_empty())else{return false;};
  let mut restored=current.clone();
@@ -40,26 +126,29 @@ fn same_clause_meaning(original:&Value,current:&Value)->bool{
  restored==*original
 }
 pub(super) fn valid(s:&Interaction)->bool{
-    if s.compound.is_null(){return true;}
-    if s.compound["schema"]!=SCHEMA{return false;}
-    let Some(rows)=s.compound["receipt"]["clauses"].as_array()else{return false;};
-    let Some(cursor)=s.compound["cursor"].as_u64().and_then(|n|usize::try_from(n).ok())else{return false;};
-    if cursor>=rows.len()||s.compound["results"].as_array().is_none_or(|r|r.len()!=cursor){return false;}
-    rows.iter().all(|row|{
-        let start=row["startByte"].as_u64().and_then(|n|usize::try_from(n).ok());
-        let end=row["endByte"].as_u64().and_then(|n|usize::try_from(n).ok());
-        start.zip(end).and_then(|(a,b)|s.text.get(a..b)).is_some_and(|text|Some(text)==row["text"].as_str()&&
-            (row["sourceInferredSingleMeaning"]!=true||row["interpretations"][0]["originalClauseSha256"]==asterion_store::persistence::hash(text.as_bytes())))&&clause_meaning(row).is_some_and(is_read_only)
-    })&&clause_meaning(&rows[cursor]).is_some_and(|original|same_clause_meaning(original,&s.meaning))
+ if s.compound.is_null(){return true;}
+ if s.compound["schema"]!=SCHEMA{return false;}
+ let Some(rows)=s.compound["receipt"]["clauses"].as_array()else{return false;};let Some(cursor)=s.compound["cursor"].as_u64().and_then(|n|usize::try_from(n).ok())else{return false;};
+ if cursor>=rows.len()||s.compound["results"].as_array().is_none_or(|r|r.len()!=cursor){return false;}
+ let partial=s.compound["mode"]=="partial-independent-read-only";let original=original_text(s);let base=original_offset(s);
+ if s.compound["originalText"].is_string(){if s.compound["originalSource"]!=s.source||s.compound["originalTextSha256"]!=asterion_store::persistence::hash(original.as_bytes()){return false;}let row=&rows[cursor];let Some((a,b))=row["startByte"].as_u64().zip(row["endByte"].as_u64())else{return false;};if original.get(a as usize..b as usize)!=Some(s.text.as_str())||base.checked_add(a)!=Some(s.source_text_origin_offset){return false;}}
+ if partial{let Some(indices)=admissible_scope_indices(original,&s.compound["receipt"])else{return false;};if s.compound["eligibleIndices"]!=json!(indices)||s.compound["binding"].as_str()!=scope_binding(s,&s.compound["receipt"],original,base).ok().as_deref(){return false;}if s.phase!="compound-context-recover"&&!indices.contains(&cursor){return false;}}
+ if s.phase=="compound-context-recover"{let recovery=&s.compound["contextRecovery"];let Some((prior,pin))=preceding_proof(s)else{return false;};return partial&&recovery["actualOriginalClauseOrdinal"].as_u64()==Some(cursor as u64)&&recovery["actualPrecedingVerifiedClauseOrdinal"].as_u64()==Some(prior as u64)&&recovery["actualPrecedingVerifiedClauseProofDigest"]==pin&&recovery["actualOriginalScopeSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&recovery["actualKnowledgeRevision"]==s.knowledge.revision&&recovery["actualProjectIdentity"]==json!(super::meaning_context::project_identity(s))&&s.meaning.is_null();}
+ if let Some(scope)=s.meaning.get("actualOriginalCompoundClauseScope"){if current_original_scope(s).as_ref()!=Some(scope){return false;}}
+ rows.iter().enumerate().all(|(i,row)|{
+  let start=row["startByte"].as_u64().and_then(|n|usize::try_from(n).ok());let end=row["endByte"].as_u64().and_then(|n|usize::try_from(n).ok());
+  start.zip(end).and_then(|(a,b)|original.get(a..b)).is_some_and(|text|Some(text)==row["text"].as_str()&&(row["sourceInferredSingleMeaning"]!=true||row["interpretations"][0]["originalClauseSha256"]==asterion_store::persistence::hash(text.as_bytes())))&&(!executable(s,i)||clause_meaning(row).is_some_and(is_read_only))
+ })&&clause_meaning(&rows[cursor]).is_some_and(|original|same_clause_meaning(original,&s.meaning))
 }
 fn load(s:&mut Interaction,index:usize)->Result<(),String>{
     let row=s.compound["receipt"]["clauses"].get(index).ok_or("E_LANGUAGE_INVARIANT: compound clause cursor")?.clone();
     let meaning=clause_meaning(&row).filter(|m|is_read_only(m)).ok_or("E_LANGUAGE_INVARIANT: compound query meaning")?.clone();
     if meaning["act"]!="scoped-quantified-query"{atoms(&meaning)?;}
     let tree=&row["interpretations"][0]["tree"];
-    if let Some(language)=tree["nodes"].as_array().into_iter().flatten().find(|node|node["id"]==tree["root"]).and_then(|node|node["features"]["language"].as_str()){s.language=language.into();}
+    if let Some(language)=tree["nodes"].as_array().into_iter().flatten().find(|node|node["id"]==tree["root"]).and_then(|node|node["features"]["language"].as_str()).or_else(||row["interpretations"][0]["actualNativeSourceLanguage"].as_str()).or_else(||meaning["foreignRoleShape"]["language"].as_str()).or_else(||meaning["originalForeignClassEvidence"]["language"].as_str()).or_else(||if row["sourceInferredSingleMeaning"]==true{Some("en")}else{None}){s.language=language.into();}
     s.compound["cursor"]=json!(index);
-    s.meaning=meaning;s.interpretations=row["interpretations"].clone();s.pending=None;s.answers=Value::Null;s.blocker=Value::Null;
+    if s.compound["originalText"].is_string(){let(a,b)=row["startByte"].as_u64().zip(row["endByte"].as_u64()).ok_or("E_INTEGRITY: original compound clause byte span")?;let local=original_text(s).get(a as usize..b as usize).ok_or("E_INTEGRITY: original compound clause source bytes")?.to_owned();let base=original_offset(s);s.text=local;s.source_text_origin_offset=base.checked_add(a).ok_or("E_RESOURCE: original compound source coordinate")?;}
+    s.meaning=meaning;s.interpretations=row["interpretations"].clone();if let Some(scope)=current_original_scope(s){if let Some(rows)=s.interpretations.as_array_mut(){for interpretation in rows{interpretation["actualOriginalCompoundClauseScope"]=scope.clone();}}}s.pending=None;s.answers=Value::Null;s.blocker=Value::Null;
     s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;
     s.image_projection=None;s.phase="interpret".into();Ok(())
 }
@@ -121,16 +210,21 @@ fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Re
         s.phase="interpret".into();s.blocker=Value::Null;return Ok(());
     }
     if all_query{
-        s.compound=json!({"schema":SCHEMA,"receipt":receipt,"cursor":0,"results":[]});
+        s.compound=initial_state(s,receipt,None)?;
         load(s,0)
     }else{
         // Partially acquired clauses are not a completed engineering
         // objective. When the exact reviewed capability catalog is
         // present, let the learned discourse path formulate a candidate
         // over the entire original text and retain this earlier receipt.
-        let learned_read_only=eligible_read_only_recovery(s,&receipt)&&s.learning.source_semantic.active_independent_bank(&s.model["revision"]);
+        let learned_read_only=eligible_read_only_recovery(s,&receipt);
         if allow_general_objective&&((learned_read_only&&objective_understanding::begin(s,false))||objective_understanding::begin(s,true)){
             s.objective_analysis["acquiredCompoundReceipt"]=receipt;return Ok(());
+        }
+        if let Some(indices)=partial_indices(&s.text,&receipt){
+            s.compound=initial_state(s,receipt,Some(indices))?;
+            let first=skip_to_next(s,0)?.ok_or("E_LANGUAGE_INVARIANT: no independently executable original scope")?;
+            return load(s,first);
         }
         let unknown=rows.iter().filter(|row|clause_meaning(row).is_none()).filter_map(|row|row["text"].as_str()).collect::<Vec<_>>();
         let mut text=if unknown.is_empty(){
@@ -148,28 +242,35 @@ fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Re
     }
 }
 pub(super) fn active(s:&Interaction)->bool{!s.compound.is_null()}
-pub(super) fn advance(s:&mut Interaction)->Result<(),String>{
-    if !active(s)||!matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){return Ok(());}
-    let cursor=s.compound["cursor"].as_u64().ok_or("E_LANGUAGE_INVARIANT: compound cursor")? as usize;
-    let clause=s.compound["receipt"]["clauses"][cursor].clone();let phase=s.phase.clone();
-    let answer=std::mem::take(&mut s.answers);let responses=std::mem::take(&mut s.responses);let blocker=std::mem::take(&mut s.blocker);
-    let status=answer["status"].as_str().unwrap_or("");let answered=phase=="done"&&matches!(status,"supported"|"refuted"|"counted"|"alternatives"|"conditional");
-    let row=json!({"clause":clause,"meaning":s.meaning,"answer":answer,"responses":responses,"blocker":blocker,"phase":phase,"answered":answered,"externalEffectsAuthorized":false});
-    s.compound["results"].as_array_mut().ok_or("E_LANGUAGE_INVARIANT: compound results")?.push(row);
-    let count=s.compound["receipt"]["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound clauses")?.len();
-    if cursor+1<count{return load(s,cursor+1);}
-    let mut compound=std::mem::take(&mut s.compound);let receipt=std::mem::take(&mut compound["receipt"]);let rows=std::mem::take(&mut compound["results"]);
-    let mut all=true;let mut inferred=false;
-    for row in rows.as_array().ok_or("E_LANGUAGE_INVARIANT: compound result rows")?{
-        all&=row["answered"]==true;inferred|=row["clause"]["sourceInferredSingleMeaning"]==true;
-        let question=row["clause"]["text"].as_str().unwrap_or("");
-        s.responses.push(json!({"text":question}));
-        let mut any=false;
-        for response in row["responses"].as_array().into_iter().flatten(){if response["text"].as_str().is_some(){any=true;s.responses.push(response.clone());}}
-        if !any{s.responses.push(json!({"text":"I couldn't establish an answer from the currently available evidence."}));}
-    }
-    s.meaning=json!({"act":"compound-comprehension","receipt":receipt});
-    s.interpretations=Value::Array(receipt["clauses"].as_array().into_iter().flatten().flat_map(|row|row["interpretations"].as_array().into_iter().flatten().cloned()).collect());
-    s.answers=json!({"status":"compound-answered","clauses":rows,"allAnswered":all,"containsSourceInferredReadings":inferred,"clauseCount":count,"crossClauseVariableBindingAssumed":false,"externalEffectsAuthorized":false});s.response_meanings.clear();s.response_index=0;
-    s.pending=None;s.blocker=Value::Null;s.plan=Value::Null;s.capability_plans=Value::Null;s.phase="done".into();Ok(())
+pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ if !active(s)||!matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){return Ok(());}
+ let cursor=s.compound["cursor"].as_u64().ok_or("E_LANGUAGE_INVARIANT: compound cursor")? as usize;let clause=s.compound["receipt"]["clauses"][cursor].clone();let phase=s.phase.clone();let scope=current_original_scope(s);
+ // Retain every actually admitted original child proof in the common
+ // source meaning context before the next clause is loaded. These proofs
+ // remain distinct source spans, not cross-clause variable assignments.
+ super::meaning_context::observe(s,grant,c);dialogue::retain_mixed_operation_history(s);
+ let answer=std::mem::take(&mut s.answers);let responses=std::mem::take(&mut s.responses);let blocker=std::mem::take(&mut s.blocker);
+ let status=answer["status"].as_str().unwrap_or("");let contextual=s.compound["contextRecovery"]["actualCompletedReadOnlyContextualAnswer"]==true;let contextual_unresolved=s.compound["contextRecovery"].is_object()&&!contextual;let answered=phase=="done"&&(matches!(status,"supported"|"refuted"|"counted"|"alternatives"|"conditional")||contextual&&status=="source-proposition-discourse-query"&&answer["currentFactualContextUnmodified"]==true&&answer["actualRevalidatedOriginalPropositions"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["actualCurrentProof"]["closureComplete"]==true&&matches!(r["actualCurrentProof"]["status"].as_str(),Some("supported"|"refuted")))));
+ let row=json!({"clause":clause,"meaning":s.meaning,"actualOriginalClauseOrdinal":cursor,"actualOriginalClauseScope":scope,"actualOriginalClauseLanguage":s.language,"answer":answer,"responses":responses,"blocker":blocker,"phase":phase,"answered":answered,"actualOriginalScopeDeferred":contextual_unresolved,"actualSourceQuestionEvaluatedIndependently":!contextual_unresolved,"actualContextualRecoveryUsedActualEarlierProof":contextual,"externalEffectsAuthorized":false});
+ s.compound["results"].as_array_mut().ok_or("E_LANGUAGE_INVARIANT: compound results")?.push(row);s.compound.as_object_mut().map(|o|o.remove("contextRecovery"));
+ if next_after_answer(s,cursor+1)?{return Ok(());}
+ let mut compound=std::mem::take(&mut s.compound);if let Some(text)=compound["originalText"].as_str(){s.text=text.into();s.source_text_origin_offset=compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);if let Some(language)=compound["originalLanguage"].as_str(){s.language=language.into();}}let partial=compound["mode"]=="partial-independent-read-only";let receipt=std::mem::take(&mut compound["receipt"]);let rows=std::mem::take(&mut compound["results"]);let count=receipt["clauses"].as_array().map_or(0,Vec::len);
+ let records=rows.as_array().ok_or("E_LANGUAGE_INVARIANT: compound result rows")?;if s.language=="auto"{let languages=records.iter().filter_map(|r|r["actualOriginalClauseLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))).collect::<BTreeSet<_>>();if languages.len()==1{s.language=languages.iter().next().unwrap().to_string();}}let mut all=records.len()==count;let mut inferred=false;let mut verified=0usize;let mut evaluated=0usize;let mut unresolved=vec![];let mut paragraphs=vec![];
+ for row in records{all&=row["answered"]==true;inferred|=row["clause"]["sourceInferredSingleMeaning"]==true;
+  let question=row["clause"]["text"].as_str().unwrap_or("");if row["answered"]==true{verified+=1;}if row["actualSourceQuestionEvaluatedIndependently"]==true{evaluated+=1;}
+  if row["actualOriginalScopeDeferred"]==true{unresolved.push(json!({"actualOriginalClauseOrdinal":row["actualOriginalClauseOrdinal"],"originalSourceText":question,"actualOriginalMeaning":row["meaning"],"status":row["answer"]["status"]}));continue;}
+  let texts=row["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).filter(|v|!v.trim().is_empty()).collect::<Vec<_>>();
+  if partial{
+   if !texts.is_empty(){let answer=texts.join(" ");let substantive=row["answer"]["actualResumableProofDiscourseProgram"].is_object()||row["answer"]["actualSemanticCommunicationPlan"].is_object()||row["answer"]["actualMeaningRevisionCommunication"].is_object()||row["answer"]["actualNativeClassCommunication"].is_object();paragraphs.push(if substantive{answer}else{format!("{question}\n{answer}")});}
+   if row["answered"]!=true{unresolved.push(json!({"actualOriginalClauseOrdinal":row["actualOriginalClauseOrdinal"],"originalSourceText":question,"actualOriginalMeaning":row["meaning"],"status":"independent-question-answer-unresolved","actualResponseAlreadyCommunicated":!texts.is_empty()}));}
+  }
+  else{s.responses.push(json!({"text":question}));if texts.is_empty(){s.responses.push(json!({"text":"I couldn't establish an answer from the currently available evidence."}));}else{for response in row["responses"].as_array().into_iter().flatten(){if response["text"].as_str().is_some(){s.responses.push(response.clone());}}}}
+ }
+ if partial{
+  let mut text=paragraphs.join("\n\n");if !text.is_empty()&&!unresolved.is_empty()&&receipt["independentClauseScopes"]!=true&&receipt["clauses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["text"].as_str().is_some_and(|v|!v.trim_end().ends_with(['?','？'])))){let prefix=match s.language.as_str(){"fr"=>"J’ai traité séparément les questions établies; les liens avec les autres instructions restent incertains.", "de"=>"Die belegten Fragen habe ich unabhängig beantwortet; ihr Zusammenhang mit den übrigen Anweisungen bleibt offen.", "ja"=>"確認できた質問は個別に回答しました。他の条件との関係は未確定です。",_=>"I answered the established questions independently; how the other clauses constrain them remains unresolved."};text=format!("{prefix}\n\n{text}");}if unresolved.iter().any(|r|r["actualResponseAlreadyCommunicated"]!=true){if !text.is_empty(){text.push_str("\n\n");}let intro=match s.language.as_str(){"fr"=>"Il reste des points que je n’ai pas établis :", "de"=>"Diese Punkte konnte ich noch nicht klären:", "ja"=>"まだ確認できていない点：",_=>"I could not establish these remaining scopes:"};text.push_str(intro);for row in unresolved.iter().filter(|r|r["actualResponseAlreadyCommunicated"]!=true){text.push_str("\n• ");text.push_str(row["originalSourceText"].as_str().unwrap_or(""));}}if text.is_empty(){text="I couldn't independently establish the requested scopes from the available evidence.".into();}s.responses.push(json!({"text":text,"basis":"native-independent-original-clause-partial-communication"}));
+ }
+ s.meaning=json!({"act":"compound-comprehension","receipt":receipt,"actualIndependentSourceClauseEvaluation":true});
+ s.interpretations=Value::Array(receipt["clauses"].as_array().into_iter().flatten().flat_map(|row|row["interpretations"].as_array().into_iter().flatten().cloned()).collect());
+ s.answers=json!({"status":if partial&&!all{"compound-answered-partial"}else{"compound-answered"},"clauses":rows,"allAnswered":all,"containsSourceInferredReadings":inferred,"clauseCount":count,"actualIndependentlyEvaluatedClauseCount":evaluated,"actualIndependentlyAnsweredClauseCount":verified,"actualUnresolvedOriginalScopes":unresolved,"crossClauseVariableBindingAssumed":false,"externalEffectsAuthorized":false});s.response_meanings.clear();s.response_index=0;
+ s.pending=None;s.blocker=Value::Null;s.plan=Value::Null;s.capability_plans=Value::Null;s.phase="done".into();Ok(())
 }

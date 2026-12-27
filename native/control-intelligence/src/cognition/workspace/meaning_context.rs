@@ -181,6 +181,9 @@ fn current(s:&Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{
  let mut graph:MeaningGraph=decode(&row["graph"],"current native typed meaning graph")?;graph.validate()?;graph.set_resource_budget(graph_budget(s))?;let roots=decode::<Vec<String>>(&row["actualPrimaryRoots"],"native current meaning roots")?;
  if roots.is_empty()||roots.iter().any(|r|!graph.expressions.contains_key(r)){return Ok(None);}Ok(Some((graph,roots)))
 }
+/// The already admitted native query root, without duplicating answer proof
+/// attachments for independent response-scope classification.
+pub(super) fn accepted_query_projection(s:&Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{current(s)}
 fn ensure_current(s:&mut Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{if let Some(v)=current(s)?{return Ok(Some(v));}if !admit(s)?{return Ok(None);}current(s)}
 /// The exact accepted canonical graph is the actual incumbent semantic
 /// engine's request input. Legacy routes remain available if a richer typed

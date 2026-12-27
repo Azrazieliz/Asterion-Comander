@@ -130,15 +130,13 @@ final class AssistantMemorySearch {
                 if(nativeScoped&&matches>0){
                     // Preserve independently relevant original passage scopes,
                     // not several overlapping versions of the same words.
-                    int conflict=-1;for(int i=0;i<independent.size();i++){Hit prior=independent.get(i);if(Math.max(prior.start,candidate.start)<Math.min(prior.end,candidate.end)){conflict=i;break;}}
-                    if(conflict>=0){if(ORDER.compare(candidate,independent.get(conflict))<0)independent.set(conflict,candidate);}
-                    else independent.add(candidate);
+                    independent.add(candidate);
                 }
             }
             if(end==content.length())break;
             start=safeEnd(content,end-OVERLAP);
         }
-        if(nativeScoped&&!independent.isEmpty()){for(Hit hit:independent)retain(hit);}
+        if(nativeScoped&&!independent.isEmpty()){independent.sort(ORDER);ArrayList<Hit> exactScopes=new ArrayList<>();for(Hit hit:independent){boolean overlaps=false;for(Hit prior:exactScopes)if(Math.max(prior.start,hit.start)<Math.min(prior.end,hit.end)){overlaps=true;break;}if(!overlaps){exactScopes.add(hit);retain(hit);}}}
         else if(winner!=null)retain(winner);
     }
     /** The same relevance selection feeds legacy excerpts and native evidence.

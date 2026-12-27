@@ -7,6 +7,7 @@
 use super::*;
 use crate::cognition::semantic::meaning_graph::{Admission,ContextLinkKind,Expression,MeaningGraph,Qualification,ScopeMode,SpeechForce};
 
+mod scoped_groups;
 const FIELD:&str="nativeProofDiscourseProgram";
 const SCHEMA:&str="asterion.control.resumable-proof-discourse-program/1";
 #[derive(Clone,Serialize,Deserialize)]
@@ -14,7 +15,7 @@ const SCHEMA:&str="asterion.control.resumable-proof-discourse-program/1";
 struct RootClaim{atom:Atom,expression:String,selected:usize,alternative_proof_ids:Vec<String>}
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
-struct AnswerGroup{identity:String,bindings:Bindings,claims:Vec<RootClaim>}
+struct AnswerGroup{identity:String,bindings:Bindings,claims:Vec<RootClaim>,#[serde(default)] scope:Value,#[serde(default)] unresolved:Vec<Atom>}
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 struct ProofNode{slot:usize,belief:String,atom:Atom,sources:BTreeSet<String>,epistemic:Epistemic,actual_rule:Option<Value>,parents:Vec<usize>,contrary:Vec<Value>,prior_context:Vec<String>}
@@ -24,7 +25,7 @@ struct Paragraph{group:String,segment:String,text:String,slots:Vec<usize>,actual
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 struct Program{
- schema:String,identity:String,source:String,query_expression:String,language:String,explanation:bool,groups:Vec<AnswerGroup>,
+ schema:String,identity:String,source:String,query_expression:String,language:String,explanation:bool,groups:Vec<AnswerGroup>,#[serde(default)] query_outcome:Value,
  pending:Vec<usize>,nodes:BTreeMap<usize,ProofNode>,render_order:Vec<usize>,render_index:usize,association_index:usize,dependent_groups:BTreeMap<usize,BTreeSet<String>>,
  surfaces:BTreeMap<String,Value>,#[serde(default)] class_surface_pending:Value,paragraphs:Vec<Paragraph>,group_index:usize,answer_index:usize,step_index:usize,group_trace:Vec<usize>,
  stage:String,actual_grammar_coverage:usize,actual_grammar_gaps:usize,actual_explanation_steps:usize,
@@ -43,6 +44,7 @@ fn claim_nodes(g:&MeaningGraph,content:&str)->Option<Vec<(String,Atom)>>{
 /// discourse generation. Every original complete binding is represented,
 /// including alternate proof identities, without conflating them.
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if begin_scoped(s,grant,c)?{return Ok(true);}
  if s.meaning["act"]!="query"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||s.answers["absenceIsFalse"]!=false||s.answers["reviewedSourceQuery"].is_object()||s.answers["conditionalSolutions"].is_array()||!safe_scope(&s.meaning)||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(false);}
  let explanation=s.meaning["explain"]==true||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
  let queries=atoms(&s.meaning)?;let solutions=s.answers["solutions"].as_array().cloned().unwrap_or_default();
@@ -62,12 +64,28 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,
    // favours a genuine derivation over an unconnected lexical association.
    actual.sort_by_key(|(i,p)|{let b=s.knowledge.beliefs[*i].as_ref().unwrap();(if explanation{b.rule.is_none()}else{b.rule.is_some()},b.rules_used.len(),b.bases.len(),p.source_roots.len(),*i)});
    let selected=actual[0].0;claims.push(RootClaim{atom,expression:expression.clone(),selected,alternative_proof_ids:actual.iter().map(|(_,p)|p.belief_id.clone()).collect()});}
-  groups.entry(key).or_insert(AnswerGroup{identity:link.to.clone(),bindings:bindings.clone(),claims});
+  groups.entry(key).or_insert(AnswerGroup{identity:link.to.clone(),bindings:bindings.clone(),claims,scope:Value::Null,unresolved:vec![]});
  }
  if groups.keys().cloned().collect::<BTreeSet<_>>()!=wanted{return Ok(false);}
  let groups=groups.into_values().collect::<Vec<_>>();let pending=groups.iter().flat_map(|g|g.claims.iter().map(|c|c.selected)).collect::<BTreeSet<_>>().into_iter().rev().collect::<Vec<_>>();
- let p=Program{schema:SCHEMA.into(),identity:identity(s)?,source:s.source.clone(),query_expression:root.clone(),language:s.language.clone(),explanation,groups,pending,nodes:BTreeMap::new(),render_order:vec![],render_index:0,association_index:0,dependent_groups:BTreeMap::new(),surfaces:BTreeMap::new(),class_surface_pending:Value::Null,paragraphs:vec![],group_index:0,answer_index:0,step_index:0,group_trace:vec![],stage:"trace".into(),actual_grammar_coverage:0,actual_grammar_gaps:0,actual_explanation_steps:0};
+ let p=Program{schema:SCHEMA.into(),identity:identity(s)?,source:s.source.clone(),query_expression:root.clone(),language:s.language.clone(),explanation,groups,query_outcome:Value::Null,pending,nodes:BTreeMap::new(),render_order:vec![],render_index:0,association_index:0,dependent_groups:BTreeMap::new(),surfaces:BTreeMap::new(),class_surface_pending:Value::Null,paragraphs:vec![],group_index:0,answer_index:0,step_index:0,group_trace:vec![],stage:"trace".into(),actual_grammar_coverage:0,actual_grammar_gaps:0,actual_explanation_steps:0};
  if crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8)>memory.saturating_sub(crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8)){return Ok(false);}
+ store(s,&p)?;s.phase="semantic-discourse-realize".into();s.blocker=Value::Null;Ok(true)
+}
+/// The same proof-to-surface program carries independently scoped partial,
+/// contrary, alternative and count results. The accepted original graph
+/// fixes the question before any answer bindings are inspected.
+fn begin_scoped(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ let act=s.meaning["act"].as_str().unwrap_or("");let state=s.answers["status"].as_str().unwrap_or("");
+ if !matches!(act,"query"|"count-query"|"alternative-query")||act=="query"&&state=="supported"||s.answers["closureComplete"]!=true||s.answers["absenceIsFalse"]!=false||s.answers["reviewedSourceQuery"].is_object()||s.answers["conditionalSolutions"].is_array()||!safe_scope(&s.meaning)||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(false);}
+ let queries=atoms(&s.meaning)?;if queries.is_empty()||queries.iter().any(|a|a.predicate.starts_with("event_")){return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);if held>memory{return Ok(false);}
+ let Some((g,roots))=super::super::meaning_context::accepted_query_projection(s)?else{return Ok(false);};let [root]=roots.as_slice()else{return Ok(false);};let Some((force,actual_queries))=g.exact_native_query(root)else{return Ok(false);};if actual_queries!=queries{return Ok(false);}
+ if g.alternatives.iter().filter(|a|a.admission==Admission::CompetingCompleteReading&&a.expression!=*root).any(|a|g.exact_native_query(&a.expression).is_none_or(|(f,atoms)|f!=force||atoms!=queries)){return Ok(false);}
+ let explanation=force==SpeechForce::Explain||s.meaning["explain"]==true||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
+ let Some(plan)=scoped_groups::plan(s,root,&queries,&force,explanation,c)?else{return Ok(false);};let groups=plan.groups;let pending=groups.iter().flat_map(|g|g.claims.iter().map(|c|c.selected)).collect::<BTreeSet<_>>().into_iter().rev().collect::<Vec<_>>();
+ let p=Program{schema:SCHEMA.into(),identity:identity(s)?,source:s.source.clone(),query_expression:root.clone(),language:s.language.clone(),explanation,groups,query_outcome:plan.outcome,pending,nodes:BTreeMap::new(),render_order:vec![],render_index:0,association_index:0,dependent_groups:BTreeMap::new(),surfaces:BTreeMap::new(),class_surface_pending:Value::Null,paragraphs:vec![],group_index:0,answer_index:0,step_index:0,group_trace:vec![],stage:"trace".into(),actual_grammar_coverage:0,actual_grammar_gaps:0,actual_explanation_steps:0};
+ if crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8)>memory.saturating_sub(held){return Ok(false);}
  store(s,&p)?;s.phase="semantic-discourse-realize".into();s.blocker=Value::Null;Ok(true)
 }
 fn proof_node(s:&Interaction,slot:usize,prior:&BTreeMap<String,BTreeSet<String>>,explain:bool)->Result<ProofNode,String>{
@@ -115,6 +133,46 @@ fn answer_paragraph(s:&Interaction,p:&Program,g:&AnswerGroup,begin:usize,grant:&
  let used=slots.len();let text=sentence_join(&s.language,&clauses);Ok((Paragraph{group:g.identity.clone(),segment:"direct-answer".into(),text,slots,actual_surface_program:json!({"actualNativePairReplays":replays,"actualExactBinding":g.bindings,"originalAnswerTuplePreserved":true})},used))
 }
 
+fn scope_label(s:&Interaction,q:&Atom)->String{
+ let prefix=format!("{}:",s.language);let predicate=q.predicate.strip_prefix(prefix.as_str()).unwrap_or(&q.predicate);let arguments=q.arguments.iter().map(|v|if let Some(var)=v["var"].as_str(){format!("?{var}")}else{v.as_str().map(|n|scoped_subject_label(s,n)).unwrap_or_else(||v.to_string())}).collect::<Vec<_>>().join(", ");
+ format!("{}{}({})",if q.negative{"¬"}else{""},predicate,arguments)
+}
+fn unresolved_paragraph(s:&Interaction,g:&AnswerGroup,grant:&Value,c:&AtomicBool)->Result<Paragraph,String>{
+ let mut surfaces=vec![];let mut clauses=vec![];for q in &g.unresolved{let result=if q.validate(true).is_ok(){if s.language=="en"{surface_graph::realize_atom(s,q,grant,c)}else{surface_graph::realize_multilingual(s,q,grant,c)}}else{Ok(None)};
+  let rendered=match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>None,Err(e)=>return Err(e)};
+  let text=rendered.as_ref().and_then(|r|r["text"].as_str()).map(str::to_owned).unwrap_or_else(||scope_label(s,q));clauses.push(text);surfaces.push(json!({"actualOriginalUnresolvedQuery":q,"actualNativeScopeDescription":rendered,"scopeOnlyNotAsserted":true}));
+ }
+ Ok(Paragraph{group:g.identity.clone(),segment:"unresolved-scope".into(),text:sentence_join(&s.language,&clauses),slots:vec![],actual_surface_program:json!({"actualUnresolvedScopeDescriptions":surfaces,"actualOriginalScope":g.scope,"absenceIsFalse":false})})
+}
+fn scope_intro(lang:&str,kind:&str)->&'static str{match(lang,kind){
+ ("fr","joint")=>"Réponse établie pour la combinaison complète :",("de","joint")=>"Belegte Antwort für die vollständige Kombination:",("ja","joint")=>"全条件を満たす確認済みの答え：",
+ ("fr","supported")=>"Établi séparément :",("de","supported")=>"Einzeln belegt:",("ja","supported")=>"個別に確認済み：",
+ ("fr","refuted")=>"Élément contraire établi :",("de","refuted")=>"Beleg für das Gegenteil:",("ja","refuted")=>"反対の証拠がある内容：",
+ ("fr","inconsistent")=>"Éléments contradictoires pour cette même portée :",("de","inconsistent")=>"Widersprüchliche Belege in diesem selben Zusammenhang:",("ja","inconsistent")=>"同じ条件に対する矛盾した証拠：",
+ ("fr","unknown")=>"Je n’ai pas pu établir :",("de","unknown")=>"Nicht belegt:",("ja","unknown")=>"未確認：",
+ ("fr","conditional")=>"La source l’évoque sous condition, sans le confirmer :",("de","conditional")=>"Nur bedingt durch die Quelle gestützt, nicht bestätigt:",("ja","conditional")=>"条件付きの情報のみで未確認：",
+ ("fr","partial")=>"Je peux établir certaines parties, mais pas la réponse complète sous les mêmes conditions.",("de","partial")=>"Einzelne Teile sind belegt, aber keine vollständige Antwort unter denselben Bedingungen.",("ja","partial")=>"一部は確認できていますが、同じ条件で全体の答えは確定していません。",
+ ("fr","conflict")=>"Les preuves se contredisent pour certaines réponses.",("de","conflict")=>"Für manche Antworten widersprechen sich die Belege.",("ja","conflict")=>"一部の答えについて証拠が矛盾しています。",
+ ("fr","contrary")=>"Au moins une des conditions requises est contredite.",("de","contrary")=>"Mindestens eine erforderliche Bedingung wird widerlegt.",("ja","contrary")=>"少なくとも一つの必要条件には反対の証拠があります。",
+ ("fr","alternatives")=>"Voici ce qui est établi pour chaque possibilité :",("de","alternatives")=>"Das ist für die einzelnen Möglichkeiten belegt:",("ja","alternatives")=>"各選択肢について確認できる内容：",
+ ("fr","count-unknown")=>"Je ne peux pas établir un nombre exact de correspondances vérifiées.",("de","count-unknown")=>"Eine genaue Zahl belegter Übereinstimmungen ist noch nicht möglich.",("ja","count-unknown")=>"確認できた一致の正確な件数は未確定です。",
+ (_, "joint")=>"Verified complete answer:",(_, "supported")=>"Established independently:",(_, "refuted")=>"Contrary evidence:",(_, "inconsistent")=>"Conflicting evidence for the same scope:",(_, "unknown")=>"Not established:",(_, "conditional")=>"Only conditionally reported, not established:",(_, "partial")=>"I can establish some parts independently, but not the complete answer under the same conditions.",(_, "conflict")=>"The evidence conflicts for some answers.",(_, "contrary")=>"At least one required condition is contradicted.",(_, "alternatives")=>"For the individual alternatives:",(_, "count-unknown")=>"I cannot establish an exact number of verified matches.",_=>""}}
+fn count_text(lang:&str,count:u64)->String{match lang{"fr"=>format!("Je peux vérifier {count} correspondances distinctes."),"de"=>format!("Ich kann {count} unterschiedliche Übereinstimmungen belegen."),"ja"=>format!("確認できた異なる一致は{count}件です。"),_=>format!("I can verify {count} distinct {}.",if count==1{"match"}else{"matches"})}}
+fn count_explanation(lang:&str)->&'static str{match lang{"fr"=>"Chaque combinaison complète distincte a été comptée une seule fois, même si plusieurs preuves la soutiennent.","de"=>"Jede vollständig belegte unterschiedliche Kombination wurde einmal gezählt, auch wenn mehrere Belege dafür vorliegen.","ja"=>"複数の証拠があっても、全条件を満たす同じ組み合わせは一度だけ数えています。",_=>"Each distinct complete binding is counted once, even when several independent proofs support it."}}
+fn scope_blocks(s:&Interaction,p:&Program)->Vec<String>{
+ let outcome=&p.query_outcome;let count=outcome["actualVerifiedCount"].as_u64();let alternatives=outcome["actualAlternativeRequested"]==true;let status=outcome["actualOriginalAnswerStatus"].as_str().unwrap_or("");let mut blocks=vec![];
+ if let Some(count)=count{blocks.push(count_text(&s.language,count));if p.explanation{blocks.push(count_explanation(&s.language).into());}return blocks;}
+ if outcome["actualCountRequested"]==true{blocks.push(scope_intro(&s.language,"count-unknown").into());}
+ if alternatives{blocks.push(scope_intro(&s.language,"alternatives").into());}
+ else if status=="unknown"{blocks.push(scope_intro(&s.language,"partial").into());}
+ else if status=="inconsistent"{blocks.push(scope_intro(&s.language,"conflict").into());}
+ else if status=="refuted"{blocks.push(scope_intro(&s.language,"contrary").into());}
+ for g in &p.groups{let paragraphs=p.paragraphs.iter().filter(|r|r.group==g.identity&&matches!(r.segment.as_str(),"direct-answer"|"unresolved-scope")).map(|r|r.text.as_str()).collect::<Vec<_>>();if paragraphs.is_empty(){continue;}
+  let kind=g.scope["kind"].as_str().unwrap_or("");let state=g.scope["status"].as_str().unwrap_or("");let label=if kind=="complete-joint-binding"{"joint"}else if state=="source-conditional-unqualified"{"conditional"}else{state};let lead=scope_intro(&s.language,label);
+  let text=paragraphs.join(" ");if lead.is_empty(){blocks.push(text);}else{blocks.push(format!("{lead} {text}"));}
+ }
+ blocks
+}
 fn step_paragraph(s:&Interaction,p:&Program,g:&AnswerGroup,slot:usize,grant:&Value,c:&AtomicBool)->Result<Paragraph,String>{
  let node=&p.nodes[&slot];let Some(rule)=node.actual_rule.as_ref()else{return Err("E_STATE: non-rule step admitted as proof explanation".into());};let premises=node.parents.iter().map(|i|fragment(s,p,*i)).collect::<Result<Vec<_>,_>>()?;let conclusion=fragment(s,p,slot)?;
  let conflict=node.parents.iter().any(|i|!p.nodes[i].contrary.is_empty())||!node.contrary.is_empty();
@@ -155,15 +213,18 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
    }
 
    "assemble"=>{
-    if p.group_index<p.groups.len(){let g=p.groups[p.group_index].clone();if p.answer_index>=g.claims.len(){p.group_index+=1;p.answer_index=0;continue;}let mut local=grant.clone();local["work"]=json!(remaining);let (paragraph,used)=match answer_paragraph(s,&p,&g,p.answer_index,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)};resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&paragraph)?.saturating_mul(16));p.paragraphs.push(paragraph);p.answer_index+=used;spend(s,&mut remaining,64u64.saturating_mul(used as u64));continue;}
+    if p.group_index<p.groups.len(){let g=p.groups[p.group_index].clone();if p.answer_index>=g.claims.len(){
+     if !g.unresolved.is_empty()&&!p.paragraphs.iter().any(|r|r.group==g.identity&&r.segment=="unresolved-scope"){let mut local=grant.clone();local["work"]=json!(remaining);let paragraph=unresolved_paragraph(s,&g,&local,c)?;for scope in paragraph.actual_surface_program["actualUnresolvedScopeDescriptions"].as_array().into_iter().flatten(){if scope["actualNativeScopeDescription"].is_object(){p.actual_grammar_coverage+=1;}else{p.actual_grammar_gaps+=1;}}resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&paragraph)?.saturating_mul(16));p.paragraphs.push(paragraph);spend(s,&mut remaining,64);}
+     p.group_index+=1;p.answer_index=0;continue;}let mut local=grant.clone();local["work"]=json!(remaining);let (paragraph,used)=match answer_paragraph(s,&p,&g,p.answer_index,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)};resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&paragraph)?.saturating_mul(16));p.paragraphs.push(paragraph);p.answer_index+=used;spend(s,&mut remaining,64u64.saturating_mul(used as u64));continue;}
     p.group_trace=if p.explanation{p.nodes.iter().filter(|(_,n)|n.actual_rule.is_some()).map(|(&i,_)|i).collect()}else{vec![]};p.step_index=0;p.stage="explain".into();
    }
    "explain"=>{if p.step_index>=p.group_trace.len(){p.stage="complete".into();continue;}let slot=p.group_trace[p.step_index];let groups=p.dependent_groups.get(&slot).ok_or("E_STATE: source answer dependency missing")?.iter().cloned().collect::<Vec<_>>();let Some(group)=p.groups.iter().find(|g|groups.contains(&g.identity))else{return Err("E_STATE: proof step lacks original accepted answer dependency".into());};let mut local=grant.clone();local["work"]=json!(remaining);let mut paragraph=match step_paragraph(s,&p,group,slot,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)};paragraph.group="shared-proof".into();paragraph.actual_surface_program["actualDependentAnswerExpressions"]=json!(groups);resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&paragraph)?.saturating_mul(16));p.paragraphs.push(paragraph);p.actual_explanation_steps+=1;p.step_index+=1;spend(s,&mut remaining,64);}
-   "complete"=>{let mut blocks=Vec::new();for g in &p.groups{let rows=p.paragraphs.iter().filter(|x|x.group==g.identity&&x.segment=="direct-answer").map(|x|x.text.as_str()).collect::<Vec<_>>();if !rows.is_empty(){blocks.push(rows.join(" "));}}
-    let explanation=p.paragraphs.iter().filter(|x|x.segment=="logical-proof-step").map(|x|x.text.as_str()).collect::<Vec<_>>();if !explanation.is_empty(){blocks.push(format!("{}\n{}",intro(&s.language,"proof"),explanation.join("\n")));}else if p.explanation{blocks.push(intro(&s.language,"direct").to_owned());}
-    if p.actual_grammar_coverage==0||blocks.is_empty(){s.answers["actualProofDiscourseGenerationGap"]=json!({"actualOriginalGraphQuery":p.query_expression,"actualOriginalAnswerGroups":p.groups.len(),"actualSelectedProofNodes":p.nodes.len(),"actualNoQualifiedNativeSurface":true});clear(s);s.phase="formulate".into();s.blocker=Value::Null;return Ok(());}
+   "complete"=>{
+    let scoped=p.query_outcome.is_object();let mut blocks=if scoped{scope_blocks(s,&p)}else{let mut blocks=Vec::new();for g in &p.groups{let rows=p.paragraphs.iter().filter(|x|x.group==g.identity&&x.segment=="direct-answer").map(|x|x.text.as_str()).collect::<Vec<_>>();if !rows.is_empty(){blocks.push(rows.join(" "));}}blocks};
+    let explanation=p.paragraphs.iter().filter(|x|x.segment=="logical-proof-step").map(|x|x.text.as_str()).collect::<Vec<_>>();if !explanation.is_empty(){blocks.push(format!("{}\n{}",intro(&s.language,"proof"),explanation.join("\n")));}else if p.explanation&&p.query_outcome["actualVerifiedCount"].is_null(){blocks.push(intro(&s.language,"direct").to_owned());}
+    if (!scoped&&p.actual_grammar_coverage==0)||blocks.is_empty(){s.answers["actualProofDiscourseGenerationGap"]=json!({"actualOriginalGraphQuery":p.query_expression,"actualOriginalAnswerGroups":p.groups.len(),"actualSelectedProofNodes":p.nodes.len(),"actualNoQualifiedNativeSurface":true});clear(s);s.phase="formulate".into();s.blocker=Value::Null;return Ok(());}
     let reported=p.nodes.values().any(|n|n.sources.iter().any(|r|!registered_utterance(r)));let mut text=blocks.join("\n\n");if reported{text=format!("{} {}",intro(&s.language,"reported"),text);}
-    let delivery=super::super::meaning_context::current_voice_delivery(s)?;s.answers["actualResumableProofDiscourseProgram"]=json!({"program":p,"actualAllOriginalAnswerGroupsPreserved":true,"actualOriginalSemanticGraphQuery":p.query_expression,"actualSelectedDerivationDAGRetained":p.explanation,"actualAlternativeQualifiedProofIdentitiesRetained":true,"actualAllNativeSurfacesQualified":p.actual_grammar_gaps==0,"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"newWorldFactsAsserted":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
+    let delivery=super::super::meaning_context::current_voice_delivery(s)?;s.answers["actualResumableProofDiscourseProgram"]=json!({"program":p,"actualAllOriginalAnswerGroupsPreserved":true,"actualOriginalSemanticGraphQuery":p.query_expression,"actualSelectedDerivationDAGRetained":p.explanation,"actualAlternativeQualifiedProofIdentitiesRetained":true,"actualAllNativeSurfacesQualified":p.actual_grammar_gaps==0,"actualOriginalFourValuedScopeOutcome":p.query_outcome,"actualNoJointBindingInventedFromPartialScopes":true,"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"newWorldFactsAsserted":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
     s.responses.push(json!({"text":text,"basis":"native source-grounded typed proof discourse"}));clear(s);s.phase="done".into();s.blocker=Value::Null;return Ok(());}
    _=>return Err("E_STATE: unknown proof discourse program phase".into()),
   }

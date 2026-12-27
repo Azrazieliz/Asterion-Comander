@@ -46,16 +46,20 @@ fn selected_native_experience(donors:&[Donor],selected:&BTreeSet<usize>)->Vec<Va
  }
  stages.into_values().collect()
 }
+fn donor_input_contract(d:&Donor)->Value{d.source_binding.get("actualOriginalWholeInputShape").cloned().unwrap_or_else(||json!({"kind":"record","fields":d.names.iter().cloned().collect::<BTreeMap<_,_>>(),"additional":false}))}
+fn variable_record_contract(shape:&Value)->bool{match shape["kind"].as_str(){Some("record")=>shape["optionalFields"].as_array().is_some_and(|a|!a.is_empty())||shape["fields"].as_object().is_some_and(|o|o.values().any(variable_record_contract)),Some("array")=>variable_record_contract(&shape["items"]),Some("union")=>true,_=>false}}
+fn needs_observed_port_guard(d:&Donor)->bool{d.source_binding["actualOriginalWholeInputShape"].is_object()||variable_record_contract(&donor_input_contract(d))||variable_record_contract(&d.return_shape)}
+fn source_call(d:&Donor,input:Value)->Result<Value,String>{if needs_observed_port_guard(d){repository_observed_port_guard::call(d,input)}else{Ok(json!({"op":"call","name":d.entry,"args":[input]}))}}
 fn source_donor_capacity(q:&Value)->usize{let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);q["grant"]["maxSourceDonorPorts"].as_u64().unwrap_or_else(||memory/(8<<20)).max(1).min(usize::MAX as u64)as usize}
 fn acquire(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let empty=vec![];let repos=q["reviewedSourceRepositories"].as_array().unwrap_or(&empty);let algorithms=q["reviewedInventedAlgorithms"].as_array().unwrap_or(&empty);let composites=q["reviewedCompositeAbstractions"].as_array().unwrap_or(&empty);if repos.len()+algorithms.len()+composites.len()==0||repos.len()+algorithms.len()+composites.len()>source_donor_capacity(q){return Err("E_SCOPE: independently reviewed original source or invented algorithm components exceed current resource admission".into());}let m=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let mut roots=BTreeSet::new();let mut hashes=BTreeSet::new();let mut ds=vec![];
  for repo in repos{let root=nonempty(repo,"sourceRoot")?;if !roots.insert(root.clone())||root==q["sourceRoot"].as_str().unwrap_or(""){return Err("E_PROVENANCE: duplicate donor or target source identity".into());}let snap=&repo["snapshot"];for f in snap["files"].as_array().ok_or("E_SCOPE: exact source unit inventory")?{let text=f["source"].as_str().ok_or("E_SCOPE: original source bytes")?;let hash=asterion_store::persistence::hash(text.as_bytes());if f.get("sha256").is_some()&&f["sha256"]!=hash||!hashes.insert(hash){return Err("E_PROVENANCE: duplicate or substituted original repository source bytes".into());}}
  for declaration in source_port_inventory::declarations(snap,&q["grant"],b,c)?{let name=declaration.name.clone();let language=declaration.language.clone();let linked=source_port_inventory::link(snap,&declaration,&q["grant"],b,c);
- let (p,declared,source_binding)=match linked{
+ let (p,declared,mut source_binding)=match linked{
   Ok(x)=>(x.program,x.signature,x.actual_source_binding),
   Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),
   Err(_)=>{let Some(recovery)=q["qualifiedRecoveredSourcePorts"].as_array().into_iter().flatten().find(|r|r["body"]["targetSourceRoot"]==root&&r["body"]["targetPublicPort"]==name)else{continue;};
    let (p,sig)=super::source_failure_evolution::reopen(recovery,&q["reviewedSourceRepositories"],&root,&name,&q["grant"],b,c)?;(p,sig,json!({"isolatedRecoveredSourcePortDigest":recovery["digest"],"originalSourceDeclaration":declaration.entry}))}
- };analysis::pure_closed(&p)?;let signature=&declared["inputProjection"];source_projection::validate(signature)?;let Some(args)=signature["shape"]["fields"].as_object()else{continue;};
+ };analysis::pure_closed(&p)?;let signature=&declared["inputProjection"];source_projection::validate(signature)?;let Some(args)=signature["shape"]["fields"].as_object()else{continue;};if signature["shape"]["optionalFields"].as_array().is_some_and(|a|!a.is_empty()){source_binding["actualOriginalWholeInputShape"]=signature["shape"].clone();}
  let return_shape=declared["returnProjection"]["shape"].clone();source_projection::matches_value_shape(&return_shape,&Value::Null)?;
  let pin=digest("control.target-source-program",&p)?;let(link,entry)=mechanism_linker::link(&p,&format!("new-system:{root}:{name}"))?;ds.push(Donor{root:root.clone(),symbol:name,language,program:p,names:args.iter().map(|(k,v)|(k.clone(),v.clone())).collect(),return_shape,source_binding,link,entry,pin});if ds.len()>source_donor_capacity(q){return Err("E_RESOURCE: bounded independently inventoried donor ports exceeded".into());}}
  }
@@ -194,6 +198,7 @@ pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:V
 #[path="repository_shared_synthesis_kernel.rs"] mod repository_shared_synthesis_kernel;
 #[path="repository_cross_source_abstraction.rs"] mod repository_cross_source_abstraction;
 #[path="repository_experience_mechanisms.rs"] mod repository_experience_mechanisms;
+#[path="repository_observed_port_guard.rs"] mod repository_observed_port_guard;
 #[path="relational_group_invention.rs"] mod relational_group_invention;
 #[path="pairwise_relation_invention.rs"] mod pairwise_relation_invention;
 #[path="recursive_structure_invention.rs"] mod recursive_structure_invention;
@@ -208,21 +213,22 @@ pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:V
 fn structural_arguments(shape:&Value,base:&[Term],rows:usize,limit:usize,work:&mut usize,c:&AtomicBool,depth:usize)->Result<Vec<Term>,String>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: typed source interface construction".into());}
  let mut terms=base.iter().filter(|t|t.values.iter().all(|v|source_projection::matches_value_shape(shape,v).unwrap_or(false))).cloned().collect::<Vec<_>>();
+ if shape["kind"]=="union"{if depth>=16{return Err("E_RESOURCE: nested native source variant construction depth".into());}for variant in shape["options"].as_array().ok_or("E_TYPE: original source union variants")?{for candidate in structural_arguments(variant,base,rows,limit,work,c,depth+1)?{if !terms.iter().any(|t|t.code==candidate.code){terms.push(candidate);}}}return Ok(terms);}
  if shape["kind"]!="record"{return Ok(terms);}
  if depth>=16{return Err("E_RESOURCE: nested source interface construction depth".into());}
  let fields=shape["fields"].as_object().ok_or("E_TYPE: source record interface fields")?;
  let names=fields.keys().cloned().collect::<Vec<_>>();let mut lists=vec![];
- for name in &names{lists.push(structural_arguments(&fields[name],base,rows,limit,work,c,depth+1)?);}
+ for name in &names{let mut choices=structural_arguments(&fields[name],base,rows,limit,work,c,depth+1)?.into_iter().map(Some).collect::<Vec<_>>();if source_projection::record_field_optional(shape,name){choices.insert(0,None);}lists.push(choices);}
  tuple_indices(&lists,limit,|idx|{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: typed source interface construction".into());}
   if *work>=limit{return Err("E_RESOURCE: shared source system composition grant exhausted".into());}*work+=1;
-  let selected=idx.iter().enumerate().map(|(i,j)|&lists[i][*j]).collect::<Vec<_>>();
-  let code=json!({"op":"record","fields":names.iter().zip(&selected).map(|(n,t)|(n,t.code.clone())).collect::<BTreeMap<_,_>>()});
+  let selected=idx.iter().enumerate().filter_map(|(i,j)|lists[i][*j].as_ref().map(|t|(&names[i],t))).collect::<Vec<_>>();
+  let code=json!({"op":"record","fields":selected.iter().map(|(n,t)|((*n).clone(),t.code.clone())).collect::<BTreeMap<_,_>>()});
   if terms.iter().any(|t|t.code==code){return Ok(());}
-  let values=(0..rows).map(|row|json!(names.iter().zip(&selected).map(|(n,t)|(n,t.values[row].clone())).collect::<BTreeMap<_,_>>())).collect::<Vec<_>>();
-  let sources=selected.iter().flat_map(|t|t.sources.iter().copied()).collect();
-  let alternatives=selected.iter().enumerate().flat_map(|(slot,t)|t.alternatives.iter().map({let names=&names;let selected=&selected;move|alternative|json!({"op":"record","fields":names.iter().zip(selected.iter()).enumerate().map(|(i,(n,t))|(n,if i==slot{alternative.clone()}else{t.code.clone()})).collect::<BTreeMap<_,_>>()})})).take(4).collect();
-  terms.push(Term{code,values,cost:1+selected.iter().map(|t|t.cost).sum::<usize>(),sources,description:json!({"sourceTypedRecordAdapter":names.iter().zip(&selected).map(|(n,t)|(n,t.description.clone())).collect::<BTreeMap<_,_>>()}),ambiguous:selected.iter().any(|t|t.ambiguous),alternatives});Ok(())
+  let values=(0..rows).map(|row|json!(selected.iter().map(|(n,t)|((*n).clone(),t.values[row].clone())).collect::<BTreeMap<_,_>>())).collect::<Vec<_>>();
+  let sources=selected.iter().flat_map(|(_,t)|t.sources.iter().copied()).collect();
+  let alternatives=selected.iter().enumerate().flat_map(|(slot,(_,t))|t.alternatives.iter().map({let selected=&selected;move|alternative|json!({"op":"record","fields":selected.iter().enumerate().map(|(i,(n,t))|((*n).clone(),if i==slot{alternative.clone()}else{t.code.clone()})).collect::<BTreeMap<_,_>>()})})).take(4).collect();
+  terms.push(Term{code,values,cost:1+selected.iter().map(|(_,t)|t.cost).sum::<usize>(),sources,description:json!({"sourceTypedRecordAdapter":selected.iter().map(|(n,t)|((*n).clone(),t.description.clone())).collect::<BTreeMap<_,_>>()}),ambiguous:selected.iter().any(|(_,t)|t.ambiguous),alternatives});Ok(())
  })?;Ok(terms)
 }
 // Build missing decision topology over acquired producers. Candidate leaves
@@ -283,9 +289,9 @@ fn collection_producers(base:&[Term],donors:&[Donor],inputs:&[Value],pool:&mut B
     let args=ids.iter().enumerate().map(|(slot,j)|&lists[slot][*j]).collect::<Vec<_>>();let codes=args.iter().map(|t|t.code.clone()).collect::<Vec<_>>();let element="source_lift_element";
     let mut sources=BTreeSet::from([i]);for t in &args{sources.extend(t.sources.iter().copied());}let mut functions=BTreeMap::new();for id in &sources{for(n,f)in &donors[*id].link{functions.insert(n.clone(),f.clone());}}
     for op in ["map","filter"]{if op=="filter"&&d.return_shape["kind"]!="boolean"{continue;}
-     let make=|codes:&[Value]|{let mut fields=d.names.iter().enumerate().map(|(slot,(name,_))|(name.clone(),codes[slot].clone())).collect::<BTreeMap<_,_>>();let var=json!({"op":"var","name":element});fields.insert(d.names[item_slot].0.clone(),if path.is_empty(){var}else{json!({"op":"get","value":var,"path":path})});let call=json!({"op":"call","name":d.entry,"args":[{"op":"record","fields":fields}]});json!({"op":op,"value":codes[item_slot],"itemName":element,"indexName":"source_lift_position","body":call})};
-     let code=make(&codes);let p=program(code.clone(),&functions);let mut values=vec![];for input in inputs{match b.run(&p,input,c){Ok(r)if r["output"].is_array()=>values.push(r["output"].clone()),Ok(_)=>break,Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>break,Err(e)=>return Err(e)}}if values.len()!=inputs.len(){continue;}
-     let mut alternatives=vec![];for (slot,t) in args.iter().enumerate(){for alt in &t.alternatives{let mut codes=codes.clone();codes[slot]=alt.clone();alternatives.push(make(&codes));if alternatives.len()>=4{break;}}if alternatives.len()>=4{break;}}
+     let make=|codes:&[Value]|->Result<Value,String>{let mut fields=d.names.iter().enumerate().map(|(slot,(name,_))|(name.clone(),codes[slot].clone())).collect::<BTreeMap<_,_>>();let var=json!({"op":"var","name":element});fields.insert(d.names[item_slot].0.clone(),if path.is_empty(){var}else{json!({"op":"get","value":var,"path":path})});let call=source_call(d,json!({"op":"record","fields":fields}))?;Ok(json!({"op":op,"value":codes[item_slot],"itemName":element,"indexName":"source_lift_position","body":call}))};
+     let code=make(&codes)?;let p=program(code.clone(),&functions);let mut values=vec![];for input in inputs{match b.run(&p,input,c){Ok(r)if r["output"].is_array()=>values.push(r["output"].clone()),Ok(_)=>break,Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>break,Err(e)=>return Err(e)}}if values.len()!=inputs.len(){continue;}
+     let mut alternatives=vec![];for (slot,t) in args.iter().enumerate(){for alt in &t.alternatives{let mut codes=codes.clone();codes[slot]=alt.clone();alternatives.push(make(&codes)?);if alternatives.len()>=4{break;}}if alternatives.len()>=4{break;}}
      keep(pool,Term{code,values,cost:2+args.iter().map(|t|t.cost).sum::<usize>(),sources:sources.clone(),description:json!({"inventedCollectionSourceCoordination":{"operation":op,"sourceRoot":d.root,"sourcePort":d.symbol,"sourceDigest":d.pin,"elementArgument":d.names[item_slot].0,"elementProjection":path,"collection":sequence.description,"invariantArguments":d.names.iter().enumerate().filter(|(slot,_)|*slot!=item_slot).map(|(slot,(name,_))|(name,args[slot].description.clone())).collect::<BTreeMap<_,_>>()}}),ambiguous:args.iter().any(|t|t.ambiguous),alternatives},limit)?;
     }
     Ok(())
@@ -312,12 +318,12 @@ fn recurrent_producers(base:&[Term],donors:&[Donor],inputs:&[Value],pool:&mut BT
        tuple_indices(&lists,cap,|ids|{
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: recurrent source coordination".into());}if *counter>=cap{return Err("E_RESOURCE: recurrent source assignment grant exhausted".into());}*counter+=1;
         let args=ids.iter().enumerate().map(|(slot,j)|&lists[slot][*j]).collect::<Vec<_>>();let accumulator="source_recurrence_accumulator";let item="source_recurrence_item";
-        let body=|argument_codes:&[Value]|{let mut fields=d.names.iter().enumerate().map(|(slot,(name,_))|(name.clone(),argument_codes[slot].clone())).collect::<BTreeMap<_,_>>();fields.insert(d.names[state_slot].0.clone(),json!({"op":"var","name":accumulator}));let v=json!({"op":"var","name":item});fields.insert(d.names[item_slot].0.clone(),if path.is_empty(){v}else{json!({"op":"get","value":v,"path":path})});let call=json!({"op":"call","name":d.entry,"args":[{"op":"record","fields":fields}]});if feedback.is_empty(){call}else{json!({"op":"get","value":call,"path":feedback})}};
-        let make=|codes:&[Value]|json!({"op":"fold","value":codes[item_slot],"initial":codes[state_slot],"itemName":item,"indexName":"source_recurrence_position","accumulatorName":accumulator,"body":body(codes)});
-        let codes=args.iter().map(|t|t.code.clone()).collect::<Vec<_>>();let code=make(&codes);
+        let body=|argument_codes:&[Value]|->Result<Value,String>{let mut fields=d.names.iter().enumerate().map(|(slot,(name,_))|(name.clone(),argument_codes[slot].clone())).collect::<BTreeMap<_,_>>();fields.insert(d.names[state_slot].0.clone(),json!({"op":"var","name":accumulator}));let v=json!({"op":"var","name":item});fields.insert(d.names[item_slot].0.clone(),if path.is_empty(){v}else{json!({"op":"get","value":v,"path":path})});let call=source_call(d,json!({"op":"record","fields":fields}))?;Ok(if feedback.is_empty(){call}else{json!({"op":"get","value":call,"path":feedback})})};
+        let make=|codes:&[Value]|->Result<Value,String>{Ok(json!({"op":"fold","value":codes[item_slot],"initial":codes[state_slot],"itemName":item,"indexName":"source_recurrence_position","accumulatorName":accumulator,"body":body(codes)?}))};
+        let codes=args.iter().map(|t|t.code.clone()).collect::<Vec<_>>();let code=make(&codes)?;
         let mut sources=BTreeSet::from([i]);for t in &args{sources.extend(t.sources.iter().copied());}let mut functions=BTreeMap::new();for id in &sources{for(n,f)in &donors[*id].link{functions.insert(n.clone(),f.clone());}}let p=program(code.clone(),&functions);let mut values=vec![];
         for input in inputs{match b.run(&p,input,c){Ok(r)=>{if !source_projection::matches_value_shape(state_type,&r["output"])?{return Ok(());}values.push(r["output"].clone());},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>return Ok(()),Err(e)=>return Err(e)}}
-        let mut alternatives=vec![];for (slot,t) in args.iter().enumerate(){for alt in &t.alternatives{let mut codes=codes.clone();codes[slot]=alt.clone();alternatives.push(make(&codes));if alternatives.len()>=4{break;}}if alternatives.len()>=4{break;}}
+        let mut alternatives=vec![];for (slot,t) in args.iter().enumerate(){for alt in &t.alternatives{let mut codes=codes.clone();codes[slot]=alt.clone();alternatives.push(make(&codes)?);if alternatives.len()>=4{break;}}if alternatives.len()>=4{break;}}
         let new=Term{code,values,cost:3+args.iter().map(|t|t.cost).sum::<usize>(),sources,description:json!({"inventedRecurrentSourceCoordination":{"sourceRoot":d.root,"sourceTransitionPort":d.symbol,"sourceDigest":d.pin,"stateArgument":d.names[state_slot].0,"stateFeedbackProjection":feedback,"itemArgument":d.names[item_slot].0,"elementProjection":path,"initialState":args[state_slot].description,"sequence":sequence.description,"invariantArguments":d.names.iter().enumerate().filter(|(slot,_)|*slot!=state_slot&&*slot!=item_slot).map(|(slot,(name,_))|(name,args[slot].description.clone())).collect::<BTreeMap<_,_>>()}}),ambiguous:args.iter().any(|t|t.ambiguous),alternatives};
         for term in projects(&new){keep(pool,term,limit)?;}keep(pool,new,limit)?;Ok(())
        })?;
@@ -329,9 +335,36 @@ fn recurrent_producers(base:&[Term],donors:&[Donor],inputs:&[Value],pool:&mut BT
  }
  Ok(())
 }
+fn apply_observed_record_terms(records:Vec<Term>,donor:&Donor,index:usize,guarded:&Value,outputs:&[Value],pool:&mut BTreeMap<String,Term>,tried:&mut BTreeSet<String>,assignments:&mut usize,counter:&mut usize,cap:usize,limit:usize,b:&mut Budget,c:&AtomicBool)->Result<bool,String>{
+ let mut complete=false;
+ for record in records{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: observed native source role composition".into());}
+  let identity=json!([index,"whole-original-record",record.description]).to_string();if !tried.insert(identity){continue;}
+  if *counter>=cap{return Err("E_RESOURCE: shared source whole-record composition grant exhausted".into());}*counter+=1;*assignments+=1;
+  let mut ys=vec![];for input in &record.values{match b.run(guarded,input,c){Ok(v)=>{if !source_projection::matches_value_shape(&donor.return_shape,&v["output"])?{break;}ys.push(v["output"].clone());},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>break,Err(e)=>return Err(e)}}if ys.len()!=outputs.len(){continue;}
+  let call=|code:&Value|source_call(donor,code.clone());let mut sources=record.sources.clone();sources.insert(index);
+  let new=Term{code:call(&record.code)?,values:ys,cost:1+record.cost,sources,description:json!({"originalSourcePort":donor.symbol,"originalSourceRoot":donor.root,"sourceDigest":donor.pin,"actualWholeObservedRoleRecord":record.description,"omittedOptionalRolesAreNotHistoricalDefaults":true}),ambiguous:record.ambiguous,alternatives:record.alternatives.iter().map(call).collect::<Result<Vec<_>,String>>()?};
+  complete|=new.values.as_slice()==outputs&&!new.ambiguous;for term in projects(&new){keep(pool,term,limit)?;}keep(pool,new,limit)?;
+ }
+ Ok(complete)
+}
 fn compose_grid(inputs:&[Value],outputs:&[Value],donors:&[Donor],q:&Value,b:&mut Budget,c:&AtomicBool,counter:&mut usize)->Result<(Option<Term>,usize,usize),String>{
  let max=q["grant"]["maxObservationClasses"].as_u64().unwrap_or(512).clamp(16,4096)as usize;let cap=q["grant"]["maxAssignments"].as_u64().unwrap_or(4000).clamp(1,50000)as usize;let depth=q["grant"]["maxCompositionDepth"].as_u64().unwrap_or(3).clamp(1,5)as usize;let mut pool=BTreeMap::new();let mut paths=BTreeSet::new();fields(&inputs[0],"",&mut paths);for p in paths{if inputs.iter().all(|x|x.pointer(&p).is_some()){keep(&mut pool,Term{code:json!({"op":"input","path":p}),values:inputs.iter().map(|x|x.pointer(&p).unwrap().clone()).collect(),cost:1,sources:BTreeSet::new(),description:json!({"originalInputField":p}),ambiguous:false,alternatives:vec![]},max)?;}}
- let mut tried=BTreeSet::new();let mut assignments=0;let mut depth_done=0;for round in 1..=depth{if c.load(Ordering::Acquire){return Err("E_CANCELLED: independent source system invention".into());}let base=pool.values().cloned().collect::<Vec<_>>();for (i,donor)in donors.iter().enumerate(){let mut lists=vec![];for (_,s) in &donor.names{lists.push(structural_arguments(s,&base,inputs.len(),cap,counter,c,0)?);}tuple_indices(&lists,cap,|idx|{let args=idx.iter().enumerate().map(|(j,&k)|&lists[j][k]).collect::<Vec<_>>();let identity=json!([i,args.iter().map(|t|&t.description).collect::<Vec<_>>()]).to_string();if !tried.insert(identity){return Ok(());}if *counter>=cap{return Err("E_RESOURCE: shared source system composition grant exhausted".into());}assignments+=1;*counter+=1;let mut ys=vec![];for row in 0..inputs.len(){let input=Value::Object(donor.names.iter().zip(&args).map(|((n,_),t)|(n.clone(),t.values[row].clone())).collect());match b.run(&donor.program,&input,c){Ok(v)=>{if !source_projection::matches_value_shape(&donor.return_shape,&v["output"])?{return Ok(());}ys.push(v["output"].clone());},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>return Ok(()),Err(e)=>return Err(e)}}
+ let mut tried=BTreeSet::new();let mut assignments=0;let mut depth_done=0;for round in 1..=depth{if c.load(Ordering::Acquire){return Err("E_CANCELLED: independent source system invention".into());}let base=pool.values().cloned().collect::<Vec<_>>();for (i,donor)in donors.iter().enumerate(){
+ if needs_observed_port_guard(donor){
+  // First try already available exact complete records, including varying
+  // optional presence, before any potentially large constructive search.
+  // A direct admitted record has no additional adapter cost or old defaults.
+  let formal=donor_input_contract(donor);let guarded=program(source_call(donor,json!({"op":"input","path":""}))?,&donor.link);
+  let direct_records=base.iter().filter(|t|t.values.iter().all(|v|source_projection::matches_value_shape(&formal,v).unwrap_or(false))).cloned().collect::<Vec<_>>();
+  let complete=apply_observed_record_terms(direct_records,donor,i,&guarded,outputs,&mut pool,&mut tried,&mut assignments,counter,cap,max,b,c)?;
+  if !complete{
+   let records=structural_arguments(&formal,&base,inputs.len(),cap,counter,c,0)?;
+   apply_observed_record_terms(records,donor,i,&guarded,outputs,&mut pool,&mut tried,&mut assignments,counter,cap,max,b,c)?;
+  }
+  continue;
+ }
+ let mut lists=vec![];for (_,s) in &donor.names{lists.push(structural_arguments(s,&base,inputs.len(),cap,counter,c,0)?);}tuple_indices(&lists,cap,|idx|{let args=idx.iter().enumerate().map(|(j,&k)|&lists[j][k]).collect::<Vec<_>>();let identity=json!([i,args.iter().map(|t|&t.description).collect::<Vec<_>>()]).to_string();if !tried.insert(identity){return Ok(());}if *counter>=cap{return Err("E_RESOURCE: shared source system composition grant exhausted".into());}assignments+=1;*counter+=1;let mut ys=vec![];for row in 0..inputs.len(){let input=Value::Object(donor.names.iter().zip(&args).map(|((n,_),t)|(n.clone(),t.values[row].clone())).collect());match b.run(&donor.program,&input,c){Ok(v)=>{if !source_projection::matches_value_shape(&donor.return_shape,&v["output"])?{return Ok(());}ys.push(v["output"].clone());},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>return Ok(()),Err(e)=>return Err(e)}}
  let mut sources=BTreeSet::from([i]);for t in &args{sources.extend(t.sources.iter().copied());}let new=Term{code:json!({"op":"call","name":donor.entry,"args":[{"op":"record","fields":donor.names.iter().zip(&args).map(|((n,_),t)|(n,t.code.clone())).collect::<BTreeMap<_,_>>()}]}),values:ys,cost:1+args.iter().map(|t|t.cost).sum::<usize>(),sources,description:json!({"originalSourcePort":donor.symbol,"originalSourceRoot":donor.root,"sourceDigest":donor.pin,"operands":donor.names.iter().zip(&args).map(|((n,_),t)|(n,&t.description)).collect::<BTreeMap<_,_>>() }),ambiguous:args.iter().any(|t|t.ambiguous),alternatives:args.iter().enumerate().flat_map(|(slot,t)|t.alternatives.iter().map({let args=&args;move |code|json!({"op":"call","name":donor.entry,"args":[{"op":"record","fields":donor.names.iter().zip(args.iter()).enumerate().map(|(j,((n,_),t))|(n,if j==slot{code.clone()}else{t.code.clone()})).collect::<BTreeMap<_,_>>()}]})})).take(4).collect()};
  for t in projects(&new){keep(&mut pool,t,max)?;}keep(&mut pool,new,max)?;Ok(())})?;}
  depth_done=round;if let Some(t)=desired(&outputs,&pool){if !t.sources.is_empty()&&!t.ambiguous{break;}}

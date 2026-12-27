@@ -284,14 +284,19 @@ final class ControlReviewedEvidence {
      * is revalidated by the normal reviewed conversation lifecycle. */
     void historicalOwnerPassages(String project,ControlAssistantMemory.HistoricalOwnerSearch search,BooleanSupplier cancelled)throws Exception{
         if(!ControlAssistantPreferences.reuseHistory(app)||BrowserResearchText.PROJECT.equals(project))throw new SecurityException("historical_owner_retrieval_disabled");
-        for(ControlAssistantMemory.HistoricalOwnerPassage part:search.passages()){
-            if(cancelled.getAsBoolean())throw new InterruptedException("historical_owner_recall_cancelled");if(!project.equals(part.project()))throw new SecurityException("historical_owner_project_changed");
-            addHistoricalOwnerPassage(part);
+        java.util.List<ControlAssistantMemory.HistoricalOwnerPassage> actuals=ControlAssistantMemory.readPinnedHistoricalOwnerBatch(app,project,search.passages(),cancelled);
+        for(int i=0;i<actuals.size();i++){
+            if(cancelled.getAsBoolean())throw new InterruptedException("historical_owner_recall_cancelled");
+            if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("historical_owner_retrieval_disabled");
+            addVerifiedHistoricalOwnerPassage(search.passages().get(i),actuals.get(i));
         }
     }
     private void addHistoricalOwnerPassage(ControlAssistantMemory.HistoricalOwnerPassage part)throws Exception{
-        Pin pin=new Pin(part.project(),part.identity(),part.sourceDigest(),-2,part.start(),part.end(),part.passageDigest());
         ControlAssistantMemory.HistoricalOwnerPassage actual=ControlAssistantMemory.readPinnedHistoricalOwner(app,part.project(),part.identity(),part.sourceDigest(),part.start(),part.end(),part.passageDigest());
+        addVerifiedHistoricalOwnerPassage(part,actual);
+    }
+    private void addVerifiedHistoricalOwnerPassage(ControlAssistantMemory.HistoricalOwnerPassage part,ControlAssistantMemory.HistoricalOwnerPassage actual)throws Exception{
+        Pin pin=new Pin(part.project(),part.identity(),part.sourceDigest(),-2,part.start(),part.end(),part.passageDigest());
         if(actual==null||actual.messageIndex()!=part.messageIndex()||actual.fullOriginalMessage()!=part.fullOriginalMessage()||!sha(part.text()).equals(part.passageDigest()))throw new SecurityException("historical_owner_source_changed");
         if(!roots.add(pin.root()))return;if(!pins.contains(pin))pins.add(pin);
         String priorConversation=part.identity().split("/",-1)[0];

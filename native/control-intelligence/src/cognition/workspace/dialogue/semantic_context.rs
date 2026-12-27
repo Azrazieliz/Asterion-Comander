@@ -26,6 +26,15 @@ fn latest_groups(s:&Interaction)->Vec<Value>{
 /// alternatives. A shared noun, goal, or proposition does not establish
 /// equivalence of two relations, and no older source is silently preferred.
 pub(super) fn proposition_candidates(s:&Interaction,mentions:&[String])->(Vec<Value>,Value){
+ // This ephemeral guard is supplied only by the actual compound context
+ // recovery of the immediately preceding independently proved source
+ // clause. It never lets an unresolved intervening clause bind implicitly.
+ let adjacent=&s.discourse["actualCompoundAdjacentContext"];
+ if adjacent["actualNoInterveningOriginalScope"]==true&&adjacent["actualOriginalSource"]==s.source&&adjacent["actualCurrentClauseOffset"].as_u64()==Some(s.source_text_origin_offset)&&adjacent["actualPriorClauseOrdinal"].as_u64().and_then(|i|i.checked_add(1))==adjacent["actualCurrentClauseOrdinal"].as_u64()&&adjacent["actualPriorClauseSpan"][1].as_u64().is_some_and(|end|end<=s.source_text_origin_offset)&&adjacent["actualAdjacentOriginalSourceProofDigest"].as_str().is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())){
+  let wanted=mentions.iter().map(|n|normalized(n)).collect::<BTreeSet<_>>();let mut groups=Vec::new();for group in all_proposition_groups(s).into_iter().filter(|g|g["actualOriginalSource"]==s.source&&g["actualOriginalSourceSpan"]==adjacent["actualPriorClauseSpan"]){let names=participants(&group).iter().map(|n|normalized(n)).collect::<BTreeSet<_>>();if wanted.is_subset(&names){groups.push(group);}}
+  return (groups,json!({"referenceMode":"exact-adjacent-original-compound-proof-scope","actualOriginalPriorClauseSpan":adjacent["actualPriorClauseSpan"],"actualAdjacentOriginalSourceProofDigest":adjacent["actualAdjacentOriginalSourceProofDigest"],"actualOriginalNominalConstraints":mentions,"actualCompetingPriorBindingsRetained":true,"unrelatedOlderSourceNotSelected":true,"referenceDoesNotEstablishPropositionIdentity":true}));
+ }
+
  if mentions.is_empty(){
   let groups=latest_groups(s);
   return (groups,json!({"referenceMode":"implicit-nearest-actual-proposition-cohort","currentSource":s.source,"priorTopicNotAutomaticallyResumed":true}));
