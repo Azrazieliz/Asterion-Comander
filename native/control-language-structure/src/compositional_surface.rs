@@ -177,6 +177,7 @@ pub fn compose_pair(model:&StructureModel,left:&Value,right:&Value,source_relati
  let directions:Vec<(&Frame,&Frame,&Value,&Value,&str,&str,&str)>=match relation{
   "event_before"=>vec![(&a,&b,left,right,la,lb,"before"),(&b,&a,right,left,lb,la,"after")],
   "event_reported_cause"=>vec![(&b,&a,right,left,lb,la,"because")],
+  "source_logical_rule_explanation" if source_relation["logicalRuleNotPhysicalCausalIdentification"]==true=>vec![(&a,&b,left,right,la,lb,"because")],
   "event_overlap"=>vec![(&a,&b,left,right,la,lb,"while"),(&b,&a,right,left,lb,la,"while")],
   "event_temporal_association"=>vec![(&a,&b,left,right,la,lb,"when")],
   "event_reported_contrast"=>vec![(&b,&a,right,left,lb,la,"although")],"source_coordinated_conjunction"=>vec![(&a,&b,left,right,la,lb,"and"),(&b,&a,right,left,lb,la,"and")],_=>return Ok(None)};

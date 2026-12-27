@@ -1,0 +1,154 @@
+//! Native discourse generation as a typed, resumable proof-to-surface
+//! program. The accepted semantic graph supplies the answer expressions;
+//! the actual verified native derivation DAG supplies explanatory steps.
+//! Each proof group remains scoped to its exact binding tuple. A logical
+//! dependency is not a physical cause, prior delivery is not assumed, and
+//! no surface candidate may change a proposition or create a new relation.
+use super::*;
+use crate::cognition::semantic::meaning_graph::{Admission,ContextLinkKind,Expression,MeaningGraph,Qualification,ScopeMode,SpeechForce};
+
+const FIELD:&str="nativeProofDiscourseProgram";
+const SCHEMA:&str="asterion.control.resumable-proof-discourse-program/1";
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct RootClaim{atom:Atom,expression:String,selected:usize,alternative_proof_ids:Vec<String>}
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct AnswerGroup{identity:String,bindings:Bindings,claims:Vec<RootClaim>}
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct ProofNode{slot:usize,belief:String,atom:Atom,sources:BTreeSet<String>,epistemic:Epistemic,actual_rule:Option<Value>,parents:Vec<usize>,contrary:Vec<Value>,prior_context:Vec<String>}
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct Paragraph{group:String,segment:String,text:String,slots:Vec<usize>,actual_surface_program:Value}
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct Program{
+ schema:String,identity:String,source:String,query_expression:String,language:String,explanation:bool,groups:Vec<AnswerGroup>,
+ pending:Vec<usize>,nodes:BTreeMap<usize,ProofNode>,render_order:Vec<usize>,render_index:usize,association_index:usize,dependent_groups:BTreeMap<usize,BTreeSet<String>>,
+ surfaces:BTreeMap<String,Value>,paragraphs:Vec<Paragraph>,group_index:usize,answer_index:usize,step_index:usize,group_trace:Vec<usize>,
+ stage:String,actual_grammar_coverage:usize,actual_grammar_gaps:usize,actual_explanation_steps:usize,
+}
+fn identity(s:&Interaction)->Result<String,String>{digest("control.proof-discourse.current-identity",&json!([s.source,s.meaning,s.answers,s.knowledge.revision,s.time,s.language,super::super::meaning_context::project_identity(s)]))}
+fn seal(p:&Program)->Result<Value,String>{let body=json!(p);Ok(json!({"body":body,"digest":digest("control.proof-discourse-program",&body)?}))}
+fn store(s:&mut Interaction,p:&Program)->Result<(),String>{s.discourse[FIELD]=seal(p)?;Ok(())}
+pub(super) fn clear(s:&mut Interaction){s.discourse.as_object_mut().map(|d|d.remove(FIELD));}
+fn spend(s:&mut Interaction,remaining:&mut u64,used:u64){let used=used.min(*remaining);*remaining-=used;s.total_work=s.total_work.saturating_add(used);}
+fn safe_scope(m:&Value)->bool{!m["openEventFrame"].is_object()&&m["relativeConjunction"]!=true&&!m["sourceTypedAnswerConstraint"].is_object()&&!m["sourceTypedAnswerConstraints"].is_array()&&!m["purposeExplanation"].is_object()&&!m["scenarioSource"].is_string()&&!read_only_context(m)&&!m["actualFactorizedJointDiscourse"].is_object()&&!m["excludedBinding"].is_object()}
+fn claim_nodes(g:&MeaningGraph,content:&str)->Option<Vec<(String,Atom)>>{
+ let mut agenda=vec![content];let mut claims=vec![];let mut visited=BTreeSet::new();while let Some(id)=agenda.pop(){if !visited.insert(id){continue;}let node=g.expressions.get(id)?;if node.qualification!=Qualification::ProofBacked||node.scope.mode!=ScopeMode::NativeContext{return None;}match &node.expression{Expression::All{children}=>agenda.extend(children.iter().rev().map(String::as_str)),Expression::Atom{atom,..}if atom.validate(true).is_ok()=>claims.push((id.to_owned(),atom.clone())),_=>return None}}
+ Some(claims)
+}
+/// Source graph admission and proof roots are fixed before conducting
+/// discourse generation. Every original complete binding is represented,
+/// including alternate proof identities, without conflating them.
+pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if s.meaning["act"]!="query"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||s.answers["absenceIsFalse"]!=false||s.answers["reviewedSourceQuery"].is_object()||s.answers["conditionalSolutions"].is_array()||!safe_scope(&s.meaning)||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(false);}
+ let explanation=s.meaning["explain"]==true||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
+ let queries=atoms(&s.meaning)?;let solutions=s.answers["solutions"].as_array().cloned().unwrap_or_default();
+ if queries.is_empty()||queries.iter().any(|a|a.predicate.starts_with("event_"))||solutions.is_empty(){return Ok(false);}
+ // Ordinary one-clause answers already have a fast, proof-backed realizer.
+ // Full discourse planning is useful for actual explanation, multi-clause
+ // content, or multiple answer groups, regardless of subject vocabulary.
+ if !explanation&&queries.len()==1&&solutions.len()==1{return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8)>memory{return Ok(false);}
+ let Some((g,roots))=super::super::meaning_context::response_graph(s)?else{return Ok(false);};let [root]=roots.as_slice()else{return Ok(false);};let Some((force,actual_queries))=g.exact_native_query(root)else{return Ok(false);};if actual_queries!=queries||!matches!(force,SpeechForce::Question|SpeechForce::Explain){return Ok(false);}
+ if g.alternatives.iter().filter(|a|a.admission==Admission::CompetingCompleteReading&&a.expression!=*root).any(|a|g.exact_native_query(&a.expression).is_none_or(|(f,atoms)|f!=force||atoms!=queries)){return Ok(false);}
+ let explanation=explanation||force==SpeechForce::Explain;
+ let wanted=solutions.iter().map(|r|r["bindings"].to_string()).collect::<BTreeSet<_>>();let slots=s.knowledge.beliefs.iter().enumerate().filter_map(|(i,b)|b.as_ref().map(|b|(b.id.as_str(),i))).collect::<BTreeMap<_,_>>();
+ let mut groups=BTreeMap::<String,AnswerGroup>::new();for link in g.context_links.iter().filter(|l|l.from==*root&&l.kind==ContextLinkKind::DerivedFrom){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native discourse proof admission".into());}let Some(answer)=g.expressions.get(&link.to)else{continue;};let Expression::Answer{content,original_query,bindings}= &answer.expression else{continue;};if original_query!=root||answer.qualification!=Qualification::ProofBacked{continue;}let key=json!(bindings).to_string();if !wanted.contains(&key){continue;}let Some(nodes)=claim_nodes(&g,content)else{return Ok(false);};let expected=queries.iter().map(|a|semantic::substitute_atom(a,bindings)).collect::<Result<Vec<_>,_>>()?;if expected.iter().any(|a|a.validate(true).is_err()){return Ok(false);}
+  let mut claims=vec![];for atom in expected{let Some((expression,_))=nodes.iter().find(|(_,a)|*a==atom)else{return Ok(false);};let Some(node)=g.expressions.get(expression)else{return Ok(false);};let mut actual=node.proof_references.iter().filter(|p|p.atom==atom&&p.current(&s.knowledge,s.time)).filter_map(|p|slots.get(p.belief_id.as_str()).copied().map(|i|(i,p))).collect::<Vec<_>>();if actual.is_empty(){return Ok(false);}
+   // A concise witness is preferred, not asserted unique. Explanation
+   // favours a genuine derivation over an unconnected lexical association.
+   actual.sort_by_key(|(i,p)|{let b=s.knowledge.beliefs[*i].as_ref().unwrap();(if explanation{b.rule.is_none()}else{b.rule.is_some()},b.rules_used.len(),b.bases.len(),p.source_roots.len(),*i)});
+   let selected=actual[0].0;claims.push(RootClaim{atom,expression:expression.clone(),selected,alternative_proof_ids:actual.iter().map(|(_,p)|p.belief_id.clone()).collect()});}
+  groups.entry(key).or_insert(AnswerGroup{identity:link.to.clone(),bindings:bindings.clone(),claims});
+ }
+ if groups.keys().cloned().collect::<BTreeSet<_>>()!=wanted{return Ok(false);}
+ let groups=groups.into_values().collect::<Vec<_>>();let pending=groups.iter().flat_map(|g|g.claims.iter().map(|c|c.selected)).collect::<BTreeSet<_>>().into_iter().rev().collect::<Vec<_>>();
+ let p=Program{schema:SCHEMA.into(),identity:identity(s)?,source:s.source.clone(),query_expression:root.clone(),language:s.language.clone(),explanation,groups,pending,nodes:BTreeMap::new(),render_order:vec![],render_index:0,association_index:0,dependent_groups:BTreeMap::new(),surfaces:BTreeMap::new(),paragraphs:vec![],group_index:0,answer_index:0,step_index:0,group_trace:vec![],stage:"trace".into(),actual_grammar_coverage:0,actual_grammar_gaps:0,actual_explanation_steps:0};
+ if crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8)>memory.saturating_sub(crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8)){return Ok(false);}
+ store(s,&p)?;s.phase="semantic-discourse-realize".into();s.blocker=Value::Null;Ok(true)
+}
+fn proof_node(s:&Interaction,slot:usize,prior:&BTreeMap<String,BTreeSet<String>>,explain:bool)->Result<ProofNode,String>{
+ let b=s.knowledge.beliefs.get(slot).and_then(Option::as_ref).ok_or("E_PROOF: discourse live belief disappeared")?;if b.epistemic.conditional()||!b.valid.contains(s.time)||b.atom.validate(true).is_err(){return Err("E_PROOF: discourse belief scope changed".into());}
+ let contrary=s.knowledge.live_relation_beliefs(&b.atom.predicate,b.atom.arguments.len(),s.time).filter(|p|p.atom==b.atom.opposite()&&!p.epistemic.conditional()).map(|p|json!({"belief":p.id,"atom":p.atom,"sources":p.sources})).collect::<Vec<_>>();
+ let mut parents=vec![];let mut actual_rule=None;
+ if explain{if let Some(id)=&b.rule{
+  let rule=s.knowledge.rules.iter().find(|r|&r.id==id&&!r.epistemic.conditional()).ok_or("E_PROOF: discourse original rule unavailable")?;
+  let conclusion=semantic::substitute_atom(&rule.conclusion,&b.bindings)?;let premises=rule.premises.iter().map(|p|semantic::substitute_atom(p,&b.bindings)).collect::<Result<Vec<_>,_>>()?;
+  if conclusion!=b.atom||premises.len()!=b.parents.len()||!rule.sources.iter().all(|r|b.sources.contains(r)){return Err("E_PROOF: discourse rule replay differs from accepted conclusion".into());}
+  // Preserve actual premise positions, including repeated use of the same
+  // source proof. Native rule support order is checked, not guessed.
+  for (a,&idx) in premises.iter().zip(&b.parents){let parent=s.knowledge.beliefs.get(idx).and_then(Option::as_ref).ok_or("E_PROOF: discourse premise unavailable")?;if idx>=slot||parent.atom!=*a||parent.epistemic.conditional()||!parent.valid.contains(s.time)||!parent.sources.is_subset(&b.sources){return Err("E_PROOF: discourse rule premise scope changed".into());}parents.push(idx);}
+  actual_rule=Some(json!({"ruleId":rule.id,"ruleSourceRoots":rule.sources,"actualRuleBindings":b.bindings,"exactGroundedPremises":premises,"exactGroundedConclusion":conclusion,"actualParentSlots":parents,"logicalRuleNotCausalIdentification":true}));
+ }}
+ let prior_context=prior.get(&b.id).into_iter().flatten().cloned().collect();
+ Ok(ProofNode{slot,belief:b.id.clone(),atom:b.atom.clone(),sources:b.sources.clone(),epistemic:b.epistemic.clone(),actual_rule,parents,contrary,prior_context})
+}
+fn lexical(s:&Interaction,node:&ProofNode,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{let a=&node.atom;
+ if s.language=="en"{match surface_graph::realize_atom(s,a,grant,c){Ok(Some(v))=>Ok(Some(v)),Ok(None)=>Ok(sentence(s,&json!(a)).map(|text|json!({"text":text,"actualExactNativeSentence":true,"meaning":{"act":"assert","atoms":[a]}}))),Err(e)=>Err(e)}}else{surface_graph::realize_multilingual(s,a,grant,c)}
+}
+fn fragment(_s:&Interaction,p:&Program,slot:usize)->Result<String,String>{let node=p.nodes.get(&slot).ok_or("E_STATE: discourse proof node missing")?;let key=node.atom.key();let text=p.surfaces.get(&key).and_then(|v|v["text"].as_str());if let Some(text)=text{return Ok(text.to_owned());}
+ // If the acquired language grammar cannot express a qualified proposition,
+ // retain its exact symbolic content rather than invent a fluent paraphrase.
+ let a=&node.atom;Ok(format!("{}{}({})",if a.negative{"¬"}else{""},a.predicate,a.arguments.iter().map(|v|v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", ")))}
+fn sentence_join(lang:&str,clauses:&[String])->String{let mut out=String::new();for clause in clauses{if !out.is_empty()&&lang!="ja"{out.push(' ');}out.push_str(clause.trim());if !out.ends_with(['.','!','?','。','！','？']){out.push(if lang=="ja"{'。'}else{'.'});}}out}
+fn intro(lang:&str,kind:&str)->&'static str{match(lang,kind){
+ ("fr","proof")=>"Voici le raisonnement qui relie ces éléments :",("de","proof")=>"So hängen die Prämissen und die Schlussfolgerung zusammen:",("ja","proof")=>"根拠から結論までの推論は次のとおりです：",
+ ("fr","premise")=>"Prémisses conjointes :",("de","premise")=>"Gemeinsam erforderliche Prämissen:",("ja","premise")=>"必要な前提：",
+ ("fr","conclusion")=>"La règle en déduit :",("de","conclusion")=>"Daraus folgt gemäß der Regel:",("ja","conclusion")=>"規則から導かれる結論：",
+ ("fr","reported")=>"D'après les éléments rapportés :",("de","reported")=>"Nach den vorliegenden Angaben:",("ja","reported")=>"報告された情報によると：",
+ ("fr","direct")=>"Ces relations sont directement rapportées ; aucune cause distincte n’est établie.",("de","direct")=>"Diese Beziehungen sind direkt berichtet; eine eigene Ursache ist nicht belegt.",("ja","direct")=>"これらは直接報告された関係であり、別の原因は確定していません。",(_,"direct")=>"These relationships are directly reported; the evidence does not establish a separate underlying cause.",
+ ("fr","conflict")=>"Cette étape dépend d'éléments contradictoires.",("de","conflict")=>"Dieser Schluss stützt sich auf widersprüchliche Angaben.",("ja","conflict")=>"この推論には矛盾する情報が含まれます。",
+ (_,"proof")=>"Here is how the evidence supports the conclusion:",(_,"premise")=>"The rule requires these premises together:",(_,"conclusion")=>"From those premises, the rule establishes:",(_,"conflict")=>"This step depends on conflicting evidence.",_=>"From the information available:"}}
+
+fn render_pair(s:&Interaction,p:&Program,left:usize,right:usize,rule:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ let l=&p.nodes[&left];let r=&p.nodes[&right];if !l.contrary.is_empty()||!r.contrary.is_empty(){return Ok(None);}let(Some(a),Some(b))=(p.surfaces.get(&l.atom.key()),p.surfaces.get(&r.atom.key()))else{return Ok(None);};
+ let witness=rule.cloned().unwrap_or_else(||json!({"actualLeftProof":l.belief,"actualRightProof":r.belief,"actualSameAnswerGroup":true,"noNewCausalRelation":true}));
+ if s.language=="en"{surface_graph::compose_proof_pair(s,a,b,rule.is_some(),&witness,grant,c)}else if matches!(s.language.as_str(),"fr"|"de"){multilingual_discourse::compose(s,a,b,if rule.is_some(){multilingual_discourse::Relation::Explanation}else{multilingual_discourse::Relation::All},&witness,grant,c)}else{Ok(None)}
+}
+fn answer_paragraph(s:&Interaction,p:&Program,g:&AnswerGroup,begin:usize,grant:&Value,c:&AtomicBool)->Result<(Paragraph,usize),String>{
+ let left=g.claims.get(begin).ok_or("E_STATE: source answer position")?.selected;let mut slots=vec![left];let mut clauses=Vec::<String>::new();let mut replays=Vec::new();
+ if grant["work"].as_u64().unwrap_or(0)>=128{if let Some(right)=g.claims.get(begin+1).map(|r|r.selected).filter(|r|p.nodes[&left].atom.arguments.first()==p.nodes[r].atom.arguments.first()){if let Some(r)=render_pair(s,p,left,right,None,grant,c)?{clauses.push(r["text"].as_str().unwrap_or("").into());slots.push(right);replays.push(r);}}}
+ if clauses.is_empty(){clauses.push(fragment(s,p,left)?);}
+ let used=slots.len();let text=sentence_join(&s.language,&clauses);Ok((Paragraph{group:g.identity.clone(),segment:"direct-answer".into(),text,slots,actual_surface_program:json!({"actualNativePairReplays":replays,"actualExactBinding":g.bindings,"originalAnswerTuplePreserved":true})},used))
+}
+
+fn step_paragraph(s:&Interaction,p:&Program,g:&AnswerGroup,slot:usize,grant:&Value,c:&AtomicBool)->Result<Paragraph,String>{
+ let node=&p.nodes[&slot];let Some(rule)=node.actual_rule.as_ref()else{return Err("E_STATE: non-rule step admitted as proof explanation".into());};let premises=node.parents.iter().map(|i|fragment(s,p,*i)).collect::<Result<Vec<_>,_>>()?;let conclusion=fragment(s,p,slot)?;
+ let conflict=node.parents.iter().any(|i|!p.nodes[i].contrary.is_empty())||!node.contrary.is_empty();
+ // A binary grammatical explanation is valid only for a complete
+ // single-premise rule. Never use "because P" for an omitted conjunction.
+ let pair=if node.parents.len()==1&&!conflict{render_pair(s,p,slot,node.parents[0],Some(rule),grant,c)?}else{None};
+ let text=if let Some(v)=pair.as_ref(){v["text"].as_str().unwrap_or("").to_owned()}else{let ptext=sentence_join(&s.language,&premises);format!("{} {} {} {}",intro(&s.language,"premise"),ptext,intro(&s.language,"conclusion"),sentence_join(&s.language,&[conclusion]))};
+ let text=if conflict{format!("{} {}",intro(&s.language,"conflict"),text)}else{text};
+ Ok(Paragraph{group:g.identity.clone(),segment:"logical-proof-step".into(),text,slots:std::iter::once(slot).chain(node.parents.iter().copied()).collect(),actual_surface_program:json!({"actualRuleReplay":rule,"actualNativeClauseComposition":pair,"actualEveryPremiseRetainedTogether":true,"actualContraryWitnesses":node.parents.iter().flat_map(|i|p.nodes[i].contrary.iter()).chain(node.contrary.iter()).collect::<Vec<_>>(),"logicalRelationNotPhysicalCausalIdentification":true})})
+}
+pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ let record=s.discourse[FIELD].clone();if record["digest"]!=digest("control.proof-discourse-program",&record["body"])?{return Err("E_INTEGRITY: native proof discourse checkpoint".into());}let mut p:Program=decode(&record["body"],"native proof discourse program")?;if p.schema!=SCHEMA||p.identity!=identity(s)?||p.source!=s.source||p.language!=s.language{return Err("E_CONTINUATION: native proof discourse original meaning changed".into());}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut remaining=grant["work"].as_u64().unwrap_or(0);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);let mut resident=crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8);let mut prior=BTreeMap::<String,BTreeSet<String>>::new();for g in super::super::meaning_context::proposition_groups(s){let Some(source)=g["actualOriginalSource"].as_str()else{continue;};for row in g["actualGroundedPropositions"].as_array().into_iter().flatten(){if let Some(b)=row["originalBeliefId"].as_str(){prior.entry(b.into()).or_default().insert(source.into());}}}
+ loop{
+  if c.load(Ordering::Acquire){store(s,&p)?;s.blocker=json!({"kind":"interrupted","actualProofDiscourseWorkRetained":true});return Ok(());}
+  let mut needed=held.saturating_add(resident);if needed>memory{resident=crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8);needed=held.saturating_add(resident);}if needed>memory{store(s,&p)?;s.blocker=json!({"kind":"memory","minimumMemoryBytes":needed,"actualProofDiscourseWorkRetained":true});return Ok(());}
+  if remaining==0{store(s,&p)?;s.blocker=Value::Null;return Ok(());}
+  match p.stage.as_str(){
+   "trace"=>{if let Some(slot)=p.pending.pop(){if p.nodes.contains_key(&slot){spend(s,&mut remaining,1);continue;}let n=proof_node(s,slot,&prior,p.explanation)?;resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&n)?.saturating_mul(16)).saturating_add((n.parents.len()as u64).saturating_mul(128));p.pending.extend(n.parents.iter().rev().copied());p.nodes.insert(slot,n);spend(s,&mut remaining,1);}else{p.render_order=p.nodes.keys().copied().collect();for g in &p.groups{for claim in &g.claims{p.dependent_groups.entry(claim.selected).or_default().insert(g.identity.clone());}}resident=crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8);p.stage="associate".into();}}
+   "associate"=>{if p.association_index>=p.render_order.len(){p.stage="realize".into();continue;}let slot=p.render_order[p.render_order.len()-1-p.association_index];let members=p.dependent_groups.get(&slot).cloned().unwrap_or_default();let parents=&p.nodes[&slot].parents;for parent in parents{let entry=p.dependent_groups.entry(*parent).or_default();for member in &members{if entry.insert(member.clone()){resident=resident.saturating_add((member.len()as u64).saturating_mul(16).saturating_add(256));}}}p.association_index+=1;spend(s,&mut remaining,1);}
+   "realize"=>{if p.render_index>=p.render_order.len(){p.stage="assemble".into();continue;}if remaining<64{store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","minimumWork":64,"detail":"native grammar realization work budget","actualProofDiscourseWorkRetained":true});return Ok(());}let slot=p.render_order[p.render_index];let node=&p.nodes[&slot];let key=node.atom.key();if !p.surfaces.contains_key(&key){let mut local=grant.clone();local["work"]=json!(remaining);match lexical(s,node,&local,c){Ok(Some(v))=>{resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&v)?.saturating_mul(16)).saturating_add(key.len()as u64*16+256);p.surfaces.insert(key,v);p.actual_grammar_coverage+=1;},Ok(None)=>{resident=resident.saturating_add(key.len()as u64*16+256);p.surfaces.insert(key,Value::Null);p.actual_grammar_gaps+=1;},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)}}
+    p.render_index+=1;spend(s,&mut remaining,64);}
+   "assemble"=>{
+    if p.group_index<p.groups.len(){let g=p.groups[p.group_index].clone();if p.answer_index>=g.claims.len(){p.group_index+=1;p.answer_index=0;continue;}let mut local=grant.clone();local["work"]=json!(remaining);let (paragraph,used)=match answer_paragraph(s,&p,&g,p.answer_index,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)};resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&paragraph)?.saturating_mul(16));p.paragraphs.push(paragraph);p.answer_index+=used;spend(s,&mut remaining,64u64.saturating_mul(used as u64));continue;}
+    p.group_trace=if p.explanation{p.nodes.iter().filter(|(_,n)|n.actual_rule.is_some()).map(|(&i,_)|i).collect()}else{vec![]};p.step_index=0;p.stage="explain".into();
+   }
+   "explain"=>{if p.step_index>=p.group_trace.len(){p.stage="complete".into();continue;}let slot=p.group_trace[p.step_index];let groups=p.dependent_groups.get(&slot).ok_or("E_STATE: source answer dependency missing")?.iter().cloned().collect::<Vec<_>>();let Some(group)=p.groups.iter().find(|g|groups.contains(&g.identity))else{return Err("E_STATE: proof step lacks original accepted answer dependency".into());};let mut local=grant.clone();local["work"]=json!(remaining);let mut paragraph=match step_paragraph(s,&p,group,slot,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)};paragraph.group="shared-proof".into();paragraph.actual_surface_program["actualDependentAnswerExpressions"]=json!(groups);resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&paragraph)?.saturating_mul(16));p.paragraphs.push(paragraph);p.actual_explanation_steps+=1;p.step_index+=1;spend(s,&mut remaining,64);}
+   "complete"=>{let mut blocks=Vec::new();for g in &p.groups{let rows=p.paragraphs.iter().filter(|x|x.group==g.identity&&x.segment=="direct-answer").map(|x|x.text.as_str()).collect::<Vec<_>>();if !rows.is_empty(){blocks.push(rows.join(" "));}}
+    let explanation=p.paragraphs.iter().filter(|x|x.segment=="logical-proof-step").map(|x|x.text.as_str()).collect::<Vec<_>>();if !explanation.is_empty(){blocks.push(format!("{}\n{}",intro(&s.language,"proof"),explanation.join("\n")));}else if p.explanation{blocks.push(intro(&s.language,"direct").to_owned());}
+    if p.actual_grammar_coverage==0||blocks.is_empty(){s.answers["actualProofDiscourseGenerationGap"]=json!({"actualOriginalGraphQuery":p.query_expression,"actualOriginalAnswerGroups":p.groups.len(),"actualSelectedProofNodes":p.nodes.len(),"actualNoQualifiedNativeSurface":true});clear(s);s.phase="formulate".into();s.blocker=Value::Null;return Ok(());}
+    let reported=p.nodes.values().any(|n|n.sources.iter().any(|r|!registered_utterance(r)));let mut text=blocks.join("\n\n");if reported{text=format!("{} {}",intro(&s.language,"reported"),text);}
+    let delivery=super::super::meaning_context::current_voice_delivery(s)?;s.answers["actualResumableProofDiscourseProgram"]=json!({"program":p,"actualAllOriginalAnswerGroupsPreserved":true,"actualOriginalSemanticGraphQuery":p.query_expression,"actualSelectedDerivationDAGRetained":p.explanation,"actualAlternativeQualifiedProofIdentitiesRetained":true,"actualAllNativeSurfacesQualified":p.actual_grammar_gaps==0,"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"newWorldFactsAsserted":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
+    s.responses.push(json!({"text":text,"basis":"native source-grounded typed proof discourse"}));clear(s);s.phase="done".into();s.blocker=Value::Null;return Ok(());}
+   _=>return Err("E_STATE: unknown proof discourse program phase".into()),
+  }
+ }
+}

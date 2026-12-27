@@ -1430,9 +1430,10 @@ pub(super) fn goal_agenda_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBo
 
 mod compositional_response;
 mod semantic_response_plan;
+mod proof_discourse_program;
 mod meaning_response;
 mod multilingual_discourse;
-pub(super) fn semantic_communication_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if meaning_response::finish(s,grant,cancel)?{return Ok(true);}semantic_response_plan::finish(s,grant,cancel)}
+pub(super) fn semantic_communication_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if proof_discourse_program::begin(s,grant,cancel)?{return Ok(true);}if meaning_response::finish(s,grant,cancel)?{return Ok(true);}semantic_response_plan::finish(s,grant,cancel)}
 
 mod interlingual_dialogue;
 pub(super) fn interlingual_source_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_dialogue::query(s,grant,cancel)}
@@ -1477,3 +1478,6 @@ pub(super) fn joint_revision_marker(s:&Interaction,language:&str,grant:&Value,c:
 
 pub(super) fn foreign_factorized_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let sel=automatic_language::candidates(s,grant)?;super::open_dialogue::begin_foreign_joint_reference(s,&sel.languages,sel.explicit,&sel.evidence,grant,c)}
 pub(super) fn joint_answer_surface(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if s.language=="en"{match surface_graph::realize_atom(s,a,grant,c){Ok(Some(v))=>Ok(Some(v)),Ok(None)=>Ok(sentence(s,&json!(a)).map(|text|json!({"text":text,"actualSourceProposition":a}))),Err(e)=>Err(e)}}else{surface_graph::realize_multilingual(s,a,grant,c)}}
+
+pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{proof_discourse_program::advance(s,grant,c)}
+pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);}

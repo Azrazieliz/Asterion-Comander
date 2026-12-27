@@ -181,3 +181,12 @@ pub(super) fn realize_read_only_query(s:&Interaction,a:&Atom,grant:&Value,cancel
  let frame=json!({"predicate":a.predicate,"roles":roles,"negative":a.negative,"tense":"present","subjectPerson":person,"subjectNumber":number,"speechAct":"query","semanticAtom":a,"originalMeaningNotSelected":true});
  control_language_structure::compositional_surface::realize(model,&frame,memory/2,cancel)
 }
+
+/// Shared proof-discourse pair projection; a logical explanation is an
+/// independently verified rule dependency, never a reported physical cause.
+pub(super) fn compose_proof_pair(s:&Interaction,left:&Value,right:&Value,explanation:bool,witness:&Value,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if s.language!="en"||!witness.is_object(){return Ok(None);}let mem=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(mem){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let relation=json!({"relation":if explanation{"source_logical_rule_explanation"}else{"source_coordinated_conjunction"},"actualSourceWitness":witness,"logicalRuleNotPhysicalCausalIdentification":true});
+ let reference=if explanation{None}else{contextual_reference(s,left,right,grant,c)?};let result=control_language_structure::compositional_surface::compose_pair(model,left,reference.as_ref().unwrap_or(right),&relation,mem/2,c)?;
+ if result.is_none()&&reference.is_some(){return control_language_structure::compositional_surface::compose_pair(model,left,right,&relation,mem/2,c);}Ok(result)
+}
