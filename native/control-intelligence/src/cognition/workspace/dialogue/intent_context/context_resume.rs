@@ -213,7 +213,7 @@ fn compare(s:&mut Interaction,records:&[Value],witness:&Value,grant:&Value,cance
  let implications=cross_objective_implications(s,&ac,&bc,cancel)?;let language=witness["sourceLanguage"].as_str().unwrap_or("en");let intro=match language{"fr"=>format!("Les deux objectifs ont {} conditions identiques, {} opposées et {} distinctes.",same.len(),opposing.len(),distinct.len()),"de"=>format!("Die beiden Ziele haben {} gleiche, {} entgegengesetzte und {} unterschiedliche Bedingungen.",same.len(),opposing.len(),distinct.len()),"ja"=>format!("2つの目標には、共通する条件が{}件、対立する条件が{}件、異なる条件が{}件あります。",same.len(),opposing.len(),distinct.len()),_=>format!("These two retained objectives have {} shared exact conditions, {} opposing conditions, and {} distinct conditions.",same.len(),opposing.len(),distinct.len())};
  let realize=|a:&Atom|->Result<String,String>{
   if language=="en"{if let Some(v)=realize_scoped_leaf(s,&json!(a),grant,cancel)?{return Ok(v);}}
-  else if matches!(language,"fr"|"de"){if let Some(v)=foreign_roles::render_original_atom(s,a,grant,cancel)?{if let Some(t)=v["text"].as_str(){return Ok(t.to_owned());}}}
+  else if matches!(language,"fr"|"de"){if let Some(v)=foreign_roles::render_reply_atom(s,a,grant,cancel)?{if let Some(t)=v["text"].as_str(){return Ok(t.to_owned());}}}
   else if language=="ja"{if let Some(v)=japanese_roles::render_original_atom(s,a,grant,cancel)?{if let Some(t)=v["text"].as_str(){return Ok(t.to_owned());}}}
   Ok(format!("{}{}({})",if a.negative{"¬"}else{""},a.predicate,a.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))
  };

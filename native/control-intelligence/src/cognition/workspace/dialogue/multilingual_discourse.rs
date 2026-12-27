@@ -13,7 +13,7 @@ impl Relation{
 }
 #[derive(Clone)]struct Clause{surface:String,atom:Atom,receipt:Value}
 impl Clause{
- fn from_replay(row:&Value)->Option<Self>{let atom=decode::<Atom>(&row["meaning"]["atoms"][0],"actual target verbal proposition").ok()?;atom.validate(true).ok()?;if row["exactSemanticReplay"]!=true||row["meaning"]["atoms"].as_array()?.len()!=1{return None;}let text=row["text"].as_str()?.trim_end_matches(['.','!','?','。','！','？']).trim();if text.is_empty(){return None;}Some(Self{surface:text.into(),atom,receipt:row.clone()})}
+ fn from_replay(row:&Value)->Option<Self>{let atom=decode::<Atom>(row.get("actualReplayedSurfaceAtom").unwrap_or(&row["meaning"]["atoms"][0]),"actual target verbal proposition").ok()?;atom.validate(true).ok()?;if row["exactSemanticReplay"]!=true||row["meaning"]["atoms"].as_array()?.len()!=1{return None;}let text=row["text"].as_str()?.trim_end_matches(['.','!','?','。','！','？']).trim();if text.is_empty(){return None;}Some(Self{surface:text.into(),atom,receipt:row.clone()})}
  fn variants(&self,subordinate:bool)->Vec<String>{let mut out=vec![self.surface.clone()];if !subordinate{return out;}
   // Search a second exact token order in addition to the observed order.
   // This is a permutation of the exact source-replayed finite predicate and

@@ -4,6 +4,8 @@
 //! on the highest lexical match. Counts are of explicit source objects or
 //! labels; directions and topology are represented, not operational facts.
 use super::*;
+#[path="source_visual_discourse_program.rs"]
+mod source_visual_discourse_program;
 #[path="source_visual_counterfactual.rs"]
 mod source_visual_counterfactual;
 #[path="source_visual_explanatory_context.rs"]
@@ -110,6 +112,7 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Pre
 /// Non-English entry may proceed only with actual acquired native read-only
 /// intent, not an English surface detector or a translated guess.
 pub(super) fn foreign_review_intent(p:&Prepared)->bool{let kinds=p.clauses.iter().flat_map(|c|c.qualified.keys().copied()).collect::<BTreeSet<_>>();let native_read=p.clauses.iter().any(|c|matches!(c.native["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"compare-query"|"comparison-query")));let source_read=p.contract["actualSharedOriginalOperationGrounding"]["actualNativeOperationReadings"].as_array().into_iter().flatten().any(|r|r["uniquePredicateOperationReading"].as_str().and_then(need_for).is_some()&&r["actualOriginalDirectiveMorphology"]==true&&r["actualOriginalNegativeDirective"]!=true);kinds.len()>=2&&(native_read||source_read)}
+pub(super) fn compose_explanation(s:&Interaction,scene:&Value,reading:&Value,grant:&Value,c:&AtomicBool)->Result<Option<(String,Value)>,String>{source_visual_discourse_program::compose(s,scene,reading,grant,c)}
 pub(super) fn has_live_explanation_context(s:&Interaction)->bool{source_visual_explanatory_context::available(s)}
 pub(super) fn remember_explanation_context(s:&mut Interaction,scene:&Value,answer:&Value){source_visual_explanatory_context::remember(s,scene,answer)}
 pub(super) fn answer(s:&mut Interaction,scene:&Value,grant:&Value,c:&AtomicBool,prepared:Option<Prepared>)->Result<Option<(Value,String)>,String>{

@@ -407,22 +407,25 @@ impl Evidence{
             rows.push((source.source_root.as_str(),source.source_sha256.as_str(),scope,source.text.as_str()));
         }Ok(rows)
     }
-    pub(super) fn explanatory_documents(&self)->Result<Value,String>{
+    /// All current exact authorized original document bodies, borrowed.
+    /// Source inventory is not the same thing as a processing grant.
+    /// Callers consuming large sources must use their renewable cursor
+    /// and actual current working allocation, not silently lose later
+    /// source bodies or treat a document cutoff as semantic absence.
+    pub(super) fn explanatory_document_refs(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
         let mut rows=Vec::new();
-        for source in &self.sources{
-            // Retained conditional records carry native facts/rules and a
-            // descriptor string, not original document prose. Never present
-            // their storage descriptor as a retrieved source passage.
-            if source.kind!="document"||source.text.len()>512*1024{continue;}
-            if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
-                return Err("E_EVIDENCE: current original explanatory document bytes changed".into());
-            }
-            if serde_json::from_str::<Value>(&source.text).ok().is_some_and(|v|v.is_object()||v.is_array()){continue;}
-            let scope=digest("control.explanatory.current-original-document",&json!([source.source_root,source.source_revision,source.source_sha256]))?;
-            rows.push(json!({"sourceId":source.source_root,"sourceSha256":source.source_sha256,"sourceScopeDigest":scope,
-                "originalText":source.text,"originalSourceSelected":true,"externalEffectsAuthorized":false}));
-            if rows.len()>=8{break;}
-        }Ok(json!(rows))
+        for(root,sha,scope,text)in self.selected_document_witnesses()?{
+            // A retained structured conditional projection is not original
+            // explanatory prose. Recognize actual structured source bodies;
+            // do not attempt to deserialize every arbitrary document.
+            let first=text.trim_start().as_bytes().first().copied();
+            if matches!(first,Some(b'{'|b'['))&&serde_json::from_str::<Value>(text).ok().is_some_and(|v|v.is_object()||v.is_array()){continue;}
+            rows.push((root,sha,scope,text));
+        }Ok(rows)
+    }
+    pub(super) fn explanatory_documents(&self)->Result<Value,String>{
+        let docs=self.explanatory_document_refs()?;
+        Ok(Value::Array(docs.into_iter().map(|(root,sha,scope,text)|json!({"sourceId":root,"sourceSha256":sha,"sourceScopeDigest":scope,"originalText":text,"originalSourceSelected":true,"externalEffectsAuthorized":false})).collect()))
     }
     pub(super) fn selected_only_vector_documents(&self)->bool{!self.sources.is_empty()&&self.sources.iter().all(|v|v.kind=="document"&&is_vector_document(&v.text)&&v.facts.is_empty()&&v.rules.is_empty()&&v.source_sha256==asterion_store::persistence::hash(v.text.as_bytes()))}
     /// Textual discourse sees actual prose; exact vector artifacts remain

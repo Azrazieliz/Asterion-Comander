@@ -129,11 +129,17 @@ fn source_additive_readings(s:&Interaction,text:&str,language:&str,pack:&control
  }
  Ok(out)
 }
-pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{read_mode(s,text,language,grant,cancel,false)}
+fn read_mode(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool,events:bool)->Result<Option<Value>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let newly_loaded=!control_language_structure::multilingual_pack::loaded(language);let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let available=if newly_loaded{memory.saturating_sub(pack.manifest["residentBytes"].as_u64().unwrap_or(0))}else{memory};
  let graph=control_language_structure::analyze(&pack.model,text,available,cancel)?;
  if graph["tokens"].as_array().is_some_and(|v|v.iter().any(quantified_operator)){return Ok(None);}
+ if events&&event_frame::probe(&graph){
+  let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?;let mut rows=event_frame::read_rows(s,text,pack,&graph,&lattice,grant,cancel)?;
+  if !rows.is_empty(){let mut first=rows[0].clone();first["actualIndependentEventReadings"]=json!(rows);return Ok(Some(first));}
+  if event_frame::explicit_nonpresent(&graph){return Ok(None);}
+ }
  let mut rows=derive(s,text,language,pack,&graph,0);
  // A complete directly attested ordinary affirmative statement with a
  // decisive source transition margin need not pay for all alternate trees.
@@ -284,7 +290,8 @@ pub(super) fn choose_reference(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
 pub(super) fn pending_reference_roots(s:&Interaction)->BTreeSet<String>{let pending=&s.discourse[REFERENCE_PENDING];let mut roots=BTreeSet::new();if let Some(source)=pending["source"].as_str(){roots.insert(source.into());}for r in pending["choices"].as_array().into_iter().flatten(){roots.extend(multilingual_references::roots(&r["reading"]["meaning"]));}roots}
 pub(super) fn surviving_reference(s:&Interaction,removed:&BTreeSet<String>)->Value{if pending_reference_roots(s).is_disjoint(removed){s.discourse[REFERENCE_PENDING].clone()}else{Value::Null}}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let selection=automatic_language::candidates(s,grant)?;if quantified::begin(s,&selection,grant,cancel)?{return Ok(true);}if compound_first(s,&selection,grant,cancel)?{return Ok(true);}let mut candidates=vec![];for selected in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){let Some(row)=read(s,&s.text,selected,grant,cancel)?else{continue;};let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(witness)=automatic_language::lexical_witness(&selection,selected,lemma,"VERB",grant,cancel)?else{continue;};candidates.push((selected.clone(),row,witness));}if candidates.is_empty(){return offer_reference(s,&selection,grant,cancel);}if candidates.len()!=1||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}let (selected,row,witness)=candidates.pop().unwrap();
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let selection=automatic_language::candidates(s,grant)?;if quantified::begin(s,&selection,grant,cancel)?{return Ok(true);}if compound_first(s,&selection,grant,cancel)?{return Ok(true);}let mut candidates=vec![];for selected in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){let Some(row)=read_mode(s,&s.text,selected,grant,cancel,true)?else{continue;};let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(witness)=automatic_language::lexical_witness(&selection,selected,lemma,"VERB",grant,cancel)?else{continue;};candidates.push((selected.clone(),row,witness));}if candidates.is_empty(){return offer_reference(s,&selection,grant,cancel);}if candidates.len()!=1||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}let (selected,row,witness)=candidates.pop().unwrap();
+ if let Some(readings)=row["actualIndependentEventReadings"].as_array(){let mut qualified=vec![];for r in readings{let lemma=r["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(w)=automatic_language::lexical_witness(&selection,&selected,lemma,"VERB",grant,cancel)?else{continue;};let mut r=r.clone();r["meaning"]["sourceLanguageIdentification"]=w;qualified.push(r);}if !qualified.is_empty(){return event_frame::admit(s,&selected,qualified,grant,cancel);}}
  if row["meaning"]["sourceTypedAnswerConstraints"].is_array(){let candidates=row["actualIndependentTypedForeignReadings"].as_array().cloned().unwrap_or_else(||vec![row.clone()]);let mut meanings=vec![];for candidate in candidates{let lemma=candidate["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(source)=automatic_language::lexical_witness(&selection,&selected,lemma,"VERB",grant,cancel)?else{continue;};let mut meaning=candidate["meaning"].clone();meaning["sourceLanguageIdentification"]=source;meanings.push(meaning);}if meanings.len()==row["actualIndependentTypedForeignReadings"].as_array().map(Vec::len).unwrap_or(1)&&open_dialogue::typed_source_readings(s,&meanings,&selected,grant,cancel)?{return Ok(true);}s.meaning=json!({"act":"source-typed-role-query","actualOriginalTypedReadings":row,"originalTypedRoleConstraintsPreserved":true});s.language=selected;reject(s,"typed-original-source-proof-incomplete",json!({"originalTypedRoleConstraintsPreserved":true,"absenceIsFalse":false}));return Ok(true);}
  s.meaning=row["meaning"].clone();s.meaning["sourceLanguageIdentification"]=witness;s.interpretations=json!([{"meaning":s.meaning,"originalForeignStructure":row,"originalUtteranceSource":s.source,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=selected;experience(s,"language.native-multilingual-role-composition",1,Some(true),Value::Null);Ok(true)
@@ -324,14 +331,24 @@ fn render(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Opt
  Ok(candidates.into_iter().next().map(|(_,text,replay)|json!({"text":text,"realizer":"native-corpus-multilingual-role-replay/1","meaning":{"act":"assert","atoms":[atom]},"sourceSurfaceEvidence":replay,"exactSemanticReplay":true,"externalModel":false})))
 }
 pub(super) fn render_original_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{render(s,atom,grant,cancel)}
+/// Realize a native owner-attributed proposition from the assistant's
+/// actual response perspective. Verification still uses the original
+/// source-language parser: its expected *surface* atom is the reversible
+/// speaker/addressee projection, not a different underlying world claim.
+pub(super) fn render_reply_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let mut surface=atom.clone();let mut mappings=vec![];for(i,term)in surface.arguments.iter_mut().enumerate(){let from=term.as_str();if from==Some("we"){return Ok(None);}let to=match from{Some("i")=>Some("you"),Some("you")=>Some("i"),_=>None};if let Some(to)=to{mappings.push(json!({"rolePosition":i,"originalCanonicalParticipant":term,"outputPerspectiveSurfaceParticipant":to,"originalSpeaker":"owner","outputSpeaker":"assistant","reversibleParticipantIdentityPreserved":true}));*term=json!(to);}}
+ let Some(mut row)=render(s,&surface,grant,cancel)?else{return Ok(None);};if row["meaning"]["atoms"]!=json!([surface])||row["exactSemanticReplay"]!=true{return Ok(None);}
+ row["actualReplayedSurfaceAtom"]=json!(surface);row["actualOriginalCanonicalReplyAtom"]=json!(atom);row["actualOutputPerspectiveRoleMapping"]=json!(mappings);row["meaning"]=json!({"act":"assert","atoms":[atom]});row["actualNativeOutputPerspectiveReplay"]=json!(true);Ok(Some(row))
+}
+
 pub(super) fn reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
  if !matches!(s.language.as_str(),"fr"|"de")||s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true{return Ok(None);}
  let status=s.answers["status"].as_str().unwrap_or("");let german=s.language=="de";
  if s.meaning["act"]=="assert"&&status=="supported"{
-  if let Some(original)=s.meaning["crossContextCorrection"]["originalText"].as_str().or_else(||s.meaning["historicalOwnerCorrection"]["originalCurrentCorrectionText"].as_str()){
-   return Ok(Some(if german{format!("Ich habe die frühere Aussage entsprechend Ihrer Korrektur berichtigt: {original}")}else{format!("J’ai corrigé la déclaration précédente conformément à votre précision : {original}")}));
-  }
-  return Ok(Some(if german{format!("Ich habe Ihre Aussage festgehalten: {}",s.text)}else{format!("J’ai retenu votre déclaration : {}",s.text)}));
+  let correction=s.meaning["crossContextCorrection"].is_object()||s.meaning["historicalOwnerCorrection"].is_object()||s.revision_receipt["replacementSource"]==s.source;
+  let atoms=atoms(&s.meaning)?;let mut texts=vec![];let mut surfaces=vec![];for atom in &atoms{if let Some(r)=render_reply_atom(s,atom,grant,cancel)?{if let Some(t)=r["text"].as_str(){texts.push(t.to_owned());surfaces.push(r);}}}
+  let intro=match(german,correction){(true,true)=>"Ich habe die Berichtigung übernommen.",(false,true)=>"J’ai retenu votre rectification.",(true,false)=>"Ich habe das festgehalten.",_=>"J’ai noté cette information."};
+  if !surfaces.is_empty(){s.answers["foreignSurfaceRealization"]=json!(surfaces);}return Ok(Some(if texts.len()==atoms.len()&&!texts.is_empty(){format!("{intro} {}",texts.join(" "))}else{intro.into()}));
  }
  if s.meaning["act"]!="query"{return Ok(None);}
  if status=="unknown"{return Ok(Some(if german{"Mir fehlen ausreichende Belege für diese Beziehung."}else{"Je ne dispose pas d’éléments suffisants pour établir cette relation."}.into()));}
@@ -345,12 +362,12 @@ pub(super) fn reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   if let Ok(bindings)=decode::<Bindings>(&row["bindings"],"foreign query bindings"){
    for name in bindings.values().filter_map(Value::as_str){names.insert(scoped_subject_label(s,name));}
    let atom=semantic::substitute_atom(&query,&bindings)?;
-   if let Some(text)=render(s,&atom,grant,cancel)?{if !realized.contains(&text){realized.push(text);}}
+   if let Some(text)=render_reply_atom(s,&atom,grant,cancel)?{if !realized.contains(&text){realized.push(text);}}
   }
  }
  if s.meaning["conversationIntent"]["explanatoryPurpose"]==true&&status=="supported"{
   let mut pending=vec![];for row in s.answers["solutions"].as_array().into_iter().flatten().take(6){for ev in row["evidence"].as_array().into_iter().flatten(){if let Some(id)=ev["belief"].as_str(){if let Some(slot)=s.knowledge.beliefs.iter().position(|b|b.as_ref().is_some_and(|b|b.id==id)){pending.push(slot);}}}}
-  let mut seen=BTreeSet::new();let mut witnesses=vec![];while let Some(slot)=pending.pop(){if seen.len()>=24||!seen.insert(slot){continue;}let Some(b)=s.knowledge.beliefs.get(slot).and_then(Option::as_ref)else{continue;};if b.epistemic.conditional()||!b.valid.contains(s.time){continue;}pending.extend(b.parents.iter().copied());if b.atom==query||b.atom==query.opposite(){continue;}if let Some(text)=render(s,&b.atom,grant,cancel)?{witnesses.push(json!({"text":text["text"],"atom":b.atom,"sources":b.sources,"exactNativeSurfaceReplay":text}));}if witnesses.len()>=6{break;}}
+  let mut seen=BTreeSet::new();let mut witnesses=vec![];while let Some(slot)=pending.pop(){if seen.len()>=24||!seen.insert(slot){continue;}let Some(b)=s.knowledge.beliefs.get(slot).and_then(Option::as_ref)else{continue;};if b.epistemic.conditional()||!b.valid.contains(s.time){continue;}pending.extend(b.parents.iter().copied());if b.atom==query||b.atom==query.opposite(){continue;}if let Some(text)=render_reply_atom(s,&b.atom,grant,cancel)?{witnesses.push(json!({"text":text["text"],"atom":b.atom,"sources":b.sources,"exactNativeSurfaceReplay":text}));}if witnesses.len()>=6{break;}}
   if !witnesses.is_empty(){s.answers["foreignExplanatorySupport"]=json!(witnesses);let body=witnesses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" ");let intro=if german{"Die verfügbaren Belege dafür:"}else{"Les éléments qui étayent cette relation :"};let lead=realized.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" ");return Ok(Some(format!("{lead} {intro} {body}").trim().to_owned()));}
  }
  if !realized.is_empty(){
@@ -367,3 +384,18 @@ pub(super) fn embedded_query(s:&Interaction,language:&str,pack:&control_language
 }
 
 pub(super) fn composed_quantifier_readings(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{quantified::composed_readings(s,pack,graph,rank,memory,cancel)}
+
+mod event_frame;
+pub(super) fn choose_event(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{event_frame::choose(s,grant,c)}
+pub(super) fn event_reply(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{event_frame::reply(s,grant,c)}
+pub(super) fn observe_event(s:&mut Interaction){event_frame::observe(s)}
+pub(super) fn event_roots(s:&Interaction)->BTreeSet<String>{event_frame::roots(s)}
+pub(super) fn event_surviving(s:&Interaction,r:&BTreeSet<String>)->Value{event_frame::surviving(s,r)}
+pub(super) fn begin_event_response(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{event_frame::begin_response(s,grant,c)}
+pub(super) fn advance_event_response(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{event_frame::advance_response(s,grant,c)}
+pub(super) fn event_continuation_begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{event_frame::continuation_begin(s,grant,c)}
+pub(super) fn event_continuation_choose(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{event_frame::continuation_choose(s,grant,c)}
+pub(super) fn event_continuation_reply(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{event_frame::continuation_reply(s,grant,c)}
+pub(super) fn event_continuation_roots(s:&Interaction)->BTreeSet<String>{event_frame::continuation_roots(s)}
+pub(super) fn event_continuation_surviving(s:&Interaction,r:&BTreeSet<String>)->Value{event_frame::continuation_surviving(s,r)}
+pub(super) fn event_continuation_observe(s:&mut Interaction){event_frame::continuation_observe(s)}

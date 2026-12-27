@@ -156,7 +156,7 @@ fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value,host_resident:bool)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
@@ -1125,6 +1125,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_transfer_choose(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_event_continuation_choose(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_event_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::context_resume_choose(s,grant,cancel)?{return Ok(());}
@@ -1137,6 +1139,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::project_intent_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::proposition_context_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::mixed_source_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_event_continuation_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_factorized_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::composed_scope_first(s,grant,cancel)?{return Ok(());}
@@ -1869,6 +1872,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
         "semantic-discourse-realize"=>dialogue::advance_proof_discourse(s,grant,cancel)?,
+        "multilingual-event-realize"=>dialogue::advance_foreign_event_response(s,grant,cancel)?,
         "answer"=>{
             if open_dialogue::factorized_answer(s,grant,time,cancel)?{return Ok(());}
             if s.meaning["act"]=="source-reference-under-inquiry"{return open_dialogue::finish_ambiguous_source_reference(s,grant,cancel);}
@@ -1902,6 +1906,8 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 if dialogue::existential_context_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::lexical_relation_explain(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::source_event_perspective_query(s,&lexical_grant,cancel)?{return Ok(());}
+                if let Some(reply)=dialogue::foreign_event_continuation_reply(s,&lexical_grant,cancel)?{s.responses.push(json!({"text":reply,"basis":"exact-source-event-continuation-proof"}));s.phase="done".into();s.blocker=Value::Null;return Ok(());}
+                if dialogue::foreign_event_response_first(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::semantic_communication_finish(s,&lexical_grant,cancel)?{return Ok(());}
                 if projection==query::Projection::GroundedAlternatives{
                     if let Some(reply)=dialogue::verified_alternative_reply(s){
@@ -1940,6 +1946,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 }else if let Some(reply)=dialogue::source_event_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::interlingual_class_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::japanese_case_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
+                }else if let Some(reply)=dialogue::foreign_event_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::foreign_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::role_equivalence_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::scope_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;

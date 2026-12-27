@@ -115,9 +115,9 @@ fn retain(s:&mut Interaction,mut new:Vec<Value>){let mut old=retained(s);old.ret
 fn status(c:&Candidate)->&'static str{if !c.contrary.is_empty(){"refuted"}else if !c.heldout.is_empty(){"source-disjoint-validated-hypothesis"}else{"hypothesis-awaiting-independent-evidence"}}
 fn suggestion_text(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<String,String>{
  if matches!(s.language.as_str(),"fr"|"de"){
-  let prefix=format!("{}:",s.language);if a.predicate.starts_with(prefix.as_str()){if let Some(r)=foreign_roles::render_original_atom(s,a,grant,cancel)?{if let Some(text)=r["text"].as_str(){return Ok(text.into());}}}
+  let prefix=format!("{}:",s.language);if a.predicate.starts_with(prefix.as_str()){if let Some(r)=foreign_roles::render_reply_atom(s,a,grant,cancel)?{if let Some(text)=r["text"].as_str(){return Ok(text.into());}}}
   let mappings=role_equivalence_learning::correction_candidates(s,a,cancel).into_iter().filter(|v|v["atom"]["predicate"].as_str().is_some_and(|p|p.starts_with(prefix.as_str()))).collect::<Vec<_>>();
-  if mappings.len()==1{let target=decode::<Atom>(&mappings[0]["atom"],"source-qualified native output mapping")?;if let Some(r)=foreign_roles::render_original_atom(s,&target,grant,cancel)?{if let Some(text)=r["text"].as_str(){return Ok(text.into());}}}
+  if mappings.len()==1{let target=decode::<Atom>(&mappings[0]["atom"],"source-qualified native output mapping")?;if let Some(r)=foreign_roles::render_reply_atom(s,&target,grant,cancel)?{if let Some(text)=r["text"].as_str(){return Ok(text.into());}}}
  }
  if let Some(text)=realize_scoped_leaf(s,&json!(a),grant,cancel)?{return Ok(text);}
  Ok(format!("{}{}({})",if a.negative{"not "}else{""},a.predicate,a.arguments.iter().map(|v|v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", ")))

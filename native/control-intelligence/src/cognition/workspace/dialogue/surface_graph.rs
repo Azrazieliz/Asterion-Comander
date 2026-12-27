@@ -47,7 +47,7 @@ pub(super) fn realize_multilingual(s:&Interaction,a:&Atom,grant:&Value,cancel:&A
   }
  }
  let Some((target,mapping))=mapped.into_iter().next()else{return Ok(None);};
- let result=if language=="ja"{japanese_roles::render_original_atom(s,&target,grant,cancel)?}else{foreign_roles::render_original_atom(s,&target,grant,cancel)?};
+ let result=if language=="ja"{japanese_roles::render_original_atom(s,&target,grant,cancel)?}else{foreign_roles::render_reply_atom(s,&target,grant,cancel)?};
  Ok(result.map(|mut r|{r["originalCanonicalAtom"]=json!(a);r["realizedTargetAtom"]=json!(target);if mapping["localSourceScopeOnly"]==true{r["ownerQualifiedLocalSourceRoleMapping"]=mapping;}else{r["independentlyQualifiedSourceRoleMapping"]=mapping;}r["originalSemanticScopePreserved"]=json!(true);r}))
 }
 /// Coherent target-language proof clauses ordered by original witness
