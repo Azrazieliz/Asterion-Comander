@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use crate::cognition::continuation;
 const SCHEMA:&str="asterion.control.actual-native-graph-fit-frontier/1";
 const STRUCTURAL_SCHEMA:&str="asterion.control.actual-native-graph-fit-frontier/2";
+const PROCEDURE_SCHEMA:&str="asterion.control.actual-native-graph-fit-frontier/3";
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native graph fit transfer".into())}else{Ok(())}}
 fn current_ports(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize)->R<()>{
  if depth>64{return Err("E_RESOURCE: native graph original role nesting".into());}if s["optional"]==true||s["kind"]=="supplied-by-upstream"{return Ok(());}
@@ -22,7 +23,7 @@ fn current_ports(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize)->R<()>{
 /// already excluded any retained source or source-content overlap with the
 /// independent assessment. Require every original graph stage in that exact
 /// revalidated inventory, rather than taking an unrelated current skill.
-fn prepare(q:&Value,mapping:&Value,corpus:&Value,structural:bool,c:&AtomicBool)->R<Vec<Value>>{
+fn prepare(q:&Value,mapping:&Value,corpus:&Value,structural:bool,include_single:bool,c:&AtomicBool)->R<Vec<Value>>{
  let mut current=vec![];for role in mapping["inputRoles"].as_array().into_iter().flatten(){current_ports(&role["shape"],&format!("/{}",esc(st(role,"role")?)),&mut current,0)?;}
  let desired=st(mapping,"fieldRole")?;let types=current.iter().filter_map(|p|Some((p.path.clone(),grammar_type(&p.shape)?))).collect::<BTreeMap<_,_>>();
  let base=corpus.as_array().ok_or("E_INTEGRITY: exact current original native operator inventory")?;
@@ -31,7 +32,7 @@ fn prepare(q:&Value,mapping:&Value,corpus:&Value,structural:bool,c:&AtomicBool)-
  let mut plans=vec![];
  for(name,cap)in q["skills"].as_object().into_iter().flatten(){
   stop(c)?;if !name.starts_with("project:")&&!name.starts_with("transient-study:"){continue;}
-  let b=&cap["body"];let Some(stages)=b["stages"].as_array()else{continue;};let Some(links)=b["links"].as_array()else{continue;};if stages.len()<2||links.is_empty(){continue;}
+  let b=&cap["body"];let Some(stages)=b["stages"].as_array()else{continue;};let Some(links)=b["links"].as_array()else{continue;};if stages.is_empty()||stages.len()==1&&!include_single||stages.len()>1&&links.is_empty()||stages.len()==1&&!links.is_empty(){continue;}
   let mut exact_inventory=vec![];let mut dependency=BTreeSet::new();let mut pins=BTreeSet::new();let mut support=vec![];
   for stage in stages{
    let expected=format!("acquired-skill:{name}:{}:{}",cap["digest"],stage["id"]);
@@ -62,9 +63,9 @@ fn prepare(q:&Value,mapping:&Value,corpus:&Value,structural:bool,c:&AtomicBool)-
   let upper=(if structural{roots.iter().map(role_decomposition::upper).fold(0u64,u64::saturating_add)}else{roles.iter().map(|r|r["choices"].as_array().and_then(|a|a.first()).and_then(|r|r["literalRoleScore"].as_u64()).unwrap_or(0)).sum::<u64>()}).saturating_add(targets[0]["literalRoleScore"].as_u64().unwrap_or(0));
   let mut plan=json!({"alias":name,"capsuleDigest":id,"originalInventoryWitnessPins":exact_inventory,"originalStageProgramDigests":stages.iter().map(|s|&s["programDigest"]).collect::<Vec<_>>(),
    "originalTypedLinkDigest":sha(&json!(links).to_string()),"roles":roles,"targets":targets,"sourceLineage":dependency,"sourceContentLineage":pins,"retainedSourceEvidence":support,"inputTypes":types,"literalRoleScoreUpperBound":upper});
-  if structural{plan["structuralRoleRoots"]=json!(roots);}plans.push(plan);
+  if structural{plan["structuralRoleRoots"]=json!(roots);}if include_single{plan["actualOriginalProcedureStageCount"]=json!(stages.len());}plans.push(plan);
  }
- plans.sort_by_key(|p|(std::cmp::Reverse(p["literalRoleScoreUpperBound"].as_u64().unwrap_or(0)),p["capsuleDigest"].as_str().unwrap_or("").to_owned(),p["alias"].as_str().unwrap_or("").to_owned()));Ok(plans)
+ plans.sort_by_key(|p|(std::cmp::Reverse(p["literalRoleScoreUpperBound"].as_u64().unwrap_or(0)),p["actualOriginalProcedureStageCount"].as_u64().unwrap_or(0),p["capsuleDigest"].as_str().unwrap_or("").to_owned(),p["alias"].as_str().unwrap_or("").to_owned()));Ok(plans)
 }
 fn empty_assignment()->Value{json!({"selected":[],"next":[0],"done":false})}
 /// Exact finite constraint frontier, most constrained original role first.
@@ -112,12 +113,13 @@ fn candidate(q:&Value,plan:&Value,assignment:&Value,target:&Value,mapping:&Value
  let mut donor=json!({"sourceRoot":format!("qualified-graph-operator:{identity}"),"sourceLineage":plan["sourceLineage"],"sourceContentLineage":plan["sourceContentLineage"],"retainedSourceEvidence":plan["retainedSourceEvidence"],"program":program,"inputTypes":plan["inputTypes"],
   "actualFrozenWholeGraphDonor":{"originalCapsuleDigest":cap["digest"],"exactStageProgramDigests":plan["originalStageProgramDigests"],"originalTypedLinkDigest":plan["originalTypedLinkDigest"],"currentInputRoleCorrespondence":bindings,"originalTargetOutputPath":path,"currentOutputType":mapping["outputType"],"literalRoleScore":assignment["literalRoleScore"],"originalExternalRoleContractUsed":true,"exactOriginalNestedLinksPreserved":true,"completeOriginalStageContractsGuarded":true,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false}});
  if plan["structuralRoleRoots"].is_array(){let receipt=&mut donor["actualFrozenWholeGraphDonor"];receipt["actualOriginalStructuralRoleDecomposition"]=json!({"originalRoleTreeDigest":sha(&plan["structuralRoleRoots"].to_string()),"selectedRecordAssemblyVariants":assignment["assembled"],"selectedOptionalOmissions":assignment["omitted"],"exactStructuralDecisionIndices":assignment["actualRoleDecompositionDecisions"],"noIndependentOutcomeUsed":true});}
+ if plan["actualOriginalProcedureStageCount"].is_number(){donor["actualFrozenWholeGraphDonor"]["actualOriginalProcedureStageCount"]=plan["actualOriginalProcedureStageCount"].clone();donor["actualFrozenWholeGraphDonor"]["actualCompleteSingleStageNativeProcedureCandidate"]=json!(plan["actualOriginalProcedureStageCount"]==1);}
  Ok(donor)
 }
-fn report(cursor:&Value,plans:usize)->Value{json!({"actualOriginalGraphPlanCount":plans,"actualCompletedGraphPlanCount":cursor["planAt"],"actualGraphFitCandidatesAttempted":cursor["attempted"],"actualGraphFitCounterexamples":cursor["contradicted"],"actualGraphConstructionBlockers":cursor["constructionBlocked"],"actualCurrentGraphRoleFrontierRemaining":cursor["planAt"].as_u64().unwrap_or(0)<plans as u64,"independentOutcomeLabelsConsulted":false,"externalEffectsAuthorized":false})}
+fn report(cursor:&Value,plans:usize)->Value{json!({"actualOriginalGraphPlanCount":plans,"actualOriginalSingleStageAndLinkedGraphProceduresAdmitted":cursor["schema"]==PROCEDURE_SCHEMA,"actualCompletedGraphPlanCount":cursor["planAt"],"actualGraphFitCandidatesAttempted":cursor["attempted"],"actualGraphFitCounterexamples":cursor["contradicted"],"actualGraphConstructionBlockers":cursor["constructionBlocked"],"actualCurrentGraphRoleFrontierRemaining":cursor["planAt"].as_u64().unwrap_or(0)<plans as u64,"independentOutcomeLabelsConsulted":false,"externalEffectsAuthorized":false})}
 fn advance_target(cursor:&mut Value){cursor["targetAt"]=json!(cursor["targetAt"].as_u64().unwrap_or(0).saturating_add(1));cursor["candidate"]=Value::Null;cursor["caseAt"]=json!(0);cursor["vm"]=Value::Null;cursor["fitWitnesses"]=json!([]);}
 pub(in super::super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
- stop(c)?;let structural=checkpoint.is_null()||checkpoint["schema"]==STRUCTURAL_SCHEMA;let schema=if structural{STRUCTURAL_SCHEMA}else{SCHEMA};let plans=prepare(q,mapping,corpus,structural,c)?;let rows=fit.as_array().filter(|r|r.len()>=2).ok_or("E_EVIDENCE: current original graph construction observations")?;
+ stop(c)?;let include_single=checkpoint.is_null()||checkpoint["schema"]==PROCEDURE_SCHEMA;let structural=include_single||checkpoint["schema"]==STRUCTURAL_SCHEMA;let schema=if include_single{PROCEDURE_SCHEMA}else if structural{STRUCTURAL_SCHEMA}else{SCHEMA};let plans=prepare(q,mapping,corpus,structural,include_single,c)?;let rows=fit.as_array().filter(|r|r.len()>=2).ok_or("E_EVIDENCE: current original graph construction observations")?;
  if rows.iter().any(|r|r["partition"]!="fit"){return Err("E_SCOPE: graph fit frontier received nonconstruction observation".into());}
  let inventory=sha(&json!(plans).to_string());let fit_digest=sha(&fit.to_string());
  let mut cursor=if checkpoint.is_null(){json!({"schema":schema,"originalInventoryDigest":inventory,"originalFitDigest":fit_digest,"planAt":0,"assignmentCursor":empty_assignment(),"activeAssignment":null,"targetAt":0,"candidate":null,"caseAt":0,"vm":null,"fitWitnesses":[],"attempted":0,"contradicted":0,"constructionBlocked":0})}else{checkpoint.clone()};
