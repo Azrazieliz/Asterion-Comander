@@ -44,8 +44,8 @@ fn mention_domains(scene:&Value,cl:&Clause,gaps:&BTreeSet<String>,literal_refs:&
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source mention-domain acquisition".into());}
   let participants=cl.native["sourceRoleParticipants"].as_array().into_iter().flatten().filter(|r|variable(&r["entity"])==Some(key.as_str())||r["entity"].as_str().and_then(|v|literal_refs.get(v)).is_some_and(|id|id==key)).collect::<Vec<_>>();
   let gap=cl.native["unresolvedReferences"].as_array().into_iter().flatten().find(|r|["actualOccurrenceVariable","variable","referenceVariable"].iter().any(|k|r[*k].as_str()==Some(key.as_str())));
-  let mut spans=participants.iter().filter_map(|r|span(&r["originalSourceSpan"])).collect::<BTreeSet<_>>();
-  if let Some(g)=gap{if let Some(sp)=span(&g["actualOriginalReferenceSpan"]).or_else(||span(&g["originalMentionSpan"])){spans.insert(sp);}}
+  let shift=|sp:(usize,usize)|if cl.native["actualOriginalClauseLocalInputSpan"]==json!([cl.start,cl.end])&&sp.1<=cl.end-cl.start{(cl.start+sp.0,cl.start+sp.1)}else{sp};let mut spans=participants.iter().filter_map(|r|span(&r["originalSourceSpan"]).map(shift)).collect::<BTreeSet<_>>();
+  if let Some(g)=gap{if let Some(sp)=span(&g["actualOriginalReferenceSpan"]).or_else(||span(&g["originalMentionSpan"])){spans.insert(shift(sp));}}
   let mut options=BTreeMap::<String,Vec<Value>>::new();for id in prior{if checked(&scene["occurrences"][id]){options.entry(id.clone()).or_default().push(json!({"actualRevalidatedPriorSourceReferent":id}));}}
   for(id,w)in contextual{options.entry(id.clone()).or_default().extend(w.clone());}
   // Only original named descriptors attached to this mention can extend or
