@@ -176,12 +176,12 @@ impl PlanState{
                         }
                     }else{
                         let index=self.match_index.as_ref().ok_or("E_CONTINUATION: exact state join index")?;
-                        let chosen=if let Some(remaining)=&frame.remaining{match frame.selected{Some(i)=>Some(i),None=>index.choose(op,remaining,&frame.bindings)?}}else{Some(frame.premise)};
+                        let chosen=if let Some(remaining)=&frame.remaining{match frame.selected{Some(i)=>Some(i),None=>index.choose(op,remaining,&frame.bindings,world)?}}else{Some(frame.premise)};
                         if let Some(at)=chosen{
                             frame.selected=frame.remaining.as_ref().map(|_|at);
-                            if let Some(i)=index.next(op,at,&frame.bindings,frame.candidate)?{
+                            if let Some(i)=index.next(op,at,&frame.bindings,frame.candidate,world)?{
                                 let candidate=&world[i];frame.candidate=i+1;ex.stack.push(frame.clone());let mut b=frame.bindings.clone();
-                                if !index.has(&candidate.opposite())&&unify_atom(&op.preconditions[at],candidate,&mut b)?&&(!self.causal_guidance||binding_agenda::newly_grounded_constraints(op,&frame.bindings,&b)?){
+                                if !index.has(&candidate.opposite(),world)&&unify_atom(&op.preconditions[at],candidate,&mut b)?&&(!self.causal_guidance||binding_agenda::newly_grounded_constraints(op,&frame.bindings,&b)?){
                                     let remaining=frame.remaining.map(|mut rows|{rows.retain(|i|*i!=at);rows});
                                     ex.stack.push(MatchFrame{premise:frame.premise+1,candidate:0,bindings:b,remaining,selected:None});
                                 }

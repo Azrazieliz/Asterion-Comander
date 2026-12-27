@@ -138,11 +138,11 @@ impl Agenda{
  /// world observation. This structure is suitable for subsequent knowledge
  /// acquisition/engineering rather than repeating the entire search.
  pub(super) fn gaps(&self,node:&Node,operators:&[Operator])->Value{
-  let actual=node.facts.iter().map(Atom::key).collect::<BTreeSet<_>>();let mut rows=vec![];
+  let actual=&node.facts;let mut rows=vec![];
   for target in self.milestones.get(node.milestone).into_iter().flatten().chain(&self.goals){
-   if actual.contains(&target.atom.key())&&!actual.contains(&target.atom.opposite().key()){continue;}
+   if actual.contains(&target.atom)&&!actual.contains(&target.atom.opposite()){continue;}
    let mut alternatives=vec![];for s in target.supports.iter().take(12){let op=&operators[s.operator];let mut required=vec![];
-    for a in &s.requirements{let grounded=a.arguments.iter().all(|v|variables(v).is_empty());let state=if !grounded{"binding-unresolved"}else if actual.contains(&a.key())&&!actual.contains(&a.opposite().key()){"observed-in-hypothetical-search-state"}else if actual.contains(&a.opposite().key()){"opposite-present"}else{"not-established"};if state!="observed-in-hypothetical-search-state"{let producers=self.source_producers.get(&signature(a)).into_iter().flatten().take(16).map(|&i|json!({"operator":operators[i].id,"sources":operators[i].sources})).collect::<Vec<_>>();required.push(json!({"atom":a,"state":state,"possibleUpstreamProducerSchemas":producers,"missingAnyAcquiredProducerForRelation":producers.is_empty(),"groundedApplicabilityNotEstablished":true}));}}
+    for a in &s.requirements{let grounded=a.arguments.iter().all(|v|variables(v).is_empty());let state=if !grounded{"binding-unresolved"}else if actual.contains(a)&&!actual.contains(&a.opposite()){"observed-in-hypothetical-search-state"}else if actual.contains(&a.opposite()){"opposite-present"}else{"not-established"};if state!="observed-in-hypothetical-search-state"{let producers=self.source_producers.get(&signature(a)).into_iter().flatten().take(16).map(|&i|json!({"operator":operators[i].id,"sources":operators[i].sources})).collect::<Vec<_>>();required.push(json!({"atom":a,"state":state,"possibleUpstreamProducerSchemas":producers,"missingAnyAcquiredProducerForRelation":producers.is_empty(),"groundedApplicabilityNotEstablished":true}));}}
     alternatives.push(json!({"operator":op.id,"originalSources":op.sources,"remainingPrerequisites":required,"operatorIndependentlyQualified":op.independently_qualified,"authorityGranted":false}));}
    rows.push(json!({"unfulfilledObjective":target.atom,"candidateProducers":alternatives,"missingAcquiredProducer":target.supports.is_empty()&&!target.support_scan_bounded,"possibleRelationProducerCount":target.producer_count,"producerSupportScanBounded":target.support_scan_bounded,"negativeWorldClaim":false,"sourceBounded":true}));
   }

@@ -139,3 +139,27 @@ pub fn anti_unify(examples:&[Value])->Result<Value,String>{
         assert_eq!(substitute(&g,&b).unwrap(),json!({"edge":[{"id":"c"},{"id":"c"}],"kind":"owned"}));
     }
 }
+
+/// Conservative canonical key for exact ground-term postings. Unlike raw
+/// JSON serialization, this is invariant to object insertion order. Values
+/// whose represented numeric equality cannot be guaranteed by a key (e.g.
+/// floating-point signed zero or implementation-specific decimal encodings)
+/// deliberately fall back to structural unification instead of being pruned.
+pub(crate) fn exact_term_posting_key(value:&Value)->Option<String>{
+ fn append(v:&Value,out:&mut String,depth:usize)->Option<()>{
+  if depth>64||out.len()>512{return None;}
+  match v{
+   Value::Null=>out.push('n'),Value::Bool(b)=>out.push(if *b{'t'}else{'f'}),
+   Value::Number(n)=>{if !n.is_i64()&&!n.is_u64(){return None;}out.push('i');out.push_str(&n.to_string());out.push(';');}
+   Value::String(s)=>{out.push('s');out.push_str(&serde_json::to_string(s).ok()?);}
+   Value::Array(values)=>{out.push('[');for a in values{append(a,out,depth+1)?;out.push(',');}out.push(']');}
+   Value::Object(map)=>{if variable(v).is_some(){return None;}out.push('{');let mut keys=map.keys().collect::<Vec<_>>();keys.sort_unstable();for k in keys{out.push_str(&serde_json::to_string(k).ok()?);out.push(':');append(map.get(k)?,out,depth+1)?;out.push(',');}out.push('}');}
+  }
+  (out.len()<=512).then_some(())
+ }
+ let mut out=String::new();append(value,&mut out,0)?;Some(out)
+}
+pub(crate) fn exact_atom_posting_key(atom:&Atom)->Option<String>{
+ let keys=atom.arguments.iter().map(exact_term_posting_key).collect::<Option<Vec<_>>>()?;
+ serde_json::to_string(&(atom.index_key(),keys)).ok().filter(|s|s.len()<=4096)
+}

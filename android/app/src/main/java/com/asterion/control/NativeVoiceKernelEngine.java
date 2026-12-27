@@ -173,6 +173,18 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         observeCandidate(id, result);
         if (acceptedBinding != null) verifyAccepted(id, result);
     }
+    @Override public NativeVoiceRuntime.ProvisionalHypothesis observeHypothesis(NativeVoiceRuntime.NativeId id)throws Exception{
+        if(acceptedBinding==null)return null;
+        synchronized(this){if(!acceptedSessions.contains(id))return null;}
+        JSONObject r=call(request("voice.observeHypothesis",id).put("acceptanceId",acceptedBinding.id()).put("artifactSha256",acceptedBinding.artifact()));
+        if(unsignedInteger(r,"handle")!=id.handle()||unsignedInteger(r,"epoch")!=id.epoch()||exactBoolean(r,"recognitionAcquired")||exactBoolean(r,"finalSegment"))throw new IllegalStateException("E_PROTOCOL: partial observation is not final recognition");
+        JSONObject v=r.optJSONObject("conditionalPrefixObservation");if(v==null)return null;
+        if(!"asterion.control.native-accepted-acoustic-prefix-observation/1".equals(v.getString("schema"))||!acceptedBinding.id().equals(v.getString("actualSpeechAcceptanceId"))||!acceptedBinding.artifact().equals(v.getString("actualAcceptedModelArtifactSha256"))||unsignedInteger(v,"actualNativeSessionEpoch")!=id.epoch()||exactBoolean(v,"speechRecognitionAcquired")||exactBoolean(v,"finalSegment")||!v.getString("actualOriginalAcceptedPcmPrefixSha256").matches("[a-f0-9]{64}"))throw new IllegalStateException("E_PROTOCOL: partial source or model changed");
+        JSONArray alternatives=v.getJSONArray("actualRetainedBeamAlternatives");if(alternatives.length()==0||alternatives.length()>3)return null;
+        String text=alternatives.getJSONObject(0).getString("conditionalPartialText");if(text.isBlank())return null;
+        synchronized(this){if(!acceptedSessions.contains(id))return null;}
+        return new NativeVoiceRuntime.ProvisionalHypothesis(text,unsignedInteger(v,"actualOriginalAcceptedPcmSourceFrames"),v.toString());
+    }
     @Override public NativeVoiceRuntime.Recognition finish(NativeVoiceRuntime.NativeId id, boolean truncated) throws Exception {
         JSONObject result = call(request("voice.finish", id).put("truncated", truncated));
         observeCandidate(id, result);
@@ -206,7 +218,8 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         if (text.isBlank() || !textDigest(text).equals(confirmed.getString("transcriptSha256")))
             throw new IllegalStateException("E_PROTOCOL: confirmed transcript identity changed");
         synchronized (this) { if (!acceptedSessions.remove(id)) throw new IllegalStateException("E_STALE: accepted turn retired"); }
-        return new NativeVoiceRuntime.Recognition(text, acceptedBinding.language(), true, true, "accepted_recognition");
+        JSONObject revision=confirmed.optJSONObject("actualStreamingSourceRevisionReceipt");
+        return new NativeVoiceRuntime.Recognition(text, acceptedBinding.language(), true, true, "accepted_recognition",revision==null?null:revision.toString());
     }
     @Override public void validateRecognitionForDispatch(NativeVoiceRuntime.NativeId id, NativeVoiceRuntime.Recognition recognition) throws Exception {
         if (!recognition.acquired()) return;

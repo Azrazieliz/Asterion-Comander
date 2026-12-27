@@ -2,15 +2,14 @@
 //! truth-maintenance engine. This is a general execution primitive for
 //! linguistic, visual, document, planning, and acquired knowledge atoms.
 use super::reason::Belief;
-use super::terms::{variables, substitute_atom, Atom, Bindings};
+use super::terms::{exact_term_posting_key, substitute_atom, Atom, Bindings};
 use std::collections::BTreeMap;
 
 const EXACT_TERM_INDEX_BYTES:usize=8<<20;
 const MAX_TERM_BYTES:usize=256;
 
 pub(super) fn term_key(atom:&Atom,slot:usize,term:&serde_json::Value)->Option<(String,usize,String)>{
- if !variables(term).is_empty(){return None;}
- let key=serde_json::to_string(term).ok()?;if key.len()>MAX_TERM_BYTES{return None;}Some((atom.index_key(),slot,key))
+ let key=exact_term_posting_key(term)?;if key.len()>MAX_TERM_BYTES{return None;}Some((atom.index_key(),slot,key))
 }
 #[derive(Clone,Debug)]
 pub(super) struct TermIndex{postings:BTreeMap<(String,usize,String),Vec<usize>>,complete:bool,bytes:usize}

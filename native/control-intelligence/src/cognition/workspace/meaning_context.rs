@@ -165,7 +165,7 @@ pub(super) fn admit(s:&mut Interaction)->Result<bool,String>{
  let (graph,roots)=match build_current(s){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  if roots.is_empty(){return Ok(false);}let record=seal(json!({"schema":CURRENT_SCHEMA,"originalUtteranceSource":s.source,"originalUtteranceSha256":hash(&s.text),"originalMeaningDigest":identity,"actualPrimaryRoots":roots,"graph":graph,"externalEffectsAuthorized":false}))?;
  if !serialized_extent(&record).is_ok_and(|n|n<=MAX_RECEIPT_BYTES){return Ok(false);}
- s.discourse[CURRENT]=record;Ok(true)
+ s.discourse[CURRENT]=record;let _=super::goal_learning_profile::retain_current_accepted_meaning(s)?;Ok(true)
 }
 fn current(s:&Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{
  let row=&s.discourse[CURRENT];if !valid(row,CURRENT_SCHEMA)||row["originalUtteranceSource"]!=s.source||row["originalUtteranceSha256"]!=hash(&s.text)||row["originalMeaningDigest"]!=meaning_digest(s)?{return Ok(None);}

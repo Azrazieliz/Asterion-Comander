@@ -530,6 +530,18 @@ impl Stream{
         }Ok(())
     }
     pub fn observation(&self)->Observation{self.beam.observe()}
+    /// Read the existing incremental beam without finishing, restarting,
+    /// rescoring prior PCM or authorizing dialogue from a partial sequence.
+    pub(crate) fn prefix_hypotheses(&self)->Value{
+        if self.closed||self.failed||self.model.training_updates==0||!self.activity{return Value::Null;}
+        let o=self.beam.observe();if o.frames<5{return Value::Null;}
+        let symbols=|tokens:&[usize]|tokens.iter().filter_map(|i|self.model.spec.vocabulary.get(*i)).map(String::as_str).collect::<String>();
+        let text=|tokens:&[usize]|{let encoded=symbols(tokens);if self.model.spec.encoder_profile.phonetic(){super::phonetic_units::decode(&encoded,&self.model.spec.lexical_prior).ok().map(|d|d.text).unwrap_or_default()}else{encoded}};
+        let alternatives=o.alternatives.iter().take(3).map(|a|json!({"conditionalPartialText":text(&a.tokens),"actualRetainedAcousticTokenSequence":a.tokens,"actualRetainedBeamLogMass":a.log_mass,"conditionalBestAlignmentAnalysisSampleSpans":a.spans.iter().take(128).map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect::<Vec<_>>()})).collect::<Vec<_>>();
+        if alternatives.first().and_then(|a|a["conditionalPartialText"].as_str()).is_none_or(|v|v.trim().is_empty()){return Value::Null;}
+        json!({"actualScoredAnalysisFrames":o.frames,"actualSharedSurvivingTokenPrefix":o.shared_prefix,"conditionalSharedPrefixText":text(&o.shared_prefix),"actualRetainedBeamAlternatives":alternatives,"actualLeadingSequenceMargin":o.margin(),"prefixMayBeRevised":true,"speechRecognitionAcquired":false,"finalSegment":false,"wordTimingEstablished":false})
+    }
+
     pub fn cancel(&mut self){self.failed=true;self.closed=true;self.state.fill(0.0);self.context.retire();self.beam.cancel();}
     pub fn finish(&mut self,truncated:bool)->Result<Value,String>{
         if self.closed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}

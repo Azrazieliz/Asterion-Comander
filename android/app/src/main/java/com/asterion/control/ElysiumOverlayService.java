@@ -604,7 +604,7 @@ public final class ElysiumOverlayService extends Service {
         state.setText("Start a local, foreground conversation about the already selected screen. Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium uses Control’s current verified language model, not saved conversation content. No transcript or raster is saved.");
         heard.setTextIsSelectable(true);answer.setTextIsSelectable(true);content.addView(state);content.addView(heard);content.addView(answer);
         android.widget.Button start=new android.widget.Button(content.getContext()),finish=new android.widget.Button(content.getContext()),stop=new android.widget.Button(content.getContext());
-        start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);content.addView(finish);content.addView(stop);
+        start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);content.addView(finish);content.addView(stop);android.widget.Button interrupt=new android.widget.Button(content.getContext());interrupt.setText("Interrupt reply and continue");content.addView(interrupt);
         android.widget.ScrollView scroll=new android.widget.ScrollView(content.getContext());scroll.addView(content);
         android.app.AlertDialog dialog=translationDialog().setTitle("Elysium · visual conversation").setView(scroll).setNegativeButton("Close",null).setNeutralButton("Text follow-up",(d,k)->{
             ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=null;if(old!=null)old.close();
@@ -619,7 +619,7 @@ public final class ElysiumOverlayService extends Service {
                 public void reply(String value){answer.setText(value);}
             });
         ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=session;if(old!=null)old.close();
-        start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());stop.setOnClickListener(v->{session.stop();state.setText("Stopped. The selected screen remains available for a text or voice follow-up.");});
+        start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText("Stopped. The selected screen remains available for a text or voice follow-up.");});
     }
     private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){
         android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));

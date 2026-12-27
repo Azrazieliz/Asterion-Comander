@@ -5,6 +5,7 @@ use super::{analysis, digest, nonempty, python_source, required};
 use serde_json::{json, Value};
 use std::cell::{Cell,OnceCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[path="repository_revision_semantics.rs"] mod repository_revision_semantics;
 use std::sync::atomic::{AtomicBool, Ordering};
 struct Unit<'source> {
     path: String,
@@ -1039,6 +1040,8 @@ struct RepositoryIndex {
     #[serde(default)] xml_reindexed_units:u64,
     #[serde(default)] gradle_reindexed_units:u64,
     #[serde(default)] java_reindexed_units:u64,
+    #[serde(default)] actual_source_revision_delta:Value,
+    #[serde(default)] other_delta_reindexed_units:u64,
 }
 fn source_language(path:&str)->&str{
     match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(){
@@ -1227,7 +1230,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.structural_profile=14;
         }else if state.structural_profile!=14{return Err("E_REVISION: unsupported repository structural index profile".into());}
         state
-    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:14,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0,record_cursor:0,xml_reindexed_units:0,gradle_reindexed_units:0,java_reindexed_units:0}};
+    }else{RepositoryIndex{schema:"asterion.control.repository-index/1".into(),repository_id,revision,snapshot_digest,manifest,cursor:0,units:vec![],link_cursor:0,links:vec![],work:0,structural_profile:14,prior_legacy_work:0,kotlin_reindex:vec![],reindexed_units:0,record_cursor:0,xml_reindexed_units:0,gradle_reindexed_units:0,java_reindexed_units:0,actual_source_revision_delta:Value::Null,other_delta_reindexed_units:0}};
     let start=state.work;let reindexed_before=state.reindexed_units;let mut blocker=Value::Null;
     let mut resident=super::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(4).saturating_add(snapshot_bytes);
     // Only the incompatible Kotlin units are reacquired; previously
@@ -1242,7 +1245,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             Err(e) if e.starts_with("E_CANCELLED:")=>{blocker=json!({"kind":"interrupted"});break;},Err(e) if e.starts_with("E_RESOURCE:")=>{blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e});break;},
             Err(e)=>json!({"path":path,"module":pin["module"],"language":language,"sourceSha256":pin["sourceSha256"],"status":"unresolved","detail":e,"calls":[],"dependencies":[]})};
         let retained=super::resident_bytes(&unit)?.saturating_mul(4);if retained>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(retained)});break;}
-        resident=resident.saturating_sub(super::resident_bytes(&state.units[idx])?.saturating_mul(4)).saturating_add(retained);state.units[idx]=unit;state.kotlin_reindex.remove(0);if language=="xml"{state.xml_reindexed_units=state.xml_reindexed_units.checked_add(1).ok_or("E_RESOURCE: XML reindex count")?;}else if language=="groovy"{state.gradle_reindexed_units=state.gradle_reindexed_units.checked_add(1).ok_or("E_RESOURCE: Gradle reindex count")?;}else if language=="java"{state.java_reindexed_units=state.java_reindexed_units.checked_add(1).ok_or("E_RESOURCE: Java reindex count")?;}state.reindexed_units=state.reindexed_units.checked_add(1).ok_or("E_RESOURCE: Kotlin reindex count")?;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
+        resident=resident.saturating_sub(super::resident_bytes(&state.units[idx])?.saturating_mul(4)).saturating_add(retained);state.units[idx]=unit;state.kotlin_reindex.remove(0);if language=="xml"{state.xml_reindexed_units=state.xml_reindexed_units.checked_add(1).ok_or("E_RESOURCE: XML reindex count")?;}else if language=="groovy"{state.gradle_reindexed_units=state.gradle_reindexed_units.checked_add(1).ok_or("E_RESOURCE: Gradle reindex count")?;}else if language=="java"{state.java_reindexed_units=state.java_reindexed_units.checked_add(1).ok_or("E_RESOURCE: Java reindex count")?;}else if language!="kotlin"&&!state.actual_source_revision_delta.is_null(){state.other_delta_reindexed_units=state.other_delta_reindexed_units.checked_add(1).ok_or("E_RESOURCE: source delta unit reindex count")?;}state.reindexed_units=state.reindexed_units.checked_add(1).ok_or("E_RESOURCE: Kotlin reindex count")?;state.work=state.work.checked_add(1).ok_or("E_RESOURCE: repository index work counter")?;
     }
     while blocker.is_null()&&state.kotlin_reindex.is_empty()&&state.work-start<work_grant&&state.cursor<state.manifest.len(){
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
@@ -1336,12 +1339,16 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let complete=state.kotlin_reindex.is_empty()&&state.cursor==state.manifest.len()&&state.record_cursor==record_work&&state.link_cursor==total_links;
     let unresolved=state.units.iter().filter(|u|u["status"]!="indexed").count();
     let progress=json!({"filesProcessed":state.cursor,"filesTotal":state.manifest.len(),"recordUnitsProcessed":state.record_cursor,"recordUnitsTotal":record_work,"linksProcessed":state.link_cursor,"linksDiscovered":total_links,
-        "workThisGrant":state.work-start,"workTotal":state.work,"previousWorkReplayed":state.reindexed_units-reindexed_before,"kotlinUnitsReindexed":state.reindexed_units.saturating_sub(state.xml_reindexed_units).saturating_sub(state.gradle_reindexed_units).saturating_sub(state.java_reindexed_units),"javaUnitsReindexed":state.java_reindexed_units,"xmlUnitsReindexed":state.xml_reindexed_units,"gradleUnitsReindexed":state.gradle_reindexed_units,"pendingKotlinReindex":state.kotlin_reindex.len(),"priorLegacyIndexWorkDiscarded":state.prior_legacy_work,"structuralProfile":state.structural_profile,"unresolvedUnits":unresolved});
+        "workThisGrant":state.work-start,"workTotal":state.work,"previousWorkReplayed":state.reindexed_units-reindexed_before,"kotlinUnitsReindexed":state.reindexed_units.saturating_sub(state.xml_reindexed_units).saturating_sub(state.gradle_reindexed_units).saturating_sub(state.java_reindexed_units).saturating_sub(state.other_delta_reindexed_units),"actualOtherChangedSourceUnitsReindexed":state.other_delta_reindexed_units,"javaUnitsReindexed":state.java_reindexed_units,"xmlUnitsReindexed":state.xml_reindexed_units,"gradleUnitsReindexed":state.gradle_reindexed_units,"pendingKotlinReindex":state.kotlin_reindex.len(),"priorLegacyIndexWorkDiscarded":state.prior_legacy_work,"structuralProfile":state.structural_profile,"unresolvedUnits":unresolved});
     let mut result=json!({"state":if complete{"indexed"}else{"suspended"},"complete":complete,"objectiveComplete":complete&&unresolved==0,
         "repositoryId":state.repository_id,"revision":state.revision,"snapshotDigest":state.snapshot_digest,"sourceManifest":state.manifest,
         "progress":progress,"blocker":blocker,"repositoryIdentityAuthenticatedByThisOperation":false,"ambientCodeExecuted":false,
         "generalRepositoryComprehension":false,"runtimeBindingEstablished":false});
+    if !state.actual_source_revision_delta.is_null(){result["actualIncrementalSourceRevisionSemantics"]=state.actual_source_revision_delta.clone();}
     if complete{result["units"]=json!(state.units);result["links"]=json!(state.links);}
     else{let sealed=serde_json::to_value(state).map_err(|e|e.to_string())?;result["checkpoint"]=json!({"digest":digest("control.engineering.repository-index-checkpoint",&sealed)?,"state":sealed});}
     Ok(result)
 }
+
+/// Re-index a native isolated revision using the actual original native index.
+pub(super) fn indexed_source_revision(previous:&Value,prior:&Value,current:&Value,memory:u64,work:u64,cancel:&AtomicBool)->Result<Value,String>{repository_revision_semantics::revise(previous,prior,current,memory,work,cancel)}

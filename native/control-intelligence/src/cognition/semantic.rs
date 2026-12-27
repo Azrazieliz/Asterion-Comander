@@ -13,6 +13,7 @@ mod demand;
 pub(crate) use base_index::BaseFactIndex;
 pub(crate) use learning::project_relation;
 pub use terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};
+pub(crate) use terms::{exact_term_posting_key,exact_atom_posting_key};
 pub use reason::{Belief,Epistemic,Fact,Interval,Rule,ReasonState};
 use serde_json::{json,Value};
 use std::sync::atomic::AtomicBool;

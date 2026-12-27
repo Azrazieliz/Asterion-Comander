@@ -7,6 +7,7 @@ use super::{input::{InputConfig,PcmStream},scorer,temporal::{self,Model,Stream},
 use ed25519_dalek::{Signature,VerifyingKey};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
+use sha2::{Digest,Sha256};
 use std::{collections::{BTreeMap,BTreeSet},sync::{Arc,Mutex,OnceLock,atomic::{AtomicBool,Ordering}},time::{SystemTime,UNIX_EPOCH}};
 
 pub const ACCEPTANCE:&str="asterion.control.speech.acceptance/1";
@@ -208,7 +209,7 @@ impl Registry{
         }
         let lease=Lease{instance:self.instance.clone(),generation:self.generation,id:id.clone(),artifact_sha256:item.record.artifact_sha256.clone()};
         Ok(AcceptedSession{lease,stream:Stream::new_shared(item.model.clone(),0)?,
-            input:PcmStream::new(InputConfig::default())?,bridge:Bridge::new(item.model.spec.audio_profile)?,closed:false})
+            input:PcmStream::new(InputConfig::default())?,bridge:Bridge::new(item.model.spec.audio_profile)?,closed:false,source_digest:Sha256::new()})
     }
 }
 struct Lease{instance:Arc<()>,generation:u64,id:String,artifact_sha256:String}
@@ -220,7 +221,7 @@ impl AcceptedRecognition{
     pub fn acceptance_id(&self)->&str{&self.lease.id}
     pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
 }
-pub struct AcceptedSession{lease:Lease,stream:Stream,input:PcmStream,bridge:Bridge,closed:bool}
+pub struct AcceptedSession{lease:Lease,stream:Stream,input:PcmStream,bridge:Bridge,closed:bool,source_digest:Sha256}
 impl AcceptedSession{
     pub fn cancel(&mut self){self.closed=true;self.bridge.cancel();self.input.cancel();self.stream.cancel();}
     pub fn profile(&self)->Profile{self.bridge.profile()}
@@ -228,6 +229,13 @@ impl AcceptedSession{
     pub fn analysis_samples(&self)->u64{self.bridge.analysis_samples()}
     pub fn acceptance_id(&self)->&str{&self.lease.id}
     pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
+    pub(crate) fn original_prefix_sha256(&self)->String{format!("{:x}",self.source_digest.clone().finalize())}
+    pub(crate) fn partial_hypotheses(&self,registry:&mut Registry,stopped:&AtomicBool)->Result<Value,String>{
+        if self.closed||stopped.load(Ordering::Acquire){return Err("E_ACCEPTANCE_STALE: partial source retired".into());}registry.check(&self.lease)?;
+        let mut v=self.stream.prefix_hypotheses();if v.is_null(){return Ok(v);}
+        v["actualOriginalAcceptedPcmPrefixSha256"]=json!(self.original_prefix_sha256());v["actualOriginalAcceptedPcmSourceFrames"]=json!(self.source_frames());v["actualCurrentAnalysisSamples"]=json!(self.analysis_samples());v["actualAcceptedModelArtifactSha256"]=json!(self.artifact_sha256());v["actualSpeechAcceptanceId"]=json!(self.acceptance_id());v["schema"]=json!("asterion.control.native-accepted-acoustic-prefix-observation/1");
+        if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: partial source retired".into());}Ok(v)
+    }
     pub fn push(&mut self,registry:&mut Registry,first_sample:u64,pcm:&[i16])->Result<(),String>{
         self.push_interruptible(registry,first_sample,pcm,&AtomicBool::new(false))
     }
@@ -237,7 +245,7 @@ impl AcceptedSession{
             let converted=self.bridge.push(first_sample,pcm,stopped)?;
             let batch=self.input.push_i16(converted.first_local_sample,&converted.pcm)?;
             for frame in &batch.frames{if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}self.stream.push(frame)?;}
-            if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}Ok(())})();
+            if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}let mut bytes=Vec::with_capacity(pcm.len()*2);for sample in pcm{bytes.extend_from_slice(&sample.to_le_bytes());}self.source_digest.update(&bytes);bytes.fill(0);Ok(())})();
         if result.is_err(){self.cancel();}result
     }
     pub fn finish(self,registry:&mut Registry,truncated:bool)->Result<Option<AcceptedRecognition>,String>{

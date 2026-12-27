@@ -17,7 +17,10 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public record NativeId(long handle, long epoch) {}
     public record Format(int sampleRate, int channels) {}
     public record Recognition(String transcript, String language, boolean acquired,
-                              boolean finalSegment, String status) {}
+                              boolean finalSegment, String status,String acousticRevisionReceipt) {
+        public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status){this(transcript,language,acquired,finalSegment,status,null);}
+    }
+    public record ProvisionalHypothesis(String leadingCandidate,long acceptedSourceFrames,String receipt) {}
     /** firstSample is the zero-based per-channel frame clock, not a byte offset. */
     public record Chunk(long firstSample, short[] pcm, int sampleRate, int channels, boolean finished,java.util.List<NativeVoicePlayback.PhoneSpan> phones) {
         public Chunk(long firstSample,short[] pcm,int sampleRate,int channels,boolean finished){this(firstSample,pcm,sampleRate,channels,finished,java.util.List.of());}
@@ -30,6 +33,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         NativeId open(int sampleRate, int channels, String language) throws Exception;
         default NativeId openSynthesis(String language) throws Exception { return open(16000, 1, language); }
         void input(NativeId id, long firstSample, short[] pcm) throws Exception;
+        default ProvisionalHypothesis observeHypothesis(NativeId id)throws Exception{return null;}
         Recognition finish(NativeId id, boolean truncated) throws Exception;
         /** Native accepted-model engines revalidate their signed recognition lease
          * at callback and dialogue dispatch, after the runtime epoch fence. */
@@ -58,6 +62,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public interface Listener {
         void changed(Status status);
         void recognized(long epoch, Recognition result);
+        default boolean wantsProvisionalHypotheses(){return false;}
+        default void provisional(long epoch,ProvisionalHypothesis result){}
     }
     private final Object gate = new Object();
     private final Engine engine;
@@ -69,7 +75,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     private final ExecutorService cancellation;
     private final NativeVoicePlayback playback;
     private long epoch, playbackEpoch, queuedInputSamples, notification, retiringEpoch;
-    private int inputChannels;
+    private int inputChannels,inputRate;
+    private long observedPrefixFrames;
     private Input inputSource;
     private NativeId nativeId;
     private State state = State.STOPPED;
@@ -154,7 +161,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             if (source == Input.OWNER_MICROPHONE && (!permission || muted)) {
                 state = State.FAILED; reason = "microphone_not_authorized"; publish(turn); return turn;
             }
-            inputSource = source; inputChannels = channels; state = State.LISTENING; publish(turn);
+            inputSource = source; inputChannels = channels;inputRate=sampleRate;observedPrefixFrames=0; state = State.LISTENING; publish(turn);
             enqueueWork(turn, () -> open(turn, sampleRate, channels, selectedLanguage));
             return turn;
         }
@@ -203,7 +210,17 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             work.execute(() -> {
                 try {
                     NativeId id = currentId(turn);
-                    if (id != null) engine.input(id, firstSample, copy);
+                    if (id != null) {
+                        engine.input(id, firstSample, copy);
+                        boolean observe=false;
+                        synchronized(gate){if(live(turn)&&state==State.LISTENING&&!ended&&listener.wantsProvisionalHypotheses()){
+                            long through=firstSample+copy.length/inputChannels;
+                            if(through-observedPrefixFrames>=Math.max(1,inputRate/4)){observedPrefixFrames=through;observe=true;}
+                        }}
+                        if(observe){ProvisionalHypothesis candidate=null;try{candidate=engine.observeHypothesis(id);}catch(Exception unavailable){/* optional non-final observation; final native admission remains authoritative */}final ProvisionalHypothesis provisional=candidate;
+                            if(provisional!=null)callbacks.execute(()->{synchronized(gate){if(live(turn)&&state==State.LISTENING&&!ended){try{listener.provisional(turn,provisional);}catch(RuntimeException failure){listenerFailure(turn);}}}});
+                        }
+                    }
                 } catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("native_input_failed", problem)); }
                 finally {
                     java.util.Arrays.fill(copy, (short) 0);
