@@ -4,6 +4,9 @@ import asyncio
 import hashlib
 import json
 import sqlite3
+import os
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from system import run, INPUT
@@ -12,11 +15,19 @@ from interfaces import shape
 def canonical(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
 
+def evaluate_source_transition(payload):
+    # Independent process receives only immutable pure source ABI values.
+    try:
+        return {"result":run(payload),"error":None}
+    except (ValueError, KeyError, TypeError, ArithmeticError, IndexError) as error:
+        return {"result":None,"error":type(error).__name__}
+
 class EventJournal:
     def __init__(self, path):
         contract = Path(__file__).with_name("event_journal_contract.json").read_bytes()
         if hashlib.sha256(contract).hexdigest() != EXPECTED_CONTRACT_SHA:
             raise ValueError("event journal contract identity changed")
+        self.contract=json.loads(contract)
         self.path = str(path)
         with self._connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY CHECK(id=1), contract TEXT NOT NULL)")
@@ -87,6 +98,55 @@ class EventJournal:
                 raise RuntimeError("event journal revision conflict")
             db.execute("UPDATE events SET phase='completed',result=? WHERE sequence=? AND phase='queued'", (outcome,row[0]))
             return {"identity":row[1],"phase":"completed","result":result["result"]}
+
+    def process_independent(self, session, workers):
+        if type(workers) is not int or not 2<=workers<=(os.cpu_count() or 1):
+            raise ValueError("explicit worker width must fit available local processors")
+        plan=self.contract.get("actualOriginalParallelStateScheduling",{})
+        eligible={frozenset(r["operations"]) for r in plan.get("actualOriginalParallelSourceOperationPairs",[]) if r.get("actualSourceParallelExecutionEligible")}
+        commands={r["actualCommandIdentity"]:r for r in self.contract["actualOriginalCommandInterfaces"]}
+        if not eligible:return {"phase":"original-parallel-source-admission-unresolved"}
+        with self._connect() as db:
+            prior=db.execute("SELECT version,state FROM sessions WHERE identity=?",(session,)).fetchone()
+            if prior is None:raise ValueError("unknown session")
+            queue=db.execute("SELECT sequence,identity,argument FROM events WHERE session=? AND phase='queued' ORDER BY sequence LIMIT ?",(session,workers)).fetchall()
+        prefix=[];events=[]
+        for row in queue:
+            event=json.loads(row[2]);op=event.get("operation")
+            if op not in commands or any(frozenset((op,e["operation"])) not in eligible for e in events):break
+            prefix.append(row);events.append(event)
+        if len(prefix)<2:return {"phase":"serial-processing-required","queuedPrefixExtent":len(prefix)}
+        state=json.loads(prior[1])
+        with ProcessPoolExecutor(max_workers=len(prefix),mp_context=multiprocessing.get_context("spawn")) as pool:
+            outcomes=list(pool.map(evaluate_source_transition,({"state":state,"event":e} for e in events)))
+        merged=dict(state);committed=0;receipts=[]
+        for row,event,outcome in zip(prefix,events,outcomes):
+            if outcome["error"] is not None:
+                receipts.append({"identity":row[1],"phase":"rejected","error":outcome["error"]});continue
+            result=outcome["result"];next_state=result["state"];writes=commands[event["operation"]]["actualOriginalStateSlotWrites"]
+            if set(next_state)!=set(state) or any(canonical(next_state[k])!=canonical(state[k]) for k in state if k not in writes):
+                raise RuntimeError("actual source write footprint violated; batch uncommitted")
+            for key in writes:merged[key]=next_state[key]
+            committed+=1;receipts.append({"identity":row[1],"phase":"completed","result":result["result"]})
+        if not shape(self.contract["stateShape"],merged):raise RuntimeError("merged state shape violated; batch uncommitted")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current=db.execute("SELECT version,state FROM sessions WHERE identity=?",(session,)).fetchone()
+            current_queue=db.execute("SELECT sequence,identity,argument FROM events WHERE session=? AND phase='queued' ORDER BY sequence LIMIT ?",(session,len(prefix))).fetchall()
+            if current!=prior or current_queue!=prefix:
+                return {"phase":"stale-snapshot-no-commit","requiresExplicitRetry":True}
+            updated=db.execute("UPDATE sessions SET version=version+?,state=? WHERE identity=? AND version=?",(committed,canonical(merged),session,prior[0]))
+            if updated.rowcount!=1:raise RuntimeError("parallel source revision conflict")
+            for row,receipt in zip(prefix,receipts):
+                if receipt["phase"]=="rejected":
+                    cursor=db.execute("UPDATE events SET phase='rejected',error=? WHERE sequence=? AND phase='queued'",(receipt["error"],row[0]))
+                else:
+                    cursor=db.execute("UPDATE events SET phase='completed',result=? WHERE sequence=? AND phase='queued'",(canonical(receipt["result"]),row[0]))
+                if cursor.rowcount!=1:raise RuntimeError("parallel source queue revision conflict")
+        return {"phase":"ordered-parallel-prefix-committed","originalSnapshotRevision":prior[0],"version":prior[0]+committed,"receipts":receipts}
+
+    async def process_independent_async(self, session, workers):
+        return await asyncio.to_thread(self.process_independent,session,workers)
 
     async def process_one_async(self, session):
         return await asyncio.to_thread(self.process_one, session)

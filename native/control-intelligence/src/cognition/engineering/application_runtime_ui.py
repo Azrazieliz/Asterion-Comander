@@ -103,6 +103,12 @@ def dispatch(args, action, body):
             if not isinstance(identity,str) or not identity.strip():raise ValueError("explicit event identity required")
             journal.submit(session,identity,event)
             return {"session":session,**journal.snapshot(session)}
+        if action=="process-independent":
+            import asyncio
+            workers=body["workers"]
+            if type(workers) is not int:raise ValueError("explicit integer worker width required")
+            result=asyncio.run(journal.process_independent_async(session,workers))
+            return {"session":session,"lastOperation":result,**journal.snapshot(session)}
         if action in ("process","process-background"):
             if action=="process-background":
                 import asyncio

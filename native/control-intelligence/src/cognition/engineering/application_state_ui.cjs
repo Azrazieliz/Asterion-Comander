@@ -43,6 +43,7 @@ async function dispatch(db,action,body){
    const id=body.eventIdentity;if(typeof id!=='string'||!id.trim())throw Error('explicit event identity required');
    journal.submit(session,id,event);return {session,...journal.snapshot(session)};
   }
+  if(action==='process-independent'){const lastOperation=await journal.processIndependent(session,body.workers);return {session,lastOperation,...journal.snapshot(session)};}
   if(action==='process'||action==='process-background'){const lastOperation=action==='process'?journal.processOne(session):await journal.processOneAsync(session);return {session,lastOperation,...journal.snapshot(session)};}
   throw Error('unknown original state lifecycle operation');
  }finally{journal.close();}
