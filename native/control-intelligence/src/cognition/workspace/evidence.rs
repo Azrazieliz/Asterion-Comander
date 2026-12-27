@@ -352,6 +352,8 @@ impl Source{
             "recordDigest":self.source_revision,"bodySha256":self.source_sha256,"sourceTruthIndependentlyEstablished":false})))
     }
 }
+#[derive(Clone,Debug)]
+struct DocumentIdentity{source_index:usize,scope:String,structured_body:bool}
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(super) struct Evidence{
@@ -360,6 +362,7 @@ pub(super) struct Evidence{
     #[serde(default,skip_serializing_if="is_zero_usize")] visual_cursor:usize,
     #[serde(default,skip_serializing_if="Vec::is_empty")] supplemental:Vec<Value>,
     #[serde(default,skip_serializing_if="Option::is_none")] comparison:Option<repository_compare::Cursor>,
+    #[serde(skip)] current_document_identity:std::sync::OnceLock<Result<Vec<DocumentIdentity>,String>>,
 }
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
@@ -398,30 +401,31 @@ impl Evidence{
     /// identity for source proof verification. Unlike prose presentation,
     /// vector markup and structured textual artifacts are not excluded.
     /// No source is fetched and no text is copied into a new context.
+    fn verified_document_identities(&self)->Result<&[DocumentIdentity],String>{
+        self.current_document_identity.get_or_init(||{
+            let mut rows=Vec::new();
+            for(source_index,source)in self.sources.iter().enumerate(){
+                if source.kind!="document"{continue;}
+                if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: current selected artifact source bytes changed".into());}
+                let scope=digest("control.explanatory.current-original-document",&json!([source.source_root,source.source_revision,source.source_sha256]))?;
+                let first=source.text.trim_start().as_bytes().first().copied();
+                let structured_body=matches!(first,Some(b'{'|b'['))&&serde_json::from_str::<Value>(&source.text).ok().is_some_and(|v|v.is_object()||v.is_array());
+                rows.push(DocumentIdentity{source_index,scope,structured_body});
+            }Ok(rows)
+        }).as_ref().map(Vec::as_slice).map_err(Clone::clone)
+    }
     pub(super) fn selected_document_witnesses(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
-        let mut rows=Vec::new();
-        for source in &self.sources{
-            if source.kind!="document"{continue;}
-            if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: current selected artifact source bytes changed".into());}
-            let scope=digest("control.explanatory.current-original-document",&json!([source.source_root,source.source_revision,source.source_sha256]))?;
-            rows.push((source.source_root.as_str(),source.source_sha256.as_str(),scope,source.text.as_str()));
-        }Ok(rows)
+        // The original Source identity/body is immutable inside Evidence;
+        // reviewed supplemental facts do not change it. This runtime cache
+        // is never serialized or reused across a re-opened evidence scope.
+        Ok(self.verified_document_identities()?.iter().map(|r|{let s=&self.sources[r.source_index];(s.source_root.as_str(),s.source_sha256.as_str(),r.scope.clone(),s.text.as_str())}).collect())
     }
     /// All current exact authorized original document bodies, borrowed.
     /// Source inventory is not the same thing as a processing grant.
-    /// Callers consuming large sources must use their renewable cursor
-    /// and actual current working allocation, not silently lose later
-    /// source bodies or treat a document cutoff as semantic absence.
+    /// Callers consuming large sources must use their renewable cursor and
+    /// working allocation, not silently lose later original source bodies.
     pub(super) fn explanatory_document_refs(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
-        let mut rows=Vec::new();
-        for(root,sha,scope,text)in self.selected_document_witnesses()?{
-            // A retained structured conditional projection is not original
-            // explanatory prose. Recognize actual structured source bodies;
-            // do not attempt to deserialize every arbitrary document.
-            let first=text.trim_start().as_bytes().first().copied();
-            if matches!(first,Some(b'{'|b'['))&&serde_json::from_str::<Value>(text).ok().is_some_and(|v|v.is_object()||v.is_array()){continue;}
-            rows.push((root,sha,scope,text));
-        }Ok(rows)
+        Ok(self.verified_document_identities()?.iter().filter(|r|!r.structured_body).map(|r|{let s=&self.sources[r.source_index];(s.source_root.as_str(),s.source_sha256.as_str(),r.scope.clone(),s.text.as_str())}).collect())
     }
     pub(super) fn explanatory_documents(&self)->Result<Value,String>{
         let docs=self.explanatory_document_refs()?;
@@ -625,7 +629,7 @@ impl Evidence{
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
         }
-        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],comparison:None})
+        Ok(Self{sources,cursor:0,pending:None,receipts:vec![],link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],comparison:None,current_document_identity:std::sync::OnceLock::new()})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -690,7 +694,7 @@ impl Evidence{
     /// utterance and may read its exact, fully admitted source scope. Reset
     /// query-specific work; do not reacquire facts or duplicate reviewed
     /// transitions already present in the parent's native state.
-    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],comparison:None})}
+    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],comparison:None,current_document_identity:std::sync::OnceLock::new()})}
     pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,

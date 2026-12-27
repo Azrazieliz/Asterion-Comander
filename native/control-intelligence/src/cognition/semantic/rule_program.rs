@@ -29,7 +29,13 @@ fn matching(value:Value,p:Value)->Value{json!({"op":"match","value":value,"patte
 /// Program input is exact canonical grounded atoms (facts, query). Callers
 /// must admit original atom source and verify groundness before execution.
 /// The query polarity is the rule conclusion polarity, not an outcome label.
-pub(in crate::cognition) fn compile_rule(rule:&Rule)->Result<Value,String>{
+pub(in crate::cognition) fn compile_rule(rule:&Rule)->Result<Value,String>{compile_rule_version(rule,2)}
+/// Version one used canonical compare equality across premise rows, even
+/// though native semantic unification uses exact JSON-value identity.
+/// Existing source-qualified programs remain reopenable by exact digest;
+/// new candidates use a repeated-variable pattern for raw equality.
+pub(super) fn compile_rule_version(rule:&Rule,version:u8)->Result<Value,String>{
+ if !matches!(version,1|2){return Err("E_INTEGRITY: unknown native relational program version".into());}
  super::validate_rule(rule)?;
  let variables=std::iter::once(&rule.conclusion).chain(rule.premises.iter()).flat_map(atom_vars).collect::<BTreeSet<_>>();
  let names=variables.into_iter().enumerate().map(|(i,n)|(n,format!("slot_{i}"))).collect::<BTreeMap<_,_>>();
@@ -40,7 +46,7 @@ pub(in crate::cognition) fn compile_rule(rule:&Rule)->Result<Value,String>{
  // previous stages. Each stage joins only matching relation rows.
  for (i,premise) in rule.premises.iter().enumerate(){
  let next=atom_vars(premise);let mut fields=BTreeMap::new();let mut checks=vec![];
- for name in known.union(&next){let slot=&names[name];let old=g(v("environment"),slot);let new=g(g(v("row_match"),"bindings"),slot);if known.contains(name)&&next.contains(name){checks.push(cmp("eq",old.clone(),new.clone()));}fields.insert(slot.clone(),if known.contains(name){old}else{new});}
+ for name in known.union(&next){let slot=&names[name];let old=g(v("environment"),slot);let new=g(g(v("row_match"),"bindings"),slot);if known.contains(name)&&next.contains(name){checks.push(if version==1{cmp("eq",old.clone(),new.clone())}else{g(matching(json!({"op":"array","items":[old.clone(),new.clone()]}),json!([{"$var":"exact_join_identity"},{"$var":"exact_join_identity"}])),"matched")});}fields.insert(slot.clone(),if known.contains(name){old}else{new});}
  let merged=json!({"op":"record","fields":fields});
  let inner=letv("row_match",matching(v("fact"),atom_pattern(premise,&names)?),iff(g(v("row_match"),"matched"),iff(and(checks),append(v("inner"),merged),v("inner")),v("inner")));
  let joined=fold(v("environments"),c(json!([])),"environment","outer",fold(v("facts"),v("outer"),"fact","inner",inner));
@@ -51,3 +57,11 @@ pub(in crate::cognition) fn compile_rule(rule:&Rule)->Result<Value,String>{
  super::super::engineering::validate_owned_execution(&program)?;Ok(program)
 }
 pub(in crate::cognition) fn original_input(facts:&[Atom],query:&Atom)->Result<Value,String>{query.validate(true)?;for fact in facts{fact.validate(true)?;}Ok(json!({"facts":facts,"query":query}))}
+
+/// Reopen only an actual previously qualified program digest. A legacy
+/// program is not upgraded in place: a new exact-current candidate requires
+/// fresh evidence and remains a separate recoverable mechanism.
+pub(in crate::cognition) fn reopen_qualified_rule(rule:&Rule,digest:&str)->Result<Value,String>{
+ for version in [2,1]{let p=compile_rule_version(rule,version)?;if asterion_store::operative::digest("control.inductive.relational.mechanism",&p).map_err(|e|e.to_string())?==digest{return Ok(p);}}
+ Err("E_INTEGRITY: exact previously qualified relational source program changed".into())
+}

@@ -85,9 +85,9 @@ fn relational_assessment(out:&mut BTreeMap<String,Value>,study:&Value,lease:&str
   // values or duplicate program AST. Reconstruct the owned program from
   // the exact selected rule only when its live source lease is admitted.
   if let Some(a)=report["independentAssessment"].as_array().into_iter().flatten().find(|a|a["ruleDigest"]==id&&a["actualOwnedProgramIndependentlyQualified"]==true){
-   if let Ok(p)=crate::cognition::semantic::rule_program::compile_rule(&rule){
-    if a["actualIndependentlyQualifiedOwnedProgram"]==p{
-     let digest=asterion_store::operative::digest("control.inductive.relational.mechanism",&p).map_err(|e|e.to_string())?;
+   let original_program=&a["actualIndependentlyQualifiedOwnedProgram"];let digest=asterion_store::operative::digest("control.inductive.relational.mechanism",original_program).map_err(|e|e.to_string())?;
+   if let Ok(p)=crate::cognition::semantic::rule_program::reopen_qualified_rule(&rule,&digest){
+    if original_program==&p{
      let rows=a["actualIndependentOutcomeComparisons"].as_array().filter(|r|!r.is_empty()&&r.iter().all(|x|x["actualOwnedNativeExecution"]["actualOwnedProgramDigest"]==digest&&x["actualOwnedNativeExecution"]["actualNativeAgreesWithInterpreter"]==true&&x["actualOwnedNativeExecution"]["actualNativeMatchesOriginalOutcome"]==true));
      if let Some(rows)=rows{evidence["actualIndependentlyQualifiedOwnedProgramDigest"]=json!(digest);evidence["actualOwnedProgramIndependentComparisonDigests"]=json!(rows.iter().map(|r|r["actualOriginalNativeComparisonDigest"].as_str().map(str::to_owned).unwrap_or_else(||hash(r))).collect::<Vec<_>>());evidence["actualOwnedProgramIndependentComparisonCount"]=json!(rows.len());}
     }

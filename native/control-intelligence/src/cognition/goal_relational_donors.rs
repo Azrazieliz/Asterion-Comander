@@ -25,8 +25,8 @@ fn proof(w:&Value)->Option<(semantic::Rule,BTreeSet<String>,BTreeSet<String>,Vec
  if fit.is_empty()||held.is_empty()||!fit.is_disjoint(&held)||content!=strings(&w["originalEvidenceContentPins"])||!content.iter().all(|p|hex(p)){return None;}
  let fit_inputs=strings(&e["originalFitInputRelationPins"]);let held_inputs=strings(&e["originalIndependentHeldInputRelationPins"]);
  if fit_inputs.is_empty()||held_inputs.is_empty()||!fit_inputs.is_disjoint(&held_inputs){return None;}
- let program=semantic::rule_program::compile_rule(&rule).ok()?;let digest=asterion_store::operative::digest("control.inductive.relational.mechanism",&program).ok()?;
- if e["actualIndependentlyQualifiedOwnedProgramDigest"]!=digest||e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)<2||e["actualOwnedProgramIndependentComparisonDigests"].as_array().is_none_or(|a|a.len()as u64!=e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)||a.iter().any(|p|!p.as_str().is_some_and(hex))){return None;}
+ let digest=e["actualIndependentlyQualifiedOwnedProgramDigest"].as_str()?;semantic::rule_program::reopen_qualified_rule(&rule,digest).ok()?;
+ if e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)<2||e["actualOwnedProgramIndependentComparisonDigests"].as_array().is_none_or(|a|a.len()as u64!=e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)||a.iter().any(|p|!p.as_str().is_some_and(hex))){return None;}
  let mut support=Vec::new();let mut seen=BTreeSet::new();
  for r in e["actualOriginalSourceIdentities"].as_array()?{
   let id=r["sourceRoot"].as_str()?;let pin=r["sourceSha256"].as_str()?;let scope=r["sourceScopeDigest"].as_str()?;

@@ -13,9 +13,23 @@ pub(super) fn examples(text:&str)->Result<Vec<Example>,String>{let mut rows=vec!
  let second:Value=serde_json::from_str(&text[b..end]).map_err(|_|"E_EVIDENCE: objective output record")?;cursor=end;if !first.is_object()||!second.is_object(){return Err("E_TYPE: original system example must be named input/output records".into());}let key=first.to_string();if let Some(old)=seen.insert(key,second.clone()){if old!=second{return Err("E_EVIDENCE: contradictory original objective examples".into());}continue;}rows.push(Example{input:first,output:second,span:(a,end)});if rows.len()>64{return Err("E_RESOURCE: original system example extent".into());}}Ok(rows)}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn fields(v:&Value,p:&str,out:&mut BTreeSet<String>){out.insert(p.into());if let Some(o)=v.as_object(){for(k,v)in o{fields(v,&format!("{p}/{}",escape(k)),out);}}}
-pub(super) fn shape(rows:&[Value])->Value{if rows.iter().all(Value::is_object){let keys=rows[0].as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>();if rows.iter().all(|v|v.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>()==keys){return json!({"kind":"record","fields":keys.iter().map(|k|(k,shape(&rows.iter().map(|v|v[k].clone()).collect::<Vec<_>>()))).collect::<BTreeMap<_,_>>(),"additional":false});}}
- if rows.iter().all(Value::is_array){let items=rows.iter().flat_map(|x|x.as_array().unwrap().iter().cloned()).collect::<Vec<_>>();return json!({"kind":"array","items":if items.is_empty(){json!({"kind":"any"})}else{shape(&items)}});}
- let tag=if rows.iter().all(Value::is_string){"string"}else if rows.iter().all(Value::is_boolean){"boolean"}else if rows.iter().all(|x|x.as_i64().is_some()){"integer"}else if rows.iter().all(Value::is_null){"null"}else{"any"};json!({"kind":tag})}
+pub(super) fn shape(rows:&[Value])->Value{
+ if rows.is_empty(){return json!({"kind":"any"});}
+ if rows.iter().all(Value::is_object){
+  let keys=rows.iter().flat_map(|v|v.as_object().unwrap().keys().cloned()).collect::<BTreeSet<_>>();
+  let mut fields=BTreeMap::new();let mut optional=vec![];
+  for key in keys{let observed=rows.iter().filter_map(|v|v.get(&key).cloned()).collect::<Vec<_>>();if observed.len()!=rows.len(){optional.push(key.clone());}fields.insert(key,shape(&observed));}
+  let mut result=json!({"kind":"record","fields":fields,"additional":false});if !optional.is_empty(){result["optionalFields"]=json!(optional);}return result;
+ }
+ if rows.iter().all(Value::is_array){let items=rows.iter().flat_map(|x|x.as_array().unwrap().iter().cloned()).collect::<Vec<_>>();return json!({"kind":"array","items":shape(&items)});}
+ let scalar=if rows.iter().all(Value::is_string){Some("string")}else if rows.iter().all(Value::is_boolean){Some("boolean")}else if rows.iter().all(|x|x.as_i64().is_some()){Some("integer")}else if rows.iter().all(|x|x.as_u64().is_some()){Some("unsignedInteger")}else if rows.iter().all(Value::is_number){Some("number")}else if rows.iter().all(Value::is_null){Some("null")}else{None};
+ if let Some(tag)=scalar{return json!({"kind":tag});}
+ // The original value extents contain a finite typed alternative set.
+ // Preserve it rather than silently treating a mixed relation tuple or
+ // state variant as an unconstrained any-shaped port.
+ let mut groups=BTreeMap::<&str,Vec<Value>>::new();for row in rows{let kind=match row{Value::Object(_)=>"record",Value::Array(_)=>"array",Value::String(_)=>"string",Value::Bool(_)=>"boolean",Value::Null=>"null",Value::Number(_)=>"number"};groups.entry(kind).or_default().push(row.clone());}
+ let mut options=groups.values().map(|r|shape(r)).collect::<Vec<_>>();options.sort_by_key(Value::to_string);options.dedup();if options.len()==1{options.pop().unwrap()}else{json!({"kind":"union","options":options})}
+}
 #[derive(Clone)]struct Donor{root:String,symbol:String,language:String,program:Value,names:Vec<(String,Value)>,return_shape:Value,source_binding:Value,link:BTreeMap<String,Value>,entry:String,pin:String}
 fn source_donor_capacity(q:&Value)->usize{let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);q["grant"]["maxSourceDonorPorts"].as_u64().unwrap_or_else(||memory/(8<<20)).max(1).min(usize::MAX as u64)as usize}
 fn acquire(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let empty=vec![];let repos=q["reviewedSourceRepositories"].as_array().unwrap_or(&empty);let algorithms=q["reviewedInventedAlgorithms"].as_array().unwrap_or(&empty);let composites=q["reviewedCompositeAbstractions"].as_array().unwrap_or(&empty);if repos.len()+algorithms.len()+composites.len()==0||repos.len()+algorithms.len()+composites.len()>source_donor_capacity(q){return Err("E_SCOPE: independently reviewed original source or invented algorithm components exceed current resource admission".into());}let m=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let mut roots=BTreeSet::new();let mut hashes=BTreeSet::new();let mut ds=vec![];
@@ -81,9 +95,19 @@ fn file(path:&str,source:String)->Value{json!({"path":path,"sha256":asterion_sto
 fn rust_package(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{let engine=mechanism_rust::compile(p)?;
  let interface=r#"use super::engine::V;
 use serde_json::{Map,Value};
-pub fn decode(x:&Value)->Result<V,String>{Ok(match x{Value::Null=>V::Null,Value::Bool(b)=>V::Bool(*b),Value::Number(n)=>V::Int(n.as_i64().ok_or("exact signed JSON integer required")?),Value::String(s)=>V::Text(s.clone()),Value::Array(a)=>V::List(a.iter().map(decode).collect::<Result<Vec<_>,_>>()?),Value::Object(o)=>V::Record(o.iter().map(|(k,v)|Ok((k.clone(),decode(v)?))).collect::<Result<_,String>>()?)})}
-pub fn encode(x:V)->Value{match x{V::Null=>Value::Null,V::Bool(b)=>Value::Bool(b),V::Int(n)=>Value::Number(n.into()),V::Text(s)=>Value::String(s),V::List(a)=>Value::Array(a.into_iter().map(encode).collect()),V::Record(o)=>Value::Object(o.into_iter().map(|(k,v)|(k,encode(v))).collect::<Map<_,_>>())}}
-pub fn shape(s:&Value,x:&Value)->bool{match s["kind"].as_str().unwrap_or(""){"any"=>true,"null"=>x.is_null(),"boolean"=>x.is_boolean(),"string"=>x.is_string(),"integer"=>x.as_i64().is_some(),"array"=>x.as_array().is_some_and(|a|a.iter().all(|v|shape(&s["items"],v))),"record"=>x.as_object().is_some_and(|o|s["fields"].as_object().is_some_and(|f|o.len()==f.len()&&f.iter().all(|(k,v)|o.get(k).is_some_and(|a|shape(v,a))))),_=>false}}
+pub fn decode(x:&Value)->Result<V,String>{Ok(match x{Value::Null=>V::Null,Value::Bool(b)=>V::Bool(*b),Value::Number(n)=>if let Some(i)=n.as_i64(){V::Int(i)}else if let Some(i)=n.as_u64(){V::UInt(i)}else{super::engine::float_value(n.as_f64().ok_or("finite JSON number required")?)?},Value::String(s)=>V::Text(s.clone()),Value::Array(a)=>V::List(a.iter().map(decode).collect::<Result<Vec<_>,_>>()?),Value::Object(o)=>V::Record(o.iter().map(|(k,v)|Ok((k.clone(),decode(v)?))).collect::<Result<_,String>>()?)})}
+pub fn encode(x:V)->Result<Value,String>{Ok(match x{V::Null=>Value::Null,V::Bool(b)=>Value::Bool(b),V::Int(n)=>Value::Number(n.into()),V::UInt(n)=>Value::Number(n.into()),V::Float(bits)=>Value::Number(serde_json::Number::from_f64(f64::from_bits(bits)).ok_or("nonfinite native JSON result")?),V::Text(s)=>Value::String(s),V::List(a)=>Value::Array(a.into_iter().map(encode).collect::<Result<Vec<_>,_>>()?),V::Record(o)=>Value::Object(o.into_iter().map(|(k,v)|Ok((k,encode(v)?))).collect::<Result<Map<_,_>,String>>()?)})}
+pub fn shape(s:&Value,x:&Value)->bool{
+ match s["kind"].as_str().unwrap_or(""){
+ "any"=>true,"null"=>x.is_null(),"boolean"=>x.is_boolean(),"string"=>x.is_string(),"integer"=>x.as_i64().is_some(),"unsignedInteger"=>x.as_u64().is_some(),"number"=>x.is_number(),
+ "union"=>s["options"].as_array().is_some_and(|a|a.iter().any(|option|shape(option,x))),
+ "array"=>x.as_array().is_some_and(|a|a.iter().all(|v|shape(&s["items"],v))),
+ "record"=>{let Some(o)=x.as_object()else{return false;};let Some(f)=s["fields"].as_object()else{return false;};
+  if s["additional"]!=true&&o.keys().any(|k|!f.contains_key(k)){return false;}
+  for(k,v)in f{if let Some(a)=o.get(k){if !shape(v,a){return false;}}else if !s["optionalFields"].as_array().is_some_and(|a|a.iter().any(|name|name.as_str()==Some(k.as_str()))){return false;}}true},
+ _=>false
+ }
+}
 "#;
  let boundary=format!(r#"mod engine;mod interfaces;
 pub mod store;
@@ -92,7 +116,7 @@ pub const OUTPUT:&str={output:?};
 pub fn run(value:&serde_json::Value)->Result<serde_json::Value,String>{{
  let i:serde_json::Value=serde_json::from_str(INPUT).map_err(|e|e.to_string())?;
  if !interfaces::shape(&i,value){{return Err("input does not satisfy inferred public interface".into());}}
- let result=interfaces::encode(engine::solve(&interfaces::decode(value)?)?);
+ let result=interfaces::encode(engine::solve(&interfaces::decode(value)?)?)?;
  let o:serde_json::Value=serde_json::from_str(OUTPUT).map_err(|e|e.to_string())?;
  if !interfaces::shape(&o,&result){{return Err("output does not satisfy inferred public interface".into());}}Ok(result)
 }}
@@ -534,7 +558,7 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
 // Reopen a prior or successor invention against the exact admitted source
 // originals. Re-link every original used closure and compare actual function
 // definitions, rather than trusting a reported source architecture diagram.
-fn reopen_bound_donors(artifact:&Value,repositories:&Value,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let root=nonempty(artifact,"sourceRoot")?; let reopen=json!({"sourceRoot":root,"objective":artifact["originalObjective"],"reviewedSourceRepositories":repositories,"qualifiedRecoveredSourcePorts":artifact["qualifiedRecoveredSourcePorts"],"reviewedInventedAlgorithms":artifact["reviewedInventedAlgorithms"],"reviewedCompositeAbstractions":artifact["reviewedCompositeAbstractions"],"liveProjectCompetenceCatalog":artifact["actualReviewedNativeExperienceSourceCorpus"],"independentEvaluationDocument":artifact["actualExperienceIndependentIdentity"],"grant":grant});let mut ds=if ["reviewedSourceRepositories","reviewedInventedAlgorithms","reviewedCompositeAbstractions"].iter().all(|k|reopen[*k].as_array().is_none_or(|a|a.is_empty())){vec![]}else{acquire(&reopen,b,c)?};let (experience,_)=repository_experience_mechanisms::acquire(&reopen,&artifact["derivedPublicInputInterface"],&artifact["derivedPublicOutputInterface"],source_donor_capacity(&reopen).saturating_sub(ds.len()),b,c)?;ds.extend(experience);
+fn reopen_bound_donors(artifact:&Value,repositories:&Value,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let root=nonempty(artifact,"sourceRoot")?; let reopen=json!({"sourceRoot":root,"objective":artifact["originalObjective"],"reviewedSourceRepositories":repositories,"qualifiedRecoveredSourcePorts":artifact["qualifiedRecoveredSourcePorts"],"reviewedInventedAlgorithms":artifact["reviewedInventedAlgorithms"],"reviewedCompositeAbstractions":artifact["reviewedCompositeAbstractions"],"liveProjectCompetenceCatalog":artifact["actualReviewedNativeExperienceSourceCorpus"],"actualRequiredRetainedExperienceDonorInventory":artifact["originalOperatorPortsInventoried"],"independentEvaluationDocument":artifact["actualExperienceIndependentIdentity"],"grant":grant});let mut ds=if ["reviewedSourceRepositories","reviewedInventedAlgorithms","reviewedCompositeAbstractions"].iter().all(|k|reopen[*k].as_array().is_none_or(|a|a.is_empty())){vec![]}else{acquire(&reopen,b,c)?};let (experience,_)=repository_experience_mechanisms::acquire(&reopen,&artifact["derivedPublicInputInterface"],&artifact["derivedPublicOutputInterface"],source_donor_capacity(&reopen).saturating_sub(ds.len()),b,c)?;ds.extend(experience);
 let learned=repository_cross_source_abstraction::reopen(&artifact["actualSourceBearingCrossLanguageAbstractions"],&ds,b,c)?;ds.extend(learned);Ok(ds)}
 pub(super) fn verify_bound_system(artifact:&Value,repositories:&Value,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let root=nonempty(artifact,"sourceRoot")?;let p=&artifact["program"];analysis::pure_closed(p)?;

@@ -171,9 +171,10 @@ fn start_held(held:&[Case],q:&Value,frozen:&Value)->Result<HeldCursor,String>{
  let rows=b["candidateRules"].as_array().filter(|a|!a.is_empty()).ok_or("E_INTEGRITY: bounded frozen relational candidates")?;
  let mut ids=Vec::new();let mut candidates=Vec::new();for r in rows{let id=r["ruleDigest"].as_str().ok_or("E_INTEGRITY: frozen candidate pin")?.to_owned();let head=serde_json::from_value::<Atom>(r["head"].clone()).map_err(|_|"E_INTEGRITY: frozen head")?;let premises=serde_json::from_value::<Vec<Atom>>(r["premises"].clone()).map_err(|_|"E_INTEGRITY: frozen premises")?;let seed=r["originalSeedRoot"].as_str().filter(|x|fit_roots.contains(*x)).ok_or("E_INTEGRITY: original fit seed root")?.to_owned();if id!=pin(&json!({"head":head,"body":premises}))?||signature(&head)!=target||ids.contains(&id){return Err("E_INTEGRITY: frozen original candidate mechanism changed".into());}ids.push(id.clone());candidates.push((id,Candidate{head,body:premises,seed_root:seed}));}
  let manifest=pin(&json!(ids))?;if b["frozenCandidateSetSha256"]!=manifest{return Err("E_INTEGRITY: frozen candidate set changed".into());}
- Ok(HeldCursor{frozen:frozen.clone(),held:held.to_vec(),fit_pins,held_pins,fit_content,held_content,fit_inputs,fit_count,manifest,candidates,assessed:vec![],qualified:vec![],position:0,pending:None,outcomes:vec![],work_total:0,native_pending:None})
+ Ok(HeldCursor{frozen:frozen.clone(),held:held.to_vec(),fit_pins,held_pins,fit_content,held_content,fit_inputs,fit_count,manifest,candidates,assessed:vec![],qualified:vec![],position:0,pending:None,outcomes:vec![],work_total:0,native_pending:None,native_program_version:2})
 }
-#[derive(Serialize,Deserialize)]struct HeldCursor{frozen:Value,held:Vec<Case>,fit_pins:BTreeSet<(String,String)>,held_pins:BTreeSet<(String,String)>,fit_content:BTreeSet<String>,held_content:BTreeSet<String>,fit_inputs:BTreeSet<String>,fit_count:u64,manifest:String,candidates:Vec<(String,Candidate)>,assessed:Vec<Value>,qualified:Vec<Rule>,position:usize,pending:Option<Eval>,outcomes:Vec<Value>,work_total:u64,#[serde(default)]native_pending:Option<NativePending>}
+#[derive(Serialize,Deserialize)]struct HeldCursor{frozen:Value,held:Vec<Case>,fit_pins:BTreeSet<(String,String)>,held_pins:BTreeSet<(String,String)>,fit_content:BTreeSet<String>,held_content:BTreeSet<String>,fit_inputs:BTreeSet<String>,fit_count:u64,manifest:String,candidates:Vec<(String,Candidate)>,assessed:Vec<Value>,qualified:Vec<Rule>,position:usize,pending:Option<Eval>,outcomes:Vec<Value>,work_total:u64,#[serde(default)]native_pending:Option<NativePending>,#[serde(default="legacy_rule_program_version")]native_program_version:u8}
+fn legacy_rule_program_version()->u8{1}
 #[derive(Serialize,Deserialize)]struct NativePending{predicted:bool,checkpoint:Value}
 fn resume_held(mut state:HeldCursor,search:&mut Search,memory:u64)->Result<Value,String>{
  let dep=state.fit_pins.union(&state.held_pins).map(|(r,_)|r.clone()).collect::<BTreeSet<_>>();
@@ -182,7 +183,7 @@ fn resume_held(mut state:HeldCursor,search:&mut Search,memory:u64)->Result<Value
   let mut pending=state.pending.take().unwrap_or_else(||{let (id,candidate)=&state.candidates[state.position];Eval{candidate:candidate.clone(),id:id.clone(),case_index:0,stack:None}});
   let observed=state.held.get(pending.case_index).ok_or("E_INTEGRITY: held observation position")?;
   let rule=Rule{id:format!("source-induced:{}",pending.id),premises:pending.candidate.body.clone(),conclusion:pending.candidate.head.clone(),sources:dep.iter().cloned().collect(),epistemic:Epistemic::Hypothesis};
-  let program=super::rule_program::compile_rule(&rule).ok();
+  let program=super::rule_program::compile_rule_version(&rule,state.native_program_version).ok();
   let resumed=state.native_pending.take();
   let predicted=if let Some(ref prior)=resumed{prior.predicted}else{let Some(value)=continue_fit_match(&mut pending,observed,search)?else{state.pending=Some(pending);break;};value};
   let mut execution=Value::Null;
@@ -208,7 +209,7 @@ fn resume_held(mut state:HeldCursor,search:&mut Search,memory:u64)->Result<Value
   let pass=state.outcomes.iter().all(|o|o["actualPredictionMatched"]==true);
   let rule=Rule{id:format!("source-induced:{}",pending.id),premises:pending.candidate.body,conclusion:pending.candidate.head,sources:dep.iter().cloned().collect(),epistemic:Epistemic::Hypothesis};super::reason::validate_rule(&rule)?;
   let executable=pass&&program.is_some()&&state.outcomes.iter().all(|o|o["actualOwnedNativeExecution"]["actualNativeAgreesWithInterpreter"]==true&&o["actualOwnedNativeExecution"]["actualNativeMatchesOriginalOutcome"]==true);
-  state.assessed.push(json!({"ruleDigest":pending.id,"originalSeedRoot":pending.candidate.seed_root,"actualFrozenCandidateRule":rule,"allIndependentlyObservedHeldOutcomesMatched":pass,"actualIndependentlyQualifiedOwnedProgram":if executable{program}else{None},"actualOwnedProgramIndependentlyQualified":executable,"actualIndependentOutcomeComparisons":std::mem::take(&mut state.outcomes)}));if pass{state.qualified.push(rule);}state.position+=1;
+  state.assessed.push(json!({"ruleDigest":pending.id,"originalSeedRoot":pending.candidate.seed_root,"actualFrozenCandidateRule":rule,"allIndependentlyObservedHeldOutcomesMatched":pass,"actualIndependentlyQualifiedOwnedProgram":if executable{program}else{None},"actualOwnedProgramIndependentlyQualified":executable,"actualOwnedProgramLoweringVersion":state.native_program_version,"actualIndependentOutcomeComparisons":std::mem::take(&mut state.outcomes)}));if pass{state.qualified.push(rule);}state.position+=1;
  }
  state.work_total=state.work_total.saturating_add(search.work);
  if state.position<state.candidates.len(){let body=serde_json::to_value(&state).map_err(|e|e.to_string())?;return Ok(json!({"state":"independent-source-assessment-resource-suspended","checkpoint":frozen_seal(body)?,"workUsed":search.work,"actualAssessmentWorkTotal":state.work_total,"frozenCandidateSetSha256":state.manifest,"generalizedRuleQualified":false,"heldEvaluationAccessed":true,"externalEffectsAuthorized":false}));}

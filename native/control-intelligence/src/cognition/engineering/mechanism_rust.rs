@@ -5,11 +5,35 @@ use super::{analysis,required};use serde_json::Value;use std::collections::BTree
 const RUNTIME:&str=r#"
 use std::collections::BTreeMap;
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub enum V { Null, Bool(bool), Int(i64), Text(String), List(Vec<V>), Record(BTreeMap<String,V>) }
+pub enum V { Null, Bool(bool), Int(i64), UInt(u64), Float(u64), Text(String), List(Vec<V>), Record(BTreeMap<String,V>) }
 type R=Result<V,String>;
 pub fn record(values:Vec<(&str,V)>)->V { V::Record(values.into_iter().map(|(k,v)|(k.to_owned(),v)).collect()) }
 fn list(v:V)->Result<Vec<V>,String>{if let V::List(v)=v{Ok(v)}else{Err("native collection".into())}}
 fn integer(v:&V)->Result<i64,String>{if let V::Int(v)=v{Ok(*v)}else{Err("native exact signed integer".into())}}
+// IEEE finite values are represented by their exact bits, with both
+// signed zero encodings sharing semantic JSON-number identity. Unsigned
+// integers beyond the signed domain remain exact data, never rounded.
+pub fn float_value(v:f64)->R{if !v.is_finite(){return Err("native nonfinite JSON number".into());}Ok(V::Float(if v==0.0{0}else{v.to_bits()}))}
+fn pattern_type(v:&V,name:&str)->bool{match name{
+ "any"=>true,"number"=>matches!(v,V::Int(_)|V::UInt(_)|V::Float(_)),"integer"=>matches!(v,V::Int(_)|V::UInt(_)),
+ "string"=>matches!(v,V::Text(_)),"boolean"=>matches!(v,V::Bool(_)),"array"=>matches!(v,V::List(_)),"object"=>matches!(v,V::Record(_)),"null"=>matches!(v,V::Null),
+ _=>if let V::Record(fields)=v{["type","nativeType"].iter().any(|k|matches!(fields.get(*k),Some(V::Text(x))if x==name))}else{false}
+}}
+fn pattern_match(p:&V,v:&V,bindings:&mut BTreeMap<String,V>)->Result<bool,String>{
+ if let V::Record(fields)=p{if let Some(V::Text(name))=fields.get("$var"){
+  if name.is_empty(){return Err("native empty pattern variable".into());}
+  if let Some(V::Text(typ))=fields.get("$type"){if !pattern_type(v,typ){return Ok(false);}}
+  if let Some(previous)=bindings.get(name){return Ok(previous==v);}bindings.insert(name.clone(),v.clone());return Ok(true);
+ }}
+ match(p,v){
+  (V::List(a),V::List(b))=>{if a.len()!=b.len(){return Ok(false);}for(x,y)in a.iter().zip(b){if !pattern_match(x,y,bindings)?{return Ok(false);}}Ok(true)},
+  (V::Record(a),V::Record(b))=>{let subset=a.get("$subset")==Some(&V::Bool(true));if !subset&&a.keys().filter(|k|k.as_str()!="$subset").count()!=b.len(){return Ok(false);}
+   for(k,x)in a{if k=="$subset"{continue;}let Some(y)=b.get(k)else{return Ok(false);};if !pattern_match(x,y,bindings)?{return Ok(false);}}Ok(true)},
+  _=>Ok(p==v)
+ }
+}
+fn pattern_result(value:V,pattern:&V)->R{let mut bindings=BTreeMap::new();let matched=pattern_match(pattern,&value,&mut bindings)?;if !matched{bindings.clear();}Ok(record(vec![("matched",V::Bool(matched)),("bindings",V::Record(bindings))]))}
+
 fn truth(v:&V)->Result<bool,String>{if let V::Bool(v)=v{Ok(*v)}else{Err("native boolean".into())}}
 fn get(v:&V,path:&str)->R{
  if path.is_empty(){return Ok(v.clone());}
@@ -20,7 +44,34 @@ fn get(v:&V,path:&str)->R{
 }
 fn at(v:V,key:V)->R{match (v,key){(V::List(a),V::Int(i))=>usize::try_from(i).ok().and_then(|i|a.get(i).cloned()).ok_or("native index".into()),(V::Record(m),V::Text(k))=>m.get(&k).cloned().ok_or("native key".into()),_=>Err("native index".into())}}
 fn length(v:V)->R{let len=match v{V::List(a)=>a.len(),V::Record(m)=>m.len(),V::Text(s)=>s.chars().count(),_=>return Err("native extent".into())};Ok(V::Int(i64::try_from(len).map_err(|_|"native extent overflow")?))}
-fn compare(op:&str,a:V,b:V)->R{Ok(V::Bool(match op{"eq"=>a==b,"ne"=>a!=b,"in"=>list(b)?.contains(&a),"lt"=>integer(&a)?<integer(&b)?,"le"=>integer(&a)?<=integer(&b)?,"gt"=>integer(&a)?>integer(&b)?,"ge"=>integer(&a)?>=integer(&b)?,_=>return Err("native comparison".into())}))}
+fn exact_unsigned(v:&V)->Option<u64>{match v{V::Int(n)=>u64::try_from(*n).ok(),V::UInt(n)=>Some(*n),_=>None}}
+#[derive(Clone,Copy)]struct Real{negative:bool,numerator:u128,denominator:u128,exponent:i32}
+fn rational_parts(v:&V)->Result<Option<Real>,String>{
+ let V::Record(fields)=v else{return Ok(None);};if !fields.contains_key("numerator"){return Ok(None);}
+ if fields.len()!=2{return Err("native rational must have numerator and denominator".into());}
+ let n=integer(fields.get("numerator").ok_or("native rational numerator")?)?;let d=exact_unsigned(fields.get("denominator").ok_or("native rational denominator")?).filter(|d|*d>0).ok_or("native positive rational denominator")?;
+ let(mut a,mut b)=(n.unsigned_abs(),d);while b!=0{let r=a%b;a=b;b=r;}if a.max(1)!=1{return Err("native unreduced rational".into());}
+ Ok(Some(Real{negative:n<0,numerator:n.unsigned_abs()as u128,denominator:d as u128,exponent:0}))
+}
+fn real_parts(v:&V)->Result<Option<Real>,String>{Ok(match v{
+ V::Int(n)=>Some(Real{negative:*n<0,numerator:n.unsigned_abs()as u128,denominator:1,exponent:0}),V::UInt(n)=>Some(Real{negative:false,numerator:*n as u128,denominator:1,exponent:0}),
+ V::Float(bits)=>{let value=f64::from_bits(*bits);if !value.is_finite(){return Err("native finite represented real required".into());}let e=((bits>>52)&0x7ff)as i32;let fraction=bits&((1u64<<52)-1);let(significand,exponent)=if e==0{(fraction,-1074)}else{(fraction|(1u64<<52),e-1023-52)};Some(Real{negative:bits>>63!=0&&significand!=0,numerator:significand as u128,denominator:1,exponent})},
+ _=>rational_parts(v)?
+})}
+fn exact_real_order(a:&V,b:&V)->Result<std::cmp::Ordering,String>{
+ use std::cmp::Ordering;let a=real_parts(a)?.ok_or("native represented real operand")?;let b=real_parts(b)?.ok_or("native represented real operand")?;
+ if a.negative!=b.negative{return Ok(if a.negative{Ordering::Less}else{Ordering::Greater});}
+ let left=a.numerator.checked_mul(b.denominator).ok_or("native exact-real cross product")?;let right=b.numerator.checked_mul(a.denominator).ok_or("native exact-real cross product")?;
+ let order=if left==0||right==0{left.cmp(&right)}else{let lb=128-left.leading_zeros()as i32;let rb=128-right.leading_zeros()as i32;let magnitude=(lb+a.exponent).cmp(&(rb+b.exponent));if magnitude!=Ordering::Equal{magnitude}else if a.exponent>=b.exponent{left.checked_shl((a.exponent-b.exponent)as u32).ok_or("native exact-real alignment")?.cmp(&right)}else{left.cmp(&right.checked_shl((b.exponent-a.exponent)as u32).ok_or("native exact-real alignment")?)}};
+ Ok(if a.negative{order.reverse()}else{order})
+}
+fn default_numeric_order(a:&V,b:&V)->Result<std::cmp::Ordering,String>{match(a,b){
+ (V::Int(a),V::Int(b))=>Ok(a.cmp(b)),(V::UInt(a),V::UInt(b))=>Ok(a.cmp(b)),(V::Int(a),V::UInt(b))=>Ok(i128::from(*a).cmp(&i128::from(*b))),(V::UInt(a),V::Int(b))=>Ok(i128::from(*a).cmp(&i128::from(*b))),
+ (V::Float(a),V::Float(b))=>f64::from_bits(*a).partial_cmp(&f64::from_bits(*b)).ok_or_else(||"native finite floating comparison".into()),
+ (V::Record(_),V::Record(_)) if rational_parts(a)?.is_some()&&rational_parts(b)?.is_some()=>exact_real_order(a,b),
+ _=>Err("native comparison requires applicable exact typed operands".into())
+}}
+fn compare(op:&str,a:V,b:V,exact_real:bool)->R{use std::cmp::Ordering;Ok(V::Bool(match op{"eq"=>a==b,"ne"=>a!=b,"in"=>list(b)?.contains(&a),"lt"|"le"|"gt"|"ge"=>{let order=if exact_real{exact_real_order(&a,&b)?}else{default_numeric_order(&a,&b)?};match op{"lt"=>order==Ordering::Less,"le"=>order!=Ordering::Greater,"gt"=>order==Ordering::Greater,_=>order!=Ordering::Less}},_=>return Err("native comparison".into())}))}
 fn integer_op(op:&str,a:V,b:V)->R{let a=integer(&a)?;let b=integer(&b)?;let n=match op{"add"=>a.checked_add(b),"sub"=>a.checked_sub(b),"mul"=>a.checked_mul(b),_=>return Err("native integer operator".into())}.ok_or("native signed integer overflow")?;Ok(V::Int(n))}
 fn iterate(mut state:V,maximum:V,mut condition:impl FnMut(V,i64)->R,mut body:impl FnMut(V,i64)->R)->R{
  let max=integer(&maximum)?;if max<0{return Err("native iterate maximum".into());}let mut index=0i64;
@@ -36,7 +87,7 @@ fn sort(v:V,mut key:impl FnMut(V,i64)->R,unique:bool)->R{let mut rows=vec![];for
 fn quoted(s:&str)->String{format!("{s:?}")}
 fn literal(v:&Value)->Result<String,String>{Ok(match v{
  Value::Null=>"V::Null".into(),Value::Bool(b)=>format!("V::Bool({b})"),Value::String(s)=>format!("V::Text({}.to_owned())",quoted(s)),
- Value::Number(n)=>format!("V::Int({}i64)",n.as_i64().ok_or("E_TYPE: Rust source signed integer")?),
+ Value::Number(n)=>if let Some(i)=n.as_i64(){format!("V::Int({i}i64)")}else if let Some(i)=n.as_u64(){format!("V::UInt({i}u64)")}else{let v=n.as_f64().filter(|v|v.is_finite()).ok_or("E_TYPE: Rust source finite JSON number")?;format!("V::Float({}u64)",if v==0.0{0}else{v.to_bits()})},
  Value::Array(a)=>format!("V::List(vec![{}])",a.iter().map(literal).collect::<Result<Vec<_>,_>>()?.join(",")),
  Value::Object(o)=>format!("record(vec![{}])",o.iter().map(|(k,v)|Ok(format!("({}, {})",quoted(k),literal(v)?))).collect::<Result<Vec<_>,String>>()?.join(","))
 })}
@@ -53,6 +104,7 @@ impl Emitter{
    "get"=>{if n.get("default").is_some(){return Err("E_UNSUPPORTED: default Rust path".into());}format!("get(&({}),{})?",self.expression(&n["value"],env,d)?,quoted(n["path"].as_str().ok_or("E_TYPE: Rust path")?))},
    "at"=>format!("at({}, {})?",self.expression(&n["value"],env,d)?,self.expression(&n["key"],env,d)?),
    "length"=>format!("length({})?",self.expression(&n["value"],env,d)?),
+   "match"=>format!("pattern_result({},&({}))?",self.expression(&n["value"],env,d)?,literal(&n["pattern"])?),
    "range"=>format!("range({}, {})?",self.expression(&n["start"],env,d)?,self.expression(&n["end"],env,d)?),
    "array"|"concat"=>{let v=if op=="array"{&n["items"]}else{&n["args"]};let a=v.as_array().ok_or("E_TYPE: Rust array operands")?.iter().map(|v|self.expression(v,env,d)).collect::<Result<Vec<_>,_>>()?.join(",");if op=="array"{format!("V::List(vec![{a}])")}else{format!("concat(vec![{a}])?")}},
    "record"=>{let a=n["fields"].as_object().ok_or("E_TYPE: Rust record fields")?.iter().map(|(k,v)|Ok(format!("({}, {})",quoted(k),self.expression(v,env,d)?))).collect::<Result<Vec<_>,String>>()?.join(",");format!("record(vec![{a}])")},
@@ -62,7 +114,8 @@ impl Emitter{
     let state=n["stateName"].as_str().unwrap_or("state");let index=n["indexName"].as_str().unwrap_or("iteration");if state.is_empty()||index.is_empty()||state==index{return Err("E_TYPE: distinct iterate state/index bindings".into());}
     let mut local=env.clone();let s=self.fresh();let i=self.fresh();let raw=self.fresh();local.insert(state.into(),s.clone());local.insert(index.into(),i.clone());let condition=self.expression(&n["condition"],&local,d)?;let body=self.expression(&n["body"],&local,d)?;
     format!("iterate({initial},{maximum},|{s},{raw}|{{let {i}=V::Int({raw});Ok({condition})}},|{s},{raw}|{{let {i}=V::Int({raw});Ok({body})}})?")},
-   "compare"|"integer"=>{let a=n["args"].as_array().filter(|a|a.len()==2).ok_or("E_TYPE: Rust binary operands")?;format!("{}({}, {}, {})?",if op=="compare"{"compare"}else{"integer_op"},quoted(n["operator"].as_str().ok_or("E_TYPE: Rust operation")?),self.expression(&a[0],env,d)?,self.expression(&a[1],env,d)?)},
+   "compare"|"integer"=>{let a=n["args"].as_array().filter(|a|a.len()==2).ok_or("E_TYPE: Rust binary operands")?;let operator=n["operator"].as_str().ok_or("E_TYPE: Rust operation")?;let left=self.expression(&a[0],env,d)?;let right=self.expression(&a[1],env,d)?;
+    if op=="compare"{if !matches!(operator,"eq"|"ne"|"in")&&n.get("numeric").is_some()&&n["numeric"]!="exact-real"{return Err("E_TYPE: exact Rust comparison policy".into());}format!("compare({}, {left}, {right}, {})?",quoted(operator),n["numeric"]=="exact-real")}else{format!("integer_op({}, {left}, {right})?",quoted(operator))}},
    "and"|"or"=>{let terms=n["items"].as_array().ok_or("E_TYPE: Rust logical operands")?.iter().map(|v|Ok(format!("truth(&({}))?",self.expression(v,env,d)?))).collect::<Result<Vec<_>,String>>()?;format!("V::Bool({})",if terms.is_empty(){(op=="and").to_string()}else{terms.join(if op=="and"{" && "}else{" || "})})},
    "not"=>format!("V::Bool(!truth(&({}))?)",self.expression(&n["value"],env,d)?),
    "let"=>{let mut scope=env.clone();let mut result=String::from("{ ");for b in n["bindings"].as_array().ok_or("E_TYPE: Rust lexical block")?{let value=self.expression(&b["value"],&scope,d)?;let name=self.fresh();result.push_str(&format!("let {name}={value};"));scope.insert(b["name"].as_str().ok_or("E_SCOPE: Rust name")?.into(),name);}result.push_str(&self.expression(&n["body"],&scope,d)?);result.push_str(" }");result},
