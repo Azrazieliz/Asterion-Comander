@@ -367,8 +367,8 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!s.knowledge.complete()||s.text.len()>1024||!s.text.trim_end().ends_with(['?','？'])||!possible(&s.text){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);
  if work<512||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
- let selection=automatic_language::candidates(s,grant)?;let mut total=BTreeMap::<String,(String,Expr)>::new();
- for language in selection.languages.iter().filter(|l|matches!(l.as_str(),"en"|"fr"|"de")){
+ let selection=automatic_language::candidates(s,grant)?;let mut candidate_languages=selection.languages.clone();if candidate_languages.is_empty()&&matches!(s.language.as_str(),"en"|"auto"){candidate_languages.push("en".into());}let mut total=BTreeMap::<String,(String,Expr)>::new();
+ for language in candidate_languages.iter().filter(|l|matches!(l.as_str(),"en"|"fr"|"de")){
   let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(language,memory)?};
   let model=if let Some(p)=pack{&p.model}else if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)}}else{continue;};
   let direct=control_language_structure::analyze(model,&s.text,memory,c)?;
