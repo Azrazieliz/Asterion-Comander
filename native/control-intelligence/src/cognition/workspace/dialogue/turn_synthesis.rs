@@ -274,7 +274,7 @@ fn correction_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Resul
 pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source)||s.answers["sourceConversationalTurnPlan"].is_object(){return Ok(());}
  let mut moves=vec![];let mut text=vec![];
- let direct_composition=if budget>=64&&!cancel.load(Ordering::Acquire){let correction=correction_composition(s,grant,cancel)?;if correction.is_some(){correction}else{let joined=binding_discourse::compose(s,grant,cancel)?;if joined.is_some(){joined}else{ordinary_composition(s,grant,cancel)?}}}else{None};
+ let direct_composition=if budget>=64&&!cancel.load(Ordering::Acquire){let correction=correction_composition(s,grant,cancel)?;if correction.is_some(){correction}else{let exchange=super::contextual_exchange::compose(s,grant,budget,cancel)?;if exchange.is_some(){exchange}else{let joined=binding_discourse::compose(s,grant,cancel)?;if joined.is_some(){joined}else{ordinary_composition(s,grant,cancel)?}}}}else{None};
  for r in &s.responses{if let Some(t)=r["text"].as_str().filter(|v|!v.is_empty()){if !text.contains(&t.to_owned()){text.push(t.to_owned());moves.push(json!({"operator":"existing-native-response","text":t,"basis":r["basis"],"actualResponseReceiptDigest":digest("control.source-turn-response",r).ok(),"verifiedByOriginalRouteNotReclassified":true}));}}}
  if budget>=64&&!cancel.load(Ordering::Acquire){
   if s.answers["status"]=="unknown"&&s.answers["closureComplete"]==true&&s.meaning["act"]=="query"&&matches!(s.language.as_str(),"en"|"auto"){

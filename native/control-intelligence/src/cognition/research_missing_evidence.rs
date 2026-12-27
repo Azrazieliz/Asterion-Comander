@@ -11,23 +11,62 @@ fn index(a:&Atom)->(String,bool,usize){(a.predicate.clone(),a.negative,a.argumen
 fn witness(r:&Value)->Value{json!({"nativeLeaf":r["hypothesis"]["id"],"sourceRoot":r["sourceRoot"],"sourceSpan":r["sourceSpan"],"receiptSha256":r["receiptSha256"],"originalSpan":r["originalSpan"]})}
 struct Budget{used:u64,cap:u64}
 impl Budget{fn take(&mut self,c:&AtomicBool)->R<bool>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source gap search".into());}if self.used>=self.cap{return Ok(false);}self.used+=1;Ok(true)}}
+/// Explore original rules as a partial conjunctive join, not a fixed
+/// one-missing-premise exercise. Every proposed research requirement keeps
+/// the exact rule, currently supported premises and joint remaining scope.
+/// Partial bindings and unobserved evidence are never asserted as facts.
 pub(super) fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)->R<Value>{
  let topic=tokens(objective);let mut facts=BTreeMap::<(String,bool,usize),Vec<(Atom,&Value)>>::new();let mut rules=Vec::new();
  for r in rows{if r["hypothesis"]["epistemic"]!="hypothesis"{return Err("E_SCOPE: conditional original readings only".into());}match r["kind"].as_str(){Some("fact")=>{let a:Atom=serde_json::from_value(r["hypothesis"]["atom"].clone()).map_err(|e|e.to_string())?;a.validate(true)?;facts.entry(index(&a)).or_default().push((a,r));},Some("rule")=>rules.push(r),_=>return Err("E_EVIDENCE: unknown original premise source".into())}}
- let mut b=Budget{used:0,cap:work.min(32768)};let mut bounded=false;let mut gaps=BTreeMap::<String,Value>::new();
- 'rule:for r in rules{if !b.take(cancel)?{bounded=true;break;}let h=&r["hypothesis"];let rid=get(h,"id")?;let ps:Vec<Atom>=serde_json::from_value(h["premises"].clone()).map_err(|e|e.to_string())?;let head:Atom=serde_json::from_value(h["conclusion"].clone()).map_err(|e|e.to_string())?;if ps.len()<2{continue;}if ps.len()>16{bounded=true;continue;}
-  for missing in 0..ps.len(){let mut rest=(0..ps.len()).filter(|i|*i!=missing).collect::<Vec<_>>();rest.sort_by_key(|i|facts.get(&index(&ps[*i])).map_or(0,Vec::len));
-   let mut partial=vec![(Bindings::new(),Vec::<&Value>::new())];
-   for i in rest{let mut next=Vec::new();for (bind,support) in partial{for (fact,row) in facts.get(&index(&ps[i])).into_iter().flatten(){if !b.take(cancel)?{bounded=true;break 'rule;}let mut bind=bind.clone();if unify_atom(&ps[i],fact,&mut bind)?{let mut evidence=support.clone();evidence.push(*row);next.push((bind,evidence));if next.len()==128{bounded=true;break;}}}if next.len()==128{break;}}
-    partial=next;if partial.is_empty(){break;}}
-   for (bind,support) in partial{if !b.take(cancel)?{bounded=true;break 'rule;}let target=substitute_atom(&ps[missing],&bind)?;if target.validate(true).is_err(){continue;}let possible=substitute_atom(&head,&bind)?;let mut objective_terms=termset(&possible);objective_terms.extend(arg_tokens(&target));let matched=objective_terms.intersection(&topic).cloned().collect::<Vec<_>>();if matched.is_empty(){continue;}
-    let mut present=false;let mut opposed=Vec::new();for sign in [false,true]{let a=if sign{target.opposite()}else{target.clone()};for (f,w) in facts.get(&index(&a)).into_iter().flatten(){if !b.take(cancel)?{bounded=true;break 'rule;}if *f==a{if sign{if opposed.len()<8{opposed.push(witness(w));}}else{present=true;break;}}}}
-    if present{continue;}let key=serde_json::to_string(&(rid,&target,&possible)).map_err(|e|e.to_string())?;if gaps.contains_key(&key){continue;}if gaps.len()>=128{bounded=true;break 'rule;}
-    gaps.insert(key,json!({"evidenceStatus":if opposed.is_empty(){"required-premise-not-observed-in-current-captures"}else{"opposing-premise-observed"},"requestedPremise":target,"possibleConclusionIfPremiseEstablished":possible,"matchedObjectiveTerms":matched,"originalRuleWitness":witness(r),"matchedOriginalPremiseWitnesses":support.into_iter().map(witness).collect::<Vec<_>>(),"opposedOriginalPremiseWitnesses":opposed,"absenceMeansFalse":false,"premiseEstablished":false,"possibleConclusionEstablished":false}));
+ let mut b=Budget{used:0,cap:work};let mut bounded=false;let mut gaps=BTreeMap::<String,Value>::new();let mut unresolved=0usize;
+ 'rule:for r in rules{
+  if !b.take(cancel)?{bounded=true;break;}let h=&r["hypothesis"];let rid=get(h,"id")?;let ps:Vec<Atom>=serde_json::from_value(h["premises"].clone()).map_err(|e|e.to_string())?;let head:Atom=serde_json::from_value(h["conclusion"].clone()).map_err(|e|e.to_string())?;if ps.len()<2{continue;}
+  let mut order=(0..ps.len()).collect::<Vec<_>>();order.sort_by_key(|i|{let a=&ps[*i];let count=facts.get(&index(a)).map_or(0,Vec::len);(count==0,count,*i)});
+  let mut frontier=vec![(0usize,Bindings::new(),Vec::<&Value>::new(),Vec::<usize>::new())];
+  while let Some((at,bind,support,skip))=frontier.pop(){
+   if !b.take(cancel)?{bounded=true;break 'rule;}
+   if at<order.len(){
+    let i=order[at];let premise=&ps[i];let mut matched=BTreeMap::<String,(Bindings,Vec<&Value>)>::new();
+    for(fact,row)in facts.get(&index(premise)).into_iter().flatten(){
+     if !b.take(cancel)?{bounded=true;break 'rule;}let mut next=bind.clone();if !unify_atom(premise,fact,&mut next)?{continue;}
+     let key=serde_json::to_string(&next).map_err(|e|e.to_string())?;
+     matched.entry(key).or_insert_with(||(next,Vec::new())).1.push(*row);
+    }
+    let grounded=substitute_atom(premise,&bind)?.validate(true).is_ok();
+    if matched.is_empty()||!grounded{
+     let cost=(support.len()+skip.len()+bind.len())as u64+1;if b.used.saturating_add(cost)>b.cap{bounded=true;break 'rule;}b.used+=cost;
+     let mut branch=skip.clone();branch.push(i);frontier.push((at+1,bind.clone(),support.clone(),branch));
+    }
+    for(_, (next,witnesses))in matched{
+      let cost=(support.len()+skip.len()+next.len()+witnesses.len())as u64+1;if b.used.saturating_add(cost)>b.cap{bounded=true;break 'rule;}b.used+=cost;
+      let mut evidence=support.clone();evidence.extend(witnesses);frontier.push((at+1,next,evidence,skip.clone()));
+    }
+    continue;
+   }
+   if support.is_empty()||skip.is_empty(){continue;}
+   let possible=substitute_atom(&head,&bind)?;let mut known=support;let mut missing=Vec::<(Atom,Vec<Value>)>::new();let mut unknown=Vec::<Atom>::new();
+   for i in skip{
+    let target=substitute_atom(&ps[i],&bind)?;
+    if target.validate(true).is_err(){unknown.push(target);continue;}
+    let mut present=None;let mut opposed=Vec::new();
+    for sign in [false,true]{let a=if sign{target.opposite()}else{target.clone()};for(f,row)in facts.get(&index(&a)).into_iter().flatten(){if !b.take(cancel)?{bounded=true;break 'rule;}if *f==a{if sign{opposed.push(witness(row));}else{present=Some(*row);}}}}
+    if let Some(row)=present{known.push(row);}else{missing.push((target,opposed));}
+   }
+   if !unknown.is_empty(){unresolved+=1;}if missing.is_empty(){continue;}
+   let mut objective_terms=termset(&possible);for(t,_)in &missing{objective_terms.extend(arg_tokens(t));}let matched=objective_terms.intersection(&topic).cloned().collect::<Vec<_>>();if matched.is_empty(){continue;}
+   let jointly_required=missing.iter().map(|(a,_)|a).collect::<Vec<_>>();let scope=serde_json::to_string(&(rid,&possible,&jointly_required,&unknown)).map_err(|e|e.to_string())?;let group=asterion_store::persistence::hash(scope.as_bytes());
+   let known_witnesses=known.iter().map(|r|witness(r)).collect::<Vec<_>>();
+   for(target,opposed)in &missing{
+    if !b.take(cancel)?{bounded=true;break 'rule;}let key=serde_json::to_string(&(&group,target)).map_err(|e|e.to_string())?;if gaps.contains_key(&key){continue;}
+    // Rank separate acquisition questions without treating a single answer
+    // as sufficient for a conclusion requiring several original premises.
+    let row=json!({"evidenceStatus":if opposed.is_empty(){"required-premise-not-observed-in-current-captures"}else{"opposing-premise-observed"},"requestedPremise":target,"possibleConclusionIfPremiseEstablished":possible,"actualJointOriginalPremiseDemandDigest":group,"actualJointRequiredGroundPremises":jointly_required,"actualUnboundOriginalPremiseRoles":unknown,"singlePremiseSufficient":missing.len()==1&&unknown.is_empty(),"matchedObjectiveTerms":matched,"originalRuleWitness":witness(r),"matchedOriginalPremiseWitnesses":known_witnesses,"opposedOriginalPremiseWitnesses":opposed,"absenceMeansFalse":false,"premiseEstablished":false,"possibleConclusionEstablished":false});
+    let extent=serde_json::to_vec(&row).map_err(|e|e.to_string())?.len()as u64;let cost=extent/64+1;
+    if b.used.saturating_add(cost)>b.cap{bounded=true;break 'rule;}b.used+=cost;gaps.insert(key,row);
    }
   }
  }
- Ok(json!({"schema":"asterion.control.conditional-research-gaps/1","originalObjective":objective,"missingPremises":gaps.into_values().collect::<Vec<_>>(),"actualComparisonSteps":b.used,"effectiveComparisonBudget":b.cap,"searchExhaustiveWithinObservedScope":!bounded,"sourceTruthEstablished":false,"additionalFetchAuthorized":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.conditional-research-gaps/1","originalObjective":objective,"missingPremises":gaps.into_values().collect::<Vec<_>>(),"actualComparisonSteps":b.used,"effectiveComparisonBudget":b.cap,"actualPartiallyUnboundOriginalRuleBranches":unresolved,"searchExhaustiveWithinObservedScope":!bounded,"sourceTruthEstablished":false,"additionalFetchAuthorized":false,"externalEffectsAuthorized":false}))
 }
 /// Existing frontier order wins ties; the collector's explicit owner seeds
 /// always come first. URL alone cannot win: a source-grounded anchor must

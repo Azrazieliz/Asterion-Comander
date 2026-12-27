@@ -1354,6 +1354,7 @@ pub(super) fn source_event_finish(s:&mut Interaction,grant:&Value,cancel:&Atomic
 pub(super) fn source_event_reply(s:&Interaction)->Option<String>{event_reasoning::reply(s)}
 pub(super) fn source_event_observe(s:&mut Interaction){event_reasoning::observe(s);foreign_roles::observe_event(s);foreign_roles::event_continuation_observe(s)}
 mod turn_synthesis;
+mod contextual_exchange;
 pub(super) fn conceptual_turn(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{turn_synthesis::conceptual(s,grant,cancel)}
 pub(super) fn turn_synthesis_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=turn_synthesis::finalize(s,grant,budget,cancel){if s.answers.is_object(){s.answers["sourceConversationalTurnPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod intent_context;
