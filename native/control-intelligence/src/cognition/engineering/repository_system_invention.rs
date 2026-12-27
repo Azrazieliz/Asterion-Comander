@@ -763,3 +763,7 @@ mod lifted_collection_producer_tests{
 }
 
 pub(super) fn single_source_invocation(p:&Value,input:&Value,output:&Value,target:&str,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{polyglot_native_graph::single_source_invocation(p,input,output,target,b,c)}
+
+pub(super) fn source_invocation_set(p:&Value,input:&Value,output:&Value,targets:&[String],b:&mut Budget,c:&AtomicBool)->Result<Value,String>{polyglot_native_graph::source_invocation_set(p,input,output,targets,b,c)}
+
+pub(super) fn source_invocation_bound(p:&Value,target:&str)->bool{polyglot_native_graph::source_invocation_bound(p,target)}

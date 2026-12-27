@@ -138,16 +138,21 @@ pub(super) fn synthesize(p:&Value,fit:&[Example],input_shape:&Value,output_shape
 
 /// Exact source-context observation for the independent requirement inverter.
 /// Require one distinct invocation occurrence and no hidden lexical regions.
-pub(super) fn single_source_invocation(p:&Value,input:&Value,output:&Value,target:&str,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
+fn source_occurrence_bound(v:&Value,p:&Value,target:&str,active:&mut BTreeSet<String>,memo:&mut BTreeMap<String,usize>)->Option<usize>{
  fn count(v:&Value,p:&Value,target:&str,active:&mut BTreeSet<String>,memo:&mut BTreeMap<String,usize>)->Option<usize>{if v["op"]=="const"{return Some(0);}let mut total=0usize;if v["op"]=="call"{let name=v["name"].as_str()?;if name==target{total=1;}else if let Some(n)=memo.get(name){total=*n;}else{if !active.insert(name.into()){return None;}total=count(&p["functions"].get(name)?["body"],p,target,active,memo)?;active.remove(name);memo.insert(name.into(),total);}}
   match v{Value::Array(a)=>for x in a{total=total.checked_add(count(x,p,target,active,memo)?)?;},Value::Object(o)=>for(k,x)in o{if v["op"]=="match"&&k=="pattern"{continue;}total=total.checked_add(count(x,p,target,active,memo)?)?;},_=>{}}
   if total>0&&matches!(v["op"].as_str(),Some("map"|"filter"|"fold"|"iterate"|"sort"|"group"|"unique"|"recur")){return None;}Some(total)}
- // The tracer memoizes nested calls. A syntactic single-occurrence upper
- // bound is also required, so cached ancestor re-invocations cannot hide
- // a second occurrence and falsely certify contextual inversion.
- if count(&p["body"],p,target,&mut BTreeSet::new(),&mut BTreeMap::new())!=Some(1){return Ok(json!({"actualCompleteInvocationCoverage":false,"actualStaticSingleOccurrenceBoundUnresolved":true}));}
+ count(v,p,target,active,memo)
+}
+pub(super) fn source_invocation_bound(p:&Value,target:&str)->bool{source_occurrence_bound(&p["body"],p,target,&mut BTreeSet::new(),&mut BTreeMap::new())==Some(1)}
+pub(super) fn source_invocation_set(p:&Value,input:&Value,output:&Value,targets:&[String],b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
+ for target in targets{if !source_invocation_bound(p,target){return Ok(json!({"actualCompleteInvocationCoverage":false,"actualStaticSingleOccurrenceBoundUnresolved":target}));}}
  let fit=[Example{input:input.clone(),output:output.clone(),span:(0,0)}];let observed=invocation_observation::run(p,&fit,b,c)?;
- let rows=observed.observations.iter().filter(|o|o.name==target).collect::<Vec<_>>();let unique=if let [o]=rows.as_slice(){if o.occurrences==1{Some(*o)}else{None}}else{None};
- let complete=unique.is_some()&&!observed.pending&&observed.opaque.is_empty()&&observed.completed==1;
- Ok(json!({"actualCompleteInvocationCoverage":complete,"actualArguments":unique.map(|o|&o.input),"actualInvocationReceipt":unique.map(|o|&o.receipt),"actualInvocationPath":unique.map(|o|&o.path),"actualSourceTrace":invocation_observation::report(&observed,1)}))
+ let mut complete=!observed.pending&&observed.opaque.is_empty()&&observed.completed==1;let mut results=BTreeMap::new();
+ for target in targets{let rows=observed.observations.iter().filter(|o|o.name==*target).collect::<Vec<_>>();let unique=if let [o]=rows.as_slice(){if o.occurrences==1{Some(*o)}else{None}}else{None};if !rows.is_empty()&&unique.is_none(){complete=false;}
+ results.insert(target.clone(),json!({"actualInvocationReached":unique.is_some(),"actualArguments":unique.map(|o|&o.input),"actualInvocationReceipt":unique.map(|o|&o.receipt),"actualInvocationPath":unique.map(|o|&o.path),"actualInvocationOutput":unique.map(|o|&o.output)}));}
+ Ok(json!({"actualCompleteInvocationCoverage":complete,"actualComponentInvocations":results,"actualSourceTrace":invocation_observation::report(&observed,1)}))
+}
+pub(super) fn single_source_invocation(p:&Value,input:&Value,output:&Value,target:&str,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
+ let report=source_invocation_set(p,input,output,&[target.into()],b,c)?;let row=&report["actualComponentInvocations"][target];Ok(json!({"actualCompleteInvocationCoverage":report["actualCompleteInvocationCoverage"]==true&&row["actualInvocationReached"]==true,"actualArguments":row["actualArguments"],"actualInvocationReceipt":row["actualInvocationReceipt"],"actualInvocationPath":row["actualInvocationPath"],"actualSourceTrace":report["actualSourceTrace"]}))
 }

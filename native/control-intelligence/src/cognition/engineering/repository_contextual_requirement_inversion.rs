@@ -5,6 +5,8 @@
 //! or ambient host code. Unique contextual outputs become development
 //! constraints; ambiguous inverse images remain unresolved.
 use super::*;
+#[path="repository_joint_contextual_inversion.rs"] mod joint;
+pub(super) fn acquire_joint(q:&Value,development:&Value,snapshot:&Value,stubs:&[Stub],direct:&[Vec<Example>],b:&mut Budget,c:&AtomicBool)->R<(BTreeMap<usize,Vec<(Example,Value)>>,Value)>{joint::acquire(q,development,snapshot,stubs,direct,b,c)}
 type R<T>=Result<T,String>;
 fn finite(shape:&Value,remaining:usize)->Option<Vec<Value>>{if remaining==0{return None;}match shape["kind"].as_str()?{
  "boolean"=>Some(vec![json!(false),json!(true)]),"null"=>Some(vec![Value::Null]),
