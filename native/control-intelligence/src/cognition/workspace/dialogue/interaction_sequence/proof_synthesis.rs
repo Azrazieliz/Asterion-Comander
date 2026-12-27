@@ -13,14 +13,18 @@ fn no_extra_scope(m:&Value,r:&Value)->bool{
  &&r["status"]=="supported"&&r["closureComplete"]==true&&r["absenceIsFalse"]==false&&r["conflicts"].as_array().is_some_and(Vec::is_empty)
  &&["reviewedSourceQuery","conditionalSolutions","actualFactorizedJointAnswer","actualContextualProofQueryScopes"].iter().all(|k|r[*k].is_null())
 }
-fn surface_from_receipt(r:&Value,a:&Atom,lang:&str)->Option<Value>{
- let k=a.key();let p=&r["actualResumableProofDiscourseProgram"];
- if p["actualAllOriginalAnswerGroupsPreserved"]==true&&p["actualAllNativeSurfacesQualified"]==true&&p["program"]["explanation"]!=true&&p["program"]["language"]==lang{
-  let surface=&p["program"]["surfaces"][&k];if surface["text"].as_str().is_some_and(|t|!t.trim().is_empty()){return Some(surface.clone());}
+struct ReceiptSurfaces<'a>{program:Option<&'a serde_json::Map<String,Value>>,meaning:BTreeMap<String,&'a Value>}
+impl<'a> ReceiptSurfaces<'a>{
+ fn new(r:&'a Value,lang:&str)->Self{
+  let p=&r["actualResumableProofDiscourseProgram"];let program=if p["actualAllOriginalAnswerGroupsPreserved"]==true&&p["actualAllNativeSurfacesQualified"]==true&&p["program"]["explanation"]!=true&&p["program"]["language"]==lang{p["program"]["surfaces"].as_object()}else{None};
+  let mut meaning=BTreeMap::new();let p=&r["actualMeaningCommunicativeProgram"];
+  if p["allCurrentAnswerBindingsRealized"]==true&&p["allOriginalQueryRelationsRealized"]==true{
+   if p["actualAnswerGroups"].as_array().is_some_and(|groups|groups.iter().all(|g|g["actualExplanation"].as_array().is_some_and(Vec::is_empty))){
+    for g in p["actualAnswerGroups"].as_array().into_iter().flatten(){for row in g["actualClaimRealizations"].as_array().into_iter().flatten(){if row["outputLanguage"]!=lang{continue;}if let Ok(atom)=decode::<Atom>(&row["atom"],"actual retained claim surface"){meaning.entry(atom.key()).or_insert(&row["nativeRealization"]);}}}
+   }
+  }Self{program,meaning}
  }
- let p=&r["actualMeaningCommunicativeProgram"];if p["allCurrentAnswerBindingsRealized"]==true&&p["allOriginalQueryRelationsRealized"]==true{
-  for g in p["actualAnswerGroups"].as_array().into_iter().flatten(){if !g["actualExplanation"].as_array().is_some_and(Vec::is_empty){return None;}for row in g["actualClaimRealizations"].as_array().into_iter().flatten(){if row["atom"]==json!(a)&&row["outputLanguage"]==lang&&row["nativeRealization"]["text"].as_str().is_some_and(|t|!t.trim().is_empty()){return Some(row["nativeRealization"].clone());}}}
- }None
+ fn get(&self,key:&str)->Option<Value>{self.program.and_then(|m|m.get(key)).or_else(||self.meaning.get(key).copied()).filter(|v|v["text"].as_str().is_some_and(|t|!t.trim().is_empty())).cloned()}
 }
 pub(super) fn arm(s:&mut Interaction,row:&Value,ordinal:usize,grant:&Value,c:&AtomicBool,budget:&mut u64)->Result<Option<Arm>,String>{
  let m=&row["meaning"];let r=&row["answerReceipt"];if row["answered"]!=true||!no_extra_scope(m,r)||*budget==0{return Ok(None);}
@@ -33,7 +37,7 @@ pub(super) fn arm(s:&mut Interaction,row:&Value,ordinal:usize,grant:&Value,c:&At
  // independent facts: that would obscure the original joint binding.
  // Such answers retain their original grouped proof discourse.
  if q.len()>1&&solutions.len()>1{return Ok(None);}
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut extent=0u64;let mut claims=BTreeMap::<String,Claim>::new();let mut order=vec![];let mut groups=vec![];
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut extent=0u64;let mut claims=BTreeMap::<String,Claim>::new();let mut order=vec![];let mut groups=vec![];let surfaces=ReceiptSurfaces::new(r,&language);
  let old_lang=std::mem::replace(&mut s.language,language.clone());
  let result=(||->Result<Option<Arm>,String>{
   for solution in solutions{
@@ -45,7 +49,7 @@ pub(super) fn arm(s:&mut Interaction,row:&Value,ordinal:usize,grant:&Value,c:&At
     let exact=solution["evidence"].as_array().into_iter().flatten().filter(|w|w["atom"]==json!(a)&&w["supportsRequestedPolarity"]==true).collect::<Vec<_>>();if exact.is_empty(){return Ok(None);}
     let current=s.knowledge.query(&a,time)?;if current["status"]!="supported"||current["closureComplete"]!=true{return Ok(None);}
     let retained=exact.iter().filter(|w|current["positive"].as_array().into_iter().flatten().any(|p|p["belief"]==w["belief"]&&p["sources"]==w["sources"]&&p["atom"]==w["atom"])).map(|w|(*w).clone()).collect::<Vec<_>>();if retained.is_empty(){return Ok(None);}
-    let replay=if let Some(v)=surface_from_receipt(r,&a,&language){Some(v)}else{
+    let replay=if let Some(v)=surfaces.get(&key){Some(v)}else{
      // Reuse already generated exact native surfaces before spending an
      // additional physical work grant. No content/arity cutoff.
      if *budget<16{return Ok(None);}*budget-=16;
@@ -58,7 +62,7 @@ pub(super) fn arm(s:&mut Interaction,row:&Value,ordinal:usize,grant:&Value,c:&At
    }
    groups.push(json!({"actualOriginalBinding":bindings,"actualGroundPropositionKeys":group}));
   }if claims.is_empty(){return Ok(None);}
-  let receipt=json!({"actualOriginalClauseOrdinal":ordinal,"actualExactQuery":q,"actualAllOriginalBindingGroups":groups,"actualOriginalScopeSpan":row["sourceSpan"],"actualProofRevision":s.knowledge.revision,"actualOriginalProofRevision":row["answerKnowledgeRevision"],"actualOriginalOutcomeDigest":digest("control.turn.original-answer-outcome",r)?,"actualOriginalAnswerTime":time,"actualCompleteSourceProofCoverage":true});
+  let receipt=json!({"actualOriginalClauseOrdinal":ordinal,"actualExactQuery":q,"actualAllOriginalBindingGroups":groups,"actualOriginalScopeSpan":row["sourceSpan"],"actualProofRevision":s.knowledge.revision,"actualOriginalProofRevision":row["answerKnowledgeRevision"],"actualOriginalOutcomeDigest":digest("control.turn.original-answer-outcome",&json!([r["status"],r["closureComplete"],r["solutions"],r["conflicts"]]))?,"actualOriginalAnswerTime":time,"actualCompleteSourceProofCoverage":true});
   Ok(Some(Arm{ordinal,language:language.clone(),claims:order.into_iter().filter_map(|k|claims.remove(&k)).collect(),receipt}))
  })();s.language=old_lang;result
 }

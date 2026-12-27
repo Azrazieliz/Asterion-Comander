@@ -76,19 +76,52 @@ fn render_independent(s:&mut Interaction,row:&Value,grant:&Value,cancel:&AtomicB
  }
  Ok(Some((texts.join(if s.language=="ja"{""}else{" "}),json!({"originalIndependentQuestion":row["meaning"],"propositions":rendered,"allWitnessedBindingsRendered":true,"otherArmsNotJoined":true}))))})();s.language=old_language;outcome
 }
-fn changed_since_answer(s:&Interaction,row:&Value,later:&[Value],lang:&str,grant:&Value,cancel:&AtomicBool,budget:&mut usize)->Result<Option<(String,Value)>,String>{
- if row["answered"]!=true||later.is_empty()||*budget==0{return Ok(None);}let later_mutations=later.iter().filter(|r|matches!(r["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(r["answered"]==true||r["answerReceipt"]["closureComplete"]==true)).collect::<Vec<_>>();if later_mutations.is_empty(){return Ok(None);}
- if row["answerKnowledgeRevision"].as_str()==Some(s.knowledge.revision.as_str()){return Ok(None);}let time:Option<i64>=if row.get("answerTime").is_some(){decode(&row["answerTime"],"original independent answer time")?}else{s.time};
- if let Some(query)=discourse_purpose::exact_query_descriptor(&row["meaning"],&row["answerReceipt"]){let before=discourse_purpose::canonical_question_outcome(&row["answerReceipt"]);if before.is_some(){*budget=budget.saturating_sub(1);if let Some(current)=discourse_purpose::exact_query_reassessment(s,&query,time,grant,cancel)?{if discourse_purpose::canonical_question_outcome(&current)==before{return Ok(None);}let (text,plan)=discourse_purpose::corrected_question_response(s,row["originalText"].as_str().unwrap_or(""),&query,&row["answerReceipt"],&current,lang,grant,cancel)?;
- return Ok(Some((text,json!({"exactOriginalAnswerTime":time,"actualCurrentKnowledgeRevision":s.knowledge.revision,"originalHistoricalAnswerNotCurrentClaim":true,"actualLaterMutationSourceSpans":later_mutations.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>(),"currentIndependentProof":current,"actualCorrectedQuestionResponsePlan":plan}))));}}}
- // If the original scope cannot be safely replayed, do not invent a simpler
- // question. Mark a previously observed answer as historical only when an
- // exact earlier witness is no longer supported at the same time.
- let mut changed=vec![];let mut seen=BTreeSet::new();for witness in row["answerReceipt"]["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()){if *budget==0||seen.len()>=4{break;}let Ok(atom)=decode::<Atom>(&witness["atom"],"earlier exact answer witness")else{continue;};if !seen.insert(atom.key()){continue;}*budget=budget.saturating_sub(1);let current=s.knowledge.query(&atom,time)?;if current["closureComplete"]==true&&current["status"]!="supported"{changed.push(json!({"originalWitness":witness,"currentProof":current}));}}
- if changed.is_empty(){return Ok(None);}let text=match lang{"fr"=>"Les éléments actuels ne confirment plus une partie de la réponse précédente. Je n'ai pas encore revérifié toute la question originale.","de"=>"Die aktuellen Belege stützen einen Teil der früheren Antwort nicht mehr. Die ursprüngliche Frage ist noch nicht vollständig neu geprüft.","ja"=>"先ほどの回答の一部は現在の証拠では確認できません。元の質問全体はまだ再検証していません。",_=>"Part of that earlier answer is no longer supported by the current evidence. I haven't yet reverified the entire original question."};Ok(Some((text.to_owned(),json!({"originalHistoricalAnswerNotCurrentClaim":true,"originalWitnessRechecks":changed,"completeOriginalQuestionReevaluationEstablished":false}))))
+fn changed_since_answer(s:&mut Interaction,row:&Value,later:&[Value],lang:&str,grant:&Value,cancel:&AtomicBool,budget:&mut u64)->Result<Option<(String,Value)>,String>{
+ if row["answered"]!=true||later.is_empty()||row["answerReceipt"]["status"].as_str().is_none()||!matches!(row["meaning"]["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"source-typed-role-query"|"source-composed-scope-query"|"source-proposition-discourse-query"|"source-event-relation-query")){return Ok(None);}
+ let later_mutations=later.iter().filter(|r|matches!(r["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(r["answered"]==true||r["answerReceipt"]["closureComplete"]==true)).collect::<Vec<_>>();if later_mutations.is_empty(){return Ok(None);}
+ if row["answerKnowledgeRevision"].as_str()==Some(s.knowledge.revision.as_str()){return Ok(None);}
+ let time:Option<i64>=if row.get("answerTime").is_some(){decode(&row["answerTime"],"original independent answer time")?}else{s.time};
+ let exact=discourse_purpose::exact_query_descriptor(&row["meaning"],&row["answerReceipt"]);let before=discourse_purpose::canonical_question_outcome(&row["answerReceipt"]);
+ if let (Some(query),Some(before))=(exact.as_ref(),before.as_ref()){
+  if *budget>=16{
+   // Reserve a physical share for each remaining source inquiry, rather
+   // than a fixed number of corrections over arbitrary-length turns.
+   let candidates=later.iter().filter(|r|matches!(r["meaning"]["act"].as_str(),Some("query"|"count-query"|"alternative-query"))).count()as u64;
+   let quantum=(*budget/(candidates.saturating_add(1))).max(16).min(*budget);*budget-=quantum;let mut local=grant.clone();local["work"]=json!(quantum);
+   if let Some(current)=discourse_purpose::exact_query_reassessment(s,query,time,&local,cancel)?{
+    if discourse_purpose::canonical_question_outcome(&current).as_ref()==Some(before){return Ok(None);}
+    let previous=std::mem::replace(&mut s.language,lang.into());let rendered=discourse_purpose::corrected_question_response(s,row["originalText"].as_str().unwrap_or(""),query,&row["answerReceipt"],&current,lang,&local,cancel);s.language=previous;let(text,plan)=rendered?;
+    return Ok(Some((text,json!({"exactOriginalAnswerTime":time,"actualCurrentKnowledgeRevision":s.knowledge.revision,"originalHistoricalAnswerNotCurrentClaim":true,"actualLaterMutationSourceSpans":later_mutations.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>(),"currentIndependentProof":current,"actualCorrectedQuestionResponsePlan":plan,"actualCompleteOriginalQuestionReevaluation":true}))));
+   }
+  }
+ }
+ // If the exact original scope cannot be safely replayed, do not imply
+ // the old result remains current. Preserve its substantive content as
+ // an explicitly earlier answer, plus any actually rechecked contradiction.
+ let mut changed=vec![];let mut seen=BTreeSet::new();let mut complete_witnesses=true;
+ for witness in row["answerReceipt"]["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()){
+  let Ok(atom)=decode::<Atom>(&witness["atom"],"earlier exact answer witness")else{complete_witnesses=false;continue;};if !seen.insert(atom.key()){continue;}if *budget==0{complete_witnesses=false;break;}*budget-=1;let current=s.knowledge.query(&atom,time)?;
+  if current["closureComplete"]!=true{complete_witnesses=false;}else if current["status"]!="supported"{changed.push(json!({"originalWitness":witness,"currentProof":current}));}
+ }
+ // A fully grounded original supported query has no undiscovered answer
+ // bindings. If all its original exact propositions are still supported
+ // at the same time, no new qualification is needed.
+ if changed.is_empty()&&complete_witnesses&&!seen.is_empty()&&row["answerReceipt"]["status"]=="supported"&&exact.as_ref().and_then(|q|decode::<Vec<Atom>>(&q["atoms"],"grounded original scope").ok()).is_some_and(|atoms|!atoms.is_empty()&&atoms.iter().all(|a|a.validate(true).is_ok()&&seen.contains(&a.key()))){return Ok(None);}
+ let old=row["answer"].as_str().unwrap_or("").trim();let altered=!changed.is_empty();
+ let text=match (lang,altered){
+ ("fr",true)=>format!("Dans le contexte précédent : {old} Une partie n’est plus confirmée ; il reste à revérifier la question complète."),
+ ("fr",false)=>format!("Dans le contexte précédent : {old} Je n’ai pas encore revérifié ce résultat après les nouvelles informations."),
+ ("de",true)=>format!("Im früheren Kontext: {old} Ein Teil wird nicht mehr gestützt; die vollständige Frage ist noch nicht erneut geprüft."),
+ ("de",false)=>format!("Im früheren Kontext: {old} Nach den neuen Angaben habe ich dieses Ergebnis noch nicht vollständig überprüft."),
+ ("ja",true)=>format!("先ほどの文脈では、{old} 現在の証拠では一部が確認できません。質問全体は再検証していません。"),
+ ("ja",false)=>format!("先ほどの文脈では、{old} 新しい情報を踏まえた再検証はまだ完了していません。"),
+ (_,true)=>format!("In the earlier context: {old} Part is no longer supported; I haven't yet rechecked the full question."),
+ _=>format!("In the earlier context: {old} I haven't yet rechecked that result after the new information.")
+ };
+ Ok(Some((text,json!({"originalHistoricalAnswerNotCurrentClaim":true,"actualOriginalEarlierAnswerPreserved":old,"originalWitnessRechecks":changed,"actualAllEarlierWitnessesRechecked":complete_witnesses,"completeOriginalQuestionReevaluationEstablished":false,"actualOriginalExactQuestionScopeRetained":exact,"actualLaterMutationSourceSpans":later_mutations.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>(),"actualCurrentKnowledgeRevision":s.knowledge.revision}))))
 }
 pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
- let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let mut budget=8usize;let mut reassess_budget=4usize;let joint_initial=grant["work"].as_u64().unwrap_or(0);let mut joint_budget=joint_initial;let mut previous_joint_miss=None;
+ let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let mut budget=8usize;let physical=grant["work"].as_u64().unwrap_or(0);let reassess_initial=physical/2;let mut reassess_budget=reassess_initial;let joint_initial=physical.saturating_sub(reassess_initial);let mut joint_budget=joint_initial;let mut previous_joint_miss=None;
  while i<rows.len(){
   let row=&rows[i];
   let is_plain=plain_assertion(row);
@@ -130,7 +163,7 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   if let Some((note,rechecked))=changed_since_answer(s,row,&rows[i+1..],&arm_language,grant,cancel,&mut reassess_budget)?{text=note;evidence["subsequentCorrectionRevalidation"]=rechecked;}
   units.push(Utterance{indices:vec![i],text,evidence,category,language:arm_language});i+=1;
  }
- s.total_work=s.total_work.saturating_add(joint_initial.saturating_sub(joint_budget));
+ s.total_work=s.total_work.saturating_add(joint_initial.saturating_sub(joint_budget)).saturating_add(reassess_initial.saturating_sub(reassess_budget));
  // The independent child receipts are not the complete mixed-intent
  // response. Where native goals exist, independently verify a whole-turn
  // conditional route and actual current dependencies before synthesis.

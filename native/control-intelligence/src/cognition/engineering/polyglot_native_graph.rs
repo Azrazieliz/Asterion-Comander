@@ -135,3 +135,19 @@ pub(super) fn synthesize(p:&Value,fit:&[Example],input_shape:&Value,output_shape
   return Ok(None);};
  let (files,mut report)=compile_owned(&assembled,&specs,input_shape,output_shape,state,objective,b,c)?;report["actualNativeComponentGraphDerivation"]=derivation;report["actualOriginalNativeInvocationArchitectureDiscovery"]=invocation_report;Ok(Some((files,report,assembled)))
 }
+
+/// Exact source-context observation for the independent requirement inverter.
+/// Require one distinct invocation occurrence and no hidden lexical regions.
+pub(super) fn single_source_invocation(p:&Value,input:&Value,output:&Value,target:&str,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
+ fn count(v:&Value,p:&Value,target:&str,active:&mut BTreeSet<String>,memo:&mut BTreeMap<String,usize>)->Option<usize>{if v["op"]=="const"{return Some(0);}let mut total=0usize;if v["op"]=="call"{let name=v["name"].as_str()?;if name==target{total=1;}else if let Some(n)=memo.get(name){total=*n;}else{if !active.insert(name.into()){return None;}total=count(&p["functions"].get(name)?["body"],p,target,active,memo)?;active.remove(name);memo.insert(name.into(),total);}}
+  match v{Value::Array(a)=>for x in a{total=total.checked_add(count(x,p,target,active,memo)?)?;},Value::Object(o)=>for(k,x)in o{if v["op"]=="match"&&k=="pattern"{continue;}total=total.checked_add(count(x,p,target,active,memo)?)?;},_=>{}}
+  if total>0&&matches!(v["op"].as_str(),Some("map"|"filter"|"fold"|"iterate"|"sort"|"group"|"unique"|"recur")){return None;}Some(total)}
+ // The tracer memoizes nested calls. A syntactic single-occurrence upper
+ // bound is also required, so cached ancestor re-invocations cannot hide
+ // a second occurrence and falsely certify contextual inversion.
+ if count(&p["body"],p,target,&mut BTreeSet::new(),&mut BTreeMap::new())!=Some(1){return Ok(json!({"actualCompleteInvocationCoverage":false,"actualStaticSingleOccurrenceBoundUnresolved":true}));}
+ let fit=[Example{input:input.clone(),output:output.clone(),span:(0,0)}];let observed=invocation_observation::run(p,&fit,b,c)?;
+ let rows=observed.observations.iter().filter(|o|o.name==target).collect::<Vec<_>>();let unique=if let [o]=rows.as_slice(){if o.occurrences==1{Some(*o)}else{None}}else{None};
+ let complete=unique.is_some()&&!observed.pending&&observed.opaque.is_empty()&&observed.completed==1;
+ Ok(json!({"actualCompleteInvocationCoverage":complete,"actualArguments":unique.map(|o|&o.input),"actualInvocationReceipt":unique.map(|o|&o.receipt),"actualInvocationPath":unique.map(|o|&o.path),"actualSourceTrace":invocation_observation::report(&observed,1)}))
+}

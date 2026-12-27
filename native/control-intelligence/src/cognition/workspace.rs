@@ -141,6 +141,7 @@ struct Interaction{
 mod source_requested_operation;
 mod document_foreign_query;
 mod document_native_attempt_cache;
+mod source_document_native_relation;
 pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
 mod cursor_cache;
 mod host_context_validation_cache;
@@ -664,7 +665,7 @@ fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Opti
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
  let recovered=open_dialogue::recover(&mut temporary,structure,&graph,&lattice,memory,cancel)?;
  *completed=temporary.pending.is_none()&&temporary.blocker.is_null();
- if !recovered||temporary.phase!="interpret"||temporary.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]!=true||temporary.meaning["act"]!=if want_query{"query"}else{"assert"}{return Ok(None);}
+ if !recovered||temporary.phase!="interpret"||temporary.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]!=true||temporary.meaning["act"]!=if want_query{"query"}else{"assert"}{if !want_query&&knowledge.is_none(){return source_document_native_relation::acquire(text,source,structure,&graph,&lattice,cancel);}return Ok(None);}
  let atoms=temporary.meaning["atoms"].as_array().ok_or("E_DOCUMENT: recovered source atoms")?;
  if atoms.is_empty(){return Ok(None);}
  for row in atoms{let atom:Atom=decode(row,"conditional document claim")?;atom.validate(!want_query)?;}

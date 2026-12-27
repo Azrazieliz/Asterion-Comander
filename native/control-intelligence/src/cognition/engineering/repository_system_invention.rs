@@ -761,3 +761,5 @@ mod lifted_collection_producer_tests{
   let mut pool=BTreeMap::new();let mut b=Budget::new(&json!({})).unwrap();collection_producers(&base,&[donor],&inputs,&mut pool,128,100,&mut 0,&mut b,&AtomicBool::new(false)).unwrap();let t=pool.get(&key(&[json!([{"arbitrary":4}]),json!([{"arbitrary":7}]),json!([])])).unwrap();assert_eq!(t.code["op"],"filter");assert_eq!(t.description["inventedCollectionSourceCoordination"]["elementProjection"],"/arbitrary");
  }
 }
+
+pub(super) fn single_source_invocation(p:&Value,input:&Value,output:&Value,target:&str,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{polyglot_native_graph::single_source_invocation(p,input,output,target,b,c)}
