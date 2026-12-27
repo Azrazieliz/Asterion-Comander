@@ -22,7 +22,12 @@ fn request_force(scope:&Value,tokens:&[Value])->bool{
  if scope["directiveMorphology"]==true{return true;}
  let addressed=scope["originalArgumentRoles"].as_array().into_iter().flatten().filter(|a|a["role"].as_str().is_some_and(|x|x.starts_with("nsubj")||x=="subject")).any(|a|tokens.iter().any(|t|contains_scope(&a["originalSpan"],&t["originalSpan"])&&t["observedStructuralTag"].as_str().is_some_and(|tag|tag.contains("Person=2"))));
  let interrogative=scope["sourceSpans"].as_array().into_iter().flatten().any(|span|tokens.iter().any(|t|contains_scope(span,&t["originalSpan"])&&t["observedStructuralTag"].as_str().is_some_and(|tag|tag.contains("PronType=Int")||tag.contains("Mood=Int"))));
- addressed||interrogative
+ // Polar interrogatives can have no wh-word. Require an actual finite
+ // auxiliary inversion in the primary source clause, rather than treating
+ // every noun anywhere before a question mark as a requested operation.
+ let subject_start=scope["originalArgumentRoles"].as_array().into_iter().flatten().filter(|a|a["role"].as_str().is_some_and(|x|x.starts_with("nsubj")||x=="subject")).filter_map(|a|a["originalSpan"][0].as_u64()).min();
+ let inverted=subject_start.is_some_and(|start|tokens.iter().any(|t|t["predictedParent"]==scope["clauseId"]&&t["partOfSpeech"]=="AUX"&&t["dependentRole"].as_str().is_some_and(|r|r.starts_with("aux"))&&t["originalSpan"][0].as_u64().is_some_and(|a|a<start)&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("VerbForm=Fin")||v.contains("Mood="))));
+ addressed||interrogative||inverted
 }
 fn cached_contract(s:&Interaction,revision:&str)->Option<Value>{
  let previous=&s.discourse[FIELD];let valid=previous["actualOriginalRequestSha256"]==pin(&s.text)&&previous["actualOriginalSource"]==s.source&&previous["actualNativeStructureRevision"]==revision&&previous["actualOriginalRequestContractSha256"]==pin(&previous["actualOriginalRequestContract"].to_string());
