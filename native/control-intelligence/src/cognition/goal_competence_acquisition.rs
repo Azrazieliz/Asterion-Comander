@@ -20,8 +20,9 @@ fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn terms(s:&str)->BTreeSet<String>{let mut t=String::new();let mut lower=false;for c in s.chars(){if lower&&c.is_uppercase(){t.push(' ');}t.push(if c.is_alphanumeric(){c.to_lowercase().next().unwrap_or(c)}else{' '});lower=c.is_lowercase();}t.split_whitespace().filter(|w|w.len()>1).map(str::to_owned).collect()}
 fn grammar_type(shape:&Value)->Option<&'static str>{
-    match shape["kind"].as_str(){Some("integer")=>Some("integer"),Some("number")=>Some("number"),Some("boolean")=>Some("boolean"),Some("string")=>Some("string"),
-        Some("array")=>Some("array"),Some("record")=>Some("object"),_=>None}
+    if shape["nullable"]==true{return Some("any");}
+    match shape["kind"].as_str(){Some("integer")=>Some("integer"),Some("number")=>Some("number"),Some("boolean")=>Some("boolean"),Some("string")=>Some("string"),Some("null")=>Some("null"),
+        Some("array")=>Some("array"),Some("record")=>Some("object"),Some("union")=>{let variants=shape["variants"].as_array()?;let mut types=variants.iter().map(grammar_type).collect::<Option<BTreeSet<_>>>()?;if types.len()==1{types.pop_first()}else if types.is_empty(){None}else{Some("any")}},_=>None}
 }
 fn observed_shape_complete(s:&Value)->bool{
     if s["kind"]=="unobserved"{return false;}
@@ -30,9 +31,13 @@ fn observed_shape_complete(s:&Value)->bool{
         Some("array")=>observed_shape_complete(&s["item"]),Some("union")=>s["variants"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(observed_shape_complete)),_=>grammar_type(s).is_some()
     }
 }
+fn legacy_grammar_type(shape:&Value)->Option<&'static str>{match shape["kind"].as_str(){Some("integer")=>Some("integer"),Some("number")=>Some("number"),Some("boolean")=>Some("boolean"),Some("string")=>Some("string"),Some("array")=>Some("array"),Some("record")=>Some("object"),_=>None}}
+fn legacy_shape_complete(s:&Value)->bool{if s["kind"]=="unobserved"{return false;}match s["kind"].as_str(){Some("record")=>s["fields"].as_object().is_some_and(|m|m.len()<=32&&m.values().all(legacy_shape_complete)),Some("array")=>legacy_shape_complete(&s["item"]),Some("union")=>s["variants"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(legacy_shape_complete)),_=>legacy_grammar_type(s).is_some()}}
+fn table_grammar_type(shape:&Value,variants:bool)->Option<&'static str>{if variants{if observed_shape_complete(shape){grammar_type(shape)}else{None}}else if legacy_shape_complete(shape){legacy_grammar_type(shape)}else{None}}
+
 #[derive(Clone)]
 struct Table{source:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,shapes:BTreeMap<String,Value>,partition:String,projection:Value,record_ordinals:Vec<usize>}
-fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool)->R<()>{
+fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool,variants:bool)->R<()>{
     stop(c)?;if depth>8||out.len()>64{return Err("E_RESOURCE: original competence tables".into());}
     if let Some(rows)=doc.as_array(){
         // Original signed relational records are also executable Boolean
@@ -49,26 +54,27 @@ fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c
              relational.entry(key.clone()).or_default().push((i,json!({"facts":facts,"query":outcome,(key.0):polarity})));
             }
             for((predicate,arity),subset)in relational{if subset.len()<2{continue;}let projected=subset.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>();let mut fields=BTreeMap::new();let mut shapes=BTreeMap::new();
-             for k in ["facts","query",predicate.as_str()]{let observations=projected.iter().filter_map(|r|r.get(k)).collect::<Vec<_>>();let Ok(shape)=native_skill::shape(&observations)else{continue;};if !observed_shape_complete(&shape){continue;}let Some(typ)=grammar_type(&shape)else{continue;};fields.insert(k.to_owned(),typ.to_owned());shapes.insert(k.to_owned(),shape);}
+             for k in ["facts","query",predicate.as_str()]{let observations=projected.iter().filter_map(|r|r.get(k)).collect::<Vec<_>>();let Ok(shape)=native_skill::shape(&observations)else{continue;};let Some(typ)=table_grammar_type(&shape,variants)else{continue;};fields.insert(k.to_owned(),typ.to_owned());shapes.insert(k.to_owned(),shape);}
              if fields.len()==3{let mut table=source.clone();table.path=path.into();table.rows=projected;table.fields=fields;table.shapes=shapes;table.projection=json!({"kind":"exact-original-signed-relation-to-conditional-computation","originalTargetPredicate":predicate,"originalTargetArity":arity,"originalPremisesPointer":"/facts","originalTargetIdentityPointer":"/outcome","originalOutcomePolarityPointer":"/outcome/negative","originalOutcomeProjection":"positive-polarity-is-true","outcomePolaritySuppliedAsInput":false});table.record_ordinals=subset.into_iter().map(|(i,_)|i).collect();out.push(table);}
             }
         }
         if (2..=256).contains(&rows.len())&&rows.iter().all(Value::is_object){
             let mut fields=BTreeMap::new();let mut shapes=BTreeMap::new();
-            for(k,_)in rows[0].as_object().unwrap(){
+            let original_roles=if variants{rows.iter().flat_map(|row|row.as_object().unwrap().keys().cloned()).collect::<BTreeSet<_>>()}else{rows[0].as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>()};
+            for k in original_roles{
                 if k.len()>96{continue;}
-                let observed=rows.iter().filter_map(|r|r.get(k)).collect::<Vec<_>>();if observed.len()!=rows.len(){continue;}
-                let Ok(shape)=native_skill::shape(&observed)else{continue;};
-                if !observed_shape_complete(&shape){continue;}
-                let Some(t)=grammar_type(&shape)else{continue;};
-                fields.insert(k.clone(),t.to_owned());shapes.insert(k.clone(),shape);
+                let observed=rows.iter().filter_map(|r|r.get(&k)).collect::<Vec<_>>();if observed.is_empty()||!variants&&observed.len()!=rows.len(){continue;}
+                let Ok(mut shape)=native_skill::shape(&observed)else{continue;};
+                if observed.len()!=rows.len(){shape["optional"]=json!(true);}
+                let Some(t)=table_grammar_type(&shape,variants)else{continue;};
+                fields.insert(k.clone(),t.to_owned());shapes.insert(k,shape);
             }
             if fields.len()>=2&&fields.len()<=32{let mut table=source.clone();table.path=path.into();table.rows=rows.clone();table.fields=fields;table.shapes=shapes;out.push(table);}
         }
-    }else if let Some(m)=doc.as_object(){for(k,v)in m{find_tables(v,&format!("{path}/{}",esc(k)),source,out,depth+1,c)?;}}
+    }else if let Some(m)=doc.as_object(){for(k,v)in m{find_tables(v,&format!("{path}/{}",esc(k)),source,out,depth+1,c,variants)?;}}
     Ok(())
 }
-fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
+fn tables_version(q:&Value,c:&AtomicBool,variants:bool)->R<Vec<Table>>{
     let mut out=Vec::new();let mut ids=BTreeSet::new();let mut scopes=BTreeSet::new();let mut body_pins=BTreeSet::new();let mut fit_witnesses=BTreeSet::new();let mut eval_witnesses=BTreeSet::new();
     let fit=q["fitSourceIds"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: select original construction sources")?;
     let eval=q["evaluationSourceIds"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: select separate original evaluation sources")?;
@@ -92,14 +98,15 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
         if let Some(pointers)=r.get("selectedPointers"){
             for path in pointers.as_array().ok_or("E_SCOPE: original selected field pointers")?{
                 let p=path.as_str().ok_or("E_TYPE: selected original field path")?;
-                find_tables(doc.pointer(p).ok_or("E_EVIDENCE: selected collection missing")?,p,&source,&mut out,0,c)?;
+                find_tables(doc.pointer(p).ok_or("E_EVIDENCE: selected collection missing")?,p,&source,&mut out,0,c,variants)?;
             }
-        }else{find_tables(&doc,"",&source,&mut out,0,c)?;}
+        }else{find_tables(&doc,"",&source,&mut out,0,c,variants)?;}
     }
     if !fit_witnesses.is_disjoint(&eval_witnesses){return Err("E_SCOPE: original upstream observation witnesses overlap between construction and assessment".into());}
     if !fit.iter().all(|i|ids.contains(i))||!eval.iter().all(|i|ids.contains(i)){return Err("E_SCOPE: selected source not currently available".into());}
     Ok(out)
 }
+fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{tables_version(q,c,true)}
 fn target(q:&Value)->R<(String,Option<Value>,String)>{
     let draft=&q["goalDraft"];let body=&draft["body"];
     let objective=st(body,"originalObjective")?;
@@ -121,24 +128,29 @@ fn target(q:&Value)->R<(String,Option<Value>,String)>{
         Ok((String::new(),None,objective.into()))
     }
 }
-fn value_kind(shape:&Value,target:Option<&Value>)->bool{target.is_none_or(|required|native_skill::compatible(shape,required))}
+fn value_kind(shape:&Value,target:Option<&Value>,variants:bool)->bool{target.is_none_or(|required|if variants{native_skill::compatible(shape,required)}else{native_skill::legacy_compatible(shape,required)})}
 fn same_shape(a:&Value,b:&Value)->bool{a==b}
 // Field correspondence uses observed *shape*, names and roles only. No
 // assessment output label values enter mapping rank or program search.
-fn field_options<'a>(table:&'a Table,name:&str,shape:&Value)->Vec<(&'a str,usize)>{
-    let words=terms(name);
-    let mut options=table.shapes.iter().filter(|(_,t)|same_shape(t,shape)).map(|(k,_)|{
-        let score=if canon(k)==canon(name){100}else{10*words.intersection(&terms(k)).count()};
-        (k.as_str(),score)
+fn field_options<'a>(table:&'a Table,name:&str,shape:&Value,variants:bool)->Vec<(&'a str,usize)>{
+    let words=terms(name);let expected=canon(name);
+    let mut options=table.shapes.iter().filter_map(|(k,observed)|{
+        let exact_name=if variants{k.as_str()==name||!expected.is_empty()&&canon(k)==expected}else{canon(k)==expected};let exact_type=same_shape(observed,shape);
+        // Only exact original role identity can propose a changed observed
+        // type contract. It is an owner-reviewed role hypothesis, not an
+        // instruction to fit from the independent outcome or claim success.
+        if !exact_type&&(!variants||!exact_name){return None;}
+        let score=if exact_name&&exact_type{100}else if exact_name{95}else{10*words.intersection(&terms(k)).count()};Some((k.as_str(),score))
     }).collect::<Vec<_>>();
     options.sort_by(|a,b|b.1.cmp(&a.1).then(a.0.cmp(b.0)));
     if options.first().is_some_and(|x|x.1==100){options.retain(|x|x.1==100);}
     options
 }
-fn interface_bindings(fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eouts:&BTreeSet<String>,c:&AtomicBool)->R<Vec<(usize,Vec<Value>)>>{
+fn interface_bindings(fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eouts:&BTreeSet<String>,c:&AtomicBool,variants:bool)->R<Vec<(usize,Vec<Value>)>>{
     let mut roles=fit.fields.iter().filter(|(k,_)|!outputs.contains(*k)).filter_map(|(name,kind)|{
-        let shape=fit.shapes.get(name)?;let mut options=field_options(evaluation,name,shape);
+        let shape=fit.shapes.get(name)?;let mut options:Vec<(&str,usize)>=field_options(evaluation,name,shape,variants);
         options.retain(|(n,_)|!eouts.contains(*n));
+        if variants&&options.is_empty()&&shape["optional"]==true&&!evaluation.rows.iter().any(|r|r.get(name.as_str()).is_some())&&!eouts.contains(name){options.push((name.as_str(),94));}
         (!options.is_empty()).then_some((name,kind,shape,options))
     }).collect::<Vec<_>>();
     if roles.is_empty()||roles.len()>8{return Ok(Vec::new());}
@@ -151,8 +163,10 @@ fn interface_bindings(fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eou
                 if used.contains(*field){continue;}
                 let mut selected=used.clone();selected.insert((*field).to_owned());
                 let mut bindings=rows.clone();
-                bindings.push(json!({"role":name,"type":kind,"shape":shape,"fitField":name,"evaluationField":field,
-                    "correspondenceEvidence":if *rank==100{"exact-label-and-type"}else if *rank>0{"overlapping-role-label-and-type"}else{"type-compatible-unresolved-role"}}));
+                let mut binding=json!({"role":name,"type":kind,"shape":shape,"fitField":name,"evaluationField":field,
+                    "correspondenceEvidence":if *rank==100{"exact-label-and-type"}else if *rank==95{"exact-label-observed-interface-variant"}else if *rank==94{"known-original-optional-role-absent-in-all-assessment-records"}else if *rank>0{"overlapping-role-label-and-type"}else{"type-compatible-unresolved-role"}});
+                if *rank==94{binding["evaluationObservedShape"]=json!({"kind":"unobserved","optional":true});binding["evaluationRoleTypeUsedOnlyForOriginalCorrespondence"]=json!(true);}else if let Some(observed)=evaluation.shapes.get(*field).filter(|s|*s!=shape){binding["evaluationObservedShape"]=observed.clone();binding["evaluationRoleTypeUsedOnlyForOriginalCorrespondence"]=json!(true);}
+                bindings.push(binding);
                 next.push((score+rank,selected,bindings));
             }
         }
@@ -164,17 +178,20 @@ fn interface_bindings(fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eou
     }).collect())
 }
 fn table_ref(t:&Table)->Value{let mut value=json!({"sourceId":t.source,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"partition":t.partition});if t.projection.is_object(){value["actualOriginalRowProjection"]=t.projection.clone();value["actualOriginalRecordOrdinals"]=json!(t.record_ordinals);}value}
-fn exact_record_columns(fit:&Table,evaluation:&Table,required:&Value)->Option<(Vec<Value>,BTreeSet<String>,BTreeSet<String>)>{
+fn exact_record_columns(fit:&Table,evaluation:&Table,required:&Value,variants:bool)->Option<(Vec<Value>,BTreeSet<String>,BTreeSet<String>)>{
     let fields=required["fields"].as_object()?;if fields.is_empty()||fields.len()>16{return None;}
     let mut bindings=Vec::new();let mut used_fit=BTreeSet::new();let mut used_eval=BTreeSet::new();
     for(name,shape)in fields{
-        if shape["optional"]==true||shape["nullable"]==true{return None;}
-        let f=fit.shapes.iter().filter(|(k,s)|canon(k)==canon(name)&&native_skill::compatible(s,shape)).collect::<Vec<_>>();
-        let e=evaluation.shapes.iter().filter(|(k,s)|canon(k)==canon(name)&&native_skill::compatible(s,shape)).collect::<Vec<_>>();
-        if f.len()!=1||e.len()!=1||!same_shape(f[0].1,e[0].1)||!used_fit.insert(f[0].0.clone())||!used_eval.insert(e[0].0.clone()){return None;}
-        bindings.push(json!({"originalOutcomeFieldRole":name,"fitField":f[0].0,"evaluationField":e[0].0,"shape":f[0].1,"correspondenceEvidence":"exact-label-and-type"}));
+        if !variants&&(shape["optional"]==true||shape["nullable"]==true){return None;}
+        let f=fit.shapes.iter().filter(|(k,s)|canon(k)==canon(name)&&value_kind(s,Some(shape),variants)).collect::<Vec<_>>();
+        let e=evaluation.shapes.iter().filter(|(k,s)|canon(k)==canon(name)&&value_kind(s,Some(shape),variants)).collect::<Vec<_>>();
+        if variants&&shape["optional"]==true&&f.is_empty()&&e.is_empty(){continue;}
+        if f.len()!=1||e.len()!=1||!variants&&!same_shape(f[0].1,e[0].1)||!used_fit.insert(f[0].0.clone())||!used_eval.insert(e[0].0.clone()){return None;}
+        let mut binding=json!({"originalOutcomeFieldRole":name,"fitField":f[0].0,"evaluationField":e[0].0,"shape":f[0].1,"correspondenceEvidence":"exact-label-and-type"});
+        if !same_shape(f[0].1,e[0].1){binding["evaluationObservedShape"]=e[0].1.clone();binding["correspondenceEvidence"]=json!("exact-label-observed-interface-variant");binding["evaluationRoleTypeUsedOnlyForOriginalCorrespondence"]=json!(true);}
+        bindings.push(binding);
     }
-    Some((bindings,used_fit,used_eval))
+    if bindings.is_empty(){None}else{Some((bindings,used_fit,used_eval))}
 }
 /// A uniquely aligned same-interface cohort supplies multiple actual
 /// independent sources without choosing a successful table after evaluation.
@@ -182,7 +199,7 @@ fn exact_record_columns(fit:&Table,evaluation:&Table,required:&Value)->Option<(V
 fn coalesce_exact_mappings(choices:Vec<(usize,Value)>)->Vec<(usize,Value)>{
  let mut groups=BTreeMap::<String,Vec<(usize,Value)>>::new();let mut result=Vec::new();
  for (score,m) in choices{
-  let exact=m["fitOutputField"]==m["evaluationOutputField"]&&m["inputRoles"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|r|r["correspondenceEvidence"]=="exact-label-and-type"));
+  let exact=m["fitOutputField"]==m["evaluationOutputField"]&&m["evaluationOutputObservedShape"].is_null()&&m["structuredOutputBindings"].as_array().is_none_or(|a|a.iter().all(|r|r["correspondenceEvidence"]=="exact-label-and-type"))&&m["inputRoles"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|r|r["correspondenceEvidence"]=="exact-label-and-type"));
   if !exact{result.push((score,m));continue;}
   let mut signature=m.clone();if let Some(b)=signature.as_object_mut(){for k in ["fitTable","evaluationTable","mappingDigest"]{b.remove(k);}}
   groups.entry(signature.to_string()).or_default().push((score,m));
@@ -210,23 +227,25 @@ pub(super) fn mapping_tables(mapping:&Value,eval:bool)->Vec<&Value>{
  let(singular,plural)=if eval{("evaluationTable","evaluationTables")}else{("fitTable","fitTables")};
  mapping[plural].as_array().map(|a|a.iter().collect()).unwrap_or_else(||vec![&mapping[singular]])
 }
-fn mappings(q:&Value,ts:&[Table],c:&AtomicBool)->R<Vec<Value>>{
+fn mappings_version(q:&Value,ts:&[Table],c:&AtomicBool,variants:bool)->R<Vec<Value>>{
     let (role,kind,objective)=target(q)?;let goal=terms(&objective);let mut out=Vec::new();
     for fit in ts.iter().filter(|t|t.partition=="fit"){
         for evaluation in ts.iter().filter(|t|t.partition=="evaluation"){
             stop(c)?;
             for(output,typ)in &fit.fields{
-                let shape=&fit.shapes[output];if !value_kind(shape,kind.as_ref()){continue;}
+                let shape=&fit.shapes[output];if shape["optional"]==true||!value_kind(shape,kind.as_ref(),variants){continue;}
                 let overlap=terms(output).intersection(&goal).count();
                 if !role.is_empty()&&canon(output)!=canon(&role)||role.is_empty()&&overlap==0{continue;}
-                for(eout,output_score) in field_options(evaluation,output,shape){
+                for(eout,output_score) in field_options(evaluation,output,shape,variants){
+                    let observed=&evaluation.shapes[eout];if observed["optional"]==true||!value_kind(observed,kind.as_ref(),variants){continue;}
                     let outputs=BTreeSet::from([output.clone()]);let eouts=BTreeSet::from([eout.to_owned()]);
-                    for(input_score,inputs) in interface_bindings(fit,evaluation,&outputs,&eouts,c)?{
+                    for(input_score,inputs) in interface_bindings(fit,evaluation,&outputs,&eouts,c,variants)?{
                         let mut m=json!({"fieldRole":if role.is_empty(){output}else{&role},"outputType":typ,"outputShape":shape,"fitOutputField":output,"evaluationOutputField":eout,
                             "inputRoles":inputs,"fitTable":table_ref(fit),"evaluationTable":table_ref(evaluation),
                             "originalObjective":objective,"labelsInvented":false,"requiresSeparateMappingReview":true,
                             "separateAcquisitionAndAssessmentSources":true,
                             "evaluationOutcomeValuesUsedInMapping":false,"structuralAndLexicalRoleCorrespondence":true});
+                        if !same_shape(observed,shape){m["evaluationOutputObservedShape"]=observed.clone();m["actualOutputRoleCorrespondence"]=json!("exact-label-observed-interface-variant");m["evaluationRoleTypeUsedOnlyForOriginalCorrespondence"]=json!(true);}
                         m["mappingDigest"]=json!(sha(&m.to_string()));
                         out.push((overlap*10000+output_score+input_score,m));if out.len()>512{return Err("E_RESOURCE: choose narrower original competence evidence".into());}
                     }
@@ -236,8 +255,8 @@ fn mappings(q:&Value,ts:&[Table],c:&AtomicBool)->R<Vec<Value>>{
             // authored outcome columns. The consumer's actual required
             // record shape supplies role names, never expected values.
             if let Some(required)=kind.as_ref().filter(|s|s["kind"]=="record"){
-                if let Some((bindings,outputs,eouts))=exact_record_columns(fit,evaluation,required){
-                    for(input_score,inputs)in interface_bindings(fit,evaluation,&outputs,&eouts,c)?{
+                if let Some((bindings,outputs,eouts))=exact_record_columns(fit,evaluation,required,variants){
+                    for(input_score,inputs)in interface_bindings(fit,evaluation,&outputs,&eouts,c,variants)?{
                         let shape=json!({"kind":"record","fields":bindings.iter().filter_map(|r|Some((r["originalOutcomeFieldRole"].as_str()?,r["shape"].clone()))).collect::<BTreeMap<_,_>>()});
                         let mut m=json!({"fieldRole":role,"outputType":"object","outputShape":shape,"structuredOutputBindings":bindings,
                             "fitOutputField":"structured-original-record","evaluationOutputField":"structured-original-record","inputRoles":inputs,
@@ -255,22 +274,24 @@ fn mappings(q:&Value,ts:&[Table],c:&AtomicBool)->R<Vec<Value>>{
     out.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1["mappingDigest"].as_str().cmp(&b.1["mappingDigest"].as_str())));
     Ok(out.into_iter().take(128).map(|(_,m)|m).collect())
 }
+fn mappings(q:&Value,ts:&[Table],c:&AtomicBool)->R<Vec<Value>>{mappings_version(q,ts,c,true)}
 fn cases(table:&Table,m:&Value,eval:bool)->R<Vec<Value>>{
     let mut output=Vec::new();let mut known=BTreeMap::new();
     let output_field=st(m,if eval{"evaluationOutputField"}else{"fitOutputField"})?;
     let roles=m["inputRoles"].as_array().ok_or("E_TYPE: acquired input interface")?;
     for (i,row)in table.rows.iter().enumerate(){
-        let mut input=BTreeMap::new();
+        let mut input=BTreeMap::new();let mut absent=vec![];
         for r in roles{
             let role=st(r,"role")?;let field=st(r,if eval{"evaluationField"}else{"fitField"})?;
-            let v=row.get(field).ok_or("E_INTEGRITY: original labeled input field missing")?;
-            input.insert(role,v);
+            let observed=if eval{r.get("evaluationObservedShape").unwrap_or(&r["shape"])}else{&r["shape"]};
+            if let Some(v)=row.get(field){input.insert(role,v);}else if observed["optional"]==true{absent.push(role);}else{return Err("E_INTEGRITY: original labeled input field missing".into());}
         }
         let input=json!(input);
         let y=if let Some(bindings)=m["structuredOutputBindings"].as_array(){
             let mut record=BTreeMap::new();for binding in bindings{
                 let role=st(binding,"originalOutcomeFieldRole")?;let field=st(binding,if eval{"evaluationField"}else{"fitField"})?;
-                record.insert(role,row.get(field).ok_or("E_INTEGRITY: original separately labeled record field missing")?);
+                let observed=if eval{binding.get("evaluationObservedShape").unwrap_or(&binding["shape"])}else{&binding["shape"]};
+                if let Some(value)=row.get(field){record.insert(role,value);}else if observed["optional"]!=true{return Err("E_INTEGRITY: original separately labeled record field missing".into());}
             }json!(record)
         }else{row.get(output_field).ok_or("E_INTEGRITY: original labeled output missing")?.clone()};
         let distinct=sha(&input.to_string());
@@ -278,6 +299,7 @@ fn cases(table:&Table,m:&Value,eval:bool)->R<Vec<Value>>{
         let ordinal=table.record_ordinals.get(i).copied().unwrap_or(i);
         let mut case=json!({"id":sha(&json!([table.source,table.path,ordinal,table.sha]).to_string()),"sourceRoot":table.source,
             "partition":if eval{"evaluation"}else{"fit"},"input":input,"output":y});
+        if !absent.is_empty(){case["actualOriginallyAbsentInputRoles"]=json!(absent);}
         if table.projection.is_object(){case["actualOriginalRecordPointer"]=json!(format!("{}/{}",table.path,ordinal));case["actualOriginalRowProjection"]=table.projection.clone();}
         output.push(case);
     }
@@ -296,7 +318,7 @@ fn cohort_cases(ts:&[Table],mapping:&Value,eval:bool)->R<Vec<Value>>{
  if !eval&&out.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{return Err("E_EVIDENCE: original construction observations do not distinguish a varying output from a constant".into());}
  Ok(out)
 }
-fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool)->R<Vec<Value>>{
+fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:bool)->R<Vec<Value>>{
     let mut corpus=Vec::new();
     let assessment_roots:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let assessment_content=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|assessment_roots.contains(id))).flat_map(|r|witness_pins(r)).collect::<BTreeSet<_>>();
@@ -336,12 +358,22 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool)->R<Vec<Valu
     // Generic exact input projections are schema/compiler infrastructure.
     // They are derived from original observed fields, even when no earlier
     // operator corpus is available; no task-specific algorithm is inserted.
-    fn projections(shape:&Value,path:&str,out:&mut Vec<(String,String)>){
-        if let Some(t)=grammar_type(shape){out.push((path.to_owned(),t.to_owned()));}
-        if shape["kind"]=="record"{for(k,v)in shape["fields"].as_object().into_iter().flatten(){if observed_shape_complete(v)&&v["optional"]!=true&&v["nullable"]!=true{projections(v,&format!("{path}/{}",esc(k)),out);}}}
+    fn projections(shape:&Value,path:&str,out:&mut Vec<(String,String)>,variants:bool){
+        if let Some(t)=if variants{grammar_type(shape)}else{legacy_grammar_type(shape)}{out.push((path.to_owned(),t.to_owned()));}
+        if shape["kind"]=="record"&&(!variants||shape["nullable"]!=true){for(k,v)in shape["fields"].as_object().into_iter().flatten(){if (if variants{observed_shape_complete(v)}else{legacy_shape_complete(v)})&&v["optional"]!=true&&v["nullable"]!=true{projections(v,&format!("{path}/{}",esc(k)),out,variants);}}}
+    }
+    if variants&&mapping["inputRoles"].as_array().is_some_and(|roles|roles.iter().any(|r|r["shape"]["optional"]==true)){
+        let root_pin=sha(&json!([mapping["fitTable"]["sourceId"],mapping["fitTable"]["sourceSha256"],mapping["fitTable"]["collectionPointer"],"whole-original-input-record"]).to_string());
+        corpus.push(json!({"sourceRoot":format!("workflow-observed-input-port:{root_pin}"),"program":{"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":{"op":"input","path":""}},"inputTypes":{"":"object"}}));
+        for role in mapping["inputRoles"].as_array().into_iter().flatten().filter(|r|r["shape"]["optional"]==true){
+            let name=st(role,"role")?;let pin=sha(&json!([root_pin,name,"exact-role-presence"]).to_string());
+            let element="observed_role_presence_key";let acc="observed_role_presence_seen";
+            let body=json!({"op":"fold","value":{"op":"keys","value":{"op":"input","path":""}},"initial":{"op":"const","value":false},"itemName":element,"indexName":"observed_role_presence_index","accumulatorName":acc,"body":{"op":"or","items":[{"op":"var","name":acc},{"op":"get","value":{"op":"match","value":{"op":"var","name":element},"pattern":name},"path":"/matched"}]}});
+            corpus.push(json!({"sourceRoot":format!("workflow-observed-input-port:{pin}"),"program":{"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":body},"inputTypes":{"":"object"}}));
+        }
     }
     for role in mapping["inputRoles"].as_array().into_iter().flatten(){
-        let name=st(role,"role")?;let mut ports=Vec::new();projections(&role["shape"],&format!("/{}",esc(name)),&mut ports);
+        let name=st(role,"role")?;let mut ports=Vec::new();projections(&role["shape"],&format!("/{}",esc(name)),&mut ports,variants);
         for(path,typ)in ports{
             let input_types=json!({(path.clone()):typ});
             corpus.push(json!({"sourceRoot":format!("workflow-observed-input-port:{}",sha(&json!([mapping["fitTable"]["sourceId"],mapping["fitTable"]["sourceSha256"],mapping["fitTable"]["collectionPointer"],path,typ]).to_string())),
@@ -385,8 +417,10 @@ fn projected_cases(rows:&Value,contract:&Value)->R<Vec<Value>>{
     let mut known=BTreeMap::new();let mut output=Vec::new();let all=rows.as_array().ok_or("E_TYPE: original source cases")?;
     let roots=all.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>();
     for row in all{
-        let selected=roles.iter().map(|name|{let key=name.as_str().ok_or("E_TYPE: actual input role name")?;
-            Ok((key.to_owned(),row["input"].get(key).ok_or("E_EVIDENCE: original case lacks actual program input role")?.clone()))}).collect::<R<BTreeMap<_,_>>>()?;
+        let mut selected=BTreeMap::new();for name in roles{let key=name.as_str().ok_or("E_TYPE: actual input role name")?;
+            if let Some(value)=row["input"].get(key){selected.insert(key.to_owned(),value.clone());}
+            else if !row["actualOriginallyAbsentInputRoles"].as_array().is_some_and(|r|r.iter().any(|name|name==key)){return Err("E_EVIDENCE: original case lacks actual program input role".into());}
+        }
         let input=json!(selected);let pin=sha(&input.to_string());let y=row["output"].clone();
         if let Some(prior)=known.insert(pin,y.clone()){if prior!=y{return Err("E_EVIDENCE: actual computation input projection has contradictory original outcome labels".into());}continue;}
         let mut current=row.clone();current["input"]=input;output.push(current);
@@ -395,28 +429,31 @@ fn projected_cases(rows:&Value,contract:&Value)->R<Vec<Value>>{
 }
 pub(super) fn augment_structural_grammar(grammar:&Value,mapping:&Value)->R<Value>{
     let mut out=grammar.clone();let shape=&mapping["outputShape"];
-    fn template(s:&Value,next:&mut usize)->Option<Value>{
-        if s["optional"]==true||s["nullable"]==true{return None;}
-        if s["kind"]=="record"{
-            let mut fields=BTreeMap::new();for(k,v)in s["fields"].as_object()?{fields.insert(k,template(v,next)?);}
+    fn template(s:&Value,next:&mut usize,required_only:bool)->Option<Value>{
+        if s["kind"]=="record"&&s["nullable"]!=true{
+            let mut fields=BTreeMap::new();for(k,v)in s["fields"].as_object()?{if required_only&&v["optional"]==true{continue;}fields.insert(k,template(v,next,required_only)?);}
             Some(json!({"op":"record","fields":fields}))
         }else{let t=grammar_type(s)?;let id=format!("schema-hole-{}",*next);*next+=1;Some(json!({"$hole":id,"type":t,"bind":{}}))}
     }
-    if shape["kind"]=="record"{
-        let mut n=0;if let Some(node)=template(shape,&mut n){
-            if n>0&&n<=24{
-                let schema_root=format!("original-observed-record-shape:{}",sha(&json!([mapping["fitTable"]["sourceId"],mapping["fitTable"]["sourceSha256"],shape]).to_string()));
-                let id=format!("schema-structure-{}",&sha(&node.to_string())[..24]);
-                let productions=out["productions"].as_array_mut().ok_or("E_TYPE: actual acquired grammar productions")?;
-                if !productions.iter().any(|r|r["id"]==id.as_str()){
-                    productions.push(json!({"id":id,"resultType":"object","template":node,"requires":{},
-                        "sourceRoots":[mapping["fitTable"]["sourceId"],schema_root]}));
-                    out["sourceDigests"][schema_root.as_str()]=json!(sha(&shape.to_string()));
-                    if let Some(id)=mapping["fitTable"]["sourceId"].as_str(){out["sourceDigests"][id]=mapping["fitTable"]["sourceSha256"].clone();}
-                }
-            }
+    fn has_optional(s:&Value)->bool{s["fields"].as_object().is_some_and(|f|f.values().any(|v|v["optional"]==true||has_optional(v)))||s["variants"].as_array().is_some_and(|a|a.iter().any(has_optional))}
+    let mut record_options=vec![];if shape["kind"]=="record"{record_options.push(shape.clone());}else if shape["kind"]=="union"{record_options.extend(shape["variants"].as_array().into_iter().flatten().filter(|v|v["kind"]=="record").cloned());}
+    if record_options.is_empty(){return Ok(out);}
+    let schema_root=format!("original-observed-record-shape:{}",sha(&json!([mapping["fitTable"]["sourceId"],mapping["fitTable"]["sourceSha256"],shape]).to_string()));
+    let mut proposals=vec![];
+    for mut record in record_options{
+        // A nullable record may be selected by a native conditional; its
+        // actual non-null branch still admits the observed record roles.
+        if record["nullable"]==true{record.as_object_mut().unwrap().remove("nullable");}
+        let mut n=0;if let Some(node)=template(&record,&mut n,false){if n>0&&n<=24{proposals.push(node);}}
+        if has_optional(&record){let mut n=0;if let Some(node)=template(&record,&mut n,true){if n<=24{proposals.push(node);}}
+          // Separate optional role constructors compose through the existing
+          // generic record merge rather than enumerate all presence subsets.
+          for(key,field)in record["fields"].as_object().into_iter().flatten().filter(|(_,s)|s["optional"]==true){let mut n=0;if let Some(value)=template(field,&mut n,false){if n<=24{proposals.push(json!({"op":"record","fields":{(key):value}}));}}}
         }
     }
+    let mut added=false;for node in proposals{let id=format!("schema-structure-{}",&sha(&node.to_string())[..24]);let productions=out["productions"].as_array_mut().ok_or("E_TYPE: actual acquired grammar productions")?;
+        if !productions.iter().any(|r|r["id"]==id.as_str()){productions.push(json!({"id":id,"resultType":"object","template":node,"requires":{},"sourceRoots":[mapping["fitTable"]["sourceId"],schema_root]}));added=true;}}
+    if added{out["sourceDigests"][schema_root.as_str()]=json!(sha(&shape.to_string()));if let Some(id)=mapping["fitTable"]["sourceId"].as_str(){out["sourceDigests"][id]=mapping["fitTable"]["sourceSha256"].clone();}}
     Ok(out)
 }
 fn seal(v:&Value)->Value{json!({"body":v,"digest":sha(&v.to_string())})}
@@ -500,9 +537,10 @@ fn resume_whole_fit_replay(state:&mut Value,program:&Value,fit:&[Value],g:&Value
 /// execution on the same fresh original inputs.
 pub(super) fn original_assessment_cases(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
     let t=tables(q,c)?;let m=mappings(q,&t,c)?;
-    let mapping=m.iter().find(|r|r["mappingDigest"]==q["selectedMappingDigest"])
-        .ok_or("E_SCOPE: exact selected revised assessment mapping")?;
-    cohort_cases(&t,mapping,true)
+    if let Some(mapping)=m.iter().find(|r|r["mappingDigest"]==q["selectedMappingDigest"]){return cohort_cases(&t,mapping,true);}
+    let legacy=tables_version(q,c,false)?;let options=mappings_version(q,&legacy,c,false)?;
+    let mapping=options.iter().find(|r|r["mappingDigest"]==q["selectedMappingDigest"]).ok_or("E_SCOPE: exact selected revised assessment mapping")?;
+    cohort_cases(&legacy,mapping,true)
 }
 fn acquisition_source_lineage(v:&Value,mapping:&Value)->(Vec<Value>,BTreeSet<String>){
     let mut original_sources=Vec::new();
@@ -676,16 +714,28 @@ fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
 }
 fn witness_pins(table:&Value)->BTreeSet<String>{std::iter::once(table["sourceSha256"].as_str()).flatten().chain(table["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
-    stop(c)?;let ts=tables(q,c)?;let choices=mappings(q,&ts,c)?;
+    stop(c)?;let mut ts=tables(q,c)?;let mut choices=mappings(q,&ts,c)?;let mut variant_interface=true;
     let discovered=super::source_operator_corpus::discover(q,c)?;
-    let mut basis=json!([q["goalDraft"]["digest"],q["selectedGap"],choices,discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>()]);
-    let retained_relational=relational_donors::scope_pins(q);if !retained_relational.is_empty(){basis.as_array_mut().unwrap().push(json!(retained_relational));}
-    let scope=if q["priorFailureLearningReceipt"].is_null(){sha(&basis.to_string())}else{let prior=checkpoint(&q["priorFailureLearningReceipt"])?;if prior["schema"]!="asterion.control.original-competence-failure/1"||prior["externalEffectsAuthorized"]!=false||q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: exact owner-reviewed prior failed competence required".into());}sha(&json!([basis,q["priorFailureLearningReceipt"]["digest"]]).to_string())};
+    let retained_relational=relational_donors::scope_pins(q);
+    if !q["priorFailureLearningReceipt"].is_null(){let prior=checkpoint(&q["priorFailureLearningReceipt"])?;if prior["schema"]!="asterion.control.original-competence-failure/1"||prior["externalEffectsAuthorized"]!=false||q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: exact owner-reviewed prior failed competence required".into());}}
+    let scope_for=|options:&[Value]|{let mut basis=json!([q["goalDraft"]["digest"],q["selectedGap"],options,discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>()]);
+        if !retained_relational.is_empty(){basis.as_array_mut().unwrap().push(json!(retained_relational));}
+        if q["priorFailureLearningReceipt"].is_null(){sha(&basis.to_string())}else{sha(&json!([basis,q["priorFailureLearningReceipt"]["digest"]]).to_string())}
+    };
+    let mut scope=scope_for(&choices);
     let Some(selected)=q["selectedMappingDigest"].as_str() else{
         return Ok(json!({"state":"review-original-competence-acquisition","scopeDigest":scope,"choices":choices,"sourceOperatorWitnesses":discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>(),
             "heldOutLabelsUsedInConstruction":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));
     };
-    if q["scopeDigest"]!=scope{return Err("E_SCOPE: original source competence mapping changed".into());}
+    let historical_cursor=!q["checkpoint"].is_null()&&q["checkpoint"]["body"].get("actualReviewedRoleInterfaceVersion").is_none_or(|v|v.as_u64()==Some(1));
+    if q["scopeDigest"]!=scope||historical_cursor{
+        // Reopen a previously owner-reviewed exact fixed-role mapping under
+        // its original enumeration. Newly discovered variant roles cannot
+        // silently alter the prior approved source selection or cursor.
+        let old_tables=tables_version(q,c,false)?;let old_choices=mappings_version(q,&old_tables,c,false)?;let old_scope=scope_for(&old_choices);
+        if q["scopeDigest"]!=old_scope||!old_choices.iter().any(|m|m["mappingDigest"]==selected){return Err("E_SCOPE: original source competence mapping changed".into());}
+        ts=old_tables;choices=old_choices;scope=old_scope;variant_interface=false;
+    }
     let mapping=choices.iter().find(|m|m["mappingDigest"]==selected).ok_or("E_SCOPE: unreviewed original competence mapping")?;
     let causal_basis=if q["selectedGap"].is_null(){super::experience_kernel::selected_gap_basis(&q["goalDraft"]).unwrap_or(Value::Null)}else{Value::Null};
     let gap_construction_pins=causal_basis["originalIndependentSourcePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
@@ -726,12 +776,12 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         let fit_inputs:BTreeSet<_>=fit_cases.iter().map(|r|sha(&r["input"].to_string())).collect();
         if !fit_inputs.is_disjoint(&former_inputs)||fit_cases.iter().any(|r|prior_executable["actualInputContract"]["selectedActualInputRoles"].as_array().and_then(|roles|roles.iter().map(|role|{let key=role.as_str()?;Some((key,r["input"].get(key)?))}).collect::<Option<BTreeMap<_,_>>>()).is_some_and(|input|former_inputs.contains(&sha(&json!(input).to_string())))){return Err("E_SCOPE: prior protected independent input cannot become construction label through another wrapper".into());}
         if eval_cases.iter().any(|r|{let h=sha(&r["input"].to_string());fit_inputs.contains(&h)||former_inputs.contains(&h)}){return Err("E_EVIDENCE: evaluation contains an already observed construction input".into());}
-        let source_corpus=corpus(q,&effective_mapping,&discovered,c)?;
+        let source_corpus=corpus(q,&effective_mapping,&discovered,c,variant_interface)?;
         let base_corpus_digest=sha(&json!(source_corpus).to_string());
         let donor_study=Value::Null;
         let has_relational_donors=effective_mapping["outputType"]=="boolean"&&q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().is_some_and(|a|!a.is_empty());
         let corpus_digest=sha(&json!(source_corpus).to_string());
-        json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,
+        json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
             "corpusDigest":corpus_digest,"baseCorpusDigest":base_corpus_digest,"actualRelationalDonorStudy":donor_study,"actualUnifiedCausalGapBasis":causal_basis,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
             "phase":if has_relational_donors{"acquire-qualified-relational-donors"}else{"acquire-source-grammar"},"child":null,"candidate":null})
@@ -739,13 +789,13 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     let effective_mapping=if v["originalObservedStateTracePlan"].is_object(){super::state_trace_synthesis::sanitized_mapping(mapping,&v["originalObservedStateTracePlan"])?}else{mapping.clone()};
     if v["schema"]!="asterion.control.goal-competence-acquisition-cursor/1"||
         v["scopeDigest"]!=scope||v["mapping"]!=*mapping||(!v["effectiveOriginalConstructionMapping"].is_null()&&v["effectiveOriginalConstructionMapping"]!=effective_mapping)||
-        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["baseCorpusDigest"].as_str().unwrap_or(v["corpusDigest"].as_str().unwrap_or(""))!=sha(&json!(corpus(q,&effective_mapping,&discovered,c)?).to_string())||v["corpusDigest"]!=sha(&v["corpus"].to_string()){
+        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["baseCorpusDigest"].as_str().unwrap_or(v["corpusDigest"].as_str().unwrap_or(""))!=sha(&json!(corpus(q,&effective_mapping,&discovered,c,variant_interface)?).to_string())||v["corpusDigest"]!=sha(&v["corpus"].to_string()){
         return Err("E_SCOPE: resumed original competence evidence or source skill inventory changed".into());
     }
     let g=grant(q,&v)?;
     match v["phase"].as_str(){
         Some("acquire-qualified-relational-donors")=>{
-            let mut base=corpus(q,&effective_mapping,&discovered,c)?;
+            let mut base=corpus(q,&effective_mapping,&discovered,c,variant_interface)?;
             let previous=v["corpus"].as_array().into_iter().flatten().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation").cloned().collect::<Vec<_>>();
             let fit=v["fit"].as_array().ok_or("E_INTEGRITY: exact current relational donor construction inputs")?;
             let held=v["evaluation"].as_array().ok_or("E_INTEGRITY: exact current relational donor independent inputs")?;

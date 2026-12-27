@@ -10,7 +10,7 @@ fn significant_features(tag:&str)->Vec<String>{
  let mut rows=tag.split('|').filter(|v|v.contains('=')&&matches!(v.split('=').next(),Some("Polarity"|"PronType"|"Poss"|"NumType"|"Number"|"Person"|"Tense"|"Aspect"|"Mood"|"Voice"|"Degree"|"VerbForm"|"VerbType"))).map(str::to_owned).collect::<Vec<_>>();rows.sort();rows
 }
 fn graph(clause:&Value)->Option<Graph>{
- let rows=clause["originalContentTokenWitnesses"].as_array()?;if rows.is_empty()||rows.len()>40||clause["unresolvedDeicticReference"]!=false{return None;}
+ let rows=clause["originalContentTokenWitnesses"].as_array()?;if rows.is_empty()||clause["unresolvedDeicticReference"]!=false{return None;}
  let root_span=&clause["originalPredicate"]["originalSpan"];let mut tokens=BTreeMap::new();let mut parents=BTreeMap::new();let mut root=None;
  for r in rows{let id=r["originalTokenId"].as_u64()?;let parent=r["originalParentTokenId"].as_u64()?;let mut role=r["role"].as_str()?.to_owned();if &r["originalSpan"]==root_span{if root.replace(id).is_some(){return None;}role="predicate".into();}
   let t=Token{raw:r["surface"].as_str()?.to_owned(),pos:r["originalPartOfSpeech"].as_str()?.to_owned(),role,features:significant_features(r["originalMorphology"].as_str()?),span:r["originalSpan"].clone(),children:Vec::new(),article:None};if tokens.insert(id,t).is_some(){return None;}parents.insert(id,parent);
@@ -27,14 +27,14 @@ fn graph(clause:&Value)->Option<Graph>{
 }
 fn model(language:&str,memory:u64)->Result<Option<&'static StructureModel>,String>{match language{"en"|"auto"=>Ok(Some(control_language_structure::embedded::model(memory)?)),"fr"|"de"|"ja"=>Ok(control_language_structure::multilingual_pack::get(language,memory)?.map(|p|&p.model)),_=>Ok(None)}}
 #[derive(Clone)]struct Lexical{forms:BTreeSet<String>,senses:BTreeSet<String>,complete:bool}
-pub(super) struct Aligner{english:lexical_knowledge::Bank,foreign:interlingual_bank::Bank,cache:BTreeMap<(String,String,String),Lexical>,memory:u64,work:usize}
+pub(super) struct Aligner{english:lexical_knowledge::Bank,foreign:interlingual_bank::Bank,cache:BTreeMap<(String,String,String),Lexical>,memory:u64,work:usize,cache_bytes:u64}
 impl Aligner{
- pub(super) fn new(memory:u64)->Self{Self{english:lexical_knowledge::Bank::new(memory/2),foreign:interlingual_bank::Bank::new(memory/2),cache:BTreeMap::new(),memory,work:8192}}
+ pub(super) fn new(memory:u64,work_grant:u64)->Self{Self{english:lexical_knowledge::Bank::new(memory/2),foreign:interlingual_bank::Bank::new(memory/2),cache:BTreeMap::new(),memory,work:usize::try_from(work_grant.min(memory/128)).unwrap_or(usize::MAX),cache_bytes:0}}
  fn inventory(&mut self,language:&str,t:&Token,c:&AtomicBool)->Result<Option<Lexical>,String>{
-  let key=(language.to_owned(),t.raw.clone(),t.pos.clone());if let Some(v)=self.cache.get(&key){return Ok(Some(v.clone()));}if self.cache.len()>=64{return Ok(None);}let part=match t.pos.as_str(){"VERB"=>"v","NOUN"=>"n","ADJ"=>"a","ADV"=>"r",_=>return Ok(None)};
-  if self.memory/2<lexical_knowledge::minimum_verification_memory()?{return Ok(None);}let Some(m)=model(language,self.memory)?else{return Ok(None);};let learned=m.semantic.as_ref().map(|space|space.lemmas(&t.raw)).unwrap_or_default();let mut forms=learned.into_iter().collect::<BTreeSet<_>>();if forms.is_empty(){forms.insert(t.raw.clone());}if forms.len()>6{return Ok(None);}let mut senses=BTreeSet::new();let mut complete=true;
+  let key=(language.to_owned(),t.raw.clone(),t.pos.clone());if let Some(v)=self.cache.get(&key){return Ok(Some(v.clone()));}if self.cache_bytes>=self.memory/16{return Ok(None);}let part=match t.pos.as_str(){"VERB"=>"v","NOUN"=>"n","ADJ"=>"a","ADV"=>"r",_=>return Ok(None)};
+  if self.memory/2<lexical_knowledge::minimum_verification_memory()?{return Ok(None);}let Some(m)=model(language,self.memory)?else{return Ok(None);};let learned=m.semantic.as_ref().map(|space|space.lemmas(&t.raw)).unwrap_or_default();let mut forms=learned.into_iter().collect::<BTreeSet<_>>();if forms.is_empty(){forms.insert(t.raw.clone());}let mut senses=BTreeSet::new();let mut complete=true;
   for form in &forms{stop(c)?;let result=if language=="en"||language=="auto"{self.english.original_candidates(form,part,c).map(|v|v.into_keys().collect::<BTreeSet<_>>())}else{{let evidence=self.foreign.source_lemma_evidence(language,form,Some(t.pos.as_str()),c);match evidence{Ok(r)=>{complete&=r["originalUnmappedSourceSenseRows"].as_array().is_some_and(Vec::is_empty);self.foreign.english_senses(language,form,Some(t.pos.as_str()),c).map(|v|v.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect())},Err(e)=>Err(e)}}};match result{Ok(v)=>senses.extend(v),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_SOURCE")=>return Ok(None),Err(e)=>return Err(e)}}
-  let value=Lexical{forms,senses,complete};self.cache.insert(key,value.clone());Ok(Some(value))
+  let value=Lexical{forms,senses,complete};let cost=value.forms.iter().chain(value.senses.iter()).map(|x|x.len()as u64+64).sum::<u64>().saturating_add(256);if self.cache_bytes.saturating_add(cost)<=self.memory/16{self.cache_bytes+=cost;self.cache.insert(key,value.clone());}Ok(Some(value))
  }
  fn lexical(&mut self,a:&Token,al:&str,b:&Token,bl:&str,positive_class_scope:bool,c:&AtomicBool)->Result<Option<Value>,String>{
   // Structural operators, quantity, pronouns and modifiers can never be

@@ -4,6 +4,7 @@
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
+use super::native_skill;
 type R<T>=Result<T,String>;
 #[path="goal_transition_recurrence.rs"] pub(super) mod recurrence;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -21,28 +22,12 @@ fn terms(s:&str)->BTreeSet<String>{
 }
 fn overlap(a:&BTreeSet<String>,b:&BTreeSet<String>)->usize{a.intersection(b).count()}
 fn shape_kind(s:&Value)->Option<&str>{s["kind"].as_str().or_else(||s["type"].as_str()).map(|k|if k=="record"{"object"}else{k})}
-fn accepts(v:&Value,s:&Value,depth:u8)->bool{
-    if depth>16{return false;}if v.is_null(){return s["nullable"]==true||shape_kind(s)==Some("null");}
-    match shape_kind(s){
-        Some("integer")=>v.is_i64()||v.is_u64(),Some("number")=>v.is_number(),
-        Some("string")=>v.is_string(),Some("boolean")=>v.is_boolean(),
-        Some("array")=>v.as_array().is_some_and(|a|a.len()<=4096&&
-            s.get("item").or_else(||s.get("items")).is_some_and(|item|a.iter().all(|v|accepts(v,item,depth+1)))),
-        Some("object")=>v.as_object().is_some_and(|m|s.get("fields").or_else(||s.get("properties")).and_then(Value::as_object)
-            .is_some_and(|p|p.iter().all(|(k,f)|m.get(k).map(|v|accepts(v,f,depth+1)).unwrap_or(f["optional"]==true)))),
-        _=>false
-    }
-}
-fn compatible(source:&Value,target:&Value,depth:u8)->bool{
-    if depth>16||source["optional"]==true||source["nullable"]==true&&target["nullable"]!=true{return false;}
-    match (shape_kind(source),shape_kind(target)){
-        (Some("integer"),Some("number"))=>true,
-        (Some("array"),Some("array"))=>source.get("item").or_else(||source.get("items")).zip(target.get("item").or_else(||target.get("items"))).is_some_and(|(a,b)|compatible(a,b,depth+1)),
-        (Some("object"),Some("object"))=>source.get("fields").or_else(||source.get("properties")).and_then(Value::as_object).zip(target.get("fields").or_else(||target.get("properties")).and_then(Value::as_object)).is_some_and(|(a,b)|b.iter().all(|(k,t)|a.get(k).map(|s|compatible(s,t,depth+1)).unwrap_or(t["optional"]==true))),
-        (Some(a),Some(b))=>a==b&&matches!(a,"integer"|"number"|"string"|"boolean"|"null"),
-        _=>false
-    }
-}
+// The goal binder and real native execution must agree about the same
+// observed finite role contract. Null is not absence and a union is not
+// an unknown type. No concrete destination outcome is assumed here.
+fn accepts(v:&Value,s:&Value,depth:u8)->bool{depth<=16&&native_skill::validate_observed_value(v,s,"live-goal-source-role").is_ok()}
+fn compatible(source:&Value,target:&Value,depth:u8)->bool{depth<=16&&native_skill::compatible(source,target)}
+
 #[derive(Clone,Debug)]
 pub(super) struct Port{pub path:String,pub shape:Value}
 #[derive(Clone,Debug)]
@@ -50,6 +35,14 @@ pub(super) struct Capability{pub id:String,pub digest:String,pub title:String,pu
 fn ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:u8,inputs:bool)->R<()>{
     if depth>12||out.len()>128{return Err("E_RESOURCE: typed capability port shape".into());}
     if shape["kind"]=="supplied-by-upstream"||inputs&&shape["optional"]==true{return Ok(());}
+    if shape["kind"]=="union"||shape["nullable"]==true{
+        if !path.is_empty(){out.push(Port{path:path.into(),shape:shape.clone()});}
+        // A non-null complete union may expose genuinely total common
+        // output roles. A variable input is bound as a whole record so
+        // mutually exclusive fields cannot be assembled as if simultaneous.
+        if !inputs&&shape["nullable"]!=true&&shape["optional"]!=true{for key in native_skill::common_record_keys(shape){if let Some(role)=native_skill::total_port_shape(shape,&[key.clone()]){ports(&role,&format!("{path}/{}",esc(&key)),out,depth+1,inputs)?;}}}
+        return Ok(());
+    }
     if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{ports(v,&format!("{path}/{}",esc(k)),out,depth+1,inputs)?;}return Ok(());}
     if !path.is_empty()&&shape_kind(shape).is_some(){out.push(Port{path:path.into(),shape:shape.clone()});}
     Ok(())
@@ -58,7 +51,7 @@ fn record_ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:u8,inputs:bool)-
  if depth>12||out.len()>128{return Err("E_RESOURCE: typed capability record roles".into());}
  if shape["kind"]=="supplied-by-upstream"||shape["optional"]==true||shape["nullable"]==true{return Ok(());}
  let Some(fields)=shape["fields"].as_object()else{return Ok(());};
- fn internal(s:&Value)->bool{s["kind"]=="supplied-by-upstream"||s["fields"].as_object().is_some_and(|f|f.values().any(internal))}
+ fn internal(s:&Value)->bool{s["kind"]=="supplied-by-upstream"||s["fields"].as_object().is_some_and(|f|f.values().any(internal))||s["variants"].as_array().is_some_and(|a|a.iter().any(internal))}
  // The step wrapper is runtime addressing, not a semantic field. Nested
  // named original record roles are real typed interfaces.
  if depth>=2&&!fields.is_empty()&&(!inputs||!internal(shape)){out.push(Port{path:path.into(),shape:shape.clone()});}

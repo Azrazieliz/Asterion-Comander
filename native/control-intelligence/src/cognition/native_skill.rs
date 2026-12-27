@@ -60,7 +60,7 @@ fn legacy_projected<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>
 fn legacy_total_path<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;if s["optional"]==true||s["nullable"]==true{return Ok(None);}for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};if next["optional"]==true||next["nullable"]==true{return Ok(None);}s=next;}Ok(Some(s))}
 /// A link must prove that every value in the observed producer port shape
 /// is admitted by the consumer port, not merely overlap on one sample.
-fn legacy_compatible(source:&Value,target:&Value)->bool{
+pub(super) fn legacy_compatible(source:&Value,target:&Value)->bool{
     if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true{return false;}
     if source["nullable"]==true&&target["nullable"]!=true{return false;}
     if source["kind"]=="union"{return source["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|legacy_compatible(v,target)));}
@@ -81,6 +81,7 @@ fn project_contract(shape:&Value,path:&[String],total:bool,all_variants:bool)->O
  if shape["kind"]!="record"{return None;}project_contract(shape["fields"].get(&path[0])?,&path[1..],total,all_variants)
 }
 pub(super) fn observed_port_shape(shape:&Value,path:&[String])->Option<Value>{project_contract(shape,path,false,false)}
+pub(super) fn total_port_shape(shape:&Value,path:&[String])->Option<Value>{project_contract(shape,path,true,true)}
 fn accepts_null(shape:&Value)->bool{shape["nullable"]==true||shape["kind"]=="null"||shape["kind"]=="union"&&shape["variants"].as_array().is_some_and(|a|a.iter().any(accepts_null))}
 fn compatible_type(source:&Value,target:&Value)->bool{
  if source["kind"]=="null"{return accepts_null(target);}
@@ -201,7 +202,7 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
     }
     Ok(json!({"id":stage,"sourceRoot":source,"sourceObjective":original,"sourceCandidateDigest":pin("control.native-skill.candidate",c)?,"program":program,"programDigest":digest,"inputShape":input,"outputShape":output,"sourceInputPaths":paths,"sourceExamples":examples,"sourceExamplesReplayed":replayed,"sourceExamplesAreExecutablePredictions":predictive,"predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false,"originalEvidenceSources":support}))
 }
-fn common_record_keys(shape:&Value)->BTreeSet<String>{
+pub(super) fn common_record_keys(shape:&Value)->BTreeSet<String>{
  if let Some(fields)=shape["fields"].as_object().filter(|_|shape["kind"]=="record"){return fields.keys().cloned().collect();}
  if shape["kind"]=="union"{let mut variants=shape["variants"].as_array().into_iter().flatten();if let Some(first)=variants.next(){let mut keys=common_record_keys(first);for variant in variants{keys=keys.intersection(&common_record_keys(variant)).cloned().collect();}return keys;}}
  BTreeSet::new()

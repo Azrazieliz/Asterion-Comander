@@ -8,7 +8,7 @@ fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char:
 fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
 fn related(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}
 #[derive(Clone)]struct Port{path:String,shape:Value}
-fn ports(s:&Value,p:&str,out:&mut Vec<Port>,depth:u8){if depth>10||out.len()>192||s["optional"]==true||s["kind"]=="supplied-by-upstream"{return;}if !p.is_empty()&&grammar_type(s).is_some(){out.push(Port{path:p.into(),shape:s.clone()});}if let Some(fs)=s["fields"].as_object(){for(k,v)in fs{ports(v,&format!("{p}/{}",esc(k)),out,depth+1);}}}
+fn ports(s:&Value,p:&str,out:&mut Vec<Port>,depth:u8){if depth>10||out.len()>192||s["optional"]==true||s["kind"]=="supplied-by-upstream"{return;}if !p.is_empty()&&grammar_type(s).is_some(){out.push(Port{path:p.into(),shape:s.clone()});}if s["nullable"]==true{return;}if let Some(fs)=s["fields"].as_object(){for(k,v)in fs{ports(v,&format!("{p}/{}",esc(k)),out,depth+1);}}else if s["kind"]=="union"{for key in native_skill::common_record_keys(s){if let Some(role)=native_skill::total_port_shape(s,&[key.clone()]){ports(&role,&format!("{p}/{}",esc(&key)),out,depth+1);}}}}
 fn exact_rank(a:&str,b:&str)->usize{
  let left=a.split('/').filter(|p|!p.is_empty()).map(canon).collect::<Vec<_>>();let right=b.split('/').filter(|p|!p.is_empty()).map(canon).collect::<Vec<_>>();
  left.iter().rev().zip(right.iter().rev()).take_while(|(a,b)|a==b).count()*100
@@ -19,7 +19,7 @@ fn stage_roles(shape:&Value,path:&str,stage:&str,links:&[Value],current:&[Port],
  if !path.is_empty()&&!has_link&&current.iter().any(|r|exact_rank(&full,&r.path)>0&&native_skill::compatible(&r.shape,shape)){
   out.push(Port{path:full,shape:shape.clone()});return Some(());
  }
- if shape["optional"]==true{return Some(());}if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{stage_roles(v,&format!("{path}/{}",esc(k)),stage,links,current,out,depth+1)?;}return Some(());}
+ if shape["optional"]==true{return Some(());}if has_link&&(shape["kind"]=="union"||shape["nullable"]==true){return None;}if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{stage_roles(v,&format!("{path}/{}",esc(k)),stage,links,current,out,depth+1)?;}return Some(());}
  if grammar_type(shape).is_none(){return None;}out.push(Port{path:full,shape:shape.clone()});Some(())
 }
 fn role_assignments(required:&[Port],current:&[Port])->Vec<(usize,BTreeMap<String,String>)>{

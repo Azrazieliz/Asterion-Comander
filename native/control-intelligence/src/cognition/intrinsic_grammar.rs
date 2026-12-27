@@ -14,19 +14,22 @@ fn hole(id:&str,t:&str)->Value{json!({"$hole":id,"type":t,"bind":{}})}
 fn bound_hole(id:&str,t:&str,bindings:&BTreeMap<String,String>)->Value{json!({"$hole":id,"type":t,"bind":bindings})}
 fn var(n:&str)->Value{json!({"op":"var","name":n})}
 fn c(v:Value)->Value{json!({"op":"const","value":v})}
-fn typ(s:&Value)->Option<&'static str>{match s["kind"].as_str(){
- Some("record")=>Some("object"),Some("array")=>Some("array"),Some("integer")=>Some("integer"),Some("number")=>Some("number"),
- Some("boolean")=>Some("boolean"),Some("string")=>Some("string"),_=>None}}
+fn typ(s:&Value)->Option<&'static str>{
+ if s["nullable"]==true{return Some("any");}
+ match s["kind"].as_str(){Some("record")=>Some("object"),Some("array")=>Some("array"),Some("integer")=>Some("integer"),Some("number")=>Some("number"),Some("boolean")=>Some("boolean"),Some("string")=>Some("string"),Some("null")=>Some("null"),Some("union")=>{let mut kinds=s["variants"].as_array()?.iter().map(typ).collect::<Option<BTreeSet<_>>>()?;if kinds.len()==1{kinds.pop_first()}else if kinds.is_empty(){None}else{Some("any")}},_=>None}
+}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn gather(s:&Value,types:&mut BTreeSet<String>,arrays:&mut BTreeMap<String,Value>,records:&mut BTreeMap<String,Value>,depth:u8){
  if depth>8{return;}if let Some(t)=typ(s){types.insert(t.to_owned());}
+ if s["nullable"]==true{let mut nonnull=s.clone();nonnull.as_object_mut().unwrap().remove("nullable");types.insert("null".into());gather(&nonnull,types,arrays,records,depth+1);return;}
+ if s["kind"]=="union"{for variant in s["variants"].as_array().into_iter().flatten(){gather(variant,types,arrays,records,depth+1);}return;}
  if s["kind"]=="array"{let item=&s["item"];if typ(item).is_some(){arrays.insert(sha(&item.to_string()),item.clone());gather(item,types,arrays,records,depth+1);}}
  if s["kind"]=="record"{records.insert(sha(&s.to_string()),s.clone());for x in s["fields"].as_object().into_iter().flatten().map(|(_,x)|x){gather(x,types,arrays,records,depth+1);}}
 }
 fn properties(s:&Value,path:&str,out:&mut BTreeMap<(String,String),Value>,depth:u8){
  if depth>6||s["optional"]==true||s["nullable"]==true{return;}
  if !path.is_empty(){if let Some(t)=typ(s){out.insert((path.to_owned(),t.to_owned()),s.clone());}}
- if s["kind"]=="record"{for(k,v)in s["fields"].as_object().into_iter().flatten(){properties(v,&format!("{path}/{}",escape(k)),out,depth+1);}}
+ if s["kind"]=="record"{for(k,v)in s["fields"].as_object().into_iter().flatten(){properties(v,&format!("{path}/{}",escape(k)),out,depth+1);}}else if s["kind"]=="union"{for key in super::native_skill::common_record_keys(s){if let Some(role)=super::native_skill::total_port_shape(s,&[key.clone()]){properties(&role,&format!("{path}/{}",escape(&key)),out,depth+1);}}}
 }
 struct Basis{productions:Vec<Value>,roots:Vec<String>,seen:BTreeSet<String>,source:String}
 impl Basis{
@@ -62,6 +65,15 @@ pub(super) fn augment(grammar:&Value,mapping:&Value)->R<Value>{
  // Generic boolean control and neutral values. No threshold, output value
  // or task-specific constant is extracted from original expected labels.
  types.insert("boolean".into());basis.p("boolean",c(json!(true)));basis.p("boolean",c(json!(false)));
+ if types.contains("null"){basis.p("null",c(Value::Null));}
+ if types.contains("any"){
+  // A finite actual observed source type alternative may require generic
+  // conditional dispatch. Use owned raw typed matching; no held label or
+  // scenario-specific value is added to the construction vocabulary.
+  for kind in types.clone().into_iter().filter(|k|matches!(k.as_str(),"integer"|"number"|"boolean"|"string"|"object"|"array"|"null")){
+   basis.p("boolean",json!({"op":"get","value":{"op":"match","value":hole("variant","any"),"pattern":{"$var":"observed_variant","$type":kind}},"path":"/matched"}));
+  }
+ }
  basis.p("boolean",json!({"op":"not","value":hole("condition","boolean")}));
  for op in ["and","or"]{basis.p("boolean",json!({"op":op,"items":[hole("a","boolean"),hole("b","boolean")]}));}
  if types.contains("integer")||types.contains("number")||types.contains("array")||types.contains("string"){types.insert("integer".into());}
@@ -89,7 +101,7 @@ pub(super) fn augment(grammar:&Value,mapping:&Value)->R<Value>{
   basis.p("object",c(json!({})));basis.p("object",json!({"op":"merge","args":[hole("a","object"),hole("b","object")]}));
   basis.p("integer",json!({"op":"length","value":hole("record","object")}));basis.p("array",json!({"op":"keys","value":hole("record","object")}));
   let mut keys=BTreeMap::new();for shape in records.values(){properties(shape,"",&mut keys,0);}
-  for((path,kind),_)in keys.into_iter().take(16){basis.p(&kind,json!({"op":"get","value":hole("record","object"),"path":path}));}
+  for((path,kind),_)in keys.into_iter().take(16){basis.p(&kind,json!({"op":"get","value":hole("record","object"),"path":path}));if types.contains("any"){basis.p(&kind,json!({"op":"get","value":hole("variant_record","any"),"path":path}));}}
  }
  if types.contains("array"){
   basis.p("array",c(json!([])));basis.p("array",json!({"op":"concat","args":[hole("a","array"),hole("b","array")]}));
