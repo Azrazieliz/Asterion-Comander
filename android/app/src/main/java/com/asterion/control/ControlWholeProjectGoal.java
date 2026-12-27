@@ -61,19 +61,19 @@ final class ControlWholeProjectGoal {
         JSONArray services=docs.optJSONArray("reviewedServiceContractDocuments");if(services!=null){JSONArray originalContracts=new JSONArray();for(int i=0;i<services.length();i++)originalContracts.put(document(store,services.getJSONObject(i)));q.put("reviewedServiceContractDocuments",originalContracts);}
         return q;
     }
-    static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
+    static JSONObject quantum(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostWholeProjectGoalAuthority")))throw new SecurityException("Reviewed original whole-project source construction required.");
         for(String key:new String[]{"snapshot","reviewedSourceRepositories","program","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","independentStateWorkflowDocument","independentMultiResourceWorkflowDocument","reviewedDataContractDocument","reviewedServiceContractDocuments","sourceWiring"})if(request.has(key))throw new SecurityException("Caller-directed source machinery not admitted.");
-        JSONObject scope=request.getJSONObject("reviewedWholeProjectGoal"),check=admit(store,scope);if(!check.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
+        JSONObject scope=request.getJSONObject("reviewedWholeProjectGoal"),check=admit(store,scope),retained=ControlSourceConstructionCompetence.reopen(tasks,store,request,check,call);if(!check.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
         JSONObject docs=scope.getJSONObject("reviewedDocuments"),repo=docs.optJSONObject("originalRepository");
         String root=repo==null?"owner-original-whole-project-goal:"+scope.getString("reviewDigest"):repo.getString("sourceRoot");
         JSONArray originalSources=scope.getJSONArray("reviewedSourceRepositoryDocuments"),sources=new JSONArray();for(int i=0;i<originalSources.length();i++){JSONObject pin=originalSources.getJSONObject(i);sources.put(new JSONObject().put("sourceRoot",pin.getString("sourceRoot")).put("snapshot",new JSONObject(load(store,pin))));}
-        JSONObject q=new JSONObject().put("operation",NATIVE).put("sourceRoot",root).put("objective",scope.getString("objective")).put("reviewedSourceRepositories",sources).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
+        JSONObject q=new JSONObject().put("operation",NATIVE).put("sourceRoot",root).put("objective",scope.getString("objective")).put("reviewedSourceRepositories",sources).put("liveProjectCompetenceCatalog",retained).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
         if(repo!=null)q.put("snapshot",new JSONObject(load(store,repo)));
         if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
         for(String key:OPTIONAL)if(!key.equals("originalRepository")){JSONObject doc=docs.optJSONObject(key);if(doc!=null)q.put(key,document(store,doc));}
         JSONArray services=docs.optJSONArray("reviewedServiceContractDocuments");if(services!=null){JSONArray originalContracts=new JSONArray();for(int i=0;i<services.length();i++)originalContracts.put(document(store,services.getJSONObject(i)));q.put("reviewedServiceContractDocuments",originalContracts);}
-        JSONObject r=call.call(q);admit(store,scope);
+        JSONObject r=call.call(q);ControlSourceConstructionCompetence.validateAfter(tasks,store,retained,request,admit(store,scope),call);
         return finalizeResult(r,root,scope.getString("objective"));
     }
     static JSONObject finalizeResult(JSONObject r,String root,String objective)throws Exception{

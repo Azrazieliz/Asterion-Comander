@@ -227,6 +227,7 @@ pub(super) fn synthesize_original_constraints(q:&Value,objective:&str,obligation
  // The old dataflow evaluator accepts a different independent document
  // schema. Do not copy its labels into the generic fitter or misinterpret
  // them as its independent prose observations.
+ if let Some(doc)=q.get("independentEvaluationDocument").filter(|d|!d.is_null()){request["actualProtectedIndependentSourceIdentity"]=json!({"sourceRoot":doc["sourceRoot"],"sha256":doc["sha256"]});}
  request.as_object_mut().unwrap().remove("independentEvaluationDocument");
  let mut result=super::repository_system_invention::run_with_fit(&request,fit,Some(&model),c)?;
  result["originalTypedConstraintSourceRequirements"]=json!(requirements);result["originalRequestedOutputFormat"]=json!(output);result["unresolvedOriginalRequirements"]=json!(unresolved);result["actualInputFileOrOutputFileAdapterSynthesisEstablished"]=json!(false);

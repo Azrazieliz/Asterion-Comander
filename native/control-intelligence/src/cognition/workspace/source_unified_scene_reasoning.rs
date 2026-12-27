@@ -5,6 +5,7 @@
 //! higher-order functions/relations in competing interpretation contexts.
 //! Partial exact inference retains a revalidated, resource-bounded cursor.
 use super::*;
+#[path="source_native_role_concepts.rs"] mod source_native_role_concepts;
 use crate::cognition::semantic::{ReasonState,Rule,Fact,Epistemic,Interval as ValidInterval,Atom};
 const KEY:&str="nativeUnifiedSourceSceneReasoningCursor";
 const VERSION:&str="asterion.control.native-source-scene-reasoning-cursor/1";
@@ -49,7 +50,7 @@ fn algebra(scene:&Scene,scope:&Scope)->Vec<Rule>{
  }
  rules
 }
-fn source_atoms(scene:&Scene,world:&Value,scope:&Scope,vocabulary:&BTreeSet<String>,classes:&BTreeSet<String>)->BTreeMap<String,(Fact,Value)>{
+fn source_atoms(scene:&Scene,world:&Value,scope:&Scope,vocabulary:&BTreeSet<String>,classes:&BTreeSet<String>,concept_grounding:&source_native_role_concepts::Grounding)->BTreeMap<String,(Fact,Value)>{
  let mut out=BTreeMap::new();let includes=|id:&str|scene.occurrences.get(id).is_some_and(|o|&o.scope==scope);
  // "Projected left of", etc., are introduced only as explicitly
  // conditional schema bridges. Native rules are not physical-world proof
@@ -71,11 +72,13 @@ fn source_atoms(scene:&Scene,world:&Value,scope:&Scope,vocabulary:&BTreeSet<Stri
  for r in world["actualRoleAssignments"].as_array().into_iter().flatten(){let(Some(id),Some(cid))=(r["actualSourceOccurrenceId"].as_str(),r["conditionalChosenSourceRoleCandidateId"].as_str())else{continue;};if !includes(id){continue;}let Some(c)=scene.concepts.iter().find(|c|c.id==cid&&c.occurrence==id)else{continue;};let label=norm(&c.phrase);if label.is_empty(){continue;}
   let possible=classes.iter().filter(|x|norm(x)==label).cloned().collect::<Vec<_>>();let candidates=if possible.is_empty(){vec![label.replace('_'," ")]}else{possible};
   for actual in candidates{for p in ["instance_of","type"]{if vocabulary.contains(p){seed(atom(p,vec![json!(id),json!(actual)],false),c.source_facts.clone(),"conditional source semantic role/class candidate matched to exact native predicate schema",json!({"actualSourceRoleCandidateId":c.id,"actualSourceRolePhrase":c.phrase,"conditionalSourceClassAssumption":true}),&mut out);}}}
+  for bridge in concept_grounding.by_role.get(cid).into_iter().flatten(){let Some(target)=bridge["actualRetainedNativeRuleClass"].as_str()else{continue;};if bridge["conditionalNativeSceneClassSeedQualified"]!=true{continue;}let mut refs=c.source_facts.clone();let extra=bridge["actualIndependentOriginalStructuralContextFactReferences"].as_array().into_iter().flatten().filter_map(|v|serde_json::from_value::<SourceRef>(v.clone()).ok());refs.extend(extra);refs.sort();refs.dedup();for p in ["instance_of","type"]{if vocabulary.contains(p){seed(atom(p,vec![json!(id),json!(target)],false),refs.clone(),"conditional selected source role with complete original lexical entailment and independent structural context",bridge.clone(),&mut out);}}}
   if vocabulary.contains(&label){seed(atom(&label,vec![json!(id)],false),c.source_facts.clone(),"conditional exact lexical role as native unary predicate",json!({"actualSourceRoleCandidateId":c.id,"conditionalSourceClassAssumption":true}),&mut out);}
  }
  for r in world["actualConditionalMeaningAssignments"].as_array().into_iter().flatten(){let Some(id)=r["conditionalChosenSemanticHypothesisId"].as_str()else{continue;};let Some(h)=scene.hypotheses.iter().find(|h|h.id==id)else{continue;};if h.subjects.len()!=2||!h.subjects.iter().all(|id|includes(id))||!vocabulary.contains(&h.predicate){continue;}if !h.conditional_reference_relations.iter().all(|required|world["actualConditionalSourceRecurrenceAssignments"].as_array().into_iter().flatten().any(|r|r["actualSourceRelationId"]==required.as_str()&&r["conditionalSharedSourceRecurrenceSelected"]==true)){continue;}
+  if !h.model_source_evidence_relations.iter().all(|required|world["actualConditionalCrossModalAssignments"].as_array().into_iter().flatten().any(|r|r["actualSourceRelationId"]==required.as_str()&&r["conditionalSourceAssociationSelected"]==true)){continue;}
   let a=atom(&h.predicate,h.subjects.iter().map(|x|json!(x)).collect(),h.negative);
-  seed(a,h.source_facts.clone(),"conditional original source-attributed or source-disjoint transferred semantic proposition",json!({"actualSourceSemanticHypothesisId":h.id,"actualSupportingSceneRelations":h.support_relations,"actualCounterSceneRelations":h.counter_relations,"actualRequiredSelectedCrossSourceRoleReferences":h.conditional_reference_relations}),&mut out);
+  seed(a,h.source_facts.clone(),"conditional original source-attributed or source-disjoint transferred semantic proposition",json!({"actualSourceSemanticHypothesisId":h.id,"actualSupportingSceneRelations":h.support_relations,"actualCounterSceneRelations":h.counter_relations,"actualRequiredSelectedCrossSourceRoleReferences":h.conditional_reference_relations,"actualRequiredSelectedNativeModelCompositionEvidence":h.model_source_evidence_relations}),&mut out);
  }
  out
 }
@@ -144,9 +147,10 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,objective:&str,gr
  let original_rules=source_rules(s,scene,objective,grant,c)?;let mut all_rules=s.knowledge.rules.clone();let existing=all_rules.iter().map(|r|r.id.clone()).collect::<BTreeSet<_>>();all_rules.extend(original_rules.iter().filter(|r|!existing.contains(&r.rule.id)).map(|r|r.rule.clone()));
  let mut vocabulary=all_rules.iter().flat_map(|r|r.premises.iter().chain(std::iter::once(&r.conclusion))).map(|a|a.predicate.clone()).collect::<BTreeSet<_>>();vocabulary.extend(["source_scene_hierarchical_edge","source_scene_connection_edge","source_scene_event_participant"].into_iter().map(str::to_owned));
  let classes=all_rules.iter().flat_map(|r|r.premises.iter().chain(std::iter::once(&r.conclusion))).filter(|a|matches!(a.predicate.as_str(),"instance_of"|"type")).filter_map(|a|a.arguments.get(1).and_then(Value::as_str).map(str::to_owned)).collect::<BTreeSet<_>>();
+ let concept_grounding=source_native_role_concepts::acquire(scene,s,joint,&classes,&s.discourse[KEY]["actualNativeRoleConceptAcquisitionCursor"],grant,c)?;
  let mut worlds=Vec::new();let mut cursors=Vec::new();let mut pending=Vec::new();let mut remaining=work/3;let mut resident=0u64;let scopes=scene.occurrences.values().map(|o|o.scope.clone()).collect::<BTreeSet<_>>();
  for world in scene_worlds(joint){stop(c)?;let world_id=world["conditionalSceneInterpretationId"].as_str().unwrap_or("measured-source-only");
-  for scope in &scopes{stop(c)?;let seeds=source_atoms(scene,&world,scope,&vocabulary,&classes);if seeds.is_empty(){continue;}
+  for scope in &scopes{stop(c)?;let seeds=source_atoms(scene,&world,scope,&vocabulary,&classes,&concept_grounding);if seeds.is_empty(){continue;}
    let id=fingerprint(&(world_id,scope,scene.occurrences.values().filter(|o|&o.scope==scope).map(|o|o.id.clone()).collect::<Vec<_>>()));
    if remaining<64{pending.push(json!({"actualSceneInterpretationId":world_id,"actualSourceScope":scope,"actualPendingSourceWorldIdentity":id,"actualConditionedPremiseCount":seeds.len()}));continue;}
    let mut scoped_rules=all_rules.clone();scoped_rules.extend(algebra(scene,scope));let(rules,bases)=relevant_rules(&seeds,&scoped_rules,&s.knowledge.bases,s.time,c)?;if rules.is_empty(){continue;}
@@ -165,8 +169,8 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,objective:&str,gr
   }
  }
  if worlds.is_empty()&&pending.is_empty(){return Ok(Value::Null);}
- let cursor=json!({"schema":VERSION,"actualTypedSourceRuleReferences":original_rules.iter().map(|r|&r.proof).collect::<Vec<_>>(),"actualSourceSceneProofContinuations":cursors,"actualPendingSourceWorlds":pending,"sourceFactsNotAdmittedToSharedWorld":true});
- Ok(json!({"schema":"asterion.control.native-source-conditioned-higher-order-scene-reasoning/1","actualOriginalObjective":objective,"actualConditionalSourceWorldProofs":worlds,"actualPendingSourceWorlds":pending,"actualSourceReasoningContinuation":cursor,"physicalWorldFunctionCauseOrIdentityEstablished":false,"newCaptureOrExecutionAuthorized":false}))
+ let cursor=json!({"schema":VERSION,"actualNativeRoleConceptAcquisitionCursor":concept_grounding.cursor,"actualTypedSourceRuleReferences":original_rules.iter().map(|r|&r.proof).collect::<Vec<_>>(),"actualSourceSceneProofContinuations":cursors,"actualPendingSourceWorlds":pending,"sourceFactsNotAdmittedToSharedWorld":true});
+ Ok(json!({"schema":"asterion.control.native-source-conditioned-higher-order-scene-reasoning/1","actualOriginalObjective":objective,"actualConditionalSourceWorldProofs":worlds,"actualNativeRoleConceptGrounding":concept_grounding.receipt,"actualPendingSourceWorlds":pending,"actualSourceReasoningContinuation":cursor,"physicalWorldFunctionCauseOrIdentityEstablished":false,"newCaptureOrExecutionAuthorized":false}))
 }
 pub(super) fn remember(s:&mut Interaction,state:&Value){let cursor=&state["actualSourceConditionedHigherOrderReasoning"]["actualSourceReasoningContinuation"];if cursor["schema"]!=VERSION{return;}if s.discourse.is_null(){s.discourse=json!({});}s.discourse[KEY]=cursor.clone();}
 pub(super) fn statements(v:&Value)->Vec<String>{

@@ -570,6 +570,24 @@ final class ControlProjectCompetence {
             .put("sourceDependencies",new JSONArray(roots))
             .put("historicalValuesAreNotInvocationDefaults",true).put("externalEffectsAuthorized",false);
     }
+    /** Reopen exactly the owner-retained executable records already bound
+     * to an admitted source-construction Work. Unrelated new acquisitions
+     * never change its candidate inventory, and withdrawn originals remain
+     * unavailable. Only compact record/source pins were saved in the Work. */
+    static JSONObject reopenPinnedNativeCatalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,JSONArray selected,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE),capsules=new JSONObject();JSONArray pins=new JSONArray(),descriptors=new JSONArray();LinkedHashSet<String> roots=new LinkedHashSet<>(),seen=new LinkedHashSet<>();
+        if(selected.length()>32)throw new SecurityException("Original retained native source competence extent.");
+        for(int i=0;i<selected.length();i++){JSONObject p=selected.getJSONObject(i),r=rows.optJSONObject(p.getString("recordId"));
+            if(r==null||!r.optBoolean("active",true)||!seen.add(p.getString("recordId"))||!pin(r).equals(p.getString("recordPin")))throw new SecurityException("Exact prior retained native source competence withdrawn or changed.");
+            Origin o=live(tasks,store,project,r,call);if(!"native-computation".equals(o.kind)||!o.task.equals(p.getString("originTaskId"))||!o.resultPin.equals(p.getString("originResultPin"))||!o.artifact.getString("digest").equals(p.getString("artifactDigest")))throw new SecurityException("Original retained source execution qualification changed.");
+            JSONArray support=new JSONArray(o.sources.toString()).put(r.getJSONObject("value").getString("ownerRetentionDecisionSource"));
+            if(!support.toString().equals(p.getJSONArray("sourceDependencies").toString()))throw new SecurityException("Original retained native source dependency scope changed.");
+            for(int j=0;j<support.length();j++)roots.add(support.getString(j));capsules.put("project:"+r.getString("subject"),o.artifact);pins.put(new JSONObject(p.toString()));descriptors.put(new JSONObject(o.descriptor.toString()).put("alias",r.getString("subject")).put("sourceWorkIdentity",p).put("currentProjectScoped",true).put("externalEffectsAuthorized",false));
+        }
+        return new JSONObject().put("schema","asterion.control.transient-qualified-project-competence-catalog/1").put("project",project)
+            .put("capsules",capsules).put("capsulePins",pins).put("methods",new JSONObject()).put("methodPins",new JSONArray()).put("descriptors",descriptors)
+            .put("sourceDependencies",new JSONArray(roots)).put("historicalValuesAreNotInvocationDefaults",true).put("externalEffectsAuthorized",false);
+    }
     static void validateCatalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,JSONObject catalog,ControlNativeCognition.Kernel call)throws Exception{
         if(!project.equals(catalog.optString("project"))||!"asterion.control.transient-qualified-project-competence-catalog/1".equals(catalog.optString("schema"))||
             !Boolean.FALSE.equals(catalog.opt("externalEffectsAuthorized")))throw new SecurityException("Original project competence catalog scope changed.");

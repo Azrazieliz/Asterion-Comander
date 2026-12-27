@@ -93,9 +93,7 @@ final class ControlIndexedSystemInvention {
     }
     static JSONObject quantum(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostIndexedSystemInventionAuthority")))throw new SecurityException("Exact owner-reviewed original source invention required.");
-        JSONObject scope=request.getJSONObject("reviewedIndexedSystemInvention"),current=admit(tasks,store,scope);
-        JSONObject stable=new JSONObject(request.toString());for(String key:new String[]{"requestId","grant","memoryBytes","checkpoint"})stable.remove(key);
-        if(!pin(stable).equals(pin(current)))throw new SecurityException("Exact original Work request changed.");
+        JSONObject scope=request.getJSONObject("reviewedIndexedSystemInvention"),current=admit(tasks,store,scope),retained=ControlSourceConstructionCompetence.reopen(tasks,store,request,current,call);
         JSONArray sources=new JSONArray(),indexes=scope.getJSONArray("originalIndexes");
         for(int i=0;i<indexes.length();i++){
             JSONObject row=indexes.getJSONObject(i),task=tasks.task(row.getString("taskId")),original=task.getJSONObject("request");
@@ -105,14 +103,14 @@ final class ControlIndexedSystemInvention {
         }
         String source="owner-objective:"+scope.getString("reviewDigest");
         boolean whole="whole-original-goal".equals(scope.opt("constructionMode"));JSONObject nativeRequest=new JSONObject().put("operation",whole?ControlWholeProjectGoal.NATIVE:ControlSourceSystemInvention.NATIVE).put("objective",scope.getString("originalObjective"))
-            .put("sourceRoot",source).put("reviewedSourceRepositories",sources).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
+            .put("sourceRoot",source).put("reviewedSourceRepositories",sources).put("liveProjectCompetenceCatalog",retained).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
         // A single selected original repository may be revised, not simply
         // treated as a library of callable examples. Multiple independent
         // repositories remain separate until the owner selects a target.
         if(scope.has("executedProcedurePins"))nativeRequest.put("reviewedExecutedSourceProcedures",executedSources(tasks,store,scope));
         if(whole&&!scope.has("executedProcedurePins")&&sources.length()==1){JSONObject selected=sources.getJSONObject(0);source=selected.getString("sourceRoot");nativeRequest.put("sourceRoot",source).put("snapshot",selected.getJSONObject("snapshot")).put("reviewedSourceRepositories",new JSONArray());}
         if(whole&&request.has("checkpoint"))nativeRequest.put("checkpoint",request.getJSONObject("checkpoint"));
-        JSONObject result=call.call(nativeRequest);JSONObject after=admit(tasks,store,scope);
+        JSONObject result=call.call(nativeRequest);JSONObject after=admit(tasks,store,scope);ControlSourceConstructionCompetence.validateAfter(tasks,store,retained,request,after,call);
         if(whole){if(!pin(current).equals(pin(after)))throw new SecurityException("Original whole project source changed.");return ControlWholeProjectGoal.finalizeResult(result,source,scope.getString("originalObjective")).put("sourceSelectedFromExistingRepositoryWork",true);}
         if(!pin(current).equals(pin(after))||!"asterion.control.invented-source-system/1".equals(result.opt("schema"))
             ||!source.equals(result.opt("sourceRoot"))||!scope.getString("originalObjective").equals(result.opt("originalObjective"))
