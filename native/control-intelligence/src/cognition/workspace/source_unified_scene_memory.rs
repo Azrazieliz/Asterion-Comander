@@ -65,32 +65,32 @@ pub(super) fn remember(s:&mut Interaction,state:&Value){
 /// Exact same-lease region continuity and changed pixels update the same
 /// occurrence graph. Prior class candidates require actual retained rank
 /// evidence through the independently validated source chain.
-pub(super) fn preview_revision(scene:&mut Scene,s:&Interaction,c:&AtomicBool)->Result<Value,String>{
- let facts=Facts::new(s);let mut contexts=BTreeMap::<String,(Value,String,Value)>::new();let mut clocks=BTreeMap::<String,String>::new();
+pub(super) fn preview_revision(scene:&mut Scene,s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ let facts=Facts::new(s);let mut contexts=BTreeMap::<&str,(&Value,&str,&Value)>::new();let mut clocks=BTreeMap::<&str,&str>::new();
  for(root,fs)in s.evidence.original_visual_facts(){stop(c)?;if !root.starts_with("reviewed-preview:"){continue;}
   let valid=|f:&Fact|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.arguments.first().and_then(Value::as_str)==Some(root);
   let Some(clock)=fs.iter().find(|f|valid(f)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_original_same_lease_clock_receipt"&&f.atom.arguments.len()==2)else{continue;};
-  let Some(delta)=fs.iter().find(|f|valid(f)&&f.epistemic==Epistemic::Hypothesis&&f.atom.predicate=="preview_original_selective_region_delta_hypothesis"&&f.atom.arguments.len()==2&&super::super::super::source_preview_region_delta::validated(&f.atom.arguments[1],&clock.atom.arguments[1]))else{continue;};
-  contexts.insert(root.into(),(delta.atom.arguments[1].clone(),delta.id.clone(),clock.atom.arguments[1].clone()));clocks.insert(root.into(),clock.id.clone());
+  let Some(delta)=fs.iter().find(|f|valid(f)&&f.epistemic==Epistemic::Hypothesis&&f.atom.predicate=="preview_original_selective_region_delta_hypothesis"&&f.atom.arguments.len()==2)else{continue;};
+  contexts.insert(root,(&delta.atom.arguments[1],delta.id.as_str(),&clock.atom.arguments[1]));clocks.insert(root,clock.id.as_str());
  }
- let mut epochs=Vec::new();let mut retained=Vec::new();let mut changed=Vec::new();
- for(root,(body,fid,clock))in &contexts{stop(c)?;let Some(end)=clock["actualLaterPreviewElapsedMs"].as_u64()else{continue;};let current_ids=body["actualCurrentRegionReceipts"].as_array().into_iter().flatten().filter_map(|r|r["actualCurrentRegionReceiptId"].as_str()).collect::<BTreeSet<_>>();
-  let refs=facts.refs([fid.clone(),clocks[root].clone()],&BTreeSet::from([root.clone()]));
-  let resolved=super::super::super::source_preview_region_delta::resolve(root,body,&contexts);
+ let index=super::super::super::source_preview_region_delta::RegionContinuity::new(contexts,c)?;let mut epochs=Vec::new();let mut retained=Vec::new();let mut changed=Vec::new();let mut deferred=0usize;let mut work=grant["work"].as_u64().unwrap_or(10000)/6;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;let ordered=index.ordered_latest();let slice=memory/(ordered.len()as u64).max(1);
+ for(root,body,fid,clock)in ordered{stop(c)?;let Some(end)=clock["actualLaterPreviewElapsedMs"].as_u64()else{continue;};let current_ids=body["actualCurrentRegionReceipts"].as_array().into_iter().flatten().filter_map(|r|r["actualCurrentRegionReceiptId"].as_str()).collect::<BTreeSet<_>>();
+  let refs=facts.refs([fid.to_owned(),clocks[root].to_owned()],&BTreeSet::from([root.to_owned()]));
+  let mut traversal=work.saturating_mul(3)/4;let initial=traversal;let(resolved,pending)=index.resolve(root,&mut traversal,slice,c)?;work=work.saturating_sub(initial.saturating_sub(traversal));deferred+=pending;
   for rr in resolved{let current=&rr["actualCurrentRegionReceipt"];let Some(id)=current["actualCurrentRegionReceiptId"].as_str().filter(|v|current_ids.contains(v))else{continue;};let key=format!("{root}:selective-source-region:{id}");let Some(occ)=scene.by_node.get(&key).cloned()else{continue;};
-   let chain=rr["actualExactSameLeaseRegionSourceReceiptChain"].as_array().cloned().unwrap_or_default();let mut chain_refs=refs.clone();for hop in &chain{let(Some(r),Some(f))=(hop["actualReviewedPairRoot"].as_str(),hop["actualSourceWitnessFactId"].as_str())else{continue;};let mut ids=vec![f.into()];if let Some(c)=clocks.get(r){ids.push(c.clone());}chain_refs.extend(facts.refs(ids,&BTreeSet::from([r.into()])));}chain_refs.sort();chain_refs.dedup();
+   let chain=rr["actualExactSameLeaseRegionSourceReceiptChain"].as_array().map(Vec::as_slice).unwrap_or(&[]);let mut chain_refs=refs.clone();for hop in chain{let(Some(r),Some(f))=(hop["actualReviewedPairRoot"].as_str(),hop["actualSourceWitnessFactId"].as_str())else{continue;};let mut ids=vec![f.into()];if let Some(c)=clocks.get(r){ids.push((*c).to_owned());}chain_refs.extend(facts.refs(ids,&BTreeSet::from([r.into()])));}chain_refs.sort();chain_refs.dedup();
    for o in occ{if current["exactPreviousRegionUnchangedReference"]==true&&chain.len()>1{
     for hop in chain.iter().skip(1).take(1){let(Some(r),Some(i))=(hop["actualReviewedPairRoot"].as_str(),hop["actualRegionReceipt"]["actualCurrentRegionReceiptId"].as_str())else{continue;};let prior=format!("{r}:selective-source-region:{i}");for p in scene.by_node.get(&prior).cloned().unwrap_or_default(){scene.relation(&p,&o,RelationKind::RoleRecurrence,"same-lease exact unchanged source region pixels; conditional recurrence",Status::Conditional,chain_refs.clone(),vec![]);}}
     // No new native rank: source cue remains attached to its actual prior
     // observed provenance and transferred through exact same-pixel chain.
-    if let Some(alts)=rr["actualStillRetainedConditionalClassObservation"]["actualOriginalConditionalRegionClassAlternatives"].as_array(){for a in alts.iter().take(3){if let Some(name)=a["conditionalSourceClassLabel"].as_str(){scene.concept(&o,name,"exact-same-lease-retained-native-class-hypothesis",chain_refs.clone(),None);}}}
+    if let Some(alts)=rr["actualStillRetainedConditionalClassObservation"]["actualOriginalConditionalRegionClassAlternatives"].as_array(){for a in alts{if work==0{deferred+=1;continue;}work-=1;if let Some(name)=a["conditionalSourceClassLabel"].as_str(){scene.concept(&o,name,"exact-same-lease-retained-native-class-hypothesis",chain_refs.clone(),None);}}}
     retained.push(json!({"actualCurrentOccurrence":o,"actualCurrentSourceRoot":root,"actualLaterSourceElapsedMs":end,"actualSamePixelPriorSourceReferences":chain_refs,"actualPriorRankStillRetained":rr["actualStillRetainedConditionalClassObservation"].is_object(),"noFreshClassClaim":true}));
    }else if current["freshCurrentRegionNativeRanking"]==true{changed.push(json!({"actualCurrentOccurrence":o,"actualCurrentSourceRoot":root,"actualLaterSourceElapsedMs":end,"actualCurrentRegionSourcePixelSha256":current["actualCurrentRegionSourcePixelSha256"],"actualSourceFactReferences":refs,"freshSourceRankingNotVerifiedObjectIdentity":true}));}
   }}
   epochs.push(json!({"actualSourceRoot":root,"actualSourceFactReferences":refs,"actualOriginalFrozenRoot":clock["reviewedFrozenOriginalRasterRoot"],"actualCaptureGeneration":clock["actualCaptureGeneration"],"actualEarlierElapsedMs":clock["actualEarlierPreviewElapsedMs"],"actualLaterElapsedMs":end,"actualEarlierSourceRasterSha256":body["actualEarlierSampledRgbSha256"],"actualLaterSourceRasterSha256":body["actualLaterSampledRgbSha256"],"actualChangedSourcePixelFraction":body["actualExactChangedSourcePixelFraction"],"actualChangedSourceTileGroups":body["actualChangedSourceTileGroups"]}));
  }
  epochs.sort_by_key(|r|r["actualLaterElapsedMs"].as_u64().unwrap_or(0));if epochs.is_empty(){return Ok(Value::Null);}
- Ok(json!({"schema":"asterion.control.native-source-scoped-temporal-revision/1","actualAdmittedSourceEpochs":epochs,"actualExactlyRetainedRegionOccurrences":retained,"actualFreshlyRankedRegionOccurrences":changed,"changedPixelsNotSemanticStateChangeProof":true,"newCaptureOrExecutionAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.native-source-scoped-temporal-revision/1","actualAdmittedSourceEpochs":epochs,"actualExactlyRetainedRegionOccurrences":retained,"actualFreshlyRankedRegionOccurrences":changed,"actualDeferredSourceRegionContinuityCount":deferred,"changedPixelsNotSemanticStateChangeProof":true,"newCaptureOrExecutionAuthorized":false}))
 }
 /// Schedule only *evidence needs* over already reviewed source regions. A
 /// proposal is not an acquisition grant. Missing source or independent views

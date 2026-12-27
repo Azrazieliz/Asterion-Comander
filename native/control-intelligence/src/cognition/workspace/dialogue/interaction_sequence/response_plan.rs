@@ -123,16 +123,24 @@ fn changed_since_answer(s:&mut Interaction,row:&Value,later:&[Value],lang:&str,g
 }
 pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
  let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let physical=grant["work"].as_u64().unwrap_or(0);let reassess_initial=physical/2;let mut reassess_budget=reassess_initial;let joint_initial=physical.saturating_sub(reassess_initial);let mut joint_budget=joint_initial;let mut previous_joint_miss=None;
+ let lineage=super::revision_synthesis::whole_turn(s,rows,grant["memoryBytes"].as_u64().unwrap_or(64<<20),&mut joint_budget,cancel)?;
  while i<rows.len(){
   let row=&rows[i];
+  if lineage.suppressed(i){i+=1;continue;}
+  if let Some(effect)=lineage.effects.get(&i){if !effect.inquiry&&!effect.changed.is_empty(){
+   let language=row["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();let mut unchanged=row.clone();let retained=super::atoms(&row["meaning"])?.into_iter().filter(|a|!effect.changed.contains(&a.key())).collect::<Vec<_>>();unchanged["meaning"]["atoms"]=json!(retained);
+   let actual=if !retained.is_empty(){super::proof_synthesis::assertion_arm(s,&unchanged,i,grant,cancel,&mut joint_budget)?}else{None};
+   let (text,mut evidence)=if let Some(arm)=actual{let(text,evidence)=super::proof_synthesis::combine(s,vec![arm],grant,cancel,&mut joint_budget)?;let intro=match language.as_str(){"fr"=>"J’ai aussi retenu les éléments inchangés :","de"=>"Die unveränderten Angaben habe ich ebenfalls festgehalten:","ja"=>"変更されていない内容も把握しています。",_=>"I've also retained the unchanged information:"};(format!("{intro} {text}"),evidence)}else{let original=row["originalText"].as_str().unwrap_or("");let text=match language.as_str(){"fr"=>format!("Votre première formulation était « {original} ». Une partie a été corrigée ensuite."),"de"=>format!("Ihre frühere Formulierung lautete „{original}“. Ein Teil davon wurde anschließend berichtigt."),"ja"=>format!("当初は「{original}」と述べられましたが、一部は後で訂正されています。"),_=>format!("Your earlier statement was “{original}”. Part of it was subsequently corrected.")};(text,json!({"earlierOriginalStatementOnlyHistorical":true,"actualUnchangedClaimsNotFullyRealized":true}))};
+   evidence["actualOriginalPartialSupersession"]=json!({"changedOriginalPropositionKeys":effect.changed,"unchangedOriginalAtoms":retained,"exactSourceRevisionLinks":effect.links,"actualLaterClauseOrdinal":effect.target,"earlierObsoleteClaimsNotPresentedAsCurrent":true});units.push(Utterance{indices:vec![i],text,evidence,category:"native-partially-revised-source-statement",language});i+=1;continue;
+  }}
   let is_plain=plain_assertion(row);
-  if let Some((end,text,evidence))=super::revision_synthesis::consecutive(s,rows,i,is_plain)?{
+  if let Some((end,text,evidence))=if lineage.involved(i){None}else{super::revision_synthesis::consecutive(s,rows,i,is_plain)?}{
    let language=rows[end]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();
    units.push(Utterance{indices:(i..=end).collect(),text,evidence,category:"native-current-revision-chain",language});i=end+1;continue;
   }
   if is_plain{
    let start=i;let language=rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();let mut reflected=vec![];
-   while i<rows.len()&&plain_assertion(&rows[i])&&rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang)==language{
+   while i<rows.len()&&!lineage.involved(i)&&plain_assertion(&rows[i])&&rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang)==language{
     if let Some(arm)=super::proof_synthesis::assertion_arm(s,&rows[i],i,grant,cancel,&mut joint_budget)?{reflected.push(arm);i+=1;}else{break;}
    }
    if !reflected.is_empty(){let(text,mut evidence)=super::proof_synthesis::combine(s,reflected,grant,cancel,&mut joint_budget)?;let intro=match language.as_str(){"fr"=>"J’ai bien retenu ces éléments :", "de"=>"Ich habe festgehalten:", "ja"=>"次の内容を把握しました。", _=>"I've noted the following:"};evidence["actualOwnerStatementAcknowledgmentNotIndependentObservation"]=json!(true);evidence["actualAllOriginalOwnerPropositionsRealized"]=json!(true);units.push(Utterance{indices:(start..i).collect(),text:format!("{intro} {text}"),evidence,category:"native-owner-statement-reflection",language});continue;}
@@ -145,10 +153,10 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   // Every original complete answer arm is a separate proof. Reuse its
   // native surfaces and aggregate exact shared claims across contiguous
   // arms in the same language/time context, not question-text echoes.
-  if joint_budget>0&&previous_joint_miss!=Some(i){
+  if joint_budget>0&&!lineage.involved(i)&&previous_joint_miss!=Some(i){
    if let Some(first)=super::proof_synthesis::arm(s,row,i,grant,cancel,&mut joint_budget)?{
     let start=i;let language=first.language.clone();let mut arms=vec![first];i+=1;
-    while i<rows.len()&&joint_budget>0&&rows[i]["answerLanguage"].as_str()==Some(language.as_str()){
+    while i<rows.len()&&!lineage.involved(i)&&joint_budget>0&&rows[i]["answerLanguage"].as_str()==Some(language.as_str()){
      match super::proof_synthesis::arm(s,&rows[i],i,grant,cancel,&mut joint_budget)?{Some(arm)=>{arms.push(arm);i+=1;},None=>{previous_joint_miss=Some(i);break;}}
     }
     let (text,evidence)=super::proof_synthesis::combine(s,arms,grant,cancel,&mut joint_budget)?;
@@ -173,6 +181,13 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
  // conditional route and actual current dependencies before synthesis.
  let mut semantic_subgoals=Value::Null;let old_language=std::mem::replace(&mut s.language,lang.clone());let synthesis=super::subgoal_synthesis::compose(s,rows,grant,cancel);s.language=old_language;
  if let Some((text,whole,indices))=synthesis?{if !text.is_empty(){units.push(Utterance{indices,text,evidence:json!({"actualSemanticSubgoalPlanDigest":digest("control.whole-turn-semantic-subgoals",&whole)?,"additionalJointInferenceVerifiedSeparately":true}),category:"whole-turn-subgoal-synthesis",language:lang.clone()});}semantic_subgoals=whole;}
+ // Superseded original scopes have a single current presentation anchor,
+ // even if an unrelated independent clause separates them. Their original
+ // source/answer receipts remain available for the whole turn.
+ let mut attached=BTreeSet::new();for unit in &mut units{let anchors=unit.indices.clone();for anchor in anchors{let Some(old)=lineage.incoming.get(&anchor)else{continue;};let mut links=vec![];let mut changed_inquiry=false;for &j in old{if !attached.insert(j){continue;}let Some(effect)=lineage.effects.get(&j)else{continue;};changed_inquiry|=effect.inquiry;unit.indices.push(j);links.push(json!({"actualEarlierClauseOrdinal":j,"actualCurrentPresentationAnchor":anchor,"actualOriginalAnswerReceiptDigest":digest("control.source-sequence-answer",&rows[j]["answerReceipt"])? ,"actualExactSourceRevisionLinks":effect.links,"actualSupersededInquiry":effect.inquiry}));}if links.is_empty(){continue;}
+  unit.indices.sort();unit.indices.dedup();unit.evidence["actualWholeTurnSupersessionLineage"]=json!(links);unit.evidence["obsoleteOriginalAnswersNotPresentedAsCurrent"]=json!(true);
+  if changed_inquiry{let intro=match unit.language.as_str(){"fr"=>"Pour la question corrigée :","de"=>"Zur berichtigten Frage:","ja"=>"訂正後の質問について：",_=>"For the revised question:"};unit.text=format!("{intro} {}",unit.text);unit.category="native-revised-inquiry-answer";}
+ }}
  // Only grammar-complete independently replayed clauses are connected
  // into one paragraph. Original explanations, corrections and ambiguity
  // retain their own paragraph and semantic boundary.
@@ -195,5 +210,5 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   plan.push(json!({"originalClauseIndices":u.indices,"communicativeFunction":u.category,"actualText":u.text,"surfaceLanguage":u.language,"sourceEvidence":u.evidence,"paragraphIndex":paragraph,"semanticJoining":false}));previous=Some((u.category,u.language));
  }
  let homogeneous=if languages.len()==1{languages.iter().next().cloned()}else{None};
- Ok((output.clone(),json!({"schema":"asterion.control.independent-dialogue-turn-realization/1","originalClauseCoverage":rows.len(),"discourseUnits":plan,"actualWholeTurnSemanticSubgoalPlan":semantic_subgoals,"allOriginalAnswerReceiptsRetained":true,"independentQuestionScopesPreserved":true,"speechPresentation":{"schema":"asterion.control.exact-native-discourse-speech-presentation/1","finalAnswerSha256":asterion_store::persistence::hash(output.as_bytes()),"exactSpeechUnits":speech,"homogeneousLanguage":homogeneous,"mixedLanguage":languages.len()>1,"sharedConversationIdentityPreserved":true,"playbackAuthorized":false},"externalEffectsAuthorized":false})))
+ Ok((output.clone(),json!({"schema":"asterion.control.independent-dialogue-turn-realization/1","originalClauseCoverage":rows.len(),"discourseUnits":plan,"actualWholeTurnSemanticSubgoalPlan":semantic_subgoals,"allOriginalAnswerReceiptsRetained":true,"actualCompleteSourceSupersessionLineageSearch":lineage.complete,"actualSupersededSourceClauseOrdinals":attached,"independentQuestionScopesPreserved":true,"speechPresentation":{"schema":"asterion.control.exact-native-discourse-speech-presentation/1","finalAnswerSha256":asterion_store::persistence::hash(output.as_bytes()),"exactSpeechUnits":speech,"homogeneousLanguage":homogeneous,"mixedLanguage":languages.len()>1,"sharedConversationIdentityPreserved":true,"playbackAuthorized":false},"externalEffectsAuthorized":false})))
 }
