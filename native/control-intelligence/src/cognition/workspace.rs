@@ -1856,6 +1856,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 if dialogue::existential_context_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::lexical_relation_explain(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::source_event_perspective_query(s,&lexical_grant,cancel)?{return Ok(());}
+                if dialogue::semantic_communication_finish(s,&lexical_grant,cancel)?{return Ok(());}
                 if projection==query::Projection::GroundedAlternatives{
                     if let Some(reply)=dialogue::verified_alternative_reply(s){
                         s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;

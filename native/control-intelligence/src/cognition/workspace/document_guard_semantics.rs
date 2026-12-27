@@ -7,7 +7,7 @@ use control_language_structure::{StructureModel,lexical_knowledge,interlingual_b
 #[derive(Clone)]struct Token{raw:String,pos:String,role:String,features:Vec<String>,span:Value,children:Vec<u64>,article:Option<(String,Value)>}
 struct Graph{root:u64,tokens:BTreeMap<u64,Token>,positive_class_scope:bool}
 fn significant_features(tag:&str)->Vec<String>{
- let mut rows=tag.split('|').filter(|v|v.contains('=')&&matches!(v.split('=').next(),Some("Polarity"|"PronType"|"Poss"|"NumType"|"Number"|"Person"|"Tense"|"Aspect"|"Mood"|"Voice"|"Degree"|"VerbForm"))).map(str::to_owned).collect::<Vec<_>>();rows.sort();rows
+ let mut rows=tag.split('|').filter(|v|v.contains('=')&&matches!(v.split('=').next(),Some("Polarity"|"PronType"|"Poss"|"NumType"|"Number"|"Person"|"Tense"|"Aspect"|"Mood"|"Voice"|"Degree"|"VerbForm"|"VerbType"))).map(str::to_owned).collect::<Vec<_>>();rows.sort();rows
 }
 fn graph(clause:&Value)->Option<Graph>{
  let rows=clause["originalContentTokenWitnesses"].as_array()?;if rows.is_empty()||rows.len()>40||clause["unresolvedDeicticReference"]!=false{return None;}
@@ -21,7 +21,7 @@ fn graph(clause:&Value)->Option<Graph>{
  // determiners, compounds, pronouns and content particles stay in the tree.
  let mut articles=Vec::new();for (&id,t) in &tokens{if t.role!="det"||t.pos!="DET"||!t.features.iter().any(|f|f=="PronType=Art"){continue;}let row=rows.iter().find(|r|r["originalTokenId"].as_u64()==Some(id))?;let tag=row["originalMorphology"].as_str()?;let kind=if tag.contains("Definite=Ind"){"indefinite"}else if tag.contains("Definite=Def"){"definite"}else{continue;};let parent=*parents.get(&id)?;if parents.values().any(|&v|v==id)||tokens.get(&parent)?.pos!="NOUN"{continue;}articles.push((id,parent,kind.to_owned(),row.clone()));}
  for (id,parent,kind,witness) in articles{let target=tokens.get_mut(&parent)?;if target.article.is_some(){return None;}target.article=Some((kind,witness));tokens.remove(&id);parents.remove(&id);}
- let positive_class_scope=tokens.values().all(|t|!matches!(t.pos.as_str(),"AUX"|"PART"|"NUM")&&!t.features.iter().any(|f|matches!(f.as_str(),"Polarity=Neg"|"PronType=Neg"|"PronType=Tot"|"PronType=Ind")||f.starts_with("NumType=")))&&clause["localOperatorWitnesses"].as_array().is_some_and(|rows|rows.iter().all(|r|r["candidateOperatorFamilies"].as_array().is_some_and(|families|families.iter().all(|f|!matches!(f.as_str(),Some("negative-polarity"|"universal-quantifier"|"negative-quantifier"|"modal-or-auxiliary"|"conditional-mood"))))));
+ let positive_class_scope=tokens.values().all(|t|!(t.pos=="AUX"&&t.role!="cop")&&!matches!(t.pos.as_str(),"PART"|"NUM")&&!t.features.iter().any(|f|matches!(f.as_str(),"Polarity=Neg"|"PronType=Neg"|"PronType=Tot"|"PronType=Ind")||f.starts_with("NumType=")))&&clause["localOperatorWitnesses"].as_array().is_some_and(|rows|rows.iter().all(|r|r["candidateOperatorFamilies"].as_array().is_some_and(|families|families.iter().all(|f|!matches!(f.as_str(),Some("negative-polarity"|"universal-quantifier"|"negative-quantifier"|"modal-or-auxiliary"|"conditional-mood"))))));
  for (&id,&parent) in &parents{if id==root{continue;}tokens.get_mut(&parent)?.children.push(id);}
  let mut seen=BTreeSet::new();let mut stack=vec![root];while let Some(id)=stack.pop(){if !seen.insert(id){return None;}stack.extend(tokens.get(&id)?.children.iter().copied());}if seen.len()!=tokens.len(){return None;}Some(Graph{root,tokens,positive_class_scope})
 }
@@ -76,4 +76,15 @@ fn assign(edges:&[Vec<(usize,Vec<Value>)>],i:usize,used:&mut BTreeSet<usize>,cur
 /// when the complete original clause has an independently declared subject,
 /// rooted coverage and no unresolved local modality/quantifier/coordination.
 /// Normative requirements remain outcomes, never fabricated achieved events.
-pub(super) fn propagatable(clause:&Value)->bool{let Some(g)=graph(clause)else{return false;};clause["explicitSubject"]==true&&g.tokens.values().all(|t|!matches!(t.pos.as_str(),"AUX"|"PART"|"SCONJ")&&!t.features.iter().any(|f|f=="Polarity=Neg"||f=="PronType=Tot"||f=="PronType=Neg"))&&clause["localOperatorWitnesses"].as_array().is_some_and(|rows|rows.iter().all(|r|r["candidateOperatorFamilies"].as_array().is_some_and(|f|f.iter().all(|x|matches!(x.as_str(),Some("indefinite-quantifier-or-reference"))))))}
+pub(super) fn propagatable(clause:&Value)->bool{let Some(g)=graph(clause)else{return false;};clause["explicitSubject"]==true&&g.tokens.values().all(|t|!(t.pos=="AUX"&&t.role!="cop")&&!matches!(t.pos.as_str(),"PART"|"SCONJ")&&!t.features.iter().any(|f|f=="Polarity=Neg"||f=="PronType=Tot"||f=="PronType=Neg"))&&clause["localOperatorWitnesses"].as_array().is_some_and(|rows|rows.iter().all(|r|r["candidateOperatorFamilies"].as_array().is_some_and(|f|f.iter().all(|x|matches!(x.as_str(),Some("indefinite-quantifier-or-reference"))||x=="modal-or-auxiliary"&&r["originalOperator"]["predictedDependencyRole"]=="cop"))))}
+
+/// Exact source-opposed consequences. This is intentionally a complete
+/// structure comparison after removing one independently witnessed local
+/// predicate negation, not a string test for words such as “not”.
+fn polarity_signature(clause:&Value)->Option<(Value,bool)>{
+ let mut g=graph(clause)?;let mut negative=None;for operator in clause["localOperatorWitnesses"].as_array()?{let families=operator["candidateOperatorFamilies"].as_array()?;if families.iter().any(|f|matches!(f.as_str(),Some("negative-quantifier"|"universal-quantifier"))){return None;}if families.iter().any(|f|f=="negative-polarity"){if operator["scopeKindCandidate"]!="predicate-or-auxiliary"&&operator["originalOperator"]["tokenId"].as_u64()!=Some(g.root){return None;}if negative.replace(operator["originalOperator"]["tokenId"].as_u64()?).is_some(){return None;}}}
+ if let Some(id)=negative{if id==g.root{g.tokens.get_mut(&id)?.features.retain(|v|v!="Polarity=Neg");}else{if !g.tokens.get(&id)?.children.is_empty(){return None;}let parent=g.tokens.iter().find(|(_,t)|t.children.contains(&id)).map(|(&id,_)|id)?;if parent!=g.root&&g.tokens.get(&parent)?.role!="cop"{return None;}g.tokens.get_mut(&parent)?.children.retain(|x|*x!=id);g.tokens.remove(&id);}}
+ fn tree(g:&Graph,id:u64)->Option<Value>{let t=g.tokens.get(&id)?;if t.features.iter().any(|x|x=="Polarity=Neg"){return None;}let mut children=t.children.iter().map(|&id|tree(g,id)).collect::<Option<Vec<_>>>()?;children.sort_by_key(Value::to_string);Some(json!([t.role,t.pos,t.raw,t.features,t.article.as_ref().map(|(kind,_)|kind),children]))}
+ Some((tree(&g,g.root)?,negative.is_some()))
+}
+pub(super) fn opposite_exact(source:&Value,other:&Value)->bool{match(polarity_signature(source),polarity_signature(other)){(Some((a,x)),Some((b,y)))=>a==b&&x!=y,_=>false}}

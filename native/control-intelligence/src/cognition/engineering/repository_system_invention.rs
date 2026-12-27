@@ -523,6 +523,7 @@ pub(super) fn package_invented_algorithm(p:&Value,input:&Value,output:&Value,obj
 /// Lower a hypothesis over explicitly sequenced actual source roles using the
 /// same complete platform package backends. Original goal interpretation and
 /// independent behavior remain distinct from this source lowering.
+pub(super) fn contract_component_source_graph(p:&Value,modules:&[String],target:&str,objective:&str)->Result<(Vec<Value>,Value),String>{synthesized_module_graph::derive_contract(p,modules,target,objective)}
 pub(super) fn package_inferred_source_workflow(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str,independent:&[Value],effects:Option<&Value>)->Result<(Vec<Value>,Value,bool),String>{
  packages::select(p,state,input,output,objective,&[],&BTreeSet::new(),independent,effects)
 }
