@@ -4,6 +4,7 @@
 //! This is an attributed interpretation, not a claim of world truth or
 //! complete fulfillment of a natural-language request.
 use super::*;
+fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: attributed original source relation interpretation".into())}else{Ok(())}}
 fn pin(receipt:&Value)->Value{json!({"actualOriginalSourceRoot":receipt["actualOriginalSourceRoot"],"actualOriginalSourceSha256":receipt["actualOriginalSourceSha256"],"actualOriginalSourceScopeDigest":receipt["actualOriginalSourceScopeDigest"],"exactOriginalClauseByteSpan":receipt["exactOriginalClauseByteSpan"],"exactOriginalClauseSha256":receipt["exactOriginalClauseSha256"]})}
 fn text_terms(text:&str)->BTreeSet<String>{text.split(|ch:char|!ch.is_alphanumeric()).filter(|w|w.chars().count()>1).map(str::to_lowercase).collect()}
 fn atom_terms(atom:&Atom)->BTreeSet<String>{
