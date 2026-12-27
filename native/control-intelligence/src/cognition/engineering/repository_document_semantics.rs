@@ -49,7 +49,7 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
  if req.by_port.is_empty(){return Ok(None);}
  let mut cases=vec![];let mut used=BTreeSet::new();let mut coverage=BTreeSet::<String>::new();let mut unknown=vec![];let mut fitted=0;
  for(n,p)in &ports{let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);for input in samples(p,rules,0,48){
-   if let Some((want,ids))=expectation(rules,&input)?{for id in ids{if let Some(s)=id.as_str(){coverage.insert(s.into());}}add_case(&mut cases,&mut used,n,&input,&want,"native-derived-original-objective-or-documentation-contract",p,&mut b,c)?;fitted+=1;}
+   if let Some((want,ids))=expectation(rules,&input)?{for id in &ids{if let Some(s)=id.as_str(){coverage.insert(s.into());}}let reference=json!({"actualOriginalDocumentaryContractIds":ids,"actualOriginalDocumentarySourceRequirements":req.receipt["derivedRequirements"].as_array().into_iter().flatten().filter(|r|r["publicPort"].as_str()==Some(n.as_str())&&ids.iter().any(|id|id==&r["rule"]["id"])).collect::<Vec<_>>(),"actualOriginalExpectedContractValue":want,"actualIndependentReferenceExecutionEstablished":false,"actualOriginalDocumentationDerivedFitHypothesis":true});add_case(&mut cases,&mut used,n,&input,&want,"native-derived-original-objective-or-documentation-contract",&reference,p,&mut b,c)?;fitted+=1;}
    else if let Some(before)=observe(p,&input,&mut b,c)?{unknown.push((n.clone(),input,before));}
  }}
  let unexercised=req.by_port.values().flatten().filter(|r|!coverage.contains(r["id"].as_str().unwrap_or(""))).map(|r|r["id"].clone()).collect::<Vec<_>>();

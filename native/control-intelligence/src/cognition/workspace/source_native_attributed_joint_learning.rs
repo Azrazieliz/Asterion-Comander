@@ -16,7 +16,7 @@ struct Crop{occurrence:String,scope:Scope,source_root:String,group:String,pin:St
 #[derive(Clone,Serialize,Deserialize)]#[serde(rename_all="camelCase")]
 struct Experience{label:String,original_label_text:String,original_label_occurrence:String,crop:Crop,source_refs:Vec<SourceRef>,proof_digest:String}
 #[derive(Clone,Serialize,Deserialize)]#[serde(rename_all="camelCase")]
-struct Retained{candidate:Value,predecessor:Option<Value>,actualOriginalSourceLabelProofDigests:BTreeSet<String>}
+struct Retained{candidate:Value,predecessor:Option<Value>,actual_original_source_label_proof_digests:BTreeSet<String>}
 fn proof(mut r:Vec<SourceRef>)->Vec<SourceRef>{r.sort();r.dedup();r}
 fn label(v:&str)->String{token(v).join(" ")}
 fn scope_pin(v:&Scope)->Option<&str>{match v{Scope::Raster{pin,..}|Scope::Artifact{pin,..}=>Some(pin),_=>None}}

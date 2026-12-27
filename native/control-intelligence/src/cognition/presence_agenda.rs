@@ -14,8 +14,8 @@ pub(super) struct Agenda{nodes:BTreeMap<String,Node>,dependents:BTreeMap<String,
 impl Agenda{
  pub(super) fn from_request(q:&Value)->Result<Self,String>{
   let input=q.get("activeWorkGraph").cloned().unwrap_or_else(||json!([]));
-  let rows:Vec<Node>=serde_json::from_value(input).map_err(|_|"E_INPUT: active original Work graph")?;
   let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);if super::engineering::resident_bytes(&input)?.saturating_mul(4)>memory{return Err("E_RESOURCE: presence Work graph resident extent".into());}
+  let rows:Vec<Node>=serde_json::from_value(input).map_err(|_|"E_INPUT: active original Work graph")?;
   let mut nodes=BTreeMap::new();let mut edges=0usize;
   for n in rows{
    if n.id.is_empty()||n.id.len()>200||n.digest.len()!=64||!n.digest.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))||n.project.is_empty()||n.project.len()>200||n.objective.is_empty()||!matches!(n.status.as_str(),"queued"|"running"|"paused"|"blocked"|"completed"){return Err("E_EVIDENCE: original Work graph identity".into());}
