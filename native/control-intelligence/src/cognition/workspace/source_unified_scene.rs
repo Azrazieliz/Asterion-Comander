@@ -255,6 +255,7 @@ fn admit_artifacts(scene:&mut Scene,documents:&[(&str,&str,String,&str)],facts:&
     let SourceRef::SelectedArtifactSpan{source_artifact_sha256:pin,..}=&proof else{continue;};let scope=Scope::Artifact{root:root.into(),pin:pin.clone(),coordinates:space.into()};refs.push(proof);scope
    }else{continue;};
   let mut cues=Vec::new();if let Some(text)=row["originalText"].as_str().filter(|x|!x.trim().is_empty()){cues.push(Cue{text:text.chars().take(512).collect(),authority:if matches!(&scope,Scope::Artifact{..}){"exact-selected-serialized-source-text"}else{"attributed-original-document-text"}.into(),source_facts:refs.clone()});}
+  let ocr=&row["attributes"]["actualLocalOcrCandidateTextWitness"];if kind=="conditional-original-source-ocr-region-text"&&ocr["actualAdmittedGlyphCount"].as_u64().zip(ocr["actualOriginalCandidateGlyphCount"].as_u64()).is_some_and(|(a,b)|a>0&&a==b){if let Some(text)=ocr["actualConditionalOcrText"].as_str().filter(|x|!x.trim().is_empty()){cues.push(Cue{text:text.chars().take(512).collect(),authority:"native-source-local-ocr-hypothesis".into(),source_facts:refs.clone()});}}
   scene.observe(Occurrence{id:String::new(),source_root:root.into(),source_node:node.into(),scope:scope.clone(),observation_kind:kind.into(),source_facts:refs,normalized_bounds:box4(&row["normalizedBounds"]),source_interval:None,source_attributes:vec![row["attributes"].clone()],source_cues:cues});
   if let Some(id)=scene.by_node.get(node).into_iter().flatten().find(|id|scene.occurrences[*id].scope==scope){ids.insert((node.into(),space.into()),id.clone());}
  }
