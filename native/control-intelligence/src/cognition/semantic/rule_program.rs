@@ -1,0 +1,53 @@
+//! Lower source-induced conditional relational rules into the shared owned
+//! executable language. Exact structural matches, explicit signed premises
+//! and equality joins implement grounded entailment; false means no proof,
+//! never a negative observation. No external calls or state mutation.
+use super::{Atom,Rule,variable,variables};
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet};
+
+fn c(v:Value)->Value{json!({"op":"const","value":v})}
+fn v(n:&str)->Value{json!({"op":"var","name":n})}
+fn g(base:Value,k:&str)->Value{json!({"op":"get","value":base,"path":format!("/{}",k.replace('~',"~0").replace('/',"~1"))})}
+fn cmp(op:&str,a:Value,b:Value)->Value{json!({"op":"compare","operator":op,"args":[a,b]})}
+fn iff(condition:Value,yes:Value,no:Value)->Value{json!({"op":"if","condition":condition,"then":yes,"else":no})}
+fn and(xs:Vec<Value>)->Value{if xs.is_empty(){c(json!(true))}else{json!({"op":"and","items":xs})}}
+fn singleton(x:Value)->Value{json!({"op":"array","items":[x]})}
+fn append(x:Value,y:Value)->Value{json!({"op":"concat","args":[x,singleton(y)]})}
+fn letv(name:&str,value:Value,body:Value)->Value{json!({"op":"let","bindings":[{"name":name,"value":value}],"body":body})}
+fn fold(collection:Value,initial:Value,item:&str,acc:&str,body:Value)->Value{json!({"op":"fold","value":collection,"initial":initial,"itemName":item,"indexName":format!("index_{item}"),"accumulatorName":acc,"body":body})}
+fn pattern(x:&Value,names:&BTreeMap<String,String>)->Result<Value,String>{
+ if let Some(n)=variable(x){return Ok(json!({"$var":names.get(n).ok_or("E_STATE: unresolved rule variable")?}));}
+ match x{
+ Value::Array(a)=>Ok(Value::Array(a.iter().map(|x|pattern(x,names)).collect::<Result<_,_>>()?)),
+ Value::Object(o)=>{if o.contains_key("$var")||o.contains_key("$subset"){return Err("E_TYPE: reserved native pattern keys cannot be lowered losslessly".into());}Ok(Value::Object(o.iter().map(|(k,x)|Ok((k.clone(),pattern(x,names)?))).collect::<Result<_,String>>()?))},
+ _=>Ok(x.clone())}
+}
+fn atom_pattern(a:&Atom,names:&BTreeMap<String,String>)->Result<Value,String>{Ok(json!({"predicate":a.predicate,"negative":a.negative,"arguments":a.arguments.iter().map(|x|pattern(x,names)).collect::<Result<Vec<_>,_>>()?}))}
+fn atom_vars(a:&Atom)->BTreeSet<String>{a.arguments.iter().flat_map(variables).collect()}
+fn matching(value:Value,p:Value)->Value{json!({"op":"match","value":value,"pattern":p})}
+/// Program input is exact canonical grounded atoms (facts, query). Callers
+/// must admit original atom source and verify groundness before execution.
+/// The query polarity is the rule conclusion polarity, not an outcome label.
+pub(in crate::cognition) fn compile_rule(rule:&Rule)->Result<Value,String>{
+ super::validate_rule(rule)?;
+ let variables=std::iter::once(&rule.conclusion).chain(rule.premises.iter()).flat_map(atom_vars).collect::<BTreeSet<_>>();
+ let names=variables.into_iter().enumerate().map(|(i,n)|(n,format!("slot_{i}"))).collect::<BTreeMap<_,_>>();
+ let mut known=atom_vars(&rule.conclusion);
+ let init=letv("head",matching(v("query"),atom_pattern(&rule.conclusion,&names)?),iff(g(v("head"),"matched"),singleton(g(v("head"),"bindings")),c(json!([]))));
+ let mut functions=BTreeMap::new();let mut envs=init;
+ // Separate owned functions avoid embedding increasingly deep copies of
+ // previous stages. Each stage joins only matching relation rows.
+ for (i,premise) in rule.premises.iter().enumerate(){
+ let next=atom_vars(premise);let mut fields=BTreeMap::new();let mut checks=vec![];
+ for name in known.union(&next){let slot=&names[name];let old=g(v("environment"),slot);let new=g(g(v("row_match"),"bindings"),slot);if known.contains(name)&&next.contains(name){checks.push(cmp("eq",old.clone(),new.clone()));}fields.insert(slot.clone(),if known.contains(name){old}else{new});}
+ let merged=json!({"op":"record","fields":fields});
+ let inner=letv("row_match",matching(v("fact"),atom_pattern(premise,&names)?),iff(g(v("row_match"),"matched"),iff(and(checks),append(v("inner"),merged),v("inner")),v("inner")));
+ let joined=fold(v("environments"),c(json!([])),"environment","outer",fold(v("facts"),v("outer"),"fact","inner",inner));
+ let function=format!("source_relation_join_{i}");functions.insert(function.clone(),json!({"parameters":["environments","facts"],"body":joined}));
+ envs=json!({"op":"call","name":function,"args":[envs,v("facts")]});known.extend(next);
+ }
+ let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":letv("query",json!({"op":"input","path":"/query"}),letv("facts",json!({"op":"input","path":"/facts"}),cmp("gt",json!({"op":"length","value":envs}),c(json!(0)))))});
+ super::super::engineering::validate_owned_execution(&program)?;Ok(program)
+}
+pub(in crate::cognition) fn original_input(facts:&[Atom],query:&Atom)->Result<Value,String>{query.validate(true)?;for fact in facts{fact.validate(true)?;}Ok(json!({"facts":facts,"query":query}))}

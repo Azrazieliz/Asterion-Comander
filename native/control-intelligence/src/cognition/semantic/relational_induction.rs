@@ -171,22 +171,43 @@ fn start_held(held:&[Case],q:&Value,frozen:&Value)->Result<HeldCursor,String>{
  let rows=b["candidateRules"].as_array().filter(|a|!a.is_empty()).ok_or("E_INTEGRITY: bounded frozen relational candidates")?;
  let mut ids=Vec::new();let mut candidates=Vec::new();for r in rows{let id=r["ruleDigest"].as_str().ok_or("E_INTEGRITY: frozen candidate pin")?.to_owned();let head=serde_json::from_value::<Atom>(r["head"].clone()).map_err(|_|"E_INTEGRITY: frozen head")?;let premises=serde_json::from_value::<Vec<Atom>>(r["premises"].clone()).map_err(|_|"E_INTEGRITY: frozen premises")?;let seed=r["originalSeedRoot"].as_str().filter(|x|fit_roots.contains(*x)).ok_or("E_INTEGRITY: original fit seed root")?.to_owned();if id!=pin(&json!({"head":head,"body":premises}))?||signature(&head)!=target||ids.contains(&id){return Err("E_INTEGRITY: frozen original candidate mechanism changed".into());}ids.push(id.clone());candidates.push((id,Candidate{head,body:premises,seed_root:seed}));}
  let manifest=pin(&json!(ids))?;if b["frozenCandidateSetSha256"]!=manifest{return Err("E_INTEGRITY: frozen candidate set changed".into());}
- Ok(HeldCursor{frozen:frozen.clone(),held:held.to_vec(),fit_pins,held_pins,fit_content,held_content,fit_inputs,fit_count,manifest,candidates,assessed:vec![],qualified:vec![],position:0,pending:None,outcomes:vec![],work_total:0})
+ Ok(HeldCursor{frozen:frozen.clone(),held:held.to_vec(),fit_pins,held_pins,fit_content,held_content,fit_inputs,fit_count,manifest,candidates,assessed:vec![],qualified:vec![],position:0,pending:None,outcomes:vec![],work_total:0,native_pending:None})
 }
-#[derive(Serialize,Deserialize)]struct HeldCursor{frozen:Value,held:Vec<Case>,fit_pins:BTreeSet<(String,String)>,held_pins:BTreeSet<(String,String)>,fit_content:BTreeSet<String>,held_content:BTreeSet<String>,fit_inputs:BTreeSet<String>,fit_count:u64,manifest:String,candidates:Vec<(String,Candidate)>,assessed:Vec<Value>,qualified:Vec<Rule>,position:usize,pending:Option<Eval>,outcomes:Vec<Value>,work_total:u64}
-fn resume_held(mut state:HeldCursor,search:&mut Search)->Result<Value,String>{
+#[derive(Serialize,Deserialize)]struct HeldCursor{frozen:Value,held:Vec<Case>,fit_pins:BTreeSet<(String,String)>,held_pins:BTreeSet<(String,String)>,fit_content:BTreeSet<String>,held_content:BTreeSet<String>,fit_inputs:BTreeSet<String>,fit_count:u64,manifest:String,candidates:Vec<(String,Candidate)>,assessed:Vec<Value>,qualified:Vec<Rule>,position:usize,pending:Option<Eval>,outcomes:Vec<Value>,work_total:u64,#[serde(default)]native_pending:Option<NativePending>}
+#[derive(Serialize,Deserialize)]struct NativePending{predicted:bool,checkpoint:Value}
+fn resume_held(mut state:HeldCursor,search:&mut Search,memory:u64)->Result<Value,String>{
  let dep=state.fit_pins.union(&state.held_pins).map(|(r,_)|r.clone()).collect::<BTreeSet<_>>();
  while state.position<state.candidates.len(){
   if !search.take(1)?{break;}
   let mut pending=state.pending.take().unwrap_or_else(||{let (id,candidate)=&state.candidates[state.position];Eval{candidate:candidate.clone(),id:id.clone(),case_index:0,stack:None}});
   let observed=state.held.get(pending.case_index).ok_or("E_INTEGRITY: held observation position")?;
-  let Some(predicted)=continue_fit_match(&mut pending,observed,search)?else{state.pending=Some(pending);break;};
-  state.outcomes.push(json!({"originalObservationId":observed.id,"sourceRoot":observed.root,"sourceSha256":observed.pin,"exactOriginalInputRelationDigest":pin(&json!(observed.facts))?,"actualObservedOutcomePolarity":observed.expected,"actualFrozenCandidatePrediction":predicted,"actualPredictionMatched":predicted==observed.expected}));
+  let rule=Rule{id:format!("source-induced:{}",pending.id),premises:pending.candidate.body.clone(),conclusion:pending.candidate.head.clone(),sources:dep.iter().cloned().collect(),epistemic:Epistemic::Hypothesis};
+  let program=super::rule_program::compile_rule(&rule).ok();
+  let resumed=state.native_pending.take();
+  let predicted=if let Some(ref prior)=resumed{prior.predicted}else{let Some(value)=continue_fit_match(&mut pending,observed,search)?else{state.pending=Some(pending);break;};value};
+  let mut execution=Value::Null;
+  if let Some(program)=program.as_ref(){
+   let input=super::rule_program::original_input(&observed.facts,&Atom{negative:false,..observed.outcome.clone()})?;
+   let checkpoint=if let Some(prior)=resumed{prior.checkpoint}else{super::super::continuation::start(program,&input)?};
+   let available=search.requested.saturating_sub(search.work);
+   if available==0{state.native_pending=Some(NativePending{predicted,checkpoint});state.pending=Some(pending);break;}
+   let native=super::super::continuation::resume(&checkpoint,&json!({"steps":available,"memoryBytes":memory}),search.cancel)?;
+   let used=native["receipt"]["stepsThisGrant"].as_u64().ok_or("E_EVIDENCE: owned relational proof execution work")?;
+   if !search.take(used)?{return Err("E_EVIDENCE: native relational program exceeded granted work".into());}
+   if native["state"]=="suspended"{let Some(next)=native.get("checkpoint")else{return Err("E_RESOURCE: native relational execution blocked without resumable state".into());};state.native_pending=Some(NativePending{predicted,checkpoint:next.clone()});state.pending=Some(pending);break;}
+   if native["state"]=="completed"{
+    let program_digest=asterion_store::operative::digest("control.continuation.program",program).map_err(|e|e.to_string())?;
+    let input_digest=asterion_store::operative::digest("control.continuation.input",&input).map_err(|e|e.to_string())?;
+    if native["receipt"]["sourceProgramDigest"]!=program_digest||native["receipt"]["inputDigest"]!=input_digest{return Err("E_INTEGRITY: native relational continuation changed exact program or source input".into());}
+   execution=json!({"actualOwnedProgramDigest":pin(program)?,"exactOriginalInputDigest":pin(&input)?,"actualNativeConditionalPrediction":native["result"],"actualNativeExecutionReceipt":native["receipt"],"actualNativeAgreesWithInterpreter":native["result"].as_bool()==Some(predicted),"actualNativeMatchesOriginalOutcome":native["result"].as_bool()==Some(observed.expected)});}else{execution=json!({"actualOwnedProgramDigest":pin(program)?,"actualNativeExecutionBlocked":true,"actualNativeExecutionBlocker":native["blocker"]});}
+  }
+  state.outcomes.push(json!({"originalObservationId":observed.id,"sourceRoot":observed.root,"sourceSha256":observed.pin,"exactOriginalInputRelationDigest":pin(&json!(observed.facts))?,"actualObservedOutcomePolarity":observed.expected,"actualFrozenCandidatePrediction":predicted,"actualPredictionMatched":predicted==observed.expected,"actualOwnedNativeExecution":execution}));
   pending.case_index+=1;pending.stack=None;
   if pending.case_index<state.held.len(){state.pending=Some(pending);continue;}
   let pass=state.outcomes.iter().all(|o|o["actualPredictionMatched"]==true);
   let rule=Rule{id:format!("source-induced:{}",pending.id),premises:pending.candidate.body,conclusion:pending.candidate.head,sources:dep.iter().cloned().collect(),epistemic:Epistemic::Hypothesis};super::reason::validate_rule(&rule)?;
-  state.assessed.push(json!({"ruleDigest":pending.id,"originalSeedRoot":pending.candidate.seed_root,"actualFrozenCandidateRule":rule,"allIndependentlyObservedHeldOutcomesMatched":pass,"actualIndependentOutcomeComparisons":std::mem::take(&mut state.outcomes)}));if pass{state.qualified.push(rule);}state.position+=1;
+  let executable=pass&&program.is_some()&&state.outcomes.iter().all(|o|o["actualOwnedNativeExecution"]["actualNativeAgreesWithInterpreter"]==true&&o["actualOwnedNativeExecution"]["actualNativeMatchesOriginalOutcome"]==true);
+  state.assessed.push(json!({"ruleDigest":pending.id,"originalSeedRoot":pending.candidate.seed_root,"actualFrozenCandidateRule":rule,"allIndependentlyObservedHeldOutcomesMatched":pass,"actualIndependentlyQualifiedOwnedProgram":if executable{program}else{None},"actualOwnedProgramIndependentlyQualified":executable,"actualIndependentOutcomeComparisons":std::mem::take(&mut state.outcomes)}));if pass{state.qualified.push(rule);}state.position+=1;
  }
  state.work_total=state.work_total.saturating_add(search.work);
  if state.position<state.candidates.len(){let body=serde_json::to_value(&state).map_err(|e|e.to_string())?;return Ok(json!({"state":"independent-source-assessment-resource-suspended","checkpoint":frozen_seal(body)?,"workUsed":search.work,"actualAssessmentWorkTotal":state.work_total,"frozenCandidateSetSha256":state.manifest,"generalizedRuleQualified":false,"heldEvaluationAccessed":true,"externalEffectsAuthorized":false}));}
@@ -194,7 +215,7 @@ fn resume_held(mut state:HeldCursor,search:&mut Search)->Result<Value,String>{
  let surviving=qualified.iter().filter_map(|r|r.id.strip_prefix("source-induced:")).collect::<BTreeSet<_>>();let unresolved=b["prospectiveDiscriminatingObservationRequirements"].as_array().into_iter().flatten().filter(|r|r["candidatePair"].as_array().is_some_and(|p|p.iter().all(|id|id.as_str().is_some_and(|x|surviving.contains(x))))).cloned().collect::<Vec<_>>();
  Ok(json!({"schema":"asterion.control.independently-qualified-relational-mechanism/1","state":if qualified.is_empty(){"candidate-rules-refuted"}else{"source-validated-conditional-mechanism-alternatives"},"frozenCandidateSetSha256":manifest,"fitOriginalRecordCount":fit_count,"heldOriginalRecordCount":held.len(),"candidateCount":b["candidateCount"],"workUsed":work_total,"searchBounded":b["searchBounded"],"candidateRules":qualified,"independentAssessment":assessed,"originalSourcePins":source_pins,"originalFitSourcePins":fit_pins,"originalIndependentHeldSourcePins":held_pins,"originalFitSourceGroups":fit_pins.len(),"originalIndependentHeldSourceGroups":held_pins.len(),"originalFitUpstreamContentPins":fit_content,"originalIndependentHeldUpstreamContentPins":held_content,"originalFitInputRelationPins":fit_inputs,"originalIndependentHeldInputRelationPins":held_inputs,"exactFitHeldSourceAndInputDisjoint":true,"actualSourceRoots":dep,"generalizedRuleQualified":!qualified.is_empty(),"actualRemainingConditionalExplanationAlternatives":unresolved,"heldOutcomesUsedToSelectOrFitMechanism":false,"causalDirectionEstablished":false,"semanticTruthEstablished":false,"worldStateModified":false,"activationAuthorized":false,"externalEffectsAuthorized":false}))
 }
-fn assess_cases(held:&[Case],q:&Value,frozen:&Value,search:&mut Search)->Result<Value,String>{resume_held(start_held(held,q,frozen)?,search)}
+fn assess_cases(held:&[Case],q:&Value,frozen:&Value,search:&mut Search,memory:u64)->Result<Value,String>{resume_held(start_held(held,q,frozen)?,search,memory)}
 
 fn budget(q:&Value)->Result<(u64,u64),String>{let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["work"].as_u64().unwrap_or(500000);if memory==0||work==0{return Err("E_RESOURCE: genuine relational acquisition grant required".into());}Ok((memory,work))}
 const FIT_CURSOR:&str="asterion.control.resumable-native-relational-fit/1";
@@ -251,12 +272,12 @@ pub(in crate::cognition) fn freeze_original(q:&Value,cancel:&AtomicBool)->Result
  let(memory,work)=budget(q)?;let s=if q.get("checkpoint").is_some(){open_fit(q)?}else{if q["relationalSources"].as_array().is_none_or(|a|a.iter().any(|r|r["partition"]!="fit")){return Err("E_SCOPE: held source must remain unopened during relational construction".into());}start_resumable_fit(q,memory)?};resume_fit(s,memory,work,cancel)
 }
 pub(in crate::cognition) fn assess_original(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
- let(memory,work)=budget(q)?;let mut search=Search{work:0,requested:work,cancel,exhausted:false};if q.get("checkpoint").is_some(){let v=&q["checkpoint"];if q.get("relationalSources").is_some()||v["digest"]!=pin(&v["body"])?{return Err("E_INTEGRITY: exact native held cursor and no additional original source".into());}let state:HeldCursor=serde_json::from_value(v["body"].clone()).map_err(|e|e.to_string())?;if state.position>=state.candidates.len()||state.pending.as_ref().is_some_and(|p|p.case_index>=state.held.len())||state.held.is_empty(){return Err("E_INTEGRITY: exact held cursor extent".into());}return resume_held(state,&mut search);}
- if q["relationalSources"].as_array().is_none_or(|a|a.iter().any(|r|r["partition"]!="held")){return Err("E_SCOPE: construction source may not reopen during frozen held assessment".into());}let(fit,held)=source_cases(q,memory)?;if !fit.is_empty(){return Err("E_SCOPE: construction source may not reopen during frozen held assessment".into());}assess_cases(&held,q,&q["frozen"],&mut search)
+ let(memory,work)=budget(q)?;let mut search=Search{work:0,requested:work,cancel,exhausted:false};if q.get("checkpoint").is_some(){let v=&q["checkpoint"];if q.get("relationalSources").is_some()||v["digest"]!=pin(&v["body"])?{return Err("E_INTEGRITY: exact native held cursor and no additional original source".into());}let state:HeldCursor=serde_json::from_value(v["body"].clone()).map_err(|e|e.to_string())?;if state.position>=state.candidates.len()||state.pending.as_ref().is_some_and(|p|p.case_index>=state.held.len())||state.held.is_empty(){return Err("E_INTEGRITY: exact held cursor extent".into());}return resume_held(state,&mut search,memory);}
+ if q["relationalSources"].as_array().is_none_or(|a|a.iter().any(|r|r["partition"]!="held")){return Err("E_SCOPE: construction source may not reopen during frozen held assessment".into());}let(fit,held)=source_cases(q,memory)?;if !fit.is_empty(){return Err("E_SCOPE: construction source may not reopen during frozen held assessment".into());}assess_cases(&held,q,&q["frozen"],&mut search,memory)
 }
 pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let(memory,work)=budget(q)?;let(fit,held)=source_cases(q,memory)?;let mut search=Search{work:0,requested:work,cancel,exhausted:false};let frozen=freeze_cases(&fit,q,&mut search)?;
- if frozen["state"]!="source-relational-hypotheses-frozen"{return Ok(frozen);}assess_cases(&held,q,&frozen["frozen"],&mut search)
+ if frozen["state"]!="source-relational-hypotheses-frozen"{return Ok(frozen);}assess_cases(&held,q,&frozen["frozen"],&mut search,memory)
 }
 pub(in crate::cognition) fn predict_conditional(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<Option<bool>,String>{Ok(predict_conditional_measured(rule,facts,query,work,cancel)?.0)}
 pub(in crate::cognition) fn predict_conditional_measured(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<(Option<bool>,u64),String>{
