@@ -9,7 +9,7 @@ use super::*;
 #[path="asynchronous_component_workflow.rs"] mod asynchronous_component_workflow;
 use super::requirement_contract_constructive_synthesis::{AcquiredOperation,acquire_operation};
 use super::requirement_graph_construction::{structural_adapter,latent_representation_search};
-use super::repository_system_invention::Example;
+use super::super::repository_system_invention::Example;
 #[derive(Clone)]struct Clause{span:(usize,usize),name:Option<String>,target:Option<String>}
 struct Component{clause:Clause,name:String,module:String,mechanism:AcquiredOperation}
 #[derive(Clone)]enum Binding{Public(String),Prior(usize,String),Adapted(structural_adapter::Plan),Invented{expression:Value,dependencies:BTreeSet<usize>,source:Value}}

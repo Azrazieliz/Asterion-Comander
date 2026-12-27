@@ -156,7 +156,7 @@ fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
@@ -350,7 +350,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
     let meaning_retained=meaning_context::surviving(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceNativeGoalStrategyOutcomeWitnesses","sourceVisualMechanismCompetence","sourceUnifiedContinualExperience"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);dialogue::clear_proof_discourse(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);autonomous_goal_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);dialogue::clear_proof_discourse(s);dialogue::clear_role_transfer_cursors(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);autonomous_goal_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     if source_purposes.as_array().is_some_and(|v|!v.is_empty()){s.discourse["sourceDialoguePurposes"]=source_purposes;}
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     if let Some(fields)=learned_reasoning.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
@@ -1016,6 +1016,7 @@ fn clarify_source_edit(s:&mut Interaction)->bool{
 
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
+        "source-composed-proof"=>dialogue::composed_scope_advance(s,grant,cancel)?,
         "source-structural-analogy"=>dialogue::structural_analogy_advance(s,grant,cancel)?,
         "source-structural-analogy-inference"=>dialogue::structural_transfer_advance(s,grant,cancel)?,
         "visual-page-translation"=>visual_page_translation::advance(s,grant,cancel)?,
@@ -1119,6 +1120,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&open_dialogue::choose_joint_reference(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::role_transfer_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::context_resume_choose(s,grant,cancel)?{return Ok(());}
@@ -1628,7 +1630,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             experience(s,"semantic.interpret",1,None,Value::Null);
             if s.meaning["act"]=="provide-goal-input"{goal_input::interpret_meaning(s,grant)?;return Ok(());}
             goal_input::clear(s);
-            let _=dialogue::role_equivalence_apply(s,grant,cancel)?;
+            if !dialogue::role_equivalence_apply(s,grant,cancel)?{return Ok(());}
             dialogue::annotate_history(s);
             let _=meaning_context::admit(s)?;
             let act=s.meaning["act"].as_str().unwrap_or("").to_owned();
@@ -1666,7 +1668,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
         },
         "reason"=>{
-            dialogue::synchronize_role_projections(s,grant,cancel)?;
+            if !dialogue::synchronize_role_projections(s,grant,cancel)?{return Ok(());}
             if s.meaning["act"]=="scoped-quantified-query"&&!dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if !s.meaning["purposeExplanation"].is_object()&&s.meaning["act"]!="scoped-quantified-query"{
             if !dialogue::taxonomy_prepare(s,grant,cancel)?{return Ok(());}

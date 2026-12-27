@@ -25,7 +25,7 @@ impl Interval{
     }
     pub fn contains(&self,time:Option<i64>)->bool{time.is_none_or(|t|self.from.is_none_or(|a|t>=a)&&self.until.is_none_or(|z|t<z))}
 }
-#[derive(Clone,Debug,Serialize,Deserialize)]
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Fact {
     pub id:String,pub atom:Atom,
@@ -33,7 +33,7 @@ pub struct Fact {
     pub sources:Vec<String>,
     #[serde(default)]pub valid:Interval,
 }
-#[derive(Clone,Debug,Serialize,Deserialize)]
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     pub id:String,

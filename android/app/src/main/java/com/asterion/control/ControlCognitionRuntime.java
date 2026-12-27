@@ -542,11 +542,19 @@ public final class ControlCognitionRuntime {
         // Revalidate exact original source/pointer identities; this only
         // reopens the existing receipt and never executes its old study.
         JSONObject current=ControlGoalWorkflowSynthesis.reviewedContinualExperienceAttachment(app,tasks,cognition,nativeCognition,original.lease(),this::cognitiveQuantum);
-        JSONObject principle=null;
+        JSONObject principle=null,documentResearch=null;
         for(int i=0;i<witnesses.length();i++){JSONObject w=witnesses.getJSONObject(i),e=w.getJSONObject("originalEvidenceReceipt");
             if("native-qualified-observed-principle".equals(w.opt("kind"))){
                 if(principle==null)principle=ControlGoalLearningCycleWork.reviewedPrincipleAttachment(app,tasks,cognition,nativeCognition,original.lease(),this::cognitiveQuantum);
                 if(principle==null||!principle.getString("originalStudyDigest").equals(e.opt("actualOriginalPrincipleStudyDigest")))throw new SecurityException("retained_observed_principle_original_study_changed");
+            }else if("native-qualified-document-explanation".equals(w.opt("kind"))){
+                if(documentResearch==null)documentResearch=ControlGoalWorkflowSynthesis.reviewedPublicResearchAttachment(tasks,original.lease());
+                JSONObject study=documentResearch==null?null:documentResearch.getJSONObject("actualOriginalResearchStudy").getJSONObject("researchResult").optJSONObject("actualGeneralizedDocumentExplanationStudy");
+                if(study==null&&current!=null){JSONArray local=current.optJSONArray("actualIndependentDocumentExplanationStudies");if(local!=null)for(int j=0;j<local.length();j++){JSONObject candidate=local.getJSONObject(j).optJSONObject("documentExplanationStudy");if(candidate!=null&&candidate.optString("digest").equals(e.opt("originalDocumentExplanationStudyDigest"))){study=candidate;break;}}}
+                if(study==null||!study.optString("digest").equals(e.opt("originalDocumentExplanationStudyDigest")))throw new SecurityException("retained_document_explanation_original_study_changed");
+                JSONArray assessments=study.getJSONObject("body").getJSONArray("actualIndependentConditionalAssessments");boolean exact=false;
+                for(int j=0;j<assessments.length();j++){JSONObject a=assessments.getJSONObject(j);if(w.optString("artifactIdentity").equals(a.optString("abstractExplanationGraphIdentity",a.optString("abstractExplanationGraphDigest")))&&a.optLong("actualSupportedConditionalConsequenceCount")==e.optLong("actualSupportingConditionalCount")&&a.optLong("actualExplicitCounterexampleCount")==e.optLong("actualContraryConditionalCount")&&ControlCognitiveTasks.requestSha256(a.getJSONObject("abstractExplanationGraph")).equals(ControlCognitiveTasks.requestSha256(e.getJSONObject("abstractExplanationGraph"))))exact=true;}
+                if(!exact)throw new SecurityException("retained_document_explanation_actual_comparison_changed");
             }else if(current==null)throw new SecurityException("retained_experience_original_qualification_revoked");
         }
         JSONObject row=new JSONObject(original.evidence().toString()),attachment=new JSONObject().put("schema","asterion.control.reviewed-work-continual-experience-attachment/1")

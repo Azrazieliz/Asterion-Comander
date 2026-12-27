@@ -410,7 +410,7 @@ impl MeaningGraph{
   out
  }
 }
-#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq,Serialize,Deserialize)]
 pub(crate) struct TruthSupport{pub yes:bool,pub no:bool}
 impl TruthSupport{
  pub fn status(self)->&'static str{match(self.yes,self.no){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"}}
@@ -426,6 +426,52 @@ pub(crate) enum ProofRequest{
  Quantified{operator:String,binder:String,restriction:Vec<Atom>,conclusion:Atom,outer_negative:bool},
  Hypothetical{assumptions:Vec<Atom>,conclusions:Vec<Atom>},
  ReportedScope{expression:String},Unresolved{expression:String},
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct GroundDagCursor{schema:String,source_graph:String,knowledge_revision:String,root:String,time:Option<i64>,pending:Vec<(bool,String)>,visiting:BTreeSet<String>,evaluated:BTreeMap<String,TruthSupport>,receipts:Vec<Value>,all_dependencies_closed:bool}
+impl MeaningGraph{
+ /// Evaluate the actually admitted ground Boolean DAG once per distinct
+ /// semantic expression, rather than recursively expanding shared
+ /// propositions into a potentially exponential proof tree.
+ pub fn evaluate_ground_dag(&self,root:&str,knowledge:&ReasonState,time:Option<i64>,checkpoint:Option<&Value>,work:&mut u64,c:&AtomicBool)->Result<Option<(TruthSupport,Value,Option<Value>)>,String>{
+  let graph_pin=key("control.meaning.ground-proof-graph",self)?;
+  let cursor_pin=|state:&Value|digest("control.meaning.ground-proof-cursor",state);
+  let state=if let Some(cp)=checkpoint{if cp["digest"]!=cursor_pin(&cp["state"])?{return Err("E_INTEGRITY: original ground proof cursor".into());}let state:GroundDagCursor=serde_json::from_value(cp["state"].clone()).map_err(|e|e.to_string())?;
+   if state.schema!="asterion.control.ground-proof-cursor/1"||state.source_graph!=graph_pin||state.knowledge_revision!=knowledge.revision||state.root!=root||state.time!=time||state.pending.iter().any(|(_,id)|!self.expressions.contains_key(id))||state.evaluated.keys().any(|id|!self.expressions.contains_key(id)){return Err("E_REVISION: original ground proof scope changed".into());}state
+  }else{GroundDagCursor{schema:"asterion.control.ground-proof-cursor/1".into(),source_graph:graph_pin.clone(),knowledge_revision:knowledge.revision.clone(),root:root.into(),time,pending:vec![(false,root.into())],visiting:BTreeSet::new(),evaluated:BTreeMap::new(),receipts:vec![],all_dependencies_closed:true}};
+  let(mut pending,mut visiting,mut evaluated,mut receipts,mut complete)=(state.pending,state.visiting,state.evaluated,state.receipts,state.all_dependencies_closed);
+  while !pending.is_empty()&&*work>0&&!c.load(Ordering::Acquire){
+   let(exit,id)=pending.pop().unwrap();*work-=1;if evaluated.contains_key(&id){continue;}
+   let n=self.expressions.get(&id).ok_or("E_INTEGRITY: original ground proof graph expression missing")?;
+   if n.scope.mode!=ScopeMode::NativeContext||matches!(n.qualification,Qualification::SourceAttributed|Qualification::Desired|Qualification::Unresolved|Qualification::Hypothetical){return Ok(None);}
+   if !exit{
+    if !visiting.insert(id.clone()){return Err("E_INTEGRITY: cyclic original ground proof graph".into());}
+    let children=match &n.expression{
+     Expression::Atom{atom,..}if !atom.predicate.starts_with("event_")&&atom.validate(true).is_ok()=>vec![],
+     Expression::All{children}|Expression::Any{children}=>children.iter().map(String::as_str).collect(),
+     Expression::Not{child}=>vec![child.as_str()],
+     Expression::Speech{force,content,..}if matches!(force,SpeechForce::Question|SpeechForce::Explain|SpeechForce::Count|SpeechForce::Alternative)=>vec![content.as_str()],
+     Expression::QueryScope{content,class_constraints,excluded_binding}if class_constraints.is_empty()&&excluded_binding.is_none()=>vec![content.as_str()],
+     _=>return Ok(None)
+    };
+    pending.push((true,id));for child in children.into_iter().rev(){if !evaluated.contains_key(child){pending.push((false,child.to_owned()));}}continue;
+   }
+   visiting.remove(&id);
+   let (support,proof)=match &n.expression{
+    Expression::Atom{atom,..}=>{let actual=knowledge.query(atom,time)?;let closed=knowledge.query_complete(std::slice::from_ref(atom))&&actual["closureComplete"]==true;let v=if closed{TruthSupport::from_status(&actual["status"])}else{complete=false;TruthSupport::default()};(v,json!({"kind":"ground","status":v.status(),"proofs":[{"atom":atom,"status":v.status(),"actualCurrentProof":actual,"actualHypotheticalDerivation":[]}],"actualExactDependencyClosureComplete":closed}))},
+    Expression::All{children}|Expression::Any{children}=>{let all=matches!(&n.expression,Expression::All{..});let values=children.iter().map(|id|evaluated.get(id).copied()).collect::<Option<Vec<_>>>().ok_or("E_INTEGRITY: ground proof child unavailable")?;let v=TruthSupport::combine(&values,all);(v,json!({"kind":if all{"all"}else{"any"},"status":v.status(),"childExpressionIds":children}))},
+    Expression::Not{child}=>{let v=evaluated.get(child).copied().ok_or("E_INTEGRITY: ground negation child unavailable")?.negate();(v,json!({"kind":"not","status":v.status(),"childExpressionId":child,"absenceNotFalse":true}))},
+    Expression::Speech{content,..}|Expression::QueryScope{content,..}=>{let v=evaluated.get(content).copied().ok_or("E_INTEGRITY: ground speech content unavailable")?;(v,json!({"kind":"scope-alias","status":v.status(),"childExpressionId":content}))},
+    _=>return Ok(None)
+   };
+   evaluated.insert(id.clone(),support);receipts.push(json!({"expressionId":id,"proof":proof}));
+  }
+  let support=evaluated.get(root).copied().unwrap_or_default();
+  let proof=json!({"kind":"canonical-proof-dag","status":support.status(),"actualCanonicalMeaningProof":true,"rootExpressionId":root,"actualProofNodes":receipts,"evaluatedDistinctExpressionCount":evaluated.len(),"boundedIncomplete":!pending.is_empty()||!complete||!evaluated.contains_key(root),"worldTruthNotInferredFromSourceAttribution":true});
+  let resumed=if pending.is_empty(){None}else{let state=body(&GroundDagCursor{schema:"asterion.control.ground-proof-cursor/1".into(),source_graph:graph_pin,knowledge_revision:knowledge.revision.clone(),root:root.into(),time,pending,visiting,evaluated,receipts,all_dependencies_closed:complete})?;Some(json!({"digest":cursor_pin(&state)?,"state":state}))};
+  Ok(Some((support,proof,resumed)))
+ }
 }
 impl MeaningGraph{
  pub fn proof_request(&self,root:&str,depth:usize)->Option<ProofRequest>{

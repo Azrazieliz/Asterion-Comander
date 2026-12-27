@@ -10,6 +10,7 @@ type R<T>=Result<T,String>;
 #[path="goal_graph_operator.rs"] mod graph_operator;
 #[path="goal_prior_repair.rs"] mod prior_repair;
 #[path="goal_program_abstraction.rs"] mod program_abstraction;
+pub(in crate::cognition) fn augment_shared_program_abstraction(grammar:&Value,corpus:&Value,c:&AtomicBool)->Result<(Value,Value),String>{program_abstraction::augment(grammar,corpus,c)}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}

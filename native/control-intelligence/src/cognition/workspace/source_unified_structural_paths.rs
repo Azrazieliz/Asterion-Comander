@@ -3,7 +3,7 @@
 //! direction, and table/chart membership are deliberately distinct algebras.
 //! A path is source structure, not physical containment, causality or flow.
 use super::*;
-use crate::cognition::semantic::terms::{Atom,variable};
+use crate::cognition::semantic::{Atom,variable};
 const KEY:&str="nativeUnifiedStructuralPathCursor";
 const VERSION:&str="asterion.control.source-unified-structural-path-cursor/1";
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,Eq,PartialEq,Ord,PartialOrd)]#[serde(rename_all="kebab-case")]
@@ -53,7 +53,7 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,attention:&Value,objective:&st
  if adj.is_empty(){return Ok(Value::Null);}for edges in adj.values_mut(){edges.sort_by(|x,y|x.conditional.cmp(&y.conditional).then(x.direction_unknown.cmp(&y.direction_unknown)).then(x.relation.cmp(&y.relation)));}
  let graph_pin=fingerprint(&adj.values().flatten().collect::<Vec<_>>());let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut remaining=work/7;let mut resident=0u64;let mut cursors=serde_json::Map::new();let mut result=Vec::new();let mut pending=Vec::new();
  for row in attention["actualSourceGoalObligations"].as_array().into_iter().flatten(){stop(c)?;let Ok(a)=serde_json::from_value::<Atom>(row["actualNativeGoalObligation"].clone())else{continue;};if a.arguments.len()!=2{continue;}let fs=query_families(&a);if fs.is_empty(){continue;}let left=role_ids(scene,&a.arguments[0]);let right=role_ids(scene,&a.arguments[1]);
-  for(f,reverse)in fs{let (starts,targets)=if reverse{(&right,&left)}else{(&left,&right)};let starts_variable=variable(&a.arguments[reverse as usize]).is_some();let targets_variable=variable(&a.arguments[(!reverse) as usize]).is_some();let seed=if starts_variable{adj.keys().filter(|(k,_)|*k==f).map(|(_,x)|x.clone()).collect()}else{starts.clone()};
+  for(f,reverse)in fs{let (starts,targets)=if reverse{(&right,&left)}else{(&left,&right)};let starts_variable=variable(&a.arguments[reverse as usize]).is_some();let targets_variable=variable(&a.arguments[(!reverse) as usize]).is_some();let seed:BTreeSet<String>=if starts_variable{adj.keys().filter(|(k,_)|*k==f).map(|(_,x)|x.clone()).collect()}else{starts.clone()};
    for root in seed{stop(c)?;let key=fingerprint(&(graph_pin.as_str(),&a,f,reverse,&root,targets));if remaining==0{pending.push(key);continue;}let mut st=restore(s,&key,&root,f,&adj).unwrap_or_else(||Search::new(&root));let start=remaining;while remaining>0&&!st.done{stop(c)?;if !search_step(&mut st,&adj,f,&root){break;}remaining-=1;}
     let mut paths=Vec::new();for (target,path)in &st.paths{if !targets_variable&&!targets.contains(target){continue;}let mut v=render_path(scene,&root,target,f,path,&adj);if let Some(other)=st.rivals.get(target){v["actualCompetingStructuralPath"]=render_path(scene,&root,target,f,other,&adj);}paths.push(v);}
     let state=serde_json::to_value(&st).map_err(|e|e.to_string())?;let cost=crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2);if resident.saturating_add(cost)<=memory/10{resident=resident.saturating_add(cost);cursors.insert(key.clone(),json!({"digest":fingerprint(&state),"state":state}));}else if !st.done{pending.push(key.clone());}

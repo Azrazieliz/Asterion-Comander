@@ -47,13 +47,13 @@ final class ControlSourceSynthesisWork {
         JSONObject stable=new JSONObject(req.toString());for(String k:new String[]{"requestId","grant","memoryBytes","checkpoint"})stable.remove(k);
         requireAdmitted(stable);
         JSONObject scope=req.getJSONObject("reviewedSourceSynthesis");
-        JSONObject result=ControlGoalWorkflowSynthesis.sourceSynthesis(app,tasks,store,cognition,scope,call);
+        JSONObject result=ControlGoalWorkflowSynthesis.sourceSynthesis(app,tasks,store,cognition,scope,req.optJSONObject("checkpoint"),req.optJSONObject("grant"),call);
         if(!scope.getString("sourceBasisDigest").equals(result.optString("sourceBasisDigest"))||
             !result.getJSONArray("sourceDependencies").toString().equals(scope.getJSONArray("sourceDependencies").toString())||
             !result.getJSONArray("hostEvidenceTaskDependencies").toString().equals(scope.getJSONArray("hostEvidenceTaskDependencies").toString())||
             !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
             throw new SecurityException("Original source synthesis scope changed during computation.");
-        return result.put("hostSelectedOriginalSourcesRevalidated",true).put("reviewedSourceSynthesisScopeDigest",scope.getString("reviewDigest"))
-            .put("complete",true).put("objectiveComplete",false);
+        boolean pending="suspended".equals(result.optString("state"));if(pending&&result.optJSONObject("checkpoint")==null)throw new SecurityException("Original source concept continuation missing.");return result.put("hostSelectedOriginalSourcesRevalidated",true).put("reviewedSourceSynthesisScopeDigest",scope.getString("reviewDigest"))
+            .put("complete",!pending).put("objectiveComplete",false);
     }
 }

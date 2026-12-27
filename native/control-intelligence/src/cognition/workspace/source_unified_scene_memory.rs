@@ -12,15 +12,15 @@ pub(super) struct WorkingRevision{
  prior_pairs:BTreeMap<(String,String),Vec<Value>>,
  pub(super) reused_pairs:usize,
  pub(super) computed_pairs:usize,
- pub(super) fresh_pairs:Vec<Value>
+ pub(super) fresh_pairs:Vec<Value>,cache_bytes:u64,cache_limit:u64
 }
 fn set(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn pair_key(a:&str,b:&str)->(String,String){if a<=b{(a.into(),b.into())}else{(b.into(),a.into())}}
 impl WorkingRevision{
- pub(super) fn from_interaction(s:&Interaction)->Self{
-  let prior=&s.discourse[KEY];if prior["schema"]!=VERSION{return Self::default();}
-  let mut out=Self{prior_occurrences:set(&prior["occurrenceReferences"]),..Self::default()};
-  for p in prior["measuredPairReferences"].as_array().into_iter().flatten().take(360){let(Some(a),Some(b),Some(rows))=(p["firstOccurrence"].as_str(),p["secondOccurrence"].as_str(),p["relationReferences"].as_array())else{continue;};if a==b||rows.len()>5||!out.prior_occurrences.contains(a)||!out.prior_occurrences.contains(b){continue;}out.prior_pairs.insert(pair_key(a,b),rows.clone());}
+ pub(super) fn from_interaction(s:&Interaction,grant:&Value)->Self{
+  let cache_limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;let prior=&s.discourse[KEY];if prior["schema"]!=VERSION{return Self{cache_limit,..Self::default()};}
+  let mut out=Self{prior_occurrences:set(&prior["occurrenceReferences"]),cache_limit,..Self::default()};
+  let mut prior_bytes=0u64;for p in prior["measuredPairReferences"].as_array().into_iter().flatten(){let bytes=crate::cognition::engineering::resident_bytes(p).unwrap_or(u64::MAX).saturating_mul(2);if prior_bytes.saturating_add(bytes)>cache_limit{break;}prior_bytes=prior_bytes.saturating_add(bytes);let(Some(a),Some(b),Some(rows))=(p["firstOccurrence"].as_str(),p["secondOccurrence"].as_str(),p["relationReferences"].as_array())else{continue;};if a==b||rows.len()>5||!out.prior_occurrences.contains(a)||!out.prior_occurrences.contains(b){continue;}out.prior_pairs.insert(pair_key(a,b),rows.clone());}
   out
  }
  fn admissible_kind(v:&str)->Option<RelationKind>{match v{"leftOf"=>Some(RelationKind::LeftOf),"above"=>Some(RelationKind::Above),"contains"=>Some(RelationKind::Contains),"overlaps"=>Some(RelationKind::Overlaps),"disjoint"=>Some(RelationKind::Disjoint),"earlierThan"=>Some(RelationKind::EarlierThan),_=>None}}
@@ -42,10 +42,10 @@ impl WorkingRevision{
   // intervals. Spatial boxes always have a disjoint/overlap result.
   if rows.is_empty()&&(x.normalized_bounds.is_some()||y.normalized_bounds.is_some()){return false;}
   let mut receipt=Vec::new();for(u,v,k,name,_)in candidates{if let Some(id)=scene.relation(&u,&v,k,&name,Status::Measured,refs.clone(),vec![]){receipt.push(reference(&scene.relations[&id]));}}
-  self.reused_pairs+=1;self.retain_pair(a,b,receipt);true
+  self.reused_pairs+=1;if receipt.len()==rows.len(){self.retain_pair(a,b,receipt);}true
  }
  pub(super) fn retain_pair(&mut self,a:&str,b:&str,rows:Vec<Value>){
-  if self.fresh_pairs.len()<360{self.fresh_pairs.push(json!({"firstOccurrence":a,"secondOccurrence":b,"relationReferences":rows}));}
+  let row=json!({"firstOccurrence":a,"secondOccurrence":b,"relationReferences":rows});let bytes=crate::cognition::engineering::resident_bytes(&row).unwrap_or(u64::MAX).saturating_mul(2);if self.cache_bytes.saturating_add(bytes)<=self.cache_limit{self.cache_bytes=self.cache_bytes.saturating_add(bytes);self.fresh_pairs.push(row);}
  }
  pub(super) fn receipt(&self,scene:&Scene)->Value{
   let current=scene.occurrences.keys().cloned().collect::<BTreeSet<_>>();

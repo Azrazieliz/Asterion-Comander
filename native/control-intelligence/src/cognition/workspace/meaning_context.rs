@@ -577,12 +577,12 @@ fn composed_proof_surface(v:&Value)->Value{
 /// The composed ordinary clause engine uses this shared canonical proof
 /// carrier for all admitted ground Boolean scopes; its existing richer
 /// hypothetical/quantifier/event mechanisms remain the scoped fallback.
-pub(super) fn composed_ground_proof(s:&Interaction,original:&Value,work:&mut u64,c:&AtomicBool)->Result<Option<(TruthSupport,Value)>,String>{
+pub(super) fn composed_ground_proof(s:&Interaction,original:&Value,checkpoint:Option<&Value>,work:&mut u64,c:&AtomicBool)->Result<Option<(TruthSupport,Value,Option<Value>)>,String>{
  if *work==0{return Ok(None);}let mut g=graph_for(s)?;let pin=g.add_source(owner_pin(s,original_span(s)))?;
  let sc=scope(s,ScopeMode::NativeContext,&s.source,&digest("control.meaning.composed-current-binding",original)?,&s.language,s.time)?;
  let Some(root)=composed(&mut g,&sc,original,&pin,Qualification::NativeAdmittedMeaning,0)?else{return Ok(None);};
- let Some(request)=g.proof_request(&root,0)else{return Ok(None);};if !purely_ground(&request){return Ok(None);}
- let (status,proof)=g.evaluate_ground(&request,&s.knowledge,s.time,work,c)?;Ok(Some((status,composed_proof_surface(&proof))))
+ if let Some(result)=g.evaluate_ground_dag(&root,&s.knowledge,s.time,checkpoint,work,c)?{return Ok(Some(result));}
+ Ok(None)
 }
 
 pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,String>{
@@ -655,17 +655,29 @@ pub(super) fn canonical_document_scope_rows(s:&Interaction,composition:&Value)->
 /// reviewed-source, modal or conditional purposes deliberately retain the
 /// full incumbent closure until all their dependencies are represented.
 pub(super) fn demand_atoms(s:&mut Interaction)->Result<Option<Vec<Atom>>,String>{
- if s.meaning["act"]!="query"||s.meaning["explain"]==true||!s.evidence.is_empty()||s.meaning["sourcePragmaticRoleReferences"].is_array()||s.meaning["roleEquivalenceTransfer"].is_array(){return Ok(None);}
+ if s.meaning["act"]!="query"||s.meaning["explain"]==true||!s.evidence.is_empty()||s.meaning["sourcePragmaticRoleReferences"].is_array(){return Ok(None);}
  let Some(original)=s.meaning.as_object()else{return Ok(None);};
  // The native admitted simple relational speech-act contract. Do not
  // infer completeness merely from the presence of an atoms field.
- if original.keys().any(|k|!matches!(k.as_str(),"act"|"atoms"|"composition"|"sourceRoleParticipants"|"sourcePragmaticRoleReferences"|"sourceOwnerLexicalEvidence"|"coordination"|"originalUtteranceSource"|"utteranceSource"|"openSourceAdmission"|"roleEquivalenceTransfer"|"sourceCanonicalRoleAlternation"|"sourceMultiwordPredicateWitness")){return Ok(None);}
+ if original.keys().any(|k|!matches!(k.as_str(),"act"|"atoms"|"composition"|"sourceRoleParticipants"|"sourcePragmaticRoleReferences"|"sourceOwnerLexicalEvidence"|"coordination"|"originalUtteranceSource"|"utteranceSource"|"openSourceAdmission"|"roleEquivalenceTransfer"|"sourceCanonicalRoleAlternation"|"sourceMultiwordPredicateWitness"|"actualOriginalRoleQueryMeaning"|"actualOriginalSourceRoleParticipantWitnesses"|"actualAllRoleFactorsResolvedWithoutAnswerSelection")){return Ok(None);}
  if s.meaning["composition"].as_str().is_some_and(|v|!matches!(v,"relational-discourse/1"|"asterion.control.open-dialogue-frame/1")){return Ok(None);}
  if !s.meaning["coordination"].is_null()&&s.meaning["coordination"]!="conjunction"{return Ok(None);}
  let Some((graph,roots))=ensure_current(s)?else{return Ok(None);};let [root]=roots.as_slice()else{return Ok(None);};let Some((force,atoms))=graph.exact_native_query(root)else{return Ok(None);};
  if force!=SpeechForce::Question||atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")||a.arguments.iter().any(|v|v.get("proposition").is_some())){return Ok(None);}
  let exact=actual_atoms(&s.meaning["atoms"]);if exact.as_ref()!=Some(&atoms){return Err("E_INTEGRITY: native demand graph differs from admitted factual query".into());}
- Ok(Some(atoms))
+ let mut demand=atoms;
+ if let Some(transfers)=s.meaning["roleEquivalenceTransfer"].as_array(){
+  if s.meaning["actualAllRoleFactorsResolvedWithoutAnswerSelection"]!=true{return Ok(None);}
+  let original=&s.meaning["actualOriginalRoleQueryMeaning"];if original["act"]!="query"||original["explain"]==true||original["purposeExplanation"].is_object()||original["excludedBinding"].is_object()||original["sourceTypedAnswerConstraint"].is_object()||original["sourceTypedAnswerConstraints"].is_array(){return Ok(None);}
+  let Some(old)=actual_atoms(&original["atoms"])else{return Ok(None);};if old.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")||a.arguments.iter().any(|v|v.get("proposition").is_some())){return Ok(None);}
+  for row in transfers{let(Ok(from),Ok(to))=(decode::<Atom>(&row["originalAtom"],"original demand source role"),decode::<Atom>(&row["transformedAtom"],"qualified demand target role"))else{return Ok(None);};if row["sourceDisjointValidated"]!=true||row["worldFactsAsserted"]!=false||!old.contains(&from)||!demand.contains(&to){return Ok(None);}
+   let covered=graph.context_links.iter().filter(|l|l.from==*root&&l.kind==ContextLinkKind::SourceDependency).any(|l|graph.expressions.get(&l.to).is_some_and(|node|matches!(&node.expression,Expression::RoleEquivalence{original,projected,source_disjoint_qualified:true,..}if graph.exact_atoms(original).is_some_and(|a|a==vec![from.clone()])&&graph.exact_atoms(projected).is_some_and(|a|a==vec![to.clone()]))));
+   if !covered{return Ok(None);}
+  }
+  for atom in old{if !demand.contains(&atom){demand.push(atom);}}
+ }
+ // This is a closure demand set, NOT a new conjunction or assertion.
+ Ok(Some(demand))
 }
 
 /// Response construction works on the exact accepted graph extended by

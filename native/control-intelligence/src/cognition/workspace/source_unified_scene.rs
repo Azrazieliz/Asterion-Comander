@@ -12,6 +12,10 @@ mod source_unified_multimodal;
 mod source_unified_auditory;
 #[path="source_unified_scene_inference.rs"]
 mod source_unified_scene_inference;
+#[path="source_symbol_reference.rs"]
+mod source_symbol_reference;
+#[path="source_scene_admission.rs"]
+mod source_scene_admission;
 #[path="source_unified_structural_paths.rs"]
 mod source_unified_structural_paths;
 #[path="source_crossmodal_relation_memory.rs"]
@@ -26,7 +30,7 @@ mod source_scene_goal_attention;
 mod source_voice_semantic_revision;
 #[path="source_unified_scene_reasoning.rs"]
 mod source_unified_scene_reasoning;
-pub(super) fn remember(s:&mut Interaction,state:&Value){source_unified_scene_memory::remember(s,state);source_unified_scene_reasoning::remember(s,state);source_scene_goal_attention::remember(s,state);source_unified_sequence_context::remember(s,state);source_crossmodal_relation_memory::remember(s,state);source_unified_structural_paths::remember(s,state)}
+pub(super) fn remember(s:&mut Interaction,state:&Value){source_unified_scene_memory::remember(s,state);source_unified_scene_reasoning::remember(s,state);source_scene_goal_attention::remember(s,state);source_unified_sequence_context::remember(s,state);source_crossmodal_relation_memory::remember(s,state);source_unified_structural_paths::remember(s,state);source_unified_scene_inference::remember(s,state)}
 
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
 #[serde(tag="kind",rename_all="camelCase",rename_all_fields="camelCase")]
@@ -62,7 +66,7 @@ struct ConceptCandidate{id:String,occurrence:String,phrase:String,authority:Stri
 #[derive(Clone,Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 struct SemanticHypothesis{id:String,subjects:Vec<String>,predicate:String,negative:bool,status:Status,source_facts:Vec<SourceRef>,support_relations:Vec<String>,counter_relations:Vec<String>,alternative_group:String,prior_transfer_id:Option<String>}
-struct Scene{occurrences:BTreeMap<String,Occurrence>,by_node:BTreeMap<String,Vec<String>>,relations:BTreeMap<String,Relation>,concepts:Vec<ConceptCandidate>,hypotheses:Vec<SemanticHypothesis>}
+struct Scene{occurrences:BTreeMap<String,Occurrence>,by_node:BTreeMap<String,Vec<String>>,relations:BTreeMap<String,Relation>,concepts:Vec<ConceptCandidate>,hypotheses:Vec<SemanticHypothesis>,relation_limit:usize,concept_limit:usize,admission:Value,deferred_relation_count:usize,deferred_concept_count:usize}
 struct Facts<'a>{by_id:BTreeMap<String,Vec<(String,&'a Fact)>>,digests:std::cell::RefCell<BTreeMap<(String,String),String>>}
 fn fingerprint(v:&impl Serialize)->String{asterion_store::persistence::hash(&serde_json::to_vec(v).unwrap_or_default())}
 fn valid_pin(v:&str)->bool{v.len()==64&&v.bytes().all(|v|v.is_ascii_hexdigit())}
@@ -79,17 +83,17 @@ fn scope_of(n:&Node,m:&Value)->Option<(Scope,Option<[f64;4]>,Option<Interval>)>{
  if k=="source-supported-temporal-interval"{let a=m["firstOrdinal"].as_i64()?;let b=m["lastOrdinal"].as_i64()?;if a>=b{return None;}let co=m["sourceTemporalCoordinateSpace"].as_str()?;return Some((Scope::Clock{clock:format!("{}:{co}",n.source),units:"ordinal".into()},None,Some(Interval{start:a,end:b,guard:0})));}None
 }
 impl Scene{
- fn new()->Self{Self{occurrences:BTreeMap::new(),by_node:BTreeMap::new(),relations:BTreeMap::new(),concepts:vec![],hypotheses:vec![]}}
+ fn new(grant:&Value)->Self{let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);Self{occurrences:BTreeMap::new(),by_node:BTreeMap::new(),relations:BTreeMap::new(),concepts:vec![],hypotheses:vec![],relation_limit:usize::try_from((work/3).min(memory/3072)).unwrap_or(usize::MAX),concept_limit:usize::try_from((work/24).min(memory/2048)).unwrap_or(usize::MAX),admission:Value::Null,deferred_relation_count:0,deferred_concept_count:0}}
  fn observe(&mut self,mut o:Occurrence){if o.source_facts.is_empty(){return;}o.id=fingerprint(&(&o.source_root,&o.source_node,&o.scope,&o.source_facts,o.normalized_bounds,&o.source_interval.as_ref().map(|i|(i.start,i.end,i.guard))));
   if self.occurrences.contains_key(&o.id){return;}self.by_node.entry(o.source_node.clone()).or_default().push(o.id.clone());self.occurrences.insert(o.id.clone(),o);
  }
  fn relation(&mut self,from:&str,to:&str,kind:RelationKind,name:&str,status:Status,mut refs:Vec<SourceRef>,mut proof:Vec<String>)->Option<String>{
   if from==to||!self.occurrences.contains_key(from)||!self.occurrences.contains_key(to)||refs.is_empty(){return None;}
-  refs.sort();refs.dedup();proof.sort();proof.dedup();let id=fingerprint(&(from,to,kind,name,status,&refs,&proof));if self.relations.len()>=1600&&!self.relations.contains_key(&id){return None;}
+  refs.sort();refs.dedup();proof.sort();proof.dedup();let id=fingerprint(&(from,to,kind,name,status,&refs,&proof));if self.relations.len()>=self.relation_limit&&!self.relations.contains_key(&id){self.deferred_relation_count=self.deferred_relation_count.saturating_add(1);return None;}
   self.relations.entry(id.clone()).or_insert_with(||Relation{id:id.clone(),from:from.into(),to:to.into(),relation:kind,source_relation:name.into(),status,source_facts:refs,derivation:proof,source_attributes:vec![]});Some(id)
  }
  fn concept(&mut self,id:&str,phrase:&str,authority:&str,refs:Vec<SourceRef>,prior:Option<String>){
-  if refs.is_empty()||phrase.trim().is_empty()||!self.occurrences.contains_key(id)||self.concepts.len()>=256{return;}
+  if refs.is_empty()||phrase.trim().is_empty()||!self.occurrences.contains_key(id){return;}if self.concepts.len()>=self.concept_limit{self.deferred_concept_count=self.deferred_concept_count.saturating_add(1);return;}
   let group=fingerprint(&(id,"source-semantic-role-alternatives"));let key=fingerprint(&(id,phrase,authority,&refs,&prior));if self.concepts.iter().any(|c|c.id==key){return;}
   self.concepts.push(ConceptCandidate{id:key,occurrence:id.into(),phrase:phrase.into(),authority:authority.into(),source_facts:refs,qualified_prior_reference:prior,alternative_group:group});
  }
@@ -105,13 +109,9 @@ fn geometry(a:[f64;4],b:[f64;4])->Vec<(RelationKind,bool)>{
 fn named(k:RelationKind)->&'static str{match k{RelationKind::LeftOf=>"projected left of",RelationKind::Above=>"projected above",RelationKind::Contains=>"projected containment",RelationKind::Overlaps=>"projected overlap",RelationKind::Disjoint=>"projected disjoint",RelationKind::EarlierThan=>"strictly earlier in source clock",RelationKind::SourcePart=>"source part",RelationKind::SourceConnection=>"source connection",RelationKind::RoleRecurrence=>"conditional role recurrence",RelationKind::EventParticipation=>"conditional event role",RelationKind::SemanticProposition=>"source semantic proposition",RelationKind::Other=>"other source relation"}}
 fn link_kind(v:&str)->RelationKind{if v.contains("part")||v.contains("subregion")||v.contains("contain"){RelationKind::SourcePart}else if v.contains("recurr")||v.contains("continuity")||v.contains("correspond"){RelationKind::RoleRecurrence}else if v.contains("event_role")||v.contains("participant"){RelationKind::EventParticipation}else if v.contains("connect"){RelationKind::SourceConnection}else{RelationKind::Other}}
 fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Scene,source_unified_scene_memory::WorkingRevision,Value,Value),String>{
- let mut scene=Scene::new();let mut revision=source_unified_scene_memory::WorkingRevision::from_interaction(s);let facts=Facts::new(s);let q=terms0(objective);
- let mut nodes=g.nodes.values().filter(|n|!n.measurements.is_empty()).collect::<Vec<_>>();
- // Retain original source scopes broadly, then prioritize measured regions
- // and actual source-language relevance; source scope is not a class prior.
- nodes.sort_by_key(|n|std::cmp::Reverse((n.labels.iter().flat_map(|l|terms0(&l.value)).filter(|w|q.contains(w)).count(),n.measurements.iter().filter(|m|scope_of(n,m).is_some()).count())));
- let bound=(grant["work"].as_u64().unwrap_or(10000)/30).clamp(64,360)as usize;
- for n in nodes.into_iter().take(bound){stop(c)?;let roots=BTreeSet::from([n.source.clone()]);let mut cues=Vec::new();
+ let mut scene=Scene::new(grant);let mut revision=source_unified_scene_memory::WorkingRevision::from_interaction(s,grant);let facts=Facts::new(s);
+ let(nodes,node_admission)=source_scene_admission::nodes(g,s,objective,grant,c)?;scene.admission=node_admission;
+ for n in nodes.into_iter(){stop(c)?;let roots=BTreeSet::from([n.source.clone()]);let mut cues=Vec::new();
   for l in n.labels.iter().filter(|l|!l.kind.contains("objective")&&!l.kind.contains("user")&&!l.kind.contains("prior-memory")).take(6){let refs=facts.refs([l.witness.clone()],&roots);if !refs.is_empty(){cues.push(Cue{text:l.value.clone(),authority:l.kind.clone(),source_facts:refs});}}
   for m in &n.measurements{let Some((scope,b,interval))=scope_of(n,m)else{continue;};let Some(f)=m["sourceWitnessFactId"].as_str()else{continue;};let refs=facts.refs([f.into()],&roots);if refs.is_empty(){continue;}
    let attrs=n.measurements.iter().filter(|x|x["sourceWitnessFactId"]==f&&x["kind"]!="source-relative-image-region-box"&&x["kind"]!="source-supported-temporal-interval"&&x["kind"]!="source-presentation-time-interval-us").filter(|x|x["actualSourceRasterSha256"].is_null()||matches!(&scope,Scope::Raster{pin,..} if x["actualSourceRasterSha256"]==pin.as_str())).take(3).map(|x|json!({"actualSourceMeasurementKind":x["kind"],"actualSourceFactId":f})).collect();
@@ -120,15 +120,6 @@ fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Valu
  }
  if g.source_roots.is_empty()||g.source_roots.iter().any(|r|!r.starts_with("reviewed-preview:"))||s.evidence.selected_only_vector_documents(){let adapter=super::source_unified_artifact_scene::observe(s,c)?;admit_artifacts(&mut scene,s,&facts,&adapter,c)?;}
  let multimodal=source_unified_multimodal::admit(&mut scene,s,goal,c)?;let auditory=source_unified_auditory::admit(&mut scene,s,c)?;
- // Direct scope-local measurement relations. Comparisons consume exact
- // source-specific extents and actual clock guard; no cross-clock ordering.
- let mut scoped=BTreeMap::<Scope,Vec<String>>::new();for o in scene.occurrences.values(){scoped.entry(o.scope.clone()).or_default().push(o.id.clone());}
- for(_,ids)in scoped{for (i,a)in ids.iter().take(36).enumerate(){for b in ids.iter().take(36).skip(i+1){stop(c)?;let x=&scene.occurrences[a];let y=&scene.occurrences[b];if x.source_node==y.source_node{continue;}
-  let conditional=x.observation_kind.starts_with("conditional-")||y.observation_kind.starts_with("conditional-");if !conditional&&revision.reuse_pair(&mut scene,a,b){continue;}if !conditional{revision.computed_pairs+=1;}let x=&scene.occurrences[a];let y=&scene.occurrences[b];let mut rels=Vec::new();if let(Some(a),Some(b))=(x.normalized_bounds,y.normalized_bounds){rels=geometry(a,b);}else if let(Some(a),Some(b))=(&x.source_interval,&y.source_interval){
-    let ga=i64::try_from(a.guard).unwrap_or(i64::MAX);let gb=i64::try_from(b.guard).unwrap_or(i64::MAX);
-    if a.end.saturating_add(ga)<b.start.saturating_sub(gb){rels.push((RelationKind::EarlierThan,false));}else if b.end.saturating_add(gb)<a.start.saturating_sub(ga){rels.push((RelationKind::EarlierThan,true));}}
-  let mut refs=x.source_facts.clone();refs.extend(y.source_facts.clone());let mut current_refs=Vec::new();let expected=rels.len();for(k,reverse)in rels{let (u,v)=if reverse{(b,a)}else{(a,b)};let label=if matches!(&scene.occurrences[u].scope,Scope::Artifact{..}){format!("serialized-source {}",named(k))}else{named(k).to_string()};if let Some(id)=scene.relation(u,v,k,&label,if conditional{Status::Conditional}else{Status::Measured},refs.clone(),vec![]){current_refs.push(source_unified_scene_memory::reference(&scene.relations[&id]));}}if !conditional&&current_refs.len()==expected{revision.retain_pair(a,b,current_refs);}
- }}}
  // Native observer hierarchy and event links remain conditional unless a
  // separate exact-scope geometric proof establishes a measured relation.
  for l in &g.links{stop(c)?;let(Some(as_),Some(bs))=(scene.by_node.get(&l.from).cloned(),scene.by_node.get(&l.to).cloned())else{continue;};let kind=link_kind(&l.relation);
@@ -136,6 +127,7 @@ fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Valu
    let roots=BTreeSet::from([x.source_root.clone(),y.source_root.clone()]);let refs=facts.refs(l.witnesses.clone(),&roots);if refs.is_empty(){continue;}scene.relation(a,b,kind,&l.relation,Status::Conditional,refs,vec![]);
  }}
  }
+ let pair_admission=source_scene_admission::pairs(&mut scene,&mut revision,objective,grant,c)?;scene.admission["actualScopeLocalPairAdmission"]=pair_admission;
  let occurrences=scene.occurrences.values().cloned().collect::<Vec<_>>();for o in &occurrences{for cue in o.source_cues.iter().filter(|v|v.authority.contains("class-hypothesis")||v.authority.contains("crop-conditional-phrase")||v.authority.contains("original-document-text-geometry")||v.authority.contains("ocr-hypothesis")||v.authority=="exact-selected-serialized-source-text"||v.authority=="attributed-original-document-text").take(4){scene.concept(&o.id,&cue.text,&cue.authority,cue.source_facts.clone(),None);}}
  // Revalidated source-disjoint transfer is kept as a hypothesis with exact
  // source occurrence references, never as an observed semantic name.
@@ -171,18 +163,19 @@ fn semantic_constraints(scene:&mut Scene,s:&Interaction,goal:&Value,c:&AtomicBoo
  }
  Ok(())
 }
-fn closure(scene:&mut Scene,c:&AtomicBool)->Result<(),String>{
- // Closure on strict source-coordinate relations only. The proof DAG uses
- // measured parent arcs and exact premises; no transitivity of overlap,
- // inferred identity or semantic labels. Bounded by actual scene extent.
+fn closure(scene:&mut Scene,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ // Source-coordinate two-edge projection with exact original witnesses.
+ // General longer closure remains in shared native ReasonState. Use indexed
+ // relation presence and an adaptive resource slice instead of fixed edges.
  let direct=scene.relations.values().filter(|r|r.status==Status::Measured&&matches!(r.relation,RelationKind::LeftOf|RelationKind::Above|RelationKind::Contains|RelationKind::EarlierThan)).cloned().collect::<Vec<_>>();
  let mut outgoing=BTreeMap::<(String,RelationKind),Vec<&Relation>>::new();for r in &direct{outgoing.entry((r.from.clone(),r.relation)).or_default().push(r);}
- for a in direct.iter().take(360){stop(c)?;for b in outgoing.get(&(a.to.clone(),a.relation)).into_iter().flatten().take(12){if a.from==b.to||scene.occurrences[&a.from].scope!=scene.occurrences[&b.to].scope{continue;}
-  if scene.relations.values().any(|r|r.from==a.from&&r.to==b.to&&r.relation==a.relation){continue;}
-  let mut refs=a.source_facts.clone();refs.extend(b.source_facts.clone());scene.relation(&a.from,&b.to,a.relation,named(a.relation),Status::Derived,refs,vec![a.id.clone(),b.id.clone()]);
+ let mut present=scene.relations.values().map(|r|(r.from.clone(),r.to.clone(),r.relation)).collect::<BTreeSet<_>>();let mut remaining=grant["work"].as_u64().unwrap_or(10000)/9;let mut pending=0usize;
+ for a in &direct{stop(c)?;let Some(edges)=outgoing.get(&(a.to.clone(),a.relation))else{continue;};if remaining==0||scene.relations.len()>=scene.relation_limit{pending=pending.saturating_add(edges.len());continue;}
+  for b in edges{if remaining==0||scene.relations.len()>=scene.relation_limit{pending=pending.saturating_add(1);continue;}remaining-=1;if a.from==b.to||scene.occurrences[&a.from].scope!=scene.occurrences[&b.to].scope{continue;}let k=(a.from.clone(),b.to.clone(),a.relation);if present.contains(&k){continue;}let mut refs=a.source_facts.clone();refs.extend(b.source_facts.clone());if scene.relation(&a.from,&b.to,a.relation,named(a.relation),Status::Derived,refs,vec![a.id.clone(),b.id.clone()]).is_some(){present.insert(k);}
  }}
- Ok(())
+ scene.admission["actualResourceDeferredTwoEdgeSourceClosureComparisons"]=json!(pending);Ok(())
 }
+
 fn descriptions(scene:&Scene,objective:&str)->Value{
  let q=terms0(objective);
  let mut candidates=scene.concepts.iter().map(|x|{let matched=terms0(&x.phrase).intersection(&q).count();(matched,x)}).collect::<Vec<_>>();
@@ -201,7 +194,7 @@ fn descriptions(scene:&Scene,objective:&str)->Value{
 }
 pub(super) fn analyze(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let(mut scene,revision,multimodal,auditory)=admitted_scene(s,g,goal,objective,grant,c)?;if scene.occurrences.is_empty(){return Ok(Value::Null);}
- let timeline=source_unified_scene_memory::preview_revision(&mut scene,s,c)?;semantic_constraints(&mut scene,s,goal,c)?;let structural_roles=source_unified_structural_roles::analyze(&mut scene,objective,grant,c)?;let relation_memory=source_crossmodal_relation_memory::analyze(&mut scene,s,objective,grant,c)?;let voice_revision=source_voice_semantic_revision::analyze(&mut scene,s,grant,c)?;closure(&mut scene,c)?;let mut response=descriptions(&scene,objective);let joint=source_unified_scene_inference::analyze(&scene,goal,&response,objective,grant,c)?;
+ let timeline=source_unified_scene_memory::preview_revision(&mut scene,s,c)?;semantic_constraints(&mut scene,s,goal,c)?;let structural_roles=source_unified_structural_roles::analyze(&mut scene,objective,grant,c)?;let relation_memory=source_crossmodal_relation_memory::analyze(&mut scene,s,objective,grant,c)?;let symbol_references=source_symbol_reference::analyze(&mut scene,s,objective,grant,c)?;let voice_revision=source_voice_semantic_revision::analyze(&mut scene,s,grant,c)?;closure(&mut scene,grant,c)?;let mut response=descriptions(&scene,objective);let joint=source_unified_scene_inference::analyze(&scene,s,goal,&response,objective,grant,c)?;
  response["actualConditionalJointInterpretationId"]=joint["actualCompetingWholeSceneInterpretations"][0]["conditionalSceneInterpretationId"].clone();
  response["actualJointInterpretationEvidenceNeeds"]=joint["actualCompetingInterpretationEvidenceNeeds"].clone();
  let higher_order=source_unified_scene_reasoning::analyze(&scene,s,&joint,objective,grant,c)?;
@@ -210,13 +203,13 @@ pub(super) fn analyze(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&
  let goal_attention=source_scene_goal_attention::analyze(&scene,s,objective,&higher_order,grant,c)?;let structural_paths=source_unified_structural_paths::analyze(&scene,s,&goal_attention,objective,grant,c)?;let sequence_context=source_unified_sequence_context::analyze(&scene,s,&goal_attention,&higher_order,objective,grant,c)?;let mut attention=source_unified_scene_memory::attention(&scene,&response,&timeline,objective);if let Some(rows)=goal_attention["actualPrioritizedSourceEvidenceNeeds"].as_array(){if let Some(existing)=attention["actualPrioritizedSourceEvidenceNeeds"].as_array_mut(){let mut combined=rows.clone();combined.append(existing);combined.sort_by_key(|r|std::cmp::Reverse(r["priorityIsHeuristicNotConfidence"].as_u64().unwrap_or(0)));*existing=combined;}}
  let mut roots=scene.occurrences.values().map(|o|o.source_root.clone()).collect::<BTreeSet<_>>();for f in scene.hypotheses.iter().flat_map(|h|h.source_facts.iter()).chain(scene.concepts.iter().flat_map(|h|h.source_facts.iter())).chain(scene.relations.values().flat_map(|h|h.source_facts.iter())){match f{SourceRef::OriginalFact{source_root,..}|SourceRef::SelectedArtifactSpan{source_root,..}=>{roots.insert(source_root.clone());}}}
  for w in higher_order["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten(){for r in w["actualConditionalHigherOrderConclusions"].as_array().into_iter().flatten(){roots.extend(r["actualOriginalProofSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}
- let working_revision=revision.receipt(&scene);let mut state=json!({"actualJointSceneInference":joint,"actualUnifiedSourceStructuralPaths":structural_paths,"actualCrossModalRelationConceptContinuity":relation_memory,"actualUnifiedStructuralRoleAssociations":structural_roles,"actualUnifiedSourceSequenceContext":sequence_context,"actualSourceConditionedGoalAttention":goal_attention,"actualSourceScopedVoiceSemanticRevision":voice_revision,"actualSourceConditionedHigherOrderReasoning":higher_order,"actualUnifiedAuditorySourceContext":auditory,"actualMultimodalSourceUpdate":multimodal,"actualPerceptualWorkingMemoryRevision":working_revision,"actualSourceScopedTemporalRevision":timeline,"actualAttentionAgenda":attention,"schema":"asterion.control.native-unified-perceptual-scene/1","actualSourceRoots":roots,"occurrences":scene.occurrences,"relations":scene.relations,"conceptCandidates":scene.concepts,"semanticHypotheses":scene.hypotheses,"objectiveInterpretation":response,"sourceScopePreserved":true,"physicalIdentityOrCauseNotEstablished":true,"newCaptureOrExecutionAuthorized":false});
+ let working_revision=revision.receipt(&scene);let mut state=json!({"actualJointSceneInference":joint,"actualUnifiedSymbolReferenceInterpretation":symbol_references,"actualUnifiedSourceStructuralPaths":structural_paths,"actualCrossModalRelationConceptContinuity":relation_memory,"actualUnifiedStructuralRoleAssociations":structural_roles,"actualUnifiedSourceSequenceContext":sequence_context,"actualSourceConditionedGoalAttention":goal_attention,"actualSourceScopedVoiceSemanticRevision":voice_revision,"actualSourceConditionedHigherOrderReasoning":higher_order,"actualUnifiedAuditorySourceContext":auditory,"actualMultimodalSourceUpdate":multimodal,"actualPerceptualWorkingMemoryRevision":working_revision,"actualAdaptiveOriginalSourceAdmission":scene.admission,"actualDeferredSourceRelationCount":scene.deferred_relation_count,"actualDeferredSourceRoleConceptCount":scene.deferred_concept_count,"actualSourceScopedTemporalRevision":timeline,"actualAttentionAgenda":attention,"schema":"asterion.control.native-unified-perceptual-scene/1","actualSourceRoots":roots,"occurrences":scene.occurrences,"relations":scene.relations,"conceptCandidates":scene.concepts,"semanticHypotheses":scene.hypotheses,"objectiveInterpretation":response,"sourceScopePreserved":true,"physicalIdentityOrCauseNotEstablished":true,"newCaptureOrExecutionAuthorized":false});
  if crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/3{return Ok(Value::Null);}
  state["actualCanonicalMeaningGraphProof"]=super::super::meaning_context::canonical_scene_proof(s,&state).unwrap_or_else(|_|json!({"status":"source-graph-proof-unresolved","physicalWorldTruthEstablished":false}));Ok(state)
 }
 pub(super) fn auditory_statements(v:&Value)->Vec<String>{source_unified_auditory::statements(v)}
 pub(super) fn statements(v:&Value)->Vec<String>{
- let mut text=source_unified_auditory::statements(v);text.extend(source_unified_scene_inference::statements(&v["actualJointSceneInference"]));text.extend(source_unified_scene_reasoning::statements(v));text.extend(source_unified_sequence_context::statements(v));text.extend(source_unified_structural_paths::statements(v));let response=&v["objectiveInterpretation"];let mut role_groups=BTreeMap::<String,Vec<String>>::new();
+ let mut text=source_unified_auditory::statements(v);text.extend(source_unified_scene_inference::statements(&v["actualJointSceneInference"]));text.extend(source_unified_scene_reasoning::statements(v));text.extend(source_unified_sequence_context::statements(v));text.extend(source_unified_structural_paths::statements(v));text.extend(source_symbol_reference::statements(v));let admission=&v["actualAdaptiveOriginalSourceAdmission"];if admission["actualResourceDeferredOriginalGraphNodes"].as_array().is_some_and(|x|!x.is_empty())||admission["actualScopeLocalPairAdmission"]["actualResourceDeferredScopeComparisons"].as_array().is_some_and(|x|!x.is_empty()){text.push("Some original source regions or their relationships remain resource-deferred; the current interpretation does not establish that they are absent or irrelevant.".into());}let response=&v["objectiveInterpretation"];let mut role_groups=BTreeMap::<String,Vec<String>>::new();
  let selected=response["selectedOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  for c in v["conceptCandidates"].as_array().into_iter().flatten(){let(Some(id),Some(label))=(c["occurrence"].as_str(),c["phrase"].as_str())else{continue;};if selected.contains(id){let row=role_groups.entry(id.into()).or_default();if !row.contains(&label.to_owned()){row.push(label.into());}}}
  let mut joint_roles=BTreeMap::<String,BTreeSet<String>>::new();for row in v["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten().take(4){for r in row["actualRoleAssignments"].as_array().into_iter().flatten(){let Some(id)=r["actualSourceOccurrenceId"].as_str()else{continue;};joint_roles.entry(id.into()).or_default().insert(r["conditionalRolePhrase"].as_str().unwrap_or("unresolved").into());}}

@@ -3,6 +3,7 @@
 //! distinct observations about the same typed relation/mechanism space.
 //! This is an index over real stores, never a second fact or authority store.
 use super::*;
+#[path="document_concept_proof_reuse.rs"]mod document_concept_proof_reuse;
 type R<T>=Result<T,String>;
 const KEY:&str="sourceUnifiedContinualExperience";
 const SCHEMA:&str="asterion.control.source-unified-continual-experience/1";
@@ -93,8 +94,25 @@ fn relational_assessment(out:&mut BTreeMap<String,Value>,study:&Value,lease:&str
  }
  Ok(())
 }
+fn document_explanation_witnesses(out:&mut BTreeMap<String,Value>,study:&Value,lease:&str)->R<()>{let roots=BTreeSet::from([lease.to_owned()]);let b=&study["body"];
+ for a in b["actualIndependentConditionalAssessments"].as_array().into_iter().flatten(){let yes=a["actualSupportedConditionalConsequenceCount"].as_u64().unwrap_or(0);let no=a["actualExplicitCounterexampleCount"].as_u64().unwrap_or(0);if yes+no==0{continue;}let Some(id)=a["abstractExplanationGraphIdentity"].as_str().or_else(||a["abstractExplanationGraphDigest"].as_str()).filter(|x|hex(x))else{continue;};let mut content=BTreeSet::new();let mut original=BTreeSet::new();for row in a["actualIndependentFitRuleWitnesses"].as_array().into_iter().flatten().chain(std::iter::once(&a["actualOriginalDestinationRoleDefinitionWitness"])).chain(a["actualIndependentHeldConditionalComparisons"].as_array().into_iter().flatten().map(|r|&r["actualOriginalOutcomeWitness"])){if let Some(pin)=row["sourceSha256"].as_str(){content.insert(pin.to_owned());}if let Some(pin)=row["receiptSha256"].as_str(){content.insert(pin.to_owned());}if let Some(root)=row["sourceRoot"].as_str(){original.insert(root.to_owned());}}
+ if original.len()<4{continue;}for source in b["actualIndependentOriginalSourceScopePins"].as_array().into_iter().flatten(){if source["sourceRoot"].as_str().is_some_and(|r|original.contains(r)){content.extend(pins(&source["originalIndependentWitnessSha256s"]));}}let family=json!({"kind":"conditional-document-explanation-structure","abstractGraphDigest":a["abstractExplanationGraphDigest"],"exactAbstractGraphIdentity":id});let e=json!({"actualComparisonDigest":hash(a),"originalDocumentExplanationStudyDigest":study["digest"],"abstractExplanationGraph":a["abstractExplanationGraph"],"actualIndependentFitWitnesses":a["actualIndependentFitRuleWitnesses"],"actualDestinationRoleWitness":a["actualOriginalDestinationRoleDefinitionWitness"],"actualHeldOutcomeWitnessDigests":a["actualIndependentHeldConditionalComparisons"].as_array().into_iter().flatten().map(hash).collect::<Vec<_>>(),"actualSupportingConditionalCount":yes,"actualContraryConditionalCount":no,"originalSourceDependencies":original,"conditionalExplanationNotWorldTruth":true});
+ insert(out,witness(&family,id,&family,&roots,&content,&e,if yes>0&&no==0{"independently-supported-document-explanation-structure"}else{"source-conditional-explanation-counterexample"},true,"native-qualified-document-explanation"));
+ }
+ Ok(())
+}
+fn reuse_exact_document_study_witnesses(s:&Interaction,out:&mut BTreeMap<String,Value>,study:&Value,lease:&str)->bool{
+ if !valid_memory(&s.discourse[KEY])||s.discourse[KEY]["body"]["boundedExtentIncomplete"]==true||study["digest"].is_null(){return false;}let mut found=false;for row in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if row["kind"]=="native-qualified-document-explanation"&&row["originalEvidenceReceipt"]["originalDocumentExplanationStudyDigest"]==study["digest"]&&strings(&row["sourceDependencies"])==BTreeSet::from([lease.to_owned()])&&durable_witness(row){insert(out,Some(row.clone()));found=true;}}found
+}
+fn selected_document_explanations(s:&Interaction,out:&mut BTreeMap<String,Value>)->R<()>{
+ for selected in s.evidence.reviewed_work_research_studies()?{let result=&selected["researchResult"];let study=&result["actualGeneralizedDocumentExplanationStudy"];if study.is_null(){continue;}let lease=selected["currentReviewedWorkSourceRoot"].as_str().ok_or("E_SCOPE: original document concept Work lease")?;if reuse_exact_document_study_witnesses(s,out,study,lease){continue;}let receipts=selected["originalObservations"].as_array().ok_or("E_EVIDENCE: original document research receipts")?;crate::cognition::hybrid_workflow::hybrid_research::validate_result(result,receipts)?;document_explanation_witnesses(out,study,lease)?;}
+ Ok(())
+}
 fn selected_work(s:&Interaction,out:&mut BTreeMap<String,Value>)->R<()>{
+ selected_document_explanations(s,out)?;
  for attachment in s.evidence.reviewed_work_continual_attachments()?{let lease=attachment["sourceRoot"].as_str().ok_or("E_EVIDENCE: selected Work lease")?;for a in attachment["actualNativeIndependentOutcomes"].as_array().into_iter().flatten(){acquisition_outcome(out,a,"host-current-reviewed-original-work-assessment",Some(lease));}for study in attachment["actualIndependentRelationalMechanismStudies"].as_array().into_iter().flatten(){relational_assessment(out,study,lease)?;}
+ for a in attachment["actualIndependentDocumentExplanationStudies"].as_array().into_iter().flatten(){if a["hostSelectedOriginalSourcesRevalidated"]!=true||a["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact selected original document explanation Work required".into());}let study=&a["documentExplanationStudy"];if reuse_exact_document_study_witnesses(s,out,study,lease){continue;}crate::cognition::hybrid_workflow::hybrid_research::validate_selected_document_concept(a,study,&AtomicBool::new(false))?;document_explanation_witnesses(out,study,lease)?;}
+
  for row in attachment["actualRetainedQualifiedExperienceWitnesses"].as_array().into_iter().flatten(){if !durable_witness(row)||strings(&row["sourceDependencies"])!=BTreeSet::from([lease.to_owned()]){return Err("E_INTEGRITY: durable qualified experience witness changed".into());}insert(out,Some(row.clone()));}}
  Ok(())
 }
@@ -112,10 +130,10 @@ pub(super) fn retain_selected_work(s:&mut Interaction,c:&AtomicBool)->R<()>{
  let incomplete=s.discourse[KEY]["body"]["boundedExtentIncomplete"]==true;let value=bounded_build(rows.into_values().collect(),&live_set(s),incomplete);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;Ok(())
 }
 fn valid_memory(v:&Value)->bool{sealed(v)&&v["body"]["schema"]==SCHEMA&&v["body"]["historicalValuesRetained"]==false&&v["body"]["externalEffectsAuthorized"]==false}
-fn durable_witness(r:&Value)->bool{let mut body=r.clone();let Some(seal)=body.as_object_mut().and_then(|o|o.remove("witnessDigest"))else{return false;};seal==hash(&body)&&admissible_row(r)&&r["independentQualificationEstablished"]==true&&matches!(r["kind"].as_str(),Some("native-executable-outcome"|"native-inductive-rule-outcome"|"native-qualified-observed-principle"))}
+fn durable_witness(r:&Value)->bool{let mut body=r.clone();let Some(seal)=body.as_object_mut().and_then(|o|o.remove("witnessDigest"))else{return false;};seal==hash(&body)&&admissible_row(r)&&r["independentQualificationEstablished"]==true&&matches!(r["kind"].as_str(),Some("native-executable-outcome"|"native-inductive-rule-outcome"|"native-qualified-observed-principle"|"native-qualified-document-explanation"))}
 fn migrated_row(r:&Value)->Value{let mut v=r.clone();if v["witnessDigest"].is_null(){let d=hash(&v);v["witnessDigest"]=json!(d);}v}
 fn admissible_row(r:&Value)->bool{r["historicalValuesRetained"]==false&&r["externalEffectsAuthorized"]==false&&r["experienceId"].as_str().is_some_and(hex)&&r["familyDigest"].as_str()==Some(hash(&r["typedFamily"]).as_str())&&!strings(&r["sourceDependencies"]).is_empty()}
-fn historical_row(r:&Value)->bool{matches!(r["kind"].as_str(),Some("native-executable-outcome"|"native-concept-observation"|"native-perception-comparison"|"native-inductive-rule-outcome"|"native-qualified-observed-principle"))&&r["originalEvidenceReceipt"]["originalAdmission"]!="host-current-reviewed-project-competence"}
+fn historical_row(r:&Value)->bool{matches!(r["kind"].as_str(),Some("native-executable-outcome"|"native-concept-observation"|"native-perception-comparison"|"native-inductive-rule-outcome"|"native-qualified-observed-principle"|"native-qualified-document-explanation"))&&r["originalEvidenceReceipt"]["originalAdmission"]!="host-current-reviewed-project-competence"}
 fn live_set(s:&Interaction)->BTreeSet<String>{s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().filter_map(|a|a["artifactDigest"].as_str()).chain(s.discourse["nativeComputationSkillCatalog"].as_object().into_iter().flatten().filter_map(|(_,a)|a["digest"].as_str())).map(str::to_owned).collect()}
 fn build(rows:Vec<Value>,live:&BTreeSet<String>,truncated:bool)->Value{
  let mut families=BTreeMap::<String,Vec<&Value>>::new();for row in &rows{if let Some(id)=row["familyDigest"].as_str(){families.entry(id.into()).or_default().push(row);}}
@@ -138,6 +156,12 @@ fn build(rows:Vec<Value>,live:&BTreeSet<String>,truncated:bool)->Value{
  let roots=rows.iter().flat_map(|r|strings(&r["sourceDependencies"])).collect::<BTreeSet<_>>();let competition=crate::cognition::experience_kernel::selective_competence::build(&rows);
  seal(json!({"schema":SCHEMA,"actualSelectiveMechanismCompetition":competition,"witnesses":rows,"families":profiles,"sourceDependencies":roots,"boundedExtentIncomplete":truncated,"historicalValuesRetained":false,"actualCurrentWorldTruthEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false}))
 }
+fn remember_document_proof_obligations(s:&Interaction,rows:&mut BTreeMap<String,Value>){
+ let receipt=&s.answers["actualDocumentConceptProofPlanReuse"];if !sealed(receipt)||receipt["body"]["actualCurrentConclusionTruthEstablished"]!=false{return;}
+ for p in receipt["body"]["actualSourceConditionalProofPlanAlternatives"].as_array().into_iter().flatten(){let mut roots=strings(&p["actualRetainedSourceDependencies"]);roots.extend(strings(&p["actualCurrentNativeRuleSources"]));roots.insert(s.source.clone());let Some(id)=p["actualRetainedExplanationArtifactDigest"].as_str()else{continue;};
+ for raw in p["actualUnestablishedCurrentGroundPremises"].as_array().into_iter().flatten().chain(p["actualUnboundPrerequisiteRoles"].as_array().into_iter().flatten()){let Ok(a)=serde_json::from_value::<Atom>(raw.clone())else{continue;};let typed=atom(&a,&mut BTreeMap::new());let family=json!({"kind":"semantic-role-requirement","logicalRole":a.predicate,"typedArguments":typed["argumentRoles"],"requiredOutcomeShape":{"kind":"source-qualified-conditional-premise"}});let e=json!({"actualCurrentConceptProofPlanDigest":receipt["digest"],"originalObjectiveDigest":asterion_store::persistence::hash(s.text.as_bytes()),"actualCurrentNativeRuleId":p["actualCurrentNativeRuleId"],"actualRetainedExplanationArtifactDigest":id,"actualTypedMissingRole":typed,"actualCurrentSourceProofNotEstablished":true,"historicalValuesRetained":false});insert(rows,witness(&family,id,&family,&roots,&BTreeSet::new(),&e,"conditional-proof-prerequisite-unestablished",false,"native-causal-obligation"));}
+ }
+}
 /// Consolidate only on a terminal native observation, reusing actual
 /// retained evidence. Knowledge and rule references are rebuilt from the
 /// live canonical ReasonState so a source revision cannot retain stale
@@ -146,7 +170,7 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,c:&AtomicBool){
  if budget<128||c.load(Ordering::Acquire){return;}let extent=(budget as usize/4).clamp(32,384);
  let mut rows=BTreeMap::new();if valid_memory(&s.discourse[KEY]){for r in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if admissible_row(r)&&historical_row(r){rows.insert(r["experienceId"].as_str().unwrap_or("").into(),migrated_row(r));}}}
  semantic_objects(s,&mut rows,extent);if c.load(Ordering::Acquire){return;}existing_experience(s,&mut rows);if selected_work(s,&mut rows).is_err(){return;}
- let too_many=rows.len()>768||s.knowledge.bases.len()>extent||s.knowledge.rules.len()>extent/2;let value=bounded_build(rows.into_values().collect(),&live_set(s),too_many);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;
+ let provisional=seal(json!({"witnesses":rows.values().collect::<Vec<_>>()}));if let Err(detail)=document_concept_proof_reuse::observe(s,&provisional,budget/4,c){if s.answers.is_object(){s.answers["documentConceptProofReuseUnresolved"]=json!(detail);}}remember_document_proof_obligations(s,&mut rows);let too_many=rows.len()>768||s.knowledge.bases.len()>extent||s.knowledge.rules.len()>extent/2;let value=bounded_build(rows.into_values().collect(),&live_set(s),too_many);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;
 }
 fn bounded_build(mut values:Vec<Value>,live:&BTreeSet<String>,mut too_many:bool)->Value{
  // Preserve qualified outcomes and still-open competence gaps before a

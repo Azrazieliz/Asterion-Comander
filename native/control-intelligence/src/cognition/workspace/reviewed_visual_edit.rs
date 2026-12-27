@@ -2,6 +2,7 @@
 //! The document still requires the owner-selected original raster and checks
 //! its source pin before using any reviewed bounds or semantic candidates.
 use super::*;
+#[path="source_mask_scene_projection.rs"]mod source_mask_scene_projection;
 use std::collections::BTreeMap;
 fn rect(v:&Value)->Option<[f64;4]>{let a=v.as_array()?;if a.len()!=4{return None;}let b=[a[0].as_f64()?,a[1].as_f64()?,a[2].as_f64()?,a[3].as_f64()?];(b.iter().all(|n|n.is_finite()&&*n>=0.)&&b[0]<b[2]&&b[1]<b[3]).then_some(b)}
 fn norm(b:[f64;4],w:f64,h:f64)->Option<[f64;4]>{if w<=0.||h<=0.||b[2]>w||b[3]>h{return None;}Some([b[0]/w,b[1]/h,b[2]/w,b[3]/h])}
@@ -58,6 +59,6 @@ pub(super) fn project(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<
   }
  }
  if pin.is_null(){return Err("E_EVIDENCE: the selected original visual source is not an editable raster with a verifiable source pin".into());}
- if regions.len()>192{return Err("E_RESOURCE: choose a narrower original visual target source".into());}
- Ok(Some(json!({"schema":"asterion.control.reviewed-image-edit-source/1","sourceRoot":root,"sourceType":source_type,"originalDimensions":dimensions,"rasterPin":pin,"candidateRegions":regions,"sourceScanWork":scan,"newImageRead":false,"originalSourceModified":false,"externalEffectsAuthorized":false,"targetIdentityEstablished":false})))
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let candidate_budget=memory/2048;if regions.len()as u64>candidate_budget{return Ok(Some(json!({"schema":"asterion.control.reviewed-image-edit-source/1","sourceRoot":root,"sourceType":source_type,"originalDimensions":dimensions,"rasterPin":pin,"candidateRegions":[],"actualPendingOriginalRegionCandidateCount":regions.len(),"actualCurrentSourceRegionCapacity":candidate_budget,"actualSourceRegionGraphResourceContinuationRequired":true,"sourceScanWork":scan,"newImageRead":false,"originalSourceModified":false,"externalEffectsAuthorized":false,"targetIdentityEstablished":false})));}let source_scene=source_mask_scene_projection::project(s,root,&pin,&regions,&facts,grant,c)?;let scene_work=(source_scene["actualAdmittedSourceOccurrences"].as_array().map_or(0,Vec::len)+source_scene["actualAdmittedSourceRelations"].as_array().map_or(0,Vec::len))as u64*8;
+ Ok(Some(json!({"schema":"asterion.control.reviewed-image-edit-source/1","sourceRoot":root,"sourceType":source_type,"originalDimensions":dimensions,"rasterPin":pin,"candidateRegions":regions,"actualNativeEditableSourceRasterScene":source_scene,"actualCurrentSourceRegionCapacity":candidate_budget,"sourceScanWork":scan.saturating_add(scene_work),"newImageRead":false,"originalSourceModified":false,"externalEffectsAuthorized":false,"targetIdentityEstablished":false})))
 }

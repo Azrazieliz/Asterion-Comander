@@ -2,7 +2,7 @@
 //! observed clock extents, conditional role recurrences and attributed event
 //! dependencies stay separate; a document's reading order is not event time.
 use super::*;
-use crate::cognition::semantic::terms::{Atom,variable};
+use crate::cognition::semantic::{Atom,variable};
 const KEY:&str="nativeUnifiedSourceSequenceCursor";
 const SCHEMA:&str="asterion.control.source-unified-sequence-cursor/1";
 #[derive(Clone,Serialize,Deserialize)]struct TimeRow{id:String,lo:i64,hi:i64,possible_lo:i64,possible_hi:i64,conditional:bool}

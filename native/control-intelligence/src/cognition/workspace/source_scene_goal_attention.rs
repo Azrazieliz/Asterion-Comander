@@ -2,7 +2,7 @@
 //! determine which source roles, relations and unresolved alternatives matter.
 //! A graph path witnesses source relevance, not arbitrary relation truth.
 use super::*;
-use crate::cognition::semantic::terms::{Atom,variable};
+use crate::cognition::semantic::{Atom,variable};
 const KEY:&str="nativeSceneGoalAttentionCursor";
 const SCHEMA:&str="asterion.control.source-scene-goal-attention-cursor/1";
 fn atoms(v:&Value,out:&mut BTreeMap<String,Atom>){if let Ok(a)=serde_json::from_value::<Atom>(v.clone()){if a.validate(false).is_ok(){out.insert(a.key(),a);return;}}match v{Value::Array(a)=>for x in a{atoms(x,out)},Value::Object(o)=>for x in o.values(){atoms(x,out)},_=>{}}}

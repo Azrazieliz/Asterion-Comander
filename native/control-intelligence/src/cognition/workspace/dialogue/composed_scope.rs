@@ -4,7 +4,7 @@
 //! Four-valued support/refutation is computed independently for every reading.
 use super::*;
 
-const LIMIT:usize=16;
+
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="kebab-case")]
 enum Expr{
@@ -60,18 +60,36 @@ struct Composer<'a>{
  s:&'a Interaction,model:&'a control_language_structure::StructureModel,
  pack:Option<&'a control_language_structure::multilingual_pack::Pack>,
  graph:&'a Value,scope:&'a Value,memory:u64,rank:usize,cancel:&'a AtomicBool,
- used:BTreeSet<u64>,active:BTreeSet<u64>,work:usize,
+ used:BTreeSet<u64>,active:BTreeSet<u64>,work:usize,max_work:usize,
 }
 impl Composer<'_>{
+ fn charge(&mut self,units:usize)->Result<(),String>{if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: composed original scope".into());}let next=self.work.saturating_add(units.max(1));if next>self.max_work{return Err("E_SCOPE_COMPOSITION_BOUND".into());}self.work=next;Ok(())}
+ fn add_candidate(&mut self,rows:&mut BTreeMap<String,Expr>,candidate:Expr,resident:&mut u64)->Result<(),String>{
+  self.charge(1)?;let key=candidate.semantic_key().to_string();if rows.contains_key(&key){return Ok(());}
+  let extra=crate::cognition::workspace::serialized_extent(&candidate)?.saturating_add(key.len()as u64).saturating_mul(8);if resident.saturating_add(extra)>self.memory{return Err("E_SCOPE_COMPOSITION_BOUND".into());}*resident=resident.saturating_add(extra);rows.insert(key,candidate);Ok(())
+ }
+ /// Parse the finite original operator sequence as a chart of source-
+ /// preserving scopes. Different parenthesizations remain distinct when
+ /// the original attachment leaves their logical meaning ambiguous.
+ fn coordinate(&mut self,lead:Vec<Expr>,coords:Vec<(&str,Value,Vec<Expr>)>)->Result<Vec<Expr>,String>{
+  if coords.is_empty(){return Ok(lead);}let homogeneous=coords.iter().all(|(op,_,_)|*op==coords[0].0);
+  if homogeneous{let mut result=lead;for(op,edge,rows)in coords{let mut next=BTreeMap::new();let mut resident=0;for a in &result{for b in &rows{self.add_candidate(&mut next,combine(op,a.clone(),b.clone(),edge.clone()),&mut resident)?;}}result=next.into_values().collect();}return Ok(result);}
+  let mut operands=vec![lead];let mut operators=vec![];for(op,edge,rows)in coords{operators.push((op,edge));operands.push(rows);}
+  let size=operands.len();let mut chart=BTreeMap::<(usize,usize),Vec<Expr>>::new();let mut resident=0u64;for(i,rows)in operands.into_iter().enumerate(){resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&rows)?.saturating_mul(8));chart.insert((i,i+1),rows);}
+  if resident>self.memory{return Err("E_SCOPE_COMPOSITION_BOUND".into());}
+  for width in 2..=size{for a in 0..=size-width{let z=a+width;let mut rows=BTreeMap::new();for split in a+1..z{let(op,edge)=&operators[split-1];for l in &chart[&(a,split)]{for r in &chart[&(split,z)]{self.add_candidate(&mut rows,combine(op,l.clone(),r.clone(),edge.clone()),&mut resident)?;}}}chart.insert((a,z),rows.into_values().collect());}}
+  Ok(chart.remove(&(0,size)).unwrap_or_default())
+ }
+
  fn node(&self,token:u64)->Option<&Value>{self.graph["tokens"].as_array()?.iter().find(|n|id(n)==Some(token))}
  fn clause(&self,root:u64)->Option<&Value>{self.scope["clauses"].as_array()?.iter().find(|n|n["clauseTokenId"].as_u64()==Some(root))}
  fn leaf(&mut self,root:u64,ids:&BTreeSet<u64>)->Result<Vec<Expr>,String>{
-  if ids.is_empty()||ids.len()>32||self.work>=48{return Ok(vec![]);}self.work+=1;
+  if ids.is_empty(){return Ok(vec![]);}self.charge(ids.len())?;
   let mut selected=ids.clone();let mut inherited=Value::Null;
   if self.clause(root).is_some_and(|r|r["hasIndependentSubject"]!=true){
    let mut parent=root;let mut visited=BTreeSet::new();
    loop{
-    if !visited.insert(parent)||visited.len()>5{break;}
+    if !visited.insert(parent){break;}self.charge(1)?;
     let Some(edge)=self.scope["scopeEdges"].as_array().into_iter().flatten().find(|r|r["childClauseTokenId"].as_u64()==Some(parent)&&r["actualPredictedAttachment"]=="conj")else{break;};
     let Some(p)=edge["parentClauseTokenId"].as_u64()else{break;};let Some(clause)=self.clause(p)else{break;};
     let roles=clause["argumentRoleWitnesses"].as_array().into_iter().flatten().filter(|r|r["actualRoleHead"]["predictedDependencyRole"]=="nsubj"&&r["independentEmbeddedClause"]!=true).collect::<Vec<_>>();
@@ -95,13 +113,13 @@ impl Composer<'_>{
   for mut row in rows{
    let m=&row["meaning"];if m["act"]!="query"||m["sourceTypedAnswerConstraint"].is_object()||m["sourceTypedAnswerConstraints"].is_array()||m["supersedesFact"].is_string()||row["unresolvedReference"].is_object()||m["openEventFrame"].is_object(){continue;}
    let Ok(atoms)=decode::<Vec<Atom>>(&m["atoms"],"scoped native ground relation")else{continue;};
-   if atoms.is_empty()||atoms.len()>8||atoms.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")){continue;}
+   if atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")){continue;}
    if seen.insert(json!(&atoms).to_string()){if inherited.is_object(){row["actualInheritedSourceSubject"]=inherited.clone();}out.push(Expr::Ground{atoms,evidence:row});}
   }
   Ok(out)
  }
  fn scope(&mut self,root:u64,depth:usize,skip:&BTreeSet<u64>)->Result<Vec<Expr>,String>{
-  if depth>5||!self.active.insert(root){return Ok(vec![]);}
+  self.charge(1)?;if !self.active.insert(root){return Ok(vec![]);}
   let Some(clause)=self.clause(root).cloned()else{return Ok(vec![]);};
   let mut ids=clause["ownedSourceTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
   let mut edges=self.scope["scopeEdges"].as_array().into_iter().flatten().filter(|e|e["parentClauseTokenId"].as_u64()==Some(root)).cloned().collect::<Vec<_>>();
@@ -110,7 +128,7 @@ impl Composer<'_>{
   // not a new factual conjunct. Keep exact descendant token ownership.
   let embedded=edges.iter().filter(|e|matches!(e["actualPredictedAttachment"].as_str(),Some("acl:relcl"|"acl"|"ccomp"|"xcomp"))).filter_map(|e|e["childClauseTokenId"].as_u64()).collect::<BTreeSet<_>>();
   let mut embedded_all=embedded.clone();
-  for _ in 0..16{let old=embedded_all.clone();for e in self.scope["scopeEdges"].as_array().into_iter().flatten(){if e["parentClauseTokenId"].as_u64().is_some_and(|v|old.contains(&v)){if let Some(v)=e["childClauseTokenId"].as_u64(){embedded_all.insert(v);}}}if old==embedded_all{break;}}
+  loop{self.charge(1)?;let old=embedded_all.clone();for e in self.scope["scopeEdges"].as_array().into_iter().flatten(){if e["parentClauseTokenId"].as_u64().is_some_and(|v|old.contains(&v)){if let Some(v)=e["childClauseTokenId"].as_u64(){embedded_all.insert(v);}}}if old==embedded_all{break;}}
   for child in embedded_all{if let Some(c)=self.clause(child){ids.extend(c["ownedSourceTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64));}}
   edges.retain(|e|e["childClauseTokenId"].as_u64().is_none_or(|v|!embedded.contains(&v)));
   if !skip.is_subset(&ids){return Ok(vec![]);}ids.retain(|i|!skip.contains(i));
@@ -147,37 +165,18 @@ impl Composer<'_>{
    let child_rows=self.scope(child,depth+1,&BTreeSet::from([mark]))?;if child_rows.is_empty(){return Ok(vec![]);}
    if matches!(kind,"given"|"unless"){guards.push((kind,edge,child_rows));}else{coords.push((kind,edge,child_rows));}
   }
-  // With mixed sibling connectives, association is not assumed. Derive
-  // both complete groupings when a single source graph leaves it open.
-  if coords.len()==2&&coords[0].0!=coords[1].0{
-   let (first_op,first_e,first)=&coords[0];let(second_op,second_e,second)=&coords[1];let mut next=vec![];
-   for a in &readings{for b in first{for c in second{
-    let l=combine(first_op,a.clone(),b.clone(),first_e.clone());
-    next.push(combine(second_op,l,c.clone(),second_e.clone()));
-    let r=combine(second_op,b.clone(),c.clone(),second_e.clone());
-    next.push(combine(first_op,a.clone(),r,first_e.clone()));
-    if next.len()>LIMIT{return Err("E_SCOPE_COMPOSITION_BOUND".into());}
-   }}}readings=next;
-  }else{
-   if coords.len()>2&&coords.windows(2).any(|p|p[0].0!=p[1].0){return Ok(vec![]);}
-   for(op,e,rows)in coords{let mut next=vec![];for a in &readings{for b in &rows{next.push(combine(op,a.clone(),b.clone(),e.clone()));if next.len()>LIMIT{return Err("E_SCOPE_COMPOSITION_BOUND".into());}}}readings=next;}
-  }
-  // Separately attached condition clauses can govern either the whole
-  // coordinate construction or only its parent. Do not select one
-  // silently. This first complete mechanism admits one guard per root;
-  // nested independent guard trees are recursive.
-  if guards.len()>1{return Ok(vec![]);}
-  if let Some((kind,e,rows))=guards.pop(){let mut next=vec![];for a in &readings{for b in &rows{
-   let guard=if kind=="unless"{Expr::Not{child:Box::new(b.clone()),source_operator:e.clone()}}else{b.clone()};
-   next.push(Expr::Given{guard:Box::new(guard.clone()),then:Box::new(a.clone()),source_operator:e.clone()});
-   if let Expr::All{children,source_operator}|Expr::Any{children,source_operator}=a{
-    if children.len()==2{
-     let first=Expr::Given{guard:Box::new(guard),then:Box::new(children[0].clone()),source_operator:e.clone()};
-     next.push(combine(if matches!(a,Expr::All{..}){"all"}else{"any"},first,children[1].clone(),source_operator.clone()));
+  // Every original operator is preserved; exact competing associations
+  // are derived across arbitrary-length source sequences under the grant.
+  readings=self.coordinate(readings,coords)?;
+  for(kind,e,rows)in guards{let mut next=BTreeMap::new();let mut resident=0;
+   for a in &readings{for b in &rows{
+    let guard=if kind=="unless"{Expr::Not{child:Box::new(b.clone()),source_operator:e.clone()}}else{b.clone()};
+    self.add_candidate(&mut next,Expr::Given{guard:Box::new(guard.clone()),then:Box::new(a.clone()),source_operator:e.clone()},&mut resident)?;
+    if let Expr::All{children,source_operator}|Expr::Any{children,source_operator}=a{
+     if children.len()>=2{let mut parts=children.clone();parts[0]=Expr::Given{guard:Box::new(guard),then:Box::new(parts[0].clone()),source_operator:e.clone()};let parent=if matches!(a,Expr::All{..}){Expr::All{children:parts,source_operator:source_operator.clone()}}else{Expr::Any{children:parts,source_operator:source_operator.clone()}};self.add_candidate(&mut next,parent,&mut resident)?;}
     }
-   }
-   if next.len()>LIMIT{return Err("E_SCOPE_COMPOSITION_BOUND".into());}
-  }}readings=next;}
+   }}readings=next.into_values().collect();
+  }
   self.active.remove(&root);Ok(readings)
  }
 }
@@ -194,17 +193,20 @@ impl Support{
 fn aggregate(values:&[Support],all:bool)->Support{if values.is_empty(){return Support::default();}if all{Support{yes:values.iter().all(|v|v.yes),no:values.iter().any(|v|v.no)}}else{Support{yes:values.iter().any(|v|v.yes),no:values.iter().all(|v|v.no)}}}
 /// Guard normalization preserves explicit negation and alternatives; no
 /// material implication, no negation-as-failure and no domain closure.
-fn guard_branches(expr:&Expr,negate:bool)->Option<Vec<Vec<Atom>>>{
- match expr{
+fn guard_branches(expr:&Expr,negate:bool,work:&mut u64,memory:u64)->Result<Option<Vec<Vec<Atom>>>,String>{
+ if *work==0{return Err("E_RESOURCE: exact guard branch normalization work".into());}*work-=1;
+ Ok(match expr{
   Expr::Ground{atoms,..}=>if negate{Some(atoms.iter().map(|a|vec![a.opposite()]).collect())}else{Some(vec![atoms.clone()])},
-  Expr::Not{child,..}=>guard_branches(child,!negate),
+  Expr::Not{child,..}=>guard_branches(child,!negate,work,memory)?,
   Expr::All{children,..}|Expr::Any{children,..}=>{
    let all=matches!(expr,Expr::All{..})!=negate;let mut result=if all{vec![vec![]]}else{vec![]};
-   for child in children{let next=guard_branches(child,negate)?;if all{let mut joined=vec![];for a in &result{for b in &next{let mut v=a.clone();v.extend(b.clone());if v.len()>16{return None;}joined.push(v);if joined.len()>8{return None;}}}result=joined;}else{result.extend(next);if result.len()>8{return None;}}}
-   Some(result)
+   for child in children{let Some(next)=guard_branches(child,negate,work,memory)?else{return Ok(None);};let mut joined=BTreeMap::<String,Vec<Atom>>::new();let mut bytes=0u64;
+    let mut add=|mut v:Vec<Atom>|->Result<(),String>{if *work==0{return Err("E_RESOURCE: exact guard branch expansion work".into());}*work-=1;v.sort_by_key(Atom::key);v.dedup();let key=json!(v).to_string();if !joined.contains_key(&key){bytes=bytes.saturating_add((key.len()as u64).saturating_mul(16));if bytes>memory{return Err("E_RESOURCE: exact guard branch expansion memory".into());}joined.insert(key,v);}Ok(())};
+    if all{for a in &result{for b in &next{let mut v=a.clone();v.extend(b.clone());add(v)?;}}}else{for v in result.into_iter().chain(next){add(v)?;}}result=joined.into_values().collect();
+   }Some(result)
   }
   _=>None,
- }
+ })
 }
 struct Context{assumptions:Vec<Atom>,proof:Value}
 /// A live proof can be reused inside an assumption branch only if no
@@ -213,7 +215,7 @@ struct Context{assumptions:Vec<Atom>,proof:Value}
 fn compatible_belief(s:&Interaction,id:&str,assumptions:&[Atom])->bool{
  let Some(slot)=s.knowledge.beliefs.iter().position(|b|b.as_ref().is_some_and(|b|b.id==id))else{return false;};
  let mut pending=vec![slot];let mut visited=BTreeSet::new();
- while let Some(i)=pending.pop(){if !visited.insert(i){continue;}if visited.len()>128{return false;}
+ while let Some(i)=pending.pop(){if !visited.insert(i){continue;}
   let Some(b)=s.knowledge.beliefs.get(i).and_then(Option::as_ref)else{return false;};
   if b.epistemic.conditional()||!b.valid.contains(s.time)||assumptions.contains(&b.atom.opposite()){return false;}
   pending.extend(b.parents.iter().copied());
@@ -223,7 +225,7 @@ fn compatible_belief(s:&Interaction,id:&str,assumptions:&[Atom])->bool{
 fn compatible_conditional(s:&Interaction,ctx:&Context,row:&Value)->bool{
  let Some(slot)=row["actualDerivationNode"].as_u64().map(|v|v as usize)else{return false;};let Some(nodes)=ctx.proof["actualConditionalProofNodes"].as_array()else{return false;};
  let mut pending=vec![slot];let mut visited=BTreeSet::new();
- while let Some(i)=pending.pop(){if !visited.insert(i){continue;}if visited.len()>64{return false;}
+ while let Some(i)=pending.pop(){if !visited.insert(i){continue;}
   let Some(node)=nodes.get(i)else{return false;};if node["node"].as_u64()!=Some(i as u64){return false;}
   let receipt=&node["actualProofReceipt"];
   for observed in receipt["actualObservedSidePremises"].as_array().into_iter().flatten(){let Some(bid)=observed["actualLiveBeliefId"].as_str()else{return false;};if !compatible_belief(s,bid,&ctx.assumptions){return false;}}
@@ -235,8 +237,8 @@ struct Evaluator<'a>{s:&'a Interaction,grant:&'a Value,cancel:&'a AtomicBool,wor
 impl Evaluator<'_>{
  fn charge(&mut self,n:u64)->Result<bool,String>{if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: composed source scope".into());}if self.work.saturating_add(n)>self.max{return Ok(false);}self.work=self.work.saturating_add(n);Ok(true)}
  fn context(&mut self,mut assumptions:Vec<Atom>)->Result<Option<Context>,String>{
-  assumptions.sort_by_key(Atom::key);assumptions.dedup();if assumptions.len()>16||assumptions.iter().any(|a|assumptions.contains(&a.opposite())){return Ok(None);}
-  let budget=self.max.saturating_sub(self.work).min(2048);if budget<16{return Ok(None);}let mut grant=self.grant.clone();grant["work"]=json!(budget);
+  assumptions.sort_by_key(Atom::key);assumptions.dedup();if assumptions.iter().any(|a|assumptions.contains(&a.opposite())){return Ok(None);}
+  let budget=self.max.saturating_sub(self.work);if budget==0{return Ok(None);}let mut grant=self.grant.clone();grant["work"]=json!(budget);
   let rows=assumptions.iter().map(|a|json!({"originalProposition":{"atom":a,"originalSource":self.s.source,"assumptionNotAsserted":true},"actualCurrentProofNotOverwritten":true})).collect::<Vec<_>>();
   let proof=discourse_hypothetical::compose(self.s,&rows,self.s.time,&grant,self.cancel)?;
   self.work=self.work.saturating_add(proof["actualJoinAttempts"].as_u64().unwrap_or(budget).max(1));
@@ -266,11 +268,11 @@ impl Evaluator<'_>{
   Ok((support,json!({"atom":a,"status":support.status(),"actualCurrentProof":observed,"exactIsolatedAssumption":assumed,"actualHypotheticalDerivation":derived,"hypotheticalNotObserved":ctx.is_some()})))
  }
  fn eval(&mut self,expr:&Expr,ctx:Option<&Context>,depth:usize)->Result<(Support,Value),String>{
-  if depth>8||!self.charge(1)?{return Ok((Support::default(),json!({"status":"unknown","boundedIncomplete":true})));}let result=match expr{
+  if !self.charge(1)?{return Ok((Support::default(),json!({"status":"unknown","boundedIncomplete":true})));}let result=match expr{
    Expr::Ground{atoms,..}=>{let mut states=vec![];let mut rows=vec![];for a in atoms{if !self.charge(1)?{states.push(Support::default());continue;}let(v,r)=self.atom(a,ctx)?;states.push(v);rows.push(r);}let v=aggregate(&states,true);(v,json!({"kind":"ground","status":v.status(),"proofs":rows}))}
    Expr::Quantified{reading,..}=>{
     if ctx.is_some(){(Support::default(),json!({"kind":"quantified","status":"unknown","conditionalQuantifierProofNotEstablished":true}))}
-    else{let budget=self.max.saturating_sub(self.work);let mut grant=self.grant.clone();grant["work"]=json!(budget);if budget<16{(Support::default(),json!({"kind":"quantified","status":"unknown","boundedIncomplete":true}))}else{
+    else{let budget=self.max.saturating_sub(self.work);let mut grant=self.grant.clone();grant["work"]=json!(budget);if budget==0{(Support::default(),json!({"kind":"quantified","status":"unknown","boundedIncomplete":true}))}else{
      let r=open_dialogue::evaluate_quantified_scopes(&self.s.knowledge,&json!([reading]),self.s.time,None,&grant,self.cancel)?;
      self.work=self.work.saturating_add(r["progress"]["workThisGrant"].as_u64().unwrap_or(budget));
      let v=if r["complete"]==true{Support::from_status(&r["status"])}else{Support::default()};(v,json!({"kind":"quantified","status":v.status(),"actualScopedQuantifierProof":r,"boundedIncomplete":r["complete"]!=true}))
@@ -283,7 +285,7 @@ impl Evaluator<'_>{
    Expr::All{children,..}|Expr::Any{children,..}=>{let all=matches!(expr,Expr::All{..});let mut values=vec![];let mut proof=vec![];for child in children{let(v,r)=self.eval(child,ctx,depth+1)?;values.push(v);proof.push(r);}let v=aggregate(&values,all);(v,json!({"kind":if all{"all"}else{"any"},"status":v.status(),"children":proof,"noCrossClauseBindingAssumed":true}))}
    Expr::Not{child,..}=>{let(v,r)=self.eval(child,ctx,depth+1)?;let v=v.invert();(v,json!({"kind":"not","status":v.status(),"child":r,"absenceNotNegation":true}))}
    Expr::Given{guard,then,..}=>{
-    let Some(branches)=guard_branches(guard,false)else{return Ok((Support::default(),json!({"kind":"given","status":"unknown","exactGuardAssumptionsNotEstablished":true})));};
+    let initial=self.max.saturating_sub(self.work);let mut remaining=initial;let normalized=guard_branches(guard,false,&mut remaining,self.grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4);self.work=self.work.saturating_add(initial-remaining);let branches=match normalized{Ok(Some(v))=>v,Ok(None)=>return Ok((Support::default(),json!({"kind":"given","status":"unknown","exactGuardAssumptionsNotEstablished":true}))),Err(e)if e.starts_with("E_RESOURCE")=>return Ok((Support::default(),json!({"kind":"given","status":"unknown","boundedIncomplete":true,"actualGuardResourceGap":e}))),Err(e)=>return Err(e)};
     let mut values=vec![];let mut proof=vec![];
     for mut branch in branches{
      if let Some(parent)=ctx{branch.extend(parent.assumptions.clone());}
@@ -305,7 +307,7 @@ fn operator(lang:&str,kind:&str)->&'static str{match(lang,kind){
  ("fr","all")=>" et ",("fr","any")=>" ou ",("fr","given")=>"si ",("fr","then")=>", alors ",("fr","not")=>"non pas ",("de","all")=>" und ",("de","any")=>" oder ",("de","given")=>"wenn ",("de","then")=>", dann ",("de","not")=>"nicht ",(_,"all")=>" and ",(_,"any")=>" or ",(_,"given")=>"if ",(_,"then")=>", then ",_=>"not "
 }}
 fn render_expr(s:&Interaction,expr:&Expr,grant:&Value,c:&AtomicBool,depth:usize)->Result<Option<String>,String>{
- if depth>6{return Ok(None);}
+
  // The original scoped logical tree supplies the relation; a native
  // multilingual surface may compose complete clauses only after the actual
  // combined source grammar and exact target-role replay agree.
@@ -339,6 +341,7 @@ fn status_label(lang:&str,kind:&str)->&'static str{match(lang,kind){
 fn explain_proof(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool,out:&mut Vec<String>)->Result<(),String>{
  if out.len()>=4{return Ok(());}
  match proof["kind"].as_str(){
+  Some("canonical-proof-dag")=>{for row in proof["actualProofNodes"].as_array().into_iter().flatten(){let child=&row["proof"];if child["kind"]=="ground"{explain_proof(s,child,grant,c,out)?;}}},
   Some("ground")=>for row in proof["proofs"].as_array().into_iter().flatten(){
    let status=row["status"].as_str().unwrap_or("unknown");let Ok(atom)=decode::<Atom>(&row["atom"],"direct composed proof surface")else{continue;};
    let a=if status=="refuted"{atom.opposite()}else{atom};
@@ -365,9 +368,9 @@ fn explain_proof(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool,out:&mut
  Ok(())
 }
 fn contains_given(expr:&Expr)->bool{match expr{Expr::Given{..}=>true,Expr::All{children,..}|Expr::Any{children,..}=>children.iter().any(contains_given),Expr::Not{child,..}=>contains_given(child),_=>false}}
-fn scope_readings(s:&Interaction,model:&control_language_structure::StructureModel,pack:Option<&control_language_structure::multilingual_pack::Pack>,graph:&Value,rank:usize,memory:u64,c:&AtomicBool)->Result<Vec<Expr>,String>{
+fn scope_readings(s:&Interaction,model:&control_language_structure::StructureModel,pack:Option<&control_language_structure::multilingual_pack::Pack>,graph:&Value,rank:usize,memory:u64,work:&mut usize,c:&AtomicBool)->Result<Vec<Expr>,String>{
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
- if nodes.len()>64||nodes.len()<5{return Ok(vec![]);}
+ if nodes.len()<5||(nodes.len()as u64).saturating_mul(2048)>memory{return Ok(vec![]);}
  let Some(root)=nodes.iter().find(|n|n["head"]==0).and_then(id)else{return Ok(vec![]);};
  let scope=control_language_structure::conceptual_roles::structural_scope(model,graph,&s.text,s.source_text_origin_offset).unwrap_or_default();
  let Some(edges)=scope["scopeEdges"].as_array()else{return Ok(vec![]);};
@@ -376,45 +379,80 @@ fn scope_readings(s:&Interaction,model:&control_language_structure::StructureMod
  edges.len()<2{return Ok(vec![]);}
  // Single conjunction, single condition, and independent WH arms retain
  // their existing qualified native routes; no compound answer is forced.
- let mut composer=Composer{s,model,pack,graph,scope:&scope,memory,rank,cancel:c,used:BTreeSet::new(),active:BTreeSet::new(),work:0};
- let readings=composer.scope(root,0,&BTreeSet::new())?;
+ let mut composer=Composer{s,model,pack,graph,scope:&scope,memory,rank,cancel:c,used:BTreeSet::new(),active:BTreeSet::new(),work:0,max_work:*work};
+ let reading_result=composer.scope(root,0,&BTreeSet::new());*work=work.saturating_sub(composer.work);let readings=reading_result?;
  if composer.used.len()!=nodes.len()||nodes.iter().any(|n|id(n).is_none_or(|i|!composer.used.contains(&i))){return Ok(vec![]);}
  Ok(readings)
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!s.knowledge.complete()||s.text.len()>1024||!s.text.trim_end().ends_with(['?','？'])||!possible(&s.text){return Ok(false);}
+ if s.discourse["composedScopeAttemptedSource"]==s.source{return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!s.knowledge.complete()||!s.text.trim_end().ends_with(['?','？'])||!possible(&s.text){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);
- if work<512||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
- let selection=automatic_language::candidates(s,grant)?;let mut candidate_languages=selection.languages.clone();if candidate_languages.is_empty()&&matches!(s.language.as_str(),"en"|"auto"){candidate_languages.push("en".into());}let mut total=BTreeMap::<String,(String,Expr)>::new();
+ if work==0||(s.text.len()as u64).saturating_mul(64)>memory/4||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
+ let selection=automatic_language::candidates(s,grant)?;let mut candidate_languages=selection.languages.clone();if candidate_languages.is_empty()&&matches!(s.language.as_str(),"en"|"auto"){candidate_languages.push("en".into());}let mut total=BTreeMap::<String,(String,Expr)>::new();let mut parser_work=usize::try_from(work).unwrap_or(usize::MAX);let parser_initial=parser_work;
  for language in candidate_languages.iter().filter(|l|matches!(l.as_str(),"en"|"fr"|"de")){
   let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(language,memory)?};
   let model=if let Some(p)=pack{&p.model}else if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)}}else{continue;};
   let direct=control_language_structure::analyze(model,&s.text,memory,c)?;
   let scope=control_language_structure::conceptual_roles::structural_scope(model,&direct,&s.text,s.source_text_origin_offset).unwrap_or_default();
   if scope["scopeEdges"].as_array().is_none_or(|v|!v.iter().any(|e|e["actualPredictedAttachment"]=="conj"||e["actualPredictedAttachment"]=="advcl")){continue;}
-  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,c)?;
+  let structural_width=((work.ilog2()as usize)/2).max(1);let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,structural_width,structural_width,memory/4,c)?;
   for(rank,g)in std::iter::once(&direct).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
-   let scopes=match scope_readings(s,model,pack,g,rank,memory/2,c){Ok(v)=>v,Err(e)if e=="E_SCOPE_COMPOSITION_BOUND"=>return Ok(false),Err(e)=>return Err(e)};for expr in scopes{
-    let key=json!([language,expr.semantic_key()]).to_string();total.entry(key).or_insert((language.clone(),expr));if total.len()>LIMIT||crate::cognition::workspace::serialized_extent(&total)?.saturating_mul(8)>memory{return Ok(false);}
+   let scopes=match scope_readings(s,model,pack,g,rank,memory/2,&mut parser_work,c){Ok(v)=>v,Err(e)if e=="E_SCOPE_COMPOSITION_BOUND"=>{s.blocker=json!({"kind":"resource","detail":"original scope chart requires larger renewable work or memory grant","exactOriginalSourceRetained":true,"minimumWork":work.saturating_mul(2)});return Ok(true);},Err(e)=>return Err(e)};for expr in scopes{
+    let key=json!([language,expr.semantic_key()]).to_string();total.entry(key).or_insert((language.clone(),expr));if crate::cognition::workspace::serialized_extent(&total)?.saturating_mul(8)>memory{s.blocker=json!({"kind":"memory","detail":"complete original logical scope alternatives require larger renewable allocation","exactOriginalSourceRetained":true});return Ok(true);}
    }
   }
  }
  if total.is_empty(){return Ok(false);}
  let languages=total.values().map(|(l,_)|l.as_str()).collect::<BTreeSet<_>>();if languages.len()!=1{return Ok(false);}
  let language=languages.first().unwrap().to_string();if language!="en"&&automatic_language::english_source_conflict(s,&selection,grant,c)?{return Ok(false);}
- let expressions=total.into_values().map(|(_,expr)|expr).collect::<Vec<_>>();
+ let expressions=total.into_values().map(|(_,expr)|expr).collect::<Vec<_>>();experience(s,"language.native-original-scope-chart",(parser_initial-parser_work)as u64,None,Value::Null);
  finish(s,expressions,language,grant,c,Value::Null)
 }
-fn finish(s:&mut Interaction,expressions:Vec<Expr>,language:String,grant:&Value,c:&AtomicBool,reference:Value)->Result<bool,String>{
- let work=grant["work"].as_u64().unwrap_or(0);
- // Each original complete reading gets a separately bounded proof. The
- // budget is shared rather than multiplied by the number of alternatives.
- let mut evaluator=Evaluator{s,grant,cancel:c,work:0,max:work.min(8192)};
- let mut rows=vec![];let mut statuses=BTreeSet::new();
- for expr in &expressions{let mut remaining=evaluator.max.saturating_sub(evaluator.work);let initial=remaining;
-  let canonical=super::super::meaning_context::composed_ground_proof(s,&json!(expr),&mut remaining,c)?;
-  let(status,proof)=if let Some((status,proof))=canonical{evaluator.work=evaluator.work.saturating_add(initial.saturating_sub(remaining));(Support{yes:status.yes,no:status.no},proof)}else{evaluator.eval(expr,None,0)?};statuses.insert(status.status());rows.push(json!({"actualOriginalScope":expr,"actualIndependentScopeProof":proof,"status":status.status(),"hypotheticalScope":contains_given(expr)}));}
- let used=evaluator.work;drop(evaluator);if crate::cognition::workspace::serialized_extent(&rows)?.saturating_mul(4)>grant["memoryBytes"].as_u64().unwrap_or(64<<20){return Ok(false);}
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct ComposedProofCursor{source:String,source_hash:String,revision:String,time:Option<i64>,language:String,expressions:Vec<Expr>,reference:Value,parse_phase:String,rows:Vec<Value>,native_ground_cursor:Option<Value>,minimum_scope_work:u64,total_work:u64}
+fn finish(s:&mut Interaction,expressions:Vec<Expr>,language:String,_grant:&Value,_c:&AtomicBool,reference:Value)->Result<bool,String>{
+ if expressions.is_empty()||s.discourse["composedScopeAttemptedSource"]==s.source{return Ok(false);}
+ let cursor=ComposedProofCursor{source:s.source.clone(),source_hash:asterion_store::persistence::hash(s.text.as_bytes()),revision:s.knowledge.revision.clone(),time:s.time,language,expressions,reference,parse_phase:s.phase.clone(),rows:vec![],native_ground_cursor:None,minimum_scope_work:0,total_work:0};
+ s.pending=Some(json!(cursor));s.phase="source-composed-proof".into();s.blocker=Value::Null;Ok(true)
+}
+fn resource_incomplete(proof:&Value)->bool{
+ let mut todo=vec![proof];
+ while let Some(v)=todo.pop(){if v["boundedIncomplete"]==true{return true;}match v{Value::Object(o)=>todo.extend(o.values()),Value::Array(a)=>todo.extend(a),_=>{}}}false
+}
+pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ let mut cursor:ComposedProofCursor=decode(s.pending.as_ref().ok_or("E_CONTINUATION: missing original composed proof cursor")?,"resumable original composed scope")?;
+ if cursor.source!=s.source||cursor.source_hash!=asterion_store::persistence::hash(s.text.as_bytes())||cursor.revision!=s.knowledge.revision||cursor.time!=s.time||cursor.rows.len()>cursor.expressions.len(){return Err("E_REVISION: original composed proof scope changed".into());}
+ let mut remaining=grant["work"].as_u64().unwrap_or(10000);let start=remaining;let mut blocked=Value::Null;
+ while cursor.rows.len()<cursor.expressions.len()&&remaining>0&&!c.load(Ordering::Acquire){
+  if cursor.minimum_scope_work>remaining{blocked=json!({"kind":"renewable-work-grant","minimumWork":cursor.minimum_scope_work,"requestedWork":cursor.minimum_scope_work,"completeOriginalReadingsRetained":true,"renewableResourceBudget":true});break;}
+  let index=cursor.rows.len();let expression=&cursor.expressions[index];let initial=remaining;
+  let canonical=super::super::meaning_context::composed_ground_proof(s,&json!(expression),cursor.native_ground_cursor.as_ref(),&mut remaining,c)?;
+  let (status,proof)=if let Some((status,proof,pending))=canonical{
+   if let Some(pending)=pending{cursor.native_ground_cursor=Some(pending);break;}
+   cursor.native_ground_cursor=None;(Support{yes:status.yes,no:status.no},proof)
+  }else{
+   if cursor.native_ground_cursor.is_some(){return Err("E_INTEGRITY: original native ground proof eligibility changed".into());}
+   if remaining==0{break;}
+   let available=remaining;let mut evaluator=Evaluator{s,grant,cancel:c,work:0,max:available};let(status,proof)=evaluator.eval(expression,None,0)?;remaining=remaining.saturating_sub(evaluator.work);
+   if resource_incomplete(&proof){cursor.minimum_scope_work=available.saturating_mul(2).max(available.saturating_add(1));blocked=json!({"kind":"renewable-work-grant","minimumWork":cursor.minimum_scope_work,"requestedWork":cursor.minimum_scope_work,"originalNonGroundScopeRetained":true,"nativeWholeScopeReassessmentRequired":true});break;}
+   (status,proof)
+  };
+  if initial==remaining{remaining=remaining.saturating_sub(1);}
+  cursor.minimum_scope_work=0;cursor.rows.push(json!({"actualOriginalScope":expression,"actualIndependentScopeProof":proof,"status":status.status(),"hypotheticalScope":contains_given(expression)}));
+ }
+ let used=start-remaining;cursor.total_work=cursor.total_work.saturating_add(used);experience(s,"language.native-composed-scope-proof",used,None,Value::Null);
+ if cursor.rows.len()<cursor.expressions.len(){
+  s.answers=json!({"status":"source-composed-proof-pending","actualOriginalReadingCount":cursor.expressions.len(),"actualCompletedReadings":cursor.rows.len(),"actualExactNativeGroundProofCursorRetained":cursor.native_ground_cursor.is_some(),"actualOriginalMeaningRetained":true,"externalEffectsAuthorized":false});
+  s.pending=Some(json!(cursor));s.blocker=if c.load(Ordering::Acquire){json!({"kind":"interrupted"})}else{blocked};return Ok(());
+ }
+ let parse_phase=cursor.parse_phase.clone();let result=render_finished(s,cursor.expressions,cursor.language,grant,c,cursor.reference,cursor.rows,cursor.total_work)?;
+ if !result{s.discourse["composedScopeAttemptedSource"]=json!(s.source);s.pending=None;s.blocker=Value::Null;s.phase=parse_phase;}
+ Ok(())
+}
+fn render_finished(s:&mut Interaction,expressions:Vec<Expr>,language:String,grant:&Value,c:&AtomicBool,reference:Value,rows:Vec<Value>,used:u64)->Result<bool,String>{
+ let statuses=rows.iter().filter_map(|r|r["status"].as_str()).collect::<BTreeSet<_>>();
  let invariant=statuses.len()==1;let status=if invariant{statuses.first().copied().unwrap_or("unknown")}else{"ambiguous"};
  let previous=std::mem::replace(&mut s.language,language.clone());
  let result=(||->Result<String,String>{
@@ -436,7 +474,7 @@ fn finish(s:&mut Interaction,expressions:Vec<Expr>,language:String,grant:&Value,
  })();
  let response=match result{Ok(v)=>v,Err(e)=>{s.language=previous;return Err(e);}};if response.is_empty(){s.language=previous;return Ok(false);}
  s.meaning=json!({"act":"source-composed-scope-query","composition":"asterion.control.composed-source-scope/1","originalUtteranceSource":s.source,"actualIndependentCompleteScopeCount":expressions.len(),"actualOriginalScopes":expressions,"actualPreviousComposedScopeReference":reference,"allSourceTokensAccountedFor":true,"externalEffectsAuthorized":false});
- s.answers=json!({"status":status,"actualScopeReadings":rows,"answerInvariantAcrossCompleteReadings":invariant,"closureComplete":s.knowledge.complete(),"actualEvaluationWork":used,"actualEvaluationTime":s.time,"boundedScopeEvaluation":used>=work.min(8192),"absenceIsFalse":false,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":status,"actualScopeReadings":rows,"answerInvariantAcrossCompleteReadings":invariant,"closureComplete":s.knowledge.complete(),"actualEvaluationWork":used,"actualEvaluationTime":s.time,"boundedScopeEvaluation":rows.iter().any(|r|r["actualIndependentScopeProof"]["boundedIncomplete"]==true),"absenceIsFalse":false,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":response,"basis":"actual-composed-source-scope-proof"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
 
@@ -445,7 +483,7 @@ fn finish(s:&mut Interaction,expressions:Vec<Expr>,language:String,grant:&Value,
 pub(super) fn retained_focus(s:&Interaction)->Value{
  if s.meaning["act"]!="source-composed-scope-query"{return Value::Null;}
  let scopes=&s.meaning["actualOriginalScopes"];
- if scopes.as_array().is_none_or(|v|v.is_empty()||v.len()>LIMIT)||!crate::cognition::workspace::serialized_extent(scopes).is_ok_and(|n|n<=48<<10){return Value::Null;}
+ if scopes.as_array().is_none_or(|v|v.is_empty())||!crate::cognition::workspace::serialized_extent(scopes).is_ok_and(|n|n<=if s.meaning_memory_grant==0{4<<20}else{s.meaning_memory_grant/16}){return Value::Null;}
  json!({"actualOriginalScopes":scopes,"originalScopeSource":s.source,"originalUtteranceSource":s.source,"originalSourceTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalSourceLanguage":s.language,"originalResponseStatus":s.answers["status"],"originalQueryTime":s.answers["actualEvaluationTime"],"scopePreservedNotFlattened":true})
 }
 fn prior_scope(s:&Interaction)->Option<Value>{
@@ -457,10 +495,10 @@ pub(super) fn available(s:&Interaction)->bool{prior_scope(s).is_some()}
 pub(super) fn followup(s:&mut Interaction,intent:&Value,language:&str,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if !matches!(intent["operation"].as_str(),Some("verify"|"explain"))||intent["isolatedConditionalScope"].is_object()||intent["actualExplicitNominalReferenceConstraints"].as_array().is_some_and(|v|!v.is_empty()){return Ok(false);}
  let Some(scope)=prior_scope(s)else{return Ok(false);};let expressions=decode::<Vec<Expr>>(&scope["actualOriginalScopes"],"retained composed scope")?;
- if expressions.is_empty()||expressions.len()>LIMIT{return Ok(false);}
+ if expressions.is_empty(){return Ok(false);}
  let reference=json!({"originalUtteranceSource":scope["originalScopeSource"],"sourceRoots":[scope["originalScopeSource"]],"originalSourceTextSha256":scope["originalSourceTextSha256"],"originalQueryTime":scope["originalQueryTime"],"actualCurrentContextOperation":intent,"priorTruthNotReplayedWithoutProof":true});
  // If the original scope was explicitly time-indexed, retain it unless
  // the current request supplied an independent actual time.
  let old_time=s.time;if s.time.is_none(){s.time=decode(&scope["originalQueryTime"],"retained composed scope time")?;}
- let r=finish(s,expressions,language.to_owned(),grant,c,reference);s.time=old_time;r
+ let r=finish(s,expressions,language.to_owned(),grant,c,reference);if !matches!(&r,Ok(true)){s.time=old_time;}r
 }

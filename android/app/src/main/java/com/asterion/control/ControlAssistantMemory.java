@@ -658,7 +658,7 @@ final class ControlAssistantMemory {
     private static boolean qualifiedWitness(JSONObject w){
         if(w==null||!Boolean.TRUE.equals(w.opt("independentQualificationEstablished"))||!Boolean.FALSE.equals(w.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(w.opt("externalEffectsAuthorized"))||
             !w.optString("experienceId").matches("[a-f0-9]{64}")||!w.optString("witnessDigest").matches("[a-f0-9]{64}"))return false;
-        return java.util.Set.of("native-executable-outcome","native-inductive-rule-outcome","native-qualified-observed-principle").contains(w.optString("kind"));
+        return java.util.Set.of("native-executable-outcome","native-inductive-rule-outcome","native-qualified-observed-principle","native-qualified-document-explanation").contains(w.optString("kind"));
     }
     private static void clearContinualExperience(SQLiteDatabase db,String id){
         db.delete("continual_experience_dependency","id=?",new String[]{id});db.delete("continual_experience","id=?",new String[]{id});
@@ -701,6 +701,7 @@ final class ControlAssistantMemory {
     private static boolean relevantExperience(JSONObject w,String query,java.util.Set<String> artifacts){
         if(artifacts.contains(w.optString("artifactIdentity")))return true;
         if("native-qualified-observed-principle".equals(w.opt("kind"))&&artifacts.contains("current-original-structured-observation"))return true;
+        if("native-qualified-document-explanation".equals(w.opt("kind")))return !query.isBlank();
         JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
         if(role.isBlank())return false;
         // Exact logical role names are retrieval cues only; native source

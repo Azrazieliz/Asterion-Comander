@@ -140,7 +140,7 @@ pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  // its previous qualification active while a different task is running.
  let stale=s.knowledge.rules.iter().filter(|r|r.id.starts_with(PROJECTION_PREFIX)).map(|r|r.id.clone()).collect::<BTreeSet<_>>();
  if !stale.is_empty(){s.knowledge.revise(&BTreeSet::new(),&stale,vec![],vec![])?;}
- s.discourse.as_object_mut().map(|m|m.remove(PROJECTION_STATE));
+ s.discourse.as_object_mut().map(|m|m.remove(PROJECTION_STATE));clear_transfer_cursors(s);
  s.meaning=json!({"act":"role-equivalence-teaching","composition":SCHEMA,"mapping":map,"explicitOwnerEquivalence":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"sourcePair":pair}]);s.answers=json!({"status":"role-equivalence-learning","learningStatus":entry["status"],"fitCount":fit.len(),"heldoutCount":heldout.len(),"candidateMapping":entry["mapping"],"sourceDisjointValidation":true,"readOnlyTransfer":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  let reply=match entry["status"].as_str(){
@@ -156,9 +156,13 @@ fn contextual_top(evidence:&Value)->Option<&str>{
  if row["matchedContextFeatures"].as_u64().unwrap_or(0)==0{return None;}
  row["synset"].as_str()
 }
-fn witnessed_target(s:&Interaction,atom:&Atom)->bool{
- let matches=|observed:&Atom|{if observed.predicate!=atom.predicate||observed.arguments.len()!=atom.arguments.len(){return false;}let mut probe=atom.clone();probe.negative=observed.negative;semantic::unify_atom(&probe,observed,&mut Bindings::new()).unwrap_or(false)};
- s.knowledge.bases.iter().any(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&matches(&f.atom))||s.knowledge.beliefs.iter().flatten().any(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&!projected_belief(f)&&matches(&f.atom))
+/// A contextual ranking is a retrieval signal, not semantic sense
+/// qualification. Filter a transfer edge only when the actual original
+/// inventory establishes one sense or independently acquired context
+/// explicitly qualifies it; otherwise retain competing source senses.
+fn qualified_contextual_sense(evidence:&Value)->Option<&str>{
+ let inventory=evidence["originalSenseInventory"].as_object();if let Some(rows)=inventory.filter(|r|r.len()==1){return rows.keys().next().map(String::as_str);}
+ if evidence["actualContextRanking"]["contextualMeaningEstablished"]==true{return contextual_top(evidence);}None
 }
 fn validated_entry(catalog:&Value,entry:&Value)->bool{
  if entry["status"]!="source-disjoint-validated-role-equivalence"{return false;}
@@ -168,63 +172,9 @@ fn validated_entry(catalog:&Value,entry:&Value)->bool{
 /// Compose independently validated semantic-role mappings as a bounded graph.
 /// Each edge must retain its own original fit/heldout proof; only actual
 /// matching source facts justify the resulting read-only query projection.
-fn independent_transfer_path(s:&Interaction,catalog:&Value,original:&Atom,cancel:&AtomicBool)->Option<(Atom,Vec<Value>)>{
- let mut agenda=std::collections::VecDeque::from([(original.clone(),Vec::<Value>::new(),BTreeSet::<String>::from([original.key()]))]);let mut target_depth=None;let mut targets=BTreeMap::<String,(Atom,Vec<Value>)>::new();let mut expanded=0;
- while let Some((atom,path,visited))=agenda.pop_front(){if cancel.load(Ordering::Acquire)||expanded>=64{return None;}expanded+=1;if target_depth.is_some_and(|d|path.len()>=d)||path.len()>=4{continue;}
-  let variants=catalog["entries"][key(&atom)]["variants"].as_object().into_iter().flat_map(|m|m.values());
-  for entry in variants{if !validated_entry(catalog,entry){continue;}let Some(target)=transformed(&atom,&entry["mapping"])else{continue;};let k=target.key();if visited.contains(&k){continue;}
-   let mut route=path.clone();route.push(json!({"inputAtom":atom,"outputAtom":target,"mapping":entry["mapping"],"fitSources":entry["fit"].as_array().into_iter().flatten().map(|r|r["source"].clone()).collect::<Vec<_>>(),"heldoutSources":entry["heldout"].as_array().into_iter().flatten().map(|r|r["source"].clone()).collect::<Vec<_>>(),"sourceDisjointValidated":true}));
-   if witnessed_target(s,&target){if target_depth.is_none_or(|d|route.len()<=d){target_depth=Some(route.len());targets.entry(k).or_insert((target,route));}continue;}
-   let mut next=visited.clone();next.insert(k);agenda.push_back((target,route,next));
-  }
- }
- if targets.len()==1{targets.into_values().next()}else{None}
-}
-pub(super) fn apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if s.meaning["act"]!="query"||s.meaning.get("roleEquivalenceTransfer").is_some(){return Ok(false);}
- let catalog=&s.discourse[FIELD];if catalog["schema"]!=SCHEMA{return Ok(false);}
- let mut atoms=match atoms(&s.meaning){Ok(v)=>v,Err(_)=>return Ok(false)};let mut receipts=vec![];
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- for atom in &mut atoms{
-  // Existing direct or contrary evidence for original wording wins.
-  let original_matches=|observed:&Atom|{if observed.predicate!=atom.predicate{return false;}let mut matched=atom.clone();matched.negative=observed.negative;semantic::unify_atom(&matched,observed,&mut Bindings::new()).unwrap_or(false)};
-  if s.knowledge.bases.iter().any(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&original_matches(&f.atom))||s.knowledge.beliefs.iter().flatten().any(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&!projected_belief(f)&&original_matches(&f.atom)){continue;}
-  let family=&catalog["entries"][key(atom)];let variants=family["variants"].as_object().into_iter().flat_map(|m|m.values());
-  let mut candidates=vec![];
-  for entry in variants{
-   if entry["status"]!="source-disjoint-validated-role-equivalence"{continue;}
-   if let Some(parent)=entry["inverseOf"].as_object(){let Some(f)=parent.get("family").and_then(Value::as_str)else{continue;};let Some(v)=parent.get("variant").and_then(Value::as_str)else{continue;};if catalog["entries"][f]["variants"][v]["status"]!="source-disjoint-validated-role-equivalence"{continue;}}
-   let fit=entry["fit"].as_array().filter(|v|v.len()>=2);let held=entry["heldout"].as_array().filter(|v|!v.is_empty());
-   let (Some(fit),Some(held))=(fit,held)else{continue;};
-   let roots=fit.iter().chain(held).filter_map(|r|r["source"].as_str().filter(|v|registered_utterance(v))).collect::<BTreeSet<_>>();
-   if roots.len()!=fit.len()+held.len(){continue;}
-   let Some(target)=transformed(atom,&entry["mapping"])else{continue;};
-   if !witnessed_target(s,&target){continue;}
-   let senses=fit.iter().chain(held).filter_map(|pair|contextual_top(&pair["sourceCorpusSenseEvidence"])).map(str::to_owned).collect::<BTreeSet<_>>();
-   candidates.push((target,entry,fit,held,senses));
-  }
-  if candidates.is_empty(){
-   if let Some((target,path))=independent_transfer_path(s,catalog,atom,cancel){if path.len()>=2{
-    let query_context=contextual(atom,&s.text,memory,cancel)?;receipts.push(json!({"originalAtom":atom,"transformedAtom":target,"mappingPath":path,"mappingPathLength":path.len(),"queryCorpusContext":query_context,"explicitOwnerEquivalence":true,"sourceDisjointValidated":true,"worldFactsAsserted":false,"originalSourceWitnessRequired":true}));*atom=target;
-   }}continue;
-  }
-  let query_context=contextual(atom,&s.text,memory,cancel)?;
-  let current=contextual_top(&query_context);
-  // Corpus contextual rankings can distinguish competing independently
-  // validated role mappings. A single explicit owner-confirmed mapping
-  // does not become an all-senses lexical claim; the contextual comparison
-  // is retained as evidence, and existing direct facts still take priority.
-  if candidates.len()>1{
-   if let Some(sense)=current{if candidates.iter().any(|(_,_,_,_,senses)|senses.contains(sense)){candidates.retain(|(_,_,_,_,senses)|senses.contains(sense));}}
-  }
-  let mut unique=BTreeSet::new();candidates.retain(|(target,_,_,_,_)|unique.insert(target.key()));
-  let [(target,entry,fit,held,senses)]=candidates.as_slice()else{continue;};
-  receipts.push(json!({"originalAtom":atom,"transformedAtom":target,"mapping":entry["mapping"],"fitSources":fit.iter().map(|r|r["source"].clone()).collect::<Vec<_>>(),"heldoutSources":held.iter().map(|r|r["source"].clone()).collect::<Vec<_>>(),"queryCorpusContext":query_context,"learnedSourceSenseContext":senses,"contextualSenseContinuityEstablished":current.is_some_and(|v|senses.contains(v)),"explicitOwnerEquivalence":true,"sourceDisjointValidated":true,"worldFactsAsserted":false}));*atom=target.clone();
- }
- if receipts.is_empty(){return Ok(false);}
- s.meaning["atoms"]=json!(atoms);s.meaning["roleEquivalenceTransfer"]=json!(receipts);
- s.interpretations=json!([{"meaning":s.meaning,"learnedRoleTransformation":true,"externalEffectsAuthorized":false}]);experience(s,"language.learned-role-application",1,Some(true),Value::Null);Ok(true)
-}
+pub(super) fn apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{query_transfer::prepare(s,grant,cancel)}
+pub(super) fn choose_transfer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{query_transfer::choose(s,grant,cancel)}
+
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
  let mut roots=BTreeSet::new();if let Some(entries)=s.discourse[FIELD]["entries"].as_object(){
   for family in entries.values(){for entry in family["variants"].as_object().into_iter().flat_map(|m|m.values()){for pair in ["fit","heldout","contrary"].into_iter().flat_map(|key|entry[key].as_array().into_iter().flatten()){
@@ -247,36 +197,11 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
 /// queries, but a corrected target need not already be true: the affected
 /// owner fact and replacement are separate objects. This search does not
 /// mutate either object or assume a proposed target is supported.
-pub(super) fn correction_candidates(s:&Interaction,original:&Atom,cancel:&AtomicBool)->Vec<Value>{
- let catalog=&s.discourse[FIELD];if catalog["schema"]!=SCHEMA{return vec![];}
- let mut agenda=std::collections::VecDeque::from([(original.clone(),Vec::<Value>::new(),BTreeSet::<String>::from([original.key()]))]);
- let mut targets=BTreeMap::<String,Value>::new();let mut expanded=0;
- while let Some((atom,path,visited))=agenda.pop_front(){
-  if cancel.load(Ordering::Acquire)||expanded>=64{return vec![];}expanded+=1;if path.len()>=4{continue;}
-  for entry in catalog["entries"][key(&atom)]["variants"].as_object().into_iter().flat_map(|m|m.values()){
-   if !validated_entry(catalog,entry){continue;}
-   let Some(target)=transformed(&atom,&entry["mapping"])else{continue;};let k=target.key();if visited.contains(&k){continue;}
-   let mut route=path.clone();route.push(json!({"inputAtom":atom,"outputAtom":target,"mapping":entry["mapping"],"fitSources":entry["fit"].as_array().into_iter().flatten().map(|r|r["source"].clone()).collect::<Vec<_>>(),"heldoutSources":entry["heldout"].as_array().into_iter().flatten().map(|r|r["source"].clone()).collect::<Vec<_>>(),"sourceDisjointValidated":true}));
-   targets.entry(k.clone()).or_insert_with(||json!({"atom":target,"mappingPath":route,"sourceDisjointValidated":true,"worldFactsAsserted":false}));
-   let mut next=visited.clone();next.insert(k);agenda.push_back((target,route,next));
-  }
- }
- targets.into_values().collect()
-}
+pub(super) fn correction_candidates(s:&Interaction,original:&Atom,cancel:&AtomicBool)->Vec<Value>{closure::complete_candidates(s,original,cancel)}
 
 const PROJECTION_PREFIX:&str="source-role-projection:";
 const PROJECTION_STATE:&str="sourceRoleProjectionState";
 fn projected_belief(b:&semantic::Belief)->bool{b.rules_used.iter().any(|id|id.starts_with(PROJECTION_PREFIX))}
-fn validated_rows(catalog:&Value)->Vec<Value>{
- let mut rows=vec![];
- for family in catalog["entries"].as_object().into_iter().flat_map(|m|m.values()){
-  for entry in family["variants"].as_object().into_iter().flat_map(|m|m.values()){
-   if !validated_entry(catalog,entry){continue;}
-   rows.push(json!({"mapping":entry["mapping"],"fitSources":entry["fit"].as_array().into_iter().flatten().map(|r|&r["source"]).collect::<Vec<_>>(),"heldoutSources":entry["heldout"].as_array().into_iter().flatten().map(|r|&r["source"]).collect::<Vec<_>>() }));
-  }
- }
- rows.sort_by_key(Value::to_string);rows
-}
 fn path_roots(path:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for row in path.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|registered_utterance(v)).map(str::to_owned));}}out}
 /// Make original, independently attributed foreign propositions available to
 /// the shared native closure via grounded proof rules. This preserves the
@@ -284,38 +209,8 @@ fn path_roots(path:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for row
 /// fact, and transfers the proposition into ordinary rules, planning and
 /// task conditions without requiring every caller to translate it again.
 /// Only a unique independently validated canonical reading is admitted.
-pub(super) fn synchronize_projections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let catalog=&s.discourse[FIELD];let mappings=validated_rows(catalog);
- let original_facts=s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.atom.predicate.split_once(':').is_some_and(|(l,_)|matches!(l,"fr"|"de"|"ja"))&&f.sources.first().is_some_and(|id|registered_utterance(id)&&owner_statement_id(id,&f.atom).is_ok_and(|hash|hash==f.id))).collect::<Vec<_>>();
- let identity=digest("control.semantic-role-projection-input", &json!({"mappings":mappings,"facts":original_facts.iter().map(|f|&f.id).collect::<Vec<_>>() }))?;
- let old=s.knowledge.rules.iter().filter(|r|r.id.starts_with(PROJECTION_PREFIX)).map(|r|r.id.clone()).collect::<BTreeSet<_>>();
- if mappings.is_empty()&&old.is_empty()&&s.discourse[PROJECTION_STATE].is_null(){return Ok(());}
- let previous=&s.discourse[PROJECTION_STATE];
- if previous["identity"]==identity&&previous["ruleIds"]==json!(old){return Ok(());}
- let limit=(grant["memoryBytes"].as_u64().unwrap_or(64<<20)/(64<<10)).clamp(16,2048)as usize;
- let mut generated=BTreeMap::<String,Rule>::new();let mut receipts=vec![];let mut ambiguous=0usize;let mut overflow=0usize;
- if !mappings.is_empty(){for f in original_facts{
-  if cancel.load(Ordering::Acquire){return Ok(());}
-  let candidates=correction_candidates(s,&f.atom,cancel).into_iter().filter(|r|r["atom"]["predicate"].as_str().is_some_and(|p|!p.contains(':'))).collect::<Vec<_>>();
-  let unique=candidates.iter().filter_map(|r|r["atom"].as_object().map(|_|r["atom"].to_string())).collect::<BTreeSet<_>>();
-  if unique.len()>1{ambiguous+=1;continue;}
-  let Some(candidate)=candidates.first()else{continue;};
-  if generated.len()>=limit{overflow+=1;continue;}
-  let atom=decode::<Atom>(&candidate["atom"],"role projection canonical atom")?;atom.validate(true)?;
-  let mut sources=path_roots(&candidate["mappingPath"]);if sources.len()<3{continue;}
-  sources.extend(f.sources.iter().cloned());
-  let id=format!("{PROJECTION_PREFIX}{}",digest("control.source-role-projection-rule",&json!({"originalFact":f.id,"replacementMeaning":atom,"validatedMappingPath":candidate["mappingPath"],"sources":sources}))?);
-  let rule=Rule{id:id.clone(),premises:vec![f.atom.clone()],conclusion:atom.clone(),sources:sources.iter().cloned().collect(),epistemic:Epistemic::Acquired};
-  receipts.push(json!({"ruleId":id,"originalFactId":f.id,"originalAtom":f.atom,"canonicalAtom":atom,"sourceRoots":sources,"mappingPath":candidate["mappingPath"],"worldFactsAsserted":false,"actualSourceAssertionRequired":true}));
-  generated.insert(id,rule);
- }}
- let wanted=generated.keys().cloned().collect::<BTreeSet<_>>();let removed=old.difference(&wanted).cloned().collect::<BTreeSet<_>>();
- let added=generated.into_iter().filter_map(|(id,r)|(!old.contains(&id)).then_some(r)).collect::<Vec<_>>();
- if !removed.is_empty()||!added.is_empty(){s.knowledge.revise(&BTreeSet::new(),&removed,vec![],added)?;}
- if !s.discourse.is_object(){s.discourse=json!({});}
- s.discourse[PROJECTION_STATE]=json!({"schema":"asterion.control.source-role-projection/1","identity":identity,"ruleIds":wanted,"receipts":receipts,"removedRules":removed,"ambiguousOriginalReadings":ambiguous,"deferredByResourceLimit":overflow,"canonicalCoverageComplete":overflow==0,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
- Ok(())
-}
+pub(super) fn synchronize_projections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{projection::synchronize(s,grant,cancel)}
+
 /// Source withdrawal affects just the mapping evidence that depended on it.
 /// Unrelated equivalences and original objectives retain their identities.
 pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Value{
@@ -335,3 +230,11 @@ pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>
  }}
  catalog
 }
+
+mod closure;
+
+mod query_transfer;
+pub(super) fn transfer_cursor_roots(s:&Interaction)->BTreeSet<String>{query_transfer::roots(s)}
+
+mod projection;
+pub(super) fn clear_transfer_cursors(s:&mut Interaction){query_transfer::clear_cursor(s);projection::clear(s);}

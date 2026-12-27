@@ -1315,7 +1315,7 @@ pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_dis
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
 mod discourse_dependencies;
-pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(super::document_question_dialogue::scenario_roots(s));roots.extend(super::document_question_dialogue::retained_clause_roots(s));roots.extend(source_revision_discourse::roots(s));roots.extend(conditional_goal::roots(s));roots.extend(structural_analogy::roots(s));roots.extend(source_lexeme_context::roots(s));roots.extend(existential_context::roots(s));roots.extend(concept_context::roots(s));roots.extend(modal_context::roots(s));roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots.extend(author_adaptation::roots(s));roots.extend(long_form_synthesis::roots(s));roots.extend(general_hypothesis::roots(s));roots.extend(portfolio_deliberation::roots(s));roots.extend(conversation_graph::roots(s));roots.extend(foreign_roles::pending_reference_roots(s));roots.extend(intent_context::source_roots(s));roots.extend(event_reasoning::roots(s));roots}
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(super::document_question_dialogue::scenario_roots(s));roots.extend(super::document_question_dialogue::retained_clause_roots(s));roots.extend(source_revision_discourse::roots(s));roots.extend(role_equivalence_learning::transfer_cursor_roots(s));roots.extend(conditional_goal::roots(s));roots.extend(structural_analogy::roots(s));roots.extend(source_lexeme_context::roots(s));roots.extend(existential_context::roots(s));roots.extend(concept_context::roots(s));roots.extend(modal_context::roots(s));roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots.extend(author_adaptation::roots(s));roots.extend(long_form_synthesis::roots(s));roots.extend(general_hypothesis::roots(s));roots.extend(portfolio_deliberation::roots(s));roots.extend(conversation_graph::roots(s));roots.extend(foreign_roles::pending_reference_roots(s));roots.extend(intent_context::source_roots(s));roots.extend(event_reasoning::roots(s));roots}
 
 mod pattern_feedback;
 mod event_reasoning;
@@ -1341,6 +1341,7 @@ mod conversation_graph;
 mod discourse_proposition_context;
 mod semantic_context;
 mod composed_scope;
+pub(super) fn composed_scope_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{composed_scope::advance(s,grant,cancel)}
 pub(super) fn composed_scope_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{composed_scope::begin(s,grant,cancel)}
 mod discourse_hypothetical;
 pub(super) fn proposition_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::choose(s,grant,cancel)}
@@ -1369,8 +1370,10 @@ pub(super) fn sequence_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
 mod role_equivalence_learning;
 pub(super) fn role_equivalence_teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::teach(s,grant,cancel)}
 pub(super) fn role_equivalence_apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::apply(s,grant,cancel)}
+pub(super) fn role_transfer_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::choose_transfer(s,grant,cancel)}
 pub(super) fn role_equivalence_roots(s:&Interaction)->BTreeSet<String>{role_equivalence_learning::roots(s)}
-pub(super) fn synchronize_role_projections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{role_equivalence_learning::synchronize_projections(s,grant,cancel)}
+pub(super) fn synchronize_role_projections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::synchronize_projections(s,grant,cancel)}
+pub(super) fn clear_role_transfer_cursors(s:&mut Interaction){role_equivalence_learning::clear_transfer_cursors(s);}
 
 mod foreign_roles;
 pub(super) fn foreign_reference_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::choose_reference(s,grant,cancel)}
@@ -1481,3 +1484,4 @@ pub(super) fn joint_answer_surface(s:&Interaction,a:&Atom,grant:&Value,c:&Atomic
 
 pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{proof_discourse_program::advance(s,grant,c)}
 pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);}
+pub(super) fn resolve_original_pronoun_scoped(s:&Interaction,node:&Value,slot:usize,anchors:&Value)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence_scoped(s,node,slot,anchors)}

@@ -12,7 +12,7 @@ use super::super::{engineering,language,semantic::{Fact,Epistemic}};
 #[path="original_scope_question.rs"]pub(in crate::cognition) mod original_scope_question;
 #[path="research_goal_evaluation.rs"]mod research_goal_evaluation;
 #[path="research_source_proof.rs"]mod research_source_proof;
-#[path="document_concept_induction.rs"]mod document_concept_induction;
+#[path="document_concept_induction.rs"]pub(in crate::cognition) mod document_concept_induction;
 #[path="research_source_synthesis.rs"]mod research_source_synthesis;
 #[path="research_missing_evidence.rs"]mod research_missing_evidence;
 #[path="incremental_public_research.rs"]pub(super) mod incremental;
@@ -80,7 +80,7 @@ pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let work=q["grant"]["work"].as_u64().or_else(||q["grant"]["steps"].as_u64()).unwrap_or(10000);
  if index==sources.len(){
    let Some(rows)=v["proofLeaves"].as_array()else{return finish(&v,cancel);}; // legacy trusted cursor without native rule witnesses
-   if !v["crossSourceProof"].is_null(){let r=document_concept_induction::study(&sources,rows,&v["documentConceptCursor"],&json!({"work":work,"memoryBytes":available}),cancel)?;let used=r["used"].as_u64().ok_or("E_EVIDENCE: document concept work grant")?;v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));if r["done"]==true{v["documentExplanationStudy"]=r["result"].clone();let mut result=finish(&v,cancel)?;result["workThisGrant"]=json!(used);return Ok(result);}v["documentConceptCursor"]=r["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"externalEffectsAuthorized":false}));}
+   if !v["crossSourceProof"].is_null(){let r=document_concept_induction::study(&sources,rows,&v["documentConceptCursor"],&json!({"work":work,"memoryBytes":available}),cancel)?;let used=r["used"].as_u64().ok_or("E_EVIDENCE: document concept work grant")?;v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));if r["done"]==true{v["documentExplanationStudy"]=r["result"].clone();let mut result=finish(&v,cancel)?;result["workThisGrant"]=json!(used);return Ok(result);}v["documentConceptCursor"]=r["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"blocker":r["blocker"],"externalEffectsAuthorized":false}));}
    let r=research_source_proof::advance(&sources,rows,&v["jointProofCursor"],&json!({"work":work,"memoryBytes":available}),|q|super::super::semantic::execute_cancelable(q,cancel))?;
    let used=r["used"].as_u64().ok_or("E_EVIDENCE: consumed conditional proof grant")?;v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));
    if r["done"]==true{v["crossSourceProof"]=r["result"].clone();v["jointProofCursor"]=Value::Null;return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"externalEffectsAuthorized":false}));}
@@ -122,4 +122,33 @@ fn validate_against(result:&Value,sources:Vec<Value>,failures:Vec<Value>,digests
  let expected=finish(&json!({"privateStudy":study,"crossSourceProof":result["crossSourceProof"],"originalObjective":result["originalObjective"],"sources":sources,"failures":failures,"receiptDigests":digests,"claims":result["claims"],"coverage":result["coverage"],"totalWork":result["actualSourceWork"]}),&AtomicBool::new(false))?;
  if !result["crossSourceSynthesis"].is_null()&&result["crossSourceSynthesis"]!=expected["crossSourceSynthesis"]{return Err("E_INTEGRITY: cross-source agreement/opposition synthesis changed".into());}
  for field in ["agreements","oppositions","sourceRows","objectiveEvaluation"]{if expected[field]!=result[field]{return Err("E_INTEGRITY: research findings changed".into());}}Ok(())
+}
+/// The same exact document interpreter and concept acquisition frontier is
+/// available to an existing owner-reviewed local source synthesis Work.
+/// Originals are rehydrated by that host each quantum; no crawler is used.
+fn selected_document_concept_sources(q:&Value)->Result<Vec<Value>,String>{let mut sources=Vec::new();let mut seen=BTreeSet::new();
+ for r in q["originalExplanatoryDocuments"].as_array().into_iter().flatten(){let root=field(r,"sourceId")?;let sha=field(r,"sourceSha256")?;let text=field(r,"originalText")?;let scope=field(r,"sourceScopeDigest")?;
+  if !seen.insert(root)||sha!=asterion_store::persistence::hash(text.as_bytes())||r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false||!q["sourceScopes"].as_array().into_iter().flatten().any(|s|s["sourceId"]==root&&s["scopeDigest"]==scope&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false){return Err("E_SCOPE: exact owner-reviewed local document concept source".into());}
+  sources.push(json!({"sourceRoot":root,"sourceRevision":r["sourceRevision"].as_str().unwrap_or(sha),"sourceSha256":sha,"sourceText":text,"receiptSha256":scope,"sourceKind":"reviewed-project-original","originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]}));}
+ Ok(sources)
+}
+pub(in crate::cognition) fn validate_selected_document_concept(q:&Value,study:&Value,c:&AtomicBool)->Result<(),String>{document_concept_induction::validate(study,&selected_document_concept_sources(q)?,c)}
+pub(in crate::cognition) fn selected_document_concept_step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ stop(cancel)?;let sources=selected_document_concept_sources(q)?;
+ let basis=pin("control.selected-document-concept-original-basis",&json!(sources.iter().map(|r|json!([r["sourceRoot"],r["sourceRevision"],r["sourceSha256"],r["receiptSha256"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>()))?;
+ let cp=&q["checkpoint"];let mut state=if cp.is_null(){json!({"schema":"asterion.control.selected-document-concept-cursor/1","originalSourceBasis":basis,"sourceIndex":0,"child":null,"proofLeaves":[],"passageRecords":[],"conceptCursor":null,"actualWorkUsed":0})}else{
+  if cp["digest"]!=pin("control.selected-document-concept-cursor",&cp["body"])?||cp["body"]["schema"]!="asterion.control.selected-document-concept-cursor/1"||cp["body"]["originalSourceBasis"]!=basis{return Err("E_INTEGRITY: exact selected document concept continuation changed".into());}cp["body"].clone()};
+ let work=q["grant"]["work"].as_u64().unwrap_or(10000);let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let resident=engineering::resident_bytes(&state)?.saturating_mul(2);let suspend=|state:Value,used:u64,blocker:Value|->Result<Value,String>{Ok(json!({"state":"suspended","complete":false,"checkpoint":{"digest":pin("control.selected-document-concept-cursor",&state)?,"body":state},"workThisGrant":used,"blocker":blocker,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false}))};
+ let Some(available)=memory.checked_sub(resident).filter(|x|*x>0)else{return suspend(state,0,json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(1)}));};
+ let index=state["sourceIndex"].as_u64().ok_or("E_INTEGRITY: local document source position")? as usize;if index>sources.len(){return Err("E_INTEGRITY: local document source position exceeds exact original inventory".into());}
+ let rows=state["proofLeaves"].as_array().ok_or("E_INTEGRITY: local document proof leaves")?;research_source_proof::checked_leaves(&sources[..index],rows)?;
+ if let Some(source)=sources.get(index){
+  let request=if state["child"].is_null(){json!({"operation":"cognition.language.document.acquire","sourceRoot":source["sourceRoot"],"sourceRevision":source["sourceRevision"],"sourceSha256":source["sourceSha256"],"sourceText":source["sourceText"],"language":q["language"].as_str().unwrap_or("en"),"grant":{"memoryBytes":available,"work":work}})}else{json!({"operation":"cognition.language.document.acquire","checkpoint":state["child"],"grant":{"memoryBytes":available,"work":work}})};
+  let result=language::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().filter(|n|*n<=work).ok_or("E_EVIDENCE: exact document acquisition work receipt")?;state["actualWorkUsed"]=json!(state["actualWorkUsed"].as_u64().unwrap_or(0).saturating_add(used));
+  if result["complete"]==true{let acquired=research_source_proof::acquire(source,&result)?;state["proofLeaves"].as_array_mut().ok_or("E_INTEGRITY: local document proof leaves")?.extend(acquired);let records=result["records"].as_array().ok_or("E_EVIDENCE: original document acquisition records")?;let projected=records.iter().map(|r|json!({"sourceRoot":r["sourceRoot"],"sourceSha256":r["sourceSha256"],"byteStart":r["byteStart"],"byteEnd":r["byteEnd"]})).collect::<Vec<_>>();state["passageRecords"].as_array_mut().ok_or("E_INTEGRITY: exact document passage frontier")?.extend(projected);state["sourceIndex"]=json!(index+1);state["child"]=Value::Null;}else{state["child"]=result["checkpoint"].clone();}
+  return suspend(state,used,result["blocker"].clone());
+ }
+ let study=document_concept_induction::study(&sources,rows,&state["conceptCursor"],&json!({"work":work,"memoryBytes":available}),cancel)?;let used=study["used"].as_u64().ok_or("E_EVIDENCE: selected document concept work receipt")?;
+ if study["done"]==true{let passages=state["passageRecords"].as_array().into_iter().flatten().filter_map(|r|{let source=sources.iter().find(|s|s["sourceRoot"]==r["sourceRoot"]&&s["sourceSha256"]==r["sourceSha256"])?;let a=r["byteStart"].as_u64()? as usize;let b=r["byteEnd"].as_u64()? as usize;let text=source["sourceText"].as_str()?.get(a..b)?;Some(json!({"sourceRoot":r["sourceRoot"],"sourceSha256":r["sourceSha256"],"sourceSpan":[a,b],"originalSpan":text}))}).collect::<Vec<_>>();return Ok(json!({"state":"completed-local-document-concept-acquisition","actualOriginalDocumentPassages":passages,"complete":true,"actualOriginalDocumentSemanticLeaves":rows,"actualGeneralizedDocumentExplanationStudy":study["result"],"actualOriginalDocumentScopeDescriptors":sources.iter().map(|r|json!({"sourceId":r["sourceRoot"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["receiptSha256"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]})).collect::<Vec<_>>(),"sourceTruthIndependentlyEstablished":false,"workThisGrant":used,"externalEffectsAuthorized":false}));}
+ state["conceptCursor"]=study["checkpoint"].clone();suspend(state,used,study["blocker"].clone())
 }

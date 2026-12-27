@@ -5,7 +5,7 @@
 //! higher-order functions/relations in competing interpretation contexts.
 //! Partial exact inference retains a revalidated, resource-bounded cursor.
 use super::*;
-use crate::cognition::semantic::{reason::{ReasonState,Rule,Fact,Epistemic,Interval as ValidInterval},terms::Atom};
+use crate::cognition::semantic::{ReasonState,Rule,Fact,Epistemic,Interval as ValidInterval,Atom};
 const KEY:&str="nativeUnifiedSourceSceneReasoningCursor";
 const VERSION:&str="asterion.control.native-source-scene-reasoning-cursor/1";
 
@@ -99,7 +99,7 @@ fn source_rules(s:&Interaction,scene:&Scene,objective:&str,grant:&Value,c:&Atomi
   let result=match crate::cognition::language::parse(&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED:")=>return Err(e),Err(_)=>continue};
   if result["state"]!="understood"{continue;}let m=&result["interpretations"][0]["meaning"];if m["act"]!="rule"{continue;}
   let(Ok(premises),Ok(conclusion))=(serde_json::from_value::<Vec<Atom>>(m["premises"].clone()),serde_json::from_value::<Atom>(m["conclusion"].clone()))else{continue;};if premises.is_empty(){continue;}
-  let rule=Rule{id:format!("conditional-reviewed-source-rule:{id}"),premises,conclusion,sources:roots(&cue.source_facts),epistemic:Epistemic::Hypothesis};if crate::cognition::semantic::reason::validate_rule(&rule).is_err()||rule.sources.is_empty(){continue;}
+  let rule=Rule{id:format!("conditional-reviewed-source-rule:{id}"),premises,conclusion,sources:roots(&cue.source_facts),epistemic:Epistemic::Hypothesis};if crate::cognition::semantic::validate_rule(&rule).is_err()||rule.sources.is_empty(){continue;}
   let proof=json!({"actualSourceRuleCandidateKey":id,"actualNativeLanguageModelRevision":model,"actualOriginalSourceOccurrence":o.id,"actualSourceTextDigest":asterion_store::persistence::hash(cue.text.as_bytes()),"actualSourceFactReferences":cue.source_facts,"actualConditionalNativeRule":rule,"sourceTextNotOwnerCommandOrObservedTruth":true});
   out.push(SourceRule{rule,proof});
  }

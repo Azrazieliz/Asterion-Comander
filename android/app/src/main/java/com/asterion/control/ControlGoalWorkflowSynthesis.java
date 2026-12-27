@@ -709,7 +709,7 @@ final class ControlGoalWorkflowSynthesis {
             .put("hostEvidenceTaskDependencies",evidence.evidenceDependencies);
     }
     static JSONObject sourceSynthesis(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
-            JSONObject scope,ControlNativeCognition.Kernel call)throws Exception{
+            JSONObject scope,JSONObject checkpoint,JSONObject workGrant,ControlNativeCognition.Kernel call)throws Exception{
         String project=scope.getString("project"),conversation=scope.getString("conversation"),objective=scope.getString("originalObjective");
         JSONArray refs=scope.getJSONArray("reviewedSourceRefs");
         Selected actual=select(app,ts,store,project,conversation,refs,call,true);requireCurrentOutcomeSources(actual);
@@ -721,8 +721,9 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject q=new JSONObject().put("operation",ControlSourceSynthesisWork.NATIVE).put("objective",objective)
             .put("objectiveSource","reviewed-source-synthesis:"+scope.getString("reviewDigest")).put("sourceObservations",actual.observations)
             .put("sourceScopes",actual.scopes).put("originalExplanatoryDocuments",actual.explanatoryDocuments)
-            .put("externalEffectsAuthorized",false)
-            .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("work",100_000L).put("steps",100_000L));
+            .put("externalEffectsAuthorized",false).put("resumableDocumentConceptAcquisition",true)
+            .put("grant",workGrant==null?new JSONObject().put("memoryBytes",128L<<20).put("work",100_000L).put("steps",100_000L):workGrant);
+        if(checkpoint!=null)q.put("checkpoint",checkpoint);
         JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"research "+objective,call);if(catalog!=null)q.put("catalog",catalog);
         JSONObject result=call.call(q);
         Selected current=select(app,ts,store,project,conversation,refs,call,false);
@@ -801,6 +802,14 @@ final class ControlGoalWorkflowSynthesis {
             ControlWorkEvidence.Lease lease,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject req=lease.request();String op=req.optString("operation");
         boolean unified=ControlGoalLearningCycleWork.OP.equals(op),component=ControlCompetenceAcquisitionWork.OP.equals(op),lab=ControlMeasurementLabWork.OPERATION.equals(op);
+        if(ControlSourceSynthesisWork.OP.equals(op)){
+            JSONObject stable=new JSONObject(req.toString());for(String key:new String[]{"requestId","grant","memoryBytes","checkpoint"})stable.remove(key);ControlSourceSynthesisWork.requireAdmitted(stable);JSONObject task=ts.task(lease.id()),full=task==null?null:task.optJSONObject("result");if(full==null||!lease.current()||!lease.digest().equals(pin(full))||!Boolean.TRUE.equals(full.opt("complete"))||!Boolean.TRUE.equals(full.opt("hostSelectedOriginalSourcesRevalidated"))||!Boolean.FALSE.equals(full.opt("externalEffectsAuthorized")))return null;
+            JSONObject body=full.optJSONObject("body"),study=body==null?full.optJSONObject("actualGeneralizedDocumentExplanationStudy"):body.optJSONObject("actualGeneralizedDocumentExplanationStudy");if(study==null)return null;
+            JSONObject scope=req.getJSONObject("reviewedSourceSynthesis");Selected original=select(app,ts,store,lease.project(),scope.getString("conversation"),scope.getJSONArray("reviewedSourceRefs"),call,true);if(!scope.getString("sourceBasisDigest").equals(sourceSynthesisPin(original))||!scope.getString("reviewDigest").equals(full.opt("reviewedSourceSynthesisScopeDigest")))throw new SecurityException("Selected original document explanation Work scope changed.");
+            JSONObject one=new JSONObject().put("documentExplanationStudy",study).put("originalExplanatoryDocuments",original.explanatoryDocuments).put("sourceScopes",original.scopes).put("hostSelectedOriginalSourcesRevalidated",true).put("externalEffectsAuthorized",false);
+            if(one.toString().getBytes(StandardCharsets.UTF_8).length>2L*1024*1024)return null;if(!lease.current())throw new SecurityException("Selected original document explanation revoked.");
+            return new JSONObject().put("schema","asterion.control.reviewed-work-continual-experience-attachment/1").put("taskId",lease.id()).put("resultDigest",lease.digest()).put("actualNativeIndependentOutcomes",new JSONArray()).put("actualIndependentRelationalMechanismStudies",new JSONArray()).put("actualIndependentDocumentExplanationStudies",new JSONArray().put(one)).put("hostSelectedOriginalSourcesRevalidated",true).put("historicalValuesAreNotInvocationDefaults",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
+        }
         if(!unified&&!component&&!lab)return null;
         if(unified)ControlGoalLearningCycleWork.requireAdmitted(req);else if(component)ControlCompetenceAcquisitionWork.requireAdmitted(req);
         JSONObject task=ts.task(lease.id()),full=task==null?null:task.optJSONObject("result");
