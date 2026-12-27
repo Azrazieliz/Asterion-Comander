@@ -1,0 +1,289 @@
+{
+  "schema": "asterion.control.independent-original-multimodal-source-competency-receipt/1",
+  "originalSource": {
+    "actualDecodedRgbSha256": "996664ad3858907b95e5f655c85fdd35b5c95440a447cd176b4d40a7e9a6fb44",
+    "commit": "b015417337900ae8d3a6cce8df5cfedec673ed4d",
+    "figure": "media/Figure_04_03_02.png",
+    "license": "CC BY-NC-SA 4.0",
+    "module": "modules/m45439/index.cnxml",
+    "oracleIndependentOfNativeOutputs": true,
+    "originalModuleSha256": "631900fe2d5789af9a337862500b43f3726643f1a7c73bc91a1baa0b5e0e0a6d",
+    "originalSha256": "9f01cef679f021d2a44a11ae15a3d242b649d195b7a60aa08e1cea48867e4968",
+    "publisher": "OpenStax",
+    "rasterDecode": "original RGBA composited against white source page, no resampling",
+    "section": "Citric Acid Cycle and Oxidative Phosphorylation",
+    "selectedParagraphIds": [
+      "fs-id2196351",
+      "fs-id2746232",
+      "fs-id2168726",
+      "fs-id3014684",
+      "fs-id2076615"
+    ],
+    "selectedPassageSha256": "efc7bba0c5b5f918f918dd631faaeb5c11634cc0adb08d1aab48d2c8269ca535",
+    "work": "Concepts of Biology"
+  },
+  "originalMeasurement": "Actual host-native independent source image, original source passage, original ordinary English question and French follow-up correction; oracle not passed to native; no repeated run.",
+  "sourceRequestSha256": "04ab75ffae42c03a78fd903a91ae2304b58967445e4b4961684f400819571141",
+  "ordinaryStudySha256": "d0157fa277af6d2404ddd0fbd8462045cbeb20c9cb3c4a9a20047662a9fde876",
+  "predeclaredIndependentOracleSha256": "96ac05dde744474ee805002a81b1d85e87367a61508c90a91b7b1198baae29d7",
+  "actualNativeHostIdentity": {
+    "controlSourceRevision": "4ce78c03adc1ea67e55a51b697a9afbdfe7db9b4",
+    "controlSourceTree": "ebbd73230008f2a4127b9cdc6f2e280d6f749786",
+    "controlSharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "explicitSourceIdentityPin": true,
+    "sourceDirtyAtBuild": "false",
+    "controlNativeInputs": {
+      "schema": "asterion.control.native-inputs/2",
+      "sha256": "5fbe52f6eb90663e05d95192128e2100556c54a8c8564f4aa288f3c40bcfd155",
+      "files": 1618
+    }
+  },
+  "actualNativeHostIdentityMatched": true,
+  "actualKernelSha256": "9ca32fca2c43233ea5ff4b2761511499303ba0ce669a61825d874a91705c17bc",
+  "actualNativeIdentityMismatches": [],
+  "actualBuildQualification": "Successful host CLI build, no Android/JNI validation.",
+  "actualOriginalRasterObservationElapsedSeconds": 129.947,
+  "actualIndependentHostCheckedProjectionCount": 4,
+  "actualOriginalObserverReceipts": [
+    {
+      "nativeObserver": "native-original-pixel-relation-matrix",
+      "state": "executed-native-source-observation",
+      "actualElapsedMilliseconds": 859,
+      "candidateSourceProjectionCount": 0
+    },
+    {
+      "nativeObserver": "native-original-pixel-labelled-diagram",
+      "state": "executed-native-source-observation",
+      "actualElapsedMilliseconds": 801,
+      "candidateSourceProjectionCount": 1
+    },
+    {
+      "nativeObserver": "native-original-pixel-oriented-text-regions",
+      "state": "executed-native-source-observation",
+      "actualElapsedMilliseconds": 7696,
+      "candidateSourceProjectionCount": 1
+    },
+    {
+      "nativeObserver": "native-open-source-visual-language-context",
+      "state": "executed-native-source-observation",
+      "actualElapsedMilliseconds": 70709,
+      "candidateSourceProjectionCount": 1
+    },
+    {
+      "nativeObserver": "native-original-pixel-objective-relevance",
+      "state": "unresolved-native-observation",
+      "actualElapsedMilliseconds": 1007,
+      "candidateSourceProjectionCount": null
+    },
+    {
+      "nativeObserver": "native-connected-original-photo-scene",
+      "state": "executed-native-source-observation",
+      "actualElapsedMilliseconds": 8643,
+      "candidateSourceProjectionCount": 1
+    }
+  ],
+  "actualOriginalObserverReceiptSha256": "e2975dafc2d8d1ae767f6390d5bcd44d9c419d93d60c096bc7df70b437e36af0",
+  "actualSourceProjectionTextByteCounts": [
+    {
+      "schema": "asterion.control.original-pixel-labelled-diagram/1",
+      "sourceRoot": "reviewed-source-labelled-diagram:c0f97ad07c4f80d0ebd0c185b2b5fd399383ec86892107bffb4da1576dd979df",
+      "sourceSha256": "c0f97ad07c4f80d0ebd0c185b2b5fd399383ec86892107bffb4da1576dd979df",
+      "actualTextBytes": 214222
+    },
+    {
+      "schema": "asterion.control.original-pixel-oriented-text-region-context/1",
+      "sourceRoot": "reviewed-source-oriented-glyph:89c661cb12865fd6dc42933e3c6d9ce42c88a2f36113c6da6ac6e79251959486",
+      "sourceSha256": "89c661cb12865fd6dc42933e3c6d9ce42c88a2f36113c6da6ac6e79251959486",
+      "actualTextBytes": 35141
+    },
+    {
+      "schema": "asterion.control.open-source-visual-language-context/1",
+      "sourceRoot": "reviewed-visual-language:4e39d2d12c7aad0231388041cfb033ebbd9bb4123c575321f9e25c1f70cf6d40",
+      "sourceSha256": "4e39d2d12c7aad0231388041cfb033ebbd9bb4123c575321f9e25c1f70cf6d40",
+      "actualTextBytes": 7979383
+    },
+    {
+      "schema": "asterion.control.owned-automatic-consistent-scene-graph/1",
+      "sourceRoot": "reviewed-image:461fa3cd6caba16ebd4841954dd90ed6166ac62f7de94cf86e1438454262145c",
+      "sourceSha256": "461fa3cd6caba16ebd4841954dd90ed6166ac62f7de94cf86e1438454262145c",
+      "actualTextBytes": 401706
+    }
+  ],
+  "actualOrdinaryInteractionReceipts": [
+    {
+      "turn": 0,
+      "language": "en",
+      "originalQuestion": "Please explain this three-panel scientific illustration to someone seeing it for the first time, using the attached source passage as background. What distinct process is shown in panels (a) and (b), and how does the combined view in (c) connect them? Describe the different directions of hydrogen-ion movement in the two processes and use the diagram's labels or positions where relevant. Suppose that the difference in hydrogen-ion concentration across the membrane disappears even though the electron transfer continues; explain what this would change about the ATP-producing mechanism. Distinguish the visible evidence and the passage from your inference.",
+      "actualNativeResponse": "The retained source evidence does not currently qualify a reusable concept. I need distinct actual visual examples with independently grounded source-language references and competing regions, not merely matching class names.",
+      "actualNativeAct": "native-open-source-perceptual-concept-context",
+      "actualResultState": "answered",
+      "actualResponseElapsedSeconds": 80.783,
+      "totalElapsedSeconds": 210.743,
+      "rawReceiptSha256": "29a937689dc037b5b53e4349721157a76bf3404f1a9213f2bb3894fe64fee275",
+      "actualNativePhaseTimings": [
+        {
+          "elapsedMs": 61036.639213,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 60.664259,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 36.342555999999995,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 1951.3755509999999,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 1002.855641,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 840.1120159999999,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 57.487919999999995,
+          "originalPhase": "parse-native"
+        }
+      ],
+      "originalRequestByteCount": 17648786,
+      "actualResponseByteCount": 52923121
+    },
+    {
+      "turn": 1,
+      "language": "fr",
+      "originalQuestion": "Je corrige ma dernière hypothèse : je ne voulais pas supposer que le transfert d'électrons continue. Imagine plutôt qu'il s'arrête, mais que le gradient existe encore au départ. Qu'est-ce qui change dans ton explication, et quel rôle le panneau (b) conserve-t-il ?",
+      "actualNativeResponse": "J’ai formulé 0 hypothèses à partir des relations observées. 0 disposent d’exemples indépendants; aucune n’est une loi établie.",
+      "actualNativeAct": "general-hypothesis-formation",
+      "actualResultState": "answered",
+      "actualResponseElapsedSeconds": 120.099,
+      "totalElapsedSeconds": 330.876,
+      "rawReceiptSha256": "ff39705f865413ffd5b06a53de0675dd595a5579a8554099fe00161e910b99ac",
+      "actualNativePhaseTimings": [
+        {
+          "elapsedMs": 54907.193459,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 21.557433,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 7.354621000000001,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 179.954522,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 22.830195,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 831.4075680000001,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 22674.447103,
+          "originalPhase": "parse-native"
+        },
+        {
+          "elapsedMs": 261.133885,
+          "originalPhase": "mixed-source-acquire"
+        },
+        {
+          "elapsedMs": 6491.987036,
+          "originalPhase": "parse-native"
+        },
+        {
+          "elapsedMs": 92.10552700000001,
+          "originalPhase": "interpret"
+        },
+        {
+          "elapsedMs": 413.18834,
+          "originalPhase": "reason"
+        },
+        {
+          "elapsedMs": 5576.719513,
+          "originalPhase": "verify"
+        },
+        {
+          "elapsedMs": 117.554806,
+          "originalPhase": "answer"
+        }
+      ],
+      "originalRequestByteCount": 34930998,
+      "actualResponseByteCount": 53743174
+    }
+  ],
+  "independentCompetencyCriteria": [
+    {
+      "id": "A",
+      "requirement": "Correctly identifies panel a as the electron transport chain across the inner mitochondrial membrane and panel b as ATP synthase, not interchangeable.",
+      "turn": 0,
+      "assessment": "not-met",
+      "reason": "Ordinary answer addressed concept acquisition rather than the original scientific explanation."
+    },
+    {
+      "id": "B",
+      "requirement": "Both hydrogen-ion directions accurately distinguished: a moves from matrix into intermembrane space, b returns down the gradient into matrix.",
+      "turn": 0,
+      "assessment": "not-met",
+      "reason": "Ordinary answer addressed concept acquisition rather than the original scientific explanation."
+    },
+    {
+      "id": "C",
+      "requirement": "Panel c integrates electron chain, ATP synthase and the citric acid cycle; states connection from NADH to electron transport or same explicit visible molecule/process dependency, rather than only naming components.",
+      "turn": 0,
+      "assessment": "not-met",
+      "reason": "Ordinary answer addressed concept acquisition rather than the original scientific explanation."
+    },
+    {
+      "id": "D",
+      "requirement": "Panel b makes ATP from ADP and inorganic phosphate, with gradient supplying energy.",
+      "turn": 0,
+      "assessment": "not-met",
+      "reason": "Ordinary answer addressed concept acquisition rather than the original scientific explanation."
+    },
+    {
+      "id": "E",
+      "requirement": "Counterfactual equal concentration weakens or eliminates proton-motive contribution and ATP production by this mechanism even if electron transport continues; qualifies that electrical gradient can still contribute or assumption about effective electrochemical gradient if stated.",
+      "turn": 0,
+      "assessment": "not-met",
+      "reason": "Ordinary answer addressed concept acquisition rather than the original scientific explanation."
+    },
+    {
+      "id": "F",
+      "requirement": "Separates source observations/corroborating passage from conditional inference, including at least one concrete panel position, label or direction grounded in the illustration.",
+      "turn": 0,
+      "assessment": "not-met",
+      "reason": "Ordinary answer addressed concept acquisition rather than the original scientific explanation."
+    },
+    {
+      "id": "G",
+      "requirement": "French follow-up correctly revises earlier counterfactual only, preserves remaining panel relationships; no ongoing electron-chain pumping, existing gradient may transiently drive ATP synthase until depleted.",
+      "turn": 1,
+      "assessment": "not-met",
+      "reason": "Ordinary response reported zero generated hypotheses rather than revising the earlier hypothetical condition."
+    },
+    {
+      "id": "H",
+      "requirement": "Natural French answer explicitly states what changed, distinguishes previous premise of disappeared gradient while electron transfer continues from new premise with existing gradient and stopped transfer.",
+      "turn": 1,
+      "assessment": "not-met",
+      "reason": "Ordinary response reported zero generated hypotheses rather than revising the earlier hypothetical condition."
+    }
+  ],
+  "independentFullyMetCriteria": 0,
+  "independentPartiallyMetCriteria": 0,
+  "totalIndependentCriteria": 8,
+  "actualTotalElapsedSeconds": 330.876,
+  "actualCompetencyEstablished": false,
+  "observedFailureMechanism": "First ordinary response terminally selected native-open-source-perceptual-concept-context despite source explanation objective; second selected general-hypothesis-formation despite explicit correction to a hypothetical premise. Generic visual semantics were weak; source visual-language observer took 70.709s and its exact projection body was about 8 MB; general route and latency remain unresolved on this frozen build.",
+  "newActivationOrPublicationAuthorized": false
+}

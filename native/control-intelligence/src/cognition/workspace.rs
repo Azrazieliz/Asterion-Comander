@@ -137,6 +137,7 @@ struct Interaction{
     #[serde(default)] document_preliminary_scope_attempted:bool,
     #[serde(skip)] meaning_memory_grant:u64,
 }
+mod source_requested_operation;
 mod cursor_cache;
 pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
 /// Exact serialized extent without allocating a speculative full checkpoint

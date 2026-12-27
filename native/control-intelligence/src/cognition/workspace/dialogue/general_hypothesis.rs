@@ -125,34 +125,21 @@ fn suggestion_text(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Resu
 /// Native speech-act qualification, independent of domain examples. A
 /// source-trained lexical hypothesis/discovery cue initiates actual learning.
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de")||s.text.len()>1024{return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let min=control_language_structure::lexical_knowledge::minimum_verification_memory()?;if memory/2<min{return Ok(false);}
- let words=s.text.split_whitespace().map(|w|w.trim_matches(|c:char|!c.is_alphabetic()).to_lowercase()).filter(|w|!w.is_empty()).collect::<Vec<_>>();
- if matches!(s.language.as_str(),"en"|"auto")&&!words.iter().any(|w|w.starts_with("hypoth")||w.starts_with("generali")||w.starts_with("regular")||w.starts_with("régular")||w.starts_with("conject")){return Ok(false);}
- let mut language=s.language.clone();if matches!(language.as_str(),"auto"|"en"){let selection=automatic_language::candidates(s,grant)?;if selection.languages.len()==1&&matches!(selection.languages[0].as_str(),"fr"|"de"){language=selection.languages[0].clone();}else{language="en".into();}}
- let mut witnesses=vec![];let mut contract=Value::Null;
- if language=="en"{
-  if !words.iter().any(|w|w.starts_with("hypoth")||w.starts_with("generali")||w.starts_with("regular")||w.starts_with("conject")){return Ok(false);}
-  let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
-  let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);
-  let mut concepts=BTreeSet::new();for(a,p)in [("hypothesis","n"),("regularity","n"),("generalization","n"),("hypothesize","v"),("generalize","v")]{concepts.extend(bank.original_candidates(a,p,cancel)?.into_keys());}
-  let g=control_language_structure::analyze(model,&s.text,memory,cancel)?;contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&g,&Value::Null).unwrap_or(Value::Null);
-  for n in g["tokens"].as_array().into_iter().flatten(){let w=n["surface"].as_str().unwrap_or_default();let part=match n["partOfSpeech"].as_str(){Some("VERB")=>"v",Some("NOUN")=>"n",_=>continue};let mut forms=BTreeSet::from([w.to_lowercase()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(w));}
-   for form in forms{let ids=bank.original_candidates(&form,part,cancel)?.into_keys().collect::<BTreeSet<_>>();let shared=ids.intersection(&concepts).cloned().collect::<Vec<_>>();if !shared.is_empty(){witnesses.push(json!({"originalToken":w,"sourceSpan":n["byteSpan"],"sharedOriginalConcepts":shared,"nativeStructureRole":n["relation"]}));}}
-  }
- }else{
-  let pack=match control_language_structure::multilingual_pack::get(&language,memory){Ok(Some(v))=>v,Ok(None)=>return Ok(false),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
-  let g=control_language_structure::analyze(&pack.model,&s.text,memory,cancel)?;contract=control_language_structure::objective::source_contract_from_graph(&pack.model,&s.text,&g,&Value::Null).unwrap_or(Value::Null);let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);
-  for n in g["tokens"].as_array().into_iter().flatten().filter(|n|matches!(n["partOfSpeech"].as_str(),Some("NOUN"|"VERB"))){
-   let w=n["surface"].as_str().unwrap_or_default();let mut forms=BTreeSet::from([w.to_lowercase()]);if let Some(space)=&pack.model.semantic{forms.extend(space.lemmas(w));}
-   for form in forms{for sense in bank.english_senses(&language,&form,None,cancel)?{if sense["englishOriginalConcept"]["originalSynset"]["members"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|w|matches!(w.to_lowercase().as_str(),"hypothesis"|"hypothesize"|"regularity"|"generalization"|"generalize")){witnesses.push(json!({"originalToken":w,"sourceSpan":n["byteSpan"],"interlingualOriginalSense":sense,"nativeStructureRole":n["relation"]}));}}}
-  }
- }
- if witnesses.is_empty(){return Ok(false);}
- // Require a genuine request for hypotheses rather than a topic mention or
- // owner assertion about an existing hypothesis.
- if !s.text.trim_end().ends_with('?')&&!words.first().is_some_and(|v|matches!(v.as_str(),"discover"|"form"|"infer"|"generate"|"propose"|"hypothesize"|"generalize")){return Ok(false);}
- s.language=language;s.meaning=json!({"act":"general-hypothesis-formation","composition":SCHEMA,"originalObjective":s.text,"sourceIntentWitnesses":witnesses,"sourceObligationContract":contract,"sourceGraphInduction":true,"externalEffectsAuthorized":false});
+ let mut language=s.language.clone();if matches!(language.as_str(),"auto"|"en"){let selection=automatic_language::candidates(s,grant)?;if selection.languages.len()==1&&matches!(selection.languages[0].as_str(),"fr"|"de"|"ja"){language=selection.languages[0].clone();}else{language="en".into();}}
+ let model=if language=="en"{match control_language_structure::embedded::model(memory/2){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(&language,memory/2){Ok(Some(v))=>&v.model,Ok(None)=>return Ok(false),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}};
+ let direct=["hypothesize","generalize","conjecture"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
+ let mut qualified=["form","formulate","generate","propose","derive","infer","discover"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
+ qualified.extend(["hypothesis","regularity","generalization","conjecture"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"})));
+ let ontology=json!([{"operationId":"induce-source-hypotheses","requiresOriginalArgumentRole":true,"anchorConcepts":qualified},{"operationId":"induce-source-hypotheses-directly","requiresOriginalArgumentRole":false,"anchorConcepts":direct}]);
+ let proof=crate::cognition::workspace::source_requested_operation::select(s,model,&ontology,grant,cancel)?;
+ let Some(witnesses)=proof["actualQualifiedRequestedOperationScopes"].as_array().filter(|v|!v.is_empty())else{return Ok(false);};
+ if proof["actualOtherPrimaryRequestedOperationPresent"]!=false||proof["actualOriginalOperationGroundingComplete"]!=true{return Ok(false);}
+ // Only the independently grounded original requested predicate may invoke
+ // induction. Hypothesis nouns in owner corrections, evidence questions,
+ // and unrelated subordinate clauses remain ordinary contextual content.
+ s.language=language;s.meaning=json!({"act":"general-hypothesis-formation","composition":SCHEMA,"originalObjective":s.text,"sourceIntentWitnesses":witnesses,"sourceObligationContract":proof["actualOriginalRequestContract"],"actualSharedNativeRequestedOperationProof":proof,"sourceGraphInduction":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;Ok(true)
 }
 pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
