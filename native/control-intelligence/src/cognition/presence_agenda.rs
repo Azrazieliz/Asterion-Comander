@@ -59,9 +59,10 @@ impl Agenda{
   // Successive rounds expose potential dependency chains only if every
   // other exact prerequisite can also be supported by this same graph.
   // This is a proposal dependency analysis, not a permission or completion.
-  loop{if c.load(Ordering::Acquire){return Err("E_CANCELLED: initiative readiness closure".into());}let before=conditional.len();
-   for(n,_) in &targets{if !conditional.contains(n.id.as_str())&&n.prerequisites.iter().all(|p|conditional.contains(p.as_str())){conditional.insert(n.id.as_str());}}
-   if conditional.len()==before{break;}
+  let mut pending=BTreeMap::<&str,usize>::new();let mut ready=VecDeque::<&str>::new();
+  for(n,_) in &targets{let id=n.id.as_str();if conditional.contains(id){continue;}let missing=n.prerequisites.iter().filter(|p|!conditional.contains(p.as_str())).count();pending.insert(id,missing);if missing==0{ready.push_back(id);}}
+  while let Some(node)=ready.pop_front(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: initiative readiness closure".into());}if !conditional.insert(node){continue;}
+   for child in self.dependents.get(node).into_iter().flatten(){if let Some(missing)=pending.get_mut(child.as_str()){if *missing>0{*missing-=1;if *missing==0{ready.push_back(child.as_str());}}}}
   }
   let mut unresolved=BTreeMap::<String,Value>::new();for(n,_)in &targets{
    if conditional.contains(n.id.as_str()){continue;}

@@ -88,7 +88,7 @@ def decode(raw):
     if at!=len(raw): raise ValueError('trailing component wire bytes')
     return v
 "#;
-const JS_WIRE:&str=r#"
+pub(super) const JS_WIRE:&str=r#"
 const WMAX=16*1024*1024,WDEPTH=96,WITEMS=1000000;
 const strictText=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 function wireText(s){const b=Buffer.from(s,'utf8');if(strictText.decode(b)!==s)throw Error('strict wire UTF-8');return b;}
