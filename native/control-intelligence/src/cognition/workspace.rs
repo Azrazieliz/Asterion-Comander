@@ -2520,12 +2520,18 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         // each observed request against the live scoped receipt before use.
         discourse["partnerObservations"]=s.discourse["partnerObservations"].clone();
     }
+    let compact_host=q["compactHostResult"]==true;
+    let sealed_checkpoint=seal(&s)?;
+    // The sealed state is the exact authoritative representation of these
+    // serialized fields. With an explicitly negotiated host transport,
+    // construct no second potentially multi-megabyte JSON clone.
+    fn top_value<'a>(compact:bool,checkpoint:&Value,key:&str,value:&'a Value)->&'a Value{if compact&&checkpoint["value"].get(key).is_some(){&Value::Null}else{value}}
     let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,"nativePresencePlan":native_presence_plan,
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
-        "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
-        "interpretations":s.interpretations,"answers":s.answers,
-        "explanationSteps":if s.phase=="done"&&s.meaning["explain"]==true&&s.responses.iter().all(|step|step["belief"].is_string()){json!(s.responses)}else{Value::Null},"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
+        "checkpoint":null,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":top_value(compact_host,&sealed_checkpoint,"meaning",&s.meaning),
+        "interpretations":top_value(compact_host,&sealed_checkpoint,"interpretations",&s.interpretations),"answers":top_value(compact_host,&sealed_checkpoint,"answers",&s.answers),
+        "explanationSteps":if s.phase=="done"&&s.meaning["explain"]==true&&s.responses.iter().all(|step|step["belief"].is_string()){json!(s.responses)}else{Value::Null},"plan":top_value(compact_host,&sealed_checkpoint,"plan",&s.plan),"capabilityPlans":top_value(compact_host,&sealed_checkpoint,"capabilityPlans",&s.capability_plans),"blocker":top_value(compact_host,&sealed_checkpoint,"blocker",&s.blocker),"revisionReceipt":top_value(compact_host,&sealed_checkpoint,"revisionReceipt",&s.revision_receipt),
         "reviewedEvidence":if s.evidence.is_empty(){Value::Null}else{s.evidence.progress()},
         "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
         "contextCorrectionOffer":correction_offer,"paraphraseFeedback":s.paraphrase_receipt,"paraphraseFeedbackOffer":paraphrase_feedback::offer(&s),"generalObjectiveAnalysis":s.objective_analysis,
@@ -2546,11 +2552,15 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "twoAnswerRoles":s.meaning["contextModel"]["twoAnswerRoles"]==true,
                 "factorizedComposition":s.meaning["contextModel"]["factorizedComposition"]==true,
                 "groundedRoleTransfer":s.meaning["contextModel"]["groundedRoleTransfer"]==true})
-        }else{Value::Null},"context":{"knowledge":s.knowledge,"nativeLearning":s.learning,"discourse":discourse,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources,"sourceSemanticDependencies":s.learning.source_semantic.provenance()},
+        }else{Value::Null},"context":{"knowledge":null,"nativeLearning":null,"discourse":discourse,"selfModel":null,"modelRevision":s.model["revision"],"sourceDependencies":sources,"sourceSemanticDependencies":s.learning.source_semantic.provenance()},
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0,"terminalTurnObserversExecuted":observe_terminal_turn,"actualPhaseWallTimings":phase_wall_receipts,"actualTerminalObserverWallMs":observer_wall_ms,"actualNativeRequestWallMs":native_request_started.elapsed().as_secs_f64()*1000.},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
         "generalLanguageQualified":false,"generalIntelligenceQualified":false});
+    if !compact_host||sealed_checkpoint["value"].get("knowledge").is_none(){result["context"]["knowledge"]=encode(&s.knowledge)?;}
+    if !compact_host||sealed_checkpoint["value"].get("learning").is_none(){result["context"]["nativeLearning"]=encode(&s.learning)?;}
+    if !compact_host||sealed_checkpoint["value"].get("experiences").is_none(){result["context"]["selfModel"]=encode(&s.experiences)?;}
+    result["checkpoint"]=sealed_checkpoint;
     if result["state"]=="suspended"&&q["cacheContinuation"]==true{
         if let Some(reference)=cursor_cache::retain(s,q,&result["checkpoint"],memory){syntax_scope.retain_exact_host_continuation();result["continuationReference"]=reference;}
     }else if let Some(id)=q["requestId"].as_str(){cursor_cache::retire(id);}
@@ -2558,13 +2568,13 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // equal subtrees from its exact sealed durable checkpoint. Source facts
     // and ordinary context are unchanged; avoid serializing the same large
     // reviewed measurement/knowledge value several times across JNI.
-    if q["compactHostResult"]==true{
+    if compact_host{
         let mut top=Vec::<&str>::new();let mut context_fields=Vec::<&str>::new();
         for key in ["meaning","interpretations","answers","plan","capabilityPlans","blocker","revisionReceipt"]{
-            if result.get(key).is_some()&&result["checkpoint"]["value"].get(key).is_some()&&result[key]==result["checkpoint"]["value"][key]{top.push(key);}
+            if result.get(key).is_some()&&result["checkpoint"]["value"].get(key).is_some(){top.push(key);}
         }
         for (outer,inner) in [("knowledge","knowledge"),("nativeLearning","learning"),("selfModel","experiences")]{
-            if result["context"].get(outer).is_some()&&result["checkpoint"]["value"].get(inner).is_some()&&result["context"][outer]==result["checkpoint"]["value"][inner]{context_fields.push(outer);}
+            if result["context"].get(outer).is_some()&&result["checkpoint"]["value"].get(inner).is_some(){context_fields.push(outer);}
         }
         if !top.is_empty()||!context_fields.is_empty(){
             let checkpoint_digest=result["checkpoint"]["digest"].clone();
