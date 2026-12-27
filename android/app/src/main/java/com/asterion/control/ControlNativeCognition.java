@@ -446,11 +446,28 @@ final class ControlNativeCognition {
             .put("reason","A compatible acquired profile is required; physical grant renewal cannot change it");
         return result;
     }
+    /** Rehydrate only negotiated, fixed exact field references from the
+     * sealed durable native checkpoint. This is a transport representation,
+     * not a new inference, evidence source, permission or context revision. */
+    private static JSONObject rehydrateSharedCheckpointResult(JSONObject result)throws Exception{
+        JSONObject shared=result.optJSONObject("exactSharedCheckpointTransport");
+        if(shared==null)return result;
+        JSONObject checkpoint=result.optJSONObject("checkpoint"),value=checkpoint==null?null:checkpoint.optJSONObject("value"),context=result.optJSONObject("context");
+        if(value==null||context==null||!"asterion.control.exact-shared-interaction-output/1".equals(shared.optString("schema"))||
+           !checkpoint.getString("digest").equals(shared.optString("checkpointDigest"))||!Boolean.TRUE.equals(shared.opt("originalReviewAuthorityUnchanged")))throw new SecurityException("native_shared_checkpoint_output_binding_changed");
+        Set<String> allowedTop=Set.of("meaning","interpretations","answers","plan","capabilityPlans","blocker","revisionReceipt"),seen=new java.util.HashSet<>();
+        JSONArray top=shared.getJSONArray("sharedTopLevelFields"),nested=shared.getJSONArray("sharedContextFields");
+        for(int i=0;i<top.length();i++){String k=top.getString(i);if(!allowedTop.contains(k)||!seen.add(k)||result.has(k)||!value.has(k))throw new SecurityException("native_shared_checkpoint_field_changed");result.put(k,value.get(k));}
+        seen.clear();
+        for(int i=0;i<nested.length();i++){String k=nested.getString(i),source=switch(k){case "knowledge"->"knowledge";case "nativeLearning"->"learning";case "selfModel"->"experiences";default->"";};
+            if(source.isEmpty()||!seen.add(k)||context.has(k)||!value.has(source))throw new SecurityException("native_shared_context_field_changed");context.put(k,value.get(source));}
+        result.remove("exactSharedCheckpointTransport");return result;
+    }
     /** Optional exact native in-process cursor: the encrypted durable
      * checkpoint remains the authority and the fallback. No new source or
      * continuation is granted by the token itself. */
     private static JSONObject callWithExactCursorCache(JSONObject state,JSONObject nativeRequest,Kernel kernel)throws Exception{
-        nativeRequest.put("cacheContinuation",true);
+        nativeRequest.put("cacheContinuation",true).put("compactHostResult",true);
         JSONObject reference=state.optJSONObject("localCursorReference"),checkpoint=nativeRequest.optJSONObject("checkpoint");
         if(reference!=null&&checkpoint!=null&&!nativeRequest.has("rebaseContext")&&!nativeRequest.has("appendReviewedObservation")&&
             !nativeRequest.has("removeSources")&&!nativeRequest.has("removeRules")&&
@@ -462,7 +479,7 @@ final class ControlNativeCognition {
             JSONObject compact=new JSONObject();
             for(java.util.Iterator<String> it=nativeRequest.keys();it.hasNext();){String key=it.next();if(!"checkpoint".equals(key))compact.put(key,nativeRequest.get(key));}
             compact.put("checkpointReference",reference);
-            try{return kernel.call(compact);}
+            try{return rehydrateSharedCheckpointResult(kernel.call(compact));}
             catch(IllegalStateException unavailable){
                 // A missing volatile cursor has not executed a native step.
                 // Resume the exact already-admitted durable checkpoint once.
@@ -471,7 +488,7 @@ final class ControlNativeCognition {
                 state.remove("localCursorReference");
             }
         }
-        return kernel.call(nativeRequest);
+        return rehydrateSharedCheckpointResult(kernel.call(nativeRequest));
     }
     private static void retainExactCursorReference(JSONObject state,JSONObject nativeRequest,JSONObject checkpoint,JSONObject result)throws Exception{
         JSONObject reference=result.optJSONObject("continuationReference");result.remove("continuationReference");state.remove("localCursorReference");
@@ -952,10 +969,10 @@ final class ControlNativeCognition {
                                                   VolatileAdmission admission,JSONObject request)throws Exception{
         long reservation=original.optLong("memory_bytes",32L<<20);
         JSONObject grant=new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4);
-        request.put("grant",grant).put("memory_bytes",reservation);
+        request.put("grant",grant).put("memory_bytes",reservation).put("compactHostResult",true);
         while(true){
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
-            JSONObject result=kernel.call(request);JSONObject checkpoint=result.getJSONObject("checkpoint");
+            JSONObject result=rehydrateSharedCheckpointResult(kernel.call(request));JSONObject checkpoint=result.getJSONObject("checkpoint");
             if(!"suspended".equals(result.optString("state")))return result.put("retention","volatile-history-disabled");
             boolean stop=stalled(request.optJSONObject("checkpoint"),checkpoint,result);
             if(stop&&admission!=null&&policyBoundary(result)==null&&result.optJSONObject("blocker")!=null){

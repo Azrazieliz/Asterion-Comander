@@ -2554,6 +2554,25 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if result["state"]=="suspended"&&q["cacheContinuation"]==true{
         if let Some(reference)=cursor_cache::retain(s,q,&result["checkpoint"],memory){syntax_scope.retain_exact_host_continuation();result["continuationReference"]=reference;}
     }else if let Some(id)=q["requestId"].as_str(){cursor_cache::retire(id);}
+    // A native host that explicitly supports this transport can rehydrate
+    // equal subtrees from its exact sealed durable checkpoint. Source facts
+    // and ordinary context are unchanged; avoid serializing the same large
+    // reviewed measurement/knowledge value several times across JNI.
+    if q["compactHostResult"]==true{
+        let mut top=Vec::<&str>::new();let mut context_fields=Vec::<&str>::new();
+        for key in ["meaning","interpretations","answers","plan","capabilityPlans","blocker","revisionReceipt"]{
+            if result.get(key).is_some()&&result["checkpoint"]["value"].get(key).is_some()&&result[key]==result["checkpoint"]["value"][key]{top.push(key);}
+        }
+        for (outer,inner) in [("knowledge","knowledge"),("nativeLearning","learning"),("selfModel","experiences")]{
+            if result["context"].get(outer).is_some()&&result["checkpoint"]["value"].get(inner).is_some()&&result["context"][outer]==result["checkpoint"]["value"][inner]{context_fields.push(outer);}
+        }
+        if !top.is_empty()||!context_fields.is_empty(){
+            let checkpoint_digest=result["checkpoint"]["digest"].clone();
+            for key in &top{result.as_object_mut().unwrap().remove(*key);}
+            if let Some(context)=result["context"].as_object_mut(){for key in &context_fields{context.remove(*key);}}
+            result["exactSharedCheckpointTransport"]=json!({"schema":"asterion.control.exact-shared-interaction-output/1","checkpointDigest":checkpoint_digest,"sharedTopLevelFields":top,"sharedContextFields":context_fields,"originalReviewAuthorityUnchanged":true});
+        }
+    }
     Ok(result)
 }
 

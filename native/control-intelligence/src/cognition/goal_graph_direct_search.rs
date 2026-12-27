@@ -9,6 +9,7 @@ use super::*;
 use std::sync::atomic::{AtomicBool,Ordering};
 use crate::cognition::continuation;
 const SCHEMA:&str="asterion.control.actual-native-graph-fit-frontier/1";
+const STRUCTURAL_SCHEMA:&str="asterion.control.actual-native-graph-fit-frontier/2";
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native graph fit transfer".into())}else{Ok(())}}
 fn current_ports(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize)->R<()>{
  if depth>64{return Err("E_RESOURCE: native graph original role nesting".into());}if s["optional"]==true||s["kind"]=="supplied-by-upstream"{return Ok(());}
@@ -21,7 +22,7 @@ fn current_ports(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize)->R<()>{
 /// already excluded any retained source or source-content overlap with the
 /// independent assessment. Require every original graph stage in that exact
 /// revalidated inventory, rather than taking an unrelated current skill.
-fn prepare(q:&Value,mapping:&Value,corpus:&Value,c:&AtomicBool)->R<Vec<Value>>{
+fn prepare(q:&Value,mapping:&Value,corpus:&Value,structural:bool,c:&AtomicBool)->R<Vec<Value>>{
  let mut current=vec![];for role in mapping["inputRoles"].as_array().into_iter().flatten(){current_ports(&role["shape"],&format!("/{}",esc(st(role,"role")?)),&mut current,0)?;}
  let desired=st(mapping,"fieldRole")?;let types=current.iter().filter_map(|p|Some((p.path.clone(),grammar_type(&p.shape)?))).collect::<BTreeMap<_,_>>();
  let base=corpus.as_array().ok_or("E_INTEGRITY: exact current original native operator inventory")?;
@@ -42,10 +43,13 @@ fn prepare(q:&Value,mapping:&Value,corpus:&Value,c:&AtomicBool)->R<Vec<Value>>{
   if b["wholeGraphIndependentAssessmentSource"].is_object(){let source=&b["wholeGraphIndependentAssessmentSource"];if source["sourceId"].as_str().is_some_and(|r|held_roots.contains(r))||!witness_pins(source).is_disjoint(&held_pins){continue;}dependency.extend(source["sourceId"].as_str().map(str::to_owned));pins.extend(witness_pins(source));support.push(source.clone());}
   if !support.iter().any(|r|r["supportKind"]=="independent-assessment"){continue;}
   let mut original=BTreeSet::new();support.retain(|r|original.insert(r.to_string()));
-  let mut required=vec![];let mut available=true;
+  let mut required=vec![];let mut roots=vec![];let mut available=true;
   for stage in stages{let id=st(stage,"id")?;let external=b["externalInputShape"]["fields"].get(id).ok_or("E_INTEGRITY: original native graph external role interface")?;
-   if external_stage_roles(external,"",id,&current,&mut required,0).is_none(){available=false;break;}}
+   if structural{
+    if let Some(tree)=role_decomposition::tree(external,&format!("/{id}"),&current,0)?{roots.push(tree);}else{available=false;break;}
+   }else if external_stage_roles(external,"",id,&current,&mut required,0).is_none(){available=false;break;}}
   if !available{continue;}
+  roots.sort_by_key(|r|(r["choices"].as_array().map_or(usize::MAX,Vec::len),r["path"].as_str().unwrap_or("").to_owned()));
   let mut roles=vec![];for role in required{
    let mut choices=current.iter().filter(|p|native_skill::compatible(&p.shape,&role.shape)).map(|p|json!({"path":p.path,"literalRoleScore":exact_rank(&role.path,&p.path)})).collect::<Vec<_>>();
    choices.sort_by_key(|r|(std::cmp::Reverse(r["literalRoleScore"].as_u64().unwrap_or(0)),r["path"].as_str().unwrap_or("").to_owned()));
@@ -55,9 +59,10 @@ fn prepare(q:&Value,mapping:&Value,corpus:&Value,c:&AtomicBool)->R<Vec<Value>>{
   let mut outputs=vec![];current_ports(&b["outputShape"],"",&mut outputs,0)?;
   let mut targets=outputs.into_iter().filter(|p|native_skill::compatible(&p.shape,&mapping["outputShape"])||native_skill::compatible(&mapping["outputShape"],&p.shape)).map(|p|json!({"path":p.path,"literalRoleScore":usize::from(canon(&leaf(&p.path))==canon(desired))*1000,"outputShape":p.shape})).collect::<Vec<_>>();
   targets.sort_by_key(|r|(std::cmp::Reverse(r["literalRoleScore"].as_u64().unwrap_or(0)),r["path"].as_str().unwrap_or("").to_owned()));if targets.is_empty(){continue;}
-  let upper=roles.iter().map(|r|r["choices"].as_array().and_then(|a|a.first()).and_then(|r|r["literalRoleScore"].as_u64()).unwrap_or(0)).sum::<u64>()+targets[0]["literalRoleScore"].as_u64().unwrap_or(0);
-  plans.push(json!({"alias":name,"capsuleDigest":id,"originalInventoryWitnessPins":exact_inventory,"originalStageProgramDigests":stages.iter().map(|s|&s["programDigest"]).collect::<Vec<_>>(),
-   "originalTypedLinkDigest":sha(&json!(links).to_string()),"roles":roles,"targets":targets,"sourceLineage":dependency,"sourceContentLineage":pins,"retainedSourceEvidence":support,"inputTypes":types,"literalRoleScoreUpperBound":upper}));
+  let upper=(if structural{roots.iter().map(role_decomposition::upper).fold(0u64,u64::saturating_add)}else{roles.iter().map(|r|r["choices"].as_array().and_then(|a|a.first()).and_then(|r|r["literalRoleScore"].as_u64()).unwrap_or(0)).sum::<u64>()}).saturating_add(targets[0]["literalRoleScore"].as_u64().unwrap_or(0));
+  let mut plan=json!({"alias":name,"capsuleDigest":id,"originalInventoryWitnessPins":exact_inventory,"originalStageProgramDigests":stages.iter().map(|s|&s["programDigest"]).collect::<Vec<_>>(),
+   "originalTypedLinkDigest":sha(&json!(links).to_string()),"roles":roles,"targets":targets,"sourceLineage":dependency,"sourceContentLineage":pins,"retainedSourceEvidence":support,"inputTypes":types,"literalRoleScoreUpperBound":upper});
+  if structural{plan["structuralRoleRoots"]=json!(roots);}plans.push(plan);
  }
  plans.sort_by_key(|p|(std::cmp::Reverse(p["literalRoleScoreUpperBound"].as_u64().unwrap_or(0)),p["capsuleDigest"].as_str().unwrap_or("").to_owned(),p["alias"].as_str().unwrap_or("").to_owned()));Ok(plans)
 }
@@ -69,6 +74,7 @@ fn empty_assignment()->Value{json!({"selected":[],"next":[0],"done":false})}
 /// observations, not name equality, determine whether they work.
 /// Resource grant exhaustion keeps the precise search indices.
 fn next_assignment(plan:&Value,cursor:&mut Value,work:&mut u64)->R<Option<Value>>{
+ if let Some(roots)=plan["structuralRoleRoots"].as_array(){return role_decomposition::next(roots,cursor,work);}
  let roles=plan["roles"].as_array().ok_or("E_INTEGRITY: original graph required role alternatives")?;
  let mut selected=cursor["selected"].as_array().ok_or("E_INTEGRITY: graph role selection cursor")?.iter().map(|v|v.as_u64().map(|n|n as usize).ok_or("E_INTEGRITY: graph role choice index".to_owned())).collect::<R<Vec<_>>>()?;
  let mut next=cursor["next"].as_array().ok_or("E_INTEGRITY: graph role pending cursor")?.iter().map(|v|v.as_u64().map(|n|n as usize).ok_or("E_INTEGRITY: graph role pending index".to_owned())).collect::<R<Vec<_>>>()?;
@@ -88,26 +94,34 @@ fn candidate(q:&Value,plan:&Value,assignment:&Value,target:&Value,mapping:&Value
  let alias=st(plan,"alias")?;let cap=q["skills"].get(alias).ok_or("E_PROVENANCE: frozen original graph capability unavailable")?;
  if cap["digest"]!=plan["capsuleDigest"]{return Err("E_PROVENANCE: original graph capability revision changed".into());}
  let bindings=assignment["bindings"].as_object().ok_or("E_INTEGRITY: frozen original graph role assignment")?.iter().map(|(k,v)|Ok((k.clone(),v.as_str().ok_or("E_INTEGRITY: original role binding path")?.to_owned()))).collect::<R<BTreeMap<_,_>>>()?;
- let roles=plan["roles"].as_array().ok_or("E_INTEGRITY: frozen original graph required roles")?;
- if bindings.len()!=roles.len(){return Err("E_INTEGRITY: original native graph role assignment incomplete".into());}
- let mut score=0u64;for role in roles{let path=bindings.get(st(role,"path")?).ok_or("E_INTEGRITY: required original graph role missing")?;
-  let choice=role["choices"].as_array().and_then(|a|a.iter().find(|row|row["path"]==path.as_str())).ok_or("E_PROVENANCE: frozen original graph assignment is not an observed compatible role")?;
-  score=score.saturating_add(choice["literalRoleScore"].as_u64().unwrap_or(0));
- }
- if assignment["literalRoleScore"].as_u64()!=Some(score){return Err("E_INTEGRITY: original graph role evidence ranking changed".into());}
- let path=st(target,"path")?;let identity=sha(&json!([cap["digest"],bindings,path,"renewable-direct-graph-fit"]).to_string());let program=build_external(cap,path,&bindings,&identity)?;
- let donor=json!({"sourceRoot":format!("qualified-graph-operator:{identity}"),"sourceLineage":plan["sourceLineage"],"sourceContentLineage":plan["sourceContentLineage"],"retainedSourceEvidence":plan["retainedSourceEvidence"],"program":program,"inputTypes":plan["inputTypes"],
+ let path=st(target,"path")?;
+ let (identity,program)=if let Some(roots)=plan["structuralRoleRoots"].as_array(){
+  role_decomposition::validate(roots,assignment)?;
+  let assembled=assignment["assembled"].as_object().ok_or("E_INTEGRITY: exact original graph record assembly modes")?.iter().map(|(k,v)|(k.clone(),v.clone())).collect::<BTreeMap<_,_>>();
+  let identity=sha(&json!([cap["digest"],bindings,assembled,path,"renewable-structural-graph-fit"]).to_string());
+  let program=build_external_with_modes(cap,path,&bindings,&assembled,&identity)?;(identity,program)
+ }else{
+  let roles=plan["roles"].as_array().ok_or("E_INTEGRITY: frozen original graph required roles")?;
+  if bindings.len()!=roles.len(){return Err("E_INTEGRITY: original native graph role assignment incomplete".into());}
+  let mut score=0u64;for role in roles{let path=bindings.get(st(role,"path")?).ok_or("E_INTEGRITY: required original graph role missing")?;
+   let choice=role["choices"].as_array().and_then(|a|a.iter().find(|row|row["path"]==path.as_str())).ok_or("E_PROVENANCE: frozen original graph assignment is not an observed compatible role")?;
+   score=score.saturating_add(choice["literalRoleScore"].as_u64().unwrap_or(0));}
+  if assignment["literalRoleScore"].as_u64()!=Some(score){return Err("E_INTEGRITY: original graph role evidence ranking changed".into());}
+  let identity=sha(&json!([cap["digest"],bindings,path,"renewable-direct-graph-fit"]).to_string());let program=build_external(cap,path,&bindings,&identity)?;(identity,program)
+ };
+ let mut donor=json!({"sourceRoot":format!("qualified-graph-operator:{identity}"),"sourceLineage":plan["sourceLineage"],"sourceContentLineage":plan["sourceContentLineage"],"retainedSourceEvidence":plan["retainedSourceEvidence"],"program":program,"inputTypes":plan["inputTypes"],
   "actualFrozenWholeGraphDonor":{"originalCapsuleDigest":cap["digest"],"exactStageProgramDigests":plan["originalStageProgramDigests"],"originalTypedLinkDigest":plan["originalTypedLinkDigest"],"currentInputRoleCorrespondence":bindings,"originalTargetOutputPath":path,"currentOutputType":mapping["outputType"],"literalRoleScore":assignment["literalRoleScore"],"originalExternalRoleContractUsed":true,"exactOriginalNestedLinksPreserved":true,"completeOriginalStageContractsGuarded":true,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false}});
+ if plan["structuralRoleRoots"].is_array(){let receipt=&mut donor["actualFrozenWholeGraphDonor"];receipt["actualOriginalStructuralRoleDecomposition"]=json!({"originalRoleTreeDigest":sha(&plan["structuralRoleRoots"].to_string()),"selectedRecordAssemblyVariants":assignment["assembled"],"selectedOptionalOmissions":assignment["omitted"],"exactStructuralDecisionIndices":assignment["actualRoleDecompositionDecisions"],"noIndependentOutcomeUsed":true});}
  Ok(donor)
 }
 fn report(cursor:&Value,plans:usize)->Value{json!({"actualOriginalGraphPlanCount":plans,"actualCompletedGraphPlanCount":cursor["planAt"],"actualGraphFitCandidatesAttempted":cursor["attempted"],"actualGraphFitCounterexamples":cursor["contradicted"],"actualGraphConstructionBlockers":cursor["constructionBlocked"],"actualCurrentGraphRoleFrontierRemaining":cursor["planAt"].as_u64().unwrap_or(0)<plans as u64,"independentOutcomeLabelsConsulted":false,"externalEffectsAuthorized":false})}
 fn advance_target(cursor:&mut Value){cursor["targetAt"]=json!(cursor["targetAt"].as_u64().unwrap_or(0).saturating_add(1));cursor["candidate"]=Value::Null;cursor["caseAt"]=json!(0);cursor["vm"]=Value::Null;cursor["fitWitnesses"]=json!([]);}
 pub(in super::super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
- stop(c)?;let plans=prepare(q,mapping,corpus,c)?;let rows=fit.as_array().filter(|r|r.len()>=2).ok_or("E_EVIDENCE: current original graph construction observations")?;
+ stop(c)?;let structural=checkpoint.is_null()||checkpoint["schema"]==STRUCTURAL_SCHEMA;let schema=if structural{STRUCTURAL_SCHEMA}else{SCHEMA};let plans=prepare(q,mapping,corpus,structural,c)?;let rows=fit.as_array().filter(|r|r.len()>=2).ok_or("E_EVIDENCE: current original graph construction observations")?;
  if rows.iter().any(|r|r["partition"]!="fit"){return Err("E_SCOPE: graph fit frontier received nonconstruction observation".into());}
  let inventory=sha(&json!(plans).to_string());let fit_digest=sha(&fit.to_string());
- let mut cursor=if checkpoint.is_null(){json!({"schema":SCHEMA,"originalInventoryDigest":inventory,"originalFitDigest":fit_digest,"planAt":0,"assignmentCursor":empty_assignment(),"activeAssignment":null,"targetAt":0,"candidate":null,"caseAt":0,"vm":null,"fitWitnesses":[],"attempted":0,"contradicted":0,"constructionBlocked":0})}else{checkpoint.clone()};
- if cursor["schema"]!=SCHEMA||cursor["originalInventoryDigest"]!=inventory||cursor["originalFitDigest"]!=fit_digest{return Err("E_REVISION: original graph fit search source scope changed".into());}
+ let mut cursor=if checkpoint.is_null(){json!({"schema":schema,"originalInventoryDigest":inventory,"originalFitDigest":fit_digest,"planAt":0,"assignmentCursor":empty_assignment(),"activeAssignment":null,"targetAt":0,"candidate":null,"caseAt":0,"vm":null,"fitWitnesses":[],"attempted":0,"contradicted":0,"constructionBlocked":0})}else{checkpoint.clone()};
+ if cursor["schema"]!=schema||cursor["originalInventoryDigest"]!=inventory||cursor["originalFitDigest"]!=fit_digest{return Err("E_REVISION: original graph fit search source scope changed".into());}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=engineering::resident_bytes(&json!({"plans":plans,"cursor":cursor}))?.saturating_mul(2);
  if held>=memory{return Ok(json!({"state":"suspended","checkpoint":cursor,"reason":{"kind":"memory","minimumMemoryBytes":held.saturating_add(1)},"receipt":report(&cursor,plans.len())}));}
  let mut fuel=grant["steps"].as_u64().unwrap_or(4096);

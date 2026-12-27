@@ -6,6 +6,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 #[path="goal_graph_link_overlay.rs"] mod link_overlay;
 #[path="goal_graph_direct_search.rs"] pub(super) mod direct_search;
+#[path="goal_graph_role_decomposition.rs"] mod role_decomposition;
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
 fn related(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}
@@ -78,22 +79,31 @@ fn build(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R
  let tail=target.strip_prefix('/').ok_or("E_SCOPE: original graph target output")?;let(stage,path)=tail.split_once('/').unwrap_or((tail,""));let path=if path.is_empty(){String::new()}else{format!("/{path}")};
  let p=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":{"op":"let","bindings":lets,"body":select(variable(stage),&path)}});engineering::validate_owned_execution(&p)?;Ok(p)
 }
-fn external_argument(shape:&Value,path:&str,stage:&str,bindings:&BTreeMap<String,String>,depth:u8)->R<Option<Value>>{
- if depth>16{return Err("E_RESOURCE: original external graph role nesting".into());}
+fn external_argument(shape:&Value,path:&str,stage:&str,bindings:&BTreeMap<String,String>,assembled:&BTreeMap<String,Value>,depth:u8)->R<Option<Value>>{
+ if depth>64{return Err("E_RESOURCE: original external graph role nesting".into());}
  if shape["kind"]=="supplied-by-upstream"{return Ok(None);}
- if let Some(p)=bindings.get(&format!("/{stage}{path}")){return Ok(Some(json!({"op":"input","path":p})));}
- if shape["optional"]==true{return Ok(None);}
- if shape["nullable"]==true||shape["kind"]=="union"{return Err("E_SCOPE: original variant external input requires complete observed role binding".into());}
- if let Some(fields)=shape["fields"].as_object(){let mut record=BTreeMap::new();for(key,field)in fields{if let Some(value)=external_argument(field,&format!("{path}/{}",esc(key)),stage,bindings,depth+1)?{record.insert(key.clone(),value);}}return Ok(Some(json!({"op":"record","fields":record})));}
+ let full=format!("/{stage}{path}");
+ if let Some(p)=bindings.get(&full){return Ok(Some(json!({"op":"input","path":p})));}
+ let record=if let Some(mode)=assembled.get(&full){
+   if mode.is_null()&&shape["kind"]=="record"{shape}
+   else if shape["kind"]=="union"{shape["variants"].as_array().and_then(|a|mode.as_u64().and_then(|n|usize::try_from(n).ok()).and_then(|i|a.get(i))).filter(|r|r["kind"]=="record").ok_or("E_INTEGRITY: original graph structural record variant changed")?}
+   else{return Err("E_INTEGRITY: assembled original graph role is not a recorded record variant".into());}
+ }else{
+   if shape["optional"]==true{return Ok(None);}
+   if shape["nullable"]==true||shape["kind"]=="union"{return Err("E_SCOPE: original variant external input requires complete observed role binding".into());}
+   shape
+ };
+ if let Some(fields)=record["fields"].as_object(){let mut record=BTreeMap::new();for(key,field)in fields{if let Some(value)=external_argument(field,&format!("{path}/{}",esc(key)),stage,bindings,assembled,depth+1)?{record.insert(key.clone(),value);}}return Ok(Some(json!({"op":"record","fields":record})));}
  Err("E_SCOPE: original graph external role has no frozen binding".into())
 }
-fn build_external(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{
+fn build_external(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{build_external_with_modes(cap,target,bindings,&BTreeMap::new(),scope)}
+fn build_external_with_modes(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,assembled:&BTreeMap<String,Value>,scope:&str)->R<Value>{
  let body=&cap["body"];let stages=body["stages"].as_array().ok_or("E_SCOPE: original graph stages")?;let links=body["links"].as_array().ok_or("E_SCOPE: original graph links")?;
  let mut functions=BTreeMap::new();let mut lets=Vec::new();
  for stage in stages{let id=st(stage,"id")?;let external=body["externalInputShape"]["fields"].get(id).ok_or("E_INTEGRITY: exact original graph external stage contract")?;
   let (f,callable)=engineering::link_pure_mechanism(&stage["program"],&format!("qualified-graph-observed-overlay:{scope}:{id}"))?;
   for(k,v)in f{if functions.insert(k,v).is_some(){return Err("E_INTEGRITY: original graph callable identity collided".into());}}
-  let arg=external_argument(external,"",id,bindings,0)?;let complete=link_overlay::stage_argument(id,arg,links,scope)?;
+  let arg=external_argument(external,"",id,bindings,assembled,0)?;let complete=link_overlay::stage_argument(id,arg,links,scope)?;
   let guarded=engineering::guard_original_native_stage_call(stage,&callable,complete)?;
   lets.push(json!({"name":format!("graph_{id}"),"value":guarded}));
  }
