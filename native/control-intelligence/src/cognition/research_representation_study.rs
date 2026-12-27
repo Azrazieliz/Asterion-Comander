@@ -33,7 +33,14 @@ fn revision(w:&Value,rule:&Rule,target:&Role,fit:&[&Record],held:&[&Record],attr
 }
 fn query(rule:&Rule,r:&Record)->Atom{Atom{negative:rule.conclusion.negative,..r.target.clone()}}
 fn semantic_candidate_id(row:&Value)->String{let a=&row["actualCurrentExecutableCandidateRule"];let p=&row["candidateRule"];hash(&json!([a["premises"],a["conclusion"],p["premises"],p["conclusion"]]))}
-fn compact_alternative(id:&str,row:&Value)->Value{let r=&row["restored"];json!({"mappingDigest":id,"roles":r["actualMappedRoles"],"actualReversibleRepresentationRoleBridge":r["actualReversibleRepresentationRoleBridge"],"actualFitCorrespondenceWitness":row["fitRecord"],"actualFreshContextualRoleBindingDigest":r["actualCurrentContextualRoleBindingDigest"],"actualFreshFieldRoleBindingDigest":r["actualCurrentFieldRoleBindingDigest"]})}
+fn compact_alternative(id:&str,row:&Value)->R<Value>{
+ let r=&row["restored"];let flat=&row["flat"];let abstract_rule:Rule=serde_json::from_value(flat["candidateRule"].clone()).map_err(|e|e.to_string())?;
+ let executable:Rule=serde_json::from_value(flat["actualCurrentExecutableCandidateRule"].clone()).map_err(|e|e.to_string())?;
+ let params=context_parameters(&abstract_rule,&executable)?;
+ Ok(json!({"mappingDigest":id,"roles":r["actualMappedRoles"],"actualReversibleRepresentationRoleBridge":r["actualReversibleRepresentationRoleBridge"],"actualFitCorrespondenceWitness":row["fitRecord"],
+ "actualFlatMappingDigest":flat["mappingDigest"],"actualFlatRuleDigest":hash(&flat["candidateRule"]),"actualFlatExecutableDigest":hash(&flat["actualCurrentExecutableCandidateRule"]),
+ "actualFreshContextualRoleBindings":params,"actualFreshContextualRoleBindingDigest":r["actualCurrentContextualRoleBindingDigest"],"actualFreshFieldRoleBindingDigest":r["actualCurrentFieldRoleBindingDigest"]}))
+}
 fn compare_row(observed:&Record,fire:bool,negative:bool,attributed:bool)->Value{
  let matched=if attributed{if fire{Some(!negative==observed.expected)}else{None}}else{Some(if negative{!fire==observed.expected}else{fire==observed.expected})};
  json!({"source":identity(observed),"actualFrozenPrediction":fire,"actualOriginalObservedOutcomePolarity":observed.expected,"actualPredictionMatched":matched,"actualConditionalPremiseNotEstablished":attributed&&!fire,"actualExplicitContraryConsequenceObserved":attributed&&matched==Some(false),"sourceAttributedConditionalOnly":attributed})
@@ -92,11 +99,11 @@ pub(super) fn study(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&
   }
   let candidates=state["candidates"].as_object().ok_or("E_INTEGRITY: current representation study candidates")?;let assessments=state["assessments"].as_array().ok_or("E_INTEGRITY: current representation study assessments")?;
   let frozen=state["fitFrozen"]==true;let contrasting=frozen&&held.iter().any(|r|r.expected)&&held.iter().any(|r|!r.expected);let terminal=frozen&&(state["assessAt"].as_u64()==Some(candidates.len()as u64)||!attributed&&!contrasting);
-  let yes=assessments.iter().filter(|r|r["allIndependentObservedOutcomesMatched"]==true).count();let no=assessments.iter().filter(|r|r["actualExplicitCounterexampleCount"].as_u64().unwrap_or(0)>0).count();let unknown=assessments.len().saturating_sub(yes+no);
+  let yes=assessments.iter().filter(|r|r["allIndependentObservedOutcomesMatched"]==true).count();let no=assessments.iter().filter(|r|r["actualExplicitCounterexampleCount"].as_u64().unwrap_or(0)>0).count();let unknown=assessments.len().saturating_sub(yes+no);let alternatives=if frozen{candidates.iter().map(|(id,r)|compact_alternative(id,r)).collect::<R<Vec<_>>>()?}else{vec![]};
   reports.push(json!({"actualReversibleRepresentationRoleStudy":true,"actualRetainedExperienceWitnessDigest":w["witnessDigest"],"actualRetainedExperienceId":w["experienceId"],"priorSourceDependencies":w["sourceDependencies"],"actualHistoricalSourceCompetition":w["actualScopedCompetenceCompetition"],"actualSupportingAndCounterexampleWitnessDigests":w["actualSupportingAndCounterexampleWitnessDigests"],
    "logicalRole":target.0,"actualTargetArity":target.1,"actualInputOnlyRoleCorrespondenceSourceRecords":fit.iter().map(|r|identity(r)).collect::<Vec<_>>(),"actualIndependentDestinationAssessmentSourceRecords":held.iter().map(|r|identity(r)).collect::<Vec<_>>(),
    "actualTransferEvidenceRevision":pin,"pendingSearch":{"digest":hash(&state),"body":state},"pendingAssessment":null,"pendingCursorContainsCurrentSourceBindings":true,"pendingCursorReusableOnlyWithExactCurrentSourceRevision":true,
-   "actualFrozenCandidateMappingManifest":state["manifest"],"actualCandidateMapCount":candidates.len(),"actualFrozenStructuralRoleAlternatives":if frozen{candidates.iter().map(|(id,r)|compact_alternative(id,r)).collect::<Vec<_>>()}else{vec![]},"actualIndependentMappingAssessments":assessments,
+   "actualFrozenCandidateMappingManifest":state["manifest"],"actualCandidateMapCount":candidates.len(),"actualFrozenStructuralRoleAlternatives":alternatives,"actualIndependentMappingAssessments":assessments,
    "actualSupportedConditionalMappingCount":yes,"actualRejectedConditionalMappingCount":no,"actualUnresolvedConditionalMappingCount":unknown,"actualSearchAndAssessmentComplete":terminal&&(attributed||contrasting),"actualSearchFrontierTerminal":terminal,
    "sourceAttributedConditionalOnly":attributed,"actualContrastingIndependentOriginalOutcomesAvailable":contrasting,"sourceAndInputDisjointFromPriorAndDestinationConstruction":true,"outcomeUsedToConstructRoleMapping":false,"actualCurrentWorldTruthEstablished":false,"automaticRetentionAuthorized":false,"externalEffectsAuthorized":false}));
  }
@@ -114,13 +121,26 @@ fn contextual_values(pattern:&Value,actual:&Value,allowed:&BTreeMap<String,Strin
   (a,b)if a==b=>Ok(()),_=>Err("E_INTEGRITY: non-contextual original relation term changed".into())
  }
 }
-fn validate_flat(bridge:&representation::Bridge,flat:&Value)->R<()>{
- let raw=flat["actualMappedRoles"].as_array().ok_or("E_INTEGRITY: exact reversible relation role mapping")?;let mut map=Map::new();let mut destinations=BTreeSet::new();
+fn context_parameters(abstract_rule:&Rule,executable:&Rule)->R<Bindings>{
+ let allowed=constant_roles(abstract_rule);let mut params=Bindings::new();
+ if executable.premises.len()!=abstract_rule.premises.len(){return Err("E_INTEGRITY: current executable original premise count changed".into());}
+ for(a,b)in std::iter::once(&abstract_rule.conclusion).chain(abstract_rule.premises.iter()).zip(std::iter::once(&executable.conclusion).chain(executable.premises.iter())){
+  if a.predicate!=b.predicate||a.negative!=b.negative||a.arguments.len()!=b.arguments.len(){return Err("E_INTEGRITY: original contextual relation shape changed".into());}
+  for(x,y)in a.arguments.iter().zip(&b.arguments){contextual_values(x,y,&allowed,&mut params)?;}
+ }
+ Ok(params)
+}
+fn parse_flat_roles(raw:&Value)->R<Map>{
+ let raw=raw.as_array().ok_or("E_INTEGRITY: exact reversible relation role mapping")?;let mut map=Map::new();let mut destinations=BTreeSet::new();
  for row in raw{
   let from=row["priorPredicate"].as_str().ok_or("E_INTEGRITY: original flattened predicate role")?.to_owned();let to=row["currentPredicate"].as_str().ok_or("E_INTEGRITY: current flattened predicate role")?.to_owned();
   let n=row["arity"].as_u64().ok_or("E_INTEGRITY: flattened relation role arity")? as usize;let permutation=serde_json::from_value::<Vec<usize>>(row["priorArgumentAtCurrentPosition"].clone()).map_err(|e|e.to_string())?;
   if !destinations.insert((to.clone(),n))||map.insert((from,n),(to,permutation)).is_some(){return Err("E_INTEGRITY: duplicate reversible relation predicate role".into());}
  }
+ Ok(map)
+}
+fn validate_flat(bridge:&representation::Bridge,flat:&Value)->R<()>{
+ let map=parse_flat_roles(&flat["actualMappedRoles"])?;
  let prior_roles=std::iter::once(&bridge.rule.conclusion).chain(bridge.rule.premises.iter()).map(sig).collect::<BTreeSet<_>>();
  if map.keys().cloned().collect::<BTreeSet<_>>()!=prior_roles||!valid_map(&map_rows(&map)){return Err("E_INTEGRITY: reversible original predicate role correspondence changed".into());}
  let id=flat["mappingDigest"].as_str().ok_or("E_INTEGRITY: original flat candidate identity")?;
@@ -128,15 +148,20 @@ fn validate_flat(bridge:&representation::Bridge,flat:&Value)->R<()>{
  let mut expected=bridge.rule.clone();expected.id=format!("current-abstract-role-hypothesis:{}",hash(&json!([bridge.rule.id,id,current_input,bridge.target])));
  expected.conclusion=mapped(&bridge.rule.conclusion,&map).ok_or("E_INTEGRITY: original mapped conclusion unavailable")?;expected.premises=bridge.rule.premises.iter().map(|a|mapped(a,&map).ok_or_else(||"E_INTEGRITY: original mapped premise unavailable".to_owned())).collect::<R<Vec<_>>>()?;
  if flat["candidateRule"]!=json!(expected)||flat["actualOriginalInputRelationDigest"]!=current_input||flat["noCurrentOutcomeLabelUsed"]!=true||flat["actualIndependentCurrentOutcomeStillRequired"]!=true{return Err("E_INTEGRITY: exact frozen flat source rule changed".into());}
- let executable:Rule=serde_json::from_value(flat["actualCurrentExecutableCandidateRule"].clone()).map_err(|e|e.to_string())?;let allowed=constant_roles(&bridge.rule);let mut params=Bindings::new();
- if executable.premises.len()!=expected.premises.len(){return Err("E_INTEGRITY: current executable original premise count changed".into());}
- for(a,b)in std::iter::once(&expected.conclusion).chain(expected.premises.iter()).zip(std::iter::once(&executable.conclusion).chain(executable.premises.iter())){
-  if a.predicate!=b.predicate||a.negative!=b.negative||a.arguments.len()!=b.arguments.len(){return Err("E_INTEGRITY: original contextual relation shape changed".into());}
-  for(x,y)in a.arguments.iter().zip(&b.arguments){contextual_values(x,y,&allowed,&mut params)?;}
- }
+ let executable:Rule=serde_json::from_value(flat["actualCurrentExecutableCandidateRule"].clone()).map_err(|e|e.to_string())?;let params=context_parameters(&expected,&executable)?;
  let fields=FieldMap::new();
  if !required_fields(&bridge.rule).is_empty()||fresh_parameters(&bridge.rule,&params)?.as_ref()!=Some(&params)||mapping_id(&map,&params,&fields)!=id||flat["actualCurrentContextualRoleBindingDigest"]!=hash(&json!(params))||flat["actualCurrentFieldRoleBindingDigest"]!=hash(&json!(fields))||instantiate_parameters(&expected,&params,&fields)?!=executable{return Err("E_INTEGRITY: exact fresh contextual reversible relation instantiation changed".into());}
  Ok(())
+}
+fn reconstruct_flat(bridge:&representation::Bridge,alternative:&Value)->R<Value>{
+ let map=parse_flat_roles(&alternative["roles"])?;let id=alternative["actualFlatMappingDigest"].as_str().ok_or("E_INTEGRITY: frozen flat relation candidate identity")?;
+ let input=original_relational_input_pin(&bridge.facts)?;
+ let mut rule=bridge.rule.clone();rule.id=format!("current-abstract-role-hypothesis:{}",hash(&json!([bridge.rule.id,id,input,bridge.target])));
+ rule.conclusion=mapped(&bridge.rule.conclusion,&map).ok_or("E_INTEGRITY: frozen flat conclusion role")?;rule.premises=bridge.rule.premises.iter().map(|a|mapped(a,&map).ok_or_else(||"E_INTEGRITY: frozen flat premise role".to_owned())).collect::<R<Vec<_>>>()?;
+ let params:Bindings=serde_json::from_value(alternative["actualFreshContextualRoleBindings"].clone()).map_err(|e|e.to_string())?;let fields=FieldMap::new();
+ let executable=instantiate_parameters(&rule,&params,&fields)?;
+ let flat=json!({"mappingDigest":id,"actualMappedRoles":alternative["roles"],"candidateRule":rule,"actualCurrentExecutableCandidateRule":executable,"actualCurrentContextualRoleBindingDigest":hash(&json!(params)),"actualCurrentFieldRoleBindingDigest":hash(&json!(fields)),"actualOriginalInputRelationDigest":input,"actualCurrentInputPremiseGraphMatched":true,"actualIndependentCurrentOutcomeStillRequired":true,"noCurrentOutcomeLabelUsed":true,"externalEffectsAuthorized":false});
+ if alternative["actualFlatRuleDigest"]!=hash(&flat["candidateRule"])||alternative["actualFlatExecutableDigest"]!=hash(&flat["actualCurrentExecutableCandidateRule"]){return Err("E_INTEGRITY: original public flat source rule proof changed".into());}validate_flat(bridge,&flat)?;Ok(flat)
 }
 /// Source replay validation for attributed document studies. Reconstruct the
 /// original independent partitions, exact reversible mapping and its fresh
@@ -148,28 +173,32 @@ pub(super) fn validate_attributed(w:&Value,rule:&Rule,current:&[(&Value,String,V
  let mut groups=collect_represented(w,current)?;let records=groups.remove(&target).ok_or("E_INTEGRITY: original reversible target source contexts unavailable")?;
  let(fit,held)=partition(&records,Some(mapping_roots),true).ok_or("E_INTEGRITY: source-disjoint reversible original relation contexts unavailable")?;
  if report["actualInputOnlyRoleCorrespondenceSourceRecords"]!=json!(fit.iter().map(|r|identity(r)).collect::<Vec<_>>())||report["actualIndependentDestinationAssessmentSourceRecords"]!=json!(held.iter().map(|r|identity(r)).collect::<Vec<_>>()){return Err("E_INTEGRITY: exact reversible relation source partitions changed".into());}
- let pin=revision(w,rule,&target,&fit,&held,true);let cp=&report["pendingSearch"];let state=&cp["body"];
- if report["actualTransferEvidenceRevision"]!=pin||cp["digest"]!=hash(state)||state["schema"]!=SCHEMA||state["revision"]!=pin||state["fitFrozen"]!=true||state["fitAt"].as_u64()!=Some(fit.len()as u64){return Err("E_INTEGRITY: frozen original reversible relation context changed".into());}
- let candidates=state["candidates"].as_object().ok_or("E_INTEGRITY: frozen reversible candidate inventory")?;let manifest=hash(&json!(candidates.keys().collect::<Vec<_>>()));
- if state["manifest"]!=manifest||report["actualFrozenCandidateMappingManifest"]!=manifest||report["actualCandidateMapCount"].as_u64()!=Some(candidates.len()as u64)||state["assessAt"].as_u64()!=Some(candidates.len()as u64){return Err("E_INTEGRITY: frozen reversible relation candidate manifest changed".into());}
- if report["actualFrozenStructuralRoleAlternatives"]!=json!(candidates.iter().map(|(id,r)|compact_alternative(id,r)).collect::<Vec<_>>()){return Err("E_INTEGRITY: frozen reversible source role alternatives changed".into());}
+ let pin=revision(w,rule,&target,&fit,&held,true);
+ if report["actualTransferEvidenceRevision"]!=pin{return Err("E_INTEGRITY: frozen original reversible relation context changed".into());}
+ let alternatives=report["actualFrozenStructuralRoleAlternatives"].as_array().ok_or("E_INTEGRITY: frozen public reversible relation candidate inventory")?;
+ let ids=alternatives.iter().map(|r|r["mappingDigest"].as_str().ok_or("E_INTEGRITY: reversible candidate mapping identity")).collect::<Result<Vec<_>,_>>()?;
+ let unique=ids.iter().copied().collect::<BTreeSet<_>>();let manifest=hash(&json!(ids));
+ if unique.len()!=ids.len()||report["actualFrozenCandidateMappingManifest"]!=manifest||report["actualCandidateMapCount"].as_u64()!=Some(ids.len()as u64){return Err("E_INTEGRITY: frozen reversible relation candidate manifest changed".into());}
  let actual=report["actualIndependentMappingAssessments"].as_array().ok_or("E_INTEGRITY: independent reversible relation outcome assessments")?;
- if actual.len()!=candidates.len()||state["assessments"]!=json!(actual){return Err("E_INTEGRITY: independent reversible relation assessment coverage changed".into());}
+ if actual.len()!=alternatives.len(){return Err("E_INTEGRITY: independent reversible relation assessment coverage changed".into());}
+ // The existing document Work certificate removes private pending state.
+ // Public exact role/layout and fresh binding witnesses suffice to replay.
  let mut remaining=grant;let template=portable_rule_template(rule);let(mut yes,mut no,mut unknown)=(0usize,0usize,0usize);
- for ((id,candidate),observed_assessment) in candidates.iter().zip(actual){
+ for ((id,alternative),observed_assessment) in ids.into_iter().zip(alternatives).zip(actual){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native reversible relation source replay".into());}
-  let source=fit.iter().find(|r|identity(r)==candidate["fitRecord"]).ok_or("E_INTEGRITY: exact original input-only correspondence witness missing")?;
+  let source=fit.iter().find(|r|identity(r)==alternative["actualFitCorrespondenceWitness"]).ok_or("E_INTEGRITY: exact original input-only correspondence witness missing")?;
   let bridge=representation::prepare(&template,&source.facts,&query(rule,source))?.ok_or("E_INTEGRITY: original reversible source relation layout changed")?;
-  validate_flat(&bridge,&candidate["flat"])?;
-  let restored=bridge.restore_candidates(&[candidate["flat"].clone()])?;
-  if restored.as_slice()!=std::slice::from_ref(&candidate["restored"])||semantic_candidate_id(&candidate["restored"])!=*id{return Err("E_INTEGRITY: reversible executable original role reconstruction changed".into());}
+  let flat=reconstruct_flat(&bridge,alternative)?;
+  let restored=bridge.restore_candidates(&[flat.clone()])?.pop().ok_or("E_INTEGRITY: exact reversible current rule reconstruction unavailable")?;
+  if semantic_candidate_id(&restored)!=id{return Err("E_INTEGRITY: reversible executable original role reconstruction changed".into());}
+  let candidate=json!({"fitRecord":identity(source),"flat":flat,"restored":restored});if &compact_alternative(id,&candidate)?!=alternative{return Err("E_INTEGRITY: public reversible source role witness changed".into());}
   let mut executable:Rule=serde_json::from_value(candidate["restored"]["actualCurrentExecutableCandidateRule"].clone()).map_err(|e|e.to_string())?;
   let negative=executable.conclusion.negative;executable.conclusion.negative=false;
   let(fire,used)=predict_conditional_relational_hypothesis_measured(&executable,&source.facts,&source.target,remaining,c)?;remaining=remaining.saturating_sub(used);
   if fire!=Some(true){return Err("E_INTEGRITY: actual original input-only reversible role proof did not replay".into());}
   let mut comparisons=vec![];
   for r in &held{let(fire,used)=predict_conditional_relational_hypothesis_measured(&executable,&r.facts,&r.target,remaining,c)?;remaining=remaining.saturating_sub(used);let fire=fire.ok_or("E_RESOURCE: original independent reversible consequence replay incomplete")?;comparisons.push(compare_row(r,fire,negative,true));}
-  let expected=assessment(id,candidate,&comparisons,true);if &expected!=observed_assessment{return Err("E_INTEGRITY: exact held reversible original source consequence changed".into());}
+  let expected=assessment(id,&candidate,&comparisons,true);if &expected!=observed_assessment{return Err("E_INTEGRITY: exact held reversible original source consequence changed".into());}
   if expected["actualExplicitCounterexampleCount"].as_u64().unwrap_or(0)>0{no+=1;}else if expected["allIndependentObservedOutcomesMatched"]==true{yes+=1;}else{unknown+=1;}
  }
  if report["actualSupportedConditionalMappingCount"]!=json!(yes)||report["actualRejectedConditionalMappingCount"]!=json!(no)||report["actualUnresolvedConditionalMappingCount"]!=json!(unknown){return Err("E_INTEGRITY: exact reversible independent source qualification counts changed".into());}
