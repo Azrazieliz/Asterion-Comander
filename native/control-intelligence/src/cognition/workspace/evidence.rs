@@ -1067,7 +1067,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     let provenance=source.browser_provenance()?;let historical=source.historical_owner_provenance()?;
     let (nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;
-    let cache_source_index=s.evidence.cursor;document_span_cache::retain(s,cache_source_index,&result,memory)?;
+    let cache_source_index=s.evidence.cursor;document_span_cache::retain(s,cache_source_index,&result,memory)?;super::source_requested_operation::retain_document_request_contract(s,&result["focusedOriginalDocumentScope"]["focusRequestPlan"]);
     let mut receipt=json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
         "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":result["progress"]["unresolvedSegments"],
         "segmentsTotal":result["progress"]["segmentsTotal"],"actualExactRetainedDocumentSpanReuseCount":result["records"].as_array().into_iter().flatten().filter(|r|r["actualExactRetainedSemanticReadingReused"]==true).count(),"basis":"native conditional document interpretation","originalDocumentCoverageComplete":result["originalDocumentCoverageComplete"],"focusedOriginalDocumentScope":result["focusedOriginalDocumentScope"],"unreadSegmentsNotEvidenceOfAbsence":result["unreadSegmentsNotEvidenceOfAbsence"],
