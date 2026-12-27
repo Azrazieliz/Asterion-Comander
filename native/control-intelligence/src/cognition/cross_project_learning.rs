@@ -39,12 +39,8 @@ fn insert(v:&mut Value,path:&str,value:Value)->R<()>{
 }
 #[path="cross_project_source_binding.rs"]
 mod source_binding;
-fn tables(v:&Value,path:&str,out:&mut Vec<(String,Vec<Value>)>,depth:u8,c:&AtomicBool)->R<()>{
- stop(c)?;if depth>10||out.len()>24{return Err("E_RESOURCE: original destination source case tables".into());}
- if let Some(rows)=v.as_array(){if (2..=128).contains(&rows.len())&&rows.iter().all(Value::is_object){out.push((path.to_owned(),rows.clone()));}}
- if let Some(m)=v.as_object(){for(k,v)in m{tables(v,&format!("{path}/{}",escape(k)),out,depth+1,c)?;}}
- Ok(())
-}
+#[path="cross_project_source_survey.rs"]
+mod source_survey;
 fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBool)->R<(Vec<Value>,Vec<Value>,Vec<Value>)>{
  let fit=ids(&q["fitSourceIds"])?;let eval=ids(&q["evaluationSourceIds"])?;
  if !fit.is_disjoint(&eval){return Err("E_SCOPE: destination fit and independent assessment roots intersect".into());}
@@ -52,7 +48,7 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
  .chain(cap["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str))
  .chain(cap["body"]["stages"].as_array().into_iter().flatten().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()).flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))))
  .collect::<BTreeSet<_>>();
- let mut seen=BTreeSet::new();let mut body_pins=BTreeMap::new();let mut fit_cases=Vec::new();let mut eval_cases=Vec::new();let mut witnesses=Vec::new();
+ let mut survey=source_survey::Survey::from_grant(&q["grant"]);let mut seen=BTreeSet::new();let mut body_pins=BTreeMap::new();let mut fit_cases=Vec::new();let mut eval_cases=Vec::new();let mut witnesses=Vec::new();
  for row in q["sourceObservations"].as_array().into_iter().flatten(){
   stop(c)?;let id=st(row,"sourceId")?;let assessment=eval.contains(id);if !assessment&&!fit.contains(id){continue;}
   let raw=st(row,"sourceJson")?;let pin=st(row,"sourceSha256")?;let scope=st(row,"sourceScopeDigest")?;
@@ -66,13 +62,13 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
   let doc:Value=serde_json::from_str(raw).map_err(|_|"E_EVIDENCE: original destination source JSON")?;
   let mut candidates=Vec::new();if let Some(p)=row.get("selectedPointers"){
    for path in p.as_array().ok_or("E_SCOPE: selected destination field scope")?{let path=path.as_str().ok_or("E_TYPE: original selected destination pointer")?;
-    tables(doc.pointer(path).ok_or("E_SCOPE: exact selected destination pointer unavailable")?,path,&mut candidates,0,c)?;}
-  }else{tables(&doc,"",&mut candidates,0,c)?;}
+    source_survey::tables(doc.pointer(path).ok_or("E_SCOPE: exact selected destination pointer unavailable")?,path,&mut candidates,&mut survey,c)?;}
+  }else{source_survey::tables(&doc,"",&mut candidates,&mut survey,c)?;}
   let mut compatible=Vec::new();
   for(path,rows)in candidates{
-   let Some(binding)=source_binding::freeze(&rows,&cap["body"]["externalInputShape"],target,target_shape,assessment,c)?else{continue;};
+   let Some(binding)=source_binding::freeze(rows,&cap["body"]["externalInputShape"],target,target_shape,assessment,&mut survey,c)?else{continue;};
    let mut cases=Vec::new();let mapping=binding.witness();
-   for(i,r)in rows.iter().enumerate(){stop(c)?;let(input,expected)=binding.apply(r,&cap["body"]["externalInputShape"])?;
+   for(i,r)in rows.iter().enumerate(){stop(c)?;let(input,expected)=binding.apply(r,&cap["body"]["externalInputShape"])?;let retained=super::engineering::resident_bytes(&json!([input,expected])).unwrap_or(u64::MAX).saturating_mul(2);survey.charge(1,retained,"retained exact original mapped case")?;
     let proof=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"collectionPointer":path,"rowOrdinal":i,"originalRowSha256":sha(&r.to_string()),"exactOriginalRoleMappingDigest":mapping["digest"]});
     cases.push(json!({"input":input,"expected":expected,"inputPin":sha(&input.to_string()),"originalWitness":proof}));
    }

@@ -1,6 +1,6 @@
 //! Freeze original typed destination roles across a whole source collection.
 //! No per-row remapping, label-accuracy rank or flattening of array elements.
-use super::{fits,canon,escape,insert,sha,stop,R};
+use super::{fits,canon,escape,insert,sha,stop,R,source_survey::{Survey,record_paths}};
 use serde_json::{json,Value};
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
@@ -10,10 +10,6 @@ pub(super) struct Binding{roles:Vec<Role>,whole:Option<String>,output:Option<Str
 fn overlap(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|s|s.starts_with('/'))||b.strip_prefix(a).is_some_and(|s|s.starts_with('/'))}
 fn decode(p:&str)->Vec<String>{p.split('/').filter(|s|!s.is_empty()).map(|s|canon(&s.replace("~1","/").replace("~0","~"))).collect()}
 fn rank(port:&str,path:&str)->usize{decode(port).iter().rev().zip(decode(path).iter().rev()).take_while(|(a,b)|a==b).count()}
-fn candidates(v:&Value,p:&str,depth:usize,out:&mut Vec<String>,c:&AtomicBool)->R<()>{
- stop(c)?;if depth>10||out.len()>512{return Err("E_RESOURCE: original destination role path extent".into());}
- if !p.is_empty(){out.push(p.into());}if let Some(m)=v.as_object(){for(k,v)in m{candidates(v,&format!("{p}/{}",escape(k)),depth+1,out,c)?;}}Ok(())
-}
 fn allowed(rows:&[Value],path:&str,shape:&Value)->bool{rows.iter().all(|r|r.pointer(path).is_some_and(|v|fits(v,shape)))}
 fn output_wrapper(p:&str)->bool{["/expected","/observedOutput","/originalOutcome"].iter().any(|w|overlap(p,w))}
 fn unique_role(rows:&[Value],paths:&[String],port:&str,shape:&Value,excluded:&BTreeSet<String>,input:bool)->Option<String>{
@@ -23,8 +19,8 @@ fn unique_role(rows:&[Value],paths:&[String],port:&str,shape:&Value,excluded:&BT
  }if selected.len()==1{selected.pop()}else{None}
 }
 fn internal(s:&Value)->bool{s["kind"]=="supplied-by-upstream"||s["fields"].as_object().is_some_and(|f|f.values().any(internal))}
-fn input_roles(rows:&[Value],paths:&[String],port:&str,shape:&Value,depth:usize,excluded:&mut BTreeSet<String>,binding:&mut Binding,c:&AtomicBool)->R<bool>{
- stop(c)?;if depth>12{return Err("E_RESOURCE: destination input role nesting".into());}
+fn input_roles(rows:&[Value],paths:&[String],port:&str,shape:&Value,depth:usize,excluded:&mut BTreeSet<String>,binding:&mut Binding,grant:&mut Survey,c:&AtomicBool)->R<bool>{
+ stop(c)?;grant.charge((rows.len() as u64).saturating_mul(paths.len()as u64).max(1),port.len().saturating_add(80)as u64,"typed role comparison")?;
  if shape["kind"]=="supplied-by-upstream"{return Ok(true);}
  if depth>=2&&!internal(shape){if let Some(p)=unique_role(rows,paths,port,shape,excluded,true){excluded.insert(p.clone());binding.roles.push(Role{port:port.into(),source:p});return Ok(true);}}
  if shape["optional"]==true{
@@ -34,7 +30,7 @@ fn input_roles(rows:&[Value],paths:&[String],port:&str,shape:&Value,depth:usize,
  }
  if let Some(fields)=shape["fields"].as_object(){
   if !port.is_empty(){binding.empty_wrappers.push(port.into());}
-  for(k,s)in fields{if !input_roles(rows,paths,&format!("{port}/{}",escape(k)),s,depth+1,excluded,binding,c)?{return Ok(false);}}
+  for(k,s)in fields{if !input_roles(rows,paths,&format!("{port}/{}",escape(k)),s,depth+1,excluded,binding,grant,c)?{return Ok(false);}}
   return Ok(true);
  }
  let Some(p)=unique_role(rows,paths,port,shape,excluded,true)else{return Ok(false);};excluded.insert(p.clone());binding.roles.push(Role{port:port.into(),source:p});Ok(true)
@@ -58,14 +54,16 @@ impl Binding{
   let expected=if let Some(p)=&self.output{row.pointer(p).ok_or("E_SCOPE: frozen independent original outcome missing")?.clone()}else{Value::Null};Ok((input,expected))
  }
 }
-pub(super) fn freeze(rows:&[Value],shape:&Value,target:&str,target_shape:&Value,assessment:bool,c:&AtomicBool)->R<Option<Binding>>{
- if rows.len()<2{return Ok(None);}let mut paths=Vec::new();candidates(&rows[0],"",0,&mut paths,c)?;
- // A field appearing only in later rows cannot silently change the mapped
- // interface (particularly optional input presence).
- let mut seen: BTreeSet<String>=paths.iter().cloned().collect();for row in rows.iter().skip(1){let mut other=Vec::new();candidates(row,"",0,&mut other,c)?;seen.extend(other);if seen.len()>512{return Err("E_RESOURCE: destination table role union extent".into());}}paths=seen.into_iter().collect();
+pub(super) fn freeze(rows:&[Value],shape:&Value,target:&str,target_shape:&Value,assessment:bool,grant:&mut Survey,c:&AtomicBool)->R<Option<Binding>>{
+ if rows.len()<2{return Ok(None);}let mut seen=BTreeSet::new();
+ for row in rows{record_paths(row,&mut seen,grant,c)?;}
+ let paths=seen.into_iter().collect::<Vec<_>>();
+ // Bound actual comparisons across all originally observed rows, not their
+ // nesting depth or arbitrary case/field count.
+ grant.charge((rows.len()as u64).saturating_mul(paths.len()as u64).max(1),0,"complete original outcome role comparison")?;
  let output=if assessment{let Some(p)=output_path(rows,&paths,target,target_shape)else{return Ok(None);};Some(p)}else{None};
  let mut excluded=output.iter().cloned().collect::<BTreeSet<_>>();let mut result=Binding{roles:Vec::new(),whole:None,output,empty_wrappers:Vec::new()};
  if allowed(rows,"/input",shape)&&!excluded.iter().any(|p|overlap(p,"/input")){result.whole=Some("/input".into());}
- else if !input_roles(rows,&paths,"",shape,0,&mut excluded,&mut result,c)?{return Ok(None);}
+ else if !input_roles(rows,&paths,"",shape,0,&mut excluded,&mut result,grant,c)?{return Ok(None);}
  if rows.iter().any(|r|result.apply(r,shape).is_err()){return Ok(None);}Ok(Some(result))
 }
