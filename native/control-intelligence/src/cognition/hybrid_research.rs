@@ -84,7 +84,7 @@ pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
    let r=research_source_proof::advance(&sources,rows,&v["jointProofCursor"],&json!({"work":work,"memoryBytes":available}),|q|super::super::semantic::execute_cancelable(q,cancel))?;
    let used=r["used"].as_u64().ok_or("E_EVIDENCE: consumed conditional proof grant")?;v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));
    if r["done"]==true{v["crossSourceProof"]=r["result"].clone();v["jointProofCursor"]=Value::Null;return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"externalEffectsAuthorized":false}));}
-   v["jointProofCursor"]=r["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":r["blocker"],"workThisGrant":used,"externalEffectsAuthorized":false}));
+   v["jointProofCursor"]=r["checkpoint"].clone();let mut blocker=r["blocker"].clone();for k in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=blocker[k].as_u64(){blocker[k]=json!(n.saturating_add(held));}}return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":blocker,"workThisGrant":used,"externalEffectsAuthorized":false}));
  }
  let source=&sources[index];
  let mut request=if v["child"].is_null(){json!({"operation":"cognition.language.document.acquire","sourceRoot":source["sourceRoot"],"sourceRevision":source["sourceRevision"],"sourceSha256":source["sourceSha256"],"sourceText":source["sourceText"],"language":v["language"],"grant":{"memoryBytes":available,"work":work}})}

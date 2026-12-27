@@ -121,8 +121,8 @@ fn local(body:&Value,defs:&BTreeMap<String,Value>,all:&BTreeSet<String>)->Result
 /// Only pure public record synthesis with at least two nontrivial role bodies
 /// or one genuinely shared closed calculation is admitted.
 pub(super) fn derive(p:&Value,fit:&[Example],objective:&str,target:&str,b:&mut Budget,c:&AtomicBool)->Result<Option<(Vec<Value>,Value)>,String>{
- let Some(fields)=p["body"]["fields"].as_object().filter(|_|p["body"]["op"]=="record")else{return Ok(None);};
- if !(1..=12).contains(&fields.len()){return Ok(None);}
+ let Some(fields)=p["body"]["fields"].as_object().filter(|_|p["body"]["op"]=="record")else{return super::lexical_boundary_invention::same_target(p,fit,objective,target,b,c);};
+ if !(1..=12).contains(&fields.len()){return super::lexical_boundary_invention::same_target(p,fit,objective,target,b,c);}
  let defs=p["functions"].as_object().ok_or("E_INTEGRITY: source function inventory")?.iter().map(|(k,v)|(k.clone(),v.clone())).collect::<BTreeMap<_,_>>();
  let mut counts=BTreeMap::new();for (k,v) in fields{collect(v,k,&mut counts,512);}
  let root_expressions=fields.values().map(Value::to_string).collect::<BTreeSet<_>>();
@@ -152,7 +152,7 @@ pub(super) fn derive(p:&Value,fit:&[Example],objective:&str,target:&str,b:&mut B
   coordinator.insert(role.clone(),call_stage(&name));role_count+=1;
   stages.push(Stage{name,body:rewritten,role:json!({"originalOutputField":role,"originalSynthesizedExpression":body})});
  }
- if role_count<2&&shared_count==0{return Ok(None);}
+ if role_count<2&&shared_count==0{return super::lexical_boundary_invention::same_target(p,fit,objective,target,b,c);}
  let coord=json!({"op":"record","fields":coordinator});let names=stages.iter().map(|s|s.name.clone()).collect::<BTreeSet<_>>();
  let mut global=defs.clone();
  for s in &stages{global.insert(s.name.clone(),json!({"parameters":["argument"],"body":s.body}));}
