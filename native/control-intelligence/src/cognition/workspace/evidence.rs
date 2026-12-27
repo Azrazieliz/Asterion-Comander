@@ -398,6 +398,12 @@ impl Evidence{
             if rows.len()>=8{break;}
         }Ok(json!(rows))
     }
+    pub(super) fn selected_only_vector_documents(&self)->bool{!self.sources.is_empty()&&self.sources.iter().all(|v|v.kind=="document"&&is_vector_document(&v.text)&&v.facts.is_empty()&&v.rules.is_empty()&&v.source_sha256==asterion_store::persistence::hash(v.text.as_bytes()))}
+    /// Textual discourse sees actual prose; exact vector artifacts remain
+    /// available to perception/creation through explanatory_documents().
+    pub(super) fn explanatory_prose_documents(&self)->Result<Value,String>{
+        let mut rows=self.explanatory_documents()?;if let Some(array)=rows.as_array_mut(){array.retain(|d|d["originalText"].as_str().is_some_and(|text|!is_vector_document(text)));}Ok(rows)
+    }
     pub(super) fn goal_workflow_sources(&self)->Result<(Value,Value),String>{
         let mut scopes=Vec::new();let mut observations=Vec::new();
         for source in &self.sources{
@@ -796,6 +802,14 @@ fn interpret_visual_text(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Re
     if needed>work{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(resident).saturating_add(needed)});return Ok(false);}
     integrate(s,facts,vec![])?;s.evidence.visual_cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;Ok(false)
 }
+/// Classify the actual original byte representation before selecting a
+/// cognition path. XML declarations and non-rendering leading comments are
+/// ignored for recognition only: the exact admitted original is retained.
+/// A visual source must not be interpreted as ordinary sentence prose.
+fn is_vector_document(text:&str)->bool{
+ let mut rest=text.trim_start_matches('\u{feff}').trim_start();for _ in 0..8{if let Some(t)=rest.strip_prefix("<?xml"){let Some((_,tail))=t.split_once("?>")else{return false;};rest=tail.trim_start();continue;}if let Some(t)=rest.strip_prefix("<!--"){let Some((_,tail))=t.split_once("-->")else{return false;};rest=tail.trim_start();continue;}if let Some(t)=rest.strip_prefix("<!DOCTYPE"){let Some((_,tail))=t.split_once('>')else{return false;};rest=tail.trim_start();continue;}break;}
+ let Some(t)=rest.strip_prefix("<svg")else{return false;};t.chars().next().is_some_and(|c|c.is_ascii_whitespace()||c=='>')&&rest.trim_end().ends_with("</svg>")
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     // Explicit, strongly source-matched normative/text questions need not
     // acquire an entire original document's language graph before answering.
@@ -807,15 +821,25 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         let originals=s.evidence.sources.iter().filter(|v|v.kind=="document").collect::<Vec<_>>();
         let bounded=!originals.is_empty()&&originals.len()<=4&&originals.iter().map(|v|v.text.len()).sum::<usize>()<=1024*1024;
         let only_documents=originals.len()==s.evidence.sources.len();
+        let contains_vectors=originals.iter().any(|v|is_vector_document(&v.text));
+        let only_vectors=only_documents&&bounded&&originals.iter().all(|v|is_vector_document(&v.text)&&v.facts.is_empty()&&v.rules.is_empty()&&v.source_sha256==asterion_store::persistence::hash(v.text.as_bytes()));
+
         let mixed_conditional=!only_documents&&s.evidence.sources.iter().all(|v|matches!(v.kind.as_str(),"document"|"retained-conditional-document"));
         let mut historical=false;for source in &originals{if source.historical_owner_provenance()?.is_some(){historical=true;break;}}
         // Complete current host-selected originals have identical source
         // revision/byte digest. Automatically retrieved partial and historical
         // passages must not be silently omitted from a cross-source question.
         let exact_selected=mixed_conditional&&originals.iter().all(|v|v.source_revision==v.source_sha256&&v.source_root.starts_with("reviewed-project:")&&v.label.as_deref().is_none_or(|x|!x.contains(" | source UTF-16 ["))&&v.facts.is_empty()&&v.rules.is_empty());
-        let deferred_eligible=bounded&&!historical&&(only_documents||exact_selected)&&originals.iter().all(|v|v.facts.is_empty()&&v.rules.is_empty());
+        let deferred_eligible=bounded&&!contains_vectors&&!historical&&(only_documents||exact_selected)&&originals.iter().all(|v|v.facts.is_empty()&&v.rules.is_empty());
         let originals_receipts=if deferred_eligible{originals.iter().map(|source|json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":"document","assertionCount":0,"ruleCount":0,"basis":"exact selected original prose admitted for focused read-only clause analysis","fullOriginalDocumentSemanticsEagerlyAcquired":false,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})).collect::<Vec<_>>()}else{vec![]};
-        let fast=if bounded&&!historical&&only_documents{super::document_question_dialogue::fast_answer(s,grant,cancel)?}else if bounded&&!historical&&exact_selected{super::document_question_dialogue::mixed_source_fast_answer(s,grant,cancel)?}else{false};
+        // A selected original visual artifact has a different evidentiary
+        // representation than prose. Run its read-only interpretation before
+        // source-clause acquisition; no markup quoting as visual meaning.
+        if only_vectors&&!historical{
+            let receipts=originals.iter().map(|source|json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":"document","sourceMediaForm":"original-vector-geometry","assertionCount":0,"ruleCount":0,"basis":"exact original visual representation admitted before textual discourse","sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})).collect::<Vec<_>>();
+            if super::visual_render_review::answer_selected_vector(s,grant,cancel)?{s.evidence.receipts.extend(receipts);s.evidence.cursor=s.evidence.sources.len();s.total_work=s.total_work.saturating_add(1);return Ok(());}
+        }
+        let fast=if bounded&&!contains_vectors&&!historical&&only_documents{super::document_question_dialogue::fast_answer(s,grant,cancel)?}else if bounded&&!contains_vectors&&!historical&&exact_selected{super::document_question_dialogue::mixed_source_fast_answer(s,grant,cancel)?}else{false};
         if !fast&&deferred_eligible&&!s.document_preliminary_scope_attempted{
             if super::document_question_dialogue::deferred_source_scope(s,grant,cancel,only_documents)?{
                 if mixed_conditional{
@@ -847,6 +871,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}
     let source=&s.evidence.sources[s.evidence.cursor];
     let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());
+    if kind=="document"&&is_vector_document(&source.text)&&source.facts.is_empty()&&source.rules.is_empty(){
+        if sha!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: original vector source changed".into());}
+        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,"sourceMediaForm":"original-vector-geometry","assertionCount":0,"ruleCount":0,"basis":"exact original visual artifact, pending native perceptual interpretation; not sentence prose","sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false}));s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
+    }
+
     if kind=="typed-observation"&&root.starts_with("reviewed-work:")&&source.text.starts_with('{')&&serde_json::from_str::<Value>(&source.text).is_ok_and(|v|v["schema"]=="asterion.control.reviewed-work-principle-attachment/1"){
         // This is a bounded selected source study. It is not natural-language
         // text for adaptation or a direct world assertion. Replay separately.

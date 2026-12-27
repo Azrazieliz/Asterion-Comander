@@ -1,0 +1,183 @@
+{
+  "schema": "asterion.control.independent-complex-visual-understanding-evidence/1",
+  "qualifiedNativeHost": {
+    "sourceRevision": "6cc53b7024e0c2bd01225d0d6a06fefdaeea010f",
+    "sourceTree": "ba2263db0d7d883520833c15d5997ec0b7488081",
+    "binarySha256": "76b23af2336ef09174589b5ebc8d2d6573e263b40bf29820fbec73ed9bd462db",
+    "nativeInputSha256": "1e85e81f0bfac79d954dbe759085e07ed21daf41e9b716701e5e1112f827609b",
+    "nativeInputCount": 1347,
+    "identityMismatches": 0,
+    "buildLogSha256": "07dfaae21b81e69d55142921088540b0344e4d8c8c0244c6611f49a695508265",
+    "identityReceiptSha256": "a1afa375ee449bf8fbb99135c8df14226d604f0c215011e3c2363e88e8ae255d",
+    "hostOnly": true,
+    "languageStructureOptLevel": 2,
+    "androidQualified": false
+  },
+  "source": {
+    "schema": "independent-original-graph-source-oracle/1",
+    "originalSourceUrl": "https://graphviz.org/Gallery/directed/unix.svg",
+    "independentOriginalGraphUrl": "https://graphviz.org/Gallery/directed/unix.gv.txt",
+    "originalSvgSha256": "622bf524c523c3c222084fd00308d68664321acc3c99a28f2630193cb0a6ce34",
+    "originalDiagramIndependentGraphSha256": "5115a991c865b9f6bb97b08eed9b153c91433621e7594f20daa301434be7f896",
+    "visionInputDerivedExactVisibleGeometrySha256": "5da8b453d7d93fb8e241f975a3194574fc6bef4603b0dca9d45c4385a6ecec13",
+    "projection": "only nonrendering title, comment, id/class and XML prolog removed; geometry, visual text unchanged",
+    "originalGraphNodes": 41,
+    "originalGraphEdges": 49,
+    "question": "Interpret this unfamiliar visual diagram. Which sequence connects 7th Edition to 4.3 BSD, and which route connects 2 BSD to Ultrix-11? Explain the direction and significance of the arrows, and distinguish what can actually be inferred from the diagram from historical causation.",
+    "requireDirectedNotUndirected": true,
+    "requireMeaningNotCausation": true,
+    "independentOriginalGraphNotAdmittedToCandidate": true
+  },
+  "independentExpectedPathLengths": [
+    7,
+    3
+  ],
+  "requestSha256": "0841c090b018707c65796d92feea811ba66913e8a2e9a1abd3bb5f000dd97f4a",
+  "independentOracleSha256": "a25525cd3ea7b1a5f542b1a1395243b19ec844cc1d6013c03af7f289679f7adc",
+  "actualTiming": [
+    {
+      "quantum": 0,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 0.926,
+      "elapsedSinceStartSeconds": 0.927,
+      "answerNonempty": true,
+      "progress": {
+        "actualNativeRequestWallMs": 753.146611,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 28.025106,
+            "originalPhase": "evidence-acquire"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.003545,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 1,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 1,
+        "zeroProgress": false
+      },
+      "rawReceiptSha256": "cd2d216839770a77e076d78d73cbcf9abeb800e897346e1aee4377b580eb65ab"
+    },
+    {
+      "quantum": 1,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 10.024,
+      "elapsedSinceStartSeconds": 10.957,
+      "answerNonempty": true,
+      "progress": {
+        "actualNativeRequestWallMs": 9982.215084,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 9887.065292,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.000511,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 2,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 2,
+        "zeroProgress": false
+      },
+      "rawReceiptSha256": "46fd7627fa5b054f5340029e176d73a636ff7d39eb6912ca1a57aaa01fa80057"
+    },
+    {
+      "quantum": 2,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 0.533,
+      "elapsedSinceStartSeconds": 11.494,
+      "answerNonempty": true,
+      "progress": {
+        "actualNativeRequestWallMs": 487.018881,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 365.733967,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00016,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 3,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 3,
+        "zeroProgress": false
+      },
+      "rawReceiptSha256": "a2a14800642ed438a967d30d50f17d8c1807cfed2b4d33085c1d250f2f79c230"
+    },
+    {
+      "quantum": 3,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 1.285,
+      "elapsedSinceStartSeconds": 12.781,
+      "answerNonempty": true,
+      "progress": {
+        "actualNativeRequestWallMs": 1236.229817,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 1036.8044590000002,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00016999999999999999,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 4,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 4,
+        "zeroProgress": false
+      },
+      "rawReceiptSha256": "91a99a5ea08d797f437dd2390c540e1338b09d3872dc356c74a4e0c1814da7ae"
+    },
+    {
+      "quantum": 4,
+      "ok": true,
+      "state": "answered",
+      "phase": "done",
+      "elapsedSeconds": 0.231,
+      "elapsedSinceStartSeconds": 13.021,
+      "answerNonempty": true,
+      "progress": {
+        "actualNativeRequestWallMs": 167.053579,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 7.6327039999999995,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 13.288326,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 5,
+        "terminalTurnObserversExecuted": true,
+        "transitions": 1,
+        "workThisGrant": 0,
+        "workTotal": 4,
+        "zeroProgress": false
+      },
+      "rawReceiptSha256": "15e246a43f25ad26036eaca758004cdbbc384415ad06dfd6b0e005e4ea19fb63"
+    }
+  ],
+  "terminalReceiptSha256": "8f92f8632b328fdabf251a9988f0f8e540f864ea7e882632d0bb0e25701595d1",
+  "firstProvisionalResponseSeconds": 0.927,
+  "terminalResponseSeconds": 13.021,
+  "actualTerminalState": "answered",
+  "actualTerminalAnswerKind": "source-grounded-original-document-excerpts",
+  "independentlyCorrectRequestedRoutes": 0,
+  "requiredRoutes": 2,
+  "result": "FAIL: exact vector representation was routed into generic prose source-clause interpretation; excerpts of SVG markup recovered but neither actual diagram relationship nor direction or meaning was established. Runtime specialized visual reasoning was not reached. Original graph labels/adjacency were not provided to the candidate except as actual visible geometry/labels. This is vector-source perception, not pixel perception.",
+  "newImplementationNotYetQualified": "Media representation-aware acquisition and modality dispatch; original vector source excluded from prose clause extraction, selected visual interpretation entered before prose, separately measured geometry-based terminal direction. No paired speed or competence gain claimed until actual execution."
+}

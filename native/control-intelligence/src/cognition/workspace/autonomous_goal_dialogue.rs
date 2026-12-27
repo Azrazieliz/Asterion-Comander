@@ -6,6 +6,7 @@
 use super::*;
 use crate::cognition::{goal_workflow_adapter,hybrid_workflow,next_discovery_supervisor};
 type R<T>=Result<T,String>;
+#[path="principle_inference_dialogue.rs"] mod principle_inference_dialogue;
 const KEY:&str="pendingAutonomousSourceGoal";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn cue(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),
@@ -100,6 +101,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let strong=source_relevant(goal);
  let directive=analysis.is_some_and(original_directive)||root!=s.source;
  let semantic=semantic_pure_candidate(goal);
+ if goal["body"]["status"]!="review-source-derived-workflow"&&principle_inference_dialogue::answer(s,objective,root,analysis,&principle_checks,&observations)?{return Ok(true);}
  if !directive&&!strong&&!semantic{return Ok(false);}
  let source_review_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]}))
  .chain(documents.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))).collect::<Vec<_>>();

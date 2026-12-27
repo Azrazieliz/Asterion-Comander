@@ -110,7 +110,7 @@ pub(super) fn realize_source_conditionals(s:&Interaction,composition:&Value,gran
  Ok(output)
 }
 pub(super) fn compose(s:&Interaction,receipts:&BTreeMap<String,Value>,c:&AtomicBool)->Result<Value,String>{
- let docs=s.evidence.explanatory_documents()?;let mut selected=BTreeMap::new();
+ let docs=s.evidence.explanatory_prose_documents()?;let mut selected=BTreeMap::new();
  for receipt in receipts.values(){if receipt_valid(receipt,&docs){selected.insert(receipt_key(receipt),receipt.clone());}}
  let current_keys=selected.keys().cloned().collect::<BTreeSet<_>>();let previous=&s.discourse[FIELD];
  // Prior language interpretations are reusable only with identical native

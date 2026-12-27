@@ -29,7 +29,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
         tokens.contains("contributed")||tokens.contains("factor")||tokens.contains("factors");
     if !explanatory{return Ok(false);}
     let (observations,scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;
-    let documents=s.evidence.explanatory_documents()?;
+    let documents=s.evidence.explanatory_prose_documents()?;
     if observations.as_array().is_none_or(Vec::is_empty)&&documents.as_array().is_none_or(Vec::is_empty){return Ok(false);}
     let mut q=json!({"objective":original,"sourceObservations":observations,"sourceScopes":scopes,"originalExplanatoryDocuments":documents,
         "skills":project_competence_dialogue::skills(s),"catalog":s.integration_catalog,"externalEffectsAuthorized":false,"grant":grant});

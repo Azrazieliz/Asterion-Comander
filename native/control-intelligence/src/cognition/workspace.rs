@@ -1042,6 +1042,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_context_graph::source_region_count_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::prepare_question_agenda(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_render_review::answer_selected_vector(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&document_question_dialogue::answer(s,grant,cancel,true)?{return Ok(());}
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
