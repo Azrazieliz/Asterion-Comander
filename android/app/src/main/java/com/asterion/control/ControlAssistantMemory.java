@@ -701,6 +701,9 @@ final class ControlAssistantMemory {
     private static boolean relevantExperience(JSONObject w,String query,java.util.Set<String> artifacts){
         if(artifacts.contains(w.optString("artifactIdentity")))return true;
         if("native-qualified-observed-principle".equals(w.opt("kind"))&&artifacts.contains("current-original-structured-observation"))return true;
+        if("native-inductive-rule-outcome".equals(w.opt("kind"))&&"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))&&artifacts.contains("current-original-structured-observation")){
+            JSONObject e=w.optJSONObject("originalEvidenceReceipt");if(e!=null&&e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}"))return true;
+        }
         if("native-qualified-document-explanation".equals(w.opt("kind"))||"native-attributed-explanation-mechanism".equals(w.opt("kind")))return !query.isBlank();
         JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
         if(role.isBlank())return false;
@@ -710,19 +713,23 @@ final class ControlAssistantMemory {
         return !term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
     }
     static JSONArray continualExperienceCandidates(Context app,String project,String conversation,String query,java.util.Set<String> artifacts)throws Exception{
-        JSONArray out=new JSONArray(),structural=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;
+        JSONArray out=new JSONArray(),structural=new JSONArray(),qualifiedPrograms=new JSONArray(),named=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;
         synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id LIMIT 256",new String[]{project,conversation})){
-            while(row.moveToNext()&&out.length()<16){JSONObject v=openContinualExperience(row,project,conversation);if(v==null)continue;JSONObject w=v.getJSONObject("witness");if(!relevantExperience(w,query,artifacts))continue;
+            while(row.moveToNext()){JSONObject v=openContinualExperience(row,project,conversation);if(v==null)continue;JSONObject w=v.getJSONObject("witness");if(!relevantExperience(w,query,artifacts))continue;
                 // Unnamed structural concepts are useful to unfamiliar
                 // native roles, but must not crowd exact current artifacts
                 // or typed named-source matches out of a bounded reopen.
-                String kind=w.optString("kind");boolean unnamed="native-qualified-document-explanation".equals(kind)||"native-attributed-explanation-mechanism".equals(kind);
+                String kind=w.optString("kind");boolean unnamed="native-qualified-document-explanation".equals(kind)||"native-attributed-explanation-mechanism".equals(kind)||"native-inductive-rule-outcome".equals(kind);
                 JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
                 String text=query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," "),term=role.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").strip();
                 boolean exact=artifacts.contains(w.optString("artifactIdentity"))||!term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
-                if(unnamed&&!exact){if(structural.length()<16)structural.put(v);}else out.put(v);
+                JSONObject e=w.optJSONObject("originalEvidenceReceipt");boolean executable="native-inductive-rule-outcome".equals(kind)&&"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))&&e!=null&&e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}");
+                if(exact){if(named.length()<16)named.put(v);}else if(executable){if(qualifiedPrograms.length()<16)qualifiedPrograms.put(v);}else if(unnamed){if(structural.length()<16)structural.put(v);}else if(named.length()<16)named.put(v);
             }
-            for(int i=0;i<structural.length()&&out.length()<16;i++)out.put(structural.getJSONObject(i));
+            // Preserve exact current scope matches, then executable native
+            // hypotheses useful to the current original structured input.
+            // Source comparison shards do not occupy the whole reopen.
+            for(JSONArray group:new JSONArray[]{named,qualifiedPrograms,structural})for(int i=0;i<group.length()&&out.length()<16;i++)out.put(group.getJSONObject(i));
         }finally{helper.close();}}return out;
     }
     static JSONObject currentContinualExperience(Context app,String project,String conversation,String id)throws Exception{

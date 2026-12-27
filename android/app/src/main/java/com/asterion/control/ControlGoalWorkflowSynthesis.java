@@ -506,7 +506,7 @@ final class ControlGoalWorkflowSynthesis {
             .put("hostEvidenceTaskDependencies",basis.getJSONArray("hostEvidenceTaskDependencies"));
     }
 
-    private record GoalLearningInputs(Selected originals,JSONObject skills,JSONObject projectCatalog,JSONObject basis){}
+    private record GoalLearningInputs(Selected originals,JSONObject skills,JSONObject projectCatalog,JSONObject basis,JSONArray durableExperience){}
     private static GoalLearningInputs goalLearningInputs(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             String project,String conversation,String objective,JSONArray selectedSources,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
         if(project.isBlank()||conversation.isBlank()||objective.isBlank()||objective.length()>4096)throw new SecurityException("Exact original source study objective required.");
@@ -535,6 +535,25 @@ final class ControlGoalWorkflowSynthesis {
         for(String id:historicalRoots)try{
             JSONObject row=store.sourceSnapshot(id);if(row!=null&&row.has("text"))historicalContentPins.add(sha(row.getString("text")));
         }catch(Exception virtualOrUnavailable){}
+        // The same reviewed durable experience lease used by ordinary
+        // next-discovery must also be reopened for the actual partitioned
+        // goal study. Neither the old outcome labels nor old arguments enter
+        // its construction request; only source-scoped conditional witnesses.
+        java.util.HashSet<String> liveArtifacts=new java.util.HashSet<>();for(var it=skills.keys();it.hasNext();){JSONObject cap=skills.optJSONObject(it.next());if(cap!=null)liveArtifacts.add(cap.optString("digest"));}
+        if(originals.observations.length()>0)liveArtifacts.add("current-original-structured-observation");
+        JSONArray durable=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,objective,liveArtifacts),reopened=new JSONArray();
+        java.util.LinkedHashMap<String,JSONArray> witnessGroups=new java.util.LinkedHashMap<>();
+        for(int i=0;i<durable.length();i++){JSONObject saved=durable.getJSONObject(i),w=saved.getJSONObject("witness"),e=w.optJSONObject("originalEvidenceReceipt");if(!"native-inductive-rule-outcome".equals(w.opt("kind"))||!"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))||e==null||!e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}"))continue;
+            String task=saved.getJSONObject("originalWorkPin").getString("taskId");witnessGroups.computeIfAbsent(task,k->new JSONArray()).put(saved.getString("recordId"));}
+        for(var group:witnessGroups.entrySet())try{
+            ControlWorkEvidence.Admission admission=ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());if(admission==null)continue;
+            JSONObject attachment=new JSONObject(admission.evidence().getString("text"));JSONArray witnesses=attachment.getJSONArray("actualRetainedQualifiedExperienceWitnesses");
+            works.add(admission.lease().id());roots.add(admission.evidence().getString("sourceRoot"));
+            for(int j=0;j<witnesses.length();j++){JSONObject witness=witnesses.getJSONObject(j);reopened.put(witness);JSONObject e=witness.getJSONObject("originalEvidenceReceipt");
+                JSONArray deps=e.optJSONArray("originalSourceDependencies");if(deps!=null)for(int k=0;k<deps.length();k++){String id=deps.getString(k);roots.add(id);historicalRoots.add(id);}
+                JSONArray content=witness.optJSONArray("originalEvidenceContentPins");if(content!=null)for(int k=0;k<content.length();k++)historicalContentPins.add(content.getString(k));
+            }
+        }catch(SecurityException revoked){/* Another independently reviewed mechanism may remain available. */}
         java.util.HashMap<String,JSONObject> byId=new java.util.HashMap<>();
         for(JSONArray source:new JSONArray[]{originals.observations,originals.explanatoryDocuments})for(int i=0;i<source.length();i++){
             JSONObject row=source.getJSONObject(i);if(byId.put(row.getString("sourceId"),row)!=null)throw new SecurityException("Duplicate exact original study source identity.");
@@ -564,12 +583,12 @@ final class ControlGoalWorkflowSynthesis {
                 .put("knownHistoricalSkillSource",previous).put("originalIndependentWitnessSha256s",row.optJSONArray("originalIndependentWitnessSha256s")==null?new JSONArray():row.getJSONArray("originalIndependentWitnessSha256s")).put("sourceRoleSuggestionNotIndependenceProof",true));
         }
         JSONObject evidenceIdentity=new JSONObject().put("sourceObservations",originals.observations).put("originalDocuments",originals.explanatoryDocuments)
-            .put("sourceScopes",originals.scopes).put("skills",skills).put("projectCapsulePins",capPins)
+            .put("sourceScopes",originals.scopes).put("skills",skills).put("projectCapsulePins",capPins).put("actualHostRevalidatedDurableExperienceWitnesses",reopened)
             .put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(works));
         JSONObject basis=new JSONObject().put("sourceAndSkillBasisDigest",pin(evidenceIdentity)).put("actualOriginalStudySources",choices)
             .put("suggestedSourcePartitions",suggestion).put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(works))
             .put("actualRetainedSkillCount",skills.length()).put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false);
-        return new GoalLearningInputs(originals,skills,projectCatalog,basis);
+        return new GoalLearningInputs(originals,skills,projectCatalog,basis,reopened);
     }
     static JSONArray reviewedRelationalStudies(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,JSONObject scope,JSONObject result,ControlNativeCognition.Kernel call)throws Exception{
         JSONArray selected=result.optJSONArray("actualIndependentRelationalMechanismStudies"),out=new JSONArray();if(selected==null||selected.length()==0)return out;
@@ -681,7 +700,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject q=new JSONObject().put("operation",ControlGoalLearningCycleWork.NATIVE).put("objective",objective)
             .put("reviewedOriginalStudyScope",scope.getString("reviewDigest")).put("pureLocalStudyOnly",true)
             .put("sourceObservations",actual.originals.observations).put("sourceScopes",actual.originals.scopes)
-            .put("originalExplanatoryDocuments",actual.originals.explanatoryDocuments).put("skills",actual.skills)
+            .put("originalExplanatoryDocuments",actual.originals.explanatoryDocuments).put("skills",actual.skills).put("actualHostRevalidatedDurableExperienceWitnesses",actual.durableExperience)
             .put("studyPartitions",scope.getJSONObject("studyPartitions")).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",Math.min(128L<<20,grant==null?128L<<20:grant.optLong("memoryBytes",128L<<20)))
                 .put("work",100_000L).put("steps",100_000L).put("primitiveWork",4_000_000L));

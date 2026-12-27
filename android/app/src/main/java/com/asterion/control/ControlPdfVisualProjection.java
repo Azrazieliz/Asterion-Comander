@@ -26,7 +26,7 @@ import java.util.TreeSet;
 final class ControlPdfVisualProjection {
     static final int MAX_BYTES=24<<20;
     private ControlPdfVisualProjection(){}
-    private record Candidate(int page,int pointsW,int pointsH,JSONArray lines,double score){}
+    private record Candidate(int page,int pointsW,int pointsH,Set<String> covered,double score,int textGeometryCount){}
     private static String hex(byte[] b){final char[] alphabet="0123456789abcdef".toCharArray(),out=new char[b.length*2];for(int i=0;i<b.length;i++){int v=b[i]&255;out[i*2]=alphabet[v>>>4];out[i*2+1]=alphabet[v&15];}String value=new String(out);Arrays.fill(out,'\0');return value;}
     private static String digest(byte[] raw)throws Exception{return hex(MessageDigest.getInstance("SHA-256").digest(raw));}
     private static Set<String> terms(String text){HashSet<String> out=new HashSet<>();for(String t:text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+"))if(!t.isBlank()&&(!Set.of("what","how","the","and","for","this","that","with","from","which","where","about","document","pdf","page","explain","show").contains(t)))out.add(t);return out;}
@@ -64,36 +64,53 @@ final class ControlPdfVisualProjection {
         }finally{Arrays.fill(row,0);if(!complete)Arrays.fill(gray,(byte)0);bmp.recycle();}
     }
     static byte[] project(PdfRenderer pdf,String documentPin,String objective)throws Exception{
-        if(!documentPin.matches("[0-9a-f]{64}")||objective.isBlank()||objective.length()>4096)throw new IllegalArgumentException("invalid_pdf_visual_objective");
+        if(!documentPin.matches("[0-9a-f]{64}")||objective.isBlank())throw new IllegalArgumentException("invalid_pdf_visual_objective");
         int count=pdf.getPageCount();if(count<=0)throw new IllegalArgumentException("invalid_pdf_range_or_size");
         Set<String> q=terms(objective);TreeSet<Integer> explicit=new TreeSet<>();java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:page|p\\.)\\s*(\\d{1,6})",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(objective);while(m.find()){try{int n=Integer.parseInt(m.group(1));if(n>=1&&n<=count)explicit.add(n);}catch(NumberFormatException ignored){}}
-        TreeSet<Integer> inspect=new TreeSet<>(explicit);int scan=Math.min(count,120);for(int i=0;i<scan;i++)inspect.add(scan<=1?1:1+(int)((long)i*(count-1)/(scan-1)));
+        java.util.ArrayDeque<Integer> explicitOrder=new java.util.ArrayDeque<>(explicit);explicitOrder.add(1);if(count>1)explicitOrder.add(count);
+        long scanDeadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(22);
+        // Progressive interval subdivision does not allocate an inventory of
+        // every page in a substantial document before bounded inspection.
+        java.util.ArrayDeque<int[]> intervals=new java.util.ArrayDeque<>();intervals.add(new int[]{1,count});HashSet<Integer> scanned=new HashSet<>();
         ArrayList<Candidate> chosen=new ArrayList<>();int extractedPages=0;
-        for(int n:inspect){try(PdfRenderer.Page page=pdf.openPage(n-1)){
+        while(!explicitOrder.isEmpty()||!intervals.isEmpty()){if(explicitOrder.isEmpty()&&System.nanoTime()>=scanDeadline&&extractedPages>0)break;int n;if(!explicitOrder.isEmpty())n=explicitOrder.removeFirst();else{int[] interval=intervals.removeFirst();if(interval[1]-interval[0]<=1)continue;n=interval[0]+(interval[1]-interval[0])/2;intervals.addLast(new int[]{interval[0],n});intervals.addLast(new int[]{n,interval[1]});}if(!scanned.add(n))continue;try(PdfRenderer.Page page=pdf.openPage(n-1)){
             int pw=page.getWidth(),ph=page.getHeight();if(pw<1||ph<1)continue;JSONArray rows=sourceText(page,pw,ph);double score=explicit.contains(n)?10000:0;
             HashSet<String> covered=new HashSet<>();double local=0;boolean figureHead=false;for(int j=0;j<rows.length();j++){String text=rows.getJSONObject(j).getString("text");Set<String> r=terms(text);r.retainAll(q);covered.addAll(r);local=Math.max(local,r.size());String low=text.strip().toLowerCase(Locale.ROOT);if((low.startsWith("figure ")||low.startsWith("fig.")||low.startsWith("chart ")||low.startsWith("diagram ")||low.startsWith("table "))&&r.size()>=2)figureHead=true;}
-            score+=covered.size()*4+local*2+(figureHead?8:0)+(n==1?0.2:0);chosen.add(new Candidate(n,pw,ph,rows,score));extractedPages++;
-            chosen.sort((a,b)->{int cmp=Double.compare(b.score,a.score);return cmp!=0?cmp:Integer.compare(a.page,b.page);});if(chosen.size()>20)chosen.remove(chosen.size()-1);
+            score+=covered.size()*4+local*2+(figureHead?8:0)+(n==1?0.2:0);chosen.add(new Candidate(n,pw,ph,Set.copyOf(covered),score,rows.length()));extractedPages++;
         }}
-        ArrayList<Candidate> textCandidates=new ArrayList<>(chosen);chosen=new ArrayList<>(chosen.subList(0,Math.min(8,chosen.size())));chosen.sort(java.util.Comparator.comparingInt(Candidate::page));JSONArray pages=new JSONArray();long bytes=0;
-        for(Candidate c:chosen){try(PdfRenderer.Page page=pdf.openPage(c.page-1)){
-            if(c.pointsW!=page.getWidth()||c.pointsH!=page.getHeight())throw new SecurityException("original_pdf_page_geometry_changed");
-            double scale=Math.min(2.,960./Math.max(c.pointsW,c.pointsH));int w=Math.max(1,(int)Math.round(c.pointsW*scale)),h=Math.max(1,(int)Math.round(c.pointsH*scale));
-            if(w<48||h<48||w>1700||h>2200)continue;byte[] gray=render(page,w,h);
-            try{bytes+=gray.length*2L+c.lines.toString().getBytes(StandardCharsets.UTF_8).length;if(bytes>MAX_BYTES-65536)break;
-                pages.put(new JSONObject().put("page",c.page).put("width",w).put("height",h).put("gray",hex(gray)).put("graySha256",digest(gray)).put("textLines",c.lines));}
-            finally{Arrays.fill(gray,(byte)0);}
-        }}
+        ArrayList<Candidate> textCandidates=new ArrayList<>(chosen);ArrayList<Candidate> pending=new ArrayList<>(chosen);chosen=new ArrayList<>();HashSet<String> alreadyCovered=new HashSet<>();java.util.HashMap<Integer,Integer> distance=new java.util.HashMap<>();
+        JSONArray pages=new JSONArray();long bytes=0;long rasterBudget=MAX_BYTES-(2L<<20);
+        // Cover distinct original objective terms and spread unresolved
+        // source views before adding redundant adjacent pages. Reconsider
+        // priorities only for the source pages that can actually fit the
+        // current transport budget, not a quadratic full document ordering.
+        while(!pending.isEmpty()&&rasterBudget-bytes>48L*48*2+512){
+            Candidate best=null;double bestPriority=Double.NEGATIVE_INFINITY;
+            for(Candidate c:pending){long novelty=c.covered.stream().filter(t->!alreadyCovered.contains(t)).count();int separation=distance.getOrDefault(c.page,count);
+                double priority=c.score+novelty*8.0+(chosen.isEmpty()?0.0:Math.min(3.0,3.0*separation/Math.max(1,count-1)));
+                if(best==null||priority>bestPriority||priority==bestPriority&&c.page<best.page){best=c;bestPriority=priority;}}
+            Candidate c=best;pending.remove(c);try(PdfRenderer.Page page=pdf.openPage(c.page-1)){
+                if(c.pointsW!=page.getWidth()||c.pointsH!=page.getHeight())throw new SecurityException("original_pdf_page_geometry_changed");
+                double scale=Math.min(2.,960./Math.max(c.pointsW,c.pointsH));int w=Math.max(1,(int)Math.round(c.pointsW*scale)),h=Math.max(1,(int)Math.round(c.pointsH*scale));
+                if(w<48||h<48||w>1700||h>2200||(long)w*h*2+512>rasterBudget-bytes)continue;JSONArray actualText=sourceText(page,c.pointsW,c.pointsH);long cost=(long)w*h*2+actualText.toString().getBytes(StandardCharsets.UTF_8).length+512;
+                if(cost>rasterBudget-bytes)continue;byte[] gray=render(page,w,h);
+                try{bytes+=cost;pages.put(new JSONObject().put("page",c.page).put("width",w).put("height",h).put("gray",hex(gray)).put("graySha256",digest(gray)).put("textLines",actualText));}
+                finally{Arrays.fill(gray,(byte)0);}
+                chosen.add(c);alreadyCovered.addAll(c.covered);for(Candidate rest:pending)distance.merge(rest.page,Math.abs(c.page-rest.page),Math::min);
+            }
+        }
+        // The serialized original coordinate scopes remain in page order.
+        ArrayList<JSONObject> orderedPages=new ArrayList<>();for(int i=0;i<pages.length();i++)orderedPages.add(pages.getJSONObject(i));orderedPages.sort(java.util.Comparator.comparingInt(v->v.optInt("page")));pages=new JSONArray(orderedPages);
         if(pages.length()==0)throw new IllegalArgumentException("pdf_visual_no_rendered_source_page");
         JSONObject document=new JSONObject().put("format","original-pdf-render-and-text-layer-v1").put("documentSha256",documentPin).put("pageCount",count).put("pages",pages);
         HashSet<Integer> rendered=new HashSet<>();for(int i=0;i<pages.length();i++)rendered.add(pages.getJSONObject(i).getInt("page"));JSONArray textObservations=new JSONArray();long textBudget=1L<<20;
-        for(Candidate c:textCandidates){if(c.lines.length()==0||textBudget<=0)continue;JSONArray actual=new JSONArray();
-            for(int j=0;j<c.lines.length();j++){JSONObject line=c.lines.getJSONObject(j);long cost=line.toString().getBytes(StandardCharsets.UTF_8).length+2L;if(cost>textBudget)break;textBudget-=cost;actual.put(line);}
+        textCandidates.sort(java.util.Comparator.comparingDouble(Candidate::score).reversed().thenComparingInt(Candidate::page));HashSet<Integer> selectedText=new HashSet<>();ArrayList<Candidate> orderedText=new ArrayList<>();for(Candidate c:chosen)if(selectedText.add(c.page))orderedText.add(c);for(Candidate c:textCandidates)if(selectedText.add(c.page))orderedText.add(c);for(Candidate c:orderedText){if(textBudget<=0)break;if(c.textGeometryCount==0)continue;JSONArray lines;try(PdfRenderer.Page page=pdf.openPage(c.page-1)){lines=sourceText(page,c.pointsW,c.pointsH);}if(lines.length()==0)continue;JSONArray actual=new JSONArray();
+            for(int j=0;j<lines.length();j++){JSONObject line=lines.getJSONObject(j);long cost=line.toString().getBytes(StandardCharsets.UTF_8).length+2L;if(cost>textBudget)break;textBudget-=cost;actual.put(line);}
             if(actual.length()>0)textObservations.put(new JSONObject().put("page",c.page).put("originalPointWidth",c.pointsW).put("originalPointHeight",c.pointsH).put("textLines",actual)
-                .put("actualAvailableOriginalTextGeometryCount",c.lines.length()).put("actualRetainedOriginalTextGeometryCount",actual.length()).put("originalRenderedPageAvailable",rendered.contains(c.page)));
+                .put("actualAvailableOriginalTextGeometryCount",lines.length()).put("actualRetainedOriginalTextGeometryCount",actual.length()).put("originalRenderedPageAvailable",rendered.contains(c.page)));
         }
         byte[] output=new JSONObject().put("schema","asterion.control.android-original-selected-pdf-visual-projection/1").put("document",document)
-            .put("actualTextGeometryScannedPageCount",extractedPages).put("actualOriginalPdfTextObservations",textObservations).put("actualRenderedPageCount",pages.length())
+            .put("actualTextGeometryScannedPageCount",extractedPages).put("actualRemainingUnscannedOriginalPageCount",count-extractedPages).put("actualOriginalPdfTextObservations",textObservations).put("actualRenderedPageCount",pages.length())
             .put("originalTextLayerAvailableOnPlatform",Build.VERSION.SDK_INT>=35).put("unprocessedOriginalPageCount",count-pages.length())
             .put("allOriginalPageVisualContentEstablished",false).put("pdfSourceRetentionAuthorized",false).toString().getBytes(StandardCharsets.UTF_8);
         if(output.length>MAX_BYTES){Arrays.fill(output,(byte)0);throw new IllegalArgumentException("pdf_visual_projection_budget");}return output;

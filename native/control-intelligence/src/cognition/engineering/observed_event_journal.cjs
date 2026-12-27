@@ -1,0 +1,32 @@
+/* Generic durable local event transport for the exact generated pure reducer. */
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+const { run } = require('./system');
+const { parse, stringify, shape } = require('./interfaces');
+const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
+function canonical(value) {
+  const sort = (v) => Array.isArray(v) ? v.map(sort) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k])])) : v;
+  return stringify(sort(value));
+}
+class EventJournal {
+  constructor(file) {
+    const bytes=fs.readFileSync(path.join(__dirname,'event_journal_contract.json'));
+    if(crypto.createHash('sha256').update(bytes).digest('hex')!==EXPECTED_CONTRACT_SHA) throw Error('event journal contract identity changed');
+    this.file=String(file);this.contract=JSON.parse(bytes.toString('utf8'));this.db=new DatabaseSync(this.file);
+    this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=30000; CREATE TABLE IF NOT EXISTS metadata(id INTEGER PRIMARY KEY CHECK(id=1),contract TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(identity TEXT PRIMARY KEY,version INTEGER NOT NULL,state TEXT NOT NULL,initial TEXT NOT NULL); CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,session TEXT NOT NULL REFERENCES sessions(identity),identity TEXT NOT NULL,argument TEXT NOT NULL,phase TEXT NOT NULL CHECK(phase IN (\'queued\',\'completed\',\'rejected\')),result TEXT,error TEXT,UNIQUE(session,identity));');
+    this.db.prepare('INSERT OR IGNORE INTO metadata VALUES(1,?)').run(EXPECTED_CONTRACT_SHA);
+    if(this.db.prepare('SELECT contract FROM metadata WHERE id=1').get().contract!==EXPECTED_CONTRACT_SHA){this.close();throw Error('stored journal belongs to another transition contract');}
+  }
+  tx(f){this.db.exec('BEGIN IMMEDIATE');try{const v=f();this.db.exec('COMMIT');return v;}catch(e){this.db.exec('ROLLBACK');throw e;}}
+  initialize(id,state){if(!shape(this.contract.stateShape,state))throw Error('initial state violates original typed interface');return this.tx(()=>{const body=canonical(state),existing=this.db.prepare('SELECT initial FROM sessions WHERE identity=?').get(id);if(existing){if(existing.initial!==body)throw Error('initial state conflict');return;}this.db.prepare('INSERT INTO sessions VALUES(?,0,?,?)').run(id,body,body);});}
+  submit(session,id,event){return this.tx(()=>{const body=canonical(event),existing=this.db.prepare('SELECT sequence,argument FROM events WHERE session=? AND identity=?').get(session,id);if(existing){if(existing.argument!==body)throw Error('event identity reused with different body');return existing.sequence;}return this.db.prepare("INSERT INTO events(session,identity,argument,phase) VALUES(?,?,?,'queued')").run(session,id,body).lastInsertRowid;});}
+  processOne(session){return this.tx(()=>{const old=this.db.prepare('SELECT version,state FROM sessions WHERE identity=?').get(session);if(!old)throw Error('unknown session');const row=this.db.prepare("SELECT sequence,identity,argument FROM events WHERE session=? AND phase='queued' ORDER BY sequence LIMIT 1").get(session);if(!row)return null;let result,body,outcome;try{result=run({state:parse(old.state),event:parse(row.argument)});body=canonical(result.state);outcome=canonical(result.result);}catch(error){this.db.prepare("UPDATE events SET phase='rejected',error=? WHERE sequence=? AND phase='queued'").run(error.name||'Error',row.sequence);return {identity:row.identity,phase:'rejected',error:error.name||'Error'};}let updated=this.db.prepare('UPDATE sessions SET version=version+1,state=? WHERE identity=? AND version=?').run(body,session,old.version);if(updated.changes!==1)throw Error('event journal revision conflict');this.db.prepare("UPDATE events SET phase='completed',result=? WHERE sequence=? AND phase='queued'").run(outcome,row.sequence);return {identity:row.identity,phase:'completed',result:result.result};});}
+  // Explicit scheduling; order remains serialized by the durable database.
+  async processOneAsync(session){return new Promise((resolve,reject)=>{const worker=new Worker(__filename,{workerData:{operation:'explicit-local-event-process',file:this.file,session}});worker.once('message',m=>{if(m.ok)resolve(m.value);else reject(Error(m.error));});worker.once('error',reject);worker.once('exit',code=>{if(code!==0)reject(Error('event worker exited '+code));});});}
+  snapshot(session){const row=this.db.prepare('SELECT version,state FROM sessions WHERE identity=?').get(session);if(!row)throw Error('unknown session');return {version:row.version,state:parse(row.state),history:this.db.prepare('SELECT identity,phase,result,error FROM events WHERE session=? ORDER BY sequence').all(session).map(r=>({...r,result:r.result===null?null:parse(r.result)}))};}
+  close(){this.db.close();}
+}
+module.exports={EventJournal};
+if(!isMainThread&&workerData&&workerData.operation==='explicit-local-event-process'){let journal;try{journal=new EventJournal(workerData.file);const value=journal.processOne(workerData.session);parentPort.postMessage({ok:true,value});}catch(error){parentPort.postMessage({ok:false,error:String(error.message||error)});}finally{if(journal)journal.close();}}

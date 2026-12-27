@@ -343,7 +343,7 @@ fn composite_abstractions(p:&Value,donors:&[Donor],fit:&[Example],independent:&[
 /// feature. Ports have already been independently linked from exact current
 /// source or re-opened reviewed source receipts, never accepted as user IR.
 pub(super) fn invent_repository_feature(q:&Value,fit:&[Example],ports:&[(String,source_port_inventory::Port)],b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
- let objective=nonempty(q,"objective")?;if fit.len()<3||ports.len()>8{return Err("E_SCOPE: bounded original repository feature observations and linked roles".into());}
+ let objective=nonempty(q,"objective")?;if fit.len()<3||ports.len()>source_donor_capacity(q){return Err("E_SCOPE: original repository feature observations and linked roles require the current source resource grant".into());}
  let inputs=fit.iter().map(|e|e.input.clone()).collect::<Vec<_>>();let outputs=fit.iter().map(|e|e.output.clone()).collect::<Vec<_>>();
  if shape(&inputs)["kind"]!="record"{return Err("E_SCOPE: stable original repository feature input record required".into());}
  let mut donors=vec![];for (root,port) in ports{analysis::pure_closed(&port.program)?;let signature=&port.signature["inputProjection"];source_projection::validate(signature)?;

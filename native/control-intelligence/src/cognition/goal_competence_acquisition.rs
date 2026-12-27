@@ -10,6 +10,7 @@ type R<T>=Result<T,String>;
 #[path="goal_graph_operator.rs"] mod graph_operator;
 #[path="goal_prior_repair.rs"] mod prior_repair;
 #[path="goal_program_abstraction.rs"] mod program_abstraction;
+#[path="goal_relational_donors.rs"] mod relational_donors;
 pub(in crate::cognition) fn augment_shared_program_abstraction(grammar:&Value,corpus:&Value,c:&AtomicBool)->Result<(Value,Value),String>{program_abstraction::augment(grammar,corpus,c)}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
@@ -26,14 +27,32 @@ fn observed_shape_complete(s:&Value)->bool{
     if s["kind"]=="unobserved"{return false;}
     match s["kind"].as_str(){
         Some("record")=>s["fields"].as_object().is_some_and(|m|m.len()<=32&&m.values().all(observed_shape_complete)),
-        Some("array")=>observed_shape_complete(&s["item"]),_=>grammar_type(s).is_some()
+        Some("array")=>observed_shape_complete(&s["item"]),Some("union")=>s["variants"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(observed_shape_complete)),_=>grammar_type(s).is_some()
     }
 }
 #[derive(Clone)]
-struct Table{source:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,shapes:BTreeMap<String,Value>,partition:String}
+struct Table{source:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,shapes:BTreeMap<String,Value>,partition:String,projection:Value,record_ordinals:Vec<usize>}
 fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool)->R<()>{
     stop(c)?;if depth>8||out.len()>64{return Err("E_RESOURCE: original competence tables".into());}
     if let Some(rows)=doc.as_array(){
+        // Original signed relational records are also executable Boolean
+        // proof tasks: the input is the original premise set and unsigned
+        // query identity, while the independent original outcome polarity
+        // is the label. Retain the exact source row ordinals and projection
+        // identity; never furnish held polarity to the candidate.
+        if rows.len()>=2 {
+            let mut relational=BTreeMap::<(String,usize),Vec<(usize,Value)>>::new();
+            for(i,row)in rows.iter().enumerate(){let Some(o)=row.as_object().filter(|o|o.len()==3&&o.contains_key("id")&&o.contains_key("facts")&&o.contains_key("outcome"))else{continue;};if o["id"].as_str().is_none_or(str::is_empty){continue;}
+             let Ok(facts)=serde_json::from_value::<Vec<crate::cognition::semantic::Atom>>(o["facts"].clone())else{continue;};let Ok(mut outcome)=serde_json::from_value::<crate::cognition::semantic::Atom>(o["outcome"].clone())else{continue;};
+             if outcome.validate(true).is_err()||facts.iter().any(|a|a.validate(true).is_err()||a==&outcome||a==&outcome.opposite())||matches!(outcome.predicate.as_str(),"facts"|"query"){continue;}
+             let key=(outcome.predicate.clone(),outcome.arguments.len());let polarity=!outcome.negative;outcome.negative=false;
+             relational.entry(key.clone()).or_default().push((i,json!({"facts":facts,"query":outcome,(key.0):polarity})));
+            }
+            for((predicate,arity),subset)in relational{if subset.len()<2{continue;}let projected=subset.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>();let mut fields=BTreeMap::new();let mut shapes=BTreeMap::new();
+             for k in ["facts","query",predicate.as_str()]{let observations=projected.iter().filter_map(|r|r.get(k)).collect::<Vec<_>>();let Ok(shape)=native_skill::shape(&observations)else{continue;};if !observed_shape_complete(&shape){continue;}let Some(typ)=grammar_type(&shape)else{continue;};fields.insert(k.to_owned(),typ.to_owned());shapes.insert(k.to_owned(),shape);}
+             if fields.len()==3{let mut table=source.clone();table.path=path.into();table.rows=projected;table.fields=fields;table.shapes=shapes;table.projection=json!({"kind":"exact-original-signed-relation-to-conditional-computation","originalTargetPredicate":predicate,"originalTargetArity":arity,"originalPremisesPointer":"/facts","originalTargetIdentityPointer":"/outcome","originalOutcomePolarityPointer":"/outcome/negative","originalOutcomeProjection":"positive-polarity-is-true","outcomePolaritySuppliedAsInput":false});table.record_ordinals=subset.into_iter().map(|(i,_)|i).collect();out.push(table);}
+            }
+        }
         if (2..=256).contains(&rows.len())&&rows.iter().all(Value::is_object){
             let mut fields=BTreeMap::new();let mut shapes=BTreeMap::new();
             for(k,_)in rows[0].as_object().unwrap(){
@@ -67,7 +86,7 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original structured competence evidence")?;
         let upstream=r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|hex(p)).map(str::to_owned).ok_or("E_SCOPE: original upstream source witness pin")).collect::<Result<BTreeSet<_>,_>>()?;
         let partition_witnesses=if partition=="fit"{&mut fit_witnesses}else{&mut eval_witnesses};partition_witnesses.insert(digest.to_owned());partition_witnesses.extend(upstream.iter().cloned());
-        let source=Table{source:id.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),rows:vec![],fields:BTreeMap::new(),shapes:BTreeMap::new(),partition:partition.into()};
+        let source=Table{source:id.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),rows:vec![],fields:BTreeMap::new(),shapes:BTreeMap::new(),partition:partition.into(),projection:Value::Null,record_ordinals:vec![]};
         // Preserve the original pointer selection, if the source was a
         // narrow connector result rather than an entire chosen document.
         if let Some(pointers)=r.get("selectedPointers"){
@@ -144,7 +163,7 @@ fn interface_bindings(fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eou
         bindings.sort_by(|a,b|a["role"].as_str().cmp(&b["role"].as_str()));(score,bindings)
     }).collect())
 }
-fn table_ref(t:&Table)->Value{json!({"sourceId":t.source,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"partition":t.partition})}
+fn table_ref(t:&Table)->Value{let mut value=json!({"sourceId":t.source,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"partition":t.partition});if t.projection.is_object(){value["actualOriginalRowProjection"]=t.projection.clone();value["actualOriginalRecordOrdinals"]=json!(t.record_ordinals);}value}
 fn exact_record_columns(fit:&Table,evaluation:&Table,required:&Value)->Option<(Vec<Value>,BTreeSet<String>,BTreeSet<String>)>{
     let fields=required["fields"].as_object()?;if fields.is_empty()||fields.len()>16{return None;}
     let mut bindings=Vec::new();let mut used_fit=BTreeSet::new();let mut used_eval=BTreeSet::new();
@@ -256,8 +275,11 @@ fn cases(table:&Table,m:&Value,eval:bool)->R<Vec<Value>>{
         }else{row.get(output_field).ok_or("E_INTEGRITY: original labeled output missing")?.clone()};
         let distinct=sha(&input.to_string());
         if let Some(prior)=known.insert(distinct,y.clone()){if prior!=y{return Err("E_EVIDENCE: contradictory original labels for the same exact input".into());}continue;}
-        output.push(json!({"id":sha(&json!([table.source,table.path,i,table.sha]).to_string()),"sourceRoot":table.source,
-            "partition":if eval{"evaluation"}else{"fit"},"input":input,"output":y}));
+        let ordinal=table.record_ordinals.get(i).copied().unwrap_or(i);
+        let mut case=json!({"id":sha(&json!([table.source,table.path,ordinal,table.sha]).to_string()),"sourceRoot":table.source,
+            "partition":if eval{"evaluation"}else{"fit"},"input":input,"output":y});
+        if table.projection.is_object(){case["actualOriginalRecordPointer"]=json!(format!("{}/{}",table.path,ordinal));case["actualOriginalRowProjection"]=table.projection.clone();}
+        output.push(case);
     }
     Ok(output)
 }
@@ -646,7 +668,7 @@ fn witness_pins(table:&Value)->BTreeSet<String>{std::iter::once(table["sourceSha
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let ts=tables(q,c)?;let choices=mappings(q,&ts,c)?;
     let discovered=super::source_operator_corpus::discover(q,c)?;
-    let basis=json!([q["goalDraft"]["digest"],q["selectedGap"],choices,discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>()]);
+    let basis=json!([q["goalDraft"]["digest"],q["selectedGap"],choices,discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>(),q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|&r["witnessDigest"]).collect::<Vec<_>>()]);
     let scope=if q["priorFailureLearningReceipt"].is_null(){sha(&basis.to_string())}else{let prior=checkpoint(&q["priorFailureLearningReceipt"])?;if prior["schema"]!="asterion.control.original-competence-failure/1"||prior["externalEffectsAuthorized"]!=false||q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: exact owner-reviewed prior failed competence required".into());}sha(&json!([basis,q["priorFailureLearningReceipt"]["digest"]]).to_string())};
     let Some(selected)=q["selectedMappingDigest"].as_str() else{
         return Ok(json!({"state":"review-original-competence-acquisition","scopeDigest":scope,"choices":choices,"sourceOperatorWitnesses":discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>(),
@@ -694,20 +716,34 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         if !fit_inputs.is_disjoint(&former_inputs)||fit_cases.iter().any(|r|prior_executable["actualInputContract"]["selectedActualInputRoles"].as_array().and_then(|roles|roles.iter().map(|role|{let key=role.as_str()?;Some((key,r["input"].get(key)?))}).collect::<Option<BTreeMap<_,_>>>()).is_some_and(|input|former_inputs.contains(&sha(&json!(input).to_string())))){return Err("E_SCOPE: prior protected independent input cannot become construction label through another wrapper".into());}
         if eval_cases.iter().any(|r|{let h=sha(&r["input"].to_string());fit_inputs.contains(&h)||former_inputs.contains(&h)}){return Err("E_EVIDENCE: evaluation contains an already observed construction input".into());}
         let source_corpus=corpus(q,&effective_mapping,&discovered,c)?;
+        let base_corpus_digest=sha(&json!(source_corpus).to_string());
+        let donor_study=Value::Null;
+        let has_relational_donors=effective_mapping["outputType"]=="boolean"&&q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().is_some_and(|a|!a.is_empty());
         let corpus_digest=sha(&json!(source_corpus).to_string());
         json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
-            "corpusDigest":corpus_digest,"actualUnifiedCausalGapBasis":causal_basis,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
-            "phase":"acquire-source-grammar","child":null,"candidate":null})
+            "corpusDigest":corpus_digest,"baseCorpusDigest":base_corpus_digest,"actualRelationalDonorStudy":donor_study,"actualUnifiedCausalGapBasis":causal_basis,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
+            "phase":if has_relational_donors{"acquire-qualified-relational-donors"}else{"acquire-source-grammar"},"child":null,"candidate":null})
     }else{checkpoint(&q["checkpoint"])?};
     let effective_mapping=if v["originalObservedStateTracePlan"].is_object(){super::state_trace_synthesis::sanitized_mapping(mapping,&v["originalObservedStateTracePlan"])?}else{mapping.clone()};
     if v["schema"]!="asterion.control.goal-competence-acquisition-cursor/1"||
         v["scopeDigest"]!=scope||v["mapping"]!=*mapping||(!v["effectiveOriginalConstructionMapping"].is_null()&&v["effectiveOriginalConstructionMapping"]!=effective_mapping)||
-        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["corpusDigest"]!=sha(&json!(corpus(q,&effective_mapping,&discovered,c)?).to_string()){
+        (!causal_basis.is_null()&&v["actualUnifiedCausalGapBasis"]!=causal_basis)||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["priorRepairConstructionScope"]!=prior_scope||v["baseCorpusDigest"].as_str().unwrap_or(v["corpusDigest"].as_str().unwrap_or(""))!=sha(&json!(corpus(q,&effective_mapping,&discovered,c)?).to_string())||v["corpusDigest"]!=sha(&v["corpus"].to_string()){
         return Err("E_SCOPE: resumed original competence evidence or source skill inventory changed".into());
     }
     let g=grant(q,&v)?;
     match v["phase"].as_str(){
+        Some("acquire-qualified-relational-donors")=>{
+            let mut base=corpus(q,&effective_mapping,&discovered,c)?;
+            let previous=v["corpus"].as_array().into_iter().flatten().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation").cloned().collect::<Vec<_>>();
+            let fit=v["fit"].as_array().ok_or("E_INTEGRITY: exact current relational donor construction inputs")?;
+            let held=v["evaluation"].as_array().ok_or("E_INTEGRITY: exact current relational donor independent inputs")?;
+            let (rows,study)=relational_donors::collect(q,&effective_mapping,fit,held,&previous,&v["actualRelationalDonorStudy"],c)?;
+            base.extend(rows);v["corpusDigest"]=json!(sha(&json!(base).to_string()));v["corpus"]=json!(base);
+            let complete=study.is_null()||study["actualConstructionRoleSearchComplete"]==true;let blocker=study["actualUnresolvedResourceFrontier"].clone();v["actualRelationalDonorStudy"]=study;
+            if complete{v["phase"]=json!("acquire-source-grammar");}
+            return Ok(suspended(&v,if complete{Value::Null}else{json!({"kind":"current-relational-donor-search","actualPendingSourceRoleSearch":blocker})}));
+        }
         Some("acquire-source-grammar")=>{
             let native_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|r["abstractCandidateOnly"]!=true).cloned().collect::<Vec<_>>();
             let mut request=json!({"corpus":native_corpus,"start":mapping["outputType"],"retainWholePrograms":false,"retainClosedSubplans":true,"grant":g});
@@ -984,7 +1020,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 "actualIndependentIncumbentCompetition":v["actualIndependentIncumbentCompetition"],
                 "actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
                 "localTransitionQualificationDisposition":v["localTransitionQualificationDisposition"],
-                "actualDerivedInputContract":v["effectiveInputContract"],"actualPriorStructuralRepair":v["actualPriorStructuralRepair"],"actualPriorStructuralRepairDisposition":v["actualPriorStructuralRepairDisposition"],"actualSourceGroundedGraphDonorCandidates":v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("actualFrozenWholeGraphDonor")).collect::<Vec<_>>(),"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
+                "actualDerivedInputContract":v["effectiveInputContract"],"actualSourceQualifiedRelationalDonorStudy":relational_donors::qualification(&v["actualRelationalDonorStudy"],&v["corpus"],&v["candidate"],&v["assessment"]),"actualPriorStructuralRepair":v["actualPriorStructuralRepair"],"actualPriorStructuralRepairDisposition":v["actualPriorStructuralRepairDisposition"],"actualSourceGroundedGraphDonorCandidates":v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("actualFrozenWholeGraphDonor")).collect::<Vec<_>>(),"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
                 "actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "actualComposedWholeOriginalFitReplay":v["actualComposedWholeOriginalFitReplay"],"actualComposedWholeFitContradiction":v["actualComposedWholeFitContradiction"],
                 "actualObservedTransitionConstructionUnresolved":v["actualObservedTransitionConstructionUnresolved"],

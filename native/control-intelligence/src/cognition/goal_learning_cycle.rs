@@ -76,6 +76,7 @@ fn original_revision(q:&Value)->String{
   "sourcePins":q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten())
     .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>(),
   "retainedSkills":q["skills"].as_object().into_iter().flatten().map(|(k,r)|json!([k,r["digest"]])).collect::<Vec<_>>(),
+  "actualHostRevalidatedDurableExperienceWitnessDigests":q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|&r["witnessDigest"]).collect::<Vec<_>>(),
   "catalogRevision":q["catalog"]["catalogRevision"],"reviewedOriginalStudyScope":q["reviewedOriginalStudyScope"]}).to_string())
 }
 fn initial(q:&Value)->R<Value>{
@@ -151,6 +152,7 @@ fn acquisition_query(q:&Value,p:&Partitions,v:&Value,gap:&Value)->R<Value>{
  let all=p.fit.union(&evaluation).cloned().chain(p.operators.iter().cloned()).collect::<BTreeSet<_>>();
  let mut a=scoped(q,&all);a["goalDraft"]=v["goalDraft"].clone();a["skills"]=v["skills"].clone();if !gap.is_null(){a["selectedGap"]=gap.clone();}
  a["fitSourceIds"]=json!(p.fit);a["evaluationSourceIds"]=json!(evaluation);a["operatorSourceIds"]=json!(p.operators);
+ a["actualHostRevalidatedDurableExperienceWitnesses"]=q["actualHostRevalidatedDurableExperienceWitnesses"].clone();
  Ok(a)
 }
 fn exact_mapping(m:&Value)->bool{

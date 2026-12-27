@@ -559,6 +559,43 @@ public final class ControlCognitionRuntime {
                 }else{JSONArray assessments=study.getJSONObject("body").getJSONArray("actualIndependentConditionalAssessments");
                     for(int j=0;j<assessments.length();j++){JSONObject a=assessments.getJSONObject(j);if(w.optString("artifactIdentity").equals(a.optString("abstractExplanationGraphIdentity",a.optString("abstractExplanationGraphDigest")))&&a.optLong("actualSupportedConditionalConsequenceCount")==e.optLong("actualSupportingConditionalCount")&&a.optLong("actualExplicitCounterexampleCount")==e.optLong("actualContraryConditionalCount")&&ControlCognitiveTasks.requestSha256(a.getJSONObject("abstractExplanationGraph")).equals(ControlCognitiveTasks.requestSha256(e.getJSONObject("abstractExplanationGraph"))))exact=true;}}
                 if(!exact)throw new SecurityException("retained_document_explanation_actual_comparison_changed");
+            }else if("native-inductive-rule-outcome".equals(w.opt("kind"))){
+                if(current==null)throw new SecurityException("retained_relational_original_qualification_revoked");
+                JSONArray studies=current.optJSONArray("actualIndependentRelationalMechanismStudies");boolean exact=false;
+                if(studies!=null)for(int j=0;j<studies.length();j++){
+                    JSONObject study=studies.getJSONObject(j),report=study.optJSONObject("nativeIndependentRelationalAssessment");
+                    String state=w.optString("epistemicState");boolean shard="independently-observed-conditional-mechanism-comparison".equals(state);
+                    if(report==null||(!shard&&!study.optString("originalRelationalSourceBasisDigest").equals(e.opt("actualOriginalRelationalSourceBasisDigest")))||
+                        !report.optString("frozenCandidateSetSha256").equals(e.opt("frozenCandidateSetSha256")))continue;
+                    JSONArray assessments=report.optJSONArray("independentAssessment");
+                    if(assessments==null)continue;for(int k=0;k<assessments.length();k++){
+                        JSONObject a=assessments.getJSONObject(k);if(!w.optString("artifactIdentity").equals(a.opt("ruleDigest")))continue;
+                        if(shard){JSONArray compact=e.optJSONArray("actualCompactIndependentOutcomeComparisons"),actual=a.optJSONArray("actualIndependentOutcomeComparisons");
+                            if(compact==null||compact.length()==0||actual==null)continue;boolean all=true;
+                            for(int l=0;l<compact.length();l++){JSONObject wanted=compact.getJSONObject(l);boolean found=false;
+                                for(int m=0;m<actual.length();m++){JSONObject observed=actual.getJSONObject(m);boolean same=true;
+                                    for(String key:new String[]{"sourceSha256","exactOriginalInputRelationDigest","actualObservedOutcomePolarity","actualFrozenCandidatePrediction","actualPredictionMatched"})if(!java.util.Objects.equals(wanted.opt(key),observed.opt(key))){same=false;break;}if(same){found=true;break;}}
+                                if(!found){all=false;break;}}
+                            if(all)exact=true;continue;
+                        }
+                        if(!"independently-qualified-conditional-relation-mechanism".equals(state)&&!"independently-observed-conditional-mechanism-counterexample".equals(state))continue;
+                        if(!ControlCognitiveTasks.requestSha256(a.getJSONObject("actualFrozenCandidateRule")).equals(ControlCognitiveTasks.requestSha256(e.getJSONObject("conditionalCandidateRule"))))continue;
+                        if("independently-qualified-conditional-relation-mechanism".equals(state)&&!Boolean.TRUE.equals(a.opt("allIndependentlyObservedHeldOutcomesMatched")))continue;
+                        if("independently-observed-conditional-mechanism-counterexample".equals(state)&&!Boolean.FALSE.equals(a.opt("allIndependentlyObservedHeldOutcomesMatched")))continue;
+                        if(e.has("actualIndependentlyQualifiedOwnedProgramDigest")){
+                            if(!Boolean.TRUE.equals(a.opt("actualOwnedProgramIndependentlyQualified"))||a.optJSONObject("actualIndependentlyQualifiedOwnedProgram")==null)continue;
+                            JSONArray comparisons=a.optJSONArray("actualIndependentOutcomeComparisons"),pins=e.optJSONArray("actualOwnedProgramIndependentComparisonDigests");
+                            if(comparisons==null||pins==null||comparisons.length()!=e.optLong("actualOwnedProgramIndependentComparisonCount")||pins.length()!=comparisons.length())continue;
+                            boolean all=true;for(int l=0;l<comparisons.length();l++){JSONObject row=comparisons.getJSONObject(l),nativeResult=row.optJSONObject("actualOwnedNativeExecution");
+                                if(nativeResult==null||!e.optString("actualIndependentlyQualifiedOwnedProgramDigest").equals(nativeResult.opt("actualOwnedProgramDigest"))||
+                                    !Boolean.TRUE.equals(nativeResult.opt("actualNativeAgreesWithInterpreter"))||!Boolean.TRUE.equals(nativeResult.opt("actualNativeMatchesOriginalOutcome"))||
+                                    !pins.getString(l).equals(row.has("actualOriginalNativeComparisonDigest")?row.getString("actualOriginalNativeComparisonDigest"):ControlCognitiveTasks.requestSha256(row))){all=false;break;}}
+                            if(!all)continue;
+                        }
+                        exact=true;
+                    }
+                }
+                if(!exact)throw new SecurityException("retained_relational_exact_candidate_or_comparison_changed");
             }else if(current==null)throw new SecurityException("retained_experience_original_qualification_revoked");
         }
         JSONObject row=new JSONObject(original.evidence().toString()),attachment=new JSONObject().put("schema","asterion.control.reviewed-work-continual-experience-attachment/1")

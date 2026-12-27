@@ -14,6 +14,25 @@ fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_byt
 fn sig(a:&Atom)->Role{(a.predicate.clone(),a.arguments.len())}
 fn constant_roles(rule:&Rule)->BTreeMap<String,String>{std::iter::once(&rule.conclusion).chain(rule.premises.iter()).flat_map(|a|variables(&json!(a.arguments))).filter_map(|v|{let typ=v.strip_prefix("abstract_constant_")?.rsplit_once('_')?.1;matches!(typ,"string"|"boolean"|"number"|"null").then(||(v.clone(),typ.to_owned()))}).collect()}
 pub(in crate::cognition) fn requires_contextual_binding(rule:&Rule)->bool{!constant_roles(rule).is_empty()||!required_fields(rule).is_empty()}
+/// Lift concrete literal/record-key semantics into anonymous contextual
+/// parameter and field roles. Repeated original terms retain equality
+/// identity. Current source evidence must bind every such role anew;
+/// this is a transfer hypothesis, not a second qualified rule.
+pub(in crate::cognition) fn portable_rule_template(rule:&Rule)->Rule{
+ fn term(x:&Value,slots:&mut BTreeMap<String,String>,fields:&mut BTreeMap<String,String>,used:&mut BTreeSet<String>)->Value{
+  if variable_term(x){return x.clone();}
+  match x{
+   Value::Array(a)=>Value::Array(a.iter().map(|v|term(v,slots,fields,used)).collect()),
+   Value::Object(o)=>{let mut result=serde_json::Map::new();for(k,v)in o{let n=fields.len();let key=fields.entry(k.clone()).or_insert_with(||format!("abstract_field_{n}")).clone();result.insert(key,term(v,slots,fields,used));}Value::Object(result)},
+   _=>{let typ=match x{Value::String(_)=>"string",Value::Bool(_)=>"boolean",Value::Number(_)=>"number",_=>"null"};let key=x.to_string();let mut n=slots.len();if let Some(role)=slots.get(&key){return json!({"var":role});}let role=loop{let name=format!("abstract_constant_{n}_{typ}");if used.insert(name.clone()){break name;}n+=1;};slots.insert(key,role.clone());json!({"var":role})}
+  }
+ }
+ let mut used=std::iter::once(&rule.conclusion).chain(rule.premises.iter()).flat_map(|a|variables(&json!(a.arguments))).collect::<BTreeSet<_>>();
+ let mut slots=BTreeMap::new();let mut fields=BTreeMap::new();
+ let mut atom=|a:&Atom|Atom{arguments:a.arguments.iter().map(|x|term(x,&mut slots,&mut fields,&mut used)).collect(),..a.clone()};
+ let conclusion=atom(&rule.conclusion);let premises=rule.premises.iter().map(&mut atom).collect();
+ Rule{id:format!("abstract-source-rule:{}",hash(&json!([rule.premises,rule.conclusion]))),premises,conclusion,..rule.clone()}
+}
 fn fresh_parameters(rule:&Rule,bindings:&Bindings)->R<Option<Bindings>>{let mut out=Bindings::new();for(name,typ)in constant_roles(rule){let value=substitute(&json!({"var":name}),bindings)?;if !variables(&value).is_empty()||!match typ.as_str(){"string"=>value.is_string(),"boolean"=>value.is_boolean(),"number"=>value.is_number(),"null"=>value.is_null(),_=>false}{return Ok(None);}out.insert(name,value);}Ok(Some(out))}
 fn instantiate_parameters(rule:&Rule,parameters:&Bindings,fields:&FieldMap)->R<Rule>{let mut r=rule.clone();r.conclusion=substitute_atom(&bind_atom_fields(&r.conclusion,fields)?,parameters)?;r.premises=r.premises.iter().map(|a|substitute_atom(&bind_atom_fields(a,fields)?,parameters)).collect::<R<Vec<_>>>()?;Ok(r)}
 fn mapping_id(m:&Map,parameters:&Bindings,fields:&FieldMap)->String{if !fields.is_empty(){hash(&json!([rowmap(m),parameters,fields]))}else if parameters.is_empty(){hash(&rowmap(m))}else{hash(&json!([rowmap(m),parameters]))}}
@@ -149,14 +168,19 @@ pub(in crate::cognition) fn validate_attributed_report(w:&Value,rule:&Rule,curre
 /// the current question supplies no independent answer label. The actual
 /// source premise graph produces competing conditional mechanism hypotheses.
 pub(in crate::cognition) fn propose_input_mappings(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
+ let mut result=propose_input_mappings_step(rule,facts,target,grant,memory,c,None)?;if let Some(row)=result.as_object_mut(){row.remove("checkpoint");}Ok(result)
+}
+pub(in crate::cognition) fn propose_input_mappings_step(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
  target.validate(false)?;if target.arguments.len()!=rule.conclusion.arguments.len(){return Ok(json!({"candidateRules":[],"complete":true,"used":0,"externalEffectsAuthorized":false}));}
  let mut current=facts.iter().filter(|a|a.validate(true).is_ok()&&*a!=target&&*a!=&target.opposite()).cloned().collect::<Vec<_>>();current.sort_by_key(Atom::key);current.dedup();let input=original_relational_input_pin(&current)?;
  let record=Record{source:Value::Null,pointer:String::new(),facts:current,target:Atom{negative:false,..target.clone()},input:input.clone(),expected:false};
- let mut state=Frontier{fit_index:0,head_permutation:None,head_done:false,frames:vec![],maps:BTreeMap::new(),parameters:BTreeMap::new(),field_bindings:BTreeMap::new(),head_pending:None};let mut budget=Budget{left:grant,c,exhausted:false,memory,minimum_memory:None,checks:0};let complete=advance(rule,&[&record],&mut state,&mut budget)?;
+ let basis=hash(&json!([rule,input,target]));
+ let mut state=if let Some(cursor)=checkpoint{if cursor["digest"]!=hash(&cursor["body"])||cursor["body"]["schema"]!="asterion.control.input-only-relational-role-search-cursor/1"||cursor["body"]["actualOriginalInputOnlyBasis"]!=basis{return Err("E_INTEGRITY: exact current relational role-search cursor changed".into());}serde_json::from_value::<Frontier>(cursor["body"]["frontier"].clone()).map_err(|e|e.to_string())?}else{Frontier{fit_index:0,head_permutation:None,head_done:false,frames:vec![],maps:BTreeMap::new(),parameters:BTreeMap::new(),field_bindings:BTreeMap::new(),head_pending:None}};let mut budget=Budget{left:grant,c,exhausted:false,memory,minimum_memory:None,checks:0};let complete=advance(rule,&[&record],&mut state,&mut budget)?;
  let mut candidates=Vec::new();for(id,rows)in &state.maps{let m:Map=rows.iter().cloned().collect();let mut candidate=rule.clone();candidate.id=format!("current-abstract-role-hypothesis:{}",hash(&json!([rule.id,id,input,target])));candidate.conclusion=mapped(&rule.conclusion,&m).ok_or("E_STATE: current abstract outcome role")?;candidate.premises=rule.premises.iter().map(|a|mapped(a,&m).ok_or_else(||"E_STATE: current abstract premise role".to_owned())).collect::<R<Vec<_>>>()?;
  // Current owner meaning supplies the target predicate and polarity; an
  // incompatible abstract implication remains an alternative, not support.
  if candidate.conclusion.negative!=target.negative{continue;}
  let parameters=state.parameters.get(id).cloned().unwrap_or_default();let fields=state.field_bindings.get(id).cloned().unwrap_or_default();let current_executable=instantiate_parameters(&candidate,&parameters,&fields)?;candidates.push(json!({"mappingDigest":id,"actualMappedRoles":rowmap(&m),"candidateRule":candidate,"actualCurrentExecutableCandidateRule":current_executable,"actualCurrentContextualRoleBindingDigest":hash(&json!(parameters)),"actualCurrentFieldRoleBindingDigest":hash(&json!(fields)),"actualOriginalInputRelationDigest":input,"actualCurrentInputPremiseGraphMatched":true,"actualIndependentCurrentOutcomeStillRequired":true,"noCurrentOutcomeLabelUsed":true,"externalEffectsAuthorized":false}));}
- Ok(json!({"candidateRules":candidates,"complete":complete,"used":grant.saturating_sub(budget.left),"actualPendingInputRoleSearchCount":state.frames.len(),"blocker":budget.minimum_memory.map(|minimum|json!({"kind":"memory","minimumMemoryBytes":minimum})).unwrap_or(Value::Null),"actualSearchUsedCurrentOutcomeLabel":false,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))
+ let pending_count=state.frames.len();let body=json!({"schema":"asterion.control.input-only-relational-role-search-cursor/1","actualOriginalInputOnlyBasis":basis,"frontier":state});let cursor=json!({"digest":hash(&body),"body":body});
+ Ok(json!({"candidateRules":candidates,"complete":complete,"used":grant.saturating_sub(budget.left),"actualPendingInputRoleSearchCount":pending_count,"checkpoint":cursor,"blocker":budget.minimum_memory.map(|minimum|json!({"kind":"memory","minimumMemoryBytes":minimum})).unwrap_or(Value::Null),"actualSearchUsedCurrentOutcomeLabel":false,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))
 }

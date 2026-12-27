@@ -682,6 +682,34 @@ pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,S
  }).collect::<Vec<_>>();
  Ok(json!({"schema":"asterion.control.native-unified-scene-meaning-proof/1","actualCanonicalMeaningGraphDigest":digest("control.meaning.actual-selected-scene",&json!(graph))?,"actualDemandScopedProjection":demand.is_some(),"actualAdmittedSourceProofExpressions":roots.len(),"actualSelectedSourceRelationProofs":proofs,"actualSelectedSourceHypothesisProofs":hypotheses,"actualOriginalObligationProofs":obligations,"unresolvedOriginalRelationIds":unresolved,"originalScopeAndAlternativesPreserved":true,"actualWorldIdentityEstablished":false,"externalEffectsAuthorized":false}))
 }
+/// Bind each claimed source-qualified obligation to the independently
+/// checked original source dependency closure. Keep partial useful
+/// interpretations, but never let a successful observer's answer certify
+/// its own support or silently discard the original unresolved scope.
+pub(super) fn qualify_visual_obligation_answers(reading:&mut Value,canonical:&Value)->Result<Value,String>{
+ let mut exact=BTreeMap::<(String,String),Vec<&Value>>::new();
+ for proof in canonical["actualOriginalObligationProofs"].as_array().into_iter().flatten(){
+  exact.entry((proof["actualOriginalObjectiveSpan"].to_string(),proof["actualAcquiredObligationKind"].to_string())).or_default().push(proof);
+ }
+ let Some(rows)=reading["actualIndependentSourceObligationAnswers"].as_array_mut()else{return Ok(Value::Null);};
+ let mut unresolved=Vec::new();let mut original_source_qualified=0usize;let mut independently_bound=0usize;let mut claim_lost=0usize;
+ for row in rows.iter_mut(){
+  let key=(row["actualOriginalObjectiveSpan"].to_string(),row["actualAcquiredObligationKind"].to_string());let alternatives=exact.get(&key);
+  let proof=alternatives.filter(|v|v.len()==1).map(|v|v[0]);
+  let prior=row["actualSourceObligationState"]=="source-qualified";if prior{original_source_qualified+=1;}
+  let covered=proof.is_some_and(|p|{
+   let native=&p["actualCanonicalObligationReadingProof"];
+   native.is_object()&&native["status"]=="competing-source-interpretation"&&p["unresolvedOriginalRelationIds"].as_array().is_some_and(Vec::is_empty)&&p["unresolvedOriginalOccurrenceIds"].as_array().is_some_and(Vec::is_empty)&&native["actualSourceDependencyExpressionIds"].as_array().is_some_and(|v|!v.is_empty())
+  });
+  if prior&&covered{independently_bound+=1;}
+  else if prior{row["actualSourceObligationState"]=json!("canonical-source-dependency-unresolved");claim_lost+=1;}
+  if !covered{unresolved.push(json!({"actualOriginalObjectiveSpan":row["actualOriginalObjectiveSpan"],"actualOriginalObjectiveClause":row["actualOriginalObjectiveClause"],"actualAcquiredObligationKind":row["actualAcquiredObligationKind"],"previouslyClaimedSourceQualification":prior,"actualCanonicalSourceProofMissingOrCompeting":true}));}
+  row["actualCanonicalOriginalSourceDependencyProof"]=proof.map(|p|p["actualCanonicalObligationReadingProof"].clone()).unwrap_or(Value::Null);
+  row["actualCanonicalSourceDependencyClosureAvailable"]=json!(covered);row["independentOriginalObjectiveFulfillmentEstablished"]=json!(false);
+ }
+ let total=rows.len();reading["actualInitialObserverSourceQualifiedObligationCount"]=json!(original_source_qualified);reading["actualSourceQualifiedObligationCount"]=json!(independently_bound);reading["actualAllObligationsSourceQualified"]=json!(total>0&&independently_bound==total);reading["actualIndependentObjectiveFulfillmentEstablished"]=json!(false);
+ Ok(json!({"actualClaimedSourceQualifiedBeforeCanonicalProof":original_source_qualified,"actualSourceQualifiedObligationsWithCanonicalDependencies":independently_bound,"actualEarlierSourceQualificationDowngradedCount":claim_lost,"actualUnresolvedOriginalObligationProofScopes":unresolved,"originalObjectiveIndependentlyFulfilled":false}))
+}
 /// Source-bound acquisition input for native Research/Lab/skill/connector
 /// deliberation. It exposes the actual current accepted graph and typed
 /// unknowns; no old goal, source permission or execution authority is

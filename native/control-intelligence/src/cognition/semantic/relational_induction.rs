@@ -201,7 +201,8 @@ fn resume_held(mut state:HeldCursor,search:&mut Search,memory:u64)->Result<Value
     if native["receipt"]["sourceProgramDigest"]!=program_digest||native["receipt"]["inputDigest"]!=input_digest{return Err("E_INTEGRITY: native relational continuation changed exact program or source input".into());}
    execution=json!({"actualOwnedProgramDigest":pin(program)?,"exactOriginalInputDigest":pin(&input)?,"actualNativeConditionalPrediction":native["result"],"actualNativeExecutionReceipt":native["receipt"],"actualNativeAgreesWithInterpreter":native["result"].as_bool()==Some(predicted),"actualNativeMatchesOriginalOutcome":native["result"].as_bool()==Some(observed.expected)});}else{execution=json!({"actualOwnedProgramDigest":pin(program)?,"actualNativeExecutionBlocked":true,"actualNativeExecutionBlocker":native["blocker"]});}
   }
-  state.outcomes.push(json!({"originalObservationId":observed.id,"sourceRoot":observed.root,"sourceSha256":observed.pin,"exactOriginalInputRelationDigest":pin(&json!(observed.facts))?,"actualObservedOutcomePolarity":observed.expected,"actualFrozenCandidatePrediction":predicted,"actualPredictionMatched":predicted==observed.expected,"actualOwnedNativeExecution":execution}));
+  let mut comparison=json!({"originalObservationId":observed.id,"sourceRoot":observed.root,"sourceSha256":observed.pin,"exactOriginalInputRelationDigest":pin(&json!(observed.facts))?,"actualObservedOutcomePolarity":observed.expected,"actualFrozenCandidatePrediction":predicted,"actualPredictionMatched":predicted==observed.expected,"actualOwnedNativeExecution":execution});
+  comparison["actualOriginalNativeComparisonDigest"]=json!(asterion_store::persistence::hash(comparison.to_string().as_bytes()));state.outcomes.push(comparison);
   pending.case_index+=1;pending.stack=None;
   if pending.case_index<state.held.len(){state.pending=Some(pending);continue;}
   let pass=state.outcomes.iter().all(|o|o["actualPredictionMatched"]==true);

@@ -33,9 +33,16 @@ fn join(prefix:&str,name:&str)->String{format!("{prefix}/{}",esc(name))}
 fn overlap(a:&str,b:&str)->bool{a.is_empty()||b.is_empty()||a==b||a.starts_with(&(b.to_owned()+"/"))||b.starts_with(&(a.to_owned()+"/"))}
 pub(super) fn shape(values:&[&Value])->Result<Value,String>{
     if values.is_empty(){return Ok(json!({"kind":"unobserved"}));}
-    let kinds=values.iter().map(|v|match v{Value::Null=>"null",Value::Bool(_)=>"boolean",Value::String(_)=>"string",Value::Number(n)if n.as_i64().is_some()=>"integer",Value::Number(_)=>"number",Value::Array(_)=>"array",Value::Object(_)=>"record"}).collect::<BTreeSet<_>>();
+    fn kind(v:&Value)->&'static str{match v{Value::Null=>"null",Value::Bool(_)=>"boolean",Value::String(_)=>"string",Value::Number(n)if n.as_i64().is_some()=>"integer",Value::Number(_)=>"number",Value::Array(_)=>"array",Value::Object(_)=>"record"}}
+    let kinds=values.iter().map(|v|kind(v)).collect::<BTreeSet<_>>();
     if kinds.contains("null")&&kinds.len()>1{let vals=values.iter().copied().filter(|v|!v.is_null()).collect::<Vec<_>>();let mut s=shape(&vals)?;s["nullable"]=json!(true);return Ok(s);}
-    let kind=if kinds.len()==2&&kinds.contains("number")&&kinds.contains("integer"){"number"}else if kinds.len()==1{*kinds.first().unwrap()}else{return Err(format!("E_TYPE: inconsistent observed skill shape {kinds:?}"));};
+    let kind=if kinds.len()==2&&kinds.contains("number")&&kinds.contains("integer"){"number"}else if kinds.len()==1{*kinds.first().unwrap()}else{
+        // Actual relational tuples and mixed source collections carry
+        // heterogeneous values. Keep their exact finite observed type
+        // alternative set instead of dropping the entire source column.
+        let mut groups=BTreeMap::<&str,Vec<&Value>>::new();for &v in values{let k=kind(v);groups.entry(if k=="integer"&&kinds.contains("number"){"number"}else{k}).or_default().push(v);}
+        return Ok(json!({"kind":"union","variants":groups.values().map(|g|shape(g)).collect::<Result<Vec<_>,_>>()?}));
+    };
     match kind{
         "array"=>{let items=values.iter().flat_map(|v|v.as_array().unwrap().iter()).collect::<Vec<_>>();Ok(json!({"kind":"array","item":shape(&items)?}))},
         "record"=>{let keys=values.iter().flat_map(|v|v.as_object().unwrap().keys()).cloned().collect::<BTreeSet<_>>();let mut fields=Map::new();for k in keys{let observed=values.iter().filter_map(|v|v.get(&k)).collect::<Vec<_>>();let mut s=shape(&observed)?;if observed.len()!=values.len(){s["optional"]=json!(true);}fields.insert(k,s);}Ok(json!({"kind":"record","fields":fields}))},
@@ -49,12 +56,14 @@ fn total_path<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let m
 pub(super) fn compatible(source:&Value,target:&Value)->bool{
     if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true{return false;}
     if source["nullable"]==true&&target["nullable"]!=true{return false;}
+    if source["kind"]=="union"{return source["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|compatible(v,target)));}
+    if target["kind"]=="union"{return target["variants"].as_array().is_some_and(|a|a.iter().any(|v|compatible(source,v)));}
     if source["kind"]=="integer"&&target["kind"]=="number"{return true;}
     if source["kind"]!=target["kind"]{return false;}
     match source["kind"].as_str(){Some("record")=>target["fields"].as_object().is_some_and(|fields|fields.iter().all(|(k,t)|source["fields"].get(k).map(|s|compatible(s,t)||t["optional"]==true&&s["optional"]==true&&s["kind"]==t["kind"]).unwrap_or(t["optional"]==true))),Some("array")=>compatible(&source["item"],&target["item"]),Some(_)=>true,None=>false}
 }
 fn validate_value(v:&Value,s:&Value,path:&str)->Result<(),String>{
-    if v.is_null()&&s["nullable"]==true{return Ok(());} let ok=match s["kind"].as_str(){Some("null")=>v.is_null(),Some("boolean")=>v.is_boolean(),Some("string")=>v.is_string(),Some("integer")=>v.as_i64().is_some(),Some("number")=>v.is_number(),Some("unobserved")=>true,Some("array")=>{if let Some(a)=v.as_array(){for (i,x) in a.iter().enumerate(){validate_value(x,&s["item"],&join(path,&i.to_string()))?;}true}else{false}},Some("record")=>{if let Some(m)=v.as_object(){for(k,t)in object(&s["fields"],"shape fields")?{if let Some(x)=m.get(k){validate_value(x,t,&join(path,k))?;}else if t["optional"]!=true{return Err(format!("E_INPUT: required native skill input {}",join(path,k)));}}true}else{false}},_=>false};
+    if v.is_null()&&s["nullable"]==true{return Ok(());} let ok=match s["kind"].as_str(){Some("null")=>v.is_null(),Some("boolean")=>v.is_boolean(),Some("string")=>v.is_string(),Some("integer")=>v.as_i64().is_some(),Some("number")=>v.is_number(),Some("unobserved")=>true,Some("union")=>s["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().any(|variant|validate_value(v,variant,path).is_ok())),Some("array")=>{if let Some(a)=v.as_array(){for (i,x) in a.iter().enumerate(){validate_value(x,&s["item"],&join(path,&i.to_string()))?;}true}else{false}},Some("record")=>{if let Some(m)=v.as_object(){for(k,t)in object(&s["fields"],"shape fields")?{if let Some(x)=m.get(k){validate_value(x,t,&join(path,k))?;}else if t["optional"]!=true{return Err(format!("E_INPUT: required native skill input {}",join(path,k)));}}true}else{false}},_=>false};
     if ok{Ok(())}else{Err(format!("E_TYPE: native skill port {path} expects {}",s["kind"]))}
 }
 fn input_paths(node:&Value,paths:&mut BTreeSet<String>){match node{Value::Object(v)=>{if v.get("op").and_then(Value::as_str)==Some("input"){paths.insert(v.get("path").and_then(Value::as_str).unwrap_or("").into());}for x in v.values(){input_paths(x,paths);}},Value::Array(v)=>for x in v{input_paths(x,paths);},_=>{}}}
