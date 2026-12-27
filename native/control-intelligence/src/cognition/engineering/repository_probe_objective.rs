@@ -351,7 +351,7 @@ fn evaluate_output(expression:&Value,input:&Value)->Option<Value>{
   _=>None
  }
 }
-fn expected_for_input(rule:&Value,input:&Value)->Option<Value>{
+pub(super) fn expected_for_input(rule:&Value,input:&Value)->Option<Value>{
  let body=&rule["contract"];
  if let Some(expression)=body.get("expectedOutputExpression"){
   evaluate_output(expression,input)
