@@ -67,10 +67,35 @@ fn sense_candidates(model:&StructureModel,source:&SourceRole,english:&mut crate:
 }
 fn scope_receipt(scope:&Scope,rows:Vec<Value>)->Value{
  let mut grouped=BTreeMap::<String,Vec<Value>>::new();for row in rows{if let Some(id)=row["operationId"].as_str(){grouped.entry(id.into()).or_default().push(row);}}
+ // Compare actual role support within this original source scope.
+ // A long definition or many synonymous anchors may not outvote a
+ // competing reading: identical source-span/sense evidence is one unit.
+ let mut profile=BTreeMap::<String,(BTreeSet<[usize;2]>,BTreeSet<[usize;2]>,BTreeSet<[usize;2]>)>::new();
+ for (id,witnesses) in &grouped{
+  let mut predicates=BTreeSet::new();let mut arguments=BTreeSet::new();let mut direct=BTreeSet::new();
+  for w in witnesses{
+   let Some(p)=span(&w["actualOriginalRoleSpan"])else{continue;};
+   let shared=w["sharedOriginalLexicalConceptIds"].as_array().is_some_and(|v|!v.is_empty());
+   if shared&&w["actualSourceRole"]=="predicate"{predicates.insert(p);}
+   if shared&&w["actualSourceRole"]!="predicate"&&w["actualSourceRole"]!="modifier"{arguments.insert(p);}
+   if shared&&w["uniqueOriginalSourceSense"]==true{direct.insert(p);}
+  }
+  profile.insert(id.clone(),(predicates,arguments,direct));
+ }
+ let dominates=|a:&(BTreeSet<[usize;2]>,BTreeSet<[usize;2]>,BTreeSet<[usize;2]>),b:&(BTreeSet<[usize;2]>,BTreeSet<[usize;2]>,BTreeSet<[usize;2]>)|a.0.is_superset(&b.0)&&a.1.is_superset(&b.1)&&a.2.is_superset(&b.2)&&a!=b;
+ let undominated=profile.iter().filter(|(id,p)|!profile.iter().any(|(other,q)|other!=*id&&dominates(q,p))).map(|(id,_)|id.clone()).collect::<Vec<_>>();
  let predicate_operations=grouped.iter().filter(|(_,r)|r.iter().any(|v|v["actualSourceRole"]=="predicate"&&(v["exactSourceConceptLabel"]==true||v["uniqueOriginalSourceSense"]==true))).map(|(id,_)|id.clone()).collect::<Vec<_>>();
  let selected=if predicate_operations.len()==1{Some(predicate_operations[0].clone())}else{None};
- let options=grouped.into_iter().map(|(id,witnesses)|json!({"operationId":id,"originalAcquiredRoleWitnesses":witnesses,"actualIndependentOutcomeEvidenceRequired":true})).collect::<Vec<_>>();
- json!({"originalClauseId":scope.original_clause_id,"originalPredicate":scope.original_predicate,"originalPredicateSpan":scope.predicate_span,"actualOriginalScope":scope.original_scope,"actualOriginalDirectiveMorphology":scope.directive,"actualOriginalNegativeDirective":scope.negative,"actualSourceRoleCount":scope.roles.len(),"candidateOperations":options,"uniquePredicateOperationReading":selected,"competingPredicateOperationReadings":predicate_operations,"originalFullMeaningEstablished":false,"actualUnresolvedOperationScope":selected.is_none(),"effectAuthorityGranted":false})
+ let scoped_candidate=if undominated.len()==1&&profile.get(&undominated[0]).is_some_and(|p|!p.0.is_empty()&&(!p.1.is_empty()||!p.2.is_empty())){Some(undominated[0].clone())}else{None};
+ let options=grouped.into_iter().map(|(id,witnesses)|{
+  let(p,a,d)=&profile[&id];
+  json!({"operationId":id,"originalAcquiredRoleWitnesses":witnesses,"distinctOriginalPredicateRoleSpans":p,"distinctOriginalArgumentRoleSpans":a,"independentlyUnambiguousOriginalRoleSpans":d,"dominatedByCompetingSourceScopeReadings":profile.iter().filter(|(other,q)|*other!=&id&&dominates(q,&profile[&id])).map(|(other,_)|other).collect::<Vec<_>>(),"actualIndependentOutcomeEvidenceRequired":true})
+ }).collect::<Vec<_>>();
+ // Preserve exact original quantity/polarity/scope signals with their
+ // existing structural attachment, including signals outside the lexical
+ // inventory. They are semantic obligations, not successful execution.
+ let modifiers=scope.original_scope["attachedModifierHypotheses"].as_array().into_iter().flatten().map(|r|json!({"actualOriginalToken":r["token"],"originalNegativePolaritySignal":r["negativePolaritySignal"],"originalQuantitySignal":r["quantitySignal"],"originalLiteralInteger":r["literalInteger"],"originalScopeOrAttachmentSignal":r["scopeOrAttachmentSignal"],"actualModifierScopeInterpreted":false})).collect::<Vec<_>>();
+ json!({"originalClauseId":scope.original_clause_id,"originalPredicate":scope.original_predicate,"originalPredicateSpan":scope.predicate_span,"actualOriginalScope":scope.original_scope,"actualOriginalDirectiveMorphology":scope.directive,"actualOriginalNegativeDirective":scope.negative,"actualOriginalModifierObligations":modifiers,"actualSourceRoleCount":scope.roles.len(),"candidateOperations":options,"uniquePredicateOperationReading":selected,"competingPredicateOperationReadings":predicate_operations,"actualNonDominatedOriginalScopeOperationReadings":undominated,"actualUniqueJointSourceScopeCandidate":scoped_candidate,"originalFullMeaningEstablished":false,"actualUnresolvedOperationScope":selected.is_none()&&scoped_candidate.is_none(),"effectAuthorityGranted":false})
 }
 /// Acquire actual semantic operation-role correspondences from an exact
 /// original source contract. Callers may renew the returned checkpoint to
@@ -83,12 +108,24 @@ pub fn acquire(model:&StructureModel,original:&str,contract:&Value,ontology:&Val
   let row:State=serde_json::from_value(cp["state"].clone()).map_err(|e|e.to_string())?;
   if row.schema!=SCHEMA||row.input_pin!=input_pin||row.anchor_at>row.anchors.len()||row.clause_at>row.scopes.len()||row.receipts.len()!=row.clause_at||row.scopes.get(row.clause_at).is_some_and(|scope|row.role_at>scope.roles.len())||row.pending_role_records.as_ref().map_or(row.pending_role_at!=0,|v|row.pending_role_at>v.len()){return Err("E_REVISION: original operation grounding checkpoint scope changed".into());}row
  }else{let(anchors,scopes)=compile(original,contract,ontology,model)?;State{schema:SCHEMA.into(),input_pin,anchors,anchor_at:0,scopes,clause_at:0,role_at:0,pending_role_records:None,pending_role_at:0,current:vec![],receipts:vec![],total_work:0}};
- let minimum=crate::lexical_knowledge::minimum_verification_memory()?;let mut blocked=Value::Null;
- let mut remaining=work;
- if memory/3<minimum{blocked=json!({"kind":"memory","minimumMemoryBytes":minimum.saturating_mul(3),"originalOperationScopeRetained":true});}
- let mut english=crate::lexical_knowledge::Bank::new(memory/3);let mut foreign=crate::interlingual_bank::Bank::new(memory/3);
+ let mut blocked=Value::Null;let mut remaining=work;
+ // The actual lexical record reader can stream a single source record.
+ // Reserving the largest entire lexicon shard three times would reject
+ // ordinary requests despite their small independent source footprints.
+ let retained_extent=extent(&state)?.saturating_mul(8);
+ let available=memory.saturating_sub(retained_extent);
+ let active_bank_memory=if model.language=="en"{available/2}else{available/3};
+ if retained_extent>=memory{blocked=json!({"kind":"memory","minimumMemoryBytes":retained_extent.saturating_add(1),"originalOperationScopeRetained":true});}
+ let mut english=crate::lexical_knowledge::Bank::new(active_bank_memory);
+ let mut foreign=crate::interlingual_bank::Bank::new(if model.language=="en"{0}else{active_bank_memory});
  while blocked.is_null()&&remaining>0&&state.anchor_at<state.anchors.len()&&!c.load(Ordering::Acquire){
-  let anchor=&mut state.anchors[state.anchor_at];anchor.senses=english.original_candidates(&anchor.lemma,&anchor.pos,c)?.into_keys().collect();state.anchor_at+=1;remaining-=1;
+  let anchor=&mut state.anchors[state.anchor_at];
+  match english.original_candidates(&anchor.lemma,&anchor.pos,c){
+   Ok(rows)=>{anchor.senses=rows.into_keys().collect();state.anchor_at+=1;remaining-=1;},
+   Err(error)if error.starts_with("E_RESOURCE")=>{blocked=json!({"kind":"memory","actualSourceRecordBlocker":error,"originalOperationScopeRetained":true});break;},
+   Err(error)if error.starts_with("E_CANCELLED")=>{blocked=json!({"kind":"interrupted","originalOperationScopeRetained":true});break;},
+   Err(error)=>return Err(error),
+  }
  }
  let mut index=BTreeMap::<String,Vec<usize>>::new();let mut labels=BTreeMap::<(String,String),Vec<usize>>::new();
  if state.anchor_at==state.anchors.len(){for(i,a)in state.anchors.iter().enumerate(){for id in &a.senses{index.entry(id.clone()).or_default().push(i);}labels.entry((a.lemma.clone(),a.pos.clone())).or_default().push(i);}}
@@ -99,13 +136,18 @@ pub fn acquire(model:&StructureModel,original:&str,contract:&Value,ontology:&Val
    if state.pending_role_at==records.len(){state.pending_role_records=None;state.pending_role_at=0;state.role_at+=1;continue;}
    state.current.push(records[state.pending_role_at].clone());state.pending_role_at+=1;remaining-=1;continue;
   }
-  let original_role=&clause.roles[state.role_at];let senses=sense_candidates(model,original_role,&mut english,&mut foreign,c)?;
+  let original_role=&clause.roles[state.role_at];let senses=match sense_candidates(model,original_role,&mut english,&mut foreign,c){
+   Ok(rows)=>rows,
+   Err(error)if error.starts_with("E_RESOURCE")=>{blocked=json!({"kind":"memory","actualSourceRecordBlocker":error,"originalOperationScopeRetained":true});break;},
+   Err(error)if error.starts_with("E_CANCELLED")=>{blocked=json!({"kind":"interrupted","originalOperationScopeRetained":true});break;},
+   Err(error)=>return Err(error),
+  };
   let mut matched=BTreeMap::<usize,BTreeSet<String>>::new();for sense in senses.keys(){if let Some(ids)=index.get(sense){for &i in ids{if compatible(&state.anchors[i],original_role){matched.entry(i).or_default().insert(sense.clone());}}}}
   let mut exact=BTreeSet::new();if model.language=="en"{for form in native_source_form(model,&original_role.text){if let Some(rows)=labels.get(&(form,original_role.pos.clone())){for &i in rows{if compatible(&state.anchors[i],original_role){matched.entry(i).or_default();exact.insert(i);}}}}}
   let mut records=Vec::new();
   for(i,shared)in matched{let a=&state.anchors[i];let source_forms=shared.iter().flat_map(|id|senses[id].iter().cloned()).collect::<BTreeSet<_>>();
    records.push(json!({"operationId":a.operation,"nativeOntologyConcept":a.lemma,"nativeOntologyPartOfSpeech":a.pos,"actualSourceRole":original_role.role,"actualOriginalRoleSpan":original_role.original_span,"actualOriginalRoleText":original_role.text,"actualOriginalTokenId":original_role.source_token_id,"sourceLanguage":model.language,"exactSourceConceptLabel":exact.contains(&i),"sharedOriginalLexicalConceptIds":shared,"actualOriginalSourceLemmaWitnesses":source_forms,"uniqueOriginalSourceSense":senses.len()==1&&!shared.is_empty(),"originalLexicalSourceRoot":crate::lexical_knowledge::SOURCE_ROOT,"answerEvidenceUsedToSelectMeaning":false}));}
-  let extra=extent(&records)?.saturating_mul(8);let needed=extent(&state)?.saturating_mul(8).saturating_add(extra).saturating_add(minimum.saturating_mul(2));
+  let extra=extent(&records)?.saturating_mul(8);let needed=extent(&state)?.saturating_mul(8).saturating_add(extra).saturating_add(active_bank_memory.saturating_mul(if model.language=="en"{1}else{2}));
   if needed>memory{blocked=json!({"kind":"memory","minimumMemoryBytes":needed,"originalOperationScopeRetained":true});break;}
   state.pending_role_records=Some(records);state.pending_role_at=0;remaining-=1;
  }

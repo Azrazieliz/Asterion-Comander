@@ -376,6 +376,9 @@ pub(super) fn invent_repository_feature(q:&Value,fit:&[Example],ports:&[(String,
 }
 /// The same shared native grammar can synthesize a source-observed typed
 /// intermediate scalar, collection or record, without a new application family.
+/// Actual causal source observations may require a new lexical algorithm,
+/// not an output literal or a pre-existing source operator.
+pub(super) fn invent_causal_lexical_mechanisms(inputs:&[Value],allowed:&[Vec<Value>],q:&Value,objective:&str,b:&mut Budget,c:&AtomicBool)->Result<Vec<Value>,String>{repository_shared_synthesis_kernel::constrained_local_repair(inputs,allowed,q,objective,b,c)}
 pub(super) fn invent_source_role_adapter(q:&Value,fit:&[Example],b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{let inputs=fit.iter().map(|r|r.input.clone()).collect::<Vec<_>>();let outputs=fit.iter().map(|r|r.output.clone()).collect::<Vec<_>>();let Some(term)=repository_shared_synthesis_kernel::search(&inputs,&outputs,&[],q,"Derive the typed source-observed intermediate representation from the actual producer result",b,c)?else{return Ok(None);};if term.ambiguous{return Ok(None);}let p=program(term.code,&BTreeMap::new());analysis::pure_closed(&p)?;Ok(Some(json!({"program":p,"frozenProgramDigest":digest("control.target-source-program",&p)?,"construction":term.description,"actualIndependentWholeApplicationBehaviorEstablished":false})))}
 pub(super) fn unified_deficiency_requirements(q:&Value)->Result<(BTreeSet<String>,Value),String>{repository_shared_synthesis_kernel::deficiency(q)}
 pub(super) fn replay_synthesized_ui_action(plan:&Value,input:&Value,expected:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{synthesized_interaction_ui::independent_replay(plan,input,expected,b,c)}
