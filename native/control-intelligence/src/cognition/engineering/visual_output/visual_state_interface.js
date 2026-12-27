@@ -9,7 +9,7 @@ const CVStateInterface=(()=>{
   const p=q.source.nativeStateInterfaceProjection,original=q.originalRequest||q.source.prose;
   if(p?.schema!=='asterion.control.original-state-interaction-projection/1'||p.originalObjective!==original||p.externalEffectsAuthorized!==false||p.actualOriginalSemanticComprehensionEstablished!==false||p.actualGeneratedApplicationExecuted!==false||p.publicationAuthorized!==false)throw Error('An intact native original workflow projection is required.');
   const bytes=new TextEncoder().encode(original),fields=new Map(),edges=[],states=new Map();
-  if(!Array.isArray(p.inferredStateFields)||!Array.isArray(p.inferredTransitionSourceContract)||p.inferredTransitionSourceContract.length<2||p.inferredTransitionSourceContract.length>64)throw Error('Native workflow contract is incomplete.');
+  if(!Array.isArray(p.inferredStateFields)||!Array.isArray(p.inferredTransitionSourceContract)||p.inferredTransitionSourceContract.length<2||p.inferredTransitionSourceContract.length>(q.source.actualNativeInteractionResourceGrant?.actualSourceStageOrTransitionCapacity??64))throw Error('Native workflow contract is incomplete.');
   for(const f of p.inferredStateFields){const source=span(bytes,f.sourceSpan);if(!ident(f.name)||fields.has(f.name)||!typed(f.initial,f.type)||!source)throw Error('Invalid original workflow field.');fields.set(f.name,{...f,originalSourceText:source,label:name(f.name)});}
   const initial=p.inferredInitialState;if(!ident(initial?.state)||initial.revision!==0||Object.keys(initial.fields||{}).length!==fields.size||[...fields].some(([k,f])=>initial.fields[k]!==f.initial))throw Error('Inconsistent initial native workflow state.');
   const keys=new Set(),getState=id=>{if(!states.has(id))states.set(id,{id,label:name(id),outgoing:[],incoming:[],fieldRoles:[]});return states.get(id);};getState(initial.state);
@@ -70,5 +70,5 @@ const CVStateInterface=(()=>{
   }
   return{sourceContractTransitionCount:model.edges.length,actualExploratoryLocalStates:examined,executedLocalTransitionWitnesses:[...transitions.values()],actualBlockedGuardWitnesses:guardBlocked,unreachedOriginalSourceTransitions:model.edges.filter(e=>!transitions.has(e.id)).map(e=>e.id),independentContractReplayMismatches:mismatches,boundedExplorationIncomplete:queue.length>0,actualUserFacingRuntimeExplorationNotProductionExecution:true,originalObjectiveFulfillmentEstablished:false};
  }
- return{compile,create,evaluate,replay,name};
+ return{compile,create,evaluate,replay,name,expected};
 })();

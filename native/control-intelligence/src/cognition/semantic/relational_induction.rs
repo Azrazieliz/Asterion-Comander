@@ -258,10 +258,11 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let(memory,work)=budget(q)?;let(fit,held)=source_cases(q,memory)?;let mut search=Search{work:0,requested:work,cancel,exhausted:false};let frozen=freeze_cases(&fit,q,&mut search)?;
  if frozen["state"]!="source-relational-hypotheses-frozen"{return Ok(frozen);}assess_cases(&held,q,&frozen["frozen"],&mut search)
 }
-pub(in crate::cognition) fn predict_conditional(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<Option<bool>,String>{
+pub(in crate::cognition) fn predict_conditional(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<Option<bool>,String>{Ok(predict_conditional_measured(rule,facts,query,work,cancel)?.0)}
+pub(in crate::cognition) fn predict_conditional_measured(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<(Option<bool>,u64),String>{
  super::reason::validate_rule(rule)?;if rule.epistemic!=Epistemic::Hypothesis||rule.conclusion.negative{return Err("E_SCOPE: exact source-qualified conditional relation mechanism required".into());}query.validate(true)?;for a in facts{a.validate(true)?;}
  let mut input=facts.to_vec();input.sort_by_key(Atom::key);input.dedup();let target=Atom{negative:false,..query.clone()};if input.iter().any(|a|a==&target||a==&target.opposite()){return Err("E_SCOPE: current original outcome also supplied as a predictive premise".into());}
- let candidate=Candidate{head:rule.conclusion.clone(),body:rule.premises.clone(),seed_root:String::new()};let case=Case{root:String::new(),pin:String::new(),id:String::new(),facts:input,outcome:target,expected:false};let mut search=Search{work:0,requested:work.min(100_000),cancel,exhausted:false};matches(&candidate,&case,&mut search)
+ let candidate=Candidate{head:rule.conclusion.clone(),body:rule.premises.clone(),seed_root:String::new()};let case=Case{root:String::new(),pin:String::new(),id:String::new(),facts:input,outcome:target,expected:false};let mut search=Search{work:0,requested:work,cancel,exhausted:false};let result=matches(&candidate,&case,&mut search)?;Ok((result,search.work))
 }
 
 /// Same normalized input identity is used by construction, blind

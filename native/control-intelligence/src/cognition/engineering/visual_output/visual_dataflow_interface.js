@@ -12,7 +12,7 @@ const CVDataflowInterface=(()=>{
   const p=q.source.nativeDataflowInterfaceProjection,original=q.originalRequest||q.source.prose;
   if(p?.schema!=='asterion.control.original-dataflow-interaction-projection/1'||p.originalObjective!==original||p.externalEffectsAuthorized!==false||p.publicationAuthorized!==false||p.actualGeneratedApplicationExecuted!==false||p.actualOriginalSourceFilesRead!==false||p.actualOriginalOutputFilesWritten!==false)throw Error('An intact native original dataflow projection is required.');
   const a=p.inferredTypedMultiModuleArchitecture,bytes=new TextEncoder().encode(original);
-  if(!obj(a?.originalNamedSources)||!formats.has(a.originalOutputFormat)||!Array.isArray(a.stages)||!a.stages.length||a.stages.length>64)throw Error('The original dataflow architecture is unresolved.');
+  if(!obj(a?.originalNamedSources)||!formats.has(a.originalOutputFormat)||!Array.isArray(a.stages)||!a.stages.length||a.stages.length>(q.source.actualNativeInteractionResourceGrant?.actualSourceStageOrTransitionCapacity??64))throw Error('The original dataflow architecture is unresolved.');
   const sources=new Map();for(const [id,s]of Object.entries(a.originalNamedSources)){if(!ident(id)||!formats.has(s.format)||!validSchema(s.fields)||!Object.keys(s.fields).length)throw Error('Invalid original typed source declaration.');sources.set(id,{...s,id,label:name(id)});}
   if(!sources.has(a.initialSource))throw Error('Original initial source missing.');
   let current=sources.get(a.initialSource).fields;

@@ -12,7 +12,9 @@ mod source_unified_multimodal;
 mod source_unified_auditory;
 #[path="source_unified_scene_inference.rs"]
 mod source_unified_scene_inference;
-pub(super) fn remember(s:&mut Interaction,state:&Value){source_unified_scene_memory::remember(s,state)}
+#[path="source_unified_scene_reasoning.rs"]
+mod source_unified_scene_reasoning;
+pub(super) fn remember(s:&mut Interaction,state:&Value){source_unified_scene_memory::remember(s,state);source_unified_scene_reasoning::remember(s,state)}
 
 #[derive(Clone,Debug,Serialize,PartialEq,Eq,PartialOrd,Ord)]
 #[serde(tag="kind",rename_all="camelCase",rename_all_fields="camelCase")]
@@ -190,15 +192,19 @@ pub(super) fn analyze(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&
  let timeline=source_unified_scene_memory::preview_revision(&mut scene,s,c)?;semantic_constraints(&mut scene,s,goal,c)?;closure(&mut scene,c)?;let mut response=descriptions(&scene,objective);let joint=source_unified_scene_inference::analyze(&scene,goal,&response,objective,grant,c)?;
  response["actualConditionalJointInterpretationId"]=joint["actualCompetingWholeSceneInterpretations"][0]["conditionalSceneInterpretationId"].clone();
  response["actualJointInterpretationEvidenceNeeds"]=joint["actualCompetingInterpretationEvidenceNeeds"].clone();
+ let higher_order=source_unified_scene_reasoning::analyze(&scene,s,&joint,objective,grant,c)?;
+ response["actualSourceConditionedProofPendingWorlds"]=higher_order["actualPendingSourceWorlds"].clone();
+ response["actualSourceConditionedProofConflicts"]=json!(higher_order["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten().flat_map(|w|w["actualConditionalHigherOrderConclusions"].as_array().into_iter().flatten().filter(|r|r["actualOpposingProofInSameConditionalWorld"]==true)).map(|r|json!({"actualConditionalNativeProofBeliefId":r["actualConditionalNativeProofBeliefId"],"actualBoundSourceOccurrenceIds":r["actualBoundSourceOccurrenceIds"],"actualConditionalInferredAtom":r["actualConditionalInferredAtom"],"actualOriginalProofSourceRoots":r["actualOriginalProofSourceRoots"]})).collect::<Vec<_>>());
  let attention=source_unified_scene_memory::attention(&scene,&response,&timeline,objective);
  let mut roots=scene.occurrences.values().map(|o|o.source_root.clone()).collect::<BTreeSet<_>>();for f in scene.hypotheses.iter().flat_map(|h|h.source_facts.iter()).chain(scene.concepts.iter().flat_map(|h|h.source_facts.iter())).chain(scene.relations.values().flat_map(|h|h.source_facts.iter())){match f{SourceRef::OriginalFact{source_root,..}|SourceRef::SelectedArtifactSpan{source_root,..}=>{roots.insert(source_root.clone());}}}
- let working_revision=revision.receipt(&scene);let mut state=json!({"actualJointSceneInference":joint,"actualUnifiedAuditorySourceContext":auditory,"actualMultimodalSourceUpdate":multimodal,"actualPerceptualWorkingMemoryRevision":working_revision,"actualSourceScopedTemporalRevision":timeline,"actualAttentionAgenda":attention,"schema":"asterion.control.native-unified-perceptual-scene/1","actualSourceRoots":roots,"occurrences":scene.occurrences,"relations":scene.relations,"conceptCandidates":scene.concepts,"semanticHypotheses":scene.hypotheses,"objectiveInterpretation":response,"sourceScopePreserved":true,"physicalIdentityOrCauseNotEstablished":true,"newCaptureOrExecutionAuthorized":false});
+ for w in higher_order["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten(){for r in w["actualConditionalHigherOrderConclusions"].as_array().into_iter().flatten(){roots.extend(r["actualOriginalProofSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}
+ let working_revision=revision.receipt(&scene);let mut state=json!({"actualJointSceneInference":joint,"actualSourceConditionedHigherOrderReasoning":higher_order,"actualUnifiedAuditorySourceContext":auditory,"actualMultimodalSourceUpdate":multimodal,"actualPerceptualWorkingMemoryRevision":working_revision,"actualSourceScopedTemporalRevision":timeline,"actualAttentionAgenda":attention,"schema":"asterion.control.native-unified-perceptual-scene/1","actualSourceRoots":roots,"occurrences":scene.occurrences,"relations":scene.relations,"conceptCandidates":scene.concepts,"semanticHypotheses":scene.hypotheses,"objectiveInterpretation":response,"sourceScopePreserved":true,"physicalIdentityOrCauseNotEstablished":true,"newCaptureOrExecutionAuthorized":false});
  if crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/3{return Ok(Value::Null);}
  state["actualCanonicalMeaningGraphProof"]=super::super::meaning_context::canonical_scene_proof(s,&state).unwrap_or_else(|_|json!({"status":"source-graph-proof-unresolved","physicalWorldTruthEstablished":false}));Ok(state)
 }
 pub(super) fn auditory_statements(v:&Value)->Vec<String>{source_unified_auditory::statements(v)}
 pub(super) fn statements(v:&Value)->Vec<String>{
- let mut text=source_unified_auditory::statements(v);text.extend(source_unified_scene_inference::statements(&v["actualJointSceneInference"]));let response=&v["objectiveInterpretation"];let mut role_groups=BTreeMap::<String,Vec<String>>::new();
+ let mut text=source_unified_auditory::statements(v);text.extend(source_unified_scene_inference::statements(&v["actualJointSceneInference"]));text.extend(source_unified_scene_reasoning::statements(v));let response=&v["objectiveInterpretation"];let mut role_groups=BTreeMap::<String,Vec<String>>::new();
  let selected=response["selectedOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  for c in v["conceptCandidates"].as_array().into_iter().flatten(){let(Some(id),Some(label))=(c["occurrence"].as_str(),c["phrase"].as_str())else{continue;};if selected.contains(id){let row=role_groups.entry(id.into()).or_default();if !row.contains(&label.to_owned()){row.push(label.into());}}}
  let mut joint_roles=BTreeMap::<String,BTreeSet<String>>::new();for row in v["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten().take(4){for r in row["actualRoleAssignments"].as_array().into_iter().flatten(){let Some(id)=r["actualSourceOccurrenceId"].as_str()else{continue;};joint_roles.entry(id.into()).or_default().insert(r["conditionalRolePhrase"].as_str().unwrap_or("unresolved").into());}}
