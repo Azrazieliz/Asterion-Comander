@@ -37,6 +37,10 @@ pub struct PlanState {
     #[serde(skip)] relevant:Option<BTreeSet<usize>>,
     #[serde(skip)] match_index:Option<binding_agenda::MatchIndex>,
     #[serde(default)] causal_guidance:bool,#[serde(default)] agenda_turn:u64,#[serde(default,skip_serializing_if="BTreeMap::is_empty")] agenda_scores:BTreeMap<usize,causal_agenda::Priority>,#[serde(skip)] agenda:Option<causal_agenda::Agenda>,
+    #[serde(default,skip_serializing_if="Option::is_none")] backward_checkpoint:Option<Value>,
+    #[serde(default)] backward_done:bool,#[serde(default)] backward_work:u64,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] backward_requirements:Vec<Value>,
+    #[serde(default)] backward_plan_replayed:bool,
 }
 fn canonical(mut facts:Vec<Atom>)->Vec<Atom>{facts.sort_by_key(Atom::key);facts.dedup();facts}
 fn state_key(facts:&[Atom])->Result<String,String>{digest("control.plan.world",&json!(facts))}
@@ -135,7 +139,7 @@ impl PlanState{
         let milestone=advance_milestones(&initial,&milestones,0);let root=search_key(&initial,milestone,!milestones.is_empty())?;
         let revision=problem_revision(&initial,&goal,&operators,&milestones,&invariants)?;
         Ok(Self{schema:"asterion.control.planning-continuation/1".into(),revision,initial:initial.clone(),goal,operators,
-            nodes:vec![Node{facts:initial,parent:None,step:None,milestone,depth:0}],frontier:BTreeSet::from([0]),visited:BTreeMap::from([(root,0)]),expansion:None,found:None,work:0,parallel_checkpoint:None,verification:None,relevant:None,match_index:None,milestones,invariants,causal_guidance:true,agenda_turn:0,agenda_scores:BTreeMap::new(),agenda:None})
+            nodes:vec![Node{facts:initial,parent:None,step:None,milestone,depth:0}],frontier:BTreeSet::from([0]),visited:BTreeMap::from([(root,0)]),expansion:None,found:None,work:0,parallel_checkpoint:None,verification:None,relevant:None,match_index:None,milestones,invariants,causal_guidance:true,agenda_turn:0,agenda_scores:BTreeMap::new(),agenda:None,backward_checkpoint:None,backward_done:false,backward_work:0,backward_requirements:vec![],backward_plan_replayed:false})
     }
     fn complete(&self)->bool{self.found.is_some()||(self.frontier.is_empty()&&self.expansion.is_none())}
     fn index_reservation(&self)->u64{
@@ -205,6 +209,43 @@ impl PlanState{
         }else{return Ok(false);}
         self.work=self.work.checked_add(1).ok_or("E_RESOURCE: planning counter representation")?;Ok(true)
     }
+    /// Cooperative goal regression is activated only after actual forward
+    /// exploration is substantial enough to justify a second proof search.
+    /// The backward candidate never becomes a transition: each original
+    /// step must independently replay against this exact current state,
+    /// ordered milestones and protected invariants. Failed regression
+    /// retains only acquisition alternatives, never a world assumption.
+    fn apply_backward_candidate(&mut self,steps:&[PlanStep])->Result<bool,String>{
+        let Ok(verification)=verify_constrained(&self.initial,&self.goal,&self.operators,steps,&self.milestones,&self.invariants)else{return Ok(false);};
+        let mut world=self.initial.clone();let mut parent=0usize;let mut milestone=advance_milestones(&world,&self.milestones,0);
+        let mut chain=Vec::new();
+        for step in steps{let Some(op)=self.operators.iter().find(|o|o.id==step.operator)else{return Ok(false);};let Some((after,action))=apply_operator(&world,op,&step.bindings)?else{return Ok(false);};
+            if state_key(&world)?!=step.before||state_key(&after)?!=step.after||action!=step.action||op.sources!=step.sources||!satisfied(&after,&self.invariants){return Ok(false);}
+            milestone=advance_milestones(&after,&self.milestones,milestone);world=after.clone();
+            let index=self.nodes.len()+chain.len();let depth=chain.len().saturating_add(1);chain.push(Node{facts:after,parent:Some(parent),step:Some(step.clone()),milestone,depth});parent=index;
+        }
+        if milestone!=self.milestones.len()||!satisfied(&world,&self.goal){return Ok(false);}
+        self.nodes.extend(chain);self.found=Some(parent);self.verification=Some(verification);self.backward_plan_replayed=true;self.backward_done=true;self.backward_checkpoint=None;Ok(true)
+    }
+    fn backward_matches(&self,checkpoint:&Value)->bool{
+        checkpoint["initial"]==json!(self.initial)&&checkpoint["goals"]==json!(self.goal)&&checkpoint["operators"]==json!(self.operators)&&checkpoint["symbolic"].as_bool().unwrap_or(false)==false
+    }
+    fn backward_eligible(&self)->bool{!self.backward_done&&self.found.is_none()&&self.causal_guidance&&self.operators.len()>=8&&(self.nodes.len()>=32||self.work>=1500)}
+    fn backward_quantum(&mut self,work:u64,memory:u64,cancel:&AtomicBool)->Result<(),String>{
+        if !self.backward_eligible()||work<64{return Ok(());}
+        if self.backward_checkpoint.as_ref().is_some_and(|cp|!self.backward_matches(cp)){return Err("E_REVISION: backward proof alternative changed original planning state".into());}
+        let request=if let Some(cp)=&self.backward_checkpoint{json!({"checkpoint":cp,"workGrant":work,"memoryBytes":memory})}else{json!({"initial":self.initial,"goal":self.goal,"operators":self.operators,"workGrant":work,"memoryBytes":memory})};
+        let result=regression::execute(&request,cancel)?;
+        let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);if used>work{return Err("E_RESOURCE: backward agenda exceeded granted work".into());}
+        self.work=self.work.saturating_add(used);self.backward_work=self.backward_work.saturating_add(used);
+        for alternative in result["alternatives"].as_array().into_iter().flatten().take(32){if alternative["forwardVerified"]==true&&alternative["requirements"].as_array().is_some_and(Vec::is_empty){
+             if let Ok(steps)=decode::<Vec<PlanStep>>(&alternative["verifiedPlan"],"independently replayed backward candidate"){if steps.len()<=1024&&self.apply_backward_candidate(&steps)?{return Ok(());}}
+        }}
+        self.backward_requirements=result["alternatives"].as_array().into_iter().flatten().filter(|a|a["evidenceRequired"]==true).take(8).map(|a|json!({"requirements":a["requirements"],"originalActions":a["actions"],"evidenceRequired":true,"hypothesesAreFacts":false})).collect();
+        if result["complete"]==true||result["state"]=="blocked"||result["blocker"]["kind"]=="memory"||used==0||self.backward_work>=16384{self.backward_done=true;self.backward_checkpoint=None;}
+        else{let cp=result["checkpoint"].clone();if self.backward_matches(&cp)&&serde_json::to_vec(&cp).is_ok_and(|bytes|bytes.len()as u64*8<=memory){self.backward_checkpoint=Some(cp);}else{self.backward_done=true;self.backward_checkpoint=None;}}
+        Ok(())
+    }
     pub fn plan(&self)->Result<Vec<PlanStep>,String>{
         let Some(mut cursor)=self.found else{return Ok(vec![])};let mut result=Vec::new();let mut seen=BTreeSet::new();
         while let Some(node)=self.nodes.get(cursor){if !seen.insert(cursor){return Err("E_CONTINUATION: cyclic planning ancestry".into());}
@@ -219,6 +260,7 @@ impl PlanState{
         }
         if self.nodes.iter().any(|n|n.milestone>self.milestones.len()||!satisfied(&n.facts,&self.invariants)){return Err("E_CONTINUATION: constrained planning ancestry".into());}
         if self.frontier.iter().any(|&i|i>=self.nodes.len())||self.found.is_some_and(|i|i>=self.nodes.len()){return Err("E_CONTINUATION: planning node cursor".into());}
+        if self.backward_checkpoint.as_ref().is_some_and(|cp|!self.backward_matches(cp)){return Err("E_REVISION: backward agenda original input identity".into());}
         if let Some(e)=&self.expansion{if e.node>=self.nodes.len()||e.operator>=self.operators.len()||e.stack.iter().any(|f|{let arity=self.operators[e.operator].preconditions.len();f.premise>arity||f.remaining.as_ref().is_some_and(|r|r.len()+f.premise!=arity||r.iter().any(|&i|i>=arity)||r.iter().collect::<BTreeSet<_>>().len()!=r.len()||f.selected.is_some_and(|i|!r.contains(&i)))||f.remaining.is_none()&&f.selected.is_some()}){
             return Err("E_CONTINUATION: planning binding cursor".into());}}
         Ok(())
@@ -291,6 +333,15 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let grant=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
     let memory=q.get("memoryBytes").map_or(Ok(64u64<<20),|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: memoryBytes"))?;
     let start=s.work;let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut why="work-grant".to_owned();let mut blocked=false;let mut blocker=Value::Null;
+    // Give the independent backward proof lane a bounded minority of the
+    // current renewable work grant, only when previous actual forward
+    // exploration has become substantial. Exact forward search stays
+    // available and its existing cursor is never discarded.
+    let backward_reservation=size.saturating_add(s.index_reservation());
+    if s.backward_eligible()&&backward_reservation<memory/2&&grant>=320&&!cancel.load(Ordering::Acquire){
+        let allowance=(grant/5).min(2048);s.backward_quantum(allowance,memory-backward_reservation,cancel)?;
+        size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;
+    }
     while s.work-start<grant&&!s.complete(){
         if cancel.load(Ordering::Acquire){why="cancelled".into();blocker=json!({"kind":"cancelled"});break;}
         let minimum=size.saturating_add(s.index_reservation());
@@ -327,8 +378,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     Ok(json!({"state":if complete{"plan_found"}else if exhausted{"unresolved"}else if blocked||parallelism["state"]=="blocked"{"blocked"}else{"suspended"},"complete":complete,"objectiveComplete":false,
         "reason":if complete{"execution-and-observation-required"}else if found{"parallel-decomposition"}else if exhausted{"no-plan-in-current-acquired-transition-model"}else{&why},"plan":plan,"verification":verification,"parallelism":parallelism,
         "progress":{"workThisGrant":s.work-start,"workTotal":s.work,"states":s.nodes.len(),"frontier":s.frontier.len(),"previousWorkReplayed":0,
-            "relevantOperators":s.relevant.as_ref().map(BTreeSet::len),"totalOperators":s.operators.len(),"predicateIndexed":true,"causalAgenda":causal_progress},
-        "actualCausalCompetenceGaps":causal_gaps,"checkpoint":s,"blocker":blocker,"hostAuthorityGranted":false,"missingCompetence":if exhausted{json!(["acquire additional transitions or reconcile the goal and observations"])}else{json!([])}}))
+            "relevantOperators":s.relevant.as_ref().map(BTreeSet::len),"totalOperators":s.operators.len(),"predicateIndexed":true,"causalAgenda":causal_progress,"actualCooperativeBackwardWork":s.backward_work,"backwardPlanIndependentlyForwardReplayed":s.backward_plan_replayed},
+        "actualCausalCompetenceGaps":causal_gaps,"actualBackwardAcquisitionAlternatives":s.backward_requirements,"checkpoint":s,"blocker":blocker,"hostAuthorityGranted":false,"missingCompetence":if exhausted{json!(["acquire additional transitions or reconcile the goal and observations"])}else{json!([])}}))
 }
 #[cfg(test)]mod tests{
     use super::*;
