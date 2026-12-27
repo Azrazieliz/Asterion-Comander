@@ -1,7 +1,7 @@
 //! Frozen local numerical qualification. The fitting executable never opens
 //! these independent sources. A read-only native checkpoint is authenticated
 //! before evaluation, and result never constitutes deployment authority.
-use control_language_structure::causal_sequence::{assess_frozen_local,packed};
+use control_language_structure::causal_sequence::{assess_frozen_local,assess_structural_frozen_local,packed};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 use std::{fs::{self,File,OpenOptions},io::{BufReader,Read,Write},path::Path,sync::atomic::AtomicBool};
@@ -22,13 +22,13 @@ fn run()->R<()>{
  q["rows"]=serde_json::from_slice(&raw)?;drop(raw);
  let cancel=AtomicBool::new(false);let(model,pin)=packed::read_checkpoint(BufReader::new(File::open(&args[1])?),memory,work,false,&cancel)?;
  if pin!=args[2]{return Err("exact frozen candidate identity changed".into());}q["checkpointSha256"]=json!(pin);
- let mut result=Value::Null;let mut total_quanta=0u64;for i in 0..maximum{
+ let mut result=Value::Null;let mut total_quanta=0u64;if q["assessmentKind"]=="original-structural-roles"{result=assess_structural_frozen_local(&q,&model,work,memory,&cancel)?;total_quanta=1;}else{for i in 0..maximum{
   total_quanta=i+1;result=assess_frozen_local(&q,&model,work,memory,&cancel)?;
   if result["exactSourceAndTextDisjoint"]!=true{return Err("independent evaluation source overlaps fitting inventory".into());}
   if result["assessmentComplete"]==true{break;}
   if result["assessmentTokensProcessedThisGrant"].as_u64().unwrap_or(0)==0{return Err("reviewed grant cannot advance independent assessment".into());}
   q["assessmentCursor"]=result["assessmentCursor"].clone();q["assessmentCursorSha256"]=result["assessmentCursorSha256"].clone();
- }
+ }}
  let report=json!({"schema":"asterion.control.local-frozen-native-assessment/1","originalSourceSha256":args[4],"frozenCheckpointSha256":pin,"actualIndependentAssessmentQuanta":total_quanta,"weightsUpdated":false,"candidateActivated":false,"generalLanguageQualified":false,"assessment":result});
  let temp=path.with_extension(format!("json.{}.partial",std::process::id()));let mut out=OpenOptions::new().create_new(true).write(true).open(&temp)?;serde_json::to_writer(&mut out,&report)?;out.write_all(b"\n")?;out.sync_all()?;drop(out);
  // No replacement of any existing independent qualification receipt.

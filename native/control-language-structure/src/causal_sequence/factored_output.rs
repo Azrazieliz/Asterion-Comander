@@ -13,7 +13,7 @@ pub(super) fn group_extent(v:usize)->usize{groups(v)+group_width(v)}
 fn softmax(mut logits:Vec<f32>)->Vec<f32>{let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max);let z=logits.iter_mut().map(|v|{*v=(*v-max).exp();*v}).sum::<f32>();for v in &mut logits{*v/=z;}logits}
 pub(super) struct Target{pub confidence:f32,group:Option<(usize,Vec<f32>)>,start:usize,tokens:Vec<f32>}
 impl Checkpoint{
- fn factor_offset(&self)->usize{self.bias()-groups(self.pieces.len())*(self.config.width+1)}
+ fn factor_offset(&self)->usize{self.structural_role_offset()-groups(self.pieces.len())*(self.config.width+1)}
  fn group_probabilities(&self,h:&[f32])->Vec<f32>{let v=self.pieces.len();let d=self.config.width;let n=groups(v);let start=self.factor_offset();softmax((0..n).map(|g|self.weight(start+n*d+g)+self.dot_weights(start+g*d,h)).collect())}
  fn token_range(&self,g:usize)->std::ops::Range<usize>{let width=group_width(self.pieces.len());let start=g*width;start..(start+width).min(self.pieces.len())}
  fn group_tokens(&self,h:&[f32],g:usize)->Vec<f32>{let d=self.config.width;let bias=self.bias();softmax(self.token_range(g).map(|i|self.weight(bias+i)+self.dot_weights(i*d,h)).collect())}
