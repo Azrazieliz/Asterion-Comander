@@ -27,7 +27,14 @@ final class ControlSelfSourceWork {
 
     static JSONObject review(Context app,String objective,boolean authoredEvidence)throws Exception{
         if(objective==null||objective.isBlank())throw new IllegalArgumentException("Original self-improvement objective required.");JSONObject archive=ControlSelfSource.scope(app);long bytes=archive.getLong("selectedPrimarySourceBytes");
-        long memory=Math.max(192L<<20,Math.multiplyExact(bytes,12L));JSONObject budget=new JSONObject().put("memoryBytes",memory).put("work",64).put("steps",4000000).put("primitiveWork",150000000);
+        // Initial physical reservation follows the actual admitted source
+        // image, including source entry overhead, rather than a blanket
+        // 192 MiB floor and a permanent twelvefold native allocation.
+        // Larger actual native index/graph needs use renewable Work grants.
+        long files=archive.getLong("selectedPrimarySourceCount");
+        long initial=Math.addExact(Math.multiplyExact(bytes,8L),Math.multiplyExact(files,2048L));
+        long memory=Math.max(64L<<20,initial),indexQuantum=Math.max(64L,files);
+        JSONObject budget=new JSONObject().put("memoryBytes",memory).put("work",indexQuantum).put("steps",4000000).put("primitiveWork",150000000);
         JSONObject scope=new JSONObject().put("schema",AUTH).put("originalObjective",objective).put("archive",archive).put("repairFromOriginalAuthoredEvidence",authoredEvidence).put("localBudget",budget)
             .put("originalBuiltSourceChangeAuthorized",false).put("productionActivationAuthorized",false).put("publicationAuthorized",false).put("externalEffectsAuthorized",false);
         return scope.put("reviewDigest",pin(scope));
@@ -129,11 +136,22 @@ final class ControlSelfSourceWork {
     }
     static JSONObject quantum(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostSelfSourceObjectiveAuthority")))throw new SecurityException("Reviewed built source objective required.");
-        JSONObject scope=request.getJSONObject("reviewedSelfSourceObjective"),retained=retainedNativeCatalog(tasks,store,scope,call),fresh=admitWithCatalog(app,tasks,store,scope,retained,call);JSONObject stable=new JSONObject(request.toString());for(String key:new String[]{"requestId","grant","memoryBytes","checkpoint"})stable.remove(key);
+        JSONObject scope=request.getJSONObject("reviewedSelfSourceObjective"),retained=retainedNativeCatalog(tasks,store,scope,call),fresh=admitWithCatalog(app,tasks,store,scope,retained,call);JSONObject stable=new JSONObject(request.toString());for(String key:new String[]{"requestId","grant","memoryBytes","memory_bytes","checkpoint"})stable.remove(key);
+        // Resource renewal alters neither the original source scope nor the
+        // evidence/competence identity. The scheduler separately verifies
+        // its physical reservation and positive renewable resource fields.
+        fresh.remove("memory_bytes");
         if(!pin(fresh).equals(pin(stable)))throw new SecurityException("Original self source improvement scope changed.");
         execution.checkCancelled();String identity=scope.getJSONObject("archive").getString("archiveIdentity");JSONObject snapshot=ControlSelfSource.snapshot(app,identity,()->{try{execution.checkCancelled();return false;}catch(Exception stopped){return true;}});
         JSONObject actualBase=snapshot;JSONObject upgrade=scope.optJSONObject("upgradeRevisionBasis");if(upgrade!=null){JSONObject prior=ControlSelfUpgradeFailureDiscovery.current(app,tasks,upgrade,scope.getString("originalObjective"));actualBase=ControlSelfUpgradeFailureDiscovery.candidateSnapshot(snapshot,prior);}
-        JSONObject grant=ControlSourceSystemInvention.admittedBudget(scope,request);grant.put("work",Math.min(scope.getJSONObject("localBudget").getLong("work"),request.getJSONObject("grant").optLong("work",64)));
+        JSONObject initial=scope.getJSONObject("localBudget"),host=request.getJSONObject("grant"),grant=new JSONObject(initial.toString());
+        long reserved=request.getLong("memory_bytes"),admittedMemory=host.getLong("memoryBytes");
+        if(reserved<=0||admittedMemory<=0||admittedMemory>reserved/4)throw new SecurityException("Native source work requires admitted physical resources.");
+        // All of these fields limit local computation only. An actual
+        // resource renewal can enlarge them without changing reviewed
+        // original source, purpose, or any activation/publication scope.
+        grant.put("memoryBytes",admittedMemory);
+        for(String key:new String[]{"steps","primitiveWork","work"}){long sent=host.optLong(key,initial.getLong(key));if(sent<=0)throw new IllegalArgumentException("positive_native_resource_required");grant.put(key,sent);}
         JSONObject q=new JSONObject().put("operation","cognition.engineering.self.source_upgrade.propose").put("probeObjective",scope.getString("originalObjective")).put("snapshot",actualBase).put("grant",grant)
             .put("repairFromOriginalAuthoredEvidence",scope.getBoolean("repairFromOriginalAuthoredEvidence")).put("requestId",request.getString("requestId")).put("liveProjectCompetenceCatalog",retained);if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
         if(upgrade!=null){q.put("actualOwnedSourceConstructionHistory",ControlSelfUpgradeFailureDiscovery.constructionHistory(tasks,upgrade));
