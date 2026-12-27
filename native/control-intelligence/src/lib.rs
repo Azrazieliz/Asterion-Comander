@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 //! Control-specific mechanisms composed with the immutable shared WP09 runtime.
 //! Typed computation is not general language or intelligence qualification.
 #[cfg(feature = "full-runtime")]

@@ -156,3 +156,8 @@ pub(super) fn source_invocation_set(p:&Value,input:&Value,output:&Value,targets:
 pub(super) fn single_source_invocation(p:&Value,input:&Value,output:&Value,target:&str,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let report=source_invocation_set(p,input,output,&[target.into()],b,c)?;let row=&report["actualComponentInvocations"][target];Ok(json!({"actualCompleteInvocationCoverage":report["actualCompleteInvocationCoverage"]==true&&row["actualInvocationReached"]==true,"actualArguments":row["actualArguments"],"actualInvocationReceipt":row["actualInvocationReceipt"],"actualInvocationPath":row["actualInvocationPath"],"actualSourceTrace":report["actualSourceTrace"]}))
 }
+
+/// Witness actual reached source call contexts without asserting total dynamic
+/// occurrence multiplicity. Used by whole-caller construction qualification,
+/// where one implementation may be invoked repeatedly through native loops.
+pub(super) fn source_invocation_witnesses(p:&Value,input:&Value,output:&Value,targets:&[String],b:&mut Budget,c:&AtomicBool)->Result<Value,String>{let fit=[Example{input:input.clone(),output:output.clone(),span:(0,0)}];let observed=invocation_observation::run(p,&fit,b,c)?;let mut rows=BTreeMap::<String,Vec<Value>>::new();for o in &observed.observations{if targets.contains(&o.name){rows.entry(o.name.clone()).or_default().push(json!({"actualArguments":o.input,"actualOutput":o.output,"actualInvocationReceipt":o.receipt,"actualInvocationPath":o.path}));}}Ok(json!({"actualReachedNamedSourceCalls":rows,"actualLexicalSourceTraceComplete":!observed.pending&&observed.opaque.is_empty()&&observed.completed==1,"actualTrace":invocation_observation::report(&observed,1),"actualTotalDynamicOccurrenceMultiplicityEstablished":false}))}

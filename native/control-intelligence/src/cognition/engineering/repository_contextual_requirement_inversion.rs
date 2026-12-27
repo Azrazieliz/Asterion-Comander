@@ -8,6 +8,8 @@ use super::*;
 #[path="repository_joint_contextual_inversion.rs"] mod joint;
 #[path="repository_symbolic_contextual_requirements.rs"] mod symbolic;
 #[path="repository_contextual_program_portfolio.rs"] mod program_portfolio;
+#[path="repository_whole_contextual_synthesis.rs"] mod whole_contextual;
+pub(super) fn synthesize_whole_context(q:&Value,objective:&str,root:&str,development:&Value,snapshot:&Value,stubs:&[Stub],fit:&[Vec<Example>],known:&[Vec<Value>],catalog:&[Owned],b:&mut Budget,c:&AtomicBool)->R<(BTreeMap<usize,Value>,Value)>{whole_contextual::synthesize(q,objective,root,development,snapshot,stubs,fit,known,catalog,b,c)}
 pub(super) fn select_programs(q:&Value,development:&Value,snapshot:&Value,stubs:&[Stub],alternatives:&[Vec<Value>],b:&mut Budget,c:&AtomicBool)->R<(BTreeMap<usize,usize>,Value)>{program_portfolio::select(q,development,snapshot,stubs,alternatives,b,c)}
 pub(super) fn acquire_symbolic(q:&Value,development:&Value,snapshot:&Value,stubs:&[Stub],direct:&[Vec<Example>],b:&mut Budget,c:&AtomicBool)->R<(BTreeMap<usize,Vec<(Example,Value)>>,Value)>{symbolic::acquire(q,development,snapshot,stubs,direct,b,c)}
 pub(super) fn acquire_joint(q:&Value,development:&Value,snapshot:&Value,stubs:&[Stub],direct:&[Vec<Example>],b:&mut Budget,c:&AtomicBool)->R<(BTreeMap<usize,Vec<(Example,Value)>>,Value)>{joint::acquire(q,development,snapshot,stubs,direct,b,c)}
