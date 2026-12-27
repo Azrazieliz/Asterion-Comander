@@ -725,12 +725,12 @@ fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),Stri
     let existing_rules=s.knowledge.rules.iter().map(|old|(old.id.as_str(),old)).collect::<BTreeMap<_,_>>();
     for f in facts{
         if let Some(old)=existing_facts.get(f.id.as_str()){
-            if encode(old)?!=encode(&f)?{return Err("E_EVIDENCE: changed reviewed fact identity".into());}
+            if *old!=&f{return Err("E_EVIDENCE: changed reviewed fact identity".into());}
         }else{new_facts.push(f);}
     }
     for r in rules{
         if let Some(old)=existing_rules.get(r.id.as_str()){
-            if encode(old)?!=encode(&r)?{return Err("E_EVIDENCE: changed reviewed rule identity".into());}
+            if *old!=&r{return Err("E_EVIDENCE: changed reviewed rule identity".into());}
         }else{new_rules.push(r);}
     }
     if !new_facts.is_empty()||!new_rules.is_empty(){
@@ -963,14 +963,34 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);return Ok(());
     }
     if kind==screen_scene::KIND || kind=="retained-conditional-document"||kind=="reviewed-transition-work"||!source.facts.is_empty()||!source.rules.is_empty(){
-        let facts=source.facts.clone();let rules=source.rules.clone();let (nf,nr)=(facts.len(),rules.len());
-        let unresolved=source.unresolved_spans;
-        integrate(s,facts,rules)?;
-        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
-            "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":unresolved,
-            "basis":if kind=="retained-conditional-document"{"exact retained conditional document claims"}else if kind=="reviewed-transition-work"{"exact reviewed Work transition hypothesis; conditional only"}else if kind=="reviewed-local-work-result"{"exact local engineering Work result; no source publication"}else{"host-reviewed typed observation"},
-            "transitionHypothesisAdmitted":kind=="reviewed-transition-work","sourceTruthIndependentlyEstablished":false}));
-        s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
+        // Contiguous exact typed observations enter one native revision,
+        // rather than repeatedly rebuilding the same knowledge indices and
+        // serializing every large visual projection again for each source.
+        // Eligibility and per-source scope are unchanged; document, code,
+        // Work attachment, and source-specific branches still run separately.
+        let mut batch_facts=Vec::new();let mut batch_rules=Vec::new();let mut receipts=Vec::new();
+        let allowance=grant["work"].as_u64().unwrap_or(4096).max(1);let allocation=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut extent=0u64;let mut consumed=0u64;
+        for next in s.evidence.sources.iter().skip(s.evidence.cursor){
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: exact typed source batch".into());}
+            let k=next.kind.as_str();
+            let special=(k=="reviewed-static-artifact")||(k=="document"&&is_vector_document(&next.text)&&next.facts.is_empty()&&next.rules.is_empty())||
+                (k=="typed-observation"&&next.source_root.starts_with("reviewed-work:")&&next.text.starts_with('{')&&serde_json::from_str::<Value>(&next.text).is_ok_and(|v|matches!(v["schema"].as_str(),Some("asterion.control.reviewed-work-principle-attachment/1"|"asterion.control.reviewed-work-continual-experience-attachment/1"|"asterion.control.reviewed-work-public-research-attachment/1"))));
+            if special||!(k==screen_scene::KIND||k=="retained-conditional-document"||k=="reviewed-transition-work"||!next.facts.is_empty()||!next.rules.is_empty()){break;}
+            let n=crate::cognition::workspace::serialized_extent(&next.facts)?.saturating_add(crate::cognition::workspace::serialized_extent(&next.rules)?);
+            let cost=1u64.saturating_add(next.facts.len()as u64).saturating_add(next.rules.len()as u64);
+            if !receipts.is_empty()&&(extent.saturating_add(n)>allocation||consumed.saturating_add(cost)>allowance){break;}
+            consumed=consumed.saturating_add(cost);extent=extent.saturating_add(n);
+            batch_facts.extend(next.facts.iter().cloned());batch_rules.extend(next.rules.iter().cloned());
+            receipts.push(json!({"sourceRoot":next.source_root,"sourceRevision":next.source_revision,"sourceSha256":next.source_sha256,"kind":next.kind,
+                "assertionCount":next.facts.len(),"ruleCount":next.rules.len(),"unresolvedSpans":next.unresolved_spans,
+                "basis":if k=="retained-conditional-document"{"exact retained conditional document claims"}else if k=="reviewed-transition-work"{"exact reviewed Work transition hypothesis; conditional only"}else if k=="reviewed-local-work-result"{"exact local engineering Work result; no source publication"}else{"host-reviewed typed observation"},
+                "transitionHypothesisAdmitted":k=="reviewed-transition-work","sourceTruthIndependentlyEstablished":false}));
+        }
+        if receipts.is_empty(){return Err("E_INTEGRITY: eligible typed source batch empty".into());}
+        // Record each source separately, including exact source identity and
+        // consumed work, but admit the knowledge delta atomically.
+        let count=receipts.len();integrate(s,batch_facts,batch_rules)?;
+        s.evidence.receipts.extend(receipts);s.evidence.cursor+=count;s.total_work=s.total_work.saturating_add(consumed);s.blocker=Value::Null;return Ok(());
     }
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let parent=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);

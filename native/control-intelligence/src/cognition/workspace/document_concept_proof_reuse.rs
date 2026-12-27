@@ -43,8 +43,13 @@ pub(super) fn observe(s:&mut Interaction,memory:&Value,grant:u64,c:&AtomicBool)-
   // reported or hypothetical perception candidate is not an observation.
   let current_facts=s.knowledge.bases.iter().filter(|f|!f.sources.is_empty()&&matches!(f.epistemic,Epistemic::Observed|Epistemic::Trusted)&&f.valid.contains(s.time)&&!f.sources.iter().any(|p|old.contains(p)||lease.contains(p)||p.starts_with("reviewed-")&&!live.contains(p))).collect::<Vec<_>>();
   let template=if evidence["abstractExplanationGraph"].is_object(){crate::cognition::hybrid_workflow::hybrid_research::document_concept_induction::current_abstract_template(&evidence["abstractExplanationGraph"],lease.iter().cloned().collect())?}else{portable};
-  if let Some(template)=template{for query in &queries{if work==0{break;}if rules.iter().any(|(r,_,_)|r.conclusion.predicate==query.predicate&&r.conclusion.arguments.len()==query.arguments.len())&&!crate::cognition::research_investigation::role_transfer::requires_contextual_binding(&template){continue;}
+  if let Some(template)=template{for query in &queries{if work==0{break;}
     let fresh=independent_premise_inputs(&current_facts,query);let fact_atoms=fresh.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();
+    let structural=crate::cognition::research_investigation::role_transfer::representation_bridge_relevant(&template,&fact_atoms,query);
+    // A named retained relation may still need a new representation of its
+    // current premise roles. Do not equate exact head vocabulary and arity
+    // with an established source-grounded current structural proof.
+    if !structural&&rules.iter().any(|(r,_,_)|r.conclusion.predicate==query.predicate&&r.conclusion.arguments.len()==query.arguments.len())&&!crate::cognition::research_investigation::role_transfer::requires_contextual_binding(&template){continue;}
     let result=crate::cognition::research_investigation::role_transfer::propose_input_mappings(&template,&fact_atoms,query,work/3,s.meaning_memory_grant/4,c)?;let used=result["used"].as_u64().unwrap_or(0);work=work.saturating_sub(used);
     for a in result["candidateRules"].as_array().into_iter().flatten(){if let Ok(r)=serde_json::from_value::<Rule>(a["actualCurrentExecutableCandidateRule"].clone()){rules.push((r,true,a.clone()));}}
   }}
