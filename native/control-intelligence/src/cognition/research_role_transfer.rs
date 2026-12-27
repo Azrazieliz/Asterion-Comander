@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
 #[path="research_relation_representation.rs"] mod representation;
 #[path="research_representation_study.rs"] mod representation_study;
+#[path="research_role_projection.rs"] mod projection;
 type Role=(String,usize);
 type Map=BTreeMap<Role,(String,Vec<usize>)>;
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
@@ -189,8 +190,32 @@ pub(in crate::cognition) fn validate_attributed_report(w:&Value,rule:&Rule,curre
 pub(in crate::cognition) fn propose_input_mappings(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
  let mut result=propose_input_mappings_step(rule,facts,target,grant,memory,c,None)?;if let Some(row)=result.as_object_mut(){row.remove("checkpoint");}Ok(result)
 }
-pub(in crate::cognition) fn representation_bridge_relevant(rule:&Rule,facts:&[Atom],target:&Atom)->bool{representation::relevant(rule,facts,target)}
+pub(in crate::cognition) fn representation_bridge_relevant(rule:&Rule,facts:&[Atom],target:&Atom)->bool{representation::relevant(rule,facts,target)||projection::relevant(rule,target)}
 pub(in crate::cognition) fn propose_input_mappings_step(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
+ target.validate(false)?;const SCHEMA:&str="asterion.control.input-only-conclusion-role-portfolio/1";
+ // Existing sealed exact-role/representation-only continuations retain
+ // their original recipes; projected concept variants join only new work.
+ if checkpoint.is_some_and(|p|p["body"]["schema"]=="asterion.control.input-only-relational-role-search-cursor/1"||p["body"]["schema"]=="asterion.control.input-only-relation-representation-frontier/1"){return propose_same_and_representation_step(rule,facts,target,grant,memory,c,checkpoint);}
+ if !projection::relevant(rule,target)&&checkpoint.is_none(){return propose_same_and_representation_step(rule,facts,target,grant,memory,c,None);}
+ if !projection::relevant(rule,target){return Err("E_REVISION: original projected conclusion role scope changed".into());}
+ let basis=hash(&json!([rule,original_relational_input_pin(facts)?,target]));
+ let mut state=if let Some(cursor)=checkpoint{if cursor["digest"]!=hash(&cursor["body"])||cursor["body"]["schema"]!=SCHEMA||cursor["body"]["actualOriginalRolePortfolioBasis"]!=basis{return Err("E_INTEGRITY: original conclusion role portfolio cursor changed".into());}cursor["body"].clone()}else{json!({"schema":SCHEMA,"actualOriginalRolePortfolioBasis":basis,"base":null,"projection":null,"baseComplete":false,"projectionComplete":false,"projectionTurn":true})};
+ let resident=(state.to_string().len() as u64).saturating_mul(4);if resident>=memory{return Ok(json!({"candidateRules":[],"complete":false,"used":0,"actualPendingInputRoleSearchCount":1,"checkpoint":{"digest":hash(&state),"body":state},"blocker":{"kind":"memory","minimumMemoryBytes":resident.saturating_add(1)},"actualSearchUsedCurrentOutcomeLabel":false,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}));}
+ let remaining_memory=memory-resident;
+ let base_grant=if state["baseComplete"]==true{0}else if state["projectionComplete"]==true{grant}else if grant==1{if state["projectionTurn"]==true{0}else{1}}else{grant/2};
+ let base=propose_same_and_representation_step(rule,facts,target,base_grant,remaining_memory/2,c,(!state["base"].is_null()).then_some(&state["base"]))?;
+ let used_base=base["used"].as_u64().unwrap_or(0);if used_base>base_grant{return Err("E_RESOURCE: native original nonprojected role search exceeded grant".into());}
+ if !base["checkpoint"].is_null(){state["base"]=base["checkpoint"].clone();}state["baseComplete"]=base["complete"].clone();
+ let projection_grant=if state["projectionComplete"]==true{0}else{grant.saturating_sub(used_base)};
+ let projected=projection::resume(rule,facts,target,projection_grant,remaining_memory/2,c,(!state["projection"].is_null()).then_some(&state["projection"]))?;
+ let used_projection=projected["used"].as_u64().unwrap_or(0);if used_projection>projection_grant{return Err("E_RESOURCE: native source conclusion role projection exceeded grant".into());}
+ if !projected["checkpoint"].is_null(){state["projection"]=projected["checkpoint"].clone();}state["projectionComplete"]=projected["complete"].clone();state["projectionTurn"]=json!(state["projectionTurn"]!=true);
+ let mut candidates=base["candidateRules"].as_array().cloned().unwrap_or_default();let mut seen=candidates.iter().map(|r|{let a=&r["actualCurrentExecutableCandidateRule"];hash(&json!([a["premises"],a["conclusion"]]))}).collect::<BTreeSet<_>>();
+ for row in projected["candidateRules"].as_array().into_iter().flatten(){let a=&row["actualCurrentExecutableCandidateRule"];if seen.insert(hash(&json!([a["premises"],a["conclusion"]]))){candidates.push(row.clone());}}
+ let complete=state["baseComplete"]==true&&state["projectionComplete"]==true;let pending=base["actualPendingInputRoleSearchCount"].as_u64().unwrap_or(0).saturating_add(projected["actualPendingInputRoleSearchCount"].as_u64().unwrap_or(0));let blocker=if !base["blocker"].is_null(){base["blocker"].clone()}else{projected["blocker"].clone()};
+ Ok(json!({"candidateRules":candidates,"complete":complete,"used":used_base.saturating_add(used_projection),"actualPendingInputRoleSearchCount":pending,"checkpoint":{"digest":hash(&state),"body":state},"blocker":blocker,"actualOriginalConclusionRoleProjectionSearch":true,"actualCompletedOriginalConclusionProjectionVariants":projected["actualCompletedOriginalConclusionProjectionVariants"],"actualSearchUsedCurrentOutcomeLabel":false,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))
+}
+fn propose_same_and_representation_step(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
  target.validate(false)?;
  const SCHEMA:&str="asterion.control.input-only-relation-representation-frontier/1";
  // Preserve the exact existing fixed-role cursor recipe on resume.

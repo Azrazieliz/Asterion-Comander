@@ -136,12 +136,14 @@ struct Interaction{
     #[serde(default,skip_serializing_if="Option::is_none")] document_semantic_cursor:Option<Value>,
     #[serde(default)] document_preliminary_scope_attempted:bool,
     #[serde(skip)] meaning_memory_grant:u64,
+    #[serde(skip)] exact_host_context_validation_reused:bool,
 }
 mod source_requested_operation;
 mod document_foreign_query;
 pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
 mod cursor_cache;
-pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
+mod host_context_validation_cache;
+pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);host_context_validation_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
 /// Exact serialized extent without allocating a speculative full checkpoint
 /// byte vector for each admission/phase transition.
 pub(super) fn serialized_extent<T:Serialize>(value:&T)->Result<u64,String>{
@@ -183,7 +185,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let language=q.get("language").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: language")).transpose()?.unwrap_or_else(||"en".into());
     let time=q.get("time").map(|v|if v.is_null(){Ok(None)}else{v.as_i64().map(Some).ok_or("E_TYPE: exact interaction time")}).transpose()?.flatten();
     let model=if let Some(model)=q.get("model"){model.clone()}else{language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone()};
-    let knowledge=if let Some(k)=q.get("knowledge"){let s:ReasonState=decode(k,"host-owned semantic context")?;s.validate_resume()?;s}
+    let mut exact_host_context_validation_reused=false;let knowledge=if let Some(k)=q.get("knowledge"){let state:ReasonState=decode(k,"host-owned semantic context")?;exact_host_context_validation_reused=host_context_validation_cache::known(k,q["cacheContinuation"]==true);if !exact_host_context_validation_reused{state.validate_resume()?;}state}
         else{ReasonState::new(decode(q.get("facts").unwrap_or(&json!([])),"facts")?,decode(q.get("rules").unwrap_or(&json!([])),"rules")?)?};
     let mut operators:Vec<planning::Operator>=decode(q.get("operators").unwrap_or(&json!([])),"acquired transitions")?;
     for op in &operators{planning::validate_operator(op)?;}
@@ -248,7 +250,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_preliminary_scope_attempted:false,meaning_memory_grant:0})
+        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_preliminary_scope_attempted:false,meaning_memory_grant:0,exact_host_context_validation_reused})
 }
 // Keep reusable source-bound solution hypotheses in the existing durable
 // discourse. Recent success affects order, not admission or qualification.
@@ -395,7 +397,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let context_bound=s.meaning.get("selectionBinding").is_some()||matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"|"conversation-sequence"|"topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"))||read_only_context(&s.meaning)||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"confirm-equivalent-wording"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
-    evidence::revoke_packet_cache(&removed);
+    evidence::revoke_packet_cache(&removed);host_context_validation_cache::clear();
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
     if reviewed_revoked{s.evidence=evidence::Evidence::default();s.input_bindings.remove("reviewedSources");}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
@@ -2572,7 +2574,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "factorizedComposition":s.meaning["contextModel"]["factorizedComposition"]==true,
                 "groundedRoleTransfer":s.meaning["contextModel"]["groundedRoleTransfer"]==true})
         }else{Value::Null},"context":{"knowledge":null,"nativeLearning":null,"discourse":discourse,"selfModel":null,"modelRevision":s.model["revision"],"sourceDependencies":sources,"sourceSemanticDependencies":s.learning.source_semantic.provenance()},
-        "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0,"terminalTurnObserversExecuted":observe_terminal_turn,"actualPhaseWallTimings":phase_wall_receipts,"actualTerminalObserverWallMs":observer_wall_ms,"actualNativeRequestWallMs":native_request_started.elapsed().as_secs_f64()*1000.},
+        "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0,"terminalTurnObserversExecuted":observe_terminal_turn,"actualPhaseWallTimings":phase_wall_receipts,"actualTerminalObserverWallMs":observer_wall_ms,"actualNativeRequestWallMs":native_request_started.elapsed().as_secs_f64()*1000.,"actualExactHostContextValidationReused":s.exact_host_context_validation_reused},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
         "generalLanguageQualified":false,"generalIntelligenceQualified":false});
@@ -2580,6 +2582,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if !compact_host||sealed_checkpoint["value"].get("learning").is_none(){result["context"]["nativeLearning"]=encode(&s.learning)?;}
     if !compact_host||sealed_checkpoint["value"].get("experiences").is_none(){result["context"]["selfModel"]=encode(&s.experiences)?;}
     result["checkpoint"]=sealed_checkpoint;
+    if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
+        if let Some(request)=q["requestId"].as_str(){host_context_validation_cache::retain(&result["checkpoint"]["value"]["knowledge"],request,q["cacheContinuation"]==true);}
+    }
     if result["state"]=="suspended"&&q["cacheContinuation"]==true{
         if let Some(reference)=cursor_cache::retain(s,q,&result["checkpoint"],memory){syntax_scope.retain_exact_host_continuation();result["continuationReference"]=reference;}
     }else if let Some(id)=q["requestId"].as_str(){cursor_cache::retire(id);}

@@ -24,9 +24,7 @@ fn source_scoped_observer_terms(text:&str,language:&str,memory:u64,c:&AtomicBool
  let identification=if language=="auto"{control_language_structure::language_id_runtime::identify(text,memory/4).unwrap_or(Value::Null)}else{Value::Null};
  let language=if language=="auto"{identification["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&identification["relativeSourceEvidenceQualified"]==true&&identification["sourceEvidenceQualified"]==true).unwrap_or("en")}else{language.split(['-','_']).next().unwrap_or(language)};
  let model=if language=="en"{match control_language_structure::embedded::model(memory/2){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(fallback()),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(language,memory/2){Ok(Some(v))=>&v.model,Ok(None)=>return Ok(fallback()),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(fallback()),Err(e)=>return Err(e)}};
- let graph=if language=="en"{if let Ok(boundary)=control_language_structure::embedded_boundary::model(memory/4){control_language_structure::discourse::analyze_document(model,boundary,text,memory/2,c)}else{control_language_structure::analyze(model,text,memory/2,c)}}else{control_language_structure::analyze(model,text,memory/2,c)};
- let graph=match graph{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(fallback())};
- let contract=control_language_structure::objective::source_contract_from_graph(model,text,&graph,&Value::Null)?;
+ let contract=match control_language_structure::discourse::original_request_contract(model,text,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(fallback())};
  let Some(tokens_source)=contract["sourceTokens"].as_array()else{return Ok(fallback());};
  let clauses=contract["candidateObligations"].as_array().into_iter().flatten().filter_map(|row|Some((row["clauseId"].as_u64()?,row))).collect::<std::collections::BTreeMap<_,_>>();
  if clauses.is_empty(){return Ok(fallback());}

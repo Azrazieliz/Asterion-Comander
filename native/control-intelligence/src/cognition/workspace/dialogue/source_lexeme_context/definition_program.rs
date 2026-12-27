@@ -28,11 +28,22 @@ fn explicit_roles(nodes:&[Value],head:u64,set:&BTreeSet<u64>,text:&str)->Option<
  let mut result=[None,None];for n in children(nodes,head){let slot=match role(n){"nsubj" if n["relation"]=="nsubj"=>0,"obj"=>1,_=>continue};if result[slot].is_some(){return None;}result[slot]=Some(nominal(nodes,id(n)?,set,text)?);}
  Some(result)
 }
-fn source_verb(model:&control_language_structure::StructureModel,node:&Value,language:&str,english:&mut control_language_structure::lexical_knowledge::Bank,c:&AtomicBool,memory:u64)->Result<Option<Value>,String>{
+fn source_verb(s:&Interaction,model:&control_language_structure::StructureModel,node:&Value,language:&str,english:&mut control_language_structure::lexical_knowledge::Bank,c:&AtomicBool,memory:u64)->Result<Option<Value>,String>{
  let surface=node["surface"].as_str().unwrap_or("");let mut forms=BTreeSet::from([surface.to_lowercase()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(surface));}
  let mut candidates=BTreeMap::<String,Vec<Value>>::new();
  if language=="en"{for form in forms{for (synset,_) in english.original_candidates(&form,"v",c)?{if let Some(w)=super::super::interlingual_dialogue::english_role_witness(english,&form,&synset,c)?{candidates.entry(form.clone()).or_default().push(w);}}}}
  else if let Some(pack)=control_language_structure::multilingual_pack::get(language,memory)?{for form in forms{let count=pack.surface["rootTransitivePredicates"][&form].as_u64().unwrap_or(0);if count>0{candidates.entry(format!("{language}:{form}")).or_default().push(json!({"actualOriginalSourceLemma":form,"actualOriginalTransitiveRoleObservations":count,"sourceFitSha256":pack.surface["fitSha256"],"sourceInventoryRevision":pack.surface["revision"]}));}}}
+ // The source is itself an explicit owner terminology definition. A
+ // unique earlier owner-defined term used here is an actual conceptual
+ // reference, not a new lexical synonym or a guessed underlying fact.
+ // Retain original ordinary lexical possibilities separately.
+ let owner=super::verb_candidates(s,model,surface,memory,c)?.into_iter().filter(|row|{
+  let record=&row["ownerLexicalSource"];record["explicitDefinition"]==true&&record["actualSourceDefinitionProgram"]["arity"]==2&&record["language"]==language
+ }).collect::<Vec<_>>();
+ if let [row]=owner.as_slice(){let record=&row["ownerLexicalSource"];let Some(predicate)=record["semanticPredicate"].as_str()else{return Ok(None);};
+  let reference=json!({"semanticPredicate":predicate,"originalDefinitionSource":record["originalSource"],"originalDefinitionDigest":record["digest"],"originalDefinitionLanguage":language,"actualSourceRoleArity":2,"actualOriginalOwnerConceptReference":true});
+  return Ok(Some(json!({"predicate":predicate,"actualOriginalSourceRoleFrameWitnesses":[{"actualPriorOwnerDefinitionReference":reference,"actualCurrentSourceMorphology":row["morphology"],"actualCurrentOriginalGrammaticalRoleToken":node}],"actualOwnerDefinedConstituentRef":reference,"actualCompetingOrdinaryLexicalRoleFrames":candidates,"actualOwnerDefinitionScopeSelectedByExplicitMetaDefinition":true,"actualOriginalPredicateToken":node,"nativeRoleFrameNotWorldFact":true})));
+ }else if !owner.is_empty(){return Ok(None);}
  // A grammatical role attestation does not disambiguate source polysemy.
  // Different native predicate identities remain competing definitions.
  if candidates.len()!=1{return Ok(None);}let (predicate,witnesses)=candidates.into_iter().next().unwrap();
@@ -97,7 +108,7 @@ pub(super) fn compile(s:&Interaction,record:&Value,model:&control_language_struc
    "punct" if n["surface"]==","||n["surface"]=="."=>{covered.insert(i);},
    _=>return Ok(None)
   }}
-  let Some(witness)=source_verb(model,node,language,english,c,memory)?else{return Ok(None);};let Some(predicate)=witness["predicate"].as_str()else{return Ok(None);};
+  let Some(witness)=source_verb(s,model,node,language,english,c,memory)?else{return Ok(None);};let Some(predicate)=witness["predicate"].as_str()else{return Ok(None);};
   let atom=Atom{predicate:predicate.into(),arguments:args.into_iter().collect(),negative};if atom.validate(false).is_err(){return Ok(None);}
   constituents.push(json!({"template":atom,"actualOriginalRoleFrame":witness,"actualRoleSource":roles,"actualPredicateSourceSpan":node["byteSpan"]}));
  }
@@ -105,10 +116,11 @@ pub(super) fn compile(s:&Interaction,record:&Value,model:&control_language_struc
  constituents.sort_by_key(|r|r["actualPredicateSourceSpan"][0].as_u64());
  let mut atoms=constraints.clone();for row in &constituents{atoms.push(decode::<Atom>(&row["template"],"owner lexical definition constituent")?);}
  if ![0,1].iter().all(|i|atoms.iter().any(|a|a.arguments.contains(&var(*i)))){return Ok(None);}
- let program=json!({"schema":PROGRAM_SCHEMA,"language":language,"actualLexicalLabel":semantic_label,"arity":2,"originalRoleBindings":label_roles,"actualOriginalConstituents":constituents,"actualOriginalConjunctionOperators":operators,"actualRoleClassConditions":constraints,"semanticExpression":{"operator":"all","atoms":atoms},"actualAllConstituentSourceTokensCovered":true,"actualOriginalDefinitionSource":s.source,"actualOriginalOwnerUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ let owner_refs=constituents.iter().filter_map(|row|row["actualOriginalRoleFrame"]["actualOwnerDefinedConstituentRef"].as_object().map(|_|row["actualOriginalRoleFrame"]["actualOwnerDefinedConstituentRef"].clone())).collect::<Vec<_>>();
+ let program=json!({"schema":PROGRAM_SCHEMA,"actualConstituentOwnerDefinitionRefs":owner_refs,"language":language,"actualLexicalLabel":semantic_label,"arity":2,"originalRoleBindings":label_roles,"actualOriginalConstituents":constituents,"actualOriginalConjunctionOperators":operators,"actualRoleClassConditions":constraints,"semanticExpression":{"operator":"all","atoms":atoms},"actualAllConstituentSourceTokensCovered":true,"actualOriginalDefinitionSource":s.source,"actualOriginalOwnerUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  Ok(Some(program))
 }
-pub(super) fn semantic_key(program:&Value)->Value{json!([program["actualLexicalLabel"],program["arity"],program["originalRoleBindings"].as_array().into_iter().flatten().map(|r|json!([r["binding"],r["fixedValue"],r["actualOriginalClassGuard"]])).collect::<Vec<_>>(),program["semanticExpression"]])}
+pub(super) fn semantic_key(program:&Value)->Value{json!([program["actualLexicalLabel"],program["arity"],program["actualConstituentOwnerDefinitionRefs"],program["originalRoleBindings"].as_array().into_iter().flatten().map(|r|json!([r["binding"],r["fixedValue"],r["actualOriginalClassGuard"]])).collect::<Vec<_>>(),program["semanticExpression"]])}
 pub(super) fn expand(record:&Value,original:&Atom)->Result<Option<Vec<Atom>>,String>{
  let p=&record["actualSourceDefinitionProgram"];if p["schema"]!=PROGRAM_SCHEMA||p["actualOriginalDefinitionSource"]!=record["originalSource"]||p["actualOriginalOwnerUtteranceSha256"]!=asterion_store::persistence::hash(record["originalOwnerUtterance"].as_str().unwrap_or("").as_bytes())||p["actualAllConstituentSourceTokensCovered"]!=true||p["semanticExpression"]["operator"]!="all"||p["arity"].as_u64()!=Some(original.arguments.len()as u64){return Ok(None);}
  let roles=p["originalRoleBindings"].as_array().ok_or("E_INTEGRITY: owner lexical definition bound roles")?;let mut bindings=Bindings::new();

@@ -45,12 +45,12 @@ pub(super) fn language_for_structure(s:&mut Interaction,grant:&Value)->Result<St
 }
 fn cached_contract(s:&Interaction,revision:&str)->Option<Value>{
  let previous=&s.discourse[FIELD];let valid=previous["actualOriginalRequestSha256"]==pin(&s.text)&&previous["actualOriginalSource"]==s.source&&previous["actualNativeStructureRevision"]==revision&&previous["actualOriginalRequestContractSha256"]==pin(&previous["actualOriginalRequestContract"].to_string());
- valid.then(||previous["actualOriginalRequestContract"].clone())
+ (valid&&previous["actualOriginalRequestContract"]["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2").then(||previous["actualOriginalRequestContract"].clone())
 }
 /// Existing exact current-source contract only; this read does not run
 /// structural acquisition or confer operation/act authority.
 pub(super) fn cached_current_contract(s:&Interaction)->Option<&Value>{
- let row=&s.discourse[FIELD];let contract=&row["actualOriginalRequestContract"];if row["actualOriginalRequestSha256"]==pin(&s.text)&&row["actualOriginalSource"]==s.source&&row["actualNativeStructureRevision"].is_string()&&row["actualOriginalRequestContractSha256"]==pin(&contract.to_string()){Some(contract)}else{None}
+ let row=&s.discourse[FIELD];let contract=&row["actualOriginalRequestContract"];if row["actualOriginalRequestSha256"]==pin(&s.text)&&row["actualOriginalSource"]==s.source&&row["actualNativeStructureRevision"].is_string()&&contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&row["actualOriginalRequestContractSha256"]==pin(&contract.to_string()){Some(contract)}else{None}
 }
 fn store_contract(s:&mut Interaction,revision:&str,contract:&Value){
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!({"actualOriginalRequestSha256":pin(&s.text),"actualOriginalSource":s.source,"actualNativeStructureRevision":revision,"actualOriginalRequestContractSha256":pin(&contract.to_string()),"actualOriginalRequestContract":contract});
@@ -61,15 +61,13 @@ fn store_contract(s:&mut Interaction,revision:&str,contract:&Value){
 /// bytes and native source-language structure revision.
 pub(super) fn request_contract(s:&mut Interaction,model:&control_language_structure::StructureModel,memory:u64,c:&AtomicBool)->Result<Value,String>{
  if let Some(contract)=cached_contract(s,&model.revision){return Ok(contract);}
- let graph=if model.language=="en"{if let Ok(boundary)=control_language_structure::embedded_boundary::model(memory/4){control_language_structure::discourse::analyze_document(model,boundary,&s.text,memory/2,c)}else{control_language_structure::analyze(model,&s.text,memory/2,c)}}else{control_language_structure::analyze(model,&s.text,memory/2,c)};
- let graph=match graph{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};
- if graph.is_null(){return Ok(Value::Null);}
- let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&Value::Null)?;
+ let contract=match control_language_structure::discourse::original_request_contract(model,&s.text,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};
+ if contract.is_null(){return Ok(Value::Null);}
  store_contract(s,&model.revision,&contract);Ok(contract)
 }
 pub(super) fn retain_document_request_contract(s:&mut Interaction,plan:&Value){
  if plan["originalQuestionSha256"]!=pin(&s.text){return;}let Some(revision)=plan["sourceStructureRevision"].as_str()else{return;};let contract=&plan["actualOriginalRequestContract"];
- if contract["originalObjective"]!=s.text||!contract["sourceTokens"].as_array().is_some_and(|tokens|tokens.iter().all(|t|t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64()).and_then(|(a,b)|s.text.get(a as usize..b as usize)).is_some_and(|v|t["originalText"]==v))){return;}
+ if contract["originalObjective"]!=s.text||contract["actualSourceDiscourseSegmentationProfile"]!="native-original-sentence-local-contract/2"||!contract["sourceTokens"].as_array().is_some_and(|tokens|tokens.iter().all(|t|t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64()).and_then(|(a,b)|s.text.get(a as usize..b as usize)).is_some_and(|v|t["originalText"]==v))){return;}
  // The public focused acquisition result is accepted only from the actual
  // native document reader after its original source identity is validated.
  store_contract(s,revision,contract);

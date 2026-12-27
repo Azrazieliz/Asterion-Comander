@@ -83,3 +83,55 @@ pub fn annotate_document(semantic:&SemanticGraphModel,structure:&StructureModel,
     Ok(json!({"schema":"asterion.control.semantic-graph-hypothesis/1","originalSha256":hash(text.as_bytes()),"modelRevision":semantic.revision,"semanticNodes":nodes,"relationalHypotheses":relations,"constructionRoleHypotheses":roles,
         "contextualReferenceHypotheses":graph["contextualReferenceHypotheses"],"meaningEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
 }
+
+/// A single source-preserving boundary and clause contract for all locally
+/// available native structural languages. Boundary classification proposes
+/// original byte spans; the language-specific dependency analysis remains
+/// sentence-local, without forcing a whole multilingual utterance into
+/// one root or asserting bilingual/semantic qualification.
+pub fn original_request_contract(structure:&StructureModel,original:&str,memory:u64,c:&AtomicBool)->Result<Value>{
+    let graph=if let Ok(boundary)=crate::embedded_boundary::model(memory/4){
+        analyze_document(structure,boundary,original,memory/2,c)?
+    }else{analyze(structure,original,memory/2,c)?};
+    let mut contract=crate::objective::source_contract_from_graph(structure,original,&graph,&Value::Null)?;
+    contract["actualSourceDiscourseSegmentationProfile"]=json!("native-original-sentence-local-contract/2");
+    contract["actualNativeSentenceBoundaryModelRevision"]=graph["boundaryModelRevision"].clone();
+    contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,original.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
+    Ok(contract)
+}
+
+/// Separate requested clause content from other original sentences and
+/// enclosing source context. Negative directives and first-person
+/// metadiscourse are not independent retrieval requests just because
+/// their words appear before a new request. Every omitted interpretation
+/// remains in the original full contract; this is a retrieval proposal.
+pub fn requested_content_clauses(contract:&Value)->Vec<Value>{
+    use std::collections::{BTreeMap,BTreeSet};
+    let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let by_id=rows.iter().filter_map(|r|Some((r["clauseId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
+    let token_by_id=tokens.iter().filter_map(|r|Some((r["tokenId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
+    let verbal=|r:&Value|r["directiveMorphology"]==true||r["clauseId"].as_u64().and_then(|id|token_by_id.get(&id)).is_some_and(|t|matches!(t["partOfSpeech"].as_str(),Some("VERB"|"AUX")));
+    let root=|r:&Value|r["predictedParent"].as_u64()==Some(0)||r["parentRelation"]=="root";
+    let segment_question=|r:&Value|contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().any(|s|s["root"]==r["clauseId"]&&s["questionPunctuation"]==true);
+    let primary=|r:&Value|{let mut at=r;let mut seen=BTreeSet::new();loop{if root(at){return true;}if !matches!(at["parentRelation"].as_str(),Some("conj"|"parataxis")){return false;}let Some(parent)=at["predictedParent"].as_u64()else{return false;};if !seen.insert(parent){return false;}let Some(next)=by_id.get(&parent)else{return false;};if next["sentence"]!=r["sentence"]{return false;}at=next;}};
+    let explicit=|r:&Value|{
+        if r["negativeDirectiveSignal"]==true||!primary(r){return false;}
+        if r["directiveMorphology"]==true||segment_question(r){return true;}
+        let spans=r["sourceSpans"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        tokens.iter().any(|t|spans.contains(&t["originalSpan"])&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("PronType=Int"))&&r["sentence"]!=Value::Null)
+            ||r["originalArgumentRoles"].as_array().into_iter().flatten().filter(|a|a["role"].as_str().is_some_and(|v|v.starts_with("nsubj")||v=="subject")).any(|a|tokens.iter().any(|t|t["originalSpan"]==a["originalSpan"]&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Person=2"))))
+    };
+    let requested=rows.iter().filter(|r|verbal(r)&&explicit(r)).filter_map(|r|r["clauseId"].as_u64()).collect::<BTreeSet<_>>();
+    let inherited=|row:&Value|{
+        let mut at=row;let mut seen=BTreeSet::new();
+        loop{
+            if at["negativeDirectiveSignal"]==true{return false;}
+            let Some(id)=at["clauseId"].as_u64()else{return false;};if !seen.insert(id){return false;}if requested.contains(&id){return true;}
+            if !matches!(at["parentRelation"].as_str(),Some("ccomp"|"xcomp"|"acl"|"acl:relcl"|"advcl"|"conj"|"parataxis")){return false;}
+            let Some(parent)=at["predictedParent"].as_u64().and_then(|i|by_id.get(&i))else{return false;};if parent["sentence"]!=row["sentence"]{return false;}at=parent;
+        }
+    };
+    let selected=rows.iter().filter(|r|verbal(r)&&r["negativeDirectiveSignal"]!=true&&if requested.is_empty(){primary(r)}else{inherited(r)}).cloned().collect::<Vec<_>>();
+    if selected.is_empty(){rows.iter().filter(|r|root(r)&&r["negativeDirectiveSignal"]!=true).cloned().collect()}else{selected}
+}

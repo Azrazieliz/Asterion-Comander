@@ -4,6 +4,7 @@
 //! evidence; no definition creates new world facts by itself.
 use super::*;
 mod definition_program;
+mod definition_closure;
 mod evaluation;
 const FIELD:&str="sourceOwnerLexemes";
 const SCHEMA:&str="asterion.control.source-owner-lexeme/1";
@@ -12,24 +13,26 @@ fn pin(v:&Value)->Result<String,String>{let mut r=v.clone();r.as_object_mut().ma
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
 fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["originalSource"].as_str().is_some_and(registered_utterance)&&v["digest"].as_str()==pin(v).ok().as_deref()&&v["worldFactsAssertedByLexicalDefinition"]==false}
 fn rows_all(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|valid(v)).cloned().collect()}
-fn rows(s:&Interaction)->Vec<Value>{let mut current=BTreeSet::new();rows_all(s).into_iter().filter(|r|current.insert((lexical_language(r).to_owned(),r["lexicalLabel"].to_string(),r["partOfSpeech"].to_string()))).collect()}
-fn source_forms(model:&control_language_structure::StructureModel,surface:&str,memory:u64,cancel:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
- let raw=surface.to_lowercase();let mut forms=BTreeMap::from([(raw.clone(),json!({"basis":"exact original word surface"}))]);
- if let Some(space)=&model.semantic{for lemma in space.lemmas(surface){forms.entry(lemma).or_insert(json!({"basis":"original source-attested inflection","semanticRevision":space.revision}));}
+fn active_rows(s:&Interaction)->Vec<&Value>{let mut current=BTreeSet::new();s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)&&current.insert((lexical_language(r).to_owned(),r["lexicalLabel"].to_string(),r["partOfSpeech"].to_string()))).collect()}
+fn rows(s:&Interaction)->Vec<Value>{active_rows(s).into_iter().cloned().collect()}
+fn source_forms_matching(model:&control_language_structure::StructureModel,surface:&str,memory:u64,labels:Option<&BTreeSet<String>>,cancel:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
+ let raw=surface.to_lowercase();let mut forms=BTreeMap::new();if labels.is_none_or(|v|v.contains(&raw)){forms.insert(raw.clone(),json!({"basis":"exact original word surface"}));}
+ if let Some(space)=&model.semantic{for lemma in space.lemmas(surface){if labels.is_some_and(|v|!v.contains(&lemma)){continue;}forms.entry(lemma).or_insert(json!({"basis":"original source-attested inflection","semanticRevision":space.revision}));}
   if control_language_structure::morphology::required_bytes(space)<=memory{
    let model=control_language_structure::morphology::owned(space,cancel)?;
-   for (lemma,forms_count,count) in model.infer_with_membership(surface,|_|true,cancel)?{if lemma.chars().all(char::is_alphabetic){forms.entry(lemma).or_insert(json!({"basis":"independently acquired inflection edit","distinctOriginalSourceLemmas":forms_count,"originalSourceObservations":count}));}}
+   for (lemma,forms_count,count) in model.infer_with_membership(surface,|lemma|labels.is_none_or(|v|v.contains(lemma)),cancel)?{if lemma.chars().all(char::is_alphabetic){forms.entry(lemma).or_insert(json!({"basis":"independently acquired inflection edit","distinctOriginalSourceLemmas":forms_count,"originalSourceObservations":count}));}}
   }
  }
  Ok(forms)
 }
+fn source_forms(model:&control_language_structure::StructureModel,surface:&str,memory:u64,cancel:&AtomicBool)->Result<BTreeMap<String,Value>,String>{source_forms_matching(model,surface,memory,None,cancel)}
 fn lexical_language(r:&Value)->&str{r["language"].as_str().unwrap_or("en")}
 fn opaque_name(label:&str)->String{format!("owner-lexeme:{}",asterion_store::persistence::hash(label.as_bytes()))}
 /// Match an actual owner-acquired lexeme in novel wording using acquired
 /// inflection edits. Only the exact retained owner sense symbol is supplied.
 pub(super) fn verb_candidates(s:&Interaction,model:&control_language_structure::StructureModel,surface:&str,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
- let relevant=rows(s).into_iter().filter(|r|r["partOfSpeech"]=="verb"&&lexical_language(r)==model.language).collect::<Vec<_>>();if relevant.is_empty(){return Ok(vec![]);}
- let forms=source_forms(model,surface,memory,cancel)?;let mut result=BTreeMap::new();
+ let relevant=active_rows(s).into_iter().filter(|r|r["partOfSpeech"]=="verb"&&lexical_language(r)==model.language).collect::<Vec<_>>();if relevant.is_empty(){return Ok(vec![]);}
+ let labels=relevant.iter().filter_map(|r|r["lexicalLabel"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();let forms=source_forms_matching(model,surface,memory,Some(&labels),cancel)?;let mut result=BTreeMap::new();
  for r in &relevant{
   let Some(label)=r["lexicalLabel"].as_str()else{continue;};let Some(form)=forms.get(label)else{continue;};
   let Some(predicate)=r["semanticPredicate"].as_str()else{continue;};
@@ -134,7 +137,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if record["partOfSpeech"]=="verb"&&language=="en"&&!record["actualDefinitionRoleScopeUnresolved"].as_bool().unwrap_or(false)&&record["actualSourceDefinitionProgram"].is_null(){
   let body=record["definitionBody"]["text"].as_str().unwrap_or("");let words=body.split_whitespace().collect::<Vec<_>>();if words.len()==1{let f=source_forms(model,words[0],memory,cancel)?;let mut targets=vec![];for lemma in f.keys(){for (synset,_) in english.original_candidates(lemma,"v",cancel)?{if let Some(role)=super::interlingual_dialogue::english_role_witness(&mut english,lemma,&synset,cancel)?{targets.push(json!({"targetPredicate":lemma,"originalTargetSynset":synset,"originalRoleWitness":role,"arity":2}));}}}let names=targets.iter().filter_map(|r|r["targetPredicate"].as_str()).collect::<BTreeSet<_>>();if names.len()==1{record["definedTargetRelationCandidates"]=json!(targets);}}
  }
- record["schema"]=json!(SCHEMA);record["language"]=json!(language);record["originalSource"]=json!(s.source);record["originalOwnerUtterance"]=json!(s.text);record["originalUtteranceByteSpan"]=json!([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)]);record["actualSourceProjectIdentity"]=json!(super::super::meaning_context::project_identity(s));record["semanticPredicate"]=json!(old.as_ref().and_then(|r|r["semanticPredicate"].as_str()).map(str::to_owned).unwrap_or_else(||opaque_name(&if language=="en"{label.clone()}else{format!("{language}:{label}")})));record["supersededOwnerLexicalSource"]=old.as_ref().map(|v|v["originalSource"].clone()).unwrap_or_default();record["worldFactsAssertedByLexicalDefinition"]=json!(false);
+ record["schema"]=json!(SCHEMA);record["language"]=json!(language);record["originalSource"]=json!(s.source);record["originalOwnerUtterance"]=json!(s.text);record["originalUtteranceByteSpan"]=json!([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)]);record["actualSourceProjectIdentity"]=json!(super::super::meaning_context::project_identity(s));record["semanticPredicate"]=json!(old.as_ref().and_then(|r|r["semanticPredicate"].as_str()).map(str::to_owned).unwrap_or_else(||opaque_name(&if language=="en"{label.clone()}else{format!("{language}:{label}")})));record["supersededOwnerLexicalSource"]=old.as_ref().map(|v|v["originalSource"].clone()).unwrap_or_default();record["supersededOwnerLexicalDigest"]=old.as_ref().map(|v|v["digest"].clone()).unwrap_or_default();record["worldFactsAssertedByLexicalDefinition"]=json!(false);
  let record=seal(record)?;previous.retain(|r|r["digest"]!=record["digest"]);previous.insert(0,record.clone());
  let extent=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8).saturating_add(crate::cognition::workspace::serialized_extent(&previous)?.saturating_mul(8));if extent>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":extent,"actualOwnerDefinitionPreservedInOriginalUtterance":true});return Ok(true);}
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(previous);let body=record["definitionBody"]["text"].as_str().unwrap_or("");
@@ -164,8 +167,12 @@ pub(super) fn surface_label(s:&Interaction,predicate:&str)->Option<Value>{
 /// A simple explicit owner definition can qualify a read-only relation
 /// query over the native target predicate. Preserve the original unresolved
 /// opaque relation and exact definition source, never project new facts.
-pub(super) fn validated_definition(s:&Interaction,record:&Value)->bool{valid(record)&&record["explicitDefinition"]==true&&record["actualSourceDefinitionProgram"].is_object()&&rows(s).iter().any(|r|r["digest"]==record["digest"]&&r["originalSource"]==record["originalSource"])}
+pub(super) fn retained_definition_record(s:&Interaction,record:&Value)->bool{valid(record)&&record["explicitDefinition"]==true&&s.discourse[FIELD].as_array().into_iter().flatten().any(|r|r["digest"]==record["digest"]&&r["originalSource"]==record["originalSource"]&&valid(r))}
+pub(super) fn original_definition_reference(s:&Interaction,reference:&Value)->Option<Value>{if reference["actualOriginalOwnerConceptReference"]!=true{return None;}s.discourse[FIELD].as_array().into_iter().flatten().find(|r|r["digest"]==reference["originalDefinitionDigest"]&&r["originalSource"]==reference["originalDefinitionSource"]&&r["semanticPredicate"]==reference["semanticPredicate"]&&r["explicitDefinition"]==true&&valid(r)).cloned()}
+pub(super) fn validate_definition_closure(s:&Interaction,receipt:&Value)->Result<Option<(Vec<Atom>,Vec<Value>,Vec<Value>)>,String>{definition_closure::validate(s,receipt)}
+pub(super) fn validated_definition(s:&Interaction,record:&Value)->bool{valid(record)&&record["explicitDefinition"]==true&&record["actualSourceDefinitionProgram"].is_object()&&active_rows(s).iter().any(|r|r["digest"]==record["digest"]&&r["originalSource"]==record["originalSource"])}
 pub(super) fn definition_expansion(s:&Interaction,record:&Value,atom:&Atom)->Result<Option<Vec<Atom>>,String>{if !validated_definition(s,record){return Ok(None);}definition_program::expand(record,atom)}
+pub(super) fn answer_roots(s:&Interaction)->BTreeSet<String>{let receipt=&s.answers["sourceOwnerDefinedRelationQuery"]["actualDefinitionClosureReceipt"]["body"];receipt["actualDefinitionSourceRecords"].as_object().into_iter().flatten().filter_map(|(_,r)|r["originalSource"].as_str().filter(|source|registered_utterance(source)).map(str::to_owned)).collect()}
 pub(super) fn query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{evaluation::begin(s,grant,cancel)}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{evaluation::advance(s,grant,cancel)}
 pub(super) fn reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{

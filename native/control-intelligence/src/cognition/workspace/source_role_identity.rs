@@ -20,3 +20,5 @@ pub(super) fn cue_can_name(o:&Occurrence,c:&Cue)->bool{can_name(&o.observation_k
 pub(super) fn cue_can_create_class_role(o:&Occurrence,c:&Cue)->bool{cue_can_name(o,c)&&model_role(&c.authority)&&!o.observation_kind.contains("prose-role-mention")&&!prose(&o.observation_kind,&o.source_attributes)}
 pub(super) fn json_cue_can_name(o:&Value,c:&Value)->bool{let Some(text)=c["text"].as_str()else{return false;};let Some(a)=c["authority"].as_str()else{return false;};let attrs=o["sourceAttributes"].as_array().map(Vec::as_slice).unwrap_or(&[]);c["sourceFacts"].as_array().is_some_and(|x|!x.is_empty())&&can_name(o["observationKind"].as_str().unwrap_or(""),attrs,text,a)}
 pub(super) fn json_source_prose_content(o:&Value)->bool{prose(o["observationKind"].as_str().unwrap_or(""),o["sourceAttributes"].as_array().map(Vec::as_slice).unwrap_or(&[]))}
+
+pub(super) fn original_prose_content(o:&Occurrence)->bool{prose(&o.observation_kind,&o.source_attributes)}
