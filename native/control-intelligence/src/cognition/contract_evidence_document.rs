@@ -176,7 +176,7 @@ fn relational_answers(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BT
             Err(e)=>return Err(e),
         };
         if let Some(role)=alias {
-            if source_work_skill::query_constraint(&plan)?!=role["queryConstraint"]{
+            let actual=source_work_skill::query_constraint(&plan)?;let compatible=if role["freshObjectiveUsesCurrentFieldRole"]==true{source_work_skill::query_structure(&actual)==source_work_skill::query_structure(&role["queryConstraint"])}else{actual==role["queryConstraint"]};if !compatible{
                 return Err("E_EVIDENCE: fresh calculation differs from the original acquired operation constraints".into());
             }
         }
@@ -249,6 +249,8 @@ fn manifest_document(objective:&str, knowledge:&Value)->R<(Value,String)> {
     }
     Ok((doc,plain))
 }
+fn execution_basis(q:&Value)->R<String>{let mut basis=q.clone();let object=basis.as_object_mut().ok_or("E_TYPE: exact source execution request")?;object.remove("checkpoint");object.remove("grant");Ok(sha(&basis.to_string()))}
+fn freeze_source_execution(q:&Value,objective:&str,know:&Value,skill:&Value,transfer:&Option<Value>,scope_digest:&str,selection:&Value)->R<Value>{let body=json!({"schema":"asterion.control.reviewed-source-execution-cursor/1","requestBasisDigest":execution_basis(q)?,"objective":objective,"knowledge":know,"sourceWorkSkill":skill,"sourceWorkSkillTransfer":transfer,"scopeDigest":scope_digest,"selectedViewDigests":selection,"actualCurrentSourceBindingsRetainedInWorkCursor":true,"externalEffectsAuthorized":false});Ok(json!({"state":"suspended","complete":false,"checkpoint":{"digest":sha(&body.to_string()),"body":body},"actualSourceGraphAndLocalOperationFrozen":true,"externalEffectsAuthorized":false,"publicationAuthorized":false}))}
 pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
     cancelled(c)?;
     let objective=st(q,"objective")?;
@@ -256,6 +258,7 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
         return Err("E_SCOPE: local document purpose only".into());
     }
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20).min(256<<20);
+    if let Some(cursor)=q.get("checkpoint").filter(|v|!v.is_null()){let b=&cursor["body"];if q["resumableSourceWorkExecution"]!=true||b["schema"]!="asterion.control.reviewed-source-execution-cursor/1"||cursor["digest"]!=sha(&b.to_string())||b["requestBasisDigest"]!=execution_basis(q)?||b["objective"]!=objective||b["scopeDigest"]!=q["scopeDigest"]||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact current source execution cursor changed".into());}let transfer=if b["sourceWorkSkillTransfer"].is_null(){None}else{Some(b["sourceWorkSkillTransfer"].clone())};return finish_document(q,objective,&b["knowledge"],&b["sourceWorkSkill"],&transfer,st(b,"scopeDigest")?,&b["selectedViewDigests"],memory,c);}
     let extent=q.to_string().len() as u64;
     if extent.saturating_mul(16)>memory{return Err("E_RESOURCE: exact settled source extent".into());}
     let rows=evidence(q,c)?;
@@ -263,16 +266,16 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
     let base_scope=json!({"objective":objective,"views":views,"settledResultPins":q["selectedRuns"].as_array().unwrap().iter().map(|r|json!({"workId":r["workId"],"resultPin":r["resultPin"]})).collect::<Vec<_>>()});
     let (selected,aliases,transfer,scope_digest,selection)=if let Some(skill)=q.get("sourceSkill") {
         if q["selectedViewDigests"].is_array(){return Err("E_SCOPE: skill mappings must bind acquired roles explicitly".into());}
-        let fresh_views=views.as_array().unwrap().iter().map(|v|{
+        let fresh_views=views.as_array().unwrap().iter().map(|v|->R<Value>{
             let mut view=v.clone();
             let family=v["fieldFamilyDigest"].as_str().unwrap_or("");
             let group:Vec<_>=rows.iter().filter(|r|r.family==family).collect();
             view["distinctWorkResults"]=json!(group.iter().filter_map(|r|r.row["workId"].as_str()).collect::<BTreeSet<_>>().len());
             let receipt_digests=group.iter().filter_map(|r|r.row["sourceReceiptDigest"].as_str()).collect::<BTreeSet<_>>();
             view["distinctSourceReceipts"]=json!(receipt_digests.len());
-            view["freshSourceReceiptDigests"]=json!(receipt_digests);
-            view
-        }).collect::<Vec<_>>();
+            view["freshSourceReceiptDigests"]=json!(receipt_digests);if !skill["body"]["portableExecutionGraph"].is_null(){let raw=group.iter().map(|r|r.row.clone()).collect::<Vec<_>>();view["actualFreshDependencyGraphs"]=json!(source_work_skill::current_graphs(q,&raw,family,c)?);}
+            Ok(view)
+        }).collect::<R<Vec<_>>>()?;
         let offered=source_work_skill::review(skill,&fresh_views,objective,c)?;
         let scope=json!({"freshEvidence":base_scope,"sourceSkillDigest":skill["digest"],"roleChoices":offered,
             "historicalValuesReused":false,"networkAuthorityReused":false});
@@ -306,7 +309,7 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
     let chosen_rows:Vec<_>=rows.into_iter().filter(|r|chosen.contains(r.family.as_str())).collect();
     let mut know=knowledge(objective,&chosen_rows,&selected,&aliases,c)?;
     if let Some(t)=&transfer{know["skillTransfer"]=t.clone();}
-    let skill=if let Some(prior)=q.get("sourceSkill"){prior.clone()}else{source_work_skill::acquire(q,&selected,&know,c)?};
+    let skill=if let Some(prior)=q.get("sourceSkill"){if let Some(t)=&transfer{source_work_skill::evolved(q,prior,&selected,&know,t,c)?}else{prior.clone()}}else{source_work_skill::acquire(q,&selected,&know,c)?};
     // Host revalidates the original report Work by replaying the source intent
     // and skill derivation rather than regenerating its binary document.
     if q["replayAcquiredSkillOnly"]==true {
@@ -314,7 +317,12 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
             "knowledge":know,"originalObservationsReplayed":true,"newNetworkReadExecuted":false,
             "externalEffectsAuthorized":false,"publicationAuthorized":false}));
     }
-    let (doc,plain)=manifest_document(objective,&know)?;
+    if q["resumableSourceWorkExecution"]==true{return freeze_source_execution(q,objective,&know,&skill,&transfer,&scope_digest,&selection);}
+    finish_document(q,objective,&know,&skill,&transfer,&scope_digest,&selection,memory,c)
+}
+fn finish_document(q:&Value,objective:&str,know:&Value,skill:&Value,transfer:&Option<Value>,scope_digest:&str,selection:&Value,memory:u64,c:&AtomicBool)->R<Value>{
+    cancelled(c)?;
+    let (doc,plain)=manifest_document(objective,know)?;
     let mut budget=asterion_store::owned_inference::Budget::new(memory,q["grant"]["work"].as_u64().unwrap_or(50_000_000).min(200_000_000));
     let codec=json!({"schema":"asterion.codec/1","format":"docx","input":"document","maximumTextBytes":1<<20,"maximumParagraphs":4096,"maximumOutputBytes":4<<20});
     let encoded=asterion_store::owned_codec::encode(&codec,&json!({"document":doc}),&mut budget,c).map_err(|e|e.to_string())?;
@@ -328,10 +336,11 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
     if projected.trim_end_matches('\n')!=plain.trim_end_matches('\n') {
         return Err("E_INTEGRITY: encoded editable document does not reproduce selected source text".into());
     }
+    let graph_receipt=if skill["body"]["portableExecutionGraph"].is_null(){Value::Null}else{let proofs=transfer.as_ref().map(|t|t["freshRoleBindings"].as_array().into_iter().flatten().map(|r|r["actualFreshExecutionGraphProof"].clone()).collect::<Vec<_>>()).unwrap_or_default();let actual_queries=know["derivedAnswers"].as_array().into_iter().flatten().map(|r|json!({"fieldFamilyDigest":r["fieldFamilyDigest"],"actualNativeQueryDigest":sha(&r["sharedRelationalQuery"].to_string()),"actualOriginalEvidenceWitnessDigest":sha(&r["observationWitnesses"].to_string()),"actualNativeAnswerDerived":r["state"]=="answered-from-selected-observations"})).collect::<Vec<_>>();json!({"schema":"asterion.control.reviewed-source-execution-graph-replay/1","portableGraphDigest":skill["body"]["portableExecutionGraph"]["digest"],"actualReplayOriginGraphDigest":q["sourceSkill"]["body"]["portableExecutionGraph"]["digest"],"actualFreshRoleDependencyProofs":proofs,"actualAllMappedRoleDependencyGraphsReproduced":!proofs.is_empty()&&proofs.iter().all(|p|p["actualPreviouslyIndependentlyQualifiedGraphReproduced"]==true),"actualLocalOperationReceipts":actual_queries,"actualEditableDocumentReadbackDigest":encoded["sha256"],"actualReadbackVerified":true,"historicalValuesReused":false,"actualExternalWorldTruthEstablished":false,"automaticActivationAuthorized":false,"externalEffectsAuthorized":false})};
     let knowledge_source=serde_json::to_string_pretty(&know).map_err(|e|e.to_string())?;
     let skill_source=serde_json::to_string_pretty(&skill).map_err(|e|e.to_string())?;
     Ok(json!({"schema":"asterion.control.source-evidence-document/1","state":"native-document-created","scopeDigest":scope_digest,
-        "selectedViewDigests":selection,"document":doc,"knowledge":know,"sourceWorkSkill":skill,"sourceWorkSkillTransfer":transfer,
+        "selectedViewDigests":selection,"document":doc,"knowledge":know,"sourceWorkSkill":skill,"sourceWorkSkillTransfer":transfer,"actualPortableExecutionGraphReplay":graph_receipt,
         "generatedArtifacts":[{"filename":"original-service-evidence.docx","mime":encoded["mime"],"sha256":encoded["sha256"],"bytes":bytes},
           {"filename":"original-service-knowledge.json","mime":"application/json","sha256":sha(&knowledge_source),"source":knowledge_source},
           {"filename":"source-work-skill.json","mime":"application/json","sha256":sha(&skill_source),"source":skill_source}],

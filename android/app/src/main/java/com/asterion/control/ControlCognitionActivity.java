@@ -3762,7 +3762,14 @@ StringBuilder digest=new StringBuilder(64);
                                 JSONArray refs=new JSONArray();
                                 for(int j=0;j<a.length();j++)if(checked[j])refs.put(new JSONObject().put("taskId",a.getJSONObject(j).getString("taskId")).put("resultPin",a.getJSONObject(j).getString("resultPin")));
                                 if(refs.length()==0||refs.length()>8){showNotice("Select one to eight new settled observations.");return;}
-                                if(owner.current(state))perform(()->runtime.prepareOriginalServiceSkillTransfer(project,owner.id(),pin,refs),scope->mapOriginalServiceSkillRole(scope,0,new JSONArray(),sheet,owner));
+                                if(!owner.current(state))return;
+                                JSONObject skill=result.optJSONObject("sourceWorkSkill"),body=skill==null?null:skill.optJSONObject("body");
+                                if(body==null||!body.has("portableExecutionGraph")){perform(()->runtime.prepareOriginalServiceSkillTransfer(project,owner.id(),pin,refs),scope->mapOriginalServiceSkillRole(scope,0,new JSONArray(),sheet,owner));return;}
+                                EditText objectiveInput=new EditText(this);objectiveInput.setText(body.optString("originalObjective"));objectiveInput.setSingleLine(false);
+                                track(new AlertDialog.Builder(this).setTitle("Current objective for this learned workflow").setMessage("Use the earlier workflow on the newly selected evidence, or give it a related new objective. The source roles and local operation must be checked again.").setView(objectiveInput).setNegativeButton("Cancel",null).setPositiveButton("Review roles",(dialog,which)->{
+                                    String currentObjective=objectiveInput.getText().toString().trim();if(currentObjective.isBlank()){showNotice("Enter the current objective.");return;}
+                                    if(owner.current(state))perform(()->runtime.prepareOriginalServiceSkillTransfer(project,owner.id(),pin,refs,currentObjective),scope->mapOriginalServiceSkillRole(scope,0,new JSONArray(),sheet,owner));
+                                }).create(),sheet);
                             }catch(Exception invalid){showNotice("The source selection changed.");}
                         }).create(),sheet);
                 }catch(Exception changed){showNotice("New evidence could not be selected.");}

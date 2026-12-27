@@ -146,10 +146,11 @@ fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value],goal_digest:&Va
     for w in work{
         let id=w["taskId"].as_str().unwrap_or("");let pin=&w["resultPin"];
         if w["sourceWorkSkillDigest"].as_str().is_some_and(hex){
+            let procedure=&w["actualReviewedPortableSourceWorkflow"];let graph=&procedure["portableExecutionGraph"];let qualified=procedure["actualCurrentOriginalWorkReplayed"]==true&&procedure["externalEffectsAuthorized"]==false&&graph["digest"]==sha(&graph["body"].to_string())&&graph["body"]["stages"].as_array().is_some_and(|stages|!stages.is_empty()&&stages.iter().all(|s|s["freshSourcePrerequisiteAlternatives"].as_array().is_some_and(|a|a.iter().any(|g|g["sourceDisjointGraphReproductionEstablished"]==true))));
             offer(map,"review-reusable-source-work-skill","Transfer a verified original-evidence workflow to fresh selected sources",
                 json!({"taskId":id,"resultPin":pin,"sourceWorkSkillDigest":w["sourceWorkSkillDigest"],
                     "historicalValuesReusable":false,"freshSelectedSourceBindingsRequired":true,
-                    "hostContinuation":"prepareOriginalServiceSkillTransfer"}),"fresh original evidence skill transfer",2,67,3,true);
+                    "hostContinuation":"prepareOriginalServiceSkillTransfer","actualCurrentReviewedExecutionGraph":if qualified{procedure.clone()}else{Value::Null},"actualSourceDisjointDependencyGraphQualified":qualified,"currentObjectiveMayBeNew":qualified,"currentObjective":q["objective"]}),"fresh original evidence skill transfer",2,if qualified{96}else{67},if qualified{8}else{3},true);
         }
         let failed=&w["actualFailedCompetenceLearningBasis"];
         let stable=&failed["originalStableRoleObligation"];let role=stable["goalLogicalRole"].as_str().unwrap_or("");

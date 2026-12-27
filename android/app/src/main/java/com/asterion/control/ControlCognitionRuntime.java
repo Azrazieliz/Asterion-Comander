@@ -1491,6 +1491,9 @@ public final class ControlCognitionRuntime {
     JSONObject prepareOriginalServiceSkillTransfer(String project,String acquiredReportTask,String acquiredReportPin,JSONArray freshResults)throws Exception{
         return ControlContractEvidenceWork.prepareTransfer(app,tasks,cognition,project,acquiredReportTask,acquiredReportPin,freshResults,this::cognitiveQuantum);
     }
+    JSONObject prepareOriginalServiceSkillTransfer(String project,String acquiredReportTask,String acquiredReportPin,JSONArray freshResults,String destinationObjective)throws Exception{
+        return ControlContractEvidenceWork.prepareTransfer(app,tasks,cognition,project,acquiredReportTask,acquiredReportPin,freshResults,destinationObjective,this::cognitiveQuantum);
+    }
     String submitOriginalServiceEvidence(JSONObject scope,JSONArray selectedViews)throws Exception{
         JSONObject req=ControlContractEvidenceWork.admit(app,tasks,cognition,scope,selectedViews,this::cognitiveQuantum);
         return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",req),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ORIGINAL_SERVICE_REPORT);

@@ -1039,6 +1039,7 @@ final class ControlGoalWorkflowSynthesis {
             }
         }
         JSONArray progress=settledProgress(ts,project,conversation,selectedWork);
+        for(int i=0;i<progress.length();i++){JSONObject row=progress.getJSONObject(i);if(!row.has("sourceWorkSkillDigest"))continue;try{JSONObject procedure=ControlContractEvidenceWork.reviewedPortableProcedure(app,ts,store,project,row.getString("taskId"),row.getString("resultPin"),call);if(procedure!=null)row.put("actualReviewedPortableSourceWorkflow",procedure);}catch(SecurityException revoked){/* Historical presentation is not an available executable procedure. */}}
         JSONArray researchStudies=selectedResearchStudies(ts,store,project,conversation,selectedWork);
         JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"build hybrid workflow to "+objective,call);
         JSONObject q=new JSONObject().put("operation",reviewedDiscovery==null?"cognition.integration.hybrid_workflow.next_discovery":"cognition.integration.hybrid_workflow.advance_next_discovery")

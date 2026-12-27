@@ -89,7 +89,10 @@ final class ControlContractEvidenceWork {
     }
     private record SkillOrigin(JSONObject capsule,JSONObject reference,JSONArray sourceDependencies,JSONArray evidenceDependencies){}
     private static SkillOrigin currentSkill(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String project,String id,String resultPin,ControlNativeCognition.Kernel call,int depth)throws Exception{
-        if(depth>4)throw new SecurityException("The selected source-work skill lineage is too deep.");
+        return currentSkill(app,ts,st,project,id,resultPin,call,new LinkedHashSet<>());
+    }
+    private static SkillOrigin currentSkill(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String project,String id,String resultPin,ControlNativeCognition.Kernel call,Set<String> active)throws Exception{
+        if(!active.add(id))throw new SecurityException("The selected source-work lineage contains a cycle.");
         JSONObject t=ts.task(id),r=t.getJSONObject("request"),v=t.getJSONObject("result");
         if(!project.equals(r.optString("project"))||!OP.equals(r.optString("operation"))||!AUTH.equals(r.optString("hostContractEvidenceAuthority"))
             ||!Set.of("completed","blocked").contains(t.optString("status"))||t.optBoolean("workerActive")||t.optBoolean("deletionPending")
@@ -100,11 +103,11 @@ final class ControlContractEvidenceWork {
             throw new SecurityException("The selected verified source-work report is unavailable.");
         JSONObject scope=r.getJSONObject("reviewedReportScope");
         Selected original=select(app,ts,st,project,scope.getJSONArray("selectedResults"),scope.getString("objective"),call);
-        JSONObject nativeQuery=original.nativeQuery.put("scopeDigest",scope.getString("scopeDigest")).put("replayAcquiredSkillOnly",true);
+        JSONObject nativeQuery=original.nativeQuery.put("scopeDigest",scope.getString("scopeDigest")).put("replayAcquiredSkillOnly",true);JSONObject storedSkill=v.optJSONObject("sourceWorkSkill");if(storedSkill!=null&&!storedSkill.getJSONObject("body").has("portableExecutionGraph"))nativeQuery.put("legacySourceWorkSkillReplay",true);
         LinkedHashSet<String> roots=strings(original.sourceDependencies),deps=strings(original.evidenceDependencies);
         JSONObject prior=scope.optJSONObject("skillOrigin");
         if(prior!=null){
-            SkillOrigin origin=currentSkill(app,ts,st,project,prior.getString("taskId"),prior.getString("resultPin"),call,depth+1);
+            SkillOrigin origin=currentSkill(app,ts,st,project,prior.getString("taskId"),prior.getString("resultPin"),call,active);
             if(!pin(origin.reference).equals(pin(prior)))throw new SecurityException("The original acquired skill changed.");
             nativeQuery.put("sourceSkill",origin.capsule).put("selectedSkillBindings",r.getJSONArray("selectedViewDigests"));
             roots.addAll(strings(origin.sourceDependencies));deps.addAll(strings(origin.evidenceDependencies));
@@ -124,13 +127,17 @@ final class ControlContractEvidenceWork {
         JSONObject reference=new JSONObject().put("taskId",id).put("resultPin",resultPin).put("skillDigest",capsule.getString("digest"));
         return new SkillOrigin(capsule,reference,new JSONArray(roots),new JSONArray(deps));
     }
+    static JSONObject reviewedPortableProcedure(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String id,String resultPin,ControlNativeCognition.Kernel call)throws Exception{
+        SkillOrigin original=currentSkill(app,ts,store,project,id,resultPin,call,0);JSONObject body=original.capsule.getJSONObject("body"),graph=body.optJSONObject("portableExecutionGraph");if(graph==null)return null;
+        return new JSONObject().put("schema","asterion.control.reviewed-source-work-procedure/1").put("origin",original.reference).put("portableExecutionGraph",graph).put("actualCurrentOriginalWorkReplayed",true).put("currentSourceDependencies",original.sourceDependencies).put("actualOwnerSelectedFreshRoleBindingRequired",true).put("automaticActivationAuthorized",false).put("externalEffectsAuthorized",false);
+    }
     private static LinkedHashSet<String> strings(JSONArray rows)throws JSONException{
         LinkedHashSet<String> result=new LinkedHashSet<>();for(int i=0;i<rows.length();i++)result.add(rows.getString(i));return result;
     }
     private record Transfer(Selected fresh,SkillOrigin origin,JSONArray sources,JSONArray dependencies){}
-    private static Transfer transfer(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String project,String originId,String originPin,JSONArray refs,ControlNativeCognition.Kernel call)throws Exception{
+    private static Transfer transfer(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String project,String originId,String originPin,JSONArray refs,String destinationObjective,ControlNativeCognition.Kernel call)throws Exception{
         SkillOrigin origin=currentSkill(app,ts,st,project,originId,originPin,call,0);
-        String objective=origin.capsule.getJSONObject("body").getString("originalObjective");
+        String objective=destinationObjective==null?origin.capsule.getJSONObject("body").getString("originalObjective"):destinationObjective;
         Selected fresh=select(app,ts,st,project,refs,objective,call);
         LinkedHashSet<String> oldDeps=strings(origin.evidenceDependencies),newDeps=strings(fresh.evidenceDependencies);
         for(String d:newDeps)if(oldDeps.contains(d))throw new SecurityException("Select genuinely fresh settled original reads, not historical Work from the acquired skill.");
@@ -153,14 +160,17 @@ final class ControlContractEvidenceWork {
         return out;
     }
     static JSONObject prepareTransfer(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String project,String originId,String originPin,JSONArray refs,ControlNativeCognition.Kernel call)throws Exception{
-        Transfer t=transfer(app,ts,st,project,originId,originPin,refs,call);
+        return prepareTransfer(app,ts,st,project,originId,originPin,refs,null,call);
+    }
+    static JSONObject prepareTransfer(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String project,String originId,String originPin,JSONArray refs,String objective,ControlNativeCognition.Kernel call)throws Exception{
+        Transfer t=transfer(app,ts,st,project,originId,originPin,refs,objective,call);
         JSONObject reviewed=call.call(t.fresh.nativeQuery.put("sourceSkill",t.origin.capsule));
         if(!"review-source-work-skill-bindings".equals(reviewed.optString("state"))
             ||!Boolean.TRUE.equals(reviewed.opt("originalObservationsReplayed"))||!Boolean.FALSE.equals(reviewed.opt("newNetworkReadExecuted"))
             ||!Boolean.FALSE.equals(reviewed.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(reviewed.opt("publicationAuthorized")))
             throw new SecurityException("A fresh source-work role binding is unavailable.");
         return new JSONObject().put("schema",SCHEMA).put("project",project)
-            .put("selectedResults",refs).put("objective",t.origin.capsule.getJSONObject("body").getString("originalObjective"))
+            .put("selectedResults",refs).put("objective",t.fresh.nativeQuery.getString("objective"))
             .put("skillOrigin",t.origin.reference).put("scopeDigest",reviewed.getString("scopeDigest"))
             .put("roleChoices",reviewed.getJSONObject("scope").getJSONArray("roleChoices"))
             .put("sourceDependencies",t.sources).put("hostEvidenceTaskDependencies",t.dependencies)
@@ -186,7 +196,7 @@ final class ControlContractEvidenceWork {
     static JSONObject admit(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,JSONObject scope,JSONArray views,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject origin=scope.optJSONObject("skillOrigin");
         JSONObject current=origin==null?prepare(app,ts,st,scope.getString("project"),scope.getJSONArray("selectedResults"),scope.getString("objective"),call):
-            prepareTransfer(app,ts,st,scope.getString("project"),origin.getString("taskId"),origin.getString("resultPin"),scope.getJSONArray("selectedResults"),call);
+            prepareTransfer(app,ts,st,scope.getString("project"),origin.getString("taskId"),origin.getString("resultPin"),scope.getJSONArray("selectedResults"),scope.getString("objective"),call);
         if(!SCHEMA.equals(scope.opt("schema"))||!pin(current).equals(pin(scope))||views.length()==0)
             throw new SecurityException("The exact selected report scope has changed.");
         if(origin!=null)validateBindings(current,views);
@@ -213,7 +223,7 @@ final class ControlContractEvidenceWork {
         Transfer trans=null;
         if(origin==null) selected=select(app,ts,st,scope.getString("project"),scope.getJSONArray("selectedResults"),scope.getString("objective"),call);
         else {
-            trans=transfer(app,ts,st,scope.getString("project"),origin.getString("taskId"),origin.getString("resultPin"),scope.getJSONArray("selectedResults"),call);
+            trans=transfer(app,ts,st,scope.getString("project"),origin.getString("taskId"),origin.getString("resultPin"),scope.getJSONArray("selectedResults"),scope.getString("objective"),call);
             if(!pin(trans.origin.reference).equals(pin(origin)))throw new SecurityException("The selected acquired skill changed.");
             validateBindings(scope,views);selected=trans.fresh;
         }
@@ -224,12 +234,13 @@ final class ControlContractEvidenceWork {
         JSONObject admittedGrant=req.getJSONObject("grant");
         JSONObject bounded=new JSONObject().put("memoryBytes",Math.min(128L<<20,admittedGrant.getLong("memoryBytes")))
             .put("work",Math.min(100_000_000L,admittedGrant.optLong("work",100_000_000L)));
-        JSONObject query=new JSONObject(selected.nativeQuery.toString()).put("scopeDigest",scope.getString("scopeDigest")).put("grant",bounded);
+        JSONObject query=new JSONObject(selected.nativeQuery.toString()).put("scopeDigest",scope.getString("scopeDigest")).put("grant",bounded).put("resumableSourceWorkExecution",true);if(req.optJSONObject("checkpoint")!=null)query.put("checkpoint",req.getJSONObject("checkpoint"));
         if(trans==null)query.put("selectedViewDigests",views);
         else query.put("sourceSkill",trans.origin.capsule).put("selectedSkillBindings",views);
         JSONObject result=call.call(query);
         Selected after=select(app,ts,st,scope.getString("project"),scope.getJSONArray("selectedResults"),scope.getString("objective"),call);
         if(!captured.equals(pin(after.nativeQuery)))throw new SecurityException("Original evidence changed during document creation.");
+        if("suspended".equals(result.optString("state"))){JSONObject cursor=result.getJSONObject("checkpoint");if(!Boolean.TRUE.equals(result.opt("actualSourceGraphAndLocalOperationFrozen"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!"asterion.control.reviewed-source-execution-cursor/1".equals(cursor.getJSONObject("body").optString("schema")))throw new SecurityException("Exact local source execution cursor unavailable.");if(trans!=null){SkillOrigin freshOrigin=currentSkill(app,ts,st,scope.getString("project"),origin.getString("taskId"),origin.getString("resultPin"),call,0);if(!pin(freshOrigin.reference).equals(pin(origin)))throw new SecurityException("The acquired execution graph origin changed.");}return result;}
         if(trans!=null){
             // Revalidate the prior acquired evidence scope before publishing a
             // local result; do not rebuild either editable document.

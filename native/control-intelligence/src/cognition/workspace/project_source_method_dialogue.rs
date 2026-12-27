@@ -135,7 +135,7 @@ fn transfer(s:&Interaction,originals:&[Original],objective:&str,reviewed:&BTreeS
         let explicit=intent.intersection(&words(name)).next().is_some();
         let historical=method["body"]["acquiredRoleProvenance"].as_array().into_iter().flatten()
             .flat_map(|r|r["originalReceiptDigests"].as_array().into_iter().flatten().chain(r["sourceResultPins"].as_array().into_iter().flatten()))
-            .filter_map(Value::as_str).collect::<BTreeSet<_>>();
+            .chain(method["body"]["originalSourceContentPins"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
         let mut roles=Vec::new();
         for role in method["body"]["roles"].as_array().into_iter().flatten(){
             stop(c)?;

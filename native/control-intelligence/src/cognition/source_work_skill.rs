@@ -1,6 +1,7 @@
 //! Learn an inert, portable intent/typed-source workflow schema from completed
 //! evidence work. A transferable role is not a permission, endpoint, remembered
 //! result, or assertion that a new service uses identical field semantics.
+#[path="source_work_graph.rs"]mod graph;
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
@@ -78,7 +79,7 @@ pub(super) fn acquire(q:&Value,selected:&[Value],knowledge:&Value,c:&AtomicBool)
     let observations=knowledge["observations"].as_array().ok_or("E_TYPE: original source knowledge")?;
     if selected.is_empty()||selected.len()>64{return Err("E_RESOURCE: source-work skill roles".into());}
     let mut slots=Vec::new();
-    let mut acquisition=Vec::new();
+    let mut acquisition=Vec::new();let mut graph_roles=Vec::new();
     for (i,view) in selected.iter().enumerate(){
         cancelled(c)?;
         let family=st(view,"fieldFamilyDigest")?;
@@ -107,15 +108,17 @@ pub(super) fn acquire(q:&Value,selected:&[Value],knowledge:&Value,c:&AtomicBool)
             "valueType":typ,"minimumDistinctWorkAndReceiptObservations":min,"sameFieldFamilyWithinRole":true,
             "originalObjectiveQueryConstraint":intent,"originalDependencySchemas":patterns.into_values().collect::<Vec<_>>(),
             "bindingRequiresFreshReview":true}));
+        graph_roles.push(json!({"roleId":role,"originalFieldFamilyDigest":family,"valueType":typ,"originalObjectiveQueryConstraint":intent}));
         acquisition.push(json!({"roleId":role,"originalFieldFamilyDigest":family,
             "sourceResultPins":rows.iter().filter_map(|r|r["workResultPin"].as_str()).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>(),
             "originalReceiptDigests":rows.iter().filter_map(|r|r["sourceReceiptDigest"].as_str()).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>()}));
     }
-    let body=json!({"schema":"asterion.control.source-work-skill/1","originalObjective":objective,
+    let mut body=json!({"schema":"asterion.control.source-work-skill/1","originalObjective":objective,
         "roles":slots,"intentEngine":"shared-original-observation-relational-inference",
         "sourceContractSchemaIsTransferable":true,"observedValuesRetained":false,
         "networkAuthorityRetained":false,"publicationAuthorityRetained":false,"ownerBindingRequired":true,
         "acquiredRoleProvenance":acquisition});
+    if q["legacySourceWorkSkillReplay"]!=true{let graph=graph::frozen(q,&graph_roles,observations,c)?;body["originalSourceContentPins"]=json!(graph["body"]["originalDependencyResponseContentPins"].as_array().into_iter().flatten().chain(graph["body"]["originalDependencyReceiptPins"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>());body["portableExecutionGraph"]=graph;}
     Ok(json!({"body":body,"digest":sha(&body.to_string())}))
 }
 
@@ -141,7 +144,7 @@ fn roles(skill:&Value)->R<&Vec<Value>> {
 }
 pub(super) fn review(skill:&Value,views:&[Value],objective:&str,c:&AtomicBool)->R<Value>{
     let rs=roles(skill)?;
-    if skill["body"]["originalObjective"]!=objective{return Err("E_SCOPE: original skill objective changed".into());}
+    let changed=skill["body"]["originalObjective"]!=objective;let portable=&skill["body"]["portableExecutionGraph"];if changed&&portable.is_null(){return Err("E_SCOPE: legacy skill has no transferable execution graph".into());}
     let historical:BTreeSet<_>=skill["body"]["acquiredRoleProvenance"].as_array().into_iter().flatten()
         .flat_map(|p|p["originalReceiptDigests"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect();
     let mut options=Vec::new();
@@ -160,11 +163,13 @@ pub(super) fn review(skill:&Value,views:&[Value],objective:&str,c:&AtomicBool)->
             let fresh_terms=contract_source::tokens(key);
             let common=terms.intersection(&fresh_terms).count();
             let identical=terms==fresh_terms;
-            let candidate=json!({"viewDigest":v["viewDigest"],"fieldName":key,"valueType":v["valueType"],
+            let graph_proof=if portable.is_null(){Value::Null}else{graph::fresh(portable,st(r,"roleId")?,v["actualFreshDependencyGraphs"].as_array().map(Vec::as_slice).unwrap_or(&[]))?};if !portable.is_null()&&graph_proof["allCurrentOriginalDependencyObservationsDisjointFromHistorical"]!=true{continue;}
+            let mut candidate=json!({"viewDigest":v["viewDigest"],"fieldName":key,"valueType":v["valueType"],
                 "serviceOrigin":v["serviceOrigin"],"originalPointer":v["originalPointer"],"fieldFamilyDigest":v["fieldFamilyDigest"],
                 "observations":v["observations"],"literalIntentOverlap":common,
                 "sameLiteralRoleName":identical,"semanticEquivalenceEstablished":false,"ownerBindingRequired":true});
-            candidates.push((common+usize::from(identical)*16,candidate));
+            if !portable.is_null(){candidate["actualFreshExecutionGraphProof"]=graph_proof.clone();candidate["freshObjectiveUsesCurrentFieldRole"]=json!(changed);}
+            candidates.push((common+usize::from(identical)*16+usize::from(graph_proof["actualPreviouslyIndependentlyQualifiedGraphReproduced"]==true)*32,candidate));
         }
         candidates.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1["viewDigest"].as_str().cmp(&b.1["viewDigest"].as_str())));
         options.push(json!({"roleId":r["roleId"],"logicalFieldName":alias,"valueType":r["valueType"],
@@ -188,20 +193,40 @@ pub(super) fn bind(skill:&Value,offered:&Value,bindings:&Value,views:&[Value])->
         if !used_roles.insert(id)||!used_views.insert(digest){return Err("E_SCOPE: duplicate role or source field mapping".into());}
         let r=rs.iter().find(|v|v["roleId"]==id).ok_or("E_SCOPE: unknown acquired role")?;
         let choice=choices.iter().find(|v|v["roleId"]==id).ok_or("E_SCOPE: absent reviewed role mapping")?;
-        if !choice["compatibleFreshViews"].as_array().is_some_and(|v|v.iter().any(|a|a["viewDigest"]==digest)){
-            return Err("E_SCOPE: mismatched typed field or insufficient fresh original observations".into());
-        }
+        let candidate=choice["compatibleFreshViews"].as_array().into_iter().flatten().find(|a|a["viewDigest"]==digest).ok_or("E_SCOPE: mismatched typed field or insufficient fresh original observations")?;
         let v=views.iter().find(|v|v["viewDigest"]==digest).ok_or("E_SCOPE: selected fresh view changed")?;
         let family=st(v,"fieldFamilyDigest")?;
-        aliases.insert(family.to_owned(),json!({"roleId":id,"logicalFieldName":r["logicalFieldName"],"queryConstraint":r["originalObjectiveQueryConstraint"]}));
+        let changed=candidate["freshObjectiveUsesCurrentFieldRole"]==true;let mut alias=json!({"roleId":id,"logicalFieldName":if changed{v["fieldName"].clone()}else{r["logicalFieldName"].clone()},"queryConstraint":r["originalObjectiveQueryConstraint"]});if changed{alias["freshObjectiveUsesCurrentFieldRole"]=json!(true);}aliases.insert(family.to_owned(),alias);
         selected.push(v.clone());
-        records.push(json!({"roleId":id,"logicalFieldName":r["logicalFieldName"],
+        let mut record=json!({"roleId":id,"logicalFieldName":r["logicalFieldName"],
             "freshOriginalField":v["fieldName"],"freshFieldFamilyDigest":family,"freshViewDigest":digest,
             "freshOriginalPointer":v["originalPointer"],"freshServiceOrigin":v["serviceOrigin"],
-            "ownerSelectedSemanticMapping":true,"semanticEquivalenceIndependentlyEstablished":false}));
+            "ownerSelectedSemanticMapping":true,"semanticEquivalenceIndependentlyEstablished":false});if candidate.get("actualFreshExecutionGraphProof").is_some(){record["actualFreshExecutionGraphProof"]=candidate["actualFreshExecutionGraphProof"].clone();record["freshObjectiveUsesCurrentFieldRole"]=json!(changed);}records.push(record);
     }
     let receipt=json!({"schema":"asterion.control.source-work-skill-transfer/1","skillDigest":skill["digest"],
         "freshRoleBindings":records,"historicalObservedValuesReused":false,"networkAuthorityReused":false,
         "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false});
     Ok((selected,aliases,receipt))
+}
+
+pub(super) fn current_graphs(q:&Value,rows:&[Value],family:&str,c:&AtomicBool)->R<Vec<Value>>{graph::actual_graphs(q,rows,family,c)}
+pub(super) fn query_structure(plan:&Value)->Value{json!({"operation":plan["operation"],"measureSpecified":!plan["measure"].is_null(),"groupBySpecified":!plan["groupBy"].is_null(),"filterOperators":plan["filters"].as_array().into_iter().flatten().map(|f|f["operator"].clone()).collect::<Vec<_>>()})}
+
+/// Retain a genuinely new observed reusable dependency mechanism only when
+/// every mapped role has actual independently repeated destination closure.
+/// Identical procedures continue to reuse the previously qualified capsule;
+/// the new result still carries its separate current execution receipt.
+pub(super) fn evolved(q:&Value,prior:&Value,selected:&[Value],knowledge:&Value,transfer:&Value,c:&AtomicBool)->R<Value>{
+ let portable=&prior["body"]["portableExecutionGraph"];if portable.is_null(){return Ok(prior.clone());}let bindings=transfer["freshRoleBindings"].as_array().ok_or("E_INTEGRITY: exact mapped execution graph roles")?;
+ let mut new_topology=false;for row in bindings{let proof=&row["actualFreshExecutionGraphProof"];if proof["allCurrentOriginalDependencyObservationsDisjointFromHistorical"]!=true{return Ok(prior.clone());}let actual=proof["actualFreshDependencyCoverage"].as_array().ok_or("E_INTEGRITY: destination dependency qualification")?;
+ if !actual.iter().any(|r|r["sourceDisjointGraphReproductionEstablished"]==true){return Ok(prior.clone());}let stage=portable["body"]["stages"].as_array().into_iter().flatten().find(|r|r["roleId"]==row["roleId"]).ok_or("E_SCOPE: original graph stage unavailable")?;
+ for a in actual.iter().filter(|r|r["sourceDisjointGraphReproductionEstablished"]==true){if !stage["freshSourcePrerequisiteAlternatives"].as_array().is_some_and(|s|s.iter().any(|old|old["typedDependencyGraphDigest"]==a["typedDependencyGraphDigest"]&&old["sourceDisjointGraphReproductionEstablished"]==true)){new_topology=true;}}
+ }
+ if !new_topology{return Ok(prior.clone());}
+ let mut next=acquire(q,selected,knowledge,c)?;let mut body=next["body"].clone();
+ // Earlier source/input lineage stays excluded after evolution without
+ // copying old observations into the new procedure.
+ let mut graph=body["portableExecutionGraph"]["body"].clone();for key in ["originalWorkResultPins","originalDependencyReceiptPins","originalDependencyResponseContentPins"]{let all=graph[key].as_array().into_iter().flatten().chain(portable["body"][key].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();graph[key]=json!(all);}body["originalSourceContentPins"]=json!(graph["originalDependencyResponseContentPins"].as_array().into_iter().flatten().chain(graph["originalDependencyReceiptPins"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>());body["portableExecutionGraph"]=json!({"digest":sha(&graph.to_string()),"body":graph});
+ body["oneRecoverablePredecessorWorkflowDigest"]=prior["digest"].clone();body["actualSourceDisjointWorkflowMechanismEvolution"]=json!({"actualPreviousPortableGraphDigest":portable["digest"],"actualFreshBindingProofDigest":sha(&transfer.to_string()),"actualDestinationGraphIndependentlyRepeated":true,"actualOriginalLocalOperationContractPreserved":true,"previousSourceScopesRemainDistinct":true,"globalReplacementEstablished":false,"existingOwnerReviewRequired":true,"automaticActivationAuthorized":false});
+ next["digest"]=json!(sha(&body.to_string()));next["body"]=body;Ok(next)
 }
