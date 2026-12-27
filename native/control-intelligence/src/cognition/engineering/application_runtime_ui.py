@@ -88,15 +88,20 @@ def dispatch(args, action, body):
             journal.initialize(session,state)
             return {"session":session,**journal.snapshot(session)}
         if action=="inspect":return {"session":session,**journal.snapshot(session)}
-        if action=="submit-event":
+        if action in ("submit-event","preview-event"):
             op=next((r for r in PLAN["stateContract"]["actualOriginalCommandInterfaces"] if r["actualCommandIdentity"]==body["operation"]),None)
             if op is None:raise ValueError("unknown original source operation")
-            identity=body["eventIdentity"]
-            if not isinstance(identity,str) or not identity.strip():raise ValueError("explicit event identity required")
             arguments=typed(op["actualOriginalTypedArguments"],body["arguments"])
             if not shape(op["actualOriginalTypedArguments"],arguments):raise ValueError("original command argument mismatch")
-            journal.snapshot(session)
-            journal.submit(session,identity,{"operation":body["operation"],"arguments":arguments})
+            snapshot=journal.snapshot(session)
+            event={"operation":body["operation"],"arguments":arguments}
+            if action=="preview-event":
+                from system import run
+                result=run({"state":snapshot["state"],"event":event})
+                return {"session":session,**snapshot,"preview":{"revision":snapshot["version"],"proposedState":result["state"],"result":result["result"],"persisted":False}}
+            identity=body["eventIdentity"]
+            if not isinstance(identity,str) or not identity.strip():raise ValueError("explicit event identity required")
+            journal.submit(session,identity,event)
             return {"session":session,**journal.snapshot(session)}
         if action in ("process","process-background"):
             if action=="process-background":

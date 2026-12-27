@@ -2,6 +2,7 @@
 //! a verified observation, a generated description or general visual reasoning.
 use serde_json::{json,Value};use sha2::{Digest,Sha256};
 use std::sync::{OnceLock,atomic::{AtomicBool,Ordering}};
+#[path="vision_spatial_representation.rs"] mod vision_spatial_representation;
 const MODEL:&[u8]=include_bytes!("../../assets/visual/original-narrative-encoder.f32");
 const MANIFEST:&str=include_str!("../../assets/visual/original-narrative-encoder-runtime.json");
 const ASSESSMENT:&str=include_str!("../../assets/visual/original-narrative-encoder-assessment.json");
@@ -72,14 +73,16 @@ pub fn dense_grid(rgb:&[u8],width:usize,height:usize,memory:u64,c:&AtomicBool)->
 }
 fn raster_pooled(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
  if rgb.len()!=SIDE*SIDE*3{return Err("E_VISUAL_INPUT: expected 96x96 RGB source-preprocessed raster".into());}
- let (x,w,h)=raster_feature_grid(rgb,SIDE,SIDE,m,c)?;
+ let (x,w,h)=raster_feature_grid(rgb,SIDE,SIDE,m,c)?;Ok(pool_feature_grid(&x,w,h))
+}
+fn pool_feature_grid(x:&[f32],w:usize,h:usize)->Vec<f32>{
  let channels=48;let mut pooled=vec![0.0;6*channels];
  for (i,(y0,y1,x0,x1))in [(0,h,0,w),(0,h/2,0,w/2),(0,h/2,w/2,w),(h/2,h,0,w/2),(h/2,h,w/2,w)].into_iter().enumerate(){
   let count=((y1-y0)*(x1-x0)) as f32;
   for row in y0..y1{for col in x0..x1{let pixels=&x[(row*w+col)*channels..(row*w+col+1)*channels];for(ch,&v)in pixels.iter().enumerate(){pooled[i*channels+ch]+=v/count;}}}
  }
  for pixel in x.chunks_exact(channels){for (o,&v)in pooled[5*channels..].iter_mut().zip(pixel){*o=o.max(v);}}
- Ok(pooled)
+ pooled
 }
 fn raster_embedding(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{Ok(project(&raster_pooled(rgb,m,c)?,&m.image_w))}
 fn text_embedding(text:&str,m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
@@ -101,6 +104,9 @@ pub fn encode(rgb:&[u8],descriptions:&[String],memory:u64,c:&AtomicBool)->Result
 /// source examples. Expose both learned image and pre-class pooled features
 /// with exact native encoder revision.
 pub(crate) fn original_open_visual_descriptor(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<(Vec<f32>,Vec<f32>,String),String>{let m=model(memory)?;let pooled=raster_pooled(rgb,m,c)?;let embedding=project(&pooled,&m.image_w);let pin=m.manifest["packedModelSha256"].as_str().ok_or("E_INTEGRITY: exact native source encoder revision")?.to_owned();Ok((embedding,pooled,pin))}
+/// Preserve the actual pre-pooling spatial composition from the same
+/// native convolution, alongside the exact existing embedding and pool.
+pub(crate) fn original_open_visual_compositional_descriptor(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<(Vec<f32>,Vec<f32>,String,Vec<f32>,Value),String>{let m=model(memory)?;if rgb.len()!=SIDE*SIDE*3{return Err("E_VISUAL_INPUT: original crop extent".into());}let (grid,w,h)=raster_feature_grid(rgb,SIDE,SIDE,m,c)?;let pooled=pool_feature_grid(&grid,w,h);let embedding=project(&pooled,&m.image_w);let pin=m.manifest["packedModelSha256"].as_str().ok_or("E_INTEGRITY: exact native source encoder revision")?.to_owned();let (composition,receipt)=vision_spatial_representation::represent(&grid,w,h,rgb,c)?;Ok((embedding,pooled,pin,composition,receipt))}
 /// Exact owned text vectors for source phrase comparison. Reusing the
 /// validated text space does not require rerunning the image convolution.
 pub(crate) fn source_phrase_vectors(descriptions:&[String],memory:u64,c:&AtomicBool)->Result<Vec<Vec<f32>>,String>{

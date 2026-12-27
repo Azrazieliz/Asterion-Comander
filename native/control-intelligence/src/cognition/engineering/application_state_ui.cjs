@@ -35,11 +35,13 @@ async function dispatch(db,action,body){
  try{
   if(action==='initialize'){journal.initialize(session,typed(CONTRACT.stateShape,body.state));return {session,...journal.snapshot(session)};}
   if(action==='inspect')return {session,...journal.snapshot(session)};
-  if(action==='submit-event'){
+  if(action==='submit-event'||action==='preview-event'){
    const op=CONTRACT.actualOriginalCommandInterfaces.find(r=>r.actualCommandIdentity===body.operation);if(!op)throw Error('unknown original source operation');
-   const id=body.eventIdentity;if(typeof id!=='string'||!id.trim())throw Error('explicit event identity required');
    const args=typed(op.actualOriginalTypedArguments,body.arguments);if(!shape(op.actualOriginalTypedArguments,args))throw Error('original command argument mismatch');
-   journal.snapshot(session);journal.submit(session,id,{operation:body.operation,arguments:args});return {session,...journal.snapshot(session)};
+   const snapshot=journal.snapshot(session),event={operation:body.operation,arguments:args};
+   if(action==='preview-event'){const result=require('./system').run({state:snapshot.state,event});return {session,...snapshot,preview:{revision:snapshot.version,proposedState:result.state,result:result.result,persisted:false}};}
+   const id=body.eventIdentity;if(typeof id!=='string'||!id.trim())throw Error('explicit event identity required');
+   journal.submit(session,id,event);return {session,...journal.snapshot(session)};
   }
   if(action==='process'||action==='process-background'){const lastOperation=action==='process'?journal.processOne(session):await journal.processOneAsync(session);return {session,lastOperation,...journal.snapshot(session)};}
   throw Error('unknown original state lifecycle operation');
