@@ -87,14 +87,19 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
  let fit_pins=fit_cases.iter().filter_map(|r|r["inputPin"].as_str()).collect::<BTreeSet<_>>();
  let single=cap["body"]["stages"].as_array().is_some_and(|a|a.len()==1)&&cap["body"]["links"].as_array().is_some_and(Vec::is_empty);
  let historic_inputs=if single{native_skill::stage_observed_input_pins(&cap["body"]["stages"][0])?}else{BTreeSet::new()};
+ let historic_graph_inputs=native_skill::known_independent_graph_input_pins(cap)?;
  let mut eval_pins=BTreeMap::new();let mut unique_eval=Vec::new();
  for row in eval_cases{
   let input=st(&row,"inputPin")?.to_owned();
   let historic=if single{let effective=row["input"].get("step1").cloned().unwrap_or_else(||if cap["body"]["stages"][0]["inputShape"]["kind"]=="record"{json!({})}else{Value::Null});historic_inputs.contains(&native_skill::stage_input_witness_digest(&effective)?)}else{false};
-  if fit_pins.contains(input.as_str())||historic{return Err("E_SCOPE: identical known original input across construction and independent destination outcome assessment".into());}
+  if fit_pins.contains(input.as_str())||historic||historic_graph_inputs.contains(&native_skill::whole_input_witness_digest(&row["input"])?){return Err("E_SCOPE: identical known original input across construction and independent destination outcome assessment".into());}
   if let Some(old)=eval_pins.insert(input,row["expected"].clone()){if old!=row["expected"]{return Err("E_EVIDENCE: contradictory independent destination outcome labels".into());}continue;}
   unique_eval.push(row);
  }
+ let source_key=|r:&Value|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]]).to_string();
+ let expected_scopes=witnesses.iter().filter(|r|r["partition"]=="independent-assessment").map(|r|source_key(r)).collect::<BTreeSet<_>>();
+ let actual_scopes=unique_eval.iter().map(|r|source_key(&r["originalWitness"])).collect::<BTreeSet<_>>();
+ if actual_scopes!=expected_scopes{return Err("E_SCOPE: every selected independent destination source must contribute a distinct original assessment input".into());}
  let mut fit_seen=BTreeSet::new();fit_cases.retain(|r|fit_seen.insert(r["inputPin"].to_string()));
  if fit_cases.len()<2||unique_eval.len()<2||fit_cases.len()>48||unique_eval.len()>96{return Err("E_SCOPE: bounded distinct original destination replay and held-out outcomes required".into());}
  Ok((fit_cases,unique_eval,witnesses))
@@ -137,7 +142,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  let mut v=if q["checkpoint"].is_null(){
   let(target,shape,contract)=original_target(q,cap,c)?;
   json!({"schema":"asterion.control.cross-project-native-transfer-cursor/1","revision":revision(q),"phase":"fit-replay","targetOutputPath":target,
-   "targetShape":shape,"originalDestinationObjectiveContract":contract,"at":0,"child":null,"fitReceipts":[],"assessmentReceipts":[],"destinationCapsule":null})
+   "targetShape":shape,"originalDestinationObjectiveContract":contract,"independentExecutionBasis":"original-frozen-origin-program-graph","at":0,"child":null,"fitReceipts":[],"assessmentReceipts":[],"destinationCapsule":null})
  }else{unseal(&q["checkpoint"])?};
  if v["schema"]!="asterion.control.cross-project-native-transfer-cursor/1"||v["revision"]!=revision(q){return Err("E_SCOPE: original cross-project source selection or origin capability changed".into());}
  let target=st(&v,"targetOutputPath")?.to_owned();
@@ -146,7 +151,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  if v["exactOriginalRoleMappingRevision"].is_null(){if v["at"]!=0||!v["fitReceipts"].as_array().is_some_and(Vec::is_empty){return Err("E_SCOPE: transfer continuation predates frozen original role mapping".into());}v["exactOriginalRoleMappingRevision"]=json!(binding_revision);}
  else if v["exactOriginalRoleMappingRevision"]!=binding_revision{return Err("E_SCOPE: exact original destination role mapping changed".into());}
  let at=v["at"].as_u64().unwrap_or(u64::MAX)as usize;
- let fitting=v["phase"]=="fit-replay";
+ let fitting=v["phase"]=="fit-replay";let frozen_origin_graph=match v["independentExecutionBasis"].as_str(){None=>false,Some("original-frozen-origin-program-graph")=>true,Some(_)=>return Err("E_INTEGRITY: unknown frozen destination independent execution basis".into())};let origin_execution=fitting||frozen_origin_graph;
  let cases=if fitting{&fit}else{&eval};
  if at>cases.len()||v[if fitting{"fitReceipts"}else{"assessmentReceipts"}].as_array().is_none_or(|a|a.len()!=at){return Err("E_INTEGRITY: destination original case continuation position changed".into());}
  if at==cases.len(){
@@ -157,29 +162,42 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
    return Ok(suspended(&v));
   }
   let passed=v["assessmentReceipts"].as_array().unwrap().iter().all(|r|r["actualOriginalOutcomeMatched"]==true);
+  let qualified=if passed&&frozen_origin_graph{
+   let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+   match native_skill::qualify_independent_destination_graph(cap,&v["destinationCapsule"],v["fitReceipts"].as_array().unwrap(),&eval,v["assessmentReceipts"].as_array().unwrap(),memory){
+    Ok(qualified)=>qualified,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE: native skill requires at least ")=>{let minimum=e.strip_prefix("E_RESOURCE: native skill requires at least ").and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<u64>().ok()).unwrap_or(memory.saturating_add(1));let mut pending=suspended(&v);pending["blocker"]=json!({"kind":"memory","minimumMemoryBytes":minimum,"detail":e});return Ok(pending);},
+    Err(e)=>return Ok(json!({"state":"cross-project-native-competence-portable-interface-unresolved","actualIndependentOriginalGraphOutcomePassed":true,"actualOriginalDestinationPortableInterfaceQualified":false,"actualOriginalInterfaceProofBlocker":e,"originalDestinationObjective":objective,"originArtifactDigest":cap["digest"],"originLeaseDigest":q["originLeaseDigest"],"actualIndependentOriginalOutcomeComparisons":v["assessmentReceipts"],"selectedDestinationOriginalSources":source_witnesses,"sourceDisjointEvaluationPassed":false,"historicalSourceExampleValuesRetained":false,"originExecutionAuthorityTransferred":false,"externalEffectsAuthorized":false,"activationAuthorized":false,"complete":true}))
+   }
+  }else if passed{v["destinationCapsule"].clone()}else{Value::Null};
+  let graph_proof=qualified["body"]["actualIndependentObservedGraphQualification"].clone();
   return Ok(json!({"state":if passed{"cross-project-native-competence-independently-requalified"}else{"cross-project-native-competence-unqualified"},
    "originalDestinationObjective":objective,"originalDestinationObjectiveContract":v["originalDestinationObjectiveContract"],"originArtifactDigest":cap["digest"],"originLeaseDigest":q["originLeaseDigest"],
-   "destinationCapsule":if passed{v["destinationCapsule"].clone()}else{Value::Null},"actualFreshDestinationStageReplays":v["fitReceipts"],
+   "destinationCapsule":qualified,"actualFrozenDestinationPreAssessmentCapsuleDigest":v["destinationCapsule"]["digest"],"actualIndependentObservedGraphQualification":graph_proof,"actualIndependentlyObservedDestinationGraphContractEstablished":passed&&frozen_origin_graph,"actualFreshDestinationStageReplays":v["fitReceipts"],
    "actualIndependentOriginalOutcomeComparisons":v["assessmentReceipts"],"selectedDestinationOriginalSources":source_witnesses,
    "sourceDisjointEvaluationPassed":passed,"historicalSourceExampleValuesRetained":false,"originExecutionAuthorityTransferred":false,
    "historicalLabelsUsedForFreshAssessment":false,"originalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"activationAuthorized":false,"complete":true}));
  }
- let current=if fitting{cap.clone()}else{v["destinationCapsule"].clone()};let row=&cases[at];
+ let current=if origin_execution{cap.clone()}else{v["destinationCapsule"].clone()};let row=&cases[at];
  if v["child"].is_null(){
   let started=native_skill::start(&json!({"capsule":current,"inputs":row["input"],"requestId":format!("fresh-transfer-{}-{at}",if fitting{"fit"}else{"eval"}),"grant":q["grant"]}),c)?;
-  v["child"]=portable_child(started["checkpoint"].clone(),fitting);
+  v["child"]=portable_child(started["checkpoint"].clone(),origin_execution);
  }
- let child=hydrated_child(&v["child"],&current,fitting)?;
+ let child=hydrated_child(&v["child"],&current,origin_execution)?;
  let actual=native_skill::resume(&json!({"checkpoint":child,"grant":q["grant"]}),c)?;
- if actual["state"]=="suspended"{v["child"]=portable_child(actual["checkpoint"].clone(),fitting);return Ok(suspended(&v));}
+ if actual["state"]=="suspended"{v["child"]=portable_child(actual["checkpoint"].clone(),origin_execution);return Ok(suspended(&v));}
  if actual["state"]!="completed"{return Ok(json!({"state":"cross-project-native-competence-execution-unqualified","actualDestinationExecution":actual,"externalEffectsAuthorized":false,"activationAuthorized":false,"complete":true}));}
  if fitting{
   v["fitReceipts"].as_array_mut().unwrap().push(json!({"freshOriginalInput":row["input"],"originalInputWitness":row["originalWitness"],"actualExecution":actual}));
  }else{
   let actual_value=actual["results"].pointer(&target).ok_or("E_EVIDENCE: actual destination target output missing")?;
-  v["assessmentReceipts"].as_array_mut().unwrap().push(json!({"originalInputWitness":row["originalWitness"],"originalInputSha256":row["inputPin"],
+  let mut receipt=json!({"originalInputWitness":row["originalWitness"],"originalInputSha256":row["inputPin"],
    "actualOriginalOutcomeMatched":actual_value==&row["expected"],"actualOutputDigest":sha(&actual_value.to_string()),"independentExpectedOutcomeDigest":sha(&row["expected"].to_string()),
-   "actualNativeStageReceipts":actual["stageReceipts"]}));
+   "actualNativeStageReceipts":actual["stageReceipts"]});
+  if frozen_origin_graph{
+   receipt["actualCompleteOriginalExternalInputDigest"]=actual["externalInputDigest"].clone();
+   receipt["actualIndependentObservedStageTypes"]=json!(native_skill::observe_independent_destination_stage_types(cap,&row["input"],&actual)?);
+  }
+  v["assessmentReceipts"].as_array_mut().unwrap().push(receipt);
  }
  v["at"]=json!(at+1);v["child"]=Value::Null;Ok(suspended(&v))
 }

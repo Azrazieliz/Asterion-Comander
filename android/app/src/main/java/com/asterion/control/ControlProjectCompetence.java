@@ -91,6 +91,39 @@ final class ControlProjectCompetence {
         return true;
     }
     private static Set<String> sourceWitnessPins(JSONArray rows)throws Exception{Set<String> pins=new LinkedHashSet<>();for(int i=0;rows!=null&&i<rows.length();i++){String p=rows.getString(i);if(!sha(p))throw new SecurityException("Original independently observed goal source witness changed.");pins.add(p);}return pins;}
+    /** Cross-project study observes the same frozen origin graph on actual
+     * independent destination cases. The new capsule stores only value-free
+     * typed role and whole-input witnesses. Verify the exact original Work
+     * rows, source scope and each stage receipt before durable retention. */
+    private static boolean actualObservedTransferGraph(JSONObject result,JSONObject capsule)throws Exception{
+        if(capsule==null)return false;JSONObject body=capsule.getJSONObject("body"),graph=body.optJSONObject("actualIndependentObservedGraphQualification");
+        if(!Boolean.TRUE.equals(result.opt("actualIndependentlyObservedDestinationGraphContractEstablished")))return graph==null;
+        if(graph==null||result.optJSONObject("actualIndependentObservedGraphQualification")==null||!pin(graph).equals(pin(result.getJSONObject("actualIndependentObservedGraphQualification"))))return false;
+        JSONObject proof=graph.getJSONObject("body");JSONArray stages=body.getJSONArray("stages"),fit=result.getJSONArray("actualFreshDestinationStageReplays"),held=result.getJSONArray("actualIndependentOriginalOutcomeComparisons"),fitPins=proof.getJSONArray("originalDestinationFitExternalInputDigests"),heldPins=proof.getJSONArray("actualIndependentWholeExternalInputDigests"),sources=proof.getJSONArray("originalIndependentSourcePins");
+        if(!"asterion.control.independently-observed-native-transfer-graph/1".equals(proof.opt("schema"))||!sha(graph.optString("digest"))||!sha(proof.optString("actualFrozenProgramGraphDigest"))||!sha(proof.optString("actualIndependentGraphOutcomeReceiptDigest"))||!result.getString("originArtifactDigest").equals(proof.optString("actualOriginCapabilityDigest"))||!result.getString("actualFrozenDestinationPreAssessmentCapsuleDigest").equals(proof.optString("actualFrozenDestinationPreAssessmentCapsuleDigest"))||
+            !Boolean.TRUE.equals(proof.opt("actualWholeGraphOriginalOutcomeMatched"))||!Boolean.FALSE.equals(proof.opt("historicalSourceExampleValuesRetained"))||!Boolean.FALSE.equals(proof.opt("heldLabelsUsedToConstructProgram"))||!Boolean.FALSE.equals(proof.opt("externalEffectsAuthorized"))||fit.length()<2||held.length()<2||fit.length()!=fitPins.length()||held.length()!=heldPins.length())return false;
+        Set<String> fitInputIds=sourceWitnessPins(fitPins),heldInputIds=sourceWitnessPins(heldPins),actualFit=new LinkedHashSet<>(),actualHeld=new LinkedHashSet<>();
+        if(fitInputIds.size()!=fit.length()||heldInputIds.size()!=held.length()||!Collections.disjoint(fitInputIds,heldInputIds))return false;
+        for(int i=0;i<fit.length();i++){JSONObject execution=fit.getJSONObject(i).getJSONObject("actualExecution");if(!"completed".equals(execution.opt("state"))||!result.getString("originArtifactDigest").equals(execution.optString("skillDigest"))||!actualFit.add(execution.getString("externalInputDigest")))return false;}
+        if(!actualFit.equals(fitInputIds))return false;
+        java.util.Map<String,JSONObject> selected=new java.util.LinkedHashMap<>();JSONArray selectedSources=result.getJSONArray("selectedDestinationOriginalSources");
+        for(int i=0;i<selectedSources.length();i++){JSONObject source=selectedSources.getJSONObject(i);if("independent-assessment".equals(source.opt("partition"))&&selected.put(transferSourceKey(source),source)!=null)return false;}
+        Set<String> declared=new LinkedHashSet<>(),observedScopes=new LinkedHashSet<>();for(int i=0;i<sources.length();i++){JSONObject source=sources.getJSONObject(i),original=selected.get(transferSourceKey(source));if(original==null||!"independent-assessment".equals(source.opt("supportKind"))||!Boolean.TRUE.equals(source.opt("sourceSupportRequiresHostRevalidation"))||!sourceWitnessPins(source.optJSONArray("originalIndependentWitnessSha256s")).equals(sourceWitnessPins(original.optJSONArray("originalIndependentWitnessSha256s")))||!declared.add(transferSourceKey(source)))return false;}
+        if(!declared.equals(selected.keySet()))return false;
+        for(int i=0;i<held.length();i++){JSONObject row=held.getJSONObject(i),original=row.getJSONObject("originalInputWitness");String input=row.getString("actualCompleteOriginalExternalInputDigest");String scope=transferSourceKey(original);
+            if(!Boolean.TRUE.equals(row.opt("actualOriginalOutcomeMatched"))||!row.getString("actualOutputDigest").equals(row.optString("independentExpectedOutcomeDigest"))||!heldPins.getString(i).equals(input)||!actualHeld.add(input)||!declared.contains(scope))return false;observedScopes.add(scope);
+            JSONArray stageReceipts=row.getJSONArray("actualNativeStageReceipts"),types=row.getJSONArray("actualIndependentObservedStageTypes");if(stageReceipts.length()!=stages.length()||types.length()!=stages.length())return false;
+            for(int j=0;j<stages.length();j++){JSONObject stage=stages.getJSONObject(j),stageReceipt=stageReceipts.getJSONObject(j),type=types.getJSONObject(j),stageProof=stage.getJSONObject("actualIndependentObservedInterfaceExpansion").getJSONObject("body");
+                JSONArray witnesses=stageProof.getJSONArray("actualIndependentRowWitnesses");if(!"asterion.control.independently-observed-transfer-skill-interface/1".equals(stageProof.opt("schema"))||!graph.getString("digest").equals(stageProof.optString("actualObservedGraphQualificationDigest"))||!proof.getString("actualIndependentGraphOutcomeReceiptDigest").equals(stageProof.optString("actualIndependentGraphOutcomeReceiptDigest"))||witnesses.length()!=held.length()||
+                    !stage.getString("id").equals(stageProof.optString("actualOriginalStageId"))||!stage.getString("programDigest").equals(stageProof.optString("actualFrozenStageProgramDigest"))||!Boolean.FALSE.equals(stageProof.opt("individualStageIndependentlyQualified"))||!Boolean.TRUE.equals(stageProof.opt("wholeGraphOriginalOutcomeMatched"))||!Boolean.FALSE.equals(stageProof.opt("historicalHeldValuesRetained"))||!Boolean.FALSE.equals(stageProof.opt("heldLabelsUsedToConstructProgram")))return false;
+                JSONObject witness=witnesses.getJSONObject(i);
+                if(!stage.getString("id").equals(stageReceipt.optString("stageId"))||!stage.getString("programDigest").equals(stageReceipt.optString("programDigest"))||!stageReceipt.getString("inputDigest").equals(type.optString("actualIndependentInputDigest"))||!stageReceipt.getString("outputDigest").equals(type.optString("actualIndependentOutputDigest"))||!input.equals(witness.optString("actualCompleteOriginalExternalInputDigest"))||!original.getString("sourceId").equals(witness.optString("originalSourceId")))return false;
+                JSONObject exact=new JSONObject(witness.toString());exact.remove("actualCompleteOriginalExternalInputDigest");exact.remove("originalSourceId");if(!pin(exact).equals(pin(type)))return false;
+            }
+        }
+        return actualHeld.equals(heldInputIds)&&observedScopes.equals(declared);
+    }
+    private static String transferSourceKey(JSONObject source)throws Exception{return pin(new JSONObject().put("sourceId",source.getString("sourceId")).put("sourceSha256",source.getString("sourceSha256")).put("sourceScopeDigest",source.getString("sourceScopeDigest")));}
     private static boolean actualQualifiedAcquisition(JSONObject a)throws Exception{
         if(a==null)return false;
         JSONObject cap=a.getJSONObject("capsule"),body=cap.getJSONObject("body"),assessment=a.getJSONObject("independentAssessment"),construction=a.getJSONObject("constructionCandidate");
@@ -260,8 +293,10 @@ final class ControlProjectCompetence {
         }else if("cross-project-native-competence-independently-requalified".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))&&
             Boolean.TRUE.equals(full.opt("hostCrossProjectOriginRevalidated"))){
             artifact=result.optJSONObject("destinationCapsule");JSONArray receipts=result.optJSONArray("actualIndependentOriginalOutcomeComparisons");
-            if(receipts!=null&&receipts.length()>=2&&Boolean.FALSE.equals(result.opt("historicalSourceExampleValuesRetained")))
+            if(receipts!=null&&receipts.length()>=2&&Boolean.FALSE.equals(result.opt("historicalSourceExampleValuesRetained"))&&actualObservedTransferGraph(result,artifact)){
                 assessment=new JSONObject().put("actualDestinationIndependentOutcomes",receipts).put("originLeaseDigest",result.getString("originLeaseDigest"));
+                if(Boolean.TRUE.equals(result.opt("actualIndependentlyObservedDestinationGraphContractEstablished")))assessment.put("actualIndependentObservedGraphQualification",result.getJSONObject("actualIndependentObservedGraphQualification"));
+            }
             kind="native-computation";
         }else if("unified-goal-learning-study-qualified".equals(state)&&Boolean.TRUE.equals(result.opt("wholeGoalSourceDisjointAssessmentPassed"))&&
             Boolean.TRUE.equals(result.opt("actualOriginalGoalExecutionEstablished"))&&Boolean.TRUE.equals(full.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))){

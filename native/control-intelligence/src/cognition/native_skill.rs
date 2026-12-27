@@ -11,6 +11,8 @@ use super::{continuation, engineering};
 mod observed_interface;
 #[path="native_skill_observed_evaluation.rs"]
 mod observed_evaluation;
+#[path="native_skill_observed_transfer.rs"]
+mod observed_transfer;
 
 const CAPSULE: &str = "asterion.control.native-computation-skill/1";
 const CURSOR: &str = "asterion.control.native-computation-skill-cursor/1";
@@ -297,6 +299,10 @@ pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 /// observed typed contract without copying independent held values.
 pub(super) fn expand_independently_observed_source_interface(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{observed_interface::expand(cap,held,source,memory)}
 pub(super) fn expand_independently_observed_goal_interface(cap:&Value,assessment:&Value,role:&str,memory:u64)->Result<Value,String>{observed_evaluation::expand(cap,assessment,role,memory)}
+pub(super) fn observe_independent_destination_stage_types(origin:&Value,input:&Value,actual:&Value)->Result<Vec<Value>,String>{observed_transfer::observe(origin,input,actual)}
+pub(super) fn qualify_independent_destination_graph(origin:&Value,destination:&Value,fit:&[Value],eval:&[Value],receipts:&[Value],memory:u64)->Result<Value,String>{observed_transfer::attach(origin,destination,fit,eval,receipts,memory)}
+pub(super) fn known_independent_graph_input_pins(cap:&Value)->Result<BTreeSet<String>,String>{observed_transfer::known_whole_input_pins(cap)}
+pub(super) fn whole_input_witness_digest(value:&Value)->Result<String,String>{pin("control.native-skill.inputs",value)}
 pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
     let b=&cap["body"];if b["schema"]!=CAPSULE||cap["digest"]!=pin("control.native-skill.capsule",b)?||b["ambientCapabilitiesAllowed"]!=false||b["externalEffectsAuthorized"]!=false||b["publicationAuthorized"]!=false||b["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill capsule identity or authority".into());}
     original_content_pins(&b["originalSourceContentPins"])?;
@@ -316,7 +322,7 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
     }
     let links=b["links"].as_array().ok_or("E_TYPE: native skill links")?;validate_links(stages,links)?;
     if b["externalInputShape"]!=derived_inputs(stages,links)?||b["outputShape"]!=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()}){return Err("E_INTEGRITY: native skill derived input/output contract changed".into());}
-    if let Some(interface)=b.get("originalObservedTransitionInterface"){validate_transition_interface(b,interface)?;}
+    if let Some(interface)=b.get("originalObservedTransitionInterface"){validate_transition_interface(b,interface)?;}observed_transfer::validate_graph(b)?;
     Ok(())
 }
 /// A transferable recurrent role contract is derived only after the actual
