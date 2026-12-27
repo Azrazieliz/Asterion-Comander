@@ -46,9 +46,44 @@ fn candidate(model:&control_language_structure::StructureModel,text:&str,graph:&
  let witness=json!({"actualOriginalPredicateSpan":pspan,"actualOriginalPredicateSurface":surface,"actualNativeSourceLemmaCandidates":lemmas,"actualOriginalSubjectObjectRoles":roles,"actualCompleteOriginalSourceTokenCoverage":true,"actualOriginalLocalPolarityWitnesses":operator_spans,"actualOriginalNegationAuxiliaries":auxiliary,"originalPredicateLexicalConceptNotUniversalSynonym":true,"sourceTruthIndependentlyEstablished":false});
  Some(Candidate{atom,witness,identity})
 }
+struct Reading{atoms:Vec<Atom>,witness:Value,identity:Value}
+fn reading(model:&control_language_structure::StructureModel,text:&str,graph:&Value)->Option<Reading>{
+ if let Some(single)=candidate(model,text,graph){return Some(Reading{atoms:vec![single.atom],witness:single.witness,identity:json!([single.identity])});}
+ // Separately articulated, source-attested conjunctive relations may be
+ // composed without collapsing a complete sentence into one predicate.
+ // Embedded conditionals, suppression, alternative choices and implicit
+ // shared controllers remain unresolved, not asserted as conjunctions.
+ if graph["questionPunctuation"]==true{return None;}
+ let scope=control_language_structure::conceptual_roles::structural_scope(model,graph,text,0).ok()?;
+ let clauses=scope["clauses"].as_array()?;if clauses.len()<2||scope["unassignedOriginalTokens"].as_array()?.iter().any(|t|t["predictedPartOfSpeech"]!="PUNCT"){return None;}
+ let edges=scope["scopeEdges"].as_array()?;if edges.len()+1!=clauses.len(){return None;}
+ let mut markers=BTreeSet::<u64>::new();let mut connections=Vec::new();
+ for edge in edges{
+    if edge["actualPredictedAttachment"]!="conj"||edge["possibleSharedScopeAcrossCoordination"]!=true{return None;}let m=edge["originalOperatorMarkers"].as_array()?;let [mark]=m.as_slice()else{return None;};
+    if !mark["originalMarkerModifiers"].as_array()?.is_empty(){return None;}let op=&mark["originalMarker"];let raw=op["originalText"].as_str()?.to_lowercase();
+    // Generic grammatical conjunction marker in the actual native source,
+    // never a task-specific predicate or object category.
+    if !matches!(raw.as_str(),"and"|"et"|"und"){return None;}
+    markers.insert(op["tokenId"].as_u64()?);connections.push(edge.clone());
+ }
+ let tokens=graph["tokens"].as_array()?;let frames=graph["frames"].as_array()?;let mut selected=Vec::<Candidate>::new();let mut covered=markers.clone();
+ for clause in clauses{
+    if clause["hasIndependentSubject"]!=true{return None;}
+    let head=clause["clauseTokenId"].as_u64()?;let owned=clause["ownedSourceTokenIds"].as_array()?.iter().map(Value::as_u64).collect::<Option<BTreeSet<_>>>()?;
+    let ids=owned.difference(&markers).copied().collect::<BTreeSet<_>>();if !ids.is_disjoint(&covered){return None;}covered.extend(ids.iter().copied());
+    let mut frame=frames.iter().find(|f|f["head"].as_u64()==Some(head))?.clone();frame["parent"]=json!(0);frame["parentRelation"]=json!("root");
+    let mut local=Vec::new();for t in tokens.iter().filter(|t|t["id"].as_u64().is_some_and(|id|ids.contains(&id))){let mut t=t.clone();if t["id"].as_u64()==Some(head){t["head"]=json!(0);t["relation"]=json!("root");}local.push(t);}
+    let mini=json!({"tokens":local,"frames":[frame],"questionPunctuation":false,"root":head});
+    let part=candidate(model,text,&mini)?;if part.atom.negative{return None;}selected.push(part);
+ }
+ if tokens.iter().any(|t|t["partOfSpeech"]!="PUNCT"&&t["id"].as_u64().is_none_or(|id|!covered.contains(&id))){return None;}
+ selected.sort_by_key(|r|r.witness["actualOriginalPredicateSpan"][0].as_u64().unwrap_or(u64::MAX));
+ let identities=selected.iter().map(|r|r.identity.clone()).collect::<Vec<_>>();let source_roles=selected.iter().map(|r|r.witness.clone()).collect::<Vec<_>>();let atoms=selected.into_iter().map(|r|r.atom).collect::<Vec<_>>();
+ Some(Reading{atoms,witness:json!({"actualOriginalIndependentConjunctiveRoleWitnesses":source_roles,"actualOriginalSourceCoordinationEdges":connections,"actualEachConjunctIndependentlyGrounded":true,"actualCompleteOriginalSourceTokenCoverage":true}),identity:json!(identities)})
+}
 pub(super) fn acquire(text:&str,source:&str,model:&control_language_structure::StructureModel,graph:&Value,lattice:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
- let Some(first)=candidate(model,text,graph)else{return Ok(None);};let mut agreeing=0usize;let mut unresolved=0usize;
- for a in lattice["hypotheses"].as_array().into_iter().flatten(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source lexical relation".into());}match candidate(model,text,&a["graph"]){Some(other)if other.identity==first.identity=>agreeing+=1,Some(_)=>return Ok(None),None=>unresolved+=1}}
+ let Some(first)=reading(model,text,graph)else{return Ok(None);};let mut agreeing=0usize;let mut unresolved=0usize;
+ for a in lattice["hypotheses"].as_array().into_iter().flatten(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source lexical relation".into());}match reading(model,text,&a["graph"]){Some(other)if other.identity==first.identity=>agreeing+=1,Some(_)=>return Ok(None),None=>unresolved+=1}}
  if agreeing==0{return Ok(None);}
- Ok(Some(json!({"meaning":{"act":"assert","atoms":[first.atom]},"sourceRoleEvidence":{"basis":"open-original-native-predicate-and-complete-nominal-role-agreement/1","actualOriginalRoleWitness":first.witness,"actualNativeStructureRevision":model.revision,"actualOriginalSentenceSha256":asterion_store::persistence::hash(text.as_bytes()),"actualAgreeingStructuralHypotheses":agreeing,"actualUnresolvedStructuralHypotheses":unresolved,"conditionalSourceInterpretationOnly":true},"actualSource":source,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
+ Ok(Some(json!({"meaning":{"act":"assert","atoms":first.atoms},"sourceRoleEvidence":{"basis":"open-original-native-predicate-and-complete-nominal-role-agreement/1","actualOriginalRoleWitness":first.witness,"actualNativeStructureRevision":model.revision,"actualOriginalSentenceSha256":asterion_store::persistence::hash(text.as_bytes()),"actualAgreeingStructuralHypotheses":agreeing,"actualUnresolvedStructuralHypotheses":unresolved,"conditionalSourceInterpretationOnly":true},"actualSource":source,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
 }

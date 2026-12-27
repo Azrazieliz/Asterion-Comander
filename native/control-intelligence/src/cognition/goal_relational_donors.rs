@@ -68,6 +68,32 @@ fn composition_member(w:&Value,rule:semantic::Rule,roots:BTreeSet<String>,conten
  let historical_inputs=strings(&w["originalEvidenceReceipt"]["originalFitInputRelationPins"]).union(&strings(&w["originalEvidenceReceipt"]["originalIndependentHeldInputRelationPins"])).cloned().collect();
  composition::Mechanism{rule,witnesses:BTreeSet::from([w["witnessDigest"].as_str().unwrap_or("").to_owned()]),roots,content,support,historical_inputs,edges:vec![]}
 }
+/// Shared symbolic proposal path for actual native query and planning
+/// obligations. A composed row is deliberately NOT a retained witness or
+/// independently qualified mechanism; each original member is revalidated
+/// from its exact admitted witness and the same resolution proof machinery.
+pub(super) fn ordinary_composition_hypotheses(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,cancel:&AtomicBool)->R<Value>{
+ let originals=witnesses.iter().filter_map(|w|{let(rule,roots,content,support)=proof(w)?;Some((w,composition_member(w,rule,roots,content,support)))}).collect::<Vec<_>>();
+ let base=originals.iter().map(|(_,m)|m.clone()).collect::<Vec<_>>();
+ let basis=hash(&json!(base));let empty=Value::Null;let cursor=if prior["basis"]==basis{prior}else{&empty};
+ let batch=composition::expand(&base,cursor,work/2,memory,cancel)?;
+ let mut used=batch.used;let mut pending_replay=false;let mut candidates=Vec::new();
+ for m in batch.candidates{
+  if excluded.contains(&m.identity()){continue;}
+  let replay_work=(m.edges.len() as u64).saturating_add(m.witnesses.len() as u64).max(1);if used.saturating_add(replay_work)>work{pending_replay=true;continue;}used=used.saturating_add(replay_work);
+  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native ordinary relation composition".into());}
+  let roots=originals.iter().filter(|(w,_)|w["witnessDigest"].as_str().is_some_and(|s|m.witnesses.contains(s))).flat_map(|(w,_)|strings(&w["sourceDependencies"])).collect::<BTreeSet<_>>();
+  let artifacts=originals.iter().filter(|(w,_)|w["witnessDigest"].as_str().is_some_and(|s|m.witnesses.contains(s))).flat_map(|(w,_)|[w["artifactIdentity"].as_str(),w["originalEvidenceReceipt"]["actualAbstractExplanationGraphIdentity"].as_str()].into_iter().flatten().map(str::to_owned)).collect::<BTreeSet<_>>();
+  let body=json!(m);let pin=hash(&body);let receipt=json!({"digest":pin,"body":body});
+  let reconstructed=composition::replay(&base,&receipt)?;
+  let compact_body=json!({"schema":"asterion.control.ordinary-source-condition-composition-proof/1","actualNativeReplayedCompositionDigest":receipt["digest"],"witnesses":m.witnesses,"actualOriginalResolutionEdges":m.edges,"actualResolvedRuleTopologyDigest":hash(&json!([m.rule.premises,m.rule.conclusion])),"actualEveryOriginalSourceMemberRevalidated":true,"actualCompositeMechanismIndependentlyQualified":false,"actualIntermediateWorldFactEstablished":false,"externalEffectsAuthorized":false});
+  let compact_receipt=json!({"digest":hash(&compact_body),"body":compact_body});
+  if reconstructed.identity()!=m.identity()||roots.len()<2{continue;}
+  candidates.push(json!({"kind":"native-current-composed-conditional-hypothesis","artifactIdentity":hash(&json!([m.rule.premises,m.rule.conclusion])),"actualSourceCompositionIdentity":m.identity(),"sourceDependencies":roots,"originalEvidenceContentPins":m.content,"actualOriginalMemberArtifacts":artifacts,"actualOriginalMemberWitnessDigests":m.witnesses,
+   "originalEvidenceReceipt":{"conditionalCandidateRule":m.rule,"originalSourceDependencies":m.roots,"originalFitInputRelationPins":m.historical_inputs,"actualSourceCompositionBasis":compact_receipt,"conditionalMechanismNotSemanticTruth":true,"actualOriginalMemberQualificationEstablished":true,"actualCompositeMechanismIndependentlyQualified":false},"independentQualificationEstablished":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false}));
+ }
+ Ok(json!({"actualSourceConditionalCompositionHypotheses":candidates,"actualCompositionFrontier":batch.cursor,"actualSearchComplete":batch.complete&&!pending_replay,"actualWorkUsed":used,"actualResourceBlocker":if pending_replay&&batch.blocker.is_null(){json!({"kind":"work","actualPendingSourceCompositionReplay":true})}else{batch.blocker},"actualOriginalMemberBasis":basis,"actualOriginalMemberWitnessDigests":base.iter().flat_map(|m|m.witnesses.iter().cloned()).collect::<BTreeSet<_>>(),"externalEffectsAuthorized":false}))
+}
 pub(super) fn scope_pins(q:&Value)->BTreeSet<String>{q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|proof(w).is_some()).filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect()}
 #[derive(Clone)]
 struct InputPair{facts_port:String,query_port:String,facts_encoding:Option<Encoding>,query_encoding:Option<Encoding>}

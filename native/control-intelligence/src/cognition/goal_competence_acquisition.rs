@@ -12,6 +12,9 @@ type R<T>=Result<T,String>;
 #[path="goal_program_abstraction.rs"] mod program_abstraction;
 #[path="goal_relational_donors.rs"] mod relational_donors;
 #[path="goal_relational_fit_selection.rs"] mod relational_fit_selection;
+pub(in crate::cognition) fn propose_source_conditional_compositions(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,c:&AtomicBool)->R<Value>{
+ relational_donors::ordinary_composition_hypotheses(witnesses,prior,excluded,work,memory,c)
+}
 pub(in crate::cognition) fn augment_shared_program_abstraction(grammar:&Value,corpus:&Value,c:&AtomicBool)->Result<(Value,Value),String>{program_abstraction::augment(grammar,corpus,c)}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
