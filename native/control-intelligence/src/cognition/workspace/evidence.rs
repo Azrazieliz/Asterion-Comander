@@ -4,6 +4,7 @@
 use super::*;
 mod repository_compare;
 mod pixel_source;
+mod document_span_cache;
 fn is_zero(value:&u64)->bool{*value==0}
 fn is_zero_usize(value:&usize)->bool{*value==0}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -1043,7 +1044,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         if kind=="document"&&source.historical_owner_provenance()?.is_none(){q["focusQuestion"]=json!(s.text);let pin=asterion_store::persistence::hash(s.text.as_bytes());if let Some(plan)=s.evidence.receipts.iter().filter_map(|r|r["focusedOriginalDocumentScope"].get("focusRequestPlan")).find(|p|p["originalQuestionSha256"]==pin){q["focusRequestPlan"]=plan.clone();}}
         if let Some(language)=&source.language{q["language"]=json!(language);}
     }
-    let result=language::execute_cancelable(&q,cancel)?;
+    let retained=if kind=="document"&&source.historical_owner_provenance()?.is_none(){document_span_cache::current(s,source,available)?}else{vec![]};
+    let result=language::acquire_reviewed_document(&q,&retained,cancel)?;
     if result["sourceRoot"]!=root||result["sourceRevision"]!=revision||result["sourceSha256"]!=sha||
         result["sourceTruthIndependentlyEstablished"]!=false||result["externalEffectsAuthorized"]!=false{
         return Err("E_EVIDENCE: document receipt did not bind reviewed source".into());
@@ -1065,9 +1067,10 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     let provenance=source.browser_provenance()?;let historical=source.historical_owner_provenance()?;
     let (nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;
+    let cache_source_index=s.evidence.cursor;document_span_cache::retain(s,cache_source_index,&result,memory)?;
     let mut receipt=json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
         "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":result["progress"]["unresolvedSegments"],
-        "segmentsTotal":result["progress"]["segmentsTotal"],"basis":"native conditional document interpretation","originalDocumentCoverageComplete":result["originalDocumentCoverageComplete"],"focusedOriginalDocumentScope":result["focusedOriginalDocumentScope"],"unreadSegmentsNotEvidenceOfAbsence":result["unreadSegmentsNotEvidenceOfAbsence"],
+        "segmentsTotal":result["progress"]["segmentsTotal"],"actualExactRetainedDocumentSpanReuseCount":result["records"].as_array().into_iter().flatten().filter(|r|r["actualExactRetainedSemanticReadingReused"]==true).count(),"basis":"native conditional document interpretation","originalDocumentCoverageComplete":result["originalDocumentCoverageComplete"],"focusedOriginalDocumentScope":result["focusedOriginalDocumentScope"],"unreadSegmentsNotEvidenceOfAbsence":result["unreadSegmentsNotEvidenceOfAbsence"],
         "sourceTruthIndependentlyEstablished":false});
     if let Some(provenance)=provenance{receipt["browserProvenance"]=provenance;}
     if let Some(historical)=historical{receipt["historicalOwnerPublicationBoundary"]=json!({"sourceRoot":historical["sourceRoot"],"sourceRevision":historical["sourceRevision"],"sourceSha256":historical["sourceSha256"],"originalReviewedSourceLabel":historical["originalReviewedSourceLabel"],"historicalSourceNotCurrentActionAuthority":true,"sourceTruthIndependentlyEstablished":false});}

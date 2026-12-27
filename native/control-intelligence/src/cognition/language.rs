@@ -28,6 +28,7 @@ mod goal_search;
 #[path="language/learning.rs"] mod learning;
 #[path="language/integration.rs"] mod integration;
 #[path="language/document.rs"] mod document;
+pub(crate) fn acquire_reviewed_document(q:&Value,retained:&[Value],cancel:&AtomicBool)->Result<Value,String>{document::acquire_retained(q,retained,cancel)}
 pub(super) fn focused_original_document_excerpts(source:&str,question:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{document::focused_excerpts(source,question,memory,cancel)}
 
 #[path="language/scoped_question.rs"] pub(crate) mod scoped_question;

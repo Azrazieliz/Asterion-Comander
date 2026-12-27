@@ -310,6 +310,11 @@ pub(crate) fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observat
 
 /// The native conversational runner may invoke only closed, pure owned programs.
 pub(crate) fn validate_owned_execution(program:&Value)->Result<(),String>{analysis::pure_closed(program)}
+/// Internal native graph lift uses the same observed source contract guard
+/// as repository construction; it does not add a runtime/tool authority.
+pub(super) fn guard_original_native_stage_call(stage:&Value,entry:&str,input:Value)->Result<Value,String>{
+    repository_system_invention::guarded_original_native_stage(stage,entry,input)
+}
 /// Link an actual acquired pure source computation into a new owned
 /// lexical mechanism without interpreting old examples as defaults.
 pub(crate) fn link_pure_mechanism(program:&Value,namespace:&str)->Result<(std::collections::BTreeMap<String,Value>,String),String>{

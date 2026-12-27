@@ -4,6 +4,7 @@
 use super::{engineering,native_skill,grammar_type,esc,sha,st,witness_pins,R};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
+#[path="goal_graph_link_overlay.rs"] mod link_overlay;
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
 fn related(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}
@@ -22,6 +23,32 @@ fn stage_roles(shape:&Value,path:&str,stage:&str,links:&[Value],current:&[Port],
  if shape["optional"]==true{return Some(());}if has_link&&(shape["kind"]=="union"||shape["nullable"]==true){return None;}if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{stage_roles(v,&format!("{path}/{}",esc(k)),stage,links,current,out,depth+1)?;}return Some(());}
  if grammar_type(shape).is_none(){return None;}out.push(Port{path:full,shape:shape.clone()});Some(())
 }
+fn variable_role_contract(shape:&Value)->bool{
+ if shape["optional"]==true||shape["nullable"]==true||shape["kind"]=="union"{return true;}
+ if let Some(fields)=shape["fields"].as_object(){return fields.values().any(variable_role_contract);}
+ shape.get("item").is_some_and(variable_role_contract)
+}
+/// Prefer the actual complete external role when an original branch-aware
+/// record is available. Internal linked ports are already marked by the
+/// capsule's derived externalInputShape and never become caller operands.
+fn external_stage_roles(shape:&Value,path:&str,stage:&str,current:&[Port],out:&mut Vec<Port>,depth:u8)->Option<()>{
+ if depth>16||out.len()>128{return None;}if shape["kind"]=="supplied-by-upstream"{return Some(());}
+ let full=format!("/{stage}{path}");
+ let whole_possible=current.iter().any(|r|native_skill::compatible(&r.shape,shape));
+ let exact_whole=whole_possible&&current.iter().any(|r|exact_rank(&full,&r.path)>0&&native_skill::compatible(&r.shape,shape));
+ if exact_whole||whole_possible&&shape["kind"]=="record"&&variable_role_contract(shape){out.push(Port{path:full,shape:shape.clone()});return Some(());}
+ if shape["optional"]==true{return Some(());}
+ if shape["kind"]=="union"||shape["nullable"]==true{
+  if !whole_possible{return None;}out.push(Port{path:full,shape:shape.clone()});return Some(());
+ }
+ if let Some(fields)=shape["fields"].as_object(){
+  let mut parts=vec![];let mut complete=true;
+  for(k,v)in fields{if external_stage_roles(v,&format!("{path}/{}",esc(k)),stage,current,&mut parts,depth+1).is_none(){complete=false;break;}}
+  if complete{out.extend(parts);return Some(());}
+ }
+ if !whole_possible||grammar_type(shape).is_none(){return None;}out.push(Port{path:full,shape:shape.clone()});Some(())
+}
+
 fn role_assignments(required:&[Port],current:&[Port])->Vec<(usize,BTreeMap<String,String>)>{
  let mut roles=required.iter().map(|r|{let mut choices=current.iter().filter(|p|native_skill::compatible(&p.shape,&r.shape)).map(|p|(exact_rank(&r.path,&p.path),p)).collect::<Vec<_>>();choices.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1.path.cmp(&b.1.path)));if choices.first().is_some_and(|x|x.0>0){choices.retain(|c|c.0>0);} (r,choices)}).collect::<Vec<_>>();
  roles.sort_by_key(|(_,choices)|choices.len());let mut beam=vec![(0usize,BTreeMap::<String,String>::new())];
@@ -50,6 +77,29 @@ fn build(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R
  let tail=target.strip_prefix('/').ok_or("E_SCOPE: original graph target output")?;let(stage,path)=tail.split_once('/').unwrap_or((tail,""));let path=if path.is_empty(){String::new()}else{format!("/{path}")};
  let p=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":{"op":"let","bindings":lets,"body":select(variable(stage),&path)}});engineering::validate_owned_execution(&p)?;Ok(p)
 }
+fn external_argument(shape:&Value,path:&str,stage:&str,bindings:&BTreeMap<String,String>,depth:u8)->R<Option<Value>>{
+ if depth>16{return Err("E_RESOURCE: original external graph role nesting".into());}
+ if shape["kind"]=="supplied-by-upstream"{return Ok(None);}
+ if let Some(p)=bindings.get(&format!("/{stage}{path}")){return Ok(Some(json!({"op":"input","path":p})));}
+ if shape["optional"]==true{return Ok(None);}
+ if shape["nullable"]==true||shape["kind"]=="union"{return Err("E_SCOPE: original variant external input requires complete observed role binding".into());}
+ if let Some(fields)=shape["fields"].as_object(){let mut record=BTreeMap::new();for(key,field)in fields{if let Some(value)=external_argument(field,&format!("{path}/{}",esc(key)),stage,bindings,depth+1)?{record.insert(key.clone(),value);}}return Ok(Some(json!({"op":"record","fields":record})));}
+ Err("E_SCOPE: original graph external role has no frozen binding".into())
+}
+fn build_external(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{
+ let body=&cap["body"];let stages=body["stages"].as_array().ok_or("E_SCOPE: original graph stages")?;let links=body["links"].as_array().ok_or("E_SCOPE: original graph links")?;
+ let mut functions=BTreeMap::new();let mut lets=Vec::new();
+ for stage in stages{let id=st(stage,"id")?;let external=body["externalInputShape"]["fields"].get(id).ok_or("E_INTEGRITY: exact original graph external stage contract")?;
+  let (f,callable)=engineering::link_pure_mechanism(&stage["program"],&format!("qualified-graph-observed-overlay:{scope}:{id}"))?;
+  for(k,v)in f{if functions.insert(k,v).is_some(){return Err("E_INTEGRITY: original graph callable identity collided".into());}}
+  let arg=external_argument(external,"",id,bindings,0)?;let complete=link_overlay::stage_argument(id,arg,links,scope)?;
+  let guarded=engineering::guard_original_native_stage_call(stage,&callable,complete)?;
+  lets.push(json!({"name":format!("graph_{id}"),"value":guarded}));
+ }
+ let tail=target.strip_prefix('/').ok_or("E_SCOPE: original graph target output")?;let(stage,path)=tail.split_once('/').unwrap_or((tail,""));let path=if path.is_empty(){String::new()}else{format!("/{path}")};
+ let p=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":{"op":"let","bindings":lets,"body":select(variable(stage),&path)}});engineering::validate_owned_execution(&p)?;Ok(p)
+}
+
 pub(super) fn donors(name:&str,cap:&Value,mapping:&Value)->R<Vec<Value>>{
  if !name.starts_with("project:")&&!name.starts_with("transient-study:"){return Ok(vec![]);}let b=&cap["body"];
  let stages=b["stages"].as_array().ok_or("E_SCOPE: actual graph stages")?;if stages.len()<2||stages.len()>8{return Ok(vec![]);}
@@ -59,18 +109,21 @@ pub(super) fn donors(name:&str,cap:&Value,mapping:&Value)->R<Vec<Value>>{
  if !support.iter().any(|r|r["supportKind"]=="independent-assessment"){return Ok(vec![]);}
  let mut seen=BTreeSet::new();support.retain(|r|seen.insert(r.to_string()));
  let mut current=Vec::new();for role in mapping["inputRoles"].as_array().into_iter().flatten(){ports(&role["shape"],&format!("/{}",esc(st(role,"role")?)),&mut current,0);}
- let mut required=Vec::new();for stage in stages{if stage_roles(&stage["inputShape"],"",st(stage,"id")?,links,&current,&mut required,0).is_none(){return Ok(vec![]);}}
+ let observed_overlay=stages.iter().any(|s|variable_role_contract(&s["inputShape"])||variable_role_contract(&s["outputShape"]));
+ let mut required=Vec::new();for stage in stages{let id=st(stage,"id")?;let resolved=if observed_overlay{let shape=b["externalInputShape"]["fields"].get(id).ok_or("E_INTEGRITY: original external stage role contract")?;external_stage_roles(shape,"",id,&current,&mut required,0)}else{stage_roles(&stage["inputShape"],"",id,links,&current,&mut required,0)};if resolved.is_none(){return Ok(vec![]);}}
  let assignments=role_assignments(&required,&current);if assignments.is_empty(){return Ok(vec![]);}
  let mut outputs=Vec::new();ports(&b["outputShape"],"",&mut outputs,0);let desired=st(mapping,"fieldRole")?;
- let mut targets=outputs.into_iter().filter(|p|(p.path.matches('/').count()>=2||p.shape["kind"]!="record")&&native_skill::compatible(&p.shape,&mapping["outputShape"])).collect::<Vec<_>>();
+ let mut targets=outputs.into_iter().filter(|p|(p.path.matches('/').count()>=2||p.shape["kind"]!="record")&&(native_skill::compatible(&p.shape,&mapping["outputShape"])||observed_overlay&&native_skill::compatible(&mapping["outputShape"],&p.shape))).collect::<Vec<_>>();
  if targets.iter().any(|p|canon(&leaf(&p.path))==canon(desired)){targets.retain(|p|canon(&leaf(&p.path))==canon(desired));}
  if targets.is_empty()||targets.len()>4{return Ok(vec![]);}targets.sort_by(|a,b|a.path.cmp(&b.path));
  let mut roots=stages.iter().filter_map(|s|s["sourceRoot"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(support.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(b["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.insert(st(b,"creationSource")?.to_owned());
  let mut pins=support.iter().flat_map(witness_pins).collect::<BTreeSet<_>>();pins.extend(b["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
  let types=current.iter().filter_map(|p|Some((p.path.clone(),grammar_type(&p.shape)?))).collect::<BTreeMap<_,_>>();let mut result=Vec::new();
- for(score,bindings)in assignments{for target in &targets{let identity=sha(&json!([cap["digest"],bindings,target.path]).to_string());let Ok(program)=build(cap,&target.path,&bindings,&identity)else{continue;};
-  result.push(json!({"sourceRoot":format!("qualified-graph-operator:{identity}"),"sourceLineage":roots,"sourceContentLineage":pins,"retainedSourceEvidence":support,"program":program,"inputTypes":types,
-   "actualFrozenWholeGraphDonor":{"originalCapsuleDigest":cap["digest"],"exactStageProgramDigests":stages.iter().map(|s|&s["programDigest"]).collect::<Vec<_>>(),"originalTypedLinkDigest":sha(&json!(links).to_string()),"currentInputRoleCorrespondence":bindings,"originalTargetOutputPath":target.path,"currentOutputType":mapping["outputType"],"literalRoleScore":score,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false}}));if result.len()>=4{return Ok(result);}
+ for(score,bindings)in assignments{for target in &targets{let identity=sha(&json!([cap["digest"],bindings,target.path]).to_string());let Ok(program)=(if observed_overlay{build_external(cap,&target.path,&bindings,&identity)}else{build(cap,&target.path,&bindings,&identity)})else{continue;};
+  let mut candidate=json!({"sourceRoot":format!("qualified-graph-operator:{identity}"),"sourceLineage":roots,"sourceContentLineage":pins,"retainedSourceEvidence":support,"program":program,"inputTypes":types,
+   "actualFrozenWholeGraphDonor":{"originalCapsuleDigest":cap["digest"],"exactStageProgramDigests":stages.iter().map(|s|&s["programDigest"]).collect::<Vec<_>>(),"originalTypedLinkDigest":sha(&json!(links).to_string()),"currentInputRoleCorrespondence":bindings,"originalTargetOutputPath":target.path,"currentOutputType":mapping["outputType"],"literalRoleScore":score,"historicalValuesReused":false,"freshIndependentQualificationEstablished":false}});
+  if observed_overlay{candidate["actualFrozenWholeGraphDonor"]["originalExternalRoleContractUsed"]=json!(true);candidate["actualFrozenWholeGraphDonor"]["exactOriginalNestedLinksPreserved"]=json!(true);candidate["actualFrozenWholeGraphDonor"]["completeOriginalStageContractsGuarded"]=json!(true);candidate["actualFrozenWholeGraphDonor"]["currentOutputNarrowingRequiresFreshAssessment"]=json!(!native_skill::compatible(&target.shape,&mapping["outputShape"]));}
+  result.push(candidate);if result.len()>=4{return Ok(result);}
  }}Ok(result)
 }
 /// Keep only explicitly lifted graph bodies as complete reusable production

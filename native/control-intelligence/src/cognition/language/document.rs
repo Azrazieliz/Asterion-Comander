@@ -128,7 +128,8 @@ const STRUCTURAL_PENDING:&str="asterion.control.document.awaiting-structural-mem
 fn structural_memory_needed(detail:&str)->Option<u64>{
     if !detail.starts_with("E_RESOURCE:"){return None;}detail.split_whitespace().collect::<Vec<_>>().windows(3).find_map(|w|if matches!(w[0],"needs"|"requires")&&w[2].trim_end_matches(['.',','])=="bytes"{w[1].parse().ok()}else{None})
 }
-pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{acquire_retained(q,&[],cancel)}
+pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let work=q["grant"]["work"].as_u64().unwrap_or(100000);
@@ -150,6 +151,16 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let (a,b)=s.spans[s.cursor];
             let span_id=digest("control-document-span",&json!({"sourceRoot":s.source_root,"revision":s.source_revision,
                 "sha256":s.source_sha256,"start":a,"end":b}))?;
+            // Only the internal reviewed-workspace call supplies retained
+            // source readings already revalidated against live conditional
+            // knowledge and the exact native parser identity. Standalone
+            // document acquisition does not accept a cache from its caller.
+            if s.pending.is_none(){if let Some(row)=retained_spans.iter().find(|r|r["record"]["id"]==span_id&&r["record"]["byteStart"]==a&&r["record"]["byteEnd"]==b){
+                let mut record=row["record"].clone();let facts:Vec<Fact>=typed(&row["facts"])?;let rules:Vec<Rule>=typed(&row["rules"])?;
+                if record["state"]=="understood"&&record["sourceRoot"]==s.source_root&&record["sourceRevision"]==s.source_revision&&record["sourceSha256"]==s.source_sha256&&facts.iter().all(|f|f.epistemic==Epistemic::Hypothesis&&f.sources.contains(&s.source_root))&&rules.iter().all(|r|r.epistemic==Epistemic::Hypothesis&&r.sources.contains(&s.source_root))&&(!facts.is_empty()||!rules.is_empty()){
+                    record["actualExactRetainedSemanticReadingReused"]=json!(true);record["newIndependentSourceObservation"]=json!(false);s.records.push(record);s.facts.extend(facts);s.rules.extend(rules);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=estimate(&s)?;continue;
+                }
+            }}
             // Interactive source questions use the existing general learned
             // structural reader first on longer relevant passages. The full
             // document acquisition route remains exhaustive. Unresolved

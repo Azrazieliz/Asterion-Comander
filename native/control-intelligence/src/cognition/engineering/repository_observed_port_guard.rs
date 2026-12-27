@@ -43,11 +43,29 @@ impl Lower{
 /// Keep original callable identity and exact source program. The wrapper is
 /// a value-free contract check in the composed proposal, not a new donor or
 /// evidence that a different behavioral interface was independently proven.
-pub(super) fn call(d:&Donor,input:Value)->Result<Value,String>{
- let mut lower=Lower{prefix:format!("__observed_source_{}",&d.pin[..16]),next:0};
- let argument=lower.name("argument");let output=lower.name("output");let in_shape=donor_input_contract(d);
- let in_check=lower.condition(&in_shape,variable(&argument),0)?;let out_check=lower.condition(&d.return_shape,variable(&output),0)?;
- let source_call=json!({"op":"call","name":d.entry,"args":[variable(&argument)]});
+pub(super) fn guarded_call(program_pin:&str,entry:&str,in_shape:&Value,out_shape:&Value,input:Value)->Result<Value,String>{
+ let prefix=program_pin.get(..16).ok_or("E_INTEGRITY: exact native source program pin")?;
+ let mut lower=Lower{prefix:format!("__observed_source_{prefix}"),next:0};
+ let argument=lower.name("argument");let output=lower.name("output");
+ let in_check=lower.condition(in_shape,variable(&argument),0)?;let out_check=lower.condition(out_shape,variable(&output),0)?;
+ let source_call=json!({"op":"call","name":entry,"args":[variable(&argument)]});
  let checked_output=binding(&output,source_call,json!({"op":"assert","condition":out_check,"code":"observed-native-source-output-contract-mismatch","value":variable(&output)}));
  Ok(binding(&argument,input,json!({"op":"assert","condition":in_check,"code":"observed-native-source-input-contract-mismatch","value":checked_output})))
+}
+pub(super) fn call(d:&Donor,input:Value)->Result<Value,String>{guarded_call(&d.pin,&d.entry,&donor_input_contract(d),&d.return_shape,input)}
+/// Convert the existing native portable role shape to the same guard
+/// vocabulary. Its record contract is open to unrelated extra keys exactly
+/// as the original native skill executor is; omitted required roles remain
+/// invalid and nullable/optional are not conflated.
+pub(super) fn native_role_shape(shape:&Value,depth:usize)->Result<Value,String>{
+ if depth>64{return Err("E_RESOURCE: native graph observed role shape nesting".into());}
+ let mut out=match shape["kind"].as_str(){
+  Some("integer"|"number"|"boolean"|"string"|"null")=>json!({"kind":shape["kind"]}),
+  Some("unobserved")=>json!({"kind":"any"}),
+  Some("array")=>json!({"kind":"array","items":native_role_shape(&shape["item"],depth+1)?}),
+  Some("union")=>json!({"kind":"union","options":shape["variants"].as_array().ok_or("E_TYPE: native graph observed union variants")?.iter().map(|s|native_role_shape(s,depth+1)).collect::<Result<Vec<_>,_>>()?}),
+  Some("record")=>{let mut fields=serde_json::Map::new();let mut optional=vec![];for(k,v)in shape["fields"].as_object().ok_or("E_TYPE: native graph original observed record")?{fields.insert(k.clone(),native_role_shape(v,depth+1)?);if v["optional"]==true{optional.push(k.clone());}}let mut projected=json!({"kind":"record","fields":fields,"additional":true});if !optional.is_empty(){projected["optionalFields"]=json!(optional);}projected},
+  _=>return Err("E_TYPE: original native graph role contract unavailable".into())
+ };
+ if shape["nullable"]==true&&out["kind"]!="null"{out=json!({"kind":"union","options":[out,{"kind":"null"}]});}Ok(out)
 }
