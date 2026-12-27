@@ -87,13 +87,13 @@ fn original_query_roles(s:&Interaction,meaning:&Value)->Vec<Value>{
  let prior=&continuation["priorOriginalNativeQuery"];let Ok(prior_atoms)=decode::<Vec<Atom>>(&prior["atoms"],"prior original query role witnesses")else{return out;};
  let Ok(current_atoms)=decode::<Vec<Atom>>(&meaning["atoms"],"continued current query role witnesses")else{return out;};
  let changed=continuation["actualChangedArgumentOccurrences"].as_array().into_iter().flatten().filter_map(|v|Some((v[0].as_u64()?as usize,v[1].as_u64()?as usize))).collect::<BTreeSet<_>>();
- for role in continuation["actualPriorOriginalQueryRoleWitnesses"].as_array().into_iter().flatten(){let slot=match role["role"].as_str(){Some("subject")=>0,Some("object")=>1,_=>continue;};let entity=&role["entity"];
+ for role in continuation["actualPriorOriginalQueryRoleWitnesses"].as_array().into_iter().flatten(){let slot=match role["role"].as_str(){Some("subject")=>0,Some("object")=>1,_=>continue,};let entity=&role["entity"];
   if prior_atoms.iter().enumerate().any(|(i,a)|!changed.contains(&(i,slot))&&a.arguments.get(slot)==Some(entity)&&current_atoms.get(i).and_then(|a|a.arguments.get(slot))==Some(entity)){
    let mut row=role.clone();row["actualInheritedOriginalQueryRoleWitness"]=json!(true);if row["actualOriginalSource"].is_null(){row["actualOriginalSource"]=continuation["priorQuestionSource"].clone();}if !out.contains(&row){out.push(row);}
   }
  }
  let fragment=&continuation["actualOriginalContinuationFragment"];let root=&fragment["actualOriginalFragmentRoot"];let source_case=&fragment["actualOriginalSourceCase"];
- for (i,j) in changed{let Some(entity)=current_atoms.get(i).and_then(|a|a.arguments.get(j))else{continue;};let label=match j{0=>"subject",1=>"object",_=>continue;};let witness=json!({"entity":entity,"role":label,"sourceHeadTag":root["tag"],"sourceHeadSurface":root["surface"],"originalSourceSpan":fragment["actualOriginalFragmentSpan"],"actualOriginalSource":continuation["actualOriginalOwnerContinuationSource"],"actualInheritedPredicateRoleOccurrence":[i,j],"actualCurrentFragmentGrammaticalCase":source_case,"actualOriginalScopeNotFullNewClause":true});if !out.contains(&witness){out.push(witness);}
+ for (i,j) in changed{let Some(entity)=current_atoms.get(i).and_then(|a|a.arguments.get(j))else{continue;};let label=match j{0=>"subject",1=>"object",_=>continue,};let witness=json!({"entity":entity,"role":label,"sourceHeadTag":root["tag"],"sourceHeadSurface":root["surface"],"originalSourceSpan":fragment["actualOriginalFragmentSpan"],"actualOriginalSource":continuation["actualOriginalOwnerContinuationSource"],"actualInheritedPredicateRoleOccurrence":[i,j],"actualCurrentFragmentGrammaticalCase":source_case,"actualOriginalScopeNotFullNewClause":true});if !out.contains(&witness){out.push(witness);}
  }
  out
 }
