@@ -3,7 +3,7 @@
 //! importers establish input/output projections; unknown types stay unknown.
 //! No external compiler, source execution authority or language-specific
 //! application operation vocabulary is acquired by this shared representation.
-use super::{analysis,digest,nonempty,repository,repository_autodiscovery,rust_linker,source_project_surface,source_projection,transfer_learning::Budget};
+use super::{analysis,digest,nonempty,resident_bytes,repository,repository_autodiscovery,rust_linker,source_project_surface,source_projection,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[derive(Clone)]pub(super) struct Declaration{pub name:String,pub language:String,pub entry:Value,pub indexed:Value}
 #[derive(Clone)]pub(super) struct Port{pub declaration:Declaration,pub signature:Value,pub program:Value,pub actual_source_binding:Value,pub program_digest:String}
@@ -11,19 +11,22 @@ fn canonical_name(e:&Value)->Result<String,String>{let lang=nonempty(e,"language
 pub(super) fn declarations(snapshot:&Value,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Declaration>,String>{
  let m=grant["memoryBytes"].as_u64().unwrap_or(128<<20);let files=snapshot["files"].as_array().ok_or("E_SCOPE: original exact repository source extent")?;let rust_roots=files.iter().filter(|v|v["path"].as_str().is_some_and(|p|p=="lib.rs"||p.ends_with("/lib.rs"))).count();
  let foreign=files.iter().any(|r|r["path"].as_str().is_some_and(|p|[".go",".java",".kt",".kts",".py",".ts",".tsx",".js",".jsx",".c",".h",".cc",".cpp",".hpp"].iter().any(|ext|p.ends_with(*ext))));
- let mut out=vec![];let mut entries=BTreeSet::new();
+ let mut out=vec![];let mut names=BTreeSet::new();let mut resident=0u64;let mut entries=BTreeSet::new();
  // Preserve exact existing Rust library exported-name identity. In a mixed
  // repository also discover ordinary typed owned non-Rust callable roles.
- if rust_roots==1{for(n,e)in source_project_surface::ports(snapshot,m/4,c)?{entries.insert((e["path"].to_string(),e["symbol"].to_string()));out.push(Declaration{name:n,language:"rust".into(),entry:e,indexed:Value::Null});}}
+ if rust_roots==1{for(n,e)in source_project_surface::ports(snapshot,m/4,c)?{entries.insert((e["path"].to_string(),e["symbol"].to_string()));names.insert(n.clone());resident=resident.saturating_add(resident_bytes(&e)?.saturating_mul(2)).saturating_add(n.len()as u64+std::mem::size_of::<Declaration>()as u64);if resident>m{return Err("E_RESOURCE: shared source declaration inventory memory".into());}b.spend(1,1)?;out.push(Declaration{name:n,language:"rust".into(),entry:e,indexed:Value::Null});}}
  if foreign||rust_roots!=1{
-  let max=grant["maxSourceIndexWork"].as_u64().unwrap_or(512).clamp(1,4096);b.spend(1,max)?;
-  let index=repository::index(&json!({"snapshot":snapshot,"grant":{"memoryBytes":m,"work":max}}),c)?;
-  if index["state"]!="indexed"{return Err("E_RESOURCE: shared source declaration inventory needs a larger bounded index work grant".into());}
+  let available=b.remaining_primitive();let work=grant["maxSourceIndexWork"].as_u64().unwrap_or(available).min(available);if work==0{return Err("E_RESOURCE: shared source declaration inventory work".into());}
+  // Index exactly this reviewed original repository. Charge actual completed
+  // source work, not the entire upper bound indiscriminately for each source.
+  let index=repository::index(&json!({"snapshot":snapshot,"grant":{"memoryBytes":m,"work":work}}),c)?;
+  let spent=index["progress"]["workThisGrant"].as_u64().ok_or("E_EVIDENCE: original index work receipt missing")?;b.spend(1,spent)?;
+  if index["state"]!="indexed"{return Err(format!("E_RESOURCE: shared source declaration inventory incomplete: {}",index["blocker"]));}
   repository::validate_completed_index(snapshot,&index,c)?;
-  for unit in index["units"].as_array().ok_or("E_SCOPE: exact source index units")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual source inventory".into());}if unit["status"]!="indexed"{continue;}let(rows,_unsupported)=repository_autodiscovery::unit_candidates(unit);for row in rows{let e=row["entry"].clone();let lang=nonempty(&e,"language")?;if lang=="rust"&&rust_roots==1{continue;}let name=canonical_name(&e)?;if out.iter().any(|d|d.name==name){return Err("E_SCOPE: ambiguous original typed callable identity".into());}
-   out.push(Declaration{name,language:lang,entry:e,indexed:row});}}
+  for unit in index["units"].as_array().ok_or("E_SCOPE: exact source index units")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual source inventory".into());}if unit["status"]!="indexed"{continue;}let(rows,_unsupported)=repository_autodiscovery::unit_candidates(unit);for row in rows{let e=row["entry"].clone();let lang=nonempty(&e,"language")?;if lang=="rust"&&rust_roots==1{continue;}let name=canonical_name(&e)?;if !names.insert(name.clone()){return Err("E_SCOPE: ambiguous original typed callable identity".into());}
+   resident=resident.saturating_add(resident_bytes(&row)?.saturating_mul(2)).saturating_add(resident_bytes(&e)?).saturating_add((name.len()+lang.len()+std::mem::size_of::<Declaration>())as u64);if resident>m{return Err("E_RESOURCE: shared source declaration inventory memory".into());}b.spend(1,1)?;out.push(Declaration{name,language:lang,entry:e,indexed:row});}}
  }
- if out.len()>96{return Err("E_RESOURCE: shared source callable inventory exceeds admitted extent".into());}Ok(out)
+ Ok(out)
 }
 pub(super) fn declared(d:&Declaration)->Option<Value>{let s=&d.indexed["declaredValueSignature"];if s["inputProjection"].is_object()&&s["returnProjection"]["shape"].is_object(){Some(json!({"inputProjection":s["inputProjection"],"returnProjection":s["returnProjection"],"originalDeclarationAuthority":"exact retained source index declaration","sourceLanguage":d.language}))}else{None}}
 fn neutral_signature(d:&Declaration,binding:&Value)->Result<Value,String>{
@@ -62,15 +65,14 @@ pub(super) fn manifest(snapshot:&Value)->Result<BTreeMap<String,String>,String>{
 /// operator construction evidence for the common native goal learner. A
 /// linked callable supplies mechanism, not independent outcome labels.
 pub fn acquisition_operators(snapshot:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
- let mut b=Budget::new(&json!({"grant":grant}))?;b.memory(snapshot)?;let manifest=manifest(snapshot)?;let mut result=Vec::new();
+ let mut b=Budget::new(&json!({"grant":grant}))?;b.memory(snapshot)?;let manifest=manifest(snapshot)?;let mut result=Vec::new();let mut retained=0u64;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  fn types(shape:&Value,path:&str,out:&mut BTreeMap<String,String>){if let Some(kind)=shape["kind"].as_str(){let kind=match kind{"record"=>"object",k=>k};if matches!(kind,"object"|"array"|"integer"|"number"|"boolean"|"string"){if !path.is_empty(){out.insert(path.into(),kind.into());}}}if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{if v["optional"]!=true&&v["nullable"]!=true{types(v,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),out);}}}}
  for d in declarations(snapshot,grant,&mut b,c)?{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source acquisition".into());}
   match link(snapshot,&d,grant,&mut b,c){
    Ok(port)=>{let mut map=BTreeMap::new();types(&port.signature["inputProjection"]["shape"],"",&mut map);
-    result.push(json!({"entry":port.declaration.entry,"declaredTypedInterface":port.signature,"program":port.program,"inputTypes":map,"actualLinkedSourceProgramDigest":port.program_digest,"actualSourceBinding":port.actual_source_binding,"originalSourceFilePins":manifest,"sourceClosureExecutionNotYetAssessed":true}));},
+    let row=json!({"entry":port.declaration.entry,"declaredTypedInterface":port.signature,"program":port.program,"inputTypes":map,"actualLinkedSourceProgramDigest":port.program_digest,"actualSourceBinding":port.actual_source_binding,"originalSourceFilePins":manifest,"sourceClosureExecutionNotYetAssessed":true});retained=retained.saturating_add(resident_bytes(&row)?.saturating_mul(2));if retained>memory{return Err("E_RESOURCE: exact retained original callable operator memory".into());}result.push(row);},
    Err(e) if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>{} // unsupported source is not an executable operator
   }
-  if result.len()>64{return Err("E_RESOURCE: select narrower original callable source corpus".into());}
  }Ok(result)
 }

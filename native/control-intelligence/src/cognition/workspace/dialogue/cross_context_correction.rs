@@ -8,6 +8,7 @@ mod historical;
 mod nominal_alignment;
 mod assignment;
 mod pragmatic_revision;
+mod reciprocal_roles;
 const FIELD:&str="pendingCrossContextCorrection";
 const ACQUIRE_FIELD:&str="sourceCrossContextCorrectionAcquisition";
 const PLAN_SCHEMA:&str="asterion.control.source-factorized-correction-plan/1";
@@ -198,7 +199,7 @@ fn candidate_targets(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBo
  for candidate in role_equivalence_learning::correction_candidates(s,original,cancel){let Ok(atom)=decode::<Atom>(&candidate["atom"],"validated correction mapping")else{continue;};for mut row in targets(s,&atom){row["mappingPath"]=candidate["mappingPath"].clone();row["sourceDisjointValidated"]=json!(true);rows.push(row);}}
  let mut seen=BTreeSet::new();rows.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));
  if rows.iter().any(automatic){return Ok(rows);}
- let mut proposals=rows;proposals.extend(lexical_proposals(s,original,grant,cancel)?);proposals.extend(cross_nominal_proposals(s,original,grant,cancel)?);let mut seen=BTreeSet::new();proposals.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));Ok(proposals)
+ let mut proposals=rows;proposals.extend(lexical_proposals(s,original,grant,cancel)?);proposals.extend(cross_nominal_proposals(s,original,grant,cancel)?);proposals.extend(reciprocal_roles::local(s,original,grant,cancel)?);let mut seen=BTreeSet::new();proposals.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));Ok(proposals)
 }
 // Lexical sense ambiguity need not imply referent ambiguity. A delimited
 // owner repair can resolve one exact earlier conversational proposition by
