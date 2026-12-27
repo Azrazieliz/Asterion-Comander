@@ -1527,3 +1527,5 @@ pub(super) fn advance_foreign_event_response(s:&mut Interaction,grant:&Value,c:&
 pub(super) fn foreign_event_continuation_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{foreign_roles::event_continuation_begin(s,grant,c)}
 pub(super) fn foreign_event_continuation_choose(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{foreign_roles::event_continuation_choose(s,grant,c)}
 pub(super) fn foreign_event_continuation_reply(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{foreign_roles::event_continuation_reply(s,grant,c)}
+
+pub(super) fn compose_evaluated_scopes(s:&mut Interaction,rows:&[Value],grant:&Value,c:&AtomicBool)->Result<(String,Value),String>{interaction_sequence::compose_evaluated_scopes(s,rows,grant,c)}

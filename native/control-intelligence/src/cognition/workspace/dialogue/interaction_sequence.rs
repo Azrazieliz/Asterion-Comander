@@ -263,3 +263,9 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  cursor.position+=1;cursor.child=None;s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;
  if cursor.position==cursor.spans.len(){finish(s,cursor,grant,cancel)?;}Ok(())
 }
+
+mod proof_synthesis;
+
+pub(super) fn compose_evaluated_scopes(s:&mut Interaction,rows:&[Value],grant:&Value,c:&AtomicBool)->Result<(String,Value),String>{response_plan::compose(s,rows,grant,c)}
+
+mod revision_synthesis;

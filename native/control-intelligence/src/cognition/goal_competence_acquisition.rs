@@ -801,19 +801,23 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     }
     let g=match grant(q,&v){Ok(g)=>g,Err(e)if adaptive_inventory&&e.starts_with("E_RESOURCE")=>{let minimum=(v.to_string().len() as u64).saturating_mul(8).saturating_add(65537);return Ok(suspended(&v,json!({"kind":"memory","actualSourceInventoryRetained":true,"minimumMemoryBytes":minimum,"actualOriginalSourceOperatorCount":v["corpus"].as_array().map_or(0,Vec::len)})));},Err(e)=>return Err(e)};
     match v["phase"].as_str(){
-        Some("acquire-qualified-relational-donors")=>{
+        Some("acquire-qualified-relational-donors")|Some("acquire-composed-relational-donors")=>{
+            let composing=v["phase"]=="acquire-composed-relational-donors";
             let mut base=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory)?;
             let previous=v["corpus"].as_array().into_iter().flatten().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation").cloned().collect::<Vec<_>>();
             let fit=v["fit"].as_array().ok_or("E_INTEGRITY: exact current relational donor construction inputs")?;
             let held=v["evaluation"].as_array().ok_or("E_INTEGRITY: exact current relational donor independent inputs")?;
-            let (rows,study)=relational_donors::collect(q,&effective_mapping,fit,held,&previous,&v["actualRelationalDonorStudy"],c)?;
+            let (rows,study)=relational_donors::collect(q,&effective_mapping,fit,held,&previous,&v["actualRelationalDonorStudy"],composing,c)?;
             base.extend(rows);v["corpusDigest"]=json!(sha(&json!(base).to_string()));v["corpus"]=json!(base);
             let complete=study.is_null()||study["actualConstructionRoleSearchComplete"]==true;let blocker=study["actualUnresolvedResourceFrontier"].clone();v["actualRelationalDonorStudy"]=study;
             if complete{
-                let direct=v["actualDirectRelationalFitSelectionEnabled"]==true&&v["corpus"].as_array().into_iter().flatten().any(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation");
-                v["phase"]=json!(if direct{"construct-qualified-relational-from-fit-only"}else{"acquire-source-grammar"});v["child"]=Value::Null;
+                let tried=v["actualPreviouslyComparedComposedRelationPrograms"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+                let direct=v["actualDirectRelationalFitSelectionEnabled"]==true&&v["corpus"].as_array().into_iter().flatten().any(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation"&&r["actualFrozenWholeGraphDonor"]["actualSourceCompositionBasis"].is_object()==composing&&!tried.contains(sha(&r["program"].to_string()).as_str()));
+                let next=if composing{if direct{"construct-composed-relational-from-fit-only"}else if v["actualRelationalDonorStudy"]["actualOriginalCompositionSearchComplete"]==true{"acquire-source-grammar"}else{"acquire-composed-relational-donors"}}else if direct{"construct-qualified-relational-from-fit-only"}else if v["actualDirectRelationalFitSelectionEnabled"]==true{"acquire-composed-relational-donors"}else{"acquire-source-grammar"};
+                v["phase"]=json!(next);v["child"]=Value::Null;
             }
-            return Ok(suspended(&v,if complete{Value::Null}else{json!({"kind":"current-relational-donor-search","actualPendingSourceRoleSearch":blocker})}));
+            let reason=if !complete{json!({"kind":"current-relational-donor-search","actualPendingSourceRoleSearch":blocker})}else if composing&&v["phase"]=="acquire-composed-relational-donors"{v["actualRelationalDonorStudy"]["actualOriginalCompositionResourceBlocker"].clone()}else{Value::Null};
+            return Ok(suspended(&v,reason));
         }
         Some("acquire-source-grammar")=>{
             let native_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|r["abstractCandidateOnly"]!=true).cloned().collect::<Vec<_>>();
@@ -842,18 +846,25 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             else{return Err("E_EVIDENCE: original program grammar unavailable".into());}
             Ok(suspended(&v,acquired["blocker"].clone()))
         }
-        Some("construct-qualified-relational-from-fit-only")|Some("construct-qualified-graph-from-fit-only")|Some("construct-from-fit-only")|Some("construct-structured-fields")|Some("construct-observed-state-transition")|Some("repair-prior-executable-from-fresh-fit")=>{
+        Some("construct-qualified-relational-from-fit-only")|Some("construct-composed-relational-from-fit-only")|Some("construct-qualified-graph-from-fit-only")|Some("construct-from-fit-only")|Some("construct-structured-fields")|Some("construct-observed-state-transition")|Some("repair-prior-executable-from-fresh-fit")=>{
             // The learner receives the acquisition partition exclusively.
             let structured=v["phase"]=="construct-structured-fields";let stateful=v["phase"]=="construct-observed-state-transition";let repairing=v["phase"]=="repair-prior-executable-from-fresh-fit";
-            let graph_fit=v["phase"]=="construct-qualified-graph-from-fit-only";let relational_fit=v["phase"]=="construct-qualified-relational-from-fit-only";
-            let mut search=if relational_fit{relational_fit_selection::resume(&v["corpus"],&v["fit"],&v["child"],&g,c)?}else if graph_fit{graph_operator::direct_search::resume(q,&effective_mapping,&v["corpus"],&v["fit"],&v["child"],&g,c)?}else if repairing{engineering::resume_search(&v["child"],&g,c)?}else if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
+            let graph_fit=v["phase"]=="construct-qualified-graph-from-fit-only";let composed_relational_fit=v["phase"]=="construct-composed-relational-from-fit-only";let relational_fit=v["phase"]=="construct-qualified-relational-from-fit-only"||composed_relational_fit;
+            let mut search=if relational_fit{relational_fit_selection::resume(&v["corpus"],&v["fit"],&v["child"],&g,&v["actualPreviouslyComparedComposedRelationPrograms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),composed_relational_fit,c)?}else if graph_fit{graph_operator::direct_search::resume(q,&effective_mapping,&v["corpus"],&v["fit"],&v["child"],&g,c)?}else if repairing{engineering::resume_search(&v["child"],&g,c)?}else if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
                 else if structured{super::structured_program_synthesis::resume(&v["child"],&v["constructionGrammar"],&v["fit"],&g,c)?}
                 else{let grammar=v["constructionGrammar"].clone();let fit=v["fit"].clone();resume_acquired_fit_search(&mut v,&grammar,&fit,&g,c)?};
             if repairing&&search["state"]=="suspended"&&search["receipt"]["expandedTotal"].as_u64().unwrap_or(0)>=4096&&search["checkpoint"]["state"]["baseline"]["allObservedCasesMatched"]==false{search["state"]=json!("bounded-prior-structural-repair-exhausted");}
             let search_reason=search["reason"].clone();
             if relational_fit{
                 v["actualDirectRelationalProgramFitStudy"]=search["receipt"].clone();
-                if search["state"]=="exhausted"{v["phase"]=json!("acquire-source-grammar");v["child"]=Value::Null;return Ok(suspended(&v,Value::Null));}
+                if search["state"]=="exhausted"{
+                    if composed_relational_fit{
+                        let mut tried=v["actualPreviouslyComparedComposedRelationPrograms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+                        tried.extend(v["corpus"].as_array().into_iter().flatten().filter(|r|r["actualFrozenWholeGraphDonor"]["actualSourceCompositionBasis"].is_object()).map(|r|sha(&r["program"].to_string())));
+                        v["actualPreviouslyComparedComposedRelationPrograms"]=json!(tried);
+                    }
+                    v["phase"]=json!(if composed_relational_fit&&v["actualRelationalDonorStudy"]["actualOriginalCompositionSearchComplete"]==true{"acquire-source-grammar"}else{"acquire-composed-relational-donors"});v["child"]=Value::Null;return Ok(suspended(&v,Value::Null));
+                }
             }
             if graph_fit{
                 v["actualDirectNativeGraphFitStudy"]=search["receipt"].clone();

@@ -22,7 +22,7 @@ fn cache()->&'static Mutex<Option<Entry>>{PACKET.get_or_init(||Mutex::new(None))
 pub(super) fn clear(){if let Ok(mut entry)=cache().lock(){*entry=None;}}
 pub(super) fn revoke(removed:&BTreeSet<String>){if let Ok(mut cache)=cache().lock(){if cache.as_ref().is_some_and(|e|e.sources.iter().any(|source|removed.contains(&source.source_root)||source.grammar_sources.iter().any(|r|removed.contains(r)))){*cache=None;}}}
 pub(super) fn identity(packet:&Value,model_roots:&BTreeSet<&str>,grant:u64,enabled:bool)->Option<Identity>{
- if !enabled||packet.as_array().is_none_or(Vec::is_empty){clear();return None;}
+ if !enabled{return None;}if packet.as_array().is_none_or(Vec::is_empty){clear();return None;}
  // Raw decoded JSON identity, not Unicode normalizing canonical identity:
  // exact source text bytes and original Fact/rule values must remain equal.
  let mut writer=HashWriter{hash:Sha256::new(),bytes:0};
