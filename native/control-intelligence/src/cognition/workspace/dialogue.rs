@@ -1332,6 +1332,10 @@ pub(super) fn intent_context_review(s:&mut Interaction,grant:&Value,cancel:&Atom
 pub(super) fn intent_context_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=intent_context::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["sharedIntentContextError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod multilingual_references;
 mod conversation_graph;
+mod discourse_proposition_context;
+mod discourse_hypothetical;
+pub(super) fn proposition_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::choose(s,grant,cancel)}
+pub(super) fn proposition_context_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::begin(s,grant,cancel)}
 pub(super) fn conversation_graph_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{conversation_graph::reply(s,grant,cancel)}
 pub(super) fn conversation_graph_choose(s:&mut Interaction)->Result<bool,String>{conversation_graph::choose(s)}
 pub(super) fn conversation_graph_foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conversation_graph::begin_foreign(s,grant,cancel)}

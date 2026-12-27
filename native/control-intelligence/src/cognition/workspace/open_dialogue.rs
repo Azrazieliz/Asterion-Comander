@@ -404,7 +404,7 @@ fn coordinated_scoped(s:&Interaction,model:&control_language_structure::Structur
  }
  if roots.len()<2||roots.len()>8{return Ok(vec![]);}
  let root_set=roots.iter().copied().collect::<BTreeSet<_>>();
- let mut covered=connectors.clone();let mut subjects=BTreeMap::<u64,u64>::new();let mut combinations=vec![(vec![],vec![],true)];
+ let mut covered=connectors.clone();let mut subjects=BTreeMap::<u64,u64>::new();let mut combinations:Vec<(Vec<Value>,Vec<Value>,bool)>=vec![(vec![],vec![],true)];
  fn descend(nodes:&[Value],root:u64,skip:&BTreeSet<u64>,ids:&mut BTreeSet<u64>)->bool{
   if !ids.insert(root){return false;}
   for n in nodes.iter().filter(|n|n["head"].as_u64()==Some(root)){

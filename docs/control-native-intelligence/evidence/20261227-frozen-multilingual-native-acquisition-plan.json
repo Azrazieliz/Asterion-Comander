@@ -1,0 +1,177 @@
+{
+  "schema": "asterion.control.frozen-multilingual-native-acquisition-plan/1",
+  "originalStudy": {
+    "schema": "asterion.control.frozen-original-multilingual-native-study/1",
+    "originalSourceFiles": [
+      {
+        "language": "en",
+        "partition": "document-hash",
+        "sourceIdentity": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-train.conllu",
+        "sha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+        "license": "CC-BY-SA-4.0",
+        "attribution": "Universal Dependencies contributors; original source records retained",
+        "originalSourceBytes": 15040965,
+        "originalRowsByPartition": {
+          "fit": 10004,
+          "selection": 775,
+          "holdout": 1765
+        },
+        "originalDocumentIdentityRequired": true
+      },
+      {
+        "language": "fr",
+        "partition": "fit",
+        "sourceIdentity": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-train.conllu",
+        "sha256": "3071c358be75f8c8c05cc3e676555d2307c2ecca710e4d35174a3d3bcb14d8b2",
+        "license": "CC-BY-SA-4.0",
+        "attribution": "Universal Dependencies contributors; original source records retained",
+        "originalSourceBytes": 25775984,
+        "originalRowsByPartition": {
+          "fit": 14450,
+          "selection": 0,
+          "holdout": 0
+        },
+        "originalDocumentIdentityRequired": false
+      },
+      {
+        "language": "fr",
+        "partition": "selection",
+        "sourceIdentity": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu",
+        "sha256": "09ee12adf242a1555fd9034c1002aefeefdf2fc36772d82f1100ec9130c14861",
+        "license": "CC-BY-SA-4.0",
+        "attribution": "Universal Dependencies contributors; original source records retained",
+        "originalSourceBytes": 2595547,
+        "originalRowsByPartition": {
+          "fit": 0,
+          "selection": 1476,
+          "holdout": 0
+        },
+        "originalDocumentIdentityRequired": false
+      },
+      {
+        "language": "fr",
+        "partition": "holdout",
+        "sourceIdentity": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+        "sha256": "3c79747e673809587088e2e3f62927aa050b1b7944eb7d6e7ffc2a2f4a0eb6aa",
+        "license": "CC-BY-SA-4.0",
+        "attribution": "Universal Dependencies contributors; original source records retained",
+        "originalSourceBytes": 729227,
+        "originalRowsByPartition": {
+          "fit": 0,
+          "selection": 0,
+          "holdout": 416
+        },
+        "originalDocumentIdentityRequired": false
+      }
+    ],
+    "partitions": {
+      "fit": {
+        "sha256": "fe3c199ffef7a7532360d04f79016c594c1ff7b86746ebb499ea735beacf6539",
+        "originalRows": 24454,
+        "rows": 24454,
+        "excludedExactCrossPartitionOverlapRows": 0,
+        "sourceGroups": 464,
+        "textAndContextBytes": 3427346,
+        "languages": {
+          "en": {
+            "rows": 10004,
+            "sourceGroups": 463,
+            "contextRows": 9541
+          },
+          "fr": {
+            "rows": 14450,
+            "sourceGroups": 1,
+            "contextRows": 0
+          }
+        }
+      },
+      "selection": {
+        "sha256": "9177e7403a69e89ceed98b444349dbc29295be59852738fb02b8c932c92fdede",
+        "originalRows": 2251,
+        "rows": 2182,
+        "excludedExactCrossPartitionOverlapRows": 69,
+        "sourceGroups": 41,
+        "textAndContextBytes": 283495,
+        "languages": {
+          "en": {
+            "rows": 707,
+            "sourceGroups": 40,
+            "contextRows": 668
+          },
+          "fr": {
+            "rows": 1475,
+            "sourceGroups": 1,
+            "contextRows": 0
+          }
+        }
+      },
+      "holdout": {
+        "sha256": "7dcdf6b444188d8dc254621ca7eb76374ad0d160f44b164b960251b37a93714f",
+        "originalRows": 2181,
+        "rows": 2037,
+        "excludedExactCrossPartitionOverlapRows": 144,
+        "sourceGroups": 38,
+        "textAndContextBytes": 323988,
+        "languages": {
+          "en": {
+            "rows": 1622,
+            "sourceGroups": 37,
+            "contextRows": 1585
+          },
+          "fr": {
+            "rows": 415,
+            "sourceGroups": 1,
+            "contextRows": 0
+          }
+        }
+      }
+    },
+    "partitionRule": "document identity hash where original documents are identified; otherwise exact official source-file split; exact text/context cross-partition exclusions; deterministic interleaving before fit",
+    "unknownDocumentAncestryNotClaimedIndependent": true,
+    "generatedTrainingLabels": false,
+    "weightsActivated": false
+  },
+  "exactConfiguration": {
+    "config": {
+      "width": 256,
+      "depth": 6,
+      "context": 192,
+      "vocabulary": 16384,
+      "attention_heads": 4,
+      "gated_memory": true,
+      "factored_output": true
+    },
+    "seed": 2251318621,
+    "epochs": 1,
+    "learningRate": 0.01,
+    "selectiveTargetProbability": 0.985,
+    "grant": {
+      "memoryBytes": 2415919104,
+      "work": 75000000000
+    },
+    "checkpointEveryQuanta": 2,
+    "maxQuanta": 512,
+    "resume": false
+  },
+  "independentAssessmentPolicy": {
+    "grant": {
+      "memoryBytes": 2415919104,
+      "work": 150000000000
+    },
+    "qualification": {
+      "minimumTargetTokens": 20000,
+      "minimumSourceGroups": 20,
+      "minimumContextualTargetTokens": 5000,
+      "minimumContextCrossEntropyGain": 0.05
+    },
+    "maxQuanta": 64
+  },
+  "configurationSha256": "39d9c35613a5b2999af48b75431ff932878d0e6525bf4d2366b5d57488847d66",
+  "independentAssessmentPolicySha256": "a1c56861b935877f6e640fcb941e775580afe93f2d0bd89299309e0af29dfc59",
+  "frozenStudyManifestSha256": "4f5e4f72b410c67c9a47ea898aa115b5b3132dee3da854154229db273773ba05",
+  "actuallyFittedWeightsEstablished": false,
+  "independentAssessmentEstablished": false,
+  "ordinaryCommunicationQualified": false,
+  "candidateActivated": false,
+  "note": "This is a larger native candidate, using original corpus source and a separate official French file split where complete original document ancestry is unavailable. Neither source identity separation nor token prediction establishes ordinary general communication."
+}

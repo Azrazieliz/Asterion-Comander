@@ -5,6 +5,7 @@ use super::*;
 mod source_relations;
 mod informative_observations;
 mod relational_composition;
+mod concept_schema;
 #[derive(Clone)]
 struct Table { source:String,pin:String,scope:Value,path:String,rows:Vec<BTreeMap<String,Value>>,roles:BTreeMap<String,String>, mappings:BTreeMap<(String,String),Vec<(String,String)>> }
 fn kind(v:&Value)->String{match v{Value::Null=>"null".into(),Value::Bool(_)=>"bool".into(),Value::Number(_)=>"number".into(),Value::String(_)=>"string".into(),Value::Array(a)=>{
@@ -195,13 +196,14 @@ fn graph_reports(fit:&[Table],fresh:&[Table],c:&AtomicBool)->R<Vec<Value>>{
 /// historical field names and values are not copied into portable principles.
 fn uncompressed_capsule(report:&Value)->Value{
  let mut rules=Vec::new();let mut dependencies=BTreeMap::<String,Value>::new();
- for (family,key,fields) in [("binary","principles",vec!["firstStructuralRole","secondStructuralRole"]),("conditional","conditionedPrinciples",vec!["contextStructuralRole","contrastStructuralRole","outcomeStructuralRole"]),("graph","graphCorrespondencePrinciples",vec!["referenceStructuralRole","referentStructuralRole"]),("projected-graph","crossDomainProjectedRelationPrinciples",vec!["firstStructuralRole","secondStructuralRole"]),("composition","sourceDisjointExecutableCompositionPrinciples",vec!["originStructuralRole","intermediateStructuralRole","endpointStructuralRole"]) ]{
+ for (family,key,fields) in [("binary","principles",vec!["firstStructuralRole","secondStructuralRole"]),("conditional","conditionedPrinciples",vec!["contextStructuralRole","contrastStructuralRole","outcomeStructuralRole"]),("graph","graphCorrespondencePrinciples",vec!["referenceStructuralRole","referentStructuralRole"]),("projected-graph","crossDomainProjectedRelationPrinciples",vec!["firstStructuralRole","secondStructuralRole"]),("composition","sourceDisjointExecutableCompositionPrinciples",vec!["originStructuralRole","intermediateStructuralRole","endpointStructuralRole"]),("joint-concept","sourceDisjointJointConceptPrinciples",vec!["firstContextStructuralRole","secondContextStructuralRole","outcomeStructuralRole"]) ]{
   for p in report[key].as_array().into_iter().flatten().filter(|p|p["freshActualEvaluationPassed"]==true).take(64){
    let mut pins=BTreeSet::new();for row in p["fitEvidence"].as_array().into_iter().flatten().chain(p["freshActualEvidence"].as_array().into_iter().flatten()){
     if let(Some(id),Some(pin))=(row["sourceId"].as_str(),row["sourceSha256"].as_str()){pins.insert(pin.to_owned());dependencies.insert(pin.to_owned(),json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"],"originalIndependentWitnessSha256s":row["originalIndependentWitnessSha256s"]}));}}
    if pins.len()<3{continue;}
    let roles=fields.iter().map(|name|p[*name].clone()).collect::<Vec<_>>();
-   let body=json!({"family":family,"relation":p["relation"],"roles":roles,"sourcePins":pins,"qualifiedOnObservedSourceDisjointCases":true});
+   let mut body=json!({"family":family,"relation":p["relation"],"roles":roles,"sourcePins":pins,"qualifiedOnObservedSourceDisjointCases":true});
+   if family=="joint-concept"{body["predecessorCandidate"]=json!({"mechanism":"single-context-determines-role","actualIndependentMarginalConflictEvidenceDigest":sha(&p["freshActualEvidence"].to_string()),"retainedAsRecoverableHypothesisOnly":true,"activationAuthorized":false});}
    rules.push(json!({"body":body,"digest":sha(&body.to_string())}));if rules.len()>=256{break;}
   }if rules.len()>=256{break;}
  }
@@ -276,6 +278,7 @@ pub(in crate::cognition) fn apply_principle_capsule(cap:&Value,q:&Value,current:
  let graph=graph_mappings(&current_tables);let conditioned=current_tables.iter().map(conditional_maps).collect::<Vec<_>>();let mut checks=Vec::new();let mut edges=Vec::<(Value,Value,String,String)>::new();
  for p in rules{stop(c)?;let r=&p["body"];if p["digest"].as_str()!=Some(sha(&r.to_string()).as_str())||r["qualifiedOnObservedSourceDisjointCases"]!=true||r["sourcePins"].as_array().is_none_or(|a|a.len()<3||a.iter().any(|id|!id.as_str().is_some_and(|id|history.contains(id)))){return Err("E_INTEGRITY: portable principle rule provenance changed".into());}
   let relation=st(r,"relation")?;let family=st(r,"family")?;let roles=r["roles"].as_array().ok_or("E_SCOPE: abstract roles")?;let role=|i:usize|roles.get(i).and_then(Value::as_str).map(str::to_owned).ok_or("E_TYPE: abstract role".to_owned());
+  if family=="joint-concept"{match concept_schema::apply(&json!({"sourceObservations":admissible}),current,&historical_witnesses,p,c){Ok(v)=>checks.push(v),Err(e) if e.starts_with("E_RESOURCE")=>checks.push(json!({"ruleDigest":p["digest"],"relation":relation,"state":"current-structural-observation-needed","currentPredictionSearchComplete":false,"freshRelationEstablished":false,"historicalValuesReused":false,"externalEffectsAuthorized":false})),Err(e)=>return Err(e)}continue;}
   if family=="composition"{checks.push(relational_composition::apply(&json!({"sourceObservations":admissible}),current,&historical_witnesses,p,c)?);continue;}
   if family=="projected-graph"{if !source_relations::RELATIONS.contains(&relation){return Err("E_TYPE: abstract projected graph principle".into());}
    let counts=projected.iter().fold(BTreeMap::<String,usize>::new(),|mut m,p|{*m.entry(p.pin.clone()).or_default()+=1;m});let mut assessments=Vec::new();let mut mappings=Vec::new();let mut ambiguous=Vec::new();let mut seen=BTreeSet::<String>::new();for projection in &projected{if historical_ids.contains(projection.source.as_str())||projection.witness_pins.iter().any(|w|historical_witnesses.contains(w.as_str())||seen.contains(w)){continue;}seen.extend(projection.witness_pins.clone());if counts[&projection.pin]!=1{ambiguous.push(json!({"sourceId":projection.source,"sourceSha256":projection.pin,"sourceScopeDigest":projection.scope,"competingProjectionCount":counts[&projection.pin],"mappingAmbiguous":true}));continue;}let evidence=source_relations::assess(projection,relation);
@@ -324,8 +327,10 @@ pub(in crate::cognition) fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeS
  let graph=graph_reports(&fit_tables,&evaluation,c)?;
  let projected=source_relations::study(&source_relations::project(q,fit,c)?,&source_relations::project(q,heldout,c)?);
  let composition=relational_composition::study(q,fit,heldout,c)?;
+ let concepts=match concept_schema::study(q,fit,heldout,c){Ok(v)=>v,Err(e) if e.starts_with("E_RESOURCE")=>vec![],Err(e)=>return Err(e)};
  let mut body=json!({"schema":"asterion.control.source-relational-principle-evidence/1","principles":reports,"conditionedPrinciples":conditioned,"graphCorrespondencePrinciples":graph,"crossDomainProjectedRelationPrinciples":projected,"rawRelationalCandidateExtentTruncated":raw_candidate_extent_truncated,"fitSourceIds":fit,"independentEvaluationSourceIds":heldout,"externalEffectsAuthorized":false,"activationAuthorized":false,"generalizationBeyondObservedCasesEstablished":false});
  if !composition.is_empty(){body["sourceDisjointExecutableCompositionPrinciples"]=json!(composition);}
+ if !concepts.is_empty(){body["sourceDisjointJointConceptPrinciples"]=json!(concepts);}
  let portable=capsule(&body);let predecessor=uncompressed_capsule(&body);
  Ok(json!({"body":body,"digest":sha(&body.to_string()),"portablePrincipleCapsule":portable,"preConsolidationCapsuleDigest":predecessor["digest"]}))
 }

@@ -1101,6 +1101,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::japanese_case_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::historical_owner_recall_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::project_intent_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::proposition_context_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
@@ -1116,6 +1117,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::goal_deliberation_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::source_revision_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::context_resume_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::proposition_context_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_context_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::owner_lexeme_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_review(s,grant,cancel)?{return Ok(());}
