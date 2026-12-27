@@ -142,6 +142,7 @@ fn describe(p:&Problem,scene:&Scene,states:&[usize],score:f64)->Value{
 pub(super) fn analyze(scene:&Scene,s:&Interaction,goal:&Value,response:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let available_work=grant["work"].as_u64().unwrap_or(10000);if available_work<64{return Ok(Value::Null);}let p=build(scene,goal,response,objective,grant,c)?;if p.vars.is_empty(){return Ok(Value::Null);}source_scene_joint_execution::analyze(&p,scene,s,grant,c)
 }
+pub(super) fn analyze_candidate(scene:&Scene,response:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{if grant["work"].as_u64().unwrap_or(10000)<64{return Ok(Value::Null);}let p=build(scene,&Value::Null,response,objective,grant,c)?;if p.vars.is_empty(){return Ok(Value::Null);}let mut v=source_scene_joint_execution::analyze_ephemeral(&p,scene,grant,c)?;v["actualSourceFactorExecutionContinuation"]=Value::Null;v["candidateProjectionOnly"]=json!(true);Ok(v)}
 pub(super) fn remember(s:&mut Interaction,state:&Value){source_scene_joint_execution::remember(s,state)}
 
 pub(super) fn statements(v:&Value)->Vec<String>{

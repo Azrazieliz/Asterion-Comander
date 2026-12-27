@@ -5,7 +5,7 @@
 use super::*;
 use std::collections::VecDeque;
 fn node_score(n:&Node,q:&BTreeSet<String>)->usize{n.labels.iter().filter(|x|!x.kind.contains("objective")&&!x.kind.contains("user")&&!x.kind.contains("prior-memory")).flat_map(|x|terms0(&x.value)).filter(|x|q.contains(x)).collect::<BTreeSet<_>>().len()}
-pub(super) fn nodes<'a>(g:&'a Graph,_s:&Interaction,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<&'a Node>,Value),String>{
+pub(super) fn nodes<'a>(g:&'a Graph,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<&'a Node>,Value),String>{
  let q=terms0(objective);let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut groups=BTreeMap::<String,Vec<(&Node,usize)>>::new();let mut anchors=BTreeSet::new();for n in g.nodes.values(){stop(c)?;if n.measurements.iter().any(|m|scope_of(n,m).is_some()){let score=node_score(n,&q);if score>0{anchors.insert(n.id.clone());}groups.entry(n.source.clone()).or_default().push((n,score));}}
  let mut neighbor=BTreeSet::new();for l in &g.links{if anchors.contains(&l.from){neighbor.insert(l.to.clone());}if anchors.contains(&l.to){neighbor.insert(l.from.clone());}}
  let mut queues=Vec::new();for (source,mut ns)in groups{ns.sort_by_key(|(n,score)|std::cmp::Reverse((*score,neighbor.contains(&n.id),n.measurements.iter().filter(|m|scope_of(n,m).is_some()).count())));let first=ns.first().map_or(0,|x|x.1);queues.push((first,source,VecDeque::from(ns)));}queues.sort_by_key(|r|std::cmp::Reverse(r.0));let mut queues=VecDeque::from(queues);let mut selected=Vec::new();let mut remaining_work=work/3;let mut remaining_memory=memory/5;let mut pending=Vec::new();let mut selected_roots=BTreeSet::new();
