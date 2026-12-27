@@ -837,7 +837,9 @@ fn shift_lines(node: &mut Value, lines: u64) {
         _ => {}
     }
 }
+#[path="go_source_semantics.rs"] mod go_source_semantics;
 pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    if request["entry"]["language"]=="go"{return go_source_semantics::import(request,cancel);}
     if request["entry"]["language"]=="rust"{return super::rust_repository::import(request,cancel);}
     if request["entry"]["language"]=="typescript"{return super::typescript_repository::import(request,cancel);}
     if matches!(request["entry"]["language"].as_str(),Some("c"|"cpp")){return crate::reasoning::source::c_values::import(request,cancel);}
@@ -1045,7 +1047,7 @@ struct RepositoryIndex {
 }
 fn source_language(path:&str)->&str{
     match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(){
-        "py"|"pyw"=>"python","rs"=>"rust","java"=>"java","kt"|"kts"=>"kotlin",
+        "py"|"pyw"=>"python","rs"=>"rust","go"=>"go","java"=>"java","kt"|"kts"=>"kotlin",
         "c"|"h"=>"c","cc"|"cpp"|"cxx"|"hpp"|"hh"|"hxx"=>"cpp","cs"=>"csharp",
         "js"|"mjs"|"cjs"=>"javascript","ts"|"tsx"|"mts"|"cts"=>"typescript","xml"=>"xml","gradle"=>"groovy",_=>"unresolved",
     }
@@ -1239,7 +1241,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
         let idx=state.kotlin_reindex[0];let pin=&state.manifest[idx];let path=pin["path"].as_str().unwrap();let language=pin["language"].as_str().unwrap();let source=ordered[path]["source"].as_str().unwrap();let available=memory.saturating_sub(resident);
         if (source.len()as u64).saturating_mul(64)>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add((source.len()as u64).saturating_mul(64))});break;}
-        let result=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":state.revision}],"memory_bytes":available}),cancel);
+        let result=if language=="go"{go_source_semantics::analyze(path,source,&state.revision,cancel)}else{crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":state.revision}],"memory_bytes":available}),cancel)};
         let unit=match result{Ok(result)=>{let file=&result["files"][0];if file["source_sha256"]!=pin["sourceSha256"]||file["path"]!=pin["path"]{return Err("E_INTEGRITY: Structural reindex source receipt changed".into());}
             json!({"path":path,"module":pin["module"],"language":language,"sourceSha256":pin["sourceSha256"],"status":"indexed","file":file,"calls":result["calls"],"dependencies":result["dependencies"]})},
             Err(e) if e.starts_with("E_CANCELLED:")=>{blocker=json!({"kind":"interrupted"});break;},Err(e) if e.starts_with("E_RESOURCE:")=>{blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e});break;},
@@ -1253,7 +1255,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let source=ordered[path]["source"].as_str().unwrap();
         let available=memory.saturating_sub(resident);
         if (source.len() as u64).saturating_mul(64)>available{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add((source.len() as u64).saturating_mul(64))});break;}
-        let inspected=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":state.revision}],"memory_bytes":available}),cancel);
+        let inspected=if language=="go"{go_source_semantics::analyze(path,source,&state.revision,cancel)}else{crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":state.revision}],"memory_bytes":available}),cancel)};
         let unit=match inspected{
             Ok(result)=>{
                 let file=&result["files"][0];if file["source_sha256"]!=pin["sourceSha256"]||file["path"]!=pin["path"]{return Err("E_INTEGRITY: source index receipt mismatch".into());}

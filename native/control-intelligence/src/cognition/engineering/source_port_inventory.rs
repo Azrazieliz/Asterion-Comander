@@ -10,7 +10,7 @@ use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::at
 fn canonical_name(e:&Value)->Result<String,String>{let lang=nonempty(e,"language")?;let path=nonempty(e,"path")?;let symbol=nonempty(e,"symbol")?;let pin=digest("control.source-port.declaration-identity",&json!({"language":lang,"path":path,"symbol":symbol,"type":e["type"],"module":e["module"],"parameterTypes":e["parameterTypes"]}))?;Ok(format!("{lang}:{path}::{symbol}:{}",&pin[..12]))}
 pub(super) fn declarations(snapshot:&Value,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Declaration>,String>{
  let m=grant["memoryBytes"].as_u64().unwrap_or(128<<20);let files=snapshot["files"].as_array().ok_or("E_SCOPE: original exact repository source extent")?;let rust_roots=files.iter().filter(|v|v["path"].as_str().is_some_and(|p|p=="lib.rs"||p.ends_with("/lib.rs"))).count();
- let foreign=files.iter().any(|r|r["path"].as_str().is_some_and(|p|[".java",".kt",".kts",".py",".ts",".tsx",".js",".jsx",".c",".h",".cc",".cpp",".hpp"].iter().any(|ext|p.ends_with(*ext))));
+ let foreign=files.iter().any(|r|r["path"].as_str().is_some_and(|p|[".go",".java",".kt",".kts",".py",".ts",".tsx",".js",".jsx",".c",".h",".cc",".cpp",".hpp"].iter().any(|ext|p.ends_with(*ext))));
  let mut out=vec![];let mut entries=BTreeSet::new();
  // Preserve exact existing Rust library exported-name identity. In a mixed
  // repository also discover ordinary typed owned non-Rust callable roles.
@@ -29,7 +29,7 @@ pub(super) fn declared(d:&Declaration)->Option<Value>{let s=&d.indexed["declared
 fn neutral_signature(d:&Declaration,binding:&Value)->Result<Value,String>{
  let native=&binding["originalDeclaredValueSignature"];let indexed=&d.indexed["declaredValueSignature"];
  let (input,output,authority)=match d.language.as_str(){
-  "rust"|"typescript"|"c"|"cpp"=>(native["inputProjection"].clone(),native["returnProjection"].clone(),"exact original source declaration plus native original linker"),
+  "go"|"rust"|"typescript"|"c"|"cpp"=>(native["inputProjection"].clone(),native["returnProjection"].clone(),"exact original source declaration plus native original linker"),
   "java"=>(source_projection::java(binding)?,binding["returnProjection"].clone(),"exact original Java callable declaration and resolved static source"),
   "kotlin"=>(binding["inputProjection"].clone(),binding["returnProjection"].clone(),"exact original Kotlin resolved value and record declaration"),
   "python"=>{

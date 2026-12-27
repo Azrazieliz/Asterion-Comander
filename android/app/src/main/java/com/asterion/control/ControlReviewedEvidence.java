@@ -50,14 +50,14 @@ final class ControlReviewedEvidence {
         private final Context app;private final java.util.List<Pin> pins;
         private final java.util.List<ControlRepositoryEvidence.Lease> repositories;
         private final java.util.List<ControlWorkEvidence.Lease> work;
-        private final java.util.Set<String> automaticWork;
+        private final java.util.Set<String> automaticWork;private final java.util.Map<String,JSONArray> retainedExperiences;
         private final java.util.List<ControlWorkEvidence.StatusLease> statuses;
         private final java.util.List<ControlConnectionEvidence.Lease> connections;
         Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories,
                    java.util.List<ControlWorkEvidence.Lease> work,java.util.Set<String> automaticWork,
-                   java.util.List<ControlWorkEvidence.StatusLease> statuses,java.util.List<ControlConnectionEvidence.Lease> connections){
+                   java.util.List<ControlWorkEvidence.StatusLease> statuses,java.util.List<ControlConnectionEvidence.Lease> connections,java.util.Map<String,JSONArray> retainedExperiences){
             this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);
-            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);this.statuses=java.util.List.copyOf(statuses);this.connections=java.util.List.copyOf(connections);
+            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);this.retainedExperiences=java.util.Map.copyOf(retainedExperiences);this.statuses=java.util.List.copyOf(statuses);this.connections=java.util.List.copyOf(connections);
         }
         JSONArray durableProjectPins()throws Exception{
             JSONArray out=new JSONArray();
@@ -70,7 +70,7 @@ final class ControlReviewedEvidence {
                 String root="reviewed-work:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("id",lease.id()).put("digest",lease.digest()));
                 JSONObject row=new JSONObject().put("taskId",lease.id()).put("resultDigest",lease.digest()).put("project",lease.project())
                     .put("conversation",lease.conversation()).put("sourceRoot",root);
-                if(automaticWork.contains(lease.id()))row.put("automatic",true);
+                if(automaticWork.contains(lease.id()))row.put("automatic",true);if(retainedExperiences.containsKey(lease.id()))row.put("qualifiedExperienceIds",retainedExperiences.get(lease.id()));
                 out.put(row);
             }
             return out;
@@ -126,8 +126,10 @@ final class ControlReviewedEvidence {
                     if(!item.current())return false;
                     if(ControlGoalLearningCycleWork.OP.equals(item.request().opt("operation"))&&!ControlCognitionRuntime.get(app).reviewedPrincipleWorkCurrent(item))return false;
                     if(automaticWork.contains(item.id())){
-                        JSONObject choice=item.tasks().automaticWorkChoice(item.id(),item.project(),item.conversation());
-                        if(choice==null||!item.digest().equals(choice.opt("resultDigest")))return false;
+                        JSONArray ids=retainedExperiences.get(item.id());
+                        if(ids!=null){for(int i=0;i<ids.length();i++){JSONObject saved=ControlAssistantMemory.currentContinualExperience(app,item.project(),item.conversation(),ids.getString(i));
+                            if(saved==null||!item.id().equals(saved.getJSONObject("originalWorkPin").opt("taskId"))||!item.digest().equals(saved.getJSONObject("originalWorkPin").opt("resultDigest")))return false;}}
+                        else{JSONObject choice=item.tasks().automaticWorkChoice(item.id(),item.project(),item.conversation());if(choice==null||!item.digest().equals(choice.opt("resultDigest")))return false;}
                     }
                 }
                 return true;}
@@ -177,19 +179,20 @@ final class ControlReviewedEvidence {
             if(!ControlCognitiveTasks.requestSha256(row).equals(ControlCognitiveTasks.requestSha256(repositoryPin(lease))))throw new SecurityException("reviewed_repository_context_changed");
             repositories.add(lease);
         }
-        HashSet<String> automaticWork=new HashSet<>();
+        HashSet<String> automaticWork=new HashSet<>();java.util.HashMap<String,JSONArray> retainedExperiences=new java.util.HashMap<>();
         for(int i=0;i<items.length();i++){
             JSONObject row=items.getJSONObject(i);
             boolean automatic=Boolean.TRUE.equals(row.opt("automatic"));
-            if(row.length()!=(automatic?6:5)||row.has("automatic")&&!automatic||!project.equals(row.opt("project"))||
+            JSONArray experienceIds=row.optJSONArray("qualifiedExperienceIds");
+            if(row.length()!=(automatic?6:5)+(experienceIds==null?0:1)||experienceIds!=null&&!automatic||row.has("automatic")&&!automatic||!project.equals(row.opt("project"))||
                 !conversation.equals(row.opt("conversation")))throw new SecurityException("reviewed_work_context_scope");
             if(automatic&&!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
-            ControlWorkEvidence.Admission admission=automatic?runtime.reviewedAutomaticWork(project,conversation,row.getString("taskId"),row.getString("resultDigest")):
-                runtime.reviewedWork(project,conversation,row.getString("taskId"),row.getString("resultDigest"));
+            ControlWorkEvidence.Admission admission=experienceIds!=null?runtime.reviewedRetainedExperience(project,conversation,experienceIds):automatic?runtime.reviewedAutomaticWork(project,conversation,row.getString("taskId"),row.getString("resultDigest")):
+                runtime.reviewedWork(project,conversation,row.getString("taskId"),row.getString("resultDigest"));if(experienceIds!=null)retainedExperiences.put(admission.lease().id(),experienceIds);
             if(!row.getString("sourceRoot").equals(admission.evidence().opt("sourceRoot")))throw new SecurityException("reviewed_work_context_changed");
             work.add(admission.lease());if(automatic)automaticWork.add(admission.lease().id());
         }
-        Validation validation=new Validation(app,pins,repositories,work,automaticWork,java.util.List.of(),java.util.List.of());
+        Validation validation=new Validation(app,pins,repositories,work,automaticWork,java.util.List.of(),java.util.List.of(),retainedExperiences);
         String exact=ControlCognitiveTasks.requestSha256(receipt);
         if(!validation.current()||(!exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins()))&&
             !exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins(false)))))
@@ -200,7 +203,7 @@ final class ControlReviewedEvidence {
     private final ArrayList<Pin> pins=new ArrayList<>();
     private final ArrayList<ControlRepositoryEvidence.Lease> repositories=new ArrayList<>();
     private final ArrayList<ControlWorkEvidence.Lease> work=new ArrayList<>();
-    private final HashSet<String> automaticWork=new HashSet<>();
+    private final HashSet<String> automaticWork=new HashSet<>();private final java.util.HashMap<String,JSONArray> retainedExperiences=new java.util.HashMap<>();
     private final ArrayList<ControlWorkEvidence.StatusLease> statuses=new ArrayList<>();
     private final ArrayList<ControlConnectionEvidence.Lease> connections=new ArrayList<>();
     private final HashSet<String> roots=new HashSet<>();
@@ -357,7 +360,7 @@ final class ControlReviewedEvidence {
             if(!needed.contains(root)||roots.contains(root))continue;
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
             ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
-            ControlWorkEvidence.Admission admission=automaticWork.contains(lease.id())?
+            ControlWorkEvidence.Admission admission=retainedExperiences.containsKey(lease.id())?runtime.reviewedRetainedExperience(lease.project(),lease.conversation(),retainedExperiences.get(lease.id())):automaticWork.contains(lease.id())?
                 runtime.reviewedAutomaticWork(lease.project(),lease.conversation(),lease.id(),lease.digest()):
                 runtime.reviewedWork(lease.project(),lease.conversation(),lease.id(),lease.digest());
             addWorkLease(admission.lease());
@@ -379,8 +382,10 @@ final class ControlReviewedEvidence {
             if(!project.equals(lease.project())||!conversation.equals(lease.conversation())||
                 !"typed-observation".equals(admission.evidence().opt("kind"))||!lease.current())
                 throw new SecurityException("automatic_work_reference_scope");
-            JSONObject choice=lease.tasks().automaticWorkChoice(lease.id(),project,conversation);
-            if(choice==null||!lease.digest().equals(choice.opt("resultDigest")))throw new SecurityException("automatic_work_receipt_revoked");
+            JSONArray ids=source.retainedExperienceIds();
+            if(ids.length()>0){for(int i=0;i<ids.length();i++){JSONObject saved=ControlAssistantMemory.currentContinualExperience(app,project,conversation,ids.getString(i));if(saved==null||!lease.id().equals(saved.getJSONObject("originalWorkPin").opt("taskId"))||!lease.digest().equals(saved.getJSONObject("originalWorkPin").opt("resultDigest")))throw new SecurityException("retained_experience_revoked");}retainedExperiences.put(lease.id(),ids);}
+            else{JSONObject choice=lease.tasks().automaticWorkChoice(lease.id(),project,conversation);
+                if(choice==null||!lease.digest().equals(choice.opt("resultDigest")))throw new SecurityException("automatic_work_receipt_revoked");}
             addWorkLease(lease);automaticWork.add(lease.id());
             JSONObject row=admission.evidence();if(roots.add(row.getString("sourceRoot")))sources.put(row);
         }
@@ -597,8 +602,8 @@ final class ControlReviewedEvidence {
         for(ControlWorkEvidence.Lease prior:work)if(prior.id().equals(lease.id())&&prior.digest().equals(lease.digest())&&prior.project().equals(lease.project())&&prior.conversation().equals(lease.conversation()))return;
         work.add(lease);
     }
-    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);for(ControlConnectionEvidence.Lease state:prior.connections)if(!connections.contains(state))connections.add(state);}}
-    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections);}
+    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);retainedExperiences.putAll(prior.retainedExperiences);for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);for(ControlConnectionEvidence.Lease state:prior.connections)if(!connections.contains(state))connections.add(state);}}
+    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections,retainedExperiences);}
     boolean current(){try{for(android.net.Uri uri:transientVisualSourceGrants)if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;return validation().current();}catch(RuntimeException revoked){return false;}}
     void requireCurrent(){if(!current())throw new SecurityException("reviewed_source_revision_revoked");}
     static String summary(JSONObject response,int limit){

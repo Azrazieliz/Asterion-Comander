@@ -5,7 +5,7 @@
 use serde_json::{json,Value};
 
 #[derive(Clone,Debug)]
-pub(super) struct Phrase{pub a:usize,pub b:usize,pub contour:String,pub duration:f64,pub pause:u32}
+pub(super) struct Phrase{pub a:usize,pub b:usize,pub contour:String,pub duration:f64,pub pause:u32,pub breath_boundary:bool}
 #[derive(Clone,Debug)]
 pub(super) struct Accent{pub a:usize,pub b:usize,pub emphasis:f64}
 #[derive(Clone,Debug)]
@@ -18,8 +18,8 @@ impl ExpressionPlan{
   let mut phrases=Vec::new();let mut end=0;
   for row in v["sourceSpeechPhrases"].as_array()?.iter().take(96){
    let(a,b)=span(row,text)?;let c=row["semanticPhraseContour"].as_str()?;let d=row["conditionalDurationScale"].as_f64()?;let p=row["conditionalBoundaryPauseMs"].as_u64()?;
-   if a<end||!(0.90..=1.15).contains(&d)||!(40..=260).contains(&p)||!matches!(c,"open-question"|"held-conditional"|"contrast-reset"|"continuing"|"completed"){return None;}
-   phrases.push(Phrase{a,b,contour:c.into(),duration:d,pause:p as u32});end=b;
+   if a<end||!(0.90..=1.15).contains(&d)||!(40..=260).contains(&p)||!matches!(c,"open-question"|"held-conditional"|"contrast-reset"|"continuing"|"completed"|"reorientation"){return None;}
+   phrases.push(Phrase{a,b,contour:c.into(),duration:d,pause:p as u32,breath_boundary:row["surfaceBoundary"]=="breath"});end=b;
   }
   if phrases.is_empty(){return None;}
   let mut accents=Vec::new();end=0;

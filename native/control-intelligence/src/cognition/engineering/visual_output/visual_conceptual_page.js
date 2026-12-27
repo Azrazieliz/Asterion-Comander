@@ -40,7 +40,7 @@
   }finally{stage.remove();}
  }
  apply.onclick=async()=>{if(!current)return;const next={...changes,geometry:{...changes.geometry},style:{...changes.style},activeRevision:null},g={...next.geometry[pick.value]};
-  if(curve.value==='auto')delete g.geometry;else g.geometry=curve.value;
+  delete g.referenceContourTransfer;if(curve.value==='auto')delete g.geometry;else g.geometry=curve.value;
   if(material.value==='auto'){delete g.material;delete g.layers;}else{g.material=material.value;g.layers=material.value==='matte'?1:3;}
   if(tone.value==='auto')delete next.style.tone;else next.style.tone=tone.value;
   next.geometry[pick.value]=g;history.push(changes);if(await render(next,'edit'))status.textContent='Original concepts and relationships retained; visual expression revised.';else history.pop();undo.disabled=!history.length;

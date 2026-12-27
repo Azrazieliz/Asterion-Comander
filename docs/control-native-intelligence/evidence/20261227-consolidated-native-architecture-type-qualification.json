@@ -1,0 +1,29 @@
+{
+  "schema": "asterion.control.consolidated-native-architecture-type-qualification/1",
+  "originalIntegratedSourceCheckpoint": "831e9291b66867f28a0ac54f35288b5a7de17dac",
+  "hostOnlyCorrectedSourceRevision": "8f3f3cbd9cbc1130fb022c11e02ea9d1a1eddb56",
+  "hostOnlyCorrectedTree": "1405306ed9f573b6e1a0825c996eb0df536f2635",
+  "nativeInputs": {
+    "schema": "asterion.control.native-inputs/2",
+    "sha256": "ffa2e35a70cab2ee1b2ac8ea863bf87bf42c21a5a3d494ae66623ec10d830dd2",
+    "files": 1443
+  },
+  "actualConsolidatedRustTypeCheck": true,
+  "actualCompilationMode": "cargo check --offline --locked --bin control-kernel; host rlib; no executable codegen",
+  "actualTypeCheckLogSha256": "aae401e99afbd0f53c8c8bf0cb1f32058693e69490a0e90894fc5b2c2f305b59",
+  "actualFinalCheckDurationSeconds": 271,
+  "actualIntegratedCore": [
+    "shared native meaning graph and scope",
+    "selective demand inference, exact relational joins and incremental revision",
+    "lifted causal agenda and competence gap extraction",
+    "shared experience/Work acquisition and self-evolution",
+    "native common constraint-propagating synthesis and original source architecture",
+    "unified visual/perceptual source scene and visual program"
+  ],
+  "corrections": "Two parser delimiter defects, twelve initial type diagnostics and one moved value diagnostic resolved in a consolidated correction batch; final check succeeded. Later independent source revisions are not included in this receipt.",
+  "runtimeBehaviorQualified": false,
+  "androidJniQualified": false,
+  "generalIntelligenceQualified": false,
+  "newIntermediateModelTraining": false,
+  "newBenchmarkLoop": false
+}

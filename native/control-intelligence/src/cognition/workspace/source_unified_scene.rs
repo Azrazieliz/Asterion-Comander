@@ -8,6 +8,8 @@ use super::*;
 mod source_unified_scene_memory;
 #[path="source_unified_multimodal.rs"]
 mod source_unified_multimodal;
+#[path="source_unified_auditory.rs"]
+mod source_unified_auditory;
 pub(super) fn remember(s:&mut Interaction,state:&Value){source_unified_scene_memory::remember(s,state)}
 
 #[derive(Clone,Debug,Serialize,PartialEq,Eq,PartialOrd,Ord)]
@@ -86,7 +88,7 @@ fn geometry(a:[f64;4],b:[f64;4])->Vec<(RelationKind,bool)>{
 }
 fn named(k:RelationKind)->&'static str{match k{RelationKind::LeftOf=>"projected left of",RelationKind::Above=>"projected above",RelationKind::Contains=>"projected containment",RelationKind::Overlaps=>"projected overlap",RelationKind::Disjoint=>"projected disjoint",RelationKind::EarlierThan=>"strictly earlier in source clock",RelationKind::SourcePart=>"source part",RelationKind::SourceConnection=>"source connection",RelationKind::RoleRecurrence=>"conditional role recurrence",RelationKind::EventParticipation=>"conditional event role",RelationKind::SemanticProposition=>"source semantic proposition",RelationKind::Other=>"other source relation"}}
 fn link_kind(v:&str)->RelationKind{if v.contains("part")||v.contains("subregion")||v.contains("contain"){RelationKind::SourcePart}else if v.contains("recurr")||v.contains("continuity")||v.contains("correspond"){RelationKind::RoleRecurrence}else if v.contains("event_role")||v.contains("participant"){RelationKind::EventParticipation}else if v.contains("connect"){RelationKind::SourceConnection}else{RelationKind::Other}}
-fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Scene,source_unified_scene_memory::WorkingRevision,Value),String>{
+fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Scene,source_unified_scene_memory::WorkingRevision,Value,Value),String>{
  let mut scene=Scene::new();let mut revision=source_unified_scene_memory::WorkingRevision::from_interaction(s);let facts=Facts::new(s);let q=terms0(objective);
  let mut nodes=g.nodes.values().filter(|n|!n.measurements.is_empty()).collect::<Vec<_>>();
  // Retain original source scopes broadly, then prioritize measured regions
@@ -101,7 +103,7 @@ fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Valu
   }
  }
  if g.source_roots.is_empty()||g.source_roots.iter().any(|r|!r.starts_with("reviewed-preview:"))||s.evidence.selected_only_vector_documents(){let adapter=super::source_unified_artifact_scene::observe(s,c)?;admit_artifacts(&mut scene,s,&facts,&adapter,c)?;}
- let multimodal=source_unified_multimodal::admit(&mut scene,s,goal,c)?;
+ let multimodal=source_unified_multimodal::admit(&mut scene,s,goal,c)?;let auditory=source_unified_auditory::admit(&mut scene,s,c)?;
  // Direct scope-local measurement relations. Comparisons consume exact
  // source-specific extents and actual clock guard; no cross-clock ordering.
  let mut scoped=BTreeMap::<Scope,Vec<String>>::new();for o in scene.occurrences.values(){scoped.entry(o.scope.clone()).or_default().push(o.id.clone());}
@@ -124,7 +126,7 @@ fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Valu
  for r in goal["actualOpenPerceptualConceptContext"]["conditionalFrozenOpenConceptNewSourceTransfer"].as_array().into_iter().flatten(){if r["priorOriginalSourceEvidenceRevalidated"]!=true{continue;}let(Some(name),Some(prior),Some(pin),Some(scope))=(r["conditionalPriorOriginalSourceConceptPhrase"].as_str(),r["actualPriorQualifiedSourceConceptId"].as_str(),r["actualCurrentOriginalSourceRasterSha256"].as_str(),r["actualCurrentCoordinateScope"].as_str())else{continue;};
   for a in r["actualCurrentConditionalConceptRegionAlternatives"].as_array().into_iter().flatten().take(4){let Some(node)=a["actualCurrentSourceRegionWitness"]["actualSourceNode"].as_str()else{continue;};for id in scene.by_node.get(node).cloned().unwrap_or_default(){let o=&scene.occurrences[&id];if !matches!(&o.scope,Scope::Raster{pin:p,coordinates:k} if p==pin&&k==scope){continue;}scene.concept(&id,name,"prior-source-disjoint-qualified-structural-association",o.source_facts.clone(),Some(prior.into()));}}
  }
- Ok((scene,revision,multimodal))
+ Ok((scene,revision,multimodal,auditory))
 }
 fn same_raster(o:&Occurrence,pin:&str,scope:&str)->bool{matches!(&o.scope,Scope::Raster{pin:p,coordinates:k} if p==pin&&k==scope)}
 fn semantic_constraints(scene:&mut Scene,s:&Interaction,goal:&Value,c:&AtomicBool)->Result<(),String>{
@@ -170,7 +172,7 @@ fn descriptions(scene:&Scene,objective:&str)->Value{
  let mut candidates=scene.concepts.iter().map(|x|{let matched=terms0(&x.phrase).intersection(&q).count();(matched,x)}).collect::<Vec<_>>();
  candidates.sort_by_key(|(hit,x)|std::cmp::Reverse((*hit,x.qualified_prior_reference.is_some())));
  let mut selected=BTreeSet::<String>::new();for(hit,x)in candidates.iter().take(20){if *hit>0{selected.insert(x.occurrence.clone());}}
- let mut temporal=scene.occurrences.values().filter(|o|o.observation_kind.contains("audio-envelope")||o.observation_kind.contains("preview-endpoint")||o.observation_kind.contains("pcm-host-clock")).map(|o|(o.source_cues.iter().flat_map(|x|terms0(&x.text)).filter(|x|q.contains(x)).count(),o.source_interval.as_ref().map(|i|i.end).unwrap_or(0),o)).collect::<Vec<_>>();temporal.sort_by_key(|(hit,t,_)|std::cmp::Reverse((*hit,*t)));for(_,_,o)in temporal.into_iter().take(6){selected.insert(o.id.clone());}
+ let audio_requested=token(objective).iter().any(|w|matches!(w.as_str(),"audio"|"sound"|"sounds"|"hear"|"heard"|"recording"|"speech"|"happening"|"meaning"|"describe"));let mut temporal=scene.occurrences.values().filter(|o|audio_requested&&o.observation_kind.contains("audio-")||o.observation_kind.contains("audio-envelope")||o.observation_kind.contains("preview-endpoint")||o.observation_kind.contains("pcm-host-clock")).map(|o|(o.source_cues.iter().flat_map(|x|terms0(&x.text)).filter(|x|q.contains(x)).count(),o.source_interval.as_ref().map(|i|i.end).unwrap_or(0),o)).collect::<Vec<_>>();temporal.sort_by_key(|(hit,t,_)|std::cmp::Reverse((*hit,*t)));for(_,_,o)in temporal.into_iter().take(6){selected.insert(o.id.clone());}
  if selected.is_empty(){for (_,x)in candidates.iter().take(8){selected.insert(x.occurrence.clone());}}
  let mut edges=scene.relations.values().filter(|r|selected.contains(&r.from)||selected.contains(&r.to)).collect::<Vec<_>>();
  edges.sort_by_key(|r|std::cmp::Reverse((selected.contains(&r.from)&&selected.contains(&r.to),r.status==Status::Measured,r.status==Status::Derived)));
@@ -182,15 +184,16 @@ fn descriptions(scene:&Scene,objective:&str)->Value{
  json!({"selectedOccurrenceIds":selected,"actualRelevantRelationIds":edges.into_iter().take(20).map(|r|&r.id).collect::<Vec<_>>(),"actualRelevantSemanticHypothesisAssessments":answer_rows,"actualCompetingRoleMeaningGroups":unresolved,"conditionalRoleCandidates":alternatives.values().flatten().map(|x|&x.id).take(16).collect::<Vec<_>>(),"objectiveTermsForRelevanceOnly":q})
 }
 pub(super) fn analyze(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
- let(mut scene,revision,multimodal)=admitted_scene(s,g,goal,objective,grant,c)?;if scene.occurrences.is_empty(){return Ok(Value::Null);}
+ let(mut scene,revision,multimodal,auditory)=admitted_scene(s,g,goal,objective,grant,c)?;if scene.occurrences.is_empty(){return Ok(Value::Null);}
  let timeline=source_unified_scene_memory::preview_revision(&mut scene,s,c)?;semantic_constraints(&mut scene,s,goal,c)?;closure(&mut scene,c)?;let response=descriptions(&scene,objective);let attention=source_unified_scene_memory::attention(&scene,&response,&timeline,objective);
  let mut roots=scene.occurrences.values().map(|o|o.source_root.clone()).collect::<BTreeSet<_>>();for f in scene.hypotheses.iter().flat_map(|h|h.source_facts.iter()).chain(scene.concepts.iter().flat_map(|h|h.source_facts.iter())).chain(scene.relations.values().flat_map(|h|h.source_facts.iter())){match f{SourceRef::OriginalFact{source_root,..}|SourceRef::SelectedArtifactSpan{source_root,..}=>{roots.insert(source_root.clone());}}}
- let working_revision=revision.receipt(&scene);let mut state=json!({"actualMultimodalSourceUpdate":multimodal,"actualPerceptualWorkingMemoryRevision":working_revision,"actualSourceScopedTemporalRevision":timeline,"actualAttentionAgenda":attention,"schema":"asterion.control.native-unified-perceptual-scene/1","actualSourceRoots":roots,"occurrences":scene.occurrences,"relations":scene.relations,"conceptCandidates":scene.concepts,"semanticHypotheses":scene.hypotheses,"objectiveInterpretation":response,"sourceScopePreserved":true,"physicalIdentityOrCauseNotEstablished":true,"newCaptureOrExecutionAuthorized":false});
+ let working_revision=revision.receipt(&scene);let mut state=json!({"actualUnifiedAuditorySourceContext":auditory,"actualMultimodalSourceUpdate":multimodal,"actualPerceptualWorkingMemoryRevision":working_revision,"actualSourceScopedTemporalRevision":timeline,"actualAttentionAgenda":attention,"schema":"asterion.control.native-unified-perceptual-scene/1","actualSourceRoots":roots,"occurrences":scene.occurrences,"relations":scene.relations,"conceptCandidates":scene.concepts,"semanticHypotheses":scene.hypotheses,"objectiveInterpretation":response,"sourceScopePreserved":true,"physicalIdentityOrCauseNotEstablished":true,"newCaptureOrExecutionAuthorized":false});
  if crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/3{return Ok(Value::Null);}
  state["actualCanonicalMeaningGraphProof"]=super::super::meaning_context::canonical_scene_proof(s,&state).unwrap_or_else(|_|json!({"status":"source-graph-proof-unresolved","physicalWorldTruthEstablished":false}));Ok(state)
 }
+pub(super) fn auditory_statements(v:&Value)->Vec<String>{source_unified_auditory::statements(v)}
 pub(super) fn statements(v:&Value)->Vec<String>{
- let mut text=Vec::new();let response=&v["objectiveInterpretation"];let mut role_groups=BTreeMap::<String,Vec<String>>::new();
+ let mut text=source_unified_auditory::statements(v);let response=&v["objectiveInterpretation"];let mut role_groups=BTreeMap::<String,Vec<String>>::new();
  let selected=response["selectedOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  for c in v["conceptCandidates"].as_array().into_iter().flatten(){let(Some(id),Some(label))=(c["occurrence"].as_str(),c["phrase"].as_str())else{continue;};if selected.contains(id){let row=role_groups.entry(id.into()).or_default();if !row.contains(&label.to_owned()){row.push(label.into());}}}
  let label=|id:&str|role_groups.get(id).and_then(|v|v.first()).map(|x|format!("region candidate ‘{x}’")).unwrap_or_else(||"unresolved source region".into());

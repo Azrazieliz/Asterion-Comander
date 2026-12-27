@@ -36,7 +36,7 @@ fn local(body:&Value,available:&BTreeMap<String,Value>,ports:&[String],groups:&[
 }
 fn emit(target:&str,module:&str,body:&Value,defs:&BTreeMap<String,Value>,ports:&BTreeMap<String,String>,root_modules:&[String],entry:bool)->Result<Value,String>{
  let p=program(body.clone(),defs);let (extension,text)=match target{
- "python"=>{let mut p=p;let(nodes,_)=analysis::inspect_nodes(&p,None)?;for n in nodes.iter().filter(|n|n.operation=="input"){let node=p.pointer_mut(&n.path).ok_or("E_INTEGRITY: original scoped module input")?;*node=json!({"op":"input","path":format!("/argument{}",node["path"].as_str().unwrap_or("")))};}
+ "python"=>{let mut p=p;let(nodes,_)=analysis::inspect_nodes(&p,None)?;for n in nodes.iter().filter(|n|n.operation=="input"){let node=p.pointer_mut(&n.path).ok_or("E_INTEGRITY: original scoped module input")?;*node=json!({"op":"input","path":format!("/argument{}",node["path"].as_str().unwrap_or(""))});}
  let(expr,prelude)=super::super::super::python_backend::compile_with_ports("",&json!({"parameters":["argument"]}),&p,ports)?;let imports=ports.values().map(|n|format!("from {n} import solve as _dep_{n}\n")).collect::<String>();let entries=ports.values().map(|n|format!("{n:?}: _dep_{n}")).collect::<Vec<_>>().join(", ");("py",format!("{imports}\n_module_dependencies = {{{entries}}}\ndef _asterion_local_port(name, value):\n    return _module_dependencies[name](value)\n\n{prelude}\ndef solve(argument):\n    return {expr}\n"))},
  "java"=>("java",super::super::super::mechanism_java::compile_ports(&p,module,ports)?),
  "kotlin"=>("kt",super::super::super::mechanism_kotlin::compile_ports(&p,module,ports)?),

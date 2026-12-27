@@ -41,7 +41,7 @@ fn passive_projection(s:&Interaction,text:&str,language:&str,pack:&control_langu
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence,"sourceCanonicalRoleAlternation":shape.evidence,"sourceRoleParticipants":[source_participant(s,text,nodes,shape.agent,&ap,&a,"subject"),source_participant(s,text,nodes,shape.patient,&bp,&b,"object")],"multilingualDiscourseReferences":([ar.clone(),br.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>())});if !typed.is_empty(){meaning["sourceTypedAnswerConstraints"]=json!(typed);}result.push(json!({"meaning":meaning,"sourceEvidence":evidence}));
  }Some(result)
 }
-fn derive_force(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,ask:bool)->Vec<Value>{
+pub(super) fn derive_force(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,ask:bool)->Vec<Value>{
  if let Some(rows)=passive_projection(s,text,language,pack,graph,rank,ask){return rows;}
  let Some(nodes)=graph["tokens"].as_array()else{return vec![];};let Some(root)=nodes.iter().find(|n|n["head"]==0&&n["partOfSpeech"]=="VERB")else{return vec![];};
  let Some(rid)=root["id"].as_u64()else{return vec![];};

@@ -50,6 +50,22 @@ fn clauses(text:&str)->Vec<(usize,usize,&'static str)>{
  if let Some((end,k))=pending{if text[start..end].chars().any(|v|v.is_alphanumeric()){out.push((start,end,k));}start=end;}
  if start<text.len()&&text[start..].chars().any(|v|v.is_alphanumeric()){out.push((start,text.len(),"sentence"));}out
 }
+/// Keep complete source role spans together when choosing a breath group.
+/// A long orthographic sentence can have several articulation groups; a
+/// split is a byte-exact existing token boundary, never new spoken content.
+fn articulation_groups(text:&str,accents:&[Value])->Vec<(usize,usize,&'static str)>{
+ let mut out=Vec::new();
+ for(a,b,terminal)in clauses(text){let ts=words(&text[a..b]).into_iter().map(|(x,y,w)|(x+a,y+a,w)).collect::<Vec<_>>();let mut first=0usize;let mut left=a;
+  while ts.len().saturating_sub(first)>24{
+   let lo=first+12;let hi=(first+22).min(ts.len()-2);let mut best=None::<(i32,usize)>;
+   for i in lo..=hi{let cut=ts[i].0;if accents.iter().any(|r|r["sourceStartByte"].as_u64().unwrap_or(0)<cut as u64&&r["sourceEndByte"].as_u64().unwrap_or(0)>cut as u64){continue;}
+    let edge=accents.iter().any(|r|r["sourceEndByte"].as_u64().is_some_and(|x|x>=ts[i-1].0 as u64&&x<=cut as u64));
+    let score=if edge{12}else{0}-(i as i32-(first+17)as i32).abs();if best.is_none_or(|(x,_)|score>x){best=Some((score,i));}}
+   let Some((_,i))=best else{break;};let cut=ts[i].0;if cut<=left{break;}out.push((left,cut,"breath"));left=cut;first=i;
+  }
+  out.push((left,b,terminal));
+ }out
+}
 pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  if s.phase!="done"||answer.is_empty()||answer.len()>16384||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja")||c.load(Ordering::Acquire){return Ok(Value::Null);}
  let text=prose(answer);if text.is_empty(){return Ok(Value::Null);}
@@ -72,11 +88,15 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  for a in anchors.iter().take(256){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native speech expression".into());}for span in exact_spans(&text,&a.phrase,&tokens).into_iter().take(4){let priority=usize::from(a.proof)*3+usize::from(a.kind!="request")*2+usize::from(a.kind=="contrast"||a.kind=="alternatives")*2;focus.push((priority,span,json!({"sourceStartByte":span[0],"sourceEndByte":span[1],"actualMeaningExpressionId":a.expression,"actualSemanticRole":a.kind,"actualQualificationScope":a.source_scope,"actualProofBackedSurfaceAnchor":a.proof})));}}
  focus.sort_by_key(|r|std::cmp::Reverse((r.0,r.1[1]-r.1[0])));let mut occupied=Vec::<[usize;2]>::new();let mut accents=Vec::new();for(_,span,v)in focus{if occupied.iter().any(|r|span[0]<r[1]&&r[0]<span[1]){continue;}occupied.push(span);accents.push(v);if accents.len()>=36{break;}}
  accents.sort_by_key(|r|r["sourceStartByte"].as_u64().unwrap_or(0));
- let mut segments=Vec::new();for(i,(a,b,boundary))in clauses(&text).into_iter().take(96).enumerate(){let local=accents.iter().filter(|r|r["sourceStartByte"].as_u64().is_some_and(|n|n>=a as u64)&&r["sourceEndByte"].as_u64().is_some_and(|n|n<=b as u64)).collect::<Vec<_>>();
+ let delivery=meaning_context::current_voice_delivery(s).unwrap_or(Value::Null);let interruption=delivery["actualPriorReplyInterruption"].is_object();
+ let mut segments=Vec::new();let mut previous_kind=String::new();for(i,(a,b,boundary))in articulation_groups(&text,&accents).into_iter().take(96).enumerate(){let local=accents.iter().filter(|r|r["sourceStartByte"].as_u64().is_some_and(|n|n>=a as u64)&&r["sourceEndByte"].as_u64().is_some_and(|n|n<=b as u64)).collect::<Vec<_>>();
   let kinds=local.iter().filter_map(|r|r["actualSemanticRole"].as_str()).collect::<BTreeSet<_>>();let uncertain=kinds.iter().any(|x|matches!(*x,"modal"|"conditional"|"hypothetical"|"attributed"|"alternatives"));let contrast=kinds.contains("contrast");let dense=words(&text[a..b]).len()>22;
-  let contour=if boundary=="question"{"open-question"}else if uncertain{"held-conditional"}else if contrast{"contrast-reset"}else if matches!(boundary,"continuation"|"clause"){"continuing"}else{"completed"};
-  segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":if uncertain||dense{1.08}else{1.0},"conditionalBoundaryPauseMs":match boundary{"paragraph"=>230,"sentence"|"question"|"exclamation"=>150,"clause"=>110,_=>70},"actualSemanticConstraintNotEmotionClassification":true}));
+  let contour=if i==0&&interruption{"reorientation"}else if boundary=="question"{"open-question"}else if uncertain{"held-conditional"}else if contrast{"contrast-reset"}else if matches!(boundary,"continuation"|"clause"|"breath"){"continuing"}else{"completed"};
+  let relationship=if i==0&&interruption{"restart-after-actual-owner-interruption"}else if i==0{"initial-source-utterance"}else if contour=="contrast-reset"{ "semantic-contrast"}else if previous_kind=="held-conditional"||uncertain{"conditional-continuation"}else if boundary=="breath"{"same-source-breath-group"}else{"ordinary-compositional-continuation"};
+  let count=words(&text[a..b]).len();let focus_count=local.len();let duration=(1.0+if uncertain{0.06}else{0.0}+if dense{0.045}else{0.0}+if i==0&&interruption{0.05}else{0.0}+((focus_count as f64/count.max(1)as f64).min(0.25))*0.12).clamp(0.95,1.15);
+  previous_kind=contour.into();
+  segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":match boundary{"paragraph"=>230,"breath"=>125,"sentence"|"question"|"exclamation"=>150,"clause"=>110,_=>70},"actualSemanticConstraintNotEmotionClassification":true}));
  }
- let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"sourceSpeechPhrases":segments,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
+ let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"sourceSpeechPhrases":segments,"actualPriorSourceDeliveryContext":if interruption{delivery["actualPriorReplyInterruption"].clone()}else{Value::Null},"previousReplyFullyHeardAssumed":false,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
  if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{return Ok(Value::Null);}Ok(receipt)
 }

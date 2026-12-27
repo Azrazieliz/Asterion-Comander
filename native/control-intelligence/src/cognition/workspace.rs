@@ -31,6 +31,7 @@ mod source_conditioned_task_outcomes;
 mod source_preview_region_delta;
 mod source_elysium_av_context;
 mod source_native_voice_revision;
+mod source_auditory_scene_admission;
 mod source_speech_expression;
 mod source_elysium_event_timeline;
 mod source_tracking_semantic_association;

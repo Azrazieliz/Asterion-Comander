@@ -322,13 +322,14 @@ fn visual_pin(facts:&mut VisualProofIndex,o:&Value,docs:&Value)->Option<SourcePi
   "raster"=>(Modality::Image,scope["pin"].as_str()?.to_owned(),scope["coordinates"].as_str()?.to_owned(),None,None),
   "clock"=>{
    let clock=scope["clock"].as_str()?;let units=scope["units"].as_str()?;let observation=o["observationKind"].as_str().unwrap_or("");
-   let audio=matches!(observation,"reviewed-foreground-accepted-audio-envelope"|"reviewed-accepted-pcm-energy-span"|"conditional-accepted-pcm-host-clock-projection");
-   let sha=if audio{o["sourceAttributes"].as_array().into_iter().flatten().find_map(|r|r["actualOriginalPcmSha256"].as_str()).or_else(||o["actualOriginalPcmSha256"].as_str())?.to_owned()}else{clock.to_owned()};
+   let pcm=o["sourceAttributes"].as_array().into_iter().flatten().find_map(|r|r["actualOriginalPcmSha256"].as_str()).or_else(||o["actualOriginalPcmSha256"].as_str());
+   let audio=pcm.is_some()||matches!(observation,"reviewed-foreground-accepted-audio-envelope"|"reviewed-accepted-pcm-energy-span"|"conditional-accepted-pcm-host-clock-projection"|"reviewed-original-audio-coarse-texture-episode"|"conditional-original-audio-native-recognition-context"|"conditional-native-acoustic-activity-interval"|"conditional-native-source-turn-boundary"|"conditional-accepted-native-acoustic-prefix");
+   let sha=if audio{pcm?.to_owned()}else{clock.to_owned()};
    if sha.len()!=64||!sha.bytes().all(|b|b.is_ascii_hexdigit()){return None;}
    // PCM frame coordinates and conditional device-clock projections are
    // not original presentation microsecond times. Preserve their exact
    // clock scope separately from the original media byte identity.
-   let interval=if units=="presentation-us"&&!audio{decode::<[i64;2]>(&json!([o["sourceInterval"]["start"],o["sourceInterval"]["end"]]),"original recording interval").ok().filter(|[a,b]|a<b)}else{None};
+   let interval=if !observation.starts_with("conditional-")&&(units=="presentation-us"||audio&&units=="original-pcm-relative-us"){decode::<[i64;2]>(&json!([o["sourceInterval"]["start"],o["sourceInterval"]["end"]]),"original recording interval").ok().filter(|[a,b]|a<b)}else{None};
    (if audio{Modality::Audio}else{Modality::Video},sha,format!("{clock}:{units}"),None,interval)
   },
   "artifact"=>{let sha=scope["pin"].as_str()?.to_owned();let witness=refs.iter().find(|r|r["authority"]=="selectedArtifactSpan"&&r["sourceRoot"]==root&&r["sourceArtifactSha256"]==sha)?;
@@ -353,7 +354,7 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value)->Result<BTr
  let endpoints=scene["relations"].as_object().into_iter().flatten().filter(|(id,_)|relation_ids.contains(id.as_str())).flat_map(|(_,r)|[r["from"].as_str(),r["to"].as_str()].into_iter().flatten()).collect::<BTreeSet<_>>();
  let mut occ=scene["occurrences"].as_object().into_iter().flatten().collect::<Vec<_>>();occ.sort_by(|(a,_),(b,_)|(!selected.contains(a.as_str()),!endpoints.contains(a.as_str())).cmp(&(!selected.contains(b.as_str()),!endpoints.contains(b.as_str()))).then(a.cmp(b)));
  for (id,o) in occ.into_iter().take(32){let Some(source)=visual_pin(&mut facts,o,&docs)else{continue;};let pin=g.add_source(source.clone())?;
-  let projected=o["observationKind"]=="conditional-accepted-pcm-host-clock-projection";let sc=scope(s,if projected{ScopeMode::Hypothetical}else{ScopeMode::Observation},&source.root,&digest("control.meaning.source-occurrence-binding",&json!([source.root,o["scope"]]))?,&s.language,s.time)?;
+  let projected=o["observationKind"].as_str().is_some_and(|v|v.starts_with("conditional-"));let sc=scope(s,if projected{ScopeMode::Hypothetical}else{ScopeMode::Observation},&source.root,&digest("control.meaning.source-occurrence-binding",&json!([source.root,o["scope"]]))?,&s.language,s.time)?;
   let term=g.add_term(&sc,if o["sourceInterval"].is_object(){TermKind::Event{identity:id.clone()}}else{TermKind::Entity{canonical:json!(id)}})?;
   let receipt=digest("control.meaning.exact-source-observation",o)?;
   let observation=expr(g,&sc,Expression::SourceObservation{content:None,modality:source.modality.clone(),occurrence:Some(term.clone()),receipt_digest:receipt.clone()},if projected{Qualification::Hypothetical}else{Qualification::ObservedSourceMeasurement},&pin)?;

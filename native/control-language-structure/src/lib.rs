@@ -12,6 +12,7 @@ pub mod objective;
 pub mod embedded;
 pub mod multilingual_pack;
 pub mod multilingual_surface;
+pub mod discourse_function_inventory;
 pub mod source_segmentation;
 pub mod parallel_role_acquisition;
 pub mod parallel_distributional;

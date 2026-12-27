@@ -28,7 +28,7 @@ impl Expr{
 }
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
 fn role(n:&Value)->&str{n["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("")}
-fn original_operator(language:&str,n:&Value)->Option<&'static str>{
+pub(super) fn original_operator(language:&str,n:&Value)->Option<&'static str>{
  if role(n)!="cc"||n["partOfSpeech"]!="CCONJ"{return None;}
  match(language,n["surface"].as_str()?.to_lowercase().as_str()){
   ("en","and")|("fr","et")|("de","und")=>Some("all"),
@@ -305,7 +305,25 @@ fn operator(lang:&str,kind:&str)->&'static str{match(lang,kind){
  ("fr","all")=>" et ",("fr","any")=>" ou ",("fr","given")=>"si ",("fr","then")=>", alors ",("fr","not")=>"non pas ",("de","all")=>" und ",("de","any")=>" oder ",("de","given")=>"wenn ",("de","then")=>", dann ",("de","not")=>"nicht ",(_,"all")=>" and ",(_,"any")=>" or ",(_,"given")=>"if ",(_,"then")=>", then ",_=>"not "
 }}
 fn render_expr(s:&Interaction,expr:&Expr,grant:&Value,c:&AtomicBool,depth:usize)->Result<Option<String>,String>{
- if depth>6{return Ok(None);}match expr{
+ if depth>6{return Ok(None);}
+ // The original scoped logical tree supplies the relation; a native
+ // multilingual surface may compose complete clauses only after the actual
+ // combined source grammar and exact target-role replay agree.
+ if matches!(s.language.as_str(),"fr"|"de")&&grant["work"].as_u64().unwrap_or(0)>=128{
+  use multilingual_discourse::Relation;
+  fn leaf(expr:&Expr)->Option<&Atom>{if let Expr::Ground{atoms,..}=expr{if let [a]=atoms.as_slice(){return Some(a);}}None}
+  let pair=match expr{
+   Expr::Ground{atoms,..}=>if let [a,b]=atoms.as_slice(){Some((a,b,Relation::All))}else{None},
+   Expr::All{children,..}|Expr::Any{children,..}=>if let [a,b]=children.as_slice(){leaf(a).zip(leaf(b)).map(|(a,b)|(a,b,if matches!(expr,Expr::All{..}){Relation::All}else{Relation::Any}))}else{None},
+   Expr::Given{guard,then,..}=>leaf(then).zip(leaf(guard)).map(|(a,b)|(a,b,Relation::Conditional)),_=>None};
+  if let Some((a,b,relation))=pair{if let (Some(left),Some(right))=(surface_graph::realize_multilingual(s,a,grant,c)?,surface_graph::realize_multilingual(s,b,grant,c)?){let mut scoped=grant.clone();scoped["work"]=json!(grant["work"].as_u64().unwrap_or(0).min(256));let witness=json!({"exactOriginalLogicalScope":expr.semantic_key(),"hypotheticalOrLogicalExpressionOnly":true,"worldFactsAsserted":false});if let Some(row)=multilingual_discourse::compose(s,&left,&right,relation,&witness,&scoped,c)?{return Ok(row["text"].as_str().map(|t|t.trim_end_matches(['.','!','?']).to_owned()));}
+    // Preserve the incumbent explicit logical presentation without running
+    // the same two independent leaf realizations again when composition
+    // fails its exact structural or scope check.
+    if let(Some(left),Some(right))=(left["text"].as_str(),right["text"].as_str()){let a=left.trim_end_matches(['.','!','?']);let b=right.trim_end_matches(['.','!','?']);let text=if relation==Relation::Conditional{format!("{}{}{}{}",operator(&s.language,"given"),b,operator(&s.language,"then"),a)}else{format!("{}{}{}",a,operator(&s.language,if relation==Relation::Any{"any"}else{"all"}),b)};return Ok(Some(text));}
+   }}
+ }
+ match expr{
  Expr::Ground{atoms,..}=>{let mut rows=vec![];for a in atoms{let Some(t)=render_atom(s,a,grant,c)?else{return Ok(None);};rows.push(t.trim_end_matches(['.','!','?','。','！','？']).to_owned());}Ok(Some(rows.join(operator(&s.language,"all"))))}
  Expr::Quantified{source_surface,..}|Expr::Event{source_surface,..}=>Ok(Some(source_surface.trim_end_matches(['.','!','?']).to_owned())),
  Expr::All{children,..}|Expr::Any{children,..}=>{let mut out=vec![];for child in children{let Some(text)=render_expr(s,child,grant,c,depth+1)?else{return Ok(None);};out.push(if matches!(child,Expr::Ground{..}){text}else{format!("({text})")});}Ok(Some(out.join(operator(&s.language,if matches!(expr,Expr::All{..}){"all"}else{"any"}))))}

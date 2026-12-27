@@ -1427,6 +1427,7 @@ pub(super) fn goal_agenda_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBo
 mod compositional_response;
 mod semantic_response_plan;
 mod meaning_response;
+mod multilingual_discourse;
 pub(super) fn semantic_communication_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if meaning_response::finish(s,grant,cancel)?{return Ok(true);}semantic_response_plan::finish(s,grant,cancel)}
 
 mod interlingual_dialogue;

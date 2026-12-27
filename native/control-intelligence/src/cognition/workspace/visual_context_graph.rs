@@ -64,6 +64,7 @@ mod source_unified_artifact_scene;
 /// Same canonical scene for selected inert vector artifacts without raster facts.
 pub(super) fn unified_artifact_scene(s:&Interaction,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{let g=Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0};source_unified_scene::analyze(s,&g,&Value::Null,objective,grant,c)}
 pub(super) fn unified_artifact_statements(v:&Value)->Vec<String>{source_unified_scene::statements(v)}
+pub(super) fn unified_auditory_statements(v:&Value)->Vec<String>{source_unified_scene::auditory_statements(v)}
 pub(super) fn remember_unified_scene(s:&mut Interaction,state:&Value){source_unified_scene::remember(s,state)}
 /// Same scene cognition for a reviewed live/ordinary source without
 /// rerunning all independent long-form observer interpretations.

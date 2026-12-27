@@ -151,36 +151,59 @@ impl Synthesizer {
     }
     pub(super) fn with_source_prosody(plan:PronunciationPlan,options:SynthesisOptions,profile:&super::source_prosody_profile::ProsodyProfile,learn_pitch:bool,learn_gain:bool)->Result<(Self,bool,bool),String>{
         profile.validate()?;let mut synth=Self::with_options(plan,options)?;
+        let(actual_pitch,actual_gain)=synth.apply_source_relative_contour(profile,learn_pitch,learn_gain,false)?;Ok((synth,actual_pitch,actual_gain))
+    }
+    /// Candidate contour transfer onto the same continuous phrase plan.
+    /// The incumbent reference is regenerated from exact composed unit
+    /// extents; preserve independent semantic/lexical emphasis residuals.
+    pub(super) fn apply_source_relative_contour(&mut self,profile:&super::source_prosody_profile::ProsodyProfile,learn_pitch:bool,learn_gain:bool,preserve_semantic_residual:bool)->Result<(bool,bool),String>{
+        profile.validate()?;let reference=phrase_trajectory(&self.plan,&self.extents);
         let(mut actual_pitch,mut actual_gain)=(false,false);let mut first=0usize;
-        while first<synth.plan.units.len(){
-            if synth.plan.units[first].phone==Phone::Pause{first+=1;continue;}
+        while first<self.plan.units.len(){
+            if self.plan.units[first].phone==Phone::Pause{first+=1;continue;}
             let mut last=first;
-            while last+1<synth.plan.units.len()&&(synth.plan.units[last+1].phone!=Phone::Pause||synth.plan.units[last+1].duration_ms<70){last+=1;}
-            let start=synth.extents[first].0;let end=synth.extents[last].1;let duration=(end-start).max(1)as f64;
-            let after=synth.plan.units[last].source_end_byte;let following=synth.plan.original_text.get(after..).unwrap_or("").trim_start().chars().next();
+            while last+1<self.plan.units.len()&&(self.plan.units[last+1].phone!=Phone::Pause||self.plan.units[last+1].duration_ms<70){last+=1;}
+            let start=self.extents[first].0;let end=self.extents[last].1;let duration=(end-start).max(1)as f64;
+            let after=self.plan.units[last].source_end_byte;let following=self.plan.original_text.get(after..).unwrap_or("").trim_start().chars().next();
             let neutral=!matches!(following,Some('?'|'？'|'!'|'！'|','|';'|':'|'、'|'，'|'；'));
             let median=|mut v:Vec<f64>|{v.sort_by(f64::total_cmp);v[v.len()/2]};
-            let baseline_pitch=median(synth.trajectories[first..=last].iter().flat_map(|t|t.pitch).collect());
-            let baseline_gain=median(synth.trajectories[first..=last].iter().flat_map(|t|t.gain).collect());
+            let baseline_pitch=median(reference[first..=last].iter().flat_map(|t|t.pitch).collect());
+            let baseline_gain=median(reference[first..=last].iter().flat_map(|t|t.gain).collect());
             for i in first..=last{
-                let a=profile.contour((synth.extents[i].0-start)as f64/duration);let b=profile.contour((synth.extents[i].1-start)as f64/duration);
-                let t=&mut synth.trajectories[i];
+                let a=profile.contour((self.extents[i].0-start)as f64/duration);let b=profile.contour((self.extents[i].1-start)as f64/duration);
+                let t=&mut self.trajectories[i];
                 // The independent comparison is between relative contours,
                 // not their product. Retain the incumbent absolute level
                 // and lexical unit stress, replacing only the selected
                 // relative trajectory. Neutral-source pitch evidence cannot
                 // replace the incumbent explicit question/exclamation shape.
-                if learn_pitch&&neutral{t.pitch=[(baseline_pitch*a.0).clamp(0.7,1.4),(baseline_pitch*b.0).clamp(0.7,1.4)];actual_pitch=true;}
-                if learn_gain{t.gain=[(baseline_gain*a.1).clamp(0.45,1.25),(baseline_gain*b.1).clamp(0.45,1.25)];actual_gain=true;}
+                if learn_pitch&&neutral{
+                    let residual=if preserve_semantic_residual{[t.pitch[0]/reference[i].pitch[0].max(0.4),t.pitch[1]/reference[i].pitch[1].max(0.4)]}else{[1.,1.]};
+                    t.pitch=[(baseline_pitch*a.0*residual[0]).clamp(0.7,1.4),(baseline_pitch*b.0*residual[1]).clamp(0.7,1.4)];actual_pitch=true;
+                }
+                if learn_gain{
+                    let residual=if preserve_semantic_residual{[t.gain[0]/reference[i].gain[0].max(0.4),t.gain[1]/reference[i].gain[1].max(0.4)]}else{[1.,1.]};
+                    t.gain=[(baseline_gain*a.1*residual[0]).clamp(0.45,1.25),(baseline_gain*b.1*residual[1]).clamp(0.45,1.25)];actual_gain=true;
+                }
             }first=last+1;
         }
         if !actual_pitch&&!actual_gain{return Err("E_PROSODY_SOURCE: measured contour has no applicable phrase in this utterance".into());}
-        Ok((synth,actual_pitch,actual_gain))
+        if preserve_semantic_residual{self.smooth_connected_expression();}Ok((actual_pitch,actual_gain))
     }
     /// Preserve the source-language pronunciation and lexical stress,
     /// then apply exact semantic clause pacing and relative focus. The same
     /// synthesis sample clock remains continuous across all phrases.
     pub(super) fn with_dialogue_expression(mut plan:PronunciationPlan,rate:u32,expression:&super::source_dialogue_expression::ExpressionPlan)->Result<Self,String>{
+        // Only a source-token boundary identified by the joint semantic
+        // planner can introduce a breath pause. Preserve every lexical
+        // phone and its original source span (including multilingual ones).
+        for p in expression.phrases.iter().filter(|p|p.breath_boundary).rev(){
+            let at=p.b;let Some(i)=plan.units.iter().position(|u|u.source_start_byte>=at)else{continue;};if i==0{continue;}
+            if plan.units[i-1].source_end_byte>at||plan.units[i].source_start_byte<at{continue;}
+            if plan.units[i-1].phone==Phone::Pause{plan.units[i-1].duration_ms=plan.units[i-1].duration_ms.max(p.pause);}else if plan.units[i].phone==Phone::Pause{plan.units[i].duration_ms=plan.units[i].duration_ms.max(p.pause);}else{
+                let language=plan.units[i-1].language;plan.units.insert(i,super::pronunciation::SpeechUnit{phone:Phone::Pause,duration_ms:p.pause,pitch_scale:1.,end_pitch_scale:1.,source_start_byte:at,source_end_byte:at,language});
+            }
+        }
         let mut focus=Vec::with_capacity(plan.units.len());
         for u in &mut plan.units{
             let a=u.source_start_byte;let b=u.source_end_byte;let emphasis=expression.accent(a,b);
@@ -198,11 +221,23 @@ impl Synthesizer {
             let u=&synth.plan.units[i];if u.phone==Phone::Pause{continue;}
             let Some(p)=expression.at(u.source_start_byte,u.source_end_byte)else{continue;};
             let extent=(p.b-p.a).max(1)as f64;let x=((u.source_start_byte.saturating_sub(p.a))as f64/extent).clamp(0.,1.);let y=((u.source_end_byte.saturating_sub(p.a))as f64/extent).clamp(0.,1.);
-            let contour=|t:f64|{let tail=((t-0.64)/0.36).clamp(0.,1.);let rise=tail*tail*(3.-2.*tail);match p.contour.as_str(){"held-conditional"=>0.045*rise,"contrast-reset"=>0.045*(1.-t)+0.04*(std::f64::consts::PI*t).sin(),"continuing"=>0.035*rise,"open-question"=>0.045*rise,_=>-0.02*rise}};
+            let contour=|t:f64|{let tail=((t-0.64)/0.36).clamp(0.,1.);let rise=tail*tail*(3.-2.*tail);match p.contour.as_str(){"held-conditional"=>0.045*rise,"contrast-reset"=>0.045*(1.-t)+0.04*(std::f64::consts::PI*t).sin(),"reorientation"=>0.03*(1.-t)+0.025*(std::f64::consts::PI*t).sin(),"continuing"=>0.035*rise,"open-question"=>0.045*rise,_=>-0.02*rise}};
             let e=focus[i];let t=&mut synth.trajectories[i];
             t.pitch[0]=(t.pitch[0]*(1.+contour(x)+e)).clamp(0.70,1.42);t.pitch[1]=(t.pitch[1]*(1.+contour(y)+e*0.75)).clamp(0.70,1.42);
             t.gain[0]=(t.gain[0]*(1.+e*0.65)).clamp(0.45,1.18);t.gain[1]=(t.gain[1]*(1.+e*0.35)).clamp(0.45,1.18);
-        }Ok(synth)
+        }synth.smooth_connected_expression();Ok(synth)
+    }
+    /// Jointly smooth adjacent relative expression trajectories at actual
+    /// connected-source boundaries. Breath and punctuation retain their
+    /// separate reset; lexical stress remains a separate multiplicative
+    /// source-language control.
+    fn smooth_connected_expression(&mut self){
+        if self.trajectories.len()<2{return;}
+        for i in 1..self.trajectories.len(){if self.plan.units[i-1].phone==Phone::Pause||self.plan.units[i].phone==Phone::Pause{continue;}
+            let (left,right)=self.trajectories.split_at_mut(i);let a=&mut left[i-1];let b=&mut right[0];
+            let pitch=(a.pitch[1]*b.pitch[0]).max(0.04).sqrt().clamp(0.70,1.42);let gain=(a.gain[1]*b.gain[0]).max(0.04).sqrt().clamp(0.45,1.25);let air=(a.air[1]+b.air[0])*0.5;
+            a.pitch[1]=pitch;b.pitch[0]=pitch;a.gain[1]=gain;b.gain[0]=gain;a.air[1]=air;b.air[0]=air;
+        }
     }
     pub(super) fn dialogue_expression_timing(&self,expression:&super::source_dialogue_expression::ExpressionPlan)->serde_json::Value{
         let mut rows=Vec::new();

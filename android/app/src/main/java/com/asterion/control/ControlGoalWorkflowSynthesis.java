@@ -969,7 +969,18 @@ final class ControlGoalWorkflowSynthesis {
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();skills.put(name,projectCaps.getJSONObject(name));}
         JSONArray methodDigests=new JSONArray();JSONArray methodPins=projectCatalog.optJSONArray("methodPins");
         if(methodPins!=null)for(int i=0;i<methodPins.length();i++)methodDigests.put(methodPins.getJSONObject(i).getString("artifactDigest"));
+        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,true);
         JSONObject memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience");
+        java.util.HashSet<String> liveArtifacts=new java.util.HashSet<>();for(var it=skills.keys();it.hasNext();){JSONObject cap=skills.optJSONObject(it.next());if(cap!=null)liveArtifacts.add(cap.optString("digest"));}
+        if(evidence.observations.length()>0)liveArtifacts.add("current-original-structured-observation");
+        JSONArray durable=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,objective,liveArtifacts),reopened=new JSONArray();java.util.LinkedHashMap<String,JSONArray> witnessGroups=new java.util.LinkedHashMap<>();
+        java.util.LinkedHashSet<String> durableWorkIds=new java.util.LinkedHashSet<>(),durableRoots=new java.util.LinkedHashSet<>();
+        for(int i=0;i<durable.length();i++){JSONObject saved=durable.getJSONObject(i);String task=saved.getJSONObject("originalWorkPin").getString("taskId");witnessGroups.computeIfAbsent(task,k->new JSONArray()).put(saved.getString("recordId"));}
+        for(var group:witnessGroups.entrySet())try{
+            ControlWorkEvidence.Admission admission=ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());if(admission==null)continue;
+            JSONObject attachment=new JSONObject(admission.evidence().getString("text"));JSONArray witnesses=attachment.getJSONArray("actualRetainedQualifiedExperienceWitnesses");
+            for(int j=0;j<witnesses.length();j++)reopened.put(witnesses.getJSONObject(j));durableWorkIds.add(admission.lease().id());durableRoots.add(admission.evidence().getString("sourceRoot"));
+        }catch(SecurityException revoked){/* Another independent source may remain live. */}
         JSONObject acceptedMeaning=null;JSONArray retained=discourse==null?null:discourse.optJSONArray("sourceRelationalPrincipleCredibility");
         if(retained!=null)for(int i=retained.length()-1;i>=0;i--){
             JSONObject candidate=retained.optJSONObject(i),b=candidate==null?null:candidate.optJSONObject("body");
@@ -978,12 +989,11 @@ final class ControlGoalWorkflowSynthesis {
                 acceptedMeaning=candidate;
             }
         }
-        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,true);
         JSONArray progress=settledProgress(ts,project,conversation,selectedWork);
         JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"build hybrid workflow to "+objective,call);
         JSONObject q=new JSONObject().put("operation",reviewedDiscovery==null?"cognition.integration.hybrid_workflow.next_discovery":"cognition.integration.hybrid_workflow.advance_next_discovery")
             .put("objective",objective).put("skills",skills).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes).put("originalExplanatoryDocuments",evidence.explanatoryDocuments)
-            .put("selectedSettledWork",progress).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory).put("externalEffectsAuthorized",false)
+            .put("selectedSettledWork",progress).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory).put("actualHostRevalidatedDurableExperienceWitnesses",reopened).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(catalog!=null)q.put("catalog",catalog);
         if(goalDraft!=null)q.put("goalDraft",goalDraft);
@@ -1024,7 +1034,11 @@ final class ControlGoalWorkflowSynthesis {
         JSONArray currentProgress=settledProgress(ts,project,conversation,selectedWork);
         JSONObject now=cognition.reviewedContext(project,conversation),next=now==null?null:now.optJSONObject("discourse");
         JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
-        if(currentSkills==null)currentSkills=new JSONObject();
+        if(currentSkills==null)currentSkills=new JSONObject();else currentSkills=new JSONObject(currentSkills.toString());
+        ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
+        cognition.validateReviewedContextPin(ctx,project,conversation);
+        for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
+        for(var group:witnessGroups.entrySet())if(durableWorkIds.contains(group.getKey()))ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());
         if(!pin(skills).equals(pin(currentSkills))||!evidence.observations.toString().equals(current.observations.toString())
             ||!evidence.scopes.toString().equals(current.scopes.toString())||!progress.toString().equals(currentProgress.toString())
             ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
@@ -1032,8 +1046,10 @@ final class ControlGoalWorkflowSynthesis {
         LinkedHashSet<String> deps=new LinkedHashSet<>();
         for(int i=0;i<evidence.evidenceDependencies.length();i++)deps.add(evidence.evidenceDependencies.getString(i));
         for(int i=0;i<progress.length();i++)deps.add(progress.getJSONObject(i).getString("taskId"));
+        deps.addAll(durableWorkIds);
         LinkedHashSet<String> roots=new LinkedHashSet<>();
         for(int i=0;i<evidence.sourceDependencies.length();i++)roots.add(evidence.sourceDependencies.getString(i));
+        roots.addAll(durableRoots);
         JSONArray liveRoots=projectCatalog.getJSONArray("sourceDependencies");for(int i=0;i<liveRoots.length();i++)roots.add(liveRoots.getString(i));
         for(String key:new String[]{"capsulePins","methodPins"}){JSONArray entries=projectCatalog.optJSONArray(key);if(entries!=null)for(int i=0;i<entries.length();i++)deps.add(entries.getJSONObject(i).getString("originTaskId"));}
         if(acceptedMeaning!=null){JSONArray sr=acceptedMeaning.getJSONObject("body").getJSONArray("sourceDependencies");for(int i=0;i<sr.length();i++)roots.add(sr.getString(i));}

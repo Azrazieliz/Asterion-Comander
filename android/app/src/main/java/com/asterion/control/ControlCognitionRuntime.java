@@ -468,7 +468,9 @@ public final class ControlCognitionRuntime {
         }
         return result;
     }
-    record AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission){}
+    record AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission,JSONArray retainedExperienceIds){
+        AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission){this(name,admission,new JSONArray());}
+    }
     record AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,java.util.List<ControlWorkEvidence.StatusAdmission> statuses,boolean partial){
         AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,boolean partial){this(sources,java.util.List.of(),partial);}
     }
@@ -489,10 +491,15 @@ public final class ControlCognitionRuntime {
     AutomaticWorkRecall automaticWorkRecall(String project,String conversation,String original,String language,
                                            JSONObject liveContext,boolean useSavedContext,java.util.function.BooleanSupplier cancelled)throws Exception{
         boolean settled=tasks.hasAutomaticWork(project,conversation,cancelled),pending=tasks.hasWorkStatus(project,conversation,cancelled);
-        if(!settled&&!pending)return new AutomaticWorkRecall(java.util.List.of(),false);
+        JSONArray recalled=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,original,java.util.Set.of());
+        if(!settled&&!pending&&recalled.length()==0)return new AutomaticWorkRecall(java.util.List.of(),false);
         RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,original,language,retrievalContext(project,conversation,liveContext,useSavedContext),cancelled);
-        if(interpretation.nonQuery())return new AutomaticWorkRecall(java.util.List.of(),false);
         String query=original+" "+interpretation.hint();
+        recalled=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,query,java.util.Set.of());
+        // Prior qualified competence may inform a new goal as a conditional
+        // read-only reference, while generic Work/status retrieval remains
+        // restricted to existing query intents.
+        if(interpretation.nonQuery()){settled=false;pending=false;if(recalled.length()==0)return new AutomaticWorkRecall(java.util.List.of(),false);}
         JSONArray choices=settled?tasks.automaticWorkChoices(project,conversation,query,cancelled):new JSONArray();
         java.util.ArrayList<AutomaticWorkSource> selected=new java.util.ArrayList<>();boolean partial=false;
         for(int i=0;i<choices.length();i++){
@@ -503,6 +510,17 @@ public final class ControlCognitionRuntime {
                 selected.add(new AutomaticWorkSource(choice.getString("name"),admission));
             }catch(SecurityException|IllegalArgumentException unavailable){partial=true;}
         }
+        // The general automatic Work selector excludes original goal
+        // studies. Reopen only an individually retained independently
+        // qualified witness with exact original Work lease, not that Work's
+        // historical inputs or execution proposal.
+        java.util.LinkedHashMap<String,JSONArray> groups=new java.util.LinkedHashMap<>();
+        for(int i=0;i<recalled.length();i++){JSONObject v=recalled.getJSONObject(i);String task=v.getJSONObject("originalWorkPin").getString("taskId");groups.computeIfAbsent(task,k->new JSONArray()).put(v.getString("recordId"));}
+        for(var entry:groups.entrySet()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("continual_experience_retrieval_cancelled");
+            try{ControlWorkEvidence.Admission a=reviewedRetainedExperience(project,conversation,entry.getValue());if(a!=null){selected.removeIf(x->x.admission().lease().id().equals(a.lease().id()));selected.add(new AutomaticWorkSource("Retained original source qualification",a,entry.getValue()));}}
+            catch(SecurityException unavailable){partial=true;}
+        }
         java.util.ArrayList<ControlWorkEvidence.StatusAdmission> statuses=new java.util.ArrayList<>();
         JSONArray state=pending?tasks.workStatusChoices(project,conversation,query,cancelled):new JSONArray();
         for(int i=0;i<state.length();i++){
@@ -511,6 +529,32 @@ public final class ControlCognitionRuntime {
             catch(SecurityException changed){partial=true;}
         }
         return new AutomaticWorkRecall(java.util.List.copyOf(selected),java.util.List.copyOf(statuses),partial);
+    }
+    ControlWorkEvidence.Admission reviewedRetainedExperience(String project,String conversation,JSONArray ids)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app)||ids.length()==0||ids.length()>16)throw new SecurityException("retained_experience_history_scope");
+        JSONArray witnesses=new JSONArray();JSONObject work=null;java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(int i=0;i<ids.length();i++){String id=ids.getString(i);if(!seen.add(id))throw new SecurityException("duplicate_retained_experience");JSONObject retained=ControlAssistantMemory.currentContinualExperience(app,project,conversation,id);
+            if(retained==null)throw new SecurityException("retained_experience_revoked");JSONObject pin=retained.getJSONObject("originalWorkPin");
+            if(work!=null&&!ControlCognitiveTasks.requestSha256(work).equals(ControlCognitiveTasks.requestSha256(pin)))throw new SecurityException("retained_experience_work_scope");
+            work=pin;witnesses.put(retained.getJSONObject("witness"));}
+        ControlWorkEvidence.Admission original=ControlWorkEvidence.open(tasks,cognition,project,conversation,work.getString("taskId"),work.getString("resultDigest"));
+        if(!original.lease().current()||!work.getString("sourceRoot").equals(original.evidence().opt("sourceRoot")))throw new SecurityException("retained_experience_original_work_revoked");
+        // Revalidate exact original source/pointer identities; this only
+        // reopens the existing receipt and never executes its old study.
+        JSONObject current=ControlGoalWorkflowSynthesis.reviewedContinualExperienceAttachment(app,tasks,cognition,nativeCognition,original.lease(),this::cognitiveQuantum);
+        JSONObject principle=null;
+        for(int i=0;i<witnesses.length();i++){JSONObject w=witnesses.getJSONObject(i),e=w.getJSONObject("originalEvidenceReceipt");
+            if("native-qualified-observed-principle".equals(w.opt("kind"))){
+                if(principle==null)principle=ControlGoalLearningCycleWork.reviewedPrincipleAttachment(app,tasks,cognition,nativeCognition,original.lease(),this::cognitiveQuantum);
+                if(principle==null||!principle.getString("originalStudyDigest").equals(e.opt("actualOriginalPrincipleStudyDigest")))throw new SecurityException("retained_observed_principle_original_study_changed");
+            }else if(current==null)throw new SecurityException("retained_experience_original_qualification_revoked");
+        }
+        JSONObject row=new JSONObject(original.evidence().toString()),attachment=new JSONObject().put("schema","asterion.control.reviewed-work-continual-experience-attachment/1")
+            .put("taskId",original.lease().id()).put("resultDigest",original.lease().digest()).put("sourceRoot",row.getString("sourceRoot"))
+            .put("actualNativeIndependentOutcomes",new JSONArray()).put("actualIndependentRelationalMechanismStudies",new JSONArray()).put("actualRetainedQualifiedExperienceWitnesses",witnesses)
+            .put("hostSelectedOriginalSourcesRevalidated",true).put("historicalValuesAreNotInvocationDefaults",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
+        String text=attachment.toString();row.put("text",text).put("sourceSha256",sha256(text)).put("facts",new JSONArray());
+        return new ControlWorkEvidence.Admission(original.lease(),row);
     }
     ControlWorkEvidence.Admission reviewedAutomaticWork(String project,String conversation,String id,String digest)throws Exception{
         JSONObject choice=tasks.automaticWorkChoice(id,project,conversation);

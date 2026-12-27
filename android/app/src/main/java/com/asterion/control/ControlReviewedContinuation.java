@@ -147,6 +147,7 @@ final class ControlReviewedContinuation {
                 JSONObject row=rows.getJSONObject(i);
                 for(String key:new String[]{"taskId","sourceRoot","originalRoot"}){String id=row.optString(key,"");if(!id.isBlank())ids.add(id);}
                 JSONArray roots=row.optJSONArray("sourceRoots");for(int j=0;roots!=null&&j<roots.length();j++)ids.add(roots.getString(j));
+                JSONArray qualifications=row.optJSONArray("qualifiedExperienceIds");for(int j=0;qualifications!=null&&j<qualifications.length();j++)ids.add(qualifications.getString(j));
             }
         }
         JSONArray backing=pins.getJSONArray("backing");for(int i=0;i<backing.length();i++)ids.add(backing.getString(i));

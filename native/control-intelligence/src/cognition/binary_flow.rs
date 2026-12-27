@@ -5,6 +5,7 @@
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
+mod fixed_point;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Abstract { Unknown, Entry(u8,i64), Literal(u64), Address(u64) }
@@ -117,9 +118,10 @@ pub(super) fn function(words:&[u32],address:u64,start:usize,symbols:&BTreeMap<u6
   unsupported+=1;reset(&mut regs);
  }
  let mut wordbytes=Vec::with_capacity(n*4);for &word in words{wordbytes.extend(word.to_le_bytes());}
+ let fixed=if starts.len()>1||reads>0||writes>0{fixed_point::analyze(words,address,start,&blocks,starts.len()<=block_limit,event_budget,c)?}else{json!({"state":"single-block-scalar-source-path","additionalFixedPointRequired":false})};
  Ok(json!({"schema":"asterion.control.aarch64-source-structural-flow/1","originalInstructionWordSha256":crate::voice::scorer::sha256(&wordbytes),"declaredFunctionWordsVisited":n,
   "representedInstructions":supported,"unrepresentedInstructions":unsupported,"allStaticBlockBoundariesRepresented":starts.len()<=block_limit,"sourceEvidenceBudgetExhausted":*event_budget==0,
   "basicBlocks":blocks,"sourceLinkedEvidence":evidence,"observedScalarReads":reads,"observedScalarWrites":writes,"observedDirectCalls":calls,
-  "observedBackwardBranches":loops,"abstractValueScope":"straight-line only; merged or unsupported paths unresolved",
+  "observedBackwardBranches":loops,"actualWholeFunctionAbstractFixedPoint":fixed,"abstractValueScope":"exact decoded straight-line and conditional merged fixed-point path roles; unsupported effects unresolved",
   "dynamicExecutionEstablished":false,"decompiledSemanticsEstablished":false}))
 }

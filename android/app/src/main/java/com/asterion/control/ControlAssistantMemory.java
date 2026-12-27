@@ -39,7 +39,7 @@ final class ControlAssistantMemory {
     private ControlAssistantMemory(){}
 
     private static final class Database extends SQLiteOpenHelper {
-        Database(Context c){super(c,DB,null,5);}
+        Database(Context c){super(c,DB,null,6);}
         @Override public void onCreate(SQLiteDatabase db){
             db.execSQL("CREATE TABLE IF NOT EXISTS memory("+
                 "id TEXT PRIMARY KEY, project TEXT NOT NULL, origin TEXT NOT NULL,"+
@@ -48,13 +48,14 @@ final class ControlAssistantMemory {
             createConversations(db);
             createProjectSources(db);
             createSourceIndexes(db);
-            createReviewedContinuations(db);
+            createReviewedContinuations(db);createContinualExperience(db);
         }
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
             if(oldVersion==1&&newVersion>=2){createConversations(db);oldVersion=2;}
             if(oldVersion==2&&newVersion>=3){createProjectSources(db);oldVersion=3;}
             if(oldVersion==3&&newVersion>=4){createSourceIndexes(db);oldVersion=4;}
             if(oldVersion==4&&newVersion>=5){createReviewedContinuations(db);oldVersion=5;}
+            if(oldVersion==5&&newVersion>=6){createContinualExperience(db);oldVersion=6;}
             if(oldVersion==newVersion)return;
             throw new IllegalStateException("memory_schema_requires_migration");
         }
@@ -69,6 +70,12 @@ final class ControlAssistantMemory {
         db.execSQL("CREATE TABLE IF NOT EXISTS reviewed_continuation_dependency(id TEXT NOT NULL,dependency TEXT NOT NULL,PRIMARY KEY(id,dependency))");
         db.execSQL("CREATE INDEX IF NOT EXISTS reviewed_continuation_dependency_reverse ON reviewed_continuation_dependency(dependency)");
         db.execSQL("CREATE TABLE IF NOT EXISTS reviewed_continuation_revoked(dependency TEXT PRIMARY KEY)");
+    }
+    private static void createContinualExperience(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE IF NOT EXISTS continual_experience(id TEXT PRIMARY KEY,project TEXT NOT NULL,conversation TEXT NOT NULL,nonce BLOB NOT NULL,payload BLOB NOT NULL,updated_ms INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS continual_experience_scope ON continual_experience(project,conversation,updated_ms DESC)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS continual_experience_dependency(id TEXT NOT NULL,dependency TEXT NOT NULL,PRIMARY KEY(id,dependency))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS continual_experience_dependency_reverse ON continual_experience_dependency(dependency)");
     }
     private static void createProjectSources(SQLiteDatabase db){
         db.execSQL("CREATE TABLE IF NOT EXISTS project_source(id TEXT PRIMARY KEY,project TEXT NOT NULL,"+
@@ -627,15 +634,81 @@ final class ControlAssistantMemory {
         db.delete("reviewed_continuation_dependency","id=?",new String[]{id});
         db.delete("reviewed_continuation","id=?",new String[]{id});
     }
+    private static boolean qualifiedWitness(JSONObject w){
+        if(w==null||!Boolean.TRUE.equals(w.opt("independentQualificationEstablished"))||!Boolean.FALSE.equals(w.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(w.opt("externalEffectsAuthorized"))||
+            !w.optString("experienceId").matches("[a-f0-9]{64}")||!w.optString("witnessDigest").matches("[a-f0-9]{64}"))return false;
+        return java.util.Set.of("native-executable-outcome","native-inductive-rule-outcome","native-qualified-observed-principle").contains(w.optString("kind"));
+    }
+    private static void clearContinualExperience(SQLiteDatabase db,String id){
+        db.delete("continual_experience_dependency","id=?",new String[]{id});db.delete("continual_experience","id=?",new String[]{id});
+    }
+    /** Each independently qualified Work witness has its own encrypted
+     * source binding. Revoking an unrelated prior turn no longer erases all
+     * independently witnessed skills/rules. No raw examples are copied. */
+    private static void saveContinualExperience(SQLiteDatabase db,AssistantConversation owner,JSONObject body)throws Exception{
+        JSONObject context=body.getJSONObject("context"),discourse=context.optJSONObject("discourse"),memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience"),mb=memory==null?null:memory.optJSONObject("body");
+        if(mb==null||!"asterion.control.source-unified-continual-experience/1".equals(mb.opt("schema"))||!Boolean.FALSE.equals(mb.opt("externalEffectsAuthorized")))return;
+        JSONArray witnesses=mb.optJSONArray("witnesses"),work=body.getJSONObject("pins").getJSONArray("work");
+        for(int i=0;witnesses!=null&&i<witnesses.length();i++){
+            JSONObject row=witnesses.optJSONObject(i);if(!qualifiedWitness(row))continue;
+            JSONArray roots=row.optJSONArray("sourceDependencies");if(roots==null||roots.length()!=1)continue;String root=roots.getString(0);if(!root.startsWith("reviewed-work:"))continue;
+            JSONObject own=null;for(int j=0;j<work.length();j++){JSONObject p=work.getJSONObject(j);if(root.equals(p.opt("sourceRoot"))&&!p.optBoolean("automatic")){own=p;break;}}
+            if(own==null||!owner.project.equals(own.opt("project"))||!owner.id.equals(own.opt("conversation")))continue;
+            String id=continuationDependency("qualified-experience:"+owner.id+":"+row.getString("experienceId"));
+            JSONObject evidence=row.optJSONObject("originalEvidenceReceipt");if(evidence==null)continue;
+            java.util.TreeSet<String> deps=new java.util.TreeSet<>();deps.add(root);deps.add(own.getString("taskId"));
+            for(String field:new String[]{"originalSourceDependencies","originalOutcomeSourceDependencies"}){JSONArray originals=evidence.optJSONArray(field);if(originals!=null)for(int j=0;j<originals.length();j++)deps.add(originals.getString(j));}
+            boolean revoked=false;java.util.TreeSet<String> hashes=new java.util.TreeSet<>();for(String dep:deps){String hash=continuationDependency(dep);try(Cursor fence=db.rawQuery("SELECT 1 FROM reviewed_continuation_revoked WHERE dependency=?",new String[]{hash})){if(fence.moveToFirst()){revoked=true;break;}}hashes.add(hash);}
+            if(revoked){clearContinualExperience(db,id);continue;}
+            try(Cursor existing=db.rawQuery("SELECT 1 FROM continual_experience WHERE id=?",new String[]{id})){if(existing.moveToFirst())continue;}
+            JSONObject retained=new JSONObject().put("schema","asterion.control.durable-qualified-experience-witness/1").put("project",owner.project).put("conversation",owner.id).put("witness",row).put("originalWorkPin",own).put("sourceDependencies",new JSONArray(deps));
+            if(retained.toString().getBytes(StandardCharsets.UTF_8).length>32*1024)continue;
+            ContentValues values=new ContentValues();values.put("id",id);values.put("project",owner.project);values.put("conversation",owner.id);values.put("updated_ms",System.currentTimeMillis());
+            sealSource(values,key(),"continual-experience:"+id+":"+owner.project+":"+owner.id,retained.toString());db.insertOrThrow("continual_experience",null,values);
+            for(String hash:hashes){ContentValues pin=new ContentValues();pin.put("id",id);pin.put("dependency",hash);db.insertOrThrow("continual_experience_dependency",null,pin);}
+        }
+        // Keep bounded selective witness history; the exact original Work
+        // remains available for explicitly reviewed reacquisition.
+        ArrayList<String> overflow=new ArrayList<>();try(Cursor c=db.rawQuery("SELECT id FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id LIMIT -1 OFFSET 256",new String[]{owner.project,owner.id})){while(c.moveToNext())overflow.add(c.getString(0));}
+        for(String id:overflow)clearContinualExperience(db,id);
+    }
+    private static JSONObject openContinualExperience(Cursor row,String project,String conversation)throws Exception{
+        String id=row.getString(0);String text=openSource(key(),"continual-experience:"+id+":"+project+":"+conversation,row.getBlob(1),row.getBlob(2));
+        JSONObject value=new JSONObject(text),w=value.optJSONObject("witness");if(!"asterion.control.durable-qualified-experience-witness/1".equals(value.opt("schema"))||!project.equals(value.opt("project"))||!conversation.equals(value.opt("conversation"))||!qualifiedWitness(w))return null;
+        return value.put("recordId",id);
+    }
+    private static boolean relevantExperience(JSONObject w,String query,java.util.Set<String> artifacts){
+        if(artifacts.contains(w.optString("artifactIdentity")))return true;
+        if("native-qualified-observed-principle".equals(w.opt("kind"))&&artifacts.contains("current-original-structured-observation"))return true;
+        JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
+        if(role.isBlank())return false;
+        // Exact logical role names are retrieval cues only; native source
+        // binding and conditional proof remain separate requirements.
+        String text=query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," "),term=role.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").strip();
+        return !term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
+    }
+    static JSONArray continualExperienceCandidates(Context app,String project,String conversation,String query,java.util.Set<String> artifacts)throws Exception{
+        JSONArray out=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;
+        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id LIMIT 256",new String[]{project,conversation})){
+            while(row.moveToNext()&&out.length()<16){JSONObject v=openContinualExperience(row,project,conversation);if(v!=null&&relevantExperience(v.getJSONObject("witness"),query,artifacts))out.put(v);}
+        }finally{helper.close();}}return out;
+    }
+    static JSONObject currentContinualExperience(Context app,String project,String conversation,String id)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app))return null;
+        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE id=? AND project=? AND conversation=?",new String[]{id,project,conversation})){
+            return row.moveToFirst()?openContinualExperience(row,project,conversation):null;
+        }finally{helper.close();}}
+    }
     private static void saveReviewedContinuation(SQLiteDatabase db,AssistantConversation owner,JSONObject record)throws Exception{
         if(record==null){clearReviewedContinuation(db,owner.id);return;}
         String digest=record.optString("digest");
         if(digest.isBlank()){clearReviewedContinuation(db,owner.id);return;}
+        JSONObject body=record.optJSONObject("body");
+        if(body==null||ControlReviewedContinuation.validate(record,owner.project,owner.id,body.optString("replyId"))==null){clearReviewedContinuation(db,owner.id);return;}
+        saveContinualExperience(db,owner,body);
         try(Cursor existing=db.rawQuery("SELECT digest FROM reviewed_continuation WHERE id=?",new String[]{owner.id})){
             if(existing.moveToFirst()&&digest.equals(existing.getString(0)))return;
         }
-        JSONObject body=record.optJSONObject("body");
-        if(body==null||ControlReviewedContinuation.validate(record,owner.project,owner.id,body.optString("replyId"))==null){clearReviewedContinuation(db,owner.id);return;}
         java.util.TreeSet<String> keys=new java.util.TreeSet<>();
         for(String id:ControlReviewedContinuation.dependencies(record)){
             String hash=continuationDependency(id);
@@ -689,6 +762,8 @@ final class ControlAssistantMemory {
                 while(matches.moveToNext())owners.add(matches.getString(0));
             }
             for(String owner:owners)clearReviewedContinuation(db,owner);
+            ArrayList<String> experiences=new ArrayList<>();try(Cursor matching=db.rawQuery("SELECT id FROM continual_experience_dependency WHERE dependency=?",new String[]{hash})){while(matching.moveToNext())experiences.add(matching.getString(0));}
+            for(String id:experiences)clearContinualExperience(db,id);
         }
     }
     static void revokeReviewedContinuations(Context context,java.util.Collection<String> identities)throws Exception{
@@ -1036,7 +1111,7 @@ final class ControlAssistantMemory {
             try(SQLiteDatabase db=helper.getWritableDatabase()){
                 db.beginTransaction();try{
                     boolean removed=db.delete("conversation","id=?",new String[]{id})==1;
-                    clearReviewedContinuation(db,id);db.setTransactionSuccessful();return removed;
+                    clearReviewedContinuation(db,id);ArrayList<String> experienceIds=new ArrayList<>();try(Cursor rows=db.rawQuery("SELECT id FROM continual_experience WHERE conversation=?",new String[]{id})){while(rows.moveToNext())experienceIds.add(rows.getString(0));}for(String experience:experienceIds)clearContinualExperience(db,experience);db.setTransactionSuccessful();return removed;
                 }finally{db.endTransaction();}
             }finally{helper.close();}
         }

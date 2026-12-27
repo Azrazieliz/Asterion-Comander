@@ -34,13 +34,14 @@ pub(super) fn unit_candidates(unit:&Value)->(Vec<Value>,usize){
       let Some(module)=unit["module"].as_str().map(str::to_owned).or_else(||repository::implicit_python_module(path))else{unsupported+=1;continue;};
       role.extend(words(&module));json!({"language":lang,"path":path,"module":module,"symbol":name,"moduleIdentityEvidence":if unit["module"].is_string(){"explicit source manifest"}else{"canonical repository-relative Python path"}})
     },
+    "go" if symbol["goValueSignature"]["exactTypedDeclaration"]==true&&symbol["parent"].is_null()=>json!({"language":lang,"path":path,"symbol":name}),
     "rust" if symbol["rustValueSignature"]["inputProjection"].is_object()&&symbol["parent"].is_null()=>json!({"language":lang,"path":path,"symbol":name}),
     "typescript" if symbol["typescriptValueSignature"]["exactTypedDeclaration"]==true&&symbol["parent"].is_null()=>json!({"language":lang,"path":path,"symbol":name}),
     "c"|"cpp" if symbol["cValueSignature"]["exactTypedDeclaration"]==true&&symbol["parent"].is_null()=>json!({"language":lang,"path":path,"symbol":name}),
     _=>{unsupported+=1;continue}
    };
    entry["discoveredSourceRoleTokens"]=json!(role);
-   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(&symbol["pythonValueSignature"])}else if lang=="rust"{Some(&symbol["rustValueSignature"])}else if lang=="typescript"{Some(&symbol["typescriptValueSignature"])}else if matches!(lang,"c"|"cpp"){Some(&symbol["cValueSignature"])}else{None};
+   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(&symbol["pythonValueSignature"])}else if lang=="go"{Some(&symbol["goValueSignature"])}else if lang=="rust"{Some(&symbol["rustValueSignature"])}else if lang=="typescript"{Some(&symbol["typescriptValueSignature"])}else if matches!(lang,"c"|"cpp"){Some(&symbol["cValueSignature"])}else{None};
    out.push(json!({"entry":entry,"originalSourceSha256":unit["sourceSha256"],"sourceDeclaration":symbol["id"],"sourceSpan":[symbol["byte_start"],symbol["byte_end"]],"declarationTypeQualification":if lang=="kotlin"&&symbol["kotlinValueSignature"].is_null(){"requires-original-record-linkage"}else{"native-value-signature"},"declaredValueSignature":declaration}));
   }
  (out,unsupported)

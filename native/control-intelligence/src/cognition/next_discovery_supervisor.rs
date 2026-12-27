@@ -40,7 +40,7 @@ fn revision(q:&Value,goal:&Value,research:&Value,work:&[Value])->String{
     sha(&json!({"objective":q["objective"],"goalDigest":goal["digest"],"researchDigest":research["digest"],"skills":skills,
         "originalSources":sources,"originalTextDocuments":q["originalExplanatoryDocuments"].as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]])).collect::<Vec<_>>(),
         "selectedScopes":scopes,"catalogRevision":q["catalog"]["catalogRevision"],"currentPrinciplePlanningChecks":q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().map(|p|p["digest"].clone()).collect::<Vec<_>>(),
-        "acceptedMeaningProjection":q["acceptedMeaningExperienceProjection"]["digest"],"continualMemoryDigest":q["actualContinualExperienceMemory"]["digest"],"currentProjectMethodArtifactDigests":q["currentProjectMethodArtifactDigests"],"settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
+        "acceptedMeaningProjection":q["acceptedMeaningExperienceProjection"]["digest"],"continualMemoryDigest":q["actualContinualExperienceMemory"]["digest"],"durableQualifiedExperienceWitnessDigests":q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|r["witnessDigest"].clone()).collect::<Vec<_>>(),"currentProjectMethodArtifactDigests":q["currentProjectMethodArtifactDigests"],"settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
 }
 fn downstream(body:&Value,start:&str)->usize{
     let mut visited=BTreeSet::new();let mut queue=VecDeque::from([start.to_owned()]);
@@ -233,6 +233,18 @@ fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value],goal_digest:&Va
         }
     }
 }
+fn durable_principle_checks(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
+ let mut out=Vec::new();for row in q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().take(8){
+  stop(c)?;if row["kind"]!="native-qualified-observed-principle"||row["independentQualificationEstablished"]!=true||row["historicalValuesRetained"]!=false||row["externalEffectsAuthorized"]!=false{continue;}let mut body=row.clone();let Some(digest)=body.as_object_mut().and_then(|b|b.remove("witnessDigest"))else{continue;};if digest!=sha(&body.to_string()){continue;}
+  let profile=&row["originalEvidenceReceipt"]["qualifiedPrincipleStudyProfile"];let b=&profile["body"];if profile["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.retained-original-principle-study-profile/1"||b["actualNativeStudyReplayed"]!=true||b["sourceDependencies"]!=row["sourceDependencies"]||b["externalEffectsAuthorized"]!=false{continue;}
+  let old=row["originalEvidenceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+  let eligible=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false&&r["providerReportedOnly"]!=true&&r["sourceSha256"].as_str().is_some_and(|p|!old.contains(p))&&r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|p|!old.contains(p))).cloned().collect::<Vec<_>>();
+  let roots=eligible.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty(){continue;}
+  let checks=super::goal_learning_cycle::apply_principle_capsule(&b["portablePrincipleCapsule"],&json!({"sourceObservations":eligible}),&roots,c)?;
+  if checks["body"]["currentRoleChecks"].as_array().is_some_and(|r|r.iter().any(|a|a["state"]!="current-structural-observation-needed")){let body=json!({"schema":"asterion.control.current-goal-principle-planning-profile/1","retainedOriginalStudyProfileDigest":profile["digest"],"currentPrinciplePlanningChecks":checks,"actualDurableExperienceWitnessDigest":row["witnessDigest"],"actualReviewedWorkSourceDependencies":row["sourceDependencies"],"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});out.push(json!({"digest":sha(&body.to_string()),"body":body}));}
+ }
+ Ok(out)
+}
 pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     if objective.len()>4096||q.to_string().len()>8*1024*1024{return Err("E_RESOURCE: original next-discovery scope".into());}
@@ -266,7 +278,8 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     // never to fabricate an answer or skip the original independent outcome.
     let mut relevant_terms=words(objective);
     for gap in gb["missingEvidence"].as_array().into_iter().flatten(){relevant_terms.extend(words(gap["logicalRole"].as_str().unwrap_or("")));}
-    for profile in q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().take(8){
+    let durable_principles=durable_principle_checks(q,c)?;
+    for profile in q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().chain(durable_principles.iter()).take(16){
         stop(c)?;let b=&profile["body"];let checks=&b["currentPrinciplePlanningChecks"];let cb=&checks["body"];
         if profile["digest"]!=sha(&b.to_string())||checks["digest"]!=sha(&cb.to_string())||b["schema"]!="asterion.control.current-goal-principle-planning-profile/1"||cb["schema"]!="asterion.control.fresh-principle-planning-obligations/1"||b["freshOutcomeEstablished"]!=false||cb["historicalValuesReused"]!=false||cb["externalEffectsAuthorized"]!=false{continue;}
         for r in cb["currentRoleChecks"].as_array().into_iter().flatten().take(128){
@@ -418,7 +431,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         .filter_map(|id|actions.iter().find(|a|a["actionDigest"]==id&&a["priority"]["sameProposalAlreadyPresentedWithUnchangedEvidence"]==false))
         .max_by_key(|a|a["priority"]["score"].as_i64().unwrap_or(0));
     let next=strategic_first.or_else(||actions.iter().find(|a|a["priority"]["sameProposalAlreadyPresentedWithUnchangedEvidence"]==false)).cloned().unwrap_or(Value::Null);
-    let mut graph_input=q.clone();graph_input["actualUnifiedAcquisitionAgenda"]=acquisition.clone();
+    let mut graph_input=q.clone();graph_input["goalDraft"]=goal.clone();graph_input["actualUnifiedAcquisitionAgenda"]=acquisition.clone();
     let mut outcomes=graph_input["actualExperienceOutcomeLedger"].as_array().cloned().unwrap_or_default();
     outcomes.extend(acquisition["body"]["selectedActualWorkLearningTransitions"].as_array().into_iter().flatten().map(|r|r["actualUnifiedExperienceOutcome"].clone()).filter(Value::is_object));graph_input["actualExperienceOutcomeLedger"]=json!(outcomes);
     let graph=super::experience_kernel::build(&graph_input,c)?;let graph=super::experience_kernel::planning_view(&graph);
