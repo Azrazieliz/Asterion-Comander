@@ -39,7 +39,7 @@ fn force(act:&str,meaning:&Value)->SpeechForce{match act{
  "assert"|"rule"=>SpeechForce::Assert,"query"|"source-typed-role-query"|"source-meaning-invariant-query"|"source-composed-scope-query"|"source-proposition-discourse-query"|"source-event-relation-query"=>if meaning["explain"]==true{SpeechForce::Explain}else{SpeechForce::Question},
  "count-query"=>SpeechForce::Count,"alternative-query"=>SpeechForce::Alternative,"goal"=>SpeechForce::Goal,"goal-deliberation"=>SpeechForce::Plan,"counterfactual-query"|"causal-query"|"source-grounded-document-explanation"=>SpeechForce::Explain,
  "source-modal-conversation"=>if meaning["modalReading"]["originalQuestion"]==true{SpeechForce::Question}else{SpeechForce::Report},
- "source-context-comparison"|"judgment-comparison"=>SpeechForce::Compare,_=>SpeechForce::Other,
+ "source-context-comparison"|"judgment-comparison"=>SpeechForce::Compare,"communication-preference"|"owner-reported-state"=>SpeechForce::Report,_=>SpeechForce::Other,
 }}
 fn expr(g:&mut MeaningGraph,sc:&ContextScope,expression:Expression,q:Qualification,pin:&str)->Result<String,String>{g.add_expression(sc,expression,q,BTreeSet::from([pin.into()]))}
 fn actual_atoms(v:&Value)->Option<Vec<Atom>>{let rows=decode::<Vec<Atom>>(v,"native meaning graph atoms").ok()?;(!rows.is_empty()&&rows.iter().all(|a|a.validate(false).is_ok())).then_some(rows)}
@@ -93,9 +93,31 @@ fn modal(g:&mut MeaningGraph,sc:&ContextScope,r:&Value,pin:&str,q:Qualification)
  let negation=r["possibleNegationScopes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
  Ok(Some(expr(g,sc,Expression::Modal{forces,content,negation_scopes:negation,condition,authority_term:None},q,pin)?))
 }
+fn pragmatic_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pin:&str)->Result<Option<String>,String>{
+ if m["actualAllOriginalSourceTokensCovered"]!=true||m["originalSource"]!=s.source||m["externalEffectsAuthorized"]!=false{return Ok(None);}
+ let Some(operands)=m["actualPragmaticRoleOperands"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};
+ let offset=g.sources.get(pin).and_then(|p|p.original_byte_span).map(|[a,_]|a.saturating_sub(s.source_text_origin_offset)).unwrap_or(0);
+ let mut roles=vec![];let mut qualifier_roles=vec![];let mut has_owner=false;
+ for row in operands{
+  let Some(role)=row["role"].as_str().filter(|v|!v.is_empty())else{return Ok(None);};let Some(raw)=row["originalText"].as_str().filter(|v|!v.is_empty())else{return Ok(None);};let Some([a,b])=decode::<[u64;2]>(&row["originalSpan"],"exact original pragmatic source operand").ok()else{return Ok(None);};
+  let Some((a,b))=a.checked_add(offset).zip(b.checked_add(offset))else{return Ok(None);};if a>=b||s.text.get(a as usize..b as usize)!=Some(raw){return Ok(None);}
+  let evidence=&row["actualOriginalSourceRoleConcept"];let term=if role=="explicit-owner-speaker"{has_owner=true;g.add_term(sc,TermKind::Entity{canonical:json!("i")})?}
+   else if role=="explicit-owner-source-qualifier"{g.add_term(sc,TermKind::Literal{value:json!(raw)})?}
+   else{g.add_term(sc,TermKind::Concept{namespace:format!("{}:source-pragmatic-role",sc.language.as_deref().unwrap_or("unknown")),identity:digest("control.meaning.source-pragmatic-concept",&json!([role,raw,evidence]))?})?};
+  let r=SourceRole{role:role.into(),term,original_span:Some([a,b]),span_coordinate:"exact-original-local-owner-utterance-source-span".into()};if role=="explicit-owner-source-qualifier"{qualifier_roles.push(r.clone());}roles.push(r);
+ }
+ if !has_owner{return Ok(None);}
+ let preference=m["act"]=="communication-preference";let q=if preference&&sc.mode==ScopeMode::Desired{Qualification::Desired}else{Qualification::SourceAttributed};
+ let content=expr(g,sc,Expression::SourceRole{predicate:if preference{"native-owner-communication-preference".into()}else{"native-owner-reported-state".into()},roles,original_scope_digest:digest("control.meaning.actual-pragmatic-source-scope",&json!([operands,m["actualPreferenceDimensions"],m["actualPreferenceLifetime"],m["actualOriginalPreferenceTemporalScope"],m["actualReportedStateProperties"],m["qualifiers"],m["actualReportedStateConditional"],m["actualOriginalReportedTemporalScope"]]))?},q.clone(),pin)?;
+ if preference{return Ok(Some(expr(g,sc,Expression::Modal{forces:vec!["owner-reported-communication-preference".into(),m["actualPreferenceLifetime"].as_str().unwrap_or("current-turn-only").into()],content,negation_scopes:m["actualPreferenceDimensions"].as_array().into_iter().flatten().filter(|r|r["negativePreference"]==true).map(|r|format!("communication-property-span:{}",r["actualOriginalDescriptorSpan"])).collect(),condition:None,authority_term:None},q,pin)?));}
+ let condition=if m["actualReportedStateConditional"]==true&&!qualifier_roles.is_empty(){Some(expr(g,sc,Expression::SourceRole{predicate:"native-original-reported-state-condition".into(),roles:qualifier_roles,original_scope_digest:digest("control.meaning.original-pragmatic-qualifier-scope",&m["qualifiers"])?},Qualification::SourceAttributed,pin)?)}else{None};
+ let negations=m["actualReportedStateProperties"].as_array().into_iter().flatten().filter(|r|r["negativeReport"]==true).map(|r|format!("owner-reported-property-span:{}",r["sourceDescriptorSpan"])).collect::<Vec<_>>();
+ Ok(Some(expr(g,sc,Expression::Modal{forces:vec![if condition.is_some(){"source-reported-conditional-state".into()}else{"source-reported-experience".into()},m["actualOriginalReportedTemporalScope"].as_str().unwrap_or("original-time-unresolved").into()],content,negation_scopes:negations,condition,authority_term:None},q,pin)?))
+}
 fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pin:&str,depth:usize)->Result<Vec<String>,String>{
  let act=m["act"].as_str().unwrap_or("");let q=qualification(act,&sc.mode);let mut contents=vec![];
  match act{
+  "communication-preference"|"owner-reported-state"=>{if let Some(id)=pragmatic_expression(s,g,m,sc,pin)?{contents.push(id);}},
   "formal-computation" if m["composition"]=="native-exact-formal-discourse/1"=>{if let Some(intent)=super::formal_discourse::validated_intent(s)?{let primary=canonical_formal_intent(s,g,sc,pin,&intent)?;contents.push(primary);}},
   "source-proposition-discourse-query" if m["actualOriginalContextOperation"]["operation"]=="compare"=>{let mut roles=vec![];for row in m["actualIndirectContrastRoleContexts"].as_array().into_iter().flatten(){let Some((a,b))=row["originalMentionSpan"][0].as_u64().zip(row["originalMentionSpan"][1].as_u64())else{continue;};if s.text.get(a as usize..b as usize)!=row["originalMention"].as_str(){continue;}let Some(entity)=row["actualCanonicalSourceEntity"].as_str()else{continue;};roles.push(json!({"role":"comparison-operand","exactParticipantLabel":entity,"originalSpan":[a,b]}));}if roles.len()>=2{contents.push(source_role(g,sc,&m["actualOriginalContextOperation"],pin,"compare-contextual-source-roles",&roles,q.clone())?);}},
   "source-proposition-discourse-query" if m["actualResumableContextualProofAgenda"]==true=>{
@@ -114,7 +136,7 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
    if assumptions.is_some()||retract.is_some(){let target=atoms_expression(g,sc,&b,q.clone(),pin)?;contents.push(expr(g,sc,Expression::Hypothetical{assumptions,retract,query:target,replace_opposites:m["replaceOpposites"]==true,query_excluded:m.get("queryExcluded").filter(|v|!v.is_null()).cloned(),purpose_queries:purposes},q.clone(),pin)?);}}},
   "goal"=>{if let Some(atoms)=actual_atoms(&m["atoms"]){let desired=atoms_expression(g,sc,&atoms,Qualification::Desired,pin)?;let mut constraints=vec![];for row in m["orderedMilestones"].as_array().into_iter().flatten(){if let Some(atoms)=actual_atoms(row){constraints.push(atoms_expression(g,sc,&atoms,Qualification::Desired,pin)?);}}
    contents.push(expr(g,sc,Expression::Goal{desired,conditions:vec![],constraints},Qualification::Desired,pin)?);}},
-  "conversation-sequence"=>{for row in s.answers["clauses"].as_array().into_iter().flatten(){if row["answered"]!=true{continue;}let child=&row["meaning"];let child_act=child["act"].as_str().unwrap_or("");let mode=if child_act=="goal"{ScopeMode::Desired}else if child_act=="source-modal-conversation"{ScopeMode::Reported}else{sc.mode.clone()};let binder=digest("control.meaning.sequence-clause-binding",&json!([sc.binding_scope,row["sourceSpan"]]))?;let child_scope=scope(s,mode,&s.source,&binder,&s.language,decode(&row["answerTime"],"source clause answer time").unwrap_or(s.time))?;
+  "conversation-sequence"=>{for row in s.answers["clauses"].as_array().into_iter().flatten(){if row["answered"]!=true{continue;}let child=&row["meaning"];let child_act=child["act"].as_str().unwrap_or("");let mode=if child_act=="communication-preference"&&child["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"{ScopeMode::Reported}else if matches!(child_act,"goal"|"communication-preference"){ScopeMode::Desired}else if matches!(child_act,"source-modal-conversation"|"owner-reported-state"){ScopeMode::Reported}else{sc.mode.clone()};let binder=digest("control.meaning.sequence-clause-binding",&json!([sc.binding_scope,row["sourceSpan"]]))?;let child_scope=scope(s,mode,&s.source,&binder,&s.language,decode(&row["answerTime"],"source clause answer time").unwrap_or(s.time))?;
     let child_pin=if let Some((a,b))=row["sourceSpan"][0].as_u64().zip(row["sourceSpan"][1].as_u64()){if s.text.get(a as usize..b as usize)==row["originalText"].as_str(){g.add_source(owner_pin(s,Some([s.source_text_origin_offset.saturating_add(a),s.source_text_origin_offset.saturating_add(b)])))?}else{continue;}}else{pin.into()};contents.extend(meaning_roots(s,g,child,&child_scope,&child_pin,depth+1)?);}},
   _=>{if let Some(atoms)=actual_atoms(&m["atoms"]){contents.push(atoms_expression(g,sc,&atoms,q.clone(),pin)?);}},
  }
@@ -129,7 +151,7 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  }
  Ok(out)
 }
-fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("goal"|"goal-deliberation"|"source-deferred-computational-objective")=>ScopeMode::Desired,Some("source-modal-conversation")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review"|"source-owner-lexical-definition")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
+fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("communication-preference") if m["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"=>ScopeMode::Reported,Some("goal"|"goal-deliberation"|"source-deferred-computational-objective"|"communication-preference")=>ScopeMode::Desired,Some("source-modal-conversation"|"owner-reported-state")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review"|"source-owner-lexical-definition")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
 fn meaning_digest(s:&Interaction)->Result<String,String>{digest("control.meaning.actual-native-input",&s.meaning)}
 fn original_span(s:&Interaction)->Option<[u64;2]>{(!s.text.is_empty()).then_some([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)])}
 fn add_role_transfers(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{

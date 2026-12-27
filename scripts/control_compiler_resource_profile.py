@@ -1,0 +1,93 @@
+"""Measure build-host resources for Control's growing native source.
+
+Sizing is a compiler scheduling policy, not an intelligence or runtime limit.
+Chosen units and workers can be overridden with an explicit compiler profile.
+No system memory changes, network calls, or compilation are performed here.
+"""
+from pathlib import Path
+import math
+import os
+import platform
+
+_MIB = 1024 ** 2
+_GIB = 1024 ** 3
+
+def available_memory():
+    candidates = []
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                candidates.append(int(line.split()[1]) * 1024)
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+    for limit_path, current_path in (
+        ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.current"),
+        ("/sys/fs/cgroup/memory/memory.limit_in_bytes", "/sys/fs/cgroup/memory/memory.usage_in_bytes"),
+    ):
+        try:
+            raw = Path(limit_path).read_text().strip()
+            if raw != "max":
+                limit = int(raw)
+                if 0 < limit < (1 << 60):
+                    candidates.append(max(0, limit - int(Path(current_path).read_text().strip())))
+        except (OSError, ValueError):
+            pass
+    if platform.system() == "Windows":
+        try:
+            import ctypes
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                            ("totalPhys", ctypes.c_ulonglong), ("availPhys", ctypes.c_ulonglong),
+                            ("totalPageFile", ctypes.c_ulonglong), ("availPageFile", ctypes.c_ulonglong),
+                            ("totalVirtual", ctypes.c_ulonglong), ("availVirtual", ctypes.c_ulonglong),
+                            ("availExtendedVirtual", ctypes.c_ulonglong)]
+            status = MemoryStatus()
+            status.length = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                candidates.append(int(status.availPhys))
+        except (AttributeError, OSError):
+            pass
+    if not candidates:
+        try:
+            pages = int(os.sysconf("SC_AVPHYS_PAGES"))
+            size = int(os.sysconf("SC_PAGE_SIZE"))
+            if pages > 0 and size > 0:
+                candidates.append(pages * size)
+        except (AttributeError, OSError, ValueError):
+            pass
+    return min(candidates) if candidates else None
+
+def available_cpus():
+    try:
+        return sorted(os.sched_getaffinity(0))
+    except AttributeError:
+        return list(range(os.cpu_count() or 1))
+
+def profile(source_root, memory_bytes=None, cpus=None):
+    root = Path(source_root)
+    cpus = available_cpus() if cpus is None else list(cpus)
+    if not cpus:
+        raise ValueError("No current compiler CPU allocation")
+    roots = [root / "native" / "control-intelligence" / "src"]
+    source_files = [f for p in roots for f in p.rglob("*.rs") if f.is_file()]
+    source_bytes = sum(f.stat().st_size for f in source_files)
+    measured = available_memory() if memory_bytes is None else memory_bytes
+    # Unknown memory is conservative rather than an invented measurement.
+    working_memory = 4 * _GIB if measured is None else max(measured, 1)
+    # Large generated schema/IR code puts pressure on a few big LLVM units.
+    # Increase the partition count as source grows or available RAM shrinks.
+    target_source_per_unit = max(96 * 1024, min(2 * _MIB, working_memory // 32768))
+    estimated_units = max(8, math.ceil(source_bytes / target_source_per_unit))
+    units = 1 << (estimated_units - 1).bit_length()
+    workers = max(1, min(len(cpus), working_memory // (5 * _GIB)))
+    return {
+        "compilerWorkers": workers,
+        "codegenUnits": units,
+        "actualAvailableMemoryBytes": measured,
+        "actualAvailableCpuCount": len(cpus),
+        "actualOwnedRustSourceBytes": source_bytes,
+        "actualOwnedRustSourceFileCount": len(source_files),
+        "estimatedSourceBytesPerCodegenUnit": target_source_per_unit,
+        "compilerSchedulingEstimateNotRuntimeCapabilityLimit": True,
+    }

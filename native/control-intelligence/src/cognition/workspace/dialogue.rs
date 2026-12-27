@@ -1436,6 +1436,7 @@ pub(super) fn concept_induction_finish(s:&mut Interaction,grant:&Value,cancel:&A
 pub(super) fn concept_induction_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){if let Err(detail)=concept_induction::observe(s,budget,cancel){if s.answers.is_object(){s.answers["nativeConceptFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 
 mod pragmatic_dialogue;
+mod pragmatic_frame;
 pub(super) fn pragmatic_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{pragmatic_dialogue::begin(s,grant,cancel)}
 pub(super) fn pragmatic_finalize(s:&mut Interaction,grant:&Value,cancel:&AtomicBool){if let Err(detail)=pragmatic_dialogue::finalize(s,grant,cancel){if s.answers.is_object(){s.answers["nativePragmaticPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn pragmatic_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{pragmatic_dialogue::retained_after_retraction(s,removed)}

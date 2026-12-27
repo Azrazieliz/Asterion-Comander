@@ -15,6 +15,7 @@ import zipfile
 from verify_control_wp09 import verify as verify_foundation
 from control_native_delivery import source_inventory, verify_stage, sha
 from control_cellular_asset import CELLULAR_ASSET, read_cellular_asset
+from control_compiler_resource_profile import profile as compiler_profile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def run(args,env):subprocess.run([str(x) for x in args],cwd=ROOT,env=env,check=True)
 
@@ -61,6 +62,8 @@ def cargo_stage_environments(env, stage, *, phone=False, offline=False, low_memo
         # Process-local compiler settings, not system-wide changes. Keep
         # release optimization enabled; reduce simultaneous LLVM work.
         base.update(LOW_MEMORY_RELEASE)
+        scheduling=compiler_profile(ROOT)
+        base.update(CARGO_BUILD_JOBS=str(scheduling["compilerWorkers"]), CARGO_PROFILE_RELEASE_CODEGEN_UNITS=str(max(32,scheduling["codegenUnits"])))
         local_temp = (stage / "compiler-temp").as_posix()
         base.update(TEMP=local_temp, TMP=local_temp, TMPDIR=local_temp)
     # WP09's phone profile is already offline. Apply that restriction, or

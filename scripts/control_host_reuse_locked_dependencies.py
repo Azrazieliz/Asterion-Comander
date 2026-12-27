@@ -198,8 +198,10 @@ libs += ["-L","dependency="+str(out)]
 dep=[v for n,p in extern.items()for v in ["--extern",n+"="+p]]
 # Restrict LLVM's view of CPUs to avoid peak compiler concurrency. No code
 # semantics or source identity changes arise from the host build profile.
-available=sorted(os.sched_getaffinity(0));cpu_count=int(os.environ.get("CONTROL_HOST_CPU_COUNT","2"));codegen_units=int(os.environ.get("CONTROL_HOST_CODEGEN_UNITS","8"))
-if not 1<=cpu_count<=2 or not 8<=codegen_units<=64:raise ValueError("Bounded native compiler resource profile required")
+from control_compiler_resource_profile import profile as compiler_profile, available_cpus
+available=available_cpus();resource_profile=compiler_profile(root,cpus=available)
+cpu_count=int(os.environ.get("CONTROL_HOST_CPU_COUNT",resource_profile["compilerWorkers"]));codegen_units=int(os.environ.get("CONTROL_HOST_CODEGEN_UNITS",resource_profile["codegenUnits"]))
+if not 1<=cpu_count<=len(available) or codegen_units<1:raise ValueError("Native compiler profile exceeds available CPUs or has no code generation units")
 cpus=set(available[:cpu_count])
 def bind():os.sched_setaffinity(0,cpus)
 identity_tool=out/"native-build-identity"
@@ -210,7 +212,7 @@ identity=subprocess.check_output([identity_tool],cwd=native,env=env,text=True,pr
 for line in identity.splitlines():
  if line.startswith("cargo:rustc-env="):
   k,v=line[len("cargo:rustc-env="):].split("=",1);env[k]=v
-print(json.dumps({"state":"host_source_pinned","nativeInputsSha256":env["CONTROL_BUILD_INPUTS_SHA256"],"sourceDirtyAtBuild":env["CONTROL_BUILD_DIRTY"],"explicitSourceIdentityPin":env["CONTROL_BUILD_EXPLICIT_PIN"],"cpus":sorted(cpus),"incremental":False,"codegenUnits":codegen_units}),flush=True)
+print(json.dumps({"state":"host_source_pinned","nativeInputsSha256":env["CONTROL_BUILD_INPUTS_SHA256"],"sourceDirtyAtBuild":env["CONTROL_BUILD_DIRTY"],"explicitSourceIdentityPin":env["CONTROL_BUILD_EXPLICIT_PIN"],"cpus":sorted(cpus),"incremental":False,"codegenUnits":codegen_units,"actualResourceSchedulingProfile":resource_profile}),flush=True)
 common=[rustc,"--edition=2021","-C","opt-level=0","-C","debuginfo=0","-C","strip=debuginfo","-C","codegen-units="+str(codegen_units),*cfgs,*libs,*dep]
 lib=out/"libcontrol_intelligence.rlib"
 subprocess.run([*common,"--crate-name","control_intelligence","--crate-type","rlib","-C","metadata=control_host20_nonincremental",str(native/"src/lib.rs"),"-o",str(lib)],cwd=native,env=env,check=True,preexec_fn=bind)

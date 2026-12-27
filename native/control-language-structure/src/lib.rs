@@ -313,6 +313,21 @@ fn subtree(root:usize,children:&[Vec<usize>])->Vec<usize>{let mut out=vec![];let
 /// Every node and role is tied to exact source offsets. This result is an
 /// independently learned syntactic hypothesis, not a semantic acceptance or
 /// authority to execute an inferred intent.
+/// Cheap original-token morphological retrieval before dependency parsing.
+/// All tags are scored by the resident native source-learned tagger. A
+/// first-person candidate is only an acquisition hint, never a speaker,
+/// subject or meaning admission.
+pub fn source_token_tag_evidence(model:&StructureModel,text:&str,memory:u64,c:&AtomicBool)->Result<Value>{
+    let tokens=tokenize(text,model,memory,c)?;
+    let required=(tokens.len()as u64).saturating_mul(1024).saturating_add((model.tags.len()as u64).saturating_mul(16)).saturating_add(text.len()as u64*4);
+    if required>memory{return Err(format!("E_RESOURCE: native token morphology retrieval needs {required} bytes"));}
+    let mut rows=Vec::new();for(i,t)in tokens.iter().enumerate(){cancelled(c)?;let scores=model.tagger.scores(&tag_features(&tokens,i));let Some((winner,margin))=best(&scores,|_|true)else{continue;};
+        let primary=&model.tags[winner];let first=best(&scores,|j|{let v=&model.tags[j];v.starts_with("PRON")&&v.contains("Person=1")&&!v.contains("Number=Plur")});
+        let candidate=first.map(|(j,_)|json!({"actualSourceTag":model.tags[j],"actualNativeScore":scores[j],"actualScoreBelowPrimary":scores[winner].saturating_sub(scores[j]),"actualCandidateSharesPrimaryPartOfSpeech":primary.starts_with("PRON"),"actualCandidateTiedPrimary":scores[j]==scores[winner]}));
+        rows.push(json!({"surface":t.form,"byteSpan":[t.start,t.end],"actualPrimarySourceTag":primary,"actualSourceTagMargin":margin,"actualFirstPersonSingularCandidate":candidate,"actualTokenMorphologyNotDependencyOrSpeakerIdentity":true}));
+    }
+    Ok(json!({"actualOriginalSourceSha256":format!("{:x}",Sha256::digest(text.as_bytes())),"actualSourceStructureRevision":model.revision,"actualSourceLanguage":model.language,"actualSourceTokenTagEvidence":rows,"dependencyStructureNotAcquired":true,"speakerIdentityNotEstablished":true}))
+}
 pub fn analyze(model:&StructureModel,text:&str,memory:u64,c:&AtomicBool)->Result<Value>{
     joint_structure::cached_greedy(model,text,memory,c,||{
     if text.trim().is_empty(){return Err("E_STRUCTURE: original nonempty utterance required".into());}

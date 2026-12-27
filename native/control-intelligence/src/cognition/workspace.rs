@@ -1177,6 +1177,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::context_resume_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::planned_sequence_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::pragmatic_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::japanese_case_first(s,grant,cancel)?{return Ok(());}
@@ -1198,7 +1199,6 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::narrative_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::author_adaptation_first(s,grant,cancel)?{return Ok(());}
-            if s.pending.is_none()&&dialogue::pragmatic_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conditional_goal_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::goal_deliberation_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::source_revision_first(s,grant,cancel)?{return Ok(());}
@@ -2372,7 +2372,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let feedback_budget=limit.saturating_sub(s.total_work-before).min(8192) as usize;
     dialogue::pattern_feedback(&mut s,feedback_budget,cancel);
     dialogue::concept_induction_feedback(&mut s,feedback_budget,cancel);
-    dialogue::pragmatic_finalize(&mut s,&grant,cancel);
+    let mut pragmatic_grant=grant.clone();pragmatic_grant["work"]=json!(limit.saturating_sub(s.total_work-before));dialogue::pragmatic_finalize(&mut s,&pragmatic_grant,cancel);
     dialogue::evidence_inquiry_feedback(&mut s,feedback_budget,cancel);
     let purpose_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::conversation_purpose_observe(&mut s,&grant,purpose_budget,cancel);
     let goal_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::goal_agenda_observe(&mut s,goal_budget,cancel);
