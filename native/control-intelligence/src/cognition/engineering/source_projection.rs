@@ -74,7 +74,7 @@ pub(crate) fn java(binding:&Value)->Result<Value,String>{
 /// expressed explicitly using ordinary builtin/typing syntax. Unknown aliases,
 /// arbitrary class annotations, call expressions and mutable ambient types never
 /// become a manufactured typed objective domain.
-fn python_annotation(node:&Value,depth:usize)->Option<Value>{
+pub(super) fn python_annotation(node:&Value,depth:usize)->Option<Value>{
     if depth>64{return None;}
     let next=|n:&Value|python_annotation(n,depth+1);
     fn named(n:&Value)->Option<&str>{

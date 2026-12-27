@@ -8,6 +8,8 @@
 mod feature_composition;
 #[path="repository_abstraction_invention.rs"]
 mod abstraction_invention;
+#[path="repository_semantic_dependency_repair.rs"]
+mod semantic_dependency_repair;
 use super::{digest,nonempty,repository,repository_autodiscovery::words,repository_investigation,source_port_inventory,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet,VecDeque},sync::atomic::{AtomicBool,Ordering}};
 use syn::spanned::Spanned;use quote::ToTokens;
@@ -128,8 +130,9 @@ fn independent(q:&Value,objective:&str,original:&Value,revised:&Value,symbols:&B
  results.push(json!({"actualOriginalSourceEntry":symbol_row(symbol),"originalInput":case["input"],"independentExpectedOutput":case["expected"],"actualOriginalBefore":old,"actualCandidateOutput":output,"matched":matched,"candidateSourceClosure":after.actual_source_binding["actualSourceClosure"]}));}
  let unresolved=affected.difference(&assessed).cloned().collect::<Vec<_>>();Ok(json!({"state":if pass&&unresolved.is_empty()&&preserved>0{"native-independent-architecture-cases-matched"}else{"native-independent-architecture-assessment-unresolved"},"sourceRoot":doc["sourceRoot"],"sourceSha256":sha,"actualIndependentOriginalCasesExecuted":true,"observations":results,"actualPriorBehaviorPreservations":preserved,"actualObservedBehaviorChanges":changed,"affectedSourceSymbolsWithoutIndependentCase":unresolved,"actualHostExecutionEstablished":false}))
 }
+pub(super) fn semantic_dependency_requested(objective:&str)->bool{semantic_dependency_repair::requested(objective)}
 pub(super) fn applicable(objective:&str)->bool{
- let terms=words(objective);abstraction_invention::applicable(objective)||feature_composition::applicable(objective)||!relation_clauses(objective).is_empty()||
+ let terms=words(objective);semantic_dependency_repair::requested(objective)||abstraction_invention::applicable(objective)||feature_composition::applicable(objective)||!relation_clauses(objective).is_empty()||
  terms.iter().any(|w|matches!(w.as_str(),"architecture"|"integration"|"wiring"|"dependency"|"dependencies"|"dispatch"|"unreachable"))&&
  terms.iter().any(|w|matches!(w.as_str(),"diagnose"|"diagnosis"|"investigate"|"fix"|"repair"|"missing"|"broken"|"add"|"implement"))
 }
@@ -139,9 +142,11 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
  let index=actual_index(q,b,c)?;
  if index["complete"]!=true{return Ok(Some(json!({"schema":"asterion.control.original-source-architecture-diagnosis/1","state":"native-original-architecture-index-incomplete","sourceRoot":nonempty(q,"sourceRoot")?,"originalObjective":objective,"originalObligationContract":obligations,"originalSourceIndexProgress":index["progress"],"architectureIndexCheckpoint":index["checkpoint"],"blocker":index["blocker"],"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false})));}
  let (symbols,edges,ambiguities)=source_graph(&index,c)?;let impact=repository_investigation::impact(&index,objective,c)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
+ let semantic=semantic_dependency_repair::run(q,objective,obligations,&symbols,&edges,&index,b,c,memory)?;if let Some(value)=&semantic{if value["candidateSnapshot"]["files"].as_array().is_some_and(|f|!f.is_empty())||value["state"]=="native-frozen-semantic-dependency-failed-independent-assessment"{return Ok(Some(value.clone()));}}
  if let Some(abstraction)=abstraction_invention::run(q,objective,obligations,&symbols,&edges,b,c,memory)?{return Ok(Some(abstraction));}
  if let Some(feature)=feature_composition::run(q,objective,obligations,&symbols,&edges,&index,b,c,memory)?{return Ok(Some(feature));}
  let mut result=json!({"schema":"asterion.control.original-source-architecture-diagnosis/1","state":"native-original-architecture-diagnosis-unresolved","sourceRoot":nonempty(q,"sourceRoot")?,"originalObjective":objective,"originalObligationContract":obligations,"actualOriginalSourceIndexDigest":index["snapshotDigest"],"actualSourceSymbolCount":symbols.len(),"actualUniqueCandidateSourceCallCount":edges.values().map(Vec::len).sum::<usize>(),"actualAmbiguousSourceCallCount":ambiguities.len(),"actualOriginalRepositoryImpact":impact,"completeSuppliedSourceIndexEstablished":true,"actualRuntimeBindingEstablished":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ result["actualOriginalSemanticDependencyDiagnosis"]=json!(semantic);
  let mut analyses=vec![];let mut edits=vec![];let mut proposed=edges.clone();let mut changed=BTreeSet::<String>::new();
  for r in &relations{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original architecture relation diagnosis".into());}let source=role_options(&r.from,&symbols);let target=role_options(&r.to,&symbols);let mut row=json!({"originalRelationSpan":[r.span.0,r.span.1],"exactOriginalRelationText":&objective[r.span.0..r.span.1],"originalCallerPhrase":r.from,"originalTargetPhrase":r.to,"originalRelationMode":r.mode,"actualSourceCallerOptions":source.iter().take(6).map(|(score,s)|json!({"score":score,"source":symbol_row(s)})).collect::<Vec<_>>(),"actualSourceTargetOptions":target.iter().take(6).map(|(score,s)|json!({"score":score,"source":symbol_row(s)})).collect::<Vec<_>>()});
  let(Some(a),Some(z))=(unique(&source),unique(&target))else{row["state"]=json!("original source role ownership unresolved");analyses.push(row);continue;};
