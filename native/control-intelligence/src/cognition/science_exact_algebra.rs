@@ -47,22 +47,69 @@ fn tokens(text:&str,budget:&mut Budget)->Result<Vec<Token>,String>{if text.len()
  c if c.is_alphabetic()||c=='_'=>{let mut n=c.to_string();while chars.peek().is_some_and(|x|x.is_alphanumeric()||*x=='_'){n.push(chars.next().unwrap());}Token::Name(n)},_=>return Err("E_SYNTAX: unsupported exact mathematical expression token".into())};out.push(token);
  }Ok(out)}
 fn number(raw:&str,budget:&mut Budget)->Result<Q,String>{budget.charge(raw.len()as u64)?;if raw.len()as u64>budget.memory/16{return Err("E_RESOURCE: exact literal precision".into());}if let Some((a,b))=raw.split_once('.') {if b.is_empty()||!a.bytes().all(|c|c.is_ascii_digit())||!b.bytes().all(|c|c.is_ascii_digit()){return Err("E_SYNTAX: exact decimal literal".into());}let n=format!("{a}{b}").parse::<BigInt>().map_err(|_|"E_SYNTAX: exact decimal numerator")?;let scale=u32::try_from(b.len()).map_err(|_|"E_RESOURCE: decimal precision")?;Ok(Q::new(n,BigInt::from(10).pow(scale)))}else{Ok(Q::from_integer(raw.parse::<BigInt>().map_err(|_|"E_SYNTAX: exact integer literal")?))}}
-struct Parser<'a,'b,'c>{tokens:&'a[Token],at:usize,budget:&'b mut Budget<'c>}
-impl Parser<'_,'_,'_>{
- fn peek(&self)->Option<&Token>{self.tokens.get(self.at)}fn take(&mut self)->Option<Token>{let t=self.peek()?.clone();self.at+=1;Some(t)}
- fn expression(&mut self,depth:usize)->Result<Rational,String>{if depth>128{return Err("E_RESOURCE: exact expression nesting".into());}let mut value=self.product(depth)?;while matches!(self.peek(),Some(Token::Plus|Token::Minus)){let subtract=self.take()==Some(Token::Minus);value=value.add(&self.product(depth)?,subtract,self.budget)?;}Ok(value)}
- fn product(&mut self,depth:usize)->Result<Rational,String>{let mut value=self.unary(depth)?;loop{let divide=match self.peek(){Some(Token::Mul)=>{self.at+=1;false},Some(Token::Div)=>{self.at+=1;true},Some(Token::Name(_)|Token::Open)=>false,_=>break};let next=self.unary(depth)?;value=if divide{value.div(&next,self.budget)?}else{value.mul(&next,self.budget)?};}Ok(value)}
- fn unary(&mut self,depth:usize)->Result<Rational,String>{let mut negative=false;while matches!(self.peek(),Some(Token::Plus|Token::Minus)){if self.take()==Some(Token::Minus){negative=!negative;}}let mut x=self.atom(depth)?;
-  if self.peek()==Some(&Token::Pow){self.at+=1;let paren=self.peek()==Some(&Token::Open);if paren{self.at+=1;}let sign=if self.peek()==Some(&Token::Minus){self.at+=1;-1i64}else{if self.peek()==Some(&Token::Plus){self.at+=1;}1};let Some(Token::Number(n))=self.take()else{return Err("E_SYNTAX: integer exponent required for exact rational algebra".into())};let e=n.parse::<i64>().map_err(|_|"E_SYNTAX: exact integer exponent")?.checked_mul(sign).and_then(|n|i32::try_from(n).ok()).ok_or("E_RESOURCE: exact exponent extent")?;if paren&&self.take()!=Some(Token::Close){return Err("E_SYNTAX: exponent parenthesis".into());}x=x.pow(e,self.budget)?;}
-  if negative{x.negate(self.budget)}else{Ok(x)}}
- fn atom(&mut self,depth:usize)->Result<Rational,String>{match self.take(){Some(Token::Number(n))=>Ok(Rational::from_poly(constant(number(&n,self.budget)?))),Some(Token::Name(n))=>Ok(Rational::from_poly(variable(n))),Some(Token::Open)=>{let x=self.expression(depth+1)?;if self.take()!=Some(Token::Close){return Err("E_SYNTAX: missing closing algebra parenthesis".into());}Ok(x)},_=>Err("E_SYNTAX: expected exact mathematical operand".into())}}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Operator{Open{negative:bool,base:usize},Add,Subtract,Multiply,Divide}
+impl Operator{fn precedence(self)->u8{match self{Self::Open{..}=>0,Self::Add|Self::Subtract=>1,Self::Multiply|Self::Divide=>2}}}
+fn apply_operator(op:Operator,values:&mut Vec<Rational>,budget:&mut Budget)->Result<(),String>{
+ let right=values.pop().ok_or("E_SYNTAX: missing algebra right operand")?;
+ let left=values.pop().ok_or("E_SYNTAX: missing algebra left operand")?;
+ let next=match op{Operator::Add=>left.add(&right,false,budget)?,Operator::Subtract=>left.add(&right,true,budget)?,Operator::Multiply=>left.mul(&right,budget)?,Operator::Divide=>left.div(&right,budget)?,Operator::Open{..}=>return Err("E_SYNTAX: unclosed algebra parentheses".into())};values.push(next);Ok(())
 }
-fn parse<'a>(text:&str,budget:&mut Budget<'a>)->Result<Rational,String>{let ts=tokens(text,budget)?; // own token storage lives during parser only
- parse_tokens(&ts,budget)
+fn push_operator(op:Operator,operators:&mut Vec<Operator>,values:&mut Vec<Rational>,budget:&mut Budget)->Result<(),String>{
+ while operators.last().is_some_and(|v|v.precedence()>=op.precedence()){
+  apply_operator(operators.pop().unwrap(),values,budget)?;
+ }operators.push(op);Ok(())
+}
+fn finish_operand(mut value:Rational,negative:bool,tokens:&[Token],at:&mut usize,budget:&mut Budget)->Result<Rational,String>{
+ if tokens.get(*at)==Some(&Token::Pow){
+  *at+=1;let paren=tokens.get(*at)==Some(&Token::Open);if paren{*at+=1;}
+  let sign=if tokens.get(*at)==Some(&Token::Minus){*at+=1;-1i64}else{if tokens.get(*at)==Some(&Token::Plus){*at+=1;}1};
+  let Some(Token::Number(n))=tokens.get(*at)else{return Err("E_SYNTAX: integer exponent required for exact rational algebra".into())};*at+=1;
+  let e=n.parse::<i64>().map_err(|_|"E_SYNTAX: exact integer exponent")?.checked_mul(sign).and_then(|n|i32::try_from(n).ok()).ok_or("E_RESOURCE: exact exponent extent")?;
+  if paren{if tokens.get(*at)!=Some(&Token::Close){return Err("E_SYNTAX: exponent parenthesis".into());}*at+=1;}
+  value=value.pow(e,budget)?;
+ }
+ if negative{value.negate(budget)}else{Ok(value)}
+}
+fn parse<'a>(text:&str,budget:&mut Budget<'a>)->Result<Rational,String>{let ts=tokens(text,budget)?;parse_tokens(&ts,budget)}
+fn rational_memory(r:&Rational)->u64{std::iter::once(&r.num).chain(std::iter::once(&r.den)).chain(&r.domain).flat_map(|p|p.iter()).fold(0u64,|sum,(m,q)|sum.saturating_add(160+q.numer().bits()/8+q.denom().bits()/8+m.iter().map(|(k,_)|64+k.len()as u64).sum::<u64>()))}
+fn stack_memory(operators:&[Operator],values:&[Rational],budget:&Budget)->Result<(),String>{
+ let resident=values.iter().map(rational_memory).fold((operators.len()as u64).saturating_mul(64),u64::saturating_add);
+ if resident.saturating_mul(8)>budget.memory{return Err("E_RESOURCE: exact algebra operand stack memory; increase renewable grant".into());}Ok(())
 }
 fn parse_tokens(tokens:&[Token],budget:&mut Budget)->Result<Rational,String>{
- // Parser's input token and cancellation lifetimes are independent.
- let mut p=Parser{tokens,at:0,budget};let result=p.expression(0)?;if p.at!=tokens.len(){return Err("E_SYNTAX: unconsumed exact algebra expression".into());}Ok(result)}
+ let mut at=0;let mut values=Vec::<Rational>::new();let mut ops=Vec::<Operator>::new();let mut expect_operand=true;
+ while at<tokens.len(){
+  budget.charge(1)?;
+  if expect_operand{
+   let mut negative=false;while matches!(tokens.get(at),Some(Token::Plus|Token::Minus)){if tokens[at]==Token::Minus{negative=!negative;}at+=1;budget.charge(1)?;}
+   let token=tokens.get(at).ok_or("E_SYNTAX: expected exact mathematical operand")?;at+=1;
+   let value=match token{
+    Token::Open=>{ops.push(Operator::Open{negative,base:values.len()});stack_memory(&ops,&values,budget)?;continue;},
+    Token::Number(n)=>Rational::from_poly(constant(number(n,budget)?)),
+    Token::Name(n)=>Rational::from_poly(variable(n.clone())),
+    _=>return Err("E_SYNTAX: expected exact mathematical operand".into())
+   };
+   values.push(finish_operand(value,negative,tokens,&mut at,budget)?);expect_operand=false;
+  }else if tokens[at]==Token::Close{
+   at+=1;let (negative,base)=loop{match ops.pop(){Some(Operator::Open{negative,base})=>break(negative,base),Some(op)=>apply_operator(op,&mut values,budget)?,None=>return Err("E_SYNTAX: unmatched closing algebra parenthesis".into())}};
+   if values.len()!=base+1{return Err("E_SYNTAX: malformed grouped algebra expression".into());}
+   let value=values.pop().unwrap();values.push(finish_operand(value,negative,tokens,&mut at,budget)?);
+  }else{
+   let op=match &tokens[at]{
+    Token::Plus=>{at+=1;Operator::Add},Token::Minus=>{at+=1;Operator::Subtract},
+    Token::Mul=>{at+=1;Operator::Multiply},Token::Div=>{at+=1;Operator::Divide},
+    Token::Name(_)|Token::Open=>Operator::Multiply,
+    _=>return Err("E_SYNTAX: unconsumed exact algebra expression".into())
+   };
+   push_operator(op,&mut ops,&mut values,budget)?;expect_operand=true;
+  }
+  stack_memory(&ops,&values,budget)?;
+ }
+ if expect_operand{return Err("E_SYNTAX: missing exact mathematical operand".into());}
+ while let Some(op)=ops.pop(){if matches!(op,Operator::Open{..}){return Err("E_SYNTAX: missing closing algebra parenthesis".into());}apply_operator(op,&mut values,budget)?;}
+ if values.len()!=1{return Err("E_SYNTAX: exact algebra operand count".into());}Ok(values.pop().unwrap())
+}
 fn derivative_poly(p:&Poly,var:&str,budget:&mut Budget)->Result<Poly,String>{budget.charge(p.len()as u64)?;let mut out=Poly::new();for(m,c)in p{if let Some((_,e))=m.iter().find(|(k,_)|k==var){let n=m.iter().filter_map(|(k,v)|{let x=if k==var{v-1}else{*v};(x>0).then(||(k.clone(),x))}).collect::<Mono>();*out.entry(n).or_insert_with(Q::zero)+=c*Q::from_integer(BigInt::from(*e));}}clean(&mut out);budget.check(&out)?;Ok(out)}
 fn derivative(p:&Rational,var:&str,budget:&mut Budget)->Result<Rational,String>{let n=derivative_poly(&p.num,var,budget)?;let d=derivative_poly(&p.den,var,budget)?;Rational{num:add(&mul(&n,&p.den,budget)?,&mul(&p.num,&d,budget)?,true,budget)?,den:mul(&p.den,&p.den,budget)?,domain:p.domain.clone()}.normalize(budget)}
 fn cross(a:&Rational,b:&Rational,budget:&mut Budget)->Result<Poly,String>{add(&mul(&a.num,&b.den,budget)?,&mul(&b.num,&a.den,budget)?,true,budget)}
