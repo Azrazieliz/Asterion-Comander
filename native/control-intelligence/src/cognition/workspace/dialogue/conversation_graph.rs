@@ -65,14 +65,14 @@ fn discourse_matrix(nodes:&[Value],root:u64,embedded:u64,roles:&BTreeMap<String,
  if !incoming&&!topical{return None;}
  Some(json!({"matrixRoot":root,"speechActLexicalRoles":roles,"ownerSubject":owner,"assistantSubject":assistant,"modal":modal,"imperative":imperative,"matrixInterrogative":interrogative,"receivers":receivers,"matrixTokenIds":covered,"contentIsAssertion":false,"creativeIntent":topical,"volitionalMatrix":roles.contains_key("desire")&&owner,"inheritedExplicitRequest":inherited_request}))
 }
-/// A bounded matrix chain is formed from actual nested information-seeking
+/// An original finite source matrix chain is formed from actual nested information-seeking
 /// roles, not an enumerated list of request prefixes. Each layer has its own
 /// independently covered speaker/recipient, modal and speech-act evidence.
 fn matrix_paths<F>(nodes:&[Value],root:u64,roles:&BTreeMap<String,Value>,question:bool,language:&str,inventory:&Value,lookup:&mut F)->Result<Vec<(u64,Value)>,String>
 where F:FnMut(&Value)->Result<BTreeMap<String,Value>,String>{
  fn walk<F>(nodes:&[Value],root:u64,roles:&BTreeMap<String,Value>,question:bool,language:&str,inventory:&Value,lookup:&mut F,chain:&[Value],seen:&BTreeSet<u64>,out:&mut Vec<(u64,Value)>)->Result<(),String>
  where F:FnMut(&Value)->Result<BTreeMap<String,Value>,String>{
-  if chain.len()>=4||seen.contains(&root)||out.len()>=16{return Ok(());}let mut seen=seen.clone();seen.insert(root);
+  if seen.contains(&root){return Ok(());}let mut seen=seen.clone();seen.insert(root);
   for child in children(nodes,root).filter(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){
    let Some(cid)=id(child)else{continue;};if seen.contains(&cid){continue;}
    let Some(matrix)=discourse_matrix(nodes,root,cid,roles,question||!chain.is_empty(),!chain.is_empty(),language,inventory)else{continue;};if matrix["creativeIntent"]==true{continue;}
@@ -86,7 +86,7 @@ where F:FnMut(&Value)->Result<BTreeMap<String,Value>,String>{
      out.push((cid,scope));
     }
    }
-   if path.len()<4&&children(nodes,cid).any(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){
+   if children(nodes,cid).any(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){
     let inner=lookup(child)?;if inner.contains_key("cognition")||inner.contains_key("communication")||inner.contains_key("inquiry")||inner.contains_key("desire"){walk(nodes,cid,&inner,true,language,inventory,lookup,&path,&seen,out)?;}
    }
   }Ok(())
@@ -169,7 +169,7 @@ fn foreign_read(s:&Interaction,language:&str,pack:&control_language_structure::m
  }Ok(result)
 }
 pub(super) fn begin_foreign(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||s.text.len()>4096{return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
  let selection=automatic_language::candidates(s,grant)?;if selection.languages.is_empty(){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let mut readings=BTreeMap::new();
@@ -192,7 +192,7 @@ pub(super) fn begin_foreign(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)-
  s.meaning=row["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"sourceConversationWitness":row,"originalUtteranceSource":s.source}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=language;experience(s,"language.native-multilingual-matrix-content",1,Some(true),Value::Null);Ok(true)
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||s.text.len()>4096{return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
  // Existing bare queries and ordinary assertions do not need a second
  // structure decode. Multi-clause/indirect speech has at least four tokens.
  if s.text.split_whitespace().count()<4{return Ok(false);}
@@ -240,10 +240,16 @@ pub(super) fn reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Opti
  let combined=compositional_response::realize(s,&support,grant,cancel)?.map(|(text,_)|text).unwrap_or_else(||support.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" "));
  Ok(Some(format!("{base} Here is the supporting information: {combined} This establishes the source reasoning, not necessarily a causal mechanism.")))
 }
-fn root_set(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>,depth:usize){if depth>12||o.len()>128{return;}match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"originalSource"|"utteranceSource"|"originalUtteranceSource"|"goalSource"|"priorQuerySource"|"originalLexicalSourceRoot"){if let Some(id)=v.as_str().filter(|x|!x.is_empty()){o.insert(id.into());}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"referenceSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,o,depth+1);}},Value::Array(a)=>for v in a.iter().take(64){walk(v,o,depth+1)},_=>{}}}walk(v,&mut out,0);out}
+fn root_set(v:&Value)->BTreeSet<String>{
+ let mut out=BTreeSet::new();let mut pending=vec![v];while let Some(v)=pending.pop(){match v{
+  Value::Object(m) if m.get("topicAffinityOnly")==Some(&Value::Bool(true))||m.get("sharedContentIsNotNewProof")==Some(&Value::Bool(true))=>{},
+  Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"originalSource"|"utteranceSource"|"originalUtteranceSource"|"goalSource"|"priorQuerySource"|"originalLexicalSourceRoot"){if let Some(id)=v.as_str().filter(|x|!x.is_empty()){out.insert(id.into());}else if v.is_object(){pending.push(v);}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"referenceSources"){out.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if v.is_object(){pending.push(v);}}else if v.is_array()||v.is_object(){pending.push(v);}},
+  Value::Array(values)=>pending.extend(values.iter().filter(|v|v.is_array()||v.is_object())),_=>{}
+ }}out
+}
 fn pin(v:&Value)->Result<String,String>{let mut v=v.clone();if let Some(m)=v.as_object_mut(){m.remove("digest");}digest("control.source-conversation-intent",&v)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
-pub(super) fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref()).take(24).cloned().collect()}
+pub(super) fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref()).cloned().collect()}
 /// Actual conversation insertion order, not event chronology or source-id sort.
 /// A source may have multiple independently retained clauses; keep its single
 /// conversational position, never derive temporal order from a hash.
@@ -254,7 +260,7 @@ pub(super) fn retained_source_language(s:&Interaction,source:&str)->Option<Strin
 /// proposition, and remain independent alternatives for later reference.
 pub(super) fn proposition_group_available(s:&Interaction,group:&Value)->bool{super::super::meaning_context::proposition_group_available(s,group)||entries(s).iter().any(|r|r["originalSource"]==group["actualOriginalSource"]&&r["actualPropositionFocus"].as_array().is_some_and(|v|v.contains(group)))}
 pub(super) fn proposition_source_label(s:&Interaction,group:&Value)->Option<String>{let(a,b)=group["actualOriginalSourceSpan"][0].as_u64().zip(group["actualOriginalSourceSpan"][1].as_u64())?;for r in entries(s).into_iter().filter(|r|r["originalSource"]==group["actualOriginalSource"]){let start=r["originalUtteranceByteSpan"][0].as_u64().unwrap_or(u64::MAX);if let Some(text)=a.checked_sub(start).zip(b.checked_sub(start)).and_then(|(a,b)|r["originalText"].as_str()?.get(a as usize..b as usize)){return Some(text.chars().take(240).collect());}}None}
-pub(super) fn retained_proposition_groups(s:&Interaction)->Vec<Value>{let rows=entries(s);let mut selected=vec![];let mut source=None::<String>;let mut seen=BTreeSet::new();for row in rows{let Some(id)=row["originalSource"].as_str()else{continue;};if source.as_ref().is_some_and(|v|v!=id){break;}for group in row["actualPropositionFocus"].as_array().into_iter().flatten(){let Some((a,b))=group["actualOriginalSourceSpan"][0].as_u64().zip(group["actualOriginalSourceSpan"][1].as_u64())else{continue;};if id==s.source&&(a>=s.source_text_origin_offset||b>s.source_text_origin_offset){continue;}let key=json!([id,a,b,group["actualOriginalAnswerBindings"],group["actualGroundedPropositions"]]).to_string();if !seen.insert(key){continue;}source=Some(id.to_owned());selected.push(group.clone());if selected.len()>=8{return selected;}}if source.is_none(){// A newer independently admitted topic with no proposition is not a license to recall an old unrelated fact.
+pub(super) fn retained_proposition_groups(s:&Interaction)->Vec<Value>{let rows=entries(s);let mut selected=vec![];let mut source=None::<String>;let mut seen=BTreeSet::new();for row in rows{let Some(id)=row["originalSource"].as_str()else{continue;};if source.as_ref().is_some_and(|v|v!=id){break;}for group in row["actualPropositionFocus"].as_array().into_iter().flatten(){let Some((a,b))=group["actualOriginalSourceSpan"][0].as_u64().zip(group["actualOriginalSourceSpan"][1].as_u64())else{continue;};if id==s.source&&(a>=s.source_text_origin_offset||b>s.source_text_origin_offset){continue;}let key=json!([id,a,b,group["actualOriginalAnswerBindings"],group["actualGroundedPropositions"]]).to_string();if !seen.insert(key){continue;}source=Some(id.to_owned());selected.push(group.clone());}if source.is_none(){// A newer independently admitted topic with no proposition is not a license to recall an old unrelated fact.
  if row["actualAdmittedAct"].as_str().is_some_and(|v|v!="conversation-sequence"&&v!="source-proposition-discourse-query")&&id!=s.source{break;}}}selected}
 pub(super) fn retained_source_order(s:&Interaction)->Vec<String>{let mut seen=BTreeSet::new();entries(s).into_iter().filter_map(|r|r["originalSource"].as_str().map(str::to_owned)).filter(|source|seen.insert(source.clone())).collect()}
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
@@ -273,30 +279,54 @@ fn compact_field(v:&Value,limit:u64)->Value{
  let candidates=v["candidateObligations"].as_array().into_iter().flatten().take(24).map(|r|json!({"clauseId":r["clauseId"],"predicateSpan":r["predicateSpan"],"originalPredicate":r["originalPredicate"],"originalArgumentRoles":r["originalArgumentRoles"].as_array().into_iter().flatten().take(8).map(|a|json!({"originalSpan":a["originalSpan"],"originalText":a["originalText"],"role":a["role"]})).collect::<Vec<_>>(),"parentRelation":r["parentRelation"],"directiveMorphology":r["directiveMorphology"],"negativeDirectiveSignal":r["negativeDirectiveSignal"],"meaningEstablished":false})).collect::<Vec<_>>();
  json!({"compactSourceView":true,"fullOriginalReceiptDigest":digest("control.source-conversation-large-field",v).ok(),"originalSha256":v["originalSha256"],"sourceStructureRevision":v["sourceStructureRevision"],"candidateObligations":candidates,"originalCandidateObligationCount":v["candidateObligations"].as_array().map(Vec::len),"originalPriorAtom":v["priorAtom"],"actualReplacementAtoms":v["replacementAtoms"],"sourceRoots":root_set(v),"originalScopeNotCompletelyCopied":true,"originalMeaningNotReconstructed":true})
 }
+fn compact_turn(row:&Value)->Result<Value,String>{
+ if row["boundedSourceMeaningView"]==true{return Ok(row.clone());}
+ let mut v=json!({"schema":SCHEMA,"actualPropositionFocus":row["actualPropositionFocus"],"actualComposedScopeFocus":row["actualComposedScopeFocus"],"originalSource":row["originalSource"],"originalText":row["originalText"],"originalLanguage":row["originalLanguage"],"originalUtteranceByteSpan":row["originalUtteranceByteSpan"],"actualAdmittedAct":row["actualAdmittedAct"],"sourceOnlyUnresolvedTurn":row["sourceOnlyUnresolvedTurn"],"semanticAtoms":row["semanticAtoms"],"actualSourceRoleParticipants":row["actualSourceRoleParticipants"],"independentClauseActs":row["independentClauseActs"],"sourceRoots":row["sourceRoots"],"priorTurnLinks":row["priorTurnLinks"],"actualTopicAffinityReconstructedFromSourceRoles":row["actualTopicAffinityReconstructedFromSourceRoles"],"verifiedAnswerStatus":row["verifiedAnswerStatus"],"responseDigest":row["responseDigest"],"fullSourceTurnReceiptDigest":row["digest"],"boundedSourceMeaningView":true,"omittedStructuresNotReconstructed":true,"effectAuthorityChanged":false});
+ if row["correctionReceipt"].is_object(){v["correctionReceipt"]=compact_field(&row["correctionReceipt"],4<<10);}
+ if row["sourceSpeechIntent"].is_object(){v["sourceSpeechIntent"]=compact_field(&row["sourceSpeechIntent"],4<<10);}
+ seal(v)
+}
 fn semantic_participants(atoms:&[Atom])->BTreeSet<String>{let mut out=BTreeSet::new();for a in atoms{for(i,v)in a.arguments.iter().enumerate(){if a.predicate=="be"&&i>0||a.predicate=="event_argument"&&i!=2||matches!(a.predicate.as_str(),"event_relation"|"event_grammatical_tense"|"event_source_statement"){continue;}if let Some(v)=v.as_str().filter(|v|!matches!(*v,"i"|"me"|"you"|"we"|"us")){out.insert(v.into());}}}out}
 /// A single, source-indexed conversation graph records actual admitted acts
 /// from every native route. Prior question, topic, goal, correction and
 /// response receipts are links, not copied world knowledge.
 pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
- if !matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source)||s.text.len()>8192{return Ok(());}
+ if !matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source){return Ok(());}
  let mut rows=entries(s);let mut roots=root_set(&s.meaning);roots.insert(s.source.clone());let proof_roots=root_set(&s.answers);roots.extend(proof_roots.iter().cloned());
  let mut links=vec![];let atoms=atoms(&s.meaning).unwrap_or_default();let members=semantic_participants(&atoms);let source_span=json!([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)]);
- let clauses=s.answers["clauses"].as_array().into_iter().flatten().take(16).filter_map(|r|{
+ let clauses=s.answers["clauses"].as_array().into_iter().flatten().filter_map(|r|{
   let act=r["meaning"]["act"].as_str()?;let span=r.get("sourceSpan").cloned().unwrap_or_else(||json!([r["clause"]["startByte"],r["clause"]["endByte"]]));let (a,b)=span[0].as_u64().zip(span[1].as_u64())?;let original=s.text.get(a as usize..b as usize)?;if original!=r.get("originalText").or_else(||r["clause"].get("text"))?.as_str()?{return None;}
   Some(json!({"sourceSpan":[s.source_text_origin_offset.saturating_add(a),s.source_text_origin_offset.saturating_add(b)],"originalText":original,"admittedAct":act,"atoms":compact_field(&r["meaning"]["atoms"],8<<10),"intent":compact_field(&r["meaning"]["conversationIntent"],8<<10),"answered":r["answered"],"sourceScopedOnly":true}))
  }).collect::<Vec<_>>();
- let keys=atoms.iter().map(Atom::key).collect::<BTreeSet<_>>();
  for old in &rows{let Some(src)=old["originalSource"].as_str()else{continue;};if src==s.source{if old["originalUtteranceByteSpan"]!=source_span&&old["originalUtteranceByteSpan"][1].as_u64().is_some_and(|end|end<=s.source_text_origin_offset){links.push(json!({"source":src,"sourceSpan":old["originalUtteranceByteSpan"],"relation":"preceding-independent-clause-in-same-utterance","actualAdmittedAct":old["actualAdmittedAct"],"sequenceNotNewProof":true}));}continue;}
   if roots.contains(src){links.push(json!({"source":src,"relation":"explicit-source-dependency"}));continue;}
-  let old_atoms=decode::<Vec<Atom>>(&old["semanticAtoms"],"prior admitted discourse atoms").unwrap_or_default();
-  let common=old_atoms.iter().map(Atom::key).filter(|k|keys.contains(k)).collect::<Vec<_>>();if !common.is_empty(){links.push(json!({"source":src,"relation":"shared-exact-semantic-content","atomKeys":common,"sharedContentIsNotNewProof":true}));continue;}
-  let old_members=semantic_participants(&old_atoms);let shared=members.intersection(&old_members).cloned().collect::<Vec<_>>();if !shared.is_empty(){links.push(json!({"source":src,"relation":"shared-exact-source-role-participant","actualParticipantValues":shared,"topicAffinityOnly":true,"notNewProof":true}));}
+  // Mere shared role/entity/content affinity is re-derived from the
+  // retained exact semantic atoms by the shared semantic context resolver.
+  // It is not a source dependency and must not retract this turn if
+  // another turn mentioning the same entity is removed.
+
  }
- let proposition_focus=super::discourse_proposition_context::focus(s);let composed_focus=super::composed_scope::retained_focus(s);let mut row=seal(json!({"schema":SCHEMA,"actualPropositionFocus":proposition_focus,"actualComposedScopeFocus":composed_focus,"originalSource":s.source,"originalText":s.text,"originalLanguage":utterance_language(s),"originalUtteranceByteSpan":source_span,"actualAdmittedAct":s.meaning["act"],"sourceOnlyUnresolvedTurn":s.meaning["act"].is_null(),"semanticAtoms":atoms,"actualSourceRoleParticipants":members,"independentClauseActs":clauses,"crossClauseConjunctionAssumed":false,"sourceSpeechIntent":compact_field(&s.meaning["conversationIntent"],12<<10),"sourceSynthesisIntent":compact_field(&s.meaning["acquiredIntent"],12<<10),"originalSourceObligationContract":compact_field(&s.meaning["sourceObligationContract"],32<<10),"sourceRoots":roots,"priorTurnLinks":links,"verifiedAnswerStatus":s.answers["status"],"correctionReceipt":compact_field(&s.revision_receipt,16<<10),"responseDigest":digest("control.conversation-response",&json!(s.responses))?,"effectAuthorityChanged":false}))?;
- if crate::cognition::workspace::serialized_extent(&row).is_ok_and(|n|n>128<<10){
-  row=seal(json!({"schema":SCHEMA,"actualPropositionFocus":proposition_focus,"actualComposedScopeFocus":composed_focus,"originalSource":s.source,"originalText":s.text,"originalLanguage":utterance_language(s),"originalUtteranceByteSpan":source_span,"actualAdmittedAct":s.meaning["act"],"sourceOnlyUnresolvedTurn":s.meaning["act"].is_null(),"semanticAtoms":atoms.iter().take(24).collect::<Vec<_>>(),"originalSemanticAtomCount":atoms.len(),"actualSourceRoleParticipants":members,"sourceRoots":roots,"priorTurnLinks":links.iter().take(16).collect::<Vec<_>>(),"verifiedAnswerStatus":s.answers["status"],"responseDigest":digest("control.conversation-response",&json!(s.responses))?,"fullSourceTurnReceiptDigest":row["digest"],"boundedSourceMeaningView":true,"omittedStructuresNotReconstructed":true,"effectAuthorityChanged":false}))?;
+ let proposition_focus=super::discourse_proposition_context::focus(s);let composed_focus=super::composed_scope::retained_focus(s);let mut row=seal(json!({"schema":SCHEMA,"actualPropositionFocus":proposition_focus,"actualComposedScopeFocus":composed_focus,"originalSource":s.source,"originalText":s.text,"originalLanguage":utterance_language(s),"originalUtteranceByteSpan":source_span,"actualAdmittedAct":s.meaning["act"],"sourceOnlyUnresolvedTurn":s.meaning["act"].is_null(),"semanticAtoms":atoms,"actualSourceRoleParticipants":members,"independentClauseActs":clauses,"crossClauseConjunctionAssumed":false,"sourceSpeechIntent":compact_field(&s.meaning["conversationIntent"],12<<10),"sourceSynthesisIntent":compact_field(&s.meaning["acquiredIntent"],12<<10),"originalSourceObligationContract":compact_field(&s.meaning["sourceObligationContract"],32<<10),"sourceRoots":roots,"priorTurnLinks":links,"actualTopicAffinityReconstructedFromSourceRoles":true,"verifiedAnswerStatus":s.answers["status"],"correctionReceipt":compact_field(&s.revision_receipt,16<<10),"responseDigest":digest("control.conversation-response",&json!(s.responses))?,"effectAuthorityChanged":false}))?;
+ // The common meaning graph owns full accepted semantic scope. This
+ // conversational index retains exact original turn text, proposition
+ // bindings, links, and source roots; duplicate implementation receipts
+ // can be compacted without silently truncating original meaning.
+ let existing_extent=crate::cognition::workspace::serialized_extent(&s.discourse[FIELD])?;
+ let resident=crate::cognition::workspace::serialized_extent(s)?;
+ let budget=if s.meaning_memory_grant>0{existing_extent.saturating_add(s.meaning_memory_grant.saturating_sub(resident.saturating_mul(4))/4)}else{existing_extent.max(128<<10)};
+ if crate::cognition::workspace::serialized_extent(&row)?>budget.saturating_sub(existing_extent).max(existing_extent/rows.len().max(1)as u64){
+  row=compact_turn(&row)?;
  }
- if crate::cognition::workspace::serialized_extent(&row).is_ok_and(|n|n<=128<<10){rows.retain(|r|r["originalSource"]!=s.source||r["originalUtteranceByteSpan"]!=source_span);rows.insert(0,row.clone());rows.truncate(24);s.discourse[FIELD]=json!(rows);if s.answers.is_object(){s.answers["sourceConversationIntent"]=json!({"source":s.source,"admittedAct":row["actualAdmittedAct"],"priorTurnLinks":links,"matrixIntent":row["sourceSpeechIntent"],"originalContentPreserved":true});}}
+ rows.retain(|r|r["originalSource"]!=s.source||r["originalUtteranceByteSpan"]!=source_span);rows.insert(0,row.clone());
+ let mut extent=crate::cognition::workspace::serialized_extent(&rows)?;
+ if extent>budget{for old in rows.iter_mut().rev(){let compact=compact_turn(old)?;let before=crate::cognition::workspace::serialized_extent(old)?;let after=crate::cognition::workspace::serialized_extent(&compact)?;if after<before{*old=compact;extent=extent.saturating_sub(before-after);}if extent<=budget{break;}}}
+ // Physical resource admission may leave this auxiliary index unresolved.
+ // Do not discard older source scopes to manufacture a complete new view.
+ // The authoritative accepted graph remains available and revalidates
+ // any subsequent reference independently of this convenience index.
+ if extent<=budget{s.discourse[FIELD]=json!(rows);if s.answers.is_object(){s.answers["sourceConversationIntent"]=json!({"source":s.source,"admittedAct":row["actualAdmittedAct"],"priorTurnLinks":links,"matrixIntent":row["sourceSpeechIntent"],"originalContentPreserved":true,"actualRetainedConversationSourceCount":s.discourse[FIELD].as_array().map(Vec::len)});}}
+ else{s.discourse["sourceConversationIndexResourceBoundary"]=json!({"originalSource":s.source,"actualOriginalSourceSpan":source_span,"actualOriginalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"requiredIndexBytes":extent,"admittedIndexBytes":budget,"actualOriginalMeaningGraphRemainsAuthoritative":true,"completeContextIndexNotEstablished":true});}
+
  Ok(())
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut r=entries(s).iter().flat_map(|v|root_set(v)).collect::<BTreeSet<_>>();r.extend(root_set(&s.discourse["pendingConversationIntent"]));r.extend(super::discourse_proposition_context::pending_roots(s));r}

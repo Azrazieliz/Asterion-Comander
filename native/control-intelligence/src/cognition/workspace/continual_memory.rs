@@ -189,6 +189,29 @@ fn build(rows:Vec<Value>,live:&BTreeSet<String>,truncated:bool)->Value{
  let roots=rows.iter().flat_map(|r|strings(&r["sourceDependencies"])).collect::<BTreeSet<_>>();let competition=crate::cognition::experience_kernel::selective_competence::build(&rows);
  seal(json!({"schema":SCHEMA,"actualSelectiveMechanismCompetition":competition,"witnesses":rows,"families":profiles,"sourceDependencies":roots,"boundedExtentIncomplete":truncated,"historicalValuesRetained":false,"actualCurrentWorldTruthEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false}))
 }
+/// A fresh ordinary query may supply an independent original outcome
+/// distinct from the premises used to construct/execute a conditional
+/// mechanism. Retain the actual compact comparison, never a new universal
+/// rule or a copy of the owner's answer. The current source lease remains
+/// necessary; only existing reviewed Work can produce a durable activation.
+fn remember_current_relational_comparisons(s:&Interaction,rows:&mut BTreeMap<String,Value>){
+ let receipt=&s.answers["actualDocumentConceptProofPlanReuse"];if !sealed(receipt)||receipt["body"]["actualCurrentConclusionTruthEstablished"]!=false{return;}
+ for plan in receipt["body"]["actualSourceConditionalProofPlanAlternatives"].as_array().into_iter().flatten(){
+  let c=&plan["actualCurrentIndependentOutcomeComparison"];if c["actualIndependentSourceAndInputSeparation"]!=true||c["actualCurrentConditionalComparisonOnly"]!=true||c["actualWorldTruthEstablished"]!=false||c["actualFrozenCandidatePrediction"]!=true||!c["actualPredictionMatched"].is_boolean(){continue;}
+  let Some(prior)=rows.values().find(|r|r["witnessDigest"]==plan["actualRetainedExperienceWitnessDigest"]&&r["independentQualificationEstablished"]==true).cloned()else{continue;};
+  let Some(program)=c["actualFrozenCurrentProgramDigest"].as_str().filter(|x|hex(x))else{continue;};let Some(previous)=plan["actualRetainedExplanationArtifactDigest"].as_str()else{continue;};
+  let Ok(rule)=serde_json::from_value::<Rule>(plan["actualCurrentConditionalCandidateRule"].clone())else{continue;};
+  let input=strings(&c["actualCurrentInputContentPins"]);let held=strings(&c["actualCurrentIndependentOutcomeContentPins"]);let previous_content=pins(&prior["originalEvidenceContentPins"]);let input_roots=strings(&c["actualCurrentInputSourceRoots"]);let outcome_roots=strings(&c["actualIndependentCurrentOutcomeSourceRoots"]);
+  if input.is_empty()||held.is_empty()||input_roots.is_empty()||outcome_roots.is_empty()||!input.is_disjoint(&held)||!input.is_disjoint(&previous_content)||!held.is_disjoint(&previous_content)||!input_roots.is_disjoint(&outcome_roots)||!c["actualObservedOutcomePolarity"].is_boolean()||c["actualPredictionMatched"]!=c["actualObservedOutcomePolarity"]{continue;}
+  let original_id=if plan["actualCurrentOwnedRelationalProofExecution"]["actualCurrentProgramIsExactQualifiedIncumbent"]==true{previous}else{program};
+  let family=if original_id==previous{prior["typedFamily"].clone()}else{let mut slots=BTreeMap::new();json!({"kind":"native-relation-computation","premises":rule.premises.iter().map(|a|atom(a,&mut slots)).collect::<Vec<_>>(),"conclusion":atom(&rule.conclusion,&mut slots)})};
+  let mut roots=strings(&prior["sourceDependencies"]);roots.extend(input_roots.iter().cloned());roots.extend(outcome_roots.iter().cloned());let mut construction=previous_content;construction.extend(input.iter().cloned());let content=construction.union(&held).cloned().collect::<BTreeSet<_>>();
+  let comparison=json!({"sourceSha256":held.first(),"exactOriginalInputRelationDigest":c["actualExactCurrentOriginalInputRelationDigest"],"actualObservedOutcomePolarity":c["actualObservedOutcomePolarity"],"actualFrozenCandidatePrediction":true,"actualPredictionMatched":c["actualPredictionMatched"],"actualContextualRoleBindingDigest":plan["actualCurrentInputOnlyDerivedMapping"]["actualCurrentContextualRoleBindingDigest"],"actualFieldRoleBindingDigest":plan["actualCurrentInputOnlyDerivedMapping"]["actualCurrentFieldRoleBindingDigest"]});
+  let e=json!({"actualComparisonDigest":hash(c),"actualCurrentProofPlanDigest":receipt["digest"],"actualRetainedOriginArtifactIdentity":previous,"actualRetainedOriginWitnessDigest":prior["witnessDigest"],"actualFreshCurrentProgramDigest":program,"actualCurrentSourceProofComparisonOnly":true,"actualCompactIndependentOutcomeComparisons":[comparison],"constructionContentPins":construction,"independentHeldContentPins":held,"originalSourceDependencies":roots,"actualCurrentOriginalInputSourceRoots":input_roots,"actualIndependentCurrentOutcomeSourceRoots":outcome_roots,"actualCurrentSourceEvidenceFactWitnessDigests":c["actualIndependentOutcomeFactWitnessDigests"],"conditionalMechanismNotSemanticTruth":true});
+  let state=if c["actualPredictionMatched"]==true{"independently-observed-conditional-mechanism-comparison"}else{"contradicted-on-current-observations"};
+  insert(rows,witness(&family,original_id,&family,&roots,&content,&e,state,true,"native-inductive-rule-outcome"));
+ }
+}
 fn remember_document_proof_obligations(s:&Interaction,rows:&mut BTreeMap<String,Value>){
  let receipt=&s.answers["actualDocumentConceptProofPlanReuse"];if !sealed(receipt)||receipt["body"]["actualCurrentConclusionTruthEstablished"]!=false{return;}
  for p in receipt["body"]["actualSourceConditionalProofPlanAlternatives"].as_array().into_iter().flatten(){let mut roots=strings(&p["actualRetainedSourceDependencies"]);roots.extend(strings(&p["actualCurrentNativeRuleSources"]));roots.insert(s.source.clone());let Some(id)=p["actualRetainedExplanationArtifactDigest"].as_str()else{continue;};
@@ -203,7 +226,7 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,c:&AtomicBool){
  if budget<128||c.load(Ordering::Acquire){return;}let extent=(budget as usize/4).clamp(32,384);
  let mut rows=BTreeMap::new();if valid_memory(&s.discourse[KEY]){for r in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if admissible_row(r)&&historical_row(r){rows.insert(r["experienceId"].as_str().unwrap_or("").into(),migrated_row(r));}}}
  semantic_objects(s,&mut rows,extent);if c.load(Ordering::Acquire){return;}existing_experience(s,&mut rows);if selected_work(s,&mut rows).is_err(){return;}
- let provisional=seal(json!({"witnesses":rows.values().collect::<Vec<_>>()}));if let Err(detail)=document_concept_proof_reuse::observe(s,&provisional,budget/4,c){if s.answers.is_object(){s.answers["documentConceptProofReuseUnresolved"]=json!(detail);}}remember_document_proof_obligations(s,&mut rows);let too_many=s.knowledge.bases.len()>extent||s.knowledge.rules.len()>extent/2;let value=bounded_build(rows.into_values().collect(),&live_set(s),too_many,s.meaning_memory_grant);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;
+ let provisional=seal(json!({"witnesses":rows.values().collect::<Vec<_>>()}));if let Err(detail)=document_concept_proof_reuse::observe(s,&provisional,budget/4,c){if s.answers.is_object(){s.answers["documentConceptProofReuseUnresolved"]=json!(detail);}}remember_current_relational_comparisons(s,&mut rows);remember_document_proof_obligations(s,&mut rows);let too_many=s.knowledge.bases.len()>extent||s.knowledge.rules.len()>extent/2;let value=bounded_build(rows.into_values().collect(),&live_set(s),too_many,s.meaning_memory_grant);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;
 }
 fn bounded_build(values:Vec<Value>,live:&BTreeSet<String>,mut incomplete:bool,memory_grant:u64)->Value{
  // This is the existing bounded context transport, not a count limit on

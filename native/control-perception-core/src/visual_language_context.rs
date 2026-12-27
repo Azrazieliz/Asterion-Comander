@@ -42,8 +42,21 @@ fn dot(a:&[f32],b:&[f32])->f32{a.iter().zip(b).map(|(&x,&y)|x*y).sum()}
 /// Ephemeral exact-crop evidence cache shared by active source reinspection
 /// and temporal event windows. Cache identity includes the objective and model
 /// revision; it cannot grant authority or persist arbitrary learned content.
-#[derive(Default)]pub(super) struct VisualLanguageSession{views:BTreeMap<(String,String,String),CachedView>}
-impl VisualLanguageSession{fn view(&mut self,crop:&[u8],objective:Option<&str>,pin:&str,memory:u64,c:&AtomicBool)->R<(CachedView,bool)>{let key=(sha(crop),sha(objective.unwrap_or("").as_bytes()),pin.into());if let Some(row)=self.views.get(&key){return Ok((row.clone(),true));}let(embedding,_)=vision_narrative::encode(crop,&[],memory,c)?;let mut ranks=vision_narrative::prototype_indices(&embedding,objective,memory,c)?;let count=ranks.len();ranks.truncate(24);let row=CachedView{embedding,leading_analogue_ranks:ranks,evaluated_analogue_count:count};if self.views.len()<128{self.views.insert(key,row.clone());}Ok((row,false))}}
+#[derive(Default)]pub(super) struct VisualLanguageSession{views:BTreeMap<(String,String,String),CachedView>,objectives:BTreeMap<(String,String),Vec<f32>>}
+impl VisualLanguageSession{
+ fn view(&mut self,crop:&[u8],objective:Option<&str>,pin:&str,memory:u64,c:&AtomicBool)->R<(CachedView,bool)>{
+  let objective_pin=sha(objective.unwrap_or("").as_bytes());let key=(sha(crop),objective_pin.clone(),pin.into());
+  if let Some(row)=self.views.get(&key){return Ok((row.clone(),true));}
+  let(embedding,_)=vision_narrative::encode(crop,&[],memory,c)?;let objective_key=(objective_pin,pin.into());
+  if let Some(text)=objective.filter(|v|!v.trim().is_empty()){if !self.objectives.contains_key(&objective_key){let mut actual=vision_narrative::source_phrase_vectors(&[text.to_owned()],memory,c)?;if let Some(v)=actual.pop(){self.objectives.insert(objective_key.clone(),v);}}}
+  let query=self.objectives.get(&objective_key).map(Vec::as_slice);
+  let(ranks,count)=vision_narrative::prototype_top_indices(&embedding,query,24,memory,c)?;
+  let row=CachedView{embedding,leading_analogue_ranks:ranks,evaluated_analogue_count:count};
+  let used=self.views.values().map(|v|v.embedding.len()as u64*4+v.leading_analogue_ranks.len()as u64*32+512).sum::<u64>();
+  let charge=row.embedding.len()as u64*4+row.leading_analogue_ranks.len()as u64*32+512;
+  if used.saturating_add(charge)<=memory/16{self.views.insert(key,row.clone());}Ok((row,false))
+ }
+}
 /// Infer a vocabulary from source analogue evidence, then independently compare
 /// candidate phrases against actual current views. Keep retrieval and learned
 /// alignment as separate, uncalibrated measurements.
