@@ -263,12 +263,11 @@ final class ElysiumInitiative {
         if(!visible(row)||!Set.of("queued","running","paused","blocked","completed").contains(row.optString("status")))return null;
         String id=row.optString("id"),project=project(row),objective=row.optString("objective","");JSONObject request=row.optJSONObject("request");
         if(request!=null&&request.opt("objective") instanceof String original&&!original.isBlank())objective=original;
-        if(id.isBlank()||id.length()>200||project.isBlank()||project.length()>200||objective.isBlank()||objective.length()>4096)return null;
+        if(id.isBlank()||id.length()>200||project.isBlank()||project.length()>200||objective.isBlank())return null;
         TreeSet<String> deps=new TreeSet<>();JSONArray declared=row.optJSONArray("dependencies"),evidence=request==null?null:request.optJSONArray("hostEvidenceTaskDependencies");
         for(JSONArray source:new JSONArray[]{declared,evidence})for(int i=0;source!=null&&i<source.length();i++){
             Object v=source.opt(i);if(!(v instanceof String dep)||dep.isBlank()||dep.length()>200)return null;deps.add(dep);
         }
-        if(deps.size()>256)return null;
         JSONObject descriptor=new JSONObject().put("id",id).put("project",project).put("objective",objective).put("status",row.getString("status"))
             .put("priority",row.optLong("priority",0)).put("prerequisites",new JSONArray(deps));
         // Bound to the current source identity + exact relevant graph fields.
@@ -278,9 +277,9 @@ final class ElysiumInitiative {
     private static JSONArray workGraph(JSONArray tasks)throws Exception{
         JSONArray graph=new JSONArray();HashMap<String,Integer> counts=new HashMap<>();
         for(int i=0;i<tasks.length();i++){JSONObject row=tasks.optJSONObject(i);if(row!=null)counts.merge(row.optString("id"),1,Integer::sum);}
-        int edges=0;
+        long available=Math.max(0,Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()));long budget=available/12L,used=0;
         for(int i=0;i<tasks.length();i++){JSONObject node=graphNode(tasks.optJSONObject(i));if(node==null||counts.getOrDefault(node.getString("id"),0)!=1)continue;
-            edges+=node.getJSONArray("prerequisites").length();if(graph.length()>=2048||edges>32768)return new JSONArray();graph.put(node);
+            long bytes=8L*node.toString().length();if(bytes>budget-used)continue;used+=bytes;graph.put(node);
         }return graph;
     }
     /** Revalidate the actual marginal-readiness witness against the current
@@ -304,7 +303,7 @@ final class ElysiumInitiative {
         }return true;
     }
     private static boolean currentDependencyPath(JSONObject snapshot,String origin,JSONObject link)throws Exception{
-        JSONArray path=link.optJSONArray("exactDependencyPath");if(path==null||path.length()<2||path.length()>2048||!origin.equals(path.getJSONObject(0).optString("taskId"))||!Boolean.FALSE.equals(link.opt("objectiveFulfillmentEstablished")))return false;
+        JSONArray path=link.optJSONArray("exactDependencyPath");if(path==null||path.length()<2||!origin.equals(path.getJSONObject(0).optString("taskId"))||!Boolean.FALSE.equals(link.opt("objectiveFulfillmentEstablished")))return false;
         JSONArray rows=workGraph(snapshot.getJSONArray("tasks"));HashMap<String,JSONObject> byId=new HashMap<>();for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);byId.put(r.getString("id"),r);}
         JSONObject prior=null;Set<String> seen=new java.util.HashSet<>();
         for(int i=0;i<path.length();i++){
@@ -343,7 +342,7 @@ final class ElysiumInitiative {
                     .put("status",value.getString("status")).put("opened",value.getBoolean("opened")).put("observedMs",row.getLong("created_ms")));
             }
             JSONObject value=nativeSelector.select(new JSONObject().put("operation","cognition.presence.initiative")
-                .put("quiet",false).put("observedAtMs",snapshot.optLong("observed_at_ms",System.currentTimeMillis()))
+                .put("quiet",false).put("observedAtMs",snapshot.optLong("observed_at_ms",System.currentTimeMillis())).put("grant",new JSONObject().put("memoryBytes",Math.max(1L,Runtime.getRuntime().maxMemory()/4L)))
                 .put("candidates",descriptors).put("feedback",feedback).put("activeWorkGraph",workGraph(tasks)));
             if(value==null||!"asterion.control.native-presence-initiative-deliberation/1".equals(value.optString("schema"))
                 ||!Boolean.FALSE.equals(value.opt("externalEffectsAuthorized"))||!Boolean.TRUE.equals(value.opt("ownerPriorityPreserved")))return null;

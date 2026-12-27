@@ -15,12 +15,12 @@ impl Agenda{
  pub(super) fn from_request(q:&Value)->Result<Self,String>{
   let input=q.get("activeWorkGraph").cloned().unwrap_or_else(||json!([]));
   let rows:Vec<Node>=serde_json::from_value(input).map_err(|_|"E_INPUT: active original Work graph")?;
-  if rows.len()>2048{return Err("E_RESOURCE: presence Work graph extent".into());}
+  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);if super::engineering::resident_bytes(&input)?.saturating_mul(4)>memory{return Err("E_RESOURCE: presence Work graph resident extent".into());}
   let mut nodes=BTreeMap::new();let mut edges=0usize;
   for n in rows{
-   if n.id.is_empty()||n.id.len()>200||n.digest.len()!=64||!n.digest.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))||n.project.is_empty()||n.project.len()>200||n.objective.is_empty()||n.objective.len()>4096||!matches!(n.status.as_str(),"queued"|"running"|"paused"|"blocked"|"completed")||n.prerequisites.len()>256{return Err("E_EVIDENCE: original Work graph identity".into());}
+   if n.id.is_empty()||n.id.len()>200||n.digest.len()!=64||!n.digest.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))||n.project.is_empty()||n.project.len()>200||n.objective.is_empty()||!matches!(n.status.as_str(),"queued"|"running"|"paused"|"blocked"|"completed"){return Err("E_EVIDENCE: original Work graph identity".into());}
    let mut seen=BTreeSet::new();for p in &n.prerequisites{if p.is_empty()||p.len()>200||!seen.insert(p){return Err("E_EVIDENCE: original Work prerequisite".into());}}
-   edges+=n.prerequisites.len();if edges>32768{return Err("E_RESOURCE: presence Work dependency extent".into());}
+   edges=edges.saturating_add(n.prerequisites.len());if edges as u64>memory/128{return Err("E_RESOURCE: presence Work dependency resident extent".into());}
    if nodes.insert(n.id.clone(),n).is_some(){return Err("E_EVIDENCE: repeated original Work graph node".into());}
   }
   let mut dependents:BTreeMap<String,Vec<String>>=BTreeMap::new();
