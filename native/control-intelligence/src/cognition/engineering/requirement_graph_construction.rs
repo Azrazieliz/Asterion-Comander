@@ -7,6 +7,7 @@ use super::*;
 #[path="requirement_graph_project_evidence.rs"] mod project_evidence;
 #[path="requirement_graph_shared_state.rs"] mod shared_state;
 #[path="requirement_graph_multi_state.rs"] mod multi_state;
+#[path="source_state_lifecycle_planning.rs"] mod state_lifecycle_planning;
 #[derive(Clone)]struct Mechanism{identity:String,root:String,program:Value,input:Value,output:Value,source:Value,score:usize}
 #[derive(Clone)]struct Node{id:u64,group:String,roles:BTreeSet<String>,options:Vec<Mechanism>,span:(usize,usize)}
 #[derive(Clone)]struct Selection{choices:Vec<Option<Mechanism>>,score:usize}

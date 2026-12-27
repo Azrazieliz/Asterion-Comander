@@ -31,7 +31,7 @@ fn exact_case(c:&mut Candidate,r:&Value,fit:&BTreeSet<String>,held:&BTreeSet<Str
 
  c.exact_case_sources.entry(key.clone()).or_default().extend(strings(&case["body"]["originalIndependentSourceContentPins"]));c.exact_case_witnesses.entry(key.clone()).or_default().insert(witness_id.into());record(c,key,passed);true
 }
-fn conditional(w:&Value)->bool{matches!(w["kind"].as_str(),Some("native-inductive-rule-outcome"|"native-acquired-relational-concept-bridge"|"native-attributed-explanation-mechanism"))}
+fn cumulative_eligible(w:&Value)->bool{matches!(w["kind"].as_str(),Some("native-inductive-rule-outcome"|"native-acquired-relational-concept-bridge"|"native-attributed-explanation-mechanism"|"native-executable-outcome"))}
 fn evidence(w:&Value,c:&mut Candidate){
  let e=&w["originalEvidenceReceipt"];let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);let witness_id=w["experienceId"].as_str().unwrap_or("");
  c.witnesses.extend(w["experienceId"].as_str().map(str::to_owned));
@@ -49,7 +49,12 @@ fn evidence(w:&Value,c:&mut Candidate){
     if !exact_case(c,r,&fit,&held,true,witness_id){record(c,hash(&json!(["native-complete-relation-wrapper",r["sourceSha256"],r["actualMappedNativeRelationInputDigest"],r["actualObservedCompleteOutcomeDigest"]])),true);}
    }
   }
-  if w["kind"]=="native-executable-outcome"{if let Some(d)=e["actualFrozenAssessmentEvidenceDigest"].as_str().filter(|x|hex(x)){let k=hash(&json!([d,held]));match w["epistemicState"].as_str(){Some("independent-native-success")=>record(c,k,true),Some("independent-native-counterexample")=>record(c,k,false),_=>{}}}}
+  if w["kind"]=="native-executable-outcome"{
+   for r in e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten(){
+    if let Some((key,sources,passed))=super::executable_case_identity::verified_pin(r,&fit,&held){if hex(witness_id){c.exact_case_sources.entry(key.clone()).or_default().extend(sources);c.exact_case_witnesses.entry(key.clone()).or_default().insert(witness_id.into());record(c,key,passed);}}
+   }
+   if e["actualExactExecutableCaseCoverageEstablished"]!=true{if let Some(d)=e["actualFrozenAssessmentEvidenceDigest"].as_str().filter(|x|hex(x)){let k=hash(&json!([d,held]));match w["epistemicState"].as_str(){Some("independent-native-success")=>record(c,k,true),Some("independent-native-counterexample")=>record(c,k,false),_=>{}}}}
+  }
  }
  // Exact independent comparison metadata is preserved by existing native
  // acquisition, not inferred from a numerical similarity score.
@@ -63,7 +68,7 @@ fn evidence(w:&Value,c:&mut Candidate){
 /// cohorts can never create substitution evidence.
 fn cross_context_competition(rows:&[Value])->Value{
  let mut cs=BTreeMap::<String,Candidate>::new();let mut contracts=BTreeMap::<String,BTreeSet<String>>::new();
- for w in rows.iter().filter(|w|qualified(w)&&conditional(w)){let Some(id)=w["artifactIdentity"].as_str()else{continue;};evidence(w,cs.entry(id.into()).or_default());if let Some(contract)=retention_contract(w){contracts.entry(id.into()).or_default().insert(contract);}}
+ for w in rows.iter().filter(|w|qualified(w)&&cumulative_eligible(w)){let Some(id)=w["artifactIdentity"].as_str()else{continue;};evidence(w,cs.entry(id.into()).or_default());if let Some(contract)=retention_contract(w){contracts.entry(id.into()).or_default().insert(contract);}}
  let mut by_case=BTreeMap::<String,Vec<String>>::new();for(id,c)in &cs{for k in c.exact_case_sources.keys(){by_case.entry(k.clone()).or_default().push(id.clone());}}
  let mut pairs=BTreeSet::<(String,String)>::new();for ids in by_case.values(){for(i,a)in ids.iter().enumerate(){for b in ids.iter().skip(i+1){pairs.insert((a.clone(),b.clone()));pairs.insert((b.clone(),a.clone()));}}}
  let mut dominated=BTreeSet::<String>::new();let mut effective=BTreeMap::<String,Vec<(String,Value)>>::new();let mut comparisons=Vec::new();
@@ -102,7 +107,7 @@ fn cross_context_competition(rows:&[Value])->Value{
  json!({"schema":"asterion.control.cumulative-exact-source-mechanism-competition/1","actualMechanismCandidates":candidates,"actualPairedCrossContextComparisons":comparisons,"actualRecoverablePredecessorProposals":predecessors,"actualPreviouslySupportedSourceScopesNeverReplacedWithoutExactCoverage":true,"globalReplacementAuthorized":false,"externalEffectsAuthorized":false})
 }
 pub(in crate::cognition) fn cumulative_case_coverage_pin(rows:&[Value])->String{
- let mut cs=BTreeMap::<String,Candidate>::new();for w in rows.iter().filter(|w|qualified(w)&&conditional(w)){if let Some(id)=w["artifactIdentity"].as_str(){evidence(w,cs.entry(id.into()).or_default());}}
+ let mut cs=BTreeMap::<String,Candidate>::new();for w in rows.iter().filter(|w|qualified(w)&&cumulative_eligible(w)){if let Some(id)=w["artifactIdentity"].as_str(){evidence(w,cs.entry(id.into()).or_default());}}
  hash(&json!(cs.into_iter().map(|(id,c)|json!([id,c.pass,c.fail,c.conflict,c.exact_case_sources])).collect::<Vec<_>>()))
 }
 pub(in crate::cognition) fn cumulative_predecessor_witnesses(rows:&[Value])->BTreeMap<String,(String,BTreeSet<String>)>{
@@ -120,7 +125,7 @@ pub(in crate::cognition) fn build(rows:&[Value])->Value{
   for(candidate,incumbent)in &pairs{let a=&cs[candidate];let b=&cs[incumbent];
    let common=a.contexts.keys().filter(|k|b.contexts.contains_key(*k)&&!a.conflict.contains(*k)&&!b.conflict.contains(*k)).cloned().collect::<BTreeSet<_>>();
    let gains=common.iter().filter(|k|a.contexts[*k]&&!b.contexts[*k]).cloned().collect::<BTreeSet<_>>();let losses=common.iter().filter(|k|!a.contexts[*k]&&b.contexts[*k]).cloned().collect::<BTreeSet<_>>();
-   let missing=b.pass.difference(&a.pass).cloned().collect::<BTreeSet<_>>();let complete=!b.pass.is_empty()&&missing.is_empty()&&a.conflict.is_empty()&&b.conflict.is_empty();let observed_improvement=contract["kind"]!="conditional-relation"&&!gains.is_empty()&&losses.is_empty()&&complete&&a.fail.is_empty();
+   let missing=b.pass.difference(&a.pass).cloned().collect::<BTreeSet<_>>();let complete=!b.pass.is_empty()&&missing.is_empty()&&a.conflict.is_empty()&&b.conflict.is_empty();let observed_improvement=contract["kind"]!="conditional-relation"&&contract["kind"]!="native-executable-contract"&&!gains.is_empty()&&losses.is_empty()&&complete&&a.fail.is_empty();
    let native=a.predecessors.get(incumbent);let scoped_native=native.is_some()&&losses.is_empty()&&a.conflict.is_empty();
    if common.is_empty()&&!scoped_native{continue;}
    let basis=json!({"candidateArtifact":candidate,"incumbentArtifact":incumbent,"actualSameHeldContextPins":common,"actualStrictBehavioralImprovementContextPins":gains,"actualRegressionContextPins":losses,"actualPreviouslySuccessfulIncumbentContextsNotPreserved":missing,"actualKnownIncumbentSuccessCoveragePreserved":complete,"actualObservedNonregressiveBehavioralDominance":observed_improvement,"actualScopedNativeWorkCompetition":native,"globalReplacementEstablished":false,"existingOwnerReviewRequired":true});

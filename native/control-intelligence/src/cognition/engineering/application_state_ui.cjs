@@ -35,6 +35,15 @@ async function dispatch(db,action,body){
  try{
   if(action==='initialize'){journal.initialize(session,typed(CONTRACT.stateShape,body.state));return {session,...journal.snapshot(session)};}
   if(action==='inspect')return {session,...journal.snapshot(session)};
+  if(action==='goal-preview-start'||action==='goal-preview-resume'){
+   const planner=CONTRACT.actualOriginalGoalPreviewSourcePlan;
+   if(planner?.actualGeneratedSourcePlanningTransport!=='javascript')throw Error('original source goal planner unavailable');
+   const {start,resume}=require('./state_goal_preview.cjs');if(typeof body.expansions!=='string'||!/^\d+$/.test(body.expansions))throw Error('explicit positive search work quantum required');
+   const quantum=BigInt(body.expansions),manifest=planner.actualSourcePlannerManifest;let preview;
+   if(action==='goal-preview-start'){const paths=manifest.actualExactDeclaredGoalProjectionRoles,ops=new Map(manifest.actualOriginalCommandInterfaces.map(r=>[r.actualCommandIdentity,r.actualOriginalTypedArguments]));const request={goal:body.goal.map(r=>({path:r.path,equals:typed(paths[r.path],r.equals)})),events:body.events.map(r=>({operation:r.operation,arguments:typed(ops.get(r.operation),r.arguments)}))};preview=start(db,session,request,quantum);}
+   else preview=resume(db,body.preview,quantum,session);
+   return {session,...journal.snapshot(session),goalPreview:preview};
+  }
   if(action==='submit-event'||action==='preview-event'){
    const op=CONTRACT.actualOriginalCommandInterfaces.find(r=>r.actualCommandIdentity===body.operation);if(!op)throw Error('unknown original source operation');
    const args=typed(op.actualOriginalTypedArguments,body.arguments);if(!shape(op.actualOriginalTypedArguments,args))throw Error('original command argument mismatch');

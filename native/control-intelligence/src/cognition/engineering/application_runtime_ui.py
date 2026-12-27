@@ -88,6 +88,19 @@ def dispatch(args, action, body):
             journal.initialize(session,state)
             return {"session":session,**journal.snapshot(session)}
         if action=="inspect":return {"session":session,**journal.snapshot(session)}
+        if action in ("goal-preview-start","goal-preview-resume"):
+            planner=PLAN["stateContract"].get("actualOriginalGoalPreviewSourcePlan",{})
+            if planner.get("actualGeneratedSourcePlanningTransport")!="python":raise ValueError("original source goal planner unavailable")
+            from state_goal_preview import start,resume
+            raw=body.get("expansions")
+            if not isinstance(raw,str) or not raw.isdigit():raise ValueError("explicit positive search work quantum required")
+            quantum=int(raw);manifest=planner["actualSourcePlannerManifest"]
+            if action=="goal-preview-start":
+                paths=manifest["actualExactDeclaredGoalProjectionRoles"];ops={r["actualCommandIdentity"]:r["actualOriginalTypedArguments"] for r in manifest["actualOriginalCommandInterfaces"]}
+                request={"goal":[{"path":r["path"],"equals":typed(paths[r["path"]],r["equals"])} for r in body["goal"]],"events":[{"operation":r["operation"],"arguments":typed(ops[r["operation"]],r["arguments"])} for r in body["events"]]}
+                preview=start(args.db,session,request,quantum)
+            else:preview=resume(args.db,body["preview"],quantum,session)
+            return {"session":session,**journal.snapshot(session),"goalPreview":preview}
         if action in ("submit-event","preview-event"):
             op=next((r for r in PLAN["stateContract"]["actualOriginalCommandInterfaces"] if r["actualCommandIdentity"]==body["operation"]),None)
             if op is None:raise ValueError("unknown original source operation")

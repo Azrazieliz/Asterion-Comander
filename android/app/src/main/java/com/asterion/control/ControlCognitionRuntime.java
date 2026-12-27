@@ -608,6 +608,34 @@ public final class ControlCognitionRuntime {
                     expected.remove("actualOriginalAcquiredConceptBridgeDigest");expected.remove("actualComparisonDigest");
                     if(ControlCognitiveTasks.requestSha256(expected).equals(ControlCognitiveTasks.requestSha256(bridge.getJSONObject("body"))))exact=true;}
                 if(!exact)throw new SecurityException("retained_source_acquired_relation_original_computation_changed");
+            }else if("native-executable-outcome".equals(w.opt("kind"))){
+                // Reopen the exact completed Work outcome which produced
+                // this concrete executable assessment or compact current
+                // case witness. Competing incumbents are not new skills.
+                JSONArray outcomes=current==null?null:current.optJSONArray("actualNativeIndependentOutcomes");boolean exact=false;
+                if(outcomes!=null)for(int j=0;j<outcomes.length();j++){JSONObject outcome=outcomes.getJSONObject(j),b=outcome.optJSONObject("body");
+                    if(b==null||!outcome.optString("digest").equals(e.opt("nativeOutcomeDigest")))continue;
+                    JSONArray compact=e.optJSONArray("actualCompactIndependentExecutableCaseComparisons");
+                    if(compact==null){boolean passed="independent-native-success".equals(w.opt("epistemicState")),failed="independent-native-counterexample".equals(w.opt("epistemicState"));
+                        if(w.optString("artifactIdentity").equals(b.opt("mechanismArtifactDigest"))&&e.optString("actualAssessmentDigest").equals(b.opt("actualNativeAssessmentDigest"))&&e.optString("actualFrozenAssessmentEvidenceDigest").equals(b.opt("actualFrozenAssessmentEvidenceDigest"))&&
+                           (passed&&Boolean.TRUE.equals(b.opt("independentActualBehaviorPassed"))||failed&&Boolean.TRUE.equals(b.opt("independentActualBehaviorFailed"))))exact=true;
+                        continue;
+                    }
+                    JSONObject origin=e.optJSONObject("actualOriginalComparedIncumbent"),study=null;JSONArray fit=null,held=b.optJSONArray("originalIndependentSourcePins");
+                    if(origin==null){if(!w.optString("artifactIdentity").equals(b.opt("mechanismArtifactDigest")))continue;study=b.optJSONObject("actualIndependentExecutableCaseStudy");fit=b.optJSONArray("originalConstructionSourcePins");}
+                    else{JSONObject competition=b.optJSONObject("exactNativeIncumbentComparison");JSONArray comparisons=competition==null?null:competition.optJSONArray("actualSameFreshSourceCompetitorComparisons");
+                        if(comparisons!=null)for(int k=0;k<comparisons.length();k++){JSONObject row=comparisons.getJSONObject(k);boolean sameContract=row.optBoolean("exactSameExternalRoleContract");
+                            String artifact=sameContract?row.optString("retainedCapsuleDigest"):row.optString("actualComparedProgramDigest");
+                            if(!artifact.equals(w.opt("artifactIdentity"))||!row.optString("retainedCapsuleDigest").equals(origin.opt("actualRetainedCapsuleDigest"))||sameContract!=origin.optBoolean("actualExactSameExternalRoleContract")||!row.optString("actualComparedProgramDigest").equals(origin.opt("actualComparedProgramDigest"))||!row.optString("actualIndependentResultDigest").equals(origin.opt("actualIndependentlyObservedSameFreshCaseOutcome")))continue;
+                            study=row.optJSONObject("actualIndependentExecutableCaseStudy");fit=row.optJSONArray("actualIncumbentComparisonConstructionContentPins");break;}}
+                    if(study==null||fit==null||held==null||!study.optString("digest").equals(e.opt("actualOriginalExecutableCaseStudyDigest")))continue;
+                    if(!exactDocumentStrings(fit).equals(exactDocumentStrings(e.optJSONArray("constructionContentPins")))||!exactDocumentStrings(held).equals(exactDocumentStrings(e.optJSONArray("independentHeldContentPins"))))continue;
+                    JSONObject body=study.getJSONObject("body");if(!body.optString("actualNativeAssessmentDigest").equals(e.opt("actualNativeAssessmentDigest"))||!body.optString("actualOriginalFrozenAssessmentEvidenceDigest").equals(e.opt("actualFrozenAssessmentEvidenceDigest"))||!body.optString("actualEvaluatedProgramDigest").equals(e.opt("actualEvaluatedProgramDigest")))continue;
+                    JSONArray actual=body.getJSONArray("actualIndependentExecutableCaseComparisons");if(compact.length()==0)continue;java.util.HashSet<String> pins=new java.util.HashSet<>();
+                    for(int k=0;k<actual.length();k++)pins.add(ControlCognitiveTasks.requestSha256(actual.getJSONObject(k)));
+                    boolean all=true;for(int k=0;k<compact.length();k++)if(!pins.contains(ControlCognitiveTasks.requestSha256(compact.getJSONObject(k)))){all=false;break;}if(all)exact=true;
+                }
+                if(!exact)throw new SecurityException("retained_exact_native_executable_assessment_changed");
             }else if("native-inductive-rule-outcome".equals(w.opt("kind"))){
                 if(current==null)throw new SecurityException("retained_relational_original_qualification_revoked");
                 JSONArray studies=current.optJSONArray("actualIndependentRelationalMechanismStudies");boolean exact=false;

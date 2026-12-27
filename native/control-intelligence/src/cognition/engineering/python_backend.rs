@@ -225,12 +225,25 @@ def @P@object(entries):
         result[entry[0]] = entry[1]
     return result
 
+class @P@PredicateFailure(ValueError):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
 def @P@require(condition, value, code):
     if type(condition) is not bool:
         raise TypeError("native condition")
     if not condition:
-        raise ValueError(code)
+        raise @P@PredicateFailure(code)
     return value()
+
+def @P@attempt(value):
+    # Only the owned assertion rejection is a recoverable branch.
+    # Type, resource, source and arbitrary application errors propagate.
+    try:
+        return {"accepted": True, "value": value(), "error": None}
+    except @P@PredicateFailure as error:
+        return {"accepted": False, "value": None, "error": {"code": "E_PREDICATE", "message": error.code}}
 
 def @P@integer(left, right, operator):
     if type(left) is not int or type(right) is not int:
@@ -513,6 +526,10 @@ impl Backend {
             "object" => {
                 let entries = self.expr(&node["entries"], scope, depth + 1)?;
                 format!("{}object({entries})", self.prefix)
+            }
+            "attempt" => {
+                let value=self.expr(&node["value"],scope,depth+1)?;
+                format!("{}attempt(lambda: {value})",self.prefix)
             }
             "assert" => {
                 let condition = self.expr(&node["condition"], scope, depth + 1)?;

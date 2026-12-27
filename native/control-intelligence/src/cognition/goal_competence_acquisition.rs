@@ -993,7 +993,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             {let candidate=v["candidate"].clone();program_abstraction::qualify(&mut v["actualSourceDisjointProgramAbstractionStudy"],&candidate,&assessed);}
             if assessed["state"]!="evaluated"||assessed["passed"]!=true{
                 let (sources,inherited)=acquisition_source_lineage(&v,mapping);let construction_scope=prior_repair::construction_scope(&sources,&inherited);
-                let unified_outcome=super::experience_kernel::acquired_outcome(&json!({"digest":v["candidate"]["programDigest"]}),&v["candidate"],&assessed,mapping,&sources,&Value::Null);
+                let unified_outcome=super::experience_kernel::acquired_outcome(&json!({"digest":v["candidate"]["programDigest"]}),&v["candidate"],&assessed,mapping,&sources,&Value::Null,&v["evaluation"])?;
                 let failure=seal(&json!({"schema":"asterion.control.original-competence-failure/1",
                     "goalDigest":q["goalDraft"]["digest"],"originalObjective":mapping["originalObjective"],
                     "failedCandidateDigest":sha(&v["candidate"].to_string()),"originalAssessment":assessed,"actualProtectedGraphInputIdentityStudy":v["actualProtectedGraphInputIdentityStudy"],"actualProtectedMappedRelationalInputIdentityStudy":v["actualProtectedMappedRelationalInputIdentityStudy"],
@@ -1047,11 +1047,14 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if assessed["state"]=="suspended"{return Ok({v["child"]=assessed["checkpoint"].clone();suspended(&v,assessed["blocker"].clone())});}
             if assessed["state"]!="evaluated"||assessed["programDigest"]!=old["programDigest"]||assessed["evidenceDigest"]!=v["assessment"]["evidenceDigest"]{return Err("E_INTEGRITY: exact original same fresh incumbent assessment changed".into());}
             let fail=assessed["failedObservations"].as_array().map(Vec::len).unwrap_or(0);
+            let(source_rows,_)=acquisition_source_lineage(&v,mapping);
+            let mut construction_pins=old["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();construction_pins.extend(mapping_tables(mapping,false).into_iter().flat_map(witness_pins));
+            let exact_cases=super::experience_kernel::executable_case_identity::assessed_cases(&assessed,&v["evaluation"],&source_rows,mapping,&construction_pins)?;
             let comparison=json!({"retainedCapsuleDigest":old["retainedCapsuleDigest"],"retainedSkillName":old["retainedSkillName"],
                 "retainedStageProgramDigest":old["retainedStageProgramDigest"],"actualComparedProgramDigest":assessed["programDigest"],"actualFrozenInputCorrespondence":old["actualFrozenInputCorrespondence"],
                 "actualFrozenOutputCorrespondence":old["actualFrozenOutputCorrespondence"],"exactSameExternalRoleContract":old["exactSameExternalRoleContract"],"comparableDirectNativeProgram":old["comparableDirectNativeProgram"],
                 "identicalCandidateProgramContent":old["identicalCandidateProgramContent"],"actualOriginalFitAllMatched":true,"actualOriginalFitReplay":v["incumbentFitReceipt"],
-                "actualIndependentAssessmentPassed":assessed["passed"],"actualIndependentFailureCount":fail,"actualIndependentResultDigest":assessed["resultDigest"],
+                "actualIndependentAssessmentPassed":assessed["passed"],"actualIndependentExecutableCaseStudy":exact_cases,"actualIncumbentComparisonConstructionContentPins":construction_pins,"actualIndependentFailureCount":fail,"actualIndependentResultDigest":assessed["resultDigest"],
                 "actualIndependentEvidenceDigest":assessed["evidenceDigest"],"actualIndependentNativeSteps":assessed["receipt"]["nativeStepsTotal"],"actualIndependentNativeWork":independent_native_work(&assessed),"freshIndependentAssessmentConsumedForIncumbent":true,
                 "candidatePassedAllFreshOriginalCases":true,"activationAuthorized":false});
             v["actualIncumbentComparisons"].as_array_mut().unwrap().push(comparison);
@@ -1152,7 +1155,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 Err(e)=>return Ok(json!({"state":"source-derived-workflow-portable-interface-unresolved","selectedMapping":mapping,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],"actualOriginalIndependentNativeProgramPassed":true,"actualPortableInterfaceQualified":false,"actualOriginalInterfaceProofBlocker":e,"sourceDisjointEvaluationPassed":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
             };
             let competition=portable_incumbent_decision(&v,q,&capsule);
-            let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&competition);
+            let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&competition,&v["evaluation"])?;
             let acquired_concept_bridge=relational_donors::acquired_concept_bridge(&v,&unified_outcome,&outcome_sources);
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
                 "actualAcquiredRelationalConceptBridge":acquired_concept_bridge,"capsule":capsule,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
