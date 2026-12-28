@@ -14,9 +14,49 @@ fn subject_features(s:&Interaction,v:&Value)->(Value,Value){
  let plural=s.knowledge.beliefs.iter().flatten().any(|b|b.atom.predicate=="grammatical_number"&&!b.atom.negative&&b.atom.arguments==vec![v.clone(),json!("plural")]&&!b.epistemic.conditional()&&b.valid.contains(s.time));
  (json!("3"),if plural{json!("Plur")}else{Value::Null})
 }
+/// Generate a complete finite scoped predicate only when the acquired
+/// target grammar can represent every role and tense/operator. Otherwise
+/// retain exact source attribution separately from generated grammar.
+pub(super) fn realize_source_scoped(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if a.predicate!="source_scoped_predication"||a.validate(true).is_err(){return Ok(None);}
+ let [predicate,frame]=a.arguments.as_slice()else{return Ok(None);};let scope=&frame["scope"];
+ if s.language=="en"&&predicate["language"]=="en"&&["auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators","aspectAlternatives"].iter().all(|k|scope[*k].as_array().is_some_and(|v|v.is_empty())){
+  let tense=scope["tenseAlternatives"].as_array().and_then(|v|if v.len()==1{v.first().and_then(Value::as_str)}else{None});
+  if let Some(tense)=tense.filter(|v|matches!(*v,"Past"|"Pres")){
+   let mut roles=vec![];let mut subj=None;let mut complete=true;
+   for row in frame["roles"].as_array().into_iter().flatten(){
+    let Some(role)=row["role"].as_str()else{complete=false;break;};let operand=&row["operand"];let Some(original)=operand["display"].as_str().filter(|v|!v.is_empty())else{complete=false;break;};
+    let (name,case)=if let Some((kind,encoded))=role.split_once(':'){
+      let Ok(cases)=serde_json::from_str::<Vec<Value>>(encoded)else{complete=false;break;};
+      let actual=if cases.is_empty(){None}else if cases.len()==1{cases[0]["alternatives"].as_array().and_then(|v|if v.len()==1{v.first().and_then(Value::as_str).map(str::to_owned)}else{None})}else{None};
+      if !cases.is_empty()&&actual.is_none(){complete=false;break;}
+      let native=match kind{"temporal"=>"temporal".to_owned(),"location"=>"location".to_owned(),"oblique"=>{let Some(v)=actual.as_ref()else{complete=false;break;};format!("oblique:{v}")},_=>{complete=false;break;}};
+      (native,actual)
+    }else{(role.to_owned(),None)};
+    let term=&operand["term"];let label=if operand["mode"]=="source-resolved-entity"{term.as_str().and_then(|_|display(s,term,role=="subject")).unwrap_or_else(||original.to_owned())}else{original.to_owned()};
+    if role=="subject"{subj=Some((term.clone(),label.clone(),operand["grammaticalNumber"].clone()));}
+    roles.push(json!({"role":name,"value":term,"display":label,"case":case,"actualSourceOperand":operand}));
+   }
+   if complete&&frame["roles"].as_array().is_some_and(|v|v.len()==roles.len()){
+    if let Some((term,label,number))=subj{let(mut person,mut subject_number)=subject_features(s,&term);if number.is_string(){subject_number=number;}match label.to_ascii_lowercase().as_str(){"i"=>{person=json!("1");subject_number=json!("Sing")},"you"=>{person=json!("2");subject_number=json!("Plur")},"we"=>{person=json!("1");subject_number=json!("Plur")},_=>{}}
+     let candidate=json!({"predicate":predicate["lemma"],"roles":roles,"negative":a.negative,"tense":tense,"subjectPerson":person,"subjectNumber":subject_number,"speechAct":"assert","semanticAtom":a,"sourceSemanticRolesExact":true});
+     if let Some(mut surface)=render_frame(s,candidate,grant,c)?{surface["state"]=json!("realized");surface["meaning"]=json!({"act":"assert","atoms":[a]});surface["realizer"]=json!("native-source-scoped-predication-grammar-replay");surface["actualCompleteOriginalSourceScopePreserved"]=json!(true);return Ok(Some(surface));}
+    }
+   }
+  }
+ }
+ // Do not surface structured procedural terms or fabricate a translation.
+ // The owned original source display remains an exact attributed witness,
+ // never a claim of independent target-language grammar generation.
+ let Some(text)=frame["actualOriginalSourceClauseDisplay"].as_str().filter(|v|!v.trim().is_empty())else{return Ok(None);};
+ let Some(fact)=s.knowledge.bases.iter().find(|f|f.atom==*a&&!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.sources.first().is_some_and(|source|registered_utterance(source)&&owner_statement_id(source,a).ok().as_deref()==Some(f.id.as_str())))else{return Ok(None);};
+ let attribution=match s.language.as_str(){"fr"=>format!("Vous aviez indiqué : « {text} »"),"de"=>format!("Du hattest angegeben: „{text}“"),"ja"=>format!("以前の記述では「{text}」と述べられていました。"),_=>format!("Your original statement was: “{text}”")};
+ Ok(Some(json!({"text":attribution,"meaning":{"act":"assert","atoms":[a]},"actualSourceAttributedSurfaceNotGeneratedGrammar":true,"actualOriginalOwnerStatementFactId":fact.id,"actualOriginalSourceRoots":fact.sources,"actualOriginalSourceLanguage":predicate["language"],"actualCompleteOriginalSourceScopePreserved":true,"targetLanguageTranslationEstablished":false})))
+}
 /// Direct relational clauses have exact subject/object roles in the shared
 /// native representation. Unlabelled third arguments are not guessed.
 pub(super) fn realize_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if atom.predicate=="source_scoped_predication"{return Ok(realize_source_scoped(s,atom,grant,cancel)?.filter(|v|v["actualSourceAttributedSurfaceNotGeneratedGrammar"]!=true));}
  if atom.validate(true).is_err()||!(1..=2).contains(&atom.arguments.len())||atom.predicate.starts_with("event_"){return Ok(None);}
  let owner=if atom.predicate.starts_with("owner-lexeme:"){source_lexeme_context::surface_label(s,&atom.predicate)}else{None};if atom.predicate.contains(':')&&owner.is_none(){return Ok(None);}
  let predicate=owner.as_ref().and_then(|v|v["lexicalLabel"].as_str()).unwrap_or(&atom.predicate);
@@ -33,6 +73,7 @@ pub(super) fn realize_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&Atomic
 /// predicates remain distinct until actual independently qualified source
 /// role equivalence supplies the target atom, including polarity and slots.
 pub(super) fn realize_multilingual(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if a.predicate=="source_scoped_predication"{return Ok(realize_source_scoped(s,a,grant,cancel)?.filter(|v|v["actualSourceAttributedSurfaceNotGeneratedGrammar"]!=true));}
  let language=s.language.as_str();if !matches!(language,"fr"|"de"|"ja")||a.validate(true).is_err(){return Ok(None);}
  if a.predicate=="be"{if let Some(realized)=class_surface::realize(s,a,grant,cancel)?{return Ok(Some(realized));}if let Some((target,mapping))=class_surface::qualified_local_projection(s,a){if let Some(mut realized)=class_surface::realize(s,&target,grant,cancel)?{realized["meaning"]=json!({"act":"assert","atoms":[a]});realized["actualOriginalCanonicalReplyAtom"]=json!(a);realized["actualQualifiedCurrentClassCorrectionSurface"]=mapping;return Ok(Some(realized));}}}
  let mut mapped=vec![];let prefix=format!("{language}:");

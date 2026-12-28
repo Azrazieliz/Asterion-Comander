@@ -11,7 +11,40 @@ pub(super) fn complete_contextual_proof_part(s:&mut Interaction,text:String,proo
 pub(super) fn advance_contrast(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{contrast::advance(s,grant,c)}
 const MAX_CLAIMS:usize=16;
 fn actual_claim(s:&Interaction,a:&Atom,w:&Value,time:Option<i64>)->Option<Value>{let id=w["belief"].as_str()?;let belief=s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),time).find(|b|b.id==id&&b.atom==*a&&!b.epistemic.conditional()&&b.valid.contains(time)&&w["sources"]==json!(b.sources))?;Some(json!({"atom":a,"originalBeliefId":belief.id,"sourceRoots":belief.sources,"actualOriginalEpistemicScope":belief.epistemic}))}
-fn group(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Option<i64>)->Vec<Value>{let act=meaning["act"].as_str().unwrap_or("");if !matches!(act,"assert"|"query"|"source-typed-role-query")||(act!="assert"&&answer["closureComplete"]!=true)||answer["reviewedSourceQuery"].is_object()||answer["conditionalSolutions"].is_array(){return vec![];}if act=="assert"{
+// The exact scoped source proposition underlying a successful answer
+// becomes a retained discourse referent, without claiming that the user's
+// broader query is an independent native fact. Contradictions or unresolved
+// entity descriptions do not silently enter the next turn as truths.
+fn scoped_groups(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Option<i64>)->Option<Vec<Value>>{
+ let scoped=&answer["actualScopedPredicationProof"];if !scoped.is_object(){return None;}
+ if meaning["actualSourceScopedPredication"]["actualCompleteOriginalSourceTokenCoverage"]!=true||answer["closureComplete"]!=true||!matches!(answer["status"].as_str(),Some("supported"|"refuted"|"inconsistent")){return Some(vec![]);}
+ let Ok(query)=decode::<Atom>(&scoped["actualOriginalQuery"],"retained actual scoped query")else{return Some(vec![]);};
+ if meaning["atoms"][0]!=json!(query){return Some(vec![]);}
+ let mut groups=vec![];let mut admitted=BTreeSet::new();
+ for (polarity,rows) in [(true,&scoped["actualSupportedSourceBindings"]),(false,&scoped["actualOpposingSourceBindings"])]{
+  if polarity&&answer["status"]=="refuted"||!polarity&&answer["status"]=="supported"{continue;}
+  for (key,row) in rows.as_object().into_iter().flatten(){
+   if answer["conflicts"].as_array().is_some_and(|values|values.iter().any(|v|v.as_str()==Some(key.as_str()))){continue;}
+   if !polarity&&!query.arguments.iter().flat_map(semantic::variables).collect::<BTreeSet<_>>().is_empty(){continue;}
+   let mut claims=vec![];let mut matched=vec![];
+   for fact in row["actualScopedSourceEvidence"].as_array().into_iter().flatten(){
+    if fact["actualExplicitSourcePolarityMatchesOriginalQuery"]!=polarity||!fact["actualCompleteSourceRoleBindings"].as_array().is_some_and(|bindings|bindings.iter().any(|b|b["actualDefiniteDescriptionIdentityUnresolved"]!=true&&b["actualNativeGroundBindings"]==row["bindings"])){continue;}
+    let Ok(a)=decode::<Atom>(&fact["actualOriginalSourceAtom"],"actual retained scoped source proposition")else{continue;};
+    let Some(id)=fact["actualOriginalSourceFactId"].as_str()else{continue;};
+    let Some(base)=s.knowledge.bases.iter().find(|f|f.id==id&&f.atom==a&&json!(f.sources)==fact["sources"]&&f.valid.contains(time)&&!f.epistemic.conditional())else{continue;};
+    let Some(b)=s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),time).find(|b|b.atom==a&&b.bases.contains(id)&&b.sources==base.sources&&!b.epistemic.conditional())else{continue;};
+    if claims.iter().any(|r:&Value|r["originalBeliefId"]==b.id){continue;}
+    claims.push(json!({"atom":a,"originalBeliefId":b.id,"sourceRoots":b.sources,"actualOriginalEpistemicScope":b.epistemic}));
+    matched.push(json!({"actualOriginalSourceFactId":id,"actualOriginalScopedQuery":query,"actualSourceMatchPolarity":polarity,"actualNativeGroundBindings":row["bindings"],"actualScopedPredicateIdentity":fact["actualPredicateIdentityWitness"],"actualOriginalScopedFactNotBroaderQuery":true}));
+   }
+   if claims.is_empty(){continue;}
+   let identity=json!([row["bindings"],claims]).to_string();if !admitted.insert(identity){continue;}
+   groups.push(json!({"actualOriginalSource":s.source,"actualOriginalSourceSpan":span,"actualOriginalAct":"query","actualOriginalAnswerBindings":row["bindings"],"originalQuestionTime":time,"actualGroundedPropositions":claims,"actualScopedQueryProofReferences":matched,"originalSourceScopeNotExpanded":true,"sourceAttributionNotWorldTruth":true}));
+  }
+ }
+ Some(groups)
+}
+fn group(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Option<i64>)->Vec<Value>{if let Some(scoped)=scoped_groups(s,meaning,answer,span,time){return scoped;}let act=meaning["act"].as_str().unwrap_or("");if !matches!(act,"assert"|"query"|"source-typed-role-query")||(act!="assert"&&answer["closureComplete"]!=true)||answer["reviewedSourceQuery"].is_object()||answer["conditionalSolutions"].is_array(){return vec![];}if act=="assert"{
  let Ok(asserted)=decode::<Vec<Atom>>(&meaning["atoms"],"retained asserted propositions")else{return vec![];};let mut claims=vec![];
  for atom in asserted.iter(){if atom.validate(true).is_err()||atom.predicate.starts_with("event_"){continue;}for b in s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),time).filter(|b|b.atom==*atom&&b.sources.contains(&s.source)&&!b.epistemic.conditional()){
   claims.push(json!({"atom":atom,"originalBeliefId":b.id,"sourceRoots":b.sources,"actualOriginalEpistemicScope":b.epistemic}));break;

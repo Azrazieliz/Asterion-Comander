@@ -1126,9 +1126,21 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
     }else if let Some(id)=s.meaning["supersedesFact"].as_str(){
         let mut bases=s.knowledge.bases.clone();
         let Some(i)=bases.iter().position(|f|f.id==id)else{return Err("E_REVISION: correction target changed".into());};
-        let prior=bases.remove(i);let replacement_atoms=add.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();bases.extend(add);
+        let prior=bases.remove(i);let mut retired_source_event_projection=vec![];
+        // A scoped predication projected from an incumbent event has one
+        // exact source-owned occurrence ID. An actual source repair of that
+        // predication also invalidates the older positive event projection,
+        // not every related event or independent claim.
+        let scoped=&s.meaning["actualSourceScopedPredicationRevision"];
+        if prior.atom.predicate=="source_scoped_predication"&&scoped["priorFactId"]==id&&scoped["actualOriginalPriorAtom"]==json!(prior.atom)&&scoped["actualOriginalPriorSources"]==json!(prior.sources)&&add.iter().any(|f|json!(f.atom)==scoped["actualCurrentScopedReplacement"]){
+            if let Some(event)=prior.atom.arguments.get(1).and_then(|a|a["actualSourceEventIdentity"].as_str()){
+                bases.retain(|f|{let exact=f.sources==prior.sources&&f.atom.arguments.first().and_then(Value::as_str)==Some(event)&&matches!(f.atom.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement")&&f.sources.first().is_some_and(|source|owner_statement_id(source,&f.atom).ok().as_deref()==Some(f.id.as_str()));
+                    if exact{retired_source_event_projection.push(json!({"factId":f.id,"atom":f.atom,"sources":f.sources}));}!exact});
+            }
+        }
+        let replacement_atoms=add.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();bases.extend(add);
         s.knowledge=ReasonState::new(bases,s.knowledge.rules.clone())?;
-        s.revision_receipt=json!({"supersededFact":id,"priorAtom":prior.atom,"priorSources":prior.sources,"replacementAtoms":replacement_atoms,"replacementSource":s.source});
+        s.revision_receipt=json!({"supersededFact":id,"priorAtom":prior.atom,"priorSources":prior.sources,"replacementAtoms":replacement_atoms,"replacementSource":s.source,"actualRetiredExactSourceEventProjections":retired_source_event_projection,"unrelatedSourceEventsPreserved":true});
     }else{s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),add,vec![])?;}
     Ok(())
 }
