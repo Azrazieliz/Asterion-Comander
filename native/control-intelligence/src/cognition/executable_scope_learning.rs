@@ -99,6 +99,65 @@ fn frozen_formulas(fit:&[&Case])->BTreeSet<Formula>{
   if !remaining.is_empty(){continue;}for clause in formula.clone(){let mut smaller=formula.clone();smaller.remove(&clause);if !smaller.is_empty()&&positives.iter().all(|r|predicts(&r.features,&smaller)){formula=smaller;}}out.insert(formula);
  }out
 }
+/// Learn independent directional laws, not a closed-world classifier.
+/// A genuine failure law needs actual counterexamples; lack of support for
+/// a success law is unknown, not failure. Induce minimal separating
+/// conjunctions around each observation, then retain laws only where they
+/// predict an independently observed result in a new source context.
+fn directional_laws(fit:&[&Case])->BTreeSet<(bool,Clause)>{
+ let universe=fit.iter().flat_map(|r|r.features.iter().cloned()).collect::<BTreeSet<_>>();
+ let mut result=BTreeSet::new();
+ for polarity in [true,false]{
+  let same=fit.iter().filter(|r|r.pass==polarity).copied().collect::<Vec<_>>();
+  let contrary=fit.iter().filter(|r|r.pass!=polarity).copied().collect::<Vec<_>>();
+  if same.is_empty()||contrary.is_empty(){continue;}
+  let target=(0..contrary.len()).collect::<BTreeSet<_>>();
+  for anchor in &same{
+   let choices=universe.iter().filter_map(|f|{
+    let present=anchor.features.contains(f);
+    let incompatible=contrary.iter().enumerate().filter(|(_,r)|r.features.contains(f)!=present).map(|(i,_)|i).collect::<BTreeSet<_>>();
+    (!incompatible.is_empty()).then_some(((f.clone(),present),incompatible))
+   }).collect::<BTreeMap<_,_>>();
+   if choices.is_empty(){continue;}
+   // Explore each distinct first separator, prioritizing shared support,
+   // so one incidental feature does not monopolize all learned hypotheses.
+   for (seed,coverage) in &choices{
+    let mut clause=Clause::from([seed.clone()]);
+    let mut remaining=target.difference(coverage).copied().collect::<BTreeSet<_>>();
+    while !remaining.is_empty(){
+     let Some((literal,new,_))=choices.iter().map(|(lit,cov)|{
+      let added=cov.intersection(&remaining).copied().collect::<BTreeSet<_>>();
+      let retained=same.iter().filter(|r|satisfies(&r.features,&clause)&&r.features.contains(&lit.0)==lit.1).count();
+      (lit,added,retained)
+     }).filter(|(_,added,_)|!added.is_empty()).max_by(|a,b|a.1.len().cmp(&b.1.len()).then(a.2.cmp(&b.2)).then_with(||b.0.cmp(a.0)))else{break;};
+     clause.insert(literal.clone());remaining=remaining.difference(&new).copied().collect();
+    }
+    if !remaining.is_empty(){continue;}
+    for literal in clause.clone(){let mut shorter=clause.clone();shorter.remove(&literal);if !shorter.is_empty()&&contrary.iter().all(|r|!satisfies(&r.features,&shorter)){clause=shorter;}}
+    if !clause.is_empty(){result.insert((polarity,clause));}
+   }
+  }
+ }
+ // Remove subsumed rules with the same consequence. No source-specific
+ // example values or observations are carried into executable hypotheses.
+ let all=result.clone();
+ result.retain(|(direction,clause)|!all.iter().any(|(d,other)|d==direction&&other.len()<clause.len()&&other.is_subset(clause)));
+ result
+}
+fn validate_directional_laws(laws:&BTreeSet<(bool,Clause)>,fit:&[&Case],held:&[&Case])->(Vec<Value>,Vec<String>){
+ let mut accepted=Vec::new();let mut rejected=Vec::new();
+ for (direction,clause) in laws{
+  let matching_fit=fit.iter().filter(|r|satisfies(&r.features,clause)).collect::<Vec<_>>();
+  let matching_held=held.iter().filter(|r|satisfies(&r.features,clause)).collect::<Vec<_>>();
+  // Independent corroboration and independent contrasting observations
+  // are required. A law can abstain on unlike contexts while any actual
+  // contrary prediction invalidates it.
+  let passed=!matching_fit.is_empty()&&!matching_held.is_empty()&&matching_fit.iter().all(|r|r.pass==*direction)&&matching_held.iter().all(|r|r.pass==*direction)&&held.iter().any(|r|r.pass!=*direction&&!satisfies(&r.features,clause));
+  let receipt=json!({"actualDirectionalOutcome":direction,"actualAnonymousSufficientCondition":clause,"actualCoveredFitCasePins":matching_fit.iter().map(|r|&r.pin).collect::<Vec<_>>(),"actualCoveredIndependentCasePins":matching_held.iter().map(|r|&r.pin).collect::<Vec<_>>(),"actualIndependentDirectionalEvaluationDigest":hash(&json!(held.iter().map(|r|json!([r.pin,r.carrier,satisfies(&r.features,clause).then_some(*direction),r.pass])).collect::<Vec<_>>())),"actualAllCoveredIndependentPredictionsMatched":passed,"uncoveredCasesAreUnknown":true});
+  if passed{accepted.push(receipt);}else{rejected.push(hash(&receipt));}
+ }
+ (accepted,rejected)
+}
 pub(in crate::cognition) fn learn(rows:&[Value])->Vec<Value>{learn_kind(rows,false)}
 pub(in crate::cognition) fn learn_macro_carrier_associations(rows:&[Value])->Vec<Value>{learn_kind(rows,true)}
 fn learn_kind(rows:&[Value],macro_carrier:bool)->Vec<Value>{
@@ -129,14 +188,15 @@ fn learn_kind(rows:&[Value],macro_carrier:bool)->Vec<Value>{
   let fit=cases.values().filter(|r|split.contains(if macro_carrier{&r.carrier}else{&r.root})).collect::<Vec<_>>();let fit_sources=fit.iter().flat_map(|r|r.source.iter().cloned()).collect::<BTreeSet<_>>();let fit_inputs=fit.iter().map(|r|r.input.clone()).collect::<BTreeSet<_>>();
   let held=cases.values().filter(|r|!split.contains(if macro_carrier{&r.carrier}else{&r.root})&&r.source.is_disjoint(&fit_sources)&&!fit_inputs.contains(&r.input)).collect::<Vec<_>>();
   if !fit.iter().any(|r|r.pass)||!fit.iter().any(|r|!r.pass)||!held.iter().any(|r|r.pass)||!held.iter().any(|r|!r.pass){continue;}
-  let candidate_set=frozen_formulas(&fit);if candidate_set.is_empty(){continue;}let frozen=hash(&json!(candidate_set));
+  let candidate_set=frozen_formulas(&fit);let directional=directional_laws(&fit);if candidate_set.is_empty()&&directional.is_empty(){continue;}let frozen=hash(&json!(candidate_set));let frozen_directional=hash(&json!(directional));
   let held_sources=held.iter().flat_map(|r|r.source.iter().cloned()).collect::<BTreeSet<_>>();let mut qualified=Vec::new();let mut negative=Vec::new();
   for candidates in &candidate_set{let outcomes=held.iter().map(|r|json!({"actualOriginalCasePin":r.pin,"actualWholeCarrierProgramDigest":r.carrier,"actualFrozenApplicabilityPrediction":predicts(&r.features,candidates),"actualOriginalCompleteNativeOutcomeMatched":r.pass})).collect::<Vec<_>>();
    let matched=held.iter().all(|r|predicts(&r.features,candidates)==r.pass);let receipt=json!({"actualAnonymousStructuralConditionClauses":candidates,"actualAnonymousStructuralConditions":if candidates.len()==1{candidates.first().map(|clause|json!(clause)).unwrap_or(Value::Null)}else{Value::Null},"actualIndependentApplicabilityAssessmentDigest":hash(&json!(outcomes)),"actualIndependentApplicabilityComparisonCount":outcomes.len(),"actualAllIndependentScopePredictionsMatched":matched});
    if matched{qualified.push(receipt);}else{negative.push(hash(&receipt));}
   }
-  if qualified.is_empty(){continue;}
+  let (qualified_directional,rejected_directional)=validate_directional_laws(&directional,&fit,&held);if qualified.is_empty()&&qualified_directional.is_empty(){continue;}
   let mut body=json!({"schema":if macro_carrier{"asterion.control.independently-compared-abstract-production-carrier-applicability/1"}else{"asterion.control.independently-qualified-native-structural-applicability/1"},"artifactIdentity":artifact,"actualFrozenCandidateSetDigest":frozen,"actualFitCasePins":fit.iter().map(|r|&r.pin).collect::<Vec<_>>(),"actualHeldCasePins":held.iter().map(|r|&r.pin).collect::<Vec<_>>(),"actualFitSourceContentPins":fit_sources,"actualIndependentHeldSourceContentPins":held_sources,"actualSourceAndExactInputDisjoint":true,"actualOriginalWorkWitnessIds":fit.iter().chain(held.iter()).map(|r|&r.witness).collect::<BTreeSet<_>>(),"actualQualifiedApplicabilityAlternatives":qualified,"actualRejectedCandidateReceiptDigests":negative,"actualAnonymousRelationalProjectionRequired":relational,"conditionalHistoricalApplicabilityOnly":true,"historicalValuesRetained":false,"currentOutcomeEstablished":false,"externalEffectsAuthorized":false});
+  body["actualFrozenDirectionalLawSetDigest"]=json!(frozen_directional);body["actualQualifiedDirectionalLaws"]=json!(qualified_directional);body["actualRejectedDirectionalLawDigests"]=json!(rejected_directional);
   if macro_carrier{body["actualFitCarrierProgramDigests"]=json!(fit.iter().map(|r|&r.carrier).collect::<BTreeSet<_>>());body["actualIndependentHeldCarrierProgramDigests"]=json!(held.iter().map(|r|&r.carrier).collect::<BTreeSet<_>>());body["actualFitCarrierCaseIdentities"]=json!(fit.iter().map(|r|json!([r.carrier,r.pin])).collect::<Vec<_>>());body["actualHeldCarrierCaseIdentities"]=json!(held.iter().map(|r|json!([r.carrier,r.pin])).collect::<Vec<_>>());body["sourceIndependentCarrierContextAssociationOnly"]=json!(true);body["standaloneMacroCausalAttributionEstablished"]=json!(false);}
   models.push(json!({"digest":hash(&body),"body":body}));
  }models
@@ -155,10 +215,11 @@ pub(in crate::cognition) fn macro_case_coverage_pin(rows:&[Value])->String{
 pub(in crate::cognition) fn disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{disposition_kind(models,artifact,current,false)}
 pub(in crate::cognition) fn macro_carrier_disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{disposition_kind(models,artifact,current,true)}
 fn disposition_kind(models:&Value,artifact:&str,current:&[BTreeSet<String>],macro_carrier:bool)->Option<bool>{
- if current.is_empty(){return None;}let mut outcomes=BTreeSet::new();
+ if current.is_empty(){return None;}let mut outcomes=vec![BTreeSet::new();current.len()];
  for model in models.as_array().into_iter().flatten(){let b=&model["body"];if b["artifactIdentity"]!=artifact||model["digest"]!=hash(b)||b["schema"]!=(if macro_carrier{"asterion.control.independently-compared-abstract-production-carrier-applicability/1"}else{"asterion.control.independently-qualified-native-structural-applicability/1"})||b["actualSourceAndExactInputDisjoint"]!=true||macro_carrier&&(b["sourceIndependentCarrierContextAssociationOnly"]!=true||b["standaloneMacroCausalAttributionEstablished"]!=false)||b["externalEffectsAuthorized"]!=false{continue;}
   if b["actualAnonymousRelationalProjectionRequired"]==true&&current.iter().any(|f|!f.contains(&relational_marker())){continue;}
-  for alternative in b["actualQualifiedApplicabilityAlternatives"].as_array().into_iter().flatten(){if alternative["actualAllIndependentScopePredictionsMatched"]!=true{continue;}let formula=if alternative["actualAnonymousStructuralConditionClauses"].is_array(){serde_json::from_value::<Formula>(alternative["actualAnonymousStructuralConditionClauses"].clone()).ok()}else{serde_json::from_value::<Clause>(alternative["actualAnonymousStructuralConditions"].clone()).ok().map(|clause|Formula::from([clause]))};let Some(formula)=formula.filter(|f|!f.is_empty()&&f.iter().all(|clause|!clause.is_empty()))else{continue;};for features in current{outcomes.insert(predicts(features,&formula));}}
+  for alternative in b["actualQualifiedApplicabilityAlternatives"].as_array().into_iter().flatten(){if alternative["actualAllIndependentScopePredictionsMatched"]!=true{continue;}let formula=if alternative["actualAnonymousStructuralConditionClauses"].is_array(){serde_json::from_value::<Formula>(alternative["actualAnonymousStructuralConditionClauses"].clone()).ok()}else{serde_json::from_value::<Clause>(alternative["actualAnonymousStructuralConditions"].clone()).ok().map(|clause|Formula::from([clause]))};let Some(formula)=formula.filter(|f|!f.is_empty()&&f.iter().all(|clause|!clause.is_empty()))else{continue;};for (i,features) in current.iter().enumerate(){outcomes[i].insert(predicts(features,&formula));}}
+  for law in b["actualQualifiedDirectionalLaws"].as_array().into_iter().flatten(){if law["actualAllCoveredIndependentPredictionsMatched"]!=true||law["uncoveredCasesAreUnknown"]!=true{continue;}let Some(direction)=law["actualDirectionalOutcome"].as_bool()else{continue;};let Ok(clause)=serde_json::from_value::<Clause>(law["actualAnonymousSufficientCondition"].clone())else{continue;};if clause.is_empty(){continue;}for (i,features) in current.iter().enumerate(){if satisfies(features,&clause){outcomes[i].insert(direction);}}}
  }
- if outcomes.len()==1{outcomes.first().copied()}else{None}
+ let mut consensus=BTreeSet::new();for predictions in outcomes{if predictions.len()!=1{return None;}consensus.extend(predictions);}if consensus.len()==1{consensus.first().copied()}else{None}
 }
