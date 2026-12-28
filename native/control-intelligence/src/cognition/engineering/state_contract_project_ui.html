@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>State workspace</title>
+<style>
+:root{color-scheme:dark;--bg:#111820;--sheet:#1c2730;--line:#344550;--text:#e7edf1;--muted:#a9bac5;--accent:#8bd5ca}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+header,main{max-width:1280px;margin:auto;padding:24px}header{border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:end;gap:12px}
+h1,h2,h3{margin:0 0 12px;font-weight:650}h1{font-size:clamp(24px,4vw,36px)}h2{font-size:19px}h3{font-size:16px}
+small,.muted{color:var(--muted)}main{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px}
+section,article{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+#operations{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}article{margin:0}
+label{display:block;color:var(--muted);margin:10px 0 5px}input,textarea,button{font:inherit}
+input,textarea{width:100%;padding:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:8px}input[type=checkbox]{width:auto}textarea{min-height:75px}
+fieldset{border:1px solid var(--line);border-radius:9px;padding:10px;margin:12px 0}legend{color:var(--muted)}
+button{border:0;border-radius:8px;background:var(--accent);color:#11251f;font-weight:650;padding:9px 14px;cursor:pointer;margin-top:12px}button:disabled{opacity:.55}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;background:var(--bg);border-radius:8px;padding:12px;font-size:12px}
+#status{color:var(--accent);margin-top:10px}#initialize[hidden]{display:none}
+@media(max-width:750px){main{grid-template-columns:1fr}header{align-items:start;flex-direction:column}}
+</style></head><body>
+<header><div><small>ORIGINAL SOURCE CONTRACT</small><h1 id="workspace">State workspace</h1></div><div><small>Current revision</small><h2 id="revision">Not initialized</h2></div></header>
+<main><aside><section id="initialize"><h2>Initial state</h2><p class="muted">Supply the original state before the first command. Nothing is stored until a command commits.</p><div id="state-form"></div></section><section><h2>Current state and journal</h2><button id="refresh">Refresh</button><pre id="state">Not loaded</pre></section></aside>
+<div><section><h2>Available operations</h2><p class="muted">Each form comes from its actual typed source arguments. All operations use one shared committed state.</p><div id="operations"></div></section><section><h2>Last source outcome</h2><div id="status" role="status" aria-live="polite"></div><pre id="outcome">No command submitted.</pre></section></div></main><script src="/ui.js"></script></body></html>

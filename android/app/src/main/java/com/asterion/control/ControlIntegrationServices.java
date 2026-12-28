@@ -364,7 +364,7 @@ final class ControlIntegrationServices {
             JSONObject nativeResult=record.getJSONObject("actualNativeOriginalObjectiveResult");
             if(!ControlCognitiveTasks.requestSha256(nativeResult).equals(record.optString("actualNativeResultSha256")))return "";
             ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspectOwner(nativeResult,new JSONObject().put("text",plan.getString("originalObjective")).put("objectiveId",nativeResult.getString("objectiveId")),plan.getString("originalSource"));
-            if(!proof.present()||!proof.valid()||!proof.meaningful()||proof.awaitingAction()||proof.suspended()||proof.verifiedExternalEffect()||!Boolean.FALSE.equals(nativeResult.getJSONObject("grounding").opt("worldEffectsExecuted")))return "";
+            if(!proof.present()||!proof.valid()||!proof.meaningful()||proof.awaitingAction()||proof.suspended()||proof.verifiedExternalEffect()||!"none".equals(proof.effect())||!Boolean.FALSE.equals(nativeResult.getJSONObject("grounding").opt("worldEffectsExecuted")))return "";
             return nativeResult.optString("answer","");
         }catch(Exception invalid){return "";}
     }

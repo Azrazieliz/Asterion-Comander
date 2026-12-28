@@ -55,7 +55,21 @@ final class ControlExperienceIndex {
         TreeSet<String> out=new TreeSet<>();String artifact=w.optString("artifactIdentity"),family=w.optString("familyDigest"),kind=w.optString("kind"),state=w.optString("epistemicState");out.add("artifact:"+artifact);out.add("family:"+family);out.add("witness-kind:"+kind);out.add("state:"+state);
         if(state.contains("counterexample")||state.contains("contradict"))out.add("counterevidence");
         if(Set.of("native-qualified-observed-principle","native-inductive-rule-outcome","native-qualified-document-explanation","native-attributed-explanation-mechanism","native-acquired-relational-concept-bridge").contains(kind))out.add("transferable");
-        typed(out,w.optJSONObject("typedFamily"));typed(out,w.optJSONObject("typedRole"));JSONArray sources=w.optJSONArray("originalEvidenceContentPins");for(int i=0;sources!=null&&i<sources.length();i++)out.add("content:"+sources.optString(i));JSONObject evidence=w.optJSONObject("originalEvidenceReceipt");JSONArray macro=evidence==null?null:evidence.optJSONArray("actualOriginalMacroSourceContentPins");for(int i=0;macro!=null&&i<macro.length();i++)out.add("content:"+macro.optString(i));return out;
+        typed(out,w.optJSONObject("typedFamily"));typed(out,w.optJSONObject("typedRole"));JSONArray sources=w.optJSONArray("originalEvidenceContentPins");for(int i=0;sources!=null&&i<sources.length();i++)out.add("content:"+sources.optString(i));JSONObject evidence=w.optJSONObject("originalEvidenceReceipt");JSONArray macro=evidence==null?null:evidence.optJSONArray("actualOriginalMacroSourceContentPins");for(int i=0;macro!=null&&i<macro.length();i++)out.add("content:"+macro.optString(i));
+        // New source-qualified executable interfaces may be relevant even
+        // if the current objective and artifact names are entirely new.
+        // Store only HMAC postings of the sealed value-free role evidence.
+        JSONObject map=evidence==null?null:evidence.optJSONObject("actualAcquiredSourceProcedureRoleMap"),body=map==null?null:map.optJSONObject("body");
+        if("native-executable-outcome".equals(kind)&&body!=null&&Boolean.TRUE.equals(body.opt("actualStructuralIdentityPreservesLiteralsAndControlFlow"))&&
+            Boolean.FALSE.equals(body.opt("historicalValuesRetained"))&&body.optString("actualExactExternalRoleAlphaNormalizedProgramIdentity").matches("[a-f0-9]{64}")){
+            out.add("transferable");out.add("structural-executable:"+body.getString("actualExactExternalRoleAlphaNormalizedProgramIdentity"));
+            roles(out,body.optString("actualNativeOutputRole"));roles(out,body.optString("actualIndependentOutputRole"));
+            JSONArray correspondences=body.optJSONArray("actualOriginalReadRoleCorrespondences");for(int i=0;correspondences!=null&&i<correspondences.length();i++){
+                JSONObject row=correspondences.getJSONObject(i);roles(out,row.optString("nativeRole"));roles(out,row.optString("fitRole"));roles(out,row.optString("observedIndependentRole"));
+                typed(out,row.optJSONObject("fitShape"));typed(out,row.optJSONObject("independentObservedShape"));
+            }
+        }
+        return out;
     }
     static void index(SQLiteDatabase db,String id,JSONObject w)throws Exception{
         try(Cursor row=db.rawQuery("SELECT project,conversation FROM continual_experience WHERE id=?",new String[]{id})){if(!row.moveToFirst())return;Mac mac=mac();ensureEpoch(db,mac);index(db,mac,scope(row.getString(0),row.getString(1)),id,w);}

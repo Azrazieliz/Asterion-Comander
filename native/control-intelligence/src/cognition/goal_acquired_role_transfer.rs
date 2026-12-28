@@ -17,6 +17,32 @@ fn fields(p:&Value)->BTreeSet<String>{
   match v{Value::Array(a)=>for x in a{walk(x,r)},Value::Object(o)=>for(k,x)in o{if v["op"]!="match"||k!="pattern"{walk(x,r)}},_=>{}}
  }let mut r=BTreeSet::new();walk(p,&mut r);r
 }
+/// Executable equality modulo a consistent alpha-renaming of the top
+/// external role names only. Unlike a coarse architecture similarity
+/// score, this preserves literals, operations, order, nested field names,
+/// control flow, callable definitions and repeated role identity. It makes
+/// no claim about programs with arbitrary equivalent algorithms.
+fn exact_structural_roles(program:&Value)->Option<(String,BTreeMap<String,usize>)>{
+ fn walk(v:&Value,slots:&mut BTreeMap<String,usize>)->Option<Value>{
+  if v["op"]=="const"{return Some(v.clone());}
+  if v["op"]=="input"{
+   let path=v["path"].as_str()?;let segments=parts(path);let role=segments.first()?.clone();
+   let next=slots.len();let id=*slots.entry(role).or_insert(next);let mut out=v.clone();
+   let suffix=segments.iter().skip(1).map(|p|format!("/{}",esc(p))).collect::<String>();
+   out["path"]=json!(format!("/__external_role_{id}{suffix}"));return Some(out);
+  }
+  match v{Value::Array(a)=>Some(json!(a.iter().map(|x|walk(x,slots)).collect::<Option<Vec<_>>>()?)),
+   Value::Object(o)=>{let mut result=BTreeMap::new();for(k,x)in o{let x=if v["op"]=="match"&&k=="pattern"{x.clone()}else{walk(x,slots)?};result.insert(k.clone(),x);}Some(json!(result))},
+   _=>Some(v.clone())}
+ }
+ let mut slots=BTreeMap::new();let tree=walk(program,&mut slots)?;
+ if slots.is_empty(){return None;}Some((pin(&tree),slots))
+}
+fn structural_role_map(proof:&Value)->Option<BTreeMap<String,usize>>{
+ let rows=proof["body"]["actualOriginalReadRoleCorrespondences"].as_array()?;let mut result=BTreeMap::new();let mut unique=BTreeSet::new();
+ for r in rows{let role=r["nativeRole"].as_str()?.to_owned();let slot=usize::try_from(r["actualExternalStructuralRoleSlot"].as_u64()?).ok()?;if result.insert(role,slot).is_some()||!unique.insert(slot){return None;}}
+ if result.is_empty(){None}else{Some(result)}
+}
 /// Only a real evaluated program with the actual frozen source mapping
 /// can supply a transferable role interpretation. A program that never
 /// reads the putatively mapped input cannot validate its correspondence.
@@ -24,25 +50,27 @@ pub(in crate::cognition) fn record(candidate:&Value,assessment:&Value,mapping:&V
  if assessment["state"]!="evaluated"||assessment["programDigest"]!=candidate["programDigest"]||!assessment["passed"].is_boolean()||fit.is_empty()||held.is_empty()||!fit.is_disjoint(held)||mapping["requiresSeparateMappingReview"]!=true||mapping["separateAcquisitionAndAssessmentSources"]!=true||mapping["evaluationOutcomeValuesUsedInMapping"]!=false{return Value::Null;}
  let mut original=mapping.clone();let Some(digest)=original.as_object_mut().and_then(|o|o.remove("mappingDigest"))else{return Value::Null;};if digest!=pin(&original){return Value::Null;}
  let read=fields(&candidate["program"]);if read.is_empty()||read.contains(""){return Value::Null;}
+ let Some((structural_identity,structural_roles))=exact_structural_roles(&candidate["program"])else{return Value::Null;};
+ if structural_roles.keys().cloned().collect::<BTreeSet<_>>()!=read{return Value::Null;}
  let mut roles=Vec::new();let mut fit_names=BTreeSet::new();let mut held_names=BTreeSet::new();let mut read_names=BTreeSet::new();
  for r in mapping["inputRoles"].as_array().into_iter().flatten(){
   let(Some(role),Some(f),Some(h))=(r["role"].as_str(),r["fitField"].as_str(),r["evaluationField"].as_str())else{return Value::Null;};
   if !read.contains(role){continue;}
   let fs=&r["shape"];let hs=r.get("evaluationObservedShape").unwrap_or(fs);
   if fs["kind"].is_null()||hs["kind"].is_null()||fs["optional"]==true||hs["optional"]==true||hs["kind"]=="unobserved"||!read_names.insert(role.to_owned())||!fit_names.insert(f.to_owned())||!held_names.insert(h.to_owned()){return Value::Null;}
-  roles.push(json!({"nativeRole":role,"fitRole":f,"observedIndependentRole":h,"fitShape":fs,"independentObservedShape":hs}));
+  roles.push(json!({"nativeRole":role,"fitRole":f,"observedIndependentRole":h,"fitShape":fs,"independentObservedShape":hs,"actualExternalStructuralRoleSlot":structural_roles.get(role)}));
  }
- if read_names!=read||roles.is_empty()||roles.len()>32{return Value::Null;}
+ if read_names!=read||roles.is_empty(){return Value::Null;}
  roles.sort_by_key(|r|r["nativeRole"].as_str().unwrap_or("").to_owned());
  let output=mapping["fieldRole"].as_str().unwrap_or("");let observed_output=mapping["evaluationOutputField"].as_str().unwrap_or("");
  if output.is_empty()||observed_output.is_empty()||mapping["structuredOutputBindings"].is_array(){return Value::Null;}
- if !roles.iter().any(|r|r["fitRole"]!=r["observedIndependentRole"]){return Value::Null;}
  let value=seal(json!({"schema":"asterion.control.independently-compared-source-procedure-role-map/1","actualOriginalSelectedMappingDigest":digest,"actualNativeProgramDigest":candidate["programDigest"],
    "actualIndependentAssessmentDigest":assessment["resultDigest"],"actualIndependentEvidenceDigest":assessment["evidenceDigest"],"actualCompleteNativeOutcomePassed":assessment["passed"],
+   "actualExactExternalRoleAlphaNormalizedProgramIdentity":structural_identity,"actualStructuralIdentityPreservesLiteralsAndControlFlow":true,
    "actualOriginalReadRoleCorrespondences":roles,"actualNativeOutputRole":output,"actualIndependentOutputRole":observed_output,
    "actualNativeOutputShape":mapping["outputShape"],"actualIndependentOutputShape":mapping.get("evaluationOutputObservedShape").unwrap_or(&mapping["outputShape"]),
    "originalConstructionContentPins":fit,"originalIndependentContentPins":held,"historicalValuesRetained":false,"actualWholeInterfaceAssociationNotStandaloneSynonymTruth":true,"externalEffectsAuthorized":false}));
- if value.to_string().len()>8192{Value::Null}else{value}
+ value
 }
 #[derive(Clone)]
 struct Prior{artifact:String,proof:Value,witness:Value,content:BTreeSet<String>,passed:bool}
@@ -83,24 +111,66 @@ impl Knowledge{
   let Some(outputs)=unwrapped["body"]["fields"].as_object().filter(|m|m.len()==1)else{return vec![];};
   let Some((output_role,inner))=outputs.iter().next()else{return vec![];};let output_role=output_role.clone();let inner=inner.clone();if unwrapped["body"]["op"]!="record"{return vec![];}unwrapped["body"]=inner;
   let Ok(program)=super::super::engineering::digest("control.engineering.source",&unwrapped)else{return vec![];};
-  let mut grouped=BTreeMap::<String,Vec<&Prior>>::new();
-  for p in &self.priors{let b=&p.proof["body"];if b["actualNativeProgramDigest"]!=program||b["actualNativeOutputRole"]!=output_role{continue;}
-   let signature=json!([b["actualOriginalReadRoleCorrespondences"],b["actualNativeOutputRole"],b["actualIndependentOutputRole"],b["actualNativeOutputShape"],b["actualIndependentOutputShape"]]);grouped.entry(pin(&signature)).or_default().push(p);}
-  let mut out=vec![];for (mapping_digest,mut rows)in grouped{rows.sort_by_key(|p|(!p.passed,p.artifact!=cap.digest,p.proof["digest"].as_str().unwrap_or("").to_owned()));
-   // A negative whole-interface outcome is not proof of a name mismatch.
-   // Preserve it as a contextual counterexample to using this complete
-   // mechanism+mapping without fresh review; do not hide it as a synonym.
-   if rows.iter().any(|p|!p.passed){continue;}
-   let first=rows[0];let b=&first.proof["body"];let mut roles=vec![];
+  let structure=exact_structural_roles(&unwrapped);
+  let live_qualified=stage["actualIndependentObservedInterfaceExpansion"].is_object()&&super::super::native_skill::validate_capsule(capsule).is_ok();
+  let mut live_content=pins(&capsule["body"]["originalSourceContentPins"]);for source in stage["originalEvidenceSources"].as_array().into_iter().flatten(){live_content.extend(source["sourceSha256"].as_str().filter(|s|hex(s)).map(str::to_owned));live_content.extend(pins(&source["originalIndependentWitnessSha256s"]));}
+  let structural_inverse=structure.as_ref().map(|(_,slots)|slots.iter().map(|(r,i)|(*i,r.clone())).collect::<BTreeMap<_,_>>());
+  // Accumulate whole interface associations only when the executable is
+  // literally unchanged or differs solely by a proven external-role
+  // renaming. In the latter case the destination must itself be an already
+  // independently qualified current mechanism; this is not a new qualified
+  // equivalence claim made from shape alone.
+  let mut grouped=BTreeMap::<String,Vec<(&Prior,Vec<Mapping>,bool)>>::new();
+  for p in &self.priors{
+   let b=&p.proof["body"];let literal=b["actualNativeProgramDigest"]==program&&b["actualNativeOutputRole"]==output_role;
+   let structurally_equal=live_qualified&&!live_content.is_empty()&&p.content.is_disjoint(&live_content)&&structure.as_ref().is_some_and(|(sig,_)|b["actualExactExternalRoleAlphaNormalizedProgramIdentity"]==*sig)&&b["actualStructuralIdentityPreservesLiteralsAndControlFlow"]==true&&structural_role_map(&p.proof).is_some();
+   if !literal&&!structurally_equal{continue;}
+   let Some(output)=cap.outputs.iter().find(|r|r.path==format!("/{}/{}",id,esc(&output_role)))else{continue;};
+   if !compatible(&b["actualIndependentOutputShape"],&output.shape,0)&&!compatible(&output.shape,&b["actualIndependentOutputShape"],0){continue;}
    let Some(mapping)=b["actualOriginalReadRoleCorrespondences"].as_array()else{continue;};
-   for r in mapping{let Some(role)=r["nativeRole"].as_str()else{continue;};let Some(foreign)=r["observedIndependentRole"].as_str()else{continue;};
-    let native_path=format!("/{id}/{}",esc(role));let Some(port)=cap.inputs.iter().chain(&cap.input_records).find(|p|p.path==native_path)else{continue;};
-    if !compatible(&r["independentObservedShape"],&port.shape,0){continue;}
+   let mut roles=Vec::new();let mut used=BTreeSet::new();
+   for r in mapping{
+    let Some(original)=r["nativeRole"].as_str()else{break;};
+    let native=if literal{original.to_owned()}else{
+     let Some(slot)=r["actualExternalStructuralRoleSlot"].as_u64().and_then(|i|usize::try_from(i).ok())else{break;};
+     let Some(name)=structural_inverse.as_ref().and_then(|m|m.get(&slot))else{break;};name.clone()
+    };
+    let Some(foreign)=r["observedIndependentRole"].as_str()else{break;};
+    let native_path=format!("/{id}/{}",esc(&native));let Some(port)=cap.inputs.iter().chain(&cap.input_records).find(|p|p.path==native_path)else{break;};
+    if !compatible(&r["independentObservedShape"],&port.shape,0)||!used.insert(native_path.clone()){break;}
     roles.push(Mapping{native_path,foreign:foreign.into(),shape:port.shape.clone()});
    }
-   if roles.len()!=mapping.len(){continue;}
-   let mut disjoint=vec![];let mut content=BTreeSet::new();for row in rows{if content.is_disjoint(&row.content){content.extend(row.content.iter().cloned());disjoint.push(row.witness.clone());}}
-   out.push(Adapter{roles,proof:seal(json!({"schema":"asterion.control.current-contextual-source-procedure-adapter/1","actualCurrentCapabilityDigest":cap.digest,"actualUnchangedEvaluatedProgramDigest":program,"actualRetainedMappingIdentity":mapping_digest,"actualIndependentSourceRoleMap":first.proof,"actualSourceDisjointOriginalSupportWitnesses":disjoint,"historicalValuesReused":false,"currentRoleInterpretationRequiresReview":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))});
+   if roles.len()!=mapping.len()||roles.is_empty(){continue;}
+   roles.sort_by_key(|r|r.native_path.clone());
+   let signature=json!([roles.iter().map(|r|json!([r.native_path,r.foreign,r.shape])).collect::<Vec<_>>(),output_role,b["actualIndependentOutputRole"],output.shape]);
+   grouped.entry(pin(&signature)).or_default().push((p,roles,literal));
+  }
+  // An unfamiliar vocabulary may be proposed only from at least two
+  // source-disjoint witnessed complete vocabularies of this exact role
+  // topology. A contrary whole association prevents this extrapolation.
+  let mut topology_support=BTreeMap::<String,Vec<(&Prior,Vec<Mapping>)>>::new();
+  let topology=|roles:&[Mapping]|pin(&json!(roles.iter().map(|r|json!([r.native_path,r.shape])).collect::<Vec<_>>()));
+  for rows in grouped.values(){for (p,roles,_)in rows{topology_support.entry(topology(roles)).or_default().push((*p,roles.clone()));}}
+  let mut out=vec![];
+  for (mapping_digest,mut rows)in grouped{
+   rows.sort_by_key(|(p,_,literal)|(!p.passed,!*literal,p.artifact!=cap.digest,p.proof["digest"].as_str().unwrap_or("").to_owned()));
+   if rows.iter().any(|(p,_,_)|!p.passed){continue;}
+   let(first,roles,literal)=&rows[0];
+   let mut disjoint=vec![];let mut content=BTreeSet::new();
+   for (row,_,_)in &rows{if content.is_disjoint(&row.content){content.extend(row.content.iter().cloned());disjoint.push(row.witness.clone());}}
+   let mut structural_support=Vec::new();let mut structural_content=BTreeSet::new();let mut vocabularies=BTreeSet::new();
+   if let Some(all)=topology_support.get(&topology(roles)){if !all.iter().any(|(p,_)|!p.passed){
+    // Anchor the selected original exact association first. Other
+    // vocabulary witnesses must also be independent of that anchor.
+    let mut ranked=all.iter().collect::<Vec<_>>();ranked.sort_by_key(|(p,_)|p.proof["digest"]!=first.proof["digest"]);
+    for (prior,layout)in ranked{let vocabulary=pin(&json!(layout.iter().map(|r|json!([r.native_path,r.foreign])).collect::<Vec<_>>()));
+     if vocabularies.contains(&vocabulary)||!structural_content.is_disjoint(&prior.content){continue;}
+     vocabularies.insert(vocabulary.clone());structural_content.extend(prior.content.iter().cloned());
+     structural_support.push(json!({"actualIndependentRoleMap":prior.proof,"actualWholeRoleVocabularyDigest":vocabulary,"witness":prior.witness}));
+    }
+   }}
+   if vocabularies.len()<2{structural_support.clear();}else{disjoint=structural_support.iter().map(|r|r["witness"].clone()).collect();}
+   out.push(Adapter{roles:roles.clone(),proof:seal(json!({"schema":"asterion.control.current-contextual-source-procedure-adapter/1","actualCurrentCapabilityDigest":cap.digest,"actualUnchangedEvaluatedProgramDigest":if *literal{json!(program)}else{Value::Null},"actualCurrentNativeProgramDigest":program,"actualCurrentNativeOutputRole":output_role,"actualExactStructuralExternalRoleEquivalence":!literal,"actualCurrentStructuralProgramIdentity":structure.as_ref().map(|(sig,_)|sig),"actualRetainedMappingIdentity":mapping_digest,"actualIndependentSourceRoleMap":first.proof,"actualSourceDisjointOriginalSupportWitnesses":disjoint,"actualIndependentWholeTypedVocabularyTransferWitnesses":structural_support,"actualUnfamiliarVocabularyIsHypothesisOnly":true,"historicalValuesReused":false,"currentRoleInterpretationRequiresReview":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))});
   }out
  }
 }
@@ -117,6 +187,40 @@ pub(super) fn sources(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R
   for r in &adapter.roles{let found=rows.iter().copied().filter(|e|leaf(&e.path)==r.foreign&&accepts(&e.value,&r.shape,0)).collect::<Vec<_>>();let [e]=found.as_slice()else{break;};
    if !seen.insert(e.path.clone()){break;}bound.push((r.clone(),(*e).clone()));
   }
+  if bound.len()!=adapter.roles.len(){
+   // Unknown names need a unique complete structural assignment, not a
+   // guessed synonym or a favourable output. Prefer exact local anchors;
+   // infer an unlabelled role only when no alternative full assignment
+   // survives the original typed value correspondence.
+   if adapter.proof["body"]["actualIndependentWholeTypedVocabularyTransferWitnesses"].as_array().is_none_or(|a|a.len()<2){continue;}
+   let mut candidates=Vec::<Vec<usize>>::new();
+   for role in &adapter.roles{
+    let typed=rows.iter().enumerate().filter(|(_,r)|accepts(&r.value,&role.shape,0)).map(|(i,_)|i).collect::<Vec<_>>();
+    let exact=typed.iter().copied().filter(|i|leaf(&rows[*i].path)==role.foreign||named_role(&rows[*i].path,&role.native_path)).collect::<Vec<_>>();
+    candidates.push(if exact.is_empty(){typed}else{exact});
+   }
+   if candidates.iter().any(Vec::is_empty){continue;}
+   // Unique perfect matching by checking every selected edge can be
+   // removed only at the cost of the full mapping. Nonchosen extras may
+   // be unrelated fields; they never become inferred inputs.
+   fn perfect(candidates:&[Vec<usize>],extent:usize,skip:Option<(usize,usize)>,c:&AtomicBool)->Option<Vec<usize>>{
+    fn augment(role:usize,edges:&[Vec<usize>],owners:&mut[Option<usize>],seen:&mut[bool],skip:Option<(usize,usize)>,c:&AtomicBool)->bool{
+     for &i in &edges[role]{if c.load(Ordering::Acquire){return false;}if skip==Some((role,i))||seen[i]{continue;}seen[i]=true;
+      if let Some(old)=owners[i]{if !augment(old,edges,owners,seen,skip,c){continue;}}
+      owners[i]=Some(role);return true;
+     }false
+    }
+    let mut owners=vec![None;extent];for role in 0..candidates.len(){if !augment(role,candidates,&mut owners,&mut vec![false;extent],skip,c){return None;}}
+    let mut assignment=vec![usize::MAX;candidates.len()];for(i,owner)in owners.into_iter().enumerate(){if let Some(role)=owner{assignment[role]=i;}}Some(assignment)
+   }
+   let assignment=perfect(&candidates,rows.len(),None,c);
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current acquired complete structural role matching".into());}
+   let Some(assignment)=assignment else{continue;};
+   let ambiguous=assignment.iter().enumerate().any(|(role,&i)|perfect(&candidates,rows.len(),Some((role,i)),c).is_some());
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current acquired complete structural correspondence ambiguity".into());}
+   if ambiguous{continue;}
+   bound=assignment.iter().enumerate().map(|(role,&i)|{let mut mapped=adapter.roles[role].clone();let original=rows[i];mapped.foreign=leaf(&original.path);(mapped,(*original).clone())}).collect();
+  }
   if bound.len()!=adapter.roles.len()||bound.iter().all(|(r,e)|named_role(&e.path,&r.native_path)){continue;}
   // Exact current schema labels, even if they happen to have equal values,
   // remain a competing interpretation, rather than disappearing behind
@@ -125,7 +229,7 @@ pub(super) fn sources(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R
   out.push(SourceBundle{adapter:adapter.clone(),bindings:bound});
  }}Ok(out)
 }
-pub(super) fn proof(bundle:&SourceBundle)->Value{seal(json!({"schema":"asterion.control.current-complete-source-procedure-role-binding/1","actualReviewedHistoricalInterfaceHypothesis":bundle.adapter.proof,"actualCompleteCurrentSourceRoleBindings":bundle.bindings.iter().map(|(r,e)|json!({"nativeInputPath":r.native_path,"currentOriginalFieldRole":r.foreign,"source":ev_ref(e)})).collect::<Vec<_>>(),"actualAllHistoricallyMappedReadRolesPresentInSameCurrentSourceRecord":true,"historicalValuesReused":false,"actualCurrentMeaningRequiresConfirmation":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))}
+pub(super) fn proof(bundle:&SourceBundle)->Value{let unfamiliar=bundle.bindings.iter().any(|(r,_)|bundle.adapter.roles.iter().find(|old|old.native_path==r.native_path).is_some_and(|old|old.foreign!=r.foreign));seal(json!({"schema":"asterion.control.current-complete-source-procedure-role-binding/1","actualReviewedHistoricalInterfaceHypothesis":bundle.adapter.proof,"actualCompleteCurrentSourceRoleBindings":bundle.bindings.iter().map(|(r,e)|json!({"nativeInputPath":r.native_path,"currentOriginalFieldRole":r.foreign,"source":ev_ref(e)})).collect::<Vec<_>>(),"actualAsYetUnfamiliarStructuralVocabularyHypothesis":unfamiliar,"actualCompleteUniqueTypedCorrespondenceNotStandaloneSynonymTruth":unfamiliar,"actualAllHistoricallyMappedReadRolesPresentInSameCurrentSourceRecord":true,"historicalValuesReused":false,"actualCurrentMeaningRequiresConfirmation":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))}
 /// A complete learned interface may be supplied by a different native
 /// computation, not only a selected document field. Every linked output
 /// belongs to the SAME actual independently qualified producer record.
@@ -179,7 +283,7 @@ pub(super) fn producer_bundles(adapters:&[Adapter],producer:&Capability,producer
      // proofs, not a textual synonym or a same-shape guess.
      let mut witnesses=Vec::new();for candidate in producer_adapters{
       let proof=&candidate.proof["body"];let mapped=&proof["actualIndependentSourceRoleMap"]["body"];
-      if proof["actualCurrentCapabilityDigest"]!=producer.digest||mapped["actualNativeOutputRole"].as_str()!=Some(leaf(&port.path).as_str())||
+      if proof["actualCurrentCapabilityDigest"]!=producer.digest||proof["actualCurrentNativeOutputRole"].as_str().or_else(||mapped["actualNativeOutputRole"].as_str())!=Some(leaf(&port.path).as_str())||
        mapped["actualIndependentOutputRole"].as_str()!=Some(role.foreign.as_str())||!compatible(&port.shape,&mapped["actualIndependentOutputShape"],0){continue;}
       let mut content=pins(&mapped["originalConstructionContentPins"]);content.extend(pins(&mapped["originalIndependentContentPins"]));
       for w in proof["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten(){content.extend(pins(&w["originalEvidenceContentPins"]));}

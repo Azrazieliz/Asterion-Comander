@@ -293,7 +293,10 @@ final class ControlProjectCompetence {
             !Boolean.FALSE.equals(comparison.opt("activationAuthorized"))||!Boolean.FALSE.equals(comparison.opt("externalEffectsAuthorized"))||
             !current.getString("programDigest").equals(comparison.opt("candidateProgramDigest"))||!current.getString("resultDigest").equals(comparison.opt("candidateIndependentResultDigest"))||
             !current.getString("evidenceDigest").equals(comparison.opt("freshIndependentEvidenceDigest")))throw new SecurityException("Exact original independent incumbent competition changed.");
-        JSONArray rows=comparison.getJSONArray("actualSameFreshSourceCompetitorComparisons");if(rows.length()==0||rows.length()>2)throw new SecurityException("Original incumbent comparison extent changed.");
+        JSONArray rows=comparison.getJSONArray("actualSameFreshSourceCompetitorComparisons");
+        boolean measuredInventory=comparison.has("actualFrozenCompetitorCount")&&comparison.has("actualCompatibleIncumbentInventoryCount");
+        if(rows.length()==0||measuredInventory&&(!Boolean.TRUE.equals(comparison.opt("actualCompleteCompatibleIncumbentComparison"))||rows.length()!=comparison.optLong("actualFrozenCompetitorCount",-1)||rows.length()!=comparison.optLong("actualCompatibleIncumbentInventoryCount",-1))||!measuredInventory&&rows.length()>2)
+            throw new SecurityException("Original incumbent comparison extent changed.");
         JSONObject selected=null;for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(prior.equals(row.opt("retainedCapsuleDigest"))){if(selected!=null)throw new SecurityException("Ambiguous original incumbent comparison.");selected=row;}}
         if(selected==null||!Boolean.TRUE.equals(selected.opt("exactSameExternalRoleContract"))||!Boolean.TRUE.equals(selected.opt("actualOriginalFitAllMatched"))||
             !Boolean.TRUE.equals(selected.opt("freshIndependentAssessmentConsumedForIncumbent"))||!Boolean.TRUE.equals(selected.opt("candidatePassedAllFreshOriginalCases"))||
@@ -322,6 +325,27 @@ final class ControlProjectCompetence {
             for(int i=0;i<wanted.length();i++)required.add(wanted.getString(i));for(int i=0;i<passed.length();i++)passedCases.add(passed.getString(i));
             for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);if(!sha(ref.optString("actualOriginalHistoricalCasePin"))||!sha(ref.optString("resultDigest"))||!sha(ref.optString("nativeOutcomeDigest"))||ref.optString("taskId").isBlank())throw new SecurityException("Original historical source replay witness identity changed.");references.add(ref.getString("actualOriginalHistoricalCasePin"));}
             if(required.isEmpty()||!required.equals(passedCases)||!required.equals(references)||historical.getJSONArray("actualHistoricalRegressionFailureCasePins").length()!=0||coverage.getJSONArray("actualPreviouslySuccessfulCasesNotYetVerifiedOnFrozenCandidate").length()!=0)throw new SecurityException("Original cumulative historical case coverage incomplete.");}
+            // Older retained records stay readable. New owner replacement
+            // reviews require the separately bound mechanism inventory, not
+            // only a favourable aggregate incumbent result.
+            if(comparison.has("actualIndependentlyBoundHistoricalMechanismPreservation")){
+                JSONObject mechanism=comparison.getJSONObject("actualIndependentlyBoundHistoricalMechanismPreservation"),m=mechanism.getJSONObject("body"),cap=acquisition.getJSONObject("capsule");
+                if(!pin(m).equals(mechanism.opt("digest"))||!"asterion.control.independently-bound-mechanism-nonregression/1".equals(m.opt("schema"))||
+                    !prior.equals(m.opt("actualOriginalIncumbentCapsuleDigest"))||!cap.getString("digest").equals(m.opt("actualIndependentlyAssessedCandidateCapsuleDigest"))||
+                    !current.getString("programDigest").equals(m.opt("actualFrozenCandidateProgramDigest"))||!current.getString("resultDigest").equals(m.opt("actualFreshIndependentResultDigest"))||
+                    !Boolean.TRUE.equals(m.opt("actualCompleteHistoricallyQualifiedMechanismPreservation"))||!Boolean.TRUE.equals(m.opt("wholeOutcomeAggregateIsNotMechanismQualification"))||
+                    !Boolean.FALSE.equals(m.opt("activationAuthorized"))||!Boolean.FALSE.equals(m.opt("externalEffectsAuthorized"))||
+                    m.getJSONArray("actualMissingOriginalMechanismObligationIds").length()!=0||coverage==null||!Boolean.TRUE.equals(coverage.opt("actualIndependentlyBoundHistoricalMechanismsPreserved")))
+                    throw new SecurityException("The exact historically qualified mechanism preservation proof is incomplete.");
+                JSONArray proofRows=m.getJSONArray("actualProtectedMechanismPreservationRows");java.util.HashSet<String> ids=new java.util.HashSet<>();
+                if(proofRows.length()!=m.getLong("actualProtectedOriginalMechanismCount"))throw new SecurityException("Original mechanism inventory extent changed.");
+                for(int i=0;i<proofRows.length();i++){JSONObject row=proofRows.getJSONObject(i),old=row.getJSONObject("actualProtectedOriginalMechanism"),next=row.getJSONObject("actualCorrespondingQualifiedCandidateMechanism");
+                    if(!sha(old.optString("actualMechanismObligationId"))||!ids.add(old.getString("actualMechanismObligationId"))||!sha(old.optString("actualOriginalMechanismQualificationDigest"))||
+                        !sha(next.optString("actualOriginalMechanismQualificationDigest"))||!old.getString("actualReusableMechanismIdentity").equals(next.opt("actualReusableMechanismIdentity"))||
+                        !Boolean.TRUE.equals(row.opt("actualMechanismPreserved"))||!Boolean.TRUE.equals(row.opt("actualUnchangedOriginalQualificationPreserved"))&&(!Boolean.TRUE.equals(row.opt("actualOriginalRareRoleCaseCoverageComplete"))||row.optLong("actualOriginalMechanismRoleWitnessCount",0)<=0||row.getLong("actualOriginalMechanismRoleWitnessCount")!=row.getLong("actualPreservedOriginalRoleWitnessCount")))
+                        throw new SecurityException("An independently bound original mechanism was not preserved.");
+                }
+            }
         }
         return comparison;
     }
@@ -521,7 +545,9 @@ final class ControlProjectCompetence {
                 if("reuse-existing-equally-qualified-incumbent".equals(competition.opt("recommendedRetention")))descriptor.put("preferredExistingCompetenceDigest",competition.getString("preferredExistingCompetenceDigest"));
                 else if("replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))descriptor.put("exactImprovedIncumbentCapsuleDigest",competition.getString("exactImprovedIncumbentCapsuleDigest"))
                     .put("actualFreshIncumbentCompetitionReceiptPin",pin(competition)).put("actualFreshIndependentPredecessorImprovement",true);
-                if(competition.optJSONObject("actualHistoricalRegressionReceipt")!=null&&"replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))descriptor.put("actualCumulativeHistoricalNonregressionVerified",true);}
+                if(competition.optJSONObject("actualHistoricalRegressionReceipt")!=null&&"replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))descriptor.put("actualCumulativeHistoricalNonregressionVerified",true);
+                JSONObject mechanism=competition.optJSONObject("actualIndependentlyBoundHistoricalMechanismPreservation");
+                if(mechanism!=null&&"replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))descriptor.put("actualIndependentlyBoundHistoricalMechanismsVerified",true).put("actualHistoricalMechanismPreservationReceiptDigest",mechanism.getString("digest"));}
 
         }else{
             JSONObject body=artifact.getJSONObject("body");
@@ -597,6 +623,8 @@ final class ControlProjectCompetence {
             }
             if(!"native-computation".equals(original.kind)||!old.equals(original.replacedBaselineDigest)||!original.descriptor.optBoolean("actualCumulativeHistoricalNonregressionVerified"))
                 throw new SecurityException("A fresh independently assessed differential improvement of the exact incumbent capability is required to replace an active project competence.");
+            if(original.descriptor.has("actualFreshIncumbentCompetitionReceiptPin")&&!original.descriptor.optBoolean("actualIndependentlyBoundHistoricalMechanismsVerified"))
+                throw new SecurityException("Keep the independently assessed new contender separately until previously qualified reusable mechanisms have exact preservation evidence.");
         }
         JSONObject scope=new JSONObject().put("schema",AUTH).put("project",project).put("originalConversation",originalConversation)
             .put("retentionAction",prior==null?"retain":"replace").put("alias",name).put("originTaskId",task).put("originResultPin",resultPin)

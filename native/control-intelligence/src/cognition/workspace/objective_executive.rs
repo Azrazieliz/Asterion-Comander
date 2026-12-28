@@ -124,6 +124,18 @@ pub(super) fn local_partial_experience(s:&Interaction,gap:Value)->Value{
     json!({"actualLocalOperationProducedPartialObjectiveEvidence":true,"originalSource":s.source,"originalObjectiveSha256":sha(&s.text),"answerStatus":s.answers["status"],"actualUnresolvedSourceProofScopes":unresolved,
         "actualOriginalSourceGraphIncomplete":s.answers["actualNativeUnifiedVisualScene"]["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"],"actualOriginalUnrecognizedScope":s.answers["actualNativeCompoundSourceRecovery"]["originallyUnrecognizedScopesRemainUnresolved"],"mechanismReportedGap":gap,"objectiveFulfillmentNotEstablished":true})
 }
+/// Verify local query delivery against actual current native beliefs. A
+/// returned status or closure flag alone cannot certify supported/refuted
+/// original content; source-specific conditional graphs use their own
+/// independently pinned obligation ledgers instead.
+fn closed_query_proof(s:&Interaction,status:&str)->bool{
+    let a=&s.answers;if a["closureComplete"]!=true||s.meaning["act"]!="query"{return false;}
+    let beliefs=s.knowledge.beliefs.iter().flatten().map(|b|(b.id.as_str(),b)).collect::<BTreeMap<_,_>>();
+    let exact=|row:&Value|row["belief"].as_str().and_then(|id|beliefs.get(id).copied()).is_some_and(|b|
+        b.valid.contains(s.time)&&!b.epistemic.conditional()&&decode::<Atom>(&row["atom"],"actual native query belief").is_ok_and(|atom|atom==b.atom)&&decode::<BTreeSet<String>>(&row["sources"],"actual native query source roots").is_ok_and(|roots|roots==b.sources));
+    if status=="supported"{a["solutions"].as_array().into_iter().flatten().any(|r|r["evidence"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(exact)))}
+    else{a["conjuncts"].as_array().into_iter().flatten().any(|r|r["status"]=="refuted"&&r["negative"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(exact)))}
+}
 pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if s.phase!="done"||actual_partial(&s.answers)||s.answers["objectiveComplete"]==false{return false;}
     let a=&s.answers;let status=a["status"].as_str().unwrap_or("");
@@ -131,16 +143,28 @@ pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if matches!(s.meaning["composition"].as_str(),Some(SOURCE_REFERENCE|"independently-learned-semantic-frame/1")){return false;}
     // Existing proven computation routes keep their result. A query also
     // needs a closed proof scope; supported text alone is not its witness.
-    if matches!(status,"supported"|"refuted"){return a["closureComplete"]==true||qualified_query_answers(s);}
-    if matches!(status,"formal-computed"|"linear-solved"|"grounded-concept-computed"){
-        return s.responses.iter().any(|r|r["state"]=="computed"||r["formalEntailment"].is_object())||a["receipt"].is_object()||a["formalEntailment"].is_object();
+    if matches!(status,"supported"|"refuted"){return closed_query_proof(s,status);}
+    if status=="formal-computed"{return a["receipt"].is_object()||a["formalEntailment"].is_object()&&s.responses.iter().any(|r|r["formalEntailment"]==a["formalEntailment"]);}
+    if status=="linear-solved"{return a["matrixInput"].is_object()&&a["result"]["verification"]["certificate_recomputed"]==true;}
+    if status=="grounded-concept-computed"{
+        return a["externalEffectsAuthorized"]==false&&a["sourceEvidence"].as_array().is_some_and(|v|!v.is_empty())&&
+            (a["executionObserved"]==true&&(a["receipt"].is_object()||a["receipts"].as_array().is_some_and(|v|!v.is_empty()))||a["independentReplayVerified"]==true&&a["resultEstablished"]==true);
     }
     if status=="translated"{return a["semanticTransfer"]==true;}
     // An attributed social act and a fully executed native pure skill have
     // real completion witnesses, independent of frontier qualification.
     if s.meaning["act"]=="source-social-act"{let r=&a["socialAct"];return r["schema"]=="asterion.control.source-backed-social-act/1"&&r["originalUtterance"]==s.text&&r["sourceCoverage"]=="whole original phrase"&&!r["sourceEvidence"].is_null()&&r["externalEffectsAuthorized"]==false&&!s.responses.is_empty();}
     if s.meaning["act"]=="run-native-computation-skill"{let r=&a["execution"];return r["schema"]=="asterion.control.native-computation-skill-execution/1"&&r["state"]=="completed"&&r["executionEstablished"]==true&&r["stageReceipts"].as_array().is_some_and(|v|!v.is_empty())&&!r["results"].is_null()&&r["externalEffectsAuthorized"]==false;}
-    matches!(status,"attributed-rule-retained"|"learning-updated"|"observed-selected-goal"|"catalog")&&!s.responses.is_empty()
+    if status=="attributed-rule-retained"{
+        return s.meaning["act"]=="rule"&&a["source"]==s.source&&s.knowledge.rules.iter().any(|r|r.sources.contains(&s.source)&&json!(r.premises)==s.meaning["premises"]&&json!(r.conclusion)==s.meaning["conclusion"]);
+    }
+    if status=="learning-updated"{
+        let r=&s.learning.receipt;return a["revision"].is_string()&&((matches!(r["state"].as_str(),Some("rolled-back"|"already-confirmed"|"attested"))&&r["revision"]==a["revision"])||r["state"]=="activated"&&r["candidateRevision"]==a["revision"]&&r["source"]==s.source);
+    }
+    if status=="observed-selected-goal"{
+        return a["selectedGoalOnly"]==true&&a["closureComplete"]==true&&a["observations"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|s.knowledge.bases.iter().any(|f|f.epistemic==Epistemic::Observed&&f.valid.contains(s.time)&&json!(f.atom)==r["atom"]&&f.sources.iter().all(|source|r["sourceRoots"].as_array().is_some_and(|roots|roots.iter().any(|v|v==source))))));
+    }
+    status=="catalog"&&s.meaning["act"]=="concept-catalog"&&a["modelRevision"]==s.model["revision"]&&a["concepts"].is_array()&&a["externalEffectsAuthorized"]==false
 }
 fn ledger<'a>(a:&'a Value)->Option<&'a Value>{
     let l=&a["actualOriginalSourceObligationOutcomeLedger"];
@@ -243,7 +267,8 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let source_evidence=substantive_evidence(a);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
-    let useful=!answer.trim().is_empty()&&(proof||source_evidence||s.phase=="done"&&!partial&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty()))&&!matches!(s.phase.as_str(),"deleted");
+    let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
+    let useful=!answer.trim().is_empty()&&(proof||source_evidence)&&s.phase!="deleted";
     {let e=s.executive.as_mut().unwrap();let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;}
     let e=s.executive.as_mut().unwrap();
     let required=e.obligations.iter().filter(|o|o.required).count();
@@ -256,7 +281,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let complete=s.phase=="done"&&!partial&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
     let fulfillment=if s.phase=="deleted"{"deleted"}else if s.phase=="awaiting-action"{"awaiting-action"}else if !matches!(s.phase.as_str(),"done"|"blocked"){"in-progress"}else if complete{"complete"}else if useful||e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){"partial"}else{"unresolved"};
     let effect=if s.phase=="awaiting-action"||s.plan.is_object()&&s.plan["kind"].is_string(){"planned"}else{"none"};
-    let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else{"none"};
+    let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else if surface_available{"partial"}else{"none"};
     if !e.terminal_observed&&e.active_scope.is_none()&&matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
         e.terminal_observed=true;
         if let Some(mechanism)=&e.selected_mechanism{let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}}

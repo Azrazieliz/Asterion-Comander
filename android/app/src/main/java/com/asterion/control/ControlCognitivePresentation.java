@@ -457,7 +457,7 @@ int shown=0;
         // obligations need not use one of the historical presentation status
         // names. Ordinary new meanings can reach both Chat and Elysium as
         // inert answer text, not an executable fence or external claim.
-        if(outcome.meaningful()&&result.opt("answer") instanceof String answer&&!answer.isBlank()&&
+        if((outcome.meaningful()||"partial".equals(outcome.answerState())&&!outcome.suspended())&&result.opt("answer") instanceof String answer&&!answer.isBlank()&&
                 !exactProposal&&"none".equals(outcome.effect())&&!"completed".equals(rendered.state())&&
                 !result.has("hostObjectiveOutcome"))text=inertAnswer(answer);
         if(outcome.partiallyAnswered()&&!exactProposal&&outcome.required()>0&&outcome.fulfilled()<outcome.required()&&

@@ -103,7 +103,9 @@ def step(path, data, run, state_field):
     finally:
         conn.close()
 "#;
-fn system_source(app:&Value,ops:&[Operation])->String{let domains=ops.iter().map(|o|(&o.name,op_arguments(o))).collect::<BTreeMap<_,_>>();let base=format!("import json, math\nfrom engine import solve\nINPUT=json.loads({})\nOUTPUT=json.loads({})\nOPERATIONS=json.loads({})\nSTATE_FIELD='state'\n",json!(input_shape(app).to_string()),json!(output_shape(app).to_string()),json!(json!(domains).to_string()));base+ r#"
+fn system_source(app:&Value,ops:&[Operation])->String{let domains=ops.iter().map(|o|(&o.name,op_arguments(o))).collect::<BTreeMap<_,_>>();generic_system_source(app,&json!(domains),&json!({}))}
+pub(super) fn sqlite_store_source()->&'static str{SQLITE_STORE}
+pub(super) fn generic_system_source(app:&Value,domains:&Value,results:&Value)->String{let base=format!("import json, math\nfrom engine import solve\nINPUT=json.loads({})\nOUTPUT=json.loads({})\nOPERATIONS=json.loads({})\nRESULTS=json.loads({})\nSTATE_FIELD='state'\n",json!(input_shape(app).to_string()),json!(output_shape(app).to_string()),json!(domains.to_string()),json!(results.to_string()));base+ r#"
 def shape(s,x):
     k=s['kind']
     if k=='any': return True
@@ -138,6 +140,9 @@ def run(data):
         return {'state':state,'status':'invalid-arguments','revision':state['revision'],'result':None,'error':'invalid-arguments'}
     result=solve(data)
     if not shape(OUTPUT,result): raise ValueError('output does not satisfy inferred workflow interface')
+    result_type=RESULTS.get(cmd['operation'])
+    if result_type is not None and result['status'] in ('committed','replayed') and not shape(result_type,result['result']):
+        raise ValueError('original operation result does not satisfy inferred source interface')
     return result
 "#}
 fn operation_report(ops:&[Operation],app:&Value)->Value{json!({"actualSharedApplicationStateType":app,"actualOriginalOperationComponents":ops.iter().map(|o|json!({"originalOperationName":o.name,"exactOriginalOperationSpan":o.clause.span,"actualStateInputRole":o.before,"actualStateOutputRole":o.after,"actualOperationArguments":op_arguments(o),"actualSourceModule":o.module,"actualAcquiredOperationEvidence":o.mechanism.evidence})).collect::<Vec<_>>(),"actualCommandAndReceiptProtocol":{"identity":"exact caller-supplied command id, operation and typed arguments","revision":"original persisted state revision; compare-and-commit","repeat":"return committed original result without applying twice","conflict":"unchanged state","receiptRetention":"all committed command receipts retained; no implicit deletion","errorSemantics":"unknown action, rejected original precondition, duplicate conflicting payload, stale revision, invalid argument or postcondition contradiction cannot mutate application state"},"actualStateStorageExecutionEstablished":false})}

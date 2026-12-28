@@ -2435,7 +2435,7 @@ public final class ControlCognitionRuntime {
         if(!"cognition.interact".equals(request.opt("operation")))return result;
         ControlObjectiveOutcome.HostFrame hostFrame=ControlObjectiveOutcome.beforeHostResolution(result);
         JSONObject resolved=ControlNativeActions.finish(app,cognition,owner,result,this::execute,live);
-        resolved=reassessAdmittedOriginalRead(owner,admitted,resolved);
+        if(hostFrame!=null)resolved=reassessAdmittedOriginalRead(owner,admitted,resolved);
         return ControlObjectiveOutcome.afterHostResolution(hostFrame,resolved,hostFrame!=null&&ControlCognitivePresentation.verifiedHostPresentation(resolved));
     }
     /** A selected, authenticated read may close a missing source role of an
@@ -2474,7 +2474,7 @@ public final class ControlCognitionRuntime {
         // wording. No host action resolution is called for this local child.
         String identity="source-reassessment-"+NexusLibraryProtocol.hash((source+"\n"+receipt.getString("payloadSha256")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         JSONObject childGrant=new JSONObject(grant.toString()).put("work",remaining);
-        JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",identity).put("text",original).put("sourceId",source)
+        JSONObject request=new JSONObject().put("operation","cognition.interact").put("requestId",admitted.optString("requestId",identity)).put("objectiveId",identity).put("text",original).put("sourceId",source)
             .put("language",admitted.optString("language","auto")).put("objectiveAnalysisAuthorized",true).put("model",model)
             .put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",discourse).put("grant",childGrant);
         if(context.optJSONObject("nativeLearning")!=null)request.put("nativeLearning",context.getJSONObject("nativeLearning"));
@@ -2486,7 +2486,7 @@ public final class ControlCognitionRuntime {
         if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("original_source_reassessment_cancelled");
         if(!ControlCognitiveTasks.requestSha256(pinned).equals(ControlCognitiveTasks.requestSha256(cognition.sourceMetadataFor(java.util.List.of(source,readRoot)))))return result;
         ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspectOwner(child,new JSONObject().put("text",original).put("objectiveId",identity),source);
-        JSONObject childGrounding=child.optJSONObject("grounding");if(!proof.present()||!proof.valid()||proof.verifiedExternalEffect()||childGrounding==null||!Boolean.FALSE.equals(childGrounding.opt("worldEffectsExecuted")))return result;
+        JSONObject childGrounding=child.optJSONObject("grounding");if(!proof.present()||!proof.valid()||proof.verifiedExternalEffect()||!"none".equals(proof.effect())||childGrounding==null||!Boolean.FALSE.equals(childGrounding.opt("worldEffectsExecuted")))return result;
         JSONObject compact=new JSONObject();for(String key:new String[]{"schema","state","phase","objectiveId","objectiveComplete","blocked","answer","objectiveOutcome","grounding"})if(child.has(key))compact.put(key,child.get(key));
         JSONObject record=new JSONObject().put("schema","asterion.control.original-goal-read-reassessment/1").put("state",child.optString("state")).put("originalSource",source).put("originalReadReceiptSha256",receipt.optString("payloadSha256"))
             .put("originalReadSourceRoot",readRoot).put("originalObjectiveSha256",prior.optString("sha256")).put("actualNativeOriginalObjectiveResult",compact)

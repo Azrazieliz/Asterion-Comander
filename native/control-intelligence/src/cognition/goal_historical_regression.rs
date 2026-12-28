@@ -80,6 +80,81 @@ fn historical_rows(q:&Value,old:&Value,c:&AtomicBool)->R<(Vec<Value>,BTreeSet<St
  }
  Ok((recovered.into_values().collect(),wanted,original.into_values().collect()))
 }
+/// Protect historically qualified reusable *mechanisms*, in addition to
+/// exact whole-output case coverage. A local state-transition capability is
+/// an actual independent interface; an anonymous operator or macro is only
+/// a source-qualified carrier association, never a standalone causal proof.
+/// Each obligation keeps its own original assessment and row scope.
+fn mechanism_inventory(cap:&Value)->R<BTreeMap<String,Value>>{
+ super::super::native_skill::validate_capsule(cap)?;
+ let mut out=BTreeMap::new();
+ let add=|out:&mut BTreeMap<String,Value>,kind:&str,identity:Value,qualification:&Value,interface:&Value,stage:&Value,standalone:bool|->R<()>{
+  let ib=&interface["body"];let pairs=ib["actualIndependentRowWitnesses"].as_array().into_iter().flatten().filter_map(|row|Some((row["actualIndependentInputDigest"].as_str()?.to_owned(),row["actualIndependentOutputDigest"].as_str()?.to_owned()))).collect::<BTreeSet<_>>();
+  let Some(proof)=qualification["digest"].as_str()else{return Err("E_INTEGRITY: original mechanism-specific qualification identity".into());};
+  let Some(interface_pin)=interface["digest"].as_str()else{return Err("E_INTEGRITY: original mechanism-specific observed role interface".into());};
+  let signature=hash(&json!([kind,identity]));
+  // Distinct independently observed carriers of the same mechanism remain
+  // separate obligations. They can have different rare source cases.
+  let id=hash(&json!([signature,proof,interface_pin,stage["programDigest"]]));
+  out.insert(id.clone(),json!({"actualMechanismObligationId":id,"actualReusableMechanismIdentity":signature,"kind":kind,
+    "actualOriginalMechanismQualificationDigest":proof,"actualOriginalMechanismInterfaceDigest":interface_pin,"actualQualifiedCarrierStageProgramDigest":stage["programDigest"],
+    "actualOriginalMechanismIndependentResultDigest":ib["actualIndependentAssessmentResultDigest"],
+    "actualOriginalMechanismIndependentEvidenceDigest":ib["actualIndependentEvidenceDigest"],
+    "actualOriginalIndependentlyBoundRoleWitnessPairs":pairs,"actualStandaloneMechanismQualificationEstablished":standalone,
+    "actualCarrierAssociationOnly":!standalone,"historicalValuesRetained":false,"externalEffectsAuthorized":false}));Ok(())
+ };
+ let body=&cap["body"];
+ for stage in body["stages"].as_array().into_iter().flatten(){
+  let current=&stage["actualIndependentObservedInterfaceExpansion"];
+  if body["originalObservedTransitionInterface"].is_object(){
+   let transition=&body["originalObservedTransitionInterface"];let b=&transition["body"];
+   if b["stageProgramDigest"]==stage["programDigest"]&&b["actualIndependentOriginalTransitionsPassed"]==true{
+    // The local transition's typed role identity may be preserved by a
+    // different independently assessed implementation, provided original
+    // rare transitions still replay. A generic numeric function cannot
+    // silently replace the recurrent execution contract.
+    add(&mut out,"independently-qualified-local-transition",b["roles"].clone(),transition,current,stage,true)?;
+   }
+  }
+  let (behavior,interface)=if stage["actualQualifiedBehavioralOperatorManifest"].is_object(){(&stage["actualQualifiedBehavioralOperatorManifest"],current)}
+   else{let b=&stage["actualHistoricalQualifiedBehavioralOperatorManifest"]["body"];(&b["originalQualifiedOperatorManifest"],&b["originalQualifiedCarrierInterface"])};
+  if behavior.is_object(){let b=&behavior["body"];let mut roles=b["actualCanonicalRoleContract"].as_array().cloned().unwrap_or_default();for row in &mut roles{if let Some(o)=row.as_object_mut(){o.remove("actualCurrentRole");}}roles.sort_by_key(Value::to_string);
+   add(&mut out,"source-qualified-anonymous-operator-carrier",json!([b["actualAnonymousOperatorProgramDigest"],roles]),behavior,interface,stage,false)?;
+  }
+  let (macro_proof,interface)=if stage["actualQualifiedReusableAbstractionManifest"].is_object(){(&stage["actualQualifiedReusableAbstractionManifest"],current)}
+   else{let b=&stage["actualHistoricalQualifiedAbstractionCarrier"]["body"];(&b["originalQualifiedAbstractionManifest"],&b["originalIndependentCarrierInterfaceProof"])};
+  if macro_proof.is_object(){for row in macro_proof["body"]["actualQualifiedReusableProductions"].as_array().into_iter().flatten(){
+   add(&mut out,"source-qualified-abstract-production-carrier",json!([row["productionDigest"],row["resultType"],hash(&row["valueFreeTypedMacroTemplate"])]),macro_proof,interface,stage,false)?;
+  }}
+ }
+ Ok(out)
+}
+pub(super) fn mechanism_preservation(prior:&Value,candidate:&Value,replay:&Value,assessment:&Value)->R<Value>{
+ let protected=mechanism_inventory(prior)?;let available=mechanism_inventory(candidate)?;
+ let rb=&replay["body"];let valid_replay=replay["state"]=="historical-original-regression-evaluated"&&rb["actualHistoricalIncumbentArtifact"]==prior["digest"]&&rb["actualFrozenCandidateProgramDigest"]==assessment["programDigest"]&&rb["actualFreshIndependentResultDigest"]==assessment["resultDigest"]&&rb["historicalRegressionIsNewIndependentGain"]==false;
+ let preserved_cases=if valid_replay{pins(&replay["actualHistoricallyPreservedCasePins"])}else{BTreeSet::new()};
+ let replay_pairs=rb["actualHistoricalOriginalWorkCaseReferences"].as_array().into_iter().flatten().filter(|r|r["actualOriginalHistoricalCasePin"].as_str().is_some_and(|p|preserved_cases.contains(p))).filter_map(|r|Some(((r["actualOriginalPortableStageInputWitnessDigest"].as_str()?.to_owned(),r["actualOriginalPortableStageExpectedOutputWitnessDigest"].as_str()?.to_owned()),r["actualOriginalHistoricalCasePin"].as_str()?.to_owned()))).collect::<BTreeMap<_,_>>();
+ let mut rows=Vec::new();let mut missing=BTreeSet::new();
+ for (id,obligation)in &protected{
+  let required=serde_json::from_value::<BTreeSet<(String,String)>>(obligation["actualOriginalIndependentlyBoundRoleWitnessPairs"].clone()).map_err(|e|format!("E_INTEGRITY: original mechanism witness pairs: {e}"))?;
+  let matching=available.values().filter(|r|r["actualReusableMechanismIdentity"]==obligation["actualReusableMechanismIdentity"]&&r["kind"]==obligation["kind"]&&r["actualStandaloneMechanismQualificationEstablished"]==obligation["actualStandaloneMechanismQualificationEstablished"]).collect::<Vec<_>>();
+  let unchanged=matching.iter().copied().find(|r|r["actualOriginalMechanismQualificationDigest"]==obligation["actualOriginalMechanismQualificationDigest"]&&r["actualOriginalMechanismInterfaceDigest"]==obligation["actualOriginalMechanismInterfaceDigest"]&&r["actualQualifiedCarrierStageProgramDigest"]==obligation["actualQualifiedCarrierStageProgramDigest"]);
+  let exact_cases=required.iter().filter_map(|p|replay_pairs.get(p).cloned()).collect::<BTreeSet<_>>();let fully_replayed=!required.is_empty()&&required.iter().all(|p|replay_pairs.contains_key(p));
+  // An unchanged independently sourced mechanism preserves its existing
+  // authority, not a new improvement. Otherwise both the new mechanism
+  // qualification AND each original independently bound rare role result
+  // must be present. Whole-candidate aggregate success alone never counts.
+  let selected=unchanged.or_else(||if fully_replayed{matching.first().copied()}else{None});
+  if selected.is_none(){missing.insert(id.clone());}
+  rows.push(json!({"actualProtectedOriginalMechanism":obligation,"actualCorrespondingQualifiedCandidateMechanism":selected,"actualUnchangedOriginalQualificationPreserved":unchanged.is_some(),"actualOriginalRareRoleCaseCoverageComplete":fully_replayed,
+    "actualPreservedIndependentlyBoundHistoricalCasePins":exact_cases,"actualMechanismPreserved":selected.is_some(),
+    "actualOriginalMechanismRoleWitnessCount":required.len(),"actualPreservedOriginalRoleWitnessCount":required.iter().filter(|p|replay_pairs.contains_key(*p)).count()}));
+ }
+ let body=json!({"schema":"asterion.control.independently-bound-mechanism-nonregression/1","actualOriginalIncumbentCapsuleDigest":prior["digest"],"actualIndependentlyAssessedCandidateCapsuleDigest":candidate["digest"],"actualFrozenCandidateProgramDigest":assessment["programDigest"],"actualFreshIndependentResultDigest":assessment["resultDigest"],
+  "actualProtectedOriginalMechanismCount":protected.len(),"actualProtectedMechanismPreservationRows":rows,"actualMissingOriginalMechanismObligationIds":missing,
+  "actualCompleteHistoricallyQualifiedMechanismPreservation":missing.is_empty(),"wholeOutcomeAggregateIsNotMechanismQualification":true,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
+ Ok(json!({"body":body,"digest":hash(&body)}))
+}
 pub(super) fn resume(v:&mut Value,q:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let old=v["actualHistoricalRegressionTarget"].clone();let candidate=v["candidate"].clone();
  if candidate["programDigest"]!=v["assessment"]["programDigest"]||v["assessment"]["passed"]!=true{return Err("E_INTEGRITY: historical regression requires frozen independently successful candidate".into());}
