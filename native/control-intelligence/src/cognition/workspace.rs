@@ -2443,6 +2443,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let completed=s.phase=="done"&&s.meaning["composition"]!=SOURCE_REFERENCE&&s.meaning["composition"]!="independently-learned-semantic-frame/1"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"|"observed-selected-goal"|"catalog"))||s.phase=="done"&&s.answers["status"]=="compound-answered"&&s.answers["allAnswered"]==true&&s.answers["containsSourceInferredReadings"]!=true;
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
+    if let Err(error)=source_presence_state::revise_interrupted_ordinary_response(&mut s,&mut answer,&grant,cancel){
+        if error.starts_with("E_CANCELLED"){return Err(error);}
+        s.answers["actualNativeRealtimeFormingResponseTransition"]=json!({"state":"native-original-interruption-revision-unresolved","actualBlocker":error,"oldResponseReplayed":false});
+    }
     let native_presence_plan=source_presence_state::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null);
     let native_speech_expression=if q["nativeSpeechExpressionRequested"]==true{source_speech_expression::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null)}else{Value::Null};
     paraphrase_feedback::observe(&mut s);

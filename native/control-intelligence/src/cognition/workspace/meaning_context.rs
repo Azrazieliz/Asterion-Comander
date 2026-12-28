@@ -951,12 +951,14 @@ pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,S
  // Every admitted pin in this graph was just independently validated
  // against the current source Fact or selected artifact bytes.
  let pins=graph.sources.keys().cloned().collect::<BTreeSet<_>>();let wanted=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let proof_roots=wanted.iter().filter_map(|id|roots.get(*id)).chain(scene["objectiveInterpretation"]["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).filter_map(|id|roots.get(id))).chain(scene["objectiveInterpretation"]["actualExplicitSourceObligationAnswers"].as_array().into_iter().flatten().enumerate().filter_map(|(index,_)|roots.get(&format!("obligation:{index}")))).cloned().collect::<BTreeSet<_>>();
+ let source_proofs=graph.source_qualified_proofs_with_live_knowledge(&proof_roots,&pins,&s.knowledge,s.time);
  let mut proofs=vec![];let mut unresolved=vec![];
- for id in wanted{if let Some(root)=roots.get(id){if let Some(proof)=graph.source_qualified_proof(root,&pins){proofs.push(json!({"actualOriginalSceneRelationId":id,"actualTypedSourceProof":proof}));}else{unresolved.push(id.to_owned());}}else{unresolved.push(id.to_owned());}}
- let hypotheses=scene["objectiveInterpretation"]["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).filter_map(|id|roots.get(id).and_then(|root|graph.source_qualified_proof(root,&pins)).map(|proof|json!({"actualOriginalSceneHypothesisId":id,"actualTypedSourceProof":proof}))).collect::<Vec<_>>();
+ for id in wanted{if let Some(root)=roots.get(id){if let Some(proof)=source_proofs.get(root){proofs.push(json!({"actualOriginalSceneRelationId":id,"actualTypedSourceProof":proof}));}else{unresolved.push(id.to_owned());}}else{unresolved.push(id.to_owned());}}
+ let hypotheses=scene["objectiveInterpretation"]["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).filter_map(|id|roots.get(id).and_then(|root|source_proofs.get(root)).map(|proof|json!({"actualOriginalSceneHypothesisId":id,"actualTypedSourceProof":proof}))).collect::<Vec<_>>();
  let obligations=scene["objectiveInterpretation"]["actualExplicitSourceObligationAnswers"].as_array().into_iter().flatten().enumerate().map(|(index,row)|{
   let root=roots.get(&format!("obligation:{index}"));
-  let proof=root.and_then(|id|graph.source_qualified_proof(id,&pins));
+  let proof=root.and_then(|id|source_proofs.get(id));
   let missing_relations=row["actualSelectedSourceRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|!roots.contains_key(*id)).collect::<Vec<_>>();
   let missing_occurrences=row["actualSelectedSourceOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|!roots.contains_key(&format!("occurrence:{id}"))).collect::<Vec<_>>();
   json!({"actualOriginalObjectiveSpan":row["actualOriginalObjectiveSpan"],"actualAcquiredObligationKind":row["actualAcquiredObligationKind"],"actualCanonicalObligationReadingProof":proof,"unresolvedOriginalRelationIds":missing_relations,"unresolvedOriginalOccurrenceIds":missing_occurrences,"originalObjectiveFulfillmentIndependentlyEstablished":false})
@@ -980,7 +982,7 @@ pub(super) fn qualify_visual_obligation_answers(reading:&mut Value,canonical:&Va
   let prior=row["actualSourceObligationState"]=="source-qualified";if prior{original_source_qualified+=1;}
   let covered=proof.is_some_and(|p|{
    let native=&p["actualCanonicalObligationReadingProof"];
-   native.is_object()&&native["status"]=="competing-source-interpretation"&&p["unresolvedOriginalRelationIds"].as_array().is_some_and(Vec::is_empty)&&p["unresolvedOriginalOccurrenceIds"].as_array().is_some_and(Vec::is_empty)&&native["actualSourceDependencyExpressionIds"].as_array().is_some_and(|v|!v.is_empty())
+   native.is_object()&&native["status"]=="competing-source-interpretation"&&native["actualSourceCompositionClosureComplete"]==true&&native["actualQualifiedSourceExpressionSupport"]["status"]=="supported"&&p["unresolvedOriginalRelationIds"].as_array().is_some_and(Vec::is_empty)&&p["unresolvedOriginalOccurrenceIds"].as_array().is_some_and(Vec::is_empty)&&native["actualSourceDependencyExpressionIds"].as_array().is_some_and(|v|!v.is_empty())
   });
   if prior&&covered{independently_bound+=1;}
   else if prior{row["actualSourceObligationState"]=json!("canonical-source-dependency-unresolved");claim_lost+=1;}
@@ -1044,7 +1046,15 @@ pub(super) fn canonical_document_scope_rows(s:&Interaction,composition:&Value)->
   graph.admit_alternative(expression.clone(),pin.clone(),digest("control.meaning.actual-original-source-operator",meaning)?,if meaning["alternativeScopeAgreement"]==true{Admission::IndependentlyAdmitted}else{Admission::CompetingCompleteReading},semantic_position(s),None)?;
   let mut row=original.clone();row["actualCanonicalMeaningExpression"]=json!(expression);row["actualCanonicalSourcePinIdentity"]=json!(pin);out.push(row);
  }
- graph.validate()?;Ok(Some(out))
+ graph.validate()?;
+ // The source clause resolver uses the same canonical composition
+ // witnesses as the visual/structured adapters. The guard remains
+ // embedded; the proof attests whole source scope, not its world truth.
+ let available=graph.sources.keys().cloned().collect::<BTreeSet<_>>();
+ let roots=out.iter().filter_map(|r|r["actualCanonicalMeaningExpression"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let proofs=graph.source_qualified_proofs_with_live_knowledge(&roots,&available,&s.knowledge,s.time);
+ for row in &mut out{let Some(root)=row["actualCanonicalMeaningExpression"].as_str()else{return Ok(None);};let Some(proof)=proofs.get(root)else{return Ok(None);};row["actualCanonicalSourceCompositionProof"]=proof.clone();}
+ Ok(Some(out))
 }
 /// Complete backward-closure demand for an ordinary source-independent
 /// grounded factual inquiry. Richer typed, temporal, causal, explanatory,
@@ -1066,8 +1076,11 @@ pub(super) fn demand_atoms(s:&mut Interaction)->Result<Option<Vec<Atom>>,String>
   if s.meaning["actualAllRoleFactorsResolvedWithoutAnswerSelection"]!=true{return Ok(None);}
   let original=&s.meaning["actualOriginalRoleQueryMeaning"];if original["act"]!="query"||original["explain"]==true||original["purposeExplanation"].is_object()||original["excludedBinding"].is_object()||original["sourceTypedAnswerConstraint"].is_object()||original["sourceTypedAnswerConstraints"].is_array(){return Ok(None);}
   let Some(old)=actual_atoms(&original["atoms"])else{return Ok(None);};if old.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")||a.arguments.iter().any(|v|v.get("proposition").is_some())){return Ok(None);}
+  let active_pins=graph.sources.keys().cloned().collect::<BTreeSet<_>>();
+  let actual_mappings=graph.context_links.iter().filter(|l|l.from==*root&&l.kind==ContextLinkKind::SourceDependency).map(|l|l.to.clone()).collect::<BTreeSet<_>>();
+  let qualified_mappings=graph.source_qualified_proofs_with_live_knowledge(&actual_mappings,&active_pins,&s.knowledge,s.time);
   for row in transfers{let(Ok(from),Ok(to))=(decode::<Atom>(&row["originalAtom"],"original demand source role"),decode::<Atom>(&row["transformedAtom"],"qualified demand target role"))else{return Ok(None);};if row["sourceDisjointValidated"]!=true||row["worldFactsAsserted"]!=false||!old.contains(&from)||!demand.contains(&to){return Ok(None);}
-   let covered=graph.context_links.iter().filter(|l|l.from==*root&&l.kind==ContextLinkKind::SourceDependency).any(|l|graph.expressions.get(&l.to).is_some_and(|node|matches!(&node.expression,Expression::RoleEquivalence{original,projected,source_disjoint_qualified:true,..}if graph.exact_atoms(original).is_some_and(|a|a==vec![from.clone()])&&graph.exact_atoms(projected).is_some_and(|a|a==vec![to.clone()]))));
+   let covered=graph.context_links.iter().filter(|l|l.from==*root&&l.kind==ContextLinkKind::SourceDependency).any(|l|qualified_mappings.get(&l.to).is_some_and(|proof|proof["actualSourceCompositionClosureComplete"]==true&&proof["actualQualifiedSourceExpressionSupport"]["status"]=="supported")&&graph.expressions.get(&l.to).is_some_and(|node|matches!(&node.expression,Expression::RoleEquivalence{original,projected,source_disjoint_qualified:true,..}if graph.exact_atoms(original).is_some_and(|a|a==vec![from.clone()])&&graph.exact_atoms(projected).is_some_and(|a|a==vec![to.clone()]))));
    if !covered{return Ok(None);}
   }
   for atom in old{if !demand.contains(&atom){demand.push(atom);}}

@@ -21,52 +21,77 @@ fn kind(v:&Value)->Option<&'static str>{
     else if v.as_str().is_some_and(|s|!s.is_empty()&&s.len()<=256){Some("string")}else{None}
 }
 fn key(v:&Value)->String{v.to_string()}
-#[derive(Clone)]
+#[derive(Clone,serde::Serialize)]
 struct Table{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,digest:String}
-fn find_tables(v:&Value,path:&str,origin:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool)->R<()>{
-    stop(c)?;if depth>8||out.len()>48{return Err("E_RESOURCE: original explanatory table extent".into());}
-    if let Some(rows)=v.as_array(){
-        if (4..=256).contains(&rows.len())&&rows.iter().all(Value::is_object){
-            let mut fields=BTreeMap::new();
-            for(k,v)in rows[0].as_object().unwrap(){
-                let Some(t)=kind(v)else{continue};
-                if k.len()<=96&&rows.iter().all(|r|r.get(k).and_then(kind)==Some(t)){fields.insert(k.clone(),t.to_owned());}
-            }
-            if (2..=32).contains(&fields.len()){
-                let mut t=origin.clone();t.path=path.into();t.rows=rows.clone();t.fields=fields;
-                t.digest=sha(&json!([t.source,t.scope,t.sha,t.upstream,t.path,t.fields]).to_string());out.push(t);
-            }
-        }
-        // Array elements can contain actual independently structured tables.
-        for(i,x)in rows.iter().enumerate().take(32){if x.is_object(){for(k,v)in x.as_object().unwrap(){if v.is_array(){find_tables(v,&format!("{path}/{i}/{}",esc(k)),origin,out,depth+1,c)?;}}}}
-    }else if let Some(m)=v.as_object(){for(k,v)in m{find_tables(v,&format!("{path}/{}",esc(k)),origin,out,depth+1,c)?;}}
-    Ok(())
+struct InventoryBudget{work:u64,memory:u64,used:u64}
+impl InventoryBudget{
+ fn charge(&mut self,work:u64,bytes:u64)->bool{if work>self.work||self.used.saturating_add(bytes)>self.memory{return false;}self.work-=work;self.used+=bytes;true}
 }
-fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
-    let mut out=Vec::new();let mut ids=BTreeSet::new();
+/// Enumerate actual original structured tables without losing a nested branch
+/// merely because the data has more than a fixed number of rows/fields or
+/// a first unrelated array is large. Every incomplete source path is explicit.
+fn find_tables(v:&Value,path:&str,origin:&Table,out:&mut Vec<Table>,seen:&mut BTreeSet<(String,String)>,budget:&mut InventoryBudget,c:&AtomicBool)->R<Option<String>>{
+    let mut stack=vec![(v,path.to_owned())];
+    while let Some((v,path))=stack.pop(){
+        stop(c)?;if !budget.charge(1,0){return Ok(Some(path));}
+        if let Some(rows)=v.as_array(){
+            if rows.len()>=4&&rows.iter().all(Value::is_object){
+                let mut fields=BTreeMap::new();
+                for(k,v)in rows[0].as_object().unwrap(){
+                    let Some(t)=kind(v)else{continue;};
+                    if !budget.charge(rows.len() as u64,0){return Ok(Some(path));}
+                    if rows.iter().all(|r|r.get(k).and_then(kind)==Some(t)){fields.insert(k.clone(),t.to_owned());}
+                }
+                if fields.len()>=2&&seen.insert((origin.source.clone(),path.clone())){
+                    let size=super::workspace::serialized_extent(v)?.saturating_mul(5).saturating_add(fields.keys().map(|k|k.len() as u64+64).sum::<u64>());
+                    if !budget.charge(1,size){return Ok(Some(path));}
+                    let mut t=origin.clone();t.path=path.clone();t.rows=rows.clone();t.fields=fields;
+                    t.digest=sha(&json!([t.source,t.scope,t.sha,t.upstream,t.path,t.fields]).to_string());out.push(t);
+                }
+            }
+            // All nested source arrays and objects are actual inventory, not
+            // just the first 32 elements.
+            for(i,x)in rows.iter().enumerate().rev(){if x.is_array()||x.is_object(){stack.push((x,format!("{path}/{i}")));}}
+        }else if let Some(m)=v.as_object(){for(k,v)in m.iter().rev(){if v.is_array()||v.is_object(){stack.push((v,format!("{path}/{}",esc(k))));}}}
+        let pending=(stack.len()as u64).saturating_mul(64);if budget.used.saturating_add(pending)>budget.memory{return Ok(Some(path));}
+    }
+    Ok(None)
+}
+fn tables(q:&Value,c:&AtomicBool)->R<(Vec<Table>,Vec<Value>)>{
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+    let work=q["grant"]["primitiveWork"].as_u64().unwrap_or(8_000_000)/8;
+    let mut budget=InventoryBudget{memory:memory/3,work,used:0};
+    let mut out=Vec::new();let mut ids=BTreeSet::new();let mut seen=BTreeSet::new();let mut deferred=Vec::new();
     for r in q["sourceObservations"].as_array().into_iter().flatten(){
         stop(c)?;let id=st(r,"sourceId")?;let k=st(r,"sourceKind")?;let scope=st(r,"sourceScopeDigest")?;
         let raw=st(r,"sourceJson")?;let digest=st(r,"sourceSha256")?;
-        if !ids.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
+        if !ids.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||
             !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"|"reviewed-actual-source-experience")||
             r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact separately selected original observation bodies required".into());}
+        let raw_extent=(raw.len() as u64).saturating_mul(4);
+        if raw_extent>budget.memory.saturating_sub(budget.used)||!budget.charge((raw.len()as u64/32).max(1),0){deferred.push(json!({"sourceId":id,"originalSourceSha256":digest,"originalPointer":"","deferredByCurrentPhysicalInventoryGrant":true}));continue;}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original research observation")?;
         if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;} // possible source mechanism, not observation
+        if matches!(k,"reviewed-original-visual-observation"|"reviewed-repository-observation")&&r.get("selectedPointers").is_none()&&doc["schema"].as_str().is_some_and(|schema|schema.starts_with("asterion.control.")){continue;}
         let upstream=r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|hex(p)).map(str::to_owned).ok_or("E_SCOPE: original research upstream witness")).collect::<Result<BTreeSet<_>,_>>()?;
         if k=="reviewed-actual-source-experience"&&(r["actualPairedWorkerExecutionEvidenceRevalidated"]!=true||r["independentOutcomeEvidenceEstablished"]!=true||upstream.is_empty()){return Err("E_SCOPE: exact actual source execution experience required".into());}
         let t=Table{source:id.into(),kind:k.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),rows:vec![],fields:BTreeMap::new(),digest:String::new()};
+        // The raw JSON is transient, so reserve its physical extent only
+        // while walking this source and release that reservation afterward.
+        budget.used=budget.used.saturating_add(raw_extent);
         if let Some(paths)=r.get("selectedPointers"){
             for path in paths.as_array().ok_or("E_SCOPE: exact selected source field pointers")?{
                 let p=path.as_str().ok_or("E_TYPE: selected original source path")?;
-                find_tables(doc.pointer(p).ok_or("E_EVIDENCE: selected collection missing")?,p,&t,&mut out,0,c)?;
+                if let Some(at)=find_tables(doc.pointer(p).ok_or("E_EVIDENCE: selected collection missing")?,p,&t,&mut out,&mut seen,&mut budget,c)?{deferred.push(json!({"sourceId":id,"originalSourceSha256":digest,"originalPointer":at,"deferredByCurrentPhysicalInventoryGrant":true}));}
             }
-        }else{find_tables(&doc,"",&t,&mut out,0,c)?;}
+        }else if let Some(at)=find_tables(&doc,"",&t,&mut out,&mut seen,&mut budget,c)?{deferred.push(json!({"sourceId":id,"originalSourceSha256":digest,"originalPointer":at,"deferredByCurrentPhysicalInventoryGrant":true}));}
+        budget.used=budget.used.saturating_sub(raw_extent);
     }
-    Ok(out)
+    Ok((out,deferred))
 }
-#[derive(Clone)]
+#[derive(Clone,serde::Serialize)]
 struct Reading{values:BTreeMap<String,Value>,witness:BTreeMap<String,Vec<Value>>,episode:Option<String>,digest:String}
-#[derive(Clone)]
+#[derive(Clone,serde::Serialize)]
 struct View{descriptor:Value,rows:Vec<Reading>,fields:BTreeMap<String,String>,sources:BTreeSet<String>,join_key:Option<String>}
 fn table_ref(t:&Table)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"tableDigest":t.digest})}
 fn witness(t:&Table,row:usize,field:&str,v:&Value)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"sourceScopeDigest":t.scope,
@@ -98,7 +123,7 @@ fn unique_key(t:&Table,k:&str)->Option<BTreeMap<String,usize>>{
 /// one-to-one common observed key. A conflicting overlapping field remains
 /// separate source-qualified evidence rather than silently overwritten.
 fn joined(group:&[&Table],k:&str,c:&AtomicBool)->R<Option<View>>{
-    if group.len()<2||group.len()>4{return Ok(None);}
+    if group.len()<2{return Ok(None);}
     let mut maps=Vec::new();let mut sources=BTreeSet::new();
     for t in group{
         if !sources.insert(t.scope.clone()){return Ok(None);}
@@ -126,33 +151,55 @@ fn joined(group:&[&Table],k:&str,c:&AtomicBool)->R<Option<View>>{
         }
         rows.push(finish_reading(values,evidence,Some(sha(&json!([k,id]).to_string()))));
     }
-    if fields.len()<2||fields.len()>32{return Ok(None);}
+    if fields.len()<2{return Ok(None);}
     Ok(Some(make_view(group.iter().map(|t|table_ref(t)).collect(),rows,fields,sources,Some(k.into()))))
 }
-fn views(tables:&[Table],c:&AtomicBool)->R<Vec<View>>{
-    let mut out=tables.iter().map(standalone).collect::<Vec<_>>();
-    let mut seen=BTreeSet::new();
-    for i in 0..tables.len(){
-        for(k,typ)in &tables[i].fields{
-            stop(c)?;
-            if unique_key(&tables[i],k).is_none(){continue;}
-            let mut group=vec![&tables[i]];
-            for x in tables.iter().skip(i+1){
-                if group.len()>=4{break;}
-                if x.source!=tables[i].source&&x.fields.get(k)==Some(typ)&&unique_key(x,k).is_some(){group.push(x);}
+fn views(tables:&[Table],grant:&Value,c:&AtomicBool)->R<(Vec<View>,Value)>{
+    let mut budget=InventoryBudget{work:grant["primitiveWork"].as_u64().unwrap_or(8_000_000)/8,memory:grant["memoryBytes"].as_u64().unwrap_or(128<<20)/3,used:0};
+    let mut out=Vec::new();let mut seen=BTreeSet::new();let mut deferred=false;
+    for t in tables{
+        stop(c)?;let extent=(t.rows.len()as u64).saturating_mul(t.fields.len() as u64).saturating_mul(768);
+        if !budget.charge((t.rows.len()as u64).saturating_mul(t.fields.len() as u64).max(1),extent){deferred=true;continue;}
+        let view=standalone(t);seen.insert(view.descriptor["viewDigest"].to_string());out.push(view);
+    }
+    // A real source field can join any number of independent source
+    // scopes when actual one-to-one common episode identifiers are present.
+    // Index unique keys once and explore viable subsets, not the first four
+    // source tables followed by arbitrary partial selection.
+    let mut indexes=BTreeMap::<(String,String),Vec<(usize,BTreeSet<String>)>>::new();
+    'inventory:for(i,t)in tables.iter().enumerate(){for(k,typ)in &t.fields{
+        stop(c)?;if !budget.charge(t.rows.len()as u64,0){deferred=true;break 'inventory;}
+        let Some(ids)=unique_key(t,k)else{continue;};let keys=ids.into_keys().collect::<BTreeSet<_>>();
+        let size=keys.iter().map(|k|k.len() as u64+64).sum::<u64>();
+        if !budget.charge(1,size){deferred=true;break 'inventory;}
+        indexes.entry((k.clone(),typ.clone())).or_default().push((i,keys));
+    }}
+    'groups:for ((k,_),entries) in indexes{
+        let mut frontier=Vec::new();
+        for (i,(table,keys))in entries.iter().enumerate(){frontier.push((i+1,vec![*table],keys.clone()));}
+        let mut frontier_bytes=frontier.iter().map(|(_,_,ids)|ids.iter().map(|k|k.len() as u64+64).sum::<u64>()).sum::<u64>();
+        if frontier_bytes.saturating_add(budget.used)>budget.memory{deferred=true;break;}
+        while let Some((next,group,common))=frontier.pop(){
+            stop(c)?;frontier_bytes=frontier_bytes.saturating_sub(common.iter().map(|k|k.len() as u64+64).sum::<u64>());
+            if !budget.charge(1,0){deferred=true;break 'groups;}
+            if group.len()>1{
+                let n=group.iter().map(|i|tables[*i].fields.len()as u64).sum::<u64>();
+                let extent=(common.len()as u64).saturating_mul(n).saturating_mul(768);
+                if budget.charge(common.len()as u64*n.max(1),extent){
+                    let selected=group.iter().map(|i|&tables[*i]).collect::<Vec<_>>();
+                    if let Some(view)=joined(&selected,&k,c)?{if seen.insert(view.descriptor["viewDigest"].to_string()){out.push(view);}}
+                }else{deferred=true;}
             }
-            // Exact pair alternatives and a bounded multi-source join.
-            for j in 1..group.len(){
-                let pair=[group[0],group[j]];
-                if let Some(view)=joined(&pair,k,c)?{
-                    if seen.insert(view.descriptor["viewDigest"].to_string()){out.push(view);}
-                }
+            for at in (next..entries.len()).rev(){
+                let (i,ids)=&entries[at];if group.iter().any(|j|tables[*j].source==tables[*i].source||tables[*j].scope==tables[*i].scope){continue;}
+                if !budget.charge(common.len() as u64,0){deferred=true;break 'groups;}
+                let shared=common.intersection(ids).cloned().collect::<BTreeSet<_>>();if shared.len()<4{continue;}
+                let sz=shared.iter().map(|k|k.len()as u64+64).sum::<u64>();if budget.used.saturating_add(frontier_bytes).saturating_add(sz)>budget.memory{deferred=true;continue;}
+                let mut g=group.clone();g.push(*i);frontier_bytes=frontier_bytes.saturating_add(sz);frontier.push((at+1,g,shared));
             }
-            if group.len()>2{if let Some(view)=joined(&group,k,c)?{if seen.insert(view.descriptor["viewDigest"].to_string()){out.push(view);}}}
-            if out.len()>96{return Err("E_RESOURCE: narrow the source episode joins".into());}
         }
     }
-    Ok(out)
+    let count=out.len();Ok((out,json!({"actualOriginalTableCount":tables.len(),"actualSourceViewCount":count,"actualSourceViewInventoryDeferredByPhysicalGrant":deferred,"completeOriginalSourceJoinInventoryEstablished":!deferred,"causalIdentityIndependentlyEstablished":false})))
 }
 fn distinct(rows:&[Reading],field:&str)->usize{rows.iter().filter_map(|r|r.values.get(field)).map(key).collect::<BTreeSet<_>>().len()}
 fn target_choices(objective:&str,v:&View)->Vec<Value>{
@@ -519,7 +566,8 @@ fn skill_hypotheses(q:&Value,fields:&BTreeMap<String,String>,target:&str,c:&Atom
 /// provided to the model. Bound each evaluation and disclose incomplete runs.
 fn assess_skills(q:&Value,choices:&[Value],assessment:&[Reading],target:&str,numeric:bool,scale:f64,c:&AtomicBool)->R<(Vec<Value>,Option<Value>)>{
     let Some(selected)=q["selectedHypothesisSkills"].as_array()else{return Ok((vec![],None))};
-    if selected.len()>4||assessment.is_empty()||assessment.len()>128{return Err("E_SCOPE: learned hypothesis assessment requires bounded fresh independent source observations".into());}
+    if assessment.is_empty(){return Err("E_SCOPE: learned hypothesis assessment requires fresh independent source observations".into());}
+    if (selected.len()as u64).saturating_add(assessment.len()as u64).saturating_mul(256)>q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20)/4{return Err("E_RESOURCE: original learned hypothesis assessment inventory".into());}
     let mut ids=BTreeSet::new();let mut nominated=Vec::new();
     for name in selected{
         let name=name.as_str().ok_or("E_TYPE: selected learned hypothesis")?;
@@ -902,9 +950,12 @@ fn pre_observation_agenda(q:&Value,objective:&str,c:&AtomicBool)->R<Value>{
 }
 pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
-    if objective.len()>4096||q.to_string().len()>6*1024*1024||q["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: bounded original research objective".into());}
-    let tables=tables(q,c)?;let views=views(&tables,c)?;
-    if views.is_empty(){return pre_observation_agenda(q,objective,c);}
+    if q["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: original research objective must not grant external effects".into());}
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+    if super::workspace::serialized_extent(q)?.saturating_mul(5)>memory{return Err("E_RESOURCE: original research source workspace extent".into());}
+    let(tables,deferred_tables)=tables(q,c)?;let(views,view_inventory)=views(&tables,&q["grant"],c)?;
+    let source_inventory=json!({"actualSourceTableInventoryDeferred":deferred_tables,"actualViewInventory":view_inventory,"completeOriginalTableInventoryEstablished":deferred_tables.is_empty()});
+    if views.is_empty(){let mut result=pre_observation_agenda(q,objective,c)?;result["actualOriginalResearchSourceInventory"]=source_inventory;return Ok(result);}
     let mut choices=view_choices(objective,&views);
     let acquired=recipe(q,objective)?;
     let logical_roles=acquired.map(recipe_roles).transpose()?;
@@ -922,7 +973,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
         .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>();
     let scope=sha(&json!([objective,choices,acquired.map(|r|&r["digest"]),original_doc_pins]).to_string());
     let Some(selected)=q.get("selectedStudy")else{
-        return Ok(json!({"state":"review-original-explanatory-evidence","scopeDigest":scope,"views":choices,
+        return Ok(json!({"state":"review-original-explanatory-evidence","scopeDigest":scope,"views":choices,"actualOriginalResearchSourceInventory":source_inventory,
             "missingEvidence":if choices.is_empty(){json!([{"acquisitionObjective":format!("Acquire exact original structured observations with the response phenomenon and its potential explanatory variables for: {objective}")}])}else{json!([])},
             "causalDirectionEstablished":false,"externalEffectsAuthorized":false}));
     };
@@ -1019,7 +1070,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
         "historicalValuesRetained":false,"authorityRetained":false});
     let body=json!({"schema":"asterion.control.explanatory-research-agenda/1","originalObjective":objective,"targetRole":target,
         "selectedConstructionView":fit.descriptor,"assessmentSourceSeparated":!assessment.is_empty(),
-        "predictiveHypotheses":scored,"actualBaselineInternalLoss":baseline,"actualExplanatoryRoleSearch":explanatory_search,"actualPredictiveHypothesisOutputDeferred":scored.len()<models.len(),"causalOrientationAlternatives":causal,"actualCausalOrientationCandidateSearch":orientation_search,"attributedOriginalExplanatoryClaims":claims,"learnedSkillHypotheses":learned,"learnedSkillIndependentAssessment":skill_assessment,"learnedSkillAssessmentCheckpoint":skill_checkpoint,
+        "actualOriginalResearchSourceInventory":source_inventory,"predictiveHypotheses":scored,"actualBaselineInternalLoss":baseline,"actualExplanatoryRoleSearch":explanatory_search,"actualPredictiveHypothesisOutputDeferred":scored.len()<models.len(),"causalOrientationAlternatives":causal,"actualCausalOrientationCandidateSearch":orientation_search,"attributedOriginalExplanatoryClaims":claims,"learnedSkillHypotheses":learned,"learnedSkillIndependentAssessment":skill_assessment,"learnedSkillAssessmentCheckpoint":skill_checkpoint,
         "discriminatingObservations":observation_requests,"actualJointObservationDesign":observation_design,"missingEvidence":missing,"unmodeledFields":excluded,"revision":revision,
         "analysisAssumptions":{"neighbors":"bounded nearest observed episodes, mixed numeric/categorical distance, tie-preserving","categoricalSmoothing":"unit pseudocount","internalComplexityPenalty":0.01,
         "numericLoss":"absolute prediction error divided by observed construction range","internalLeaveOneOutIsIndependentAssessment":false,

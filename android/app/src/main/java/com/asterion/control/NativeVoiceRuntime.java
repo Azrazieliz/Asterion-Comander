@@ -434,7 +434,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public boolean ownerInterruption(long expectedEpoch, boolean independentlyConfirmedOwner,
                                      boolean outputEchoExcluded) {
         synchronized (gate) {
-            if (!live(expectedEpoch) || state != State.SPEAKING || !permission || muted
+            if (!live(expectedEpoch) || (state != State.SPEAKING && !(state == State.PROCESSING && (pendingReply || "canonical_control_dialogue".equals(replyOrigin)))) || !permission || muted
                     || !independentlyConfirmedOwner || !outputEchoExcluded) return false;
         }
         terminate(expectedEpoch, State.INTERRUPTED, "owner_interruption");

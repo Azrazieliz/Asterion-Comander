@@ -98,6 +98,12 @@ impl<'a> TypeContext<'a> {
             "var" => scope.get(node["name"].as_str().unwrap_or("")).cloned().unwrap_or_else(|| "any".into()),
             "integer" | "length" | "bytes.length" | "text.byte-length" => "integer".into(),
             "arithmetic" => "number".into(),
+            "source.resource" => match node["operator"].as_str(){
+                Some("path"|"path_parent"|"path_name"|"path_suffix"|"path_stem"|"json_dumps")=>"string",
+                Some("json_loads")=> "any",
+                Some(_)=>"object",
+                None=>"any",
+            }.into(),
             "compare" | "and" | "or" | "not" => "boolean".into(),
             "array" | "range" | "map" | "filter" | "keys" | "entries" | "sort" | "unique" | "group" | "text.chars" | "linear.solve" => "array".into(),
             "record" | "object" | "merge" | "iterate" | "match" | "attempt" | "bytes.concat" => "object".into(),

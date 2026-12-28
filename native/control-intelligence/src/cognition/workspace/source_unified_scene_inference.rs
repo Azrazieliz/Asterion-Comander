@@ -29,11 +29,63 @@ fn words0(s:&str)->BTreeSet<String>{token(s).into_iter().filter(|x|x.len()>1&&!m
 fn concept_compatibility_refs(rows:&[&Value])->Vec<SourceRef>{let mut refs=rows.iter().flat_map(|r|r["actualOriginalSourceFactReferences"].as_array().into_iter().flatten().filter_map(|x|serde_json::from_value::<SourceRef>(x.clone()).ok())).collect::<Vec<_>>();refs.sort();refs.dedup();refs}
 fn concept_compatibility_weight(r:&Value)->f64{r["actualSourceConceptGraphCompatibilityWeight"].as_f64().filter(|x|x.is_finite()&&*x>0.&&*x<=0.50).unwrap_or(0.)}
 fn exact_role_phrase(a:&str,b:&str)->bool{token(a)==token(b)}
-fn overlap_terms(a:&str,b:&str)->bool{let a=words0(a);let b=words0(b);!a.is_empty()&&!b.is_empty()&&!a.is_disjoint(&b)}
+fn phrase_affinity(a:&str,b:&str)->f64{
+ let av=token(a);let bv=token(b);if av.is_empty()||bv.is_empty(){return 0.;}if av==bv{return 1.;}
+ let aa=words0(a);let bb=words0(b);if aa.is_empty()||bb.is_empty(){return 0.;}
+ let av=av.into_iter().filter(|x|aa.contains(x)).collect::<Vec<_>>();let bv=bv.into_iter().filter(|x|bb.contains(x)).collect::<Vec<_>>();
+ // A fully contained phrase preserves the named participant but may omit
+ // an important modifier. A mere shared word cannot identify the role:
+ // it can belong to distinct referents or to unlike predicates/qualifiers.
+ if av.windows(bv.len()).any(|x|x==bv.as_slice())||bv.windows(av.len()).any(|x|x==av.as_slice()){0.45}
+ else if aa==bb{0.20}else if aa.is_disjoint(&bb){-1.0}else{0.0}
+}
+// Localized visual role evidence needs to compete with the explicit unknown
+// alternative. A generic model-class authority is not sufficient: the exact
+// admitted original crop must have a contrast against other original views,
+// or a previously acquired independent-source concept/qualifier assessment.
+// Different crops of the same pixels are correlated; keep the strongest
+// verified localization, never sum the number of views or source labels.
+fn localized_role_weight(scene:&Scene,c:&ConceptCandidate)->Option<f64>{
+ let o=scene.occurrences.get(&c.occurrence)?;
+ let Scope::Raster{pin,..}=&o.scope else{return None};let bounds=o.normalized_bounds?;
+ let mut strongest:Option<f64>=None;
+ let finite=|v:&Value|v.as_f64().filter(|x|x.is_finite());
+ for a in &o.source_attributes{
+  for r in a["actualNativeCompositionalCropRoleCandidates"].as_array().into_iter().flatten(){
+   if !exact_role_phrase(r["conditionalSourceRolePhrase"].as_str().unwrap_or(""),&c.phrase)||
+      r["conditionalLocallyDistinguishedSourceRole"]!=true||r["actualCurrentSourceQualifierContradictedByMemberPixels"]==true||
+      r["actualOriginalSourceRasterSha256"]!=pin.as_str()||box4(&r["actualNormalizedSourceCropBox"])!=Some(bounds)||
+      r["actualExactOriginalRoleCandidateReceiptSha256"].as_str().is_none_or(|v|!valid_pin(v))||
+      r["actualIndependentFitAnalogueSupportCount"].as_u64().unwrap_or(0)<2{continue;}
+   let crop=&a["actualOriginalSourceViewReceipt"];
+   if crop["originalSourceRasterSha256"]!=pin.as_str()||crop["normalizedSourceCropBox"]!=r["actualNormalizedSourceCropBox"]||
+      crop["actualCropRasterSha256"]!=r["actualDerivedSourceCropSha256"]||
+      crop["actualCropRasterSha256"].as_str().is_none_or(|p|!valid_pin(p)){continue;}
+   let contrast=finite(&r["actualContainingSourceCropContrast"]["actualLocalMinusParentAlignment"])
+       .zip(finite(&r["actualDisjointSourceCropRival"]["actualLocalMinusRivalAlignment"]))
+       .map(|(x,y)|x.min(y)).filter(|x|*x>0.015);
+   let independent=finite(&r["actualCurrentSourceConceptContrast"])
+       .zip(finite(&r["actualLeaveOneSourcePairOutAttributionOrderingRate"]))
+       .filter(|(gain,held)|*gain>0.&&*held>=0.7&&r["actualCorpusConceptBasisSha256"].as_str().is_some_and(valid_pin));
+   let qualifier=finite(&r["actualRoleConditionedOwnedVisualQualifierContrast"])
+       .zip(finite(&r["actualRoleConditionedSourcePairHeldOrdering"]))
+       .filter(|(gain,held)|*gain>0.&&*held>=0.7&&r["actualOriginalRoleLocalizedBySeparateSourceEvidence"]==true);
+   let multiview=r["conditionalMultiViewSourceRoleConsistent"]==true&&r["actualSourceRoleLocalizationPreviouslySupported"]==true&&
+       r["actualOriginalSourceQualifierCounterevidencePresent"]==false;
+   // Dimensionless preference only: qualifying source localization nudges a
+   // role beyond unknown; it does not yield an absolute class probability.
+   let score=contrast.map(|v|0.54+0.20*v/(v+0.08)).into_iter()
+       .chain(independent.map(|(v,h)|0.55+0.14*v/(v+0.08)+0.06*(h-0.7)/0.3))
+       .chain(qualifier.map(|(v,h)|0.55+0.14*v/(v+0.08)+0.06*(h-0.7)/0.3))
+       .chain(multiview.then_some(0.58)).fold(0.0f64,f64::max);
+   if score>0.5{strongest=Some(strongest.unwrap_or(0.).max(score.min(0.78)));}
+  }
+ }strongest
+}
 fn cue_weight(scene:&Scene,c:&ConceptCandidate)->f64{
  let base=if c.qualified_prior_reference.is_some(){1.35}else if c.authority=="conditional-same-original-raster-localized-role-association"{0.78}else if c.authority.contains("enrolled-class-hypothesis"){0.20}else if c.authority=="conditional-source-symbol-attachment-role"{0.95}else if c.authority=="exact-same-lease-retained-native-class-hypothesis"{0.9}
  else if c.authority.contains("original-document-text-geometry")||c.authority=="exact-selected-serialized-source-text"{0.8}
- else if c.authority=="owner-attributed-exact-source-role-interpretation-not-observed-class"{0.5}else if c.authority.contains("class-hypothesis")||c.authority.contains("crop-conditional-phrase"){0.42}else{0.25};let latest=scene.occurrences.get(&c.occurrence).into_iter().flat_map(|o|o.source_attributes.iter()).filter_map(|v|v.get("actualOwnerAttributedSourceRoleCorrection")).filter(|v|v["actualOwnerAttributedRolePhrase"].as_str().is_some_and(|p|token(p).join(" ")==token(&c.phrase).join(" "))).last();base+match latest{Some(r)if r["actualOwnerAttributedRoleNegativePolarity"]==true=>-1.0,Some(_)=>1.4,None=>0.}
+ else if c.authority=="owner-attributed-exact-source-role-interpretation-not-observed-class"{0.5}else if c.authority.contains("class-hypothesis")||c.authority.contains("crop-conditional-phrase"){0.42}else{0.25};let base=localized_role_weight(scene,c).map_or(base,|w|w.max(base));let latest=scene.occurrences.get(&c.occurrence).into_iter().flat_map(|o|o.source_attributes.iter()).filter_map(|v|v.get("actualOwnerAttributedSourceRoleCorrection")).filter(|v|v["actualOwnerAttributedRolePhrase"].as_str().is_some_and(|p|token(p).join(" ")==token(&c.phrase).join(" "))).last();base+match latest{Some(r)if r["actualOwnerAttributedRoleNegativePolarity"]==true=>-1.0,Some(_)=>1.4,None=>0.}
 }
 fn roles(scene:&Scene,o:&str)->Vec<String>{
  let mut rows=scene.concepts.iter().filter(|c|c.occurrence==o&&c.authority!="conditional-native-learned-original-source-property-value").collect::<Vec<_>>();rows.sort_by(|a,b|cue_weight(scene,b).total_cmp(&cue_weight(scene,a)).then(a.id.cmp(&b.id)));
@@ -65,20 +117,50 @@ fn subject_terms(scene:&Scene,goal:&Value,h:&SemanticHypothesis)->Option<(String
  None
 }
 fn active_occurrences(scene:&Scene,goal:&Value,response:&Value,objective:&str,max:usize)->Vec<String>{
- let q=terms0(objective);let selected=set(&response["selectedOccurrenceIds"]);let mut scores=BTreeMap::<String,usize>::new();
- for o in scene.occurrences.values(){let mut n=usize::from(selected.contains(&o.id))*6;
-  n+=scene.concepts.iter().filter(|c|c.occurrence==o.id).map(|c|terms0(&c.phrase).intersection(&q).count()*4+usize::from(c.qualified_prior_reference.is_some())*2).max().unwrap_or(0);
-  n+=scene.hypotheses.iter().filter(|h|h.subjects.contains(&o.id)).count().min(4)*2;
-  if n>0{scores.insert(o.id.clone(),n);}
+ if max==0{return vec![];}
+ let q=terms0(objective);let selected=set(&response["selectedOccurrenceIds"]);
+ let prepared=goal["actualPreparedOriginalNativeSourceGoalScopes"]["actualOriginalSourceNativeClauseScopes"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let requested=|r:&Value,k:&str|r["actualOriginalNegativeDirective"]!=true&&r["actualNativeOperationCandidateWitnesses"].as_array().into_iter().flatten().any(|o|o["operationId"]==k);
+ let overview=prepared.iter().any(|r|requested(r,"source-overview")||requested(r,"source-meaning-and-uncertainty")||requested(r,"source-topological-consequence"));
+ let comparison=prepared.iter().any(|r|requested(r,"source-group-comparison")||r["actualOriginalNegativeDirective"]!=true&&matches!(r["actualOriginalNativeClauseMeaning"]["act"].as_str(),Some("compare-query"|"comparison-query")));
+ // The world solver must actually include independently localized semantic
+ // participants even for objectives that contain no object names. Budget
+ // diversity across physical source scopes, regions and role meanings, not
+ // the order of occurrence hashes or the first selected text spans.
+ let mut roles=BTreeMap::<String,(usize,u64,String,bool)>::new();
+ for x in &scene.concepts{if x.authority=="conditional-native-learned-original-source-property-value"||x.source_facts.is_empty(){continue;}
+  let hits=terms0(&x.phrase).intersection(&q).count();let weight=(cue_weight(scene,x).max(0.)*1000.)as u64;
+  let semantic=localized_role_weight(scene,x).is_some()||x.qualified_prior_reference.is_some()||x.authority.contains("owner-attributed")||x.authority.contains("learned-original-source-role");
+  let e=roles.entry(x.occurrence.clone()).or_default();e.0=e.0.max(hits);e.3|=semantic;
+  if weight>e.1{e.1=weight;e.2=token(&x.phrase).join(" ");}
  }
- let prepared=goal["actualPreparedOriginalNativeSourceGoalScopes"]["actualOriginalSourceNativeClauseScopes"].as_array().map(Vec::as_slice).unwrap_or(&[]);let comparison=prepared.iter().any(|r|r["actualOriginalNegativeDirective"]!=true&&(r["actualNativeOperationCandidateWitnesses"].as_array().into_iter().flatten().any(|o|o["operationId"]=="source-group-comparison")||matches!(r["actualOriginalNativeClauseMeaning"]["act"].as_str(),Some("compare-query"|"comparison-query"))));let mut ids=BTreeSet::<String>::new();if comparison{let allowance=max.saturating_mul(2)/3;for r in scene.relations.values().filter(|r|r.source_relation=="source-conditional-same-original-composite-panel-role-correspondence"&&r.source_attributes.iter().any(|a|a["conditionalMutuallyLeadingOriginalPanelRoleCorrespondence"]==true&&a["actualOriginalPanelCandidateComparisonsComplete"]==true)){if ids.len().saturating_add(usize::from(!ids.contains(&r.from))+usize::from(!ids.contains(&r.to)))>allowance.max(2).min(max){continue;}ids.insert(r.from.clone());ids.insert(r.to.clone());}}
- let mut out=scores.into_iter().collect::<Vec<_>>();out.sort_by_key(|(_,n)|std::cmp::Reverse(*n));for(id,_)in out{if ids.len()>=max.saturating_mul(2)/3{break;}ids.insert(id);}
- // Expand only actual interdependent source links, not arbitrary geometry
- // nearest-neighbour or matching labels. Keep their unresolved alternatives.
- let mut linked=Vec::new();for r in scene.relations.values().filter(|r|matches!(r.relation,RelationKind::RoleRecurrence|RelationKind::SemanticProposition|RelationKind::EventParticipation)){if ids.contains(&r.from)^ids.contains(&r.to){let id=if ids.contains(&r.from){&r.to}else{&r.from};let priority=usize::from(r.relation==RelationKind::RoleRecurrence)*2+usize::from(r.relation==RelationKind::SemanticProposition);linked.push((priority,id.clone()));}}
+ let mut rels=BTreeMap::<String,usize>::new();for h in &scene.hypotheses{if h.source_facts.is_empty(){continue;}for id in &h.subjects{*rels.entry(id.clone()).or_default()+=1;}}
+ let mut ids=BTreeSet::<String>::new();if comparison{let allowance=max.saturating_mul(2)/3;
+  for r in scene.relations.values().filter(|r|r.source_relation=="source-conditional-same-original-composite-panel-role-correspondence"&&r.source_attributes.iter().any(|a|a["conditionalMutuallyLeadingOriginalPanelRoleCorrespondence"]==true&&a["actualOriginalPanelCandidateComparisonsComplete"]==true)){
+   if ids.len().saturating_add(usize::from(!ids.contains(&r.from))+usize::from(!ids.contains(&r.to)))>allowance.max(2).min(max){continue;}ids.insert(r.from.clone());ids.insert(r.to.clone());}}
+ let mut rank=scene.occurrences.values().filter(|o|roles.contains_key(&o.id)||rels.contains_key(&o.id)||selected.contains(&o.id)).map(|o|{
+  let (hits,weight,phrase,semantic)=roles.get(&o.id).cloned().unwrap_or_default();let degree=rels.get(&o.id).copied().unwrap_or(0);
+  let selected_role=selected.contains(&o.id);let physical_geometry=matches!(&o.scope,Scope::Raster{..})&&o.normalized_bounds.is_some();
+  let region=o.normalized_bounds.map(|b|{let x=((b[0]+b[2])*2.).clamp(0.,3.)as u8;let y=((b[1]+b[3])*2.).clamp(0.,3.)as u8;let span=((b[2]-b[0])*(b[3]-b[1])).max(0.);(x,y,(span.sqrt()*4.).clamp(0.,3.)as u8)}).unwrap_or((4,4,4));
+  (o,hits,weight,phrase,semantic,degree,selected_role,physical_geometry,region)
+ }).collect::<Vec<_>>();
+ let directed=rank.iter().any(|r|r.1>0);let broad=overview||!directed;
+ rank.sort_by(|a,b|{let key=|r:&(&Occurrence,usize,u64,String,bool,usize,bool,bool,(u8,u8,u8))|if broad{(usize::from(r.4||r.5>0),r.1,r.5.min(4),usize::from(r.7),r.2,usize::from(r.6))}else{(r.1,usize::from(r.6),r.5.min(4),usize::from(r.4),r.2,usize::from(r.7))};key(b).cmp(&key(a)).then(a.0.id.cmp(&b.0.id))});
+ let seed_limit=max.saturating_mul(2)/3;let mut coverage=BTreeSet::new();let mut regions=BTreeSet::new();
+ // The first pass covers distinct roles/regions before spending the rest
+ // on correlated alternative descriptions of a single area. This is only
+ // resource allocation, not an assertion that distinct crops are objects.
+ for r in &rank{if ids.len()>=seed_limit.max(1){break;}let scope=&r.0.scope;let role=(scope.clone(),r.3.clone());let region=(scope.clone(),r.8);
+  let useful=r.1>0||r.4||r.5>0;let novel=(!r.3.is_empty()&&!coverage.contains(&role))||!regions.contains(&region);if !useful||!novel{continue;}
+  ids.insert(r.0.id.clone());coverage.insert(role);regions.insert(region);
+ }
+ for r in &rank{if ids.len()>=seed_limit.max(1){break;}ids.insert(r.0.id.clone());}
+ // Expand only actual interdependent source links, not arbitrary geometry.
+ let mut linked=Vec::new();for r in scene.relations.values().filter(|r|matches!(r.relation,RelationKind::RoleRecurrence|RelationKind::SemanticProposition|RelationKind::EventParticipation)){
+  if ids.contains(&r.from)^ids.contains(&r.to){let id=if ids.contains(&r.from){&r.to}else{&r.from};let priority=usize::from(r.relation==RelationKind::SemanticProposition)*3+usize::from(r.relation==RelationKind::EventParticipation)*2+usize::from(r.relation==RelationKind::RoleRecurrence);linked.push((priority,id.clone()));}}
  for h in &scene.hypotheses{if h.subjects.iter().any(|id|ids.contains(id)){for id in &h.subjects{linked.push((4,id.clone()));}}}
  linked.sort_by_key(|r|std::cmp::Reverse(r.0));for(_,id)in linked{if ids.len()>=max{break;}if scene.occurrences.contains_key(&id){ids.insert(id);}}
- ids.into_iter().collect()
+ for r in &rank{if ids.len()>=max{break;}ids.insert(r.0.id.clone());}ids.into_iter().collect()
 }
 fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Problem,String>{
  let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let cells=usize::try_from((work/2).min(memory/64)).unwrap_or(usize::MAX);let active_limit=usize::try_from((work/300).min(memory/4096)).unwrap_or(usize::MAX).max(2);let role_limit=((cells as f64/4.).sqrt()as usize).max(2);let mut p=Problem::new(cells);let mut lookup=BTreeMap::<String,usize>::new();let active=active_occurrences(scene,goal,response,objective,active_limit);let active_ids=active.iter().cloned().collect::<BTreeSet<_>>();let deferred=scene.occurrences.values().filter(|o|!active_ids.contains(&o.id)&&(!o.source_cues.is_empty()||scene.concepts.iter().any(|c|c.occurrence==o.id))).map(|o|json!({"actualSourceOccurrence":o.id,"actualSourceRoot":o.source_root})).collect::<Vec<_>>();if !deferred.is_empty(){p.deferred.push(json!({"kind":"source-role-scope-resource-admission","actualUnselectedSourceOccurrenceReferences":deferred}));}
@@ -109,8 +191,8 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
   // independently supported structural recurrence exists, role meanings
   // may cohere or conflict; unknown role remains viable.
   p.factor(vec![a,b,z],"joint-recurrence-role-compatibility",r.source_facts.clone(),vec![r.id.clone()],|v|{
-   if v[&z]==0||v[&a]==0||v[&b]==0{return Some(0.0);}let x=ca[v[&a]-1];let y=cb[v[&b]-1];let same=overlap_terms(&x.phrase,&y.phrase);
-   Some(if r.source_relation=="source-conditional-cross-media-anchor-free-structural-analogy"{if support>0.5&&same{0.20}else{0.0}}else if support>0.5&&same{0.7}else if support>0.5&&!same{-0.45}else{0.0})
+   if v[&z]==0||v[&a]==0||v[&b]==0{return Some(0.0);}let x=ca[v[&a]-1];let y=cb[v[&b]-1];let affinity=phrase_affinity(&x.phrase,&y.phrase);
+   Some(if support<=0.5{0.0}else if r.source_relation=="source-conditional-cross-media-anchor-free-structural-analogy"{0.20*affinity.max(0.0)}else if affinity>=0.{0.7*affinity}else{0.45*affinity})
   });
  }
  // Temporal and cross-modal semantic associations are distinct from
@@ -144,7 +226,7 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
    let Some((subject,object))=subject_terms(scene,goal,h)else{continue;};
    let aa=match &p.vars[a]{Domain::Roles{choices,..}=>choices.clone(),_=>vec![]};let bb=match &p.vars[b]{Domain::Roles{choices,..}=>choices.clone(),_=>vec![]};let aa=aa.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();let bb=bb.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();
    p.factor(vec![a,b,z],"native-source-statement-joint-participant-meaning",h.source_facts.clone(),h.support_relations.iter().chain(&h.counter_relations).cloned().collect(),|v|{
-    if v[&z]!=i+1{return Some(0.0);}let mut score=0.;for (state,candidates,terms)in [(v[&a],&aa,&subject),(v[&b],&bb,&object)]{if state>0&&!terms.trim().is_empty(){score+=if overlap_terms(&candidates[state-1].phrase,terms){0.65}else{-0.6};}}Some(score)
+    if v[&z]!=i+1{return Some(0.0);}let mut score=0.;for (state,candidates,terms)in [(v[&a],&aa,&subject),(v[&b],&bb,&object)]{if state>0&&!terms.trim().is_empty(){let affinity=phrase_affinity(&candidates[state-1].phrase,terms);score+=if affinity>=0.{0.65*affinity}else{0.60*affinity};}}Some(score)
    });
   }
  }

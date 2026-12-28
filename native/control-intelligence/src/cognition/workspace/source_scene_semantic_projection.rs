@@ -1,0 +1,471 @@
+//! Compact compositional abstraction of the shared native source scene.
+//!
+//! The original scene is a proof store, not a list of captions. Project its
+//! distinct source participants, signed predicates and ordered connections
+//! into an explanation graph before deciding what to say. Selection is over
+//! exact source-bound claims, not repeated labels or a complete dump of the
+//! source graph. The original source facts remain the authority for each
+//! projection. Model roles and alternate worlds remain conditional.
+use super::*;
+
+const VERSION: &str = "asterion.control.native-source-semantic-projection/1";
+fn stopped(c: &AtomicBool) -> Result<(), String> {
+    if c.load(Ordering::Acquire) { Err("E_CANCELLED: native source semantic projection".into()) } else { Ok(()) }
+}
+fn normalized(v: &str) -> String { words(v).join(" ") }
+fn safe(v: &str) -> bool {
+    !v.trim().is_empty() && v.chars().count() <= 160 && !v.contains(['\n','\r']) && !pin(v)
+}
+fn pin(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
+fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
+fn source_refs(v:&Value,roots:&BTreeSet<String>)->Vec<Value>{
+    v.as_array().into_iter().flatten().filter(|r|{
+        r["sourceRoot"].as_str().is_some_and(|p|roots.contains(p))&&
+        (r["sourceFactId"].is_string()&&r["sourceFactDigest"].as_str().is_some_and(pin)||
+         r["sourceByteSpan"].is_array()&&r["sourceByteSpanDigest"].as_str().is_some_and(pin))
+    }).cloned().collect()
+}
+fn dedup(mut rows: Vec<Value>)->Vec<Value>{rows.sort_by_key(hash);rows.dedup();rows}
+fn supports(v:&Value,roots:&BTreeSet<String>)->bool{let r=source_refs(v,roots);!r.is_empty()&&v.as_array().is_some_and(|s|s.len()==r.len())}
+fn surface_name(v:&str)->String{v.replace('_'," ")}
+
+#[derive(Clone,Default)]
+struct NamedRole {
+    exact_text: BTreeMap<String,Vec<Value>>,
+    read_text: BTreeMap<String,Vec<Value>>,
+    candidates: BTreeMap<String,Name>,
+    unknown_worlds:BTreeSet<String>,
+}
+#[derive(Clone,Default)]
+struct Name {
+    worlds: BTreeSet<String>,
+    candidate_ids:BTreeSet<String>,
+    source_facts:Vec<Value>,
+    qualified:bool,
+    local:bool,
+}
+fn name_row(name:&str,n:&Name)->Value{json!({"conditionalSourceRolePhrase":name,"actualNativeRoleCandidateIds":n.candidate_ids,"actualCompatibleSourceInterpretationIds":n.worlds,"actualOriginalSourceFactReferences":n.source_facts,"actualSourceLocalizedRoleEvidence":n.local,"actualQualifiedPriorOrMeasuredRoleEvidence":n.qualified,"physicalClassIdentityEstablished":false})}
+fn localized(o:&Value,phrase:&str)->bool{
+    // These are current, original-crop comparison receipts already
+    // validated on admission by source_native_compositional_scene_projection.
+    let Some(b)=coord(o)else{return false};let Some(p)=o["scope"]["pin"].as_str()else{return false};
+    o["sourceAttributes"].as_array().into_iter().flatten().any(|a|{
+        a["actualNativeCompositionalCropRoleCandidates"].as_array().into_iter().flatten().any(|r|{
+            r["conditionalSourceRolePhrase"].as_str().is_some_and(|v|normalized(v)==normalized(phrase))&&
+            r["conditionalLocallyDistinguishedSourceRole"]==true&&r["actualOriginalSourceRasterSha256"]==p&&
+            r["actualNormalizedSourceCropBox"]==json!(b)&&r["actualCurrentSourceQualifierContradictedByMemberPixels"]!=true&&
+            r["actualIndependentFitAnalogueSupportCount"].as_u64().unwrap_or(0)>=2&&
+            r["actualExactOriginalRoleCandidateReceiptSha256"].as_str().is_some_and(pin)
+        })
+    })
+}
+fn text_occurrence(o:&Value)->bool{
+    let kind=o["observationKind"].as_str().unwrap_or("");
+    kind.contains("glyph")||kind.contains("text")||kind.contains("label")||kind.contains("role-mention")||kind.contains("axis-tick")||kind.contains("legend")||kind.contains("heading")
+}
+fn name_index(scene:&Value,roots:&BTreeSet<String>,c:&AtomicBool)->Result<(BTreeMap<String,NamedRole>,BTreeSet<String>),String>{
+    let mut names=BTreeMap::<String,NamedRole>::new();
+    for (id,o) in scene["occurrences"].as_object().into_iter().flatten(){
+        stopped(c)?;if !exact(o,roots)||!supports(&o["sourceFacts"],roots)||crate::cognition::workspace::visual_context_graph::source_identity_is_prose_content(o){continue;}
+        let n=names.entry(id.clone()).or_default();
+        for cue in o["sourceCues"].as_array().into_iter().flatten(){
+            if !crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,cue)||!supports(&cue["sourceFacts"],roots){continue;}
+            let Some(name)=cue["text"].as_str().filter(|v|safe(v))else{continue;};let authority=cue["authority"].as_str().unwrap_or("");
+            // A text-bearing source is not an object-class classifier.
+            if authority.contains("text")||authority.contains("glyph")||authority.contains("ocr"){
+                let m=if authority=="exact-selected-serialized-source-text"||authority=="attributed-original-document-text"||authority=="original-document-text-geometry"{&mut n.exact_text}else{&mut n.read_text};
+                m.entry(name.into()).or_default().extend(source_refs(&cue["sourceFacts"],roots));
+            }
+        }
+    }
+    let mut worlds=BTreeSet::<String>::new();let mut chosen=BTreeMap::<(String,String),BTreeSet<String>>::new();
+    for w in scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten(){
+        let Some(wid)=w["conditionalSceneInterpretationId"].as_str()else{continue;};worlds.insert(wid.into());
+        for r in w["actualRoleAssignments"].as_array().into_iter().flatten(){
+            let Some(id)=r["actualSourceOccurrenceId"].as_str()else{continue;};let Some(n)=names.get_mut(id)else{continue;};
+            if let Some(cid)=r["conditionalChosenSourceRoleCandidateId"].as_str(){chosen.entry((id.into(),cid.into())).or_default().insert(wid.into());}else{n.unknown_worlds.insert(wid.into());}
+        }
+    }
+    for q in scene["conceptCandidates"].as_array().into_iter().flatten(){stopped(c)?;
+        let (Some(id),Some(cid),Some(phrase))=(q["occurrence"].as_str(),q["id"].as_str(),q["phrase"].as_str().filter(|v|safe(v)))else{continue;};
+        let Some(n)=names.get_mut(id)else{continue;};if !supports(&q["sourceFacts"],roots){continue;}
+        let a=q["authority"].as_str().unwrap_or("");if a=="conditional-native-learned-original-source-property-value"||a.contains("glyph")||a.contains("source-symbol-attachment-role")||a.contains("document-text")||a.contains("serialized-source-text"){continue;}
+        let o=&scene["occurrences"][id];let local=localized(o,phrase);
+        let qualified=q["qualifiedPriorReference"].is_string()||a.contains("owner-attributed")||a.contains("learned-original-source-role")||a.contains("independent-measured-rule");
+        let compatible=chosen.get(&(id.to_owned(),cid.to_owned())).cloned().unwrap_or_default();
+        // Weak/unlocalized labels can remain alternatives when they were
+        // actually selected in a source interpretation, but do not by
+        // themselves create a foreground participant for a broad question.
+        if !local&&!qualified&&compatible.is_empty(){continue;}
+        let entry=n.candidates.entry(phrase.into()).or_default();entry.local|=local;entry.qualified|=qualified;entry.worlds.extend(compatible);entry.candidate_ids.insert(cid.into());entry.source_facts.extend(source_refs(&q["sourceFacts"],roots));
+    }
+    for n in names.values_mut(){for v in n.exact_text.values_mut().chain(n.read_text.values_mut()){*v=dedup(std::mem::take(v));}for v in n.candidates.values_mut(){v.source_facts=dedup(std::mem::take(&mut v.source_facts));}}
+    Ok((names,worlds))
+}
+fn member_colour(o:&Value)->Option<(String,Value)>{
+    let b=coord(o)?;let pin0=o["scope"]["pin"].as_str()?;
+    for a in o["sourceAttributes"].as_array().into_iter().flatten(){let m=&a["actualOriginalMembershipAppearanceAndShapeWitness"];
+        if m["schema"]!="asterion.control.source-mask-member-appearance/1"||m["actualOriginalSourceRasterSha256"]!=pin0||m["actualOriginalSourceNormalizedRegion"]!=json!(b)||m["actualDerivedOverviewNotOriginalMembership"]!=false||m["actualExactOriginalMembershipNotConfirmedPhysicalObject"]!=true{continue;}
+        let counts=&m["actualFitHeldMemberNonmemberSampleCounts"];
+        if counts[0].as_u64().unwrap_or(0)<8||counts[2].as_u64().unwrap_or(0)<8{continue;}
+        let a=&m["actualFitMemberColorDistribution"][0];let z=&m["actualHeldMemberColorDistribution"][0];
+        let Some(name)=a["actualBasicPerceptualColorFamily"].as_str().filter(|v|safe(v))else{continue;};
+        let (Some(x),Some(y))=(a["actualSampleFraction"].as_f64(),z["actualSampleFraction"].as_f64())else{continue;};
+        if z["actualBasicPerceptualColorFamily"]!=name||x<=0.5||y<=0.5{continue;}
+        return Some((name.into(),json!({"actualOriginalProjectionColourName":name,"actualOriginalFitMemberColourWitness":a,"actualOriginalHeldMemberColourWitness":z,"actualOriginalMembershipMaskSha256":m["actualSourceMembershipObserver"]["actualSourceMembershipMaskSha256"],"actualFitSourceMembershipAndRgbSampleSha256":m["actualFitSourceMembershipAndRgbSampleSha256"],"actualHeldSourceMembershipAndRgbSampleSha256":m["actualHeldSourceMembershipAndRgbSampleSha256"],"actualOriginalSourceFactReferences":o["sourceFacts"],"physicalMaterialEstablished":false})));}
+    None
+}
+fn source_position(o:&Value)->String{
+    if let Some(b)=coord(o){let x=(b[0]+b[2])*0.5;let y=(b[1]+b[3])*0.5;
+        let vertical=if y<1./3.{"upper"}else if y>2./3.{"lower"}else{"middle"};let horizontal=if x<1./3.{"left"}else if x>2./3.{"right"}else{"centre"};
+        if (b[2]-b[0])*(b[3]-b[1])>=0.88{return "whole-frame source region".into();}
+        return format!("{vertical}-{horizontal} region");}
+    if let (Some(a),Some(b))=(o["sourceInterval"]["start"].as_i64(),o["sourceInterval"]["end"].as_i64()){
+        let unit=o["scope"]["units"].as_str().unwrap_or("source ticks");if unit=="presentation-us"{return format!("{:.2}–{:.2} s source interval",a as f64/1e6,b as f64/1e6);}return format!("source interval {a}–{b} ({unit})");}
+    "original source region".into()
+}
+fn names_for<'a>(n:&'a NamedRole,worlds:&BTreeSet<String>)->(Vec<&'a str>,bool){
+    let selected=n.candidates.iter().filter(|(_,r)|!r.worlds.is_disjoint(worlds)).map(|(v,_)|v.as_str()).collect::<Vec<_>>();
+    if !selected.is_empty(){let exhaustive=!worlds.is_empty()&&worlds.iter().all(|w|n.candidates.values().any(|r|r.worlds.contains(w)))&&n.unknown_worlds.is_disjoint(worlds);return(selected,exhaustive);}
+    (n.candidates.iter().filter(|(_,r)|r.local||r.qualified).map(|(v,_)|v.as_str()).collect(),false)
+}
+fn reference(scene:&Value,names:&BTreeMap<String,NamedRole>,id:&str,worlds:&BTreeSet<String>)->String{
+    let o=&scene["occurrences"][id];let pos=source_position(o);let Some(n)=names.get(id)else{return pos;};
+    if n.exact_text.len()==1{return format!("‘{}’",n.exact_text.keys().next().unwrap());}
+    let (selected,complete)=names_for(n,worlds);
+    if selected.len()==1&&complete{return format!("the {} interpreted as ‘{}’",pos,selected[0]);}
+    if !selected.is_empty(){return format!("the {} (possibly ‘{}’{})",pos,selected.iter().take(3).copied().collect::<Vec<_>>().join("’ or ‘"),if selected.len()>3{" or another retained role"}else{""});}
+    if !n.exact_text.is_empty(){return format!("the {} with labels ‘{}’",pos,n.exact_text.keys().take(3).map(String::as_str).collect::<Vec<_>>().join("’ / ‘"));}
+    if !n.read_text.is_empty(){return format!("the {} read provisionally as ‘{}’",pos,n.read_text.keys().take(3).map(String::as_str).collect::<Vec<_>>().join("’ / ‘"));}
+    if let Some((colour,_))=member_colour(o){return format!("the {colour} {pos}");}format!("the {pos}")
+}
+
+#[derive(Clone)]
+struct Claim{
+    class:&'static str, atom:Value, role_ids:BTreeSet<String>, relations:BTreeSet<String>,
+    worlds:BTreeSet<String>, refs:Vec<Value>, original:Vec<Value>, counter:bool, strength:u8,
+}
+impl Claim{
+    fn key(&self)->String{hash(&json!([self.class,self.atom]))}
+    fn predicate(&self)->&str{self.atom["predicate"].as_str().unwrap_or("")}
+    fn opposite_key(&self)->String{let mut a=self.atom.clone();let neg=a["negative"]==true;a["negative"]=json!(!neg);hash(&json!([self.class,a]))}
+    fn receipt(&self)->Value{json!({"actualSemanticClaimProjectionId":self.key(),"actualSourceGroundedNativeAtom":self.atom,"actualOriginalSourceOccurrenceIds":self.role_ids,"actualOriginalSourceRelationIds":self.relations,"actualCompatibleSourceInterpretationIds":self.worlds,"actualOriginalSourceFactReferences":self.refs,"actualOriginalClaimWitnessLocations":self.original,"actualCompetingOrOpposingSourceEvidence":self.counter,"sourceClaimEpistemicKind":self.class,"physicalIdentityCausationOrOperationalFactEstablished":false})}
+}
+fn add(all:&mut BTreeMap<String,Claim>,mut q:Claim){
+    if q.refs.is_empty()||q.role_ids.is_empty(){return;}
+    let key=q.key();if let Some(row)=all.get_mut(&key){row.worlds.extend(q.worlds);row.role_ids.extend(q.role_ids);row.relations.extend(q.relations);row.refs.append(&mut q.refs);row.original.append(&mut q.original);row.counter|=q.counter;row.strength=row.strength.max(q.strength);}else{all.insert(key,q);}
+}
+fn atom(pred:&str,args:Vec<Value>,negative:bool)->Value{json!({"predicate":pred,"arguments":args,"negative":negative})}
+fn ids_from(v:&Value,scene:&Value,roots:&BTreeSet<String>,out:&mut BTreeSet<String>){match v{Value::String(s)=>{if exact(&scene["occurrences"][s],roots){out.insert(s.clone());}},Value::Array(a)=>for x in a{ids_from(x,scene,roots,out);},Value::Object(o)=>for x in o.values(){ids_from(x,scene,roots,out);},_=>{}}}
+fn relations_valid(rels:&BTreeSet<String>,scene:&Value,roots:&BTreeSet<String>)->bool{rels.iter().all(|id|supports(&scene["relations"][id]["sourceFacts"],roots))}
+fn world_dependency(w:&Value,h:&Value)->bool{
+    h["conditionalReferenceRelations"].as_array().into_iter().flatten().all(|rid|w["actualConditionalSourceRecurrenceAssignments"].as_array().into_iter().flatten().any(|x|x["actualSourceRelationId"]==*rid&&x["conditionalSharedSourceRecurrenceSelected"]==true))&&
+    h["modelSourceEvidenceRelations"].as_array().into_iter().flatten().all(|rid|w["actualConditionalCrossModalAssignments"].as_array().into_iter().flatten().any(|x|x["actualSourceRelationId"]==*rid&&x["conditionalSourceAssociationSelected"]==true))
+}
+fn role_quality(n:&NamedRole)->u8{
+    if n.candidates.values().any(|x|x.qualified||x.local){4}else if !n.exact_text.is_empty(){3}else if !n.candidates.is_empty(){2}else if !n.read_text.is_empty(){1}else{0}
+}
+fn directional(r:&Value)->bool{
+    let k=r["sourceRelation"].as_str().unwrap_or("");!k.contains("undirected")&&(k.contains("directed-source")||k.contains("directed-connection")||k=="observed_arrow_shape_connection_hypothesis_not_causality"||r["sourceAttributes"].as_array().into_iter().flatten().any(|a|a["actualOriginalDirectedSourceConnection"]==true||a["actualSourceArrowDirectionEstablished"]==true||a["actualOriginalSourceDirectionWitness"].is_object()||matches!(a["conditionalEffectiveSourceDirection"].as_str(),Some("first"|"second"))))
+}
+fn measured_predicate(r:&Value)->Option<&'static str>{if !matches!(r["status"].as_str(),Some("measured"|"attributed"))&&!(r["relation"]=="sourceConnection"&&directional(r)){return None;}match r["relation"].as_str()?{
+    "sourceConnection"=>Some(if directional(r){"directed_source_connection"}else{"source_connection"}),
+    "sourcePart"=>Some("depicted_part_relation"),"contains"=>Some("projected_contains"),
+    "leftOf"=>Some("projected_left_of"),"above"=>Some("projected_above"),"overlaps"=>Some("projected_overlaps"),"earlierThan"=>Some("source_earlier_than"),_=>None}}
+fn relation_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,focus:&BTreeSet<String>,c:&AtomicBool)->Result<(),String>{
+    // For broad scenes a dense measured positional graph can contain many
+    // redundant pairs. Keep the nearest exact counterpart for each source
+    // role and positional family, not every unrelated pair of boxes.
+    let mut neighbors=BTreeMap::<(String,&str),(&str,f64)>::new();
+    for(id,r)in scene["relations"].as_object().into_iter().flatten(){let Some(pred)=measured_predicate(r)else{continue;};if matches!(pred,"directed_source_connection"|"source_connection"|"depicted_part_relation"|"source_earlier_than"){continue;}
+        let(Some(a),Some(b))=(r["from"].as_str(),r["to"].as_str())else{continue;};let(Some(na),Some(nb))=(names.get(a),names.get(b))else{continue;};if role_quality(na)==0||role_quality(nb)==0{continue;}
+        let(Some(x),Some(y))=(coord(&scene["occurrences"][a]),coord(&scene["occurrences"][b]))else{continue;};let cost=((x[0]+x[2]-y[0]-y[2])*0.5).hypot((x[1]+x[3]-y[1]-y[3])*0.5);
+        for k in [a,b]{let entry=neighbors.entry((k.into(),pred)).or_insert((id,cost));if cost<entry.1{*entry=(id,cost);}}
+    }
+    let nearest=neighbors.values().map(|(id,_)|*id).collect::<BTreeSet<_>>();
+    for (id,r) in scene["relations"].as_object().into_iter().flatten(){stopped(c)?;let Some(pred)=measured_predicate(r)else{continue;};
+        let(Some(a),Some(b))=(r["from"].as_str(),r["to"].as_str())else{continue;};if a==b||!names.contains_key(a)||!names.contains_key(b)||!supports(&r["sourceFacts"],roots){continue;}
+        let(x,y)=(&scene["occurrences"][a],&scene["occurrences"][b]);if x["scope"]!=y["scope"]{continue;}
+        let qa=role_quality(&names[a]);let qb=role_quality(&names[b]);let named=qa>0&&qb>0;let focus=focus.contains(a)||focus.contains(b);
+        // Positional measurements are contextual claims, not a scene ontology.
+        // Do not let all pairwise box relations overwhelm actual interaction.
+        if !named&&!focus&&!matches!(pred,"directed_source_connection"|"source_connection"|"depicted_part_relation"){continue;}
+        if !focus&&!nearest.contains(id.as_str())&&!matches!(pred,"directed_source_connection"|"source_connection"|"depicted_part_relation"|"source_earlier_than"){continue;}
+        if text_occurrence(x)&&text_occurrence(y)&&!focus&&!matches!(pred,"directed_source_connection"|"source_connection"){continue;}
+        let strength=match pred{"directed_source_connection"=>7,"source_connection"|"depicted_part_relation"=>5,"source_earlier_than"=>4,_=>if named{3}else{2}};
+        add(all,Claim{class:if r["status"]=="conditional"{"conditional-source-structure"}else{"measured-source-relation"},atom:atom(pred,vec![json!(a),json!(b)],false),role_ids:BTreeSet::from([a.into(),b.into()]),relations:BTreeSet::from([id.clone()]),worlds:BTreeSet::new(),refs:source_refs(&r["sourceFacts"],roots),original:vec![json!({"actualOriginalSourceRelationId":id,"actualOriginalRelationKind":r["sourceRelation"],"actualOriginalRelationDigest":hash(r),"actualOriginalSourceCoordinateScope":x["scope"]})],counter:false,strength});
+    }Ok(())
+}
+fn semantic_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,c:&AtomicBool)->Result<(),String>{
+    let worlds=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let mut selections=BTreeMap::<&str,Vec<&Value>>::new();for w in worlds{for row in w["actualConditionalMeaningAssignments"].as_array().into_iter().flatten(){if let Some(h)=row["conditionalChosenSemanticHypothesisId"].as_str(){selections.entry(h).or_default().push(w);}}}
+    for h in scene["semanticHypotheses"].as_array().into_iter().flatten(){stopped(c)?;let(Some(id),Some(pred),Some(args))=(h["id"].as_str(),h["predicate"].as_str().filter(|v|safe(v)),h["subjects"].as_array())else{continue;};
+        let mut participants=strings(&h["subjects"]);if participants.len()<2||participants.iter().any(|v|!names.contains_key(v))||!supports(&h["sourceFacts"],roots){continue;}
+        let compatible=selections.get(id).into_iter().flatten().filter(|w|world_dependency(w,h)).filter_map(|w|w["conditionalSceneInterpretationId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+        let mut relations=strings(&h["supportRelations"]);let contrary=strings(&h["counterRelations"]);relations.extend(contrary.iter().cloned());relations.extend(strings(&h["conditionalReferenceRelations"]));relations.extend(strings(&h["modelSourceEvidenceRelations"]));
+        if !relations_valid(&relations,scene,roots){continue;}
+        let conditional=h["status"]!="attributed";let selected=!compatible.is_empty();
+        // A nonselected current hypothesis must possess a real original
+        // semantic relation/attributed receipt; merely matching vocabulary
+        // or being near another source region is insufficient for this row.
+        if !selected&&conditional&&h["priorTransferId"].is_null()&&relations.is_empty(){continue;}
+        let class=if !conditional{"attributed-source-semantic-relation"}else if selected{"joint-conditional-source-semantic-relation"}else{"unresolved-source-semantic-alternative"};
+        let strength=if !conditional{8}else if selected{9}else{5};
+        let mut original=vec![json!({"actualOriginalSemanticHypothesisId":id,"actualOriginalSemanticHypothesisDigest":hash(h),"actualConditionalSemanticAlternativeGroup":h["alternativeGroup"],"actualCounterSourceRelationIds":contrary,"sourceWorldSelectionRequiredForConditionalClaim":conditional})];
+        let mut refs=source_refs(&h["sourceFacts"],roots);let mut projected=atom(pred,args.clone(),h["negative"]==true);
+        // A relational abstraction can have more than two participants. The
+        // actual connected source role witness carries the third region; do
+        // not flatten its meaningful context into an artificial binary verb.
+        for rid in h["modelSourceEvidenceRelations"].as_array().into_iter().flatten().filter_map(Value::as_str){let r=&scene["relations"][rid];let e=r["sourceAttributes"].as_array().into_iter().flatten().filter(|w|w["actualRevalidatedConnectedSourceInteractionContext"]==true).map(|w|&w["actualNativeCompositionalRelationWitness"]).find(|w|w["actualSharedInteractionThroughThirdRegionNotDirectOuterRoleRelation"]==true);
+          let Some(e)=e else{continue;};let(Some(a),Some(b),Some(mid))=(args.first().and_then(Value::as_str),args.get(1).and_then(Value::as_str),e["actualSharedOriginalSourceRole"]["actualSourceViewIndex"].as_u64())else{continue;};
+          let original_root=root(scene,a);let node=format!("{original_root}:actual-original-source-view:{mid}");let center=e["actualSharedOriginalSourceRole"]["actualNormalizedSourceCropBox"].clone();
+          let Some((mid,o))=scene["occurrences"].as_object().into_iter().flatten().find(|(key,o)|names.contains_key(*key)&&o["sourceNode"]==node&&o["sourceRoot"]==original_root&&o["scope"]==scene["occurrences"][a]["scope"]&&o["normalizedBounds"]==center&&supports(&o["sourceFacts"],roots))else{continue;};
+          if mid==a||mid==b{continue;}let motifs=e["actualSourceDerivedConnectorMotif"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|x|safe(x)).collect::<Vec<_>>();if motifs.len()!=2{continue;}
+          let Some(context)=e["actualIndependentSourceSceneContextPhrases"].as_array().and_then(|v|v.first()).and_then(|v|v["conditionalSourceInteractionContextPhrase"].as_str()).filter(|v|safe(v))else{continue;};
+          participants.insert(mid.clone());refs.extend(source_refs(&o["sourceFacts"],roots));original.push(json!({"actualOriginalSourceRoleInteractionRelationId":rid,"actualOriginalSourceInteractionContextWitnessDigest":hash(e),"actualOriginalSourceCentralParticipantOccurrenceId":mid,"actualOriginalSourceContextConnectorMotif":motifs,"actualOriginalSourceContextSemanticPhrase":context}));projected=atom("source_interaction_context",vec![json!(a),json!(mid),json!(b),json!(motifs),json!(context)],h["negative"]==true);break;
+        }
+        add(all,Claim{class,atom:projected,role_ids:participants,relations,worlds:compatible,refs:dedup(refs),original,counter:!contrary.is_empty(),strength});
+    }Ok(())
+}
+fn infer_claims(scene:&Value,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,c:&AtomicBool)->Result<(),String>{
+    for w in scene["actualSourceConditionedHigherOrderReasoning"]["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten(){let Some(wid)=w["actualConditionalSceneInterpretationId"].as_str()else{continue;};
+        for proof in w["actualConditionalHigherOrderConclusions"].as_array().into_iter().flatten(){stopped(c)?;let atom=&proof["actualConditionalInferredAtom"];let Some(pred)=atom["predicate"].as_str().filter(|v|safe(v))else{continue;};
+            if pred.starts_with("source_scene_")||pred.starts_with("event_"){continue;}
+            let claimed= strings(&proof["actualBoundSourceOccurrenceIds"]);let mut actual=BTreeSet::new();ids_from(&atom["arguments"],scene,roots,&mut actual);
+            let proof_roots=strings(&proof["actualOriginalProofSourceRoots"]);if actual.is_empty()||actual!=claimed||proof_roots.is_empty()||!proof_roots.is_subset(all_roots){continue;}
+            let mut proof_refs=Vec::new();let mut original=Vec::new();let mut valid=true;
+            for p in proof["actualOriginalSourceConditionedPremises"].as_array().into_iter().flatten(){let refs=&p["actualSceneProofReference"]["actualSourceFactReferences"];if !supports(refs,all_roots){valid=false;break;}proof_refs.extend(source_refs(refs,all_roots));original.push(json!({"actualOriginalSourcePremiseId":p["actualConditionalScenePremiseId"],"actualOriginalPremiseAtom":p["actualNativeAtom"],"actualOriginalPremiseProofDigest":hash(&p["actualSceneProofReference"])}));}
+            if !valid||proof_refs.is_empty(){continue;}
+            let mut dependencies=BTreeSet::<String>::new();for p in proof["actualOriginalSourceConditionedPremises"].as_array().into_iter().flatten(){let witness=&p["actualSceneProofReference"]["actualCanonicalSceneWitness"];if let Some(id)=witness["actualSceneRelationId"].as_str().filter(|id|scene["relations"][*id].is_object()){dependencies.insert(id.into());}}
+            if !relations_valid(&dependencies,scene,roots){continue;}
+            let independent=proof["actualNativeRuleWitnesses"].as_array().is_some_and(|a|a.iter().any(|r|r["genericImplementedStructuralAlgebraNotAcquiredDomainFact"]!=true&&r["actualRuleSourceRoots"].as_array().is_some_and(|s|!s.is_empty())))||!proof_roots.is_subset(roots);
+            original.push(json!({"actualOriginalNativeProofBeliefId":proof["actualConditionalNativeProofBeliefId"],"actualOriginalConditionalProofDigest":hash(proof),"actualOriginalAcquiredRuleWitnessIds":proof["actualNativeRuleWitnesses"].as_array().into_iter().flatten().filter_map(|r|r["actualNativeRuleId"].as_str()).collect::<Vec<_>>(),"actualOriginalOpposingNativeProofWitnesses":proof["actualOpposingNativeProofWitnesses"],"actualOriginalProofSourceRoots":proof_roots}));
+            add(all,Claim{class:if independent{"acquired-native-source-inference"}else{"source-structural-inference"},atom:atom.clone(),role_ids:actual,relations:dependencies,worlds:BTreeSet::from([wid.into()]),refs:dedup(proof_refs),original,counter:proof["actualOpposingProofInSameConditionalWorld"]==true,strength:if independent{10}else{5}});
+        }
+    }Ok(())
+}
+/// Combine actual native event predicate and participant premises only within
+/// the same event, source scope and conditional interpretation. A scene's
+/// subject, object and other semantic roles are not interchangeable labels.
+fn event_claims(scene:&Value,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,c:&AtomicBool)->Result<(),String>{
+    for w in scene["actualSourceConditionedHigherOrderReasoning"]["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten(){
+        let Some(wid)=w["actualConditionalSceneInterpretationId"].as_str()else{continue;};let scope=hash(&w["actualSourceScope"]);
+        let mut events=BTreeMap::<String,Vec<(&Value,Vec<Value>)>>::new();
+        for p in w["actualCurrentGoalConditionedNativePremiseProofs"].as_array().into_iter().flatten(){stopped(c)?;
+            if p["actualOriginalCurrentGoalNativePremise"]!=true||p["actualGoalConditionedPremiseNotNativeRuleConclusionOrWorldFact"]!=true{continue;}
+            let a=&p["actualConditionalInferredAtom"];if !matches!(a["predicate"].as_str(),Some("event_relation"|"event_argument")){continue;}
+            let Some(id)=a["arguments"][0].as_str()else{continue;};if !p["actualConditionalBoundSourceSemanticEventIds"].as_array().is_some_and(|v|v.iter().any(|e|e==id)){continue;}
+            let refs=&p["actualOriginalSourceConditionedPremiseWitness"]["actualSourceFactReferences"];if !supports(refs,all_roots){continue;}
+            events.entry(id.into()).or_default().push((p,source_refs(refs,all_roots)));
+        }
+        for (event,rows) in events{let mut participants=BTreeMap::<(String,String,bool),Vec<&Value>>::new();let mut predicates=BTreeMap::<(String,bool),Vec<&Value>>::new();
+            for (p,_) in &rows{let a=&p["actualConditionalInferredAtom"];let sign=a["negative"]==true;
+                match a["predicate"].as_str(){Some("event_argument")=>{let(Some(role),Some(id))=(a["arguments"][1].as_str().filter(|v|safe(v)),a["arguments"][2].as_str())else{continue;};if exact(&scene["occurrences"][id],roots){participants.entry((role.into(),id.into(),sign)).or_default().push(*p);}},Some("event_relation")=>if let Some(pred)=a["arguments"][1].as_str().filter(|v|safe(v)){predicates.entry((pred.into(),sign)).or_default().push(*p);},_=>{}}
+            }
+            let role_ids=participants.keys().map(|(_,id,_)|id.clone()).collect::<BTreeSet<_>>();if role_ids.is_empty(){continue;}
+            let participant_arguments=participants.keys().map(|(r,id,neg)|json!({"role":r,"occurrence":id,"negative":neg})).collect::<Vec<_>>();
+            let participant_counter=participants.keys().any(|(r,id,neg)|participants.contains_key(&(r.clone(),id.clone(),!*neg)));
+            let competing_predicates=predicates.keys().cloned().collect::<BTreeSet<_>>();
+            let refs=dedup(rows.iter().flat_map(|(_,r)|r.clone()).collect());
+            let locations=rows.iter().map(|(p,_)|json!({"actualOriginalNativeScenePremiseAtom":p["actualConditionalInferredAtom"],"actualOriginalNativeSourcePremiseBeliefId":p["actualConditionalNativeProofBeliefId"],"actualOriginalSourcePremiseDigest":hash(p)})).collect::<Vec<_>>();
+            for ((pred,negative),_) in predicates{let mut original=locations.clone();original.push(json!({"actualOriginalSourceSemanticEventIdentity":event,"actualOriginalEventScopeDigest":scope,"actualCompetingEventPredicates":competing_predicates,"actualOriginalConditionalSourceWorld":wid}));
+                add(all,Claim{class:"source-event-frame",atom:atom("event_frame",vec![json!(pred),json!(participant_arguments),json!(event)],negative),role_ids:role_ids.clone(),relations:BTreeSet::new(),worlds:BTreeSet::from([wid.into()]),refs:refs.clone(),original,counter:participant_counter||competing_predicates.contains(&(pred.clone(),!negative)),strength:9});
+            }
+        }
+    }Ok(())
+}
+fn local_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,focus:&BTreeSet<String>,c:&AtomicBool)->Result<(),String>{
+    for(id,n)in names{stopped(c)?;let o=&scene["occurrences"][id];let occurrence_refs=source_refs(&o["sourceFacts"],roots);if occurrence_refs.is_empty(){continue;}
+        // A unit is a single source occurrence with a *set* of compatible
+        // candidate names. Repeated names in separate boxes do not make
+        // the participants identical. No role candidate is emitted as fact.
+        if !n.candidates.is_empty(){
+            let leading=n.candidates.iter().filter(|(_,r)|!r.worlds.is_empty()||r.local||r.qualified).map(|(p,_)|p.clone()).collect::<Vec<_>>();
+            if !leading.is_empty(){let refs=dedup(n.candidates.values().flat_map(|r|r.source_facts.clone()).chain(occurrence_refs.clone()).collect());
+                add(all,Claim{class:"conditional-source-participant",atom:atom("conditional_source_roles",vec![json!(id),json!(leading)],false),role_ids:BTreeSet::from([id.clone()]),relations:BTreeSet::new(),worlds:n.candidates.values().flat_map(|r|r.worlds.iter().cloned()).collect(),refs,original:vec![json!({"actualOriginalSourceOccurrenceId":id,"actualConditionalSourceRoleAlternatives":n.candidates.iter().map(|(v,r)|name_row(v,r)).collect::<Vec<_>>(),"actualUnknownRoleSourceInterpretationIds":n.unknown_worlds,"actualOriginalSourceProjectionScope":o["scope"],"actualOriginalSourceProjectedBounds":o["normalizedBounds"]})],counter:false,strength:if n.candidates.values().any(|r|r.qualified||r.local){6}else{3}});
+            }
+        }else if !n.exact_text.is_empty()||!n.read_text.is_empty(){let labels=n.exact_text.keys().chain(n.read_text.keys()).cloned().collect::<Vec<_>>();
+            let refs=dedup(n.exact_text.values().chain(n.read_text.values()).flatten().cloned().chain(occurrence_refs.clone()).collect());
+            add(all,Claim{class:"source-label",atom:atom("original_source_label",vec![json!(id),json!(labels)],false),role_ids:BTreeSet::from([id.clone()]),relations:BTreeSet::new(),worlds:BTreeSet::new(),refs,original:vec![json!({"actualOriginalSourceOccurrenceId":id,"actualExactSourceLabelCandidates":n.exact_text,"actualConditionalReadSourceLabelCandidates":n.read_text})],counter:false,strength:if focus.contains(id){5}else{2}});
+        }
+        for p in o["sourceAttributes"].as_array().is_some_and(|a|a.iter().any(|r|r["actualConditionalNativeSourceLearnedProperty"].is_object()||r["actualConditionalNativeSourceSignedPropertyEvidence"].is_object())).then(||crate::cognition::workspace::visual_context_graph::learned_source_property_atoms(o)).unwrap_or_default(){let a=&p["atom"];if a["predicate"].as_str().is_none_or(|x|!safe(x))||!supports(&p["sourceFacts"],all_roots){continue;}
+            let mut ids=BTreeSet::new();ids_from(&a["arguments"],scene,roots,&mut ids);if ids!=BTreeSet::from([id.clone()]){continue;}
+            add(all,Claim{class:"learned-source-property",atom:a.clone(),role_ids:ids,relations:BTreeSet::new(),worlds:BTreeSet::new(),refs:source_refs(&p["sourceFacts"],all_roots),original:vec![json!({"actualOriginalSourceOccurrenceId":id,"actualOriginalAcquiredSourcePropertyProofDigest":hash(&p),"actualOriginalLearnedPropertySourceFactReferences":p["sourceFacts"]})],counter:false,strength:7});
+        }
+        if let Some((colour,receipt))=member_colour(o){
+            // A measured regional appearance is useful even when its role
+            // is unresolved. The mask belongs to a source proposal, not
+            // a confirmed physical object or material.
+            add(all,Claim{class:"measured-source-appearance",atom:atom("source_member_colour",vec![json!(id),json!(colour)],false),role_ids:BTreeSet::from([id.clone()]),relations:BTreeSet::new(),worlds:BTreeSet::new(),refs:occurrence_refs.clone(),original:vec![receipt],counter:false,strength:if role_quality(n)>0{4}else{2}});
+        }
+    }Ok(())
+}
+
+/// Quotient only the *recognized directed connection* graph into its actual
+/// ordered paths, merges and branches. A visual link isn't evidence for
+/// operational flow or causation, and no inferred direct edge is invented.
+/// Unlike a pairwise layout inventory, this composes multiple grounded roles
+/// into a statement about the complete depicted organization.
+fn composed_paths(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,c:&AtomicBool)->Result<(),String>{
+    let mut outgoing=BTreeMap::<String,BTreeMap<String,BTreeSet<String>>>::new();let mut incoming=BTreeMap::<String,BTreeSet<String>>::new();
+    for (rid,r) in scene["relations"].as_object().into_iter().flatten(){stopped(c)?;
+        let Some(kind)=r["sourceRelation"].as_str()else{continue;};
+        if r["relation"]!="sourceConnection"||!(directional(r)||kind=="observed_arrow_shape_connection_hypothesis_not_causality")||!supports(&r["sourceFacts"],roots){continue;}
+        let(Some(a),Some(b))=(r["from"].as_str(),r["to"].as_str())else{continue;};if a==b||!names.contains_key(a)||!names.contains_key(b)||scene["occurrences"][a]["scope"]!=scene["occurrences"][b]["scope"]{continue;}
+        outgoing.entry(a.into()).or_default().entry(b.into()).or_default().insert(rid.clone());incoming.entry(b.into()).or_default().insert(a.into());
+    }
+    let strength=|nodes:&BTreeSet<String>|if nodes.iter().filter(|id|role_quality(&names[*id])>0).count()>=2{9}else{6};
+    let mut record=|predicate:&str,participants:Vec<String>,relation_ids:BTreeSet<String>|{let roles=participants.iter().cloned().collect::<BTreeSet<_>>();if roles.len()<3||!relations_valid(&relation_ids,scene,roots){return;}
+        let refs=dedup(relation_ids.iter().flat_map(|id|source_refs(&scene["relations"][id]["sourceFacts"],roots)).collect());
+        let original=relation_ids.iter().map(|id|json!({"actualOriginalSourceRelationId":id,"actualOriginalDirectedSourceRelationDigest":hash(&scene["relations"][id]),"actualOriginalDirectedSourceEndpoints":[scene["relations"][id]["from"],scene["relations"][id]["to"]],"actualSourceRelationStatus":scene["relations"][id]["status"]})).collect();
+        let weight=strength(&roles);add(all,Claim{class:"composed-source-organization",atom:atom(predicate,participants.into_iter().map(Value::String).collect(),false),role_ids:roles,relations:relation_ids,worlds:BTreeSet::new(),refs,original,counter:false,strength:weight});};
+    for (start,edges) in &outgoing{stopped(c)?;
+        if edges.len()>1{let mut participants=vec![start.clone()];participants.extend(edges.keys().cloned());let rels=edges.values().flatten().cloned().collect();record("depicted_directed_branch",participants,rels);}
+        let parents=incoming.get(start).map_or(0,BTreeSet::len);if parents==1&&incoming[start].iter().next().is_some_and(|p|outgoing.get(p).is_some_and(|r|r.len()==1)){continue;}
+        // Follow each actual outgoing arc up to the next branch, merge or
+        // cycle. A long diagram is linear work, not a quadratic path dump.
+        for (next,rels) in edges{let mut nodes=vec![start.clone(),next.clone()];let mut visited=BTreeSet::from([start.clone(),next.clone()]);let mut rels=rels.clone();let mut at=next;
+            while incoming.get(at).is_some_and(|r|r.len()==1)&&outgoing.get(at).is_some_and(|r|r.len()==1){stopped(c)?;let Some((to,part))=outgoing[at].iter().next()else{break;};if !visited.insert(to.clone()){break;}rels.extend(part.iter().cloned());nodes.push(to.clone());at=to;}
+            if nodes.len()>2{record("depicted_directed_sequence",nodes,rels);}
+        }
+    }
+    for(end,parents)in &incoming{if parents.len()<2{continue;}let mut participants=vec![end.clone()];participants.extend(parents.iter().cloned());let relation_ids=parents.iter().flat_map(|id|outgoing[id][end].iter().cloned()).collect();record("depicted_directed_merge",participants,relation_ids);}
+    Ok(())
+}
+/// Reconcile the independent measured *channels* of the original source
+/// organization. A repeated grouping across geometry, appearance and native
+/// feature organization is a scene-level structure, not an object detector.
+/// Preserve disagreements instead of forcing an arbitrary object grouping.
+fn visual_group_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,c:&AtomicBool)->Result<(),String>{
+ let channel=|id:u64|match id{0=>"geometry",1=>"appearance",2=>"native source features",3=>"combined source organization",_=>"source organization"};
+ for scope in scene["actualNativeVisualOrganization"]["actualOriginalSourceVisualOrganizationScopes"].as_array().into_iter().flatten(){stopped(c)?;
+  let partitions=scope["actualCompetingVisualOrganizationPartitions"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  let mut groups=BTreeMap::<BTreeSet<String>,Vec<(u64,&Value)>>::new();for p in partitions{let Some(ch)=p["actualCompositionOrganizationChannel"].as_u64()else{continue;};if !supports(&p["actualOriginalSourceFactReferences"],roots){continue;}
+   for g in p["actualSourceRegionGroups"].as_array().into_iter().flatten(){let ids=strings(g);if ids.len()<2||ids.iter().any(|id|!names.contains_key(id)||scene["occurrences"][id]["scope"]!=scope["actualOriginalSourceScope"]){continue;}groups.entry(ids).or_default().push((ch,p));}}
+  for(ids,support)in groups{let channels=support.iter().map(|(ch,_)|*ch).collect::<BTreeSet<_>>();if channels.iter().filter(|c|**c<3).count()<2{continue;}
+   let mut opposite=BTreeSet::<u64>::new();for p in partitions{let Some(ch)=p["actualCompositionOrganizationChannel"].as_u64()else{continue;};let present=p["actualSourceRegionGroups"].as_array().into_iter().flatten().map(strings).collect::<Vec<_>>();if present.iter().filter(|g|!g.is_disjoint(&ids)).count()>1{opposite.insert(ch);}}
+   let refs=dedup(support.iter().flat_map(|(_,p)|source_refs(&p["actualOriginalSourceFactReferences"],roots)).collect());let relations=support.iter().flat_map(|(_,p)|strings(&p["actualMeasuredStructuralRelationsWithinCandidateGroups"])).collect::<BTreeSet<_>>();if !relations_valid(&relations,scene,roots){continue;}
+   let rows=support.iter().map(|(ch,p)|json!({"actualOriginalGroupingChannel":channel(*ch),"actualOriginalGroupingReceiptDigest":hash(p),"actualOriginalSourceFactReferences":p["actualOriginalSourceFactReferences"]})).collect::<Vec<_>>();
+   add(all,Claim{class:"source-visual-grouping",atom:atom("projected_visual_group",vec![json!(ids.iter().cloned().collect::<Vec<_>>()),json!(channels.iter().map(|v|channel(*v)).collect::<Vec<_>>()),json!(opposite.iter().map(|v|channel(*v)).collect::<Vec<_>>())],false),role_ids:ids,relations,worlds:BTreeSet::new(),refs,original:rows,counter:!opposite.is_empty(),strength:6});
+  }
+ }Ok(())
+}
+fn mention_atom(v:&Value,scene:&Value,names:&BTreeMap<String,NamedRole>,worlds:&BTreeSet<String>)->Option<String>{
+    match v{Value::String(s)=>{if names.contains_key(s){Some(reference(scene,names,s,worlds))}else if safe(s){Some(surface_name(s))}else{None}},Value::Number(n)=>Some(n.to_string()),Value::Bool(b)=>Some(b.to_string()),Value::Array(a)=>a.iter().map(|x|mention_atom(x,scene,names,worlds)).collect::<Option<Vec<_>>>().map(|v|v.join(", ")),_=>None}
+}
+fn render_atom(a:&Value,scene:&Value,names:&BTreeMap<String,NamedRole>,worlds:&BTreeSet<String>)->Option<String>{
+    let p=surface_name(a["predicate"].as_str()?);let args=a["arguments"].as_array()?.iter().map(|v|mention_atom(v,scene,names,worlds)).collect::<Option<Vec<_>>>()?;
+    if args.is_empty(){return None;}
+    let neg=a["negative"]==true;match (p.as_str(),args.as_slice()){
+        ("instance of"|"type",[a,b])=>Some(format!("{a} is {}{b}",if neg{"not "}else{""})),
+        ("has part",[a,b])=>Some(format!("{a} {} {b} as a part",if neg{"does not have"}else{"has"})),
+        (_, [a,b])=>Some(format!("{}‘{p}’ between {a} and {b}",if neg{"not the relation "}else{"the relation "})),
+        (_, [a])=>Some(format!("{a}: {}‘{p}’",if neg{"not "}else{""})),
+        (_, _)=>Some(format!("{}‘{p}’ involving {}",if neg{"not "}else{""},args.join("; ")))
+    }
+}
+fn render_claim(q:&Claim,scene:&Value,names:&BTreeMap<String,NamedRole>,worlds:&BTreeSet<String>,explain:bool)->Option<String>{
+    // Use this claim's compatible interpretation identities; never resolve
+    // a name using a different conditional world or an identical word
+    // elsewhere in the source. Unknown names retain measured position.
+    let world=if q.worlds.is_empty(){worlds}else{&q.worlds};let args=q.atom["arguments"].as_array()?;let first=args.first()?.as_str();
+    let pos=first.map(|id|source_position(&scene["occurrences"][id]));let mut text=match q.class{
+        "conditional-source-participant"=>{let id=first?;let n=&names[id];let (mut v,complete)=names_for(n,worlds);for(p,r)in &n.candidates{if (r.local||r.qualified)&&!v.contains(&p.as_str()){v.push(p.as_str());}}if v.is_empty(){return None;}
+            let colour=member_colour(&scene["occurrences"][id]).map(|(a,_)|format!(" Predominantly {a} source pixels support its proposed extent.")).unwrap_or_default();
+            if v.len()==1{format!("The {} is provisionally interpreted as ‘{}’.{}{}",pos?,v[0],colour,if complete{""}else{" Its identity is not yet resolved."})}
+            else{format!("For the {}, the original source supports competing role readings: {}.{}",pos?,v.iter().take(4).copied().collect::<Vec<_>>().join(" / "),colour)}},
+        "source-label"=>{let n=&names[first?];if !n.exact_text.is_empty(){format!("The {} bears the source label {}.",pos?,n.exact_text.keys().take(3).map(|s|format!("‘{s}’")).collect::<Vec<_>>().join(" / "))}else{format!("The {} has a provisional text reading {}.",pos?,n.read_text.keys().take(3).map(|s|format!("‘{s}’")).collect::<Vec<_>>().join(" / "))}},
+        "measured-source-appearance"=>format!("The original foreground membership in the {} is predominantly {}.",pos?,args.get(1)?.as_str()?),
+        "composed-source-organization"=>{let roles=args.iter().map(|v|mention_atom(v,scene,names,world)).collect::<Option<Vec<_>>>()?;let first=roles.first()?;match q.predicate(){
+            "depicted_directed_sequence"=>format!("The depicted connection sequence runs from {}. This is the represented path, not confirmed operational flow.",roles.join(" to ")),
+            "depicted_directed_branch"=>format!("The depicted connection branches from {first} toward {}.",roles[1..].join(" and ")),
+            "depicted_directed_merge"=>format!("The depicted connections from {} converge on {first}.",roles[1..].join(" and ")),_=>return None}},
+        "source-visual-grouping"=>{let ids=args.first()?.as_array()?;let labels=ids.iter().filter_map(|v|v.as_str().map(|id|reference(scene,names,id,world))).take(4).collect::<Vec<_>>();if labels.len()<2{return None;}
+            let good=args.get(1)?.as_array()?.iter().filter_map(Value::as_str).collect::<Vec<_>>();let bad=args.get(2)?.as_array()?.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+            format!("{}{} form a visual grouping under {}.{} This does not establish a shared physical identity.",labels.join(", "),if ids.len()>labels.len(){" and other source regions"}else{""},good.join(" and "),if bad.is_empty(){String::new()}else{format!(" The {} analysis instead separates them.",bad.join(" and "))})},
+        "source-event-frame"=>{let p=surface_name(first?);let roles=args.get(1)?.as_array()?.iter().filter_map(|r|Some(format!("{}: {}{}",surface_name(r["role"].as_str()?),if r["negative"]==true{"not "}else{""},reference(scene,names,r["occurrence"].as_str()?,world)))).collect::<Vec<_>>();if roles.is_empty(){return None;}format!("A source-conditioned event reading is {}‘{p}’, with {}.",if q.atom["negative"]==true{"not "}else{""},roles.join("; "))},
+        "measured-source-relation"|"conditional-source-structure"=>{let a=reference(scene,names,args.first()?.as_str()?,world);let b=reference(scene,names,args.get(1)?.as_str()?,world);let relation=match q.predicate(){"directed_source_connection"=>format!("a depicted directed connection from {a} to {b}"),"source_connection"=>format!("a depicted connection between {a} and {b}"),"depicted_part_relation"=>format!("a depicted part relationship between {a} and {b}"),"projected_contains"=>format!("{a} enclosing {b} in the image plane"),"projected_left_of"=>format!("{a} left of {b} in the image plane"),"projected_above"=>format!("{a} above {b} in the image plane"),"projected_overlaps"=>format!("{a} overlapping {b} in the image plane"),"source_earlier_than"=>format!("{a} earlier than {b} on the source timeline"),_=>return None};format!("{} {relation}.",if q.class=="conditional-source-structure"{"The depicted structure suggests"}else{"The original source shows"})},
+        class=>{let body=if q.predicate()=="source_interaction_context"{let a=reference(scene,names,args.first()?.as_str()?,world);let center=reference(scene,names,args.get(1)?.as_str()?,world);let b=reference(scene,names,args.get(2)?.as_str()?,world);let motifs=args.get(3)?.as_array()?.iter().filter_map(Value::as_str).map(surface_name).collect::<Vec<_>>();if motifs.len()!=2{return None;}format!("a ‘{}’ interaction context linking {a} and {b} through {center}, with the source-derived relations ‘{}’ and ‘{}’ respectively",args.get(4)?.as_str()?,motifs[0],motifs[1])}else if let Some(connector)=q.predicate().strip_prefix("undirected_visual_relation_candidate_"){format!("an unresolved-direction ‘{}’ interaction between {} and {}",surface_name(connector),reference(scene,names,args.first()?.as_str()?,world),reference(scene,names,args.get(1)?.as_str()?,world))}else{render_atom(&q.atom,scene,names,world)?};let intro=match class{
+            "attributed-source-semantic-relation"=>"The source attributes",
+            "joint-conditional-source-semantic-relation"=>"One coherent source-supported interpretation is",
+            "unresolved-source-semantic-alternative"=>"A source-derived but unresolved possibility is",
+            "acquired-native-source-inference"=>"Conditional on the source reading, independently acquired knowledge supports",
+            "source-structural-inference"=>"The admitted source structure conditionally supports",
+            "learned-source-property"=>"An independently acquired source-property model conditionally supports",
+            _=>return None};let mut t=format!("{intro} {body}.");
+            if explain&&class=="acquired-native-source-inference"{let premises=q.original.iter().filter_map(|p|render_atom(&p["actualOriginalPremiseAtom"],scene,names,world)).filter(|v|v!=&body).take(2).collect::<Vec<_>>();if !premises.is_empty(){t.push_str(&format!(" This inference uses {}.",premises.join("; ")));}}
+            t}
+    };if q.counter{text.push_str(" Opposing source evidence or a conflicting reading remains.");}Some(text)
+}
+
+fn near(a:&Value,b:&Value)->bool{
+    if a["scope"]!=b["scope"]{return false;}let(Some(x),Some(y))=(coord(a),coord(b))else{return false;};let inter=(x[2].min(y[2])-x[0].max(y[0])).max(0.)*(x[3].min(y[3])-x[1].max(y[1])).max(0.);
+    let union=area(x)+area(y)-inter;union>0.&&inter/union>=0.9
+}
+fn redundant_local(q:&Claim,prior:&[&Claim],scene:&Value)->bool{
+    if !matches!(q.class,"conditional-source-participant"|"source-label"|"measured-source-appearance"){return false;}let Some(id)=q.role_ids.first()else{return false;};
+    prior.iter().any(|x|x.class==q.class&&x.atom["arguments"][1]==q.atom["arguments"][1]&&x.role_ids.first().is_some_and(|r|near(&scene["occurrences"][r],&scene["occurrences"][id])))
+}
+fn native_goal_hits(q:&Claim,cl:&Clause)->usize{
+    let predicate=normalized(q.predicate());cl.native["atoms"].as_array().into_iter().flatten().filter(|a|a["predicate"].as_str().is_some_and(|v|normalized(v)==predicate)).count()
+}
+fn coverage_score(q:&Claim,cl:&Clause,scene:&Value,names:&BTreeMap<String,NamedRole>,focus:&BTreeSet<String>,relevant:&BTreeSet<String>,covered:&BTreeSet<String>,classes:&BTreeSet<&str>,scopes:&BTreeSet<String>)->(usize,usize,usize,usize,usize){
+    let goal=native_goal_hits(q,cl);let matches=q.role_ids.intersection(focus).count();let linked=q.role_ids.intersection(relevant).count();let fresh=q.role_ids.difference(covered).count();
+    let role=q.role_ids.iter().map(|r|role_quality(&names[r])as usize).max().unwrap_or(0);let diverse=q.role_ids.iter().any(|r|!scopes.contains(&scope(&scene["occurrences"][r])));
+    (goal,usize::from(matches>0)*4+usize::from(linked>0),q.strength as usize+usize::from(!classes.contains(q.class))*3+usize::from(diverse)*2+fresh.min(3)+usize::from(role>=3)*2,usize::from(!q.counter),q.role_ids.len().min(5))
+}
+/// Generate a small ordered explanation graph for the exact original
+/// clause. The old component explorer remains the fallback if no source
+/// claims can be represented. Exact questions/quantifiers retain their
+/// separate native bindings and proof obligations in the caller.
+pub(super) fn answer(scene:&Value,cl:&Clause,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,focus:&BTreeSet<String>,relevant:&BTreeSet<String>,grant:&Value,c:&AtomicBool)->Result<Option<(Value,String)>,String>{
+    let (names,worlds)=name_index(scene,roots,c)?;if names.is_empty(){return Ok(None);}
+    let mut all=BTreeMap::<String,Claim>::new();
+    event_claims(scene,roots,all_roots,&mut all,c)?;semantic_claims(scene,&names,roots,&mut all,c)?;infer_claims(scene,roots,all_roots,&mut all,c)?;
+    composed_paths(scene,&names,roots,&mut all,c)?;visual_group_claims(scene,&names,roots,&mut all,c)?;local_claims(scene,&names,roots,all_roots,&mut all,focus,c)?;relation_claims(scene,&names,roots,&mut all,focus,c)?;
+    if all.is_empty(){return Ok(None);}
+    // Record actual conflicting polarity independently of scalar ranking.
+    // Different worlds are competing readings, not votes that cancel.
+    let opposing=all.values().filter_map(|x|all.get(&x.opposite_key()).filter(|y|x.worlds.is_empty()||y.worlds.is_empty()||!x.worlds.is_disjoint(&y.worlds)).map(|_|x.key())).collect::<BTreeSet<_>>();
+    for id in opposing{if let Some(x)=all.get_mut(&id){x.counter=true;}}
+    let mut selected=Vec::<&Claim>::new();let mut claims=Vec::new();let mut used=BTreeSet::new();let mut covered=BTreeSet::new();let mut selected_rel=BTreeSet::new();let mut classes=BTreeSet::new();let mut scopes=BTreeSet::new();let mut text=Vec::<String>::new();let mut chars=0usize;let mut bytes=0u64;
+    // Work is spent on selecting distinct supported meaning, not re-cloning
+    // all original occurrence bodies for every connected component.
+    let mut work=grant["work"].as_u64().unwrap_or(10000)/6;let mem=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;
+    let char_budget=(cl.text.chars().count().saturating_mul(9).max(900)).min((mem/1024).max(256)as usize);
+    let explain=cl.qualified.contains_key(&Need::Semantics)||cl.qualified.contains_key(&Need::Consequence);
+    // An explicitly referred source participant must not be replaced by
+    // another region just because the model assigns the same noun to it.
+    let mut frontier=all.values().filter(|q|focus.is_empty()||!q.role_ids.is_disjoint(focus)||!q.role_ids.is_disjoint(relevant)).collect::<Vec<_>>();
+    let capacity=usize::try_from((work/6).max(1)).unwrap_or(usize::MAX);if frontier.len()>capacity{frontier.sort_by_key(|q|std::cmp::Reverse(coverage_score(q,cl,scene,&names,focus,relevant,&covered,&classes,&scopes)));frontier.truncate(capacity);}
+    while !frontier.is_empty()&&work>0&&chars<char_budget{stopped(c)?;
+        let charge=frontier.len()as u64;if charge>work{break;}work-=charge;
+        let Some((i,_))=frontier.iter().enumerate().max_by_key(|(_,q)|coverage_score(q,cl,scene,&names,focus,relevant,&covered,&classes,&scopes))else{break;};
+        let q=frontier.swap_remove(i);if used.contains(&q.key())||redundant_local(q,&selected,scene){continue;}
+        if matches!(q.class,"measured-source-relation"|"measured-source-appearance"|"source-label")&&q.role_ids.is_subset(&covered)&&classes.contains(q.class)&&native_goal_hits(q,cl)==0{continue;}
+        let Some(line)=render_claim(q,scene,&names,&worlds,explain)else{continue;};let length=line.chars().count();if chars.saturating_add(length+1)>char_budget{continue;}
+        let receipt=q.receipt();let charge=crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2);if bytes.saturating_add(charge)>mem{continue;}
+        bytes+=charge;chars+=length+1;used.insert(q.key());selected.push(q);claims.push(receipt);text.push(line);covered.extend(q.role_ids.iter().cloned());selected_rel.extend(q.relations.iter().cloned());classes.insert(q.class);for id in &q.role_ids{scopes.insert(scope(&scene["occurrences"][id]));}
+    }
+    if selected.is_empty(){return Ok(None);}
+    // Preserve all actual competing predicates/participants for the selected
+    // claim groups, including the unresolved-unknown role alternatives. The
+    // source graph owns full proof bodies, this receipt is the binding index.
+    let groups=selected.iter().flat_map(|q|q.original.iter().filter_map(|w|w["actualConditionalSemanticAlternativeGroup"].as_str())).collect::<BTreeSet<_>>();
+    let mut alternative_claims=Vec::new();let mut missing_alt=0u64;
+    for q in all.values(){if used.contains(&q.key()){continue;}let same_group=q.original.iter().filter_map(|w|w["actualConditionalSemanticAlternativeGroup"].as_str()).any(|g|groups.contains(g));let same_arguments=selected.iter().any(|p|p.atom["arguments"]==q.atom["arguments"]&&p.atom["negative"]!=q.atom["negative"]);
+        if !same_group&&!same_arguments{continue;}let r=q.receipt();let charge=crate::cognition::engineering::resident_bytes(&r)?.saturating_mul(2);if bytes.saturating_add(charge)>mem{missing_alt+=1;continue;}bytes+=charge;alternative_claims.push(r);}
+    let missing_focus=focus.difference(&covered).cloned().collect::<BTreeSet<_>>();
+    let unresolved_roles=covered.iter().filter_map(|id|{let n=&names[id];let(a,complete)=names_for(n,&worlds);if n.exact_text.len()==1&&a.is_empty(){return None;}
+        if complete&&a.len()==1{return None;}Some(json!({"actualOriginalSourceOccurrenceId":id,"actualOriginalSourceProjectedBounds":scene["occurrences"][id]["normalizedBounds"],"actualConditionalSourceRoleAlternatives":n.candidates.iter().map(|(p,r)|name_row(p,r)).collect::<Vec<_>>(),"actualExplicitUnknownSourceWorldIds":n.unknown_worlds,"actualUnknownOrCompetingSourceInterpretationRemains":true}))}).collect::<Vec<_>>();
+    let unresolved_role_count=unresolved_roles.len();let more=all.len().saturating_sub(selected.len());
+    if !alternative_claims.is_empty(){text.push("Other retained source predicates or participant assignments compete with that reading.".into());}
+    if unresolved_role_count>0||!missing_focus.is_empty(){text.push("Some identities or requested relations are still unresolved; these source readings do not establish physical identity or cause.".into());}
+    if more>0||missing_alt>0{text.push("Additional source details remain in the evidence record.".into());}
+    if explain&&!selected.iter().any(|q|matches!(q.class,"acquired-native-source-inference"|"attributed-source-semantic-relation"|"joint-conditional-source-semantic-relation"|"source-event-frame")){text.push("The observed organization alone does not establish the underlying purpose or cause.".into());}
+    let projection=json!({"schema":VERSION,"actualSelectedSourceSemanticClaims":claims,"actualCompetingSourceSemanticClaims":alternative_claims,"actualUnresolvedSourceParticipantReadings":unresolved_roles,"actualSourceClaimCount":all.len(),"actualPresentedSourceClaimCount":selected.len(),"actualDeferredCompetingClaimCount":missing_alt,"actualRetainedConditionalInterpretationIds":worlds,"actualOriginalSourceSemanticUnitsKeepDistinctParticipantIdentity":true,"actualSourceClaimSelectionIsNotPhysicalTruth":true});
+    let cost=crate::cognition::engineering::resident_bytes(&projection)?.saturating_mul(2);if cost>mem.saturating_mul(2){return Ok(None);}
+    let qualified=cl.qualified.contains_key(&Need::Overview)||cl.qualified.contains_key(&Need::Semantics)||cl.qualified.contains_key(&Need::Consequence);
+    let row=json!({"schema":"asterion.control.native-whole-source-scene-explanatory-discourse/1","actualOriginalObjectiveSpan":[cl.start,cl.end],"actualOriginalObjectiveClause":cl.text,"actualOriginalObjectiveClauseSha256":asterion_store::persistence::hash(cl.text.as_bytes()),"actualOriginalNativeClauseMeaning":cl.native,"actualAcquiredObligationKind":"source-whole-scene-contextual-meaning","actualIntentAdmissionQualification":if qualified{"actual-native-source-explanation-intent"}else{"provisional-original-compound-source-operation-candidate"},"actualEvidenceQualification":"compact-original-source-semantic-claim-projection","actualSourceObligationState":if qualified{"conditional-source-contextual-explanation"}else{"provisional-intent-unresolved"},"actualSelectedSourceOccurrenceIds":covered,"actualSelectedSourceRelationIds":selected_rel,"actualOriginalSourceWitnesses":[projection],"actualUnresolvedRequestedSourceOccurrences":missing_focus,"actualUnresolvedSourceParticipantCount":unresolved_role_count,"actualUnpresentedSourceSemanticClaimCount":more,"actualIndependentOriginalSourceRepresentationPreserved":true,"physicalWorldTruthEstablished":false,"newCaptureOrExecutionAuthorized":false});
+    Ok(Some((row,text.join(" "))))
+}

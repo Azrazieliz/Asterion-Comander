@@ -81,6 +81,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         @Override public boolean submit(long turn,String text,String language,Reply reply){
                             if(!visible()||turn!=epoch)return false;
                             long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=previousPlaybackInterruption;previousPlaybackInterruption=null;
+                            lease.prepareVoiceInput(text,actualPcm,acousticRevision,interruption);
                             try{pending=work.submit(()->{
                                 String answer=null,nativeLocale="",expression=null;JSONObject presencePlan=null;
                                 try{
@@ -154,13 +155,17 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     /** A visible explicit owner tap, not acoustic barge-in inference. The
      * existing foreground voice consent remains active for the successor. */
     void interruptReplyAndContinue(){
-        NativeVoiceRuntime exact=runtime;if(closed||exact==null||!visible()||exact.status().state()!=NativeVoiceRuntime.State.SPEAKING)return;
-        long turn=epoch;NativeVoicePlayback.Presentation played=exact.presentation(turn);
+        NativeVoiceRuntime exact=runtime;if(closed||exact==null||!visible()||!(exact.status().state()==NativeVoiceRuntime.State.SPEAKING||exact.status().state()==NativeVoiceRuntime.State.PROCESSING))return;
+        long turn=epoch;boolean forming=exact.status().state()==NativeVoiceRuntime.State.PROCESSING;NativeVoicePlayback.Presentation played=exact.presentation(turn);
         try{
             JSONObject observed=new JSONObject().put("actualPreviousHostVoiceTurnEpoch",turn).put("actualOwnerInterruptionElapsedMs",android.os.SystemClock.elapsedRealtime()).put("actualPlayedFramesAtOwnerInterruption",Math.max(0,played.playedFrames())).put("actualPlaybackSampleRateHz",Math.max(0,played.sampleRate())).put("actualForegroundOwnerInterruptionTap",true).put("actualPreviousReplyFullyHeardEstablished",false).put("wordLevelPlaybackTimingEstablished",false);
-            JSONObject delivery=exact.expressionDelivery(turn);if(delivery!=null)observed.put("actualNativeSemanticExpressionDelivery",delivery);previousPlaybackInterruption=observed;ownerInterruptedEpoch=turn;
-            if(!exact.ownerInterruption(turn,true,true)){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;}
-        }catch(Exception unavailable){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;}
+            if(forming){
+                String candidate=lease.markInterruptedVoiceInput(turn);if(candidate==null)return;
+                observed.put("actualNativeInterruptedHostStage","forming-response").put("actualInterruptedPriorCandidateInputSha256",candidate);
+            }else{observed.put("actualNativeInterruptedHostStage","speaking");JSONObject delivery=exact.expressionDelivery(turn);if(delivery!=null)observed.put("actualNativeSemanticExpressionDelivery",delivery);}
+            previousPlaybackInterruption=observed;ownerInterruptedEpoch=turn;view.presencePlan(null);
+            if(!exact.ownerInterruption(turn,true,true)){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;lease.unmarkInterruptedVoiceInput(turn);}
+        }catch(Exception unavailable){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;lease.unmarkInterruptedVoiceInput(turn);}
     }
     void stop(){
         ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();

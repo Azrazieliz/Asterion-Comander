@@ -11,6 +11,7 @@ pub(super) fn normalized(s:&str)->String{
 }
 fn participants(group:&Value)->BTreeSet<String>{
  group["actualGroundedPropositions"].as_array().into_iter().flatten().filter_map(|r|decode::<Atom>(&r["atom"],"context proposition").ok()).flat_map(|a|{
+  if a.predicate=="source_scoped_predication"{return super::referent_context::entity_mentions(&a).into_iter().map(|(_,value)|value.to_owned()).collect::<Vec<_>>();}
   a.arguments.into_iter().enumerate().filter(|(i,_)|match a.predicate.as_str(){"be"=>*i==0,"event_argument"=>*i==2,"event_relation"|"event_grammatical_tense"|"event_source_statement"=>false,_=>true}).filter_map(|(_,v)|v.as_str().map(str::to_owned)).collect::<Vec<_>>()
  }).collect()
 }

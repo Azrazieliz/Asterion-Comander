@@ -130,7 +130,12 @@ fn satisfied(rule:&Value,state:&Value,args:&Value,after:&Value)->Option<(bool,Op
  match rule["operation"].as_str()?{"nonnegative"=>Some((compare(actual,&json!(0),"ge")?,None)),"minimum"|"maximum"=>{let target=value(&rule["operand"],state,args)?;Some((compare(actual,&target,if rule["operation"]=="minimum"{"ge"}else{"le"})?,None))},"unique"=>{let list=actual.as_array()?;Some((list.iter().enumerate().all(|(i,x)|!list[..i].contains(x)),None))},_=>None}
 }
 pub(super) fn assess(contracts:&[Value],before:&Value,args:&Value,after:&Value)->Vec<Value>{
- let mut out=vec![];for rule in contracts{let active=condition(rule,before,args);let Some(true)=active else{out.push(json!({"contractId":rule["id"],"active":active,"actualIndependentStateRelation":rule}));continue;};
+ let mut out=vec![];for rule in contracts{
+  if rule["operation"]=="source-json-persistence"{
+   if let Some(row)=super::repository_owned_resources::persistence_assessment(rule,before,after){out.push(row);}else{out.push(json!({"contractId":rule["id"],"active":Value::Null,"actualIndependentStateRelation":rule}));}
+   continue;
+  }
+  let active=condition(rule,before,args);let Some(true)=active else{out.push(json!({"contractId":rule["id"],"active":active,"actualIndependentStateRelation":rule}));continue;};
   let result=satisfied(rule,before,args,after);let mut row=json!({"contractId":rule["id"],"active":true,"member":rule["member"],"actualIndependentStateRelation":rule,"actualStatePostValue":rule["member"].as_str().and_then(|member|after.get(member))});
   if let Some((matched,expected))=result{row["matched"]=json!(matched);if let Some(expected)=expected{row["expectedMemberValue"]=expected;}}
   out.push(row);
@@ -149,14 +154,20 @@ pub(super) fn expected_state(observations:&[Value],actual:&Value)->Option<Value>
 /// Independent previously observed relations must hold; only fields with a
 /// constructive previously violated requirement may change on a repair.
 pub(super) fn compare_candidate(old:&[Value],new:&[Value],before:&Value,after:&Value)->(bool,bool){
- let mut allowed=BTreeSet::new();let mut improvement=false;
+ let mut allowed=BTreeSet::new();let mut resource_paths=BTreeSet::new();let mut improvement=false;
  for row in old.iter().filter(|r|r["active"]==true&&r["matched"].is_boolean()){
   let Some(other)=new.iter().find(|r|r["contractId"]==row["contractId"])else{return(false,false);};
   if row["matched"]==true&&other["matched"]!=true{return(false,false);}
-  if row["matched"]==false&&other["matched"]==true{if let Some(member)=row["member"].as_str(){allowed.insert(member.to_owned());}improvement=true;}
+  if row["matched"]==false&&other["matched"]==true{
+   if let Some(member)=row["member"].as_str(){allowed.insert(member.to_owned());}
+   if let Some(path)=row["actualResourcePath"].as_str(){resource_paths.insert(path.to_owned());}
+   improvement=true;
+  }
  }
  if new.iter().any(|r|r["active"]==true&&r["matched"]==false&&!old.iter().any(|o|o["contractId"]==r["contractId"]&&o["matched"]==false)){return(false,false);}
  let changed=actual_member_changes(before,after);let preserved=changed.iter().all(|r|r["actualMember"].as_str().is_some_and(|m|allowed.contains(m)));
+ let store=super::repository_owned_resources::STORE;
+ let preserved=preserved&&(before.get(store)==after.get(store)||super::repository_owned_resources::unrelated_namespace_preserved(&before[store],&after[store],&resource_paths));
  (preserved,improvement&&preserved)
 }
 /// Produce both sides of source-attributed relational guards using the

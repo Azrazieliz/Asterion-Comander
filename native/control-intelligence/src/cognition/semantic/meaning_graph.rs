@@ -545,43 +545,23 @@ impl MeaningGraph{
  }
 }
 
+#[path="source_composition_proof.rs"]
+mod source_composition_proof;
+
 impl MeaningGraph{
- /// Evaluate the source-qualified meaning itself. Current exact source
- /// permissions/byte witnesses are supplied by the actual source adapter;
- /// a measurement can support a projected relation, not world identity.
+ /// Evaluate exact current source-scoped content, not an asserted world
+ /// fact. A separate evidence channel prevents an embedded disjunction,
+ /// negation or conditional from authorizing its constituent propositions.
  pub fn source_qualified_proof(&self,expression:&str,current_pins:&BTreeSet<String>)->Option<Value>{
-  let node=self.expressions.get(expression)?;
-  if !node.source_support_sets.iter().any(|set|set.is_subset(current_pins)){return Some(json!({"expression":expression,"status":"original-source-scope-unavailable","worldTruthEstablished":false}));}
-  let supported=self.linked_from(expression).filter(|l|l.kind==ContextLinkKind::SupportingEvidence&&l.source_pins.is_subset(current_pins)).map(|l|l.to.clone()).collect::<Vec<_>>();
-  let contrary=self.linked_from(expression).filter(|l|l.kind==ContextLinkKind::ContraryEvidence&&l.source_pins.is_subset(current_pins)).map(|l|l.to.clone()).collect::<Vec<_>>();
-  let requirements=self.linked_from(expression).filter(|l|l.kind==ContextLinkKind::SourceDependency).collect::<Vec<_>>();
-  // Verify the exact transitive dependency graph. A current root with a
-  // dangling, withdrawn, unresolved or contested prerequisite cannot
-  // certify itself merely because all of its own direct source pins exist.
-  let mut pending=requirements.iter().map(|l|l.to.clone()).collect::<Vec<_>>();
-  let mut visited=BTreeSet::<String>::new();let mut unresolved=BTreeSet::<String>::new();let mut contested=BTreeSet::<String>::new();let mut conditional=BTreeSet::<String>::new();
-  for edge in &requirements{if !edge.source_pins.is_subset(current_pins){unresolved.insert(edge.to.clone());}}
-  while let Some(id)=pending.pop(){if !visited.insert(id.clone()){continue;}
-   let Some(dep)=self.expressions.get(&id)else{unresolved.insert(id);continue;};
-   if !dep.source_support_sets.iter().any(|set|set.is_subset(current_pins))||dep.qualification==Qualification::Unresolved{unresolved.insert(id.clone());}
-   if matches!(dep.qualification,Qualification::CompetingInterpretation|Qualification::Hypothetical|Qualification::Desired){conditional.insert(id.clone());}
-   let mut has_support=false;let mut has_counter=false;
-   for edge in self.linked_from(&id){match edge.kind{
-    ContextLinkKind::SourceDependency=>{if !edge.source_pins.is_subset(current_pins){unresolved.insert(edge.to.clone());}pending.push(edge.to.clone());},
-    ContextLinkKind::SupportingEvidence if edge.source_pins.is_subset(current_pins)&&self.expressions.contains_key(&edge.to)=>has_support=true,
-    ContextLinkKind::ContraryEvidence if edge.source_pins.is_subset(current_pins)&&self.expressions.contains_key(&edge.to)=>has_counter=true,
-    _=>{}
-   }}
-   if has_support&&has_counter{contested.insert(id);}
-  }
-  let status=if !supported.is_empty()&&!contrary.is_empty(){"source-interpretation-contested"}else if !unresolved.is_empty(){"source-dependency-unresolved"}else if !contested.is_empty(){"source-dependency-contested"}else{match node.qualification{
-   Qualification::ObservedSourceMeasurement if conditional.is_empty()=>"exact-source-measurement-supported",
-   Qualification::ObservedSourceMeasurement=>"conditional-source-dependency-interpretation",
-   Qualification::CompetingInterpretation=>"competing-source-interpretation",
-   Qualification::SourceAttributed=>"source-attributed",
-   Qualification::Hypothetical=>"conditional-source-interpretation",
-   _=>"source-meaning-not-established-as-observation"
-  }};
-  Some(json!({"actualNativeMeaningExpression":expression,"actualQualification":node.qualification,"status":status,"actualSourcePinIds":node.source_pins,"actualSourceSupportExpressionIds":supported,"actualSourceContraryExpressionIds":contrary,"actualSourceDependencyExpressionIds":requirements.iter().map(|l|&l.to).collect::<Vec<_>>(),"actualTransitiveSourceDependencyExpressionIds":visited,"actualUnresolvedSourceDependencyExpressionIds":unresolved,"actualContestedSourceDependencyExpressionIds":contested,"actualConditionalSourceDependencyExpressionIds":conditional,"sourcePermissionNotInferredFromHistory":true,"physicalIdentityEstablished":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false}))
+  source_composition_proof::evaluate(self,expression,current_pins,None,None)
+ }
+ pub fn source_qualified_proofs(&self,roots:&BTreeSet<String>,current_pins:&BTreeSet<String>)->BTreeMap<String,Value>{
+  source_composition_proof::evaluate_many(self,roots,current_pins,None,None)
+ }
+ pub fn source_qualified_proofs_with_live_knowledge(&self,roots:&BTreeSet<String>,current_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>)->BTreeMap<String,Value>{
+  source_composition_proof::evaluate_many(self,roots,current_pins,Some(knowledge),time)
+ }
+ pub fn source_qualified_proof_with_live_knowledge(&self,expression:&str,current_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>)->Option<Value>{
+  source_composition_proof::evaluate(self,expression,current_pins,Some(knowledge),time)
  }
 }

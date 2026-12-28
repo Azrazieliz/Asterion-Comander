@@ -1,0 +1,99 @@
+{
+  "schema": "asterion.control.independent-host-competency-comparative-study/1",
+  "assessedUtc": "2026-12-28T17:21:08Z",
+  "frozenCandidate": {
+    "sourceCommit": "2c9257f6f81fab1a461063f39cc09504b4619893",
+    "sourceTree": "4ffb157c560e8d69bc43c3450d2a22ec4c5c05cc",
+    "hostBinarySha256": "38e0e45cdb5ad0a62e5bee48cf517efbf6f4efa468d3fdfa2fc22b38c0277564",
+    "actualCompiledHostIdentityMatched": true,
+    "androidOrJniQualified": false
+  },
+  "engineering": {
+    "actualOriginalStudyRequestSha256": "1a23f4c0ed4b65ee17f8ef2df70c0ec9a3a3342d3ba717199862dd0a2188c9b6",
+    "actualOriginalSourcePin": "4d8aa6e0ca123e6135e9dd2b337c73ba9c944e05f4b2ecd0c05b1763097d8fdb",
+    "actualOriginalIndependentDriverSha256": "a89113f9e9eb1a659c1062e8956319c6a85933527f3845e38eae80e0d5024bb1",
+    "originalRepositoryBehavioralCriteria": {
+      "actualExecutableRepository": true,
+      "actualIndependentBehavioralCriteria": {
+        "idempotenceSeparateKeys": {
+          "passed": true
+        },
+        "newerRecreation": {
+          "error": "AssertionError",
+          "passed": false
+        },
+        "orderIndependence": {
+          "error": "AssertionError",
+          "passed": false
+        },
+        "peerPersistenceLocalRevisionReport": {
+          "error": "AssertionError",
+          "passed": false
+        },
+        "replicaTieOrdering": {
+          "error": "AssertionError",
+          "passed": false
+        },
+        "tombstonePreserved": {
+          "error": "AssertionError",
+          "passed": false
+        }
+      },
+      "demonstratedBehavioralCriteria": 1
+    },
+    "actualCandidateSourcePresent": false,
+    "actualCandidateBehavioralCriteriaExecuted": 0,
+    "actualNativeReportState": "source-entry-discovery-unresolved",
+    "actualNativeElapsedSeconds": 0.5883155930059729,
+    "actualNativeReceiptSha256": "f6700942a2dccb9705bfab84293839d4d6fde65bec281d852ec789025be3e9bb",
+    "actualOriginalOwnedObjectProtocolReached": true,
+    "actualNativeInitialStates": 0,
+    "actualNativeSourceStateTransitions": 0,
+    "actualLoweringFailureMechanisms": [
+      "E_SCOPE: original dynamic callable identity unresolved",
+      "E_SCOPE: original object control statement With requires deeper source lowering",
+      "E_SCOPE: original owned collection operation append has an unresolved source argument profile",
+      "E_SCOPE: unattributed original object expression statement effect"
+    ],
+    "actualIndependentCompetencyImprovementEstablished": false
+  },
+  "visual": {
+    "originalPublisher": "USGS",
+    "originalSourceUrl": "https://water.usgs.gov/edu/graphics/watercycle-usgs.pdf",
+    "originalRasterSha256": "80ade11b1c2ba9f64b6c14816b46cd34235a2aa57619a69c93a6dbbef7d1c5e2",
+    "priorObservationSeconds": 56.21,
+    "priorOrdinaryDialogueAnswered": false,
+    "priorObservedResourceBlocker": "E_RESOURCE: original structured document relational witness extent",
+    "actualNativeObservationSeconds": 63.494,
+    "actualNativeObserverCount": 3,
+    "actualIndependentlyCheckedOriginalProjectionCount": 3,
+    "ordinaryTurns": [
+      {
+        "turn": 0,
+        "condition": "actual native ordinary interaction",
+        "state": "answered",
+        "actualElapsedSeconds": 122.352,
+        "originalReceiptSha256": "30711527b164a9fc1613d14104f56d8761b7d1836aeff11766d20a8021af2469",
+        "actualAnswer": "The available original source geometry or clock does not settle whether 'water' is connected by a conditional diagram stroke path to 'water'.\nA visible arrow or stroke path is a conditional diagram interpretation, not proof of actual process execution or causation.\nCan the intended 'water' and 'water' be identified in one original raster/diagram or the same source presentation clock?",
+        "resourceBlocker": null
+      },
+      {
+        "turn": 1,
+        "condition": "actual native ordinary interaction",
+        "state": "answered",
+        "actualElapsedSeconds": 70.579,
+        "originalReceiptSha256": "5b00aeeaa0a669e5e8f7f124006c2da2d2fab389fb15cc777dbdfab36660a5b4",
+        "actualAnswer": "Plusieurs lectures de cette phrase restent possibles. Pouvez-vous préciser la portée ou reformuler ?\n\nJe n'ai pas encore compris cette partie avec suffisamment de certitude : « Où peut-elle être stockée, par quels chemins peut-elle revenir vers les eaux de surface ou l’océan, et en quoi ces chemins diffèrent-ils des flèches d’écoulement à la surface ? »\n\nJe n'ai pas encore compris cette partie avec suffisamment de certitude : « Explique en français sans supposer que toute l’eau suit la même route. »",
+        "resourceBlocker": null
+      }
+    ],
+    "actualTotalElapsedSeconds": 256.769,
+    "actualIndependentCriteriaFullyMet": 0,
+    "actualIndependentCriteriaUnmet": 8,
+    "actualIndependentCriteriaUnassessed": 0,
+    "actualPriorResourceBlockerRecurred": false,
+    "actualSourceRoleComprehensionFailure": "Specialized native relation routing projected two identical surface labels into both endpoints despite a compound original scene objective; second-turn French scope remained unresolved. Neither answer met stated independent visual meaning criteria.",
+    "actualObjectiveCompetencyImprovementEstablished": false
+  },
+  "conclusion": "Successful exact host build and elimination of previous repeated suspension are real pipeline changes, not progress in actual objective fulfillment. Source-only repository repair still absent. The visual comparison completed both ordinary turns but fulfilled no independent criteria. Do not repeat this study or promote the candidate as validated intelligence."
+}

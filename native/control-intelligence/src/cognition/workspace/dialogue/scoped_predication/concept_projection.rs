@@ -22,6 +22,34 @@ impl Banks{
  fn english(&mut self)->Result<&mut control_language_structure::lexical_knowledge::Bank,String>{let m=self.memory/2;if m<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Err(format!("E_RESOURCE: source concept ancestry needs {} bytes",control_language_structure::lexical_knowledge::minimum_verification_memory()?.saturating_mul(2)));}Ok(self.english.get_or_insert_with(||control_language_structure::lexical_knowledge::Bank::new(m)))}
  fn foreign(&mut self)->Result<&mut control_language_structure::interlingual_bank::Bank,String>{let m=self.memory/2;if m/2<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Err(format!("E_RESOURCE: multilingual concept ancestry needs {} bytes",control_language_structure::lexical_knowledge::minimum_verification_memory()?.saturating_mul(4)));}Ok(self.foreign.get_or_insert_with(||control_language_structure::interlingual_bank::Bank::new(m)))}
 }
+// A lexical tree node may be compared across source languages only if
+// every original morphology alternative proves one identical complete
+// lexical concept. Verbal nodes additionally requalify their independently
+// observed core-role orientation. A synonym string and distributional
+// proximity never suffice to transport a nested proposition.
+fn tree_inventory(banks:&mut Banks,identity:&Value,part:&str,c:&AtomicBool)->Result<Option<(String,Vec<Value>,BTreeSet<String>)>,String>{
+ let Some(language)=identity["language"].as_str()else{return Ok(None);};let Some(forms)=identity["alternatives"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};
+ let category=match part{"NOUN"=>"n","VERB"=>"v","ADJ"=>"a","ADV"=>"r",_=>return Ok(None)};let mut common=None::<String>;let mut receipts=vec![];let mut role_common=None::<BTreeSet<String>>;
+ for form in forms{let Some(lemma)=form.as_str()else{return Ok(None);};let (ids,source_rows,proof)=if language=="en"{
+  let original=banks.english()?.original_candidates(lemma,category,c)?;let ids=original.keys().cloned().collect::<BTreeSet<_>>();(ids,vec![],json!({"actualOriginalSenseInventory":original}))
+ }else if matches!(language,"fr"|"de"|"ja"){
+  let inventory=banks.foreign()?.source_lemma_evidence(language,lemma,Some(part),c)?;if inventory["originalUnmappedSourceSenseRows"].as_array().is_none_or(|v|!v.is_empty()){return Ok(None);}
+  let rows=banks.foreign()?.english_senses(language,lemma,Some(part),c)?;let ids=rows.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();let mapped=inventory["mappedOriginalSourceSenseRows"].as_array().into_iter().flatten().flat_map(|r|r["englishSourceSynsets"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();if ids!=mapped{return Ok(None);}let proof=json!({"actualOriginalCompleteForeignInventory":inventory,"actualOriginalMappedConcepts":rows});(ids,rows,proof)
+ }else{return Ok(None);};
+ let Some(concept)=ids.first().filter(|_|ids.len()==1)else{return Ok(None);};if common.as_ref().is_some_and(|prior|prior!=concept){return Ok(None);}common=Some(concept.clone());
+ let mut anchors=BTreeSet::new();if part=="VERB"{let memory=banks.memory;anchors=role_anchors(language,lemma,&source_rows,&ids,banks.english()?,memory,c)?;if anchors.is_empty(){return Ok(None);}role_common=Some(match role_common.take(){Some(old)=>old.intersection(&anchors).cloned().collect(),None=>anchors.clone()});}
+ receipts.push(json!({"actualOriginalLanguage":language,"actualOriginalLemma":lemma,"actualOriginalPartOfSpeech":part,"actualOriginalCompleteSingleConcept":concept,"actualOriginalLexicalInventory":proof,"actualIndependentlyQualifiedSourceCoreRoleMembers":anchors}));
+ }
+ Ok(common.map(|concept|(concept,receipts,role_common.unwrap_or_default())))
+}
+impl Banks{
+ pub(super) fn exact_tree_lexical(&mut self,source:&Value,query:&Value,part:&str,c:&AtomicBool)->Result<Option<Value>,String>{
+  if source==query{return Ok(Some(json!({"actualExactOriginalLexicalIdentity":source})));}
+  if part=="PROPN"&&source["alternatives"]==query["alternatives"]&&source["alternatives"].as_array().is_some_and(|v|v.len()==1){return Ok(Some(json!({"actualExactSourceScopedProperNameSpelling":source["alternatives"],"actualNameNotUniversalWorldIdentity":true})));}
+  let Some((a,ap,ar))=tree_inventory(self,source,part,c)?else{return Ok(None);};let Some((b,bp,br))=tree_inventory(self,query,part,c)?else{return Ok(None);};if a!=b{return Ok(None);}let common=ar.intersection(&br).cloned().collect::<BTreeSet<_>>();if part=="VERB"&&common.is_empty(){return Ok(None);}
+  Ok(Some(json!({"actualExactCommonOriginalLexicalConcept":a,"actualOriginalSourceLexicalWitnesses":ap,"actualOriginalQueryLexicalWitnesses":bp,"actualSharedIndependentCoreRoleOrientation":common,"actualAllOriginalSourceAndQuerySensesPreserved":true,"actualNoUniversalTranslationAsserted":true})))
+ }
+}
 fn lexemes(head:&Value,source_side:bool)->Option<Vec<Lexeme>>{let language=head["language"].as_str()?;if !matches!(language,"en"|"fr"|"de"|"ja"){return None;}let values=head["alternatives"].as_array()?;if values.is_empty(){return None;}values.iter().map(|v|Some(Lexeme{language:language.into(),lemma:v.as_str()?.into(),source_side})).collect()}
 /// Composition supplies the monotonicity proof. Only native explicit
 /// existential noun operands (or typed existential question variable)

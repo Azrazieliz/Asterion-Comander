@@ -15,6 +15,8 @@ pub(super) struct Feedback{
     #[serde(default,skip_serializing_if="Vec::is_empty")] order:Vec<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] candidate:Option<control_language_structure::meaning::Bank>,
     #[serde(default,skip_serializing_if="String::is_empty")] candidate_model_revision:String,
+    #[serde(default,skip_serializing_if="Option::is_none")] previous_candidate:Option<control_language_structure::meaning::Bank>,
+    #[serde(default,skip_serializing_if="String::is_empty")] previous_model_revision:String,
     #[serde(default,skip_serializing_if="Value::is_null")] assessment:Value,
     #[serde(default)] assessed_distinct:usize,
     #[serde(default)] pending_source_fit:bool,
@@ -535,7 +537,11 @@ pub(super) fn advance_source_learning(s:&mut Interaction,grant:&Value,cancel:&At
             if receipt["state"]=="local-candidate-assessed"&&receipt["assessment"]["independentTransferPassed"]==true{
                 let bank:control_language_structure::meaning::Bank=decode(&receipt["candidate"],"independent local original semantic frames")?;
                 control_language_structure::meaning::validate_bank(structure,&bank)?;
-                feedback.candidate=Some(bank);feedback.candidate_model_revision=s.model["revision"].as_str().unwrap_or("").into();
+                let model_revision=s.model["revision"].as_str().unwrap_or("");
+                if feedback.candidate_model_revision==model_revision&&feedback.candidate.as_ref().is_some_and(|prior|prior.independent_selection["independentTransferPassed"]==true&&prior.revision!=bank.revision){feedback.previous_candidate=feedback.candidate.take();feedback.previous_model_revision=feedback.candidate_model_revision.clone();}
+                else if feedback.previous_model_revision!=model_revision{feedback.previous_candidate=None;feedback.previous_model_revision.clear();}
+                feedback.candidate=Some(bank);feedback.candidate_model_revision=model_revision.into();
+                feedback.assessment["exactRecoverablePriorValidatedMeaningBankRevision"]=json!(feedback.previous_candidate.as_ref().map(|prior|&prior.revision));
             }
             if !s.context_learning_receipt.is_object(){s.context_learning_receipt=json!({});}
             s.context_learning_receipt["sourceSemanticFrameAssessment"]=receipt["assessment"].clone();

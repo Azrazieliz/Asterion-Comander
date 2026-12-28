@@ -3,6 +3,7 @@
 //! and source-relative dependency paths; new lexical values are grounded
 //! from the owned lexical inventory. Unrepresented content is never erased.
 use super::{analyze,hash,StructureModel,Result,cancelled,morphology::{self,Morphology}};
+#[path="meaning_role_composition.rs"] mod role_composition;
 use serde::{Deserialize,Serialize};use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::{Arc,atomic::AtomicBool}};
 #[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -15,7 +16,7 @@ pub struct Slot{pub pointer:String,pub path:Vec<Edge>,pub category:String,pub or
 pub struct Frame{pub id:String,pub template:Value,pub slots:Vec<Slot>,pub root_pos:String,pub root_mood:String,pub question:bool,pub interrogative:bool,pub polarity:bool,pub functional_witnesses:BTreeSet<(String,String)>,pub source_works:BTreeSet<String>,pub source_roots:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
-pub struct Bank{pub schema:String,pub revision:String,pub structure_revision:String,pub frames:Vec<Frame>,pub fit_observations:usize,pub unresolved_observations:usize,pub independent_selection:Value}
+pub struct Bank{pub schema:String,pub revision:String,pub structure_revision:String,pub frames:Vec<Frame>,pub fit_observations:usize,pub unresolved_observations:usize,pub independent_selection:Value,#[serde(default,skip_serializing_if="Vec::is_empty")]role_witnesses:Vec<role_composition::Witness>,#[serde(default,skip_serializing_if="Vec::is_empty")]role_compositions:Vec<role_composition::Composition>}
 fn array<'a>(v:&'a Value,key:&str)->Result<&'a Vec<Value>>{v[key].as_array().ok_or_else(||format!("E_SEMANTIC_FRAME: {key}"))}
 fn text<'a>(v:&'a Value,key:&str)->Result<&'a str>{v[key].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_SEMANTIC_FRAME: {key}"))}
 fn token<'a>(nodes:&'a[Value],id:usize)->Option<&'a Value>{nodes.get(id.checked_sub(1)?).filter(|v|v["id"].as_u64()==Some(id as u64))}
@@ -86,6 +87,7 @@ fn candidates(model:&StructureModel,bank:&Bank,language_model:&Value,original:&s
     let evidence=language_model["evidence"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
     let works=language_model["sourceWorks"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
     for frame in &bank.frames{cancelled(c)?;
+        if bank.role_compositions.iter().any(|proof|proof.generated_frame_id==frame.id){continue;}
         if !frame.source_roots.iter().all(|v|evidence.contains(v.as_str())||admitted.contains(v))||!frame.source_works.iter().all(|v|works.contains(v.as_str())||admitted.contains(v)){continue;}
         if coarse(predicate_node)!=frame.root_pos||interrogative(nodes)!=frame.interrogative||(!frame.interrogative&&question(graph)!=frame.question)||polarity(nodes)!=frame.polarity||(!frame.root_mood.is_empty()&&mood(predicate_node)!=frame.root_mood){continue;}
         let mut meaning=frame.template.clone();let mut resolved=vec![];let mut covered=BTreeSet::new();let mut unknown=vec![];
@@ -223,14 +225,16 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
     let mut out=BTreeMap::<String,Value>::new();let mut result_bytes=0u64;let extent=(nodes.len()as u64).saturating_mul(1024);
     if extent>memory{return Err("E_RESOURCE: joint semantic original token workspace".into());}
     for frame in &bank.frames{cancelled(c)?;
+        let composed=bank.role_compositions.iter().any(|proof|proof.generated_frame_id==frame.id);
         if !frame.source_roots.iter().all(|v|evidence.contains(v.as_str())||admitted.contains(v))||!frame.source_works.iter().all(|v|works.contains(v.as_str())||admitted.contains(v)){continue;}
-        if frame.question!=question_evidence(graph,nodes,semantic)||frame.polarity!=polarity(nodes){continue;}
+        if frame.question!=question_evidence(graph,nodes,semantic)||frame.polarity!=polarity(nodes)||composed&&frame.interrogative!=interrogative(nodes){continue;}
         let Some(root_slot)=frame.slots.iter().position(|slot|slot.path.is_empty())else{continue;};
         let lists=frame.slots.iter().map(|slot|bindings(model,&inventory,slot,original,nodes,aliases,c)).collect::<Result<Vec<_>>>()?;
         if lists.iter().any(Vec::is_empty){continue;}
         let mut order=vec![root_slot];order.extend((0..lists.len()).filter(|i|*i!=root_slot));
         let mut states=vec![];
         for (i,binding)in lists[root_slot].iter().enumerate(){
+            if composed&&token(nodes,binding.head).is_none_or(|n|coarse(n)!=frame.root_pos||!frame.root_mood.is_empty()&&mood(n)!=frame.root_mood){continue;}
             let mut choices=vec![usize::MAX;lists.len()];choices[root_slot]=i;
             let score=if binding.basis=="original-acquired-form"{12}else{4}+if id(graph,"root")==Some(binding.head){4}else{0};
             states.push(Assignment{choices,score,covered:binding.ids.iter().copied().collect(),predicate:binding.head});
@@ -242,6 +246,7 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
                 let observed=path(nodes,prior.predicate,binding.head).unwrap_or_default();
                 let same_position=if binding.head<prior.predicate{-1}else if binding.head>prior.predicate{1}else{0}==slot.position;
                 let compatible_pos=token(nodes,binding.head).is_some_and(|n|coarse(n)==slot.observed_pos);
+                if composed&&(!same_position||!compatible_pos||observed!=slot.path){continue;}
                 let mut score=prior.score+if binding.basis=="original-acquired-form"{12}else{4};
                 score+=if same_position{4}else{-4};score+=if compatible_pos{3}else{-2};
                 score+=if observed==slot.path{8}else{-(distance(&observed,&slot.path)as i64)};
@@ -266,11 +271,16 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
             // particular, negation, modality, conditions, time and other
             // modifiers are never discarded to force a complete reading.
             let unrepresented=nodes.iter().filter(|row|id(row,"id").is_some_and(|id|!state.covered.contains(&id))&&
-                row["partOfSpeech"]!="PUNCT"&&!frame.functional_witnesses.iter().any(|(_,surface)|row["surface"].as_str().is_some_and(|v|v.to_lowercase()==*surface)))
+                row["partOfSpeech"]!="PUNCT"&&!frame.functional_witnesses.iter().any(|(relation,surface)|row["surface"].as_str().is_some_and(|v|v.to_lowercase()==*surface)&&(!composed||row["relation"]==*relation)))
                 .map(|row|json!({"surface":row["surface"],"sourceSpan":row["byteSpan"],"relation":row["relation"]})).collect::<Vec<_>>();
+            if composed{
+                let current=nodes.iter().filter(|row|id(row,"id").is_some_and(|id|!state.covered.contains(&id))&&row["relation"]!="punct").filter_map(|row|Some((row["relation"].as_str()?.to_owned(),row["surface"].as_str()?.to_lowercase()))).collect::<BTreeSet<_>>();
+                let required=frame.functional_witnesses.iter().filter(|(relation,_)|relation!="punct").cloned().collect::<BTreeSet<_>>();
+                if current!=required{continue;}
+            }
             let owner_confirmable=all_source_grounded&&unrepresented.is_empty();
             let candidate=json!({"frame":frame.id,"meaningHypothesis":meaning,"resolvedRoles":resolved,"unrepresentedConstraints":unrepresented,
-                "jointScore":state.score,"allRolesBound":true,"originalLexicalFormsExact":all_exact,"allLexicalValuesSourceGrounded":all_source_grounded,"ownerConfirmable":owner_confirmable,"ownerReviewablePartial":true,"independentOriginalSurfaceReplay":false,
+                "jointScore":state.score,"allRolesBound":true,"actualFitDerivedComposedRoleFrame":composed,"actualComposedFrameIndependentlyQualifiedInBank":composed&&bank.independent_selection["independentTransferPassed"]==true,"originalLexicalFormsExact":all_exact,"allLexicalValuesSourceGrounded":all_source_grounded,"ownerConfirmable":owner_confirmable,"ownerReviewablePartial":true,"independentOriginalSurfaceReplay":false,
                 "sourceWorks":frame.source_works,"sourceRoots":frame.source_roots,"semanticMeaningEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
             let key=serde_json::to_string(&candidate["meaningHypothesis"]).map_err(|e|e.to_string())?;
             if out.get(&key).is_none_or(|old|candidate["ownerConfirmable"]==true&&old["ownerConfirmable"]!=true||
@@ -292,7 +302,7 @@ pub fn learn(model:&StructureModel,language_model:&Value,observations:&[Value],m
     let mut frames=BTreeMap::<String,Frame>::new();let mut fitting=BTreeSet::new();let mut held=BTreeSet::new();let mut fitting_roots=BTreeSet::new();let mut held_roots=BTreeSet::new();let mut fit_count=0;let mut unresolved=0;
     for row in observations{cancelled(c)?;if row["language"]!=model.language{continue;}let work=text(row,"sourceWork")?;match row["partition"].as_str(){Some("fit")=>{fitting.insert(work);fitting_roots.extend(array(row,"sourceRoots")?.iter().filter_map(Value::as_str));fit_count+=1;if let Some(frame)=template(model,row,memory,c)?{if let Some(prior)=frames.get_mut(&frame.id){prior.source_roots.extend(frame.source_roots);prior.source_works.extend(frame.source_works);}else{frames.insert(frame.id.clone(),frame);}}else{unresolved+=1;}},Some("selection")=>{held.insert(work);held_roots.extend(array(row,"sourceRoots")?.iter().filter_map(Value::as_str));},_=>return Err("E_SCOPE: semantic frame fit/selection partition".into())}}
     if fitting.len()<2||held.is_empty()||!fitting.is_disjoint(&held)||!fitting_roots.is_disjoint(&held_roots){return Err("E_SCOPE: independent original semantic frames required".into());}
-    let mut bank=Bank{schema:"asterion.control.dependency-semantic-frame-bank/1".into(),revision:String::new(),structure_revision:model.revision.clone(),frames:frames.into_values().collect(),fit_observations:fit_count,unresolved_observations:unresolved,independent_selection:Value::Null};
+    let mut bank=Bank{schema:"asterion.control.dependency-semantic-frame-bank/1".into(),revision:String::new(),structure_revision:model.revision.clone(),frames:frames.into_values().collect(),fit_observations:fit_count,unresolved_observations:unresolved,independent_selection:Value::Null,role_witnesses:vec![],role_compositions:vec![]};
     let mut selected=vec![];for row in observations.iter().filter(|r|r["partition"]=="selection"&&r["language"]==model.language){
         let original=text(row,"text")?;let graph=analyze(model,original,memory,c)?;let rows=candidates(model,&bank,language_model,original,&graph,&BTreeSet::new(),c)?;let expected=&row["tree"]["nodes"].as_array().and_then(|nodes|nodes.last()).ok_or("E_SEMANTIC_FRAME: held original meaning")?["meaning"];
         let unique=rows.iter().filter(|r|r["allContentGrounded"]==true).map(|r|&r["meaningHypothesis"]).collect::<Vec<_>>();let exact=!unique.is_empty()&&unique.iter().all(|meaning|*meaning==expected);
@@ -303,7 +313,7 @@ pub fn learn(model:&StructureModel,language_model:&Value,observations:&[Value],m
 pub fn validate_bank(model:&StructureModel,bank:&Bank)->Result<()>{
     if bank.schema!="asterion.control.dependency-semantic-frame-bank/1"||bank.structure_revision!=model.revision{return Err("E_SCOPE: structural semantic model changed".into());}
     let mut unsealed=bank.clone();unsealed.revision.clear();let actual=hash(&serde_json::to_vec(&unsealed).map_err(|e|e.to_string())?);
-    if bank.revision!=actual{return Err("E_SCOPE: semantic frame bank identity changed".into());}Ok(())
+    if bank.revision!=actual{return Err("E_SCOPE: semantic frame bank identity changed".into());}role_composition::validate(bank)?;Ok(())
 }
 pub fn interpret_graph(model:&StructureModel,bank:&Bank,language_model:&Value,original:&str,graph:&Value,semantic:&Value,memory:u64,c:&AtomicBool)->Result<Value>{
     interpret_graph_with_aliases(model,bank,language_model,original,graph,semantic,&[],memory,c)
@@ -413,29 +423,45 @@ pub fn fit_confirmed_continual(model:&StructureModel,base:&Bank,incumbent:Option
     if prior_roots.contains(latest){return Ok(json!({"state":"awaiting-independent-evidence","canonicalWrite":false,"assessment":{"independentTransferPassed":false,"reason":"no-untouched-new-held-observation"}}));}
     let fit=observations.iter().filter(|row|row["originalSource"].as_str().is_some_and(|id|id!=latest&&!protected.contains(id)&&!prior_roots.contains(id))).collect::<Vec<_>>();
     if fit.is_empty(){return Ok(json!({"state":"awaiting-independent-evidence","canonicalWrite":false,"assessment":{"independentTransferPassed":false,"reason":"need-new-disjoint-fit-observation"}}));}
-    let mut candidate=parent.clone();let mut sources=prior_roots.clone();let prior_ids=parent.frames.iter().map(|frame|frame.id.clone()).collect::<BTreeSet<_>>();let mut additions=0usize;let mut unresolved=0usize;
+    let mut direct=parent.clone();let mut sources=prior_roots.clone();let mut additions=0usize;let mut unresolved=0usize;
     for row in &fit{cancelled(c)?;if let Some(frame)=confirmed_frame(model,parent,language_model,row,memory,c)?{
-        sources.extend(frame.source_roots.iter().cloned());
-        if prior_ids.contains(&frame.id){continue;}
-        if let Some(known)=candidate.frames.iter_mut().find(|known|known.id==frame.id){known.source_roots.extend(frame.source_roots);known.source_works.extend(frame.source_works);}
-        else{candidate.frames.push(frame);additions+=1;}
+        sources.extend(frame.source_roots.iter().cloned());let w=role_composition::witness(&frame,row)?;
+        if !direct.role_witnesses.iter().any(|prior|prior.id==w.id){direct.role_witnesses.push(w);}
+        if let Some(known)=direct.frames.iter_mut().find(|known|known.id==frame.id){known.source_roots.extend(frame.source_roots);known.source_works.extend(frame.source_works);}
+        else{direct.frames.push(frame);additions+=1;}
     }else{unresolved+=1;}}
-    candidate.frames.sort_by(|a,b|a.id.cmp(&b.id));candidate.fit_observations+=fit.len();candidate.unresolved_observations+=unresolved;
-    candidate.independent_selection=json!({"predecessorRevision":parent.revision,"heldSelectionPending":true,"fitConfirmedCount":fit.len(),"newFrames":additions,"canonicalWrite":false});
-    candidate=sealed(candidate)?;
-    let assess=|row:&Value|->Result<(bool,bool)>{cancelled(c)?;let(_,_,original)=confirmed_identity(row,model)?;let graph=analyze(model,&original,memory,c)?;
-        let baseline=top_meaning(&joint_hypotheses(model,parent,language_model,&original,&graph,&Value::Null,&[],&prior_roots,memory,c)?);
-        let revised=top_meaning(&joint_hypotheses(model,&candidate,language_model,&original,&graph,&Value::Null,&[],&sources,memory,c)?);
-        Ok((baseline.as_ref()==Some(&row["meaning"]),revised.as_ref()==Some(&row["meaning"])))
-    };
-    let(baseline_exact,revised_exact)=assess(last)?;
-    let mut regressions=vec![];let mut previous=vec![];
-    for id in &protected{let (before,after)=assess(all[id])?;
-        if !after{regressions.push(id.clone());}previous.push(json!({"source":id,"predecessorExact":before,"candidateExact":after}));
+    // Older validated banks did not retain per-confirmation role witnesses.
+    // Recover only previously fitted original sources, never independently
+    // reserved hands-off assessments or inferred/generated meanings.
+    let known=direct.role_witnesses.iter().map(|w|w.source.clone()).collect::<BTreeSet<_>>();
+    for row in observations.iter().filter(|row|row["originalSource"].as_str().is_some_and(|id|prior_roots.contains(id)&&!protected.contains(id)&&!known.contains(id))){
+        cancelled(c)?;if let Some(original_frame)=confirmed_frame(model,parent,language_model,row,memory,c)?{
+            if let Some(frame)=direct.frames.iter_mut().find(|f|f.id==original_frame.id){let w=role_composition::witness(&original_frame,row)?;frame.source_roots.extend(original_frame.source_roots);frame.source_works.extend(original_frame.source_works);direct.role_witnesses.push(w);}
+        }
     }
-    let passed=additions>0&&revised_exact&&!baseline_exact&&regressions.is_empty();
-    protected.insert(latest.to_owned());
-    let assessment=json!({"predecessorRevision":parent.revision,"fitConfirmedCount":fit.len(),"fitSources":sources,"heldSource":last["originalSource"],"heldConfirmationSource":last["confirmationSource"],"protectedHeldSources":protected,"priorIndependentAssessment":previous,"regressions":regressions,"baselineExact":baseline_exact,"candidateExact":revised_exact,"newFrames":additions,"candidateHeldParametersUpdated":false,"heldSemanticHypothesisTransferOnly":true,"independentOriginalSurfaceReplay":false,"priorFramesPreserved":true,"independentTransferPassed":passed,"generalUnderstandingQualified":false,"canonicalWrite":false});
+    direct.frames.sort_by(|a,b|a.id.cmp(&b.id));direct.role_witnesses.sort_by(|a,b|a.id.cmp(&b.id));direct.fit_observations+=fit.len();direct.unresolved_observations+=unresolved;
+    direct.independent_selection=json!({"predecessorRevision":parent.revision,"heldSelectionPending":true,"fitConfirmedCount":fit.len(),"newFrames":additions,"canonicalWrite":false});
+    direct=sealed(direct)?;
+    // Freeze precisely one fit-selected structurally novel competitor.
+    // All participating roles, law evidence, and transformed frame are
+    // constructed before the independent original objective is opened.
+    let proposed=role_composition::propose(&direct,memory,c)?;
+    let mut composed=None;let mut composition_proof=Value::Null;
+    if let Some((frame,proof))=proposed{let mut competitor=direct.clone();composition_proof=serde_json::to_value(&proof).map_err(|e|e.to_string())?;competitor.frames.push(frame);competitor.frames.sort_by(|a,b|a.id.cmp(&b.id));competitor.role_compositions.push(proof);competitor=sealed(competitor)?;validate_bank(model,&competitor)?;composed=Some(competitor);}
+    let assess=|row:&Value,bank:&Bank,admitted:&BTreeSet<String>|->Result<(bool,Option<String>)>{cancelled(c)?;let(_,_,original)=confirmed_identity(row,model)?;let graph=analyze(model,&original,memory,c)?;
+        let hypotheses=joint_hypotheses(model,bank,language_model,&original,&graph,&Value::Null,&[],admitted,memory,c)?;
+        let exact=top_meaning(&hypotheses).as_ref()==Some(&row["meaning"]);let frame=if exact{hypotheses.iter().filter(|r|r["allRolesBound"]==true&&r["ownerReviewablePartial"]==true&&r["unrepresentedConstraints"].as_array().is_some_and(Vec::is_empty)&&r["meaningHypothesis"]==row["meaning"]).max_by_key(|r|r["jointScore"].as_i64().unwrap_or(i64::MIN)).and_then(|r|r["frame"].as_str().map(str::to_owned))}else{None};Ok((exact,frame))
+    };
+    let(baseline_exact,_)=assess(last,parent,&prior_roots)?;let(direct_exact,_)=assess(last,&direct,&sources)?;
+    let(composed_exact,composed_frame)=if let Some(bank)=&composed{assess(last,bank,&sources)?}else{(false,None)};
+    let actual_composition_transfer=!direct_exact&&composed_exact&&composed_frame.as_deref()==composition_proof["generated_frame_id"].as_str();
+    // Exact serde field names on the private proof use Rust snake_case.
+    let mut candidate=if actual_composition_transfer{composed.take().unwrap()}else{direct};
+    let revised_exact=if actual_composition_transfer{composed_exact}else{direct_exact};
+    let mut regressions=vec![];let mut previous=vec![];
+    for id in &protected{let(before,_)=assess(all[id],parent,&prior_roots)?;let(after,_)=assess(all[id],&candidate,&sources)?;if !after{regressions.push(id.clone());}previous.push(json!({"source":id,"predecessorExact":before,"candidateExact":after}));}
+    let passed=(additions>0||actual_composition_transfer)&&revised_exact&&!baseline_exact&&regressions.is_empty();protected.insert(latest.to_owned());
+    let assessment=json!({"predecessorRevision":parent.revision,"fitConfirmedCount":fit.len(),"fitSources":sources,"heldSource":last["originalSource"],"heldConfirmationSource":last["confirmationSource"],"protectedHeldSources":protected,"priorIndependentAssessment":previous,"regressions":regressions,"baselineExact":baseline_exact,"directWholeFrameOnlyCandidateExact":direct_exact,"candidateExact":revised_exact,"newFrames":additions,"actualFitFrozenCrossFamilyRoleCompositionProof":composition_proof,"actualWholeUnseenMeaningImprovementFromDerivedRoleComposition":actual_composition_transfer&&passed,"actualComposedCandidateExact":composed_exact,"actualComposedIndependentFrameIdentity":composed_frame,"candidateHeldParametersUpdated":false,"heldSemanticHypothesisTransferOnly":true,"independentOriginalSurfaceReplay":false,"priorFramesPreserved":true,"independentTransferPassed":passed,"generalUnderstandingQualified":false,"canonicalWrite":false});
     if passed{candidate.independent_selection=assessment.clone();candidate=sealed(candidate)?;}
     Ok(json!({"state":if passed{"local-candidate-assessed"}else{"retained-prior"},"assessment":assessment,"candidate":if passed{json!(candidate)}else{Value::Null},"canonicalWrite":false,"candidateActivationAuthorized":false,"externalEffectsAuthorized":false}))
 }

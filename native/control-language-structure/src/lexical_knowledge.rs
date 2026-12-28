@@ -81,6 +81,18 @@ impl Bank{
     pub fn original_concept(&mut self,synset:&str,cancel:&AtomicBool)->Result<Option<Value>>{
         let source=self.concept(synset,cancel)?;if source.is_null(){return Ok(None);}let file=source["sourceFile"].as_str().ok_or("E_INTEGRITY: original concept source file")?;Ok(Some(json!({"synset":synset,"originalSynset":source,"sourceRoot":SOURCE_ROOT,"originalSynsetFileSha256":manifest()?["sourceFiles"][file],"semanticMeaningEstablished":false})))
     }
+    /// Exact lexical existence and original record evidence without
+    /// loading any sense definitions or ranking an objective context. Used
+    /// as an independent generic lexical constraint on measured glyph paths,
+    /// never as evidence that a printed source word or a world fact exists.
+    pub fn exact_lexeme_evidence(&mut self,word:&str,cancel:&AtomicBool)->Result<Option<Value>>{
+        let key=norm(word);if key.is_empty(){return Ok(None);}
+        let entry=self.lexical(&key,cancel)?;let Some(rows)=entry["senses"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};
+        let index=manifest()?;let mut witnesses=BTreeMap::new();
+        for row in rows{cancelled(cancel)?;let Some(file)=row["sourceFile"].as_str()else{continue;};let Some(pin)=index["sourceFiles"][file].as_str()else{continue;};if row["lemma"].as_str().is_none_or(|v|norm(v)!=key){continue;}witnesses.entry(file.to_string()).or_insert_with(||json!({"sourceFile":file,"sourceFileSha256":pin,"originalLemma":row["lemma"],"originalPartOfSpeech":row["pos"]}));}
+        if witnesses.is_empty(){return Ok(None);}
+        Ok(Some(json!({"exactNormalizedOriginalLexeme":key,"originalLexicalSourceRoot":SOURCE_ROOT,"originalLexicalArchiveSha256":ORIGINAL_SHA256,"originalLexemeRecordSha256":hash(&serde_json::to_vec(&entry).map_err(|e|e.to_string())?),"exactOriginalLexicalWitnesses":witnesses,"printedIdentityOrWorldTruthEstablished":false})))
+    }
     /// Score possible senses by distinctive original definition/member
     /// words. The independently supplied examples never fit these weights.
     /// No contextual rank is represented as an established world fact.

@@ -125,7 +125,7 @@ fn text(p:&Program)->Option<(String,Value)>{let order=p.orders.get(p.order)?;let
 fn next(p:&mut Program){for i in (0..p.digits.len()).rev(){p.digits[i]+=1;if p.digits[i]<p.slots[i].forms.len(){return;}p.digits[i]=0;}p.order=p.order.saturating_add(1);}
 fn recover(s:&Interaction,p:&Program,pack:&control_language_structure::multilingual_pack::Pack,generated:&str,g:&Value,grant:&Value,c:&AtomicBool)->Result<Option<(bool,Value)>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(None);};let roots=nodes.iter().filter(|n|n["head"]==0&&pos(n)=="VERB").collect::<Vec<_>>();let [root]=roots.as_slice()else{return Ok(None);};let Some(root_id)=id(root)else{return Ok(None);};let Some((index,children))=graph_index(nodes)else{return Ok(None);};
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut composer=Composer{s,text:generated,surface_replay:true,desired_scope:false,model:&pack.model,pack:Some(pack),nodes,index,children,covered:BTreeSet::new(),active:BTreeSet::new(),forms:BTreeMap::new(),witnesses:vec![],memory,remaining:(nodes.len()as u64).saturating_mul(8).max(1),ask:false,repair_end:None,repair_witness:Value::Null,c};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut composer=Composer{s,text:generated,surface_replay:true,desired_scope:false,model:&pack.model,pack:Some(pack),nodes,index,children,covered:BTreeSet::new(),active:BTreeSet::new(),forms:BTreeMap::new(),witnesses:vec![],reference_memo:None,query_binders:nested_query::binders(nodes,false),memory,remaining:(nodes.len()as u64).saturating_mul(8).max(1),ask:false,repair_end:None,repair_witness:Value::Null,c};
  let Some(clause)=composer.clause(root_id)?else{return Ok(None);};if composer.covered.len()!=nodes.len(){return Ok(None);}
  let forms=words(&composer.forms(root_id)?);let predicate=&p.target_atom.arguments[0];let Some(lemma)=predicate["lemma"].as_str()else{return Ok(None);};let exact_predicate=forms.len()==1&&forms.first().is_some_and(|v|v==lemma);
  let mut agreement=vec![];let mut agreement_valid=true;
@@ -215,3 +215,5 @@ pub(in crate::cognition::workspace::dialogue) fn search(s:&Interaction,a:&Atom,c
  }
 }
 pub(in crate::cognition::workspace::dialogue) fn query_search(s:&Interaction,a:&Atom,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<ResultState,String>{super::canonical_surface::search(s,a,true,cursor,grant,c)}
+
+pub(in crate::cognition::workspace::dialogue) fn remember_canonical_surface(s:&mut Interaction,v:&Value,grant:&Value)->Result<(),String>{super::canonical_surface::remember(s,v,grant)}

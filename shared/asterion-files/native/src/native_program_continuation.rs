@@ -439,7 +439,7 @@ fn operand_paths(e:&Value)->Result<Vec<String>,String>{
             }
             return Ok(e["args"].as_array().ok_or("E_TYPE: primitive args")?.iter().enumerate().map(|(i,_)|format!("/args/{i}")).collect());
         },
-        "compare"|"integer"|"arithmetic"|"concat"|"merge"=>return Ok(e["args"].as_array().ok_or("E_TYPE: primitive args")?.iter().enumerate().map(|(i,_)|format!("/args/{i}")).collect()),
+        "source.resource"|"compare"|"integer"|"arithmetic"|"concat"|"merge"=>return Ok(e["args"].as_array().ok_or("E_TYPE: primitive args")?.iter().enumerate().map(|(i,_)|format!("/args/{i}")).collect()),
         "array"=>return Ok(e["items"].as_array().ok_or("E_TYPE: array items")?.iter().enumerate().map(|(i,_)|format!("/items/{i}")).collect()),
         "record"=>return Ok(e["fields"].as_object().ok_or("E_TYPE: record fields")?.keys().map(|k|format!("/fields/{}",pointer_key(k))).collect()),
         "get"=>{let mut p=vec!["/value".into()];if !e["path"].is_string(){p.push("/path".into());}return Ok(p);},

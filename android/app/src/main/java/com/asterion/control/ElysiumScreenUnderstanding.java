@@ -44,6 +44,32 @@ final class ElysiumScreenUnderstanding {
         private final LinkedHashMap<String,JSONObject> semanticPairSources=new LinkedHashMap<>();
         private final LinkedHashMap<String,JSONObject> trackingSources=new LinkedHashMap<>();
         private final LinkedHashMap<String,JSONObject> voiceSources=new LinkedHashMap<>();
+        // A final admitted acoustic candidate, observed before native
+        // interpretation finishes. Never durable or replayed as a command.
+        private record FormingVoice(String invocation,String text,NativeVoiceMicrophone.AcceptedPcmReceipt pcm,String revision,JSONObject interruption){}
+        private FormingVoice formingVoice,interruptedVoice;
+        synchronized void prepareVoiceInput(String text,NativeVoiceMicrophone.AcceptedPcmReceipt pcm,String revision,JSONObject interruption){
+            if(closed||pcm==null||text==null||text.isBlank())return;
+            formingVoice=new FormingVoice("elysium-screen-"+UUID.randomUUID(),text,pcm,revision,interruption);
+        }
+        synchronized String markInterruptedVoiceInput(long epoch)throws Exception{
+            if(!current()||formingVoice==null||formingVoice.pcm().epoch()!=epoch)return null;
+            interruptedVoice=formingVoice;
+            return NexusLibraryProtocol.hash(formingVoice.text().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        synchronized void unmarkInterruptedVoiceInput(long epoch){if(interruptedVoice!=null&&interruptedVoice.pcm().epoch()==epoch)interruptedVoice=null;}
+        private JSONObject voiceRequest(String invocation,String text)throws Exception{
+            return new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation).put("text",text).put("language","auto").put("project","Control").put("conversation_id","elysium-screen:"+frameIdentity);
+        }
+        private void retainInterruptedVoice(JSONObject previousInterruption)throws Exception{
+            if(interruptedVoice==null||previousInterruption==null||!"forming-response".equals(previousInterruption.optString("actualNativeInterruptedHostStage"))||interruptedVoice.pcm().epoch()!=previousInterruption.optLong("actualPreviousHostVoiceTurnEpoch",-1))return;
+            FormingVoice prior=interruptedVoice;String utterance=ControlNativeCognition.transientSourceIdentity(voiceRequest(prior.invocation(),prior.text()));
+            JSONObject source=null;
+            for(JSONObject old:voiceSources.values()){JSONObject b=new JSONObject(old.getString("text"));if(utterance.equals(b.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").optString("actualNativeUtteranceSource"))){source=old;break;}}
+            if(source==null)source=ElysiumReviewedVoiceSource.source(prior.pcm(),prior.text(),utterance,reviewed.getString("sourceRoot"),frozenElapsed,generation,originalWidth,originalHeight,prior.revision());
+            if(source!=null){voiceSources.put(source.getString("sourceRoot"),source);utteranceSources.add(utterance);}
+            interruptedVoice=null;
+        }
         private Object trackingScope;
         private final HashSet<String> utteranceSources=new HashSet<>(),acquiredAnalyses=new HashSet<>();
         private Lease(Context app,CaptureService.Frame frame,ControlScreenContext.Session capture,long captureSession){
@@ -57,7 +83,7 @@ final class ElysiumScreenUnderstanding {
             return frame!=null&&frame.generation==generation&&CaptureService.observationSession(frame)==capture&&!closed;
         }
         @Override public synchronized void close(){
-            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}retireReviewedEndpoint();reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();nativeVisualAttempts=0;lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();trackingScope=null;
+            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}retireReviewedEndpoint();reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();nativeVisualAttempts=0;lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;trackingScope=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
             if(!current()){close();throw new InterruptedException("elysium_screen_observation_revoked");}if(cancelled.getAsBoolean())throw new InterruptedException("elysium_screen_observation_revoked");
@@ -162,7 +188,7 @@ final class ElysiumScreenUnderstanding {
                 String root=source.getString("sourceRoot");if(!trackingSources.containsKey(root)&&trackingSources.size()>=8){trackingSources.remove(trackingSources.keySet().iterator().next());discourse=null;utteranceSources.clear();}trackingSources.put(root,source);
             }
         }
-        synchronized void retireSpeechSources(){if(!voiceSources.isEmpty()){voiceSources.clear();discourse=null;utteranceSources.clear();}}
+        synchronized void retireSpeechSources(){formingVoice=null;interruptedVoice=null;if(!voiceSources.isEmpty()){voiceSources.clear();discourse=null;utteranceSources.clear();}}
         JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{return askInternal(question,null,null,null,cancelled,engine);}
         JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,BooleanSupplier cancelled,Engine engine)throws Exception{return askInternal(acceptedRecognitionCandidate,actualPcm,null,null,cancelled,engine);}
         JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,String nativeRevision,BooleanSupplier cancelled,Engine engine)throws Exception{return askInternal(acceptedRecognitionCandidate,actualPcm,nativeRevision,null,cancelled,engine);}
@@ -195,9 +221,19 @@ final class ElysiumScreenUnderstanding {
                 }}}finally{Arrays.fill(pending.latestEndpoint(),(byte)0);}}
             }
             String invocation="elysium-screen-"+UUID.randomUUID();
-            JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation).put("text",question).put("language","auto").put("project","Control").put("conversation_id","elysium-screen:"+frameIdentity);
+            synchronized(this){if(voicePcm!=null&&formingVoice!=null&&formingVoice.pcm().epoch()==voicePcm.epoch()&&formingVoice.text().equals(question))invocation=formingVoice.invocation();}
+            JSONObject request=voiceRequest(invocation,question);
             JSONObject prior;Set<String> priorTurns;Object activeTracking;
-            synchronized(this){check(cancelled);retireTrackingIfRevoked();if(voicePcm!=null){JSONObject interruption=null;if(previousInterruption!=null){for(JSONObject previous:voiceSources.values()){JSONObject b=new JSONObject(previous.getString("text"));if(b.getJSONObject("actualForegroundPcmCaptureReceipt").optLong("actualNativeVoiceTurnEpoch",-1)==previousInterruption.optLong("actualPreviousHostVoiceTurnEpoch",-2)){interruption=new JSONObject(previousInterruption.toString()).put("actualPreviousReviewedVoiceSourceRoot",previous.getString("sourceRoot"));break;}}}JSONObject voice=ElysiumReviewedVoiceSource.source(voicePcm,question,ControlNativeCognition.transientSourceIdentity(request),reviewed.getString("sourceRoot"),frozenElapsed,generation,originalWidth,originalHeight,nativeRevision,interruption);if(voice!=null){if(voiceSources.size()>=4){voiceSources.remove(voiceSources.keySet().iterator().next());discourse=null;utteranceSources.clear();voiceSources.clear();}voiceSources.put(voice.getString("sourceRoot"),voice);}}sources.put(reviewed);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);for(JSONObject v:trackingSources.values())sources.put(v);
+            synchronized(this){check(cancelled);retireTrackingIfRevoked();if(voicePcm!=null){
+                // If the owner explicitly interrupted native processing,
+                // preserve the exact previous independently accepted input
+                // even if its cancelled interpretation never committed.
+                if(interruptedVoice!=null){
+                    boolean priorAdmitted=false;for(JSONObject old:voiceSources.values()){JSONObject b=new JSONObject(old.getString("text"));if(b.getJSONObject("actualForegroundPcmCaptureReceipt").optLong("actualNativeVoiceTurnEpoch",-1)==interruptedVoice.pcm().epoch()){priorAdmitted=true;break;}}
+                    if(voiceSources.size()>=4||voiceSources.size()>=3&&!priorAdmitted){voiceSources.clear();discourse=null;utteranceSources.clear();}
+                }
+                retainInterruptedVoice(previousInterruption);
+                JSONObject interruption=null;if(previousInterruption!=null){for(JSONObject previous:voiceSources.values()){JSONObject b=new JSONObject(previous.getString("text"));if(b.getJSONObject("actualForegroundPcmCaptureReceipt").optLong("actualNativeVoiceTurnEpoch",-1)==previousInterruption.optLong("actualPreviousHostVoiceTurnEpoch",-2)){interruption=new JSONObject(previousInterruption.toString()).put("actualPreviousReviewedVoiceSourceRoot",previous.getString("sourceRoot"));break;}}}JSONObject voice=ElysiumReviewedVoiceSource.source(voicePcm,question,ControlNativeCognition.transientSourceIdentity(request),reviewed.getString("sourceRoot"),frozenElapsed,generation,originalWidth,originalHeight,nativeRevision,interruption);if(voice!=null){if(voiceSources.size()>=4){voiceSources.remove(voiceSources.keySet().iterator().next());discourse=null;utteranceSources.clear();voiceSources.clear();}voiceSources.put(voice.getString("sourceRoot"),voice);}}sources.put(reviewed);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);for(JSONObject v:trackingSources.values())sources.put(v);
                 String currentTurn=ControlNativeCognition.transientSourceIdentity(request);var keep=voiceSources.entrySet().iterator();while(keep.hasNext()){var entry=keep.next();JSONObject body=new JSONObject(entry.getValue().getString("text"));String utterance=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").getString("actualNativeUtteranceSource");if(!utterance.equals(currentTurn)&&!utteranceSources.contains(utterance)){keep.remove();continue;}sources.put(entry.getValue());}
                 prior=discourse;priorTurns=Set.copyOf(utteranceSources);activeTracking=trackingSources.isEmpty()?null:trackingScope;}
             request.put("reviewedSources",sources);if(voicePcm!=null)request.put("nativeSpeechExpressionRequested",true);

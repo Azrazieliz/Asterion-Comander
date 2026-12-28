@@ -687,7 +687,13 @@ impl<'a, 'source> Linker<'a, 'source> {
     }
     fn load_constant(&self, node: &mut Value, resolved: &ResolvedSymbol) -> Result<(), String> {
         if !resolved.constant {
-            return Err("E_UNSUPPORTED: first-class repository function values require a qualified closure representation".into());
+            // Preserve a source-owned callable reference as its exact
+            // qualified identity. The value frontend admits nonescaping
+            // lexical aliases; transporting an arbitrary function as JSON
+            // or invoking a dynamic host object remains unsupported.
+            let mut reference=json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});
+            for key in ["lineno","col_offset","end_lineno","end_col_offset"]{if let Some(v)=node.get(key){reference[key]=v.clone();}}
+            *node=reference;return Ok(());
         }
         let mut literal = (*self.units[&resolved.module].bindings(&resolved.module, self.cancel)?.constants[&resolved.symbol]).clone();
         // Lower the actual declaration value, but leave the selected source
@@ -976,7 +982,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         definitions.insert(id, function);
     }
     let linked = python_source::import(
-        &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"entry":qualified(&entry_module,&entry_symbol)}),
+        &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"entry":qualified(&entry_module,&entry_symbol),"nativeSourceResourceOverlay":snapshot["nativeSourceResourceOverlay"]==true&&original_symbol.starts_with("__asterion_owned_")}),
     )?;
     // Recover the exact original-module coordinates rather than treating
     // the synthetic joined closure as an editable file.

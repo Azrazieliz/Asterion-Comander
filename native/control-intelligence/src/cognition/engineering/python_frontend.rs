@@ -13,6 +13,7 @@ type Scope = BTreeMap<String, Value>;
 const FRAME: &str = "$python-defining-frame";
 const OPTIONAL: &str = "$python-optional-ellipsis";
 const CLOSURE: &str = "$python-local-function";
+const CALLABLE: &str = "$python-original-callable";
 const UNBOUND: &str = "$python-unbound-local";
 fn ellipsis(node: &Value) -> bool {
     kind(node) == "Constant" && node["value"]["_unsupportedPythonConstant"] == "ellipsis"
@@ -25,7 +26,7 @@ fn ordinary_binding(value: &Value) -> Result<Value, String> {
         Ok(
             json!({"op":"assert","condition":at(pair.clone(),json!(0)),"value":at(pair.clone(),json!(1)),"code":"E_UNSUPPORTED: Python Ellipsis cannot escape the JSON value profile"}),
         )
-    } else if value.get(CLOSURE).is_some() {
+    } else if value.get(CLOSURE).is_some() || value.get(CALLABLE).is_some() {
         Err("E_UNSUPPORTED: a local function cannot escape as a JSON value".into())
     } else if value.get(UNBOUND).is_some() {
         Err("E_SCOPE: Python local is read before an admitted assignment".into())
@@ -412,6 +413,7 @@ struct Compiler<'a> {
     intrinsics: BTreeMap<String, String>,
     next: u64,
     lifted: u64,
+    virtual_source_overlay: bool,
 }
 impl<'a> Compiler<'a> {
     fn fresh(&mut self) -> String {
@@ -715,6 +717,19 @@ impl<'a> Compiler<'a> {
                     .as_array()
                     .filter(|v| v.len() == 1)
                     .ok_or("E_UNSUPPORTED: chained assignment may alias mutable values")?;
+                if kind(&targets[0])=="Name"&&kind(&statement["value"])=="Name"{
+                    let original=name(&statement["value"]["id"])?;
+                    let callable=if let Some(v)=scope.get(&original){
+                        (v.get(CLOSURE).is_some()||v.get(CALLABLE).is_some()).then(||v.clone())
+                    }else if self.definitions.contains_key(&original){
+                        Some(json!({CALLABLE:original}))
+                    }else{None};
+                    if let Some(value)=callable{
+                        let target=name(&targets[0]["id"])?;
+                        scope.insert(target.clone(),value);owned.remove(&target);
+                        return self.block(rest,scope,owned,end,depth+1);
+                    }
+                }
                 let mut references = BTreeSet::new();
                 names_in(&statement["value"], &mut references);
                 for n in references {
@@ -1353,6 +1368,13 @@ impl<'a> Compiler<'a> {
                 )?,
             ));
         }
+        if let Some(original)=scope.get(&id).and_then(|v|v.get(CALLABLE)).and_then(Value::as_str).map(str::to_owned){
+            let definition=self.definitions.get(&original).ok_or("E_DEPENDENCY: exact original callable alias is no longer available")?;
+            let signature=Signature::read(definition)?;
+            let values=self.signature_call(&signature,args,keywords,scope,depth+1)?;
+            self.function(&original)?;
+            return Ok(json!({"op":"call","name":original,"args":values}));
+        }
         if scope.contains_key(&id) {
             return Err("E_UNSUPPORTED: a local value shadows the callable; indirect function values are not admitted".into());
         }
@@ -1365,8 +1387,55 @@ impl<'a> Compiler<'a> {
             self.function(&id)?;
             return Ok(json!({"op":"call","name":id,"args":values}));
         }
+        // Original resource lowering has already bound the exact source
+        // builtin/module or lexical handle and passed an explicit isolated
+        // data carrier. The spelling is admitted only in that synthetic
+        // compilation context, never as an ordinary unresolved Python name.
+        if self.virtual_source_overlay {
+            if let Some(operation)=id.strip_prefix("__asterion_owned_virtual_source_") {
+                if !keywords.is_empty()||args.iter().any(|a|kind(a)=="Starred"){return Err("E_TYPE: exact virtual source resource operand binding".into());}
+                let arity=match operation{
+                    "path"=>None,
+                    "path_parent"|"path_name"|"path_suffix"|"path_stem"|"json_loads"=>Some(1),
+                    "json_dumps"=>Some(2),
+                    "seal"=>Some(1),
+                    "close"|"closed"|"flush"|"tell"|"file_name"|"file_mode"|"readable"|"writable"|"seekable"|"exists"|"is_file"|"is_dir"|"json_load"=>Some(2),
+                    "read"|"readline"|"readlines"|"write"|"writelines"|"read_text"|"unlink"|"rename"|"replace"=>Some(3),
+                    "seek"|"json_dump"|"write_text"|"mkdir"=>Some(4),
+                    "open"=>Some(5),
+                    _=>return Err("E_SCOPE: unknown isolated source resource operation".into()),
+                };
+                if arity.is_some_and(|n|args.len()!=n){return Err("E_TYPE: isolated source resource operand count".into());}
+                let values=args.iter().map(|a|self.expression(a,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;
+                return Ok(json!({"op":"source.resource","operator":operation,"args":values}));
+            }
+        }
         if !keywords.is_empty() || args.iter().any(|a| kind(a) == "Starred") {
             return Err("E_UNSUPPORTED: builtin keyword or expanded arguments".into());
+        }
+        if id=="isinstance"&&args.len()==2{
+            let target=&args[1];let classes=if kind(target)=="Tuple"{target["elts"].as_array().ok_or("E_TYPE: isinstance type tuple")?.clone()}else{vec![target.clone()]};
+            if classes.is_empty(){let value=self.expression(&args[0],scope,depth+1)?;let(b,_)=self.expression_once(value);return Ok(local(vec![b],constant(json!(false))));}
+            let value=self.expression(&args[0],scope,depth+1)?;let(binding,value)=self.expression_once(value);
+            let mut types=vec![];
+            for class in &classes{
+                if kind(class)!="Name"{return Err("E_SCOPE: isinstance requires exact unshadowed represented builtin types".into());}
+                let class=name(&class["id"])?;
+                if scope.contains_key(&class)||self.definitions.contains_key(&class){return Err("E_SCOPE: source custom isinstance class identity remains unresolved".into());}
+                match class.as_str(){
+                    "int"=>{types.push(is_type(value.clone(),"integer"));types.push(is_type(value.clone(),"boolean"));},
+                    "bool"=>types.push(is_type(value.clone(),"boolean")),
+                    "str"=>types.push(is_type(value.clone(),"string")),
+                    "list"=>types.push(is_type(value.clone(),"array")),
+                    "dict"=>types.push(is_type(value.clone(),"object")),
+                    "float"=>types.push(json!({"op":"and","items":[is_type(value.clone(),"number"),{"op":"not","value":is_type(value.clone(),"integer")}]})),
+                    // Tuple identity is projected into arrays; do not make
+                    // a false distinction from the original list class.
+                    "object"=>types.push(constant(json!(true))),
+                    _=>return Err("E_SCOPE: isinstance source type identity is outside represented value classes".into()),
+                }
+            }
+            return Ok(local(vec![binding],json!({"op":"or","items":types})));
         }
         if matches!(id.as_str(),"any"|"all")&&args.len()==1&&kind(&args[0])=="GeneratorExp"{return self.generator_quantifier(&args[0],scope,id=="any",depth+1);}
         let mut values = args
@@ -1375,6 +1444,45 @@ impl<'a> Compiler<'a> {
             .collect::<Result<Vec<_>, _>>()?;
         match (id.as_str(), values.len()) {
             ("len", 1) => Ok(json!({"op":"length","value":values.remove(0)})),
+            ("list" | "tuple", 0) => Ok(constant(json!([]))),
+            ("dict",0)=>Ok(constant(json!({}))),
+            ("dict",1)=>{
+                let value=values.remove(0);let(binding,v)=self.expression_once(value);
+                let item=self.fresh();let i=self.fresh();let acc=self.fresh();
+                let pair=variable(&item);
+                let entry=json!({"op":"assert","condition":compare("eq",json!({"op":"length","value":pair}),constant(json!(2))),"value":{"op":"object","entries":{"op":"array","items":[pair]}},"code":"E_TYPE: exact Python dictionary pair arity"});
+                let converted=json!({"op":"fold","value":v.clone(),"initial":constant(json!({})),"itemName":item,"indexName":i,"accumulatorName":acc,"body":{"op":"merge","replace":true,"args":[variable(&acc),entry]}});
+                let out=choose(is_type(v.clone(),"object"),v,converted);
+                Ok(local(vec![binding],out))
+            },
+            ("enumerate",1|2)=>{
+                let start=if values.len()==2{values.pop().unwrap()}else{constant(json!(0))};
+                let sequence=self.finite_iterable(values.remove(0),false);
+                let (s,seq)=self.expression_once(sequence);let (n,start)=self.expression_once(start);
+                let item=self.fresh();let i=self.fresh();let acc=self.fresh();
+                let ordinal=json!({"op":"integer","operator":"add","args":[boolean_number(start),variable(&i)]});
+                Ok(local(vec![s,n],json!({"op":"fold","value":seq,"initial":constant(json!([])),"itemName":item,"indexName":i,"accumulatorName":acc,"body":{"op":"concat","args":[variable(&acc),{"op":"array","items":[{"op":"array","items":[ordinal,variable(&item)]}]}]}})))
+            },
+            ("zip",n)=>{
+                if n==0{return Ok(constant(json!([])));}
+                let mut bindings=vec![];let mut sequences=vec![];
+                for value in values{let seq=self.finite_iterable(value,false);let(b,v)=self.expression_once(seq);bindings.push(b);sequences.push(v);}
+                let mut shortest=json!({"op":"length","value":sequences[0]});
+                for seq in &sequences[1..]{
+                    let length=json!({"op":"length","value":seq});
+                    shortest=choose(numeric_compare("le",shortest.clone(),length.clone()),shortest,length);
+                }
+                let i=self.fresh();let ordinal=self.fresh();
+                let items=sequences.iter().map(|seq|json!({"op":"at","value":seq,"key":variable(&i)})).collect::<Vec<_>>();
+                Ok(local(bindings,json!({"op":"map","value":{"op":"range","start":constant(json!(0)),"end":shortest},"itemName":i,"indexName":ordinal,"body":{"op":"array","items":items}})))
+            },
+            ("sum",1|2)=>{
+                let seed=if values.len()==2{values.pop().unwrap()}else{constant(json!(0))};let sequence=self.finite_iterable(values.remove(0),false);
+                let (binding,seed)=self.expression_once(boolean_number(seed));
+                let seed=local(vec![binding],json!({"op":"assert","condition":is_type(seed.clone(),"integer"),"value":seed,"code":"E_TYPE: represented Python sum requires integer start"}));
+                let item=self.fresh();let ordinal=self.fresh();let acc=self.fresh();
+                Ok(json!({"op":"fold","value":sequence,"initial":seed,"itemName":item,"indexName":ordinal,"accumulatorName":acc,"body":{"op":"integer","operator":"add","args":[boolean_number(variable(&acc)),boolean_number(variable(&item))]}}))
+            },
             ("list" | "tuple", 1) => {
                 let value = values.remove(0);
                 Ok(choose(
@@ -1604,6 +1712,9 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         intrinsics,
         next: 0,
         lifted: 0,
+        virtual_source_overlay: request["nativeSourceResourceOverlay"]==true
+            && entry.contains("__asterion_owned_")
+            && request["sourcePath"]=="<exact-repository-closure>",
     };
     let scope = compiler.function_scope(&signature, &definition["body"], Scope::new(), true);
     let statements = definition["body"]
