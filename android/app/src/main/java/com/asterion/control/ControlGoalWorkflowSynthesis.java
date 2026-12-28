@@ -208,8 +208,12 @@ final class ControlGoalWorkflowSynthesis {
     static JSONObject qualifyWholeWorkflow(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             String project,String conversation,String baselineName,String baselineDigest,JSONArray replacementRefs,JSONArray selectedSources,
             JSONArray assessmentSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,ControlNativeCognition.Kernel call)throws Exception{
-        if(project.isBlank()||conversation.isBlank()||replacementRefs.length()==0||replacementRefs.length()>16)
-            throw new SecurityException("Exact original whole workflow baseline and source-derived replacements required.");
+        if(project.isBlank()||conversation.isBlank()||replacementRefs==null||replacementRefs.length()>16)
+            throw new SecurityException("Exact original whole workflow baseline and source scope required.");
+        // An explicitly empty replacement list means derive a pure source
+        // repair from separately selected original construction/assessment
+        // scopes. It does not activate a candidate or grant new source access.
+        final boolean autonomous=replacementRefs.length()==0;
         JSONObject ctx=cognition.reviewedContext(project,conversation);
         JSONObject discourse=ctx==null?null:ctx.optJSONObject("discourse");
         JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
@@ -255,12 +259,30 @@ final class ControlGoalWorkflowSynthesis {
             .put("baselineCapsule",baseline).put("reviewedReplacements",replacements)
             .put("sourceObservations",sources.observations).put("sourceScopes",sources.scopes).put("wholeWorkflowAssessmentSourceIds",assessmentSourceIds)
             .put("grant",new JSONObject().put("memoryBytes",192L<<20).put("steps",12000L).put("work",12000L));
+        if(autonomous){
+            if(assessmentSourceIds==null||assessmentSourceIds.length()==0)throw new SecurityException("Select genuinely independent whole-workflow assessment sources.");
+            LinkedHashSet<String> held=new LinkedHashSet<>();
+            for(int i=0;i<assessmentSourceIds.length();i++)if(!held.add(assessmentSourceIds.getString(i)))throw new SecurityException("Duplicate original assessment source.");
+            LinkedHashSet<String> fit=new LinkedHashSet<>(),selected=new LinkedHashSet<>();
+            for(int i=0;i<sources.observations.length();i++){
+                JSONObject row=sources.observations.getJSONObject(i);
+                String id=row.getString("sourceId");selected.add(id);
+                if(!held.contains(id)&&!row.optBoolean("originalSourceOperatorOnly")&&!row.optBoolean("providerReportedOnly"))fit.add(id);
+            }
+            if(fit.isEmpty()||!selected.containsAll(held))throw new SecurityException("Select separate original workflow construction and independent assessment observations.");
+            q.put("autonomousWorkflowEvolution",true).put("wholeWorkflowConstructionSourceIds",new JSONArray(fit));
+        }
         if(scopeDigest!=null&&!scopeDigest.isBlank()){
             if(mappingDigest==null||!scopeDigest.matches("[0-9a-f]{64}")||!mappingDigest.matches("[0-9a-f]{64}"))
                 throw new SecurityException("Exact original full-workflow assessment mapping review required.");
             q.put("wholeWorkflowScopeDigest",scopeDigest).put("selectedWholeWorkflowMappingDigest",mappingDigest);
         }
-        if(checkpoint!=null)q.put("wholeWorkflowCheckpoint",checkpoint);
+        if(checkpoint!=null){
+            JSONObject cursor=checkpoint.optJSONObject("body");
+            boolean autoCursor=cursor!=null&&"asterion.control.autonomous-workflow-evolution-cursor/1".equals(cursor.optString("schema"));
+            if(autoCursor!=autonomous)throw new SecurityException("Autonomous source derivation and reviewed replacement cursors cannot be interchanged.");
+            q.put(autonomous?"autonomousWorkflowCheckpoint":"wholeWorkflowCheckpoint",checkpoint);
+        }
         JSONObject result=call.call(q);
         Selected now=select(app,ts,store,project,conversation,selectedSources,call,false);
         JSONObject current=cognition.reviewedContext(project,conversation),d=current==null?null:current.optJSONObject("discourse");
@@ -276,7 +298,8 @@ final class ControlGoalWorkflowSynthesis {
         }
         for(int i=0;i<sources.evidenceDependencies.length();i++)work.add(sources.evidenceDependencies.getString(i));
         return result.put("sourceDependencies",sources.sourceDependencies).put("hostEvidenceTaskDependencies",new JSONArray(work))
-            .put("hostOriginalBaselineAndIndependentWorkflowSourcesRevalidated",true).put("activationAuthorized",false);
+            .put("hostOriginalBaselineAndIndependentWorkflowSourcesRevalidated",true)
+            .put("hostAutonomousWorkflowFitAndIndependentSourcesRevalidated",autonomous).put("activationAuthorized",false);
     }
     static JSONObject prepareIndependentIntelligenceSuite(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,
             String project,String conversation,String objective,JSONArray selectedSources,JSONArray inputSourceIds,JSONArray oracleSourceIds,

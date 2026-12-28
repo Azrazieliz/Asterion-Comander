@@ -7,6 +7,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
+#[path="autonomous_workflow_repair.rs"] mod autonomous_workflow_repair;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: whole workflow revision {k}"))}
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: whole workflow revision".into())}else{Ok(())}}
@@ -150,13 +151,21 @@ fn mappings(rows:&[Value],inputs:&[(String,Value)],outputs:&[(String,Value)],c:&
     Ok(beam.into_iter().map(|(s,_,b)|(s,b)).collect())
 }
 pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
+    if q["autonomousWorkflowEvolution"]==true{return autonomous_workflow_repair::evolve(q,c);}
+    qualify_reviewed(q,c)
+}
+fn qualify_reviewed(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;
     let replacement=replace(q,c)?;
     if replacement["state"]!="whole-workflow-replacement-candidate"{return Ok(replacement);}
     let baseline=&q["baselineCapsule"];let candidate=&replacement["candidateCapsule"];
-    let mut input_ports=Vec::new();let mut output_ports=Vec::new();
-    ports(&baseline["body"]["externalInputShape"],"",&mut input_ports);ports(&baseline["body"]["outputShape"],"",&mut output_ports);
-    output_ports.retain(|(path,_)|!baseline["body"]["links"].as_array().into_iter().flatten().any(|l|consumed_output(path,l)));
+    let autonomous=q["actualAutonomousCompleteTerminalProjectionRequired"]==true;
+    let (input_ports,output_ports)=if autonomous{autonomous_workflow_repair::external_terminal_ports(baseline)?}else{
+        let mut inputs=Vec::new();let mut outputs=Vec::new();
+        ports(&baseline["body"]["externalInputShape"],"",&mut inputs);ports(&baseline["body"]["outputShape"],"",&mut outputs);
+        outputs.retain(|(path,_)|!baseline["body"]["links"].as_array().into_iter().flatten().any(|l|consumed_output(path,l)));
+        (inputs,outputs)
+    };
     let affected=affected_stages(baseline,&replacement["exactReplacedStages"]);
     if input_ports.is_empty()||output_ports.is_empty(){return Err("E_SCOPE: full portable workflow must expose independently assessable input and terminal outcome roles".into());}
     let (mut original_ids,mut original_bodies,mut historical_inputs)=old_support(baseline);
@@ -187,6 +196,18 @@ pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
         }else{tables(&doc,"",&mut ts,0,c)?;}
         for(path,rows)in ts{
             let key=sha(&json!([id,pin,scope,path]).to_string());
+            if autonomous{
+                let mut exact=true;
+                for row in &rows{if autonomous_workflow_repair::input_output(row,&input_ports,&output_ports)?.is_none(){exact=false;break;}}
+                if exact{
+                    let mut choice=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":witnesses,"collectionPointer":path,"tableKey":key,"bindings":[],"score":1000000,"rowCount":rows.len(),"coversAllOriginalTerminalOutputPorts":true,"originalOutcomeValuesInvented":false,"actualExactAutonomousOriginalSourceRecordBinding":true,"actualOriginalTerminalPortShapes":output_ports});
+                    choice["mappingDigest"]=json!(sha(&choice.to_string()));choices.push(choice);
+                }
+                // Do not guess independent role names for frozen autonomous
+                // source repair; the chosen source itself must resolve the
+                // exact original whole terminal outcome correspondence.
+                evidence.insert(key,rows);continue;
+            }
             for(score,bindings)in mappings(&rows,&input_ports,&output_ports,c)?{
                 let mut choice=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":witnesses,"collectionPointer":path,
                     "tableKey":key,"bindings":bindings,"score":score,"rowCount":rows.len(),
@@ -208,15 +229,21 @@ pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
     let mapping=choices.iter().find(|r|r["mappingDigest"]==selection).ok_or("E_SCOPE: unreviewed whole workflow original assessment correspondence")?;
     let mut cases=Vec::new();let mut seen_inputs=BTreeMap::new();
     for row in evidence.get(st(mapping,"tableKey")?).ok_or("E_SCOPE: original whole-workflow assessment collection missing")?{
-        let mut input=json!({});let mut expected=BTreeMap::new();
-        for b in mapping["bindings"].as_array().unwrap(){
-            let ptr=st(b,"workflowPort")?;let value=row.pointer(st(b,"originalRowPointer")?).ok_or("E_EVIDENCE: original whole workflow assessment field missing")?.clone();
-            if b["expectedOutput"]==true{expected.insert(ptr,value);}else{assign(&mut input,ptr,value)?;}
-        }
+        let (input,expected)=if autonomous{
+            if mapping["actualExactAutonomousOriginalSourceRecordBinding"]!=true{return Err("E_INTEGRITY: independent autonomous original role correspondence changed".into());}
+            autonomous_workflow_repair::input_output(row,&input_ports,&output_ports)?.ok_or("E_EVIDENCE: exact original independent whole workflow source record unavailable")?
+        }else{
+            let mut input=json!({});let mut expected=BTreeMap::new();
+            for b in mapping["bindings"].as_array().unwrap(){
+                let ptr=st(b,"workflowPort")?;let value=row.pointer(st(b,"originalRowPointer")?).ok_or("E_EVIDENCE: original whole workflow assessment field missing")?.clone();
+                if b["expectedOutput"]==true{expected.insert(ptr,value);}else{assign(&mut input,ptr,value)?;}
+            }
+            (input,json!(expected))
+        };
         // Reject repeated historical per-stage source examples where the
         // external input record is fully represented in that stage.
-        if input.as_object().unwrap().values().any(|v|historical_inputs.contains(&sha(&v.to_string()))){continue;}
-        let pin=sha(&input.to_string());let expected=json!(expected);
+        let repeats_known=if autonomous{autonomous_workflow_repair::repeats_known_graph_inputs(baseline,Some(candidate),&input)}else{input.as_object().unwrap().values().any(|v|historical_inputs.contains(&sha(&v.to_string())))};if repeats_known{continue;}
+        let pin=sha(&input.to_string());
         if let Some(old)=seen_inputs.insert(pin.clone(),expected.clone()){if old!=expected{return Err("E_EVIDENCE: contradictory original full workflow outcomes for identical inputs".into());}continue;}
         cases.push(json!({"input":input,"expected":expected,"inputPin":pin}));
     }

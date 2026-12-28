@@ -5,7 +5,8 @@
 use super::*;
 use crate::cognition::semantic::Atom;
 const KEY:&str="nativeSpeechDeliverySemanticFrontier";
-const SCHEMA:&str="asterion.control.native-speech-delivery-semantic-frontier/1";
+const LEGACY_SCHEMA:&str="asterion.control.native-speech-delivery-semantic-frontier/1";
+const SCHEMA:&str="asterion.control.native-speech-delivery-semantic-frontier/2";
 fn digest(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
 fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn source_roots_live(s:&Interaction,required:&BTreeSet<String>)->bool{
@@ -41,8 +42,8 @@ fn exact_span(text:&str,surface:&str)->Option<[usize;2]>{
         if phrase.is_empty(){continue;}
         let matches=text.match_indices(phrase).filter(|(i,raw)|{
             let end=*i+raw.len();
-            !text.get(..*i).and_then(|v|v.chars().last()).is_some_and(char::is_alphanumeric)&&
-                !text.get(end..).and_then(|v|v.chars().next()).is_some_and(char::is_alphanumeric)
+            (!phrase.chars().next().is_some_and(char::is_alphanumeric)||!text.get(..*i).and_then(|v|v.chars().last()).is_some_and(char::is_alphanumeric))&&
+                (!phrase.chars().last().is_some_and(char::is_alphanumeric)||!text.get(end..).and_then(|v|v.chars().next()).is_some_and(char::is_alphanumeric))
         }).map(|(i,raw)|[i,i+raw.len()]).collect::<Vec<_>>();
         if matches.len()==1{return matches.first().copied();}
     }
@@ -228,42 +229,90 @@ pub(super) fn remember(s:&mut Interaction,receipt:&Value,text:&str,grant:&Value,
         "actualNativeMeaningExpressionIds":r["actualAlignedMeaningExpressionIds"]
     })).collect::<Vec<_>>();
     if phrases.is_empty(){return Ok(());}
-    let record=json!({"actualOriginalUtteranceSource":s.source,"actualReviewedVoiceSourceRoot":voice_root,
+    let mut record=json!({"actualOriginalUtteranceSource":s.source,"actualReviewedVoiceSourceRoot":voice_root,
         "actualNativeExpressionReceiptSha256":digest(receipt),"actualSpeakableTextSha256":hash(text),
         "actualSpeakableByteExtent":text.len(),"actualOriginalMeaningGraphDigest":receipt["actualAcceptedMeaningGraphDigest"],
         "actualOriginalNativeSpeechPhrases":phrases,"actualNativeDeliveryUnits":units,
         "actualAllNativeDeliveryScopesMapped":complete,
         "actualAllNativeProofDeliveryUnitsMapped":complete&&units.iter().all(|u|u["actualNativeDeliveryUnitKind"]!="source-semantic-gap"),"actualOriginalSourceRoots":roots,
         "rawPreviouslySpokenAnswerRetained":false,"actualPlaybackOrSpeechComprehensionEstablished":false});
-    if crate::cognition::engineering::resident_bytes(&record)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/48{return Ok(());}
+    let reserve=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/48;
+    if crate::cognition::engineering::resident_bytes(&record)?.saturating_mul(2)>reserve{
+        // Fail closed on replay but preserve the exact interrupted source
+        // reference for ordinary native re-inference under a smaller grant.
+        let omitted=record["actualNativeDeliveryUnits"].as_array().map_or(0,Vec::len);
+        record["actualNativeDeliveryUnits"]=json!([]);
+        record["actualDeliveryUnitsDeferredForMemory"]=json!(omitted);
+        record["actualAllNativeDeliveryScopesMapped"]=json!(false);
+        record["actualAllNativeProofDeliveryUnitsMapped"]=json!(false);
+        record["actualOriginalSourceRoots"]=json!([s.source,voice_root]);
+        if crate::cognition::engineering::resident_bytes(&record)?.saturating_mul(2)>reserve{return Ok(());}
+    }
+    let mut records=retained(s).into_iter().map(|old|sanitize(s,old)).filter(|r|r["actualNativeExpressionReceiptSha256"]!=record["actualNativeExpressionReceiptSha256"]||r["actualReviewedVoiceSourceRoot"]!=record["actualReviewedVoiceSourceRoot"]).collect::<Vec<_>>();
+    records.push(record);
+    let mut costs=records.iter().map(|r|crate::cognition::engineering::resident_bytes(r).map(|v|v.saturating_mul(2))).collect::<Result<std::collections::VecDeque<_>,_>>()?;
+    let mut total=costs.iter().copied().fold(0u64,u64::saturating_add);
+    while records.len()>1&&total>reserve{records.remove(0);total=total.saturating_sub(costs.pop_front().unwrap_or(0));}
+    let records=json!(records);
     if !s.discourse.is_object(){s.discourse=json!({});}
-    s.discourse[KEY]=json!({"schema":SCHEMA,"record":record,"digest":digest(&record)});
+    s.discourse[KEY]=json!({"schema":SCHEMA,"records":records,"digest":digest(&records)});
     Ok(())
 }
-fn retained(s:&Interaction)->Option<&Value>{
+fn metadata_live(s:&Interaction,r:&Value)->bool{
+    let (Some(source),Some(root))=(r["actualOriginalUtteranceSource"].as_str(),r["actualReviewedVoiceSourceRoot"].as_str())else{return false;};
+    s.evidence.roots().any(|v|v==root)&&source_roots_live(s,&BTreeSet::from([source.to_owned(),root.to_owned()]))
+}
+fn retained(s:&Interaction)->Vec<&Value>{
     let state=&s.discourse[KEY];
-    if state["schema"]!=SCHEMA||state["digest"]!=digest(&state["record"]){return None;}
-    let r=&state["record"];let roots=strings(&r["actualOriginalSourceRoots"]);
-    if roots.is_empty()||!source_roots_live(s,&roots){return None;}
-    if !s.evidence.roots().any(|root|r["actualReviewedVoiceSourceRoot"]==root){return None;}
-    Some(r)
+    if state["schema"]==SCHEMA&&state["digest"]==digest(&state["records"]){
+        return state["records"].as_array().into_iter().flatten().filter(|r|metadata_live(s,r)).collect();
+    }
+    if state["schema"]==LEGACY_SCHEMA&&state["digest"]==digest(&state["record"])&&metadata_live(s,&state["record"]){return vec![&state["record"]];}
+    vec![]
+}
+fn sanitized_unit(s:&Interaction,u:&Value)->Value{
+    let roots=strings(&u["actualSourceRoots"]);
+    // A retired individual source unit cannot invalidate all other original
+    // semantic delivery context, but its private claim/proof content must
+    // not be replayed or exposed as still available.
+    if !roots.is_empty()&&!source_roots_live(s,&roots){
+        return json!({"actualNativeDeliveryUnitKind":"source-semantic-gap","actualSpeakableByteSpan":u["actualSpeakableByteSpan"],
+            "actualOriginalDeliveryUnitSourceRetired":true,"actualIndependentCurrentSourceProofRequired":true});
+    }
+    if u["actualNativeDeliveryUnitKind"]=="source-measured-relation"&&!measurement_live(s,u){
+        return json!({"actualNativeDeliveryUnitKind":"source-semantic-gap","actualSpeakableByteSpan":u["actualSpeakableByteSpan"],
+            "actualOriginalDeliveryUnitSourceRetired":true,"actualIndependentCurrentSourceProofRequired":true});
+    }
+    u.clone()
+}
+fn sanitize(s:&Interaction,r:&Value)->Value{
+    let mut row=r.clone();
+    let units=r["actualNativeDeliveryUnits"].as_array().into_iter().flatten().map(|u|sanitized_unit(s,u)).collect::<Vec<_>>();
+    let mut roots=BTreeSet::new();
+    for key in ["actualOriginalUtteranceSource","actualReviewedVoiceSourceRoot"]{if let Some(root)=r[key].as_str(){roots.insert(root.to_owned());}}
+    for u in &units{roots.extend(strings(&u["actualSourceRoots"]));}
+    row["actualOriginalSourceRoots"]=json!(roots);
+    row["actualAllNativeProofDeliveryUnitsMapped"]=json!(r["actualAllNativeProofDeliveryUnitsMapped"]==true&&units.iter().all(|u|u["actualNativeDeliveryUnitKind"]!="source-semantic-gap"));
+    row["actualNativeDeliveryUnits"]=json!(units);row
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
-    if s.discourse[KEY]["schema"]!=SCHEMA{return BTreeSet::new();}
-    retained(s).map(|r|strings(&r["actualOriginalSourceRoots"])).unwrap_or_default()
+    if s.discourse[KEY].is_null(){return BTreeSet::new();}
+    retained(s).into_iter().flat_map(|r|strings(&sanitize(s,r)["actualOriginalSourceRoots"])).collect()
 }
 /// Exact current reviewed host interruption + immutable speech expression
 /// identity determines what rendering was complete, partial, or remaining.
 /// Already rendered is not equivalent to heard or understood.
 pub(super) fn interrupted(s:&Interaction)->Value{
-    let Some(old)=retained(s)else{return Value::Null;};
     let Ok(delivery)=meaning_context::current_voice_delivery(s)else{return Value::Null;};
     let interruption=&delivery["actualPriorReplyInterruption"];
     let host=&interruption["actualNativeSemanticExpressionDelivery"];
-    if interruption["actualPreviousReviewedVoiceSourceRoot"]!=old["actualReviewedVoiceSourceRoot"]||
-        host["actualNativeExpressionReceiptSha256"]!=old["actualNativeExpressionReceiptSha256"]||
-        host["actualSpeakableTextSha256"]!=old["actualSpeakableTextSha256"]||
-        host["heardWordsOrUnderstandingEstablished"]!=false{return Value::Null;}
+    if host["heardWordsOrUnderstandingEstablished"]!=false{return Value::Null;}
+    let matching=retained(s).into_iter().filter(|old|
+        interruption["actualPreviousReviewedVoiceSourceRoot"]==old["actualReviewedVoiceSourceRoot"]&&
+        host["actualNativeExpressionReceiptSha256"]==old["actualNativeExpressionReceiptSha256"]&&
+        host["actualSpeakableTextSha256"]==old["actualSpeakableTextSha256"]).collect::<Vec<_>>();
+    let [old]=matching.as_slice()else{return Value::Null;};
+    let old=sanitize(s,old);
     let(Some(boundary),Some(count),Some(extent))=(host["actualRenderedSourceByteBoundary"].as_u64(),host["actualCompletePlannedPhraseFrameCount"].as_u64(),old["actualSpeakableByteExtent"].as_u64())else{return Value::Null;};
     let phrases=old["actualOriginalNativeSpeechPhrases"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     if boundary>extent||count>phrases.len()as u64||boundary==0&&count!=0||boundary>0&&(count==0||!phrases.iter().any(|p|p["actualSourceByteSpan"][1]==boundary)){return Value::Null;}

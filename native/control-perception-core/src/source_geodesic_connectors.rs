@@ -38,12 +38,12 @@ fn terminal_attachments(state:&[u8],gray:&[u8],w:usize,h:usize,threshold:u8,node
     for (node,&b) in nodes.iter().enumerate(){check(c)?;let e=expanded(b,tol+2,w,h);if !rect_overlap(e,bounds){continue;}
         let mut choices=Vec::new();let mut min=f64::INFINITY;
         let y0=e[1].max(bounds[1]);let y1=e[3].min(bounds[3]);let x0=e[0].max(bounds[0]);let x1=e[2].min(bounds[2]);
-        if let Some(contour)=contours.get(node).copied().flatten(){let r=tol+2;for y in y0..=y1{check(c)?;for x in x0..=x1{if state[y*w+x]!=3{continue;}let p=[x,y];let mut possible=Vec::new();for yy in y.saturating_sub(r)..=(y+r).min(h-1){for xx in x.saturating_sub(r)..=(x+r).min(w-1){let q=[xx,yy];if q==p||distance(p,q)>r as f64||contour.boundary.binary_search(&index(q,w)).is_err(){continue;}if let Some(a)=actual_bridge_to(p,q,gray,w,threshold){possible.push(a);}}}possible.sort_by(|a,b|a.distance.total_cmp(&b.distance));if let Some(a)=possible.into_iter().next(){min=min.min(a.distance);choices.push(a);}}}}else{for y in y0..=y1 {
+        if let Some(contour)=contours.get(node).copied().flatten(){let r=tol+2;for y in y0..=y1{check(c)?;for x in x0..=x1{if state[y*w+x]!=3{continue;}let p=[x,y];let mut possible=Vec::new();for yy in y.saturating_sub(r)..=(y+r).min(h-1){for xx in x.saturating_sub(r)..=(x+r).min(w-1){let q=[xx,yy];if q==p||distance(p,q)>r as f64||contour.boundary.binary_search(&index(q,w)).is_err(){continue;}if let Some(a)=actual_bridge_to(p,q,gray,w,threshold){possible.push(a);}}}possible.sort_by(|a,b|a.distance.total_cmp(&b.distance).then(a.frame.cmp(&b.frame)));if let Some(best)=possible.first().map(|a|a.distance){min=min.min(best);choices.extend(possible.into_iter().take_while(|a|a.distance<=best+0.5));}}}}else{for y in y0..=y1 {
             // Scan only the actual expanded frame perimeter, not its interior.
             let runs=if y>=b[1]&&y<=b[3]{[(x0,b[0].saturating_sub(1).min(x1)),((b[2]+1).max(x0),x1)]}else{[(x0,x1),(1,0)]};
             for (l,r) in runs{if l>r{continue;}for x in l..=r{let p=[x,y];if state[y*w+x]!=3{continue;}if let Some(a)=actual_bridge(p,b,gray,w,threshold){min=min.min(a.distance);choices.push(a);}}}
         }}
-        choices.retain(|a|a.distance<=min+1.0);choices.sort_by_key(|a|a.pixel);choices.dedup_by_key(|a|a.pixel);
+        choices.retain(|a|a.distance<=min+1.0);choices.sort_by_key(|a|(a.pixel,a.frame));choices.dedup_by_key(|a|(a.pixel,a.frame));
         if !choices.is_empty(){out.insert(node,choices);}
     }Ok(out)
 }

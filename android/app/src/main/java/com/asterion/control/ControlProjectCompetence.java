@@ -329,9 +329,20 @@ final class ControlProjectCompetence {
         }else if("whole-workflow-differential-improvement-qualified".equals(state)&&Boolean.TRUE.equals(result.opt("actualWholeWorkflowImprovementEstablished"))&&
             result.optInt("originallyCorrectBehaviorRegressions",-1)==0&&result.optInt("remainingCandidateFailures",-1)==0){
             artifact=result.optJSONObject("candidateCapsule");JSONObject old=result.optJSONObject("baselineCapsule");
-            if(old!=null)baseline=old.optString("digest");
+            JSONObject autonomous=result.optJSONObject("actualAutonomousStageSourceEvolution");
+            if(autonomous!=null&&!Boolean.TRUE.equals(full.opt("hostAutonomousWorkflowFitAndIndependentSourcesRevalidated")))
+                throw new SecurityException("Original independently selected native source evolution fit and assessment scopes were not host-revalidated.");
+            // A fresh qualified repair is retainable, but missing prior
+            // independently validated cases cannot authorize replacement of
+            // the active incumbent. Retain the challenger separately.
+            if(old!=null&&(autonomous==null||autonomous.optBoolean("actualCanReplaceIncumbentWithoutLosingKnownIndependentCoverage")&&autonomous.optBoolean("actualKnownPriorIndependentScopeReplayed")))
+                baseline=old.optString("digest");
             JSONArray receipts=result.optJSONArray("actualFullGraphDifferentialReceipts");
-            if(receipts!=null&&receipts.length()>=2)assessment=new JSONObject().put("actualOriginalOutcomeComparisons",receipts);
+            if(receipts!=null&&receipts.length()>=2){
+                assessment=new JSONObject().put("actualOriginalOutcomeComparisons",receipts);
+                if(autonomous!=null)assessment.put("actualAutonomousStageSourceEvolution",autonomous)
+                    .put("historicalRegressionRequiredBeforeReplacingIncumbent",result.optBoolean("historicalRegressionRequiredBeforeReplacingIncumbent"));
+            }
             kind="native-computation";
         }else if(Boolean.TRUE.equals(full.opt("editableDocumentTextReadbackVerified"))&&Boolean.TRUE.equals(full.opt("originalObservationsReplayed"))){
             artifact=full.optJSONObject("sourceWorkSkill");if(artifact!=null)assessment=new JSONObject().put("originalObservationsReplayed",true)
@@ -401,6 +412,13 @@ final class ControlProjectCompetence {
                     descriptor.put("unifiedExperienceOutcome",unified);
             }
             if(selectedAcquisition!=null&&Boolean.TRUE.equals(selectedAcquisition.opt("singleStateTransitionCompetence")))descriptor.put("singleStateTransitionCompetence",true);
+            JSONObject evolved=result.optJSONObject("actualAutonomousStageSourceEvolution");
+            if(evolved!=null){
+                descriptor.put("actualAutonomouslyDerivedWholeWorkflowRepair",true)
+                    .put("actualFreshWholeObjectiveDifferentialImprovement",result.optBoolean("actualWholeWorkflowImprovementEstablished"))
+                    .put("actualHistoricalCoveragePending",evolved.optBoolean("actualKnownPriorIndependentScopeRequiresHistoricalReplay")&&!evolved.optBoolean("actualKnownPriorIndependentScopeReplayed"))
+                    .put("qualifiedChallengerMayNotReplaceIncumbentWithoutOriginalHistoricalReplay",true);
+            }
             if(competition!=null){descriptor.put("freshIncumbentCompetitionDisposition",competition.getString("recommendedRetention"));
                 if("reuse-existing-equally-qualified-incumbent".equals(competition.opt("recommendedRetention")))descriptor.put("preferredExistingCompetenceDigest",competition.getString("preferredExistingCompetenceDigest"));
                 else if("replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))descriptor.put("exactImprovedIncumbentCapsuleDigest",competition.getString("exactImprovedIncumbentCapsuleDigest"))

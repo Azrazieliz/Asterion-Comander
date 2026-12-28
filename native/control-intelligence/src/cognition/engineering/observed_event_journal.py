@@ -156,5 +156,8 @@ class EventJournal:
             row = db.execute("SELECT version,state FROM sessions WHERE identity=?", (session,)).fetchone()
             if row is None:
                 raise ValueError("unknown session")
-            history = [{"identity":i,"phase":p,"result":json.loads(r) if r is not None else None,"error":e,**({"operation":json.loads(event).get("operation")} if include_source_operation else {})} for i,p,r,e,event in db.execute("SELECT identity,phase,result,error,argument FROM events WHERE session=? ORDER BY sequence", (session,))]
+            if include_source_operation:
+                history = [{"identity":i,"phase":p,"result":json.loads(r) if r is not None else None,"error":e,"operation":json.loads(event).get("operation")} for i,p,r,e,event in db.execute("SELECT identity,phase,result,error,argument FROM events WHERE session=? ORDER BY sequence", (session,))]
+            else:
+                history = [{"identity":i,"phase":p,"result":json.loads(r) if r is not None else None,"error":e} for i,p,r,e in db.execute("SELECT identity,phase,result,error FROM events WHERE session=? ORDER BY sequence", (session,))]
             return {"version":row[0],"state":json.loads(row[1]),"history":history}

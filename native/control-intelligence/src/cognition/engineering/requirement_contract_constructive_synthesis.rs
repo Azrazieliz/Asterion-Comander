@@ -76,7 +76,7 @@ pub(super) fn assessment_oracle(objective:&str,catalog:&[Owned])->Result<Option<
 fn predicate_construction(
  c:&Contract,catalog:&[Owned],development:&[Value],b:&mut Budget,cancel:&AtomicBool
 )->Result<Option<(Value,Vec<Example>,Vec<Value>,Vec<Value>)>,String>{
- let mut child=b.investigation_slice(5)?;
+ let mut child=match b.investigation_slice(5){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let result=(||->Result<Option<(Value,Vec<Example>,Vec<Value>,Vec<Value>)>,String>{
   let post=guards_program(c,catalog,&c.post,true)?;
   let out_type=output_shape(c);

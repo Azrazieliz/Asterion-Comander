@@ -4,6 +4,7 @@
 //! Four-valued support/refutation is computed independently for every reading.
 use super::*;
 mod contextual_quantifier;
+mod source_rules;
 
 
 #[derive(Clone,Serialize,Deserialize)]
@@ -42,7 +43,7 @@ pub(super) fn original_operator(language:&str,n:&Value)->Option<&'static str>{
 /// determine whether the composed semantic path actually applies.
 fn possible(text:&str)->bool{
  let words=text.split(|c:char|!c.is_alphabetic()).map(str::to_lowercase).collect::<Vec<_>>();
- words.iter().any(|w|matches!(w.as_str(),"or"|"ou"|"oder"))||
+ words.iter().any(|w|matches!(w.as_str(),"and"|"et"|"und"|"or"|"ou"|"oder"|"if"|"si"|"falls"|"wenn"|"unless"))||
  words.iter().filter(|w|matches!(w.as_str(),"and"|"et"|"und"|"or"|"ou"|"oder"|"if"|"si"|"falls"|"wenn"|"unless")).count()>=2
 }
 fn quantifier(n:&Value)->bool{
@@ -110,6 +111,17 @@ impl Composer<'_>{
    let source_surface=source_surface(self.graph,&self.s.text,ids);return Ok(rows.into_iter().map(|reading|Expr::Quantified{reading,source_surface:source_surface.clone()}).collect())
   }
   let rows=if let Some(pack)=self.pack{foreign_roles::embedded_query(self.s,&self.model.language,pack,&graph,self.rank)}else{open_dialogue::modal_content_candidates(self.s,self.model,&graph,self.rank,self.memory,true,self.cancel)?};
+  // Complete finite role/modifier/negation scope must not be flattened
+  // merely because the same source predicate has a binary grammar hit.
+  let local_work=self.max_work.saturating_sub(self.work)as u64;
+  let scoped=if local_work>0{match super::scoped_predication::composed_leaf(self.s,self.model,self.pack,&graph,self.rank,local_work,self.memory,rows.is_empty(),self.cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Err("E_SCOPE_COMPOSITION_BOUND".into()),Err(e)=>return Err(e)}}else{vec![]};
+  let mut scoped_out=BTreeMap::<String,Expr>::new();
+  for mut row in scoped{let Ok(atoms)=decode::<Vec<Atom>>(&row["meaning"]["atoms"],"complete projected scoped predicate leaf")else{continue;};let [atom]=atoms.as_slice()else{continue;};if atom.predicate!="source_scoped_predication"||atom.validate(true).is_err(){continue;}
+   self.charge(nodes.len())?;if inherited.is_object(){row["actualInheritedSourceSubject"]=inherited.clone();}
+   row["actualOriginalScopedClauseSurface"]=json!(source_surface(self.graph,&self.s.text,&selected));row["actualOriginalScopedClauseLanguage"]=json!(self.model.language);
+   scoped_out.entry(super::scoped_predication::scoped_atom_neutral_key(atom)).or_insert(Expr::Ground{atoms,evidence:row});
+  }
+  if !scoped_out.is_empty(){return Ok(scoped_out.into_values().collect());}
   let mut out=vec![];let mut seen=BTreeSet::new();
   for mut row in rows{
    let m=&row["meaning"];if m["act"]!="query"||m["sourceTypedAnswerConstraint"].is_object()||m["sourceTypedAnswerConstraints"].is_array()||m["supersedesFact"].is_string()||row["unresolvedReference"].is_object()||m["openEventFrame"].is_object(){continue;}
@@ -210,6 +222,15 @@ fn guard_branches(expr:&Expr,negate:bool,work:&mut u64,memory:u64)->Result<Optio
  })
 }
 struct Context{assumptions:Vec<Atom>,proof:Value}
+fn contains_scoped(expr:&Expr)->bool{match expr{
+ Expr::Ground{atoms,..}|Expr::Event{atoms,..}=>atoms.iter().any(|a|a.predicate=="source_scoped_predication"),
+ Expr::All{children,..}|Expr::Any{children,..}=>children.iter().any(contains_scoped),
+ Expr::Given{guard,then,..}=>contains_scoped(guard)||contains_scoped(then),Expr::Not{child,..}=>contains_scoped(child),_=>false
+}}
+fn exact_assumption_conflict(assumptions:&[Atom])->bool{
+ let keys=assumptions.iter().map(|a|if a.predicate=="source_scoped_predication"{super::scoped_predication::scoped_atom_neutral_key(a)}else{a.key()}).collect::<BTreeSet<_>>();
+ assumptions.iter().any(|a|{let opposite=a.opposite();if a.predicate=="source_scoped_predication"{keys.contains(&super::scoped_predication::scoped_atom_neutral_key(&opposite))}else{keys.contains(&opposite.key())}})
+}
 fn direct_targets(expr:&Expr,out:&mut BTreeMap<String,Atom>){match expr{Expr::Ground{atoms,..}|Expr::Event{atoms,..}=>for atom in atoms{out.entry(atom.key()).or_insert_with(||atom.clone());},Expr::All{children,..}|Expr::Any{children,..}=>for child in children{direct_targets(child,out);},Expr::Not{child,..}=>direct_targets(child,out),Expr::Given{..}|Expr::Quantified{..}=>{}}}
 struct Evaluator<'a>{s:&'a Interaction,grant:&'a Value,cancel:&'a AtomicBool,work:u64,max:u64,memo:&'a mut BTreeMap<String,Value>,resident:u64,blocker:Value}
 impl Evaluator<'_>{
@@ -217,13 +238,13 @@ impl Evaluator<'_>{
  fn memo_key(&self,kind:&str,input:&Value)->Result<String,String>{digest("control.composed-source-context-memo",&json!([kind,self.s.source,self.s.source_text_origin_offset,self.s.knowledge.revision,self.s.time,super::super::meaning_context::project_identity(self.s),input]))}
  fn local_grant(&self,key:&str)->Result<Value,String>{let mut grant=self.grant.clone();grant["work"]=json!(self.max.saturating_sub(self.work));let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::workspace::serialized_extent(self.memo)?.saturating_mul(8).saturating_sub(self.memo.get(key).map(|v|crate::cognition::workspace::serialized_extent(v)).transpose()?.unwrap_or(0).saturating_mul(8));grant["memoryBytes"]=json!(memory.saturating_sub(self.resident.saturating_add(held)).max(1));Ok(grant)}
  fn ground_branch(&mut self,assumptions:&[Atom],targets:&[Atom])->Result<Option<Value>,String>{let key=self.memo_key("source-native-ground-context",&json!([assumptions,targets]))?;if let Some(row)=self.memo.get(&key).filter(|r|r["complete"]==true){return Ok(Some(row["proof"].clone()));}
-  let budget=self.max.saturating_sub(self.work);if budget==0{return Ok(None);}let grant=self.local_grant(&key)?;let checkpoint=self.memo.get(&key).and_then(|r|r.get("checkpoint")).filter(|v|v.is_object());let proof=contextual_quantifier::advance_ground(self.s,targets,assumptions,checkpoint,&grant,self.cancel)?;self.work=self.work.saturating_add(proof["progress"]["workThisGrant"].as_u64().unwrap_or(0).max(1).min(budget));
+  let budget=self.max.saturating_sub(self.work);if budget==0{return Ok(None);}let grant=self.local_grant(&key)?;let checkpoint=self.memo.get(&key).and_then(|r|r.get("checkpoint")).filter(|v|v.is_object());let proof=match contextual_quantifier::advance_ground(self.s,targets,assumptions,checkpoint,&grant,self.cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{self.blocker=json!({"kind":"renewable-work-grant","detail":e,"minimumWork":budget.saturating_mul(2),"actualExactOriginalConditionalSourceRuleAdmissionPending":true});return Ok(None);},Err(e)=>return Err(e)};self.work=self.work.saturating_add(proof["progress"]["workThisGrant"].as_u64().unwrap_or(0).max(1).min(budget));
   if proof["complete"]!=true{let checkpoint=proof["checkpoint"].clone();let mut blocker=proof["blocker"].clone();if blocker.is_null(){blocker=json!({"kind":"renewable-work-grant"});}if let Some(bytes)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(bytes.saturating_add(self.resident));}self.blocker=blocker.clone();self.memo.insert(key,json!({"complete":false,"checkpoint":checkpoint,"blocker":blocker,"actualOriginalAssumptions":assumptions,"actualDirectTargets":targets}));return Ok(None);}
   self.memo.insert(key,json!({"complete":true,"proof":proof}));Ok(Some(proof))
  }
  fn context(&mut self,mut assumptions:Vec<Atom>,then:&Expr)->Result<Option<Context>,String>{
-  assumptions.sort_by_key(Atom::key);assumptions.dedup();if assumptions.iter().any(|a|assumptions.contains(&a.opposite())){return Ok(None);}
-  let mut target_map=BTreeMap::new();direct_targets(then,&mut target_map);let targets=target_map.into_values().collect::<Vec<_>>();if targets.is_empty(){return Ok(Some(Context{assumptions,proof:json!({"directGroundConsequencesNotRequested":true,"actualNestedQuantifiedContextsEvaluatedIndependently":true,"worldFactsAsserted":false})}));}
+  assumptions.sort_by_key(Atom::key);assumptions.dedup();if exact_assumption_conflict(&assumptions){return Ok(None);}
+  let mut target_map=BTreeMap::new();direct_targets(then,&mut target_map);let targets=target_map.into_values().filter(|a|a.predicate!="source_scoped_predication"||self.s.knowledge.rules.iter().any(|r|r.conclusion.predicate==a.predicate)||source_rules::relevant_for(self.s,a)).collect::<Vec<_>>();if targets.is_empty(){return Ok(Some(Context{assumptions,proof:json!({"directGroundConsequencesNotRequested":true,"actualNestedQuantifiedContextsEvaluatedIndependently":true,"worldFactsAsserted":false})}));}
   let Some(proof)=self.ground_branch(&assumptions,&targets)?else{return Ok(None);};Ok(Some(Context{assumptions,proof}))
  }
  fn quantify(&mut self,reading:&Value,ctx:Option<&Context>)->Result<(Support,Value),String>{let assumptions=ctx.map(|c|c.assumptions.as_slice()).unwrap_or(&[]);let mut demands=decode::<Vec<Atom>>(&reading["premises"],"original scoped quantifier dependencies")?;demands.push(decode::<Atom>(&reading["conclusion"],"original scoped quantified conclusion")?);let isolated=ctx.is_some()||!self.s.knowledge.query_complete(&demands);let key=self.memo_key(if ctx.is_some(){"hypothetical-quantified"}else if isolated{"factual-source-closure-quantified"}else{"factual-quantified"},&json!([reading,assumptions]))?;if let Some(row)=self.memo.get(&key).filter(|r|r["complete"]==true){let proof=row["proof"].clone();return Ok((Support::from_status(&proof["status"]),proof));}
@@ -232,12 +253,32 @@ impl Evaluator<'_>{
   if result["complete"]!=true{let mut blocker=result["blocker"].clone();if let Some(bytes)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(bytes.saturating_add(self.resident));}self.blocker=if blocker.is_null(){json!({"kind":"renewable-work-grant"})}else{blocker.clone()};self.memo.insert(key,json!({"complete":false,"checkpoint":result["checkpoint"],"blocker":blocker,"actualOriginalQuantifiedReading":reading,"actualOriginalAssumptions":assumptions}));return Ok((Support::default(),json!({"kind":"quantified","status":"unknown","boundedIncomplete":true,"actualNativeQuantifiedCursorRetained":true,"actualHypotheticalScope":ctx.is_some(),"actualCurrentProgress":result["progress"]})));}
   let value=Support::from_status(&result["status"]);let proof=json!({"kind":"quantified","status":value.status(),"actualScopedQuantifierProof":if isolated{result["actualScopedQuantifierProof"].clone()}else{result.clone()},"actualIsolatedConditionalQuantifierProof":if ctx.is_some(){result.clone()}else{Value::Null},"actualFactualSourceScopedNativeClosure":if isolated&&ctx.is_none(){result}else{Value::Null},"hypotheticalOnly":ctx.is_some(),"boundedIncomplete":false,"worldFactsAsserted":false});self.memo.insert(key,json!({"complete":true,"proof":proof}));Ok((value,proof))
  }
+ fn scoped_atom(&mut self,a:&Atom,ctx:Option<&Context>)->Result<(Support,Value),String>{
+  let assumptions=ctx.map(|c|c.assumptions.as_slice()).unwrap_or(&[]);let extra:Vec<Value>=vec![];
+  let key=self.memo_key("native-scoped-role-composition",&json!([a,assumptions,extra]))?;
+  if let Some(row)=self.memo.get(&key).filter(|r|r["complete"]==true){let p=row["proof"].clone();return Ok((Support::from_status(&p["status"]),p));}
+  let base_key=self.memo_key("native-scoped-role-composition-base",&json!([a,assumptions,extra]))?;
+  let mut proof=if let Some(row)=self.memo.get(&base_key).filter(|r|r["complete"]==true){row["proof"].clone()}else{
+   let budget=self.max.saturating_sub(self.work);if budget==0{return Ok((Support::default(),json!({"atom":a,"status":"unknown","boundedIncomplete":true})));}let grant=self.local_grant(&base_key)?;
+   let cursor=self.memo.get(&base_key).and_then(|row|row.get("checkpoint")).filter(|v|v.is_object());
+   let result=super::scoped_predication::evaluation::branch::advance(self.s,a,assumptions,&extra,cursor,&grant,self.cancel)?;
+   self.work=self.work.saturating_add(result["progress"]["workThisGrant"].as_u64().unwrap_or(0).min(budget));
+   if result["complete"]!=true{let mut blocker=result["blocker"].clone();if let Some(bytes)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(bytes.saturating_add(self.resident));}self.blocker=if blocker.is_null(){json!({"kind":"renewable-work-grant"})}else{blocker.clone()};self.memo.insert(base_key,json!({"complete":false,"checkpoint":result["checkpoint"],"blocker":blocker}));return Ok((Support::default(),json!({"atom":a,"status":"unknown","boundedIncomplete":true,"actualOriginalScopedRoleFrontierRetained":true}))); }
+   let p=result["actualScopedBranchProof"].clone();self.memo.insert(base_key,json!({"complete":true,"proof":p}));p
+  };let mut support=Support::from_status(&proof["status"]);
+  // An independently proven exact native rule conclusion can coexist
+  // with operand entailment. It is not substituted for an unknown role.
+  let exact=if source_rules::normalize(a).is_none(){None}else if let Some(ctx)=ctx{ctx.proof["actualScopedGroundProofs"].as_array().into_iter().flatten().find(|r|r["actualOriginalGroundTarget"]==json!(a)&&r["actualIsolatedSourceProof"]["closureComplete"]==true).map(|r|json!({"status":r["actualScopedBranchStatus"],"proof":r}))}else if source_rules::relevant_for(self.s,a){let Some(branch)=self.ground_branch(&[],std::slice::from_ref(a))?else{return Ok((Support::default(),json!({"atom":a,"status":"unknown","boundedIncomplete":true,"actualOriginalConditionalRuleClosurePending":true})));};branch["actualScopedGroundProofs"].as_array().and_then(|v|v.first()).map(|r|json!({"status":r["actualScopedBranchStatus"],"proof":r}))}else{let r=self.s.knowledge.query(a,self.s.time)?;(r["closureComplete"]==true).then_some(json!({"status":r["status"],"proof":r}))};
+  if let Some(exact)=exact{let v=Support::from_status(&exact["status"]);support.yes|=v.yes;support.no|=v.no;proof["actualIndependentExactNativeRuleProof"]=exact;}
+  proof["status"]=json!(support.status());proof["actualExactEvaluatedScopeClosureComplete"]=json!(true);proof["hypotheticalOnly"]=json!(ctx.is_some());self.memo.insert(key,json!({"complete":true,"proof":proof}));Ok((support,proof))
+ }
  fn atom(&mut self,a:&Atom,ctx:Option<&Context>)->Result<(Support,Value),String>{
+  if a.predicate=="source_scoped_predication"{return self.scoped_atom(a,ctx);}
   let observed=self.s.knowledge.query(a,self.s.time)?;let mut support=Support::from_status(&observed["status"]);let mut assumed=Value::Null;let mut isolated=Value::Null;let mut complete=observed["closureComplete"]==true;
   if let Some(ctx)=ctx{if ctx.assumptions.contains(a){assumed=json!(a);}else if ctx.assumptions.contains(&a.opposite()){assumed=json!(a.opposite());}
    if let Some(row)=ctx.proof["actualScopedGroundProofs"].as_array().into_iter().flatten().find(|r|r["actualOriginalGroundTarget"]==json!(a)){isolated=row.clone();support=Support::from_status(&row["actualScopedBranchStatus"]);complete=row["actualIsolatedSourceProof"]["closureComplete"]==true;}
    else{support=Support::default();complete=false;}
-  }else if !complete{if let Some(branch)=self.ground_branch(&[],std::slice::from_ref(a))?{if let Some(row)=branch["actualScopedGroundProofs"].as_array().and_then(|r|r.first()){isolated=json!({"actualExactNativeSourceBranch":branch,"actualIsolatedSourceProof":row["actualIsolatedSourceProof"]});support=Support::from_status(&row["actualScopedBranchStatus"]);complete=row["actualIsolatedSourceProof"]["closureComplete"]==true;}else{support=Support::default();}}
+  }else if !complete||source_rules::relevant_for(self.s,a){if let Some(branch)=self.ground_branch(&[],std::slice::from_ref(a))?{if let Some(row)=branch["actualScopedGroundProofs"].as_array().and_then(|r|r.first()){isolated=json!({"actualExactNativeSourceBranch":branch,"actualIsolatedSourceProof":row["actualIsolatedSourceProof"]});support=Support::from_status(&row["actualScopedBranchStatus"]);complete=row["actualIsolatedSourceProof"]["closureComplete"]==true;}else{support=Support::default();}}
    else{return Ok((Support::default(),json!({"atom":a,"status":"unknown","actualCurrentProof":observed,"boundedIncomplete":true,"actualDirectSourceProofCursorRetained":true})));}}
   Ok((support,json!({"atom":a,"status":support.status(),"actualCurrentProof":observed,"exactIsolatedAssumption":assumed,"actualIsolatedSourceScopedNativeProof":isolated,"actualExactEvaluatedScopeClosureComplete":complete,"actualHypotheticalDerivation":if ctx.is_some(){json!([isolated])}else{json!([])},"hypotheticalNotObserved":ctx.is_some(),"worldFactsAsserted":false})))
  }
@@ -293,7 +334,7 @@ fn render_expr(s:&Interaction,expr:&Expr,grant:&Value,c:&AtomicBool,depth:usize)
    }}
  }
  match expr{
- Expr::Ground{atoms,..}=>{let mut rows=vec![];for a in atoms{let Some(t)=render_atom(s,a,grant,c)?else{return Ok(None);};rows.push(t.trim_end_matches(['.','!','?','。','！','？']).to_owned());}Ok(Some(rows.join(operator(&s.language,"all"))))}
+ Expr::Ground{atoms,evidence}=>{let mut rows=vec![];for a in atoms{let t=if let Some(t)=render_atom(s,a,grant,c)?{t}else if a.predicate=="source_scoped_predication"&&evidence["actualOriginalScopedClauseLanguage"]==s.language{let Some(t)=evidence["actualOriginalScopedClauseSurface"].as_str()else{return Ok(None);};t.to_owned()}else{return Ok(None);};rows.push(t.trim_end_matches(['.','!','?','。','！','？']).to_owned());}Ok(Some(rows.join(operator(&s.language,"all"))))}
  Expr::Quantified{source_surface,..}|Expr::Event{source_surface,..}=>Ok(Some(source_surface.trim_end_matches(['.','!','?']).to_owned())),
  Expr::All{children,..}|Expr::Any{children,..}=>{let mut out=vec![];for child in children{let Some(text)=render_expr(s,child,grant,c,depth+1)?else{return Ok(None);};out.push(if matches!(child,Expr::Ground{..}){text}else{format!("({text})")});}Ok(Some(out.join(operator(&s.language,if matches!(expr,Expr::All{..}){"all"}else{"any"}))))}
  Expr::Given{guard,then,..}=>{let Some(a)=render_expr(s,guard,grant,c,depth+1)?else{return Ok(None);};let Some(b)=render_expr(s,then,grant,c,depth+1)?else{return Ok(None);};Ok(Some(format!("{}{}{}{}",operator(&s.language,"given"),a,operator(&s.language,"then"),b)))}
@@ -311,6 +352,16 @@ fn quantified_explanation(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool
   if r["symbolicEntailmentEstablished"]==true{let trivial=r["symbolicEntailment"]["trivialRestrictionEntailment"]==true;let text=match(s.language.as_str(),trivial,operator){("fr",true,_)=>"La conclusion découle directement d’une condition de restriction énoncée.",("de",true,_)=>"Die Schlussfolgerung ergibt sich unmittelbar aus einer der genannten Einschränkungen.",("ja",true,_)=>"結論は述べられた制約条件の一つから直接導かれます。",(_,true,_)=>"The conclusion follows directly from one of the stated restrictions.", ("fr",false,"universal")=>"La règle est démontrée pour un membre arbitraire satisfaisant les restrictions, et pas seulement pour les exemples observés.",("de",false,"universal")=>"Die Regel gilt für ein beliebiges Mitglied, das die Einschränkungen erfüllt, nicht nur für beobachtete Beispiele.",("ja",false,"universal")=>"この規則は、観察例だけでなく制約を満たす任意の成員について証明されています。",(_,false,"universal")=>"The source-rule proof applies to an arbitrary member satisfying the restrictions, not just the observed examples.",("fr",false,_)=>"La preuve d’exclusion porte sur un membre arbitraire satisfaisant les restrictions, et non sur la simple absence d’exemple.",("de",false,_)=>"Der Ausschluss gilt für ein beliebiges Mitglied, das die Einschränkungen erfüllt, nicht bloß wegen eines fehlenden Beispiels.",("ja",false,_)=>"排除の証明は、単なる例の欠如ではなく、制約を満たす任意の成員に対するものです。",_=>"The exclusion follows from a proof for an arbitrary member satisfying the restrictions, not merely from the absence of an example."};out.push(text.into());}
   let contrary=operator=="universal";let witness_proof=if contrary{&r["contraryProof"]}else{&r["affirmativeProof"]};let Some(solution)=witness_proof["solutions"].as_array().and_then(|v|v.first())else{continue;};let Ok(bind)=decode::<Bindings>(&solution["bindings"],"actual original quantified witness")else{continue;};let Ok(conclusion)=decode::<Atom>(&r["conclusion"],"actual quantified conclusion")else{continue;};let ground=semantic::substitute_atom(&if contrary{conclusion.opposite()}else{conclusion},&bind)?;if ground.validate(true).is_err()||!solution["evidence"].as_array().is_some_and(|rows|rows.iter().any(|w|w["atom"]==json!(ground)&&w["supportsRequestedPolarity"]==true)){continue;}
   let Some(surface)=proof_surface(s,&ground,grant,c,budget)?else{continue;};let intro=match(s.language.as_str(),contrary){("fr",true)=>"Un contre-exemple attesté :",("fr",false)=>"Un exemple attesté :",("de",true)=>"Ein belegtes Gegenbeispiel:",("de",false)=>"Ein belegtes Beispiel:",("ja",true)=>"確認された反例：",("ja",false)=>"確認された例：",(_,true)=>"A witnessed counterexample:",_=>"A witnessed example:"};out.push(format!("{intro} {surface}"));
+ }
+ Ok(())
+}
+fn owner_rule_explanations(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool,out:&mut Vec<String>,budget:&mut u64)->Result<(),String>{
+ let mut agenda=vec![proof];let mut rules=BTreeSet::new();
+ while let Some(node)=agenda.pop(){if *budget==0||c.load(Ordering::Acquire){break;}*budget-=1;
+  if let Some(rows)=node["actualOwnerConditionalRuleWitnesses"].as_array(){for witness in rows{let Some(id)=witness["actualOriginalOwnerConditionalRule"]["id"].as_str()else{continue;};if !rules.insert(id){continue;}let Ok(expression)=decode::<Expr>(&witness["actualOriginalOwnerConditionalExpression"],"original independently admitted owner conditional rule")else{continue;};let Some(text)=render_expr(s,&expression,grant,c,0)?else{continue;};
+    let lead=match s.language.as_str(){"fr"=>"J’applique aussi la condition que vous aviez formulée :", "de"=>"Dabei verwende ich auch die von dir angegebene Bedingung:", "ja"=>"以前示された条件も適用しています：", _=>"This uses the condition you previously stated:"};out.push(format!("{lead} {text}."));
+  }}
+  match node{Value::Object(m)=>agenda.extend(m.values().filter(|v|v.is_object()||v.is_array())),Value::Array(a)=>agenda.extend(a.iter().filter(|v|v.is_object()||v.is_array())),_=>{}}
  }
  Ok(())
 }
@@ -333,19 +384,19 @@ fn scope_readings(s:&Interaction,model:&control_language_structure::StructureMod
  let Some(root)=nodes.iter().find(|n|n["head"]==0).and_then(id)else{return Ok(vec![]);};
  let scope=control_language_structure::conceptual_roles::structural_scope(model,graph,&s.text,s.source_text_origin_offset).unwrap_or_default();
  let Some(edges)=scope["scopeEdges"].as_array()else{return Ok(vec![]);};
- if scope["unassignedOriginalTokens"].as_array().is_none_or(|v|!v.is_empty())||
- !edges.iter().any(|e|e["actualPredictedAttachment"]=="conj"&&e["originalOperatorMarkers"].as_array().is_some_and(|m|m.iter().any(|r|r["originalMarker"]["tokenId"].as_u64().and_then(|i|nodes.iter().find(|n|id(n)==Some(i))).and_then(|n|original_operator(&model.language,n))==Some("any"))))&&
- edges.len()<2{return Ok(vec![]);}
+ if scope["unassignedOriginalTokens"].as_array().is_none_or(|v|!v.is_empty())||edges.is_empty(){return Ok(vec![]);}
+ let existing_composition=edges.len()>=2||edges.iter().any(|e|e["actualPredictedAttachment"]=="conj"&&e["originalOperatorMarkers"].as_array().is_some_and(|m|m.iter().any(|r|r["originalMarker"]["tokenId"].as_u64().and_then(|i|nodes.iter().find(|n|id(n)==Some(i))).and_then(|n|original_operator(&model.language,n))==Some("any"))));
  // Single conjunction, single condition, and independent WH arms retain
  // their existing qualified native routes; no compound answer is forced.
  let mut composer=Composer{s,model,pack,graph,scope:&scope,memory,rank,cancel:c,used:BTreeSet::new(),active:BTreeSet::new(),work:0,max_work:*work};
  let reading_result=composer.scope(root,0,&BTreeSet::new());*work=work.saturating_sub(composer.work);let readings=reading_result?;
  if composer.used.len()!=nodes.len()||nodes.iter().any(|n|id(n).is_none_or(|i|!composer.used.contains(&i))){return Ok(vec![]);}
- Ok(readings)
+ Ok(readings.into_iter().filter(|r|existing_composition||contains_scoped(r)).collect())
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if s.discourse["composedScopeAttemptedSource"]==s.source{return Ok(false);}
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!s.knowledge.complete()||!s.text.trim_end().ends_with(['?','？'])||!possible(&s.text){return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!possible(&s.text){return Ok(false);}
+ let question=s.text.trim_end().ends_with(['?','？']);
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);
  if work==0||(s.text.len()as u64).saturating_mul(64)>memory/4||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let selection=automatic_language::candidates(s,grant)?;let mut candidate_languages=selection.languages.clone();if candidate_languages.is_empty()&&matches!(s.language.as_str(),"en"|"auto"){candidate_languages.push("en".into());}let mut total=BTreeMap::<String,(String,Expr)>::new();let mut parser_work=usize::try_from(work).unwrap_or(usize::MAX);let parser_initial=parser_work;
@@ -353,11 +404,13 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,
   let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(language,memory)?};
   let model=if let Some(p)=pack{&p.model}else if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)}}else{continue;};
   let direct=control_language_structure::analyze(model,&s.text,memory,c)?;
+  if !question&&!direct["tokens"].as_array().into_iter().flatten().any(|n|n["head"]==0&&n["tag"].as_str().is_some_and(|t|t.contains("Mood=Ind")&&t.contains("VerbForm=Fin"))){continue;}
   let scope=control_language_structure::conceptual_roles::structural_scope(model,&direct,&s.text,s.source_text_origin_offset).unwrap_or_default();
   if scope["scopeEdges"].as_array().is_none_or(|v|!v.iter().any(|e|e["actualPredictedAttachment"]=="conj"||e["actualPredictedAttachment"]=="advcl")){continue;}
   let structural_width=((work.ilog2()as usize)/2).max(1);let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,structural_width,structural_width,memory/4,c)?;
   for(rank,g)in std::iter::once(&direct).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
    let scopes=match scope_readings(s,model,pack,g,rank,memory/2,&mut parser_work,c){Ok(v)=>v,Err(e)if e=="E_SCOPE_COMPOSITION_BOUND"=>{s.blocker=json!({"kind":"resource","detail":"original scope chart requires larger renewable work or memory grant","exactOriginalSourceRetained":true,"minimumWork":work.saturating_mul(2)});return Ok(true);},Err(e)=>return Err(e)};for expr in scopes{
+    if !question&&!matches!(expr,Expr::Given{..}){continue;}
     let key=json!([language,expr.semantic_key()]).to_string();total.entry(key).or_insert((language.clone(),expr));if crate::cognition::workspace::serialized_extent(&total)?.saturating_mul(8)>memory{s.blocker=json!({"kind":"memory","detail":"complete original logical scope alternatives require larger renewable allocation","exactOriginalSourceRetained":true});return Ok(true);}
    }
   }
@@ -366,7 +419,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,
  let languages=total.values().map(|(l,_)|l.as_str()).collect::<BTreeSet<_>>();if languages.len()!=1{return Ok(false);}
  let language=languages.first().unwrap().to_string();if language!="en"&&automatic_language::english_source_conflict(s,&selection,grant,c)?{return Ok(false);}
  let expressions=total.into_values().map(|(_,expr)|expr).collect::<Vec<_>>();experience(s,"language.native-original-scope-chart",(parser_initial-parser_work)as u64,None,Value::Null);
- finish(s,expressions,language,grant,c,Value::Null)
+ if question{finish(s,expressions,language,grant,c,Value::Null)}else{source_rules::declare(s,expressions,language,grant)}
 }
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -388,7 +441,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  while cursor.rows.len()<cursor.expressions.len()&&remaining>0&&!c.load(Ordering::Acquire){
   if cursor.minimum_scope_work>remaining{blocked=json!({"kind":"renewable-work-grant","minimumWork":cursor.minimum_scope_work,"requestedWork":cursor.minimum_scope_work,"completeOriginalReadingsRetained":true,"renewableResourceBudget":true});break;}
   let index=cursor.rows.len();let expression=&cursor.expressions[index];let initial=remaining;
-  let canonical=super::super::meaning_context::composed_ground_proof(s,&json!(expression),cursor.native_ground_cursor.as_ref(),&mut remaining,c)?;
+  let canonical=if contains_scoped(expression)||source_rules::available(s){None}else{super::super::meaning_context::composed_ground_proof(s,&json!(expression),cursor.native_ground_cursor.as_ref(),&mut remaining,c)?};
   let (status,proof)=if let Some((status,proof,pending))=canonical{
    if let Some(pending)=pending{cursor.native_ground_cursor=Some(pending);if let Some(needed)=proof["minimumSerializedProofMemory"].as_u64(){blocked=json!({"kind":"memory","minimumMemoryBytes":needed.saturating_mul(16),"exactGroundProofFrontierRetained":true});}break;}
    cursor.native_ground_cursor=None;(Support{yes:status.yes,no:status.no},proof)
@@ -429,7 +482,7 @@ fn render_finished(s:&mut Interaction,expressions:Vec<Expr>,language:String,gran
    let Some(text)=render_expr(s,expr,grant,c,0)?else{continue;};
    if displayed.insert((text.clone(),row["status"].to_string())){represented.insert(outcome);output.push_str("\n");output.push_str(&text);output.push_str(". ");if !invariant{output.push_str(status_label(&language,row["status"].as_str().unwrap_or("unknown")));}}
   }
-  if invariant&&expressions.len()==1{let mut explanation=vec![];explain_proof(s,&rows[0]["actualIndependentScopeProof"],grant,c,&mut explanation,&mut surface_budget)?;if !explanation.is_empty(){output.push_str("\n");output.push_str(&explanation.join(" "));}}
+  if invariant&&expressions.len()==1{let mut explanation=vec![];owner_rule_explanations(s,&rows[0]["actualIndependentScopeProof"],grant,c,&mut explanation,&mut surface_budget)?;explain_proof(s,&rows[0]["actualIndependentScopeProof"],grant,c,&mut explanation,&mut surface_budget)?;if !explanation.is_empty(){output.push_str("\n");output.push_str(&explanation.join(" "));}}
   Ok((output,initial_surface.saturating_sub(surface_budget)))
  })();
  let(response,surface_work)=match result{Ok(v)=>v,Err(e)=>{s.language=previous;return Err(e);}};if response.is_empty(){s.language=previous;return Ok(false);}s.total_work=s.total_work.saturating_add(surface_work);let scoped_complete=rows.iter().all(|r|scope_proof_complete(&r["actualIndependentScopeProof"]));
@@ -438,6 +491,19 @@ fn render_finished(s:&mut Interaction,expressions:Vec<Expr>,language:String,gran
  s.responses.push(json!({"text":response,"basis":"actual-composed-source-scope-proof"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
 
+pub(super) fn direct_declared_conditional_proof(s:&Interaction,a:&Atom,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if !source_rules::relevant_for(s,a)||a.validate(true).is_err(){return Ok(None);}
+ Ok(Some(contextual_quantifier::advance_ground(s,std::slice::from_ref(a),&[],checkpoint,grant,c)?))
+}
+pub(super) fn direct_declared_conditional_explanation(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<String>,String>{let mut out=vec![];let mut budget=grant["work"].as_u64().unwrap_or(0);owner_rule_explanations(s,proof,grant,c,&mut out,&mut budget)?;Ok(out)}
+pub(super) fn declared_conditional_query_bridge(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if s.meaning["act"]!="query"||s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||read_only_context(&s.meaning)||s.answers["reviewedSourceQuery"].is_object()||["excludedBinding","sourceTypedAnswerConstraint","sourceTypedAnswerConstraints","purposeExplanation","relativeConjunction","actualOriginalContextOperation"].iter().any(|k|!s.meaning[*k].is_null()){return Ok(false);}
+ let atoms=atoms(&s.meaning)?;if atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err())||!atoms.iter().any(|a|source_rules::relevant_for(s,a)){return Ok(false);}
+ let original=json!({"actualOriginalIncumbentMeaning":s.meaning,"actualOriginalIncumbentProof":s.answers,"actualRetainedConditionalSourceProofRequested":true});let expression=Expr::Ground{atoms,evidence:original.clone()};
+ let language=s.language.clone();finish(s,vec![expression],language,grant,c,original)
+}
+pub(super) fn declared_rule_roots(s:&Interaction)->BTreeSet<String>{source_rules::roots(s)}
+pub(super) fn surviving_declared_rules(s:&Interaction,removed:&BTreeSet<String>)->Value{source_rules::surviving(s,removed)}
 /// Retain the actual admitted compositional formula, not a flattened bag of
 /// its atoms. A future query can re-evaluate it against changed evidence.
 pub(super) fn retained_focus(s:&Interaction)->Value{

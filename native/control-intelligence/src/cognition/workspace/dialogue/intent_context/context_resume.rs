@@ -96,7 +96,7 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
  // referent for an acquired native continuation operator even when the
  // owner needs only a short utterance. This is discourse context, not
  // a lexical shortcut or authority to repeat an old command.
- let delivery_reference=operators.contains_key("continue")&&conditional.is_null()&&interrupted_delivery["actualInterruptedNativeSemanticFrontierDigest"].is_string()&&
+ let delivery_reference=operators.contains_key("continue")&&conditional.is_null()&&matches!(temporal,"unspecified"|"current")&&interrupted_delivery["actualInterruptedNativeSemanticFrontierDigest"].is_string()&&
    nominal_spans.iter().all(|n|n["genericContextReference"]==true||n["actualNominalContentLabel"].as_str().unwrap_or("").is_empty());
  if !deictic&&!explicit_previous&&reference_tokens.is_empty()&&!delivery_reference{return Ok(None);}
  if conditional.is_null()&&nodes.iter().any(|n|n["head"].as_u64()==Some(rid)&&matches!(rel(n),"advcl"|"ccomp"|"xcomp")&&pos(n)=="VERB"){return Ok(None);}

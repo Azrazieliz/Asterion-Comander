@@ -403,7 +403,7 @@ fn insert_port(dst:&mut Value,parts:&[String],input:&Value)->Result<(),String>{
     if parts.len()==1{match target.get(&parts[0]){Some(existing)if existing!=input=>return Err(format!("E_INPUT: linked native skill port {} was also supplied with a conflicting external value",parts[0])),Some(_)=>{},None=>{target.insert(parts[0].clone(),input.clone());}}return Ok(());}
     let v=target.entry(parts[0].clone()).or_insert_with(||json!({}));insert_port(v,&parts[1..],input)
 }
-fn stage_input(body:&Value,inputs:&Value,results:&Value,i:usize)->Result<Value,String>{
+pub(super) fn stage_input(body:&Value,inputs:&Value,results:&Value,i:usize)->Result<Value,String>{
     let stage=&body["stages"][i];let id=str_field(stage,"id")?;let links=body["links"].as_array().unwrap();let mut value=inputs.get(id).cloned().unwrap_or(Value::Null);let supplied=inputs.get(id).is_some();
     for link in links.iter().filter(|r|r["toStage"]==id){let from=str_field(link,"fromStage")?;let from_path=link["fromPath"].as_str().unwrap();let to_path=link["toPath"].as_str().unwrap();let result=results.get(from).ok_or("E_INVARIANT: producer stage incomplete")?;let v=result.pointer(from_path).ok_or("E_SCOPE: actual upstream output omitted linked port")?;
         validate_value(v,&link["producerShape"],from_path)?;validate_value(v,&link["consumerShape"],to_path)?;

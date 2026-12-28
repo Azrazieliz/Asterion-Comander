@@ -38,7 +38,7 @@ fn project(mut base:Value,path:&str)->R<Value>{
    Some("input")=>return Ok(reference(&format!("{}{}",base["path"].as_str().unwrap_or(""),pointer_parts(&parts[i..])))),
    Some("record")=>match base["fields"].get(key){Some(value)=>value.clone(),None=>return Err("E_TYPE: predicate projects absent source record role".into())},
    Some("const")=>match base["value"].pointer(&pointer_parts(&parts[i..])){Some(v)=>return Ok(cn(v.clone())),None=>return Err("E_TYPE: predicate projects absent source literal role".into())},
-   Some("get")=>return Ok(get(base["value"].clone(),&format!("{}{}",base["path"].as_str().unwrap_or(""),pointer_parts(&parts[i..])))),
+   Some("get")if base.get("default").is_none()=>return Ok(get(base["value"].clone(),&format!("{}{}",base["path"].as_str().unwrap_or(""),pointer_parts(&parts[i..])))),
    _=>return Ok(get(base,&pointer_parts(&parts[i..])))
   };
 
@@ -65,7 +65,7 @@ impl Normalizer<'_>{
   match v["op"].as_str(){
    Some("const"|"input")=>return Ok(v.clone()),
    Some("var")=>return env.get(v["name"].as_str().unwrap_or("")).cloned().ok_or("E_SCOPE: predicate unresolved source variable".into()),
-   Some("get")=>return project(self.walk(&v["value"],env,next)?,v["path"].as_str().ok_or("E_TYPE: source predicate get path")?),
+   Some("get")if v.get("default").is_none()=>return project(self.walk(&v["value"],env,next)?,v["path"].as_str().ok_or("E_TYPE: source predicate get path")?),
    Some("let")=>{
     let mut local=env.clone();
     for row in v["bindings"].as_array().ok_or("E_TYPE: original predicate let bindings")?{

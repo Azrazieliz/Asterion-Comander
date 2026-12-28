@@ -1,0 +1,116 @@
+//! An ordinary owner conditional declaration retains its actual complete
+//! source meaning. Executable ground implications are a separate native
+//! proof projection; no hypothetical or disjunctive consequence becomes
+//! a global factual observation.
+use super::*;
+const FIELD:&str="sourceComposedConditionalDeclarations";
+const SCHEMA:&str="asterion.control.source-composed-conditional-declaration/1";
+fn pin(row:&Value)->Result<String,String>{let mut body=row.clone();body.as_object_mut().map(|m|m.remove("digest"));digest("control.source-composed-conditional-original",&body)}
+fn original_current(s:&Interaction,row:&Value)->bool{
+ if row["schema"]!=SCHEMA||row["digest"].as_str()!=pin(row).ok().as_deref()||row["projectScope"]!=json!(super::super::super::meaning_context::project_identity(s)){return false;}
+ let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v))else{return false;};
+ let Some(text)=row["actualOriginalSourceText"].as_str()else{return false;};
+ if row["actualOriginalSourceTextSha256"]!=asterion_store::persistence::hash(text.as_bytes()){return false;}
+ let ordinal=row["actualOriginalSourceOffset"].as_u64().unwrap_or(u64::MAX);
+ let history=conversation_graph::entries(s);
+ let Some(roots)=row["sourceRoots"].as_array()else{return false;};
+ for root in roots{let Some(root)=root.as_str()else{return false;};if !registered_utterance(root){return false;}if root==source||root==s.source{continue;}if !history.iter().any(|e|e["originalSource"]==root)&&!s.knowledge.bases.iter().any(|f|f.sources.iter().any(|v|v==root)){return false;}}
+ if source==s.source&&ordinal==s.source_text_origin_offset&&text==s.text{return true;}
+ history.iter().any(|entry|entry["originalSource"]==source&&entry["originalText"]==text&&entry["originalUtteranceByteSpan"][0].as_u64()==Some(ordinal))
+}
+fn records(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|original_current(s,r)).cloned().collect()}
+fn reference_roots(value:&Value,out:&mut BTreeSet<String>){match value{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"referenceSources"|"sourceRoots"|"actualOriginalSourceRoots"|"ownerSource"|"utteranceSource"|"supportSources"){for source in v.as_array().into_iter().flatten().filter_map(Value::as_str).chain(v.as_str()){if registered_utterance(source){out.insert(source.into());}}}if v.is_array()||v.is_object(){reference_roots(v,out);}},Value::Array(a)=>for v in a{reference_roots(v,out);},_=>{}}}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for row in records(s){out.extend(row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}out}
+pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(records(s).into_iter().filter(|r|r["sourceRoots"].as_array().is_some_and(|roots|roots.iter().all(|v|v.as_str().is_some_and(|source|!removed.contains(source))))).collect::<Vec<_>>())}
+/// The exact native logical projection excludes original utterance
+/// display/occurrence labels only. Every meaning-bearing role, restrictive
+/// modifier, polarity and temporal/mood operator remains present.
+pub(super) fn normalize(a:&Atom)->Option<Atom>{
+ if a.predicate!="source_scoped_predication"{return Some(a.clone());}
+ let mut out=a.clone();if out.arguments.len()!=2{return None;}
+ let predicate=out.arguments[0].as_object_mut()?;predicate.remove("independentlyQualifiedCanonicalCoreRoleMembers");
+ if predicate.get("lemma")?.as_str()?.is_empty(){return None;}
+ let frame=out.arguments[1].as_object_mut()?;frame.remove("actualOriginalSourceClauseDisplay");frame.remove("actualSourceEventIdentity");
+ let roles=frame.get_mut("roles")?.as_array_mut()?;
+ for role in roles.iter_mut(){let v=role["operand"].as_object_mut()?;let mode=v.get("mode")?.as_str()?;
+  if !matches!(mode,"named-entity"|"source-resolved-entity"|"source-literal"|"existential-description"){return None;}
+  if matches!(mode,"named-entity"|"source-resolved-entity"){v.insert("mode".into(),json!("exact-entity"));}
+  v.remove("display");v.remove("actualNominalHeadPartOfSpeech");
+ }
+ roles.sort_by_key(Value::to_string);out.validate(true).ok()?;Some(out)
+}
+pub(super) fn normalized_or_original(a:&Atom)->Atom{normalize(a).unwrap_or_else(||a.clone())}
+fn consequences(expr:&Expr)->Option<Vec<Atom>>{match expr{
+ Expr::Ground{atoms,..}=>Some(atoms.clone()),Expr::All{children,..}=>{let mut all=vec![];for child in children{all.extend(consequences(child)?);}Some(all)},
+ Expr::Not{child,..}=>{let a=consequences(child)?;let [a]=a.as_slice()else{return None;};Some(vec![a.opposite()])},_=>None
+}}
+fn compile(s:&Interaction,expression:&Expr,roots:&BTreeSet<String>,grant:&Value)->Result<Vec<Rule>,String>{
+ let Expr::Given{guard,then,..}=expression else{return Ok(vec![]);};let mut work=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let Some(branches)=guard_branches(guard,false,&mut work,memory/4)?else{return Ok(vec![]);};let Some(outputs)=consequences(then)else{return Ok(vec![]);};
+ let mut rules=vec![];for branch in branches{if branch.is_empty(){continue;}
+  let Some(premises)=branch.iter().map(normalize).collect::<Option<Vec<_>>>()else{continue;};
+  if premises.iter().any(|a|a.validate(true).is_err()||premises.contains(&a.opposite())){continue;}
+  for output in &outputs{let Some(conclusion)=normalize(output)else{continue;};if conclusion.validate(true).is_err(){continue;}
+   let id=digest("control.owner-composed-source-conditional-rule",&json!([s.source,s.source_text_origin_offset,expression.semantic_key(),premises,conclusion]))?;
+   rules.push(Rule{id,premises:premises.clone(),conclusion,sources:roots.iter().cloned().collect(),epistemic:Epistemic::Trusted});
+  }
+ }
+ rules.sort_by(|a,b|a.id.cmp(&b.id));rules.dedup_by(|a,b|a.id==b.id);Ok(rules)
+}
+pub(super) fn declare(s:&mut Interaction,expressions:Vec<Expr>,language:String,grant:&Value)->Result<bool,String>{
+ // A declaration is only a single invariant complete original source
+ // conditional expression. Competing readings remain ordinary ambiguity.
+ if !registered_utterance(&s.source)||expressions.len()!=1||!matches!(expressions.first(),Some(Expr::Given{..})){return Ok(false);}
+ let expression=&expressions[0];let mut roots=BTreeSet::from([s.source.clone()]);reference_roots(&json!(expression),&mut roots);
+ let rules=match compile(s,expression,&roots,grant){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
+ let mut value=json!({"schema":SCHEMA,"originalSource":s.source,"actualOriginalSourceOffset":s.source_text_origin_offset,"actualOriginalSourceText":s.text,"actualOriginalSourceTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalLanguage":language,"projectScope":super::super::super::meaning_context::project_identity(s),"actualOriginalCompleteConditionalExpression":expression,"actualNativeGroundConditionalProjectionRules":rules,"sourceRoots":roots,"actualSourceAttributedConditionalNotPhysicalCausalLaw":true,"actualNoHypotheticalWorldFactsAsserted":true});
+ value["digest"]=json!(pin(&value)?);let mut records=records(s);records.retain(|r|!(r["originalSource"]==s.source&&r["actualOriginalSourceOffset"].as_u64()==Some(s.source_text_origin_offset)));records.insert(0,value.clone());s.discourse[FIELD]=json!(records);
+ s.language=language;s.meaning=json!({"act":"source-composed-conditional-declaration","composition":SCHEMA,"actualOriginalScopes":expressions,"actualOriginalSourceConditionalDeclaration":value,"actualCompleteOriginalSourceTokenCoverage":true,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"source-conditional-declaration-retained","actualOriginalConditionalDeclaration":value,"actualExecutableSourceScopedRuleCount":rules.len(),"actualConditionalSourceMeaningRetained":true,"worldFactsAsserted":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
+ let text=match(s.language.as_str(),rules.is_empty()){("fr",false)=>"J’ai retenu cette condition et sa conséquence. Je les utiliserai ensemble, sans supposer que la condition est déjà réalisée.",("de",false)=>"Ich habe die Bedingung und ihre Folge festgehalten. Ich setze nicht voraus, dass die Bedingung schon erfüllt ist.",("ja",false)=>"条件とその帰結を関連づけて保持します。条件が既に成立しているとは仮定しません。",(_,false)=>"I've retained that condition and its consequence together; I won't assume the condition has already occurred.",("fr",true)=>"J’ai retenu la condition telle qu’elle est énoncée. Certains éléments restent à préciser avant d’en tirer une conclusion.",("de",true)=>"Ich habe die Bedingung wie angegeben festgehalten. Für eine Schlussfolgerung müssen noch einige Elemente geklärt werden.",("ja",true)=>"述べられた条件を保持しました。結論を導くには、まだ明確にすべき要素があります。",_=>"I've retained the condition as stated. Some elements still need clarification before I can infer a consequence."};
+ s.responses.push(json!({"text":text,"basis":"actual-original-source-conditional-relation"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
+}
+fn signature(a:&Atom)->(String,usize,bool){(a.predicate.clone(),a.arguments.len(),a.negative)}
+pub(super) fn verified(s:&Interaction,grant:&Value)->Result<Vec<Rule>,String>{
+ let mut work=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut all=BTreeMap::<String,Rule>::new();
+ for row in records(s){let expression=decode::<Expr>(&row["actualOriginalCompleteConditionalExpression"],"original retained conditional scope")?;
+  // Exact retained record pins and the original source scope are verified.
+  // The actual compiled rules are checked against their literal original
+  // premises/conclusions before being admitted to an isolated branch.
+  let Some(stored)=row["actualNativeGroundConditionalProjectionRules"].as_array()else{continue;};
+  let Expr::Given{guard,then,..}=&expression else{continue;};let Some(conclusions)=consequences(then)else{continue;};
+  let Some(branches)=guard_branches(guard,false,&mut work,memory/4)?else{continue;};
+  let allowed_outputs=conclusions.iter().filter_map(normalize).collect::<Vec<_>>();let allowed_branches=branches.iter().filter_map(|b|b.iter().map(normalize).collect::<Option<Vec<_>>>()).collect::<Vec<_>>();
+  let source=row["originalSource"].as_str().unwrap_or("");let ordinal=row["actualOriginalSourceOffset"].as_u64().unwrap_or(0);
+  let sources=row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+  for value in stored{let rule=decode::<Rule>(value,"actual retained native ground conditional projection")?;
+   if rule.epistemic.conditional()||!allowed_outputs.contains(&rule.conclusion)||!allowed_branches.contains(&rule.premises)||rule.sources.iter().cloned().collect::<BTreeSet<_>>()!=sources||rule.id!=digest("control.owner-composed-source-conditional-rule",&json!([source,ordinal,expression.semantic_key(),rule.premises,rule.conclusion]))?{return Err("E_INTEGRITY: retained original conditional rule projection changed".into());}
+   all.insert(rule.id.clone(),rule);
+  }
+ }
+ Ok(all.into_values().collect())
+}
+pub(super) fn select(all:&[Rule],original:&BTreeSet<(String,usize,bool)>)->Vec<Rule>{
+ let mut demands=original.clone();let mut selected=BTreeMap::new();
+ loop{let mut changed=false;for rule in all{if selected.contains_key(&rule.id)||!demands.contains(&signature(&rule.conclusion))&&!demands.contains(&signature(&rule.conclusion.opposite())){continue;}selected.insert(rule.id.clone(),rule.clone());for a in &rule.premises{demands.insert(signature(a));demands.insert(signature(&a.opposite()));}changed=true;}if !changed{break;}}
+ selected.into_values().collect()
+}
+pub(super) fn relevant_for(s:&Interaction,a:&Atom)->bool{
+ if s.discourse[FIELD].as_array().is_none_or(Vec::is_empty){return false;}let records=records(s);if records.is_empty(){return false;}
+ let (signatures,_)=super::super::discourse_hypothetical::source_scope(s,std::slice::from_ref(a),&[]);
+ records.iter().flat_map(|r|r["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten()).any(|r|decode::<Atom>(&r["conclusion"],"retained exact source conditional head").ok().is_some_and(|a|signatures.contains(&signature(&a))||signatures.contains(&signature(&a.opposite()))))
+}
+
+fn original_atoms(expr:&Expr,negate:bool,out:&mut Vec<Atom>){match expr{
+ Expr::Ground{atoms,..}=>out.extend(atoms.iter().map(|a|if negate{a.opposite()}else{a.clone()})),
+ Expr::All{children,..}|Expr::Any{children,..}=>for child in children{original_atoms(child,negate,out)},
+ Expr::Not{child,..}=>original_atoms(child,!negate,out),_=>{}
+}}
+pub(super) fn original_guard_atom(s:&Interaction,rule:&Rule,premise:&Atom)->Option<Atom>{
+ let record=rule_receipt(s,&rule.id)?;let expression=decode::<Expr>(&record["actualOriginalOwnerConditionalExpression"],"original conditional role guarded source").ok()?;
+ let Expr::Given{guard,..}=expression else{return None;};let mut atoms=vec![];original_atoms(&guard,false,&mut atoms);
+ let mut matched=atoms.into_iter().filter(|a|normalize(a).as_ref()==Some(premise)).collect::<Vec<_>>();matched.sort_by_key(Atom::key);matched.dedup();if matched.len()==1{matched.pop()}else{None}
+}
+pub(super) fn rule_receipt(s:&Interaction,id:&str)->Option<Value>{for row in records(s){if let Some(rule)=row["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten().find(|r|r["id"]==id){return Some(json!({"actualOriginalOwnerConditionalRule":rule,"actualOriginalOwnerConditionalExpression":row["actualOriginalCompleteConditionalExpression"],"actualOriginalOwnerConditionalSource":row["originalSource"],"actualOriginalOwnerConditionalSourceSha256":row["actualOriginalSourceTextSha256"],"actualOriginalOwnerConditionalSourceLanguage":row["actualOriginalLanguage"],"actualOriginalOwnerConditionalSourceRoots":row["sourceRoots"],"actualRecordDigest":row["digest"],"actualLogicalImplicationNotPhysicalCausalIdentification":true}));}}None}
+pub(super) fn current_pin(s:&Interaction)->Result<String,String>{digest("control.retained-source-conditional-rule-scope",&json!(records(s).iter().map(|r|r["digest"].clone()).collect::<Vec<_>>()))}
+pub(super) fn available(s:&Interaction)->bool{!records(s).is_empty()}
