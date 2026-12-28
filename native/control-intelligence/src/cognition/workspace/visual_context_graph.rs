@@ -64,6 +64,8 @@ mod source_temporal_scene_sequence;
 mod source_scene_semantic_arbitration;
 #[path="source_unified_scene.rs"]
 mod source_unified_scene;
+pub(super) fn original_source_prose_content(o:&Value)->bool{source_unified_scene::original_source_prose_content(o)}
+pub(super) fn source_cue_can_name(o:&Value,cue:&Value)->bool{source_unified_scene::source_cue_can_name(o,cue)}
 #[path="source_unified_artifact_scene.rs"]
 mod source_unified_artifact_scene;
 /// Same canonical scene for selected inert vector artifacts without raster facts.

@@ -5,6 +5,7 @@
 use super::*;
 #[path="source_presence_intent_needs.rs"] mod source_presence_intent_needs;
 #[path="source_native_presence_goal_continuity.rs"] mod source_native_presence_goal_continuity;
+#[path="source_native_goal_evidence_context.rs"] mod source_native_goal_evidence_context;
 const FIELD:&str="nativeUnifiedPresenceContinuity";
 const SCHEMA:&str="asterion.control.native-unified-presence-continuity/1";
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native presence continuity".into())}else{Ok(())}}
@@ -20,7 +21,8 @@ impl<'a> Live<'a>{
 }
 fn sealed(v:&Value)->bool{if v["schema"]!=SCHEMA{return false;}let mut body=v.clone();let Some(row)=body.as_object_mut()else{return false;};row.remove("digest");v["digest"].as_str()==Some(hash(&body).as_str())}
 fn prior_rows(s:&Interaction,live:&Live)->Vec<Value>{let p=&s.discourse[FIELD];if !sealed(p){return vec![];}p["actualRetainedPresenceObservations"].as_array().into_iter().flatten().filter(|r|live.valid(r)).cloned().collect()}
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let delivery_roots=super::source_speech_expression::retained_delivery_roots(s);if s.discourse[FIELD].is_null()&&s.discourse[source_native_presence_goal_continuity::field()].is_null(){return delivery_roots;}let live=Live::new(s);let mut roots=if s.discourse[FIELD]["schema"]==SCHEMA{prior_rows(s,&live).iter().flat_map(|r|strings(&r["actualSourceRoots"])).collect::<BTreeSet<_>>()}else{BTreeSet::new()};roots.extend(source_native_presence_goal_continuity::roots(s,&live));roots.extend(delivery_roots);roots}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let delivery_roots=super::source_speech_expression::retained_delivery_roots(s);if s.discourse[FIELD].is_null()&&s.discourse[source_native_presence_goal_continuity::field()].is_null()&&s.discourse[source_native_goal_evidence_context::field()].is_null(){return delivery_roots;}let live=Live::new(s);let mut roots=if s.discourse[FIELD]["schema"]==SCHEMA{prior_rows(s,&live).iter().flat_map(|r|strings(&r["actualSourceRoots"])).collect::<BTreeSet<_>>()}else{BTreeSet::new()};roots.extend(source_native_presence_goal_continuity::roots(s,&live));roots.extend(source_native_goal_evidence_context::roots(s,&live));roots.extend(delivery_roots);roots}
+pub(super) fn contextual_objective_source_evidence(s:&Interaction,identity:&str)->Value{let live=Live::new(s);source_native_goal_evidence_context::context(s,&live,identity)}
 pub(super) fn contextual_goal_references(s:&Interaction,scene:&Value)->Vec<Value>{let live=Live::new(s);source_native_presence_goal_continuity::contextual_templates(s,&live,scene)}
 fn scene(s:&Interaction)->&Value{if s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){&s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"]}else{&s.answers["actualNativeUnifiedVisualScene"]}}
 #[derive(Clone)]struct Need{key:String,source:String,text:String,kind:String,roots:BTreeSet<String>,refs:Vec<Value>,score:i32}
@@ -111,7 +113,7 @@ fn appraisal(s:&Interaction,scene:&Value,prior:&[Value])->Value{
 pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  if !matches!(s.phase.as_str(),"done"|"blocked")||answer.is_empty(){return Ok(Value::Null);}stop(c)?;
  let live=Live::new(s);let mut prior=prior_rows(s,&live);let sc=scene(s);let metrics=appraisal(s,sc,&prior);
- let(mut needs,deferred_attention)=scene_needs(s,&live,sc,answer,grant,c)?;needs.extend(native_conversation_needs(s,answer));needs.extend(document_needs(s,&live,grant,c,answer)?);needs.extend(source_presence_intent_needs::needs(s,&live,sc,grant,c,answer)?);let(goal_needs,goal_continuity)=source_native_presence_goal_continuity::advance(s,&live,sc,answer,grant,c)?;needs.extend(goal_needs);
+ let(mut needs,deferred_attention)=scene_needs(s,&live,sc,answer,grant,c)?;needs.extend(native_conversation_needs(s,answer));needs.extend(document_needs(s,&live,grant,c,answer)?);needs.extend(source_presence_intent_needs::needs(s,&live,sc,grant,c,answer)?);let(goal_needs,goal_continuity)=source_native_presence_goal_continuity::advance(s,&live,sc,answer,grant,c)?;needs.extend(goal_needs);let(objective_needs,objective_context)=source_native_goal_evidence_context::advance(s,&live,sc,answer,grant,c)?;needs.extend(objective_needs);
  let prior_proposals=prior.iter().filter_map(|r|r["actualProposedInitiativeIdentity"].as_str()).collect::<BTreeSet<_>>();
  let earlier_pending=prior.iter().flat_map(|r|r["actualPendingSourceEvidenceNeedKeys"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
  for n in &mut needs{if earlier_pending.contains(&n.key){n.score+=1;}}
@@ -142,7 +144,10 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  let goal_episode_count=goal_continuity["records"].as_array().map_or(0,Vec::len);
  let goal_episode_deferred=goal_continuity["actualSourceGoalEpisodesDeferredOrRetired"].clone();
  s.discourse[source_native_presence_goal_continuity::field()]=goal_continuity;
- Ok(json!({"schema":"asterion.control.native-unified-presence-plan/1","originalUtteranceSource":s.source,"actualOriginalAnswerSha256":exact_hash(answer),"actualPresenceObservationIdentity":event,"actualCognitiveAppraisal":metrics,"actualCurrentInitiative":initiative,"actualPendingSourceInitiativeAlternatives":pending,"actualEarlierPendingEvidenceNeedIdentitiesForFutureRevalidation":earlier_pending.into_iter().collect::<Vec<_>>(),"actualContextSourceObservationsLimitedByActiveResourceGrant":removed,"actualDeferredSourceAttentionNeeds":deferred_attention,"actualRetainedOwnerDecisionGraphRelationPins":retained_choices,"actualContextContinuityObservationCount":prior.len(),"actualRetainedNativeSourceGoalEpisodeCount":goal_episode_count,"actualSourceGoalEpisodesDeferredOrRetired":goal_episode_deferred,"sameNativeMeaningAndPerceptionState":true,"personalityOrOwnerIdentityFabricated":false,"subjectiveConsciousnessClaimed":false,"newCaptureOrExternalExecutionAuthorized":false}))
+ let objective_context_count=objective_context["records"].as_array().map_or(0,Vec::len);
+ let objective_context_deferred=objective_context["actualDeferredSourceObjectiveAssessments"].clone();
+ s.discourse[source_native_goal_evidence_context::field()]=objective_context;
+ Ok(json!({"schema":"asterion.control.native-unified-presence-plan/1","originalUtteranceSource":s.source,"actualOriginalAnswerSha256":exact_hash(answer),"actualPresenceObservationIdentity":event,"actualCognitiveAppraisal":metrics,"actualCurrentInitiative":initiative,"actualPendingSourceInitiativeAlternatives":pending,"actualEarlierPendingEvidenceNeedIdentitiesForFutureRevalidation":earlier_pending.into_iter().collect::<Vec<_>>(),"actualContextSourceObservationsLimitedByActiveResourceGrant":removed,"actualDeferredSourceAttentionNeeds":deferred_attention,"actualRetainedOwnerDecisionGraphRelationPins":retained_choices,"actualContextContinuityObservationCount":prior.len(),"actualRetainedNativeSourceGoalEpisodeCount":goal_episode_count, "actualRetainedConditionalNativeObjectiveSourceEvidenceCount":objective_context_count,"actualDeferredConditionalNativeObjectiveSourceEvidence":objective_context_deferred,"actualSourceGoalEpisodesDeferredOrRetired":goal_episode_deferred,"sameNativeMeaningAndPerceptionState":true,"personalityOrOwnerIdentityFabricated":false,"subjectiveConsciousnessClaimed":false,"newCaptureOrExternalExecutionAuthorized":false}))
 }
 
 pub(super) fn speech_appraisal(s:&Interaction)->Value{let live=Live::new(s);prior_rows(s,&live).into_iter().rev().find(|r|r["originalUtteranceSource"]==s.source).map(|r|r["actualCognitiveAppraisal"].clone()).unwrap_or(Value::Null)}

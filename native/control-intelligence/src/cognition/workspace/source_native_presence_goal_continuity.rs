@@ -7,9 +7,9 @@ use super::*;
 use crate::cognition::semantic::{Atom,variable};
 const FIELD:&str="nativePresenceSourceGoalContinuity";
 const SCHEMA:&str="asterion.control.native-presence-source-goal-continuity/1";
-type Docs<'a>=Vec<(&'a str,&'a str,String,&'a str)>;
+pub(super) type Docs<'a>=Vec<(&'a str,&'a str,String,&'a str)>;
 
-fn reference_valid(live:&Live,r:&Value,docs:&Docs)->bool{
+pub(super) fn reference_valid(live:&Live,r:&Value,docs:&Docs)->bool{
     if live.valid_ref(r){return true;}
     if r["authority"]!="selectedArtifactSpan"{return false;}
     let(Some(root),Some(pin),Some(scope),Some(fragment),Some(a),Some(b))=(
@@ -84,14 +84,14 @@ pub(super) fn roots(s:&Interaction,live:&Live)->BTreeSet<String>{
 }
 
 #[derive(Clone)]
-struct Candidate{atom:Atom,refs:Vec<Value>,roots:BTreeSet<String>,world:Option<String>,qualification:&'static str,witness:String,contested:bool}
+pub(super) struct Candidate{pub(super) atom:Atom,pub(super) refs:Vec<Value>,pub(super) roots:BTreeSet<String>,pub(super) world:Option<String>,pub(super) qualification:&'static str,pub(super) witness:String,pub(super) contested:bool}
 fn add(out:&mut BTreeMap<(String,usize),Vec<Candidate>>,atom:Atom,refs:Vec<Value>,roots:BTreeSet<String>,world:Option<String>,qualification:&'static str,witness:String,contested:bool,wanted:&BTreeSet<(String,usize)>){
     let sig=(atom.predicate.clone(),atom.arguments.len());
     if !wanted.contains(&sig)||refs.is_empty()||roots.is_empty()||atom.validate(true).is_err(){return;}
     let entry=out.entry(sig).or_default();
     if !entry.iter().any(|r|r.atom==atom&&r.world==world&&r.witness==witness){entry.push(Candidate{atom,refs,roots,world,qualification,witness,contested});}
 }
-fn inventory(scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(String,usize)>,work:&mut u64,c:&AtomicBool)->Result<BTreeMap<(String,usize),Vec<Candidate>>,String>{
+pub(super) fn inventory(scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(String,usize)>,work:&mut u64,c:&AtomicBool)->Result<BTreeMap<(String,usize),Vec<Candidate>>,String>{
     let mut out=BTreeMap::new();
     if scene["candidateProjectionOnly"]==true{return Ok(out);}
     let worlds=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);

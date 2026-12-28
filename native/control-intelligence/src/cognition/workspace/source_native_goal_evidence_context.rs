@@ -1,0 +1,309 @@
+//! Continuous source-grounded native objective assessment. A desired goal
+//! remains a goal, a route prerequisite remains a proposed condition, and
+//! conditional source proof never becomes an asserted world fact. Actual
+//! native goal atoms can nevertheless be jointly evaluated against current
+//! reviewed multimodal source meaning instead of isolated lexical matches.
+use super::*;
+use super::source_native_presence_goal_continuity::{Candidate,Docs,inventory,reference_valid};
+use crate::cognition::semantic::{Atom,variable};
+const FIELD:&str="nativeSharedIntentSourceConditionalEvidence";
+const SCHEMA:&str="asterion.control.native-shared-intent-source-conditional-evidence/1";
+fn norm(v:&str)->String{v.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")}
+fn intent_records(s:&Interaction)->Vec<&Value>{
+    let state=&s.discourse["sourceSharedIntentContext"];
+    if state["schema"]!="asterion.control.source-shared-intent-context/1"{return vec![];}
+    let active=strings(&state["currentIntentIdentities"]);
+    let mut records=state["nodes"].as_array().into_iter().flatten().filter(|row|{
+        if !matches!(row["kind"].as_str(),Some("goal"|"task"|"conditional-goal"))||
+            row["schema"]!="asterion.control.source-shared-intent-context/1"||row["externalEffectsAuthorized"]!=false||
+            row["originalSource"].as_str().is_none_or(|v|!registered_utterance(v))||
+            row["identity"].as_str().is_none_or(str::is_empty){return false;}
+        let mut body=(**row).clone();body.as_object_mut().map(|o|o.remove("digest"));
+        digest("control.shared-intent-row",&body).ok().is_some_and(|pin|row["digest"]==pin)
+    }).collect::<Vec<_>>();
+    records.sort_by_key(|r|(r["originalSource"]!=s.source,!r["identity"].as_str().is_some_and(|id|active.contains(id))));
+    records
+}
+#[derive(Clone)]
+struct Condition{atom:Atom,kind:String,identity:String}
+fn conditions(row:&Value)->Vec<Condition>{
+    row["conditions"].as_array().into_iter().flatten().filter_map(|r|{
+        let atom:Atom=serde_json::from_value(r["atom"].clone()).ok()?;
+        if atom.validate(false).is_err(){return None;}
+        let kind=r["kind"].as_str()?.to_owned();
+        if kind=="question-content"||kind=="explicit-hypothetical-assumption"||kind=="reported-modal-content"{return None;}
+        Some(Condition{identity:hash(&json!([atom,kind])),atom,kind})
+    }).collect()
+}
+fn condition_signature(row:&Value)->String{hash(&json!(conditions(row).iter().map(|c|json!([c.atom,c.kind,c.identity])).collect::<Vec<_>>()))}
+fn required(c:&Condition)->bool{c.kind!="provisional-route-prerequisite"}
+#[derive(Default)]
+struct Names{
+    witnesses:BTreeMap<(String,String,String),String>,
+    proof_refs:BTreeMap<String,Vec<Value>>,
+}
+impl Names{
+    fn new(scene:&Value,live:&Live,docs:&Docs,relevant:&BTreeSet<String>)->Self{
+        let mut out=Self::default();
+        for(id,o)in scene["occurrences"].as_object().into_iter().flatten(){
+            if !relevant.contains(id){continue;}
+            if o["sourceFacts"].as_array().is_none_or(|v|v.is_empty()||!v.iter().all(|r|reference_valid(live,r,docs))){continue;}
+            for cue in o["sourceCues"].as_array().into_iter().flatten(){
+                let Some(t)=cue["text"].as_str()else{continue;};
+                if crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,cue)&&cue["sourceFacts"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|reference_valid(live,r,docs)))&&cue["authority"].as_str().is_some_and(|a|!a.contains("hypothesis")&&!a.contains("conditional")&&!a.contains("candidate")&&!a.contains("model")){
+                    let label=norm(t);
+                    let refs=cue["sourceFacts"].as_array().cloned().unwrap_or_default();
+                    let key=hash(&json!([id,label,refs]));out.witnesses.insert((String::new(),id.clone(),label),key.clone());out.proof_refs.insert(key,refs);
+                }
+            }
+        }
+        let concepts=scene["conceptCandidates"].as_array().into_iter().flatten().filter_map(|c|c["id"].as_str().map(|id|(id,c))).collect::<BTreeMap<_,_>>();
+        let mut class_targets=BTreeMap::<&str,Vec<(String,Vec<Value>)>>::new();
+        for r in scene["actualSourceConditionedHigherOrderReasoning"]["actualNativeRoleConceptGrounding"]["actualNativeRoleConceptAlignments"].as_array().into_iter().flatten(){
+            if r["conditionalNativeSceneClassSeedQualified"]!=true{continue;}
+            if let(Some(id),Some(label))=(r["actualSourceRoleCandidateId"].as_str(),r["actualRetainedNativeRuleClass"].as_str()){
+                let Some(refs)=r["actualIndependentOriginalStructuralContextFactReferences"].as_array().filter(|v|!v.is_empty()&&v.iter().all(|r|reference_valid(live,r,docs)))else{continue;};
+                class_targets.entry(id).or_default().push((norm(label),refs.clone()));
+            }
+        }
+        for world in scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten(){
+            let Some(wid)=world["conditionalSceneInterpretationId"].as_str()else{continue;};
+            for r in world["actualRoleAssignments"].as_array().into_iter().flatten(){
+                let(Some(id),Some(cid))=(r["actualSourceOccurrenceId"].as_str(),r["conditionalChosenSourceRoleCandidateId"].as_str())else{continue;};
+                if !relevant.contains(id){continue;}
+                let Some(c)=concepts.get(cid)else{continue;};
+                if c["occurrence"]!=id||c["sourceFacts"].as_array().is_none_or(|v|v.is_empty()||!v.iter().all(|r|reference_valid(live,r,docs))){continue;}
+                let Some(name)=c["phrase"].as_str()else{continue;};
+                let base=c["sourceFacts"].as_array().cloned().unwrap_or_default();
+                let mut candidates=vec![(norm(name),base.clone())];
+                candidates.extend(class_targets.get(cid).into_iter().flatten().map(|(label,extra)|{let mut refs=base.clone();refs.extend(extra.iter().cloned());(label.clone(),refs)}));
+                for(label,mut refs)in candidates{
+                    refs.sort_by_key(hash);refs.dedup();
+                    let key=hash(&json!([wid,id,cid,label,refs]));out.witnesses.insert((wid.into(),id.into(),label),key.clone());out.proof_refs.insert(key,refs);
+                }
+            }
+        }
+        out
+    }
+    fn matches(&self,id:&str,label:&str,world:&str)->Option<&String>{
+        let n=norm(label);
+        self.witnesses.get(&(String::new(),id.into(),n.clone())).or_else(||self.witnesses.get(&(world.into(),id.into(),n)))
+    }
+}
+#[derive(Clone,Default)]
+struct Binding{variables:BTreeMap<String,Value>,references:BTreeMap<String,Value>,role_witnesses:BTreeSet<String>}
+#[derive(Clone,Default)]
+struct Check{support:Vec<String>,oppose:Vec<String>,contested:bool}
+impl Check{
+    fn state(&self)->&'static str{
+        match(!self.support.is_empty(),!self.oppose.is_empty()||self.contested){
+            (true,true)=>"conditional-source-conflict",(true,false)=>"conditionally-source-supported",
+            (false,true)=>"conditionally-source-opposed",_=>"source-evidence-unresolved"
+        }
+    }
+}
+#[derive(Clone,Default)]
+struct State{binding:Binding,checks:Vec<Check>}
+fn bind(mapping:&mut BTreeMap<String,Value>,name:&str,v:&Value)->bool{
+    if let Some(old)=mapping.get(name){old==v}else{mapping.insert(name.into(),v.clone());true}
+}
+fn unify_value(scene:&Value,names:&Names,q:&Value,v:&Value,world:&str,predicate:&str,b:&mut Binding)->bool{
+    if let Some(name)=variable(q){return bind(&mut b.variables,name,v);}
+    if q==v{if let Some(id)=v.as_str().filter(|x|scene["occurrences"][*x].is_object()){return bind(&mut b.references,id,v);}return true;}
+    if let(Some(a),Some(y))=(q.as_str(),v.as_str()){
+        if scene["occurrences"][y].is_object(){if let Some(witness)=names.matches(y,a,world){if !bind(&mut b.references,a,v){return false;}b.role_witnesses.insert(witness.clone());return true;}}
+        if predicate.starts_with("event_")&&a.starts_with("event:")&&y.starts_with("source-semantic-event:"){return bind(&mut b.references,a,v);}
+        return false;
+    }
+    if let(Some(a),Some(y))=(q.as_array(),v.as_array()){return a.len()==y.len()&&a.iter().zip(y).all(|(x,y)|unify_value(scene,names,x,y,world,predicate,b));}
+    if let(Some(a),Some(y))=(q.as_object(),v.as_object()){return a.len()==y.len()&&a.iter().all(|(k,x)|y.get(k).is_some_and(|y|unify_value(scene,names,x,y,world,predicate,b)));}
+    false
+}
+fn binding_pin(b:&Binding)->String{hash(&json!([b.variables,b.references,b.role_witnesses]))}
+fn witness_pin(c:&Candidate)->String{hash(&json!([c.witness,c.atom,c.world,c.roots]))}
+fn compatible(scene:&Value,names:&Names,goal:&Atom,c:&Candidate,world:&str,b:&Binding)->Option<Binding>{
+    if c.world.as_deref().is_some_and(|x|x!=world)||goal.predicate!=c.atom.predicate||goal.arguments.len()!=c.atom.arguments.len(){return None;}
+    let mut b=b.clone();
+    if goal.arguments.iter().zip(c.atom.arguments.iter()).all(|(x,y)|unify_value(scene,names,x,y,world,&goal.predicate,&mut b)){Some(b)}else{None}
+}
+/// Compose condition evidence under exact common variable and named-role
+/// bindings in one retained source interpretation. Independent successful
+/// checks of two different source entities cannot satisfy a conjunction.
+fn analyze_world(scene:&Value,names:&Names,conditions:&[Condition],world:&str,inventory:&BTreeMap<(String,usize),Vec<Candidate>>,work:&mut u64,memory:u64,c:&AtomicBool)->Result<(Vec<State>,bool),String>{
+    let mut states=vec![State::default()];let mut complete=true;
+    for condition in conditions{
+        stop(c)?;
+        let choices=inventory.get(&(condition.atom.predicate.clone(),condition.atom.arguments.len())).map(Vec::as_slice).unwrap_or(&[]);
+        let mut next=Vec::<State>::new();let mut bytes=0u64;
+        for previous in &states{
+            let mut matching=BTreeMap::<String,(Binding,Check)>::new();
+            for candidate in choices{
+                if *work==0{complete=false;break;}*work-=1;
+                let Some(binding)=compatible(scene,names,&condition.atom,candidate,world,&previous.binding)else{continue;};
+                let pin=binding_pin(&binding);
+                let check=&mut matching.entry(pin).or_insert((binding,Check::default())).1;
+                let id=witness_pin(candidate);
+                let set=if condition.atom.negative==candidate.atom.negative{&mut check.support}else{&mut check.oppose};
+                if !set.contains(&id){set.push(id);}
+                check.contested|=candidate.contested;
+            }
+            if matching.is_empty(){let mut row=previous.clone();row.checks.push(Check::default());next.push(row);}
+            else{
+                for(_, (binding,check))in matching{
+                    let mut row=previous.clone();row.binding=binding;row.checks.push(check);
+                    let need=crate::cognition::engineering::resident_bytes(&json!([row.binding.variables,row.binding.references,row.binding.role_witnesses,row.checks.iter().map(|c|json!([c.support,c.oppose,c.contested])).collect::<Vec<_>>()]))?.saturating_mul(2);
+                    if bytes.saturating_add(need)>memory{complete=false;continue;}
+                    bytes+=need;next.push(row);
+                }
+            }
+            if *work==0{complete=false;break;}
+        }
+        if next.is_empty(){complete=false;break;}
+        states=next;
+        if !complete&&*work==0{break;}
+    }
+    // A branch whose conditions have not all been considered is not a
+    // complete answer, even when every evaluated subcondition holds.
+    Ok((states,complete))
+}
+fn summarize(conditions:&[Condition],worlds:&[Value],complete:bool)->&'static str{
+    if !complete{return "source-goal-assessment-incomplete";}
+    let mut joint=false;let mut opposing=false;let mut support=false;
+    for w in worlds{
+        for state in w["actualCompatibleSourceBindingAssessments"].as_array().into_iter().flatten(){
+            let checks=state["actualSourceGoalConditionAssessments"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            if checks.len()!=conditions.len(){continue;}
+            let relevant=checks.iter().zip(conditions).filter(|(_,c)|required(c)).map(|(r,_)|r["actualSourceScopedConditionState"].as_str().unwrap_or("")).collect::<Vec<_>>();
+            if !relevant.is_empty()&&relevant.iter().all(|x|*x=="conditionally-source-supported"){joint=true;}
+            support|=relevant.iter().any(|x|*x=="conditionally-source-supported"||*x=="conditional-source-conflict");
+            opposing|=relevant.iter().any(|x|*x=="conditionally-source-opposed"||*x=="conditional-source-conflict");
+        }
+    }
+    if joint&&opposing{"competing-source-goal-interpretations"}
+    else if joint{"joint-conditional-source-goal-support"}
+    else if opposing&&support{"partial-and-opposing-conditional-source-goal-evidence"}
+    else if opposing{"opposing-conditional-source-goal-evidence"}
+    else if support{"partial-conditional-source-goal-evidence"}
+    else{"source-goal-evidence-unresolved"}
+}
+fn retained(s:&Interaction,live:&Live,docs:&Docs)->Vec<Value>{
+    let state=&s.discourse[FIELD];if state["schema"]!=SCHEMA||state["digest"]!=hash(&state["records"]){return vec![];}
+    let intents=intent_records(s);
+    state["records"].as_array().into_iter().flatten().filter(|r|intents.iter().any(|i|i["identity"]==r["actualNativeIntentIdentity"]&&i["originalSource"]==r["actualOriginalGoalSource"]&&i["originalTextSha256"]==r["actualOriginalIntentTextSha256"]&&condition_signature(i)==r["actualOriginalIntentConditionDigest"])&&
+        strings(&r["actualOriginalSourceRoots"]).iter().all(|root|r["actualOriginalGoalSource"]==root.as_str()||live.roots.contains(root))&&
+        r["actualOriginalSourceFactReferences"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|reference_valid(live,r,docs)))).cloned().collect()
+}
+pub(super) fn roots(s:&Interaction,live:&Live)->BTreeSet<String>{
+    if s.discourse[FIELD]["schema"]!=SCHEMA{return BTreeSet::new();}
+    let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
+    retained(s,live,&docs).iter().flat_map(|r|strings(&r["actualOriginalSourceRoots"])).collect()
+}
+pub(super) fn context(s:&Interaction,live:&Live,identity:&str)->Value{
+    let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
+    retained(s,live,&docs).into_iter().find(|r|r["actualNativeIntentIdentity"]==identity).unwrap_or(Value::Null)
+}
+pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
+    let intentions=intent_records(s);
+    if intentions.is_empty()&&s.discourse[FIELD].is_null(){return Ok((vec![],Value::Null));}
+    let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
+    let mut records=retained(s,live,&docs);
+    let mut needs=vec![];let mut deferred=0usize;
+    if scene["schema"]=="asterion.control.native-unified-perceptual-scene/1"&&scene["candidateProjectionOnly"]!=true&&!intentions.is_empty(){
+        let wanted=intentions.iter().flat_map(|r|conditions(r)).map(|c|(c.atom.predicate,c.atom.arguments.len())).collect::<BTreeSet<_>>();
+        let mut work=grant["work"].as_u64().unwrap_or(4096)/6;
+        let mut inventory_work=work/2;let first=inventory_work;
+        let candidates=inventory(scene,live,&docs,&wanted,&mut inventory_work,c)?;
+        work=work.saturating_sub(first.saturating_sub(inventory_work));
+        let relevant=candidates.values().flatten().flat_map(|p|p.atom.arguments.iter().filter_map(Value::as_str)).filter(|id|scene["occurrences"][*id].is_object()).map(str::to_owned).collect::<BTreeSet<_>>();
+        let names=Names::new(scene,live,&docs,&relevant);
+        let mut worlds=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten().filter_map(|w|w["conditionalSceneInterpretationId"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+        if worlds.is_empty(){worlds.push("measured-source-only".into());}
+        let mut proof_index=BTreeMap::new();for candidate in candidates.values().flatten(){proof_index.insert(witness_pin(candidate),candidate);}
+        let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;
+        let intentions=intentions.into_iter().filter(|row|conditions(row).iter().any(|c|candidates.contains_key(&(c.atom.predicate.clone(),c.atom.arguments.len())))).collect::<Vec<_>>();
+        let mut remaining_goals=intentions.len().max(1)as u64;
+        for intent in intentions{
+            stop(c)?;
+            let id=intent["identity"].as_str().unwrap_or("");
+            let Some(source)=intent["originalSource"].as_str()else{continue;};
+            let all_conditions=conditions(intent);
+            let conditions=all_conditions.iter().filter(|c|required(c)).cloned().collect::<Vec<_>>();
+            let prerequisites=all_conditions.iter().filter(|c|!required(c)).cloned().collect::<Vec<_>>();
+            let mut goal_work=work/remaining_goals;remaining_goals=remaining_goals.saturating_sub(1).max(1);
+            let before=goal_work;
+            if conditions.is_empty()||goal_work==0{deferred+=1;continue;}
+            let mut assessments=vec![];let mut route_context=vec![];let mut used_proofs=BTreeSet::<String>::new();let mut used_role_proofs=BTreeSet::<String>::new();let mut exact_refs=vec![];let mut roots=BTreeSet::from([source.to_owned()]);
+            let mut all_complete=inventory_work>0;
+            let mut world_count=worlds.len()as u64;
+            for world in &worlds{
+                let mut local=goal_work/world_count.max(1);world_count=world_count.saturating_sub(1);
+                let start=local;let(states,complete)=analyze_world(scene,&names,&conditions,world,&candidates,&mut local,memory/(worlds.len().max(1)as u64),c)?;
+                goal_work=goal_work.saturating_sub(start.saturating_sub(local));all_complete&=complete;
+                let mut rows=vec![];
+                for state in states{
+                    let checks=state.checks.iter().zip(&conditions).map(|(check,condition)|json!({
+                        "actualOriginalNativeCondition":condition.atom,"actualOriginalConditionKind":condition.kind,
+                        "actualNativeConditionIdentity":condition.identity,
+                        "actualSourceScopedConditionState":check.state(),"actualConditionalSupportingSourceProofs":check.support,
+                        "actualConditionalOpposingSourceProofs":check.oppose,
+                        "actualDesiredConditionNotWorldFact":true
+                    })).collect::<Vec<_>>();
+                    for check in &state.checks{for key in check.support.iter().chain(&check.oppose){if let Some(p)=proof_index.get(key){used_proofs.insert(key.clone());roots.extend(p.roots.iter().cloned());exact_refs.extend(p.refs.iter().cloned());}}}
+                    for key in &state.binding.role_witnesses{if let Some(refs)=names.proof_refs.get(key){used_role_proofs.insert(key.clone());for r in refs{if let Some(root)=r["sourceRoot"].as_str(){roots.insert(root.into());}}exact_refs.extend(refs.iter().cloned());}}
+                    rows.push(json!({"actualCommonNativeVariableBindings":state.binding.variables,"actualCommonConditionalSourceRoleBindings":state.binding.references,"actualConditionalNativeRoleReferenceEvidenceIds":state.binding.role_witnesses,"actualSourceGoalConditionAssessments":checks}));
+                }
+                assessments.push(json!({"actualConditionalSceneInterpretationId":world,"actualCompatibleSourceBindingAssessments":rows,"actualAllConditionsEvaluatedInThisSourceWorld":complete}));
+                for prerequisite in &prerequisites{
+                    let mut matches=Vec::new();
+                    for candidate in candidates.get(&(prerequisite.atom.predicate.clone(),prerequisite.atom.arguments.len())).into_iter().flatten(){
+                        if goal_work==0{break;}goal_work-=1;
+                        if let Some(binding)=compatible(scene,&names,&prerequisite.atom,candidate,world,&Binding::default()){
+                            let pin=witness_pin(candidate);used_proofs.insert(pin.clone());
+                            roots.extend(candidate.roots.iter().cloned());exact_refs.extend(candidate.refs.iter().cloned());
+                            for key in &binding.role_witnesses{if let Some(refs)=names.proof_refs.get(key){used_role_proofs.insert(key.clone());for r in refs{if let Some(root)=r["sourceRoot"].as_str(){roots.insert(root.into());}}exact_refs.extend(refs.iter().cloned());}}
+                            matches.push(json!({"actualSourceConditionalProof":pin,"actualSourcePremisePolarityCompatible":candidate.atom.negative==prerequisite.atom.negative,
+                                "actualConditionalRouteVariableBindings":binding.variables,"actualConditionalRouteSourceRoleBindings":binding.references,"actualConditionalNativeRoleReferenceEvidenceIds":binding.role_witnesses}));
+                        }
+                    }
+                    route_context.push(json!({"actualConditionalSceneInterpretationId":world,"actualOriginalRoutePrerequisite":prerequisite.atom,"actualConditionalIndividualRouteSourceEvidence":matches,"alternativeRoutePrerequisitesNotCombinedAsGoal":true}));
+                }
+            }
+            work=work.saturating_sub(before.saturating_sub(goal_work));
+            exact_refs.sort_by_key(hash);exact_refs.dedup();if exact_refs.is_empty(){continue;}
+            let disposition=summarize(&conditions,&assessments,all_complete);
+            let previous=records.iter().find(|r|r["actualNativeIntentIdentity"]==id).map(|r|r["actualConditionalSourceGoalDisposition"].as_str().unwrap_or("").to_owned());
+            let proof_rows=used_proofs.iter().filter_map(|key|proof_index.get(key).map(|p|json!({"actualOriginalSourceObjectiveProofId":key,"actualConditionalNativeSourceAtom":p.atom,"actualConditionalSceneInterpretationId":p.world,"actualSourceProofQualification":p.qualification,"actualOriginalSourceFactReferences":p.refs,"actualOriginalSourceProofRoots":p.roots,"actualRetainedOpposingSourceEvidence":p.contested}))).collect::<Vec<_>>();
+            let record=json!({"actualNativeIntentIdentity":id,"actualOriginalGoalSource":source,
+                 "actualOriginalIntentTextSha256":intent["originalTextSha256"],"actualOriginalIntentConditionDigest":condition_signature(intent),"actualOriginalIntentKind":intent["kind"],
+                "actualConditionalSourceGoalDisposition":disposition,"actualSourceGoalConditionWorlds":assessments, "actualAlternativeRoutePrerequisiteSourceContexts":route_context,"actualOriginalSourceObjectiveProofs":proof_rows, "actualOriginalSourceRoleBindingEvidence":used_role_proofs.iter().filter_map(|key|names.proof_refs.get(key).map(|refs|json!({"actualConditionalNativeRoleReferenceEvidenceId":key,"actualOriginalSourceFactReferences":refs}))).collect::<Vec<_>>(),
+                "actualOriginalSourceFactReferences":exact_refs,"actualOriginalSourceRoots":roots,
+                "actualSourceGoalAssessmentComplete":all_complete,
+                "actualSourceEvidenceNotWorldProofOrVerifiedTaskCompletion":true,"externalEffectsAuthorized":false});
+            if crate::cognition::engineering::resident_bytes(&record)?.saturating_mul(2)>memory{deferred+=1;continue;}
+            // New evidence can draw attention to an earlier objective, but
+            // not automatically authorize execution or establish completion.
+            if source!=s.source&&previous.as_deref()!=Some(disposition)&&matches!(disposition,"joint-conditional-source-goal-support"|"competing-source-goal-interpretations"|"opposing-conditional-source-goal-evidence"){
+                let label=intent["originalText"].as_str().unwrap_or("").chars().take(180).collect::<String>();
+                let text=match(s.language.as_str(),disposition){
+                    ("fr","joint-conditional-source-goal-support")=>format!("Pour l’objectif précédent « {label} », une même interprétation des sources étaye maintenant toutes les conditions. La réalisation effective reste à vérifier."),
+                    ("de","joint-conditional-source-goal-support")=>format!("Für das frühere Ziel „{label}“ stützt jetzt eine gemeinsame Quellendeutung alle Bedingungen; die tatsächliche Erfüllung bleibt zu prüfen."),
+                    ("ja","joint-conditional-source-goal-support")=>format!("以前の目標「{label}」について、同一の資料解釈が全条件を支持しています。実際の達成は未確認です。"),
+                    (_,"joint-conditional-source-goal-support")=>format!("For the earlier objective '{label}', one coherent interpretation of the reviewed sources now supports all of its native conditions. Actual completion still needs to be established."),
+                    ("fr",_)=>format!("Les nouvelles sources mettent en question certaines conditions de l’objectif précédent « {label} ». Il faut revoir les preuves avant de conclure."),
+                    ("de",_)=>format!("Neue Quellen stellen Bedingungen des früheren Ziels „{label}“ in Frage. Die Belege müssen vor einer Schlussfolgerung geprüft werden."),
+                    ("ja",_)=>format!("以前の目標「{label}」の条件に対し、新たな資料が反対の根拠を示しています。結論の前に再確認が必要です。"),
+                    _=>format!("The new reviewed source evidence challenges conditions of the earlier objective '{label}'. Its source interpretation needs reconsideration before drawing a conclusion."),
+                };
+                if !answer.contains(&text){let key=need_key("native-continuing-objective-source-evidence",id,&json!([disposition,exact_refs]));let mut roots=roots.clone();roots.insert(s.source.clone());needs.push(Need{key,source:source.into(),text,kind:"native-continuing-objective-source-evidence".into(),roots,refs:exact_refs.iter().filter(|r|live.valid_ref(r)).cloned().collect(),score:12});}
+            }
+            if !all_complete&&records.iter().any(|r|r["actualNativeIntentIdentity"]==id&&r["actualSourceGoalAssessmentComplete"]==true){deferred+=1;continue;}
+            records.retain(|r|r["actualNativeIntentIdentity"]!=id);records.push(record);
+        }
+    }
+    let reserve=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/24;
+    while !records.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(records))?.saturating_mul(2)>reserve{records.remove(0);deferred+=1;}
+    let records=json!(records);
+    Ok((needs,json!({"schema":SCHEMA,"records":records,"digest":hash(&records),"actualDeferredSourceObjectiveAssessments":deferred,
+        "conditionalSourceMeaningNotWorldFactsOrExecutionAuthority":true})))
+}
+pub(super) fn field()->&'static str{FIELD}

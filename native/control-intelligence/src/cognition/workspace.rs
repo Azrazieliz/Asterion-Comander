@@ -2342,6 +2342,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let host_identity=if q["cacheContinuation"]==true&&q["requestId"].as_str().is_some_and(|id|!id.is_empty()){Some(digest("control.interaction.native-syntax-scope",&json!([q["requestId"],s.source,s.id,s.input_bindings.get("text"),s.input_bindings.get("model"),s.input_bindings.get("reviewedSources"),s.input_bindings.get("discourse")]))?)}else{None};
     let _native_working_context=dialogue::native_working_context_scope();
     let mut syntax_scope=if let Some(id)=&host_identity{control_language_structure::joint_structure::exact_host_request_scope(id,q.get("checkpointReference").is_some())}else{control_language_structure::joint_structure::request_scope()};
+    let _visual_graph_request_scope=visual_context_graph::request_scope();
     let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
     if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
     let turns=grant.get("transitions").map(|v|v.as_u64().ok_or("E_TYPE: cognitive transition grant")).transpose()?.unwrap_or(8);

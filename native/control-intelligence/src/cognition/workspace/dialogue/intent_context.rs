@@ -303,9 +303,22 @@ fn finish_review(s:&mut Interaction,record:&Value,witness:Value,language:&str,gr
  }
  let counts=|status:&str|assessments.iter().filter(|r|r["actualProof"]["status"]==status).count();let yes=counts("supported");let no=counts("refuted");let conflict=counts("inconsistent");let remaining_conditions=assessments.len().saturating_sub(yes+no+conflict);
  let intro=match language{"fr"=>format!("Pour cet objectif, {yes} conditions sont étayées, {no} contredites, {conflict} conflictuelles et {remaining_conditions} non établies."),"de"=>format!("Für dieses Ziel sind {yes} Bedingungen belegt, {no} widerlegt, {conflict} widersprüchlich und {remaining_conditions} ungeklärt."),"ja"=>format!("この目標では、{yes}件の条件に根拠があり、{no}件は反証され、{conflict}件は矛盾し、残り{remaining_conditions}件は未確定です。"),_=>format!("For this objective, {yes} retained conditions are supported, {no} explicitly contradicted, {conflict} conflicting, and {remaining_conditions} not established.")};
- let label=record["originalText"].as_str().unwrap_or("");let summary=format!("{label}\n{intro}");
+ let label=record["originalText"].as_str().unwrap_or("");let mut summary=format!("{label}\n{intro}");
+ let source_context=record["identity"].as_str().map(|id|crate::cognition::workspace::source_presence_state::contextual_objective_source_evidence(s,id)).unwrap_or(Value::Null);
+ if !source_context.is_null(){let disposition=source_context["actualConditionalSourceGoalDisposition"].as_str().unwrap_or("");
+  let note=match(language,disposition){
+   ("fr","joint-conditional-source-goal-support")=>"Séparément, une même interprétation des sources examinées étaye toutes les conditions natives. La réalisation effective n’est pas établie.",
+   ("de","joint-conditional-source-goal-support")=>"Davon getrennt stützt eine gemeinsame Deutung der überprüften Quellen alle nativen Bedingungen. Die tatsächliche Erfüllung ist nicht belegt.",
+   ("ja","joint-conditional-source-goal-support")=>"別途、確認済み資料の同一解釈が全条件を支持しています。実際の達成は未確認です。",
+   (_,"joint-conditional-source-goal-support")=>"Separately, one coherent interpretation of the reviewed sources supports all of the native goal conditions. Actual completion is not established.",
+   ("fr",_)=>"Les sources examinées apportent aussi des éléments conditionnels ; leur interprétation ne vaut pas preuve de réalisation.",
+   ("de",_)=>"Die überprüften Quellen liefern auch bedingte Hinweise; ihre Deutung belegt keine Erfüllung.",
+   ("ja",_)=>"確認済み資料には条件付きの根拠もありますが、実際の達成を証明するものではありません。",
+   _=>"The reviewed source evidence also bears conditionally on this objective. Its interpretation remains separate from verified fulfillment."
+  };summary.push(' ');summary.push_str(note);}
+
  s.meaning=json!({"act":"source-context-review","originalSource":s.source,"reviewedIntentSource":record["originalSource"],"reviewedIntentIdentity":record["identity"],"sourceIntentWitness":witness,"sourceRoots":record["sourceRoots"],"readOnly":true});
- s.answers=json!({"status":"source-context-reviewed","sourceIntent":record,"actualConditionAssessments":assessments,"originalObligationCoverageNotFulfillment":true,"externalEffectsAuthorized":false,"actualExecutionInferred":false});s.responses.push(json!({"text":summary}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;s.language=language.into();let used=grant["work"].as_u64().unwrap_or(10000).saturating_sub(remaining);experience(s,"language.shared-intent-review",used.max(1),Some(true),Value::Null);Ok(true)
+ s.answers=json!({"actualConditionalSourceObjectiveEvidence":source_context,"status":"source-context-reviewed","sourceIntent":record,"actualConditionAssessments":assessments,"originalObligationCoverageNotFulfillment":true,"externalEffectsAuthorized":false,"actualExecutionInferred":false});s.responses.push(json!({"text":summary}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;s.language=language.into();let used=grant["work"].as_u64().unwrap_or(10000).saturating_sub(remaining);experience(s,"language.shared-intent-review",used.max(1),Some(true),Value::Null);Ok(true)
 }
 pub(super) fn choose_review(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let pending=s.discourse["pendingSharedIntentReview"].clone();let Some(original)=pending["source"].as_str().filter(|x|registered_utterance(x))else{return Ok(false);};let Some(choices)=pending["choices"].as_array()else{return Ok(false);};

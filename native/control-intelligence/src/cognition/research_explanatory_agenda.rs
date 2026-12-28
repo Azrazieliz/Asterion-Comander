@@ -6,6 +6,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{goal_source_discovery,goal_workflow_discovery,native_skill};
+#[path="research_explanatory_semantics.rs"]mod explanatory_semantics;
 type R<T>=Result<T,String>;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: explanatory research {k}"))}
@@ -528,9 +529,12 @@ fn original_document_claims(q:&Value,objective:&str,c:&AtomicBool)->R<Vec<Value>
             start=end;
             if trim.is_empty()||trim.len()>2048{continue;}
             let tokens=words(trim);
-            let causal=tokens.iter().any(|w|matches!(w.as_str(),"cause"|"causes"|"caused"|"affect"|"affects"|"lead"|"leads"|"increase"|"increases"|"decrease"|"decreases"|"predict"|"predicts"|"depend"|"depends"|"associate"|"associated"|"correlate"|"correlated"));
+            // Literal causal words may be absent from an unfamiliar but
+            // relevant source sentence. Start with actual goal argument
+            // relevance; the native interpreted relation decides what can
+            // conditionally be used, rather than a fixed verb whitelist.
             let related=intent.intersection(&tokens).count();
-            if causal&&related>0{
+            if related>0{
                 passages.push((related,id,sha_pin,a,a+trim.len(),trim,st(row,"sourceScopeDigest")?));
                 if passages.len()>256{passages.sort_by(|a,b|b.0.cmp(&a.0));passages.truncate(128);}
             }
@@ -540,7 +544,7 @@ fn original_document_claims(q:&Value,objective:&str,c:&AtomicBool)->R<Vec<Value>
     if passages.is_empty(){return Ok(vec![]);}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
     let native=super::language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),c)?;
-    let mut out=Vec::new();
+    let mut relations=explanatory_semantics::RelationIntelligence::new(memory,q["grant"]["work"].as_u64().unwrap_or(4096));let mut out=Vec::new();
     // Bound actual original sentence readings; prefilter ranks literal
     // relevant passages, the shared interpreter establishes their meaning.
     for(_,id,pin,a,b,text,scope)in passages.into_iter().take(12){
@@ -556,10 +560,9 @@ fn original_document_claims(q:&Value,objective:&str,c:&AtomicBool)->R<Vec<Value>
         let meaning=&r["meaning"];
         let atoms=if meaning["act"]=="rule"{vec![meaning["conclusion"].clone()]}else{meaning["atoms"].as_array().cloned().unwrap_or_default()};
         for atom in atoms{
-            let relation=words(atom["predicate"].as_str().unwrap_or(""));
-            if !relation.iter().any(|w|matches!(w.as_str(),"cause"|"causes"|"affect"|"affects"|"lead"|"leads"|"increase"|"increases"|"decrease"|"decreases"|"predict"|"predicts"|"depend"|"depends"|"associate"|"associated"|"correlate"|"correlated")){continue;}
+            let roles=explanatory_semantics::argument_roles(&atom);if roles.is_empty()||roles.iter().flat_map(|x|words(x)).collect::<BTreeSet<_>>().is_disjoint(&intent){continue;}let profile=relations.profile(&atom,text,c)?;let partial=explanatory_semantics::partial_body(&atom).cloned();let attributed=if partial.is_some(){Value::Null}else{atom.clone()};
             out.push(json!({"sourceRoot":id,"sourceTextSha256":pin,"sourceScopeDigest":scope,"sourceSpan":[a,b],"originalSpan":text,
-                "attributedHypothesis":atom,"attributedRelation":atom,"conditionalOriginalRule":if meaning["act"]=="rule"{meaning.clone()}else{Value::Null},
+                "attributedHypothesis":attributed,"attributedRelation":attributed,"actualAttributedPartialExplanatoryRoleScope":partial,"actualSourceRoleCandidateTexts":roles,"actualOriginalExplanatoryRelationConceptEvidence":profile,"actualCompleteSourcePropositionNotEstablished":explanatory_semantics::partial_body(&atom).is_some(),"conditionalOriginalRule":if meaning["act"]=="rule"{meaning.clone()}else{Value::Null},
                 "sharedOriginalDocumentInterpreterUsed":true,"claimPolarityPreserved":true,"sourceTruthIndependentlyEstablished":false,
                 "independentSourceTruthEstablished":false,"causalDirectionEstablished":false}));
         }
@@ -567,7 +570,7 @@ fn original_document_claims(q:&Value,objective:&str,c:&AtomicBool)->R<Vec<Value>
     Ok(out)
 }
 fn attributed_claims(q:&Value,target:&str,roles:&[String],c:&AtomicBool)->R<Vec<Value>>{
-    let mut out=Vec::new();
+    let mut relation_intelligence=explanatory_semantics::RelationIntelligence::new(q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20),q["grant"]["work"].as_u64().unwrap_or(4096));let mut out=Vec::new();
     let role_tokens=words(target);
     let known=roles.iter().flat_map(|r|words(r)).collect::<BTreeSet<_>>();
     for study in q["sourceResearchStudies"].as_array().into_iter().flatten().take(8){
@@ -576,19 +579,16 @@ fn attributed_claims(q:&Value,target:&str,roles:&[String],c:&AtomicBool)->R<Vec<
         let receipts=study["originalObservations"].as_array().ok_or("E_EVIDENCE: original research capture receipts")?;
         super::hybrid_workflow::hybrid_research::validate_result(original,receipts)?;
         for claim in original["claims"].as_array().into_iter().flatten(){
-            let atom=&claim["atom"];let predicate=atom["predicate"].as_str().unwrap_or("");
-            let relation=words(predicate);
-            if !relation.iter().any(|w|matches!(w.as_str(),"cause"|"causes"|"affect"|"affects"|"lead"|"leads"|"increase"|"increases"|"decrease"|"decreases"|"predict"|"predicts"|"depend"|"depends"|"associate"|"associated"|"correlate"|"correlated")){continue;}
-            let args=atom["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(words).collect::<BTreeSet<_>>();
+            let atom=&claim["atom"];let actual_roles=explanatory_semantics::argument_roles(atom);let args=actual_roles.iter().flat_map(|v|words(v)).collect::<BTreeSet<_>>();
             if role_tokens.is_disjoint(&args)||known.is_disjoint(&args){continue;}
-            out.push(json!({"attributedRelation":atom,"sourceRoot":claim["sourceRoot"],"sourceSpan":claim["sourceSpan"],
+            let partial=explanatory_semantics::partial_body(atom);let profile=relation_intelligence.profile(atom,claim["originalSpan"].as_str().unwrap_or(""),c)?;out.push(json!({"attributedRelation":if partial.is_some(){Value::Null}else{atom.clone()},"actualAttributedPartialExplanatoryRoleScope":partial,"actualSourceRoleCandidateTexts":actual_roles,"actualOriginalExplanatoryRelationConceptEvidence":profile,"sourceRoot":claim["sourceRoot"],"sourceSpan":claim["sourceSpan"],
                 "originalSpan":claim["originalSpan"],"sourceTextSha256":claim["sourceTextSha256"],"sourceReceiptSha256":claim["sourceReceiptSha256"],
                 "claimPolarityPreserved":true,"independentSourceTruthEstablished":false,"causalDirectionEstablished":false}));
             if out.len()>=64{return Ok(out);}
         }
     }
     for claim in original_document_claims(q,q["objective"].as_str().unwrap_or(target),c)?{
-        let args=claim["attributedRelation"]["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(words).collect::<BTreeSet<_>>();
+        let args=claim["actualSourceRoleCandidateTexts"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(words).collect::<BTreeSet<_>>();
         if !role_tokens.is_disjoint(&args)&&!known.is_disjoint(&args){out.push(claim);}
         if out.len()>=64{break;}
     }
@@ -751,26 +751,24 @@ fn attach_acquisition_plans(q:&Value,agenda:&mut Value,c:&AtomicBool)->R<()>{
 /// collected. Actual native-attributed statements can nominate alternative
 /// explanatory variables, but their causal assertions remain unverified.
 fn pre_observation_agenda(q:&Value,objective:&str,c:&AtomicBool)->R<Value>{
-    let objective_terms=words(objective);let mut claims=Vec::new();let mut roles=BTreeMap::<String,usize>::new();
+    let objective_terms=words(objective);let mut claims=Vec::new();let mut roles=BTreeMap::<String,usize>::new();let mut relation_intelligence=explanatory_semantics::RelationIntelligence::new(q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20),q["grant"]["work"].as_u64().unwrap_or(4096));
     for study in q["sourceResearchStudies"].as_array().into_iter().flatten().take(8){
         stop(c)?;let result=&study["researchResult"];
         let receipts=study["originalObservations"].as_array().ok_or("E_EVIDENCE: original research capture receipts")?;
         super::hybrid_workflow::hybrid_research::validate_result(result,receipts)?;
         for claim in result["claims"].as_array().into_iter().flatten(){
             let atom=&claim["atom"];
-            let predicate=words(atom["predicate"].as_str().unwrap_or(""));
-            if !predicate.iter().any(|w|matches!(w.as_str(),"cause"|"causes"|"affect"|"affects"|"lead"|"leads"|"increase"|"increases"|"decrease"|"decreases"|"predict"|"predicts"|"depend"|"depends"|"associate"|"associated"|"correlate"|"correlated")){continue;}
-            let args=atom["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
+            let args=explanatory_semantics::argument_roles(atom);
             if !args.iter().any(|a|!words(a).is_disjoint(&objective_terms)){continue;}
-            for arg in &args{if arg.len()<=96&&!words(arg).is_empty(){*roles.entry((*arg).to_owned()).or_default()+=1;}}
-            claims.push(json!({"attributedHypothesis":atom,"sourceRoot":claim["sourceRoot"],"originalSpan":claim["originalSpan"],
+            for arg in &args{if arg.len()<=96&&!words(arg).is_empty(){*roles.entry(arg.clone()).or_default()+=1;}}
+            let partial=explanatory_semantics::partial_body(atom);let profile=relation_intelligence.profile(atom,claim["originalSpan"].as_str().unwrap_or(""),c)?;claims.push(json!({"attributedHypothesis":if partial.is_some(){Value::Null}else{atom.clone()},"actualAttributedPartialExplanatoryRoleScope":partial,"actualSourceRoleCandidateTexts":args,"actualOriginalExplanatoryRelationConceptEvidence":profile,"sourceRoot":claim["sourceRoot"],"originalSpan":claim["originalSpan"],
                 "sourceSpan":claim["sourceSpan"],"sourceTextSha256":claim["sourceTextSha256"],"sourceReceiptSha256":claim["sourceReceiptSha256"],
                 "sourceTruthIndependentlyEstablished":false,"causalDirectionEstablished":false}));
             if claims.len()>=64{break;}
         }
     }
     for claim in original_document_claims(q,objective,c)?{
-        for arg in claim["attributedHypothesis"]["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str){
+        for arg in claim["actualSourceRoleCandidateTexts"].as_array().into_iter().flatten().filter_map(Value::as_str){
             if arg.len()<=96&&!words(arg).is_empty(){*roles.entry(arg.to_owned()).or_default()+=1;}
         }
         claims.push(claim);if claims.len()>=64{break;}
