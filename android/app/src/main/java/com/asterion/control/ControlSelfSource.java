@@ -34,14 +34,14 @@ final class ControlSelfSource {
     static JSONObject scope(Context app)throws Exception{
         JSONObject index=index(app);JSONArray files=index.getJSONArray("sources");long bytes=0;int selected=0;for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);if(primary(row.getString("path"))){bytes=Math.addExact(bytes,row.getLong("bytes"));selected++;}}
         if(selected==0||!NexusLibraryProtocol.sha(index.optString("identity")))throw new SecurityException("Exact built intelligence source manifest unavailable.");
-        return new JSONObject().put("archiveIdentity",index.getString("identity")).put("selectedPrimarySourceCount",selected).put("selectedPrimarySourceBytes",bytes).put("actualArchiveSourceCount",files.length()).put("scope","Control native and Android owned source + original assessment source; shared dependency implementation outside this snapshot");
+        return new JSONObject().put("archiveIdentity",index.getString("identity")).put("selectedPrimarySourceCount",selected).put("selectedPrimarySourceBytes",bytes).put("actualArchiveSourceCount",files.length()).put("actualBuiltAssetInventorySha256",index.optString("actualOwnedNativeAssetInventorySha256")).put("actualBuiltAssetCount",index.optJSONArray("actualOwnedNativeAssetInventory")==null?0:index.getJSONArray("actualOwnedNativeAssetInventory").length()).put("scope","Control native and Android owned source + original assessment source; shared dependency implementation outside this snapshot");
     }
     private static File archive(Context app,String identity)throws Exception{
         File cached=new File(app.getCodeCacheDir(),"control-self-source-"+identity+".zip");if(cached.isFile())return cached;
         File pending=File.createTempFile("self-source-",".pending",app.getCodeCacheDir());try{try(InputStream input=app.getAssets().open("control/self-source.zip");FileOutputStream output=new FileOutputStream(pending)){input.transferTo(output);output.getFD().sync();}java.nio.file.Files.move(pending.toPath(),cached.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}finally{if(pending.exists())pending.delete();}return cached;
     }
     static synchronized JSONObject snapshot(Context app,String expectedIdentity,java.util.function.BooleanSupplier cancelled)throws Exception{
-        JSONObject index=index(app);if(!expectedIdentity.equals(index.optString("identity")))throw new SecurityException("Built self source revision changed.");JSONObject prior=sourceSnapshot.get();if(prior!=null&&expectedIdentity.equals(prior.optString("revision")))return prior;
+        JSONObject index=index(app);if(!expectedIdentity.equals(index.optString("identity")))throw new SecurityException("Built self source revision changed.");JSONObject prior=sourceSnapshot.get();String assetPin=index.optString("actualOwnedNativeAssetInventorySha256");if(prior!=null&&expectedIdentity.equals(prior.optString("revision"))&&assetPin.equals(prior.optString("actualBuiltAssetInventorySha256")))return prior;
         JSONArray source=index.getJSONArray("sources"),files=new JSONArray();long bytes=0;java.util.HashSet<String> seen=new java.util.HashSet<>();
         try(ZipFile zip=new ZipFile(archive(app,expectedIdentity))){for(int i=0;i<source.length();i++){
             if(cancelled.getAsBoolean())throw new InterruptedException("self_source_snapshot_retired");JSONObject row=source.getJSONObject(i);String path=row.getString("path");if(!primary(path))continue;
@@ -51,7 +51,7 @@ final class ControlSelfSource {
             files.put(new JSONObject().put("path",path).put("source",text).put("sha256",row.getString("sha256")).put("language",row.getString("language")));bytes=Math.addExact(bytes,size);
         }}
         JSONObject scope=scope(app);if(!expectedIdentity.equals(scope.opt("archiveIdentity"))||files.length()!=scope.getInt("selectedPrimarySourceCount")||bytes!=scope.getLong("selectedPrimarySourceBytes"))throw new SecurityException("Self source snapshot manifest changed.");
-        JSONObject result=new JSONObject().put("repositoryId","Control/actual-built-intelligence").put("revision",expectedIdentity).put("files",files);sourceSnapshot=new java.lang.ref.SoftReference<>(result);return result;
+        JSONObject result=new JSONObject().put("repositoryId","Control/actual-built-intelligence").put("revision",expectedIdentity).put("actualBuiltAssetInventorySha256",assetPin).put("actualBuiltAssetCount",scope.getInt("actualBuiltAssetCount")).put("files",files);sourceSnapshot=new java.lang.ref.SoftReference<>(result);return result;
     }
     static synchronized JSONObject source(Context app,String path)throws Exception{
         JSONObject index=index(app),selected=null;JSONArray files=index.getJSONArray("sources");

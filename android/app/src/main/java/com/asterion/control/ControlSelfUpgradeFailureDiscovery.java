@@ -191,7 +191,7 @@ final class ControlSelfUpgradeFailureDiscovery {
     static JSONObject candidateSnapshot(JSONObject originalSnapshot,JSONObject transaction)throws Exception{
         JSONObject body=transaction.getJSONObject("body");
         if(!pin(body).equals(transaction.getString("digest"))||
-            !originalSnapshot.getString("revision").equals(body.getString("actualBaseBuiltSourceIdentity")))
+            !originalSnapshot.getString("revision").equals(body.getString("actualBaseBuiltSourceIdentity"))||body.has("actualBaseBuiltAssetInventorySha256")&&!originalSnapshot.optString("actualBuiltAssetInventorySha256").equals(body.optString("actualBaseBuiltAssetInventorySha256")))
             throw new SecurityException("Exact original built source and candidate transaction mismatch.");
         JSONObject copy=new JSONObject(originalSnapshot.toString());
         JSONArray files=copy.getJSONArray("files"),changes=body.getJSONArray("exactChangedFileTransaction");
