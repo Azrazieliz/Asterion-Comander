@@ -361,6 +361,7 @@ final class ElysiumScreenUnderstanding {
             }
             BooleanSupplier currentTurn=()->cancelled.getAsBoolean()||!currentInvocation(invocation,generation);
             try{return askCurrent(question,voicePcm,nativeRevision,previousInterruption,currentTurn,engine,invocation,progress);}
+            catch(SecurityException changed){synchronized(this){if(generation==turnGeneration)pendingDialogue=null;}throw changed;}
             finally{synchronized(this){if(generation==turnGeneration&&invocation.equals(activeInvocation))activeInvocation=null;}}
         }
         private JSONObject askCurrent(String question,NativeVoiceMicrophone.AcceptedPcmReceipt voicePcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine,String invocation,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{
@@ -430,7 +431,8 @@ final class ElysiumScreenUnderstanding {
                     p->rememberProgress(selected.original(),selected.prior(),selected.priorTurns(),selected.tracking(),selected.sourceGeneration(),selected.packetDigest(),p,stop,progress));
                 if(stop.getAsBoolean())throw new InterruptedException("elysium_turn_retired");
                 return commitResult(selected.original(),result,selected.sourceGeneration(),selected.tracking(),stop);
-            }finally{synchronized(this){if(generation==turnGeneration&&invocation.equals(activeInvocation))activeInvocation=null;}}
+            }catch(SecurityException revoked){synchronized(this){if(generation==turnGeneration)pendingDialogue=null;}throw revoked;}
+            finally{synchronized(this){if(generation==turnGeneration&&invocation.equals(activeInvocation))activeInvocation=null;}}
         }
         private JSONObject commitResult(JSONObject request,JSONObject result,long exactSourceGeneration,Object activeTracking,BooleanSupplier cancelled)throws Exception{
             check(cancelled);if(activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking)){synchronized(this){retireTrackingIfRevoked();}throw new InterruptedException("elysium_continuous_tracking_revoked");}
@@ -443,8 +445,8 @@ final class ElysiumScreenUnderstanding {
             ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspectOwner(result,request,ControlNativeCognition.transientSourceIdentity(request));
             JSONObject grounding=result.optJSONObject("grounding");
             if(outcome.present()&&!outcome.valid()||grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
-                outcome.verifiedExternalEffect()||outcome.ownerSatisfied()&&!"answered".equals(result.opt("state")))return null;
-            if(("awaiting-action".equals(result.opt("phase"))||"awaiting-action".equals(result.opt("state")))&&!outcome.present())return null;
+                outcome.verifiedExternalEffect()||outcome.ownerSatisfied()&&!"answered".equals(result.opt("state"))){synchronized(this){pendingDialogue=null;}return null;}
+            if(("awaiting-action".equals(result.opt("phase"))||"awaiting-action".equals(result.opt("state")))&&!outcome.present()){synchronized(this){pendingDialogue=null;}return null;}
             // Keep the exact admitted current conversational context even
             // when the original objective remains open. A suspended cursor
             // may expose partial evidence but cannot replace the last

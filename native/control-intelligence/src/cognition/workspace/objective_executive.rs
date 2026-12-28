@@ -109,9 +109,19 @@ pub(super) fn actual_partial(a:&Value)->bool{
     a["unresolvedObligations"].as_array().is_some_and(|v|!v.is_empty())||
     a["actualUnresolvedOriginalSourceObligations"].as_array().is_some_and(|v|!v.is_empty())||
     a["allAnswered"]==false||a["actualAllOriginalSourceObligationsFulfilled"]==false||
+    ledger(a).is_some_and(|l|l["actualAllOriginalSourceObligationsFulfilled"]!=true||l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten().any(|r|r["state"]!="fulfilled"||r["originalEvidenceDigests"].as_array().is_none_or(|v|v.is_empty())))||
+    a["actualNativeCompoundSourceRecovery"]["originallyUnrecognizedScopesRemainUnresolved"]==true||
+    a["actualNativeUnifiedVisualScene"]["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"]==true||
+    a["actualOriginalDocumentProofAcquisition"]["state"]=="unresolved"||
     a["status"].as_str().is_some_and(|status|status.contains("unresolved")||status.contains("partial")||status.contains("blocked")||status.contains("incomplete"))||
     a["candidate"]["state"].as_str().is_some_and(|state|state.contains("unresolved")||state.contains("blocked"))||
     a["execution"]["state"].as_str().is_some_and(|state|state.contains("blocked")||state.contains("unresolved"))
+}
+pub(super) fn local_partial_experience(s:&Interaction,gap:Value)->Value{
+    let l=ledger(&s.answers);
+    let unresolved=l.into_iter().flat_map(|l|l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten()).filter(|row|row["state"]!="fulfilled").map(|r|json!({"originalSpan":r["originalSpan"],"originalClauseSha256":r["originalClauseSha256"],"nativeMeaningDigest":r["nativeMeaningDigest"],"actualState":r["state"],"originalEvidenceDigests":r["originalEvidenceDigests"]})).collect::<Vec<_>>();
+    json!({"actualLocalOperationProducedPartialObjectiveEvidence":true,"originalSource":s.source,"originalObjectiveSha256":sha(&s.text),"answerStatus":s.answers["status"],"actualUnresolvedSourceProofScopes":unresolved,
+        "actualOriginalSourceGraphIncomplete":s.answers["actualNativeUnifiedVisualScene"]["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"],"actualOriginalUnrecognizedScope":s.answers["actualNativeCompoundSourceRecovery"]["originallyUnrecognizedScopesRemainUnresolved"],"mechanismReportedGap":gap,"objectiveFulfillmentNotEstablished":true})
 }
 pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if s.phase!="done"||actual_partial(&s.answers)||s.answers["objectiveComplete"]==false{return false;}

@@ -590,8 +590,10 @@ fn known_reference_candidates(s:&Interaction,objectives:&Value)->Vec<Value>{
     matches.into_iter().map(|(surface,candidates)|json!({"surface":surface,"candidates":candidates})).collect()
 }
 fn experience(s:&mut Interaction,mechanism:&str,work:u64,resolved:Option<bool>,gap:Value){
+    let partial=resolved==Some(true)&&s.phase=="done"&&objective_executive::actual_partial(&s.answers);
+    let gap=if partial{objective_executive::local_partial_experience(s,gap)}else{gap};
     let sources=dependencies(s);let e=s.experiences.entry(mechanism.into()).or_default();e.dependencies.extend(sources);e.invocations=e.invocations.saturating_add(1);e.work=e.work.saturating_add(work);
-    if let Some(ok)=resolved{if ok{if objective_executive::actual_partial(&s.answers)&&s.phase=="done"{e.local_partial_results=e.local_partial_results.saturating_add(1);e.last_gap=json!({"actualLocalOperationProducedPartialObjectiveEvidence":true,"answers":s.answers["status"]});}else{e.resolved=e.resolved.saturating_add(1);}}else{e.unresolved=e.unresolved.saturating_add(1);e.last_gap=gap;}}
+    if let Some(ok)=resolved{if ok{if partial{e.local_partial_results=e.local_partial_results.saturating_add(1);e.last_gap=gap;}else{e.resolved=e.resolved.saturating_add(1);}}else{e.unresolved=e.unresolved.saturating_add(1);e.last_gap=gap;}}
     s.total_work=s.total_work.saturating_add(work);
 }
 fn reject(s:&mut Interaction,kind:&str,detail:Value){s.phase="blocked".into();s.blocker=json!({"kind":kind,"detail":detail});}
@@ -2724,7 +2726,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "explanationSteps":if s.phase=="done"&&s.meaning["explain"]==true&&s.responses.iter().all(|step|step["belief"].is_string()){json!(s.responses)}else{Value::Null},"plan":top_value(compact_host,&sealed_checkpoint,"plan",&s.plan),"capabilityPlans":top_value(compact_host,&sealed_checkpoint,"capabilityPlans",&s.capability_plans),"blocker":top_value(compact_host,&sealed_checkpoint,"blocker",&s.blocker),"revisionReceipt":top_value(compact_host,&sealed_checkpoint,"revisionReceipt",&s.revision_receipt),
         "reviewedEvidence":if s.evidence.is_empty(){Value::Null}else{s.evidence.progress()},
         "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
-        "contextCorrectionOffer":correction_offer,"paraphraseFeedback":s.paraphrase_receipt,"paraphraseFeedbackOffer":paraphrase_feedback::offer(&s),"generalObjectiveAnalysis":s.objective_analysis,
+        "contextCorrectionOffer":correction_offer,"actualOriginalOwnerSourceIdentity":if s.phase=="done"&&registered_utterance(&s.source){json!({"schema":"asterion.control.native-original-owner-source-identity/1","actualOriginalOwnerSource":s.source,"actualOriginalOwnerTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalIdentityOnly":true,"meaningOrAnswerCorrectnessEstablished":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualOriginalOwnerCorrectionLanguageObservation":dialogue::current_owner_correction_language_observation(&s)?,"paraphraseFeedback":s.paraphrase_receipt,"paraphraseFeedbackOffer":paraphrase_feedback::offer(&s),"generalObjectiveAnalysis":s.objective_analysis,
         "contextInterpretation":if read_only_context(&s.meaning){
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s),

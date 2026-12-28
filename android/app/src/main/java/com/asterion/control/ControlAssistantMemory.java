@@ -584,7 +584,7 @@ final class ControlAssistantMemory {
     static void saveConversation(Context context,AssistantConversation conversation)throws Exception{
         if(!ControlAssistantPreferences.saveHistory(context))return;
         synchronized(LOCK){
-            JSONArray messages=new JSONArray();
+            conversation.pruneOriginalLanguageReviewMetadata();JSONArray messages=new JSONArray();
             for(AssistantConversation.Message m:conversation.messages){
                 JSONObject entry=new JSONObject().put("id",m.id).put("role",m.role).put("text",m.text).put("state",m.state)
                     .put("omitted_context_messages",m.omittedContextMessages).put("omitted_reference_blocks",m.omittedReferenceBlocks)
@@ -595,7 +595,7 @@ final class ControlAssistantMemory {
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 JSONObject nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);if(nativeVisual!=null)entry.put("native_visual",nativeVisual);
                 JSONObject publication=AssistantNativePublication.restore(m.nativePublication);if(publication!=null)entry.put("native_publication",publication);
-                JSONObject objective=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);if(objective!=null)entry.put("native_objective_presentation",objective);
+                JSONObject objective=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);if(objective!=null)entry.put("native_objective_presentation",objective);if("user".equals(m.role)){JSONObject identity=AssistantConversation.currentOriginalOwnerSourceIdentity(m.nativeOriginalOwnerSourceIdentity,m.text);if(identity!=null)entry.put("native_original_owner_source_identity",identity);JSONObject correction=AssistantConversation.currentOwnerCorrectionLanguage(m.nativeOriginalOwnerCorrectionLanguage,m.text);if(correction!=null)entry.put("native_original_owner_correction_language",correction);if(m.explicitOwnerReplyOutcomeReviews!=null)entry.put("explicit_owner_reply_outcome_reviews",m.explicitOwnerReplyOutcomeReviews);}
                 AssistantActionRecord record=m.actionRecord;
                 if(record!=null)entry.put("action_receipt",new JSONObject().put("id",record.requestId)
                     .put("package",record.appPackage).put("action",record.action)
@@ -962,6 +962,7 @@ final class ControlAssistantMemory {
                     if("assistant".equals(loaded.role))loaded.nativeVisual=AssistantNativeVisual.restore(m.optJSONObject("native_visual"));
                     if("assistant".equals(loaded.role))loaded.nativePublication=AssistantNativePublication.restore(m.optJSONObject("native_publication"));
                     if("assistant".equals(loaded.role))loaded.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.optJSONObject("native_objective_presentation"),loaded.text);
+                    if("user".equals(loaded.role)){loaded.nativeOriginalOwnerSourceIdentity=AssistantConversation.currentOriginalOwnerSourceIdentity(m.optJSONObject("native_original_owner_source_identity"),loaded.text);loaded.nativeOriginalOwnerCorrectionLanguage=AssistantConversation.currentOwnerCorrectionLanguage(m.optJSONObject("native_original_owner_correction_language"),loaded.text);loaded.explicitOwnerReplyOutcomeReviews=m.optJSONArray("explicit_owner_reply_outcome_reviews");}
                     loaded.nativeTaskId=m.optString("native_task_id","");
                     String localRoot=m.optString("reviewed_local_work_root","");
                     if(loaded.reviewedEvidence&&localRoot.matches("transient:[0-9a-f]{64}"))loaded.reviewedLocalWorkRoot=localRoot;

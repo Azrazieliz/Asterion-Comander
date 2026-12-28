@@ -20,6 +20,7 @@ mod historical_owner_recall;
 pub(super) fn historical_owner_recall_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{historical_owner_recall::begin(s,grant,cancel)}
 pub(super) fn source_revision_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{source_revision_discourse::begin(s,grant,cancel,false)}
 pub(super) fn replay_reviewed_historical_corrections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{let records=cross_context_correction::reviewed_historical_corrections(s,grant,cancel)?;source_revision_discourse::observe_reviewed(s,&records)?;Ok(records)}
+pub(super) fn current_owner_correction_language_observation(s:&Interaction)->Result<Value,String>{source_revision_discourse::current_owner_language_observation(s)}
 pub(super) fn source_revision_observe(s:&mut Interaction){if let Err(e)=source_revision_discourse::observe(s){if s.answers.is_object(){s.answers["sourceRevisionDiscourseError"]=json!(e);}}}
 mod structural_analogy;
 pub(super) fn structural_analogy_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::advance(s,grant,cancel)}

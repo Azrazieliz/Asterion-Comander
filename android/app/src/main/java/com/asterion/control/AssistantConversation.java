@@ -1,6 +1,7 @@
 package com.asterion.control;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +30,10 @@ final class AssistantConversation {
         JSONObject nativeVisual; // bounded, data-only visual from an actual delivered native answer
         JSONObject nativeWholeProjectProposal; // current process exact native source proposal, never restored from text
         JSONObject nativeOutcomePresentation; // delivered display accounting only; no action authority
+        JSONObject nativeOriginalOwnerSourceIdentity; // exact current native input source identity, never correctness
+        JSONObject nativeOriginalOwnerCorrectionLanguage; // exact current original owner wording; not an assistant correctness receipt
+        JSONArray explicitOwnerReplyOutcomeReviews; // owner-selected original reply + later exact original review turn
+
         String nativeActionProposalDigest=""; // live exact signed proposal receipt; never inferred from displayed prose
         void associateNativeOutcome(ControlCognitivePresentation.Reply reply,String displayed){
             nativeOutcomePresentation=ControlObjectiveOutcome.presentationSummary(reply.outcome(),displayed);
@@ -43,6 +48,38 @@ final class AssistantConversation {
             if(!role.equals("user")&&!role.equals("assistant"))throw new IllegalArgumentException("invalid_role");
             this.id=id;this.role=role;this.text=text;this.state=state;
         }
+    }
+    static String exactLanguageTextSha(String text)throws Exception{return NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+    static JSONObject currentOwnerCorrectionLanguage(JSONObject receipt,String text){
+        try{if(receipt==null||!"asterion.control.native-original-owner-correction-language-observation/1".equals(receipt.opt("schema"))||!exactLanguageTextSha(text).equals(receipt.opt("actualCurrentOriginalOwnerTextSha256"))||!receipt.optString("actualCurrentOriginalOwnerSource").startsWith("utterance:")||!receipt.optBoolean("actualExplicitOwnerCorrectionMeaningRetained")||receipt.optBoolean("assistantResponseCorrectnessEstablished",true)||receipt.optBoolean("independentCommunicationCompetencyEstablished",true)||receipt.optBoolean("externalEffectsAuthorized",true))return null;
+            JSONArray rows=receipt.getJSONArray("actualOriginalOwnerCorrectionObservations");if(rows.length()==0)return null;byte[] bytes=text.getBytes(java.nio.charset.StandardCharsets.UTF_8);JSONObject copy=new JSONObject(receipt.toString());for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);JSONArray span=row.getJSONArray("actualOriginalCorrectionLocalByteSpan");int a=span.getInt(0),b=span.getInt(1);if(a<0||b<=a||b>bytes.length||!NexusLibraryProtocol.hash(java.util.Arrays.copyOfRange(bytes,a,b)).equals(row.optString("actualCorrectionSourceSha256"))||!row.optString("actualRetainedCorrectionRevisionDigest").matches("[a-f0-9]{64}")||!row.optString("actualOriginalCorrectionLanguage").matches("[a-z]{2,3}"))return null;}
+            return copy;
+        }catch(Exception invalid){return null;}
+    }
+    static JSONObject currentOriginalOwnerSourceIdentity(JSONObject receipt,String text){try{if(receipt==null||!"asterion.control.native-original-owner-source-identity/1".equals(receipt.opt("schema"))||!receipt.optString("actualOriginalOwnerSource").matches("utterance:[a-f0-9]{64}")||!exactLanguageTextSha(text).equals(receipt.opt("actualOriginalOwnerTextSha256"))||!receipt.optBoolean("originalIdentityOnly")||receipt.optBoolean("meaningOrAnswerCorrectnessEstablished",true)||receipt.optBoolean("externalEffectsAuthorized",true))return null;return new JSONObject(receipt.toString());}catch(Exception invalid){return null;}}
+    void associateOriginalOwnerSourceIdentity(Message reply,JSONObject receipt){int index=messages.indexOf(reply);if(index>=1&&"assistant".equals(reply.role)&&"user".equals(messages.get(index-1).role)){Message owner=messages.get(index-1);JSONObject identity=currentOriginalOwnerSourceIdentity(receipt,owner.text);if(identity!=null)owner.nativeOriginalOwnerSourceIdentity=identity;}}
+    void associateOriginalOwnerCorrectionLanguage(Message reply,JSONObject receipt){
+        int index=messages.indexOf(reply);if(index<1||!"assistant".equals(reply.role)||!"user".equals(messages.get(index-1).role))return;Message owner=messages.get(index-1);JSONObject observation=currentOwnerCorrectionLanguage(receipt,owner.text);if(observation==null)return;
+        // Prior source references are only joined to one unique exact earlier
+        // owner turn in this same saved conversation. Never import another
+        // conversation's text or reinterpret a model answer as corroboration.
+        try{JSONArray rows=observation.getJSONArray("actualOriginalOwnerCorrectionObservations"),matched=new JSONArray();for(int i=0;i<rows.length();i++){JSONArray prior=rows.getJSONObject(i).optJSONArray("actualPriorOriginalOwnerSourcePins");for(int j=0;prior!=null&&j<prior.length();j++){JSONObject pin=prior.getJSONObject(j);Message found=null;boolean ambiguous=false;for(int n=0;n<index-1;n++){Message earlier=messages.get(n);if("user".equals(earlier.role)&&earlier.nativeOriginalOwnerSourceIdentity!=null&&pin.optString("originalOwnerSource").equals(earlier.nativeOriginalOwnerSourceIdentity.optString("actualOriginalOwnerSource"))&&exactLanguageTextSha(earlier.text).equals(pin.optString("originalOwnerSourceSha256"))&&currentOriginalOwnerSourceIdentity(earlier.nativeOriginalOwnerSourceIdentity,earlier.text)!=null){if(found!=null){ambiguous=true;break;}found=earlier;}}if(found!=null&&!ambiguous)matched.put(new JSONObject().put("priorOriginalOwnerTurnId",found.id).put("priorOriginalOwnerTextSha256",exactLanguageTextSha(found.text)).put("originalNativeOwnerSource",pin.optString("originalOwnerSource")));}}// Only exact matched same-conversation references are retained with the owner turn.
+            for(int i=0;i<rows.length();i++)rows.getJSONObject(i).remove("actualPriorOriginalOwnerSourcePins");observation.put("actualSameConversationOriginalOwnerTurnPins",matched);owner.nativeOriginalOwnerCorrectionLanguage=observation;}catch(Exception invalid){/* original text remains ordinary source language evidence */}
+    }
+    void retainExplicitReplyCorrection(Message reply,Message correction)throws Exception{
+        int before=messages.indexOf(reply),after=messages.indexOf(correction);if(before<0||after<=before||!"assistant".equals(reply.role)||!"user".equals(correction.role)||reply.text.isBlank()||correction.text.isBlank())throw new SecurityException("Original owner correction target changed.");
+        JSONObject row=new JSONObject().put("targetTurnId",reply.id).put("reviewTurnId",correction.id).put("targetTextSha256",exactLanguageTextSha(reply.text)).put("reviewTextSha256",exactLanguageTextSha(correction.text)).put("disposition","corrected").put("actualExplicitOwnerSelectedOriginalFailureCorrection",true);
+        JSONArray old=correction.explicitOwnerReplyOutcomeReviews,updated=new JSONArray();for(int i=0;old!=null&&i<old.length();i++){JSONObject prior=old.optJSONObject(i);if(prior!=null&&!reply.id.equals(prior.opt("targetTurnId")))updated.put(prior);}updated.put(row);correction.explicitOwnerReplyOutcomeReviews=updated;
+    }
+    JSONArray currentExplicitOwnerReplyReviews()throws Exception{
+        JSONArray out=new JSONArray();java.util.HashMap<String,Message> byId=new java.util.HashMap<>();for(Message message:messages){if(byId.put(message.id,message)!=null)throw new SecurityException("Original conversation turn identity repeated.");}
+        for(int i=0;i<messages.size();i++){Message review=messages.get(i);if(!"user".equals(review.role)||review.explicitOwnerReplyOutcomeReviews==null)continue;for(int j=0;j<review.explicitOwnerReplyOutcomeReviews.length();j++){JSONObject row=review.explicitOwnerReplyOutcomeReviews.optJSONObject(j);if(row==null||!row.optBoolean("actualExplicitOwnerSelectedOriginalFailureCorrection")||!review.id.equals(row.opt("reviewTurnId"))||!"corrected".equals(row.opt("disposition"))||!exactLanguageTextSha(review.text).equals(row.opt("reviewTextSha256")))continue;Message target=byId.get(row.optString("targetTurnId"));if(target==null||messages.indexOf(target)>=i||!"assistant".equals(target.role)||!exactLanguageTextSha(target.text).equals(row.opt("targetTextSha256")))continue;out.put(new JSONObject(row.toString()));}}
+        return out;
+    }
+    void pruneOriginalLanguageReviewMetadata()throws Exception{
+        JSONArray liveReviews=currentExplicitOwnerReplyReviews();java.util.HashMap<String,JSONArray> byReview=new java.util.HashMap<>();for(int i=0;i<liveReviews.length();i++){JSONObject row=liveReviews.getJSONObject(i);byReview.computeIfAbsent(row.getString("reviewTurnId"),ignored->new JSONArray()).put(row);}
+        java.util.HashMap<String,Message> live=new java.util.HashMap<>();for(Message m:messages)live.put(m.id,m);
+        for(Message m:messages){if(!"user".equals(m.role))continue;m.explicitOwnerReplyOutcomeReviews=byReview.get(m.id);m.nativeOriginalOwnerSourceIdentity=currentOriginalOwnerSourceIdentity(m.nativeOriginalOwnerSourceIdentity,m.text);JSONObject receipt=currentOwnerCorrectionLanguage(m.nativeOriginalOwnerCorrectionLanguage,m.text);if(receipt!=null){JSONArray links=receipt.optJSONArray("actualSameConversationOriginalOwnerTurnPins"),retained=new JSONArray();for(int i=0;links!=null&&i<links.length();i++){JSONObject link=links.optJSONObject(i);if(link==null)continue;Message prior=live.get(link.optString("priorOriginalOwnerTurnId"));if(prior!=null&&messages.indexOf(prior)<messages.indexOf(m)&&"user".equals(prior.role)&&exactLanguageTextSha(prior.text).equals(link.optString("priorOriginalOwnerTextSha256"))&&prior.nativeOriginalOwnerSourceIdentity!=null&&prior.nativeOriginalOwnerSourceIdentity.optString("actualOriginalOwnerSource").equals(link.optString("originalNativeOwnerSource")))retained.put(link);}receipt.put("actualSameConversationOriginalOwnerTurnPins",retained);}m.nativeOriginalOwnerCorrectionLanguage=receipt;}
     }
     /** Locate the exact original owner wording in this conversation. The
      * digest is owned by the source-reviewed native record, not display text.

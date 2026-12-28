@@ -277,6 +277,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     for need in acquisition["body"]["actualTypedAcquisitionNeeds"].as_array().into_iter().flatten(){
         let role=need["logicalRole"].as_str().unwrap_or("original source role");
         let basis=&need["exactOriginalBasis"];
+        let curriculum=&basis["actualOrdinaryFailureCurriculum"];if curriculum.is_object(){let b=&curriculum["body"];let scope=json!({"actualTypedAcquisitionNeed":need,"ordinaryFailureCurriculum":curriculum,"sourceDraftDigest":goal["digest"],"goalDraftDigest":goal["digest"],"desiredOutcome":objective,"sourceDisjointFitAndEvaluationRequired":true,"nativeContinuation":"cognition.integration.hybrid_workflow.acquire_competence"});if b["actualContradictoryOriginalOutcomesRequireResolution"]==true{offer(&mut proposals,"resolve-original-evidence-contradiction",&format!("Resolve competing original outcomes for the observed {role} error"),scope,role,4,126,0,true);}else if b["actualPriorOriginalSourceRecordRevalidated"]==true&&b["actualFreshIndependentSourceCandidates"].as_array().is_some_and(|a|!a.is_empty()){offer(&mut proposals,"acquire-missing-original-goal-competence",&format!("Derive a revised computation for the actual observed {role} error"),scope,role,4,124,0,true);}else{offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Reopen the original {role} error and obtain new independent observations"),scope,role,4,112,0,true);}continue;}
         if basis["actualAcceptedMeaningProjectionDigest"].is_string()&&matches!(need["needKind"].as_str(),Some("meaning-role-unresolved"|"missing-original-information"|"missing-information-or-mechanism-unresolved")){
             offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Resolve the original typed meaning or evidence for {role}"),json!({"actualTypedAcquisitionNeed":need,"sourceDraftDigest":goal["digest"],"actualOriginalEvidenceStillRequired":true}),role,2,76,0,true);
         }
@@ -532,6 +533,7 @@ pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
         },
         Some("acquire-missing-workflow-competence"|"acquire-missing-original-goal-competence")=>{
             let mut acquisition=q.clone();acquisition["goalDraft"]=goal.clone();
+            if scope["ordinaryFailureCurriculum"].is_object(){if q["fitSourceIds"].as_array().is_none_or(Vec::is_empty)||q["evaluationSourceIds"].as_array().is_none_or(Vec::is_empty){return Ok(json!({"state":"review-ordinary-error-construction-and-independent-source-selection","selectedActionDigest":selected,"selectedScope":scope,"actualPriorErrorCaseIsConstructionOnly":true,"externalEffectsAuthorized":false}));}acquisition["ordinaryFailureCurriculum"]=scope["ordinaryFailureCurriculum"].clone();acquisition["actualOrdinaryFailureCurriculumReviewed"]=json!(true);acquisition["selectedGap"]=Value::Null;}
             if action["kind"]=="acquire-missing-workflow-competence"{
                 acquisition["selectedGap"]=json!({"node":scope["gap"]["node"],"inputPath":scope["gap"]["inputPath"]});
             }

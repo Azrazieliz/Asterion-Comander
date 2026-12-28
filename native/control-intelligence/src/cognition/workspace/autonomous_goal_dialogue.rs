@@ -141,8 +141,9 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // synonym. The same sealed pure candidate and its current sources must
  // be reconstructed after an explicit confirmation; changed evidence
  // simply earns a new focused review.
+ let repeated_observed_error=super::ordinary_goal_outcome::same_observed_error(s,goal)?;
  let recurrence=&goal["body"]["originalObservedTransitionRecurrence"];
- if semantic&&(!strong||recurrence["requiresExactMeaningConfirmation"]==true||goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true)&&!reviewed{
+ if !repeated_observed_error&&semantic&&(!strong||recurrence["requiresExactMeaningConfirmation"]==true||goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true)&&!reviewed{
    let binding=project_binding(s,goal);let mut roots=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    roots.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
    let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"exactPureSourceCandidateDigest":goal["digest"],"exactPureProjectCapsulePins":binding["selectedProjectCapsulePins"],"selectedOriginalSourcePins":source_review_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
@@ -162,7 +163,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // Existing original-source authority is sufficient for a completely bound
  // local pure computation, not a signature, external read, mutation or new
  // interpretation of an unresolved constraint.
- if (strong&&original_permitted_pure_plan(goal)||semantic&&reviewed&&exact_pure_candidate(goal))&&confirmed.is_none_or(|_|reviewed){
+ if !repeated_observed_error&&(strong&&original_permitted_pure_plan(goal)||semantic&&reviewed&&exact_pure_candidate(goal))&&confirmed.is_none_or(|_|reviewed){
   if reviewed{q["reviewedDraftDigest"]=goal["digest"].clone();}
   let compiled=goal_workflow_adapter::compile_reviewed_goal(&q,goal,c)?;
   let def=&compiled["definition"];
@@ -231,6 +232,7 @@ fn recovery_scope_stamp(s:&Interaction)->R<Value>{
  Ok(json!({"currentOriginalSourcePins":sources,"currentSelectedSourceScopeDigest":sha(&scopes.to_string()),"currentNativeCapabilityPins":skill_pins,
   "hostCurrentProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"historicalValuesRetained":false,"externalEffectsAuthorized":false}))
 }
+pub(super) fn remember_observed_outcome_error(s:&mut Interaction)->R<bool>{let witness=&s.answers["actualOrdinarySourceOutcomeWitness"];let e=&witness["originalEvidenceReceipt"];let original=&s.answers["valueFreeGoalProfileCandidate"]["body"];if witness["kind"]!="native-ordinary-source-procedure-observation"||e["actualContraryOriginalOutcomeEvidence"]!=true||e["actualComparisonUsesSeparateOriginalSourceOnly"]!=true{return Ok(false);}let objective=original["originalObjective"].as_str().ok_or("E_SCOPE: original observed failure objective")?;let root=original["originalSource"].as_str().ok_or("E_SCOPE: original observed failure source")?;let stamp=recovery_scope_stamp(s)?;let mut roots=witness["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(root.to_owned());let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":original["originalGoalDraftDigest"],"sourceDependencies":roots,"selectedOriginalSourcePins":stamp["currentOriginalSourcePins"],"originalObjectiveAnalysis":if s.objective_analysis["originalObjective"]==objective{s.objective_analysis.clone()}else{Value::Null},"actualPriorOrdinarySourceOutcomeErrorWitnessDigest":witness["witnessDigest"],"actualPriorObservedFailureBoundary":e["actualObservedFailureBoundary"],"historicalValuesRetained":false,"externalEffectsAuthorized":false});if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});Ok(true)}
 pub(super) fn remember_actual_blocked_goal(s:&mut Interaction,actual:&Value)->R<()>{
  if actual["state"]!="blocked"||actual["externalEffectsAuthorized"]!=false||actual["actualNativeBlocker"]["executionEstablished"]!=false{return Err("E_EVIDENCE: actual blocked pure source goal required".into());}
  let profile=s.answers["valueFreeGoalProfileCandidate"].clone();let b=&profile["body"];
@@ -259,7 +261,7 @@ pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  // evidence source cannot restore old input values; goal discovery recomputes.
  let confirm=confirmation(&s.text);
  if confirm&&b["exactPureSourceCandidateDigest"].is_null(){return Ok(false);}
- if b["actualBlockedRecovery"].is_object(){
+ if b["actualBlockedRecovery"].is_object()&&b["actualPriorOrdinarySourceOutcomeErrorWitnessDigest"].is_null(){
   let current=recovery_scope_stamp(s)?;
   if b["actualBlockedRecovery"]["originalUnchangedRecoveryScopeDigest"].as_str()==Some(sha(&current.to_string()).as_str()){
    s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"actual-blocked-source-goal-unchanged-recovery/1","utteranceSource":s.source,"originalGoalSource":root,"operandSources":b["sourceDependencies"]});

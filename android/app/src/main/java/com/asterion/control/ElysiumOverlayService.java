@@ -735,8 +735,10 @@ public final class ElysiumOverlayService extends Service {
                 if(shown!=null&&!shown.objectiveComplete()&&!shown.completionLabel().isBlank())answer+="\n\n"+shown.completionLabel()+".";
                 if(suspended&&lease.resumeAvailable())answer=(answer==null?"":answer+"\n\n")+"The exact current objective is paused; resume when resources are available.";
                 nativePresence=!suspended&&shown!=null&&shown.meaningful()&&!shown.exactActionProposal()?ControlAffect.nativePresencePlan(result):null;
-            }catch(InterruptedException stoppedTurn){return;}
-            catch(Exception unavailable){answer=null;}
+            }catch(InterruptedException interrupted){
+                if(stopped.getAsBoolean())return;ElysiumScreenUnderstanding.ProgressPresentation retained=lease.pendingPresentation();
+                answer=retained==null?"Native source processing stopped before an exact checkpoint was retained.":(retained.nativePreview().isBlank()?"":retained.nativePreview()+"\n\n")+"The exact current objective is paused.";
+            }catch(Exception unavailable){answer=null;}
             if(stopped.getAsBoolean())return;
             ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer,nativePresence);screenTranslationReturn.set(returned);
             if(stopped.getAsBoolean()){screenTranslationReturn.compareAndSet(returned,null);return;}

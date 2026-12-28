@@ -122,6 +122,7 @@ fn tables_version(q:&Value,c:&AtomicBool,variants:bool)->R<Vec<Table>>{
                 find_tables(doc.pointer(p).ok_or("E_EVIDENCE: selected collection missing")?,p,&source,&mut out,0,c,variants)?;
             }
         }else{find_tables(&doc,"",&source,&mut out,0,c,variants)?;}
+        let prior=&q["ordinaryFailureCurriculum"]["body"]["actualPriorOriginalErrorCase"];if partition=="fit"&&prior["sourceId"]==id&&prior["sourceSha256"]==digest&&prior["sourceScopeDigest"]==scope{if let Some(pointer)=prior["actualOriginalRecordPointer"].as_str(){let parent=pointer.rsplit_once('/').map(|(p,_)|p).unwrap_or("");if !out.iter().any(|t|t.source==id&&t.path==parent){if let Some(record)=doc.pointer(pointer).and_then(Value::as_object){let mut table=source.clone();table.path=pointer.into();table.rows=vec![Value::Object(record.clone())];for(k,v)in record{if let Ok(shape)=native_skill::shape(&[v]){if let Some(kind)=table_grammar_type(&shape,variants){table.fields.insert(k.clone(),kind.into());table.shapes.insert(k.clone(),shape);}}}if table.fields.len()>=2{table.projection=json!({"kind":"exact-original-single-record","historicalErrorOnlyConstructionEvidence":true});table.record_ordinals=vec![0];out.push(table);}}}}}
     }
     if !fit_witnesses.is_disjoint(&eval_witnesses){return Err("E_SCOPE: original upstream observation witnesses overlap between construction and assessment".into());}
     if !fit.iter().all(|i|ids.contains(i))||!eval.iter().all(|i|ids.contains(i)){return Err("E_SCOPE: selected source not currently available".into());}
@@ -134,6 +135,7 @@ fn target(q:&Value)->R<(String,Option<Value>,String)>{
     if body["schema"]!="asterion.control.goal-backward-workflow-draft/1"||draft["digest"]!=sha(&body.to_string())||body["externalEffectsAuthorized"]!=false{
         return Err("E_INTEGRITY: exact unresolved goal draft required".into());
     }
+    if !q["ordinaryFailureCurriculum"].is_null(){let current=super::workspace::ordinary_goal_outcome::reviewed_curriculum(q)?;let b=&current["body"];let shape=b["actualRequiredOutputShape"].clone();if grammar_type(&shape).is_none(){return Err("E_TYPE: original ordinary error output contract cannot be learned".into());}return Ok((st(b,"actualRequiredOutputRole")?.into(),Some(shape),objective.into()));}
     if let Some(selected)=q.get("selectedGap").filter(|v|!v.is_null()){
         let found=body["missingEvidence"].as_array().into_iter().flatten().find(|r|r["node"]==selected["node"]&&r["inputPath"]==selected["inputPath"])
             .ok_or("E_SCOPE: selected acquisition gap no longer exists")?;
@@ -295,7 +297,7 @@ pub(super) fn mapping_tables(mapping:&Value,eval:bool)->Vec<&Value>{
 }
 fn mappings_version(q:&Value,ts:&[Table],c:&AtomicBool,variants:bool,adaptive:bool)->R<Vec<Value>>{
     let (role,kind,objective)=target(q)?;let mut targets=vec![(role,kind,Value::Null)];
-    if adaptive&&q["selectedGap"].is_null(){
+    if adaptive&&q["selectedGap"].is_null()&&q["ordinaryFailureCurriculum"].is_null(){
       let choices=super::experience_kernel::acquisition_gap_choices(&q["goalDraft"]);
       if !choices.is_empty(){targets=choices.into_iter().filter_map(|basis|Some((basis["unfulfilledObjectiveRole"]["actualPredicateSymbol"].as_str()?.to_owned(),Some(basis["requiredOutputShape"].clone()),basis))).collect();}
     }
@@ -350,7 +352,9 @@ fn mappings_version(q:&Value,ts:&[Table],c:&AtomicBool,variants:bool,adaptive:bo
         }
     }
     }
+    let curriculum=&q["ordinaryFailureCurriculum"];if !curriculum.is_null(){let b=&curriculum["body"];let roles=b["actualPriorTypedExternalInputRoles"].as_array().into_iter().flatten().filter_map(|r|r["logicalRole"].as_str()).map(canon).collect::<BTreeSet<_>>();let wanted=canon(b["actualRequiredOutputRole"].as_str().unwrap_or(""));out.retain(|(_,m)|{let current=m["inputRoles"].as_array().into_iter().flatten().filter_map(|r|r["role"].as_str()).map(canon).collect::<BTreeSet<_>>();current==roles&&current.len()==m["inputRoles"].as_array().map_or(0,Vec::len)&&canon(m["fitOutputField"].as_str().unwrap_or(""))==wanted&&canon(m["evaluationOutputField"].as_str().unwrap_or(""))==wanted});}
     let mut out=coalesce_exact_mappings(out);
+    if !curriculum.is_null(){let failed=&curriculum["body"]["actualPriorOriginalErrorCase"];let record=failed["actualOriginalRecordPointer"].as_str().unwrap_or("");let parent=record.rsplit_once('/').map(|(p,_)|p).unwrap_or("");out.retain(|(_,m)|m["fitOutputField"]==failed["actualOriginalOutcomeFieldName"]&&failed["actualOriginalInputRolePointers"].as_array().is_some_and(|rows|rows.iter().all(|r|m["inputRoles"].as_array().into_iter().flatten().any(|i|i["fitField"]==r["actualOriginalFieldName"]&&canon(i["role"].as_str().unwrap_or(""))==canon(r["logicalRole"].as_str().unwrap_or("")))))&&mapping_tables(m,false).into_iter().any(|t|t["sourceId"]==failed["sourceId"]&&t["sourceSha256"]==failed["sourceSha256"]&&t["scopeDigest"]==failed["sourceScopeDigest"]&&(t["collectionPointer"]==parent||t["actualOriginalRowProjection"]["kind"]=="exact-original-single-record"&&t["collectionPointer"]==record)));for(_,m)in &mut out{m["actualOrdinaryFailureCurriculumDigest"]=curriculum["digest"].clone();m.as_object_mut().unwrap().remove("mappingDigest");m["mappingDigest"]=json!(sha(&m.to_string()));}}
     out.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1["mappingDigest"].as_str().cmp(&b.1["mappingDigest"].as_str())));
     if adaptive{let extent=serde_json::to_vec(&out).map_err(|e|e.to_string())?.len()as u64*8;if extent>memory/2{return Err("E_RESOURCE: original typed role alternatives exceed the current mapping allocation".into());}Ok(out.into_iter().map(|(_,m)|m).collect())}else{Ok(out.into_iter().take(128).map(|(_,m)|m).collect())}
 }
@@ -380,7 +384,7 @@ fn cases(table:&Table,m:&Value,eval:bool)->R<Vec<Value>>{
         let mut case=json!({"id":sha(&json!([table.source,table.path,ordinal,table.sha]).to_string()),"sourceRoot":table.source,
             "partition":if eval{"evaluation"}else{"fit"},"input":input,"output":y});
         if !absent.is_empty(){case["actualOriginallyAbsentInputRoles"]=json!(absent);}
-        if table.projection.is_object(){case["actualOriginalRecordPointer"]=json!(format!("{}/{}",table.path,ordinal));case["actualOriginalRowProjection"]=table.projection.clone();}
+        if table.projection.is_object(){case["actualOriginalRecordPointer"]=json!(if table.projection["kind"]=="exact-original-single-record"{table.path.clone()}else{format!("{}/{}",table.path,ordinal)});case["actualOriginalRowProjection"]=table.projection.clone();}
         output.push(case);
     }
     Ok(output)
@@ -911,6 +915,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     let retained_relational=relational_donors::scope_pins(q);
     if !q["priorFailureLearningReceipt"].is_null(){let prior=checkpoint(&q["priorFailureLearningReceipt"])?;if prior["schema"]!="asterion.control.original-competence-failure/1"||prior["externalEffectsAuthorized"]!=false||q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: exact owner-reviewed prior failed competence required".into());}}
     let scope_for=|options:&[Value]|{let mut basis=json!([q["goalDraft"]["digest"],q["selectedGap"],options,discovered.iter().map(|r|&r["sourceProgramWitness"]).collect::<Vec<_>>()]);
+        if !q["ordinaryFailureCurriculum"].is_null(){basis.as_array_mut().unwrap().push(q["ordinaryFailureCurriculum"]["digest"].clone());}
         if !retained_relational.is_empty(){basis.as_array_mut().unwrap().push(json!(retained_relational));}
         if q["actualHostRevalidatedNativeOutcomeStudies"].as_array().is_some_and(|a|!a.is_empty())||q["actualHostNativeCaseCoverageTransportComplete"]==false{basis.as_array_mut().unwrap().push(json!({"actualHostRetainedNativeOutcomeScopeDigest":sha(&q["actualHostRevalidatedNativeOutcomeStudies"].to_string()),"actualHostNativeCaseCoverageTransportComplete":q["actualHostNativeCaseCoverageTransportComplete"]}));}
 

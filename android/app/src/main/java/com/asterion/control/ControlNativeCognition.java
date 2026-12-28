@@ -977,12 +977,12 @@ final class ControlNativeCognition {
     /** One exact volatile source checkpoint, never an action, durable Work
      * request or a finished answer. Only the authenticated live embodiment
      * may keep the latest cursor and explicitly resume it. */
-    record EphemeralProgress(String requestId,String objectiveId,String sourceId,String originalTextSha256,String sourcePacketLease,String reviewedModelDigest,
+    record EphemeralProgress(String requestId,String objectiveId,String sourceId,String originalTextSha256,String sourcePacketLease,String reviewedModelDigest,String checkpointDigest,
                              JSONObject result,JSONObject grant,long reservation,boolean resourcePaused,boolean resumable,String preview,String label){
         boolean matches(JSONObject original)throws Exception{
             return requestId.equals(original.getString("requestId"))&&objectiveId.equals(original.getString("objectiveId"))&&sourceId.equals(transientSourceIdentity(original))&&
                 originalTextSha256.equals(NexusLibraryProtocol.hash(original.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)))&&sourcePacketLease.equals(original.optString("sourcePacketLease"))&&
-                result.optJSONObject("checkpoint")!=null&&"suspended".equals(result.optString("state"))&&ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),sourcePacketLease);
+                result.optJSONObject("checkpoint")!=null&&checkpointDigest.equals(result.getJSONObject("checkpoint").optString("digest"))&&"suspended".equals(result.optString("state"))&&ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),sourcePacketLease);
         }
     }
     static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
@@ -1036,10 +1036,11 @@ final class ControlNativeCognition {
         if(!"suspended".equals(result.optString("state"))||!original.has("sourcePacketLease")||result.optJSONObject("checkpoint")==null)return null;
         ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspectOwner(result,original,transientSourceIdentity(original));JSONObject grounding=result.optJSONObject("grounding");
         if(!proof.present()||!proof.valid()||!"suspended".equals(proof.processing())||proof.verifiedExternalEffect()||grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
+        String checkpointDigest=result.getJSONObject("checkpoint").optString("digest");if(!checkpointDigest.matches("[0-9a-f]{64}"))return null;
         boolean resumable=policyBoundary(result)==null&&(!stopped||result.optJSONObject("blocker")!=null);String text=result.optString("answer","");
         if(!proof.meaningful()&&!"partial".equals(proof.answerState()))text="";
         return new EphemeralProgress(original.getString("requestId"),original.getString("objectiveId"),transientSourceIdentity(original),
-            NexusLibraryProtocol.hash(original.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)),original.getString("sourcePacketLease"),modelDigest,result,new JSONObject(grant.toString()),reservation,stopped,resumable,text,proof.label());
+            NexusLibraryProtocol.hash(original.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)),original.getString("sourcePacketLease"),modelDigest,checkpointDigest,result,new JSONObject(grant.toString()),reservation,stopped,resumable,text,proof.label());
     }
     private static void publishProgress(java.util.function.Consumer<EphemeralProgress> observer,EphemeralProgress progress){
         if(observer!=null&&progress!=null)try{observer.accept(progress);}catch(RuntimeException presentationUnavailable){}
@@ -1084,9 +1085,9 @@ final class ControlNativeCognition {
             if(stop){
                 result.put("objectiveComplete",false).put("blocked",true).put("context",context==null?JSONObject.NULL:context);
                 result.put("retention","volatile-history-disabled");
-                publishProgress(observer,originalProgress(original,result,grant,reservation,true,modelDigest));return result;
+                if(observer!=null)publishProgress(observer,originalProgress(original,result,grant,reservation,true,modelDigest));return result;
             }
-            if(!cancelled.getAsBoolean())publishProgress(observer,originalProgress(original,result,grant,reservation,false,modelDigest));
+            if(observer!=null&&!cancelled.getAsBoolean())publishProgress(observer,originalProgress(original,result,grant,reservation,false,modelDigest));
             request.put("checkpoint",checkpoint);request.remove("appendReviewedObservation");request.remove("nativeLearning");request.remove("discourse");
             request.remove("knowledge");request.remove("selfModel");request.remove("reviewedSources");request.remove("model");request.remove("removeSources");
         }}finally{

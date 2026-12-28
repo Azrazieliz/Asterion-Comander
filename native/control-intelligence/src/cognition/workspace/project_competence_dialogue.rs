@@ -112,6 +112,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let mut result=goal_workflow_adapter::discover_with_source_profiles(&q,cancel,true,&profiles)?;
  let draft=result.get("draft").or_else(||result.get("goalBackwardDraft")).or_else(||result["nativeObjectivePlan"].get("goalBackwardDraft")).cloned().unwrap_or(Value::Null);
  let body=&draft["body"];
+ if super::ordinary_goal_outcome::same_observed_error(s,&draft)?{return Ok(false);}
  if !body["nodes"].as_array().into_iter().flatten().any(|n|n["capabilityId"].as_str().is_some_and(|id|id.starts_with("project:"))){return Ok(false);}
  // Source-backed discovery deliberately stops at an exact sealed draft.
  // Ordinary language may already have established a completely bound pure
@@ -203,18 +204,19 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
    let target=&s.answers["selectedGoal"];let node=target["node"].as_str().ok_or("E_INTEGRITY: original selected project output node")?;
    let ptr=target["outputPath"].as_str().ok_or("E_INTEGRITY: original selected project output path")?;
    let output=child["outputs"].get(node).and_then(|v|v.pointer(ptr)).ok_or("E_EVIDENCE: actual desired project computation output absent")?.clone();
-   match super::ordinary_goal_outcome::observe(s,&cursor,&child,&output,&json!({"memoryBytes":available,"work":work.saturating_sub(used),"steps":work.saturating_sub(used)}),cancel){Ok(row)if !row.is_null()=>s.answers["actualOrdinarySourceOutcomeWitness"]=row,Err(error)=>s.answers["ordinarySourceOutcomeLearningDeferred"]=json!({"actualDiagnostic":error,"qualifiedOutcomeEstablished":false}),_=>{}}
+   match super::ordinary_goal_outcome::observe(s,&cursor,&child,Some(&output),&json!({"memoryBytes":available,"work":work.saturating_sub(used),"steps":work.saturating_sub(used)}),cancel){Ok(row)if !row.is_null()=>{let mut witnessed=s.answers["actualOrdinarySourceOutcomeWitnesses"].as_array().cloned().unwrap_or_default();if !witnessed.iter().any(|r|r["witnessDigest"]==row["witnessDigest"]){witnessed.push(row.clone());}s.answers["actualOrdinarySourceOutcomeWitnesses"]=json!(witnessed);s.answers["actualOrdinarySourceOutcomeWitness"]=row;},Err(error)=>s.answers["ordinarySourceOutcomeLearningDeferred"]=json!({"actualDiagnostic":error,"qualifiedOutcomeEstablished":false}),_=>{}}
    if let Err(error)=goal_learning_profile::record(s,&child,&output){s.answers["executionProfileLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false});}
    match goal_learning_profile::record_strategy(s,&child){Ok(profile)if !profile.is_null()=>s.answers["actualValueFreeStrategyExperience"]=profile,Err(error)=>s.answers["strategyExperienceLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false}),_=>{}}
-   s.answers["status"]=json!(if s.meaning["act"]=="source-grounded-native-goal"{"source-grounded-native-goal-completed"}else{"project-competence-native-goal-completed"});s.answers["actualRequestedOutput"]=output.clone();s.answers["actualNativeGraphExecution"]=child;
+   let comparison=&s.answers["actualOrdinarySourceOutcomeWitness"]["originalEvidenceReceipt"];let contrary=comparison["actualOriginalWorkflowDigest"]==child["workflowDigest"]&&comparison["actualContraryOriginalOutcomeEvidence"]==true&&comparison["actualOriginalObservedOutcomeComparisons"].as_array().is_some_and(|rows|rows.iter().any(|r|r["actualNativeTerminalOutputObserved"]==true&&r["actualOutcomeMatched"]==false));s.answers["status"]=json!(if contrary{"project-competence-native-goal-source-outcome-contradiction"}else if s.meaning["act"]=="source-grounded-native-goal"{"source-grounded-native-goal-completed"}else{"project-competence-native-goal-completed"});if contrary{s.answers["actualObjectiveFulfillmentEstablished"]=json!(false);let _=autonomous_goal_dialogue::remember_observed_outcome_error(s);}s.answers["actualRequestedOutput"]=output.clone();s.answers["actualNativeGraphExecution"]=child;
    let text=output.to_string();let display=text.chars().take(12000).collect::<String>();
-   s.responses.push(json!({"text":format!("{}{}",display,if text.chars().count()>12000{" … (complete typed result retained in the execution receipt)"}else{""})}));
+   s.responses.push(json!({"text":if contrary{format!("The computation produced {display}, but a separately selected original record with the same input roles contradicts that result. I have retained the exact discrepancy for correction; the requested objective is not established.")}else{format!("{}{}",display,if text.chars().count()>12000{" … (complete typed result retained in the execution receipt)"}else{""})}}));
    s.phase="done".into();s.pending=None;s.blocker=Value::Null;
   }
   Some("blocked")=>{
    let failed_work=child["actualNativeBlocker"]["stepsThisGrant"].as_u64().unwrap_or(0);
    if failed_work>work{return Err("E_RESOURCE: actual failed project computation exceeded original grant".into());}
    experience(s,"integration.project-competence-goal",failed_work,Some(false),child.clone());
+   match super::ordinary_goal_outcome::observe(s,&cursor,&child,None,&json!({"memoryBytes":available,"work":work.saturating_sub(failed_work),"steps":work.saturating_sub(failed_work)}),cancel){Ok(row)if !row.is_null()=>{let mut witnessed=s.answers["actualOrdinarySourceOutcomeWitnesses"].as_array().cloned().unwrap_or_default();if !witnessed.iter().any(|r|r["witnessDigest"]==row["witnessDigest"]){witnessed.push(row.clone());}s.answers["actualOrdinarySourceOutcomeWitnesses"]=json!(witnessed);s.answers["actualOrdinarySourceOutcomeWitness"]=row;},Err(error)=>s.answers["ordinarySourceOutcomeLearningDeferred"]=json!({"actualDiagnostic":error,"qualifiedOutcomeEstablished":false}),_=>{}}
    match goal_learning_profile::record_strategy(s,&child){Ok(profile)if !profile.is_null()=>s.answers["actualValueFreeStrategyExperience"]=profile,Err(error)=>s.answers["strategyExperienceLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false}),_=>{}}
    if let Some((cap,pin,authority))=current_recovery_successor(s,&child){
     match hybrid_workflow::recover_original_pure_graph(&cursor,&child,&cap,&authority,&json!({"memoryBytes":available,"work":work}),cancel){
@@ -225,7 +227,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
      },Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{s.answers["pureRecoveryDeferred"]=json!({"actualDiagnostic":e,"externalEffectsAuthorized":false});},Err(e)=>return Err(e)
     }
    }
-   let remembered=autonomous_goal_dialogue::remember_actual_blocked_goal(s,&child).is_ok();
+   let remembered=autonomous_goal_dialogue::remember_observed_outcome_error(s).unwrap_or(false)||autonomous_goal_dialogue::remember_actual_blocked_goal(s,&child).is_ok();
    s.answers["status"]=json!("project-competence-native-goal-blocked");s.answers["actualNativeGraphExecution"]=child;s.answers["actualOriginalGoalRecoveryRetained"]=json!(remembered);
    s.responses.push(json!({"text":if remembered{"The retained project computation could not complete with these inputs. I kept its actual blocker and original objective. Add corrected evidence or an independently qualified replacement and say ‘continue the objective’; I will replan rather than repeat the same failed inputs."}else{"The retained project computation could not complete with these inputs. Its actual blocker is available; provide the corrected original input or independently qualified replacement before trying again."}}));
    s.phase="done".into();s.pending=None;s.blocker=Value::Null;

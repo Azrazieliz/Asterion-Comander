@@ -131,7 +131,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         }
                     }
                 }
-            }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}catch(Exception unavailable){}
+            }catch(InterruptedException interrupted){Thread.currentThread().interrupt();if(stop.getAsBoolean())return;waiting=lease.resumeAvailable();}catch(Exception unavailable){}
             String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState;JSONObject exactPresence=presencePlan;
             boolean paused=waiting;
             post(()->{
@@ -157,7 +157,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     void resumePrevious(){
         PausedReply paused=pausedReply;
         if(closed||paused==null||runtime==null||pending!=null||paused.turn()!=epoch||paused.generation()!=dialogueGeneration.get()||
-            runtime.status().state()!=NativeVoiceRuntime.State.PROCESSING||!visible()||!lease.resumeAvailable())return;
+            runtime.status().state()!=NativeVoiceRuntime.State.PROCESSING||!visible())return;
+        if(!lease.resumeAvailable()){pausedReply=null;view.resumable(false);paused.reply().failed("original_source_checkpoint_revoked");return;}
         pausedReply=null;view.resumable(false);view.state("Resuming the exact original native objective…");
         long token=dialogueGeneration.incrementAndGet();
         if(!runDialogue(paused.turn(),token,paused.reply(),null,null,null,null,true))paused.reply().failed("resume_worker_unavailable");
@@ -203,6 +204,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(closed||runtime==null)return;
         boolean current=false;try{current=visible()&&binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app)));}catch(RuntimeException revoked){}
         if(!current){stop();view.state("Visual voice session retired with the foreground or source.");return;}
+        if(pausedReply!=null&&!lease.resumeAvailable()){PausedReply retired=pausedReply;pausedReply=null;view.resumable(false);retired.reply().failed("original_source_checkpoint_revoked");return;}
         ui.postDelayed(monitor,150);
     }
     private void cancelPending(){
