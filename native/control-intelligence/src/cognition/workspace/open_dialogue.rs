@@ -709,8 +709,10 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
  if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(recurrent_coordination::read(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
+ let scoped_coordination=proposals.is_empty()&&std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).any(dialogue::native_nominal_coordination_graph);
+ if scoped_coordination{let fallback=json!({"work":(baseline["tokens"].as_array().map(Vec::len).unwrap_or(0)as u64).saturating_mul(64),"memoryBytes":memory});let local=grant.unwrap_or(&fallback);if dialogue::scoped_predication_from_native_graphs(s,model,baseline,lattice,local,cancel)?{return Ok(true);}}
  if proposals.is_empty(){proposals.extend(orthographic_recovery(s,model,baseline,memory,cancel,&mut lex,s.text.trim_end().ends_with('?'))?);}
- if proposals.is_empty(){let fallback=json!({"work":(baseline["tokens"].as_array().map(Vec::len).unwrap_or(0)as u64).saturating_mul(64),"memoryBytes":memory});let local=grant.unwrap_or(&fallback);if dialogue::scoped_predication_from_native_graphs(s,model,baseline,lattice,local,cancel)?{return Ok(true);}}
+ if proposals.is_empty()&&!scoped_coordination{let fallback=json!({"work":(baseline["tokens"].as_array().map(Vec::len).unwrap_or(0)as u64).saturating_mul(64),"memoryBytes":memory});let local=grant.unwrap_or(&fallback);if dialogue::scoped_predication_from_native_graphs(s,model,baseline,lattice,local,cancel)?{return Ok(true);}}
  if proposals.is_empty(){for g in std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){proposals.extend(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,s.text.trim_end().ends_with('?'))?);}}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
  if proposals.is_empty()&&s.text.trim_end().ends_with('?')&&reference_suspension::offer(s,model,baseline,lattice,memory,cancel,&mut lex,None)?{return Ok(true);}

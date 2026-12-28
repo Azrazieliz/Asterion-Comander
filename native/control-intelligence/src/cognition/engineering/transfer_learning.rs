@@ -28,7 +28,7 @@ impl Budget {
   if steps==0||primitive==0||memory==0{return Err("E_RESOURCE: positive transfer grants required".into());}Ok(Self{steps,primitive,memory,consumed:0,native_work:0})}
  pub(super) fn memory(&self,v:&Value)->Result<(),String>{if resident_bytes(v)?.saturating_mul(2)>self.memory{return Err("E_RESOURCE: transfer evidence exceeds memory grant".into());}Ok(())}
  pub(super) fn spend(&mut self,step:u64,native:u64)->Result<(),String>{if step>self.steps||native>self.primitive{return Err("E_RESOURCE: transfer execution exhausted grant".into());}self.steps-=step;self.primitive-=native;self.consumed=self.consumed.checked_add(step).ok_or("E_RESOURCE: transfer step counter")?;self.native_work=self.native_work.checked_add(native).ok_or("E_RESOURCE: transfer native counter")?;Ok(())}
- pub(super) fn run(&mut self,program:&Value,input:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ fn run_native(&mut self,program:&Value,input:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source transfer".into());}
   if self.steps==0||self.primitive==0{return Err("E_RESOURCE: transfer evaluation grant exhausted".into());}
   self.memory(&json!({"program":program,"input":input}))?;
@@ -36,8 +36,13 @@ impl Budget {
   let actual=continuation::run(program,input,&grant,cancel)?;
   let receipt=&actual["receipt"];let steps=receipt["stepsThisGrant"].as_u64().ok_or("E_EVIDENCE: missing native transfer execution receipt")?;let native=receipt["nativeWorkThisGrant"].as_u64().ok_or("E_EVIDENCE: missing native primitive receipt")?;
   self.spend(steps.max(1),native)?;
-  match actual["state"].as_str(){Some("completed")=>Ok(json!({"output":actual["result"],"receipt":receipt})),Some("suspended")=>Err("E_RESOURCE: transfer evaluation needs a larger renewable work or memory grant".into()),_=>Err(format!("E_EXECUTION: native transfer evaluation blocked: {}",actual["blocker"]))}
+  Ok(actual)
  }
+ pub(super) fn run(&mut self,program:&Value,input:&Value,cancel:&AtomicBool)->Result<Value,String>{let actual=self.run_native(program,input,cancel)?;match actual["state"].as_str(){Some("completed")=>Ok(json!({"output":actual["result"],"receipt":actual["receipt"]})),Some("suspended")=>Err("E_RESOURCE: transfer evaluation needs a larger renewable work or memory grant".into()),_=>Err(format!("E_EXECUTION: native transfer evaluation blocked: {}",actual["blocker"]))}}
+ /// Preserve genuine original source-declared exceptional outcomes separately
+ /// from successful values and arbitrary native/runtime/resource failures.
+ /// The same native execution and receipt accounting is used by ordinary run.
+ pub(super) fn run_source_outcome(&mut self,program:&Value,input:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{let actual=self.run_native(program,input,cancel)?;match actual["state"].as_str(){Some("completed")=>Ok(Some(json!({"state":"returned","output":actual["result"],"receipt":actual["receipt"]}))),Some("suspended")=>Err("E_RESOURCE: source outcome needs a renewed native work or memory grant".into()),_=>{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source outcome".into());}let probe=json!({"state":"observed-noncompletion","blocker":actual["blocker"]});Ok(super::repository_probe_objective::source_declared_exception(&probe).map(|exception|json!({"state":"source-declared-exception","exception":exception,"receipt":actual["receipt"],"actualNativeSourceBlocker":actual["blocker"]})))}}}
  /// Isolate speculative source investigation under a fraction of the
  /// remaining native grant. Only work actually consumed in this child is
  /// settled against the original budget; no additional execution authority.

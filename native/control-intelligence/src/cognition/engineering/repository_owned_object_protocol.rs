@@ -118,11 +118,11 @@ fn infer_expr(v:&Value,params:&BTreeMap<String,Value>)->Option<Value>{
 fn attr<'a>(node:&'a Value,receiver:&str)->Option<&'a str>{(k(node)=="Attribute"&&name(&node["value"])==Some(receiver)).then(||node["attr"].as_str()).flatten()}
 fn fresh(source:&str,seed:&str)->String{let mut n=format!("__asterion_owned_{seed}");while source.contains(&n){n.push('_');}n}
 fn parse_method(module:&Module,class:&str,node:&Value)->Option<Method>{
- if k(node)!="FunctionDef"{return None;}
+ if !matches!(k(node),"FunctionDef"|"AsyncFunctionDef"){return None;}
  let decorators=node["decorator_list"].as_array()?;let property=decorators.len()==1&&name(&decorators[0])==Some("property");
  if !decorators.is_empty()&&!property{return None;}
  if property{let mut rebound=false;for statement in &module.body{match k(statement){"FunctionDef"|"AsyncFunctionDef"|"ClassDef"=>rebound|=statement["name"]=="property","Import"|"ImportFrom"=>for alias in statement["names"].as_array().into_iter().flatten(){let raw=alias["name"].as_str().unwrap_or("");rebound|=alias["asname"].as_str().unwrap_or(raw)=="property"||raw=="*";},_=>walk(statement,&mut |part|{if name(part)==Some("property")&&k(&part["ctx"])=="Store"{rebound=true;}})}}if rebound{return None;}}
- let symbol=node["name"].as_str()?.to_owned();let args=&node["args"];
+ let symbol=node["name"].as_str()?.to_owned();if k(node)=="AsyncFunctionDef"&&(symbol=="__init__"||property){return None;}let args=&node["args"];
  if !args["vararg"].is_null()||!args["kwarg"].is_null(){return None;}
  let position=args["posonlyargs"].as_array()?.iter().chain(args["args"].as_array()?.iter()).collect::<Vec<_>>();
  let receiver=position.first()?["arg"].as_str()?.to_owned();

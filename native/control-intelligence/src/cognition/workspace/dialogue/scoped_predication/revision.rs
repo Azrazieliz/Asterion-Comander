@@ -4,7 +4,6 @@
 use super::*;
 
 fn canonical_operand(v:&Value)->Value{let mut v=v.clone();if let Some(row)=v.as_object_mut(){row.remove("display");row.remove("actualNominalHeadPartOfSpeech");}v}
-fn exact_entity(operand:&Value)->bool{matches!(operand["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"source-literal"))&&!operand["term"].is_null()}
 fn roles(a:&Atom)->Option<BTreeMap<String,Vec<Value>>>{
  let mut out=BTreeMap::<String,Vec<Value>>::new();
  for r in a.arguments.get(1)?["roles"].as_array()?{out.entry(r["role"].as_str()?.into()).or_default().push(r["operand"].clone());}
@@ -19,7 +18,7 @@ pub(super) fn slots(a:&Atom,b:&Atom)->Option<Value>{
   let mut remaining=right.clone();let mut old=vec![];
   for l in left{if let Some(at)=remaining.iter().position(|r|canonical_operand(l)==canonical_operand(r)){
     let r=remaining.remove(at);let receipt=json!({"role":role,"actualPriorOperand":l,"actualReplacementOperand":r});
-    if exact_entity(l)&&exact_entity(&r){anchors.push(receipt.clone());}unchanged.push(receipt);
+    if revision_alignment::same_entity(l,&r){anchors.push(receipt.clone());}unchanged.push(receipt);
    }else{old.push(l.clone());}}
   if !old.is_empty(){let [l]=old.as_slice()else{return None;};let [r]=remaining.as_slice()else{return None;};changes.push(json!({"kind":"argument-role","role":role,"actualPriorOperand":l,"actualReplacementOperand":r}));}
  }
@@ -30,7 +29,7 @@ pub(super) fn slots(a:&Atom,b:&Atom)->Option<Value>{
  // Do not casually rewrite a quantifier restriction, ambiguous description,
  // modal/nested operator scope, or change event polarity and participants
  // together. The original complete source reading controls all other slots.
- if change["kind"]=="argument-role"&&(!exact_entity(&change["actualPriorOperand"])||!exact_entity(&change["actualReplacementOperand"])){return None;}
+ if change["kind"]=="argument-role"&&!revision_alignment::changed_entity(&change["actualPriorOperand"],&change["actualReplacementOperand"]){return None;}
  if change["kind"]=="predication-scope"&&!matches!(change["role"].as_str(),Some("tenseAlternatives"|"aspectAlternatives"|"mandatorySourceModifiers"|"particleOperators")){return None;}
  Some(json!({"actualSharedPredicateIdentity":predicate,"actualExactUnchangedOriginalArgumentRoles":unchanged,"actualUnchangedEntityIdentityAnchors":anchors,"actualSingleChangedSourceSlot":change,"actualNoOtherSourceMeaningChanged":true}))
 }

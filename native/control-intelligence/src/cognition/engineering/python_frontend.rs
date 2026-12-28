@@ -16,6 +16,8 @@ mod python_protected;
 mod python_runtime_closures;
 #[path="python_mutable_values.rs"]
 mod python_mutable_values;
+#[path="python_async_comprehensions.rs"]
+mod python_async_comprehensions;
 use python_runtime_closures::{CELL,RuntimeCallable,cell_read,cell_write,cell_clear};
 use python_protected::{RUNTIME_SLOT,EXCEPTION_VALUE};
 pub(super) fn exception_class_name(name:&str)->bool{python_protected::exception_class_name(name)}
@@ -1268,6 +1270,7 @@ impl<'a> Compiler<'a> {
                     json!({"op":"at","value":sequence,"key":adjusted}),
                 ))
             }
+            "ListComp"|"DictComp"|"GeneratorExp" if python_async_comprehensions::required(node)=>self.runtime_async_comprehension(node,scope,depth+1),
             "ListComp" | "DictComp" => {let value=self.comprehension(node,scope,depth+1)?;Ok(if kind(node)=="ListComp"{self.source_new(value)}else{value})},
             "Attribute" if matches!(node["attr"].as_str(),Some("args"|"__class__"))=>{
                 let value=self.expression(&node["value"],scope,depth+1)?;let (binding,v)=self.expression_once(value);
@@ -1432,6 +1435,10 @@ impl<'a> Compiler<'a> {
         // compilation context, never as an ordinary unresolved Python name.
         if self.virtual_source_overlay {
             if let Some(operation)=id.strip_prefix("__asterion_owned_virtual_source_") {
+                if operation=="world_ref"{
+                    if args.len()!=1||!keywords.is_empty()||kind(&args[0])!="Name"{return Err("E_SCOPE: exact shared source world reference binding".into());}
+                    let n=name(&args[0]["id"])?;return scope.get(&n).and_then(|v|v.get(CELL)).cloned().ok_or("E_SCOPE: original shared world address missing".into());
+                }
                 if let Some(operator)=operation.strip_prefix("value_"){
                     let admitted=matches!(operator,"sequence"|"zip"|"sorted_keyed"|"shared_resource_get"|"shared_resource_put"|"shared_collection_read"|"shared_collection_project"|"shared_collection_alias"|"shared_maybe_alias"|"shared_augmented"|"shared_field_alias"|"shared_field_maybe_alias"|"shared_index_alias"|"shared_collection_replace"|"shared_field_replace"|"shared_collection_apply"|"shared_state"|"shared_return"|"shared_failure");
                     if !admitted||!keywords.is_empty()||args.iter().any(|a|kind(a)=="Starred"){return Err("E_TYPE: exact original state-threaded source value operation".into());}
@@ -1814,9 +1821,10 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         .filter(|a| !a.is_empty())
         .ok_or("E_SYNTAX: source function body")?;
     let (scope,prelude)=compiler.prepare_runtime_frame(&signature,&definition["body"],scope)?;
-    let body = local(prelude,compiler.owned_function_body(statements, scope)?);
+    let world=if compiler.virtual_source_overlay{python_protected::shared_world_slots(&definition["body"]).and_then(|(heap,trace)|Some((scope.get(&heap)?.get(CELL)?.clone(),scope.get(&trace)?.get(CELL)?.clone())))}else{None};
+    let body = compiler.owned_function_body(statements, scope)?;
     if python_runtime_closures::async_generator(definition){return Err("E_SCOPE: selected async generator entry is lazy; an original consuming coroutine is required to observe program behavior".into());}
-    let body=if kind(definition)=="AsyncFunctionDef"{compiler.source_run_lifecycle(body)}else{body};
+    let body=if kind(definition)=="AsyncFunctionDef"{if let Some((heap,trace))=world{local(prelude,compiler.source_run_shared_lifecycle(body,heap,trace))}else{compiler.source_run_lifecycle(local(prelude,body))}}else{local(prelude,body)};
     let body=compiler.source_project(body);
     compiler.finish_runtime_dispatch();
     let compiled = program(body, &compiler.functions);

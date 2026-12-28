@@ -71,34 +71,22 @@ fn relational(q:&Value,fit:&BTreeSet<String>,evaluation:&BTreeSet<String>,origin
  let b=&origin["body"];if origin["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{
   return Err("E_SCOPE: exact value-free retained relational abstraction required".into());
  }
- // Freeze the destination semantic role correspondence on fresh fit
- // sources. The independently selected assessment graph cannot choose a
- // different mapping after seeing its original held-out outcomes.
- let mut construction=scoped(q,fit);construction["transferAbstraction"]=origin.clone();construction["fitSourceIds"]=json!([]);construction["evaluationSourceIds"]=json!(fit);
- let fit_preview=super::knowledge_revision::revise(&construction,c)?;
- let role_choices=&fit_preview["body"]["freshRelationRoleTransfer"];
- let exact=role_choices["mappingChoices"].as_array().into_iter().flatten().filter(|m|{
-  [("leftRole","leftRole"),("rightRole","rightRole"),("outcomeRole","predictedObservedDirectRole")].iter()
-   .all(|(mkey,bkey)|canon(m[*mkey].as_str().unwrap_or(""))==canon(b[*bkey].as_str().unwrap_or("")))
- }).collect::<Vec<_>>();
- if exact.len()!=1{return Ok(json!({"state":"cross-project-relational-abstraction-role-review-required","actualFreshOriginalMappingChoices":fit_preview,
-  "originLeaseDigest":q["originLeaseDigest"],"assessmentLabelsConsultedForMapping":false,"causalTruthEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false,"complete":true}));}
- let frozen=exact[0];
- let mut study=scoped(q,evaluation);study["transferAbstraction"]=origin.clone();study["fitSourceIds"]=json!([]);study["evaluationSourceIds"]=json!(evaluation);
- let preview=super::knowledge_revision::revise(&study,c)?;
- let transfer=&preview["body"]["freshRelationRoleTransfer"];
- let current=transfer["mappingChoices"].as_array().into_iter().flatten().filter(|m|
-  ["leftRole","rightRole","outcomeRole"].iter().all(|k|m[*k]==frozen[*k])).collect::<Vec<_>>();
- if current.len()!=1{return Ok(json!({"state":"cross-project-relational-abstraction-fresh-assessment-role-unavailable","originalFrozenFitMapping":frozen,
-  "actualSeparateAssessmentRolePreview":preview,"originLeaseDigest":q["originLeaseDigest"],"externalEffectsAuthorized":false,"activationAuthorized":false,"complete":true}));}
- study["selectedTransferDigest"]=current[0]["transferDigest"].clone();study["abstractionTransferScopeDigest"]=transfer["abstractionTransferScopeDigest"].clone();
+ // The original fit graph alone determines the complete role mapping
+ // portfolio. The held graph cannot prune, rank or choose a mapping.
+ let mut study=scoped(q,&fit.union(evaluation).cloned().collect::<BTreeSet<_>>());
+ study["transferAbstraction"]=origin.clone();study["fitSourceIds"]=json!(fit);study["evaluationSourceIds"]=json!(evaluation);
+ study["actualAutoSelectUniquelyGroundedTransfer"]=json!(true);
  let result=super::knowledge_revision::revise(&study,c)?;
- let supported=result["body"]["freshRelationRoleTransfer"]["freshIndependentSupportEstablished"]==true;
+ let transfer=&result["body"]["freshRelationRoleTransfer"];
+ if transfer["selectedFreshRoleMapping"].is_null(){return Ok(json!({"state":"cross-project-relational-abstraction-role-review-required","actualFreshOriginalMappingChoices":result,
+  "originLeaseDigest":q["originLeaseDigest"],"assessmentLabelsConsultedForMapping":false,"causalTruthEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false,"complete":true}));}
+ let supported=transfer["freshIndependentSupportEstablished"]==true;
  Ok(json!({"state":if supported{"cross-project-relational-abstraction-fresh-source-supported"}else{"cross-project-relational-abstraction-unqualified"},
   "body":result["body"],"digest":result["digest"],"originalEvidenceGraph":result["originalEvidenceGraph"],"originLeaseDigest":q["originLeaseDigest"],
-  "originalFrozenFitMapping":frozen,"originalFitEvidenceGraphDigest":fit_preview["body"]["currentOriginalEvidenceGraphDigest"],
-  "assessmentLabelsConsultedForMapping":false,"originMethodDigest":origin["digest"],"freshIndependentSourceSupportEstablished":supported,
+  "originalFrozenFitMapping":transfer["selectedFreshRoleMapping"],"actualCombinedFitAndAssessmentEvidenceGraphDigest":result["body"]["currentOriginalEvidenceGraphDigest"],
+  "actualFrozenFitMappingScopeDigest":transfer["actualFrozenConstructionMappingScopeDigest"],"assessmentLabelsConsultedForMapping":false,"originMethodDigest":origin["digest"],"freshIndependentSourceSupportEstablished":supported,
   "historicalValuesRetained":false,"causalTruthEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false,"complete":true}))
+
 }
 pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;

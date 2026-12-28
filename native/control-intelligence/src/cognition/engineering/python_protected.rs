@@ -110,6 +110,7 @@ fn shared_boundary(statements:&Value)->Option<SharedBoundary>{
  }
  let mut found=BTreeSet::new();let mut bad=false;scan(statements,&mut found,&mut bad);if bad||found.len()!=1{None}else{found.pop_first()}
 }
+pub(super) fn shared_world_slots(body:&Value)->Option<(String,String)>{let boundary=shared_boundary(body)?;Some((boundary.heap,boundary.trace))}
 fn contains_virtual_resource_call(v:&Value)->bool{
  if kind(v)=="Call"&&v["func"]["id"].as_str().is_some_and(|n|n.starts_with("__asterion_owned_virtual_source_")&&!matches!(n,"__asterion_owned_virtual_source_value_shared_return"|"__asterion_owned_virtual_source_value_shared_state")){return true;}
  match v{Value::Array(a)=>a.iter().any(contains_virtual_resource_call),Value::Object(o)=>o.values().any(contains_virtual_resource_call),_=>false}
@@ -128,10 +129,10 @@ impl Compiler<'_>{
     // emitted ordinary return helper is reconstructed from final slots,
     // never from the stale heap captured before a context exit.
     if node_contains(&syntax,&["Try","Raise","Assert"])||contains_virtual_resource_call(&syntax){
-     let completed=self.protected_block(statements,scope,BTreeSet::new(),0)?;
+     let heap_cell=scope.get(&boundary.heap).and_then(|v|v.get(CELL)).cloned();let trace_cell=scope.get(&boundary.trace).and_then(|v|v.get(CELL)).cloned();let completed=self.protected_block(statements,scope,BTreeSet::new(),0)?;
      let (binding,completed)=self.expression_once(completed);
-     let heap=completed_slot(&completed,&boundary.heap,constant(json!([])));
-     let trace=completed_slot(&completed,&boundary.trace,constant(json!([])));
+     let heap=heap_cell.map(cell_read).unwrap_or_else(||completed_slot(&completed,&boundary.heap,constant(json!([]))));
+     let trace=trace_cell.map(cell_read).unwrap_or_else(||completed_slot(&completed,&boundary.trace,constant(json!([]))));
      let entry=completed_slot(&completed,&boundary.entry,constant(Value::Null));
      let packet=field(completed.clone(),"value");
      let returned=source_value("shared_return",vec![heap.clone(),trace.clone(),field(packet.clone(),"result"),field(packet,"returnProvenance"),entry.clone()]);
@@ -296,7 +297,7 @@ impl Compiler<'_>{
  /// recurrence; break/return/raise stop without scanning unused suffixes.
  /// Every successful iteration is retained if a later one throws.
  fn protected_for_mutable(&mut self,statement:&Value,rest:&[Value],scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
-  let sequence=self.expression(&statement["iter"],&scope,depth+1)?;let iterator=self.source_iterator(sequence);let (initial_binding,initial)=self.expression_once(protected(iterator));
+  let sequence=self.expression(&statement["iter"],&scope,depth+1)?;let iterator=if statement["iter"]["_asterionPreparedSourceIterator"]==true{sequence}else{self.source_iterator(sequence)};let (initial_binding,initial)=self.expression_once(protected(iterator));
   let iterator_name=self.fresh();let i_name=self.fresh();let carry_name=self.fresh();let iterator=variable(&iterator_name);let index=variable(&i_name);let prior=variable(&carry_name);let loop_id=format!("$python-source-mutable-for:{}",self.fresh());
   let original=restore(&scope,prior.clone());let mut inner=original.clone();let (next_binding,next)=self.expression_once(protected(self.source_next(iterator.clone(),index.clone())));let current=field(next.clone(),"value");let item=field(current.clone(),"item");let mut loop_owned=BTreeSet::new();let target=self.bind_target(&statement["target"],item,&mut inner,&mut loop_owned)?;
   let body=self.protected_block(statement["body"].as_array().ok_or("E_SYNTAX: original mutable iteration body")?,inner,loop_owned,depth+1)?;let (body_binding,body_done)=self.expression_once(local(target,body));let normalized=self.normalize_continue(body_done);let (done_binding,done)=self.expression_once(normalized);let next_index=json!({"op":"integer","operator":"add","args":[index.clone(),constant(json!(1))]});

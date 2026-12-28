@@ -20,7 +20,7 @@ pub(super) fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)-
  for r in rows{if r["hypothesis"]["epistemic"]!="hypothesis"{return Err("E_SCOPE: conditional original readings only".into());}match r["kind"].as_str(){Some("fact")=>{let a:Atom=serde_json::from_value(r["hypothesis"]["atom"].clone()).map_err(|e|e.to_string())?;a.validate(true)?;facts.entry(index(&a)).or_default().push((a,r));},Some("rule")=>rules.push(r),_=>return Err("E_EVIDENCE: unknown original premise source".into())}}
  let mut b=Budget{used:0,cap:work};let mut bounded=false;let mut gaps=BTreeMap::<String,Value>::new();let mut unresolved=0usize;
  'rule:for r in rules{
-  if !b.take(cancel)?{bounded=true;break;}let h=&r["hypothesis"];let rid=get(h,"id")?;let ps:Vec<Atom>=serde_json::from_value(h["premises"].clone()).map_err(|e|e.to_string())?;let head:Atom=serde_json::from_value(h["conclusion"].clone()).map_err(|e|e.to_string())?;if ps.len()<2{continue;}
+  if !b.take(cancel)?{bounded=true;break;}let h=&r["hypothesis"];let rid=get(h,"id")?;let ps:Vec<Atom>=serde_json::from_value(h["premises"].clone()).map_err(|e|e.to_string())?;let head:Atom=serde_json::from_value(h["conclusion"].clone()).map_err(|e|e.to_string())?;if ps.is_empty(){continue;}
   let mut order=(0..ps.len()).collect::<Vec<_>>();order.sort_by_key(|i|{let a=&ps[*i];let count=facts.get(&index(a)).map_or(0,Vec::len);(count==0,count,*i)});
   let mut frontier=vec![(0usize,Bindings::new(),Vec::<&Value>::new(),Vec::<usize>::new())];
   while let Some((at,bind,support,skip))=frontier.pop(){
@@ -43,7 +43,7 @@ pub(super) fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)-
     }
     continue;
    }
-   if support.is_empty()||skip.is_empty(){continue;}
+   if skip.is_empty(){continue;}
    let possible=substitute_atom(&head,&bind)?;let mut known=support;let mut missing=Vec::<(Atom,Vec<Value>)>::new();let mut unknown=Vec::<Atom>::new();
    for i in skip{
     let target=substitute_atom(&ps[i],&bind)?;
@@ -52,15 +52,15 @@ pub(super) fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)-
     for sign in [false,true]{let a=if sign{target.opposite()}else{target.clone()};for(f,row)in facts.get(&index(&a)).into_iter().flatten(){if !b.take(cancel)?{bounded=true;break 'rule;}if *f==a{if sign{opposed.push(witness(row));}else{present=Some(*row);}}}}
     if let Some(row)=present{known.push(row);}else{missing.push((target,opposed));}
    }
-   if !unknown.is_empty(){unresolved+=1;}if missing.is_empty(){continue;}
-   let mut objective_terms=termset(&possible);for(t,_)in &missing{objective_terms.extend(arg_tokens(t));}let matched=objective_terms.intersection(&topic).cloned().collect::<Vec<_>>();if matched.is_empty(){continue;}
+   if !unknown.is_empty(){unresolved+=1;}if missing.is_empty()&&unknown.is_empty(){continue;}
+   let mut objective_terms=termset(&possible);for(t,_)in &missing{objective_terms.extend(termset(t));}for t in &unknown{objective_terms.extend(termset(t));}let matched=objective_terms.intersection(&topic).cloned().collect::<Vec<_>>();if matched.is_empty(){continue;}
    let jointly_required=missing.iter().map(|(a,_)|a).collect::<Vec<_>>();let scope=serde_json::to_string(&(rid,&possible,&jointly_required,&unknown)).map_err(|e|e.to_string())?;let group=asterion_store::persistence::hash(scope.as_bytes());
    let known_witnesses=known.iter().map(|r|witness(r)).collect::<Vec<_>>();
-   for(target,opposed)in &missing{
+   let mut demands=missing.clone();demands.extend(unknown.iter().cloned().map(|a|(a,Vec::new())));for(target,opposed)in &demands{
     if !b.take(cancel)?{bounded=true;break 'rule;}let key=serde_json::to_string(&(&group,target)).map_err(|e|e.to_string())?;if gaps.contains_key(&key){continue;}
     // Rank separate acquisition questions without treating a single answer
     // as sufficient for a conclusion requiring several original premises.
-    let row=json!({"evidenceStatus":if opposed.is_empty(){"required-premise-not-observed-in-current-captures"}else{"opposing-premise-observed"},"requestedPremise":target,"possibleConclusionIfPremiseEstablished":if missing.len()==1&&unknown.is_empty(){json!(possible)}else{Value::Null},"possibleConclusionIfAllJointPremisesEstablished":possible,"actualJointOriginalPremiseDemandDigest":group,"actualJointRequiredGroundPremises":jointly_required,"actualUnboundOriginalPremiseRoles":unknown,"singlePremiseSufficient":missing.len()==1&&unknown.is_empty(),"matchedObjectiveTerms":matched,"originalRuleWitness":witness(r),"matchedOriginalPremiseWitnesses":known_witnesses,"opposedOriginalPremiseWitnesses":opposed,"absenceMeansFalse":false,"premiseEstablished":false,"possibleConclusionEstablished":false});
+    let row=json!({"evidenceStatus":if target.validate(true).is_err(){"required-original-premise-role-unbound"}else if opposed.is_empty(){"required-premise-not-observed-in-current-captures"}else{"opposing-premise-observed"},"requestedPremise":target,"actualGroundPremiseRequired":target.validate(true).is_ok(),"possibleConclusionIfPremiseEstablished":if missing.len()==1&&unknown.is_empty(){json!(possible)}else{Value::Null},"possibleConclusionIfAllJointPremisesEstablished":possible,"actualJointOriginalPremiseDemandDigest":group,"actualJointRequiredGroundPremises":jointly_required,"actualUnboundOriginalPremiseRoles":unknown,"singlePremiseSufficient":missing.len()==1&&unknown.is_empty(),"matchedObjectiveTerms":matched,"originalRuleWitness":witness(r),"matchedOriginalPremiseWitnesses":known_witnesses,"opposedOriginalPremiseWitnesses":opposed,"absenceMeansFalse":false,"premiseEstablished":false,"possibleConclusionEstablished":false});
     let extent=serde_json::to_vec(&row).map_err(|e|e.to_string())?.len()as u64;let cost=extent/64+1;
     if b.used.saturating_add(cost)>b.cap{bounded=true;break 'rule;}b.used+=cost;gaps.insert(key,row);
    }
@@ -92,9 +92,9 @@ pub(super) fn rank(candidates:&mut [Value],gaps:&Value)->R<Value>{
    for(g,a,args,terms,predicate,group)in &demands{
     let matched_arguments=args.intersection(&anchor).cloned().collect::<Vec<_>>();let matched=terms.intersection(&anchor).cloned().collect::<Vec<_>>();let predicate_mentioned=!predicate.is_disjoint(&anchor);
     let distinct_args=a.arguments.iter().filter_map(Value::as_str).filter(|v|!tokens(v).is_disjoint(&anchor)).collect::<BTreeSet<_>>().len();
-    if matched_arguments.is_empty()||(!predicate_mentioned&&distinct_args<2){continue;}
-    let score=matched.len()+matched_arguments.len();
-    groups.entry(group.clone()).or_default().push((score,json!({"target":a,"originalRuleWitness":g["originalRuleWitness"],"actualJointOriginalPremiseDemandDigest":group,"matchedOriginalPremiseWitnesses":g["matchedOriginalPremiseWitnesses"],"actualAnchorTerms":matched,"actualBoundArgumentTerms":matched_arguments,"anchorIsNotEvidenceThatMissingPremiseIsTrue":true})));
+    if (!predicate_mentioned&&distinct_args<2)||matched_arguments.is_empty()&&g["actualGroundPremiseRequired"]!=false{continue;}
+    let score=matched.len()+matched_arguments.len()+(if g["evidenceStatus"]=="opposing-premise-observed"{4}else{0})+(if g["singlePremiseSufficient"]==true{3}else{0});
+    groups.entry(group.clone()).or_default().push((score,json!({"target":a,"actualGroundPremiseRequired":g["actualGroundPremiseRequired"],"originalRuleWitness":g["originalRuleWitness"],"actualJointOriginalPremiseDemandDigest":group,"matchedOriginalPremiseWitnesses":g["matchedOriginalPremiseWitnesses"],"actualAnchorTerms":matched,"actualBoundArgumentTerms":matched_arguments,"anchorIsNotEvidenceThatMissingPremiseIsTrue":true})));
    }
   }
   let best=groups.into_iter().map(|(id,mut evidence)|{evidence.sort_by_key(|(score,_)|std::cmp::Reverse(*score));let score=evidence.iter().map(|r|r.0).sum::<usize>();(evidence.len(),score,id,evidence)}).max_by(|a,b|(a.0,a.1).cmp(&(b.0,b.1)).then_with(||b.2.cmp(&a.2)));
@@ -102,13 +102,13 @@ pub(super) fn rank(candidates:&mut [Value],gaps:&Value)->R<Value>{
   if let Some((count,score,group,evidence))=best{
    coverage=count;c["actualMissingPremisePriority"]=json!(score);
    c["actualMissingPremiseWitness"]=evidence.first().map(|r|r.1.clone()).unwrap_or_default();
-   c["actualJointMissingPremiseAcquisitionCoverage"]=json!({"actualOriginalDemandDigest":group,"actualMatchedGroundPremiseCount":count,"actualMatchedOriginalAnchorWitnesses":evidence.into_iter().map(|r|r.1).collect::<Vec<_>>(),"sourceAnchorCoverageNotOriginalOutcomeProof":true,"newAuthorityGranted":false});
+   c["actualJointMissingPremiseAcquisitionCoverage"]=json!({"actualOriginalDemandDigest":group,"actualMatchedGroundPremiseCount":evidence.iter().filter(|(_,r)|r["actualGroundPremiseRequired"]==true).count(),"actualMatchedTypedPremiseCount":count,"actualMatchedOriginalAnchorWitnesses":evidence.into_iter().map(|r|r.1).collect::<Vec<_>>(),"sourceAnchorCoverageNotOriginalOutcomeProof":true,"newAuthorityGranted":false});
   }else{c["actualMissingPremisePriority"]=json!(0);}
   let concept_matches=if concept_need&&c["explicitOwnerSeed"]!=true&&c["originalAnchorTextSpan"].is_array(){let terms=if role_terms.is_empty(){&objective_terms}else{&role_terms};terms.intersection(&anchor).cloned().collect::<Vec<_>>()}else{vec![]};
   let concept_score=concept_matches.len();if concept_score>0{c["actualConceptSourceAcquisitionPriority"]=json!(concept_score);c["actualConceptSourceAcquisitionWitness"]=json!({"actualOriginalAnchorMatchedRoleTerms":concept_matches,"actualSourceConceptAcquisitionFrontier":frontier,"anchorNotProofOfRuleOrIndependentSource":true,"newAuthorityGranted":false});}
-  ordered.push((c["explicitOwnerSeed"]==true,coverage,c["actualMissingPremisePriority"].as_u64().unwrap_or(0),concept_score,i,c.clone()));
+  let novel_anchor=if c["originalAnchorTextSpan"].is_array(){anchor.difference(&objective_terms).filter(|w|!role_terms.contains(*w)).count()}else{0};c["actualNovelOriginalAnchorVocabulary"]=json!(novel_anchor);ordered.push((c["explicitOwnerSeed"]==true,coverage,c["actualMissingPremisePriority"].as_u64().unwrap_or(0),concept_score,novel_anchor,i,c.clone()));
  }
- ordered.sort_by_key(|(seed,coverage,score,concept,i,_)|(std::cmp::Reverse(*seed),std::cmp::Reverse(*coverage),std::cmp::Reverse(*score),std::cmp::Reverse(*concept),*i));
- for(slot,(_,_,_,_,_,row))in candidates.iter_mut().zip(ordered){*slot=row;}
+ ordered.sort_by_key(|(seed,coverage,score,concept,novel,i,_)|(std::cmp::Reverse(*seed),std::cmp::Reverse(*coverage),std::cmp::Reverse(*score),std::cmp::Reverse(*concept),std::cmp::Reverse(*novel),*i));
+ for(slot,(_,_,_,_,_,_,row))in candidates.iter_mut().zip(ordered){*slot=row;}
  Ok(json!({"actualGroundedMissingPremises":gaps,"onlyPreviouslyAdmittedCandidatesRanked":true,"newAuthorityGranted":false}))
 }

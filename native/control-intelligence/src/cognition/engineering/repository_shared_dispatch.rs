@@ -4,16 +4,16 @@
 use super::*;
 impl IdentityLower<'_>{
  pub(super) fn declared_method(&self,class:&Key,m:&str)->Option<(Key,&Method)>{inheritance::method(&self.roles.hierarchy,self.classes,class,m)}
- fn invoke_symbol(&mut self,declaring:&Key,symbol:String,receiver:Option<&str>,args:Vec<String>,pre:&mut Vec<String>)->R<String>{
-  if declaring.0!=self.module{self.imports.insert((self.modules[declaring.0].module_name.clone(),symbol.clone()));}
-  let mut values=vec![self.heap.clone()];if let Some(receiver)=receiver{self.require_handle(receiver,pre);values.push(receiver.into());}values.extend(args);
-  let result=self.fresh("call_receipt");pre.push(format!("{result} = {symbol}({})",values.join(", ")));pre.push(format!("{} = {result}['heap']",self.heap));pre.push(format!("{} = {} + {result}['trace']",self.trace,self.trace));self.propagate_shared_exception(&result,pre);Ok(format!("{result}['result']"))
+ fn invoke_symbol(&mut self,declaring:&Key,symbol:String,receiver:Option<&str>,args:Vec<String>,asynchronous:bool,pre:&mut Vec<String>)->R<String>{
+  let symbol=if asynchronous{super::repository_shared_async::adapter_symbol(&symbol)}else{symbol};if declaring.0!=self.module{self.imports.insert((self.modules[declaring.0].module_name.clone(),symbol.clone()));}
+  let mut values=vec![super::repository_shared_async::world_ref(&self.heap)];if asynchronous{values.push(super::repository_shared_async::world_ref(&self.trace));}if let Some(receiver)=receiver{self.require_handle(receiver,pre);values.push(receiver.into());}values.extend(args);
+  if asynchronous{return Ok(format!("{symbol}({})",values.join(", ")));}let result=self.fresh("call_receipt");pre.push(format!("{result} = {symbol}({})",values.join(", ")));pre.push(format!("{} = {} + {result}['trace']",self.trace,self.trace));self.propagate_shared_exception(&result,pre);Ok(format!("{result}['result']"))
  }
  pub(super) fn invoke_declared(&mut self,declaring:&Key,m:&str,receiver:&str,args:Vec<String>,pre:&mut Vec<String>)->R<String>{
   let symbol=if m=="__init__"{initializer_symbol(self.modules,declaring)}else{method_symbol(self.modules,declaring,m)};
-  self.invoke_symbol(declaring,symbol,Some(receiver),args,pre)
+  let asynchronous=self.classes[declaring].methods.get(m).is_some_and(|method|k(&method.definition)=="AsyncFunctionDef");self.invoke_symbol(declaring,symbol,Some(receiver),args,asynchronous,pre)
  }
- pub(super) fn invoke_constructor(&mut self,class:&Key,args:Vec<String>,pre:&mut Vec<String>)->R<String>{let symbol=method_symbol(self.modules,class,"__init__");self.invoke_symbol(class,symbol,None,args,pre)}
+ pub(super) fn invoke_constructor(&mut self,class:&Key,args:Vec<String>,pre:&mut Vec<String>)->R<String>{let symbol=method_symbol(self.modules,class,"__init__");self.invoke_symbol(class,symbol,None,args,false,pre)}
  fn receiver_tags(&self,receiver:&str,tags:&[String])->String{let values=tags.iter().map(|t|quote(t)).collect::<Vec<_>>().join(", ");format!("{}[{receiver}]['class'] in [{values}]",self.heap)}
  pub(super) fn has_receiver_method(&self,class:&Key,m:&str,property:bool)->bool{self.roles.hierarchy.keys().filter(|actual|self.roles.is_subclass(actual,class)).any(|actual|inheritance::method(&self.roles.hierarchy,self.classes,actual,m).is_some_and(|(_,definition)|definition.property==property))}
  pub(super) fn verify_bound_method(&self,class:&Key,m:&str,receiver:&str,super_lookup:bool,pre:&mut Vec<String>){let tags=self.roles.hierarchy.keys().filter(|actual|self.roles.is_subclass(actual,class)).filter(|actual|if super_lookup{inheritance::super_method(&self.roles.hierarchy,self.classes,actual,class,m).is_some_and(|(_,d)|!d.property)||m=="__init__"}else{inheritance::method(&self.roles.hierarchy,self.classes,actual,m).is_some_and(|(_,d)|!d.property)}).map(|actual|class_tag(self.modules,actual)).collect::<Vec<_>>();Self::block_lines(pre,&format!("not ({})",self.receiver_tags(receiver,&tags)),vec!["raise AttributeError('original bound method is unavailable on runtime receiver')".into()],vec![]);}

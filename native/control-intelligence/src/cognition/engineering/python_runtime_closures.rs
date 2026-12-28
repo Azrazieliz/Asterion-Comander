@@ -57,7 +57,7 @@ fn scan_free(node:&Value,bound:&BTreeSet<String>,out:&mut BTreeSet<String>){
 }
 fn free_names(function:&Value)->BTreeSet<String>{let mut free=BTreeSet::new();let bound=own_names(function);scan_free(&function["body"],&bound,&mut free);declaration_names(&function["body"],"Nonlocal",&mut free);let mut global=BTreeSet::new();declaration_names(&function["body"],"Global",&mut global);free.retain(|n|!global.contains(n));free}
 fn captured_locals(body:&Value,owned:&BTreeSet<String>)->BTreeSet<String>{
- fn scan(n:&Value,owned:&BTreeSet<String>,out:&mut BTreeSet<String>){if matches!(kind(n),"FunctionDef"|"AsyncFunctionDef"|"Lambda"){out.extend(free_names(n).into_iter().filter(|n|owned.contains(n)));for field in ["defaults","kw_defaults"]{for default in n["args"][field].as_array().into_iter().flatten(){scan(default,owned,out);}}return;}if kind(n)=="ClassDef"{return;}match n{Value::Array(a)=>for n in a{scan(n,owned,out)},Value::Object(o)=>for n in o.values(){scan(n,owned,out)},_=>{}}}
+ fn scan(n:&Value,owned:&BTreeSet<String>,out:&mut BTreeSet<String>){if matches!(kind(n),"FunctionDef"|"AsyncFunctionDef"|"Lambda"){out.extend(free_names(n).into_iter().filter(|n|owned.contains(n)));for field in ["defaults","kw_defaults"]{for default in n["args"][field].as_array().into_iter().flatten(){scan(default,owned,out);}}return;}if kind(n)=="ClassDef"{return;}if matches!(kind(n),"ListComp"|"DictComp"|"GeneratorExp")&&super::python_async_comprehensions::required(n){let mut free=BTreeSet::new();scan_free(n,&BTreeSet::new(),&mut free);out.extend(free.into_iter().filter(|name|owned.contains(name)));return;}match n{Value::Array(a)=>for n in a{scan(n,owned,out)},Value::Object(o)=>for n in o.values(){scan(n,owned,out)},_=>{}}}
  let mut out=BTreeSet::new();scan(body,owned,&mut out);out
 }
 fn signature_layout(signature:&Signature)->Value{json!({"positional":signature.positional,"positionalOnly":signature.positional_only,"keywordOnly":signature.keyword_only,"vararg":signature.vararg,"kwarg":signature.kwarg,"defaults":{}})}
@@ -71,6 +71,16 @@ impl Compiler<'_>{
  pub(super) fn prepare_runtime_frame(&mut self,signature:&Signature,body:&Value,mut scope:Scope)->Result<(Scope,Vec<Value>),String>{
   let mut owned=signature.parameters().into_iter().collect::<BTreeSet<_>>();declared_locals(body,&mut owned);let mut outer=BTreeSet::new();declaration_names(body,"Nonlocal",&mut outer);declaration_names(body,"Global",&mut outer);owned.retain(|n|!outer.contains(n));
   let mut bindings=vec![];
+  // A shared original object investigation enters with an external heap
+  // snapshot only at the selected source boundary. Every reached original
+  // source method and its live async adapters retain one lexical world
+  // address instead of copying a competing snapshot at coroutine creation.
+  if self.virtual_source_overlay{
+   for n in signature.parameters().into_iter().filter(|n|n.starts_with("__asterion_owned_identity_heap_")||n.starts_with("__asterion_owned_identity_root_heap_")||n.starts_with("__asterion_owned_identity_constructor_heap_")||n.starts_with("__asterion_owned_identity_parent_trace_")){
+    let prior=scope.get(&n).cloned().ok_or("E_INTEGRITY: original shared world argument missing")?;let alias=self.fresh();let value=if prior["op"]=="input"{cell_new(prior,true)}else{prior};bindings.push(json!({"name":alias,"value":value}));scope.insert(n,json!({CELL:variable(&alias)}));
+   }
+   if let Some((_,trace))=super::python_protected::shared_world_slots(body){if let Some(prior)=scope.get(&trace){if prior.get(CELL).is_none(){let alias=self.fresh();bindings.push(json!({"name":alias,"value":cell_new(constant(json!([])),true)}));scope.insert(trace,json!({CELL:variable(&alias)}));}}}
+  }
   if self.mutable_source_values{for n in signature.parameters(){let Some(prior)=scope.get(&n).cloned()else{continue;};let value=if prior["op"]=="input"{let value=self.source_import(prior);if signature.vararg.as_deref()==Some(n.as_str()){self.source_read(value)}else{value}}else if let Some(pair)=prior.get(OPTIONAL).filter(|pair|pair["op"]=="input"){
     let (b,pair)=self.expression_once(pair.clone());bindings.push(b);let present=at(pair.clone(),json!(0));let value=self.source_import(at(pair,json!(1)));let alias=self.fresh();bindings.push(json!({"name":alias,"value":{"op":"array","items":[present,value]}}));scope.insert(n,optional_binding(variable(&alias)));continue;
    }else if signature.kwarg.as_deref()==Some(n.as_str()){self.source_new(prior)}else{continue;};let alias=self.fresh();bindings.push(json!({"name":alias,"value":value}));scope.insert(n,variable(&alias));}}
@@ -115,7 +125,7 @@ impl Compiler<'_>{
  pub(super) fn runtime_await(&mut self,coroutine:Value)->Result<Value,String>{
   self.runtime_await_used=true;let (binding,coroutine)=self.expression_once(coroutine);let schema=choose(is_type(coroutine.clone(),"object"),get_field(coroutine.clone(),"schema",null()),null());
   let direct=raw_equal(schema.clone(),constant(json!(COROUTINE_SCHEMA)));let group=raw_equal(schema.clone(),constant(json!(GROUP_SCHEMA)));let task=raw_equal(schema,constant(json!(TASK_SCHEMA)));
-  let payload=json!({"op":"source.cell.take","value":field(coroutine.clone(),"cell")});let awaited=json!({"op":"call","name":AWAIT,"args":[payload]});let native=json!({"op":"source.async.await","value":coroutine});let grouped=native.clone();
+  let payload=json!({"op":"source.cell.take","value":field(coroutine.clone(),"cell")});let awaited=json!({"op":"call","name":AWAIT,"args":[payload]});let native=json!({"op":"source.async.await","value":coroutine});let grouped=if self.virtual_source_overlay{json!({"op":"source.container.read","value":native.clone()})}else{native.clone()};
   Ok(local(vec![binding],choose(direct,awaited,choose(group,grouped,choose(task,native,typed_failure("TypeError","source object is not an admitted awaitable"))))))
  }
  pub(super) fn source_generator_yield(&mut self,value:Value)->Value{self.runtime_await_used=true;json!({"op":"source.async.generator_yield","value":value})}
@@ -139,6 +149,12 @@ impl Compiler<'_>{
  pub(super) fn source_run_lifecycle(&mut self,body:Value)->Value{
   let (enter,_)=self.expression_once(json!({"op":"source.async.enter"}));let (completed,outcome)=self.expression_once(json!({"op":"source.try","value":body}));let (cleanup,_)=self.expression_once(json!({"op":"source.async.close"}));
   let result=choose(field(outcome.clone(),"accepted"),field(outcome.clone(),"value"),json!({"op":"source.raise","value":field(outcome,"exception")}));local(vec![enter,completed,cleanup],result)
+ }
+ pub(super) fn source_run_shared_lifecycle(&mut self,body:Value,heap:Value,trace:Value)->Value{
+  let (enter,_)=self.expression_once(json!({"op":"source.async.enter"}));let (completed,outcome)=self.expression_once(json!({"op":"source.try","value":body}));let (prior_binding,prior)=self.expression_once(json!({"op":"length","value":cell_read(trace.clone())}));
+  let (cleanup,_)=self.expression_once(json!({"op":"source.async.close"}));
+  let packet=source_value("shared_refresh_return",vec![field(outcome.clone(),"value"),cell_read(heap),cell_read(trace),prior]);let result=choose(field(outcome.clone(),"accepted"),packet,json!({"op":"source.raise","value":field(outcome,"exception")}));
+  local(vec![enter,completed,prior_binding,cleanup],result)
  }
  fn source_async_intrinsic(&mut self,symbol:&str,params:Vec<Value>)->Result<Value,String>{
   self.runtime_await_used=true;match symbol{

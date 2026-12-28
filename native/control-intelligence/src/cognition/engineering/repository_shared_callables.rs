@@ -22,7 +22,7 @@ impl IdentityLower<'_>{
   None
  }
  pub(super) fn shared_callable_role(&self,call:&Value)->Option<Role>{
-  if k(call)!="Call"{return None;}let targets=self.callables.get(name(&call["func"])?)?;Some(targets.iter().fold(Role::Unknown,|a,t|self.roles.join(&a,&t.role(self.roles))))
+  if k(call)!="Call"{return None;}let targets=self.callables.get(name(&call["func"])?)?;Some(targets.iter().fold(Role::Unknown,|a,t|{let role=t.role(self.roles);let declaration=match t{CallableTarget::Method(class,m)|CallableTarget::Super(class,m)=>self.declared_method(class,m).map(|(_,d)|&d.definition),CallableTarget::Root(module,m)=>root_declaration(self.modules,*module,m),_=>None};let role=declaration.map(|d|super::repository_shared_async::call_role(d,role.clone())).unwrap_or(role);self.roles.join(&a,&role)}))
  }
  pub(super) fn shared_callable_opens_file(&self,call:&Value)->bool{if k(call)!="Call"{return false;}name(&call["func"]).and_then(|n|self.callables.get(n)).is_some_and(|targets|!targets.is_empty()&&targets.iter().all(|t|matches!(t,CallableTarget::Path(m) if m=="open")))}
  pub(super) fn shared_callable_path_result(&self,call:&Value)->bool{if k(call)!="Call"{return false;}name(&call["func"]).and_then(|n|self.callables.get(n)).is_some_and(|targets|!targets.is_empty()&&targets.iter().all(|t|matches!(t,CallableTarget::Path(m) if matches!(m.as_str(),"joinpath"|"rename"|"replace"))))}

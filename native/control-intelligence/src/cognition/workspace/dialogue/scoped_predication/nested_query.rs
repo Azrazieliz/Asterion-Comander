@@ -59,6 +59,18 @@ fn shape_eligible(source:&Value,query:&Value)->bool{
  if query["actualEmbeddedSourceScope"].is_object(){return source["role"]==query["role"]&&source["embeddedWorldTruthNotAsserted"]==query["embeddedWorldTruthNotAsserted"];}
  query.is_object()&&source.is_object()&&source["relation"]==query["relation"]&&source["partOfSpeech"]==query["partOfSpeech"]
 }
+/// Independent lexical scope is not changed by adjective agreement
+/// inflection in another native language. The actual dependency role must
+/// agree; semantic number/tense/polarity/quantifier features on other
+/// grammatical roles are not ignored.
+fn grammatical_equivalence(source:&Value,query:&Value)->Option<Value>{
+ let left=source["sourceGrammaticalFeatures"].as_array()?;let right=query["sourceGrammaticalFeatures"].as_array()?;
+ let lf=left.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();let rf=right.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ if lf.len()!=left.len()||rf.len()!=right.len(){return None;}if lf==rf{return Some(Value::Null);}
+ if source["lexicalIdentity"]["language"]==query["lexicalIdentity"]["language"]||source["relation"]!="amod"||query["relation"]!="amod"||source["partOfSpeech"]!="ADJ"||query["partOfSpeech"]!="ADJ"{return None;}
+ if lf.iter().copied().filter(|v|!v.starts_with("Case=")&&!v.starts_with("Number=")).collect::<BTreeSet<_>>()!=rf.iter().copied().filter(|v|!v.starts_with("Case=")&&!v.starts_with("Number=")).collect::<BTreeSet<_>>(){return None;}
+ Some(json!({"actualOriginalSourceAgreementFeatures":lf,"actualOriginalQueryAgreementFeatures":rf,"actualSameNativeAdjectivalModificationRole":true,"actualOnlyAgreementMorphologyExcludedFromSemanticEquality":true,"actualNoSemanticQuantifierOrTemporalFeatureIgnored":true}))
+}
 impl Join{
  pub(super) fn step(&mut self,banks:&mut concept_projection::Banks,c:&AtomicBool)->Result<Progress,String>{
   if c.load(Ordering::Acquire){return Ok(Progress::Pending);}let Some(mut branch)=self.frontier.pop()else{return Ok(Progress::Complete);};let Some(task)=branch.tasks.pop()else{return Ok(Progress::Binding{bindings:branch.bindings,unresolved:branch.identity_unresolved,proofs:branch.proofs});};
@@ -73,7 +85,7 @@ impl Join{
      if !semantic::unify(&json!({"var":var}),&value,&mut branch.bindings)?{return Ok(Progress::Pending);}branch.identity_unresolved|=uncertain;branch.proofs.push(json!({"actualOriginalNestedRequestedVariable":var,"actualSourceScopedBoundRoleTree":source,"actualNativeRequestedRoleTree":query,"actualSourceScopePreserved":true,"actualEntityIdentityStillUnresolved":uncertain,"actualNestedWorldFactNotAsserted":true}));self.frontier.push(branch);return Ok(Progress::Pending);
     }
     if query["actualEmbeddedSourceScope"].is_object(){branch.tasks.push(Task::Pair{source:source["actualEmbeddedSourceScope"].clone(),query:query["actualEmbeddedSourceScope"].clone()});self.frontier.push(branch);return Ok(Progress::Pending);}
-    if source["sourceGrammaticalFeatures"]!=query["sourceGrammaticalFeatures"]{return Ok(Progress::Pending);}
+    let Some(grammar)=grammatical_equivalence(&source,&query)else{return Ok(Progress::Pending);};if grammar.is_object(){branch.proofs.push(grammar);}
     if source["lexicalIdentity"]!=query["lexicalIdentity"]{let part=query["partOfSpeech"].as_str().unwrap_or("");match banks.exact_tree_lexical(&source["lexicalIdentity"],&query["lexicalIdentity"],part,c){
      Ok(Some(proof))=>branch.proofs.push(json!({"actualNativeNestedTreeRole":query["relation"],"actualIndependentlyQualifiedNestedLexicalTransfer":proof})),Ok(None)=>return Ok(Progress::Pending),Err(e)=>{branch.tasks.push(Task::Pair{source,query});self.frontier.push(branch);return Err(e);}
     }}

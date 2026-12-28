@@ -18,7 +18,7 @@ fn blank(identity:String)->Cursor{Cursor{identity,stage:"direct".into(),position
 /// participants, or promote a definite/existential description, a type
 /// label, an embedded event, or a lexical concept to a named entity.
 fn participants(atom:&Atom)->BTreeSet<&str>{
- if atom.predicate=="source_scoped_predication"{return atom.arguments.get(1).into_iter().flat_map(|f|f["roles"].as_array().into_iter().flatten()).filter_map(|r|{let v=&r["operand"];if matches!(v["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"exact-entity")){v["term"].as_str()}else{None}}).collect();}
+ if atom.predicate=="source_scoped_predication"{let mut out=BTreeSet::new();for row in atom.arguments.get(1).into_iter().flat_map(|f|f["roles"].as_array().into_iter().flatten()){scoped_predication::nominal_coordination::mentioned_entities(&row["operand"],&mut out);}return out;}
  if matches!(atom.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement"){return BTreeSet::new();}
  atom.arguments.iter().enumerate().filter(|(slot,_)|!(atom.predicate=="be"&&*slot==1)).filter_map(|(_,v)|v.as_str()).collect()
 }

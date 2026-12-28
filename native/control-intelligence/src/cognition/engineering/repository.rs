@@ -424,7 +424,7 @@ impl OriginalExceptionBinding{
   node
  }
 }
-fn builtin_exception(name:&str)->bool{
+pub(super) fn builtin_exception(name:&str)->bool{
  matches!(name,"BaseException"|"Exception"|"KeyboardInterrupt"|"SystemExit"|"GeneratorExit"|"StopIteration"|"StopAsyncIteration"|"ArithmeticError"|"AssertionError"|"AttributeError"|"BufferError"|"EOFError"|"ImportError"|"ModuleNotFoundError"|"LookupError"|"IndexError"|"KeyError"|"MemoryError"|"NameError"|"UnboundLocalError"|"OSError"|"BlockingIOError"|"ChildProcessError"|"ConnectionError"|"BrokenPipeError"|"ConnectionAbortedError"|"ConnectionRefusedError"|"ConnectionResetError"|"FileExistsError"|"FileNotFoundError"|"InterruptedError"|"IsADirectoryError"|"NotADirectoryError"|"PermissionError"|"ProcessLookupError"|"TimeoutError"|"ReferenceError"|"RuntimeError"|"NotImplementedError"|"RecursionError"|"SyntaxError"|"IndentationError"|"TabError"|"TypeError"|"ValueError"|"UnicodeError"|"UnicodeDecodeError"|"UnicodeEncodeError"|"UnicodeTranslateError"|"FloatingPointError"|"OverflowError"|"ZeroDivisionError")
 }
 fn external_exception(module:&str,name:&str)->Option<OriginalExceptionBinding>{

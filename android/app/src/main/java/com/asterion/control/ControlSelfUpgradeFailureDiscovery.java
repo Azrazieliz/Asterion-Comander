@@ -85,9 +85,22 @@ final class ControlSelfUpgradeFailureDiscovery {
     }
     static JSONObject review(Context app,ControlCognitiveTasks tasks,String assessmentId,String assessmentResultPin,ControlNativeCognition.Kernel call)throws Exception{
         Origin original=origin(tasks,assessmentId,assessmentResultPin);JSONObject ancestry=lineage(tasks,assessmentId,assessmentResultPin);
-        JSONObject proposal=call.call(new JSONObject().put("operation","cognition.integration.self_evolution.discover_upgrade_failure")
+        JSONObject request=new JSONObject().put("operation","cognition.integration.self_evolution.discover_upgrade_failure")
             .put("actualAssessment",original.assessment).put("candidateTransaction",original.candidate)
-            .put("assessmentResultPin",assessmentResultPin).put("sourceCandidateResultPin",original.candidatePin).put("actualEvolutionLineage",ancestry));
+            .put("assessmentResultPin",assessmentResultPin).put("sourceCandidateResultPin",original.candidatePin).put("actualEvolutionLineage",ancestry);
+        android.app.ActivityManager manager=app.getSystemService(android.app.ActivityManager.class);
+        android.app.ActivityManager.MemoryInfo measured=new android.app.ActivityManager.MemoryInfo();
+        if(manager==null)throw new IllegalStateException("Current physical memory is unavailable for native source investigation.");
+        manager.getMemoryInfo(measured);
+        long usable=Math.max(0,measured.availMem-Math.max(0,measured.threshold));
+        long nativeGrant=usable/4;
+        long sourceBytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
+        if(measured.lowMemory||sourceBytes>nativeGrant/8)throw new IllegalStateException("Actual original source investigation needs more currently available device memory.");
+        // Resource expenditure follows the size of the exact source and
+        // actual retained outcome cohort. No historical revision-count cap.
+        long work=Math.min(nativeGrant*2,Math.max(2_000_000L,sourceBytes*96L));
+        request.put("grant",new JSONObject().put("memoryBytes",nativeGrant).put("primitiveWork",work));
+        JSONObject proposal=call.call(request);
         Origin current=origin(tasks,assessmentId,assessmentResultPin);
         if(!pin(original.assessment).equals(pin(current.assessment))||!pin(original.candidate).equals(pin(current.candidate))
             ||!Boolean.FALSE.equals(proposal.opt("externalEffectsAuthorized")))

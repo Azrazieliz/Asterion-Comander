@@ -4,6 +4,8 @@
 //! authorization, authentication method, or proof of service behavior.
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+#[path="contract_schema_value.rs"]mod source_value;
+pub(super) fn matches_declared_value(document:&Value,schema:&Value,value:&Value,work:&mut u64,c:&AtomicBool)->Result<Option<bool>,String>{source_value::validate(document,schema,value,work,c)}
 type R<T>=Result<T,String>;
 #[derive(Clone,Default)]struct Shape{
  kind:Option<String>,nullable:bool,fields:BTreeMap<String,Shape>,required:BTreeSet<String>,items:Option<Box<Shape>>,
@@ -118,6 +120,14 @@ fn projections(s:&Shape,path:&str,out:&mut Vec<Projection>,budget:&mut SchemaBud
  }Ok(())
 }
 pub(super) fn declared_response_projections(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Vec<Projection>,u64,u64)>{let mut budget=SchemaBudget::new(grant);let s=derive(doc,schema,&mut budget,c)?;if budget.deferred>0{return Err("E_RESOURCE: original response schema acquisition incomplete under current grant".into());}let mut out=vec![];projections(&s,"",&mut out,&mut budget,c)?;Ok((out,budget.used,budget.retained))}
+/// Obtain a scalar parameter kind from all admitted original conjunctive
+/// and alternative declarations, not the first literal type token.
+pub(super) fn declared_scalar_kind(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Option<String>,u64,u64)>{
+ let mut budget=SchemaBudget::new(grant);let shape=derive(doc,schema,&mut budget,c)?;
+ if budget.deferred>0{return Err("E_RESOURCE: original declared parameter type unresolved under current grant".into());}
+ let kind=if !shape.nullable&&!shape.contradictory&&shape.complete{shape.kind.filter(|k|scalar(k))}else{None};
+ Ok((kind,budget.used,budget.retained))
+}
 fn declaration<'a>(doc:&'a Value,mut node:&'a Value,budget:&mut SchemaBudget,c:&AtomicBool)->R<Option<&'a Value>>{let mut seen=BTreeSet::new();while let Some(reference)=node["$ref"].as_str(){cancel(c)?;if !budget.reserve(1,reference.len()as u64+32){return Ok(None);}let Some(p)=reference.strip_prefix('#').filter(|p|p.starts_with('/'))else{return Ok(None);};if !seen.insert(p){return Ok(None);}let Some(next)=doc.pointer(p)else{return Ok(None);};node=next;}Ok(Some(node))}
 pub(super) fn inspect(q:&Value,c:&AtomicBool)->R<Value>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let raw=q["originalContractJson"].as_str().filter(|v|!v.is_empty()).ok_or("E_INPUT: exact original service contract JSON")?;

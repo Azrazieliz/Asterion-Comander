@@ -112,7 +112,7 @@ pub(super) fn execute(op:&str,mut args:Vec<Value>,b:&mut Budget,c:&AtomicBool)->
   "shared_collection_read"=>{arity(&args,2)?;Ok(read(&args[0],&args[1])?.clone())},
   "shared_collection_project"=>{arity(&args,2)?;project(&args[1],&args[0],&mut std::collections::BTreeSet::new(),0,b,c)},
   "shared_collection_alias"=>{arity(&args,2)?;let heap=args.remove(0);allocate(heap,args.remove(0))},
-  "shared_maybe_alias"=>{arity(&args,2)?;let heap=args.remove(0);let value=args.remove(0);if value.is_array()||value.is_object(){allocate(heap,value)}else{Ok(json!({"heap":heap,"reference":value}))}},
+  "shared_maybe_alias"=>{arity(&args,2)?;let heap=args.remove(0);let value=args.remove(0);if (value.is_array()||value.is_object())&&!value["schema"].as_str().is_some_and(|schema|matches!(schema,"asterion.native.source-coroutine/1"|"asterion.native.source-task/1"|"asterion.native.source-task-group/1"|"asterion.native.source-async-generator/1"|"asterion.native.source-async-context/1"|"asterion.native.source-closure/1")){allocate(heap,value)}else{Ok(json!({"heap":heap,"reference":value}))}},
 
   "shared_field_alias"|"shared_field_maybe_alias"=>{arity(&args,3)?;let id=handle(&args[1])?;let field=text(&args[2],"source field name")?.to_owned();field_alias(args.remove(0),id,&field,op=="shared_field_alias")},
   "shared_index_alias"=>{arity(&args,3)?;let heap=args.remove(0);let outer=args.remove(0);let index=args.remove(0);index_alias(heap,outer,index)},
@@ -123,6 +123,9 @@ pub(super) fn execute(op:&str,mut args:Vec<Value>,b:&mut Budget,c:&AtomicBool)->
   "shared_collection_apply"=>{arity(&args,4)?;let heap=args.remove(0);let action=text(&args[1],"collection mutation selector")?.to_owned();let arguments=args[2].as_array().cloned().ok_or("E_TYPE: source collection argument sequence")?;mutable_operation(args.remove(0),&action,&arguments,&heap,b,c)},
   "shared_state"=>{arity(&args,2)?;state(&args[0],handle(&args[1])?,b,c)},
   "shared_return"|"shared_failure"=>completion(args,op=="shared_failure",b,c),
+  "shared_refresh_return"=>{arity(&args,4)?;let mut packet=args.remove(0);let heap=args.remove(0);let trace=args.remove(0);let before=args.remove(0).as_u64().ok_or("E_TYPE: source invocation trace cut")?;let before=usize::try_from(before).map_err(|_|"E_RANGE: source invocation trace cut")?;
+   let actual=trace.as_array().ok_or("E_TYPE: actual source invocation trace")?;let suffix=actual.get(before..).ok_or("E_INTEGRITY: source invocation trace lost completed prefix")?;let published=packet["trace"].as_array_mut().ok_or("E_TYPE: source invocation receipt trace")?;
+   for row in suffix{let bytes=serde_json::to_vec(row)?.len()as u64;b.reserve(bytes.saturating_mul(2).saturating_add(64))?;b.charge(bytes.div_ceil(32).max(1),c)?;published.push(row.clone());}packet["heap"]=heap;Ok(packet)},
   _=>Err("E_TYPE: unknown source shared heap operation".into()),
  }
 }

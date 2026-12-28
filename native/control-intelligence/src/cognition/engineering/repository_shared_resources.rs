@@ -15,7 +15,7 @@ pub(super) const CONTAINER_SCHEMA:&str="asterion.original-container-identity/1";
 fn primitive(op:&str,args:&[String])->String{format!("__asterion_owned_virtual_source_{op}({})",args.join(", "))}
 pub(super) fn heap_primitive(op:&str,args:&[String])->String{primitive(&format!("value_{op}"),args)}
 #[derive(Clone)]
-enum Entered{File(String),Owned{class:Key,handle:String}}
+enum Entered{File(String),Owned{class:Key,handle:String,asynchronous:bool}}
 #[derive(Clone)]
 struct Exit{entered:Entered,done:String}
 impl IdentityLower<'_>{
@@ -62,9 +62,9 @@ impl IdentityLower<'_>{
   pre.push(format!("    {error} = {{'$python-projected-exception-value': {result}['exception']}}"));
   pre.push(format!("    raise {error}"));
  }
- fn enter_shared(&mut self,item:&Value,depth:usize,lines:&mut Vec<String>)->R<Exit>{
+ fn enter_shared(&mut self,item:&Value,asynchronous:bool,depth:usize,lines:&mut Vec<String>)->R<Exit>{
   let source=&item["context_expr"];let mut pre=vec![];
-  let entered=if self.resource_open_value(source){
+  let entered=if !asynchronous&&self.resource_open_value(source){
    let handle_value=if let Some(operation)=self.shared_operation(source){self.lower_resource_operation(operation,source,&mut pre)?}else{self.shared_callable_call(source,&mut pre)?.ok_or("E_SCOPE: original shared file context identity")?};
    let handle=self.fresh("entered_shared_file");pre.push(format!("{handle} = {handle_value}"));
    if !item["optional_vars"].is_null(){
@@ -75,15 +75,17 @@ impl IdentityLower<'_>{
    Entered::File(handle)
   }else{
    let class=self.role(source).instance().cloned().or_else(||if k(source)=="Call"{resolve_ctor(self.modules,self.classes,self.module,&source["func"])}else{None}).ok_or("E_SCOPE: shared source context has no exact original class identity")?;
-   if self.declared_method(&class,"__enter__").is_none()||self.declared_method(&class,"__exit__").is_none(){return Err("E_SCOPE: original context class lacks independently admitted lifecycle methods".into());}
+   let enter=if asynchronous{"__aenter__"}else{"__enter__"};let exit=if asynchronous{"__aexit__"}else{"__exit__"};
+   if self.declared_method(&class,enter).is_none()||self.declared_method(&class,exit).is_none(){return Err("E_SCOPE: original context class lacks independently admitted lifecycle methods".into());}
+   if asynchronous&&[enter,exit].iter().any(|method|self.declared_method(&class,method).is_none_or(|(_,d)|k(&d.definition)!="AsyncFunctionDef"||super::repository_shared_async::generator_body(&d.definition))){return Err("E_SCOPE: source context methods must return actual admitted awaitables".into());}
    let handle=self.materialize(source,&mut pre)?;self.require_handle(&handle,&mut pre);
-   let entered=self.invoke(&class,"__enter__",Some(&handle),vec![],&mut pre)?;
+   let entered=self.invoke(&class,enter,Some(&handle),vec![],&mut pre)?;let entered=if asynchronous{let result=self.fresh("source_async_context_entry");pre.push(format!("{result} = await ({entered})"));result}else{entered};
    if !item["optional_vars"].is_null(){
     let alias=name(&item["optional_vars"]).ok_or("E_SCOPE: shared source context target identity")?.to_owned();
-    let role=self.roles.result(&class,"__enter__");
+    let role=self.roles.result(&class,enter);
     self.env.insert(alias.clone(),role);pre.push(format!("{alias} = {entered}"));
    }
-   Entered::Owned{class,handle}
+   Entered::Owned{class,handle,asynchronous}
   };
   let done=self.fresh("shared_context_exit_entered");pre.push(format!("{done} = False"));
   for line in pre{Self::line(lines,depth,&line);}Ok(Exit{entered,done})
@@ -92,10 +94,11 @@ impl IdentityLower<'_>{
   Self::line(lines,depth,&format!("{} = True",exit.done));let mut pre=vec![];
   let result=match &exit.entered{
    Entered::File(handle)=>{self.resource_effect("close",vec![handle.clone()],&mut pre);None},
-   Entered::Owned{class,handle}=>{
+   Entered::Owned{class,handle,asynchronous}=>{
     let args=if let Some(error)=error{vec![primitive("exception_type",&[error.into()]),error.into(),format!("{{'$python-source-traceback': {error}}}")]}else{vec!["None".into(),"None".into(),"None".into()]};
-    let result=self.invoke(class,"__exit__",Some(handle),args,&mut pre)?;
-    let role=self.roles.result(class,"__exit__");Some(self.truth(&result,&role,&mut pre)?)
+    let method=if *asynchronous{"__aexit__"}else{"__exit__"};
+    let result=self.invoke(class,method,Some(handle),args,&mut pre)?;let result=if *asynchronous{let value=self.fresh("source_async_context_exit");pre.push(format!("{value} = await ({result})"));value}else{result};
+    let role=self.roles.result(class,method);Some(self.truth(&result,&role,&mut pre)?)
    }
   };
   for line in pre{Self::line(lines,depth,&line);}
@@ -106,11 +109,16 @@ impl IdentityLower<'_>{
   for line in cleanup{Self::line(lines,depth+1,&line);}
   Ok(result)
  }
- fn with_items(&mut self,items:&[Value],body:&Value,depth:usize,lines:&mut Vec<String>)->R<()>{
+ fn with_items(&mut self,items:&[Value],body:&Value,asynchronous:bool,depth:usize,lines:&mut Vec<String>)->R<()>{
   let Some((item,rest))=items.split_first()else{return self.block(body,depth,lines);};
-  let exit=self.enter_shared(item,depth,lines)?;
+  if asynchronous&&self.role(&item["context_expr"]).instance().is_none(){
+   let mut pre=vec![];let value=self.materialize(&item["context_expr"],&mut pre)?;for p in pre{Self::line(lines,depth,&p);}
+   let target=if item["optional_vars"].is_null(){String::new()}else{let alias=name(&item["optional_vars"]).ok_or("E_SCOPE: source async generator context lexical target")?;self.env.insert(alias.into(),Role::Unknown);format!(" as {alias}")};Self::line(lines,depth,&format!("async with {value}{target}:"));
+   return self.with_items(rest,body,true,depth+1,lines);
+  }
+  let exit=self.enter_shared(item,asynchronous,depth,lines)?;
   Self::line(lines,depth,"try:");Self::line(lines,depth+1,"try:");
-  self.with_items(rest,body,depth+2,lines)?;
+  self.with_items(rest,body,asynchronous,depth+2,lines)?;
   let error=self.fresh("actual_shared_context_exception");
   Self::line(lines,depth+1,&format!("except BaseException as {error}:"));
   Self::line(lines,depth+2,&format!("if {}:",exit.done));Self::line(lines,depth+3,"raise");
@@ -120,7 +128,11 @@ impl IdentityLower<'_>{
  }
  pub(super) fn shared_with(&mut self,node:&Value,depth:usize,lines:&mut Vec<String>)->R<()>{
   let items=node["items"].as_array().filter(|a|!a.is_empty()).ok_or("E_SCOPE: shared source context items")?;
-  self.with_items(items,&node["body"],depth,lines)
+  self.with_items(items,&node["body"],false,depth,lines)
+ }
+ pub(super) fn shared_async_with(&mut self,node:&Value,depth:usize,lines:&mut Vec<String>)->R<()>{
+  let items=node["items"].as_array().filter(|a|!a.is_empty()).ok_or("E_SCOPE: original async context items")?;
+  self.with_items(items,&node["body"],true,depth,lines)
  }
  pub(super) fn shared_try(&mut self,node:&Value,depth:usize,lines:&mut Vec<String>)->R<()>{
   Self::line(lines,depth,"try:");let prior=self.env.clone();let paths=self.resource_paths.clone();let calls=self.callables.clone();let mutable=self.mutable_locals.clone();self.block(&node["body"],depth+1,lines)?;
