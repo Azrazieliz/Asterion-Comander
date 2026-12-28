@@ -1103,6 +1103,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            let _exact_visual_graph_scope=visual_context_graph::request_scope();
             if s.pending.is_none()&&s.evidence.is_empty()&&formal_discourse::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&meaning_frontier::choose(s)?{return Ok(());}
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}

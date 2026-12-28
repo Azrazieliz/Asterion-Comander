@@ -386,6 +386,11 @@ impl Source{
 }
 #[derive(Clone,Debug)]
 struct DocumentIdentity{source_index:usize,scope:String,structured_body:bool}
+/// A request-local immutable reviewed source packet. Holding this Arc
+/// prevents an in-place source edit from aliasing a cached visual graph.
+#[derive(Clone)]
+pub(super) struct OriginalSourceSnapshot(Arc<Vec<Source>>);
+impl OriginalSourceSnapshot{pub(super) fn same(&self,other:&Self)->bool{Arc::ptr_eq(&self.0,&other.0)}}
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(super) struct Evidence{
@@ -547,6 +552,7 @@ impl Evidence{
         }Ok(out)
     }
     pub(super) fn actual_selected_pdf_text_sources(&self)->impl Iterator<Item=(&str,&str,&str,&str)>{self.sources.iter().filter(|s|s.kind=="document"&&s.source_root.starts_with("reviewed-selected-pdf-text:")).map(|s|(s.source_root.as_str(),s.source_revision.as_str(),s.source_sha256.as_str(),s.text.as_str()))}
+    pub(super) fn original_source_snapshot(&self)->OriginalSourceSnapshot{OriginalSourceSnapshot(self.sources.clone())}
     pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|matches!(s.kind.as_str(),"local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     pub(super) fn screen_sample(&self)->Option<(&str,&str)>{
         let [source]=self.sources.as_slice() else{return None;};

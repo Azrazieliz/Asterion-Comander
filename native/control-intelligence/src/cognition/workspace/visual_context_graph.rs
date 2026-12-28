@@ -185,7 +185,25 @@ fn read_cells(root:&str,facts:&[&semantic::Fact])->Vec<Cell>{
  }}
  boxes.into_iter().filter_map(|(witness,bounds)|{let text=texts.remove(&witness)?;let tentative_text=tentative.remove(&witness)?;let(admitted,total)=support.remove(&witness)?;Some(Cell{witness,text,tentative_text,admitted,total,bounds})}).collect()
 }
-fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String>{let Some(mut g)=build_facts(s.evidence.original_visual_facts(),s.time,&s.text,grant,c)?else{return Ok(None);};source_document_spatial_claims::append_original_text_spans(&mut g,s,c)?;Ok(Some(g))}
+// The ordinary native goal may consult several source reasoning specialists.
+// They all see the same exact reviewed source packet and objective within a
+// parse phase. Rebuilding the same large graph is neither new perception nor
+// independent corroboration. Keep a single immutable graph reference on that
+// current request only, with exact source Arc ownership and current grant.
+struct CachedGraph{sources:super::evidence::OriginalSourceSnapshot,source:String,text:String,time:Option<i64>,memory:u64,work:u64,graph:std::sync::Arc<Graph>}
+#[derive(Default)]struct GraphRequestCache{depth:usize,entry:Option<CachedGraph>}
+thread_local!{static GRAPH_REQUEST_CACHE:std::cell::RefCell<GraphRequestCache>=std::cell::RefCell::new(GraphRequestCache::default());}
+pub(super) struct GraphRequestScope{_local:std::marker::PhantomData<std::rc::Rc<()>>}
+pub(super) fn request_scope()->GraphRequestScope{GRAPH_REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.entry=None;}c.depth+=1;});GraphRequestScope{_local:std::marker::PhantomData}}
+impl Drop for GraphRequestScope{fn drop(&mut self){GRAPH_REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.entry=None;}});}}
+fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<std::sync::Arc<Graph>>,String>{
+ stop(c)?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let snapshot=s.evidence.original_source_snapshot();let current=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==s.text&&v.time==s.time&&v.memory==memory&&v.work==work).map(|v|v.graph.clone())});if let Some(g)=current{stop(c)?;return Ok(Some(g));}
+ // Drop a different graph before acquiring new source data. The Arc packet
+ // and objective are retained only if the new complete projection fits.
+ GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=None);let Some(mut g)=build_facts(s.evidence.original_visual_facts(),s.time,&s.text,grant,c)?else{return Ok(None);};source_document_spatial_claims::append_original_text_spans(&mut g,s,c)?;stop(c)?;let result=std::sync::Arc::new(g);
+ let scope=GRAPH_REQUEST_CACHE.with(|cache|cache.borrow().depth>0);if scope{let extent=super::super::workspace::serialized_extent(&result.nodes)?.saturating_add(super::super::workspace::serialized_extent(&result.links)?).saturating_add(super::super::workspace::serialized_extent(&result.outgoing)?).saturating_add(super::super::workspace::serialized_extent(&result.incoming)?).saturating_mul(8).saturating_add((s.text.len()+s.source.len())as u64*4+4096);if extent<=memory/24{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:s.text.clone(),time:s.time,memory,work,graph:result.clone()}));}}Ok(Some(result))
+}
+
 fn build_facts<'a>(rows:impl IntoIterator<Item=(&'a str,&'a [Fact])>,time:Option<i64>,objective_text:&str,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let mut g=Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0,outgoing:BTreeMap::new(),incoming:BTreeMap::new()};let mut correspondences:BTreeMap<String,Vec<(String,String,Vec<String>)>>=BTreeMap::new();let mut class_readings:BTreeMap<String,Vec<(String,String,Vec<String>)>>=BTreeMap::new();let mut lexical_bank=None;let mut lexical_processed=0u64;let mut raster_equivalences=Vec::<RasterEquivalence>::new();let mut preview_pair_links=Vec::<(String,String,String)>::new();let mut screen_intervals=Vec::<(String,String,u64,u64,String,bool)>::new();let mut original_recording_working_clocks=BTreeMap::<String,(String,BTreeMap<u64,(i64,String)>)>::new();let mut candidate_visual_event_working_clocks=Vec::<(String,String,u64,u64,String,String,String)>::new();
  for(root,raw)in rows{let facts=raw.iter().filter(|f|!f.atom.negative&&f.valid.contains(time)&&f.sources.len()==1&&f.sources[0]==root&&matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)).collect::<Vec<_>>();
