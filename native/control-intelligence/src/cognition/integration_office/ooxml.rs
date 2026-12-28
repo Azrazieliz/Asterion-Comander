@@ -18,7 +18,8 @@ fn cell(value:&Value,col:usize,row:usize,style:usize)->String{let address=format
  let text=value.as_str().map(str::to_owned).unwrap_or_else(||value.to_string());
  format!(r#"<c r="{address}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>"#,xml(&text))
 }
-fn sheet_name(raw:&str,used:&mut BTreeSet<String>)->String{let base=raw.chars().map(|c|if "[]:*?/\\'".contains(c){' '}else{c}).take(27).collect::<String>();let base=if base.trim().is_empty(){"Evidence".to_owned()}else{base};for i in 0..1000{let s=if i==0{base.clone()}else{format!("{base} {i}")};if used.insert(s.to_lowercase()){return s;}}unreachable!()}
+fn sheet_name(raw:&str,used:&mut BTreeSet<String>)->String{let clean=raw.chars().map(|c|if "[]:*?/\\'".contains(c){' '}else{c}).collect::<String>();let base=if clean.trim().is_empty(){"Evidence".to_owned()}else{clean};for i in 0u64..{let suffix=if i==0{String::new()}else{format!(" {i}")};let max=31usize.saturating_sub(suffix.encode_utf16().count());let mut units=0;let mut s=String::new();for ch in base.chars(){if units+ch.len_utf16()>max{break;}units+=ch.len_utf16();s.push(ch);}s.push_str(&suffix);if used.insert(s.to_lowercase()){return s;}}unreachable!()}
+
 pub(super) fn workbook(tables:&[Table])->Result<Parts,String>{
  let mut parts=vec![];let mut declarations=vec![("xl/workbook.xml".into(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml".into()),("xl/styles.xml".into(),"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml".into())];
  let mut book=format!(r#"<workbook xmlns="{SHEET}" xmlns:r="{OFFICE}"><sheets>"#);let mut rels=vec![("rIdStyles".into(),"styles".into(),"styles.xml".into())];let mut names=BTreeSet::new();
@@ -61,7 +62,7 @@ fn chart_slide(table:&Table)->Option<String>{
 }
 pub(super) fn presentation(objective:&str,tables:&[Table])->Result<Parts,String>{
  let mut slides=vec![slide(&(shape(2,"Editable title",500000,600000,10900000,1200000,"234A80","Evidence brief",4400,"FFFFFF")+&shape(3,"Original objective",500000,2000000,10900000,2200000,"FFFFFF",&short(objective,500),2200,"192D4A")+&shape(4,"Evidence scope",500000,4600000,10900000,700000,"",&format!("{} observed source/index tables. Editable text and evidence charts; not independent source truth.",tables.len()),1800,"536782")))];
- for table in tables.iter().take(32){slides.push(table_slide(table));if let Some(chart)=chart_slide(table){slides.push(chart);}}
+ for table in tables{slides.push(table_slide(table));if let Some(chart)=chart_slide(table){slides.push(chart);}}
  let mut parts=vec![];let mut declarations=vec![("ppt/presentation.xml".into(),"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml".into()),("ppt/slideMasters/slideMaster1.xml".into(),"application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml".into()),("ppt/slideLayouts/slideLayout1.xml".into(),"application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml".into()),("ppt/theme/theme1.xml".into(),"application/vnd.openxmlformats-officedocument.theme+xml".into())];let mut pres=format!(r#"<p:presentation xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{OFFICE}"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="master"/></p:sldMasterIdLst><p:sldIdLst>"#);
  let mut rels=vec![("master".into(),"slideMaster".into(),"slideMasters/slideMaster1.xml".into())];
  for(i,body)in slides.into_iter().enumerate(){let n=i+1;let name=format!("ppt/slides/slide{n}.xml");declarations.push((name.clone(),"application/vnd.openxmlformats-officedocument.presentationml.slide+xml".into()));rels.push((format!("slide{n}"),"slide".into(),format!("slides/slide{n}.xml")));pres.push_str(&format!(r#"<p:sldId id="{}" r:id="slide{n}"/>"#,256+i));part(&mut parts,name,body);part(&mut parts,format!("ppt/slides/_rels/slide{n}.xml.rels"),relationships(&[("layout".into(),"slideLayout".into(),"../slideLayouts/slideLayout1.xml".into())]));}
@@ -75,7 +76,7 @@ pub(super) fn presentation(objective:&str,tables:&[Table])->Result<Parts,String>
 }
 pub(super) fn archive(parts:Parts,budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<u8>,String>{
  let extent=parts.iter().map(|(path,body)|path.len()+body.len()+128).sum::<usize>() as u64;
- if extent>16<<20{return Err("E_RESOURCE: conventional editable package extent".into());}budget.reserve(extent.saturating_mul(3)).map_err(|e|e.to_string())?;budget.charge(extent.saturating_mul(4),cancel).map_err(|e|e.to_string())?;
+ budget.reserve(extent.saturating_mul(3)).map_err(|e|e.to_string())?;budget.charge(extent.saturating_mul(4),cancel).map_err(|e|e.to_string())?;
  let mut writer=zip::ZipWriter::new(Cursor::new(Vec::new()));let options=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
  for(path,body)in parts{writer.start_file(path,options).map_err(|e|e.to_string())?;writer.write_all(body.as_bytes()).map_err(|e|e.to_string())?;}
  let bytes=writer.finish().map_err(|e|e.to_string())?.into_inner();budget.charge(bytes.len()as u64,cancel).map_err(|e|e.to_string())?;Ok(bytes)
