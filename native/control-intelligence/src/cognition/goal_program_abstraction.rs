@@ -37,22 +37,44 @@ impl Builder<'_>{
 /// Scope-aware anti-unification. The semantic analyzer identifies original
 /// declarations by exact source path, even under shadowing; abstract binders
 /// use source-independent identities, never original variable names.
-#[derive(Clone)]struct LexicalBuilder<'a>{nodes:&'a BTreeMap<String,Value>,root:&'a str,definitions:BTreeMap<String,String>,holes:BTreeMap<String,(String,String)>,operators:usize,references:usize}
+#[derive(Clone)]struct LexicalBuilder<'a>{program:&'a Value,nodes:&'a BTreeMap<String,Value>,root:&'a str,definitions:BTreeMap<String,String>,original_definitions:BTreeSet<String>,external_parameters:BTreeSet<String>,actual_external_references:BTreeSet<String>,active_calls:BTreeSet<String>,call_edges:Vec<Value>,next_binder:usize,remaining_source_expansion:usize,unexpanded_callable_count:usize,holes:BTreeMap<String,(String,String)>,operators:usize,references:usize}
 impl LexicalBuilder<'_>{
- fn binder(&mut self,definition:String,implicit:Option<&str>)->String{let next=self.definitions.len();self.definitions.entry(definition).or_insert_with(||implicit.map(str::to_owned).unwrap_or_else(||format!("__abstract_lexical_{next}"))).clone()}
+ fn binder(&mut self,definition:String,implicit:Option<&str>)->String{if let Some(name)=self.definitions.get(&definition){return name.clone();}let next=self.next_binder;self.next_binder+=1;let name=implicit.map(str::to_owned).unwrap_or_else(||format!("__abstract_lexical_{next}"));self.original_definitions.insert(definition.clone());self.definitions.insert(definition,name.clone());name}
  fn local_bindings(&self,node:&Value)->Option<BTreeMap<String,String>>{
-  let mut out=BTreeMap::new();for(name,definition)in node["lexicalDefinitions"].as_object().into_iter().flatten(){let def=definition.as_str()?;let canonical=self.definitions.get(def)?;let kind=node["lexicalScope"].get(name)?.as_str()?;out.insert(canonical.clone(),kind.into());}Some(out)
+  let mut out=BTreeMap::new();for(name,definition)in node["lexicalDefinitions"].as_object().into_iter().flatten(){let def=definition.as_str()?;if self.external_parameters.contains(def)&&!self.definitions.contains_key(def){continue;}let canonical=self.definitions.get(def)?;let kind=node["lexicalScope"].get(name)?.as_str()?;out.insert(canonical.clone(),kind.into());}Some(out)
  }
  fn hole(&mut self,value:&Value,path:&str)->Option<Value>{let node=self.nodes.get(path)?;let kind=node["resultType"].as_str()?;if kind!="any"&&!concrete(kind){return None;}let bind=self.local_bindings(node)?;
   // The same spelling under a different declaration or lexical scope is
   // not proof of operand equality; retain the exact original relation.
-  let key=json!([value,node["lexicalDefinitions"]]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));Some(json!({"$hole":id,"type":t,"bind":bind}))
+  let key=json!([value,node["lexicalDefinitions"],bind]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));Some(json!({"$hole":id,"type":t,"bind":bind}))
  }
+ fn parameter_hole(&mut self,definition:&str,kind:&str)->Value{self.actual_external_references.insert(definition.into());let key=json!(["original-callable-parameter-identity",definition,kind]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));json!({"$hole":id,"type":t,"bind":{}})}
  fn key_hole(&mut self,original:&str,kind:&str)->Value{let key=json!(["original-schema-role-identity",kind,original]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));json!({"$hole":id,"type":t,"bind":{}})}
  fn child(&mut self,value:&Value,path:&str)->Option<Value>{if value.get("op").and_then(Value::as_str).is_some(){self.expr(value,path)}else if let Some(rows)=value.as_array(){Some(json!(rows.iter().enumerate().map(|(i,r)|self.child(r,&format!("{path}/{i}"))).collect::<Option<Vec<_>>>()?))}else{None}}
  fn expr(&mut self,value:&Value,path:&str)->Option<Value>{
   let node=self.nodes.get(path)?;let operation=value["op"].as_str()?;let kind=node["resultType"].as_str()?;if kind!="any"&&!concrete(kind){return None;}
-  if operation=="var"{let name=value["name"].as_str()?;let definition=node["lexicalDefinitions"].get(name)?.as_str()?;let canonical=self.definitions.get(definition)?.clone();self.references+=1;return Some(json!({"op":"var","name":canonical}));}
+  if self.remaining_source_expansion==0{self.unexpanded_callable_count+=usize::from(operation=="call");return if path==self.root{None}else{self.hole(value,path)};}self.remaining_source_expansion-=1;
+  if operation=="var"{let name=value["name"].as_str()?;let definition=node["lexicalDefinitions"].get(name)?.as_str()?.to_owned();
+   if let Some(canonical)=self.definitions.get(&definition).cloned(){self.references+=1;return Some(json!({"op":"var","name":canonical}));}
+   if self.external_parameters.contains(&definition){let kind=kind.to_owned();return Some(self.parameter_hole(&definition,&kind));}return None;
+  }
+  if operation=="call"{
+   let name=value["name"].as_str()?.to_owned();let callee=format!("/functions/{}",esc(&name));
+   // A closed original helper is represented by its actual ordered
+   // argument bindings and original body, not by a fixed callable name.
+   // Recursion and resource-frontier call edges remain scoped operands;
+   // their complete callable bodies are independently considered below.
+   if self.active_calls.contains(&callee){self.unexpanded_callable_count+=1;return if path==self.root{None}else{self.hole(value,path)};}
+   let Some(function)=self.program["functions"].get(&name).cloned()else{return if path==self.root{None}else{self.hole(value,path)};};
+   let parameters=function["parameters"].as_array()?;let args=value["args"].as_array()?;if parameters.len()!=args.len(){return None;}
+   let snapshot=self.clone();let mut argument_programs=Vec::new();for(i,arg)in args.iter().enumerate(){if let Some(p)=self.expr(arg,&format!("{path}/args/{i}")){argument_programs.push(p);}else{*self=snapshot;return if path==self.root{None}else{self.hole(value,path)};}}
+   let caller=std::mem::take(&mut self.definitions);self.active_calls.insert(callee.clone());let mut bindings=Vec::new();let mut role_paths=Vec::new();
+   for(i,arg)in argument_programs.into_iter().enumerate(){let def=format!("{callee}/parameters/{i}");role_paths.push(def.clone());let canonical=self.binder(def,None);bindings.push(json!({"name":canonical,"value":arg}));}
+   let result=self.expr(&function["body"],&format!("{callee}/body"));self.active_calls.remove(&callee);self.definitions=caller;
+   let Some(body)=result else{*self=snapshot;self.unexpanded_callable_count+=1;return if path==self.root{None}else{self.hole(value,path)};};
+   self.call_edges.push(json!({"originalCallExpressionPointer":path,"originalCalleeBodyPointer":format!("{callee}/body"),"actualOriginalCallableDigest":sha(&function.to_string()),"originalOrderedParameterDefinitionPaths":role_paths,"actualClosedCallableArgumentDataflowRetained":true,"originalCallableNameRetainedInTemplate":false}));self.operators+=1;
+   return Some(if bindings.is_empty(){body}else{json!({"op":"let","bindings":bindings,"body":body})});
+  }
   // A concrete source field path is a reusable typed *role operand*,
   // not a value to memorize. Express the original selection/record
   // construction topology with computed keys; a new task must discover
@@ -61,7 +83,7 @@ impl LexicalBuilder<'_>{
    for token in tail.split('/'){let original=token.replace("~1","/").replace("~0","~");let kind=if base_kind=="array"{"integer"}else if matches!(base_kind.as_str(),"object"|"record")||original.parse::<usize>().is_err(){"string"}else{"any"};let key=self.key_hole(&original,kind);expression=json!({"op":"at","value":expression,"key":key});base_kind="any".into();self.operators+=1;}return Some(expression);}
   if operation=="record"{let fields=value["fields"].as_object()?;let mut ordered=fields.iter().collect::<Vec<_>>();ordered.sort_by_key(|(name,v)|{let p=format!("{path}/fields/{}",esc(name));(self.nodes.get(&p).and_then(|n|n["resultType"].as_str()).unwrap_or("any").to_owned(),v["op"].as_str().unwrap_or("").to_owned(),name.as_str().to_owned())});
    let mut entries=Vec::new();for(name,v)in ordered{let key=self.key_hole(name,"string");let child=self.expr(v,&format!("{path}/fields/{}",esc(name)))?;entries.push(json!({"op":"array","items":[key,child]}));}self.operators+=1;return Some(json!({"op":"object","entries":{"op":"array","items":entries}}));}
-  if matches!(operation,"const"|"input"|"match"|"call"|"attempt"){return if path==self.root{None}else{self.hole(value,path)};}
+  if matches!(operation,"const"|"input"|"match"|"attempt"){return if path==self.root{None}else{self.hole(value,path)};}
   if operation=="let"{
    if value.as_object()?.keys().any(|k|!matches!(k.as_str(),"op"|"bindings"|"body")){return None;}let bindings=value["bindings"].as_array()?;let mut result=Vec::new();
    for(i,b)in bindings.iter().enumerate(){let def=format!("{path}/bindings/{i}/value");let expression=self.expr(&b["value"],&def)?;let canonical=self.binder(def,None);result.push(json!({"name":canonical,"value":expression}));}
@@ -100,14 +122,23 @@ fn programs(row:&Value,c:&AtomicBool)->R<Vec<Candidate>>{if c.load(Ordering::Acq
  // Closed lexical fragments are analyzed separately; their original
  // declaration paths are source proof, while reusable templates preserve
  // alpha-normalized binder roles and scoped operand abstractions.
- for(p,n)in nodes.iter().filter(|(p,n)|p.starts_with("/body")&&n["lexicalDefinitions"].as_object().is_none_or(|m|m.is_empty())){
+ for(p,n)in &nodes{
+  if !(p.starts_with("/body")||p.starts_with("/functions/")){continue;}
+  let mut function_root=None;let mut external_parameters=BTreeSet::new();
+  if p.starts_with("/functions/"){let Some((owner,_))=p.strip_prefix("/functions/").and_then(|r|r.split_once('/'))else{continue;};let callee=format!("/functions/{owner}");function_root=Some(callee.clone());let Some(params)=program.pointer(&format!("{callee}/parameters")).and_then(Value::as_array)else{continue;};for i in 0..params.len(){external_parameters.insert(format!("{callee}/parameters/{i}"));}}
+  if n["lexicalDefinitions"].as_object().is_some_and(|m|m.values().any(|d|d.as_str().is_none_or(|d|!external_parameters.contains(d)))){continue;}
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: lexical source computational abstraction".into());}let Some(v)=program.pointer(p)else{continue;};
-  if !matches!(v["op"].as_str(),Some("let"|"map"|"filter"|"fold"|"group"|"sort"|"unique"|"iterate")){continue;}
+  let callable_body=function_root.as_ref().is_some_and(|f|p==&format!("{f}/body"));
+  if p!="/body"&&!callable_body&&!matches!(v["op"].as_str(),Some("let"|"map"|"filter"|"fold"|"group"|"sort"|"unique"|"iterate"|"call")){continue;}
   let Some(kind)=n["resultType"].as_str().filter(|t|*t=="any"||concrete(t))else{continue;};
-  let mut builder=LexicalBuilder{nodes:&nodes,root:p,definitions:BTreeMap::new(),holes:BTreeMap::new(),operators:0,references:0};
-  let Some(mut template)=builder.expr(v,p)else{continue;};if builder.operators<2||builder.references==0||builder.holes.is_empty()||builder.definitions.is_empty(){continue;}
+  let mut active_calls=BTreeSet::new();if let Some(f)=function_root{active_calls.insert(f);}
+  // Bound expansion work by the actually admitted source syntax extent,
+  // not a fixed callable count or language family. Every separate original
+  // callable remains available even when repeated inlining reaches it.
+  let mut builder=LexicalBuilder{program,nodes:&nodes,root:p,definitions:BTreeMap::new(),original_definitions:BTreeSet::new(),external_parameters,actual_external_references:BTreeSet::new(),active_calls,call_edges:vec![],next_binder:0,remaining_source_expansion:nodes.len().saturating_mul(2).max(1),unexpanded_callable_count:0,holes:BTreeMap::new(),operators:0,references:0};
+  let Some(mut template)=builder.expr(v,p)else{continue;};if builder.operators<2||builder.references==0&&builder.actual_external_references.is_empty()||builder.holes.is_empty()||builder.original_definitions.is_empty()&&builder.actual_external_references.is_empty(){continue;}
   namespace_abstract_binders(&mut template);
-  let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"actualOriginalLexicalDefinitionPaths":builder.definitions.keys().collect::<Vec<_>>(),"actualAbstractBoundRoleCount":builder.definitions.len(),"actualPreservedBoundRoleReferenceCount":builder.references,"actualAlphaNormalizedLexicalDataflow":true,"concreteValueLeavesRetained":false});
+  let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"actualOriginalLexicalDefinitionPaths":builder.original_definitions,"actualAbstractBoundRoleCount":builder.next_binder,"actualPreservedBoundRoleReferenceCount":builder.references,"actualOriginalExternalCallableParameterDefinitionPaths":builder.actual_external_references,"actualOriginalCallableDataflowEdges":builder.call_edges,"actualUnexpandedCallableOperands":builder.unexpanded_callable_count,"actualSourceExtentExpansionRemaining":builder.remaining_source_expansion,"actualAlphaNormalizedLexicalDataflow":true,"concreteValueLeavesRetained":false});
   out.push(Candidate{template,kind:kind.into(),operators:builder.operators,holes:builder.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});
  }
  Ok(out)}
