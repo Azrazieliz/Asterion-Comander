@@ -1,7 +1,7 @@
 //! Turn an actual native, source-grounded narrative into a coordinated editable
 //! publication without fabricating a source document or changing the answer.
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap,BTreeSet};
 fn legacy_explicit_request(text:&str)->bool{
  let words=text.to_lowercase().split(|c:char|!c.is_alphabetic()).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
  let creation=words.iter().take(6).any(|w|matches!(w.as_str(),"write"|"compose"|"draft"|"create"|"make"|"prepare"|"produce"|"develop"|"design"|"generate"|"outline"));
@@ -32,7 +32,20 @@ fn qualified_request(s:&Interaction,grant:&Value,budget:&mut u64,deferred:&mut b
  for row in reading["actualNativeOperationReadings"].as_array().into_iter().flatten(){if row["actualOriginalNegativeDirective"]==true||row["originalClauseId"].as_u64().is_none_or(|id|!allowed.contains(&id)){continue;}for op in row["candidateOperations"].as_array().into_iter().flatten(){if op["operationId"]!="compose-publication"{continue;}let mut predicate=false;let mut target=false;for w in op["originalAcquiredRoleWitnesses"].as_array().into_iter().flatten(){if w["actualOriginalRoleAttachment"]=="competing-original-structural-role-head"||!(w["exactSourceConceptLabel"]==true||w["uniqueOriginalSourceSense"]==true){continue;}let role=w["actualSourceRole"].as_str().unwrap_or("");predicate|=role=="predicate";target|=matches!(role,"obj"|"iobj"|"object"|"nsubj:pass");}if predicate&&target{return true;}}}
  false
 }
-fn trace(root:&Value,p:&str)->Option<Value>{Some(json!({"pointer":p,"originalValue":root.pointer(p)?}))}
+/// Address original native result fields by reference; many source answers
+/// hold full image/document graphs. Do not copy all of them to author a
+/// handful of exact paragraphs or to calculate the same source identity.
+struct OriginalResult<'a>{fields:BTreeMap<&'static str,&'a Value>}
+impl<'a> OriginalResult<'a>{
+ fn new(s:&'a Interaction)->Self{Self{fields:BTreeMap::from([("answers",&s.answers),("meaning",&s.meaning),("plan",&s.plan),("capabilityPlans",&s.capability_plans)])}}
+ fn pointer(&self,p:&str)->Option<&'a Value>{let path=p.strip_prefix('/')?;let (first,remainder)=path.split_once('/').map_or((path,None),|(a,b)|(a,Some(b)));let root=*self.fields.get(first)?;if let Some(tail)=remainder{root.pointer(&format!("/{tail}"))}else{Some(root)}}
+ fn sha256(&self)->Option<String>{
+  use sha2::{Digest,Sha256};use std::io::Write;
+  struct HashWriter(Sha256);impl Write for HashWriter{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+  let mut writer=HashWriter(Sha256::new());serde_json::to_writer(&mut writer,&self.fields).ok()?;Some(format!("{:x}",writer.0.finalize()))
+ }
+}
+fn trace(root:&OriginalResult<'_>,p:&str)->Option<Value>{Some(json!({"pointer":p,"originalValue":root.pointer(p)?}))}
 fn sanitized_line(text:&str)->String{text.split_whitespace().collect::<Vec<_>>().join(" ")}
 
 // Derive a reusable visual argument program from the independently closed
@@ -109,7 +122,7 @@ fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool,blocker:&mut Valu
  let held=super::interaction_admission_extent(s).ok()?.saturating_mul(8);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20).checked_sub(held)?;
  let copy_capacity=(memory/512).min(budget.saturating_mul(8));let block_capacity=(memory/16_384).min(budget);
  let mut roots=BTreeSet::<String>::new();roots.insert(s.source.clone());let mut trace_rows=Vec::<Value>::new();let mut blocks=Vec::<Value>::new();let mut copy=String::new();
- let original=json!({"answers":s.answers,"meaning":s.meaning,"plan":s.plan,"capabilityPlans":s.capability_plans});
+ let original=OriginalResult::new(s);
  let mut append=|pointer:String,display:String,kind:&str|->Option<()>{if display.trim().is_empty()||display.contains('\0')||copy.len().saturating_add(display.len()).saturating_add(1)as u64>copy_capacity||blocks.len()as u64>=block_capacity{return None;}
   if !copy.is_empty(){copy.push('\n');}let start=copy.len();copy.push_str(&display);let end=copy.len();trace_rows.push(trace(&original,&pointer)?);blocks.push(json!({"kind":kind,"copyByteSpan":[start,end],"copyText":display,"answerPointer":pointer}));Some(())};
  for (i,section) in sections.iter().enumerate(){if c.load(Ordering::Acquire){return None;}let title=section["title"].as_str().filter(|v|!v.trim().is_empty())?;append(format!("/answers/sections/{i}/title"),format!("## {}",sanitized_line(title)),"derived-native-section-title")?;
@@ -125,10 +138,23 @@ fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool,blocker:&mut Valu
  Value::Object(o)=>for(k,v)in o{if matches!(k.as_str(),"sourceRoots"|"sources"|"supportSources"|"constraintSources"|"actualObservationRoots"){roots.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else if matches!(k.as_str(),"source"|"originalSource"|"sourceRoot"){if let Some(x)=v.as_str(){roots.insert(x.to_owned());}}else{pending.push(v);}},
  Value::Array(a)=>pending.extend(a),_=>{}
  }}
+ // The common source-contribution ledger may carry an attributed
+ // document proof after multiple independently resolved scopes. Its source
+ // byte identities must survive authoring, even without an argument plan.
+ let refs=s.evidence.explanatory_document_refs().ok()?;
+ for a in super::objective_executive::evidence_contributions(s){
+  if c.load(Ordering::Acquire){return None;}
+  let pins=&a["actualOriginalDocumentNativeQueryProof"]["actualOriginalSourcePins"];
+  for (root,pin) in pins.as_object().into_iter().flatten(){
+   if source_work==0{return None;}source_work-=1;
+   if refs.iter().any(|(r,h,scope,_)|*r==root.as_str()&&pin[0]==*h&&pin[1]==scope.as_str()){roots.insert(root.to_owned());}
+  }
+ }
+ drop(refs);
  let visual=&s.answers["visualAugmentation"];let visual_valid=visual["actualAnswerTraceIndependentlyRechecked"]==true&&visual["sourceRoot"]==s.source&&visual["sourceWorldTruthInferred"]==false&&visual["sourceTrace"].as_array().is_some_and(|r|!r.is_empty()&&r.iter().all(|v|v["pointer"].as_str().and_then(|p|original.pointer(p)).is_some_and(|a|*a==v["originalValue"])));
  let representation=if visual_valid{json!({"representation":visual["selectedRepresentation"],"sourceTrace":visual["sourceTrace"],"actualSourceTraceVerified":true,"sourceWorldTruthInferred":false})}else{Value::Null};
  let argument_visual=argument_visual_program(&s.answers,memory/4,&mut source_work,c);
- let original_answer_digest=crate::voice::scorer::sha256(serde_json::to_string(&original).ok()?.as_bytes());let lineage=json!({"schema":"asterion.control.semantic-publication-lineage/1","sourceRoot":s.source,"sourceRoots":roots,"originalObjective":s.text,"originalObjectiveSha256":crate::voice::scorer::sha256(s.text.as_bytes()),"originalAnswerSha256":original_answer_digest,"reportDigest":s.answers["reportDigest"],"sourceCopy":copy,"sourceTrace":trace_rows,"copyBlocks":blocks,"coordinatedVisualSemantics":representation,"coordinatedArgumentVisualProgram":argument_visual,"actualSourceTraceVerified":true,"allNativeSectionsPreserved":true,"actualEvidenceClosureVerified":verified,"actualOriginalContentScope":if verified{"verified-native-synthesis"}else{"native-source-proof-derived-draft"},"worldTruthEstablished":false,"originalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+ let original_answer_digest=original.sha256()?;let lineage=json!({"schema":"asterion.control.semantic-publication-lineage/1","sourceRoot":s.source,"sourceRoots":roots,"originalObjective":s.text,"originalObjectiveSha256":crate::voice::scorer::sha256(s.text.as_bytes()),"originalAnswerSha256":original_answer_digest,"reportDigest":s.answers["reportDigest"],"sourceCopy":copy,"sourceTrace":trace_rows,"copyBlocks":blocks,"coordinatedVisualSemantics":representation,"coordinatedArgumentVisualProgram":argument_visual,"actualSourceTraceVerified":true,"allNativeSectionsPreserved":true,"actualEvidenceClosureVerified":verified,"actualOriginalContentScope":if verified{"verified-native-synthesis"}else{"native-source-proof-derived-draft"},"worldTruthEstablished":false,"originalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
  let lineage_memory=super::super::engineering::resident_bytes(&lineage).ok()?.saturating_mul(64);if lineage_memory>memory{*blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(lineage_memory),"actualNativePublicationLineageRetained":true});return None;}
  let title=s.text.chars().take(150).collect::<String>();let mut child=grant.clone();child["memoryBytes"]=json!(memory);child["work"]=json!(source_work);let request=json!({"objective":s.text,"originalRequest":s.text,"sourceRoot":s.source,"source":{"kind":"editorial-publication","title":title,"prose":copy},"grant":child});
  let features=["warm palette","cool palette","dark background","light background","compact design","spacious design","serif typography","sans-serif typography","angular forms","smooth forms","restrained forms","expressive forms"].iter().map(|v|v.to_string()).collect::<Vec<_>>();let mut author=super::dialogue::author_visual_nominal_orders(s,&features);author["actualSourceAppearanceBasis"]=super::semantic_scene_creation::appearance_basis(s);author["visualMechanismCompetence"]=super::visual_render_review::competence_hint(s,&copy,&s.text);let candidate=match super::super::engineering::visual_document::compose_semantic_publication(&request,c,&lineage,&author){Ok(v)=>v,Err(error)=>{*blocker=json!({"kind":"publication-source","detail":error,"actualDocumentSourceCreated":false});return None;}};if candidate["state"]=="suspended"{*blocker=candidate["blocker"].clone();return None;}let work=candidate["workspaceWorkCharged"].as_u64()?;
@@ -140,12 +166,12 @@ fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool,blocker:&mut Valu
 /// form already exists. This creates a draft, not a new factual assertion.
 fn prepare_source_content(s:&mut Interaction)->Result<bool,String>{
     if s.answers["sections"].as_array().is_some_and(|v|!v.is_empty())&&s.answers["actualEvidenceClosureVerified"]==true{return Ok(true);}
-    let a=&s.answers;
-    let actual=a["actualOriginalDocumentNativeQueryProof"]["actualAttributedQueryProofEstablished"]==true||
+    let actual=super::objective_executive::evidence_contributions(s).into_iter().any(|a|
+        a["actualOriginalDocumentNativeQueryProof"]["actualAttributedQueryProofEstablished"]==true||
         a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().is_some_and(|r|r.iter().any(|o|o["originalEvidenceDigests"].as_array().is_some_and(|v|!v.is_empty())))||
         a["actualOriginalPassages"].as_array().is_some_and(|v|!v.is_empty())||
         a["argumentPlan"]["claims"].as_array().is_some_and(|v|!v.is_empty())||
-        a["formalEntailment"].is_object();
+        a["formalEntailment"].is_object());
     if !actual{return Ok(false);}
     let mut paragraphs=Vec::new();let mut original=Vec::new();
     for (i,row)in s.responses.iter().enumerate(){if let Some(text)=row["text"].as_str().filter(|v|!v.trim().is_empty()){paragraphs.push(json!(text));original.push(json!({"responseOrdinal":i,"exactTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalText":text,"originalNativeResponseBasis":row["basis"]}));}}
