@@ -18,12 +18,12 @@ impl Sink for Vec<f32>{
 }
 pub(super) fn touched_upper(v:usize,steps:usize)->usize{v.min(steps.saturating_mul(super::factored_output::group_width(v).saturating_add(1)))}
 fn body_count(n:usize,v:usize,width:usize)->usize{n-v*width-v}
-fn sparse_extent(n:usize,v:usize,width:usize,steps:usize)->u64{(body_count(n,v,width)as u64)*4+(touched_upper(v,steps)as u64)*(width as u64*4+192)}
+fn sparse_extent(n:usize,v:usize,width:usize,steps:usize)->u64{(body_count(n,v,width)as u64).saturating_mul(4).saturating_add((touched_upper(v,steps)as u64).saturating_mul((width as u64).saturating_mul(4).saturating_add(192)))}
 pub(super) fn gradient_extent(n:usize,v:usize,width:usize,steps:usize,factored:bool)->u64{
- let dense=(n as u64)*4;if factored{dense.min(sparse_extent(n,v,width,steps))}else{dense}
+ let dense=(n as u64).saturating_mul(4);if factored{dense.min(sparse_extent(n,v,width,steps))}else{dense}
 }
 pub(super) fn update_extent(n:usize,v:usize,width:usize,steps:usize,factored:bool)->u64{
- if factored&&sparse_extent(n,v,width,steps)<(n as u64)*4{body_count(n,v,width)as u64+(touched_upper(v,steps)as u64)*(width as u64+1)}else{n as u64}
+ if factored&&sparse_extent(n,v,width,steps)<(n as u64).saturating_mul(4){(body_count(n,v,width)as u64).saturating_add((touched_upper(v,steps)as u64).saturating_mul((width as u64).saturating_add(1)))}else{n as u64}
 }
 pub(super) enum Buffer{
  Dense(Vec<f32>),
@@ -31,7 +31,7 @@ pub(super) enum Buffer{
 }
 impl Buffer{
  pub(super) fn new(n:usize,v:usize,width:usize,steps:usize,factored:bool)->Self{
-  if factored&&sparse_extent(n,v,width,steps)<(n as u64)*4{Self::Sparse{width,v,n,embedding:BTreeMap::new(),body:vec![0.;body_count(n,v,width)],bias:BTreeMap::new()}}
+  if factored&&sparse_extent(n,v,width,steps)<(n as u64).saturating_mul(4){Self::Sparse{width,v,n,embedding:BTreeMap::new(),body:vec![0.;body_count(n,v,width)],bias:BTreeMap::new()}}
   else{Self::Dense(vec![0.;n])}
  }
  pub(super) fn squared_norm(&self)->f64{

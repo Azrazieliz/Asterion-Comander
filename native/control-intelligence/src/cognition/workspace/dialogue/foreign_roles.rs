@@ -176,11 +176,24 @@ fn source_additive_readings(s:&Interaction,text:&str,language:&str,pack:&control
  Ok(out)
 }
 pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{read_mode(s,text,language,grant,cancel,false)}
+fn relative_source_rows(s:&Interaction,text:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,lattice:&Value,grant:&Value,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if text!=s.text||!text.trim_end().ends_with(['?','？']){return Ok(None);}
+ let graphs=std::iter::once(graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();if !graphs.iter().any(|g|g["tokens"].as_array().is_some_and(|v|v.iter().any(|n|n["relation"]=="acl:relcl"))){return Ok(None);}let mut local=grant.clone();local["memoryBytes"]=json!(memory);
+ let meanings=super::scoped_predication::relative_query::meanings(s,&pack.model,Some(pack),&graphs,&local,cancel)?;
+ if meanings.is_empty(){return Ok(None);}let rows=meanings.into_iter().map(|meaning|{let proof=meaning["actualNativeRelativeClauseProgram"]["actualOriginalFiniteRoleProofs"].as_array().and_then(|v|v.last()).cloned().unwrap_or_default();json!({"meaning":meaning,"sourceEvidence":{"sourceLemma":proof["actualSourceLemma"],"sourcePredicateSpan":proof["actualOriginalFinitePredicate"]["byteSpan"],"completeSourceCoverage":true,"actualNativeRelativePredicateSource":proof}})}).collect::<Vec<_>>();let mut first=rows[0].clone();first["actualIndependentTypedForeignReadings"]=json!(rows);Ok(Some(first))
+}
 fn read_mode(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool,events:bool)->Result<Option<Value>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let newly_loaded=!control_language_structure::multilingual_pack::loaded(language);let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let available=if newly_loaded{memory.saturating_sub(pack.manifest["residentBytes"].as_u64().unwrap_or(0))}else{memory};
  let graph=control_language_structure::analyze(&pack.model,text,available,cancel)?;
  if graph["tokens"].as_array().is_some_and(|v|v.iter().any(quantified_operator)){return Ok(None);}
+ // Native restrictive clauses query an actual shared antecedent. Reuse
+ // an already acquired original lattice across all ordinary routes.
+ let mut relative_lattice=None;
+ if text==s.text&&graph["tokens"].as_array().is_some_and(|v|v.iter().any(|n|n["relation"]=="acl:relcl"))&&text.trim_end().ends_with(['?','？']){
+  let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?;
+  if let Some(row)=relative_source_rows(s,text,pack,&graph,&lattice,grant,available,cancel)?{return Ok(Some(row));}relative_lattice=Some(lattice);
+ }
  if events&&event_frame::probe(pack,&graph){
   let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?;let mut rows=event_frame::read_rows(s,text,pack,&graph,&lattice,grant,cancel)?;
   if !rows.is_empty(){let mut first=rows[0].clone();first["actualIndependentEventReadings"]=json!(rows);return Ok(Some(first));}
@@ -194,7 +207,8 @@ fn read_mode(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicB
  if rows.len()==1&&!text.trim_end().ends_with('?')&&rows[0]["sourceEvidence"]["sourceAttestedCount"].as_u64().unwrap_or(0)>0&&rows[0]["sourceEvidence"]["negativeMarkers"].as_array().is_some_and(Vec::is_empty)&&rows[0]["sourceEvidence"]["competingPredictedMorphology"]!=true&&graph["tokens"].as_array().is_some_and(|tokens|tokens.iter().filter(|n|matches!(n["relation"].as_str(),Some("root"|"nsubj"|"obj"|"obl"|"obl:arg"))).all(|n|n["decisionMargin"].as_i64().unwrap_or(0)>256)){
   let mut row=rows.pop().unwrap();row["sourceEvidence"]["decisiveDirectSourceStructureFastPath"]=json!(true);row["meaning"]["foreignRoleShape"]=row["sourceEvidence"].clone();return Ok(Some(row));
  }
- let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?;
+ let lattice=match relative_lattice{Some(v)=>v,None=>control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?};
+ if let Some(row)=relative_source_rows(s,text,pack,&graph,&lattice,grant,available,cancel)?{return Ok(Some(row));}
  for (i,p) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){rows.extend(derive(s,text,language,pack,&p["graph"],i+1,cancel));}
  if rows.is_empty(){let graphs=std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();rows=interrogative_role_projection(s,text,language,pack,&graphs);if rows.is_empty(){rows=source_additive_readings(s,text,language,pack,&graphs,available,cancel)?;}}
  // An explicitly delimited clause (e.g. a teaching pair's source span) may

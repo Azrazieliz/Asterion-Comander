@@ -5,7 +5,22 @@ use super::*;
 pub(super) mod working_context;
 pub(super) fn request_scope()->impl Drop{working_context::request_scope()}
 pub(super) fn scoped_atom_aliases(s:&Interaction,a:&Atom)->Vec<Value>{working_context::acquire(s).atom_aliases(a)}
+/// A local nominal source alias follows a corrected proposition's actual
+/// unchanged role lineage. It is considered at the exact current original
+/// nominal occurrence and cannot become a global spelling/entity mapping.
+pub(super) fn native_role_slot(relation:&str)->Option<usize>{match relation.split(':').next().unwrap_or(""){"nsubj"=>Some(if relation=="nsubj:pass"{1}else{0}),"obj"=>Some(1),"iobj"=>Some(2),"obl"=>Some(if relation=="obl:agent"{0}else{3}),_=>None}}
+pub(super) fn scoped_nominal_alias_resolution(s:&Interaction,phrase:&str,language:&str,slot:usize,span:&Value)->Option<Result<Value,Value>>{
+ let(a,b)=span[0].as_u64().zip(span[1].as_u64())?;let literal=s.text.get(a as usize..b as usize)?;if normalized(literal)!=normalized(phrase){return None;}let index=working_context::acquire(s);let (aliases,receipt)=index.scoped_nominal_aliases(&normalized(literal),language,slot);if aliases.is_empty(){return None;}
+ let mut candidates=BTreeMap::<String,Value>::new();for alias in aliases{let Some(entity)=alias["actualCanonicalParticipant"].as_str()else{continue;};let Some(f)=s.knowledge.bases.iter().find(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&alias["actualLiveCanonicalScopedFactId"]==f.id&&alias["actualLiveCanonicalScopedFactSources"]==json!(f.sources)&&alias["actualCanonicalScopedAtomKey"]==f.atom.key())else{continue;};let row=candidates.entry(entity.to_owned()).or_insert_with(||json!({"entity":entity,"actualOriginalCurrentNominalOccurrenceSpan":[a,b],"actualOriginalCurrentNominalOccurrenceText":literal,"actualCurrentOriginalSource":s.source,"actualSourceScopedCorrectionRoleAlias":true,"actualSourceRoleSlot":slot,"actualSourceScopedAliasWitnesses":[],"sourceRoots":[],"mentionWitnesses":[],"actualScopedAliasLineageAdmission":receipt,"currentProofRevalidated":true,"pragmaticReadingNotFactualIdentity":true}));let roots=row["sourceRoots"].as_array_mut().unwrap();for root in alias["sourceRoots"].as_array().into_iter().flatten(){if !roots.contains(root){roots.push(root.clone());}}let witness=json!({"id":f.id,"atom":f.atom,"sources":f.sources});let witnesses=row["mentionWitnesses"].as_array_mut().unwrap();if !witnesses.contains(&witness){witnesses.push(witness);}row["actualSourceScopedAliasWitnesses"].as_array_mut().unwrap().push(alias);}
+ if candidates.is_empty(){return None;}if candidates.len()==1{return Some(Ok(candidates.into_values().next().unwrap()));}Some(Err(json!({"kind":"source-scoped-role-alias-reference-ambiguity","originalMentionSpan":[a,b],"originalMention":literal,"slot":slot,"options":candidates.keys().collect::<Vec<_>>(),"sourceWitnesses":candidates,"actualAllEligibleSourceScopedAliasIdentitiesPreserved":true})))
+}
 
+
+/// A recorded local alias must still occur in the current live source
+/// revision lineage, not merely have a still-present endpoint entity.
+pub(super) fn scoped_alias_receipt_live(s:&Interaction,row:&Value)->bool{
+ let mut pending=vec![row];let mut actual=vec![];while let Some(v)=pending.pop(){match v{Value::Array(a)=>pending.extend(a),Value::Object(o)=>{if let Some(aliases)=o.get("actualSourceScopedAliasWitnesses").and_then(Value::as_array){actual.extend(aliases);}for field in ["actualIndependentUnchangedScopedRoleAlias","actualIndependentCompatibleSourceReferenceWitnesses"]{if let Some(v)=o.get(field){pending.push(v);}}},_=>{}}}if actual.is_empty(){return true;}let index=working_context::acquire(s);actual.into_iter().all(|alias|{let Some((spelling,language))=alias["actualOriginalOwnerRoleSpelling"].as_str().zip(alias["actualOriginalRoleSpellingLanguage"].as_str())else{return false;};let Some(slot)=alias["actualCanonicalScopedRoleSlot"].as_u64()else{return false;};let (rows,_)=index.scoped_nominal_aliases(&normalized(spelling),language,slot as usize);rows.iter().any(|row|row==alias)})
+}
 pub(super) fn normalized(s:&str)->String{
  s.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ")
 }

@@ -3,6 +3,7 @@
 //! source argument identities, not just a scalar return value. Attribution
 //! and exact role binding are independent of observed implementation output.
 use super::*;
+#[path="repository_object_expression_contracts.rs"] pub(super) mod generalized;
 #[derive(Clone,Debug,PartialEq,Eq)]
 struct Token{word:String,literal:Option<Value>}
 fn tokenize(s:&str)->Vec<Token>{
@@ -84,11 +85,11 @@ fn parse_clause(tokens:&[Token],class:&Class,m:&Method,attributed:bool,invariant
  let separators=tokens.iter().enumerate().filter(|(_,t)|matches!(t.word.as_str(),"if"|"when"|"unless")).map(|(i,_)|i).collect::<Vec<_>>();
  let (body,condition)=if let [i]=separators.as_slice(){
   let negated=tokens[*i].word=="unless";
-  if *i==0{let comma=tokens.iter().position(|t|t.word==","||t.word=="then")?;let g=guard(&tokens[1..comma],class,m)?;(&tokens[comma+1..],Some(json!({"guard":g,"negated":negated}))) }
-  else{let g=guard(&tokens[i+1..],class,m)?;(&tokens[..*i],Some(json!({"guard":g,"negated":negated})))}
+  if *i==0{let comma=tokens.iter().position(|t|t.word==","||t.word=="then")?;let g=guard(&tokens[1..comma],class,m).or_else(||generalized::predicate(&tokens[1..comma],class,m,generalized::Phase::Before,0))?;(&tokens[comma+1..],Some(json!({"guard":g,"negated":negated}))) }
+  else{let g=guard(&tokens[i+1..],class,m).or_else(||generalized::predicate(&tokens[i+1..],class,m,generalized::Phase::Before,0))?;(&tokens[..*i],Some(json!({"guard":g,"negated":negated})))}
  }else if separators.is_empty(){(tokens,None)}else{return None;};
- let body=strip_subject(body,class,m,true)?;let mut rule=relation(body,class,m)?;
- if invariant&&rule["constructive"]==true&&rule["operation"]!="unchanged"{return None;}
+ let body=strip_subject(body,class,m,true)?;let advanced=invariant||body.iter().any(|t|matches!(t.word.as_str(),"previous"|"updated"|"after"|"before"|"number"|"count"|"sum"|"length"|"total"|"where"|"whose"));let mut rule=(if !invariant{generalized::return_relation(body,class,m)}else{None}).or_else(||if advanced{generalized::relation(body,class,m,invariant).or_else(||relation(body,class,m))}else{relation(body,class,m).or_else(||generalized::relation(body,class,m,false))})?;
+ if invariant&&rule["constructive"]==true&&rule["operation"]!="unchanged"&&rule["actualPostStateInvariant"]!=true{return None;}
  if invariant&&rule["operation"]=="unchanged"{return None;}
  if let Some(condition)=condition{rule["condition"]=condition;}
  Some(rule)
@@ -118,57 +119,79 @@ pub(super) fn derive(objective:&str,module:&Module,class:&Class,m:&Method)->R<Ve
  }
  Ok(out)
 }
-fn value(expr:&Value,state:&Value,args:&Value)->Option<Value>{match expr["kind"].as_str()?{"literal"=>expr.get("value").cloned(),"member"=>state.get(expr["name"].as_str()?).cloned(),"argument"=>args.get(expr["name"].as_str()?).cloned(),_=>None}}
+fn value(expr:&Value,state:&Value,args:&Value)->Option<Value>{generalized::evaluate(expr,state,args,state)}
 fn compare(a:&Value,b:&Value,op:&str)->Option<bool>{match op{"eq"=>Some(a==b),"ne"=>Some(a!=b),_=>{if let Some((a,b))=a.as_i64().zip(b.as_i64()){return Some(match op{"gt"=>a>b,"ge"=>a>=b,"lt"=>a<b,"le"=>a<=b,_=>return None});}let(a,b)=a.as_f64().zip(b.as_f64())?;if !a.is_finite()||!b.is_finite(){return None;}Some(match op{"gt"=>a>b,"ge"=>a>=b,"lt"=>a<b,"le"=>a<=b,_=>return None})}}}
-fn condition(rule:&Value,state:&Value,args:&Value)->Option<bool>{if rule.get("condition").is_none(){return Some(true);}let c=&rule["condition"];let g=&c["guard"];let a=value(&g["left"],state,args)?;let z=value(&g["right"],state,args)?;let matched=compare(&a,&z,g["operator"].as_str()?)?;Some(if c["negated"]==true{!matched}else{matched})}
-fn transition(rule:&Value,state:&Value,args:&Value)->Option<Value>{let prior=state.get(rule["member"].as_str()?)?;let op=rule["operation"].as_str()?;
+fn condition(rule:&Value,state:&Value,args:&Value)->Option<bool>{if rule.get("condition").is_none(){return Some(true);}let c=&rule["condition"];let matched=generalized::guard_value(&c["guard"],state,args)?;Some(if c["negated"]==true{!matched}else{matched})}
+fn transition(rule:&Value,state:&Value,args:&Value)->Option<Value>{let op=rule["operation"].as_str()?;if op=="assign"{return value(&rule["operand"],state,args);}let prior=state.get(rule["member"].as_str()?)?;
  match op{"unchanged"=>Some(prior.clone()),"assign"=>value(&rule["operand"],state,args),"add"|"subtract"=>{let operand=value(&rule["operand"],state,args)?;if let Some((a,z))=prior.as_i64().zip(operand.as_i64()){return if op=="add"{a.checked_add(z)}else{a.checked_sub(z)}.map(|n|json!(n));}let(a,z)=prior.as_f64().zip(operand.as_f64())?;let n=if op=="add"{a+z}else{a-z};n.is_finite().then(||json!(n))},"clear"=>if prior.is_array(){Some(json!([]))}else if prior.is_object(){Some(json!({}))}else if prior.is_string(){Some(json!(""))}else{None},"append"|"remove-one"=>{let mut items=prior.as_array()?.clone();let operand=value(&rule["operand"],state,args)?;if op=="append"{items.push(operand);}else{let position=items.iter().position(|v|*v==operand)?;items.remove(position);}Some(json!(items))},_=>None}
 }
 fn satisfied(rule:&Value,state:&Value,args:&Value,after:&Value)->Option<(bool,Option<Value>)>{
- let actual=after.get(rule["member"].as_str()?)?;
- if rule["constructive"]==true{let wanted=transition(rule,state,args)?;return Some((actual==&wanted,Some(wanted)));}
+ if matches!(rule["operation"].as_str(),Some("derived-expression"|"derived-membership")){return generalized::satisfaction(rule,state,args,after);}
+ let actual=after.get(rule["member"].as_str()?);
+ if rule["constructive"]==true{let wanted=transition(rule,state,args)?;return Some((actual==Some(&wanted),Some(wanted)));}
+ let Some(actual)=actual else{return Some((false,None));};
  match rule["operation"].as_str()?{"nonnegative"=>Some((compare(actual,&json!(0),"ge")?,None)),"minimum"|"maximum"=>{let target=value(&rule["operand"],state,args)?;Some((compare(actual,&target,if rule["operation"]=="minimum"{"ge"}else{"le"})?,None))},"unique"=>{let list=actual.as_array()?;Some((list.iter().enumerate().all(|(i,x)|!list[..i].contains(x)),None))},_=>None}
 }
-pub(super) fn assess(contracts:&[Value],before:&Value,args:&Value,after:&Value)->Vec<Value>{
+pub(super) fn assess(contracts:&[Value],before:&Value,args:&Value,after:&Value)->Vec<Value>{assess_internal(contracts,before,args,after,None)}
+pub(super) fn assess_with_result(contracts:&[Value],before:&Value,args:&Value,after:&Value,result:&Value)->Vec<Value>{assess_internal(contracts,before,args,after,Some(result))}
+fn assess_internal(contracts:&[Value],before:&Value,args:&Value,after:&Value,result:Option<&Value>)->Vec<Value>{
  let mut out=vec![];for rule in contracts{
   if rule["operation"]=="source-json-persistence"{
    if let Some(row)=super::repository_owned_resources::persistence_assessment(rule,before,after){out.push(row);}else{out.push(json!({"contractId":rule["id"],"active":Value::Null,"actualIndependentStateRelation":rule}));}
    continue;
   }
   let active=condition(rule,before,args);let Some(true)=active else{out.push(json!({"contractId":rule["id"],"active":active,"actualIndependentStateRelation":rule}));continue;};
+  if rule["operation"]=="derived-return-expression"{
+   let expected=generalized::evaluate(&rule["expression"],before,args,after);let mut row=json!({"contractId":rule["id"],"active":true,"member":"$result","actualIndependentStateRelation":rule,"actualIndependentlyDerivedReturnContract":true,"actualOriginalReturnObservationAvailable":result.is_some()});
+   if let (Some(expected),Some(actual))=(expected,result){row["matched"]=json!(actual==&expected);row["expectedReturnValue"]=expected;row["actualMethodReturnValue"]=actual.clone();}
+   out.push(row);continue;
+  }
   let result=satisfied(rule,before,args,after);let mut row=json!({"contractId":rule["id"],"active":true,"member":rule["member"],"actualIndependentStateRelation":rule,"actualStatePostValue":rule["member"].as_str().and_then(|member|after.get(member))});
-  if let Some((matched,expected))=result{row["matched"]=json!(matched);if let Some(expected)=expected{row["expectedMemberValue"]=expected;}}
+  if rule["operation"]=="derived-expression"{let mut members=BTreeSet::new();let mut arguments=BTreeSet::new();generalized::before_dependencies(&rule["expression"],&mut members);generalized::argument_dependencies(&rule["expression"],&mut arguments);row["actualOriginalBeforeState"]=Value::Object(members.into_iter().filter_map(|k|before.get(&k).map(|v|(k,v.clone()))).collect());row["actualOriginalArguments"]=Value::Object(arguments.into_iter().filter_map(|k|args.get(&k).map(|v|(k,v.clone()))).collect());}
+  if let Some((matched,expected))=result{
+   row["matched"]=json!(matched);
+   if !matched&&(rule["actualPostStateInvariant"]==true||rule["actualOriginalSourceContractEvidence"]["actualClassWideInvariant"]==true){
+    let already_broken=satisfied(rule,before,args,before).is_some_and(|(m,_)|!m);
+    let mut dependencies=BTreeSet::new();generalized::after_dependencies(&rule["expression"],&mut dependencies);if let Some(member)=rule["member"].as_str(){dependencies.insert(member.into());}
+    let unchanged=dependencies.iter().all(|member|before.get(member)==after.get(member));
+    row["actualViolationInheritedFromPreState"]=json!(already_broken&&unchanged);row["actualOriginalInvariantDependencyMembers"]=json!(dependencies);
+   }
+   if let Some(expected)=expected{row["expectedMemberValue"]=expected;}
+  }
   out.push(row);
  }out
 }
 /// A full repair fitting target is constructed from independent constructive
 /// member relations. Conflicting or nonconstructive requirements remain
 /// evidence, never supply invented state values to causal synthesis.
-pub(super) fn expected_state(observations:&[Value],actual:&Value)->Option<Value>{
- let mut state=actual.as_object()?.clone();let mut claims=BTreeMap::<String,Value>::new();
- for row in observations.iter().filter(|r|r["active"]==true){if row["matched"]==false&&row.get("expectedMemberValue").is_none(){return None;}
-  let Some(target)=row.get("expectedMemberValue")else{continue;};let member=row["member"].as_str()?.to_owned();if claims.get(&member).is_some_and(|v|v!=target){return None;}claims.insert(member,target.clone());
- }
- state.extend(claims);Some(Value::Object(state))
-}
+pub(super) fn expected_state(observations:&[Value],actual:&Value)->Option<Value>{generalized::resolve_post_state(observations,actual)}
 /// Independent previously observed relations must hold; only fields with a
 /// constructive previously violated requirement may change on a repair.
 pub(super) fn compare_candidate(old:&[Value],new:&[Value],before:&Value,after:&Value)->(bool,bool){
  let mut allowed=BTreeSet::new();let mut resource_paths=BTreeSet::new();let mut improvement=false;
- for row in old.iter().filter(|r|r["active"]==true&&r["matched"].is_boolean()){
+ for row in old.iter().filter(|r|r["active"]==true&&r["matched"].is_boolean()&&r["actualViolationInheritedFromPreState"]!=true){
   let Some(other)=new.iter().find(|r|r["contractId"]==row["contractId"])else{return(false,false);};
   if row["matched"]==true&&other["matched"]!=true{return(false,false);}
   if row["matched"]==false&&other["matched"]==true{
-   if let Some(member)=row["member"].as_str(){allowed.insert(member.to_owned());}
+   if let Some(member)=row["member"].as_str().filter(|m|*m!="$result"){allowed.insert(member.to_owned());}
    if let Some(path)=row["actualResourcePath"].as_str(){resource_paths.insert(path.to_owned());}
    improvement=true;
   }
  }
- if new.iter().any(|r|r["active"]==true&&r["matched"]==false&&!old.iter().any(|o|o["contractId"]==r["contractId"]&&o["matched"]==false)){return(false,false);}
+ if new.iter().any(|r|r["active"]==true&&r["matched"]==false&&r["actualViolationInheritedFromPreState"]!=true&&!old.iter().any(|o|o["contractId"]==r["contractId"]&&o["matched"]==false)){return(false,false);}
+ loop{let count=allowed.len();for row in old.iter().filter(|r|r["active"]==true&&r["matched"]==true&&r["actualIndependentStateRelation"]["operation"]=="derived-expression"){
+  let Some(candidate)=new.iter().find(|r|r["contractId"]==row["contractId"]&&r["active"]==true&&r["matched"]==true)else{continue;};
+  let Some(member)=candidate["member"].as_str()else{continue;};let mut dependencies=BTreeSet::new();generalized::after_dependencies(&row["actualIndependentStateRelation"]["expression"],&mut dependencies);
+  if !dependencies.is_disjoint(&allowed){allowed.insert(member.into());}
+ }if allowed.len()==count{break;}}
  let changed=actual_member_changes(before,after);let preserved=changed.iter().all(|r|r["actualMember"].as_str().is_some_and(|m|allowed.contains(m)));
  let store=super::repository_owned_resources::STORE;
  let preserved=preserved&&(before.get(store)==after.get(store)||super::repository_owned_resources::unrelated_namespace_preserved(&before[store],&after[store],&resource_paths));
  (preserved,improvement&&preserved)
+}
+pub(super) fn return_repaired(old:&[Value],new:&[Value])->bool{
+ let contradicted=old.iter().filter(|r|r["actualIndependentlyDerivedReturnContract"]==true&&r["active"]==true&&r["matched"]==false).collect::<Vec<_>>();
+ !contradicted.is_empty()&&contradicted.iter().all(|r|new.iter().any(|z|z["contractId"]==r["contractId"]&&z["matched"]==true))
 }
 /// Produce both sides of source-attributed relational guards using the
 /// actual reachable receiver values. Generic typed probes do not guarantee
@@ -179,8 +202,15 @@ pub(super) fn argument_witnesses(contracts:&[Value],before:&Value,base:&[Value],
  for args in base{
   let Some(fields)=args.as_object()else{continue;};
   for rule in contracts{
-   let guard=&rule["condition"]["guard"];if !guard.is_object(){continue;}
-   for (left,right)in [(&guard["left"],&guard["right"]),(&guard["right"],&guard["left"]) ]{
+   let guard=&rule["condition"]["guard"];if !guard.is_object(){continue;}let mut atoms=vec![];generalized::guard_atoms(guard,&mut atoms);
+   for guard in atoms{
+    if guard["kind"]=="membership"&&guard["item"]["kind"]=="argument"{
+     let arg=guard["item"]["name"].as_str().unwrap_or("");let projection=shape["fields"].get(arg);let collection=value(&guard["collection"],before,args);
+     if let (Some(projection),Some(collection))=(projection,collection){let candidates=if let Some(items)=collection.as_array(){items.iter().take(2).cloned().collect::<Vec<_>>()}else if let Some(fields)=collection.as_object(){fields.keys().take(2).map(|k|json!(k)).collect::<Vec<_>>()}else{vec![]};
+      for witness in candidates{if source_projection::matches_value_shape(projection,&witness).unwrap_or(false){let mut candidate=fields.clone();candidate.insert(arg.to_owned(),witness);let candidate=Value::Object(candidate);if !rows.contains(&candidate){rows.push(candidate);}}}
+     }
+    }
+    for (left,right)in [(&guard["left"],&guard["right"]),(&guard["right"],&guard["left"]) ]{
     if left["kind"]!="argument"{continue;}let Some(arg)=left["name"].as_str()else{continue;};let Some(target)=value(right,before,args)else{continue;};let Some(projection)=shape["fields"].get(arg)else{continue;};
     let mut witnesses=vec![target.clone()];let step=if fresh{2}else{1};
     if let Some(n)=target.as_i64(){for candidate in [n.checked_sub(step),n.checked_add(step)].into_iter().flatten(){witnesses.push(json!(candidate));}}
@@ -191,7 +221,7 @@ pub(super) fn argument_witnesses(contracts:&[Value],before:&Value,base:&[Value],
      let mut candidate=fields.clone();candidate.insert(arg.to_owned(),witness);let candidate=Value::Object(candidate);
      if !rows.contains(&candidate){rows.push(candidate);}
     }
-   }
+   }}
   }
   if !rows.contains(args){rows.push(args.clone());}
  }

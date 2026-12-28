@@ -69,7 +69,7 @@ fn scoped(q:&Value,selected:&BTreeSet<String>)->Value{
  // discovery or construction requests. No oracle labels are accessible to
  // the original goal planner or original-input execution path.
  json!({"objective":q["objective"],"sourceObservations":rows("sourceObservations"),"sourceScopes":rows("sourceScopes"),
-    "originalExplanatoryDocuments":rows("originalExplanatoryDocuments"),"catalog":q["catalog"],"grant":q["grant"],"externalEffectsAuthorized":false})
+    "originalExplanatoryDocuments":rows("originalExplanatoryDocuments"),"catalog":q["catalog"],"actualCurrentRetainedProjectCapabilityPins":q["actualCurrentRetainedProjectCapabilityPins"],"grant":q["grant"],"externalEffectsAuthorized":false})
 }
 fn original_revision(q:&Value)->String{
  let mut body=json!({"objective":q["objective"],"studyPartitions":q["studyPartitions"],
@@ -77,7 +77,7 @@ fn original_revision(q:&Value)->String{
     .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>(),
   "retainedSkills":q["skills"].as_object().into_iter().flatten().map(|(k,r)|json!([k,r["digest"]])).collect::<Vec<_>>(),
   "actualHostRevalidatedDurableExperienceWitnessDigests":q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|&r["witnessDigest"]).collect::<Vec<_>>(),
-  "catalogRevision":q["catalog"]["catalogRevision"],"reviewedOriginalStudyScope":q["reviewedOriginalStudyScope"]});
+  "catalogRevision":q["catalog"]["catalogRevision"],"actualCurrentRetainedProjectCapabilityPins":q["actualCurrentRetainedProjectCapabilityPins"],"reviewedOriginalStudyScope":q["reviewedOriginalStudyScope"]});
  if q["actualHostRevalidatedNativeOutcomeStudies"].as_array().is_some_and(|a|!a.is_empty())||q["actualHostNativeCaseCoverageTransportComplete"]==false{body["actualHostRevalidatedNativeOutcomeStudyScopeDigest"]=json!(sha(&q["actualHostRevalidatedNativeOutcomeStudies"].to_string()));body["actualHostNativeCaseCoverageTransportComplete"]=q["actualHostNativeCaseCoverageTransportComplete"].clone();}
  sha(&body.to_string())
 }
@@ -117,9 +117,20 @@ fn finish(v:&Value,state:&str,detail:Value)->Value{
  let selected_result=selected["node"].as_str().and_then(|node|v["actualOriginalExecution"]["outputs"].get(node))
    .and_then(|output|selected["outputPath"].as_str().and_then(|path|output.pointer(path)));
  let executed=v["actualOriginalExecution"]["state"]=="completed"&&selected_result.is_some();
+ let mut assessment=v["wholeGoalIndependentAssessment"].clone();
+ let harvest=&v["wholeGoalIndependentAssessment"]["actualIndependentlyQualifiedHarvestedTerminalMechanism"];
+ let harvested=whole&&executed&&v["actualHarvestedCurrentOriginalExecution"]["matchedActualOriginalGoalResult"]==true&&harvest["actualAllOriginalTerminalBehaviorsPreserved"]==true;
+ if harvested{
+  assessment["actualOriginalComposedGraphCapsule"]=assessment["capsule"].clone();
+  assessment["actualOriginalWholeGraphAssessmentReceipts"]=assessment["originalOutcomeComparisonReceipts"].clone();
+  assessment["capsule"]=harvest["capsule"].clone();
+  assessment["actualEvaluatedCapsuleDigest"]=harvest["capsule"]["body"]["preAssessmentCapsuleDigest"].clone();
+  assessment["originalOutcomeComparisonReceipts"]=json!(harvest["actualCompleteOriginalIndependentComparisons"].as_array().into_iter().flatten().map(|r|json!({"observedInputSha256":r["actualProjectedSemanticInputSha256"],"expectedOutcomeSha256":r["expectedOutcomeSha256"],"actualOutputSha256":r["actualHarvestedOutputSha256"],"matchedIndependentOriginalOutcome":r["matchedIndependentOriginalOutcome"],"actualExecutionReceipts":r["actualExecutionReceipts"]})).collect::<Vec<_>>());
+  assessment["actualSelectedHarvestedPortableMechanism"]=json!(true);
+ }
  json!({"state":state,"originalGoalDraft":v["goalDraft"],"actualSourceDerivedCompetenceAcquisitions":v["actualAcquiredCompetences"],"actualSourceDerivedTransitionCompetenceAcquisitions":v["actualAuxiliaryTransitionCompetences"],"actualRedundantCompetenceComparisons":v["actualRedundantCompetenceComparisons"],
-  "actualOriginalGoalReplanningHistory":v["replanningHistory"],"wholeGoalIndependentAssessment":v["wholeGoalIndependentAssessment"],
-  "portableGoalCapsule":if whole{v["wholeGoalIndependentAssessment"]["capsule"].clone()}else{Value::Null},
+  "actualOriginalGoalReplanningHistory":v["replanningHistory"],"wholeGoalIndependentAssessment":assessment,
+  "portableGoalCapsule":if whole{assessment["capsule"].clone()}else{Value::Null},"actualHarvestedCurrentOriginalExecution":v["actualHarvestedCurrentOriginalExecution"],"actualSelectedHarvestedPortableMechanism":harvested,
   "wholeGoalSourceDisjointAssessmentPassed":whole,"actualOriginalGoalExecutionEstablished":executed,"actualOriginalGoalExecution":v["actualOriginalExecution"],"actualSelectedOriginalGoalResult":selected_result,
   "actualSelectedOriginalGoalResultDigest":selected_result.map(|r|sha(&r.to_string())),
   "sourceRelationalPrincipleEvidence":v["sourceRelationalPrincipleEvidence"],"nextOriginalStudyRequirement":detail,"historicalHoldoutLabelsUsedInGoalDiscoveryOrConstruction":false,"transientCapabilitiesActivated":false,
@@ -302,8 +313,36 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
    v["actualOriginalExecution"]=actual.clone();
    let selected=&v["goalDraft"]["body"]["selectedGoal"];
    let terminal=selected["node"].as_str().and_then(|node|actual["outputs"].get(node)).and_then(|out|selected["outputPath"].as_str().and_then(|path|out.pointer(path)));
-   if actual["state"]=="completed"&&terminal.is_some(){Ok(finish(&v,"unified-goal-learning-study-qualified",Value::Null))}
-   else{Ok(finish(&v,"original-goal-study-execution-unqualified",actual))}
+   if actual["state"]=="completed"&&terminal.is_some(){
+    let harvested=&v["wholeGoalIndependentAssessment"]["actualIndependentlyQualifiedHarvestedTerminalMechanism"];
+    if harvested["actualAllOriginalTerminalBehaviorsPreserved"]==true{
+     match goal_composite_skill::harvested_current_original_input(harvested,&v["compiledDefinition"]){
+      Ok(Some(input))=>{
+       match native_skill::start(&json!({"capsule":harvested["capsule"],"inputs":{"step1":input},"requestId":format!("harvest-current-{}",&original_revision(q)[..16]),"grant":q["grant"]}),c){
+        Ok(start)=>{v["harvestCurrentChild"]=start["checkpoint"].clone();v["phase"]=json!("harvest-original-execution");return Ok(suspended(&v,"checking the independently qualified reusable terminal mechanism on the actual original goal input"));},
+        Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_TYPE")||e.starts_with("E_SCOPE")=>{},
+        Err(e)=>return Err(e)
+       }
+      },Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)
+     }
+    }
+    Ok(finish(&v,"unified-goal-learning-study-qualified",Value::Null))
+   }else{Ok(finish(&v,"original-goal-study-execution-unqualified",actual))}
+  }
+  Some("harvest-original-execution")=>{
+   let harvest=&v["wholeGoalIndependentAssessment"]["actualIndependentlyQualifiedHarvestedTerminalMechanism"];
+   let Some(current_input)=goal_composite_skill::harvested_current_original_input(harvest,&v["compiledDefinition"])?else{return Ok(finish(&v,"unified-goal-learning-study-qualified",Value::Null));};
+   let input_digest=native_skill::whole_input_witness_digest(&json!({"step1":current_input}))?;
+   if v["harvestCurrentChild"]["value"]["capsule"]["digest"]!=harvest["capsule"]["digest"]||v["harvestCurrentChild"]["value"]["externalInputDigest"]!=input_digest{return Err("E_INTEGRITY: exact harvested original execution input changed".into());}
+   let result=match native_skill::resume(&json!({"checkpoint":v["harvestCurrentChild"],"grant":q["grant"]}),c){
+    Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_TYPE")||e.starts_with("E_SCOPE")=>return Ok(finish(&v,"unified-goal-learning-study-qualified",Value::Null)),Err(e)=>return Err(e)};
+   if result["state"]=="suspended"{v["harvestCurrentChild"]=result["checkpoint"].clone();return Ok(suspended(&v,"checking the harvested original terminal mechanism"));}
+   let selected=&v["goalDraft"]["body"]["selectedGoal"];
+   let original=selected["node"].as_str().and_then(|node|v["actualOriginalExecution"]["outputs"].get(node)).and_then(|out|selected["outputPath"].as_str().and_then(|path|out.pointer(path)));
+   let output_role=harvest["actualSelectedOriginalOutputRole"].as_str();
+   let matched=result["state"]=="completed"&&original.is_some_and(|expected|output_role.and_then(|role|result["results"]["step1"].get(role))==Some(expected));
+   v["actualHarvestedCurrentOriginalExecution"]=json!({"matchedActualOriginalGoalResult":matched,"actualIndependentHarvestedCapsuleDigest":v["wholeGoalIndependentAssessment"]["actualIndependentlyQualifiedHarvestedTerminalMechanism"]["capsule"]["digest"],"actualOriginalResultDigest":original.map(|x|sha(&x.to_string())),"actualNewTerminalExecution":result,"externalEffectsAuthorized":false});
+   Ok(finish(&v,"unified-goal-learning-study-qualified",Value::Null))
   }
   _=>Err("E_INTEGRITY: unknown original goal study cursor phase".into())
  }

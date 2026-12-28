@@ -8,7 +8,7 @@ use super::{Checkpoint,BOS,numerics,gradient_storage::Sink};
 pub(super) fn group_width(v:usize)->usize{
  let w=v.isqrt().max(1);w+usize::from(w*w<v)
 }
-pub(super) fn groups(v:usize)->usize{let w=group_width(v);(v+w-1)/w}
+pub(super) fn groups(v:usize)->usize{let w=group_width(v);v.div_ceil(w)}
 pub(super) fn group_extent(v:usize)->usize{groups(v)+group_width(v)}
 fn softmax(mut logits:Vec<f32>)->Vec<f32>{let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max);let z=logits.iter_mut().map(|v|{*v=(*v-max).exp();*v}).sum::<f32>();for v in &mut logits{*v/=z;}logits}
 pub(super) struct Target{pub confidence:f32,group:Option<(usize,Vec<f32>)>,start:usize,tokens:Vec<f32>}

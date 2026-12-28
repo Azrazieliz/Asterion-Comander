@@ -812,7 +812,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject q=new JSONObject().put("operation",ControlGoalLearningCycleWork.NATIVE).put("objective",objective)
             .put("reviewedOriginalStudyScope",scope.getString("reviewDigest")).put("pureLocalStudyOnly",true)
             .put("sourceObservations",actual.originals.observations).put("sourceScopes",actual.originals.scopes)
-            .put("originalExplanatoryDocuments",actual.originals.explanatoryDocuments).put("skills",actual.skills).put("actualHostRevalidatedDurableExperienceWitnesses",actual.durableExperience).put("actualHostRevalidatedNativeOutcomeStudies",actual.nativeOutcomeStudies).put("actualHostNativeCaseCoverageTransportComplete",actual.nativeCaseCoverageComplete)
+            .put("originalExplanatoryDocuments",actual.originals.explanatoryDocuments).put("skills",actual.skills).put("actualCurrentRetainedProjectCapabilityPins",actual.projectCatalog.optJSONArray("capsulePins")==null?new JSONArray():actual.projectCatalog.getJSONArray("capsulePins")).put("actualHostRevalidatedDurableExperienceWitnesses",actual.durableExperience).put("actualHostRevalidatedNativeOutcomeStudies",actual.nativeOutcomeStudies).put("actualHostNativeCaseCoverageTransportComplete",actual.nativeCaseCoverageComplete)
             .put("studyPartitions",scope.getJSONObject("studyPartitions")).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",Math.min(128L<<20,grant==null?128L<<20:grant.optLong("memoryBytes",128L<<20)))
                 .put("work",100_000L).put("steps",100_000L).put("primitiveWork",4_000_000L));

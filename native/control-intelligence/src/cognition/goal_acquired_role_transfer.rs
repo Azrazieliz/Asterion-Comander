@@ -3,7 +3,7 @@
 //! whole typed correspondences, original scope, executable identity and
 //! contrary outcomes, and propose the adapter only when the current
 //! *complete* source context admits it. No historical values are used.
-use super::{Capability,Evidence,accepts,compatible,leaf,parts,esc,ev_ref,sha,named_role,R};
+use super::{Capability,Port,Evidence,accepts,compatible,leaf,parts,esc,ev_ref,sha,named_role,R};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
@@ -121,12 +121,98 @@ pub(super) fn sources(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R
  }}Ok(out)
 }
 pub(super) fn proof(bundle:&SourceBundle)->Value{seal(json!({"schema":"asterion.control.current-complete-source-procedure-role-binding/1","actualReviewedHistoricalInterfaceHypothesis":bundle.adapter.proof,"actualCompleteCurrentSourceRoleBindings":bundle.bindings.iter().map(|(r,e)|json!({"nativeInputPath":r.native_path,"currentOriginalFieldRole":r.foreign,"source":ev_ref(e)})).collect::<Vec<_>>(),"actualAllHistoricallyMappedReadRolesPresentInSameCurrentSourceRecord":true,"historicalValuesReused":false,"actualCurrentMeaningRequiresConfirmation":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))}
+/// A complete learned interface may be supplied by a different native
+/// computation, not only a selected document field. Every linked output
+/// belongs to the SAME actual independently qualified producer record.
+#[derive(Clone)]
+pub(super) struct ProducerBundle{pub adapter:Adapter,pub producer_id:String,pub producer_digest:String,pub bindings:Vec<(Mapping,Port)>,pub source_qualification:Value,pub producer_output_role_proofs:BTreeMap<String,Vec<Value>>}
+fn producer_qualification(producer:&Capability,q:&Value)->Option<(Value,BTreeSet<String>)>{
+ let cap=&q["skills"][&producer.id];let body=&cap["body"];
+ if cap["digest"]!=producer.digest||super::super::native_skill::validate_capsule(cap).is_err(){return None;}
+ let stages=body["stages"].as_array()?;let mut support=Vec::new();
+ if body["wholeGraphIndependentAssessmentSource"].is_object(){support.push(body["wholeGraphIndependentAssessmentSource"].clone());}
+ else if stages.len()==1{support.extend(stages[0]["originalEvidenceSources"].as_array().into_iter().flatten().filter(|r|r["supportKind"]=="independent-assessment").cloned());}
+ else{return None;} // an observed stage interface does not qualify a new graph
+ if support.is_empty()||support.iter().any(|r|r["supportKind"]!="independent-assessment"||!r["sourceSha256"].as_str().is_some_and(hex)||!r["sourceScopeDigest"].as_str().is_some_and(hex)||r["sourceSupportRequiresHostRevalidation"]!=true){return None;}
+ let mut content=pins(&body["originalSourceContentPins"]);
+ let mut roots=BTreeSet::new();
+ for r in stages.iter().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()).chain(&support){if let Some(root)=r["sourceId"].as_str(){roots.insert(root.to_owned());}if let Some(p)=r["sourceSha256"].as_str().filter(|p|hex(p)){content.insert(p.into());}content.extend(pins(&r["originalIndependentWitnessSha256s"]));}
+ // Active project capsules must still carry the host-authenticated
+ // original retained Work/source lease, not merely a user-supplied shape.
+ let lease=q["actualCurrentRetainedProjectCapabilityPins"].as_array().or_else(||q["catalog"]["capsulePins"].as_array()).into_iter().flatten().find(|r|r["artifactDigest"]==producer.digest);
+ if producer.id.starts_with("project:")&&lease.is_none(){return None;}
+ if !producer.id.starts_with("project:")&&!producer.id.starts_with("transient-study:"){return None;}
+ if let Some(lease)=lease{
+  if !lease["recordPin"].as_str().is_some_and(hex)||!lease["originResultPin"].as_str().is_some_and(hex){return None;}
+  roots.extend(lease["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+  content.extend(pins(&lease["originalSourceContentPins"]));
+ }
+ if content.is_empty(){return None;}
+ Some((json!({"actualProducerCapabilityIdentity":producer.id,"actualProducerCapsuleDigest":producer.digest,"actualIndependentOriginalProducerAssessmentSources":support,"actualProducerOriginalSourceDependencies":roots,"actualProducerOriginalContentPins":content,"actualCurrentlyReviewedProducerWorkLease":lease,"producerCurrentOutputValueNotYetExecuted":true,"externalEffectsAuthorized":false}),content))
+}
+pub(super) fn producer_bundles(adapters:&[Adapter],producer:&Capability,producer_adapters:&[Adapter],q:&Value,c:&AtomicBool)->R<Vec<ProducerBundle>>{
+ let Some((qualification,producer_content))=producer_qualification(producer,q)else{return Ok(vec![]);};
+ let mut groups=BTreeMap::<String,Vec<&Port>>::new();
+ for p in &producer.outputs{if let Some((parent,_))=p.path.rsplit_once('/'){groups.entry(parent.into()).or_default().push(p);}}
+ let mut out=Vec::new();
+ for adapter in adapters{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native acquired inter-procedure role transfer".into());}
+  let original=&adapter.proof["body"]["actualIndependentSourceRoleMap"]["body"];
+  let mut prior=pins(&original["originalConstructionContentPins"]);prior.extend(pins(&original["originalIndependentContentPins"]));
+  for w in adapter.proof["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten(){prior.extend(pins(&w["originalEvidenceContentPins"]));}
+  if prior.is_empty()||!prior.is_disjoint(&producer_content){continue;}
+  for ports in groups.values(){
+   let mut bound=Vec::new();let mut used=BTreeSet::new();let mut output_role_proofs=BTreeMap::<String,Vec<Value>>::new();
+   for role in &adapter.roles{
+    let mut found=Vec::new();
+    for port in ports.iter().copied(){
+     if !compatible(&port.shape,&role.shape,0){continue;}
+     if leaf(&port.path)==role.foreign{found.push((port,Vec::new()));continue;}
+     // The producer's independently compared complete source interface
+     // may establish that its actual named output is the consumer's
+     // independently observed foreign role. Compose the TWO whole role
+     // proofs, not a textual synonym or a same-shape guess.
+     let mut witnesses=Vec::new();for candidate in producer_adapters{
+      let proof=&candidate.proof["body"];let mapped=&proof["actualIndependentSourceRoleMap"]["body"];
+      if proof["actualCurrentCapabilityDigest"]!=producer.digest||mapped["actualNativeOutputRole"].as_str()!=Some(leaf(&port.path).as_str())||
+       mapped["actualIndependentOutputRole"].as_str()!=Some(role.foreign.as_str())||!compatible(&port.shape,&mapped["actualIndependentOutputShape"],0){continue;}
+      let mut content=pins(&mapped["originalConstructionContentPins"]);content.extend(pins(&mapped["originalIndependentContentPins"]));
+      for w in proof["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten(){content.extend(pins(&w["originalEvidenceContentPins"]));}
+      if !content.is_empty()&&content.is_disjoint(&prior){witnesses.push(candidate.proof.clone());}
+     }
+     witnesses.sort_by_key(|r|r["digest"].as_str().unwrap_or("").to_owned());witnesses.dedup();
+     if !witnesses.is_empty(){found.push((port,witnesses));}
+    }
+    let [(port,witnesses)]=found.as_slice()else{break;};
+    if !used.insert(port.path.clone()){break;}if !witnesses.is_empty(){output_role_proofs.insert(role.native_path.clone(),witnesses.clone());}bound.push((role.clone(),(*port).clone()));
+   }
+   if bound.len()!=adapter.roles.len()||bound.iter().all(|(role,port)|named_role(&port.path,&role.native_path)){continue;}
+   out.push(ProducerBundle{adapter:adapter.clone(),producer_id:producer.id.clone(),producer_digest:producer.digest.clone(),bindings:bound,source_qualification:qualification.clone(),producer_output_role_proofs:output_role_proofs});
+  }
+ }
+ Ok(out)
+}
+pub(super) fn producer_proof(bundle:&ProducerBundle)->Value{
+ let mut dependencies=bundle.source_qualification["actualProducerOriginalSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ for source in std::iter::once(&bundle.adapter.proof).chain(bundle.producer_output_role_proofs.values().flatten()){
+  dependencies.extend(source["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten().flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned));
+ }
+ seal(json!({
+ "schema":"asterion.control.current-complete-source-procedure-role-binding/1",
+ "actualReviewedHistoricalInterfaceHypothesis":bundle.adapter.proof,
+ "actualProducerOutputBundle":true,"actualProducerCapabilityIdentity":bundle.producer_id,"actualProducerCapsuleDigest":bundle.producer_digest,
+ "actualProducerIndependentSourceQualification":bundle.source_qualification,
+ "actualAllProducerAndAdapterSourceDependencies":dependencies,
+ "actualCompleteCurrentSourceRoleBindings":bundle.bindings.iter().map(|(r,p)|json!({"nativeInputPath":r.native_path,"currentOriginalFieldRole":r.foreign,"actualQualifiedProducerOutputPath":p.path,"actualGuaranteedProducerShape":p.shape,"actualRequiredConsumerShape":r.shape,"actualIndependentProducerOutputRoleWitnesses":bundle.producer_output_role_proofs.get(&r.native_path)})).collect::<Vec<_>>(),
+ "actualAllHistoricallyMappedReadRolesPresentInSameCurrentSourceRecord":true,"historicalValuesReused":false,"actualCurrentMeaningRequiresConfirmation":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false
+ }))
+}
 /// Reconstruct the exact proposed complete schema adapter from currently
 /// admitted memory, executable and source bytes. A prior confirmation
 /// cannot authorize a different value, scope, capability or mapping.
 pub(crate) fn validate_current(q:&Value,draft:&Value,c:&AtomicBool)->R<()>{
  let body=&draft["body"];let declared=body["actualCompleteAcquiredRoleTransfers"].as_array().cloned().unwrap_or_default();
- let invoked=body["inputBindings"].as_array().into_iter().flatten().filter_map(|b|b["actualCompleteAcquiredRoleTransferDigest"].as_str()).collect::<BTreeSet<_>>();
+ let invoked=body["inputBindings"].as_array().into_iter().flatten().chain(body["links"].as_array().into_iter().flatten()).filter_map(|b|b["actualCompleteAcquiredRoleTransferDigest"].as_str()).collect::<BTreeSet<_>>();
  if declared.is_empty()&&invoked.is_empty(){return Ok(());}
  if body["actualAcquiredRoleTransferMeaningReviewRequired"]!=true||q["reviewedDraftDigest"]!=draft["digest"]{return Err("E_SCOPE: exact proposed current source role interpretation must be reviewed".into());}
  let prior=Knowledge::from(q);let evidence=super::evidence(q,c)?;let mut verified=BTreeSet::new();
@@ -139,9 +225,23 @@ pub(crate) fn validate_current(q:&Value,draft:&Value,c:&AtomicBool)->R<()>{
   let name=n["capabilityId"].as_str().ok_or("E_SCOPE: current acquired native capability identity")?;
   let capsule=&q["skills"][name];super::super::native_skill::validate_capsule(capsule)?;let cap=super::capability(name,capsule)?;
   if n["capabilityDigest"]!=cap.digest||proof["body"]["actualCurrentCapabilityDigest"]!=cap.digest{return Err("E_INTEGRITY: acquired source capability changed".into());}
-  let adapters=prior.adapters(&cap,q);let matched=sources(&adapters,&evidence,c)?.into_iter().find(|b|self::proof(b)==*row).ok_or("E_SCOPE: original independently assessed source correspondence or current complete record unavailable")?;
-  let bound=body["inputBindings"].as_array().into_iter().flatten().filter(|b|b["actualCompleteAcquiredRoleTransferDigest"]==id&&b["node"]==node).collect::<Vec<_>>();
-  if bound.len()!=matched.bindings.len()||matched.bindings.iter().any(|(r,e)|!bound.iter().any(|b|b["inputPath"]==r.native_path&&b["source"]==ev_ref(e))){return Err("E_INTEGRITY: current complete original role mapping was split or changed".into());}
+  let adapters=prior.adapters(&cap,q);
+  if row["body"]["actualProducerOutputBundle"]==true{
+   let producer_id=row["body"]["actualProducerCapabilityIdentity"].as_str().ok_or("E_SCOPE: acquired producer identity")?;
+   let original=body["nodes"].as_array().into_iter().flatten().find(|r|r["capabilityId"]==producer_id&&r["capabilityDigest"]==row["body"]["actualProducerCapsuleDigest"]).ok_or("E_SCOPE: exact currently retained producer node absent")?;
+   let producer_node=original["id"].as_str().ok_or("E_SCOPE: exact producer node identity")?;
+   let producer_cap=super::capability(producer_id,&q["skills"][producer_id])?;
+   let producer_adapters=prior.adapters(&producer_cap,q);
+   let matched=producer_bundles(&adapters,&producer_cap,&producer_adapters,q,c)?.into_iter().find(|b|producer_proof(b)==*row).ok_or("E_SCOPE: qualified original producer output role bundle unavailable")?;
+   let bound=body["links"].as_array().into_iter().flatten().filter(|b|b["actualCompleteAcquiredRoleTransferDigest"]==id).collect::<Vec<_>>();
+   if bound.len()!=matched.bindings.len()||bound.iter().any(|b|b["toNode"]!=node||b["fromNode"]!=producer_node)||matched.bindings.iter().any(|(r,p)|!bound.iter().any(|b|b["toPath"]==r.native_path&&b["fromPath"]==p.path))||
+      body["inputBindings"].as_array().into_iter().flatten().any(|b|b["actualCompleteAcquiredRoleTransferDigest"]==id){return Err("E_INTEGRITY: acquired complete producer role mapping was split or changed".into());}
+  }else{
+   let matched=sources(&adapters,&evidence,c)?.into_iter().find(|b|self::proof(b)==*row).ok_or("E_SCOPE: original independently assessed source correspondence or current complete record unavailable")?;
+   let bound=body["inputBindings"].as_array().into_iter().flatten().filter(|b|b["actualCompleteAcquiredRoleTransferDigest"]==id&&b["node"]==node).collect::<Vec<_>>();
+   if bound.len()!=matched.bindings.len()||matched.bindings.iter().any(|(r,e)|!bound.iter().any(|b|b["inputPath"]==r.native_path&&b["source"]==ev_ref(e)))||
+      body["links"].as_array().into_iter().flatten().any(|b|b["actualCompleteAcquiredRoleTransferDigest"]==id){return Err("E_INTEGRITY: current complete original role mapping was split or changed".into());}
+  }
   verified.insert(id);
  }
  if invoked!=verified{return Err("E_SCOPE: unreviewed acquired source role mapping".into());}Ok(())

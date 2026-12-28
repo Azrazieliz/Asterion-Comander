@@ -384,7 +384,7 @@ fn python_graph(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Result<(Ve
                     let mut symbol=json!({"id":id,"name":name,"kind":kind,"path":path,"line":node["lineno"],
                         "end_line":node["end_lineno"],"byte_start":begin,"byte_end":end,"parent":parent,"has_body":true,
                         "syntaxKind":typ});
-                    if parent.is_none(){if let Some(signature)=crate::cognition::engineering::source_projection::python_declared_signature(node){symbol["pythonValueSignature"]=signature;}}
+                    if parent.is_none(){if let Some(signature)=crate::cognition::engineering::source_projection::python_declared_signature(node){symbol["pythonValueSignature"]=signature;}else if let Some(signature)=crate::cognition::engineering::source_projection::python_inferred_signature(node,memory/8,cancel)?{symbol["pythonSourceInferredValueSignature"]=signature;}}
                     symbols.push(symbol);
                     nested_parent=Some(id.clone());
                     // A class body inside a callable is not attributed to the
@@ -558,7 +558,7 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             calls.append(&mut parsed_calls);dependencies.append(&mut parsed_imports);
             file_results.push(json!({"path":path,"language":language,"source_sha256":asterion_store::persistence::hash(source.as_bytes()),
                 "revision_claim":file.get("revision"),"lines":source.lines().count(),"symbols":symbols,
-                "parser":"native RustPython syntax","pythonValueProfile":3,"lexicalOnly":false,"semanticQualification":false}));
+                "parser":"native RustPython syntax","pythonValueProfile":4,"lexicalOnly":false,"semanticQualification":false}));
             continue;
         }
         if language=="rust"{

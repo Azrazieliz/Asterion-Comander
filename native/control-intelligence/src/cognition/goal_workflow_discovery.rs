@@ -259,6 +259,37 @@ impl<'a> Search<'a>{
                 "actualCompleteAcquiredRoleTransfer":proof}));
             states.push((plan,inputs));
         }
+        // Independently qualified alternate source schemas can also be
+        // produced by another native skill. Keep the complete acquired
+        // correspondence as one dataflow alternative, not a series of
+        // guessed single-name aliases. Current explicit/original input
+        // evidence still takes precedence.
+        for producer_index in 0..self.caps.len(){
+            stop(self.c)?;if active.contains(&producer_index)||producer_index==ix{continue;}
+            if self.budget==0{self.search_incomplete=true;break;} self.budget-=1;
+            let producer=self.caps[producer_index].clone();
+            let producer_adapters=self.role_knowledge.adapters(&producer,self.q);
+            let bundles=acquired_role_transfer::producer_bundles(&adapters,&producer,&producer_adapters,self.q,self.c)?;
+            for bundle in bundles{
+                if bundle.bindings.iter().any(|(role,_)|
+                    self.inputs.as_object().into_iter().flatten().any(|(k,_)|k==&role.native_path||canon(k)==canon(&leaf(&role.native_path)))||
+                    self.ev.iter().any(|e|accepts(&e.value,&role.shape,0)&&(named_role(e.root_array_role.as_deref().unwrap_or(&e.path),&role.native_path)||leaf(&e.path)==role.foreign))){continue;}
+                if self.budget==0{self.search_incomplete=true;break;}self.budget-=1;
+                let proof=acquired_role_transfer::producer_proof(&bundle);
+                for mut plan in self.resolve(producer_index,p.clone(),&mut active.clone())?{
+                    // The preceding pure source program is still only a
+                    // proposed producer until its actual output is run.
+                    for (role,port) in &bundle.bindings{
+                        plan.links.push(json!({"fromNode":self.node_id(producer_index),"fromPath":port.path,"toNode":self.node_id(ix),"toPath":role.native_path,
+                            "actualCompleteAcquiredRoleTransferDigest":proof["digest"],"actualCurrentAcquiredFieldRole":role.foreign}));
+                    }
+                    plan.decisions.push(json!({"targetNode":self.node_id(ix),"selectedProducer":producer.id,"basis":"separately independently qualified producer output and whole acquired alternate consumer interface; current meaning requires review",
+                        "actualCompleteAcquiredRoleTransfer":proof}));
+                    states.push((plan,json!({})));
+                    if states.len()>48{self.search_incomplete|=trim_joint_states(&mut states);}
+                }
+            }
+        }
         self.search_incomplete|=trim_joint_states(&mut states);
         for port in &ports{
             stop(self.c)?;let mut next_states=Vec::<(Plan,Value)>::new();
@@ -276,7 +307,8 @@ impl<'a> Search<'a>{
             let prior=&self.prior_links;
             candidates.sort_by_cached_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(self.learned_edge_order(*j,o,ix,port)),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0)),std::cmp::Reverse(*self.experience_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
             for(mut plan,mut inputs)in states{
-                if plan.bindings.iter().any(|b|b["node"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["inputPath"].as_str().is_some_and(|p|p==port.path||parent_of(p,&port.path))){
+                if plan.bindings.iter().any(|b|b["node"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["inputPath"].as_str().is_some_and(|p|p==port.path||parent_of(p,&port.path)))||
+                    plan.links.iter().any(|b|b["toNode"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["toPath"].as_str().is_some_and(|p|p==port.path||parent_of(p,&port.path))){
                     next_states.push((plan,inputs));continue;
                 }
                 if bad||conflict{

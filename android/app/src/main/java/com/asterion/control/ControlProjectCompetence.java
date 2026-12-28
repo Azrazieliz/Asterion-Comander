@@ -165,6 +165,82 @@ final class ControlProjectCompetence {
     private static JSONObject choice(JSONObject cap,boolean component)throws Exception{
         return new JSONObject().put("artifactDigest",cap.getString("digest")).put("name",cap.getJSONObject("body").optString("originalObjective","Independently assessed capability")).put("componentOnly",component);
     }
+    /** Whole native goal qualification is independent of whether the
+     * work had to invent a new transient component. Validate the selected
+     * executable and every exact original outcome comparison. */
+    private static boolean wholeReceipts(JSONArray rows)throws Exception{
+        if(rows==null||rows.length()<2)return false;LinkedHashSet<String> inputs=new LinkedHashSet<>();
+        for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);String input=r.optString("observedInputSha256"),expected=r.optString("expectedOutcomeSha256");
+            JSONArray execution=r.optJSONArray("actualExecutionReceipts");
+            if(!sha(input)||!inputs.add(input)||!sha(expected)||!expected.equals(r.optString("actualOutputSha256"))||
+                !Boolean.TRUE.equals(r.opt("matchedIndependentOriginalOutcome"))||execution==null||execution.length()==0)return false;
+            for(int j=0;j<execution.length();j++){JSONObject stage=execution.getJSONObject(j);
+                if(!sha(stage.optString("programDigest"))||!sha(stage.optString("inputDigest"))||!sha(stage.optString("outputDigest"))||stage.optJSONObject("actualNativeExecutionReceipt")==null)return false;}
+        }return true;
+    }
+    private static boolean qualifiedWholeStudy(JSONObject full,JSONObject result){
+        try{
+            if(!"unified-goal-learning-study-qualified".equals(result.opt("state"))||
+                !Boolean.TRUE.equals(full.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))||
+                !Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))||
+                !Boolean.TRUE.equals(full.opt("complete"))||!Boolean.FALSE.equals(full.opt("externalEffectsAuthorized"))||
+                !Boolean.FALSE.equals(result.opt("activationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+                !Boolean.TRUE.equals(result.opt("wholeGoalSourceDisjointAssessmentPassed"))||!Boolean.TRUE.equals(result.opt("actualOriginalGoalExecutionEstablished"))||
+                !sha(result.optString("actualSelectedOriginalGoalResultDigest"))||!result.has("actualSelectedOriginalGoalResult"))return false;
+            JSONObject whole=result.getJSONObject("wholeGoalIndependentAssessment"),cap=result.getJSONObject("portableGoalCapsule"),body=cap.getJSONObject("body"),mapping=whole.getJSONObject("selectedOriginalAssessment");
+            if(!"composite-skill-independent-assessment-passed".equals(whole.opt("state"))||!Boolean.TRUE.equals(whole.opt("sourceDisjointEvaluationPassed"))||
+                !Boolean.FALSE.equals(whole.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(whole.opt("activationAuthorized"))||
+                !sha(cap.optString("digest"))||!cap.getString("digest").equals(whole.getJSONObject("capsule").optString("digest"))||
+                !sha(mapping.optString("sourceSha256"))||!sha(mapping.optString("sourceScopeDigest"))||!sha(mapping.optString("mappingDigest"))||
+                !"completed".equals(result.getJSONObject("actualOriginalGoalExecution").opt("state"))||
+                !wholeReceipts(whole.optJSONArray("originalOutcomeComparisonReceipts")))return false;
+            JSONObject support=body.getJSONObject("wholeGraphIndependentAssessmentSource");
+            if(!"independent-assessment".equals(support.opt("supportKind"))||!mapping.getString("sourceId").equals(support.opt("sourceId"))||
+                !mapping.getString("sourceSha256").equals(support.opt("sourceSha256"))||!mapping.getString("sourceScopeDigest").equals(support.opt("sourceScopeDigest")))return false;
+            if(!Boolean.TRUE.equals(result.opt("actualSelectedHarvestedPortableMechanism")))return true;
+            JSONObject harvest=whole.getJSONObject("actualIndependentlyQualifiedHarvestedTerminalMechanism"),current=result.getJSONObject("actualHarvestedCurrentOriginalExecution");
+            JSONObject predecessor=harvest.getJSONObject("actualOriginalWholeGraphRecoverablePredecessor"),previous=whole.getJSONObject("actualOriginalComposedGraphCapsule");
+            JSONArray old=whole.getJSONArray("actualOriginalWholeGraphAssessmentReceipts"),selected=whole.getJSONArray("originalOutcomeComparisonReceipts"),comparisons=harvest.getJSONArray("actualCompleteOriginalIndependentComparisons");
+            if(!"asterion.control.independently-qualified-harvested-terminal-mechanism/1".equals(harvest.opt("schema"))||
+                !Boolean.TRUE.equals(harvest.opt("actualAllOriginalTerminalBehaviorsPreserved"))||!Boolean.FALSE.equals(harvest.opt("activationAuthorized"))||
+                !Boolean.FALSE.equals(harvest.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(harvest.opt("actualHistoricalOutcomeValuesEmbeddedInProgram"))||
+                !cap.getString("digest").equals(harvest.getJSONObject("capsule").optString("digest"))||
+                body.getJSONObject("outputShape").getJSONObject("fields").getJSONObject("step1").getJSONObject("fields").optJSONObject(harvest.getString("actualSelectedOriginalOutputRole"))==null||
+                !sha(predecessor.optString("digest"))||!pin(predecessor).equals(pin(previous))||
+                !wholeReceipts(old)||old.length()!=comparisons.length()||selected.length()!=comparisons.length()||
+                !Boolean.TRUE.equals(current.opt("matchedActualOriginalGoalResult"))||!Boolean.FALSE.equals(current.opt("externalEffectsAuthorized"))||
+                !cap.getString("digest").equals(current.opt("actualIndependentHarvestedCapsuleDigest"))||
+                !result.getString("actualSelectedOriginalGoalResultDigest").equals(current.opt("actualOriginalResultDigest"))||
+                !"completed".equals(current.getJSONObject("actualNewTerminalExecution").opt("state"))||
+                !cap.getString("digest").equals(current.getJSONObject("actualNewTerminalExecution").opt("skillDigest")))return false;
+            long oldSteps=0,newSteps=0;boolean nonRegression=true;LinkedHashSet<String> used=new LinkedHashSet<>();
+            for(int i=0;i<comparisons.length();i++){JSONObject c=comparisons.getJSONObject(i),a=old.getJSONObject(i),b=selected.getJSONObject(i);
+                if(!Boolean.TRUE.equals(c.opt("matchedIndependentOriginalOutcome"))||
+                    !a.getString("observedInputSha256").equals(c.opt("actualOriginalIndependentInputSha256"))||
+                    !b.getString("observedInputSha256").equals(c.opt("actualProjectedSemanticInputSha256"))||
+                    !a.getString("expectedOutcomeSha256").equals(c.opt("expectedOutcomeSha256"))||
+                    !a.getString("actualOutputSha256").equals(c.opt("actualIncumbentOutputSha256"))||
+                    !b.getString("actualOutputSha256").equals(c.opt("actualHarvestedOutputSha256"))||
+                    !a.getString("actualOutputSha256").equals(b.opt("actualOutputSha256"))||
+                    !used.add(b.getString("observedInputSha256"))||
+                    !c.getJSONArray("actualExecutionReceipts").toString().equals(b.getJSONArray("actualExecutionReceipts").toString()))return false;
+                long x=c.getLong("actualIncumbentNativeSteps"),y=c.getLong("actualHarvestedNativeSteps");if(x<0||y<0)return false;
+                oldSteps=Math.addExact(oldSteps,x);newSteps=Math.addExact(newSteps,y);nonRegression&=y<=x;
+            }
+            boolean structure=harvest.getInt("actualRetainedTerminalDependencyStageCount")<harvest.getInt("actualOriginalStageCount")&&harvest.getInt("actualHarvestedRequiredInputRoleCount")<harvest.getInt("actualOriginalRequiredInputRoleCount");
+            boolean measured=nonRegression&&newSteps<oldSteps;
+            return oldSteps==harvest.getLong("actualMeasuredIncumbentNativeSteps")&&newSteps==harvest.getLong("actualMeasuredHarvestedNativeSteps")&&
+                structure==harvest.getBoolean("actualReducedTerminalDependencyAndInputScope")&&measured==harvest.getBoolean("actualMeasuredNativeExecutionBenefit")&&(structure||measured);
+        }catch(Exception changed){return false;}
+    }
+    private static void validateWholeStudyScope(JSONObject request,JSONObject full,JSONObject result)throws Exception{
+        if(!ControlGoalLearningCycleWork.OP.equals(request.optString("operation"))||!qualifiedWholeStudy(full,result))throw new SecurityException("Exact independently assessed original whole-goal Work required.");
+        ControlGoalLearningCycleWork.requireAdmitted(request);
+        JSONObject scope=request.getJSONObject("reviewedGoalLearningCycle"),mapping=result.getJSONObject("wholeGoalIndependentAssessment").getJSONObject("selectedOriginalAssessment");
+        if(!scope.getString("reviewDigest").equals(full.opt("reviewedUnifiedGoalStudyScopeDigest"))||
+            !scope.getString("sourceAndSkillBasisDigest").equals(full.opt("sourceAndSkillBasisDigest"))||
+            !contains(scope.getJSONObject("studyPartitions").getJSONArray("wholeGoalEvaluationSourceIds"),mapping.getString("sourceId")))throw new SecurityException("Original independently assessed whole-goal source partition changed.");
+    }
     static JSONArray retentionStudyChoices(JSONObject full)throws Exception{
         JSONObject result=full.optJSONObject("nativeContinuationResult");if(result==null)result=full;
         JSONArray components=qualifiedStudyComponents(full,result),choices=new JSONArray();
@@ -173,12 +249,14 @@ final class ControlProjectCompetence {
         if(sourceSystems.length()>0)return choices;
         JSONObject standalone=standaloneLocalTransition(full,result);
         if(standalone!=null){choices.put(choice(result.getJSONObject("capsule"),false));choices.put(choice(standalone.getJSONObject("capsule"),true));return choices;}
-        if(components.length()==0)return choices;
-        JSONObject whole=result.optJSONObject("portableGoalCapsule");
-        if("unified-goal-learning-study-qualified".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("wholeGoalSourceDisjointAssessmentPassed"))&&
-            Boolean.TRUE.equals(result.opt("actualOriginalGoalExecutionEstablished"))&&whole!=null&&sha(whole.optString("digest")))
-            choices.put(new JSONObject().put("artifactDigest",whole.getString("digest")).put("name","Complete independently assessed goal").put("componentOnly",false));
-        for(int i=0;i<components.length();i++)choices.put(choice(components.getJSONObject(i).getJSONObject("actualAcquisition").getJSONObject("capsule"),true));
+        if(qualifiedWholeStudy(full,result)){
+            JSONObject whole=result.getJSONObject("portableGoalCapsule");boolean harvested=result.optBoolean("actualSelectedHarvestedPortableMechanism");
+            choices.put(new JSONObject().put("artifactDigest",whole.getString("digest")).put("name",harvested?"Qualified reusable original terminal mechanism":"Complete independently assessed goal").put("componentOnly",false));
+            if(harvested){JSONObject predecessor=result.getJSONObject("wholeGoalIndependentAssessment").getJSONObject("actualOriginalComposedGraphCapsule");
+                choices.put(new JSONObject().put("artifactDigest",predecessor.getString("digest")).put("name","Recoverable independently assessed original whole graph").put("componentOnly",false));}
+        }
+        LinkedHashSet<String> selected=new LinkedHashSet<>();for(int i=0;i<choices.length();i++)selected.add(choices.getJSONObject(i).getString("artifactDigest"));
+        for(int i=0;i<components.length();i++){JSONObject cap=components.getJSONObject(i).getJSONObject("actualAcquisition").getJSONObject("capsule");if(selected.add(cap.getString("digest")))choices.put(choice(cap,true));}
         return choices;
     }
     private static boolean contains(JSONArray a,String value)throws Exception{for(int i=0;i<a.length();i++)if(value.equals(a.getString(i)))return true;return false;}
@@ -313,13 +391,16 @@ final class ControlProjectCompetence {
                 if(Boolean.TRUE.equals(result.opt("actualIndependentlyObservedDestinationGraphContractEstablished")))assessment.put("actualIndependentObservedGraphQualification",result.getJSONObject("actualIndependentObservedGraphQualification"));
             }
             kind="native-computation";
-        }else if("unified-goal-learning-study-qualified".equals(state)&&Boolean.TRUE.equals(result.opt("wholeGoalSourceDisjointAssessmentPassed"))&&
-            Boolean.TRUE.equals(result.opt("actualOriginalGoalExecutionEstablished"))&&Boolean.TRUE.equals(full.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))){
-            artifact=result.optJSONObject("portableGoalCapsule");JSONObject whole=result.optJSONObject("wholeGoalIndependentAssessment");
-            JSONArray receipts=whole==null?null:whole.optJSONArray("originalOutcomeComparisonReceipts");
-            if(receipts!=null&&receipts.length()>=2)assessment=new JSONObject().put("actualOriginalOutcomeComparisons",receipts)
-                .put("actualOriginalGoalExecutionDigest",result.optString("actualSelectedOriginalGoalResultDigest"))
-                .put("sourceDisjointWholeGoalAssessmentPassed",true);
+        }else if("unified-goal-learning-study-qualified".equals(state)){
+            validateWholeStudyScope(request,full,result);artifact=result.getJSONObject("portableGoalCapsule");JSONObject whole=result.getJSONObject("wholeGoalIndependentAssessment");
+            JSONArray receipts=whole.getJSONArray("originalOutcomeComparisonReceipts");boolean harvested=result.optBoolean("actualSelectedHarvestedPortableMechanism");
+            JSONObject qualification=harvested?whole.getJSONObject("actualIndependentlyQualifiedHarvestedTerminalMechanism"):null;
+            String predecessorDigest=harvested?whole.getJSONObject("actualOriginalComposedGraphCapsule").getString("digest"):"";
+            boolean choosePredecessor=harvested&&predecessorDigest.equals(requestedArtifactDigest);
+            if(choosePredecessor){artifact=whole.getJSONObject("actualOriginalComposedGraphCapsule");receipts=whole.getJSONArray("actualOriginalWholeGraphAssessmentReceipts");}
+            assessment=new JSONObject().put("actualOriginalOutcomeComparisons",receipts).put("actualOriginalGoalExecutionDigest",result.getString("actualSelectedOriginalGoalResultDigest")).put("sourceDisjointWholeGoalAssessmentPassed",true);
+            if(harvested&&!choosePredecessor){baseline=predecessorDigest;assessment.put("actualHarvestedTerminalQualificationPin",pin(qualification)).put("actualCurrentOriginalHarvestExecutionPin",pin(result.getJSONObject("actualHarvestedCurrentOriginalExecution"))).put("exactOriginalWholeGraphRecoverableArtifactDigest",predecessorDigest);}
+            if(choosePredecessor)assessment.put("actualOriginalWholeGraphPredecessorSelected",true);
             kind="native-computation";
         }else if("composite-skill-independent-assessment-passed".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))){
             artifact=result.optJSONObject("capsule");
@@ -412,6 +493,12 @@ final class ControlProjectCompetence {
                     descriptor.put("unifiedExperienceOutcome",unified);
             }
             if(selectedAcquisition!=null&&Boolean.TRUE.equals(selectedAcquisition.opt("singleStateTransitionCompetence")))descriptor.put("singleStateTransitionCompetence",true);
+            if("unified-goal-learning-study-qualified".equals(state)&&result.optBoolean("actualSelectedHarvestedPortableMechanism")&&artifact.getString("digest").equals(result.getJSONObject("portableGoalCapsule").getString("digest"))){
+                JSONObject h=result.getJSONObject("wholeGoalIndependentAssessment").getJSONObject("actualIndependentlyQualifiedHarvestedTerminalMechanism");
+                descriptor.put("actualIndependentlyQualifiedTerminalHarvest",true).put("actualExactOriginalTerminalOutputRole",h.getString("actualSelectedOriginalOutputRole"))
+                    .put("recoverableOriginalWholeGraphArtifactDigest",baseline).put("actualHarvestedExactPredecessorFromSameWorkOnly",true)
+                    .put("actualFreshIndependentPredecessorImprovement",true).put("actualCumulativeHistoricalNonregressionVerified",true);
+            }
             JSONObject evolved=result.optJSONObject("actualAutonomousStageSourceEvolution");
             if(evolved!=null){
                 descriptor.put("actualAutonomouslyDerivedWholeWorkflowRepair",true)
@@ -445,7 +532,7 @@ final class ControlProjectCompetence {
     static boolean supportsRetention(JSONObject full){
         JSONObject r=full.optJSONObject("nativeContinuationResult");if(r==null)r=full;
         String state=r.optString("state");JSONObject body=r.optJSONObject("body");
-        return ControlSourceSystemQualification.wholeProjectCandidates(full,r).length()>0||qualifiedStudyComponents(full,r).length()>0||java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified","unified-goal-learning-study-qualified","cross-project-native-competence-independently-requalified","cross-project-source-method-freshly-supported","cross-project-relational-abstraction-fresh-source-supported").contains(state)
+        return ControlSourceSystemQualification.wholeProjectCandidates(full,r).length()>0||qualifiedStudyComponents(full,r).length()>0||qualifiedWholeStudy(full,r)||java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified","cross-project-native-competence-independently-requalified","cross-project-source-method-freshly-supported","cross-project-relational-abstraction-fresh-source-supported").contains(state)
             ||ControlSourceSystemQualification.nativeQualifiedState(r)&&r.optJSONObject("portableNativeSystemSkill")!=null&&full.optBoolean("hostOriginalCompetenceSourcesRevalidated")
             ||full.optJSONObject("sourceWorkSkill")!=null&&full.optBoolean("originalObservationsReplayed")
             ||body!=null&&("asterion.control.original-source-research-synthesis/1".equals(body.opt("schema"))&&body.optJSONObject("portableMethodCandidate")!=null&&full.optBoolean("hostSourceSynthesisMethodInputsRevalidated")
@@ -492,6 +579,11 @@ final class ControlProjectCompetence {
         if(prior!=null){
             String old=prior.getJSONObject("value").getString("artifactDigest");
             if(old.equals(original.artifact.getString("digest")))throw new SecurityException("Exact competence is already retained.");
+            if(original.descriptor.optBoolean("actualHarvestedExactPredecessorFromSameWorkOnly")){
+                JSONObject pv=prior.getJSONObject("value");
+                if(!original.task.equals(pv.optString("originTaskId"))||!original.resultPin.equals(pv.optString("originResultPin"))||!pv.optString("predecessorRecord","").isEmpty())
+                    throw new SecurityException("The terminal harvest may replace only its exact same-Work original graph with no unreviewed earlier historical coverage.");
+            }
             if(!"native-computation".equals(original.kind)||!old.equals(original.replacedBaselineDigest)||!original.descriptor.optBoolean("actualCumulativeHistoricalNonregressionVerified"))
                 throw new SecurityException("A fresh independently assessed differential improvement of the exact incumbent capability is required to replace an active project competence.");
         }

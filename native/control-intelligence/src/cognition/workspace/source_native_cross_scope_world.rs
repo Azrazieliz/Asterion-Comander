@@ -231,8 +231,9 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
     let world_id=world["conditionalSceneInterpretationId"].as_str().unwrap_or("measured-source-only");
     let mut lexicon=vocabulary.clone();
     lexicon.extend(["source_scene_role_correspondence","source_scene_cross_modal_association",
-        "source_scene_event_participant","source_scene_connection_edge"].into_iter().map(str::to_owned));
+        "source_scene_event_participant","source_scene_connection_edge","source_scene_event_context_member","source_scene_contextual_relation_through_parts","source_scene_attributed_document_event_context","source_scene_multirole_relation_with_contexts"].into_iter().map(str::to_owned));
     let (mut links,mut all_bridges)=bridges(scene,world,&lexicon,grounding,remaining,c)?;
+    for (fact,subjects,refs,witness) in super::super::source_native_hierarchical_scene_units::cross_scope_premises(scene,world,&lexicon){stop(c)?;if *remaining==0{all_bridges=false;break;}*remaining-=1;if fact.validate(true).is_err()||refs.is_empty(){continue;}let Some(scopes)=membership(scene,&subjects)else{continue;};links.push(Bridge{fact,references:complete_references(scene,&subjects,&refs),scopes:scopes.clone(),owner_sources:BTreeSet::new(),witness:json!({"actualNativeCrossScopeSourcePremise":true,"actualOriginalSourceOccurrenceIds":subjects,"actualOriginalCoordinateScopes":scopes,"actualOriginalHierarchicalSourceContextWitness":witness,"noCrossCoordinateMeasurementOrPhysicalIdentityTransfer":true})});}
     // Exact guarded boundary constraints may link distinct ordinal and
     // presentation domains without converting their numerical coordinates.
     for p in mechanism.cross.get(world_id).into_iter().flatten(){

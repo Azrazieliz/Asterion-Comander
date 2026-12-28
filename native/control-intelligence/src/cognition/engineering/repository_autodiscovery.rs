@@ -29,10 +29,11 @@ pub(super) fn unit_candidates(unit:&Value)->(Vec<Value>,usize){
    let lang=if lang=="c"&&path.ends_with(".h")&&unit["file"]["declaredSourceLanguage"]=="cpp"{"cpp"}else{lang};
    let mut role=words(path);role.extend(words(name));
    let kotlin_signature=if symbol["kotlinValueSignature"]["parameterTypes"].is_array(){&symbol["kotlinValueSignature"]}else{&symbol["kotlinCandidateValueSignature"]};
+   let python_inferred=symbol["pythonValueSignature"].is_null()&&symbol["pythonSourceInferredValueSignature"]["schema"]=="asterion.control.python-source-inferred-value-signature/1";let python_signature=if python_inferred{&symbol["pythonSourceInferredValueSignature"]}else{&symbol["pythonValueSignature"]};
    let mut entry=match lang{
     "kotlin" if symbol["kotlinTopLevel"]==true&&kotlin_signature["topLevel"]==true&&kotlin_signature["parameterTypes"].is_array()=>json!({"language":lang,"path":path,"symbol":name,"parameterTypes":kotlin_signature["parameterTypes"]}),
     "java" if symbol["javaValueSignature"]["parameterTypes"].is_array()&&symbol["javaOwner"].is_string()=>{role.extend(words(symbol["javaOwner"].as_str().unwrap()));json!({"language":lang,"path":path,"type":symbol["javaOwner"],"symbol":name,"parameterTypes":symbol["javaValueSignature"]["parameterTypes"]})},
-    "python" if symbol["pythonValueSignature"]["inputProjection"].is_object()&&symbol["parent"].is_null()=>{
+    "python" if super::source_projection::validate(&python_signature["inputProjection"]).is_ok()&&symbol["parent"].is_null()=>{
       let Some(module)=unit["module"].as_str().map(str::to_owned).or_else(||repository::implicit_python_module(path))else{unsupported+=1;continue;};
       role.extend(words(&module));json!({"language":lang,"path":path,"module":module,"symbol":name,"moduleIdentityEvidence":if unit["module"].is_string(){"explicit source manifest"}else{"canonical repository-relative Python path"}})
     },
@@ -42,9 +43,9 @@ pub(super) fn unit_candidates(unit:&Value)->(Vec<Value>,usize){
     "c"|"cpp" if symbol["cValueSignature"]["exactTypedDeclaration"]==true&&symbol["parent"].is_null()=>json!({"language":lang,"path":path,"symbol":name}),
     _=>{unsupported+=1;continue}
    };
-   entry["discoveredSourceRoleTokens"]=json!(role);
-   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(&symbol["pythonValueSignature"])}else if lang=="go"{Some(&symbol["goValueSignature"])}else if lang=="rust"{Some(&symbol["rustValueSignature"])}else if lang=="typescript"{Some(&symbol["typescriptValueSignature"])}else if matches!(lang,"c"|"cpp"){Some(&symbol["cValueSignature"])}else{None};
-   out.push(json!({"entry":entry,"originalSourceSha256":unit["sourceSha256"],"sourceDeclaration":symbol["id"],"sourceSpan":[symbol["byte_start"],symbol["byte_end"]],"declarationTypeQualification":if lang=="kotlin"&&symbol["kotlinValueSignature"].is_null(){"requires-original-record-linkage"}else{"native-value-signature"},"declaredValueSignature":declaration}));
+   entry["discoveredSourceRoleTokens"]=json!(role);if lang=="python"&&python_inferred{entry["sourceInferredValueSignature"]=python_signature.clone();entry["sourceInferredSignatureOriginalSourceSha256"]=unit["sourceSha256"].clone();}
+   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(python_signature)}else if lang=="go"{Some(&symbol["goValueSignature"])}else if lang=="rust"{Some(&symbol["rustValueSignature"])}else if lang=="typescript"{Some(&symbol["typescriptValueSignature"])}else if matches!(lang,"c"|"cpp"){Some(&symbol["cValueSignature"])}else{None};
+   out.push(json!({"entry":entry,"originalSourceSha256":unit["sourceSha256"],"sourceDeclaration":symbol["id"],"sourceSpan":[symbol["byte_start"],symbol["byte_end"]],"declarationTypeQualification":if lang=="kotlin"&&symbol["kotlinValueSignature"].is_null(){"requires-original-record-linkage"}else if lang=="python"&&python_inferred{"conditional-original-source-inferred-value-signature"}else{"native-value-signature"},"declaredValueSignature":declaration}));
   }
  (out,unsupported)
 }
@@ -72,7 +73,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   let impact=super::repository_investigation::impact(index,q["probeObjective"].as_str().unwrap_or(""),c)?;
   let priorities=impact["rankedSourceSlice"].as_array().into_iter().flatten().filter_map(|r|Some((r["path"].as_str()?.to_owned(),r["priority"].as_u64()?))).collect::<BTreeMap<_,_>>();
   let indexed_units=index["units"].as_array().ok_or("E_REVISION: completed source units")?;
-  if indexed_units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1||u["language"]=="typescript"&&u["file"]["typescriptValueProfile"]!=2||matches!(u["language"].as_str(),Some("c"|"cpp"))&&u["file"]["cValueProfile"]!=3)){
+  if indexed_units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=4||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1||u["language"]=="typescript"&&u["file"]["typescriptValueProfile"]!=2||matches!(u["language"].as_str(),Some("c"|"cpp"))&&u["file"]["cValueProfile"]!=3)){
    // Earlier completed indexes predate declaration projections. Exact source
    // identity and call-impact ranking remain usable, but rescan original bytes
    // rather than claim Python declarations from an old structural profile.
@@ -84,7 +85,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   if child["digest"]!=digest("control.engineering.repository-index-checkpoint",st)?||st["snapshotDigest"]!=s["indexDigest"]||st["manifest"]!=json!(manifest){return Err("E_REVISION: original full index migration identity changed".into())}
   let units=st["units"].as_array().ok_or("E_REVISION: original indexed units")?;
   if units.len()>manifest.len()||st["cursor"].as_u64()!=Some(units.len() as u64){return Err("E_REVISION: original index migration position".into());}
-  if units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1||u["language"]=="typescript"&&u["file"]["typescriptValueProfile"]!=2||matches!(u["language"].as_str(),Some("c"|"cpp"))&&u["file"]["cValueProfile"]!=3)){s["declarationProfileMigrationRequired"]=json!(true);}else{for (unit,pin) in units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
+  if units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=4||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1||u["language"]=="typescript"&&u["file"]["typescriptValueProfile"]!=2||matches!(u["language"].as_str(),Some("c"|"cpp"))&&u["file"]["cValueProfile"]!=3)){s["declarationProfileMigrationRequired"]=json!(true);}else{for (unit,pin) in units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
  }
  s["retiredDeepIndexUnits"]=json!(scanned);s["fileAt"]=json!(scanned);s["phase"]=json!("compact-index");Ok(())
 }
@@ -151,6 +152,20 @@ fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool,broad:bool)->Resul
  Ok(())
 }
 fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"sourceBoundFailureDiagnosisWitnesses":s["actualNativeFailureComponentWitnesses"],"failureDiagnosisWitnessesAffectSearchOrderNotMeaningOrDefectProof":true,"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"explicitObservationSymbolMentions":s["explicitObservationSymbolMentions"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
+/// Reify the exact isolated joint source transaction produced by the native
+/// object protocol. Original file preimages and every unchanged file are
+/// verified again at the general repository objective boundary. Never drop
+/// all but the first edit or mistake a proposed source repair for activation.
+fn exact_object_transaction(original:&Value,transaction:&Value)->Result<Option<(Value,Option<Value>)>,String>{
+ let h=|s:&str|asterion_store::persistence::hash(s.as_bytes());let Some(files)=original["files"].as_array()else{return Ok(None);};let mut originals=BTreeMap::<String,&Value>::new();for row in files{let Some(p)=row["path"].as_str()else{return Ok(None);};if originals.insert(p.into(),row).is_some(){return Err("E_INTEGRITY: duplicate exact original repair source path".into());}}
+ if let Some(edits)=transaction["sourceEdits"].as_array().filter(|v|!v.is_empty()){
+  let Some(revised)=transaction.get("candidateSnapshot").filter(|v|v["files"].is_array())else{return Err("E_INTEGRITY: complete joint source transaction candidate missing".into());};if revised["repositoryId"]!=original["repositoryId"]{return Err("E_INTEGRITY: joint repair repository identity changed".into());}let mut replacements=BTreeMap::<String,String>::new();
+  for edit in edits{let(Some(path),Some(after))=(edit["path"].as_str(),edit["replacementSource"].as_str())else{return Err("E_INTEGRITY: incomplete exact joint source edit".into());};let Some(before)=originals.get(path).and_then(|row|row["source"].as_str())else{return Err("E_INTEGRITY: joint source repair targets a non-original file".into());};if edit["beforeSha256"]!=h(before)||edit["afterSha256"]!=h(after)||before==after||replacements.insert(path.into(),after.into()).is_some(){return Err("E_INTEGRITY: joint source edit preimage, candidate identity or uniqueness changed".into());}}
+  let mut seen=BTreeSet::<String>::new();for row in revised["files"].as_array().unwrap(){let(Some(path),Some(source))=(row["path"].as_str(),row["source"].as_str())else{return Err("E_INTEGRITY: joint revised source identity".into());};let Some(before)=originals.get(path)else{return Err("E_INTEGRITY: joint repair introduced undeclared original source".into());};if !seen.insert(path.into())||row["module"]!=before["module"]||source!=replacements.get(path).map(String::as_str).or_else(||before["source"].as_str()).ok_or("E_INTEGRITY: original source text")?||row.get("sha256").is_some_and(|p|p!=&json!(h(source))){return Err("E_INTEGRITY: joint repair altered an unrelated original source or candidate identity".into());}}
+  if seen.len()!=originals.len(){return Err("E_INTEGRITY: joint repair omitted original source files".into());}let mut candidate=transaction.clone();if edits.len()==1{candidate["sourcePath"]=edits[0]["path"].clone();candidate["replacementSource"]=edits[0]["replacementSource"].clone();candidate["beforeSha256"]=edits[0]["beforeSha256"].clone();candidate["afterSha256"]=edits[0]["afterSha256"].clone();}candidate["actualOriginalAndRevisedSourceInventoryRevalidated"]=json!(true);return Ok(Some((candidate,Some(revised.clone()))));
+ }
+ let(Some(path),Some(source))=(transaction["path"].as_str(),transaction["replacementSource"].as_str())else{return Ok(None);};let Some(before)=originals.get(path).and_then(|row|row["source"].as_str())else{return Err("E_INTEGRITY: source repair path outside original snapshot".into());};if transaction["beforeSha256"]!=h(before)||transaction.get("afterSha256").is_some_and(|v|v!=&json!(h(source)))||source==before{return Err("E_INTEGRITY: original source repair preimage changed".into());}let mut candidate=transaction.clone();candidate["sourcePath"]=json!(path);Ok(Some((candidate,None)))
+}
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let read_only_broad=q["observeSourceBehavior"]==true;let authored=q["repairFromOriginalAuthoredEvidence"]==true;if read_only_broad&&q["diagnoseOnly"]!=true||authored&&(read_only_broad||q["diagnoseOnly"]==true){return Err("E_SCOPE: read-only broad source observation and authored-source repair have distinct authority".into());}let broad=read_only_broad||authored;let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
@@ -230,7 +245,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     // Java's original named primitive/String parameter projection is
     // determined by the exact declaration. Reject impossible condition
     // bindings before parsing a potentially large linked repository.
-    if !broad&&entry["language"]=="python"{
+    if !broad&&entry["language"]=="python"&&record["declarationTypeQualification"]=="native-value-signature"{
      let signature=&record["declaredValueSignature"];let witness=super::source_projection::python_witness_projection(signature);let projection=&witness;
      if super::source_projection::validate(projection).is_ok(){
       let mut contracts=repository_probe_objective::derive(objective,entry,projection)?;
@@ -279,7 +294,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       Ok(linked)=>{
        if let Err(e)=analysis::pure_closed(&linked["program"]){assessed["status"]=json!("original-pure-execution-unavailable");assessed["detail"]=json!(e);}
        else{
-        let projection=if entry["language"]=="java"{super::source_projection::java(&linked["originalEntryBinding"])}else if entry["language"]=="python"{Ok(super::source_projection::python_witness_projection(&linked["originalEntryBinding"]["originalDeclaredValueSignature"]))}else if entry["language"]=="rust"{super::rust_repository::validate_inputs(&q["snapshot"],entry,std::iter::empty::<&Value>()).and_then(|profile|super::source_projection::rust(&profile))}else{Ok(linked["originalEntryBinding"]["inputProjection"].clone())};
+        let projection=if entry["language"]=="java"{super::source_projection::java(&linked["originalEntryBinding"])}else if entry["language"]=="python"{super::source_projection::python_linked_witness_projection(&linked["originalEntryBinding"],entry)}else if entry["language"]=="rust"{super::rust_repository::validate_inputs(&q["snapshot"],entry,std::iter::empty::<&Value>()).and_then(|profile|super::source_projection::rust(&profile))}else{Ok(linked["originalEntryBinding"]["inputProjection"].clone())};
         match projection{
          Ok(p)if p["schema"]=="asterion.control.source-input-projection/1"=>{
           let mut contracts=repository_probe_objective::derive(objective,entry,&p)?;
@@ -339,12 +354,13 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       match super::repository_investigation::object_protocol(q,objective,&evidence,c){
        Ok(Some(protocol))=>{
         let transaction=&protocol["actualNativeObjectSourceRepairCandidate"]["actualSourceTransaction"];
-        if protocol["state"]=="native-frozen-original-owned-object-source-repair-candidate"&&transaction["replacementSource"].is_string()&&transaction["path"].is_string(){
-         let mut candidate=transaction.clone();candidate["sourcePath"]=transaction["path"].clone();
-         let mut report=protocol.clone();report["schema"]="asterion.control.objective-source-repair/1".into();
-         report["complete"]=json!(true);report["objectiveComplete"]=json!(false);report["candidate"]=candidate;
-         report["ownerSuppliedEntryPoints"]=json!(false);report["independentSourceEvaluationEstablished"]=json!(false);report["originalSnapshotModified"]=json!(false);
-         return Ok(report);
+        if protocol["state"]=="native-frozen-original-owned-object-source-repair-candidate"{
+         if let Some((candidate,snapshot))=exact_object_transaction(&q["snapshot"],transaction)?{
+          let mut report=protocol.clone();report["schema"]="asterion.control.objective-source-repair/1".into();
+          report["complete"]=json!(true);report["objectiveComplete"]=json!(false);report["candidate"]=candidate;if let Some(snapshot)=snapshot{report["candidateSnapshot"]=snapshot;}
+          report["ownerSuppliedEntryPoints"]=json!(false);report["independentSourceEvaluationEstablished"]=json!(false);report["originalSnapshotModified"]=json!(false);
+          return Ok(report);
+         }
         }
         unresolved["actualOriginalOwnedObjectProtocolInvestigation"]=protocol;
        }

@@ -700,6 +700,7 @@ fn orthographic_recovery(s:&Interaction,model:&control_language_structure::Struc
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{recover_with_grant(s,model,baseline,lattice,memory,None,cancel)}
 pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,grant:Option<&Value>,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
+ if !correction_requested(s){if let Some(grant)=grant{let meanings=dialogue::relative_source_meanings(s,model,baseline,lattice,grant,cancel)?;if !meanings.is_empty()&&typed_role_query::evaluate_readings(s,&meanings,&model.language,grant,cancel)?{return Ok(true);}}}
  if joint_reference::begin(s,model,baseline,lattice,memory,cancel)?{return Ok(true);}
  let mut lex=LexicalRecovery::new(memory);let mut proposals=derive(s,model,baseline,0,memory,cancel,&mut lex)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel,&mut lex)?);
  let mut relatives=relative_conjunction(s,model,baseline,0,memory,cancel,&mut lex)?;

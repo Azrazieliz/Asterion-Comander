@@ -594,7 +594,10 @@ fn attributed_scope_expression(g:&mut MeaningGraph,sc:&ContextScope,meaning:&Val
  if expressions.is_empty(){Ok(None)}else{Ok(Some(g.add_conjunction(sc,expressions,Qualification::SourceAttributed,pin)?))}
 }
 fn add_documents(s:&Interaction,g:&mut MeaningGraph,owner:&str)->Result<(),String>{
- let role=&s.answers["crossFormatOriginalDocumentRoleReading"];if !role.is_object(){return Ok(());}
+ add_document_plan(s,g,owner,&s.answers["crossFormatOriginalDocumentRoleReading"])
+}
+fn add_document_plan(s:&Interaction,g:&mut MeaningGraph,owner:&str,role:&Value)->Result<(),String>{
+ if !role.is_object(){return Ok(());}
  let docs=s.evidence.explanatory_prose_documents()?;if docs.as_array().is_none_or(Vec::is_empty){return Ok(());}
  let composition=&role["actualSourceDiscourseComposition"];let mut by_key=BTreeMap::<String,Value>::new();
  for receipt in role["actualCanonicalFocusedSemanticReceipts"].as_object().into_iter().flatten().map(|(_,r)|r).chain(composition["revalidatedOriginalClauseReceipts"].as_array().into_iter().flatten()){
@@ -743,16 +746,84 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value,demand:Optio
   let e=g.add_expression(&sc,Expression::Atom{atom,predicate_term:pred,argument_terms:vec![a.0.clone(),b.0.clone()]},qual.clone(),pins.clone())?;
   let root=g.add_expression(&sc,Expression::SourceObservation{content:Some(e),modality:g.sources[&a.1].modality.clone(),occurrence:None,receipt_digest:digest("control.meaning.exact-source-relation",r)?},qual.clone(),pins)?;
   relation_roots.insert(relation_id.clone(),root.clone());g.admit_alternative(root,a.1.clone(),digest("control.meaning.exact-source-relation",r)?,if qual==Qualification::CompetingInterpretation{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted},semantic_position(s),None)?;
+  // Shared native semantic predicate forms refer to the identical source
+  // occurrence IDs. Preserve actual source relation derivation rather
+  // than the ordinary language route guessing a new equivalence.
+  if matches!(qual,Qualification::ObservedSourceMeasurement|Qualification::SourceAttributed){
+   if let Some(raw_root)=relation_roots.get(relation_id){let exact_pins=g.expressions[raw_root].source_pins.clone();
+    for(predicate,reverse)in super::visual_render_review::canonical_native_relation_atoms(r){
+     let(arguments,terms)=if reverse{(vec![r["to"].clone(),r["from"].clone()],vec![b.0.clone(),a.0.clone()])}else{(vec![r["from"].clone(),r["to"].clone()],vec![a.0.clone(),b.0.clone()])};
+     let atom=Atom{predicate:predicate.into(),arguments,negative:false};if atom.validate(true).is_err(){continue;}
+     let pt=g.add_term(&sc,TermKind::Concept{namespace:"native-predicate".into(),identity:predicate.into()})?;
+     let projected=g.add_expression(&sc,Expression::Atom{atom,predicate_term:pt,argument_terms:terms},Qualification::CompetingInterpretation,exact_pins.clone())?;
+     g.link(&projected,raw_root,ContextLinkKind::SourceDependency,exact_pins.clone())?;
+     let d=digest("control.meaning.admitted-native-source-relation-projection",&json!([relation_id,predicate,reverse]))?;g.admit_alternative(projected,a.1.clone(),d,Admission::CompetingCompleteReading,semantic_position(s),None)?;
+    }
+   }
+  }
 
  }
  for (id,r) in scene["relations"].as_object().into_iter().flatten(){let Some(from)=relation_roots.get(id)else{continue;};for dep in r["derivation"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(to)=relation_roots.get(dep){let pins=g.expressions[from].source_pins.union(&g.expressions[to].source_pins).cloned().collect();g.link(from,to,ContextLinkKind::SourceDependency,pins)?;}}}
  // Source labels are candidates for the exact measured occurrence, never
  // the identity of a physical object. They remain typed alternative roles.
- for r in scene["conceptCandidates"].as_array().into_iter().flatten(){let Some(node)=r["occurrence"].as_str().and_then(|id|nodes.get(id))else{continue;};let Some(label)=r["phrase"].as_str().filter(|v|!v.is_empty())else{continue;};if r["sourceFacts"].as_array().is_none_or(|v|v.is_empty()||v.iter().any(|f|!source_measurement_ref_valid(&mut facts,f,&mut docs))){continue;}
+ // Independently observed original label cues refer to the exact text
+ // occurrence; a printed label attached to a different region must have
+ // its own structurally qualified relation before the same name is used.
+ let joint=&scene["actualJointSceneInference"];
+ let worlds=joint["actualCompetingWholeSceneInterpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let complete_worlds=!worlds.is_empty()&&joint["allAlternativeDomainsIndependentlyExcludedAndSolved"]==true&&joint["actualAlternativeInterpretationsDeferredFromPresentation"].as_u64()==Some(0);
+ let original_label=|authority:&str|authority.starts_with("exact-selected-serialized-source-")||authority.starts_with("exact-original-")||authority=="original-document-text-geometry"||authority=="original-document-text-layer";
+ let mut exact_labels=BTreeMap::<String,Vec<(String,BTreeSet<String>)>>::new();
+ for(id,o)in scene["occurrences"].as_object().into_iter().flatten(){let Some(node)=nodes.get(id)else{continue;};
+  for cue in o["sourceCues"].as_array().into_iter().flatten(){let(Some(label),Some(authority))=(cue["text"].as_str(),cue["authority"].as_str())else{continue;};if !original_label(authority)||!super::visual_context_graph::source_identity_cue_can_name(o,cue){continue;}
+   let refs=cue["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|r|!source_measurement_ref_valid(&mut facts,r,&mut docs)){continue;}
+   let mut pins=exact_measurement_pins(g,&mut facts,&mut docs,refs)?;pins.insert(node.1.clone());exact_labels.entry(id.clone()).or_default().push((label.into(),pins));
+  }
+ }
+ let mut attached=Vec::new();
+ for(rid,r)in scene["relations"].as_object().into_iter().flatten(){
+  if r["sourceRelation"]!="source-text-candidate-region-association"&&r["sourceRelation"]!="conditional original source text or symbol and projected region attachment"{continue;}
+  let(Some(from),Some(to))=(r["from"].as_str(),r["to"].as_str())else{continue;};let Some(node)=nodes.get(to)else{continue;};let Some(raw_root)=relation_roots.get(rid)else{continue;};
+  let structural=r["sourceAttributes"].as_array().into_iter().flatten().any(|a|a["conditionalUniqueStructurallyCorroboratedProjectedTarget"]==true&&a["physicalReferenceEstablished"]==false);
+  let all_worlds=complete_worlds&&worlds.iter().all(|w|w["actualConditionalCrossModalAssignments"].as_array().into_iter().flatten().any(|a|a["actualSourceRelationId"]==*rid));
+  if !structural&&!all_worlds{continue;}
+  for(label,pins)in exact_labels.get(from).into_iter().flatten(){let mut pins=pins.clone();pins.extend(g.expressions[raw_root].source_pins.iter().cloned());pins.insert(node.1.clone());attached.push((to.to_owned(),label.clone(),pins));}
+ }
+ for(id,label,pins)in attached{exact_labels.entry(id).or_default().push((label,pins));}
+ for(id,labels)in exact_labels{let Some(node)=nodes.get(&id)else{continue;};let distinct=labels.iter().map(|(s,_)|s).collect::<BTreeSet<_>>();if distinct.len()!=1{continue;}
+  for(label,pins)in labels{let class=g.add_term(&node.2,TermKind::Concept{namespace:"source-perceptual-lexical-candidate".into(),identity:label.clone()})?;
+   let roles=vec![SourceRole{role:"source-occurrence".into(),term:node.0.clone(),original_span:None,span_coordinate:"exact-source-occurrence".into()},SourceRole{role:"exact-original-source-label".into(),term:class,original_span:None,span_coordinate:"source-qualified-original-label".into()}];
+   let d=digest("control.meaning.source-qualified-exact-occurrence-label",&json!([id,label,pins]))?;let e=g.add_expression(&node.2,Expression::SourceRole{predicate:"source-original-exact-occurrence-label".into(),roles,original_scope_digest:d.clone()},Qualification::CompetingInterpretation,pins)?;
+   g.admit_alternative(e,node.1.clone(),d,Admission::CompetingCompleteReading,semantic_position(s),None)?;
+  }
+ }
+ for r in scene["conceptCandidates"].as_array().into_iter().flatten(){if r["authority"].as_str().is_some_and(|v|v.starts_with("owner-attributed-")){continue;}let Some(node)=r["occurrence"].as_str().and_then(|id|nodes.get(id))else{continue;};let Some(label)=r["phrase"].as_str().filter(|v|!v.is_empty())else{continue;};if r["sourceFacts"].as_array().is_none_or(|v|v.is_empty()||v.iter().any(|f|!source_measurement_ref_valid(&mut facts,f,&mut docs))){continue;}
   let class=g.add_term(&node.2,TermKind::Concept{namespace:"source-perceptual-lexical-candidate".into(),identity:label.into()})?;
   let roles=vec![SourceRole{role:"source-occurrence".into(),term:node.0.clone(),original_span:None,span_coordinate:"exact-source-occurrence".into()},SourceRole{role:"candidate-source-class".into(),term:class,original_span:None,span_coordinate:"source-role-candidate".into()}];
-  let mut pins=exact_measurement_pins(g,&mut facts,&mut docs,r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;pins.insert(node.1.clone());let e=g.add_expression(&node.2,Expression::SourceRole{predicate:"source-perceptual-concept-candidate".into(),roles,original_scope_digest:digest("control.meaning.source-concept-candidate",r)?},Qualification::CompetingInterpretation,pins)?;
+  let mut pins=exact_measurement_pins(g,&mut facts,&mut docs,r["sourceFacts"].as_array().map(Vec::as_slice).unwrap_or(&[]))?;pins.insert(node.1.clone());let universal=complete_worlds&&r["id"].as_str().is_some_and(|id|worlds.iter().all(|w|w["actualRoleAssignments"].as_array().into_iter().flatten().any(|a|a["actualSourceOccurrenceId"]==r["occurrence"]&&a["conditionalChosenSourceRoleCandidateId"]==id)));
+  let role_predicate=if universal{"source-native-all-worlds-occurrence-label"}else{"source-perceptual-concept-candidate"};
+  let e=g.add_expression(&node.2,Expression::SourceRole{predicate:role_predicate.into(),roles,original_scope_digest:digest("control.meaning.source-concept-candidate",&json!([r,if universal{json!(worlds.iter().map(|w|&w["conditionalSceneInterpretationId"]).collect::<Vec<_>>())}else{Value::Null}]))?},Qualification::CompetingInterpretation,pins)?;
   g.admit_alternative(e,node.1.clone(),digest("control.meaning.source-concept-candidate",r)?,Admission::CompetingCompleteReading,semantic_position(s),None)?;
+ }
+ // The owner-attributed scene-role revision is a signed semantic
+ // binding, distinct from measured pixels and source-class candidates.
+ // Carry the actual original owner sentence and source occurrence into
+ // the common graph, including a negative correction rather than merely
+ // suppressing a label inside one visual-only route.
+ let correction_scope=&scene["actualOwnerAttributedSourceRoleRevisionContext"];
+ for r in correction_scope["actualOwnerAttributedExactSourceRoleCorrections"].as_array().into_iter().flatten(){
+  if correction_scope["schema"]!="asterion.control.native-current-source-role-correction-context/1"||r["schema"]!="asterion.control.native-owner-attributed-source-role-correction/1"||r["actualOriginalSourceRoleAttributionNotPhysicalClassTruth"]!=true||r["actualSourceRoleReferenceWasUniqueWithinAdmittedContext"]!=true||r["newCaptureOrExecutionAuthorized"]!=false{continue;}
+  let(Some(id),Some(label),Some(source),Some(text),Some(sha),Some(negative))=(r["actualOriginalSourceOccurrenceId"].as_str(),r["actualOwnerAttributedRolePhrase"].as_str(),r["actualOriginalOwnerUtteranceSource"].as_str(),r["actualOriginalOwnerUtterance"].as_str(),r["actualOriginalOwnerUtteranceSha256"].as_str(),r["actualOwnerAttributedRoleNegativePolarity"].as_bool())else{continue;};
+  let Some(node)=nodes.get(id)else{continue;};let o=&scene["occurrences"][id];let exact_occurrence=json!([o["sourceRoot"],o["sourceNode"],o["scope"],o["sourceFacts"],o["normalizedBounds"],o["sourceInterval"]]);
+  if hash(text)!=sha||r["actualOriginalSourceOccurrenceRoot"]!=o["sourceRoot"]||r["actualExactOriginalSourceFactReferences"]!=o["sourceFacts"]||r["actualExactOriginalSourceOccurrenceDigest"]!=asterion_store::persistence::hash(&serde_json::to_vec(&exact_occurrence).unwrap_or_default()){continue;}
+  let refs=r["actualExactOriginalSourceFactReferences"].as_array().map(Vec::as_slice).unwrap_or(&[]);if refs.is_empty()||refs.iter().any(|f|!source_measurement_ref_valid(&mut facts,f,&mut docs)){continue;}
+  let owner_pin=SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(sha.into()),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:None,original_byte_span:Some([0,text.len()as u64]),original_time_interval_us:None,model_revision:None,receipt_digest:None};
+  if !super::dialogue::exact_retained_owner_source_pin(s,&owner_pin){continue;}let owner=g.add_source(owner_pin)?;
+  let class=g.add_term(&node.2,TermKind::Concept{namespace:"source-perceptual-lexical-candidate".into(),identity:label.into()})?;
+  let roles=vec![SourceRole{role:"source-occurrence".into(),term:node.0.clone(),original_span:None,span_coordinate:"exact-source-occurrence".into()},SourceRole{role:"exact-original-source-label".into(),term:class,original_span:None,span_coordinate:"owner-attributed-exact-source-role".into()}];
+  let mut pins=exact_measurement_pins(g,&mut facts,&mut docs,refs)?;pins.insert(node.1.clone());pins.insert(owner.clone());let predicate=if negative{"source-owner-negated-occurrence-label"}else{"source-qualified-occurrence-label"};
+  let d=digest("control.meaning.owner-qualified-source-role-correction",r)?;let e=g.add_expression(&node.2,Expression::SourceRole{predicate:predicate.into(),roles,original_scope_digest:d.clone()},Qualification::SourceAttributed,pins)?;
+  g.admit_alternative(e,owner,d,Admission::IndependentlyAdmitted,semantic_position(s),None)?;
  }
  for r in scene["semanticHypotheses"].as_array().into_iter().flatten(){
   if demand.is_some_and(|d|r["id"].as_str().is_none_or(|id|!d.hypotheses.contains(id))){continue;}
@@ -974,6 +1045,54 @@ fn current_rule_source_pin(pin:&SourcePin,docs:&mut VisualArtifactIndex<'_>,fact
   for (root,id) in candidates{let reference=json!({"authority":"originalFact","sourceRoot":root,"sourceFactId":id,"sourceFactDigest":receipt});if facts.valid(&reference)&&digest("control.meaning.exact-measured-source-fact",&reference).ok().as_ref()==Some(scope){return true;}}
  }
  false
+}
+fn contains_exact_media_identity(value:&Value,sha:&str)->bool{
+ let mut pending=vec![value];while let Some(v)=pending.pop(){match v{Value::String(s)if s==sha=>return true,Value::Array(a)=>pending.extend(a),Value::Object(o)=>pending.extend(o.values()),_=>{}}}false
+}
+/// Source rule queries use the exact currently reviewed original
+/// document/artifact sources and the same retained canonical graph as
+/// the scene interpreter. No prior source root is admitted by history.
+pub(super) fn ordinary_rule_query_graph(s:&Interaction,plan:Option<&Value>)->Result<(MeaningGraph,BTreeSet<String>),String>{ordinary_rule_query_graph_with_scene(s,plan,None)}
+pub(super) fn ordinary_rule_query_graph_with_scene(s:&Interaction,plan:Option<&Value>,scene:Option<&Value>)->Result<(MeaningGraph,BTreeSet<String>),String>{
+ let mut fresh=graph_for(s)?;
+ let _=fresh.add_source(owner_pin(s,original_span(s)))?;
+ if s.evidence.has_reviewed_static_artifact(){let _=super::binary_meaning::ingest(s,&mut fresh,&[],semantic_position(s))?;}
+ // A document scoped answer may already hold current independently
+ // acquired clauses. Revalidate exact original bytes before adding them.
+ if let Some(role)=plan.or_else(||s.answers["crossFormatOriginalDocumentRoleReading"].is_object().then_some(&s.answers["crossFormatOriginalDocumentRoleReading"])){let owner=fresh.add_source(owner_pin(s,original_span(s)))?;add_document_plan(s,&mut fresh,&owner,role)?;}
+ let mut available=fresh.sources.keys().cloned().collect::<BTreeSet<_>>();
+ let mut graph=retained(s)?.unwrap_or_default();
+ // A current directly observed scene can be consumed before terminal
+ // retention, independently revalidating its exact source witnesses.
+ if scene.is_some()||s.answers["actualNativeUnifiedVisualScene"].is_object()||s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){let before=fresh.clone();let result=if let Some(scene)=scene{let demand=VisualProofDemand::from_scene(scene);add_visual_scene(s,&mut fresh,scene,demand.as_ref()).map(|_|())}else{add_visual(s,&mut fresh,"")};if let Err(e)=result{if !e.starts_with("E_RESOURCE"){return Err(e);}fresh=before;}available.extend(fresh.sources.keys().cloned());}
+ let mut docs=VisualArtifactIndex::new(s)?;let mut facts=VisualProofIndex::new(s);
+ for(id,pin)in &graph.sources{if !available.contains(id)&&(current_rule_source_pin(pin,&mut docs,&mut facts)||super::dialogue::exact_retained_owner_source_pin(s,pin)){available.insert(id.clone());}}
+ // Media observation pins carry a hash of the exact source reference
+ // group, and each original Fact also receives its own current pin.
+ // Revalidate the retained source group through a complete original
+ // observed support set; a coincidentally named root is not sufficient.
+ for node in graph.expressions.values(){
+  for set in &node.source_support_sets{
+   for id in set.iter().filter(|id|!available.contains(*id)).cloned().collect::<Vec<_>>(){let Some(pin)=graph.sources.get(&id)else{continue;};if !matches!(pin.modality,Modality::Image|Modality::Video|Modality::Audio){continue;}
+    let counterparts=set.iter().filter(|k|graph.sources.get(*k).is_some_and(|p|p.root==pin.root&&p.modality==Modality::NativeKnowledge)).collect::<Vec<_>>();
+    if counterparts.is_empty()||counterparts.iter().any(|k|!available.contains(*k)){continue;}
+    // The sealed retained graph binds its source modality to exact
+    // original measurement Fact digests validated above. Require the
+    // original media identity in the exact current measurement record.
+    let Some(sha)=pin.sha256.as_deref()else{continue;};
+    let has_media=counterparts.iter().any(|k|graph.sources.get(*k).and_then(|p|p.receipt_digest.as_deref()).is_some_and(|receipt|facts.facts.iter().any(|((root,_),fact)|root==&pin.root&&asterion_store::persistence::hash(&serde_json::to_vec(fact).unwrap_or_default())==receipt&&contains_exact_media_identity(&json!(fact.atom.arguments),sha))));
+    if has_media{available.insert(id);}
+   }
+  }
+ }
+ if fresh.expressions.is_empty(){graph.set_resource_budget(graph_budget(s))?;let pin=graph.add_source(owner_pin(s,original_span(s)))?;available.insert(pin);}else{graph.merge_resource_scoped(&fresh,graph_budget(s))?;}
+ available.retain(|id|graph.sources.contains_key(id));
+ Ok((graph,available))
+}
+pub(super) fn original_rule_bank(s:&Interaction)->Value{s.discourse[SOURCE_RULE_BANK].clone()}
+pub(super) fn remember_ordinary_rule_bank(s:&mut Interaction,bank:&Value)->Result<(),String>{
+ if bank.is_object()&&bank["digest"]!=s.discourse[SOURCE_RULE_BANK]["digest"]&&MeaningGraph::validate_source_rule_bank(bank).is_ok()&&serialized_extent(bank)?.saturating_mul(2)<=graph_budget(s)/4{s.discourse[SOURCE_RULE_BANK]=bank.clone();}
+ Ok(())
 }
 /// Independently learned cross-source rules may refine the interpretation
 /// of a currently observed candidate, but cannot create new measurements.

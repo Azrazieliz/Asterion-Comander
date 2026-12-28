@@ -143,6 +143,7 @@ mod source_requested_operation;
 mod document_foreign_query;
 mod document_native_attempt_cache;
 mod source_document_native_relation;
+mod source_rule_dialogue;
 mod source_document_attributed_scope;
 pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
 mod cursor_cache;
@@ -1105,11 +1106,14 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "parse-native"|"parse"=>{
             let _exact_visual_graph_scope=visual_context_graph::request_scope();
+            if s.pending.is_none()&&dialogue::scoped_correction_choice_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&s.evidence.is_empty()&&formal_discourse::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&meaning_frontier::choose(s)?{return Ok(());}
+            // Original acquired source intent owns the complete read-only
+            // question before any specialist can claim one matching term.
+            if s.pending.is_none()&&visual_render_review::answer_prioritized_original_read(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{return Ok(());}
-            if s.pending.is_none()&&visual_render_review::answer_prioritized_original_read(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_elysium_av_context::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::perceptual_concept_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_preview_continuity_dialogue::answer(s,grant,cancel)?{return Ok(());}
@@ -1652,6 +1656,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     "factual":factual,"alternative":alternative,"assumptions":result["assumptions"],"retractedAtoms":result["retractedAtoms"],"conversationPurposeComparisons":result["conversationPurposeComparisons"],"queryExcluded":s.meaning["queryExcluded"],
                     "baseModified":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
                 if let Some(reply)=dialogue::scenario_complete(s,&result){answer=reply;}
+                if let Some((proof,conditional))=source_rule_dialogue::for_native_hypothetical(s,&canonical,grant,cancel)?{s.answers["actualOriginalSourceModelHypothetical"]=proof;answer.push_str("
+");answer.push_str(&conditional);}
                 s.responses.push(json!({"state":"conditional","text":answer}));s.blocker=Value::Null;s.phase="done".into();
             }else if result["state"]=="suspended"{
                 s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
@@ -1960,6 +1966,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
             if result["complete"]==true{
                 s.answers=result["answer"].clone();s.pending=None;
+                if s.answers["status"]=="unknown"&&source_rule_dialogue::answer(s,grant,cancel)?{return Ok(());}
                 if s.answers["status"]=="unknown"&&binary_meaning::answer(s,grant,cancel)?{return Ok(());}
                 if dialogue::purpose_explanation_finish(s)?{return Ok(());}
                 if let Some(reply)=dialogue::owner_lexeme_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply,"basis":"source-owner-lexeme-answer"}));s.phase="done".into();s.blocker=Value::Null;return Ok(());}

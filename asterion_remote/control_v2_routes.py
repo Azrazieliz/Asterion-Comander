@@ -68,6 +68,13 @@ def intelligence_skill_run(body:ServiceSkillRun):
     except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
 
 
+@router.get("/intelligence/skills/run/{request_id}/observations")
+def intelligence_skill_observations(request_id:str,skill_id:str,after_index:int=-1,max_bytes:int|None=None):
+    try:return service_skills.observations(skill_id,request_id,after_index,max_bytes)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    except KeyError as exc:raise HTTPException(404,"Skill run not found") from exc
+
+
 def _owner_approval(value: str | None):
     expected=os.getenv("ASTERION_OWNER_APPROVAL_SECRET","")
     # On Windows, the owner must explicitly configure a second credential

@@ -4,6 +4,8 @@
 //! subsequent composition. No new evaluator or external authority is granted.
 use serde_json::{json,Value};
 pub use control_source_compiler::value_projection::{validate,matches,matches_value_shape};
+#[path="source_inferred_python.rs"]mod source_inferred_python;
+pub fn python_inferred_signature(definition:&Value,memory:u64,cancel:&std::sync::atomic::AtomicBool)->Result<Option<Value>,String>{source_inferred_python::infer(definition,memory,cancel)}
 pub(super) use control_source_compiler::value_projection::record_field_optional;
 pub fn java(binding:&Value)->Result<Value,String>{
     let params=binding["parameters"].as_array().ok_or("E_TYPE: exact Java source parameter profile")?;let mut fields=serde_json::Map::new();
@@ -108,6 +110,17 @@ fn map_witness_projection(definition:&Value,projection:&Value)->Option<(Value,Va
 /// The nominal declared value shape remains the general runtime boundary.
 pub(super) fn python_witness_projection(signature:&Value)->Value{
     signature.get("sourceAccessWitnessProjection").filter(|p|validate(p).is_ok()).unwrap_or(&signature["inputProjection"]).clone()
+}
+/// Retain the current exact original source's independently inferred input
+/// domain as a prospective probe projection, never as an authored annotation.
+/// A retained entry's inference is revalidated against the actual re-linked
+/// original source before any native execution or repair uses it.
+pub(super) fn python_linked_witness_projection(binding:&Value,entry:&Value)->Result<Value,String>{
+ let declared=python_witness_projection(&binding["originalDeclaredValueSignature"]);if validate(&declared).is_ok(){return Ok(declared);}
+ let current=&binding["actualOriginalSourceInferredValueSignature"];let inferred=python_witness_projection(current);
+ if current["schema"]!="asterion.control.python-source-inferred-value-signature/1"||current["actualOriginalStaticSourceOperationRolesComplete"]!=true||validate(&inferred).is_err(){return Ok(Value::Null);}
+ if let Some(retained)=entry.get("sourceInferredValueSignature"){if retained["schema"]!=current["schema"]||retained["inputProjection"]!=current["inputProjection"]||entry["sourceInferredSignatureOriginalSourceSha256"]!=binding["sourceSha256"]{return Err("E_INTEGRITY: original inferred Python role projection changed at exact source linkage".into());}}
+ Ok(inferred)
 }
 /// Exact AST declaration metadata used by both compact discovery and the
 /// independently linked executable input boundary. A candidate is admitted

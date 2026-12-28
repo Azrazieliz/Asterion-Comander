@@ -1,6 +1,8 @@
 //! Native tool intelligence over live, source-pinned capability descriptions.
 //! The planner owns no bearer, endpoint selection, credential or effect grant.
 #[path="integration_multilingual.rs"] mod integration_multilingual;
+#[path="integration_workflow_inference.rs"] mod integration_workflow_inference;
+#[path="integration_source_ports.rs"] mod integration_source_ports;
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
 fn hash(v:&Value)->Result<String,String>{Ok(asterion_store::persistence::hash(&serde_json::to_vec(v).map_err(|e|e.to_string())?))}
 fn catalog(c:&Value)->Result<&Vec<Value>,String>{
@@ -221,42 +223,12 @@ fn observed_result_port(q:&Value,rows:&[Value],prior:&[String],field:&str,schema
 pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let original=q["objective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_TYPE: original reusable skill objective")?;
  let c=&q["catalog"];let rows=catalog(c)?;
+ let mut source_workflow_evidence=Value::Null;
  let selected=if let Some(values)=q["selectedCapabilities"].as_array(){
   values.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_TYPE: selected source capability".to_owned())).collect::<Result<Vec<_>,_>>()?
  }else{
-  let plan=execute(q,cancel)?;let mut options=plan["options"].as_array().cloned().unwrap_or_default();
-  // Missing runtime arguments are precisely the new reusable skill's input
-  // ports, rather than a reason to redirect to an unrelated ready service.
-  options.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)));
-  let Some(best)=options.first()else{return Ok(json!({"state":"skill-objective-unresolved","externalEffectsAuthorized":false}));};
-  let model=control_language_structure::embedded::model(q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20))?;
-  // Preserve explicit sequencing boundaries from the original objective.
-  // Distinct live service labels, not a per-skill implementation list,
-  // establish which reusable operations are relevant to each clause.
-  let segments=original.split(" then ").flat_map(|s|s.split(';')).map(str::trim).filter(|v|!v.is_empty()).collect::<Vec<_>>();
-  if segments.len()>1{
-   let mut chosen=vec![];
-   for segment in segments{
-    let scores=specificity(rows,segment,model);let mut ranked=rows.iter().filter(|v|v["ownerScopeReviewRequired"]!=true&&matches!(v["access"].as_str(),Some("local-read"|"public-source-read"))).map(|v|{
-     let mut score=scores.get(v["id"].as_str().unwrap_or("")).and_then(|s|s["score"].as_f64()).unwrap_or(0.);
-     // A clause's own declared language and a real prior output that can
-     // satisfy a required parameter jointly support composition. A global
-     // retrieval shortlist must not omit a later dependent operation.
-     if score>0.&&v["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field|observed_result_port(q,rows,&chosen,field,&v["inputSchema"]["properties"][field],v["argumentRoles"][field].as_str().unwrap_or(""),original).is_some()){score+=0.35;}
-     (v,score)
-    }).collect::<Vec<_>>();
-    ranked.sort_by(|a,b|b.1.total_cmp(&a.1));
-    let Some((candidate,score))=ranked.first()else{return Ok(json!({"state":"skill-capability-selection-required","sourceHypotheses":plan,"externalEffectsAuthorized":false}));};
-    if *score<=0.||ranked.get(1).is_some_and(|(_,r)|(r-score).abs()<0.04){return Ok(json!({"state":"skill-capability-selection-required","sourceHypotheses":plan,"unresolvedOriginalClause":segment,"externalEffectsAuthorized":false}));}
-    let id=candidate["id"].as_str().unwrap_or("").to_owned();chosen.push(id);
-   }chosen
-  }else{
-   let score=best["catalogSpecificity"]["score"].as_f64().unwrap_or(0.);
-   if score<=0.||options.get(1).is_some_and(|r|(r["score"].as_f64().unwrap_or(0.)-best["score"].as_f64().unwrap_or(0.)).abs()<0.1){
-    return Ok(json!({"state":"skill-capability-selection-required","sourceHypotheses":plan,"externalEffectsAuthorized":false}));
-   }
-   vec![best["capability"].as_str().unwrap_or("").into()]
-  }
+  let plan=execute(q,cancel)?;let(selection,receipt)=integration_workflow_inference::select(q,rows,&plan,cancel)?;source_workflow_evidence=receipt;
+  let Some(selected)=selection else{return Ok(json!({"state":"skill-capability-selection-required","sourceHypotheses":plan,"actualNativeSourceWorkflowInference":source_workflow_evidence,"externalEffectsAuthorized":false}));};selected
  };
  if selected.is_empty(){return Ok(json!({"state":"skill-objective-unresolved","externalEffectsAuthorized":false}));}
  let mut props=BTreeMap::<String,Value>::new();let mut parameter_roles=BTreeMap::<String,String>::new();let mut required=BTreeSet::<String>::new();let mut steps=vec![];let mut result_witnesses=vec![];
@@ -269,7 +241,8 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let required_fields=source["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
   for (field,schema) in field_schema{
    let role=source["argumentRoles"][field].as_str().unwrap_or("").to_owned();
-   if let Some((binding,witness))=observed_result_port(q,rows,&selected[..i],field,schema,&role,original){bindings.insert(field.clone(),binding);result_witnesses.push(witness);continue;}
+   let native_clause=source_workflow_evidence["actualBestCompleteOriginalSourceWorkflow"]["actualNativeClauseAndServiceEvidence"].as_array().and_then(|v|v.get(i));let source_port=if let Some(clause)=native_clause{integration_source_ports::bind(q,rows,&selected[..i],field,schema,&role,original,&clause["actualOriginalClause"],&clause["actualNativePredicateAndArgumentEvidence"],cancel)?}else{None};
+   if let Some((binding,witness))=source_port.or_else(||observed_result_port(q,rows,&selected[..i],field,schema,&role,original)){bindings.insert(field.clone(),binding);result_witnesses.push(witness);continue;}
    let compatible=props.get(field).is_none_or(|old|old==schema&&parameter_roles.get(field)==Some(&role));
    let key=if compatible{field.clone()}else{format!("step{}_{}",i+1,field)};
    props.insert(key.clone(),schema.clone());parameter_roles.insert(key.clone(),role);
@@ -278,10 +251,10 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   }
   steps.push(json!({"id":format!("step{}",i+1),"capability":id,"revision":source["revision"],"bindings":bindings}));
  }
- let workflow=json!({"schema":"asterion.control.integration-skill/1","originalObjective":original,"catalogRevision":c["catalogRevision"],
+ let workflow=json!({"schema":"asterion.control.integration-skill/1","originalObjective":original,"catalogRevision":c["catalogRevision"],"actualNativeSourceWorkflowInferenceDigest":if source_workflow_evidence.is_object(){json!(hash(&source_workflow_evidence)?)}else{Value::Null},
  "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},"parameterRoles":parameter_roles,"steps":steps,"observedResultBindingWitnesses":result_witnesses,
  "externalEffectsAuthorized":false,"approvalRequiredForExecution":true});
  Ok(json!({"schema":"asterion.control.native-skill-creator/1","state":"typed-workflow-source-proposed","workflow":workflow,"workflowDigest":hash(&workflow)?,
- "selectedSourceCapabilities":selected,"ownerProvidedCapabilitySelection":q["selectedCapabilities"].is_array(),"originalObjectivePreserved":true,"executableDefinitionGenerated":true,"ownerApprovalRequired":true,
+ "selectedSourceCapabilities":selected,"actualNativeSourceWorkflowInference":source_workflow_evidence,"ownerProvidedCapabilitySelection":q["selectedCapabilities"].is_array(),"originalObjectivePreserved":true,"executableDefinitionGenerated":true,"ownerApprovalRequired":true,
  "actualExecutionEstablished":false,"externalEffectsAuthorized":false}))
 }

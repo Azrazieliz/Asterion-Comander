@@ -6,10 +6,13 @@ use super::*;
 pub(super) mod evaluation;
 mod revision;
 mod revision_alignment;
+mod historical_revision;
+mod revision_choice;
 mod concept_projection;
 pub(super) mod surface;
 mod canonical_surface;
 mod nested_query;
+pub(super) mod relative_query;
 pub(super) fn native_surface_order_roots(s:&Interaction)->BTreeSet<String>{canonical_surface::roots(s)}
 pub(super) fn surviving_native_surface_orders(s:&Interaction,removed:&BTreeSet<String>)->Value{canonical_surface::surviving(s,removed)}
 const PREDICATE:&str="source_scoped_predication";
@@ -25,6 +28,15 @@ fn words(forms:&BTreeMap<String,Value>)->Vec<String>{let actual=forms.iter().fil
 fn lexical_identity(language:&str,forms:&BTreeMap<String,Value>)->Value{json!({"language":language,"alternatives":words(forms)})}
 fn nonempty(v:&Value)->bool{v.as_array().is_some_and(|v|!v.is_empty())}
 type ResolvedReference=Option<Result<(Value,Value),Value>>;
+// Distinct source-native resolution paths may independently support a
+// referent. Agreement is useful evidence; competing entities or unfinished
+// class search remain explicit, never a preferred answer-based selection.
+fn merge_nominal_readings(first:ResolvedReference,second:ResolvedReference)->ResolvedReference{
+ if first.is_none(){return second;}if second.is_none(){return first;}let mut candidates=BTreeMap::<String,(Value,Vec<Value>)>::new();let mut gaps=vec![];let mut original_failures=vec![];
+ for reading in [first,second].into_iter().flatten(){match reading{Ok((entity,witness))=>{let key=entity.to_string();let row=candidates.entry(key).or_insert((entity,vec![]));if !row.1.contains(&witness){row.1.push(witness);}},Err(witness)=>{original_failures.push(witness.clone());let incomplete=witness["actualDescriptionResourceGap"].is_string()||witness["actualAllEligibleClassMembersPreserved"]==false;let options=witness["options"].as_array().cloned().unwrap_or_default();let mut known=0;for(name,proof)in witness["sourceWitnesses"].as_object().into_iter().flat_map(|m|m.iter()){let entity=proof.get("entity").cloned().unwrap_or_else(||json!(name));let row=candidates.entry(entity.to_string()).or_insert((entity,vec![]));if !row.1.contains(proof){row.1.push(proof.clone());}known+=1;}if incomplete||options.len()>known{gaps.push(witness);}}}}
+ if candidates.len()==1&&gaps.is_empty(){let (_, (entity,witnesses))=candidates.into_iter().next().unwrap();let mut proof=witnesses.first().cloned().unwrap_or(Value::Null);if witnesses.len()>1&&proof.is_object(){proof["actualIndependentCompatibleSourceReferenceWitnesses"]=json!(witnesses);}return Some(Ok((entity,proof)));}
+ Some(Err(json!({"kind":"joint-source-nominal-reference-ambiguity","options":candidates.values().map(|(v,_)|v).collect::<Vec<_>>(),"actualSourceReferenceCandidateWitnesses":candidates,"actualUnresolvedSourceReferenceSearches":gaps,"actualOriginalIndependentReferenceFailures":original_failures,"actualDistinctEligibleEntitiesPreserved":true})))
+}
 #[derive(Default)]struct ReferenceMemo{rows:BTreeMap<String,ResolvedReference>,extent:u64,hits:u64,misses:u64}
 type SharedReferenceMemo=std::rc::Rc<std::cell::RefCell<ReferenceMemo>>;
 #[derive(Clone)]struct Clause{roles:Vec<Value>,scope:Value,negative:bool,root:u64,all_semantic_qualifiers_known:bool,complex:bool}
@@ -82,8 +94,12 @@ impl Composer<'_>{
   else if pos(&n)=="PRON"{let surface=n["surface"].as_str().unwrap_or("");let resolved=self.resolved_reference(&n,surface,slot,true)?;if let Some(Ok((entity,witness)))=resolved{value=entity;reference=witness;mode="source-resolved-entity";}else if self.model.language=="en"&&matches!(feature(tag(&n),"Person"),Some("1"|"2")){let Ok(entity)=open_frame_term(self.s,surface,slot,self.ask)else{return Ok(None);};value=entity;reference=json!({"actualOriginalParticipantPerspective":true,"actualSourcePronounPerson":feature(tag(&n),"Person"),"actualOriginalSourcePronoun":n});mode="source-resolved-entity";}else{return Ok(None);}}
   else if pos(&n)=="PROPN"{let mut name=simple_ids.iter().filter_map(|id|self.node(*id)).filter(|n|pos(n)!="DET").collect::<Vec<_>>();name.sort_by_key(|r|span(r).map(|v|v.0));let name=name.iter().filter_map(|n|n["surface"].as_str()).collect::<Vec<_>>().join(" ");if name.is_empty(){return Ok(None);}value=json!(normalized(&name));mode="named-entity";}
   else if pos(&n)=="NUM"{let raw=n["surface"].as_str().unwrap_or("");value=serde_json::from_str::<Value>(raw).ok().filter(Value::is_number).unwrap_or_else(||json!(normalized(raw)));mode="source-literal";}
-  else if !self.surface_replay&&!nontrivial&&self.model.language=="en"{match self.resolved_reference(&n,&raw.to_lowercase(),slot,false)?{Some(Ok((entity,witness)))=>{value=entity;reference=witness;mode="source-resolved-entity";},Some(Err(_))=>return Ok(None),None=>{}}}
-  if value.is_null()&&!self.surface_replay&&self.model.language!="en"&&definiteness.as_deref()==Some("Def"){if let Some(pack)=self.pack{if let Some(resolved)=multilingual_references::resolve_nominal(self.s,self.nodes,&n,&pack.surface,slot,self.text,raw,&source_span,&ids,Some(self.c),true){match resolved{Ok((entity,witness))=>{value=entity;reference=witness;mode="source-resolved-entity";},Err(witness)=>{reference=witness;}}}}}
+  else if !self.surface_replay&&pos(&n)=="NOUN"{
+   let demonstrative=self.kids(i).iter().filter_map(|k|self.node(*k)).any(|t|rel(&t)=="det"&&feature(tag(&t),"PronType")==Some("Dem"));if demonstrative&&definiteness.is_none(){definiteness=Some("Def".into());}let referential=definiteness.as_deref()==Some("Def")||demonstrative;
+   let ordinary=if self.model.language=="en"&&!nontrivial{self.resolved_reference(&n,&raw.to_lowercase(),slot,false)?}else if self.model.language!="en"&&referential{self.pack.and_then(|pack|multilingual_references::resolve_nominal(self.s,self.nodes,&n,&pack.surface,slot,self.text,raw,&source_span,&ids,Some(self.c),true))}else{None};
+   let alias=if referential{let actual_slot=super::semantic_context::native_role_slot(rel(&n)).unwrap_or(slot);super::semantic_context::scoped_nominal_alias_resolution(self.s,raw,&self.model.language,actual_slot,&source_span).map(|r|r.map(|w|(w["entity"].clone(),w)))}else{None};
+   match merge_nominal_readings(ordinary,alias){Some(Ok((entity,witness)))=>{value=entity;reference=witness;mode="source-resolved-entity";},Some(Err(witness))=>{reference=witness;},None=>{}}
+  }
   if value.is_null(){if definiteness.as_deref()==Some("Ind"){mode="existential-description";}else if definiteness.as_deref()==Some("Def"){mode="definite-description";}else{mode="source-bare-description";}value=json!({"descriptionHead":lexical,"descriptionConstraints":descriptors});}
   let semantic_head=if matches!(mode,"named-entity"|"source-resolved-entity"|"source-literal")||mode=="query-variable"&&pos(&n)=="PRON"{Value::Null}else{lexical.clone()};let operand=json!({"mode":mode,"term":value,"head":semantic_head,"constraints":descriptors,"display":raw,"grammaticalNumber":if self.surface_replay&&reference["actualGeneratedSpeakerPerspective"]==true{reference["actualGeneratedOriginalNumber"].clone()}else{json!(feature(tag(&n),"Number"))},"actualNominalHeadPartOfSpeech":pos(&n)});
   let envelope=json!({"actualCanonicalOperand":operand,"actualOriginalRoleHead":n,"actualOriginalRoleSourceSpan":source_span,"actualOriginalRoleTokenIds":ids,"actualReferenceWitness":reference,"actualSourceRoleDescriptionNotUnqualifiedIdentity":mode.ends_with("description")});self.witnesses.push(envelope.clone());Ok(Some(envelope))
@@ -169,6 +185,15 @@ pub(super) fn foreign_fallback(s:&mut Interaction,selection:&automatic_language:
 pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{evaluation::advance(s,grant,c)}
 pub(super) fn revision_active(s:&Interaction)->bool{revision::active(s)}
 pub(super) fn advance_revision(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{revision::advance(s,grant,c)}
+pub(super) fn historical_scoped_witness_live(s:&Interaction,w:&Value)->Result<bool,String>{historical_revision::witness_live(s,w)}
+pub(super) fn historical_scoped_witness_live_in(passages:&[Value],w:&Value)->Result<bool,String>{historical_revision::witness_live_in(passages,w)}
+pub(super) fn historical_scoped_revision_receipt(s:&Interaction,add:&[Fact])->Result<Option<Value>,String>{historical_revision::current_receipt(s,add)}
+pub(super) fn scoped_correction_choice_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{revision_choice::begin(s,grant,c)}
+pub(super) fn scoped_choice_active(s:&Interaction)->bool{revision_choice::active(s)}
+pub(super) fn advance_scoped_choice(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{revision_choice::advance(s,grant,c)}
+pub(super) fn scoped_choice_roots(s:&Interaction)->BTreeSet<String>{revision_choice::roots(s)}
+pub(super) fn surviving_scoped_choice(s:&Interaction,removed:&BTreeSet<String>)->Value{revision_choice::surviving(s,removed)}
+pub(super) fn confirmed_scoped_choice_live(s:&Interaction)->Result<bool,String>{revision_choice::source_authorized(s,&s.meaning["actualSourceScopedPredication"])}
 
 /// The incumbent event graph has already independently acquired the same
 /// finite source predicate and its participants. Preserve a matching exact

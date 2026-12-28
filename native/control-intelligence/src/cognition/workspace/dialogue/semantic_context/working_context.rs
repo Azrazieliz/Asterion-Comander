@@ -9,7 +9,7 @@ use std::{cell::RefCell,sync::Arc};
 pub(in crate::cognition::workspace::dialogue) struct WorkingContext{
  pub groups:Vec<Value>,pub order:Vec<String>,
  by_source:BTreeMap<String,Vec<usize>>,by_mention:BTreeMap<String,BTreeSet<usize>>,
- alias_by_group:BTreeMap<usize,Vec<Value>>,alias_by_atom:BTreeMap<String,Vec<Value>>,
+ alias_by_group:BTreeMap<usize,Vec<Value>>,alias_by_atom:BTreeMap<String,Vec<Value>>,scoped_alias_by_spelling:BTreeMap<String,Vec<Value>>,scoped_alias_complete:bool,scoped_alias_receipt:Value,
 }
 struct Cache{depth:usize,key:String,index:Option<Arc<WorkingContext>>}
 thread_local!{static CONTEXT:RefCell<Cache>=const{RefCell::new(Cache{depth:0,key:String::new(),index:None})};}
@@ -29,7 +29,8 @@ fn build(s:&Interaction)->WorkingContext{
   for row in g["actualGroundedPropositions"].as_array().into_iter().flatten(){if let Ok(atom)=decode::<Atom>(&row["atom"],"actual retained source alias scope"){atom_slots.entry(atom.key()).or_default().push(i);}}
  }
  let mut alias_by_group=BTreeMap::<usize,Vec<Value>>::new();let mut alias_by_atom=BTreeMap::<String,Vec<Value>>::new();
- for correction in super::super::source_revision_discourse::applicable_role_corrections(s){
+ let (simple_corrections,scoped_aliases,scoped_alias_complete,scoped_alias_receipt)=super::super::source_revision_discourse::working_context_role_corrections(s);let mut scoped_alias_by_spelling=BTreeMap::<String,Vec<Value>>::new();
+ for correction in simple_corrections{
   if correction["historicalConditionalOnly"]==true{continue;}
   let (Ok(original),Ok(target))=(decode::<Atom>(&correction["foreignAtom"],"actual owner original local role alias"),decode::<Atom>(&correction["targetAtom"],"actual owner canonical local role alias"))else{continue;};
   if original.arguments.len()!=target.arguments.len(){continue;}
@@ -45,13 +46,14 @@ fn build(s:&Interaction)->WorkingContext{
    for atom in [target.clone(),target.opposite()]{let key=atom.key();if let Some(indices)=atom_slots.get(&key){alias_by_atom.entry(key).or_default().push(witness.clone());for &i in indices{alias_by_group.entry(i).or_default().push(witness.clone());by_mention.entry(norm.clone()).or_default().insert(i);}}}
   }
  }
- WorkingContext{groups,order,by_source,by_mention,alias_by_group,alias_by_atom}
+ if scoped_alias_complete{for witness in scoped_aliases{let Some(key)=witness["actualCanonicalScopedAtomKey"].as_str()else{continue;};let Some(spelling)=witness["actualOriginalOwnerRoleSpelling"].as_str()else{continue;};let name=super::normalized(spelling);if name.is_empty(){continue;}alias_by_atom.entry(key.to_owned()).or_default().push(witness.clone());if let Some(indices)=atom_slots.get(key){for &i in indices{alias_by_group.entry(i).or_default().push(witness.clone());by_mention.entry(name.clone()).or_default().insert(i);}}scoped_alias_by_spelling.entry(name).or_default().push(witness);}}
+ WorkingContext{groups,order,by_source,by_mention,alias_by_group,alias_by_atom,scoped_alias_by_spelling,scoped_alias_complete,scoped_alias_receipt}
 }
 pub(super) fn acquire(s:&Interaction)->Arc<WorkingContext>{
  let key=scope_key(s);if let Some(key)=key.as_ref(){if let Some(index)=CONTEXT.with(|c|{let c=c.borrow();if c.depth>0&&&c.key==key{c.index.clone()}else{None}}){return index;}}
  let index=Arc::new(build(s));if let Some(key)=key{
   // Only an actual physical grant may retain a duplicate source index.
-  let size=crate::cognition::workspace::serialized_extent(&index.groups).unwrap_or(u64::MAX).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_atom).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_group).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.by_mention).unwrap_or(u64::MAX)).saturating_mul(8);
+  let size=crate::cognition::workspace::serialized_extent(&index.groups).unwrap_or(u64::MAX).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_atom).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_group).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.by_mention).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.scoped_alias_by_spelling).unwrap_or(u64::MAX)).saturating_mul(8);
   if size<=s.meaning_memory_grant/4{CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth>0{c.key=key;c.index=Some(index.clone());}});}
  }index
 }
@@ -66,4 +68,5 @@ impl WorkingContext{
  }
  pub fn has_explicit_mention(&self,text:&str)->bool{let hay=format!(" {} ",super::normalized(text));self.by_mention.keys().any(|v|!v.is_empty()&&hay.contains(&format!(" {v} ")))}
  pub fn atom_aliases(&self,a:&Atom)->Vec<Value>{self.alias_by_atom.get(&a.key()).cloned().unwrap_or_default()}
+ pub fn scoped_nominal_aliases(&self,spelling:&str,language:&str,slot:usize)->(Vec<Value>,Value){(self.scoped_alias_by_spelling.get(spelling).into_iter().flatten().filter(|row|self.scoped_alias_complete&&row["actualCanonicalScopedRoleSlot"].as_u64()==Some(slot as u64)&&(row["actualOriginalRoleSpellingLanguage"]==language||row["actualSourceScopedAliasKind"]=="original-proper-name")).cloned().collect(),self.scoped_alias_receipt.clone())}
 }

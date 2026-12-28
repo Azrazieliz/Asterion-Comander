@@ -105,9 +105,11 @@ pub(super) fn nominal_resolution(s:&Interaction,phrase:&str,slot:usize,ask:bool)
   if !ask&&!exact&&!recent{continue;}
   candidates.entry(name.to_owned()).or_insert_with(||json!({"entity":name,"sourceRoleReference":r,"referenceExpression":phrase,"originalNominalHead":actual_head,"exactSourceModifierSubset":true,"recentSourceRole":recent,"pragmaticReadingNotFactualIdentity":true}));
  }
+ let alias=unique_pronoun_span(s,&phrase.to_lowercase()).and_then(|span|super::semantic_context::scoped_nominal_alias_resolution(s,phrase,"en",slot,&span));let mut used_alias=false;
+ if let Some(alias)=alias{let rows=match alias{Ok(row)=>row["entity"].as_str().map(|name|BTreeMap::from([(name.to_owned(),row.clone())])).unwrap_or_default(),Err(row)=>row["sourceWitnesses"].as_object().into_iter().flat_map(|m|m.iter().map(|(k,v)|(k.clone(),v.clone()))).collect::<BTreeMap<_,_>>()};for(name,proof)in rows{used_alias=true;if let Some(current)=candidates.get_mut(&name){let mut roots=current["sourceRoots"].as_array().cloned().unwrap_or_default();for root in proof["sourceRoots"].as_array().into_iter().flatten(){if !roots.contains(root){roots.push(root.clone());}}current["sourceRoots"]=json!(roots);current["actualIndependentUnchangedScopedRoleAlias"]=proof;}else{candidates.insert(name,proof);}}}
  if candidates.is_empty(){return None;}
  if candidates.len()==1{return Some(Ok(candidates.into_values().next().unwrap()));}
- let recent=candidates.values().filter(|r|r["recentSourceRole"]==true).cloned().collect::<Vec<_>>();if let [r]=recent.as_slice(){return Some(Ok(r.clone()));}
+ let recent=candidates.values().filter(|r|r["recentSourceRole"]==true).cloned().collect::<Vec<_>>();if !used_alias{if let [r]=recent.as_slice(){return Some(Ok(r.clone()));}}
  Some(Err(json!({"kind":"reference-resolution","mention":format!("source-role-description:{slot}"),"slot":slot,"surface":phrase,"options":candidates.keys().collect::<Vec<_>>(),"sourceWitnesses":candidates})))
 }
 pub(super) fn annotate(s:&Interaction,meaning:&mut Value){

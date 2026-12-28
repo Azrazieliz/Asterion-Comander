@@ -347,6 +347,7 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profil
             let pending=machine.pending.clone();let stack_len=machine.frames.len();
             let prior_work=machine.native_work;
             let prior_collection=machine.next_collection;
+            machine.failed_native_work=0;
             let result=step(&mut machine, primitive_work, memory/2, cancel);
             match result {
                 Ok(())=>{
@@ -359,6 +360,19 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profil
                     }
                 },
                 Err(error)=>{
+                    // A completed source-domain rejection is a real
+                    // exceptional transition, not a failed execution grant.
+                    // Restore the active frame first so abandoned collection
+                    // ownership is unwound exactly once.
+                    if native_program::source_exception::from_continuation(&error).is_some(){
+                        machine.frames.truncate(stack_len.saturating_sub(1));
+                        if let Some(frame)=frame.clone(){machine.frames.push(frame);}
+                        if catch_source(&mut machine,&error){
+                            machine.native_work=prior_work.saturating_add(machine.failed_native_work);
+                            machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE: exact continuation counter")?;
+                            continue;
+                        }
+                    }
                     machine.frames.truncate(stack_len.saturating_sub(1));
                     if let Some(frame)=frame {machine.frames.push(frame);}
                     machine.pending=pending;machine.native_work=prior_work;
@@ -407,6 +421,19 @@ fn atomic(expression:&Value,input:&Value,work:u64,memory:u64,cancel:&AtomicBool)
     let value=native_program::execute(&program,input,&mut budget,&mut reject).map_err(|e|e.to_string());
     (value,budget.work)
 }
+/// A protected source expression retains its exact parent lexical frame
+/// while ordinary children execute resumably. Only typed source-language
+/// exceptional completion unwinds to it; resource/cancellation and malformed
+/// machine state remain blocked or renewable, never suppressed.
+fn catch_source(machine:&mut Machine,error:&str)->bool{
+    let Some(exception)=native_program::source_exception::from_continuation(error)else{return false;};
+    let Some(index)=machine.frames.iter().rposition(|frame|frame.phase=="source-catch"&&machine.program.pointer(&frame.path).is_some_and(|e|e["op"]=="source.try"))else{return false;};
+    let abandoned=machine.frames.split_off(index);
+    for f in abandoned{if let Some(id)=f.collection{machine.collections.remove(&id);}}
+    machine.pending=None;
+    finish(machine,json!({"accepted":false,"value":Value::Null,"exception":exception}));
+    true
+}
 fn finish(machine:&mut Machine,value:Value){
     if machine.frames.is_empty(){
         machine.result=Some(if machine.program["returnTrace"]==true{json!({"result":value,"rewrites":[]})}else{value});
@@ -419,7 +446,8 @@ fn finish(machine:&mut Machine,value:Value){
 fn operand_paths(e:&Value)->Result<Vec<String>,String>{
     let op=string(e,"op")?;
     let fields:&[&str]=match op {
-        "entries"|"length"|"keys"|"normalize"|"digest"|"not"|"text.chars"|"text.byte-length"|"match"=>&["value"],
+        "entries"|"length"|"keys"|"normalize"|"digest"|"not"|"text.chars"|"text.byte-length"|"match"|"source.raise"|"source.exception-type"|"source.exception-text"=>&["value"],
+        "source.exception-matches"=>&["value","classes"],
         "identity"=>&["namespace","seed"],
         "object"=>&["entries"], "at"=>&["value","key"],
         "rational"=>&["value","phasePeriod","scale","offset"],
@@ -439,7 +467,7 @@ fn operand_paths(e:&Value)->Result<Vec<String>,String>{
             }
             return Ok(e["args"].as_array().ok_or("E_TYPE: primitive args")?.iter().enumerate().map(|(i,_)|format!("/args/{i}")).collect());
         },
-        "source.resource"|"compare"|"integer"|"arithmetic"|"concat"|"merge"=>return Ok(e["args"].as_array().ok_or("E_TYPE: primitive args")?.iter().enumerate().map(|(i,_)|format!("/args/{i}")).collect()),
+        "source.resource"|"source.value"|"compare"|"integer"|"arithmetic"|"concat"|"merge"=>return Ok(e["args"].as_array().ok_or("E_TYPE: primitive args")?.iter().enumerate().map(|(i,_)|format!("/args/{i}")).collect()),
         "array"=>return Ok(e["items"].as_array().ok_or("E_TYPE: array items")?.iter().enumerate().map(|(i,_)|format!("/items/{i}")).collect()),
         "record"=>return Ok(e["fields"].as_object().ok_or("E_TYPE: record fields")?.keys().map(|k|format!("/fields/{}",pointer_key(k))).collect()),
         "get"=>{let mut p=vec!["/value".into()];if !e["path"].is_string(){p.push("/path".into());}return Ok(p);},
@@ -461,6 +489,8 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
     let e=program.pointer(&f.path).ok_or("E_CONTINUATION: source expression")?;
     let op=string(&e,"op")?;
     match (op,f.phase.as_str()) {
+        ("source.try","enter")=>{f.phase="source-catch".into();let path=child(&f.path,"value");let scope=f.scope.clone();push_child(machine,f,path,scope)?;},
+        ("source.try","source-catch")=>{let value=take_value(machine)?;finish(machine,json!({"accepted":true,"value":value,"exception":Value::Null}));},
         ("const","enter")=>finish(machine,e.get("value").ok_or("E_TYPE: constant body")?.clone()),
         ("input","enter")=>finish(machine,machine.input.pointer(e["path"].as_str().unwrap_or("")).ok_or("E_PATH: native input selection")?.clone()),
         ("var","enter")=>finish(machine,f.scope.get(string(&e,"name")?).ok_or("E_TYPE: unbound native variable")?.as_ref().clone()),
@@ -625,6 +655,7 @@ pub(crate) fn supports_function_program(program:&Value)->bool{
         let mut add=|key:&str|{if let Some(v)=e.get(key){pending.push(v);}};
         match op{
             "const"|"input"|"var"=>{},
+            "source.try"=>{add("value");},
             "if"=>{add("condition");add("then");add("else");},
             "assert"=>{add("condition");add("value");},
             "let"=>{add("body");let Some(bindings)=e["bindings"].as_array()else{return false;};for b in bindings{pending.push(&b["value"]);}},
@@ -673,7 +704,13 @@ pub(crate) fn execute_bounded(program:&Value,input:&Value,budget:&mut Budget<'_>
             (outcome,budget.work.saturating_sub(before))
         });
         if let Err(error)=result{
+            if catch_source(&mut machine,&error){
+                machine.native_work=machine.native_work.saturating_add(machine.failed_native_work);
+                machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE_EXHAUSTED: exact transition count")?;
+                continue;
+            }
             if let Some(message)=error.strip_prefix("E_PREDICATE: "){return Err(native_program::retained_owned_predicate(message.into()));}
+            if let Some(descriptor)=native_program::source_exception::from_continuation(&error){return Err(Box::new(native_program::source_exception::declared(descriptor)?));}
             return Err(error.into());
         }
         machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE_EXHAUSTED: exact transition count")?;

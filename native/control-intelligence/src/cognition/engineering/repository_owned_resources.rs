@@ -9,7 +9,13 @@ const PREFIX:&str="__asterion_owned_virtual_source_";
 #[derive(Clone,Debug,Eq,PartialEq)]
 enum Binding { Module(String), Symbol(String,String), Other }
 #[derive(Clone,Debug,Eq,PartialEq)]
-enum Operation { Path(String), File(String), Codec(String), BuiltinOpen, PathMethod(String) }
+pub(super) enum Operation { Path(String), File(String), Codec(String), BuiltinOpen, PathMethod(String) }
+#[derive(Clone)]
+struct OwnedContext{owner:ClassRef,state:String,backing:Option<String>}
+#[derive(Clone)]
+enum ExitMechanism{File{handle:String},Owned{context:OwnedContext,operation:String}}
+#[derive(Clone)]
+pub(super) struct ActiveExit{done:String,mechanism:ExitMechanism}
 #[derive(Clone)]
 pub(super) struct Resources {
  bindings:BTreeMap<String,Binding>,
@@ -17,7 +23,8 @@ pub(super) struct Resources {
  path_members:BTreeSet<String>,
  path_locals:BTreeSet<String>,
  handle_locals:BTreeSet<String>,
- pub(super) active:Vec<String>,
+ pub(super) active:Vec<ActiveExit>,
+ contexts:BTreeMap<String,OwnedContext>,
  pub(super) used:bool,
  valid:bool,
 }
@@ -116,7 +123,7 @@ fn operation(bindings:&BTreeMap<String,Binding>,locals:&BTreeSet<String>,path_lo
    "json" if matches!(symbol.as_str(),"load"|"dump"|"loads"|"dumps")=>Some(Operation::Codec(symbol)),
    "pathlib" if matches!(symbol.as_str(),"Path"|"PosixPath")=>Some(Operation::Path("path".into())),
    "io"|"builtins" if symbol=="open"=>Some(Operation::BuiltinOpen),
-   "os.path" if matches!(symbol.as_str(),"join"|"dirname"|"basename")=>Some(Operation::Path(match symbol.as_str(){"join"=>"path","dirname"=>"path_parent",_=>"path_name"}.into())),
+   "os.path" if matches!(symbol.as_str(),"join"|"dirname"|"basename")=>Some(Operation::Path(match symbol.as_str(){"join"=>"os_path_join","dirname"=>"os_path_dirname",_=>"os_path_basename"}.into())),
    "os.path" if matches!(symbol.as_str(),"exists"|"isfile"|"isdir")=>Some(Operation::PathMethod(match symbol.as_str(){"exists"=>"exists","isfile"=>"is_file",_=>"is_dir"}.into())),
    "os" if matches!(symbol.as_str(),"remove"|"unlink"|"makedirs"|"mkdir"|"rename"|"replace")=>Some(Operation::PathMethod(match symbol.as_str(){"remove"|"unlink"=>"unlink","makedirs"=>"makedirs","mkdir"=>"mkdir",_=>symbol.as_str()}.into())),
    _=>None
@@ -175,12 +182,24 @@ impl Resources{
    walk(&m.definition["body"],&mut |n|{if let Some((target,value))=assignment(n){if name(value).is_some_and(|v|handle_locals.contains(v)){if let Some(target)=name(target){changed|=handle_locals.insert(target.into());}}}});
    if !changed{break;}
   }
-  Self{bindings,locals,path_members,path_locals,handle_locals,active:vec![],used:false,valid}
+  Self{bindings,locals,path_members,path_locals,handle_locals,active:vec![],contexts:BTreeMap::new(),used:false,valid}
  }
- fn operation(&self,receiver:&str,v:&Value)->Option<Operation>{
+ pub(super) fn operation(&self,receiver:&str,v:&Value)->Option<Operation>{
   if !self.valid{return None;}
   operation(&self.bindings,&self.locals,&self.path_locals,&self.path_members,&self.handle_locals,receiver,v)
  }
+ pub(super) fn builtin_binding(&self,func:&Value)->bool{imported(&self.bindings,&self.locals,func).is_some()}
+ pub(super) fn path_member(&self,n:&str)->bool{self.path_members.contains(n)}
+ pub(super) fn path_members(&self)->&BTreeSet<String>{&self.path_members}
+ pub(super) fn path_names(&self)->&BTreeSet<String>{&self.path_locals}
+ pub(super) fn add_handle(&mut self,n:String){self.handle_locals.insert(n);}
+ pub(super) fn path_expression(&self,receiver:&str,v:&Value)->bool{known_path(&self.bindings,&self.locals,&self.path_locals,&self.path_members,receiver,v)}
+ pub(super) fn for_root(modules:&[Module],module:usize,definition:&Value,arguments:&[String])->Self{
+  let m=Method{symbol:"<resource-root>".into(),definition:definition.clone(),receiver:String::new(),arguments:arguments.to_vec(),signature:String::new(),shapes:BTreeMap::new(),defaults:BTreeMap::new(),docstring:None,synthetic:String::new(),property:false};
+  let class=Class{reference:ClassRef{module,name:String::new(),import:None},definition:Value::Null,methods:BTreeMap::from([(m.symbol.clone(),m.clone())]),members:BTreeMap::new(),static_values:BTreeMap::new(),state_name:String::new()};
+  Self::for_method(modules,&class,&m)
+ }
+ pub(super) fn unshadowed_builtin(&self,name:&str)->bool{self.valid&&!self.locals.contains(name)&&!self.bindings.contains_key(name)}
  pub(super) fn handles(&self,v:&Value)->bool{name(v).is_some_and(|n|self.handle_locals.contains(n))}
  pub(super) fn candidate(&self,receiver:&str,v:&Value)->bool{self.operation(receiver,v).is_some()}
  pub(super) fn is_open(&self,receiver:&str,v:&Value)->bool{
@@ -190,7 +209,67 @@ impl Resources{
 }
 fn primitive(op:&str,args:&[String])->String{format!("{PREFIX}{op}({})",args.join(", "))}
 impl Lower<'_>{
- pub(super) fn resource_candidate(&self,v:&Value)->bool{self.resources.candidate(&self.method.receiver,v)}
+ pub(super) fn resource_candidate(&self,v:&Value)->bool{self.resources.candidate(&self.method.receiver,v)||self.custom_context_receiver(v).is_some()||self.bound_callback_candidate(v)}
+ pub(super) fn custom_context_alias(&self,v:&Value)->bool{name(v).is_some_and(|n|self.resources.contexts.contains_key(n))}
+ fn custom_context_receiver(&self,v:&Value)->Option<(OwnedContext,String,bool)>{
+  let target=if k(v)=="Call"{&v["func"]}else{v};if k(target)!="Attribute"{return None;}
+  let alias=name(&target["value"])?;let context=self.resources.contexts.get(alias)?.clone();let member=target["attr"].as_str()?.to_owned();
+  Some((context,member,k(v)=="Call"))
+ }
+ pub(super) fn resource_context_target(&self,v:&Value)->bool{k(v)=="Attribute"&&self.custom_context_alias(&v["value"])}
+ pub(super) fn write_context_target(&mut self,v:&Value,value:&str,depth:usize,lines:&mut Vec<String>)->R<bool>{
+  if !self.resource_context_target(v){return Ok(false);}
+  let (context,field,_)=self.custom_context_receiver(v).ok_or("E_SCOPE: original custom context target identity")?;
+  let class=self.class_at(&context.owner).ok_or("E_SCOPE: original source context class")?;
+  if class.methods.get(&field).is_some_and(|m|m.property){return Err("E_SCOPE: original custom context property setter semantics".into());}
+  let mut pre=vec![];let state=self.context_current_state(&context,&mut pre);
+  pre.push(format!("{} = {{**{state}, {}: ({value})}}",context.state,quote(&field)));
+  self.context_sync(&context,&mut pre);
+  for line in pre{Self::indent(lines,depth,&line);}Ok(true)
+ }
+ fn context_current_state(&mut self,context:&OwnedContext,pre:&mut Vec<String>)->String{
+  let state=context.backing.as_ref().map(|field|self.state_field(field)).unwrap_or_else(||context.state.clone());
+  let current=self.temp("custom_context_current_state");pre.push(format!("{current} = {state}"));
+  pre.push(format!("if {} in {}:",quote(STORE),self.state));
+  pre.push(format!("    {current} = {{**{current}, {}: {}}}",quote(STORE),self.state_field(STORE)));
+  current
+ }
+ fn context_sync(&mut self,context:&OwnedContext,pre:&mut Vec<String>){
+  if let Some(field)=&context.backing{pre.push(self.update_field(field,&context.state));}
+  pre.push(format!("if {} in {}:",quote(STORE),context.state));
+  pre.push(format!("    {}",self.update_field(STORE,&format!("{}[{}]",context.state,quote(STORE)))));
+ }
+ pub(super) fn propagate_owned_exception(&mut self,result:&str,pre:&mut Vec<String>){
+  let error=self.temp("original_source_call_exception");
+  pre.push(format!("if {result}.get('exception', None) is not None:"));
+  pre.push(format!("    {error} = {{'$python-projected-exception-value': {result}['exception']}}"));
+  pre.push(format!("    raise {error}"));
+ }
+ fn invoke_context(&mut self,context:&OwnedContext,operation:&str,args:Vec<String>,pre:&mut Vec<String>)->String{
+  let state=self.context_current_state(context,pre);
+  let args=std::iter::once(state).chain(args).collect::<Vec<_>>().join(", ");
+  let result=self.temp("actual_custom_context_call");
+  pre.push(format!("{result} = {operation}({args})"));
+  pre.push(format!("{} = {result}['state']",context.state));
+  self.context_sync(context,pre);
+  self.propagate_owned_exception(&result,pre);
+  format!("{result}['result']")
+ }
+ fn context_expression(&mut self,v:&Value,pre:&mut Vec<String>)->R<Option<String>>{
+  let Some((context,member,called))=self.custom_context_receiver(v)else{return Ok(None);};
+  let class=self.class_at(&context.owner).ok_or("E_SCOPE: original custom context source class identity")?;
+  let method=class.methods.get(&member).cloned();
+  if let Some(method)=method{
+   if method.property&&called||!method.property&&!called{return Err("E_SCOPE: custom context bound method/property escapes explicit identity".into());}
+   let operation=self.operation_name(&context.owner,&member)?;
+   let args=if called{self.args(v,pre)?}else{vec![]};
+   return Ok(Some(self.invoke_context(&context,&operation,args,pre)));
+  }
+  if called{return Err("E_SCOPE: custom context method lacks original source declaration".into());}
+  if !class.members.contains_key(&member)&&!class.static_values.contains_key(&member){return Err("E_SCOPE: custom context attribute lacks actual original source identity".into());}
+  let state=self.context_current_state(&context,pre);Ok(Some(format!("{state}[{}]",quote(&member))))
+ }
+
  fn resource_store(&self)->String{self.state_field(STORE)}
  fn resource_transition(&mut self,operation:&str,mut args:Vec<String>,pre:&mut Vec<String>)->String{
   self.resources.used=true;
@@ -200,24 +279,172 @@ impl Lower<'_>{
   pre.push(self.update_field(STORE,&format!("{result}['store']")));
   format!("{result}['result']")
  }
+ pub(super) fn resource_expression(&mut self,v:&Value,pre:&mut Vec<String>)->R<Option<String>>{
+  if let Some(value)=self.context_expression(v,pre)?{return Ok(Some(value));}
+  if let Some(value)=self.bound_callback_expression(v,pre)?{return Ok(Some(value));}
+  let Some(op)=self.resources.operation(&self.method.receiver,v)else{return Ok(None);};
+  Ok(Some(self.lower_resource_operation(op,v,pre)?))
+ }
+ pub(super) fn handle_alias_assignment(&self,target:&Value,value:&Value)->R<bool>{
+  if self.custom_context_alias(target)||self.custom_context_alias(value){return Err("E_SCOPE: custom context identity escapes/rebinds its original lexical alias".into());}
+  if self.resources.handles(target){
+   if self.resources.handles(value)||self.resources.is_open(&self.method.receiver,value){return Ok(self.resources.handles(value));}
+   return Err("E_SCOPE: original lexical file handle is rebound to a different source value".into());
+  }
+  if self.resources.handles(value)||self.resources.is_open(&self.method.receiver,value){return Err("E_SCOPE: file handle escapes original lexical resource identity".into());}
+  Ok(false)
+ }
+ fn enter_custom_context(&mut self,item:&Value,body:&Value,depth:usize,lines:&mut Vec<String>)->R<ActiveExit>{
+  let source=&item["context_expr"];
+  let (owner,backing)=if let Some(field)=attr(source,&self.method.receiver){
+   let reference=self.class.members.get(field).and_then(|m|m.nested.clone()).ok_or("E_SCOPE: original manager member type identity")?;
+   // A with expression captures an object, not the later contents of a
+   // receiver slot. Refuse a directly rebound slot instead of silently
+   // redirecting the outstanding context manager to a different object.
+   let mut rebound=false;walk(body,&mut |n|{if attr(n,&self.method.receiver)==Some(field)&&matches!(k(&n["ctx"]),"Store"|"Del"){rebound=true;}});
+   if rebound{return Err("E_SCOPE: original context receiver member is rebound while its entered identity is live".into());}
+   (reference,Some(field.to_owned()))
+  }else if k(source)=="Call"{
+   let reference=resolve_class(self.modules,self.class.reference.module,&source["func"]).ok_or("E_SCOPE: exact source-defined context manager constructor")?;
+   (reference,None)
+  }else{return Err("E_SCOPE: original custom context manager identity is not a source-owned constructor or member".into());};
+  let class=self.class_at(&owner).ok_or("E_SCOPE: original custom context manager declaration")?;
+  let enter=class.methods.get("__enter__").cloned().ok_or("E_SCOPE: original source context has no admitted __enter__")?;
+  let exit=class.methods.get("__exit__").cloned().ok_or("E_SCOPE: original source context has no admitted __exit__")?;
+  if !enter.arguments.is_empty()||exit.arguments.len()!=3{return Err("E_SCOPE: original source context lifecycle signature".into());}
+  let total_self=context_returns_self(&enter);
+  let mut some_self=false;walk(&enter.definition["body"],&mut |n|{if k(n)=="Return"&&name(&n["value"])==Some(enter.receiver.as_str()){some_self=true;}});
+  if some_self&&!total_self{return Err("E_SCOPE: conditional self/value context entry needs dynamic object identity sum".into());}
+  let default_state=class.static_values.iter().map(|(k,v)|format!("{}: ({v})",quote(k))).collect::<Vec<_>>().join(", ");
+  let has_constructor=class.methods.contains_key("__init__");
+  let mut pre=vec![];
+  let initial=if let Some(field)=&backing{self.state_field(field)}else if has_constructor{self.expression(source,&mut pre)?}else{
+   if source["args"].as_array().is_none_or(|a|!a.is_empty())||source["keywords"].as_array().is_none_or(|a|!a.is_empty()){return Err("E_SCOPE: source context default constructor received arguments".into());}
+   format!("{{{default_state}}}")
+  };
+  let context=OwnedContext{owner:owner.clone(),state:self.temp("original_custom_context_identity"),backing};
+  pre.push(format!("{} = ({initial})",context.state));
+  // Constructor effects occurred before enter. The actual __enter__ is
+  // invoked exactly once and only a successful return creates an exit.
+  let enter_name=self.operation_name(&owner,"__enter__")?;
+  let returned=self.invoke_context(&context,&enter_name,vec![],&mut pre);
+  let exit_name=self.operation_name(&owner,"__exit__")?;
+  let done=self.temp("original_context_exit_entered");pre.push(format!("{done} = False"));
+  if !item["optional_vars"].is_null(){
+   let alias=name(&item["optional_vars"]).ok_or("E_SCOPE: original custom context target must retain lexical identity")?.to_owned();
+   if total_self{self.resources.contexts.insert(alias,context.clone());}
+   else{pre.push(format!("{alias} = ({returned})"));}
+  }
+  for p in pre{Self::indent(lines,depth,&p);}
+  Ok(ActiveExit{done,mechanism:ExitMechanism::Owned{context,operation:exit_name}})
+ }
+ fn enter_file_context(&mut self,item:&Value,depth:usize,lines:&mut Vec<String>)->R<ActiveExit>{
+  let mut pre=vec![];
+  let opened=self.resource_expression(&item["context_expr"],&mut pre)?.ok_or("E_SCOPE: original source file context enter expression")?;
+  for p in pre{Self::indent(lines,depth,&p);}
+  let handle=self.temp("lexical_context_handle");Self::indent(lines,depth,&format!("{handle} = {opened}"));
+  let done=self.temp("original_file_exit_entered");Self::indent(lines,depth,&format!("{done} = False"));
+  if !item["optional_vars"].is_null(){
+   let n=name(&item["optional_vars"]).ok_or("E_SCOPE: original file context target must retain lexical identity")?.to_owned();
+   self.resources.handle_locals.insert(n.clone());
+   Self::indent(lines,depth,&format!("{n} = {handle}"));
+  }
+  Ok(ActiveExit{done,mechanism:ExitMechanism::File{handle}})
+ }
+ fn exit_context(&mut self,exit:&ActiveExit,error:Option<&str>,depth:usize,lines:&mut Vec<String>)->R<Option<String>>{
+  // Mark the exit before entering it: if the source exit itself raises,
+  // the enclosing context must unwind, but this manager is never re-exited.
+  Self::indent(lines,depth,&format!("{} = True",exit.done));
+  let mut pre=vec![];
+  let result=match &exit.mechanism{
+   ExitMechanism::File{handle}=>{self.resource_transition("close",vec![handle.clone()],&mut pre);None},
+   ExitMechanism::Owned{context,operation}=>{
+    let args=if let Some(error)=error{
+     vec![primitive("exception_type",&[error.into()]),error.into(),format!("{{'$python-source-traceback': {error}}}")]
+    }else{vec!["None".into(),"None".into(),"None".into()]};
+    Some(self.invoke_context(context,operation,args,&mut pre))
+   }
+  };
+  for p in pre{Self::indent(lines,depth,&p);}
+  if self.resources.used||matches!(&exit.mechanism,ExitMechanism::Owned{..}){
+   Self::indent(lines,depth,&format!("if {} in {}:",quote(STORE),self.state));
+   let mut cleanup=vec![];self.resource_transition("seal",vec![],&mut cleanup);
+   for p in cleanup{Self::indent(lines,depth+1,&p);}
+  }
+  Ok(result)
+ }
+ fn resource_with_items(&mut self,items:&[Value],body:&Value,depth:usize,lines:&mut Vec<String>)->R<()>{
+  let Some((item,rest))=items.split_first()else{return self.block(body,depth,lines);};
+  let exit=if self.resources.is_open(&self.method.receiver,&item["context_expr"]){self.enter_file_context(item,depth,lines)?}else{self.enter_custom_context(item,body,depth,lines)?};
+  let active=self.resources.active.len();self.resources.active.push(exit.clone());
+  // Nested source entries are inside the preceding entered manager's
+  // protected region, so a failed second entry still unwinds the first.
+  Self::indent(lines,depth,"try:");
+  Self::indent(lines,depth+1,"try:");
+  self.resource_with_items(rest,body,depth+2,lines)?;
+  let error=self.temp("actual_context_exception");
+  Self::indent(lines,depth+1,&format!("except BaseException as {error}:"));
+  Self::indent(lines,depth+2,&format!("if {}:",exit.done));
+  Self::indent(lines,depth+3,"raise");
+  let suppressed=self.exit_context(&exit,Some(&error),depth+2,lines)?;
+  if let Some(result)=suppressed{
+   Self::indent(lines,depth+2,&format!("if not ({result}):"));Self::indent(lines,depth+3,"raise");
+  }else{Self::indent(lines,depth+2,"raise");}
+  Self::indent(lines,depth,"finally:");
+  Self::indent(lines,depth+1,&format!("if not {}:",exit.done));
+  self.exit_context(&exit,None,depth+2,lines)?;
+  self.resources.active.truncate(active);
+  Ok(())
+ }
+ pub(super) fn resource_with(&mut self,v:&Value,depth:usize,lines:&mut Vec<String>)->R<()>{
+  let items=v["items"].as_array().filter(|a|!a.is_empty()).ok_or("E_SCOPE: original context manager items")?;
+  self.resource_with_items(items,&v["body"],depth,lines)
+ }
+ pub(super) fn resource_cleanup(&mut self,depth:usize,lines:&mut Vec<String>)->R<()>{
+  // Actual with/finally control owns context exit. A return inside
+  // a nested source try first executes that try's finally, then its
+  // enclosing managers, then the native method boundary is packaged.
+  if !self.resources.active.is_empty(){return Ok(());}
+  if self.resources.used{
+   Self::indent(lines,depth,&format!("if {} in {}:",quote(STORE),self.state));
+   let mut pre=vec![];self.resource_transition("seal",vec![],&mut pre);
+   for p in pre{Self::indent(lines,depth+1,&p);}
+  }
+  Ok(())
+ }
+ pub(super) fn resource_member_path(&self,v:&Value)->bool{
+  known_path(&self.resources.bindings,&self.resources.locals,&self.resources.path_locals,&self.resources.path_members,&self.method.receiver,v)
+ }
+}
+/// One exact source-owned value/resource lowering kernel shared by the
+/// carried receiver state and the actual cross-class identity heap. Only
+/// the state carrier differs; stream calls and lexical binder semantics do
+/// not diverge into two separately guessed application frameworks.
+pub(super) trait ResourceValueLowering {
+ fn resource_source(&self)->&str;
+ fn resource_handle(&self,v:&Value)->bool;
+ fn resource_file_identity(&self,v:&Value)->Option<String>{text(self.resource_source(),v).map(str::to_owned)}
+ fn resource_builtin_binding(&self,v:&Value)->bool;
+ fn resource_eager(&mut self,v:&Value,pre:&mut Vec<String>)->R<String>;
+ fn resource_effect(&mut self,op:&str,args:Vec<String>,pre:&mut Vec<String>)->String;
  fn resource_args(&mut self,call:&Value,slots:&[(&str,Option<&str>)],pre:&mut Vec<String>)->R<Vec<String>>{
   let arguments=call["args"].as_array().ok_or("E_SCOPE: original resource call positional arguments")?;
   if arguments.len()>slots.len(){return Err("E_TYPE: too many original resource positional operands".into());}
   let mut bound=BTreeMap::new();
   for(a,(formal,_))in arguments.iter().zip(slots){
    if k(a)=="Starred"{return Err("E_SCOPE: resource argument unpacking requires source binding evidence".into());}
-   bound.insert(*formal,self.eager_value(a,pre)?);
+   bound.insert(*formal,self.resource_eager(a,pre)?);
   }
   for keyword in call["keywords"].as_array().ok_or("E_SCOPE: original resource call keyword operands")?{
    let name=keyword["arg"].as_str().ok_or("E_SCOPE: resource keyword unpacking requires source binding evidence")?;
    if !slots.iter().any(|(f,_)|*f==name)||bound.contains_key(name){return Err(format!("E_TYPE: duplicate or unsupported original resource keyword {name}"));}
-   bound.insert(name,self.eager_value(&keyword["value"],pre)?);
+   bound.insert(name,self.resource_eager(&keyword["value"],pre)?);
   }
   slots.iter().map(|(n,d)|bound.remove(n).or_else(||d.map(str::to_owned)).ok_or_else(||format!("E_TYPE: missing original resource operand {n}"))).collect()
  }
  fn resource_positional(&mut self,call:&Value,pre:&mut Vec<String>)->R<Vec<String>>{
   if call["keywords"].as_array().is_none_or(|a|!a.is_empty()){return Err("E_SCOPE: path composition requires exact positional arguments".into());}
-  call["args"].as_array().ok_or("E_SCOPE: path operands")?.iter().map(|a|{if k(a)=="Starred"{return Err("E_SCOPE: path argument unpacking".into());}self.eager_value(a,pre)}).collect()
+  call["args"].as_array().ok_or("E_SCOPE: path operands")?.iter().map(|a|{if k(a)=="Starred"{return Err("E_SCOPE: path argument unpacking".into());}self.resource_eager(a,pre)}).collect()
  }
  fn codec_args(&mut self,call:&Value,op:&str,pre:&mut Vec<String>)->R<Vec<String>>{
   let a=call["args"].as_array().ok_or("E_SCOPE: original JSON codec operands")?;let arity=if op=="dump"{2}else{1};
@@ -225,9 +452,9 @@ impl Lower<'_>{
   let mut args=vec![];
   for (i,v) in a.iter().enumerate(){
    if op=="load"||op=="dump"&&i==1{
-    if !self.resources.handles(v){return Err("E_SCOPE: JSON codec stream is not a proven original lexical file handle".into());}
-    args.push(text(self.source(),v).ok_or("E_SCOPE: exact source file handle text")?.into());
-   }else{args.push(self.eager_value(v,pre)?);}
+    if !self.resource_handle(v){return Err("E_SCOPE: JSON codec stream is not a proven original lexical file handle".into());}
+    args.push(text(self.resource_source(),v).ok_or("E_SCOPE: exact source file handle text")?.into());
+   }else{args.push(self.resource_eager(v,pre)?);}
   }
   let kwargs=call["keywords"].as_array().ok_or("E_SCOPE: original JSON codec options")?;
   if matches!(op,"load"|"loads"){
@@ -237,22 +464,21 @@ impl Lower<'_>{
    for kw in kwargs{
     let key=kw["arg"].as_str().filter(|key|matches!(*key,"ensure_ascii"|"indent"|"sort_keys"|"separators"|"allow_nan"|"skipkeys")).ok_or("E_SCOPE: original JSON codec option uses unresolved custom behavior")?;
     if !keys.insert(key){return Err("E_TYPE: duplicate original JSON codec keyword".into());}
-    let value=self.eager_value(&kw["value"],pre)?;options.push(format!("{}: {value}",quote(key)));
+    let value=self.resource_eager(&kw["value"],pre)?;options.push(format!("{}: {value}",quote(key)));
    }
    args.push(format!("{{{}}}",options.join(", ")));
   }
   Ok(args)
  }
- pub(super) fn resource_expression(&mut self,v:&Value,pre:&mut Vec<String>)->R<Option<String>>{
-  let Some(op)=self.resources.operation(&self.method.receiver,v)else{return Ok(None);};
+ fn lower_resource_operation(&mut self,op:Operation,v:&Value,pre:&mut Vec<String>)->R<String>{
   let result=match op{
    Operation::Path(operation)=>{
     let args=match k(v){
-     "BinOp"=>vec![self.eager_value(&v["left"],pre)?,self.eager_value(&v["right"],pre)?],
-     "Attribute"=>vec![self.eager_value(&v["value"],pre)?],
+     "BinOp"=>vec![self.resource_eager(&v["left"],pre)?,self.resource_eager(&v["right"],pre)?],
+     "Attribute"=>vec![self.resource_eager(&v["value"],pre)?],
      "Call"=>{
       let f=&v["func"];let mut args=vec![];
-      if k(f)=="Attribute"&&f["attr"]=="joinpath"{args.push(self.eager_value(&f["value"],pre)?);}
+      if k(f)=="Attribute"&&f["attr"]=="joinpath"{args.push(self.resource_eager(&f["value"],pre)?);}
       args.extend(self.resource_positional(v,pre)?);args
      },
      _=>return Err("E_SCOPE: original lexical path expression".into()),
@@ -262,7 +488,7 @@ impl Lower<'_>{
    Operation::Codec(op)=>{
     let args=self.codec_args(v,&op,pre)?;
     let op=format!("json_{op}");
-    if matches!(op.as_str(),"json_loads"|"json_dumps"){primitive(&op,&args)}else{self.resource_transition(&op,args,pre)}
+    if matches!(op.as_str(),"json_loads"|"json_dumps"){primitive(&op,&args)}else{self.resource_effect(&op,args,pre)}
    },
    Operation::BuiltinOpen=>{
     let args=self.resource_args(v,&[("file",None),("mode",Some("'r'")),("buffering",Some("-1")),("encoding",Some("None")),("errors",Some("None")),("newline",Some("None"))],pre)?;
@@ -270,11 +496,11 @@ impl Lower<'_>{
     // are not silently ignored. Text codecs are strict UTF-8.
     pre.push(format!("if {} != -1 and {} != 1:",args[2],args[2]));pre.push("    raise ValueError('unsupported explicit text buffering')".into());
     pre.push(format!("if {} is not None and {} != 'strict':",args[4],args[4]));pre.push("    raise ValueError('unresolved text error handler')".into());
-    self.resource_transition("open",vec![args[0].clone(),args[1].clone(),args[3].clone(),args[5].clone()],pre)
+    self.resource_effect("open",vec![args[0].clone(),args[1].clone(),args[3].clone(),args[5].clone()],pre)
    },
    Operation::File(op)=>{
     let receiver=if k(v)=="Attribute"{&v["value"]}else{&v["func"]["value"]};
-    let identity=text(self.source(),receiver).ok_or("E_SCOPE: exact lexical file handle")?.to_owned();
+    let identity=self.resource_file_identity(receiver).ok_or("E_SCOPE: exact lexical file handle")?;
     let mut args=vec![identity];
     if k(v)=="Call"{
      let slots:&[(&str,Option<&str>)]=match op.as_str(){
@@ -287,14 +513,14 @@ impl Lower<'_>{
      };
      args.extend(self.resource_args(v,slots,pre)?);
     }
-    self.resource_transition(&op,args,pre)
+    self.resource_effect(&op,args,pre)
    },
    Operation::PathMethod(mut op)=>{
     let f=&v["func"];
-    let builtin=imported(&self.resources.bindings,&self.resources.locals,f);
+    let builtin=self.resource_builtin_binding(f);
     let mut args=vec![];
-    if builtin.is_none(){args.push(self.eager_value(&f["value"],pre)?);}
-    let slots:&[(&str,Option<&str>)]=match(op.as_str(),builtin.is_some()){
+    if !builtin{args.push(self.resource_eager(&f["value"],pre)?);}
+    let slots:&[(&str,Option<&str>)]=match(op.as_str(),builtin){
      ("open",false)=>&[("mode",Some("'r'")),("buffering",Some("-1")),("encoding",Some("None")),("errors",Some("None")),("newline",Some("None"))],
      ("read_text",false)=>&[("encoding",Some("None")),("errors",Some("None"))],
      ("write_text",false)=>&[("data",None),("encoding",Some("None")),("errors",Some("None"))],
@@ -310,7 +536,7 @@ impl Lower<'_>{
      _=>return Err("E_SCOPE: original path operation binding".into()),
     };
     args.extend(self.resource_args(v,slots,pre)?);
-    match(op.as_str(),builtin.is_some()){
+    match(op.as_str(),builtin){
      ("open",false)=>{
       pre.push(format!("if {} != -1 and {} != 1:",args[2],args[2]));pre.push("    raise ValueError('unsupported explicit text buffering')".into());
       pre.push(format!("if {} is not None and {} != 'strict':",args[4],args[4]));pre.push("    raise ValueError('unresolved text error handler')".into());
@@ -326,56 +552,27 @@ impl Lower<'_>{
      ("unlink",true)=>args.push("False".into()),
      _=>{},
     }
-    self.resource_transition(&op,args,pre)
+    self.resource_effect(&op,args,pre)
    }
   };
-  Ok(Some(result))
+  Ok(result)
  }
- pub(super) fn handle_alias_assignment(&self,target:&Value,value:&Value)->R<bool>{
-  if self.resources.handles(target){
-   if self.resources.handles(value)||self.resources.is_open(&self.method.receiver,value){return Ok(self.resources.handles(value));}
-   return Err("E_SCOPE: original lexical file handle is rebound to a different source value".into());
-  }
-  if self.resources.handles(value)||self.resources.is_open(&self.method.receiver,value){return Err("E_SCOPE: file handle escapes original lexical resource identity".into());}
-  Ok(false)
+}
+impl ResourceValueLowering for Lower<'_>{
+ fn resource_source(&self)->&str{self.source()}
+ fn resource_handle(&self,v:&Value)->bool{self.resources.handles(v)}
+ fn resource_builtin_binding(&self,v:&Value)->bool{self.resources.builtin_binding(v)}
+ fn resource_eager(&mut self,v:&Value,pre:&mut Vec<String>)->R<String>{self.eager_value(v,pre)}
+ fn resource_effect(&mut self,op:&str,args:Vec<String>,pre:&mut Vec<String>)->String{self.resource_transition(op,args,pre)}
+}
+
+fn context_returns_self(method:&Method)->bool{
+ fn complete(rows:&Value,receiver:&str)->bool{
+  let Some(last)=rows.as_array().and_then(|a|a.last())else{return false;};
+  if k(last)=="Return"{return name(&last["value"])==Some(receiver);}
+  k(last)=="If"&&complete(&last["body"],receiver)&&complete(&last["orelse"],receiver)
  }
- pub(super) fn resource_with(&mut self,v:&Value,depth:usize,lines:&mut Vec<String>)->R<()>{
-  let items=v["items"].as_array().filter(|a|!a.is_empty()).ok_or("E_SCOPE: original context manager items")?;
-  let start=self.resources.active.len();
-  for item in items{
-   let context=&item["context_expr"];
-   if !self.resources.is_open(&self.method.receiver,context){return Err("E_SCOPE: original custom context manager requires independently resolved enter/exit identities".into());}
-   let mut pre=vec![];
-   let opened=self.resource_expression(context,&mut pre)?.ok_or("E_SCOPE: original source resource enter expression")?;
-   for p in pre{Self::indent(lines,depth,&p);}
-   let handle=self.temp("lexical_context_handle");Self::indent(lines,depth,&format!("{handle} = {opened}"));
-   self.resources.active.push(handle.clone());
-   if !item["optional_vars"].is_null(){
-    let n=name(&item["optional_vars"]).ok_or("E_SCOPE: original file context target must retain lexical identity")?.to_owned();
-    self.resources.handle_locals.insert(n.clone());
-    Self::indent(lines,depth,&format!("{n} = {handle}"));
-   }
-  }
-  self.block(&v["body"],depth,lines)?;
-  let cleanup=self.resources.active[start..].to_vec();
-  for handle in cleanup.into_iter().rev(){let mut pre=vec![];self.resource_transition("close",vec![handle],&mut pre);for p in pre{Self::indent(lines,depth,&p);}}
-  self.resources.active.truncate(start);
-  Ok(())
- }
- pub(super) fn resource_cleanup(&mut self,depth:usize,lines:&mut Vec<String>){
-  let active=self.resources.active.clone();
-  for handle in active.into_iter().rev(){let mut pre=vec![];self.resource_transition("close",vec![handle],&mut pre);for p in pre{Self::indent(lines,depth,&p);}}
-  // Context cleanup must precede return packaging. The carrier contains
-  // only persistent source data once the last live handle is closed.
-  if self.resources.used{
-   Self::indent(lines,depth,&format!("if {} in {}:",quote(STORE),self.state));
-   let mut pre=vec![];self.resource_transition("seal",vec![],&mut pre);
-   for p in pre{Self::indent(lines,depth+1,&p);}
-  }
- }
- pub(super) fn resource_member_path(&self,v:&Value)->bool{
-  known_path(&self.resources.bindings,&self.resources.locals,&self.resources.path_locals,&self.resources.path_members,&self.method.receiver,v)
- }
+ complete(&method.definition["body"],&method.receiver)
 }
 /// Source-defined path arguments are represented as POSIX lexical UTF-8 names
 /// rather than invented opaque JSON records, permitting independent probes.
@@ -427,7 +624,21 @@ pub(super) fn enrich_shapes(modules:&[Module],class:&mut Class){
    else if let Some(shape)=input_shape(m,r,p){m.shapes.insert(p.clone(),shape);}
   }
  }}}
- for(n,member)in &mut class.members{if gathered.values().any(|r|r.path_members.contains(n)){member.shape=Some(json!({"kind":"string"}));}}
+ for(n,member)in &mut class.members{
+  if gathered.values().any(|r|r.path_members.contains(n)){member.shape=Some(json!({"kind":"string"}));continue;}
+  if member.shape.as_ref().is_some_and(|s|s["kind"]!="any"){continue;}
+  let mut array=false;let mut record=false;let mut fields=BTreeMap::new();
+  for method in class.methods.values(){walk(&method.definition["body"],&mut |node|{
+   if k(node)=="Subscript"&&attr(&node["value"],&method.receiver)==Some(n.as_str()){
+    if let Some(key)=literal(&node["slice"]){if let Some(key)=key.as_str(){record=true;fields.insert(key.to_owned(),json!({"kind":"any"}));}else if key.is_i64()||key.is_u64(){array=true;}}
+   }
+   if k(node)=="Call"&&k(&node["func"])=="Attribute"&&attr(&node["func"]["value"],&method.receiver)==Some(n.as_str()){
+    match node["func"]["attr"].as_str(){Some("append"|"extend"|"insert"|"reverse")=>array=true,Some("get"|"setdefault"|"update"|"keys"|"items"|"values")=>record=true,_=>{}}
+   }
+  });}
+  if array&&!record{member.shape=Some(json!({"kind":"array","items":{"kind":"any"}}));}
+  else if record&&!array{let optional=fields.keys().cloned().collect::<Vec<_>>();member.shape=Some(json!({"kind":"record","fields":fields,"optionalFields":optional,"additional":true}));}
+ }
 }
 
 #[derive(Clone)]
@@ -590,6 +801,13 @@ pub(super) fn has_file_protocol(modules:&[Module],class:&Class)->bool{
  for m in class.methods.values(){
   let profile=Resources::for_method(modules,class,m);let mut found=false;
   walk(&m.definition["body"],&mut |n|{
+   if k(n)=="With"{
+    for item in n["items"].as_array().into_iter().flatten(){
+     let e=&item["context_expr"];
+     let owner=if k(e)=="Call"{resolve_class(modules,class.reference.module,&e["func"])}else{attr(e,&m.receiver).and_then(|f|class.members.get(f)).and_then(|v|v.nested.clone())};
+     if owner.is_some(){found=true;}
+    }
+   }
    match profile.operation(&m.receiver,n){
     Some(Operation::BuiltinOpen|Operation::File(_))=>found=true,
     Some(Operation::PathMethod(op)) if matches!(op.as_str(),"open"|"read_text"|"write_text"|"exists"|"is_file"|"is_dir"|"mkdir"|"makedirs"|"unlink"|"rename"|"replace")=>found=true,

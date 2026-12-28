@@ -355,9 +355,10 @@ fn finish_plan(s:&mut Interaction,mut plan:Value,grant:&Value,cancel:&AtomicBool
  s.discourse.as_object_mut().map(|d|d.remove(ACQUIRE_FIELD));
  offer(s,pending,choices,grant,cancel)
 }
-pub(super) fn begin_continuation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{pragmatic_revision::begin_continuation(s,grant,c)}
-pub(super) fn admitted_continuation_pending(s:&Interaction)->bool{super::scoped_predication::revision_active(s)||pragmatic_revision::admitted_continuation_pending(s)}
+pub(super) fn begin_continuation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if super::scoped_predication::scoped_correction_choice_first(s,grant,c)?{return Ok(true);}pragmatic_revision::begin_continuation(s,grant,c)}
+pub(super) fn admitted_continuation_pending(s:&Interaction)->bool{super::scoped_predication::scoped_choice_active(s)||super::scoped_predication::revision_active(s)||pragmatic_revision::admitted_continuation_pending(s)}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ if super::scoped_predication::scoped_choice_active(s){return super::scoped_predication::advance_scoped_choice(s,grant,cancel);}
  if super::scoped_predication::revision_active(s){return super::scoped_predication::advance_revision(s,grant,cancel);}
  if pragmatic_revision::advance_continuation(s,grant,cancel)?{return Ok(());}
  let mut plan=s.discourse[ACQUIRE_FIELD].clone();if plan["schema"]!=PLAN_SCHEMA||!valid("control.source-correction-acquisition",&plan)||plan["originalSource"]!=s.source||plan["originalSourceTextOffset"].as_u64()!=Some(s.source_text_origin_offset)||plan["originalTextSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||plan["projectIdentity"]!=scope(s)||plan["knowledgeRevision"]!=s.knowledge.revision{return Err("E_INTEGRITY: exact ongoing correction source plan changed".into());}
@@ -405,7 +406,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let plan=plan_record(s,&record,&atoms)?;save_plan(s,&plan)?;s.phase="cross-context-correction-resolve".into();s.blocker=Value::Null;s.pending=None;s.total_work=s.total_work.saturating_add(1);Ok(true)
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
- let r=&s.discourse[FIELD];let mut roots=pragmatic_revision::roots(s);let active=&s.discourse[ACQUIRE_FIELD];roots.extend(active["originalSource"].as_str().map(str::to_owned));for d in active["domains"].as_array().into_iter().flatten(){for target in d["candidates"].as_array().into_iter().flatten(){roots.extend(target["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}roots.extend(role_discourse::roots(&r["foreignMeaning"]));roots.extend(multilingual_references::roots(&r["foreignMeaning"]));
+ let r=&s.discourse[FIELD];let mut roots=pragmatic_revision::roots(s);roots.extend(super::scoped_predication::scoped_choice_roots(s));let active=&s.discourse[ACQUIRE_FIELD];roots.extend(active["originalSource"].as_str().map(str::to_owned));for d in active["domains"].as_array().into_iter().flatten(){for target in d["candidates"].as_array().into_iter().flatten(){roots.extend(target["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}roots.extend(role_discourse::roots(&r["foreignMeaning"]));roots.extend(multilingual_references::roots(&r["foreignMeaning"]));
  if let Some(id)=r["originalSource"].as_str().filter(|v|registered_utterance(v)){roots.insert(id.to_owned());}
  for row in r["choices"].as_array().into_iter().flatten(){
   for target in row["batchTargets"].as_array().into_iter().flatten(){roots.extend(mapping_roots(&target["mappingPath"]));roots.extend(target["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}

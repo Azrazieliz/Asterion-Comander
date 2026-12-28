@@ -569,6 +569,11 @@ impl MeaningGraph{
  pub fn infer_source_rules(&self,queries:&BTreeSet<String>,current_pins:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
   source_rule_discovery::infer_many(self,queries,current_pins,target_pins,Some(knowledge),time,work,cancel,&Value::Null,self.admission_limit.unwrap_or(u64::MAX)).map(|(result,_)|result)
  }
+ pub fn independently_grounded_source_roles(&self,current_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+  source_rule_discovery::role_inventory(self,current_pins,knowledge,time,work,cancel)
+ }
+ pub fn declared_source_operator_inventory(&self,current_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{source_rule_discovery::declared_inventory(self,current_pins,knowledge,time,work,cancel)}
+ pub fn hypothetical_source_rule_branch(&self,queries:&BTreeSet<String>,current_pins:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool,prior:&Value,bank_bytes:u64,assumptions:&BTreeSet<String>,retract:&BTreeSet<String>,replace_opposites:bool)->Result<(BTreeMap<String,Value>,Value),String>{source_rule_discovery::infer_branch(self,queries,current_pins,target_pins,Some(knowledge),time,work,cancel,prior,bank_bytes,Some((assumptions,retract,replace_opposites)))}
  pub fn infer_source_rules_retained(&self,queries:&BTreeSet<String>,current_pins:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool,prior:&Value,bank_bytes:u64)->Result<(BTreeMap<String,Value>,Value),String>{
   source_rule_discovery::infer_many(self,queries,current_pins,target_pins,Some(knowledge),time,work,cancel,prior,bank_bytes)
  }

@@ -76,7 +76,7 @@ pub(super) fn acquire(rows:&[Example],limit:usize,work:&mut u64,memory:u64,cance
     // removals/additions, including tree operations. Finish an entire merge
     // or leave the previous acquired vocabulary intact.
     let charge=(count as u64).saturating_mul(64).saturating_add(32);
-    if charge>*work{break;}*work-=charge;
+    if charge>*work{return Err(format!("E_RESOURCE: complete original indexed vocabulary acquisition requires {} total source work; partial vocabulary not frozen",bytes.saturating_mul(136).saturating_add((limit.saturating_sub(BASE)as u64).saturating_mul(32))));}*work-=charge;
     let id=BASE+merges.len();let mut piece=pieces[pair.0].clone();piece.extend_from_slice(&pieces[pair.1]);
     pieces.push(piece);merges.push(pair);index.merge(pair,id as u32,&pieces,cancel)?;
  }

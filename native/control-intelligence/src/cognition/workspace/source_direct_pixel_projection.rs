@@ -25,6 +25,32 @@ pub(super) fn project(root:&str,fact:&str,v:&Value)->Option<Value>{if v["schema"
  if observations.is_empty(){return None;}Some(json!({"schema":"asterion.control.exact-original-direct-pixel-observer-scene-projection/1","actualOriginalSourceRoot":root,"actualOriginalSourceFactId":fact,"actualOriginalSourceRasterSha256":raster,"actualOriginalRasterExtent":[w,h],"actualOriginalSourceCoordinateScope":scope,"actualOriginalPixelSourceObservations":observations,"actualOriginalPixelSourceRelations":relations,"physicalIdentityOrCauseNotEstablished":true,"newCaptureOrExecutionAuthorized":false}))}
 pub(super) fn append_graph(g:&mut Graph,root:&str,fact:&str,v:&Value){let Some(p)=project(root,fact,v)else{return;};for row in p["actualOriginalPixelSourceObservations"].as_array().into_iter().flatten(){let(Some(id),Some(scope),Some(kind))=(row["sourceNode"].as_str(),row["sourceScope"].as_str(),row["observationKind"].as_str())else{continue;};g.node(root,id,fact);if let Some(n)=g.nodes.get_mut(id){n.kind=kind.into();}g.box_measurement(id,fact,&row["sourceRasterSha256"],&row["normalizedBounds"],scope);if let Some(n)=g.nodes.get_mut(id){for m in n.measurements.iter_mut().filter(|m|m["kind"]=="source-relative-image-region-box"&&m["sourceWitnessFactId"]==fact){m["exactNativeOriginalSourceRasterCoordinateIdentity"]=json!(scope);m["actualNativeOriginalRasterExtent"]=p["actualOriginalRasterExtent"].clone();}n.measurements.push(json!({"kind":"actual-original-direct-pixel-observer-projection","sourceWitnessFactId":fact,"actualOriginalObserverAttributes":row["attributes"]}));}if let Some(t)=row["attributes"]["actualConditionalOriginalPixelGlyphText"].as_str(){g.label(id,t,fact,"native-source-original-pixel-ocr-hypothesis");}}
  for r in p["actualOriginalPixelSourceRelations"].as_array().into_iter().flatten(){let(Some(a),Some(b),Some(kind))=(r["fromSourceNode"].as_str(),r["toSourceNode"].as_str(),r["relation"].as_str())else{continue;};g.link(a,b,kind,vec![fact.into()],"conditional-original-direct-pixel-observer-relationship");}}
+/// Revalidate the exact projected raw connector relation for later native
+/// graph, discourse and role-significance inference. A conditional arrow
+/// interpretation remains distinct from independent observed connectivity;
+/// neither authorizes physical semantics, causation or a fabricated edge.
+pub(super) fn original_connector_direction(relation:&Value,first:&Value,second:&Value)->Option<bool>{
+ if relation["relation"]!="sourceConnection"||first["scope"]!=second["scope"]||first["sourceRoot"]!=second["sourceRoot"]||first["id"]!=relation["from"]||second["id"]!=relation["to"]{return None;}
+ let pin=first["scope"]["pin"].as_str().filter(|v|pin(v))?;
+ let frame_id=|o:&Value|o["sourceAttributes"].as_array().into_iter().flatten().find_map(|a|{
+  if a["actualOriginalSourceRasterSha256"]!=pin{return None;}let n=&a["actualOriginalPixelDiagramFramedRegion"];let i=n["nodeId"].as_u64()?;
+  if o["sourceNode"]!=format!("{}:direct-pixel-diagram-node:{i}",o["sourceRoot"].as_str()?){return None;}Some(i)
+ });
+ let a=frame_id(first)?;let b=frame_id(second)?;if a==b{return None;}
+ for w in relation["sourceAttributes"].as_array().into_iter().flatten(){
+  if w["actualOriginalSourceRasterSha256"]!=pin||w["actualSourceConnectorDirectionNotPhysicalCausalFlow"]!=true{continue;}let e=&w["actualOriginalSourceConnectorWitness"];
+  if e["semanticDependencyOrCausalityEstablished"]!=false||e["directionConditionalOnObservedArrowShape"]!=true{continue;}
+  let node_ids=e["candidateNodeIds"].as_array()?.iter().filter_map(Value::as_u64).collect::<Vec<_>>();if node_ids.len()!=2||node_ids.iter().copied().collect::<BTreeSet<_>>()!=BTreeSet::from([a,b]){continue;}
+  let Some(strokes)=e["originalStrokeWitnesses"].as_array().filter(|v|!v.is_empty())else{continue;};
+  if !strokes.iter().all(|r|r["strokeId"].as_u64().is_some()&&r["pixelEndpoints"].as_array().is_some_and(|p|p.len()==2)&&r["darkSourcePixelSupport"].as_u64().is_some_and(|n|n>0)&&r["sourceStrokeThickness"].as_u64().is_some_and(|n|n>0)){continue;}
+  let shape=|i:usize|{let h=&e[if i==0{"terminal0ArrowShapeWitness"}else{"terminal1ArrowShapeWitness"}];h["conditionalUniqueMeasuredTerminalArrowShape"]==true&&h["positiveWingObservedPixels"].as_array().is_some_and(|v|!v.is_empty())&&h["negativeWingObservedPixels"].as_array().is_some_and(|v|!v.is_empty())};
+  let direction=e["actualConditionalTerminalDirection"].as_str()?;
+  if direction=="bidirectional-shape-evidence"&&shape(0)&&shape(1)&&relation["sourceRelation"]=="source-conditional-directed-connection"{return Some(true);}
+  if relation["sourceRelation"]=="source-conditional-directed-connection"&&e["candidateFrom"].as_u64()==Some(a)&&e["candidateTo"].as_u64()==Some(b){
+   if direction=="toward-first-terminal-shape-evidence"&&node_ids[0]==b&&shape(0)||direction=="toward-second-terminal-shape-evidence"&&node_ids[1]==b&&shape(1){return Some(true);}
+  }else if relation["sourceRelation"]=="source-conditional-undirected-connection"&&e["candidateFrom"].is_null()&&e["candidateTo"].is_null(){return Some(false);}
+ }None
+}
 /// A native original utterance role can be a conditional reference to an
 /// actual source glyph lattice, not a decoded/confirmed source label. Every
 /// requested character must be supported by original observed alternatives.

@@ -240,7 +240,7 @@ fn fit_articulation(plan_path:&Path,permissions:&Path,model_path:&Path,model_pin
  for row in &plan.fit{let r=plan.load_record(&root,row)?;let(pcm,_)=r.evidence.prepare(plan.spec.audio_profile,r.pcm,&r.transcript)?;
   match stage.observe(&model,&pcm,&r.transcript){Ok(())=>{},Err(e)if e.starts_with("E_HMM_ALIGNMENT: insufficient")=>refused.push(json!({"source":row.evidence.analysis().id,"reason":e})),Err(e)=>return Err(e)}
  }
- stage.validate()?;if stage.original_source_rows+refused.len()as u64!=plan.fit.len()as u64{return Err("E_SOURCE_ARTICULATION: incomplete original admission".into());}
+ stage.consolidate_contexts()?;if stage.original_source_rows+refused.len()as u64!=plan.fit.len()as u64{return Err("E_SOURCE_ARTICULATION: incomplete original admission".into());}
  let pin=write_new(output,&stage)?;println!("{}",json!({"state":"source_articulation_fit_complete","model":output,"sha256":pin,"measurement":stage.summary(),"explicitRefusals":refused,"nativeInputsSha256":BUILD}));Ok(())
 }
 fn render_articulation(model_path:&Path,model_pin:&str,text:&str,output:&Path,receipt:&Path)->Result<()>{

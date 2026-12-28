@@ -85,7 +85,7 @@ impl Transform{
   "get" if x.get("default").is_some()=>self.default_projection(x,s),
   "get"=>self.strict(x,s),
   "sort"|"unique" if x["order"]=="numeric"=>self.ordered(x,s),
-  "record"|"array"|"object"|"entries"|"keys"|"length"|"at"|"not"|"integer"|"arithmetic"|"compare"|"concat"|"merge"|"range"|"match"|"normalize"|"digest"|"text.chars"|"text.byte-length"|"bytes.length"=>self.strict(x,s),
+  "source.value"|"source.resource"|"source.exception-type"|"source.exception-text"|"source.exception-matches"|"record"|"array"|"object"|"entries"|"keys"|"length"|"at"|"not"|"integer"|"arithmetic"|"compare"|"concat"|"merge"|"range"|"match"|"normalize"|"digest"|"text.chars"|"text.byte-length"|"bytes.length"=>self.strict(x,s),
   _=>Ok(self.opaque(x,s))
  }}
  fn wrapper(&mut self,name:&str,definition:&Value,key_safe:&str)->R<Value>{

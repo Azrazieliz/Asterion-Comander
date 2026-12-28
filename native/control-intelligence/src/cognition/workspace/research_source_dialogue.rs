@@ -347,6 +347,7 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  if relation.as_array().is_some_and(|a|!a.is_empty()){roots.extend(relation_scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));}
  body["currentFreshRetainedRelationMethodAssessment"]=relation.clone();
  let mut answer=render(&body,&roots);answer.push_str(&project_relational_knowledge_dialogue::summary(&relation));
+ if let Some((receipt,text))=super::source_rule_dialogue::for_original_source_question(s,None,grant,c)?{body["actualNativeIndependentlyQualifiedSourceRuleAnswer"]=receipt;answer.push_str("\n");answer.push_str(&text);}
  s.meaning=json!({"act":"source-grounded-research-synthesis","composition":"original-objective-multisource-synthesis/1","utteranceSource":s.source,"operandSources":roots});
  let mut method_dependencies=body["actualProjectMethodReadingPriorTransfer"].as_array().into_iter().flatten()
     .flat_map(|r|r["retainedMethodPin"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();

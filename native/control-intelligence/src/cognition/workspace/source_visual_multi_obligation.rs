@@ -42,6 +42,13 @@ fn overlaps(a:(usize,usize),b:(usize,usize))->bool{a.0<b.1&&b.0<a.1}
 fn operation_concepts()->[(Need,&'static[&'static str]);10]{[(Need::Hierarchy,&["hierarchy","containment","enclosure","contain","nest"]),(Need::Outside,&["exterior","outside","external","exclusion"]),(Need::Compare,&["comparison","compare","contrast","similarity"]),(Need::Count,&["enumeration","count","quantity","numeration"]),(Need::Direction,&["direction","connection","connect","route","trajectory","trace"]),(Need::Consequence,&["consequence","dependency","depend","failure","impact"]),(Need::Semantics,&["semantics","interpretation","uncertainty","denote","meaning","evidence","infer","conclude","establish","prove","support","indicate","importance"]),(Need::Overview,&["description","describe","explain","overview"]),(Need::Semantics,&["qualification","limitation","distinguish"]),(Need::Measure,&["width","height","length","area","distance","duration","time interval","magnitude","measurement","measure","size","extent"])]}
 const OPERATION_CURSOR:&str="nativeVisualOriginalOperationGrounding";
 const OPERATION_SCHEMA:&str="asterion.control.original-source-operation-grounding/3";
+/// Native relation forms are shared with the common semantic graph. Only
+/// measured/derived source-coordinate relations independent of a competing
+/// whole-scene interpretation can enter that graph as direct projections.
+pub(super) fn canonical_native_relation_atoms(r:&Value)->Vec<(&'static str,bool)>{
+ if !matches!(r["status"].as_str(),Some("measured"|"derived")){return vec![];}
+ source_visual_query_binding::predicate_relation(r)
+}
 pub(super) fn source_operation_ontology()->Value{json!(operation_concepts().into_iter().map(|(n,anchors)|json!({"operationId":kind(n),"anchorConcepts":anchors.iter().flat_map(|lemma|["v","n","a","r"].into_iter().map(move|part|json!({"lemma":lemma,"partOfSpeech":part,"sourceRole":if part=="v"{"predicate"}else{"any"}}))).collect::<Vec<_>>()})).collect::<Vec<_>>())}
 fn need_for(id:&str)->Option<Need>{[Need::Hierarchy,Need::Outside,Need::Compare,Need::Count,Need::Direction,Need::Consequence,Need::Semantics,Need::Overview,Need::Measure].into_iter().find(|n|kind(*n)==id)}
 /// A quantity mentioned inside an epistemic proposition is not a request

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{native_skill,goal_workflow_discovery};
 type R<T>=Result<T,String>;
+#[path="goal_composite_harvest.rs"]mod harvest;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: composite skill {k}"))}
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: composite skill acquisition".into())}else{Ok(())}}
@@ -122,6 +123,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,false)
 /// Internal pure study qualification path. This is intentionally not an
 /// external operation or an authorization to retain/activate a candidate.
 pub(super) fn acquire_pure_candidate(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,true)}
+pub(super) fn harvested_current_original_input(harvested:&Value,definition:&Value)->R<Option<Value>>{harvest::current_original_input(harvested,definition)}
 fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
     stop(c)?;let (cap,target,roots)=compose(q,c,pure_study)?;
     let capability=goal_workflow_discovery::capability("composite",&cap)?;
@@ -218,19 +220,26 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
     }
     if cap["body"]["stages"].as_array().is_some_and(|a|a.len()==1)&&cap["body"]["links"].as_array().is_some_and(Vec::is_empty){let known=cap["body"]["stages"][0]["sourceExamples"].as_array().into_iter().flatten().map(|r|sha(&json!({"step1":r["input"]}).to_string())).collect::<BTreeSet<_>>();if cases.iter().any(|r|r["inputPin"].as_str().is_some_and(|p|known.contains(p))){return Err("E_SCOPE: independent whole graph assessment repeats actual retained construction input".into());}}
     if cases.len()<2{return Err("E_EVIDENCE: distinct independently observed assessment inputs required".into());}
-    let mut cursor=if q["checkpoint"].is_null(){json!({"schema":"asterion.control.composite-assessment-cursor/1","scopeDigest":scope,"mappingDigest":selection,
-        "next":0,"child":null,"receipts":[]})}else{
+    let mut cursor=if q["checkpoint"].is_null(){
+        let mut initial=json!({"schema":"asterion.control.composite-assessment-cursor/1","scopeDigest":scope,"mappingDigest":selection,"next":0,"child":null,"receipts":[],"harvest":null,"currentWholeReceipt":null});
+        if pure_study{
+            if let Some(candidate)=harvest::prepare(&cap,&target,m,&q["grant"],c)?{initial["harvest"]=candidate;return Ok(json!({"state":"suspended","checkpoint":seal(&initial),"evaluatedCases":0,"actualReferenceTerminalHarvestFrozen":true,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
+        }
+        initial
+    }else{
         let cp=&q["checkpoint"];if cp["digest"]!=sha(&cp["body"].to_string()){return Err("E_INTEGRITY: composite assessment cursor".into());}cp["body"].clone()
     };
     if cursor["scopeDigest"]!=scope||cursor["mappingDigest"]!=selection{return Err("E_SCOPE: original assessment changed".into());}
+    harvest::validate(&cursor["harvest"],&cap,&target,m)?;
     let at=cursor["next"].as_u64().ok_or("E_TYPE: composite cursor row")? as usize;
     if at>cases.len()||cursor["receipts"].as_array().is_none_or(|r|r.len()!=at){return Err("E_INTEGRITY: composite assessment cursor row mismatch".into());}
     if at==cases.len(){
         let passed=cursor["receipts"].as_array().unwrap().iter().all(|r|r["matchedIndependentOriginalOutcome"]==true);
         let retained=if passed{native_skill::with_whole_graph_assessment(&cap,&json!({"sourceId":m["sourceId"],"sourceSha256":m["sourceSha256"],"sourceScopeDigest":m["sourceScopeDigest"],"originalIndependentWitnessSha256s":m["originalIndependentWitnessSha256s"],"supportKind":"independent-assessment"}))?}else{cap.clone()};
+        let acquired=if passed{harvest::qualify(&cursor["harvest"],&retained,m,cases.len())?}else{None};
         return Ok(json!({"state":if passed{"composite-skill-independent-assessment-passed"}else{"composite-skill-independent-assessment-failed"},
             "capsule":retained,"actualEvaluatedCapsuleDigest":cap["digest"],"retainedProgramAndInterfaceUnchanged":true,"selectedOriginalAssessment":m,"originalOutcomeComparisonReceipts":cursor["receipts"],
-            "sourceDisjointEvaluationPassed":passed,"originalObjectiveFulfillmentEstablished":false,
+            "sourceDisjointEvaluationPassed":passed,"originalObjectiveFulfillmentEstablished":false,"actualIndependentlyQualifiedHarvestedTerminalMechanism":acquired,
             "originalGoalExecutionValuesEmbeddedInSkill":false,"activationAuthorized":false,"publicationAuthorized":false,
             "externalEffectsAuthorized":false,"requiresHostOriginalSourceAuthenticationBeforeRetention":true}));
     }
@@ -240,18 +249,30 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
     let memory=max_memory.checked_sub(held).filter(|m|*m>0).ok_or("E_RESOURCE: composite original assessment parent memory grant")?;
     let grant=json!({"memoryBytes":memory,"steps":q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(8000)});
     let row=&cases[at];
-    if cursor["child"].is_null(){
-        let started=native_skill::start(&json!({"capsule":cap,"inputs":row["input"],"requestId":format!("composition-{at}"),"grant":grant}),c)?;
-        cursor["child"]=started["checkpoint"].clone();
+    // Independent harvested execution has its own resumable cursor. Never
+    // use an independently observed expected outcome to rebuild the
+    // frozen callable or select a different candidate.
+    if !cursor["currentWholeReceipt"].is_null(){
+        let prior=cursor["currentWholeReceipt"].clone();
+        if prior["observedInputSha256"]!=row["inputPin"]||prior["expectedOutcomeSha256"]!=sha(&row["expected"].to_string()){return Err("E_INTEGRITY: harvest prior whole-goal outcome case changed".into());}
+        if harvest::advance(&mut cursor["harvest"],row,&prior,&grant,c)?{
+            cursor["receipts"].as_array_mut().unwrap().push(prior);cursor["next"]=json!(at+1);cursor["currentWholeReceipt"]=Value::Null;
+        }
+    }else{
+        if cursor["child"].is_null(){
+            let started=native_skill::start(&json!({"capsule":cap,"inputs":row["input"],"requestId":format!("composition-{at}"),"grant":grant}),c)?;
+            cursor["child"]=started["checkpoint"].clone();
+        }
+        let actual=native_skill::resume(&json!({"checkpoint":cursor["child"],"grant":grant}),c)?;
+        if actual["state"]=="suspended"{cursor["child"]=actual["checkpoint"].clone();}
+        else if actual["state"]=="completed"{
+            let value=actual["results"].pointer(&target).ok_or("E_INVARIANT: original composite target not executed")?;
+            let receipt=json!({"observedInputSha256":row["inputPin"],"expectedOutcomeSha256":sha(&row["expected"].to_string()),"actualOutputSha256":sha(&value.to_string()),"matchedIndependentOriginalOutcome":value==&row["expected"],"actualExecutionReceipts":actual["stageReceipts"],"actualNativeSteps":actual["totalSteps"]});
+            cursor["child"]=Value::Null;
+            if !cursor["harvest"].is_null()&&cursor["harvest"]["failed"]!=true&&receipt["matchedIndependentOriginalOutcome"]==true{
+                cursor["currentWholeReceipt"]=receipt;
+            }else{cursor["receipts"].as_array_mut().unwrap().push(receipt);cursor["next"]=json!(at+1);}
+        }else{return Ok(json!({"state":"composite-skill-independent-assessment-blocked","actualExecution":actual,"activationAuthorized":false,"externalEffectsAuthorized":false}));}
     }
-    let actual=native_skill::resume(&json!({"checkpoint":cursor["child"],"grant":grant}),c)?;
-    if actual["state"]=="suspended"{cursor["child"]=actual["checkpoint"].clone();}
-    else if actual["state"]=="completed"{
-        let value=actual["results"].pointer(&target).ok_or("E_INVARIANT: original composite target not executed")?;
-        cursor["receipts"].as_array_mut().unwrap().push(json!({"observedInputSha256":row["inputPin"],
-            "expectedOutcomeSha256":sha(&row["expected"].to_string()),"actualOutputSha256":sha(&value.to_string()),
-            "matchedIndependentOriginalOutcome":value==&row["expected"],"actualExecutionReceipts":actual["stageReceipts"]}));
-        cursor["next"]=json!(at+1);cursor["child"]=Value::Null;
-    }else{return Ok(json!({"state":"composite-skill-independent-assessment-blocked","actualExecution":actual,"activationAuthorized":false,"externalEffectsAuthorized":false}));}
     Ok(json!({"state":"suspended","checkpoint":seal(&cursor),"evaluatedCases":cursor["next"],"externalEffectsAuthorized":false,"activationAuthorized":false}))
 }

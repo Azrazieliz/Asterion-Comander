@@ -32,11 +32,12 @@ pub fn dispatch_host(request:Value)->Result<Value,String>{dispatch_with_authorit
 fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result<Value, String> {
     #[cfg(not(test))] cognition::engineering::initialize_native_shared_services();
     if !request.is_object() { return Err("E_TYPE: computation request object required".into()); }
+    control_language_structure::causal_sequence::retire_idle_local_fit();
     if request.get("operation").is_none() {
         if let Some(op) = request.get("op").cloned() { request["operation"] = op; }
     }
     let operation = request["operation"].as_str().ok_or("E_TYPE: operation required")?;
-    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","checkpointReference","cacheContinuation","generationCheckpoint","rebaseContext","nativeLearning","discourse","reviewedSources","retainedWorkingSourceLaws","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized"].iter().any(|key|request.get(*key).is_some()){
+    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","checkpointReference","cacheContinuation","generationCheckpoint","rebaseContext","nativeLearning","discourse","reviewedSources","retainedWorkingSourceLaws","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized","nativeFitSourceRowsPin","nativeFitTransportCachePin"].iter().any(|key|request.get(*key).is_some()){
         return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
     }
     // The existing host continuation authorization above is deliberately
@@ -49,7 +50,7 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
     }
     match operation.split('.').next().unwrap_or("") {
         "voice" => voice::execute(&request, false),
-        "foundation" => {if operation=="foundation.cancel"{if let Some(id)=request["requestId"].as_str(){cognition::workspace::retire_host_continuations(id);}}foundation::execute(&request)},
+        "foundation" => {if operation=="foundation.cancel"{if let Some(id)=request["requestId"].as_str(){cognition::workspace::retire_host_continuations(id);control_language_structure::causal_sequence::retire_local_fit(id);}}foundation::execute(&request)},
         "reasoning" => foundation::with_work(&request,|signal|reasoning::execute_cancelable(&request,signal)),
         "evolution" => foundation::with_work(&request,|signal|evolution::execute_cancel(&request,signal)),
         "cognition" => foundation::with_work(&request,|signal|cognition::execute_cancelable(&request,signal)),

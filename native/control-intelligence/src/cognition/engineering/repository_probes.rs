@@ -424,7 +424,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let projection=match entry["language"].as_str(){
    Some("java")=>super::source_projection::java(&linked["originalEntryBinding"]),
    Some("rust")=>super::rust_repository::validate_inputs(&q["snapshot"],entry,std::iter::empty::<&Value>()).and_then(|p|super::source_projection::rust(&p)),
-   Some("python")=>Ok(super::source_projection::python_witness_projection(&linked["originalEntryBinding"]["originalDeclaredValueSignature"])),
+   Some("python")=>super::source_projection::python_linked_witness_projection(&linked["originalEntryBinding"],entry),
    _=>Ok(linked["originalEntryBinding"]["inputProjection"].clone()),
   };let projection=match projection{Ok(p)=>p,Err(error)=>{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":null,"results":[],"probeFailure":error});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}};
   let projection=&projection;

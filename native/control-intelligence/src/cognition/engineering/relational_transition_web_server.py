@@ -18,6 +18,7 @@ if PLAN['frozenProgramDigest']!=CONTRACT['frozenOriginalTransitionProgramDigest'
     raise ValueError('Generated relational interface is not bound to the exact native transaction source')
 INITIAL=json.loads((BASE/'initial_empty_state.json').read_text(encoding='utf-8'))
 OPERATIONS={item['id']:item for item in PLAN['operations']}
+QUERIES={item['id']:item for item in PLAN.get('queries',[])}
 LOCK=threading.RLock()
 
 
@@ -81,6 +82,25 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path=urlsplit(self.path).path
         if not self.token_ok():self.respond(403,{'error':'Local application session token required'});return
+        if path.startswith('/api/queries/'):
+            name=unquote(path.removeprefix('/api/queries/'))
+            if name not in QUERIES:
+                self.respond(404,{'error':'Unknown original read-only view'});return
+            try:
+                length=int(self.headers.get('Content-Length','-1'))
+                if length<0 or length>self.server.max_request_bytes:
+                    self.respond(413,{'error':'Request exceeds configured local resource allowance'});return
+                body=exact_json(self.rfile.read(length).decode('utf-8'))
+                if not isinstance(body,dict) or set(body)!={'expectedRevision','arguments'}:
+                    raise ValueError('Exact original read-only view envelope required')
+                snapshot=self.current()
+                if snapshot['revision']!=body['expectedRevision']:
+                    self.respond(409,{'error':'Original persistent revision changed; refresh the view','state':snapshot});return
+                from relational_view_runtime import execute
+                result=execute(name,body['arguments'],snapshot,extent=self.server.max_request_bytes)
+                self.respond(200,result);return
+            except Exception as error:
+                self.respond(400,{'error':str(error)});return
         if not path.startswith('/api/actions/'):
             self.respond(404,{'error':'Unknown original operation route'});return
         name=unquote(path.removeprefix('/api/actions/'))

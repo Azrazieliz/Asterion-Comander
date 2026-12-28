@@ -73,6 +73,7 @@ fn project_binding(s:&Interaction,goal:&Value)->Value{
     .filter(|p|p["artifactDigest"].as_str().is_some_and(|d|used.contains(d))).cloned().collect::<Vec<_>>();
  let mut deps=pins.iter().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
  deps.extend(goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualReviewedHistoricalInterfaceHypothesis"]["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten()).flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)));
+ deps.extend(goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualAllProducerAndAdapterSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)));
  json!({"selectedProjectCapsulePins":pins,"sourceDependencies":deps,"historicalValuesReused":false,"externalEffectsAuthorized":false})
 }
 fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,confirmed:Option<&Value>,grant:&Value,c:&AtomicBool)->R<bool>{
@@ -89,7 +90,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let adaptive_repairs=adaptive_concept_repair::evaluate(s,&principle_checks,&observations,c)?;
  let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills,grant,c);
  let unified_experience=goal_learning_profile::unified_experience(s,objective,root,&observations,&skills,&principle_checks,c)?;
- let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":scopes,
+ let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"actualCurrentRetainedProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"sourceObservations":observations,"sourceScopes":scopes,
     "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks,"priorUnifiedExperienceGraph":unified_experience,"acceptedMeaningExperienceProjection":unified_experience["body"]["acceptedMeaningExperienceProjection"],"actualContinualExperienceMemory":super::continual_memory::snapshot(s)});
  // In a mixed source objective, exact user-declared literals and selected
  // current document/connector fields can both feed the same closed graph.

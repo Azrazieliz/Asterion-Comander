@@ -1,19 +1,127 @@
-//! Resource-adaptive admission for the canonical perceptual scene. Prioritize
-//! actual native objective anchors plus source-neighbor evidence and distribute
-//! work across source roots and coordinate scopes. No fixed first-N region
-//! ceiling or all-pairs expansion; deferred evidence remains identifiable.
+//! Resource-adaptive admission for canonical perceptual source observations.
+//! Exact projection, original local measurement body and unlocalized source
+//! context are different evidence types. A large witness cannot prevent
+//! cheaper independently useful geometry, glyphs or other witnesses from
+//! being admitted. Source-node contexts do not invent region locality.
 use super::*;
 use std::collections::VecDeque;
-fn node_score(n:&Node,q:&BTreeSet<String>)->usize{n.labels.iter().filter(|x|!x.kind.contains("objective")&&!x.kind.contains("user")&&!x.kind.contains("prior-memory")).flat_map(|x|terms0(&x.value)).filter(|x|q.contains(x)).collect::<BTreeSet<_>>().len()}
-pub(super) fn nodes<'a>(g:&'a Graph,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<&'a Node>,Value),String>{
- let q=terms0(objective);let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut groups=BTreeMap::<String,Vec<(&Node,usize)>>::new();let mut anchors=BTreeSet::new();for n in g.nodes.values(){stop(c)?;if n.measurements.iter().any(|m|scope_of(n,m).is_some()){let score=node_score(n,&q);if score>0{anchors.insert(n.id.clone());}groups.entry(n.source.clone()).or_default().push((n,score));}}
- let mut neighbor=BTreeSet::new();for l in &g.links{if anchors.contains(&l.from){neighbor.insert(l.to.clone());}if anchors.contains(&l.to){neighbor.insert(l.from.clone());}}
- let mut queues=Vec::new();for (source,mut ns)in groups{ns.sort_by_key(|(n,score)|std::cmp::Reverse((*score,neighbor.contains(&n.id),n.measurements.iter().filter(|m|scope_of(n,m).is_some()).count())));let first=ns.first().map_or(0,|x|x.1);queues.push((first,source,VecDeque::from(ns)));}queues.sort_by_key(|r|std::cmp::Reverse(r.0));let mut queues=VecDeque::from(queues);let mut selected=Vec::new();let mut remaining_work=work/3;let mut remaining_memory=memory/5;let mut pending=Vec::new();let mut selected_roots=BTreeSet::new();
- while let Some((score,root,mut ns))=queues.pop_front(){stop(c)?;let Some((n,_))=ns.pop_front()else{continue;};let projections=n.measurements.iter().filter(|m|scope_of(n,m).is_some()).count()as u64;let cost=8u64.saturating_add(projections.saturating_mul(4));let bytes=crate::cognition::engineering::resident_bytes(&json!({"measurements":n.measurements,"labels":n.labels.iter().map(|l|json!([l.value,l.kind,l.witness])).collect::<Vec<_>>()}))?.saturating_mul(2).saturating_add(projections.saturating_mul(768));
-  if cost<=remaining_work&&bytes<=remaining_memory{remaining_work-=cost;remaining_memory-=bytes;selected.push(n);selected_roots.insert(root.clone());}else{pending.push(json!({"actualSourceRoot":root,"actualOriginalSourceNode":n.id,"actualSourceProjectionCount":projections,"actualEstimatedRequiredWork":cost,"actualEstimatedRequiredMemoryBytes":bytes}));}
-  if !ns.is_empty(){queues.push_back((score,root,ns));}
+pub(super) struct Projection<'a>{
+ pub node:&'a Node,pub geometry:&'a Value,pub labels:Vec<&'a Label>,pub measurements:Vec<&'a Value>,
+}
+pub(super) struct Context<'a>{pub node:&'a Node,pub labels:Vec<&'a Label>,pub measurements:Vec<&'a Value>}
+#[derive(Clone,Copy)]enum Item<'a>{Label(&'a Label),Measurement(&'a Value)}
+fn original_label(l:&Label)->bool{!l.kind.contains("objective")&&!l.kind.contains("user")&&!l.kind.contains("prior-memory")}
+fn node_score(n:&Node,q:&BTreeSet<String>)->usize{n.labels.iter().filter(|l|original_label(l)).flat_map(|x|terms0(&x.value)).filter(|x|q.contains(x)).collect::<BTreeSet<_>>().len()}
+fn witness(m:&Value)->Option<&str>{m["sourceWitnessFactId"].as_str()}
+fn actual_pin(m:&Value)->Option<&str>{
+ let keys=["actualSourceRasterSha256","actualOriginalSourceRasterSha256","actualOriginalRasterSha256","actualOriginalSelectedRasterSha256","originalRasterSha256"];
+ keys.into_iter().find_map(|k|m[k].as_str().filter(|v|valid_pin(v))).or_else(||m["actualOriginalObserverAttributes"]["actualOriginalSourceRasterSha256"].as_str().filter(|v|valid_pin(v))).or_else(||m["actualCurrentSourceRegionReceipt"]["actualOriginalSourceRasterSha256"].as_str().filter(|v|valid_pin(v))).or_else(||m["actualSourceAppearanceReceipt"]["actualOriginalSourceRasterSha256"].as_str().filter(|v|valid_pin(v)))
+}
+fn projection_key(n:&Node,m:&Value)->Option<String>{
+ let(s,b,t)=scope_of(n,m)?;Some(fingerprint(&(&s,b,t,witness(m))))
+}
+/// A measurement sharing an original source fact is local only if the
+/// projection is independently uniquely bound at that fact/pin/clock, or the
+/// actual measurement records the exact projected geometry. Otherwise retain
+/// it once as source-node context rather than attaching it to each sample.
+fn local(n:&Node,p:&Value,m:&Value,projections:&[&Value])->bool{
+ let Some(f)=witness(p)else{return false;};if witness(m)!=Some(f){return false;}
+ let Some((scope,b,t))=scope_of(n,p)else{return false;};
+ let same=projections.iter().copied().filter(|x|witness(x)==Some(f)).collect::<Vec<_>>();
+ match &scope{
+  Scope::Raster{pin,..}=>{
+   if let Some(mp)=actual_pin(m){if mp!=pin.as_str(){return false;}
+    let compatible=same.iter().filter(|g|matches!(scope_of(n,g),Some((Scope::Raster{pin:p,..},_,_))if p==*pin)).count();
+    if compatible==1{return true;}
+    let explicit=m.get("normalizedBounds").or_else(||m.get("actualOriginalNormalizedSourceRegionBox")).or_else(||m.get("actualNormalizedSourceCropBox")).or_else(||m.get("actualOriginalRoleCropBox"));
+    if b.is_some()&&explicit.is_some_and(|v|box4(v)==b){return true;}
+    return false;
+   }
+   if m.get("sourceTimelineReceiptSha256").is_some()||m.get("actualNativeSourceEvent").is_some(){return false;}
+  }
+  Scope::Clock{clock,units}=>{
+   if actual_pin(m).is_some(){return false;}
+   if let Some(p)=m["sourceTimelineReceiptSha256"].as_str().or_else(||m["actualSourceTimelineReceiptSha256"].as_str()){
+    if p!=clock{return false;}let compatible=same.iter().filter(|g|matches!(scope_of(n,g),Some((Scope::Clock{clock:p,..},_,_))if p==*clock)).count();if compatible==1{return true;}
+   }
+   if let Some(t)=t.as_ref(){
+    let event=&m["actualNativeSourceEvent"];
+    let ord=event["sourceStartOrdinal"].as_i64().zip(event["sourceEndOrdinal"].as_i64());
+    let us=m["sourceStartUs"].as_i64().zip(m["sourceEndUs"].as_i64());
+    if units=="ordinal"&&ord==Some((t.start,t.end))||units=="presentation-us"&&us==Some((t.start,t.end)){return true;}
+   }
+  }
+  Scope::Artifact{..}=>return false,
  }
- let admitted=selected.len();Ok((selected,json!({"schema":"asterion.control.adaptive-original-source-scene-admission/1","actualAdmittedOriginalGraphNodes":admitted,"actualAdmittedSourceRoots":selected_roots,"actualResourceDeferredOriginalGraphNodes":pending,"actualSourceNodeAdmissionWorkRemaining":remaining_work,"actualSourceNodeAdmissionMemoryRemaining":remaining_memory,"unadmittedOriginalSourceNodesNotNegativeEvidence":true})))
+ same.len()==1
+}
+fn item_charge(item:Item<'_>)->Result<(u64,u64),String>{
+ match item{Item::Label(l)=>Ok((2,(l.value.len()as u64+l.kind.len()as u64+l.witness.len()as u64).saturating_mul(2).saturating_add(384))),Item::Measurement(m)=>{let b=crate::cognition::engineering::resident_bytes(m)?.saturating_mul(2);Ok((2u64.saturating_add(b/4096),b.saturating_add(256)))}}
+}
+fn item_receipt(n:&Node,item:Item<'_>,scope:Option<&Value>)->Value{let(k,f,d)=match item{Item::Label(l)=>("source-label",Some(l.witness.as_str()),fingerprint(&(l.value.as_str(),l.kind.as_str(),l.witness.as_str()))),Item::Measurement(m)=>(m["kind"].as_str().unwrap_or("original-source-measurement"),witness(m),fingerprint(m))};json!({"actualOriginalSourceRoot":n.source,"actualOriginalSourceNode":n.id,"actualDeferredOriginalMeasurementKind":k,"actualOriginalSourceFactId":f,"actualExactDeferredSourceWitnessDigest":d,"actualDeferredSourceProjectionGeometryDigest":scope.map(fingerprint)})}
+pub(super) fn nodes<'a>(g:&'a Graph,facts:&Facts,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<Projection<'a>>,Vec<Context<'a>>,Value),String>{
+ let q=terms0(objective);let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let mut remaining_work=work/3;let mut remaining_memory=memory/5;
+ let mut groups=BTreeMap::<(String,Scope),Vec<(&Node,&Value,(usize,bool,usize))>>::new();let mut anchors=BTreeSet::new();
+ for n in g.nodes.values(){stop(c)?;if node_score(n,&q)>0{anchors.insert(n.id.clone());}}
+ let mut neighbor=BTreeSet::new();for l in &g.links{if anchors.contains(&l.from){neighbor.insert(l.to.clone());}if anchors.contains(&l.to){neighbor.insert(l.from.clone());}}
+ let mut all_projections=BTreeMap::<String,Vec<&Value>>::new();
+ for n in g.nodes.values(){stop(c)?;let roots=BTreeSet::from([n.source.clone()]);let score=node_score(n,&q);let degree=g.outgoing.get(&n.id).map_or(0,Vec::len)+g.incoming.get(&n.id).map_or(0,Vec::len);let mut seen=BTreeSet::new();
+  for m in &n.measurements{let Some((scope,_,_))=scope_of(n,m)else{continue;};let Some(f)=witness(m)else{continue;};if facts.refs([f.into()],&roots).is_empty(){continue;}let Some(key)=projection_key(n,m)else{continue;};if !seen.insert(key){continue;}
+   all_projections.entry(n.id.clone()).or_default().push(m);groups.entry((n.source.clone(),scope)).or_default().push((n,m,(score,neighbor.contains(&n.id),degree)));
+  }
+ }
+ let mut queues=Vec::new();for ((root,scope),mut rows)in groups{rows.sort_by_key(|r|std::cmp::Reverse(r.2));let score=rows.first().map_or((0,false,0),|r|r.2);queues.push((score,root,scope,VecDeque::from(rows)));}queues.sort_by_key(|r|std::cmp::Reverse(r.0));let mut queues=VecDeque::from(queues);
+ // Reserve the resources for exact semantic and local source witness bodies
+ // as well as geometry. Large measurements are considered individually in
+ // the next phase; no complete source node is charged as one opaque blob.
+ let mut core_work=remaining_work/2;let mut core_mem=remaining_memory/2;let mut selected=Vec::<Projection>::new();let mut pending=Vec::new();let mut pending_count=0usize;let mut deferred_measurement_count=0usize;let mut pending_measurements=Vec::new();
+ let mut selected_roots=BTreeSet::new();let mut selected_nodes=BTreeSet::new();
+ while let Some((score,root,scope,mut rows))=queues.pop_front(){stop(c)?;let Some((n,m,_))=rows.pop_front()else{continue;};
+  let cost=6u64;let bytes=crate::cognition::engineering::resident_bytes(m)?.saturating_mul(2).saturating_add(768);
+  if cost<=core_work&&bytes<=core_mem{core_work-=cost;core_mem-=bytes;remaining_work-=cost;remaining_memory-=bytes;selected.push(Projection{node:n,geometry:m,labels:vec![],measurements:vec![]});selected_roots.insert(root.clone());selected_nodes.insert(n.id.clone());}
+  else{pending_count+=1;if pending.len()as u64*256<memory/80{pending.push(json!({"actualSourceRoot":root,"actualOriginalSourceNode":n.id,"actualOriginalSourceScope":scope,"actualOriginalProjectionGeometryDigest":fingerprint(m),"actualOriginalSourceFactId":witness(m),"actualEstimatedRequiredWork":cost,"actualEstimatedRequiredMemoryBytes":bytes}));}}
+  if !rows.is_empty(){queues.push_back((score,root,scope,rows));}
+ }
+ // Preserve each original graph witness exactly once in its unique local
+ // projection, or as distinct unlocalized node context. The same label is
+ // not propagated across different frames merely because a track reused an
+ // internal node id.
+ let mut contexts=Vec::<Context>::new();let mut plans=Vec::<(bool,usize,VecDeque<Item>)>::new();let mut by_node=BTreeMap::<String,Vec<usize>>::new();
+ for(i,p)in selected.iter().enumerate(){by_node.entry(p.node.id.clone()).or_default().push(i);}
+ for n in g.nodes.values(){stop(c)?;let roots=BTreeSet::from([n.source.clone()]);let admitted=by_node.get(&n.id).map(Vec::as_slice).unwrap_or(&[]);let projection_rows=all_projections.get(&n.id).map(Vec::as_slice).unwrap_or(&[]);
+  let mut local_items=BTreeMap::<usize,Vec<Item>>::new();let mut context_items=Vec::<Item>::new();
+  for l in n.labels.iter().filter(|l|original_label(l)){if facts.refs([l.witness.clone()],&roots).is_empty(){continue;}let matches=admitted.iter().copied().filter(|i|witness(selected[*i].geometry)==Some(l.witness.as_str())).collect::<Vec<_>>();
+   let same_fact=projection_rows.iter().filter(|m|witness(m)==Some(l.witness.as_str())).count();
+   if matches.len()==1&&same_fact==1{local_items.entry(matches[0]).or_default().push(Item::Label(l));}else{
+    // Match an original glyph/text or event reading receipt itself, with
+    // exact current source fact and unique local measurement projection.
+    // The label's spelling alone never chooses a frame.
+    let supports_label=|m:&Value|{let row=&m["actualOriginalVisualTextCandidate"];let event=&m["actualNativeSourceEvent"];let glyph=&m["actualOriginalObserverAttributes"];[row["actualLocalRecognizedTextCandidate"].as_str(),glyph["actualConditionalOriginalPixelGlyphText"].as_str(),event["kind"].as_str()].into_iter().flatten().any(|v|v==l.value)};
+    let bound=matches.iter().copied().filter(|i|n.measurements.iter().filter(|m|witness(m)==Some(l.witness.as_str())&&supports_label(m)).any(|m|local(n,selected[*i].geometry,m,projection_rows))).collect::<Vec<_>>();
+    if bound.len()==1{local_items.entry(bound[0]).or_default().push(Item::Label(l));}else{context_items.push(Item::Label(l));}
+   }
+  }
+  for m in n.measurements.iter().filter(|m|scope_of(n,m).is_none()){let Some(f)=witness(m)else{continue;};if facts.refs([f.into()],&roots).is_empty(){continue;}let local_matches=admitted.iter().copied().filter(|i|local(n,selected[*i].geometry,m,projection_rows)).collect::<Vec<_>>();
+   if local_matches.len()==1{local_items.entry(local_matches[0]).or_default().push(Item::Measurement(m));}else{context_items.push(Item::Measurement(m));}
+  }
+  let order=|item:&Item|std::cmp::Reverse(match item{Item::Label(l)=>(terms0(&l.value).intersection(&q).count(),2usize),Item::Measurement(m)=>(terms0(m["kind"].as_str().unwrap_or("")).intersection(&q).count(),1usize)});
+  for (i,mut items)in local_items{items.sort_by_key(order);plans.push((false,i,VecDeque::from(items)));}
+  if !context_items.is_empty(){context_items.sort_by_key(order);let i=contexts.len();contexts.push(Context{node:n,labels:vec![],measurements:vec![]});plans.push((true,i,VecDeque::from(context_items)));}
+ }
+ // Local source witness capacity is distributed across all admitted
+ // projected roles. Unlocalized original source contexts receive their own
+ // fair part, without pretending to be measured region properties.
+ let mut plans=VecDeque::from(plans);let mut admitted_measurements=0usize;let mut admitted_labels=0usize;
+ while let Some((context,i,mut items))=plans.pop_front(){stop(c)?;
+  if remaining_work<2||remaining_memory<256{let mut remaining=VecDeque::from([(context,i,items)]);remaining.append(&mut plans);for (ctx,j,pending) in remaining{deferred_measurement_count=deferred_measurement_count.saturating_add(pending.len());if pending_measurements.len()as u64*384<memory/60{let(n,p)=if ctx{(contexts[j].node,None)}else{(selected[j].node,Some(selected[j].geometry))};pending_measurements.push(json!({"actualOriginalSourceRoot":n.source,"actualOriginalSourceNode":n.id,"actualDeferredSourceProjectionGeometryDigest":p.map(fingerprint),"actualRemainingOriginalSourceWitnessCount":pending.len(),"actualSourceWitnessAdmissionCursorDeferred":true}));}}break;}
+  let Some(item)=items.pop_front()else{continue;};let (cost,bytes)=item_charge(item)?;
+  if cost<=remaining_work&&bytes<=remaining_memory{remaining_work-=cost;remaining_memory-=bytes;match(context,item){(true,Item::Label(l))=>{contexts[i].labels.push(l);admitted_labels+=1;},(true,Item::Measurement(m))=>{contexts[i].measurements.push(m);admitted_measurements+=1;},(false,Item::Label(l))=>{selected[i].labels.push(l);admitted_labels+=1;},(false,Item::Measurement(m))=>{selected[i].measurements.push(m);admitted_measurements+=1;}}}
+  else{deferred_measurement_count+=1;if pending_measurements.len()as u64*384<memory/60{let(n,p)=if context{(contexts[i].node,None)}else{(selected[i].node,Some(selected[i].geometry))};pending_measurements.push(item_receipt(n,item,p));}}
+  if !items.is_empty(){plans.push_back((context,i,items));}
+ }
+ contexts.retain(|v|!v.labels.is_empty()||!v.measurements.is_empty());
+ Ok((selected,contexts,json!({"schema":"asterion.control.adaptive-original-source-scene-admission/2","actualAdmittedOriginalGraphNodes":selected_nodes.len(),"actualAdmittedOriginalGraphProjections":by_node.values().map(Vec::len).sum::<usize>(),"actualAdmittedSourceRoots":selected_roots,"actualAdmittedOriginalSourceMeasurementBodies":admitted_measurements,"actualAdmittedOriginalSourceLabels":admitted_labels,"actualResourceDeferredOriginalGraphNodes":pending,"actualResourceDeferredOriginalGraphProjectionCount":pending_count,"actualResourceDeferredOriginalSourceWitnessCount":deferred_measurement_count,"actualResourceDeferredOriginalSourceWitnesses":pending_measurements,"actualSourceNodeAdmissionWorkRemaining":remaining_work,"actualSourceNodeAdmissionMemoryRemaining":remaining_memory,"unadmittedOriginalSourceNodesNotNegativeEvidence":true,"unlocalizedOriginalSourceContextNotProjectedFact":true})))
 }
 struct Cursor{scope:Scope,ids:Vec<String>,i:usize,j:usize}
 impl Cursor{fn next(&mut self)->Option<(String,String)>{while self.i<self.ids.len(){if self.j>=self.ids.len(){self.i+=1;self.j=self.i+1;continue;}let a=self.ids[self.i].clone();let b=self.ids[self.j].clone();self.j+=1;return Some((a,b));}None}fn left(&self)->usize{let n=self.ids.len();if self.i>=n{return 0;}let tail=n.saturating_sub(self.i+1);n.saturating_sub(self.j).saturating_add(tail.saturating_mul(tail.saturating_sub(1))/2)}}

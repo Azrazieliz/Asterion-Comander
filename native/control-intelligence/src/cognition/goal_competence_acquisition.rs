@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use super::{engineering,native_skill};
 type R<T>=Result<T,String>;
 #[path="goal_graph_operator.rs"] mod graph_operator;
+pub(super) fn compile_qualified_terminal_harvest(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{graph_operator::build_external(cap,target,bindings,scope)}
 #[path="goal_prior_repair.rs"] mod prior_repair;
 #[path="goal_residual_evolution.rs"] mod residual_evolution;
 #[path="goal_program_abstraction.rs"] mod program_abstraction;

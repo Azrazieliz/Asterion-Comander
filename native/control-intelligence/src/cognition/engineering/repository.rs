@@ -24,6 +24,7 @@ struct NameAlias<'source> {
 }
 struct UnitBindings<'source> {
     functions: BTreeMap<String, &'source Value>,
+    classes: BTreeMap<String, &'source Value>,
     constants: BTreeMap<String, &'source Value>,
     aliases: BTreeMap<String, NameAlias<'source>>,
     symbols: BTreeMap<String, (String, String)>,
@@ -281,6 +282,7 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
     let path = &unit.path;
     let mut unit = UnitBindings {
         functions: BTreeMap::new(),
+        classes: BTreeMap::new(),
         constants: BTreeMap::new(),
         aliases: BTreeMap::new(),
         symbols: BTreeMap::new(),
@@ -311,6 +313,10 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
                 if unit.functions.insert(name, statement).is_some() {
                     return Err("E_UNSUPPORTED: repeated top-level definitions require temporal module execution".into());
                 }
+            }
+            "ClassDef"=>{
+                let name=identifier(&statement["name"])?;
+                if unit.classes.insert(name,statement).is_some(){return Err("E_UNSUPPORTED: repeated source class declaration".into());}
             }
             "Assign" => {
                 let targets = statement["targets"]
@@ -407,6 +413,23 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
         return Err("E_UNSUPPORTED: source declaration shadows an import; module execution ordering required".into());
     }
     Ok(unit)
+}
+#[derive(Clone)]
+struct OriginalExceptionBinding{constructor:String,ancestors:Vec<String>,source:Option<Value>}
+impl OriginalExceptionBinding{
+ fn ast(self,original:&Value)->Value{
+  let mut node=json!({"_type":"Name","id":self.constructor,"ctx":{"_type":"Load"},"_asterionExceptionAncestors":self.ancestors});
+  if let Some(source)=self.source{node["_asterionSourceExceptionIdentity"]=source;}
+  for key in ["lineno","col_offset","end_lineno","end_col_offset"]{if let Some(v)=original.get(key){node[key]=v.clone();}}
+  node
+ }
+}
+fn builtin_exception(name:&str)->bool{
+ matches!(name,"BaseException"|"Exception"|"KeyboardInterrupt"|"SystemExit"|"GeneratorExit"|"StopIteration"|"StopAsyncIteration"|"ArithmeticError"|"AssertionError"|"AttributeError"|"BufferError"|"EOFError"|"ImportError"|"ModuleNotFoundError"|"LookupError"|"IndexError"|"KeyError"|"MemoryError"|"NameError"|"UnboundLocalError"|"OSError"|"BlockingIOError"|"ChildProcessError"|"ConnectionError"|"BrokenPipeError"|"ConnectionAbortedError"|"ConnectionRefusedError"|"ConnectionResetError"|"FileExistsError"|"FileNotFoundError"|"InterruptedError"|"IsADirectoryError"|"NotADirectoryError"|"PermissionError"|"ProcessLookupError"|"TimeoutError"|"ReferenceError"|"RuntimeError"|"NotImplementedError"|"RecursionError"|"SyntaxError"|"IndentationError"|"TabError"|"TypeError"|"ValueError"|"UnicodeError"|"UnicodeDecodeError"|"UnicodeEncodeError"|"UnicodeTranslateError"|"FloatingPointError"|"OverflowError"|"ZeroDivisionError")
+}
+fn external_exception(module:&str,name:&str)->Option<OriginalExceptionBinding>{
+ let valid=match module{"builtins"=>builtin_exception(name),"json"=>name=="JSONDecodeError","io"=>name=="UnsupportedOperation",_=>false};
+ valid.then(||OriginalExceptionBinding{constructor:name.into(),ancestors:vec![],source:None})
 }
 struct ResolvedSymbol {
     module: String,
@@ -522,6 +545,7 @@ fn collect_locals(node: &Value, names: &mut BTreeSet<String>, root: bool) {
             }
         }
         "For" | "AsyncFor" | "AugAssign" | "AnnAssign" | "NamedExpr" => add_target(&node["target"], names),
+        "ExceptHandler"=>if let Some(n)=node["name"].as_str(){names.insert(n.into());},
         "Import" | "ImportFrom" => {
             let mut bindings = Vec::new();
             module_bindings(node, &mut bindings);
@@ -705,6 +729,65 @@ impl<'a, 'source> Linker<'a, 'source> {
         *node = literal;
         Ok(())
     }
+    fn resolve_source_exception(&mut self,module:&str,symbol:&str,visited:&mut BTreeSet<(String,String)>)->Result<OriginalExceptionBinding,String>{
+        let id=(module.to_owned(),symbol.to_owned());
+        if !visited.insert(id.clone()){return Err("E_SCOPE: cyclic original source exception inheritance".into());}
+        let result=if !self.units.contains_key(module){
+            external_exception(module,symbol).ok_or_else(||format!("E_DEPENDENCY: actual source exception {module}.{symbol} is unavailable"))
+        }else{
+            let unit=self.units[module].bindings(module,self.cancel)?;
+            if let Some((target,member))=unit.symbols.get(symbol).cloned(){
+                let binding=self.resolve_source_exception(&target,&member,visited)?;
+                self.used_modules.insert(module.to_owned());Ok(binding)
+            }else if let Some(alias)=unit.checked_alias(module,symbol)?{
+                let target=alias.target.to_owned();let binding=self.resolve_source_exception(module,&target,visited)?;
+                self.used_modules.insert(module.to_owned());Ok(binding)
+            }else if let Some(class)=unit.classes.get(symbol).copied().cloned(){
+                // Inherit only a source-proven default exception constructor.
+                // A custom __new__/__init__/__str__ or metaclass is actual
+                // source behavior, not a string descriptor to guess.
+                let simple=class["decorator_list"].as_array().is_some_and(|a|a.is_empty())&&class["keywords"].as_array().is_some_and(|a|a.is_empty())&&class["body"].as_array().is_some_and(|a|a.iter().all(|n|kind(n)=="Pass"||kind(n)=="Expr"&&kind(&n["value"])=="Constant"&&n["value"]["value"].is_string()||kind(n)=="Assign"&&literal(&n["value"])));
+                let bases=class["bases"].as_array().filter(|a|a.len()==1).ok_or("E_SCOPE: source exception inheritance needs one exact default base")?;
+                if !simple{return Err("E_SCOPE: source exception overrides its constructor/representation or module lifecycle".into());}
+                let class_site=unit.declaration_sites.get(symbol).copied().ok_or("E_SCOPE: exact source exception declaration order")?;
+                let root=if kind(&bases[0])=="Name"{bases[0]["id"].as_str()}else{attribute_path(&bases[0]).map(|(root,_)|root)};
+                if root.and_then(|n|unit.declaration_sites.get(n)).is_some_and(|site|*site>=class_site){return Err("E_SCOPE: source exception base is not initialized before the subclass".into());}
+                let parent=self.original_exception_node(&bases[0],module,&BTreeSet::new(),visited)?;
+                let mut ancestors=vec![parent.constructor.clone()];ancestors.extend(parent.ancestors);
+                let source=json!({"module":module,"symbol":symbol,"path":self.units[module].path,"sourceSha256":self.units[module].sha256,"definitionLine":class["lineno"],"definitionEndLine":class["end_lineno"],"defaultConstructorInheritedFrom":parent.constructor});
+                self.used_modules.insert(module.to_owned());Ok(OriginalExceptionBinding{constructor:qualified(module,symbol),ancestors,source:Some(source)})
+            }else if !unit.declarations.contains(symbol)&&builtin_exception(symbol){
+                Ok(OriginalExceptionBinding{constructor:symbol.into(),ancestors:vec![],source:None})
+            }else{Err(format!("E_SCOPE: original exception class {module}.{symbol} has unresolved source ownership"))}
+        };
+        visited.remove(&id);result
+    }
+    fn original_exception_node(&mut self,node:&Value,module:&str,locals:&BTreeSet<String>,visited:&mut BTreeSet<(String,String)>)->Result<OriginalExceptionBinding,String>{
+        if kind(node)=="Name"{
+            let name=identifier(&node["id"])?;
+            if locals.contains(&name){return Err("E_SCOPE: dynamically rebound source exception constructor".into());}
+            return self.resolve_source_exception(module,&name,visited);
+        }
+        let Some((target,symbol))=self.module_attribute(node,module,locals)?else{return Err("E_SCOPE: original exception class identity is unresolved".into());};
+        self.resolve_source_exception(&target,&symbol,visited)
+    }
+    fn original_exception_identity(&mut self,node:&Value,module:&str,locals:&BTreeSet<String>)->Result<OriginalExceptionBinding,String>{
+        self.original_exception_node(node,module,locals,&mut BTreeSet::new())
+    }
+    fn rewrite_exception_type(&mut self,node:&mut Value,module:&str,locals:&BTreeSet<String>,depth:usize)->Result<(),String>{
+        if depth>256{return Err("E_RESOURCE: nested source exception type".into());}
+        if node.is_null(){return Ok(());}
+        if kind(node)=="Tuple"{for element in node["elts"].as_array_mut().ok_or("E_SYNTAX: source handler class tuple")?{self.rewrite_exception_type(element,module,locals,depth+1)?;}return Ok(());}
+        let binding=self.original_exception_identity(node,module,locals)?;
+        *node=binding.ast(node);Ok(())
+    }
+    fn rewrite_possible_exception_type(&mut self,node:&mut Value,module:&str,locals:&BTreeSet<String>,depth:usize)->Result<(),String>{
+        if kind(node)=="Tuple"{for item in node["elts"].as_array_mut().ok_or("E_SYNTAX: source type identity tuple")?{self.rewrite_possible_exception_type(item,module,locals,depth+1)?;}return Ok(());}
+        if matches!(kind(node),"Name"|"Attribute"){
+            if let Ok(binding)=self.original_exception_identity(node,module,locals){*node=binding.ast(node);return Ok(());}
+        }
+        self.rewrite(node,module,locals,depth+1)
+    }
     fn rewrite(
         &mut self,
         node: &mut Value,
@@ -719,10 +802,31 @@ impl<'a, 'source> Linker<'a, 'source> {
             return Ok(());
         }
         if kind(node)=="Raise"{
-            // Deliberate exceptional exit is retained as explicit source
-            // evidence rather than attempting to resolve/run an imported
-            // exception constructor. Only static literal descriptors qualify.
-            super::python_frontend::declared_raise(node)?;return Ok(());
+            // Source-owned exceptional exits are never ambient exception
+            // constructors. Preserve original class identity; only the
+            // exact lexical argument expressions are linked as source work.
+            if !node["cause"].is_null(){return Err("E_SCOPE: source exception chaining is unresolved".into());}
+            if node["exc"].is_null(){return Ok(());}
+            if kind(&node["exc"])=="Call"{
+                let target=&node["exc"]["func"];
+                let exception=self.original_exception_identity(target,module,locals)?;
+                let target=exception.ast(target);
+                node["exc"]["func"]=target;
+                for key in ["args","keywords"]{self.rewrite(&mut node["exc"][key],module,locals,depth+1)?;}
+                return Ok(());
+            }
+            if kind(&node["exc"])=="Name"&&node["exc"]["id"].as_str().is_some_and(|n|locals.contains(n)){return Ok(());}
+            if matches!(kind(&node["exc"]),"Name"|"Attribute"){
+                let exception=self.original_exception_identity(&node["exc"],module,locals)?;
+                let function=exception.ast(&node["exc"]);
+                node["exc"]=json!({"_type":"Call","func":function,"args":[],"keywords":[]});return Ok(());
+            }
+            return Err("E_SCOPE: source raise does not identify a declared exception or lexical exception value".into());
+        }
+        if kind(node)=="ExceptHandler"{
+            self.rewrite_exception_type(&mut node["type"],module,locals,depth+1)?;
+            let mut nested=locals.clone();if let Some(name)=node["name"].as_str(){nested.insert(name.into());}
+            return self.rewrite(&mut node["body"],module,&nested,depth+1);
         }
         if kind(node) == "Lambda" || kind(node) == "FunctionDef" {
             for key in ["defaults", "kw_defaults"] {
@@ -749,8 +853,14 @@ impl<'a, 'source> Linker<'a, 'source> {
             }
             return Ok(());
         }
+        if kind(node)=="Compare"{
+            self.rewrite_possible_exception_type(&mut node["left"],module,locals,depth+1)?;
+            for right in node["comparators"].as_array_mut().ok_or("E_SYNTAX: original comparison")?{self.rewrite_possible_exception_type(right,module,locals,depth+1)?;}
+            return Ok(());
+        }
         if kind(node) == "Call" {
             let unit = self.units[module].bindings(module, self.cancel)?;
+            let builtin_isinstance=!locals.contains("isinstance")&&!unit.declarations.contains("isinstance");
             let target = if kind(&node["func"]) == "Name" {
                 let id = node["func"]["id"]
                     .as_str()
@@ -775,8 +885,16 @@ impl<'a, 'source> Linker<'a, 'source> {
                     return Err("E_TYPE: original repository constant is not callable".into());
                 }
                 node["func"] = json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});
-            }else if kind(&node["func"])=="Attribute"&&node["func"]["attr"]=="get"{
+             }else if kind(&node["func"])=="Attribute"&&node["func"]["attr"].as_str().is_some_and(super::python_frontend::value_method_name){
                 self.rewrite(&mut node["func"]["value"],module,locals,depth+1)?;
+            }
+            if kind(&node["func"])=="Name"&&node["func"]["id"]=="isinstance"&&builtin_isinstance{
+                if let Some(args)=node["args"].as_array_mut().filter(|a|a.len()==2){
+                    self.rewrite(&mut args[0],module,locals,depth+1)?;
+                    self.rewrite_possible_exception_type(&mut args[1],module,locals,depth+1)?;
+                    self.rewrite(&mut node["keywords"],module,locals,depth+1)?;
+                    return Ok(());
+                }
             }
             for key in ["args", "keywords"] {
                 self.rewrite(&mut node[key], module, locals, depth + 1)?;
@@ -906,7 +1024,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         units: &units,
         cancel,
         pending: VecDeque::from([(entry_module.clone(), entry_symbol.clone())]),
-        routes: BTreeMap::from([((original_module, original_symbol), entry_route)]),
+        routes: BTreeMap::from([((original_module, original_symbol.clone()), entry_route)]),
         used_modules: entry_modules,
     };
     let mut reached: BTreeMap<String, (String, Value)> = BTreeMap::new();
@@ -1001,6 +1119,16 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     original_binding["entry"]=json!(entry_symbol);original_binding["sourcePath"]=json!(origin.path);
     original_binding["module"]=json!(entry_module);original_binding["sourceSha256"]=json!(origin.sha256);
     original_binding["parserAuthority"]=json!(if origin.syntax.is_none(){"native RustPython syntax from exact original bytes"}else{"supplied host syntax"});
+    if original_binding["originalDeclaredValueSignature"].is_null()&&origin.syntax.is_none(){
+        let original_scope=origin.bindings(&entry_module,cancel)?;
+        if let Some(definition)=original_scope.functions.get(&entry_symbol){let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/8;
+            if let Some(inferred)=super::source_projection::python_inferred_signature(definition,memory,cancel)?{
+                original_binding["inputProjection"]=inferred["inputProjection"].clone();
+                original_binding["actualOriginalSourceInferredValueSignature"]=inferred;
+                original_binding["actualInferredSourceValueDomainIsProspectiveProbeOnly"]=json!(true);
+            }
+        }
+    }
     let semantics = analysis::analyze_program(&linked["program"], request.get("inputTypes"))?;
     let mut supplied = units
         .iter()

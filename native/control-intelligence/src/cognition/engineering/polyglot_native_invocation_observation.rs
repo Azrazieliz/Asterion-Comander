@@ -78,7 +78,7 @@ impl Trace<'_,'_>{
   // Sorting/grouping key evaluation sees the actual original collection
   // elements; the owned runtime alone determines canonical ordering.
   "sort"|"unique"|"group"=>{let sequence=self.child(v,"value",env,caller,path)?;let rows=sequence.as_array().ok_or("E_TYPE: actual original ordering source")?;if v.get("key").is_some(){for(i,row)in rows.iter().enumerate(){let mut local=env.clone();if op=="group"{local.insert(v["itemName"].as_str().unwrap_or("item").into(),row.clone());local.insert(v["indexName"].as_str().unwrap_or("index").into(),json!(i));}else{local.insert("item".into(),row.clone());}self.child(v,"key",&local,caller,path)?;}}Ok(self.exact(v.clone(),env)?["output"].clone())},
-  "record"|"array"|"object"|"entries"|"keys"|"length"|"at"|"not"|"integer"|"arithmetic"|"compare"|"concat"|"merge"|"range"|"match"|"normalize"|"digest"|"text.chars"|"text.byte-length"|"bytes.length"=>self.strict(v,env,caller,path),
+  "source.value"|"source.resource"|"source.exception-type"|"source.exception-text"|"source.exception-matches"|"record"|"array"|"object"|"entries"|"keys"|"length"|"at"|"not"|"integer"|"arithmetic"|"compare"|"concat"|"merge"|"range"|"match"|"normalize"|"digest"|"text.chars"|"text.byte-length"|"bytes.length"=>self.strict(v,env,caller,path),
   // Attempt/rewrite and unfamiliar owned opcodes may have additional
   // lexical/evaluation contracts. Preserve exact outcomes but abstain on
   // their hidden calls rather than speculatively tracing dead branches.

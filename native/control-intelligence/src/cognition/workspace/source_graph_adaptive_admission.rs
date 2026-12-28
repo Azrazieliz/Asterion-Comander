@@ -13,7 +13,7 @@ fn row_pin(root:&str,f:&Fact)->String{asterion_store::persistence::hash(serde_js
 /// No partial selection, rank or source fact is manufactured by this receipt.
 pub(super) fn completed_inventory_receipt(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let count_limit=(work/2).min(memory/2048)as usize;let(mut raw_count,mut total,mut raw_bytes)=(0usize,0usize,0u64);
- for(root,rows)in s.evidence.original_visual_facts(){for f in rows{stop(c)?;if !exact(f,root,s.time){continue;}raw_count=raw_count.saturating_add(1);raw_bytes=raw_bytes.saturating_add(super::super::workspace::serialized_extent(f)?.saturating_mul(8).saturating_add(256));if raw_count>count_limit||raw_bytes>memory/3{return Ok(None);}if graph_support(f){total=total.saturating_add(1);}}}
+ for(root,rows)in s.evidence.original_visual_facts(){for f in rows{stop(c)?;if !exact(f,root,s.time){continue;}raw_count=raw_count.saturating_add(1);raw_bytes=raw_bytes.saturating_add(crate::cognition::workspace::serialized_extent(f)?.saturating_mul(8).saturating_add(256));if raw_count>count_limit||raw_bytes>memory/3{return Ok(None);}if graph_support(f){total=total.saturating_add(1);}}}
  Ok(Some(complete_receipt(raw_count,total,raw_bytes)))
 }
 fn complete_receipt(raw_count:usize,total:usize,raw_bytes:u64)->Value{json!({"actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualDeferredMeaningfulSourceFactCount":0,"actualCompleteOriginalFactInventoryWithinGrant":true,"actualFullOriginalFactInventoryMaterialized":true,"actualOriginalSourceSerializedExtentEstimate":raw_bytes,"originalSourceEvidenceUnchanged":true})}
@@ -37,7 +37,7 @@ pub(super) fn acquire_rows(input:&[(&str,&[Fact])],time:Option<i64>,objective:&s
   let mut valid_rows=Vec::new();
   for f in *rows{
    stop(c)?;if !exact(f,root,time){continue;}raw_count=raw_count.saturating_add(1);
-   let size=super::super::workspace::serialized_extent(f)?.saturating_mul(8).saturating_add(256);raw_bytes=raw_bytes.saturating_add(size);
+   let size=crate::cognition::workspace::serialized_extent(f)?.saturating_mul(8).saturating_add(256);raw_bytes=raw_bytes.saturating_add(size);
    if graph_support(f){valid_rows.push((f,size));}
   }
   total=total.saturating_add(valid_rows.len());inventories.push((*root,valid_rows));

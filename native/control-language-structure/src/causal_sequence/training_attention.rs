@@ -11,6 +11,7 @@ pub(super) struct Projections {
 }
 
 pub(super) struct Query {
+    window_start:usize,
     q: Vec<f32>,
     prob: Vec<Vec<f32>>,
     mix: Vec<f32>,
@@ -37,7 +38,7 @@ impl Projections {
     pub(super) fn query(&self,m:&Checkpoint,top:&[f32],t:usize)->Query{
         let d=m.config.width;
         let heads=m.config.attention_heads;
-        let mut a=Query{q:vec![],prob:vec![],mix:vec![],output:top.to_vec()};
+        let start_window=t.saturating_add(1).saturating_sub(m.config.context);let mut a=Query{window_start:start_window,q:vec![],prob:vec![],mix:vec![],output:top.to_vec()};
         if heads==0{return a;}
         let o=m.attention_offset();
         a.q=m.transform(o,top);
@@ -46,11 +47,11 @@ impl Projections {
         let scale=(dim as f32).sqrt();
         for h in 0..heads {
             let start=h*dim;let end=start+dim;
-            let mut p=self.keys[..=t].iter().map(|k|a.q[start..end].iter().zip(&k[start..end]).map(|(x,y)|x*y).sum::<f32>()/scale).collect::<Vec<_>>();
+            let mut p=self.keys[start_window..=t].iter().map(|k|a.q[start..end].iter().zip(&k[start..end]).map(|(x,y)|x*y).sum::<f32>()/scale).collect::<Vec<_>>();
             let max=p.iter().copied().fold(f32::NEG_INFINITY,f32::max);
             let z=p.iter_mut().map(|x|{*x=(*x-max).exp();*x}).sum::<f32>();
             for x in &mut p{*x/=z;}
-            for (i,&w) in p.iter().enumerate(){for j in start..end{a.mix[j]+=w*self.values[i][j];}}
+            for (i,&w) in p.iter().enumerate(){for j in start..end{a.mix[j]+=w*self.values[start_window+i][j];}}
             a.prob.push(p);
         }
         for(y,v)in a.output.iter_mut().zip(m.transform(o+3*d*d,&a.mix)){*y+=v;}
@@ -67,14 +68,14 @@ impl Projections {
         let dim=d/heads;let scale=(dim as f32).sqrt();
         for h in 0..heads{
             let start=h*dim;let end=start+dim;let p=&a.prob[h];
-            let da=self.values[..=t].iter().map(|v|dm[start..end].iter().zip(&v[start..end]).map(|(x,y)|x*y).sum::<f32>()).collect::<Vec<_>>();
+            let da=self.values[a.window_start..=t].iter().map(|v|dm[start..end].iter().zip(&v[start..end]).map(|(x,y)|x*y).sum::<f32>()).collect::<Vec<_>>();
             let avg=p.iter().zip(&da).map(|(x,y)|x*y).sum::<f32>();
-            for i in 0..=t{
-                let ds=p[i]*(da[i]-avg)/scale;
+            for i in a.window_start..=t{
+                let local=i-a.window_start;let ds=p[local]*(da[local]-avg)/scale;
                 for j in start..end{
                     dq[j]+=ds*self.keys[i][j];
                     self.key_grad[i][j]+=ds*a.q[j];
-                    self.value_grad[i][j]+=p[i]*dm[j];
+                    self.value_grad[i][j]+=p[local]*dm[j];
                 }
             }
         }
@@ -107,7 +108,7 @@ mod tests{
         for heads in [0,2,4] {
             let config=Config{width:8,depth:2,context:8,vocabulary:BASE,attention_heads:heads,gated_memory:false,factored_output:false,adaptive_optimizer:false,structural_role_classes:0};
             let n=config.parameters(BASE).unwrap();
-            let m=Checkpoint{config,pieces:(0..256).map(|i|vec![i as u8]).chain([vec![],vec![]]).collect(),merges:vec![],weights:(0..n).map(|i|((i*37%101)as f32-50.)/257.).collect(),quantized:None,context_adapter:None,updates:0,tokens:0,source_digest:"0".repeat(64),training_loss:0.,source_ids:BTreeSet::new(),source_text_digests:BTreeSet::new(),source_inventory_complete:true,fit_cursor:None,optimizer_state:None,role_labels:vec![],structural_target_tokens:0,structural_training_loss:0.};
+            let m=Checkpoint{config,pieces:(0..256).map(|i|vec![i as u8]).chain([vec![],vec![]]).collect(),merges:vec![],weights:(0..n).map(|i|((i*37%101)as f32-50.)/257.).collect(),quantized:None,context_adapter:None,updates:0,tokens:0,source_digest:"0".repeat(64),training_loss:0.,source_ids:BTreeSet::new(),source_text_digests:BTreeSet::new(),source_inventory_complete:true,fit_cursor:None,optimizer_state:None,role_labels:vec![],structural_target_tokens:0,structural_training_loss:0.,source_initialization_receipt:None};
             let tops=(0..7).map(|t|(0..8).map(|i|((t*13+i*7)%29)as f32/17.-0.7).collect::<Vec<_>>()).collect::<Vec<_>>();
             let mut cached=Projections::new(&m,&tops,&c).unwrap();
             let mut old_grad=vec![0.;n];let mut new_grad=vec![0.;n];

@@ -76,9 +76,15 @@ fn sample_width(path:&[u32],gray:&[u8],w:usize,h:usize,threshold:u8)->usize{
 /// component only within a source-width corridor of the path, allowing local
 /// terminal arrow wings. A flood through the whole component is not evidence.
 fn covered_ink(path:&[u32],state:&[u8],w:usize,h:usize,width:usize,c:&AtomicBool)->R<usize>{
-    let n=path.len();let end=(n/6).clamp(5,28);let inner=(width+2).min(16) as u8;let outer=(width*3+6).min(24) as u8;
+    covered_ink_paths(&[(path,width)],state,w,h,c)
+}
+/// Joint width corridor for a genuine branching ink network. Shared trunk
+/// pixels are counted once, and unrepresented foreground remains evidence
+/// against the proposed network.
+fn covered_ink_paths(paths:&[(&[u32],usize)],state:&[u8],w:usize,h:usize,c:&AtomicBool)->R<usize>{
     let mut remaining=HashMap::<u32,u8>::new();let mut queue=VecDeque::new();
-    for (i,&p) in path.iter().enumerate(){let r=if i<end||n-1-i<end{outer}else{inner};remaining.insert(p,r);queue.push_back((p,r));}
+    for &(path,width) in paths{let n=path.len();let end=(n/6).clamp(5,28);let inner=(width+2).min(16) as u8;let outer=(width*3+6).min(24) as u8;
+     for (i,&p) in path.iter().enumerate(){let r=if i<end||n-1-i<end{outer}else{inner};if remaining.get(&p).is_none_or(|x|*x<r){remaining.insert(p,r);queue.push_back((p,r));}}}
     let mut steps=0usize;while let Some((p,r))=queue.pop_front(){steps+=1;if steps%512==0{check(c)?;}if r==0||remaining.get(&p).copied()!=Some(r){continue;}for q in neighbors(p,w,h){if state[q as usize]!=3||remaining.get(&q).is_some_and(|&old|old>=r-1){continue;}remaining.insert(q,r-1);queue.push_back((q,r-1));}}
     Ok(remaining.len())
 }
@@ -92,6 +98,79 @@ fn tangent(path:&[u32],a:&Attachment,w:usize,first:bool)->Option<[f64;2]>{
 }
 fn terminal_shape(gray:&[u8],w:usize,h:usize,threshold:u8,path:&[u32],a:&Attachment,first:bool,width:usize,tol:usize)->Option<Value>{
     let u=tangent(path,a,w,first)?;let p=point(a.pixel,w);source_terminal_direction::observe(gray,w,h,threshold,p,u,path_length(path,w).round()as usize,width,tol+2).map(|mut v|{v["actualOriginalGeodesicShaftTangent"] = json!(u);v})
+}
+
+#[derive(Clone)]
+struct BranchPath { target:usize, path:Vec<u32>, root_contact:Attachment, target_contact:Attachment,
+ width:usize, root_arrow:Option<Value>, target_arrow:Option<Value> }
+#[derive(Clone,Copy,PartialEq,Eq)]enum TerminalReading{Arrow,NoObservedArrow,Ambiguous}
+fn reading(v:&Option<Value>)->TerminalReading{match v{Some(v)if v["conditionalUniqueMeasuredTerminalArrowShape"]==true=>TerminalReading::Arrow,Some(_)=>TerminalReading::Ambiguous,None=>TerminalReading::NoObservedArrow}}
+/// Choose a compact witness for a terminal's measured contact cluster. Starting
+/// every route at the same actual source pixel gives a single reproducible
+/// predecessor tree rather than an arbitrary union of independently seeded
+/// shortest paths which could look like a false branch.
+fn root_contact(choices:&[Attachment])->Option<Attachment>{
+ let mut x=0u64;let mut y=0u64;for a in choices{x+=a.frame[0]as u64;y+=a.frame[1]as u64;}let n=choices.len()as f64;if n==0.{return None;}
+ let center=[x as f64/n,y as f64/n];
+ choices.iter().min_by(|a,b|{let dist=|v:&Attachment|(v.frame[0]as f64-center[0]).hypot(v.frame[1]as f64-center[1])+0.60*v.distance;dist(a).total_cmp(&dist(b)).then(a.pixel.cmp(&b.pixel))}).cloned()
+}
+/// One actual connected-ink predecessor search for every measured terminal.
+/// Pixel identity and exact terminal attachments are retained, not an
+/// approximated line or a hypothesized intersection.
+fn branch_paths(state:&[u8],gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,terminals:&BTreeMap<usize,Vec<Attachment>>,root:usize,c:&AtomicBool)->R<Option<Vec<BranchPath>>>{
+ let Some(start)=terminals.get(&root).and_then(|v|root_contact(v))else{return Ok(None);};
+ let mut targets=BTreeMap::<u32,Vec<usize>>::new();for(&id,rows)in terminals{if id==root{continue;}for a in rows{targets.entry(a.pixel).or_default().push(id);}}
+ let mut parent=HashMap::<u32,u32>::new();let mut q=VecDeque::from([start.pixel]);parent.insert(start.pixel,start.pixel);
+ let mut found=BTreeMap::<usize,u32>::new();let mut steps=0usize;
+ while let Some(p)=q.pop_front(){steps+=1;if steps%256==0{check(c)?;}for id in targets.get(&p).into_iter().flatten(){found.entry(*id).or_insert(p);}if found.len()+1==terminals.len(){break;}
+  for v in neighbors(p,w,h){if state[v as usize]==3&&!parent.contains_key(&v){parent.insert(v,p);q.push_back(v);}}
+ }if found.len()+1!=terminals.len(){return Ok(None);}
+ let mut out=Vec::new();for (id,end) in found{check(c)?;let mut path=vec![end];let mut node=end;while node!=start.pixel{let Some(&p)=parent.get(&node)else{return Ok(None);};if p==node{return Ok(None);}node=p;path.push(node);}path.reverse();
+  if path.len()<8{ return Ok(None); }let Some(target)=terminals[&id].iter().find(|a|a.pixel==end).cloned()else{return Ok(None);};
+  if tangent(&path,&start,w,true).is_none()||tangent(&path,&target,w,false).is_none(){return Ok(None);}
+  let width=sample_width(&path,gray,w,h,threshold);if width==0||width>12||path.len()<width*3{return Ok(None);}
+  let root_arrow=terminal_shape(gray,w,h,threshold,&path,&start,true,width,tol);let target_arrow=terminal_shape(gray,w,h,threshold,&path,&target,false,width,tol);
+  out.push(BranchPath{target:id,path,root_contact:start.clone(),target_contact:target,width,root_arrow,target_arrow});
+ }Ok(Some(out))
+}
+fn consistent_root(paths:&[BranchPath])->TerminalReading{let Some(initial)=paths.first().map(|p|reading(&p.root_arrow))else{return TerminalReading::Ambiguous;};if paths.iter().all(|p|reading(&p.root_arrow)==initial){initial}else{TerminalReading::Ambiguous}}
+struct RecoveredBranch{edges:Vec<Value>,strokes:Vec<Value>,receipt:Value}
+/// Interpret a multi-terminal network only when every actual branch/merge
+/// path meets its measured contact, the common original foreground trunk
+/// and degree-three junctions are observed, the joint path corridor explains
+/// the original ink component, and terminal arrows distinguish one root
+/// versus many endpoints. A crossing or competing terminal remains unresolved.
+fn recover_branch(state:&[u8],gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,terminals:&BTreeMap<usize,Vec<Attachment>>,component:&[u32],first_stroke_id:usize,grant:usize,c:&AtomicBool)->R<Option<RecoveredBranch>>{
+ if terminals.len()<3||terminals.len().saturating_mul(component.len())>grant.saturating_mul(4)||terminals.values().any(|a|!contact_unique(a,tol)){return Ok(None);}
+ let initial=*terminals.keys().next().unwrap();let Some(initial_paths)=branch_paths(state,gray,w,h,threshold,tol,terminals,initial,c)?else{return Ok(None);};
+ let mut terminal_readings=BTreeMap::from([(initial,consistent_root(&initial_paths))]);for p in &initial_paths{terminal_readings.insert(p.target,reading(&p.target_arrow));}
+ if terminal_readings.values().any(|v|*v==TerminalReading::Ambiguous){return Ok(None);}
+ let arrows=terminal_readings.iter().filter(|(_,r)|**r==TerminalReading::Arrow).map(|(i,_)|*i).collect::<Vec<_>>();
+ let open=terminal_readings.iter().filter(|(_,r)|**r==TerminalReading::NoObservedArrow).map(|(i,_)|*i).collect::<Vec<_>>();
+ let (root,kind,root_expected,target_expected)=if open.len()==1&&arrows.len()>1{(open[0],"observed-shared-source-directed-branch",TerminalReading::NoObservedArrow,TerminalReading::Arrow)}
+ else if arrows.len()==1&&open.len()>1{(arrows[0],"observed-shared-target-directed-merge",TerminalReading::Arrow,TerminalReading::NoObservedArrow)}
+ else{return Ok(None);};
+ let paths=if root==initial{initial_paths}else{let Some(paths)=branch_paths(state,gray,w,h,threshold,tol,terminals,root,c)?else{return Ok(None);};paths};
+ if consistent_root(&paths)!=root_expected||paths.iter().any(|p|reading(&p.target_arrow)!=target_expected){return Ok(None);}
+ // All paths come from one predecessor tree. A proper degree-three junction
+ // separates the actual terminal branches. Degree-four-or-higher intersections
+ // are not inferred to be connected rather than a visual crossing.
+ let mut adjacency=BTreeMap::<u32,BTreeSet<u32>>::new();let mut path_counts=BTreeMap::<(u32,u32),usize>::new();
+ for p in &paths{for pair in p.path.windows(2){let a=pair[0];let b=pair[1];adjacency.entry(a).or_default().insert(b);adjacency.entry(b).or_default().insert(a);*path_counts.entry((a.min(b),a.max(b))).or_default()+=1;}}
+ if adjacency.values().any(|v|v.len()>3){return Ok(None);}
+ let branch_pixels=adjacency.iter().filter(|(_,v)|v.len()==3).map(|(p,_)|*p).collect::<Vec<_>>();
+ let widest=paths.iter().map(|p|p.width).max().unwrap_or(1);let trunk_edges=path_counts.iter().filter(|(_,n)|**n>=2).map(|(pair,_)|*pair).collect::<Vec<_>>();
+ let terminal_pixels=paths.iter().filter_map(|p|p.path.last().copied()).chain(paths.first().and_then(|p|p.path.first().copied())).collect::<BTreeSet<_>>();
+ if branch_pixels.is_empty()||trunk_edges.len()<widest.saturating_mul(2).max(3)||branch_pixels.iter().any(|p|terminal_pixels.iter().any(|t|distance(point(*p,w),point(*t,w))<(widest.saturating_mul(2)+2)as f64)){return Ok(None);}
+ let widths=paths.iter().map(|p|(p.path.as_slice(),p.width)).collect::<Vec<_>>();let covered=covered_ink_paths(&widths,state,w,h,c)?;let outside=component.len().saturating_sub(covered);
+ if outside>widest.saturating_mul(2).max(2)&&outside.saturating_mul(100)>component.len().saturating_mul(3){return Ok(None);}
+ let mut actual_branch_pixels=branch_pixels.clone();actual_branch_pixels.sort_unstable();let component_pin=pin_path(component,gray);
+ let joint=json!({"actualOriginalConnectedInkComponentSha256":component_pin,"actualAllMeasuredOriginalTerminalIds":terminals.keys().copied().collect::<Vec<_>>(),"actualOriginalRootTerminalId":root,"actualOriginalNetworkBranchJunctionPixels":actual_branch_pixels.iter().map(|p|point(*p,w)).collect::<Vec<_>>(),"actualOriginalNetworkBranchJunctionPixelSha256":pin_path(&actual_branch_pixels,gray),"actualOriginalSharedTrunkPixelEdgeCount":trunk_edges.len(),"actualOriginalJointPathCorridorCoveragePixelCount":covered,"actualOriginalForegroundComponentPixelCount":component.len(),"actualUnexplainedOriginalForegroundPixels":outside,"actualOriginalDegreeFourCrossingAbsentFromRecoveredPathTree":true,"actualOriginalTerminalDirectionNetworkInterpretation":kind,"arrowShapeDirectionConditionalNotPhysicalOrSemanticCause":true});
+ let mut edges=Vec::new();let mut strokes=Vec::new();for p in paths{check(c)?;let endpoints=[point(p.path[0],w),point(*p.path.last().unwrap(),w)];
+  let id=first_stroke_id+strokes.len();let witness=json!({"strokeId":id,"pixelEndpoints":endpoints,"originalPixelEndpoints":endpoints,"darkSourcePixelSupport":p.path.len(),"sourceStrokeThickness":p.width,"actualSourceStrokeGeometry":"original-shared-network-pixel-geodesic","actualOriginalPixelGeodesicStart":endpoints[0],"actualOriginalEightConnectedStepRunSpans":path_directions(&p.path,w),"actualOriginalPixelGeodesicAndInkSha256":pin_path(&p.path,gray),"actualOriginalPixelGeodesicLength":path_length(&p.path,w),"actualOriginalConnectedInkComponentSha256":component_pin,"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalGeodesicCorridorCoveragePixelCount":covered,"actualUnexplainedOriginalForegroundPixels":outside,"actualOriginalJointSourceBranchOrMergeWitness":joint,"actualOriginalFrameTerminalAttachments":[contact_receipt(&p.root_contact,gray,w),contact_receipt(&p.target_contact,gray,w)],"actualBothFrameTerminalsHaveContinuousOriginalInkBridge":true,"actualNonAxisAndCurvedPathsAdmitted":true,"physicalOrSemanticConnectivityEstablished":false});
+  let (from,to,direction)=if root_expected==TerminalReading::Arrow{(p.target,root,"toward-first-terminal-shape-evidence")}else{(root,p.target,"toward-second-terminal-shape-evidence")};
+  edges.push(json!({"candidateNodeIds":[root,p.target],"candidateFrom":from,"candidateTo":to,"terminal0ArrowShapeWitness":if root_expected==TerminalReading::Arrow{p.root_arrow.clone().unwrap_or(Value::Null)}else{Value::Null},"terminal1ArrowShapeWitness":if target_expected==TerminalReading::Arrow{p.target_arrow.clone().unwrap_or(Value::Null)}else{Value::Null},"actualTerminal0CompetingArrowShapeEvidence":p.root_arrow,"actualTerminal1CompetingArrowShapeEvidence":p.target_arrow,"actualConditionalTerminalDirection":direction,"originalStrokeWitnesses":[witness],"actualOriginalArbitraryPixelPathConnection":true,"actualOriginalSharedBranchOrMergeNetworkWitness":joint,"directionConditionalOnObservedArrowShape":true,"semanticDependencyOrCausalityEstablished":false}));strokes.push(witness);
+ }Ok(Some(RecoveredBranch{edges,strokes,receipt:joint}))
 }
 
 pub(super) struct Recovery { pub edges:Vec<Value>, pub strokes:Vec<Value>, pub receipt:Value }
@@ -111,7 +190,11 @@ pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[
             }
         }
     }
-    let informed=prior.iter().filter_map(|e|Some((e["candidateNodeIds"][0].as_u64()?as usize,e["candidateNodeIds"][1].as_u64()?as usize))).map(|(a,b)|(a.min(b),a.max(b))).collect::<BTreeSet<_>>();
+    let known=prior.iter().filter_map(|e|Some((e["candidateNodeIds"][0].as_u64()?as usize,e["candidateNodeIds"][1].as_u64()?as usize))).map(|(a,b)|(a.min(b),a.max(b))).collect::<BTreeSet<_>>();
+    // An undirected prior connection does not answer terminal direction.
+    // Re-observe the actual pixel path; retain it only if it contributes
+    // independently qualified new direction rather than duplicate geometry.
+    let informed=prior.iter().filter(|e|(!e["candidateFrom"].is_null()&&!e["candidateTo"].is_null())||e["actualConditionalTerminalDirection"]=="bidirectional-shape-evidence").filter_map(|e|Some((e["candidateNodeIds"][0].as_u64()?as usize,e["candidateNodeIds"][1].as_u64()?as usize))).map(|(a,b)|(a.min(b),a.max(b))).collect::<BTreeSet<_>>();
     let mut observed=0usize;let mut unqualified=0usize;let mut deferred=0usize;let mut witnesses=Vec::new();let mut receipt_bytes=0u64;
     // Sparse path/corridor maps are charged against the available source
     // working grant. Oversized components remain observed but unresolved.
@@ -123,9 +206,20 @@ pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[
             observed+=1;if component.len()>component_grant{deferred+=1;return Ok(());}
             let terminals=terminal_attachments(&state,gray,w,h,threshold,nodes,contours,bounds,tol,c)?;
             if terminals.len()<2{return Ok(());}
-            if terminals.len()!=2||terminals.values().any(|a|!contact_unique(a,tol)){
-                unqualified+=1;if witnesses.len()<64{witnesses.push(json!({"actualOriginalComponentPixelBounds":bounds,"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalConnectedInkComponentSha256":pin_path(&component,gray),"actualCompetingMeasuredTerminalIds":terminals.keys().collect::<Vec<_>>(),"reason":"multiple terminals or separated competing attachments; crossing and branching remain unresolved"}));}return Ok(());
+            if terminals.len()>2{
+                if first_stroke_id.saturating_add(result.strokes.len()).saturating_add(terminals.len()-1)>=2048{deferred+=1;return Ok(());}
+                if let Some(branch)=recover_branch(&state,gray,w,h,threshold,tol,&terminals,&component,first_stroke_id+result.strokes.len(),component_grant,c)?{
+                    let cost=crate::resource::resident_bytes(&json!({"edges":branch.edges,"strokes":branch.strokes,"receipt":branch.receipt}))?.saturating_mul(2);
+                    if receipt_bytes.saturating_add(cost)>memory/12{deferred+=1;return Ok(());}receipt_bytes+=cost;
+                    // Independent directional witnesses for the whole network
+                    // coexist with any prior pairwise observations; identical
+                    // already-directed pairs needn't become a second edge.
+                    for e in branch.edges{let a=e["candidateNodeIds"][0].as_u64().unwrap_or(0)as usize;let b=e["candidateNodeIds"][1].as_u64().unwrap_or(0)as usize;if !informed.contains(&(a.min(b),a.max(b))){result.edges.push(e);}}
+                    result.strokes.extend(branch.strokes);witnesses.push(branch.receipt);return Ok(());
+                }
+                unqualified+=1;if witnesses.len()<64{witnesses.push(json!({"actualOriginalComponentPixelBounds":bounds,"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalConnectedInkComponentSha256":pin_path(&component,gray),"actualCompetingMeasuredTerminalIds":terminals.keys().collect::<Vec<_>>(),"reason":"shared branch/merge direction not uniquely supported by complete original ink paths and measured terminal shapes; crossing remains unresolved"}));}return Ok(());
             }
+            if terminals.values().any(|a|!contact_unique(a,tol)){unqualified+=1;return Ok(());}
             let mut rows=terminals.iter();let (&a,aa)=rows.next().unwrap();let (&b,bb)=rows.next().unwrap();let key=(a.min(b),a.max(b));if informed.contains(&key){return Ok(());}
             if first_stroke_id+result.strokes.len()>=2048{deferred+=1;return Ok(());}
             let Some(path)=route(&state,w,h,aa,bb,c)? else {unqualified+=1;return Ok(());};
@@ -144,6 +238,7 @@ pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[
                 (false,false,true,true)=>(None,None,"no-distinct-terminal-shape-direction-observed"),
                 _=>(None,None,"ambiguous-terminal-shape-direction"),
             };
+            if known.contains(&key)&&from.is_none()&&to.is_none()&&direction!="bidirectional-shape-evidence"{return Ok(());}
             let id=first_stroke_id+result.strokes.len();let endpoints=[point(path[0],w),point(*path.last().unwrap(),w)];
             let witness=json!({"strokeId":id,"pixelEndpoints":endpoints,"originalPixelEndpoints":endpoints,"darkSourcePixelSupport":path.len(),"sourceStrokeThickness":width,"actualSourceStrokeGeometry":"original-contiguous-pixel-geodesic-not-straight-line","actualOriginalPixelGeodesicStart":endpoints[0],"actualOriginalEightConnectedStepRunSpans":path_directions(&path,w),"actualOriginalPixelGeodesicAndInkSha256":pin_path(&path,gray),"actualOriginalPixelGeodesicLength":path_length(&path,w),"actualOriginalConnectedInkComponentSha256":pin_path(&component,gray),"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalGeodesicCorridorCoveragePixelCount":covered,"actualUnexplainedOriginalForegroundPixels":outside,"actualOriginalFrameTerminalAttachments":[contact_receipt(x,gray,w),contact_receipt(y,gray,w)],"actualBothFrameTerminalsHaveContinuousOriginalInkBridge":true,"actualNonAxisAndCurvedPathsAdmitted":true,"physicalOrSemanticConnectivityEstablished":false});
             let cost=crate::resource::resident_bytes(&witness)?.saturating_mul(4).saturating_add(4096);if receipt_bytes.saturating_add(cost)>memory/12{deferred+=1;return Ok(());}receipt_bytes+=cost;result.strokes.push(witness.clone());

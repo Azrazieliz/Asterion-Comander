@@ -23,6 +23,7 @@ struct Store {
 #[serde(deny_unknown_fields)]
 struct Handle {
     path:String,
+    display_path:String,
     mode:String,
     position:usize,
     universal_newlines:bool,
@@ -111,7 +112,7 @@ fn open(store:&mut Store,path:&Value,mode:&Value,enc:&Value,newline:&Value)->R<V
     }
     let position=if access=='a'{store.files[&p].len()}else{0};
     let id=store.next.to_string();store.next=store.next.checked_add(1).ok_or("E_LIMIT: virtual handle identity")?;
-    store.handles.insert(id.clone(),Handle{path:p,mode:mode.into(),position,universal_newlines:universal,readable:access=='r'||plus,writable:access!='r'||plus,append:access=='a'});
+    store.handles.insert(id.clone(),Handle{path:p,display_path:string(path,"file path")?.into(),mode:mode.into(),position,universal_newlines:universal,readable:access=='r'||plus,writable:access!='r'||plus,append:access=='a'});
     Ok(json!(id))
 }
 fn read_chunk(store:&mut Store,id:&Value,maximum:Option<usize>,line:bool,b:&mut Budget,c:&AtomicBool)->R<String>{
@@ -263,7 +264,7 @@ fn transition(store:&mut Store,op:&str,a:&[Value],b:&mut Budget,c:&AtomicBool)->
             if next>text.len()||!text.is_char_boundary(next){return err("ValueError","unrepresented sparse or non-character text seek");}
             handle_mut(store,&a[0])?.position=next;Ok(json!(next))
         },
-        "file_name"|"file_mode"=>{check_args(a,1)?;let h=handle(store,&a[0])?;Ok(json!(if op=="file_name"{&h.path}else{&h.mode}))},
+        "file_name"|"file_mode"=>{check_args(a,1)?;let h=handle(store,&a[0])?;Ok(json!(if op=="file_name"{&h.display_path}else{&h.mode}))},
         "readable"|"writable"|"seekable"=>{check_args(a,1)?;let h=handle(store,&a[0])?;Ok(json!(match op{"readable"=>h.readable,"writable"=>h.writable,_=>true}))},
         "json_load"=>{
             check_args(a,1)?;let raw=read_chunk(store,&a[0],None,false,b,c)?;parse(&raw,b,c)
@@ -315,7 +316,10 @@ fn transition(store:&mut Store,op:&str,a:&[Value],b:&mut Budget,c:&AtomicBool)->
 }
 /// Generic native data operations execute under the invoking WP09 memory and
 /// work grant. The caller passes only values, never host handles or callbacks.
-pub(crate) fn execute(op:&str,mut args:Vec<Value>,b:&mut Budget,c:&AtomicBool)->R<Value>{
+pub(crate) fn execute(op:&str,args:Vec<Value>,b:&mut Budget,c:&AtomicBool)->R<Value>{
+    execute_inner(op,args,b,c).map_err(super::source_exception::as_domain_error)
+}
+fn execute_inner(op:&str,mut args:Vec<Value>,b:&mut Budget,c:&AtomicBool)->R<Value>{
     let retained=args.iter().try_fold(0u64,|sum,v|->R<u64>{Ok(sum.checked_add(super::value_bytes(v,b.max_bytes,0)?).ok_or("E_LIMIT: source resource operand extent")?)})?;
     // Deserialize/rebuild one isolated namespace and construct its result
     // while actual input values remain accounted by the outer evaluator.
@@ -323,6 +327,17 @@ pub(crate) fn execute(op:&str,mut args:Vec<Value>,b:&mut Budget,c:&AtomicBool)->
     b.charge((retained/64).saturating_add(1),c)?;
     match op {
         "path"=>{if args.is_empty(){return Ok(json!("."));}let mut path=string(&args[0],"path")?.to_owned();for p in &args[1..]{path=join(&path,string(p,"path part")?)?;}Ok(json!(lexical(&path)?))},
+        "os_path_join"=>{
+            if args.is_empty(){return err("TypeError","os.path.join needs a first operand");}
+            let mut out=string(&args[0],"path")?.to_owned();
+            for a in &args[1..]{let part=string(a,"path part")?;if part.starts_with('/')||out.is_empty(){out=part.to_owned();}else{if !out.ends_with('/'){out.push('/');}out.push_str(part);}}
+            Ok(json!(out))
+        },
+        "os_path_dirname"|"os_path_basename"=>{
+            check_args(&args,1)?;let path=string(&args[0],"path")?;
+            let at=path.rfind('/').map_or(0,|i|i+1);let(head,tail)=path.split_at(at);
+            Ok(json!(if op=="os_path_basename"{tail}else if head.chars().all(|c|c=='/'){head}else{head.trim_end_matches('/')}))
+        },
         "path_parent"=>{check_args(&args,1)?;let p=lexical(string(&args[0],"path")?)?;let parent=if p=="/"{"/"}else if let Some((a,_))=p.rsplit_once('/'){if a.is_empty(){"/"}else{a}}else{"."};Ok(json!(parent))},
         "path_name"=>{check_args(&args,1)?;let p=lexical(string(&args[0],"path")?)?;Ok(json!(if p=="."||p=="/"{""}else{path_name(&p)}))},
         "path_suffix"|"path_stem"=>{

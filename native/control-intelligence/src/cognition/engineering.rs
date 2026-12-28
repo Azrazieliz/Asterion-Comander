@@ -128,6 +128,8 @@ mod original_source_architecture_dag;
 mod original_constraint_project;
 #[path="engineering/finite_domain_program_synthesis.rs"]
 mod finite_domain_program_synthesis;
+#[path="engineering/recursive_continuation_compiler.rs"]
+mod recursive_continuation_compiler;
 #[path="engineering/original_relational_rule_project.rs"]
 mod original_relational_rule_project;
 #[path="engineering/compiler_diagnostic_adapter.rs"]

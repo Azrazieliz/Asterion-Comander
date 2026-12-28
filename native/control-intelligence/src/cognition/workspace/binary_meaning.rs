@@ -99,7 +99,7 @@ fn original_relations(p:&Projection,entities:&BTreeMap<String,SourceEntity>)->Ve
 /// Typed source relation ontology. These are source-schema semantics, not
 /// names of example functions or fixed requested sentences. A native query
 /// must independently establish its lexical predicate and directed roles.
-fn relation_accepts(predicate:&str,relation:&str)->bool{
+pub(super) fn relation_accepts(predicate:&str,relation:&str)->bool{
  let predicate=predicate.strip_prefix("binary-source:").unwrap_or(predicate);if predicate==relation{return true;}
  match relation{"observed-direct-call-target"|"observed-static-invoke-reference"=>matches!(predicate,"call"|"invoke"),"observed-pc-relative-reference-into-section"=>predicate=="reference","contains-section"|"contains-function"|"contains-original-member"=>predicate=="contain","declares-linked-name"|"declares-method-reference"|"declares-manifest-element"=>predicate=="declare","static-source-reachability"=>predicate=="reach",_=>false}
 }

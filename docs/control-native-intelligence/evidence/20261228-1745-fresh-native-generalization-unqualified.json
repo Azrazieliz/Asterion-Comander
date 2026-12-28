@@ -1,0 +1,62 @@
+{
+  "schema": "asterion.control.independent-native-generalization-qualification/1",
+  "actualFrozenSourceCommit": "e80c17442e8662958593c5b632df0e22153bf858",
+  "actualFrozenSourceTree": "215d94806874972bd05c9cf1bfab415506627e14",
+  "actualHostKernelSha256": "5821dfb6da427a00fc110e2eb982965b84cec057d1a1180c13bc1ea02d403a69",
+  "actualNativeHostIdentityMatched": true,
+  "actualCompilationCorrectedTwoCompilerErrors": true,
+  "actualSourceIndependentStudies": {
+    "engineering": {
+      "actualOriginalIndependentRequestSha256": "9e269b76f32f28a6b4d9476f1c5c01fbe46713f0999529e9ccb84bea06c303ac",
+      "actualOriginalSourcePin": "0b18618a2aac838ebcd45bc6df07a3ddae492ae670af1c6a7afdfc3c458813e5",
+      "actualIndependentDriverSha256": "cfaa65f2e7b830082158ba7b6b974d45fcb7f36da097344220f6b0b3b888b013",
+      "actualOriginalSourceFiles": 5,
+      "actualElapsedSeconds": 0.4946623110008659,
+      "actualNativeState": "source-entry-discovery-unresolved",
+      "actualSourceCandidateProduced": false,
+      "actualOriginalIndependentCriteria": 7,
+      "actualDemonstratedRepairedCriteria": 0,
+      "actualGenericSharedSourceLoweringBlockerKinds": [
+        "E_SCOPE: original lexical value shadows an unresolved callable",
+        "E_SCOPE: original mutable alias assignment is not independently owned",
+        "E_SCOPE: original shared identity expression DictComp requires explicit source lowering",
+        "E_SCOPE: original shared lifecycle source statement Delete requires deeper source semantics",
+        "E_SCOPE: original shared lifecycle source statement With requires deeper source semantics",
+        "E_SCOPE: original shared object dynamic callable unresolved"
+      ],
+      "actualNativeConstructedInitialTrajectories": 0,
+      "actualNativeInterleavedTransitions": 0,
+      "actualExactNativeReportSha256": "6760ff481227133e80f7635658315d78c765a17433e7c39d203b897842619d6d"
+    },
+    "visual": {
+      "actualIndependentOriginalPdfSha256": "90bd0f174712ff5e734890de8f04d8df202f91ef8746307b405eecd87752f222",
+      "actualIndependentOriginalRasterSha256": "5145026d6fcf3898bc9e76e36e9a001aeb6e0ecdfcd2ccf2fcb951feb474ced8",
+      "actualIndependentRequestSha256": "0a1484a86378392ba6195ae1405936f963db4cf6447b8f39dcfd02b55bdec9a6",
+      "actualIndependentCriteriaSha256": "0b02e6c2e9c8b30446292cf693c7a368416b2cc1d67b4d75429dedf65c614093",
+      "actualIndependentStudySha256": "58486ee7b8be6a1f9fdf4ee9f1817c9abc2febfecd17c0ddc65b988854deafa6",
+      "actualNativeObserverSeconds": 56.78,
+      "actualAdmittedOriginalSourceProjectionCount": 2,
+      "actualOrdinaryNativeTurnSeconds": [
+        72.821,
+        41.357
+      ],
+      "actualOrdinaryNativeTotalSeconds": 170.981,
+      "actualEnglishAnswer": "The source projection shows: source region near (0.06, 0.06) contains source region near (0.06, 0.06) in the source projection. Related source context: A source-supported interpretation is: source region near (0.06, 0.06) and source region near (0.06, 0.06) have a possible depicted connection whose direction is unresolved. The source projection shows: source region near (0.37, 0.06) contains source region near (0.37, 0.06) in the source projection. Related source context: A source-supported interpretation is: source region near (0.37, 0.06) and source region near (0.37, 0.06) have a possible depicted connection whose direction is unresolved. These statements describe actual source evidence, distinct conditional semantic interpretations and source-conditioned native proof. They do not independently establish physical identity, intended function, causal mechanism or unobserved parts.\n\nThis original native operation scope remains unresolved or resource-deferred.",
+      "actualFrenchFollowupAnswer": "Plusieurs lectures de cette phrase restent possibles. Pouvez-vous préciser la portée ou reformuler ?",
+      "actualSubstantiveRouteAndContinuityCriteriaMet": 0,
+      "actualSubstantiveCriteriaCount": 6,
+      "actualNoUnsupportedQuantitativeClaimsOnlyCriteriaMetByAbstention": 2,
+      "actualNoUnsupportedClaimsNotCompetencyEvidence": true,
+      "actualRawReceiptSha256": [
+        "f6f0511585b1d493d42158ebd5363014bd68708349c5bff07ca2ccb830812d93",
+        "d9f31266f013eb6133202cbfd718c3b4c6b8503378719710f9771e4b7bf5f863",
+        "b3144011300381cea85a1715682e69562e734a4972f0db5814e81051039ea33a"
+      ]
+    }
+  },
+  "generalIntelligenceImprovementEstablished": false,
+  "newCandidateQualifiedForPromotion": false,
+  "repeatedOriginalPreviousAssessmentUsed": false,
+  "actualAndroidDeviceExecutionEstablished": false,
+  "retainedPriorQualifiedPredecessorUnchanged": true
+}

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -86,10 +87,38 @@ def create(skill_id:str, description:str, device:str,
     return _save_definition(skill_id,doc,expected_version)
 
 
+def _service_definition_capacity()->int:
+    # The service workflow is a declarative, exact-approved read program.
+    # Admit its actual physical extent, not a fixed number of clauses or
+    # operations. Reserve headroom for canonical copies and version storage.
+    root=Path(os.getenv("ASTERION_SKILL_STUDIO_ROOT",str(Path(os.getenv("LOCALAPPDATA",str(Path.home())))/"AsterionControl"/"skill-studio")))
+    root.mkdir(parents=True,exist_ok=True)
+    disk=shutil.disk_usage(root).free
+    memory=None
+    try:memory=int(os.sysconf("SC_AVPHYS_PAGES"))*int(os.sysconf("SC_PAGE_SIZE"))
+    except (AttributeError,ValueError,OSError):
+        if os.name=="nt":
+            try:
+                import ctypes
+                class Status(ctypes.Structure):
+                    _fields_=[("length",ctypes.c_ulong),("load",ctypes.c_ulong),("total",ctypes.c_ulonglong),("available",ctypes.c_ulonglong),("page_total",ctypes.c_ulonglong),("page_available",ctypes.c_ulonglong),("virtual_total",ctypes.c_ulonglong),("virtual_available",ctypes.c_ulonglong),("extended_available",ctypes.c_ulonglong)]
+                state=Status();state.length=ctypes.sizeof(state)
+                if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(state)):memory=int(state.available)
+            except (AttributeError,OSError,ValueError):pass
+    # Linux containers must respect their actual cgroup budget as well as
+    # machine memory. Not all installations expose this metric.
+    try:
+        limit=Path("/sys/fs/cgroup/memory.max").read_text().strip();used=Path("/sys/fs/cgroup/memory.current").read_text().strip()
+        if limit.isdigit() and used.isdigit():
+            remaining=max(0,int(limit)-int(used));memory=remaining if memory is None else min(memory,remaining)
+    except (OSError,ValueError):pass
+    if memory is None:memory=32*1024*1024
+    return max(0,min(disk//16,memory//32))
+
 def _save_definition(skill_id:str,doc:dict,expected_version:int|None=None)->dict:
     _valid_id(skill_id)
     serialized=_canonical(doc)
-    if len(serialized)>32_000:raise ValueError("skill_definition_too_large")
+    if len(serialized.encode("utf8"))>(_service_definition_capacity() if doc.get("kind")=="service-workflow" else 32_000):raise ValueError("skill_definition_exceeds_available_storage_or_memory")
     digest=hashlib.sha256(serialized.encode("utf8")).hexdigest()
     with _LOCK:
         db=_db()

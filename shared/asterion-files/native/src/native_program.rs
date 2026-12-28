@@ -34,6 +34,8 @@ use sha2::{Digest,Sha256};
 #[path="native_intervention_learning.rs"]mod intervention_learning;
 #[path="native_program_continuation.rs"]pub mod continuation;
 #[path="native_source_resource.rs"]mod source_resource;
+#[path="native_source_exception.rs"]mod source_exception;
+#[path="native_source_values.rs"]mod source_values;
 type Bindings=BTreeMap<String,Value>;
 /// A child scope owns only the bindings it introduces. Its immutable lexical
 /// parent and borrowed values remain charged in their original live roots.
@@ -269,7 +271,7 @@ fn pure_expression<'a>(value:&'a Value,program:&'a Value,checked:&mut BTreeSet<&
                     "native.query"|"native.invoke"|"rewrite"=>return Err("E_EFFECT: an attempted subtree must be pure, including every called function".into()),
                     "input"|"var"|"let"|"if"|"array"|"record"|"entries"|"object"|"get"|"at"|"length"|"keys"|
                     "normalize"|"digest"|"identity"|"random"|"integer"|"rational"|"range"|"map"|"filter"|"fold"|
-                    "source.resource"|"iterate"|"attempt"|"group"|"concat"|"merge"|"sort"|"unique"|"arithmetic"|"linear.solve"|"linear.rowProjection"|"image.rgba8"|"image.tileSlice"|"image.protectedMask"|"image.latentTile"|"image.pairedStatistics"|"image.compositionSignature"|"linear.assign"|"mechanism.induce"|"intervention.discover"|"intervention.learn"|"intervention.eligible"|"intervention.focused"|"intervention.mutate-aligned"|"research.reason"|"geometry.ray-query"|"geometry.fit-affine"|"geometry.fit-surface"|"geometry.fit-camera"|"geometry.estimate-camera"|"geometry.prepare-surface"|"geometry.verify-export"|"geometry.fit-skin"|"geometry.verify-skin"|"geometry.isolate-element"|"geometry.reconstruct-solid"|"geometry.depth-features"|"independent.measure"|"numeric.sum"|"numeric.compare-sums"|"numeric.bound-motion-curve"|"text.chars"|"text.slice"|"text.byte-length"|"text.realize-grammar"|"text.acquire-grammar"|"text.acquire-morphology"|"text.apply-morphology"|"statistics.fit-recognition-calibration"|"statistics.fit-joint-identity-calibration"|"statistics.apply-joint-identity-calibration"|"statistics.fit-pregraph-group-likelihood"|"statistics.apply-pregraph-group-likelihood"|"statistics.apply-pregraph-group-page"|"signal.fit-acoustics"|"signal.fit-room-decay"|"signal.gesture-trajectory"|"signal.fit-gesture-targets"|"geometry.same-planar-material"|"geometry.planar-ray-weights"|"geometry.assemble-attached-material"|"geometry.prepare-retained-surface"|"geometry.prepare-style-cage"|"geometry.apply-style-cage"|"geometry.construct-axis-assembly"|"geometry.prepare-acquisition-patch"|"geometry.prepare-acquisition-motion"|"geometry.verify-radial-interfaces"|"geometry.bind-radial-hinges"|"geometry.bind-character-element-rig"|"geometry.edit-original-glb"|"media.verify-independent-element-plate"|"geometry.observe-independent-element-links"|"geometry.assemble-depth-task"|"geometry.plan-depth-surface"|"geometry.observe-reopened-depth-color"|"geometry.recover-depth-bearing"|"geometry.recover-depth-color"|"geometry.acquire-volume-absorption"|"geometry.acquire-volume-affine"|"geometry.acquire-thin-sheet"|"geometry.acquire-uv-conductor"|"geometry.acquire-ideal-mirror"|"geometry.acquire-dielectric-slab"|"geometry.acquire-participating-medium"|"geometry.prepare-metered-clip-lighting"|"geometry.infer-character-hull"|"geometry.measure-character-metric-appearance"|"geometry.bind-character-metric-rig"|"geometry.combine-character-metric-body"|"geometry.extract-character-metric-equipment"|"geometry.verify-character-metric-preview"|"geometry.evaluate-character-reflectance"|"geometry.compare-character-hulls"|"geometry.triangulate-character-landmarks"|"geometry.observe-stereo-motion-hinge"|
+                    "source.resource"|"source.value"|"source.try"|"source.raise"|"source.exception-matches"|"source.exception-type"|"source.exception-text"|"iterate"|"attempt"|"group"|"concat"|"merge"|"sort"|"unique"|"arithmetic"|"linear.solve"|"linear.rowProjection"|"image.rgba8"|"image.tileSlice"|"image.protectedMask"|"image.latentTile"|"image.pairedStatistics"|"image.compositionSignature"|"linear.assign"|"mechanism.induce"|"intervention.discover"|"intervention.learn"|"intervention.eligible"|"intervention.focused"|"intervention.mutate-aligned"|"research.reason"|"geometry.ray-query"|"geometry.fit-affine"|"geometry.fit-surface"|"geometry.fit-camera"|"geometry.estimate-camera"|"geometry.prepare-surface"|"geometry.verify-export"|"geometry.fit-skin"|"geometry.verify-skin"|"geometry.isolate-element"|"geometry.reconstruct-solid"|"geometry.depth-features"|"independent.measure"|"numeric.sum"|"numeric.compare-sums"|"numeric.bound-motion-curve"|"text.chars"|"text.slice"|"text.byte-length"|"text.realize-grammar"|"text.acquire-grammar"|"text.acquire-morphology"|"text.apply-morphology"|"statistics.fit-recognition-calibration"|"statistics.fit-joint-identity-calibration"|"statistics.apply-joint-identity-calibration"|"statistics.fit-pregraph-group-likelihood"|"statistics.apply-pregraph-group-likelihood"|"statistics.apply-pregraph-group-page"|"signal.fit-acoustics"|"signal.fit-room-decay"|"signal.gesture-trajectory"|"signal.fit-gesture-targets"|"geometry.same-planar-material"|"geometry.planar-ray-weights"|"geometry.assemble-attached-material"|"geometry.prepare-retained-surface"|"geometry.prepare-style-cage"|"geometry.apply-style-cage"|"geometry.construct-axis-assembly"|"geometry.prepare-acquisition-patch"|"geometry.prepare-acquisition-motion"|"geometry.verify-radial-interfaces"|"geometry.bind-radial-hinges"|"geometry.bind-character-element-rig"|"geometry.edit-original-glb"|"media.verify-independent-element-plate"|"geometry.observe-independent-element-links"|"geometry.assemble-depth-task"|"geometry.plan-depth-surface"|"geometry.observe-reopened-depth-color"|"geometry.recover-depth-bearing"|"geometry.recover-depth-color"|"geometry.acquire-volume-absorption"|"geometry.acquire-volume-affine"|"geometry.acquire-thin-sheet"|"geometry.acquire-uv-conductor"|"geometry.acquire-ideal-mirror"|"geometry.acquire-dielectric-slab"|"geometry.acquire-participating-medium"|"geometry.prepare-metered-clip-lighting"|"geometry.infer-character-hull"|"geometry.measure-character-metric-appearance"|"geometry.bind-character-metric-rig"|"geometry.combine-character-metric-body"|"geometry.extract-character-metric-equipment"|"geometry.verify-character-metric-preview"|"geometry.evaluate-character-reflectance"|"geometry.compare-character-hulls"|"geometry.triangulate-character-landmarks"|"geometry.observe-stereo-motion-hinge"|
                     "bytes.concat"|"chunk.digest"|"bytes.length"|"bytes.sha256"|"compare"|"and"|"or"|"not"|"assert"|
                     "call"|"match"|"patch"|"text.resolve-pronunciation"|"text.acquire-pronunciation"|"text.align-singing"|"text.scan-artist-lyrics"|"signal.align-vocal-phones"|"signal.observe-vocal-phones"|"signal.fit-nasal-branch"|"signal.observe-vocal-envelope"|"signal.compare-vocal-evidence"=>{},
                     _=>return Err("E_UNSUPPORTED: pure subtree contains an unknown generic instruction".into()),
@@ -1810,14 +1812,47 @@ impl<'a,'b,'c> Machine<'a,'b,'c>{
                 let result=grammar::realize(&grammar_value,&tree,&events,&mut numerical,self.budget.cancellation());
                 self.finish_numerical(&numerical,result)?
             }
-            "source.resource"=>{
+            "source.raise"=>{
+                let descriptor=self.eval(&e["value"],scope,depth+1)?;
+                return Err(Box::new(source_exception::declared(descriptor)?));
+            }
+            "source.try"=>{
+                let expression=e.get("value").ok_or("E_TYPE: protected source expression")?;
+                let stable=self.memory.live;
+                self.memory.reserve(u64::from(self.budget.limits.depth).checked_add(1).and_then(|n|n.checked_mul(256)).and_then(|n|n.checked_add(MAP_BASE)).ok_or("E_LIMIT: source protection inspection stack")?)?;
+                let mut checked=BTreeSet::new();
+                pure_expression(expression,self.program,&mut checked,self.budget,&mut self.memory,0)?;
+                drop(checked);self.memory.live=stable;self.account_memory_work()?;
+                self.pure_depth=self.pure_depth.checked_add(1).ok_or("E_LIMIT: nested source exception scopes")?;
+                let outcome=self.eval(expression,scope,depth+1);self.pure_depth-=1;
+                self.account_memory_work()?;self.budget.check()?;
+                match outcome{
+                    Ok(value)=>json!({"accepted":true,"value":value,"exception":Value::Null}),
+                    Err(error)=>{
+                        let descriptor=if let Some(source)=error.downcast_ref::<source_exception::SourceException>(){Some(source.descriptor.clone())}
+                            else{owned_predicate_marker(error.as_ref()).and_then(source_exception::from_declared_predicate)};
+                        if let Some(descriptor)=descriptor{json!({"accepted":false,"value":Value::Null,"exception":descriptor})}else{return Err(error);}
+                    }
+                }
+            }
+            "source.exception-matches"=>{
+                let value=self.eval(&e["value"],scope,depth+1)?;
+                let classes=self.eval(&e["classes"],scope,depth+1)?;
+                json!(source_exception::matches(&value,&classes)?)
+            }
+            "source.exception-type"|"source.exception-text"=>{
+                let value=self.eval(&e["value"],scope,depth+1)?;
+                if e["op"]=="source.exception-type"{source_exception::type_value(&value)?}else{source_exception::text_value(&value)?}
+            }
+            "source.resource"|"source.value"=>{
                 let operation=name(e,"operator")?;
                 let args=self.arguments(e,scope,depth)?;
                 self.account_memory_work()?;
                 let available=self.memory.limit.checked_sub(self.memory.live).ok_or("E_RESOURCE_EXHAUSTED: isolated source resource memory")?;
                 let remaining=self.budget.limits.work.saturating_sub(self.budget.work);
                 let mut local_budget=crate::owned_inference::Budget::new(available,remaining);
-                let result=source_resource::execute(operation,args,&mut local_budget,self.budget.cancellation());
+                let result=if e["op"]=="source.resource"{source_resource::execute(operation,args,&mut local_budget,self.budget.cancellation())}
+                    else{source_values::execute(operation,args,&mut local_budget,self.budget.cancellation())};
                 self.finish_numerical(&local_budget,result)?
             }
             "text.byte-length"=>{
