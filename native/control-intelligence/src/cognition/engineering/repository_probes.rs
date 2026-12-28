@@ -148,7 +148,7 @@ fn representative_typed(shape:&Value,literals:&[Value],memory:u64,c:&AtomicBool,
   },_=>for value in samples(shape,literals,memory,depth+1,c)?.into_iter().take(32){add(value)?;}
  }drop(add);if rows.is_empty(){return Err("E_RESOURCE: typed source representative shape exceeds available memory".into())}Ok(rows)
 }
-fn probes(shape:&Value,identity:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+pub(super) fn probes(shape:&Value,identity:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
  let raw=samples(shape,literals,memory,0,c)?;let mut rows=vec![];
  for input in raw{let id=digest("control.repository.probe.original-input",&json!({"identity":identity,"input":input}))?;rows.push((id,input));}
  rows.sort_by(|a,b|a.0.cmp(&b.0));let n=rows.len();let result=rows.into_iter().enumerate().map(|(i,(id,input))|{

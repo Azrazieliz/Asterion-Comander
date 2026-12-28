@@ -7,6 +7,7 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 #[path="effectful_temporal_repair.rs"] mod effectful_temporal_repair;
 #[path="source_temporal_composition_repair.rs"] mod source_temporal_composition_repair;
+#[path="repository_production_contract_invention.rs"] mod repository_production_contract_invention;
 pub(super) fn structural_temporal_candidate(q:&Value,evidence:&Value,c:&AtomicBool)->Result<Option<Value>,String>{let composed=source_temporal_composition_repair::propose(q,evidence,c)?;if composed.as_ref().is_some_and(|v|v["candidateSnapshot"].is_object()){return Ok(composed);}let existing=effectful_temporal_repair::propose(q,evidence,c)?;Ok(existing.or(composed))}
 pub(super) fn words(source:&str)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut token=String::new();let chars=source.chars().collect::<Vec<_>>();
@@ -329,6 +330,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    if spans.is_empty(){
     let evidence=discovery(&s);
     if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}if let Some(plan)=structural_temporal_candidate(q,&evidence,c)?{return Ok(plan);}}
+    match repository_production_contract_invention::propose(q,&evidence,c){Ok(Some(plan))=>return Ok(plan),Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}
     let mut unresolved=finish(&s,"No original source role and typed condition established a covered objective.")?;
     if q["snapshot"]["files"].as_array().is_some_and(|files|files.iter().any(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".py")))){
       unresolved["actualOriginalUntypedSourceEffectControlFlow"]=super::repository_investigation::effect_graph(&q["snapshot"],objective,memory,c)?;
