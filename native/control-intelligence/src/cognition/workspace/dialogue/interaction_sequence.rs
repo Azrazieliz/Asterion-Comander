@@ -147,7 +147,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_cont
  }
  if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=turn_synthesis::conceptual(&mut c,grant,cancel)?;}
  if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=social_act::recover(&mut c,memory,cancel)?;}
- if !cross_context_correction::admitted_continuation_pending(&c)&&!goal_deliberation::adopt_semantic_goal(&mut c)?{let _=defer_computational_goal(&mut c,span);}
+ if !cross_context_correction::admitted_continuation_pending(&c)&&!goal_deliberation::adopt_semantic_goal(&mut c,grant,cancel)?{let _=defer_computational_goal(&mut c,span);}
  if !cross_context_correction::admitted_continuation_pending(&c)&&(!allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"typed-source-query-evaluate"|"source-context-contrast"|"source-proposition-proof"|"done"|"blocked")){return Ok(None);}
  // Child admissions are exact span readings; every durable assertion uses
  // the original owner's utterance identity, so deleting that utterance

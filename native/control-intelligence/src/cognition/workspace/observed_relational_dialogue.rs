@@ -47,7 +47,7 @@ pub(super) fn actual_inputs(s:&Interaction,contextual:bool)->Vec<(Source,Vec<Evi
 /// is selected and immutable. No connector authority or original-world truth
 /// follows from this exact-byte projection.
 pub(super) fn analysis_inputs(s:&Interaction,contextual:bool,memory:u64)->Result<Vec<(Source,Vec<EvidenceFact>)>,String>{
- let mut inputs=actual_inputs(s,contextual);let (rows,_)=s.evidence.goal_workflow_sources()?;
+ let mut inputs=actual_inputs(s,contextual);let (rows,_)=s.evidence.structured_relational_workflow_sources(memory)?;
  for row in rows.as_array().into_iter().flatten(){match super::super::relational_observation::exact_json_source(row,memory){
   Ok(Some((source,facts))) if !inputs.iter().any(|(r,_)|r.root==source.root||r.sha==source.sha)=>inputs.push((source,facts)),
   Ok(_)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)

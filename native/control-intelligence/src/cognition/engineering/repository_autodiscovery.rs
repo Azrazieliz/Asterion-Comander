@@ -331,8 +331,28 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let evidence=discovery(&s);
     if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}if let Some(plan)=structural_temporal_candidate(q,&evidence,c)?{return Ok(plan);}}
     match repository_production_contract_invention::propose(q,&evidence,c){Ok(Some(plan))=>return Ok(plan),Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}
-    let mut unresolved=finish(&s,"No original source role and typed condition established a covered objective.")?;unresolved["actualOriginalSourceOwnedDocumentationInventory"]=super::repository_semantic_search::documented::original_prose_inventory(q,c)?;
+    let mut unresolved=finish(&s,"No original source role and typed condition established a covered objective.")?;
+    unresolved["actualOriginalSourceOwnedDocumentationInventory"]=super::repository_semantic_search::documented::original_prose_inventory(q,c)?;
     if q["snapshot"]["files"].as_array().is_some_and(|files|files.iter().any(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".py")))){
+      // An untyped class is an executable source protocol, not an absent
+      // entry. Preserve source observation even if no exact repair is proved.
+      match super::repository_investigation::object_protocol(q,objective,&evidence,c){
+       Ok(Some(protocol))=>{
+        let transaction=&protocol["actualNativeObjectSourceRepairCandidate"]["actualSourceTransaction"];
+        if protocol["state"]=="native-frozen-original-owned-object-source-repair-candidate"&&transaction["replacementSource"].is_string()&&transaction["path"].is_string(){
+         let mut candidate=transaction.clone();candidate["sourcePath"]=transaction["path"].clone();
+         let mut report=protocol.clone();report["schema"]="asterion.control.objective-source-repair/1".into();
+         report["complete"]=json!(true);report["objectiveComplete"]=json!(false);report["candidate"]=candidate;
+         report["ownerSuppliedEntryPoints"]=json!(false);report["independentSourceEvaluationEstablished"]=json!(false);report["originalSnapshotModified"]=json!(false);
+         return Ok(report);
+        }
+        unresolved["actualOriginalOwnedObjectProtocolInvestigation"]=protocol;
+       }
+       Ok(None)=>{},
+       Err(e) if e.starts_with("E_CANCELLED")=>return suspended(&s,json!({"kind":"interrupted"})),
+       Err(e) if e.starts_with("E_INTEGRITY")=>return Err(e),
+       Err(e)=>unresolved["originalOwnedObjectProtocolUnresolved"]=json!(e)
+      }
       unresolved["actualOriginalUntypedSourceEffectControlFlow"]=super::repository_investigation::effect_graph(&q["snapshot"],objective,memory,c)?;
       unresolved["untypedSourceEffectsAndInvariantHypothesesRetained"]=json!(true);
     }

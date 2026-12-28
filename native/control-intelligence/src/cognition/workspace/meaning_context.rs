@@ -42,7 +42,7 @@ fn force(act:&str,meaning:&Value)->SpeechForce{match act{
  "source-proposition-discourse-query" if meaning["actualOriginalContextOperation"]["operation"]=="compare"=>SpeechForce::Compare,
  "source-proposition-discourse-query" if matches!(meaning["actualOriginalContextOperation"]["operation"].as_str(),Some("explain"|"consequence"))=>SpeechForce::Explain,
  "assert"|"rule"|"source-composed-conditional-declaration"=>SpeechForce::Assert,"query"|"source-typed-role-query"|"source-meaning-invariant-query"|"source-composed-scope-query"|"source-proposition-discourse-query"|"source-event-relation-query"=>if meaning["explain"]==true{SpeechForce::Explain}else{SpeechForce::Question},
- "count-query"=>SpeechForce::Count,"alternative-query"=>SpeechForce::Alternative,"goal"=>SpeechForce::Goal,"goal-deliberation"=>SpeechForce::Plan,"counterfactual-query"|"causal-query"|"source-grounded-document-explanation"=>SpeechForce::Explain,
+ "count-query"=>SpeechForce::Count,"alternative-query"=>SpeechForce::Alternative,"goal"|"source-conditional-goal-assessment"=>SpeechForce::Goal,"goal-deliberation"=>SpeechForce::Plan,"counterfactual-query"|"causal-query"|"source-grounded-document-explanation"=>SpeechForce::Explain,
  "source-modal-conversation"=>if meaning["modalReading"]["originalQuestion"]==true{SpeechForce::Question}else{SpeechForce::Report},
  "source-context-comparison"|"judgment-comparison"=>SpeechForce::Compare,"communication-preference"|"owner-reported-state"=>SpeechForce::Report,_=>SpeechForce::Other,
 }}
@@ -143,6 +143,30 @@ fn pragmatic_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextS
  let negations=m["actualReportedStateProperties"].as_array().into_iter().flatten().filter(|r|r["negativeReport"]==true).map(|r|format!("owner-reported-property-span:{}",r["sourceDescriptorSpan"])).collect::<Vec<_>>();
  Ok(Some(expr(g,sc,Expression::Modal{forces:vec![if condition.is_some(){"source-reported-conditional-state".into()}else{"source-reported-experience".into()},m["actualOriginalReportedTemporalScope"].as_str().unwrap_or("original-time-unresolved").into()],content,negation_scopes:negations,condition,authority_term:None},q,pin)?))
 }
+/// Retain the actual owner goal and its independently scoped triggering
+/// conditions. Modal force and exception/temporal operators are not ordinary
+/// factual rules, and a later reference retains the original owner source.
+fn conditional_goal_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,current_pin:&str)->Result<Option<String>,String>{
+ let r=&m["actualOriginalConditionalGoalRecord"];if !dialogue::verified_conditional_goal_record(s,r){return Ok(None);}
+ let (Some(source),Some(text),Some(language),Some(offset))=(r["originalSource"].as_str(),r["originalText"].as_str(),r["originalLanguage"].as_str(),r["originalSourceOffset"].as_u64())else{return Ok(None);};
+ let reading=&r["conditionalGoalReading"];let Some(atoms)=actual_atoms(&reading["desiredContent"]["atoms"])else{return Ok(None);};
+ let binder=digest("control.meaning.original-conditional-goal-binding",&json!([source,r["conditionalGoalIdentity"],reading["originalSourceObligationContract"]]))?;
+ let goal_scope=scope(s,ScopeMode::Desired,source,&binder,language,None)?;
+ let pin=if source==s.source{current_pin.to_owned()}else{g.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(hash(text)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:Some(binder),original_byte_span:Some([offset,offset.saturating_add(text.len() as u64)]),original_time_interval_us:None,model_revision:None,receipt_digest:r["digest"].as_str().map(str::to_owned)})?};
+ let desired=atoms_expression(g,&goal_scope,&atoms,Qualification::Desired,&pin)?;
+ let force_unknown=reading["actualVolitionalForceUnresolved"]==true;let negative=reading["matrixNegated"]==true;
+ let desired=if force_unknown||negative{expr(g,&goal_scope,Expression::Modal{forces:vec![if force_unknown{"owner-volitional-force-unresolved".into()}else{"negative-owner-volitional-content".into()}],content:desired,negation_scopes:if negative{vec!["volitional-matrix".into()]}else{vec![]},condition:None,authority_term:None},Qualification::Desired,&pin)?}else{desired};
+ let (Some(matrix),Some(target),Some(guards))=(reading["matrixRoot"].as_u64(),reading["goalRoot"].as_u64(),reading["scopedGuards"].as_array())else{return Ok(None);};let mut nodes=BTreeMap::new();
+ for row in guards{let Some(root)=row["originalScopeEdge"]["guardClauseRoot"].as_u64()else{return Ok(None);};let Some(atoms)=actual_atoms(&row["content"]["atoms"])else{return Ok(None);};let id=atoms_expression(g,&goal_scope,&atoms,Qualification::Hypothetical,&pin)?;if nodes.insert(root,id).is_some(){return Ok(None);}}
+ let mut conditions=vec![];for row in guards{let edge=&row["originalScopeEdge"];let(Some(child),Some(parent),Some(kind))=(edge["guardClauseRoot"].as_u64(),edge["scopeParent"].as_u64(),edge["conditionKind"].as_str())else{return Ok(None);};let Some(guard)=nodes.get(&child).cloned()else{return Ok(None);};
+ let consequence=if parent==matrix||parent==target{desired.clone()}else if let Some(id)=nodes.get(&parent){id.clone()}else{return Ok(None);};
+ let operator=format!("actual-owner-goal-{kind}:{parent}:{child}");
+ let condition=if matches!(kind,"sufficient-trigger"|"necessary-condition"){Expression::Conditional{guard,consequence,source_operator:Some(operator),necessary_only:kind=="necessary-condition"}}else{Expression::Modal{forces:vec![operator],content:consequence,negation_scopes:vec![],condition:Some(guard),authority_term:None}};
+ conditions.push(expr(g,&goal_scope,condition,Qualification::Hypothetical,&pin)?);}
+ let original=expr(g,&goal_scope,Expression::Goal{desired,conditions,constraints:vec![]},Qualification::Desired,&pin)?;
+ if source==s.source{return Ok(Some(original));}
+ Ok(Some(expr(g,sc,Expression::Attributed{content:original,attribution:source.into()},Qualification::Desired,current_pin)?))
+}
 fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pin:&str,depth:usize)->Result<Vec<String>,String>{
  let act=m["act"].as_str().unwrap_or("");let q=qualification(act,&sc.mode);let mut contents=vec![];
  match act{
@@ -163,9 +187,10 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
    let retract=actual_atoms(&m["retract"]).map(|a|atoms_expression(g,sc,&a,Qualification::Hypothetical,pin)).transpose()?;
    let mut purposes=vec![];for row in m["conversationPurposes"].as_array().into_iter().flatten(){if let Some(atoms)=actual_atoms(&row["query"]){purposes.push(atoms_expression(g,sc,&atoms,Qualification::NativeAdmittedMeaning,pin)?);}}
    if assumptions.is_some()||retract.is_some(){let target=atoms_expression(g,sc,&b,q.clone(),pin)?;contents.push(expr(g,sc,Expression::Hypothetical{assumptions,retract,query:target,replace_opposites:m["replaceOpposites"]==true,query_excluded:m.get("queryExcluded").filter(|v|!v.is_null()).cloned(),purpose_queries:purposes},q.clone(),pin)?);}}},
+  "source-conditional-goal-assessment"=>{if let Some(id)=conditional_goal_expression(s,g,m,sc,pin)?{contents.push(id);}},
   "goal"=>{if let Some(atoms)=actual_atoms(&m["atoms"]){let desired=atoms_expression(g,sc,&atoms,Qualification::Desired,pin)?;let mut constraints=vec![];for row in m["orderedMilestones"].as_array().into_iter().flatten(){if let Some(atoms)=actual_atoms(row){constraints.push(atoms_expression(g,sc,&atoms,Qualification::Desired,pin)?);}}
    contents.push(expr(g,sc,Expression::Goal{desired,conditions:vec![],constraints},Qualification::Desired,pin)?);}},
-  "conversation-sequence"=>{for row in s.answers["clauses"].as_array().into_iter().flatten(){if row["answered"]!=true{continue;}let child=&row["meaning"];let child_act=child["act"].as_str().unwrap_or("");let mode=if child_act=="communication-preference"&&child["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"{ScopeMode::Reported}else if matches!(child_act,"goal"|"communication-preference"){ScopeMode::Desired}else if matches!(child_act,"source-modal-conversation"|"owner-reported-state"){ScopeMode::Reported}else if child_act=="source-composed-conditional-declaration"{ScopeMode::SourceAttributed}else{sc.mode.clone()};let binder=digest("control.meaning.sequence-clause-binding",&json!([sc.binding_scope,row["sourceSpan"]]))?;let child_scope=scope(s,mode,&s.source,&binder,&s.language,decode(&row["answerTime"],"source clause answer time").unwrap_or(s.time))?;
+  "conversation-sequence"=>{for row in s.answers["clauses"].as_array().into_iter().flatten(){if row["answered"]!=true{continue;}let child=&row["meaning"];let child_act=child["act"].as_str().unwrap_or("");let mode=if child_act=="communication-preference"&&child["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"{ScopeMode::Reported}else if matches!(child_act,"goal"|"communication-preference"|"source-conditional-goal-assessment"){ScopeMode::Desired}else if matches!(child_act,"source-modal-conversation"|"owner-reported-state"){ScopeMode::Reported}else if child_act=="source-composed-conditional-declaration"{ScopeMode::SourceAttributed}else{sc.mode.clone()};let binder=digest("control.meaning.sequence-clause-binding",&json!([sc.binding_scope,row["sourceSpan"]]))?;let child_scope=scope(s,mode,&s.source,&binder,&s.language,decode(&row["answerTime"],"source clause answer time").unwrap_or(s.time))?;
     let child_pin=if let Some((a,b))=row["sourceSpan"][0].as_u64().zip(row["sourceSpan"][1].as_u64()){if s.text.get(a as usize..b as usize)==row["originalText"].as_str(){g.add_source(owner_pin(s,Some([s.source_text_origin_offset.saturating_add(a),s.source_text_origin_offset.saturating_add(b)])))?}else{continue;}}else{pin.into()};contents.extend(meaning_roots(s,g,child,&child_scope,&child_pin,depth+1)?);}},
   _=>{if let Some(atoms)=actual_atoms(&m["atoms"]){contents.push(atoms_expression(g,sc,&atoms,q.clone(),pin)?);}},
  }
@@ -180,7 +205,7 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  }
  Ok(out)
 }
-fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("communication-preference") if m["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"=>ScopeMode::Reported,Some("goal"|"goal-deliberation"|"source-deferred-computational-objective"|"communication-preference")=>ScopeMode::Desired,Some("source-modal-conversation"|"owner-reported-state")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review"|"source-owner-lexical-definition"|"source-composed-conditional-declaration")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
+fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("communication-preference") if m["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"=>ScopeMode::Reported,Some("goal"|"goal-deliberation"|"source-deferred-computational-objective"|"communication-preference"|"source-conditional-goal-assessment")=>ScopeMode::Desired,Some("source-modal-conversation"|"owner-reported-state")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review"|"source-owner-lexical-definition"|"source-composed-conditional-declaration")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
 fn meaning_digest(s:&Interaction)->Result<String,String>{digest("control.meaning.actual-native-input",&s.meaning)}
 fn original_span(s:&Interaction)->Option<[u64;2]>{(!s.text.is_empty()).then_some([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)])}
 fn add_role_transfers(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{

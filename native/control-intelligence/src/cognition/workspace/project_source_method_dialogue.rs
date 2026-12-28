@@ -14,7 +14,7 @@ fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: cur
 fn kind(v:&Value)->Option<&'static str>{if v.is_i64()||v.is_u64(){Some("integer")}else if v.is_number(){Some("number")}else if v.is_string(){Some("string")}else if v.is_boolean(){Some("boolean")}else{None}}
 fn agrees(actual:&str,required:&str)->bool{actual==required||actual=="integer"&&required=="number"}
 #[derive(Clone)]
-struct Original{source:Source,facts:Vec<EvidenceFact>,witness:BTreeMap<String,Value>,scope:Value}
+struct Original{source:Source,facts:Vec<EvidenceFact>,witness:BTreeMap<String,Value>,scope:Value,fields:BTreeMap<String,usize>}
 fn fact(source:&Source,path:&str,value:Value,count:bool,physical:&Value,facts:&mut Vec<EvidenceFact>,witness:&mut BTreeMap<String,Value>){
     let id=sha(&json!([source.root,source.sha,path,value,count,physical]).to_string());
     facts.push(EvidenceFact{id:id.clone(),predicate:if count{"tool_observed_collection_count".into()}else{"tool_observed_field".into()},
@@ -53,8 +53,9 @@ fn walk(source:&Source,v:&Value,path:&str,scope:&Value,facts:&mut Vec<EvidenceFa
         }
     }Ok(())
 }
-fn originals(s:&Interaction,contextual:bool,grant:&Value,c:&AtomicBool)->R<Vec<Original>>{
-    let (observations,scopes)=s.evidence.goal_workflow_sources()?;let mut result=Vec::new();
+fn originals(s:&Interaction,contextual:bool,grant:&Value,c:&AtomicBool)->R<(Vec<Original>,Vec<Value>)>{
+    let (observations,scopes)=s.evidence.structured_relational_workflow_sources(grant["memoryBytes"].as_u64().unwrap_or(64<<20))?;let mut result=Vec::new();
+    let mut deferred=scopes.as_array().into_iter().flatten().filter(|r|r["structuredSourceDeferred"]==true).cloned().collect::<Vec<_>>();
     let mut budget=WitnessBudget{memory:grant["memoryBytes"].as_u64().unwrap_or(64<<20)/3,work:grant["primitiveWork"].as_u64().unwrap_or(1_000_000)};
     for row in observations.as_array().into_iter().flatten(){
         stop(c)?;if !structured_original_selected(row){continue;}let raw=row["sourceJson"].as_str().ok_or("E_EVIDENCE: current original structured source bytes")?;
@@ -64,7 +65,7 @@ fn originals(s:&Interaction,contextual:bool,grant:&Value,c:&AtomicBool)->R<Vec<O
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: current structured original source")?;
         if row.get("selectedPointers").is_none()&&(doc["schema"].as_str().is_some_and(|v|v.starts_with("asterion.control."))||doc["openapi"].is_string()&&doc["paths"].is_object()){continue;}
         let mut source_budget=WitnessBudget{memory:budget.memory,work:budget.work};
-        if source_budget.charge((raw.len() as u64).saturating_mul(3),0).is_err(){continue;}
+        if source_budget.charge((raw.len() as u64).saturating_mul(3),0).is_err(){deferred.push(json!({"sourceId":root,"sourceSha256":pin,"sourceBytes":raw.len(),"reason":"current structured source allocation"}));continue;}
         let label=scopes.as_array().into_iter().flatten().find(|r|r["sourceId"]==root).and_then(|r|r["name"].as_str()).unwrap_or(root);
         let scope=json!({"sourceId":root,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"],"sourceKind":row["sourceKind"],"sourceLabel":label});
         let source=Source{root:root.into(),id:format!("original:{pin}"),sha:pin.into(),capability:label.into(),payload:doc};
@@ -82,8 +83,8 @@ fn originals(s:&Interaction,contextual:bool,grant:&Value,c:&AtomicBool)->R<Vec<O
             }else{walk(&source,&source.payload,"",&scope,&mut facts,&mut proof,&mut source_budget,c)?;}
             Ok(())
         })();
-        match completed{Ok(())=>budget=source_budget,Err(e) if e.starts_with("E_RESOURCE:")=>continue,Err(e)=>return Err(e)}
-        result.push(Original{source,facts,witness:proof,scope});
+        match completed{Ok(())=>budget=source_budget,Err(e) if e.starts_with("E_RESOURCE:")=>{deferred.push(json!({"sourceId":root,"sourceSha256":pin,"sourceBytes":raw.len(),"reason":e}));continue;},Err(e)=>return Err(e)}
+        let fields=field_index(&facts);result.push(Original{source,facts,witness:proof,scope,fields});
     }
     // Existing actual connector observations enter through their exact
     // retained native receipt/fact validator. Never derive new facts from
@@ -97,9 +98,9 @@ fn originals(s:&Interaction,contextual:bool,grant:&Value,c:&AtomicBool)->R<Vec<O
             proof.insert(f.id.clone(),json!({"source":scope,"originalPointer":f.arguments.get(1),"observedValueSha256":f.arguments.get(2).map(|v|sha(&v.to_string())),
                 "originalObservedFactId":f.id}));
         }
-        result.push(Original{source,facts,witness:proof,scope});
+        let fields=field_index(&facts);result.push(Original{source,facts,witness:proof,scope,fields});
     }
-    Ok(result)
+    Ok((result,deferred))
 }
 fn derived(question:&str,original:&Original)->R<Option<(Value,String,Vec<Value>)>>{
     let result=ratio_query(question,&original.source,&original.facts).and_then(|r|if r.is_some(){Ok(r)}else{collection_query(question,&original.source,&original.facts)});
@@ -133,8 +134,11 @@ fn collect_tables<'a>(original:&'a Original,source:usize,out:&mut Vec<Table<'a>>
         if !fields.is_empty(){out.push(Table{source,path:path.into(),rows:a.as_slice(),fields});}
     }Ok(())
 }
+fn field_index(facts:&[EvidenceFact])->BTreeMap<String,usize>{
+    facts.iter().enumerate().filter_map(|(i,f)|{if f.predicate!="tool_observed_field"{return None;}Some((f.arguments.get(1)?.as_str()?.to_owned(),i))}).collect()
+}
 fn admitted_field(original:&Original,path:&str,value:&Value)->bool{
-    original.facts.iter().any(|f|f.predicate=="tool_observed_field"&&f.arguments.get(1).and_then(Value::as_str)==Some(path)&&f.arguments.get(2)==Some(value))
+    original.fields.get(path).and_then(|i|original.facts.get(*i)).and_then(|f|f.arguments.get(2))==Some(value)
 }
 fn method_pin(s:&Interaction,artifact:&Value)->R<Value>{
     s.project_competence_catalog["methodPins"].as_array().into_iter().flatten().find(|p|p["artifactDigest"]==artifact["digest"]).cloned()
@@ -265,7 +269,7 @@ fn transfer(s:&Interaction,originals:&[Original],objective:&str,reviewed:&BTreeS
         for(i,row)in source.payload["observations"].as_array().unwrap().iter().enumerate(){
             for(k,v)in row.as_object().unwrap(){let p=format!("/observations/{i}/{}",esc(k));fact(&source,&p,v.clone(),false,&lineage[i][k],&mut facts,&mut proofs);}
         }
-        let o=Original{source,facts,witness:proofs,scope:json!({"selectedFreshSourceRoots":roots,"projectMethodDigest":method["digest"]})};
+        let fields=field_index(&facts);let o=Original{source,facts,witness:proofs,scope:json!({"selectedFreshSourceRoots":roots,"projectMethodDigest":method["digest"]}),fields};
         if let Some((plan,text,witnesses))=derived(objective,&o)?{
             let result=json!({"state":"fresh-original-source-method-executed","derivedQuery":plan,"observationWitnesses":witnesses,
                 "selectedActualFreshSourceRoles":selected.iter().map(|(_,ti,field)|json!({"source":originals[tables[*ti].source].scope,
@@ -382,7 +386,11 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
     let q=objective.as_str();let low=q.to_lowercase();
     if !relational_operation_requested(q){return Ok(false);}
     let same_acquisition_scope=s.discourse["projectSourceAcquisition"]["body"]["originalSource"].as_str()==Some(acquisition_root.as_str());
-    let originals=originals(s,contextual&&same_acquisition_scope,grant,c)?;
+    let (originals,deferred)=originals(s,contextual&&same_acquisition_scope,grant,c)?;
+    // An incomplete source inventory cannot establish a unique cross-source
+    // result. Preserve the precise unresolved workload, and allow another
+    // qualified domain-specific path to answer rather than retrying forever.
+    if !deferred.is_empty(){s.discourse["relationalSourceGrantDeferral"]=json!({"originalObjective":q,"currentSource":s.source,"deferredSources":deferred,"completeRelationalInventory":false});return Ok(false);}
     let method=transfer(s,&originals,q,&reviewed,c)?;
     let explicit_method=s.project_competence_catalog["methods"].as_object().into_iter().flatten().any(|(name,_)|
         low.contains(name.trim_start_matches("project:")));

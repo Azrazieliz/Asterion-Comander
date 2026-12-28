@@ -10,7 +10,7 @@ fn roles(a:&Atom)->Option<BTreeMap<String,Vec<Value>>>{
  for r in a.arguments.get(1)?["roles"].as_array()?{out.entry(r["role"].as_str()?.into()).or_default().push(r["operand"].clone());}
  Some(out)
 }
-fn slots(a:&Atom,b:&Atom)->Option<Value>{
+pub(super) fn slots(a:&Atom,b:&Atom)->Option<Value>{
  let (p,q)=(a.arguments.first()?,b.arguments.first()?);
  let predicate=evaluation::predicate_identity(p,q)?;
  let (ar,br)=(roles(a)?,roles(b)?);if ar.keys().ne(br.keys()){return None;}

@@ -20,15 +20,15 @@ fn integer(op:&str,a:Value,b:Value)->Value{json!({"op":"integer","operator":op,"
 fn equal(a:Value,b:Value)->Value{get(json!({"op":"match","value":array(vec![a,b]),"pattern":[{"$var":"source_inverse_equal_value"},{"$var":"source_inverse_equal_value"}]}),"/matched")}
 fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
-#[derive(Clone)]struct Port{path:String,shape:Value}
-fn readable(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize,c:&AtomicBool)->R<()>{
+#[derive(Clone)]pub(super) struct Port{pub path:String,pub shape:Value}
+pub(super) fn readable(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize,c:&AtomicBool)->R<()>{
  stop(c)?;if depth>64{return Err("E_RESOURCE: native inverse role nesting".into());}
  if s["optional"]==true||s["kind"]=="unobserved"||s["kind"]=="supplied-by-upstream"{return Ok(());}
  out.push(Port{path:p.into(),shape:s.clone()});
  if s["nullable"]!=true{for key in native_skill::common_record_keys(s){if let Some(role)=native_skill::total_port_shape(s,&[key.clone()]){readable(&role,&format!("{p}/{}",esc(&key)),out,depth+1,c)?;}}}
  Ok(())
 }
-fn required(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize)->Option<()>{
+pub(super) fn required(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize)->Option<()>{
  if depth>64{return None;}
  if s["optional"]==true||s["kind"]=="supplied-by-upstream"{return Some(());}
  if s["kind"]=="record"&&s["nullable"]!=true{
@@ -39,8 +39,8 @@ fn required(s:&Value,p:&str,out:&mut Vec<Port>,depth:usize)->Option<()>{
  fn supplied(s:&Value)->bool{s["kind"]=="supplied-by-upstream"||s["fields"].as_object().is_some_and(|o|o.values().any(supplied))||s["variants"].as_array().is_some_and(|a|a.iter().any(supplied))}
  if supplied(s){return None;}out.push(Port{path:p.into(),shape:s.clone()});Some(())
 }
-fn current(mapping:&Value,c:&AtomicBool)->R<Vec<Port>>{let mut out=vec![];for row in mapping["inputRoles"].as_array().into_iter().flatten(){readable(&row["shape"],&format!("/{}",esc(st(row,"role")?)),&mut out,0,c)?;}Ok(out)}
-fn complete_forward_qualified(cap:&Value)->bool{
+pub(super) fn current(mapping:&Value,c:&AtomicBool)->R<Vec<Port>>{let mut out=vec![];for row in mapping["inputRoles"].as_array().into_iter().flatten(){readable(&row["shape"],&format!("/{}",esc(st(row,"role")?)),&mut out,0,c)?;}Ok(out)}
+pub(super) fn complete_forward_qualified(cap:&Value)->bool{
  let b=&cap["body"];let Some(stages)=b["stages"].as_array()else{return false;};
  b["wholeGraphIndependentAssessmentSource"]["supportKind"]=="independent-assessment"||
  b["actualIndependentObservedGraphQualification"]["body"]["actualWholeGraphOriginalOutcomeMatched"]==true||
@@ -59,7 +59,7 @@ fn structural_result_modes(item:&[Port],target:&Value)->Vec<Value>{
  if matches!(target["kind"].as_str(),Some("integer"|"number")){out.push(json!({"mode":"count","projection":""}));}
  out
 }
-fn preference(a:&str,b:&str)->u64{let a=canon(&leaf(a));let b=canon(&leaf(b));if !a.is_empty()&&a==b{20}else{0}}
+pub(super) fn preference(a:&str,b:&str)->u64{let a=canon(&leaf(a));let b=canon(&leaf(b));if !a.is_empty()&&a==b{20}else{0}}
 fn port_options(role:&Port,external:&[Port],item:&[Port])->Vec<Value>{
  let mut out=vec![];
  for p in external.iter().filter(|p|compatible(&p.shape,&role.shape)){out.push(json!({"path":format!("source:{}",p.path),"literalRolePreference":preference(&p.path,&role.path)}));}

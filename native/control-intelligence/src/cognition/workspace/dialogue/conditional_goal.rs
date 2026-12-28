@@ -9,7 +9,7 @@ fn pos(n:&Value)->&str{n["partOfSpeech"].as_str().unwrap_or("")}
 fn rel(n:&Value)->&str{n["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("")}
 fn word(n:&Value)->&str{n["surface"].as_str().unwrap_or("")}
 fn children(nodes:&[Value],root:u64)->impl Iterator<Item=&Value>{nodes.iter().filter(move|n|n["head"].as_u64()==Some(root))}
-fn subtree(nodes:&[Value],root:u64)->BTreeSet<u64>{let mut out=BTreeSet::from([root]);for _ in 0..32{let old=out.clone();out.extend(nodes.iter().filter(|n|n["head"].as_u64().is_some_and(|p|old.contains(&p))).filter_map(id));if old==out{break;}}out}
+fn subtree(nodes:&[Value],root:u64)->BTreeSet<u64>{let mut out=BTreeSet::new();let mut frontier=vec![root];while let Some(i)=frontier.pop(){if out.insert(i){frontier.extend(children(nodes,i).filter_map(id));}}out}
 fn local_ids(nodes:&[Value],root:u64,exclude:&BTreeSet<u64>)->BTreeSet<u64>{let mut out=subtree(nodes,root);for id in exclude{if *id!=root&&out.contains(id){out=out.difference(&subtree(nodes,*id)).copied().collect();}}out}
 fn projection(g:&Value,root:u64,ids:&BTreeSet<u64>,excluded:&BTreeSet<u64>,controller:Option<u64>)->Value{
  let mut copy=g.clone();let mut rows=g["tokens"].as_array().into_iter().flatten().filter(|n|id(n).is_some_and(|i|ids.contains(&i)&&!excluded.contains(&i))).cloned().collect::<Vec<_>>();
@@ -26,36 +26,46 @@ fn lex(language:&str,form:&str,part:&str,english:&mut control_language_structure
  if language=="en"{return Ok(english.original_candidates(form,part,cancel)?.into_keys().collect());}let p=match part{"v"=>"VERB","a"=>"ADJ",_=>"NOUN"};
  Ok(inter.english_senses(language,form,Some(p),cancel)?.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect())
 }
-fn clause(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,rank:usize,ids:&BTreeSet<u64>,root:u64,controller:Option<u64>,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+fn clause(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,rank:usize,ids:&BTreeSet<u64>,root:u64,controller:Option<u64>,desired_scope:bool,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(nodes)=g["tokens"].as_array()else{return Ok(None);};
  let mut excluded=BTreeSet::new();
  for n in children(nodes,root).filter(|n|rel(n)=="mark"){
   if let Some(i)=id(n){excluded.insert(i);excluded.extend(children(nodes,i).filter(|q|matches!(rel(q),"fixed"|"advmod")).filter_map(id));}
  }
  let selected=projection(g,root,ids,&excluded,controller);
- let rows=if language=="en"{open_dialogue::modal_content_candidates(s,model,&selected,rank,memory,false,cancel)?}
- else{
-  // Foreign finite clauses are parsed from exact contiguous original
-  // content spans. No synthetic subject insertion or translation.
-  if controller.is_some(){return Ok(None);}
+ let ordinary=if language=="en"{open_dialogue::modal_content_candidates(s,model,&selected,rank,memory,false,cancel)?}
+ else if controller.is_none(){
+  // Foreign finite incumbent path requires an exact contiguous original
+  // clause. The shared scoped path below handles a noncontiguous source
+  // controller without constructing a synthetic foreign sentence.
   let mut spans=selected["tokens"].as_array().into_iter().flatten().filter_map(|n|Some((n["byteSpan"][0].as_u64()?as usize,n["byteSpan"][1].as_u64()?as usize))).collect::<Vec<_>>();spans.sort();
-  if spans.windows(2).any(|p|s.text.get(p[0].1..p[1].0).is_none_or(|v|!v.chars().all(char::is_whitespace))){return Ok(None);}
-  let (Some(a),Some(b))=(spans.first(),spans.last())else{return Ok(None);};let Some(raw)=s.text.get(a.0..b.1)else{return Ok(None);};
-  foreign_roles::repair_reading(s,raw,language,grant,cancel)?.into_iter().collect()
- };
+  if spans.windows(2).any(|p|s.text.get(p[0].1..p[1].0).is_none_or(|v|!v.chars().all(char::is_whitespace))){vec![]}else if let(Some(a),Some(b))=(spans.first(),spans.last()){if let Some(raw)=s.text.get(a.0..b.1){foreign_roles::repair_reading(s,raw,language,grant,cancel)?.into_iter().collect()}else{vec![]}}else{vec![]}
+ }else{vec![]};
+ let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(language,memory)?};
+ let scoped=if desired_scope{scoped_predication::composed_desired_goal_leaf(s,model,pack,&selected,rank,grant,ordinary.is_empty(),cancel)?}
+ else{scoped_predication::composed_leaf(s,model,pack,&selected,rank,grant["work"].as_u64().unwrap_or(0),memory,ordinary.is_empty(),cancel)?};
+ // Independently complete richer source role/modifier scope takes
+ // precedence over a flatter binary reading. Existing ordinary source
+ // roles retain the efficient incumbent when no richer scope is needed.
+ let rows=if scoped.is_empty(){ordinary}else{scoped};
  let mut candidates=BTreeMap::new();
- for row in rows{let meaning=&row["meaning"];if meaning["act"]!="assert"||meaning["supersedesFact"].is_object(){continue;}
-  let a=atoms(meaning).unwrap_or_default();if a.is_empty()||a.len()>8||a.iter().any(|a|a.validate(true).is_err()){continue;}
+ for row in rows{let meaning=&row["meaning"];if meaning["act"]!="assert"||!meaning["supersedesFact"].is_null(){continue;}
+  let a=atoms(meaning).unwrap_or_default();if a.is_empty()||a.iter().any(|a|a.validate(true).is_err()){continue;}
   candidates.entry(json!(&a).to_string()).or_insert(json!({"atoms":a,"originalClauseRoot":root,"sourceTokens":source_rows(nodes,ids,&s.text),"excludedGrammaticalMarkerTokens":excluded,"sourceControllerRole":controller,"structuralReading":row,"propositionNotWorldFact":true}));
  }
  if candidates.len()==1{Ok(candidates.into_values().next())}else{Ok(None)}
 }
-fn reading(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,rank:usize,grant:&Value,english:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<Option<Value>,String>{
+fn reading(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,rank:usize,grant:&Value,english:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,repair:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(None);};let Some(matrix)=nodes.iter().find(|r|r["head"]==0&&pos(r)=="VERB")else{return Ok(None);};let Some(mid)=id(matrix)else{return Ok(None);};
- let owners=children(nodes,mid).filter(|n|rel(n)=="nsubj"&&pos(n)=="PRON"&&(n["tag"].as_str().is_some_and(|t|t.contains("Person=1"))||language=="en"&&matches!(word(n).to_lowercase().as_str(),"i"|"we"))).collect::<Vec<_>>();
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(language,memory)?};
+ let mut owners=vec![];for n in children(nodes,mid).filter(|n|rel(n)=="nsubj"&&pos(n)=="PRON"){
+  let direct=n["tag"].as_str().is_some_and(|t|t.contains("Person=1"))||language=="en"&&matches!(word(n).to_lowercase().as_str(),"i"|"we");
+  let source_person=if let Some(pack)=pack{let profile=control_language_structure::source_morphosyntax::token_profiles(pack,n,memory/4)?;profile.as_ref().and_then(|v|control_language_structure::source_morphosyntax::unique_feature(v,"Person")).as_deref()==Some("1")||pack.surface["pronounProfiles"][word(n).to_lowercase()].as_object().is_some_and(|rows|!rows.is_empty()&&rows.keys().all(|role|role.starts_with("1:")))}else{false};
+  if direct||source_person{owners.push(n);}
+ }
  if owners.len()!=1||s.text.trim_end().ends_with(['?','？']){return Ok(None);}
  let mut anchors=BTreeSet::new();for a in ["want","wish","desire","need","require","intend","prefer"]{anchors.extend(english.original_candidates(a,"v",cancel)?.into_keys());}
- let mut forms=BTreeSet::from([word(matrix).to_lowercase()]);if let Some(sp)=&model.semantic{forms.extend(sp.lemmas(word(matrix)));}
+ let actual=source_lexical_forms::token_forms(model,matrix,grant["memoryBytes"].as_u64().unwrap_or(64<<20)/2)?;let mut forms=actual.iter().filter(|(_,r)|r["basis"]!="exact-original-surface").map(|(f,_)|f.clone()).collect::<BTreeSet<_>>();if forms.is_empty(){forms=actual.keys().cloned().collect();}
  let mut witnesses=vec![];for f in forms{let ids=lex(language,&f,"v",english,inter,cancel)?;let overlap=ids.intersection(&anchors).cloned().collect::<Vec<_>>();if !overlap.is_empty(){witnesses.push(json!({"sourceLemma":f,"originalVolitionalSynsets":overlap,"sourceSpan":matrix["byteSpan"]}));}}
  if witnesses.is_empty(){return Ok(None);}
  let goals=children(nodes,mid).filter(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB").collect::<Vec<_>>();let [goal]=goals.as_slice()else{return Ok(None);};let Some(gid)=id(goal)else{return Ok(None);};
@@ -67,7 +77,7 @@ fn reading(s:&Interaction,language:&str,model:&control_language_structure::Struc
    let Some(child)=id(n)else{continue;};let marks=children(nodes,child).filter(|n|rel(n)=="mark").collect::<Vec<_>>();let [m]=marks.as_slice()else{return Ok(None);};
    let modifiers=children(nodes,id(m).unwrap_or(0)).collect::<Vec<_>>();let only=language=="en"&&modifiers.len()==1&&word(modifiers[0]).eq_ignore_ascii_case("only");
    if !modifiers.is_empty()&&!only{return Ok(None);}let Some(kind)=marker(language,m,only)else{return Ok(None);};
-   if !all.insert(child)||all.len()>10{return Ok(None);}frontier.push(child);
+   if !all.insert(child){return Ok(None);}frontier.push(child);
    edges.push(json!({"scopeParent":head,"guardClauseRoot":child,"conditionKind":kind,"originalMarker":m,"originalMarkerModifiers":modifiers,"originalMarkerMeaningCandidates":control_language_structure::conceptual_roles::subordinate_marker_candidates(language,m,only),"guardNotWorldFact":true}));
   }
  }
@@ -75,34 +85,66 @@ fn reading(s:&Interaction,language:&str,model:&control_language_structure::Struc
  let mut covered=BTreeSet::new();
  let matrix_ids=local_ids(nodes,mid,&all);
  let goal_explicit_subj=children(nodes,gid).any(|n|rel(n)=="nsubj");
- let controller=if goal_explicit_subj{None}else if rel(goal)=="xcomp"&&language=="en"{
+ let controller=if goal_explicit_subj{None}else if rel(goal)=="xcomp"{
   let objects=children(nodes,mid).filter(|n|rel(n)=="obj").collect::<Vec<_>>();
   match objects.as_slice(){[obj]=>id(obj),[]=>id(owners[0]),_=>return Ok(None)}
  }else{return Ok(None);};
  let controller_ids=controller.map(|i|subtree(nodes,i)).unwrap_or_default();
+ let mut matrix_operators=vec![];let mut matrix_negative=false;let mut unresolved_force=false;
  for n in nodes.iter().filter(|n|id(n).is_some_and(|i|matrix_ids.contains(&i))){
   let i=id(n).unwrap();if !covered.insert(i){return Ok(None);}
-  if i==mid||i==id(owners[0]).unwrap_or(0)||controller_ids.contains(&i)||pos(n)=="PUNCT"||n["head"]==mid&&matches!(rel(n),"aux"|"advmod"|"discourse")&&matches!(word(n).to_ascii_lowercase().as_str(),"do"|"does"|"did"|"would"|"really"|"not"|"never"|"please"|"just"){continue;}
-  if n["head"]==mid&&pos(n)=="AUX"{continue;}return Ok(None);
+  let bounded_repair=repair["originalDelimitedScopeStart"].as_u64().is_some_and(|end|n["byteSpan"][1].as_u64().is_some_and(|b|b<=end))&&repair["actualOriginalRevisionIntent"]==true;
+  if bounded_repair{continue;}
+  if i==mid||i==id(owners[0]).unwrap_or(0)||controller_ids.contains(&i)||pos(n)=="PUNCT"{continue;}
+  if n["head"]==mid&&matches!(rel(n),"aux"|"advmod"|"discourse"|"neg"){
+   let raw=word(n).to_lowercase();let neg=n["tag"].as_str().is_some_and(|t|t.contains("Polarity=Neg"))||rel(n)=="neg"||pack.is_some_and(|p|p.surface["negativeForms"].get(&raw).is_some())||language=="en"&&matches!(raw.as_str(),"not"|"never");
+   let original=source_lexical_forms::token_forms(model,n,memory/2)?;
+   matrix_negative|=neg;
+   let grammatical_support=rel(n)=="aux"&&n["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin"))&&language=="en"&&original.keys().any(|v|v=="do");
+   unresolved_force|=!neg&&!grammatical_support;
+   matrix_operators.push(json!({"actualOriginalVolitionalModifier":n,"actualOriginalLexicalMorphology":original,"actualMatrixNegation":neg,"actualPureGrammaticalSupport":grammatical_support,"actualMatrixForceQualificationRetained":true}));continue;
+  }
+  return Ok(None);
  }
  let mut gi=local_ids(nodes,gid,&all);covered.extend(gi.iter().copied());gi.extend(controller_ids);
- let Some(desired)=clause(s,language,model,g,rank,&gi,gid,controller,grant,cancel)?else{return Ok(None);};
+ let Some(desired)=clause(s,language,model,g,rank,&gi,gid,controller,true,grant,cancel)?else{return Ok(None);};
  let mut guards=vec![];
  for edge in &edges{let Some(r)=edge["guardClauseRoot"].as_u64()else{return Ok(None);};let local=local_ids(nodes,r,&all);
   if local.iter().any(|i|!covered.insert(*i)){return Ok(None);}
-  let Some(content)=clause(s,language,model,g,rank,&local,r,None,grant,cancel)?else{return Ok(None);};
+  let Some(content)=clause(s,language,model,g,rank,&local,r,None,false,grant,cancel)?else{return Ok(None);};
   guards.push(json!({"originalScopeEdge":edge,"content":content}));
  }
  if nodes.iter().any(|n|id(n).is_none_or(|i|!covered.contains(&i))){return Ok(None);}
- let negative=children(nodes,mid).any(|n|n["tag"].as_str().is_some_and(|t|t.contains("Polarity=Neg"))||matches!(word(n).to_lowercase().as_str(),"not"|"never"));
+ let negative_markers=matrix_operators.iter().filter(|r|r["actualMatrixNegation"]==true).filter_map(|r|r["actualOriginalVolitionalModifier"]["surface"].as_str().map(str::to_lowercase)).collect::<BTreeSet<_>>();
+ let negative_qualified=!matrix_negative||if language=="fr"{negative_markers.contains("pas")&&negative_markers.iter().all(|v|matches!(v.as_str(),"pas"|"ne"|"n'"))}else{negative_markers.len()==1};
+ let negative=matrix_negative&&negative_qualified;unresolved_force|=!negative_qualified;
  let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null);
- Ok(Some(json!({"originalVolitionalMatrix":witnesses,"ownerSubjectSourceSpan":owners[0]["byteSpan"],"matrixRoot":mid,"goalRoot":gid,"matrixNegated":negative,"desiredContent":desired,"scopedGuards":guards,"originalSourceGraph":g,"originalSourceObligationContract":contract,"allOriginalSourceTokensRepresented":true,"controllerNotInvented":true,"ownerGoalNotCurrentExecutionAuthority":true})))
+ Ok(Some(json!({"originalVolitionalMatrix":witnesses,"ownerSubjectSourceSpan":owners[0]["byteSpan"],"matrixRoot":mid,"goalRoot":gid,"matrixNegated":negative,"actualVolitionalNegativeScopeQualified":negative_qualified,"actualOriginalVolitionalOperators":matrix_operators,"actualVolitionalForceUnresolved":unresolved_force,"actualOriginalOwnerGoalRepairOperator":repair,"desiredContent":desired,"scopedGuards":guards,"originalSourceGraph":g,"originalSourceObligationContract":contract,"allOriginalSourceTokensRepresented":true,"controllerNotInvented":true,"ownerGoalNotCurrentExecutionAuthority":true})))
 }
-fn assess(s:&Interaction,reading:&Value)->R<Value>{
+fn goal_proof(s:&Interaction,a:&Atom,grant:&Value,remaining:&mut u64,c:&AtomicBool)->R<Value>{
+ if a.predicate!="source_scoped_predication"{if *remaining==0{return Ok(json!({"status":"unknown","closureComplete":false,"actualOriginalGoalProofDeferredByGrant":true}));}*remaining-=1;let mut proof=s.knowledge.query(a,s.time)?;if proof["closureComplete"]!=true{proof["actualPartialOriginalNativeStatus"]=proof["status"].clone();proof["status"]=json!("unknown");}return Ok(proof);}
+ let mut local=grant.clone();local["work"]=json!(*remaining);let result=scoped_predication::evaluation::branch::advance(s,a,&[],&[],None,&local,c)?;
+ *remaining=remaining.saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0).max(1));
+ if result["complete"]==true{
+  let mut proof=result["actualScopedBranchProof"].clone();proof["closureComplete"]=json!(true);
+  if *remaining>0{let mut conditional=grant.clone();conditional["work"]=json!(*remaining);
+   if let Some(extra)=composed_scope::direct_declared_conditional_proof(s,a,None,&conditional,c)?{
+    *remaining=remaining.saturating_sub(extra["progress"]["workThisGrant"].as_u64().unwrap_or(0));
+    if extra["complete"]==true{if let Some(row)=extra["actualScopedGroundProofs"].as_array().and_then(|v|v.first()).filter(|r|r["actualIsolatedSourceProof"]["actualOwnerConditionalRuleWitnesses"].as_array().is_some_and(|v|!v.is_empty())){
+     let direct=proof["status"].as_str().unwrap_or("");let derived=row["actualScopedBranchStatus"].as_str().unwrap_or("");let status=(if matches!(direct,"inconsistent")||direct=="supported"&&derived=="refuted"||direct=="refuted"&&derived=="supported"{"inconsistent"}else if matches!(direct,"supported"|"refuted"){direct}else{derived}).to_owned();
+     proof["status"]=json!(status);proof["actualOwnerConditionalGoalEvidenceProof"]=extra;
+    }}else{proof["closureComplete"]=json!(false);proof["actualCurrentDirectRoleSupportBeforeConditionalClosure"]=proof["status"].clone();proof["status"]=json!("unknown");proof["actualAdditionalSourceRuleProofDeferred"]=extra;}
+   }
+  }Ok(proof)
+ }
+ else{Ok(json!({"status":"unknown","closureComplete":false,"actualOriginalGoalRoleProofDeferredByGrant":true,"actualOriginalScopeProgress":result["progress"],"actualOriginalProofContinuation":result["checkpoint"],"actualOriginalProofBlocker":result["blocker"],"absenceIsFalse":false}))}
+}
+fn assess(s:&Interaction,reading:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+ let mut remaining=grant["work"].as_u64().unwrap_or(0);
  let mut guards=vec![];let mut targets=vec![];let mut direct_state=vec![];
  for g in reading["scopedGuards"].as_array().into_iter().flatten(){
   let atoms=decode::<Vec<Atom>>(&g["content"]["atoms"],"original conditional goal guard")?;let mut results=vec![];
-  for a in atoms{let result=s.knowledge.query(&a,s.time)?;results.push(json!({"atom":a,"actualProof":result}));}
+  for a in atoms{let result=goal_proof(s,&a,grant,&mut remaining,c)?;results.push(json!({"atom":a,"actualProof":result}));}
   let nested=g["originalScopeEdge"]["scopeParent"]!=reading["matrixRoot"]&&g["originalScopeEdge"]["scopeParent"]!=reading["goalRoot"];
   let support=results.iter().all(|r|r["actualProof"]["status"]=="supported");let refuted=results.iter().any(|r|r["actualProof"]["status"]=="refuted");let conflicting=results.iter().any(|r|r["actualProof"]["status"]=="inconsistent");
   let status=if conflicting{"conflicting"}else if support{"supported"}else if refuted{"refuted"}else{"unknown"};
@@ -112,10 +154,10 @@ fn assess(s:&Interaction,reading:&Value)->R<Value>{
   if !nested{direct_state.push(applicability);}
   guards.push(json!({"originalGuard":g,"currentUnderlyingEvidence":results,"guardStatus":status,"applicability":applicability,"unknownNotFalse":true}));
  }
- for a in decode::<Vec<Atom>>(&reading["desiredContent"]["atoms"],"original conditional desired content")?{targets.push(json!({"atom":a,"actualProof":s.knowledge.query(&a,s.time)?,"desireOrIntentionNotProvedByContent":true}));}
+ for a in decode::<Vec<Atom>>(&reading["desiredContent"]["atoms"],"original conditional desired content")?{targets.push(json!({"atom":a,"actualProof":goal_proof(s,&a,grant,&mut remaining,c)?,"desireOrIntentionNotProvedByContent":true}));}
  let nested=guards.iter().any(|g|g["applicability"]=="nested-condition-scope-retained-not-flattened");
  let applicable=if direct_state.iter().any(|v|matches!(*v,"exception-established"|"necessary-condition-explicitly-refuted")){"explicit-condition-blocks-applicability"}else if nested||direct_state.iter().any(|v|matches!(*v,"condition-unresolved"|"trigger-not-established"|"temporal-trigger-needs-occurrence-scope")){"scope-or-trigger-unresolved"}else if direct_state.iter().any(|v|*v=="trigger-established"||*v=="exception-excluded-by-evidence"){"stated-trigger-supported-read-only"}else{"necessary-condition-met-not-sufficient"};
- Ok(json!({"conditionAssessments":guards,"desiredContentAssessments":targets,"applicabilityStatus":applicable,"allScopesIndependentlyRetained":true,"actualGoalFulfillmentEstablished":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"conditionAssessments":guards,"desiredContentAssessments":targets,"applicabilityStatus":applicable,"allScopesIndependentlyRetained":true,"actualGoalFulfillmentEstablished":false,"actualNativeSourceProofWork":grant["work"].as_u64().unwrap_or(0).saturating_sub(remaining),"externalEffectsAuthorized":false}))
 }
 fn surface(s:&Interaction,a:&Value,grant:&Value,cancel:&AtomicBool)->R<String>{
  let a=decode::<Atom>(a,"conditional goal surface")?;if s.language=="en"{if let Some(t)=realize_scoped_leaf(s,&json!(a),grant,cancel)?{return Ok(t);}}
@@ -123,23 +165,61 @@ fn surface(s:&Interaction,a:&Value,grant:&Value,cancel:&AtomicBool)->R<String>{
  Ok(format!("{}{}({})",if a.negative{"not "}else{""},a.predicate,a.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))
 }
 type R<T>=Result<T,String>;
-fn text(s:&Interaction,reading:&Value,assessment:&Value,grant:&Value,cancel:&AtomicBool)->R<String>{
- let desired=reading["desiredContent"]["atoms"].as_array().into_iter().flatten().map(|a|surface(s,a,grant,cancel)).collect::<Result<Vec<_>,_>>()?.join(" ");
- let mut sentences=vec![if reading["matrixNegated"]==true{format!("You have expressed a negative intention concerning: {desired}")}else{format!("Your intended outcome is conditional: {desired}")}];
- for row in assessment["conditionAssessments"].as_array().into_iter().flatten(){
-  let terms=row["currentUnderlyingEvidence"].as_array().into_iter().flatten().map(|a|surface(s,&a["atom"],grant,cancel)).collect::<Result<Vec<_>,_>>()?;
-  let qualification=match row["applicability"].as_str(){Some("trigger-established")=>"The stated trigger is currently supported",Some("trigger-not-established")=>"The trigger is explicitly not supported in the retained facts",Some("exception-established")=>"The stated exception is supported",Some("exception-excluded-by-evidence")=>"The stated exception is explicitly refuted",Some("necessary-condition-met-not-sufficient")=>"This necessary condition is supported, but not sufficient",Some("necessary-condition-explicitly-refuted")=>"This necessary condition is explicitly refuted",Some("nested-condition-scope-retained-not-flattened")=>"A nested condition remains separately scoped",Some("temporal-trigger-needs-occurrence-scope")=>"The temporal trigger needs actual occurrence evidence",_=>"This condition remains unresolved"};
-  sentences.push(format!("{qualification}: {}",terms.join(" ")));
+fn source_content_surface(s:&Interaction,reading:&Value,content:&Value,grant:&Value,c:&AtomicBool)->R<String>{
+ let mut generated=vec![];let mut complete=true;for raw in content["atoms"].as_array().into_iter().flatten(){let atom=decode::<Atom>(raw,"actual original conditional goal content")?;
+  let text=if s.language=="en"{realize_scoped_leaf(s,&json!(atom),grant,c)?}else{surface_graph::realize_multilingual(s,&atom,grant,c)?.and_then(|r|r["text"].as_str().map(str::to_owned))};
+  if let Some(text)=text{generated.push(text);}else{complete=false;}
  }
- sentences.push("This assesses the original goal and its conditions; it does not execute the goal or treat an unobserved outcome as completed.".into());Ok(sentences.join("\n\n"))
+ if complete&&!generated.is_empty(){return Ok(generated.join(" "));}
+ // Preserve the actual retained source-language clause rather than a
+ // fabricated paraphrase of an unknown modifier or nonfinite controller.
+ if let Some(original)=reading["originalSourceObligationContract"]["originalObjective"].as_str(){let mut ranges=content["sourceTokens"].as_array().into_iter().flatten().filter_map(|r|{let a=r["originalSpan"][0].as_u64()?as usize;let b=r["originalSpan"][1].as_u64()?as usize;(original.get(a..b)==r["originalText"].as_str()).then_some((a,b))}).collect::<Vec<_>>();ranges.sort();
+  let mut pieces=vec![];if let Some(&(start,end))=ranges.first(){let(mut a,mut b)=(start,end);for(x,y)in ranges.into_iter().skip(1){if original.get(b..x).is_some_and(|v|v.chars().all(char::is_whitespace)){b=y;}else{if let Some(raw)=original.get(a..b){pieces.push(raw.to_owned());}a=x;b=y;}}if let Some(raw)=original.get(a..b){pieces.push(raw.to_owned());}}
+  if !pieces.is_empty(){let raw=pieces.join(" … ");return Ok(match s.language.as_str(){"fr"=>format!("« {raw} »"),"de"=>format!("„{raw}“"),"ja"=>format!("「{raw}」"),_=>format!("“{raw}”")});}
+ }
+ content["atoms"].as_array().into_iter().flatten().map(|a|surface(s,a,grant,c)).collect::<Result<Vec<_>,_>>().map(|v|v.join(" "))
+}
+fn condition_phrase(language:&str,state:&str)->&'static str{match(language,state){
+ ("fr","trigger-established")=>"Le déclencheur indiqué est étayé",("de","trigger-established")=>"Der angegebene Auslöser ist belegt",("ja","trigger-established")=>"示された開始条件には根拠があります",(_,"trigger-established")=>"The stated trigger is currently supported",
+ ("fr","trigger-not-established")=>"Le déclencheur est explicitement contredit",("de","trigger-not-established")=>"Der Auslöser wird ausdrücklich widerlegt",("ja","trigger-not-established")=>"開始条件は明示的に反証されています",(_,"trigger-not-established")=>"The trigger is explicitly refuted",
+ ("fr","exception-established")=>"L’exception indiquée est étayée",("de","exception-established")=>"Die angegebene Ausnahme ist belegt",("ja","exception-established")=>"例外条件には根拠があります",(_,"exception-established")=>"The stated exception is supported",
+ ("fr","exception-excluded-by-evidence")=>"L’exception est explicitement exclue",("de","exception-excluded-by-evidence")=>"Die Ausnahme ist ausdrücklich ausgeschlossen",("ja","exception-excluded-by-evidence")=>"例外条件は明示的に否定されています",(_,"exception-excluded-by-evidence")=>"The stated exception is explicitly refuted",
+ ("fr","necessary-condition-met-not-sufficient")=>"Cette condition nécessaire est étayée, mais ne suffit pas",("de","necessary-condition-met-not-sufficient")=>"Diese notwendige Bedingung ist belegt, aber nicht hinreichend",("ja","necessary-condition-met-not-sufficient")=>"必要条件には根拠がありますが、十分条件ではありません",(_,"necessary-condition-met-not-sufficient")=>"This necessary condition is supported, but not sufficient",
+ ("fr","necessary-condition-explicitly-refuted")=>"Cette condition nécessaire est explicitement contredite",("de","necessary-condition-explicitly-refuted")=>"Diese notwendige Bedingung ist ausdrücklich widerlegt",("ja","necessary-condition-explicitly-refuted")=>"必要条件は明示的に反証されています",(_,"necessary-condition-explicitly-refuted")=>"This necessary condition is explicitly refuted",
+ ("fr","nested-condition-scope-retained-not-flattened")=>"Cette condition imbriquée conserve sa portée propre",("de","nested-condition-scope-retained-not-flattened")=>"Diese verschachtelte Bedingung behält ihren eigenen Geltungsbereich",("ja","nested-condition-scope-retained-not-flattened")=>"入れ子の条件は独自の範囲のままです",(_,"nested-condition-scope-retained-not-flattened")=>"A nested condition remains separately scoped",
+ ("fr","temporal-trigger-needs-occurrence-scope")=>"Le déclencheur temporel exige une preuve d’occurrence",("de","temporal-trigger-needs-occurrence-scope")=>"Der zeitliche Auslöser erfordert einen tatsächlichen Ereignisbeleg",("ja","temporal-trigger-needs-occurrence-scope")=>"時間条件には実際の発生の根拠が必要です",(_,"temporal-trigger-needs-occurrence-scope")=>"The temporal trigger needs actual occurrence evidence",
+ ("fr",_)=>"Cette condition reste indéterminée",("de",_)=>"Diese Bedingung bleibt ungeklärt",("ja",_)=>"この条件は未確定です",_=>"This condition remains unresolved"
+}}
+fn text(s:&Interaction,reading:&Value,assessment:&Value,grant:&Value,cancel:&AtomicBool)->R<String>{
+ let desired=source_content_surface(s,reading,&reading["desiredContent"],grant,cancel)?;
+ let force_unknown=reading["actualVolitionalForceUnresolved"]==true;let negative=reading["matrixNegated"]==true;
+ let lead=match(s.language.as_str(),force_unknown,negative){
+  ("fr",true,_)=>"La formulation exprime un objectif conditionnel dont la modalité exacte reste à préciser :",("fr",false,true)=>"Votre intention négative porte sur :",("fr",false,false)=>"Votre objectif conditionnel est :",
+  ("de",true,_)=>"Die Aussage bezeichnet ein bedingtes Ziel; die genaue Modalität bleibt offen:",("de",false,true)=>"Deine negative Absicht bezieht sich auf:",("de",false,false)=>"Dein bedingtes Ziel lautet:",
+  ("ja",true,_)=>"条件付きの目標が述べられていますが、正確な意図の強さは未確定です：",("ja",false,true)=>"否定的な意図の対象は：",("ja",false,false)=>"条件付きの目標は：",
+  (_,true,_)=>"This expresses a possible conditional goal; the precise volitional force remains qualified:",(_,false,true)=>"You have expressed a negative intention concerning:",_=>"Your intended outcome is conditional:"
+ };
+ let mut sentences=vec![format!("{lead} {desired}")];
+ for row in assessment["conditionAssessments"].as_array().into_iter().flatten(){let content=&row["originalGuard"]["content"];let terms=source_content_surface(s,reading,content,grant,cancel)?;sentences.push(format!("{}: {terms}",condition_phrase(&s.language,row["applicability"].as_str().unwrap_or(""))));}
+ sentences.push(match s.language.as_str(){"fr"=>"J’évalue les conditions de l’objectif d’origine, sans présumer son accomplissement ni l’exécuter.","de"=>"Damit sind die Bedingungen des ursprünglichen Ziels bewertet; Ausführung oder Erfüllung wird nicht vorausgesetzt.","ja"=>"元の目標と条件を評価しただけで、実行や達成を仮定していません。",_=>"This assesses the original goal and its conditions; it does not execute the goal or treat an unobserved outcome as completed."}.into());Ok(sentences.join("
+
+"))
 }
 fn pin(v:&Value)->R<String>{let mut row=v.clone();row.as_object_mut().map(|m|m.remove("digest"));digest("control.source-conditional-goal",&row)}
-fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["originalSource"].as_str().is_some_and(registered_utterance)&&v["digest"].as_str()==pin(v).ok().as_deref()}
-pub(super) fn rows(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)).take(16).cloned().collect()}
-fn write(s:&mut Interaction,mut r:Value)->R<()>{r["digest"]=json!(pin(&r)?);let mut prior=rows(s);prior.retain(|v|v["originalSource"]!=r["originalSource"]);prior.insert(0,r);prior.truncate(16);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(prior);Ok(())}
+pub(in crate::cognition::workspace) fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["originalSource"].as_str().is_some_and(registered_utterance)&&v["digest"].as_str()==pin(v).ok().as_deref()}
+pub(super) fn verified_record(s:&Interaction,r:&Value)->bool{
+ if !valid(r)||r["projectScope"]!=json!(super::super::meaning_context::project_identity(s)){return false;}
+ let Some(source)=r["originalSource"].as_str()else{return false;};let Some(text)=r["originalText"].as_str()else{return false;};
+ if r["originalSourceTextSha256"]!=asterion_store::persistence::hash(text.as_bytes())||r["conditionalGoalReading"]["allOriginalSourceTokensRepresented"]!=true{return false;}
+ if source==s.source{return text==s.text&&r["originalSourceOffset"].as_u64()==Some(s.source_text_origin_offset);}
+ super::conversation_graph::entries(s).into_iter().any(|e|e["originalSource"]==source&&e["originalText"]==text&&e["originalUtteranceByteSpan"][0]==r["originalSourceOffset"])
+}
+pub(super) fn rows(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)).cloned().collect()}
+fn identity(r:&Value)->&Value{r.get("conditionalGoalIdentity").unwrap_or(&r["originalSource"])}
+fn write(s:&mut Interaction,mut r:Value)->R<()>{r["digest"]=json!(pin(&r)?);let mut prior=rows(s);prior.retain(|v|identity(v)!=identity(&r));prior.insert(0,r);let memory=if s.meaning_memory_grant>0{s.meaning_memory_grant}else{64<<20};let old=crate::cognition::workspace::serialized_extent(&s.discourse[FIELD])?;let resident=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(4).saturating_sub(old.saturating_mul(4));let budget=memory.saturating_sub(resident).saturating_div(8).max(old);let mut used=0u64;let mut deferred=vec![];prior.retain(|row|{let extent=crate::cognition::workspace::serialized_extent(row).unwrap_or(u64::MAX);if used==0||used.saturating_add(extent)<=budget{used=used.saturating_add(extent);true}else{deferred.push(json!({"originalSource":row["originalSource"],"originalTextSha256":row["originalText"].as_str().map(|t|asterion_store::persistence::hash(t.as_bytes())),"actualSourceConditionalGoalIndexDeferredByMemory":true}));false}});if !s.discourse.is_object(){s.discourse=json!({});}s.discourse["sourceConditionalGoalDeferredReferences"]=json!(deferred);s.discourse[FIELD]=json!(prior);Ok(())}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->R<bool>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!s.knowledge.complete()||s.text.len()>2048{return Ok(false);}
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if (s.text.len()as u64).saturating_mul(64)>memory/4||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let language=if s.language=="auto"{automatic_language::candidates(s,grant)?.languages.first().cloned().unwrap_or_else(||"en".into())}else{s.language.clone()};
  if !matches!(language.as_str(),"en"|"fr"|"de"){return Ok(false);}
  let forms=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_lowercase).collect::<BTreeSet<_>>();
@@ -147,29 +227,43 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->R<bool>
  let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory)?};let model=if let Some(p)=pack{&p.model}else if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{return Ok(false);};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/2);
- let mut readings=BTreeMap::new();for(rank,g)in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){if let Some(r)=reading(s,&language,model,g,rank,grant,&mut english,&mut inter,cancel)?{
-  let key=json!([r["desiredContent"]["atoms"],r["matrixNegated"],r["scopedGuards"].as_array().into_iter().flatten().map(|x|json!([x["originalScopeEdge"]["scopeParent"],x["originalScopeEdge"]["conditionKind"],x["content"]["atoms"]])).collect::<Vec<_>>()]).to_string();readings.entry(key).or_insert(r);
+ let repair=cross_context_correction::factorized_marker(s,&language,grant,cancel)?.unwrap_or(Value::Null);
+ let mut readings=BTreeMap::new();for(rank,g)in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){if let Some(r)=reading(s,&language,model,g,rank,grant,&mut english,&mut inter,&repair,cancel)?{
+  let key=json!([r["desiredContent"]["atoms"],r["matrixNegated"],r["actualOriginalVolitionalOperators"],r["scopedGuards"].as_array().into_iter().flatten().map(|x|json!([x["originalScopeEdge"]["scopeParent"],x["originalScopeEdge"]["conditionKind"],x["content"]["atoms"]])).collect::<Vec<_>>()]).to_string();readings.entry(key).or_insert(r);
  }}
- if readings.len()!=1{return Ok(false);}let reading=readings.into_values().next().unwrap();let assessment=assess(s,&reading)?;s.language=language.clone();
+ if readings.len()!=1{return Ok(false);}let reading=readings.into_values().next().unwrap();let assessment=assess(s,&reading,grant,cancel)?;s.language=language.clone();
  let response=text(s,&reading,&assessment,grant,cancel)?;
- let record=json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"originalLanguage":language,"conditionalGoalReading":reading,"currentAssessment":assessment,"knowledgeRevision":s.knowledge.revision,"sourceRoots":[s.source],"externalEffectsAuthorized":false});
- write(s,record.clone())?;
- s.meaning=json!({"act":"source-conditional-goal-assessment","composition":SCHEMA,"originalSource":s.source,"sourceObligationContract":reading["originalSourceObligationContract"],"conditionalGoalContent":reading["desiredContent"],"scopedGuards":reading["scopedGuards"],"readOnly":true,"externalEffectsAuthorized":false});
+ let mut record=json!({"schema":SCHEMA,"conditionalGoalIdentity":digest("control.source-conditional-goal-identity",&json!([s.source,s.source_text_origin_offset,reading["desiredContent"],reading["scopedGuards"]]))?,"originalSource":s.source,"originalText":s.text,"originalLanguage":language,"originalSourceTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalSourceOffset":s.source_text_origin_offset,"projectScope":super::super::meaning_context::project_identity(s),"conditionalGoalReading":reading,"currentAssessment":assessment,"knowledgeRevision":s.knowledge.revision,"sourceRoots":[s.source],"externalEffectsAuthorized":false});
+ record["digest"]=json!(pin(&record)?);write(s,record.clone())?;
+ s.meaning=json!({"act":"source-conditional-goal-assessment","composition":SCHEMA,"originalSource":s.source,"sourceObligationContract":reading["originalSourceObligationContract"],"conditionalGoalContent":reading["desiredContent"],"scopedGuards":reading["scopedGuards"],"actualOriginalConditionalGoalRecord":record,"actualOriginalConditionalGoalSource":s.source,"actualOwnerVolitionalMatrixNegated":reading["matrixNegated"],"actualVolitionalForceUnresolved":reading["actualVolitionalForceUnresolved"],"actualOriginalGoalScopeRoot":reading["goalRoot"],"actualOriginalGoalMatrixRoot":reading["matrixRoot"],"readOnly":true,"externalEffectsAuthorized":false});
  s.answers=json!({"status":"source-conditional-goal-retained","conditionalGoalRecord":record,"externalEffectsAuthorized":false});s.responses.push(json!({"text":response,"basis":"native-source-conditional-goal"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
+pub(super) fn resume_source(s:&mut Interaction,intent:&Value,witness:&Value,language:&str,grant:&Value,cancel:&AtomicBool)->R<bool>{
+ let Some(source)=intent["originalSource"].as_str().filter(|v|registered_utterance(v))else{return Ok(false);};
+
+ // Older retained records predate the project pin; they remain eligible
+ // only when the exact original retained source is independently verified.
+ let mut candidates=rows(s).into_iter().filter(|r|r["originalSource"]==source&&identity(r)==&intent["actualOrigin"]["conditionalGoalIdentity"]&&r["originalText"].as_str().is_some_and(|text|intent["originalTextSha256"]==asterion_store::persistence::hash(text.as_bytes()))&&(r["projectScope"].is_null()||r["projectScope"]==json!(super::super::meaning_context::project_identity(s)))).collect::<Vec<_>>();
+ if candidates.len()!=1{return Ok(false);}let mut record=candidates.pop().unwrap();let reading=record["conditionalGoalReading"].clone();if reading["allOriginalSourceTokensRepresented"]!=true{return Ok(false);}
+ let source_valid=record["originalText"].as_str().is_some_and(|text|super::conversation_graph::entries(s).into_iter().any(|r|r["originalSource"]==source&&r["originalText"]==text&&r["originalUtteranceByteSpan"][0]==record["originalSourceOffset"]));if !source_valid{return Ok(false);}
+ let assessment=assess(s,&reading,grant,cancel)?;s.language=language.into();let response=text(s,&reading,&assessment,grant,cancel)?;
+ record["currentAssessment"]=assessment;record["knowledgeRevision"]=json!(s.knowledge.revision);record["actualCurrentReassessmentSource"]=json!(s.source);record["projectScope"]=json!(super::super::meaning_context::project_identity(s));record["digest"]=json!(pin(&record)?);write(s,record.clone())?;
+ s.meaning=json!({"act":"source-conditional-goal-assessment","composition":SCHEMA,"originalSource":s.source,"actualOriginalConditionalGoalSource":source,"selectedIntentIdentity":intent["identity"],"conditionalGoalContent":reading["desiredContent"],"scopedGuards":reading["scopedGuards"],"actualOriginalConditionalGoalRecord":record,"actualOwnerVolitionalMatrixNegated":reading["matrixNegated"],"actualVolitionalForceUnresolved":reading["actualVolitionalForceUnresolved"],"actualOriginalGoalScopeRoot":reading["goalRoot"],"actualOriginalGoalMatrixRoot":reading["matrixRoot"],"actualCurrentIntentReferenceProof":witness,"sourceRoots":intent["sourceRoots"],"readOnly":true,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"source-conditional-goal-reassessed","conditionalGoalRecord":record,"actualOriginalGoalScopeAndConditionsRevalidated":true,"actualOriginalGoalNotReplacedByReference":true,"externalEffectsAuthorized":false});s.responses.push(json!({"text":response,"basis":"native-original-conditional-goal-continuation"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
+}
 pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->R<()>{
- if s.phase!="done"||s.meaning["act"]!="assert"||!s.knowledge.complete()||budget<64{return Ok(());}
+ if s.phase!="done"||s.meaning["act"]!="assert"||budget<64{return Ok(());}
  let changed=atoms(&s.meaning).unwrap_or_default();if changed.is_empty(){return Ok(());}
- let mut reports=vec![];
- for mut r in rows(s){if cancel.load(Ordering::Acquire)||reports.len()>=4{break;}
+ let mut reports=vec![];let mut remaining=budget;
+ for mut r in rows(s){if cancel.load(Ordering::Acquire)||remaining==0{break;}
   let reading=&r["conditionalGoalReading"];
   let relevant=reading["scopedGuards"].as_array().into_iter().flatten().flat_map(|g|g["content"]["atoms"].as_array().into_iter().flatten()).chain(reading["desiredContent"]["atoms"].as_array().into_iter().flatten()).filter_map(|a|decode::<Atom>(a,"retained conditional goal").ok()).any(|a|changed.iter().any(|x|x.predicate==a.predicate&&x.arguments.len()==a.arguments.len()));
-  if !relevant{continue;}let new=assess(s,reading)?;let prior=r["currentAssessment"]["applicabilityStatus"].clone();r["currentAssessment"]=new.clone();r["knowledgeRevision"]=json!(s.knowledge.revision);
+  if !relevant{continue;}let local=json!({"work":remaining,"memoryBytes":if s.meaning_memory_grant>0{s.meaning_memory_grant}else{64<<20}});let new=assess(s,reading,&local,cancel)?;remaining=remaining.saturating_sub(new["actualNativeSourceProofWork"].as_u64().unwrap_or(0).max(1));let complete=new["conditionAssessments"].as_array().into_iter().flatten().flat_map(|g|g["currentUnderlyingEvidence"].as_array().into_iter().flatten()).all(|p|p["actualProof"]["closureComplete"]==true);if !complete{continue;}let prior=r["currentAssessment"]["applicabilityStatus"].clone();r["currentAssessment"]=new.clone();r["knowledgeRevision"]=json!(s.knowledge.revision);
   if new["applicabilityStatus"]!=prior{reports.push(json!({"originalGoalSource":r["originalSource"],"originalGoalText":r["originalText"],"previousApplicability":prior,"currentApplicability":new["applicabilityStatus"],"currentSourceAssessment":new,"actualObservationSource":s.source,"newExecutionAuthorized":false}));}
   write(s,r)?;
  }
  if !reports.is_empty(){s.answers["conditionalGoalReassessments"]=json!(reports);for r in &reports{s.responses.push(json!({"text":format!("That information also changes the condition assessment for your earlier goal: “{}”. The current state is {}.",r["originalGoalText"].as_str().unwrap_or(""),r["currentApplicability"].as_str().unwrap_or("").replace('-'," ")),"basis":"native-source-conditional-goal-reassessment"}));}}
  Ok(())
 }
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{rows(s).iter().filter_map(|r|r["originalSource"].as_str().map(str::to_owned)).collect()}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{rows(s).iter().filter_map(|r|r["originalSource"].as_str().map(str::to_owned)).chain(s.discourse["sourceConditionalGoalDeferredReferences"].as_array().into_iter().flatten().filter_map(|r|r["originalSource"].as_str().map(str::to_owned))).collect()}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(rows(s).into_iter().filter(|r|r["originalSource"].as_str().is_some_and(|v|!removed.contains(v))).map(|mut r|{r["currentAssessment"]=Value::Null;r["knowledgeRevision"]=Value::Null;r.as_object_mut().map(|m|m.remove("digest"));r["digest"]=json!(pin(&r).unwrap_or_default());r}).collect::<Vec<_>>())}

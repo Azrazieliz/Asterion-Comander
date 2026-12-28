@@ -4,6 +4,8 @@
 //! unverified link is promoted to runtime authority or a fabricated repair.
 use super::{digest,nonempty,repository,resident_bytes,repository_autodiscovery::words};
 #[path="repository_effect_graph.rs"] mod repository_effect_graph;
+#[path="repository_owned_object_protocol.rs"] mod owned_object_protocol;
+pub(super) fn object_protocol(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool)->Result<Option<Value>,String>{owned_object_protocol::investigate(q,objective,discovery,c)}
 pub(super) fn effect_graph(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{repository_effect_graph::analyze(snapshot,objective,memory,c)}
 use serde_json::{json,Value};use std::{cmp::Reverse,collections::{BTreeMap,BTreeSet,BinaryHeap},sync::atomic::{AtomicBool,Ordering}};
 pub(super) fn impact(index:&Value,objective:&str,c:&AtomicBool)->Result<Value,String>{

@@ -1,0 +1,107 @@
+{
+  "schema": "asterion.control.independent-host-competency-study/1",
+  "date": "2026-12-28",
+  "frozenCandidate": {
+    "sourceCommit": "7c6cf15b4fb603830864ed2c9580955ba62d3b25",
+    "sourceTree": "be16ebdd1013871dcf28a272822045210cc9f0ac",
+    "hostBinarySha256": "d3a2d17bdb0528f3edec28f455a37e67ecb3e2fd1b05cb8c22914db59bbc1a24",
+    "actualHostCompilationCompleted": true,
+    "androidExecutionEstablished": false
+  },
+  "originalEngineering": {
+    "objectiveFamily": "unfamiliar seven-file persistent notebook replication and synchronization repository",
+    "independentlyAuthoredDriverSha256": "a89113f9e9eb1a659c1062e8956319c6a85933527f3845e38eae80e0d5024bb1",
+    "originalSourcePin": "4d8aa6e0ca123e6135e9dd2b337c73ba9c944e05f4b2ecd0c05b1763097d8fdb",
+    "originalActualIndependentBehavioralResult": {
+      "actualExecutableRepository": true,
+      "actualIndependentBehavioralCriteria": {
+        "idempotenceSeparateKeys": {
+          "passed": true
+        },
+        "newerRecreation": {
+          "error": "AssertionError",
+          "passed": false
+        },
+        "orderIndependence": {
+          "error": "AssertionError",
+          "passed": false
+        },
+        "peerPersistenceLocalRevisionReport": {
+          "error": "AssertionError",
+          "passed": false
+        },
+        "replicaTieOrdering": {
+          "error": "AssertionError",
+          "passed": false
+        },
+        "tombstonePreserved": {
+          "error": "AssertionError",
+          "passed": false
+        }
+      },
+      "demonstratedBehavioralCriteria": 1
+    },
+    "baseline": {
+      "actualHostBinarySha256": "8ead8df4708911de4971de63dc9092a076a20ab3bcdac8421886f2907a1d943b",
+      "actualIndependentRequestSha256": "1a23f4c0ed4b65ee17f8ef2df70c0ec9a3a3342d3ba717199862dd0a2188c9b6",
+      "state": "native-ended",
+      "elapsedSeconds": 1.4380170899967197,
+      "quanta": 3,
+      "exactReceiptSha256": "b216d02c6141ee46c6d7cc6a9a8221d1807e03a41141f8a18a14f3957ce4a9d9",
+      "actualControlFlowNodeCount": 128,
+      "actualDefectEstablished": false,
+      "candidateSourcePresent": false,
+      "sourceDiagnosisDisposition": "source-entry-discovery-unresolved",
+      "independentCandidateBehavioralCriteriaExecuted": 0
+    },
+    "candidate": {
+      "actualHostBinarySha256": "d3a2d17bdb0528f3edec28f455a37e67ecb3e2fd1b05cb8c22914db59bbc1a24",
+      "actualIndependentRequestSha256": "1a23f4c0ed4b65ee17f8ef2df70c0ec9a3a3342d3ba717199862dd0a2188c9b6",
+      "state": "native-ended",
+      "elapsedSeconds": 0.17806547100190073,
+      "quanta": 3,
+      "exactReceiptSha256": "b216d02c6141ee46c6d7cc6a9a8221d1807e03a41141f8a18a14f3957ce4a9d9",
+      "actualControlFlowNodeCount": 128,
+      "actualDefectEstablished": false,
+      "candidateSourcePresent": false,
+      "sourceDiagnosisDisposition": "source-entry-discovery-unresolved",
+      "independentCandidateBehavioralCriteriaExecuted": 0
+    },
+    "competencyImprovementEstablished": false,
+    "timingQualifiedAsSpeedImprovement": false,
+    "reason": "Both native engines ended without deriving an entry role or a repair candidate. Independently authored criteria executed only on the original repository."
+  },
+  "originalComplexVisual": {
+    "originalPublisher": "US Geological Survey",
+    "originalSourceUrl": "https://water.usgs.gov/edu/graphics/watercycle-usgs.pdf",
+    "originalPdfSha256": "4913ba12d08b0bce88e9d1a0d801a6e77458dd8d4bb85317e72929cee2550613",
+    "originalRasterSha256": "80ade11b1c2ba9f64b6c14816b46cd34235a2aa57619a69c93a6dbbef7d1c5e2",
+    "originalRasterDimensions": [
+      1200,
+      835
+    ],
+    "actualNativeObservationSeconds": 56.21,
+    "nativeObserverCount": 2,
+    "nativeObservationReceiptSha256": "63013119977e58dea0cab2ec330d39dc0710247118e1316a489790c8f490ad03",
+    "ordinaryInteractionFirstTurnAnswer": null,
+    "ordinaryInteractionRenewalCount": 11,
+    "ordinaryInteractionElapsedSecondsBeforeStop": 207.699,
+    "actualOrdinaryInteractionBlocker": {
+      "detail": "E_RESOURCE: original structured document relational witness extent",
+      "kind": "resource"
+    },
+    "independentCriteriaDemonstrated": 0,
+    "independentCriteriaUnassessed": 8,
+    "actualBaselineRepeated": false,
+    "qualificationDisposition": "unassessed-no-ordinary-response",
+    "competencyImprovementEstablished": false
+  },
+  "rootCauseInspection": {
+    "sourceLexicalMisrouting": "Substring match on ratio in ordinary concept words invoked generic structured computation.",
+    "sourceEvidenceMismatch": "Native visual evidence capsule was expanded as generic document fields.",
+    "fixedWitnessLimit": "depth > 16 or facts > 2048 irrespective of grant prevented continuation.",
+    "sourceCorrectionsNotYetRuntimeQualified": true,
+    "heldAssessmentNotUsedForTraining": true
+  },
+  "overallCompetencyImprovementEstablished": false
+}

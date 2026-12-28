@@ -65,7 +65,8 @@ fn lexical_witness(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Optio
  let review=concepts.iter().any(|r|r["kind"]=="review");
  let imperative_review=imperative&&concepts.iter().any(|r|r["kind"]=="review"&&matches!(r["surface"].as_str().unwrap_or("").to_lowercase().as_str(),"report"|"review"|"check"));
  if !(review&&(question||imperative_review)||correction_marker&&!question){return Ok(None);}
- Ok(Some(json!({"language":language,"originalOwnerSource":s.source,"originalOwnerText":s.text,"operation":if correction_marker&&!question{"correction-proposal"}else{"review"},"sourceGraph":graph,"sourceConcepts":concepts,"sourceMentions":mentions,"deictic":deictic,"sourceQuestion":question,"sourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&Value::Null).unwrap_or(Value::Null),"hostWorkIntentDoesNotAuthorizeExecution":true})))
+ let original_repair=if correction_marker&&!question{super::super::cross_context_correction::factorized_marker(s,&language,grant,cancel)?.unwrap_or(Value::Null)}else{Value::Null};
+ Ok(Some(json!({"language":language,"originalOwnerSource":s.source,"originalOwnerText":s.text,"actualOriginalOwnerRepairOperator":original_repair,"operation":if correction_marker&&!question{"correction-proposal"}else{"review"},"sourceGraph":graph,"sourceConcepts":concepts,"sourceMentions":mentions,"deictic":deictic,"sourceQuestion":question,"sourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&Value::Null).unwrap_or(Value::Null),"hostWorkIntentDoesNotAuthorizeExecution":true})))
 }
 fn work_candidates(s:&Interaction,w:&Value,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mut exact=vec![];let mut proposed=vec![];let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);

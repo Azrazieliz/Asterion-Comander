@@ -1695,6 +1695,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.meaning["act"]=="provide-goal-input"{goal_input::interpret_meaning(s,grant)?;return Ok(());}
             goal_input::clear(s);
             if !dialogue::role_equivalence_apply(s,grant,cancel)?{return Ok(());}
+            let _=dialogue::adopt_repaired_goal_first(s,grant,cancel)?;
             dialogue::annotate_history(s);
             let _=meaning_context::admit(s)?;
             let act=s.meaning["act"].as_str().unwrap_or("").to_owned();

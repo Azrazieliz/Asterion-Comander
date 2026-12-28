@@ -65,9 +65,24 @@ fn observed_collections<'a>(source:&'a Source,facts:&[EvidenceFact])->Vec<Rows<'
  }
  collections.into_iter().filter_map(|(path,(rows,fields))|(!fields.is_empty()).then_some(Rows{path,rows,fields})).collect()
 }
-fn evidence<'a>(facts:&'a [EvidenceFact],path:&str,value:&Value,count:bool)->Option<&'a EvidenceFact>{
- let predicate=if count{"tool_observed_collection_count"}else{"tool_observed_field"};let office=if count{"office_observed_collection_count"}else{"office_observed_field"};let original=if count{"original_json_observed_collection_count"}else{"original_json_observed_field"};
- facts.iter().find(|f|(f.predicate==predicate||f.predicate==office||f.predicate==original)&&f.arguments.get(1).and_then(Value::as_str)==Some(path)&&f.arguments.get(2)==Some(value))
+struct EvidenceIndex<'a>{fields:BTreeMap<&'a str,&'a EvidenceFact>,counts:BTreeMap<&'a str,&'a EvidenceFact>}
+impl<'a> EvidenceIndex<'a>{
+ fn new(facts:&'a [EvidenceFact])->Self{
+  let mut index=Self{fields:BTreeMap::new(),counts:BTreeMap::new()};
+  for f in facts{
+   let Some(p)=f.arguments.get(1).and_then(Value::as_str)else{continue;};
+   let slot=match f.predicate.as_str(){
+    "tool_observed_collection_count"|"office_observed_collection_count"|"original_json_observed_collection_count"=>&mut index.counts,
+    "tool_observed_field"|"office_observed_field"|"original_json_observed_field"=>&mut index.fields,
+    _=>continue
+   };
+   slot.entry(p).or_insert(f);
+  }index
+ }
+ fn find(&self,path:&str,value:&Value,count:bool)->Option<&'a EvidenceFact>{
+  let f=if count{self.counts.get(path)}else{self.fields.get(path)}?;
+  (f.arguments.get(2)==Some(value)).then_some(*f)
+ }
 }
 fn witness(f:&EvidenceFact,path:&str)->Value{json!({"factId":f.id,"path":path,"observedValue":f.arguments.get(2),"sourceRoots":f.sources})}
 fn field_score(phrase:&str,path:&str)->usize{let query=query_terms(phrase);let scoped=terms(path);let terminal=terms(path.rsplit('/').next().unwrap_or(""));query.intersection(&scoped).count()+2*query.intersection(&terminal).count()}
@@ -102,10 +117,11 @@ fn matches_filter(actual:&Value,expected:&Value,op:&str)->bool{
 pub(crate) fn ratio_query(question:&str,source:&Source,facts:&[EvidenceFact])->Result<Option<(Value,String,Vec<Value>)>,String>{
  let q=question.to_lowercase();let tokens=words(&q);let percent=tokens.iter().any(|w|w=="percentage");if !percent&&!tokens.iter().any(|w|w=="ratio"){return Ok(None);}
  let (num,den)=if let Some((a,b))=q.split_once(" to "){(a,b)}else if let Some((_,rest))=q.split_once(" of "){if let Some((den,num))=rest.split_once(" is ").or_else(||rest.split_once(" are ")){(num,den)}else{return Ok(None)}}else{return Ok(None)};
- let fields=facts.iter().filter_map(|f|{if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"original_json_observed_field"){return None;}let p=f.arguments.get(1)?.as_str()?;let v=source.payload.pointer(p)?;if !v.is_number()||Some(v)!=f.arguments.get(2){return None;}Some((p.to_owned(),v.clone()))}).collect::<BTreeMap<_,_>>();let numeric=fields.keys().cloned().collect::<Vec<_>>();
+ let collection_paths=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_collection_count"|"office_observed_collection_count"|"original_json_observed_collection_count")).filter_map(|f|f.arguments.get(1).and_then(Value::as_str)).collect::<BTreeSet<_>>();
+ let fields=facts.iter().filter_map(|f|{if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"original_json_observed_field"){return None;}let p=f.arguments.get(1)?.as_str()?;if p.match_indices('/').any(|(i,_)|collection_paths.contains(&p[..i])){return None;}let v=source.payload.pointer(p)?;if !v.is_number()||Some(v)!=f.arguments.get(2){return None;}Some((p.to_owned(),v.clone()))}).collect::<BTreeMap<_,_>>();let numeric=fields.keys().cloned().collect::<Vec<_>>();
  let Some(a)=unique_field(num,numeric.clone().into_iter())else{return Ok(None)};let Some(b)=unique_field(den,numeric.into_iter())else{return Ok(None)};
  if a==b{return Ok(None);}let av=&fields[&a];let bv=&fields[&b];let x=av.as_f64().unwrap_or(0.);let y=bv.as_f64().unwrap_or(0.);if !x.is_finite()||!y.is_finite()||y==0.{return Ok(None);}
- let Some(af)=evidence(facts,&a,av,false)else{return Ok(None)};let Some(bf)=evidence(facts,&b,bv,false)else{return Ok(None)};
+ let index=EvidenceIndex::new(facts);let Some(af)=index.find(&a,av,false)else{return Ok(None)};let Some(bf)=index.find(&b,bv,false)else{return Ok(None)};
  let v=x/y*if percent{100.}else{1.};if !v.is_finite(){return Ok(None);}
  let plan=json!({"operation":if percent{"percentage"}else{"ratio"},"numeratorPath":a,"denominatorPath":b,"observedNumerator":av,"observedDenominator":bv,"result":v,"approximateDecimal":true});
  let answer=if percent{format!("The observed {} is {:.2}% of {}.",a,v,b)}else{format!("The observed ratio of {} to {} is {:.4}.",a,b,v)};
@@ -125,21 +141,21 @@ pub(crate) fn collection_query(question:&str,source:&Source,facts:&[EvidenceFact
  let op=if has(&["average","mean"]){"mean"}else if has(&["sum"]){"sum"}else if has(&["highest","largest","maximum"]){"max"}else if has(&["lowest","smallest","minimum"]){"min"}else if has(&["count"])||t.windows(2).any(|w|matches!((w[0].as_str(),w[1].as_str()),("how","many")|("number","of"))){"count"}else{return Ok(None)};
  let mut rows=observed_collections(source,facts);if rows.is_empty(){return Ok(None);}
  rows.sort_by(|a,b|row_field_score(&q,b).cmp(&row_field_score(&q,a)));
- if rows.len()>1&&row_field_score(&q,&rows[0])==row_field_score(&q,&rows[1]){return Ok(None);}let rows=&rows[0];let Some(count_fact)=evidence(facts,&rows.path,&json!(rows.rows.len()),true)else{return Ok(None)};
+ if rows.len()>1&&row_field_score(&q,&rows[0])==row_field_score(&q,&rows[1]){return Ok(None);}let rows=&rows[0];let index=EvidenceIndex::new(facts);let Some(count_fact)=index.find(&rows.path,&json!(rows.rows.len()),true)else{return Ok(None)};
  let filters=filters(&q,rows)?;if op=="count"&&filters.is_empty()&&q.contains(" are ")&&!q.contains(" are there"){return Err("E_INPUT: conditional count needs a uniquely established observed field/value predicate".into());}
  let mut selected=Vec::new();let mut witnesses=vec![witness(count_fact,&rows.path)];
- for(i,row)in rows.rows.iter().enumerate(){let mut include=true;for(field,value,op)in &filters{let Some(v)=row.pointer(field)else{include=false;continue;};let path=format!("{}/{i}{field}",rows.path);let Some(f)=evidence(facts,&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));include&=matches_filter(v,value,op);}if include{selected.push((i,row));}}
+ for(i,row)in rows.rows.iter().enumerate(){let mut include=true;for(field,value,op)in &filters{let Some(v)=row.pointer(field)else{include=false;continue;};let path=format!("{}/{i}{field}",rows.path);let Some(f)=index.find(&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));include&=matches_filter(v,value,op);}if include{selected.push((i,row));}}
  let (group,measure_phrase)=if let Some((a,b))=q.rsplit_once(" by "){(unique_field(b,rows.fields.iter().cloned()),a)}else{(None,q.as_str())};
  if q.contains(" by ")&&group.is_none(){return Ok(None);}
  let measure=if op=="count"{None}else{let numeric=rows.fields.iter().filter(|p|rows.rows.iter().all(|r|r.pointer(p).is_some_and(Value::is_number))).cloned();unique_field(measure_phrase,numeric)};
  if op!="count"&&measure.is_none(){return Ok(None);}
  let mut groups=BTreeMap::<String,Vec<(usize,&Value)>>::new();
- for(i,row)in selected.iter().copied(){if let Some(group)=&group{let Some(v)=row.pointer(group)else{return Ok(None)};let path=format!("{}/{i}{group}",rows.path);let Some(f)=evidence(facts,&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));groups.entry(group_key(v)).or_default().push((i,row));}else{groups.entry("all".into()).or_default().push((i,row));}}
+ for(i,row)in selected.iter().copied(){if let Some(group)=&group{let Some(v)=row.pointer(group)else{return Ok(None)};let path=format!("{}/{i}{group}",rows.path);let Some(f)=index.find(&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));groups.entry(group_key(v)).or_default().push((i,row));}else{groups.entry("all".into()).or_default().push((i,row));}}
  if group.is_none()&&groups.is_empty(){groups.insert("all".into(),vec![]);}
  let mut results=Vec::new();for(label,rows_out)in groups{
-  let mut values=Vec::new();for(i,row)in &rows_out{if let Some(measure)=&measure{let Some(v)=row.pointer(measure)else{return Ok(None)};let path=format!("{}/{i}{measure}",rows.path);let Some(f)=evidence(facts,&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));values.push(v);}else{values.push(*row);}}
+  let mut values=Vec::new();for(i,row)in &rows_out{if let Some(measure)=&measure{let Some(v)=row.pointer(measure)else{return Ok(None)};let path=format!("{}/{i}{measure}",rows.path);let Some(f)=index.find(&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));values.push(v);}else{values.push(*row);}}
   let Some(result)=aggregate(op,&values)else{return Ok(None)};
-  let mut extrema=vec![];if matches!(op,"min"|"max"){for(i,row)in &rows_out{if row.pointer(measure.as_ref().unwrap()).and_then(Value::as_f64)==result.as_f64(){let identity=row.pointer("/id").or_else(||row.pointer("/name"));if let Some(id)=identity{let field=if row.pointer("/id").is_some(){"/id"}else{"/name"};let path=format!("{}/{i}{field}",rows.path);let Some(f)=evidence(facts,&path,id,false)else{return Ok(None)};witnesses.push(witness(f,&path));extrema.push(json!({"rowPath":format!("{}/{i}",rows.path),"identity":id}));}else{extrema.push(json!({"rowPath":format!("{}/{i}",rows.path)}));}}}}
+  let mut extrema=vec![];if matches!(op,"min"|"max"){for(i,row)in &rows_out{if row.pointer(measure.as_ref().unwrap()).and_then(Value::as_f64)==result.as_f64(){let identity=row.pointer("/id").or_else(||row.pointer("/name"));if let Some(id)=identity{let field=if row.pointer("/id").is_some(){"/id"}else{"/name"};let path=format!("{}/{i}{field}",rows.path);let Some(f)=index.find(&path,id,false)else{return Ok(None)};witnesses.push(witness(f,&path));extrema.push(json!({"rowPath":format!("{}/{i}",rows.path),"identity":id}));}else{extrema.push(json!({"rowPath":format!("{}/{i}",rows.path)}));}}}}
   results.push(json!({"group":label,"rowCount":rows_out.len(),"value":result,"extremaRows":extrema}));
  }
  let filter_rows=filters.iter().map(|(p,v,op)|json!({"field":p,"comparisonValue":v,"operator":op})).collect::<Vec<_>>();

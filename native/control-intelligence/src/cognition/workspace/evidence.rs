@@ -484,8 +484,13 @@ impl Evidence{
     pub(super) fn explanatory_prose_documents(&self)->Result<Value,String>{
         let mut rows=self.explanatory_documents()?;if let Some(array)=rows.as_array_mut(){array.retain(|d|d["originalText"].as_str().is_some_and(|text|!is_vector_document(text)));}Ok(rows)
     }
-    pub(super) fn goal_workflow_sources(&self)->Result<(Value,Value),String>{
+    pub(super) fn goal_workflow_sources(&self)->Result<(Value,Value),String>{self.workflow_sources(false,512*1024)}
+    /// A relational document consumer has no reason to serialize or parse
+    /// perception graphs, code evidence, or renderer internals.
+    pub(super) fn structured_relational_workflow_sources(&self,memory:u64)->Result<(Value,Value),String>{self.workflow_sources(true,memory/4)}
+    fn workflow_sources(&self,documents_only:bool,max_source_bytes:u64)->Result<(Value,Value),String>{
         let mut scopes=Vec::new();let mut observations=Vec::new();
+        let mut available=max_source_bytes;
         for source in self.sources.iter(){
             let kind=match source.kind.as_str(){
                 "document"|"retained-conditional-document"=>"reviewed-original-document",
@@ -494,15 +499,22 @@ impl Evidence{
                 "typed-observation" if source.source_root.starts_with("reviewed-repository:")=>"reviewed-repository-observation",
                 _=>continue
             };
+            if documents_only&&kind!="reviewed-original-document"{continue;}
             if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: current workflow source bytes changed".into());
             }
             let scope=digest("control.goal-workflow.current-reviewed-source",&json!([source.source_root,source.source_revision,source.source_sha256,kind]))?;
             let label=source.label.as_deref().unwrap_or(&source.source_root);
-            scopes.push(json!({"sourceId":source.source_root,"sourceKind":kind,"scopeDigest":scope,
+            let mut scope_row=json!({"sourceId":source.source_root,"sourceKind":kind,"scopeDigest":scope,
                 "name":label,"description":"Currently admitted original source; an unavailable structured field must be observed separately.",
-                "ownerSelected":true,"externalEffectsAuthorized":false}));
-            if source.text.len()<=512*1024&&serde_json::from_str::<Value>(&source.text).ok().is_some_and(|v|v.is_object()||v.is_array()){
+                "ownerSelected":true,"externalEffectsAuthorized":false});
+            if documents_only{
+                scope_row["structuredSourceDeferred"]=json!(source.text.len() as u64>available&&matches!(source.text.trim_start().as_bytes().first(),Some(b'{'|b'[')));
+                scope_row["sourceBytes"]=json!(source.text.len());
+            }
+            scopes.push(scope_row);
+            if source.text.len() as u64<=(if documents_only{available}else{max_source_bytes})&&serde_json::from_str::<Value>(&source.text).ok().is_some_and(|v|v.is_object()||v.is_array()){
+                if documents_only{available=available.saturating_sub(source.text.len() as u64);}
                 observations.push(json!({"sourceId":source.source_root,"sourceKind":kind,"sourceScopeDigest":scope,
                     "sourceSha256":source.source_sha256,"sourceJson":source.text,
                     "originalSourceSelected":true,"externalEffectsAuthorized":false}));
