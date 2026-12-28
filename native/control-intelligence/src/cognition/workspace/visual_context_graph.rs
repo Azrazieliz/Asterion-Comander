@@ -76,7 +76,7 @@ pub(super) fn unified_artifact_scene_with_intent(s:&Interaction,objective:&str,p
  // exactly the same reviewed graph and source-native context as live
  // perception. Do not run the legacy full goal pipeline or duplicate its
  // scene construction: native unified analysis already has goal attention.
- let reviewed=s.evidence.original_visual_facts().next().is_some();let(built,admission)=if reviewed{source_graph_adaptive_admission::acquire(s,objective,grant,c)?}else{(None,Value::Null)};let graph_available=built.is_some();let g=built.unwrap_or_else(||Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0,outgoing:BTreeMap::new(),incoming:BTreeMap::new()});
+ let reviewed=s.evidence.original_visual_facts().next().is_some();let(built,admission)=if reviewed{admitted_graph(s,objective,grant,c)?}else{(None,Value::Null)};let graph_available=built.is_some();let g=built.unwrap_or_else(||std::sync::Arc::new(Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0,outgoing:BTreeMap::new(),incoming:BTreeMap::new()}));
  let mut goal=json!({"actualPreparedOriginalNativeSourceGoalScopes":prepared});if graph_available{goal["actualOpenPerceptualConceptContext"]=source_open_perceptual_concept::analyze_with_admission(s,&g,objective,grant,admission["actualDeferredMeaningfulSourceFactCount"].as_u64().unwrap_or(0)==0,c)?;goal["actualPerceptualNativeSemanticPropositionContext"]=source_perceptual_semantic_propositions::analyze(s,&g,objective,grant,c)?;goal["actualSourceUnlabeledEventRelations"]=source_unlabeled_event_relations::analyze(s,&g,objective,grant,c)?;}if reviewed{if let Some(av)=super::source_elysium_av_context::analyze_with_intent(s,prepared,grant,c)?{goal["actualSameLeaseVoiceAndVisualSourceContext"]=av;}}
  let mut state=source_unified_scene::analyze(s,&g,&goal,objective,grant,c)?;if state.is_object(){state["actualSharedOriginalSourceOpenConceptContext"]=goal["actualOpenPerceptualConceptContext"].clone();state["actualSharedOriginalSourceNativeSemanticPropositionContext"]=goal["actualPerceptualNativeSemanticPropositionContext"].clone();state["actualSharedOriginalSourceUnlabeledEventRelations"]=goal["actualSourceUnlabeledEventRelations"].clone();state["actualOrdinarySharedPerceptualSourceAcquisition"]=json!({"actualReviewedVisualSourcePresent":reviewed,"actualSourceGraphAdmitted":graph_available,"actualSourceGraphNodeCount":g.nodes.len(),"actualSourceGraphRelationCount":g.links.len(),"actualOriginalSourceGraphFactCount":g.fact_count,"actualSourceGraphNotAdmittedOrInsufficient":reviewed&&(!graph_available||admission["actualDeferredMeaningfulSourceFactCount"].as_u64().unwrap_or(0)>0),"actualResourceQualifiedOriginalGraphAdmission":admission,"actualOriginalSemanticContextUsed":goal["actualPerceptualNativeSemanticPropositionContext"].is_object(),"actualSourceOpenConceptContextUsed":goal["actualOpenPerceptualConceptContext"].is_object(),"actualExistingSameLeaseAudioVisualContextUsed":goal["actualSameLeaseVoiceAndVisualSourceContext"].is_object(),"originalSourceOnly":true,"newCaptureOrExecutionAuthorized":false});}Ok(state)
 }
@@ -93,7 +93,7 @@ pub(super) fn owner_role_concept_anchors(s:&Interaction)->Vec<Value>{source_unif
 pub(super) fn remember_unified_scene(s:&mut Interaction,state:&Value){source_open_perceptual_concept::remember(s,&state["actualSharedOriginalSourceOpenConceptContext"]);source_perceptual_semantic_propositions::remember(s,&state["actualSharedOriginalSourceNativeSemanticPropositionContext"]);source_unlabeled_event_relations::remember(s,&state["actualSharedOriginalSourceUnlabeledEventRelations"]);source_unified_scene::remember(s,state)}
 /// Same scene cognition for a reviewed live/ordinary source without
 /// rerunning all independent long-form observer interpretations.
-pub(super) fn unified_perceptual_state(s:&Interaction,objective:&str,already_reviewed_av:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{if s.evidence.original_visual_facts().next().is_none(){return Ok(Value::Null);}let(built,admission)=source_graph_adaptive_admission::acquire(s,objective,grant,c)?;let graph_available=built.is_some();let g=built.unwrap_or_else(||Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0,outgoing:BTreeMap::new(),incoming:BTreeMap::new()});let mut goal=json!({"actualSameLeaseVoiceAndVisualSourceContext":already_reviewed_av});if graph_available{goal["actualOpenPerceptualConceptContext"]=source_open_perceptual_concept::analyze_with_admission(s,&g,objective,grant,admission["actualDeferredMeaningfulSourceFactCount"].as_u64().unwrap_or(0)==0,c)?;goal["actualPerceptualNativeSemanticPropositionContext"]=source_perceptual_semantic_propositions::analyze(s,&g,objective,grant,c)?;goal["actualSourceUnlabeledEventRelations"]=source_unlabeled_event_relations::analyze(s,&g,objective,grant,c)?;}let mut scene=source_unified_scene::analyze(s,&g,&goal,objective,grant,c)?;if scene.is_object(){scene["actualSharedOriginalSourceOpenConceptContext"]=goal["actualOpenPerceptualConceptContext"].clone();scene["actualSharedOriginalSourceNativeSemanticPropositionContext"]=goal["actualPerceptualNativeSemanticPropositionContext"].clone();scene["actualSharedOriginalSourceUnlabeledEventRelations"]=goal["actualSourceUnlabeledEventRelations"].clone();scene["actualSharedPerceptualGraphAdmission"]=json!({"actualSourceGraphAdmitted":graph_available,"actualOriginalDirectSourceObservationAdmissionIndependentOfGraph":true,"actualOriginalSourceGraphNodeCount":g.nodes.len(),"actualOriginalSourceGraphRelationCount":g.links.len(),"actualResourceQualifiedOriginalGraphAdmission":admission,"actualSharedForegroundReviewScopePreserved":true});}Ok(scene)}
+pub(super) fn unified_perceptual_state(s:&Interaction,objective:&str,already_reviewed_av:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{if s.evidence.original_visual_facts().next().is_none(){return Ok(Value::Null);}let(built,admission)=admitted_graph(s,objective,grant,c)?;let graph_available=built.is_some();let g=built.unwrap_or_else(||std::sync::Arc::new(Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0,outgoing:BTreeMap::new(),incoming:BTreeMap::new()}));let mut goal=json!({"actualSameLeaseVoiceAndVisualSourceContext":already_reviewed_av});if graph_available{goal["actualOpenPerceptualConceptContext"]=source_open_perceptual_concept::analyze_with_admission(s,&g,objective,grant,admission["actualDeferredMeaningfulSourceFactCount"].as_u64().unwrap_or(0)==0,c)?;goal["actualPerceptualNativeSemanticPropositionContext"]=source_perceptual_semantic_propositions::analyze(s,&g,objective,grant,c)?;goal["actualSourceUnlabeledEventRelations"]=source_unlabeled_event_relations::analyze(s,&g,objective,grant,c)?;}let mut scene=source_unified_scene::analyze(s,&g,&goal,objective,grant,c)?;if scene.is_object(){scene["actualSharedOriginalSourceOpenConceptContext"]=goal["actualOpenPerceptualConceptContext"].clone();scene["actualSharedOriginalSourceNativeSemanticPropositionContext"]=goal["actualPerceptualNativeSemanticPropositionContext"].clone();scene["actualSharedOriginalSourceUnlabeledEventRelations"]=goal["actualSourceUnlabeledEventRelations"].clone();scene["actualSharedPerceptualGraphAdmission"]=json!({"actualSourceGraphAdmitted":graph_available,"actualOriginalDirectSourceObservationAdmissionIndependentOfGraph":true,"actualOriginalSourceGraphNodeCount":g.nodes.len(),"actualOriginalSourceGraphRelationCount":g.links.len(),"actualResourceQualifiedOriginalGraphAdmission":admission,"actualSharedForegroundReviewScopePreserved":true});}Ok(scene)}
 
 pub(super) fn temporal_scene_sequence_statements(v:&Value)->Vec<String>{source_temporal_scene_sequence::statements(v)}
 pub(super) fn remember_temporal_scene_sequence(s:&mut Interaction,v:&Value){source_temporal_scene_sequence::remember(s,v)}
@@ -195,16 +195,35 @@ fn read_cells(root:&str,facts:&[&semantic::Fact])->Vec<Cell>{
 // parse phase. Rebuilding the same large graph is neither new perception nor
 // independent corroboration. Keep a single immutable graph reference on that
 // current request only, with exact source Arc ownership and current grant.
-struct CachedGraph{sources:super::evidence::OriginalSourceSnapshot,source:String,text:String,time:Option<i64>,memory:u64,work:u64,graph:Option<std::sync::Arc<Graph>>}
+struct CachedGraph{sources:super::evidence::OriginalSourceSnapshot,source:String,text:String,time:Option<i64>,memory:u64,work:u64,graph:Option<std::sync::Arc<Graph>>,admission:Option<Value>}
 #[derive(Default)]struct GraphRequestCache{depth:usize,entry:Option<CachedGraph>}
 thread_local!{static GRAPH_REQUEST_CACHE:std::cell::RefCell<GraphRequestCache>=std::cell::RefCell::new(GraphRequestCache::default());}
 pub(super) struct GraphRequestScope{_local:std::marker::PhantomData<std::rc::Rc<()>>}
 pub(super) fn request_scope()->GraphRequestScope{GRAPH_REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.entry=None;}c.depth+=1;});GraphRequestScope{_local:std::marker::PhantomData}}
 impl Drop for GraphRequestScope{fn drop(&mut self){GRAPH_REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.entry=None;}});}}
+fn cached_graph_fits(s:&Interaction,result:&Option<std::sync::Arc<Graph>>,receipt:Option<&Value>,memory:u64)->Result<bool,String>{
+ let extent=match result.as_ref(){None=>0,Some(g)=>super::super::workspace::serialized_extent(&g.nodes)?.saturating_add(super::super::workspace::serialized_extent(&g.links)?).saturating_add(super::super::workspace::serialized_extent(&g.outgoing)?).saturating_add(super::super::workspace::serialized_extent(&g.incoming)?).saturating_mul(8)};
+ let extent=extent.saturating_add(if let Some(v)=receipt{super::super::workspace::serialized_extent(v)?.saturating_mul(4)}else{0}).saturating_add((s.text.len()+s.source.len())as u64*4+4096);
+ let resident=super::super::workspace::serialized_extent(s)?.saturating_mul(4);
+ Ok(extent<=memory.saturating_sub(resident)/3)
+}
+/// All ordinary perception routes share one exact, immutable original-source
+/// graph and the same admission receipt. Partial graphs never substitute for
+/// an independently requested complete graph. Repeated word/role reasoning
+/// does not deserialize or reconstruct the original pixel observations.
+fn admitted_graph(s:&Interaction,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Option<std::sync::Arc<Graph>>,Value),String>{
+ stop(c)?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let snapshot=s.evidence.original_source_snapshot();
+ let cached=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==objective&&v.time==s.time&&v.memory==memory&&v.work==work).and_then(|v|v.admission.as_ref().map(|r|(v.graph.clone(),r.clone())))});
+ if let Some(result)=cached{stop(c)?;return Ok(result);}
+ let(graph,admission)=source_graph_adaptive_admission::acquire(s,objective,grant,c)?;let graph=graph.map(std::sync::Arc::new);stop(c)?;
+ let active=GRAPH_REQUEST_CACHE.with(|cache|cache.borrow().depth>0);
+ if active&&cached_graph_fits(s,&graph,Some(&admission),memory)?{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:objective.into(),time:s.time,memory,work,graph:graph.clone(),admission:Some(admission.clone())}));}
+ Ok((graph,admission))
+}
 fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<std::sync::Arc<Graph>>,String>{
  stop(c)?;
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let snapshot=s.evidence.original_source_snapshot();
- let current=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==s.text&&v.time==s.time&&v.memory==memory&&v.work==work).map(|v|v.graph.clone())});
+ let current=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==s.text&&v.time==s.time&&v.memory==memory&&v.work==work&&v.admission.as_ref().is_none_or(|a|a["actualFullOriginalFactInventoryMaterialized"]==true)).map(|v|v.graph.clone())});
  if let Some(result)=current{stop(c)?;return Ok(result);}
  // Even an unavailable full source graph is an exact current-grant result.
  // Repeating the same heavy construction before every specialist cannot
@@ -216,15 +235,7 @@ fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<std::sync::Ar
  stop(c)?;let result=result.map(std::sync::Arc::new);
  let scope=GRAPH_REQUEST_CACHE.with(|cache|cache.borrow().depth>0);
  if scope{
-  let extent=match result.as_ref(){
-   None=>0,
-   Some(g)=>super::super::workspace::serialized_extent(&g.nodes)?.saturating_add(super::super::workspace::serialized_extent(&g.links)?).saturating_add(super::super::workspace::serialized_extent(&g.outgoing)?).saturating_add(super::super::workspace::serialized_extent(&g.incoming)?).saturating_mul(8).saturating_add((s.text.len()+s.source.len())as u64*4+4096)
-  };
-  // Preserve actual request memory for native answer assembly. The cache
-  // holds one Arc, not a second copy, and evicts it on grant/source change.
-  let resident=super::super::workspace::serialized_extent(s)?.saturating_mul(4);
-  let usable=memory.saturating_sub(resident)/3;
-  if extent<=usable{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:s.text.clone(),time:s.time,memory,work,graph:result.clone()}));}
+  if cached_graph_fits(s,&result,None,memory)?{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:s.text.clone(),time:s.time,memory,work,graph:result.clone(),admission:None}));}
  }
  Ok(result)
 }

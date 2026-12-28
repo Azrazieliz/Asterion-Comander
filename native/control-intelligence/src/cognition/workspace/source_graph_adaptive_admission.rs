@@ -34,7 +34,7 @@ pub(super) fn acquire_rows(input:&[(&str,&[Fact])],time:Option<i64>,objective:&s
  }
  if raw_count<=count_limit&&raw_bytes<=memory/3{
   if let Some(g)=build_facts(input.iter().map(|(r,f)|(*r,*f)),time,objective,grant,c)?{
-   return Ok((Some(g),json!({"actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualDeferredMeaningfulSourceFactCount":0,"actualCompleteOriginalFactInventoryWithinGrant":true,"actualOriginalSourceSerializedExtentEstimate":raw_bytes,"originalSourceEvidenceUnchanged":true})));
+   return Ok((Some(g),json!({"actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualDeferredMeaningfulSourceFactCount":0,"actualCompleteOriginalFactInventoryWithinGrant":true,"actualFullOriginalFactInventoryMaterialized":true,"actualOriginalSourceSerializedExtentEstimate":raw_bytes,"originalSourceEvidenceUnchanged":true})));
   }
  }
  let mut picked=vec![Vec::<Fact>::new();inventories.len()];let mut at=vec![0usize;inventories.len()];let mut deferred_first=vec![None::<String>;inventories.len()];let mut remaining=count_limit;let mut bytes=0u64;
@@ -61,6 +61,6 @@ pub(super) fn acquire_rows(input:&[(&str,&[Fact])],time:Option<i64>,objective:&s
  }
  let rows=inventories.iter().enumerate().map(|(i,(root,_))|(*root,picked[i].as_slice()));
  let graph=build_facts(rows,time,objective,grant,c)?;
- let report=json!({"schema":"asterion.control.adaptive-original-perceptual-graph-admission/1","actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualAdmittedMeaningfulSourceFactCount":picked.iter().map(Vec::len).sum::<usize>(),"actualDeferredMeaningfulSourceFactCount":deferred,"actualCompleteOriginalFactInventoryWithinGrant":deferred==0,"actualResourceFairOriginalSourceScopes":scopes,"actualOriginalSourceSelectionMemoryBytes":bytes,"actualOriginalSourceCandidateAdmissionWorkRemaining":remaining,"sourceProjectionRelevanceNotSourceTruth":true,"unadmittedOriginalFactsDoNotDisproveSceneRelation":true,"rawMediaOrSourcePayloadRetainedByReceipt":false,"newCaptureOrExecutionAuthorized":false});
+ let report=json!({"schema":"asterion.control.adaptive-original-perceptual-graph-admission/1","actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualAdmittedMeaningfulSourceFactCount":picked.iter().map(Vec::len).sum::<usize>(),"actualDeferredMeaningfulSourceFactCount":deferred,"actualCompleteOriginalFactInventoryWithinGrant":deferred==0,"actualFullOriginalFactInventoryMaterialized":false,"actualResourceFairOriginalSourceScopes":scopes,"actualOriginalSourceSelectionMemoryBytes":bytes,"actualOriginalSourceCandidateAdmissionWorkRemaining":remaining,"sourceProjectionRelevanceNotSourceTruth":true,"unadmittedOriginalFactsDoNotDisproveSceneRelation":true,"rawMediaOrSourcePayloadRetainedByReceipt":false,"newCaptureOrExecutionAuthorized":false});
  Ok((graph,report))
 }
