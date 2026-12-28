@@ -537,9 +537,11 @@ impl Stream{
         let o=self.beam.observe();if o.frames<5{return Value::Null;}
         let symbols=|tokens:&[usize]|tokens.iter().filter_map(|i|self.model.spec.vocabulary.get(*i)).map(String::as_str).collect::<String>();
         let text=|tokens:&[usize]|{let encoded=symbols(tokens);if self.model.spec.encoder_profile.phonetic(){super::phonetic_units::decode(&encoded,&self.model.spec.lexical_prior).ok().map(|d|d.text).unwrap_or_default()}else{encoded}};
-        let alternatives=o.alternatives.iter().take(3).map(|a|json!({"conditionalPartialText":text(&a.tokens),"actualRetainedAcousticTokenSequence":a.tokens,"actualRetainedBeamLogMass":a.log_mass,"conditionalBestAlignmentAnalysisSampleSpans":a.spans.iter().take(128).map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect::<Vec<_>>()})).collect::<Vec<_>>();
+        let phonetic=self.model.spec.encoder_profile.phonetic();let vocab=&self.model.spec.vocabulary;let prior=&self.model.spec.lexical_prior;
+        let alternatives=o.alternatives.iter().take(3).map(|a|{let raw=text(&a.tokens);let(completed,through)=super::source_acoustic_constituent_lattice::completed_prefix(&a.tokens,vocab,phonetic,prior);let exact=raw.starts_with(&completed)&&(raw.get(completed.len()..).is_some_and(|s|s.is_empty()||s.starts_with(char::is_whitespace))||completed.is_empty());json!({"conditionalPartialText":raw,"actualRetainedAcousticTokenSequence":a.tokens,"actualRetainedBeamLogMass":a.log_mass,"conditionalBestAlignmentAnalysisSampleSpans":a.spans.iter().take(128).map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect::<Vec<_>>(),"conditionalCompletedLexicalPrefixText":if exact{completed}else{String::new()},"actualCompletedLexicalPrefixTokenCount":if exact{through}else{0},"unfinishedAcousticLexicalTailNotSemanticInput":true})}).collect::<Vec<_>>();
         if alternatives.first().and_then(|a|a["conditionalPartialText"].as_str()).is_none_or(|v|v.trim().is_empty()){return Value::Null;}
-        json!({"actualScoredAnalysisFrames":o.frames,"actualSharedSurvivingTokenPrefix":o.shared_prefix,"conditionalSharedPrefixText":text(&o.shared_prefix),"actualRetainedBeamAlternatives":alternatives,"actualLeadingSequenceMargin":o.margin(),"prefixMayBeRevised":true,"speechRecognitionAcquired":false,"finalSegment":false,"wordTimingEstablished":false})
+        let(shared_completed,shared_through)=super::source_acoustic_constituent_lattice::completed_prefix(&o.shared_prefix,vocab,phonetic,prior);
+        json!({"actualScoredAnalysisFrames":o.frames,"actualSharedSurvivingTokenPrefix":o.shared_prefix,"conditionalSharedPrefixText":text(&o.shared_prefix),"conditionalSharedClosedLexicalPrefixText":shared_completed,"actualSharedClosedLexicalPrefixTokenCount":shared_through,"actualAcousticClosedLexicalPrefixComposition":true,"actualRetainedBeamAlternatives":alternatives,"actualLeadingSequenceMargin":o.margin(),"prefixMayBeRevised":true,"speechRecognitionAcquired":false,"finalSegment":false,"wordTimingEstablished":false})
     }
 
     pub fn cancel(&mut self){self.failed=true;self.closed=true;self.state.fill(0.0);self.context.retire();self.beam.cancel();}
@@ -576,6 +578,7 @@ impl Stream{
             "sharedSurvivingPrefix":text(&obs.shared_prefix),"finalHypothesis":if refusal.is_none(){Some(text(&best.tokens))}else{None},
             "abstention":refusal,"spans":spans,"spanAuthority":"best surviving acoustic alignment, not gold timing",
             "alternatives":obs.alternatives.iter().map(|a|json!({"text":text(&a.tokens),"logMass":a.log_mass})).collect::<Vec<_>>()});
+        if refusal.is_none(){if let Some(projection)=super::source_acoustic_constituent_lattice::final_projection(best,&self.model.spec.vocabulary,phonetic,&self.model.spec.lexical_prior,&text(&best.tokens)){result["actualNativeFinalLexicalConstituents"]=projection;}}
         if let Some(d)=best_decoded{result["sourceAcousticLexicalDecoding"]=d.evidence;result["acousticLabelUnit"]=json!("source-phonetic-or-grapheme");result["candidateEligible"]=json!(decision.is_some()&&lexical_refusal.is_none());}
         Ok(result)
     }

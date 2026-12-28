@@ -66,7 +66,7 @@ pub(super) fn render(s:&Interaction,scene:&Value,row:&Value,cl:&Clause,focus:&BT
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source component discourse".into());}
   let m=&moves[item.index];let fit=source_native_explanation_discourse::best(&fits[item.index]);
   let surface=lex.realize_atom(scene,&m.atom,&m.worlds,m.atom["predicate"]=="instance_of"||m.atom["predicate"]=="type");
-  let mut native=false;let mut presented=false;
+  let mut native=false;let mut presented=false;let mut compact_surface=Value::Null;
   if item.connection!=Connection::Duplicate&&used<budget{
    let mut claim=m.event_frame.as_ref().map(|f|event_surface(scene,f,&lex,&m.worlds)).unwrap_or_else(||fallback(&surface));
    if m.event_frame.is_none()&&native_work>=256&&used+claim.len()<budget&&!m.atom["predicate"].as_str().is_some_and(|p|p.starts_with("source_")){
@@ -110,7 +110,7 @@ pub(super) fn render(s:&Interaction,scene:&Value,row:&Value,cl:&Clause,focus:&BT
    }
    if used.saturating_add(sentence.len()+1)<=budget{
     used+=sentence.len()+1;surface_present_goals(&fits[item.index],&mut presented_goals);
-    surfaced.insert(digest(&m.atom));text.push(sentence);presented=true;
+    surfaced.insert(digest(&m.atom));compact_surface=json!(sentence);text.push(sentence);presented=true;
    }else{deferred+=1;}
   }else if item.connection!=Connection::Duplicate{deferred+=1;}
   receipts.push(json!({"actualOriginalNativeSourceAtom":m.atom,"actualOriginalSourceOccurrenceIds":m.roles,
@@ -119,7 +119,7 @@ pub(super) fn render(s:&Interaction,scene:&Value,row:&Value,cl:&Clause,focus:&BT
       "actualSameClaimAcrossComparedWorlds":!worlds.is_empty()&&m.worlds==worlds&&joint_complete&&deferred==0&&row["actualSourceComponentSearchComplete"]==true,
       "actualEpistemicDiscourseKind":m.kind,"actualOriginalNativeGoalGeometricAndSemanticFit":fit.receipt(),
       "actualNativeDiscourseConnection":item.connection.label(),"actualNativeInferencePremiseGroups":m.support,
-      "actualNativeSurfaceRealizerUsed":native,"actualConclusionInCompactSurface":presented,
+      "actualNativeSurfaceRealizerUsed":native, "actualConclusionInCompactSurface":presented,"actualCompactSourceClaimText":compact_surface,
       "actualOpposingSourceEvidenceRetained":m.counter,"actualConditionalExplanationPrerequisiteSurface":m.conditions,
       "actualOriginalSourceEventFrame":m.event_frame}));
  }

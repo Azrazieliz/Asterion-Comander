@@ -25,24 +25,24 @@ fn rect_overlap(a:Rect,b:Rect)->bool{a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a
 fn expanded(b:Rect,r:usize,w:usize,h:usize)->Rect{[b[0].saturating_sub(r),b[1].saturating_sub(r),(b[2]+r).min(w-1),(b[3]+r).min(h-1)]}
 fn pin_path(points:&[u32],gray:&[u8])->String{let mut hash=Sha256::new();for &i in points{hash.update(i.to_le_bytes());hash.update([gray[i as usize]]);}format!("{:x}",hash.finalize())}
 #[derive(Clone)]struct Attachment{pixel:u32,frame:Point,samples:Vec<u32>,distance:f64}
-fn actual_bridge(p:Point,b:Rect,gray:&[u8],w:usize,threshold:u8)->Option<Attachment>{
-    let q=[p[0].clamp(b[0],b[2]),p[1].clamp(b[1],b[3])];
+fn actual_bridge(p:Point,b:Rect,gray:&[u8],w:usize,threshold:u8)->Option<Attachment>{let q=[p[0].clamp(b[0],b[2]),p[1].clamp(b[1],b[3])];actual_bridge_to(p,q,gray,w,threshold)}
+fn actual_bridge_to(p:Point,q:Point,gray:&[u8],w:usize,threshold:u8)->Option<Attachment>{
     if q==p{return None;}
     let dist=distance(p,q);let n=p[0].abs_diff(q[0]).max(p[1].abs_diff(q[1])).max(1);
     let mut samples=Vec::with_capacity(n+1);
     for k in 0..=n{let t=k as f64/n as f64;let a=[(p[0]as f64+(q[0]as f64-p[0]as f64)*t).round()as usize,(p[1]as f64+(q[1]as f64-p[1]as f64)*t).round()as usize];let i=index(a,w);if gray[i as usize]>threshold{return None;}samples.push(i);}
     Some(Attachment{pixel:index(p,w),frame:q,samples,distance:dist})
 }
-fn terminal_attachments(state:&[u8],gray:&[u8],w:usize,h:usize,threshold:u8,nodes:&[Rect],bounds:Rect,tol:usize,c:&AtomicBool)->R<BTreeMap<usize,Vec<Attachment>>>{
+fn terminal_attachments(state:&[u8],gray:&[u8],w:usize,h:usize,threshold:u8,nodes:&[Rect],contours:&[Option<&super::source_enclosed_anchors::Contour>],bounds:Rect,tol:usize,c:&AtomicBool)->R<BTreeMap<usize,Vec<Attachment>>>{
     let mut out=BTreeMap::new();
     for (node,&b) in nodes.iter().enumerate(){check(c)?;let e=expanded(b,tol+2,w,h);if !rect_overlap(e,bounds){continue;}
         let mut choices=Vec::new();let mut min=f64::INFINITY;
         let y0=e[1].max(bounds[1]);let y1=e[3].min(bounds[3]);let x0=e[0].max(bounds[0]);let x1=e[2].min(bounds[2]);
-        for y in y0..=y1 {
+        if let Some(contour)=contours.get(node).copied().flatten(){let r=tol+2;for y in y0..=y1{check(c)?;for x in x0..=x1{if state[y*w+x]!=3{continue;}let p=[x,y];let mut possible=Vec::new();for yy in y.saturating_sub(r)..=(y+r).min(h-1){for xx in x.saturating_sub(r)..=(x+r).min(w-1){let q=[xx,yy];if q==p||distance(p,q)>r as f64||contour.boundary.binary_search(&index(q,w)).is_err(){continue;}if let Some(a)=actual_bridge_to(p,q,gray,w,threshold){possible.push(a);}}}possible.sort_by(|a,b|a.distance.total_cmp(&b.distance));if let Some(a)=possible.into_iter().next(){min=min.min(a.distance);choices.push(a);}}}}else{for y in y0..=y1 {
             // Scan only the actual expanded frame perimeter, not its interior.
             let runs=if y>=b[1]&&y<=b[3]{[(x0,b[0].saturating_sub(1).min(x1)),((b[2]+1).max(x0),x1)]}else{[(x0,x1),(1,0)]};
             for (l,r) in runs{if l>r{continue;}for x in l..=r{let p=[x,y];if state[y*w+x]!=3{continue;}if let Some(a)=actual_bridge(p,b,gray,w,threshold){min=min.min(a.distance);choices.push(a);}}}
-        }
+        }}
         choices.retain(|a|a.distance<=min+1.0);choices.sort_by_key(|a|a.pixel);choices.dedup_by_key(|a|a.pixel);
         if !choices.is_empty(){out.insert(node,choices);}
     }Ok(out)
@@ -95,14 +95,15 @@ fn terminal_shape(gray:&[u8],w:usize,h:usize,threshold:u8,path:&[u32],a:&Attachm
 }
 
 pub(super) struct Recovery { pub edges:Vec<Value>, pub strokes:Vec<Value>, pub receipt:Value }
-pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[Rect],prior:&[Value],first_stroke_id:usize,memory:u64,c:&AtomicBool)->R<Recovery>{
+pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[Rect],contours:&[Option<&super::source_enclosed_anchors::Contour>],prior:&[Value],first_stroke_id:usize,memory:u64,c:&AtomicBool)->R<Recovery>{
     if gray.len()!=w.checked_mul(h).ok_or("E_RESOURCE: original source geodesic extent")?||gray.len()>u32::MAX as usize{return Err("E_INTEGRITY: original geodesic raster extent".into());}
     let mut result=Recovery{edges:vec![],strokes:vec![],receipt:Value::Null};
     if nodes.len()<2||first_stroke_id>=2048{return Ok(result);}
     let mut state=gray.iter().map(|&p|u8::from(p<=threshold)).collect::<Vec<_>>();
     // Remove only actual already observed framed region support. It may
     // otherwise join every incident connector through the same dark border.
-    for b in nodes{check(c)?;
+    if contours.len()!=nodes.len(){return Err("E_INTEGRITY: original contour anchor inventory differs".into());}
+    for (node,b) in nodes.iter().enumerate(){check(c)?;if let Some(contour)=contours[node]{for &i in &contour.inside{state[i as usize]=0;}for &i in &contour.boundary{state[i as usize]=0;for q in neighbors(i,w,h){if gray[q as usize]<=threshold{state[q as usize]=0;}}}continue;}
         let contains_child=nodes.iter().any(|q|q[0]>b[0]+tol&&q[1]>b[1]+tol&&q[2]+tol<b[2]&&q[3]+tol<b[3]);
         for y in b[1]..=b[3].min(h-1){let l=b[0].min(w-1);let r=b[2].min(w-1);if l>r{continue;}
             if !contains_child||y<=b[1]+1||y+1>=b[3]{state[y*w+l..=y*w+r].fill(0);}else{
@@ -120,7 +121,7 @@ pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[
         let processed=(|| -> R<()> {
             if component.len()<8||distance([bounds[0],bounds[1]],[bounds[2],bounds[3]])<8.{return Ok(());}
             observed+=1;if component.len()>component_grant{deferred+=1;return Ok(());}
-            let terminals=terminal_attachments(&state,gray,w,h,threshold,nodes,bounds,tol,c)?;
+            let terminals=terminal_attachments(&state,gray,w,h,threshold,nodes,contours,bounds,tol,c)?;
             if terminals.len()<2{return Ok(());}
             if terminals.len()!=2||terminals.values().any(|a|!contact_unique(a,tol)){
                 unqualified+=1;if witnesses.len()<64{witnesses.push(json!({"actualOriginalComponentPixelBounds":bounds,"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalConnectedInkComponentSha256":pin_path(&component,gray),"actualCompetingMeasuredTerminalIds":terminals.keys().collect::<Vec<_>>(),"reason":"multiple terminals or separated competing attachments; crossing and branching remain unresolved"}));}return Ok(());

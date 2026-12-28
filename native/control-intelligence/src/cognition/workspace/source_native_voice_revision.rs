@@ -3,16 +3,40 @@
 //! authority remains the independently admitted final PCM/recognition pair.
 use super::*;
 fn pin(v:&Value)->bool{v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|v|v.is_ascii_hexdigit()))}
+/// Revalidate candidate-text byte ranges, actual accepted-model alignment
+/// spans and exact rational PCM projection. These are conditional acoustic
+/// paths, never independently observed word timestamps or physical intent.
+fn constituent_projection_valid(v:&Value,p:&Value,r:&Value)->bool{
+ if v["schema"]!="asterion.control.native-final-acoustic-constituent-projection/1"||v["actualFinalCandidateTextSha256"]!=r["actualRecognitionCandidateTextSha256"]||v["acousticAlignmentNotIndependentlyObservedWordTiming"]!=true||v["speechTruthOrAdditionalExecutionAuthorized"]!=false{return false;}
+ let clock=&v["actualAcceptedSourceClock"];let(Some(rate),Some(frames),Some(analysis),Some(origin),Some(radius),Some(tokens))=(clock["sourceRate"].as_u64(),clock["observedSourceFrames"].as_u64(),clock["analysisSamples"].as_u64(),clock["firstAbsoluteTargetSample"].as_u64(),clock["filterRadiusSourceFrames"].as_u64(),v["actualObservedAcousticTokenCount"].as_u64())else{return false;};
+ if rate==0||frames==0||clock["analysisRate"]!=16000||clock["complete"]!=true||clock["truncated"]!=false||p["actualAcceptedPcmFrameCount"]!=frames||p["actualSampleRateHz"]!=rate||clock["sourceChannels"]!=p["actualInterleavedChannelCount"]||tokens==0||tokens>1024{return false;}
+ let Some(text)=r["actualRecognitionCandidateText"].as_str()else{return false;};let Some(rows)=v["actualConditionalLexicalConstituents"].as_array().filter(|x|!x.is_empty()&&x.len()<=1024)else{return false;};
+ let(mut previous_byte,mut previous_token,mut previous_sample)=(0usize,0u64,0u64);
+ for row in rows{
+  let(Some(lo),Some(hi),Some(ta),Some(tb),Some(a),Some(b))=(row["actualFinalCandidateByteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),row["actualFinalCandidateByteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()),row["actualObservedAcousticTokenOrdinalRange"][0].as_u64(),row["actualObservedAcousticTokenOrdinalRange"][1].as_u64(),row["conditionalBestAcousticAlignmentAnalysisSampleRange"][0].as_u64(),row["conditionalBestAcousticAlignmentAnalysisSampleRange"][1].as_u64())else{return false;};
+  let Some(word)=text.get(lo..hi).filter(|x|!x.is_empty()&&!x.chars().any(char::is_whitespace))else{return false;};
+  if lo<previous_byte||ta<previous_token||a<previous_sample||ta>=tb||tb>tokens||a>=b||b>analysis||text.get(previous_byte..lo).is_none_or(|x|!x.chars().all(char::is_whitespace))||row["actualCandidateConstituentSha256"]!=asterion_store::persistence::hash(word.as_bytes())||row["actualExactLexicalSourceAlternativeCount"].as_u64().is_none_or(|x|x==0)||row["conditionalAlignmentNotGoldWordTiming"]!=true{return false;}
+  let frame=&row["conditionalOriginalAcceptedPcmFrameClock"];let(Some(start),Some(end))=(origin.checked_add(a).and_then(|x|x.checked_mul(rate)),origin.checked_add(b).and_then(|x|x.checked_mul(rate)))else{return false;};
+  if frame["startNumerator"]!=start||frame["endNumerator"]!=end||frame["denominator"]!=16000||frame["filterRadiusSourceFrames"]!=radius||end>frames.saturating_mul(16000).saturating_add(rate){return false;}
+  previous_byte=hi;previous_token=tb;previous_sample=b;
+ }
+ text.get(previous_byte..).is_some_and(|x|x.chars().all(char::is_whitespace))
+}
 pub(super) fn validated(v:&Value,p:&Value,r:&Value)->bool{
  if v["schema"]!="asterion.control.native-accepted-acoustic-revision/1"||v["partialHypothesesNeverAuthorizedDispatch"]!=true||v["rawAudioRetained"]!=false||v["wordTimingOrSpeechTruthEstablished"]!=false{return false;}
  let f=&v["actualFinalSourceIdentity"];let Some(frames)=p["actualAcceptedPcmFrameCount"].as_u64()else{return false;};
  if f["actualOriginalAcceptedPcmSha256"]!=p["actualPcm16LittleEndianSha256"]||f["actualOriginalAcceptedPcmSourceFrames"]!=frames||f["actualSpeechAcceptanceId"]!=r["actualAcceptedModelBindingId"]||f["actualAcceptedModelArtifactSha256"]!=r["actualAcceptedModelArtifactSha256"]||v["actualConfirmedTranscriptSha256"]!=r["actualRecognitionCandidateTextSha256"]||f["actualNativeSessionEpoch"].as_u64().is_none_or(|x|x==0){return false;}
  if let Some(t)=v.get("actualNativeTurnTakingReceipt"){if !turn_timing_valid(t,p){return false;}}else if p.get("actualSelectedNativeSourceTurnBoundary").is_some(){return false;}
+ if let Some(alignment)=v.get("actualFinalNativeAcousticConstituentProjection"){if !constituent_projection_valid(alignment,p,r){return false;}}
  let Some(rows)=v["actualObservedPrefixHypotheses"].as_array().filter(|x|x.len()<=12)else{return false;};let(mut last,mut analysis)=(0,0);let mut prior=None::<&Value>;
  for o in rows{let(Some(n),Some(a),Some(scored))=(o["actualOriginalAcceptedPcmSourceFrames"].as_u64(),o["actualCurrentAnalysisSamples"].as_u64(),o["actualScoredAnalysisFrames"].as_u64())else{return false;};
   if o["schema"]!="asterion.control.native-accepted-acoustic-prefix-observation/1"||n<=last||n>frames||a<analysis||scored==0||scored>1500||scored.saturating_mul(320)>a||!pin(&o["actualOriginalAcceptedPcmPrefixSha256"])||o["actualSpeechAcceptanceId"]!=f["actualSpeechAcceptanceId"]||o["actualAcceptedModelArtifactSha256"]!=f["actualAcceptedModelArtifactSha256"]||o["actualNativeSessionEpoch"]!=f["actualNativeSessionEpoch"]||o["prefixMayBeRevised"]!=true||o["speechRecognitionAcquired"]!=false||o["finalSegment"]!=false||o["wordTimingEstablished"]!=false{return false;}
+  if o["actualAcousticClosedLexicalPrefixComposition"]==true{
+   let(Some(raw),Some(closed),Some(n))=(o["conditionalSharedPrefixText"].as_str(),o["conditionalSharedClosedLexicalPrefixText"].as_str(),o["actualSharedClosedLexicalPrefixTokenCount"].as_u64())else{return false;};
+   if n>o["actualSharedSurvivingTokenPrefix"].as_array().map_or(0,Vec::len)as u64||!raw.starts_with(closed)||(!closed.is_empty()&&!raw.get(closed.len()..).is_some_and(|s|s.is_empty()||s.starts_with(char::is_whitespace))){return false;}
+  }
   let Some(candidates)=o["actualRetainedBeamAlternatives"].as_array().filter(|v|!v.is_empty()&&v.len()<=3)else{return false;};
-  for a in candidates{if a["conditionalPartialText"].as_str().is_none_or(|x|x.len()>24000)||a["actualRetainedAcousticTokenSequence"].as_array().is_none_or(|x|x.len()>1024)||!a["actualRetainedBeamLogMass"].as_f64().is_some_and(|x|x.is_finite()){return false;}}
+  for a in candidates{if a["conditionalPartialText"].as_str().is_none_or(|x|x.len()>24000)||a["actualRetainedAcousticTokenSequence"].as_array().is_none_or(|x|x.len()>1024)||!a["actualRetainedBeamLogMass"].as_f64().is_some_and(|x|x.is_finite()){return false;}if o["actualAcousticClosedLexicalPrefixComposition"]==true{let raw=a["conditionalPartialText"].as_str().unwrap_or("");let Some(closed)=a["conditionalCompletedLexicalPrefixText"].as_str()else{return false;};if a["unfinishedAcousticLexicalTailNotSemanticInput"]!=true||a["actualCompletedLexicalPrefixTokenCount"].as_u64().is_none_or(|n|n>a["actualRetainedAcousticTokenSequence"].as_array().map_or(0,Vec::len)as u64)||!raw.starts_with(closed)||(!closed.is_empty()&&!raw.get(closed.len()..).is_some_and(|s|s.is_empty()||s.starts_with(char::is_whitespace))){return false;}}}
   if let Some(old)=prior{let x=old["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str().unwrap_or("");let y=o["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str().unwrap_or("");let common=x.chars().zip(y.chars()).take_while(|(a,b)|a==b).count();
    if o["actualPriorObservationSha256"]!=asterion_store::persistence::hash(old.to_string().as_bytes())||o["actualPriorLeadingCandidateCommonUnicodePrefixLength"]!=common as u64||o["actualPreviousLeadingCandidateChanged"]!=(!x.is_empty()&&x!=y){return false;}
   }

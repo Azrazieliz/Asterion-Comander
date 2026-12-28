@@ -1,0 +1,359 @@
+//! Shared native semantic delivery frontier. An actual interrupted playback
+//! is a change in communication context, not a change in world beliefs or
+//! evidence that previously rendered words were heard. Continue complete
+//! native claims, not a byte suffix of stale response text.
+use super::*;
+use crate::cognition::semantic::Atom;
+const KEY:&str="nativeSpeechDeliverySemanticFrontier";
+const SCHEMA:&str="asterion.control.native-speech-delivery-semantic-frontier/1";
+fn digest(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
+fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
+fn source_roots_live(s:&Interaction,required:&BTreeSet<String>)->bool{
+    let mut missing=required.clone();
+    missing.remove(&s.source);for r in meaning_context::roots(s){missing.remove(&r);}
+    for r in s.evidence.roots(){missing.remove(r);}
+    if missing.is_empty(){return true;}
+    for f in &s.knowledge.bases{
+        if f.valid.contains(s.time){for r in &f.sources{missing.remove(r);}}
+        if missing.is_empty(){return true;}
+    }
+    for r in &s.knowledge.rules{
+        for root in &r.sources{missing.remove(root);}
+        if missing.is_empty(){return true;}
+    }
+    missing.is_empty()
+}
+fn checked_proof(s:&Interaction,a:&Atom,w:&Value)->bool{
+    let Some(id)=w["belief"].as_str()else{return false;};
+    if a.validate(true).is_err()||w["atom"]!=json!(a){return false;}
+    let sources=strings(&w["sources"]);
+    if sources.is_empty()||!source_roots_live(s,&sources){return false;}
+    let mut exact=false;for b in s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),s.time){
+        if b.epistemic.conditional(){continue;}
+        if b.atom==a.opposite(){return false;}
+        if b.id==id&&b.atom==*a&&b.sources==sources{exact=true;}
+    }
+    exact
+}
+fn exact_span(text:&str,surface:&str)->Option<[usize;2]>{
+    let surface=surface.trim();if surface.is_empty(){return None;}
+    for phrase in [surface,surface.trim_end_matches(['.','。','?','？','!','！'])]{
+        if phrase.is_empty(){continue;}
+        let matches=text.match_indices(phrase).filter(|(i,raw)|{
+            let end=*i+raw.len();
+            !text.get(..*i).and_then(|v|v.chars().last()).is_some_and(char::is_alphanumeric)&&
+                !text.get(end..).and_then(|v|v.chars().next()).is_some_and(char::is_alphanumeric)
+        }).map(|(i,raw)|[i,i+raw.len()]).collect::<Vec<_>>();
+        if matches.len()==1{return matches.first().copied();}
+    }
+    None
+}
+fn claim(s:&Interaction,row:&Value,group:&Value,span:[usize;2],kind:&str)->Option<Value>{
+    let a:Atom=serde_json::from_value(row["atom"].clone()).ok()?;
+    let old=&row["actualOriginalInterruptedDeliveryUnit"];
+    if old["actualNativeDeliveryUnitKind"]=="source-measured-relation"{
+        if !measurement_live(s,old){return None;}let mut unit=old.clone();unit["actualSpeakableByteSpan"]=json!(span);return Some(unit);
+    }
+    let proof=&row["exactLiveProof"];if !checked_proof(s,&a,proof){return None;}
+    let roots=strings(&proof["sources"]);
+    Some(json!({"actualNativeDeliveryAtom":a,"actualExactNativeDeliveryProof":proof,
+        "actualOriginalSourceMeaningExpression":row["sourceMeaningExpression"],
+        "actualOriginalAnswerGroup":group,"actualSpeakableByteSpan":span,
+        "actualNativeDeliveryUnitKind":kind,"actualSourceRoots":roots}))
+}
+/// Actual compact source-scene discourse moves already selected by the
+/// ordinary multimodal explanation engine. No separate speech task model.
+pub(super) fn source_moves(s:&Interaction)->Vec<&Value>{
+    let answer=&s.answers["actualNativeUnifiedSceneOrdinaryReasoning"];
+    let mut moves=vec![];
+    for clause in answer["actualIndependentSourceObligationAnswers"].as_array().into_iter().flatten(){
+        for component in clause["actualOriginalSourceWitnesses"].as_array().into_iter().flatten(){
+            moves.extend(component["actualNativeComponentCommunicativeProgram"]["actualSourceComponentCommunicativeMoves"].as_array().into_iter().flatten().filter(|v|v["actualConclusionInCompactSurface"]==true));
+        }
+    }
+    moves
+}
+fn original_reference_live(s:&Interaction,r:&Value)->bool{
+    let Some(root)=r["sourceRoot"].as_str()else{return false;};
+    if let(Some(id),Some(pin))=(r["sourceFactId"].as_str(),r["sourceFactDigest"].as_str()){
+        return s.evidence.original_visual_facts().find(|(k,_)|*k==root).is_some_and(|(_,rows)|rows.iter().any(|f|f.id==id&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&serde_json::to_vec(f).ok().is_some_and(|b|asterion_store::persistence::hash(&b)==pin)));
+    }
+    let(Some(pin),Some(scope),Some(fragment),Some(a),Some(b))=(r["sourceArtifactSha256"].as_str(),r["sourceSelectedScopeDigest"].as_str(),r["sourceByteSpanDigest"].as_str(),r["sourceByteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),r["sourceByteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()))else{return false;};
+    s.evidence.explanatory_document_refs().ok().is_some_and(|docs|docs.iter().any(|(x,p,d,t)|*x==root&&*p==pin&&d.as_str()==scope&&t.get(a..b).is_some_and(|v|hash(v)==fragment)))
+}
+fn original_source_label(o:&Value)->(String,Vec<Value>){
+    let mut names=BTreeMap::<String,Vec<Value>>::new();
+    for cue in o["sourceCues"].as_array().into_iter().flatten().filter(|c|
+        crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,c)&&
+        c["sourceFacts"].as_array().is_some_and(|v|!v.is_empty())&&
+        c["authority"].as_str().is_some_and(|a|!a.contains("hypothesis")&&!a.contains("conditional")&&!a.contains("candidate")&&!a.contains("model"))){
+        if let Some(name)=cue["text"].as_str(){names.entry(name.into()).or_default().extend(cue["sourceFacts"].as_array().into_iter().flatten().cloned());}
+    }
+    if names.len()==1{return names.into_iter().next().unwrap_or_default();}
+    if let Some(b)=o["normalizedBounds"].as_array().filter(|a|a.len()==4){if let(Some(x),Some(y),Some(a),Some(b))=(b[0].as_f64(),b[1].as_f64(),b[2].as_f64(),b[3].as_f64()){return (format!("source region near ({:.2}, {:.2})",(x+a)/2.,(y+b)/2.),vec![]);}}
+    if let(Some(a),Some(b))=(o["sourceInterval"]["start"].as_i64(),o["sourceInterval"]["end"].as_i64()){return (format!("source interval {a}–{b}"),vec![]);}
+    ("source observation".into(),vec![])
+}
+/// For the source-conditioned response path, retain only actual measured
+/// relation meaning with exact original coordinates and live source
+/// witnesses. A previous interpretation or model class label cannot become
+/// a current physical fact merely because it was in the spoken response.
+fn measured_source_unit(s:&Interaction,scene:&Value,row:&Value,span:[usize;2])->Option<Value>{
+    if row["actualEpistemicDiscourseKind"]!="measured"{return None;}
+    let a:Atom=serde_json::from_value(row["actualOriginalNativeSourceAtom"].clone()).ok()?;
+    if a.negative||a.arguments.len()!=2{return None;}
+    let (x,y)=(a.arguments[0].as_str()?,a.arguments[1].as_str()?);
+    let(xo,yo)=(&scene["occurrences"][x],&scene["occurrences"][y]);
+    if xo["scope"]!=yo["scope"]||!xo["scope"].is_object(){return None;}
+    let mut refs=vec![];let mut relations=vec![];
+    for id in row["actualOriginalSourceRelationIds"].as_array()?.iter().filter_map(Value::as_str){
+        let rel=&scene["relations"][id];
+        if rel["from"]!=x||rel["to"]!=y||!matches!(rel["status"].as_str(),Some("measured"|"derived")){return None;}
+        let expected=match rel["relation"].as_str()?{"contains"=>"source_contains","leftOf"=>"left_of","above"=>"above","earlierThan"=>"source_before","overlaps"=>"overlaps","disjoint"=>"disjoint",_=>return None};
+        if a.predicate!=expected{return None;}
+        refs.extend(rel["sourceFacts"].as_array()?.iter().cloned());relations.push(json!({"actualOriginalSourceRelationId":id,"actualExactRelationDigest":digest(rel)}));
+    }
+    if relations.is_empty(){return None;}
+    for o in [xo,yo]{refs.extend(o["sourceFacts"].as_array()?.iter().cloned());}
+    let(x_name,x_refs)=original_source_label(xo);let(y_name,y_refs)=original_source_label(yo);
+    refs.extend(x_refs);refs.extend(y_refs);
+    refs.sort_by_key(digest);refs.dedup();if refs.is_empty()||!refs.iter().all(|r|original_reference_live(s,r)){return None;}
+    let roots=refs.iter().filter_map(|r|r["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+    let mut surface=a.clone();surface.arguments=vec![json!(x_name),json!(y_name)];
+    Some(json!({"actualNativeDeliveryAtom":a,"actualSourceConditionedSurfaceAtom":surface,
+        "actualOriginalSourceMeaningExpression":row["actualOriginalSourceWitnessDigests"],
+        "actualOriginalAnswerGroup":"original-reviewed-source-coordinate-meaning","actualSpeakableByteSpan":span,
+        "actualNativeDeliveryUnitKind":"source-measured-relation","actualSourceRoots":roots,
+        "actualOriginalSourceMeasurementProof":{"actualOriginalSourceFactReferences":refs,
+            "actualOriginalSourceRelationReferences":relations,"actualOriginalCoordinateScope":xo["scope"],
+            "sourceCoordinateMeasurementNotPhysicalWorldFact":true}}))
+}
+fn measurement_live(s:&Interaction,u:&Value)->bool{
+    let proof=&u["actualOriginalSourceMeasurementProof"];
+    proof["sourceCoordinateMeasurementNotPhysicalWorldFact"]==true&&
+        proof["actualOriginalCoordinateScope"].is_object()&&
+        proof["actualOriginalSourceRelationReferences"].as_array().is_some_and(|v|!v.is_empty())&&
+        proof["actualOriginalSourceFactReferences"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|original_reference_live(s,r)))
+}
+/// Map actual native answer realizations to their speech bytes. When syntax
+/// coordinates several claims, the entire exact composed surface is the
+/// smallest jointly deliverable semantic unit; do not infer a partial proof
+/// from the number of characters pronounced.
+fn units(s:&Interaction,text:&str,c:&AtomicBool)->Result<(Vec<Value>,bool),String>{
+    let program=&s.answers["actualMeaningCommunicativeProgram"];
+    let groups=program["actualAnswerGroups"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let mut out=vec![];let mut complete=!groups.is_empty();
+    for group in groups{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: native speech delivery frontier".into());}
+        let identity=&group["answerExpression"];
+        let claims=group["actualClaimRealizations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        if claims.is_empty(){complete=false;continue;}
+        let group_span=group["actualSyntaxComposition"]["text"].as_str().and_then(|v|exact_span(text,v));
+        for row in claims{
+            let span=row["text"].as_str().and_then(|v|exact_span(text,v)).or(group_span);
+            if let Some(unit)=span.and_then(|span|claim(s,row,identity,span,"claim")){out.push(unit);}else{complete=false;}
+        }
+        // Explanatory premises can also be the portion left unspoken.
+        // They are retained only when actual rule-parent proof and native
+        // rendered premise both identify the original proposition.
+        for ex in group["actualExplanation"].as_array().into_iter().flatten(){
+            let composed=ex["actualNativeExplanationComposition"]["text"].as_str().and_then(|v|exact_span(text,v));
+            for premise in ex["actualPremiseRealizations"].as_array().into_iter().flatten(){
+                let Some(span)=premise["surface"]["text"].as_str().and_then(|v|exact_span(text,v)).or(composed)else{complete=false;continue;};
+                let Some(w)=ex["actualRuleReplay"]["actualParentWitnesses"].as_array().into_iter().flatten().find(|r|r["atom"]==premise["atom"])else{complete=false;continue;};
+                let row=json!({"atom":premise["atom"],"exactLiveProof":w,"sourceMeaningExpression":identity});
+                if let Some(unit)=claim(s,&row,identity,span,"explanation-premise"){out.push(unit);}else{complete=false;}
+            }
+        }
+    }
+    // The full resumable proof-discourse engine transports an actual
+    // derivation DAG and qualified paragraph-to-slot mapping, rather than
+    // the simpler answer-group surface. Treat each exact composed paragraph
+    // as one semantic delivery scope and retain all of its native claims.
+    if groups.is_empty(){
+        let p=&s.answers["actualResumableProofDiscourseProgram"]["program"];
+        if p["schema"]=="asterion.control.resumable-proof-discourse-program/1"{
+            let paragraphs=p["paragraphs"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            complete=!paragraphs.is_empty()&&p["queryOutcome"]["actualVerifiedCount"].is_null()&&p["queryOutcome"]["actualCountRequested"]!=true&&p["queryOutcome"]["actualAlternativeRequested"]!=true&&
+                !matches!(p["queryOutcome"]["actualOriginalAnswerStatus"].as_str(),Some("unknown"|"inconsistent"|"refuted"));
+            for paragraph in paragraphs{
+                if c.load(Ordering::Acquire){return Err("E_CANCELLED: native proof discourse delivery mapping".into());}
+                let kind=match paragraph["segment"].as_str(){Some("direct-answer")=>"claim",Some("logical-proof-step")=>"explanation-premise",_=>{complete=false;continue;}};
+                let Some(span)=paragraph["text"].as_str().and_then(|v|exact_span(text,v))else{complete=false;continue;};
+                let slots=paragraph["slots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+                if slots.is_empty(){complete=false;continue;}
+                for slot in slots{
+                    let Some(i)=slot.as_u64()else{complete=false;continue;};
+                    let n=&p["nodes"][i.to_string()];
+                    let proof=json!({"belief":n["belief"],"atom":n["atom"],"sources":n["sources"]});
+                    let row=json!({"atom":n["atom"],"exactLiveProof":proof,"sourceMeaningExpression":p["queryExpression"]});
+                    if let Some(unit)=claim(s,&row,&paragraph["group"],span,kind){out.push(unit);}else{complete=false;}
+                }
+            }
+        }
+    }
+    if out.is_empty(){
+        let scene=&s.answers["actualNativeUnifiedVisualScene"];
+        let moves=source_moves(s);
+        if !moves.is_empty()&&scene["candidateProjectionOnly"]!=true{
+            complete=s.answers["actualNativeUnifiedSceneOrdinaryReasoning"]["actualIndependentSourceObligationAnswers"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|row|row["actualAcquiredObligationKind"]=="source-whole-scene-contextual-meaning"));
+            for row in moves{
+                if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source delivery mapping".into());}
+                let Some(span)=row["actualCompactSourceClaimText"].as_str().and_then(|v|exact_span(text,v))else{complete=false;continue;};
+                if let Some(unit)=measured_source_unit(s,scene,row,span){out.push(unit);}else{
+                    // Bound the already realized but still conditional source
+                    // meaning. We may not reassert it without native proof;
+                    // a pending gap returns to the ordinary contextual route.
+                    out.push(json!({"actualNativeDeliveryAtom":row["actualOriginalNativeSourceAtom"],
+                        "actualOriginalSourceMeaningExpression":row["actualOriginalSourceWitnessDigests"],
+                        "actualOriginalAnswerGroup":"original-reviewed-source-conditional-meaning",
+                        "actualSpeakableByteSpan":span,"actualNativeDeliveryUnitKind":"source-semantic-gap",
+                        "actualSourceRoots":scene["actualSourceRoots"],"actualIndependentCurrentSourceProofRequired":true}));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|r|(r["actualSpeakableByteSpan"][0].as_u64().unwrap_or(0),r["actualSpeakableByteSpan"][1].as_u64().unwrap_or(0)));
+    out.dedup();
+    Ok((out,complete))
+}
+pub(super) fn remember(s:&mut Interaction,receipt:&Value,text:&str,grant:&Value,c:&AtomicBool)->Result<(),String>{
+    let delivery=meaning_context::current_voice_delivery(s)?;
+    let Some(voice_root)=delivery["actualVoiceSourceRoot"].as_str()else{return Ok(());};
+    let (units,complete)=units(s,text,c)?;
+    let mut roots=BTreeSet::from([s.source.clone(),voice_root.into()]);
+    for unit in &units{roots.extend(strings(&unit["actualSourceRoots"]));}
+    let phrases=receipt["sourceSpeechPhrases"].as_array().into_iter().flatten().map(|r|json!({
+        "actualSourceByteSpan":[r["sourceStartByte"],r["sourceEndByte"]],
+        "actualNativeMeaningExpressionIds":r["actualAlignedMeaningExpressionIds"]
+    })).collect::<Vec<_>>();
+    if phrases.is_empty(){return Ok(());}
+    let record=json!({"actualOriginalUtteranceSource":s.source,"actualReviewedVoiceSourceRoot":voice_root,
+        "actualNativeExpressionReceiptSha256":digest(receipt),"actualSpeakableTextSha256":hash(text),
+        "actualSpeakableByteExtent":text.len(),"actualOriginalMeaningGraphDigest":receipt["actualAcceptedMeaningGraphDigest"],
+        "actualOriginalNativeSpeechPhrases":phrases,"actualNativeDeliveryUnits":units,
+        "actualAllNativeDeliveryScopesMapped":complete,
+        "actualAllNativeProofDeliveryUnitsMapped":complete&&units.iter().all(|u|u["actualNativeDeliveryUnitKind"]!="source-semantic-gap"),"actualOriginalSourceRoots":roots,
+        "rawPreviouslySpokenAnswerRetained":false,"actualPlaybackOrSpeechComprehensionEstablished":false});
+    if crate::cognition::engineering::resident_bytes(&record)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/48{return Ok(());}
+    if !s.discourse.is_object(){s.discourse=json!({});}
+    s.discourse[KEY]=json!({"schema":SCHEMA,"record":record,"digest":digest(&record)});
+    Ok(())
+}
+fn retained(s:&Interaction)->Option<&Value>{
+    let state=&s.discourse[KEY];
+    if state["schema"]!=SCHEMA||state["digest"]!=digest(&state["record"]){return None;}
+    let r=&state["record"];let roots=strings(&r["actualOriginalSourceRoots"]);
+    if roots.is_empty()||!source_roots_live(s,&roots){return None;}
+    if !s.evidence.roots().any(|root|r["actualReviewedVoiceSourceRoot"]==root){return None;}
+    Some(r)
+}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
+    if s.discourse[KEY]["schema"]!=SCHEMA{return BTreeSet::new();}
+    retained(s).map(|r|strings(&r["actualOriginalSourceRoots"])).unwrap_or_default()
+}
+/// Exact current reviewed host interruption + immutable speech expression
+/// identity determines what rendering was complete, partial, or remaining.
+/// Already rendered is not equivalent to heard or understood.
+pub(super) fn interrupted(s:&Interaction)->Value{
+    let Some(old)=retained(s)else{return Value::Null;};
+    let Ok(delivery)=meaning_context::current_voice_delivery(s)else{return Value::Null;};
+    let interruption=&delivery["actualPriorReplyInterruption"];
+    let host=&interruption["actualNativeSemanticExpressionDelivery"];
+    if interruption["actualPreviousReviewedVoiceSourceRoot"]!=old["actualReviewedVoiceSourceRoot"]||
+        host["actualNativeExpressionReceiptSha256"]!=old["actualNativeExpressionReceiptSha256"]||
+        host["actualSpeakableTextSha256"]!=old["actualSpeakableTextSha256"]||
+        host["heardWordsOrUnderstandingEstablished"]!=false{return Value::Null;}
+    let(Some(boundary),Some(count),Some(extent))=(host["actualRenderedSourceByteBoundary"].as_u64(),host["actualCompletePlannedPhraseFrameCount"].as_u64(),old["actualSpeakableByteExtent"].as_u64())else{return Value::Null;};
+    let phrases=old["actualOriginalNativeSpeechPhrases"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if boundary>extent||count>phrases.len()as u64||boundary==0&&count!=0||boundary>0&&(count==0||!phrases.iter().any(|p|p["actualSourceByteSpan"][1]==boundary)){return Value::Null;}
+    if boundary>0&&phrases.iter().filter(|p|p["actualSourceByteSpan"][1].as_u64().is_some_and(|x|x<=boundary)).count()<count as usize{return Value::Null;}
+    let mut rendered=vec![];let mut pending=vec![];
+    for unit in old["actualNativeDeliveryUnits"].as_array().into_iter().flatten(){
+        let mut row=unit.clone();
+        let(Some(a),Some(b))=(row["actualSpeakableByteSpan"][0].as_u64(),row["actualSpeakableByteSpan"][1].as_u64())else{return Value::Null;};
+        if a>=b||b>extent{return Value::Null;}
+        if b<=boundary{row["actualSemanticDeliveryDisposition"]=json!("prior-native-claim-within-completed-planned-phrase-byte-extent-not-confirmed-heard");rendered.push(row);}
+        else{row["actualSemanticDeliveryDisposition"]=json!(if a<boundary{"interrupted-native-claim-requires-complete-realization"}else{"native-claim-not-yet-rendered"});pending.push(row);}
+    }
+    let body=json!({"actualPriorNativeExpressionReceiptSha256":old["actualNativeExpressionReceiptSha256"],
+        "actualOriginalInterruptedGoalSource":old["actualOriginalUtteranceSource"],
+        "actualPreviousReviewedVoiceSourceRoot":old["actualReviewedVoiceSourceRoot"],
+        "actualCurrentReviewedVoiceSourceRoot":delivery["actualVoiceSourceRoot"],
+        "actualCurrentVoiceInterruptionSourceReceipt":interruption,
+        "actualPreviousRenderedSourceByteBoundary":boundary,
+        "actualPriorRenderedNativeClaimUnits":rendered,"actualPriorPendingNativeClaimUnits":pending,
+         "actualAllNativeDeliveryScopesMapped":old["actualAllNativeDeliveryScopesMapped"],"actualAllNativeProofDeliveryUnitsMapped":old["actualAllNativeProofDeliveryUnitsMapped"],
+        "actualOriginalSourceRoots":old["actualOriginalSourceRoots"],
+        "previouslyRenderedNotAssumedHeard":true,"newCaptureOrExternalExecutionAuthorized":false});
+    let mut out=body;out["actualInterruptedNativeSemanticFrontierDigest"]=json!(digest(&out));out
+}
+fn append(text:&mut String,clause:&str,language:&str){
+    let body=clause.trim();if body.is_empty(){return;}
+    if !text.is_empty()&&language!="ja"{text.push(' ');}
+    text.push_str(body);if !body.ends_with(['.','?','!','。','？','！']){text.push(if language=="ja"{'。'}else{'.'});}
+}
+/// Resume only a native acquired discourse-continue operation and only the
+/// exact verified interrupted expression. Re-realize each original current
+/// proof; a revoked or contradicted proof must return to ordinary native
+/// contextual re-inference instead of replaying the old response.
+pub(super) fn resume(s:&mut Interaction,witness:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+    if witness["operation"]!="continue"||witness["acquiredOperationWitnesses"]["continue"].is_null()||
+        !witness["conditional"].is_null()||witness["sourceNominalSpans"].as_array().into_iter().flatten().any(|v|v["genericContextReference"]!=true&&!v["actualNominalContentLabel"].as_str().unwrap_or("").is_empty())||
+        !matches!(witness["temporalReferenceScope"].as_str(),Some("unspecified"|"current")){return Ok(false);}
+    let context=interrupted(s);
+    if context.is_null()||witness["actualInterruptedNativeSemanticDelivery"]["actualInterruptedNativeSemanticFrontierDigest"]!=context["actualInterruptedNativeSemanticFrontierDigest"]||
+        context["actualAllNativeDeliveryScopesMapped"]!=true{return Ok(false);}
+    let pending=context["actualPriorPendingNativeClaimUnits"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if pending.is_empty(){return Ok(false);}
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);
+    if pending.len()as u64>work/128{return Ok(false);}
+    let mut unique=BTreeSet::new();let mut claims=vec![];
+    for unit in pending{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: native interrupted-delivery continuation".into());}
+        if unit["actualNativeDeliveryUnitKind"]=="source-semantic-gap"{return Ok(false);}
+        let Ok(a)=serde_json::from_value::<Atom>(unit["actualNativeDeliveryAtom"].clone())else{return Ok(false);};
+        let w=&unit["actualExactNativeDeliveryProof"];
+        if unit["actualNativeDeliveryUnitKind"]=="source-measured-relation"{
+            if !measurement_live(s,unit){return Ok(false);}
+            let Ok(surface)=serde_json::from_value::<Atom>(unit["actualSourceConditionedSurfaceAtom"].clone())else{return Ok(false);};
+            if unique.insert(digest(&json!([a,unit["actualOriginalSourceMeasurementProof"]]))){claims.push((surface,Value::Null,unit.clone()));}
+        }else{
+            if !checked_proof(s,&a,w){return Ok(false);}
+            if unique.insert(digest(&json!([a,w,unit["actualOriginalAnswerGroup"]]))){claims.push((a,w.clone(),unit.clone()));}
+        }
+    }
+    if claims.is_empty(){return Ok(false);}
+    // The acquired native surface grammar, not previous words or their
+    // inferred playback delivery, supplies the continuation content.
+    let old_language=s.language.clone();let language=witness["sourceLanguage"].as_str().unwrap_or("en").to_owned();
+    s.language=language.clone();
+    let source_measurements=claims.iter().any(|(_,_,u)|u["actualNativeDeliveryUnitKind"]=="source-measured-relation");
+    let mut text=match(language.as_str(),source_measurements){
+        ("fr",true)=>"Pour la source examinée, je reprends la partie interrompue :",
+        ("de",true)=>"Für die überprüfte Quelle fahre ich mit dem unterbrochenen Teil fort:",
+        ("ja",true)=>"確認済みの資料について、中断した部分から続けます。",
+        (_,true)=>"Continuing the interrupted explanation of that reviewed source projection:",
+        ("fr",_)=>"Je reprends la partie interrompue :",("de",_)=>"Ich fahre mit dem unterbrochenen Teil fort:",("ja",_)=>"中断した部分から続けます。",_=>"Continuing from the interrupted part:"
+    }.to_owned();
+    let mut realized=vec![];
+    let mut local=grant.clone();local["work"]=json!(work/(claims.len().max(1)as u64));
+    for(a,w,u)in claims{
+        let phrase=match dialogue::realize_document_conclusion(s,&json!(a),&local,c){
+            Ok(Some(v))if !v.trim().is_empty()=>v,
+            Ok(_)if u["actualNativeDeliveryUnitKind"]=="source-measured-relation"=>format!("{}: {}",a.predicate.replace('_'," "),a.arguments.iter().map(|v|v.as_str().unwrap_or("source observation")).collect::<Vec<_>>().join("; ")),
+            Ok(_)=>{s.language=old_language;return Ok(false);},
+            Err(e)=>{s.language=old_language;return Err(e);}
+        };
+        append(&mut text,&phrase,&language);
+        realized.push(json!({"atom":a,"text":phrase,"exactLiveProof":w,"sourceMeaningExpression":u["actualOriginalSourceMeaningExpression"],"actualOriginalInterruptedDeliveryUnit":u}));
+    }
+    let program=json!({"schema":"asterion.control.meaning-driven-communicative-program/1","actualAnswerGroups":[{"answerExpression":context["actualInterruptedNativeSemanticFrontierDigest"],"actualClaimRealizations":realized}],"actualDeliveryContinuationOnly":true,"allCurrentAnswerBindingsRealized":false,"allOriginalQueryRelationsRealized":false});
+    let result=json!({"status":"source-delivery-continued","actualNativeInterruptedDeliveryContinuation":context,
+        "actualMeaningCommunicativeProgram":program,"actualRetainedProofUnitsReRealized":true,"actualOriginalReviewedSourceCoordinateMeaningReRealized":source_measurements,"previousDeliveryAssumedHeard":false,
+        "worldFactsModified":false,"externalEffectsAuthorized":false});
+    if crate::cognition::engineering::resident_bytes(&result)?.saturating_mul(2)>memory/8{s.language=old_language;return Ok(false);}
+    s.meaning=json!({"act":"source-delivery-continuation","originalSource":s.source,"contextualResumeWitness":witness,"actualOriginalInterruptedGoalSource":context["actualOriginalInterruptedGoalSource"],"readOnly":true});
+    s.answers=result;s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+    Ok(true)
+}

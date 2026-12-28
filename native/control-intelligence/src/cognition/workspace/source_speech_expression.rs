@@ -4,6 +4,10 @@
 //! not acquired speaker emotion, voice fidelity, or intelligibility.
 use super::*;
 use semantic::meaning_graph::{Expression,MeaningGraph,ContextLinkKind};
+#[path="source_native_delivery_continuity.rs"] mod source_native_delivery_continuity;
+pub(super) fn interrupted_native_delivery_context(s:&Interaction)->Value{source_native_delivery_continuity::interrupted(s)}
+pub(super) fn resume_interrupted_native_delivery(s:&mut Interaction,witness:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_native_delivery_continuity::resume(s,witness,grant,c)}
+pub(super) fn retained_delivery_roots(s:&Interaction)->BTreeSet<String>{source_native_delivery_continuity::roots(s)}
 
 fn hash(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}
 fn prose(source:&str)->String{
@@ -74,6 +78,20 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  // Actual grammar realization frames may provide complete compositional
  // spans when translated or inflected terms do not literally match names.
  let program=&s.answers["actualMeaningCommunicativeProgram"];for group in program["actualAnswerGroups"].as_array().into_iter().flatten(){let Some(id)=group["answerExpression"].as_str()else{continue;};for row in group["actualClaimRealizations"].as_array().into_iter().flatten(){if let Some(t)=row["text"].as_str(){anchors.push(Anchor{expression:id.into(),kind:"answer".into(),phrase:t.into(),proof:true,source_scope:"actual-native-answer-realization".into()});}}}
+ // The independently acquired proof-disourse engine emits exact
+ // paragraph-to-proof-node mappings. Let speech stress the actual proof
+ // continuation/explanation, not only lexical overlap with a query.
+ let proof_discourse=&s.answers["actualResumableProofDiscourseProgram"]["program"];
+ for paragraph in proof_discourse["paragraphs"].as_array().into_iter().flatten(){
+  let Some(phrase)=paragraph["text"].as_str().filter(|v|!v.trim().is_empty())else{continue;};
+  let semantic=match paragraph["segment"].as_str(){Some("direct-answer")=>"answer",Some("logical-proof-step")=>"explanation",_=>"conditional"};
+  for slot in paragraph["slots"].as_array().into_iter().flatten(){let Some(i)=slot.as_u64()else{continue;};if let Some(id)=proof_discourse["nodes"][i.to_string()]["belief"].as_str(){anchors.push(Anchor{expression:id.into(),kind:semantic.into(),phrase:phrase.into(),proof:semantic!="conditional",source_scope:"actual-native-proof-discourse-paragraph".into()});}}
+ }
+ for row in source_native_delivery_continuity::source_moves(s){
+  let Some(phrase)=row["actualCompactSourceClaimText"].as_str().filter(|v|!v.trim().is_empty())else{continue;};
+  let semantic=match row["actualEpistemicDiscourseKind"].as_str(){Some("measured")=>"answer",Some("independent-native-inference")=>"explanation",Some("attributed")=>"attributed",Some("hypothetical-explanation")=>"hypothetical",_=>"conditional"};
+  anchors.push(Anchor{expression:hash(&row["actualOriginalNativeSourceAtom"].to_string()),kind:semantic.into(),phrase:phrase.into(),proof:semantic=="answer",source_scope:"actual-compact-original-multimodal-source-meaning".into()});
+ }
  let scene=if s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){&s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"]}else{&s.answers["actualNativeUnifiedVisualScene"]};
  let scene_proof=&scene["actualCanonicalMeaningGraphProof"];
  if scene_proof["schema"]=="asterion.control.native-unified-scene-meaning-proof/1"{
@@ -99,5 +117,5 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
   segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":match boundary{"paragraph"=>230,"breath"=>125,"sentence"|"question"|"exclamation"=>150,"clause"=>110,_=>70},"actualSemanticConstraintNotEmotionClassification":true}));
  }
  let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"sourceSpeechPhrases":segments,"actualPriorSourceDeliveryContext":if interruption{delivery["actualPriorReplyInterruption"].clone()}else{Value::Null},"previousReplyFullyHeardAssumed":false,"actualSharedNativePresenceAppraisal":presence,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
- if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{return Ok(Value::Null);}Ok(receipt)
+ if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{return Ok(Value::Null);}source_native_delivery_continuity::remember(s,&receipt,&text,grant,c)?;Ok(receipt)
 }

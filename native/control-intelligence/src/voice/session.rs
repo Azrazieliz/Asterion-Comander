@@ -299,7 +299,24 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if !s.final_source_identity.is_null(){
                 let prior=s.prefix_observations.last().and_then(|v|v["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str()).unwrap_or("");
                 let common=prior.chars().zip(text.chars()).take_while(|(a,b)|a==b).count();
-                out["actualStreamingSourceRevisionReceipt"]=json!({"schema":"asterion.control.native-accepted-acoustic-revision/1","actualFinalSourceIdentity":s.final_source_identity,"actualConfirmedTranscriptSha256":scorer::sha256(text.as_bytes()),"actualObservedPrefixHypotheses":s.prefix_observations,"actualNativeTurnTakingReceipt":s.final_turn_timing,"actualLastCandidateFinalCommonUnicodePrefixLength":common,"partialHypothesesNeverAuthorizedDispatch":true,"rawAudioRetained":false,"wordTimingOrSpeechTruthEstablished":false});
+                out["actualStreamingSourceRevisionReceipt"]=json!({"schema":"asterion.control.native-accepted-acoustic-revision/1","actualFinalSourceIdentity":s.final_source_identity,"actualConfirmedTranscriptSha256":scorer::sha256(text.as_bytes()),"actualObservedPrefixHypotheses":s.prefix_observations,"actualNativeTurnTakingReceipt":s.final_turn_timing,"actualLastCandidateFinalCommonUnicodePrefixLength":common,"partialHypothesesNeverAuthorizedDispatch":true,"rawAudioRetained":false, "wordTimingOrSpeechTruthEstablished":false});
+                if !recognition.conditional_alignment().is_null(){out["actualStreamingSourceRevisionReceipt"]["actualFinalNativeAcousticConstituentProjection"]=recognition.conditional_alignment().clone();}
+                // The existing host review transport has a 256000-character
+                // revision envelope. Preserve final source alignment and the
+                // most recent genuine hypothesis chain rather than losing all
+                // current acoustic semantic evidence on a long utterance.
+                let revision=&mut out["actualStreamingSourceRevisionReceipt"];
+                let mut omitted=0usize;
+                while revision.to_string().len()>244000{
+                    let Some(rows)=revision["actualObservedPrefixHypotheses"].as_array_mut()else{break;};
+                    if rows.is_empty(){break;}rows.remove(0);omitted+=1;
+                }
+                if revision.to_string().len()>244000{if let Some(o)=revision.as_object_mut(){o.remove("actualFinalNativeAcousticConstituentProjection");}}
+                if omitted>0{
+                    revision["actualEarlierPrefixObservationsNotRetainedForTransport"]=json!(omitted);
+                    let latest=revision["actualObservedPrefixHypotheses"].as_array().and_then(|v|v.last()).and_then(|v|v["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str()).unwrap_or("");
+                    let common=latest.chars().zip(text.chars()).take_while(|(a,b)|a==b).count();revision["actualLastCandidateFinalCommonUnicodePrefixLength"]=json!(common);
+                }
             }
             s.prefix_observations.clear();s.confirmed_recognition=Some(recognition);Ok(out)
         },

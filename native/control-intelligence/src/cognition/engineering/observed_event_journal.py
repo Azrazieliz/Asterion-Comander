@@ -151,10 +151,10 @@ class EventJournal:
     async def process_one_async(self, session):
         return await asyncio.to_thread(self.process_one, session)
 
-    def snapshot(self, session):
+    def snapshot(self, session, include_source_operation=False):
         with self._connect() as db:
             row = db.execute("SELECT version,state FROM sessions WHERE identity=?", (session,)).fetchone()
             if row is None:
                 raise ValueError("unknown session")
-            history = [{"identity":i,"phase":p,"result":json.loads(r) if r is not None else None,"error":e} for i,p,r,e in db.execute("SELECT identity,phase,result,error FROM events WHERE session=? ORDER BY sequence", (session,))]
+            history = [{"identity":i,"phase":p,"result":json.loads(r) if r is not None else None,"error":e,**({"operation":json.loads(event).get("operation")} if include_source_operation else {})} for i,p,r,e,event in db.execute("SELECT identity,phase,result,error,argument FROM events WHERE session=? ORDER BY sequence", (session,))]
             return {"version":row[0],"state":json.loads(row[1]),"history":history}

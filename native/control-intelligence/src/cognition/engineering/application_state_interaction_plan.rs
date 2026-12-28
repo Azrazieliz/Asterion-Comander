@@ -4,6 +4,8 @@
 //! source effect authority remain distinct from presentation.
 use super::*;
 use control_source_compiler::value_projection::{guaranteed_fields,implies};
+#[path="application_workflow_surface.rs"] mod workflow_surface;
+pub(super) fn compile_surfaces(plan:&Value)->(String,String){workflow_surface::compile(plan)}
 
 fn history_rows<'a>(histories:&'a Value)->Vec<(&'a Value,&'a Value,&'a Value)>{
  let mut out=vec![];for history in histories.as_array().into_iter().flatten(){for row in history["actualComposedSourceStateTrajectory"].as_array().into_iter().flatten(){if row["input"]["state"].is_object()&&row["actualNativeComposedOutput"]["state"].is_object(){out.push((&row["input"]["state"],&row["input"]["event"],&row["actualNativeComposedOutput"]["state"]));}}}
@@ -43,6 +45,7 @@ pub(super) fn derive(objective:&str,architecture:&Value,histories:&Value)->Resul
   views.push(json!({"viewId":format!("source-state-slot-{}",views.len()),"title":title,"actualStateSlot":slot,"typedStateShape":ty,"presentation":presentation,"actualGuaranteedRecordColumns":columns,"actualSourceObservedRecordIdentityHypotheses":keys,"actualSourceBoundRowCommandAffordances":unique,"actualCompetingRecordRoleBindings":competing,"actualOriginalRelatedSourceOperations":command_routes,"actualOriginalProjectedStateObservationExtent":observed.len(),"actualOriginalSourceStateChangeOperations":observed_changed}));
  }
  for op in operations{if !views.iter().any(|v|v["actualOriginalRelatedSourceOperations"].as_array().into_iter().flatten().any(|r|r["command"]==op["actualCommandIdentity"])){unassociated.push(op["actualCommandIdentity"].clone());}}
- let body=json!({"schema":"asterion.control.original-source-state-interaction-plan/1","originalObjectiveSha256":hash(objective),"actualTypedApplicationStateViews":views,"unassociatedSourceOperationIdentities":unassociated,"actualSourceDevelopmentTransitionEvidenceExtent":rows.len(),"actualApplicationSpecificNavigationInferredFromOriginalStateAndOperations":true,"actualHostUiExecutionEstablished":false,"actualOriginalOwnerPresentationMeaningIndependentlyEstablished":false,"actualExternalEffectsAuthorized":false});
+ let workflow=workflow_surface::derive(objective,architecture,histories,&mut views,&rows);
+ let body=json!({"actualDerivedWorkflowSurfaces":workflow,"schema":"asterion.control.original-source-state-interaction-plan/1","originalObjectiveSha256":hash(objective),"actualTypedApplicationStateViews":views,"unassociatedSourceOperationIdentities":unassociated,"actualSourceDevelopmentTransitionEvidenceExtent":rows.len(),"actualApplicationSpecificNavigationInferredFromOriginalStateAndOperations":true,"actualHostUiExecutionEstablished":false,"actualOriginalOwnerPresentationMeaningIndependentlyEstablished":false,"actualExternalEffectsAuthorized":false});
  Ok(json!({"body":body,"digest":digest("control.application-state-interaction-plan",&body)?}))
 }

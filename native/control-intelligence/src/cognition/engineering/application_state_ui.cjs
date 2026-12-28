@@ -33,8 +33,8 @@ async function dispatch(db,action,body){
  const session=body.session;if(typeof session!=='string'||!session.trim())throw Error('explicit session identity required');
  const journal=new EventJournal(db);
  try{
-  if(action==='initialize'){journal.initialize(session,typed(CONTRACT.stateShape,body.state));return {session,...journal.snapshot(session)};}
-  if(action==='inspect')return {session,...journal.snapshot(session)};
+  if(action==='initialize'){journal.initialize(session,typed(CONTRACT.stateShape,body.state));return {session,...journal.snapshot(session,true)};}
+  if(action==='inspect')return {session,...journal.snapshot(session,true)};
   if(action==='goal-preview-start'||action==='goal-preview-resume'){
    const planner=CONTRACT.actualOriginalGoalPreviewSourcePlan;
    if(planner?.actualGeneratedSourcePlanningTransport!=='javascript')throw Error('original source goal planner unavailable');
@@ -42,18 +42,18 @@ async function dispatch(db,action,body){
    const quantum=BigInt(body.expansions),manifest=planner.actualSourcePlannerManifest;let preview;
    if(action==='goal-preview-start'){const paths=manifest.actualExactDeclaredGoalProjectionRoles,ops=new Map(manifest.actualOriginalCommandInterfaces.map(r=>[r.actualCommandIdentity,r.actualOriginalTypedArguments]));const predicates=new Map((manifest.actualSourceBooleanGoalConditions||[]).map(r=>[r.actualGoalIdentity,r]));const request={goal:body.goal.map(r=>Object.hasOwn(r,"path")?({path:r.path,equals:typed(paths[r.path],r.equals)}):({predicate:r.predicate,arguments:typed(predicates.get(r.predicate).actualOriginalTypedArguments,r.arguments),equals:r.equals})),events:body.events.map(r=>({operation:r.operation,arguments:typed(ops.get(r.operation),r.arguments)}))};preview=start(db,session,request,quantum);}
    else preview=resume(db,body.preview,quantum,session);
-   return {session,...journal.snapshot(session),goalPreview:preview};
+   return {session,...journal.snapshot(session,true),goalPreview:preview};
   }
   if(action==='submit-event'||action==='preview-event'){
    const op=CONTRACT.actualOriginalCommandInterfaces.find(r=>r.actualCommandIdentity===body.operation);if(!op)throw Error('unknown original source operation');
    const args=typed(op.actualOriginalTypedArguments,body.arguments);if(!shape(op.actualOriginalTypedArguments,args))throw Error('original command argument mismatch');
-   const snapshot=journal.snapshot(session),event={operation:body.operation,arguments:args};
+   const snapshot=journal.snapshot(session,true),event={operation:body.operation,arguments:args};
    if(action==='preview-event'){const result=require('./system').run({state:snapshot.state,event});return {session,...snapshot,preview:{revision:snapshot.version,proposedState:result.state,result:result.result,persisted:false}};}
    const id=body.eventIdentity;if(typeof id!=='string'||!id.trim())throw Error('explicit event identity required');
-   journal.submit(session,id,event);return {session,...journal.snapshot(session)};
+   journal.submit(session,id,event);return {session,...journal.snapshot(session,true)};
   }
-  if(action==='process-independent'){const lastOperation=await journal.processIndependent(session,body.workers);return {session,lastOperation,...journal.snapshot(session)};}
-  if(action==='process'||action==='process-background'){const lastOperation=action==='process'?journal.processOne(session):await journal.processOneAsync(session);return {session,lastOperation,...journal.snapshot(session)};}
+  if(action==='process-independent'){const lastOperation=await journal.processIndependent(session,body.workers);return {session,lastOperation,...journal.snapshot(session,true)};}
+  if(action==='process'||action==='process-background'){const lastOperation=action==='process'?journal.processOne(session):await journal.processOneAsync(session);return {session,lastOperation,...journal.snapshot(session,true)};}
   throw Error('unknown original state lifecycle operation');
  }finally{journal.close();}
 }

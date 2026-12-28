@@ -72,6 +72,17 @@ fn rank(options:&[String],prior:&BTreeMap<String,u64>)->(Option<String>,bool){
  let mut rows=options.iter().map(|w|(prior.get(w).copied().unwrap_or(0),w)).collect::<Vec<_>>();rows.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(b.1)));
  if rows.first().is_some_and(|x|x.0>0&&rows.get(1).is_none_or(|y|y.0<x.0)){(Some(rows[0].1.clone()),false)}else{(None,true)}
 }
+/// Exact closed-segment decoding for live acoustic constituent composition.
+/// No edit-distance prediction is performed on incomplete or unrecognized
+/// phone sequences; exact homophones remain counted rather than invented.
+pub(super) fn exact_segment(segment:&str,prior:&BTreeMap<String,u64>)->Result<Option<(String,usize)>,String>{
+ let lex=bank()?;
+ if segment.is_empty()||segment.chars().any(char::is_whitespace){return Ok(None);}
+ if segment.chars().all(|c|!is_phone(c)&&!c.is_control()&&c!=BOUNDARY){return Ok(Some((segment.to_owned(),1)));}
+ if !segment.chars().all(is_phone){return Ok(None);}
+ let Some(options)=lex.inverse.get(segment)else{return Ok(None);};
+ let(selected,_)=rank(options,prior);Ok(selected.map(|w|(w,options.len())))
+}
 pub(super) fn decode(labels:&str,prior:&BTreeMap<String,u64>)->Result<Decoded,String>{
  let lex=bank()?;let mut words=vec![];let mut evidence=vec![];let mut unresolved=0;let mut approximate=0;
  for segment in labels.split(BOUNDARY).filter(|x|!x.is_empty()){

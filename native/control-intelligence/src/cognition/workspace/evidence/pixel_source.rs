@@ -31,9 +31,9 @@ impl Source{
   }else{
    let geometry=&body["actualSourceRasterGeometry"];let nodes=geometry["sourceFramedNodeCandidates"].as_array().ok_or_else(invalid)?;let edges=geometry["sourceConnectionHypotheses"].as_array().ok_or_else(invalid)?;
    if body["schema"]!="asterion.control.original-pixel-labelled-diagram/1"||!matches!(body["state"].as_str(),Some("conditional-original-framed-labelled-source-topology"|"insufficient-original-framed-source-connectivity"))||body["actualOriginalTextLayerSupplied"]!=false||body["actualDiagramMeaningOrCausalDependencyEstablished"]!=false||geometry["originalExtent"]!=json!([w,h])||geometry["ocrOrSemanticDiagramTruthEstablished"]!=false||nodes.is_empty(){return Err(invalid());}
-   if body["state"]=="conditional-original-framed-labelled-source-topology"&&(nodes.len()<2||edges.is_empty()){return Err(invalid());}
-   if body["state"]=="insufficient-original-framed-source-connectivity"&&(body["actualSourceNodeCandidates"]!=nodes.len()||body["actualConditionalSourceConnectionCount"]!=edges.len()||nodes.len()>=2&&!edges.is_empty()){return Err(invalid());}
-   for (i,n) in nodes.iter().enumerate(){if n["nodeId"]!=i||!bounds(&n["originalPixelBounds"],w,h)||n["diagramBoxOrTableCellUnverified"]!=true{return Err(invalid());}
+   let topology=nodes.len()>=2&&(!edges.is_empty()||geometry["actualMeasuredOriginalNestedFrameHierarchy"].as_array().is_some_and(|v|!v.is_empty()));if body["state"]=="conditional-original-framed-labelled-source-topology"&&!topology{return Err(invalid());}
+   if body["state"]=="insufficient-original-framed-source-connectivity"&&(body["actualSourceNodeCandidates"]!=nodes.len()||body["actualConditionalSourceConnectionCount"]!=edges.len()||topology){return Err(invalid());}
+   for (i,n) in nodes.iter().enumerate(){if n["nodeId"]!=i||!bounds(&n["originalPixelBounds"],w,h)||n["diagramBoxOrTableCellUnverified"]!=true||n["rasterFrameStrokeIds"].as_array().is_none_or(|r|r.len()!=4)&&!control_perception_core::document_diagram::valid_source_contour_anchor(n,w as usize,h as usize){return Err(invalid());}
     for l in n["conditionalSourceNodeLabelEvidence"].as_array().into_iter().flatten(){if l["sourceLabelIdentityEstablished"]!=false||!bounds(&l["actualOriginalLabelPixelBounds"],w,h)||!pin(&l["actualLabelCropInkSha256"])||!glyph(&l["conditionalGlyphSequenceEvidence"]){return Err(invalid());}}
    }
   }Ok(())

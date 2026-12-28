@@ -55,7 +55,7 @@ class EventJournal {
       return {phase:'ordered-parallel-prefix-committed',originalSnapshotRevision:BigInt(prior.version),version:BigInt(prior.version+committed),receipts};
     });
   }
-  snapshot(session){const row=this.db.prepare('SELECT version,state FROM sessions WHERE identity=?').get(session);if(!row)throw Error('unknown session');return {version:BigInt(row.version),state:parse(row.state),history:this.db.prepare('SELECT identity,phase,result,error FROM events WHERE session=? ORDER BY sequence').all(session).map(r=>({...r,result:r.result===null?null:parse(r.result)}))};}
+  snapshot(session,includeSourceOperation=false){const row=this.db.prepare('SELECT version,state FROM sessions WHERE identity=?').get(session);if(!row)throw Error('unknown session');return {version:BigInt(row.version),state:parse(row.state),history:this.db.prepare('SELECT identity,phase,result,error,argument FROM events WHERE session=? ORDER BY sequence').all(session).map(r=>({identity:r.identity,phase:r.phase,result:r.result===null?null:parse(r.result),error:r.error,...(includeSourceOperation?{operation:parse(r.argument).operation}:{})}))};}
   close(){this.db.close();}
 }
 module.exports={EventJournal};

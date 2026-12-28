@@ -143,8 +143,8 @@ def dispatch(args, action, body):
         if action=="initialize":
             state=typed(PLAN["stateContract"]["stateShape"],body["state"])
             journal.initialize(session,state)
-            return {"session":session,**journal.snapshot(session)}
-        if action=="inspect":return {"session":session,**journal.snapshot(session)}
+            return {"session":session,**journal.snapshot(session,True)}
+        if action=="inspect":return {"session":session,**journal.snapshot(session,True)}
         if action in ("goal-preview-start","goal-preview-resume"):
             planner=PLAN["stateContract"].get("actualOriginalGoalPreviewSourcePlan",{})
             if planner.get("actualGeneratedSourcePlanningTransport")!="python":raise ValueError("original source goal planner unavailable")
@@ -159,13 +159,13 @@ def dispatch(args, action, body):
                 request={"goal":goals,"events":[{"operation":r["operation"],"arguments":typed(ops[r["operation"]],r["arguments"])} for r in body["events"]]}
                 preview=start(args.db,session,request,quantum)
             else:preview=resume(args.db,body["preview"],quantum,session)
-            return {"session":session,**journal.snapshot(session),"goalPreview":preview}
+            return {"session":session,**journal.snapshot(session,True),"goalPreview":preview}
         if action in ("submit-event","preview-event"):
             op=next((r for r in PLAN["stateContract"]["actualOriginalCommandInterfaces"] if r["actualCommandIdentity"]==body["operation"]),None)
             if op is None:raise ValueError("unknown original source operation")
             arguments=typed(op["actualOriginalTypedArguments"],body["arguments"])
             if not shape(op["actualOriginalTypedArguments"],arguments):raise ValueError("original command argument mismatch")
-            snapshot=journal.snapshot(session)
+            snapshot=journal.snapshot(session,True)
             event={"operation":body["operation"],"arguments":arguments}
             if action=="preview-event":
                 from system import run
@@ -174,19 +174,19 @@ def dispatch(args, action, body):
             identity=body["eventIdentity"]
             if not isinstance(identity,str) or not identity.strip():raise ValueError("explicit event identity required")
             journal.submit(session,identity,event)
-            return {"session":session,**journal.snapshot(session)}
+            return {"session":session,**journal.snapshot(session,True)}
         if action=="process-independent":
             import asyncio
             workers=body["workers"]
             if type(workers) is not int:raise ValueError("explicit integer worker width required")
             result=asyncio.run(journal.process_independent_async(session,workers))
-            return {"session":session,"lastOperation":result,**journal.snapshot(session)}
+            return {"session":session,"lastOperation":result,**journal.snapshot(session,True)}
         if action in ("process","process-background"):
             if action=="process-background":
                 import asyncio
                 result=asyncio.run(journal.process_one_async(session))
             else:result=journal.process_one(session)
-            return {"session":session,"lastOperation":result,**journal.snapshot(session)}
+            return {"session":session,"lastOperation":result,**journal.snapshot(session,True)}
         raise ValueError("unknown original state lifecycle operation")
     if action == "submit":
         value = typed(PLAN["publicInput"], body["input"])
