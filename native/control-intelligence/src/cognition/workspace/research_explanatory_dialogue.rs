@@ -6,20 +6,9 @@ use crate::cognition::research_explanatory_agenda;
 /// A single unambiguous pair of currently selected original standalone
 /// observations can support an actual independent research comparison. Freeze
 /// fit versus assessment by source view identity, never prediction outcomes.
-fn independent_pair(preview:&Value,observations:&Value)->Option<Value>{
- let views=preview["views"].as_array()?;let mut pairs=Vec::new();for(i,a)in views.iter().enumerate(){for b in views.iter().skip(i+1){
-  if a["sameEpisodeIdentityRequiresOwnerReview"]!=false||b["sameEpisodeIdentityRequiresOwnerReview"]!=false||a["fields"]!=b["fields"]{continue;}
-  let (Some(at),Some(bt))=(a["targetChoices"].as_array().filter(|v|v.len()==1),b["targetChoices"].as_array().filter(|v|v.len()==1))else{continue;};if at[0]["fieldRole"]!=bt[0]["fieldRole"]{continue;}
-  let (Some(aa),Some(bb))=(a["sourceTables"].as_array().filter(|v|v.len()==1),b["sourceTables"].as_array().filter(|v|v.len()==1))else{continue;};if aa[0]["sourceId"]==bb[0]["sourceId"]||aa[0]["sourceSha256"]==bb[0]["sourceSha256"]{continue;}
-  let get=|t:&Value|observations.as_array()?.iter().find(|r|r["sourceId"]==t["sourceId"]&&r["sourceSha256"]==t["sourceSha256"]&&r["sourceScopeDigest"]==t["scopeDigest"]&&r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false);
-  let(Some(ar),Some(br))=(get(&aa[0]),get(&bb[0]))else{continue;};let witnesses=|r:&Value|std::iter::once(r["sourceSha256"].as_str().unwrap_or("").to_owned()).chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect::<BTreeSet<_>>();if !witnesses(ar).is_disjoint(&witnesses(br)){continue;}
-  let fields=a["fields"].as_object()?;if fields.len()<2||fields.len()>9{continue;}let target=at[0]["fieldRole"].as_str()?;
-  let all_vary=|t:&Value,r:&Value|->Option<bool>{let doc:Value=serde_json::from_str(r["sourceJson"].as_str()?).ok()?;let values=doc.pointer(t["collectionPointer"].as_str()?)?.as_array()?;Some(fields.keys().all(|k|values.iter().filter_map(|v|v.get(k)).map(Value::to_string).collect::<BTreeSet<_>>().len()>1))};if all_vary(&aa[0],ar)!=Some(true)||all_vary(&bb[0],br)!=Some(true){continue;}
-  let(fit,assessment)=if a["viewDigest"].as_str()<b["viewDigest"].as_str(){(a,b)}else{(b,a)};let bindings=fields.keys().map(|k|(k.clone(),json!(k))).collect::<serde_json::Map<String,Value>>();pairs.push(json!({"fitViewDigest":fit["viewDigest"],"targetRole":target,"assessmentViewDigest":assessment["viewDigest"],"assessmentRoleBindings":bindings}));
- }}if pairs.len()==1{pairs.pop()}else{None}
-}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
+    if s.evidence.is_empty(){return Ok(false);}
     let original=s.text.trim().to_owned();
     let lower=original.to_ascii_lowercase();
     let tokens=lower.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).collect::<BTreeSet<_>>();
@@ -27,7 +16,12 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
         tokens.contains("explanations")||tokens.contains("influence")||
         (tokens.contains("explain")&&(tokens.contains("change")||tokens.contains("difference")||tokens.contains("trend")))||
         tokens.contains("contributed")||tokens.contains("factor")||tokens.contains("factors");
-    if !explanatory{return Ok(false);}
+    let actual_language=source_requested_operation::language_for_structure(s,grant)?;
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let source_model=if actual_language=="en"{control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&actual_language,memory/2).ok().flatten().map(|p|&p.model)};
+    let intent=if let Some(model)=source_model{let anchors=["explain","investigate","account","attribute","cause","influence","contribute","identify","compare"].into_iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();let ontology=json!([{"operationId":"original-explanatory-research","requiresOriginalArgumentRole":false,"anchorConcepts":anchors}]);match source_requested_operation::select(s,model,&ontology,grant,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)}}else{Value::Null};
+    let native_explanatory=intent["actualQualifiedRequestedOperationScopes"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|r["actualRequestedNativeOperation"]=="original-explanatory-research"))&&intent["actualOtherPrimaryDirectivePresent"]!=true;
+    if !native_explanatory&&(!explanatory||actual_language!="en"){return Ok(false);}
     let (observations,scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;
     let documents=s.evidence.explanatory_prose_documents()?;
     if observations.as_array().is_none_or(Vec::is_empty)&&documents.as_array().is_none_or(Vec::is_empty){return Ok(false);}
@@ -35,13 +29,16 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
         "skills":project_competence_dialogue::skills(s),"catalog":s.integration_catalog,"externalEffectsAuthorized":false,"grant":grant});
     let contract=&s.objective_analysis["sourceObligationContract"];
     if contract["originalObjective"]==original&&contract.is_object(){q["sourceObligationContract"]=contract.clone();}
-    let transferred=project_research_transfer::plan(s,&q,cancel)?;
+    if let Some(contract)=source_requested_operation::cached_current_contract(s){q["sourceObligationContract"]=contract.clone();}
+    q["actualNativeOriginalResearchRequestIntent"]=intent;
+    let preview=research_explanatory_agenda::study(&q,cancel)?;
+    let transferred=project_research_transfer::plan(s,&q,&preview,cancel)?;
     let mut project_binding=Value::Null;
     let result=if let Some((result,binding))=transferred{project_binding=binding;result}else{
-    let preview=research_explanatory_agenda::study(&q,cancel)?;
     let choices=preview["views"].as_array().into_iter().flatten().filter(|v|v["targetChoices"].as_array().is_some_and(|a|!a.is_empty())).collect::<Vec<_>>();
-    let result=if preview["state"]=="review-original-explanatory-evidence"&&independent_pair(&preview,&observations).is_some(){
-        q["scopeDigest"]=preview["scopeDigest"].clone();q["selectedStudy"]=independent_pair(&preview,&observations).unwrap_or(Value::Null);match research_explanatory_agenda::study(&q,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_SCOPE")||e.starts_with("E_EVIDENCE")=>preview,Err(e)=>return Err(e)}
+    let partition=super::research_cohort_partition::original_partition(&preview);
+    let result=if preview["state"]=="review-original-explanatory-evidence"&&partition.is_some(){
+        q["scopeDigest"]=preview["scopeDigest"].clone();q["selectedStudy"]=partition.unwrap();match research_explanatory_agenda::study(&q,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_SCOPE")||e.starts_with("E_EVIDENCE")=>preview,Err(e)=>return Err(e)}
     }else if preview["state"]=="review-original-explanatory-evidence"&&choices.len()==1{
         let v=choices[0];
         let target=v["targetChoices"].as_array().unwrap();

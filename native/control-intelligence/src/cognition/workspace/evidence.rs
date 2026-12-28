@@ -405,6 +405,38 @@ impl OriginalSourceSnapshot{
   Ok(format!("{:x}",sink.0.finalize()))
  }
 }
+/// Native source facts are immutable once the host-reviewed packet has
+/// been validated. Repeated source role, lexical, temporal, topology and
+/// proof stages must not reserialize the same multi-megabyte original
+/// observer fact every time they request an exact provenance digest.
+#[derive(Debug)]
+pub(super) struct OriginalVisualProofCache{
+ budget:u64,
+ positions:std::sync::OnceLock<Option<VisualFactPositions>>,
+ digests:std::sync::Mutex<VisualFactDigests>,
+}
+#[derive(Debug)]struct VisualFactPositions{by_id:BTreeMap<String,Vec<(usize,usize)>>,bytes:u64}
+#[derive(Debug,Default)]struct VisualFactDigests{values:BTreeMap<(usize,usize),String>,bytes:u64}
+impl Default for OriginalVisualProofCache{fn default()->Self{Self::new(0)}}
+impl OriginalVisualProofCache{
+ pub(super) fn new(grant:u64)->Self{Self{budget:grant/32,positions:std::sync::OnceLock::new(),digests:std::sync::Mutex::new(VisualFactDigests::default())}}
+ pub(super) fn compatible_grant(&self,grant:u64)->bool{self.budget<=grant/32}
+ fn index(&self,sources:&[Source])->Option<&VisualFactPositions>{
+  self.positions.get_or_init(||{let mut index=VisualFactPositions{by_id:BTreeMap::new(),bytes:0};for(si,source)in sources.iter().enumerate(){if !visual_source_kind(&source.kind){continue;}for(fi,f)in source.facts.iter().enumerate(){
+   let cost=24u64.saturating_add(if index.by_id.contains_key(&f.id){0}else{(f.id.len()as u64).saturating_mul(2).saturating_add(128)});if index.bytes.saturating_add(cost)>self.budget/2{return None;}index.bytes+=cost;index.by_id.entry(f.id.clone()).or_default().push((si,fi));
+  }}Some(index)}).as_ref()
+ }
+ fn digest(&self,position:(usize,usize),fact:&Fact)->Option<String>{
+  if let Ok(cache)=self.digests.lock(){if let Some(value)=cache.values.get(&position){return Some(value.clone());}}
+  use sha2::{Digest,Sha256};struct Sink(Sha256);impl std::io::Write for Sink{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+  let mut sink=Sink(Sha256::new());serde_json::to_writer(&mut sink,fact).ok()?;let digest=format!("{:x}",sink.0.finalize());
+  // If the current exact packet is too large for the proof cache, continue
+  // with streaming original fact hashes. Capacity does not suppress proof.
+  if let Ok(mut cache)=self.digests.lock(){let index_bytes=self.positions.get().and_then(Option::as_ref).map_or(0,|p|p.bytes);let charge=192u64;if cache.bytes.saturating_add(index_bytes).saturating_add(charge)<=self.budget&&!cache.values.contains_key(&position){cache.bytes+=charge;cache.values.insert(position,digest.clone());}}
+  Some(digest)
+ }
+}
+fn visual_source_kind(kind:&str)->bool{matches!(kind,"local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement")}
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(super) struct Evidence{
@@ -415,6 +447,7 @@ pub(super) struct Evidence{
     #[serde(default,skip_serializing_if="Value::is_null")] historical_replay:Value,
     #[serde(default,skip_serializing_if="Option::is_none")] comparison:Option<repository_compare::Cursor>,
     #[serde(skip)] current_document_identity:std::sync::OnceLock<Result<Vec<DocumentIdentity>,String>>,
+    #[serde(skip)] original_visual_proofs:Arc<OriginalVisualProofCache>,
 }
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
@@ -579,7 +612,21 @@ impl Evidence{
     }
     pub(super) fn actual_selected_pdf_text_sources(&self)->impl Iterator<Item=(&str,&str,&str,&str)>{self.sources.iter().filter(|s|s.kind=="document"&&s.source_root.starts_with("reviewed-selected-pdf-text:")).map(|s|(s.source_root.as_str(),s.source_revision.as_str(),s.source_sha256.as_str(),s.text.as_str()))}
     pub(super) fn original_source_snapshot(&self)->OriginalSourceSnapshot{OriginalSourceSnapshot(self.sources.clone())}
-    pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|matches!(s.kind.as_str(),"local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
+    pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|visual_source_kind(&s.kind)).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
+    /// Exact time-qualified original source fact proofs. Cached positions
+    /// and hashes are valid only for this immutable already-authorized
+    /// source packet. Current source roots, original fact authority, and
+    /// validity are rechecked every time; no cached access to omitted roots.
+    pub(super) fn original_visual_fact_proofs(&self,id:&str,roots:&BTreeSet<String>,time:Option<i64>)->Vec<(String,String)>{
+        let mut out=Vec::new();let mut lookup=|si:usize,fi:usize|{
+            let Some(source)=self.sources.get(si)else{return;};let Some(f)=source.facts.get(fi)else{return;};
+            if !visual_source_kind(&source.kind)||!roots.contains(&source.source_root)||f.id!=id||f.atom.negative||!f.valid.contains(time)||f.sources.len()!=1||f.sources[0]!=source.source_root{return;}
+            if let Some(digest)=self.original_visual_proofs.digest((si,fi),f){out.push((source.source_root.clone(),digest));}
+        };
+        if let Some(index)=self.original_visual_proofs.index(&self.sources){for &(si,fi)in index.by_id.get(id).into_iter().flatten(){lookup(si,fi);}}
+        else{for(si,source)in self.sources.iter().enumerate().filter(|(_,s)|visual_source_kind(&s.kind)&&roots.contains(&s.source_root)){for(fi,f)in source.facts.iter().enumerate(){if f.id==id{lookup(si,fi);}}}}
+        out
+    }
     pub(super) fn screen_sample(&self)->Option<(&str,&str)>{
         let [source]=self.sources.as_slice() else{return None;};
         (source.kind==screen_scene::KIND).then_some((&source.source_root,&source.text))
@@ -670,7 +717,7 @@ impl Evidence{
         let model_roots=model["evidence"].as_array().into_iter().flatten().chain(model["sourceWorks"].as_array().into_iter().flatten())
             .filter_map(Value::as_str).collect::<BTreeSet<_>>();
         let key=source_packet_cache::identity(value,&model_roots,memory,use_exact_packet_cache);
-        if let Some(sources)=key.as_ref().and_then(|k|source_packet_cache::find(k,utterance,memory)){return Ok(Self{sources,..Self::default()});}
+        if let Some((sources,original_visual_proofs))=key.as_ref().and_then(|k|source_packet_cache::find(k,utterance,memory)){return Ok(Self{sources,original_visual_proofs,..Self::default()});}
         let sources:Vec<Source>=decode(value,"reviewed source evidence")?;
         let mut roots=BTreeSet::new();
         for source in &sources{
@@ -703,7 +750,7 @@ impl Evidence{
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
         }
-        let sources=Arc::new(sources);if let Some(key)=key{source_packet_cache::retain(key,&sources);}Ok(Self{sources,..Self::default()})
+        let sources=Arc::new(sources);let original_visual_proofs=Arc::new(OriginalVisualProofCache::new(memory));if let Some(key)=key{source_packet_cache::retain(key,&sources,&original_visual_proofs);}Ok(Self{sources,original_visual_proofs,..Self::default()})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -768,7 +815,7 @@ impl Evidence{
     /// utterance and may read its exact, fully admitted source scope. Reset
     /// query-specific work; do not reacquire facts or duplicate reviewed
     /// transitions already present in the parent's native state.
-    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,current_document_identity:std::sync::OnceLock::new()})}
+    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,current_document_identity:std::sync::OnceLock::new(),original_visual_proofs:self.original_visual_proofs.clone()})}
     pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())&&(self.historical_replay.is_null()||self.cursor==self.sources.len()&&self.historical_replay["schema"]=="asterion.control.reviewed-historical-correction-cursor/1"&&self.historical_replay["nextPair"].as_u64().zip(self.historical_replay["pairCount"].as_u64()).is_some_and(|(next,total)|next<total)&&self.historical_replay["sourceBinding"].is_string()&&self.historical_replay["knowledgeRevision"].is_string())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,

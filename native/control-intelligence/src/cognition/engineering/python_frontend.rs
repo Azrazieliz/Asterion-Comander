@@ -12,6 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 mod python_value_calls;
 #[path="python_protected.rs"]
 mod python_protected;
+#[path="python_runtime_closures.rs"]
+mod python_runtime_closures;
+use python_runtime_closures::{CELL,RuntimeCallable,cell_read,cell_write,cell_clear};
 use python_protected::{RUNTIME_SLOT,EXCEPTION_VALUE};
 pub(super) fn exception_class_name(name:&str)->bool{python_protected::exception_class_name(name)}
 pub(super) fn value_method_name(name:&str)->bool{
@@ -33,6 +36,7 @@ fn optional_binding(value: Value) -> Value {
     json!({OPTIONAL:value})
 }
 fn ordinary_binding(value: &Value) -> Result<Value, String> {
+    if let Some(cell)=value.get(CELL){return Ok(cell_read(cell.clone()));}
     if let Some(pair) = value.get(OPTIONAL) {
         Ok(
             json!({"op":"assert","condition":at(pair.clone(),json!(0)),"value":at(pair.clone(),json!(1)),"code":"E_UNSUPPORTED: Python Ellipsis cannot escape the JSON value profile"}),
@@ -309,7 +313,7 @@ struct Signature {
 }
 impl Signature {
     fn read(function: &Value) -> Result<Self, String> {
-        if kind(function) != "FunctionDef" && kind(function) != "Lambda" {
+        if !matches!(kind(function),"FunctionDef"|"AsyncFunctionDef"|"Lambda") {
             return Err("E_SYNTAX: owned Python callable".into());
         }
         if function["decorator_list"]
@@ -434,6 +438,9 @@ struct Compiler<'a> {
     precise_source_values: bool,
     specializations: BTreeMap<String,Value>,
     eager_iterators: u32,
+    runtime_callables:BTreeMap<String,RuntimeCallable>,
+    runtime_dispatch_used:bool,
+    runtime_await_used:bool,
 }
 impl<'a> Compiler<'a> {
     fn fresh(&mut self) -> String {
@@ -477,6 +484,7 @@ impl<'a> Compiler<'a> {
         scope.insert(FRAME.into(), json!(self.fresh()));
         let mut locals = BTreeSet::new();
         declared_locals(body, &mut locals);
+        let mut outer=BTreeSet::new();python_runtime_closures::declaration_names(body,"Nonlocal",&mut outer);python_runtime_closures::declaration_names(body,"Global",&mut outer);locals.retain(|n|!outer.contains(n));
         for name in locals {
             scope.insert(name, json!({"$python-unbound-local":true}));
         }
@@ -505,17 +513,9 @@ impl<'a> Compiler<'a> {
         scope: &Scope,
         depth: usize,
     ) -> Result<Value, String> {
-        // A nonescaping original callable may be supplied as an actual
-        // formal. Specialize its original source body with this exact
-        // lexical identity; do not encode a function object as JSON data.
-        if !signature.sentinel(formal)&&kind(node)=="Name"{
-            let original=name(&node["id"])?;
-            if let Some(value)=scope.get(&original){
-                if value.get(CALLABLE).is_some(){return Ok(value.clone());}
-            }else if self.definitions.contains_key(&original){
-                return Ok(json!({CALLABLE:original}));
-            }
-        }
+        // A callable argument is an actual source function/closure value.
+        // Its defining lexical cells, not a copied callback prediction,
+        // cross the original source call boundary.
         if signature.sentinel(formal) {
             if ellipsis(node) {
                 return Ok(constant(json!([false, null])));
@@ -545,7 +545,8 @@ impl<'a> Compiler<'a> {
         self.active.insert(id.into());
         let params = signature.parameters();
         let scope = self.function_scope(&signature, &function["body"], Scope::new(), false);
-        let body = self.owned_function_body(function["body"].as_array().ok_or("E_SYNTAX: function statements")?,scope)?;
+        let (scope,prelude)=self.prepare_runtime_frame(&signature,&function["body"],scope)?;
+        let body = local(prelude,self.owned_function_body(function["body"].as_array().ok_or("E_SYNTAX: function statements")?,scope)?);
         self.functions
             .insert(id.into(), json!({"parameters":params,"body":body}));
         self.active.remove(id);
@@ -567,7 +568,8 @@ impl<'a> Compiler<'a> {
             for (formal,callback)in &callbacks{scope.insert(formal.clone(),json!({CALLABLE:callback}));}
             let parameters=formals.iter().filter(|n|!callbacks.contains_key(*n)).cloned().collect::<Vec<_>>();
             self.active.insert(id.clone());
-            let body=self.owned_function_body(function["body"].as_array().ok_or("E_SYNTAX: specialized original callable body")?,scope)?;
+            let (scope,prelude)=self.prepare_runtime_frame(signature,&function["body"],scope)?;
+            let body=local(prelude,self.owned_function_body(function["body"].as_array().ok_or("E_SYNTAX: specialized original callable body")?,scope)?);
             self.active.remove(&id);self.used.insert(original.into());
             self.functions.insert(id.clone(),json!({"parameters":parameters,"body":body}));
             self.specializations.insert(id.clone(),identity);
@@ -678,6 +680,7 @@ impl<'a> Compiler<'a> {
             "Name" => {
                 let n = name(&target["id"])?;
                 let alias = self.fresh();
+                if let Some(cell)=scope.get(&n).and_then(|v|v.get(CELL)).cloned(){owned.remove(&n);return Ok(vec![json!({"name":alias,"value":cell_write(cell,value)})]);}
                 scope.insert(n.clone(), variable(&alias));
                 owned.remove(&n);
                 Ok(vec![json!({"name":alias,"value":value})])
@@ -714,6 +717,7 @@ impl<'a> Compiler<'a> {
                 let key = self.expression(&target["slice"], scope, 0)?;
                 let replacement = json!({"op":"merge","replace":true,"args":[before,{"op":"object","entries":{"op":"array","items":[{"op":"array","items":[key,value]}]}}]});
                 let alias = self.fresh();
+                if let Some(cell)=scope.get(&n).and_then(|v|v.get(CELL)).cloned(){return Ok(vec![json!({"name":alias,"value":cell_write(cell,replacement)})]);}
                 scope.insert(n, variable(&alias));
                 Ok(vec![json!({"name":alias,"value":replacement})])
             }
@@ -742,16 +746,13 @@ impl<'a> Compiler<'a> {
             });
         };
         match kind(statement) {
-            "FunctionDef" => {
-                let signature = Signature::read(statement)?;
-                // Literal defaults have definition-time value semantics. Other
-                // defaults and escaping closures require a different profile.
-                let _ = signature.metadata()?;
-                let id = name(&statement["name"])?;
-                scope.insert(id.clone(),json!({"$python-local-function":{"definition":statement,"frame":scope.get(FRAME).ok_or("E_SCOPE: lexical function frame")?}}));
-                owned.remove(&id);
-                self.block(rest, scope, owned, end, depth + 1)
+            "FunctionDef"|"AsyncFunctionDef" => {
+                let bindings=self.runtime_define_statement(statement,&mut scope,&mut owned,depth+1)?;
+                let next=self.block(rest,scope,owned,end,depth+1)?;self.statement_continuation(bindings,next)
             }
+            "Nonlocal"=>self.block(rest,scope,owned,end,depth+1),
+            "Global"=>Err("E_SCOPE: original module-global mutation is outside isolated lexical cells".into()),
+            "Delete"=>{let mut bindings=vec![];for target in statement["targets"].as_array().ok_or("E_SYNTAX: original deletion targets")?{let n=name(&target["id"])?;let cell=scope.get(&n).and_then(|v|v.get(CELL)).ok_or("E_SCOPE: source delete requires original lexical cell")?.clone();let alias=self.fresh();bindings.push(json!({"name":alias,"value":cell_clear(cell)}));}let next=self.block(rest,scope,owned,end,depth+1)?;self.statement_continuation(bindings,next)}
             "Return" => {
                 if statement["value"].is_null() {
                     Ok(constant(Value::Null))
@@ -776,19 +777,6 @@ impl<'a> Compiler<'a> {
                     .as_array()
                     .filter(|v| v.len() == 1)
                     .ok_or("E_UNSUPPORTED: chained assignment may alias mutable values")?;
-                if kind(&targets[0])=="Name"&&kind(&statement["value"])=="Name"{
-                    let original=name(&statement["value"]["id"])?;
-                    let callable=if let Some(v)=scope.get(&original){
-                        (v.get(CLOSURE).is_some()||v.get(CALLABLE).is_some()).then(||v.clone())
-                    }else if self.definitions.contains_key(&original){
-                        Some(json!({CALLABLE:original}))
-                    }else{None};
-                    if let Some(value)=callable{
-                        let target=name(&targets[0]["id"])?;
-                        scope.insert(target.clone(),value);owned.remove(&target);
-                        return self.block(rest,scope,owned,end,depth+1);
-                    }
-                }
                 let mut references = BTreeSet::new();
                 names_in(&statement["value"], &mut references);
                 for n in references {
@@ -838,7 +826,7 @@ impl<'a> Compiler<'a> {
                 let done=self.protected_while(statement,&[],scope.clone(),owned.clone(),depth+1)?;
                 self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)
             }
-            "For" if node_contains(&statement["body"],&["Try","Return","Break","Continue"])||statement["orelse"].as_array().is_some_and(|a|!a.is_empty())||scope.values().any(|v|v.get(RUNTIME_SLOT).is_some())=>{
+            "For" if node_contains(&statement["body"],&["Try","Return","Break","Continue","Await"])||statement["orelse"].as_array().is_some_and(|a|!a.is_empty())||scope.values().any(|v|v.get(RUNTIME_SLOT).is_some()||v.get(CELL).is_some())=>{
                 let done=self.protected_for(statement,&[],scope.clone(),owned.clone(),depth+1)?;
                 self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)
             }
@@ -1112,12 +1100,9 @@ impl<'a> Compiler<'a> {
             return Err("E_RESOURCE: native Python expression nesting".into());
         }
         match kind(node) {
-            "Name" => ordinary_binding(scope.get(&name(&node["id"])?).ok_or_else(|| {
-                format!(
-                    "E_SCOPE: Python global {} lacks original value authority",
-                    node["id"]
-                )
-            })?),
+            "Name" => {let id=name(&node["id"])?;if let Some(value)=scope.get(&id){if let Some(original)=value.get(CALLABLE).and_then(Value::as_str){self.runtime_named_callable(original,depth+1)}else if let Some(closure)=value.get(CLOSURE){self.runtime_local_callable(&closure["definition"],scope,depth+1)}else{ordinary_binding(value)}}else if self.definitions.contains_key(&id){self.runtime_named_callable(&id,depth+1)}else{Err(format!("E_SCOPE: Python global {id} lacks original value authority"))}},
+            "Lambda"=>self.runtime_local_callable(node,scope,depth+1),
+            "Await"=>{let coroutine=self.expression(&node["value"],scope,depth+1)?;self.runtime_await(coroutine)},
             "Constant" => {
                 let v = required(node, "value")?;
                 if v.is_array() || v.is_object() {
@@ -1385,29 +1370,7 @@ impl<'a> Compiler<'a> {
         let keywords = node["keywords"]
             .as_array()
             .ok_or("E_SYNTAX: call keywords")?;
-        if kind(&node["func"]) == "Lambda" {
-            let lambda = &node["func"];
-            let signature = Signature::read(lambda)?;
-            let (mut bindings,values) = self.signature_call(&signature, args, keywords, scope, depth + 1)?;
-            let mut inner = self.function_scope(&signature, &lambda["body"], scope.clone(), false);
-            for (p, v) in signature.parameters().iter().zip(values) {
-                if v.get(CALLABLE).is_some(){inner.insert(p.clone(),v);continue;}
-                let alias = self.fresh();
-                inner.insert(
-                    p.clone(),
-                    if signature.sentinel(p) {
-                        optional_binding(variable(&alias))
-                    } else {
-                        variable(&alias)
-                    },
-                );
-                bindings.push(json!({"name":alias,"value":v}));
-            }
-            return Ok(local(
-                bindings,
-                self.expression(&lambda["body"], &inner, depth + 1)?,
-            ));
-        }
+        if kind(&node["func"])=="Lambda"{let callable=self.runtime_local_callable(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if kind(&node["func"])=="Attribute"{
             if let Some(method)=node["func"]["attr"].as_str().filter(|name|value_method_name(name)&&(*name!="get"||self.precise_source_values)){
                 return self.value_method(method,node,args,keywords,scope,depth+1);
@@ -1432,57 +1395,15 @@ impl<'a> Compiler<'a> {
             return Ok(local(vec![recv],body));
         }
         if kind(&node["func"]) != "Name" {
-            return Err("E_UNSUPPORTED: indirect or host attribute calls remain unresolved".into());
+            let callable=self.expression(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);
         }
         let id = name(&node["func"]["id"])?;
-        if let Some(closure) = scope.get(&id).and_then(|v| v.get(CLOSURE)).cloned() {
-            if closure["frame"] != scope[FRAME] {
-                return Err("E_UNSUPPORTED: local function invocation outside its defining lexical frame requires explicit closure cells".into());
-            }
-            let function = &closure["definition"];
-            let signature = Signature::read(function)?;
-            let (mut bindings,values) = self.signature_call(&signature, args, keywords, scope, depth + 1)?;
-            let mut inner =
-                self.function_scope(&signature, &function["body"], scope.clone(), false);
-            for (p, value) in signature.parameters().iter().zip(values) {
-                if value.get(CALLABLE).is_some(){inner.insert(p.clone(),value);continue;}
-                let alias = self.fresh();
-                inner.insert(
-                    p.clone(),
-                    if signature.sentinel(p) {
-                        optional_binding(variable(&alias))
-                    } else {
-                        variable(&alias)
-                    },
-                );
-                bindings.push(json!({"name":alias,"value":value}));
-            }
-            return Ok(local(
-                bindings,
-                self.block(
-                    function["body"]
-                        .as_array()
-                        .ok_or("E_SYNTAX: local function body")?,
-                    inner,
-                    BTreeSet::new(),
-                    End::Null,
-                    depth + 1,
-                )?,
-            ));
-        }
-        if let Some(original)=scope.get(&id).and_then(|v|v.get(CALLABLE)).and_then(Value::as_str).map(str::to_owned){
-            let definition=self.definitions.get(&original).ok_or("E_DEPENDENCY: exact original callable alias is no longer available")?;
-            let signature=Signature::read(definition)?;
-            let (bindings,values)=self.signature_call(&signature,args,keywords,scope,depth+1)?;
-            return Ok(local(bindings,self.call_bound_function(&original,&signature,values)?));
-        }
-        if scope.contains_key(&id) {
-            return Err("E_UNSUPPORTED: a local value shadows the callable; indirect function values are not admitted".into());
-        }
+        if scope.contains_key(&id){let callable=self.expression(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if let Some(intrinsic) = self.intrinsics.get(&id).cloned() {
             return self.intrinsic(&intrinsic, args, keywords, scope, depth + 1);
         }
         if self.definitions.contains_key(&id) {
+            if kind(&self.definitions[&id])=="AsyncFunctionDef"{let callable=self.runtime_named_callable(&id,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
             let signature = Signature::read(&self.definitions[&id])?;
             let (bindings,values) = self.signature_call(&signature, args, keywords, scope, depth + 1)?;
             return Ok(local(bindings,self.call_bound_function(&id,&signature,values)?));
@@ -1852,13 +1773,16 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         precise_source_values: request["nativeSourceResourceOverlay"]==true||definitions.values().any(|f|node_contains(&f["body"],&["Try","While"])),
         specializations:BTreeMap::new(),
         eager_iterators:0,
+        runtime_callables:BTreeMap::new(),runtime_dispatch_used:false,runtime_await_used:false,
     };
     let scope = compiler.function_scope(&signature, &definition["body"], Scope::new(), true);
     let statements = definition["body"]
         .as_array()
         .filter(|a| !a.is_empty())
         .ok_or("E_SYNTAX: source function body")?;
-    let body = compiler.owned_function_body(statements, scope)?;
+    let (scope,prelude)=compiler.prepare_runtime_frame(&signature,&definition["body"],scope)?;
+    let body = local(prelude,compiler.owned_function_body(statements, scope)?);
+    compiler.finish_runtime_dispatch();
     let compiled = program(body, &compiler.functions);
     analysis::pure_closed(&compiled)?;
     let first = statements
@@ -1895,11 +1819,15 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         "signature":signature.metadata()?,
         "definitionStartByte":offset(source,&definition["lineno"],&definition["col_offset"])?,"expressionStartByte":start,"expressionEndByte":end,"originalExpression":&source[start..end],
         "replacementKind":if expression_span{"return-expression"}else{"function-statements"},"programDigest":digest("control.engineering.source",&compiled)?,
-        "profile":"pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
+        "profile":"source-owned value functions, explicit lexical cells and closed runtime callable values, original nested and returned closures, finite collection and exceptional control, source coroutine creation and await, exact source-declared positional/keyword binding; tuple values are JSON projections",
         "optimization":{"lexicalContinuationLifting":true,"liftedContinuations":compiler.lifted},
         "parserAuthority":"supplied Python syntax projection and source spans; semantic lowering performed natively","sourceAstAuthenticatedByThisOperation":false});
     binding["sourceDeclaredExceptionOutcomes"]=json!(contains_declared_raise(&compiled));
     binding["actualOriginalCallableSpecializations"]=json!(compiler.specializations);
+    binding["actualOriginalRuntimeCallableDeclarations"]=json!(compiler.runtime_callables.keys().collect::<Vec<_>>());
+    binding["actualExecutionLocalLexicalCells"]=json!(true);
+    binding["actualSourceCoroutineAwaitCompilerImplemented"]=json!(compiler.runtime_await_used);
+    binding["actualSourceEntryAsyncDeclaration"]=json!(kind(definition)=="AsyncFunctionDef");
     if !signature.parameters().iter().any(|p|signature.sentinel(p)){
         if let Some(declared)=super::source_projection::python_declared_signature(definition){
             binding["inputProjection"]=declared["inputProjection"].clone();
@@ -1910,7 +1838,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
     Ok(
         json!({"state":"imported","program":compiled,"binding":binding,"dependencies":compiler.used,"recognizedCompilerRuntime":compiler.intrinsics,
         "sourceSemanticLoweringPerformed":true,"sourceProfileComplete":false,"generalPythonComprehension":false,
-        "limitations":["no ambient host calls or mutation of borrowed/aliased objects","entry inputs require complete formal binding","dictionary iteration order and tuple identity are outside JSON projection semantics","dynamic argument expansion, generators, exceptions, arbitrary attributes and unbounded-integer arithmetic remain explicit gaps"]}),
+        "limitations":["no ambient host calls or external execution capability; lexical cells exist only within their sealed native execution","entry inputs require complete formal binding; returned callable descriptors cannot be resumed in an unrelated execution","dictionary insertion order, general borrowed mutable object identity and tuple identity remain outside JSON value projection","source coroutine creation and one-shot await are implemented; independent concurrent scheduling, external asynchronous providers, generator frames and arbitrary host attributes remain explicit gaps"]}),
     )
 }
 

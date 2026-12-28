@@ -30,22 +30,28 @@ fn integer(s:&Value)->bool{s["kind"]=="integer"||s["kind"]=="unsignedInteger"}
 fn scalar(s:&Value)->bool{numeric(s)||matches!(s["kind"].as_str(),Some("boolean"|"string"|"null"))}
 fn result_type(a:&Value,b:&Value,op:&str)->Option<Value>{if !numeric(a)||!numeric(b){return None;}if integer(a)&&integer(b)&&op!="divide"{Some(json!({"kind":"integer"}))}else{Some(json!({"kind":"number"}))}}
 fn field(w:&[Token],projection:&Value,row:Option<&Value>)->Option<Value>{
- if w.len()==1{if let Some(v)=literal(&w[0]){let kind=super::super::analysis::scalar_type(&v);return Some(json!({"op":"literal","value":v,"shape":{"kind":kind},"sourceSpan":span(w)}));}}
+ if w.len()==1{if let Some(v)=literal(&w[0]).or_else(||w[0].word.parse::<f64>().ok().filter(|v|v.is_finite()).map(|v|json!(v))){let kind=super::super::analysis::scalar_type(&v);return Some(json!({"op":"literal","value":v,"shape":{"kind":kind},"sourceSpan":span(w)}));}}
  let explicitly_input=phrase(w,&["input"])||phrase(w,&["parameter"])||phrase(w,&["argument"]);let w=if explicitly_input{&w[1..]}else{w};
  let a=binding(w,&projection["shape"]);let b=if explicitly_input{None}else{row.and_then(|s|binding(w,s))};
  match(a,b){(Some((p,s)),None)=>Some(json!({"op":"input-field","path":p,"shape":s,"sourceSpan":span(w)})),(None,Some((p,s)))=>Some(json!({"op":"row-field","path":p,"shape":s,"sourceSpan":span(w)})),(None,None)if row.is_none()=>output_atom(w,0,w.len(),projection),_=>None}
 }
 fn op(w:&[Token],at:usize,ops:&[(&[&str],&str)])->Option<(usize,String)>{ops.iter().find(|(p,_)|phrase(&w[at..],p)).map(|(p,k)|(at+p.len(),(*k).into()))}
+fn predicate_operand(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>{if let Some(value)=field(w,projection,Some(row)){return Some(value);}let value=expression(w,projection,depth+1)?;matches!(value["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(value)}
 fn predicate(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>{
  if depth>20||w.is_empty(){return None;}let w=trim(w);
  if phrase(w,&["not"]){return Some(json!({"op":"logic-not","value":predicate(&w[1..],projection,row,depth+1)?,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}
  for (word,kind) in [("or","logic-or"),("and","logic-and")]{for i in (1..w.len()).rev(){if w[i].word==word&&i+1<w.len(){if let(Some(a),Some(b))=(predicate(&w[..i],projection,row,depth+1),predicate(&w[i+1..],projection,row,depth+1)){return Some(json!({"op":kind,"left":a,"right":b,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}}}}
- let relations:&[(&[&str],&str)]=&[(&["is","not","equal","to"],"ne"),(&["is","greater","than","or","equal","to"],"ge"),(&["is","less","than","or","equal","to"],"le"),(&["is","at","least"],"ge"),(&["is","at","most"],"le"),(&["is","greater","than"],"gt"),(&["is","less","than"],"lt"),(&["is","equal","to"],"eq"),(&["equal","to"],"eq"),(&["greater","than"],"gt"),(&["less","than"],"lt"),(&["equals"],"eq"),(&["is","not"],"ne"),(&["is"],"eq")];
+ let relations:&[(&[&str],&str)]=&[(&["is","not","equal","to"],"ne"),(&["is","greater","than","or","equal","to"],"ge"),(&["is","less","than","or","equal","to"],"le"),(&["is","at","least"],"ge"),(&["is","at","most"],"le"),(&["is","greater","than"],"gt"),(&["is","less","than"],"lt"),(&["is","equal","to"],"eq"),(&["equal","to"],"eq"),(&["greater","than"],"gt"),(&["less","than"],"lt"),(&["exceeds"],"gt"),(&["is","above"],"gt"),(&["is","below"],"lt"),(&["at","least"],"ge"),(&["at","most"],"le"),(&["equals"],"eq"),(&["is","not"],"ne"),(&["is"],"eq")];
  let mut candidates=vec![];
- for i in 1..w.len(){if let Some((z,k))=op(w,i,relations){if z>=w.len(){continue;}let(Some(a),Some(b))=(field(&w[..i],projection,Some(row)),field(&w[z..],projection,Some(row)))else{continue;};let sa=&a["shape"];let sb=&b["shape"];if (!matches!(k.as_str(),"eq"|"ne")&&!(numeric(sa)&&numeric(sb)))||(!scalar(sa)||!scalar(sb))||(!(numeric(sa)&&numeric(sb))&&sa["kind"]!=sb["kind"]){continue;}candidates.push(json!({"op":"comparison","operator":k,"left":a,"right":b,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}}
+ for i in 1..w.len(){if let Some((z,k))=op(w,i,relations){if z>=w.len(){continue;}let(Some(a),Some(b))=(predicate_operand(&w[..i],projection,row,depth+1),predicate_operand(&w[z..],projection,row,depth+1))else{continue;};let sa=&a["shape"];let sb=&b["shape"];if (!matches!(k.as_str(),"eq"|"ne")&&!(numeric(sa)&&numeric(sb)))||(!scalar(sa)||!scalar(sb))||(!(numeric(sa)&&numeric(sb))&&sa["kind"]!=sb["kind"]){continue;}candidates.push(json!({"op":"comparison","operator":k,"left":a,"right":b,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}}
  if candidates.len()==1{return candidates.pop();}if !candidates.is_empty(){return None;}
- let p=field(w,projection,Some(row))?;(p["shape"]["kind"]=="boolean").then_some(p)
+ let p=predicate_operand(w,projection,row,depth+1)?;(p["shape"]["kind"]=="boolean").then_some(p)
 }
+fn collection_phrase(w:&[Token],projection:&Value,depth:usize)->Vec<(Value,Option<Value>)>{let mut out=vec![];if let Some(src)=field(w,projection,None){if src["shape"]["kind"]=="array"{out.push((src,None));}}if depth>20{return out;}
+ // An ordinary modifier may denote an actual typed element property,
+ // not a distinct collection name. Only an independently bound Boolean
+ // property is admitted; ambiguous alternate collections remain unresolved.
+ for i in 1..w.len(){if let Some(src)=field(&w[i..],projection,None){if src["shape"]["kind"]!="array"{continue;}if let Some(p)=predicate(&w[..i],projection,&src["shape"]["items"],depth+1){out.push((src,Some(p)));}}}out}
 fn aggregate(w:&[Token],projection:&Value,depth:usize)->Option<Value>{
  let prefixes:&[(&[&str],&str)]=&[(&["number","of"],"count"),(&["count","of"],"count"),(&["length","of"],"length"),(&["size","of"],"length"),(&["sum","of"],"sum"),(&["total","of"],"sum"),(&["minimum","of"],"min"),(&["maximum","of"],"max"),(&["average","of"],"mean"),(&["mean","of"],"mean"),(&["elements","of"],"select"),(&["items","of"],"select"),(&["values","of"],"select"),(&["any","of"],"any"),(&["every","one","of"],"all"),(&["all","of"],"all"),(&["each","of"],"select")];
  let (start,kind)=op(w,0,prefixes)?;let rest=trim(&w[start..]);if rest.is_empty(){return None;}
@@ -53,9 +59,9 @@ fn aggregate(w:&[Token],projection:&Value,depth:usize)->Option<Value>{
  for cut in 1..=rest.len(){if cut<rest.len()&&!matches!(rest[cut].word.as_str(),"where"|"whose"|"with"|"satisfying"|"matching"){continue;}
   // Direct collection reference or projected element field over a named
   // source collection. The split must uniquely bind both declared roles.
-  let mut sources=vec![];if let Some(src)=field(&rest[..cut],projection,None){if src["shape"]["kind"]=="array"{sources.push((src,None));}}
-  for i in 1..cut{if !matches!(rest[i].word.as_str(),"of"|"in"|"from"|"across"){continue;}if let Some(src)=field(&rest[i+1..cut],projection,None){if src["shape"]["kind"]!="array"{continue;}if let Some((path,shape))=binding(&rest[..i],&src["shape"]["items"]){sources.push((src,Some(json!({"op":"row-field","path":path,"shape":shape}))));}}}
-  for(src,project)in sources{let item=&src["shape"]["items"];let filter=if cut<rest.len(){let Some(f)=predicate(&rest[cut+1..],projection,item,depth+1)else{continue;};Some(f)}else{None};
+  let mut sources=collection_phrase(&rest[..cut],projection,depth+1).into_iter().map(|(src,filter)|(src,None,filter)).collect::<Vec<_>>();
+  for i in 1..cut{if !matches!(rest[i].word.as_str(),"of"|"in"|"from"|"across"){continue;}for(src,filter)in collection_phrase(&rest[i+1..cut],projection,depth+1){if let Some((path,shape))=binding(&rest[..i],&src["shape"]["items"]){sources.push((src,Some(json!({"op":"row-field","path":path,"shape":shape})),filter));}}}
+  for(src,project,implicit)in sources{let item=&src["shape"]["items"];let trailing=if cut<rest.len(){let Some(f)=predicate(&rest[cut+1..],projection,item,depth+1)else{continue;};Some(f)}else{None};let filter=match(implicit,trailing){(Some(a),Some(b))=>Some(json!({"op":"logic-and","left":a,"right":b,"shape":{"kind":"boolean"}})),(a,None)|(None,a)=>a};
    let value_ty=project.as_ref().map(|p|&p["shape"]).unwrap_or(item);
    let shape=match kind.as_str(){"count"|"length"=>{if project.is_some()||kind=="length"&&filter.is_some(){continue;}json!({"kind":"integer"})},"any"|"all"=>{if project.is_some()||filter.is_none(){continue;}json!({"kind":"boolean"})},"sum"|"min"|"max"=>{if !numeric(value_ty){continue;}if integer(value_ty){json!({"kind":"integer"})}else{json!({"kind":"number"})}},"mean"=>{if !numeric(value_ty){continue;}json!({"kind":"number"})},"select"=>json!({"kind":"array","items":value_ty}),_=>continue};
    candidates.push(json!({"op":"collection-result","operator":kind,"collection":src,"projection":project,"predicate":filter,"shape":shape,"sourceSpan":span(w)}));
@@ -73,9 +79,12 @@ fn expression(w:&[Token],projection:&Value,depth:usize)->Option<Value>{
  if let Some(a)=aggregate(w,projection,depth){return Some(a);}
  field(w,projection,None)
 }
-pub(super) fn derive(w:&[Token],projection:&Value)->Option<Value>{let result=expression(w,projection,0)?;matches!(result["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(result)}
+pub(super) fn derive(w:&[Token],projection:&Value)->Option<Value>{
+ let w=trim(w);if phrase(w,&["whether"]){let result=predicate(&w[1..],projection,&Value::Null,0)?;return (result["shape"]["kind"]=="boolean").then_some(result);}
+ let result=expression(w,projection,0)?;matches!(result["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(result)
+}
 fn same_shape(from:&Value,to:&Value)->bool{if to["kind"]=="any"{return true;}if from["kind"]==to["kind"]{if from["kind"]=="array"{return same_shape(&from["items"],&to["items"]);}if from["kind"]=="record"{return from==to;}return true;}to["kind"]=="number"&&numeric(from)||integer(from)&&integer(to)}
-pub(super) fn output_shape(expression:&Value,shape:&Value)->bool{matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"))&&same_shape(&expression["shape"],shape)}
+pub(super) fn output_shape(expression:&Value,shape:&Value)->bool{matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"))&&same_shape(&expression["shape"],shape)}
 fn exact_integer(v:&Value)->Option<i128>{v.as_i64().map(i128::from).or_else(||v.as_u64().map(i128::from))}
 fn integer_value(v:i128)->Option<Value>{i64::try_from(v).ok().map(|n|json!(n)).or_else(||u64::try_from(v).ok().map(|n|json!(n)))}
 fn numeric_eval(op:&str,a:&Value,b:&Value)->Option<Value>{

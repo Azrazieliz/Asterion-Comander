@@ -216,6 +216,7 @@ fn view_choices(objective:&str,views:&[View])->Vec<Value>{
     views.iter().map(|v|{
         let mut x=v.descriptor.clone();
         x["targetChoices"]=json!(target_choices(objective,v));
+        x["actualOriginalFieldRoleEvidence"]=json!(v.fields.iter().map(|(field,kind)|json!({"fieldRole":field,"valueType":kind,"observedDistinctValues":distinct(&v.rows,field),"actualSourceFieldWitnessCount":v.rows.iter().filter_map(|row|row.witness.get(field)).map(Vec::len).sum::<usize>()})).collect::<Vec<_>>());
         let mut temporal=Vec::new();
         for role in v.fields.keys(){
             let role_words=words(role);
@@ -341,7 +342,7 @@ fn independent_view(fit:&View,assessment:&View,bindings:&Value,target:&str,roles
     if fit.join_key==assessment.join_key&&assessment.rows.iter().filter_map(|r|r.episode.as_deref()).any(|x|known_episodes.contains(x)){
         return Err("E_EVIDENCE: independent assessment reuses an observed construction episode".into());
     }
-    let construction:BTreeSet<_>=fit.rows.iter().map(|r|sha(&json!(needed.iter().map(|k|&r.values[*k]).collect::<Vec<_>>()).to_string())).collect();
+    // Original lineage and episode provenance, not agreement with a held response, establish independence.
     let mut fresh=Vec::new();
     for row in &assessment.rows{
         let mut values=BTreeMap::new();let mut proof=BTreeMap::new();
@@ -349,12 +350,28 @@ fn independent_view(fit:&View,assessment:&View,bindings:&Value,target:&str,roles
             let actual=map[*role].as_str().unwrap();
             values.insert((*role).to_owned(),row.values[actual].clone());proof.insert((*role).to_owned(),row.witness[actual].clone());
         }
-        let fingerprint=sha(&json!(needed.iter().map(|k|&values[*k]).collect::<Vec<_>>()).to_string());
-        if construction.contains(&fingerprint){continue;}
         fresh.push(finish_reading(values,proof,row.episode.clone()));
     }
-    if fresh.len()<2{return Err("E_EVIDENCE: insufficient distinct source-disjoint assessment observations".into());}
+    if fresh.is_empty(){return Err("E_EVIDENCE: no source-disjoint assessment observations".into());}
     Ok(fresh)
+}
+struct AssessmentCohorts{rows:Vec<Reading>,cohort_by_row:BTreeMap<String,String>,receipts:Vec<Value>,mapped_roles:Vec<String>}
+fn assessment_cohorts(fit:&View,views:&[View],selected:&Value,target:&str)->R<AssessmentCohorts>{
+ let legacy=selected["assessmentViewDigest"].as_str().map(|id|json!({"assessmentViewDigest":id,"assessmentRoleBindings":selected["assessmentRoleBindings"]}));
+ let mut choices=selected["independentAssessmentViews"].as_array().cloned().unwrap_or_default();
+ if let Some(old)=legacy{if !choices.is_empty(){return Err("E_SCOPE: competing legacy and multi-cohort assessment selection".into());}choices.push(old);}
+ let mut out=AssessmentCohorts{rows:Vec::new(),cohort_by_row:BTreeMap::new(),receipts:Vec::new(),mapped_roles:Vec::new()};if choices.is_empty(){return Ok(out);}
+ let line=|v:&View|v.descriptor["sourceTables"].as_array().into_iter().flatten().flat_map(|t|std::iter::once(t["sourceId"].as_str().map(|v|format!("source:{v}"))).flatten().chain(t["sourceSha256"].as_str().map(|v|format!("content:{v}"))).chain(t["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p|format!("content:{p}")))).collect::<BTreeSet<_>>();
+ let mut consumed=line(fit);let mut episodes=BTreeMap::<Option<String>,BTreeSet<String>>::new();episodes.insert(fit.join_key.clone(),fit.rows.iter().filter_map(|r|r.episode.clone()).collect());let mut used=BTreeSet::new();let mut role_contract:Option<BTreeSet<String>>=None;
+ for selection in choices{let id=st(&selection,"assessmentViewDigest")?;if !used.insert(id.to_owned()){return Err("E_SCOPE: repeated independent assessment view".into());}
+  let actual=views.iter().find(|v|v.descriptor["viewDigest"]==id).ok_or("E_SCOPE: unreviewed independent assessment view")?;let lineage=line(actual);if lineage.is_empty()||!lineage.is_disjoint(&consumed){return Err("E_SCOPE: independent assessment cohort overlaps another original source lineage".into());}
+  let mapping=selection["assessmentRoleBindings"].as_object().ok_or("E_SCOPE: independent assessment cohort role bindings")?;
+  let roles=mapping.keys().cloned().collect::<BTreeSet<_>>();if role_contract.as_ref().is_some_and(|p|p!=&roles){return Err("E_SCOPE: all independent cohorts must assess the same frozen logical roles".into());}role_contract=Some(roles);
+  let mapped=mapping.keys().filter(|k|k.as_str()!=target).cloned().collect::<Vec<_>>();
+  let previous=episodes.entry(actual.join_key.clone()).or_default();let cohort_episodes=actual.rows.iter().filter_map(|r|r.episode.clone()).collect::<BTreeSet<_>>();if !previous.is_disjoint(&cohort_episodes){return Err("E_EVIDENCE: repeated observed episode in independent original assessment cohorts".into());}previous.extend(cohort_episodes);
+  let rows=independent_view(fit,actual,&selection["assessmentRoleBindings"],target,&mapped)?;for row in rows{if out.cohort_by_row.insert(row.digest.clone(),id.into()).is_some(){return Err("E_EVIDENCE: duplicated exact original assessment row".into());}out.rows.push(row);}
+  consumed.extend(lineage);out.mapped_roles=mapped;out.receipts.push(json!({"assessmentViewDigest":id,"actualOriginalAssessmentView":actual.descriptor,"actualFrozenAssessmentRoleBindings":selection["assessmentRoleBindings"],"actualIndependentRowCount":out.cohort_by_row.values().filter(|v|*v==id).count(),"actualSourceLineagesPairwiseSeparated":true,"assessmentOutcomesNotUsedToChooseCohort":true}));
+ }Ok(out)
 }
 fn acyclic(nodes:&BTreeSet<String>,edges:&[(String,String)])->bool{
     let mut pending=nodes.clone();let mut done=BTreeSet::new();
@@ -996,27 +1013,29 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
     let eligible=eligible.into_iter().filter(|r|modeled.contains(r)).collect::<Vec<_>>();
     if eligible.is_empty(){return Err("E_RESOURCE: original explanatory fit found no role model within current grant".into());}
     let baseline=models.iter().find(|m|m.roles.is_empty()).ok_or("E_INTEGRITY: baseline explanatory model")?.loss;
-    let assessed_roles=if selected["assessmentViewDigest"].is_string(){fit.fields.keys().filter(|r|r.as_str()!=target&&selected["assessmentRoleBindings"].get(r.as_str()).is_some()).cloned().collect::<Vec<_>>()}else{vec![]};
-    let assessment=if let Some(id)=selected["assessmentViewDigest"].as_str(){
-        let actual=views.iter().find(|v|v.descriptor["viewDigest"]==id).ok_or("E_SCOPE: unreviewed independent assessment view")?;
-        independent_view(fit,actual,&selected["assessmentRoleBindings"],target,&assessed_roles)?
-    }else{vec![]};
+    // Freeze candidate identity using only construction criterion.
+    let frozen=models.first().filter(|m|!m.roles.is_empty()&&models.get(1).is_none_or(|next|next.criterion>m.criterion)).map(|m|m.id.clone());
+    let cohorts=assessment_cohorts(fit,&views,selected,target)?;
+    let assessed_roles=cohorts.mapped_roles.clone();let assessment=cohorts.rows;
     let mut scored=Vec::new();let assessed_set=assessed_roles.iter().cloned().collect::<BTreeSet<_>>();
     let mut assessment_work=q["grant"]["primitiveWork"].as_u64().unwrap_or(8_000_000)/8;
     let score_memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/5;
     let mut score_bytes=0u64;
-    for model in models.iter().filter(|m|m.roles.is_empty()).chain(models.iter().filter(|m|!m.roles.is_empty())){
+    for model in models.iter().filter(|m|m.roles.is_empty()).chain(models.iter().filter(|m|frozen.as_ref()==Some(&m.id))).chain(models.iter().filter(|m|!m.roles.is_empty()&&frozen.as_ref()!=Some(&m.id))){
         stop(c)?;let rs=ranges(&fit.rows,&model.roles);let mut observed=Vec::new();
         let comparison_cost=(fit.rows.len() as u64).saturating_mul(assessment.len() as u64).saturating_mul(model.roles.len() as u64+1);
         let actual_assessment_available=!assessment.is_empty()&&model.roles.iter().all(|r|assessed_set.contains(r))&&comparison_cost<=assessment_work;
         if actual_assessment_available{assessment_work-=comparison_cost;
         for row in &assessment{
             let p=predict(&fit.rows,row,&model.roles,target,numeric,None,&rs).ok_or("E_EVIDENCE: independent prediction unavailable")?;
-            observed.push(json!({"independentRowDigest":row.digest,"prediction":prediction_value(&p),"observedTarget":row.values[target],
-                "originalTargetWitnesses":row.witness[target],"loss":loss(&p,&row.values[target],scale)}));
+            observed.push(json!({"independentRowDigest":row.digest,"assessmentCohortViewDigest":cohorts.cohort_by_row[&row.digest],"prediction":prediction_value(&p),"observedTarget":row.values[target],
+                "originalTargetWitnesses":row.witness[target],"originalPredictorWitnesses":model.roles.iter().map(|role|json!({"role":role,"observedValue":row.values[role],"originalWitnesses":row.witness[role]})).collect::<Vec<_>>(),"loss":loss(&p,&row.values[target],scale)}));
         }}
         let assessment_loss=if observed.is_empty(){Value::Null}else{json!(observed.iter().filter_map(|r|r["loss"].as_f64()).sum::<f64>()/observed.len() as f64)};
-        let row=json!({"hypothesisId":model.id,"kind":"observed-neighborhood-conditional-prediction","predictorRoles":model.roles,
+        let cohort_losses=cohorts.receipts.iter().map(|cohort|{let id=&cohort["assessmentViewDigest"];let values=observed.iter().filter(|r|&r["assessmentCohortViewDigest"]==id).filter_map(|r|r["loss"].as_f64()).collect::<Vec<_>>();
+          json!({"assessmentViewDigest":id,"actualIndependentTrialCount":values.len(),"independentAssessmentLoss":if values.is_empty(){Value::Null}else{json!(values.iter().sum::<f64>()/values.len()as f64)},"actualCompleteIndependentCohortAssessment":values.len()as u64==cohort["actualIndependentRowCount"].as_u64().unwrap_or(0)&&!values.is_empty()})
+        }).collect::<Vec<_>>();
+        let row=json!({"hypothesisId":model.id,"actualConstructionFrozenPredictiveHypothesis":frozen.as_ref()==Some(&model.id),"actualIndependentCohortLosses":cohort_losses,"kind":"observed-neighborhood-conditional-prediction","predictorRoles":model.roles,
             "responseRole":target,"internalLeaveOneOutLoss":model.loss,"modelComplexityAdjustedCriterion":model.criterion,
             "independentAssessmentLoss":assessment_loss,"independentTrials":observed,
             "sourceDisjointAssessmentEstablished":actual_assessment_available,"actualIndependentAssessmentDeferredOrUnbound":!actual_assessment_available,"causalDirectionEstablished":false});
@@ -1069,7 +1088,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
         "observationSelection":"rank-competing-prediction-disagreement","requiresFreshOriginalSourceBindings":true,
         "historicalValuesRetained":false,"authorityRetained":false});
     let body=json!({"schema":"asterion.control.explanatory-research-agenda/1","originalObjective":objective,"targetRole":target,
-        "selectedConstructionView":fit.descriptor,"assessmentSourceSeparated":!assessment.is_empty(),
+        "selectedConstructionView":fit.descriptor,"assessmentSourceSeparated":!assessment.is_empty(),"actualIndependentOriginalAssessmentCohorts":cohorts.receipts,"actualFrozenConstructionHypothesisId":frozen,"actualIndependentOutcomesNotUsedToSelectConstructionHypothesis":true,"actualFrozenConstructionResponseScale":scale,
         "actualOriginalResearchSourceInventory":source_inventory,"predictiveHypotheses":scored,"actualBaselineInternalLoss":baseline,"actualExplanatoryRoleSearch":explanatory_search,"actualPredictiveHypothesisOutputDeferred":scored.len()<models.len(),"causalOrientationAlternatives":causal,"actualCausalOrientationCandidateSearch":orientation_search,"attributedOriginalExplanatoryClaims":claims,"learnedSkillHypotheses":learned,"learnedSkillIndependentAssessment":skill_assessment,"learnedSkillAssessmentCheckpoint":skill_checkpoint,
         "discriminatingObservations":observation_requests,"actualJointObservationDesign":observation_design,"missingEvidence":missing,"unmodeledFields":excluded,"revision":revision,
         "analysisAssumptions":{"neighbors":"bounded nearest observed episodes, mixed numeric/categorical distance, tie-preserving","categoricalSmoothing":"unit pseudocount","internalComplexityPenalty":0.01,

@@ -189,6 +189,7 @@ pub(super) fn run_with_documentary(q:&Value,c:&AtomicBool)->Result<Value,String>
  let (diagnostic,spent_steps,spent_work,partial)=match super::repository_semantic_search::documented::try_run(&documentary,c){
   Ok(Some(result))=>{
    if result["state"]=="native-documentary-repository-source-repair-proposed"&&result["independentOriginalAuthoredQualificationEstablished"]==true&&result["completeOriginalIntentMapped"]==true{return Ok(result);}
+   if result["sourceProposal"].is_object()&&result["candidateSnapshot"].is_object()&&result["allOriginalMissingDeclarationsReopenedInSameCandidateSnapshot"]==true{return Ok(result);}
    let diagnostic=json!({"state":result["state"],"actualOriginalIntentMapped":result["completeOriginalIntentMapped"],"actualContractFittingInvocations":result["actualContractFittingInvocations"],"unresolvedContractIds":result["unexercisedOriginalContractIds"],"unknownDeclaredCallableCount":result["actualUnlinkedOriginalDeclarations"].as_array().map(Vec::len),"actualIndependentQualification":false,"actualPartialResultDigest":digest("control.source.documentary-investigation",&result)?,"diagnosticNotExecutionAuthority":true});
    let actual_steps=result["receipt"]["nativeSteps"].as_u64().unwrap_or(documentary_steps).min(documentary_steps);
    let actual_work=result["receipt"]["nativePrimitiveWork"].as_u64().unwrap_or(documentary_work).min(documentary_work);

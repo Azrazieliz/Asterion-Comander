@@ -308,7 +308,7 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
             }
         }
         match kind(statement) {
-            "FunctionDef" => {
+            "FunctionDef"|"AsyncFunctionDef" => {
                 let name = identifier(&statement["name"])?;
                 if unit.functions.insert(name, statement).is_some() {
                     return Err("E_UNSUPPORTED: repeated top-level definitions require temporal module execution".into());
@@ -509,10 +509,10 @@ fn collect_locals(node: &Value, names: &mut BTreeSet<String>, root: bool) {
     if !root
         && matches!(
             kind(node),
-            "FunctionDef" | "Lambda" | "ListComp" | "DictComp" | "GeneratorExp"
+            "FunctionDef" | "AsyncFunctionDef" | "Lambda" | "ListComp" | "DictComp" | "GeneratorExp"
         )
     {
-        if kind(node) == "FunctionDef" {
+        if matches!(kind(node),"FunctionDef"|"AsyncFunctionDef") {
             if let Some(name) = node["name"].as_str() {
                 names.insert(name.into());
             }
@@ -712,9 +712,9 @@ impl<'a, 'source> Linker<'a, 'source> {
     fn load_constant(&self, node: &mut Value, resolved: &ResolvedSymbol) -> Result<(), String> {
         if !resolved.constant {
             // Preserve a source-owned callable reference as its exact
-            // qualified identity. The value frontend admits nonescaping
-            // lexical aliases; transporting an arbitrary function as JSON
-            // or invoking a dynamic host object remains unsupported.
+            // qualified identity. The value frontend materializes only
+            // exact source-owned callable declarations and their lexical
+            // cells; it never invokes a dynamic ambient host object.
             let mut reference=json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});
             for key in ["lineno","col_offset","end_lineno","end_col_offset"]{if let Some(v)=node.get(key){reference[key]=v.clone();}}
             *node=reference;return Ok(());
@@ -828,7 +828,7 @@ impl<'a, 'source> Linker<'a, 'source> {
             let mut nested=locals.clone();if let Some(name)=node["name"].as_str(){nested.insert(name.into());}
             return self.rewrite(&mut node["body"],module,&nested,depth+1);
         }
-        if kind(node) == "Lambda" || kind(node) == "FunctionDef" {
+        if matches!(kind(node),"Lambda"|"FunctionDef"|"AsyncFunctionDef") {
             for key in ["defaults", "kw_defaults"] {
                 self.rewrite(&mut node["args"][key], module, locals, depth + 1)?;
             }
@@ -887,6 +887,11 @@ impl<'a, 'source> Linker<'a, 'source> {
                 node["func"] = json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});
              }else if kind(&node["func"])=="Attribute"&&node["func"]["attr"].as_str().is_some_and(super::python_frontend::value_method_name){
                 self.rewrite(&mut node["func"]["value"],module,locals,depth+1)?;
+            }else if kind(&node["func"])!="Name"{
+                // A returned/subscripted source callable may itself be
+                // the callee. Resolve that actual original source value
+                // before the frontend's closed callable dispatch.
+                self.rewrite(&mut node["func"],module,locals,depth+1)?;
             }
             if kind(&node["func"])=="Name"&&node["func"]["id"]=="isinstance"&&builtin_isinstance{
                 if let Some(args)=node["args"].as_array_mut().filter(|a|a.len()==2){

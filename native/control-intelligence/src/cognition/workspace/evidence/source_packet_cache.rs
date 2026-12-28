@@ -3,7 +3,7 @@
 //! current authorized packet and unchanged model-source scope. This cache
 //! grants no access to omitted sources, stores no durable state, and does
 //! not bypass a new current owner authorization decision.
-use super::Source;
+use super::{Source,OriginalVisualProofCache};
 use serde_json::Value;
 use sha2::{Digest,Sha256};
 use std::collections::BTreeSet;
@@ -16,7 +16,7 @@ impl Write for HashWriter{
  fn flush(&mut self)->io::Result<()>{Ok(())}
 }
 pub(super) struct Identity{digest:[u8;32],resident:u64}
-struct Entry{key:Identity,sources:Arc<Vec<Source>>,stored:Instant}
+struct Entry{key:Identity,sources:Arc<Vec<Source>>,proofs:Arc<OriginalVisualProofCache>,stored:Instant}
 static PACKET:OnceLock<Mutex<Option<Entry>>>=OnceLock::new();
 fn cache()->&'static Mutex<Option<Entry>>{PACKET.get_or_init(||Mutex::new(None))}
 pub(super) fn clear(){if let Ok(mut entry)=cache().lock(){*entry=None;}}
@@ -33,9 +33,9 @@ pub(super) fn identity(packet:&Value,model_roots:&BTreeSet<&str>,grant:u64,enabl
  let resident=writer.bytes.saturating_mul(8);if resident>grant/4{clear();return None;}
  Some(Identity{digest:writer.hash.finalize().into(),resident})
 }
-pub(super) fn find(key:&Identity,current_utterance:&str,grant:u64)->Option<Arc<Vec<Source>>>{
+pub(super) fn find(key:&Identity,current_utterance:&str,grant:u64)->Option<(Arc<Vec<Source>>,Arc<OriginalVisualProofCache>)>{
  let mut entry=cache().lock().ok()?;
  let valid=entry.as_ref().is_some_and(|e|e.stored.elapsed()<=Duration::from_secs(300)&&e.key.digest==key.digest&&e.key.resident<=grant/4&&e.sources.iter().all(|s|s.source_root!=current_utterance));
- if valid{entry.as_mut().map(|e|{e.stored=Instant::now();Arc::clone(&e.sources)})}else{*entry=None;None}
+ if valid{entry.as_mut().map(|e|{e.stored=Instant::now();if !e.proofs.compatible_grant(grant){e.proofs=Arc::new(OriginalVisualProofCache::new(grant));}(Arc::clone(&e.sources),Arc::clone(&e.proofs))})}else{*entry=None;None}
 }
-pub(super) fn retain(key:Identity,sources:&Arc<Vec<Source>>){if let Ok(mut entry)=cache().lock(){*entry=Some(Entry{key,sources:Arc::clone(sources),stored:Instant::now()});}}
+pub(super) fn retain(key:Identity,sources:&Arc<Vec<Source>>,proofs:&Arc<OriginalVisualProofCache>){if let Ok(mut entry)=cache().lock(){*entry=Some(Entry{key,sources:Arc::clone(sources),proofs:Arc::clone(proofs),stored:Instant::now()});}}

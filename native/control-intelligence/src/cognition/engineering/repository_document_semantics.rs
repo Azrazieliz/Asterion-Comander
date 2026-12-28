@@ -8,27 +8,27 @@ use super::super::{repository_probe_objective as meaning,repository_autodiscover
 #[path="repository_original_documentation.rs"]mod original_documentation;
 struct RequirementSet{by_port:BTreeMap<String,Vec<Value>>,receipt:Value,explicit_objective_rules:usize}
 
-pub(in super::super) fn eligible(q:&Value)->bool{q.get("checkpoint").is_none()&&q.get("entries").is_none()&&q["diagnoseOnly"]!=true&&q["repairFromOriginalAuthoredEvidence"]!=true&&original_documentation::may_have_original_prose(&q["snapshot"])&&q["snapshot"]["files"].as_array().is_some_and(|a|a.iter().any(|v|v["path"].as_str().is_some_and(|p|[".rs",".java",".kt",".py",".ts",".c",".cpp"].iter().any(|ext|p.ends_with(*ext)))))}
+pub(in super::super) fn eligible(q:&Value)->bool{q.get("checkpoint").is_none()&&q.get("entries").is_none()&&q["diagnoseOnly"]!=true&&q["repairFromOriginalAuthoredEvidence"]!=true&&original_documentation::may_have_original_prose(&q["snapshot"])&&q["snapshot"]["files"].as_array().is_some_and(|a|a.iter().any(|v|v["path"].as_str().is_some_and(|p|[".rs",".java",".kt",".kts",".py",".ts",".tsx",".go",".c",".h",".cc",".cpp",".hpp"].iter().any(|ext|p.ends_with(*ext)))))}
 pub(in super::super) fn original_prose_inventory(q:&Value,c:&AtomicBool)->Result<Value,String>{let docs=original_documentation::inventory(&q["snapshot"],q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20)/4,c)?;Ok(json!({"actualOriginalRepositoryDocumentationFragments":docs.iter().map(|d|original_documentation::exact_witness(d,0,d.body.len()as u64)).collect::<Vec<_>>(),"actualSourceDocumentationNotOwnerExecutionAuthority":true,"completeOriginalRepositoryRequirementsEstablished":false}))}
 // Parser-attested owning declaration, not a basename/suffix heuristic. A
 // plain function symbol is exact only where it has no separate declaring
 // type. Qualified symbols and declared type+symbol use the same path grammar.
-fn exact_document_owner(owner:&str,path:&str,p:&Port)->bool{
- if p.entry["path"].as_str()!=Some(path){return false;}
- let Some(symbol)=p.entry["symbol"].as_str()else{return false;};
+fn exact_document_owner(owner:&str,path:&str,entry:&Value)->bool{
+ if entry["path"].as_str()!=Some(path){return false;}
+ let Some(symbol)=entry["symbol"].as_str()else{return false;};
  let canonical=|x:&str|x.replace("::",".");
- let actual=if let Some(ty)=p.entry["type"].as_str().filter(|v|!v.is_empty()){
+ let actual=if let Some(ty)=entry["type"].as_str().filter(|v|!v.is_empty()){
   if symbol.contains('.')||symbol.contains("::"){canonical(symbol)}else{format!("{}.{}",canonical(ty),symbol)}
  }else{canonical(symbol)};
  canonical(owner)==actual
 }
-fn source_requirements(objective:&str,source_docs:&[original_documentation::Document<'_>],ports:&BTreeMap<String,Port>,c:&AtomicBool,b:&mut Budget)->Result<RequirementSet,String>{
+fn source_requirements(objective:&str,source_docs:&[original_documentation::Document<'_>],ports:&BTreeMap<String,(Value,Value)>,c:&AtomicBool,b:&mut Budget)->Result<RequirementSet,String>{
  let mut sources=vec![original_documentation::Document{path:"original-owner-objective",body:objective,offset:0,full_sha:asterion_store::persistence::hash(objective.as_bytes()),origin:"original-owner-natural-language-objective",owner:None}];sources.extend_from_slice(source_docs);let mut by_port=BTreeMap::<String,Vec<Value>>::new();let mut mapped=vec![];let mut ambiguous=vec![];let mut unresolved=vec![];let mut explicit_objective_rules=0;
  for doc in sources{let path=doc.path;let body=doc.body;let mut grouped=BTreeMap::<(u64,u64),BTreeMap<String,Vec<Value>>>::new();
-  let owned=doc.owner.as_deref().map(|owner|ports.iter().filter(|(_,p)|exact_document_owner(owner,path,p)).map(|(n,_)|n.clone()).collect::<Vec<_>>());
+  let owned=doc.owner.as_deref().map(|owner|ports.iter().filter(|(_,p)|exact_document_owner(owner,path,&p.0)).map(|(n,_)|n.clone()).collect::<Vec<_>>());
   if owned.as_ref().is_some_and(|v|v.len()!=1){unresolved.push(json!({"actualOriginalRequirementWitness":original_documentation::exact_witness(&doc,0,body.len()as u64),"reason":"parser-attested documentation owner does not resolve uniquely to an executable original callable","candidatePublicRoles":owned}));continue;}
-  for(n,p)in ports{if owned.as_ref().is_some_and(|v|v.first()!=Some(n)){continue;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: native repository requirement interpretation".into());}b.spend(1,body.len()as u64)?;let mut entry=p.entry.clone();if owned.is_some(){entry["originalDocumentationOwnerBound"]=json!(true);}let mut role=repository_autodiscovery::words(n);role.extend(repository_autodiscovery::words(p.entry["path"].as_str().unwrap_or("")));entry["discoveredSourceRoleTokens"]=json!(role);
-   for rule in meaning::derive(body,&entry,&p.signature["inputProjection"])?{if !meaning::expected_matches_shape(&rule,&p.signature["returnProjection"]["shape"])||rule["contract"].get("expectedReferenceObservation").is_some()||rule["contract"].get("expectedSourceException").is_some(){continue;}let span=&rule["contract"]["sourceSpan"];let Some((a,z))=span[0].as_u64().zip(span[1].as_u64())else{continue;};grouped.entry((a,z)).or_default().entry(n.clone()).or_default().push(rule);}
+  for(n,p)in ports{if owned.as_ref().is_some_and(|v|v.first()!=Some(n)){continue;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: native repository requirement interpretation".into());}b.spend(1,body.len()as u64)?;let mut entry=p.0.clone();if owned.is_some(){entry["originalDocumentationOwnerBound"]=json!(true);}let mut role=repository_autodiscovery::words(n);role.extend(repository_autodiscovery::words(p.0["path"].as_str().unwrap_or("")));entry["discoveredSourceRoleTokens"]=json!(role);
+   for rule in meaning::derive(body,&entry,&p.1["inputProjection"])?{if !meaning::expected_matches_shape(&rule,&p.1["returnProjection"]["shape"])||rule["contract"].get("expectedReferenceObservation").is_some()||rule["contract"].get("expectedSourceException").is_some(){continue;}let span=&rule["contract"]["sourceSpan"];let Some((a,z))=span[0].as_u64().zip(span[1].as_u64())else{continue;};grouped.entry((a,z)).or_default().entry(n.clone()).or_default().push(rule);}
   }
   let mut resolved=BTreeSet::new();for ((a,z),mut candidates)in grouped{let top=candidates.values().filter_map(|v|v.first()).map(|r|meaning::role_score(&r["contract"]["inferredSourceRole"])).max();let winners=candidates.iter().filter(|(_,r)|r.first().is_some_and(|r|Some(meaning::role_score(&r["contract"]["inferredSourceRole"]))==top)).map(|(n,_)|n.clone()).collect::<Vec<_>>();
    let identity=original_documentation::exact_witness(&doc,a,z);
@@ -61,10 +61,32 @@ fn samples(p:&Port,rules:&[Value],seed:usize,max:usize)->Vec<Value>{let shape=&p
 pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if !eligible(q){return Ok(None);}
  let objective=nonempty(q,"probeObjective")?;let mut b=Budget::new(q)?;b.memory(q)?;let m=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let s=&q["snapshot"];let hashes=source_hashes(s)?;
  let (ports,unlinked)=match documentary_inventory(s,m,c,&mut b){Ok(inventory)=>inventory,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>return Ok(None)};
- let docs=original_documentation::inventory(s,m/4,c)?;let req=source_requirements(&objective,&docs,&ports,c,&mut b)?;
+ let docs=original_documentation::inventory(s,m/4,c)?;
+ let mut requirement_ports=ports.iter().map(|(name,p)|(name.clone(),(p.entry.clone(),p.signature.clone()))).collect::<BTreeMap<_,_>>();
+ for (d,_) in &unlinked{if let Some(signature)=source_port_inventory::declared(d){requirement_ports.insert(d.name.clone(),(d.entry.clone(),signature));}}
+ let req=source_requirements(&objective,&docs,&requirement_ports,c,&mut b)?;
+ let unlinked_receipts=unlinked.iter().map(|(d,error)|json!({"originalDeclaration":d.entry,"declarationIdentity":d.name,"actualOriginalLinkFailure":error,"executableSourceNotEstablished":true,"originalTypedDeclaration":source_port_inventory::declared(d)})).collect::<Vec<_>>();
  // No supported requirement means preserve the ordinary repository discovery
  // path. Partial/ambiguous meanings of admitted requirements remain visible.
  if req.by_port.is_empty(){return Ok(None);}
+ // Exact missing bodies can be synthesized jointly before any of the
+ // mutually dependent original ports must link. The candidate is isolated;
+ // source-derived observation alone does not establish independent owner
+ // acceptance or authorize activating the repository.
+ let targets=unlinked.iter().filter_map(|(declaration,_)|{
+  let signature=source_port_inventory::declared(declaration)?;let rules=req.by_port.get(&declaration.name)?;
+  Some((declaration.clone(),signature,rules.clone()))
+ }).collect::<Vec<_>>();
+ if !targets.is_empty(){
+  if let Some(mut result)=super::missing_contract::propose_joint(s,&targets,m,&mut b,c)?{
+   result["originalObjective"]=json!(objective);result["originalObjectiveEvidence"]=req.receipt.clone();
+   result["actualUnlinkedOriginalDeclarations"]=json!(unlinked_receipts);
+   result["actualOriginalOtherDocumentedCallableRequirements"]=json!(req.by_port.keys().filter(|name|!targets.iter().any(|(d,_,_)|&d.name==*name)).collect::<Vec<_>>());
+   result["actualOriginalWholeObjectiveFulfillmentEstablished"]=json!(false);result["completeOriginalIntentMapped"]=json!(false);
+   result["receipt"]=b.receipt();result["complete"]=json!(true);result["objectiveComplete"]=json!(false);
+   return Ok(Some(result));
+  }
+ }
  let mut cases=vec![];let mut used=BTreeSet::new();let mut coverage=BTreeSet::<String>::new();let mut unknown=vec![];let mut fitted=0;
  for(n,p)in &ports{let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);for input in samples(p,rules,0,48){
    if let Some((want,ids))=expectation(rules,&input)?{for id in &ids{if let Some(s)=id.as_str(){coverage.insert(s.into());}}let reference=json!({"actualOriginalDocumentaryContractIds":ids,"actualOriginalDocumentarySourceRequirements":req.receipt["derivedRequirements"].as_array().into_iter().flatten().filter(|r|r["publicPort"].as_str()==Some(n.as_str())&&ids.iter().any(|id|id==&r["rule"]["id"])).collect::<Vec<_>>(),"actualOriginalExpectedContractValue":want,"actualIndependentReferenceExecutionEstablished":false,"actualOriginalDocumentationDerivedFitHypothesis":true});add_case(&mut cases,&mut used,n,&input,&want,"native-derived-original-objective-or-documentation-contract",&reference,p,&mut b,c)?;fitted+=1;}
@@ -74,7 +96,7 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
  // Unknown downstream behaviors are not presumed correct or wrong. They
  // are assessed after freeze independently from explicit contract fitting.
  let (mut result,frozen)=search(q,s,&hashes,&ports,&cases,&mut b,c)?;
- result["schema"]=json!("asterion.control.documented-repository-objective-repair/1");result["nativeDocumentedCandidate"]=json!(true);result["originalObjective"]=json!(objective);result["originalObjectiveEvidence"]=req.receipt;result["actualUnlinkedOriginalDeclarations"]=json!(unlinked);result["allOriginalDeclaredCallableImplementationsLinked"]=json!(unlinked.is_empty());result["explicitOwnerObjectiveRules"]=json!(req.explicit_objective_rules);result["actualContractFittingInvocations"]=json!(fitted);result["unexercisedOriginalContractIds"]=json!(unexercised);result["objectiveNaturalLanguageInterpretationProven"]=json!(false);result["independentReferenceSourceSupplied"]=json!(false);result["complete"]=json!(true);result["objectiveComplete"]=json!(false);result["originalSnapshotModified"]=json!(false);
+ result["schema"]=json!("asterion.control.documented-repository-objective-repair/1");result["nativeDocumentedCandidate"]=json!(true);result["originalObjective"]=json!(objective);result["originalObjectiveEvidence"]=req.receipt;result["actualUnlinkedOriginalDeclarations"]=json!(unlinked_receipts);result["allOriginalDeclaredCallableImplementationsLinked"]=json!(unlinked.is_empty());result["explicitOwnerObjectiveRules"]=json!(req.explicit_objective_rules);result["actualContractFittingInvocations"]=json!(fitted);result["unexercisedOriginalContractIds"]=json!(unexercised);result["objectiveNaturalLanguageInterpretationProven"]=json!(false);result["independentReferenceSourceSupplied"]=json!(false);result["complete"]=json!(true);result["objectiveComplete"]=json!(false);result["originalSnapshotModified"]=json!(false);
  if fitted==0{result["state"]=json!("native-original-documentation-no-valid-typed-contract-witnesses");return Ok(Some(result));}
  let Some(frozen)=frozen else{return Ok(Some(result));};
  let mut documentary_replay=vec![];let mut authored_replay=vec![];let mut downstream_changes=vec![];let mut all=unexercised.is_empty();let mut disjoint_authored=0;

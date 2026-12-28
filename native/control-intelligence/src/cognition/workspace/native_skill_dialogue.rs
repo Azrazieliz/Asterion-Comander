@@ -35,16 +35,55 @@ fn make(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>
  let candidates=if composing{let mut items=Vec::new();for one in project_text.split(" and "){let key=one.trim().trim_start_matches("the ").trim_start_matches("native skill ").trim_start_matches("skill ");let Some(cap)=definition(s,key)?else{return Ok(false);};items.push(cap);}items}else{let Some(items)=select_projects(s,project_text)?else{return Ok(false);};items};
  let mut links=Vec::new();if let Some(rules)=rules{for rule in rules.split(" and "){let Some((a,b))=rule.split_once(" to ")else{return Ok(false);};let Some((a,p))=parse_port(a)else{return Ok(false);};let Some((b,q))=parse_port(b)else{return Ok(false);};links.push(json!({"fromStage":a,"fromPath":p,"toStage":b,"toPath":q}));}}
  let mut q=json!({"name":name,"objective":s.text,"sourceRoot":s.source,"links":links,"inferMatchingPorts":infer,"grant":grant});let result=if composing{q["capsules"]=json!(candidates);native_skill::compose(&q,cancel)?}else{q["candidates"]=json!(candidates);native_skill::create(&q,cancel)?};
+ retain_created(s,&name,result,Value::Null)
+}
+fn retain_created(s:&mut Interaction,name:&str,result:Value,intent:Value)->Result<bool,String>{
  if result["state"]!="native-computation-skill-created"{
   s.meaning=json!({"act":"native-computation-skill-proposal","composition":"portable-native-skill-construction/1","utteranceSource":s.source});s.answers=json!({"status":"native-computation-skill-binding-unresolved","candidate":result,"externalEffectsAuthorized":false});s.responses.push(json!({"text":"I established candidate source programs, but at least one requested link is ambiguous. Choose the exact producer port; no skill has been retained or executed."}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
  }
  let cap=result["capsule"].clone();if let Some(old)=definition(s,&name)?{if old["digest"]!=cap["digest"]{return Err("E_REVISION: an existing skill name already identifies a different immutable capsule; choose a different name".into());}}
- if !s.discourse.is_object(){s.discourse=json!({});}if !s.discourse[CATALOG].is_object(){s.discourse[CATALOG]=json!({});}s.discourse[CATALOG][&name]=cap.clone();
+ if !s.discourse.is_object(){s.discourse=json!({});}if !s.discourse[CATALOG].is_object(){s.discourse[CATALOG]=json!({});}s.discourse[CATALOG][name]=cap.clone();
  let source=serde_json::to_string_pretty(&cap).map_err(|e|e.to_string())?;let file=json!({"path":format!("native-skill-{name}.json"),"sha256":asterion_store::persistence::hash(source.as_bytes()),"source":source});
  let candidate=json!({"schema":"asterion.control.portable-native-skill-source/1","state":"native-skill-capsule-source-proposed","complete":true,"sourceRoot":s.source,"capsule":cap,"generatedFiles":[file],"externalEffectsAuthorized":false,"publicationAuthorized":false,"actualExecutionEstablished":false});
  let roots=cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str()).chain(cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();
- s.meaning=json!({"act":"construct-original-native-mechanism","composition":"portable-native-skill-construction/1","utteranceSource":s.source,"operandSources":roots,"skillDigest":cap["digest"]});s.answers=json!({"status":"original-native-source-constructed","candidate":candidate,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ s.meaning=json!({"act":"construct-original-native-mechanism","composition":"portable-native-skill-construction/1","utteranceSource":s.source,"operandSources":roots,"skillDigest":cap["digest"],"actualOriginalSkillConstructionIntent":intent});s.answers=json!({"status":"original-native-source-constructed","candidate":candidate,"externalEffectsAuthorized":false,"publicationAuthorized":false});
  s.responses.push(json!({"text":format!("I retained the executable native skill {name} with {} source-program stages and {} typed dataflow links, and produced a portable capsule. Supply fresh inputs with ‘run native skill {name} with {{...}}’. Creation does not establish independent execution or authorize external effects.",cap["body"]["stages"].as_array().map(Vec::len).unwrap_or(0),cap["body"]["links"].as_array().map(Vec::len).unwrap_or(0))}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;experience(s,"integration.native-computation-skill-creation",1,Some(true),Value::Null);Ok(true)
+}
+// A portable competency can be retained from an ordinary contextual
+// request, not only from the legacy command grammar. The actual original
+// structural predicate and skill role must be grounded, and the original
+// program referent must be unique before any local artifact is constructed.
+fn contextual_make(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !s.objective_analysis_authorized||!registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
+ let last=s.discourse["lastOriginalSourceProgram"].clone();
+ let catalog=s.discourse["originalConstructionProjectCatalog"].as_array().cloned().unwrap_or_default();
+ if last.is_null()&&catalog.is_empty(){return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let language=super::source_requested_operation::language_for_structure(s,grant)?;
+ let model=if language=="en"{control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&language,memory/2).ok().flatten().map(|p|&p.model)};
+ let Some(model)=model else{return Ok(false);};
+ let mut anchors=["create","save","retain","preserve","convert","package","reuse"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
+ anchors.extend(["skill","competency","capability","procedure"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"})));
+ let ontology=json!([{"operationId":"retain-contextual-native-computation-skill","requiresOriginalArgumentRole":true,"anchorConcepts":anchors}]);
+ let proof=super::source_requested_operation::select(s,model,&ontology,grant,cancel)?;
+ if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false{return Ok(false);}
+ let Some(rows)=proof["actualQualifiedRequestedOperationScopes"].as_array().filter(|v|v.len()==1)else{return Ok(false);};
+ let row=&rows[0];if row["actualRequestedNativeOperation"]!="retain-contextual-native-computation-skill"{return Ok(false);}
+ let clause_id=&row["actualOriginalSourceOwnedOperationScope"]["originalClauseId"];let contract=&proof["actualOriginalRequestContract"];
+ let Some(clause)=contract["candidateObligations"].as_array().into_iter().flatten().find(|r|r["clauseId"]==*clause_id)else{return Ok(false);};
+ let argument_spans=clause["originalArgumentRoles"].as_array().into_iter().flatten().filter(|role|role["role"].as_str().is_some_and(|r|r!="subject"&&!r.starts_with("nsubj"))).map(|r|&r["originalSpan"]).collect::<Vec<_>>();
+ let demonstrative=contract["sourceTokens"].as_array().into_iter().flatten().any(|token|argument_spans.contains(&&token["originalSpan"])&&token["partOfSpeech"]=="PRON"&&token["observedStructuralTag"].as_str().is_some_and(|tag|tag.contains("PronType=Dem")||tag.contains("Person=3")&&!tag.contains("PronType=Rel")&&!tag.contains("PronType=Int")));
+ let original_text=s.text.to_lowercase();let original_tokens=original_text.split(|ch:char|!ch.is_alphanumeric()&&ch!='_'&&ch!='-').collect::<BTreeSet<_>>();
+ let mut candidates=BTreeMap::<String,Value>::new();
+ for record in catalog{if record["digest"]!=digest("control.conversation.original-project",&record["body"])?{return Err("E_INTEGRITY: original native project context changed".into());}
+  let body=&record["body"];if let Some(label)=body["contract"]["originalDomainLabel"].as_str(){let label=label.to_lowercase();let tokens=label.split(|ch:char|!ch.is_alphanumeric()&&ch!='_'&&ch!='-').filter(|v|!v.is_empty()).collect::<Vec<_>>();if !tokens.is_empty()&&tokens.iter().all(|word|original_tokens.contains(word)){candidates.insert(digest("control.contextual-skill-original-source",body)?,body.clone());}}
+ }
+ if candidates.is_empty()&&demonstrative&&last.is_object(){if last["digest"]!=digest("control.conversation.last-source-program",&last["body"])?{return Err("E_INTEGRITY: last original native source context changed".into());}candidates.insert(digest("control.contextual-skill-original-source",&last["body"])?,last["body"].clone());}
+ if candidates.len()!=1{return Ok(false);}
+ let (pin,program)=candidates.into_iter().next().unwrap();
+ let label=program["contract"]["originalDomainLabel"].as_str().unwrap_or("source").chars().filter_map(|ch|if ch.is_ascii_alphanumeric(){Some(ch.to_ascii_lowercase())}else if ch.is_whitespace()||ch=='-'||ch=='_'{Some('-')}else{None}).take(40).collect::<String>();
+ let name=format!("{}-{}-skill",if label.is_empty(){"source"}else{&label},&pin[..16]);
+ let result=native_skill::create(&json!({"name":name,"objective":s.text,"sourceRoot":s.source,"candidates":[program],"links":[],"inferMatchingPorts":false,"grant":grant}),cancel)?;
+ retain_created(s,&name,result,proof)
 }
 /// Admit only retained actual read receipts with source lineage in the
 /// shared native conversation. A previous service-skill run may have more
@@ -99,7 +138,7 @@ fn registry(s:&mut Interaction)->Result<bool,String>{
  s.meaning=json!({"act":"invoke","arguments":plan,"composition":"portable-native-skill-registry/1","utteranceSource":s.source,"hostAuthorityGranted":false});
  s.answers=json!({"status":"native-computation-skill-registry-requested","externalEffectsAuthorized":false});s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;Ok(true)
 }
-pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if !s.meaning.is_null(){return Ok(false);}if registry(s)?||run(s,grant,cancel)?{return Ok(true);}make(s,grant,cancel)}
+pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if !s.meaning.is_null(){return Ok(false);}if registry(s)?||run(s,grant,cancel)?||make(s,grant,cancel)?{return Ok(true);}contextual_make(s,grant,cancel)}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(available)=memory.checked_sub(held).filter(|n|*n>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
  let work=grant["work"].as_u64().unwrap_or(10000);let child=native_skill::resume(&json!({"checkpoint":s.pending.as_ref().ok_or("E_CONTINUATION: native skill cursor absent")?,"grant":{"steps":work.max(1),"memoryBytes":available}}),cancel)?;

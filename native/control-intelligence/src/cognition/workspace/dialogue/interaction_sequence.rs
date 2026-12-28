@@ -92,7 +92,29 @@ fn interrogative_coordination(source:&str,language:&str,memory:u64,cancel:&Atomi
  (spans.len()>=2).then(||(spans,json!({"actualSourceTagLatticeBoundaryWitnesses":witnesses,"sourceStructureAmbiguityRetained":true,"independentClauseValidationRequired":true,"originalSourcePreserved":true})))
 }
 fn allowed(act:&Value)->bool{
- matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"|"goal-deliberation"|"creative-narrative"|"quantified-existence-attributed"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"scoped-quantified-query"|"source-context-review"|"source-conceptual-conversation"|"source-conversation-clarification"|"source-event-relation-query"|"source-context-comparison"|"source-modal-conversation"|"source-structural-analogy"|"source-owner-lexical-definition"|"source-knowledge-change-review"|"source-deferred-computational-objective"|"source-typed-role-query"|"source-grounded-document-explanation"|"source-meaning-invariant-query"|"source-proposition-discourse-query"|"source-composed-scope-query"))
+ matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"|"goal-deliberation"|"creative-narrative"|"quantified-existence-attributed"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"scoped-quantified-query"|"source-context-review"|"source-conceptual-conversation"|"source-conversation-clarification"|"source-event-relation-query"|"source-context-comparison"|"source-modal-conversation"|"source-structural-analogy"|"source-owner-lexical-definition"|"source-knowledge-change-review"|"source-deferred-computational-objective"|"source-typed-role-query"|"source-grounded-document-explanation"|"source-meaning-invariant-query"|"source-proposition-discourse-query"|"source-composed-scope-query"|"source-conditional-goal-assessment"|"formal-computation"|"translate"))
+}
+/// Authorized ordinary semantic phases, not just the first interpret
+/// stage. Exact native explanations, hypothesis proof and source class
+/// realization may already have advanced beyond interpretation before a
+/// sentence becomes a child. Planning/external action transitions remain
+/// outside this read-only conversational sequence.
+fn ordinary_phase(c:&Interaction)->bool{matches!(c.phase.as_str(),"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"typed-source-query-evaluate"|"source-owner-definition-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"counterfactual"|"causal-evaluate"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"formulate"|"explain"|"formal"|"translate"|"realize"|"done"|"blocked")}
+const ACQUISITION:&str="nativeConversationChildAcquisition";
+fn acquisition_receipt(c:&Interaction,dispatch:&Value,stage:&str)->Value{json!({"actualOriginalSource":c.source,"actualOriginalTextSha256":asterion_store::persistence::hash(c.text.as_bytes()),"actualOriginalAbsoluteSourceSpan":[c.source_text_origin_offset,c.source_text_origin_offset.saturating_add(c.text.len()as u64)],"actualNativeSourceDispatch":dispatch,"stage":stage,"actualPriorSourceRoutesNotRepeated":true,"externalEffectsAuthorized":false})}
+fn acquisition_stage(c:&Interaction)->Result<Option<String>,String>{let r=&c.discourse[ACQUISITION];if r.is_null(){return Ok(None);}let stage=r["stage"].as_str().filter(|v|matches!(*v,"native-parse"|"fallback")).ok_or("E_SCOPE: ordinary child acquisition stage")?;if c.phase!="parse-native"||!c.meaning.is_null()||r!=&acquisition_receipt(c,&r["actualNativeSourceDispatch"],stage){return Err("E_INTEGRITY: original conversation child acquisition scope changed".into());}Ok(Some(stage.into()))}
+/// Use the actual resumable native parser rather than interpreting a
+/// physical suspension as lack of meaning. The parser continuation belongs
+/// to this exact original source span; no new content or authority enters.
+fn native_child_parse(c:&mut Interaction,grant:&Value,cancel:&AtomicBool,dispatch:&Value)->Result<bool,String>{
+ let mut request=json!({"model":c.model,"text":c.text,"grant":grant});if c.language!="auto"{request["language"]=json!(c.language);}if let Some(cp)=&c.pending{request["checkpoint"]=cp.clone();}
+ let result=match language::parse(&request,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{c.phase="parse-native".into();let receipt=acquisition_receipt(c,dispatch,"native-parse");c.discourse[ACQUISITION]=receipt;c.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"resource"},"detail":e,"actualOriginalChildAcquisitionRetained":true});return Ok(false);},Err(e)if !e.starts_with("E_LANGUAGE_CHECKPOINT")=>{c.pending=None;c.discourse.as_object_mut().map(|m|m.remove(ACQUISITION));c.interpretations=json!({"actualNativeParserFailure":e,"actualOriginalSourceRetained":true});return Ok(false);},Err(e)=>return Err(e)};
+ let used=result["progress"]["grantWork"].as_u64().unwrap_or(0);experience(c,"language.native-sequence-grammar",used,None,Value::Null);
+ if result["state"]=="suspended"{c.pending=result.get("checkpoint").filter(|v|!v.is_null()).cloned();c.phase="parse-native".into();let receipt=acquisition_receipt(c,dispatch,"native-parse");c.discourse[ACQUISITION]=receipt;c.blocker=json!({"kind":result["suspension"],"actualOriginalChildAcquisitionRetained":true,"detail":result["verificationDiagnostic"]});return Ok(false);}
+ c.pending=None;c.blocker=Value::Null;c.discourse.as_object_mut().map(|m|m.remove(ACQUISITION));
+ if result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|v|v.len()==1){let reading=&result["interpretations"][0];if allowed(&reading["meaning"]["act"])||matches!(reading["meaning"]["act"].as_str(),Some("goal"|"action"|"computation")){c.meaning=reading["meaning"].clone();c.interpretations=result["interpretations"].clone();if c.language=="auto"{if let Some(language)=reading["tree"]["nodes"].as_array().into_iter().flatten().find(|r|r["id"]==reading["tree"]["root"]).and_then(|r|r["features"]["language"].as_str()){c.language=language.into();}}c.phase="interpret".into();return Ok(true);}}
+ else if result["state"]=="ambiguous"&&semantic_choice::offer_with_context(c,&result,grant,cancel)?{if c.meaning["act"]!="source-meaning-invariant-query"{c.meaning=json!({"act":"source-conversation-clarification","originalUtteranceSource":c.source,"originalReadingAmbiguous":true});}return Ok(true);}
+ Ok(false)
 }
 fn defer_computational_goal(c:&mut Interaction,span:&Span)->bool{if !matches!(c.meaning["act"].as_str(),Some("goal"|"action"|"computation")){return false;}let original=c.meaning.clone();let language=c.language.clone();let text=match language.as_str(){"fr"=>format!("J’ai compris cet objectif distinct : « {} ». Je ne l’ai pas exécuté dans cette réponse.",span.text),"de"=>format!("Dieses separate Ziel habe ich erkannt: „{}“. Ich habe es nicht ausgeführt.",span.text),"ja"=>format!("別の目標として認識しました：「{}」。この応答では実行していません。",span.text),_=>format!("I identified a separate objective: “{}”. I haven't executed it as part of this conversational response.",span.text)};c.meaning=json!({"act":"source-deferred-computational-objective","originalAdmittedGoalMeaning":original,"originalOwnerSource":c.source,"originalUtteranceByteSpan":[span.start,span.end],"objectiveExecutionNotAuthorizedByConversationSequence":true,"externalEffectsAuthorized":false});c.answers=json!({"status":"deferred-objective-understood","actionExecuted":false,"originalObjectiveReceipt":original,"externalEffectsAuthorized":false});c.responses.push(json!({"text":text,"basis":"source-deferred-computational-objective"}));c.phase="done".into();c.pending=None;c.blocker=Value::Null;true}
 fn source_language_context(s:&Interaction)->Value{
@@ -102,22 +124,21 @@ fn source_language_context(s:&Interaction)->Value{
   return json!({"actualOriginalParentSource":s.source,"actualOriginalParentTextSha256":sha,"actualParentLanguageCandidate":record["actualCandidateSourceLanguage"],"actualParentNativeLanguageEvidence":record["actualNativeSourceLanguageEvidence"],"actualParentExplicitLanguage":false});
  }Value::Null
 }
-fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_context:&Value)->Result<Option<Interaction>,String>{
+fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_context:&Value,measured:&mut u64)->Result<Option<Interaction>,String>{
  let q=json!({"text":span.text,"sourceId":s.source,"sourceTextOriginOffset":s.source_text_origin_offset.saturating_add(span.start as u64),"projectIntentContinuity":s.project_intent_continuity,"language":s.language,"model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"selfModel":s.experiences,"operators":s.operators,"time":s.time,"objectiveAnalysisAuthorized":false});
- let mut c=open(&q,cancel)?;if language_context["actualOriginalParentSource"]==s.source&&language_context["actualOriginalParentTextSha256"]==asterion_store::persistence::hash(s.text.as_bytes()){c.discourse["actualParentSentenceLanguageContext"]=json!({"actualParentSourceContext":language_context,"actualChildOriginalSource":s.source,"actualChildSourceSpan":[c.source_text_origin_offset,c.source_text_origin_offset.saturating_add(c.text.len()as u64)],"actualChildTextSha256":asterion_store::persistence::hash(c.text.as_bytes()),"actualCandidateLanguageNotOwnerInstruction":true});}
+ let mut c=open(&q,cancel)?;c.meaning_memory_grant=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if language_context["actualOriginalParentSource"]==s.source&&language_context["actualOriginalParentTextSha256"]==asterion_store::persistence::hash(s.text.as_bytes()){c.discourse["actualParentSentenceLanguageContext"]=json!({"actualParentSourceContext":language_context,"actualChildOriginalSource":s.source,"actualChildSourceSpan":[c.source_text_origin_offset,c.source_text_origin_offset.saturating_add(c.text.len()as u64)],"actualChildTextSha256":asterion_store::persistence::hash(c.text.as_bytes()),"actualCandidateLanguageNotOwnerInstruction":true});}
  // Keep the original utterance's exact authorized source evidence, with
  // independent query cursors and no reacquisition or new authority.
- let Some(child_evidence)=s.evidence.conversational_child_scope()else{return Ok(None);};c.evidence=child_evidence;if let Some(pin)=s.input_bindings.get("reviewedSources"){c.input_bindings.insert("reviewedSources".into(),pin.clone());}
+ let Some(child_evidence)=s.evidence.conversational_child_scope()else{*measured=c.total_work;return Ok(None);};c.evidence=child_evidence;if let Some(pin)=s.input_bindings.get("reviewedSources"){c.input_bindings.insert("reviewedSources".into(),pin.clone());}
  let dispatch=discourse_plan::arm(&c,grant,cancel,span.independent_question_arm)?;
  if span.independent_question_arm{
   // Resolve source-bound prior objectives before attempting unrelated
   // open predicates. Independent modal/correction and exact proof routes
   // still validate their own meaning and preserve the ordinary fallback.
   let context=dispatch["tryContextFirst"]==true&&intent_context::resume(&mut c,grant,cancel)?;
-  if !context&&!cross_context_correction::begin_continuation(&mut c,grant,cancel)?&&!composed_scope::begin(&mut c,grant,cancel)?&&!discourse_proposition_context::begin(&mut c,grant,cancel)?&&!source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!foreign_roles::independent_question_arm(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?&&!super::super::document_question_dialogue::answer_scoped_question(&mut c,grant,cancel)?{return Ok(None);}
-  c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"requestLocalDiscoursePlan":dispatch,"externalEffectsAuthorized":false}]);return Ok(Some(c));
+  if !context&&!cross_context_correction::begin_continuation(&mut c,grant,cancel)?&&!composed_scope::begin(&mut c,grant,cancel)?&&!discourse_proposition_context::begin(&mut c,grant,cancel)?&&!source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!foreign_roles::independent_question_arm(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?&&!super::super::document_question_dialogue::answer_scoped_question(&mut c,grant,cancel)?{*measured=c.total_work;return Ok(None);}
+  if !cross_context_correction::admitted_continuation_pending(&c)&&(!allowed(&c.meaning["act"])||!ordinary_phase(&c)){*measured=c.total_work;return Ok(None);}c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"requestLocalDiscoursePlan":dispatch,"externalEffectsAuthorized":false}]);*measured=c.total_work;return Ok(Some(c));
  }
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  // Reuse all native independent language routes; no manual relation or
  // question answer is supplied to the child. Admission is checked before
  // any semantic state update or evaluation step.
@@ -128,34 +149,30 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_cont
   open_dialogue::rule_first(&mut c,grant,cancel)?||open_dialogue::structural_priority(&mut c,grant,cancel)?||
   open_dialogue::elliptical_query(&mut c)?;
  let mut acquired=acquired;
- if !acquired&&c.meaning.is_null(){
-  let mut parse_grant=grant.clone();parse_grant["work"]=json!(grant["work"].as_u64().unwrap_or(10000)/3);
-  let mut request=json!({"model":c.model,"text":c.text,"grant":parse_grant});if c.language!="auto"{request["language"]=json!(c.language);}
-  match language::parse(&request,cancel){
-   Ok(result)=>{let used=result["progress"]["grantWork"].as_u64().unwrap_or(0);experience(&mut c,"language.native-sequence-grammar",used,None,Value::Null);
-    if result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|v|v.len()==1){let reading=&result["interpretations"][0];if allowed(&reading["meaning"]["act"])||matches!(reading["meaning"]["act"].as_str(),Some("goal"|"action"|"computation")){c.meaning=reading["meaning"].clone();c.interpretations=result["interpretations"].clone();if c.language=="auto"{if let Some(language)=reading["tree"]["nodes"].as_array().into_iter().flatten().find(|r|r["id"]==reading["tree"]["root"]).and_then(|r|r["features"]["language"].as_str()){c.language=language.into();}}c.phase="interpret".into();c.pending=None;c.blocker=Value::Null;acquired=true;}}
-    else if result["state"]=="ambiguous"&&semantic_choice::offer_with_context(&mut c,&result,grant,cancel)?{if c.meaning["act"]!="source-meaning-invariant-query"{c.meaning=json!({"act":"source-conversation-clarification","originalUtteranceSource":c.source,"originalReadingAmbiguous":true});}acquired=true;}
-   },
-   Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{},
-  }
- }
- if !acquired&&c.meaning.is_null(){acquired=interpret(&mut c,grant,cancel)?;}
- if !acquired&&c.meaning.is_null(){
-  let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
-  let graph=control_language_structure::analyze(model,&c.text,memory,cancel)?;
-  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&c.text,6,8,memory/4,cancel)?;
-  let _=open_dialogue::recover_with_grant(&mut c,model,&graph,&lattice,memory,Some(grant),cancel)?;
- }
- if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=turn_synthesis::conceptual(&mut c,grant,cancel)?;}
- if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=social_act::recover(&mut c,memory,cancel)?;}
- if !cross_context_correction::admitted_continuation_pending(&c)&&!goal_deliberation::adopt_semantic_goal(&mut c,grant,cancel)?{let _=defer_computational_goal(&mut c,span);}
- if !cross_context_correction::admitted_continuation_pending(&c)&&(!allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"typed-source-query-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"done"|"blocked")){return Ok(None);}
- // Child admissions are exact span readings; every durable assertion uses
- // the original owner's utterance identity, so deleting that utterance
- // withdraws all its dependent clauses together.
- c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"requestLocalDiscoursePlan":dispatch,"externalEffectsAuthorized":false}]);
- Ok(Some(c))
+ if !acquired&&c.meaning.is_null(){let mut parse_grant=grant.clone();parse_grant["work"]=json!(grant["work"].as_u64().unwrap_or(10000).saturating_sub(c.total_work)/3);acquired=native_child_parse(&mut c,&parse_grant,cancel,&dispatch)?;if acquisition_stage(&c)?.is_some(){*measured=c.total_work;return Ok(Some(c));}}
+ finish_child_acquisition(c,span,grant,cancel,dispatch,acquired,0,measured)
 }
+fn finish_child_acquisition(mut c:Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,dispatch:Value,mut acquired:bool,work_before:u64,measured:&mut u64)->Result<Option<Interaction>,String>{
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let remaining=grant["work"].as_u64().unwrap_or(0).saturating_sub(c.total_work.saturating_sub(work_before));
+ if !acquired&&c.meaning.is_null()&&remaining==0{let receipt=acquisition_receipt(&c,&dispatch,"fallback");c.discourse[ACQUISITION]=receipt;c.phase="parse-native".into();c.pending=None;c.blocker=json!({"kind":"renewable-work-grant","actualOriginalChildAcquisitionRetained":true});*measured=c.total_work.saturating_sub(work_before);return Ok(Some(c));}
+ let mut local=grant.clone();local["work"]=json!(remaining);
+ // The independently parsed original sentence has exhausted its native
+ // grammar. Continue the existing semantic recovery, not an unrestricted
+ // child objective/action dispatcher. Renewable resource failure preserves
+ // the exact exhausted parser boundary rather than repeating it.
+ let recovered=(||->Result<(),String>{
+  if !acquired&&c.meaning.is_null(){acquired=interpret(&mut c,&local,cancel)?;}
+  if !acquired&&c.meaning.is_null(){let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)=>return Err(e)};let graph=control_language_structure::analyze(model,&c.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&c.text,6,8,memory/4,cancel)?;let _=open_dialogue::recover_with_grant(&mut c,model,&graph,&lattice,memory,Some(&local),cancel)?;}
+  if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=turn_synthesis::conceptual(&mut c,&local,cancel)?;}
+  if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=social_act::recover(&mut c,memory,cancel)?;}
+  Ok(())
+ })();if let Err(e)=recovered{if (e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED"))&&cross_context_correction::admitted_continuation_pending(&c){*measured=c.total_work.saturating_sub(work_before);return Ok(Some(c));}if (e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED"))&&c.meaning.is_null(){c.phase="parse-native".into();c.pending=None;let receipt=acquisition_receipt(&c,&dispatch,"fallback");c.discourse[ACQUISITION]=receipt;c.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"resource"},"detail":e,"actualExhaustedNativeParserBoundaryRetained":true});*measured=c.total_work.saturating_sub(work_before);return Ok(Some(c));}return Err(e);}
+ c.discourse.as_object_mut().map(|m|m.remove(ACQUISITION));
+ if !cross_context_correction::admitted_continuation_pending(&c)&&!goal_deliberation::adopt_semantic_goal(&mut c,&local,cancel)?{let _=defer_computational_goal(&mut c,span);}
+ if !cross_context_correction::admitted_continuation_pending(&c)&&(!allowed(&c.meaning["act"])||!ordinary_phase(&c)){*measured=c.total_work.saturating_sub(work_before);return Ok(None);}
+ c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":c.source,"originalUtteranceByteSpan":[span.start,span.end],"actualAbsoluteOriginalUtteranceByteSpan":[c.source_text_origin_offset,c.source_text_origin_offset.saturating_add(c.text.len()as u64)],"requestLocalDiscoursePlan":dispatch,"externalEffectsAuthorized":false}]);*measured=c.total_work.saturating_sub(work_before);Ok(Some(c))
+}
+fn resume_child_acquisition(mut c:Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,measured:&mut u64)->Result<Option<Interaction>,String>{c.meaning_memory_grant=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let stage=acquisition_stage(&c)?.ok_or("E_SCOPE: ordinary child acquisition continuation missing")?;let dispatch=c.discourse[ACQUISITION]["actualNativeSourceDispatch"].clone();let before=c.total_work;let acquired=if stage=="native-parse"{native_child_parse(&mut c,grant,cancel,&dispatch)?}else{c.discourse.as_object_mut().map(|m|m.remove(ACQUISITION));false};if acquisition_stage(&c)?.is_some(){*measured=c.total_work.saturating_sub(before);return Ok(Some(c));}finish_child_acquisition(c,span,grant,cancel,dispatch,acquired,before,measured)}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let language=super::super::source_requested_operation::language_for_structure(s,grant)?;let cached=super::super::source_requested_operation::cached_current_contract(s).and_then(|contract|contract_segments(&s.text,contract));let (spans,boundary_evidence)=if let Some(planned)=cached{planned}else if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,&language,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=coordination::split(&s.text,&language,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
@@ -171,18 +188,24 @@ pub(super) fn begin_planned(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)-
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let explicit=segments(&s.text);
  let contract=if let Some(cached)=super::super::source_requested_operation::cached_current_contract(s){cached.clone()}
  else{if explicit.is_none(){return Ok(false);}let language=super::super::source_requested_operation::language_for_structure(s,grant)?;let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(&language,memory){Ok(Some(p))=>&p.model,Ok(None)=>return Ok(false),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}};super::super::source_requested_operation::request_contract(s,model,memory,cancel)?};
- let planned=contract_segments(&s.text,&contract);let (spans,boundary_evidence)=if let Some(pair)=planned{pair}else{let Some(spans)=explicit else{return Ok(false);};if !spans.iter().all(|span|span.text.ends_with(['?','？'])){return Ok(false);}let evidence=json!({"explicitSourcePunctuationBoundary":true,"allOriginalSentenceScopesExplicitlyInterrogative":true});(spans,evidence)};
+ let planned=contract_segments(&s.text,&contract);let learned_boundaries=planned.is_some();let (spans,boundary_evidence)=if let Some(pair)=planned{pair}else{let Some(spans)=explicit else{return Ok(false);};if !spans.iter().all(|span|span.text.ends_with(['?','？'])){return Ok(false);}let evidence=json!({"explicitSourcePunctuationBoundary":true,"allOriginalSentenceScopesExplicitlyInterrogative":true});(spans,evidence)};
  let question=|span:&Span|span.text.ends_with(['?','？'])||contract["sourceTokens"].as_array().into_iter().flatten().any(|r|r["originalSpan"][0].as_u64().is_some_and(|a|a>=span.start as u64)&&r["originalSpan"][1].as_u64().is_some_and(|b|b<=span.end as u64)&&r["observedStructuralTag"].as_str().is_some_and(|v|v.contains("PronType=Int")||v.contains("Mood=Int"))&&(r["predictedParent"]==0||contract["candidateObligations"].as_array().into_iter().flatten().any(|o|(o["predictedParent"]==0||o["parentRelation"]=="root")&&r["predictedParent"]==o["clauseId"])));
- if !spans.iter().any(|span|question(span)){return Ok(false);}
+ let mut independently_scoped=spans.iter().filter(|span|question(span)).count();if independently_scoped==0&&!learned_boundaries{return Ok(false);}
  let roots=contract["candidateObligations"].as_array().into_iter().flatten().filter(|r|r["predictedParent"]==0||r["parentRelation"]=="root").collect::<Vec<_>>();
  for span in spans.iter().filter(|span|!question(span)){
   let local=roots.iter().filter(|r|r["predicateSpan"][0].as_u64().is_some_and(|a|a>=span.start as u64)&&r["predicateSpan"][1].as_u64().is_some_and(|b|b<=span.end as u64)).collect::<Vec<_>>();
-  let [root]=local.as_slice()else{return Ok(false);};if root["directiveMorphology"]==true||root["negativeDirectiveSignal"]==true{return Ok(false);}
+  // A fragment may be a genuine social/reporting move or an unresolved
+  // source span. It cannot confer imperative/whole-objective authority.
+  // Retain it beside independently scoped sentences only if its actual
+  // native lexical roles do not indicate an omitted verbal directive.
+  if local.is_empty(){let tokens=contract["sourceTokens"].as_array().into_iter().flatten().filter(|t|t["originalSpan"][0].as_u64().is_some_and(|a|a>=span.start as u64)&&t["originalSpan"][1].as_u64().is_some_and(|b|b<=span.end as u64)).collect::<Vec<_>>();if tokens.is_empty()||tokens.iter().any(|t|matches!(t["partOfSpeech"].as_str(),Some("VERB"|"AUX"))||t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Mood=Imp"))){return Ok(false);}continue;}
+  let [root]=local.as_slice()else{return Ok(false);};if root["directiveMorphology"]==true||root["negativeDirectiveSignal"]==true{return Ok(false);}let lexical_root=contract["sourceTokens"].as_array().into_iter().flatten().find(|t|t["tokenId"]==root["clauseId"]);let explicit_subject=root["originalArgumentRoles"].as_array().into_iter().flatten().any(|r|r["role"].as_str().is_some_and(|v|v.starts_with("nsubj")||v=="subject"));let native_indicative=lexical_root.is_some_and(|t|t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Mood=Ind")||v.contains("Tense=")&&v.contains("VerbForm=Fin")));if !explicit_subject&&!native_indicative{return Ok(false);}independently_scoped+=1;
   // Noninterrogative addressed directives are possible whole objectives,
   // not automatically sequential owner assertions.
   let addressed=root["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|r["role"].as_str().is_some_and(|v|v.starts_with("nsubj")||v=="subject")).any(|r|contract["sourceTokens"].as_array().into_iter().flatten().any(|t|t["originalSpan"]==r["originalSpan"]&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Person=2"))));
   if addressed{return Ok(false);}let embedded_addressed=root["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|matches!(r["role"].as_str(),Some("obj"|"iobj"|"obl"))).any(|r|contract["sourceTokens"].as_array().into_iter().flatten().any(|t|t["originalSpan"]==r["originalSpan"]&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Person=2"))))&&contract["candidateObligations"].as_array().into_iter().flatten().any(|r|r["predictedParent"]==root["clauseId"]&&matches!(r["parentRelation"].as_str(),Some("xcomp"|"ccomp")));if embedded_addressed{return Ok(false);}
  }
+ if independently_scoped==0{return Ok(false);}
  let cursor=Cursor{spans,position:0,child:None,results:vec![],source:s.source.clone(),language_context:source_language_context(s)};let required=crate::cognition::workspace::serialized_extent(s)?.saturating_add(crate::cognition::workspace::serialized_extent(&cursor)?).saturating_mul(8);if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(true);}
  s.meaning=json!({"act":"conversation-sequence","composition":SCHEMA,"clauseCount":cursor.spans.len(),"originalUtteranceSource":s.source,"actualSentenceLocalConversationPlan":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"originalSentenceSpans":cursor.spans,"sourceBoundaryEvidence":boundary_evidence,"sequentialDiscourseComposition":true,"actualOriginalScopeForceNotInferredFromOtherSentences":true}]);s.pending=Some(encode(&cursor)?);s.phase="conversation-sequence".into();s.blocker=Value::Null;Ok(true)
@@ -192,19 +215,19 @@ fn admit(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,spans:Vec<Span>,boun
  let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
  if held>=memory{return Ok(false);}
  let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);
- let mut first=None;let mut results=vec![];let mut position=0;let language_context=source_language_context(s);
+ let mut first=None;let mut results=vec![];let mut position=0;let mut actual_work=0u64;let language_context=source_language_context(s);
  // An independently understood later inquiry is not discarded merely
  // because the opening source sentence was unclear. Keep that gap exact.
- for span in &spans{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native conversation sequence admission".into());}if position as u64>=grant["work"].as_u64().unwrap_or(0){break;}
-  if let Some(c)=child(s,span,&child_grant,cancel,&language_context)?{if position>0&&!matches!(c.meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"source-conceptual-conversation"|"source-context-review"|"source-context-comparison"|"source-event-relation-query"|"source-social-act"|"communication-preference"|"owner-reported-state"|"source-conversation-clarification"|"source-knowledge-change-review"|"source-modal-conversation"|"source-deferred-computational-objective"|"source-typed-role-query"|"source-grounded-document-explanation"|"source-meaning-invariant-query"|"source-proposition-discourse-query"|"source-composed-scope-query")){return Ok(false);}first=Some(c);break;}
+ for span in &spans{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native conversation sequence admission".into());}let remaining=grant["work"].as_u64().unwrap_or(0).saturating_sub(actual_work);if remaining==0{break;}child_grant["work"]=json!(remaining);let mut spent=0;let candidate=child(s,span,&child_grant,cancel,&language_context,&mut spent)?;actual_work=actual_work.saturating_add(spent.max(1));
+  if let Some(c)=candidate{if position>0&&acquisition_stage(&c)?.is_none()&&!matches!(c.meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"source-conceptual-conversation"|"source-context-review"|"source-context-comparison"|"source-event-relation-query"|"source-social-act"|"communication-preference"|"owner-reported-state"|"source-conversation-clarification"|"source-knowledge-change-review"|"source-modal-conversation"|"source-deferred-computational-objective"|"source-typed-role-query"|"source-grounded-document-explanation"|"source-meaning-invariant-query"|"source-proposition-discourse-query"|"source-composed-scope-query")){experience(s,"language.conversation-sequence-admission",actual_work.max(1),None,Value::Null);return Ok(false);}first=Some(c);break;}
   results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"answered":false,"state":"unresolved","externalEffectsAuthorized":false}));position+=1;
  }
- let Some(first)=first else{return Ok(false);};let first_work=first.total_work;
- let cursor=Cursor{spans,position,child:Some(seal(&first)?),results,source:s.source.clone(),language_context};
+ let Some(first)=first else{if actual_work>0{experience(s,"language.conversation-sequence-admission",actual_work,None,Value::Null);}return Ok(false);};
+ let acquiring=acquisition_stage(&first)?.is_some();let child_blocker=first.blocker.clone();let cursor=Cursor{spans,position,child:Some(seal(&first)?),results,source:s.source.clone(),language_context};
  s.meaning=json!({"act":"conversation-sequence","composition":SCHEMA,"clauseCount":cursor.spans.len(),"originalUtteranceSource":s.source,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"originalSentenceSpans":cursor.spans,"sourceBoundaryEvidence":boundary_evidence,"sequentialDiscourseComposition":true}]);
- s.pending=Some(encode(&cursor)?);s.phase="conversation-sequence".into();s.blocker=Value::Null;
- experience(s,"language.conversation-sequence-admission",first_work.max(1),Some(true),Value::Null);Ok(true)
+ s.pending=Some(encode(&cursor)?);s.phase="conversation-sequence".into();s.blocker=child_blocker;
+ experience(s,"language.conversation-sequence-admission",actual_work.max(1),(!acquiring).then_some(true),Value::Null);Ok(true)
 }
 fn merge_context(s:&mut Interaction,result:&Value)->Result<(),String>{
  let context=&result["context"];
@@ -239,18 +262,20 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  if held>=memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
  let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);
  if cursor.child.is_none(){
-  let acquired=child(s,span,&child_grant,cancel,&cursor.language_context)?;
+  let mut spent=0;let acquired=child(s,span,&child_grant,cancel,&cursor.language_context,&mut spent)?;
   if let Some(child)=acquired{
-   experience(s,"language.conversation-sequence-clause",child.total_work.max(1),Some(true),Value::Null);cursor.child=Some(seal(&child)?);
-   s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;return Ok(());
+   let acquiring=acquisition_stage(&child)?.is_some();experience(s,"language.conversation-sequence-clause",spent.max(1),(!acquiring).then_some(true),Value::Null);s.blocker=child.blocker.clone();cursor.child=Some(seal(&child)?);
+   s.pending=Some(encode(&cursor)?);return Ok(());
   }else{
    cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"answered":false,"state":"unresolved","externalEffectsAuthorized":false}));cursor.position+=1;
-   s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;experience(s,"language.conversation-sequence-clause",1,Some(false),Value::Null);return Ok(());
+   s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;experience(s,"language.conversation-sequence-clause",spent.max(1),Some(false),Value::Null);return Ok(());
   }
  }
  let cp=cursor.child.as_ref().ok_or("E_STATE: conversation child checkpoint")?;
  let child_state=open(&json!({"checkpoint":cp}),cancel)?;
- if (!allowed(&child_state.meaning["act"])&&!cross_context_correction::admitted_continuation_pending(&child_state))||child_state.source!=s.source||child_state.text!=span.text{return Err("E_INTEGRITY: inadmissible conversation child".into());}
+ if child_state.source!=s.source||child_state.text!=span.text||child_state.source_text_origin_offset!=s.source_text_origin_offset.saturating_add(span.start as u64){return Err("E_INTEGRITY: original conversation child source scope changed".into());}
+ if acquisition_stage(&child_state)?.is_some(){let mut spent=0;match resume_child_acquisition(child_state,span,&child_grant,cancel,&mut spent)?{Some(next)=>{experience(s,"language.native-conversation-child-acquisition",spent.max(1),None,Value::Null);s.blocker=next.blocker.clone();cursor.child=Some(seal(&next)?);s.pending=Some(encode(&cursor)?);return Ok(());},None=>{cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"answered":false,"state":"unresolved","actualOriginalNativeAcquisitionCompleted":true,"externalEffectsAuthorized":false}));cursor.position+=1;cursor.child=None;s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;experience(s,"language.native-conversation-child-acquisition",spent.max(1),Some(false),Value::Null);return Ok(());}}}
+ if !allowed(&child_state.meaning["act"])&&!cross_context_correction::admitted_continuation_pending(&child_state){return Err("E_INTEGRITY: inadmissible conversation child".into());}
  let result=super::super::execute_cancelable(&json!({"checkpoint":cp,"grant":child_grant}),cancel)?;
  let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);
  experience(s,"language.conversation-sequence-evaluation",used.max(1),None,Value::Null);

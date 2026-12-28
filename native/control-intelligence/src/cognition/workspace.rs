@@ -78,6 +78,7 @@ mod document_question_dialogue;
 mod research_source_dialogue;
 pub(super) fn source_synthesis_work(q:&Value,c:&AtomicBool)->Result<Value,String>{research_source_dialogue::work(q,c)}
 mod project_research_transfer;
+mod research_cohort_partition;
 mod project_relational_knowledge_dialogue;
 mod operational_self_dialogue;
 mod visual_page_translation;

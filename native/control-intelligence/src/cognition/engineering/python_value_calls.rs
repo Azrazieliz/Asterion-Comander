@@ -42,8 +42,11 @@ impl Compiler<'_>{
   let bindings=std::iter::once(receive).chain(bindings).collect();
   Ok(local(bindings,source_value(&format!("method.{method}"),args)))
  }
+ fn callback_capture(&mut self,node:&Value,scope:&Scope,depth:usize)->Result<(Value,Value,Scope),String>{
+  let value=self.expression(node,scope,depth+1)?;let (binding,v)=self.expression_once(value);let mut inner=scope.clone();let mut symbol=format!("__asterion_python_captured_callback_{}",self.next);self.next+=1;while inner.contains_key(&symbol)||self.definitions.contains_key(&symbol){symbol.push('_');}inner.insert(symbol.clone(),v);Ok((binding,json!({"_type":"Name","id":symbol,"ctx":{"_type":"Load"}}),inner))
+ }
  fn exact_callback(&mut self,callback:&Value,arguments:Vec<Value>,scope:&Scope,depth:usize)->Result<Value,String>{
-  if !matches!(kind(callback),"Name"|"Lambda"){return Err("E_SCOPE: callback requires exact source-owned lexical function or explicit lambda".into());}
+  if !matches!(kind(callback),"Name"|"Lambda"|"Call"|"Subscript"){return Err("E_SCOPE: callback requires an admitted source-owned callable value".into());}
   let mut inner=scope.clone();let mut actuals=vec![];
   for value in arguments{
    let mut local=format!("__asterion_python_callback_element_{}",self.next);self.next+=1;
@@ -84,14 +87,14 @@ impl Compiler<'_>{
    if self.eager_iterators==0{return Err("E_SCOPE: source map/filter iterator must be consumed by an admitted eager or lazy iteration context".into());}
    let minimum=2;let valid=if id=="map"{args.len()>=minimum}else{args.len()==minimum};
    if !valid||!keywords.is_empty(){return Err("E_TYPE: source map/filter call shape".into());}
-   let callback=&args[0];let mut bindings=vec![];let mut sequences=vec![];
+   let mut bindings=vec![];let mut sequences=vec![];let (callback,callback_scope)=if id=="filter"&&is_none(&args[0]){(args[0].clone(),scope.clone())}else{let(binding,callback,inner)=self.callback_capture(&args[0],scope,depth+1)?;bindings.push(binding);(callback,inner)};
    for node in &args[1..]{
     let value=self.expression(node,scope,depth+1)?;let iterable=self.finite_iterable(value,false);
     let(b,v)=self.expression_once(iterable);bindings.push(b);sequences.push(v);
    }
-   if id=="map"{let size=sequences.len();let zipped=self.iterable_zip(sequences);return Ok(local(bindings,self.callback_map(callback,zipped,(size>1).then_some(size),scope,depth+1)?));}
+   if id=="map"{let size=sequences.len();let zipped=self.iterable_zip(sequences);return Ok(local(bindings,self.callback_map(&callback,zipped,(size>1).then_some(size),&callback_scope,depth+1)?));}
    let sequence=sequences.pop().unwrap();let item=self.fresh();let ordinal=self.fresh();let value=variable(&item);
-   let predicate=if is_none(callback){truth(value)}else{truth(self.exact_callback(callback,vec![value],scope,depth+1)?)};
+   let predicate=if is_none(&callback){truth(value)}else{truth(self.exact_callback(&callback,vec![value],&callback_scope,depth+1)?)};
    return Ok(local(bindings,json!({"op":"filter","value":sequence,"itemName":item,"indexName":ordinal,"body":predicate})));
   }
   if id=="sorted"&&args.len()!=1||matches!(id,"min"|"max")&&args.is_empty(){return Err("E_TYPE: source ordering builtin positional arity".into());}
@@ -102,19 +105,19 @@ impl Compiler<'_>{
    if id=="sorted"{self.eager_iterators-=1;}
    let(b,v)=self.expression_once(expression?);bindings.push(b);values.push(v);
   }
-  let mut callback=None;let mut reverse=boolean(false);let mut default=null();let mut has_default=false;let mut seen=BTreeSet::new();
+  let mut callback=None;let mut callback_scope=scope.clone();let mut reverse=boolean(false);let mut default=null();let mut has_default=false;let mut seen=BTreeSet::new();
   for keyword in keywords{
    let n=name(&keyword["arg"])?;
    if !seen.insert(n.clone()){return Err("E_TYPE: duplicate source ordering keyword".into());}
    match n.as_str(){
-    "key"=>if !is_none(&keyword["value"]){if !matches!(kind(&keyword["value"]),"Name"|"Lambda"){return Err("E_SCOPE: ordering key requires an exact source-owned callable".into());}callback=Some(&keyword["value"]);},
+    "key"=>if !is_none(&keyword["value"]){let(binding,value,inner)=self.callback_capture(&keyword["value"],scope,depth+1)?;bindings.push(binding);callback=Some(value);callback_scope=inner;},
     "reverse" if id=="sorted"=>{let v=truth(self.expression(&keyword["value"],scope,depth+1)?);let(b,v)=self.expression_once(v);bindings.push(b);reverse=v;},
     "default" if matches!(id,"min"|"max")&&args.len()==1=>{let v=self.expression(&keyword["value"],scope,depth+1)?;let(b,v)=self.expression_once(v);bindings.push(b);default=v;has_default=true;},
     _=>return Err(format!("E_TYPE: unsupported original source ordering option {n}")),
    }
   }
   let sequence=if values.len()==1{self.finite_iterable(values.remove(0),false)}else{json!({"op":"array","items":values})};
-  let (operator,sequence)=if let Some(callback)=callback{(format!("{id}_keyed"),self.decorate_callback(callback,sequence,scope,depth+1)?)}else{(id.to_owned(),sequence)};
+  let (operator,sequence)=if let Some(callback)=callback{(format!("{id}_keyed"),self.decorate_callback(&callback,sequence,&callback_scope,depth+1)?)}else{(id.to_owned(),sequence)};
   let values=if id=="sorted"{vec![sequence,reverse]}else{vec![sequence,boolean(has_default),default]};
   Ok(local(bindings,source_value(&operator,values)))
  }

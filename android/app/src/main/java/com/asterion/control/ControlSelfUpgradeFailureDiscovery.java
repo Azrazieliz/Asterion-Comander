@@ -46,7 +46,7 @@ final class ControlSelfUpgradeFailureDiscovery {
         JSONArray chain=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();String rootObjective="",base="";
         String id=assessmentId,digest=resultPin;
         while(true){
-            if(!seen.add(id)||chain.length()>=64)throw new SecurityException("Evolution ancestry is cyclic or exceeds reviewed history capacity.");
+            if(!seen.add(id))throw new SecurityException("Evolution ancestry is cyclic.");
             Origin o=origin(tasks,id,digest);JSONObject tx=o.candidate.getJSONObject("body"),req=tasks.task(o.candidateId).getJSONObject("request"),originalScope=req.getJSONObject("reviewedSelfSourceObjective");
             String built=tx.getString("actualBaseBuiltSourceIdentity"),transport=tx.getString("transportBindingSha256");
             if(base.isEmpty())base=built;else if(!base.equals(built))throw new SecurityException("Evolution ancestry changed original built source.");
@@ -134,14 +134,15 @@ final class ControlSelfUpgradeFailureDiscovery {
         JSONObject history=lineage(tasks,basis.getString("assessmentTaskId"),basis.getString("assessmentResultPin"));
         JSONArray source=history.getJSONArray("latestToEarliest"),routes=new JSONArray(),images=new JSONArray();
         for(int i=0;i<source.length();i++){JSONObject row=source.getJSONObject(i);
-            routes.put(new JSONObject().put("candidateTransport",row.getString("candidateTransport")).put("actualOwnedSourceConstructionRoute",row.getString("actualOwnedSourceConstructionRoute")).put("workerReceiptSha256",row.getString("workerReceiptSha256"))
-                .put("actualCandidateChangedSourcePins",row.getJSONObject("actualCandidateChangedSourcePins")).put("profiles",row.getJSONArray("profiles")).put("cases",row.getJSONArray("cases")).put("continuity",row.getJSONArray("continuity")).put("addedSourceCoverageFailures",row.getJSONArray("addedSourceCoverageFailures")));
+            JSONObject route=new JSONObject().put("candidateTransport",row.getString("candidateTransport")).put("actualOwnedSourceConstructionRoute",row.getString("actualOwnedSourceConstructionRoute")).put("workerReceiptSha256",row.getString("workerReceiptSha256"))
+                .put("actualCandidateChangedSourcePins",row.getJSONObject("actualCandidateChangedSourcePins")).put("profiles",row.getJSONArray("profiles")).put("cases",row.getJSONArray("cases")).put("continuity",row.getJSONArray("continuity")).put("addedSourceCoverageFailures",row.getJSONArray("addedSourceCoverageFailures"));
+            JSONObject unified=row.optJSONObject("actualUnifiedExperienceOutcome");if(unified!=null)route.put("actualUnifiedExperienceOutcome",unified);routes.put(route);
         }
         // Only transport exact source bytes for isolated one-file historical
         // changes. Native independently compares the observed outcomes and
         // refuses to recreate any previously failed complete transport.
-        long retainedBytes=0;
-        for(int i=0;i+1<source.length()&&images.length()<8;i++){
+        Runtime runtime=Runtime.getRuntime();long heapAvailable=Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));long retainedBytes=0;
+        for(int i=0;i+1<source.length();i++){
             JSONObject newer=source.getJSONObject(i),older=source.getJSONObject(i+1),np=newer.getJSONObject("actualCandidateChangedSourcePins"),op=older.getJSONObject("actualCandidateChangedSourcePins");
             java.util.TreeSet<String> paths=new java.util.TreeSet<>();np.keys().forEachRemaining(paths::add);op.keys().forEachRemaining(paths::add);
             String difference=null;boolean multiple=false;
@@ -156,7 +157,7 @@ final class ControlSelfUpgradeFailureDiscovery {
             JSONArray tx=witness.candidate.getJSONObject("body").getJSONArray("exactChangedFileTransaction");
             for(int j=0;j<tx.length();j++){JSONObject file=tx.getJSONObject(j);if(!difference.equals(file.getString("path")))continue;
                 String priorSource=file.getString(old!=null?"afterSource":"beforeSource"),priorPin=file.getString(old!=null?"afterSha256":"beforeSha256");
-                long bytes=priorSource.getBytes(StandardCharsets.UTF_8).length;if(bytes>262144||retainedBytes+bytes>524288)break;
+                long bytes=priorSource.getBytes(StandardCharsets.UTF_8).length;if(bytes>Math.max(0,heapAvailable/8-retainedBytes))break;
                 if(!sha(priorSource).equals(priorPin))throw new SecurityException("Earlier exact source image changed.");
                 images.put(new JSONObject().put("edgeIndex",i).put("path",difference).put("newerSha256",now.getString("afterSha256")).put("olderSha256",priorPin).put("olderSource",priorSource));retainedBytes+=bytes;break;
             }

@@ -8,6 +8,7 @@ use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 use syn::{spanned::Spanned,visit::{self,Visit},Item};
 #[path="repository_document_semantics.rs"] pub(super) mod documented;
+#[path="repository_missing_declaration_contract.rs"] mod missing_contract;
 #[path="repository_reference_role_alignment.rs"] mod reference_alignment;
 #[path="repository_reference_mechanism_repair.rs"] mod reference_mechanism;
 #[path="repository_internal_source_consensus.rs"] mod internal_source_consensus;
@@ -52,13 +53,26 @@ fn inventory(s:&Value,m:u64,c:&AtomicBool,b:&mut Budget)->Result<BTreeMap<String
 // independently linkable original behavior of the rest of the repository.
 // No completeness claim is permitted for this inventory; strict reference
 // comparison still uses inventory() and refuses an incomplete interface.
-fn documentary_inventory(s:&Value,m:u64,c:&AtomicBool,b:&mut Budget)->Result<(BTreeMap<String,Port>,Vec<Value>),String>{
+fn documentary_inventory(s:&Value,m:u64,c:&AtomicBool,b:&mut Budget)->Result<(BTreeMap<String,Port>,Vec<(source_port_inventory::Declaration,String)>),String>{
  let mut out=BTreeMap::new();let mut unresolved=Vec::new();
- for declaration in source_port_inventory::declarations(s,&json!({"memoryBytes":m}),b,c)?{
+ for mut declaration in source_port_inventory::declarations(s,&json!({"memoryBytes":m}),b,c)?{
   let n=declaration.name.clone();match link(s,&declaration,m,c,b){
    Ok(port)=>{out.insert(n,port);},
    Err(e) if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")||e.starts_with("E_INTEGRITY")=>return Err(e),
-   Err(e)=>unresolved.push(json!({"originalDeclaration":declaration.entry,"declarationIdentity":n,"actualOriginalLinkFailure":e,"executableSourceNotEstablished":true}))
+   Err(e)=>{
+    // The exported Rust surface has exact callable identity but intentionally
+    // avoids a second full index. Only an unlinked declaration needs its
+    // independently parsed original type/span evidence for construction.
+    if declaration.indexed.is_null()&&declaration.language=="rust"{
+     let path=nonempty(&declaration.entry,"path")?;let file=s["files"].as_array().into_iter().flatten().find(|f|f["path"]==path).ok_or("E_INTEGRITY: original Rust declaration source missing")?;
+     let source=nonempty(file,"source")?;b.spend(1,source.len()as u64)?;
+     match crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":"rust","revision":s["revision"]}],"memory_bytes":m/4}),c){
+      Ok(report)=>{let actual=&report["files"][0];let sha=asterion_store::persistence::hash(source.as_bytes());if actual["source_sha256"]!=sha{return Err("E_INTEGRITY: original Rust declaration analysis identity changed".into());}let unit=json!({"path":path,"language":"rust","file":actual,"sourceSha256":sha});let (rows,_)=super::repository_autodiscovery::unit_candidates(&unit);let mut matching=rows.into_iter().filter(|row|row["entry"]["symbol"]==declaration.entry["symbol"]);if let Some(row)=matching.next(){if matching.next().is_none(){declaration.indexed=row;}}}
+      Err(error)if error.starts_with("E_CANCELLED")||error.starts_with("E_RESOURCE")||error.starts_with("E_INTEGRITY")=>return Err(error),Err(_)=>{}
+     }
+    }
+    unresolved.push((declaration,e));
+   }
   }
  }Ok((out,unresolved))
 }

@@ -17,7 +17,7 @@ fn protected(v:Value)->Value{json!({"op":"source.try","value":v})}
 // every constant, record assembly or state-preserving assignment.
 fn can_source_raise(v:&Value)->bool{
  if v["op"]=="const"{return false;}
- if matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"call")){return true;}
+ if matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"call")){return true;}
  if v["op"]=="assert"&&v["code"].as_str().is_some_and(|s|s.starts_with("PYTHON_DECLARED_RAISE:")){return true;}
  match v{Value::Array(a)=>a.iter().any(can_source_raise),Value::Object(o)=>o.values().any(can_source_raise),_=>false}
 }
@@ -25,7 +25,7 @@ fn can_source_raise(v:&Value)->bool{
 fn raise(v:Value)->Value{json!({"op":"source.raise","value":v})}
 fn is_completion(v:Value,kind:&str)->Value{raw_equal(field(v,"kind"),tag(kind))}
 fn reserved(name:&str,value:&Value)->bool{
- matches!(name,FRAME|ACTIVE_EXCEPTION)||value.get(CLOSURE).is_some()||value.get(CALLABLE).is_some()||value.get(OPTIONAL).is_some()
+ matches!(name,FRAME|ACTIVE_EXCEPTION)||value.get(CLOSURE).is_some()||value.get(CALLABLE).is_some()||value.get(OPTIONAL).is_some()||value.get(CELL).is_some()
 }
 fn slot(value:&Value)->Value{
  if let Some(slot)=value.get(RUNTIME_SLOT){slot.clone()}
@@ -228,17 +228,17 @@ impl Compiler<'_>{
    let classes=local_exception_type(&handler["type"],&scope,self.definitions)?;
    let condition=json!({"op":"source.exception-matches","value":error.clone(),"classes":constant(json!(classes))});
    let mut inner=body_scope.clone();inner.insert(ACTIVE_EXCEPTION.into(),error.clone());
-   let mut bindings=vec![];let mut handler_owned=BTreeSet::new();
+   let mut bindings=vec![];let mut handler_owned=BTreeSet::new();let mut handler_cell=None;
    if let Some(name)=handler["name"].as_str(){
     let mark=json!({EXCEPTION_VALUE:error.clone()});
     // A handler name is an actual source exception value, not just its
     // display text. Store the descriptor as a regular lexical binding;
     // type()/str() use the dedicated native projection below.
-    let alias=self.fresh();bindings.push(json!({"name":alias,"value":mark_expr(mark)?}));
-    inner.insert(name.into(),variable(&alias));handler_owned.remove(name);
+    handler_cell=inner.get(name).and_then(|v|v.get(CELL)).cloned();
+    bindings.extend(self.bind_target(&json!({"_type":"Name","id":name,"ctx":{"_type":"Store"}}),mark_expr(mark)?,&mut inner,&mut handler_owned)?);
    }
    let mut result=self.protected_block(handler["body"].as_array().ok_or("E_SYNTAX: handler body")?,inner,handler_owned,depth+1)?;
-   if let Some(name)=handler["name"].as_str(){let (binding,v)=self.expression_once(result);result=local(vec![binding],clear_local(v,name));}
+   if let Some(name)=handler["name"].as_str(){let (binding,v)=self.expression_once(result);if let Some(cell)=handler_cell{let alias=self.fresh();result=local(vec![binding,json!({"name":alias,"value":cell_clear(cell)})],v);}else{result=local(vec![binding],clear_local(v,name));}}
    handled=choose(condition,local(bindings,result),handled);
   }
   let otherwise=self.protected_block(statement["orelse"].as_array().ok_or("E_SYNTAX: try else body")?,body_scope,BTreeSet::new(),depth+1)?;
@@ -334,7 +334,14 @@ impl Compiler<'_>{
   if depth>256{return Err("E_RESOURCE: protected Python statement nesting".into());}
   let Some((statement,rest))=statements.split_first()else{return Ok(normal(&scope));};
   match kind(statement){
-   "Pass"=>self.protected_block(rest,scope,owned,depth+1),
+   "Pass"|"Nonlocal"=>self.protected_block(rest,scope,owned,depth+1),
+   "Global"=>Err("E_SCOPE: original module-global mutation is outside isolated lexical cells".into()),
+   "FunctionDef"|"AsyncFunctionDef"=>{
+    let symbol=name(&statement["name"])?;let target=json!({"_type":"Name","id":symbol,"ctx":{"_type":"Store"}});let value=self.runtime_local_callable(statement,&scope,depth+1)?;
+    if !can_source_raise(&value){let bindings=self.bind_target(&target,value,&mut scope,&mut owned)?;let next=self.protected_block(rest,scope,owned,depth+1)?;return self.statement_continuation(bindings,next);}
+    let (b,result)=self.expression_once(protected(value));let failure=raised(field(result.clone(),"exception"),&scope);let bindings=self.bind_target(&target,field(result.clone(),"value"),&mut scope,&mut owned)?;let next=self.protected_block(rest,scope,owned,depth+1)?;self.statement_continuation(vec![b],choose(accepted(result),local(bindings,next),failure))
+   },
+   "Delete"=>{let mut bindings=vec![];for target in statement["targets"].as_array().ok_or("E_SYNTAX: protected deletion targets")?{let n=name(&target["id"])?;let cell=scope.get(&n).and_then(|v|v.get(CELL)).ok_or("E_SCOPE: protected deletion requires original lexical cell")?.clone();let alias=self.fresh();bindings.push(json!({"name":alias,"value":cell_clear(cell)}));}let next=self.protected_block(rest,scope,owned,depth+1)?;self.statement_continuation(bindings,next)},
    "Expr" if kind(&statement["value"])=="Constant"&&statement["value"]["value"].is_string()=>self.protected_block(rest,scope,owned,depth+1),
    "Expr"=>{
     let value=self.expression(&statement["value"],&scope,depth+1)?;
@@ -348,12 +355,6 @@ impl Compiler<'_>{
     let target=if kind(statement)=="Assign"{statement["targets"].as_array().filter(|a|a.len()==1).map(|a|&a[0]).ok_or("E_SCOPE: protected chained Python assignment")?}else{&statement["target"]};
     if statement["value"].is_null(){return self.protected_block(rest,scope,owned,depth+1);}
     if kind(target)=="Name"&&target["id"].as_str().and_then(|n|scope.get(n)).is_some_and(|v|v.get(OPTIONAL).is_some()){return Err("E_SCOPE: protected rebind of source omitted-argument slot requires dynamic optional identity".into());}
-    if kind(target)=="Name"&&kind(&statement["value"])=="Name"{
-     let original=name(&statement["value"]["id"])?;
-     let callable=if let Some(value)=scope.get(&original){(value.get(CALLABLE).is_some()||value.get(CLOSURE).is_some()).then(||value.clone())}
-        else if self.definitions.contains_key(&original){Some(json!({CALLABLE:original}))}else{None};
-     if let Some(value)=callable{let target=name(&target["id"])?;scope.insert(target.clone(),value);owned.remove(&target);return self.protected_block(rest,scope,owned,depth+1);}
-    }
     let value=self.expression(&statement["value"],&scope,depth+1)?;
     let mut references=BTreeSet::new();names_in(&statement["value"],&mut references);owned.retain(|n|!references.contains(n));
     if !can_source_raise(&value){
