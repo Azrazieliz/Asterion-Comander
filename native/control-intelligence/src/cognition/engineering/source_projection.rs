@@ -126,8 +126,20 @@ pub(super) fn python_linked_witness_projection(binding:&Value,entry:&Value)->Res
 /// independently linked executable input boundary. A candidate is admitted
 /// only when every formal has an explicit supported annotation and capture
 /// conventions do not require a separate vararg/ellipsis adapter.
+/// A coroutine's declared return annotation describes its awaited result,
+/// not the transient coroutine descriptor. An async generator instead has a
+/// consumer-owned yield/termination protocol, so it is not admitted as a
+/// directly returned value procedure. Nested callable yields do not change
+/// the enclosing source declaration's execution kind.
+pub(super) fn python_awaited_value_declaration(definition:&Value)->bool{
+    fn yield_here(v:&Value)->bool{
+        match v["_type"].as_str(){Some("Yield"|"YieldFrom")=>return true,Some("FunctionDef"|"AsyncFunctionDef"|"Lambda"|"ClassDef")=>return false,_=>{}}
+        match v{Value::Object(o)=>o.values().any(yield_here),Value::Array(a)=>a.iter().any(yield_here),_=>false}
+    }
+    definition["_type"]=="AsyncFunctionDef"&&!yield_here(&definition["body"])
+}
 pub fn python_declared_signature(definition:&Value)->Option<Value>{
-    if definition["_type"]!="FunctionDef"||definition["decorator_list"].as_array().is_none_or(|v|!v.is_empty())||
+    if (definition["_type"]!="FunctionDef"&&!python_awaited_value_declaration(definition))||definition["decorator_list"].as_array().is_none_or(|v|!v.is_empty())||
         definition["type_params"].as_array().is_some_and(|v|!v.is_empty()){return None;}
     let args=&definition["args"];
     if !args["vararg"].is_null()||!args["kwarg"].is_null(){return None;}
@@ -144,7 +156,7 @@ pub fn python_declared_signature(definition:&Value)->Option<Value>{
     let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"python","shape":{"kind":"record","fields":fields,"additional":false}});
     validate(&projection).ok()?;
     let returns=python_annotation(&definition["returns"],0).map(|shape|json!({"shape":shape,"annotation":definition["returns"]}));
-    let mut signature=json!({"schema":"asterion.control.python-declared-value-signature/1","parameters":parameters,"inputProjection":projection,"returnProjection":returns,"annotationAuthority":"original source declaration, not runtime type enforcement or a proof of behavior"});
+    let mut signature=json!({"schema":"asterion.control.python-declared-value-signature/1","parameters":parameters,"inputProjection":projection,"returnProjection":returns,"actualOriginalAwaitedCoroutineResult":python_awaited_value_declaration(definition),"annotationAuthority":"original source declaration, not runtime type enforcement or a proof of behavior"});
     if let Some((witness,paths,subscripts,optional))=map_witness_projection(definition,&signature["inputProjection"]){
         signature["sourceAccessWitnessProjection"]=witness;signature["sourceObservedStringKeyAccessPaths"]=paths;
         signature["sourceObservedSubscriptKeyPaths"]=subscripts;signature["sourceObservedOptionalLookupKeyPaths"]=optional;

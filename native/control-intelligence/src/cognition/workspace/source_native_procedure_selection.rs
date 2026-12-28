@@ -20,8 +20,8 @@ fn input_scope<'a>(facts:&[&'a Fact],queries:&[Atom],work:u64,c:&AtomicBool)->(V
  }}
  (facts.iter().copied().filter(|f|!f.sources.iter().any(|r|outcome_roots.contains(r))).collect(),used,true)
 }
-pub(super) fn rank(witnesses:Vec<Value>,queries:&[Atom],facts:&[Fact],time:Option<i64>,live:&BTreeSet<String>,live_pins:&BTreeMap<String,BTreeSet<String>>,counter:&BTreeSet<String>,ledger:&Value,pending_mechanisms:&BTreeSet<String>,work:u64,c:&AtomicBool)->(VecDeque<(String,Value)>,Value,u64){
- let current=facts.iter().filter(|f|f.valid.contains(time)&&matches!(f.epistemic,Epistemic::Observed|Epistemic::Trusted)&&f.atom.validate(true).is_ok()&&!f.sources.is_empty()&&!f.sources.iter().any(|r|r.starts_with("reviewed-")&&!live.contains(r))).collect::<Vec<_>>();
+pub(super) fn rank(witnesses:Vec<Value>,queries:&[Atom],facts:&[Fact],exact:&BTreeMap<String,Value>,time:Option<i64>,live:&BTreeSet<String>,live_pins:&BTreeMap<String,BTreeSet<String>>,counter:&BTreeSet<String>,ledger:&Value,pending_mechanisms:&BTreeSet<String>,work:u64,c:&AtomicBool)->(VecDeque<(String,Value)>,Value,u64){
+ let current=facts.iter().filter(|f|f.valid.contains(time)&&(matches!(f.epistemic,Epistemic::Observed|Epistemic::Trusted)||exact.contains_key(&f.id))&&f.atom.validate(true).is_ok()&&!f.sources.is_empty()&&!f.sources.iter().any(|r|r.starts_with("reviewed-")&&!live.contains(r))).collect::<Vec<_>>();
  let(current,mut used,input_scope_complete)=input_scope(&current,queries,work,c);let mut candidates=Vec::new();let mut seen=BTreeSet::<String>::new();
  for w in witnesses{
   let Some(wid)=w["witnessDigest"].as_str().map(str::to_owned)else{continue;};if !seen.insert(wid.clone()){continue;}

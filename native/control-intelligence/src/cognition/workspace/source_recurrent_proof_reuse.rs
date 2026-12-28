@@ -89,13 +89,13 @@ fn open_cursor(priors:&[Value],scope:&str,context:&str,mechanism:&str,historical
  if state.schema!="asterion.control.current-source-recurrence-continuation/1"||state.scope!=scope||state.context!=context||state.mechanism!=mechanism||state.historical_evidence_digest!=historical||state.source_dependencies!=*deps||state.source_content_pins!=*pins||state.actual_source_fact_witnesses!=*facts||state.phase>3{return Err("E_SCOPE: retained recurrent original proof source context changed".into());}
  Ok(state)
 }
-pub(super) fn execute(rule:&Rule,query:&Atom,facts:&[&Fact],lease:&BTreeSet<String>,evidence:&Value,time:Option<i64>,context:&str,live_pins:&BTreeMap<String,BTreeSet<String>>,priors:&[Value],work:&mut u64,memory:u64,c:&AtomicBool)->R<Option<Study>>{
+pub(super) fn execute(rule:&Rule,query:&Atom,facts:&[&Fact],exact:&BTreeMap<String,Value>,lease:&BTreeSet<String>,evidence:&Value,time:Option<i64>,context:&str,live_pins:&BTreeMap<String,BTreeSet<String>>,priors:&[Value],work:&mut u64,memory:u64,c:&AtomicBool)->R<Option<Study>>{
  if evidence["actualIndependentRecurrentBehaviorQualified"]!=true||!evidence["actualSourceQualifiedRecurrenceBasis"].is_object()||*work==0||memory==0||lease.is_empty(){return Ok(None);}
  let Ok((program,basis))=crate::cognition::goal_competence_acquisition::compile_current_relational_recurrence(rule,true)else{return Ok(None);};
  let historical=&evidence["actualSourceQualifiedRecurrenceBasis"];
  if historical["schema"]!="asterion.control.source-finite-relational-recurrence-basis/1"||historical["actualEveryHeadVariableRangeRestrictedToWholePremiseArgument"]!=true||basis["actualOriginalSignedRecurrentPremisePositions"].as_array().is_none_or(Vec::is_empty){return Ok(None);}
  let relation_roles=std::iter::once(&rule.conclusion).chain(rule.premises.iter()).flat_map(|a|[a.index_key(),a.opposite().index_key()]).collect::<BTreeSet<_>>();
- let facts=facts.iter().filter(|f|relation_roles.contains(&f.atom.index_key())&&f.atom.validate(true).is_ok()&&f.valid.contains(time)&&matches!(f.epistemic,Epistemic::Observed|Epistemic::Trusted)).map(|f|(**f).clone()).collect::<Vec<_>>();if facts.is_empty(){return Ok(None);}
+ let facts=facts.iter().filter(|f|relation_roles.contains(&f.atom.index_key())&&f.atom.validate(true).is_ok()&&f.valid.contains(time)&&(matches!(f.epistemic,Epistemic::Observed|Epistemic::Trusted)||exact.contains_key(&f.id))).map(|f|(**f).clone()).collect::<Vec<_>>();if facts.is_empty(){return Ok(None);}
  let source_pins=facts.iter().flat_map(|f|f.sources.iter()).filter_map(|root|live_pins.get(root)).flatten().cloned().collect::<BTreeSet<_>>();
  let fact_witnesses=facts.iter().map(|f|(f.id.clone(),hash(&json!(f)))).collect::<BTreeMap<_,_>>();
  let input_atoms=facts.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();let input=json!({"facts":input_atoms,"query":query});

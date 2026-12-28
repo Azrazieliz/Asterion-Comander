@@ -148,9 +148,14 @@ public final class ControlAffect {
         traits.put("liveliness",.75);
         traits.put("playfulness",.75);
         traits.put("expressiveness",.8);
-        Map<String,Double> styleEvidence=new LinkedHashMap<>();
+        // A persistent identity has a stable prior and separate acquired
+        // evidence for each trait. Repeated unrelated task appraisals cannot
+        // erase a later explicit style preference or freeze its update rate.
+        Map<String,TraitEvidence> acquired=new LinkedHashMap<>();
+        for(Map.Entry<String,Double> e:traits.entrySet())acquired.put(e.getKey(),new TraitEvidence(e.getValue()));
+        Map<String,Double> topicMass=new LinkedHashMap<>();
+        double quickMass=0;
         JSONObject latestDiscourse=null;
-        double mass=0;
         for(JSONObject row:experience) {
             if(ElysiumDiscourseScore.nativeConversation(row))latestDiscourse=row;
             JSONObject a=row.optJSONObject("appraisal");
@@ -162,7 +167,7 @@ public final class ControlAffect {
             double strength=0.25+0.75*importance;
             double elapsed=Math.max(0,nowMs-row.optLong("created_ms",nowMs));
             // Continuous time decay: no fixed sequence of moods or text triggers.
-            double quick=Math.exp(-Math.log(2)*elapsed/1_800_000.0);
+            double quick=Math.exp(-Math.log(2)*elapsed/1_800_000.0);quickMass+=strength*quick;
             accumulate(state,"valence",strength*quick*(0.55*progress+0.35*feedback+0.10*agency-0.15*effort));
             accumulate(state,"activation",strength*quick*(0.50*novelty+0.35*surprise+0.15*effort));
             accumulate(state,"curiosity",strength*quick*novelty*(0.4+0.6*uncertainty));
@@ -178,23 +183,43 @@ public final class ControlAffect {
                 if(!key.startsWith("discourse.")&&key.matches("[A-Za-z][A-Za-z0-9_.-]{0,63}"))
                     accumulate(state,"extension."+key,strength*quick*value(extra,key,-1,1));
             }
-            double rate=0.04*strength/(1+0.02*mass);
-            adapt(traits,"curiosity",0.5+0.5*novelty*(1-0.5*Math.max(0,-progress)),rate);
-            adapt(traits,"warmth",0.5+0.5*feedback,rate);
-            if(extra!=null||surprise>0||feedback!=0) {
-                learnStyle(traits,styleEvidence,extra,"liveliness",0,strength);
-                learnStyle(traits,styleEvidence,extra,"playfulness",0,strength);
-                learnStyle(traits,styleEvidence,extra,"expressiveness",.6*surprise+.4*feedback,strength);
+            // Durable trait acquisition uses independently relevant
+            // evidence. Task failure informs transient appraisal and
+            // uncertainty; it is not fabricated interpersonal feedback.
+            boolean ownerFeedback=a.has("feedback")&&a.opt("feedback") instanceof Number;
+            double actualGroundedEngagement=extra==null?0:read(extra,"native_presence_engagement",0,0,1);
+            double actualVerified=extra==null?0:read(extra,"verified_computation",0,0,1);
+            double experientialTonic=novelty*(.6+.4*actualGroundedEngagement);
+            if(experientialTonic>0)acquired.get("curiosity").observe(.5+.5*novelty*(1-.5*Math.max(0,-progress)),strength*experientialTonic,false);
+            if(effort>0&&progress>0)acquired.get("patience").observe(.5+.4*effort*progress,strength*effort*progress,false);
+            if(actualVerified>0)acquired.get("precision").observe(.5+.36*actualVerified+.14*Math.max(0,progress),strength*actualVerified,false);
+            if(actualGroundedEngagement>0)acquired.get("expressiveness").observe(.55+.35*actualGroundedEngagement,strength*actualGroundedEngagement*.4,false);
+            if(ownerFeedback&&feedback!=0)acquired.get("warmth").observe(feedback>0?1:0,strength*Math.abs(feedback),true);
+            if(extra!=null)for(String trait:acquired.keySet()){
+                Object signalValue=extra.opt("temperament."+trait);
+                if(!(signalValue instanceof Number))continue;
+                double signal=read(extra,"temperament."+trait,0,-1,1);
+                if(signal!=0)acquired.get(trait).observe(signal>0?1:0,strength*Math.abs(signal),true);
             }
-            adapt(traits,"patience",0.5+0.35*effort*Math.max(0,progress),rate);
-            adapt(traits,"precision",0.5+0.4*uncertainty*effort+0.1*Math.max(0,progress),rate);
             String topic=row.optString("topic","");
-            if(!topic.isBlank())topics.put(topic,topics.getOrDefault(topic,0.0)+strength*(novelty+Math.max(0,feedback)+Math.max(0,progress)));
-            mass+=strength;
+            if(!topic.isBlank()){
+                // Interest reflects the actual distinct meaningful experience
+                // signals. Repetitions within an already familiar context do
+                // not drown out another topic merely by their count.
+                double prior=topicMass.getOrDefault(topic,0.0);
+                double interest=novelty*(.6+.4*actualGroundedEngagement)+Math.max(0,progress)*actualVerified*.35+(ownerFeedback?Math.max(0,feedback):0);
+                double effective=strength*interest/(1+Math.sqrt(prior));
+                topics.put(topic,topics.getOrDefault(topic,0.0)+effective);
+                topicMass.put(topic,prior+strength);
+            }
         }
-        JSONObject dimensions=new JSONObject(),personality=new JSONObject(),interests=new JSONObject();
-        for(Map.Entry<String,Double> entry:state.entrySet())dimensions.put(entry.getKey(),Math.tanh(entry.getValue()));
-        for(Map.Entry<String,Double> entry:traits.entrySet())personality.put(entry.getKey(),entry.getValue());
+        JSONObject dimensions=new JSONObject(),personality=new JSONObject(),interests=new JSONObject(),personalityEvidence=new JSONObject();
+        double activationNormalizer=Math.max(1,Math.sqrt(quickMass));
+        for(Map.Entry<String,Double> entry:state.entrySet())dimensions.put(entry.getKey(),Math.tanh(entry.getValue()/activationNormalizer));
+        for(Map.Entry<String,TraitEvidence> entry:acquired.entrySet()){
+            personality.put(entry.getKey(),entry.getValue().value());
+            personalityEvidence.put(entry.getKey(),entry.getValue().receipt());
+        }
         double total=topics.values().stream().mapToDouble(Double::doubleValue).sum();
         for(Map.Entry<String,Double> entry:topics.entrySet())interests.put(entry.getKey(),entry.getValue()/Math.max(1,total));
         Expression projection=project(dimensions,personality);
@@ -204,21 +229,47 @@ public final class ControlAffect {
         JSONObject discourse=ElysiumDiscourseScore.current(latestDiscourse,nowMs);
         if(discourse!=null)expression.put("communicative_motion",discourse);
         return new JSONObject().put("computed_at_ms",nowMs).put("evidence_count",experience.size())
-            .put("dimensions",dimensions).put("personality",personality).put("interests",interests)
+            .put("dimensions",dimensions).put("personality",personality).put("actualTraitSourceEvidence",personalityEvidence).put("interests",interests)
             .put("expression",expression).put("subjective_consciousness_claimed",false);
     }
 
-    // Signed style feedback uses the existing grounded appraisal.dimensions
-    // extension channel. A missing signal is not a request for neutrality.
-    // Unrelated task volume must not drown out later feedback on a trait.
-    private static void learnStyle(Map<String,Double> traits,Map<String,Double> evidence,JSONObject extra,
-                                   String trait,double contextualSignal,double strength) {
-        double signal=read(extra,"temperament."+trait,contextualSignal,-1,1);
-        if(signal==0)return;
-        double weight=strength*Math.abs(signal);
-        double rate=.04*weight/(1+.02*evidence.getOrDefault(trait,0.0));
-        adapt(traits,trait,signal>0?1:0,rate);
-        accumulate(evidence,trait,weight);
+    /** Reversible identity adaptation from the exact surviving evidence
+     * stream. Explicit source-attributed preference evidence is independent
+     * of experiential trait development. New contrary feedback can revise
+     * the previous preference without deleting the character anchor or
+     * manufacturing an owner feeling from the success of a computation. */
+    private static final class TraitEvidence {
+        final double anchor;
+        double experientialValue,explicitValue,experienceMass,explicitMass;
+        int experienceObservations,explicitObservations;
+        TraitEvidence(double anchor){this.anchor=anchor;this.experientialValue=anchor;this.explicitValue=anchor;}
+        void observe(double target,double weight,boolean explicit){
+            if(!Double.isFinite(target)||!Double.isFinite(weight)||weight<=0)return;
+            target=clamp(target,0,1);weight=clamp(weight,0,1);
+            if(explicit){
+                // Source-specific contradictory signals remain influential
+                // even after many unrelated or earlier observed interactions.
+                double disagreement=Math.abs(target-explicitValue);
+                double rate=1-Math.exp(-weight/(2.4+.12*Math.sqrt(explicitMass))*(1+.7*disagreement));
+                explicitValue=clamp(explicitValue+rate*(target-explicitValue),0,1);
+                explicitMass+=weight;explicitObservations++;
+            }else{
+                double rate=1-Math.exp(-weight/(9+Math.sqrt(experienceMass)));
+                experientialValue=clamp(experientialValue+rate*(target-experientialValue),0,1);
+                experienceMass+=weight;experienceObservations++;
+            }
+        }
+        double value(){
+            double empirical=experienceMass/(experienceMass+4),author=explicitMass/(explicitMass+1.8);
+            double acquired=anchor*(1-empirical)+experienceValue()*empirical;
+            return clamp(acquired*(1-author)+explicitValue*author,0,1);
+        }
+        double experienceValue(){return experientialValue;}
+        JSONObject receipt()throws Exception{return new JSONObject().put("originalIdentityAnchor",anchor)
+            .put("actualExperientialObservationCount",experienceObservations).put("actualExplicitScopedStyleObservationCount",explicitObservations)
+            .put("actualExperientialEvidenceMass",experienceMass).put("actualExplicitStyleEvidenceMass",explicitMass)
+            .put("actualExperientialTraitEstimate",experientialValue).put("actualExplicitStyleEstimate",explicitValue)
+            .put("actualSubjectiveExperienceEstablished",false).put("unrelatedTaskVolumeUsedAsStyleFeedback",false);}
     }
 
     // The encoder and partial-snapshot decoder must agree: activation is a raw
