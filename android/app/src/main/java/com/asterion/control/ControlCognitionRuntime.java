@@ -1768,9 +1768,12 @@ public final class ControlCognitionRuntime {
     String submitIndexedWholeProjectGoal(String project,String conversation,String objective,JSONArray selected)throws Exception{JSONObject scope=ControlIndexedSystemInvention.reviewWholeGoal(tasks,cognition,project,conversation,objective,selected),r=ControlSourceConstructionCompetence.admit(tasks,cognition,ControlIndexedSystemInvention.admit(tasks,cognition,scope),scope.getString("originalObjective"),scope.getJSONObject("localBudget").getLong("memoryBytes"),this::cognitiveQuantum);return submit(new JSONObject().put("objective",objective).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.INDEXED_SYSTEM_INVENTION);}
     JSONArray projectCompilerAssessmentChoices(String candidateTask,String candidatePin)throws Exception{return ControlProjectCompilerContinuation.assessmentChoices(tasks,cognition,candidateTask,candidatePin);}
     JSONObject exportExactProjectCompilerPlan(String taskId,String pin)throws Exception{return ControlProjectCompilerContinuation.exportPlan(tasks,cognition,taskId,pin);}
+    JSONObject exportExactProjectCompilerPlan(String taskId,String pin,String alternative)throws Exception{return ControlProjectCompilerContinuation.exportPlan(tasks,cognition,taskId,pin,alternative);}
     JSONObject reviewProjectCompilerPrepare(String candidateTask,String candidatePin,JSONObject independent)throws Exception{return ControlProjectCompilerContinuation.reviewPrepare(tasks,cognition,candidateTask,candidatePin,independent);}
     JSONObject reviewProjectCompilerDiagnostics(String candidateTask,String candidatePin)throws Exception{return ControlProjectCompilerContinuation.reviewPrepareDiagnostics(tasks,cognition,candidateTask,candidatePin);}
     JSONArray projectCompilerObservationChoices(String priorTask,String priorPin)throws Exception{return ControlProjectCompilerContinuation.choices(app,tasks,cognition,priorTask,priorPin);}
+    JSONArray projectCompilerObservationChoices(String priorTask,String priorPin,String alternative)throws Exception{return ControlProjectCompilerContinuation.choices(app,tasks,cognition,priorTask,priorPin,alternative);}
+    JSONObject reviewProjectCompilerSearchResume(String taskId,String pin)throws Exception{return ControlProjectCompilerContinuation.reviewResume(app,tasks,cognition,taskId,pin);}
     JSONObject reviewProjectCompilerAdvance(JSONObject choice)throws Exception{return ControlProjectCompilerContinuation.reviewAdvance(app,tasks,cognition,choice);}
     String submitProjectCompilerContinuation(JSONObject scope)throws Exception{JSONObject r=ControlProjectCompilerContinuation.admit(app,tasks,cognition,scope);return submit(new JSONObject().put("objective","Continue exact original project compiler verification").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PROJECT_COMPILER_CONTINUATION);}
     JSONObject reviewWholeProjectGoal(String project,String objective,JSONArray sources,JSONObject selected)throws Exception{return ControlWholeProjectGoal.review(cognition,project,objective,sources,selected);}
@@ -3004,6 +3007,10 @@ public final class ControlCognitionRuntime {
         return answerElysiumVisualJob(original,context,priorTurns,cancelled,null);
     }
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled,ScreenLanguageScope languageScope)throws Exception{
+        return answerElysiumVisualJob(original,context,priorTurns,cancelled,languageScope,null,null);
+    }
+    JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled,ScreenLanguageScope languageScope,
+                                      ControlNativeCognition.EphemeralProgress resume,java.util.function.Consumer<ControlNativeCognition.EphemeralProgress> progress)throws Exception{
         if(original==null||priorTurns==null||cancelled==null||!"cognition.interact".equals(original.opt("operation"))||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").matches("elysium-screen:[0-9a-f-]{36}"))throw new SecurityException("elysium_visual_dialogue_scope");
         if(original.has("sourcePacketLease")&&!ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),original.getString("sourcePacketLease")))throw new SecurityException("elysium_ephemeral_source_lease_changed");
         JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>(),matchedProjections=new java.util.HashSet<>();boolean image=false;
@@ -3064,8 +3071,29 @@ public final class ControlCognitionRuntime {
         if(model!=null&&context==null)sourceExtent=Math.addExact(sourceExtent,model.toString().getBytes(StandardCharsets.UTF_8).length);
         long reservation=Math.addExact(32L<<20,Math.multiplyExact(sourceExtent,20L));original.put("memory_bytes",reservation);
         java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||pin!=null&&!languageScope.reuseAllowed().getAsBoolean();
-        JSONObject result=transientInteraction(original,context,stop,this::cognitiveQuantum,model);
+        if(resume!=null&&(!resume.matches(original)||!(model==null?"":ControlCognitiveTasks.requestSha256(model)).equals(resume.reviewedModelDigest())))throw new SecurityException("elysium_resume_original_source_or_model_revoked");
+        JSONObject result;
+        conversationalCancellation.set(stop);
+        try{
+            // The foreground embodiment must not wait silently with a
+            // closed microphone for an indefinitely unavailable grant.
+            // Retain the exact source checkpoint for an explicit later
+            // resume; only an actually admitted grant renews automatically.
+            ControlNativeCognition.VolatileAdmission foreground=(grant,bytes,blocker)->{
+                if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+                if(!hostActive.get())return null;updateDeviceHealth();JSONObject decision=tasks.transientRenewal(grant,bytes,blocker);
+                return "renew".equals(decision.optString("state"))?decision.getJSONObject("renewal"):null;
+            };
+            result=ControlNativeCognition.runTransient(original,context,this::cognitiveQuantum,stop,model,foreground,resume,progress);
+        }finally{conversationalCancellation.remove();}
         if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+        if("suspended".equals(result.optString("state"))){
+            // A live checkpoint is not a committed discourse update. Do
+            // not reimport retired sources or attach a new model to the old
+            // settled context simply because processing paused.
+            if(pin!=null){JSONObject current=nativeCognition.reviewedContext(languageScope.project(),languageScope.conversation()),m=current==null?null:current.optJSONObject("model");if(m==null||!pin.getString("modelDigest").equals(ControlCognitiveTasks.requestSha256(m)))throw new SecurityException("elysium_visual_language_scope_revoked");}
+            return result;
+        }
         // The same native intelligence can answer an exact local operational
         // self inquiry in its volatile Elysium embodiment. This specific
         // read-only descriptor path does not enter the action resolver,

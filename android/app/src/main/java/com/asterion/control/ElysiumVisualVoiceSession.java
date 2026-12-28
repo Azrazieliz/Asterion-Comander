@@ -16,7 +16,7 @@ import java.util.function.BooleanSupplier;
  * automatic screen capture, background microphone, separate intelligence,
  * durable conversation or connector/action dispatch. */
 final class ElysiumVisualVoiceSession implements AutoCloseable {
-    interface View {void state(String text);void heard(String text);void reply(String text);default void presencePlan(JSONObject plan){}}
+    interface View {void state(String text);void heard(String text);void reply(String text);default void presencePlan(JSONObject plan){}default void resumable(boolean available){}}
     private final Context app;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ElysiumScreenUnderstanding.Lease lease;
@@ -36,6 +36,9 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private String acceptedAcousticRevision;
     private long ownerInterruptedEpoch;
     private JSONObject previousPlaybackInterruption;
+    private record PausedReply(long turn,long generation,NativeVoiceRuntime.Dialogue.Reply reply){}
+    private PausedReply pausedReply;
+
     private Runnable unlink;
     private ElysiumVoiceCandidate synthesisCandidate;
     void selectSynthesisCandidate(ElysiumVoiceCandidate selected){
@@ -91,35 +94,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             if(!visible()||turn!=epoch)return false;
                             long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=previousPlaybackInterruption;previousPlaybackInterruption=null;
                             lease.prepareVoiceInput(text,actualPcm,acousticRevision,interruption);
-                            try{pending=work.submit(()->{
-                                String answer=null,nativeLocale="",expression=null,objectiveState="";JSONObject presencePlan=null;
-                                try{
-                                    JSONObject result=lease.askVoice(text,actualPcm,acousticRevision,interruption,()->closed||dialogueGeneration.get()!=token||!lease.current(),engine);
-                                    if(result!=null){
-                                        ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);
-                                        objectiveState=shown.completionLabel();
-                                        // Speech completion is playback completion, not objective
-                                        // fulfillment. Partial answers and clarifications can be
-                                        // spoken; do not attach semantic expression or initiative
-                                        // to an unestablished answer.
-                                        if(shown.exactActionProposal())answer="That requires a separate authorized review outside this screen conversation.";
-                                        else answer=NativeReadbackText.prose(shown.text());
-                                        if(shown.meaningful()&&!shown.exactActionProposal()){
-                                            nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));
-                                            expression=AssistantNativeSpeech.expression(result,answer);
-                                            presencePlan=ControlAffect.nativePresencePlan(result);
-                                        }
-                                    }
-                                }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}catch(Exception unavailable){}
-                                String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState;JSONObject exactPresence=presencePlan;
-                                post(()->{
-                                    if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
-                                    pending=null;
-                                    if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed("visual_meaning_unresolved");return;}
-                                    view.reply(exact);if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
-                                    reply.complete(exact,exactLocale,exactExpression);
-                                });
-                            });return true;}catch(RuntimeException rejected){return false;}
+                            return runDialogue(turn,token,reply,text,actualPcm,acousticRevision,interruption,false);
                         }
                         @Override public void cancel(long turn){if(turn==epoch)cancelPending();}
                     },synthesisCandidate);
@@ -127,6 +102,65 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 }catch(RuntimeException denied){stop();view.state("The exact local microphone or playback session could not open.");}
             });
         });
+    }
+    private boolean runDialogue(long turn,long token,NativeVoiceRuntime.Dialogue.Reply reply,String input,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,
+                                String acousticRevision,JSONObject interruption,boolean resume){
+        try{pending=work.submit(()->{
+            String answer=null,nativeLocale="",expression=null,objectiveState="";JSONObject presencePlan=null;boolean waiting=false;
+            BooleanSupplier stop=()->closed||dialogueGeneration.get()!=token||!lease.current();
+            java.util.function.Consumer<ElysiumScreenUnderstanding.ProgressPresentation> observer=actual->post(()->{
+                if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
+                if(!actual.nativePreview().isBlank())view.reply("Provisional source answer:\n"+actual.nativePreview());
+                view.state(actual.awaitingResources()?"Original source analysis awaits a current resource grant.":actual.label().isBlank()?"Understanding the original utterance and scene…":actual.label());
+            });
+            try{
+                if(resume&&!binding.equals(NativeVoiceKernelEngine.activeBinding()))throw new SecurityException("accepted speech binding changed before source resume");
+                JSONObject result=resume?lease.resume(stop,engine,observer):lease.askVoice(input,actualPcm,acousticRevision,interruption,stop,engine,observer);
+                if(result!=null){
+                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();
+                    waiting="suspended".equals(result.optString("state"));
+                    if(waiting){
+                        ElysiumScreenUnderstanding.ProgressPresentation actual=lease.pendingPresentation();
+                        answer=actual!=null&&!actual.nativePreview().isBlank()?actual.nativePreview():shown.meaningful()?shown.text():null;
+                    }else{
+                        if(shown.exactActionProposal())answer="That requires a separate authorized review outside this screen conversation.";
+                        else answer=NativeReadbackText.prose(shown.text());
+                        if(shown.meaningful()&&!shown.exactActionProposal()){
+                            nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));
+                            expression=AssistantNativeSpeech.expression(result,answer);presencePlan=ControlAffect.nativePresencePlan(result);
+                        }
+                    }
+                }
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}catch(Exception unavailable){}
+            String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState;JSONObject exactPresence=presencePlan;
+            boolean paused=waiting;
+            post(()->{
+                if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
+                pending=null;
+                if(paused){
+                    view.presencePlan(null);if(exact!=null&&!exact.isBlank())view.reply("Provisional source answer:\n"+exact);
+                    if(lease.resumeAvailable()){
+                        // Keep the *same* pending accepted native dialogue
+                        // reply, never synthesize a provisional answer or
+                        // reopen the microphone to resume an exact cursor.
+                        pausedReply=new PausedReply(turn,token,reply);view.resumable(true);view.state("Original objective paused. Resume its exact source analysis when ready.");return;
+                    }
+                    view.resumable(false);reply.failed("no_current_resumable_source_checkpoint");return;
+                }
+                pausedReply=null;view.resumable(false);
+                if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed("visual_meaning_unresolved");return;}
+                view.reply(exact);if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
+                reply.complete(exact,exactLocale,exactExpression);
+            });
+        });return true;}catch(RuntimeException rejected){return false;}
+    }
+    void resumePrevious(){
+        PausedReply paused=pausedReply;
+        if(closed||paused==null||runtime==null||pending!=null||paused.turn()!=epoch||paused.generation()!=dialogueGeneration.get()||
+            runtime.status().state()!=NativeVoiceRuntime.State.PROCESSING||!visible()||!lease.resumeAvailable())return;
+        pausedReply=null;view.resumable(false);view.state("Resuming the exact original native objective…");
+        long token=dialogueGeneration.incrementAndGet();
+        if(!runDialogue(paused.turn(),token,paused.reply(),null,null,null,null,true))paused.reply().failed("resume_worker_unavailable");
     }
     private void begin(){
         if(runtime==null||!visible()||!microphone.canBegin())throw new IllegalStateException("Local visual voice route not available");
@@ -172,7 +206,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         ui.postDelayed(monitor,150);
     }
     private void cancelPending(){
-        dialogueGeneration.incrementAndGet();Future<?> old=pending;pending=null;if(old!=null)old.cancel(true);lease.cancelActiveTurn();
+        dialogueGeneration.incrementAndGet();pausedReply=null;view.resumable(false);Future<?> old=pending;pending=null;if(old!=null)old.cancel(true);lease.cancelActiveTurn();
     }
     private void retireArticulation(){Runnable old=unlink;unlink=null;if(old!=null)old.run();}
     void finish(){if(!closed&&runtime!=null)microphone.finish(epoch);}

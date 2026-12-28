@@ -663,7 +663,7 @@ fn attributed_scope_expression(g:&mut MeaningGraph,sc:&ContextScope,meaning:&Val
  if expressions.is_empty(){Ok(None)}else{Ok(Some(g.add_conjunction(sc,expressions,Qualification::SourceAttributed,pin)?))}
 }
 fn add_documents(s:&Interaction,g:&mut MeaningGraph,owner:&str)->Result<(),String>{
- add_document_plan(s,g,owner,&s.answers["crossFormatOriginalDocumentRoleReading"])
+ for a in super::objective_executive::evidence_contributions(s){add_document_plan(s,g,owner,&a["crossFormatOriginalDocumentRoleReading"])?;}Ok(())
 }
 fn add_document_plan(s:&Interaction,g:&mut MeaningGraph,owner:&str,role:&Value)->Result<(),String>{
  if !role.is_object(){return Ok(());}
@@ -779,8 +779,10 @@ impl VisualProofDemand{
  }
 }
 fn add_visual(s:&Interaction,g:&mut MeaningGraph,_owner:&str)->Result<(),String>{
- let scene=if s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){&s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"]}else{&s.answers["actualNativeUnifiedVisualScene"]};
- let demand=VisualProofDemand::from_scene(scene);add_visual_scene(s,g,scene,demand.as_ref()).map(|_|())
+ for a in super::objective_executive::evidence_contributions(s){
+  let scene=if a["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){&a["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"]}else{&a["actualNativeUnifiedVisualScene"]};
+  let demand=VisualProofDemand::from_scene(scene);add_visual_scene(s,g,scene,demand.as_ref())?;
+ }Ok(())
 }
 fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value,demand:Option<&VisualProofDemand>)->Result<BTreeMap<String,String>,String>{
  let mut relation_roots=BTreeMap::<String,String>::new();
@@ -940,7 +942,11 @@ fn add_engineering(s:&Interaction,g:&mut MeaningGraph,owner:&str)->Result<(),Str
  // original objective-to-program path, not generated artifacts promoted to
  // verified behavior. Work qualification remains an independently scoped
  // proposition.
- let graph=if s.answers["nativeOriginalRequirementGraph"].is_object(){&s.answers["nativeOriginalRequirementGraph"]}else if s.answers["candidate"]["nativeOriginalRequirementGraph"].is_object(){&s.answers["candidate"]["nativeOriginalRequirementGraph"]}else{&s.plan["nativeOriginalRequirementGraph"]};
+ let mut graphs=super::objective_executive::evidence_contributions(s).into_iter().flat_map(|a|[&a["nativeOriginalRequirementGraph"],&a["candidate"]["nativeOriginalRequirementGraph"]]).filter(|graph|graph["body"]["originalObjectiveSha256"]==hash(&s.text)).collect::<Vec<_>>();
+ if s.plan["nativeOriginalRequirementGraph"]["body"]["originalObjectiveSha256"]==hash(&s.text){graphs.push(&s.plan["nativeOriginalRequirementGraph"]);}
+ for graph in graphs{add_engineering_graph(s,g,owner,graph)?;}Ok(())
+}
+fn add_engineering_graph(s:&Interaction,g:&mut MeaningGraph,owner:&str,graph:&Value)->Result<(),String>{
  let body=&graph["body"];if body["originalObjectiveSha256"]!=hash(&s.text){return Ok(());}
  let sc=scope(s,ScopeMode::Desired,&s.source,&digest("control.meaning.engineering-requirement-binding",body)?,&s.language,s.time)?;
  let nodes=body["originalRequirementNodes"].as_array().into_iter().flatten().collect::<Vec<_>>();let mut constraints=vec![];
@@ -1147,12 +1153,12 @@ pub(super) fn ordinary_rule_query_graph_with_scene(s:&Interaction,plan:Option<&V
  if s.evidence.has_reviewed_static_artifact(){let _=super::binary_meaning::ingest(s,&mut fresh,&[],semantic_position(s))?;}
  // A document scoped answer may already hold current independently
  // acquired clauses. Revalidate exact original bytes before adding them.
- if let Some(role)=plan.or_else(||s.answers["crossFormatOriginalDocumentRoleReading"].is_object().then_some(&s.answers["crossFormatOriginalDocumentRoleReading"])){let owner=fresh.add_source(owner_pin(s,original_span(s)))?;add_document_plan(s,&mut fresh,&owner,role)?;}
+ let owner=fresh.add_source(owner_pin(s,original_span(s)))?;if let Some(role)=plan{add_document_plan(s,&mut fresh,&owner,role)?;}else{add_documents(s,&mut fresh,&owner)?;}
  let mut available=fresh.sources.keys().cloned().collect::<BTreeSet<_>>();
  let mut graph=retained(s)?.unwrap_or_default();
  // A current directly observed scene can be consumed before terminal
  // retention, independently revalidating its exact source witnesses.
- if scene.is_some()||s.answers["actualNativeUnifiedVisualScene"].is_object()||s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){let before=fresh.clone();let result=if let Some(scene)=scene{let demand=VisualProofDemand::from_scene(scene);add_visual_scene(s,&mut fresh,scene,demand.as_ref()).map(|_|())}else{add_visual(s,&mut fresh,"")};if let Err(e)=result{if !e.starts_with("E_RESOURCE"){return Err(e);}fresh=before;}available.extend(fresh.sources.keys().cloned());}
+ {let before=fresh.clone();let result=if let Some(scene)=scene{let demand=VisualProofDemand::from_scene(scene);add_visual_scene(s,&mut fresh,scene,demand.as_ref()).map(|_|())}else{add_visual(s,&mut fresh,"")};if let Err(e)=result{if !e.starts_with("E_RESOURCE"){return Err(e);}fresh=before;}available.extend(fresh.sources.keys().cloned());}
  let mut docs=VisualArtifactIndex::new(s)?;let mut facts=VisualProofIndex::new(s);
  for(id,pin)in &graph.sources{if !available.contains(id)&&(current_rule_source_pin(pin,&mut docs,&mut facts)||super::dialogue::exact_retained_owner_source_pin(s,pin)){available.insert(id.clone());}}
  // Media observation pins carry a hash of the exact source reference

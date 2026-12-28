@@ -478,7 +478,7 @@ fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
     let conflict=unresolved.iter().any(|o|o.state=="conflicting");
     if s.phase=="awaiting-action"{if s.answers.is_object(){s.answers["actualPriorOriginalSourceContributions"]=json!(prior);}return Ok(());}
     let current=std::mem::take(&mut s.answers);
-    s.answers=json!({"status":"unified-source-contribution-result","actualOriginalObjectiveSource":e.original_source,
+    s.answers=json!({"status":"unified-source-contribution-result","actualOriginalObjectiveSource":e.original_source,"actualOriginalObjectiveSha256":sha(&s.text),
         "actualPriorOriginalSourceContributions":prior,"actualCurrentSourceContribution":current,"actualUnresolvedOriginalScopes":unresolved,
         "actualAllOriginalSourceObligationsFulfilled":unresolved.is_empty(),"actualCompetingSourceInterpretationsRetained":conflict,
         "externalEffectsAuthorized":false});
@@ -486,5 +486,28 @@ fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
     Ok(())
 }
 
+/// Actual answer evidence remains addressable after the common executive
+/// composes multiple obligations. A nested result has no additional source
+/// authority; admit it only under its exact original owner scope and bytes.
+pub(super) fn evidence_contributions(s:&Interaction)->Vec<&Value>{
+    let Some(e)=&s.executive else{return vec![&s.answers];};
+    let root=[0,e.original_text.len()];let mut agenda=vec![(&s.answers,e.active_scope.unwrap_or(root))];let mut result=Vec::new();
+    while let Some((answer,scope))=agenda.pop(){
+        result.push(answer);
+        for key in ["actualPriorOriginalSourceContributions","actualOriginalScopedContributions"]{
+            for row in answer[key].as_array().into_iter().flatten(){
+                let span=if row["originalScope"].is_null(){Some(root)}else{bounds(&e.original_text,&row["originalScope"])};
+                let Some(span)=span else{continue;};let Some(text)=e.original_text.get(span[0]..span[1])else{continue;};
+                if row["actualOriginalSource"]==e.original_source&&row["actualOriginalScopeSha256"]==sha(text)&&row["answers"].is_object(){agenda.push((&row["answers"],span));}
+            }
+        }
+        for key in ["actualPriorObjectiveContribution","originalWholeObjectiveContribution"]{
+            let row=&answer[key];let span=if row["originalScope"].is_null(){Some(root)}else{bounds(&e.original_text,&row["originalScope"])};
+            let Some(span)=span else{continue;};let Some(text)=e.original_text.get(span[0]..span[1])else{continue;};
+            if row["actualOriginalSource"]==e.original_source&&row["actualOriginalScopeSha256"]==sha(text)&&row["answers"].is_object(){agenda.push((&row["answers"],span));}
+        }
+        if answer["actualOriginalObjectiveSource"]==e.original_source&&e.original_text.get(scope[0]..scope[1]).is_some_and(|text|answer["actualOriginalObjectiveSha256"]==sha(text))&&answer["actualCurrentSourceContribution"].is_object(){agenda.push((&answer["actualCurrentSourceContribution"],scope));}
+    }result
+}
 pub(super) fn terminal_content_observers_needed(s:&Interaction)->bool{s.executive.as_ref().is_none_or(|e|!e.terminal_content_observers_ran)}
 pub(super) fn terminal_content_observers_ran(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.terminal_content_observers_ran=true;}}

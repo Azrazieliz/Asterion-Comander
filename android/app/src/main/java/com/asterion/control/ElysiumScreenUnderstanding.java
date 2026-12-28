@@ -21,7 +21,15 @@ import java.util.function.BooleanSupplier;
  * The raster and derived source are destroyed when the overlay dialog retires. */
 final class ElysiumScreenUnderstanding {
     private ElysiumScreenUnderstanding(){}
-    interface Engine {JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled)throws Exception;}
+    interface Engine {
+        JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled)throws Exception;
+        default JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled,ControlNativeCognition.EphemeralProgress resume,
+                               java.util.function.Consumer<ControlNativeCognition.EphemeralProgress> progress)throws Exception{
+            if(resume!=null)throw new SecurityException("exact native continuation route required");
+            return ask(request,context,priorTurns,cancelled);
+        }
+    }
+    record ProgressPresentation(String nativePreview,String label,boolean resumable,boolean awaitingResources){}
     // This registry retains only opaque foreground source lease identities,
     // never pixels, text, source bodies or memory. A permission change
     // rotates the cache generation without changing the discourse identity.
@@ -54,6 +62,40 @@ final class ElysiumScreenUnderstanding {
         private boolean sourceCacheRegistered;
         private final ControlSourceVisualObjectiveEvidence.FrozenTransport rawTransport=new ControlSourceVisualObjectiveEvidence.FrozenTransport();
         private long sourceGeneration,turnGeneration;
+        private record PendingDialogue(JSONObject original,JSONObject prior,Set<String> priorTurns,Object tracking,long sourceGeneration,String packetDigest,
+                                       ControlNativeCognition.EphemeralProgress nativeProgress){}
+        private PendingDialogue pendingDialogue;
+        private static String packetPin(JSONArray sources)throws Exception{return ControlCognitiveTasks.requestSha256(new JSONObject().put("reviewedSources",sources));}
+        private synchronized boolean pendingCurrent(){
+            PendingDialogue pending=pendingDialogue;if(pending==null||!pending.nativeProgress().resumable()||!current()||pending.sourceGeneration()!=sourceGeneration||discourse!=pending.prior()||
+                !utteranceSources.equals(pending.priorTurns())||pending.tracking()!=null&&!capture.trackingReviewCurrent(pending.tracking()))return false;
+            return sourcePacketLeaseCurrent(conversation(),pending.nativeProgress().sourcePacketLease());
+        }
+        synchronized boolean resumeAvailable(){return activeInvocation==null&&pendingCurrent();}
+        synchronized String pendingQuestion(){return pendingCurrent()?pendingDialogue.original().optString("text",""):"";}
+        synchronized ProgressPresentation pendingPresentation(){
+            if(!pendingCurrent())return null;var p=pendingDialogue.nativeProgress();return new ProgressPresentation(p.preview(),p.label(),p.resumable(),p.resourcePaused());
+        }
+        private void rememberProgress(JSONObject original,JSONObject prior,Set<String> turns,Object tracking,long generation,String packet,
+                                      ControlNativeCognition.EphemeralProgress result,BooleanSupplier stop,java.util.function.Consumer<ProgressPresentation> observer){
+            try{
+                synchronized(this){
+                    if(stop.getAsBoolean()||!current()||generation!=sourceGeneration||!original.getString("requestId").equals(activeInvocation)||!result.matches(original))return;
+                    // Retain one exact checkpoint only. The native result is
+                    // already owned by this turn; no duplicated source or
+                    // speculative durable history is constructed.
+                    pendingDialogue=new PendingDialogue(original,prior,turns,tracking,generation,packet,result);
+                }
+                if(observer!=null&&!stop.getAsBoolean())observer.accept(new ProgressPresentation(result.preview(),result.label(),result.resumable(),result.resourcePaused()));
+            }catch(Exception|OutOfMemoryError unavailable){/* No fabricated progress or checkpoint. */}
+        }
+        private JSONArray currentReviewedSources()throws Exception{
+            JSONArray current=new JSONArray();if(reviewed!=null)current.put(reviewed);
+            for(JSONObject v:nativeVisualSources.values())current.put(v);for(JSONObject v:temporalSources.values())current.put(v);for(JSONObject v:semanticPairSources.values())current.put(v);for(JSONObject v:trackingSources.values())current.put(v);
+            if(characterKnowledge!=null)current.put(characterKnowledge);if(characterRepresentation!=null)current.put(characterRepresentation);
+            for(JSONObject v:voiceSources.values())current.put(v);return current;
+        }
+
         private String conversation(){return "elysium-screen:"+frameIdentity;}
         private synchronized String prepareSourceCache(BooleanSupplier cancelled)throws Exception{
             check(cancelled);
@@ -66,7 +108,7 @@ final class ElysiumScreenUnderstanding {
             return sourceCacheScope;
         }
         private void retireSourceCache(){
-            String old=sourceCacheScope;sourceCacheScope=null;sourceCacheRegistered=false;sourceGeneration++;rawTransport.retire();
+            String old=sourceCacheScope;sourceCacheScope=null;sourceCacheRegistered=false;sourceGeneration++;rawTransport.retire();pendingDialogue=null;
             if(old==null)return;CURRENT_SOURCE_CACHE_LEASES.remove(conversation(),old);
             try{NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.elysium.retire_source_lease").put("sourcePacketLease",old));}catch(Exception|LinkageError unavailable){/* No subsequent request can reuse this generation. */}
         }
@@ -110,7 +152,7 @@ final class ElysiumScreenUnderstanding {
                 selectedRepresentation=new JSONObject().put("sourceRoot",representationRoot).put("sourceRevision",pin).put("sourceSha256",pin).put("kind","typed-observation").put("text",raw).put("facts",new JSONArray().put(fact)).put("rules",new JSONArray());
             }
             if(!current()||displayed!=null&&!displayed.current().getAsBoolean())throw new InterruptedException("elysium_character_source_revoked_before_admission");
-            cancelActiveTurn();
+            cancelActiveTurn();pendingDialogue=null;
             if(characterKnowledge!=null&&!root.equals(characterKnowledge.getString("sourceRoot")))retireSource(characterKnowledge.getString("sourceRoot"));
             String selectedRoot=selectedRepresentation==null?null:selectedRepresentation.getString("sourceRoot");
             if(characterRepresentation!=null&&!characterRepresentation.optString("sourceRoot").equals(selectedRoot))retireSource(characterRepresentation.optString("sourceRoot"));
@@ -303,23 +345,25 @@ final class ElysiumScreenUnderstanding {
             // not reinterpreted as a reason to erase all previous text.
             if(!voiceSources.isEmpty())retireSources(voiceSources);
         }
-        JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{return askInternal(question,null,null,null,cancelled,engine);}
-        JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,BooleanSupplier cancelled,Engine engine)throws Exception{if(actualPcm==null)throw new SecurityException("elysium_accepted_acoustic_source_required");return askInternal(acceptedRecognitionCandidate,actualPcm,null,null,cancelled,engine);}
-        JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,String nativeRevision,BooleanSupplier cancelled,Engine engine)throws Exception{if(actualPcm==null)throw new SecurityException("elysium_accepted_acoustic_source_required");return askInternal(acceptedRecognitionCandidate,actualPcm,nativeRevision,null,cancelled,engine);}
-        JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine)throws Exception{if(actualPcm==null)throw new SecurityException("elysium_accepted_acoustic_source_required");return askInternal(acceptedRecognitionCandidate,actualPcm,nativeRevision,previousInterruption,cancelled,engine);}
+        JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{return askInternal(question,null,null,null,cancelled,engine,null);}
+        JSONObject ask(String question,BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{return askInternal(question,null,null,null,cancelled,engine,progress);}
+        JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,BooleanSupplier cancelled,Engine engine)throws Exception{if(actualPcm==null)throw new SecurityException("elysium_accepted_acoustic_source_required");return askInternal(acceptedRecognitionCandidate,actualPcm,null,null,cancelled,engine,null);}
+        JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,String nativeRevision,BooleanSupplier cancelled,Engine engine)throws Exception{if(actualPcm==null)throw new SecurityException("elysium_accepted_acoustic_source_required");return askInternal(acceptedRecognitionCandidate,actualPcm,nativeRevision,null,cancelled,engine,null);}
+        JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine)throws Exception{return askVoice(acceptedRecognitionCandidate,actualPcm,nativeRevision,previousInterruption,cancelled,engine,null);}
+        JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{if(actualPcm==null)throw new SecurityException("elysium_accepted_acoustic_source_required");return askInternal(acceptedRecognitionCandidate,actualPcm,nativeRevision,previousInterruption,cancelled,engine,progress);}
         private synchronized boolean currentInvocation(String invocation,long generation){return !closed&&turnGeneration==generation&&invocation.equals(activeInvocation);}
-        private JSONObject askInternal(String question,NativeVoiceMicrophone.AcceptedPcmReceipt voicePcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine)throws Exception{
+        private JSONObject askInternal(String question,NativeVoiceMicrophone.AcceptedPcmReceipt voicePcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{
             final String invocation;final long generation;
             synchronized(this){check(cancelled);
                 invocation=voicePcm!=null&&formingVoice!=null&&formingVoice.pcm().epoch()==voicePcm.epoch()&&formingVoice.text().equals(question)?formingVoice.invocation():"elysium-screen-"+UUID.randomUUID();
                 if(activeInvocation!=null&&!activeInvocation.equals(invocation))signalInvocation(activeInvocation);
-                generation=++turnGeneration;activeInvocation=invocation;activeTurnAnalyses.clear();
+                generation=++turnGeneration;activeInvocation=invocation;activeTurnAnalyses.clear();pendingDialogue=null;
             }
             BooleanSupplier currentTurn=()->cancelled.getAsBoolean()||!currentInvocation(invocation,generation);
-            try{return askCurrent(question,voicePcm,nativeRevision,previousInterruption,currentTurn,engine,invocation);}
+            try{return askCurrent(question,voicePcm,nativeRevision,previousInterruption,currentTurn,engine,invocation,progress);}
             finally{synchronized(this){if(generation==turnGeneration&&invocation.equals(activeInvocation))activeInvocation=null;}}
         }
-        private JSONObject askCurrent(String question,NativeVoiceMicrophone.AcceptedPcmReceipt voicePcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine,String invocation)throws Exception{
+        private JSONObject askCurrent(String question,NativeVoiceMicrophone.AcceptedPcmReceipt voicePcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine,String invocation,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{
             if(question==null||question.isBlank())throw new IllegalArgumentException("elysium_screen_question");if(question.length()*8L>additionalSourceBudget())throw new ProjectSourceText.ResourceLimit("elysium original utterance exceeds available memory");
             check(cancelled);JSONObject source;JSONArray sources=new JSONArray();
             // Every turn retains the same frozen source root. Explicit later
@@ -364,14 +408,38 @@ final class ElysiumScreenUnderstanding {
             final long exactSourceGeneration;
             synchronized(this){check(cancelled);request.put("sourcePacketLease",prepareSourceCache(cancelled));exactSourceGeneration=sourceGeneration;}
             BooleanSupplier stop=()->cancelled.getAsBoolean()||!current()||activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking);
-            JSONObject result=engine.ask(request,prior,priorTurns,stop);if(stop.getAsBoolean())throw new InterruptedException("elysium_turn_retired");
+            String packet=packetPin(sources);
+            JSONObject result=engine.ask(request,prior,priorTurns,stop,null,p->rememberProgress(request,prior,priorTurns,activeTracking,exactSourceGeneration,packet,p,stop,progress));
+            if(stop.getAsBoolean())throw new InterruptedException("elysium_turn_retired");
+            return commitResult(request,result,exactSourceGeneration,activeTracking,cancelled);
+        }
+        /** Explicit owner continuation of the original objective, not a new
+         * utterance and never a new capture, acoustic input or replay of a
+         * superseded correction. The current reviewed packet must be exact. */
+        JSONObject resume(BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{
+            final PendingDialogue selected;final long generation;final String invocation;
+            synchronized(this){
+                revalidateCharacterKnowledge();retireTrackingIfRevoked();check(cancelled);
+                if(!resumeAvailable())throw new SecurityException("elysium_original_checkpoint_not_current");
+                selected=pendingDialogue;if(!selected.packetDigest().equals(packetPin(currentReviewedSources()))||!selected.nativeProgress().matches(selected.original())){pendingDialogue=null;throw new SecurityException("elysium_original_resume_source_changed");}
+                invocation=selected.nativeProgress().requestId();generation=++turnGeneration;activeInvocation=invocation;
+            }
+            BooleanSupplier stop=()->cancelled.getAsBoolean()||!currentInvocation(invocation,generation)||!current()||selected.tracking()!=null&&!capture.trackingReviewCurrent(selected.tracking());
+            try{
+                JSONObject result=engine.ask(selected.original(),selected.prior(),selected.priorTurns(),stop,selected.nativeProgress(),
+                    p->rememberProgress(selected.original(),selected.prior(),selected.priorTurns(),selected.tracking(),selected.sourceGeneration(),selected.packetDigest(),p,stop,progress));
+                if(stop.getAsBoolean())throw new InterruptedException("elysium_turn_retired");
+                return commitResult(selected.original(),result,selected.sourceGeneration(),selected.tracking(),stop);
+            }finally{synchronized(this){if(generation==turnGeneration&&invocation.equals(activeInvocation))activeInvocation=null;}}
+        }
+        private JSONObject commitResult(JSONObject request,JSONObject result,long exactSourceGeneration,Object activeTracking,BooleanSupplier cancelled)throws Exception{
             check(cancelled);if(activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking)){synchronized(this){retireTrackingIfRevoked();}throw new InterruptedException("elysium_continuous_tracking_revoked");}
             // No saved conversation, no action resolver, no imported memory:
             // use the same validated native objective result, including an
             // actual partial answer/clarification when that is all Control
             // established. A waiting action is never authorized by this
             // screen lease or turned into a successful external effect.
-            if(result==null)return null;
+            if(result==null){synchronized(this){pendingDialogue=null;}return null;}
             ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspectOwner(result,request,ControlNativeCognition.transientSourceIdentity(request));
             JSONObject grounding=result.optJSONObject("grounding");
             if(outcome.present()&&!outcome.valid()||grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
@@ -382,7 +450,10 @@ final class ElysiumScreenUnderstanding {
             // may expose partial evidence but cannot replace the last
             // settled discourse; interruption still revokes the delivery.
             JSONObject next=result.optJSONObject("context");
-            if(next!=null&&!"suspended".equals(result.opt("state")))synchronized(this){check(cancelled);if(exactSourceGeneration!=sourceGeneration)throw new InterruptedException("elysium_turn_superseded");discourse=next;retiredSourceRoots.clear();utteranceSources.add(ControlNativeCognition.transientSourceIdentity(request));}
+            if(!"suspended".equals(result.opt("state")))synchronized(this){
+                check(cancelled);if(exactSourceGeneration!=sourceGeneration)throw new InterruptedException("elysium_turn_superseded");
+                pendingDialogue=null;if(next!=null){discourse=next;retiredSourceRoots.clear();utteranceSources.add(ControlNativeCognition.transientSourceIdentity(request));}
+            }
             return result;
         }
     }

@@ -974,8 +974,31 @@ final class ControlNativeCognition {
                                    VolatileAdmission admission)throws Exception{
         return runTransient(original,context,kernel,cancelled,null,admission);
     }
+    /** One exact volatile source checkpoint, never an action, durable Work
+     * request or a finished answer. Only the authenticated live embodiment
+     * may keep the latest cursor and explicitly resume it. */
+    record EphemeralProgress(String requestId,String objectiveId,String sourceId,String originalTextSha256,String sourcePacketLease,String reviewedModelDigest,
+                             JSONObject result,JSONObject grant,long reservation,boolean resourcePaused,boolean resumable,String preview,String label){
+        boolean matches(JSONObject original)throws Exception{
+            return requestId.equals(original.getString("requestId"))&&objectiveId.equals(original.getString("objectiveId"))&&sourceId.equals(transientSourceIdentity(original))&&
+                originalTextSha256.equals(NexusLibraryProtocol.hash(original.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)))&&sourcePacketLease.equals(original.optString("sourcePacketLease"))&&
+                result.optJSONObject("checkpoint")!=null&&"suspended".equals(result.optString("state"))&&ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),sourcePacketLease);
+        }
+    }
     static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
                                    JSONObject reviewedModel,VolatileAdmission admission)throws Exception{
+        return runTransient(original,context,kernel,cancelled,reviewedModel,admission,null,null);
+    }
+    static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
+                                   JSONObject reviewedModel,VolatileAdmission admission,EphemeralProgress resume,java.util.function.Consumer<EphemeralProgress> observer)throws Exception{
+        JSONObject effectiveModel=reviewedModel!=null?reviewedModel:context==null?null:context.optJSONObject("model");
+        String modelDigest=effectiveModel==null?"":ControlCognitiveTasks.requestSha256(effectiveModel);
+        if(resume!=null){
+            if(!resume.resumable()||!resume.matches(original)||!modelDigest.equals(resume.reviewedModelDigest()))throw new SecurityException("exact_ephemeral_source_or_model_checkpoint_changed");
+            JSONObject request=new JSONObject().put("operation","cognition.interact").put("requestId",resume.requestId()).put("sourceId",resume.sourceId())
+                .put("objectiveId",resume.objectiveId()).put("sourcePacketLease",resume.sourcePacketLease()).put("checkpoint",resume.result().getJSONObject("checkpoint"));
+            return runTransientRequest(original,context,kernel,cancelled,admission,request,resume,observer,modelDigest);
+        }
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
             .put("sourceId",transientSourceIdentity(original)).put("objectiveId",original.getString("objectiveId"))
             .put("language",original.optString("language","en")).put("requestId",original.getString("requestId")).put("objectiveAnalysisAuthorized",true);
@@ -992,7 +1015,7 @@ final class ControlNativeCognition {
         if(original.has("objectiveCatalog"))request.put("objectiveCatalog",original.getJSONObject("objectiveCatalog"));
         if(reviewedModel!=null)request.put("model",reviewedModel);
         else if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));
-        return runTransientRequest(original,context,kernel,cancelled,admission,request);
+        return runTransientRequest(original,context,kernel,cancelled,admission,request,null,observer,modelDigest);
     }
     static JSONObject continueReviewedPlanning(JSONObject original,JSONObject context,JSONObject previous,JSONObject observation,
                                               Kernel kernel,java.util.function.BooleanSupplier cancelled,VolatileAdmission admission)throws Exception{
@@ -1007,8 +1030,36 @@ final class ControlNativeCognition {
     }
     private static JSONObject runTransientRequest(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
                                                   VolatileAdmission admission,JSONObject request)throws Exception{
-        long reservation=original.optLong("memory_bytes",32L<<20);
-        JSONObject grant=new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4);
+        return runTransientRequest(original,context,kernel,cancelled,admission,request,null,null,"");
+    }
+    private static EphemeralProgress originalProgress(JSONObject original,JSONObject result,JSONObject grant,long reservation,boolean stopped,String modelDigest)throws Exception{
+        if(!"suspended".equals(result.optString("state"))||!original.has("sourcePacketLease")||result.optJSONObject("checkpoint")==null)return null;
+        ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspectOwner(result,original,transientSourceIdentity(original));JSONObject grounding=result.optJSONObject("grounding");
+        if(!proof.present()||!proof.valid()||!"suspended".equals(proof.processing())||proof.verifiedExternalEffect()||grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
+        boolean resumable=policyBoundary(result)==null&&(!stopped||result.optJSONObject("blocker")!=null);String text=result.optString("answer","");
+        if(!proof.meaningful()&&!"partial".equals(proof.answerState()))text="";
+        return new EphemeralProgress(original.getString("requestId"),original.getString("objectiveId"),transientSourceIdentity(original),
+            NexusLibraryProtocol.hash(original.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)),original.getString("sourcePacketLease"),modelDigest,result,new JSONObject(grant.toString()),reservation,stopped,resumable,text,proof.label());
+    }
+    private static void publishProgress(java.util.function.Consumer<EphemeralProgress> observer,EphemeralProgress progress){
+        if(observer!=null&&progress!=null)try{observer.accept(progress);}catch(RuntimeException presentationUnavailable){}
+    }
+    private static JSONObject runTransientRequest(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
+                                                  VolatileAdmission admission,JSONObject request,EphemeralProgress resume,java.util.function.Consumer<EphemeralProgress> observer,String modelDigest)throws Exception{
+        long reservation=resume==null?original.optLong("memory_bytes",32L<<20):resume.reservation();
+        JSONObject grant=resume==null?new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4):new JSONObject(resume.grant().toString());
+        if(resume!=null&&resume.resourcePaused()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
+            // Do not repeatedly replay the same stalled native frontier
+            // under the same resource grant. A renewed foreground grant
+            // must actually become admissible before the next native step.
+            JSONObject blocker=resume.result().optJSONObject("blocker");JSONObject renewal=admission==null||blocker==null?null:admission.renew(grant,reservation,blocker);
+            if(renewal==null){publishProgress(observer,resume);return resume.result();}
+            JSONObject changes=renewal.getJSONObject("grant");String before=ControlCognitiveTasks.requestSha256(grant);long previous=reservation;
+            for(java.util.Iterator<String> it=changes.keys();it.hasNext();){String key=it.next();grant.put(key,changes.get(key));}
+            reservation=renewal.getLong("memoryBytes");
+            if(previous==reservation&&before.equals(ControlCognitiveTasks.requestSha256(grant))){publishProgress(observer,resume);return resume.result();}
+        }
         request.put("grant",grant).put("memory_bytes",reservation).put("compactHostResult",true).put("compactHostContextDiscourse",true).put("internExactNativeResult",true);
         boolean scopedCache=request.has("sourcePacketLease");JSONObject localCursor=new JSONObject();
         try{while(true){
@@ -1032,8 +1083,10 @@ final class ControlNativeCognition {
             }
             if(stop){
                 result.put("objectiveComplete",false).put("blocked",true).put("context",context==null?JSONObject.NULL:context);
-                return result.put("retention","volatile-history-disabled");
+                result.put("retention","volatile-history-disabled");
+                publishProgress(observer,originalProgress(original,result,grant,reservation,true,modelDigest));return result;
             }
+            if(!cancelled.getAsBoolean())publishProgress(observer,originalProgress(original,result,grant,reservation,false,modelDigest));
             request.put("checkpoint",checkpoint);request.remove("appendReviewedObservation");request.remove("nativeLearning");request.remove("discourse");
             request.remove("knowledge");request.remove("selfModel");request.remove("reviewedSources");request.remove("model");request.remove("removeSources");
         }}finally{
