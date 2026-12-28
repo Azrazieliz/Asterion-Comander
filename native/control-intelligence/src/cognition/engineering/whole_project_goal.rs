@@ -7,6 +7,7 @@ use super::{analysis,digest,mechanism_linker,nonempty,program,source_port_invent
 #[path="source_requirement_role_discovery.rs"] mod source_requirement_role_discovery;
 #[path="application_boundary_architecture.rs"] mod application_boundary_architecture;
 #[path="application_runtime_ui.rs"] mod application_runtime_ui;
+pub(super) fn derive_repository_application_ui(objective:&str,files:&mut Vec<Value>,language:&Value,input:&Value,output:&Value,graph:&Value,async_plan:&Value,effects:&Value)->Result<Option<Value>,String>{application_runtime_ui::derive(objective,files,language,input,output,graph,async_plan,effects)}
 #[path="requirement_graph_construction.rs"] mod requirement_graph_construction;
 #[path="requirement_history_protocol_invention.rs"] mod requirement_history_protocol_invention;
 #[path="project_original_verification.rs"] mod project_original_verification;

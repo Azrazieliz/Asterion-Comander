@@ -45,6 +45,7 @@ pub mod source_hierarchical_representation;
 pub mod source_object_structure;
 pub mod source_native_region_correspondence;
 mod source_cross_scale_grouping;
+pub mod source_mask_structure;
 mod source_occlusion_completion;
 pub mod source_role_appearance_transitions;
 pub mod source_stream_delta;
