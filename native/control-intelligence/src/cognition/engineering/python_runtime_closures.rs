@@ -7,12 +7,16 @@ const CALLABLE_SCHEMA:&str="asterion.native.source-closure/1";
 const COROUTINE_SCHEMA:&str="asterion.native.source-coroutine/1";
 const TASK_SCHEMA:&str="asterion.native.source-task/1";
 const GROUP_SCHEMA:&str="asterion.native.source-task-group/1";
+pub(super) const GENERATOR_SCHEMA:&str="asterion.native.source-async-generator/1";
+pub(super) const ASYNC_CONTEXT_SCHEMA:&str="asterion.native.source-async-context/1";
+const GROUP_JOIN:&str="$python-native-source-group-join/1";
+const GEN_REQUEST_TARGET:&str="$python-native-source-generator-request/1";
 const SLEEP_TARGET:&str="$python-native-source-async-sleep/1";
 const DISPATCH:&str="$python-source-runtime-call-dispatch/1";
 const AWAIT:&str="$python-source-runtime-await-dispatch/1";
 pub(super) const CELL:&str="$python-lexical-cell";
 #[derive(Clone)]
-pub(super) struct RuntimeCallable{signature:Signature,captures:Vec<String>,asynchronous:bool}
+pub(super) struct RuntimeCallable{signature:Signature,captures:Vec<String>,asynchronous:bool,generator:bool,context_manager:bool}
 fn record(fields:impl IntoIterator<Item=(String,Value)>)->Value{json!({"op":"record","fields":fields.into_iter().collect::<BTreeMap<_,_>>()})}
 fn field(value:Value,key:&str)->Value{at(value,json!(key))}
 fn get_field(value:Value,key:&str,default:Value)->Value{json!({"op":"get","value":value,"path":format!("/{}",analysis::escape(key)),"default":default})}
@@ -22,6 +26,14 @@ pub(super) fn cell_read(reference:Value)->Value{json!({"op":"source.cell.read","
 pub(super) fn cell_write(reference:Value,replacement:Value)->Value{json!({"op":"source.cell.write","value":reference,"replacement":replacement})}
 pub(super) fn cell_clear(reference:Value)->Value{json!({"op":"source.cell.clear","value":reference})}
 fn cell_new(value:Value,initialized:bool)->Value{json!({"op":"source.cell.new","value":value,"initialized":initialized})}
+pub(super) fn async_generator(definition:&Value)->bool{
+ fn yield_in(node:&Value)->bool{if matches!(kind(node),"FunctionDef"|"AsyncFunctionDef"|"Lambda"|"ClassDef"){return false;}if kind(node)=="Yield"{return true;}match node{Value::Array(a)=>a.iter().any(yield_in),Value::Object(o)=>o.values().any(yield_in),_=>false}}
+ kind(definition)=="AsyncFunctionDef"&&yield_in(&definition["body"])
+}
+pub(super) fn async_context_declaration(definition:&Value)->bool{
+ async_generator(definition)&&definition["decorator_list"].as_array().is_some_and(|a|a.len()==1&&a[0]["_asterionSourceAsyncIdentity"]["module"]=="contextlib"&&a[0]["_asterionSourceAsyncIdentity"]["symbol"]=="asynccontextmanager"&&a[0]["_asterionSourceAsyncIdentity"]["isolatedVirtualLifecycleOnly"]==true)
+}
+pub(super) fn generator_request(value:Value,argument:Value,mode:&str)->Value{json!({"op":"source.async.generator_request","value":value,"argument":argument,"mode":mode})}
 fn parameters(function:&Value)->BTreeSet<String>{Signature::read(function).map(|s|s.parameters().into_iter().collect()).unwrap_or_default()}
 /// Nonlocal/global declarations belong only to the immediate lexical frame.
 pub(super) fn declaration_names(node:&Value,kind_name:&str,out:&mut BTreeSet<String>){
@@ -74,18 +86,18 @@ impl Compiler<'_>{
  }
  pub(super) fn runtime_signature_metadata(&mut self,signature:&Signature,owner:&str,depth:usize)->Result<Value,String>{let defaults=self.defaults_at_definition(signature,&Scope::new(),Some(owner),depth+1)?;Ok(json!({"op":"merge","replace":true,"args":[constant(signature_layout(signature)),record([("defaults".into(),defaults)])]}))}
  pub(super) fn runtime_named_callable(&mut self,id:&str,depth:usize)->Result<Value,String>{
-  let definition=self.definitions.get(id).ok_or("E_SCOPE: original callable declaration unavailable")?.clone();let signature=Signature::read(&definition)?;self.runtime_callables.entry(id.into()).or_insert_with(||RuntimeCallable{signature:signature.clone(),captures:vec![],asynchronous:kind(&definition)=="AsyncFunctionDef"});self.function(id)?;
+  let definition=self.definitions.get(id).ok_or("E_SCOPE: original callable declaration unavailable")?.clone();let signature=Signature::read(&definition)?;if async_context_declaration(&definition)&&!self.original_repository_link{return Err("E_SCOPE: async context decorator requires exact original repository import authority".into());}self.runtime_callables.entry(id.into()).or_insert_with(||RuntimeCallable{signature:signature.clone(),captures:vec![],asynchronous:kind(&definition)=="AsyncFunctionDef",generator:async_generator(&definition),context_manager:async_context_declaration(&definition)});self.function(id)?;
   let defaults=self.defaults_at_definition(&signature,&Scope::new(),Some(id),depth+1)?;Ok(descriptor(id,vec![],defaults))
  }
  pub(super) fn runtime_local_callable(&mut self,definition:&Value,scope:&Scope,depth:usize)->Result<Value,String>{
-  if depth>256{return Err("E_RESOURCE: source lexical capture nesting".into());}let signature=Signature::read(definition)?;
+  if depth>256{return Err("E_RESOURCE: source lexical capture nesting".into());}let signature=Signature::read(definition)?;if async_context_declaration(definition)&&!self.original_repository_link{return Err("E_SCOPE: async context decorator requires exact original repository import authority".into());}
   let mut names=vec![];let mut captures=vec![];let mut kinds=vec![];
   for n in free_names(definition){if let Some(value)=scope.get(&n){if let Some(cell)=value.get(CELL){names.push(n);captures.push(cell.clone());kinds.push(true);}else if value.get(UNBOUND).is_some(){return Err("E_SCOPE: lexical capture of an unbound name lacks allocated source cell".into());}else if let Some(original)=value.get(CALLABLE).and_then(Value::as_str){names.push(n);captures.push(self.runtime_named_callable(original,depth+1)?);kinds.push(false);}else if value.get(CLOSURE).is_some(){return Err("E_SCOPE: obsolete non-cell closure capture cannot preserve escaping identity".into());}else{names.push(n);captures.push(ordinary_binding(value)?);kinds.push(false);}}}
   let mut declared_nonlocal=BTreeSet::new();declaration_names(&definition["body"],"Nonlocal",&mut declared_nonlocal);if declared_nonlocal.iter().any(|n|!scope.get(n).is_some_and(|v|v.get(CELL).is_some())){return Err("E_SCOPE: nonlocal name has no actual enclosing lexical cell".into());}
   let source_identity=json!({"definition":definition,"capturedNames":names,"captureCells":kinds});let id=format!("$python-source-closure:{}",digest("control.python.source-closure-declaration",&source_identity)?);
   let capture_params=(0..names.len()).map(|i|format!("$python-capture:{i}")).collect::<Vec<_>>();let defaults=self.defaults_at_definition(&signature,scope,None,depth+1)?;
   if !self.functions.contains_key(&id)&&!self.active.contains(&id){
-   self.runtime_callables.insert(id.clone(),RuntimeCallable{signature:signature.clone(),captures:capture_params.clone(),asynchronous:kind(definition)=="AsyncFunctionDef"});self.active.insert(id.clone());
+   self.runtime_callables.insert(id.clone(),RuntimeCallable{signature:signature.clone(),captures:capture_params.clone(),asynchronous:kind(definition)=="AsyncFunctionDef",generator:async_generator(definition),context_manager:async_context_declaration(definition)});self.active.insert(id.clone());
    let mut inner=Scope::new();for ((n,p),cell) in names.iter().zip(&capture_params).zip(&kinds){inner.insert(n.clone(),if *cell{json!({CELL:variable(p)})}else{variable(p)});}
    let inner=self.function_scope(&signature,&definition["body"],inner,false);let (inner,prelude)=self.prepare_runtime_frame(&signature,&definition["body"],inner)?;
    let body=if kind(definition)=="Lambda"{self.expression(&definition["body"],&inner,depth+1)?}else{self.owned_function_body(definition["body"].as_array().ok_or("E_SYNTAX: original nested function statements")?,inner)?};
@@ -103,8 +115,26 @@ impl Compiler<'_>{
  pub(super) fn runtime_await(&mut self,coroutine:Value)->Result<Value,String>{
   self.runtime_await_used=true;let (binding,coroutine)=self.expression_once(coroutine);let schema=choose(is_type(coroutine.clone(),"object"),get_field(coroutine.clone(),"schema",null()),null());
   let direct=raw_equal(schema.clone(),constant(json!(COROUTINE_SCHEMA)));let group=raw_equal(schema.clone(),constant(json!(GROUP_SCHEMA)));let task=raw_equal(schema,constant(json!(TASK_SCHEMA)));
-  let payload=json!({"op":"source.cell.take","value":field(coroutine.clone(),"cell")});let awaited=json!({"op":"call","name":AWAIT,"args":[payload]});let native=json!({"op":"source.async.await","value":coroutine});let grouped=self.source_new(native.clone());
+  let payload=json!({"op":"source.cell.take","value":field(coroutine.clone(),"cell")});let awaited=json!({"op":"call","name":AWAIT,"args":[payload]});let native=json!({"op":"source.async.await","value":coroutine});let grouped=native.clone();
   Ok(local(vec![binding],choose(direct,awaited,choose(group,grouped,choose(task,native,typed_failure("TypeError","source object is not an admitted awaitable"))))))
+ }
+ pub(super) fn source_generator_yield(&mut self,value:Value)->Value{self.runtime_await_used=true;json!({"op":"source.async.generator_yield","value":value})}
+ pub(super) fn source_async_iterator(&mut self,value:Value)->Value{self.runtime_await_used=true;let(b,v)=self.expression_once(value);let schema=choose(is_type(v.clone(),"object"),get_field(v.clone(),"schema",null()),null());local(vec![b],choose(raw_equal(schema,constant(json!(GENERATOR_SCHEMA))),v,typed_failure("TypeError","source object does not implement an admitted asynchronous iterator protocol")))}
+ pub(super) fn source_generator_request(&mut self,value:Value,argument:Value,mode:&str,default:Option<Value>)->Value{
+  self.runtime_await_used=true;let payload=record([("target".into(),constant(json!(GEN_REQUEST_TARGET))),("arguments".into(),json!({"op":"array","items":[value,argument,constant(json!(mode)),constant(json!(default.is_some())),default.unwrap_or_else(null)]}))]);
+  record([("schema".into(),constant(json!(COROUTINE_SCHEMA))),("cell".into(),cell_new(payload,true))])
+ }
+ pub(super) fn runtime_generator_method(&mut self,node:&Value,method:&str,args:&[Value],keywords:&[Value],scope:&Scope,depth:usize)->Result<Option<Value>,String>{
+  if !matches!(method,"__aiter__"|"__anext__"|"asend"|"athrow"|"aclose"){return Ok(None);}
+  let arity=if matches!(method,"asend"|"athrow"){1}else{0};if !keywords.is_empty()||args.len()!=arity{return Err("E_TYPE: source async generator lifecycle method arity".into());}
+  let source=self.expression(&node["func"]["value"],scope,depth+1)?;
+  if method=="__aiter__"{return Ok(Some(self.source_async_iterator(source)));}
+  let mode=match method{"asend"=>"send","athrow"=>"throw","aclose"=>"close",_=>"next"};
+  let argument=if mode=="throw"{
+   let raw=&args[0];if kind(raw)=="Call"&&kind(&raw["func"])=="Name"&&super::python_protected::exception_class_name(raw["func"]["id"].as_str().unwrap_or(""))&&!scope.contains_key(raw["func"]["id"].as_str().unwrap_or(""))&&!self.definitions.contains_key(raw["func"]["id"].as_str().unwrap_or("")){self.protected_raise_value(&json!({"_type":"Raise","exc":raw,"cause":null}),scope,depth+1)?}
+   else{let argument=self.expression(raw,scope,depth+1)?;let(b,v)=self.expression_once(argument);local(vec![b],choose(is_type(v.clone(),"object"),get_field(v,EXCEPTION_VALUE,null()),null()))}
+  }else if let Some(raw)=args.first(){self.expression(raw,scope,depth+1)?}else{null()};
+  Ok(Some(self.source_generator_request(source,argument,mode,None)))
  }
  pub(super) fn source_run_lifecycle(&mut self,body:Value)->Value{
   let (enter,_)=self.expression_once(json!({"op":"source.async.enter"}));let (completed,outcome)=self.expression_once(json!({"op":"source.try","value":body}));let (cleanup,_)=self.expression_once(json!({"op":"source.async.close"}));
@@ -129,7 +159,7 @@ impl Compiler<'_>{
    "gather"=>Signature{positional:vec![],positional_only:0,keyword_only:vec!["return_exceptions".into()],vararg:Some("awaitables".into()),kwarg:None,defaults:BTreeMap::from([("return_exceptions".into(),json!({"_type":"Constant","value":false}))])},
    "current_task"=>Signature{positional:vec!["loop".into()],positional_only:0,keyword_only:vec![],vararg:None,kwarg:None,defaults:BTreeMap::from([("loop".into(),json!({"_type":"Constant","value":Value::Null}))])},
    _=>return Err("E_SCOPE: no isolated source lifecycle for original async import".into())};
-  if !self.functions.contains_key(&id){let params=definition.parameters();let body=self.source_async_intrinsic(symbol,params.iter().map(|n|variable(n)).collect())?;self.functions.insert(id.clone(),json!({"parameters":params,"body":body}));self.runtime_callables.insert(id.clone(),RuntimeCallable{signature:definition.clone(),captures:vec![],asynchronous:false});}
+  if !self.functions.contains_key(&id){let params=definition.parameters();let body=self.source_async_intrinsic(symbol,params.iter().map(|n|variable(n)).collect())?;self.functions.insert(id.clone(),json!({"parameters":params,"body":body}));self.runtime_callables.insert(id.clone(),RuntimeCallable{signature:definition.clone(),captures:vec![],asynchronous:false,generator:false,context_manager:false});}
   let defaults=self.defaults_at_definition(&definition,&Scope::new(),None,depth+1)?;Ok(descriptor(&id,vec![],defaults))
  }
  pub(super) fn runtime_task_method(&mut self,node:&Value,method:&str,args:&[Value],keywords:&[Value],scope:&Scope,depth:usize)->Result<Option<Value>,String>{
@@ -141,17 +171,23 @@ impl Compiler<'_>{
    let callee=variable("closure");let positional=variable("positional");let named=variable("named");let failure=typed_failure("TypeError","source callable is not an admitted original declaration");let mut branches=vec![];
    for (id,target) in &targets{let bound_name=self.fresh();let bound=variable(&bound_name);let signature=json!({"op":"merge","replace":true,"args":[constant(signature_layout(&target.signature)),record([("defaults".into(),field(callee.clone(),"defaults"))])]});let binding=json!({"name":bound_name,"value":source_value("bind_call",vec![positional.clone(),named.clone(),signature])});
     let captures=field(callee.clone(),"captures");let args=target.captures.iter().enumerate().map(|(i,_)|at(captures.clone(),json!(i))).chain(target.signature.parameters().iter().enumerate().map(|(i,_)|at(bound.clone(),json!(i)))).collect::<Vec<_>>();
-    let branch=if target.asynchronous{let task=record([("target".into(),constant(json!(id))),("arguments".into(),json!({"op":"array","items":args}))]);record([("schema".into(),constant(json!(COROUTINE_SCHEMA))),("cell".into(),cell_new(task,true))])}else{json!({"op":"call","name":id,"args":args})};
+    let branch=if target.asynchronous{let task=record([("target".into(),constant(json!(id))),("arguments".into(),json!({"op":"array","items":args}))]);if target.generator{let generator=json!({"op":"source.async.generator_new","value":task});if target.context_manager{record([("schema".into(),constant(json!(ASYNC_CONTEXT_SCHEMA))),("generator".into(),generator),("entry".into(),cell_new(constant(json!(true)),true))])}else{generator}}else{record([("schema".into(),constant(json!(COROUTINE_SCHEMA))),("cell".into(),cell_new(task,true))])}}else{json!({"op":"call","name":id,"args":args})};
     branches.push((id.clone(),local(vec![binding],branch)));
    }
    let body=dispatch_tree(&branches,&field(callee.clone(),"target"),&failure);
    let valid=choose(is_type(callee.clone(),"object"),raw_equal(get_field(callee,"schema",null()),constant(json!(CALLABLE_SCHEMA))),constant(json!(false)));
    self.functions.insert(DISPATCH.into(),json!({"parameters":["closure","positional","named"],"body":choose(valid,body,typed_failure("TypeError","source value is not callable"))}));
   }
-  if self.runtime_await_used{
+  if self.runtime_await_used||targets.values().any(|target|target.asynchronous){
+   self.functions.insert(GROUP_JOIN.into(),json!({"parameters":["group"],"body":{"op":"source.async.group_join","value":variable("group")}}));
    let task=variable("task");let failure=typed_failure("TypeError","source coroutine has no original asynchronous declaration");let mut branches=vec![];
    for (id,target) in targets.iter().filter(|(_,r)|r.asynchronous){let actuals=field(task.clone(),"arguments");let args=(0..target.captures.len()+target.signature.parameters().len()).map(|i|at(actuals.clone(),json!(i))).collect::<Vec<_>>();branches.push((id.clone(),json!({"op":"call","name":id,"args":args})));}
-   if self.runtime_sleep_used{let args=field(task.clone(),"arguments");branches.push((SLEEP_TARGET.into(),json!({"op":"source.async.sleep","value":at(args.clone(),json!(0)),"result":at(args,json!(1))})));branches.sort_by(|a,z|a.0.cmp(&z.0));}
+   let actuals=field(task.clone(),"arguments");let generator=at(actuals.clone(),json!(0));let argument=at(actuals.clone(),json!(1));let mode=at(actuals.clone(),json!(2));let has_default=at(actuals.clone(),json!(3));let default=at(actuals,json!(4));
+   let mut pull=typed_failure("TypeError","unknown source async generator awaitable");for name in ["next","send","throw","close"]{pull=choose(raw_equal(mode.clone(),constant(json!(name))),generator_request(generator.clone(),argument.clone(),name),pull);}
+   let (binding,outcome)=self.expression_once(json!({"op":"source.try","value":pull}));let error=field(outcome.clone(),"exception");let stop=json!({"op":"source.exception-matches","value":error.clone(),"classes":constant(json!(["StopAsyncIteration"]))});let fallback=choose(has_default,choose(stop,default,json!({"op":"source.raise","value":error.clone()})),json!({"op":"source.raise","value":error}));
+   branches.push((GEN_REQUEST_TARGET.into(),local(vec![binding],choose(field(outcome.clone(),"accepted"),field(outcome,"value"),fallback))));
+   if self.runtime_sleep_used{let args=field(task.clone(),"arguments");branches.push((SLEEP_TARGET.into(),json!({"op":"source.async.sleep","value":at(args.clone(),json!(0)),"result":at(args,json!(1))})));}
+   branches.sort_by(|a,z|a.0.cmp(&z.0));
    let body=dispatch_tree(&branches,&field(task,"target"),&failure);
    self.functions.insert(AWAIT.into(),json!({"parameters":["task"],"body":body}));
   }

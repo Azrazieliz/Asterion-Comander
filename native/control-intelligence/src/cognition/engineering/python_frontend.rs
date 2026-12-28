@@ -72,6 +72,7 @@ fn declared_locals(node: &Value, out: &mut BTreeSet<String>) {
             }
         }
         "ExceptHandler"=>{if let Some(name)=node["name"].as_str(){out.insert(name.into());}},
+        "withitem"=>target_names(&node["optional_vars"],out),
         "AugAssign" | "AnnAssign" | "For" | "AsyncFor" => {
             if kind(&node["target"]) != "Subscript" {
                 target_names(&node["target"], out);
@@ -320,7 +321,7 @@ impl Signature {
         }
         if function["decorator_list"]
             .as_array()
-            .is_some_and(|v| !v.is_empty())
+            .is_some_and(|v| !v.is_empty())&&!python_runtime_closures::async_context_declaration(function)
         {
             return Err("E_UNSUPPORTED: decorated Python callable".into());
         }
@@ -834,6 +835,8 @@ impl<'a> Compiler<'a> {
                 let done=self.protected_while(statement,&[],scope.clone(),owned.clone(),depth+1)?;
                 self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)
             }
+            "AsyncFor"=>{let done=self.protected_async_for(statement,&[],scope.clone(),owned.clone(),depth+1)?;self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)},
+            "AsyncWith"=>{let done=self.protected_async_with(statement,scope.clone(),owned.clone(),depth+1)?;self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)},
             "For" if node_contains(&statement["body"],&["Try","Return","Break","Continue","Await"])||statement["orelse"].as_array().is_some_and(|a|!a.is_empty())||self.mutable_source_values||scope.values().any(|v|v.get(RUNTIME_SLOT).is_some()||v.get(CELL).is_some())=>{
                 let done=self.protected_for(statement,&[],scope.clone(),owned.clone(),depth+1)?;
                 self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)
@@ -1114,6 +1117,8 @@ impl<'a> Compiler<'a> {
             "Name" => {let id=name(&node["id"])?;if let Some(symbol)=node["_asterionSourceAsyncIdentity"]["symbol"].as_str().filter(|symbol|self.original_repository_link&&node["_asterionSourceAsyncIdentity"]["module"]=="asyncio"&&node["_asterionSourceAsyncIdentity"]["isolatedVirtualLifecycleOnly"]==true&&id==format!("__asterion_source_async_{symbol}")){return self.runtime_async_builtin(symbol,depth+1);}if let Some(value)=scope.get(&id){if let Some(original)=value.get(CALLABLE).and_then(Value::as_str){self.runtime_named_callable(original,depth+1)}else if let Some(closure)=value.get(CLOSURE){self.runtime_local_callable(&closure["definition"],scope,depth+1)}else{ordinary_binding(value)}}else if self.definitions.contains_key(&id){self.runtime_named_callable(&id,depth+1)}else{Err(format!("E_SCOPE: Python global {id} lacks original value authority"))}},
             "Lambda"=>self.runtime_local_callable(node,scope,depth+1),
             "Await"=>{let coroutine=self.expression(&node["value"],scope,depth+1)?;self.runtime_await(coroutine)},
+            "Yield"=>{let value=if node["value"].is_null(){constant(Value::Null)}else{self.expression(&node["value"],scope,depth+1)?};Ok(self.source_generator_yield(value))},
+            "YieldFrom"=>Err("E_UNSUPPORTED: yield from requires synchronous generator delegation".into()),
             "Constant" => {
                 let v = required(node, "value")?;
                 if v.is_array() || v.is_object() {
@@ -1383,7 +1388,7 @@ impl<'a> Compiler<'a> {
             .ok_or("E_SYNTAX: call keywords")?;
         if kind(&node["func"])=="Lambda"{let callable=self.runtime_local_callable(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if kind(&node["func"])=="Attribute"{
-            if let Some(method)=node["func"]["attr"].as_str(){if let Some(value)=self.runtime_task_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}if let Some(value)=self.source_mutable_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}}
+            if let Some(method)=node["func"]["attr"].as_str(){if let Some(value)=self.runtime_generator_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}if let Some(value)=self.runtime_task_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}if let Some(value)=self.source_mutable_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}}
             if let Some(method)=node["func"]["attr"].as_str().filter(|name|value_method_name(name)&&(*name!="get"||self.precise_source_values)){
                 return self.value_method(method,node,args,keywords,scope,depth+1);
             }
@@ -1454,6 +1459,12 @@ impl<'a> Compiler<'a> {
                 let values=args.iter().map(|a|self.expression(a,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;
                 return Ok(json!({"op":"source.resource","operator":operation,"args":values}));
             }
+        }
+        if matches!(id.as_str(),"aiter"|"anext"){
+            if !keywords.is_empty()||args.is_empty()||args.len()>if id=="anext"{2}else{1}{return Err("E_TYPE: source asynchronous iterator builtin arity".into());}
+            let iterator=self.expression(&args[0],scope,depth+1)?;if id=="aiter"{return Ok(self.source_async_iterator(iterator));}
+            let default=args.get(1).map(|v|self.expression(v,scope,depth+1)).transpose()?;
+            return Ok(self.source_generator_request(iterator,constant(Value::Null),"next",default));
         }
         if matches!(id.as_str(),"int"|"float"|"sorted"|"min"|"max"|"map"|"filter"){
             return self.value_builtin(&id,args,keywords,scope,depth+1);
@@ -1804,6 +1815,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         .ok_or("E_SYNTAX: source function body")?;
     let (scope,prelude)=compiler.prepare_runtime_frame(&signature,&definition["body"],scope)?;
     let body = local(prelude,compiler.owned_function_body(statements, scope)?);
+    if python_runtime_closures::async_generator(definition){return Err("E_SCOPE: selected async generator entry is lazy; an original consuming coroutine is required to observe program behavior".into());}
     let body=if kind(definition)=="AsyncFunctionDef"{compiler.source_run_lifecycle(body)}else{body};
     let body=compiler.source_project(body);
     compiler.finish_runtime_dispatch();

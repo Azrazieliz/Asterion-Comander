@@ -204,25 +204,48 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let project_intent_continuity=dialogue::project_intent_projection(q.get("projectIntentContinuity"))?;
     let project_competence_catalog=q["projectCompetenceCatalog"].clone();
     if !project_competence_catalog.is_null(){
-        if project_competence_catalog["schema"]!="asterion.control.transient-qualified-project-competence-catalog/1"||
-            project_competence_catalog["externalEffectsAuthorized"]!=false||
-            project_competence_catalog["historicalValuesAreNotInvocationDefaults"]!=true||
-            !project_competence_catalog["capsules"].as_object().is_some_and(|m|m.len()<=16&&
-                project_competence_catalog["capsulePins"].as_array().is_some_and(|x|x.len()==m.len())){
+        let catalog=&project_competence_catalog;
+        if catalog["schema"]!="asterion.control.transient-qualified-project-competence-catalog/1"||catalog["externalEffectsAuthorized"]!=false||
+            catalog["historicalValuesAreNotInvocationDefaults"]!=true||catalog["project"].as_str().is_none_or(str::is_empty){
             return Err("E_SCOPE: exact host-revalidated transient project competence catalog required".into());
         }
-        for cap in project_competence_catalog["capsules"].as_object().unwrap().values(){super::native_skill::validate_capsule(cap)?;}
-        if let Some(methods)=project_competence_catalog["methods"].as_object(){
-            if methods.len()>16||!project_competence_catalog["methodPins"].as_array().is_some_and(|p|p.len()==methods.len()){
-                return Err("E_SCOPE: exact retained original project method catalog pins required".into());
-            }
-            for m in methods.values(){
-                if m["digest"]!=asterion_store::persistence::hash(m["body"].to_string().as_bytes())||
-                    !matches!(m["body"]["schema"].as_str(),Some("asterion.control.source-work-skill/1"|"asterion.control.reusable-explanatory-research-skill/1"|"asterion.control.relational-discriminative-abstraction/1"|"asterion.control.portable-source-synthesis-method/1")){
+        if project_intent_continuity["schema"]=="asterion.control.project-work-intent-context/1"&&project_intent_continuity["externalEffectsAuthorized"]==false&&
+            project_intent_continuity["project"].as_str().is_some_and(|p|catalog["project"]!=p){return Err("E_SCOPE: project competence catalog crossed the current original project".into());}
+        let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let extent=serialized_extent(catalog)?.saturating_mul(8);
+        if extent>memory{return Err("E_RESOURCE: actual host-revalidated project competence payload exceeds the current memory grant".into());}
+        let mut records=BTreeSet::<String>::new();let mut roots=BTreeSet::<String>::new();
+        let descriptors=catalog["descriptors"].as_array().ok_or("E_SCOPE: exact project competence descriptors")?;
+        for(artifacts,pins,executable)in [("capsules","capsulePins",true),("methods","methodPins",false)]{
+            if !executable&&catalog[artifacts].is_null()&&catalog[pins].is_null(){continue;}
+            let map=catalog[artifacts].as_object().ok_or("E_SCOPE: exact retained project competence artifact collection")?;
+            let pins=catalog[pins].as_array().ok_or("E_SCOPE: exact retained project competence source pins")?;
+            if pins.len()!=map.len(){return Err("E_SCOPE: exact retained project competence pin correspondence".into());}
+            let mut used=BTreeSet::new();
+            for(name,artifact)in map{
+                let alias=name.strip_prefix("project:").filter(|x|!x.is_empty()).ok_or("E_SCOPE: original retained project alias")?;
+                let mut candidates=descriptors.iter().filter(|d|d["alias"]==alias&&d["artifactDigest"]==artifact["digest"]&&d["currentProjectScoped"]==true&&d["externalEffectsAuthorized"]==false);
+                let desc=candidates.next().ok_or("E_SCOPE: exact current project artifact descriptor")?;
+                if candidates.next().is_some(){return Err("E_SCOPE: duplicate current project competence descriptor".into());}
+                let pin=&desc["sourceWorkIdentity"];
+                let exact=pins.iter().enumerate().filter(|(_,r)|*r==pin&&r["artifactDigest"]==artifact["digest"]).map(|(i,_)|i).collect::<Vec<_>>();
+                let [i]=exact.as_slice()else{return Err("E_SCOPE: exact one-to-one retained project competence pin".into());};
+                let id=pin["recordId"].as_str().filter(|x|!x.is_empty()).ok_or("E_SCOPE: original retained project record identity")?;
+                if !used.insert(*i)||!records.insert(id.to_owned())||pin["originTaskId"].as_str().is_none_or(str::is_empty)||
+                    ["recordPin","originResultPin","artifactDigest"].iter().any(|k|pin[*k].as_str().is_none_or(|x|x.len()!=64||!x.bytes().all(|b|b.is_ascii_hexdigit()))){
+                    return Err("E_SCOPE: original retained project competence pin changed".into());
+                }
+                let dependencies=pin["sourceDependencies"].as_array().ok_or("E_SCOPE: exact original retained source dependency roots")?;
+                if dependencies.is_empty()||dependencies.iter().any(|x|x.as_str().is_none_or(str::is_empty)){return Err("E_SCOPE: missing original retained project source".into());}
+                roots.extend(dependencies.iter().filter_map(Value::as_str).map(str::to_owned));
+                if executable{super::native_skill::validate_capsule(artifact)?;}
+                else if artifact["digest"]!=asterion_store::persistence::hash(artifact["body"].to_string().as_bytes())||
+                    !matches!(artifact["body"]["schema"].as_str(),Some("asterion.control.source-work-skill/1"|"asterion.control.reusable-explanatory-research-skill/1"|"asterion.control.relational-discriminative-abstraction/1"|"asterion.control.portable-source-synthesis-method/1")){
                     return Err("E_INTEGRITY: exact inert retained project method changed".into());
                 }
             }
         }
+        let declared=decode::<BTreeSet<String>>(&catalog["sourceDependencies"],"exact host retained project source dependencies")?;
+        if declared!=roots{return Err("E_SCOPE: exact original retained project artifact source support changed".into());}
     }
     let learning:adaptation::Learning=q.get("nativeLearning").map(|v|decode(v,"retained neural state")).transpose()?.unwrap_or_default();
     let paraphrase_parent=learning.paraphrase.parent(&text)?;

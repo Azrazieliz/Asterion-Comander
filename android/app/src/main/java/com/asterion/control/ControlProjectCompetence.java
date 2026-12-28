@@ -732,50 +732,83 @@ final class ControlProjectCompetence {
         if(old!=null)for(int i=0;i<old.length();i++){String p=old.getString(i);if(sha(p))pins.add(p);}
         return new JSONArray(pins);
     }
-    private record Item(JSONObject record,Origin origin,int relevance){}
+    private record RankedRecord(JSONObject record,int relevance,String contract){}
+    private static LinkedHashSet<String> terms(String text){
+        LinkedHashSet<String> out=new LinkedHashSet<>();
+        for(String word:text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+"))if(!word.isBlank())out.add(word);
+        return out;
+    }
+    private static void roleNames(Object value,LinkedHashSet<String> out){
+        if(value instanceof JSONObject object){for(var it=object.keys();it.hasNext();){String key=it.next();Object x=object.opt(key);
+            if("fields".equals(key)||"properties".equals(key)||"roles".equals(key)){if(x instanceof JSONObject fields)for(var names=fields.keys();names.hasNext();)out.addAll(terms(names.next()));}
+            if(("logicalRole".equals(key)||"role".equals(key)||"name".equals(key)||"actualExactOriginalTerminalOutputRole".equals(key))&&x instanceof String v)out.addAll(terms(v));
+            if(x instanceof JSONObject||x instanceof JSONArray)roleNames(x,out);
+        }}else if(value instanceof JSONArray array){for(int i=0;i<array.length();i++)roleNames(array.opt(i),out);}
+    }
+    /** Inert metadata orders retrieval; it is never an invocation or a
+     * qualification. Every admitted candidate reopens its exact live Work. */
     private static int relevance(JSONObject descriptor,String alias,String objective){
-        String lower=objective.toLowerCase(Locale.ROOT),body=(alias+" "+descriptor.optString("originalObjective")+" "+descriptor.optString("outputShape")).toLowerCase(Locale.ROOT);
-        int score=lower.contains(alias)?100:0;
-        for(String w:lower.split("[^\\p{L}\\p{N}]+"))if(w.length()>3&&body.contains(w))score+=5;
+        String lower=objective.toLowerCase(Locale.ROOT),name=alias.toLowerCase(Locale.ROOT);
+        LinkedHashSet<String> requested=terms(objective),description=terms(descriptor.optString("originalObjective")),roles=new LinkedHashSet<>();
+        roleNames(descriptor.optJSONObject("externalInputShape"),roles);roleNames(descriptor.optJSONObject("outputShape"),roles);
+        for(String field:new String[]{"actualExactOriginalTerminalOutputRole","requiredLogicalRole","logicalRole"})roles.addAll(terms(descriptor.optString(field)));
+        int score=lower.contains(name)?1000:0;
+        for(String w:requested){if(terms(name).contains(w))score+=30;if(roles.contains(w))score+=20;if(description.contains(w))score+=3;}
         return score;
     }
+    private static String retrievalContract(JSONObject descriptor)throws Exception{
+        return pin(new JSONObject().put("kind",descriptor.optString("artifactKind")).put("input",descriptor.opt("externalInputShape")).put("output",descriptor.opt("outputShape"))
+            .put("terminal",descriptor.opt("actualExactOriginalTerminalOutputRole")).put("methodRole",descriptor.opt("requiredLogicalRole")));
+    }
+    private static long utf8(Object value){return String.valueOf(value).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;}
     static JSONObject catalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,int limit,ControlNativeCognition.Kernel call)throws Exception{
         return catalog(tasks,store,project,objective,limit,6L*1024*1024,call);
     }
     static JSONObject catalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,int limit,long maximumCapsuleBytes,ControlNativeCognition.Kernel call)throws Exception{
-        JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE);ArrayList<Item> candidates=new ArrayList<>();
+        JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE);
+        ArrayList<RankedRecord> candidates=new ArrayList<>();int stale=0;
         for(var it=rows.keys();it.hasNext();){
             JSONObject r=rows.getJSONObject(it.next());if(!r.optBoolean("active",true))continue;
-            try{
-                Origin origin=live(tasks,store,project,r,call);
-                candidates.add(new Item(r,origin,relevance(origin.descriptor,r.getString("subject"),objective)));
-            }catch(InterruptedException stopped){throw stopped;}catch(Exception withdrawn){/* Do not expose stale capability. */}
+            JSONObject v=r.optJSONObject("value"),descriptor=v==null?null:v.optJSONObject("descriptor");
+            if(descriptor==null||!project.equals(v.optString("project"))||!SCHEMA.equals(v.optString("schema"))){stale++;continue;}
+            candidates.add(new RankedRecord(r,relevance(descriptor,r.getString("subject"),objective),retrievalContract(descriptor)));
         }
-        candidates.sort(Comparator.comparingInt(Item::relevance).reversed().thenComparing(x->x.record.optString("subject")));
+        candidates.sort(Comparator.comparingInt(RankedRecord::relevance).reversed().thenComparing(x->x.record.optString("subject")));
+        // Round-robin structural contracts among the same relevance cohort.
+        // Ranking is not a cutoff: every candidate can compete for actual bytes.
+        TreeMap<Integer,java.util.LinkedHashMap<String,java.util.ArrayDeque<RankedRecord>>> cohorts=new TreeMap<>(Collections.reverseOrder());
+        for(RankedRecord item:candidates)cohorts.computeIfAbsent(item.relevance(),ignored->new java.util.LinkedHashMap<>()).computeIfAbsent(item.contract(),ignored->new java.util.ArrayDeque<>()).add(item);
+        ArrayList<RankedRecord> ordered=new ArrayList<>();
+        for(var group:cohorts.values()){boolean progress;do{progress=false;for(var queue:group.values())if(!queue.isEmpty()){ordered.add(queue.removeFirst());progress=true;}}while(progress);}
         JSONObject capsules=new JSONObject(),methods=new JSONObject();JSONArray descriptors=new JSONArray(),pins=new JSONArray(),methodPins=new JSONArray();long bytes=0;
-        LinkedHashSet<String> roots=new LinkedHashSet<>();
-        for(Item item:candidates){
-            if(descriptors.length()>=Math.max(1,Math.min(32,limit)))break;
-            String name=item.record.getString("subject");Origin original=item.origin;
-            JSONArray sourcePins=new JSONArray(original.sources.toString()).put(item.record.getJSONObject("value").getString("ownerRetentionDecisionSource"));
-            JSONObject identity=new JSONObject().put("recordId",item.record.getString("id")).put("recordPin",pin(item.record))
+        LinkedHashSet<String> roots=new LinkedHashSet<>();int deferred=0;long allowance=Math.max(0,maximumCapsuleBytes);
+        for(RankedRecord item:ordered){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException("Retained competence retrieval cancelled.");
+            if(bytes>=allowance){deferred++;continue;}
+            JSONObject record=item.record();String name=record.getString("subject");Origin original;
+            try{original=live(tasks,store,project,record,call);}catch(InterruptedException stopped){throw stopped;}catch(Exception withdrawn){stale++;continue;}
+            JSONArray sourcePins=new JSONArray(original.sources.toString()).put(record.getJSONObject("value").getString("ownerRetentionDecisionSource"));
+            JSONObject identity=new JSONObject().put("recordId",record.getString("id")).put("recordPin",pin(record))
                 .put("originTaskId",original.task).put("originResultPin",original.resultPin).put("artifactDigest",original.artifact.getString("digest"))
                 .put("sourceDependencies",sourcePins);
-            String predecessor=item.record.getJSONObject("value").optString("predecessorRecord","");
+            String predecessor=record.getJSONObject("value").optString("predecessorRecord","");
             if(!predecessor.isBlank())identity.put("recoverablePredecessorRecord",predecessor);
             if(!"native-computation".equals(original.kind))identity.put("originalSourceContentPins",methodOriginalContentPins(tasks,store,original));
-            descriptors.put(new JSONObject(original.descriptor.toString()).put("alias",name).put("sourceWorkIdentity",identity)
-                .put("currentProjectScoped",true).put("externalEffectsAuthorized",false));
-            long artifactBytes=original.artifact.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-            if(bytes+artifactBytes<=Math.min(6L*1024*1024,Math.max(0,maximumCapsuleBytes))){
-                if("native-computation".equals(original.kind)){capsules.put("project:"+name,original.artifact);pins.put(identity);}
-                else{methods.put("project:"+name,original.artifact);methodPins.put(identity);}
-                bytes+=artifactBytes;for(int j=0;j<sourcePins.length();j++)roots.add(sourcePins.getString(j));
-            }
+            JSONObject descriptor=new JSONObject(original.descriptor.toString()).put("alias",name).put("sourceWorkIdentity",identity)
+                .put("currentProjectScoped",true).put("actualInvocationArtifactAdmitted",true).put("externalEffectsAuthorized",false);
+            long charge=utf8(original.artifact)+utf8(descriptor)+utf8(identity)+utf8(sourcePins)+utf8(name)+128;
+            if(charge>allowance-bytes){deferred++;continue;}
+            descriptors.put(descriptor);
+            if("native-computation".equals(original.kind)){capsules.put("project:"+name,original.artifact);pins.put(identity);}
+            else{methods.put("project:"+name,original.artifact);methodPins.put(identity);}
+            bytes+=charge;for(int j=0;j<sourcePins.length();j++)roots.add(sourcePins.getString(j));
         }
         return new JSONObject().put("schema","asterion.control.transient-qualified-project-competence-catalog/1").put("project",project)
             .put("capsules",capsules).put("descriptors",descriptors).put("capsulePins",pins).put("methods",methods).put("methodPins",methodPins)
-            .put("sourceDependencies",new JSONArray(roots))
+            .put("sourceDependencies",new JSONArray(roots)).put("actualProjectCompetenceResourceAdmission",new JSONObject()
+                .put("actualOriginalRetainedRecordsConsidered",candidates.size()).put("actualWholeArtifactPlusProvenanceBytes",bytes)
+                .put("actualResourceReservationBytes",allowance).put("actualDeferredRecordCount",deferred).put("actualWithdrawnOrInvalidRecordCount",stale)
+                .put("actualAllRetainedRecordsExposed",deferred==0&&stale==0).put("actualInertIntentRoleRankingNotInvocationAuthority",true))
             .put("historicalValuesAreNotInvocationDefaults",true).put("externalEffectsAuthorized",false);
     }
     /** Reopen exactly the owner-retained executable records already bound
@@ -784,7 +817,7 @@ final class ControlProjectCompetence {
      * unavailable. Only compact record/source pins were saved in the Work. */
     static JSONObject reopenPinnedNativeCatalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,JSONArray selected,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE),capsules=new JSONObject();JSONArray pins=new JSONArray(),descriptors=new JSONArray();LinkedHashSet<String> roots=new LinkedHashSet<>(),seen=new LinkedHashSet<>();
-        if(selected.length()>32)throw new SecurityException("Original retained native source competence extent.");
+        // Exact pinned Work scope, not an arbitrary acquired-capability count. The caller retains its reviewed memory reservation.
         for(int i=0;i<selected.length();i++){JSONObject p=selected.getJSONObject(i),r=rows.optJSONObject(p.getString("recordId"));
             if(r==null||!r.optBoolean("active",true)||!seen.add(p.getString("recordId"))||!pin(r).equals(p.getString("recordPin")))throw new SecurityException("Exact prior retained native source competence withdrawn or changed.");
             Origin o=live(tasks,store,project,r,call);if(p.has("nativeCatalogAlias")&&!p.getString("nativeCatalogAlias").equals("project:"+r.getString("subject"))||!"native-computation".equals(o.kind)||!o.task.equals(p.getString("originTaskId"))||!o.resultPin.equals(p.getString("originResultPin"))||!o.artifact.getString("digest").equals(p.getString("artifactDigest")))throw new SecurityException("Original retained source execution qualification changed.");
@@ -810,7 +843,18 @@ final class ControlProjectCompetence {
             if(r==null||!pin(r).equals(p.getString("recordPin")))throw new SecurityException("Retained project competence was withdrawn or revised.");
             Origin o=live(tasks,store,project,r,call);JSONObject cap=("native-computation".equals(o.kind)?caps:methods).optJSONObject("project:"+r.getString("subject"));
             JSONArray support=new JSONArray(o.sources.toString()).put(r.getJSONObject("value").getString("ownerRetentionDecisionSource"));
-            if(cap==null||!pin(cap).equals(pin(o.artifact))||!o.resultPin.equals(p.getString("originResultPin"))||
+            JSONObject actualDescriptor=null;JSONArray descriptorRows=catalog.getJSONArray("descriptors");
+            for(int j=0;j<descriptorRows.length();j++){JSONObject d=descriptorRows.getJSONObject(j);
+                if(!r.getString("subject").equals(d.optString("alias"))||!p.getString("artifactDigest").equals(d.optString("artifactDigest"))||
+                    d.optJSONObject("sourceWorkIdentity")==null||!pin(p).equals(pin(d.getJSONObject("sourceWorkIdentity"))))continue;
+                if(actualDescriptor!=null||!d.optBoolean("currentProjectScoped")||!Boolean.FALSE.equals(d.opt("externalEffectsAuthorized")))
+                    throw new SecurityException("Original qualified project descriptor scope changed.");
+                actualDescriptor=new JSONObject(d.toString());
+                for(String injected:new String[]{"alias","sourceWorkIdentity","currentProjectScoped","externalEffectsAuthorized","actualInvocationArtifactAdmitted"})
+                    if(!o.descriptor.has(injected))actualDescriptor.remove(injected);
+            }
+            if(actualDescriptor==null||!pin(actualDescriptor).equals(pin(o.descriptor))||
+                cap==null||!pin(cap).equals(pin(o.artifact))||!o.resultPin.equals(p.getString("originResultPin"))||
                 !support.toString().equals(p.getJSONArray("sourceDependencies").toString())||
                 (!"native-computation".equals(o.kind)&&p.has("originalSourceContentPins")&&!methodOriginalContentPins(tasks,store,o).toString().equals(p.getJSONArray("originalSourceContentPins").toString())))
                 throw new SecurityException("Original exact project competence capsule changed.");

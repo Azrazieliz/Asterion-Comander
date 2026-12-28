@@ -545,6 +545,7 @@ fn collect_locals(node: &Value, names: &mut BTreeSet<String>, root: bool) {
             }
         }
         "For" | "AsyncFor" | "AugAssign" | "AnnAssign" | "NamedExpr" => add_target(&node["target"], names),
+        "withitem"=>add_target(&node["optional_vars"],names),
         "ExceptHandler"=>if let Some(n)=node["name"].as_str(){names.insert(n.into());},
         "Import" | "ImportFrom" => {
             let mut bindings = Vec::new();
@@ -791,13 +792,14 @@ impl<'a, 'source> Linker<'a, 'source> {
     fn original_source_async_builtin(&mut self,module:&str,symbol:&str,seen:&mut BTreeSet<(String,String)>)->Result<Option<String>,String>{
         if !seen.insert((module.into(),symbol.into())){return Ok(None);}
         if module=="asyncio"&&!self.units.contains_key(module){return Ok(matches!(symbol,"sleep"|"create_task"|"ensure_future"|"gather"|"run"|"current_task").then(||symbol.to_owned()));}
+        if module=="contextlib"&&!self.units.contains_key(module){return Ok((symbol=="asynccontextmanager").then(||symbol.to_owned()));}
         let Some(unit)=self.units.get(module)else{return Ok(None);};let bindings=unit.bindings(module,self.cancel)?;
         if bindings.functions.contains_key(symbol)||bindings.classes.contains_key(symbol)||bindings.constants.contains_key(symbol){return Ok(None);}
         let route=bindings.symbols.get(symbol).cloned().or_else(||bindings.aliases.get(symbol).map(|a|(module.to_owned(),a.target.to_owned())));
         let Some((target,member))=route else{return Ok(None);};let result=self.original_source_async_builtin(&target,&member,seen)?;if result.is_some(){self.used_modules.insert(module.into());}Ok(result)
     }
     fn original_async_ast(&self,source:&Value,symbol:&str)->Value{
-        let mut value=json!({"_type":"Name","id":format!("__asterion_source_async_{symbol}"),"ctx":{"_type":"Load"},"_asterionSourceAsyncIdentity":{"module":"asyncio","symbol":symbol,"isolatedVirtualLifecycleOnly":true}});
+        let mut value=json!({"_type":"Name","id":format!("__asterion_source_async_{symbol}"),"ctx":{"_type":"Load"},"_asterionSourceAsyncIdentity":{"module":if symbol=="asynccontextmanager"{"contextlib"}else{"asyncio"},"symbol":symbol,"isolatedVirtualLifecycleOnly":true}});
         for key in ["lineno","col_offset","end_lineno","end_col_offset"]{if let Some(v)=source.get(key){value[key]=v.clone();}}value
     }
     fn rewrite(
@@ -844,6 +846,7 @@ impl<'a, 'source> Linker<'a, 'source> {
             for key in ["defaults", "kw_defaults"] {
                 self.rewrite(&mut node["args"][key], module, locals, depth + 1)?;
             }
+            if let Some(decorators)=node["decorator_list"].as_array_mut(){for decorator in decorators{self.rewrite(decorator,module,locals,depth+1)?;}}
             let mut nested = locals.clone();
             collect_locals(node, &mut nested, true);
             return self.rewrite(&mut node["body"], module, &nested, depth + 1);
@@ -1077,6 +1080,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         }
         let mut locals = BTreeSet::new();
         collect_locals(&function, &mut locals, true);
+        if let Some(decorators)=function["decorator_list"].as_array_mut(){for decorator in decorators{linker.rewrite(decorator,&module,&BTreeSet::new(),0)?;}}
         linker.rewrite(&mut function["body"], &module, &locals, 0)?;
         function["name"] = json!(id);
         reached.insert(id.clone(), (module.clone(), function));

@@ -509,7 +509,8 @@ fn operand_paths(e:&Value)->Result<Vec<String>,String>{
         "source.container.new"|"source.container.dictionary"|"source.container.construct_dict"|"source.container.default"|"source.container.import"|"source.container.read"|"source.container.project"|"source.container.iterable"|"source.container.iterator"|"source.container.kind"=>&["value"],
         "source.container.binary"|"source.container.augment"|"source.container.next"|"source.container.same"|"source.container.compare"=>&["value","replacement"],
         "source.container.method"|"source.container.slice"=>&["value","arguments"],
-        "source.async.await"=>&["value"],
+        "source.async.await"|"source.async.group_join"|"source.async.generator_new"|"source.async.generator_yield"=>&["value"],
+        "source.async.generator_request"=>&["value","argument"],
         "source.async.spawn"=>&["value","name"],
         "source.async.task_method"=>&["value","argument"],
         "source.async.gather"=>&["value","returnExceptions"],
@@ -556,7 +557,7 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
     let e=program.pointer(&f.path).ok_or("E_CONTINUATION: source expression")?;
     let op=string(&e,"op")?;
     match (op,f.phase.as_str()) {
-        (op,"async-resume") if op.starts_with("source.async.")=>{let value=source_async_vm::resume(machine,op)?;finish(machine,value);},
+        (op,"async-resume") if op.starts_with("source.async.")=>{let value=source_async_vm::resume(machine,op,memory)?;finish(machine,value);},
         ("source.container.default","enter") if e["identity"].as_str().is_some_and(|id|machine.source_defaults.contains_key(id))=>{let value=machine.source_defaults[e["identity"].as_str().ok_or("E_TYPE: source default identity")?].clone();finish(machine,value);},
         ("source.try","enter")=>{f.phase="source-catch".into();let path=child(&f.path,"value");let scope=f.scope.clone();push_child(machine,f,path,scope)?;},
         ("source.try","source-catch")=>{let value=take_value(machine)?;finish(machine,json!({"accepted":true,"value":value,"exception":Value::Null}));},
@@ -698,7 +699,7 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
                 if op.starts_with("source.async."){
                     let spent=source_async_vm::operation_work(machine,&expression);if spent>work{return Err("E_RESOURCE: native source scheduling work".into());}machine.source_internal_work=spent;
                     let action=match source_async_vm::primitive(machine,&expression,memory,work){Ok(action)=>action,Err(error)=>{machine.failed_native_work=spent;return Err(error);}};machine.native_work=machine.native_work.saturating_add(spent);
-                    match action{source_async_vm::Action::Finish(value)=>finish(machine,value),source_async_vm::Action::Suspend(wait)=>{f.phase="async-resume".into();f.paths.clear();f.index=0;machine.frames.push(f);machine.source_async.wait=Some(wait);}}return Ok(());
+                    match action{source_async_vm::Action::Finish(value)=>finish(machine,value),source_async_vm::Action::Suspend(wait)=>{f.phase="async-resume".into();f.paths.clear();f.index=0;machine.frames.push(f);machine.source_async.wait=Some(wait);},source_async_vm::Action::Yield(value)=>{f.phase="async-resume".into();f.paths.clear();f.index=0;machine.frames.push(f);source_async_vm::defer_yield(machine,value);}}return Ok(());
                 }
                 if op.starts_with("source.container."){
                     let(outcome,spent)=source_mutable_vm::execute(machine,&expression,work,memory,cancel);machine.source_internal_work=spent;

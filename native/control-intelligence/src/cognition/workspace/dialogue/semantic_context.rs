@@ -33,7 +33,7 @@ fn participants(group:&Value)->BTreeSet<String>{
 fn group_key(g:&Value)->String{let atoms=g["actualGroundedPropositions"].as_array().into_iter().flatten().map(|r|r["atom"].to_string()).collect::<BTreeSet<_>>();let typed=g["actualOriginalTypedScope"].as_array().cloned().unwrap_or_else(||if g["actualOriginalTypedScope"].is_object(){vec![g["actualOriginalTypedScope"].clone()]}else{vec![]});json!([g["actualOriginalSource"],g["actualOriginalSourceSpan"],g["actualOriginalAnswerBindings"],g["originalQuestionTime"],typed,atoms]).to_string()}
 fn all_proposition_groups(s:&Interaction)->Vec<Value>{
  let mut rows=super::super::meaning_context::proposition_groups(s);let mut seen=rows.iter().map(group_key).collect::<BTreeSet<_>>();
- for row in conversation_graph::entries(s){for group in row["actualPropositionFocus"].as_array().into_iter().flatten(){if seen.insert(group_key(group)){rows.push(group.clone());}}}rows
+ for row in conversation_graph::entries(s){for group in row["actualPropositionFocus"].as_array().into_iter().flatten(){if seen.insert(group_key(group)){rows.push(group.clone());}}}for group in super::variable_fact_memory::proposition_groups(s){let key=group_key(&group);if seen.insert(key.clone()){rows.push(group);}else if let Some(old)=rows.iter_mut().find(|r|group_key(r)==key){old["actualRetainedVariableMembershipTuple"]=group["actualRetainedVariableMembershipTuple"].clone();old["actualWholeJoinedMembershipRevalidated"]=json!(true);old["actualOriginalMembersPresentedAsAnswer"]=group["actualOriginalMembersPresentedAsAnswer"].clone();}}rows
 }
 fn latest_groups(s:&Interaction)->Vec<Value>{
  let index=working_context::acquire(s);if let Some(source)=index.order.first(){index.source_groups(source)}else{conversation_graph::retained_proposition_groups(s)}
