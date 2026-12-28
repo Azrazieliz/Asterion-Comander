@@ -92,6 +92,11 @@ fn roles(scene:&Scene,o:&str)->Vec<String>{
  let mut seen=BTreeSet::new();rows.into_iter().filter(|c|seen.insert(token(&c.phrase).join(" "))).map(|c|c.id.clone()).collect()
 }
 fn recurrence_support(r:&Relation)->f64{
+ // This is a recurrence hypothesis from adjacent independently observed
+ // original sample role geometries, supported by source patch arbitration.
+ // The score is a structural inference preference, not identity probability.
+ if r.source_relation=="source-conditional-native-adjacent-original-track-role-recurrence"&&r.source_attributes.iter().any(|a|a["actualConditionalNativeOriginalRoleTrackSampleRecurrence"]==true&&a["actualMissingSourceSamplesNotInterpolated"]==true&&a["physicalObjectIdentityOrMotionEstablished"]==false){return 0.86;}
+
  if r.source_relation=="source-conditional-same-original-composite-panel-role-correspondence"&&r.source_attributes.iter().any(|a|a["conditionalMutuallyLeadingOriginalPanelRoleCorrespondence"]==true&&a["actualOriginalPanelCandidateComparisonsComplete"]==true){return 0.72;}
  if r.source_relation.contains("exact unchanged source region pixels"){return 1.6;}if r.source_relation=="source-conditional-cross-media-hierarchical-role-reference"&&r.source_attributes.iter().any(|a|a["conditionalHierarchicallyCorroboratedCrossSourceReference"]==true){return 0.9;}if r.source_relation=="source-conditional-cross-media-name-reference"{return 0.45;}if r.source_relation=="source-conditional-cross-media-relational-reference"&&r.source_attributes.iter().any(|a|a["conditionalMutuallyLeadingStructuralReference"]==true){return 0.78;}if r.source_relation=="source-conditional-cross-media-topological-role-analogy"{return 0.56;}if r.source_relation=="source-conditional-cross-media-anchor-free-structural-analogy"&&r.source_attributes.iter().any(|a|a["conditionalAnchorFreeStructuralAnalogySupported"]==true){return 0.68;}if r.source_relation=="source-conditional-cross-media-learned-relational-role-reference"&&r.source_attributes.iter().any(|a|a["conditionalMutuallyLeadingNativeLearnedStructuralRoleReference"]==true&&a["actualCompleteCurrentCropAndRetainedFitReferenceComparison"]==true){return 0.74;}
  if r.source_attributes.iter().any(|a|a["conditionalSourceTextureRecurrenceSupported"]==true||a["conditionalSourceDistinctTextureRecurrenceSupported"]==true){return 1.4;}

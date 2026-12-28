@@ -160,7 +160,35 @@ fn geometry(a:[f64;4],b:[f64;4])->Vec<(RelationKind,bool)>{
  if a[2].min(b[2])>a[0].max(b[0])&&a[3].min(b[3])>a[1].max(b[1]){out.push((RelationKind::Overlaps,false));}else{out.push((RelationKind::Disjoint,false));}out
 }
 fn named(k:RelationKind)->&'static str{match k{RelationKind::LeftOf=>"projected left of",RelationKind::Above=>"projected above",RelationKind::Contains=>"projected containment",RelationKind::Overlaps=>"projected overlap",RelationKind::Disjoint=>"projected disjoint",RelationKind::EarlierThan=>"strictly earlier in source clock",RelationKind::SourcePart=>"source part",RelationKind::SourceConnection=>"source connection",RelationKind::RoleRecurrence=>"conditional role recurrence",RelationKind::EventParticipation=>"conditional event role",RelationKind::SemanticProposition=>"source semantic proposition",RelationKind::Other=>"other source relation"}}
-fn link_kind(v:&str)->RelationKind{if v.contains("native-compositional-role-relation")||v=="source-conditional-native-semantic-part"{RelationKind::SemanticProposition}else if v.contains("part")||v.contains("subregion")||v.contains("contain"){RelationKind::SourcePart}else if v.contains("recurr")||v.contains("continuity")||v.contains("correspond"){RelationKind::RoleRecurrence}else if v.contains("event_role")||v.contains("participant"){RelationKind::EventParticipation}else if v.contains("connect"){RelationKind::SourceConnection}else{RelationKind::Other}}
+fn link_kind(v:&str)->RelationKind{if matches!(v,"conditional_direct_original_structure_persistence_without_unique_correspondence"|"conditional_same_visible_source_membership_recurrence"){RelationKind::Other}else if v.contains("native-compositional-role-relation")||v=="source-conditional-native-semantic-part"{RelationKind::SemanticProposition}else if v.contains("part")||v.contains("subregion")||v.contains("contain"){RelationKind::SourcePart}else if v.contains("recurr")||v.contains("continuity")||v.contains("correspond"){RelationKind::RoleRecurrence}else if v.contains("event_role")||v.contains("participant"){RelationKind::EventParticipation}else if v.contains("connect"){RelationKind::SourceConnection}else{RelationKind::Other}}
+fn recording_projection_geometry(o:&Occurrence)->Option<&Value>{
+ o.source_attributes.iter().filter_map(|a|a.get("actualOriginalGraphProjectionGeometry")).find(|g|g.get("actualConditionalNativeOriginalRoleSampleProjection").is_some())
+}
+fn original_recording_frame(o:&Occurrence)->Option<super::source_native_recording_frame_projection::FrameProjection<'_>>{
+ let g=recording_projection_geometry(o)?;let f=super::source_native_recording_frame_projection::frame(g,&o.source_root,&o.source_node)?;
+ if !matches!(&o.scope,Scope::Raster{pin,coordinates}if pin==f.pin&&coordinates==g["sourceCoordinateSpace"].as_str().unwrap_or(""))||!o.source_facts.iter().any(|r|matches!(r,SourceRef::OriginalFact{source_root,source_fact_id,..}if source_root==&o.source_root&&source_fact_id==f.fact)){return None;}Some(f)
+}
+/// Original native source role recurrence, not a physical identity. Only
+/// independently supported adjacent entries in the actual original sample
+/// catalogue connect. Resource omissions, lost roles and unresolved
+/// assignment gaps cannot be interpolated into a trajectory.
+fn original_recording_recurrence(scene:&mut Scene,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ let mut work=grant["work"].as_u64().unwrap_or(10000)/9;let mut pending=0usize;let mut admitted=0usize;let mut groups=BTreeMap::<String,BTreeMap<u64,Vec<String>>>::new();
+ for o in scene.occurrences.values(){stop(c)?;if let Some(f)=original_recording_frame(o).filter(|f|f.tracked){groups.entry(o.source_node.clone()).or_default().entry(f.index).or_default().push(o.id.clone());}}
+ for slots in groups.into_values(){let ordered=slots.into_iter().collect::<Vec<_>>();for pair in ordered.windows(2){stop(c)?;if pair[0].0.checked_add(1)!=Some(pair[1].0)||pair[0].1.len()!=1||pair[1].1.len()!=1{continue;}if work==0||scene.relations.len()>=scene.relation_limit{pending+=1;continue;}work-=1;
+  let a=&pair[0].1[0];let b=&pair[1].1[0];let x=&scene.occurrences[a];let y=&scene.occurrences[b];if x.source_root!=y.source_root||x.scope==y.scope||x.source_node!=y.source_node{continue;}
+  let(Some(g),Some(h))=(recording_projection_geometry(x),recording_projection_geometry(y))else{continue};let Some(w)=super::source_native_recording_frame_projection::adjacent(g,h,&x.source_root,&x.source_node)else{continue;};let refs=x.source_facts.iter().chain(&y.source_facts).cloned().collect::<Vec<_>>();
+  if let Some(id)=scene.relation(a,b,RelationKind::RoleRecurrence,"source-conditional-native-adjacent-original-track-role-recurrence",Status::Conditional,refs,vec![]){if let Some(r)=scene.relations.get_mut(&id){if !r.source_attributes.contains(&w){r.source_attributes.push(w);}admitted+=1;}}
+ }}
+ scene.admission["actualOriginalNativeSampleRoleRecurrenceAdmission"]=json!({"actualAdmittedConditionalAdjacentSourceRoleRecurrences":admitted,"actualResourceDeferredOriginalRoleSampleRecurrences":pending,"actualUnobservedOrContestedSampleNeverInterpolated":true});Ok(())
+}
+fn observed_relation_meaning(scene:&Scene,r:&Relation)->Option<super::source_observation_relation_semantics::Meaning>{
+ if r.status!=Status::Conditional||r.source_facts.is_empty(){return None;}
+ let (a,b)=(scene.occurrences.get(&r.from)?,scene.occurrences.get(&r.to)?);
+ if a.source_root!=b.source_root||a.source_facts.is_empty()||b.source_facts.is_empty(){return None;}
+ let meaning=super::source_observation_relation_semantics::qualify(&r.source_relation,&r.source_attributes,&a.source_attributes,&b.source_attributes,&a.source_node,&b.source_node).or_else(||super::source_observation_relation_semantics::qualify_recording(&r.source_relation,&r.source_attributes,recording_projection_geometry(a)?,recording_projection_geometry(b)?,&a.source_root,&a.source_node,&b.source_node))?;
+ if (a.scope!=b.scope)!=meaning.cross_scope{return None;}Some(meaning)
+}
 fn original_graph_attribute(m:&Value,localized:bool)->Value{
  // Direct-pixel projection already has a verified original observer
  // attribute envelope. Preserve its actual body rather than wrapping it in
@@ -172,7 +200,7 @@ fn original_graph_attribute(m:&Value,localized:bool)->Value{
 fn admit_graph_nodes(scene:&mut Scene,g:&Graph,facts:&Facts,objective:&str,grant:&Value,c:&AtomicBool)->Result<(),String>{
  let(projections,contexts,node_admission)=source_scene_admission::nodes(g,facts,objective,grant,c)?;scene.admission=node_admission;
  for p in projections{stop(c)?;let n=p.node;let m=p.geometry;let roots=BTreeSet::from([n.source.clone()]);let Some((scope,b,interval))=scope_of(n,m)else{continue;};let Some(f)=m["sourceWitnessFactId"].as_str()else{continue;};let refs=facts.refs([f.into()],&roots);if refs.is_empty(){continue;}
-  let mut cues=Vec::new();for l in p.labels{let r=facts.refs([l.witness.clone()],&roots);if !r.is_empty(){cues.push(Cue{text:l.value.clone(),authority:l.kind.clone(),source_facts:r});}}
+  let mut cues=Vec::new();if let Some(name)=super::source_native_recording_frame_projection::leading_sample_name(m,&n.source,&n.id){cues.push(Cue{text:name.into(),authority:"native-source-conditional-class-hypothesis".into(),source_facts:refs.clone()});}for l in p.labels{let r=facts.refs([l.witness.clone()],&roots);if !r.is_empty(){cues.push(Cue{text:l.value.clone(),authority:l.kind.clone(),source_facts:r});}}
   let mut attrs=vec![json!({"actualOriginalGraphProjectionGeometry":m,"actualOriginalGraphProjectionGeometryDigest":fingerprint(m),"actualOriginalSourceProjectionCoordinateNamespace":m["sourceCoordinateSpace"],"actualOriginalGraphProjectionNotPhysicalExtentOrIdentity":true})];
   for body in p.measurements{if body["sourceWitnessFactId"]!=f{continue;}attrs.push(original_graph_attribute(body,true));}
   scene.observe(Occurrence{id:String::new(),source_root:n.source.clone(),source_node:n.id.clone(),scope,observation_kind:n.kind.clone(),source_facts:refs,normalized_bounds:b,source_interval:interval,source_attributes:attrs,source_cues:cues});
@@ -210,7 +238,7 @@ fn admit_graph_links(scene:&mut Scene,g:&Graph,facts:&Facts,grant:&Value,c:&Atom
   // An original cross-scope association may bind distinct samples, but
   // only when the original link evidence selects a unique endpoint in
   // each source node. Otherwise leave its temporal/role localization open.
-  if pairs.is_empty()&&alternatives.is_empty()&&matches!(kind,RelationKind::RoleRecurrence|RelationKind::EventParticipation){
+  if pairs.is_empty()&&alternatives.is_empty()&&(matches!(kind,RelationKind::RoleRecurrence|RelationKind::EventParticipation)||super::source_observation_relation_semantics::cross_scope_relation(&l.relation,&l.kind)){
    let a=as_.iter().filter(|id|source_supported(id)).collect::<Vec<_>>();let b=bs.iter().filter(|id|source_supported(id)).collect::<Vec<_>>();
    if a.len()==1&&b.len()==1{pairs.push((a[0].clone(),b[0].clone()));}
   }
@@ -234,7 +262,7 @@ fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Valu
  if !documents.is_empty()||g.source_roots.is_empty()||g.source_roots.iter().any(|r|!r.starts_with("reviewed-preview:")){let adapter=super::source_unified_artifact_scene::observe(s,objective,grant,c)?;scene.admission["actualAdaptiveOriginalArtifactProjection"]=adapter["actualAdaptiveOriginalArtifactProjection"].clone();admit_artifacts(&mut scene,&documents,&facts,&adapter,c)?;}
  let multimodal=source_unified_multimodal::admit(&mut scene,s,goal,grant,c)?;let auditory=source_unified_auditory::admit(&mut scene,s,c)?;
  for context in &mut scene.source_contexts{context.related_original_projected_occurrence_ids.extend(scene.by_node.get(&context.source_node).into_iter().flatten().filter(|id|scene.occurrences.get(*id).is_some_and(|o|o.source_root==context.source_root)).cloned());}
- admit_graph_links(&mut scene,g,&facts,grant,c)?;
+ admit_graph_links(&mut scene,g,&facts,grant,c)?;original_recording_recurrence(&mut scene,grant,c)?;
  let pair_admission=source_scene_admission::pairs(&mut scene,&mut revision,objective,grant,c)?;scene.admission["actualScopeLocalPairAdmission"]=pair_admission;
  let occurrences=scene.occurrences.values().cloned().collect::<Vec<_>>();for o in &occurrences{for cue in o.source_cues.iter().filter(|v|source_role_identity::cue_can_create_class_role(o,v)){scene.concept(&o.id,&cue.text,&cue.authority,cue.source_facts.clone(),None);}}
  // Revalidated source-disjoint transfer is kept as a hypothesis with exact

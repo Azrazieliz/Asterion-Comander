@@ -8,7 +8,9 @@ pub(super) struct Column{pub index:u32,pub label:String,pub header:Value}
 #[derive(Clone,Debug)]
 pub(super) struct Region{pub header_row:u64,pub left:u32,pub right:u32,pub last_row:u64,pub columns:Vec<Column>,pub rows:Vec<(u64,BTreeMap<u32,Value>)>,pub score:u64,pub evidence:Value}
 pub(super) fn address(s:&str)->Option<(u32,u64)>{let i=s.find(|c:char|c.is_ascii_digit())?;let(col,row)=s.split_at(i);if col.is_empty()||!col.bytes().all(|b|b.is_ascii_uppercase()){return None;}let mut n=0u32;for c in col.bytes(){n=n.checked_mul(26)?.checked_add((c-b'A'+1)as u32)?;}let r=row.parse::<u64>().ok()?;if n==0||r==0{return None;}Some((n,r))}
-fn value(c:&Value)->bool{!c["formula"].is_string()&&!c["value"].is_null()&&matches!(c["kind"].as_str(),Some("number"|"boolean"|"text"|"iso-date-text"))}
+pub(super) fn value_of(c:&Value)->&Value{if c["nativeFormulaDerivation"]["state"]=="derived"{&c["nativeFormulaDerivation"]["derivedValue"]}else{&c["value"]}}
+fn kind_of(c:&Value)->&str{if c["nativeFormulaDerivation"]["state"]=="derived"{let v=value_of(c);if v.is_number(){"number"}else if v.is_boolean(){"boolean"}else if v.is_string(){"text"}else{"blank"}}else{c["kind"].as_str().unwrap_or("")}}
+fn value(c:&Value)->bool{(!c["formula"].is_string()||c["nativeFormulaDerivation"]["state"]=="derived")&&!value_of(c).is_null()&&matches!(kind_of(c),"number"|"boolean"|"text"|"iso-date-text")}
 fn header(c:&Value)->Option<&str>{if c["formula"].is_null()&&c["kind"]=="text"{c["value"].as_str().filter(|s|!s.trim().is_empty())}else{None}}
 fn overlaps(a:&Region,b:&Region)->bool{a.header_row<=b.last_row&&b.header_row<=a.last_row&&a.left<=b.right&&b.left<=a.right}
 pub(super) fn infer(sheet:&Value)->Result<(Vec<Region>,Vec<Value>),String>{
@@ -28,7 +30,7 @@ pub(super) fn infer(sheet:&Value)->Result<(Vec<Region>,Vec<Value>),String>{
     let all_text=selected.len()>=2&&selected.values().all(|c|header(c).is_some());
     let prior_typed=observed_types.values().any(|k|k.get("number").copied().unwrap_or(0)>0||k.get("boolean").copied().unwrap_or(0)>0);
     if all_text&&prior_typed&&selected.len()==columns.len(){break;}
-    for(col,c)in &selected{*observed_types.entry(*col).or_default().entry(c["kind"].as_str().unwrap_or("").into()).or_default()+=1;}
+    for(col,c)in &selected{*observed_types.entry(*col).or_default().entry(kind_of(c).into()).or_default()+=1;}
     regions.push((r,selected));previous=r;
    }
    if regions.is_empty(){continue;}

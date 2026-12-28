@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::cell::{Cell,OnceCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[path="repository_revision_semantics.rs"] mod repository_revision_semantics;
+#[path="repository_module_state.rs"] mod repository_module_state;
 use std::sync::atomic::{AtomicBool, Ordering};
 struct Unit<'source> {
     path: String,
@@ -35,10 +36,12 @@ struct UnitBindings<'source> {
     declaration_sites: BTreeMap<String, usize>,
     unaliased_import_sites: BTreeMap<String, usize>,
     static_package_names: bool,
+    runtime_states:BTreeSet<String>,
+    runtime_only_states:BTreeSet<String>,
 }
 impl<'source> UnitBindings<'source> {
     fn admitted_symbol(&self, name: &str) -> bool {
-        self.functions.contains_key(name) || self.constants.contains_key(name)
+        self.functions.contains_key(name) || self.constants.contains_key(name)||self.runtime_states.contains(name)
             || self.symbols.contains_key(name) || self.aliases.contains_key(name)
     }
     fn checked_alias(&self, module: &str, name: &str) -> Result<Option<&NameAlias<'source>>, String> {
@@ -279,7 +282,7 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
         return Err("E_TYPE: original CPython module syntax required".into());
     }
     let body = syntax["body"].as_array().ok_or("E_SYNTAX: module body")?;
-    let path = &unit.path;
+    let path = &unit.path;let (runtime_states,runtime_only_states)=repository_module_state::inventory(body);
     let mut unit = UnitBindings {
         functions: BTreeMap::new(),
         classes: BTreeMap::new(),
@@ -292,7 +295,7 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
         declarations: BTreeSet::new(),
         declaration_sites: BTreeMap::new(),
         unaliased_import_sites: BTreeMap::new(),
-        static_package_names: unit.is_package && static_package_bindings(body),
+        static_package_names: unit.is_package && static_package_bindings(body),runtime_states,runtime_only_states,
     };
     for (site, statement) in body.iter().enumerate() {
         if cancel.load(Ordering::Acquire) { return Err("E_CANCELLED: repository lexical admission".into()); }
@@ -301,10 +304,10 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
             let mut names = Vec::new();
             module_bindings(statement, &mut names);
             for name in names {
-                if !unit.declarations.insert(name.clone()) {
-                    return Err("E_UNSUPPORTED: repeated or shadowed module binding requires temporal initialization semantics".into());
+                if !unit.declarations.insert(name.clone())&&(!unit.runtime_states.contains(&name)||matches!(kind(statement),"FunctionDef"|"AsyncFunctionDef"|"ClassDef"|"ImportFrom")||unit.functions.contains_key(&name)||unit.classes.contains_key(&name)||unit.modules.contains_key(&name)||unit.unaliased_modules.contains_key(&name)){
+                    return Err("E_UNSUPPORTED: rebound source function/class/import module binding requires distinct temporal declaration identities".into());
                 }
-                unit.declaration_sites.insert(name, site);
+                unit.declaration_sites.entry(name).or_insert(site);
             }
         }
         match kind(statement) {
@@ -408,7 +411,7 @@ fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBo
         .keys()
         .chain(unit.constants.keys())
         .chain(unit.aliases.keys())
-        .any(|n| unit.symbols.contains_key(n) || unit.modules.contains_key(n) || unit.unaliased_modules.contains_key(n))
+        .any(|n| (unit.symbols.contains_key(n)&&!unit.runtime_states.contains(n)) || unit.modules.contains_key(n) || unit.unaliased_modules.contains_key(n))
     {
         return Err("E_UNSUPPORTED: source declaration shadows an import; module execution ordering required".into());
     }
@@ -435,13 +438,16 @@ struct ResolvedSymbol {
     module: String,
     symbol: String,
     constant: bool,
+    stateful:bool,
     route: Vec<(String, String)>,
 }
-fn resolve_symbol(
+fn resolve_symbol(units:&BTreeMap<String,Unit<'_>>,module:&str,symbol:&str,cancel:&AtomicBool)->Result<ResolvedSymbol,String>{resolve_symbol_mode(units,module,symbol,cancel,false)}
+fn resolve_symbol_mode(
     units: &BTreeMap<String, Unit<'_>>,
     module: &str,
     symbol: &str,
     cancel: &AtomicBool,
+    live:bool,
 ) -> Result<ResolvedSymbol, String> {
     let mut module = module.to_owned();
     let mut symbol = symbol.to_owned();
@@ -461,12 +467,13 @@ fn resolve_symbol(
             !unit.declaration_sites.get(&symbol).is_some_and(|site| site < before)) {
             return Err(format!("E_DEPENDENCY: source binding {module}.{symbol} is not available at the alias declaration"));
         }
+        if live&&unit.runtime_states.contains(&symbol){return Ok(ResolvedSymbol{module,symbol,constant:true,stateful:true,route});}
         if unit.functions.contains_key(&symbol) || unit.constants.contains_key(&symbol) {
             let constant = unit.constants.contains_key(&symbol);
             if constant && !alias_frontiers.is_empty() && !immutable_literal(unit.constants[&symbol]) {
                 return Err("E_UNSUPPORTED: static alias to a shared mutable original value".into());
             }
-            return Ok(ResolvedSymbol { module, symbol, constant, route });
+            return Ok(ResolvedSymbol { module, symbol, constant,stateful:false, route });
         }
         if let Some(alias) = unit.checked_alias(&module, &symbol)? {
             alias_frontiers.entry(module.clone()).and_modify(|before| *before = (*before).min(alias.site)).or_insert(alias.site);
@@ -574,13 +581,25 @@ struct Linker<'a, 'source> {
     pending: VecDeque<(String, String)>,
     routes: BTreeMap<(String, String), Vec<(String, String)>>,
     used_modules: BTreeSet<String>,
+    module_state_enabled:bool,
+    module_bindings:BTreeSet<(String,String)>,
+    prepared_module_state:BTreeMap<String,Vec<(usize,Vec<Value>)>>,
+    prepared_module_required:BTreeMap<String,BTreeSet<String>>,
+    prepared_global_activation:BTreeSet<String>,
 }
 impl<'a, 'source> Linker<'a, 'source> {
     fn reference(&mut self, module: &str, symbol: &str) -> Result<ResolvedSymbol, String> {
-        let resolved = resolve_symbol(self.units, module, symbol, self.cancel)?;
+        let mut resolved = resolve_symbol_mode(self.units,module,symbol,self.cancel,self.module_state_enabled)?;
         self.used_modules.extend(resolved.route.iter().map(|(module, _)| module.clone()));
-        if !resolved.constant {
-            self.pending.push_back((resolved.module.clone(), resolved.symbol.clone()));
+        if !resolved.constant&&!resolved.stateful{self.pending.push_back((resolved.module.clone(),resolved.symbol.clone()));}
+        if resolved.stateful{self.module_bindings.extend(resolved.route.iter().cloned());}
+        else if self.module_state_enabled&&!resolved.constant&&resolved.route.len()>1{
+            // A from-import of a source callable captures the actual value at
+            // that declaration, rather than fabricating a permanently live
+            // reference to the exporting module name. Preserve the final
+            // original declaration in the callable link closure as well.
+            for pair in resolved.route.iter().take(resolved.route.len()-1){self.module_bindings.insert(pair.clone());}
+            resolved.stateful=true;
         }
         self.routes.entry((module.into(), symbol.into())).or_insert_with(|| resolved.route.clone());
         Ok(resolved)
@@ -631,7 +650,7 @@ impl<'a, 'source> Linker<'a, 'source> {
             }
             if unit.declarations.contains(&name) && !loading_original_child { return Ok(None); }
             if !self.units.contains_key(&child) { return Ok(None); }
-            if !unit.static_package_names || unit.declarations.contains("__getattr__") {
+            if (!unit.static_package_names&&!self.module_state_enabled)||unit.declarations.contains("__getattr__") {
                 return Err(format!("E_DEPENDENCY: {child} is not an unambiguous original submodule binding"));
             }
             return Ok(Some((child, evidence)));
@@ -659,7 +678,16 @@ impl<'a, 'source> Linker<'a, 'source> {
             resolved
         } else { return Ok(None); };
         if unit.mutated_namespaces.contains(root) {
-            return Err(format!("E_UNSUPPORTED: imported namespace {root} is mutated by the original module"));
+            let stateful=self.module_state_enabled&&resolve_symbol_mode(self.units,&target,symbol,self.cancel,true).is_ok_and(|binding|binding.stateful);
+            if !stateful{
+                let original=&self.units[module];let syntax=if let Some(syntax)=original.syntax{syntax}else{original.native_syntax.get().ok_or("E_INTEGRITY: original namespace mutation syntax missing")?.as_ref().map_err(Clone::clone)?};
+                fn member_write(node:&Value,root:&str,symbol:&str,bindings:&UnitBindings)->bool{
+                    if matches!(kind(node),"FunctionDef"|"AsyncFunctionDef"|"Lambda"){return false;}
+                    if matches!(node["ctx"]["_type"].as_str(),Some("Store"|"Del")){if let Some((name,parts))=attribute_path(node){if parts.last().copied()==Some(symbol){let mut name=name.to_owned();let mut seen=BTreeSet::new();while seen.insert(name.clone()){if name==root{return true;}let Some(alias)=bindings.aliases.get(&name)else{break;};name=alias.target.to_owned();}}}}
+                    match node{Value::Array(a)=>a.iter().any(|n|member_write(n,root,symbol,bindings)),Value::Object(o)=>o.values().any(|n|member_write(n,root,symbol,bindings)),_=>false}
+                }
+                if !self.module_state_enabled||member_write(syntax,root,symbol,unit){return Err(format!("E_UNSUPPORTED: source imported namespace member {root}.{symbol} is rebound outside a live value slot"));}
+            }
         }
         self.used_modules.extend(exporting_units);
         // Keep any supplied parent package bytes in the verified closure;
@@ -684,13 +712,16 @@ impl<'a, 'source> Linker<'a, 'source> {
         let target = if kind(node) == "Name" && node["ctx"]["_type"] == "Load" {
             let name = node["id"].as_str().ok_or("E_SYNTAX: definition-time source name")?;
             let unit = self.units[module].bindings(module, self.cancel)?;
-            if !unit.admitted_symbol(name) { return Ok(()); }
+            if !unit.admitted_symbol(name) { if matches!(name,"__name__"|"__package__"){let value=if name=="__name__"||self.units[module].is_package{module.to_owned()}else{module.rsplit_once('.').map(|(parent,_)|parent.to_owned()).unwrap_or_default()};*node=json!({"_type":"Constant","value":value});}return Ok(()); }
             Some((name.to_owned(), module.to_owned(), name.to_owned()))
         } else if kind(node) == "Attribute" && node["ctx"]["_type"] == "Load" {
             let Some((root, _)) = attribute_path(node) else { return Ok(()); };
             let Some((target, symbol)) = self.module_attribute(node, module, &BTreeSet::new())? else { return Ok(()); };
             Some((root.to_owned(), target, symbol))
-        } else { return Ok(()); };
+        } else {
+            if !literal(node)&&!node.is_null(){match node{Value::Array(a)=>for n in a{self.definition_time_default(n,module,before,depth+1)?;},Value::Object(o)=>for n in o.values_mut(){self.definition_time_default(n,module,before,depth+1)?;},_=>{}}self.rewrite(node,module,&BTreeSet::new(),depth+1)?;}
+            return Ok(());
+        };
         let Some((binding, target_module, symbol)) = target else { return Ok(()); };
         let unit = self.units[module].bindings(module, self.cancel)?;
         let site = if unit.unaliased_modules.contains_key(&binding) {
@@ -705,12 +736,13 @@ impl<'a, 'source> Linker<'a, 'source> {
             && !declarations.get(name).is_some_and(|site| *site < before)) {
             return Err(format!("E_DEPENDENCY: alias for {module}.{binding} reaches a binding declared after the function"));
         }
-        if !resolved.constant || !immutable_literal(self.units[&resolved.module].bindings(&resolved.module, self.cancel)?.constants[&resolved.symbol]) {
-            return Err(format!("E_UNSUPPORTED: default {module}.{binding} needs nonliteral or shared mutable initialization"));
+        if !self.module_state_enabled&&(!resolved.constant||!self.units[&resolved.module].bindings(&resolved.module,self.cancel)?.constants.get(&resolved.symbol).is_some_and(|v|immutable_literal(v))){
+            return Err(format!("E_UNSUPPORTED: default {module}.{binding} needs module-state initialization"));
         }
         self.load_constant(node, &resolved)
     }
     fn load_constant(&self, node: &mut Value, resolved: &ResolvedSymbol) -> Result<(), String> {
+        if resolved.stateful{*node=repository_module_state::resolved_binding(node,resolved);return Ok(());}
         if !resolved.constant {
             // Preserve a source-owned callable reference as its exact
             // qualified identity. The value frontend materializes only
@@ -812,8 +844,10 @@ impl<'a, 'source> Linker<'a, 'source> {
         if depth > 256 {
             return Err("E_RESOURCE: repository lexical linkage nesting".into());
         }
-        if kind(node) == "Constant" {
-            return Ok(());
+        if repository_module_state::marked(node)||kind(node)=="Global"&&node["_asterionSourceGlobalsResolved"]==true{return Ok(());}
+        if kind(node) == "Constant" {return Ok(());}
+        if kind(node)=="Attribute"&&matches!(node["ctx"]["_type"].as_str(),Some("Store"|"Del")){
+            if let Some((target,symbol))=self.module_attribute(node,module,locals)?{let resolved=self.reference(&target,&symbol)?;if !resolved.stateful{return Err("E_SCOPE: source module attribute write requires an admitted live original value slot".into());}return self.load_constant(node,&resolved);}
         }
         if kind(node)=="Raise"{
             // Source-owned exceptional exits are never ambient exception
@@ -847,6 +881,7 @@ impl<'a, 'source> Linker<'a, 'source> {
                 self.rewrite(&mut node["args"][key], module, locals, depth + 1)?;
             }
             if let Some(decorators)=node["decorator_list"].as_array_mut(){for decorator in decorators{self.rewrite(decorator,module,locals,depth+1)?;}}
+            repository_module_state::mark_function_globals(self,module,node)?;
             let mut nested = locals.clone();
             collect_locals(node, &mut nested, true);
             return self.rewrite(&mut node["body"], module, &nested, depth + 1);
@@ -874,6 +909,7 @@ impl<'a, 'source> Linker<'a, 'source> {
             return Ok(());
         }
         if kind(node) == "Call" {
+            if repository_module_state::marked(&node["func"]){for key in ["args","keywords"]{self.rewrite(&mut node[key],module,locals,depth+1)?;}return Ok(());}
             let unit = self.units[module].bindings(module, self.cancel)?;
             let builtin_isinstance=!locals.contains("isinstance")&&!unit.declarations.contains("isinstance");
             let target = if kind(&node["func"]) == "Name" {
@@ -897,8 +933,7 @@ impl<'a, 'source> Linker<'a, 'source> {
             if let Some((m, s)) = target {
                 if let Some(symbol)=self.original_source_async_builtin(&m,&s,&mut BTreeSet::new())?{node["func"]=self.original_async_ast(&node["func"],&symbol);}
                 else{let resolved = self.reference(&m, &s)?;
-                 if resolved.constant {return Err("E_TYPE: original repository constant is not callable".into());}
-                 node["func"] = json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});}
+                 if resolved.stateful{self.load_constant(&mut node["func"],&resolved)?;}else{if resolved.constant {return Err("E_TYPE: original repository constant is not callable".into());}node["func"] = json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});}}
              }else if kind(&node["func"])=="Attribute"&&node["func"]["attr"].as_str().is_some_and(super::python_frontend::value_method_name){
                 self.rewrite(&mut node["func"]["value"],module,locals,depth+1)?;
             }else if kind(&node["func"])!="Name"{
@@ -940,7 +975,7 @@ impl<'a, 'source> Linker<'a, 'source> {
                     self.load_constant(node, &resolved)?;
                 } else if unit.declarations.contains(&id) {
                     return Err(format!("E_UNSUPPORTED: declared repository binding {module}.{id} is not an admitted value"));
-                }
+                }else if matches!(id.as_str(),"__name__"|"__package__"){let value=if id=="__name__"{module.to_owned()}else if self.units[module].is_package{module.to_owned()}else{module.rsplit_once('.').map(|(parent,_)|parent.to_owned()).unwrap_or_default()};*node=json!({"_type":"Constant","value":value});}
             }
             return Ok(());
         }
@@ -981,6 +1016,24 @@ fn reached_definition_order(entry:&str,units:&BTreeMap<String,Unit>,used:&BTreeS
   Ok(())
  }
  let mut seen=BTreeSet::new();let mut out=vec![];visit(entry,units,used,reached,&mut seen,&mut out,cancel)?;for module in used{visit(module,units,used,reached,&mut seen,&mut out,cancel)?;}Ok(out)
+}
+fn source_module_events(entry:&str,linker:&Linker<'_,'_>,reached:&BTreeSet<String>)->Result<Vec<Value>,String>{
+ fn visit(module:&str,linker:&Linker<'_,'_>,reached:&BTreeSet<String>,seen:&mut BTreeSet<String>,events:&mut Vec<Value>)->Result<(),String>{
+  if !linker.used_modules.contains(module)||seen.contains(module){return Ok(());}if linker.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source module initialization ordering".into());}
+  for (index,_) in module.match_indices('.') {visit(&module[..index],linker,reached,seen,events)?;}
+  if !seen.insert(module.into()){return Ok(());}
+  let unit=&linker.units[module];let _=unit.bindings(module,linker.cancel)?;let syntax=if let Some(syntax)=unit.syntax{syntax}else{unit.native_syntax.get().ok_or("E_INTEGRITY: original initialization syntax absent")?.as_ref().map_err(Clone::clone)?};
+  let prepared=linker.prepared_module_state.get(module);let mut by_site=BTreeMap::<usize,Vec<Value>>::new();for(site,statements)in prepared.into_iter().flatten(){by_site.entry(*site).or_default().extend(statements.iter().cloned());}
+  for(site,row)in syntax["body"].as_array().ok_or("E_SYNTAX: module source initialization order")?.iter().enumerate(){match kind(row){
+   "Import"=>for alias in row["names"].as_array().into_iter().flatten(){if let Some(target)=alias["name"].as_str(){visit(target,linker,reached,seen,events)?;}},
+   "ImportFrom"=>{let target=resolve_module(module,&unit.path,row["module"].as_str().unwrap_or(""),row["level"].as_u64().unwrap_or(0))?;visit(&target,linker,reached,seen,events)?;for alias in row["names"].as_array().into_iter().flatten(){if let Some(member)=alias["name"].as_str(){let child=if target.is_empty(){member.to_owned()}else{format!("{target}.{member}")};visit(&child,linker,reached,seen,events)?;}}},
+   "FunctionDef"|"AsyncFunctionDef"=>if let Some(symbol)=row["name"].as_str(){let id=qualified(module,symbol);if reached.contains(&id){events.push(json!({"kind":"definition","module":module,"symbol":id,"originalDeclarationSite":site}));}},
+   _=>{},
+  }
+  if let Some(statements)=by_site.remove(&site){events.push(json!({"kind":"statement","module":module,"statements":statements,"originalDeclarationSite":site}));}}
+  if !by_site.is_empty(){return Err("E_INTEGRITY: source initialization crossed original declaration site".into());}Ok(())
+ }
+ let mut seen=BTreeSet::new();let mut events=vec![];visit(entry,linker,reached,&mut seen,&mut events)?;for module in &linker.used_modules{visit(module,linker,reached,&mut seen,&mut events)?;}Ok(events)
 }
 fn shift_lines(node: &mut Value, lines: u64) {
     match node {
@@ -1057,6 +1110,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     let entry = required(request, "entry")?;
     let original_module = nonempty(entry, "module")?;
     let original_symbol = nonempty(entry, "symbol")?;
+    let original_entry_module=original_module.clone();
     let entry_definition = resolve_symbol(&units, &original_module, &original_symbol, cancel)?;
     if entry_definition.constant {
         return Err("E_TYPE: executable repository entry must be an owned function".into());
@@ -1068,11 +1122,15 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         cancel,
         pending: VecDeque::from([(entry_module.clone(), entry_symbol.clone())]),
         routes: BTreeMap::from([((original_module, original_symbol.clone()), entry_route)]),
-        used_modules: entry_modules,
+        used_modules: entry_modules,module_state_enabled:snapshot["nativeSourceResourceOverlay"]!=true,module_bindings:BTreeSet::new(),prepared_module_state:BTreeMap::new(),prepared_module_required:BTreeMap::new(),prepared_global_activation:BTreeSet::new(),
     };
     let mut reached: BTreeMap<String, (String, Value)> = BTreeMap::new();
     let mut source_symbols = Vec::new();
-    while let Some((module, symbol)) = linker.pending.pop_front() {
+    loop {
+        let Some((module,symbol))=linker.pending.pop_front()else{
+            if linker.module_state_enabled{let next=linker.used_modules.iter().find(|module|linker.module_state_pending(module)).cloned();if let Some(module)=next{linker.prepare_module_state(&module)?;continue;}}
+            break;
+        };
         if cancel.load(Ordering::Acquire) {
             return Err(
                 "E_CANCELLED: repository semantic linkage; no source or state was published".into(),
@@ -1100,6 +1158,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
                 for value in defaults { linker.definition_time_default(value, &module, definition_site, 0)?; }
             }
         }
+        repository_module_state::mark_function_globals(&mut linker,&module,&mut function)?;
         let mut locals = BTreeSet::new();
         collect_locals(&function, &mut locals, true);
         if let Some(decorators)=function["decorator_list"].as_array_mut(){for decorator in decorators{linker.rewrite(decorator,&module,&BTreeSet::new(),0)?;}}
@@ -1138,14 +1197,16 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         }).collect::<Result<Vec<_>,String>>()?;
         Ok(json!({"route":definitions}))
     }).collect::<Result<Vec<_>,String>>()?;
-    let source_definition_order=if reached.values().any(|(_,definition)|definition["decorator_list"].as_array().is_some_and(|a|!a.is_empty())){reached_definition_order(&entry_module,&units,&linker.used_modules,&reached.keys().cloned().collect(),cancel)?}else{vec![]};
+    let source_module_bindings=linker.module_bindings.iter().map(|(module,symbol)|json!({"module":module,"symbol":symbol,"qualifiedBinding":qualified(module,symbol),"actualOriginalSourceBinding":true})).collect::<Vec<_>>();
+    let source_module_initialization=if linker.module_state_enabled&&(!source_module_bindings.is_empty()||linker.prepared_module_state.values().any(|events|!events.is_empty())){source_module_events(&original_entry_module,&linker,&reached.keys().cloned().collect())?}else{vec![]};
+    let source_definition_order=if reached.values().any(|(_,definition)|definition["decorator_list"].as_array().is_some_and(|a|!a.is_empty())||["defaults","kw_defaults"].iter().any(|field|definition["args"][*field].as_array().into_iter().flatten().any(|v|!v.is_null()&&!literal(v)))){reached_definition_order(&original_entry_module,&units,&linker.used_modules,&reached.keys().cloned().collect(),cancel)?}else{vec![]};
     let mut definitions = BTreeMap::new();
     for (id, (module, mut function)) in reached {
         shift_lines(&mut function, line_offsets[&module]);
         definitions.insert(id, function);
     }
     let linked = python_source::import(
-        &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"sourceDefinitionOrder":source_definition_order,"entry":qualified(&entry_module,&entry_symbol),"nativeSourceResourceOverlay":snapshot["nativeSourceResourceOverlay"]==true&&original_symbol.starts_with("__asterion_owned_")}),
+        &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"sourceDefinitionOrder":source_definition_order,"sourceModuleBindings":source_module_bindings,"sourceModuleInitialization":source_module_initialization,"entry":qualified(&entry_module,&entry_symbol),"nativeSourceResourceOverlay":snapshot["nativeSourceResourceOverlay"]==true&&original_symbol.starts_with("__asterion_owned_")}),
     )?;
     // Recover the exact original-module coordinates rather than treating
     // the synthetic joined closure as an editable file.

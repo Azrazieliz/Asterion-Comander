@@ -45,7 +45,7 @@ fn observed_collections<'a>(source:&'a Source,facts:&[EvidenceFact])->Vec<Rows<'
  // Each observed field contributes only to its physically admitted parent
  // collection(s). Nested arrays are not flattened into their parent row.
  for f in facts{
-  if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"original_json_observed_field"){continue;}
+  if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"office_derived_formula_field"|"original_json_observed_field"){continue;}
   let Some(p)=f.arguments.get(1).and_then(Value::as_str)else{continue;};
   let Some((parent,field))=p.rsplit_once('/')else{continue;};
   if field.is_empty(){continue;}
@@ -73,7 +73,7 @@ impl<'a> EvidenceIndex<'a>{
    let Some(p)=f.arguments.get(1).and_then(Value::as_str)else{continue;};
    let slot=match f.predicate.as_str(){
     "tool_observed_collection_count"|"office_observed_collection_count"|"original_json_observed_collection_count"=>&mut index.counts,
-    "tool_observed_field"|"office_observed_field"|"original_json_observed_field"=>&mut index.fields,
+    "tool_observed_field"|"office_observed_field"|"office_derived_formula_field"|"original_json_observed_field"=>&mut index.fields,
     _=>continue
    };
    slot.entry(p).or_insert(f);
@@ -84,7 +84,7 @@ impl<'a> EvidenceIndex<'a>{
   (f.arguments.get(2)==Some(value)).then_some(*f)
  }
 }
-fn witness(f:&EvidenceFact,path:&str)->Value{json!({"factId":f.id,"path":path,"observedValue":f.arguments.get(2),"sourceRoots":f.sources})}
+fn witness(f:&EvidenceFact,path:&str)->Value{json!({"factId":f.id,"path":path,"observedValue":f.arguments.get(2),"evidenceKind":if f.predicate=="office_derived_formula_field"{"native-computed-source-value"}else{"original-observed-source-value"},"sourceRoots":f.sources})}
 fn field_score(phrase:&str,path:&str)->usize{let query=query_terms(phrase);let scoped=terms(path);let terminal=terms(path.rsplit('/').next().unwrap_or(""));query.intersection(&scoped).count()+2*query.intersection(&terminal).count()}
 fn unique_field(phrase:&str,fields:impl Iterator<Item=String>)->Option<String>{let mut ranked=fields.map(|p|{let s=field_score(phrase,&p);(p,s)}).filter(|(_,s)|*s>0).collect::<Vec<_>>();ranked.sort_by(|a,b|b.1.cmp(&a.1));let first=ranked.first()?;if ranked.get(1).is_some_and(|p|p.1==first.1){None}else{Some(first.0.clone())}}
 fn row_field_score(question:&str,rows:&Rows)->usize{let mut score=field_score(question,&rows.path);score+=rows.fields.iter().map(|p|field_score(question,p)).max().unwrap_or(0);score}
@@ -118,7 +118,7 @@ pub(crate) fn ratio_query(question:&str,source:&Source,facts:&[EvidenceFact])->R
  let q=question.to_lowercase();let tokens=words(&q);let percent=tokens.iter().any(|w|w=="percentage");if !percent&&!tokens.iter().any(|w|w=="ratio"){return Ok(None);}
  let (num,den)=if let Some((a,b))=q.split_once(" to "){(a,b)}else if let Some((_,rest))=q.split_once(" of "){if let Some((den,num))=rest.split_once(" is ").or_else(||rest.split_once(" are ")){(num,den)}else{return Ok(None)}}else{return Ok(None)};
  let collection_paths=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_collection_count"|"office_observed_collection_count"|"original_json_observed_collection_count")).filter_map(|f|f.arguments.get(1).and_then(Value::as_str)).collect::<BTreeSet<_>>();
- let fields=facts.iter().filter_map(|f|{if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"original_json_observed_field"){return None;}let p=f.arguments.get(1)?.as_str()?;if p.match_indices('/').any(|(i,_)|collection_paths.contains(&p[..i])){return None;}let v=source.payload.pointer(p)?;if !v.is_number()||Some(v)!=f.arguments.get(2){return None;}Some((p.to_owned(),v.clone()))}).collect::<BTreeMap<_,_>>();let numeric=fields.keys().cloned().collect::<Vec<_>>();
+ let fields=facts.iter().filter_map(|f|{if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"office_derived_formula_field"|"original_json_observed_field"){return None;}let p=f.arguments.get(1)?.as_str()?;if p.match_indices('/').any(|(i,_)|collection_paths.contains(&p[..i])){return None;}let v=source.payload.pointer(p)?;if !v.is_number()||Some(v)!=f.arguments.get(2){return None;}Some((p.to_owned(),v.clone()))}).collect::<BTreeMap<_,_>>();let numeric=fields.keys().cloned().collect::<Vec<_>>();
  let Some(a)=unique_field(num,numeric.clone().into_iter())else{return Ok(None)};let Some(b)=unique_field(den,numeric.into_iter())else{return Ok(None)};
  execute_ratio_role_plan(source,facts,percent,a,b)
 }
@@ -203,7 +203,7 @@ pub(crate) fn execute_portable_role_contract(question:&str,operation:&str,source
   // role is sufficient; historical role order cannot determine a ratio.
   if !has("numeratorPath")||!has("denominatorPath")||!role_hints.contains_key("numeratorPath")||!role_hints.contains_key("denominatorPath"){return Ok(None);}
   let collections=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_collection_count"|"original_json_observed_collection_count"|"office_observed_collection_count")).filter_map(|f|f.arguments.get(1).and_then(Value::as_str)).collect::<BTreeSet<_>>();
-  let paths=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_field"|"original_json_observed_field"|"office_observed_field")).filter_map(|f|f.arguments.get(1)?.as_str()).filter(|p|source.payload.pointer(p).is_some_and(Value::is_number)&&!p.match_indices('/').any(|(i,_)|collections.contains(&p[..i]))).map(str::to_owned).collect::<BTreeSet<_>>();
+  let paths=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_field"|"original_json_observed_field"|"office_observed_field"|"office_derived_formula_field")).filter_map(|f|f.arguments.get(1)?.as_str()).filter(|p|source.payload.pointer(p).is_some_and(Value::is_number)&&!p.match_indices('/').any(|(i,_)|collections.contains(&p[..i]))).map(str::to_owned).collect::<BTreeSet<_>>();
   let Some(a)=unique_field(&phrases("numeratorPath"),paths.iter().cloned())else{return Ok(None);};let Some(b)=unique_field(&phrases("denominatorPath"),paths.into_iter())else{return Ok(None);};
   return execute_ratio_role_plan(source,facts,operation=="percentage",a,b);
  }
@@ -237,7 +237,7 @@ pub(crate) fn analyze_office_projection(objective:&str,root:&str,sha:&str,payloa
  let mut facts=vec![];let mut witness_map=BTreeMap::new();
  for (path,row) in provenance{let value=if row["kind"]=="collection-count"{let actual=source.payload.pointer(path).and_then(Value::as_array).ok_or("E_EVIDENCE: exact Office collection path absent")?;json!(actual.len())}else{source.payload.pointer(path).cloned().ok_or("E_EVIDENCE: exact Office scalar path absent")?};
   if row["value"]!=value{return Err("E_INTEGRITY: original Office projected value changed".into());}
-  let predicate=if row["kind"]=="collection-count"{"office_observed_collection_count"}else{"office_observed_field"};
+  let predicate=if row["kind"]=="collection-count"{"office_observed_collection_count"}else if row["kind"]=="native-derived-formula-cell"{"office_derived_formula_field"}else{"office_observed_field"};
   let id=asterion_store::operative::digest("control.office.original-relational-observation",&json!({"root":root,"originalSha256":sha,"path":path,"actualValue":value,"originalEvidence":row})).map_err(|e|e.to_string())?;
   facts.push(EvidenceFact{id:id.clone(),predicate:predicate.into(),arguments:vec![json!(source.id),json!(path),value],sources:vec![root.into()]});witness_map.insert(id,row.clone());
  }

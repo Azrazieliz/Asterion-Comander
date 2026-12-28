@@ -6,6 +6,7 @@ use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::
 #[path="office_observation/analysis.rs"]mod analysis;
 #[path="office_observation/table_regions.rs"]mod table_regions;
 #[path="office_observation/report.rs"]mod report;
+#[path="office_observation/formula_graph.rs"]mod formula_graph;
 use xml::{Tree,local};
 const SHEET:&str="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const PRESENTATION:&str="http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -64,13 +65,13 @@ fn string_runs(tree:&Tree,index:usize)->String{
  let mut text=String::new();for i in &tree.nodes[index].children{match local(&tree.nodes[*i].name){"t"=>text.push_str(&tree.nodes[*i].text),"r"=>{if let Some(n)=tree.child(*i,"t"){text.push_str(&tree.nodes[n].text);}},_=>{}}}text
 }
 fn cell_value(tree:&Tree,index:usize,shared:&[String])->Result<Value,String>{
- let t=tree.attr(index,"t").unwrap_or("n");let raw=tree.child(index,"v").map(|i|tree.nodes[i].text.clone());let formula=tree.child(index,"f").map(|i|tree.nodes[i].text.clone());let(kind,value)=match t{
+ let t=tree.attr(index,"t").unwrap_or("n");let raw=tree.child(index,"v").map(|i|tree.nodes[i].text.clone());let formula_node=tree.child(index,"f");let formula=formula_node.map(|i|tree.nodes[i].text.clone());let formula_type=formula_node.and_then(|i|tree.attr(i,"t"));let(kind,value)=match t{
  "inlineStr"=>("text",json!(tree.child(index,"is").map(|i|string_runs(tree,i)).unwrap_or_default())),
  "s"=>{let index=raw.as_ref().and_then(|s|s.parse::<usize>().ok()).ok_or_else(||fail("shared string index"))?;("text",json!(shared.get(index).ok_or_else(||fail("shared string outside table"))?))},
  "b"=>{let b=match raw.as_deref(){Some("0")=>false,Some("1")=>true,_=>return Err(fail("invalid boolean cell"))};("boolean",json!(b))},
  "n"=>if let Some(ref r)=raw{("number",serde_json::from_str::<Value>(r).ok().filter(Value::is_number).unwrap_or_else(||json!(r)))}else{("blank",Value::Null)},
  "str"=>("text",json!(raw.as_deref().unwrap_or(""))),"d"=>("iso-date-text",json!(raw.as_deref().unwrap_or(""))),"e"=>("error-text",json!(raw.as_deref().unwrap_or(""))),_=>("unsupported-type",json!(raw))};
- Ok(json!({"kind":kind,"value":value,"rawCachedValue":raw,"formula":formula,"formulaEvaluated":false,"style":tree.attr(index,"s")}))
+ Ok(json!({"kind":kind,"value":value,"rawCachedValue":raw,"formula":formula,"formulaType":formula_type,"formulaEvaluated":false,"style":tree.attr(index,"s")}))
 }
 fn spreadsheet(p:&Package,main:&str,deep:bool)->Result<Value,String>{
  let book=part_tree(p,main,SHEET,"workbook")?;let rell=relations(p,main)?;
@@ -96,7 +97,16 @@ fn model(p:&Package,mime:&str,deep:bool)->Result<Value,String>{let roots=relatio
 }
 pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["work"].as_u64().unwrap_or(10000000);let mut budget=asterion_store::owned_inference::Budget::new(memory,work);let mut package=unpack(q,&mut budget,cancel)?;
- let mime=required(q,"mime")?;let sha=required(q,"sha256")?;let original_source=required(q,"sourceRoot")?;let before=model(&package,mime,false)?;
+ let mime=required(q,"mime")?;let sha=required(q,"sha256")?;let original_source=required(q,"sourceRoot")?;let mut before=model(&package,mime,false)?;
+ let formula_requested=matches!(q["operation"].as_str(),Some("cognition.integration.office.observe"|"cognition.integration.office.analyze"|"cognition.integration.office.report"));
+ let has_formulas=before["worksheets"].as_array().into_iter().flatten().flat_map(|sheet|sheet["cells"].as_array().into_iter().flatten()).any(|cell|cell["formula"].is_string());
+ if formula_requested&&has_formulas{
+   let mut local=asterion_store::owned_inference::Budget::new(budget.max_bytes.saturating_sub(budget.live_bytes),budget.max_work.saturating_sub(budget.work));
+   let result=formula_graph::derive(&mut before,&mut local,cancel);
+   budget.charge(local.work,cancel).map_err(|e|e.to_string())?;
+   let result=result.and_then(|_|budget.reserve(before["nativePureFormulaGraph"].to_string().len()as u64*4+128).map_err(|e|e.to_string()));
+   if let Err(reason)=result{stop(cancel)?;before["nativePureFormulaGraph"]=json!({"state":"resource-or-interpretation-unresolved","unresolvedReason":reason,"originalCachedValuesUnchanged":true,"externalRetrievalPerformed":false});}
+ }
  if q["operation"]=="cognition.integration.office.observe"{return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":before,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
  if q["operation"]=="cognition.integration.office.plan"{return revision_objective::plan(q,&before);}
  if q["operation"]=="cognition.integration.office.analyze"{return analysis::answer(q,&before,memory,cancel);}

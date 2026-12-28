@@ -48,6 +48,7 @@ impl Compiler<'_>{
  }
  fn source_slice_terms(&mut self,slice:&Value,scope:&Scope,depth:usize)->Result<Vec<Value>,String>{let mut out=vec![];for field in ["lower","upper","step"]{out.push(if slice[field].is_null(){constant(Value::Null)}else{self.expression(&slice[field],scope,depth+1)?});}Ok(out)}
  pub(super) fn source_delete_target(&mut self,target:&Value,scope:&Scope,depth:usize)->Result<Vec<Value>,String>{
+  if super::python_module_state::marked(target){let actual=self.module_delete(target)?;let(b,_)=self.expression_once(actual);return Ok(vec![b]);}
   if kind(target)=="Subscript"&&self.mutable_source_values{let receiver=self.expression(&target["value"],scope,depth+1)?;let action=if kind(&target["slice"])=="Slice"{let args=self.source_slice_terms(&target["slice"],scope,depth+1)?;method(receiver,"slice_delete",args)}else{let index=self.expression(&target["slice"],scope,depth+1)?;method(receiver,"delete",vec![index])};let(binding,_)=self.expression_once(action);return Ok(vec![binding]);}
   let n=name(&target["id"])?;let cell=scope.get(&n).and_then(|v|v.get(CELL)).ok_or("E_SCOPE: source delete requires original lexical cell or mutable index")?.clone();let (binding,_)=self.expression_once(cell_clear(cell));Ok(vec![binding])
  }

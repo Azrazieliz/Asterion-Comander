@@ -12,8 +12,8 @@ use super::*;
 #[path="source_transaction_composition.rs"] mod transaction_composition;
 #[path="source_role_closure_invention.rs"] mod source_role_closure_invention;
 #[path="requirement_graph_feedback_composition.rs"] mod feedback_composition;
-#[path="requirement_graph_intrinsic_documentary.rs"] mod intrinsic_documentary;
-#[derive(Clone)]struct Mechanism{identity:String,root:String,program:Value,input:Value,output:Value,source:Value,score:usize}
+#[path="requirement_graph_intrinsic_documentary.rs"] pub(super) mod intrinsic_documentary;
+#[derive(Clone)]pub(super) struct Mechanism{pub(super) identity:String,pub(super) root:String,pub(super) program:Value,pub(super) input:Value,pub(super) output:Value,pub(super) source:Value,pub(super) score:usize}
 #[derive(Clone)]struct Node{id:u64,group:String,roles:BTreeSet<String>,options:Vec<Mechanism>,span:(usize,usize)}
 #[derive(Clone)]struct Selection{choices:Vec<Option<Mechanism>>,score:usize}
 fn normalize(s:&str)->BTreeSet<String>{words(s)}

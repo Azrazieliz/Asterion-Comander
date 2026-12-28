@@ -86,7 +86,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let profiles=goal_learning_profile::priors(s,objective,&observations,&skills);
  let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
  let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations)?;
- let composed_proofs=principle_proof_plans::evaluate(s,&principle_checks,&observations,c)?;
+ let composed_proofs=principle_proof_plans::evaluate(s,&principle_checks,&observations,grant,c)?;
  let adaptive_repairs=adaptive_concept_repair::evaluate(s,&principle_checks,&observations,c)?;
  let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills,grant,c);
  let unified_experience=goal_learning_profile::unified_experience(s,objective,root,&observations,&skills,&principle_checks,c)?;

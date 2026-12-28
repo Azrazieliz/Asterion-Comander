@@ -20,6 +20,8 @@ mod python_mutable_values;
 mod python_async_comprehensions;
 #[path="python_sync_generators.rs"]
 mod python_sync_generators;
+#[path="python_module_state.rs"]
+mod python_module_state;
 use python_runtime_closures::{CELL,RuntimeCallable,cell_read,cell_write,cell_clear};
 use python_protected::{RUNTIME_SLOT,EXCEPTION_VALUE};
 pub(super) fn exception_class_name(name:&str)->bool{python_protected::exception_class_name(name)}
@@ -445,6 +447,8 @@ struct Compiler<'a> {
     runtime_sleep_used:bool,
     original_repository_link:bool,
     mutable_source_values:bool,
+    module_initialization:bool,
+    module_binding_ids:BTreeSet<String>,
 }
 impl<'a> Compiler<'a> {
     fn fresh(&mut self) -> String {
@@ -682,6 +686,7 @@ impl<'a> Compiler<'a> {
         owned: &mut BTreeSet<String>,
     ) -> Result<Vec<Value>, String> {
         match kind(target) {
+            "Name" if python_module_state::marked(target)=>{let actual=self.module_write(target,value)?;let(b,_)=self.expression_once(actual);Ok(vec![b])},
             "Name" => {
                 let n = name(&target["id"])?;
                 let alias = self.fresh();
@@ -758,7 +763,7 @@ impl<'a> Compiler<'a> {
                 let next=self.block(rest,scope,owned,end,depth+1)?;self.statement_continuation(bindings,next)
             }
             "Nonlocal"=>self.block(rest,scope,owned,end,depth+1),
-            "Global"=>Err("E_SCOPE: original module-global mutation is outside isolated lexical cells".into()),
+            "Global"=>{self.module_global_declaration(statement)?;self.block(rest,scope,owned,end,depth+1)},
             "Delete"=>{let mut bindings=vec![];for target in statement["targets"].as_array().ok_or("E_SYNTAX: original deletion targets")?{bindings.extend(self.source_delete_target(target,&scope,depth+1)?);}let next=self.block(rest,scope,owned,end,depth+1)?;self.statement_continuation(bindings,next)}
             "Return" => {
                 if statement["value"].is_null() {
@@ -798,7 +803,7 @@ impl<'a> Compiler<'a> {
             }
             "AugAssign" if kind(&statement["target"]) == "Name" => {
                 let n = name(&statement["target"]["id"])?;
-                let left = ordinary_binding(scope.get(&n).ok_or("E_SCOPE: augmented local assignment")?)?;
+                let left = if python_module_state::marked(&statement["target"]){self.module_read(&statement["target"])?}else{ordinary_binding(scope.get(&n).ok_or("E_SCOPE: augmented local assignment")?)?};
                 let right = self.expression(&statement["value"], &scope, depth + 1)?;
                 let value = self.source_augment(left,kind(&statement["op"]),right)?;
                 let bindings =
@@ -1113,6 +1118,7 @@ impl<'a> Compiler<'a> {
             return Err("E_RESOURCE: native Python expression nesting".into());
         }
         match kind(node) {
+            "Name" if python_module_state::marked(node)=>self.module_read(node),
             "Name" => {let id=name(&node["id"])?;if let Some(symbol)=node["_asterionSourceAsyncIdentity"]["symbol"].as_str().filter(|symbol|self.original_repository_link&&node["_asterionSourceAsyncIdentity"]["module"]=="asyncio"&&node["_asterionSourceAsyncIdentity"]["isolatedVirtualLifecycleOnly"]==true&&id==format!("__asterion_source_async_{symbol}")){return self.runtime_async_builtin(symbol,depth+1);}if let Some(value)=scope.get(&id){if let Some(original)=value.get(CALLABLE).and_then(Value::as_str){self.runtime_named_callable(original,depth+1)}else if let Some(closure)=value.get(CLOSURE){self.runtime_local_callable(&closure["definition"],scope,depth+1)}else{ordinary_binding(value)}}else if self.definitions.contains_key(&id){self.runtime_named_callable(&id,depth+1)}else{Err(format!("E_SCOPE: Python global {id} lacks original value authority"))}},
             "Lambda"=>self.runtime_local_callable(node,scope,depth+1),
             "Await"=>{let coroutine=self.expression(&node["value"],scope,depth+1)?;self.runtime_await(coroutine)},
@@ -1415,13 +1421,14 @@ impl<'a> Compiler<'a> {
             let callable=self.expression(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);
         }
         let id = name(&node["func"]["id"])?;
+        if python_module_state::marked(&node["func"]){let callable=self.module_read(&node["func"])?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if node["func"].get("_asterionSourceAsyncIdentity").is_some(){let callable=self.expression(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if scope.contains_key(&id){let callable=self.expression(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if let Some(intrinsic) = self.intrinsics.get(&id).cloned() {
             return self.intrinsic(&intrinsic, args, keywords, scope, depth + 1);
         }
         if self.definitions.contains_key(&id) {
-            if kind(&self.definitions[&id])=="AsyncFunctionDef"||python_runtime_closures::sync_generator(&self.definitions[&id])||python_runtime_closures::general_decorators(&self.definitions[&id]){let callable=self.runtime_named_callable(&id,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
+            if kind(&self.definitions[&id])=="AsyncFunctionDef"||python_runtime_closures::sync_generator(&self.definitions[&id])||self.module_initialization||python_runtime_closures::memoized_definition(&self.definitions[&id]){let callable=self.runtime_named_callable(&id,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
             let signature = Signature::read(&self.definitions[&id])?;
             let (bindings,values) = self.signature_call(&signature,&id,args,keywords,scope,depth+1)?;
             return Ok(local(bindings,self.call_bound_function(&id,&signature,values)?));
@@ -1805,7 +1812,8 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
     let signature = Signature::read(definition)?;
     let params = signature.parameters();
     let intrinsics = compiler_intrinsics(source, &definitions)?;
-    let mutable_source_values=request["nativeSourceResourceOverlay"]!=true&&intrinsics.is_empty()&&definitions.values().any(python_mutable_values::requires_mutable_source);
+    let module_state=request["sourceModuleBindings"].as_array().is_some_and(|a|!a.is_empty())||request["sourceModuleInitialization"].as_array().is_some_and(|events|events.iter().any(|e|e["kind"]=="statement"));
+    let mutable_source_values=request["nativeSourceResourceOverlay"]!=true&&(module_state||intrinsics.is_empty()&&definitions.values().any(python_mutable_values::requires_mutable_source));
     let mut compiler = Compiler {
         definitions: &definitions,
         functions: BTreeMap::new(),
@@ -1821,7 +1829,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         specializations:BTreeMap::new(),
         eager_iterators:0,
         runtime_callables:BTreeMap::new(),runtime_dispatch_used:false,runtime_await_used:false,runtime_sleep_used:false,original_repository_link:request["sourcePath"]=="<exact-repository-closure>",
-        mutable_source_values,
+        mutable_source_values,module_initialization:module_state,module_binding_ids:request["sourceModuleBindings"].as_array().into_iter().flatten().filter_map(|row|row["qualifiedBinding"].as_str().map(str::to_owned)).collect(),
     };
     let scope = compiler.function_scope(&signature, &definition["body"], Scope::new(), true);
     let statements = definition["body"]
@@ -1830,14 +1838,15 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         .ok_or("E_SYNTAX: source function body")?;
     let (scope,prelude)=compiler.prepare_runtime_frame(&signature,&definition["body"],scope)?;
     let world=if compiler.virtual_source_overlay{python_protected::shared_world_slots(&definition["body"]).and_then(|(heap,trace)|Some((scope.get(&heap)?.get(CELL)?.clone(),scope.get(&trace)?.get(CELL)?.clone())))}else{None};
-    let body=if python_runtime_closures::general_decorators(definition){
+    let body=if compiler.module_initialization||python_runtime_closures::general_decorators(definition){
+        if !python_runtime_closures::general_decorators(definition)&&(python_runtime_closures::sync_generator(definition)||python_runtime_closures::async_generator(definition)){return Err("E_SCOPE: selected source generator entry requires an original consumer".into());}
         let body=compiler.call_decorated_entry(&entry,&signature)?;if kind(definition)=="AsyncFunctionDef"&&!python_runtime_closures::async_generator(definition){let body=compiler.runtime_await(body)?;compiler.source_run_lifecycle(body)}else{body}
     }else{
         let body=compiler.owned_function_body(statements,scope)?;
         if python_runtime_closures::async_generator(definition)||python_runtime_closures::sync_generator(definition){return Err("E_SCOPE: selected generator entry is lazy; an original consumer is required to observe its behavior".into());}
         if kind(definition)=="AsyncFunctionDef"{if let Some((heap,trace))=world{local(prelude,compiler.source_run_shared_lifecycle(body,heap,trace))}else{compiler.source_run_lifecycle(local(prelude,body))}}else{local(prelude,body)}
     };
-    let initializers=compiler.initialize_original_decorators(request)?;
+    let initializers=compiler.compile_module_initialization(request)?;
     let body=compiler.source_project(local(initializers,body));
     compiler.finish_runtime_dispatch();
     let compiled = program(body, &compiler.functions);
@@ -1882,6 +1891,14 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
     binding["sourceDeclaredExceptionOutcomes"]=json!(contains_declared_raise(&compiled));
     binding["actualOriginalCallableSpecializations"]=json!(compiler.specializations);
     binding["actualOriginalRuntimeCallableDeclarations"]=json!(compiler.runtime_callables.keys().collect::<Vec<_>>());
+    if compiler.module_initialization{
+        binding["actualOriginalModuleBindingIdentities"]=request["sourceModuleBindings"].clone();
+        binding["actualSourceModuleInitializationPlan"]=json!(request["sourceModuleInitialization"].as_array().into_iter().flatten().map(|event|json!({"kind":event["kind"],"module":event["module"],"sourceDeclarationSite":event["originalDeclarationSite"],"symbol":event["symbol"],"sourceStatementCount":event["statements"].as_array().map_or(0,Vec::len)})).collect::<Vec<_>>());
+        binding["actualNativeLiveModuleBindingOperationsImplemented"]=json!(true);
+        binding["actualModuleInitializationSourceReachableSliceOnly"]=json!(true);
+        binding["actualUnmodeledExternalModuleEffectsExecuted"]=json!(false);
+        binding["actualCrossExecutionModuleStatePersistenceEstablished"]=json!(false);
+    }
     binding["actualExecutionLocalLexicalCells"]=json!(true);
     binding["actualOriginalMutableSourceIdentityLowering"]=json!(compiler.mutable_source_values);
     binding["actualSourceCoroutineAwaitCompilerImplemented"]=json!(compiler.runtime_await_used);

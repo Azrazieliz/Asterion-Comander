@@ -79,9 +79,25 @@ struct Solution{
 impl Solution{
     fn root()->Self{Self{bindings:Bindings::new(),witnesses:vec![]}}
 }
+// A complete conjunction retains its original source order for evidence.
+// Search frames are independent of that order: each binding can choose the
+// most restrictive remaining relation using its current exact join postings.
+const UNASSIGNED:usize=usize::MAX;
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct JoinFrame{
+    row:Solution,
+    considered:usize,
+    best:Option<(usize,usize,usize)>, // candidate count, unbound roles, relation
+    relation:Option<usize>,
+    candidate:usize,
+}
+impl JoinFrame{
+    fn with(row:Solution)->Self{Self{row,considered:0,best:None,relation:None,candidate:0}}
+}
 fn false_value(value:&bool)->bool{!*value}
 fn is_zero(value:&u8)->bool{*value==0}
-const SCHEMA:&str="asterion.control.conjunctive-query/4";
+const SCHEMA:&str="asterion.control.conjunctive-query/5";
+const SCHEMA_V4:&str="asterion.control.conjunctive-query/4";
 const INDEXED_JOIN_SCHEMA:&str="asterion.control.conjunctive-query/3";
 const LEGACY_SCHEME:&str="asterion.control.conjunctive-query/2";
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -92,12 +108,15 @@ struct State{
     #[serde(default,skip_serializing_if="false_value")] source_conditional:bool,
     #[serde(default,skip_serializing_if="is_zero")] join_index_profile:u8,
     #[serde(default,skip_serializing_if="is_zero")] indexed_scan_profile:u8,
+    #[serde(default,skip_serializing_if="false_value")] live_join:bool,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] frontier:Vec<JoinFrame>,
+    #[serde(default,skip_serializing_if="false_value")] frontier_started:bool,
     work:u64,
 }
 impl State{
     fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&Value>,projection:Projection)->Self{
         Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),source_conditional:projection==Projection::SourceConditional,join_index_profile:1,indexed_scan_profile:1,stage:"scan".into(),slot:0,query:0,
-            summaries:vec![Summary::default();queries.len()],solutions:vec![Solution::root()],next:vec![],solution:0,candidate:0,work:0}
+            summaries:vec![Summary::default();queries.len()],solutions:vec![],next:vec![],solution:0,candidate:0,live_join:true,frontier:vec![],frontier_started:false,work:0}
     }
     fn migrate(&mut self)->bool{
         if self.schema!="asterion.control.conjunctive-query/1"{return false;}
@@ -124,7 +143,8 @@ impl State{
         }
         if self.stage!="scan"{
             self.stage="join".into();self.query=0;self.solution=0;self.candidate=0;
-            self.solutions=vec![Solution::root()];self.next.clear();
+            self.solutions=if self.live_join{vec![]}else{vec![Solution::root()]};self.next.clear();
+            self.frontier.clear();self.frontier_started=false;
             return true;
         }
         false
@@ -155,6 +175,85 @@ impl State{
                     }}
         Ok(())
     }
+    fn live_join_step(&mut self)->Result<(),String>{
+        if !self.frontier_started{
+            self.frontier_started=true;
+            self.frontier.push(JoinFrame::with(Solution{bindings:Bindings::new(),witnesses:vec![UNASSIGNED;self.queries.len()]}));
+            return Ok(());
+        }
+        let Some(frame)=self.frontier.last_mut()else{
+            // Stable result order follows original conjunct witness positions,
+            // not the opportunistic join order chosen for each binding.
+            self.solutions.sort_unstable_by(|a,b|a.witnesses.cmp(&b.witnesses));
+            self.stage="complete".into();return Ok(());
+        };
+        if let Some(q)=frame.relation{
+            let source=&frame.row;
+            let summary=&self.summaries[q];
+            let index=summary.matching_index(&source.bindings,self.source_conditional);
+            let count=index.map_or_else(||summary.candidate_count(self.source_conditional),|rows|rows.count(self.source_conditional));
+            if frame.candidate>count{return Err("E_CONTINUATION: adaptive join cursor".into());}
+            if frame.candidate==count{self.frontier.pop();return Ok(());}
+            let ordinal=frame.candidate;frame.candidate+=1;
+            let witness=if let Some(rows)=index{
+                rows.witness(ordinal,summary.positive.len(),self.source_conditional).ok_or("E_CONTINUATION: missing indexed witness")?
+            }else{ordinal};
+            let(candidate,_)=summary.candidate(witness,self.source_conditional).ok_or("E_CONTINUATION: missing adaptive candidate")?;
+            let mut bindings=source.bindings.clone();
+            if semantic::unify_atom(&self.queries[q],&candidate.atom,&mut bindings)?{
+                let mut witnesses=source.witnesses.clone();witnesses[q]=witness;
+                if witnesses.iter().all(|i|*i!=UNASSIGNED){self.solutions.push(Solution{bindings,witnesses});}
+                else{self.frontier.push(JoinFrame::with(Solution{bindings,witnesses}));}
+            }
+            return Ok(());
+        }
+        // The last relation is forced by the complete prefix. It does not
+        // need another selectivity survey of already satisfied predicates.
+        if frame.considered==0&&frame.row.witnesses.iter().filter(|&&w|w==UNASSIGNED).count()==1{
+            let q=frame.row.witnesses.iter().position(|&w|w==UNASSIGNED).ok_or("E_CONTINUATION: missing final role")?;
+            let summary=&self.summaries[q];
+            let count=summary.matching_index(&frame.row.bindings,self.source_conditional)
+                .map_or_else(||summary.candidate_count(self.source_conditional),|rows|rows.count(self.source_conditional));
+            if count==0{self.frontier.pop();return Ok(());}
+            frame.considered=self.queries.len();frame.best=Some((count,0,q));frame.relation=Some(q);return Ok(());
+        }
+        // Selectivity is renewable: examine one remaining predicate per step,
+        // never materialize an entire unfiltered Cartesian prefix.
+        if frame.considered<self.queries.len(){
+            let q=frame.considered;frame.considered+=1;
+            if frame.row.witnesses[q]!=UNASSIGNED{return Ok(());}
+            let summary=&self.summaries[q];
+            let count=summary.matching_index(&frame.row.bindings,self.source_conditional)
+                .map_or_else(||summary.candidate_count(self.source_conditional),|rows|rows.count(self.source_conditional));
+            if count==0{self.frontier.pop();return Ok(());}
+            let unbound=self.queries[q].arguments.iter().flat_map(semantic::variables)
+                .filter(|role|!frame.row.bindings.contains_key(role)).collect::<BTreeSet<_>>().len();
+            let score=(count,unbound,q);
+            if frame.best.is_none_or(|old|score<old){frame.best=Some(score);}
+            return Ok(());
+        }
+        if let Some((_,_,q))=frame.best{frame.relation=Some(q);return Ok(());}
+        if frame.row.witnesses.iter().any(|i|*i==UNASSIGNED){return Err("E_CONTINUATION: adaptive conjunction has no remaining relation".into());}
+        let frame=self.frontier.pop().ok_or("E_CONTINUATION: adaptive join frame")?;
+        self.solutions.push(frame.row);Ok(())
+    }
+    fn valid_live_join(&self)->bool{
+        if !self.live_join{return self.frontier.is_empty()&&!self.frontier_started;}
+        if self.schema!=SCHEMA||!self.next.is_empty(){return false;}
+        if !self.frontier_started&&!self.frontier.is_empty(){return false;}
+        if self.stage!="join"&&!self.frontier.is_empty(){return false;}
+        let n=self.queries.len();
+        let valid_row=|row:&Solution|row.witnesses.len()==n&&row.witnesses.iter().zip(&self.summaries).all(|(&index,summary)|
+            index==UNASSIGNED||summary.candidate(index,self.source_conditional).is_some());
+        // Full completed witnesses are checked during answer assembly.
+        // On continuation, validate the active path without revisiting
+        // every previously completed solution each quantum.
+        self.frontier.iter().enumerate().all(|(depth,frame)|
+            valid_row(&frame.row)&&frame.row.witnesses.iter().filter(|&&w|w!=UNASSIGNED).count()==depth
+            &&frame.considered<=n
+            &&frame.best.is_none_or(|(_,_,q)|q<frame.considered&&frame.row.witnesses[q]==UNASSIGNED)
+            &&frame.relation.is_none_or(|q|q<n&&frame.row.witnesses[q]==UNASSIGNED&&frame.best.is_some_and(|(_,_,best)|best==q)))
+    }
     fn step(&mut self,knowledge:&ReasonState,projection:Projection)->Result<(),String>{
         match self.stage.as_str(){
             "scan"=>{
@@ -170,6 +269,7 @@ impl State{
                 }else if self.query==self.queries.len(){self.slot+=1;self.query=0;}
                 else{self.scan_belief(knowledge,self.query,self.slot)?;self.query+=1;}
             },
+            "join" if self.live_join=>self.live_join_step()?,
             "join"=>{
                 if self.query==self.queries.len(){self.stage="complete".into();}
                 else if self.solution==self.solutions.len(){self.solutions=std::mem::take(&mut self.next);self.solution=0;self.candidate=0;self.query+=1;}
@@ -223,7 +323,7 @@ impl State{
         let mut bindings_seen=BTreeSet::new();
         let mut exact_count=!wanted.is_empty();
         for row in &self.solutions{
-            if row.witnesses.len()!=self.summaries.len(){return Err("E_CONTINUATION: incomplete joined evidence".into());}
+            if row.witnesses.len()!=self.summaries.len()||row.witnesses.contains(&UNASSIGNED){return Err("E_CONTINUATION: incomplete joined evidence".into());}
             let conditional_row=self.source_conditional&&row.witnesses.iter().zip(&self.summaries)
                 .any(|(&i,summary)|i>=summary.positive.len());
             let mut evidence=Vec::new();let mut contrary=Vec::new();let mut contradicted=false;
@@ -303,11 +403,12 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         return Err("E_TYPE: separate grounded alternatives required".into());
     }
     let (mut s,restarted_join)=if let Some(v)=checkpoint{let mut s:State=decode(v,"conjunctive query checkpoint")?;
-        if !matches!(s.schema.as_str(),SCHEMA|INDEXED_JOIN_SCHEMA|LEGACY_SCHEME|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
+        if !matches!(s.schema.as_str(),SCHEMA|SCHEMA_V4|INDEXED_JOIN_SCHEMA|LEGACY_SCHEME|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
         }
-        if s.join_index_profile>1||s.indexed_scan_profile>1||(s.schema==SCHEMA&&(s.join_index_profile!=1||s.indexed_scan_profile!=1))||
-            (s.schema!=SCHEMA&&s.indexed_scan_profile!=0)||
+        if s.join_index_profile>1||s.indexed_scan_profile>1||(matches!(s.schema.as_str(),SCHEMA|SCHEMA_V4)&&(s.join_index_profile!=1||s.indexed_scan_profile!=1))||
+            (!matches!(s.schema.as_str(),SCHEMA|SCHEMA_V4)&&s.indexed_scan_profile!=0)||
+            (s.schema==SCHEMA&&!s.live_join)||!s.valid_live_join()||
             (s.schema=="asterion.control.conjunctive-query/1"&&s.join_index_profile!=0){
             return Err("E_CONTINUATION: unsupported conjunctive index profile".into());
         }
@@ -315,7 +416,7 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         // witness offsets. Upgrade its version rather than allowing an older
         // runtime to interpret those offsets as legacy full-scan positions.
         if s.schema==LEGACY_SCHEME&&s.join_index_profile==1{s.schema=INDEXED_JOIN_SCHEMA.into();}
-        if s.schema!=SCHEMA&&!matches!(s.stage.as_str(),"scan"|"join"|"complete"){
+        if !matches!(s.stage.as_str(),"scan"|"join"|"complete"){
             return Err("E_CONTINUATION: legacy query phase".into());
         }
         let mut restarted=s.migrate();
@@ -331,12 +432,26 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
     while s.stage!="complete"&&s.work-start<limit{
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"cancelled"});break;}
         if size>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":size});break;}
-        let rows=s.summaries.iter().map(|r|r.positive.len()+r.negative.len()+r.conditional.len()).sum::<usize>()+s.next.len();s.step(knowledge,projection)?;
-        let after=s.summaries.iter().map(|r|r.positive.len()+r.negative.len()+r.conditional.len()).sum::<usize>()+s.next.len();
-        if after>rows{size=size.saturating_add((after-rows)as u64*8192);}
+        let scanned=s.stage=="scan";let q=s.query;let rows=if scanned&&q<s.summaries.len(){let r=&s.summaries[q];(r.positive.len(),r.negative.len(),r.conditional.len())}else{(0,0,0)};
+        let before=(s.next.len(),s.frontier.len(),s.solutions.len());s.step(knowledge,projection)?;
+        if scanned&&q<s.summaries.len(){
+            let r=&s.summaries[q];
+            let added=if r.positive.len()>rows.0{r.positive.last()}else if r.negative.len()>rows.1{r.negative.last()}else if r.conditional.len()>rows.2{r.conditional.last()}else{None};
+            if let Some(row)=added{size=size.saturating_add(crate::cognition::workspace::serialized_extent(row)?.saturating_mul(16));}
+        }
+        // Active search depth is bounded by the conjunction, not by the number
+        // of partial combinations. When it contracts, reclaim its actual
+        // accounted memory without rescanning all retained completed proofs.
+        if s.frontier.len()>before.1{if let Some(frame)=s.frontier.last(){size=size.saturating_add(crate::cognition::workspace::serialized_extent(frame)?.saturating_mul(8));}}
+        if s.solutions.len()>before.2{if let Some(row)=s.solutions.last(){size=size.saturating_add(crate::cognition::workspace::serialized_extent(row)?.saturating_mul(8));}}
+        if s.next.len()>before.0{if let Some(row)=s.next.last(){size=size.saturating_add(crate::cognition::workspace::serialized_extent(row)?.saturating_mul(8));}}
+        // Re-anchor from real resident serialization before a conservative
+        // running estimate would suspend work, or periodically after popping
+        // frames/legacy levels. No original source scan or proof is replayed.
+        if size>memory||((s.work-start)&255)==0{size=crate::cognition::workspace::serialized_extent(&s)?.saturating_mul(8);}
     }
     let complete=s.stage=="complete";let answer=if complete{s.answer(knowledge,projection)?}else{Value::Null};
-    Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join,"exactScalarJoinIndex":s.join_index_profile==1,"indexedBeliefScan":s.indexed_scan_profile==1}}))
+    Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join,"exactScalarJoinIndex":s.join_index_profile==1,"indexedBeliefScan":s.indexed_scan_profile==1,"adaptiveBindingJoin":s.live_join}}))
 }
 
 #[cfg(test)]

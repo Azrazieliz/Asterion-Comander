@@ -56,7 +56,13 @@ pub(super) fn polyglot_coordinator_package(p:&Value,state:Option<&str>,input:&Va
 pub(super) fn polyglot_node_coordinator_package(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{js_package(p,state,input,output,objective)}
 fn py_package(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{
  let emitted=source_backends::emit(&json!({"program":p,"language":"python"}))?;let engine=nonempty(&emitted["generatedFiles"][0],"source")?;
- let abi=emitted["pythonInputAbi"].as_str().ok_or("E_SCOPE: original Python source backend ABI required")?;let argument=if abi=="historical logical problem payload"{"data['problem']"}else if abi=="exact complete native input value"{"data"}else{return Err("E_SCOPE: unqualified Python package ABI".into());};
+ let abi=emitted["pythonInputAbi"].as_str().ok_or("E_SCOPE: original Python source backend ABI required")?;py_package_from_engine(engine,abi,state,input,output,objective)
+}
+/// Package an independently constructed ordinary Python coordinator using
+/// the same exact typed interface and CLI; no generic native source emitter
+/// or substitute implementation is invoked for this original source body.
+pub(super) fn py_ordinary_package(engine:&str,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{py_package_from_engine(engine.to_owned(),"exact complete native input value",None,input,output,objective)}
+fn py_package_from_engine(engine:String,abi:&str,state:Option<&str>,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{let argument=if abi=="historical logical problem payload"{"data['problem']"}else if abi=="exact complete native input value"{"data"}else{return Err("E_SCOPE: unqualified Python package ABI".into());};
  let input_literal=json!(input.to_string());let output_literal=json!(output.to_string());
  let system=format!("import json\nfrom engine import solve\nfrom interfaces import shape\nINPUT=json.loads({input_literal})\nOUTPUT=json.loads({output_literal})\nSTATE_FIELD={state}\ndef run(data):\n    if not shape(INPUT,data): raise ValueError('input does not satisfy inferred interface')\n    result=solve({argument})\n    if not shape(OUTPUT,result): raise ValueError('result does not satisfy inferred interface')\n    return result\n",state=state.map(|s|json!(s).to_string()).unwrap_or("None".into()));
  let cli="import argparse,json,sys\nfrom system import run,STATE_FIELD\nfrom state_store import step\np=argparse.ArgumentParser();p.add_argument('--state');a=p.parse_args()\ntry:\n    data=json.load(sys.stdin);result=step(a.state,data,run,STATE_FIELD) if a.state else run(data);print(json.dumps(result,ensure_ascii=False,allow_nan=False))\nexcept Exception as error:\n    print(str(error),file=sys.stderr);sys.exit(1)\n";

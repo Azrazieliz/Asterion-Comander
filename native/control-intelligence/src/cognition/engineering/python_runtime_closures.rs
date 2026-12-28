@@ -39,6 +39,7 @@ pub(super) fn async_context_declaration(definition:&Value)->bool{
  async_generator(definition)&&definition["decorator_list"].as_array().is_some_and(|a|a.len()==1&&a[0]["_asterionSourceAsyncIdentity"]["module"]=="contextlib"&&a[0]["_asterionSourceAsyncIdentity"]["symbol"]=="asynccontextmanager"&&a[0]["_asterionSourceAsyncIdentity"]["isolatedVirtualLifecycleOnly"]==true)
 }
 pub(super) fn general_decorators(definition:&Value)->bool{definition["decorator_list"].as_array().is_some_and(|a|!a.is_empty())&&!sync_context_declaration(definition)&&!async_context_declaration(definition)}
+pub(super) fn memoized_definition(definition:&Value)->bool{general_decorators(definition)||super::python_module_state::dynamic_defaults(definition)}
 fn decorator_initializer(symbol:&str)->String{format!("$python-native-definition-decorator-init:{symbol}")}
 fn decorator_identity(symbol:&str)->String{format!("$python-native-definition-decorated:{symbol}")}
 pub(super) fn generator_request(value:Value,argument:Value,mode:&str)->Value{json!({"op":"source.async.generator_request","value":value,"argument":argument,"mode":mode})}
@@ -118,7 +119,7 @@ impl Compiler<'_>{
  pub(super) fn runtime_named_callable(&mut self,id:&str,depth:usize)->Result<Value,String>{
   let definition=self.definitions.get(id).ok_or("E_SCOPE: original callable declaration unavailable")?.clone();let signature=Signature::read(&definition)?;if (async_context_declaration(&definition)||sync_context_declaration(&definition))&&!self.original_repository_link{return Err("E_SCOPE: context decorator requires exact original repository import authority".into());}
   self.runtime_callables.entry(id.into()).or_insert_with(||RuntimeCallable{signature:signature.clone(),captures:vec![],asynchronous:kind(&definition)=="AsyncFunctionDef",generator:async_generator(&definition)||sync_generator(&definition),context_manager:async_context_declaration(&definition)||sync_context_declaration(&definition)});
-  if general_decorators(&definition){
+  if self.module_initialization||memoized_definition(&definition){
    let initializer=decorator_initializer(id);let identity=decorator_identity(id);
    if !self.functions.contains_key(&initializer)&&!self.active.contains(&initializer){
     self.active.insert(initializer.clone());self.function(id)?;
@@ -132,23 +133,35 @@ impl Compiler<'_>{
  /// Initialize each reached original module binding once at declaration
  /// time, before the selected entry executes. A decorator referencing a
  /// later decorated binding observes its actual missing initialization.
+ pub(super) fn initialize_original_callable(&mut self,id:&str)->Result<Option<Value>,String>{
+  if !self.definitions.get(id).is_some_and(|d|self.module_initialization||memoized_definition(d)){return Ok(None);}
+  self.runtime_named_callable(id,0)?;let value=json!({"op":"source.cell.memo","identity":decorator_identity(id),"value":{"op":"call","name":decorator_initializer(id),"args":[]}});let(b,_)=self.expression_once(value);Ok(Some(b))
+ }
  pub(super) fn initialize_original_decorators(&mut self,request:&Value)->Result<Vec<Value>,String>{
   let mut order=request["sourceDefinitionOrder"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
-  let mut missing=self.definitions.iter().filter(|(id,d)|general_decorators(d)&&!order.contains(id)).map(|(id,d)|(d["lineno"].as_u64().unwrap_or(u64::MAX),id.clone())).collect::<Vec<_>>();missing.sort();order.extend(missing.into_iter().map(|(_,id)|id));
+  let mut missing=self.definitions.iter().filter(|(id,d)|memoized_definition(d)&&!order.contains(id)).map(|(id,d)|(d["lineno"].as_u64().unwrap_or(u64::MAX),id.clone())).collect::<Vec<_>>();missing.sort();order.extend(missing.into_iter().map(|(_,id)|id));
   let mut seen=BTreeSet::new();let mut bindings=vec![];
-  for id in order{if !seen.insert(id.clone())||!self.definitions.get(&id).is_some_and(general_decorators){continue;}self.runtime_named_callable(&id,0)?;let value=json!({"op":"source.cell.memo","identity":decorator_identity(&id),"value":{"op":"call","name":decorator_initializer(&id),"args":[]}});let(b,_)=self.expression_once(value);bindings.push(b);}
+  for id in order{if !seen.insert(id.clone()){continue;}if let Some(binding)=self.initialize_original_callable(&id)?{bindings.push(binding);}}
   Ok(bindings)
  }
  pub(super) fn call_decorated_entry(&mut self,id:&str,signature:&Signature)->Result<Value,String>{
-  if signature.parameters().iter().any(|name|signature.sentinel(name)){return Err("E_SCOPE: decorated source entry has unresolved Ellipsis omission binding".into());}
   self.runtime_dispatch_used=true;let callable=self.runtime_named_callable(id,0)?;let (binding,callable)=self.expression_once(callable);let mut bindings=vec![binding];
   let input=|name:&str|json!({"op":"input","path":format!("/{}",analysis::escape(name))});
-  let mut positional=json!({"op":"array","items":signature.positional.iter().map(|n|self.source_import(input(n))).collect::<Vec<_>>()});
-  if let Some(vararg)=&signature.vararg{let values=self.source_import(input(vararg));positional=json!({"op":"concat","args":[positional,self.source_read(values)]});}
-  let mut named=record(signature.keyword_only.iter().map(|n|(n.clone(),self.source_import(input(n)))));
+  let mut positional=constant(json!([]));let mut named=constant(json!({}));let mut gap=constant(json!(false));
+  for (index,n) in signature.positional.iter().enumerate(){
+   let (b,pair)=self.expression_once(input(n));bindings.push(b);
+   let (present,value)=if signature.sentinel(n){(at(pair.clone(),json!(0)),self.source_import(at(pair,json!(1))))}else{(constant(json!(true)),self.source_import(pair))};
+   let(b,value)=self.expression_once(value);bindings.push(b);
+   let append=json!({"op":"concat","args":[positional.clone(),{"op":"array","items":[value.clone()]}]});
+   let gap_append=if index<signature.positional_only{typed_failure("TypeError","original positional-only argument follows an omitted positional-only binding")}else{positional.clone()};
+   let next=choose(present.clone(),choose(gap.clone(),gap_append,append),positional);let(b,v)=self.expression_once(next);bindings.push(b);positional=v;
+   if index>=signature.positional_only{let part=record([(n.clone(),value)]);let next=choose(json!({"op":"and","items":[gap.clone(),present.clone()]}),source_value("merge_keywords",vec![named.clone(),part]),named);let(b,v)=self.expression_once(next);bindings.push(b);named=v;}
+   let next_gap=json!({"op":"or","items":[gap,{"op":"not","value":present}]});let(b,v)=self.expression_once(next_gap);bindings.push(b);gap=v;
+  }
+  if let Some(vararg)=&signature.vararg{let values=self.source_import(input(vararg));let(b,values)=self.expression_once(self.source_read(values));bindings.push(b);let empty=raw_equal(json!({"op":"length","value":values.clone()}),constant(json!(0)));let invalid=json!({"op":"and","items":[gap,{"op":"not","value":empty}]});let next=choose(invalid,typed_failure("TypeError","extra original positional arguments cannot follow omitted positional binding"),json!({"op":"concat","args":[positional,values]}));let(b,v)=self.expression_once(next);bindings.push(b);positional=v;}
+  for n in &signature.keyword_only{let(b,pair)=self.expression_once(input(n));bindings.push(b);let (present,value)=if signature.sentinel(n){(at(pair.clone(),json!(0)),self.source_import(at(pair,json!(1))))}else{(constant(json!(true)),self.source_import(pair))};let part=record([(n.clone(),value)]);let next=choose(present,source_value("merge_keywords",vec![named.clone(),part]),named);let(b,v)=self.expression_once(next);bindings.push(b);named=v;}
   if let Some(kwarg)=&signature.kwarg{let more=self.source_import(input(kwarg));named=source_value("merge_keywords",vec![named,self.source_read(more)]);}
-  let (args_binding,args)=self.expression_once(positional);bindings.push(args_binding);let (kwargs_binding,kwargs)=self.expression_once(named);bindings.push(kwargs_binding);
-  Ok(local(bindings,json!({"op":"call","name":DISPATCH,"args":[callable,args,kwargs]})))
+  Ok(local(bindings,json!({"op":"call","name":DISPATCH,"args":[callable,positional,named]})))
  }
  pub(super) fn runtime_local_callable(&mut self,definition:&Value,scope:&Scope,depth:usize)->Result<Value,String>{
   if depth>256{return Err("E_RESOURCE: source lexical capture nesting".into());}let signature=Signature::read(definition)?;if (async_context_declaration(definition)||sync_context_declaration(definition))&&!self.original_repository_link{return Err("E_SCOPE: async context decorator requires exact original repository import authority".into());}

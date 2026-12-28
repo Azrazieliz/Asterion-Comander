@@ -118,6 +118,7 @@ struct Machine {
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_cells:BTreeMap<u64,SourceCell>,
     #[serde(default,skip_serializing_if="zero_u64")] next_source_cell:u64,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_defaults:BTreeMap<String,Value>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_module_values:BTreeMap<String,Value>,
     #[serde(default,skip_serializing_if="source_async_vm::Runtime::idle")] source_async:source_async_vm::Runtime,
     base_bytes:u64,
     #[serde(skip)] failed_native_work:u64,
@@ -138,6 +139,14 @@ fn cell_bytes(cell:&SourceCell)->u64{192u64.saturating_add(value_bytes(&cell.val
 fn source_cell_error(class:&str,message:&str)->String{native_program::source_exception::domain(class,message).to_string()}
 fn cell_primitive(m:&mut Machine,expression:&Value,memory:u64)->Result<Value,String>{
  let op=expression["op"].as_str().ok_or("E_CONTINUATION: source cell operation")?;let operand=&expression["value"]["value"];
+ if matches!(op,"source.cell.module-read"|"source.cell.module-write"|"source.cell.module-delete"){
+  let identity=expression["identity"].as_str().filter(|n|!n.is_empty()).ok_or("E_TYPE: original source module binding identity")?;
+  return match op{
+   "source.cell.module-read"=>{let value=m.source_module_values.get(identity).ok_or_else(||source_cell_error("NameError","original module name has not been initialized"))?;if live_bytes(m).saturating_add(value_bytes(value))>memory{return Err("E_RESOURCE: source module value read needs memory".into());}Ok(value.clone())},
+   "source.cell.module-write"=>{let prior=m.source_module_values.get(identity).map_or(0,value_bytes);let extra=if m.source_module_values.contains_key(identity){0}else{128+identity.len()as u64};if live_bytes(m).saturating_sub(prior).saturating_add(value_bytes(operand)).saturating_add(extra)>memory{return Err("E_RESOURCE: source module binding replacement needs memory".into());}m.source_module_values.insert(identity.into(),operand.clone());Ok(Value::Null)},
+   "source.cell.module-delete"=>{if m.source_module_values.remove(identity).is_none(){return Err(source_cell_error("NameError","original module name is not defined"));}Ok(Value::Null)},_=>unreachable!(),
+  };
+ }
  if op=="source.cell.new"{
   let initialized=expression["initialized"].as_bool().ok_or("E_TYPE: source cell initialization flag")?;let value=if initialized{operand.clone()}else{Value::Null};let cell=SourceCell{initialized,value,container:false,container_order:None,container_version:0};
   if live_bytes(m).saturating_add(cell_bytes(&cell)).saturating_add(256)>memory{return Err("E_RESOURCE: source lexical cell needs larger memory grant".into());}
@@ -160,7 +169,7 @@ fn collect_source_cells(m:&mut Machine){
  if m.source_cells.is_empty()&&m.source_async.idle(){return;}
  fn visit(value:&Value,cells:&mut std::collections::BTreeSet<u64>,tasks:&mut std::collections::BTreeSet<u64>){if let Some(id)=cell_id(value){cells.insert(id);return;}source_async_vm::referenced_tasks(value,tasks);match value{Value::Array(a)=>for v in a{visit(v,cells,tasks)},Value::Object(o)=>for v in o.values(){visit(v,cells,tasks)},_=>{}}}
  let mut cells=std::collections::BTreeSet::new();let mut tasks=std::collections::BTreeSet::new();
- for frame in &m.frames{for v in frame.scope.values.values(){visit(&v.value,&mut cells,&mut tasks);}for v in &frame.values{visit(v,&mut cells,&mut tasks);}visit(&frame.accumulator,&mut cells,&mut tasks);}for collection in m.collections.values(){for v in collection.items.iter().chain(&collection.output){visit(v,&mut cells,&mut tasks);}}if let Some(v)=&m.pending{visit(v,&mut cells,&mut tasks);}if let Some(v)=&m.result{visit(v,&mut cells,&mut tasks);}for value in m.source_defaults.values(){visit(value,&mut cells,&mut tasks);}
+ for frame in &m.frames{for v in frame.scope.values.values(){visit(&v.value,&mut cells,&mut tasks);}for v in &frame.values{visit(v,&mut cells,&mut tasks);}visit(&frame.accumulator,&mut cells,&mut tasks);}for collection in m.collections.values(){for v in collection.items.iter().chain(&collection.output){visit(v,&mut cells,&mut tasks);}}if let Some(v)=&m.pending{visit(v,&mut cells,&mut tasks);}if let Some(v)=&m.result{visit(v,&mut cells,&mut tasks);}for value in m.source_defaults.values().chain(m.source_module_values.values()){visit(value,&mut cells,&mut tasks);}
  let mut root_cells=std::collections::BTreeSet::new();let mut root_tasks=std::collections::BTreeSet::new();m.source_async.initial_task_roots(&mut tasks,&mut |value|visit(value,&mut root_cells,&mut root_tasks));cells.extend(root_cells);tasks.extend(root_tasks);
  let mut scanned_cells=std::collections::BTreeSet::new();let mut scanned_tasks=std::collections::BTreeSet::new();loop{let new_cells=cells.iter().filter(|id|!scanned_cells.contains(*id)).copied().collect::<Vec<_>>();let new_tasks=tasks.iter().filter(|id|!scanned_tasks.contains(*id)).copied().collect::<Vec<_>>();if new_cells.is_empty()&&new_tasks.is_empty(){break;}
   for id in new_cells{scanned_cells.insert(id);if let Some(cell)=m.source_cells.get(&id){if cell.initialized{visit(&cell.value,&mut cells,&mut tasks);}}}
@@ -180,7 +189,7 @@ fn live_bytes(m:&Machine)->u64{
     let frames=m.frames.iter().fold(0u64,|n,f|n.saturating_add(512+f.path.len()as u64)
         .saturating_add(f.scope.bytes)
         .saturating_add(f.values.iter().map(value_bytes).sum::<u64>()).saturating_add(value_bytes(&f.accumulator)));
-    m.base_bytes.saturating_add(frames).saturating_add(m.source_async.resident_bytes()).saturating_add(m.collections.values().map(|c|c.resident_bytes).sum::<u64>()).saturating_add(m.source_cells.values().map(cell_bytes).sum::<u64>()).saturating_add(m.source_defaults.iter().map(|(key,value)|128+(key.len()as u64)+value_bytes(value)).sum::<u64>())
+    m.base_bytes.saturating_add(frames).saturating_add(m.source_async.resident_bytes()).saturating_add(m.collections.values().map(|c|c.resident_bytes).sum::<u64>()).saturating_add(m.source_cells.values().map(cell_bytes).sum::<u64>()).saturating_add(m.source_defaults.iter().chain(m.source_module_values.iter()).map(|(key,value)|128+(key.len()as u64)+value_bytes(value)).sum::<u64>())
         .saturating_add(m.pending.as_ref().map(value_bytes).unwrap_or(0)).saturating_add(m.result.as_ref().map(value_bytes).unwrap_or(0))
 }
 fn new_collection(m:&mut Machine,items:Vec<Value>)->Result<u64,String>{
@@ -244,7 +253,7 @@ fn fresh(program: &Value, input: &Value) -> Result<Machine, String> {
     let m = Machine {schema:SCHEMA.into(), program:Arc::new(program.clone()), input:Arc::new(input.clone()),
         program_digest:digest("control.continuation.program",program)?, input_digest:digest("control.continuation.input",input)?,
         frames:vec![Frame::new("/body".into(), Arc::new(ScopeData::default()),0)], pending:None, result:None,
-        total_steps:0, native_work:0, revision:0,collections:BTreeMap::new(),next_collection:0,source_cells:BTreeMap::new(),next_source_cell:0,source_defaults:BTreeMap::new(),source_async:source_async_vm::Runtime::default(),
+        total_steps:0, native_work:0, revision:0,collections:BTreeMap::new(),next_collection:0,source_cells:BTreeMap::new(),next_source_cell:0,source_defaults:BTreeMap::new(),source_module_values:BTreeMap::new(),source_async:source_async_vm::Runtime::default(),
         base_bytes:value_bytes(program).saturating_add(value_bytes(input)).saturating_add(2048),failed_native_work:0,source_internal_work:0};
     Ok(m)
 }
@@ -506,6 +515,8 @@ fn operand_paths(e:&Value)->Result<Vec<String>,String>{
         "source.exception-matches"=>&["value","classes"],
         "source.cell.new"|"source.cell.read"|"source.cell.take"|"source.cell.clear"=>&["value"],
         "source.cell.write"=>&["value","replacement"],
+        "source.cell.module-write"=>&["value"],
+        "source.cell.module-read"|"source.cell.module-delete"=>&[],
         "source.container.new"|"source.container.dictionary"|"source.container.construct_dict"|"source.container.default"|"source.container.import"|"source.container.read"|"source.container.project"|"source.container.iterable"|"source.container.iterator"|"source.container.kind"=>&["value"],
         "source.container.binary"|"source.container.augment"|"source.container.next"|"source.container.same"|"source.container.compare"=>&["value","replacement"],
         "source.container.method"|"source.container.slice"=>&["value","arguments"],

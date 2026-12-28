@@ -104,13 +104,13 @@ pub(super) fn record(s:&mut Interaction,actual:&Value,output:&Value)->R<()>{
  s.answers["actualValueFreeExecutionProfile"]=sealed;Ok(())
 }
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
- s.discourse[KEY].as_array().into_iter().flatten().chain(s.discourse[PRINCIPLES].as_array().into_iter().flatten()).chain(s.discourse[CREDIBILITY].as_array().into_iter().flatten()).chain(s.discourse[STRATEGIES].as_array().into_iter().flatten()).chain(s.discourse[STRATEGY_WITNESSES].as_array().into_iter().flatten()).flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
+ s.discourse[KEY].as_array().into_iter().flatten().chain(s.discourse[PRINCIPLES].as_array().into_iter().flatten()).chain(s.discourse[CREDIBILITY].as_array().into_iter().flatten()).chain(s.discourse[STRATEGIES].as_array().into_iter().flatten()).chain(s.discourse[STRATEGY_WITNESSES].as_array().into_iter().flatten()).chain(s.discourse["sourceComposedPrincipleGraphMemory"].as_array().into_iter().flatten()).flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
 }
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
- for key in [KEY,PRINCIPLES,CREDIBILITY,STRATEGIES,STRATEGY_WITNESSES]{if let Some(history)=s.discourse[key].as_array_mut(){
+ for key in [KEY,PRINCIPLES,CREDIBILITY,STRATEGIES,STRATEGY_WITNESSES,"sourceComposedPrincipleGraphMemory"]{if let Some(history)=s.discourse[key].as_array_mut(){
   history.retain(|p|!p["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|removed.contains(r)));
  }}
- if !removed.is_empty(){if let Some(discourse)=s.discourse.as_object_mut(){discourse.remove(PROCEDURAL_LEARNING);}}
+ if !removed.is_empty(){if let Some(discourse)=s.discourse.as_object_mut(){discourse.remove(PROCEDURAL_LEARNING);discourse.remove("sourceComposedPrincipleCurrentGraphFrontier");}}
 }
 /// Abstract a typed interface to its structural constraints, retaining the
 /// distinction between scalar, nullable, optional, nested and collection roles.

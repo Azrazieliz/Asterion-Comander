@@ -728,6 +728,7 @@ pub(super) fn contract_component_source_graph(p:&Value,modules:&[String],target:
  report["actualNativeReassembledDevelopmentReplays"]=json!(replays);report["actualNativeReassembledDevelopmentEquivalenceEstablished"]=json!(!replays.is_empty());report["actualNativeReassembledBehaviorIndependentlyEstablished"]=json!(false);
  if let Some(row)=files.iter_mut().find(|r|r["path"]=="checked_contract_source_graph.json"){*row=file("checked_contract_source_graph.json",report.to_string());}Ok((files,report))
 }
+pub(super) fn package_ordinary_python_project(engine:&str,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{packages::py_ordinary_package(engine,input,output,objective)}
 pub(super) fn package_inferred_source_workflow(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str,independent:&[Value],effects:Option<&Value>)->Result<(Vec<Value>,Value,bool),String>{
  packages::select(p,state,input,output,objective,&[],&BTreeSet::new(),independent,effects)
 }

@@ -17,7 +17,7 @@ fn protected(v:Value)->Value{json!({"op":"source.try","value":v})}
 // every constant, record assembly or state-preserving assignment.
 fn can_source_raise(v:&Value)->bool{
  if v["op"]=="const"{return false;}
- if v["op"].as_str().is_some_and(|op|op.starts_with("source.container.")||op.starts_with("source.async."))||matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"source.cell.memo"|"source.cell.memo-read"|"call")){return true;}
+ if v["op"].as_str().is_some_and(|op|op.starts_with("source.container.")||op.starts_with("source.async.")||op.starts_with("source.cell.module-"))||matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"source.cell.memo"|"source.cell.memo-read"|"call")){return true;}
  if v["op"]=="assert"&&v["code"].as_str().is_some_and(|s|s.starts_with("PYTHON_DECLARED_RAISE:")){return true;}
  match v{Value::Array(a)=>a.iter().any(can_source_raise),Value::Object(o)=>o.values().any(can_source_raise),_=>false}
 }
@@ -431,7 +431,7 @@ impl Compiler<'_>{
   let Some((statement,rest))=statements.split_first()else{return Ok(normal(&scope));};
   match kind(statement){
    "Pass"|"Nonlocal"=>self.protected_block(rest,scope,owned,depth+1),
-   "Global"=>Err("E_SCOPE: original module-global mutation is outside isolated lexical cells".into()),
+   "Global"=>{self.module_global_declaration(statement)?;self.protected_block(rest,scope,owned,depth+1)},
    "FunctionDef"|"AsyncFunctionDef"=>{
     let symbol=name(&statement["name"])?;let target=json!({"_type":"Name","id":symbol,"ctx":{"_type":"Store"}});let value=self.runtime_local_callable(statement,&scope,depth+1)?;
     if !can_source_raise(&value){let bindings=self.bind_target(&target,value,&mut scope,&mut owned)?;let next=self.protected_block(rest,scope,owned,depth+1)?;return self.statement_continuation(bindings,next);}
@@ -470,7 +470,7 @@ impl Compiler<'_>{
    },
    "AugAssign" if kind(&statement["target"])=="Name"=>{
     let target=&statement["target"];let n=name(&target["id"])?;
-    let left=ordinary_binding(scope.get(&n).ok_or("E_SCOPE: protected augmented local assignment")?)?;
+    let left=if super::python_module_state::marked(target){self.module_read(target)?}else{ordinary_binding(scope.get(&n).ok_or("E_SCOPE: protected augmented local assignment")?)?};
     let right=self.expression(&statement["value"],&scope,depth+1)?;
     let value=self.source_augment(left,kind(&statement["op"]),right)?;
     if !can_source_raise(&value){let bindings=self.bind_target(target,value,&mut scope,&mut owned)?;let next=self.protected_block(rest,scope,owned,depth+1)?;return self.statement_continuation(bindings,next);}
