@@ -1,0 +1,398 @@
+//! Elysium and ordinary contextual reasoning share persistent, individually
+//! source-bound native goal episodes, not just appraisal scores or proposal
+//! hashes. A later source can answer, oppose or refine an earlier actual goal.
+//! Retention never extends source access; identity/coordinate scope remains
+//! exact, and an unavailable source is not evidence that a claim became false.
+use super::*;
+use crate::cognition::semantic::{Atom,variable};
+const FIELD:&str="nativePresenceSourceGoalContinuity";
+const SCHEMA:&str="asterion.control.native-presence-source-goal-continuity/1";
+type Docs<'a>=Vec<(&'a str,&'a str,String,&'a str)>;
+
+fn reference_valid(live:&Live,r:&Value,docs:&Docs)->bool{
+    if live.valid_ref(r){return true;}
+    if r["authority"]!="selectedArtifactSpan"{return false;}
+    let(Some(root),Some(pin),Some(scope),Some(fragment),Some(a),Some(b))=(
+        r["sourceRoot"].as_str(),r["sourceArtifactSha256"].as_str(),
+        r["sourceSelectedScopeDigest"].as_str(),r["sourceByteSpanDigest"].as_str(),
+        r["sourceByteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),
+        r["sourceByteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()))else{return false;};
+    live.reviewed_roots.contains(root)&&docs.iter().any(|(x,p,d,t)|*x==root&&*p==pin&&d.as_str()==scope&&t.get(a..b).is_some_and(|v|exact_hash(v)==fragment))
+}
+fn occurrence_pin(o:&Value)->String{hash(&json!([o["sourceRoot"],o["sourceNode"],o["scope"],o["sourceFacts"],o["normalizedBounds"],o["sourceInterval"]]))}
+fn refs_of(v:&Value,live:&Live,docs:&Docs)->Option<Vec<Value>>{
+    let mut result=BTreeMap::<String,Value>::new();let mut queue=vec![v];
+    while let Some(x)=queue.pop(){
+        if x["sourceRoot"].is_string()&&(x["sourceFactDigest"].is_string()||x["sourceByteSpanDigest"].is_string()){
+            if !reference_valid(live,x,docs){return None;}result.insert(hash(x),x.clone());continue;
+        }
+        if let Some(a)=x.as_array(){queue.extend(a);}
+        else if let Some(o)=x.as_object(){queue.extend(o.values());}
+    }
+    Some(result.into_values().collect())
+}
+fn anchor(scene:&Value,id:&str,live:&Live,docs:&Docs)->Option<Value>{
+    let o=&scene["occurrences"][id];let root=o["sourceRoot"].as_str()?;
+    let refs=o["sourceFacts"].as_array()?;
+    if refs.is_empty()||!live.reviewed_roots.contains(root)||!refs.iter().all(|r|reference_valid(live,r,docs)){return None;}
+    Some(json!({"actualOriginalSourceOccurrenceId":id,"actualSourceOccurrenceDigest":occurrence_pin(o),
+        "actualOriginalSourceRoot":root,"actualExactSourceFactReferences":refs}))
+}
+fn valid_goal(r:&Value,live:&Live,docs:&Docs)->bool{
+    let roots=strings(&r["actualOriginalGoalSourceRoots"]);
+    if roots.is_empty()||!roots.is_subset(&live.roots)||r["actualOriginalGoalSource"].as_str().is_none_or(|v|!live.roots.contains(v)){return false;}
+    let Ok(a)=serde_json::from_value::<Atom>(r["actualOriginalNativeGoalAtom"].clone())else{return false;};
+    if a.validate(false).is_err(){return false;}
+    let Some(domains)=r["actualOriginalArgumentAnchorDomains"].as_array().filter(|v|v.len()==a.arguments.len())else{return false;};
+    let mut has=false;
+    for domain in domains{
+        for anchor in domain.as_array().into_iter().flatten(){
+            if !anchor["actualOriginalSourceOccurrenceId"].is_string()||!anchor["actualSourceOccurrenceDigest"].is_string()||
+                anchor["actualExactSourceFactReferences"].as_array().is_none_or(|refs|refs.is_empty()||!refs.iter().all(|r|reference_valid(live,r,docs))){return false;}
+            has=true;
+        }
+    }
+    has
+}
+fn retained(s:&Interaction,live:&Live,docs:&Docs)->Vec<Value>{
+    let state=&s.discourse[FIELD];
+    if state["schema"]!=SCHEMA||state["digest"]!=hash(&state["records"]){return vec![];}
+    let mut result=state["records"].as_array().into_iter().flatten().filter(|r|valid_goal(r,live,docs)).cloned().collect::<Vec<_>>();
+    for r in &mut result{
+        if r["actualLastSourceProofFactReferences"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().any(|x|!reference_valid(live,x,docs)))||
+            r["actualLastSourceProofRoots"].as_array().is_some_and(|_|!strings(&r["actualLastSourceProofRoots"]).is_subset(&live.roots)){
+            r["actualLastSourceGoalDisposition"]=json!("source-goal-unresolved");
+            r["actualLastNativeSourceGoalProofDigest"]=Value::Null;
+            r["actualLastSourceProofFactReferences"]=Value::Null;
+            r["actualLastSourceProofRoots"]=Value::Null;
+            r["actualLastSourceGoalScalarAnswerAlternatives"]=Value::Null;
+            r["actualPriorSourceProofNoLongerAvailable"]=json!(true);
+        }
+        if let Some(source)=r["actualLastOrdinaryNativeAttributedGoalSource"].as_str(){
+            let valid=live.roots.contains(source)&&s.knowledge.bases.iter().any(|f|f.valid.contains(s.time)&&f.sources.iter().any(|x|x==source)&&r["actualLastOrdinaryNativeAttributedGoalRevision"]==hash(&json!(f)));
+            if !valid{for key in ["actualLastOrdinaryNativeAttributedGoalSource","actualLastOrdinaryNativeAttributedGoalRevision","actualLastOrdinaryNativeAttributedGoalDisposition","actualLastOrdinaryNativeAttributedGoalAtom"]{r[key]=Value::Null;}}
+        }
+    }
+    result
+}
+pub(super) fn roots(s:&Interaction,live:&Live)->BTreeSet<String>{
+    if s.discourse[FIELD]["schema"]!=SCHEMA{return BTreeSet::new();}
+    let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
+    let mut roots=BTreeSet::new();
+    for r in retained(s,live,&docs){roots.extend(strings(&r["actualOriginalGoalSourceRoots"]));roots.extend(strings(&r["actualLastSourceProofRoots"]));if let Some(source)=r["actualLastOrdinaryNativeAttributedGoalSource"].as_str(){roots.insert(source.into());}}
+    roots
+}
+
+#[derive(Clone)]
+struct Candidate{atom:Atom,refs:Vec<Value>,roots:BTreeSet<String>,world:Option<String>,qualification:&'static str,witness:String,contested:bool}
+fn add(out:&mut BTreeMap<(String,usize),Vec<Candidate>>,atom:Atom,refs:Vec<Value>,roots:BTreeSet<String>,world:Option<String>,qualification:&'static str,witness:String,contested:bool,wanted:&BTreeSet<(String,usize)>){
+    let sig=(atom.predicate.clone(),atom.arguments.len());
+    if !wanted.contains(&sig)||refs.is_empty()||roots.is_empty()||atom.validate(true).is_err(){return;}
+    let entry=out.entry(sig).or_default();
+    if !entry.iter().any(|r|r.atom==atom&&r.world==world&&r.witness==witness){entry.push(Candidate{atom,refs,roots,world,qualification,witness,contested});}
+}
+fn inventory(scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(String,usize)>,work:&mut u64,c:&AtomicBool)->Result<BTreeMap<(String,usize),Vec<Candidate>>,String>{
+    let mut out=BTreeMap::new();
+    if scene["candidateProjectionOnly"]==true{return Ok(out);}
+    let worlds=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let hypotheses=scene["semanticHypotheses"].as_array().into_iter().flatten().filter_map(|h|h["id"].as_str().map(|id|(id,h))).collect::<BTreeMap<_,_>>();
+    for world in worlds{
+        let Some(wid)=world["conditionalSceneInterpretationId"].as_str()else{continue;};
+        let selected=|key:&str,flag:&str,id:&str|world[key].as_array().into_iter().flatten().any(|r|r["actualSourceRelationId"]==id&&r[flag]==true);
+        for row in world["actualConditionalMeaningAssignments"].as_array().into_iter().flatten(){
+            stop(c)?;if *work==0{break;}*work-=1;
+            let Some(h)=row["conditionalChosenSemanticHypothesisId"].as_str().and_then(|id|hypotheses.get(id).copied())else{continue;};
+            let(Some(p),Some(args))=(h["predicate"].as_str(),h["subjects"].as_array())else{continue;};
+            if !wanted.contains(&(p.to_owned(),args.len()))||h["counterRelations"].as_array().is_some_and(|v|!v.is_empty())||!h["conditionalReferenceRelations"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|id|selected("actualConditionalSourceRecurrenceAssignments","conditionalSharedSourceRecurrenceSelected",id))||
+                !h["modelSourceEvidenceRelations"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|id|selected("actualConditionalCrossModalAssignments","conditionalSourceAssociationSelected",id)){continue;}
+            if args.iter().any(|a|a.as_str().and_then(|id|anchor(scene,id,live,docs)).is_none()){continue;}
+            let mut proof=vec![h.clone()];
+            for id in h["conditionalReferenceRelations"].as_array().into_iter().flatten().chain(h["modelSourceEvidenceRelations"].as_array().into_iter().flatten()).filter_map(Value::as_str){proof.push(scene["relations"][id].clone());}
+            let Some(refs)=refs_of(&json!(proof),live,docs)else{continue;};
+            let roots=refs.iter().filter_map(|v|v["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+            add(&mut out,Atom{predicate:p.into(),arguments:args.clone(),negative:h["negative"]==true},refs,roots,Some(wid.into()),"selected-original-source-semantic-proposition",hash(h),false,wanted);
+        }
+    }
+    // Exact measured geometry/order remains in its original domain. A
+    // temporal adjacency never licenses a causal or physical interpretation.
+    for(id,r)in scene["relations"].as_object().into_iter().flatten(){
+        stop(c)?;if *work==0{break;}*work-=1;
+        if !matches!(r["status"].as_str(),Some("measured"|"derived")){continue;}
+        let (Some(a),Some(b))=(r["from"].as_str(),r["to"].as_str())else{continue;};
+        if scene["occurrences"][a]["scope"]!=scene["occurrences"][b]["scope"]{continue;}
+        let forms=match r["relation"].as_str().unwrap_or(""){
+            "leftOf"=>vec![("left_of",false),("right_of",true)],
+            "above"=>vec![("above",false),("below",true)],
+            "contains"=>vec![("contains",false),("inside",true)],
+            "earlierThan"=>vec![("before",false),("after",true)],
+            "overlaps"=>vec![("overlaps",false),("overlaps",true)],
+            "disjoint"=>vec![("disjoint",false),("disjoint",true)],
+            _=>continue,
+        };
+        if !forms.iter().any(|(p,_)|wanted.contains(&(p.to_string(),2))){continue;}
+        let (Some(x),Some(y))=(anchor(scene,a,live,docs),anchor(scene,b,live,docs))else{continue;};
+        let Some(rr)=r["sourceFacts"].as_array().filter(|xs|!xs.is_empty()&&xs.iter().all(|v|reference_valid(live,v,docs)))else{continue;};
+        let Some(refs)=refs_of(&json!([rr,x,y]),live,docs)else{continue;};
+        let roots=refs.iter().filter_map(|v|v["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+        for(p,reverse)in forms{
+            let args=if reverse{vec![json!(b),json!(a)]}else{vec![json!(a),json!(b)]};
+            let atom=Atom{predicate:p.into(),arguments:args,negative:false};
+            add(&mut out,atom.clone(),refs.clone(),roots.clone(),None,"measured-source-coordinate-relation",id.clone(),false,wanted);
+            for w in worlds{
+                let Some(wid)=w["conditionalSceneInterpretationId"].as_str()else{continue;};
+                if !w["actualConditionalSourceRecurrenceAssignments"].as_array().into_iter().flatten().any(|r|r["conditionalSharedSourceRecurrenceSelected"]==true&&r["actualSourceRelationId"].as_str().is_some_and(|rid|{let e=&scene["relations"][rid];e["from"]==a||e["to"]==a||e["from"]==b||e["to"]==b})){continue;}
+                if *work==0{break;}*work-=1;
+                add(&mut out,atom.clone(),refs.clone(),roots.clone(),Some(wid.into()),"measured-source-coordinate-relation-under-conditional-reference",id.clone(),false,wanted);
+            }
+        }
+    }
+    // Use the ordinary conditional native proof inventory, including
+    // cross-coordinate/source inference. A proof receipt with an expired
+    // source or no exact live original premise cannot revise an episode.
+    let live_worlds=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten()
+        .filter_map(|r|r["conditionalSceneInterpretationId"].as_str()).collect::<BTreeSet<_>>();
+    for w in scene["actualSourceConditionedHigherOrderReasoning"]["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten(){
+        let Some(world)=w["actualConditionalSceneInterpretationId"].as_str().filter(|x|live_worlds.contains(*x)||*x=="measured-source-only"&&live_worlds.is_empty())else{continue;};
+        for r in w["actualConditionalHigherOrderConclusions"].as_array().into_iter().flatten().chain(w["actualCurrentGoalConditionedNativePremiseProofs"].as_array().into_iter().flatten()){
+            stop(c)?;if *work==0{return Ok(out);}*work-=1;
+            let Ok(a)=serde_json::from_value::<Atom>(r["actualConditionalInferredAtom"].clone())else{continue;};
+            if !wanted.contains(&(a.predicate.clone(),a.arguments.len())){continue;}
+            let roots=strings(&r["actualOriginalProofSourceRoots"]);
+            if roots.is_empty()||!roots.is_subset(&live.roots){continue;}
+            let Some(refs)=refs_of(r,live,docs)else{continue;};
+            if refs.is_empty(){continue;}
+            let bound=strings(&r["actualBoundSourceOccurrenceIds"]);
+            if bound.is_empty()||bound.iter().any(|id|anchor(scene,id,live,docs).is_none()){continue;}
+            add(&mut out,a,refs,roots,Some(world.into()),"conditional-ordinary-native-source-proof",hash(r),r["actualOpposingProofInSameConditionalWorld"]==true,wanted);
+        }
+    }
+    Ok(out)
+}
+
+fn match_domain(scene:&Value,domain:&Value,actual:&str,world:Option<&str>,live:&Live,docs:&Docs)->Option<Vec<Value>>{
+    let current=anchor(scene,actual,live,docs)?;
+    for old in domain.as_array().into_iter().flatten(){
+        if old["actualOriginalSourceOccurrenceId"]==actual&&old["actualSourceOccurrenceDigest"]==current["actualSourceOccurrenceDigest"]{
+            return Some(vec![]);
+        }
+    }
+    // A selected *conditional* recurrence admits a later role reference as
+    // a candidate, not identical physical objects. Both original anchors
+    // must revalidate in the current canonical scene and original facts.
+    let wid=world?;
+    let world=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array()?.iter().find(|r|r["conditionalSceneInterpretationId"]==wid)?;
+    for old in domain.as_array().into_iter().flatten(){
+        let Some(id)=old["actualOriginalSourceOccurrenceId"].as_str()else{continue;};
+        if anchor(scene,id,live,docs).is_none_or(|v|v["actualSourceOccurrenceDigest"]!=old["actualSourceOccurrenceDigest"]){continue;}
+        for r in world["actualConditionalSourceRecurrenceAssignments"].as_array().into_iter().flatten(){
+            if r["conditionalSharedSourceRecurrenceSelected"]!=true{continue;}
+            let Some(rid)=r["actualSourceRelationId"].as_str()else{continue;};
+            let rel=&scene["relations"][rid];
+            if rel["relation"]!="roleRecurrence"||!(rel["from"]==id&&rel["to"]==actual||rel["from"]==actual&&rel["to"]==id){continue;}
+            let Some(refs)=rel["sourceFacts"].as_array().filter(|r|!r.is_empty()&&r.iter().all(|x|reference_valid(live,x,docs)))else{continue;};
+            return Some(refs.clone());
+        }
+    }
+    None
+}
+fn matching(scene:&Value,goal:&Value,candidate:&Candidate,live:&Live,docs:&Docs)->Option<Vec<Value>>{
+    let a:Atom=serde_json::from_value(goal["actualOriginalNativeGoalAtom"].clone()).ok()?;
+    if a.predicate!=candidate.atom.predicate||a.arguments.len()!=candidate.atom.arguments.len(){return None;}
+    let domains=goal["actualOriginalArgumentAnchorDomains"].as_array()?;
+    let mut bindings=BTreeMap::<String,Value>::new();let mut anchored=false;let mut refs=candidate.refs.clone();
+    for(i,(q,v))in a.arguments.iter().zip(&candidate.atom.arguments).enumerate(){
+        let domain=&domains[i];
+        if let Some(name)=variable(q){if bindings.get(name).is_some_and(|p|p!=v){return None;}bindings.insert(name.into(),v.clone());}
+        if domain.as_array().is_some_and(|d|!d.is_empty()){
+            let id=v.as_str()?;refs.extend(match_domain(scene,domain,id,candidate.world.as_deref(),live,docs)?);anchored=true;
+        }else if variable(q).is_none()&&q!=v{return None;}
+    }
+    if !anchored{return None;}
+    refs.sort_by_key(hash);refs.dedup();Some(refs)
+}
+fn disposition(rows:&[(&Candidate,Vec<Value>)],goal:&Atom)->&'static str{
+    if rows.iter().any(|(r,_)|r.contested){return "competing-source-polarities";}
+    let support=rows.iter().any(|(r,_)|r.atom.negative==goal.negative);
+    let oppose=rows.iter().any(|(r,_)|r.atom.negative!=goal.negative);
+    match(support,oppose){(true,true)=>"competing-source-polarities",(true,false)=>"conditionally-supported",(false,true)=>"conditionally-opposed",_=>"source-goal-unresolved"}
+}
+fn scalar_answers(scene:&Value,rows:&[(&Candidate,Vec<Value>)],goal:&Atom)->BTreeSet<String>{
+    let mut alternatives=BTreeSet::new();
+    for(r,_)in rows{
+        let mut values=BTreeMap::<String,Value>::new();
+        for(q,v)in goal.arguments.iter().zip(&r.atom.arguments){
+            let Some(name)=variable(q)else{continue;};
+            if v.as_str().is_some_and(|id|scene["occurrences"][id].is_object()||id.starts_with("source-semantic-event:")){continue;}
+            if v.is_boolean()||v.is_number()||v.is_string(){values.insert(name.into(),v.clone());}
+        }
+        if !values.is_empty(){alternatives.insert(hash(&json!([r.atom.negative,values])));}
+    }
+    alternatives
+}
+fn role_text(scene:&Value,id:&str)->String{
+    let o=&scene["occurrences"][id];
+    let cues=o["sourceCues"].as_array().into_iter().flatten().filter(|x|crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,x)&&
+        x["sourceFacts"].as_array().is_some_and(|a|!a.is_empty())&&x["authority"].as_str().is_some_and(|a|!a.contains("hypothesis")&&!a.contains("conditional")&&!a.contains("candidate")))
+        .filter_map(|x|x["text"].as_str()).collect::<BTreeSet<_>>();
+    if cues.len()==1{return cues.iter().next().copied().unwrap_or("source region").into();}
+    if let Some(b)=o["normalizedBounds"].as_array().filter(|v|v.len()==4){
+        if let(Some(x),Some(y),Some(a),Some(d))=(b[0].as_f64(),b[1].as_f64(),b[2].as_f64(),b[3].as_f64()){return format!("source region near ({:.2}, {:.2})",(x+a)/2.,(y+d)/2.);}
+    }
+    if let(Some(a),Some(b))=(o["sourceInterval"]["start"].as_i64(),o["sourceInterval"]["end"].as_i64()){return format!("source interval {a}–{b}");}
+    "the source-bound participant".into()
+}
+fn surface(scene:&Value,goal:&Atom,candidate:&Candidate)->Value{
+    let mut atom=candidate.atom.clone();
+    for(i,v)in atom.arguments.iter_mut().enumerate(){
+        let Some(id)=v.as_str().filter(|id|scene["occurrences"][*id].is_object())else{continue;};
+        let name=goal.arguments.get(i).and_then(Value::as_str).filter(|x|scene["occurrences"][*x].is_null());
+        *v=json!(name.map(str::to_owned).unwrap_or_else(||role_text(scene,id)));
+    }
+    json!(atom)
+}
+fn current_assertion<'a>(s:&'a Interaction,goal:&Atom)->Option<&'a Fact>{
+    // An ordinary authored statement can revise an earlier *attributed
+    // semantic claim*. It must concern the exact native literals, not a
+    // similarly named visual role or an unbound variable.
+    if s.meaning["act"]!="assert"||goal.arguments.iter().any(|v|variable(v).is_some()){return None;}
+    s.knowledge.bases.iter().find(|f|f.valid.contains(s.time)&&f.sources.iter().any(|r|r==&s.source)&&
+        f.atom.predicate==goal.predicate&&f.atom.arguments==goal.arguments&&
+        s.meaning["atoms"].as_array().is_some_and(|v|v.iter().any(|a|a==&json!(f.atom)))&&
+        !f.epistemic.conditional())
+}
+fn new_goals(s:&Interaction,live:&Live,scene:&Value,docs:&Docs,work:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+    let mut out=vec![];
+    if scene["candidateProjectionOnly"]==true{return Ok(out);}
+    for g in scene["actualSourceConditionedGoalAttention"]["actualSourceGoalObligations"].as_array().into_iter().flatten(){
+        stop(c)?;if *work==0{break;}*work-=1;
+        let scope=&g["actualOriginalPreparedNativeSourceScope"];let m=&scope["actualOriginalNativeClauseMeaning"];
+        if !matches!(m["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"compare-query"|"comparison-query")){continue;}
+        let(Some(a),Some(b),Some(text))=(scope["actualOriginalObjectiveSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),
+            scope["actualOriginalObjectiveSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()),scope["actualOriginalObjectiveClause"].as_str())else{continue;};
+        if s.text.get(a..b)!=Some(text)||scope["actualOriginalObjectiveClauseSha256"]!=exact_hash(text){continue;}
+        let native=&g["actualNativeGoalObligation"];
+        let Ok(atom)=serde_json::from_value::<Atom>(native.clone())else{continue;};
+        if atom.validate(false).is_err()||!m["atoms"].as_array().is_some_and(|v|v.contains(native)){continue;}
+        let Some(alts)=g["actualSourceArgumentAlternatives"].as_array().filter(|v|v.len()==atom.arguments.len())else{continue;};
+        let mut roots=BTreeSet::from([s.source.clone()]);let mut domains=vec![];
+        for options in alts{
+            let anchors=options.as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|id|anchor(scene,id,live,docs)).collect::<Vec<_>>();
+            // Missing original references do not broaden the candidate domain.
+            if anchors.len()!=options.as_array().map_or(0,Vec::len){domains.clear();break;}
+            for a in &anchors{if let Some(root)=a["actualOriginalSourceRoot"].as_str(){roots.insert(root.into());}for r in a["actualExactSourceFactReferences"].as_array().into_iter().flatten(){if let Some(root)=r["sourceRoot"].as_str(){roots.insert(root.into());}}}
+            domains.push(anchors);
+        }
+        if domains.len()!=atom.arguments.len()||domains.iter().all(Vec::is_empty){continue;}
+        let supported=g["actualConditionalSupportingWitnesses"].as_array().is_some_and(|v|!v.is_empty());
+        let opposed=g["actualConditionalOpposingWitnesses"].as_array().is_some_and(|v|!v.is_empty());
+        let state=match(supported,opposed){(true,true)=>"competing-source-polarities",(true,false)=>"conditionally-supported",(false,true)=>"conditionally-opposed",_=>"source-goal-unresolved"};
+        let id=hash(&json!([s.source,g["actualGoalObligationId"],native,domains]));
+        out.push(json!({"actualNativeGoalEpisodeId":id,"actualOriginalGoalSource":s.source,"actualOriginalGoalSourceSha256":exact_hash(&s.text),
+            "actualOriginalGoalSpan":[a,b],"actualOriginalGoalSourceRoots":roots,"actualOriginalNativeGoalAtom":native,
+            "actualOriginalNativeClauseMeaning":{"act":m["act"],"atoms":m["atoms"],"unresolvedReferences":m["unresolvedReferences"]},
+            "actualOriginalArgumentAnchorDomains":domains,"actualLastSourceGoalDisposition":state,
+            "actualGoalProofNotPhysicalStateOrCompleteCompoundAnswer":true}));
+    }
+    Ok(out)
+}
+pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
+    let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
+    let mut records=retained(s,live,&docs);let mut work=grant["work"].as_u64().unwrap_or(4096)/8;
+    let mut fresh_work=work/4;let initial_fresh=fresh_work;
+    let fresh=new_goals(s,live,scene,&docs,&mut fresh_work,c)?;
+    work=work.saturating_sub(initial_fresh.saturating_sub(fresh_work));
+    let wanted=records.iter().filter_map(|r|serde_json::from_value::<Atom>(r["actualOriginalNativeGoalAtom"].clone()).ok()).map(|a|(a.predicate,a.arguments.len())).collect::<BTreeSet<_>>();
+    let mut inventory_work=work/2;let initial=inventory_work;
+    let candidates=if wanted.is_empty(){BTreeMap::new()}else{inventory(scene,live,&docs,&wanted,&mut inventory_work,c)?};
+    work=work.saturating_sub(initial.saturating_sub(inventory_work));
+    let mut needs=vec![];let mut deferred=0usize;
+    for record in &mut records{
+        stop(c)?;if work==0{deferred+=1;continue;}work-=1;
+        let Ok(goal)=serde_json::from_value::<Atom>(record["actualOriginalNativeGoalAtom"].clone())else{continue;};
+        let mut matches=Vec::new();
+        for candidate in candidates.get(&(goal.predicate.clone(),goal.arguments.len())).into_iter().flatten(){
+            if work==0{break;}work-=1;
+            if let Some(r)=matching(scene,record,candidate,live,&docs){matches.push((candidate,r));}
+        }
+        let old=record["actualLastSourceGoalDisposition"].as_str().unwrap_or("source-goal-unresolved").to_owned();
+        let new=disposition(&matches,&goal);
+        let scalar=scalar_answers(scene,&matches,&goal);
+        let previous_scalar=strings(&record["actualLastSourceGoalScalarAnswerAlternatives"]);
+        let scalar_revision=!scalar.is_empty()&&!previous_scalar.is_empty()&&scalar.is_disjoint(&previous_scalar);
+        // No proof in a later projection is not a retraction. Only an
+        // actual new signed source proof can revise an established goal.
+        if new!="source-goal-unresolved"&&(new!=old||scalar_revision)&&!(old=="competing-source-polarities"&&new!="competing-source-polarities"){
+            let mut proof_roots=strings(&record["actualOriginalGoalSourceRoots"]);proof_roots.insert(s.source.clone());
+            let mut refs=vec![];for(r,f)in &matches{proof_roots.extend(r.roots.iter().cloned());refs.extend(f.iter().cloned());}
+            refs.sort_by_key(hash);refs.dedup();
+            let proof_pins=matches.iter().map(|(r,_)|r.witness.clone()).collect::<BTreeSet<_>>();
+            let representative=matches.first().map(|(r,_)|*r);
+            if let Some(r)=representative{
+                let atom=surface(scene,&goal,r);
+                let mut local=grant.clone();local["work"]=json!(work/4);
+                let realized=match dialogue::realize_document_conclusion(s,&atom,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None}.unwrap_or_else(||format!("{}{}: {}",if atom["negative"]==true{"not "}else{""},goal.predicate.replace('_'," "),atom["arguments"].as_array().into_iter().flatten().map(|v|v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", ")));
+                let statement=realized.trim().trim_end_matches(['.','。']);
+                let text=match(s.language.as_str(),new){
+                    ("fr","competing-source-polarities")=>format!("Pour la question précédente, les sources donnent maintenant des indications opposées sur {statement}. L’interprétation reste ouverte."),
+                    ("de","competing-source-polarities")=>format!("Zur früheren Frage liegen jetzt gegensätzliche Quellenhinweise vor: {statement}. Die Deutung bleibt offen."),
+                    ("ja","competing-source-polarities")=>format!("以前の質問について、資料には相反する根拠があります：{statement}。解釈は未確定です。"),
+                    (_,"competing-source-polarities")=>format!("Regarding the earlier question, source evidence now supports competing answers about {statement}. The interpretation remains unresolved."),
+                    ("fr",_)=>format!("Pour la question précédente, la nouvelle preuve de source permet cette réponse conditionnelle : {statement}."),
+                    ("de",_)=>format!("Zur früheren Frage erlaubt die neu ausgewertete Quelle diese bedingte Antwort: {statement}."),
+                    ("ja",_)=>format!("以前の質問について、今回の資料から条件付きの回答が得られました：{statement}。"),
+                    _=>format!("Regarding part of the earlier question, the newly interpreted source conditionally supports: {statement}."),
+                };
+                let key=need_key("native-continuing-source-goal-revision",record["actualNativeGoalEpisodeId"].as_str().unwrap_or(""),&json!([new,proof_pins]));
+                let current_same=s.meaning["atoms"].as_array().is_some_and(|a|a.contains(&json!(goal)));
+                if !current_same&&!statement.is_empty()&&!answer.contains(statement){needs.push(Need{key,source:record["actualOriginalGoalSource"].as_str().unwrap_or("").into(),
+                    text,kind:"native-continuing-source-goal-revision".into(),roots:proof_roots.clone(),
+                    refs:refs.iter().filter(|r|live.valid_ref(r)).cloned().collect(),score:13});}
+                record["actualLastSourceGoalDisposition"]=json!(new);
+                record["actualLastNativeSourceGoalProofDigest"]=json!(hash(&json!([proof_pins,refs])));
+                record["actualLastSourceProofFactReferences"]=json!(refs);
+                record["actualLastSourceProofRoots"]=json!(proof_roots);
+                record["actualLastSourceGoalResolutionQualifications"]=json!(matches.iter().map(|(r,_)|r.qualification).collect::<BTreeSet<_>>());
+            }
+        }
+        if !scalar.is_empty(){record["actualLastSourceGoalScalarAnswerAlternatives"]=json!(scalar);}
+        if let Some(f)=current_assertion(s,&goal){
+            let next=if f.atom.negative==goal.negative{"owner-attributed-support"}else{"owner-attributed-opposition"};
+            if record["actualLastOrdinaryNativeAttributedGoalRevision"]!=hash(&json!(f)){
+                record["actualLastOrdinaryNativeAttributedGoalRevision"]=json!(hash(&json!(f)));
+                record["actualLastOrdinaryNativeAttributedGoalDisposition"]=json!(next);
+                record["actualLastOrdinaryNativeAttributedGoalAtom"]=json!(f.atom);
+                record["actualLastOrdinaryNativeAttributedGoalSource"]=json!(s.source);
+                // Keep the new assertion distinct from original visual proof.
+                // Its current utterance is already being answered, so do not
+                // repeat a source initiative merely for acknowledging it.
+            }
+        }
+    }
+    let mut seen=records.iter().filter_map(|r|r["actualNativeGoalEpisodeId"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+    for r in fresh{if r["actualNativeGoalEpisodeId"].as_str().is_some_and(|id|seen.insert(id.into())){records.push(r);}}
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/48;
+    while !records.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(records))?.saturating_mul(2)>memory{records.remove(0);deferred+=1;}
+    let records=json!(records);
+    Ok((needs,json!({"schema":SCHEMA,"digest":hash(&records),"records":records,
+        "actualSourceGoalEpisodesDeferredOrRetired":deferred,"sameNativeGoalContextForElysiumAndOrdinaryDialogue":true,
+        "newObservationOrExecutionAuthorized":false})))
+}
+/// A prior unresolved source goal remains a candidate for an ordinary
+/// elliptical follow-up only while *every* retained occurrence anchor is
+/// present at the same exact source digest. No selected binding is invented.
+pub(super) fn contextual_templates(s:&Interaction,live:&Live,scene:&Value)->Vec<Value>{
+    let Ok(docs)=s.evidence.explanatory_document_refs()else{return vec![];};
+    let records=retained(s,live,&docs);let mut by_scope=BTreeMap::<String,Value>::new();
+    for record in records{
+        let refs=record["actualOriginalArgumentAnchorDomains"].as_array().into_iter().flatten().flat_map(|a|a.as_array().into_iter().flatten()).collect::<Vec<_>>();
+        if refs.is_empty()||refs.iter().any(|a|a["actualOriginalSourceOccurrenceId"].as_str().and_then(|id|anchor(scene,id,live,&docs)).is_none_or(|r|r["actualSourceOccurrenceDigest"]!=a["actualSourceOccurrenceDigest"])){continue;}
+        let key=hash(&json!([record["actualOriginalGoalSource"],record["actualOriginalGoalSpan"],record["actualOriginalNativeClauseMeaning"]]));
+        let row=by_scope.entry(key).or_insert_with(||json!({"actualOriginalNativeClauseMeaning":record["actualOriginalNativeClauseMeaning"],
+            "actualOriginalQueryClaimScope":{"actualOriginalObjectiveSpan":record["actualOriginalGoalSpan"],"actualRetainedSourceGoalEpisodeNotEstablishedAnswer":true},
+            "actualOriginalQuerySource":{"actualPriorOriginalOwnerSource":record["actualOriginalGoalSource"],"actualPriorOriginalOwnerSha256":record["actualOriginalGoalSourceSha256"]},
+            "actualExactOriginalOccurrenceReferences":[]}));
+        if let Some(array)=row["actualExactOriginalOccurrenceReferences"].as_array_mut(){for r in refs{if !array.contains(r){array.push(r.clone());}}}
+    }
+    by_scope.into_values().collect()
+}
+pub(super) fn field()->&'static str{FIELD}
