@@ -3,6 +3,7 @@
 //! source-local temporal proof graph must agree on every current query
 //! result. No intermediate derived atom is inserted into world memory.
 use super::super::*;
+use crate::cognition::semantic::Belief;
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};

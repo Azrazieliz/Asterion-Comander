@@ -21,6 +21,7 @@ pub(in crate::cognition) fn propose_source_conditional_compositions(witnesses:&[
 }
 pub(in crate::cognition) fn validate_retained_abstraction_manifest(stage:&Value,capsule_body:&Value)->R<()>{program_abstraction::validate_stage_manifest(stage,capsule_body)}
 pub(in crate::cognition) fn rebase_historical_abstraction(stage:&Value,origin:&Value,lease_digest:&str,authorized_content:&Value)->R<Value>{program_abstraction::rebased_history(stage,origin,lease_digest,authorized_content)}
+pub(in crate::cognition) fn actual_selected_abstraction_carrier_outcome(study:&Value,candidate:&Value,assessment:&Value,fit:&BTreeSet<String>,held:&BTreeSet<String>,cases:&Value)->R<Value>{program_abstraction::selected_carrier_outcome(study,candidate,assessment,fit,held,cases)}
 pub(in crate::cognition) fn augment_shared_program_abstraction(grammar:&Value,corpus:&Value,c:&AtomicBool)->Result<(Value,Value),String>{program_abstraction::augment(grammar,corpus,c)}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
@@ -723,8 +724,8 @@ fn incumbent_decision(v:&Value)->Value{
   "newIndependentBehavioralOrMeasuredExecutionBenefitEstablished":recommendation=="replace-exact-incumbent-after-owner-review",
   "historicalLabelsUsedToConstructAlternateCandidate":false,"activationAuthorized":false,"externalEffectsAuthorized":false})
 }
-fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value])->R<(Value,Value)>{
- let current_fit=source_rows.iter().filter(|r|r["supportKind"]=="construction"||r["supportKind"]=="source-operator").flat_map(witness_pins).collect::<BTreeSet<_>>();
+fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value],inherited:&BTreeSet<String>)->R<(Value,Value)>{
+ let current_fit=source_rows.iter().filter(|r|r["supportKind"]=="construction"||r["supportKind"]=="source-operator").flat_map(witness_pins).chain(inherited.iter().cloned()).collect::<BTreeSet<_>>();
  let current_held=source_rows.iter().filter(|r|r["supportKind"]=="independent-assessment").flat_map(witness_pins).collect::<BTreeSet<_>>();
  let cases=super::experience_kernel::executable_case_identity::assessed_cases(&v["assessment"],&v["evaluation"],source_rows,&v["mapping"],&current_fit)?;
  if v["actualIndependentIncumbentCompetition"].is_null(){return Ok((Value::Null,cases));}
@@ -888,7 +889,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if acquired["state"]=="acquired"{
                 let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;
                 let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;
-                let grammar=graph_operator::augment(&grammar,&v["corpus"])?;let abstraction_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|!r["actualPartialOriginalFitCoverage"].is_object()).cloned().collect::<Vec<_>>();let (grammar,abstraction)=program_abstraction::augment(&grammar,&json!(abstraction_corpus),c)?;v["actualSourceDisjointProgramAbstractionStudy"]=abstraction;
+                let grammar=graph_operator::augment(&grammar,&v["corpus"])?;let abstraction_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|!r["actualPartialOriginalFitCoverage"].is_object()).cloned().collect::<Vec<_>>();let protected=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|q["evaluationSourceIds"].as_array().is_some_and(|ids|ids.contains(&r["sourceId"]))).flat_map(witness_pins).collect::<BTreeSet<_>>();let macro_ledger=super::experience_kernel::structural_scope_prior_ledger(q,&protected);let empty_macro_models=Value::Null;let macro_models=if q["actualHostNativeCaseCoverageTransportComplete"]==false{&empty_macro_models}else{&macro_ledger["body"]["actualAbstractProductionCarrierScopeAssociations"]};let current_features=v["fit"].as_array().into_iter().flatten().map(|r|super::experience_kernel::executable_scope_learning::features(&r["input"])).collect::<Vec<_>>();
+                let (grammar,abstraction)=program_abstraction::augment_with_macro_scope(&grammar,&json!(abstraction_corpus),macro_models,&current_features,c)?;v["actualSourceDisjointProgramAbstractionStudy"]=abstraction;
                 if prior_scope.is_null(){if let Some(plan)=graph_operator::partial_composition_plan(&v["corpus"],&v["fit"])?{if v["actualPartialGraphCompositionPlan"]["digest"]!=plan["digest"]{v["actualPartialGraphCompositionPlan"]=plan;v["actualPartialGraphCompositionCursor"]=Value::Null;v["actualPartialGraphCompositionDone"]=json!(false);v["actualPartialGraphCompositionTurn"]=json!(true);v["actualGenericConstructionExhausted"]=json!(false);}}}
                 if prior_scope.is_object(){if let Some(search)=prior_repair::start(&prior_executable,&effective_mapping,&grammar,&v["fit"])?{v["constructionGrammar"]=grammar;v["phase"]=json!("repair-prior-executable-from-fresh-fit");v["child"]=search;return Ok(suspended(&v,Value::Null));}v["actualPriorStructuralRepairDisposition"]=json!("prior-typed-interface-not-exactly-established");}
                 // Automatically factor fixed structured outputs into
@@ -1068,7 +1070,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             {let candidate=v["candidate"].clone();program_abstraction::qualify(&mut v["actualSourceDisjointProgramAbstractionStudy"],&candidate,&assessed);}
             if assessed["state"]!="evaluated"||assessed["passed"]!=true{
                 let (sources,inherited)=acquisition_source_lineage(&v,mapping);let construction_scope=prior_repair::construction_scope(&sources,&inherited);
-                let unified_outcome=super::experience_kernel::acquired_outcome(&json!({"digest":v["candidate"]["programDigest"]}),&v["candidate"],&assessed,mapping,&sources,&Value::Null,&v["evaluation"],None)?;
+                let unified_outcome=super::experience_kernel::acquired_outcome(&json!({"digest":v["candidate"]["programDigest"]}),&v["candidate"],&assessed,mapping,&sources,&inherited,&Value::Null,&v["evaluation"],&v["actualSourceDisjointProgramAbstractionStudy"],None)?;
                 let failure=seal(&json!({"schema":"asterion.control.original-competence-failure/1",
                     "goalDigest":q["goalDraft"]["digest"],"originalObjective":mapping["originalObjective"],
                     "failedCandidateDigest":sha(&v["candidate"].to_string()),"originalAssessment":assessed,"actualProtectedGraphInputIdentityStudy":v["actualProtectedGraphInputIdentityStudy"],"actualProtectedMappedRelationalInputIdentityStudy":v["actualProtectedMappedRelationalInputIdentityStudy"],
@@ -1236,12 +1238,12 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 Err(e)=>return Ok(json!({"state":"source-derived-workflow-portable-interface-unresolved","selectedMapping":mapping,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],"actualOriginalIndependentNativeProgramPassed":true,"actualPortableInterfaceQualified":false,"actualOriginalInterfaceProofBlocker":e,"sourceDisjointEvaluationPassed":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
             };let manifest=program_abstraction::qualified_manifest(&capsule["body"]["stages"][0],&capsule["body"],&v["actualSourceDisjointProgramAbstractionStudy"],&v["candidate"],&v["assessment"])?;
             if manifest.is_object(){match native_skill::attach_qualified_abstraction_manifest(&capsule,&manifest,memory){Ok(cap)=>cap,Err(e)if e.starts_with("E_RESOURCE: native skill requires at least ")=>{let minimum=e.strip_prefix("E_RESOURCE: native skill requires at least ").and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<u64>().ok()).unwrap_or(memory.saturating_add(1));return Ok(suspended(&v,json!({"kind":"memory","minimumMemoryBytes":minimum,"detail":e})));},Err(e)=>return Err(e)}}else{capsule}};
-            let (competition,exact_cases)=portable_incumbent_decision(&v,q,&capsule,&outcome_sources)?;
+            let (competition,exact_cases)=portable_incumbent_decision(&v,q,&capsule,&outcome_sources,&inherited)?;
             if competition["actualHistoricalReplacementDeferred"]==true&&v["actualHistoricalRegressionReceipt"].is_null()&&competition["actualFreshScopedImprovementCandidate"].is_string(){
                 v["actualHistoricalRegressionTarget"]=competition["actualFreshScopedImprovementCandidate"].clone();
                 v["actualFrozenPortableCapsule"]=capsule;v["phase"]=json!("historical-original-regression");return Ok(suspended(&v,Value::Null));
             }
-            let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&competition,&v["evaluation"],Some(&exact_cases))?;
+            let unified_outcome=super::experience_kernel::acquired_outcome(&capsule,&v["candidate"],&v["assessment"],mapping,&outcome_sources,&inherited,&competition,&v["evaluation"],&v["actualSourceDisjointProgramAbstractionStudy"],Some(&exact_cases))?;
             let acquired_concept_bridge=relational_donors::acquired_concept_bridge(&v,&unified_outcome,&outcome_sources);
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
                 "actualAcquiredRelationalConceptBridge":acquired_concept_bridge,"capsule":capsule,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],

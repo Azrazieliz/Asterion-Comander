@@ -145,19 +145,19 @@ fn prepared_scope_valid(s:&Document)->Result<bool,String>{
 // memory, then admit them in exact source order; completed work is retained
 // across grants, while resource-deferred clauses retry with the full grant.
 fn prepare_independent_spans(s:&mut Document,remaining:u64,available:u64,retained:&[Value],cancel:&AtomicBool)->Result<u64,String>{
- if s.pending.is_some()||!s.focused_original_scope.is_object()||!s.language.as_str().is_none_or(|l|matches!(l,"en"|"auto")){return Ok(0);}
- let minimum=control_language_structure::embedded::required_memory().max(control_language_structure::lexical_knowledge::minimum_verification_memory()?.saturating_mul(2)).max(128<<20);
+ if s.pending.is_some()||!s.focused_original_scope.is_object(){return Ok(0);}
+ let selected=s.language.as_str().filter(|v|matches!(*v,"fr"|"de"|"ja"));let structure=if let Some(language)=selected{control_language_structure::multilingual_pack::required_memory(language)?.unwrap_or(128<<20)}else{control_language_structure::embedded::required_memory()};let minimum=structure.max(control_language_structure::lexical_knowledge::minimum_verification_memory()?.saturating_mul(2)).max(128<<20);
  let cpu=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1);
  let workers=cpu.min((available.saturating_mul(3)/4/minimum)as usize).min(remaining as usize);
  if workers<2{return Ok(0);}
  let mut jobs=vec![];
- for &(a,b)in s.spans.iter().skip(s.cursor){if jobs.len()>=workers{break;}if s.source_text[a..b].split_whitespace().count()<=9{break;}
+ for &(a,b)in s.spans.iter().skip(s.cursor){if jobs.len()>=workers{break;}if s.source_text[a..b].split_whitespace().count()<=9&&s.source_text[a..b].chars().count()<=64{break;}
   let id=original_span_identity(s,a,b)?;if s.prepared_structural_spans.contains_key(&id)||retained.iter().any(|r|r["record"]["id"]==id){continue;}jobs.push((a,b,id));
  }
  if jobs.len()<2{return Ok(0);}
  let per=available.saturating_mul(3)/4/jobs.len()as u64;
- let completed=std::thread::scope(|scope|{let source=&s.source_text;let root=&s.source_root;let model=&s.model;
-  let tasks=jobs.iter().map(|(a,b,id)|{let (a,b,id)=(*a,*b,id.clone());scope.spawn(move||{let reading=crate::cognition::workspace::document_open_reading(&source[a..b],root,model,None,false,per,cancel);(a,b,id,reading)})}).collect::<Vec<_>>();
+ let completed=std::thread::scope(|scope|{let source=&s.source_text;let root=&s.source_root;let model=&s.model;let language=s.language.as_str();
+  let tasks=jobs.iter().map(|(a,b,id)|{let (a,b,id)=(*a,*b,id.clone());scope.spawn(move||{let reading=crate::cognition::workspace::document_open_reading_in_language(&source[a..b],root,model,None,false,language,per,cancel);(a,b,id,reading)})}).collect::<Vec<_>>();
   tasks.into_iter().map(|task|task.join().map_err(|_|"E_INTERNAL: independent native document clause reader failed".to_owned())).collect::<Result<Vec<_>,String>>()
  })?;
  let mut count=0u64;for(a,b,id,reading)in completed{match reading{Ok(v)=>{let row=json!({"originalSpanId":id,"actualOriginalByteSpan":[a,b],"sourceSha256":s.source_sha256,"actualOriginalSpanSha256":asterion_store::persistence::hash(s.source_text[a..b].as_bytes()),"actualSourceScopedNativeReadCompleted":true,"reading":v,"actualIndependentParallelSourceRead":true});s.prepared_structural_spans.insert(id,row);count+=1;},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{} }}
@@ -213,7 +213,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
             // document acquisition route remains exhaustive. Unresolved
             // focused passages stay original, available for exact retrieval
             // or a subsequent full reading; they are never treated as false.
-            if s.focused_original_scope.is_object()&&s.pending.is_none()&&s.source_text[a..b].split_whitespace().count()>9&&s.language.as_str().is_none_or(|l|matches!(l,"en"|"auto")){
+            if s.focused_original_scope.is_object()&&s.pending.is_none()&&(s.source_text[a..b].split_whitespace().count()>9||s.source_text[a..b].chars().count()>64){
                 if !s.prepared_structural_spans.contains_key(&span_id){
                     let charged=prepare_independent_spans(&mut s,remaining,memory.saturating_sub(retained),retained_spans,cancel)?;
                     if charged>0{used=used.saturating_add(charged);s.work=s.work.saturating_add(charged);advanced=true;retained=extent.refresh(&s)?;}
@@ -221,7 +221,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
                     if used>=work&&!s.prepared_structural_spans.contains_key(&span_id){blocker=json!({"kind":"work-grant"});break;}
                 }
                 let prepared=s.prepared_structural_spans.remove(&span_id);let already_charged=prepared.is_some();
-                let reading=if let Some(row)=prepared{Ok(serde_json::from_value::<Option<Value>>(row["reading"].clone()).map_err(|e|e.to_string())?)}else{crate::cognition::workspace::document_open_reading(&s.source_text[a..b],&s.source_root,&s.model,None,false,memory.saturating_sub(retained),cancel)};
+                let reading=if let Some(row)=prepared{Ok(serde_json::from_value::<Option<Value>>(row["reading"].clone()).map_err(|e|e.to_string())?)}else{crate::cognition::workspace::document_open_reading_in_language(&s.source_text[a..b],&s.source_root,&s.model,None,false,s.language.as_str(),memory.saturating_sub(retained),cancel)};
                 match reading{
                     Ok(reading)=>{
                         let mut record=json!({"id":span_id,"byteStart":a,"byteEnd":b,"state":"unresolved-focused-original-structure","sourceRoot":s.source_root,"sourceRevision":s.source_revision,"sourceSha256":s.source_sha256,"originalExactSpanRetained":true,"fullInverseChartDeferredForFocusedReading":true});
@@ -300,8 +300,8 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
                 // for original document comprehension. Reuse the shared
                 // open structural interpreter, but retain claims as
                 // hypotheses with the original document/source span roots.
-                if record["state"]!="understood"&&s.language.as_str().is_none_or(|l|matches!(l,"en"|"auto")){
-                    match crate::cognition::workspace::document_open_reading(&s.source_text[a..b],&s.source_root,&s.model,None,false,memory.saturating_sub(retained),cancel){
+                if record["state"]!="understood"{
+                    match crate::cognition::workspace::document_open_reading_in_language(&s.source_text[a..b],&s.source_root,&s.model,None,false,s.language.as_str(),memory.saturating_sub(retained),cancel){
                         Ok(Some(reading))=>{
                             let (facts,rules)=claims(&reading["meaning"],&[s.source_root.clone()],&span_id)?;
                             if !facts.is_empty()||!rules.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}

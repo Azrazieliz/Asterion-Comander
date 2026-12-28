@@ -640,6 +640,41 @@ public final class ControlCognitionRuntime {
                 if(!exact||selectedOutcome==null)throw new SecurityException("retained_exact_native_executable_assessment_changed");
                 String outcomeDigest=selectedOutcome.getString("digest"),artifact=w.getString("artifactIdentity");selectedNativeOutcomes.put(outcomeDigest,selectedOutcome);
                 if(selectedNativeArtifactKeys.add(outcomeDigest+":"+artifact))selectedNativeOutcomeArtifacts.put(new JSONObject().put("outcomeDigest",outcomeDigest).put("artifactIdentity",artifact));
+            }else if("native-abstract-production-carrier-outcome".equals(w.opt("kind"))){
+                // Reopen the exact original *whole carrier* assessment and
+                // selected abstract production. A failed carrier is negative
+                // contextual evidence, never disqualification of the macro.
+                JSONArray outcomes=current==null?null:current.optJSONArray("actualNativeIndependentOutcomes");JSONObject selectedOutcome=null;
+                if(!Boolean.TRUE.equals(e.opt("actualCarrierAssociationEvidenceOnly"))||!Boolean.FALSE.equals(e.opt("standaloneMacroCausalAttributionEstablished")))throw new SecurityException("retained_abstract_carrier_attribution_scope");
+                for(int j=0;outcomes!=null&&j<outcomes.length();j++){JSONObject outcome=outcomes.getJSONObject(j),b=outcome.optJSONObject("body");if(b==null||!outcome.optString("digest").equals(e.opt("nativeOutcomeDigest")))continue;
+                    JSONObject macroStudy=b.optJSONObject("actualAbstractProductionOutcomeStudy"),mb=macroStudy==null?null:macroStudy.optJSONObject("body"),caseStudy=b.optJSONObject("actualIndependentExecutableCaseStudy"),cb=caseStudy==null?null:caseStudy.optJSONObject("body");
+                    if(mb==null||cb==null||!"asterion.control.actual-source-abstract-production-carrier-outcome/1".equals(mb.opt("schema"))||!macroStudy.optString("digest").equals(e.opt("actualAbstractProductionOutcomeStudyDigest"))||
+                        !caseStudy.optString("digest").equals(e.opt("actualOriginalExecutableCaseStudyDigest"))||!caseStudy.optString("digest").equals(mb.opt("actualCarrierIndependentCaseStudyDigest"))||
+                        !b.optString("nativeProgramDigest").equals(e.opt("actualCarrierWholeProgramDigest"))||!b.optString("nativeProgramDigest").equals(mb.opt("actualCarrierProgramDigest"))||
+                        !b.optString("actualNativeAssessmentDigest").equals(e.opt("actualNativeAssessmentDigest"))||!b.optString("actualNativeAssessmentDigest").equals(mb.opt("actualCarrierIndependentAssessmentDigest"))||
+                        !b.optString("actualFrozenAssessmentEvidenceDigest").equals(e.opt("actualFrozenAssessmentEvidenceDigest"))||!b.optString("actualFrozenAssessmentEvidenceDigest").equals(mb.opt("actualCarrierIndependentEvidenceDigest"))||
+                        !Boolean.FALSE.equals(mb.opt("standaloneMacroCausalAttributionEstablished"))||!Boolean.FALSE.equals(mb.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(mb.opt("externalEffectsAuthorized"))||
+                        !exactDocumentStrings(b.optJSONArray("originalConstructionSourcePins")).equals(exactDocumentStrings(e.optJSONArray("constructionContentPins")))||
+                        !exactDocumentStrings(b.optJSONArray("originalIndependentSourcePins")).equals(exactDocumentStrings(e.optJSONArray("independentHeldContentPins")))||
+                        !exactDocumentStrings(mb.optJSONArray("actualOriginalConstructionSourceContentPins")).equals(exactDocumentStrings(e.optJSONArray("constructionContentPins")))||
+                        !exactDocumentStrings(mb.optJSONArray("actualOriginalIndependentHeldSourceContentPins")).equals(exactDocumentStrings(e.optJSONArray("independentHeldContentPins"))))continue;
+                    JSONArray selected=mb.optJSONArray("actualSelectedProductionCarrierComparisons");boolean matched=false;
+                    for(int k=0;selected!=null&&k<selected.length();k++){JSONObject receipt=selected.getJSONObject(k),r=receipt.optJSONObject("body");
+                        if(r!=null&&receipt.optString("digest").equals(e.opt("actualSelectedAbstractProductionCarrierComparisonDigest"))&&w.optString("artifactIdentity").equals(r.opt("productionDigest"))&&
+                           r.optString("actualCarrierProgramDigest").equals(e.opt("actualCarrierWholeProgramDigest"))&&r.optString("actualCarrierIndependentAssessmentDigest").equals(e.opt("actualNativeAssessmentDigest"))&&
+                           r.optString("actualCarrierIndependentCaseStudyDigest").equals(e.opt("actualOriginalExecutableCaseStudyDigest"))&&Boolean.TRUE.equals(r.opt("actualSelectedCarrierUsedProduction"))&&
+                           Boolean.FALSE.equals(r.opt("standaloneMacroCausalAttributionEstablished"))&&Boolean.FALSE.equals(r.opt("historicalValuesRetained"))&&Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))&&
+                           java.util.Objects.equals(r.opt("actualWholeCarrierIndependentOutcomePassed"),e.opt("actualWholeCarrierIndependentOutcomePassed"))&&java.util.Objects.equals(cb.opt("actualFullOutcomePassed"),e.opt("actualWholeCarrierIndependentOutcomePassed"))&&
+                           exactDocumentStrings(r.optJSONArray("actualOriginalMacroSourceContentPins")).equals(exactDocumentStrings(e.optJSONArray("actualOriginalMacroSourceContentPins")))&&
+                           exactDocumentStrings(r.optJSONArray("actualOriginalMacroSourceRoots")).equals(exactDocumentStrings(e.optJSONArray("actualOriginalMacroSourceRoots")))){matched=true;break;}}
+                    if(!matched||e.optLong("actualOriginalIndependentExecutableCaseCount",-1)!=cb.optLong("actualIndependentCaseCount",-2))continue;
+                    JSONArray compact=e.optJSONArray("actualCompactIndependentExecutableCaseComparisons");if(compact==null){if(!"actual-independent-abstract-carrier-study-index".equals(w.opt("epistemicState")))continue;}
+                    else{if(!"actual-independent-abstract-carrier-case-comparison".equals(w.opt("epistemicState"))||compact.length()==0)continue;JSONArray actual=cb.getJSONArray("actualIndependentExecutableCaseComparisons");java.util.HashSet<String> pins=new java.util.HashSet<>();for(int k=0;k<actual.length();k++)pins.add(ControlCognitiveTasks.requestSha256(actual.getJSONObject(k)));boolean all=true;for(int k=0;k<compact.length();k++)if(!pins.contains(ControlCognitiveTasks.requestSha256(compact.getJSONObject(k)))){all=false;break;}if(!all)continue;}
+                    selectedOutcome=outcome;break;
+                }
+                if(selectedOutcome==null)throw new SecurityException("retained_exact_abstract_production_carrier_assessment_changed");
+                String outcomeDigest=selectedOutcome.getString("digest"),artifact=w.getString("artifactIdentity");selectedNativeOutcomes.put(outcomeDigest,selectedOutcome);
+                if(selectedNativeArtifactKeys.add(outcomeDigest+":"+artifact))selectedNativeOutcomeArtifacts.put(new JSONObject().put("outcomeDigest",outcomeDigest).put("artifactIdentity",artifact));
             }else if("native-inductive-rule-outcome".equals(w.opt("kind"))){
                 if(current==null)throw new SecurityException("retained_relational_original_qualification_revoked");
                 JSONArray studies=current.optJSONArray("actualIndependentRelationalMechanismStudies");boolean exact=false;

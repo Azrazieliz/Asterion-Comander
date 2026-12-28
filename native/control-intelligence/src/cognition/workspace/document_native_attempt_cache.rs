@@ -11,12 +11,13 @@ use std::sync::{Mutex,OnceLock};
 use std::time::{Duration,Instant};
 struct HashWriter(Sha256);
 impl Write for HashWriter{fn write(&mut self,bytes:&[u8])->io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->io::Result<()>{Ok(())}}
-#[derive(Clone,PartialEq,Eq)]pub(super) struct Key{source:String,span:String,model:[u8;32]}
+#[derive(Clone,PartialEq,Eq)]pub(super) struct Key{source:String,span:String,model:[u8;32],route:Option<String>}
 struct Read{key:Key,attempt_memory:u64,extent:u64,completed:Instant,reading:Option<Value>}
 #[derive(Default)]struct Cache{rows:VecDeque<Read>,bytes:u64}
 static MEMO:OnceLock<Mutex<Cache>>=OnceLock::new();
 fn memo()->&'static Mutex<Cache>{MEMO.get_or_init(||Mutex::new(Cache::default()))}
-pub(super) fn key(text:&str,source:&str,model:&Value)->Option<Key>{let mut writer=HashWriter(Sha256::new());writer.write_all(env!("CONTROL_BUILD_INPUTS_SHA256").as_bytes()).ok()?;serde_json::to_writer(&mut writer,model).ok()?;Some(Key{source:source.into(),span:asterion_store::persistence::hash(text.as_bytes()),model:writer.0.finalize().into()})}
+pub(super) fn key(text:&str,source:&str,model:&Value)->Option<Key>{key_with_route(text,source,model,None)}
+pub(super) fn key_with_route(text:&str,source:&str,model:&Value,route:Option<&str>)->Option<Key>{let mut writer=HashWriter(Sha256::new());writer.write_all(env!("CONTROL_BUILD_INPUTS_SHA256").as_bytes()).ok()?;serde_json::to_writer(&mut writer,model).ok()?;Some(Key{source:source.into(),span:asterion_store::persistence::hash(text.as_bytes()),model:writer.0.finalize().into(),route:route.map(str::to_owned)})}
 fn remove(m:&mut Cache,i:usize)->Option<Read>{let row=m.rows.remove(i)?;m.bytes=m.bytes.saturating_sub(row.extent);Some(row)}
 fn expire(m:&mut Cache){let mut i=0;while i<m.rows.len(){if m.rows[i].completed.elapsed()>Duration::from_secs(600){remove(m,i);}else{i+=1;}}}
 pub(super) fn revoke(removed:&BTreeSet<String>){if let Ok(mut m)=memo().lock(){let mut i=0;while i<m.rows.len(){if removed.contains(&m.rows[i].key.source){remove(&mut m,i);}else{i+=1;}}}}

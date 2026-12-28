@@ -48,6 +48,39 @@ fn historical_retention_witnesses(out:&mut Vec<Value>,b:&Value,id:&str,family:&V
  };
  for r in refs{let n=r.to_string().len();if size+n>4000&&!chunk.is_empty(){flush(&mut chunk);size=0;}chunk.push(r);size+=n;}flush(&mut chunk);
 }
+
+const MACRO_CARRIER_KIND:&str="native-abstract-production-carrier-outcome";
+fn abstract_carrier_witnesses(out:&mut Vec<Value>,b:&Value,root:&BTreeSet<String>,fit:&BTreeSet<String>,held:&BTreeSet<String>,original_roots:&BTreeSet<String>,outcome_digest:&Value,admission:&str){
+ let study=&b["actualAbstractProductionOutcomeStudy"];let sb=&study["body"];let cases=&b["actualIndependentExecutableCaseStudy"];let cb=&cases["body"];
+ if !sealed(study)||!sealed(cases)||sb["schema"]!="asterion.control.actual-source-abstract-production-carrier-outcome/1"||sb["actualCarrierProgramDigest"]!=b["nativeProgramDigest"]||sb["actualCarrierIndependentAssessmentDigest"]!=b["actualNativeAssessmentDigest"]||sb["actualCarrierIndependentEvidenceDigest"]!=b["actualFrozenAssessmentEvidenceDigest"]||sb["actualCarrierIndependentCaseStudyDigest"]!=cases["digest"]||pins(&sb["actualOriginalConstructionSourceContentPins"])!=*fit||pins(&sb["actualOriginalIndependentHeldSourceContentPins"])!=*held||sb["standaloneMacroCausalAttributionEstablished"]!=false||sb["historicalValuesRetained"]!=false||sb["externalEffectsAuthorized"]!=false{return;}
+ let Some(rows)=cb["actualIndependentExecutableCaseComparisons"].as_array().filter(|a|a.len()as u64==cb["actualIndependentCaseCount"].as_u64().unwrap_or(u64::MAX))else{return;};
+ let content=fit.union(held).cloned().collect::<BTreeSet<_>>();
+ for receipt in sb["actualSelectedProductionCarrierComparisons"].as_array().into_iter().flatten(){
+  let r=&receipt["body"];let Some(id)=r["productionDigest"].as_str().filter(|s|hex(s))else{continue;};let origin=pins(&r["actualOriginalMacroSourceContentPins"]);
+  if !sealed(receipt)||origin.is_empty()||!origin.is_subset(fit)||!origin.is_disjoint(held)||r["actualCarrierProgramDigest"]!=b["nativeProgramDigest"]||r["actualCarrierIndependentAssessmentDigest"]!=b["actualNativeAssessmentDigest"]||r["actualCarrierIndependentCaseStudyDigest"]!=cases["digest"]||r["actualWholeCarrierIndependentOutcomePassed"]!=cb["actualFullOutcomePassed"]||r["actualSelectedCarrierUsedProduction"]!=true||r["standaloneMacroCausalAttributionEstablished"]!=false||r["historicalValuesRetained"]!=false||r["externalEffectsAuthorized"]!=false{continue;}
+  let family=json!({"kind":"source-abstract-production-context-association","resultType":r["resultType"],"actualAbstractProductionDigest":id});
+  let basis=json!({"nativeOutcomeDigest":outcome_digest,"actualAbstractProductionOutcomeStudyDigest":study["digest"],"actualSelectedAbstractProductionCarrierComparisonDigest":receipt["digest"],"actualOriginalMacroSourceContentPins":origin,"actualOriginalMacroSourceRoots":r["actualOriginalMacroSourceRoots"],"actualOriginalExecutableCaseStudyDigest":cases["digest"],"actualNativeAssessmentDigest":b["actualNativeAssessmentDigest"],"actualFrozenAssessmentEvidenceDigest":b["actualFrozenAssessmentEvidenceDigest"],"actualCarrierWholeProgramDigest":b["nativeProgramDigest"],"actualOriginalIndependentExecutableCaseCount":cb["actualIndependentCaseCount"],"actualWholeCarrierIndependentOutcomePassed":r["actualWholeCarrierIndependentOutcomePassed"],"standaloneMacroCausalAttributionEstablished":false,"actualCarrierAssociationEvidenceOnly":true,"originalOutcomeSourceDependencies":original_roots,"constructionContentPins":fit,"independentHeldContentPins":held,"originalAdmission":admission});
+  let mut index=basis.clone();index["actualComparisonDigest"]=json!(hash(&json!([receipt["digest"],"macro-carrier-index"])));
+  if let Some(w)=witness(&family,id,&family,root,&content,&index,"actual-independent-abstract-carrier-study-index",true,MACRO_CARRIER_KIND){out.push(w);}
+  let mut chunk=Vec::<Value>::new();let mut size=0usize;
+  let mut flush=|rows:&mut Vec<Value>|{if rows.is_empty(){return;}let observations=std::mem::take(rows);let mut e=basis.clone();e["actualComparisonDigest"]=json!(hash(&json!([receipt["digest"],observations])));e["actualCompactIndependentExecutableCaseComparisons"]=json!(observations);
+   if let Some(w)=witness(&family,id,&family,root,&content,&e,"actual-independent-abstract-carrier-case-comparison",true,MACRO_CARRIER_KIND){out.push(w);}
+  };
+  for row in rows{let n=row.to_string().len();if size+n>4000&&!chunk.is_empty(){flush(&mut chunk);size=0;}chunk.push(row.clone());size+=n;}flush(&mut chunk);
+ }
+}
+/// Current exact live source capabilities, including unchanged historical
+/// abstractions, delimit which original failed macro carriers are relevant.
+/// A macro rediscovered from already admitted original fragment sources can
+/// reopen that scoped counterevidence even before it has a new live carrier.
+pub(in crate::cognition) fn abstraction_source_neighbourhood(skills:&Value)->(BTreeSet<String>,BTreeSet<String>){
+ let mut ids=BTreeSet::new();let mut content=BTreeSet::new();for(_,cap)in skills.as_object().into_iter().flatten(){
+  content.extend(pins(&cap["body"]["originalSourceContentPins"]));for stage in cap["body"]["stages"].as_array().into_iter().flatten(){
+   for r in stage["originalEvidenceSources"].as_array().into_iter().flatten(){content.extend(r["sourceSha256"].as_str().filter(|s|hex(s)).map(str::to_owned));content.extend(pins(&r["originalIndependentWitnessSha256s"]));}
+   for manifest in [&stage["actualQualifiedReusableAbstractionManifest"],&stage["actualHistoricalQualifiedAbstractionCarrier"]["body"]["originalQualifiedAbstractionManifest"]]{if sealed(manifest){ids.extend(manifest["body"]["actualQualifiedReusableProductions"].as_array().into_iter().flatten().filter_map(|r|r["productionDigest"].as_str()).filter(|p|hex(p)).map(str::to_owned));}}
+  }
+ }(ids,content)
+}
 pub(in crate::cognition) fn outcome_witnesses(r:&Value,qualification:&str,work_lease:Option<&str>)->Vec<Value>{
  let mut out=Vec::new();
  if !sealed(r){return out;}let b=&r["body"];if b["schema"]!="asterion.control.unified-native-experience-outcome/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||b["actualEvaluationEstablished"]!=true{return out;}
@@ -56,6 +89,7 @@ pub(in crate::cognition) fn outcome_witnesses(r:&Value,qualification:&str,work_l
  let mut compact_competition=b["exactNativeIncumbentComparison"].clone();if compact_competition.is_object(){if let Some(o)=compact_competition.as_object_mut(){for field in ["actualHistoricalRegressionReceipt","actualCumulativeHistoricalNonregressionBasis"]{if let Some(original)=o.remove(field).filter(Value::is_object){o.insert(format!("{field}Digest"),json!(hash(&original)));}}}if let Some(rows)=compact_competition["actualSameFreshSourceCompetitorComparisons"].as_array_mut(){for row in rows{if let Some(obj)=row.as_object_mut(){if let Some(study)=obj.remove("actualIndependentExecutableCaseStudy"){obj.insert("actualIndependentExecutableCaseStudyDigest".into(),study["digest"].clone());}}}}}
  let family=json!({"kind":"native-executable-competence","inputRoles":b["anonymousInputRoles"],"outputRole":b["anonymousOutputRole"]});let original_roots=strings(&b["sourceDependencies"]);let roots=work_lease.map(|root|BTreeSet::from([root.to_owned()])).unwrap_or_else(||original_roots.clone());let evidence=json!({"originalOutcomeSourceDependencies":original_roots,"nativeOutcomeDigest":r["digest"],"actualAssessmentDigest":b["actualNativeAssessmentDigest"],"actualFrozenAssessmentEvidenceDigest":b["actualFrozenAssessmentEvidenceDigest"],"constructionContentPins":fit,"independentHeldContentPins":held,"actualIndependentIncumbentCompetitionDigest":b["actualIndependentIncumbentCompetitionDigest"],"actualIndependentExecutableCaseStudyDigest":b["actualIndependentExecutableCaseStudy"]["digest"],"actualOriginalIndependentExecutableCaseCount":b["actualIndependentExecutableCaseStudy"]["body"]["actualIndependentCaseCount"],"actualOriginalCompleteIndependentExecutableCaseComparisonCount":b["actualIndependentExecutableCaseStudy"]["body"]["actualCompleteOutputComparisonCount"],"actualExactExecutableCaseCoverageEstablished":sealed(&b["actualIndependentExecutableCaseStudy"])&&b["actualIndependentExecutableCaseStudy"]["body"]["actualIndependentCaseCount"]==b["actualIndependentExecutableCaseStudy"]["body"]["actualCompleteOutputComparisonCount"],"exactNativeIncumbentComparison":compact_competition,"recoverablePredecessorArtifactDigest":b["recoverablePredecessorArtifactDigest"],"originalAdmission":qualification});
  let all=fit.union(&held).cloned().collect();if let Some(row)=witness(&family,id,&family,&roots,&all,&evidence,if actual_pass{"independent-native-success"}else{"independent-native-counterexample"},true,"native-executable-outcome"){out.push(row);}
+ abstract_carrier_witnesses(&mut out,b,&roots,&fit,&held,&original_roots,&r["digest"],qualification);
  if actual_pass{historical_retention_witnesses(&mut out,b,id,&family,&roots,&original_roots,&r["digest"],qualification);}
  let study=&b["actualIndependentExecutableCaseStudy"];if study["body"]["actualNativeAssessmentDigest"]==b["actualNativeAssessmentDigest"]&&study["body"]["actualOriginalFrozenAssessmentEvidenceDigest"]==b["actualFrozenAssessmentEvidenceDigest"]&&study["body"]["actualEvaluatedProgramDigest"]==b["nativeProgramDigest"]{executable_case_witnesses(&mut out,study,id,&family,&roots,&fit,&held,&original_roots,&r["digest"],&Value::Null,qualification);}
  for comparison in b["exactNativeIncumbentComparison"]["actualSameFreshSourceCompetitorComparisons"].as_array().into_iter().flatten(){
@@ -73,9 +107,12 @@ pub(in crate::cognition) fn outcome_witnesses(r:&Value,qualification:&str,work_l
 /// raw input, old expected value or source action authority is introduced.
 pub(in crate::cognition) fn reopened_outcome_witnesses(q:&Value)->Vec<Value>{
  let live=q["skills"].as_object().into_iter().flatten().filter_map(|(_,cap)|cap["digest"].as_str()).collect::<BTreeSet<_>>();
+ let (macro_ids,macro_content)=abstraction_source_neighbourhood(&q["skills"]);
  let admitted=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|{
-  if w["kind"]!="native-executable-outcome"||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{return false;}
-  let mut b=(**w).clone();b.as_object_mut().and_then(|o|o.remove("witnessDigest")).is_some_and(|pin|pin==hash(&b))&&live.contains(w["artifactIdentity"].as_str().unwrap_or(""))
+  if w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{return false;}
+  let artifact=w["artifactIdentity"].as_str().unwrap_or("");let e=&w["originalEvidenceReceipt"];let macro_origins=pins(&e["actualOriginalMacroSourceContentPins"]);
+  let relevant=w["kind"]=="native-executable-outcome"&&live.contains(artifact)||w["kind"]==MACRO_CARRIER_KIND&&e["actualCarrierAssociationEvidenceOnly"]==true&&e["standaloneMacroCausalAttributionEstablished"]==false&&(macro_ids.contains(artifact)||!macro_origins.is_empty()&&macro_origins.is_subset(&macro_content));
+  let mut b=(**w).clone();relevant&&b.as_object_mut().and_then(|o|o.remove("witnessDigest")).is_some_and(|pin|pin==hash(&b))
  }).collect::<Vec<_>>();
  let mut out=Vec::new();let mut seen=BTreeSet::new();
  for selected in q["actualHostRevalidatedNativeOutcomeStudies"].as_array().into_iter().flatten(){

@@ -23,7 +23,7 @@ pub(in crate::cognition) fn features(input:&Value)->BTreeSet<String>{
   let mut child_path=path;child_path.push(k);for child in children{todo.push((child_path.clone(),child));}
  }out
 }
-#[derive(Clone)]struct Case{pin:String,source:BTreeSet<String>,root:String,input:String,features:BTreeSet<String>,pass:bool,witness:String}
+#[derive(Clone)]struct Case{pin:String,source:BTreeSet<String>,root:String,carrier:String,input:String,features:BTreeSet<String>,pass:bool,witness:String}
 type Literal=(String,bool);
 fn satisfies(features:&BTreeSet<String>,condition:&BTreeSet<Literal>)->bool{condition.iter().all(|(feature,present)|features.contains(feature)==*present)}
 fn frozen_conditions(fit:&[&Case])->BTreeSet<BTreeSet<Literal>>{
@@ -44,48 +44,64 @@ fn frozen_conditions(fit:&[&Case])->BTreeSet<BTreeSet<Literal>>{
   }
  }candidates
 }
-pub(in crate::cognition) fn learn(rows:&[Value])->Vec<Value>{
+pub(in crate::cognition) fn learn(rows:&[Value])->Vec<Value>{learn_kind(rows,false)}
+pub(in crate::cognition) fn learn_macro_carrier_associations(rows:&[Value])->Vec<Value>{learn_kind(rows,true)}
+fn learn_kind(rows:&[Value],macro_carrier:bool)->Vec<Value>{
  let mut by_artifact=BTreeMap::<String,BTreeMap<String,Case>>::new();let mut conflicts=BTreeMap::<String,BTreeSet<String>>::new();
  for w in rows{
-  if w["kind"]!="native-executable-outcome"||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{continue;}
+  if w["kind"]!=(if macro_carrier{"native-abstract-production-carrier-outcome"}else{"native-executable-outcome"})||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{continue;}
   let Some(artifact)=w["artifactIdentity"].as_str().filter(|x|hex(x))else{continue;};let Some(witness)=w["experienceId"].as_str().filter(|x|hex(x))else{continue;};
   let mut witness_body=w.clone();let Some(seal)=witness_body.as_object_mut().and_then(|o|o.remove("witnessDigest"))else{continue;};if seal!=hash(&witness_body){continue;}
   let e=&w["originalEvidenceReceipt"];let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);
+  if macro_carrier&&(e["actualCarrierAssociationEvidenceOnly"]!=true||e["standaloneMacroCausalAttributionEstablished"]!=false||!e["actualCarrierWholeProgramDigest"].as_str().is_some_and(hex)||!e["actualAbstractProductionOutcomeStudyDigest"].as_str().is_some_and(hex)||!e["actualSelectedAbstractProductionCarrierComparisonDigest"].as_str().is_some_and(hex)){continue;}
   for row in e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten(){
    let Some((pin,source,pass))=super::executable_case_identity::verified_pin(row,&fit,&held)else{continue;};let structure=&row["actualAnonymousInputStructuralFeatures"];let features=strings(structure);if features.is_empty()||structure.as_array().is_none_or(|a|a.len()!=features.len())||row["actualAnonymousInputStructuralFeatureDigest"]!=hash(&json!(features)){continue;}
    let b=&row["actualExactIndependentExecutableCase"]["body"];let Some(root)=b["originalIndependentSource"]["sourceRoot"].as_str()else{continue;};let Some(input)=b["actualSelectedOriginalInputDigest"].as_str().filter(|x|hex(x))else{continue;};
-   let case=Case{pin:pin.clone(),source,root:root.into(),input:input.into(),features,pass,witness:witness.into()};let cases=by_artifact.entry(artifact.into()).or_default();
-   if cases.get(&pin).is_some_and(|p|p.pass!=pass||p.features!=case.features){conflicts.entry(artifact.into()).or_default().insert(pin);continue;}cases.entry(pin).or_insert(case);
+   let Some(carrier)=row["actualEvaluatedProgramDigest"].as_str().filter(|x|hex(x))else{continue;};if macro_carrier&&e["actualCarrierWholeProgramDigest"]!=carrier{continue;}
+   let key=if macro_carrier{hash(&json!([carrier,pin]))}else{pin.clone()};
+   let case=Case{pin,source,root:root.into(),carrier:carrier.into(),input:input.into(),features,pass,witness:witness.into()};let cases=by_artifact.entry(artifact.into()).or_default();
+   if cases.get(&key).is_some_and(|p|p.pass!=pass||p.features!=case.features){conflicts.entry(artifact.into()).or_default().insert(key);continue;}cases.entry(key).or_insert(case);
   }
  }
  let mut models=Vec::new();for(artifact,mut cases)in by_artifact{
   if let Some(bad)=conflicts.get(&artifact){cases.retain(|p,_|!bad.contains(p));}
-  let roots=cases.values().map(|r|r.root.clone()).collect::<BTreeSet<_>>();
+  let roots=cases.values().map(|r|if macro_carrier{r.carrier.clone()}else{r.root.clone()}).collect::<BTreeSet<_>>();
   if roots.len()<2{continue;}
   // Exact source identities, not observed outcomes, determine the fixed
   // fit/held split. Overlapping original input or source content excludes
   // the affected held scope rather than manufacturing independence.
   let split=roots.iter().enumerate().filter(|(i,_)|i%2==0).map(|(_,r)|r.clone()).collect::<BTreeSet<_>>();
-  let fit=cases.values().filter(|r|split.contains(&r.root)).collect::<Vec<_>>();let fit_sources=fit.iter().flat_map(|r|r.source.iter().cloned()).collect::<BTreeSet<_>>();let fit_inputs=fit.iter().map(|r|r.input.clone()).collect::<BTreeSet<_>>();
-  let held=cases.values().filter(|r|!split.contains(&r.root)&&r.source.is_disjoint(&fit_sources)&&!fit_inputs.contains(&r.input)).collect::<Vec<_>>();
+  let fit=cases.values().filter(|r|split.contains(if macro_carrier{&r.carrier}else{&r.root})).collect::<Vec<_>>();let fit_sources=fit.iter().flat_map(|r|r.source.iter().cloned()).collect::<BTreeSet<_>>();let fit_inputs=fit.iter().map(|r|r.input.clone()).collect::<BTreeSet<_>>();
+  let held=cases.values().filter(|r|!split.contains(if macro_carrier{&r.carrier}else{&r.root})&&r.source.is_disjoint(&fit_sources)&&!fit_inputs.contains(&r.input)).collect::<Vec<_>>();
   if !fit.iter().any(|r|r.pass)||!fit.iter().any(|r|!r.pass)||!held.iter().any(|r|r.pass)||!held.iter().any(|r|!r.pass){continue;}
   let candidate_set=frozen_conditions(&fit);if candidate_set.is_empty(){continue;}let frozen=hash(&json!(candidate_set));
   let held_sources=held.iter().flat_map(|r|r.source.iter().cloned()).collect::<BTreeSet<_>>();let mut qualified=Vec::new();let mut negative=Vec::new();
-  for candidates in &candidate_set{let outcomes=held.iter().map(|r|json!({"actualOriginalCasePin":r.pin,"actualFrozenApplicabilityPrediction":satisfies(&r.features,candidates),"actualOriginalCompleteNativeOutcomeMatched":r.pass})).collect::<Vec<_>>();
+  for candidates in &candidate_set{let outcomes=held.iter().map(|r|json!({"actualOriginalCasePin":r.pin,"actualWholeCarrierProgramDigest":r.carrier,"actualFrozenApplicabilityPrediction":satisfies(&r.features,candidates),"actualOriginalCompleteNativeOutcomeMatched":r.pass})).collect::<Vec<_>>();
    let matched=held.iter().all(|r|satisfies(&r.features,candidates)==r.pass);let receipt=json!({"actualAnonymousStructuralConditions":candidates,"actualIndependentApplicabilityAssessmentDigest":hash(&json!(outcomes)),"actualIndependentApplicabilityComparisonCount":outcomes.len(),"actualAllIndependentScopePredictionsMatched":matched});
    if matched{qualified.push(receipt);}else{negative.push(hash(&receipt));}
   }
   if qualified.is_empty(){continue;}
-  let body=json!({"schema":"asterion.control.independently-qualified-native-structural-applicability/1","artifactIdentity":artifact,"actualFrozenCandidateSetDigest":frozen,"actualFitCasePins":fit.iter().map(|r|&r.pin).collect::<Vec<_>>(),"actualHeldCasePins":held.iter().map(|r|&r.pin).collect::<Vec<_>>(),"actualFitSourceContentPins":fit_sources,"actualIndependentHeldSourceContentPins":held_sources,"actualSourceAndExactInputDisjoint":true,"actualOriginalWorkWitnessIds":fit.iter().chain(held.iter()).map(|r|&r.witness).collect::<BTreeSet<_>>(),"actualQualifiedApplicabilityAlternatives":qualified,"actualRejectedCandidateReceiptDigests":negative,"conditionalHistoricalApplicabilityOnly":true,"historicalValuesRetained":false,"currentOutcomeEstablished":false,"externalEffectsAuthorized":false});
+  let mut body=json!({"schema":if macro_carrier{"asterion.control.independently-compared-abstract-production-carrier-applicability/1"}else{"asterion.control.independently-qualified-native-structural-applicability/1"},"artifactIdentity":artifact,"actualFrozenCandidateSetDigest":frozen,"actualFitCasePins":fit.iter().map(|r|&r.pin).collect::<Vec<_>>(),"actualHeldCasePins":held.iter().map(|r|&r.pin).collect::<Vec<_>>(),"actualFitSourceContentPins":fit_sources,"actualIndependentHeldSourceContentPins":held_sources,"actualSourceAndExactInputDisjoint":true,"actualOriginalWorkWitnessIds":fit.iter().chain(held.iter()).map(|r|&r.witness).collect::<BTreeSet<_>>(),"actualQualifiedApplicabilityAlternatives":qualified,"actualRejectedCandidateReceiptDigests":negative,"conditionalHistoricalApplicabilityOnly":true,"historicalValuesRetained":false,"currentOutcomeEstablished":false,"externalEffectsAuthorized":false});
+  if macro_carrier{body["actualFitCarrierProgramDigests"]=json!(fit.iter().map(|r|&r.carrier).collect::<BTreeSet<_>>());body["actualIndependentHeldCarrierProgramDigests"]=json!(held.iter().map(|r|&r.carrier).collect::<BTreeSet<_>>());body["actualFitCarrierCaseIdentities"]=json!(fit.iter().map(|r|json!([r.carrier,r.pin])).collect::<Vec<_>>());body["actualHeldCarrierCaseIdentities"]=json!(held.iter().map(|r|json!([r.carrier,r.pin])).collect::<Vec<_>>());body["sourceIndependentCarrierContextAssociationOnly"]=json!(true);body["standaloneMacroCausalAttributionEstablished"]=json!(false);}
   models.push(json!({"digest":hash(&body),"body":body}));
  }models
+}
+/// Transport completeness for carrier-context evidence, distinct from
+/// independently qualified executable substitution or macro causation.
+pub(in crate::cognition) fn macro_case_coverage_pin(rows:&[Value])->String{
+ let mut inventory=BTreeSet::new();for w in rows{if w["kind"]!="native-abstract-production-carrier-outcome"||w["independentQualificationEstablished"]!=true||w["externalEffectsAuthorized"]!=false||w["historicalValuesRetained"]!=false{continue;}let e=&w["originalEvidenceReceipt"];if e["actualCarrierAssociationEvidenceOnly"]!=true||e["standaloneMacroCausalAttributionEstablished"]!=false{continue;}
+  let Some(id)=w["artifactIdentity"].as_str().filter(|x|hex(x))else{continue;};let Some(carrier)=e["actualCarrierWholeProgramDigest"].as_str().filter(|x|hex(x))else{continue;};let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);
+  for row in e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten(){if row["actualEvaluatedProgramDigest"]!=carrier{continue;}if let Some((pin,source,passed))=super::executable_case_identity::verified_pin(row,&fit,&held){inventory.insert(hash(&json!([id,carrier,pin,source,passed,row["actualAnonymousInputStructuralFeatureDigest"]])));}}
+ }hash(&json!(inventory))
 }
 /// Return source-qualified applicability only when every admitted alternative
 /// agrees on every current construction input. Unresolved/boundary structure
 /// never blocks exploration, guesses an outcome, or changes authorization.
-pub(in crate::cognition) fn disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{
+pub(in crate::cognition) fn disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{disposition_kind(models,artifact,current,false)}
+pub(in crate::cognition) fn macro_carrier_disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{disposition_kind(models,artifact,current,true)}
+fn disposition_kind(models:&Value,artifact:&str,current:&[BTreeSet<String>],macro_carrier:bool)->Option<bool>{
  if current.is_empty(){return None;}let mut outcomes=BTreeSet::new();
- for model in models.as_array().into_iter().flatten(){let b=&model["body"];if b["artifactIdentity"]!=artifact||model["digest"]!=hash(b)||b["schema"]!="asterion.control.independently-qualified-native-structural-applicability/1"||b["actualSourceAndExactInputDisjoint"]!=true||b["externalEffectsAuthorized"]!=false{continue;}
+ for model in models.as_array().into_iter().flatten(){let b=&model["body"];if b["artifactIdentity"]!=artifact||model["digest"]!=hash(b)||b["schema"]!=(if macro_carrier{"asterion.control.independently-compared-abstract-production-carrier-applicability/1"}else{"asterion.control.independently-qualified-native-structural-applicability/1"})||b["actualSourceAndExactInputDisjoint"]!=true||macro_carrier&&(b["sourceIndependentCarrierContextAssociationOnly"]!=true||b["standaloneMacroCausalAttributionEstablished"]!=false)||b["externalEffectsAuthorized"]!=false{continue;}
   for alternative in b["actualQualifiedApplicabilityAlternatives"].as_array().into_iter().flatten(){if alternative["actualAllIndependentScopePredictionsMatched"]!=true{continue;}let Ok(condition)=serde_json::from_value::<BTreeSet<Literal>>(alternative["actualAnonymousStructuralConditions"].clone())else{continue;};if condition.is_empty(){continue;}for features in current{outcomes.insert(satisfies(features,&condition));}}
  }
  if outcomes.len()==1{outcomes.first().copied()}else{None}

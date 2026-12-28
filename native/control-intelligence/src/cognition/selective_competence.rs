@@ -121,7 +121,7 @@ fn cross_context_competition(rows:&[Value])->Value{
 }
 pub(in crate::cognition) fn cumulative_case_coverage_pin(rows:&[Value])->String{
  let mut cs=BTreeMap::<String,Candidate>::new();for w in qualified_set(rows).into_iter().filter(|w|cumulative_eligible(w)){if let Some(id)=w["artifactIdentity"].as_str(){evidence(w,cs.entry(id.into()).or_default());}}
- hash(&json!(cs.into_iter().map(|(id,c)|json!([id,c.pass,c.fail,c.conflict,c.exact_case_sources,c.retention_contexts,c.retention_sources])).collect::<Vec<_>>()))
+ hash(&json!([cs.into_iter().map(|(id,c)|json!([id,c.pass,c.fail,c.conflict,c.exact_case_sources,c.retention_contexts,c.retention_sources])).collect::<Vec<_>>(),super::executable_scope_learning::macro_case_coverage_pin(rows)]))
 }
 pub(in crate::cognition) fn cumulative_predecessor_witnesses(rows:&[Value])->BTreeMap<String,(String,BTreeSet<String>)>{
  let graph=cross_context_competition(rows);let mut out=BTreeMap::new();for row in graph["actualRecoverablePredecessorProposals"].as_array().into_iter().flatten(){
@@ -152,7 +152,7 @@ pub(in crate::cognition) fn build(rows:&[Value])->Value{
   let candidates=cs.iter().map(|(k,c)|json!({"artifactIdentity":k,"actualIndependentWitnessIds":c.witnesses,"actualIndependentSupportedContextPins":c.pass,"actualIndependentCounterexampleContextPins":c.fail,"actualConflictingSameContextPins":c.conflict,"actualDirectlyDominatedOnRecordedScope":dominated.contains(k),"actualKnownContradictionsRequireScopeRevision":!c.fail.is_empty()||!c.conflict.is_empty()||c.retention_contexts.values().any(|p|!*p),"actualScopedExistingComparisonPredecessor":if c.predecessors.len()==1{json!({"artifactIdentity":c.predecessors.keys().next(),"basis":c.predecessors.values().next(),"globalReplacementEstablished":false,"existingOwnerReviewRequired":true})}else{Value::Null}})).collect::<Vec<_>>();
   profiles.push(json!({"contractDigest":id,"typedCompetitionContract":contract,"actualCandidates":candidates,"actualPairedCompetitionComparisons":comparisons,"actualPreferredSourceConditionedCandidateArtifacts":preferred,"actualRecoverablePredecessorProposal":predecessor,"unmatchedScopeEvidenceNotReplaced":true,"sourceTruthEstablished":false,"automaticActivationAuthorized":false,"externalEffectsAuthorized":false}));
  }
- let body=json!({"schema":"asterion.control.selective-source-competence-competition/1","actualCompetitionProfiles":profiles,"actualCumulativeExactSourceMechanismCompetition":cross_context_competition(rows),"actualExecutableStructuralScopeModels":super::executable_scope_learning::learn(rows),"historicalValuesRetained":false,"globalReplacementAuthorized":false,"externalEffectsAuthorized":false});json!({"digest":hash(&body),"body":body})
+ let body=json!({"schema":"asterion.control.selective-source-competence-competition/1","actualCompetitionProfiles":profiles,"actualCumulativeExactSourceMechanismCompetition":cross_context_competition(rows),"actualExecutableStructuralScopeModels":super::executable_scope_learning::learn(rows),"actualAbstractProductionCarrierScopeAssociations":super::executable_scope_learning::learn_macro_carrier_associations(rows),"historicalValuesRetained":false,"globalReplacementAuthorized":false,"externalEffectsAuthorized":false});json!({"digest":hash(&body),"body":body})
 }
 /// Return a current research ordering, never a global ban: failed evidence
 /// remains relevant for scope revision and fresh contrasting assessment.

@@ -639,18 +639,25 @@ pub(super) fn cached_original_document_reading(text:&str,source:&str,model:&Valu
  let key=document_native_attempt_cache::key(text,source,model)?;
  document_native_attempt_cache::get(&key,memory)
 }
-pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{document_open_reading_in_language(text,source,model,knowledge,want_query,None,memory,cancel)}
+/// An original document's selected language is a source interpretation
+/// route, not a certified language identity or a translation. The same
+/// native multilingual role reader must still cover the exact original span.
+pub(crate) fn document_open_reading_in_language(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,language_hint:Option<&str>,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let language_hint=language_hint.filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"));
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source assertion reading".into());}
- let key=if !want_query&&knowledge.is_none(){document_native_attempt_cache::key(text,source,model)}else{None};
+ let key=if !want_query&&knowledge.is_none(){document_native_attempt_cache::key_with_route(text,source,model,language_hint)}else{None};
  if let Some(result)=key.as_ref().and_then(|key|document_native_attempt_cache::get(key,memory)){return Ok(result);}
- let mut completed=false;let result=document_open_reading_inner(text,source,model,knowledge,want_query,memory,cancel,&mut completed)?;
+ let mut completed=false;let result=document_open_reading_inner(text,source,model,knowledge,want_query,language_hint,memory,cancel,&mut completed)?;
  if let Some(key)=key{if completed||result.is_some(){document_native_attempt_cache::retain(key,&result,memory);}}
  Ok(result)
 }
-fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool,completed:&mut bool)->Result<Option<Value>,String>{
+fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,language_hint:Option<&str>,memory:u64,cancel:&AtomicBool,completed:&mut bool)->Result<Option<Value>,String>{
  if text.trim().is_empty(){*completed=true;return Ok(None);}
- let identity=match control_language_structure::language_id_runtime::identify(text,memory/4){Ok(value)=>value,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
- let language=identity["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&identity["relativeSourceEvidenceQualified"]==true&&identity["sourceEvidenceQualified"]==true).unwrap_or("en");
+ let minimum=control_language_structure::language_id_runtime::minimum_memory()?;let identifier_memory=if minimum<=memory/2{(memory/4).max(minimum)}else{memory/4};
+ let observed=match control_language_structure::language_id_runtime::identify(text,identifier_memory){Ok(value)=>value,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
+ let detected=observed["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")&&observed["relativeSourceEvidenceQualified"]==true&&observed["sourceEvidenceQualified"]==true);let language=detected.or(language_hint).unwrap_or("en");
+ let identity=json!({"actualIndependentNativeSpanLanguageEvidence":observed,"actualOriginalDocumentLanguageRoute":language_hint,"actualSelectedSourceLanguage":language,"actualDocumentLanguageHintNotIndependentLanguageIdentity":language_hint.is_some()&&detected.is_none(),"actualNativeSourceLanguageDisagreement":detected.zip(language_hint).is_some_and(|(a,b)|a!=b),"translationEstablished":false});
  let mut q=json!({"text":text,"sourceId":format!("utterance:{}",digest("control.document-parser-scope",&json!({"actualSource":source,"text":text}))?),"language":language,"model":model});
  if let Some(known)=knowledge{q["knowledge"]=known.clone();}
  let mut temporary=open(&q,cancel)?;

@@ -151,7 +151,8 @@ fn add_scoped_variables(productions:&mut Vec<Value>,template:&Value,source_roots
  fn walk(v:&Value,out:&mut BTreeSet<(String,String)>){if v.get("$hole").is_some(){for(name,t)in v["bind"].as_object().into_iter().flatten(){if let Some(kind)=t.as_str(){out.insert((name.clone(),kind.into()));}}return;}match v{Value::Object(o)=>for x in o.values(){walk(x,out);},Value::Array(a)=>for x in a{walk(x,out);},_=>{}}}
  let mut variables=BTreeSet::new();walk(template,&mut variables);for(name,kind)in variables{add_production(productions,&kind,&json!({"op":"var","name":name}),&json!({(name):kind}),source_roots)?;}Ok(())
 }
-pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Value)>{
+pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Value)>{augment_with_macro_scope(grammar,corpus,&Value::Null,&[],c)}
+pub(super) fn augment_with_macro_scope(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],c:&AtomicBool)->R<(Value,Value)>{
  let mut grouped=BTreeMap::<String,Vec<Candidate>>::new();let mut retained=BTreeMap::<String,(Value,Value,BTreeSet<String>)>::new();
  for row in corpus.as_array().into_iter().flatten(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}
@@ -178,6 +179,11 @@ pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Valu
   let candidate=json!({"productionDigest":id,"resultType":first.kind,"originalSourceDependencyRoots":source_roots,"valueFreeTypedMacroTemplate":first.template,"actualIndependentFragmentWitnesses":selected.iter().map(|p|&p.witness).collect::<Vec<_>>(),"sourceIndependentOccurrences":selected.len(),"preservedInteriorOperationCount":first.operators,"typedAbstractOperandCount":first.holes,"actualIndependentQualificationEstablished":false,"concreteHistoricalValuesRetained":false});
   if let Some(prior)=receipts.get_mut(&id){if selected.len()>prior["actualIndependentFragmentWitnesses"].as_array().map_or(0,Vec::len){let retained_proof=prior["actualPreviouslyQualifiedCarrier"].clone();*prior=candidate;prior["actualPreviouslyQualifiedCarrier"]=retained_proof;}}else{receipts.insert(id,candidate);}
  }
+ // Historical whole-carrier associations can prioritize which abstract
+ // production is explored first on this actual fresh construction input
+ // scope. They never remove a production or establish a causal rule.
+ let mut scoped=BTreeMap::new();for(id,row)in &mut receipts{let disposition=super::super::experience_kernel::executable_scope_learning::macro_carrier_disposition(models,id,current);if let Some(predicted)=disposition{row["actualCurrentConstructionCarrierAssociationPrior"]=json!({"actualHistoricallyAssociatedCarrierOutcomePredicted":predicted,"standaloneMacroCausalAttributionEstablished":false,"actualCurrentOutcomeEstablished":false,"candidateNotDisqualified":true});scoped.insert(id.clone(),if predicted{0u8}else{2u8});}}
+ if !scoped.is_empty(){let positions=productions.iter().enumerate().filter_map(|(i,r)|r["id"].as_str().filter(|id|receipts.contains_key(*id)).map(|_|i)).collect::<Vec<_>>();let mut macros=positions.iter().map(|i|productions[*i].clone()).collect::<Vec<_>>();macros.sort_by_key(|r|r["id"].as_str().and_then(|id|scoped.get(id)).copied().unwrap_or(1));for(i,r)in positions.into_iter().zip(macros){productions[i]=r;}}
  Ok((out,json!({"schema":"asterion.control.source-disjoint-program-abstraction-study/1","actualAcquiredCompositeProductions":receipts.into_values().collect::<Vec<_>>(),"heldOutcomeLabelsConsulted":false,"activationAuthorized":false,"externalEffectsAuthorized":false})))
 }
 
@@ -276,4 +282,22 @@ pub(super) fn active_retained_manifest(stage:&Value)->(Value,Value){
   return (b["originalQualifiedAbstractionManifest"].clone(),json!({"actualHistoricalAbstractionCarrierDigest":h["digest"],"actualOriginalCarrierCapsuleDigest":b["actualOriginalCarrierCapsuleDigest"],"actualImmediateAuthorizedOriginCapsuleDigest":b["actualImmediateAuthorizedOriginCapsuleDigest"],"actualCurrentIndependentDestinationStageProofDigest":proof["digest"],"actualOriginalCarrierMacroStandaloneQualificationEstablished":false}));
  }
  (Value::Null,Value::Null)
+}
+
+/// Actual independent outcomes of a carrier using an abstract production
+/// are evidence of context applicability, not proof that the abstraction
+/// itself caused success or failure. Preserve selected production identity,
+/// source lineage and exact complete carrier outcome references even when
+/// the new carrier failed and will not be retained as a live skill.
+pub(super) fn selected_carrier_outcome(study:&Value,candidate:&Value,assessment:&Value,construction:&BTreeSet<String>,held:&BTreeSet<String>,case_study:&Value)->R<Value>{
+ if assessment["state"]!="evaluated"||assessment["complete"]!=true||!assessment["passed"].is_boolean()||assessment["programDigest"]!=candidate["programDigest"]||study["actualFrozenProgramDigest"]!=candidate["programDigest"]||study["actualFrozenWholeProgramAssessmentDigest"]!=assessment["resultDigest"]||construction.is_empty()||held.is_empty()||!construction.is_disjoint(held){return Ok(Value::Null);}
+ let cases=&case_study["body"];if case_study["digest"]!=sha(&cases.to_string())||cases["actualEvaluatedProgramDigest"]!=candidate["programDigest"]||cases["actualNativeAssessmentDigest"]!=assessment["resultDigest"]||cases["actualOriginalFrozenAssessmentEvidenceDigest"]!=assessment["evidenceDigest"]||cases["actualFullOutcomePassed"]!=assessment["passed"]{return Ok(Value::Null);}
+ let mut selected=BTreeMap::new();for row in study["actualAcquiredCompositeProductions"].as_array().into_iter().flatten(){
+  if row["actualSelectedNativeConstructionUsedProduction"]!=true||row["actualIndependentQualificationEstablished"]!=assessment["passed"]||!validate_production(row,construction,held)?{continue;}
+  let Some(id)=row["productionDigest"].as_str().filter(|x|hex(x))else{continue;};let original=row["actualIndependentFragmentWitnesses"].as_array().unwrap();let origins=original.iter().flat_map(|w|pins(&w["originalSourceContentPins"])).collect::<BTreeSet<_>>();
+  let body=json!({"productionDigest":id,"resultType":row["resultType"],"actualOriginalAbstractTemplateDigest":sha(&row["valueFreeTypedMacroTemplate"].to_string()),"actualOriginalFragmentWitnessSetDigest":sha(&row["actualIndependentFragmentWitnesses"].to_string()),"actualOriginalMacroSourceContentPins":origins,"actualOriginalMacroSourceRoots":row["originalSourceDependencyRoots"],"actualCarrierProgramDigest":candidate["programDigest"],"actualCarrierIndependentAssessmentDigest":assessment["resultDigest"],"actualCarrierIndependentCaseStudyDigest":case_study["digest"],"actualSelectedCarrierUsedProduction":true,"actualWholeCarrierIndependentOutcomePassed":assessment["passed"],"standaloneMacroCausalAttributionEstablished":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+  selected.insert(id.to_owned(),json!({"digest":sha(&body.to_string()),"body":body}));
+ }
+ if selected.is_empty(){return Ok(Value::Null);}let body=json!({"schema":"asterion.control.actual-source-abstract-production-carrier-outcome/1","actualCarrierProgramDigest":candidate["programDigest"],"actualCarrierIndependentAssessmentDigest":assessment["resultDigest"],"actualCarrierIndependentEvidenceDigest":assessment["evidenceDigest"],"actualCarrierIndependentCaseStudyDigest":case_study["digest"],"actualSelectedProductionCarrierComparisons":selected.into_values().collect::<Vec<_>>(),"actualOriginalConstructionSourceContentPins":construction,"actualOriginalIndependentHeldSourceContentPins":held,"standaloneMacroCausalAttributionEstablished":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ Ok(json!({"digest":sha(&body.to_string()),"body":body}))
 }
