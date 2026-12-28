@@ -204,7 +204,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
             // document acquisition does not accept a cache from its caller.
             if s.pending.is_none(){if let Some(row)=retained_spans.iter().find(|r|r["record"]["id"]==span_id&&r["record"]["byteStart"]==a&&r["record"]["byteEnd"]==b){
                 let mut record=row["record"].clone();let facts:Vec<Fact>=typed(&row["facts"])?;let rules:Vec<Rule>=typed(&row["rules"])?;
-                if record["state"]=="understood"&&record["sourceRoot"]==s.source_root&&record["sourceRevision"]==s.source_revision&&record["sourceSha256"]==s.source_sha256&&facts.iter().all(|f|f.epistemic==Epistemic::Hypothesis&&f.sources.contains(&s.source_root))&&rules.iter().all(|r|r.epistemic==Epistemic::Hypothesis&&r.sources.contains(&s.source_root))&&(!facts.is_empty()||!rules.is_empty()){
+                if matches!(record["state"].as_str(),Some("understood"|"source-attributed-partial"))&&record["sourceRoot"]==s.source_root&&record["sourceRevision"]==s.source_revision&&record["sourceSha256"]==s.source_sha256&&facts.iter().all(|f|f.epistemic==Epistemic::Hypothesis&&f.sources.contains(&s.source_root))&&rules.iter().all(|r|r.epistemic==Epistemic::Hypothesis&&r.sources.contains(&s.source_root))&&(!facts.is_empty()||!rules.is_empty()){
                     record["actualExactRetainedSemanticReadingReused"]=json!(true);record["newIndependentSourceObservation"]=json!(false);s.prepared_structural_spans.remove(&span_id);s.records.push(record);s.facts.extend(facts);s.rules.extend(rules);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=extent.refresh(&s)?;continue;
                 }
             }}
@@ -226,7 +226,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
                     Ok(reading)=>{
                         let mut record=json!({"id":span_id,"byteStart":a,"byteEnd":b,"state":"unresolved-focused-original-structure","sourceRoot":s.source_root,"sourceRevision":s.source_revision,"sourceSha256":s.source_sha256,"originalExactSpanRetained":true,"fullInverseChartDeferredForFocusedReading":true});
                         if let Some(reading)=reading{let(facts,rules)=claims(&reading["meaning"],&[s.source_root.clone()],&span_id)?;
-                            if !facts.is_empty()||!rules.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
+                            if !facts.is_empty()||!rules.is_empty(){record["state"]=json!(if reading["sourceRoleEvidence"]["allClaimsAreSourceAttributedScopeOnly"]==true{"source-attributed-partial"}else{"understood"});record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
                         }
                         if already_charged{record["actualIndependentParallelSourceRead"]=json!(true);}s.records.push(record);s.cursor+=1;if !already_charged{s.work=s.work.saturating_add(1);used=used.saturating_add(1);}advanced=true;retained=extent.refresh(&s)?;continue;
                     },
@@ -304,7 +304,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
                     match crate::cognition::workspace::document_open_reading_in_language(&s.source_text[a..b],&s.source_root,&s.model,None,false,s.language.as_str(),memory.saturating_sub(retained),cancel){
                         Ok(Some(reading))=>{
                             let (facts,rules)=claims(&reading["meaning"],&[s.source_root.clone()],&span_id)?;
-                            if !facts.is_empty()||!rules.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
+                            if !facts.is_empty()||!rules.is_empty(){record["state"]=json!(if reading["sourceRoleEvidence"]["allClaimsAreSourceAttributedScopeOnly"]==true{"source-attributed-partial"}else{"understood"});record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
                         },
                         Ok(None)=>{},
                         Err(error)if structural_memory_needed(&error).is_some()=>{

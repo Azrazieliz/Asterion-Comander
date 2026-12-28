@@ -5,7 +5,7 @@
 use super::*;
 fn contrary(s:&Interaction,a:&Atom,time:Option<i64>)->bool{let opposite=a.opposite();s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),time).any(|b|b.atom==opposite)}
 fn signature(a:&Atom)->(String,usize,bool){(a.predicate.clone(),a.arguments.len(),a.negative)}
-fn source_scope(s:&Interaction,targets:&[Atom],assumptions:&[Atom])->(BTreeSet<(String,usize,bool)>,BTreeSet<usize>){
+pub(super) fn source_scope(s:&Interaction,targets:&[Atom],assumptions:&[Atom])->(BTreeSet<(String,usize,bool)>,BTreeSet<usize>){
  // In the absence of a particular query, discover every rule reachable
  // from a conditional premise, then include its complete factual side
  // dependencies. With a target, include both requested polarities and
@@ -14,7 +14,7 @@ fn source_scope(s:&Interaction,targets:&[Atom],assumptions:&[Atom])->(BTreeSet<(
  let mut wanted=BTreeSet::new();let mut agenda=std::collections::VecDeque::new();let mut rules=BTreeSet::new();
  if targets.is_empty(){for a in assumptions{let key=signature(a);if wanted.insert(key.clone()){agenda.push_back(key);}}while let Some(key)=agenda.pop_front(){for &i in by_premise.get(&key).into_iter().flatten(){if !rules.insert(i){continue;}let k=signature(&s.knowledge.rules[i].conclusion);if wanted.insert(k.clone()){agenda.push_back(k);}}}for &i in &rules{for p in &s.knowledge.rules[i].premises{let key=signature(p);if wanted.insert(key.clone()){agenda.push_back(key);}}}for key in wanted.iter(){agenda.push_back(key.clone());}}
  else{for a in targets{for key in [signature(a),signature(&a.opposite())]{if wanted.insert(key.clone()){agenda.push_back(key);}}}}
- let mut visited=BTreeSet::new();while let Some(key)=agenda.pop_front(){if !visited.insert(key.clone()){continue;}for &i in by_head.get(&key).into_iter().flatten(){rules.insert(i);for p in &s.knowledge.rules[i].premises{let k=signature(p);if wanted.insert(k.clone()){agenda.push_back(k);}}}}
+ let originals=wanted.iter().cloned().collect::<Vec<_>>();for(p,arity,negative)in originals{let key=(p,arity,!negative);if wanted.insert(key.clone()){agenda.push_back(key);}}let mut visited=BTreeSet::new();while let Some(key)=agenda.pop_front(){if !visited.insert(key.clone()){continue;}for &i in by_head.get(&key).into_iter().flatten(){rules.insert(i);for p in &s.knowledge.rules[i].premises{for k in [signature(p),signature(&p.opposite())]{if wanted.insert(k.clone()){agenda.push_back(k);}}}}}
  (wanted,rules)
 }
 fn compatible_observed(s:&Interaction,slot:usize,time:Option<i64>,opposite:&BTreeSet<String>,memo:&mut BTreeMap<usize,bool>)->bool{
@@ -39,7 +39,7 @@ fn compose_inner(s:&Interaction,assumptions:&[Value],time:Option<i64>,grant:&Val
  ReasonState::new(facts,rules)?};
  let remaining=maximum.saturating_sub(work);let reserve=(remaining/3).max(1).min(remaining);let progress=local.advance_native(remaining.saturating_sub(reserve),memory/2,targets,c)?;work=work.saturating_add(progress["progress"]["workThisGrant"].as_u64().unwrap_or(0));let mut bounded=progress["complete"]!=true;
  let originals=s.knowledge.beliefs.iter().enumerate().filter_map(|(i,b)|b.as_ref().map(|b|(b.id.as_str(),i))).collect::<BTreeMap<_,_>>();let source_rules=s.knowledge.rules.iter().map(|r|(r.id.as_str(),r)).collect::<BTreeMap<_,_>>();let mut observed_compatibility=BTreeMap::new();let mut local_slots=BTreeMap::<usize,usize>::new();let mut exported=BTreeSet::new();let mut receipt_extent=crate::cognition::workspace::serialized_extent(&nodes)?.saturating_mul(8);
- let projection_slots=if targets.is_empty(){None}else{let mut slots=BTreeSet::new();let mut queue=vec![];for(i,b)in local.beliefs.iter().enumerate(){if b.as_ref().is_some_and(|b|b.epistemic.conditional()&&targets.iter().any(|a|*a==b.atom||a.opposite()==b.atom)){queue.push(i);}}while let Some(i)=queue.pop(){if slots.insert(i){if let Some(b)=local.beliefs.get(i).and_then(Option::as_ref){queue.extend(b.parents.iter().copied().filter(|p|local.beliefs.get(*p).and_then(Option::as_ref).is_some_and(|b|b.epistemic.conditional())));}}}Some(slots)};
+ let projection_slots=if targets.is_empty(){None}else{let mut slots=BTreeSet::new();let mut queue=vec![];for(i,b)in local.beliefs.iter().enumerate(){if b.as_ref().is_some_and(|b|b.epistemic.conditional()&&targets.iter().any(|a|semantic::unify_atom(a,&b.atom,&mut Bindings::new()).unwrap_or(false)||semantic::unify_atom(&a.opposite(),&b.atom,&mut Bindings::new()).unwrap_or(false))){queue.push(i);}}while let Some(i)=queue.pop(){if slots.insert(i){if let Some(b)=local.beliefs.get(i).and_then(Option::as_ref){queue.extend(b.parents.iter().copied().filter(|p|local.beliefs.get(*p).and_then(Option::as_ref).is_some_and(|b|b.epistemic.conditional())));}}}Some(slots)};
  'proof:for (i,b)in local.beliefs.iter().enumerate(){if projection_slots.as_ref().is_some_and(|slots|!slots.contains(&i)){continue;}let Some(b)=b else{continue;};if !b.epistemic.conditional()||!b.valid.contains(time){continue;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: native conditional proof projection".into());}if work>=maximum{bounded=true;break;}work+=1;
   if b.rule.is_none(){if let Some(&slot)=assumption_ids.get(&b.id){local_slots.insert(i,slot);}continue;}
   let Some(rule)=b.rule.as_deref().and_then(|id|source_rules.get(id)).copied()else{continue;};if rule.epistemic.conditional()||b.parents.len()!=rule.premises.len(){continue;}

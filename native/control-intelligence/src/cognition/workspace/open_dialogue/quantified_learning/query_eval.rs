@@ -12,7 +12,7 @@ impl Scope{
  fn from(row:&Value)->Result<Self,String>{
   let restriction=decode::<Vec<Atom>>(&row["premises"],"quantifier restriction")?;
   let conclusion=decode::<Atom>(&row["conclusion"],"quantifier conclusion")?;
-  if restriction.is_empty()||restriction.len()>7||restriction.iter().any(|a|a.validate(false).is_err()){return Err("E_SCOPE: quantified restriction".into());}
+  if restriction.is_empty()||restriction.iter().any(|a|a.validate(false).is_err()){return Err("E_SCOPE: quantified restriction".into());}
   conclusion.validate(false)?;
   let binder=row["quantifierScope"]["boundVariable"]["var"].as_str().filter(|v|!v.is_empty()).ok_or("E_SCOPE: quantified binder")?.to_owned();
   let variables=restriction.iter().flat_map(|a|a.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();
@@ -44,11 +44,10 @@ fn symbolic_request(knowledge:&ReasonState,scope:&Scope,time:Option<i64>,grant:&
  let mut vars=scope.restriction.iter().flat_map(|a|a.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();
  vars.extend(scope.conclusion.arguments.iter().flat_map(semantic::variables));
  let namespace=digest("control.quantifier-fresh-arbitrary-domain",&json!([knowledge.revision,scope.restriction,scope.conclusion,time]))?;
- let atoms=knowledge.bases.iter().map(|f|&f.atom).chain(knowledge.rules.iter().flat_map(|r|r.premises.iter().chain(std::iter::once(&r.conclusion)))).collect::<Vec<_>>();
  let mut bindings=Bindings::new();
  for(i,var)in vars.into_iter().enumerate(){
   let value=format!("scope-arbitrary-{namespace}-{i}");
-  if atoms.iter().any(|a|a.arguments.iter().any(|v|contains_term(v,&value))){return Err("E_SCOPE: arbitrary binder collides with existing term".into());}
+  if knowledge.bases.iter().map(|f|&f.atom).chain(knowledge.rules.iter().flat_map(|r|r.premises.iter().chain(std::iter::once(&r.conclusion)))).any(|a|a.arguments.iter().any(|v|contains_term(v,&value))){return Err("E_SCOPE: arbitrary binder collides with existing term".into());}
   bindings.insert(var,json!(value));
  }
  let assumptions=scope.restriction.iter().map(|a|semantic::substitute_atom(a,&bindings)).collect::<Result<Vec<_>,_>>()?;
@@ -57,14 +56,9 @@ fn symbolic_request(knowledge:&ReasonState,scope:&Scope,time:Option<i64>,grant:&
   return Ok(Some(json!({"trivialRestrictionEntailment":true,"assumptions":assumptions,"target":target,"bindings":bindings})));
  }
  if !knowledge.rules.iter().any(|r|!r.epistemic.conditional()&&semantic::unify_atom(&r.conclusion,&target,&mut Bindings::new()).unwrap_or(false)){return Ok(None);}
- let mut reachable=BTreeSet::from([predicate(&target)]);let mut complete_dependencies=false;
- for _ in 0..64{
-  let next=reachable.iter().cloned().chain(knowledge.rules.iter().filter(|r|!r.epistemic.conditional()&&reachable.contains(&predicate(&r.conclusion))).flat_map(|r|r.premises.iter().map(predicate))).collect::<BTreeSet<_>>();
-  if next.len()>256{return Ok(None);}if next==reachable{complete_dependencies=true;break;}reachable=next;
- }
- if !complete_dependencies{return Ok(None);}
- let facts=knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(time)&&reachable.contains(&predicate(&f.atom))).cloned().collect::<Vec<_>>();
- let rules=knowledge.rules.iter().filter(|r|!r.epistemic.conditional()&&reachable.contains(&predicate(&r.conclusion))).cloned().collect::<Vec<_>>();
+ let mut reachable=BTreeSet::from([predicate(&target)]);let mut agenda=std::collections::VecDeque::from([predicate(&target)]);let mut producers=BTreeMap::<(String,usize),Vec<&Rule>>::new();for r in knowledge.rules.iter().filter(|r|!r.epistemic.conditional()){producers.entry(predicate(&r.conclusion)).or_default().push(r);}while let Some(key)=agenda.pop_front(){for r in producers.get(&key).into_iter().flatten(){for p in &r.premises{let key=predicate(p);if reachable.insert(key.clone()){agenda.push_back(key);}}}}
+ let facts=knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(time)&&reachable.contains(&predicate(&f.atom))).collect::<Vec<_>>();
+ let rules=knowledge.rules.iter().filter(|r|!r.epistemic.conditional()&&reachable.contains(&predicate(&r.conclusion))).collect::<Vec<_>>();let extent=crate::cognition::workspace::serialized_extent(&facts)?.saturating_add(crate::cognition::workspace::serialized_extent(&rules)?).saturating_mul(8);if extent>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/2{return Err(format!("E_RESOURCE: native arbitrary-quantifier source closure requires {} bytes",extent.saturating_mul(2)));}
  Ok(Some(json!({"operation":"cognition.semantic.hypothetical","facts":facts,"rules":rules,"assumptions":assumptions,"query":[target],"time":time,"sourceRoot":format!("arbitrary-quantifier-proof:{namespace}"),"grant":grant,"arbitraryBindings":bindings})))
 }
 fn symbolic_supported(branch:&Value)->bool{
@@ -83,9 +77,7 @@ fn result(scope:&Scope,partial:&Value)->Value{
  json!({"status":status,"operator":scope.operator,"sourceOperator":scope.source_operator,"allBoundVariables":scope.all_bound_variables,"knownDomainAssignments":known_assignments(&partial["domain"]),"knownAffirmativeAssignments":known_assignments(&partial["affirmative"]),"knownContraryAssignments":known_assignments(&partial["contrary"]),"outerNegation":scope.outer_negative,"restriction":scope.restriction,"conclusion":scope.conclusion,"boundVariable":scope.binder,"temporalScope":scope.temporal_scope,"causalIdentificationEstablished":false,"knownDomainMembers":domain,"knownAffirmativeMembers":witnesses,"knownContraryMembers":contrary,"domainProof":partial["domain"],"affirmativeProof":partial["affirmative"],"contraryProof":partial["contrary"],"symbolicEntailment":partial["symbolic"],"symbolicEntailmentEstablished":proof,"universeExhaustivenessEstablished":false,"absenceIsFalse":false,"knownDomainIsNotUniversalProof":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false})
 }
 pub(super) fn execute(knowledge:&ReasonState,readings:&Value,time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
- if !knowledge.complete(){return Err("E_SCOPE: complete verified semantic closure required".into());}
- let rows=readings.as_array().filter(|v|(1..=4).contains(&v.len())).ok_or("E_SCOPE: independent quantified readings")?;
- let scopes=rows.iter().map(Scope::from).collect::<Result<Vec<_>,_>>()?;let id=identity(knowledge,readings,time)?;
+ let rows=readings.as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: independent quantified readings")?;let scopes=rows.iter().map(Scope::from).collect::<Result<Vec<_>,_>>()?;let demands=scopes.iter().flat_map(|scope|scope.restriction.iter().cloned().chain(std::iter::once(scope.conclusion.clone()))).collect::<Vec<_>>();if !knowledge.query_complete(&demands){return Err("E_SCOPE: complete verified quantified dependency closure required".into());}let id=identity(knowledge,readings,time)?;
  let mut cursor=if let Some(cp)=checkpoint{let c=decode::<Cursor>(cp,"quantifier continuation")?;
   if c.schema!=SCHEMA||c.identity!=id||c.index>scopes.len()||c.completed.len()!=c.index||!matches!(c.stage.as_str(),"domain"|"affirmative"|"contrary"|"symbolic"|"complete"){return Err("E_CONTINUATION: quantified scope identity".into());}c
  }else{Cursor{schema:SCHEMA.into(),identity:id,index:0,stage:"domain".into(),partial:json!({}),completed:vec![],pending:None,work:0}};
@@ -98,12 +90,12 @@ pub(super) fn execute(knowledge:&ReasonState,readings:&Value,time:Option<i64>,ch
    cursor.index+=1;cursor.partial=json!({});cursor.pending=None;cursor.work+=1;cursor.stage=if cursor.index==scopes.len(){"complete"}else{"domain"}.into();continue;
   }
   let remaining=limit-(cursor.work-start);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-  let resident=serde_json::to_vec(&cursor).map_err(|e|e.to_string())?.len()as u64*2;let available=memory.saturating_sub(resident);
+  let resident=crate::cognition::workspace::serialized_extent(&cursor)?.saturating_mul(2);let available=memory.saturating_sub(resident);
   if available==0{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(1)});break;}
   let local=json!({"work":remaining,"memoryBytes":available});
   if cursor.stage=="symbolic"{
    let branch=if let Some(cp)=&cursor.pending{semantic::execute_cancelable(&json!({"operation":"cognition.semantic.hypothetical","checkpoint":cp,"grant":local}),cancel)?}
-    else if let Some(request)=symbolic_request(knowledge,scope,time,&local)?{
+    else if let Some(request)=match symbolic_request(knowledge,scope,time,&local){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{blocker=json!({"kind":"memory","detail":e,"actualOriginalSymbolicQuantifierScopeRetained":true});break;},Err(e)=>return Err(e)}{
      if request["trivialRestrictionEntailment"]==true{json!({"complete":true,"trivialRestrictionEntailment":true,"assumptions":request["assumptions"],"target":request["target"],"freshArbitraryBindings":request["bindings"],"worldFactsAsserted":false})}
      else{semantic::execute_cancelable(&request,cancel)?}
     }else{json!({"complete":true,"symbolicEntailmentEstablished":false,"reason":"no independent source rule route or contradictory restriction","worldFactsAsserted":false})};

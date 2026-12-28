@@ -25,7 +25,7 @@ fn cadence(lines:&[(usize,f32)],step:usize)->Option<f32>{
  if gaps.len()<2{return None;}let mean=gaps.iter().sum::<f32>()/gaps.len()as f32;
  Some((1.-((gaps.iter().map(|g|(g-mean).powi(2)).sum::<f32>()/gaps.len()as f32).sqrt()/mean.max(1.))).clamp(0.,1.))
 }
-pub(super) fn analyze(rgb:&[u8],w:usize,h:usize,pin:&str,work:u64,c:&AtomicBool)->R<Value>{
+pub(super) fn analyze(rgb:&[u8],w:usize,h:usize,pin:&str,work:u64,memory:u64,c:&AtomicBool)->R<Value>{
  check(c)?;let pixels=w.checked_mul(h).ok_or("E_RESOURCE: native observer raster extent")?;
  if w<2||h<2||rgb.len()!=pixels.checked_mul(3).ok_or("E_RESOURCE: native observer raster bytes")?{return Err("E_INPUT: native observer preflight raster mismatch".into());}
  let sample_budget=work.saturating_mul(8).max(1).min(pixels as u64)as usize;
@@ -45,5 +45,6 @@ pub(super) fn analyze(rgb:&[u8],w:usize,h:usize,pin:&str,work:u64,c:&AtomicBool)
  let h_cadence=cadence(&horizontal,step);let v_cadence=cadence(&vertical,step);
  let repeated_axes=h_cadence.zip(v_cadence).is_some_and(|(a,b)|a>0.64&&b>0.64)&&max_h>mean_h*1.6&&max_v>mean_v*1.6;
  let axis_organization=(max_h>mean_h*2.&&max_h>0.12&&max_v>mean_v*1.5&&max_v>0.08)||(max_v>mean_v*2.&&max_v>0.12&&max_h>mean_h*1.5&&max_h>0.08);
- Ok(json!({"schema":"asterion.control.native-original-raster-observer-preflight/1","actualOriginalRasterSha256":pin,"actualOriginalRasterExtent":[w,h],"actualNativeSourceSampleStride":step,"actualOriginalSourcePixelSamples":total,"actualHorizontalContrastLinePeaks":horizontal,"actualVerticalContrastLinePeaks":vertical,"actualRelativeHorizontalLineCadence":h_cadence,"actualRelativeVerticalLineCadence":v_cadence,"actualDirectionalContrastSums":directions,"actualContrastSampleFraction":edge_samples as f64/total.max(1)as f64,"conditionalRepeatedTwoAxisOrganization":repeated_axes,"conditionalAxisStructuredOrganization":axis_organization,"actualMatrixDiagramInterfaceOrPhysicalIdentityNotEstablished":true,"observerPriorityOnly":true,"newCaptureOrExecutionAuthorized":false}))
+ let local_structure=control_perception_core::source_glyph_regions::routing_geometry_borrowed(rgb,w,h,memory/4,work/3,c)?;
+ Ok(json!({"schema":"asterion.control.native-original-raster-observer-preflight/1","actualOriginalLocalSourceStructureRoutingGeometry":local_structure,"actualOriginalRasterSha256":pin,"actualOriginalRasterExtent":[w,h],"actualNativeSourceSampleStride":step,"actualOriginalSourcePixelSamples":total,"actualHorizontalContrastLinePeaks":horizontal,"actualVerticalContrastLinePeaks":vertical,"actualRelativeHorizontalLineCadence":h_cadence,"actualRelativeVerticalLineCadence":v_cadence,"actualDirectionalContrastSums":directions,"actualContrastSampleFraction":edge_samples as f64/total.max(1)as f64,"conditionalRepeatedTwoAxisOrganization":repeated_axes,"conditionalAxisStructuredOrganization":axis_organization,"actualMatrixDiagramInterfaceOrPhysicalIdentityNotEstablished":true,"observerPriorityOnly":true,"newCaptureOrExecutionAuthorized":false}))
 }
