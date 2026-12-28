@@ -1397,6 +1397,7 @@ mod discourse_hypothetical;
 pub(super) fn proposition_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::choose(s,grant,cancel)}
 pub(super) fn contextual_proposition_group_available(s:&Interaction,group:&Value)->bool{let index=semantic_context::reference_propositions(s);group["actualOriginalSource"].as_str().is_some_and(|source|index.iter_source_groups(source).any(|g|g==group))}
 pub(super) fn comparison_context_source_group(s:&Interaction,source:&str,span:&Value,claim:&Value)->Option<Value>{semantic_context::reference_propositions(s).iter_source_groups(source).find(|group|&group["actualOriginalSourceSpan"]==span&&group["actualGroundedPropositions"].as_array().is_some_and(|v|v.contains(claim))).cloned()}
+pub(super) fn advance_source_revision_impact(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{source_revision_discourse::advance_impact(s,grant,c)}
 pub(super) fn advance_contextual_proof(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{discourse_proposition_context::advance_contextual_proof(s,grant,cancel)}
 pub(super) fn advance_context_contrast(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{discourse_proposition_context::advance_contrast(s,grant,c)}
 pub(super) fn proposition_context_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::begin(s,grant,cancel)}
@@ -1485,6 +1486,15 @@ pub(super) fn task_continuity_observe(s:&mut Interaction,grant:&Value,budget:u64
 mod cross_context_correction;
 pub(super) fn cross_context_correction_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{cross_context_correction::begin(s,grant,cancel)}
 pub(super) fn advance_cross_context_correction(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{cross_context_correction::advance(s,grant,cancel)}
+/// Resolve an original retained goal-component byte span against the
+/// actual owner utterance, not the current reference text.
+pub(super) fn original_goal_component_source(s:&Interaction,row:&Value)->Option<(String,String,String,[u64;2])>{
+ let source=row["source"].as_str().filter(|v|registered_utterance(v))?;let text=row["text"].as_str()?;let span=decode::<[u64;2]>(&row["originalSourceByteSpan"],"original goal component byte span").ok()?;
+ let matches=|raw:&str,origin:u64|span[0].checked_sub(origin).zip(span[1].checked_sub(origin)).is_some_and(|(a,b)|raw.get(a as usize..b as usize)==Some(text));
+ if source==s.source&&matches(&s.text,s.source_text_origin_offset){return Some((source.into(),s.text.clone(),s.language.clone(),span));}
+ for e in conversation_graph::entries(s){if e["originalSource"]!=source{continue;}let Some(raw)=e["originalText"].as_str()else{continue;};let Some(offset)=e["originalUtteranceByteSpan"][0].as_u64()else{continue;};if matches(raw,offset){return Some((source.into(),raw.into(),e["originalLanguage"].as_str().unwrap_or("auto").into(),span));}}
+ None
+}
 pub(super) fn goal_deliberation_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::begin(s,grant,cancel)}
 pub(super) fn adopt_repaired_goal_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::adopt_repaired_semantic_goal(s,grant,cancel)}
 pub(super) fn goal_deliberation_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{goal_deliberation::finish(s,grant,cancel)}

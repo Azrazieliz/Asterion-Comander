@@ -12,9 +12,9 @@ fn finite(nodes:&[Value],n:&Value)->bool{
  pos(n)=="VERB"&&(tag.contains("VerbForm=Fin")||tag.contains("Mood=Imp"))||id(n).is_some_and(|id|children(nodes,id).any(|q|matches!(rel(q),"aux"|"cop")&&q["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin")||t.contains("Mood=Ind"))))
 }
 fn own_clause(nodes:&[Value],root:u64,all_roots:&BTreeSet<u64>,excluded:&BTreeSet<u64>)->BTreeSet<u64>{
- let mut row=BTreeSet::from([root]);for _ in 0..32{let old=row.clone();row.extend(nodes.iter().filter(|n|n["head"].as_u64().is_some_and(|v|old.contains(&v))&&id(n).is_some_and(|v|!all_roots.contains(&v)&&!excluded.contains(&v))).filter_map(id));if old==row{break;}}row
+ let mut row=BTreeSet::new();let mut frontier=vec![root];while let Some(i)=frontier.pop(){if row.insert(i){frontier.extend(children(nodes,i).filter_map(id).filter(|v|!all_roots.contains(v)&&!excluded.contains(v)));}}row
 }
-fn reading(source:&str,g:&Value)->Option<(Vec<Span>,Value)>{
+fn reading(source:&str,g:&Value,language:&str)->Option<(Vec<Span>,Value)>{
  let nodes=g["tokens"].as_array()?;let root=nodes.iter().find(|n|n["head"]==0)?;let rid=id(root)?;
  if !finite(nodes,root){return None;}
  let mut roots=vec![rid];let mut connectors=vec![];let mut posn=0;
@@ -24,10 +24,9 @@ fn reading(source:&str,g:&Value)->Option<(Vec<Span>,Value)>{
    let conjunction=mark["surface"].as_str()?.to_lowercase();
    // Only truth-preserving conjunction and contrast permit independent
    // clauses. Do not separate logical alternatives or exclusions.
-   if !matches!(conjunction.as_str(),"and"|"but"){return None;}
+   let contrast=language=="en"&&conjunction=="but";if super::super::composed_scope::original_operator(language,mark)!=Some("all")&&!contrast{return None;}
    if children(nodes,id(mark)?).next().is_some()||roots.contains(&child){return None;}
-   roots.push(child);connectors.push(json!({"parentRoot":head,"childRoot":child,"connectorId":id(mark)?,"surface":mark["surface"],"sourceSpan":mark["byteSpan"],"relation":if conjunction=="but"{"contrast"}else{"conjunction"}}));
-   if roots.len()>8{return None;}
+   roots.push(child);connectors.push(json!({"parentRoot":head,"childRoot":child,"connectorId":id(mark)?,"surface":mark["surface"],"sourceSpan":mark["byteSpan"],"relation":if contrast{"contrast"}else{"conjunction"}}));
   }
  }
  if roots.len()<2{return None;}
@@ -69,13 +68,13 @@ fn reading(source:&str,g:&Value)->Option<(Vec<Span>,Value)>{
  if start<source.len(){boundaries.push(json!({"span":[start,source.len()],"originalText":source.get(start..)?}));}
  Some((spans,json!({"independentFiniteClauseWitnesses":witness,"actualSourceConnectives":connectors,"sourceBoundaries":boundaries,"originalDependencyGraph":g,"allOriginalSourceBytesPreserved":true,"logicalAlternativesNotSeparated":true,"speakerAssertionsIndependentlyScoped":true})))
 }
-pub(super) fn split(source:&str,memory:u64,cancel:&AtomicBool)->Option<(Vec<Span>,Value)>{
- if !source.split(|c:char|!c.is_alphabetic()).any(|w|w.eq_ignore_ascii_case("and")||w.eq_ignore_ascii_case("but")){return None;}
- let model=control_language_structure::embedded::model(memory).ok()?;let baseline=control_language_structure::analyze(model,source,memory,cancel).ok()?;
+pub(super) fn split(source:&str,language:&str,memory:u64,cancel:&AtomicBool)->Option<(Vec<Span>,Value)>{
+ if !source.split(|c:char|!c.is_alphabetic()).any(|w|super::super::composed_scope::original_operator(language,&json!({"surface":w,"relation":"cc","partOfSpeech":"CCONJ"}))==Some("all")||language=="en"&&w.eq_ignore_ascii_case("but")){return None;}
+ let model=if language=="en"{control_language_structure::embedded::model(memory).ok()?}else{&control_language_structure::multilingual_pack::get(language,memory).ok().flatten()?.model};let baseline=control_language_structure::analyze(model,source,memory,cancel).ok()?;
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,source,6,8,memory/4,cancel).ok()?;
  let mut readings=BTreeMap::<String,(Vec<Span>,Value)>::new();
  for g in std::iter::once(&baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])){
-  if let Some((spans,w))=reading(source,g){readings.entry(json!(&spans).to_string()).or_insert((spans,w));}
+  if let Some((spans,w))=reading(source,g,language){readings.entry(json!(&spans).to_string()).or_insert((spans,w));}
  }
  if readings.len()==1{readings.into_values().next()}else{None}
 }

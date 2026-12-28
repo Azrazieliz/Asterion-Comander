@@ -221,6 +221,7 @@ pub(super) fn analyze<F>(
     grounding:&source_native_relation_concepts::Grounding,
     vocabulary:&BTreeSet<String>, all_rules:&[Rule], goal_atoms:&[Atom], current_native_goal_exists:bool,
     prior:&source_native_continuing_goal_activation::WorldActivation,
+    mechanism:&source_native_spatiotemporal_mechanism::Grounding,
     memory:u64, remaining:&mut u64, c:&AtomicBool, mut local:F,
 )->Result<(Vec<Value>,Vec<Value>,Vec<Value>),String>
 where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
@@ -229,7 +230,15 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
     let mut lexicon=vocabulary.clone();
     lexicon.extend(["source_scene_role_correspondence","source_scene_cross_modal_association",
         "source_scene_event_participant","source_scene_connection_edge"].into_iter().map(str::to_owned));
-    let (links,all_bridges)=bridges(scene,world,&lexicon,grounding,remaining,c)?;
+    let (mut links,mut all_bridges)=bridges(scene,world,&lexicon,grounding,remaining,c)?;
+    // Exact guarded boundary constraints may link distinct ordinal and
+    // presentation domains without converting their numerical coordinates.
+    for p in mechanism.cross.get(world_id).into_iter().flatten(){
+        stop(c)?;if *remaining==0{all_bridges=false;break;}*remaining-=1;
+        if p.refs.is_empty()||!lexicon.contains(&p.atom.predicate)||p.atom.validate(true).is_err(){continue;}
+        let Some(scopes)=membership(scene,&p.subjects)else{continue;};
+        links.push(Bridge{fact:p.atom.clone(),references:complete_references(scene,&p.subjects,&p.refs),scopes:scopes.clone(),witness:json!({"actualNativeCrossScopeSourcePremise":true,"actualOriginalSourceOccurrenceIds":p.subjects,"actualOriginalCoordinateScopes":scopes,"actualOriginalGuardedSourceSpatiotemporalAssociationWitness":p.witness,"conditionalClockBoundariesNotNumericalTimeConversionOrPhysicalCausalProof":true})});
+    }
     let mut rows=vec![]; let mut pending=vec![]; let mut cursors=vec![];
     if !all_bridges{pending.push(json!({"actualSceneInterpretationId":world_id,
         "actualCrossScopeOriginalPremiseAdmissionDeferred":true}));}

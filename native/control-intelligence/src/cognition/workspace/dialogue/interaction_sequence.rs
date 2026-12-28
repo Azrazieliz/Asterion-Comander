@@ -148,7 +148,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_cont
  if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=turn_synthesis::conceptual(&mut c,grant,cancel)?;}
  if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=social_act::recover(&mut c,memory,cancel)?;}
  if !cross_context_correction::admitted_continuation_pending(&c)&&!goal_deliberation::adopt_semantic_goal(&mut c,grant,cancel)?{let _=defer_computational_goal(&mut c,span);}
- if !cross_context_correction::admitted_continuation_pending(&c)&&(!allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"typed-source-query-evaluate"|"source-context-contrast"|"source-proposition-proof"|"done"|"blocked")){return Ok(None);}
+ if !cross_context_correction::admitted_continuation_pending(&c)&&(!allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"typed-source-query-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"done"|"blocked")){return Ok(None);}
  // Child admissions are exact span readings; every durable assertion uses
  // the original owner's utterance identity, so deleting that utterance
  // withdraws all its dependent clauses together.
@@ -157,7 +157,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_cont
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let language=super::super::source_requested_operation::language_for_structure(s,grant)?;let cached=super::super::source_requested_operation::cached_current_contract(s).and_then(|contract|contract_segments(&s.text,contract));let (spans,boundary_evidence)=if let Some(planned)=cached{planned}else if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,&language,memory,cancel){(spans,evidence)}else if matches!(s.language.as_str(),"en"|"auto") {if let Some((spans,evidence))=coordination::split(&s.text,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);}}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let language=super::super::source_requested_operation::language_for_structure(s,grant)?;let cached=super::super::source_requested_operation::cached_current_contract(s).and_then(|contract|contract_segments(&s.text,contract));let (spans,boundary_evidence)=if let Some(planned)=cached{planned}else if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,&language,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=coordination::split(&s.text,&language,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
  admit(s,grant,cancel,spans,boundary_evidence)
 }
 /// The early sentence-local path admits an actual ordinary multi-sentence

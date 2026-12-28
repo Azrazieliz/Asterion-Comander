@@ -105,6 +105,8 @@ mod source_document_temporal_attributes;
 mod source_cross_modal_entity_roles;
 #[path="source_temporal_causal_scene.rs"]
 mod source_temporal_causal_scene;
+#[path="source_semantic_path_reasoning.rs"]
+mod source_semantic_path_reasoning;
 #[path="source_scene_hierarchical_representation.rs"]
 mod source_scene_hierarchical_representation;
 #[derive(Clone,Serialize)]
@@ -574,6 +576,16 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  // Higher-order questions delegate to unified evidence; existing numerical
  // and directional computations retain their dedicated exact proof paths.
  let recording_question=["recording","recordings","video","videos","screen","screens","preview","previews"].iter().any(|x|has(x))&&["analyze","analyse","movement","movements","moved","trajectory","trajectories","changes","changed","throughout","earlier","previous","since","describe","happening","happened","continuity","later","sound","audio","heard","voice","noise","speech"].iter().any(|x|has(x));
+ if source_semantic_path_reasoning::requested(&s.text)&&s.evidence.original_visual_facts().next().is_some(){
+  if let Some(g)=build(s,grant,c)?{
+   if let Some((proof,text))=source_semantic_path_reasoning::analyze(&g,&s.text,grant,c)?{
+    s.meaning=json!({"act":"native-original-source-semantic-path","utteranceSource":s.source,"operandSources":proof["actualOriginalSourceRoots"]});
+    s.answers=proof;s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+    let partial=s.answers["actualScopedReferencePaths"].as_array().is_some_and(|r|r.iter().any(|p|p["actualWitnessedSourcePath"].is_null()||p["equallyRankedSourceRouteCount"].as_u64().unwrap_or(0)>1));
+    experience(s,"vision.native-original-source-semantic-route",1,if partial{Some(false)}else{None},json!({"conditionalSourceRouteNotIndependentlyQualified":true}));return Ok(true);
+   }
+  }
+ }
  let generic_contextual=generic_visual_objective(&s.text)&&["see","this","that","shown","visible","describe","analyze","analyse","happening","happened"].iter().any(|v|has(v));if (!recording_question&&!generic_visual_objective(&s.text)&&!["relevant","context","related","across","relationship","relationships","connected","evidence","meaning","compare","similar","familiar","remember","memory","analogy"].iter().any(|x|has(x)))||!generic_contextual&&!["image","images","visual","picture","pictures","diagram","chart","document","table","screenshot","screenshots","recording","recordings","video","videos","trajectory","trajectories","screen","screens","preview","previews","memory","scene","audio","sound"].iter().any(|x|has(x)){return Ok(false);}
  let Some(g)=build(s,grant,c)?else{return Ok(false);};let terms=terms(&s.text);let generic=generic_visual_objective(&s.text);let goal=with_actual_live_av(s,goal_evidence_from_graph(&g,&s.text,grant,c)?,grant,c)?;let goal=with_source_concept_context(s,&g,&s.text,goal,grant,c)?;if let Some(receipt)=goal.as_ref(){source_perceptual_concept_memory::remember(s,&receipt["actualSourcePerceptualConceptContinuity"],None);source_context_world_state::remember(s,&receipt["actualSourceBoundContextualWorldState"]);source_open_perceptual_concept::remember(s,&receipt["actualOpenPerceptualConceptContext"]);source_unlabeled_event_relations::remember(s,&receipt["actualSourceUnlabeledEventRelations"]);source_perceptual_semantic_propositions::remember(s,&receipt["actualPerceptualNativeSemanticPropositionContext"]);source_temporal_scene_sequence::remember(s,&receipt["actualSourceTemporalSceneSequence"]);source_unified_scene::remember(s,&receipt["actualNativeUnifiedVisualScene"]);let result=interpretation(&g,receipt,&s.text,c)?;if generic{let text=result["answerText"].as_str().unwrap_or("The source interpretation remains unresolved.").to_owned();s.meaning=json!({"act":"shared-native-source-visual-interpretation","utteranceSource":s.source,"operandSources":result["originalSourceRoots"]});s.answers=json!({"schema":"asterion.control.visual-context-evidence-query/1","status":"conditional-semantic-relevance","sourceRoots":result["originalSourceRoots"],"nativeIntegratedInterpretation":result,"sharedVisualGoalEvidence":receipt,"worldTruthEstablished":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;experience(s,"vision.shared-source-interpretation",1,Some(true),Value::Null);return Ok(true);}}if generic||terms.is_empty(){return Ok(false);}
  let mut direct=g.nodes.values().filter_map(|n|{let v=score(n,&terms);(v>0).then_some((v,n.id.clone()))}).collect::<Vec<_>>();direct.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(&b.1)));

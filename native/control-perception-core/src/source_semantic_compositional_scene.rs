@@ -5,6 +5,8 @@
 //! phrase or model similarity is treated as observed current-world truth.
 use super::{View,vision_narrative,sha,check};
 #[path="source_relation_contextual_transfer.rs"]mod relation_transfer;
+#[path="source_role_agnostic_interactions.rs"]mod role_agnostic;
+pub(super) fn infer_role_agnostic(q:&serde_json::Value,views:&[View],body:&serde_json::Value,w:usize,h:usize,memory:u64,c:&std::sync::atomic::AtomicBool)->Result<serde_json::Value,String>{role_agnostic::infer_role_agnostic(q,views,body,w,h,memory,c)}
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::AtomicBool};
 type R<T>=Result<T,String>;type B=[f64;4];

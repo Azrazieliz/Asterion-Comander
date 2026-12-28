@@ -52,6 +52,18 @@ fn group(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Option<i64
  if !claims.is_empty()&&claims.len()==asserted.len(){return vec![json!({"actualOriginalSource":s.source,"actualOriginalSourceSpan":span,"actualOriginalAct":act,"actualOriginalAnswerBindings":{},"originalQuestionTime":time,"actualGroundedPropositions":claims,"originalSourceScopeNotExpanded":true,"sourceAttributionNotWorldTruth":true})];}
  }let proof=if act=="source-typed-role-query"{if answer["answerInvariantAcrossCompleteReadings"]!=true{return vec![];}answer["typedQualifiedRelationBindings"].as_array().into_iter().flatten().map(|r|&r["actualJoinedRelationBinding"]).collect::<Vec<_>>()}else{answer["solutions"].as_array().into_iter().flatten().collect::<Vec<_>>()};let mut result=vec![];let mut seen=BTreeSet::new();for row in proof{let mut atoms=vec![];for w in row["evidence"].as_array().into_iter().flatten(){let Ok(a)=decode::<Atom>(&w["atom"],"source discourse proposition")else{continue;};if a.validate(true).is_err()||a.predicate.starts_with("event_"){continue;}if let Some(claim)=actual_claim(s,&a,w,time){if !atoms.iter().any(|r:&Value|r["atom"]==json!(a)){atoms.push(claim);}}}if atoms.is_empty(){continue;}let key=json!([row["bindings"],atoms.iter().map(|r|&r["atom"]).collect::<Vec<_>>()]).to_string();if !seen.insert(key){continue;}result.push(json!({"actualOriginalSource":s.source,"actualOriginalSourceSpan":span,"actualOriginalAct":act,"actualOriginalAnswerBindings":row["bindings"],"originalQuestionTime":time,"actualGroundedPropositions":atoms,"originalSourceScopeNotExpanded":true,"actualOriginalTypedScope":meaning["sourceTypedAnswerConstraint"],"sourceAttributionNotWorldTruth":true}));}result}
 pub(super) fn focus(s:&Interaction)->Vec<Value>{let span=json!([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)]);let mut result=group(s,&s.meaning,&s.answers,&span,s.time);
+ // Only actually verbalized, currently independently supported
+ // correction consequences become future native proposition references.
+ if s.meaning["act"]=="source-knowledge-change-review"{
+  let impact=&s.answers["actualNativeSourceRevisionImplications"];let mut claims=vec![];
+  for row in impact["actualCurrentCorrectionDependentProofResults"].as_array().into_iter().flatten(){if row["actualCurrentImplicationStatus"]!="supported"||row["actualAllRelevantNativeQueryDependenciesComplete"]!=true{continue;}let Ok(atom)=decode::<Atom>(&row["actualCurrentImplicationAtom"],"actual spoken revision consequence")else{continue;};
+   if !impact["actualSpokenImplicationAtoms"].as_array().is_some_and(|v|v.contains(&json!(atom))){continue;}let mut claim=None;
+   for proof in row["actualCorrectionDependentProofs"].as_array().into_iter().flatten(){if let Some(actual)=actual_claim(s,&atom,&json!({"belief":proof["actualBelief"],"sources":proof["actualSourceRoots"]}),s.time){claim=Some(actual);break;}}
+   if let Some(claim)=claim{if !claims.iter().any(|r:&Value|r["atom"]==json!(atom)){claims.push(claim);}}
+  }
+  if !claims.is_empty(){result.push(json!({"actualOriginalSource":s.source,"actualOriginalSourceSpan":span,"actualOriginalAct":"source-knowledge-change-review","actualOriginalAnswerBindings":{},"originalQuestionTime":s.time,"actualGroundedPropositions":claims,"originalSourceScopeNotExpanded":true,"sourceAttributionNotWorldTruth":true,"actualCorrectionImplicationDiscourseFocus":true}));}
+ }
+
  // Reuse every actual proof-backed proposition spoken by the unified
  // temporal discourse program, not merely the old query's time or the
  // first few claims. Each original source proof is revalidated at its

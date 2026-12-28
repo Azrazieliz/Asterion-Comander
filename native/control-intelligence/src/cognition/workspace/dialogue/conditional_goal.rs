@@ -9,8 +9,8 @@ fn pos(n:&Value)->&str{n["partOfSpeech"].as_str().unwrap_or("")}
 fn rel(n:&Value)->&str{n["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("")}
 fn word(n:&Value)->&str{n["surface"].as_str().unwrap_or("")}
 fn children(nodes:&[Value],root:u64)->impl Iterator<Item=&Value>{nodes.iter().filter(move|n|n["head"].as_u64()==Some(root))}
-fn subtree(nodes:&[Value],root:u64)->BTreeSet<u64>{let mut out=BTreeSet::new();let mut frontier=vec![root];while let Some(i)=frontier.pop(){if out.insert(i){frontier.extend(children(nodes,i).filter_map(id));}}out}
-fn local_ids(nodes:&[Value],root:u64,exclude:&BTreeSet<u64>)->BTreeSet<u64>{let mut out=subtree(nodes,root);for id in exclude{if *id!=root&&out.contains(id){out=out.difference(&subtree(nodes,*id)).copied().collect();}}out}
+pub(super) fn subtree(nodes:&[Value],root:u64)->BTreeSet<u64>{let mut out=BTreeSet::new();let mut frontier=vec![root];while let Some(i)=frontier.pop(){if out.insert(i){frontier.extend(children(nodes,i).filter_map(id));}}out}
+pub(super) fn local_ids(nodes:&[Value],root:u64,exclude:&BTreeSet<u64>)->BTreeSet<u64>{let mut out=subtree(nodes,root);for id in exclude{if *id!=root&&out.contains(id){out=out.difference(&subtree(nodes,*id)).copied().collect();}}out}
 fn projection(g:&Value,root:u64,ids:&BTreeSet<u64>,excluded:&BTreeSet<u64>,controller:Option<u64>)->Value{
  let mut copy=g.clone();let mut rows=g["tokens"].as_array().into_iter().flatten().filter(|n|id(n).is_some_and(|i|ids.contains(&i)&&!excluded.contains(&i))).cloned().collect::<Vec<_>>();
  for n in &mut rows{if id(n)==Some(root){n["head"]=json!(0);n["relation"]=json!("root");}else if controller.is_some()&&id(n)==controller{n["head"]=json!(root);n["relation"]=json!("nsubj");}}
@@ -22,11 +22,11 @@ fn marker(language:&str,n:&Value,multi:bool)->Option<&'static str>{
  if multi&&language=="en"&&word(n).eq_ignore_ascii_case("if")&&candidates.contains(&"necessary-condition"){return Some("necessary-condition");}
  match candidates.as_slice(){["conditional-trigger"]=>Some("sufficient-trigger"),["exception-condition"]=>Some("exception-condition"),["temporal-association"]=>Some("temporal-trigger"),["temporal-association","conditional-trigger"]|["conditional-trigger","temporal-association"]=>Some("temporal-or-conditional-trigger-unresolved"),_=>None}
 }
-fn lex(language:&str,form:&str,part:&str,english:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
+pub(super) fn lex(language:&str,form:&str,part:&str,english:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
  if language=="en"{return Ok(english.original_candidates(form,part,cancel)?.into_keys().collect());}let p=match part{"v"=>"VERB","a"=>"ADJ",_=>"NOUN"};
  Ok(inter.english_senses(language,form,Some(p),cancel)?.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect())
 }
-fn clause(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,rank:usize,ids:&BTreeSet<u64>,root:u64,controller:Option<u64>,desired_scope:bool,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub(super) fn clause(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,rank:usize,ids:&BTreeSet<u64>,root:u64,controller:Option<u64>,desired_scope:bool,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(nodes)=g["tokens"].as_array()else{return Ok(None);};
  let mut excluded=BTreeSet::new();
  for n in children(nodes,root).filter(|n|rel(n)=="mark"){

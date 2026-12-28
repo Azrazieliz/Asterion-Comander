@@ -7,9 +7,16 @@
 //! machinery; any repair is reified at the exact original class bytes.
 use super::*;
 use super::super::{analysis,nonempty,python_source,python_syntax,repository_probes,source_projection,transfer_learning::Budget};
+#[path="repository_object_state_contracts.rs"]
+mod repository_object_state_contracts;
+use repository_object_state_contracts as state_contracts;
+#[path="repository_object_state_reify.rs"]
+mod repository_object_state_reify;
+#[path="repository_object_collection_effect.rs"]
+mod repository_object_collection_effect;
 type R<T>=Result<T,String>;
 fn k(v:&Value)->&str{v["_type"].as_str().unwrap_or("")}
-fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn sha(s:&str)->String{python_source::raw_digest(s)}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn halt(b:&mut Budget,c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original object protocol investigation".into())}else{b.spend(1,1)}}
 fn span(source:&str,node:&Value)->Option<(usize,usize)>{
@@ -38,7 +45,7 @@ fn doc(node:&Value)->Option<String>{
 #[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd)]
 struct ClassRef{module:usize,name:String,import:Option<String>}
 #[derive(Clone)]
-struct Module{path:String,source:String,body:Vec<Value>}
+struct Module{path:String,module_name:String,source:String,body:Vec<Value>}
 #[derive(Clone)]
 struct Method{symbol:String,definition:Value,receiver:String,arguments:Vec<String>,signature:String,shapes:BTreeMap<String,Value>,defaults:BTreeMap<String,Value>,docstring:Option<String>,synthetic:String}
 #[derive(Clone,Default)]
@@ -46,9 +53,8 @@ struct Member{shape:Option<Value>,nested:Option<ClassRef>,constructor:bool,write
 #[derive(Clone)]
 struct Class{reference:ClassRef,definition:Value,methods:BTreeMap<String,Method>,members:BTreeMap<String,Member>,static_values:BTreeMap<String,String>,state_name:String}
 fn dotted(v:&Value)->Option<Vec<String>>{match k(v){"Name"=>Some(vec![name(v)?.into()]),"Attribute"=>{let mut p=dotted(&v["value"])?;p.push(v["attr"].as_str()?.into());Some(p)},_=>None}}
-fn module_for(modules:&[Module],path:&str)->Option<usize>{
- let base=path.replace('.',"/");let direct=format!("{base}.py");let package=format!("{base}/__init__.py");
- let found=modules.iter().enumerate().filter(|(_,r)|r.path==direct||r.path==package||r.path.ends_with(&format!("/{direct}"))||r.path.ends_with(&format!("/{package}"))).map(|(i,_)|i).collect::<Vec<_>>();
+fn module_for(modules:&[Module],identity:&str)->Option<usize>{
+ let found=modules.iter().enumerate().filter(|(_,r)|r.module_name==identity).map(|(i,_)|i).collect::<Vec<_>>();
  match found.as_slice(){[i]=>Some(*i),_=>None}
 }
 fn class_names(module:&Module)->BTreeSet<String>{module.body.iter().filter(|r|k(r)=="ClassDef").filter_map(|r|r["name"].as_str().map(str::to_owned)).collect()}
@@ -57,10 +63,12 @@ fn resolve_class(modules:&[Module],current:usize,expression:&Value)->Option<Clas
  if parts.len()==1&&class_names(&modules[current]).contains(first){candidates.insert(ClassRef{module:current,name:first.clone(),import:None});}
  for row in &modules[current].body{
   match k(row){
-   "ImportFrom" if row["level"].as_u64().unwrap_or(0)==0&&parts.len()==1=>{
-    let Some(import)=row["module"].as_str()else{continue;};let Some(module)=module_for(modules,import)else{continue;};
+   "ImportFrom" if parts.len()==1=>{
+    let unresolved=row["module"].as_str().unwrap_or("");let level=row["level"].as_u64().unwrap_or(0);
+    let Ok(import)=repository::resolve_module(&modules[current].module_name,&modules[current].path,unresolved,level)else{continue;};
+    let Some(module)=module_for(modules,&import)else{continue;};
     for a in row["names"].as_array().into_iter().flatten(){
-     let Some(symbol)=a["name"].as_str()else{continue;};if a["asname"].as_str().unwrap_or(symbol)==first.as_str()&&class_names(&modules[module]).contains(symbol){candidates.insert(ClassRef{module,name:symbol.into(),import:Some(import.into())});}
+     let Some(symbol)=a["name"].as_str()else{continue;};if a["asname"].as_str().unwrap_or(symbol)==first.as_str()&&class_names(&modules[module]).contains(symbol){candidates.insert(ClassRef{module,name:symbol.into(),import:Some(import.clone())});}
     }
    },
    "Import"=>for a in row["names"].as_array().into_iter().flatten(){
@@ -209,7 +217,7 @@ impl Lower<'_>{
   Ok(args)
  }
  fn effectful_expression(&self,v:&Value)->bool{
-  let mut found=false;walk(v,&mut |node|{if k(node)=="Call"&&(self.method_call(&node["func"]).is_some()||self.altered_constructor(&node["func"]).is_some()){found=true;}});
+  let mut found=false;walk(v,&mut |node|{if k(node)=="Call"&&(self.method_call(&node["func"]).is_some()||self.altered_constructor(&node["func"]).is_some()||self.collection_effect_call(node)){found=true;}});
   found
  }
  fn eager_value(&mut self,v:&Value,pre:&mut Vec<String>)->R<String>{
@@ -230,7 +238,7 @@ impl Lower<'_>{
      let operator=match k(&v["op"]){"Not"=>"not ","USub"=>"-","UAdd"=>"+",_=>return Err("E_SCOPE: original unary state operation unresolved".into())};
      let a=self.eager_value(&v["operand"],pre)?;return Ok(format!("{operator}({a})"));
     },
-    "Call" if self.method_call(&v["func"]).is_none()&&self.altered_constructor(&v["func"]).is_none()=>{
+    "Call" if self.method_call(&v["func"]).is_none()&&self.altered_constructor(&v["func"]).is_none()&&!self.collection_effect_call(v)=>{
      // An ordinary source-owned helper remains an ordinary source call;
      // evaluate its explicit argument operands in original source order.
      if self.effectful_expression(&v["func"]){return Err("E_SCOPE: original dynamic callable identity unresolved".into());}
@@ -256,6 +264,11 @@ impl Lower<'_>{
  fn expression_edits(&mut self,v:&Value,pre:&mut Vec<String>,edits:&mut Vec<(usize,usize,String)>,lazy:bool)->R<()>{
   let lazy=lazy||matches!(k(v),"BoolOp"|"IfExp"|"ListComp"|"DictComp"|"SetComp"|"GeneratorExp"|"Lambda")||k(v)=="Compare"&&v["comparators"].as_array().is_some_and(|r|r.len()>1);
   if k(v)=="Call"{
+   if self.collection_effect_call(v){
+    if lazy{return Err("E_SCOPE: original collection mutation in lazy expression requires conditional state threading".into());}
+    let result=self.collection_effect_expression(v,pre)?.ok_or("E_SCOPE: original owned collection mutation lowered without result")?;
+    let(a,z)=span(self.source(),v).ok_or("E_SCOPE: exact source collection mutation expression")?;edits.push((a,z,result));return Ok(());
+   }
    if let Some((owner,method,field))=self.method_call(&v["func"]){
     if lazy{return Err("E_SCOPE: stateful original method in lazy expression requires conditional state threading".into());}
     if field.is_some()&&v["args"].as_array().into_iter().flatten().chain(v["keywords"].as_array().into_iter().flatten().map(|r|&r["value"])).any(|a|self.effectful_expression(a)){return Err("E_SCOPE: nested receiver identity during state-mutating argument evaluation unresolved".into());}
@@ -311,29 +324,8 @@ impl Lower<'_>{
   Self::indent(lines,depth,&format!("{target} = ({value})"));Ok(())
  }
  fn collection_mutation(&mut self,call:&Value,depth:usize,lines:&mut Vec<String>)->R<bool>{
-  if k(&call["func"])!="Attribute"{return Ok(false);}
-  let Some(field)=attr(&call["func"]["value"],&self.method.receiver)else{return Ok(false);};
-  let Some(operation)=call["func"]["attr"].as_str()else{return Ok(false);};
-  if self.method_call(&call["func"]).is_some(){return Ok(false);}
-  if call["args"].as_array().into_iter().flatten().chain(call["keywords"].as_array().into_iter().flatten().map(|r|&r["value"])).any(|a|self.effectful_expression(a)){return Err("E_SCOPE: collection receiver identity during state-mutating argument evaluation unresolved".into());}
-  let mut pre=vec![];let args=self.args(call,&mut pre)?;for p in pre{Self::indent(lines,depth,&p);}
-  let state=self.state_field(field);
-  let shape=self.class.members.get(field).and_then(|m|m.shape.as_ref()).and_then(|s|s["kind"].as_str());
-  let positional=call["args"].as_array().map_or(0,Vec::len);
-  let keywords=call["keywords"].as_array().map_or(0,Vec::len);
-  let replacement=match(operation,args.as_slice(),shape){
-   ("append",[x],Some("array"))if keywords==0=>format!("{state} + [{x}]"),
-   ("extend",[x],Some("array"))if keywords==0=>format!("{state} + ({x})"),
-   ("update",values,Some("record"))if positional<=1=>{
-    let mut parts=vec![format!("**{state}")];
-    if positional==1{parts.push(format!("**({})",values[0]));}
-    for keyword in &values[positional..]{let (key,value)=keyword.split_once('=').ok_or("E_SCOPE: exact source dictionary update keyword")?;parts.push(format!("{}: {value}",quote(key)));}
-    format!("{{{}}}",parts.join(", "))
-   },
-   ("clear",[],Some("array"))=>"[]".into(),("clear",[],Some("record"))=>"{}".into(),
-   _=>return Err(format!("E_SCOPE: original member collection mutation {operation} requires an exact transferable source rule and owned collection type")),
-  };
-  Self::indent(lines,depth,&self.update_field(field,&replacement));Ok(true)
+  let mut pre=vec![];let Some(_)=self.collection_effect_expression(call,&mut pre)?else{return Ok(false);};
+  for p in pre{Self::indent(lines,depth,&p);}Ok(true)
  }
  fn statement(&mut self,v:&Value,depth:usize,lines:&mut Vec<String>)->R<()>{
   match k(v){
@@ -377,6 +369,7 @@ impl Lower<'_>{
     if pre.is_empty(){return Err("E_SCOPE: unattributed original object expression statement effect".into());}
     for p in pre{Self::indent(lines,depth,&p);}
    },
+   "Delete"=>{let targets=v["targets"].as_array().ok_or("E_SCOPE: original source deletion targets")?;for target in targets{self.delete_owned(target,depth,lines)?;}},
    "Assert"=>{
     let mut pre=vec![];let condition=self.expression(&v["test"],&mut pre)?;for p in pre{Self::indent(lines,depth,&p);}
     let message=if v["msg"].is_null(){"Original source assertion".into()}else{literal(&v["msg"]).and_then(|v|v.as_str().map(str::to_owned)).ok_or("E_SCOPE: dynamic original source assertion message")?};
@@ -420,12 +413,13 @@ fn read_modules(snapshot:&Value,memory:u64,b:&mut Budget,c:&AtomicBool)->R<Vec<M
  let mut out=vec![];let mut resident=0u64;
  for f in snapshot["files"].as_array().ok_or("E_SCOPE: original object source files")?{
   let Some(path)=f["path"].as_str().filter(|p|production(p))else{continue;};let Some(source)=f["source"].as_str()else{continue;};
+  let Some(module_name)=f["module"].as_str().map(str::to_owned).or_else(||repository::implicit_python_module(path))else{continue;};
   halt(b,c)?;
   if f.get("sha256").is_some()&&f["sha256"]!=sha(source){return Err("E_INTEGRITY: original object source bytes changed".into());}
   let ast=match python_syntax::module(source,memory/8){Ok(v)=>v,Err(_)=>continue};
   resident=resident.saturating_add(resident_bytes(&ast)?.saturating_mul(2)).saturating_add(source.len()as u64);
   if resident>memory/3{return Err("E_RESOURCE: native original class source AST inventory memory".into());}
-  if let Some(body)=ast["body"].as_array(){out.push(Module{path:path.into(),source:source.into(),body:body.clone()});}
+  if let Some(body)=ast["body"].as_array(){out.push(Module{path:path.into(),module_name,source:source.into(),body:body.clone()});}
  }
  out.sort_by(|a,z|a.path.cmp(&z.path));Ok(out)
 }
@@ -463,7 +457,7 @@ fn lower_repository(snapshot:&Value,modules:&[Module],classes:&BTreeMap<(usize,S
  revised["revision"]=json!(format!("isolated-original-object-protocol:{}",digest("control.owned-object-source-overlay",&json!(generated))?));
  Ok(Protocol{snapshot:revised,maps,blockers,generated})
 }
-struct LinkedMethod{original:String,entry:Value,linked:Value,program:Value,argument_shape:Value,source_contracts:Vec<Value>}
+struct LinkedMethod{original:String,entry:Value,linked:Value,program:Value,argument_shape:Value,source_contracts:Vec<Value>,state_contracts:Vec<Value>}
 fn method_shape(m:&Method)->Value{
  json!({"kind":"record","fields":m.arguments.iter().map(|p|(p.clone(),m.shapes.get(p).cloned().unwrap_or_else(||json!({"kind":"any"})))).collect::<BTreeMap<_,_>>(),"additional":false})
 }
@@ -475,7 +469,8 @@ fn method_contracts(objective:&str,module:&Module,class:&Class,m:&Method)->R<Vec
  let entry=json!({"language":"python","path":module.path,"symbol":m.symbol,"type":class.reference.name});
  let mut contracts=super::super::repository_probe_objective::derive(objective,&entry,&projection)?;
  if let Some(text)=&m.docstring{
-  let original=super::super::repository_probe_objective::derive(text,&entry,&projection)?;
+  let mut original=super::super::repository_probe_objective::derive(text,&entry,&projection)?;
+  if original.is_empty(){let attributed=format!("{} {}",m.symbol,text);original=super::super::repository_probe_objective::derive(&attributed,&entry,&projection)?;}
   for mut row in original{
    row["actualOriginalProductionMethodDocstring"]=json!({"sourcePath":module.path,"originalSourceSha256":sha(&module.source),"actualSourceMethodSpan":span(&module.source,&m.definition),"text":text});
    contracts.push(row);
@@ -488,11 +483,12 @@ fn link_methods(protocol:&Protocol,modules:&[Module],class:&Class,objective:&str
  for m in class.methods.values(){
   halt(b,c)?;
   if !protocol.generated.contains(&(class.reference.module,m.synthetic.clone())){continue;}
-  let entry=json!({"language":"python","path":modules[class.reference.module].path,"symbol":m.synthetic});
+  let entry=json!({"language":"python","path":modules[class.reference.module].path,"module":modules[class.reference.module].module_name,"symbol":m.synthetic});
   match repository::import(&json!({"snapshot":protocol.snapshot,"entry":entry,"grant":{"memoryBytes":memory}}),c){
    Ok(linked)if linked["state"]=="linked"&&analysis::pure_closed(&linked["program"]).is_ok()=>{
     let contracts=method_contracts(objective,&modules[class.reference.module],class,m)?;
-    result.insert(m.symbol.clone(),LinkedMethod{original:m.symbol.clone(),entry,program:linked["program"].clone(),linked,argument_shape:method_shape(m),source_contracts:contracts});
+    let state_contracts=state_contracts::derive(objective,&modules[class.reference.module],class,m)?;
+    result.insert(m.symbol.clone(),LinkedMethod{original:m.symbol.clone(),entry,program:linked["program"].clone(),linked,argument_shape:method_shape(m),source_contracts:contracts,state_contracts});
    },
    Ok(v)=>blockers.push(json!({"actualOriginalMethod":m.symbol,"actualSourceObjectLinkageState":v["state"]})),
    Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),
@@ -501,15 +497,15 @@ fn link_methods(protocol:&Protocol,modules:&[Module],class:&Class,objective:&str
  }
  Ok((result,blockers))
 }
-fn constructor_inputs(m:&Method,linked:&LinkedMethod,limit:u64,memory:u64,c:&AtomicBool)->R<Vec<Value>>{
+fn constructor_inputs(m:&Method,linked:&LinkedMethod,limit:u64,memory:u64,c:&AtomicBool,fresh:bool)->R<Vec<Value>>{
  let identity=json!({"actualOriginalConstructor":linked.entry,"actualOriginalConstructorArgumentShape":linked.argument_shape});
  let probes=repository_probes::probes(&linked.argument_shape,&identity,&[],memory,c)?;
  let mut out=vec![];if m.defaults.len()==m.arguments.len(){out.push(json!(m.defaults));}
- for row in probes.iter().take(limit as usize){let x=row["input"].clone();if !out.contains(&x){out.push(x);}}
+ for row in probes.iter().filter(|r|if fresh{r["partition"]=="final-evaluation"||r["partition"]=="finite-domain-probe"}else{r["partition"]!="final-evaluation"}).take(limit as usize){let x=row["input"].clone();if !out.contains(&x){out.push(x);}}
  if m.arguments.is_empty()&&!out.contains(&json!({})){out.push(json!({}));}Ok(out)
 }
-fn method_inputs(m:&Method,linked:&LinkedMethod,limit:u64,memory:u64,c:&AtomicBool)->R<Vec<Value>>{
- constructor_inputs(m,linked,limit,memory,c)
+fn method_inputs(m:&Method,linked:&LinkedMethod,limit:u64,memory:u64,c:&AtomicBool,fresh:bool)->R<Vec<Value>>{
+ constructor_inputs(m,linked,limit,memory,c,fresh)
 }
 fn object_state_shape(class:&Class)->Value{
  let fields=class.members.iter().filter(|(_,r)|r.constructor||!r.writes.is_empty()).map(|(k,r)|(k.clone(),r.shape.clone().unwrap_or_else(||json!({"kind":"any"})))).collect::<BTreeMap<_,_>>();
@@ -527,7 +523,7 @@ fn contract_input(state:&Value,args:&Value)->Value{
  let mut out=state.as_object().cloned().unwrap_or_default();if let Some(a)=args.as_object(){out.extend(a.clone());}Value::Object(out)
 }
 struct Study{initial:Vec<Value>,transitions:Vec<Value>,pending:usize}
-fn run_constructor(class:&Class,linked:&BTreeMap<String,LinkedMethod>,protocol:&Protocol,modules:&[Module],classes:&BTreeMap<(usize,String),Class>,limit:u64,memory:u64,b:&mut Budget,c:&AtomicBool,active:&mut BTreeSet<(usize,String)>)->R<Vec<Value>>{
+fn run_constructor(class:&Class,linked:&BTreeMap<String,LinkedMethod>,protocol:&Protocol,modules:&[Module],classes:&BTreeMap<(usize,String),Class>,limit:u64,memory:u64,b:&mut Budget,c:&AtomicBool,active:&mut BTreeSet<(usize,String)>,fresh:bool)->R<Vec<Value>>{
  let Some(m)=class.methods.get("__init__")else{
   let values=class.static_values.iter().filter_map(|(field,_)|class.definition["body"].as_array().into_iter().flatten().find(|n|k(n)=="Assign"&&n["targets"].as_array().is_some_and(|a|a.len()==1&&name(&a[0])==Some(field.as_str()))).and_then(|v|literal(&v["value"])).map(|v|(field.clone(),v))).collect::<BTreeMap<_,_>>();
   return Ok(vec![json!({"actualOriginalConstructorInputs":{},"actualNativeInitialObjectState":values,"actualSourceDefaultObjectInitialization":true})]);
@@ -535,7 +531,7 @@ fn run_constructor(class:&Class,linked:&BTreeMap<String,LinkedMethod>,protocol:&
  let Some(constructor)=linked.get("__init__")else{return Ok(vec![]);};
  let id=(class.reference.module,class.reference.name.clone());if !active.insert(id.clone()){return Ok(vec![]);}
  let result=(||->R<Vec<Value>>{
-  let mut inputs=constructor_inputs(m,constructor,limit,memory/8,c)?;
+  let mut inputs=constructor_inputs(m,constructor,limit,memory/8,c,fresh)?;
   // Actual imported member-object constructor parameters receive an
   // independently executed original nested constructor state instead of
   // an invented dictionary merely to make the source method run.
@@ -545,7 +541,7 @@ fn run_constructor(class:&Class,linked:&BTreeMap<String,LinkedMethod>,protocol:&
    let Some(reference)=resolve_class(modules,class.reference.module,&a["annotation"])else{continue;};
    let Some(other)=classes.get(&(reference.module,reference.name.clone()))else{continue;};
    let (other_linked,_)=link_methods(protocol,modules,other,"",memory/4,b,c)?;
-   let values=run_constructor(other,&other_linked,protocol,modules,classes,limit,memory/2,b,c,active)?;
+   let values=run_constructor(other,&other_linked,protocol,modules,classes,limit,memory/2,b,c,active,fresh)?;
    let Some(value)=values.first().and_then(|r|r.get("actualNativeInitialObjectState"))else{inputs.clear();break;};
    for input in &mut inputs{input[parameter]=value.clone();}
   }}
@@ -563,7 +559,7 @@ fn run_constructor(class:&Class,linked:&BTreeMap<String,LinkedMethod>,protocol:&
   Ok(result)
  })();active.remove(&id);result
 }
-fn study(q:&Value,objective:&str,class:&Class,linked:&BTreeMap<String,LinkedMethod>,initial:Vec<Value>,memory:u64,b:&mut Budget,c:&AtomicBool)->R<Study>{
+fn study(q:&Value,objective:&str,class:&Class,linked:&BTreeMap<String,LinkedMethod>,initial:Vec<Value>,memory:u64,b:&mut Budget,c:&AtomicBool,fresh:bool)->R<Study>{
  let limit=q["grant"]["maxOwnedObjectProtocolTransitions"].as_u64().unwrap_or(128);
  let argument_limit=q["grant"]["maxOwnedObjectArgumentsPerMethod"].as_u64().unwrap_or(8);
  let wanted=words(objective);let mut method_args=BTreeMap::new();let mut order=vec![];
@@ -572,17 +568,18 @@ fn study(q:&Value,objective:&str,class:&Class,linked:&BTreeMap<String,LinkedMeth
   let Some(method)=class.methods.get(m)else{continue;};
   let semantic=words(m).intersection(&wanted).count()+words(method.docstring.as_deref().unwrap_or("")).intersection(&wanted).count();
   let effect=class.members.values().filter(|v|v.writes.contains(m)).count();
-  let args=method_inputs(method,entry,argument_limit,memory/8,c)?;
+  let args=method_inputs(method,entry,argument_limit,memory/8,c,fresh)?;
   if !args.is_empty(){method_args.insert(m.clone(),args);order.push((std::cmp::Reverse(semantic),std::cmp::Reverse(effect),m.clone()));}
  }
- order.sort();
+ order.sort();if fresh{order.reverse();}
  let mut frontier=std::collections::VecDeque::new();let mut seen=BTreeSet::new();
  for initial in &initial{let value=initial["actualNativeInitialObjectState"].clone();if seen.insert(value.to_string()){frontier.push_back(value);}}
  let mut rows=vec![];let mut spent=0u64;
  'outer: while let Some(state)=frontier.pop_front(){
   for (_,_,method) in &order{
    let entry=&linked[method];
-   for args in &method_args[method]{
+   let prospective_args=state_contracts::argument_witnesses(&entry.state_contracts,&state,&method_args[method],&entry.argument_shape,fresh);
+   for args in &prospective_args{
     if spent>=limit{frontier.push_front(state);break 'outer;}
     match halt(b,c){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{frontier.push_front(state);break 'outer;},Err(e)=>return Err(e)}
     spent+=1;
@@ -593,7 +590,8 @@ fn study(q:&Value,objective:&str,class:&Class,linked:&BTreeMap<String,LinkedMeth
      Ok(v)if v["output"]["state"].is_object()=>{
       let next=v["output"]["state"].clone();
       let observations=super::super::repository_probe_objective::assess(&entry.source_contracts,&json!({"state":"observed-completion","input":assessment_input,"output":v["output"]["result"]}));
-      rows.push(json!({"actualOriginalClass":class.reference.name,"actualOriginalMethod":entry.original,"actualMethodArguments":args,"actualOriginalPreState":state,"actualOriginalPostState":next,"actualOriginalMethodResult":v["output"]["result"],"actualOriginalMemberChanges":actual_member_changes(&state,&next),"actualNativeSourceExecutionReceipt":v["receipt"],"actualOriginalSourceContractAssessments":observations,"actualOriginalNativeSourceStateOperationSucceeded":true}));
+      let state_assessments=state_contracts::assess(&entry.state_contracts,&state,args,&next);
+      rows.push(json!({"actualOriginalClass":class.reference.name,"actualOriginalMethod":entry.original,"actualMethodArguments":args,"actualOriginalPreState":state,"actualOriginalPostState":next,"actualOriginalMethodResult":v["output"]["result"],"actualOriginalMemberChanges":actual_member_changes(&state,&next),"actualNativeSourceExecutionReceipt":v["receipt"],"actualOriginalSourceContractAssessments":observations,"actualOriginalStateTransitionContractAssessments":state_assessments,"actualOriginalNativeSourceStateOperationSucceeded":true}));
       if next!=state&&seen.insert(next.to_string()){frontier.push_back(next);}
      },
      Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),
@@ -656,12 +654,13 @@ fn causal_method_repairs(q:&Value,class:&Class,module:&Module,protocol:&Protocol
    let Some(input)=method_input(class,&row["actualOriginalPreState"],&row["actualMethodArguments"])else{continue;};
    let prior=json!({"state":row["actualOriginalPostState"],"result":row["actualOriginalMethodResult"]});
    let assessments=row["actualOriginalSourceContractAssessments"].as_array().into_iter().flatten().filter_map(|r|r.get("expected")).collect::<Vec<_>>();
+   let Some(expected_state)=state_contracts::expected_state(row["actualOriginalStateTransitionContractAssessments"].as_array().map(Vec::as_slice).unwrap_or(&[]),&row["actualOriginalPostState"])else{continue;};
    let expected=if let Some(first)=assessments.first(){
     if assessments.iter().any(|r|*r!=*first){continue;}
-    json!({"state":row["actualOriginalPostState"],"result":first})
-   }else{prior.clone()};
+    json!({"state":expected_state,"result":first})
+   }else{json!({"state":expected_state,"result":row["actualOriginalMethodResult"]})};
    contradicted+=usize::from(expected!=prior);
-   cases.push(json!({"id":digest("control.actual-original-object-method-development",&json!({"source":method.entry,"input":input,"expectation":expected}))?,"input":input,"output":prior,"nativeExecutionReceipt":row["actualNativeSourceExecutionReceipt"],"state":"observed-completion","partition":"fit","observedOriginalSource":true,"objectiveAssessment":[{"expected":expected,"actualOriginalOwnerOrProductionDocumentContract":row["actualOriginalSourceContractAssessments"]}]}));
+   cases.push(json!({"id":digest("control.actual-original-object-method-development",&json!({"source":method.entry,"input":input,"expectation":expected}))?,"input":input,"output":prior,"nativeExecutionReceipt":row["actualNativeSourceExecutionReceipt"],"state":"observed-completion","partition":"fit","observedOriginalSource":true,"objectiveAssessment":[{"expected":expected,"actualOriginalOwnerOrProductionDocumentContract":row["actualOriginalSourceContractAssessments"],"actualOriginalOwnerOrSourceStateTransitionContract":row["actualOriginalStateTransitionContractAssessments"]}]}));
   }
   if contradicted==0{continue;}
   let report=json!({"actualReferenceDirectedCausalFit":true,"cases":cases,"actualOriginalObjectStateResultPreservationConstraint":true});
@@ -708,13 +707,13 @@ fn apply_edit(snapshot:&Value,edit:&SourceEdit)->R<Value>{
  if let Some(object)=row.as_object_mut(){object.remove("syntax");object.remove("ast");}
  out["revision"]=json!(format!("isolated-original-object-member-repair:{}",sha(&source)));Ok(out)
 }
-fn validate_repair(q:&Value,objective:&str,original:&Value,class:&Class,study:&Study,edit:&SourceEdit,memory:u64,b:&mut Budget,c:&AtomicBool)->R<Option<Value>>{
+fn validate_repair(q:&Value,objective:&str,original:&Value,class:&Class,prior_linked:&BTreeMap<String,LinkedMethod>,observation:&Study,edit:&SourceEdit,memory:u64,b:&mut Budget,c:&AtomicBool)->R<Option<Value>>{
  let revised=apply_edit(original,edit)?;let modules=read_modules(&revised,memory,b,c)?;let classes=inventory(&modules,b,c)?;
  let Some(index)=modules.iter().position(|m|m.path==edit.path)else{return Ok(None);};
  let Some(new_class)=classes.get(&(index,class.reference.name.clone()))else{return Ok(None);};
  let protocol=lower_repository(&revised,&modules,&classes,memory,b,c)?;let (linked,_)=link_methods(&protocol,&modules,new_class,objective,memory/4,b,c)?;
  let mut observations=vec![];let mut improvements=0usize;let mut regressions=0usize;
- for row in &study.transitions{
+ for row in &observation.transitions{
   halt(b,c)?;
   let Some(method)=row["actualOriginalMethod"].as_str().and_then(|n|linked.get(n))else{if row["actualOriginalNativeSourceStateOperationSucceeded"]==true{regressions+=1;}continue;};
   let Some(input)=method_input(new_class,&row["actualOriginalPreState"],&row["actualMethodArguments"])else{continue;};
@@ -724,21 +723,74 @@ fn validate_repair(q:&Value,objective:&str,original:&Value,class:&Class,study:&S
     let expectation=super::super::repository_probe_objective::assess(&method.source_contracts,&json!({"state":"observed-completion","input":contract_input(&row["actualOriginalPreState"],&row["actualMethodArguments"]),"output":actual["output"]["result"]}));
     let prior_contradictions=row["actualOriginalSourceContractAssessments"].as_array().into_iter().flatten().filter(|r|r["matched"]==false).collect::<Vec<_>>();
     let repaired_contract=!prior_contradictions.is_empty()&&prior_contradictions.iter().all(|old|expectation.iter().any(|r|r["contractId"]==old["contractId"]&&r["matched"]==true));
-    let state_preserved=actual["output"]["state"]==row["actualOriginalPostState"];
+    let state_assessments=state_contracts::assess(&method.state_contracts,&row["actualOriginalPreState"],&row["actualMethodArguments"],&actual["output"]["state"]);
+    let(state_preserved,state_repaired)=state_contracts::compare_candidate(row["actualOriginalStateTransitionContractAssessments"].as_array().map(Vec::as_slice).unwrap_or(&[]),&state_assessments,&row["actualOriginalPostState"],&actual["output"]["state"]);
     let preserved=!before||state_preserved&&(actual["output"]["result"]==row["actualOriginalMethodResult"]||repaired_contract);
     if !preserved{regressions+=1;}
-    if !before&&!expectation.iter().any(|r|r["matched"]==false)||before&&state_preserved&&repaired_contract{improvements+=1;}
-    observations.push(json!({"actualOriginalMethod":method.original,"actualOriginalPreState":row["actualOriginalPreState"],"actualSourceArguments":row["actualMethodArguments"],"actualPriorSourceExecutionSucceeded":before,"actualReopenedOriginalCandidateSourceOutput":actual["output"],"actualCandidateSourceReceipt":actual["receipt"],"actualKnownOriginalSourceBehaviorPreserved":preserved,"actualCandidateSourceContractAssessments":expectation}));
+    if !before&&!expectation.iter().any(|r|r["matched"]==false)&&!state_assessments.iter().any(|r|r["matched"]==false)||before&&state_preserved&&(repaired_contract||state_repaired){improvements+=1;}
+    observations.push(json!({"actualOriginalMethod":method.original,"actualOriginalPreState":row["actualOriginalPreState"],"actualSourceArguments":row["actualMethodArguments"],"actualPriorSourceExecutionSucceeded":before,"actualReopenedOriginalCandidateSourceOutput":actual["output"],"actualCandidateSourceReceipt":actual["receipt"],"actualKnownOriginalSourceBehaviorPreserved":preserved,"actualCandidateSourceContractAssessments":expectation,"actualCandidateStateTransitionContractAssessments":state_assessments}));
    },
    Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),
    _=>{if before{regressions+=1;}}
   }
  }
  if improvements==0||regressions!=0{return Ok(None);}
+ // The fitted original observations do not constitute independent evidence.
+ // Reopen the candidate constructor, explore a distinct prospective
+ // argument partition and fresh reachable state trajectory, and compare
+ // the original operation at exactly those newly reached concrete inputs.
+ let mut fresh_rows=vec![];let mut fresh_improvements=0usize;let mut fresh_regressions=0usize;let mut fresh_contracts=0usize;
+ let initial=run_constructor(new_class,&linked,&protocol,&modules,&classes,q["grant"]["maxOwnedObjectConstructorInputs"].as_u64().unwrap_or(8),memory/2,b,c,&mut BTreeSet::new(),true)?;
+ let mut prospective=q.clone();let requested=q["grant"]["maxOwnedObjectProtocolTransitions"].as_u64().unwrap_or(128);prospective["grant"]["maxOwnedObjectProtocolTransitions"]=json!(requested.div_ceil(2));
+ let fresh=study(&prospective,objective,new_class,&linked,initial,memory/2,b,c,true)?;
+ let fit_keys=observation.transitions.iter().map(|r|json!([r["actualOriginalMethod"],r["actualOriginalPreState"],r["actualMethodArguments"]]).to_string()).collect::<BTreeSet<_>>();
+ for row in fresh.transitions{
+  let key=json!([row["actualOriginalMethod"],row["actualOriginalPreState"],row["actualMethodArguments"]]).to_string();if fit_keys.contains(&key){continue;}
+  halt(b,c)?;
+  let Some(method_name)=row["actualOriginalMethod"].as_str()else{continue;};let Some(previous)=prior_linked.get(method_name)else{continue;};let Some(input)=method_input(class,&row["actualOriginalPreState"],&row["actualMethodArguments"])else{continue;};
+  let candidate_succeeded=row["actualOriginalNativeSourceStateOperationSucceeded"]==true;
+  let new_state_assessments=row["actualOriginalStateTransitionContractAssessments"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  let new_return_assessments=row["actualOriginalSourceContractAssessments"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  fresh_contracts+=new_state_assessments.iter().filter(|r|r["active"]==true&&r["matched"].is_boolean()).count();
+  match b.run(&previous.program,&input,c){
+   Ok(prior)if prior["output"]["state"].is_object()=>{
+    if !candidate_succeeded{fresh_regressions+=1;continue;}
+    let old_state_assessments=state_contracts::assess(&previous.state_contracts,&row["actualOriginalPreState"],&row["actualMethodArguments"],&prior["output"]["state"]);
+    let old_returns=super::super::repository_probe_objective::assess(&previous.source_contracts,&json!({"state":"observed-completion","input":contract_input(&row["actualOriginalPreState"],&row["actualMethodArguments"]),"output":prior["output"]["result"]}));
+    let(preserved,state_fixed)=state_contracts::compare_candidate(&old_state_assessments,new_state_assessments,&prior["output"]["state"],&row["actualOriginalPostState"]);
+    let return_fixed=old_returns.iter().any(|r|r["matched"]==false)&&old_returns.iter().filter(|r|r["matched"]==false).all(|old|new_return_assessments.iter().any(|r|r["contractId"]==old["contractId"]&&r["matched"]==true));
+    let return_regression=old_returns.iter().filter(|r|r["matched"]==true).any(|old|!new_return_assessments.iter().any(|r|r["contractId"]==old["contractId"]&&r["matched"]==true));
+    if !preserved||return_regression||prior["output"]["result"]!=row["actualOriginalMethodResult"]&&!return_fixed{fresh_regressions+=1;}
+    if state_fixed||return_fixed{fresh_improvements+=1;}
+    fresh_rows.push(json!({"actualFreshSourceTrajectory":row,"actualOriginalNativeSourceBehaviorAtFreshCandidateState":prior["output"],"actualOriginalNativeSourceExecutionReceipt":prior["receipt"],"actualIndependentlyGeneratedStateRelationRepaired":state_fixed,"actualIndependentlyGeneratedReturnRelationRepaired":return_fixed,"actualOriginalStateAndReturnBehaviorPreserved":preserved&&!return_regression}));
+   },
+   Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),
+   Err(e)=>if candidate_succeeded{if new_state_assessments.iter().any(|r|r["matched"]==false)||new_return_assessments.iter().any(|r|r["matched"]==false){fresh_regressions+=1;}else{fresh_improvements+=1;}fresh_rows.push(json!({"actualFreshSourceTrajectory":row,"actualOriginalNativeSourceFailureAtFreshCandidateState":e}));},
+   _=>{}
+  }
+ }
+ if fresh_regressions>0{return Ok(None);}
  let old=original["files"].as_array().unwrap().iter().find(|r|r["path"]==edit.path).unwrap();
  let new=revised["files"].as_array().unwrap().iter().find(|r|r["path"]==edit.path).unwrap();
  let proposal=json!({"path":edit.path,"beforeSha256":sha(old["source"].as_str().unwrap_or("")),"afterSha256":sha(new["source"].as_str().unwrap_or("")),"replacementSource":new["source"],"patch":{"startByte":edit.start,"endByte":edit.end,"before":edit.before,"after":edit.after},"actualExactOriginalSourceRepair":true,"actualRepairedOwnedObjectSourceReopened":true,"actualActivationAuthorized":false});
- Ok(Some(json!({"actualNativeObjectProtocolSourceRepair":edit.reason,"actualSourceRepairCandidateDigest":digest("control.original-object-protocol-source-repair",&proposal)?,"actualSourceTransaction":proposal,"actualOriginalSourceBehaviorImprovementObservations":observations,"actualPreviouslyRejectedSourceTransitionsReopened":improvements,"actualPreviouslySuccessfulSourceTransitionRegressions":regressions,"actualOwnerIntentIndependentlyEstablished":false,"actualHostCompilationEstablished":false,"actualExistingAuthoredTestsOpened":false})))
+ Ok(Some(json!({"actualNativeObjectProtocolSourceRepair":edit.reason,"actualSourceRepairCandidateDigest":digest("control.original-object-protocol-source-repair",&proposal)?,"actualSourceTransaction":proposal,"actualOriginalSourceBehaviorImprovementObservations":observations,"actualPreviouslyRejectedSourceTransitionsReopened":improvements,"actualPreviouslySuccessfulSourceTransitionRegressions":regressions,"actualFreshProspectiveSourceTrajectoryObservations":fresh_rows,"actualFreshProspectiveStateContractAssessments":fresh_contracts,"actualFreshProspectiveSourceImprovements":fresh_improvements,"actualFreshProspectiveSourceRegressions":fresh_regressions,"actualFreshProspectiveSourceTrajectoryIndependentFromFitInputs":true,"actualOwnerIntentIndependentlyEstablished":false,"actualHostCompilationEstablished":false,"actualExistingAuthoredTestsOpened":false})))
+}
+fn repair_observed_signature(candidate:&Value)->R<String>{
+ let mut fit=candidate["actualOriginalSourceBehaviorImprovementObservations"].as_array().into_iter().flatten().map(|r|json!([r["actualOriginalMethod"],r["actualOriginalPreState"],r["actualSourceArguments"],r["actualReopenedOriginalCandidateSourceOutput"],r["actualKnownOriginalSourceBehaviorPreserved"]]).to_string()).collect::<Vec<_>>();fit.sort();
+ let mut fresh=candidate["actualFreshProspectiveSourceTrajectoryObservations"].as_array().into_iter().flatten().map(|r|{let row=&r["actualFreshSourceTrajectory"];json!([row["actualOriginalMethod"],row["actualOriginalPreState"],row["actualMethodArguments"],row["actualOriginalPostState"],row["actualOriginalMethodResult"],row["actualOriginalNativeSourceStateOperationSucceeded"]]).to_string()}).collect::<Vec<_>>();fresh.sort();
+ digest("control.original.object.repair.observed-behavior",&json!({"fit":fit,"fresh":fresh}))
+}
+fn select_repair(repairs:&[Value])->R<Option<Value>>{
+ if repairs.len()==1{return Ok(repairs.first().cloned());}if repairs.is_empty(){return Ok(None);}
+ let signatures=repairs.iter().map(repair_observed_signature).collect::<R<BTreeSet<_>>>()?;if signatures.len()!=1{return Ok(None);}
+ // Distinct exact source spellings may represent the same observed native
+ // repair. Prefer the least invasive one only when independent trajectory
+ // observations are equivalent; ambiguity about different observed
+ // semantics remains unresolved rather than selecting by textual style.
+ let mut ranked=repairs.iter().collect::<Vec<_>>();ranked.sort_by_key(|r|{
+  let p=&r["actualSourceTransaction"]["patch"];let before=p["before"].as_str().unwrap_or("");let after=p["after"].as_str().unwrap_or("");(edit_distance(before,after),before.len(),after.len(),p["startByte"].as_u64().unwrap_or(u64::MAX))
+ });
+ let mut candidate=(*ranked[0]).clone();candidate["actualObservationallyEquivalentSourceRepairAlternatives"]=json!(repairs.len());candidate["actualExactSourceMinimalChangePreferenceAmongObservedEquivalentAlternatives"]=json!(true);candidate["actualGeneralSemanticEquivalenceProven"]=json!(false);Ok(Some(candidate))
 }
 pub(super) fn investigate(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool)->R<Option<Value>>{
  let snapshot=&q["snapshot"];let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
@@ -758,22 +810,30 @@ pub(super) fn investigate(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool
  for(score,class)in targets{
   if strongest>0&&score<strongest{continue;}
   let (linked,blockers)=link_methods(&protocol,&modules,class,objective,memory/4,&mut b,c)?;
-  let initial=run_constructor(class,&linked,&protocol,&modules,&classes,q["grant"]["maxOwnedObjectConstructorInputs"].as_u64().unwrap_or(8),memory/2,&mut b,c,&mut BTreeSet::new())?;
-  let observation=study(q,objective,class,&linked,initial,memory/2,&mut b,c)?;
+  let initial=run_constructor(class,&linked,&protocol,&modules,&classes,q["grant"]["maxOwnedObjectConstructorInputs"].as_u64().unwrap_or(8),memory/2,&mut b,c,&mut BTreeSet::new(),false)?;
+  let observation=study(q,objective,class,&linked,initial,memory/2,&mut b,c,false)?;
   let member_evidence=class.members.iter().map(|(name,role)|json!({"originalMember":name,"actualOriginalMemberTypeHypothesis":role.shape,"actualOriginalConstructorWrite":role.constructor,"actualOriginalMethodReaders":role.reads,"actualOriginalMethodWriters":role.writes,"actualOriginalImportedOwnedObjectRole":role.nested.as_ref().map(|r|json!({"originalSourcePath":modules[r.module].path,"originalClass":r.name}))})).collect::<Vec<_>>();
-  let mut report=json!({"actualOriginalSourceObjectClass":class.reference.name,"actualOriginalSourcePath":modules[class.reference.module].path,"actualOriginalClassDocstring":doc(&class.definition),"actualOriginalMemberStateRoles":member_evidence,"actualOriginalExecutableMethodBoundaries":linked.values().map(|m|json!({"actualOriginalMethod":m.original,"actualOriginalStateInputRole":class.state_name,"actualSyntheticSourceEntry":m.entry,"actualOriginalMethodArgumentShape":m.argument_shape,"actualOriginalNativeMethodProgramDigest":m.linked["programDigest"],"actualActualOriginalSourceMethodContracts":m.source_contracts})).collect::<Vec<_>>(),"actualOriginalSourceStateProjection":object_state_shape(class),"actualOriginalNativeInitialObjectStates":observation.initial,"actualOriginalNativeObjectStateTransitions":observation.transitions,"actualPendingSourceObjectStateFrontier":observation.pending,"actualOriginalObjectSourceLinkageBlockers":blockers,"actualSourceStatefulIdentityAliasingIndependentlyEstablished":false,"actualHostCompilationEstablished":false});
+  let mut report=json!({"actualOriginalSourceObjectClass":class.reference.name,"actualOriginalSourcePath":modules[class.reference.module].path,"actualOriginalClassDocstring":doc(&class.definition),"actualOriginalMemberStateRoles":member_evidence,"actualOriginalExecutableMethodBoundaries":linked.values().map(|m|json!({"actualOriginalMethod":m.original,"actualOriginalStateInputRole":class.state_name,"actualSyntheticSourceEntry":m.entry,"actualOriginalMethodArgumentShape":m.argument_shape,"actualOriginalNativeMethodProgramDigest":m.linked["programDigest"],"actualActualOriginalSourceMethodContracts":m.source_contracts,"actualOriginalIndependentStateTransitionContracts":m.state_contracts})).collect::<Vec<_>>(),"actualOriginalSourceStateProjection":object_state_shape(class),"actualOriginalNativeInitialObjectStates":observation.initial,"actualOriginalNativeObjectStateTransitions":observation.transitions,"actualPendingSourceObjectStateFrontier":observation.pending,"actualOriginalObjectSourceLinkageBlockers":blockers,"actualSourceStatefulIdentityAliasingIndependentlyEstablished":false,"actualHostCompilationEstablished":false});
   if q["diagnoseOnly"]!=true{
    let mut edits=member_repairs(class,&modules[class.reference.module],&observation);
-   match causal_method_repairs(q,class,&modules[class.reference.module],&protocol,&linked,&observation,memory/4,&mut b,c){Ok(v)=>edits.extend(v),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>report["actualSourceMethodCausalConstructionUnresolved"]=json!(e)}
-   report["actualOriginalObjectMemberRepairHypothesisCount"]=json!(edits.len());
+   edits.extend(repository_object_state_reify::candidates(class,&modules[class.reference.module],&linked,&observation));
+   let direct_count=edits.len();let mut total=edits.len();
    let mut repairs=vec![];let mut seen_edits=BTreeSet::new();
-   for edit in edits{
-    if !seen_edits.insert((edit.path.clone(),edit.start,edit.end,edit.after.clone())){continue;}
-    let candidate=match validate_repair(q,objective,snapshot,class,&observation,&edit,memory/2,&mut b,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None};
-    if let Some(v)=candidate{repairs.push(v);}
+   for phase in 0..2{
+    if phase==1{
+     if select_repair(&repairs)?.is_some(){report["actualSourceCausalSearchDeferredAfterDirectReopenedSourceCandidate"]=json!(true);break;}
+     edits=match causal_method_repairs(q,class,&modules[class.reference.module],&protocol,&linked,&observation,memory/4,&mut b,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{report["actualSourceMethodCausalConstructionUnresolved"]=json!(e);vec![]}};total+=edits.len();
+    }
+    edits.sort_by_key(|e|(std::cmp::Reverse(e.reason["actualStateRelationContradictionsObserved"].as_u64().unwrap_or(0)),edit_distance(&e.before,&e.after),e.start));
+    for edit in std::mem::take(&mut edits){
+     if !seen_edits.insert((edit.path.clone(),edit.start,edit.end,edit.after.clone())){continue;}
+     let candidate=match validate_repair(q,objective,snapshot,class,&linked,&observation,&edit,memory/2,&mut b,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{report["actualSourceRepairCandidateEvaluationResourceBoundary"]=json!(e);break;},Err(_)=>None};
+     if let Some(v)=candidate{repairs.push(v);}
+    }
    }
+   report["actualOriginalObjectMemberRepairHypothesisCount"]=json!(total);report["actualDirectOriginalSourceStateReificationHypotheses"]=json!(direct_count);
    report["actualNativeObjectSourceRepairCandidates"]=json!(repairs);
-   if repairs.len()==1{candidates.push(repairs.remove(0));}
+   if let Some(candidate)=select_repair(&repairs)?{candidates.push(candidate);}
   }
   reports.push(report);
  }

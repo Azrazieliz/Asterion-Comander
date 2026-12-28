@@ -771,7 +771,8 @@ impl<'a> Compiler<'a> {
                 {
                     return Err("E_UNSUPPORTED: loop control requires explicit completion semantics outside the current profile".into());
                 }
-                let values = self.expression(&statement["iter"], &scope, depth + 1)?;
+                let iterable = self.expression(&statement["iter"], &scope, depth + 1)?;
+                let values = self.finite_iterable(iterable,false);
                 let mut changes = BTreeSet::new();
                 assigned(&statement["body"], &mut changes);
                 let mut targets = BTreeSet::new();
@@ -901,6 +902,18 @@ impl<'a> Compiler<'a> {
         }
         json!({"op":"call","name":ID,"args":[left,right]})
     }
+    /// Convert a finite represented Python iterable exactly once to the
+    /// native sequence carrier. Unicode text iterates by characters. The
+    /// JSON record representation does not retain Python insertion order;
+    /// its keys may therefore be iterated only for order-independent
+    /// identity-key record reconstruction, never arbitrary list/loop order.
+    fn finite_iterable(&mut self, value: Value, unordered_record_keys: bool) -> Value {
+        if matches!(value["op"].as_str(),Some("array"|"range"|"text.chars"|"keys")) || value["op"]=="const"&&value["value"].is_array(){return value;}
+        let(binding,v)=self.expression_once(value);
+        let sequence=choose(is_type(v.clone(),"string"),json!({"op":"text.chars","value":v.clone()}),json!({"op":"assert","condition":is_type(v.clone(),"array"),"value":v.clone(),"code":"E_TYPE: finite Python iterable requires represented array or text; ordered dictionary iteration is unresolved"}));
+        let result=if unordered_record_keys{choose(is_type(v.clone(),"object"),json!({"op":"keys","value":v}),sequence)}else{sequence};
+        local(vec![binding],result)
+    }
     fn comprehension(
         &mut self,
         node: &Value,
@@ -935,7 +948,9 @@ impl<'a> Compiler<'a> {
         if g["is_async"] != 0 {
             return Err("E_UNSUPPORTED: async comprehension has effects".into());
         }
-        let values = self.expression(&g["iter"], scope, depth + 1)?;
+        let iterable = self.expression(&g["iter"], scope, depth + 1)?;
+        let identity_key_record=kind(node)=="DictComp"&&generators.len()==1&&node["generators"].as_array().is_some_and(|g|g.len()==1)&&kind(&node["key"])=="Name"&&kind(&g["target"])=="Name"&&node["key"]["id"]==g["target"]["id"];
+        let values = self.finite_iterable(iterable,identity_key_record);
         let item = self.fresh();
         let index = self.fresh();
         let acc = self.fresh();

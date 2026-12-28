@@ -4,6 +4,8 @@
 use super::*;
 mod topic_scope;
 mod revision_lineage;
+mod revision_impact;
+pub(super) fn advance_impact(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{revision_impact::advance(s,grant,c)}
 const FIELD:&str="sourceKnowledgeRevisionDiscourse";
 const SCHEMA:&str="asterion.control.source-knowledge-revision-discourse/1";
 fn normal(v:&str)->String{v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
@@ -138,7 +140,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,forced_qu
  let found=revision_lineage::extend_topic(found,&rows(s));let (text,reports,roots,lineage)=revision_lineage::communicate(s,&found,grant,cancel)?;
  if reports.is_empty(){return Ok(false);}
  s.meaning=json!({"act":"source-knowledge-change-review","originalSource":s.source,"sourceObligationContract":w["originalSourceObligationContract"],"selectedRevisionSources":found.iter().map(|r|r["record"]["revisionSource"].clone()).collect::<Vec<_>>(),"sourceRoots":roots,"readOnly":true});
- s.answers=json!({"status":"source-knowledge-change-reviewed","originalInquiryWitness":w,"actualRevisionHistory":reports,"actualSourceRevisionLineage":lineage,"currentKnowledgeRevision":s.knowledge.revision,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
+ s.answers=json!({"status":"source-knowledge-change-reviewed","originalInquiryWitness":w,"actualRevisionHistory":reports,"actualSourceRevisionLineage":lineage,"currentKnowledgeRevision":s.knowledge.revision,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));if !revision_impact::begin(s,grant)?{s.phase="done".into();s.pending=None;s.blocker=Value::Null;}Ok(true)
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{rows(s).iter().flat_map(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect()}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(rows(s).into_iter().filter(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|s|!removed.contains(s))).collect::<Vec<_>>())}

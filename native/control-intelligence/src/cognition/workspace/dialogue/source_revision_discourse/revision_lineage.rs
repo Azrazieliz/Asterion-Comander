@@ -54,13 +54,28 @@ fn prior_label(step:&Step<'_>)->Option<String>{
  let roots=step.change["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let mut candidates=step.record["originalPriorSourceTexts"].as_array().into_iter().flatten().filter(|r|r["source"].as_str().is_some_and(|id|roots.contains(id))).filter_map(|r|r["originalText"].as_str().map(|text|(r,text))).collect::<Vec<_>>();
  let has_exact=candidates.iter().any(|(r,_)|r["actualOriginalSemanticAtoms"].as_array().into_iter().flatten().any(|a|a==&json!(step.prior)));
- if has_exact{candidates.retain(|(r,_)|r["actualOriginalSemanticAtoms"].as_array().into_iter().flatten().any(|a|a==&json!(step.prior)));}
+ if has_exact{candidates.retain(|(r,_)|r["actualOriginalSemanticAtoms"].as_array().is_some_and(|atoms|!atoms.is_empty()&&atoms.iter().all(|a|a==&json!(step.prior))));}
  let labels=candidates.into_iter().map(|(_,text)|text).collect::<BTreeSet<_>>();if labels.len()==1{labels.into_iter().next().map(str::to_owned)}else{None}
+}
+/// A multi-arm correction's whole text is not a faithful surface for
+/// one selected proposition. Reuse an exact original clause only when its
+/// source factor and current replacement target identify the same arm.
+fn correction_label(step:&Step<'_>)->Option<String>{
+ let raw=step.record["originalCorrectionText"].as_str()?;if step.record["actualOriginalCorrectionSourceSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){return None;}
+ let owner=&step.record["actualOwnerRoleCorrection"];let mut referenced=BTreeSet::new();
+ for target in owner["target"]["batchTargets"].as_array().into_iter().flatten(){if target["priorAtom"]==json!(step.prior)&&step.replacements.iter().any(|a|target["replacementAtom"]==json!(a)){if let Some(a)=atom(&target["actualOriginalCorrectionAtom"]){referenced.insert(a.key());}if let Some(a)=atom(&target["sourceLexicalMapping"]["originalForeignAtom"]){referenced.insert(a.key());}}}
+ for a in &step.replacements{referenced.insert(a.key());}
+ let mut labels=BTreeSet::new();for row in owner["actualOriginalClauseFactors"].as_array().into_iter().flatten(){
+  if !row["meaning"]["atoms"].as_array().is_some_and(|atoms|!atoms.is_empty()&&atoms.iter().all(|v|atom(v).is_some_and(|a|referenced.contains(&a.key())))){continue;}
+  let Some((a,b))=row["actualOriginalSentenceSpan"][0].as_u64().zip(row["actualOriginalSentenceSpan"][1].as_u64())else{continue;};
+  let Some(text)=raw.get(a as usize..b as usize)else{continue;};if row["actualOriginalSentenceSha256"]==asterion_store::persistence::hash(text.as_bytes()){labels.insert(text.to_owned());}
+ }
+ if labels.len()==1{return labels.into_iter().next();}None
 }
 fn actual_surface(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool,budget:&mut u64)->Result<Option<String>,String>{
  if *budget<16{return Ok(None);}*budget-=16;
- let output=if s.language=="en"{super::super::surface_graph::realize_atom(s,a,grant,c)}else{super::super::surface_graph::realize_multilingual(s,a,grant,c)};
- match output{Ok(v)=>Ok(v.and_then(|v|v["text"].as_str().filter(|x|!x.trim().is_empty()).map(str::to_owned))),Err(e)if e.starts_with("E_RESOURCE")=>Ok(None),Err(e)=>Err(e)}
+ let output=if s.language=="en"{realize_scoped_leaf(s,&json!(a),grant,c)}else{super::super::surface_graph::realize_multilingual(s,a,grant,c).map(|v|v.and_then(|r|r["text"].as_str().map(str::to_owned)))};
+ match output{Ok(v)=>Ok(v.filter(|x|!x.trim().is_empty())),Err(e)if e.starts_with("E_RESOURCE")=>Ok(None),Err(e)=>Err(e)}
 }
 fn quote(lang:&str,text:&str)->String{match lang{"fr"=>format!("« {text} »"),"de"=>format!("„{text}“"),"ja"=>format!("「{text}」"),_=>format!("“{text}”")}}
 fn prefix(lang:&str,kind:&str)->&'static str{match (lang,kind){
@@ -100,7 +115,7 @@ pub(super) fn communicate(s:&Interaction,found:&[Value],grant:&Value,c:&AtomicBo
   let mut lines=vec![if let Some(text)=prior{format!("{} {text}",prefix(lang,"prior"))}else{prefix(lang,"unavailable").into()}];
   for (position,&i)in chain.iter().enumerate(){let step=&steps[i];let mut surfaces=vec![];let mut assessments=vec![];
    for a in &step.replacements{let surface=actual_surface(s,a,grant,c,&mut budget)?;if let Some(text)=surface.clone(){surfaces.push(text);}let proof=if budget>0{budget-=1;current(s,a)?}else{json!({"query":a,"status":"unknown","closureComplete":false,"actualPhysicalProofGrantExhausted":true})};assessments.push(json!({"replacementAtom":a,"currentProof":proof,"actualNativeSurface":surface,"historicalReplacementNotAutomaticallyPresentFact":true}));}
-   let correction=if surfaces.len()==step.replacements.len(){surfaces.join(if lang=="ja"{""}else{" "})}else{step.record["originalCorrectionText"].as_str().map(|t|quote(lang,t)).unwrap_or_else(||prefix(lang,"unavailable").into())};
+   let correction=if surfaces.len()==step.replacements.len(){surfaces.join(if lang=="ja"{""}else{" "})}else{correction_label(step).map(|t|quote(lang,&t)).unwrap_or_else(||prefix(lang,"unavailable").into())};
    lines.push(format!("{} {correction}",prefix(lang,if position==0{"correction"}else{"later"})));
    // Only the last source event in this exact linear chain is presented as
    // the candidate current account. The whole proof remains in the receipt.

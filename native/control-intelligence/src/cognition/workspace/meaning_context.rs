@@ -167,6 +167,23 @@ fn conditional_goal_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&C
  if source==s.source{return Ok(Some(original));}
  Ok(Some(expr(g,sc,Expression::Attributed{content:original,attribution:source.into()},Qualification::Desired,current_pin)?))
 }
+/// A deliberated conjunction is a desired object, rather than a set of
+/// new propositions about the current utterance. Preserve independently
+/// authored component sources and mark any missing original source scope.
+fn deliberated_goal_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,current_pin:&str)->Result<Option<String>,String>{
+ let Some(rows)=m["goalComponents"].as_array().filter(|r|!r.is_empty())else{return Ok(None);};let Some(goals)=actual_atoms(&m["atoms"])else{return Ok(None);};
+ let mut collected=BTreeSet::new();let mut children=vec![];let mut source_pins=BTreeSet::from([current_pin.into()]);
+ for row in rows{let Some(atoms)=actual_atoms(&row["atoms"])else{return Ok(None);};collected.extend(atoms.iter().map(Atom::key));
+  let Some((source,raw,language,original_span))=dialogue::original_goal_component_source(s,row)else{children.push(unresolved(g,sc,row,current_pin,"original desired component source not currently revalidated")?);continue;};
+  let binder=digest("control.meaning.original-deliberated-goal-component",&json!([source,original_span,row["atoms"]]))?;
+  let component_scope=scope(s,ScopeMode::Desired,&source,&binder,&language,None)?;
+  let pin=if source==s.source&&raw==s.text{g.add_source(owner_pin(s,Some(original_span)))?}else{g.add_source(SourcePin{root:source,modality:Modality::OwnerUtterance,sha256:Some(hash(&raw)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:Some(binder),original_byte_span:Some(original_span),original_time_interval_us:None,model_revision:None,receipt_digest:None})?};
+  source_pins.insert(pin.clone());children.push(atoms_expression(g,&component_scope,&atoms,Qualification::Desired,&pin)?);
+ }
+ if collected!=goals.iter().map(Atom::key).collect::<BTreeSet<_>>(){return Ok(None);}
+ let desired=g.add_conjunction(sc,children,Qualification::Desired,current_pin)?;
+ Ok(Some(g.add_expression(sc,Expression::Goal{desired,conditions:vec![],constraints:vec![]},Qualification::Desired,source_pins)?))
+}
 fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pin:&str,depth:usize)->Result<Vec<String>,String>{
  let act=m["act"].as_str().unwrap_or("");let q=qualification(act,&sc.mode);let mut contents=vec![];
  match act{
@@ -187,10 +204,11 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
    let retract=actual_atoms(&m["retract"]).map(|a|atoms_expression(g,sc,&a,Qualification::Hypothetical,pin)).transpose()?;
    let mut purposes=vec![];for row in m["conversationPurposes"].as_array().into_iter().flatten(){if let Some(atoms)=actual_atoms(&row["query"]){purposes.push(atoms_expression(g,sc,&atoms,Qualification::NativeAdmittedMeaning,pin)?);}}
    if assumptions.is_some()||retract.is_some(){let target=atoms_expression(g,sc,&b,q.clone(),pin)?;contents.push(expr(g,sc,Expression::Hypothetical{assumptions,retract,query:target,replace_opposites:m["replaceOpposites"]==true,query_excluded:m.get("queryExcluded").filter(|v|!v.is_null()).cloned(),purpose_queries:purposes},q.clone(),pin)?);}}},
+  "goal-deliberation"=>{if let Some(id)=deliberated_goal_expression(s,g,m,sc,pin)?{contents.push(id);}},
   "source-conditional-goal-assessment"=>{if let Some(id)=conditional_goal_expression(s,g,m,sc,pin)?{contents.push(id);}},
   "goal"=>{if let Some(atoms)=actual_atoms(&m["atoms"]){let desired=atoms_expression(g,sc,&atoms,Qualification::Desired,pin)?;let mut constraints=vec![];for row in m["orderedMilestones"].as_array().into_iter().flatten(){if let Some(atoms)=actual_atoms(row){constraints.push(atoms_expression(g,sc,&atoms,Qualification::Desired,pin)?);}}
    contents.push(expr(g,sc,Expression::Goal{desired,conditions:vec![],constraints},Qualification::Desired,pin)?);}},
-  "conversation-sequence"=>{for row in s.answers["clauses"].as_array().into_iter().flatten(){if row["answered"]!=true{continue;}let child=&row["meaning"];let child_act=child["act"].as_str().unwrap_or("");let mode=if child_act=="communication-preference"&&child["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"{ScopeMode::Reported}else if matches!(child_act,"goal"|"communication-preference"|"source-conditional-goal-assessment"){ScopeMode::Desired}else if matches!(child_act,"source-modal-conversation"|"owner-reported-state"){ScopeMode::Reported}else if child_act=="source-composed-conditional-declaration"{ScopeMode::SourceAttributed}else{sc.mode.clone()};let binder=digest("control.meaning.sequence-clause-binding",&json!([sc.binding_scope,row["sourceSpan"]]))?;let child_scope=scope(s,mode,&s.source,&binder,&s.language,decode(&row["answerTime"],"source clause answer time").unwrap_or(s.time))?;
+  "conversation-sequence"=>{for row in s.answers["clauses"].as_array().into_iter().flatten(){if row["answered"]!=true{continue;}let child=&row["meaning"];let child_act=child["act"].as_str().unwrap_or("");let mode=if child_act=="communication-preference"&&child["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"{ScopeMode::Reported}else if matches!(child_act,"goal"|"goal-deliberation"|"communication-preference"|"source-conditional-goal-assessment"){ScopeMode::Desired}else if matches!(child_act,"source-modal-conversation"|"owner-reported-state"){ScopeMode::Reported}else if child_act=="source-composed-conditional-declaration"{ScopeMode::SourceAttributed}else{sc.mode.clone()};let binder=digest("control.meaning.sequence-clause-binding",&json!([sc.binding_scope,row["sourceSpan"]]))?;let child_scope=scope(s,mode,&s.source,&binder,&s.language,decode(&row["answerTime"],"source clause answer time").unwrap_or(s.time))?;
     let child_pin=if let Some((a,b))=row["sourceSpan"][0].as_u64().zip(row["sourceSpan"][1].as_u64()){if s.text.get(a as usize..b as usize)==row["originalText"].as_str(){g.add_source(owner_pin(s,Some([s.source_text_origin_offset.saturating_add(a),s.source_text_origin_offset.saturating_add(b)])))?}else{continue;}}else{pin.into()};contents.extend(meaning_roots(s,g,child,&child_scope,&child_pin,depth+1)?);}},
   _=>{if let Some(atoms)=actual_atoms(&m["atoms"]){contents.push(atoms_expression(g,sc,&atoms,q.clone(),pin)?);}},
  }
