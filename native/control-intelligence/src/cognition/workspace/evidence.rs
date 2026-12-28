@@ -10,6 +10,9 @@ mod source_packet_cache;
 mod source_epoch_anchor_provenance;
 use std::sync::Arc;
 pub(super) fn revoke_packet_cache(removed:&BTreeSet<String>){source_packet_cache::revoke(removed)}
+pub(super) fn retire_packet_scope(scope:&str)->bool{source_packet_cache::retire_scope(scope)}
+pub(super) fn open_packet_scope(scope:&str)->bool{source_packet_cache::open_scope(scope)}
+pub(super) fn packet_scope_current(scope:&str)->bool{source_packet_cache::scope_current(scope)}
 fn is_zero(value:&u64)->bool{*value==0}
 fn is_zero_usize(value:&usize)->bool{*value==0}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -417,7 +420,7 @@ struct DocumentIdentity{source_index:usize,scope:String,structured_body:bool}
 /// A request-local immutable reviewed source packet. Holding this Arc
 /// prevents an in-place source edit from aliasing a cached visual graph.
 #[derive(Clone)]
-pub(super) struct OriginalSourceSnapshot(Arc<Vec<Source>>);
+pub(super) struct OriginalSourceSnapshot(Arc<Vec<Arc<Source>>>);
 impl OriginalSourceSnapshot{
  pub(super) fn same(&self,other:&Self)->bool{Arc::ptr_eq(&self.0,&other.0)}
  /// The selected original visual source projections and their exact reviewed
@@ -447,10 +450,20 @@ impl Default for OriginalVisualProofCache{fn default()->Self{Self::new(0)}}
 impl OriginalVisualProofCache{
  pub(super) fn new(grant:u64)->Self{Self{budget:grant/32,positions:std::sync::OnceLock::new(),digests:std::sync::Mutex::new(VisualFactDigests::default())}}
  pub(super) fn compatible_grant(&self,grant:u64)->bool{self.budget<=grant/32}
- fn index(&self,sources:&[Source])->Option<&VisualFactPositions>{
+ fn index(&self,sources:&[Arc<Source>])->Option<&VisualFactPositions>{
   self.positions.get_or_init(||{let mut index=VisualFactPositions{by_id:BTreeMap::new(),bytes:0};for(si,source)in sources.iter().enumerate(){if !visual_source_kind(&source.kind){continue;}for(fi,f)in source.facts.iter().enumerate(){
    let cost=24u64.saturating_add(if index.by_id.contains_key(&f.id){0}else{(f.id.len()as u64).saturating_mul(2).saturating_add(128)});if index.bytes.saturating_add(cost)>self.budget/2{return None;}index.bytes+=cost;index.by_id.entry(f.id.clone()).or_default().push((si,fi));
   }}Some(index)}).as_ref()
+ }
+ fn remapped(&self,old_to_new:&BTreeMap<usize,usize>,grant:u64)->Self{
+  // Reuse a fact's exact native hash only when the complete containing
+  // original source was matched byte for byte. Index positions of changed
+  // or removed sources are never carried to another source fact.
+  let next=Self::new(grant);
+  if let(Ok(old),Ok(mut current))=(self.digests.lock(),next.digests.lock()){
+   for((source,fact),digest)in &old.values{let Some(index)=old_to_new.get(source)else{continue;};let charge=192u64;if current.bytes.saturating_add(charge)>next.budget/2{break;}
+    current.values.insert((*index,*fact),digest.clone());current.bytes+=charge;}
+  }next
  }
  fn digest(&self,position:(usize,usize),fact:&Fact)->Option<String>{
   if let Ok(cache)=self.digests.lock(){if let Some(value)=cache.values.get(&position){return Some(value.clone());}}
@@ -493,7 +506,7 @@ fn current_original_peer_pins(source:&Source,required:&BTreeSet<String>)->BTreeS
  }
  let mut found=BTreeSet::new();for fact in &source.facts{for arg in fact.atom.arguments.iter().skip(1){visit(arg,false,required,&mut found);if found.len()==required.len(){return found;}}}found
 }
-fn validate_current_original_visual_peer_lineage(sources:&[Source])->Result<(),String>{
+fn validate_current_original_visual_peer_lineage(sources:&[Arc<Source>])->Result<(),String>{
  let by_root=sources.iter().map(|s|(s.source_root.as_str(),s)).collect::<BTreeMap<_,_>>();let mut required=BTreeMap::<String,BTreeSet<String>>::new();
  for source in sources{for f in &source.facts{let a=&f.atom.arguments;let (peers,pins)=match f.atom.predicate.as_str(){
   "image_original_source_same_decoded_raster_projection_receipt" if a.len()==5=>(a[4].as_array(),vec![a[1].as_str()]),
@@ -514,17 +527,32 @@ fn validate_current_original_visual_peer_lineage(sources:&[Source])->Result<(),S
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(super) struct Evidence{
-    sources:Arc<Vec<Source>>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
+    sources:Arc<Vec<Arc<Source>>>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] source_packet_lease:Option<String>,
     #[serde(default)] link_cursor:usize,#[serde(default)] cross_candidates:u64,
     #[serde(default,skip_serializing_if="is_zero_usize")] visual_cursor:usize,
     #[serde(default,skip_serializing_if="Vec::is_empty")] supplemental:Vec<Value>,
     #[serde(default,skip_serializing_if="Value::is_null")] historical_replay:Value,
     #[serde(default,skip_serializing_if="Option::is_none")] comparison:Option<repository_compare::Cursor>,
+    #[serde(skip)] source_wire_extent:std::sync::OnceLock<u64>,
     #[serde(skip)] current_document_identity:std::sync::OnceLock<Result<Vec<DocumentIdentity>,String>>,
     #[serde(skip)] original_visual_proofs:Arc<OriginalVisualProofCache>,
 }
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
+    pub(super) fn has_original_document_scope(&self)->bool{self.sources.iter().any(|s|matches!(s.kind.as_str(),"document"|"retained-conditional-document"))}
+    /// Source packet allocations are shared immutably across ordinary
+    /// continuation quanta. Count them once, then charge the actual mutable
+    /// recognition/proof frontier separately. This is an upper bound on the
+    /// exact wire bytes, not a smaller substitute for physical memory.
+    pub(super) fn admission_extent(&self)->Result<u64,String>{
+        let sources=if let Some(bytes)=self.source_wire_extent.get(){*bytes}else{let bytes=super::serialized_extent(&self.sources)?;let _=self.source_wire_extent.set(bytes);bytes};
+        let mut total=sources.saturating_add(1024);
+        macro_rules! field{($x:expr)=>{total=total.saturating_add(super::serialized_extent(&$x)?);};}
+        field!(self.cursor);field!(self.pending);field!(self.receipts);field!(self.link_cursor);field!(self.cross_candidates);
+        field!(self.visual_cursor);field!(self.supplemental);field!(self.historical_replay);field!(self.comparison);
+        Ok(total)
+    }
     pub(super) fn restore_eager_document_scope(&mut self){
         self.cursor=0;self.pending=None;
         self.receipts.retain(|r|r["basis"]!="exact selected original prose admitted for focused read-only clause analysis");
@@ -685,7 +713,20 @@ impl Evidence{
         }Ok(out)
     }
     pub(super) fn actual_selected_pdf_text_sources(&self)->impl Iterator<Item=(&str,&str,&str,&str)>{self.sources.iter().filter(|s|s.kind=="document"&&s.source_root.starts_with("reviewed-selected-pdf-text:")).map(|s|(s.source_root.as_str(),s.source_revision.as_str(),s.source_sha256.as_str(),s.text.as_str()))}
+    /// Optional current exact native structural priors. The original owner-
+    /// selected Work attachment is revalidated by its host lease. Here no
+    /// prior record or generated label is admitted as a factual atom.
+    pub(super) fn current_qualified_native_role_priors(&self,text:&str)->Result<Vec<Value>,String>{
+      let current=asterion_store::persistence::hash(text.as_bytes());let mut out=vec![];for source in self.sources.iter(){if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.contains("asterion.control.reviewed-native-role-context/1"){continue;}let Ok(row)=serde_json::from_str::<Value>(&source.text)else{continue;};let prior=&row["actualCurrentQualifiedNativeRoleProjection"];
+       if row["schema"]!="asterion.control.reviewed-native-role-context/1"||row["sourceRoot"]!=source.source_root||row["resultDigest"]!=source.source_revision||row["externalEffectsAuthorized"]!=false||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||prior["schema"]!="asterion.control.native-qualified-source-role-priors/1"||prior["exactCheckpointSha256"]!=row["checkpointSha256"]||prior["selectionRoleAssessmentDigest"]!=row["selectionRoleAssessmentDigest"]||prior["heldoutRoleAssessmentDigest"]!=row["heldoutRoleAssessmentDigest"]||prior["candidateActivated"]!=false||prior["weightsUpdated"]!=false||prior["worldFactsAsserted"]!=false||prior["externalEffectsAuthorized"]!=false{continue;}
+       if prior["currentOriginalTextSha256"]!=current{continue;}let Some(rows)=prior["actualQualifiedNativeRolePriors"].as_array()else{continue;};let Some(labels)=prior["actualIndependentlyQualifiedRoleLabels"].as_array()else{continue;};if prior["sourceLanguage"].as_str().is_none_or(str::is_empty){continue;}
+       let exact=rows.iter().all(|r|{let a=r["originalByteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok());let b=r["originalByteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok());let valid=a.zip(b).is_some_and(|(a,b)|a<b&&text.get(a..b)==r["originalSurface"].as_str());let label=&r["actualPredictedOriginalStructuralRole"];valid&&label.as_str().is_some_and(|v|v.starts_with("ud:")&&v.split(':').count()==3)&&labels.contains(label)&&r["currentRoleTruthEstablished"]==false&&r["selectionIndependentRoleWitness"]["actualIndependentPredictionSourceGroups"].as_u64().is_some_and(|n|n>=2)&&r["heldoutIndependentRoleWitness"]["actualIndependentPredictionSourceGroups"].as_u64().is_some_and(|n|n>=2)});
+       if exact&&!rows.is_empty(){out.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"actualCurrentQualifiedNativeRoleProjection":prior}));}
+      }Ok(out)
+    }
     pub(super) fn original_source_snapshot(&self)->OriginalSourceSnapshot{OriginalSourceSnapshot(self.sources.clone())}
+    pub(super) fn source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref().filter(|scope|source_packet_cache::scope_current(scope))}
+    pub(super) fn declared_source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref()}
     pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|visual_source_kind(&s.kind)).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     /// Exact time-qualified original source fact proofs. Cached positions
     /// and hashes are valid only for this immutable already-authorized
@@ -786,28 +827,21 @@ impl Evidence{
         for source in self.sources.iter(){if let Some(operator)=source.transition()?{operators.push(operator);}}
         Ok(operators)
     }
-    pub(super) fn open(value:Option<&Value>,utterance:&str,model:&Value,memory:u64,use_exact_packet_cache:bool)->Result<Self,String>{
-        let Some(value)=value else{if use_exact_packet_cache{source_packet_cache::clear();}return Ok(Self::default());};
+    pub(super) fn open(value:Option<&Value>,utterance:&str,model:&Value,memory:u64,use_exact_packet_cache:bool,scope:Option<&str>)->Result<Self,String>{
+        if scope.is_some_and(|s|!source_packet_cache::valid_scope(s)){return Err("E_EVIDENCE: exact ephemeral Elysium source lease required".into());}
+        let Some(value)=value else{if let Some(scope)=scope{source_packet_cache::retire_scope(scope);}else if use_exact_packet_cache{source_packet_cache::clear();}return Ok(Self::default());};
         let model_roots=model["evidence"].as_array().into_iter().flatten().chain(model["sourceWorks"].as_array().into_iter().flatten())
             .filter_map(Value::as_str).collect::<BTreeSet<_>>();
-        let key=source_packet_cache::identity(value,&model_roots,memory,use_exact_packet_cache);
-        if let Some((sources,original_visual_proofs))=key.as_ref().and_then(|k|source_packet_cache::find(k,utterance,memory)){return Ok(Self{sources,original_visual_proofs,..Self::default()});}
-        let mut sources:Vec<Source>=decode(value,"reviewed source evidence")?;
-        for source in &mut sources{materialize_exact_visual_source_body_references(&source.source_root,&source.source_revision,&source.source_sha256,&source.kind,&source.text,&mut source.facts,memory)?;}
-        let mut roots=BTreeSet::new();
-        for source in &sources{
-            if source.source_root.is_empty()||source.source_root==utterance||!roots.insert(&source.source_root)
-                ||source.source_revision.is_empty()||source.kind.is_empty()||source.text.trim().is_empty()
-                ||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
-                return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());
-            }
-            if source.kind==screen_scene::KIND && (sources.len()!=1 ||
-                source.source_root!=format!("reviewed-screen:{}",source.source_sha256) ||
-                source.source_revision!=source.source_sha256 || !source.facts.is_empty() ||
-                !source.rules.is_empty() || source.browser_header.is_some() || source.label.is_some() ||
-                source.language.is_some() || source.text.len()>262144) {
-                return Err("E_EVIDENCE: transient screen scope required".into());
-            }
+        let key=source_packet_cache::identity(value,&model_roots,memory,use_exact_packet_cache,scope);
+        if let Some((sources,original_visual_proofs))=key.as_ref().and_then(|k|source_packet_cache::find(k,utterance,memory,scope)){return Ok(Self{sources,original_visual_proofs,source_packet_lease:scope.map(str::to_owned),..Self::default()});}
+        let prior=key.as_ref().and_then(|k|source_packet_cache::reuse(k,scope,memory));let rows=value.as_array().ok_or("E_EVIDENCE: reviewed source array required")?;
+        let mut sources=Vec::<Arc<Source>>::with_capacity(rows.len());let mut old_to_new=BTreeMap::new();let mut roots=BTreeSet::<String>::new();
+        for(index,row)in rows.iter().enumerate(){
+            let reused=key.as_ref().and_then(|k|prior.as_ref().and_then(|p|p.source(k,index)));
+            let source=if let Some((previous,source))=reused{old_to_new.insert(previous,index);source}else{
+                let mut source:Source=decode(row,"reviewed source evidence")?;
+                materialize_exact_visual_source_body_references(&source.source_root,&source.source_revision,&source.source_sha256,&source.kind,&source.text,&mut source.facts,memory)?;
+                if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: exact reviewed source bytes required".into());}
             source.historical_owner_provenance()?;source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;source.diagram_topology_provenance()?;source.visual_language_context_provenance()?;source.scene_continuity_provenance()?;source.open_visual_concept_provenance()?;source.visual_source_memory_provenance()?;source.source_objective_projection_provenance()?;source.original_pixel_source_provenance()?;source.document_visual_panel_provenance()?;source.highres_projected_video_provenance()?;source.audiovisual_source_context_provenance()?;source.stereo_source_depth_provenance()?;source.stereo_spatial_map_provenance()?;source.original_source_visibility_provenance()?;source.exact_decoded_raster_equivalence_provenance()?;source.original_pdf_grayscale_replication_provenance()?;source.selected_pdf_text_source_provenance()?;source.articulated_source_part_provenance()?;source.original_recording_attention_provenance()?;source.original_recording_visual_text_provenance()?;source.original_recording_speech_source_provenance()?;source.original_recording_visual_working_clock_provenance()?;source.original_source_contour_layering_provenance()?;source.original_source_layout_affordance_provenance()?;source.original_source_reflection_provenance()?;source.original_source_monocular_perspective_provenance()?;source.elysium_voice_source_provenance()?;source.explicit_preview_endpoint_provenance()?;source.continuous_screen_tracker_provenance()?;
             if source.kind=="reviewed-static-artifact"{if !source.facts.is_empty()||!source.rules.is_empty()||source.text.len()>8*1024*1024{return Err("E_EVIDENCE: exact reviewed static source extent and scope".into());}let row:Value=serde_json::from_str(&source.text).map_err(|e|e.to_string())?;super::binary_meaning::validate_source(&row,&source.source_root,&source.source_revision)?;}
             if source.kind=="retained-conditional-document"{
@@ -824,9 +858,21 @@ impl Evidence{
                 ||source.rules.iter().any(|r|r.epistemic!=Epistemic::Hypothesis||r.sources.len()!=1||r.sources[0]!=source.source_root){
                 return Err("E_EVIDENCE: typed reviewed observations cannot supply authority or other source roots".into());
             }
+                Arc::new(source)
+            };
+            // These conditions depend on the *current* turn and complete
+            // selected source set, so reuse never skips them.
+            if source.source_root.is_empty()||source.source_root==utterance||!roots.insert(source.source_root.clone())||
+                source.source_revision.is_empty()||source.kind.is_empty()||source.text.trim().is_empty(){return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());}
+            if source.kind==screen_scene::KIND && (rows.len()!=1||source.source_root!=format!("reviewed-screen:{}",source.source_sha256)||
+                source.source_revision!=source.source_sha256||!source.facts.is_empty()||!source.rules.is_empty()||source.browser_header.is_some()||source.label.is_some()||
+                source.language.is_some()||source.text.len()>262144){return Err("E_EVIDENCE: transient screen scope required".into());}
+            sources.push(source);
         }
         validate_current_original_visual_peer_lineage(&sources)?;
-        let sources=Arc::new(sources);let original_visual_proofs=Arc::new(OriginalVisualProofCache::new(memory));if let Some(key)=key{source_packet_cache::retain(key,&sources,&original_visual_proofs);}Ok(Self{sources,original_visual_proofs,..Self::default()})
+        let sources=Arc::new(sources);let original_visual_proofs=prior.as_ref().map(|p|p.proofs(&old_to_new,memory)).unwrap_or_else(||Arc::new(OriginalVisualProofCache::new(memory)));
+        if let Some(key)=key{source_packet_cache::retain(key,&sources,&original_visual_proofs,scope,memory);}
+        Ok(Self{sources,original_visual_proofs,source_packet_lease:scope.map(str::to_owned),..Self::default()})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -983,7 +1029,7 @@ pub(super) fn append_planning_observation(s:&mut Interaction,value:&Value,requir
         return Err(invalid());
     }
     integrate(s,vec![fact.clone()],vec![])?;
-    Arc::make_mut(&mut s.evidence.sources)[index].facts.push(fact.clone());
+    s.evidence.source_wire_extent.take();Arc::make_mut(&mut Arc::make_mut(&mut s.evidence.sources)[index]).facts.push(fact.clone());
     let receipt=json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"atom":fact.atom,"factId":fact.id,
         "epistemic":"observed","externalEffectsAuthorized":false,"originalSourcePreserved":true});
     s.evidence.supplemental.push(receipt.clone());
@@ -1017,7 +1063,7 @@ fn link_reviewed_code(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     let count=facts.len();
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let parent=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
+    let parent=crate::cognition::workspace::interaction_admission_extent(s)?.saturating_mul(8);
     let required=parent.saturating_add(crate::cognition::engineering::resident_bytes(&encode(&facts)?)?.saturating_mul(8));
     if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
     integrate(s,facts,vec![])?;s.evidence.link_cursor+=1;s.evidence.cross_candidates=s.evidence.cross_candidates.saturating_add(count as u64);
@@ -1034,7 +1080,7 @@ fn interpret_visual_text(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Re
     let Some((root,entity,text))=rows.get(s.evidence.visual_cursor).cloned()else{return Ok(true);};
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual text context analysis".into());}
     use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse,embedded_meaning,meaning};
-    let parent=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let parent=crate::cognition::workspace::interaction_admission_extent(s)?.saturating_mul(8);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let available=memory.saturating_sub(parent);
     let resident=embedded::RESIDENT_BYTES.saturating_add(embedded_semantic::RESIDENT_BYTES);
     let required=embedded::required_memory().max(embedded::RESIDENT_BYTES.saturating_add(embedded_semantic::required_memory()))
@@ -1215,7 +1261,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         s.evidence.receipts.extend(receipts);s.evidence.cursor+=count;s.total_work=s.total_work.saturating_add(consumed);s.blocker=Value::Null;return Ok(());
     }
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let parent=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
+    let parent=crate::cognition::workspace::interaction_admission_extent(s)?.saturating_mul(8);
     let available=memory.saturating_sub(parent);
     if available==0{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
     if kind=="code-source"{
@@ -1341,7 +1387,7 @@ pub(super) fn project_image_relations(s:&mut Interaction,queries:&[Atom],grant:&
     let pin=focus(&s.knowledge.revision)?;
     if s.image_projection.as_deref()==Some(pin.as_str()){return Ok(true);}
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let mut required=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(8);
+    let mut required=crate::cognition::workspace::interaction_admission_extent(s)?.saturating_mul(8);
     let mut projected=vec![];let mut ids=BTreeSet::new();
     let existing=s.knowledge.bases.iter().map(|row|row.id.as_str()).collect::<BTreeSet<_>>();
     let existing_edges=s.knowledge.bases.iter().filter(|row|row.epistemic==Epistemic::Observed&&!row.atom.negative&&relation_kind(&row.atom.predicate).is_some()&&row.sources.len()==1)

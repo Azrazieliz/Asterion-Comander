@@ -80,6 +80,7 @@ pub struct ReasonState {
     #[serde(skip)] exact_term_index:Option<super::delta_join::TermIndex>,
     #[serde(skip)] dependency_index:Option<super::delta_join::DependencyIndex>,
     #[serde(skip)] focus_cursor:Option<FocusCursor>,
+    #[serde(skip)] wire_extent:std::sync::OnceLock<u64>,
 }
 fn zero_profile(value:&u8)->bool{*value==0}
 fn scalar_key(atom:&Atom,position:usize,value:&Value)->Option<String>{
@@ -136,13 +137,13 @@ impl ReasonState{
         let mut ids=BTreeSet::new();for r in &rules{validate_rule(r)?;if !ids.insert(&r.id){return Err("E_ID: duplicate rule".into());}}
         let revision=semantic_inputs_revision(&facts,&rules)?;
         let mut s=Self{schema:"asterion.control.semantic-continuation/2".into(),revision,bases:facts.clone(),rules,
-            beliefs:vec![],index:BTreeMap::new(),keys:BTreeMap::new(),scalar_index:BTreeMap::new(),scalar_join_profile:1,deltas:VecDeque::new(),seed:None,joins:VecDeque::new(),work:0,revision_number:0,delta_join_profile:true,redundant_derived_proofs_avoided:0,rule_seed_cuts:vec![],rule_anchor_index:None,exact_term_index:None,dependency_index:None,focus_cursor:None};
+            beliefs:vec![],index:BTreeMap::new(),keys:BTreeMap::new(),scalar_index:BTreeMap::new(),scalar_join_profile:1,deltas:VecDeque::new(),seed:None,joins:VecDeque::new(),work:0,revision_number:0,delta_join_profile:true,redundant_derived_proofs_avoided:0,rule_seed_cuts:vec![],rule_anchor_index:None,exact_term_index:None,dependency_index:None,focus_cursor:None,wire_extent:std::sync::OnceLock::new()};
         for f in facts{s.insert(Self::from_fact(&f))?;}
         for (i,r)in s.rules.iter().enumerate(){if r.premises.is_empty(){s.joins.push_back(Join::empty(i,s.delta_join_profile));}}
         Ok(s)
     }
     fn from_fact(f:&Fact)->Belief{Belief{id:f.id.clone(),atom:f.atom.clone(),epistemic:f.epistemic.clone(),sources:f.sources.iter().cloned().collect(),bases:BTreeSet::from([f.id.clone()]),rules_used:BTreeSet::new(),valid:f.valid.clone(),rule:None,parents:vec![],bindings:Bindings::new()}}
-    fn insert(&mut self,mut belief:Belief)->Result<bool,String>{
+    fn insert(&mut self,mut belief:Belief)->Result<bool,String>{self.wire_extent.take();
         let key=belief.key()?;if self.keys.contains_key(&key){return Ok(false);}
         // Maintain a selective minimal support frontier. A derived proof
         // with precisely the same proposition, polarity, interval and
@@ -164,7 +165,7 @@ impl ReasonState{
         self.keys.insert(key,slot);self.beliefs.push(Some(belief));if focus_relevant{if let Some(f)=self.focus_cursor.as_mut(){f.deltas.push_back(slot);}}else{self.deltas.push_back(slot);}Ok(true)
     }
     pub fn complete(&self)->bool{self.deltas.is_empty()&&self.seed.is_none()&&self.joins.is_empty()&&self.focus_cursor.as_ref().is_none_or(|f|f.deltas.is_empty()&&f.joins.is_empty())}
-    fn start_focus(&mut self,demand:&super::demand::Demand){
+    fn start_focus(&mut self,demand:&super::demand::Demand){self.wire_extent.take();
         if self.focus_cursor.is_some(){return;}
         let mut focus=FocusCursor{joins:VecDeque::new(),deltas:VecDeque::new(),rules:demand.rules.clone(),premise_relations:demand.pending_premise_relations.clone()};
         // One exact stable partition per renewable demand, not a rescan of
@@ -175,8 +176,8 @@ impl ReasonState{
         for i in std::mem::take(&mut self.deltas){if self.beliefs.get(i).and_then(Option::as_ref).is_some_and(|b|demand.receives_delta(&b.atom)){focus.deltas.push_back(i);}else{parked.push_back(i);}}self.deltas=parked;
         self.focus_cursor=Some(focus);
     }
-    fn finish_focus(&mut self){if let Some(mut f)=self.focus_cursor.take(){f.joins.append(&mut self.joins);self.joins=f.joins;f.deltas.append(&mut self.deltas);self.deltas=f.deltas;}}
-    fn queue_join(&mut self,j:Join){if let Some(f)=self.focus_cursor.as_mut(){if f.rules.contains(&j.rule){f.joins.push_back(j);return;}}self.joins.push_back(j);}
+    fn finish_focus(&mut self){if let Some(mut f)=self.focus_cursor.take(){self.wire_extent.take();f.joins.append(&mut self.joins);self.joins=f.joins;f.deltas.append(&mut self.deltas);self.deltas=f.deltas;}}
+    fn queue_join(&mut self,j:Join){self.wire_extent.take();if let Some(f)=self.focus_cursor.as_mut(){if f.rules.contains(&j.rule){f.joins.push_back(j);return;}}self.joins.push_back(j);}
     fn join_pending(&self)->usize{self.joins.len()+self.focus_cursor.as_ref().map(|f|f.joins.len()).unwrap_or(0)}
 
     fn demand_complete(&self,demand:&super::demand::Demand)->bool{
@@ -204,7 +205,7 @@ impl ReasonState{
         let belief=Belief{id:String::new(),atom,epistemic:if conditional{Epistemic::Hypothesis}else{Epistemic::Inferred},sources,bases,rules_used,valid,rule:Some(rule.id.clone()),parents:job.support,bindings:job.bindings};
         self.insert(belief)?;Ok(())
     }
-    fn ensure_join_indices(&mut self){
+    fn ensure_join_indices(&mut self){self.wire_extent.take();
         if self.rule_anchor_index.is_none(){let mut index=BTreeMap::<String,Vec<(usize,usize)>>::new();for (i,rule) in self.rules.iter().enumerate(){for (p,atom) in rule.premises.iter().enumerate(){index.entry(atom.index_key()).or_default().push((i,p));}}self.rule_anchor_index=Some(index);}
         if self.delta_join_profile&&self.exact_term_index.is_none(){self.exact_term_index=Some(super::delta_join::TermIndex::build(&self.beliefs));}
     }
@@ -226,7 +227,7 @@ impl ReasonState{
     /// or omit an admitted original witness. Legacy continuations retain
     /// their ordinal-scanned jobs until they are naturally completed.
     pub fn step(&mut self)->Result<bool,String>{self.step_selected(None)}
-    fn step_selected(&mut self,demand:Option<&super::demand::Demand>)->Result<bool,String>{
+    fn step_selected(&mut self,demand:Option<&super::demand::Demand>)->Result<bool,String>{self.wire_extent.take();
         if self.complete()||demand.is_some_and(|d|self.demand_complete(d)){return Ok(false);}
         let next_work=self.work.checked_add(1).ok_or("E_RESOURCE: semantic progress counter representation")?;
         self.ensure_join_indices();
@@ -313,7 +314,7 @@ impl ReasonState{
         Ok(json!({"query":query,"status":status,"positive":answers,"negative":negative,"conditional":conditional,"closureComplete":self.query_complete(std::slice::from_ref(query)),"absenceIsFalse":false,"independentProofReplayRequired":true}))
     }
     /// Remove dependencies and their derived closure without rerunning surviving proofs.
-    fn append_rules(&mut self,new_rules:Vec<Rule>)->Result<(),String>{
+    fn append_rules(&mut self,new_rules:Vec<Rule>)->Result<(),String>{self.wire_extent.take();
         if new_rules.is_empty(){return Ok(());}
         let first=self.rules.len();let cutoff=self.beliefs.len();self.rule_seed_cuts.resize(first,None);
         self.rule_seed_cuts.extend(std::iter::repeat_n(Some(cutoff),new_rules.len()));self.rules.extend(new_rules);
@@ -332,7 +333,7 @@ impl ReasonState{
         Ok(())
     }
     /// Conversation deletion removes the original values and learned dependent beliefs.
-    pub fn revise(&mut self,remove_sources:&BTreeSet<String>,remove_rules:&BTreeSet<String>,facts:Vec<Fact>,rules:Vec<Rule>)->Result<Value,String>{
+    pub fn revise(&mut self,remove_sources:&BTreeSet<String>,remove_rules:&BTreeSet<String>,facts:Vec<Fact>,rules:Vec<Rule>)->Result<Value,String>{self.wire_extent.take();
         self.finish_focus();
         for f in &facts{validate_fact(f)?;}for r in &rules{validate_rule(r)?;}
         if remove_sources.iter().chain(remove_rules).any(String::is_empty){return Err("E_PROVENANCE: nonempty retracted source and rule identities".into());}
@@ -474,10 +475,12 @@ pub fn verify(facts:&[Fact],rules:&[Rule],beliefs:&[Option<Belief>],cancel:&Atom
 /// serialization. Memory admission and source proof verification remain
 /// unchanged; only the temporary transport copy is removed.
 fn reason_extent(state:&ReasonState)->Result<u64,String>{
+ if let Some(size)=state.wire_extent.get(){return Ok(*size);}
  struct Count(u64);impl std::io::Write for Count{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0=self.0.checked_add(bytes.len()as u64).ok_or_else(||std::io::Error::other("semantic extent overflow"))?;Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
- let mut count=Count(0);serde_json::to_writer(&mut count,state).map_err(|e|e.to_string())?;Ok(count.0)
+ let mut count=Count(0);serde_json::to_writer(&mut count,state).map_err(|e|e.to_string())?;let _=state.wire_extent.set(count.0);Ok(count.0)
 }
 impl ReasonState{
+ pub(in crate::cognition) fn exact_wire_extent(&self)->Result<u64,String>{reason_extent(self)}
  /// Internal working cognition advances the already admitted exact state
  /// directly. Derived term/dependency indexes survive between ordinary
  /// interaction transitions, rather than being rebuilt after a JSON copy.

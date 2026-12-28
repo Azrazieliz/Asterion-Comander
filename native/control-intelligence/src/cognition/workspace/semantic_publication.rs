@@ -8,10 +8,11 @@ fn legacy_explicit_request(text:&str)->bool{
  let document=words.iter().any(|w|matches!(w.as_str(),"document"|"publication"|"presentation"|"deck"|"slides"|"handbook"|"booklet"|"report"|"guide"|"manual"|"essay"|"proposal"));
  creation&&document&&!words.windows(2).any(|v|matches!(v,[a,b]if matches!(a.as_str(),"no"|"without"|"avoid"|"not")&&matches!(b.as_str(),"document"|"publication"|"file"|"slides"|"report")))
 }
-fn qualified_request(s:&Interaction,grant:&Value,budget:&mut u64,c:&AtomicBool)->bool{
- let contract=&s.objective_analysis["sourceObligationContract"];
- if contract["schema"]!="asterion.control.original-objective-obligation-graph/1"||contract["originalObjective"]!=s.text||contract["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes()){return legacy_explicit_request(&s.text);}
- let token_work=contract["sourceTokens"].as_array().map_or(0,Vec::len)as u64;if token_work>*budget{return false;}*budget-=token_work;let requested=control_language_structure::discourse::requested_content_clauses(contract);
+fn qualified_request(s:&Interaction,grant:&Value,budget:&mut u64,deferred:&mut bool,c:&AtomicBool)->bool{
+ let proposed=&s.objective_analysis["sourceObligationContract"];
+ let contract=if proposed["schema"]=="asterion.control.original-objective-obligation-graph/1"&&proposed["originalObjective"]==s.text{proposed}else if let Some(contract)=super::source_requested_operation::cached_current_contract(s){contract}else{return legacy_explicit_request(&s.text);};
+ if contract["originalObjective"]!=s.text||contract["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes()){return false;}
+ let token_work=contract["sourceTokens"].as_array().map_or(0,Vec::len)as u64;if token_work>*budget{*deferred=true;return false;}*budget-=token_work;let requested=control_language_structure::discourse::requested_content_clauses(contract);
  if requested.is_empty(){return false;}
  let allowed=requested.iter().filter(|r|r["negativeDirectiveSignal"]!=true).filter_map(|r|r["clauseId"].as_u64()).collect::<BTreeSet<_>>();
  let creates=["write","compose","draft","create","make","prepare","produce","develop","design","generate","outline"];
@@ -24,8 +25,8 @@ fn qualified_request(s:&Interaction,grant:&Value,budget:&mut u64,c:&AtomicBool)-
  let Some(model)=model.filter(|v|contract["sourceStructureRevision"]==v.revision)else{return false;};
  let ontology=json!([{"operationId":"compose-publication","anchorConcepts":creates.iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).chain(documents.iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"}))).collect::<Vec<_>>()}]);
  let work=(contract["sourceTokens"].as_array().map_or(0,Vec::len)as u64).saturating_mul(16).saturating_add((creates.len()+documents.len())as u64*16);
- if work>*budget/4{return false;}
- let Ok(reading)=control_language_structure::operation_grounding::acquire(model,&s.text,contract,&ontology,None,work,memory,c)else{return false;};let Some(used)=reading["actualWorkThisGrant"].as_u64().filter(|v|*v<=work)else{return false;};*budget=budget.saturating_sub(used);
+ if work>*budget/4{*deferred=true;return false;}
+ let reading=match control_language_structure::operation_grounding::acquire(model,&s.text,contract,&ontology,None,work,memory,c){Ok(v)=>v,Err(e)=>{if e.starts_with("E_RESOURCE"){*deferred=true;}return false;}};let Some(used)=reading["actualWorkThisGrant"].as_u64().filter(|v|*v<=work)else{return false;};*budget=budget.saturating_sub(used);
  for row in reading["actualNativeOperationReadings"].as_array().into_iter().flatten(){if row["actualOriginalNegativeDirective"]==true||row["originalClauseId"].as_u64().is_none_or(|id|!allowed.contains(&id)){continue;}for op in row["candidateOperations"].as_array().into_iter().flatten(){if op["operationId"]!="compose-publication"{continue;}let mut predicate=false;let mut target=false;for w in op["originalAcquiredRoleWitnesses"].as_array().into_iter().flatten(){if w["actualOriginalRoleAttachment"]=="competing-original-structural-role-head"||!(w["exactSourceConceptLabel"]==true||w["uniqueOriginalSourceSense"]==true){continue;}let role=w["actualSourceRole"].as_str().unwrap_or("");predicate|=role=="predicate";target|=matches!(role,"obj"|"iobj"|"object"|"nsubj:pass");}if predicate&&target{return true;}}}
  false
 }
@@ -97,11 +98,13 @@ fn argument_visual_program(answer:&Value,memory:u64,working:&mut u64,c:&AtomicBo
  let bridges=edges.iter().filter(|e|group_of[e["from"].as_u64().unwrap()as usize]!=group_of[e["to"].as_u64().unwrap()as usize]).map(|e|json!({"relationId":e["id"],"firstPanel":group_of[e["from"].as_u64().unwrap()as usize],"secondPanel":group_of[e["to"].as_u64().unwrap()as usize],"actualOriginalRelationPointer":e["originalRelationPointer"]})).collect::<Vec<_>>();
  Some(json!({"schema":"asterion.control.native-argument-visual-program/1","originalObjective":plan["originalObjective"],"nodes":nodes,"edges":edges,"narrativePanels":panels,"crossPanelRelationLinks":bridges,"allOriginalArgumentClaimsAndEdgesRepresented":true,"actualNativeArgumentVisualResourceGrant":{"actualOriginalClaimCount":nodes.len(),"actualOriginalRelationCount":edges.len(),"actualGrantedWork":work,"actualConsumedGroupingWork":work.saturating_sub(*working),"actualGrantedMemoryBytes":memory,"intrinsicPermanentClaimCountCeiling":false},"visualGroupingIsExplanatoryNotInferredMeaning":true,"causalRelationsInferred":false,"actualRenderingEstablished":false,"externalEffectsAuthorized":false}))
 }
-fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool)->Option<(Value,u64)>{
- if s.phase!="done"||s.answers["nativePublication"].is_object()||s.answers["candidate"]["actualDocumentSourceCreated"]==true||budget==0{return None;}
- if s.answers["status"]!="source-grounded-long-form-synthesis"||s.answers["actualEvidenceClosureVerified"]!=true||s.answers["allHypothesesMarkedConditional"]!=true{return None;}
+fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool,blocker:&mut Value)->Option<(Value,u64)>{
+ if !matches!(s.phase.as_str(),"done"|"semantic-publication")||s.answers["nativePublication"].is_object()||s.answers["candidate"]["actualDocumentSourceCreated"]==true||budget==0{return None;}
+ let verified=s.answers["status"]=="source-grounded-long-form-synthesis"&&s.answers["actualEvidenceClosureVerified"]==true&&s.answers["allHypothesesMarkedConditional"]==true;
+ let source_content=s.answers["actualPublicationContentBasis"]["originalNativeResponseTraceVerified"]==true;
+ if !verified&&!source_content{return None;}
  let sections=s.answers["sections"].as_array().filter(|v|!v.is_empty())?;
- let held=super::super::engineering::resident_bytes(&encode(s).ok()?).ok()?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20).checked_sub(held)?;
+ let held=super::interaction_admission_extent(s).ok()?.saturating_mul(8);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20).checked_sub(held)?;
  let copy_capacity=(memory/512).min(budget.saturating_mul(8));let block_capacity=(memory/16_384).min(budget);
  let mut roots=BTreeSet::<String>::new();roots.insert(s.source.clone());let mut trace_rows=Vec::<Value>::new();let mut blocks=Vec::<Value>::new();let mut copy=String::new();
  let original=json!({"answers":s.answers,"meaning":s.meaning,"plan":s.plan,"capabilityPlans":s.capability_plans});
@@ -123,18 +126,127 @@ fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool)->Option<(Value,u
  let visual=&s.answers["visualAugmentation"];let visual_valid=visual["actualAnswerTraceIndependentlyRechecked"]==true&&visual["sourceRoot"]==s.source&&visual["sourceWorldTruthInferred"]==false&&visual["sourceTrace"].as_array().is_some_and(|r|!r.is_empty()&&r.iter().all(|v|v["pointer"].as_str().and_then(|p|original.pointer(p)).is_some_and(|a|*a==v["originalValue"])));
  let representation=if visual_valid{json!({"representation":visual["selectedRepresentation"],"sourceTrace":visual["sourceTrace"],"actualSourceTraceVerified":true,"sourceWorldTruthInferred":false})}else{Value::Null};
  let argument_visual=argument_visual_program(&s.answers,memory/4,&mut source_work,c);
- let original_answer_digest=crate::voice::scorer::sha256(serde_json::to_string(&original).ok()?.as_bytes());let lineage=json!({"schema":"asterion.control.semantic-publication-lineage/1","sourceRoot":s.source,"sourceRoots":roots,"originalObjective":s.text,"originalObjectiveSha256":crate::voice::scorer::sha256(s.text.as_bytes()),"originalAnswerSha256":original_answer_digest,"reportDigest":s.answers["reportDigest"],"sourceCopy":copy,"sourceTrace":trace_rows,"copyBlocks":blocks,"coordinatedVisualSemantics":representation,"coordinatedArgumentVisualProgram":argument_visual,"actualSourceTraceVerified":true,"allNativeSectionsPreserved":true,"actualEvidenceClosureVerified":true,"worldTruthEstablished":false,"originalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+ let original_answer_digest=crate::voice::scorer::sha256(serde_json::to_string(&original).ok()?.as_bytes());let lineage=json!({"schema":"asterion.control.semantic-publication-lineage/1","sourceRoot":s.source,"sourceRoots":roots,"originalObjective":s.text,"originalObjectiveSha256":crate::voice::scorer::sha256(s.text.as_bytes()),"originalAnswerSha256":original_answer_digest,"reportDigest":s.answers["reportDigest"],"sourceCopy":copy,"sourceTrace":trace_rows,"copyBlocks":blocks,"coordinatedVisualSemantics":representation,"coordinatedArgumentVisualProgram":argument_visual,"actualSourceTraceVerified":true,"allNativeSectionsPreserved":true,"actualEvidenceClosureVerified":verified,"actualOriginalContentScope":if verified{"verified-native-synthesis"}else{"native-source-proof-derived-draft"},"worldTruthEstablished":false,"originalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+ let lineage_memory=super::super::engineering::resident_bytes(&lineage).ok()?.saturating_mul(64);if lineage_memory>memory{*blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(lineage_memory),"actualNativePublicationLineageRetained":true});return None;}
  let title=s.text.chars().take(150).collect::<String>();let mut child=grant.clone();child["memoryBytes"]=json!(memory);child["work"]=json!(source_work);let request=json!({"objective":s.text,"originalRequest":s.text,"sourceRoot":s.source,"source":{"kind":"editorial-publication","title":title,"prose":copy},"grant":child});
- let features=["warm palette","cool palette","dark background","light background","compact design","spacious design","serif typography","sans-serif typography","angular forms","smooth forms","restrained forms","expressive forms"].iter().map(|v|v.to_string()).collect::<Vec<_>>();let mut author=super::dialogue::author_visual_nominal_orders(s,&features);author["actualSourceAppearanceBasis"]=super::semantic_scene_creation::appearance_basis(s);author["visualMechanismCompetence"]=super::visual_render_review::competence_hint(s,&copy,&s.text);let candidate=super::super::engineering::visual_document::compose_semantic_publication(&request,c,&lineage,&author).ok()?;let work=candidate["workspaceWorkCharged"].as_u64()?;
+ let features=["warm palette","cool palette","dark background","light background","compact design","spacious design","serif typography","sans-serif typography","angular forms","smooth forms","restrained forms","expressive forms"].iter().map(|v|v.to_string()).collect::<Vec<_>>();let mut author=super::dialogue::author_visual_nominal_orders(s,&features);author["actualSourceAppearanceBasis"]=super::semantic_scene_creation::appearance_basis(s);author["visualMechanismCompetence"]=super::visual_render_review::competence_hint(s,&copy,&s.text);let candidate=match super::super::engineering::visual_document::compose_semantic_publication(&request,c,&lineage,&author){Ok(v)=>v,Err(error)=>{*blocker=json!({"kind":"publication-source","detail":error,"actualDocumentSourceCreated":false});return None;}};if candidate["state"]=="suspended"{*blocker=candidate["blocker"].clone();return None;}let work=candidate["workspaceWorkCharged"].as_u64()?;
  if work>source_work||candidate["actualDocumentSourceCreated"]!=true||candidate["sourceRoot"]!=s.source||candidate["actualVisualRenderedInThisRequest"]!=false||candidate["externalEffectsAuthorized"]!=false{return None;}
  Some((json!({"schema":"asterion.control.native-conversation-publication/1","sourceRoot":s.source,"originalObjectiveSha256":lineage["originalObjectiveSha256"],"sourceTrace":trace_rows,"reportDigest":s.answers["reportDigest"],"sourceCopy":copy,"copyBlocks":blocks,"coordinatedVisualSemantics":representation,"coordinatedArgumentVisualProgram":argument_visual,"candidate":candidate,"sourceAnswerPreserved":true,"actualSourceTraceVerified":true,"allNativeSectionsPreserved":true,"originalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}),work.saturating_add(budget.saturating_sub(source_work))))
 }
-pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,c:&AtomicBool){
- if s.phase!="done"||s.answers["nativePublication"].is_object(){return;}let mut available=budget;let qualified=qualified_request(s,grant,&mut available,c);let scope_work=budget.saturating_sub(available);if scope_work>0{experience(s,"visual.native-publication-request-scope",scope_work,None,Value::Null);}if !qualified{return;}
- if let Some((v,work))=derive(s,grant,available,c){
-  if c.load(Ordering::Acquire)||super::super::engineering::resident_bytes(&v).map_or(true,|n|n>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/8){return;}
-  s.answers["nativePublication"]=v;s.answers["nativePublicationAvailability"]=Value::Null;experience(s,"visual.native-semantic-publication",work,Some(true),Value::Null);
- }else if s.answers["status"]=="source-grounded-long-form-synthesis"&&s.answers["actualEvidenceClosureVerified"]==true{
-  s.answers["nativePublicationAvailability"]=json!({"state":"source-qualified-publication-not-produced-in-current-grant","actualOriginalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalReportDigest":s.answers["reportDigest"],"actualOriginalSectionsRetained":s.answers["sections"].as_array().map_or(0,Vec::len),"actualCurrentPublicationWorkBudget":budget,"nativeSourceAnswerPreserved":true,"actualDocumentSourceCreated":false,"externalEffectsAuthorized":false});
- }
+/// Native authored source sections are directly copied from actual
+/// source-bound response evidence when no independently synthesized long
+/// form already exists. This creates a draft, not a new factual assertion.
+fn prepare_source_content(s:&mut Interaction)->Result<bool,String>{
+    if s.answers["sections"].as_array().is_some_and(|v|!v.is_empty())&&s.answers["actualEvidenceClosureVerified"]==true{return Ok(true);}
+    let a=&s.answers;
+    let actual=a["actualOriginalDocumentNativeQueryProof"]["actualAttributedQueryProofEstablished"]==true||
+        a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().is_some_and(|r|r.iter().any(|o|o["originalEvidenceDigests"].as_array().is_some_and(|v|!v.is_empty())))||
+        a["actualOriginalPassages"].as_array().is_some_and(|v|!v.is_empty())||
+        a["argumentPlan"]["claims"].as_array().is_some_and(|v|!v.is_empty())||
+        a["formalEntailment"].is_object();
+    if !actual{return Ok(false);}
+    let mut paragraphs=Vec::new();let mut original=Vec::new();
+    for (i,row)in s.responses.iter().enumerate(){if let Some(text)=row["text"].as_str().filter(|v|!v.trim().is_empty()){paragraphs.push(json!(text));original.push(json!({"responseOrdinal":i,"exactTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalText":text,"originalNativeResponseBasis":row["basis"]}));}}
+    if paragraphs.is_empty(){return Ok(false);}
+    let section=json!({"title":s.text,"paragraphs":paragraphs});let proof=digest("control.publication-original-native-content-evidence",&s.answers)?;
+    let report=digest("control.publication-exact-original-draft-content",&json!([s.source,s.text,section,proof]))?;
+    s.answers["sections"]=json!([section]);s.answers["reportDigest"]=json!(report);
+    s.answers["actualPublicationContentBasis"]=json!({"actualOriginalNativeAnswerEvidenceDigest":proof,"originalNativeResponseTraceVerified":true,"exactOriginalResponseTrace":original,"actualDraftScopeNotIndependentObjectiveFulfillment":true,"externalEffectsAuthorized":false});
+    Ok(true)
+}
+fn extent(sections:&[Value])->Option<(u64,u64)>{
+    let mut bytes=0u64;let mut blocks=0u64;for s in sections{bytes=bytes.checked_add(s["title"].as_str()?.len()as u64)?;blocks=blocks.checked_add(1)?;for p in s["paragraphs"].as_array()?{bytes=bytes.checked_add(p.as_str()?.len()as u64)?;blocks=blocks.checked_add(1)?;}}Some((bytes,blocks))
+}
+fn base64(bytes:&[u8])->String{const A:&[u8;64]=b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";let mut out=String::with_capacity(bytes.len().div_ceil(3)*4);for b in bytes.chunks(3){let x=b[0]as u32;let y=b.get(1).copied().unwrap_or(0)as u32;let z=b.get(2).copied().unwrap_or(0)as u32;let v=(x<<16)|(y<<8)|z;out.push(A[((v>>18)&63)as usize]as char);out.push(A[((v>>12)&63)as usize]as char);out.push(if b.len()>1{A[((v>>6)&63)as usize]as char}else{'='});out.push(if b.len()>2{A[(v&63)as usize]as char}else{'='});}out}
+fn editable_source(s:&Interaction)->Result<(Vec<Value>,Vec<String>),String>{
+    let sections=s.answers["sections"].as_array().ok_or("E_EVIDENCE: exact native authored sections")?;
+    let publication=&s.answers["nativePublication"];let trace=publication["sourceTrace"].as_array().ok_or("E_EVIDENCE: exact native publication trace")?;let mut blocks=Vec::new();let mut expected=Vec::new();let mut traced=0usize;
+    for(i,section)in sections.iter().enumerate(){let title=section["title"].as_str().ok_or("E_EVIDENCE: original authored heading")?;
+        let pointer=format!("/answers/sections/{i}/title");let witness=trace.get(traced).ok_or("E_EVIDENCE: missing original heading trace")?;
+        if witness["pointer"]!=pointer||witness["originalValue"]!=title{return Err("E_INTEGRITY: original native heading changed".into());}traced+=1;
+        let title=sanitized_line(title);expected.push(title.clone());blocks.push(json!({"kind":"heading","level":1,"text":title}));
+        for(j,p)in section["paragraphs"].as_array().ok_or("E_EVIDENCE: original authored paragraphs")?.iter().enumerate(){
+            let raw=p.as_str().ok_or("E_EVIDENCE: original native paragraph")?;let pointer=format!("/answers/sections/{i}/paragraphs/{j}");let witness=trace.get(traced).ok_or("E_EVIDENCE: missing original paragraph trace")?;
+            if witness["pointer"]!=pointer||witness["originalValue"]!=raw{return Err("E_INTEGRITY: original native paragraph changed".into());}traced+=1;
+            let text=sanitized_line(raw);expected.push(text.clone());blocks.push(json!({"kind":"paragraph","text":text}));
+        }
+    }
+    if traced!=trace.len(){return Err("E_INTEGRITY: original publication coverage".into());}
+    Ok((blocks,expected))
+}
+fn editable_docx(s:&Interaction,blocks:Vec<Value>,expected:Vec<String>,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{
+    let (text_bytes,paragraph_count,xml_extent)=super::super::integration_report::block_extent(&blocks);
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(0).saturating_sub(super::interaction_admission_extent(s)?.saturating_mul(8));
+    let work=grant["work"].as_u64().unwrap_or(0);if xml_extent.saturating_mul(12)>memory{return Err(format!("E_RESOURCE: native draft DOCX requires {} additional bytes",xml_extent.saturating_mul(12)));}
+    let mut budget=asterion_store::owned_inference::Budget::new(memory,work);
+    let codec=json!({"schema":"asterion.codec/1","format":"docx","input":"document","maximumTextBytes":text_bytes.max(1),"maximumParagraphs":paragraph_count.max(1),"maximumOutputBytes":xml_extent.max(1)});
+    let encoded=asterion_store::owned_codec::encode(&codec,&json!({"document":{"schema":"asterion.document/1","blocks":blocks}}),&mut budget,c).map_err(|e|e.to_string())?;
+    let raw=encoded["bytes"]["nativeBytes"].as_array().ok_or("E_INTEGRITY: native conventional document bytes")?;
+    let bytes=raw.iter().map(|b|b.as_u64().and_then(|n|u8::try_from(n).ok()).ok_or("E_INTEGRITY: native conventional document byte")).collect::<Result<Vec<_>,_>>()?;
+    let pin=asterion_store::persistence::hash(&bytes);if encoded["sha256"]!=pin||encoded["mime"]!="application/vnd.openxmlformats-officedocument.wordprocessingml.document"{return Err("E_INTEGRITY: native conventional document package identity".into());}
+    budget.charge(bytes.len()as u64,c).map_err(|e|e.to_string())?;
+    Ok((json!({"filename":"native-report-draft.docx","mime":encoded["mime"],"encoding":"base64","byteLength":bytes.len(),"sha256":pin,"bytes":base64(&bytes),"expectedParagraphs":expected,"actualOriginalTraceVerified":true,"publicationAuthorized":false}),budget.work))
+}
+/// Source publication is an actual remaining objective stage, not a
+/// terminal observer whose success can be confused with completed research.
+pub(super) fn schedule(s:&mut Interaction,grant:&Value,budget:u64,c:&AtomicBool)->Result<bool,String>{
+    if s.phase!="done"||s.answers["nativePublicationWork"].is_object()||s.answers["candidate"]["actualDocumentSourceCreated"]==true{return Ok(false);}
+    let mut available=budget;let mut deferred=false;let qualified=qualified_request(s,grant,&mut available,&mut deferred,c);
+    let used=budget.saturating_sub(available);if used>0{experience(s,"native-publication-source-request",used,None,Value::Null);}
+    if !qualified{
+        let potential=legacy_explicit_request(&s.text)||s.answers["sections"].as_array().is_some_and(|v|!v.is_empty());
+        if deferred&&potential{
+            s.answers["nativePublicationWork"]=json!({"state":"review-native-publication-intent","originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalReportDigest":s.answers["reportDigest"],"actualArtifactRequestRetained":false,"externalEffectsAuthorized":false});
+            s.phase="semantic-publication".into();s.blocker=Value::Null;return Ok(true);
+        }return Ok(false);
+    }
+    admit_publication(s)
+}
+fn admit_publication(s:&mut Interaction)->Result<bool,String>{
+    if !prepare_source_content(s)?{
+        s.answers["nativePublicationWork"]=json!({"state":"unresolved","actualArtifactRequestRetained":true,"reason":"no-qualified-original-content-to-author","actualDocumentSourceCreated":false,"externalEffectsAuthorized":false});
+        return Ok(false);
+    }
+    s.answers["nativePublicationWork"]=json!({"state":"native-layout-source","originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalReportDigest":s.answers["reportDigest"],"actualArtifactRequestRetained":true,"externalEffectsAuthorized":false});
+    s.phase="semantic-publication".into();s.blocker=Value::Null;Ok(true)
+}
+pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+    let work=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let state=s.answers["nativePublicationWork"]["state"].as_str().unwrap_or("").to_owned();
+    if s.answers["nativePublicationWork"]["originalObjectiveSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||s.answers["nativePublicationWork"]["actualOriginalReportDigest"]!=s.answers["reportDigest"]{return Err("E_REVISION: original native publication objective changed".into());}
+    if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source publication".into());}
+    if state=="review-native-publication-intent"{
+        let mut available=work;let mut deferred=false;let qualified=qualified_request(s,grant,&mut available,&mut deferred,c);
+        let used=work.saturating_sub(available);if used>0{experience(s,"native-publication-source-request",used,None,Value::Null);}
+        if qualified{let _=admit_publication(s)?;if s.answers["nativePublicationWork"]["state"]=="unresolved"{s.phase="done".into();}return Ok(());}
+        if deferred{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalPublicationIntentNotYetResolved":true,"minimumWork":work.saturating_mul(2).max(64)});return Ok(());}
+        s.answers.as_object_mut().map(|a|a.remove("nativePublicationWork"));s.phase="done".into();s.blocker=Value::Null;return Ok(());
+    }
+    if state=="native-layout-source"{
+        let sections=s.answers["sections"].as_array().ok_or("E_STATE: actual source publication sections")?;let (text,blocks)=extent(sections).ok_or("E_LIMIT: exact authored document extent")?;
+        let parent=super::interaction_admission_extent(s)?.saturating_mul(8);let needed_memory=parent.saturating_add(text.saturating_mul(512).max(blocks.saturating_mul(16_384)));
+        let needed_work=text.div_ceil(8).saturating_add(blocks.saturating_mul(4)).saturating_add(128);
+        if memory<needed_memory||work<needed_work{s.blocker=json!({"kind":if memory<needed_memory{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":needed_memory,"minimumWork":needed_work,"actualNativeSourceAnswerRetained":true});return Ok(());}
+        let mut blocker=Value::Null;
+        if let Some((publication,used))=derive(s,grant,work,c,&mut blocker){
+            if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source publication".into());}
+            s.answers["nativePublication"]=publication;s.answers["nativePublicationWork"]["state"]=json!("editable-native-document");
+            experience(s,"native-semantic-publication-layout",used,Some(true),Value::Null);s.blocker=Value::Null;return Ok(());
+        }
+        if blocker["minimumMemoryBytes"].as_u64().is_some_and(|n|n>memory)||blocker["requestedWorkspaceWork"].as_u64().is_some_and(|n|n>work)||blocker["requestedPrimitiveWork"].as_u64().is_some_and(|n|n>grant["primitiveWork"].as_u64().unwrap_or(1_000_000)){s.blocker=blocker;return Ok(());}
+        s.answers["nativePublicationWork"]["state"]=json!("unresolved");
+        s.answers["nativePublicationAvailability"]=json!({"actualDocumentSourceCreated":false,"actualOriginalNativeSectionsRetained":true,"actualOriginalPublicationBlocker":blocker,"externalEffectsAuthorized":false});s.phase="done".into();s.blocker=Value::Null;return Ok(());
+    }
+    if state=="editable-native-document"{
+        let (blocks,expected)=editable_source(s)?;let (_,_,xml_extent)=super::super::integration_report::block_extent(&blocks);
+        let required_work=xml_extent.saturating_mul(20).saturating_add(1024);
+        let required_memory=super::interaction_admission_extent(s)?.saturating_mul(8).saturating_add(xml_extent.saturating_mul(12));
+        if work<required_work||memory<required_memory{s.blocker=json!({"kind":if memory<required_memory{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":required_memory,"minimumWork":required_work,"actualNativeLayoutSourceRetained":true});return Ok(());}
+        match editable_docx(s,blocks,expected,grant,c){
+            Ok((artifact,used))=>{s.answers["nativePublication"]["actualEditableDocumentArtifacts"]=json!([artifact]);s.answers["nativePublicationWork"]["state"]=json!("native-artifact-source-prepared");s.answers["nativePublicationAvailability"]=Value::Null;experience(s,"native-editable-document-encoding",used,Some(true),Value::Null);}
+            Err(error)if error.starts_with("E_CANCELLED")=>return Err(error),
+            Err(error)=>{s.answers["nativePublicationWork"]["state"]=json!("partial-native-artifact-source");s.answers["nativePublicationAvailability"]=json!({"actualDocumentSourceCreated":true,"actualEditableDocumentEncoded":false,"actualEditableDocumentBlocker":error,"externalEffectsAuthorized":false});}
+        }
+        s.phase="done".into();s.blocker=Value::Null;super::visual_artifact_dialogue::observe(s);return Ok(());
+    }
+    Err("E_STATE: unknown common native publication phase".into())
 }

@@ -103,6 +103,9 @@ pub(super) fn align_direct_pixel_reference(attributes:&[Value],phrase:&str,work:
 pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_unified_scene::owner_role_correction(s,grant,c)}
 pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::owner_role_correction_roots(s)}
 pub(super) fn retained_event_concept_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::retained_event_concept_roots(s)}
+pub(super) fn retained_visual_experience_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::retained_visual_experience_roots(s)}
+pub(super) fn surviving_visual_experience(s:&Interaction,removed:&BTreeSet<String>)->Vec<(&'static str,Value)>{source_unified_scene::surviving_visual_experience(s,removed)}
+
 pub(super) fn owner_role_concept_anchors(s:&Interaction)->Vec<Value>{source_unified_scene::owner_role_concept_anchors(s)}
 pub(super) fn remember_unified_scene(s:&mut Interaction,state:&Value){source_open_perceptual_concept::remember(s,&state["actualSharedOriginalSourceOpenConceptContext"]);source_perceptual_semantic_propositions::remember(s,&state["actualSharedOriginalSourceNativeSemanticPropositionContext"]);source_unlabeled_event_relations::remember(s,&state["actualSharedOriginalSourceUnlabeledEventRelations"]);source_unified_scene::remember(s,state)}
 /// Same scene cognition for a reviewed live/ordinary source without
@@ -216,6 +219,12 @@ fn read_cells(root:&str,facts:&[&semantic::Fact])->Vec<Cell>{
 struct CachedGraph{sources:super::evidence::OriginalSourceSnapshot,source:String,text:String,time:Option<i64>,memory:u64,work:u64,graph:Option<std::sync::Arc<Graph>>,admission:Option<Value>}
 struct SourceInvariantGraph{pin:String,time:Option<i64>,memory:u64,work:u64,graph:std::sync::Arc<Graph>,admission:Option<Value>,resident:u64}
 #[derive(Default)]struct GraphRequestCache{depth:usize,entry:Option<CachedGraph>,source_pin:Option<(super::evidence::OriginalSourceSnapshot,String)>}
+// Host-authenticated ephemeral screen leases can move across JNI worker
+// threads. A closed lease is removed globally rather than being left alive in
+// the last worker's thread-local source cache.
+static SCOPED_SOURCE_GRAPHS:std::sync::OnceLock<std::sync::Mutex<BTreeMap<String,SourceInvariantGraph>>>=std::sync::OnceLock::new();
+fn scoped_source_graphs()->&'static std::sync::Mutex<BTreeMap<String,SourceInvariantGraph>>{SCOPED_SOURCE_GRAPHS.get_or_init(||std::sync::Mutex::new(BTreeMap::new()))}
+pub(super) fn retire_source_lease(lease:&str){if let Ok(mut cache)=scoped_source_graphs().lock(){cache.remove(lease);}}
 thread_local!{static SOURCE_INVARIANT_GRAPH:std::cell::RefCell<Option<SourceInvariantGraph>>=const{std::cell::RefCell::new(None)};}
 thread_local!{static GRAPH_REQUEST_CACHE:std::cell::RefCell<GraphRequestCache>=std::cell::RefCell::new(GraphRequestCache::default());}
 pub(super) struct GraphRequestScope{_local:std::marker::PhantomData<std::rc::Rc<()>>}
@@ -237,15 +246,43 @@ fn exact_visual_pin(snapshot:&super::evidence::OriginalSourceSnapshot)->Result<S
 // time and physical grant match. Query-specific PDF prose overlays and all
 // partial source selections are deliberately excluded from this cache.
 fn independent_source_graph(s:&Interaction,snapshot:&super::evidence::OriginalSourceSnapshot,memory:u64,work:u64,adaptive:bool,c:&AtomicBool)->Result<Option<(std::sync::Arc<Graph>,Option<Value>)>,String>{
- stop(c)?;if s.evidence.actual_selected_pdf_text_sources().next().is_some(){SOURCE_INVARIANT_GRAPH.with(|cache|*cache.borrow_mut()=None);return Ok(None);}
+ stop(c)?;
+ if s.evidence.actual_selected_pdf_text_sources().next().is_some(){
+  if let Some(scope)=s.evidence.declared_source_packet_lease(){retire_source_lease(scope);}else{SOURCE_INVARIANT_GRAPH.with(|cache|*cache.borrow_mut()=None);}
+  return Ok(None);
+ }
  let pin=exact_visual_pin(snapshot)?;let available=available_graph_memory(s,memory)?;
- let hit=SOURCE_INVARIANT_GRAPH.with(|cache|{let mut cached=cache.borrow_mut();if cached.as_ref().is_some_and(|v|v.pin!=pin||v.time!=s.time||v.memory!=memory||v.work!=work||v.resident>available){*cached=None;}
- cached.as_ref().filter(|v|!adaptive||v.admission.is_some()).map(|v|(v.graph.clone(),v.admission.clone()))});stop(c)?;Ok(hit)
+ let matches=|v:&SourceInvariantGraph|v.pin==pin&&v.time==s.time&&v.memory==memory&&v.work==work&&v.resident<=available;
+ let selected=|v:&SourceInvariantGraph|(!adaptive||v.admission.is_some()).then(||(v.graph.clone(),v.admission.clone()));
+ let hit=if let Some(scope)=s.evidence.declared_source_packet_lease(){
+  if s.evidence.source_packet_lease().is_none(){return Ok(None);}
+  let mut cache=scoped_source_graphs().lock().map_err(|_|"E_INTERNAL: source graph cache unavailable".to_string())?;
+  if s.evidence.source_packet_lease().is_none(){cache.remove(scope);return Ok(None);}
+  if cache.get(scope).is_some_and(|v|!matches(v)){cache.remove(scope);}
+  cache.get(scope).and_then(selected)
+ }else{SOURCE_INVARIANT_GRAPH.with(|cache|{let mut cached=cache.borrow_mut();if cached.as_ref().is_some_and(|v|!matches(v)){*cached=None;}cached.as_ref().and_then(selected)})};
+ stop(c)?;Ok(hit)
 }
 fn retain_independent_source_graph(s:&Interaction,snapshot:&super::evidence::OriginalSourceSnapshot,graph:&Option<std::sync::Arc<Graph>>,admission:Option<&Value>,memory:u64,work:u64)->Result<(),String>{
  let Some(graph)=graph.as_ref()else{return Ok(());};if s.evidence.actual_selected_pdf_text_sources().next().is_some(){return Ok(());}
- let resident=graph_resident(&Some(graph.clone()),admission)?;if resident>available_graph_memory(s,memory)?{return Ok(());}let pin=exact_visual_pin(snapshot)?;
- SOURCE_INVARIANT_GRAPH.with(|cache|*cache.borrow_mut()=Some(SourceInvariantGraph{pin,time:s.time,memory,work,graph:graph.clone(),admission:admission.cloned(),resident}));Ok(())
+ let resident=graph_resident(&Some(graph.clone()),admission)?;let available=available_graph_memory(s,memory)?;
+ if resident>available{return Ok(());}let pin=exact_visual_pin(snapshot)?;
+ let entry=SourceInvariantGraph{pin,time:s.time,memory,work,graph:graph.clone(),admission:admission.cloned(),resident};
+ if let Some(scope)=s.evidence.declared_source_packet_lease(){
+  // Scoped reuse is strictly exact and only for the complete original
+  // inventory; never retain an unfinished adaptive graph at session scope.
+  if !admission.is_some_and(|a|a["actualFullOriginalFactInventoryMaterialized"]==true){return Ok(());}
+  let mut cache=scoped_source_graphs().lock().map_err(|_|"E_INTERNAL: source graph cache unavailable".to_string())?;
+  if s.evidence.source_packet_lease().is_none(){cache.remove(scope);return Ok(());}
+  cache.remove(scope);
+  // A grant admits the complete combined resident cache, not a separate
+  // allowance for every simultaneously open lease.
+  while cache.values().fold(resident,|total,v|total.saturating_add(v.resident))>available{
+   let Some(key)=cache.keys().next().cloned()else{break;};cache.remove(&key);
+  }
+  cache.insert(scope.into(),entry);
+ }else{SOURCE_INVARIANT_GRAPH.with(|cache|*cache.borrow_mut()=Some(entry));}
+ Ok(())
 }
 /// All ordinary perception routes share one exact, immutable original-source
 /// graph and the same admission receipt. Partial graphs never substitute for
@@ -363,7 +400,7 @@ fn build_facts<'a>(rows:impl IntoIterator<Item=(&'a str,&'a [Fact])>,time:Option
    if p=="recording_source_scene_continuity"&&root.starts_with("reviewed-scene-continuity:")&&f.epistemic==Epistemic::Hypothesis{if let Some(source)=args.get(1){let mut roles=BTreeMap::<(u64,u64),String>::new();let mut events=BTreeMap::<(u64,u64),String>::new();for epoch in source["sourceIndependentDiscoveryEpochs"].as_array().into_iter().flatten(){let Some(index)=epoch["epochId"].as_u64()else{continue;};let e_id=format!("{root}:source-epoch:{index}");g.node(root,&e_id,&f.id);g.label(&e_id,&format!("Separately discovered source window frames {} to {}",epoch["firstOrdinal"],epoch["lastOrdinal"]),&f.id,"native-source-window-hypothesis");g.link(root,&e_id,"independent_later_source_region_discovery",vec![f.id.clone()],kind);let n=&epoch["actualTemporalNarrative"];for r in n["conditionalNativeRoleHypotheses"].as_array().into_iter().flatten(){let Some(id)=r["regionId"].as_u64()else{continue;};let rid=format!("{e_id}:native-region:{id}");g.node(root,&rid,&f.id);g.link(&e_id,&rid,"conditional_source_window_region",vec![f.id.clone()],kind);add_native_role_scene_receipts(&mut g,&rid,&e_id,r,n,&f.id);for label in super::source_role_scene_semantics::leading_conditional_role_label(r).into_iter(){g.label(&rid,label,&f.id,"native-source-conditional-class-hypothesis");let name=token(label).join(" ");if name.len()>=3{class_readings.entry(name).or_default().push((root.into(),rid.clone(),vec![f.id.clone()]));}}for custom in r["repeatedOpenConceptMemoryHypotheses"].as_array().into_iter().flatten(){if let Some(label)=custom["sourceSuppliedConceptLabel"].as_str(){g.label(&rid,label,&f.id,"retained-open-concept-repeated-source-hypothesis");}}roles.insert((index,id),rid);}
       add_native_role_motion_states(&mut g,root,&e_id,n,&f.id);
       for event in n["derivedTemporalEventHypotheses"].as_array().into_iter().flatten(){let Some(id)=event["eventId"].as_u64()else{continue;};let eid=format!("{e_id}:native-event:{id}");g.node(root,&eid,&f.id);g.label(&eid,&format!("{} in source frames {} to {}",event["kind"].as_str().unwrap_or("conditional event").replace('-'," "),event["sourceStartOrdinal"],event["sourceEndOrdinal"]),&f.id,"native-temporal-geometry-hypothesis");g.link(&e_id,&eid,"source_window_event_hypothesis",vec![f.id.clone()],kind);g.time_measurement(&eid,&f.id,&event["sourceStartOrdinal"],&event["sourceEndOrdinal"],root);add_native_event_transition_receipt(&mut g,&eid,&e_id,event,&n["actualSourceFramePins"],&Value::Null,&source["originalSourceId"],&f.id,false);for role in event["conditionalNativeRegionIds"].as_array().into_iter().flatten(){if let Some(r)=role.as_u64().and_then(|i|roles.get(&(index,i))){g.link(&eid,r,"conditional_event_role",vec![f.id.clone()],kind);}}if let(Some(recording),Some(a),Some(b))=(source["originalSourceId"].as_str(),event["sourceStartOrdinal"].as_u64(),event["sourceEndOrdinal"].as_u64()){let pins=n["actualSourceFramePins"].as_array().into_iter().flatten();let first=pins.clone().find(|r|r["ordinal"].as_u64()==Some(a)).and_then(|r|r["rasterSha256"].as_str());let last=pins.clone().find(|r|r["ordinal"].as_u64()==Some(b)).and_then(|r|r["rasterSha256"].as_str());if let(Some(first),Some(last))=(first,last){candidate_visual_event_working_clocks.push((eid.clone(),recording.into(),a,b,first.into(),last.into(),f.id.clone()));}}events.insert((index,id),eid);}add_native_source_dependency_context(&mut g,root,&e_id,n,&f.id,false);}
-    for link in source["candidateCrossEpochContinuities"].as_array().into_iter().flatten(){let (Some(a),Some(b))=(link["firstEpoch"].as_u64(),link["secondEpoch"].as_u64())else{continue;};for r in link["conditionalOverlappingRegionCorrespondences"].as_array().into_iter().flatten().filter(|r|r["state"]=="leading-distinct-overlap-correspondence-hypothesis"){if let(Some(first),Some(second))=(r["firstEpochNativeRegionId"].as_u64().and_then(|i|roles.get(&(a,i))),r["secondEpochNativeRegionId"].as_u64().and_then(|i|roles.get(&(b,i)))){g.link(first,second,"overlapping_source_view_correspondence_not_physical_identity",vec![f.id.clone()],"source-epoch-conditional-correspondence");}}}
+    for link in source["candidateCrossEpochContinuities"].as_array().into_iter().flatten(){let (Some(a),Some(b))=(link["firstEpoch"].as_u64(),link["secondEpoch"].as_u64())else{continue;};for r in link["conditionalOverlappingRegionCorrespondences"].as_array().into_iter().flatten().filter(|r|r["state"]=="leading-distinct-overlap-correspondence-hypothesis"){if let(Some(first),Some(second))=(r["firstEpochNativeRegionId"].as_u64().and_then(|i|roles.get(&(a,i))),r["secondEpochNativeRegionId"].as_u64().and_then(|i|roles.get(&(b,i)))){g.link(first,second,"overlapping_source_view_correspondence_not_physical_identity",vec![f.id.clone()],"source-epoch-conditional-correspondence");source_native_recording_frame_projection::add_shared_epoch_roles(&mut g,first,second,r,&f.id);}}}
     for link in source["derivedCrossEpochTemporalRelationships"].as_array().into_iter().flatten(){let (Some(a),Some(b),Some(i),Some(j))=(link["firstEpoch"].as_u64(),link["secondEpoch"].as_u64(),link["firstEpochEventId"].as_u64(),link["secondEpochEventId"].as_u64())else{continue;};if let (Some(first),Some(second),Some(rel))=(events.get(&(a,i)),events.get(&(b,j)),link["relationship"].as_str()){g.link(first,second,rel,vec![f.id.clone()],"source-temporal-relation-not-causation");}}
    }}
    if p=="recording_semantic_scene_narrative"&&root.starts_with("reviewed-recording:")&&f.epistemic==Epistemic::Hypothesis{if let Some(narrative)=args.get(2){let mut roles=BTreeMap::new();for r in narrative["conditionalNativeRoleHypotheses"].as_array().into_iter().flatten(){let Some(index)=r["regionId"].as_u64()else{continue;};let id=format!("{root}:native-region:{index}");g.node(root,&id,&f.id);g.link(root,&id,"conditional_source_region_reference",vec![f.id.clone()],kind);add_native_role_scene_receipts(&mut g,&id,root,r,narrative,&f.id);for label in super::source_role_scene_semantics::leading_conditional_role_label(r).into_iter(){g.label(&id,label,&f.id,"native-source-conditional-class-hypothesis");let name=token(label).join(" ");if name.len()>=3{class_readings.entry(name).or_default().push((root.into(),id.clone(),vec![f.id.clone()]));}}for custom in r["repeatedOpenConceptMemoryHypotheses"].as_array().into_iter().flatten(){if let Some(label)=custom["sourceSuppliedConceptLabel"].as_str(){g.label(&id,label,&f.id,"retained-open-concept-repeated-source-hypothesis");}}roles.insert(index,id);}

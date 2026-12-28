@@ -1,7 +1,7 @@
 //! Optional host-local continuation acceleration. Durable sealed state remains
 //! authoritative and is always returned; a cache miss runs no computation
 //! and the authenticated host can supply that exact checkpoint instead.
-use super::{Interaction,digest,serialized_extent};
+use super::{Interaction,digest,interaction_admission_extent};
 use serde_json::{json,Value};
 use std::collections::VecDeque;
 use std::sync::{Mutex,OnceLock,atomic::{AtomicU64,Ordering}};
@@ -32,7 +32,7 @@ pub(super) fn retain(state:Interaction,q:&Value,checkpoint:&Value,grant:u64)->Op
  let source=state.source.clone();let objective=state.id.clone();
  if q["objectiveId"].as_str()!=Some(objective.as_str())||q["sourceId"].as_str()!=Some(source.as_str()){return None;}
  let checkpoint_digest=checkpoint["digest"].as_str()?.to_owned();
- let bytes=serialized_extent(&state).ok()?.saturating_mul(8);
+ let bytes=interaction_admission_extent(&state).ok()?.saturating_mul(8);
  let capacity=grant/3;if bytes==0||bytes>capacity{return None;}
  let nonce=NONCE.fetch_add(1,Ordering::Relaxed);
  let token=digest("control.interaction.local-cursor",&json!({"nativeCheckpointDigest":checkpoint_digest,"requestId":request,"sourceId":source,"objectiveId":objective,"nonce":nonce})).ok()?;

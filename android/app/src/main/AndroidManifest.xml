@@ -47,6 +47,7 @@
       <activity android:name=".WindowsRemoteActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
       <activity android:name=".AssistantActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
       <activity android:name=".ControlCognitionActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+      <activity android:name=".ElysiumSourceSelectionActivity" android:exported="false" android:excludeFromRecents="true"/>
       <service android:name=".ElysiumOverlayService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
         <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-visible, explicitly granted draggable Elysium presence with notification dismissal; no microphone, camera, screen capture or intelligence host"/>
       </service>

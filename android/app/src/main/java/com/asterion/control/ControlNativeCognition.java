@@ -981,6 +981,11 @@ final class ControlNativeCognition {
             .put("language",original.optString("language","en")).put("requestId",original.getString("requestId")).put("objectiveAnalysisAuthorized",true);
         if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",context.optJSONObject("discourse"))
                 .put("nativeLearning",context.optJSONObject("nativeLearning"));
+        if(original.has("sourcePacketLease")){
+            String lease=original.getString("sourcePacketLease");
+            if(!ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),lease))throw new SecurityException("transient_source_cache_lease_changed");
+            request.put("sourcePacketLease",lease);
+        }
         if(original.has("reviewedSources"))request.put("reviewedSources",original.getJSONArray("reviewedSources"));
         if(original.has("removeSources")&&original.optString("conversation_id").startsWith("elysium-screen:"))request.put("removeSources",original.getJSONArray("removeSources"));
         if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
@@ -1005,9 +1010,11 @@ final class ControlNativeCognition {
         long reservation=original.optLong("memory_bytes",32L<<20);
         JSONObject grant=new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4);
         request.put("grant",grant).put("memory_bytes",reservation).put("compactHostResult",true).put("compactHostContextDiscourse",true).put("internExactNativeResult",true);
-        while(true){
+        boolean scopedCache=request.has("sourcePacketLease");JSONObject localCursor=new JSONObject();
+        try{while(true){
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
-            JSONObject result=rehydrateSharedCheckpointResult(kernel.call(request));validateObjectiveReturn(result,original,transientSourceIdentity(original));JSONObject checkpoint=result.getJSONObject("checkpoint");
+            JSONObject result=scopedCache?callWithExactCursorCache(localCursor,request,kernel):rehydrateSharedCheckpointResult(kernel.call(request));validateObjectiveReturn(result,original,transientSourceIdentity(original));JSONObject checkpoint=result.getJSONObject("checkpoint");
+            if(scopedCache)retainExactCursorReference(localCursor,request,checkpoint,result);
             if(!"suspended".equals(result.optString("state")))return result.put("retention","volatile-history-disabled");
             boolean stop=stalled(request.optJSONObject("checkpoint"),checkpoint,result);
             if(stop&&admission!=null&&policyBoundary(result)==null&&result.optJSONObject("blocker")!=null){
@@ -1029,6 +1036,10 @@ final class ControlNativeCognition {
             }
             request.put("checkpoint",checkpoint);request.remove("appendReviewedObservation");request.remove("nativeLearning");request.remove("discourse");
             request.remove("knowledge");request.remove("selfModel");request.remove("reviewedSources");request.remove("model");request.remove("removeSources");
+        }}finally{
+            // A volatile cursor is never a durable conversation or a
+            // source authority. Drop it on both completion and interruption.
+            if(scopedCache)try{NativeControlKernel.call(new JSONObject().put("operation","foundation.cancel").put("requestId",original.getString("requestId")));}catch(Exception|LinkageError unavailable){}
         }
     }
 }

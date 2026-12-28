@@ -64,7 +64,7 @@ public class ElysiumPresenceView extends View {
 
     String appearanceDescription(){return "";}
     final void describe(){
-        String action=surface==Surface.WORKSPACE?"open presence controls":"open Control";
+        String action=surface==Surface.WORKSPACE?"open presence controls":"continue your conversation";
         // The workspace can describe its visible counts. Keep the system overlay
         // at its existing coarse status; never put task details into this label.
         String status=surface==Surface.WORKSPACE?workSummary.accessible():workSummary.status().label;

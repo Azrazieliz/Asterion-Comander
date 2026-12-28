@@ -50,7 +50,7 @@ impl Agenda{
   let temporal=self.has_original_events||!self.actual_clock_domains.is_empty();
   let (needed,basis)=match step{
    "cross-format-learning"=>(multiple&&structure||crop&&prior("actualCrossFormatNativeConceptMemory"),"distinct original source domains with source role structure or retained cross-format concept"),
-   "native-experience-learning"=>(crop&&(actual_current_attribution||prior("actualNativeVisualExperienceConceptMemory")),"actual original feature crops with source attribution or retained concept experience"),
+   "native-experience-learning"=>((crop||structure||self.has_original_appearance)&&(actual_current_attribution||self.has_original_text||prior("actualNativeVisualExperienceConceptMemory")),"actual original feature crops or measured role appearance/composition/relations with original attribution or retained concept experience"),
    "attributed-joint-learning"=>(crop&&(actual_current_attribution||prior("actualNativeAttributedJointSourceExperienceMemory")),"actual original feature crops and original source text/owner attribution or retained source experience"),
    "native-compositional-relations"=>(self.has_original_model_relations,"actual original current native compositional relation witness"),
    "same-raster-model-fusion"=>(crop&&self.original_enrolled_crop,"actual local original model crop and enrolled source model observation"),

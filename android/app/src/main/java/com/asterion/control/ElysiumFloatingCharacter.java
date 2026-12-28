@@ -39,10 +39,21 @@ final class ElysiumFloatingCharacter {
     interface StartMotion {Motion start(ElysiumCharacterPicker.FloatingFrame frame,java.util.function.Consumer<Bitmap> draw,Runnable fail);}
     private StartMotion startMotion;
     private Motion motion;
-    private boolean play,presented;
-    // The conversation receives only an opaque current-selection token, never
-    // the provider lease, metadata, pixels, or a permission over another view.
-    private Object appearance,motionOwner;
+    private boolean play;
+    private volatile boolean presented;
+    // The ordinary conversation receives only an opaque selection token.
+    // The owner-reviewed Knowledge picker may explicitly include the exact
+    // displayed representation metadata from this *same* live source.
+    private volatile Object appearance;
+    private Object motionOwner;
+    record ReviewedPresentation(String namespace,String identity,String revision,String representation,String form,String displayName,
+                                BooleanSupplier current){}
+    ReviewedPresentation reviewPresentation(){
+        if(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper()||!eligible.getAsBoolean()||!presented||frame==null||!frame.authority().current())return null;
+        Object exact=appearance;ElysiumCharacter.Selected source=frame.selected();ElysiumCharacterPicker.LibrarySource authority=frame.authority();
+        return new ReviewedPresentation(source.namespace(),source.identity(),source.revision(),source.representation(),source.form(),source.displayName(),
+            ()->appearance==exact&&presented&&authority.current());
+    }
     Object clipToken(){
         return eligible.getAsBoolean()&&presented&&frame!=null&&frame.authority().current()
             &&frame.selected().mode()==ElysiumCharacter.MODEL&&frame.selected().timeline().selected()!=null?appearance:null;

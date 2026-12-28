@@ -418,9 +418,7 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
         // A whole learned dataflow graph is a candidate computation in
         // its own right. Source-independent current fit/evaluation still
         // judge it exactly like a newly acquired expression.
-        if corpus.len()<48&&corpus.iter().filter(|r:&&Value|r["actualFrozenWholeGraphDonor"].is_object()).count()<8{
-            let donors=graph_operator::donors(name,skill,mapping)?;let available=8usize.saturating_sub(corpus.iter().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()).count());corpus.extend(donors.into_iter().take(available));
-        }
+        if adaptive_inventory{corpus.extend(graph_operator::donors(name,skill,mapping)?);}else if corpus.len()<48&&corpus.iter().filter(|r:&&Value|r["actualFrozenWholeGraphDonor"].is_object()).count()<8{let donors=graph_operator::donors(name,skill,mapping)?;let available=8usize.saturating_sub(corpus.iter().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()).count());corpus.extend(donors.into_iter().take(available));}
         for stage in skill["body"]["stages"].as_array().into_iter().flatten(){
             let mut lineage=BTreeSet::new();
             if let Some(root)=stage["sourceRoot"].as_str(){lineage.insert(root);}
@@ -441,6 +439,15 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
             corpus.push(retained_row);
             if !adaptive_inventory&&corpus.len()>64{return Err("E_RESOURCE: source program acquisition corpus".into());}
         }
+    }
+    // Actual ordinary source outcomes remain distinct from independent
+    // qualification. Reconstruct only from current authorized immutable
+    // capsules, and expose as candidate-only source abstraction operands.
+    if memory["digest"]==sha(&memory["body"].to_string())&&memory["body"]["historicalValuesRetained"]==false&&memory["body"]["externalEffectsAuthorized"]==false{
+      for row in memory["body"]["witnesses"].as_array().into_iter().flatten().filter(|r|r["kind"]=="native-ordinary-source-procedure-observation"){
+       let roots=row["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();let content=row["originalEvidenceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty()||content.is_empty()||!roots.is_disjoint(&assessment_roots)||!content.is_disjoint(&assessment_content){continue;}
+       if let Some(candidate)=super::workspace::ordinary_goal_outcome::reopen(row,&q["skills"],&q["grant"],c)?{corpus.push(candidate);}
+      }
     }
     corpus.extend(discovered.iter().cloned());
     if corpus.iter().any(|r|r["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|s|assessment_roots.contains(s))||
@@ -855,7 +862,7 @@ fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value]
  let current_fit=source_rows.iter().filter(|r|r["supportKind"]=="construction"||r["supportKind"]=="source-operator").flat_map(witness_pins).chain(inherited.iter().cloned()).collect::<BTreeSet<_>>();
  let current_held=source_rows.iter().filter(|r|r["supportKind"]=="independent-assessment").flat_map(witness_pins).collect::<BTreeSet<_>>();
  let cases=super::experience_kernel::executable_case_identity::assessed_cases(&v["assessment"],&v["evaluation"],source_rows,&v["mapping"],&current_fit)?;
- if v["actualIndependentIncumbentCompetition"].is_null(){return Ok((Value::Null,cases));}
+ if v["actualIndependentIncumbentCompetition"].is_null(){if v["actualFrozenCompatibleIncumbentInventoryCount"].as_u64().unwrap_or(0)>0{return Ok((incumbent_decision(v),cases));}return Ok((Value::Null,cases));}
  let mut comparisons=v["actualIncumbentComparisons"].as_array().cloned().unwrap_or_default();let Some([current])=cap["body"]["stages"].as_array().map(Vec::as_slice)else{return Ok((v["actualIndependentIncumbentCompetition"].clone(),cases));};
  for row in &mut comparisons{if row["exactSameExternalRoleContract"]!=true{continue;}let prior=q["skills"].as_object().into_iter().flatten().map(|(_,skill)|skill).find(|skill|skill["digest"]==row["retainedCapsuleDigest"]);
   let exact=prior.and_then(|skill|skill["body"]["stages"].as_array()).and_then(|stages|if stages.len()==1{Some(&stages[0])}else{None}).is_some_and(|stage|stage["inputShape"]==current["inputShape"]&&stage["outputShape"]==current["outputShape"]);
@@ -1022,7 +1029,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;
                 let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;
                 let grammar=graph_operator::augment(&grammar,&v["corpus"])?;let abstraction_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|!r["actualPartialOriginalFitCoverage"].is_object()).cloned().collect::<Vec<_>>();let protected=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|q["evaluationSourceIds"].as_array().is_some_and(|ids|ids.contains(&r["sourceId"]))).flat_map(witness_pins).collect::<BTreeSet<_>>();let macro_ledger=super::experience_kernel::structural_scope_prior_ledger(q,&protected);let empty_macro_models=Value::Null;let macro_models=if q["actualHostNativeCaseCoverageTransportComplete"]==false{&empty_macro_models}else{&macro_ledger["body"]["actualAbstractProductionCarrierScopeAssociations"]};let current_features=v["fit"].as_array().into_iter().flatten().map(|r|super::experience_kernel::executable_scope_learning::features(&r["input"])).collect::<Vec<_>>();
-                let (grammar,abstraction)=program_abstraction::augment_with_macro_scope(&grammar,&json!(abstraction_corpus),macro_models,&current_features,c)?;v["actualSourceDisjointProgramAbstractionStudy"]=abstraction;
+                let (grammar,abstraction)=program_abstraction::augment_granted(&grammar,&json!(abstraction_corpus),macro_models,&current_features,&g,c)?;v["actualSourceDisjointProgramAbstractionStudy"]=abstraction;
                 let (grammar,behavioral_study)=behavioral_abstraction::augment(&grammar,&v["corpus"])?;v["actualRetainedBehavioralOperatorStudy"]=behavioral_study;
                 if prior_scope.is_null(){if let Some(plan)=graph_operator::partial_composition_plan(&v["corpus"],&v["fit"])?{if v["actualPartialGraphCompositionPlan"]["digest"]!=plan["digest"]{v["actualPartialGraphCompositionPlan"]=plan;v["actualPartialGraphCompositionCursor"]=Value::Null;v["actualPartialGraphCompositionDone"]=json!(false);v["actualPartialGraphCompositionTurn"]=json!(true);v["actualGenericConstructionExhausted"]=json!(false);}}}
                 if prior_scope.is_object(){if let Some(search)=prior_repair::start(&prior_executable,&effective_mapping,&grammar,&v["fit"])?{v["constructionGrammar"]=grammar;v["phase"]=json!("repair-prior-executable-from-fresh-fit");v["child"]=search;return Ok(suspended(&v,Value::Null));}v["actualPriorStructuralRepairDisposition"]=json!("prior-typed-interface-not-exactly-established");}

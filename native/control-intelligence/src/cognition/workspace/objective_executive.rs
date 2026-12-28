@@ -17,10 +17,14 @@ pub(super) struct Executive{
     obligations:Vec<Obligation>,#[serde(default)] source_segments:Vec<Value>,
     #[serde(default)] selected_mechanism:Option<String>,
     #[serde(default)] attempts:Vec<Value>,
+    #[serde(default)] source_tried:BTreeSet<String>,
+    #[serde(default)] source_alternative_contributions:Vec<Value>,
+    #[serde(default)] source_gap_signatures:BTreeSet<String>,
     #[serde(default)] common_parse_result:Option<Value>,
     #[serde(default)] common_parse_started:bool,
     #[serde(default)] common_parse_finished:bool,
     #[serde(default)] terminal_observed:bool,
+    #[serde(default)] terminal_content_observers_ran:bool,
     #[serde(default)] independent_scope_attempted:bool,
     #[serde(default)] deferred_source_scopes:Vec<[usize;2]>,
     #[serde(default)] active_scope:Option<[usize;2]>,
@@ -43,7 +47,7 @@ fn obligation(source:&str,text:&str,span:[usize;2],kind:&str,required:bool,meani
 impl Executive{
     fn new(s:&Interaction)->Result<Self,String>{
         let text=s.compound["originalText"].as_str().unwrap_or(&s.text);let offset=s.compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);let span=[0,text.len()];let root=obligation(&s.source,text,span,"whole-objective",true,Value::Null)?;
-        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],selected_mechanism:None,attempts:vec![],common_parse_result:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
+        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],selected_mechanism:None,attempts:vec![],source_tried:BTreeSet::new(),source_alternative_contributions:vec![],source_gap_signatures:BTreeSet::new(),common_parse_result:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,terminal_content_observers_ran:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
     }
     fn valid(&self,s:&Interaction)->bool{
         self.original_source==s.source&&sha(&self.original_text)==self.original_text_sha256&&self.obligations.iter().all(|o|self.original_text.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|sha(v)==o.original_clause_sha256))&&
@@ -100,6 +104,7 @@ pub(super) fn selected(s:&mut Interaction,mechanism:&str){
 }
 pub(super) fn read_only_scope(s:&Interaction)->bool{s.executive.as_ref().is_some_and(|e|e.active_scope.is_some())}
 pub(super) fn actual_partial(a:&Value)->bool{
+    a["nativePublicationWork"]["state"].as_str().is_some_and(|state|matches!(state,"unresolved"|"partial-native-artifact-source"))||
     a["actualUnresolvedOriginalScopes"].as_array().is_some_and(|v|!v.is_empty())||
     a["unresolvedObligations"].as_array().is_some_and(|v|!v.is_empty())||
     a["actualUnresolvedOriginalSourceObligations"].as_array().is_some_and(|v|!v.is_empty())||
@@ -149,8 +154,8 @@ fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
             let exact=o.original_span==[a,b]&&o.original_clause_sha256==sha(raw);
             let semantic_scope=l["actualAllOriginalSourceObligationsFulfilled"]==true&&row["nativeMeaningDigest"].is_string()&&o.kind=="requested-outcome"&&a<=o.original_span[0]&&o.original_span[1]<=b;
             if exact||semantic_scope{matched=true;
-                if state=="fulfilled"&&!pins.is_empty(){o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
-                else if o.state!="fulfilled"{o.state=state.into();}}
+                if state=="fulfilled"&&!pins.is_empty()&&(o.state!="conflicting"||row["actualOppositionResolvedByOriginalEvidence"]==true){o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
+                else if state=="conflicting"||o.state!="fulfilled"{o.state=state.into();}}
         }
         if !matched{
             let mut item=obligation(&e.original_source,&e.original_text,[a,b],"source-qualified-obligation",true,row.clone())?;
@@ -245,8 +250,8 @@ fn load_next(s:&mut Interaction)->Result<bool,String>{
     let e=s.executive.as_mut().ok_or("E_STATE: missing native objective continuation")?;
     if e.deferred_source_scopes.is_empty(){return Ok(false);}
     let [a,b]=e.deferred_source_scopes.remove(0);let text=e.original_text.get(a..b).ok_or("E_INTEGRITY: exact unresolved original scope")?.to_owned();
-    e.active_scope=Some([a,b]);e.selected_mechanism=None;e.common_parse_result=None;e.common_parse_started=false;e.common_parse_finished=false;s.text=text;s.source_text_origin_offset=e.original_offset.checked_add(a as u64).ok_or("E_LIMIT: original source span")?;
-    s.language=e.original_language.clone();s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;s.pending=None;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.phase="parse-native".into();s.image_projection=None;s.document_semantic_cursor=None;s.document_preliminary_scope_attempted=false;
+    e.active_scope=Some([a,b]);e.selected_mechanism=None;e.source_tried.clear();e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.common_parse_result=None;e.common_parse_started=false;e.common_parse_finished=false;s.text=text;s.source_text_origin_offset=e.original_offset.checked_add(a as u64).ok_or("E_LIMIT: original source span")?;
+    s.language=e.original_language.clone();s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;s.pending=None;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.phase="parse-native".into();s.image_projection=None;s.document_semantic_cursor=None;s.document_query_proof=None;s.document_preliminary_scope_attempted=false;
     Ok(true)
 }
 fn restore(s:&mut Interaction,mut root:Value){
@@ -260,12 +265,14 @@ fn restore(s:&mut Interaction,mut root:Value){
 /// native planner/owner-review path; never dispatch an effect from this
 /// read-only continuation.
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
-    if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||compound::active(s)||s.discourse["nativeMixedDialogueExecution"].is_object()||s.executive.is_none(){return Ok(());}
+    if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||s.answers["nativePublicationWork"].is_object()||compound::active(s)||s.discourse["nativeMixedDialogueExecution"].is_object()||s.executive.is_none(){return Ok(());}
     if c.load(Ordering::Acquire){return Ok(());}
     // The reviewed evidence acquisition path can itself deliver a native
     // document/scene candidate before parse. It still enters the same
     // objective analysis, not a bypass around its obligations.
     refresh(s)?;if s.executive.as_ref().is_some_and(|e|e.structural_contract_digest.is_none()&&e.active_scope.is_none())&&!s.evidence.is_empty(){prepare(s,grant,c)?;}
+    if consider_source_alternative(s,grant)?{return Ok(());}
+    settle_source_alternatives(s)?;
     let local_complete=local_proof_complete(s);
     let active=s.executive.as_ref().and_then(|e|e.active_scope);
     if let Some([start,end])=active{
@@ -343,4 +350,64 @@ pub(super) fn retain_common_parse(s:&mut Interaction,result:Value){if let Some(e
 pub(super) fn take_common_parse(s:&mut Interaction)->Option<Value>{s.executive.as_mut()?.common_parse_result.take()}
 pub(super) fn finish_common_parse(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.common_parse_started=false;e.common_parse_finished=true;}}
 
-pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();}e.terminal_observed=false;e.common_parse_result=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}
+pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();}e.terminal_observed=false;e.terminal_content_observers_ran=false;e.common_parse_result=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.source_tried.clear();e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}
+
+pub(super) fn source_tried(s:&Interaction,identity:&str)->bool{s.executive.as_ref().is_some_and(|e|e.source_tried.contains(identity))}
+pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bool,elapsed_ms:f64){
+    if let Some(e)=s.executive.as_mut(){e.source_tried.insert(identity.into());e.attempts.push(json!({"mechanism":identity,"scope":e.active_scope,"actualSourceCandidateProduced":produced,"actualElapsedMs":elapsed_ms,"actualSelectionNotWholeObjectiveProof":true}));}
+}
+
+/// A partially fulfilled source-grounded candidate may renew the agenda
+/// only if there are different applicable mechanisms and a genuinely new
+/// unresolved-obligation state. The original source proof and its inputs
+/// remain in this same Interaction. Identical unresolved states do not
+/// trigger an endless tour of every legacy specialist.
+fn consider_source_alternative(s:&mut Interaction,grant:&Value)->Result<bool,String>{
+    if s.phase!="done"||ledger(&s.answers).is_none()||local_proof_complete(s)||!super::source_agenda::remaining(s){return Ok(false);}
+    let a=s.executive.as_ref().and_then(|e|e.active_scope).map_or(0,|scope|scope[0]);
+    let e=s.executive.as_mut().unwrap();
+    apply_ledger(e,&s.answers,a)?;
+    if e.active_scope.is_none()&&!question_scopes(e).is_empty(){return Ok(false);}
+    let gaps=e.obligations.iter().filter(|o|o.required&&o.state!="fulfilled").map(|o|json!([o.id,o.state,o.evidence_digests])).collect::<Vec<_>>();
+    if gaps.is_empty(){return Ok(false);}
+    let signature=digest("control.original-source-obligation-gap",&json!([e.active_scope,gaps]))?;
+    if e.source_gap_signatures.contains(&signature){return Ok(false);}
+    // Preserve the actual candidate under the current physical grant. If
+    // this large evidence already exhausts the quantum, expose the partial
+    // result rather than allocating another graph at the owner's expense.
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    if super::interaction_admission_extent(s)?.saturating_mul(8)>memory.saturating_sub(memory/8){return Ok(false);}
+    s.executive.as_mut().unwrap().source_gap_signatures.insert(signature);
+    let scope=s.executive.as_ref().and_then(|e|e.active_scope);
+    let prior=contribution(s,scope,false);let e=s.executive.as_mut().unwrap();e.source_alternative_contributions.push(prior);e.selected_mechanism=None;
+    s.phase="parse-native".into();s.pending=None;s.blocker=Value::Null;s.response_meanings.clear();s.response_index=0;
+    Ok(true)
+}
+fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
+    let current_proof=local_proof_complete(s);
+    let Some(e)=s.executive.as_mut()else{return Ok(());};
+    if e.source_alternative_contributions.is_empty(){return Ok(());}
+    let offset=e.active_scope.map_or(0,|scope|scope[0]);apply_ledger(e,&s.answers,offset)?;
+    if current_proof{let [start,end]=e.active_scope.unwrap_or([0,e.original_text.len()]);let targets=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
+        if targets.len()==1{let pin=digest("control.actual-source-alternative-proof",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[targets[0]];if o.state!="conflicting"{o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}}
+    let prior=std::mem::take(&mut e.source_alternative_contributions);
+    let mut seen=s.responses.iter().filter_map(|r|r["text"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+    let mut responses=Vec::new();for row in &prior{for response in row["responses"].as_array().into_iter().flatten(){if response["text"].as_str().is_some_and(|text|!text.trim().is_empty()&&seen.insert(text.into())){responses.push(response.clone());}}}
+    responses.append(&mut s.responses);s.responses=responses;
+    // Keep every original local result distinct. A partially answered local
+    // candidate cannot invalidate a separately qualified other obligation,
+    // nor may it be silently promoted to a complete source interpretation.
+    let unresolved=e.obligations.iter().filter(|o|o.required&&o.state!="fulfilled").cloned().collect::<Vec<_>>();
+    let conflict=unresolved.iter().any(|o|o.state=="conflicting");
+    if s.phase=="awaiting-action"{if s.answers.is_object(){s.answers["actualPriorOriginalSourceContributions"]=json!(prior);}return Ok(());}
+    let current=std::mem::take(&mut s.answers);
+    s.answers=json!({"status":"unified-source-contribution-result","actualOriginalObjectiveSource":e.original_source,
+        "actualPriorOriginalSourceContributions":prior,"actualCurrentSourceContribution":current,"actualUnresolvedOriginalScopes":unresolved,
+        "actualAllOriginalSourceObligationsFulfilled":unresolved.is_empty(),"actualCompetingSourceInterpretationsRetained":conflict,
+        "externalEffectsAuthorized":false});
+    if conflict{s.responses.push(json!({"text":match s.language.as_str(){"fr"=>"Les interprétations des sources restent contradictoires pour une partie de la demande.","de"=>"Für einen Teil der Anfrage bleiben die Quellenauslegungen widersprüchlich.","ja"=>"依頼の一部について、情報源の解釈はまだ矛盾しています。",_=>"Some source interpretations still conflict on part of the original request."},"basis":"unresolved-original-source-obligation"}));}
+    Ok(())
+}
+
+pub(super) fn terminal_content_observers_needed(s:&Interaction)->bool{s.executive.as_ref().is_none_or(|e|!e.terminal_content_observers_ran)}
+pub(super) fn terminal_content_observers_ran(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.terminal_content_observers_ran=true;}}

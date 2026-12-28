@@ -140,7 +140,7 @@ final class ControlWorkEvidence {
         JSONObject request=task.getJSONObject("request"),result=task.getJSONObject("result");
         String operation=request.getString("operation");
         return !ControlGoalLearningCycleWork.OP.equals(operation)&&!transitionCandidate(request,result)&&localGoal(request)==null&&
-            !ControlNativeCognition.OPERATION.equals(operation)&&!ControlRepositoryAcquisition.OPERATION.equals(operation)&&
+            !ControlNativeCognition.OPERATION.equals(operation)&&!ControlSequenceWork.OP.equals(operation)&&!ControlRepositoryAcquisition.OPERATION.equals(operation)&&
             !ControlDocumentAcquisition.OPERATION.equals(operation)&&
             !operation.startsWith("cognition.language.learn")&&!operation.startsWith("cognition.language.integrate")&&
             !operation.startsWith("cognition.language.ground")&&!operation.startsWith("cognition.language.acquire");

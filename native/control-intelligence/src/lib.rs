@@ -37,9 +37,21 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
         if let Some(op) = request.get("op").cloned() { request["operation"] = op; }
     }
     let operation = request["operation"].as_str().ok_or("E_TYPE: operation required")?;
-    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","checkpointReference","cacheContinuation","generationCheckpoint","rebaseContext","nativeLearning","discourse","reviewedSources","retainedWorkingSourceLaws","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized","nativeFitSourceRowsPin","nativeFitTransportCachePin"].iter().any(|key|request.get(*key).is_some()){
+    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","checkpointReference","cacheContinuation","generationCheckpoint","rebaseContext","nativeLearning","discourse","reviewedSources","retainedWorkingSourceLaws","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized","nativeFitSourceRowsPin","nativeFitTransportCachePin","sourcePacketLease"].iter().any(|key|request.get(*key).is_some()){
         return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
     }
+    // Native source caches are an optional, host-authenticated acceleration
+    // of an already consented ephemeral Elysium source lease. Opening one
+    // supplies no observations or sensor/action authority; retiring it drops
+    // the immutable retained packet and prevents late worker reinsertion.
+    if matches!(operation,"cognition.elysium.open_source_lease"|"cognition.elysium.retire_source_lease"){
+        if !host_continuation{return Err("E_PERMISSION: authenticated foreground Elysium source lease required".into());}
+        let lease=request["sourcePacketLease"].as_str().ok_or("E_SCOPE: exact source packet lease required")?;
+        let opened=operation=="cognition.elysium.open_source_lease";
+        let changed=if opened{cognition::workspace::open_source_packet_lease(lease)}else{cognition::workspace::retire_source_packet_lease(lease)};
+        return Ok(json!({"schema":"asterion.control.ephemeral-elysium-source-cache-lease/1","sourcePacketLease":lease,"opened":opened&&changed,"retired":!opened&&changed,"externalEffectsAuthorized":false,"newCaptureAuthorized":false}));
+    }
+    if request.get("sourcePacketLease").is_some()&&operation!="cognition.interact"{return Err("E_SCOPE: ephemeral source packet cache applies only to original interactions".into());}
     // The existing host continuation authorization above is deliberately
     // unchanged. A learning request uniquely owns its potentially large
     // checkpoint; transfer it to native fitting instead of cloning it.

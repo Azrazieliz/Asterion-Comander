@@ -152,7 +152,7 @@ pub(super) fn intersect(left:&Value,right:&Value,kind:&str)->Option<Kernel>{
  if a==b||a["op"]!=b["op"]||!a["op"].is_string(){return None;}
  let mut ac=Context::default();let mut bc=Context::default();context(&a,"",&Env::new(),&mut ac,0)?;context(&b,"",&Env::new(),&mut bc,0)?;
  let mut merge=Merge::default();let mut template=merge.walk(&a,&b,"",&ac,&bc,true)?;
- if merge.operations<2||merge.holes.is_empty()||merge.holes.len()>12{return None;}
+ if merge.operations<2||merge.holes.is_empty(){return None;}
  // Preserve the typed root contract; the structural analyzer may have an
  // unknown result due to genuine original dynamic operators. Do not claim
  // an incompatible inferred value to be a suitable common result.

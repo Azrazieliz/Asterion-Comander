@@ -28,7 +28,7 @@ fn visible_fields(record:&Value)->Vec<(String,String)>{
   Value::Bool(_)|Value::Number(_)=>{if !path.is_empty(){out.push((path,node.to_string()));}},_=>{}
  }}out
 }
-fn block_extent(blocks:&[Value])->(u64,u64,u64){
+pub(super) fn block_extent(blocks:&[Value])->(u64,u64,u64){
  let mut text=0u64;let mut paragraphs=0u64;let mut xml=16384u64;
  let expand=|t:&str|t.chars().map(|ch|match ch{'&'=>5,'<'=>4,'>'=>4,'\r'=>5,'\t'=>44,'\n'=>43,_=>ch.len_utf8()as u64}).sum::<u64>();
  for block in blocks{if block["kind"]=="table"{

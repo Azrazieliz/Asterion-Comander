@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -743,6 +745,12 @@ public final class ControlCognitionRuntime {
     }
     ControlWorkEvidence.Admission reviewedWork(String project,String conversation,String task,String digest)throws Exception{
         ControlWorkEvidence.Admission admission=ControlWorkEvidence.open(tasks,cognition,project,conversation,task,digest);
+        if(ControlSequenceWork.OP.equals(admission.lease().request().opt("operation"))){
+            // Explicit Work source review; automatic recall excludes learned
+            // sequence candidates. Only compact exact result identity enters
+            // the selected source. Packed parameters remain internal.
+            try{JSONObject role=tasks.reviewedSequenceRoleCandidate(task,digest,project,conversation,false);JSONObject row=new JSONObject(admission.evidence().toString());String root=row.getString("sourceRoot");role.put("schema","asterion.control.reviewed-native-role-candidate/1").put("sourceRoot",root).put("externalEffectsAuthorized",false);String body=role.toString();row.put("text",body).put("sourceSha256",sha256(body));return new ControlWorkEvidence.Admission(admission.lease(),row);}catch(SecurityException unavailable){return admission;}
+        }
         JSONObject attachment=ControlGoalLearningCycleWork.reviewedPrincipleAttachment(app,tasks,cognition,nativeCognition,admission.lease(),this::cognitiveQuantum);
         JSONObject experience=ControlGoalWorkflowSynthesis.reviewedContinualExperienceAttachment(app,tasks,cognition,nativeCognition,admission.lease(),this::cognitiveQuantum);
         JSONObject research=ControlGoalWorkflowSynthesis.reviewedPublicResearchAttachment(tasks,admission.lease());
@@ -2339,6 +2347,22 @@ public final class ControlCognitionRuntime {
         execution.checkpoint(progress.put("continuation",next));
         return result.put("reason","reasoning_checkpointed").put("continuationSaved",true);
     }
+    private record ReviewedRoleProjectionLease(String taskId,String resultDigest,JSONObject sourceRequest){}
+    private List<ReviewedRoleProjectionLease> attachReviewedRolePriors(JSONObject current,String project,String conversation,java.util.function.BooleanSupplier live)throws Exception{
+        JSONArray sources=current.optJSONArray("reviewedSources");if(sources==null||!(current.opt("text") instanceof String))return List.of();String text=current.getString("text");JSONArray updated=new JSONArray();List<ReviewedRoleProjectionLease> leases=new ArrayList<>();
+        for(int i=0;i<sources.length();i++){JSONObject row=sources.getJSONObject(i);JSONObject descriptor=null;try{descriptor=new JSONObject(row.optString("text",""));}catch(Exception ignored){}
+            if(descriptor!=null&&"asterion.control.reviewed-native-role-candidate/1".equals(descriptor.optString("schema"))&&row.optString("sourceRoot").equals(descriptor.optString("sourceRoot"))&&row.optString("sourceRevision").equals(descriptor.optString("resultDigest"))){
+                if(!live.getAsBoolean())throw new SecurityException("reviewed_structural_role_scope_revoked");String id=descriptor.getString("taskId"),digest=descriptor.getString("resultDigest");JSONObject candidate=tasks.reviewedSequenceRoleCandidate(id,digest,project,conversation,true);if(!candidate.getString("checkpointSha256").equals(descriptor.optString("checkpointSha256")))throw new SecurityException("reviewed_structural_role_candidate_changed");
+                JSONObject prior=ControlSequenceWork.inferReviewedRoleContext(app,cognition,candidate,text,this::cognitiveQuantum);
+                if(prior!=null){JSONObject projected=new JSONObject(descriptor.toString()).put("schema","asterion.control.reviewed-native-role-context/1").put("actualCurrentQualifiedNativeRoleProjection",prior);String content=projected.toString();row=new JSONObject(row.toString()).put("text",content).put("sourceSha256",sha256(content));leases.add(new ReviewedRoleProjectionLease(id,digest,candidate.getJSONObject("request")));}
+            }
+            updated.put(row);
+        }
+        if(!leases.isEmpty())current.put("reviewedSources",updated);return List.copyOf(leases);
+    }
+    private void validateReviewedRoleProjections(List<ReviewedRoleProjectionLease> leases,String project,String conversation,boolean complete)throws Exception{
+        for(ReviewedRoleProjectionLease lease:leases){if(!tasks.reviewedResultCurrent(lease.taskId(),lease.resultDigest(),project,conversation))throw new SecurityException("reviewed_structural_role_work_revoked");if(complete)ControlSequenceWork.verifySources(app,cognition,lease.sourceRequest());else ControlSequenceWork.verifyRoleSourceMetadata(cognition,lease.sourceRequest());}
+    }
     private JSONObject conversationQuantum(JSONObject owner,JSONObject request,java.util.List<AssistantActionRecord> live)throws Exception{
         JSONObject admitted=request;
         JSONObject retainedProjectCatalog=null;
@@ -2664,11 +2688,13 @@ public final class ControlCognitionRuntime {
             }
         }
         final JSONArray projectPins=adoptedPins;
+        final List<ReviewedRoleProjectionLease> currentRoleProjections=attachReviewedRolePriors(request,project,conversation,current);
         long reservation=resourceReservation(request);
         if(activeModel!=null)reservation=Math.max(reservation,Math.multiplyExact((long)activeModel.toString().getBytes(StandardCharsets.UTF_8).length,64L));
         request.put("memory_bytes",reservation);
         final JSONObject projectIntent=useSavedContext?tasks.projectIntentContinuity(project,conversation,request.optString("text","")):null;
         ControlNativeCognition.Kernel reviewedQuantum=quantum->{
+            validateReviewedRoleProjections(currentRoleProjections,project,conversation,false);
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
@@ -2691,6 +2717,7 @@ public final class ControlCognitionRuntime {
             return result;
         };
         JSONObject answer=transientInteraction(request,context,cancelled,reviewedQuantum,activeModel);
+        validateReviewedRoleProjections(currentRoleProjections,project,conversation,true);
         JSONArray localAdmissions=new JSONArray();java.util.HashSet<String> attemptedAdmissions=new java.util.HashSet<>();
         while(!cancelled.getAsBoolean()){
             JSONObject prerequisite=ControlCognitivePresentation.nativeLocalCapabilityPrerequisite(answer);
@@ -2978,6 +3005,7 @@ public final class ControlCognitionRuntime {
     }
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled,ScreenLanguageScope languageScope)throws Exception{
         if(original==null||priorTurns==null||cancelled==null||!"cognition.interact".equals(original.opt("operation"))||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").matches("elysium-screen:[0-9a-f-]{36}"))throw new SecurityException("elysium_visual_dialogue_scope");
+        if(original.has("sourcePacketLease")&&!ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),original.getString("sourcePacketLease")))throw new SecurityException("elysium_ephemeral_source_lease_changed");
         JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>(),matchedProjections=new java.util.HashSet<>();boolean image=false;
         if(sources.length()==0)throw new SecurityException("elysium_visual_original_source_missing");
         JSONObject originalRaster=sources.getJSONObject(0);String originalRoot=originalRaster.getString("sourceRoot"),originalRevision=originalRaster.getString("sourceRevision");
@@ -2991,11 +3019,18 @@ public final class ControlCognitionRuntime {
             boolean raster=i==0&&root.equals(originalRoot),pair="local-preview-temporal-measurement".equals(kind)&&root.equals("reviewed-preview:"+revision),tracker="local-preview-temporal-measurement".equals(kind)&&root.startsWith("reviewed-screen-tracker:")&&ControlScreenTrackingEvidence.valid(source,originalRoot),
                 nativeProjection=i>0&&ControlSourceVisualObjectiveEvidence.verifyBoundScreenProjection(source,binding),pairProjection=false,voice=i>0&&root.startsWith("reviewed-elysium-voice:")&&ElysiumReviewedVoiceSource.valid(source,originalRoot,priorTurns,ControlNativeCognition.transientSourceIdentity(original),original.getString("text"));
             if(i>0&&expectedPairProjections.contains(root))for(var p:pairBindings)if(ControlSourceVisualObjectiveEvidence.verifyBoundPreviewProjection(source,p)){pairProjection=true;break;}
-            if((!raster&&!pair&&!tracker&&!nativeProjection&&!pairProjection&&!voice)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
+            boolean character=i>0&&"document".equals(kind)&&root.equals("reviewed-elysium-character:"+revision)&&revision.equals(source.opt("sourceSha256"))&&
+                "Elysium owner-reviewed character Knowledge description".equals(source.opt("label"))&&ElysiumScreenUnderstanding.characterKnowledgeCurrent(original.getString("conversation_id"),root)&&
+                source.getJSONArray("facts").length()==0&&source.getJSONArray("rules").length()==0;
+            boolean characterRepresentation=i>0&&root.startsWith("reviewed-elysium-character-representation:")&&ElysiumScreenUnderstanding.characterRepresentationCurrent(original.getString("conversation_id"),source);
+            if((!raster&&!pair&&!tracker&&!nativeProjection&&!pairProjection&&!voice&&!character&&!characterRepresentation)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
             if(pair){JSONArray pairFacts=source.getJSONArray("facts");for(int k=0;k<pairFacts.length();k++){JSONObject fact=pairFacts.getJSONObject(k),atom=fact.getJSONObject("atom");if(!"preview_original_same_lease_clock_receipt".equals(atom.optString("predicate")))continue;JSONArray args=atom.getJSONArray("arguments");JSONObject timing=args.getJSONObject(1);if(args.length()!=2||!root.equals(args.optString(0))||!originalRoot.equals(timing.optString("reviewedFrozenOriginalRasterRoot"))||timing.optLong("actualEarlierPreviewElapsedMs",-1)<0||timing.optLong("actualLaterPreviewElapsedMs",-1)<=timing.optLong("actualEarlierPreviewElapsedMs",-1)||timing.optLong("actualCaptureGeneration",-1)<0||timing.optInt("actualNativeWidth",0)<1||timing.optInt("actualNativeHeight",0)<1||!Boolean.TRUE.equals(timing.opt("bothPreviewRastersMapEntireSameNativeSourceViewport"))||!"observed".equals(fact.optString("epistemic")))throw new SecurityException("elysium_preview_pair_source_clock_changed");}}
             if(raster){if(image)throw new SecurityException("elysium_visual_mixed_capture_scope");image=true;}
             if(nativeProjection)matchedProjections.add(root);if(pairProjection)matchedPairProjections.add(root);
         }
+        for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);if(source.getString("sourceRoot").startsWith("reviewed-elysium-character-representation:")){
+            JSONObject body=new JSONObject(source.getString("text"));if(!roots.contains(body.getString("exactOwnerReviewedCharacterDocumentSource")))throw new SecurityException("elysium_character_representation_document_scope_changed");
+        }}
         validateElysiumPreviewEndpointContinuity(sources,originalRoot,pairBindings);
         validateElysiumVoiceVisualClockScope(sources,originalRoot);
         if(!matchedProjections.equals(binding.projectionRoots())||!matchedPairProjections.equals(expectedPairProjections))throw new SecurityException("elysium_visual_native_review_scope_changed");

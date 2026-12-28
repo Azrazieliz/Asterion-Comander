@@ -137,12 +137,17 @@ struct Interaction{
     #[serde(default,skip_serializing_if="evidence::Evidence::is_empty")] evidence:evidence::Evidence,
     #[serde(default,skip_serializing_if="Option::is_none")] image_projection:Option<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] document_semantic_cursor:Option<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] document_query_proof:Option<document_native_query_proof::Cursor>,
     #[serde(default)] document_preliminary_scope_attempted:bool,
+    #[serde(skip)] model_wire_extent:std::sync::OnceLock<u64>,
     #[serde(skip)] meaning_memory_grant:u64,
     #[serde(skip)] exact_host_context_validation_reused:bool,
 }
 mod source_requested_operation;
 mod objective_executive;
+pub(in crate::cognition) mod ordinary_goal_outcome;
+mod document_native_query_proof;
+mod source_agenda;
 mod document_foreign_query;
 mod document_native_attempt_cache;
 mod source_document_native_relation;
@@ -152,6 +157,8 @@ mod source_document_attributed_scope;
 pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
 mod cursor_cache;
 mod host_context_validation_cache;
+pub(crate) fn open_source_packet_lease(lease:&str)->bool{evidence::open_packet_scope(lease)}
+pub(crate) fn retire_source_packet_lease(lease:&str)->bool{let retired=evidence::retire_packet_scope(lease);visual_context_graph::retire_source_lease(lease);retired}
 pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);host_context_validation_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
 /// Exact serialized extent without allocating a speculative full checkpoint
 /// byte vector for each admission/phase transition.
@@ -163,6 +170,21 @@ pub(super) fn serialized_extent<T:Serialize>(value:&T)->Result<u64,String>{
     }
     let mut counter=Counter(0);serde_json::to_writer(&mut counter,value).map_err(|e|e.to_string())?;Ok(counter.0)
 }
+/// Repeated native phase admission measures immutable model/source/proof
+/// state only when that actual state changes. The remaining small mutable
+/// fields retain exact streamed byte accounting. Accounting sums each
+/// serialized field and a conservative UTF-8 property-name/object envelope;
+/// counting omitted/default fields overestimates the actual wire extent.
+pub(super) fn interaction_admission_extent(s:&Interaction)->Result<u64,String>{
+    let model=if let Some(bytes)=s.model_wire_extent.get(){*bytes}else{let bytes=serialized_extent(&s.model)?;let _=s.model_wire_extent.set(bytes);bytes};
+    let mut total=model.saturating_add(s.knowledge.exact_wire_extent()?).saturating_add(s.evidence.admission_extent()?).saturating_add(4096);
+    macro_rules! field{($($x:ident),+)=>{$(total=total.saturating_add(serialized_extent(&s.$x)?);)+};}
+    field!(schema,id,text,language,source,operators,phase,discourse,source_text_origin_offset,executive,project_intent_continuity,project_competence_catalog,compound,
+        learning,context_feedback_parent,context_learning_receipt,paraphrase_receipt,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,
+        objective_analysis,objective_parent,pending,meaning,interpretations,answers,response_meanings,response_index,responses,plan,capability_plans,blocker,turn,total_work,
+        experiences,input_bindings,time,revision_receipt,context_revisions,latest_context_revision,image_projection,document_semantic_cursor,document_query_proof,document_preliminary_scope_attempted);
+    Ok(total)
+}
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}
 // Deserialize owned native values from the existing borrowed JSON tree.
 // This preserves serde validation but avoids copying entire source packets
@@ -173,10 +195,10 @@ fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value,host_resident:bool)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||!objective_executive::valid(&s)||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"visual-page-translation"|"parse"|"parse-native"|"cross-context-correction-resolve"|"typed-source-query-evaluate"|"source-owner-definition-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"compound-context-recover"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!objective_executive::valid(&s)||!document_native_query_proof::valid(&s,host_resident)?||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"document-original-query-proof"|"semantic-publication"|"visual-page-translation"|"parse"|"parse-native"|"cross-context-correction-resolve"|"typed-source-query-evaluate"|"source-owner-definition-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"compound-context-recover"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
     // The local native cursor is a moved working object previously emitted
@@ -256,7 +278,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let integration_catalog=q.get("integrationCatalog").cloned().unwrap_or(Value::Null);
     let objective_analysis_authorized=q["objectiveAnalysisAuthorized"]==true;
     let context_feedback_parent=context_command(&text).and_then(|action|context_feedback_target(&discourse,action)).map(str::to_owned);
-    let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source,&model,q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),q["cacheContinuation"]==true)?;
+    let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source,&model,q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),q["cacheContinuation"]==true,q["sourcePacketLease"].as_str())?;
     for operator in evidence.operators()?{
         if operators.iter().any(|existing|existing.id==operator.id){return Err("E_EVIDENCE: duplicate reviewed transition identity".into());}
         operators.push(operator);
@@ -276,13 +298,13 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     bind_input!("time",time);bind_input!("model",model);bind_input!("knowledge",knowledge);bind_input!("facts",knowledge.bases);
     bind_input!("rules",knowledge.rules);bind_input!("operators",operators);bind_input!("selfModel",experiences);
     bind_input!("discourse",discourse);bind_input!("nativeLearning",learning);
-    for key in ["reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
+    for key in ["reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease"]{
         if let Some(value)=q.get(key){input_bindings.insert(key.to_owned(),input_hash(value)?);}
     }
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         executive:None,context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_preliminary_scope_attempted:false,meaning_memory_grant:0,exact_host_context_validation_reused})
+        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_query_proof:None,document_preliminary_scope_attempted:false,model_wire_extent:std::sync::OnceLock::new(),meaning_memory_grant:0,exact_host_context_validation_reused})
 }
 // Keep reusable source-bound solution hypotheses in the existing durable
 // discourse. Recent success affects order, not admission or qualification.
@@ -329,7 +351,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(operational_self_dialogue::roots(s).map(str::to_owned));
     sources.extend(dialogue::discourse_roots(s));
     sources.extend(meaning_context::roots(s));
-    sources.extend(source_presence_state::roots(s));sources.extend(visual_context_graph::owner_role_correction_roots(s));sources.extend(visual_context_graph::retained_event_concept_roots(s));
+    sources.extend(source_presence_state::roots(s));sources.extend(visual_context_graph::owner_role_correction_roots(s));sources.extend(visual_context_graph::retained_event_concept_roots(s));sources.extend(visual_context_graph::retained_visual_experience_roots(s));
     sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
     sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
@@ -385,11 +407,11 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let removed:BTreeSet<String>=decode(q.get("removeSources").unwrap_or(&json!([])),"retracted source identities")?;
     let rules:BTreeSet<String>=decode(q.get("removeRules").unwrap_or(&json!([])),"retracted rule identities")?;
     if removed.is_empty()&&rules.is_empty(){return Ok(());}
-    objective_executive::invalidate_proofs(s);
+    objective_executive::invalidate_proofs(s);s.document_query_proof=None;
     let receipt=s.knowledge.revise(&removed,&rules,vec![],vec![])?;
     let prior_language_revision=s.model["revision"].clone();
     let language=if s.model.is_null(){json!({"invalidated":false,"model":null})}else{language::retract(&json!({"model":s.model,"removeSources":removed}))?};
-    s.model=language["model"].clone();s.operators.retain(|op|!op.sources.iter().any(|source|removed.contains(source)));
+    s.model_wire_extent.take();s.model=language["model"].clone();s.operators.retain(|op|!op.sources.iter().any(|source|removed.contains(source)));
     let reference_revoked=[&s.discourse["clarification"],&s.meaning["clarifiedBy"],&s.discourse["meaning"]["clarifiedBy"]]
         .into_iter().any(|record|reference_sources(record).any(|source|removed.contains(source)));
     // Every pending computation or cached response can contain copied deleted
@@ -401,6 +423,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let pragmatic=dialogue::pragmatic_retained(s,&removed);
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
     let meaning_retained=meaning_context::surviving(s,&removed);
+    let visual_experience_retained=visual_context_graph::surviving_visual_experience(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceNativeGoalStrategyOutcomeWitnesses","sourceVisualMechanismCompetence","sourceUnifiedContinualExperience"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     let retained_native_goal=autonomous_goal_dialogue::after_retraction(s,&removed);
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);dialogue::clear_proof_discourse(s);dialogue::clear_role_transfer_cursors(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);autonomous_goal_dialogue::clear(s);if let Some(goal)=retained_native_goal{s.discourse["pendingAutonomousSourceGoal"]=goal;}s.integration_catalog=Value::Null;s.objective_parent=None;
@@ -408,6 +431,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     if let Some(fields)=learned_reasoning.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     meaning_context::restore_surviving(s,meaning_retained);
+    for (key,value) in visual_experience_retained{s.discourse[key]=value;}
     operational_self_dialogue::retract(s,&removed);
     original_construction::retract(s,&removed);
     native_skill_dialogue::retract(s,&removed);
@@ -456,7 +480,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     let knowledge:ReasonState=decode(&context["knowledge"],"latest host-owned knowledge")?;knowledge.validate_resume()?;
     let experiences:BTreeMap<String,CapabilityExperience>=context.get("selfModel").map(|v|decode(v,"latest capability observations")).transpose()?.unwrap_or_default();
     let operators=if let Some(value)=context.get("operators"){let values:Vec<planning::Operator>=decode(value,"latest acquired transitions")?;for op in &values{planning::validate_operator(op)?;}values}else{s.operators.clone()};
-    let previous=s.knowledge.revision.clone();let phase=s.phase.clone();objective_executive::invalidate_proofs(s);s.knowledge=knowledge;s.operators=operators;s.experiences=experiences;
+    let previous=s.knowledge.revision.clone();let phase=s.phase.clone();objective_executive::invalidate_proofs(s);s.document_query_proof=None;s.knowledge=knowledge;s.operators=operators;s.experiences=experiences;
     s.discourse=context["discourse"].clone();
     if let Some(discourse)=s.discourse.as_object_mut(){
         // A rebase cannot replace an explicit earlier-phrase candidate with
@@ -1102,12 +1126,7 @@ fn clarify_source_edit(s:&mut Interaction)->bool{
 
 fn advance_original_read_scope(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     if s.pending.is_none(){
-        if !s.evidence.is_empty(){
-            if visual_render_review::answer_prioritized_original_read(s,grant,cancel)?{objective_executive::selected(s,"shared-original-visual-proof");return Ok(());}
-            if document_question_dialogue::answer(s,grant,cancel,true)?{objective_executive::selected(s,"shared-original-document-proof");return Ok(());}
-            if visual_render_review::answer(s,grant,cancel)?{objective_executive::selected(s,"shared-original-scene-reasoning");return Ok(());}
-            if visual_context_graph::answer(s,grant,cancel)?{objective_executive::selected(s,"shared-source-relation-reasoning");return Ok(());}
-        }
+        if source_agenda::run(s,grant,cancel)?{return Ok(());}
         if dialogue::proposition_context_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-proposition-proof");return Ok(());}
         if dialogue::contextual_template_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-meaning-template");return Ok(());}
     }
@@ -1142,6 +1161,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "source-proposition-proof"=>dialogue::advance_contextual_proof(s,grant,cancel)?,
         "source-revision-impact"=>dialogue::advance_source_revision_impact(s,grant,cancel)?,
         "document-semantic-pending"=>document_question_dialogue::advance_deferred(s,grant,cancel)?,
+        "document-original-query-proof"=>document_native_query_proof::advance(s,grant,cancel)?,
+        "semantic-publication"=>semantic_publication::advance(s,grant,cancel)?,
         "reviewed-prerequisite-admission"=>advance_reviewed_planning(s,grant)?,
         "adapt"=>adaptation::advance(s,grant,cancel)?,
         "paraphrase-adapt"=>paraphrase_feedback::advance(s,grant,cancel)?,
@@ -1206,58 +1227,15 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::contextual_template_choose(s)?{objective_executive::selected(s,"dialogue::contextual_template_choose");return Ok(());}
             if s.pending.is_none()&&s.evidence.is_empty()&&formal_discourse::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&meaning_frontier::choose(s)?{objective_executive::selected(s,"meaning_frontier::choose");return Ok(());}
-            // Original acquired source intent owns the complete read-only
-            // question before any specialist can claim one matching term.
-            if s.pending.is_none()&&visual_render_review::answer_prioritized_original_read(s,grant,cancel)?{objective_executive::selected(s,"visual_render_review::answer_prioritized_original_read");return Ok(());}
-            if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{objective_executive::selected(s,"screen_scene::answer");return Ok(());}
-            if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"source_screen_tracking_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&source_elysium_av_context::answer(s,grant,cancel)?{objective_executive::selected(s,"source_elysium_av_context::answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::perceptual_concept_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::perceptual_concept_answer");return Ok(());}
-            if s.pending.is_none()&&source_preview_continuity_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"source_preview_continuity_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&source_preview_current_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"source_preview_current_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&source_tracking_semantic_association::answer(s,grant,cancel)?{objective_executive::selected(s,"source_tracking_semantic_association::answer");return Ok(());}
-            if s.pending.is_none()&&s.evidence.original_visual_facts().next().is_some(){let _=source_visual_proof_transfer::acquire(s,grant,cancel)?;if source_visual_proof_transfer::answer(s,grant,cancel)?{return Ok(());}}
-            if s.pending.is_none()&&visual_context_graph::document_spatial_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::document_spatial_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::recording_visual_text_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::recording_visual_text_answer");return Ok(());}
-            if s.pending.is_none()&&source_recording_speech_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"source_recording_speech_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&source_relational_event_principles::answer(s,grant,cancel)?{objective_executive::selected(s,"source_relational_event_principles::answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::compositional_perceptual_question_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::compositional_perceptual_question_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::perceptual_semantic_proposition_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::perceptual_semantic_proposition_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::projected_dynamics_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::projected_dynamics_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::relational_motif_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::relational_motif_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::local_counterfactual_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::local_counterfactual_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::temporal_causal_scene_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::temporal_causal_scene_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::cross_modal_entity_role_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::cross_modal_entity_role_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::joint_source_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::joint_source_answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::source_region_count_answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::source_region_count_answer");return Ok(());}
+            // The common source agenda selects real source proof mechanisms
+            // from the original objective and existing evidence. All of its
+            // candidates share this same contribution and continuation path.
             if s.pending.is_none()&&dialogue::prepare_question_agenda(s,grant,cancel)?{objective_executive::selected(s,"dialogue::prepare_question_agenda");return Ok(());}
-            if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{objective_executive::selected(s,"visual_page_translation::begin");return Ok(());}
-            if s.pending.is_none()&&visual_render_review::answer_selected_vector(s,grant,cancel)?{objective_executive::selected(s,"visual_render_review::answer_selected_vector");return Ok(());}
-            if s.pending.is_none()&&document_question_dialogue::answer(s,grant,cancel,true)?{objective_executive::selected(s,"document_question_dialogue::answer");return Ok(());}
+            if s.pending.is_none()&&source_agenda::run(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&operational_self_dialogue::begin(s,grant,cancel)?{objective_executive::selected(s,"operational_self_dialogue::begin");return Ok(());}
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{objective_executive::selected(s,"event_comparison::answer");return Ok(());}
-            if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_interface_feedback::answer");return Ok(());}
             if s.pending.is_none()&&semantic_scene_creation::begin(s,grant,cancel)?{objective_executive::selected(s,"semantic_scene_creation::begin");return Ok(());}
             if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{objective_executive::selected(s,"visual_output_dialogue::begin");return Ok(());}
-            if s.pending.is_none()&&visual_render_review::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_render_review::answer");return Ok(());}
-            if s.pending.is_none()&&visual_artifact_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_artifact_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&visual_relation_reasoning::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_relation_reasoning::answer");return Ok(());}
-            if s.pending.is_none()&&visual_practical_context::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_practical_context::answer");return Ok(());}
-            if s.pending.is_none()&&visual_artistic_understanding::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_artistic_understanding::answer");return Ok(());}
-            if s.pending.is_none()&&visual_long_context_synthesis::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_long_context_synthesis::answer");return Ok(());}
-            if s.pending.is_none()&&visual_semantic_discourse::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_semantic_discourse::answer");return Ok(());}
-            if s.pending.is_none()&&stereo_depth_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"stereo_depth_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&source_layering_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"source_layering_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&source_preview_text_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"source_preview_text_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"semantic_visual_scene_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&visual_scene_motion_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_scene_motion_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&document_plot_reasoning::answer(s,grant,cancel)?{objective_executive::selected(s,"document_plot_reasoning::answer");return Ok(());}
-            if s.pending.is_none()&&visual_context_graph::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_context_graph::answer");return Ok(());}
-            if s.pending.is_none()&&visual_table_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_table_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&visual_line_series::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_line_series::answer");return Ok(());}
-            if s.pending.is_none()&&visual_chart::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_chart::answer");return Ok(());}
-            if s.pending.is_none()&&visual_topology::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_topology::answer");return Ok(());}
-            if s.pending.is_none()&&visual_scene_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"visual_scene_dialogue::answer");return Ok(());}
             if s.pending.is_none()&&matches!(s.language.as_str(),"en"|"auto"){
                 if let Some((premises,hypothesis))=super::compositional_entailment::surface(&s.text){
                     let receipt=super::compositional_entailment::execute(&json!({"premises":premises,"hypothesis":hypothesis,"grant":grant}),cancel)?;
@@ -2493,7 +2471,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){break;}
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
         let remaining=limit.saturating_sub(s.total_work-before);if remaining==0{s.blocker=json!({"kind":"renewable-work-grant"});break;}grant["work"]=json!(remaining);
-        let admitted=serialized_extent(&s)?.saturating_mul(8);
+        let admitted=interaction_admission_extent(&s)?.saturating_mul(8);
         if admitted>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":admitted});zero_progress=true;break;}
         let phase=s.phase.clone();let work=s.total_work;let time=s.time;let phase_started=std::time::Instant::now();
         let phase_result=step(&mut s,&grant,time,cancel);
@@ -2523,7 +2501,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         resource_hint(&mut s,&grant);
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
-    let observer_started=std::time::Instant::now();let observe_terminal_turn=matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action");
+    let observer_started=std::time::Instant::now();let observe_terminal_turn=matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")&&objective_executive::terminal_content_observers_needed(&s);
     if observe_terminal_turn{
     let feedback_budget=limit.saturating_sub(s.total_work-before).min(8192) as usize;
     dialogue::pattern_feedback(&mut s,feedback_budget,cancel);
@@ -2552,9 +2530,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     dialogue::existential_context_observe(&mut s);
     dialogue::owner_lexeme_observe(&mut s);
     let visual_budget=limit.saturating_sub(s.total_work-before).min(4096);visual_augmentation::observe(&mut s,visual_budget,cancel);
-    let publication_budget=limit.saturating_sub(s.total_work-before);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
     visual_artifact_dialogue::observe(&mut s);
     let consolidation_budget=limit.saturating_sub(s.total_work-before).min(8192);continual_memory::observe(&mut s,consolidation_budget,cancel);
+    objective_executive::terminal_content_observers_ran(&mut s);
+    let publication_budget=limit.saturating_sub(s.total_work-before);let _=semantic_publication::schedule(&mut s,&grant,publication_budget,cancel)?;
     }
     let observer_wall_ms=observer_started.elapsed().as_secs_f64()*1000.;
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");

@@ -51,7 +51,9 @@ impl LexicalBuilder<'_>{
  }
  fn parameter_hole(&mut self,definition:&str,kind:&str)->Value{self.actual_external_references.insert(definition.into());let key=json!(["original-callable-parameter-identity",definition,kind]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));json!({"$hole":id,"type":t,"bind":{}})}
  fn key_hole(&mut self,original:&str,kind:&str)->Value{let key=json!(["original-schema-role-identity",kind,original]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));json!({"$hole":id,"type":t,"bind":{}})}
- fn child(&mut self,value:&Value,path:&str)->Option<Value>{if value.get("op").and_then(Value::as_str).is_some(){self.expr(value,path)}else if let Some(rows)=value.as_array(){Some(json!(rows.iter().enumerate().map(|(i,r)|self.child(r,&format!("{path}/{i}"))).collect::<Option<Vec<_>>>()?))}else{None}}
+ fn child(&mut self,value:&Value,path:&str)->Option<Value>{if value.get("op").and_then(Value::as_str).is_some(){self.expr(value,path)}else if let Some(rows)=value.as_array(){Some(json!(rows.iter().enumerate().map(|(i,r)|self.child(r,&format!("{path}/{i}"))).collect::<Option<Vec<_>>>()?))}else if let Some(fields)=value.as_object(){// Native typed expression paths distinguish syntax containers from opaque original data. No literal leaves or unresolved field values become a new operator.
+  if !self.nodes.keys().any(|p|p.strip_prefix(path).is_some_and(|tail|tail.starts_with('/'))){return None;}let mut out=serde_json::Map::new();for(k,v)in fields{out.insert(k.clone(),if v.is_boolean(){v.clone()}else{self.child(v,&format!("{path}/{}",esc(k)))?});}Some(Value::Object(out))
+ }else{None}}
  fn expr(&mut self,value:&Value,path:&str)->Option<Value>{
   let node=self.nodes.get(path)?;let operation=value["op"].as_str()?;let kind=node["resultType"].as_str()?;if kind!="any"&&!concrete(kind){return None;}
   if self.remaining_source_expansion==0{self.unexpanded_callable_count+=usize::from(operation=="call");return if path==self.root{None}else{self.hole(value,path)};}self.remaining_source_expansion-=1;
@@ -84,7 +86,7 @@ impl LexicalBuilder<'_>{
    for token in tail.split('/'){let original=token.replace("~1","/").replace("~0","~");let kind=if base_kind=="array"{"integer"}else if matches!(base_kind.as_str(),"object"|"record")||original.parse::<usize>().is_err(){"string"}else{"any"};let key=self.key_hole(&original,kind);expression=json!({"op":"at","value":expression,"key":key});base_kind="any".into();self.operators+=1;}return Some(expression);}
   if operation=="record"{let fields=value["fields"].as_object()?;let mut ordered=fields.iter().collect::<Vec<_>>();ordered.sort_by_key(|(name,v)|{let p=format!("{path}/fields/{}",esc(name));(self.nodes.get(&p).and_then(|n|n["resultType"].as_str()).unwrap_or("any").to_owned(),v["op"].as_str().unwrap_or("").to_owned(),name.as_str().to_owned())});
    let mut entries=Vec::new();for(name,v)in ordered{let key=self.key_hole(name,"string");let child=self.expr(v,&format!("{path}/fields/{}",esc(name)))?;entries.push(json!({"op":"array","items":[key,child]}));}self.operators+=1;return Some(json!({"op":"object","entries":{"op":"array","items":entries}}));}
-  if matches!(operation,"const"|"input"|"match"|"attempt"){return if path==self.root{None}else{self.hole(value,path)};}
+  if matches!(operation,"const"|"input"|"match"){return if path==self.root{None}else{self.hole(value,path)};}
   if operation=="let"{
    if value.as_object()?.keys().any(|k|!matches!(k.as_str(),"op"|"bindings"|"body")){return None;}let bindings=value["bindings"].as_array()?;let mut result=Vec::new();
    for(i,b)in bindings.iter().enumerate(){let def=format!("{path}/bindings/{i}/value");let expression=self.expr(&b["value"],&def)?;let canonical=self.binder(def,None);result.push(json!({"name":canonical,"value":expression}));}
@@ -118,8 +120,10 @@ impl LexicalBuilder<'_>{
  }
 }
 fn namespace_abstract_binders(template:&mut Value){let namespace=sha(&template.to_string());fn walk(v:&mut Value,prefix:&str){match v{Value::String(s)=>{if let Some(rest)=s.strip_prefix("__abstract_lexical_"){*s=format!("__abstract_{}_{}",prefix,rest);}},Value::Array(a)=>for r in a{walk(r,prefix);},Value::Object(o)=>{let mut map=serde_json::Map::new();for(k,mut value)in std::mem::take(o){walk(&mut value,prefix);let key=k.strip_prefix("__abstract_lexical_").map(|r|format!("__abstract_{}_{}",prefix,r)).unwrap_or(k);map.insert(key,value);}*o=map;},_=>{}}}walk(template,&namespace[..20]);}
-fn programs(row:&Value,c:&AtomicBool)->R<Vec<Candidate>>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let pins=row["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();let roots=row["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if pins.is_empty()||roots.is_empty(){return Ok(vec![]);}let program=&row["program"];let Ok(a)=engineering::analyze_program(program,row.get("inputTypes"))else{return Ok(vec![]);};if a["pure"]!=true{return Ok(vec![]);}let nodes=a["nodes"].as_array().into_iter().flatten().filter_map(|n|Some((n["path"].as_str()?.to_owned(),n.clone()))).collect::<BTreeMap<_,_>>();let domain=row["originalComputationDomainIdentity"].as_str().or_else(||row["sourceProgramWitness"]["sourceKind"].as_str()).unwrap_or("original-program").to_owned();let program_digest=sha(&program.to_string());let mut out=Vec::new();
- 'scalar: for(p,n)in nodes.iter().filter(|(p,_)|p.starts_with("/body")).take(128){if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let Some(kind)=n["resultType"].as_str().filter(|t|concrete(t))else{continue;};let Some(v)=program.pointer(p)else{continue;};for depth in [2usize,4]{let mut b=Builder{nodes:&nodes,root:p,holes:BTreeMap::new(),operators:0,budget:6};let Some(template)=b.expr(v,p,depth)else{continue;};if b.operators<2||b.holes.is_empty()||b.holes.len()>6{continue;}let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"concreteValueLeavesRetained":false});out.push(Candidate{template,kind:kind.into(),operators:b.operators,holes:b.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});if out.len()>=64{break 'scalar;}}}
+struct AbstractionResources{work:u64,memory:u64,used:u64,steps:u64,incomplete:bool}
+impl AbstractionResources{fn spend(&mut self,n:u64)->bool{if n>self.work{self.incomplete=true;false}else{self.work-=n;self.steps+=n;true}}fn admit(&mut self,template:&Value,witness:&Value)->bool{let bytes=(template.to_string().len().saturating_add(witness.to_string().len())as u64).saturating_mul(3).saturating_add(256);if bytes>self.memory.saturating_sub(self.used){self.incomplete=true;false}else{self.used+=bytes;true}}}
+fn programs(row:&Value,c:&AtomicBool,resource:&mut AbstractionResources)->R<Vec<Candidate>>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let pins=row["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();let roots=row["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if pins.is_empty()||roots.is_empty(){return Ok(vec![]);}let program=&row["program"];let Ok(a)=engineering::analyze_program(program,row.get("inputTypes"))else{return Ok(vec![]);};if a["pure"]!=true{return Ok(vec![]);}let nodes=a["nodes"].as_array().into_iter().flatten().filter_map(|n|Some((n["path"].as_str()?.to_owned(),n.clone()))).collect::<BTreeMap<_,_>>();let domain=row["originalComputationDomainIdentity"].as_str().or_else(||row["sourceProgramWitness"]["sourceKind"].as_str()).unwrap_or("original-program").to_owned();let program_digest=sha(&program.to_string());let mut out=Vec::new();
+ 'scalar: for(p,n)in nodes.iter().filter(|(p,_)|p.starts_with("/body")){if !resource.spend(1){break;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let Some(kind)=n["resultType"].as_str().filter(|t|concrete(t))else{continue;};let Some(v)=program.pointer(p)else{continue;};for depth in [2usize,4]{let mut b=Builder{nodes:&nodes,root:p,holes:BTreeMap::new(),operators:0,budget:6};let Some(template)=b.expr(v,p,depth)else{continue;};if b.operators<2||b.holes.is_empty(){continue;}let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"concreteValueLeavesRetained":false});if !resource.admit(&template,&witness){break 'scalar;}out.push(Candidate{template,kind:kind.into(),operators:b.operators,holes:b.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});if resource.work==0{break 'scalar;}}}
  // Closed lexical fragments are analyzed separately; their original
  // declaration paths are source proof, while reusable templates preserve
  // alpha-normalized binder roles and scoped operand abstractions.
@@ -129,18 +133,17 @@ fn programs(row:&Value,c:&AtomicBool)->R<Vec<Candidate>>{if c.load(Ordering::Acq
   if p.starts_with("/functions/"){let Some((owner,_))=p.strip_prefix("/functions/").and_then(|r|r.split_once('/'))else{continue;};let callee=format!("/functions/{owner}");function_root=Some(callee.clone());let Some(params)=program.pointer(&format!("{callee}/parameters")).and_then(Value::as_array)else{continue;};for i in 0..params.len(){external_parameters.insert(format!("{callee}/parameters/{i}"));}}
   if n["lexicalDefinitions"].as_object().is_some_and(|m|m.values().any(|d|d.as_str().is_none_or(|d|!external_parameters.contains(d)))){continue;}
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: lexical source computational abstraction".into());}let Some(v)=program.pointer(p)else{continue;};
-  let callable_body=function_root.as_ref().is_some_and(|f|p==&format!("{f}/body"));
-  if p!="/body"&&!callable_body&&!matches!(v["op"].as_str(),Some("let"|"map"|"filter"|"fold"|"group"|"sort"|"unique"|"iterate"|"call")){continue;}
+  if !resource.spend(1){break;}
   let Some(kind)=n["resultType"].as_str().filter(|t|*t=="any"||concrete(t))else{continue;};
   let mut active_calls=BTreeSet::new();if let Some(f)=function_root{active_calls.insert(f);}
   // Bound expansion work by the actually admitted source syntax extent,
   // not a fixed callable count or language family. Every separate original
   // callable remains available even when repeated inlining reaches it.
   let mut builder=LexicalBuilder{program,nodes:&nodes,root:p,definitions:BTreeMap::new(),original_definitions:BTreeSet::new(),external_parameters,actual_external_references:BTreeSet::new(),active_calls,call_edges:vec![],next_binder:0,remaining_source_expansion:nodes.len().saturating_mul(2).max(1),unexpanded_callable_count:0,holes:BTreeMap::new(),operators:0,references:0};
-  let Some(mut template)=builder.expr(v,p)else{continue;};if builder.operators<2||builder.references==0&&builder.actual_external_references.is_empty()||builder.holes.is_empty()||builder.original_definitions.is_empty()&&builder.actual_external_references.is_empty(){continue;}
+  let Some(mut template)=builder.expr(v,p)else{continue;};if builder.operators<2||builder.holes.is_empty(){continue;}
   namespace_abstract_binders(&mut template);
   let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"actualOriginalLexicalDefinitionPaths":builder.original_definitions,"actualAbstractBoundRoleCount":builder.next_binder,"actualPreservedBoundRoleReferenceCount":builder.references,"actualOriginalExternalCallableParameterDefinitionPaths":builder.actual_external_references,"actualOriginalCallableDataflowEdges":builder.call_edges,"actualUnexpandedCallableOperands":builder.unexpanded_callable_count,"actualSourceExtentExpansionRemaining":builder.remaining_source_expansion,"actualAlphaNormalizedLexicalDataflow":true,"concreteValueLeavesRetained":false});
-  out.push(Candidate{template,kind:kind.into(),operators:builder.operators,holes:builder.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});
+  if !resource.admit(&template,&witness){break;}out.push(Candidate{template,kind:kind.into(),operators:builder.operators,holes:builder.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});
  }
  Ok(out)}
 
@@ -150,50 +153,29 @@ fn programs(row:&Value,c:&AtomicBool)->R<Vec<Candidate>>{if c.load(Ordering::Acq
 /// and each source independently specializes the same value-free kernel.
 /// Search work scales with the admitted syntax extent; the remaining
 /// frontier is explicit rather than claiming that all pairs were explored.
-fn heterogeneous_interpolants(groups:&BTreeMap<String,Vec<Candidate>>,c:&AtomicBool)->R<(BTreeMap<String,Vec<Candidate>>,Value)>{
- let mut buckets=BTreeMap::<(String,String),Vec<&Vec<Candidate>>>::new();
- let mut existing=BTreeSet::new();let mut programs=BTreeSet::new();
- for group in groups.values(){if let Some(row)=group.first(){if let Some(id)=interpolants::structural_identity(&row.template){existing.insert((row.kind.clone(),id));}
-  if let Some(op)=row.template["op"].as_str(){buckets.entry((row.kind.clone(),op.into())).or_default().push(group);}
-  programs.extend(group.iter().map(|r|r.program_digest.clone()));
- }}
- let pairs=buckets.values().map(|b|b.len().saturating_mul(b.len().saturating_sub(1))/2).fold(0usize,usize::saturating_add);
- let allowance=groups.len().saturating_mul(8).min(8192);let mut compared=0usize;let mut intersected=0usize;
- let mut generated=BTreeMap::<String,Vec<Candidate>>::new();
- // Deterministic breadth by structural distance and root operation:
- // no early domain consumes the full allowance if other root families
- // have eligible original evidence.
- let longest=buckets.values().map(Vec::len).max().unwrap_or(0);
- 'frontier:for distance in 1..longest{let mut index=0usize;loop{let mut present=false;for bucket in buckets.values(){
-  if index+distance>=bucket.len(){continue;}present=true;
-  if compared>=allowance{break 'frontier;}
-  if c.load(Ordering::Acquire){return Err("E_CANCELLED: heterogeneous source computation abstraction".into());}
-  compared+=1;
-  let some_pair=bucket[index].iter().find_map(|left|bucket[index+distance].iter().find(|right|
-   left.domain!=right.domain&&left.program_digest!=right.program_digest&&left.roots.is_disjoint(&right.roots)&&left.pins.is_disjoint(&right.pins)).map(|right|(left,right)));
-  let Some((left,right))=some_pair else{continue;};
-  let Some(kernel)=interpolants::intersect(&left.template,&right.template,&left.kind)else{continue;};
-  let Some(identity)=interpolants::structural_identity(&kernel.template)else{continue;};
-  if existing.contains(&(left.kind.clone(),identity.clone())){continue;}
-  intersected+=1;
-  let key=json!([left.kind,kernel.template]).to_string();let target=generated.entry(key).or_default();
-  for donor in [left,right]{
-   if target.iter().any(|r|r.program_digest==donor.program_digest&&r.witness["originalFragmentPointer"]==donor.witness["originalFragmentPointer"]){continue;}
-   let mut row=donor.clone();
-   row.witness["actualOriginalValueFreeTemplateDigest"]=json!(sha(&donor.template.to_string()));
-   row.witness["actualOriginalValueFreeTemplate"]=donor.template.clone();
-   row.witness["actualHeterogeneousTemplateSpecializationReplayed"]=json!(true);
-   row.witness["abstractTemplateDigest"]=json!(sha(&kernel.template.to_string()));
-   row.template=kernel.template.clone();row.operators=kernel.operations;row.holes=kernel.holes;target.push(row);
-  }
+fn heterogeneous_interpolants(groups:&BTreeMap<String,Vec<Candidate>>,c:&AtomicBool,resource:&mut AbstractionResources)->R<(BTreeMap<String,Vec<Candidate>>,Value)> {
+ let mut buckets=BTreeMap::<(String,String),Vec<&Vec<Candidate>>>::new();let mut existing=BTreeSet::new();for group in groups.values(){if let Some(row)=group.first(){if let Some(id)=interpolants::structural_identity(&row.template){existing.insert((row.kind.clone(),id));}if let Some(op)=row.template["op"].as_str(){buckets.entry((row.kind.clone(),op.into())).or_default().push(group);}}}
+ let pairs=buckets.values().map(|b|b.len().saturating_mul(b.len().saturating_sub(1))/2).fold(0usize,usize::saturating_add);let mut compared=0usize;let mut generated=BTreeMap::<String,Vec<Candidate>>::new();let mut seen=existing.clone();let mut frontier=std::collections::VecDeque::<((String,String),interpolants::Kernel)>::new();for(key,bucket)in &buckets{for group in bucket{if let Some(row)=group.first(){frontier.push_back((key.clone(),interpolants::Kernel{template:row.template.clone(),operations:row.operators,holes:row.holes}));}}}let pair_reservation=resource.work/3;let longest=buckets.values().map(Vec::len).max().unwrap_or(0);
+ 'pairs:for distance in 1..longest{let mut index=0usize;loop{let mut present=false;for(key,bucket)in &buckets{if index+distance>=bucket.len(){continue;}present=true;if c.load(Ordering::Acquire){return Err("E_CANCELLED: heterogeneous source computation abstraction".into());}if compared as u64>=pair_reservation||!resource.spend(1){resource.incomplete=true;break 'pairs;}compared+=1;
+  let(left,right)=(&bucket[index],&bucket[index+distance]);if !left.iter().any(|a|right.iter().any(|b|independent(a,b))){continue;}let Some(first)=left.first()else{continue;};let Some(second)=right.first()else{continue;};let Some(kernel)=interpolants::intersect(&first.template,&second.template,&first.kind)else{continue;};let Some(id)=interpolants::structural_identity(&kernel.template)else{continue;};if seen.insert((key.0.clone(),id)){if !resource.admit(&kernel.template,&Value::Null){break 'pairs;}frontier.push_back((key.clone(),kernel));}
  }if !present{break;}index+=1;}}
- // Compete on reusable structure and independent domain breadth, rather
- // than accumulating every minor common subtree. Keep distinct kernels
- // with the highest shared source complexity relative to abstract holes.
- let mut ranked=generated.into_iter().collect::<Vec<_>>();
- ranked.sort_by(|a,b|{let score=|r:&Vec<Candidate>|{let domains=r.iter().map(|x|&x.domain).collect::<BTreeSet<_>>().len();r[0].operators.saturating_mul(domains).saturating_mul(4).saturating_sub(r[0].holes)};score(&b.1).cmp(&score(&a.1)).then_with(||a.0.cmp(&b.0))});
- let discovered=ranked.len();let admitted=programs.len().saturating_mul(2).min(ranked.len());ranked.truncate(admitted);
- Ok((ranked.into_iter().collect(),json!({"actualHeterogeneousTemplatePairFrontier":pairs,"actualPairsCompared":compared,"actualPairSearchExhausted":compared>=pairs,"actualOriginalDisjointPairsGeneralized":intersected,"actualDistinctNewExecutableKernels":discovered,"actualKernelsAdmittedForOrdinaryFit":admitted,"historicalValuesRetained":false,"actualCurrentCompetenceQualified":false})))
+ let mut evaluated=0usize;let mut multi=0usize;let mut supported_pairs=0usize;
+ // A pair intersection is only the seed. Re-specialize every original
+ // independently sourced program, then intersect with further conflicting
+ // implementations. Every new kernel must still specialize its *original*
+ // witnesses, not merely a previous generalized abstraction.
+ while let Some((key,kernel))=frontier.pop_front(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: multi-source structural abstraction".into());}let Some(bucket)=buckets.get(&key)else{continue;};let mut supports=Vec::<Candidate>::new();let mut unsupported=Vec::new();let mut complete=true;
+  for group in bucket{if !resource.spend(1){complete=false;break;}let Some(original)=group.first()else{continue;};if interpolants::is_specialization(&kernel.template,&original.template,&key.0){for donor in group.iter(){let mut row=donor.clone();row.witness["actualOriginalValueFreeTemplateDigest"]=json!(sha(&donor.template.to_string()));row.witness["actualOriginalValueFreeTemplate"]=donor.template.clone();row.witness["actualHeterogeneousTemplateSpecializationReplayed"]=json!(true);row.witness["abstractTemplateDigest"]=json!(sha(&kernel.template.to_string()));row.template=kernel.template.clone();row.operators=kernel.operations;row.holes=kernel.holes;if !resource.admit(&row.template,&row.witness){complete=false;break;}supports.push(row);}}else{unsupported.push(original);}if !complete{break;}}
+  evaluated+=1;let independent_support=select_disjoint(&supports,resource);if independent_support.len()>=2{supported_pairs+=1;if independent_support.len()>2{multi+=1;}let id=json!([key.0,kernel.template]).to_string();generated.insert(id,independent_support.clone());
+   for donor in unsupported{if !resource.spend(1){complete=false;break;}if !independent_support.iter().any(|old|independent(old,donor)){continue;}let Some(next)=interpolants::intersect(&kernel.template,&donor.template,&key.0)else{continue;};if !independent_support.iter().all(|old|interpolants::is_specialization(&next.template,&old.witness["actualOriginalValueFreeTemplate"],&key.0)){continue;}let Some(id)=interpolants::structural_identity(&next.template)else{continue;};if seen.insert((key.0.clone(),id)){if !resource.admit(&next.template,&Value::Null){complete=false;break;}frontier.push_back((key.clone(),next));}}
+  }if !complete{resource.incomplete=true;break;}}
+ let admitted=generated.len();Ok((generated,json!({"actualHeterogeneousTemplatePairFrontier":pairs,"actualPairsCompared":compared,"actualPairSearchExhausted":compared>=pairs,"actualOriginalDisjointPairsGeneralized":supported_pairs,"actualMultiSourceGeneralizedKernels":multi,"actualDistinctNewExecutableKernels":evaluated,"actualKernelsAdmittedForOrdinaryFit":admitted,"actualRemainingKernelFrontier":frontier.len(),"actualSourceAbstractionResourceExtentIncomplete":resource.incomplete,"actualWorkConsumed":resource.steps,"actualPhysicalCandidateBytesAdmitted":resource.used,"historicalValuesRetained":false,"actualCurrentCompetenceQualified":false})))
+}
+fn independent(a:&Candidate,b:&Candidate)->bool{a.program_digest!=b.program_digest&&a.roots.is_disjoint(&b.roots)&&a.pins.is_disjoint(&b.pins)}
+fn select_disjoint(rows:&[Candidate],resource:&mut AbstractionResources)->Vec<Candidate>{let mut best=Vec::<Candidate>::new();let score=|r:&[Candidate]|(r.iter().map(|x|&x.domain).collect::<BTreeSet<_>>().len(),r.len());let mut roots=BTreeSet::new();let mut pins=BTreeSet::new();let mut programs=BTreeSet::new();if rows.iter().all(|r|{if !roots.is_disjoint(&r.roots)||!pins.is_disjoint(&r.pins)||!programs.insert(r.program_digest.clone()){return false;}roots.extend(r.roots.iter().cloned());pins.extend(r.pins.iter().cloned());true})&&score(rows).0>=2{return rows.to_vec();}
+ // Start from every independent cross-domain pair, rather than letting an
+ // early overlapping source greedily erase all viable witnesses.
+ 'outer:for(i,a)in rows.iter().enumerate(){for b in rows.iter().skip(i+1){if !resource.spend(1){break 'outer;}if a.domain==b.domain||!independent(a,b){continue;}let mut selected=vec![a.clone(),b.clone()];for x in rows{if !resource.spend(1){if score(&selected)>score(&best){best=selected;}break 'outer;}if selected.iter().all(|p|independent(p,x)){selected.push(x.clone());}}if score(&selected)>score(&best){best=selected;}}}best
 }
 fn add_production(productions:&mut Vec<Value>,kind:&str,template:&Value,requires:&Value,source_roots:&BTreeSet<String>)->R<String>{
  let id=engineering::digest("control.engineering.production",&json!({"type":kind,"template":template,"requires":requires}))?;
@@ -204,7 +186,9 @@ fn add_scoped_variables(productions:&mut Vec<Value>,template:&Value,source_roots
  let mut variables=BTreeSet::new();walk(template,&mut variables);for(name,kind)in variables{add_production(productions,&kind,&json!({"op":"var","name":name}),&json!({(name):kind}),source_roots)?;}Ok(())
 }
 pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Value)>{augment_with_macro_scope(grammar,corpus,&Value::Null,&[],c)}
-pub(super) fn augment_with_macro_scope(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],c:&AtomicBool)->R<(Value,Value)>{
+pub(super) fn augment_with_macro_scope(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],c:&AtomicBool)->R<(Value,Value)>{augment_granted(grammar,corpus,models,current,&json!({"memoryBytes":64u64<<20,"work":100000}),c)}
+pub(super) fn augment_granted(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],grant:&Value,c:&AtomicBool)->R<(Value,Value)>{
+ let work=grant["work"].as_u64().or_else(||grant["steps"].as_u64()).unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut resource=AbstractionResources{work:work/3,memory:memory/2,used:0,steps:0,incomplete:false};
  let mut grouped=BTreeMap::<String,Vec<Candidate>>::new();let mut retained=BTreeMap::<String,(Value,Value,BTreeSet<String>)>::new();
  for row in corpus.as_array().into_iter().flatten(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}
@@ -219,10 +203,10 @@ pub(super) fn augment_with_macro_scope(grammar:&Value,corpus:&Value,models:&Valu
     if replace{retained.insert(id.into(),(r.clone(),prior,support));}
    }
   }
-  for p in programs(row,c)?{grouped.entry(json!([p.kind,p.template]).to_string()).or_default().push(p);}
+  for p in programs(row,c,&mut resource)?{grouped.entry(json!([p.kind,p.template]).to_string()).or_default().push(p);}
  }
- let (new_groups,interpolant_study)=heterogeneous_interpolants(&grouped,c)?;for(k,rows)in new_groups{grouped.entry(k).or_default().extend(rows);}
- let mut ranked=Vec::new();for(_,mut group)in grouped{if group.len()<2{continue;}group.sort_by_key(|r|r.program_digest.clone());let mut selected=Vec::<Candidate>::new();let mut pins=BTreeSet::new();let mut roots=BTreeSet::new();let mut program_ids=BTreeSet::new();let mut domains=BTreeSet::new();for candidate in group{if !pins.is_disjoint(&candidate.pins)||!roots.is_disjoint(&candidate.roots)||!program_ids.insert(candidate.program_digest.clone()){continue;}pins.extend(candidate.pins.iter().cloned());roots.extend(candidate.roots.iter().cloned());domains.insert(candidate.domain.clone());selected.push(candidate);}if selected.len()<2||domains.len()<2{continue;}let first=&selected[0];let priority=first.operators.saturating_mul(selected.len()).saturating_mul(4).saturating_sub(first.holes);ranked.push((priority,selected,roots));}
+ let exact_reserve=work/3;resource.work=resource.work.saturating_add(work-work/3-exact_reserve);resource.memory=memory;let (new_groups,interpolant_study)=heterogeneous_interpolants(&grouped,c,&mut resource)?;resource.work=resource.work.saturating_add(exact_reserve);for(k,rows)in new_groups{if grouped.get(&k).is_none_or(|old|old.len()<=rows.len()){grouped.insert(k,rows);}}
+ let mut ranked=Vec::new();for(_,group)in grouped{if group.len()<2{continue;}let selected=select_disjoint(&group,&mut resource);if selected.len()<2{continue;}let source_roots=selected.iter().flat_map(|x|x.roots.iter().cloned()).collect::<BTreeSet<_>>();let first=&selected[0];let priority=first.operators.saturating_mul(selected.len()).saturating_mul(4).saturating_sub(first.holes);ranked.push((priority,selected,source_roots));}
  ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1[0].template.to_string().cmp(&b.1[0].template.to_string())));
  let mut out=grammar.clone();let productions=out["productions"].as_array_mut().ok_or("E_TYPE: acquired abstraction destination grammar")?;let mut receipts=BTreeMap::<String,Value>::new();
  for(id,(mut row,prior,support))in retained{let kind=row["resultType"].as_str().ok_or("E_TYPE: retained abstract result")?;let template=&row["valueFreeTypedMacroTemplate"];if add_production(productions,kind,template,&json!({}),&support)?!=id{return Err("E_INTEGRITY: retained reusable abstraction identity changed".into());}add_scoped_variables(productions,template,&support)?;
@@ -237,7 +221,7 @@ pub(super) fn augment_with_macro_scope(grammar:&Value,corpus:&Value,models:&Valu
  // scope. They never remove a production or establish a causal rule.
  let mut scoped=BTreeMap::new();for(id,row)in &mut receipts{let disposition=super::super::experience_kernel::executable_scope_learning::macro_carrier_disposition(models,id,current);if let Some(predicted)=disposition{row["actualCurrentConstructionCarrierAssociationPrior"]=json!({"actualHistoricallyAssociatedCarrierOutcomePredicted":predicted,"standaloneMacroCausalAttributionEstablished":false,"actualCurrentOutcomeEstablished":false,"candidateNotDisqualified":true});scoped.insert(id.clone(),if predicted{0u8}else{2u8});}}
  if !scoped.is_empty(){let positions=productions.iter().enumerate().filter_map(|(i,r)|r["id"].as_str().filter(|id|receipts.contains_key(*id)).map(|_|i)).collect::<Vec<_>>();let mut macros=positions.iter().map(|i|productions[*i].clone()).collect::<Vec<_>>();macros.sort_by_key(|r|r["id"].as_str().and_then(|id|scoped.get(id)).copied().unwrap_or(1));for(i,r)in positions.into_iter().zip(macros){productions[i]=r;}}
- Ok((out,json!({"schema":"asterion.control.source-disjoint-program-abstraction-study/1","actualAcquiredCompositeProductions":receipts.into_values().collect::<Vec<_>>(),"actualHeterogeneousSourceInterpolationStudy":interpolant_study,"heldOutcomeLabelsConsulted":false,"activationAuthorized":false,"externalEffectsAuthorized":false})))
+ Ok((out,json!({"schema":"asterion.control.source-disjoint-program-abstraction-study/1","actualAcquiredCompositeProductions":receipts.into_values().collect::<Vec<_>>(),"actualHeterogeneousSourceInterpolationStudy":interpolant_study,"actualSourceAbstractionSearchIncomplete":resource.incomplete,"actualSourceAbstractionWorkConsumed":resource.steps,"actualSourceAbstractionCandidateMemoryBytes":resource.used,"heldOutcomeLabelsConsulted":false,"activationAuthorized":false,"externalEffectsAuthorized":false})))
 }
 
 /// A source-backed macro is only credited when the actual selected native

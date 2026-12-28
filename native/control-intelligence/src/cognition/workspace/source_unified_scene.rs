@@ -70,6 +70,9 @@ mod source_unified_scene_reasoning;
 pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_scene_owner_roles::handle(s,grant,c)}
 pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_scene_owner_roles::roots(s)}
 pub(super) fn retained_event_concept_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene_reasoning::event_concept_roots(s)}
+pub(super) fn retained_visual_experience_roots(s:&Interaction)->BTreeSet<String>{source_native_experience_concept::roots(s)}
+pub(super) fn surviving_visual_experience(s:&Interaction,removed:&BTreeSet<String>)->Vec<(&'static str,Value)>{let mut out=Vec::new();if let Some(v)=source_native_experience_concept::surviving(s,removed){out.push(("actualNativeVisualExperienceConceptMemory",v));}if let Some(v)=source_scene_owner_roles::surviving(s,removed){out.push(("nativeOwnerAttributedSourceRoleCorrections",v));}out}
+
 pub(super) fn owner_role_concept_anchors(s:&Interaction)->Vec<Value>{source_scene_owner_roles::anchors(s)}
 pub(super) fn remember(s:&mut Interaction,state:&Value){if state["candidateProjectionOnly"]==true||state["actualOriginalSourceSceneResourceProjectionIncomplete"]==true{return;}source_scene_reference_memory::remember(s,state);source_scene_semantic_memory::remember(s,state);source_unified_scene_memory::remember(s,state);source_unified_scene_reasoning::remember(s,state);source_scene_goal_attention::remember(s,state);source_unified_sequence_context::remember(s,state);source_native_multimodal_context_revision::remember(s,state);source_voice_semantic_revision::remember(s,state);source_crossmodal_relation_memory::remember(s,state);source_unified_structural_paths::remember(s,state);source_unified_scene_inference::remember(s,state);source_cross_media_structure::remember(s,state);source_cross_format_concept_learning::remember(s,state);source_native_experience_concept::remember(s,state);source_native_relational_experience::remember(s,state);source_native_concept_graph_coherence::remember(s,state);source_native_anchor_free_structural_analogy::remember(s,state);source_native_attributed_joint_learning::remember(s,state);super::source_unified_artifact_scene::remember(s,state)}
 
@@ -224,6 +227,21 @@ fn admit_graph_links(scene:&mut Scene,g:&Graph,facts:&Facts,grant:&Value,c:&Atom
  let mut unresolved=Vec::new();let mut unresolved_bytes=0u64;let mut deferred=0usize;let mut admitted=0usize;
  for l in &g.links{stop(c)?;let kind=link_kind(&l.relation);let as_=scene.by_node.get(&l.from).cloned().unwrap_or_default();let bs=scene.by_node.get(&l.to).cloned().unwrap_or_default();
   let(Some(na),Some(nb))=(g.nodes.get(&l.from),g.nodes.get(&l.to))else{continue;};let roots=BTreeSet::from([na.source.clone(),nb.source.clone()]);let refs=facts.refs(l.witnesses.clone(),&roots);if refs.is_empty(){continue;}
+  // A validated native epoch edge is about original sampled roles, not
+  // a generic cross-product of source-node projections. Recover only exact
+  // shared withheld original samples from both admitted geometry markers.
+  if l.relation=="overlapping_source_view_correspondence_not_physical_identity"&&l.kind=="source-epoch-conditional-correspondence"&&na.source==nb.source{
+   let mut second_samples=BTreeMap::<(u64,String),Vec<String>>::new();for id in &bs{if let Some(f)=original_recording_frame(&scene.occurrences[id]).filter(|x|x.tracked){second_samples.entry((f.ordinal,f.pin.into())).or_default().push(id.clone());}}
+   let mut matched=0usize;let mut incomplete=false;
+   for a in &as_{stop(c)?;let x=&scene.occurrences[a];let Some(f)=original_recording_frame(x).filter(|x|x.tracked)else{continue;};let Some(candidates)=second_samples.get(&(f.ordinal,f.pin.into()))else{continue;};
+    if work<candidates.len()as u64{deferred+=1;incomplete=true;break;}work-=candidates.len()as u64;
+    let Some(ga)=recording_projection_geometry(x)else{continue;};let mut proved=Vec::new();for b in candidates{let y=&scene.occurrences[b];if let Some(w)=recording_projection_geometry(y).and_then(|gb|super::source_native_recording_frame_projection::shared_epoch(ga,gb,&na.source,&l.from,&l.to)){proved.push((b.clone(),w));}}
+    if proved.len()!=1{if proved.len()>1{incomplete=true;}continue;}let (b,w)=proved.pop().unwrap();let key=scene.occurrences[&b].source_facts.clone();let mut source=refs.clone();source.extend(x.source_facts.clone());source.extend(key);
+    if let Some(id)=scene.relation(a,&b,RelationKind::RoleRecurrence,"source-conditional-native-held-shared-sample-role-correspondence",Status::Conditional,source,vec![]){if let Some(r)=scene.relations.get_mut(&id){if !r.source_attributes.contains(&w){r.source_attributes.push(w);}admitted+=1;matched+=1;}}else{deferred+=1;incomplete=true;}
+   }
+   if matched==0||incomplete{let row=json!({"actualOriginalSourceNodeLinkEndpoints":[l.from,l.to],"actualOriginalGraphLinkKind":l.kind,"actualOriginalGraphLinkRelation":l.relation,"actualOriginalSourceFactReferences":refs,"actualOriginalSourceNodeLinkDigest":fingerprint(l),"actualOriginalFirstProjectedEndpointAlternatives":as_,"actualOriginalSecondProjectedEndpointAlternatives":bs,"actualAdmittedIndependentlyHeldOriginalSharedSampleCount":matched,"actualOriginalSampleCorrespondenceResourceOrBindingIncomplete":incomplete,"actualOriginalSourceNodeAssociationNotProjectedRelationshipOrPhysicalIdentity":true});let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);if unresolved_bytes.saturating_add(cost)<=memory{unresolved_bytes+=cost;unresolved.push(row);}else{deferred+=1;}}
+   continue;
+  }
   let mut first=BTreeMap::<Scope,Vec<String>>::new();let mut second=BTreeMap::<Scope,Vec<String>>::new();
   for id in &as_{let o=&scene.occurrences[id];first.entry(o.scope.clone()).or_default().push(id.clone());}for id in &bs{let o=&scene.occurrences[id];second.entry(o.scope.clone()).or_default().push(id.clone());}
   let source_supported=|id:&str|scene.occurrences[id].source_facts.iter().any(|r|refs.contains(r));

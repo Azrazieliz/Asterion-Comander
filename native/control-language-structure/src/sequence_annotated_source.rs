@@ -11,7 +11,7 @@ pub(crate) struct AnnotatedRows{pub rows:Vec<Example>,pub original_words:u64,pub
 /// is the numeric target. Contractions/range spellings without a literal
 /// monotone alignment preserve language text but contribute no fabricated
 /// token-level annotation. An explicit source document boundary resets context.
-pub(crate) fn rows(id:&str,group:&str,language:&str,original:&str,prefix_limit:usize,work:&mut u64,memory:u64,c:&AtomicBool)->Result<AnnotatedRows>{
+pub(crate) fn rows(id:&str,group:&str,language:&str,original:&str,prefix_limit:usize,within_sentence:bool,work:&mut u64,memory:u64,c:&AtomicBool)->Result<AnnotatedRows>{
  let initial_charge=(original.len()as u64).saturating_mul(8);if initial_charge>*work||initial_charge>memory{return Err("E_RESOURCE: original annotated source admission".into());}*work-=initial_charge;
  let mut result=AnnotatedRows{rows:vec![],original_words:0,aligned_roles:0,unaligned_words:0};let mut used=BTreeSet::new();let mut extent=0u64;let mut boundaries=vec![0usize];let mut offset=0usize;
  for line in original.split_inclusive('\n'){cancelled(c)?;if offset>0&&(line.starts_with("# newdoc id = ")||line.trim_end()=="# newdoc"){boundaries.push(offset);}offset+=line.len();}boundaries.push(original.len());
@@ -23,8 +23,14 @@ pub(crate) fn rows(id:&str,group:&str,language:&str,original:&str,prefix_limit:u
    }
    if !sentence.text.get(cursor..).is_some_and(|tail|tail.chars().all(char::is_whitespace)){roles.clear();}
    result.aligned_roles=result.aligned_roles.saturating_add(roles.len()as u64);result.unaligned_words=result.unaligned_words.saturating_add(n.saturating_sub(roles.len()as u64));
-   let role_extent=roles.iter().map(|r|r.original_text.len()as u64+r.role.len()as u64+64).fold(0u64,u64::saturating_add);let cost=(sentence.text.len()as u64).saturating_add(context.len()as u64).saturating_add(role_extent).saturating_add(256);if cost>*work||extent.saturating_add(cost)>memory{return Err("E_RESOURCE: original annotated contextual corpus rows".into());}*work-=cost;extent=extent.saturating_add(cost);
-   result.rows.push(Example{source:group.into(),record:format!("{id}#{}",sentence.source),language:language.into(),prefix:context.clone(),text:sentence.text.clone(),structural_roles:roles});
+   let split=if within_sentence{roles.iter().map(|r|r.byte_end).filter(|end|*end>0&&*end<sentence.text.len()&&sentence.text[*end..].chars().any(|ch|!ch.is_whitespace())).min_by_key(|end|end.abs_diff(sentence.text.len()/2))}else{None};
+   let mut pending=Vec::new();let kind=if !within_sentence{""}else if context.is_empty(){"original-annotated-sentence-initial-target"}else{"original-annotated-document-continuation"};
+   if let Some(cut)=split{let mut left=Vec::new();let mut right=Vec::new();for mut role in roles{if role.byte_end<=cut{left.push(role);}else if role.byte_start>=cut{role.byte_start-=cut;role.byte_end-=cut;right.push(role);}else{return Err("E_INTEGRITY: original annotation role crossed exact selected continuation boundary".into());}}
+    let mut prefix=context.clone();prefix.push_str(&sentence.text[..cut]);if prefix.len()>prefix_limit{let mut start=prefix.len()-prefix_limit;while !prefix.is_char_boundary(start){start+=1;}prefix.drain(..start);}
+    pending.push(Example{source:group.into(),record:format!("{id}#{}:part-0",sentence.source),language:language.into(),prefix:context.clone(),text:sentence.text[..cut].into(),structural_roles:left,context_kind:kind.into()});
+    pending.push(Example{source:group.into(),record:format!("{id}#{}:part-1",sentence.source),language:language.into(),prefix,text:sentence.text[cut..].into(),structural_roles:right,context_kind:"within-original-annotated-sentence-continuation".into()});
+   }else{pending.push(Example{source:group.into(),record:format!("{id}#{}",sentence.source),language:language.into(),prefix:context.clone(),text:sentence.text.clone(),structural_roles:roles,context_kind:kind.into()});}
+   for row in pending{let role_extent=row.structural_roles.iter().map(|r|r.original_text.len()as u64+r.role.len()as u64+64).fold(0u64,u64::saturating_add);let cost=(row.text.len()as u64).saturating_add(row.prefix.len()as u64).saturating_add(role_extent).saturating_add(256);if cost>*work||extent.saturating_add(cost)>memory{return Err("E_RESOURCE: original annotated contextual corpus rows".into());}*work-=cost;extent=extent.saturating_add(cost);result.rows.push(row);}
    if exact_doc{context.push_str(&sentence.text);context.push('\n');}if context.len()>prefix_limit{let mut start=context.len()-prefix_limit;while !context.is_char_boundary(start){start+=1;}context.drain(..start);}
   }
  }

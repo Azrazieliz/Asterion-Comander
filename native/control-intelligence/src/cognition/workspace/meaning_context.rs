@@ -238,7 +238,7 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  Ok(out)
 }
 fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("communication-preference") if m["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"=>ScopeMode::Reported,Some("goal"|"goal-deliberation"|"source-deferred-computational-objective"|"communication-preference"|"source-conditional-goal-assessment")=>ScopeMode::Desired,Some("source-modal-conversation"|"owner-reported-state")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review"|"source-owner-lexical-definition"|"source-composed-conditional-declaration")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
-fn meaning_digest(s:&Interaction)->Result<String,String>{digest("control.meaning.actual-native-input",&s.meaning)}
+fn meaning_digest(s:&Interaction)->Result<String,String>{let priors=s.evidence.current_qualified_native_role_priors(&s.text)?;if priors.is_empty(){digest("control.meaning.actual-native-input",&s.meaning)}else{digest("control.meaning.actual-native-input-with-reviewed-role-evidence",&json!([s.meaning,priors]))}}
 fn original_span(s:&Interaction)->Option<[u64;2]>{(!s.text.is_empty()).then_some([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)])}
 fn add_role_transfers(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{
  for mapping in s.meaning["roleEquivalenceTransfer"].as_array().into_iter().flatten(){
@@ -307,8 +307,23 @@ fn build_retained_typed_inquiry(s:&Interaction)->Result<Option<(MeaningGraph,Vec
  let readings=query["actualOriginalTypedMeaningAlternatives"].as_array().ok_or("E_SCOPE: original typed query alternatives")?;let mut roots=vec![];for m in readings{let identity=digest("control.meaning.retained-native-typed-query-reading",&json!([original_scope,m]))?;let sc=scope(s,ScopeMode::NativeContext,source,&identity,language,s.time)?;for root in meaning_roots(s,&mut graph,m,&sc,&original,0)?{graph.require_source_dependencies(&root,&pins)?;graph.admit_alternative(root.clone(),original.clone(),identity.clone(),if readings.len()==1{Admission::IndependentlyAdmitted}else{Admission::CompetingCompleteReading},semantic_position(s),Some(span))?;roots.push(root);}}
  if roots.is_empty(){return Err("E_SCOPE: original typed query has no canonical roots".into());}graph.validate()?;Ok(Some((graph,roots)))
 }
+/// Keep independently qualified numerical role observations in the common
+/// graph, with exact current source span and original Work revision. These
+/// are alternative structural observations, not admitted world facts or a
+/// mutation of native role assignments. Only exact agreement with a selected
+/// independently acquired current grammar reading supplies a supporting link.
+fn add_current_role_priors(s:&Interaction,graph:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{
+ let rows=s.evidence.current_qualified_native_role_priors(&s.text)?;if rows.is_empty(){return Ok(());}let before=graph.clone();let result=(||->Result<(),String>{
+  for source in rows{let prior=&source["actualCurrentQualifiedNativeRoleProjection"];let Some(language)=prior["sourceLanguage"].as_str()else{continue;};let Some(root)=source["sourceRoot"].as_str()else{continue;};let receipt=digest("control.meaning.current-independent-source-role-projection",prior)?;let work_pin=graph.add_source(SourcePin{root:root.into(),modality:Modality::StructuredWork,sha256:source["sourceSha256"].as_str().map(str::to_owned),sha256_kind:Some("reviewed-current-source-role-projection".into()),scope_digest:source["sourceRevision"].as_str().map(str::to_owned),original_byte_span:None,original_time_interval_us:None,model_revision:prior["exactCheckpointSha256"].as_str().map(str::to_owned),receipt_digest:Some(receipt.clone())})?;
+   let sc=scope(s,ScopeMode::Unresolved,&s.source,&receipt,language,s.time)?;let pins=BTreeSet::from([owner.into(),work_pin]);for row in prior["actualQualifiedNativeRolePriors"].as_array().into_iter().flatten(){let Some([a,b])=decode::<[u64;2]>(&row["originalByteSpan"],"exact current role span").ok()else{continue;};let Some(label)=row["actualPredictedOriginalStructuralRole"].as_str()else{continue;};let surface=row["originalSurface"].as_str().unwrap_or("");let word=graph.add_term(&sc,TermKind::Literal{value:json!(surface)})?;let role=graph.add_term(&sc,TermKind::Concept{namespace:"native-original-annotated-grammatical-role".into(),identity:label.into()})?;let original=[a.saturating_add(s.source_text_origin_offset),b.saturating_add(s.source_text_origin_offset)];
+    let reading=graph.add_expression(&sc,Expression::SourceRole{predicate:"native-independently-measured-contextual-grammatical-role-hypothesis".into(),roles:vec![SourceRole{role:"actual-current-original-token".into(),term:word,original_span:Some(original),span_coordinate:"original-owner-utterance-byte".into()},SourceRole{role:"conditional-acquired-structural-role".into(),term:role,original_span:None,span_coordinate:"original-source-independent-annotation-role".into()}],original_scope_digest:digest("control.meaning.exact-current-structural-role-witness",row)?},Qualification::CompetingInterpretation,pins.clone())?;
+    let agrees=s.objective_analysis["structure"]["tokens"].as_array().into_iter().flatten().any(|token|token["byteSpan"]==json!([a,b])&&token["surface"]==surface&&token["partOfSpeech"].as_str().zip(token["relation"].as_str()).is_some_and(|(pos,rel)|format!("ud:{pos}:{}",rel.split(':').next().unwrap_or(rel))==label));
+    if agrees&&language==s.language{for root in roots{graph.link(root,&reading,ContextLinkKind::SupportingEvidence,pins.clone())?;}}
+   }
+  }Ok(())})();match result{Err(e)if e.starts_with("E_RESOURCE")=>*graph=before,Err(e)=>return Err(e),Ok(())=>if !serialized_extent(&graph).is_ok_and(|n|n<=graph_budget(s).saturating_sub(8192)){*graph=before;}}Ok(())
+}
 fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
- if let Some(replayed)=build_retained_typed_inquiry(s)?{return Ok(replayed);}
+ if let Some((mut graph,roots))=build_retained_typed_inquiry(s)?{let pin=graph.add_source(owner_pin(s,original_span(s)))?;add_current_role_priors(s,&mut graph,&roots,&pin)?;graph.validate()?;return Ok((graph,roots));}
  let mut graph=graph_for(s)?;let pin=graph.add_source(owner_pin(s,original_span(s)))?;
  let input_digest=meaning_digest(s)?;let binder=digest("control.meaning.current-binding",&json!([s.source,s.source_text_origin_offset,input_digest]))?;
  let sc=scope(s,meaning_mode(&s.meaning),&s.source,&binder,&s.language,s.time)?;
@@ -330,6 +345,7 @@ fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  for (identity,m) in alternatives.into_iter(){let binder=digest("control.meaning.competing-reading-binding",&json!([s.source,identity]))?;let sc=scope(s,meaning_mode(&m),&s.source,&binder,&s.language,s.time)?;let rs=meaning_roots(s,&mut graph,&m,&sc,&pin,0)?;for r in rs{graph.admit_alternative(r,pin.clone(),identity.clone(),Admission::CompetingCompleteReading,semantic_position(s),original_span(s))?;}}
  add_role_transfers(s,&mut graph,&roots,&pin)?;
  add_pragmatic_query_continuation(s,&mut graph,&roots,&pin)?;
+ add_current_role_priors(s,&mut graph,&roots,&pin)?;
  // A current explicitly reviewed binary receipt contributes only selected
  // original static source relationships. Preserve the accepted language
  // graph when the optional bounded source projection exceeds its extent.

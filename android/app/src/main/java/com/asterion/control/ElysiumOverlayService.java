@@ -64,6 +64,7 @@ public final class ElysiumOverlayService extends Service {
         if(screenTranslationDialog==null)return;
         if(passive||!translationVisible()||(screenVisualLease!=null?!screenVisualLease.current():screenTranslationPin==null||!screenTranslationPin.current())||
             screenLanguageScope!=null&&!screenLanguageScope.reuseAllowed().getAsBoolean()){retireScreenTranslation();return;}
+        if(screenVisualLease!=null)screenVisualLease.revalidateCharacterKnowledge();
         ui.postDelayed(this,250);
     }};
     private ControlCognitionRuntime runtime;
@@ -238,7 +239,7 @@ public final class ElysiumOverlayService extends Service {
         presence=floatingView;floating=new ElysiumFloatingCharacter(ui,reads,ElysiumOverlayService::canReceiveCharacter,floatingView::present);
         floating.enableClips((frame,draw,fail)->new ElysiumFloatingMotion(ui,frame,draw,fail));
         presence.setQuiet(settings.getBoolean("quiet",false));
-        presence.setOnClickListener(v->openWorkspace());
+        presence.setOnClickListener(v->openCanonicalConversation());
         presence.setOnLongClickListener(v->{setQuiet(!settings.getBoolean("quiet",false));return true;});
         presence.setAccessibilityDelegate(new View.AccessibilityDelegate(){
             @Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){
@@ -247,10 +248,12 @@ public final class ElysiumOverlayService extends Service {
                 for(Gesture.Nudge direction:Gesture.Nudge.values())
                     info.addAction(new AccessibilityNodeInfo.AccessibilityAction(direction.action,direction.label));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000005,"Toggle Elysium quiet mode"));
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000006,"Open Work workspace"));
             }
             @Override public boolean performAccessibilityAction(View host,int action,android.os.Bundle args){
                 if(action==AccessibilityNodeInfo.ACTION_DISMISS){hide();return true;}
                 if(action==0x01000005){setQuiet(!settings.getBoolean("quiet",false));return true;}
+                if(action==0x01000006){openWorkspace();return true;}
                 for(Gesture.Nudge direction:Gesture.Nudge.values())if(action==direction.action){
                     cancelGesture(true);
                     // Round the positive distance once. Rounding signed dp values
@@ -407,7 +410,7 @@ public final class ElysiumOverlayService extends Service {
         PendingIntent hide=actionNotice(HIDE,2138,flags),observe=actionNotice(OBSERVE,2140,flags);
         PendingIntent controls=passive?actionNotice(INTERACTIVE,2141,flags):actionNotice(QUIET,2139,flags);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Elysium is visible")
-            .setContentText(passive?"Viewing only · use notification controls":"Native presence · drag to move · tap to open Control").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentText(passive?"Viewing only · notification opens Work":"Tap Elysium to chat · notification opens Work").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(null,"Observe",observe).build()).addAction(new Notification.Action.Builder(null,passive?"Enable touch":"Toggle quiet",controls).build())
             .addAction(new Notification.Action.Builder(null,"Hide",hide).build()).build();
     }
@@ -597,6 +600,18 @@ public final class ElysiumOverlayService extends Service {
         final ControlCognitionRuntime.ScreenLanguageScope selected=screenLanguageScope;
         return (request,context,turns,cancelled)->runtime.answerElysiumVisualJob(request,context,turns,cancelled,selected);
     }
+    private void chooseCharacterKnowledge(long ticket,ElysiumScreenUnderstanding.Lease lease,Runnable selected){
+        java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&lease.current()&&translationVisible();
+        if(!valid.getAsBoolean())return;
+        ElysiumFloatingCharacter.ReviewedPresentation displayed=floating==null?null:floating.reviewPresentation();
+        String token=ElysiumSourceSelectionActivity.chooseCharacter(this,valid,displayed,selection->{
+            if(!valid.getAsBoolean())return;
+            try{lease.selectCharacterKnowledge(selection.original(),selection.includeDisplayedRepresentation()?displayed:null);selected.run();}
+            catch(Exception unavailable){Toast.makeText(this,"The selected character Knowledge source could not be admitted.",Toast.LENGTH_LONG).show();}
+        });
+        lease.trackSourceSelection(token);
+        if(token==null)Toast.makeText(this,"Character source selection is unavailable.",Toast.LENGTH_SHORT).show();
+    }
     private void talkVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){
         if(ticket!=screenTranslationEpoch.get()||lease!=screenVisualLease||!lease.current())return;
         android.widget.LinearLayout content=new android.widget.LinearLayout(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
@@ -606,6 +621,7 @@ public final class ElysiumOverlayService extends Service {
         heard.setTextIsSelectable(true);answer.setTextIsSelectable(true);content.addView(state);content.addView(heard);content.addView(answer);
         android.widget.Button start=new android.widget.Button(content.getContext()),finish=new android.widget.Button(content.getContext()),stop=new android.widget.Button(content.getContext());
         start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);content.addView(finish);content.addView(stop);android.widget.Button interrupt=new android.widget.Button(content.getContext());interrupt.setText("Interrupt reply and continue");content.addView(interrupt);
+        android.widget.Button sourceOptions=new android.widget.Button(content.getContext());sourceOptions.setText("Dialogue sources…");content.addView(sourceOptions);
         android.widget.ScrollView scroll=new android.widget.ScrollView(content.getContext());scroll.addView(content);
         android.app.AlertDialog dialog=translationDialog().setTitle("Elysium · visual conversation").setView(scroll).setNegativeButton("Close",null).setNeutralButton("Text follow-up",(d,k)->{
             ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=null;if(old!=null)old.close();
@@ -631,6 +647,23 @@ public final class ElysiumOverlayService extends Service {
             });
         ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=session;if(old!=null)old.close();
         start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText("Stopped. The selected screen remains available for a text or voice follow-up.");});
+        sourceOptions.setOnClickListener(v->{
+            session.stop();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
+            labels.add(session.sourceCandidateCurrent()?"Replace source-fitted generic voice candidate":"Select source-fitted generic voice candidate");
+            actions.add(()->{
+                java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible();
+                String token=ElysiumSourceSelectionActivity.chooseVoice(this,valid,session::selectSynthesisCandidate);lease.trackSourceSelection(token);
+                if(token==null)state.setText("Local synthesis source selection is unavailable.");
+            });
+            if(session.sourceCandidateCurrent()){labels.add("Use generic local voice instead");actions.add(()->session.selectSynthesisCandidate(null));}
+            labels.add(lease.hasCharacterKnowledge()?"Replace character Knowledge text":"Select character Knowledge text");
+            actions.add(()->chooseCharacterKnowledge(ticket,lease,()->state.setText("Owner-reviewed character Knowledge attached to this live dialogue.")));
+            if(lease.hasCharacterKnowledge()){labels.add("Remove character Knowledge");actions.add(()->{lease.retireCharacterKnowledge();state.setText("Character Knowledge retired; shared Control intelligence remains active.");});}
+            android.app.AlertDialog sources=translationDialog().setTitle("Dialogue sources · current lease").setItems(labels.toArray(new String[0]),(d,i)->{
+                if(ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current())actions.get(i).run();
+            }).setNegativeButton("Close",null).create();
+            sources.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);sources.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);sources.show();
+        });
     }
     private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){
         android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
@@ -638,10 +671,19 @@ public final class ElysiumOverlayService extends Service {
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         android.app.AlertDialog dialog=translationDialog().setTitle("Ask Elysium about the visual screen")
             .setMessage("Uses the frozen, consented screen preview and Control’s local intelligence, including its current verified language model when history reuse is enabled. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.")
-            .setView(question).setNegativeButton("Cancel",null).setPositiveButton("Ask",(d,i)->{
+            .setView(question).setNegativeButton("Cancel",null).setNeutralButton("Character Knowledge",null).setPositiveButton("Ask",(d,i)->{
                 String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
             }).create();
-        if(!showVisualDialog(dialog,ticket,lease))retireScreenTranslation();
+        if(!showVisualDialog(dialog,ticket,lease)){retireScreenTranslation();return;}
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            if(!lease.hasCharacterKnowledge()){chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show());return;}
+            android.app.AlertDialog source=translationDialog().setTitle("Character Knowledge · current dialogue")
+                .setItems(new String[]{"Replace reviewed text","Remove current character Knowledge"},(d,i)->{
+                    if(i==0)chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show());
+                    else{lease.retireCharacterKnowledge();Toast.makeText(this,"Character Knowledge retired.",Toast.LENGTH_SHORT).show();}
+                }).setNegativeButton("Close",null).create();
+            source.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);source.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);source.show();
+        });
     }
     private void reasonVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String question){
         android.app.AlertDialog progress=translationDialog().setTitle("Elysium").setMessage("Considering the original visual screen locally.").setNegativeButton("Stop",null).create();
@@ -862,6 +904,18 @@ public final class ElysiumOverlayService extends Service {
             }
             Toast.makeText(this,observationMessage(result),Toast.LENGTH_LONG).show();
         });
+    }
+    /** The embodiment is an entry to the existing AssistantSession, not
+     * another chat mode, a new project or a screen/camera/microphone grant.
+     * REORDER_TO_FRONT preserves the existing canonical conversation host
+     * including its unsent draft and current durable Work/review state. */
+    private void openCanonicalConversation(){
+        if(!translationVisible()||passive)return;
+        // A selected screen dialogue is intentionally volatile; opening the
+        // ordinary conversation never imports its private source contents.
+        if(screenTranslationDialog!=null||screenVisualLease!=null)retireScreenTranslation();
+        try{startActivity(new Intent(this,AssistantActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
+        catch(RuntimeException denied){Toast.makeText(this,"Open the conversation from Asterion Control.",Toast.LENGTH_SHORT).show();}
     }
     private void openWorkspace(){
         try{startActivity(new Intent(this,ControlCognitionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));}

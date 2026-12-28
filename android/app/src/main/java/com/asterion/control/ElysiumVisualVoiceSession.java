@@ -37,6 +37,15 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private long ownerInterruptedEpoch;
     private JSONObject previousPlaybackInterruption;
     private Runnable unlink;
+    private ElysiumVoiceCandidate synthesisCandidate;
+    void selectSynthesisCandidate(ElysiumVoiceCandidate selected){
+        if(closed){if(selected!=null)selected.close();return;}
+        stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=selected;
+        if(selected!=null)view.state(selected.label()+" selected. Source applicability will be checked natively for every answer; not a qualified character voice.");
+        else view.state("Generic experimental local synthesis selected.");
+    }
+    boolean sourceCandidateCurrent(){return synthesisCandidate!=null&&synthesisCandidate.current();}
+
     private final Runnable monitor=this::monitor;
     ElysiumVisualVoiceSession(Context owner,ElysiumScreenUnderstanding.Lease lease,ElysiumScreenUnderstanding.Engine engine,BooleanSupplier ownerVisible,View view){
         app=owner.getApplicationContext();this.lease=lease;this.engine=engine;this.ownerVisible=ownerVisible;this.view=view;microphone=new NativeVoiceMicrophone(app);
@@ -113,8 +122,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             });return true;}catch(RuntimeException rejected){return false;}
                         }
                         @Override public void cancel(long turn){if(turn==epoch)cancelPending();}
-                    });
-                    runtime.selectVoice("asterion.experimental.formant",true);begin();
+                    },synthesisCandidate);
+                    runtime.selectVoice(synthesisCandidate==null?"asterion.experimental.formant":synthesisCandidate.voice(),true);begin();
                 }catch(RuntimeException denied){stop();view.state("The exact local microphone or playback session could not open.");}
             });
         });
@@ -163,7 +172,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         ui.postDelayed(monitor,150);
     }
     private void cancelPending(){
-        dialogueGeneration.incrementAndGet();Future<?> old=pending;pending=null;if(old!=null)old.cancel(true);
+        dialogueGeneration.incrementAndGet();Future<?> old=pending;pending=null;if(old!=null)old.cancel(true);lease.cancelActiveTurn();
     }
     private void retireArticulation(){Runnable old=unlink;unlink=null;if(old!=null)old.run();}
     void finish(){if(!closed&&runtime!=null)microphone.finish(epoch);}
@@ -188,7 +197,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){
-        if(closed)return;closed=true;stop();ui.removeCallbacksAndMessages(null);work.shutdownNow();
+        if(closed)return;closed=true;stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=null;ui.removeCallbacksAndMessages(null);work.shutdownNow();
         try{microphone.close();}catch(RuntimeException uncertain){android.widget.Toast.makeText(app,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();}
     }
 }

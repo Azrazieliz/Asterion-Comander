@@ -211,9 +211,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
         "voice.input"=>{
             let(handle,slot)=lookup(q)?;check(&slot)?;
             let first=u64_field(q,"firstSample")?;
-            let raw=q["pcm"].as_array().ok_or("E_TYPE: signed PCM16 array required")?;
-            if raw.len()>32768{return Err("E_RESOURCE: PCM chunk exceeds 32768 interleaved samples".into());}
-            let pcm:Vec<i16>=raw.iter().map(|v|v.as_i64().and_then(|n|i16::try_from(n).ok()).ok_or("E_TYPE: PCM sample outside signed 16-bit range".into())).collect::<Result<_,String>>()?;
+            let pcm=input_pcm(q)?;
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
             if s.synth.is_some(){return Err("E_STATE: microphone PCM cannot share a synthesis turn without verified echo rejection; use a new authorized turn".into());}
             let mut resample_gap=Value::Null;
@@ -444,6 +442,38 @@ fn validate_playback(q:&Value)->Result<Value,String>{
 // Host-native streaming transport uses one compact PCM16 byte encoding
 // instead of thousands of JSON integer objects per audio quantum. The
 // native audio clock, exact sample count and articulation remain unchanged.
+/// Decode the same signed little-endian PCM stream without constructing a
+/// JSON value per sample. Count, exact canonical padding and every original
+/// interleaved sample remain checked before native clock/acoustic admission.
+fn input_pcm(q:&Value)->Result<Vec<i16>,String>{
+ const MAX:usize=32768;
+ if q.get("pcmTransport").is_none(){
+  if q.get("pcmBase64").is_some()||q.get("sampleCount").is_some(){return Err("E_TYPE: compact PCM requires explicit transport".into());}
+  let raw=q["pcm"].as_array().ok_or("E_TYPE: signed PCM16 array required")?;
+  if raw.len()>MAX{return Err("E_RESOURCE: PCM chunk exceeds 32768 interleaved samples".into());}
+  return raw.iter().map(|v|v.as_i64().and_then(|n|i16::try_from(n).ok()).ok_or("E_TYPE: PCM sample outside signed 16-bit range".into())).collect();
+ }
+ if q["pcmTransport"]!="base64-le16"||q.get("pcm").is_some(){return Err("E_TYPE: one exact PCM16 transport required".into());}
+ let count=q["sampleCount"].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_TYPE: exact interleaved PCM sampleCount required")?;
+ if count>MAX{return Err("E_RESOURCE: PCM chunk exceeds 32768 interleaved samples".into());}
+ let encoded=q["pcmBase64"].as_str().ok_or("E_TYPE: exact base64 PCM bytes required")?.as_bytes();let bytes=count*2;
+ if encoded.len()!=bytes.div_ceil(3)*4{return Err("E_TYPE: compact PCM extent changed".into());}
+ let value=|b:u8|match b{b'A'..=b'Z'=>Some(b-b'A'),b'a'..=b'z'=>Some(b-b'a'+26),b'0'..=b'9'=>Some(b-b'0'+52),b'+'=>Some(62),b'/'=>Some(63),_=>None};
+ let mut pcm=Vec::<i16>::with_capacity(count);let mut pending=None;let mut written=0usize;
+ let mut append=|b:u8|{if let Some(lo)=pending.take(){pcm.push(i16::from_le_bytes([lo,b]));}else{pending=Some(b);}written+=1;};
+ for(i,chunk)in encoded.chunks_exact(4).enumerate(){
+  let remaining=bytes-i*3;let width=remaining.min(3);
+  let a=value(chunk[0]).ok_or("E_TYPE: invalid compact PCM alphabet")?;let b=value(chunk[1]).ok_or("E_TYPE: invalid compact PCM alphabet")?;
+  append(a<<2|b>>4);
+  if width==1{if chunk[2]!=b'='||chunk[3]!=b'='||b&15!=0{return Err("E_TYPE: noncanonical compact PCM final padding".into());}continue;}
+  let c=value(chunk[2]).ok_or("E_TYPE: invalid compact PCM alphabet")?;append(b<<4|c>>2);
+  if width==2{if chunk[3]!=b'='||c&3!=0{return Err("E_TYPE: noncanonical compact PCM final padding".into());}continue;}
+  let d=value(chunk[3]).ok_or("E_TYPE: invalid compact PCM alphabet")?;append(c<<6|d);
+ }
+ drop(append);
+ if written!=bytes||pending.is_some()||pcm.len()!=count{return Err("E_TYPE: compact PCM sample extent changed".into());}
+ Ok(pcm)
+}
 fn compact_pcm(samples:&[i16])->String{
  const ALPHABET:&[u8;64]=b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
  let mut out=String::with_capacity(samples.len().saturating_mul(2).div_ceil(3).saturating_mul(4));let mut pending=[0u8;3];let mut len=0usize;

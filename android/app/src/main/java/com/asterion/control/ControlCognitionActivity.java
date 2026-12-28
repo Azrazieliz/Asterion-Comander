@@ -31,6 +31,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -1772,7 +1773,7 @@ public final class ControlCognitionActivity extends Activity {
                 presenceCard.addView(button("Stop contextual movement",()->{ElysiumOverlayService.stopContextualMotion();renderBody();}));
             }
         }
-        gap(presenceCard,10);presenceCard.addView(text("With Elysium touch enabled, drag to reposition. Pinch to change size. Long-press for quiet mode. Tap to return here. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
+        gap(presenceCard,10);presenceCard.addView(text("With Elysium touch enabled, drag to reposition. Pinch to change size. Long-press for quiet mode. Tap Elysium to continue the existing conversation; the notification and conversation’s Workspace control open Work. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
         gap(presenceCard,14);presenceCard.addView(text("Presence size",14,DesignSystem.TEXT,true));
         presenceCard.addView(presenceSizeControl(prefs),lp(-1,48));card(presenceCard);
         LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversation requires an independently accepted local speech model. Opening the panel does not start recording.");
@@ -2459,21 +2460,30 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void showSequenceWorkReview(String project,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout,JSONObject suggested){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.addView(editor("Selected originals remain local. The gated-memory, factorized-vocabulary candidate is not activated automatically; Work checkpoints progress and assesses untouched groups.",true));
-        EditText language=editor("Source language code (und for mixed languages)",false);language.setText("und");form.addView(language);
+        EditText language=editor("Default source language code (und if unknown)",false);language.setText("und");form.addView(language);
+        JSONObject sourceRows=state.optJSONObject("sources");java.util.LinkedHashMap<String,EditText> originalLanguages=new java.util.LinkedHashMap<>();java.util.LinkedHashMap<String,android.widget.CheckBox> annotatedSources=new java.util.LinkedHashMap<>();
+        for(java.util.List<String> partition:List.of(fit,selection,heldout))for(String sourceId:partition){JSONObject row=sourceRows==null?null:sourceRows.optJSONObject(sourceId);String label=row==null?sourceId:row.optString("uri",sourceId);try{String name=Uri.parse(label).getLastPathSegment();if(name!=null)label=name.substring(name.lastIndexOf('/')+1);}catch(RuntimeException ignored){}if(label.length()>80)label=label.substring(0,80);
+            TextView title=new TextView(this);title.setText((fit.contains(sourceId)?"Fit":selection.contains(sourceId)?"Selection":"Independent assessment")+" · "+label);form.addView(title);EditText sourceLanguage=editor("Original language code (blank uses default)",false);form.addView(sourceLanguage);originalLanguages.put(sourceId,sourceLanguage);
+            if(row!=null&&"project".equals(row.optString("kind"))&&row.optString("conversation_id").isEmpty()){android.widget.CheckBox annotation=new android.widget.CheckBox(this);annotation.setText("Admit this exact original human-annotated CoNLL-U source");annotation.setChecked(false);form.addView(annotation);annotatedSources.put(sourceId,annotation);}
+        }
+        EditText roleCapacity=editor("Maximum structural role classes if annotated fitting sources selected",false);roleCapacity.setText("256");form.addView(roleCapacity);
         JSONObject cfg=suggested.optJSONObject("configuration");if(cfg==null)cfg=new JSONObject();
         TextView capacity=new TextView(this);capacity.setText(suggested.has("parameterCountAtVocabularyLimit")?String.format(Locale.ROOT,"Current physical-memory estimate: %,d parameter slots; %.0f MiB reservation. Actual training speed and quality remain unqualified.",suggested.optLong("parameterCountAtVocabularyLimit"),suggested.optLong("estimatedReservationBytes")/(double)(1L<<20)):"Architecture capacity depends on actual physical memory.");form.addView(capacity);
         EditText width=editor("Sequence width",false);width.setText(String.valueOf(cfg.optInt("width",64)));form.addView(width);EditText depth=editor("Recurrent depth",false);depth.setText(String.valueOf(cfg.optInt("depth",2)));form.addView(depth);EditText heads=editor("Attention heads (0 disables)",false);heads.setText(String.valueOf(cfg.optInt("attention_heads",4)));form.addView(heads);EditText context=editor("Context tokens",false);context.setText(String.valueOf(cfg.optInt("context",64)));form.addView(context);EditText vocab=editor("Learned vocabulary limit",false);vocab.setText(String.valueOf(cfg.optInt("vocabulary",1024)));form.addView(vocab);
         JSONArray predecessors;try{predecessors=runtime.reviewedSequenceEvolutionChoices(project);}catch(Exception unavailable){predecessors=new JSONArray();}
         final JSONArray priorChoices=predecessors;
-        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Review local native communication learning").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Queue reviewed Work",null);
+        android.widget.ScrollView scopeScroll=new android.widget.ScrollView(this);scopeScroll.addView(form);
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Review local native communication learning").setView(scopeScroll).setNegativeButton("Cancel",null).setPositiveButton("Queue reviewed Work",null);
         if(priorChoices.length()>0)builder.setNeutralButton("Evolve reviewed predecessor",null);
         AlertDialog dialog=builder.create();
         dialog.setOnShowListener(ignored->{
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{
                 JSONObject config=new JSONObject().put("width",Integer.parseInt(width.getText().toString().strip())).put("depth",Integer.parseInt(depth.getText().toString().strip())).put("attention_heads",Integer.parseInt(heads.getText().toString().strip())).put("context",Integer.parseInt(context.getText().toString().strip())).put("vocabulary",Integer.parseInt(vocab.getText().toString().strip())).put("gated_memory",true).put("factored_output",true).put("adaptive_optimizer",true);
-                String code=language.getText().toString().strip();if(code.isBlank()){showNotice("Enter the source language or und for mixed sources.");return;}dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitSequenceWork(project,code,fit,selection,heldout,config)),r->{select("Work");toast("Native candidate study queued");refresh();});
+                String code=language.getText().toString().strip();if(code.isBlank()){showNotice("Enter the source language or und for unknown sources.");return;}JSONObject perSource=new JSONObject();JSONArray annotated=new JSONArray();boolean fitAnnotated=false;for(java.util.Map.Entry<String,EditText> entry:originalLanguages.entrySet()){String selected=entry.getValue().getText().toString().strip();if(!selected.isBlank())perSource.put(entry.getKey(),selected);android.widget.CheckBox box=annotatedSources.get(entry.getKey());if(box!=null&&box.isChecked()){annotated.put(entry.getKey());fitAnnotated|=fit.contains(entry.getKey());}}
+                if(annotated.length()>0&&!fitAnnotated){showNotice("A structural role candidate requires original annotated fitting sources; independent sources cannot supply fitting labels.");return;}if(fitAnnotated)config.put("structural_role_classes",Integer.parseInt(roleCapacity.getText().toString().strip()));config.put("ownerOriginalLanguageBySource",perSource).put("ownerOriginalAnnotatedSourceIds",annotated);dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitSequenceWork(project,code,fit,selection,heldout,config)),r->{select("Work");toast("Native candidate study queued");refresh();});
             }catch(Exception invalid){showNotice("Enter valid numeric configuration dimensions.");}});
             if(priorChoices.length()>0)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+                if(originalLanguages.values().stream().anyMatch(field->!field.getText().toString().strip().isBlank())||annotatedSources.values().stream().anyMatch(android.widget.CheckBox::isChecked)){showNotice("Queue the new explicitly typed source study instead; predecessor evolution keeps its original source interpretation policy.");return;}
                 String code=language.getText().toString().strip();if(code.isBlank()){showNotice("Enter the source language or und for mixed sources.");return;}
                 String[] labels=new String[priorChoices.length()];
                 for(int i=0;i<labels.length;i++){JSONObject prior=priorChoices.optJSONObject(i);String pin=prior.optString("checkpointSha256","");JSONObject priorConfig=prior.optJSONObject("configuration");labels[i]="Reviewed checkpoint "+pin.substring(0,Math.min(12,pin.length()))+" · "+(priorConfig==null?"":priorConfig.optInt("width")+" × "+priorConfig.optInt("depth"));}

@@ -11,6 +11,11 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     NativeVoiceKernelEngine withForegroundPronunciationConsent(){allowApproximate=true;return this;}
     interface ReadingSource { JSONObject project(String text)throws Exception;void validate()throws Exception; }
     private ReadingSource readingSource;
+    private ElysiumVoiceCandidate synthesisCandidate;
+    NativeVoiceKernelEngine withExplicitSynthesisCandidate(ElysiumVoiceCandidate source){
+        if(candidateJson!=null||readingSource!=null||source==null||!source.current())throw new IllegalArgumentException("exact reviewed generic synthesis candidate required");
+        synthesisCandidate=source;return this;
+    }
     NativeVoiceKernelEngine withExplicitReadbackReadings(ReadingSource source){
         if(candidateJson!=null||acceptedBinding!=null||source==null)throw new IllegalArgumentException("Unbound synthesis-only reading source required");
         readingSource=source;return this;
@@ -169,9 +174,16 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     @Override public boolean sourceTurnTimingSupported(){return acceptedBinding!=null;}
     @Override public void input(NativeVoiceRuntime.NativeId id,long firstSample,short[] samples)throws Exception{inputProgress(id,firstSample,samples);}
     @Override public NativeVoiceRuntime.NativeTurnTiming inputProgress(NativeVoiceRuntime.NativeId id, long firstSample, short[] samples) throws Exception {
-        JSONArray pcm = new JSONArray();
-        for (short sample : samples) pcm.put((int) sample);
-        JSONObject result = call(request("voice.input", id).put("firstSample", firstSample).put("pcm", pcm));
+        if(samples==null||samples.length>32768)throw new IllegalArgumentException("exact native PCM chunk extent");
+        // Preserve the exact interleaved signed samples and source clock;
+        // the microphone remains the only capture authority.
+        byte[] pcm=new byte[samples.length*2];
+        JSONObject result;
+        try{
+            for(int i=0;i<samples.length;i++){short value=samples[i];pcm[i*2]=(byte)value;pcm[i*2+1]=(byte)(value>>>8);}
+            result=call(request("voice.input",id).put("firstSample",firstSample).put("pcmTransport","base64-le16").put("sampleCount",samples.length)
+                .put("pcmBase64",android.util.Base64.encodeToString(pcm,android.util.Base64.NO_WRAP)));
+        }finally{java.util.Arrays.fill(pcm,(byte)0);}
         observeCandidate(id, result);
         if (acceptedBinding == null)return null;
         verifyAccepted(id, result);JSONObject t=result.optJSONObject("actualNativeSourceTurnTimingObservation");if(t==null)return null;
@@ -260,20 +272,22 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576)
                 throw new IllegalArgumentException("Complete reading projection exceeds native voice request extent");
         }
+        if(synthesisCandidate!=null){if(!allowed)throw new SecurityException("experimental synthesis candidate not selected");synthesisCandidate.apply(speech,voiceId);}
         JSONObject result=call(speech);
+        if(synthesisCandidate!=null){try{synthesisCandidate.verify(result);}catch(Exception changed){try{call(request("voice.stop",id).put("reason","source-candidate-changed"));}catch(Exception ignored){}throw changed;}}
         JSONObject phraseClock=result.optJSONObject("actualNativeExpressionPhraseClock");
         String exactClock=phraseClock!=null&&"asterion.control.native-expression-phrase-clock/1".equals(phraseClock.optString("schema"))&&textDigest(text).equals(phraseClock.optString("actualSpeakableTextSha256"))?phraseClock.toString():null;
         return new NativeVoiceRuntime.Format(Math.toIntExact(unsignedInteger(result, "sampleRate")),Math.toIntExact(unsignedInteger(result, "channels")),exactClock);
     }
     @Override public void validatePlayback(NativeVoiceRuntime.NativeId id) throws Exception {
-        if(readingSource!=null)readingSource.validate();
+        if(readingSource!=null)readingSource.validate();if(synthesisCandidate!=null&&!synthesisCandidate.current())throw new SecurityException("synthesis_candidate_retired");
         JSONObject result = call(request("voice.synthesis.validatePlayback", id));
         if (unsignedInteger(result, "handle") != id.handle() || unsignedInteger(result, "epoch") != id.epoch()
                 || !exactBoolean(result, "speechCurrent"))
             throw new IllegalStateException("E_ACCEPTANCE_STALE: playback lease changed");
     }
     @Override public NativeVoiceRuntime.Chunk readSpeech(NativeVoiceRuntime.NativeId id, int maximumSamples) throws Exception {
-        if(readingSource!=null)readingSource.validate();
+        if(readingSource!=null)readingSource.validate();if(synthesisCandidate!=null&&!synthesisCandidate.current())throw new SecurityException("synthesis_candidate_retired");
         JSONObject result = call(request("voice.synthesis.read", id).put("maxSamples", maximumSamples).put("pcmTransport","base64-le16"));
         long firstSample = unsignedInteger(result, "firstSample");
         int sampleRate = Math.toIntExact(unsignedInteger(result, "sampleRate"));

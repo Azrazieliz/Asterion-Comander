@@ -37,7 +37,8 @@ impl Checkpoint{
  pub(super) fn target_hidden_gradient_raw(&self,h:&[f32],target:usize)->(f32,Vec<f32>){let mut output=self.exact_target_raw(h,target);let confidence=output.confidence;let d=self.config.width;let mut dy=vec![0.;d];if let Some((g,mut groups))=output.group.take(){groups[g]-=1.;let start=self.factor_offset();for(i,&e)in groups.iter().enumerate(){let row=start+i*d;numerics::axpy(&mut dy,&self.weights[row..row+d],e);}}output.tokens[target-output.start]-=1.;for(i,&e)in output.tokens.iter().enumerate(){let row=(output.start+i)*d;numerics::axpy(&mut dy,&self.weights[row..row+d],e);} (confidence,dy)}
  /// Complete distribution for legacy diagnostic consumers; the operational
  /// fit/generate/assessment paths use the exact targeted methods below.
- pub(super) fn output_probabilities(&self,h:&[f32])->Vec<f32>{let adapted=self.adapted_output(h);let h=adapted.as_ref();
+ pub(super) fn output_probabilities(&self,h:&[f32])->Vec<f32>{let adapted=self.adapted_output(h);self.output_probabilities_raw(adapted.as_ref())}
+ pub(super) fn output_probabilities_raw(&self,h:&[f32])->Vec<f32>{
     if !self.config.factored_output{return self.dense_tokens(h);}
     let gp=self.group_probabilities(h);let mut out=Vec::with_capacity(self.pieces.len());
     for(g,&p)in gp.iter().enumerate(){out.extend(self.group_tokens(h,g).into_iter().map(|q|p*q));}out

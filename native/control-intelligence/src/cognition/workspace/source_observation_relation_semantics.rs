@@ -57,6 +57,7 @@ pub(in crate::cognition::workspace) fn qualify(relation:&str,attrs:&[Value],a:&[
 pub(in crate::cognition::workspace) fn qualify_recording(relation:&str,attrs:&[Value],a:&Value,b:&Value,root:&str,an:&str,bn:&str)->Option<Meaning>{
  use super::source_native_recording_frame_projection as projection;
  let (w,m)=match relation{
+  "source-conditional-native-held-shared-sample-role-correspondence"=>{let w=projection::shared_epoch(a,b,root,an,bn)?;(w,meaning("source_original_shared_sample_role_correspondence","source_original_shared_sample_role_correspondence","original-source-role-correspondence","conditional-same-original-sample-role-correspondence-between-epochs","conditional-same-original-sample-role-correspondence-between-epochs",true,true))},
   "source-conditional-native-adjacent-original-track-role-recurrence"=>{if an!=bn{return None;}let w=projection::adjacent(a,b,root,an)?;(w,meaning("source_original_track_role_recurrence","source_original_track_role_recurrence","original-source-role-correspondence","conditional-adjacent-original-source-track-role-recurrence","conditional-adjacent-original-source-track-role-recurrence",true,true))},
   "source-conditional-native-guarded-projected-role-center-left-of"=>{let w=projection::center_receipt(a,b,root,an,bn,0)?;(w,meaning("source_guarded_projected_role_center_left_of","source_guarded_projected_role_center_right_of","guarded-native-projected-horizontal-center-order","first-estimated-source-centre-left-of-second-under-guard","second-estimated-source-centre-left-of-first-under-guard",false,false))},
   "source-conditional-native-guarded-projected-role-center-above"=>{let w=projection::center_receipt(a,b,root,an,bn,1)?;(w,meaning("source_guarded_projected_role_center_above","source_guarded_projected_role_center_below","guarded-native-projected-vertical-center-order","first-estimated-source-centre-above-second-under-guard","second-estimated-source-centre-above-first-under-guard",false,false))},
@@ -80,6 +81,7 @@ pub(in crate::cognition::workspace) fn describe(predicate:&str,a:&str,b:&str)->O
  "source_visible_foreground_of"=>format!("the visible membership {a} lies in front of the terminating visible contour of {b}"),
  "source_visible_contour_continuation"=>format!("visible contours at {a} and {b} support a continuation across the intervening membership"),
  "source_sampled_subregion_contains"=>format!("original sampled source extent {a} contains subdivision {b}"),
+ "source_original_shared_sample_role_correspondence"=>format!("the source observations {a} and {b} conditionally represent the same original sampled role across independently tracked source windows, supported by held raw-pixel correspondences"),
  "source_original_track_role_recurrence"=>format!("the independently observed source positions {a} and {b} conditionally recur in the same native role track across adjacent original samples"),
  "source_original_role_recurrence"=>format!("the corresponding source structures at {a} and {b} have reciprocal observed recurrence support"),
  "source_original_structure_persistence_without_unique_identity"=>format!("part of the source structure persists from {a} to {b}, but the role correspondence remains non-unique"),
@@ -97,7 +99,7 @@ pub(in crate::cognition::workspace) fn state_predicates(family:&str)->&'static[&
  "visible-layer-order"=>&["source_visible_foreground_of","source_visible_behind"],
  "visible-contour-continuation"=>&["source_visible_contour_continuation"],
  "visible-sampled-subdivision"=>&["source_sampled_subregion_contains","source_sampled_subregion_of"],
- "original-source-role-correspondence"=>&["source_original_role_recurrence","source_original_track_role_recurrence"],
+ "original-source-role-correspondence"=>&["source_original_role_recurrence","source_original_track_role_recurrence","source_original_shared_sample_role_correspondence"],
  "original-source-structure-persistence"=>&["source_original_structure_persistence_without_unique_identity"],
  _=>&[]
  }

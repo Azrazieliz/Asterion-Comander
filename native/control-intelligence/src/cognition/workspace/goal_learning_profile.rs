@@ -40,7 +40,7 @@ pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,obse
  }
  let payload=json!({"schema":"asterion.control.original-goal-execution-role-profile-candidate/1","originalObjective":objective,"originalSource":root,
   "originalObjectiveSha256":sha(objective),"originalGoalDraftDigest":goal["digest"],"selectedCapabilityDigest":digest,"selectedOutputRole":selected["outputPath"],"selectedOutputShape":selected["shape"],
-  "actualGraphCapabilityDigests":ids.values().copied().collect::<BTreeSet<_>>(),"typedGoalDependencyRoles":links,"actualCapabilityContracts":contracts,"actualStageRoles":nodes.iter().map(|n|json!({"nodeId":n["id"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"originalSelectedNode":selected["node"],"originalTypedStageLinks":b["links"],"originalSourceContentPins":original_pins,
+  "actualGraphCapabilityDigests":ids.values().copied().collect::<BTreeSet<_>>(),"typedGoalDependencyRoles":links,"actualCapabilityContracts":contracts,"actualStageRoles":nodes.iter().map(|n|json!({"nodeId":n["id"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"originalSelectedNode":selected["node"],"originalTypedStageLinks":b["links"],"actualOriginalInputBindingReceipts":b["inputBindings"],"originalSourceContentPins":original_pins,
   "sourceDependencies":roots,"historicalInputOrOutputValuesRetained":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false});
  Ok(json!({"body":payload,"digest":sha(&payload.to_string())}))
 }

@@ -95,6 +95,7 @@ fn recurrence_support(r:&Relation)->f64{
  // This is a recurrence hypothesis from adjacent independently observed
  // original sample role geometries, supported by source patch arbitration.
  // The score is a structural inference preference, not identity probability.
+ if r.source_relation=="source-conditional-native-held-shared-sample-role-correspondence"&&r.source_attributes.iter().any(|a|a["schema"]=="asterion.control.native-original-shared-sample-role-correspondence/1"&&a["actualOriginalSampleUnusedForPairing"]==true&&a["actualSameOriginalSampleNotAdditionalIndependentObservation"]==true&&a["physicalObjectIdentityOrMotionEstablished"]==false){return 1.24;}
  if r.source_relation=="source-conditional-native-adjacent-original-track-role-recurrence"&&r.source_attributes.iter().any(|a|a["actualConditionalNativeOriginalRoleTrackSampleRecurrence"]==true&&a["actualMissingSourceSamplesNotInterpolated"]==true&&a["physicalObjectIdentityOrMotionEstablished"]==false){return 0.86;}
 
  if r.source_relation=="source-conditional-same-original-composite-panel-role-correspondence"&&r.source_attributes.iter().any(|a|a["conditionalMutuallyLeadingOriginalPanelRoleCorrespondence"]==true&&a["actualOriginalPanelCandidateComparisonsComplete"]==true){return 0.72;}
