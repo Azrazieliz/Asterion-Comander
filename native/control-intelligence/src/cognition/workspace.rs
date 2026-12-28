@@ -1215,7 +1215,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::intent_context_review(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::structural_analogy_first(s,grant,cancel)?{return Ok(());}
-            if s.pending.is_none()&&dialogue::concept_induction_first(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::concept_induction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::sequence_first(s,grant,cancel)?{return Ok(());}
@@ -1960,6 +1960,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 if dialogue::owner_defined_lexeme_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::existential_context_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::lexical_relation_explain(s,&lexical_grant,cancel)?{return Ok(());}
+                if dialogue::concept_induction_predict(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::source_event_perspective_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if let Some(reply)=dialogue::foreign_event_continuation_reply(s,&lexical_grant,cancel)?{s.responses.push(json!({"text":reply,"basis":"exact-source-event-continuation-proof"}));s.phase="done".into();s.blocker=Value::Null;return Ok(());}
                 if dialogue::foreign_event_response_first(s,&lexical_grant,cancel)?{return Ok(());}

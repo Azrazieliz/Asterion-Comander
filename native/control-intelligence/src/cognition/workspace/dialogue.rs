@@ -1430,7 +1430,8 @@ mod parallel_dialogue;
 pub(super) fn parallel_lexical_translation(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{parallel_dialogue::translation_candidate(s,grant,cancel)}
 
 mod concept_induction;
-pub(super) fn concept_induction_first(s:&mut Interaction)->Result<bool,String>{concept_induction::begin(s)}
+pub(super) fn concept_induction_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{concept_induction::begin(s,grant,cancel)}
+pub(super) fn concept_induction_predict(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{concept_induction::predict(s,grant,cancel)}
 pub(super) fn concept_induction_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{concept_induction::finish(s,grant,cancel)}
 
 pub(super) fn concept_induction_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){if let Err(detail)=concept_induction::observe(s,budget,cancel){if s.answers.is_object(){s.answers["nativeConceptFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
