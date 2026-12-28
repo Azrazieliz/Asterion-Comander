@@ -20,7 +20,9 @@ fn qualified_request(s:&Interaction,grant:&Value,budget:&mut u64,deferred:&mut b
  let words=|v:&str|v.to_lowercase().split(|c:char|!c.is_alphabetic()).filter(|w|!w.is_empty()).map(str::to_owned).collect::<Vec<_>>();
  let direct=|r:&Value|r["role"].as_str().is_some_and(|v|matches!(v,"obj"|"iobj"|"object"|"nsubj:pass"));
  for row in &requested{if row["negativeDirectiveSignal"]==true{continue;}if words(row["originalPredicate"].as_str().unwrap_or("")).iter().any(|v|creates.contains(&v.as_str()))&&row["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|direct(r)).any(|r|words(r["originalText"].as_str().unwrap_or("")).iter().any(|v|documents.contains(&v.as_str()))){return true;}}
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let language=s.language.split(['-','_']).next().unwrap_or("en");
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;
+ let cached=&s.discourse["actualNativeCurrentRequestLanguageSelection"];let explicit=s.language.split(['-','_']).next().unwrap_or("en");
+ let language=if matches!(explicit,"auto"|"en")&&cached["actualOriginalRequestSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&cached["actualOriginalRequestSource"]==s.source{cached["actualCandidateSourceLanguage"].as_str().unwrap_or("en")}else if explicit=="auto"{"en"}else{explicit};
  let model=if language=="en"{control_language_structure::embedded::model(memory).ok()}else{control_language_structure::multilingual_pack::get(language,memory).ok().flatten().map(|p|&p.model)};
  let Some(model)=model.filter(|v|contract["sourceStructureRevision"]==v.revision)else{return false;};
  let ontology=json!([{"operationId":"compose-publication","anchorConcepts":creates.iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).chain(documents.iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"}))).collect::<Vec<_>>()}]);

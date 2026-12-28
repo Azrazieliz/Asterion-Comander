@@ -12,6 +12,7 @@ pub(super) struct Cursor{
     fact_pins:BTreeMap<String,Value>,rule_pins:BTreeMap<String,Value>,state:ReasonState,
     query_checkpoint:Option<Value>,source_meaning_inventory_incomplete:bool,
     #[serde(default)] proof_closure_ready:bool,
+    #[serde(default)] replayed_question:Option<Value>,
 }
 fn sha(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
 fn exact_receipt(rows:&[(&str,&str,String,&str)],r:&Value)->Option<Value>{
@@ -24,7 +25,14 @@ fn exact_receipt(rows:&[(&str,&str,String,&str)],r:&Value)->Option<Value>{
 }
 pub(super) fn valid(s:&Interaction,local:bool)->Result<bool,String>{
     let Some(c)=&s.document_query_proof else{return Ok(s.phase!="document-original-query-proof");};
-    if c.schema!=SCHEMA||c.original_source!=s.source||c.original_text_sha256!=sha(&s.text)||c.original_source_offset!=s.source_text_origin_offset||s.phase!="document-original-query-proof"{return Ok(false);}
+    if c.schema!=SCHEMA||c.original_source!=s.source||s.phase!="document-original-query-proof"{return Ok(false);}
+    let exact=if let Some(replay)=&c.replayed_question{
+        replay["currentReferenceSha256"]==sha(&s.text)&&replay["currentReferenceSource"]==s.source&&replay["currentReferenceByteOffset"].as_u64()==Some(s.source_text_origin_offset)&&
+        !replay["originalQuestionSource"].as_str().unwrap_or("").is_empty()&&replay["originalQuestionSha256"]==c.original_text_sha256&&
+        s.meaning["originalReplayedDocumentQuestion"]["source"]==replay["originalQuestionSource"]&&s.meaning["originalReplayedDocumentQuestion"]["originalText"].as_str().is_some_and(|text|sha(text)==c.original_text_sha256)&&
+        s.meaning["originalReplayedDocumentQuestion"]["exactSourceScopeRevalidated"]==true
+    }else{c.original_text_sha256==sha(&s.text)&&c.original_source_offset==s.source_text_origin_offset};
+    if !exact{return Ok(false);}
     let refs=s.evidence.explanatory_document_refs()?;
     if !c.source_pins.iter().all(|(root,(pin,scope))|refs.iter().any(|(rr,ss,dd,_)|*rr==root.as_str()&&*ss==pin.as_str()&&dd==scope)){return Ok(false);}
     if !local{c.state.validate_resume()?;}
@@ -74,17 +82,27 @@ pub(super) fn begin(s:&mut Interaction,plan:&Value,grant:&Value,c:&AtomicBool)->
     // The branch has only currently exact original attributed source facts
     // and rules, never the owner's goal, world beliefs or historical answers.
     s.document_query_proof=Some(Cursor{schema:SCHEMA.into(),original_source:s.source.clone(),original_text_sha256:sha(&s.text),original_source_offset:s.source_text_origin_offset,
-        original_reading:reading,queries,source_pins,fact_pins,rule_pins,state,query_checkpoint:None,source_meaning_inventory_incomplete:inventory_incomplete,proof_closure_ready:false});
+        original_reading:reading,queries,source_pins,fact_pins,rule_pins,state,query_checkpoint:None,source_meaning_inventory_incomplete:inventory_incomplete,proof_closure_ready:false,replayed_question:None});
     s.phase="document-original-query-proof".into();s.blocker=Value::Null;s.pending=None;Ok(true)
 }
-fn result_pins(c:&Cursor,answer:&Value)->Result<Vec<String>,String>{
+/// The current owner reference and the original question are different
+/// sources. A discourse replay may resume the same proof only after its
+/// source packet has been revalidated by document_question_dialogue.
+pub(super) fn bind_replayed_question(s:&mut Interaction,original:&str,original_source:&str)->Result<(),String>{
+    let Some(cursor)=s.document_query_proof.as_mut()else{return Ok(());};
+    if cursor.original_source!=s.source||cursor.original_text_sha256!=sha(original)||s.meaning["originalReplayedDocumentQuestion"]["exactSourceScopeRevalidated"]!=true{return Err("E_INTEGRITY: original document replay binding".into());}
+    cursor.replayed_question=Some(json!({"currentReferenceSource":s.source,"currentReferenceSha256":sha(&s.text),"currentReferenceByteOffset":s.source_text_origin_offset,"originalQuestionSource":original_source,"originalQuestionSha256":sha(original)}));Ok(())
+}
+fn result_pins(c:&Cursor,answer:&Value,opposing:&[&Value])->Result<Vec<String>,String>{
     let mut targets=BTreeSet::<String>::new();let by_id=c.state.beliefs.iter().flatten().map(|b|(b.id.as_str(),b)).collect::<BTreeMap<_,_>>();
+    let mut collect=|e:&Value|->Result<(),String>{
+        if let Some(b)=e["belief"].as_str().and_then(|id|by_id.get(id)).copied(){for base in &b.bases{if let Some(pin)=c.fact_pins.get(base){targets.insert(digest("control.document-current-proof-source-pin",pin)?);}}
+        for rule in &b.rules_used{if let Some(pin)=c.rule_pins.get(rule){targets.insert(digest("control.document-current-proof-rule-pin",pin)?);}}}Ok(())
+    };
     for row in answer["conditionalSolutions"].as_array().into_iter().flatten(){
-        for e in row["evidence"].as_array().into_iter().flatten(){if let Some(id)=e["belief"].as_str(){
-            if let Some(b)=by_id.get(id).copied(){for base in &b.bases{if let Some(pin)=c.fact_pins.get(base){targets.insert(digest("control.document-current-proof-source-pin",pin)?);}}
-                for rule in &b.rules_used{if let Some(pin)=c.rule_pins.get(rule){targets.insert(digest("control.document-current-proof-rule-pin",pin)?);}}}
-        }}
-    }Ok(targets.into_iter().collect())
+        for e in row["evidence"].as_array().into_iter().flatten().chain(row["contraryEvidence"].as_array().into_iter().flatten()){collect(e)?;}
+    }
+    for e in opposing{collect(e)?;}Ok(targets.into_iter().collect())
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
     if !valid(s,true)?{return Err("E_REVISION: original document proof scope changed".into());}
@@ -105,9 +123,21 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     let result=query::execute(&cursor.state,&cursor.queries,s.time,cursor.query_checkpoint.as_ref(),&json!({"work":work,"memoryBytes":query_memory}),query::Projection::SourceConditional,None,c)?;
     let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);s.total_work=s.total_work.saturating_add(used);
     if result["complete"]!=true{cursor.query_checkpoint=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();return Ok(());}
-    let answer=&result["answer"];let pins=result_pins(&cursor,answer)?;
+    let answer=&result["answer"];
+    // For a ground conjunct, an explicitly witnessed opposite is evidence
+    // of refutation within these sources, not an inference from absence.
+    // Open-variable opposites cannot refute an existential/open query.
+    let mut opposite_ground=Vec::new();let mut ground_conflict=false;
+    for (atom,summary) in cursor.queries.iter().zip(answer["conjuncts"].as_array().into_iter().flatten()){
+        if atom.arguments.iter().any(|term|!semantic::variables(term).is_empty()){continue;}
+        let conditional=summary["conditional"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let same=conditional.iter().any(|e|e["supportsRequestedPolarity"]==true)||summary["positive"].as_array().is_some_and(|v|!v.is_empty());
+        let contrary=conditional.iter().filter(|e|e["supportsRequestedPolarity"]==false).chain(summary["negative"].as_array().into_iter().flatten()).collect::<Vec<_>>();
+        ground_conflict|=same&&!contrary.is_empty();opposite_ground.extend(contrary);
+    }
+    let pins=result_pins(&cursor,answer,&opposite_ground)?;
     let rows=answer["conditionalSolutions"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-    let opposition=rows.iter().any(|row|row["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty()))||answer["conflicts"].as_array().is_some_and(|v|!v.is_empty());
+    let opposition=ground_conflict||rows.iter().any(|row|row["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty()))||answer["conflicts"].as_array().is_some_and(|v|!v.is_empty());
     let mut statements=Vec::new();let mut seen=BTreeSet::new();
     for row in rows{let Ok(bindings)=decode::<Bindings>(&row["bindings"],"exact document query bindings")else{continue;};
         let mut clauses=Vec::new();
@@ -117,11 +147,19 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         let text=if !clauses.is_empty(){clauses.join("; ")}else if !bindings.is_empty(){bindings.iter().map(|(role,value)|format!("{role}: {}",value.as_str().map(str::to_owned).unwrap_or_else(||value.to_string()))).collect::<Vec<_>>().join("; ")}else{String::new()};
         if !text.is_empty()&&seen.insert(text.clone()){statements.push(text);}
     }
-    let proof_established=answer["closureComplete"]==true&&!pins.is_empty()&&!rows.is_empty()&&!statements.is_empty()&&!opposition;
-    let proof=json!({"schema":"asterion.control.original-document-attributed-query-proof/1","actualOriginalQuestionSource":s.source,"actualOriginalQuestionSha256":sha(&s.text),
+    if !opposite_ground.is_empty(){
+        for e in &opposite_ground{
+            let Ok(atom)=decode::<Atom>(&e["atom"],"exact explicitly opposing document atom")else{continue;};
+            if atom.validate(true).is_err(){continue;}
+            if let Some(text)=dialogue::realize_document_conclusion(s,&json!(atom),grant,c)?{if !text.is_empty()&&seen.insert(text.clone()){statements.push(text);}}
+        }
+    }
+    let refuted=rows.is_empty()&&!opposite_ground.is_empty()&&!opposition;
+    let proof_established=answer["closureComplete"]==true&&!pins.is_empty()&&(!rows.is_empty()||refuted)&&!statements.is_empty()&&!opposition;
+    let proof=json!({"schema":"asterion.control.original-document-attributed-query-proof/1","actualOriginalQuestionSource":cursor.replayed_question.as_ref().and_then(|r|r["originalQuestionSource"].as_str()).unwrap_or(&s.source),"actualOriginalQuestionSha256":cursor.original_text_sha256,"actualCurrentDiscourseReference":cursor.replayed_question,
         "actualOriginalNativeQuestionReading":cursor.original_reading,"actualOriginalQuestionAtoms":cursor.queries,"actualOriginalSourcePins":cursor.source_pins,
         "actualNativeConditionalQueryResult":answer,"actualOriginalSourceEvidenceDigests":pins,"actualRetainedSourceMeaningInventoryIncomplete":cursor.source_meaning_inventory_incomplete,
-        "actualAttributedQueryProofEstablished":proof_established,"actualExplicitSourceOpposition":opposition,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false});
+        "actualAttributedQueryProofEstablished":proof_established,"actualExplicitSourceRefutation":refuted,"actualExplicitSourceOpposition":opposition,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false});
     s.answers["actualOriginalDocumentNativeQueryProof"]=proof.clone();
     if !statements.is_empty(){
         let prefix=match(s.language.as_str(),opposition){("fr",true)=>"Les déclarations des sources se contredisent : ",("fr",false)=>"Selon les relations établies dans les documents sélectionnés : ",("de",true)=>"Die Quellenaussagen widersprechen sich: ",("de",false)=>"Aus den belegten Zusammenhängen der ausgewählten Quellen: ",("ja",true)=>"情報源には矛盾があります：",("ja",false)=>"選択された資料内の関係から：",(_,true)=>"The original source readings conflict: ",_=>"The selected original sources support this attributed result: "};

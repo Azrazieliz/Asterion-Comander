@@ -574,7 +574,7 @@ fn grant(q:&Value,v:&Value)->R<Value>{
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
     let held=(v.to_string().len() as u64).saturating_mul(8).saturating_add(65536);
     let available=memory.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: competence cursor and child grant")?;
-    let steps=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(4000).clamp(1,100_000);
+    let steps=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(4000).max(1);
     Ok(json!({"memoryBytes":available,"steps":steps,"work":steps}))
 }
 /// Reusable acquired-fit scheduling for scalar, field, and local transition
@@ -1025,11 +1025,16 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let mut request=json!({"corpus":native_corpus,"start":mapping["outputType"],"retainWholePrograms":false,"retainClosedSubplans":true,"grant":g});
             if !v["child"].is_null(){request["checkpoint"]=v["child"].clone();}
             let acquired=engineering::acquire_grammar(&request,c)?;
-            if acquired["state"]=="acquired"{
-                let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;
-                let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;
-                let grammar=graph_operator::augment(&grammar,&v["corpus"])?;let abstraction_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|!r["actualPartialOriginalFitCoverage"].is_object()).cloned().collect::<Vec<_>>();let protected=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|q["evaluationSourceIds"].as_array().is_some_and(|ids|ids.contains(&r["sourceId"]))).flat_map(witness_pins).collect::<BTreeSet<_>>();let macro_ledger=super::experience_kernel::structural_scope_prior_ledger(q,&protected);let empty_macro_models=Value::Null;let macro_models=if q["actualHostNativeCaseCoverageTransportComplete"]==false{&empty_macro_models}else{&macro_ledger["body"]["actualAbstractProductionCarrierScopeAssociations"]};let current_features=v["fit"].as_array().into_iter().flatten().map(|r|super::experience_kernel::executable_scope_learning::features(&r["input"])).collect::<Vec<_>>();
-                let (grammar,abstraction)=program_abstraction::augment_granted(&grammar,&json!(abstraction_corpus),macro_models,&current_features,&g,c)?;v["actualSourceDisjointProgramAbstractionStudy"]=abstraction;
+            if acquired["state"]=="acquired"{let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;let grammar=graph_operator::augment(&grammar,&v["corpus"])?;v["actualBaseAcquiredGrammar"]=grammar;v["actualRenewableAbstractionFrontier"]=Value::Null;v["phase"]=json!("acquire-source-abstractions");v["child"]=Value::Null;}
+            else if acquired["state"]=="suspended"{v["child"]=acquired["checkpoint"].clone();}else{return Err("E_EVIDENCE: original program grammar unavailable".into());}
+            Ok(suspended(&v,acquired["blocker"].clone()))
+        }
+        Some("acquire-source-abstractions")=>{
+            let abstraction_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|!r["actualPartialOriginalFitCoverage"].is_object()).cloned().collect::<Vec<_>>();let protected=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|q["evaluationSourceIds"].as_array().is_some_and(|ids|ids.contains(&r["sourceId"]))).flat_map(witness_pins).collect::<BTreeSet<_>>();let macro_ledger=super::experience_kernel::structural_scope_prior_ledger(q,&protected);let empty_macro_models=Value::Null;let macro_models=if q["actualHostNativeCaseCoverageTransportComplete"]==false{&empty_macro_models}else{&macro_ledger["body"]["actualAbstractProductionCarrierScopeAssociations"]};let current_features=v["fit"].as_array().into_iter().flatten().map(|r|super::experience_kernel::executable_scope_learning::features(&r["input"])).collect::<Vec<_>>();
+            let acquired=program_abstraction::advance_renewable(&v["actualBaseAcquiredGrammar"],&json!(abstraction_corpus),macro_models,&current_features,&g,&v["actualRenewableAbstractionFrontier"],c)?;
+            if acquired["state"]=="suspended"{v["actualRenewableAbstractionFrontier"]=acquired["checkpoint"].clone();let mut blocker=acquired["blocker"].clone();if blocker["kind"]=="memory"{let held=(v.to_string().len()as u64).saturating_mul(8).saturating_add(65536);engineering::include_parent_memory(&mut blocker,held);}return Ok(suspended(&v,blocker));}
+            if !matches!(acquired["state"].as_str(),Some("acquired"|"yielded")){return Err("E_EVIDENCE: source computational abstraction frontier unresolved".into());}
+            let grammar=acquired["grammar"].clone();let grammar_pin=sha(&grammar.to_string());let old=v["actualLastAbstractionGrammarFitPin"].clone();v["actualSourceDisjointProgramAbstractionStudy"]=acquired["study"].clone();v["actualRenewableAbstractionFrontier"]=acquired["checkpoint"].clone();if acquired["state"]=="acquired"{v["actualBaseAcquiredGrammar"]=Value::Null;if old==grammar_pin&&v["actualPriorExhaustedAbstractionFitReceipt"].is_object(){return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,"actualSourceAbstractionSearchComplete":true,"actualPriorExhaustedSameGrammarFitReceipt":v["actualPriorExhaustedAbstractionFitReceipt"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],"independentEvaluationEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false}));}}else if old==grammar_pin{return Ok(suspended(&v,Value::Null));}v["actualLastAbstractionGrammarFitPin"]=json!(grammar_pin);
                 let (grammar,behavioral_study)=behavioral_abstraction::augment(&grammar,&v["corpus"])?;v["actualRetainedBehavioralOperatorStudy"]=behavioral_study;
                 if prior_scope.is_null(){if let Some(plan)=graph_operator::partial_composition_plan(&v["corpus"],&v["fit"])?{if v["actualPartialGraphCompositionPlan"]["digest"]!=plan["digest"]{v["actualPartialGraphCompositionPlan"]=plan;v["actualPartialGraphCompositionCursor"]=Value::Null;v["actualPartialGraphCompositionDone"]=json!(false);v["actualPartialGraphCompositionTurn"]=json!(true);v["actualGenericConstructionExhausted"]=json!(false);}}}
                 if prior_scope.is_object(){if let Some(search)=prior_repair::start(&prior_executable,&effective_mapping,&grammar,&v["fit"])?{v["constructionGrammar"]=grammar;v["phase"]=json!("repair-prior-executable-from-fresh-fit");v["child"]=search;return Ok(suspended(&v,Value::Null));}v["actualPriorStructuralRepairDisposition"]=json!("prior-typed-interface-not-exactly-established");}
@@ -1046,10 +1051,9 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     let search=engineering::start_search(&json!({"grammar":grammar,"observations":v["fit"]}),false)?;
                     v["constructionGrammar"]=grammar;v["phase"]=json!("construct-from-fit-only");v["child"]=search;
                 }
-            }else if acquired["state"]=="suspended"{v["child"]=acquired["checkpoint"].clone();}
-            else{return Err("E_EVIDENCE: original program grammar unavailable".into());}
-            Ok(suspended(&v,acquired["blocker"].clone()))
+            Ok(suspended(&v,Value::Null))
         }
+
         Some("construct-cross-family-relation-algebra-from-fit-only")|Some("construct-cross-family-behavioral-abstraction-from-fit-only")|Some("construct-qualified-higher-order-lift-from-fit-only")|Some("construct-qualified-inverse-lift-from-fit-only")|Some("construct-qualified-transition-lift-from-fit-only")|Some("construct-qualified-relational-from-fit-only")|Some("construct-composed-relational-from-fit-only")|Some("construct-qualified-graph-from-fit-only")|Some("construct-from-fit-only")|Some("construct-structured-fields")|Some("construct-observed-state-transition")|Some("repair-prior-executable-from-fresh-fit")|Some("evolve-prior-executable-from-actual-computed-result")=>{
             // The learner receives the acquisition partition exclusively.
             let structured=v["phase"]=="construct-structured-fields";let stateful=v["phase"]=="construct-observed-state-transition";let repairing=v["phase"]=="repair-prior-executable-from-fresh-fit";let residual=v["phase"]=="evolve-prior-executable-from-actual-computed-result";
@@ -1246,6 +1250,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             }
             else if v["actualPartialGraphCompositionPlan"].is_object()&&v["actualPartialGraphCompositionDone"]!=true{v["actualGenericConstructionExhausted"]=json!(true);v["actualPartialGraphCompositionTurn"]=json!(true);return Ok(suspended(&v,Value::Null));}
             else if v["actualPartialGraphRemainingFrontier"].is_object(){v["child"]=v["actualPartialGraphRemainingFrontier"].take();v["phase"]=json!("construct-qualified-graph-from-fit-only");return Ok(suspended(&v,Value::Null));}
+            else if v["actualRenewableAbstractionFrontier"].is_object(){v["actualPriorExhaustedAbstractionFitReceipt"]=search["receipt"].clone();v["phase"]=json!("acquire-source-abstractions");v["child"]=Value::Null;return Ok(suspended(&v,Value::Null));}
             else{return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,
                 "constructionReceipt":search["receipt"],"actualCrossFamilyBehavioralAbstractionFitStudy":v["actualCrossFamilyBehavioralAbstractionFitStudy"],"actualCrossFamilyRelationAlgebraFitStudy":v["actualCrossFamilyRelationAlgebraFitStudy"],"actualDirectNativeGraphFitStudy":v["actualDirectNativeGraphFitStudy"],"actualDirectRelationalProgramFitStudy":v["actualDirectRelationalProgramFitStudy"],"actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}

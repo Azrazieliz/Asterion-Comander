@@ -11,12 +11,14 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
 #[path="goal_program_interpolants.rs"] mod interpolants;
+#[path="goal_program_abstraction_frontier.rs"] mod renewable;
+pub(super) use renewable::advance as advance_renewable;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn concrete(t:&str)->bool{matches!(t,"integer"|"number"|"boolean"|"string"|"array"|"object"|"null")}
 pub(super) fn input_types(shape:&Value)->Value{fn walk(v:&Value,p:&str,m:&mut BTreeMap<String,String>){if let Some(k)=v["kind"].as_str(){let k=if k=="record"{"object"}else{k};if concrete(k){m.insert(p.into(),k.into());}}if let Some(fields)=v["fields"].as_object(){for(k,v)in fields{if v["nullable"]!=true&&v["optional"]!=true{walk(v,&format!("{p}/{}",esc(k)),m);}}}}
  let mut out=BTreeMap::new();walk(shape,"",&mut out);json!(out)}
-#[derive(Clone)]struct Candidate{template:Value,kind:String,operators:usize,holes:usize,witness:Value,roots:BTreeSet<String>,pins:BTreeSet<String>,domain:String,program_digest:String}
+#[derive(Clone,serde::Serialize,serde::Deserialize)]struct Candidate{template:Value,kind:String,operators:usize,holes:usize,witness:Value,roots:BTreeSet<String>,pins:BTreeSet<String>,domain:String,program_digest:String}
 struct Builder<'a>{nodes:&'a BTreeMap<String,Value>,root:&'a str,holes:BTreeMap<String,(String,String)>,operators:usize,budget:usize}
 impl Builder<'_>{
  fn hole(&mut self,v:&Value,p:&str)->Option<Value>{let node=self.nodes.get(p)?;let kind=node["resultType"].as_str()?;if !concrete(kind)||!node["lexicalDefinitions"].as_object().is_none_or(|m|m.is_empty()){return None;}let key=json!([v,node["lexicalDefinitions"]]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));Some(json!({"$hole":id,"type":t,"bind":{}}))}
@@ -122,18 +124,19 @@ impl LexicalBuilder<'_>{
 fn namespace_abstract_binders(template:&mut Value){let namespace=sha(&template.to_string());fn walk(v:&mut Value,prefix:&str){match v{Value::String(s)=>{if let Some(rest)=s.strip_prefix("__abstract_lexical_"){*s=format!("__abstract_{}_{}",prefix,rest);}},Value::Array(a)=>for r in a{walk(r,prefix);},Value::Object(o)=>{let mut map=serde_json::Map::new();for(k,mut value)in std::mem::take(o){walk(&mut value,prefix);let key=k.strip_prefix("__abstract_lexical_").map(|r|format!("__abstract_{}_{}",prefix,r)).unwrap_or(k);map.insert(key,value);}*o=map;},_=>{}}}walk(template,&namespace[..20]);}
 struct AbstractionResources{work:u64,memory:u64,used:u64,steps:u64,incomplete:bool}
 impl AbstractionResources{fn spend(&mut self,n:u64)->bool{if n>self.work{self.incomplete=true;false}else{self.work-=n;self.steps+=n;true}}fn admit(&mut self,template:&Value,witness:&Value)->bool{let bytes=(template.to_string().len().saturating_add(witness.to_string().len())as u64).saturating_mul(3).saturating_add(256);if bytes>self.memory.saturating_sub(self.used){self.incomplete=true;false}else{self.used+=bytes;true}}}
-fn programs(row:&Value,c:&AtomicBool,resource:&mut AbstractionResources)->R<Vec<Candidate>>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let pins=row["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();let roots=row["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if pins.is_empty()||roots.is_empty(){return Ok(vec![]);}let program=&row["program"];let Ok(a)=engineering::analyze_program(program,row.get("inputTypes"))else{return Ok(vec![]);};if a["pure"]!=true{return Ok(vec![]);}let nodes=a["nodes"].as_array().into_iter().flatten().filter_map(|n|Some((n["path"].as_str()?.to_owned(),n.clone()))).collect::<BTreeMap<_,_>>();let domain=row["originalComputationDomainIdentity"].as_str().or_else(||row["sourceProgramWitness"]["sourceKind"].as_str()).unwrap_or("original-program").to_owned();let program_digest=sha(&program.to_string());let mut out=Vec::new();
- 'scalar: for(p,n)in nodes.iter().filter(|(p,_)|p.starts_with("/body")){if !resource.spend(1){break;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let Some(kind)=n["resultType"].as_str().filter(|t|concrete(t))else{continue;};let Some(v)=program.pointer(p)else{continue;};for depth in [2usize,4]{let mut b=Builder{nodes:&nodes,root:p,holes:BTreeMap::new(),operators:0,budget:6};let Some(template)=b.expr(v,p,depth)else{continue;};if b.operators<2||b.holes.is_empty(){continue;}let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"concreteValueLeavesRetained":false});if !resource.admit(&template,&witness){break 'scalar;}out.push(Candidate{template,kind:kind.into(),operators:b.operators,holes:b.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});if resource.work==0{break 'scalar;}}}
+fn programs_window(row:&Value,c:&AtomicBool,resource:&mut AbstractionResources,start:usize)->R<(Vec<Candidate>,usize,bool)>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let pins=row["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();let roots=row["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if pins.is_empty()||roots.is_empty(){return Ok((vec![],start,true));}let program=&row["program"];let Ok(a)=engineering::analyze_program(program,row.get("inputTypes"))else{return Ok((vec![],start,true));};if a["pure"]!=true{return Ok((vec![],start,true));}let nodes=a["nodes"].as_array().into_iter().flatten().filter_map(|n|Some((n["path"].as_str()?.to_owned(),n.clone()))).collect::<BTreeMap<_,_>>();let domain=row["originalComputationDomainIdentity"].as_str().or_else(||row["sourceProgramWitness"]["sourceKind"].as_str()).unwrap_or("original-program").to_owned();let program_digest=sha(&program.to_string());let mut out=Vec::new();let mut position=0usize;let mut next=start;
+ for(p,n)in nodes.iter().filter(|(p,_)|p.starts_with("/body")){for depth in [2usize,4]{let current=position;position+=1;if current<start{continue;}if !resource.spend(1){return Ok((out,next,false));}if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}next=position;let Some(kind)=n["resultType"].as_str().filter(|t|concrete(t))else{continue;};let Some(v)=program.pointer(p)else{continue;};let mut b=Builder{nodes:&nodes,root:p,holes:BTreeMap::new(),operators:0,budget:6};let Some(template)=b.expr(v,p,depth)else{continue;};if b.operators<2||b.holes.is_empty(){continue;}let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"concreteValueLeavesRetained":false});if !resource.admit(&template,&witness){return Ok((out,current,false));}out.push(Candidate{template,kind:kind.into(),operators:b.operators,holes:b.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});}}
+
  // Closed lexical fragments are analyzed separately; their original
  // declaration paths are source proof, while reusable templates preserve
  // alpha-normalized binder roles and scoped operand abstractions.
- for(p,n)in &nodes{
+ for(p,n)in &nodes{let current=position;position+=1;if current<start{continue;}if !resource.spend(1){return Ok((out,next,false));}next=position;
   if !(p.starts_with("/body")||p.starts_with("/functions/")){continue;}
   let mut function_root=None;let mut external_parameters=BTreeSet::new();
   if p.starts_with("/functions/"){let Some((owner,_))=p.strip_prefix("/functions/").and_then(|r|r.split_once('/'))else{continue;};let callee=format!("/functions/{owner}");function_root=Some(callee.clone());let Some(params)=program.pointer(&format!("{callee}/parameters")).and_then(Value::as_array)else{continue;};for i in 0..params.len(){external_parameters.insert(format!("{callee}/parameters/{i}"));}}
   if n["lexicalDefinitions"].as_object().is_some_and(|m|m.values().any(|d|d.as_str().is_none_or(|d|!external_parameters.contains(d)))){continue;}
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: lexical source computational abstraction".into());}let Some(v)=program.pointer(p)else{continue;};
-  if !resource.spend(1){break;}
+
   let Some(kind)=n["resultType"].as_str().filter(|t|*t=="any"||concrete(t))else{continue;};
   let mut active_calls=BTreeSet::new();if let Some(f)=function_root{active_calls.insert(f);}
   // Bound expansion work by the actually admitted source syntax extent,
@@ -143,9 +146,10 @@ fn programs(row:&Value,c:&AtomicBool,resource:&mut AbstractionResources)->R<Vec<
   let Some(mut template)=builder.expr(v,p)else{continue;};if builder.operators<2||builder.holes.is_empty(){continue;}
   namespace_abstract_binders(&mut template);
   let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"actualOriginalLexicalDefinitionPaths":builder.original_definitions,"actualAbstractBoundRoleCount":builder.next_binder,"actualPreservedBoundRoleReferenceCount":builder.references,"actualOriginalExternalCallableParameterDefinitionPaths":builder.actual_external_references,"actualOriginalCallableDataflowEdges":builder.call_edges,"actualUnexpandedCallableOperands":builder.unexpanded_callable_count,"actualSourceExtentExpansionRemaining":builder.remaining_source_expansion,"actualAlphaNormalizedLexicalDataflow":true,"concreteValueLeavesRetained":false});
-  if !resource.admit(&template,&witness){break;}out.push(Candidate{template,kind:kind.into(),operators:builder.operators,holes:builder.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});
+  if !resource.admit(&template,&witness){return Ok((out,current,false));}out.push(Candidate{template,kind:kind.into(),operators:builder.operators,holes:builder.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});
  }
- Ok(out)}
+ Ok((out,next,true))}
+fn programs(row:&Value,c:&AtomicBool,resource:&mut AbstractionResources)->R<Vec<Candidate>>{Ok(programs_window(row,c,resource,0)?.0)}
 
 
 /// Directly expand the ordinary acquired grammar with common executable
@@ -187,7 +191,8 @@ fn add_scoped_variables(productions:&mut Vec<Value>,template:&Value,source_roots
 }
 pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Value)>{augment_with_macro_scope(grammar,corpus,&Value::Null,&[],c)}
 pub(super) fn augment_with_macro_scope(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],c:&AtomicBool)->R<(Value,Value)>{augment_granted(grammar,corpus,models,current,&json!({"memoryBytes":64u64<<20,"work":100000}),c)}
-pub(super) fn augment_granted(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],grant:&Value,c:&AtomicBool)->R<(Value,Value)>{
+pub(super) fn augment_granted(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],grant:&Value,c:&AtomicBool)->R<(Value,Value)>{augment_with_groups(grammar,corpus,models,current,grant,None,c)}
+fn augment_with_groups(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],grant:&Value,prepared:Option<(BTreeMap<String,Vec<Candidate>>,Value)>,c:&AtomicBool)->R<(Value,Value)>{
  let work=grant["work"].as_u64().or_else(||grant["steps"].as_u64()).unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut resource=AbstractionResources{work:work/3,memory:memory/2,used:0,steps:0,incomplete:false};
  let mut grouped=BTreeMap::<String,Vec<Candidate>>::new();let mut retained=BTreeMap::<String,(Value,Value,BTreeSet<String>)>::new();
  for row in corpus.as_array().into_iter().flatten(){
@@ -203,9 +208,9 @@ pub(super) fn augment_granted(grammar:&Value,corpus:&Value,models:&Value,current
     if replace{retained.insert(id.into(),(r.clone(),prior,support));}
    }
   }
-  for p in programs(row,c,&mut resource)?{grouped.entry(json!([p.kind,p.template]).to_string()).or_default().push(p);}
+  if prepared.is_none(){for p in programs(row,c,&mut resource)?{grouped.entry(json!([p.kind,p.template]).to_string()) .or_default().push(p);}}
  }
- let exact_reserve=work/3;resource.work=resource.work.saturating_add(work-work/3-exact_reserve);resource.memory=memory;let (new_groups,interpolant_study)=heterogeneous_interpolants(&grouped,c,&mut resource)?;resource.work=resource.work.saturating_add(exact_reserve);for(k,rows)in new_groups{if grouped.get(&k).is_none_or(|old|old.len()<=rows.len()){grouped.insert(k,rows);}}
+ let exact_reserve=work/3;resource.work=resource.work.saturating_add(work-work/3-exact_reserve);resource.memory=memory;let (new_groups,interpolant_study)=if let Some((groups,study))=prepared{(groups,study)}else{heterogeneous_interpolants(&grouped,c,&mut resource)?};resource.work=resource.work.saturating_add(exact_reserve);resource.incomplete|=interpolant_study["actualSourceAbstractionResourceExtentIncomplete"]==true;for(k,rows)in new_groups{if grouped.get(&k).is_none_or(|old|old.len()<=rows.len()){grouped.insert(k,rows);}}
  let mut ranked=Vec::new();for(_,group)in grouped{if group.len()<2{continue;}let selected=select_disjoint(&group,&mut resource);if selected.len()<2{continue;}let source_roots=selected.iter().flat_map(|x|x.roots.iter().cloned()).collect::<BTreeSet<_>>();let first=&selected[0];let priority=first.operators.saturating_mul(selected.len()).saturating_mul(4).saturating_sub(first.holes);ranked.push((priority,selected,source_roots));}
  ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1[0].template.to_string().cmp(&b.1[0].template.to_string())));
  let mut out=grammar.clone();let productions=out["productions"].as_array_mut().ok_or("E_TYPE: acquired abstraction destination grammar")?;let mut receipts=BTreeMap::<String,Value>::new();

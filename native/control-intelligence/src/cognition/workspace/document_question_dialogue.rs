@@ -51,7 +51,7 @@ pub(super) fn resume_original(s:&mut Interaction,focus:&Value,identity:&str,witn
  // Replayed source reading is not another owner utterance. Keep the
  // original objective identity and distinguish current reference text.
  s.meaning["selectedIntentIdentity"]=json!(identity);s.meaning["originalReplayedDocumentQuestion"]=json!({"source":source,"originalText":raw,"exactSourceScopeRevalidated":true,"currentOwnerReferenceSource":s.source,"originalQuestionNotReauthored":true});s.meaning["contextualResumeWitness"]=witness.clone();
- s.answers["originalDocumentQuestionReplayed"]=s.meaning["originalReplayedDocumentQuestion"].clone();
+ s.answers["originalDocumentQuestionReplayed"]=s.meaning["originalReplayedDocumentQuestion"].clone();super::document_native_query_proof::bind_replayed_question(s,raw,source)?;
  // Native answer uses the original source question language; never claim
  // it was translated to the new reference language automatically.
  s.language=original_language;
