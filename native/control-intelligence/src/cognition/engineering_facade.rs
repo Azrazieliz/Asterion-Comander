@@ -7,6 +7,7 @@ pub(crate) fn initialize_native_shared_services(){
  use std::sync::Once;
  static INIT:Once=Once::new();
  INIT.call_once(||install(NativeSharedServices{
+  build_revision:||env!("CONTROL_BUILD_REVISION"),
   language:super::language::execute_cancelable,
   intrinsic_augment:super::intrinsic_grammar::augment,
   goal_abstraction:super::goal_competence_acquisition::augment_shared_program_abstraction,

@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, BTreeSet}, sync::atomic::{AtomicBool, Ordering}};
 
+#[cfg(control_engineering_core)]
+fn current_evaluator_revision()->Result<&'static str,String>{Ok((crate::shared_services::get()?.build_revision)())}
+#[cfg(not(control_engineering_core))]
+fn current_evaluator_revision()->Result<&'static str,String>{Ok(env!("CONTROL_BUILD_REVISION"))}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 struct Evaluation {
@@ -107,7 +112,7 @@ pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Res
     let scope=state.results.iter().filter(|v|v["passed"]==false).map(|v|v["observation"].clone()).collect::<Vec<_>>();
     let result_digest=digest("control.engineering.observed-evaluation",&json!({"program":state.program_digest,"evidence":state.evidence_digest,"results":state.results}))?;
     Ok(json!({"state":if complete{"evaluated"}else{"suspended"},"complete":complete,"passed":passed,"blocker":blocker,
-        "programDigest":state.program_digest,"evaluatorRevision":env!("CONTROL_BUILD_REVISION"),"evidenceDigest":state.evidence_digest,
+        "programDigest":state.program_digest,"evaluatorRevision":current_evaluator_revision()?,"evidenceDigest":state.evidence_digest,
         "resultDigest":result_digest,"results":state.results,"failedObservations":scope,"checkpoint":seal(&state,"control.engineering.evaluation-checkpoint")?,
         "receipt":{"nativeStepsThisGrant":state.total_steps-before,"nativeStepsTotal":state.total_steps,"casesCompleted":state.next_case,
             "casesRequired":state.observations.len(),"candidateAccess":"only the selected input; no labels, files, evaluator or host capabilities"},

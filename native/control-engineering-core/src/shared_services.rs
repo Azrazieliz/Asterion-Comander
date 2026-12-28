@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::sync::{OnceLock,atomic::AtomicBool};
 type R<T>=Result<T,String>;
 pub struct NativeSharedServices{
+ pub build_revision:fn()->&'static str,
  pub language:fn(&Value,&AtomicBool)->R<Value>,
  pub intrinsic_augment:fn(&Value,&Value)->R<Value>,
  pub goal_abstraction:fn(&Value,&Value,&AtomicBool)->R<(Value,Value)>,
