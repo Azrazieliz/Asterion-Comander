@@ -201,6 +201,7 @@ mod reachable_interface;
 #[path="engineering/reachable_interface_source.rs"]
 mod reachable_interface_source;
 #[path="engineering/visual_output/visual_document.rs"] pub mod visual_document;
+#[path="engineering/interface_construction_continuation.rs"]
 mod interface_construction_continuation;
 pub fn quote_revision_source(p:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{mechanism_javascript::quote_revision_program(p,cancel)}
 pub fn compile_revision_source(q:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{mechanism_javascript::lower_revision_program(q,cancel)}

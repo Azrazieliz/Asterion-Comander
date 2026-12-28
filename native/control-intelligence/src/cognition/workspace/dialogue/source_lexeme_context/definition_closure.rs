@@ -13,11 +13,11 @@ struct Task{atom:Atom,root_ordinal:usize,path:Vec<String>,parent:Option<String>,
 #[serde(rename_all="camelCase")]
 pub(super) struct Cursor{schema:String,source:String,text_sha:String,source_offset:u64,catalog:String,original:Vec<Atom>,agenda:std::collections::VecDeque<Task>,actual_edges:Vec<Value>,actual_reused_subexpressions:Vec<Value>,memo:BTreeMap<String,String>,actual_records:BTreeMap<String,Value>,actual_leaves:Vec<Value>,leaf_atoms:Vec<Atom>,unresolved:Vec<Value>,work:u64}
 #[derive(Clone)]
-struct Catalog<'a>{identity:String,active:Vec<&'a Value>,history:BTreeMap<String,&'a Value>,acyclic:BTreeSet<String>}
+struct Catalog<'a>{identity:String,active:Vec<&'a Value>,visible:BTreeSet<String>,history:BTreeMap<String,&'a Value>,acyclic:BTreeSet<String>}
 impl<'a> Catalog<'a>{
  fn acquire(s:&'a Interaction)->Result<Self,String>{
-  let mut history=BTreeMap::new();let mut active=Vec::new();let mut lexical_keys=BTreeSet::new();for row in s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)){if let Some(id)=row["digest"].as_str(){history.insert(id.into(),row);}if lexical_keys.insert((lexical_language(row).to_owned(),row["lexicalLabel"].to_string(),row["partOfSpeech"].to_string()))&&row["explicitDefinition"]==true&&row["partOfSpeech"]=="verb"{active.push(row);}}
-  let identity=digest("control.owner-lexical-definition-source-catalog",&json!([active.iter().map(|r|json!([r["semanticPredicate"],r["originalSource"],r["digest"]])).collect::<Vec<_>>(),history.keys().collect::<Vec<_>>(),super::super::super::meaning_context::project_identity(s)]))?;
+  let mut history=BTreeMap::new();for row in s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)){if let Some(id)=row["digest"].as_str(){history.insert(id.into(),row);}}let active=super::all_active_rows(s).into_iter().filter(|r|r["explicitDefinition"]==true&&r["partOfSpeech"]=="verb"&&super::scoped_symbol_unambiguous(s,r)).collect::<Vec<_>>();let visible=super::active_rows(s).into_iter().filter_map(|r|r["digest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+  let identity=digest("control.owner-lexical-definition-source-catalog",&json!([active.iter().map(|r|json!([r["semanticPredicate"],r["originalSource"],r["digest"]])).collect::<Vec<_>>(),history.keys().collect::<Vec<_>>(),visible,super::super::super::meaning_context::project_identity(s)]))?;
   // Sink elimination identifies only source concept subgraphs whose
   // explicit nested owner references cannot enter a recursion. Diamond
   // expansions in that part may share exact semantic state; cyclic
@@ -25,9 +25,9 @@ impl<'a> Catalog<'a>{
   let mut dependencies=BTreeMap::<String,BTreeSet<String>>::new();for row in &active{let Some(concept)=row["semanticPredicate"].as_str()else{continue;};let refs=row["actualSourceDefinitionProgram"]["actualConstituentOwnerDefinitionRefs"].as_array().into_iter().flatten().filter_map(|r|r["semanticPredicate"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();dependencies.insert(concept.into(),refs);}
   let known=dependencies.keys().cloned().collect::<BTreeSet<_>>();let mut reverse=BTreeMap::<String,BTreeSet<String>>::new();for (concept,refs) in dependencies.iter_mut(){refs.retain(|r|known.contains(r));for target in refs.iter(){reverse.entry(target.clone()).or_default().insert(concept.clone());}}
   let mut queue=dependencies.iter().filter(|(_,r)|r.is_empty()).map(|(k,_)|k.clone()).collect::<std::collections::VecDeque<_>>();let mut acyclic=BTreeSet::new();while let Some(node)=queue.pop_front(){if !acyclic.insert(node.clone()){continue;}for predecessor in reverse.get(&node).into_iter().flatten(){if let Some(refs)=dependencies.get_mut(predecessor){refs.remove(&node);if refs.is_empty(){queue.push_back(predecessor.clone());}}}}
-  Ok(Self{identity,active,history,acyclic})
+  Ok(Self{identity,active,visible,history,acyclic})
  }
- fn exact(&self,predicate:&str)->Vec<&Value>{self.active.iter().copied().filter(|r|r["semanticPredicate"]==predicate||((lexical_language(r)=="en"&&r["lexicalLabel"]==predicate)||predicate.split_once(':').is_some_and(|(l,w)|l==lexical_language(r)&&r["lexicalLabel"]==w))).collect()}
+ fn exact(&self,predicate:&str)->Vec<&Value>{let exact=self.active.iter().copied().filter(|r|r["semanticPredicate"]==predicate).collect::<Vec<_>>();if !exact.is_empty(){return exact;}self.active.iter().copied().filter(|r|r["digest"].as_str().is_some_and(|id|self.visible.contains(id))&&((lexical_language(r)=="en"&&r["lexicalLabel"]==predicate)||predicate.split_once(':').is_some_and(|(l,w)|l==lexical_language(r)&&r["lexicalLabel"]==w))).collect()}
  fn historical_ref(&self,reference:&Value)->Option<&Value>{
   if reference["actualOriginalOwnerConceptReference"]!=true||reference["actualSourceRoleArity"]!=2{return None;}let row=*self.history.get(reference["originalDefinitionDigest"].as_str()?)?;
   (row["originalSource"]==reference["originalDefinitionSource"]&&row["semanticPredicate"]==reference["semanticPredicate"]&&lexical_language(row)==reference["originalDefinitionLanguage"].as_str()?&&row["explicitDefinition"]==true).then_some(row)
@@ -41,7 +41,7 @@ impl<'a> Catalog<'a>{
   let mut row=*current;let mut visited=BTreeSet::new();let mut chain=Vec::new();loop{let digest=row["digest"].as_str()?;if !visited.insert(digest.to_owned()){return None;}chain.push(json!({"definitionDigest":row["digest"],"originalSource":row["originalSource"],"semanticPredicate":row["semanticPredicate"]}));if digest==reference["originalDefinitionDigest"].as_str()?{return Some((*current,chain));}
    let previous=row["supersededOwnerLexicalDigest"].as_str().filter(|v|!v.is_empty()).and_then(|id|self.history.get(id).copied());
    let previous=if let Some(prev)=previous{prev}else{let old_source=row["supersededOwnerLexicalSource"].as_str()?;let matches=self.history.values().copied().filter(|r|r["originalSource"]==old_source&&r["semanticPredicate"]==row["semanticPredicate"]&&lexical_language(r)==lexical_language(row)).collect::<Vec<_>>();let [prev]=matches.as_slice()else{return None;};*prev};
-   if previous["semanticPredicate"]!=original["semanticPredicate"]||lexical_language(previous)!=lexical_language(original)||row["supersededOwnerLexicalSource"]!=previous["originalSource"]{return None;}row=previous;
+   if previous["semanticPredicate"]!=original["semanticPredicate"]||lexical_language(previous)!=lexical_language(original)||super::record_scope(previous)!=super::record_scope(original)||row["supersededOwnerLexicalSource"]!=previous["originalSource"]{return None;}row=previous;
   }
  }
 }

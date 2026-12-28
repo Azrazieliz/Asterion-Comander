@@ -467,7 +467,7 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q
 /// used for validation of the origin identity and never copied. The new
 /// source examples remain executable predictions, not independent outcome
 /// labels. A separate destination holdout assessment is required.
-pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&str,fresh:&[Value],support:&[Value],historical:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&str,fresh:&[Value],support:&[Value],historical:&Value,origin_lease_digest:&str,cancel:&AtomicBool)->Result<Value,String>{
     validate_capsule(origin)?;if fresh.len()<2||fresh.len()>48||objective.trim().is_empty()||source.trim().is_empty(){return Err("E_SCOPE: fresh destination native program observations required".into());}
     let original=&origin["body"];let old=original["stages"].as_array().unwrap();let mut stages=Vec::new();let mut inherited=original_content_pins(historical)?;inherited.extend(original_content_pins(&original["originalSourceContentPins"])?);
     for r in old.iter().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()){if let Some(p)=r["sourceSha256"].as_str(){inherited.insert(p.into());}inherited.extend(original_content_pins(&r["originalIndependentWitnessSha256s"])?);}
@@ -492,11 +492,12 @@ pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&
         let input=shape(&examples.iter().map(|r|&r["input"]).collect::<Vec<_>>())?;
         let output=shape(&examples.iter().map(|r|&r["output"]).collect::<Vec<_>>())?;
         let sources=support.iter().map(|r|{let row=json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":if r["partition"]=="construction-replay"{"construction"}else{"independent-assessment"}});evidence_support(&row)}).collect::<Result<Vec<_>,String>>()?;
-        stages.push(json!({"id":id,"sourceRoot":source,"sourceObjective":objective,"sourceCandidateDigest":pin("control.native-skill.destination-program",&json!({"originProgramDigest":s["programDigest"],"destinationSource":source,"freshSourceEvidence":sources}))?,
+        let carried=super::goal_competence_acquisition::rebase_historical_abstraction(s,origin,origin_lease_digest,historical)?;
+        let mut rebased_stage=json!({"id":id,"sourceRoot":source,"sourceObjective":objective,"sourceCandidateDigest":pin("control.native-skill.destination-program",&json!({"originProgramDigest":s["programDigest"],"destinationSource":source,"freshSourceEvidence":sources}))?,
             "program":s["program"],"programDigest":s["programDigest"],"inputShape":input,"outputShape":output,"sourceInputPaths":s["sourceInputPaths"],
             "sourceExamples":examples,"sourceExamplesReplayed":fresh.len(),"sourceExamplesAreExecutablePredictions":true,
             "predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false,"originalEvidenceSources":sources,
-            "distinctFreshStageInputCount":distinct.len()}));
+            "distinctFreshStageInputCount":distinct.len()});if carried.is_object(){rebased_stage["actualHistoricalQualifiedAbstractionCarrier"]=carried;}stages.push(rebased_stage);
     }
     let mut links=Vec::new();
     for link in original["links"].as_array().unwrap(){links.push(link_record(&stages,link,"requalified-destination-original-program-link")?);}

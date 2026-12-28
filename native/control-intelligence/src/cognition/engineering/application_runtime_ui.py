@@ -17,6 +17,8 @@ if MODE == "state" and PLAN["stateContract"] != json.loads((BASE / "event_journa
     raise ValueError("exact state UI contract identity mismatch")
 if MODE == "reactive" and PLAN["reactiveContract"] != json.loads((BASE / "reactive_source_architecture.json").read_text(encoding="utf-8")):
     raise ValueError("exact reactive source UI contract identity mismatch")
+if PLAN.get("inverseContract") and PLAN["inverseContract"] != json.loads((BASE / "source_inverse_architecture.json").read_text(encoding="utf-8")):
+    raise ValueError("exact inverse source UI contract identity mismatch")
 
 def exact_json(text):
     if not isinstance(text, str): raise ValueError("exact JSON text required")
@@ -93,7 +95,34 @@ def reactive_session(args,identity):
         while len(REACTIVE_CACHE)>args.draft_cache_sessions:REACTIVE_CACHE.popitem(last=False)
         return REACTIVE_CACHE[key]
 
+INVERSE_PREVIEWS=OrderedDict()
+INVERSE_LOCK=threading.RLock()
+def inverse_dispatch(args,action,body):
+    from source_inverse_session import InversePreview
+    identity=body["session"]
+    if not isinstance(identity,str) or not identity.strip():raise ValueError("explicit original inverse preview identity required")
+    work=body["maxExpansions"];pending=body["maxPending"]
+    if not isinstance(work,str) or not work.isdigit() or not isinstance(pending,str) or not pending.isdigit():raise ValueError("explicit inverse resource quantum required")
+    draft=reactive_session(args,identity).inspect() if MODE=="reactive" else None
+    with INVERSE_LOCK:
+        key=(args.db,identity);existing=INVERSE_PREVIEWS.get(key)
+        if action=="inverse-start":
+            source=PLAN["inverseContract"];fields=source["actualOriginalInputShape"]["fields"];roles={r["id"]:r["actualOriginalOutputShape"] for r in source["actualSourceConstraintComponents"]}
+            base=draft["draft"] if draft is not None else {k:typed(fields[k],v) for k,v in body["base"].items()}
+            goals=[{"role":g["role"],"equals":typed(roles[g["role"]],g["equals"])} for g in body["goals"]]
+            domains={k:[typed(fields[k],v) for v in rows] for k,rows in body["domains"].items()};preview=InversePreview();view=preview.start(base,goals,domains,int(work),int(pending));INVERSE_PREVIEWS[key]=(preview,draft["revision"] if draft else None)
+        elif action=="inverse-resume":
+            if existing is None:raise ValueError("original inverse preview no longer retained; start a new one")
+            preview,revision=existing
+            if draft is not None and revision!=draft["revision"]:raise ValueError("original draft changed; start a new inverse preview")
+            view=preview.resume(int(work),int(pending))
+        else:raise ValueError("unknown original inverse preview operation")
+        INVERSE_PREVIEWS.move_to_end(key)
+        while len(INVERSE_PREVIEWS)>args.draft_cache_sessions:INVERSE_PREVIEWS.popitem(last=False)
+    return {"session":identity,**(draft or {}),"inversePreview":view}
+
 def dispatch(args, action, body):
+    if action in ("inverse-start","inverse-resume") and PLAN.get("inverseContract"):return inverse_dispatch(args,action,body)
     if MODE == "reactive":
         session=body["session"];draft=reactive_session(args,session)
         if action=="inspect":return {"session":session,**draft.inspect()}
@@ -219,7 +248,7 @@ def main():
     parser.add_argument("--lease-ms", type=int, default=30000)
     parser.add_argument("--draft-cache-sessions", type=int, default=16)
     args = parser.parse_args()
-    if MODE != "pure" and not args.db: parser.error("explicit local durable database path required")
+    if MODE not in ("pure","inverse") and not args.db: parser.error("explicit local durable database path required")
     if args.lease_ms <= 0 or args.draft_cache_sessions<=0 or not 1 <= args.port <= 65535: parser.error("invalid explicit runtime settings")
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):

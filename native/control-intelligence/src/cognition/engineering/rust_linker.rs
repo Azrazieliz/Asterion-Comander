@@ -2,7 +2,7 @@
 //! Module declarations and explicit import paths are resolved, never guessed
 //! from a matching filename alone. Unexpanded macros and compiler-dependent
 //! dispatch stay outside this source-only semantic profile.
-use super::{python_source::raw_digest,rust_source,required};
+use super::{python_source::raw_digest,repository,rust_source,required};
 use serde_json::{json,Value};
 use quote::ToTokens;
 use std::{cell::{Cell,OnceCell,RefCell},collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
@@ -10,7 +10,7 @@ use syn::{spanned::Spanned,visit::{self,Visit},visit_mut::{self,VisitMut},Item,I
 
 #[derive(Default)]
 struct Metadata{
-    imports:BTreeMap<String,BTreeSet<String>>,functions:BTreeMap<String,usize>,ambiguous:BTreeSet<String>,external_modules:BTreeSet<String>,
+    imports:BTreeMap<String,BTreeSet<String>>,functions:BTreeMap<String,usize>,ambiguous:BTreeSet<String>,external_modules:BTreeSet<String>,explicit_module_paths:BTreeMap<String,String>,
     shadow_json:bool,shadow_format:bool,glob_imported:bool,shadow_value:bool,variant_shadows:BTreeSet<String>,try_from_local_shadowed:bool,
 }
 // A source-only module linker cannot infer an active Cargo configuration.
@@ -31,7 +31,19 @@ fn build_features(snapshot:&Value,root:&str)->Result<(BTreeSet<String>,Value),St
  let active=context["activeFeatures"].as_array().filter(|v|v.len()<=64).ok_or("E_SCOPE: explicit original Cargo active feature set")?;let mut names=BTreeSet::new();for name in active{let name=name.as_str().ok_or("E_SCOPE: original Cargo active feature name")?;if !declared.contains(name)||!names.insert(name.to_owned()){return Err("E_EVIDENCE: selected Rust feature is not uniquely declared in exact original manifest".into());}}if !edition{return Err("E_EVIDENCE: exact original Cargo edition declaration does not establish selected source build context".into());}Ok((names,json!({"manifestPath":expected,"manifestSha256":sha,"edition":"2021","activeFeatures":active,"explicitFeatureSelection":true,"actualCompilerConfigurationNotEstablishedBySourceLinker":true})))
 }
 fn cfg_admitted(a:&syn::Attribute,include_tests:bool,features:&BTreeSet<String>)->bool{if !a.path().is_ident("cfg"){return false;}if include_tests&&a.parse_args::<syn::Ident>().is_ok_and(|id|id=="test"){return true;}let Ok(syn::Meta::NameValue(m))=a.parse_args::<syn::Meta>()else{return false;};if !m.path.is_ident("feature"){return false;}let syn::Expr::Lit(l)=m.value else{return false;};let syn::Lit::Str(name)=l.lit else{return false;};features.contains(&name.value())}
-struct Unit<'a>{path:String,source:&'a str,file:OnceCell<Result<syn::File,String>>,meta:OnceCell<Result<Metadata,String>>}
+/// Rust's explicit external module source path is resolved from the actual
+/// declaring file, within the already reviewed original repository extent.
+/// No ambient filesystem lookup or guessed module identity is admitted.
+pub(super) fn explicit_module_path(owner:&str,attrs:&[syn::Attribute])->Result<Option<String>,String>{
+ let mut values=attrs.iter().filter(|a|a.path().is_ident("path"));let Some(a)=values.next()else{return Ok(None);};if values.next().is_some(){return Err("E_SCOPE: multiple explicit Rust module path attributes".into());}
+ let syn::Meta::NameValue(m)=&a.meta else{return Err("E_SCOPE: Rust path attribute is not a literal value".into());};let syn::Expr::Lit(l)=&m.value else{return Err("E_SCOPE: Rust path attribute is not a literal value".into());};let syn::Lit::Str(value)=&l.lit else{return Err("E_SCOPE: original Rust module path is not a string".into());};let value=value.value();if value.is_empty()||value.starts_with('/')||value.contains('\\')||value.chars().any(char::is_control){return Err("E_SCOPE: external Rust module source path must be canonical within reviewed original files".into());}
+ let mut components=owner.rsplit_once('/').map(|(dir,_)|dir.split('/').map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();for part in value.split('/'){match part{""|"."=>{},".."=>{if components.pop().is_none(){return Err("E_SCOPE: Rust explicit source module escapes reviewed repository".into());}},p=>components.push(p.to_owned())}}
+ let path=components.join("/");if !repository::path_ok(&path)||!path.ends_with(".rs"){return Err("E_SCOPE: exact Rust explicit module original source path".into());}Ok(Some(path))
+}
+fn module_directory(path:&str,explicit:bool,root:bool)->String{let dir=path.rsplit_once('/').map(|(dir,_)|dir).unwrap_or("");if explicit||root||path.ends_with("/mod.rs")||path=="mod.rs"{dir.into()}else{path.strip_suffix(".rs").unwrap_or(path).into()}}
+fn module_paths(directory:&str,child:&str)->(String,String){let base=if directory.is_empty(){child.to_owned()}else{format!("{directory}/{child}")};(format!("{base}.rs"),format!("{base}/mod.rs"))}
+fn contains_explicit_path(source:&str)->bool{source.match_indices("#[").any(|(i,_)|source[i+2..].trim_start().starts_with("path"))}
+struct Unit<'a>{path:String,directory:String,source_declared_layout:bool,source:&'a str,file:OnceCell<Result<syn::File,String>>,meta:OnceCell<Result<Metadata,String>>}
 impl<'a> Unit<'a>{
     fn file(&self,memory:&Cell<u64>,cancel:&AtomicBool)->Result<&syn::File,String>{
         self.file.get_or_init(||{
@@ -51,8 +63,8 @@ impl<'a> Unit<'a>{
                 Item::Fn(f)if !explicit_features||f.attrs.iter().filter(|a|a.path().is_ident("cfg")).all(|a|cfg_admitted(a,include_tests,features))=>{let name=f.sig.ident.to_string();if result.functions.insert(name.clone(),index).is_some(){result.ambiguous.insert(name);}},
                 Item::Mod(m) if m.ident=="serde_json"=>return Err("E_SCOPE: local module shadows Rust JSON ownership".into()),
                 Item::Mod(m) if m.content.is_none()&&module_declarations.get(&m.ident.to_string())==Some(&1)&&m.attrs.iter().all(|a|
-                    ["doc","allow","warn","deny","forbid"].contains(&rust_source::path(a.path()).as_str())||
-                    cfg_admitted(a,include_tests,features))=>{result.external_modules.insert(m.ident.to_string());},
+                    ["doc","allow","warn","deny","forbid","path"].contains(&rust_source::path(a.path()).as_str())||
+                    cfg_admitted(a,include_tests,features))=>{let name=m.ident.to_string();if let Some(path)=explicit_module_path(&self.path,&m.attrs)?{result.explicit_module_paths.insert(name.clone(),path);}result.external_modules.insert(name);},
                 Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="json")=>result.shadow_json=true,
                 Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="format")=>result.shadow_format=true,
                 Item::Type(t) if t.ident=="Value"=>result.shadow_value=true,Item::Struct(t) if t.ident=="Value"=>result.shadow_value=true,Item::Enum(t) if t.ident=="Value"=>result.shadow_value=true,
@@ -73,7 +85,7 @@ impl<'a> Link<'a>{
         if !self.verified.borrow().contains(module){
             if module!="crate"{
                 let (parent,child)=module.rsplit_once("::").ok_or("E_SCOPE: Rust module ancestry")?;
-                let owner=self.unit(parent)?;if !owner.meta(&self.memory,self.cancel,self.include_tests,&self.active_features,self.feature_context.is_object())?.external_modules.contains(child){return Err(format!("E_DEPENDENCY: Rust module {module} lacks a source-proven unambiguous external mod declaration"));}
+                let owner=self.unit(parent)?;let meta=owner.meta(&self.memory,self.cancel,self.include_tests,&self.active_features,self.feature_context.is_object())?;if !meta.external_modules.contains(child){return Err(format!("E_DEPENDENCY: Rust module {module} lacks a source-proven unambiguous external mod declaration"));}if let Some(expected)=meta.explicit_module_paths.get(child){if expected!=&unit.path{return Err("E_DEPENDENCY: Rust explicit external module source ownership changed".into());}}else{let (a,b)=module_paths(&owner.directory,child);if unit.path!=a&&unit.path!=b{return Err("E_DEPENDENCY: Rust ordinary module directory ownership changed".into());}}
             }
             self.verified.borrow_mut().insert(module.into());
         }Ok(unit)
@@ -222,7 +234,7 @@ fn layout<'a>(snapshot:&'a Value,path:&str,memory:u64,cancel:&'a AtomicBool,incl
     roots.sort_by_key(|(directory,_)|std::cmp::Reverse(directory.len()));
     let (directory,root)=roots.first().ok_or("E_DEPENDENCY: Rust cross-module linkage needs an exact original crate root")?.clone();
     if roots.iter().filter(|(dir,_)|dir==&directory).count()!=1{return Err("E_SCOPE: multiple Rust crate roots require explicit root selection".into());}
-    let prefix=format!("{directory}/");let mut units=BTreeMap::new();let mut entry_module=None;
+    let prefix=format!("{directory}/");let mut units=BTreeMap::new();let mut original=BTreeMap::<String,&str>::new();for row in rows{let Some(p)=row["path"].as_str().filter(|p|p.ends_with(".rs")&&repository::path_ok(p))else{continue;};let Some(t)=row["source"].as_str()else{continue;};if row.get("sha256").is_some()&&row["sha256"]!=raw_digest(t)||original.insert(p.into(),t).is_some(){return Err("E_INTEGRITY: duplicate or changed original Rust module source".into());}}
     for row in rows{
         let Some(unit_path)=row["path"].as_str()else{continue;};let Some(relative)=unit_path.strip_prefix(&prefix)else{continue;};
         if !relative.ends_with(".rs"){continue;}
@@ -232,13 +244,22 @@ fn layout<'a>(snapshot:&'a Value,path:&str,memory:u64,cancel:&'a AtomicBool,incl
             format!("crate::{}",parts.join("::"))
         };
         let source=required(row,"source")?.as_str().ok_or("E_TYPE: exact Rust source bytes")?;
-        if unit_path==path{entry_module=Some(module.clone());}
-        if units.insert(module,Unit{path:unit_path.into(),source,file:OnceCell::new(),meta:OnceCell::new()}).is_some(){return Err("E_SCOPE: duplicate original Rust module file paths".into());}
+        if units.insert(module,Unit{path:unit_path.into(),directory:module_directory(unit_path,false,unit_path==root),source_declared_layout:false,source,file:OnceCell::new(),meta:OnceCell::new()}).is_some(){return Err("E_SCOPE: duplicate original Rust module file paths".into());}
     }
-    let module=entry_module.ok_or("E_DEPENDENCY: selected Rust source has no standard module identity")?;
-    let (active_features,feature_context)=build_features(snapshot,&root)?;
-    let link=Link{units,memory:Cell::new(memory),cancel,verified:RefCell::new(BTreeSet::new()),pending:BTreeSet::new(),routes:vec![],include_tests,active_features,feature_context};
-    Ok((root,module,link))
+    let (active_features,feature_context)=build_features(snapshot,&root)?;let remaining=Cell::new(memory);
+    // A standard path alone cannot establish module ownership. Discover
+    // exact explicit original source aliases, recursively resolving actual
+    // ordinary child declarations of relocated modules. Unrelated ordinary
+    // source files are not reparsed merely to create the initial index.
+    let mut pending=units.iter().filter(|(_,u)|contains_explicit_path(u.source)).map(|(m,u)|(m.clone(),u.path.clone())).collect::<Vec<_>>();let mut visited=BTreeSet::new();
+    while let Some((module,physical))=pending.pop(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original Rust explicit source layout".into());}if !visited.insert((module.clone(),physical.clone())){continue;}
+      let Some(unit)=units.get(&module).filter(|u|u.path==physical)else{continue;};let meta=unit.meta(&remaining,cancel,include_tests,&active_features,feature_context.is_object())?;let mut edges=Vec::new();
+      for child in &meta.external_modules{let explicit=meta.explicit_module_paths.get(child);if explicit.is_none()&&!unit.source_declared_layout{continue;}let target=if let Some(p)=explicit{if !original.contains_key(p){continue;}p.clone()}else{let (a,b)=module_paths(&unit.directory,child);match(original.contains_key(&a),original.contains_key(&b)){(true,false)=>a,(false,true)=>b,_=>continue}};edges.push((format!("{module}::{child}"),target,explicit.is_some()));}
+      for (logical,target,explicit) in edges{if target==physical||units.iter().any(|(ancestor,u)|logical.strip_prefix(ancestor.as_str()).is_some_and(|p|p.starts_with("::"))&&u.path==target){continue;}let Some(&source)=original.get(&target)else{continue;};let dir=module_directory(&target,explicit,false);let unchanged=units.get(&logical).is_some_and(|u|u.path==target&&u.directory==dir&&u.source_declared_layout);if !unchanged{if let Some(current)=units.get_mut(&logical).filter(|u|u.path==target){current.directory=dir;current.source_declared_layout=true;}else{units.insert(logical.clone(),Unit{path:target.clone(),directory:dir,source_declared_layout:true,source,file:OnceCell::new(),meta:OnceCell::new()});}}pending.push((logical,target));}
+    }
+    let candidates=units.iter().filter(|(_,u)|u.path==path).map(|(module,_)|module.clone()).collect::<Vec<_>>();
+    let link=Link{units,memory:remaining,cancel,verified:RefCell::new(BTreeSet::new()),pending:BTreeSet::new(),routes:vec![],include_tests,active_features,feature_context};let mut actual=Vec::new();for module in candidates{match link.unit(&module){Ok(_)=>actual.push(module),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{}}}let [module]=actual.as_slice()else{return Err("E_SCOPE: selected Rust source requires exactly one original attached module identity".into());};
+    Ok((root,module.clone(),link))
 }
 /// Static original call ownership for test contracts. The explicit test-only
 /// external module route is admitted here, never in production call linkage.

@@ -68,7 +68,7 @@ pub(super) fn compile(s:&Interaction,record:&Value,model:&control_language_struc
  let mut constraints=Vec::<Atom>::new();let mut label_roles=vec![];let mut semantic_label=record["lexicalLabel"].as_str().unwrap_or("").to_owned();
  if let Some(roles)=&explicit{
   let Some(node)=label_root else{return Ok(None);};let mut forms=BTreeSet::from([node["surface"].as_str().unwrap_or("").to_lowercase()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(node["surface"].as_str().unwrap_or("")));}
-  let prior=super::rows(s);let known=forms.iter().filter(|f|prior.iter().any(|r|r["lexicalLabel"]==f.as_str()&&r["partOfSpeech"]=="verb")).collect::<Vec<_>>();
+  let prior=super::rows(s);let known=forms.iter().filter(|f|prior.iter().any(|r|r["lexicalLabel"]==f.as_str()&&r["partOfSpeech"]=="verb"&&super::lexical_language(r)==language)).collect::<Vec<_>>();
   semantic_label=if let [one]=known.as_slice(){(**one).clone()}else if forms.len()==1{forms.into_iter().next().unwrap()}else{return Ok(None);};
   for (slot,source) in roles.iter().enumerate(){let Some(source)=source else{return Ok(None);};let binding=source["explicitSymbol"]==true||source["indefinite"]==true;
    // A definite or proper-named role is an exact fixed participant, not
@@ -80,7 +80,7 @@ pub(super) fn compile(s:&Interaction,record:&Value,model:&control_language_struc
  }else{
   // No role-bearing label clause: an explicit infinitive or an already
   // acquired owner relation can define the common abstract lexical roles.
-  let declared=record["partOfSpeech"]=="verb"||super::rows(s).iter().any(|r|r["lexicalLabel"]==semantic_label&&r["partOfSpeech"]=="verb");
+  let declared=record["partOfSpeech"]=="verb"||super::rows(s).iter().any(|r|r["lexicalLabel"]==semantic_label&&r["partOfSpeech"]=="verb"&&super::lexical_language(r)==language);
   if !declared{return Ok(None);}
   for slot in 0..2{label_roles.push(json!({"slot":slot,"binding":"variable","actualImplicitCommonSourceLexicalRole":true}));}
  }

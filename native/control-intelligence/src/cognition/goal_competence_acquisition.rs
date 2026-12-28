@@ -20,6 +20,7 @@ pub(in crate::cognition) fn propose_source_conditional_compositions(witnesses:&[
  relational_donors::ordinary_composition_hypotheses(witnesses,prior,excluded,work,memory,c)
 }
 pub(in crate::cognition) fn validate_retained_abstraction_manifest(stage:&Value,capsule_body:&Value)->R<()>{program_abstraction::validate_stage_manifest(stage,capsule_body)}
+pub(in crate::cognition) fn rebase_historical_abstraction(stage:&Value,origin:&Value,lease_digest:&str,authorized_content:&Value)->R<Value>{program_abstraction::rebased_history(stage,origin,lease_digest,authorized_content)}
 pub(in crate::cognition) fn augment_shared_program_abstraction(grammar:&Value,corpus:&Value,c:&AtomicBool)->Result<(Value,Value),String>{program_abstraction::augment(grammar,corpus,c)}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
@@ -358,8 +359,9 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
             let support=stage["originalEvidenceSources"].as_array().cloned().unwrap_or_default();
             lineage.extend(support.iter().filter_map(|r|r["sourceId"].as_str()));
             let mut content=support.iter().flat_map(witness_pins).collect::<BTreeSet<_>>();content.extend(skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+            let (retained_abstraction,transfer_provenance)=program_abstraction::active_retained_manifest(stage);
             let mut retained_row=json!({"sourceRoot":format!("acquired-skill:{}:{}:{}",name,skill["digest"],stage["id"]),
-                "sourceLineage":lineage,"sourceContentLineage":content,"retainedSourceEvidence":support,"program":stage["program"],"inputTypes":program_abstraction::input_types(&stage["inputShape"]),"originalComputationDomainIdentity":sha(&stage["sourceObjective"].to_string()),"actualRetainedQualifiedAbstractions":stage["actualQualifiedReusableAbstractionManifest"]});if retained_row["actualRetainedQualifiedAbstractions"].is_null(){retained_row.as_object_mut().unwrap().remove("actualRetainedQualifiedAbstractions");}corpus.push(retained_row);
+                "sourceLineage":lineage,"sourceContentLineage":content,"retainedSourceEvidence":support,"program":stage["program"],"inputTypes":program_abstraction::input_types(&stage["inputShape"]),"originalComputationDomainIdentity":sha(&stage["sourceObjective"].to_string()),"actualRetainedQualifiedAbstractions":retained_abstraction});if retained_row["actualRetainedQualifiedAbstractions"].is_null(){retained_row.as_object_mut().unwrap().remove("actualRetainedQualifiedAbstractions");}if transfer_provenance.is_object(){retained_row["actualRetainedHistoricalAbstractionTransferProvenance"]=transfer_provenance;}corpus.push(retained_row);
             if !adaptive_inventory&&corpus.len()>64{return Err("E_RESOURCE: source program acquisition corpus".into());}
         }
     }

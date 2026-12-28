@@ -161,7 +161,7 @@ pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Valu
   if manifest.is_object()&&manifest["digest"]==sha(&b.to_string())&&b["schema"]=="asterion.control.independently-qualified-carrier-abstraction-manifest/1"&&b["actualWholeCarrierIndependentQualificationEstablished"]==true&&b["standaloneAbstractionQualificationEstablished"]==false&&b["historicalValuesRetained"]==false&&b["externalEffectsAuthorized"]==false&&!construction.is_empty()&&!held.is_empty()&&construction.is_disjoint(&held)&&construction.is_subset(&admitted)&&held.is_subset(&admitted)&&b["actualCarrierStageProgramDigest"]==asterion_store::operative::digest("control.target-source-program",&row["program"]).map_err(|e|e.to_string())?{
    for r in b["actualQualifiedReusableProductions"].as_array().into_iter().flatten(){let Some(id)=r["productionDigest"].as_str()else{continue;};if r["actualWholeCarrierIndependentQualificationEstablished"]!=true||r["standaloneAbstractionQualificationEstablished"]!=false||!validate_production(r,&construction,&held)?{continue;}
     let mut support=roots(&r["originalSourceDependencyRoots"]);support.extend(roots(&row["sourceLineage"]));if let Some(root)=row["sourceRoot"].as_str(){support.insert(root.into());}
-    let prior=json!({"actualRetainedCarrierManifestDigest":manifest["digest"],"actualPriorCarrierProgramDigest":b["actualQualifiedOriginalWholeProgramDigest"],"actualPriorIndependentWholeAssessmentDigest":b["actualOriginalIndependentAssessmentResultDigest"],"actualPriorIndependentSourceContentPins":held,"standaloneAbstractionQualificationEstablished":false});
+    let prior=json!({"actualRetainedCarrierManifestDigest":manifest["digest"],"actualPriorCarrierProgramDigest":b["actualQualifiedOriginalWholeProgramDigest"],"actualPriorIndependentWholeAssessmentDigest":b["actualOriginalIndependentAssessmentResultDigest"],"actualPriorIndependentSourceContentPins":held,"actualHistoricalTransferProvenance":row["actualRetainedHistoricalAbstractionTransferProvenance"],"standaloneAbstractionQualificationEstablished":false});
     let strength=r["actualIndependentFragmentWitnesses"].as_array().map_or(0,Vec::len);let replace=retained.get(id).is_none_or(|(old,previous,_)|strength>old["actualIndependentFragmentWitnesses"].as_array().map_or(0,Vec::len)||strength==old["actualIndependentFragmentWitnesses"].as_array().map_or(0,Vec::len)&&prior["actualPriorIndependentSourceContentPins"].as_array().map_or(0,Vec::len)>previous["actualPriorIndependentSourceContentPins"].as_array().map_or(0,Vec::len));
     if replace{retained.insert(id.into(),(r.clone(),prior,support));}
    }
@@ -221,13 +221,59 @@ pub(super) fn qualified_manifest(stage:&Value,body:&Value,study:&Value,candidate
  let body=json!({"schema":"asterion.control.independently-qualified-carrier-abstraction-manifest/1","actualCarrierStageProgramDigest":stage["programDigest"],"actualQualifiedOriginalWholeProgramDigest":candidate["programDigest"],"actualOriginalIndependentAssessmentResultDigest":assessment["resultDigest"],"actualOriginalIndependentAssessmentEvidenceDigest":assessment["evidenceDigest"],"originalConstructionContentPins":construction,"originalIndependentHeldContentPins":held,"actualQualifiedReusableProductions":rows.into_values().collect::<Vec<_>>(),"actualWholeCarrierIndependentQualificationEstablished":true,"standaloneAbstractionQualificationEstablished":false,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
  Ok(json!({"digest":sha(&body.to_string()),"body":body}))
 }
-pub(super) fn validate_stage_manifest(stage:&Value,capsule_body:&Value)->R<()>{
- let Some(manifest)=stage.get("actualQualifiedReusableAbstractionManifest")else{return Ok(());};let b=&manifest["body"];let proof=&stage["actualIndependentObservedInterfaceExpansion"]["body"];
+/// Validate the exact original evaluator interface and source-qualified
+/// abstraction carrier without consulting any archived invocation values.
+fn validate_carrier_manifest(stage:&Value,manifest:&Value,interface:&Value,allowed_construction:&BTreeSet<String>)->R<()>{
+ let b=&manifest["body"];let proof=&interface["body"];
+ if proof["schema"]!="asterion.control.independently-observed-goal-skill-interface/1"||interface["digest"]!=asterion_store::operative::digest("control.native-skill.goal-evaluator-observed-interface",proof).map_err(|e|e.to_string())?||proof["actualFrozenWrappedProgramDigest"]!=stage["programDigest"]||proof["historicalHeldValuesRetained"]!=false||proof["heldLabelsUsedToConstructProgram"]!=false||proof["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: original abstraction evaluator interface proof changed".into());}
+ let role=proof["actualOutputRecordRole"].as_str().ok_or("E_INTEGRITY: original abstraction carrier output role")?;let mut original=stage["program"].clone();
+ if original["body"]["op"]!="record"||original["body"]["fields"].as_object().is_none_or(|f|f.len()!=1||!f.contains_key(role)){return Err("E_INTEGRITY: original abstraction carrier exact executable wrapper changed".into());}
+ let unwrapped=original["body"]["fields"][role].take();original["body"]=unwrapped;
+ if proof["actualEvaluatedOriginalProgramDigest"]!=engineering::digest("control.engineering.source",&original)?{return Err("E_INTEGRITY: original abstraction independently assessed computation changed".into());}
  if b["schema"]!="asterion.control.independently-qualified-carrier-abstraction-manifest/1"||manifest["digest"]!=sha(&b.to_string())||b["actualCarrierStageProgramDigest"]!=stage["programDigest"]||b["actualQualifiedOriginalWholeProgramDigest"]!=proof["actualEvaluatedOriginalProgramDigest"]||b["actualOriginalIndependentAssessmentResultDigest"]!=proof["actualIndependentAssessmentResultDigest"]||b["actualOriginalIndependentAssessmentEvidenceDigest"]!=proof["actualIndependentEvidenceDigest"]||b["actualWholeCarrierIndependentQualificationEstablished"]!=true||b["standaloneAbstractionQualificationEstablished"]!=false||b["historicalValuesRetained"]!=false||b["activationAuthorized"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact independently qualified abstraction carrier changed".into());}
- let mut construction=pins(&capsule_body["originalSourceContentPins"]);construction.extend(stage["originalEvidenceSources"].as_array().into_iter().flatten().filter(|r|r["supportKind"]!="independent-assessment").flat_map(source_pins));
  let qualified_construction=pins(&b["originalConstructionContentPins"]);let held=pins(&b["originalIndependentHeldContentPins"]);let actual_held=proof["originalIndependentSourcePins"].as_array().into_iter().flatten().flat_map(source_pins).collect::<BTreeSet<_>>();
- if qualified_construction.is_empty()||held.is_empty()||!qualified_construction.is_subset(&construction)||held!=actual_held||!qualified_construction.is_disjoint(&held){return Err("E_PROVENANCE: original abstraction qualification source scope changed".into());}
+ if qualified_construction.is_empty()||held.is_empty()||!qualified_construction.is_subset(allowed_construction)||held!=actual_held||!qualified_construction.is_disjoint(&held){return Err("E_PROVENANCE: original abstraction qualification source scope changed".into());}
  let mut seen=BTreeSet::new();let rows=b["actualQualifiedReusableProductions"].as_array().filter(|a|!a.is_empty()).ok_or("E_EVIDENCE: original qualified abstraction productions")?;
  for r in rows{if r["actualWholeCarrierIndependentQualificationEstablished"]!=true||r["standaloneAbstractionQualificationEstablished"]!=false||!r["productionDigest"].as_str().is_some_and(|id|seen.insert(id.to_owned()))||!validate_production(r,&qualified_construction,&held)?{return Err("E_INTEGRITY: original selected abstraction production changed".into());}}
  Ok(())
+}
+const HISTORY_SCHEMA:&str="asterion.control.historical-requalified-abstraction-carrier/1";
+/// The host already authenticated the exact origin lease before this local
+/// transfer. Persist one compact original carrier proof, not a growing chain
+/// of old examples, invocations, or source permissions.
+pub(super) fn rebased_history(stage:&Value,origin:&Value,origin_lease_digest:&str,authorized_content:&Value)->R<Value>{
+ let (manifest,interface,original_carrier,first_export)=if let Some(current)=stage.get("actualQualifiedReusableAbstractionManifest"){
+  (current,&stage["actualIndependentObservedInterfaceExpansion"],origin["digest"].clone(),json!(origin_lease_digest))
+ }else if let Some(history)=stage.get("actualHistoricalQualifiedAbstractionCarrier"){
+  let b=&history["body"];(&b["originalQualifiedAbstractionManifest"],&b["originalIndependentCarrierInterfaceProof"],b["actualOriginalCarrierCapsuleDigest"].clone(),b["actualOriginalCarrierFirstExportLeaseDigest"].clone())
+ }else{return Ok(Value::Null);};
+ let mb=&manifest["body"];let construction=pins(&mb["originalConstructionContentPins"]);let held=pins(&mb["originalIndependentHeldContentPins"]);let all=construction.union(&held).cloned().collect::<BTreeSet<_>>();let authorized=pins(authorized_content);
+ if !hex(origin_lease_digest)||!origin["digest"].as_str().is_some_and(hex)||!original_carrier.as_str().is_some_and(hex)||!first_export.as_str().is_some_and(hex)||!all.is_subset(&authorized){return Err("E_PROVENANCE: original historical abstraction carrier is outside the authorized source lease".into());}
+ validate_carrier_manifest(stage,manifest,interface,&construction)?;
+ let body=json!({"schema":HISTORY_SCHEMA,"actualOriginalCarrierCapsuleDigest":original_carrier,"actualOriginalCarrierFirstExportLeaseDigest":first_export,"actualImmediateAuthorizedOriginCapsuleDigest":origin["digest"],"actualImmediateAuthorizedOriginLeaseDigest":origin_lease_digest,"actualUnchangedCarrierStageProgramDigest":stage["programDigest"],"actualOriginalHistoricalSourceContentPins":all,"originalQualifiedAbstractionManifest":manifest,"originalIndependentCarrierInterfaceProof":interface,"actualHistoricalAbstractionQualificationOnly":true,"actualFreshDestinationQualificationEstablished":false,"historicalSourceExampleValuesRetained":false,"originExecutionAuthorityTransferred":false,"externalEffectsAuthorized":false});
+ Ok(json!({"digest":sha(&body.to_string()),"body":body}))
+}
+pub(super) fn validate_stage_manifest(stage:&Value,capsule_body:&Value)->R<()>{
+ let mut construction=pins(&capsule_body["originalSourceContentPins"]);construction.extend(stage["originalEvidenceSources"].as_array().into_iter().flatten().filter(|r|r["supportKind"]!="independent-assessment").flat_map(source_pins));
+ if let Some(manifest)=stage.get("actualQualifiedReusableAbstractionManifest"){validate_carrier_manifest(stage,manifest,&stage["actualIndependentObservedInterfaceExpansion"],&construction)?;}
+ if let Some(history)=stage.get("actualHistoricalQualifiedAbstractionCarrier"){
+  let b=&history["body"];let manifest=&b["originalQualifiedAbstractionManifest"];let interface=&b["originalIndependentCarrierInterfaceProof"];
+  if b["schema"]!=HISTORY_SCHEMA||history["digest"]!=sha(&b.to_string())||b["actualUnchangedCarrierStageProgramDigest"]!=stage["programDigest"]||b["actualHistoricalAbstractionQualificationOnly"]!=true||b["actualFreshDestinationQualificationEstablished"]!=false||b["historicalSourceExampleValuesRetained"]!=false||b["originExecutionAuthorityTransferred"]!=false||b["externalEffectsAuthorized"]!=false||!["actualOriginalCarrierCapsuleDigest","actualOriginalCarrierFirstExportLeaseDigest","actualImmediateAuthorizedOriginCapsuleDigest","actualImmediateAuthorizedOriginLeaseDigest"].iter().all(|k|b[*k].as_str().is_some_and(hex)){return Err("E_INTEGRITY: carried historical abstraction origin proof changed".into());}
+  if let Some(origin)=capsule_body.get("originProgramArtifactDigest"){if origin!=&b["actualImmediateAuthorizedOriginCapsuleDigest"]{return Err("E_PROVENANCE: carried abstraction immediate origin changed".into());}}
+  let historical=pins(&b["actualOriginalHistoricalSourceContentPins"]);let mb=&manifest["body"];let original_fit=pins(&mb["originalConstructionContentPins"]);let original_held=pins(&mb["originalIndependentHeldContentPins"]);
+  let inherited=pins(&capsule_body["originalSourceContentPins"]);let fresh=stage["originalEvidenceSources"].as_array().into_iter().flatten().flat_map(source_pins).collect::<BTreeSet<_>>();
+  if historical.is_empty()||historical!=original_fit.union(&original_held).cloned().collect::<BTreeSet<_>>()||!historical.is_subset(&inherited)||!historical.is_disjoint(&fresh){return Err("E_PROVENANCE: historical abstraction evidence overlaps destination fresh source or is no longer inherited".into());}
+  validate_carrier_manifest(stage,manifest,interface,&original_fit)?;
+ }Ok(())
+}
+/// Old carrier proof is a grammar prior only when the current destination
+/// graph really passed its own independent original outcome assessment.
+/// Never promote the mere pre-assessment rebased executable.
+pub(super) fn active_retained_manifest(stage:&Value)->(Value,Value){
+ if let Some(current)=stage.get("actualQualifiedReusableAbstractionManifest"){return (current.clone(),Value::Null);}
+ let h=&stage["actualHistoricalQualifiedAbstractionCarrier"];let b=&h["body"];let proof=&stage["actualIndependentObservedInterfaceExpansion"];let p=&proof["body"];
+ if h.is_object()&&p["schema"]=="asterion.control.independently-observed-transfer-skill-interface/1"&&p["actualFrozenStageProgramDigest"]==stage["programDigest"]&&p["actualOriginCapabilityDigest"]==b["actualImmediateAuthorizedOriginCapsuleDigest"]&&p["wholeGraphOriginalOutcomeMatched"]==true&&p["individualStageIndependentlyQualified"]==false&&p["historicalHeldValuesRetained"]==false&&p["heldLabelsUsedToConstructProgram"]==false&&p["externalEffectsAuthorized"]==false{
+  return (b["originalQualifiedAbstractionManifest"].clone(),json!({"actualHistoricalAbstractionCarrierDigest":h["digest"],"actualOriginalCarrierCapsuleDigest":b["actualOriginalCarrierCapsuleDigest"],"actualImmediateAuthorizedOriginCapsuleDigest":b["actualImmediateAuthorizedOriginCapsuleDigest"],"actualCurrentIndependentDestinationStageProofDigest":proof["digest"],"actualOriginalCarrierMacroStandaloneQualificationEstablished":false}));
+ }
+ (Value::Null,Value::Null)
 }

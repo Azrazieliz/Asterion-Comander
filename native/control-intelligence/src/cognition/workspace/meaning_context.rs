@@ -20,7 +20,12 @@ fn semantic_position(s:&Interaction)->u64{
  if row["lastOriginalOwnerSource"]==s.source&&prior>0{prior}else{prior.saturating_add(1)}
 }
 pub(super) fn project_identity(s:&Interaction)->Option<String>{
- if s.project_intent_continuity.is_object(){for k in ["projectId","projectIdentity","projectScopeIdentity","scopeIdentity"]{if let Some(v)=s.project_intent_continuity[k].as_str().filter(|v|!v.is_empty()){return Some(v.to_owned());}}}
+ if s.project_intent_continuity.is_object(){for k in ["projectId","projectIdentity","projectScopeIdentity","scopeIdentity"]{if let Some(v)=s.project_intent_continuity[k].as_str().filter(|v|!v.is_empty()){return Some(v.to_owned());}}
+  // The actual authenticated Android project continuity intake provides
+  // the existing project name under this exact schema. It identifies
+  // context, never a new authority or broader source permission.
+  if s.project_intent_continuity["schema"]=="asterion.control.project-work-intent-context/1"&&s.project_intent_continuity["externalEffectsAuthorized"]==false{if let Some(v)=s.project_intent_continuity["project"].as_str().filter(|v|!v.is_empty()){return Some(v.to_owned());}}
+ }
  None
 }
 fn owner_pin(s:&Interaction,span:Option<[u64;2]>)->SourcePin{
