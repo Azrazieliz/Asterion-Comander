@@ -2,11 +2,17 @@
 //! body, including unreachable code, before specializing pure integer dataflow.
 //! Interval checks happen in Java evaluation order on reachable paths only.
 //! No input is handed to javac, a shell, reflection, or a class loader.
+#[path="java/extrema.rs"]
 mod extrema;
+#[path="java/guards.rs"]
 mod guards;
+#[path="java/helpers.rs"]
 mod helpers;
+#[path="java/interpret.rs"]
 mod interpret;
+#[path="java/overflow.rs"]
 mod overflow;
+#[path="java/widening.rs"]
 mod widening;
 use super::{text, Symbol, Token};
 use crate::{

@@ -5,7 +5,9 @@ use super::{
     count, execution, memory_grant, run_candidate, verifier, Checked, Domain, ExecutionBudget,
     Expr, Meter,
 };
+#[path="comparison/grid.rs"]
 mod grid;
+#[path="comparison/quotient.rs"]
 mod quotient;
 use num_traits::ToPrimitive;
 use serde_json::{json, Value};

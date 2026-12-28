@@ -2,8 +2,11 @@
 //! The caller owns persistence. A failed requirement discards all edits.
 use super::*;
 use std::sync::atomic::Ordering;
+#[path="edit/selection.rs"]
 mod selection;
+#[path="edit/examples.rs"]
 mod examples;
+#[path="edit/rename_callable.rs"]
 mod rename_callable;
 
 fn binding(word:&str)->bool{

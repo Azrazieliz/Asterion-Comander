@@ -4,12 +4,19 @@
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[path="reasoning/algebra.rs"]
 mod algebra;
+#[path="reasoning/experiments.rs"]
 mod experiments;
+#[path="reasoning/guarded.rs"]
 mod guarded;
+#[path="reasoning/logic.rs"]
 mod logic;
+#[path="reasoning/refinement.rs"]
 mod refinement;
+#[path="reasoning/source.rs"]
 pub mod source;
+#[path="reasoning/synthesis.rs"]
 mod synthesis;
 
 #[cfg(not(control_engineering_core))]

@@ -19,6 +19,7 @@ pub(in crate::cognition) fn compile_current_relational_recurrence(rule:&super::s
 pub(in crate::cognition) fn propose_source_conditional_compositions(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,c:&AtomicBool)->R<Value>{
  relational_donors::ordinary_composition_hypotheses(witnesses,prior,excluded,work,memory,c)
 }
+pub(in crate::cognition) fn validate_retained_abstraction_manifest(stage:&Value,capsule_body:&Value)->R<()>{program_abstraction::validate_stage_manifest(stage,capsule_body)}
 pub(in crate::cognition) fn augment_shared_program_abstraction(grammar:&Value,corpus:&Value,c:&AtomicBool)->Result<(Value,Value),String>{program_abstraction::augment(grammar,corpus,c)}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
@@ -357,8 +358,8 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
             let support=stage["originalEvidenceSources"].as_array().cloned().unwrap_or_default();
             lineage.extend(support.iter().filter_map(|r|r["sourceId"].as_str()));
             let mut content=support.iter().flat_map(witness_pins).collect::<BTreeSet<_>>();content.extend(skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-            corpus.push(json!({"sourceRoot":format!("acquired-skill:{}:{}:{}",name,skill["digest"],stage["id"]),
-                "sourceLineage":lineage,"sourceContentLineage":content,"retainedSourceEvidence":support,"program":stage["program"],"inputTypes":program_abstraction::input_types(&stage["inputShape"]),"originalComputationDomainIdentity":sha(&stage["sourceObjective"].to_string())}));
+            let mut retained_row=json!({"sourceRoot":format!("acquired-skill:{}:{}:{}",name,skill["digest"],stage["id"]),
+                "sourceLineage":lineage,"sourceContentLineage":content,"retainedSourceEvidence":support,"program":stage["program"],"inputTypes":program_abstraction::input_types(&stage["inputShape"]),"originalComputationDomainIdentity":sha(&stage["sourceObjective"].to_string()),"actualRetainedQualifiedAbstractions":stage["actualQualifiedReusableAbstractionManifest"]});if retained_row["actualRetainedQualifiedAbstractions"].is_null(){retained_row.as_object_mut().unwrap().remove("actualRetainedQualifiedAbstractions");}corpus.push(retained_row);
             if !adaptive_inventory&&corpus.len()>64{return Err("E_RESOURCE: source program acquisition corpus".into());}
         }
     }
@@ -442,6 +443,16 @@ fn projected_cases(rows:&Value,contract:&Value)->R<Vec<Value>>{
 }
 pub(super) fn augment_structural_grammar(grammar:&Value,mapping:&Value)->R<Value>{
     let mut out=grammar.clone();let shape=&mapping["outputShape"];
+    // Abstract executable key operands bind to actual current construction
+    // schema roles, never prior concrete field names or held values.
+    fn schema_keys(shape:&Value,out:&mut BTreeSet<String>){if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{out.insert(k.clone());schema_keys(v,out);}}if let Some(a)=shape["variants"].as_array(){for s in a{schema_keys(s,out);}}if let Some(item)=shape.get("item"){schema_keys(item,out);}}
+    let mut roles=BTreeSet::new();for row in mapping["inputRoles"].as_array().into_iter().flatten(){if let Some(role)=row["role"].as_str(){roles.insert(role.into());}schema_keys(&row["shape"],&mut roles);}schema_keys(shape,&mut roles);
+    let fit_tables=mapping_tables(mapping,false);let mut role_roots=fit_tables.iter().filter_map(|t|t["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+    if !roles.is_empty()&&!role_roots.is_empty(){let role_root=format!("original-observed-schema-role:{}",sha(&json!([fit_tables,roles]).to_string()));role_roots.insert(role_root.clone());
+        let productions=out["productions"].as_array_mut().ok_or("E_TYPE: actual original schema role productions")?;
+        for role in &roles{let template=json!({"op":"const","value":role});let id=engineering::digest("control.engineering.production",&json!({"type":"string","template":template,"requires":{}}))?;if !productions.iter().any(|r|r["id"]==id){productions.push(json!({"id":id,"resultType":"string","template":template,"requires":{},"sourceRoots":role_roots}));}}
+        out["sourceDigests"][role_root.as_str()]=json!(sha(&json!(roles).to_string()));for t in fit_tables{if let Some(id)=t["sourceId"].as_str(){out["sourceDigests"][id]=t["sourceSha256"].clone();}}
+    }
     fn template(s:&Value,next:&mut usize,required_only:bool)->Option<Value>{
         if s["kind"]=="record"&&s["nullable"]!=true{
             let mut fields=BTreeMap::new();for(k,v)in s["fields"].as_object()?{if required_only&&v["optional"]==true{continue;}fields.insert(k,template(v,next,required_only)?);}
@@ -1221,7 +1232,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let capsule=match native_skill::expand_independently_observed_goal_interface(&created["capsule"],&v["assessment"],role,memory){
                 Ok(qualified)=>qualified,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE: native skill requires at least ")=>{let minimum=e.strip_prefix("E_RESOURCE: native skill requires at least ").and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<u64>().ok()).unwrap_or(memory.saturating_add(1));return Ok(suspended(&v,json!({"kind":"memory","minimumMemoryBytes":minimum,"detail":e})));},
                 Err(e)=>return Ok(json!({"state":"source-derived-workflow-portable-interface-unresolved","selectedMapping":mapping,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],"actualOriginalIndependentNativeProgramPassed":true,"actualPortableInterfaceQualified":false,"actualOriginalInterfaceProofBlocker":e,"sourceDisjointEvaluationPassed":false,"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
-            };capsule};
+            };let manifest=program_abstraction::qualified_manifest(&capsule["body"]["stages"][0],&capsule["body"],&v["actualSourceDisjointProgramAbstractionStudy"],&v["candidate"],&v["assessment"])?;
+            if manifest.is_object(){match native_skill::attach_qualified_abstraction_manifest(&capsule,&manifest,memory){Ok(cap)=>cap,Err(e)if e.starts_with("E_RESOURCE: native skill requires at least ")=>{let minimum=e.strip_prefix("E_RESOURCE: native skill requires at least ").and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<u64>().ok()).unwrap_or(memory.saturating_add(1));return Ok(suspended(&v,json!({"kind":"memory","minimumMemoryBytes":minimum,"detail":e})));},Err(e)=>return Err(e)}}else{capsule}};
             let (competition,exact_cases)=portable_incumbent_decision(&v,q,&capsule,&outcome_sources)?;
             if competition["actualHistoricalReplacementDeferred"]==true&&v["actualHistoricalRegressionReceipt"].is_null()&&competition["actualFreshScopedImprovementCandidate"].is_string(){
                 v["actualHistoricalRegressionTarget"]=competition["actualFreshScopedImprovementCandidate"].clone();

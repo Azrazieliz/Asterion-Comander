@@ -1,10 +1,15 @@
 //! Scoped native source evolution. The producer edits arithmetic Executable
 //! source; the host verifier and succession journal are outside that source's
 //! import graph. This does not claim general autonomous source engineering.
+#[path="evolution/challenge.rs"]
 mod challenge;
+#[path="evolution/lowering.rs"]
 pub(super) mod lowering;
+#[path="evolution/producer.rs"]
 mod producer;
+#[path="evolution/store.rs"]
 mod store;
+#[path="evolution/verifier.rs"]
 mod verifier;
 
 use asterion_store::{compiler, executor::Environment, execution_budget::ExecutionBudget, Package};

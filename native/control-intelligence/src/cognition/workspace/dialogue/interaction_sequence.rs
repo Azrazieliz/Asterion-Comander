@@ -222,7 +222,9 @@ fn merge_context(s:&mut Interaction,result:&Value)->Result<(),String>{
 }
 fn finish(s:&mut Interaction,cursor:Cursor,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let all=cursor.results.iter().all(|r|r["answered"]==true);
- let(text,plan)=response_plan::compose(s,&cursor.results,grant,cancel)?;if let Some(language)=plan["speechPresentation"]["homogeneousLanguage"].as_str(){s.language=language.into();}
+ let(text,plan)=response_plan::compose(s,&cursor.results,grant,cancel)?;
+ if plan["actualJointRouteSearchContinuationPending"]==true{s.answers=json!({"status":"conversation-sequence-joint-source-reasoning-pending","actualAlreadyDerivedChildAnswerCount":cursor.results.len(),"actualAlreadyDerivedChildAnswers":cursor.results.iter().map(|r|json!({"sourceSpan":r["sourceSpan"],"answer":r["answer"],"answered":r["answered"]})).collect::<Vec<_>>(),"allIndependentClausesEvaluated":true,"actualWholeTurnSemanticSubgoalPlan":plan["actualWholeTurnSemanticSubgoalPlan"],"externalEffectsAuthorized":false});s.blocker=plan["actualWholeTurnSemanticSubgoalPlan"]["actualNativeJointRouteSearch"]["actualJointRouteSearchBlocker"].clone();if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}s.pending=Some(encode(&cursor)?);return Ok(());}
+ if let Some(language)=plan["speechPresentation"]["homogeneousLanguage"].as_str(){s.language=language.into();}
  s.responses.push(json!({"text":text,"basis":"native-independent-dialogue-turn-realization"}));
  s.answers=json!({"status":"conversation-sequence-complete","clauses":cursor.results,"allAnswered":all,"clauseCount":cursor.spans.len(),"sequentialContextRetained":true,"coherentTurnRealization":plan,"externalEffectsAuthorized":false});
  s.meaning["sequentialContextRetained"]=json!(true);s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())

@@ -9,9 +9,13 @@ use num_traits::ToPrimitive;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+#[path="lowering/acquisition.rs"]
 mod acquisition;
+#[path="lowering/affine.rs"]
 pub(crate) mod affine;
+#[path="lowering/comparison.rs"]
 mod comparison;
+#[path="lowering/coverage.rs"]
 mod coverage;
 pub(crate) use acquisition::compare_acquisition;
 pub(crate) use comparison::compare;

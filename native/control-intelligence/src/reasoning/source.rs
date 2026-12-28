@@ -1,16 +1,27 @@
 //! Lexical repository comprehension. Call targets remain candidates until
 //! resolved by the relevant language compiler and type checker.
 use super::{array, cancelled, text};
+#[path="source/java.rs"]
 mod java;
+#[path="source/rust.rs"]
 mod rust;
+#[path="source/java_values.rs"]
 pub(crate) mod java_values;
+#[path="source/c_values.rs"]
 pub(crate) mod c_values;
+#[path="source/java_api_surface.rs"]
 mod java_api_surface;
+#[path="source/java_trace.rs"]
 pub(crate) mod java_trace;
+#[path="source/jvm_numeric.rs"]
 mod jvm_numeric;
+#[path="source/java_api_repair.rs"]
 pub(crate) mod java_api_repair;
+#[path="source/kotlin.rs"]
 pub mod kotlin;
+#[path="source/gradle_kotlin.rs"]
 pub(crate) mod gradle_kotlin;
+#[path="source/android_xml.rs"]
 pub(crate) mod android_xml;
 use serde_json::{json, Value};
 use std::{

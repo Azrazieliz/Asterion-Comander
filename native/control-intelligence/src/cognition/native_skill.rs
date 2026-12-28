@@ -319,12 +319,20 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
             let rows=support.as_array().filter(|a|a.len()<=96).ok_or("E_SCOPE: retained native skill evidence support")?;
             for row in rows{if evidence_support(row)?!=*row{return Err("E_INTEGRITY: native skill original source support changed".into());}}
         }
+        super::goal_competence_acquisition::validate_retained_abstraction_manifest(s,b)?;
         let mut paths=BTreeSet::new();input_paths(&s["program"],&mut paths);if s["sourceInputPaths"]!=json!(paths){return Err("E_INTEGRITY: native skill source input paths changed".into());}
     }
     let links=b["links"].as_array().ok_or("E_TYPE: native skill links")?;validate_links(stages,links)?;
     if b["externalInputShape"]!=derived_inputs(stages,links)?||b["outputShape"]!=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()}){return Err("E_INTEGRITY: native skill derived input/output contract changed".into());}
     if let Some(interface)=b.get("originalObservedTransitionInterface"){validate_transition_interface(b,interface)?;}observed_transfer::validate_graph(b)?;
     Ok(())
+}
+/// Preserve exactly qualified reusable abstract productions in their
+/// original carrier stage. Ordinary graph composition clones that stage
+/// and its source proof, never grants new execution authority.
+pub(super) fn attach_qualified_abstraction_manifest(cap:&Value,manifest:&Value,memory:u64)->Result<Value,String>{
+ validate_capsule(cap)?;let mut body=cap["body"].clone();let stages=body["stages"].as_array_mut().filter(|a|a.len()==1).ok_or("E_SCOPE: exact original abstraction carrier stage")?;
+ stages[0]["actualQualifiedReusableAbstractionManifest"]=manifest.clone();let result=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&result)?;bound_size(&result,memory)?;Ok(result)
 }
 /// A transferable recurrent role contract is derived only after the actual
 /// frozen local transition passed separately observed original transition

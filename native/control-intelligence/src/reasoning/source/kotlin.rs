@@ -2,10 +2,15 @@
 //! WP09 program runtime executes Kotlin source semantics without JVM startup,
 //! build plugins or ambient Android effects. Unsupported source is unresolved.
 use super::{Token,tokens,pairs,symbol,symbols};
+#[path="kotlin/contracts.rs"]
 mod contracts;
+#[path="kotlin/emit.rs"]
 mod emit;
+#[path="kotlin/index.rs"]
 mod index;
+#[path="kotlin/type_graph.rs"]
 mod type_graph;
+#[path="kotlin/records.rs"]
 mod records;
 pub(crate) use index::Index as KotlinSourceIndex;
 pub(crate) use contracts::scan as contract_cases;

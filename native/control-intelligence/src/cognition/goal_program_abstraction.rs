@@ -33,18 +33,170 @@ impl Builder<'_>{
  // Do not accidentally preserve them as a generalized computation.
  None}
 }
-fn programs(row:&Value,c:&AtomicBool)->R<Vec<Candidate>>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let pins=row["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();let roots=row["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if pins.is_empty()||roots.is_empty(){return Ok(vec![]);}let program=&row["program"];let Ok(a)=engineering::analyze_program(program,row.get("inputTypes"))else{return Ok(vec![]);};if a["pure"]!=true{return Ok(vec![]);}let nodes=a["nodes"].as_array().into_iter().flatten().filter_map(|n|Some((n["path"].as_str()?.to_owned(),n.clone()))).collect::<BTreeMap<_,_>>();if nodes.len()>1024{return Ok(vec![]);}let domain=row["originalComputationDomainIdentity"].as_str().or_else(||row["sourceProgramWitness"]["sourceKind"].as_str()).unwrap_or("original-program").to_owned();let program_digest=sha(&program.to_string());let mut out=Vec::new();
- for(p,n)in nodes.iter().filter(|(p,_)|p.starts_with("/body")).take(128){if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let Some(kind)=n["resultType"].as_str().filter(|t|concrete(t))else{continue;};let Some(v)=program.pointer(p)else{continue;};for depth in [2usize,4]{let mut b=Builder{nodes:&nodes,root:p,holes:BTreeMap::new(),operators:0,budget:6};let Some(template)=b.expr(v,p,depth)else{continue;};if b.operators<2||b.holes.is_empty()||b.holes.len()>6{continue;}let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"concreteValueLeavesRetained":false});out.push(Candidate{template,kind:kind.into(),operators:b.operators,holes:b.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});if out.len()>=64{return Ok(out);}}}
+
+/// Scope-aware anti-unification. The semantic analyzer identifies original
+/// declarations by exact source path, even under shadowing; abstract binders
+/// use source-independent identities, never original variable names.
+#[derive(Clone)]struct LexicalBuilder<'a>{nodes:&'a BTreeMap<String,Value>,root:&'a str,definitions:BTreeMap<String,String>,holes:BTreeMap<String,(String,String)>,operators:usize,references:usize}
+impl LexicalBuilder<'_>{
+ fn binder(&mut self,definition:String,implicit:Option<&str>)->String{let next=self.definitions.len();self.definitions.entry(definition).or_insert_with(||implicit.map(str::to_owned).unwrap_or_else(||format!("__abstract_lexical_{next}"))).clone()}
+ fn local_bindings(&self,node:&Value)->Option<BTreeMap<String,String>>{
+  let mut out=BTreeMap::new();for(name,definition)in node["lexicalDefinitions"].as_object().into_iter().flatten(){let def=definition.as_str()?;let canonical=self.definitions.get(def)?;let kind=node["lexicalScope"].get(name)?.as_str()?;out.insert(canonical.clone(),kind.into());}Some(out)
+ }
+ fn hole(&mut self,value:&Value,path:&str)->Option<Value>{let node=self.nodes.get(path)?;let kind=node["resultType"].as_str()?;if kind!="any"&&!concrete(kind){return None;}let bind=self.local_bindings(node)?;
+  // The same spelling under a different declaration or lexical scope is
+  // not proof of operand equality; retain the exact original relation.
+  let key=json!([value,node["lexicalDefinitions"]]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));Some(json!({"$hole":id,"type":t,"bind":bind}))
+ }
+ fn key_hole(&mut self,original:&str,kind:&str)->Value{let key=json!(["original-schema-role-identity",kind,original]).to_string();let n=self.holes.len();let(id,t)=self.holes.entry(key).or_insert_with(||(format!("p{n}"),kind.into()));json!({"$hole":id,"type":t,"bind":{}})}
+ fn child(&mut self,value:&Value,path:&str)->Option<Value>{if value.get("op").and_then(Value::as_str).is_some(){self.expr(value,path)}else if let Some(rows)=value.as_array(){Some(json!(rows.iter().enumerate().map(|(i,r)|self.child(r,&format!("{path}/{i}"))).collect::<Option<Vec<_>>>()?))}else{None}}
+ fn expr(&mut self,value:&Value,path:&str)->Option<Value>{
+  let node=self.nodes.get(path)?;let operation=value["op"].as_str()?;let kind=node["resultType"].as_str()?;if kind!="any"&&!concrete(kind){return None;}
+  if operation=="var"{let name=value["name"].as_str()?;let definition=node["lexicalDefinitions"].get(name)?.as_str()?;let canonical=self.definitions.get(definition)?.clone();self.references+=1;return Some(json!({"op":"var","name":canonical}));}
+  // A concrete source field path is a reusable typed *role operand*,
+  // not a value to memorize. Express the original selection/record
+  // construction topology with computed keys; a new task must discover
+  // the actual role bindings from its own original fit source.
+  if operation=="get"{let pointer=value["path"].as_str()?;let base_path=format!("{path}/value");let mut expression=self.expr(&value["value"],&base_path)?;if pointer.is_empty(){return Some(expression);}let tail=pointer.strip_prefix('/')?;let mut base_kind=self.nodes.get(&base_path).and_then(|n|n["resultType"].as_str()).unwrap_or("any").to_owned();
+   for token in tail.split('/'){let original=token.replace("~1","/").replace("~0","~");let kind=if base_kind=="array"{"integer"}else if matches!(base_kind.as_str(),"object"|"record")||original.parse::<usize>().is_err(){"string"}else{"any"};let key=self.key_hole(&original,kind);expression=json!({"op":"at","value":expression,"key":key});base_kind="any".into();self.operators+=1;}return Some(expression);}
+  if operation=="record"{let fields=value["fields"].as_object()?;let mut ordered=fields.iter().collect::<Vec<_>>();ordered.sort_by_key(|(name,v)|{let p=format!("{path}/fields/{}",esc(name));(self.nodes.get(&p).and_then(|n|n["resultType"].as_str()).unwrap_or("any").to_owned(),v["op"].as_str().unwrap_or("").to_owned(),name.as_str().to_owned())});
+   let mut entries=Vec::new();for(name,v)in ordered{let key=self.key_hole(name,"string");let child=self.expr(v,&format!("{path}/fields/{}",esc(name)))?;entries.push(json!({"op":"array","items":[key,child]}));}self.operators+=1;return Some(json!({"op":"object","entries":{"op":"array","items":entries}}));}
+  if matches!(operation,"const"|"input"|"match"|"call"|"attempt"){return if path==self.root{None}else{self.hole(value,path)};}
+  if operation=="let"{
+   if value.as_object()?.keys().any(|k|!matches!(k.as_str(),"op"|"bindings"|"body")){return None;}let bindings=value["bindings"].as_array()?;let mut result=Vec::new();
+   for(i,b)in bindings.iter().enumerate(){let def=format!("{path}/bindings/{i}/value");let expression=self.expr(&b["value"],&def)?;let canonical=self.binder(def,None);result.push(json!({"name":canonical,"value":expression}));}
+   let body=self.expr(&value["body"],&format!("{path}/body"))?;self.operators+=1;return Some(json!({"op":"let","bindings":result,"body":body}));
+  }
+  if matches!(operation,"map"|"filter"|"fold"|"group"|"sort"|"unique"){
+   let collection=self.expr(&value["value"],&format!("{path}/value"))?;
+   let implicit=matches!(operation,"sort"|"unique");let item=value["itemName"].as_str().unwrap_or("item");let index=value["indexName"].as_str().unwrap_or("index");
+   if !implicit&&(item.is_empty()||index.is_empty()||item==index){return None;}
+   let mut result=json!({"op":operation,"value":collection});
+   let canonical=self.binder(format!("{path}/value/*"),if implicit{Some("item")}else{None});
+   if !implicit{result["itemName"]=json!(canonical);result["indexName"]=json!(self.binder(format!("{path}/iteration-index"),None));}
+   if operation=="fold"{let acc=value["accumulatorName"].as_str().unwrap_or("acc");if acc.is_empty()||acc==item||acc==index{return None;}result["initial"]=self.expr(&value["initial"],&format!("{path}/initial"))?;result["accumulatorName"]=json!(self.binder(format!("{path}/carried-state"),None));}
+   let body=if matches!(operation,"group"|"sort"|"unique"){"key"}else{"body"};if let Some(original)=value.get(body){result[body]=self.expr(original,&format!("{path}/{body}"))?;}
+   // Retain exact non-value operation options only when their semantics
+   // are explicit Boolean switches rather than authored data or labels.
+   for(k,v)in value.as_object()?{if result.get(k).is_none()&&v.is_boolean(){result[k]=v.clone();}else if result.get(k).is_none()&&!matches!(k.as_str(),"itemName"|"indexName"|"accumulatorName"){return None;}}
+   self.operators+=1;return Some(result);
+  }
+  if operation=="iterate"{
+   let state=value["stateName"].as_str().unwrap_or("state");let index=value["indexName"].as_str().unwrap_or("iteration");if state.is_empty()||index.is_empty()||state==index{return None;}
+   let initial=self.expr(&value["initial"],&format!("{path}/initial"))?;let maximum=self.expr(&value["maximum"],&format!("{path}/maximum"))?;
+   let state=self.binder(format!("{path}/carried-state"),None);let index=self.binder(format!("{path}/iteration-index"),None);
+   let condition=self.expr(&value["condition"],&format!("{path}/condition"))?;let body=self.expr(&value["body"],&format!("{path}/body"))?;
+   if value.as_object()?.keys().any(|k|!matches!(k.as_str(),"op"|"initial"|"maximum"|"stateName"|"indexName"|"condition"|"body")){return None;}
+   self.operators+=1;return Some(json!({"op":"iterate","initial":initial,"maximum":maximum,"stateName":state,"indexName":index,"condition":condition,"body":body}));
+  }
+  let fields=value.as_object()?;if fields.iter().any(|(k,x)|k!="op"&&!x.is_object()&&!x.is_array()&&!(k=="operator"&&x.is_string())&&!x.is_boolean()){return if path==self.root{None}else{self.hole(value,path)};}
+  let snapshot=self.clone();let mut result=serde_json::Map::new();for(k,v)in fields{if k=="op"||k=="operator"||v.is_boolean(){result.insert(k.clone(),v.clone());}else if let Some(child)=self.child(v,&format!("{path}/{}",esc(k))){result.insert(k.clone(),child);}else{*self=snapshot;return if path==self.root{None}else{self.hole(value,path)};}}
+  self.operators+=1;Some(Value::Object(result))
+ }
+}
+fn namespace_abstract_binders(template:&mut Value){let namespace=sha(&template.to_string());fn walk(v:&mut Value,prefix:&str){match v{Value::String(s)=>{if let Some(rest)=s.strip_prefix("__abstract_lexical_"){*s=format!("__abstract_{}_{}",prefix,rest);}},Value::Array(a)=>for r in a{walk(r,prefix);},Value::Object(o)=>{let mut map=serde_json::Map::new();for(k,mut value)in std::mem::take(o){walk(&mut value,prefix);let key=k.strip_prefix("__abstract_lexical_").map(|r|format!("__abstract_{}_{}",prefix,r)).unwrap_or(k);map.insert(key,value);}*o=map;},_=>{}}}walk(template,&namespace[..20]);}
+fn programs(row:&Value,c:&AtomicBool)->R<Vec<Candidate>>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let pins=row["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();let roots=row["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if pins.is_empty()||roots.is_empty(){return Ok(vec![]);}let program=&row["program"];let Ok(a)=engineering::analyze_program(program,row.get("inputTypes"))else{return Ok(vec![]);};if a["pure"]!=true{return Ok(vec![]);}let nodes=a["nodes"].as_array().into_iter().flatten().filter_map(|n|Some((n["path"].as_str()?.to_owned(),n.clone()))).collect::<BTreeMap<_,_>>();let domain=row["originalComputationDomainIdentity"].as_str().or_else(||row["sourceProgramWitness"]["sourceKind"].as_str()).unwrap_or("original-program").to_owned();let program_digest=sha(&program.to_string());let mut out=Vec::new();
+ 'scalar: for(p,n)in nodes.iter().filter(|(p,_)|p.starts_with("/body")).take(128){if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}let Some(kind)=n["resultType"].as_str().filter(|t|concrete(t))else{continue;};let Some(v)=program.pointer(p)else{continue;};for depth in [2usize,4]{let mut b=Builder{nodes:&nodes,root:p,holes:BTreeMap::new(),operators:0,budget:6};let Some(template)=b.expr(v,p,depth)else{continue;};if b.operators<2||b.holes.is_empty()||b.holes.len()>6{continue;}let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"concreteValueLeavesRetained":false});out.push(Candidate{template,kind:kind.into(),operators:b.operators,holes:b.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});if out.len()>=64{break 'scalar;}}}
+ // Closed lexical fragments are analyzed separately; their original
+ // declaration paths are source proof, while reusable templates preserve
+ // alpha-normalized binder roles and scoped operand abstractions.
+ for(p,n)in nodes.iter().filter(|(p,n)|p.starts_with("/body")&&n["lexicalDefinitions"].as_object().is_none_or(|m|m.is_empty())){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: lexical source computational abstraction".into());}let Some(v)=program.pointer(p)else{continue;};
+  if !matches!(v["op"].as_str(),Some("let"|"map"|"filter"|"fold"|"group"|"sort"|"unique"|"iterate")){continue;}
+  let Some(kind)=n["resultType"].as_str().filter(|t|*t=="any"||concrete(t))else{continue;};
+  let mut builder=LexicalBuilder{nodes:&nodes,root:p,definitions:BTreeMap::new(),holes:BTreeMap::new(),operators:0,references:0};
+  let Some(mut template)=builder.expr(v,p)else{continue;};if builder.operators<2||builder.references==0||builder.holes.is_empty()||builder.definitions.is_empty(){continue;}
+  namespace_abstract_binders(&mut template);
+  let witness=json!({"sourceRoot":row["sourceRoot"],"originalSourceRoots":roots,"originalSourceContentPins":pins,"actualOriginalProgramSha256":program_digest,"originalFragmentPointer":p,"originalFragmentDigest":sha(&v.to_string()),"abstractTemplateDigest":sha(&template.to_string()),"actualOriginalLexicalDefinitionPaths":builder.definitions.keys().collect::<Vec<_>>(),"actualAbstractBoundRoleCount":builder.definitions.len(),"actualPreservedBoundRoleReferenceCount":builder.references,"actualAlphaNormalizedLexicalDataflow":true,"concreteValueLeavesRetained":false});
+  out.push(Candidate{template,kind:kind.into(),operators:builder.operators,holes:builder.holes.len(),witness,roots:roots.clone(),pins:pins.clone(),domain:domain.clone(),program_digest:program_digest.clone()});
+ }
  Ok(out)}
-pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Value)>{let mut grouped=BTreeMap::<String,Vec<Candidate>>::new();for row in corpus.as_array().into_iter().flatten().take(64){for p in programs(row,c)?{grouped.entry(json!([p.kind,p.template]).to_string()).or_default().push(p);}}
+
+fn add_production(productions:&mut Vec<Value>,kind:&str,template:&Value,requires:&Value,source_roots:&BTreeSet<String>)->R<String>{
+ let id=engineering::digest("control.engineering.production",&json!({"type":kind,"template":template,"requires":requires}))?;
+ if let Some(old)=productions.iter_mut().find(|r|r["id"]==id){if old["resultType"]!=kind||old["template"]!=*template||old["requires"]!=*requires{return Err("E_INTEGRITY: exact abstract production identity collision".into());}let mut combined=roots(&old["sourceRoots"]);combined.extend(source_roots.iter().cloned());old["sourceRoots"]=json!(combined);}else{productions.push(json!({"id":id,"resultType":kind,"template":template,"requires":requires,"sourceRoots":source_roots}));}Ok(id)
+}
+fn add_scoped_variables(productions:&mut Vec<Value>,template:&Value,source_roots:&BTreeSet<String>)->R<()>{
+ fn walk(v:&Value,out:&mut BTreeSet<(String,String)>){if v.get("$hole").is_some(){for(name,t)in v["bind"].as_object().into_iter().flatten(){if let Some(kind)=t.as_str(){out.insert((name.clone(),kind.into()));}}return;}match v{Value::Object(o)=>for x in o.values(){walk(x,out);},Value::Array(a)=>for x in a{walk(x,out);},_=>{}}}
+ let mut variables=BTreeSet::new();walk(template,&mut variables);for(name,kind)in variables{add_production(productions,&kind,&json!({"op":"var","name":name}),&json!({(name):kind}),source_roots)?;}Ok(())
+}
+pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Value)>{
+ let mut grouped=BTreeMap::<String,Vec<Candidate>>::new();let mut retained=BTreeMap::<String,(Value,Value,BTreeSet<String>)>::new();
+ for row in corpus.as_array().into_iter().flatten(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: source computational abstraction".into());}
+  // A prior qualified carrier can contribute its exact original production
+  // without rediscovering the same syntax from another pair of sources.
+  let manifest=&row["actualRetainedQualifiedAbstractions"];let b=&manifest["body"];let construction=pins(&b["originalConstructionContentPins"]);let held=pins(&b["originalIndependentHeldContentPins"]);let admitted=pins(&row["sourceContentLineage"]);
+  if manifest.is_object()&&manifest["digest"]==sha(&b.to_string())&&b["schema"]=="asterion.control.independently-qualified-carrier-abstraction-manifest/1"&&b["actualWholeCarrierIndependentQualificationEstablished"]==true&&b["standaloneAbstractionQualificationEstablished"]==false&&b["historicalValuesRetained"]==false&&b["externalEffectsAuthorized"]==false&&!construction.is_empty()&&!held.is_empty()&&construction.is_disjoint(&held)&&construction.is_subset(&admitted)&&held.is_subset(&admitted)&&b["actualCarrierStageProgramDigest"]==asterion_store::operative::digest("control.target-source-program",&row["program"]).map_err(|e|e.to_string())?{
+   for r in b["actualQualifiedReusableProductions"].as_array().into_iter().flatten(){let Some(id)=r["productionDigest"].as_str()else{continue;};if r["actualWholeCarrierIndependentQualificationEstablished"]!=true||r["standaloneAbstractionQualificationEstablished"]!=false||!validate_production(r,&construction,&held)?{continue;}
+    let mut support=roots(&r["originalSourceDependencyRoots"]);support.extend(roots(&row["sourceLineage"]));if let Some(root)=row["sourceRoot"].as_str(){support.insert(root.into());}
+    let prior=json!({"actualRetainedCarrierManifestDigest":manifest["digest"],"actualPriorCarrierProgramDigest":b["actualQualifiedOriginalWholeProgramDigest"],"actualPriorIndependentWholeAssessmentDigest":b["actualOriginalIndependentAssessmentResultDigest"],"actualPriorIndependentSourceContentPins":held,"standaloneAbstractionQualificationEstablished":false});
+    let strength=r["actualIndependentFragmentWitnesses"].as_array().map_or(0,Vec::len);let replace=retained.get(id).is_none_or(|(old,previous,_)|strength>old["actualIndependentFragmentWitnesses"].as_array().map_or(0,Vec::len)||strength==old["actualIndependentFragmentWitnesses"].as_array().map_or(0,Vec::len)&&prior["actualPriorIndependentSourceContentPins"].as_array().map_or(0,Vec::len)>previous["actualPriorIndependentSourceContentPins"].as_array().map_or(0,Vec::len));
+    if replace{retained.insert(id.into(),(r.clone(),prior,support));}
+   }
+  }
+  for p in programs(row,c)?{grouped.entry(json!([p.kind,p.template]).to_string()).or_default().push(p);}
+ }
  let mut ranked=Vec::new();for(_,mut group)in grouped{if group.len()<2{continue;}group.sort_by_key(|r|r.program_digest.clone());let mut selected=Vec::<Candidate>::new();let mut pins=BTreeSet::new();let mut roots=BTreeSet::new();let mut program_ids=BTreeSet::new();let mut domains=BTreeSet::new();for candidate in group{if !pins.is_disjoint(&candidate.pins)||!roots.is_disjoint(&candidate.roots)||!program_ids.insert(candidate.program_digest.clone()){continue;}pins.extend(candidate.pins.iter().cloned());roots.extend(candidate.roots.iter().cloned());domains.insert(candidate.domain.clone());selected.push(candidate);}if selected.len()<2||domains.len()<2{continue;}let first=&selected[0];let priority=first.operators.saturating_mul(selected.len()).saturating_mul(4).saturating_sub(first.holes);ranked.push((priority,selected,roots));}
- ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1[0].template.to_string().cmp(&b.1[0].template.to_string())));let mut out=grammar.clone();let productions=out["productions"].as_array_mut().ok_or("E_TYPE: acquired abstraction destination grammar")?;let mut receipts=Vec::new();for(_,selected,roots)in ranked.into_iter().take(24){let first=&selected[0];let shape=json!({"type":first.kind,"template":first.template,"requires":{}});let id=engineering::digest("control.engineering.production",&shape)?;if productions.iter().any(|p|p["id"]==id){continue;}productions.push(json!({"id":id,"resultType":first.kind,"template":first.template,"requires":{},"sourceRoots":roots}));receipts.push(json!({"productionDigest":id,"valueFreeTypedMacroTemplate":first.template,"actualIndependentFragmentWitnesses":selected.iter().map(|p|&p.witness).collect::<Vec<_>>(),"sourceIndependentOccurrences":selected.len(),"preservedInteriorOperationCount":first.operators,"typedAbstractOperandCount":first.holes,"actualIndependentQualificationEstablished":false,"concreteHistoricalValuesRetained":false}));}
- Ok((out,json!({"schema":"asterion.control.source-disjoint-program-abstraction-study/1","actualAcquiredCompositeProductions":receipts,"heldOutcomeLabelsConsulted":false,"activationAuthorized":false,"externalEffectsAuthorized":false})))}
+ ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1[0].template.to_string().cmp(&b.1[0].template.to_string())));
+ let mut out=grammar.clone();let productions=out["productions"].as_array_mut().ok_or("E_TYPE: acquired abstraction destination grammar")?;let mut receipts=BTreeMap::<String,Value>::new();
+ for(id,(mut row,prior,support))in retained{let kind=row["resultType"].as_str().ok_or("E_TYPE: retained abstract result")?;let template=&row["valueFreeTypedMacroTemplate"];if add_production(productions,kind,template,&json!({}),&support)?!=id{return Err("E_INTEGRITY: retained reusable abstraction identity changed".into());}add_scoped_variables(productions,template,&support)?;
+  row["actualPreviouslyQualifiedCarrier"]=prior;row["actualIndependentQualificationEstablished"]=json!(false);row["actualCurrentWholeProgramQualificationRequired"]=json!(true);receipts.insert(id,row);
+ }
+ for(_,selected,source_roots)in ranked{let first=&selected[0];let id=add_production(productions,&first.kind,&first.template,&json!({}),&source_roots)?;add_scoped_variables(productions,&first.template,&source_roots)?;
+  let candidate=json!({"productionDigest":id,"resultType":first.kind,"originalSourceDependencyRoots":source_roots,"valueFreeTypedMacroTemplate":first.template,"actualIndependentFragmentWitnesses":selected.iter().map(|p|&p.witness).collect::<Vec<_>>(),"sourceIndependentOccurrences":selected.len(),"preservedInteriorOperationCount":first.operators,"typedAbstractOperandCount":first.holes,"actualIndependentQualificationEstablished":false,"concreteHistoricalValuesRetained":false});
+  if let Some(prior)=receipts.get_mut(&id){if selected.len()>prior["actualIndependentFragmentWitnesses"].as_array().map_or(0,Vec::len){let retained_proof=prior["actualPreviouslyQualifiedCarrier"].clone();*prior=candidate;prior["actualPreviouslyQualifiedCarrier"]=retained_proof;}}else{receipts.insert(id,candidate);}
+ }
+ Ok((out,json!({"schema":"asterion.control.source-disjoint-program-abstraction-study/1","actualAcquiredCompositeProductions":receipts.into_values().collect::<Vec<_>>(),"heldOutcomeLabelsConsulted":false,"activationAuthorized":false,"externalEffectsAuthorized":false})))
+}
 
 /// A source-backed macro is only credited when the actual selected native
 /// search derivation names it and the frozen entire program passes held
 /// original evaluation. Candidate availability alone is not acquisition.
-pub(super) fn qualify(study:&mut Value,candidate:&Value,assessment:&Value){if !study.is_object(){return;}let derivation=candidate["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();let passed=assessment["state"]=="evaluated"&&assessment["passed"]==true&&assessment["programDigest"]==candidate["programDigest"];
+pub(super) fn qualify(study:&mut Value,candidate:&Value,assessment:&Value){if !study.is_object(){return;}let derivation=candidate["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(candidate["actualFieldFitConstructionReceipts"].as_array().into_iter().flatten().filter(|r|r["actualOriginalFieldFitMatched"]==true).flat_map(|r|r["actualSourceProductionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str))).chain(candidate["actualFrozenPartialProcedureComposition"]["actualGuardPrograms"].as_array().into_iter().flatten().filter(|r|r["actualFitRoutingEvidence"]["allObservedCasesMatched"]==true).flat_map(|r|r["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();let passed=assessment["state"]=="evaluated"&&assessment["passed"]==true&&assessment["programDigest"]==candidate["programDigest"];
  let mut used=Vec::new();for row in study["actualAcquiredCompositeProductions"].as_array_mut().into_iter().flatten(){let selected=row["productionDigest"].as_str().is_some_and(|p|derivation.contains(p));row["actualSelectedNativeConstructionUsedProduction"]=json!(selected);row["actualIndependentQualificationEstablished"]=json!(selected&&passed);if selected&&passed{used.push(row["productionDigest"].clone());}}
  study["actualSourceDisjointQualifiedMacroDigests"]=json!(used);study["actualFrozenWholeProgramAssessmentDigest"]=assessment["resultDigest"].clone();study["actualFrozenProgramDigest"]=candidate["programDigest"].clone();
+}
+
+fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
+fn pins(value:&Value)->BTreeSet<String>{value.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|x|hex(x)).map(str::to_owned).collect()}
+fn source_pins(row:&Value)->BTreeSet<String>{row["sourceSha256"].as_str().filter(|x|hex(x)).map(str::to_owned).into_iter().chain(pins(&row["originalIndependentWitnessSha256s"])).collect()}
+fn roots(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|x|!x.is_empty()).map(str::to_owned).collect()}
+fn validate_production(row:&Value,construction:&BTreeSet<String>,held:&BTreeSet<String>)->R<bool>{
+ let Some(kind)=row["resultType"].as_str().filter(|x|*x=="any"||concrete(x))else{return Ok(false);};
+ let template=&row["valueFreeTypedMacroTemplate"];if row["productionDigest"]!=engineering::digest("control.engineering.production",&json!({"type":kind,"template":template,"requires":{}}))?||row["concreteHistoricalValuesRetained"]!=false{return Ok(false);}
+ let Some(witnesses)=row["actualIndependentFragmentWitnesses"].as_array().filter(|a|a.len()>=2)else{return Ok(false);};
+ let mut seen=BTreeSet::new();let mut original_roots=BTreeSet::new();for witness in witnesses{
+  let source=pins(&witness["originalSourceContentPins"]);let source_roots=roots(&witness["originalSourceRoots"]);
+  if source.is_empty()||source_roots.is_empty()||!source.is_subset(construction)||!source.is_disjoint(held)||!source.is_disjoint(&seen)||!source_roots.is_disjoint(&original_roots)||witness["abstractTemplateDigest"]!=sha(&template.to_string())||witness["concreteValueLeavesRetained"]!=false||!witness["actualOriginalProgramSha256"].as_str().is_some_and(hex)||!witness["originalFragmentDigest"].as_str().is_some_and(hex){return Ok(false);}
+  seen.extend(source);original_roots.extend(source_roots);
+ }
+ Ok(original_roots==roots(&row["originalSourceDependencyRoots"]))
+}
+/// Retain only actually used source-disjoint productions from an actual
+/// independently assessed whole computation. Qualification is conditional
+/// on that exact carrier program, not standalone universal correctness.
+pub(super) fn qualified_manifest(stage:&Value,body:&Value,study:&Value,candidate:&Value,assessment:&Value)->R<Value>{
+ if study["actualFrozenWholeProgramAssessmentDigest"]!=assessment["resultDigest"]||study["actualFrozenProgramDigest"]!=candidate["programDigest"]||assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=candidate["programDigest"]{return Ok(Value::Null);}
+ let proof=&stage["actualIndependentObservedInterfaceExpansion"]["body"];
+ if proof["actualEvaluatedOriginalProgramDigest"]!=candidate["programDigest"]||proof["actualIndependentAssessmentResultDigest"]!=assessment["resultDigest"]||proof["actualIndependentEvidenceDigest"]!=assessment["evidenceDigest"]{return Ok(Value::Null);}
+ let mut construction=pins(&body["originalSourceContentPins"]);construction.extend(stage["originalEvidenceSources"].as_array().into_iter().flatten().filter(|r|r["supportKind"]!="independent-assessment").flat_map(source_pins));
+ let held=proof["originalIndependentSourcePins"].as_array().into_iter().flatten().flat_map(source_pins).collect::<BTreeSet<_>>();if construction.is_empty()||held.is_empty()||!construction.is_disjoint(&held){return Ok(Value::Null);}
+ let qualified=study["actualSourceDisjointQualifiedMacroDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();let mut rows=BTreeMap::new();
+ for r in study["actualAcquiredCompositeProductions"].as_array().into_iter().flatten(){let Some(id)=r["productionDigest"].as_str().filter(|p|qualified.contains(*p))else{continue;};if r["actualSelectedNativeConstructionUsedProduction"]!=true||r["actualIndependentQualificationEstablished"]!=true||!validate_production(r,&construction,&held)?{continue;}
+  let row=json!({"productionDigest":id,"resultType":r["resultType"],"originalSourceDependencyRoots":r["originalSourceDependencyRoots"],"valueFreeTypedMacroTemplate":r["valueFreeTypedMacroTemplate"],"actualIndependentFragmentWitnesses":r["actualIndependentFragmentWitnesses"],"actualWholeCarrierIndependentQualificationEstablished":true,"standaloneAbstractionQualificationEstablished":false,"concreteHistoricalValuesRetained":false});rows.insert(id.to_owned(),row);
+ }
+ if rows.is_empty(){return Ok(Value::Null);}
+ let body=json!({"schema":"asterion.control.independently-qualified-carrier-abstraction-manifest/1","actualCarrierStageProgramDigest":stage["programDigest"],"actualQualifiedOriginalWholeProgramDigest":candidate["programDigest"],"actualOriginalIndependentAssessmentResultDigest":assessment["resultDigest"],"actualOriginalIndependentAssessmentEvidenceDigest":assessment["evidenceDigest"],"originalConstructionContentPins":construction,"originalIndependentHeldContentPins":held,"actualQualifiedReusableProductions":rows.into_values().collect::<Vec<_>>(),"actualWholeCarrierIndependentQualificationEstablished":true,"standaloneAbstractionQualificationEstablished":false,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
+ Ok(json!({"digest":sha(&body.to_string()),"body":body}))
+}
+pub(super) fn validate_stage_manifest(stage:&Value,capsule_body:&Value)->R<()>{
+ let Some(manifest)=stage.get("actualQualifiedReusableAbstractionManifest")else{return Ok(());};let b=&manifest["body"];let proof=&stage["actualIndependentObservedInterfaceExpansion"]["body"];
+ if b["schema"]!="asterion.control.independently-qualified-carrier-abstraction-manifest/1"||manifest["digest"]!=sha(&b.to_string())||b["actualCarrierStageProgramDigest"]!=stage["programDigest"]||b["actualQualifiedOriginalWholeProgramDigest"]!=proof["actualEvaluatedOriginalProgramDigest"]||b["actualOriginalIndependentAssessmentResultDigest"]!=proof["actualIndependentAssessmentResultDigest"]||b["actualOriginalIndependentAssessmentEvidenceDigest"]!=proof["actualIndependentEvidenceDigest"]||b["actualWholeCarrierIndependentQualificationEstablished"]!=true||b["standaloneAbstractionQualificationEstablished"]!=false||b["historicalValuesRetained"]!=false||b["activationAuthorized"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact independently qualified abstraction carrier changed".into());}
+ let mut construction=pins(&capsule_body["originalSourceContentPins"]);construction.extend(stage["originalEvidenceSources"].as_array().into_iter().flatten().filter(|r|r["supportKind"]!="independent-assessment").flat_map(source_pins));
+ let qualified_construction=pins(&b["originalConstructionContentPins"]);let held=pins(&b["originalIndependentHeldContentPins"]);let actual_held=proof["originalIndependentSourcePins"].as_array().into_iter().flatten().flat_map(source_pins).collect::<BTreeSet<_>>();
+ if qualified_construction.is_empty()||held.is_empty()||!qualified_construction.is_subset(&construction)||held!=actual_held||!qualified_construction.is_disjoint(&held){return Err("E_PROVENANCE: original abstraction qualification source scope changed".into());}
+ let mut seen=BTreeSet::new();let rows=b["actualQualifiedReusableProductions"].as_array().filter(|a|!a.is_empty()).ok_or("E_EVIDENCE: original qualified abstraction productions")?;
+ for r in rows{if r["actualWholeCarrierIndependentQualificationEstablished"]!=true||r["standaloneAbstractionQualificationEstablished"]!=false||!r["productionDigest"].as_str().is_some_and(|id|seen.insert(id.to_owned()))||!validate_production(r,&qualified_construction,&held)?{return Err("E_INTEGRITY: original selected abstraction production changed".into());}}
+ Ok(())
 }

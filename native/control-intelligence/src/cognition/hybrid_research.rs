@@ -40,6 +40,7 @@ fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
  Ok((sources.into_values().collect(),failures))
 }
 fn valid_source(row:&Value)->Result<(),String>{if row["sourceKind"]=="reviewed-project-original"{return private_study_sources::valid_source(row);}let text=field(row,"sourceText")?;let url=field(row,"url")?;let content=field(row,"sourceRevision")?;let sha=asterion_store::persistence::hash(text.as_bytes());if row["sourceSha256"]!=sha||row["sourceRoot"]!=format!("crawler-source:{}",pin("control.original-captured-source",&json!({"url":url,"content":content,"text":sha}))?){return Err("E_INTEGRITY: retained original research source changed".into());}Ok(())}
+#[path="research_source_language.rs"] mod source_language;
 fn finish(v:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let claims=v["claims"].as_array().ok_or("E_TYPE: actual source claims")?;let mut pairs=BTreeMap::<String,Vec<Value>>::new();
  for claim in claims{stop(cancel)?;let atom=&claim["atom"];let key=pin("control.research.claim-identity",&json!({"predicate":atom["predicate"],"arguments":atom["arguments"]}))?;pairs.entry(key).or_default().push(claim.clone());}
@@ -92,10 +93,13 @@ pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
    v["jointProofCursor"]=r["checkpoint"].clone();let mut blocker=r["blocker"].clone();for k in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=blocker[k].as_u64(){blocker[k]=json!(n.saturating_add(held));}}return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":blocker,"workThisGrant":used,"externalEffectsAuthorized":false}));
  }
  let source=&sources[index];
- let mut request=if v["child"].is_null(){json!({"operation":"cognition.language.document.acquire","sourceRoot":source["sourceRoot"],"sourceRevision":source["sourceRevision"],"sourceSha256":source["sourceSha256"],"sourceText":source["sourceText"],"language":v["language"],"grant":{"memoryBytes":available,"work":work}})}
+ let mut routing_work=0u64;if v["child"].is_null()&&v["activeSourceLanguageRouting"].is_null(){let (route,used)=source_language::route(source,v["language"].as_str().unwrap_or("en"),work,available,cancel)?;routing_work=used;v["activeSourceLanguageRouting"]=route;}
+ let routed=&v["activeSourceLanguageRouting"];if routed.is_object()&&(routed["actualSourceRoot"]!=source["sourceRoot"]||routed["actualOriginalSourceSha256"]!=source["sourceSha256"]){return Err("E_INTEGRITY: original document language routing scope changed".into());}
+ let source_language=routed["actualSelectedSourceInterpreterLanguage"].as_str().or_else(||v["language"].as_str()).unwrap_or("en");let remaining=work.saturating_sub(routing_work);
+ let mut request=if v["child"].is_null(){json!({"operation":"cognition.language.document.acquire","sourceRoot":source["sourceRoot"],"sourceRevision":source["sourceRevision"],"sourceSha256":source["sourceSha256"],"sourceText":source["sourceText"],"language":source_language,"grant":{"memoryBytes":available,"work":remaining}})}
  else{json!({"operation":"cognition.language.document.acquire","checkpoint":v["child"],"grant":{"memoryBytes":available,"work":work}})};
  if v["child"].is_null()&&!v["model"].is_null(){request["model"]=v["model"].clone();}
- let result=language::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().ok_or("E_EVIDENCE: native document acquisition work receipt")?;if used>work{return Err("E_RESOURCE: native research acquisition exceeded grant".into());}v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));
+ let result=language::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().ok_or("E_EVIDENCE: native document acquisition work receipt")?.saturating_add(routing_work);if used>work{return Err("E_RESOURCE: native research acquisition exceeded grant".into());}v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));
  if result["complete"]!=true{v["child"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();for k in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=b[k].as_u64(){b[k]=json!(n.saturating_add(held));}}return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":b,"workThisGrant":used,"externalEffectsAuthorized":false}));}
  if v["privateStudy"].is_object(){if !v["originalQuestionModelRevision"].is_null()&&v["originalQuestionModelRevision"]!=result["modelRevision"]{return Err("E_REVISION: acquired sources used different language revisions".into());}v["originalQuestionModelRevision"]=result["modelRevision"].clone();}
  if v["proofLeaves"].is_array(){let rows=research_source_proof::acquire(source,&result)?;v["proofLeaves"].as_array_mut().unwrap().extend(rows);}
@@ -105,7 +109,7 @@ pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let(Some(a),Some(b))=(record["byteStart"].as_u64(),record["byteEnd"].as_u64())else{continue;};let Some(span)=original.get(a as usize..b as usize)else{continue;};
  claims.push(json!({"atom":f.atom,"factId":f.id,"sourceRoot":source["sourceRoot"],"url":source["url"],"citation":source["citation"],"sourceTextSha256":source["sourceSha256"],"sourceSpan":[a,b],"originalSpan":span,"sourceReceiptSha256":source["receiptSha256"]}));
  }
- let coverage=json!({"sourceRoot":source["sourceRoot"],"url":source["url"],"segments":result["progress"]["segmentsTotal"],"unresolved":result["progress"]["unresolvedSegments"],"admittedClaims":claims.len()});
+ let mut coverage=json!({"sourceRoot":source["sourceRoot"],"url":source["url"],"segments":result["progress"]["segmentsTotal"],"unresolved":result["progress"]["unresolvedSegments"],"admittedClaims":claims.len()});if v["activeSourceLanguageRouting"].is_object(){coverage["actualOriginalSourceLanguageRouting"]=v["activeSourceLanguageRouting"].take();}
  v["claims"].as_array_mut().ok_or("E_TYPE: native research claims")?.extend(claims);v["coverage"].as_array_mut().ok_or("E_TYPE: native research coverage")?.push(coverage);v["nextSource"]=json!(index+1);v["child"]=Value::Null;
  if index+1==sources.len()&&!v["proofLeaves"].is_array(){let mut completed=finish(&v,cancel)?;completed["workThisGrant"]=json!(used);return Ok(completed);}
  Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"externalEffectsAuthorized":false}))

@@ -122,7 +122,9 @@ fn changed_since_answer(s:&mut Interaction,row:&Value,later:&[Value],lang:&str,g
  Ok(Some((text,json!({"originalHistoricalAnswerNotCurrentClaim":true,"actualOriginalEarlierAnswerPreserved":old,"originalWitnessRechecks":changed,"actualAllEarlierWitnessesRechecked":complete_witnesses,"completeOriginalQuestionReevaluationEstablished":false,"actualOriginalExactQuestionScopeRetained":exact,"actualLaterMutationSourceSpans":later_mutations.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>(),"actualCurrentKnowledgeRevision":s.knowledge.revision}))))
 }
 pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
- let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let physical=grant["work"].as_u64().unwrap_or(0);let reassess_initial=physical/2;let mut reassess_budget=reassess_initial;let joint_initial=physical.saturating_sub(reassess_initial);let mut joint_budget=joint_initial;let mut previous_joint_miss=None;
+ let lang=language(s,rows);let initial_work=s.total_work;let old_language=std::mem::replace(&mut s.language,lang.clone());let synthesis=super::subgoal_synthesis::compose(s,rows,grant,cancel);s.language=old_language;let synthesis=synthesis?;
+ if let Some((_,whole,_))=synthesis.as_ref(){if whole["actualJointRouteSearchContinuationPending"]==true{return Ok((String::new(),json!({"actualJointRouteSearchContinuationPending":true,"actualWholeTurnSemanticSubgoalPlan":whole,"actualAlreadyEvaluatedOriginalClausesRetained":true,"externalEffectsAuthorized":false})));}}
+ let mut units=Vec::<Utterance>::new();let mut i=0;let physical=grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(initial_work));let reassess_initial=physical/2;let mut reassess_budget=reassess_initial;let joint_initial=physical.saturating_sub(reassess_initial);let mut joint_budget=joint_initial;let mut previous_joint_miss=None;
  let lineage=super::revision_synthesis::whole_turn(s,rows,grant["memoryBytes"].as_u64().unwrap_or(64<<20),&mut joint_budget,cancel)?;
  while i<rows.len(){
   let row=&rows[i];
@@ -179,8 +181,8 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
  // The independent child receipts are not the complete mixed-intent
  // response. Where native goals exist, independently verify a whole-turn
  // conditional route and actual current dependencies before synthesis.
- let mut semantic_subgoals=Value::Null;let old_language=std::mem::replace(&mut s.language,lang.clone());let synthesis=super::subgoal_synthesis::compose(s,rows,grant,cancel);s.language=old_language;
- if let Some((text,whole,indices))=synthesis?{if !text.is_empty(){units.push(Utterance{indices,text,evidence:json!({"actualSemanticSubgoalPlanDigest":digest("control.whole-turn-semantic-subgoals",&whole)?,"additionalJointInferenceVerifiedSeparately":true}),category:"whole-turn-subgoal-synthesis",language:lang.clone()});}semantic_subgoals=whole;}
+ let mut semantic_subgoals=Value::Null;
+ if let Some((text,whole,indices))=synthesis{if !text.is_empty(){units.push(Utterance{indices,text,evidence:json!({"actualSemanticSubgoalPlanDigest":digest("control.whole-turn-semantic-subgoals",&whole)?,"additionalJointInferenceVerifiedSeparately":true}),category:"whole-turn-subgoal-synthesis",language:lang.clone()});}semantic_subgoals=whole;}
  // Superseded original scopes have a single current presentation anchor,
  // even if an unrelated independent clause separates them. Their original
  // source/answer receipts remain available for the whole turn.

@@ -5,103 +5,200 @@
 //! AST. Construction cannot execute host effects or promote its own results.
 //! Fit observations, independent experiments, and successor authority remain
 //! distinct. A finite fit is explicitly not a claim of general competence.
+#[path="engineering/analysis.rs"]
 mod analysis;
+#[path="engineering/grammar.rs"]
 mod grammar;
+#[path="engineering/search.rs"]
 mod search;
+#[path="engineering/evaluation.rs"]
 mod evaluation;
+#[path="engineering/python_source.rs"]
 mod python_source;
+#[path="engineering/rust_source.rs"]
 mod rust_source;
+#[path="engineering/rust_source_frontier.rs"]
 mod rust_source_frontier;
+#[path="engineering/rust_repository.rs"]
 mod rust_repository;
+#[path="engineering/typescript_repository.rs"]
 mod typescript_repository;
+#[path="engineering/rust_linker.rs"]
 mod rust_linker;
+#[path="engineering/python_syntax.rs"]
 pub mod python_syntax;
+#[path="engineering/python_frontend.rs"]
 mod python_frontend;
+#[path="engineering/repository.rs"]
 mod repository;
+#[path="engineering/repository_revision.rs"]
 mod repository_revision;
+#[path="engineering/repository_workflow.rs"]
 mod repository_workflow;
+#[path="engineering/repository_execution.rs"]
 mod repository_execution;
+#[path="engineering/repository_contracts.rs"]
 mod repository_contracts;
+#[path="engineering/repository_probes.rs"]
 mod repository_probes;
+#[path="engineering/repository_input_structure.rs"]
 mod repository_input_structure;
+#[path="engineering/repository_probe_objective.rs"]
 mod repository_probe_objective;
+#[path="engineering/repository_authored_evidence.rs"]
 mod repository_authored_evidence;
+#[path="engineering/repository_rust_authored_evidence.rs"]
 mod repository_rust_authored_evidence;
+#[path="engineering/repository_typescript_authored_evidence.rs"]
 mod repository_typescript_authored_evidence;
+#[path="engineering/repository_authored_repair.rs"]
 mod repository_authored_repair;
+#[path="engineering/repository_objective_repair.rs"]
 mod repository_objective_repair;
+#[path="engineering/repository_repair_competition.rs"]
 mod repository_repair_competition;
+#[path="engineering/repository_semantic_search.rs"]
 mod repository_semantic_search;
+#[path="engineering/repository_system_invention.rs"]
 mod repository_system_invention;
+#[path="engineering/effect_protocol_invention.rs"]
 mod effect_protocol_invention;
+#[path="engineering/self_upgrade_observation.rs"]
 mod self_upgrade_observation;
+#[path="engineering/self_source_upgrade.rs"]
 mod self_source_upgrade;
+#[path="engineering/self_evolution_bundle.rs"]
 mod self_evolution_bundle;
+#[path="engineering/source_failure_evolution.rs"]
 mod source_failure_evolution;
+#[path="engineering/source_port_inventory.rs"]
 mod source_port_inventory;
 pub use source_port_inventory::acquisition_operators;
+#[path="engineering/android_inferred_system.rs"]
 mod android_inferred_system;
+#[path="engineering/source_effect_architecture.rs"]
 mod source_effect_architecture;
+#[path="engineering/multi_resource_source_architecture.rs"]
 mod multi_resource_source_architecture;
+#[path="engineering/project_debugging.rs"]
 mod project_debugging;
+#[path="engineering/sequence_algorithm_invention.rs"]
 mod sequence_algorithm_invention;
+#[path="engineering/relational_inductive_invention.rs"]
 mod relational_inductive_invention;
+#[path="engineering/inferred_algorithm_component.rs"]
 mod inferred_algorithm_component;
+#[path="engineering/inferred_state_workflow.rs"]
 mod inferred_state_workflow;
+#[path="engineering/repository_algorithm_extension.rs"]
 mod repository_algorithm_extension;
+#[path="engineering/natural_source_project.rs"]
 mod natural_source_project;
+#[path="engineering/ordinary_language_ir.rs"]
 mod ordinary_language_ir;
+#[path="engineering/ordinary_variant_ir.rs"]
 mod ordinary_variant_ir;
+#[path="engineering/typed_program_source_lifting.rs"]
 mod typed_program_source_lifting;
+#[path="engineering/foreign_source_project_revision.rs"]
 mod foreign_source_project_revision;
+#[path="engineering/source_effect_history.rs"]
 mod source_effect_history;
+#[path="engineering/whole_project_goal.rs"]
 mod whole_project_goal;
+#[path="engineering/repository_architecture_repair.rs"]
 mod repository_architecture_repair;
+#[path="engineering/plain_goal_lifecycle_source.rs"]
 mod plain_goal_lifecycle_source;
+#[path="engineering/plain_goal_dataflow_source.rs"]
 pub mod plain_goal_dataflow_source;
+#[path="engineering/natural_requirement_frames.rs"]
 mod natural_requirement_frames;
+#[path="engineering/plain_goal_state_architecture.rs"]
 pub mod plain_goal_state_architecture;
+#[path="engineering/plain_state_android_source.rs"]
 mod plain_state_android_source;
+#[path="engineering/plain_dataflow_android_source.rs"]
 mod plain_dataflow_android_source;
+#[path="engineering/plain_source_task_project.rs"]
 mod plain_source_task_project;
+#[path="engineering/original_source_architecture_dag.rs"]
 mod original_source_architecture_dag;
+#[path="engineering/original_constraint_project.rs"]
 mod original_constraint_project;
+#[path="engineering/finite_domain_program_synthesis.rs"]
 mod finite_domain_program_synthesis;
+#[path="engineering/original_relational_rule_project.rs"]
 mod original_relational_rule_project;
+#[path="engineering/compiler_diagnostic_adapter.rs"]
 mod compiler_diagnostic_adapter;
+#[path="engineering/compiler_source_repair.rs"]
 mod compiler_source_repair;
+#[path="engineering/compiler_repair_continuation.rs"]
 mod compiler_repair_continuation;
+#[path="engineering/repository_missing_callable.rs"]
 mod repository_missing_callable;
+#[path="engineering/repository_autodiscovery.rs"]
 mod repository_autodiscovery;
+#[path="engineering/repository_investigation.rs"]
 mod repository_investigation;
+#[path="engineering/repository_api_scenarios.rs"]
 mod repository_api_scenarios;
+#[path="engineering/repository_behavioral_compiler.rs"]
 mod repository_behavioral_compiler;
+#[path="engineering/repository_exception_scope.rs"]
 mod repository_exception_scope;
+#[path="engineering/source_role_learning.rs"]
 mod source_role_learning;
+#[path="engineering/mechanism_invention.rs"]
 mod mechanism_invention;
+#[path="engineering/lifecycle_invention.rs"]
 mod lifecycle_invention;
+#[path="engineering/graph_recurrence_invention.rs"]
 mod graph_recurrence_invention;
+#[path="engineering/index_invention.rs"]
 mod index_invention;
+#[path="engineering/replica_invention.rs"]
 mod replica_invention;
+#[path="engineering/graph_formula.rs"]
 mod graph_formula;
+#[path="engineering/lifecycle_interface.rs"]
 mod lifecycle_interface;
+#[path="engineering/resource_pipeline_sources.rs"]
 mod resource_pipeline_sources;
+#[path="engineering/mechanism_linker.rs"]
 mod mechanism_linker;
+#[path="engineering/mechanism_graph.rs"]
 mod mechanism_graph;
+#[path="engineering/behavioral_agenda.rs"]
 mod behavioral_agenda;
+#[path="engineering/conditional_project.rs"]
 mod conditional_project;
+#[path="engineering/mechanism_owned_predicate.rs"]
 mod mechanism_owned_predicate;
+#[path="engineering/mechanism_semantic_expression.rs"]
 mod mechanism_semantic_expression;
+#[path="engineering/mechanism_java.rs"]
 mod mechanism_java;
+#[path="engineering/mechanism_go.rs"]
 mod mechanism_go;
+#[path="engineering/mechanism_cpp.rs"]
 mod mechanism_cpp;
+#[path="engineering/mechanism_c.rs"]
 mod mechanism_c;
+#[path="engineering/mechanism_kotlin.rs"]
 mod mechanism_kotlin;
+#[path="engineering/mechanism_rust.rs"]
 mod mechanism_rust;
+#[path="engineering/source_backends.rs"]
 mod source_backends;
+#[path="engineering/mechanism_javascript.rs"]
 mod mechanism_javascript;
+#[path="engineering/interface_invention.rs"]
 mod interface_invention;
+#[path="engineering/reachable_interface.rs"]
 mod reachable_interface;
+#[path="engineering/reachable_interface_source.rs"]
 mod reachable_interface_source;
 #[path="engineering/visual_output/visual_document.rs"] pub mod visual_document;
 mod interface_construction_continuation;
@@ -111,74 +208,143 @@ pub fn compile_revision_source(q:&Value,cancel:&std::sync::atomic::AtomicBool)->
 pub fn advance_source_interface(request:&Value,journal:&Value,grant:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{
  interface_construction_continuation::advance(request,journal,grant,cancel)
 }
+#[path="engineering/demand_cache_lowering.rs"]
 mod demand_cache_lowering;
+#[path="engineering/program_application.rs"]
 mod program_application;
+#[path="engineering/program_service.rs"]
 mod program_service;
+#[path="engineering/project_dataflow.rs"]
 mod project_dataflow;
+#[path="engineering/event_project.rs"]
 mod event_project;
+#[path="engineering/transfer_learning.rs"]
 mod transfer_learning;
+#[path="engineering/transfer_portfolio.rs"]
 mod transfer_portfolio;
+#[path="engineering/transfer_repository.rs"]
 mod transfer_repository;
+#[path="engineering/transfer_reference.rs"]
 mod transfer_reference;
+#[path="engineering/transfer_repair_learning.rs"]
 mod transfer_repair_learning;
+#[path="engineering/event_workspace.rs"]
 mod event_workspace;
+#[path="engineering/network_application.rs"]
 mod network_application;
+#[path="engineering/constrained_scheduler.rs"]
 mod constrained_scheduler;
+#[path="engineering/integrated_product.rs"]
 mod integrated_product;
+#[path="engineering/product_decomposition.rs"]
 mod product_decomposition;
+#[path="engineering/semantic_port_projection.rs"]
 mod semantic_port_projection;
+#[path="engineering/product_workspace.rs"]
 mod product_workspace;
+#[path="engineering/active_automaton_invention.rs"]
 mod active_automaton_invention;
+#[path="engineering/symbolic_transducer_invention.rs"]
 mod symbolic_transducer_invention;
+#[path="engineering/declarative_transition_invention.rs"]
 mod declarative_transition_invention;
+#[path="engineering/protocol_goal_planner.rs"]
 mod protocol_goal_planner;
+#[path="engineering/transfer_behavior_regions.rs"]
 mod transfer_behavior_regions;
+#[path="engineering/self_source_diagnosis.rs"]
 mod self_source_diagnosis;
+#[path="engineering/self_source_abstraction.rs"]
 mod self_source_abstraction;
+#[path="engineering/abstraction_beta.rs"]
 mod abstraction_beta;
+#[path="engineering/self_source_module.rs"]
 mod self_source_module;
+#[path="engineering/self_source_root_abstraction.rs"]
 mod self_source_root_abstraction;
+#[path="engineering/source_symbolic_partition.rs"]
 mod source_symbolic_partition;
+#[path="engineering/source_architecture_competence.rs"]
 mod source_architecture_competence;
+#[path="engineering/rust_primitive_conversion.rs"]
 mod rust_primitive_conversion;
+#[path="engineering/self_abstraction_qualification.rs"]
 mod self_abstraction_qualification;
+#[path="engineering/source_successor.rs"]
 mod source_successor;
+#[path="engineering/source_project_surface.rs"]
 mod source_project_surface;
+#[path="engineering/source_project_component.rs"]
 mod source_project_component;
+#[path="engineering/latent_associative_invention.rs"]
 mod latent_associative_invention;
+#[path="engineering/source_portable_component.rs"]
 mod source_portable_component;
+#[path="engineering/rust_structural_source.rs"]
 mod rust_structural_source;
+#[path="engineering/transfer_value_regions.rs"]
 mod transfer_value_regions;
+#[path="engineering/relational_fixed_point_invention.rs"]
 mod relational_fixed_point_invention;
+#[path="engineering/declarative_interval_optimizer.rs"]
 mod declarative_interval_optimizer;
+#[path="engineering/incremental_product.rs"]
 mod incremental_product;
+#[path="engineering/transfer_authored_evidence.rs"]
 mod transfer_authored_evidence;
+#[path="engineering/transfer_repertoire.rs"]
 mod transfer_repertoire;
+#[path="engineering/transfer_callable.rs"]
 mod transfer_callable;
+#[path="engineering/output_visual_plan.rs"]
 mod output_visual_plan;
+#[path="engineering/transfer_joint.rs"]
 mod transfer_joint;
+#[path="engineering/source_alias_proof.rs"]
 mod source_alias_proof;
+#[path="engineering/transfer_composition.rs"]
 mod transfer_composition;
+#[path="engineering/transfer_causal_learning.rs"]
 mod transfer_causal_learning;
+#[path="engineering/relational_report.rs"]
 mod relational_report;
+#[path="engineering/interface_revision.rs"]
 mod interface_revision;
+#[path="engineering/repository_maintenance.rs"]
 mod repository_maintenance;
+#[path="engineering/repository_assembly.rs"]
 mod repository_assembly;
+#[path="engineering/repository_components.rs"]
 mod repository_components;
+#[path="engineering/product_workshop_bridge.rs"]
 mod product_workshop_bridge;
+#[path="engineering/product_outline.rs"]
 mod product_outline;
+#[path="engineering/system_contract.rs"]
 mod system_contract;
+#[path="engineering/system_source.rs"]
 mod system_source;
+#[path="engineering/system_workflows.rs"]
 mod system_workflows;
+#[path="engineering/system_inference.rs"]
 mod system_inference;
+#[path="engineering/primitive_fit_search.rs"]
 mod primitive_fit_search;
+#[path="engineering/element_fit_search.rs"]
 mod element_fit_search;
+#[path="engineering/repository_learning.rs"]
 pub mod repository_learning;
+#[path="engineering/repository_grounding.rs"]
 pub mod repository_grounding;
+#[path="engineering/python_backend.rs"]
 mod python_backend;
+#[path="engineering/python_scan.rs"]
 mod python_scan;
+#[path="engineering/hygiene.rs"]
 mod hygiene;
+#[path="engineering/edit.rs"]
 mod edit;
+#[path="engineering/source_projection.rs"]
 pub mod source_projection;
 
 use serde::{Deserialize, Serialize};
@@ -526,6 +692,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
 }
 
 #[cfg(test)]
+#[path="engineering/tests.rs"]
 mod tests;
 
 pub use control_perception_core::resource::{digest,resident_bytes,encode};

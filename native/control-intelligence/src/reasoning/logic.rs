@@ -201,10 +201,14 @@ fn replay(
     }
     Ok(known)
 }
+#[path="logic/certificate.rs"]
 mod certificate;
+#[path="logic/join.rs"]
 mod join;
 #[cfg(test)]
+#[path="logic/join_tests.rs"]
 mod join_tests;
+#[path="logic/work.rs"]
 mod work;
 pub(super) use certificate::verify;
 use work::Work;
