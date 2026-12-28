@@ -264,7 +264,8 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             .put("language", language).put("voiceId", voiceId).put("allowExperimental", allowed)
             .put("allowApproximatePronunciation", allowed && allowApproximate);
         if(canonicalDialogue&&allowed&&readingSource==null)speech.put("allowSourceDialogueLanguageRouting",true).put("sourceDialogueLanguageMemoryBytes",96L<<20);
-        if(canonicalDialogue&&exactExpression!=null&&exactExpression.length()<=128000){try{JSONObject plan=new JSONObject(exactExpression);if("asterion.control.native-semantic-speech-expression/1".equals(plan.optString("schema"))&&textDigest(text).equals(plan.optString("actualSpeakableTextSha256")))speech.put("sourceDialogueExpressionPlan",plan);}catch(Exception unavailable){/* exact text remains available to incumbent synthesis */}}
+        JSONObject expressionPlan=null;
+        if(canonicalDialogue){String admitted=AssistantNativeSpeech.expressionForText(exactExpression,text);if(admitted!=null)try{expressionPlan=new JSONObject(admitted);}catch(Exception unavailable){/* exact text remains available to incumbent synthesis */}}
 
         if(readingSource!=null){
             if(!allowed||!allowApproximate||!"ja".equals(language))throw new SecurityException("Explicit experimental Japanese readback required");
@@ -273,6 +274,14 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                 throw new IllegalArgumentException("Complete reading projection exceeds native voice request extent");
         }
         if(synthesisCandidate!=null){if(!allowed)throw new SecurityException("experimental synthesis candidate not selected");synthesisCandidate.apply(speech,voiceId);}
+        if(expressionPlan!=null){
+            speech.put("sourceDialogueExpressionPlan",expressionPlan);
+            // The exact source candidate remains authoritative. Optional
+            // expression cannot overrun the native audio transport extent;
+            // the returned actual expression receipt is then absent rather
+            // than claiming semantic control that was never admitted.
+            if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576)speech.remove("sourceDialogueExpressionPlan");
+        }
         JSONObject result=call(speech);
         if(synthesisCandidate!=null){try{synthesisCandidate.verify(result);}catch(Exception changed){try{call(request("voice.stop",id).put("reason","source-candidate-changed"));}catch(Exception ignored){}throw changed;}}
         JSONObject phraseClock=result.optJSONObject("actualNativeExpressionPhraseClock");

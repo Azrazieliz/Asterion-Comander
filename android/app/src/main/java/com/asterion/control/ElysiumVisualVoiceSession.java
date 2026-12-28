@@ -48,6 +48,17 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         else view.state("Generic experimental local synthesis selected.");
     }
     boolean sourceCandidateCurrent(){return synthesisCandidate!=null&&synthesisCandidate.current();}
+    boolean complementaryVoiceSourceAvailable(){return synthesisCandidate!=null&&synthesisCandidate.complementarySourceCanBeAdded();}
+    void addSynthesisCandidate(ElysiumVoiceCandidate additional){
+        if(closed||additional==null){if(additional!=null)additional.close();return;}
+        stop();ElysiumVoiceCandidate current=synthesisCandidate;
+        try{
+            ElysiumVoiceCandidate composed=ElysiumVoiceCandidate.combine(current,additional);
+            if(current!=null)current.close();additional.close();synthesisCandidate=composed;
+            view.state(composed.label()+" selected. Each applicable original source component is applied in the same native synthesis; no character-voice qualification.");
+        }catch(Exception|OutOfMemoryError unavailable){additional.close();view.state("Select the complementary native source type. The current reviewed voice candidate was retained.");}
+    }
+
 
     private final Runnable monitor=this::monitor;
     ElysiumVisualVoiceSession(Context owner,ElysiumScreenUnderstanding.Lease lease,ElysiumScreenUnderstanding.Engine engine,BooleanSupplier ownerVisible,View view){
@@ -106,7 +117,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private boolean runDialogue(long turn,long token,NativeVoiceRuntime.Dialogue.Reply reply,String input,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,
                                 String acousticRevision,JSONObject interruption,boolean resume){
         try{pending=work.submit(()->{
-            String answer=null,nativeLocale="",expression=null,objectiveState="";JSONObject presencePlan=null;boolean waiting=false;
+            String answer=null,nativeLocale="",expression=null,objectiveState="";JSONObject presencePlan=null;boolean waiting=false,fulfilled=false;
             BooleanSupplier stop=()->closed||dialogueGeneration.get()!=token||!lease.current();
             java.util.function.Consumer<ElysiumScreenUnderstanding.ProgressPresentation> observer=actual->post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
@@ -117,7 +128,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 if(resume&&!binding.equals(NativeVoiceKernelEngine.activeBinding()))throw new SecurityException("accepted speech binding changed before source resume");
                 JSONObject result=resume?lease.resume(stop,engine,observer):lease.askVoice(input,actualPcm,acousticRevision,interruption,stop,engine,observer);
                 if(result!=null){
-                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();
+                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();fulfilled=shown.objectiveComplete();
                     waiting="suspended".equals(result.optString("state"));
                     if(waiting){
                         ElysiumScreenUnderstanding.ProgressPresentation actual=lease.pendingPresentation();
@@ -133,7 +144,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 }
             }catch(InterruptedException interrupted){Thread.currentThread().interrupt();if(stop.getAsBoolean())return;waiting=lease.resumeAvailable();}catch(Exception unavailable){}
             String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState;JSONObject exactPresence=presencePlan;
-            boolean paused=waiting;
+            boolean paused=waiting,exactFulfilled=fulfilled;
             post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
                 pending=null;
@@ -150,7 +161,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 pausedReply=null;view.resumable(false);
                 if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed("visual_meaning_unresolved");return;}
                 view.reply(exact);if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
-                reply.complete(exact,exactLocale,exactExpression);
+                reply.complete(exact,exactLocale,exactExpression,exactFulfilled);
             });
         });return true;}catch(RuntimeException rejected){return false;}
     }

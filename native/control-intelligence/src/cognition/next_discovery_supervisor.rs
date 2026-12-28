@@ -533,7 +533,13 @@ pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
         },
         Some("acquire-missing-workflow-competence"|"acquire-missing-original-goal-competence")=>{
             let mut acquisition=q.clone();acquisition["goalDraft"]=goal.clone();
-            if scope["ordinaryFailureCurriculum"].is_object(){if q["fitSourceIds"].as_array().is_none_or(Vec::is_empty)||q["evaluationSourceIds"].as_array().is_none_or(Vec::is_empty){return Ok(json!({"state":"review-ordinary-error-construction-and-independent-source-selection","selectedActionDigest":selected,"selectedScope":scope,"actualPriorErrorCaseIsConstructionOnly":true,"externalEffectsAuthorized":false}));}acquisition["ordinaryFailureCurriculum"]=scope["ordinaryFailureCurriculum"].clone();acquisition["actualOrdinaryFailureCurriculumReviewed"]=json!(true);acquisition["selectedGap"]=Value::Null;}
+            if scope["ordinaryFailureCurriculum"].is_object(){if q["fitSourceIds"].as_array().is_none_or(Vec::is_empty)||q["evaluationSourceIds"].as_array().is_none_or(Vec::is_empty){return Ok(json!({"state":"review-ordinary-error-construction-and-independent-source-selection","selectedActionDigest":selected,"selectedScope":scope,"actualPriorErrorCaseIsConstructionOnly":true,"externalEffectsAuthorized":false}));}acquisition["ordinaryFailureCurriculum"]=scope["ordinaryFailureCurriculum"].clone();acquisition["actualOrdinaryFailureCurriculumReviewed"]=json!(true);acquisition["selectedGap"]=Value::Null;
+                // Discovery can expose exact mapping candidates, but an
+                // ordinary failure revision must enter separately reviewed
+                // durable Work to preserve independent evaluation and
+                // recoverable incumbent comparison outside this dialogue.
+                if let Some(o)=acquisition.as_object_mut(){o.remove("selectedMappingDigest");o.remove("scopeDigest");o.remove("checkpoint");}
+            }
             if action["kind"]=="acquire-missing-workflow-competence"{
                 acquisition["selectedGap"]=json!({"node":scope["gap"]["node"],"inputPath":scope["gap"]["inputPath"]});
             }

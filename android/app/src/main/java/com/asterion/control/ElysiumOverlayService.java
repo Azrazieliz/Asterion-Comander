@@ -666,6 +666,13 @@ public final class ElysiumOverlayService extends Service {
                 String token=ElysiumSourceSelectionActivity.chooseVoice(this,valid,session::selectSynthesisCandidate);lease.trackSourceSelection(token);
                 if(token==null)state.setText("Local synthesis source selection is unavailable.");
             });
+            if(session.complementaryVoiceSourceAvailable()){
+                labels.add("Combine with complementary reviewed voice source");actions.add(()->{
+                    java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible();
+                    String token=ElysiumSourceSelectionActivity.chooseVoice(this,valid,session::addSynthesisCandidate);lease.trackSourceSelection(token);
+                    if(token==null)state.setText("Complementary native synthesis source selection is unavailable.");
+                });
+            }
             if(session.sourceCandidateCurrent()){labels.add("Use generic local voice instead");actions.add(()->session.selectSynthesisCandidate(null));}
             labels.add(lease.hasCharacterKnowledge()?"Replace character Knowledge text":"Select character Knowledge text");
             actions.add(()->chooseCharacterKnowledge(ticket,lease,()->state.setText("Owner-reviewed character Knowledge attached to this live dialogue.")));

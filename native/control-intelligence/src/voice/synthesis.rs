@@ -205,27 +205,51 @@ impl Synthesizer {
                 let language=plan.units[i-1].language;plan.units.insert(i,super::pronunciation::SpeechUnit{phone:Phone::Pause,duration_ms:p.pause,pitch_scale:1.,end_pitch_scale:1.,source_start_byte:at,source_end_byte:at,language});
             }
         }
-        let mut focus=Vec::with_capacity(plan.units.len());
         for u in &mut plan.units{
-            let a=u.source_start_byte;let b=u.source_end_byte;let emphasis=expression.accent(a,b);
+            let a=u.source_start_byte;let b=u.source_end_byte;let mut emphasis=expression.accent(a,b);
             if let Some(p)=expression.at(a,b){
+                // A proof anchor spanning almost an entire utterance is
+                // discourse focus, not a reason to stress every phoneme.
+                if let Some(index)=expression.accent_index(a,b){let q=&expression.accents[index];let ratio=(q.b-q.a)as f64/(p.b-p.a).max(1)as f64;emphasis*=1.-0.65*ratio.min(1.);}
+
                 if u.phone==Phone::Pause{
                     // Respect pronunciation-provided separation, lengthen
                     // only an already admitted phrase-ending silence.
                     if b>=p.b.saturating_sub(1){u.duration_ms=u.duration_ms.max(p.pause).min(300);}
                 }else{u.duration_ms=((u.duration_ms as f64)*p.duration*(1.+emphasis*0.65)).round().clamp(1.,10000.)as u32;}
             }
-            focus.push(emphasis);
         }
         let mut synth=Self::new(plan,rate)?;
+        // A lexical token can contain many phones sharing one UTF-8 byte
+        // span. Byte offsets therefore cannot express the internal spoken
+        // time and previously reset the intonation repeatedly, especially
+        // for inflected words and non-Latin scripts. Build phrase and focus
+        // trajectories over actual composed sample extents instead.
+        let mut phrases=vec![None::<(u64,u64)>;expression.phrases.len()];let mut accents=vec![None::<(u64,u64)>;expression.accents.len()];
+        let merge=|extent:&mut Option<(u64,u64)>,sample:(u64,u64)|{*extent=Some((*extent).map_or(sample,|(a,b)|(a.min(sample.0),b.max(sample.1))));};
+        for(i,u)in synth.plan.units.iter().enumerate(){if u.phone==Phone::Pause{continue;}
+            if let Some(j)=expression.phrase_index(u.source_start_byte,u.source_end_byte){merge(&mut phrases[j],synth.extents[i]);}
+            if let Some(j)=expression.accent_index(u.source_start_byte,u.source_end_byte){merge(&mut accents[j],synth.extents[i]);}
+        }
+        let phase=|sample:u64,(a,b):(u64,u64)|((sample.saturating_sub(a))as f64/(b-a).max(1)as f64).clamp(0.,1.);
         for i in 0..synth.plan.units.len(){
             let u=&synth.plan.units[i];if u.phone==Phone::Pause{continue;}
-            let Some(p)=expression.at(u.source_start_byte,u.source_end_byte)else{continue;};
-            let extent=(p.b-p.a).max(1)as f64;let x=((u.source_start_byte.saturating_sub(p.a))as f64/extent).clamp(0.,1.);let y=((u.source_end_byte.saturating_sub(p.a))as f64/extent).clamp(0.,1.);
+            let Some(j)=expression.phrase_index(u.source_start_byte,u.source_end_byte)else{continue;};let p=&expression.phrases[j];
+            let Some(extent)=phrases[j]else{continue;};let sample=synth.extents[i];let x=phase(sample.0,extent);let y=phase(sample.1,extent);
             let contour=|t:f64|{let tail=((t-0.64)/0.36).clamp(0.,1.);let rise=tail*tail*(3.-2.*tail);match p.contour.as_str(){"held-conditional"=>0.045*rise,"contrast-reset"=>0.045*(1.-t)+0.04*(std::f64::consts::PI*t).sin(),"reorientation"=>0.03*(1.-t)+0.025*(std::f64::consts::PI*t).sin(),"continuing"=>0.035*rise,"open-question"=>0.045*rise,_=>-0.02*rise}};
-            let e=focus[i];let t=&mut synth.trajectories[i];
-            t.pitch[0]=(t.pitch[0]*(1.+contour(x)+e)).clamp(0.70,1.42);t.pitch[1]=(t.pitch[1]*(1.+contour(y)+e*0.75)).clamp(0.70,1.42);
-            t.gain[0]=(t.gain[0]*(1.+e*0.65)).clamp(0.45,1.18);t.gain[1]=(t.gain[1]*(1.+e*0.35)).clamp(0.45,1.18);
+            let(a,b)=if let Some(a)=expression.accent_index(u.source_start_byte,u.source_end_byte){
+                if let Some(accent_extent)=accents[a]{
+                    let coverage=(accent_extent.1-accent_extent.0)as f64/(extent.1-extent.0).max(1)as f64;
+                    let level=expression.accents[a].emphasis*(1.-0.65*coverage.min(1.));
+                    let envelope=|at:u64|{let t=phase(at,accent_extent);level*(0.16+0.84*(std::f64::consts::PI*t).sin().max(0.).powf(0.75))};
+                    (envelope(sample.0),envelope(sample.1))
+                }else{(0.,0.)}
+            }else{(0.,0.)};
+            let t=&mut synth.trajectories[i];
+            let pitch=|base:f64,pos:f64,accent:f64|{let relative=1.+(base-1.)*p.pitch_range;(relative*(1.+p.pitch_range*(contour(pos)+accent))).clamp(0.70,1.42)};
+            t.pitch[0]=pitch(t.pitch[0],x,a);t.pitch[1]=pitch(t.pitch[1],y,b);
+            t.gain[0]=(t.gain[0]*p.gain_scale*(1.+a*0.65)).clamp(0.45,1.25);t.gain[1]=(t.gain[1]*p.gain_scale*(1.+b*0.65)).clamp(0.45,1.25);
+            t.air[0]=(t.air[0]*p.air_scale).clamp(0.005,0.12);t.air[1]=(t.air[1]*p.air_scale).clamp(0.005,0.12);
         }synth.smooth_connected_expression();Ok(synth)
     }
     /// Jointly smooth adjacent relative expression trajectories at actual
@@ -241,12 +265,18 @@ impl Synthesizer {
         }
     }
     pub(super) fn dialogue_expression_timing(&self,expression:&super::source_dialogue_expression::ExpressionPlan)->serde_json::Value{
-        let mut rows=Vec::new();
-        for p in &expression.phrases{
-            let ids=self.plan.units.iter().enumerate().filter(|(_,u)|u.source_start_byte<p.b&&p.a<u.source_end_byte).map(|(i,_)|i).collect::<Vec<_>>();
-            if let(Some(a),Some(b))=(ids.first(),ids.last()){rows.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":self.extents[*a].0,"actualPlannedEndExclusivePcmFrame":self.extents[*b].1,"conditionalSemanticPhraseContour":p.contour}));}
+        let mut phrases=vec![None::<(u64,u64)>;expression.phrases.len()];let mut accents=vec![None::<(u64,u64)>;expression.accents.len()];
+        let merge=|extent:&mut Option<(u64,u64)>,sample:(u64,u64)|{*extent=Some((*extent).map_or(sample,|(a,b)|(a.min(sample.0),b.max(sample.1))));};
+        for(i,u)in self.plan.units.iter().enumerate(){if u.phone==Phone::Pause{continue;}
+            if let Some(j)=expression.phrase_index(u.source_start_byte,u.source_end_byte){merge(&mut phrases[j],self.extents[i]);}
+            if let Some(j)=expression.accent_index(u.source_start_byte,u.source_end_byte){merge(&mut accents[j],self.extents[i]);}
         }
-        serde_json::json!({"schema":"asterion.control.native-expression-phrase-clock/1","actualExpressionReceiptSha256":expression.receipt_sha,"actualSpeakableTextSha256":super::scorer::sha256(self.plan.original_text.as_bytes()),"actualOutputSampleRateHz":self.sample_rate(),"actualOutputTotalPcmFrames":self.total_samples(),"actualPlannedPhrasePcmExtents":rows,"actualPlaybackOrSpeechComprehensionEstablished":false})
+        let mut rows=Vec::new();let mut appraisal=0usize;
+        for(p,extent)in expression.phrases.iter().zip(phrases){if let Some((a,b))=extent{
+            appraisal+=usize::from(p.appraisal_applied);rows.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":a,"actualPlannedEndExclusivePcmFrame":b,"conditionalSemanticPhraseContour":p.contour,"actualSourceCognitiveAppraisalApplied":p.appraisal_applied}));
+        }}
+        let mut focus=Vec::new();for(p,extent)in expression.accents.iter().zip(accents){if let Some((a,b))=extent{focus.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":a,"actualPlannedEndExclusivePcmFrame":b}));}}
+        serde_json::json!({"schema":"asterion.control.native-expression-phrase-clock/1","actualExpressionReceiptSha256":expression.receipt_sha,"actualSpeakableTextSha256":super::scorer::sha256(self.plan.original_text.as_bytes()),"actualOutputSampleRateHz":self.sample_rate(),"actualOutputTotalPcmFrames":self.total_samples(),"actualAppliedSemanticPhraseCount":rows.len(),"actualAppliedMeaningFocusCount":focus.len(),"actualSourceCognitiveAppraisalPhraseCount":appraisal,"actualPlannedPhrasePcmExtents":rows,"actualPlannedMeaningFocusPcmExtents":focus,"actualExpressionTrajectoryUsesSynthesizedSampleClock":true,"actualPlaybackOrSpeechComprehensionEstablished":false})
     }
     pub(super) fn apply_source_articulation(&mut self,model:&super::source_articulatory::Articulation,memory:u64)->Result<serde_json::Value,String>{
         if self.position!=0||self.sample_rate()!=16000{return Err("E_SOURCE_ARTICULATION: original 16kHz spectral coordinates and initial speech clock required".into());}

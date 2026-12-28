@@ -101,7 +101,8 @@ pub(super) fn offer_acquisition(s:&mut Interaction,objective:&str,root:&str,elig
 }
 fn path_label(path:&str)->String{path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~").replace(['_','-']," ").to_lowercase()}
 pub(super) fn recall(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- if observed_source_field_query::answer(s,grant,c)?{return Ok(true);}
+ let previous_blocker=s.blocker.clone();if observed_source_field_query::answer(s,grant,c)?{return Ok(true);}
+ if s.blocker!=previous_blocker&&matches!(s.blocker["kind"].as_str(),Some("memory"|"resource"|"renewable-work-grant"))||s.blocker["actualSourceFieldRoleInventoryIncomplete"]==true{return Ok(true);}
  let Some(observation)=s.discourse.get("lastIntegrationObservation").cloned().filter(Value::is_object)else{return Ok(false);};
  let receipt=&observation["receipt"];
  let text=s.text.trim().to_lowercase();let Some(raw)=receipt["payloadJson"].as_str()else{return Ok(false);};

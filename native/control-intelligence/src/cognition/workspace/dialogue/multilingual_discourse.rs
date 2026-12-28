@@ -4,6 +4,8 @@
 //! is projected from the *combined* parse, not re-read in isolation to evade
 //! role, negation, or connective-scope failures.
 use super::*;
+mod group;
+pub(super) use group::{compose_group,GroupResult};
 #[derive(Clone,Copy,PartialEq,Eq)]pub(super) enum Relation{All,Any,Conditional,Explanation,Contrast,Before,After,Overlap}
 impl Relation{
  fn label(self)->&'static str{match self{Self::All=>"conjunction",Self::Any=>"disjunction",Self::Conditional=>"conditional-trigger",Self::Explanation=>"logical-proof-explanation",Self::Contrast=>"reported-contrast",Self::Before=>"main-before-subordinate",Self::After=>"subordinate-before-main",Self::Overlap=>"temporal-overlap"}}
@@ -13,7 +15,7 @@ impl Relation{
 }
 #[derive(Clone)]struct Clause{surface:String,atom:Atom,receipt:Value}
 impl Clause{
- fn from_replay(row:&Value)->Option<Self>{let atom=decode::<Atom>(row.get("actualReplayedSurfaceAtom").unwrap_or(&row["meaning"]["atoms"][0]),"actual target verbal proposition").ok()?;atom.validate(true).ok()?;if row["exactSemanticReplay"]!=true||row["meaning"]["atoms"].as_array()?.len()!=1{return None;}let text=row["text"].as_str()?.trim_end_matches(['.','!','?','。','！','？']).trim();if text.is_empty(){return None;}Some(Self{surface:text.into(),atom,receipt:row.clone()})}
+ fn from_replay(row:&Value)->Option<Self>{let canonical=&row["meaning"]["atoms"][0];let target=row.get("actualReplayedSurfaceAtom").or_else(||row.get("realizedTargetAtom")).unwrap_or(canonical);let atom=decode::<Atom>(target,"actual target verbal proposition").ok()?;atom.validate(true).ok()?;if row["meaning"]["atoms"].as_array()?.len()!=1||row["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true||!(row["exactSemanticReplay"]==true||row["exactRoleAndPolarityReplay"]==true&&row["speechForcePreserved"]==true){return None;}if target!=canonical&&(row["originalSemanticScopePreserved"]!=true||!row["independentlyQualifiedSourceRoleMapping"].is_object()&&!row["ownerQualifiedLocalSourceRoleMapping"].is_object()&&!row["actualQualifiedCurrentClassCorrectionSurface"].is_object()){return None;}let text=row["text"].as_str()?.trim_end_matches(['.','!','?','。','！','？']).trim();if text.is_empty(){return None;}Some(Self{surface:text.into(),atom,receipt:row.clone()})}
  fn variants(&self,subordinate:bool)->Vec<String>{let mut out=vec![self.surface.clone()];if !subordinate{return out;}
   // Search a second exact token order in addition to the observed order.
   // This is a permutation of the exact source-replayed finite predicate and
@@ -72,6 +74,7 @@ fn verify(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pa
 pub(super) fn compose(s:&Interaction,left:&Value,right:&Value,relation:Relation,witness:&Value,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
  if !matches!(s.language.as_str(),"fr"|"de")||!witness.is_object()||grant["work"].as_u64().unwrap_or(0)<128{return Ok(None);}
  let(Some(main),Some(sub))=(Clause::from_replay(left),Clause::from_replay(right))else{return Ok(None);};if main.atom==sub.atom||relation==Relation::All&&main.atom.opposite()==sub.atom{return Ok(None);}
+ let _independent_surface_scope=control_language_structure::joint_structure::qualified_role_scope("",vec![]);
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let pack=match control_language_structure::multilingual_pack::get(&s.language,memory){Ok(Some(v))=>v,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let inventory=control_language_structure::discourse_function_inventory::forms(&pack.model,c)?;let markers=inventory.iter().filter(|v|{let mut n=(**v).clone();n["relation"]=json!(if relation.coordination(){"cc"}else{"mark"});relation.marker(&s.language,&n)}).collect::<Vec<_>>();
  let mut attempts=0u64;let maximum=grant["work"].as_u64().unwrap_or(0)/128;for marker in markers{let Some(form)=marker["surface"].as_str()else{continue;};for subordinate in sub.variants(!relation.coordination()){

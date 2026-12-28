@@ -81,13 +81,20 @@ final class ControlCompetenceAcquisitionWork {
             String project,String conversation,JSONObject originalGoalDraft,JSONObject selectedGap,JSONArray selectedSources,
             JSONArray fitSourceIds,JSONArray evaluationSourceIds,JSONArray operatorSourceIds,String scopeDigest,String mappingDigest,JSONObject selectedPriorFailure,
             ControlNativeCognition.Kernel call)throws Exception{
+        return review(app,tasks,store,cognition,project,conversation,originalGoalDraft,selectedGap,selectedSources,fitSourceIds,evaluationSourceIds,operatorSourceIds,scopeDigest,mappingDigest,selectedPriorFailure,null,call);
+    }
+    static JSONObject review(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,JSONObject originalGoalDraft,JSONObject selectedGap,JSONArray selectedSources,
+            JSONArray fitSourceIds,JSONArray evaluationSourceIds,JSONArray operatorSourceIds,String scopeDigest,String mappingDigest,JSONObject selectedPriorFailure,
+            JSONObject ordinaryFailureCurriculum,ControlNativeCognition.Kernel call)throws Exception{
         PriorFailure prior=priorFailure(tasks,project,conversation,selectedPriorFailure);
+        if(ordinaryFailureCurriculum!=null&&prior!=null)throw new SecurityException("Select one exact original failure scope.");
         if(prior!=null&&(!pin(prior.goalDraft()).equals(pin(originalGoalDraft))||!java.util.Objects.equals(prior.selectedGap()==null?null:pin(prior.selectedGap()),selectedGap==null?null:pin(selectedGap))))throw new SecurityException("Original failed goal or role changed before repair review.");
         if(project.isBlank()||conversation.isBlank()||!sha(scopeDigest)||!sha(mappingDigest))
             throw new SecurityException("Exact original missing competence mapping review required.");
         JSONArray sources=sourceRefs(store,project,selectedSources),fit=unique(fitSourceIds),eval=unique(evaluationSourceIds),operators=unique(operatorSourceIds);
         JSONObject preview=ControlGoalWorkflowSynthesis.acquireCompetence(app,tasks,store,cognition,project,conversation,originalGoalDraft,selectedGap,
-            sources,fit,eval,operators,null,null,null,prior==null?null:prior.reference(),call);
+            sources,fit,eval,operators,null,null,null,prior==null?null:prior.reference(),ordinaryFailureCurriculum,null,call);
         if(!"review-original-competence-acquisition".equals(preview.optString("state"))||!scopeDigest.equals(preview.optString("scopeDigest"))||
             !Boolean.FALSE.equals(preview.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(preview.opt("activationAuthorized")))
             throw new SecurityException("Original independently assessed competence mapping changed.");
@@ -102,6 +109,10 @@ final class ControlCompetenceAcquisitionWork {
             .put("sourceDependencies",preview.getJSONArray("sourceDependencies")).put("hostEvidenceTaskDependencies",preview.getJSONArray("hostEvidenceTaskDependencies"))
             .put("candidateActivationAuthorized",false).put("externalEffectsAuthorized",false).put("rawOriginalSourceBodiesCopiedIntoRequest",false);
         if(prior!=null)scope.put("reviewedPriorFailureRef",prior.reference()).put("previousFailureDiagnosticReviewed",true);
+        if(ordinaryFailureCurriculum!=null){
+            if(!Boolean.TRUE.equals(preview.opt("hostExactOrdinaryFailureCurriculumRevalidated"))||!ordinaryFailureCurriculum.getString("digest").equals(preview.opt("actualReviewedOrdinaryFailureCurriculumDigest")))throw new SecurityException("Original ordinary source-backed failure changed.");
+            scope.put("reviewedOrdinaryFailureCurriculum",ordinaryFailureCurriculum).put("actualOrdinaryFailureIsConstructionOnly",true);
+        }
         return scope.put("reviewDigest",pin(scope));
     }
     private static JSONObject request(JSONObject scope)throws Exception{
@@ -114,7 +125,7 @@ final class ControlCompetenceAcquisitionWork {
                             ControlNativeCognition.Kernel call)throws Exception{
         JSONObject fresh=review(app,tasks,store,cognition,scope.getString("project"),scope.getString("conversation"),scope.getJSONObject("originalGoalDraft"),
             scope.optJSONObject("selectedGap"),scope.getJSONArray("reviewedSourceRefs"),scope.getJSONArray("fitSourceIds"),scope.getJSONArray("evaluationSourceIds"),
-            scope.getJSONArray("operatorSourceIds"),scope.getString("acquisitionScopeDigest"),scope.getString("mappingDigest"),scope.optJSONObject("reviewedPriorFailureRef"),call);
+            scope.getJSONArray("operatorSourceIds"),scope.getString("acquisitionScopeDigest"),scope.getString("mappingDigest"),scope.optJSONObject("reviewedPriorFailureRef"),scope.optJSONObject("reviewedOrdinaryFailureCurriculum"),call);
         if(!pin(fresh).equals(pin(scope)))throw new SecurityException("Exact original competence acquisition Work review changed.");
         return request(fresh);
     }
@@ -133,13 +144,17 @@ final class ControlCompetenceAcquisitionWork {
         JSONObject result=ControlGoalWorkflowSynthesis.acquireCompetence(app,tasks,store,cognition,scope.getString("project"),scope.getString("conversation"),
             scope.getJSONObject("originalGoalDraft"),scope.optJSONObject("selectedGap"),scope.getJSONArray("reviewedSourceRefs"),scope.getJSONArray("fitSourceIds"),
             scope.getJSONArray("evaluationSourceIds"),scope.getJSONArray("operatorSourceIds"),scope.getString("acquisitionScopeDigest"),scope.getString("mappingDigest"),
-            req.optJSONObject("checkpoint"),scope.optJSONObject("reviewedPriorFailureRef"),call);
+            req.optJSONObject("checkpoint"),scope.optJSONObject("reviewedPriorFailureRef"),scope.optJSONObject("reviewedOrdinaryFailureCurriculum"),null,call);
         if(!scope.getString("retainedOperatorCorpusPin").equals(result.getString("actualRetainedOperatorCorpusPin"))||
             !result.getJSONArray("sourceDependencies").toString().equals(scope.getJSONArray("sourceDependencies").toString())||
             !result.getJSONArray("hostEvidenceTaskDependencies").toString().equals(scope.getJSONArray("hostEvidenceTaskDependencies").toString())||
             !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("activationAuthorized")))
             throw new SecurityException("Original independently sourced competence Work scope changed.");
         if(scope.has("reviewedPriorFailureRef")&&(!Boolean.TRUE.equals(scope.opt("previousFailureDiagnosticReviewed"))||!pin(scope.getJSONObject("reviewedPriorFailureRef")).equals(pin(result.getJSONObject("actualReviewedPriorFailureRef")))))throw new SecurityException("Exact prior failed mechanism Work scope changed.");
+        if(scope.has("reviewedOrdinaryFailureCurriculum")&&(!Boolean.TRUE.equals(scope.opt("actualOrdinaryFailureIsConstructionOnly"))||
+            !Boolean.TRUE.equals(result.opt("hostExactOrdinaryFailureCurriculumRevalidated"))||
+            !scope.getJSONObject("reviewedOrdinaryFailureCurriculum").getString("digest").equals(result.opt("actualReviewedOrdinaryFailureCurriculumDigest"))))
+            throw new SecurityException("Exact ordinary source-backed failure Work review changed.");
         return result.put("hostOriginalCompetenceSourcesRevalidated",true).put("reviewedCompetenceAcquisitionScopeDigest",scope.getString("reviewDigest"))
             .put("candidateActivationAuthorized",false).put("complete",!"suspended".equals(result.optString("state")))
             .put("objectiveComplete",false);

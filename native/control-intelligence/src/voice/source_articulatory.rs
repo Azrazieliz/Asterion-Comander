@@ -169,6 +169,48 @@ impl StreamingArticulation{
  }
 }
 impl Articulation{
+ /// Original source relative phone cadence from aggregate aligned segment
+ /// durations, not copied speaker timing. Normalize across the actually
+ /// covered phones in this pronunciation; retain lexical stress and the
+ /// incumbent absolute rate. The evidence is conditional alignment, not an
+ /// independent duration-quality calibration.
+ pub(super) fn relative_timing(&self,plan:&mut PronunciationPlan,memory:u64)->Result<Value,String>{
+  self.validate()?;
+  if (plan.units.len()as u64).saturating_mul(512)>memory/8{return Ok(json!({"schema":"asterion.control.source-relative-phoneme-cadence/1","actualSourceRelativeTimingApplied":false,"actualResourceDeferred":true,"incumbentAbsoluteRateTargetAndLexicalStressRetained":true,"speakerTimingReconstructed":false,"independentDurationQualityQualified":false}));}
+  let mut baseline=BTreeMap::<String,(f64,u64)>::new();
+  for unit in &plan.units{if unit.phone!=Phone::Pause&&unit.duration_ms>0{let r=baseline.entry(format!("{:?}",unit.phone)).or_default();r.0+=(unit.duration_ms as f64).ln();r.1+=1;}}
+  let mut ratios=BTreeMap::<String,(f64,f64,u64,u64)>::new();let(mut sum,mut weights)=(0.0,0.0);
+  for(name,(log_duration,count))in baseline{
+   let Some(row)=self.phones.get(&name)else{continue;};let frames=row.phases.iter().map(|p|p.frames).sum::<u64>();
+   if row.segments<4||row.phases.iter().any(|p|p.frames<8)||frames<row.segments{continue;}
+   let observed=frames as f64*HOP as f64*1000./RATE as f64/row.segments as f64;
+   let incumbent=(log_duration/count as f64).exp();if !observed.is_finite()||observed<1.||!incumbent.is_finite(){continue;}
+   // Uncertain sparse alignment statistics shrink towards no change.
+   // Counts describe the actual aggregate source, not a measured speaker
+   // voice or a held calibration result.
+   let reliability=row.segments as f64/(row.segments as f64+24.0);
+   let ratio=(observed/incumbent).ln();let w=reliability*count as f64;sum+=ratio*w;weights+=w;
+   ratios.insert(name,(ratio,reliability,frames,row.segments));
+  }
+  if ratios.len()<2||weights<=0.{return Ok(json!({"schema":"asterion.control.source-relative-phoneme-cadence/1","actualSourceRelativeTimingApplied":false,"actualSourceCoveredPhoneTypes":ratios.len(),"incumbentAbsoluteRateTargetAndLexicalStressRetained":true,"speakerTimingReconstructed":false,"independentDurationQualityQualified":false}));}
+  let center=sum/weights;let mut rows=Vec::new();let mut original=0u64;let mut weighted=0.0;
+  let mut selected=Vec::<(usize,String,f64,f64,u64,u64)>::new();
+  for(i,unit)in plan.units.iter().enumerate(){
+   let name=format!("{:?}",unit.phone);let Some(&(ratio,reliability,frames,segments))=ratios.get(&name)else{continue;};
+   let relative=((ratio-center)*reliability).exp().clamp(0.75,1.30);original+=unit.duration_ms as u64;weighted+=unit.duration_ms as f64*relative;
+   selected.push((i,name,relative,reliability,frames,segments));
+  }
+  // Compensate the overall duration target over the source-covered units;
+  // unsupported phones and pauses remain exactly incumbent. Record the
+  // actual integer-duration result instead of claiming an exact rate.
+  let compensate=if weighted>0.{original as f64/weighted}else{1.};let mut actual=0u64;
+  for(i,name,relative,reliability,frames,segments)in selected{
+   let unit=&mut plan.units[i];let prior=unit.duration_ms;
+   let adjusted=(prior as f64*relative*compensate).round().clamp(1.0,10000.0)as u32;actual+=adjusted as u64;
+   if adjusted==prior{continue;}unit.duration_ms=adjusted;rows.push(json!({"phone":name,"actualOriginalPronunciationSourceSpan":[unit.source_start_byte,unit.source_end_byte],"actualAlignedAggregateSourceFrames":frames,"actualAlignedAggregateSegments":segments,"originalIncumbentUnitMs":prior,"conditionalSourceRelativeUnitMs":adjusted,"sourceCountDerivedReliability":reliability}));
+  }
+  Ok(json!({"schema":"asterion.control.source-relative-phoneme-cadence/1","actualSourceRelativeTimingApplied":!rows.is_empty(),"actualSourceCoveredPhoneTypes":ratios.len(),"actualSourceRelativeAdjustments":rows,"actualAggregateFitPlanSha256":self.fit_plan_sha256,"actualOriginalAlignmentModelSha256":self.acoustic_model_sha256,"actualIncumbentSourceCoveredMs":original,"actualAdjustedSourceCoveredMs":actual,"actualOverallDurationCompensation":compensate,"incumbentAbsoluteRateTargetAndLexicalStressRetained":true,"speakerTimingReconstructed":false,"independentDurationQualityQualified":false}))
+ }
  pub(super) fn stream(&self,plan:&PronunciationPlan,memory:u64)->Result<(StreamingArticulation,Value),String>{
   self.validate()?;let bytes=(plan.units.len()as u64).checked_mul((std::mem::size_of::<Option<UnitFilter>>()as u64).saturating_add(512)).ok_or("E_RESOURCE: source articulation stream size")?;
   if bytes>memory{return Err("E_RESOURCE: actual source articulation stream extent exceeds grant".into());}

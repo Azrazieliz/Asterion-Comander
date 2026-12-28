@@ -126,7 +126,7 @@ pub(super) fn search_flat(s:&Interaction,a:&Atom,query:bool,cursor:&mut Value,gr
 pub(super) fn realize_multilingual(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if a.predicate=="source_scoped_predication"{return Ok(realize_source_scoped(s,a,grant,cancel)?.filter(|v|v["actualSourceAttributedSurfaceNotGeneratedGrammar"]!=true));}
  let language=s.language.as_str();if !matches!(language,"fr"|"de"|"ja")||a.validate(true).is_err(){return Ok(None);}
- if a.predicate=="be"{if let Some(realized)=class_surface::realize(s,a,grant,cancel)?{return Ok(Some(realized));}if let Some((target,mapping))=class_surface::qualified_local_projection(s,a){if let Some(mut realized)=class_surface::realize(s,&target,grant,cancel)?{realized["meaning"]=json!({"act":"assert","atoms":[a]});realized["actualOriginalCanonicalReplyAtom"]=json!(a);realized["actualQualifiedCurrentClassCorrectionSurface"]=mapping;return Ok(Some(realized));}}}
+ if a.predicate=="be"{if let Some(realized)=class_surface::realize(s,a,grant,cancel)?{return Ok(Some(realized));}if let Some((target,mapping))=class_surface::qualified_local_projection(s,a){if let Some(mut realized)=class_surface::realize(s,&target,grant,cancel)?{realized["meaning"]=json!({"act":"assert","atoms":[a]});realized["actualOriginalCanonicalReplyAtom"]=json!(a);realized["realizedTargetAtom"]=json!(target);realized["originalSemanticScopePreserved"]=json!(true);realized["actualQualifiedCurrentClassCorrectionSurface"]=mapping;return Ok(Some(realized));}}}
  let Some((target,mapping))=qualified_target_atom(s,a,language,cancel)else{return Ok(None);};
  let result=if language=="ja"{japanese_roles::render_original_atom(s,&target,grant,cancel)?}else{foreign_roles::render_reply_atom(s,&target,grant,cancel)?};
  Ok(result.map(|r|map_surface(r,a,&target,&mapping)))
@@ -134,13 +134,21 @@ pub(super) fn realize_multilingual(s:&Interaction,a:&Atom,grant:&Value,cancel:&A
 /// Coherent target-language proof clauses ordered by original witness
 /// dependency, while leaving bindings and inference strength untouched.
 pub(super) fn multilingual_answer(s:&Interaction,claims:&[Value],grant:&Value,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
- if !matches!(s.language.as_str(),"fr"|"de"|"ja")||claims.is_empty()||claims.len()>12{return Ok(None);}
- let mut result=vec![];let mut seen=BTreeSet::new();
- for c in claims{let Ok(a)=decode::<Atom>(&c["atom"],"native multilingual answer claim")else{return Ok(None);};if !seen.insert(a.key()){continue;}
-  let Some(replay)=realize_multilingual(s,&a,grant,cancel)?else{return Ok(None);};result.push(json!({"atom":a,"originalClaim":c,"surface":replay}));
+ if !matches!(s.language.as_str(),"fr"|"de"|"ja")||claims.is_empty(){return Ok(None);}
+ let total=grant["work"].as_u64().unwrap_or(0);let divide=total.saturating_mul(2)/3/(claims.len().max(1)as u64);let mut local=grant.clone();local["work"]=json!(divide);
+ let mut result=vec![];let mut organized=vec![];let mut replays=BTreeMap::<String,Value>::new();
+ for c in claims{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native multilingual answer".into());}let Ok(a)=decode::<Atom>(&c["atom"],"native multilingual answer claim")else{return Ok(None);};
+  // Reuse only independently replayed identical propositions; keep every
+  // original binding/evidence record even when the surface is shared.
+  if c["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty())||c["status"]=="inconsistent"{return Ok(None);}
+  let key=a.key();let replay=if let Some(row)=replays.get(&key){row.clone()}else{let Some(row)=realize_multilingual(s,&a,&local,cancel)?else{return Ok(None);};replays.insert(key,row.clone());row};
+  let Some(text)=replay["text"].as_str()else{return Ok(None);};let mut row=c.clone();row["text"]=json!(text);row["actualNativeScopeSurface"]=replay.clone();organized.push(row);result.push(json!({"atom":a,"originalClaim":c,"surface":replay}));
  }
- if result.is_empty(){return Ok(None);}let text=result.iter().filter_map(|r|r["surface"]["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "});
- Ok(Some((text,json!({"actualTargetLanguageClauses":result,"allOriginalPropositionsReplayed":true,"logicalScopeUnchanged":true,"newCausalRelationInferred":false}))))
+ let mut discourse_grant=grant.clone();discourse_grant["work"]=json!(total/3);
+ let composition=super::compositional_response::realize(s,&organized,&discourse_grant,cancel)?;
+ let (text,proof)=composition.unwrap_or_else(||(organized.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),Value::Null));
+ Ok(Some((text,json!({"actualTargetLanguageClauses":result,"actualWholeMessageSourceDiscourse":proof,"allOriginalPropositionsReplayed":true,"logicalScopeUnchanged":true,"newCausalRelationInferred":false}))))
+
 }
 pub(super) fn realize_event(s:&Interaction,event:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if s.language!="en"||!event.starts_with("event:"){return Ok(None);}

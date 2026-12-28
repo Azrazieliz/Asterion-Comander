@@ -341,7 +341,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let approximate=match q.get("allowApproximatePronunciation"){
                 None=>false,Some(Value::Bool(v))=>*v,_=>return Err("E_TYPE: pronunciation consent must be boolean".into()),
             };
-            let plan=if let Some(candidate)=q.get("readingCandidate"){
+            let mut plan=if let Some(candidate)=q.get("readingCandidate"){
                 pronunciation::plan_with_reading_candidate(text,selected,approximate,candidate)?
             }else{
         #[cfg(feature="full-runtime")]
@@ -366,9 +366,11 @@ fn check_recognition_lease(s:&State)->Result<(),String>{
 fn start_synthesis(q:&Value)->Result<Value,String>{
     let started=Instant::now();
     let(handle,slot)=lookup(q)?;check(&slot)?;
-    let candidate_voice=q["voiceId"]=="asterion.experimental.source-prosody";
-    let candidate_articulation=q["voiceId"]=="asterion.experimental.source-articulation";
-    if q["allowExperimental"]!=true||(!candidate_voice&&!candidate_articulation&&q["voiceId"]!="asterion.experimental.formant")||candidate_voice&&q["explicitSourceProsodyCandidate"]!=true||candidate_articulation&&q["explicitSourceArticulationCandidate"]!=true{
+    let composite=q["voiceId"]=="asterion.experimental.source-composite";
+    let candidate_voice=composite||q["voiceId"]=="asterion.experimental.source-prosody";
+    let candidate_articulation=composite||q["voiceId"]=="asterion.experimental.source-articulation";
+    if q["allowExperimental"]!=true||(!candidate_voice&&!candidate_articulation&&q["voiceId"]!="asterion.experimental.formant")||candidate_voice&&q["explicitSourceProsodyCandidate"]!=true||candidate_articulation&&q["explicitSourceArticulationCandidate"]!=true||
+       composite&&q["explicitSourceCompositeCandidate"]!=true||q["explicitSourceRelativeTimingCandidate"]==true&&!candidate_articulation{
         return Err("E_UNAVAILABLE: explicit generic experimental synthesis selection required; source-acquired voices remain experimental nonactivated candidates".into());
     }
     if q.get("characterId").is_some()||q.get("speakerId").is_some(){return Err("E_PERMISSION: experimental synthesis cannot claim a Character or real-speaker identity".into());}
@@ -394,22 +396,34 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
         let planned=pronunciation::plan_with_policy(text,selected,approximate)?;
         planned
     };
+    // Independently admitted original relative contours and generic
+    // articulatory aggregates can compose in the same actual waveform.
+    // These remain experimental source candidates, never a speaker.
+    let prosody=if candidate_voice{Some(super::source_prosody::admission(q)?)}else{None};
+    let articulation=if candidate_articulation{Some(super::source_articulatory::streaming_admission(q)?)}else{None};
+    let timing_receipt=if q["explicitSourceRelativeTimingCandidate"]==true{
+        let(model,pin,memory)=articulation.as_ref().ok_or("E_SOURCE_ARTICULATION: timing requires exact source articulation")?;
+        let mut r=model.relative_timing(&mut plan,*memory)?;r["actualOriginalAggregateArtifactSha256"]=json!(pin);r
+    }else{Value::Null};
     let expression=q.get("sourceDialogueExpressionPlan").and_then(|v|super::source_dialogue_expression::ExpressionPlan::validated(text,v));
-    let expression_receipt=expression.as_ref().map(|p|p.receipt()).unwrap_or(Value::Null);
+    let mut expression_receipt=expression.as_ref().map(|p|p.receipt()).unwrap_or(Value::Null);
     let mut synth=if let Some(p)=&expression{synthesis::Synthesizer::with_dialogue_expression(plan,rate,p)?}else{synthesis::Synthesizer::new(plan,rate)?};
-    let candidate_receipt=if candidate_voice{
-        let selected=super::source_prosody::admission(q)?;
+    let candidate_receipt=if let Some(selected)=prosody{
         // Independent source calibration can qualify only the improved
         // relative axes; no product activation or speaker claim is made.
-        let(pitch,gain)=synth.apply_source_relative_contour(&selected.profile,selected.learn_pitch,selected.learn_gain,expression.is_some())?;
-        json!({"schema":"asterion.control.native-streaming-source-relative-prosody-candidate/1","actualOriginalFitProfileSha256":selected.profile_sha,"actualIndependentCalibrationSha256":selected.calibration_sha,"actualFitPlanSha256":selected.fit_plan_sha,"actualSourceRelativePitchApplied":pitch,"actualSourceRelativeGainApplied":gain,"incumbentUnimprovedAxisRetained":true,"actualExactSemanticExpressionResidualRetained":expression.is_some(),"productActivationAuthorized":false,"heldEvaluationOpened":false,"speechIntelligibilityEstablished":false,"speakerIdentityEstablished":false})
+        let(pitch,gain,unavailable)=match synth.apply_source_relative_contour(&selected.profile,selected.learn_pitch,selected.learn_gain,expression.is_some()){
+            Ok((pitch,gain))=>(pitch,gain,None),Err(e)if composite&&e=="E_PROSODY_SOURCE: measured contour has no applicable phrase in this utterance"=>(false,false,Some(e)),Err(e)=>return Err(e)};
+        json!({"schema":"asterion.control.native-streaming-source-relative-prosody-candidate/1","actualOriginalFitProfileSha256":selected.profile_sha,"actualIndependentCalibrationSha256":selected.calibration_sha,"actualFitPlanSha256":selected.fit_plan_sha,"actualSourceRelativePitchApplied":pitch,"actualSourceRelativeGainApplied":gain,"actualSourceProsodyNotApplicableToCurrentPhrase":unavailable,"incumbentUnimprovedAxisRetained":true,"actualExactSemanticExpressionResidualRetained":expression.is_some(),"productActivationAuthorized":false,"heldEvaluationOpened":false,"speechIntelligibilityEstablished":false,"speakerIdentityEstablished":false})
     }else{Value::Null};
-    let articulation_receipt=if candidate_articulation{
-        let(model,pin,memory)=super::source_articulatory::streaming_admission(q)?;
-        let mut receipt=synth.apply_source_articulation(&model,memory)?;receipt["actualOriginalAggregateArtifactSha256"]=json!(pin);receipt
+    let articulation_receipt=if let Some((model,pin,memory))=articulation{
+        let mut receipt=match synth.apply_source_articulation(&model,memory){Ok(v)=>v,Err(e)if composite&&e=="E_SOURCE_ARTICULATION: no actual original phone profile applies to this pronunciation"=>json!({"schema":"asterion.control.native-streaming-source-articulation-candidate/1","actualSourceSupportedPhones":[],"actualSourceArticulationNotApplicableToCurrentPhones":e,"actualSourceAudioReplayed":false,"actualSpeechIntelligibilityEstablished":false,"characterVoiceAccepted":false,"productActivationAuthorized":false}),Err(e)=>return Err(e)};
+        receipt["actualOriginalAggregateArtifactSha256"]=json!(pin);receipt["actualSourceRelativeTimingCandidate"]=timing_receipt.clone();receipt
     }else{Value::Null};
+    if composite&&candidate_receipt["actualSourceRelativePitchApplied"]!=true&&candidate_receipt["actualSourceRelativeGainApplied"]!=true&&articulation_receipt["actualSourceSupportedPhones"].as_array().is_none_or(|v|v.is_empty())&&timing_receipt["actualSourceRelativeTimingApplied"]!=true{return Err("E_SOURCE_VOICE: neither reviewed original source profile applies to this utterance".into());}
+    let composite_receipt=if composite{json!({"schema":"asterion.control.native-composed-source-synthesis-candidate/1","actualOriginalFitProfileSha256":candidate_receipt["actualOriginalFitProfileSha256"],"actualIndependentCalibrationSha256":candidate_receipt["actualIndependentCalibrationSha256"],"actualOriginalAggregateArtifactSha256":articulation_receipt["actualOriginalAggregateArtifactSha256"],"actualSourceRelativePitchApplied":candidate_receipt["actualSourceRelativePitchApplied"],"actualSourceRelativeGainApplied":candidate_receipt["actualSourceRelativeGainApplied"],"actualSourceSupportedPhoneCount":articulation_receipt["actualSourceSupportedPhones"].as_array().map_or(0,Vec::len),"actualRelativeTimingApplied":timing_receipt["actualSourceRelativeTimingApplied"]==true,"actualExactSemanticExpressionResidualRetained":expression.is_some(),"actualSingleContinuousSynthesisClock":true,"uncoveredPhoneFallbackRetained":true,"speakerIdentityEstablished":false,"productActivationAuthorized":false,"speechIntelligibilityEstablished":false})}else{Value::Null};
     let normalized_plan=serde_json::to_value(synth.plan()).map_err(|e|e.to_string())?;
     let phrase_clock=expression.as_ref().map(|p|synth.dialogue_expression_timing(p)).unwrap_or(Value::Null);
+    if expression_receipt.is_object()&&phrase_clock.is_object(){for key in ["actualAppliedSemanticPhraseCount","actualAppliedMeaningFocusCount","actualSourceCognitiveAppraisalPhraseCount","actualExpressionTrajectoryUsesSynthesizedSampleClock"]{expression_receipt[key]=phrase_clock[key].clone();}}
     let total_samples=synth.total_samples();let acoustic_mechanism_revision=synth.acoustic_mechanism_revision();
     let writer=if output_format=="wav_pcm16"{Some(WavPcm16Writer::new(Pcm16Format::new(rate,1)?,total_samples,MAX_READ_SAMPLES)?)}else{None};
     let header_bytes=writer.as_ref().map(|w|w.header().len());
@@ -423,7 +437,7 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     s.synth=Some(synth);s.language=lang;s.phase="generating";
     s.output_format=output_format;s.wav=writer;s.wav_header_pending=s.wav.is_some();s.wav_bytes=0;s.wav_complete=false;
     s.synthesis_started=Some(started);s.first_audio_us=None;s.generated_samples=0;
-    let mut out=summary(handle,&slot,&s);out["voiceId"]=json!(if candidate_voice{"asterion.experimental.source-prosody"}else if candidate_articulation{"asterion.experimental.source-articulation"}else{"asterion.experimental.formant"});out["actualStreamingSourceProsodyCandidate"]=candidate_receipt;out["actualStreamingSourceArticulationCandidate"]=articulation_receipt;
+    let mut out=summary(handle,&slot,&s);out["voiceId"]=json!(if composite{"asterion.experimental.source-composite"}else if candidate_voice{"asterion.experimental.source-prosody"}else if candidate_articulation{"asterion.experimental.source-articulation"}else{"asterion.experimental.formant"});out["actualStreamingSourceProsodyCandidate"]=candidate_receipt;out["actualStreamingSourceArticulationCandidate"]=articulation_receipt;out["actualStreamingSourceCompositeCandidate"]=composite_receipt;
     out["sampleRate"]=json!(rate);out["channels"]=json!(1);out["characterVoice"]=json!(false);
     out["actualAppliedNativeDialogueExpression"]=expression_receipt;out["actualNativeExpressionPhraseClock"]=phrase_clock;out["pronunciation"]=normalized_plan;out["nativeAcousticMechanismRevision"]=json!(acoustic_mechanism_revision);out["sourcePhraseAndArticulatoryDynamicsUsed"]=json!(true);out["totalSamples"]=json!(total_samples);out["outputFormat"]=json!(output_format);
     if let Some(header_bytes)=header_bytes{out["headerBytes"]=json!(header_bytes);out["containerBytes"]=json!(header_bytes as u64+total_samples*2);}

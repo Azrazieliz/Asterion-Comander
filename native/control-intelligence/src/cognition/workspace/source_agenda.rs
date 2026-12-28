@@ -5,7 +5,7 @@
 use super::*;
 type Produce=fn(&mut Interaction,&Value,&AtomicBool)->Result<bool,String>;
 #[derive(Clone,Copy)]
-enum EvidenceNeed{Visual,Document,Any,VisualOrRetained}
+enum EvidenceNeed{Visual,Document,Any,VisualOrRetained,Observed,AnyOrObserved}
 struct Mechanism{identity:&'static str,need:EvidenceNeed,priority:u8,produce:Produce}
 fn run_visual_transfer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     let _=source_visual_proof_transfer::acquire(s,grant,c)?;source_visual_proof_transfer::answer(s,grant,c)
@@ -20,6 +20,12 @@ fn mechanisms()->Vec<Mechanism>{
     vec![
         m!("original-visual-objective-proof",VisualOrRetained,0,visual_render_review::answer_prioritized_original_read),
         m!("original-document-role-proof",Document,0,document),
+        m!("source-observed-relational-proof",AnyOrObserved,0,observed_relational_dialogue::answer),
+        m!("source-observed-field-proof",Observed,0,integration_dialogue::recall),
+        m!("source-claim-comparison",Observed,1,research_compare::begin),
+        m!("source-structured-method",AnyOrObserved,1,project_source_method_dialogue::answer),
+        m!("source-explanatory-research",Any,1,research_explanatory_dialogue::begin),
+        m!("source-research-interpretation",AnyOrObserved,1,research_source_dialogue::answer),
         m!("original-vector-proof",Document,0,visual_render_review::answer_selected_vector),
         m!("unified-visual-source-proof",VisualOrRetained,0,visual_render_review::answer),
         m!("source-relation-graph",VisualOrRetained,1,visual_context_graph::answer),
@@ -65,7 +71,7 @@ fn mechanisms()->Vec<Mechanism>{
         m!("source-scene",Visual,2,visual_scene_dialogue::answer),
     ]
 }
-struct Current{visual:bool,document:bool,source:bool,retained:bool}
+struct Current{visual:bool,document:bool,source:bool,retained:bool,observed:bool}
 impl Current{
     fn from(s:&Interaction)->Self{
         let visual=s.evidence.original_visual_facts().next().is_some();
@@ -76,9 +82,10 @@ impl Current{
             matches!(key.as_str(),"nativeVisualArtifactContext"|"screenFocus"|"sourceSemanticVisualDiscourse"|"sourceVisualJointBindingContext"|"nativeVisualSourceQuestionContinuity"|"sourceArtisticVisualContext"|"actualExplicitlyReviewedPreviewContinuity"|"sourceUnifiedVisualScene"|"nativeUnifiedVisualScene"|"sourceRecordingVisualContext"|"sourceElysiumVisualContext")&&
             (value.as_object().is_some_and(|r|!r.is_empty())||value.as_array().is_some_and(|r|!r.is_empty()))
         });
-        Self{visual,document,source:!s.evidence.is_empty(),retained}
+        let observed=(s.discourse["lastIntegrationObservation"]["receipt"]["schema"]=="asterion.control.integration-observation/1"||s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().is_some_and(|v|!v.is_empty())||s.discourse["projectSourceAcquisitionObservations"].as_array().is_some_and(|v|!v.is_empty()));
+        Self{visual,document,source:!s.evidence.is_empty(),retained,observed}
     }
-    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained}}
+    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed}}
 }
 fn preference(s:&Interaction,id:&str)->f64{
     s.experiences.get(id).map(|p|{
@@ -107,8 +114,15 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source objective agenda".into());}
         let left=available.saturating_sub(s.total_work-start);if left==0{s.blocker=json!({"kind":"renewable-work-grant","actualSourceAgendaRetained":true});return Ok(true);}
         let mut local=grant.clone();local["work"]=json!(left.saturating_sub(1));if left==1{s.blocker=json!({"kind":"renewable-work-grant","minimumWork":2,"actualSourceAgendaRetained":true});return Ok(true);}
-        let invoked=std::time::Instant::now();let phase_before=s.phase.clone();let result=(m.produce)(s,&local,c)?;let result=result||s.phase!=phase_before;
-        s.total_work=s.total_work.saturating_add(1);objective_executive::record_source_attempt(s,m.identity,result,invoked.elapsed().as_secs_f64()*1000.);
+        let invoked=std::time::Instant::now();let phase_before=s.phase.clone();let old_blocker=s.blocker.clone();let result=(m.produce)(s,&local,c)?;let result=result||s.phase!=phase_before;
+        s.total_work=s.total_work.saturating_add(1);
+        // Resource-suspended applicability is not a failed mechanism or a
+        // completed search. The same source candidate may resume on the
+        // renewed physical grant without exhausting its original role.
+        if s.phase==phase_before&&(result||s.blocker!=old_blocker)&&matches!(s.blocker["kind"].as_str(),Some("memory"|"resource"|"renewable-work-grant")){
+            objective_executive::selected(s,m.identity);return Ok(true);
+        }
+        objective_executive::record_source_attempt(s,m.identity,result,invoked.elapsed().as_secs_f64()*1000.);
         if result{objective_executive::selected(s,m.identity);return Ok(true);}
     }
     Ok(false)

@@ -9,6 +9,7 @@ final class VoiceNativeAssistant {
         void accepted();
         void completed(String text,boolean actionReviewRequired);
         default void completed(String text,boolean actionReviewRequired,String nativeResponseLanguage){completed(text,actionReviewRequired);}
+        default void completed(String text,boolean actionReviewRequired,String nativeResponseLanguage,String nativeExpression,boolean objectiveFulfilled){completed(text,actionReviewRequired,nativeResponseLanguage);}
         void failed(String state);
     }
     private final AssistantSession session=AssistantSession.INSTANCE;
@@ -43,19 +44,22 @@ final class VoiceNativeAssistant {
         // message "completed". Preserve canonical cancellation/failure reasons.
         if(last==null){done.failed("missing");return;}
         if(!"assistant".equals(last.role)){done.failed("invalid_role");return;}
-        if(!"completed".equals(last.state)){
-            // The voice exchange can settle while the native objective remains open.
-            // These canonical states carry no speakable answer and are not transport faults.
-            boolean known="cancelled".equals(last.state)||"interrupted".equals(last.state)||"truncated".equals(last.state)
-                ||"suspended".equals(last.state)||"unresolved".equals(last.state);
+        org.json.JSONObject outcome=ControlObjectiveOutcome.restorePresentationSummary(last.nativeOutcomePresentation,last.text);
+        boolean settledUseful="completed".equals(last.state)||"unresolved".equals(last.state)&&outcome!=null&&Boolean.TRUE.equals(outcome.opt("meaningfulAnswerDelivered"))&&
+            !"suspended".equals(outcome.opt("processingState"))&&!"deleted".equals(outcome.opt("processingState"));
+        boolean reviewRequired=outcome!=null&&"awaiting-action".equals(outcome.opt("fulfillmentState"))||!last.nativeActionProposalDigest.isEmpty()||last.text.contains("```asterion_action");
+        if(reviewRequired){done.completed("",true,last.nativeResponseLanguage,null,false);return;}
+        if(!settledUseful){
+            boolean known="cancelled".equals(last.state)||"interrupted".equals(last.state)||"truncated".equals(last.state)||"suspended".equals(last.state)||"unresolved".equals(last.state);
             done.failed(known?last.state:"failed");return;
         }
-        if(!VoiceReplyPolicy.hasSpeechText(last.text)){done.failed("empty");return;}
-        // Never speak or execute an assistant action block. The canonical
-        // workspace already provides explicit owner review of tool proposals.
-        int marker=last.text.indexOf("```asterion_action");
-        String speech=marker<0?last.text:last.text.substring(0,marker).trim();
-        done.completed(speech,marker>=0,last.nativeResponseLanguage);
+        String speech=NativeReadbackText.prose(last.text);if(!VoiceReplyPolicy.hasSpeechText(speech)){done.failed("empty");return;}
+        boolean objectiveFulfilled=outcome==null?"completed".equals(last.state):Boolean.TRUE.equals(outcome.opt("objectiveComplete"));
+        String expression=AssistantNativeSpeech.expressionForText(last.nativeSpeechExpression,speech);
+        // Visible chat completion and exact spoken delivery remain distinct.
+        // Useful settled partial answers are speakable, native suspended
+        // provisional answers and proposals are not.
+        done.completed(speech,false,last.nativeResponseLanguage,expression,objectiveFulfilled);
     }
     void interrupt(){
         if(callback!=null&&session.conversation==target&&target.revision==revision&&target.running())

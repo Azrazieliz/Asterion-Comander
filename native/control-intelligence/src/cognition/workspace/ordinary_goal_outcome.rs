@@ -50,6 +50,23 @@ fn original_record(src:&Value,comparison:&Value)->bool{
  if src["sourceId"]!=comparison["sourceId"]||src["sourceSha256"]!=comparison["sourceSha256"]||src["sourceScopeDigest"]!=comparison["sourceScopeDigest"]||src["originalSourceSelected"]!=true||src["externalEffectsAuthorized"]!=false||src["providerReportedOnly"]==true||json!(pins(src))!=comparison["actualOriginalIndependentWitnessPins"]{return false;}let Some(raw)=src["sourceJson"].as_str()else{return false;};if hash(raw)!=src["sourceSha256"].as_str().unwrap_or(""){return false;}let Ok(doc)=serde_json::from_str::<Value>(raw)else{return false;};let Some(record)=comparison["actualOriginalRecordPointer"].as_str()else{return false;};if !selected_pointer(src,record)||doc.pointer(record).is_none_or(|v|!v.is_object()){return false;}let Some(outcome)=comparison["actualOriginalOutcomePointer"].as_str()else{return false;};if !selected_pointer(src,outcome)||doc.pointer(outcome).is_none_or(|v|comparison["actualExpectedOutcomeDigest"]!=sha(v)){return false;}
  comparison["actualOriginalInputRolePointers"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["actualOriginalRolePointer"].as_str().is_some_and(|p|selected_pointer(src,p)&&p.strip_prefix(record).is_some_and(|tail|tail==format!("/{}",esc(r["actualOriginalFieldName"].as_str().unwrap_or(""))))&&doc.pointer(p).is_some_and(|v|r["actualInputValueDigest"]==sha(v)))))
 }
+/// Reconstruct the ordinary source scope from the same exact host-reopened
+/// project document. Different scope envelopes cannot make two observations
+/// independent. A scope adapter carries no new source or read permission.
+pub(in crate::cognition) fn canonicalize_work_source_scopes(q:&mut Value)->R<()>{
+ let mut reverted=BTreeMap::<String,String>::new();
+ if let Some(rows)=q["sourceObservations"].as_array_mut(){for row in rows{
+  let Some(rev)=row["actualHostRevalidatedOriginalDocumentRevision"].as_str()else{continue;};
+  if row["sourceKind"]!="reviewed-original-document"||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||row["selectedPointers"].is_array()||rev.is_empty(){return Err("E_SCOPE: exact full selected original project document required for ordinary Work bridge".into());}
+  let root=row["sourceId"].as_str().ok_or("E_SCOPE: original document root")?.to_owned();let raw=row["sourceJson"].as_str().ok_or("E_SCOPE: original document bytes")?;
+  if row["sourceSha256"]!=hash(raw){return Err("E_INTEGRITY: original selected document body changed".into());}
+  let exact=asterion_store::operative::digest("control.goal-workflow.current-reviewed-source",&json!([root,rev,row["sourceSha256"],row["sourceKind"]])).map_err(|e|e.to_string())?;
+  row["actualHostReviewedSourceScopeDigest"]=row["sourceScopeDigest"].clone();row["sourceScopeDigest"]=json!(exact);
+  if reverted.insert(root,exact).is_some(){return Err("E_SCOPE: duplicate reopened original source".into());}
+ }}
+ if let Some(scopes)=q["sourceScopes"].as_array_mut(){for scope in scopes{if let Some(exact)=scope["sourceId"].as_str().and_then(|id|reverted.get(id)){scope["scopeDigest"]=json!(exact);}}}
+ Ok(())
+}
 /// A source-checked *curriculum*, not a prior independent Work failure
 /// receipt. Exact original error cases become construction observations;
 /// later selected independent source/input scopes must judge the revision.

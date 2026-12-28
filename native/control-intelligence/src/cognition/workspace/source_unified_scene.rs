@@ -228,6 +228,28 @@ fn admit_graph_links(scene:&mut Scene,g:&Graph,facts:&Facts,grant:&Value,c:&Atom
  let mut unresolved=Vec::new();let mut unresolved_bytes=0u64;let mut deferred=0usize;let mut admitted=0usize;
  for l in &g.links{stop(c)?;let kind=link_kind(&l.relation);let as_=scene.by_node.get(&l.from).cloned().unwrap_or_default();let bs=scene.by_node.get(&l.to).cloned().unwrap_or_default();
   let(Some(na),Some(nb))=(g.nodes.get(&l.from),g.nodes.get(&l.to))else{continue;};let roots=BTreeSet::from([na.source.clone(),nb.source.clone()]);let refs=facts.refs(l.witnesses.clone(),&roots);if refs.is_empty(){continue;}
+  // An independently reobserved invariant role is a conditional
+  // cross-window association even when intervening track samples are
+  // absent. Only the exact different held sample pair enters the role
+  // world; the earlier fit comparison remains supporting evidence,
+  // not a second recurrence vote or an interpolated trajectory.
+  if l.relation=="invariant_source_epoch_role_reobservation_not_physical_identity"&&l.kind=="source-epoch-independent-invariant-reobservation"&&na.source==nb.source{
+   let mut second_samples=BTreeMap::<(u64,String),Vec<String>>::new();for id in &bs{if let Some(f)=original_recording_frame(&scene.occurrences[id]).filter(|x|x.tracked){second_samples.entry((f.ordinal,f.pin.into())).or_default().push(id.clone());}}
+   let mut matched=0usize;let mut incomplete=false;let mut accepted=Vec::<(String,String,Vec<SourceRef>,Value)>::new();
+   for a in &as_{stop(c)?;let x=&scene.occurrences[a];let Some(ga)=recording_projection_geometry(x)else{continue;};let Some(rows)=ga["actualConditionalNativeOriginalRoleSampleProjection"]["actualQualifiedInvariantOriginalEpochRoleRecurrences"].as_array()else{continue;};
+    for w in rows.iter().filter(|w|w["actualCurrentComparisonKind"]=="different-independent-held-source-pair"&&w["actualEarlierAndLaterOriginalEpochRoleNodes"]==json!([l.from,l.to])){
+     let(Some(ord),Some(pin))=(w["actualEarlierAndLaterOriginalSourceOrdinals"][1].as_u64(),w["actualEarlierAndLaterOriginalRasterPins"][1].as_str())else{continue;};let Some(candidates)=second_samples.get(&(ord,pin.into()))else{continue;};if work<candidates.len()as u64{deferred+=1;incomplete=true;break;}work-=candidates.len()as u64;
+     let matches=candidates.iter().filter_map(|b|{let gb=recording_projection_geometry(&scene.occurrences[b])?;let r=super::source_native_recording_frame_projection::invariant_epoch(ga,gb,&na.source,&l.from,&l.to)?;(r==*w).then_some((b.clone(),r))}).collect::<Vec<_>>();if matches.len()!=1{if matches.len()>1{incomplete=true;}continue;}
+     let (b,r)=matches.into_iter().next().unwrap();let mut source=refs.clone();source.extend(x.source_facts.clone());source.extend(scene.occurrences[&b].source_facts.clone());let input=(a.clone(),b,source,r); 
+     accepted.push(input);break;
+    }
+   }
+   for (a,b,source,receipt) in accepted{
+    if let Some(id)=scene.relation(&a,&b,RelationKind::RoleRecurrence,"source-conditional-native-held-invariant-cross-epoch-role-recurrence",Status::Conditional,source,vec![]){if let Some(relation)=scene.relations.get_mut(&id){if !relation.source_attributes.contains(&receipt){relation.source_attributes.push(receipt);}admitted+=1;matched+=1;}}else{deferred+=1;incomplete=true;}
+   }
+   if matched==0||incomplete{let row=json!({"actualOriginalSourceNodeLinkEndpoints":[l.from,l.to],"actualOriginalGraphLinkKind":l.kind,"actualOriginalGraphLinkRelation":l.relation,"actualOriginalSourceFactReferences":refs,"actualOriginalSourceNodeLinkDigest":fingerprint(l),"actualOriginalFirstProjectedEndpointAlternatives":as_,"actualOriginalSecondProjectedEndpointAlternatives":bs,"actualAdmittedIndependentlyHeldOriginalInvariantRoleRecurrences":matched,"actualOriginalInvariantRoleLocalizationResourceOrBindingIncomplete":incomplete,"actualUnobservedRoleVisibilityNotPhysicalAbsenceOrOcclusion":true});let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);if unresolved_bytes.saturating_add(cost)<=memory{unresolved_bytes+=cost;unresolved.push(row);}else{deferred+=1;}}
+   continue;
+  }
   // A validated native epoch edge is about original sampled roles, not
   // a generic cross-product of source-node projections. Recover only exact
   // shared withheld original samples from both admitted geometry markers.

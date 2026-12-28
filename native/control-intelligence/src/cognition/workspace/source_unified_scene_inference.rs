@@ -95,6 +95,7 @@ fn recurrence_support(r:&Relation)->f64{
  // This is a recurrence hypothesis from adjacent independently observed
  // original sample role geometries, supported by source patch arbitration.
  // The score is a structural inference preference, not identity probability.
+ if r.source_relation=="source-conditional-native-held-invariant-cross-epoch-role-recurrence"&&r.source_attributes.iter().any(|a|a["schema"]=="asterion.control.native-original-independent-invariant-epoch-role-recurrence/1"&&a["actualIndependentFitAndHeldNativeInvariantComparisonQualified"]==true&&a["actualCurrentComparisonKind"]=="different-independent-held-source-pair"&&a["actualUnobservedRoleVisibilityBetweenOriginalSourceObservationsNotInterpolated"]==true&&a["physicalIdentityOcclusionCauseOrActionEstablished"]==false){return 1.16;}
  if r.source_relation=="source-conditional-native-held-shared-sample-role-correspondence"&&r.source_attributes.iter().any(|a|a["schema"]=="asterion.control.native-original-shared-sample-role-correspondence/1"&&a["actualOriginalSampleUnusedForPairing"]==true&&a["actualSameOriginalSampleNotAdditionalIndependentObservation"]==true&&a["physicalObjectIdentityOrMotionEstablished"]==false){return 1.24;}
  if r.source_relation=="source-conditional-native-adjacent-original-track-role-recurrence"&&r.source_attributes.iter().any(|a|a["actualConditionalNativeOriginalRoleTrackSampleRecurrence"]==true&&a["actualMissingSourceSamplesNotInterpolated"]==true&&a["physicalObjectIdentityOrMotionEstablished"]==false){return 0.86;}
 
@@ -198,7 +199,7 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
   // may cohere or conflict; unknown role remains viable.
   p.factor(vec![a,b,z],"joint-recurrence-role-compatibility",r.source_facts.clone(),vec![r.id.clone()],|v|{
    if v[&z]==0||v[&a]==0||v[&b]==0{return Some(0.0);}let x=ca[v[&a]-1];let y=cb[v[&b]-1];let affinity=phrase_affinity(&x.phrase,&y.phrase);
-   Some(if support<=0.5{0.0}else if r.source_relation=="source-conditional-cross-media-anchor-free-structural-analogy"{0.20*affinity.max(0.0)}else if affinity>=0.{0.7*affinity}else{0.45*affinity})
+   Some(if support<=0.5{0.0}else if matches!(r.source_relation.as_str(),"source-conditional-native-held-invariant-cross-epoch-role-recurrence"|"source-conditional-native-held-shared-sample-role-correspondence"|"source-conditional-cross-media-anchor-free-structural-analogy"){0.20*affinity.max(0.0)}else if affinity>=0.{0.7*affinity}else{0.45*affinity})
   });
  }
  // Temporal and cross-modal semantic associations are distinct from

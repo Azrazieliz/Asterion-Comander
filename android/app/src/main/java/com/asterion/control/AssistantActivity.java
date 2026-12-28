@@ -2582,8 +2582,20 @@ public final class AssistantActivity extends Activity {
                         allowedRoles.add(roleKeys);android.widget.Spinner selector=new android.widget.Spinner(this);android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,roleLabels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);selector.setAdapter(adapter);
                         int suggested=roleKeys.indexOf(row.optString("suggestedStudyRole"));selector.setSelection(Math.max(0,suggested));selectors[i]=selector;content.addView(selector);
                     }
-                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Learn missing competence & solve").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Review & start",null).create();
-                    dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Learn missing competence & solve").setView(scroll).setNegativeButton("Cancel",null)
+                        .setNeutralButton("Repair observed error",null).setPositiveButton("Review & start",null).create();
+                    dialog.setOnShowListener(ignored->{
+                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+                            if(!idle()||!review.matches(session.conversation)){dialog.dismiss();return;}
+                            try{
+                                JSONObject partition=new JSONObject();for(String key:STUDY_ROLES)partition.put(key,new JSONArray());
+                                for(int i=0;i<rows.length();i++)partition.getJSONArray(allowedRoles.get(i).get(selectors[i].getSelectedItemPosition())).put(rows.getJSONObject(i).getString("sourceId"));
+                                JSONArray fit=partition.getJSONArray("fitSourceIds"),evaluation=partition.getJSONArray("competenceEvaluationSourceIds"),operators=partition.getJSONArray("operatorSourceIds");
+                                if(fit.length()==0||evaluation.length()==0){notice("Select the original observed error as learning evidence and separate fresh independent skill outcomes.");return;}
+                                dialog.dismiss();reviewOrdinaryErrorCurriculum(owner,review,objective,refs,fit,evaluation,operators);
+                            }catch(Exception changed){notice("The selected source roles changed.");}
+                        });
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                         if(!idle()||!review.matches(session.conversation)){dialog.dismiss();return;}
                         try{
                             JSONObject partition=new JSONObject();for(String key:STUDY_ROLES)partition.put(key,new JSONArray());
@@ -2595,8 +2607,55 @@ public final class AssistantActivity extends Activity {
                                 final String queued=id;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"The exact learning and evaluation source scope changed or does not qualify.":"Original goal learning and solving is underway in Work. A competent result must pass the separate evidence review.");});
                             });
                         }catch(Exception changed){notice("The selected source roles changed.");}
-                    }));dialog.show();
+                    });});dialog.show();
                 }catch(Exception changed){notice("Original learning source roles are unavailable.");}
+            });
+        });
+    }
+    private void reviewOrdinaryErrorCurriculum(AssistantConversation owner,AssistantConversation.Review review,String objective,JSONArray refs,JSONArray fit,JSONArray evaluation,JSONArray operators){
+        session.work.execute(()->{
+            JSONObject found=null;try{found=ControlCognitionRuntime.get(this).ordinaryProjectCompetenceRevisionChoices(owner.project,owner.id,objective,refs,fit,evaluation,operators);}catch(Exception unavailable){}
+            final JSONObject exact=found;runOnUiThread(()->{
+                if(!alive||!idle()||!review.matches(session.conversation))return;
+                try{
+                    JSONArray candidates=exact==null?null:exact.optJSONArray("choices");
+                    if(candidates==null||candidates.length()==0){notice("No exact ordinary error and fresh independent outcome scope could be reopened. Select the actual original error source and disjoint new outcomes.");return;}
+                    String[] labels=new String[candidates.length()];
+                    for(int i=0;i<labels.length;i++){JSONObject b=candidates.getJSONObject(i).getJSONObject("body"),prior=b.getJSONObject("actualPriorOriginalErrorCase");labels[i]=b.getString("actualRequiredOutputRole")+" · "+prior.getString("actualOriginalRecordPointer")+" · "+prior.getString("sourceSha256").substring(0,12);}
+                    new AlertDialog.Builder(this).setTitle("Choose the actual observed computation error").setItems(labels,(d,i)->{
+                        if(!idle()||!review.matches(session.conversation))return;
+                        try{reviewOrdinaryErrorMappings(owner,review,refs,fit,evaluation,operators,exact.getJSONObject("originalGoalDraft"),candidates.getJSONObject(i));}catch(Exception changed){notice("Original error changed.");}
+                    }).setNegativeButton("Cancel",null).show();
+                }catch(Exception changed){notice("Original observed error is unavailable.");}
+            });
+        });
+    }
+    private void reviewOrdinaryErrorMappings(AssistantConversation owner,AssistantConversation.Review review,JSONArray refs,JSONArray fit,JSONArray evaluation,JSONArray operators,JSONObject goal,JSONObject curriculum){
+        session.work.execute(()->{
+            JSONObject found=null;try{found=ControlCognitionRuntime.get(this).previewOrdinaryProjectCompetenceRevision(owner.project,owner.id,goal,curriculum,refs,fit,evaluation,operators);}catch(Exception unavailable){}
+            final JSONObject preview=found;runOnUiThread(()->{
+                if(!alive||!idle()||!review.matches(session.conversation))return;
+                try{
+                    JSONArray choices=preview==null?null:preview.optJSONArray("choices");
+                    if(choices==null||choices.length()==0){notice("No exact typed original error-to-independent-outcome mapping was established.");return;}
+                    String[] labels=new String[choices.length()];
+                    for(int i=0;i<labels.length;i++){JSONObject m=choices.getJSONObject(i);JSONArray roles=m.getJSONArray("inputRoles");java.util.ArrayList<String> names=new java.util.ArrayList<>();for(int j=0;j<roles.length();j++){JSONObject r=roles.getJSONObject(j);names.add(r.getString("fitField")+" → "+r.getString("evaluationField"));}labels[i]=String.join(", ",names)+" → "+m.getString("fieldRole");}
+                    new AlertDialog.Builder(this).setTitle("Review the original typed repair mapping").setItems(labels,(d,i)->{
+                        if(!idle()||!review.matches(session.conversation))return;
+                        try{
+                            String scope=preview.getString("scopeDigest"),mapping=choices.getJSONObject(i).getString("mappingDigest");
+                            new AlertDialog.Builder(this).setTitle("Start isolated competence repair?")
+                                .setMessage("The actual ordinary error is construction evidence only. Control will derive a revised executable and freeze it before separately assessing it on the newly selected original outcomes. The result remains separate from retained competence and cannot activate or replace it without the existing independent review.")
+                                .setNegativeButton("Cancel",null).setPositiveButton("Start Work",(dd,k)->{
+                                    if(!idle()||!review.matches(session.conversation))return;
+                                    session.work.execute(()->{
+                                        String id=null;try{ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);JSONObject reviewed=runtime.reviewOrdinaryProjectCompetenceRevision(owner.project,owner.id,goal,curriculum,refs,fit,evaluation,operators,scope,mapping);id=runtime.submitProjectCompetenceAcquisition(reviewed);}catch(Exception unavailable){}
+                                        final String queued=id;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"The exact original failure or independent source review changed.":"Isolated ordinary-error competence acquisition queued in Work. No activation or replacement was authorized.");});
+                                    });
+                                }).show();
+                        }catch(Exception changed){notice("Exact original repair mapping changed.");}
+                    }).setNegativeButton("Cancel",null).show();
+                }catch(Exception changed){notice("The exact original repair mapping is unavailable.");}
             });
         });
     }

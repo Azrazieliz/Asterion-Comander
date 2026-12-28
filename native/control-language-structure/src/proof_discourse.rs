@@ -21,29 +21,39 @@ fn link(a:&Clause,b:&Clause)->Option<(&'static str,i32)>{
  Some((kind,weight+same.min(4)as i32*2))
 }
 fn relevance(a:&Clause,topic:Option<&str>)->i32{let focus=topic.is_some_and(|v|a.arguments.iter().any(|t|t==v));let subject=topic.is_some()&&a.head()==topic;3*(focus as i32)+3*(subject as i32)+if a.predicate=="be"{2}else{0}}
-#[derive(Clone)]struct Path{order:Vec<usize>,mask:u32,weight:i32}
-fn ordered(c:&[Clause],members:&[usize],topic:Option<&str>)->Vec<usize>{
- if members.len()<2{return members.to_vec();}let mut beam=members.iter().enumerate().map(|(i,&j)|Path{order:vec![j],mask:1<<i,weight:relevance(&c[j],topic)}).collect::<Vec<_>>();
- // Bounded content-order beam. Interest is participant continuity across
- // already-established propositions, not lexical claims added to the proof.
- for _ in 1..members.len(){let mut next=BTreeMap::<(u32,usize),Path>::new();for p in &beam{let last=*p.order.last().unwrap();for(i,&j)in members.iter().enumerate(){if p.mask&(1<<i)!=0{continue;}let mut q=p.clone();q.mask|=1<<i;q.order.push(j);q.weight+=link(&c[last],&c[j]).map(|x|x.1).unwrap_or(-10);let key=(q.mask,j);if next.get(&key).is_none_or(|old|q.weight>old.weight||q.weight==old.weight&&q.order<old.order){next.insert(key,q);}}}
-  beam=next.into_values().collect();beam.sort_by(|a,b|b.weight.cmp(&a.weight).then(a.order.cmp(&b.order)));beam.truncate(96);
+/// Construct a complete content plan even when the optional rhetorical
+/// search runs out of work. The original source order is the fallback;
+/// the grant limits candidate comparisons, never proposition coverage.
+pub fn plan_with_work(rows:&[Value],topic:Option<&str>,work:u64)->Option<Value>{
+ if rows.is_empty(){return None;}let c=rows.iter().enumerate().map(|(i,r)|Clause::read(i,r)).collect::<Option<Vec<_>>>()?;
+ let mut postings=BTreeMap::<(bool,String),BTreeSet<usize>>::new();
+ for clause in &c{if !clause.conflict{for identity in &clause.arguments{postings.entry((clause.direct,identity.clone())).or_default().insert(clause.index);}}}
+ let mut groups=vec![];let mut edges=vec![];let mut used=0u64;
+ for direct in [true,false]{
+  let mut remaining=c.iter().filter(|v|v.direct==direct).map(|v|v.index).collect::<BTreeSet<_>>();
+  let mut starts=remaining.iter().copied().collect::<Vec<_>>();starts.sort_by_key(|&i|(std::cmp::Reverse(relevance(&c[i],topic)),i));let mut position=0usize;
+  while !remaining.is_empty(){
+   while position<starts.len()&&!remaining.contains(&starts[position]){position+=1;}
+   let first=*starts.get(position)?;remaining.remove(&first);
+   let mut row=vec![first];let mut paths=vec![];
+   let mut last=first;
+   while used<work&&!c[last].conflict{
+    let mut best:Option<(i32,usize,&'static str)>=None;let mut compared=BTreeSet::new();
+    'roles:for arg in &c[last].arguments{if let Some(items)=postings.get(&(direct,arg.clone())){for &j in items{
+     if used>=work{break 'roles;}used+=1;
+     if !remaining.contains(&j)||!compared.insert(j){continue;}
+     if let Some((kind,weight))=link(&c[last],&c[j]){if best.is_none_or(|(w,i,_)|weight>w||weight==w&&j<i){best=Some((weight,j,kind));}}
+    }}}
+    let Some((weight,j,kind))=best else{break;};remaining.remove(&j);row.push(j);paths.push(json!({"between":[last,j],"kind":kind}));
+    edges.push(json!({"from":last,"to":j,"kind":kind,"presentationPreference":weight,"worldCausationAsserted":false}));last=j;
+   }
+   groups.push(json!({"direct":direct,"sourceClauseIndices":row,"rhetoricalTransitions":paths,"containsOriginalConflictQualifier":row.iter().any(|&j|c[j].conflict),"canAttemptVerifiedSurfaceComposition":row.iter().all(|&j|!c[j].conflict)}));
+  }
  }
- beam.into_iter().next().map(|p|p.order).unwrap_or_else(||members.to_vec())
-}
-pub fn plan(rows:&[Value],topic:Option<&str>)->Option<Value>{
- if rows.is_empty()||rows.len()>24{return None;}let c=rows.iter().enumerate().map(|(i,r)|Clause::read(i,r)).collect::<Option<Vec<_>>>()?;
- let mut groups=vec![];let mut edges=vec![];let mut assigned=BTreeSet::new();
- for i in 0..c.len(){for j in 0..c.len(){if i==j{continue;}if let Some((kind,weight))=link(&c[i],&c[j]){edges.push(json!({"from":c[i].index,"to":c[j].index,"kind":kind,"presentationPreference":weight,"worldCausationAsserted":false}));}}}
- // Keep the intended answer's own focus ahead of related context. A
- // contrary-evidence qualifier stays with its original proposition.
- for direct in [true,false]{for i in 0..c.len(){if c[i].direct!=direct||!assigned.insert(i){continue;}let mut members=vec![i];let mut k=0;while k<members.len(){let j=members[k];for n in 0..c.len(){if !assigned.contains(&n)&&link(&c[j],&c[n]).is_some(){assigned.insert(n);members.push(n);}}k+=1;}
-  let order=ordered(&c,&members,topic);let mut runs=Vec::<Vec<usize>>::new();for j in order{if runs.last().and_then(|v|v.last()).is_some_and(|&last|link(&c[last],&c[j]).is_some()){runs.last_mut().unwrap().push(j);}else{runs.push(vec![j]);}}
-  for row in runs{let paths=row.windows(2).filter_map(|p|link(&c[p[0]],&c[p[1]]).map(|(kind,_)|json!({"between":[p[0],p[1]],"kind":kind}))).collect::<Vec<_>>();groups.push(json!({"direct":direct,"sourceClauseIndices":row,"rhetoricalTransitions":paths,"containsOriginalConflictQualifier":row.iter().any(|&j|c[j].conflict),"canAttemptVerifiedSurfaceComposition":row.iter().all(|&j|!c[j].conflict)}));}
- }}
  let found=groups.iter().flat_map(|g|g["sourceClauseIndices"].as_array().into_iter().flatten().filter_map(Value::as_u64)).collect::<Vec<_>>();if found.len()!=rows.len()||found.iter().collect::<BTreeSet<_>>().len()!=rows.len(){return None;}
- Some(json!({"schema":"asterion.control.proof-grounded-discourse-content-plan/1","originalClauseCount":rows.len(),"groups":groups,"sourceParticipantAdjacency":edges,"allOriginalClausesExactlyOnce":true,"sourceTruthInheritedFromCallerNotEstablishedHere":true,"newWorldRelationCreated":false,"probabilisticRhetoricModelAdopted":false,"externalEffectsAuthorized":false}))
+ Some(json!({"schema":"asterion.control.proof-grounded-discourse-content-plan/1","originalClauseCount":rows.len(),"groups":groups,"sourceParticipantAdjacency":edges,"actualAdjacencyComparisons":used,"actualOptionalOrderingBudgetExhausted":used>=work,"actualAdjacencyPathsNotExhaustive":true,"allOriginalClausesExactlyOnce":true,"sourceTruthInheritedFromCallerNotEstablishedHere":true,"newWorldRelationCreated":false,"probabilisticRhetoricModelAdopted":false,"externalEffectsAuthorized":false}))
 }
+pub fn plan(rows:&[Value],topic:Option<&str>)->Option<Value>{plan_with_work(rows,topic,(rows.len()as u64).saturating_mul(64))}
 #[cfg(test)]mod tests{use super::*;
  #[test]fn connected_discourse_retains_every_witness_and_qualifier(){let rows=vec![
   json!({"atom":{"predicate":"repair","arguments":["vera","nova"],"negative":false},"text":"Vera repairs Nova.","sources":["r1"],"direct":true}),

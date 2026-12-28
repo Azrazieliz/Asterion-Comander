@@ -21,6 +21,7 @@ final class AssistantConversation {
         AssistantProjectSelection reviewedSources;
         String nativeTaskId="";
         String nativeResponseLanguage=""; // live exact canonical native answer only
+        String nativeSpeechExpression=""; // exact current spoken answer only; never saved or copied into another turn
         int omittedContextMessages=0,omittedReferenceBlocks=0;
         AssistantActionRecord actionRecord;
         AssistantInterfaceState interfaceState;
@@ -248,7 +249,7 @@ final class AssistantConversation {
     boolean update(long generation,String text,String state){
         if(generation!=revision||!running())return false;
         Message last=messages.get(messages.size()-1);
-        last.text=text;last.nativeProvisionalText="";last.nativeOutcomePresentation=null;last.nativeActionProposalDigest="";last.state=state;return true;
+        last.text=text;last.nativeProvisionalText="";last.nativeOutcomePresentation=null;last.nativeActionProposalDigest="";last.nativeSpeechExpression="";last.nativeResponseLanguage="";last.state=state;return true;
     }
     void recover(){
         for(Message m:messages)if(m.state.equals("running")){m.state="interrupted";m.nativeProvisionalText="";}

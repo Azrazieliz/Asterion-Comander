@@ -425,6 +425,7 @@ int shown=0;
     static boolean verifiedHostPresentation(JSONObject result){
         Reply observed=interactionCore(result);
         if("completed".equals(observed.state())&&!observed.text().isBlank())return true;
+        if(!ControlIntegrationServices.verifiedOriginalReassessmentText(result).isBlank())return true;
         String answer=result.optString("answer","");JSONObject answers=result.optJSONObject("answers");
         return reviewableProposal(result,answers)!=null||!answer.isBlank()&&
             (observed.text().equals(inertAnswer(answer))||observed.text().equals(answer));
@@ -450,6 +451,8 @@ int shown=0;
         if(!outcome.valid())return new Reply("The returned native completion evidence did not match the original objective. No completed result or action is established.","unresolved",outcome,false);
         boolean exactProposal=proposal&&outcome.awaitingAction();
         String text=rendered.text();
+        String reassessed=ControlIntegrationServices.verifiedOriginalReassessmentText(result);
+        if(!reassessed.isBlank()&&!text.contains(reassessed)&&result.opt("answer") instanceof String exactAnswer&&exactAnswer.endsWith(reassessed))text=inertAnswer(exactAnswer);
         // A native answer that has independently bound its own original
         // obligations need not use one of the historical presentation status
         // names. Ordinary new meanings can reach both Chat and Elysium as

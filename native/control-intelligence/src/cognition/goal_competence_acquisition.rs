@@ -910,7 +910,39 @@ fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
 }
 fn witness_pins(table:&Value)->BTreeSet<String>{std::iter::once(table["sourceSha256"].as_str()).flatten().chain(table["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
-    stop(c)?;let mut ts=tables(q,c)?;let mut choices=match mappings(q,&ts,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")&&q["scopeDigest"].is_string()=>mappings_version(q,&ts,c,true,false)?,Err(e)=>return Err(e)};let mut variant_interface=true;
+    stop(c)?;
+    // Bridge ordinary and durable Work document identities only after the
+    // host has reopened an exact selected root/revision/content. In the
+    // ordinary repair path both preview and execution use the same canonical
+    // native source scope; the independent source partition is unchanged.
+    let mut prepared;
+    let q=if q["ordinaryFailureChoicesRequested"]==true||!q["ordinaryFailureCurriculum"].is_null(){
+        prepared=q.clone();
+        super::workspace::ordinary_goal_outcome::canonicalize_work_source_scopes(&mut prepared)?;
+        if prepared["objective"].is_null(){prepared["objective"]=prepared["goalDraft"]["body"]["originalObjective"].clone();}
+        &prepared
+    }else{q};
+    if q["ordinaryFailureChoicesRequested"]==true{
+        let fit=q["fitSourceIds"].as_array().ok_or("E_SCOPE: original construction partition required")?;
+        if fit.is_empty()||q["evaluationSourceIds"].as_array().is_none_or(Vec::is_empty){return Err("E_SCOPE: separate original construction and new independent sources required".into());}
+        // Never allow outcome labels in the goal discovery that precedes
+        // repair construction. Only the exact selected construction sources
+        // enter this fresh native objective formulation.
+        let mut construction=q.clone();
+        construction["sourceObservations"]=json!(q["sourceObservations"].as_array().into_iter().flatten().filter(|r|fit.contains(&r["sourceId"])).collect::<Vec<_>>());
+        construction["sourceScopes"]=json!(q["sourceScopes"].as_array().into_iter().flatten().filter(|r|fit.contains(&r["sourceId"])).collect::<Vec<_>>());
+        construction["originalExplanatoryDocuments"]=Value::Null;
+        let result=super::goal_workflow_adapter::discover(&construction,c,false)?;
+        let draft=&result["draft"];
+        if draft["digest"].is_null(){return Ok(json!({"state":"ordinary-failure-original-objective-unresolved","externalEffectsAuthorized":false,"activationAuthorized":false}));}
+        let mut current=q.clone();current["goalDraft"]=draft.clone();
+        let candidates=super::workspace::ordinary_goal_outcome::curricula(&current,draft).into_iter().filter(|row|{
+            let mut selected=current.clone();selected["ordinaryFailureCurriculum"]=row.clone();selected["actualOrdinaryFailureCurriculumReviewed"]=json!(true);
+            super::workspace::ordinary_goal_outcome::reviewed_curriculum(&selected).is_ok()
+        }).collect::<Vec<_>>();
+        return Ok(json!({"state":"review-ordinary-failure-curriculum","originalGoalDraft":draft,"choices":candidates,"independentOutcomeLabelsUsedInConstruction":false,"actualSeparateOwnerMappingAndWorkReviewRequired":true,"externalEffectsAuthorized":false,"activationAuthorized":false}));
+    }
+    let mut ts=tables(q,c)?;let mut choices=match mappings(q,&ts,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")&&q["scopeDigest"].is_string()=>mappings_version(q,&ts,c,true,false)?,Err(e)=>return Err(e)};let mut variant_interface=true;
     let discovered=super::source_operator_corpus::discover(q,c)?;
     let retained_relational=relational_donors::scope_pins(q);
     if !q["priorFailureLearningReceipt"].is_null(){let prior=checkpoint(&q["priorFailureLearningReceipt"])?;if prior["schema"]!="asterion.control.original-competence-failure/1"||prior["externalEffectsAuthorized"]!=false||q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: exact owner-reviewed prior failed competence required".into());}}
@@ -989,13 +1021,22 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         if eval_cases.iter().any(|r|{let h=sha(&r["input"].to_string());fit_inputs.contains(&h)||former_inputs.contains(&h)}){return Err("E_EVIDENCE: evaluation contains an already observed construction input".into());}
         let source_corpus=corpus(q,&effective_mapping,&discovered,c,variant_interface,adaptive_inventory,structural_fit.as_deref(),&mut structural_rank)?;
         let base_corpus_digest=sha(&json!(source_corpus).to_string());
+        let ordinary=&q["ordinaryFailureCurriculum"];
+        let ordinary_baseline=if ordinary.is_object(){
+            let witness=&ordinary["body"]["actualPriorOrdinaryFailureWitnessDigest"];
+            let old=source_corpus.iter().find(|row|row["actualOrdinarySourceOutcomeWitnessDigest"]==*witness);
+            if let Some(old)=old{
+                if sha(&old["program"].to_string())!=ordinary["body"]["actualPriorExecutableProgramDigest"]{return Err("E_INTEGRITY: frozen original ordinary program changed".into());}
+                json!({"actualPriorOrdinaryFailureWitnessDigest":witness,"actualPriorOrdinaryCurriculumDigest":ordinary["digest"],"program":old["program"],"programDigest":engineering::digest("control.engineering.source",&old["program"])?,"trainingRoots":old["sourceLineage"],"inputRoles":ordinary["body"]["actualPriorTypedExternalInputRoles"],"actualFrozenBeforeIndependentOutcomeEvaluation":true,"historicalIndependentQualificationEstablished":false})
+            }else{json!({"actualPriorOrdinaryFailureWitnessDigest":witness,"actualOriginalExecutableReopenRequired":true,"historicalIndependentQualificationEstablished":false})}
+        }else{Value::Null};
         let donor_study=Value::Null;
         let has_relational_donors=relational_donors::supports_mapping(&effective_mapping)&&q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().is_some_and(|a|!a.is_empty());
         let corpus_digest=sha(&json!(source_corpus).to_string());
         json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},"actualSourceInventoryVersion":if structural_inventory{3}else if adaptive_inventory{2}else{1},
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
             "corpusDigest":corpus_digest,"baseCorpusDigest":base_corpus_digest,"actualRelationalDonorStudy":donor_study,"actualUnifiedCausalGapBasis":causal_basis,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
-            "nextSourceGrammarPhase":if has_relational_donors{"acquire-qualified-relational-donors"}else{"acquire-source-grammar"},"actualDirectRelationalFitSelectionEnabled":variant_interface&&q["priorFailureLearningReceipt"].is_null(),
+            "actualFrozenOrdinaryOriginalMechanism":ordinary_baseline,"nextSourceGrammarPhase":if has_relational_donors{"acquire-qualified-relational-donors"}else{"acquire-source-grammar"},"actualDirectRelationalFitSelectionEnabled":variant_interface&&q["priorFailureLearningReceipt"].is_null(),
             "phase":if variant_interface&&q["priorFailureLearningReceipt"].is_null()&&trace.is_none()&&transition_lift::available(q,&effective_mapping){"construct-qualified-transition-lift-from-fit-only"}else if variant_interface&&q["priorFailureLearningReceipt"].is_null(){"construct-qualified-graph-from-fit-only"}else if has_relational_donors{"acquire-qualified-relational-donors"}else{"acquire-source-grammar"},"child":null,"candidate":null})
     }else{checkpoint(&q["checkpoint"])?};
     let effective_mapping=if v["originalObservedStateTracePlan"].is_object(){super::state_trace_synthesis::sanitized_mapping(mapping,&v["originalObservedStateTracePlan"])?}else{mapping.clone()};
@@ -1316,6 +1357,14 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if prior_scope.is_object()&&prior_executable["program"].is_object()&&prior_executable["actualInputContract"]["selectedActualInputRoles"]==v["effectiveInputContract"]["selectedActualInputRoles"]{
                 let mut baseline=json!({"program":prior_executable["program"],"cases":v["evaluation"]});if prior_executable["trainingRoots"].is_array(){baseline["trainingRoots"]=prior_executable["trainingRoots"].clone();}
                 v["child"]=engineering::start_evaluation(&baseline)?;v["phase"]=json!("independent-prior-mechanism-comparison");
+            }else if q["ordinaryFailureCurriculum"].is_object(){
+                let old=&v["actualFrozenOrdinaryOriginalMechanism"];
+                let roles=old["inputRoles"].as_array().into_iter().flatten().filter_map(|r|r["logicalRole"].as_str()).collect::<BTreeSet<_>>();
+                let compatible=!roles.is_empty()&&v["evaluation"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["input"].as_object().is_some_and(|m|m.keys().map(String::as_str).collect::<BTreeSet<_>>()==roles)));
+                if old["program"].is_object()&&old["actualFrozenBeforeIndependentOutcomeEvaluation"]==true&&compatible{
+                    let baseline=json!({"program":old["program"],"trainingRoots":old["trainingRoots"],"cases":v["evaluation"]});
+                    v["child"]=engineering::start_evaluation(&baseline)?;v["phase"]=json!("independent-ordinary-prior-mechanism-comparison");
+                }else{v["actualOrdinaryPriorMechanismComparison"]=json!({"state":"ordinary-prior-executable-or-exact-role-correspondence-unresolved","actualFreshIndependentCandidatePassed":true,"demonstratedFreshDifferentialImprovement":false,"actualOriginalOrdinaryOutcomeWasNotHeldQualification":true,"priorActiveCompetenceReplacementAuthorized":false,"activationAuthorized":false});}
             }
             Ok(suspended(&v,Value::Null))
         }
@@ -1332,6 +1381,16 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             v["candidate"]=winner.clone();v["actualFrozenFitPortfolioSelectedAssessment"]=winner_assessment.clone();v["actualFrozenFitPortfolioComparisonCompleted"]=json!(true);v["actualFrozenFitPortfolioPrimary"]=Value::Null;v["actualFrozenFitPortfolioPrimaryAssessment"]=Value::Null;v["actualFrozenFitPortfolioAlternative"]=Value::Null;v["child"]=Value::Null;
             if let Some(rows)=v["frozenIncumbentCompetition"].as_array_mut(){for row in rows{row["identicalCandidateProgramContent"]=json!(row["programDigest"]==winner["programDigest"]);}}
             v["phase"]=json!("independent-source-evaluation");Ok(suspended(&v,Value::Null))
+        }
+        Some("independent-ordinary-prior-mechanism-comparison")=>{
+            let baseline=engineering::resume_evaluation(&v["child"],&g,c)?;
+            if baseline["state"]=="suspended"{v["child"]=baseline["checkpoint"].clone();return Ok(suspended(&v,baseline["blocker"].clone()));}
+            let old=&v["actualFrozenOrdinaryOriginalMechanism"];
+            if old["actualFrozenBeforeIndependentOutcomeEvaluation"]!=true||old["actualPriorOrdinaryCurriculumDigest"]!=q["ordinaryFailureCurriculum"]["digest"]||baseline["state"]!="evaluated"||baseline["programDigest"]!=old["programDigest"]||baseline["evidenceDigest"]!=v["assessment"]["evidenceDigest"]||v["assessment"]["passed"]!=true{return Err("E_INTEGRITY: independent ordinary prior mechanism comparison changed".into());}
+            let failed=baseline["failedObservations"].as_array().map(Vec::len).unwrap_or(0);
+            let comparison=json!({"state":"ordinary-prior-mechanism-fresh-differential-evaluated","actualPriorOrdinaryFailureWitnessDigest":old["actualPriorOrdinaryFailureWitnessDigest"],"actualPriorCurriculumDigest":old["actualPriorOrdinaryCurriculumDigest"],"priorProgramDigest":baseline["programDigest"],"candidateProgramDigest":v["assessment"]["programDigest"],"freshSharedIndependentEvidenceDigest":baseline["evidenceDigest"],"baselineActualResultDigest":baseline["resultDigest"],"candidateActualResultDigest":v["assessment"]["resultDigest"],"actualPriorFailureCasesOnFreshAssessment":failed,"actualCorrectedFreshCases":failed,"candidatePassedAllFreshCases":true,"demonstratedFreshDifferentialImprovement":failed>0,"actualOriginalOrdinaryOutcomeWasNotHeldQualification":true,"actualPriorOrdinaryErrorUsedOnlyInConstruction":true,"priorActiveCompetenceReplacementAuthorized":false,"activationAuthorized":false});
+            v["actualOrdinaryPriorMechanismComparison"]=comparison.clone();v["freshDifferentialPriorMechanismAssessment"]=comparison;
+            v["child"]=Value::Null;v["phase"]=json!(after_candidate_assessment_phase(&v));Ok(suspended(&v,Value::Null))
         }
         Some("independent-prior-mechanism-comparison")=>{
             let baseline=engineering::resume_evaluation(&v["child"],&g,c)?;
@@ -1513,7 +1572,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 "actualIndependentlyQualifiedBehavioralAbstraction":if v["candidate"]["actualFrozenBehavioralAbstraction"].is_object(){json!({"actualOriginalDerivedBehavioralPrinciple":v["candidate"]["actualFrozenBehavioralAbstraction"],"actualFrozenProgramDigest":v["candidate"]["programDigest"],"actualIndependentTerminalResultDigest":v["assessment"]["resultDigest"],"actualIndependentWholeOutcomePassed":v["assessment"]["passed"],"actualHistoricalHeldValuesReused":false,"externalEffectsAuthorized":false})}else{Value::Null},
                 "actualIndependentlyQualifiedCrossFamilyHigherOrderLift":if v["candidate"]["actualFrozenHigherOrderLift"].is_object(){json!({"actualOriginalDerivedMechanism":v["candidate"]["actualFrozenHigherOrderLift"],"actualFrozenProgramDigest":v["candidate"]["programDigest"],"actualWholeNewTerminalIndependentResultDigest":v["assessment"]["resultDigest"],"actualIndependentWholeOutcomePassed":v["assessment"]["passed"],"actualHistoricalValuesReused":false,"externalEffectsAuthorized":false})}else{Value::Null},
                 "actualIndependentlyQualifiedSourceInverseLift":if v["candidate"]["actualFrozenInverseLift"].is_object(){json!({"actualOriginalDerivedMechanism":v["candidate"]["actualFrozenInverseLift"],"actualFrozenProgramDigest":v["candidate"]["programDigest"],"actualWholeInverseIndependentResultDigest":v["assessment"]["resultDigest"],"actualIndependentWholeOutcomePassed":v["assessment"]["passed"],"actualHistoricalValuesReused":false,"externalEffectsAuthorized":false})}else{Value::Null},
-                "actualIndependentlyQualifiedSourceTransitionLift":if v["candidate"]["actualFrozenTransitionLift"].is_object(){json!({"actualOriginalDerivedMechanism":v["candidate"]["actualFrozenTransitionLift"],"actualFrozenProgramDigest":v["candidate"]["programDigest"],"actualWholeSequenceIndependentResultDigest":v["assessment"]["resultDigest"],"actualIndependentWholeOutcomePassed":v["assessment"]["passed"],"actualNewStandaloneLocalTransitionQualificationClaimed":false,"actualHistoricalValuesReused":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualSourceQualifiedRelationalDonorStudy":relational_donors::qualification(&v["actualRelationalDonorStudy"],&v["corpus"],&v["candidate"],&v["assessment"]),"actualPriorStructuralRepair":v["actualPriorStructuralRepair"],"actualPriorResidualEvolution":v["actualPriorResidualEvolution"],"actualPriorResidualEvolutionDisposition":v["actualPriorResidualEvolutionDisposition"],"actualPriorStructuralRepairDisposition":v["actualPriorStructuralRepairDisposition"],"actualDirectNativeGraphFitStudy":v["actualDirectNativeGraphFitStudy"],"actualDirectRelationalProgramFitStudy":v["actualDirectRelationalProgramFitStudy"],"actualProtectedMappedRelationalInputIdentityStudy":v["actualProtectedMappedRelationalInputIdentityStudy"],"actualProtectedGraphInputIdentityStudy":v["actualProtectedGraphInputIdentityStudy"],"actualProtectedPartialProcedureInputIdentityStudy":v["actualProtectedPartialProcedureInputIdentityStudy"],"actualSourceGroundedGraphDonorCandidates":v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("actualFrozenWholeGraphDonor")).collect::<Vec<_>>(),"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
+                "actualIndependentlyQualifiedSourceTransitionLift":if v["candidate"]["actualFrozenTransitionLift"].is_object(){json!({"actualOriginalDerivedMechanism":v["candidate"]["actualFrozenTransitionLift"],"actualFrozenProgramDigest":v["candidate"]["programDigest"],"actualWholeSequenceIndependentResultDigest":v["assessment"]["resultDigest"],"actualIndependentWholeOutcomePassed":v["assessment"]["passed"],"actualNewStandaloneLocalTransitionQualificationClaimed":false,"actualHistoricalValuesReused":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualSourceQualifiedRelationalDonorStudy":relational_donors::qualification(&v["actualRelationalDonorStudy"],&v["corpus"],&v["candidate"],&v["assessment"]),"actualPriorStructuralRepair":v["actualPriorStructuralRepair"],"actualPriorResidualEvolution":v["actualPriorResidualEvolution"],"actualPriorResidualEvolutionDisposition":v["actualPriorResidualEvolutionDisposition"],"actualPriorStructuralRepairDisposition":v["actualPriorStructuralRepairDisposition"],"actualDirectNativeGraphFitStudy":v["actualDirectNativeGraphFitStudy"],"actualDirectRelationalProgramFitStudy":v["actualDirectRelationalProgramFitStudy"],"actualProtectedMappedRelationalInputIdentityStudy":v["actualProtectedMappedRelationalInputIdentityStudy"],"actualProtectedGraphInputIdentityStudy":v["actualProtectedGraphInputIdentityStudy"],"actualProtectedPartialProcedureInputIdentityStudy":v["actualProtectedPartialProcedureInputIdentityStudy"],"actualSourceGroundedGraphDonorCandidates":v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("actualFrozenWholeGraphDonor")).collect::<Vec<_>>(),"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"actualOrdinaryPriorMechanismComparison":v["actualOrdinaryPriorMechanismComparison"],"independentAssessmentComparedCompleteStructuredOutcome":true,
                 "actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "actualComposedWholeOriginalFitReplay":v["actualComposedWholeOriginalFitReplay"],"actualComposedWholeFitContradiction":v["actualComposedWholeFitContradiction"],
                 "actualObservedTransitionConstructionUnresolved":v["actualObservedTransitionConstructionUnresolved"],

@@ -1649,7 +1649,7 @@ public final class VoiceDialogueService extends Service {
     return true;
   }
   private synchronized void presentNativeReply(String text,boolean review,String responseLocale){
-    lastVoiceDispatch="native_response_completed";
+    lastVoiceDispatch="completed".equals(nativeResponseStatus)?"native_response_completed":review?"native_response_awaiting_review":"native_response_partial";
     if(ownerStopping||active!=this){nativeReadbackStatus="interrupted";return;}
     QuietSetting quiet=quietForNativeReply==QuietSetting.OFF?quietSetting():quietForNativeReply;
     if(!"native_generating".equals(phase)){
@@ -1763,8 +1763,9 @@ public final class VoiceDialogueService extends Service {
           refreshVoiceNotification();
         }
         public void completed(String text,boolean review){completed(text,review,"");}
-        public void completed(String text,boolean review,String nativeLanguage){
-          if(!settleNativeResponse(dispatchClaim,"completed",review))return;
+        public void completed(String text,boolean review,String nativeLanguage){completed(text,review,nativeLanguage,null,false);}
+        public void completed(String text,boolean review,String nativeLanguage,String nativeExpression,boolean objectiveFulfilled){
+          if(!settleNativeResponse(dispatchClaim,review?"awaiting-action":objectiveFulfilled?"completed":"unresolved",review))return;
           presentNativeReply(text,review,AssistantNativeSpeech.responseLocale(nativeLanguage,responseLocale));
           refreshVoiceNotification();
         }

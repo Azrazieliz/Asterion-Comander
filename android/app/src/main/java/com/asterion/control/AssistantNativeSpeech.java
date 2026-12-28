@@ -7,7 +7,7 @@ final class AssistantNativeSpeech {
     private AssistantNativeSpeech(){}
     static String language(JSONObject result,String delivered){
         if(result==null||delivered==null||!"asterion.control.interaction-result/1".equals(result.optString("schema"))||
-                !"answered".equals(result.optString("state"))||!delivered.equals(result.optString("answer","")))return "";
+                !settledUseful(result)||!delivered.equals(result.optString("answer","")))return "";
         String candidate=result.optString("responseLanguage","");
         JSONObject answers=result.optJSONObject("answers");
         if(answers!=null&&"conversation-sequence-complete".equals(answers.optString("status"))){
@@ -20,10 +20,25 @@ final class AssistantNativeSpeech {
         try{return VoiceReplyPolicy.canonicalLocale(candidate);}catch(IllegalArgumentException invalid){return "";}
     }
     static String expression(JSONObject result,String exactSpokenText){
-        if(result==null||exactSpokenText==null||!"asterion.control.interaction-result/1".equals(result.optString("schema"))||!"answered".equals(result.optString("state")))return null;
+        if(result==null||exactSpokenText==null||!"asterion.control.interaction-result/1".equals(result.optString("schema"))||!settledUseful(result))return null;
         JSONObject v=result.optJSONObject("nativeSpeechExpression");
         if(v==null||!"asterion.control.native-semantic-speech-expression/1".equals(v.optString("schema"))||!sha256(result.optString("answer","")).equals(v.optString("actualOriginalAnswerSha256"))||!sha256(exactSpokenText).equals(v.optString("actualSpeakableTextSha256"))||!Boolean.TRUE.equals(v.opt("sourceTextUnchangedForExpression")))return null;
-        String encoded=v.toString();return encoded.length()<=128000?encoded:null;
+        String encoded=v.toString();return expressionForText(encoded,exactSpokenText);
+    }
+    private static boolean settledUseful(JSONObject result){
+        ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspect(result);
+        if(!proof.present())return "answered".equals(result.optString("state"));
+        return proof.valid()&&proof.meaningful()&&!proof.suspended()&&!proof.awaitingAction()&&!"deleted".equals(proof.processing())&&!"suspended".equals(result.optString("state"));
+    }
+    static String expressionForText(String exact,String spoken){
+        if(exact==null||exact.isBlank()||spoken==null)return null;
+        try{
+            long bytes=exact.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if(bytes>Math.min(1_048_576L,ProjectSourceText.availableHeap()/8))return null;
+            JSONObject v=new JSONObject(exact);
+            return "asterion.control.native-semantic-speech-expression/1".equals(v.opt("schema"))&&sha256(spoken).equals(v.opt("actualSpeakableTextSha256"))&&
+                Boolean.TRUE.equals(v.opt("sourceTextUnchangedForExpression"))&&Boolean.FALSE.equals(v.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(v.opt("spokenContentOrEmotionalFidelityQualified"))?exact:null;
+        }catch(Exception|OutOfMemoryError unavailable){return null;}
     }
     private static String sha256(String text){
         try{

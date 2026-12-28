@@ -1230,6 +1230,22 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::contextual_template_choose(s)?{objective_executive::selected(s,"dialogue::contextual_template_choose");return Ok(());}
             if s.pending.is_none()&&s.evidence.is_empty()&&formal_discourse::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&meaning_frontier::choose(s)?{objective_executive::selected(s,"meaning_frontier::choose");return Ok(());}
+            // Exact owner choices and active source continuation have a
+            // different authority and meaning from a fresh read request.
+            // Resolve them against their retained reviewed scope first.
+            if s.pending.is_none()&&integration_dialogue::choose(s)?{objective_executive::selected(s,"integration_dialogue::choose");return Ok(());}
+            if s.pending.is_none()&&autonomous_goal_dialogue::resume(s,grant,cancel)?{objective_executive::selected(s,"autonomous_goal_dialogue::resume");return Ok(());}
+            if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{objective_executive::selected(s,"objective_understanding::choose");return Ok(());}
+            if s.pending.is_none()&&semantic_choice::choose(s,grant)?{objective_executive::selected(s,"semantic_choice::choose");return Ok(());}
+            if s.pending.is_none()&&open_dialogue::choose_joint_reference(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::choose_joint_reference");return Ok(());}
+            if s.pending.is_none()&&open_dialogue::choose(s)?{objective_executive::selected(s,"open_dialogue::choose");return Ok(());}
+            if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{objective_executive::selected(s,"dialogue::conversation_graph_choose");return Ok(());}
+            if s.pending.is_none()&&dialogue::role_transfer_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::role_transfer_choose");return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_event_continuation_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_event_continuation_choose");return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_event_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_event_choose");return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_reference_choose");return Ok(());}
+            if s.pending.is_none()&&dialogue::intent_context_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::intent_context_choose");return Ok(());}
+            if s.pending.is_none()&&project_source_method_dialogue::explicit_continuation(s)?&&project_source_method_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"project-source-method-reviewed-continuation");return Ok(());}
             // The common source agenda selects real source proof mechanisms
             // from the original objective and existing evidence. All of its
             // candidates share this same contribution and continuation path.
@@ -1251,23 +1267,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     }
                 }
             }
-            if s.pending.is_none()&&integration_dialogue::choose(s)?{objective_executive::selected(s,"integration_dialogue::choose");return Ok(());}
             if s.pending.is_none()&&dialogue::explanation_purpose_first(s)?{objective_executive::selected(s,"dialogue::explanation_purpose_first");return Ok(());}
-            if s.pending.is_none()&&research_compare::begin(s,grant,cancel)?{objective_executive::selected(s,"research_compare::begin");return Ok(());}
-            if s.pending.is_none()&&observed_relational_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"observed_relational_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&project_source_method_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"project_source_method_dialogue::answer");return Ok(());}
-            if s.pending.is_none()&&autonomous_goal_dialogue::resume(s,grant,cancel)?{objective_executive::selected(s,"autonomous_goal_dialogue::resume");return Ok(());}
-            if s.pending.is_none()&&integration_dialogue::recall(s,grant,cancel)?{objective_executive::selected(s,"integration_dialogue::recall");return Ok(());}
-            if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{objective_executive::selected(s,"objective_understanding::choose");return Ok(());}
-            if s.pending.is_none()&&semantic_choice::choose(s,grant)?{objective_executive::selected(s,"semantic_choice::choose");return Ok(());}
-            if s.pending.is_none()&&open_dialogue::choose_joint_reference(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::choose_joint_reference");return Ok(());}
-            if s.pending.is_none()&&open_dialogue::choose(s)?{objective_executive::selected(s,"open_dialogue::choose");return Ok(());}
-            if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{objective_executive::selected(s,"dialogue::conversation_graph_choose");return Ok(());}
-            if s.pending.is_none()&&dialogue::role_transfer_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::role_transfer_choose");return Ok(());}
-            if s.pending.is_none()&&dialogue::foreign_event_continuation_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_event_continuation_choose");return Ok(());}
-            if s.pending.is_none()&&dialogue::foreign_event_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_event_choose");return Ok(());}
-            if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_reference_choose");return Ok(());}
-            if s.pending.is_none()&&dialogue::intent_context_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::intent_context_choose");return Ok(());}
             if s.pending.is_none()&&dialogue::context_resume_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::context_resume_choose");return Ok(());}
             if s.pending.is_none()&&dialogue::planned_sequence_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::planned_sequence_first");return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{objective_executive::selected(s,"dialogue::role_equivalence_teach");return Ok(());}
@@ -1322,8 +1322,6 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&product_dialogue::choose(s)?{objective_executive::selected(s,"product_dialogue::choose");return Ok(());}
             if s.pending.is_none()&&product_dialogue::example(s)?{objective_executive::selected(s,"product_dialogue::example");return Ok(());}
             if s.pending.is_none()&&integration_dialogue::report(s,grant,cancel)?{objective_executive::selected(s,"integration_dialogue::report");return Ok(());}
-            if s.pending.is_none()&&research_explanatory_dialogue::begin(s,grant,cancel)?{objective_executive::selected(s,"research_explanatory_dialogue::begin");return Ok(());}
-            if s.pending.is_none()&&research_source_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"research_source_dialogue::answer");return Ok(());}
             if s.pending.is_none()&&hybrid_workflow_dialogue::begin(s,grant,cancel)?{objective_executive::selected(s,"hybrid_workflow_dialogue::begin");return Ok(());}
             if s.pending.is_none()&&native_skill_dialogue::begin(s,grant,cancel)?{objective_executive::selected(s,"native_skill_dialogue::begin");return Ok(());}
             if s.pending.is_none()&&project_competence_dialogue::begin(s,grant,cancel)?{objective_executive::selected(s,"project_competence_dialogue::begin");return Ok(());}

@@ -41,7 +41,15 @@ fn historical_rows(q:&Value,old:&Value,c:&AtomicBool)->R<(Vec<Value>,BTreeSet<St
   if assessment["resultDigest"]!=b["actualNativeAssessmentDigest"]||assessment["evidenceDigest"]!=b["actualFrozenAssessmentEvidenceDigest"]||assessment["programDigest"]!=b["nativeProgramDigest"]{continue;}
   let fit_ids=mapping_tables(mapping,false).into_iter().filter_map(|r|r["sourceId"].as_str()).collect::<BTreeSet<_>>();
   let held_ids=mapping_tables(mapping,true).into_iter().filter_map(|r|r["sourceId"].as_str()).collect::<BTreeSet<_>>();
-  let request=json!({"sourceObservations":source["sourceObservations"],"fitSourceIds":fit_ids,"evaluationSourceIds":held_ids});
+  let mut request=json!({"sourceObservations":source["sourceObservations"],"fitSourceIds":fit_ids,"evaluationSourceIds":held_ids});
+  if source["reviewedOrdinaryFailureCurriculum"].is_object(){
+   let curriculum=&source["reviewedOrdinaryFailureCurriculum"];
+   if curriculum["digest"]!=hash(&curriculum["body"])||mapping["actualOrdinaryFailureCurriculumDigest"]!=curriculum["digest"]{continue;}
+   request["ordinaryFailureCurriculum"]=curriculum.clone();
+   // This is the exact settled original Work and its previously reviewed
+   // source mapping. Only historical replay occurs here, after freeze.
+   super::super::workspace::ordinary_goal_outcome::canonicalize_work_source_scopes(&mut request)?;
+  }
   let mut exact=None;
   // Old Work can have either source mapping schema. The original complete
   // assessment digest, rather than a new heuristic, selects exact replay.

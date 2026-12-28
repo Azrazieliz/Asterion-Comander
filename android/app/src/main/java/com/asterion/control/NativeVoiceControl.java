@@ -33,6 +33,10 @@ final class NativeVoiceControl {
         return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext()));
     }
     static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,ElysiumVoiceCandidate selected){
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),AssistantSession.INSTANCE.conversation),selected);
+    }
+    static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeVoiceRuntime.Dialogue dialogue){
         return accepted(context,binding,capture,listener,dialogue,null);
     }
@@ -50,12 +54,20 @@ final class NativeVoiceControl {
     }
     static NativeVoiceRuntime acceptedContinuous(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,AssistantConversation expected){
+        return acceptedContinuous(context,binding,capture,listener,expected,null);
+    }
+    static NativeVoiceRuntime acceptedContinuous(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,AssistantConversation expected,ElysiumVoiceCandidate selected){
         if(expected==null)throw new IllegalArgumentException("Continuous voice requires one exact canonical conversation");
-        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),expected));
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),expected),selected);
     }
     static NativeVoiceRuntime acceptedWake(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeWakeGate wake){
-        return accepted(context,binding,capture,listener,wake.guard(new CanonicalDialogue(context.getApplicationContext())));
+        return acceptedWake(context,binding,capture,listener,wake,null);
+    }
+    static NativeVoiceRuntime acceptedWake(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeWakeGate wake,ElysiumVoiceCandidate selected){
+        return accepted(context,binding,capture,listener,wake.guard(new CanonicalDialogue(context.getApplicationContext(),AssistantSession.INSTANCE.conversation)),selected);
     }
     /** Separate synthesis-only host. It cannot admit recording, microphone
      * access or a canonical dialogue; it does not request audio focus. */
@@ -103,14 +115,20 @@ final class NativeVoiceControl {
             return assistant.submit(context, text, language, new VoiceNativeAssistant.Listener() {
                 @Override public void accepted() {}
                 @Override public void completed(String answer, boolean reviewRequired) {
+                    completed(answer,reviewRequired,"",null,false);
+                }
+                @Override public void completed(String answer,boolean reviewRequired,String nativeLanguage,String exactExpression,boolean objectiveFulfilled){
                     if (currentEpoch != epoch) return;
                     currentEpoch = 0;
                     // This is an ordinary canonical proposal awaiting owner review,
                     // not a transport failure and never permission to execute it.
                     if (reviewRequired) reply.reviewRequired();
                     else {
-                        String prose=NativeReadbackText.prose(answer);
-                        if(VoiceReplyPolicy.hasSpeechText(prose))reply.complete(prose);
+                        // VoiceNativeAssistant has already selected the
+                        // exact current speakable native surface. Rewriting
+                        // it here would break its semantic expression pin.
+                        String prose=answer;
+                        if(VoiceReplyPolicy.hasSpeechText(prose))reply.complete(prose,nativeLanguage,AssistantNativeSpeech.expressionForText(exactExpression,prose),objectiveFulfilled);
                         else reply.failed("no_speakable_response");
                     }
                 }

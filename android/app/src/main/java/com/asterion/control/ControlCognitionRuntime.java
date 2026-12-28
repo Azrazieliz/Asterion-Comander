@@ -1500,6 +1500,20 @@ public final class ControlCognitionRuntime {
         return ControlCompetenceAcquisitionWork.review(app,tasks,cognition,nativeCognition,project,conversation,goalDraft,selectedGap,
             selectedSources,fitSourceIds,evaluationSourceIds,operatorSourceIds,scopeDigest,mappingDigest,this::cognitiveQuantum);
     }
+    /** Reopen an actual ordinary native error from the exact selected
+     * source partitions. This is a read-only candidate mapping review, not
+     * independent qualification or permission to replace a retained skill. */
+    JSONObject ordinaryProjectCompetenceRevisionChoices(String project,String conversation,String objective,JSONArray refs,JSONArray fit,JSONArray evaluation,JSONArray operators)throws Exception{
+        return ControlGoalWorkflowSynthesis.acquireCompetence(app,tasks,cognition,nativeCognition,project,conversation,null,null,refs,fit,evaluation,operators,
+            null,null,null,null,null,objective,this::cognitiveQuantum);
+    }
+    JSONObject previewOrdinaryProjectCompetenceRevision(String project,String conversation,JSONObject goal,JSONObject curriculum,JSONArray refs,JSONArray fit,JSONArray evaluation,JSONArray operators)throws Exception{
+        return ControlGoalWorkflowSynthesis.acquireCompetence(app,tasks,cognition,nativeCognition,project,conversation,goal,null,refs,fit,evaluation,operators,
+            null,null,null,null,curriculum,null,this::cognitiveQuantum);
+    }
+    JSONObject reviewOrdinaryProjectCompetenceRevision(String project,String conversation,JSONObject goal,JSONObject curriculum,JSONArray refs,JSONArray fit,JSONArray evaluation,JSONArray operators,String scope,String mapping)throws Exception{
+        return ControlCompetenceAcquisitionWork.review(app,tasks,cognition,nativeCognition,project,conversation,goal,null,refs,fit,evaluation,operators,scope,mapping,null,curriculum,this::cognitiveQuantum);
+    }
     JSONObject failedProjectCompetenceRevisionBasis(String project,String conversation,String task,String resultPin)throws Exception{
         ControlCompetenceAcquisitionWork.PriorFailure prior=ControlCompetenceAcquisitionWork.priorFailure(tasks,project,conversation,new JSONObject().put("taskId",task).put("resultPin",resultPin));
         return new JSONObject().put("reviewedPriorFailureRef",prior.reference()).put("originalGoalDraft",prior.goalDraft()).put("selectedGap",prior.selectedGap()==null?JSONObject.NULL:prior.selectedGap()).put("externalEffectsAuthorized",false);
@@ -2421,7 +2435,77 @@ public final class ControlCognitionRuntime {
         if(!"cognition.interact".equals(request.opt("operation")))return result;
         ControlObjectiveOutcome.HostFrame hostFrame=ControlObjectiveOutcome.beforeHostResolution(result);
         JSONObject resolved=ControlNativeActions.finish(app,cognition,owner,result,this::execute,live);
+        resolved=reassessAdmittedOriginalRead(owner,admitted,resolved);
         return ControlObjectiveOutcome.afterHostResolution(hostFrame,resolved,hostFrame!=null&&ControlCognitivePresentation.verifiedHostPresentation(resolved));
+    }
+    /** A selected, authenticated read may close a missing source role of an
+     * earlier active goal. Reassess the exact original wording with the same
+     * native interpreter and the actually admitted facts, inside the current
+     * computation grant. This is not a new owner utterance or a second
+     * provider action. Keep the prior goal when the native result is partial.
+     */
+    private JSONObject reassessAdmittedOriginalRead(JSONObject owner,JSONObject admitted,JSONObject result)throws Exception{
+        JSONObject plan=result.optJSONObject("plan"),answers=result.optJSONObject("answers"),context=result.optJSONObject("context");
+        if(plan==null||answers==null||context==null||!"integration-read".equals(plan.opt("kind"))||!"integration-observation".equals(answers.opt("status"))||
+            !java.util.Set.of("public-source-read","local-read").contains(plan.optString("access"))||
+            !"observed".equals(answers.optJSONObject("nativeObservationAdmission")==null?"":answers.getJSONObject("nativeObservationAdmission").optString("state")))return result;
+        JSONObject discourse=context.optJSONObject("discourse"),receipt=answers.optJSONObject("observed");if(discourse==null||receipt==null)return result;
+        JSONObject acquisition=discourse.optJSONObject("projectSourceAcquisition"),body=acquisition==null?null:acquisition.optJSONObject("body"),observation=discourse.optJSONObject("lastIntegrationObservation");
+        if(body==null||observation==null||!Boolean.TRUE.equals(receipt.opt("observedOnly"))||!Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized"))||
+            !plan.optString("originalSource").equals(body.optString("originalSource"))||!plan.optString("originalObjective").equals(body.optString("originalObjective"))||
+            !plan.optString("originalSource").equals(observation.optString("originalSource"))||!plan.optString("originalObjective").equals(observation.optString("sourceObjective"))||
+            !ControlCognitiveTasks.requestSha256(receipt).equals(ControlCognitiveTasks.requestSha256(observation.getJSONObject("receipt"))))return result;
+        boolean offered=false;JSONArray reads=body.optJSONArray("offeredReads");if(reads!=null)for(int n=0;n<reads.length();n++){JSONObject item=reads.optJSONObject(n);if(item!=null&&receipt.optString("capability").equals(item.optString("capability"))&&receipt.optString("revision").equals(item.optString("revision")))offered=true;}
+        String original=plan.optString("originalObjective"),source=plan.optString("originalSource"),readRoot=observation.optString("sourceRoot");
+        if(!offered||original.isBlank()||!source.matches("utterance:[0-9a-f]{64}")||!readRoot.matches("acquired:[0-9a-f]{64}"))return result;
+        String project=owner.optString("project","General"),conversation=owner.getString("conversation_id");
+        JSONObject pinned=cognition.sourceMetadataFor(java.util.List.of(source,readRoot)),prior=pinned.optJSONObject(source),observed=pinned.optJSONObject(readRoot);
+        if(prior==null||observed==null||!project.equals(prior.optString("project"))||!project.equals(observed.optString("project"))||!conversation.equals(prior.optString("conversation_id"))||!conversation.equals(observed.optString("conversation_id"))||
+            !NexusLibraryProtocol.hash(original.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(prior.optString("sha256"))||!receipt.optString("payloadSha256").equals(observed.optString("sha256")))return result;
+        JSONObject grant=admitted.optJSONObject("grant"),progress=result.optJSONObject("progress");
+        long remaining=grant==null||progress==null?0:Math.max(0,grant.optLong("work")-progress.optLong("workThisGrant"));
+        JSONObject model=admitted.optJSONObject("model"),seal=result.optJSONObject("checkpoint"),sealed=seal==null?null:seal.optJSONObject("value");
+        if(model==null&&sealed!=null)model=sealed.optJSONObject("model");
+        if(remaining==0||model==null||context.optJSONObject("knowledge")==null||context.optJSONObject("selfModel")==null){
+            answers.put("actualOriginalObjectiveReassessment",new JSONObject().put("state","deferred").put("reason","original-model-or-current-computational-grant-unavailable").put("originalSource",source).put("originalReadReceiptSha256",receipt.optString("payloadSha256")).put("additionalToolInvocation",false));return result;
+        }
+        // Keep the historical original source identity; the exact child
+        // objective ID includes the new receipt, never the confirmation
+        // wording. No host action resolution is called for this local child.
+        String identity="source-reassessment-"+NexusLibraryProtocol.hash((source+"\n"+receipt.getString("payloadSha256")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        JSONObject childGrant=new JSONObject(grant.toString()).put("work",remaining);
+        JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",identity).put("text",original).put("sourceId",source)
+            .put("language",admitted.optString("language","auto")).put("objectiveAnalysisAuthorized",true).put("model",model)
+            .put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",discourse).put("grant",childGrant);
+        if(context.optJSONObject("nativeLearning")!=null)request.put("nativeLearning",context.getJSONObject("nativeLearning"));
+        for(String key:new String[]{"reviewedSources","integrationCatalog","objectiveCatalog","projectCompetenceCatalog","memory_bytes"})if(admitted.has(key))request.put(key,admitted.get(key));
+        java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("original_source_reassessment_cancelled");
+        JSONObject child;try{child=cognitiveQuantum(request);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){
+            answers.put("actualOriginalObjectiveReassessment",new JSONObject().put("state","unresolved").put("reason","native_local_reassessment_unavailable").put("originalSource",source).put("originalReadReceiptSha256",receipt.optString("payloadSha256")).put("additionalToolInvocation",false));return result;
+        }
+        if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("original_source_reassessment_cancelled");
+        if(!ControlCognitiveTasks.requestSha256(pinned).equals(ControlCognitiveTasks.requestSha256(cognition.sourceMetadataFor(java.util.List.of(source,readRoot)))))return result;
+        ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspectOwner(child,new JSONObject().put("text",original).put("objectiveId",identity),source);
+        JSONObject childGrounding=child.optJSONObject("grounding");if(!proof.present()||!proof.valid()||proof.verifiedExternalEffect()||childGrounding==null||!Boolean.FALSE.equals(childGrounding.opt("worldEffectsExecuted")))return result;
+        JSONObject compact=new JSONObject();for(String key:new String[]{"schema","state","phase","objectiveId","objectiveComplete","blocked","answer","objectiveOutcome","grounding"})if(child.has(key))compact.put(key,child.get(key));
+        JSONObject record=new JSONObject().put("schema","asterion.control.original-goal-read-reassessment/1").put("state",child.optString("state")).put("originalSource",source).put("originalReadReceiptSha256",receipt.optString("payloadSha256"))
+            .put("originalReadSourceRoot",readRoot).put("originalObjectiveSha256",prior.optString("sha256")).put("actualNativeOriginalObjectiveResult",compact)
+            .put("actualNativeResultSha256",ControlCognitiveTasks.requestSha256(compact)).put("additionalToolInvocation",false).put("externalEffectsAuthorized",false);
+        answers.put("actualOriginalObjectiveReassessment",record);
+        // Current owner's selection has its own objective receipt. An
+        // earlier goal's local answer is displayed as an independently
+        // attributed continuation, not a second authorization or claim
+        // of completing the selection's every unrelated obligation.
+        String text=ControlIntegrationServices.verifiedOriginalReassessmentText(result);
+        if(!text.isBlank()){
+            result.put("answer",result.optString("answer","")+"\n\n"+text);
+            if(proof.objectiveComplete()){
+                JSONObject childContext=child.optJSONObject("context"),childDiscourse=childContext==null?null:childContext.optJSONObject("discourse");
+                if(childDiscourse!=null&&!childDiscourse.has("projectSourceAcquisition")){discourse.remove("projectSourceAcquisition");discourse.remove("projectSourceAcquisitionObservations");}
+                discourse.put("actualLastOriginalReadReassessment",record);
+            }
+        }
+        return result;
     }
     private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
         updateDeviceHealth();return nativeCall(request,true);

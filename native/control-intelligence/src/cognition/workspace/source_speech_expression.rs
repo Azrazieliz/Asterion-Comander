@@ -24,27 +24,32 @@ struct Anchor{expression:String,kind:String,phrase:String,proof:bool,source_scop
 fn words(v:&str)->Vec<(usize,usize,String)>{
  let mut out=Vec::new();let mut start=None;for(i,c)in v.char_indices(){if c.is_alphanumeric()||c=='\''||c=='’'{start.get_or_insert(i);}else if let Some(a)=start.take(){out.push((a,i,v[a..i].to_lowercase()));}}if let Some(a)=start{out.push((a,v.len(),v[a..].to_lowercase()));}out
 }
-fn collect_graph(g:&MeaningGraph,roots:&[String])->Vec<Anchor>{
+fn collect_graph(g:&MeaningGraph,roots:&[String],remaining:&mut u64,c:&AtomicBool,max_phrase_bytes:usize)->Vec<Anchor>{
  let mut out=Vec::new();let mut seen=BTreeSet::new();let mut pending=Vec::<(String,String)>::new();
  for r in roots{pending.push((r.clone(),"request".into()));for l in g.context_links.iter().filter(|l|l.from==*r&&l.kind==ContextLinkKind::DerivedFrom){pending.push((l.to.clone(),"answer".into()));}}
- while let Some((id,parent))=pending.pop(){if seen.len()>=160||!seen.insert((id.clone(),parent.clone())){continue;}let Some(n)=g.expressions.get(&id)else{continue;};
+ while let Some((id,parent))=pending.pop(){if *remaining==0||c.load(Ordering::Acquire){break;}*remaining-=1;if !seen.insert((id.clone(),parent.clone())){continue;}let Some(n)=g.expressions.get(&id)else{continue;};
   let semantic=match &n.expression{Expression::Answer{..}=>"answer",Expression::Conditional{..}=>"conditional",Expression::Hypothetical{..}=>"hypothetical",Expression::Attributed{..}=>"attributed",Expression::Not{..}=>"contrast",Expression::Any{..}=>"alternatives",Expression::All{..}=>"conjunctive",Expression::Goal{..}=>"goal",Expression::Temporal{..}=>"temporal",Expression::Causal{..}=>"explanation",Expression::Modal{..}=>"modal",_=>parent.as_str()};
   if let Expression::Atom{atom,..}=&n.expression{let proof=!n.proof_references.is_empty();let kind=if atom.negative{"contrast"}else{semantic};
    let scope=serde_json::to_value(&n.scope.mode).ok().and_then(|v|v.as_str().map(str::to_owned)).unwrap_or_default();
    for p in std::iter::once(atom.predicate.replace('_'," ")).chain(atom.arguments.iter().filter_map(|v|match v{Value::String(s)=>Some(s.replace('_'," ")),Value::Number(n)=>Some(n.to_string()),_=>None})){
-    if !words(&p).is_empty()&&p.len()<=256{out.push(Anchor{expression:id.clone(),kind:kind.into(),phrase:p,proof,source_scope:scope.clone()});}
+    if p.len()<=max_phrase_bytes&&!words(&p).is_empty()&&*remaining>0{*remaining-=1;out.push(Anchor{expression:id.clone(),kind:kind.into(),phrase:p,proof,source_scope:scope.clone()});}
    }
   }
   for x in n.expression.children(){pending.push((x.into(),semantic.into()));}
  }out
 }
-fn exact_spans(text:&str,phrase:&str,ts:&[(usize,usize,String)])->Vec<[usize;2]>{
- if phrase.trim().is_empty(){return vec![];}let p=words(phrase).into_iter().map(|t|t.2).collect::<Vec<_>>();if p.is_empty(){return vec![];}
- let mut out=Vec::new();for row in ts.windows(p.len()){if row.iter().map(|x|&x.2).eq(p.iter()){out.push([row[0].0,row[row.len()-1].1]);}}
- // Some languages have no spaces; exact character-boundary match is
- // admitted only for genuine non-ASCII source phrases, not string fragments
- // of ordinary alphabetic words.
- if out.is_empty()&&phrase.chars().any(|c|!c.is_ascii()&&c as u32>=0x3000){for(i,_)in text.match_indices(phrase).take(4){out.push([i,i+phrase.len()]);}}
+fn exact_spans(text:&str,phrase:&str,ts:&[(usize,usize,String)],index:&BTreeMap<&str,Vec<usize>>,remaining:&mut u64)->Vec<[usize;2]>{
+ if phrase.trim().is_empty()||phrase.len()>text.len(){return vec![];}let p=words(phrase).into_iter().map(|t|t.2).collect::<Vec<_>>();if p.is_empty(){return vec![];}
+ let mut out=Vec::new();for &i in index.get(p[0].as_str()).into_iter().flatten(){
+  if *remaining<p.len()as u64{break;}*remaining-=p.len()as u64;
+  let Some(row)=ts.get(i..i.saturating_add(p.len()))else{continue;};if row.iter().map(|x|&x.2).eq(p.iter()){out.push([row[0].0,row[row.len()-1].1]);}
+ }
+ // Languages without inter-word spaces may use exact source character
+ // matches. Charge the real source extent and never split alphabetic
+ // words into invented meaning anchors.
+ if out.is_empty()&&phrase.chars().any(|c|!c.is_ascii()&&c as u32>=0x3000)&&*remaining>=text.len()as u64{
+  *remaining-=text.len()as u64;for(i,_)in text.match_indices(phrase){out.push([i,i+phrase.len()]);}
+ }
  out
 }
 fn clauses(text:&str)->Vec<(usize,usize,&'static str)>{
@@ -76,7 +81,8 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  if s.phase!="done"||answer.is_empty()||answer.len()>16384||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja")||c.load(Ordering::Acquire){return Ok(Value::Null);}
  let text=prose(answer);if text.is_empty(){return Ok(Value::Null);}
  let mut anchors=Vec::new();let mut graph_stamp=None;let mut request_ids=Vec::new();
- if let Ok(Some((g,roots)))=meaning_context::response_graph(s){let encoded=serde_json::to_vec(&g).map_err(|e|e.to_string())?;graph_stamp=Some(asterion_store::persistence::hash(&encoded));anchors=collect_graph(&g,&roots);request_ids=roots;}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let mut anchor_work=(work/3).max(1).min(memory/768);
+ if let Ok(Some((g,roots)))=meaning_context::response_graph(s){let encoded=serde_json::to_vec(&g).map_err(|e|e.to_string())?;graph_stamp=Some(asterion_store::persistence::hash(&encoded));anchors=collect_graph(&g,&roots,&mut anchor_work,c,text.len());request_ids=roots;}
  // Actual grammar realization frames may provide complete compositional
  // spans when translated or inflected terms do not literally match names.
  let program=&s.answers["actualMeaningCommunicativeProgram"];for group in program["actualAnswerGroups"].as_array().into_iter().flatten(){let Some(id)=group["answerExpression"].as_str()else{continue;};for row in group["actualClaimRealizations"].as_array().into_iter().flatten(){if let Some(t)=row["text"].as_str(){anchors.push(Anchor{expression:id.into(),kind:"answer".into(),phrase:t.into(),proof:true,source_scope:"actual-native-answer-realization".into()});}}}
@@ -101,22 +107,49 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
   for row in scene_proof["actualSelectedSourceRelationProofs"].as_array().into_iter().flatten(){let Some(id)=row["actualOriginalSceneRelationId"].as_str()else{continue;};let r=&scene["relations"][id];let Some(phrase)=r["sourceRelation"].as_str()else{continue;};let kind=if r["status"]=="measured"||r["status"]=="derived"{"answer"}else{"attributed"};
    anchors.push(Anchor{expression:id.into(),kind:kind.into(),phrase:phrase.into(),proof:kind=="answer",source_scope:"actual-source-qualified-perceptual-relation".into()});
   }
-  for row in scene["conceptCandidates"].as_array().into_iter().flatten().take(24){if let(Some(id),Some(phrase))=(row["id"].as_str(),row["phrase"].as_str()){anchors.push(Anchor{expression:id.into(),kind:"alternatives".into(),phrase:phrase.into(),proof:false,source_scope:"conditional-native-perceptual-role".into()});}}
+  for row in scene["conceptCandidates"].as_array().into_iter().flatten(){if anchor_work==0{break;}anchor_work-=1;if let(Some(id),Some(phrase))=(row["id"].as_str(),row["phrase"].as_str()){anchors.push(Anchor{expression:id.into(),kind:"alternatives".into(),phrase:phrase.into(),proof:false,source_scope:"conditional-native-perceptual-role".into()});}}
  }
  if graph_stamp.is_none()&&anchors.is_empty(){return Ok(Value::Null);}
- let tokens=words(&text);let mut focus=Vec::<(usize,[usize;2],Value)>::new();
- for a in anchors.iter().take(256){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native speech expression".into());}for span in exact_spans(&text,&a.phrase,&tokens).into_iter().take(4){let priority=usize::from(a.proof)*3+usize::from(a.kind!="request")*2+usize::from(a.kind=="contrast"||a.kind=="alternatives")*2;focus.push((priority,span,json!({"sourceStartByte":span[0],"sourceEndByte":span[1],"actualMeaningExpressionId":a.expression,"actualSemanticRole":a.kind,"actualQualificationScope":a.source_scope,"actualProofBackedSurfaceAnchor":a.proof})));}}
- focus.sort_by_key(|r|std::cmp::Reverse((r.0,r.1[1]-r.1[0])));let mut occupied=Vec::<[usize;2]>::new();let mut accents=Vec::new();for(_,span,v)in focus{if occupied.iter().any(|r|span[0]<r[1]&&r[0]<span[1]){continue;}occupied.push(span);accents.push(v);if accents.len()>=36{break;}}
+ let tokens=words(&text);let mut token_index=BTreeMap::<&str,Vec<usize>>::new();for(i,(_,_,word))in tokens.iter().enumerate(){token_index.entry(word.as_str()).or_default().push(i);}
+ let priority=|a:&Anchor|usize::from(a.proof)*3+usize::from(a.kind!="request")*2+usize::from(a.kind=="contrast"||a.kind=="alternatives")*2;
+ anchors.sort_by_key(|a|std::cmp::Reverse((priority(a),a.phrase.len())));
+ let mut matching_work=(work/3).max(1);let mut focus=Vec::<(usize,[usize;2],Value)>::new();let max_candidates=(memory/1536).min(work.max(1))as usize;
+ for a in &anchors{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native speech expression".into());}if matching_work==0||focus.len()>=max_candidates{break;}
+  let rank=priority(a);
+  for span in exact_spans(&text,&a.phrase,&tokens,&token_index,&mut matching_work){if focus.len()>=max_candidates{break;}focus.push((rank,span,json!({"sourceStartByte":span[0],"sourceEndByte":span[1],"actualMeaningExpressionId":a.expression,"actualSemanticRole":a.kind,"actualQualificationScope":a.source_scope,"actualProofBackedSurfaceAnchor":a.proof})));}
+ }
+ focus.sort_by_key(|r|std::cmp::Reverse((r.0,r.1[1]-r.1[0])));let mut occupied=BTreeMap::<usize,usize>::new();let mut accents=Vec::new();
+ for(_,span,v)in focus{if occupied.range(..=span[0]).next_back().is_some_and(|(_,b)|*b>span[0])||occupied.range(span[0]..).next().is_some_and(|(a,_)|*a<span[1]){continue;}occupied.insert(span[0],span[1]);accents.push(v);}
  accents.sort_by_key(|r|r["sourceStartByte"].as_u64().unwrap_or(0));
  let delivery=meaning_context::current_voice_delivery(s).unwrap_or(Value::Null);let interruption=delivery["actualPriorReplyInterruption"].is_object();
  let presence=super::source_presence_state::speech_appraisal(s);let attentive_reserve=presence["sourceUncertainty"].as_f64().filter(|x|x.is_finite()).unwrap_or(0.5).clamp(0.,1.);
- let mut segments=Vec::new();let mut previous_kind=String::new();for(i,(a,b,boundary))in articulation_groups(&text,&accents).into_iter().take(96).enumerate(){let local=accents.iter().filter(|r|r["sourceStartByte"].as_u64().is_some_and(|n|n>=a as u64)&&r["sourceEndByte"].as_u64().is_some_and(|n|n<=b as u64)).collect::<Vec<_>>();
+ let measured=|k:&str|presence[k].as_f64().filter(|x|(0.0..=1.0).contains(x));
+ // Shared cognitive evidence and continuity, not an emotion detector or a
+ // separate personality model. Only actual source-qualified appraisal can
+ // condition the relative expressive style of a phrase.
+ let appraisal=if presence["ownerEmotionOrSubjectiveFeelingInferred"]==false{
+  measured("evidenceBackedProgress").zip(measured("sourceNovelty")).zip(measured("evidenceSeekingEngagement")).zip(measured("continuityEngagement")).zip(measured("cognitiveAttention")).zip(measured("continuityPrecision")).map(|(((((progress,novelty),interest),continuity),attention),precision)|(progress,novelty,(interest+continuity)/2.0,(attention+precision+attentive_reserve)/3.0))
+ }else{None};
+ let appraisal_digest=hash(&presence.to_string());
+ let mut segments=Vec::new();let mut previous_kind=String::new();
+ for(i,(a,b,boundary))in articulation_groups(&text,&accents).into_iter().enumerate(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native phrase expression".into());}let local=accents.iter().filter(|r|r["sourceStartByte"].as_u64().is_some_and(|n|n>=a as u64)&&r["sourceEndByte"].as_u64().is_some_and(|n|n<=b as u64)).collect::<Vec<_>>();
   let kinds=local.iter().filter_map(|r|r["actualSemanticRole"].as_str()).collect::<BTreeSet<_>>();let uncertain=kinds.iter().any(|x|matches!(*x,"modal"|"conditional"|"hypothetical"|"attributed"|"alternatives"));let contrast=kinds.contains("contrast");let dense=words(&text[a..b]).len()>22;
   let contour=if i==0&&interruption{"reorientation"}else if boundary=="question"{"open-question"}else if uncertain{"held-conditional"}else if contrast{"contrast-reset"}else if matches!(boundary,"continuation"|"clause"|"breath"){"continuing"}else{"completed"};
   let relationship=if i==0&&interruption{"restart-after-actual-owner-interruption"}else if i==0{"initial-source-utterance"}else if contour=="contrast-reset"{ "semantic-contrast"}else if previous_kind=="held-conditional"||uncertain{"conditional-continuation"}else if boundary=="breath"{"same-source-breath-group"}else{"ordinary-compositional-continuation"};
-  let count=words(&text[a..b]).len();let focus_count=local.len();let duration=(1.0+if uncertain{0.06}else{0.0}+if dense{0.045}else{0.0}+if i==0&&interruption{0.05}else{0.0}+if uncertain{0.03*attentive_reserve}else{0.0}+((focus_count as f64/count.max(1)as f64).min(0.25))*0.12).clamp(0.95,1.15);
-  previous_kind=contour.into();
-  segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":match boundary{"paragraph"=>230,"breath"=>125,"sentence"|"question"|"exclamation"=>150,"clause"=>110,_=>70},"actualSemanticConstraintNotEmotionClassification":true}));
+  let count=words(&text[a..b]).len();let focus_count=local.len();
+  let(base_cadence,control,boundary_scale)=if let Some((progress,novelty,engagement,precision))=appraisal{
+   let cadence=0.045*(precision-0.5)-0.04*(progress-0.5)+if uncertain{0.02*(attentive_reserve-0.5)}else{0.};
+   let pitch=(1.0+0.22*(engagement-0.5)+0.12*(novelty-0.5)-0.10*(precision-0.5)+if contrast{0.06}else{0.}).clamp(0.8,1.25);
+   let gain=(1.0+0.08*(progress-0.5)+0.10*(engagement-0.5)-0.07*(attentive_reserve-0.5)).clamp(0.85,1.15);
+   let air=(1.0+0.16*(attentive_reserve-0.5)+0.06*(novelty-0.5)-0.08*(progress-0.5)).clamp(0.75,1.25);
+   (cadence,json!({"actualSourceAppraisalSha256":appraisal_digest,"relativePitchExcursionScale":pitch,"relativeGainScale":gain,"relativeAirScale":air,"subjectiveEmotionOrSpeakerIdentityInferred":false}),
+    1.0+0.24*(attentive_reserve-0.5)+0.10*(precision-0.5))
+  }else{(0.,Value::Null,1.)};
+  let duration=(1.0+if uncertain{0.06}else{0.0}+if dense{0.045}else{0.0}+if i==0&&interruption{0.05}else{0.0}+if uncertain{0.03*attentive_reserve}else{0.0}+((focus_count as f64/count.max(1)as f64).min(0.25))*0.12+base_cadence).clamp(0.90,1.15);
+  previous_kind=contour.into();let pause=(match boundary{"paragraph"=>230.0,"breath"=>125.0,"sentence"|"question"|"exclamation"=>150.0,"clause"=>110.0,_=>70.0}*boundary_scale).round().clamp(40.,260.)as u64;
+  segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":pause,"actualSourceCognitiveProsodicControl":control,"actualSemanticConstraintNotEmotionClassification":true}));
  }
  let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"sourceSpeechPhrases":segments,"actualPriorSourceDeliveryContext":if interruption{delivery["actualPriorReplyInterruption"].clone()}else{Value::Null},"previousReplyFullyHeardAssumed":false,"actualSharedNativePresenceAppraisal":presence,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
  if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{return Ok(Value::Null);}source_native_delivery_continuity::remember(s,&receipt,&text,grant,c)?;Ok(receipt)

@@ -55,6 +55,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         interface Reply {
             void complete(String text);
             default void complete(String text,String nativeLanguage,String exactExpression){complete(text);}
+            default void complete(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled){complete(text,nativeLanguage,exactExpression);}
             void failed(String reason);
             default void reviewRequired(){failed("owner_review_required");}
         }
@@ -281,13 +282,14 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                         final boolean accepted;
                         try { accepted = dialogue.submit(turn, result.transcript(), result.language(), new Dialogue.Reply() {
                             @Override public void complete(String text) {complete(text,result.language(),null);}
-                            @Override public void complete(String text,String nativeLanguage,String exactExpression) {
+                            @Override public void complete(String text,String nativeLanguage,String exactExpression) {complete(text,nativeLanguage,exactExpression,true);}
+                            @Override public void complete(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled) {
                                 synchronized (gate) {
                                     if (!live(turn) || !pendingReply) return;
                                     try { engine.validateRecognitionForDispatch(id, result); }
                                     catch (Exception problem) { pendingReply = false; terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
                                     pendingReply = false;
-                                    replyOrigin = "canonical_control_dialogue"; publish(turn);
+                                    replyOrigin = objectiveFulfilled?"canonical_control_dialogue":"canonical_control_dialogue_partial"; publish(turn);
                                 }
                                 String locale=canonicalLanguage(nativeLanguage);if(locale.isEmpty()||"und".equals(locale))locale=result.language();final String selectedLocale=locale;enqueueWork(turn, () -> synthesize(turn, text, selectedLocale,exactExpression));
                             }
@@ -347,7 +349,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         NativeId id = currentId(turn); if (id == null) return;
         try {
             final String selected; final boolean experimental,dialogue;
-            synchronized (gate) { selected = voiceId; experimental = experimentalAuthorized;dialogue="canonical_control_dialogue".equals(replyOrigin); }
+            synchronized (gate) { selected = voiceId; experimental = experimentalAuthorized;dialogue=replyOrigin.startsWith("canonical_control_dialogue"); }
             Format format = dialogue?engine.beginDialogueSpeech(id,text,selectedLanguage,selected,experimental,exactExpression):engine.beginSpeech(id,text,selectedLanguage,selected,experimental);
             long output;
             synchronized (gate) {
@@ -435,7 +437,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public boolean ownerInterruption(long expectedEpoch, boolean independentlyConfirmedOwner,
                                      boolean outputEchoExcluded) {
         synchronized (gate) {
-            if (!live(expectedEpoch) || (state != State.SPEAKING && !(state == State.PROCESSING && (pendingReply || "canonical_control_dialogue".equals(replyOrigin)))) || !permission || muted
+            if (!live(expectedEpoch) || (state != State.SPEAKING && !(state == State.PROCESSING && (pendingReply || replyOrigin.startsWith("canonical_control_dialogue")))) || !permission || muted
                     || !independentlyConfirmedOwner || !outputEchoExcluded) return false;
         }
         terminate(expectedEpoch, State.INTERRUPTED, "owner_interruption");

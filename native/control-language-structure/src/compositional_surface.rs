@@ -107,13 +107,14 @@ fn verify_clause(g:&Value,text:&str,f:&Frame,surface:&str,aux:Option<&str>,termi
  if terminal&&!end||aux_seen!=aux.is_some()||neg!=f.negative||matched.len()!=f.roles.len()||ns.iter().any(|n|id(n).is_none_or(|i|!covered.contains(&i))){return None;}
  Some(json!({"exactRoleCoverage":true,"exactPolarityCoverage":true,"originalSpeechForceReplayed":terminal,"sourceRoleWitnesses":proof,"generatedPredicateSpan":root["byteSpan"],"structuralReplay":g}))
 }
-fn verify_copular(g:&Value,text:&str,f:&Frame,surface:&str)->Option<Value>{
+fn verify_copular(g:&Value,text:&str,f:&Frame,surface:&str)->Option<Value>{verify_copular_clause(g,text,f,surface,true)}
+fn verify_copular_clause(g:&Value,text:&str,f:&Frame,surface:&str,terminal:bool)->Option<Value>{
  if g["originalSha256"]!=hash(text.as_bytes()){return None;}let ns=g["tokens"].as_array()?;let root=ns.iter().find(|r|r["head"]==0&&matches!(pos(r),"NOUN"|"PROPN"|"ADJ"|"PRON"|"NUM"))?;let root_id=id(root)?;
  let subjects=children(ns,root_id).filter(|n|rel(n)=="nsubj").collect::<Vec<_>>();let [subj]=subjects.as_slice()else{return None;};let cops=children(ns,root_id).filter(|n|rel(n)=="cop"&&word(n).eq_ignore_ascii_case(surface)).collect::<Vec<_>>();let [cop]=cops.as_slice()else{return None;};
  let subject=f.roles.iter().find(|r|r.name=="subject")?;let complement=f.roles.iter().find(|r|matches!(r.name.as_str(),"object"|"complement"))?;if f.roles.len()!=2{return None;}
  let mut excluded=BTreeSet::from([id(subj)?,id(cop)?]);let mut negative=false;let mut punct=false;
  for n in children(ns,root_id){let i=id(n)?;match rel(n){"advmod"|"neg" if word(n).eq_ignore_ascii_case("not")=>{negative=true;excluded.insert(i);},"punct" if word(n)==if f.question{"?"}else{"."}=>{punct=true;excluded.insert(i);},_=>{}}}
- if negative!=f.negative||!punct{return None;}
+ if negative!=f.negative||terminal&&!punct{return None;}
  let(a,ap,aa)=noun_span(ns,id(subj)?,&BTreeSet::new(),text)?;let(b,bp,bb)=noun_span(ns,root_id,&excluded,text)?;
  if normalized(&a)!=normalized(&subject.display)||normalized(&b)!=normalized(&complement.display)||!subject_agreement(subj,f,&a)||subject.wh&&!subj["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")||t.contains("PronType=Rel"))||complement.wh&&!root["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")||t.contains("PronType=Rel")){return None;}
  let mut covered=excluded;covered.extend(aa);covered.extend(bb);if ns.iter().any(|n|id(n).is_none_or(|i|!covered.contains(&i))){return None;}
@@ -172,6 +173,25 @@ fn verify_pair(graph:&Value,text:&str,main:&Frame,sub:&Frame,mr:&Value,sr:&Value
  let(mv,ma)=realized_verb(main,mr)?;let(sv,sa)=realized_verb(sub,sr)?;
  let main_witness=verify_clause(&first,text,main,mv,ma,false)?;let sub_witness=verify_clause(&second,text,sub,sv,sa,false)?;
  Some(json!({"mainClauseWitness":main_witness,"subordinateClauseWitness":sub_witness,"exactConnectiveSourceSpan":mark["byteSpan"],"connective":marker,"allOriginalGeneratedRolesCovered":true,"independentCompositeDependencyReplay":graph}))
+}
+/// Verify one explicit source-replayed semantic frame within an already
+/// decoded combined original grammar graph. The caller projects the actual
+/// component subtree and exact source spans; we never parse it separately
+/// or synthesize missing roles to make the answer pass.
+pub fn replay_composed_component(row:&Value,graph:&Value,text:&str)->Option<Value>{
+ if row["exactRoleAndPolarityReplay"]!=true||row["speechForcePreserved"]!=true{return None;}let f=frame(&row["originalSemanticFrame"])?;if f.question{return None;}let(surface,aux)=realized_verb(&f,row)?;if f.lemma=="be"{verify_copular_clause(graph,text,&f,surface,false)}else{verify_clause(graph,text,&f,surface,aux,false)}
+}
+/// Decode a competing complete generated component using ONLY the exact
+/// original surface operand inventory. This distinguishes a genuine alternate
+/// binding/polarity reading from an incomplete dependency hypothesis without
+/// inventing a word meaning or re-parsing the clause independently.
+pub fn replay_composed_component_alternative(row:&Value,graph:&Value,text:&str)->Option<Value>{
+ let original=frame(&row["originalSemanticFrame"])?;if original.question||row["exactRoleAndPolarityReplay"]!=true{return None;}let(surface,aux)=realized_verb(&original,row)?;let nodes=graph["tokens"].as_array()?;let mut selected=Vec::<Value>::new();let mut used=BTreeSet::new();let mut negative=false;
+ let mut bind=|label:&str,display:&str,case:Option<String>|->Option<()>{let values=original.roles.iter().filter(|r|!used.contains(&r.index)&&normalized(&r.display)==normalized(display)).collect::<Vec<_>>();let [value]=values.as_slice()else{return None;};used.insert(value.index);selected.push(json!({"role":label,"display":display,"value":value.canonical,"case":case}));Some(())};
+ if original.lemma=="be"{let root=nodes.iter().find(|r|r["head"]==0&&matches!(pos(r),"NOUN"|"PROPN"|"ADJ"|"PRON"|"NUM"))?;let root=id(root)?;let subjects=children(nodes,root).filter(|r|rel(r)=="nsubj").collect::<Vec<_>>();let [subject]=subjects.as_slice()else{return None;};let cops=children(nodes,root).filter(|r|rel(r)=="cop"&&word(r).eq_ignore_ascii_case(surface)).collect::<Vec<_>>();let [cop]=cops.as_slice()else{return None;};let mut excluded=BTreeSet::from([id(subject)?,id(cop)?]);for child in children(nodes,root){if matches!(rel(child),"advmod"|"neg")&&word(child).eq_ignore_ascii_case("not"){negative=true;excluded.insert(id(child)?);}if rel(child)=="punct"{excluded.insert(id(child)?);}}
+  let(a,_,_)=noun_span(nodes,id(subject)?,&BTreeSet::new(),text)?;let(b,_,_)=noun_span(nodes,root,&excluded,text)?;bind("subject",&a,None)?;bind("complement",&b,None)?;
+ }else{let root=nodes.iter().find(|r|r["head"]==0&&pos(r)=="VERB"&&word(r).eq_ignore_ascii_case(surface))?;let root=id(root)?;for child in children(nodes,root){let relation=rel(child);let raw=word(child);if matches!(relation,"advmod"|"neg")&&raw.eq_ignore_ascii_case("not"){negative=true;continue;}if relation=="punct"||relation=="aux"&&aux.is_some_and(|v|v.eq_ignore_ascii_case(raw)){continue;}let mut excluded=BTreeSet::new();let cases=children(nodes,id(child)?).filter(|r|rel(r)=="case").collect::<Vec<_>>();let case=match cases.as_slice(){[]=>None,[mark]=>{excluded.insert(id(mark)?);Some(word(mark).to_lowercase())},_=>return None};let label=match relation{"nsubj"=>"subject".into(),"obj"=>"object".into(),"iobj"=>"indirect-object".into(),"obl" if child["relation"]=="obl:tmod"=>"temporal".into(),"obl" if child["relation"]=="obl:loc"=>"location".into(),"obl"=>format!("oblique:{}",case.as_deref()?),_=>return None};let(display,_,_)=noun_span(nodes,id(child)?,&excluded,text)?;bind(&label,&display,case)?;}}
+ if used.len()!=original.roles.len(){return None;}let proposed=json!({"predicate":original.lemma,"roles":selected,"negative":negative,"tense":original.tense,"speechAct":"assert"});let candidate=frame(&proposed)?;let proof=if candidate.lemma=="be"{verify_copular_clause(graph,text,&candidate,surface,false)?}else{verify_clause(graph,text,&candidate,surface,aux,false)?};Some(json!({"actualOriginalOperandConstrainedAlternativeFrame":proposed,"actualIndependentCombinedRoleReplay":proof,"actualWorldFactsAsserted":false}))
 }
 fn sentence_fragment(v:&Value)->Option<&str>{v["text"].as_str().map(|t|t.trim_end_matches(['.','?','!']).trim_end())}
 fn lower_initial_function_word(text:&str)->String{

@@ -229,6 +229,7 @@ final class ControlNativeCognition {
             .put("conversation_id",conversation).put("text",text).put("sha256",hash(text)),"conversation:"+conversation);
         JSONObject nativeRequest=new JSONObject().put("operation","cognition.interact").put("objectiveId",request.getString("objectiveId"))
             .put("text",text).put("sourceId",sourceId).put("language",request.optString("language","en")).put("model",model).put("objectiveAnalysisAuthorized",true);
+        if(request.optBoolean("nativeSpeechExpressionRequested",false))nativeRequest.put("nativeSpeechExpressionRequested",true);
         TreeSet<String> dependencies=new TreeSet<>();dependencies.add(sourceId);dependencies.add(deviceSource);dependencies.add(modelSource);
         if(retained!=null){
             nativeRequest.put("knowledge",retained.getJSONObject("knowledge")).put("selfModel",retained.getJSONObject("selfModel"))
@@ -997,6 +998,7 @@ final class ControlNativeCognition {
             if(!resume.resumable()||!resume.matches(original)||!modelDigest.equals(resume.reviewedModelDigest()))throw new SecurityException("exact_ephemeral_source_or_model_checkpoint_changed");
             JSONObject request=new JSONObject().put("operation","cognition.interact").put("requestId",resume.requestId()).put("sourceId",resume.sourceId())
                 .put("objectiveId",resume.objectiveId()).put("sourcePacketLease",resume.sourcePacketLease()).put("checkpoint",resume.result().getJSONObject("checkpoint"));
+            if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
             return runTransientRequest(original,context,kernel,cancelled,admission,request,resume,observer,modelDigest);
         }
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
@@ -1026,6 +1028,7 @@ final class ControlNativeCognition {
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("requestId",original.getString("requestId"))
             .put("sourceId",transientSourceIdentity(original)).put("objectiveId",original.getString("objectiveId"))
             .put("checkpoint",previous.getJSONObject("checkpoint")).put("appendReviewedObservation",observation);
+        if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
         return runTransientRequest(original,context,kernel,cancelled,admission,request);
     }
     private static JSONObject runTransientRequest(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,

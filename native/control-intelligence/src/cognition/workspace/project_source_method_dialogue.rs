@@ -376,6 +376,7 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
         .chain(s.discourse["projectSourceAcquisition"]["body"]["originalSource"].as_str())
         .chain(s.discourse["projectSourceAcquisitionObservations"].as_array().into_iter().flatten().filter_map(|r|r["sourceRoot"].as_str()))
 }
+pub(super) fn explicit_continuation(s:&Interaction)->R<bool>{Ok(pending_selection(s)?.is_some()||acquisition_continuation(s)?.is_some())}
 pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
     if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
     let acquisition=acquisition_continuation(s)?;

@@ -25,6 +25,39 @@ final class ControlGoalWorkflowSynthesis {
         if(pointers!=null)row.put("selectedPointers",pointers);
         observations.put(row);
     }
+    /** Additional immutable revision proof for the ordinary-to-Work bridge.
+     * Do not alter source envelopes of previously admitted unrelated Work. */
+    private static void ordinaryDocumentRevisions(ControlCognitiveStore store,String project,Selected selection)throws Exception{
+        LinkedHashSet<String> ids=new LinkedHashSet<>();
+        for(int i=0;i<selection.observations.length();i++){JSONObject row=selection.observations.getJSONObject(i);if("reviewed-original-document".equals(row.opt("sourceKind")))ids.add(row.getString("sourceId"));}
+        JSONObject metadata=store.sourceMetadataFor(ids);
+        for(int i=0;i<selection.observations.length();i++){JSONObject row=selection.observations.getJSONObject(i);if(!"reviewed-original-document".equals(row.opt("sourceKind")))continue;
+            JSONObject src=metadata.optJSONObject(row.getString("sourceId"));
+            if(src==null||!project.equals(src.opt("project"))||!"project".equals(src.opt("kind"))||!src.optString("conversation_id","").isEmpty()||!row.getString("sourceSha256").equals(src.opt("sha256")))throw new SecurityException("Exact ordinary project document changed.");
+            row.put("actualHostRevalidatedOriginalDocumentRevision",src.getString("revision"));
+        }
+    }
+    private static String nativeCanonicalString(String input){
+        String original=java.text.Normalizer.normalize(input,java.text.Normalizer.Form.NFC);
+        StringBuilder out=new StringBuilder().append('"');
+        for(int i=0;i<original.length();i++){char ch=original.charAt(i);switch(ch){
+            case '"'->out.append("\\\"");case '\\'->out.append("\\\\");case '\b'->out.append("\\b");case '\f'->out.append("\\f");case '\n'->out.append("\\n");case '\r'->out.append("\\r");case '\t'->out.append("\\t");
+            default->{if(ch<32)out.append(String.format(java.util.Locale.ROOT,"\\u%04x",(int)ch));else out.append(ch);}
+        }}
+        return out.append('"').toString();
+    }
+    private static String ordinaryDocumentScope(JSONObject row)throws Exception{
+        String revision=row.optString("actualHostRevalidatedOriginalDocumentRevision");
+        if(revision.isBlank()||!"reviewed-original-document".equals(row.opt("sourceKind")))return "";
+        String[] parts={row.getString("sourceId"),revision,row.getString("sourceSha256"),row.getString("sourceKind")};
+        java.util.StringJoiner joined=new java.util.StringJoiner(",","[","]");for(String part:parts)joined.add(nativeCanonicalString(part));
+        String canonical=joined.toString();if(!StandardCharsets.UTF_8.newEncoder().canEncode(canonical))throw new SecurityException("Invalid original source identity encoding.");
+        byte[] domain="control.goal-workflow.current-reviewed-source".getBytes(StandardCharsets.UTF_8),data=canonical.getBytes(StandardCharsets.UTF_8);
+        java.security.MessageDigest hash=java.security.MessageDigest.getInstance("SHA-256");hash.update("ASTERION/request/v1\0".getBytes(StandardCharsets.UTF_8));
+        hash.update(java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(domain.length).array());hash.update(domain);
+        hash.update(java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(data.length).array());hash.update(data);
+        StringBuilder hex=new StringBuilder(64);for(byte b:hash.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return hex.toString();
+    }
     private static void requireCurrentOutcomeSources(Selected selected)throws Exception{
         for(int i=0;i<selected.observations.length();i++)if(selected.observations.getJSONObject(i).optBoolean("originalSourceOperatorOnly"))
             throw new SecurityException("Historical compiler revision evidence is available as an original operator in Learn & solve, not as fresh current outcomes.");
@@ -465,8 +498,10 @@ final class ControlGoalWorkflowSynthesis {
             JSONArray choices=new JSONArray().put(r);if(unified){JSONObject next=r.optJSONObject("nextOriginalStudyRequirement");if(next!=null)choices.put(next);JSONArray acquired=r.optJSONArray("actualSourceDerivedCompetenceAcquisitions");for(int k=0;acquired!=null&&k<acquired.length();k++)choices.put(acquired.getJSONObject(k));}
             JSONObject original=null;for(int k=0;k<choices.length();k++){JSONObject a=choices.getJSONObject(k),nested=a.optJSONObject("actualAcquisition");if(nested!=null)a=nested;JSONObject out=a.optJSONObject("actualUnifiedExperienceOutcome");if(out!=null&&out.optString("digest").equals(study.optString("nativeOutcomeDigest"))&&a.optJSONObject("selectedMapping")!=null&&a.optJSONObject("actualDerivedInputContract")!=null&&a.optJSONObject("independentAssessment")!=null){original=a;break;}}
             if(original==null)continue;Selected src=select(app,ts,store,project,conversation,scope.getJSONArray("reviewedSourceRefs"),call,false);
+            if(component&&scope.optJSONObject("reviewedOrdinaryFailureCurriculum")!=null)ordinaryDocumentRevisions(store,project,src);
             if(!ts.reviewedResultCurrent(taskId,result,project,conversation))continue;
             JSONObject row=new JSONObject().put("schema","asterion.control.host-original-historical-regression-source/1").put("taskId",taskId).put("resultDigest",result).put("nativeOutcomeDigest",study.getString("nativeOutcomeDigest")).put("nativeOutcome",original.getJSONObject("actualUnifiedExperienceOutcome")).put("targetArtifact",old).put("selectedMapping",original.getJSONObject("selectedMapping")).put("actualDerivedInputContract",original.getJSONObject("actualDerivedInputContract")).put("originalNativeAssessment",original.getJSONObject("independentAssessment")).put("sourceObservations",src.observations).put("hostSelectedOriginalSourcesRevalidated",true).put("historicalRegressionOnly",true).put("externalEffectsAuthorized",false);
+            if(component&&scope.optJSONObject("reviewedOrdinaryFailureCurriculum")!=null)row.put("reviewedOrdinaryFailureCurriculum",scope.getJSONObject("reviewedOrdinaryFailureCurriculum"));
             long n=row.toString().getBytes(StandardCharsets.UTF_8).length;if(bytes+n>(8L<<20))continue;bytes+=n;rows.put(row);
         }
         return rows;
@@ -492,18 +527,28 @@ final class ControlGoalWorkflowSynthesis {
             String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,JSONArray selectedSources,
             JSONArray fitSourceIds,JSONArray evaluationSourceIds,JSONArray operatorSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,JSONObject selectedPriorFailure,
             ControlNativeCognition.Kernel call)throws Exception{
+        return acquireCompetence(app,ts,store,cognition,project,conversation,goalDraft,selectedGap,selectedSources,fitSourceIds,evaluationSourceIds,
+            operatorSourceIds,scopeDigest,mappingDigest,checkpoint,selectedPriorFailure,null,null,call);
+    }
+    static JSONObject acquireCompetence(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,JSONArray selectedSources,
+            JSONArray fitSourceIds,JSONArray evaluationSourceIds,JSONArray operatorSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,JSONObject selectedPriorFailure,
+            JSONObject ordinaryFailureCurriculum,String ordinaryChoiceObjective,ControlNativeCognition.Kernel call)throws Exception{
         ControlCompetenceAcquisitionWork.PriorFailure prior=ControlCompetenceAcquisitionWork.priorFailure(ts,project,conversation,selectedPriorFailure);
+        if(ordinaryFailureCurriculum!=null&&prior!=null)throw new SecurityException("Select one exact original failure scope.");
         if(prior!=null&&(!pin(prior.goalDraft()).equals(pin(goalDraft))||!java.util.Objects.equals(prior.selectedGap()==null?null:pin(prior.selectedGap()),selectedGap==null?null:pin(selectedGap))))throw new SecurityException("Exact original failure role changed.");
         if(project.isBlank()||conversation.isBlank())throw new SecurityException("Exact acquisition project conversation required.");
         JSONObject context=cognition.reviewedContext(project,conversation);
         JSONObject discourse=context==null?null:context.optJSONObject("discourse");
         JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
         if(skills==null)skills=new JSONObject();else skills=new JSONObject(skills.toString());
-        String originalObjective=goalDraft.getJSONObject("body").getString("originalObjective");
+        String originalObjective=ordinaryChoiceObjective!=null?ordinaryChoiceObjective:goalDraft.getJSONObject("body").getString("originalObjective");
+        if(originalObjective.isBlank())throw new SecurityException("Exact original objective required.");
         JSONObject projectCatalog=ControlProjectCompetence.catalog(ts,store,project,originalObjective,16,call);
         JSONObject projectCaps=projectCatalog.getJSONObject("capsules");
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();skills.put(name,projectCaps.getJSONObject(name));}
         Selected selected=select(app,ts,store,project,conversation,selectedSources,call,true);
+        if(ordinaryFailureCurriculum!=null||ordinaryChoiceObjective!=null)ordinaryDocumentRevisions(store,project,selected);
         RelationalExperience relational=reopenRelationalExperience(app,project,conversation,originalObjective,selected.observations.length()>0,skills);
         JSONObject memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience");
         JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.acquire_competence")
@@ -513,6 +558,8 @@ final class ControlGoalWorkflowSynthesis {
             .put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(selectedGap!=null)q.put("selectedGap",selectedGap);
+        if(ordinaryChoiceObjective!=null)q.put("ordinaryFailureChoicesRequested",true).put("objective",ordinaryChoiceObjective);
+        if(ordinaryFailureCurriculum!=null)q.put("ordinaryFailureCurriculum",ordinaryFailureCurriculum).put("actualOrdinaryFailureCurriculumReviewed",true).put("objective",originalObjective);
         if(prior!=null)q.put("priorFailureLearningReceipt",prior.receipt()).put("previousFailureDiagnosticReviewed",true);
         if(scopeDigest!=null&&!scopeDigest.isBlank()){
             if(mappingDigest==null||!scopeDigest.matches("[0-9a-f]{64}")||!mappingDigest.matches("[0-9a-f]{64}"))
@@ -523,6 +570,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject result=call.call(q);
         if(prior!=null){ControlCompetenceAcquisitionWork.PriorFailure currentPrior=ControlCompetenceAcquisitionWork.priorFailure(ts,project,conversation,prior.reference());if(!pin(prior.reference()).equals(pin(currentPrior.reference())))throw new SecurityException("Original prior failed mechanism changed.");}
         Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);
+        if(ordinaryFailureCurriculum!=null||ordinaryChoiceObjective!=null)ordinaryDocumentRevisions(store,project,current);
         JSONObject now=cognition.reviewedContext(project,conversation);
         JSONObject next=now==null?null:now.optJSONObject("discourse");
         JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
@@ -530,6 +578,7 @@ final class ControlGoalWorkflowSynthesis {
         ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
         validateRelationalExperience(app,project,conversation,originalObjective,selected.observations.length()>0,skills,relational);
         JSONObject currentMemory=next==null?null:next.optJSONObject("sourceUnifiedContinualExperience");
+        if(ordinaryFailureCurriculum!=null||ordinaryChoiceObjective!=null)cognition.validateReviewedContextPin(context,project,conversation);
         if(!java.util.Objects.equals(memory==null?null:pin(memory),currentMemory==null?null:pin(currentMemory)))throw new SecurityException("Current continual operator selection changed.");
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
         if(!pin(skills).equals(pin(currentSkills))||!selected.observations.toString().equals(current.observations.toString())
@@ -543,6 +592,16 @@ final class ControlGoalWorkflowSynthesis {
         for(int i=0;i<retained.length();i++)work.add(retained.getJSONObject(i).getString("originTaskId"));
         for(int i=0;i<retainedRoots.length();i++)roots.add(retainedRoots.getString(i));
         if(prior!=null){for(int i=0;i<prior.sourceDependencies().length();i++)roots.add(prior.sourceDependencies().getString(i));for(int i=0;i<prior.taskDependencies().length();i++)work.add(prior.taskDependencies().getString(i));result.put("actualReviewedPriorFailureRef",prior.reference()).put("hostOriginalPriorFailedCompetenceRevalidated",true);}
+        if(ordinaryFailureCurriculum!=null){
+            // Native recipe roots include internal generated capsule
+            // identities, not host source rows. Preserve the full native
+            // dependency set in the sealed curriculum; host dependencies
+            // contain only real current source leases.
+            JSONArray dependencies=ordinaryFailureCurriculum.getJSONObject("body").getJSONArray("sourceDependencies"),canonicalSources=context==null?null:context.optJSONArray("sourceDependencies");
+            java.util.Set<String> liveContextRoots=new java.util.HashSet<>();for(int i=0;canonicalSources!=null&&i<canonicalSources.length();i++)liveContextRoots.add(canonicalSources.getString(i));
+            for(int i=0;i<dependencies.length();i++){String r=dependencies.getString(i);if(liveContextRoots.contains(r))roots.add(r);}
+            result.put("actualReviewedOrdinaryFailureCurriculumDigest",ordinaryFailureCurriculum.getString("digest")).put("hostExactOrdinaryFailureCurriculumRevalidated",true);
+        }
         work.addAll(relational.workIds);roots.addAll(relational.roots);
         JSONObject corpusIdentity=new JSONObject().put("skills",skills).put("actualIndependentRelationalWitnesses",relational.witnesses).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory);
         if(relational.nativeOutcomeStudies.length()>0||!relational.nativeCaseCoverageComplete)corpusIdentity.put("actualHostRevalidatedNativeOutcomeStudies",relational.nativeOutcomeStudies).put("actualHostNativeCaseCoverageTransportComplete",relational.nativeCaseCoverageComplete);
@@ -986,7 +1045,7 @@ final class ControlGoalWorkflowSynthesis {
             JSONArray tables=mapping.optJSONArray(independent?"evaluationTables":"fitTables");if(tables==null)tables=new JSONArray().put(mapping.getJSONObject(independent?"evaluationTable":"fitTable"));
             java.util.Set<String> pins=independent?held:fit;
             if(tables.length()==0)return false;for(int j=0;j<tables.length();j++){JSONObject table=tables.getJSONObject(j);boolean exact=false;
-                for(int k=0;k<original.observations.length();k++){JSONObject row=original.observations.getJSONObject(k);if(table.optString("sourceId").equals(row.opt("sourceId"))&&table.optString("sourceSha256").equals(row.opt("sourceSha256"))&&table.optString("scopeDigest").equals(row.opt("sourceScopeDigest"))){exact=true;break;}}
+                for(int k=0;k<original.observations.length();k++){JSONObject row=original.observations.getJSONObject(k);if(table.optString("sourceId").equals(row.opt("sourceId"))&&table.optString("sourceSha256").equals(row.opt("sourceSha256"))&&(table.optString("scopeDigest").equals(row.opt("sourceScopeDigest"))||mapping.has("actualOrdinaryFailureCurriculumDigest")&&table.optString("scopeDigest").equals(ordinaryDocumentScope(row)))){exact=true;break;}}
                 if(!exact||!sourceRoots.contains(table.getString("sourceId"))||!pins.contains(table.getString("sourceSha256")))return false;
                 if(identities!=null){JSONObject id=byRoot.get(table.getString("sourceId"));if(id==null||!table.getString("sourceSha256").equals(id.opt("sourceSha256"))||!table.getString("scopeDigest").equals(id.opt("sourceScopeDigest"))||!(independent?"held":"fit").equals(id.opt("partition")))return false;}
 
@@ -1056,7 +1115,7 @@ final class ControlGoalWorkflowSynthesis {
             JSONObject acquisition=c.optJSONObject("actualAcquisition");if(acquisition==null)acquisition=c;
             JSONObject bridge=acquisition.optJSONObject("actualAcquiredRelationalConceptBridge");
             if(bridge!=null&&!lab&&seenBridges.add(bridge.getString("digest"))){
-                if(conceptOriginals==null){JSONObject scope=req.getJSONObject(unified?"reviewedGoalLearningCycle":"reviewedCompetenceAcquisition");conceptOriginals=select(app,ts,store,lease.project(),scope.getString("conversation"),scope.getJSONArray("reviewedSourceRefs"),call,false);}
+                if(conceptOriginals==null){JSONObject scope=req.getJSONObject(unified?"reviewedGoalLearningCycle":"reviewedCompetenceAcquisition");conceptOriginals=select(app,ts,store,lease.project(),scope.getString("conversation"),scope.getJSONArray("reviewedSourceRefs"),call,false);if(component&&scope.optJSONObject("reviewedOrdinaryFailureCurriculum")!=null)ordinaryDocumentRevisions(store,lease.project(),conceptOriginals);}
                 if(!acquiredRelationConceptCurrent(acquisition,bridge,conceptOriginals))throw new SecurityException("Selected source-acquired relation computation qualification changed.");
                 bridges.put(bridge);
             }
@@ -1362,6 +1421,17 @@ final class ControlGoalWorkflowSynthesis {
             if(witnesses!=null)for(int j=0;j<witnesses.length();j++){JSONArray rs=witnesses.getJSONObject(j).optJSONArray("originalSourceDependencies");if(rs!=null)for(int k=0;k<rs.length();k++)roots.add(rs.getString(k));}
         }
         JSONObject selectedAction=result.optJSONObject("selectedAction");
+        if(selectedAction!=null&&selectedAction.optJSONObject("exactScope")!=null&&selectedAction.getJSONObject("exactScope").optJSONObject("ordinaryFailureCurriculum")!=null){
+            JSONObject curriculum=selectedAction.getJSONObject("exactScope").getJSONObject("ordinaryFailureCurriculum");
+            JSONObject preview=result.optJSONObject("nativeContinuationResult");
+            if(preview!=null&&"review-original-competence-acquisition".equals(preview.opt("state"))&&continuationInputs!=null&&continuationInputs.has("scopeDigest")&&continuationInputs.has("selectedMappingDigest")){
+                if(!preview.getString("scopeDigest").equals(continuationInputs.getString("scopeDigest")))throw new SecurityException("The selected ordinary error mapping changed.");
+                JSONObject review=ControlCompetenceAcquisitionWork.review(app,ts,store,cognition,project,conversation,goalDraft,null,selectedSources,
+                    q.getJSONArray("fitSourceIds"),q.getJSONArray("evaluationSourceIds"),q.optJSONArray("operatorSourceIds")==null?new JSONArray():q.getJSONArray("operatorSourceIds"),
+                    continuationInputs.getString("scopeDigest"),continuationInputs.getString("selectedMappingDigest"),null,curriculum,call);
+                result.put("reviewedExistingCompetenceAcquisitionWorkCandidate",review).put("requiresSeparateOwnerCompetenceWorkAdmission",true);
+            }
+        }
         if(selectedAction!=null&&"review-original-source-conceptual-synthesis".equals(selectedAction.opt("kind"))){
             JSONObject exact=selectedAction.getJSONObject("exactScope");
             JSONObject review=ControlSourceSynthesisWork.review(app,ts,store,cognition,project,conversation,exact.getString("proposedOriginalSourceQuery"),exact.getJSONArray("selectedOriginalSourceRefs"),call);

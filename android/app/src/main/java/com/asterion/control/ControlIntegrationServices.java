@@ -353,6 +353,21 @@ final class ControlIntegrationServices {
         }
         return admitted;
     }
+    /** Recheck the independently returned original goal receipt before
+     * allowing its useful local answer into the current read presentation. */
+    static String verifiedOriginalReassessmentText(JSONObject result){
+        try{
+            JSONObject plan=result.getJSONObject("plan"),answers=result.getJSONObject("answers"),receipt=answers.getJSONObject("observed"),record=answers.getJSONObject("actualOriginalObjectiveReassessment");
+            if(!"asterion.control.original-goal-read-reassessment/1".equals(record.opt("schema"))||!Boolean.FALSE.equals(record.opt("additionalToolInvocation"))||!Boolean.FALSE.equals(record.opt("externalEffectsAuthorized"))||
+                !plan.optString("originalSource").equals(record.optString("originalSource"))||!receipt.optString("payloadSha256").equals(record.optString("originalReadReceiptSha256"))||
+                !NexusLibraryProtocol.hash(plan.getString("originalObjective").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(record.optString("originalObjectiveSha256")))return "";
+            JSONObject nativeResult=record.getJSONObject("actualNativeOriginalObjectiveResult");
+            if(!ControlCognitiveTasks.requestSha256(nativeResult).equals(record.optString("actualNativeResultSha256")))return "";
+            ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspectOwner(nativeResult,new JSONObject().put("text",plan.getString("originalObjective")).put("objectiveId",nativeResult.getString("objectiveId")),plan.getString("originalSource"));
+            if(!proof.present()||!proof.valid()||!proof.meaningful()||proof.awaitingAction()||proof.suspended()||proof.verifiedExternalEffect()||!Boolean.FALSE.equals(nativeResult.getJSONObject("grounding").opt("worldEffectsExecuted")))return "";
+            return nativeResult.optString("answer","");
+        }catch(Exception invalid){return "";}
+    }
     static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
         JSONObject plan=result.getJSONObject("plan");
         String user=owner.optString("text","").trim().toLowerCase(Locale.ROOT).replaceAll("[.!]$","");
