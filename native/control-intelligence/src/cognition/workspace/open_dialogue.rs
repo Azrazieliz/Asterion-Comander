@@ -217,7 +217,7 @@ fn prior_event_revision(s:&Interaction,lemma:&str,roles:&[Value])->Option<Value>
   if shared<3||shared>=terms.len(){continue;}
   let projection=Atom{predicate:lemma.into(),arguments:vec![previous.get("subject")?.clone(),previous.get("object")?.clone()],negative:false};
   let mut old=event.iter().map(|f|json!({"id":f.id,"atom":f.atom,"sources":f.sources})).collect::<Vec<_>>();
-  for f in &s.knowledge.bases{if f.atom==projection&&f.sources==relation.sources&&f.valid.contains(s.time){old.push(json!({"id":f.id,"atom":f.atom,"sources":f.sources}));}}
+  for f in &s.knowledge.bases{if (f.atom==projection||f.atom.predicate=="source_scoped_predication"&&f.atom.arguments.get(1).is_some_and(|v|v["actualSourceEventIdentity"]==id))&&f.sources==relation.sources&&f.valid.contains(s.time){old.push(json!({"id":f.id,"atom":f.atom,"sources":f.sources}));}}
   candidates.push(json!({"event":id,"originalSources":relation.sources,"priorFacts":old,"sharedRoles":shared}));
  }
  if let [revision]=candidates.as_slice(){Some(revision.clone())}else{None}
@@ -315,8 +315,10 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
    // Preserve the actual attributed utterance, not reconstructed external
    // knowledge. A later question can retrieve a complete reported event.
    atoms.push(Atom{predicate:"event_source_statement".into(),arguments:vec![event.clone(),json!(s.text)],negative:false});
-   if !force_description{let subject=roles.iter().find(|r|r["role"]=="subject").unwrap();let object=roles.iter().find(|r|r["role"]=="object").unwrap();
-   atoms.push(Atom{predicate:lemma.into(),arguments:vec![subject["value"].clone(),object["value"].clone()],negative:false});}
+   if !force_description{match dialogue::scoped_existing_event_projection(s,model,graph,lemma,&lexical,&event,memory,cancel){Ok(Some(scoped))=>atoms.push(scoped),Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)} }
+   // The actual event and its complete roles remain the source facts.
+   // A past or otherwise role-qualified event is not an unqualified
+   // timeless binary relationship.
   }
   if atoms.iter().any(|a|a.validate(!ask).is_err()){continue;}
   let spans=|role:&str|roles.iter().find(|r|r["role"]==role).map(|r|r["sourceSpan"].clone()).unwrap_or(Value::Null);
@@ -707,6 +709,7 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
  if proposals.is_empty(){proposals.extend(recurrent_coordination::read(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(orthographic_recovery(s,model,baseline,memory,cancel,&mut lex,s.text.trim_end().ends_with('?'))?);}
+ if proposals.is_empty(){let fallback=json!({"work":(baseline["tokens"].as_array().map(Vec::len).unwrap_or(0)as u64).saturating_mul(64),"memoryBytes":memory});let local=grant.unwrap_or(&fallback);if dialogue::scoped_predication_from_native_graphs(s,model,baseline,lattice,local,cancel)?{return Ok(true);}}
  if proposals.is_empty(){for g in std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){proposals.extend(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,s.text.trim_end().ends_with('?'))?);}}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
  if proposals.is_empty()&&s.text.trim_end().ends_with('?')&&reference_suspension::offer(s,model,baseline,lattice,memory,cancel,&mut lex,None)?{return Ok(true);}

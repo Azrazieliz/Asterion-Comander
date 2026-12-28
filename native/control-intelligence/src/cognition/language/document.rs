@@ -157,7 +157,7 @@ fn prepare_independent_spans(s:&mut Document,remaining:u64,available:u64,retaine
  if jobs.len()<2{return Ok(0);}
  let per=available.saturating_mul(3)/4/jobs.len()as u64;
  let completed=std::thread::scope(|scope|{let source=&s.source_text;let root=&s.source_root;let model=&s.model;let language=s.language.as_str();
-  let tasks=jobs.iter().map(|(a,b,id)|{let (a,b,id)=(*a,*b,id.clone());scope.spawn(move||{let reading=crate::cognition::workspace::document_open_reading_in_language(&source[a..b],root,model,None,false,language,per,cancel);(a,b,id,reading)})}).collect::<Vec<_>>();
+  let tasks=jobs.iter().map(|(a,b,id)|{let (a,b,id)=(*a,*b,id.clone());scope.spawn(move||{let _syntax_scope=control_language_structure::joint_structure::request_scope();let reading=crate::cognition::workspace::document_open_reading_in_language(&source[a..b],root,model,None,false,language,per,cancel);(a,b,id,reading)})}).collect::<Vec<_>>();
   tasks.into_iter().map(|task|task.join().map_err(|_|"E_INTERNAL: independent native document clause reader failed".to_owned())).collect::<Result<Vec<_>,String>>()
  })?;
  let mut count=0u64;for(a,b,id,reading)in completed{match reading{Ok(v)=>{let row=json!({"originalSpanId":id,"actualOriginalByteSpan":[a,b],"sourceSha256":s.source_sha256,"actualOriginalSpanSha256":asterion_store::persistence::hash(s.source_text[a..b].as_bytes()),"actualSourceScopedNativeReadCompleted":true,"reading":v,"actualIndependentParallelSourceRead":true});s.prepared_structural_spans.insert(id,row);count+=1;},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{} }}
@@ -180,6 +180,10 @@ impl DocumentExtent{
 pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{acquire_retained(q,&[],cancel)}
 pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;
+    // One source-document acquisition has a shared immutable native syntax scope.
+    // Worker threads open the same kind of local scope independently; unused
+    // diagnostics must not eagerly expand every competing dependency graph.
+    let _syntax_scope=control_language_structure::joint_structure::request_scope();
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let work=q["grant"]["work"].as_u64().unwrap_or(100000);
     let mut s=load(q,cancel)?;

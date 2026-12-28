@@ -1932,6 +1932,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         "compound-context-recover"=>compound::advance_context(s,grant,cancel)?,
         "multilingual-event-realize"=>dialogue::advance_foreign_event_response(s,grant,cancel)?,
         "answer"=>{
+            if dialogue::scoped_predication_answer(s,grant,cancel)?{return Ok(());}
             if open_dialogue::factorized_answer(s,grant,time,cancel)?{return Ok(());}
             if s.meaning["act"]=="source-reference-under-inquiry"{return open_dialogue::finish_ambiguous_source_reference(s,grant,cancel);}
             if s.meaning["act"]=="goal-deliberation"{return dialogue::goal_deliberation_finish(s,grant,cancel);}
@@ -1962,6 +1963,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 let mut lexical_grant=grant.clone();lexical_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0)));
                 if dialogue::owner_defined_lexeme_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::existential_context_query(s,&lexical_grant,cancel)?{return Ok(());}
+                if dialogue::scoped_predication_bridge(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::lexical_relation_explain(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::concept_induction_predict(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::source_event_perspective_query(s,&lexical_grant,cancel)?{return Ok(());}

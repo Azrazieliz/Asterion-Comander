@@ -20,6 +20,11 @@ pub(super) fn source_structural_analogy(s:&mut Interaction,grant:&Value,cancel:&
 pub(super) fn structural_transfer_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::advance_inference(s,grant,cancel)}
 mod source_lexical_forms;
 mod source_lexeme_context;
+mod scoped_predication;
+pub(super) fn scoped_predication_answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scoped_predication::answer(s,grant,cancel)}
+pub(super) fn scoped_predication_bridge(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scoped_predication::bridge_unknown_query(s,grant,cancel)}
+pub(super) fn scoped_predication_from_native_graphs(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scoped_predication::admit_existing(s,model,baseline,lattice,grant,cancel)}
+pub(super) fn scoped_existing_event_projection(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,lemma:&str,lexical:&Value,event:&Value,memory:u64,cancel:&AtomicBool)->Result<Option<Atom>,String>{scoped_predication::project_positive_event(s,model,graph,lemma,lexical,event,memory,cancel)}
 pub(super) fn owner_lexeme_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{source_lexeme_context::begin(s,grant,cancel)}
 pub(super) fn owner_lexeme_observe(s:&mut Interaction){if let Err(e)=source_lexeme_context::observe(s){if s.answers.is_object(){s.answers["sourceOwnerLexemeError"]=json!(e);}}}
 pub(super) fn owner_verb_candidates(s:&Interaction,model:&control_language_structure::StructureModel,surface:&str,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{source_lexeme_context::verb_candidates(s,model,surface,memory,cancel)}
