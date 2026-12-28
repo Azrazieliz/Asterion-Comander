@@ -11,6 +11,7 @@ fn prose(kind:&str,attrs:&[Value])->bool{kind.contains("prose-span")||kind.conta
 fn model_role(authority:&str)->bool{authority.contains("class-hypothesis")||authority.contains("crop-conditional-phrase")||authority.contains("conditional-phrase-hypothesis")||authority.contains("enrolled-class")||authority.contains("owner-attributed")||authority.contains("qualified-structural-association")||authority.contains("learned-original-source-role")}
 fn can_name(kind:&str,attrs:&[Value],text:&str,authority:&str)->bool{
  if !name_extent(text)||authority.contains("user")||authority.contains("objective")||authority.contains("prior-memory"){return false;}if prose(kind,attrs)&&!structured_label(kind,attrs){return false;}if kind.contains("prose-property-value"){return false;}
+ if authority=="conditional-native-independent-structural-glyph-role-reference"{return attrs.iter().any(|a|a["actualConditionalSourceRoleReferenceNotPhysicalClass"]==true&&a["actualNativeIndependentStructuralGlyphRoleEvidence"]["actualConditionalOriginalPixelRoleText"]==text);}
  if model_role(authority){return !prose(kind,attrs);}
  if authority.contains("serialized-source-text")||authority.contains("document-text")||authority.contains("ocr-hypothesis")||authority.contains("glyph"){let actual_structured=structured_label(kind,attrs);if actual_structured{return true;}if kind.contains("pixel-diagram-label")||kind.contains("original-pixel-glyph-region"){return true;}return false;}
  // Nonsemantic scene bookkeeping cues must never become object labels.

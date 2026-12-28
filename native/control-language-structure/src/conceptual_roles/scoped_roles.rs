@@ -21,9 +21,22 @@ fn family(n:&Value)->Vec<&'static str>{let t=tag(n);let r=rel(n);let p=pos(n);le
  if r=="cc"{out.push("coordination-marker");}out
 }
 fn ascend(start:u64,by_id:&BTreeMap<u64,&Value>,frames:&BTreeSet<u64>)->(Vec<u64>,Option<u64>){let mut seen=BTreeSet::new();let mut path=vec![];let mut at=start;
- while at>0&&path.len()<48&&seen.insert(at){path.push(at);if frames.contains(&at){return(path,Some(at));}let Some(n)=by_id.get(&at)else{break;};at=n["head"].as_u64().unwrap_or(0);}
+ while at>0&&seen.insert(at){path.push(at);if frames.contains(&at){return(path,Some(at));}let Some(n)=by_id.get(&at)else{break;};at=n["head"].as_u64().unwrap_or(0);}
  (path,None)
 }
+/// Index the actual nearest clause and its direct argument branch once for
+/// every source token. A direct argument's full original token membership
+/// does not require materializing every ancestor path for every token. Exact
+/// operator and inter-clause witnesses still reconstruct their actual path.
+fn clause_assignments(nodes:&BTreeMap<u64,&Value>,frames:&BTreeSet<u64>)->BTreeMap<u64,(Option<u64>,Option<u64>)>{
+ let mut memo=BTreeMap::<u64,(Option<u64>,Option<u64>)>::new();for &frame in frames{memo.insert(frame,(Some(frame),None));}
+ for &start in nodes.keys(){if memo.contains_key(&start){continue;}let mut active=BTreeSet::new();let mut path=Vec::new();let mut at=start;
+  let (owner,mut branch)=loop{if let Some(row)=memo.get(&at).copied(){break row;}if at==0||!active.insert(at){break(None,None);}let Some(node)=nodes.get(&at)else{break(None,None);};path.push(at);at=node["head"].as_u64().unwrap_or(0);};
+  while let Some(node)=path.pop(){if owner.is_some()&&branch.is_none(){branch=Some(node);}if owner.is_none(){branch=None;}memo.insert(node,(owner,branch));}
+ }
+ memo
+}
+
 /// Original grammatical operator meanings where the operator is an actual
 /// subordinate marker in this graph. Ambiguous grammatical forms retain
 /// their independent alternatives. These aren't domain vocabulary or
@@ -47,7 +60,7 @@ pub(super) fn subordinate_candidates(language:&str,marker:&Value,modified:bool)-
  }
 }
 pub(super) fn project(model:&StructureModel,graph:&Value,text:&str,offset:u64)->Result<Value>{
- let nodes=graph["tokens"].as_array().ok_or("E_SCOPE: original structural role graph")?;if nodes.len()>1024{return Err("E_RESOURCE: native scope graph token bound".into());}
+ let nodes=graph["tokens"].as_array().ok_or("E_SCOPE: original structural role graph")?;
  let mut by_id=BTreeMap::<u64,&Value>::new();let mut pins=BTreeMap::<u64,Value>::new();
  for n in nodes{let i=id(n).filter(|i|*i!=0).ok_or("E_SCOPE: original token identity")?;let pin=witness(n,text,offset).ok_or("E_SCOPE: exact source token span")?;if by_id.insert(i,n).is_some(){return Err("E_SCOPE: duplicate original token identity".into());}pins.insert(i,pin);}
  let mut child_ids=BTreeMap::<u64,Vec<u64>>::new();for (&i,n) in &by_id{child_ids.entry(n["head"].as_u64().unwrap_or(0)).or_default().push(i);}
@@ -55,12 +68,12 @@ pub(super) fn project(model:&StructureModel,graph:&Value,text:&str,offset:u64)->
  // A nominal coordination does not introduce an event frame merely by
  // sharing a dependency label. Only additional clause-shaped predictions.
  frames.extend(nodes.iter().filter(|n|is_frame(n)&&(!matches!(rel(n),"conj")||matches!(pos(n),"VERB"|"AUX")||id(n).and_then(|i|child_ids.get(&i)).is_some_and(|ids|ids.iter().any(|i|matches!(rel(by_id[i]),"cop"|"nsubj"|"csubj"))))).filter_map(id));
- let mut assignments=BTreeMap::new();for i in by_id.keys(){assignments.insert(*i,ascend(*i,&by_id,&frames));}
+ let assignments=clause_assignments(&by_id,&frames);
  let mut by_owner=BTreeMap::<u64,Vec<u64>>::new();let mut by_path=BTreeMap::<(u64,u64),Vec<u64>>::new();
- for (&i,(path,owner)) in &assignments{if let Some(clause)=owner{by_owner.entry(*clause).or_default().push(i);for head in path{by_path.entry((*clause,*head)).or_default().push(i);}}}
+ for (&i,(owner,branch)) in &assignments{if let Some(clause)=owner{by_owner.entry(*clause).or_default().push(i);if let Some(head)=branch{by_path.entry((*clause,*head)).or_default().push(i);}}}
  let mut clauses=vec![];let mut edges=vec![];let mut operators=vec![];let mut unassigned=vec![];
- for (&i,n) in &by_id{let (path,owner)=&assignments[&i];if owner.is_none(){unassigned.push(pins[&i].clone());}
-  let kinds=family(n);if !kinds.is_empty(){
+ for (&i,n) in &by_id{let (owner,_)=assignments[&i];if owner.is_none(){unassigned.push(pins[&i].clone());}
+  let kinds=family(n);if !kinds.is_empty(){let (path,_)=ascend(i,&by_id,&frames);
    let parent=n["head"].as_u64().unwrap_or(0);let immediate=by_id.get(&parent).copied();let attachment=if rel(n)=="mark"{"subordinate-clause-marker"}else if rel(n)=="cc"{"coordinate-marker"}else if kinds.contains(&"negative-quantifier")||kinds.contains(&"universal-quantifier")||matches!(rel(n),"det"|"nummod"){"nominal-restriction"}else if immediate.is_some_and(|p|matches!(pos(p),"AUX"|"VERB")){"predicate-or-auxiliary"}else{"unresolved-local-attachment"};
    operators.push(json!({"originalOperator":pins[&i],"candidateOperatorFamilies":kinds,"immediateSourceAttachment":pins.get(&parent),"nearestClauseTokenId":owner,"attachmentPathTokenIds":path,"scopeKindCandidate":attachment,"semanticScopeNotEstablished":true,"mayNotPropagateAcrossSiblingClauses":true}));
   }

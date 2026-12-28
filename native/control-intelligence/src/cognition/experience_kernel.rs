@@ -150,7 +150,7 @@ fn current_scope_features(cap:&Value,mapping:&Value,fit:&[Value])->Option<Vec<BT
  // external argument, not the outer graph-stage envelope.
  let [stage]=cap["body"]["stages"].as_array()?.as_slice()else{return None;};let fields=stage["inputShape"]["fields"].as_object()?;if fields.is_empty()||fit.is_empty(){return None;}
  let roles=mapping["inputRoles"].as_array()?.iter().filter_map(|r|Some((r["role"].as_str()?.to_owned(),r["shape"].clone()))).collect::<BTreeMap<_,_>>();
- let mut alternatives=BTreeMap::<String,Vec<String>>::new();
+ let mut alternatives=BTreeMap::<String,Vec<String>>::new();let mut relation_projection_unambiguous=true;
  for(name,target)in fields{
   let mut options=roles.iter().filter(|(_,source)|super::native_skill::compatible(source,target)).map(|(r,_)|r.clone()).collect::<Vec<_>>();
   if options.contains(name){options.retain(|r|r==name);}
@@ -158,7 +158,8 @@ fn current_scope_features(cap:&Value,mapping:&Value,fit:&[Value])->Option<Vec<BT
   // Anonymous topology is invariant under ambiguous correspondences only
   // when every alternative has the same structural observations in every
   // current original construction record. Otherwise scope reuse is unknown.
-  let exemplar=options.first()?;if options.iter().skip(1).any(|role|fit.iter().any(|r|r["input"].get(role).map(executable_scope_learning::features)!=r["input"].get(exemplar).map(executable_scope_learning::features))){return None;}
+  let exemplar=options.first()?;if options.iter().skip(1).any(|role|fit.iter().any(|r|r["input"].get(role).map(executable_scope_learning::structural_features)!=r["input"].get(exemplar).map(executable_scope_learning::structural_features))){return None;}
+  if options.iter().skip(1).any(|role|fit.iter().any(|r|r["input"].get(role)!=r["input"].get(exemplar))){relation_projection_unambiguous=false;}
   alternatives.insert(name.clone(),options);
  }
  fn augment(port:&str,options:&BTreeMap<String,Vec<String>>,assignment:&mut BTreeMap<String,String>,seen:&mut BTreeSet<String>)->bool{
@@ -166,7 +167,7 @@ fn current_scope_features(cap:&Value,mapping:&Value,fit:&[Value])->Option<Vec<BT
  }
  let mut assignment=BTreeMap::new();let mut ports=alternatives.keys().cloned().collect::<Vec<_>>();ports.sort_by_key(|r|(alternatives[r].len(),r.clone()));for port in ports{if !augment(&port,&alternatives,&mut assignment,&mut BTreeSet::new()){return None;}}
  let mut result=Vec::new();for row in fit{let mut input=BTreeMap::new();for(role,port)in &assignment{if let Some(value)=row["input"].get(role){input.insert(port.clone(),value.clone());}else if fields[port]["optional"]!=true{return None;}}
-  result.push(executable_scope_learning::features(&json!(input)));
+  result.push(if relation_projection_unambiguous{executable_scope_learning::features(&json!(input))}else{executable_scope_learning::structural_features(&json!(input))});
  }Some(result)
 }
 pub(super) fn rank_skill_references_with_structural_scope<'a>(skills:&'a Value,mapping:&Value,ledger:&Value,fit:&[Value])->Vec<(&'a str,&'a Value)>{rank_skill_references(skills,mapping,ledger,Some(fit))}
