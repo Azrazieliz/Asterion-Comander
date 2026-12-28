@@ -57,9 +57,14 @@ const CVLearnedGeometry=(()=>{
  }
  function styleDistance(a,b){return .6*Math.abs(Math.log(a.aspect/b.aspect))+.8*Math.abs(a.fillFraction-b.fillFraction)+.35*Math.abs(a.reflectionMismatch-b.reflectionMismatch)+.16*Math.abs(a.boundaryComplexity-b.boundaryComplexity)+.08*Math.abs(a.enclosedHoles-b.enclosedHoles);}
  function fillHoles(mask){const q=components(mask).holeComponents;for(const h of q)for(const i of h)mask[i]=1;}
- function apertures(mask,n){
-  if(!n)return;const b=components(mask).bounds,cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2,rx=(b[2]-b[0])*.23,ry=(b[3]-b[1])*.23,r=Math.max(2,Math.min(b[2]-b[0],b[3]-b[1])*(n===1?.19:.115));
-  for(let j=0;j<n;j++){const t=j*Math.PI*2/n-Math.PI/2,x0=cx+(n>1?rx*Math.cos(t):0),y0=cy+(n>1?ry*Math.sin(t):0);for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(Math.hypot(x-x0,y-y0)<r)mask[y*N+x]=0;}
+ function apertures(mask,meaning,profile){
+  const n=meaning.apertureCount;if(!n)return[];
+  const groups=meaning.apertureGroups?.length?meaning.apertureGroups:[{geometry:'radial',count:n,sourceGroup:null}];
+  if(typeof CVConceptual==='undefined')return null;
+  const planned=CVConceptual.apertureContours(mask,N,N,groups,meaning.explicitSymmetry,.92+(profile.dilate||0)*.05);
+  if(!planned)return null;
+  for(const hole of planned){const xs=hole.points.map(p=>p[0]),ys=hole.points.map(p=>p[1]);for(let y=Math.max(0,Math.floor(Math.min(...ys)));y<Math.min(N,Math.ceil(Math.max(...ys)));y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)));x<Math.min(N,Math.ceil(Math.max(...xs)));x++)if(CVConceptual.pointIn(x+.5,y+.5,hole.points))mask[y*N+x]=0;}
+  return planned;
  }
  function synthMask(a,b,profile,meaning){
   const mask=new Uint8Array(S),c=Math.cos(profile.angle),s=Math.sin(profile.angle),sx=Math.sqrt(clamp(meaning.aspect,.6,1.7)),sy=1/sx;
@@ -70,7 +75,7 @@ const CVLearnedGeometry=(()=>{
    if(meaning.explicitSymmetry){const qx=N-1-px;const u=sample(a,qx,py)*(1-profile.mix)+sample(b,qx,py)*profile.mix;v=(v+u)/2;}
    if(v<profile.dilate)mask[y*N+x]=1;
   }
-  if(meaning.hollow||meaning.explicitSolid){fillHoles(mask);if(meaning.hollow)apertures(mask,meaning.apertureCount);}
+  if(meaning.hollow||meaning.explicitSolid){fillHoles(mask);if(meaning.hollow)mask.aperturePrograms=apertures(mask,meaning,profile);else mask.aperturePrograms=[];}
   return mask;
  }
  function preferenceFor(profile,preferences){
@@ -88,8 +93,8 @@ const CVLearnedGeometry=(()=>{
    const ai=target!==null?target:i%rows.length,bi=(ai+1+Math.floor(i/rows.length)%Math.max(1,rows.length-1))%rows.length,
     operator=['signed-distance-morph','field-union','field-intersection'][Math.floor(i/3)%3],mix=.28+(i%3)*.22,
     profile={ai,bi,operator,mix,shift:(i%4-1.5)*2.1,warp:1.5+(i%3)*1.3,angle:(i%5-2)*.07,dilate:(i%3-1)*.65};
-   const mask=synthMask(fields[ai],fields[bi],profile,m),measured=descriptors(mask),similarities=rows.map(r=>iou(r.mask,mask)),nearest=Math.max(...similarities),style=Math.min(...rows.map(r=>styleDistance(r.measuredFeatures,measured))),
-    hard=measured.foregroundComponents===1&&(m.geometry!=='faceted'||measured.boundaryComplexity>5.2)&&measured.areaFraction>.04&&measured.areaFraction<.82&&(!m.hollow||measured.enclosedHoles===m.apertureCount)&&(!m.explicitSolid||measured.enclosedHoles===0)&&(!m.explicitSymmetry||measured.reflectionMismatch<.16),
+   const mask=synthMask(fields[ai],fields[bi],profile,m),measured=descriptors(mask),apertureTopology=typeof CVConceptual==='undefined'?null:CVConceptual.observedTopology(mask,N,N,mask.aperturePrograms||[]),similarities=rows.map(r=>iou(r.mask,mask)),nearest=Math.max(...similarities),style=Math.min(...rows.map(r=>styleDistance(r.measuredFeatures,measured))),
+    hard=measured.foregroundComponents===1&&(m.geometry!=='faceted'||measured.boundaryComplexity>5.2)&&measured.areaFraction>.04&&measured.areaFraction<.82&&(!m.hollow||measured.enclosedHoles===m.apertureCount&&!!mask.aperturePrograms&&apertureTopology?.allObservedHolesAccountedByDistinctConstructedContours===true)&&(!m.explicitSolid||measured.enclosedHoles===0)&&(!m.explicitSymmetry||measured.reflectionMismatch<.16),
     novel=nearest<.95&&nearest>.19,featureTags=[operator.replace(/-/g,' ')],
     preference=preferenceFor({features:featureTags},authorEvidence),loss=style+.65*Math.abs(nearest-.70)+preference.penalty;
    const receipt={profile,sourceBasis:[rows[ai].originalPngSha256,rows[bi].originalPngSha256],measured,sourceSilhouetteIoU:similarities,nearestOriginalMaskIoU:nearest,styleDistance:style,qualifiedGeometry:hard,distinctFromRetainedSilhouettes:novel,
@@ -107,7 +112,7 @@ const CVLearnedGeometry=(()=>{
   const observed=new Uint8Array(S);for(let y=0;y<N;y++)for(let x=0;x<N;x++)observed[y*N+x]=actual[((y*3+1)*192+x*3+1)*4+3]>100?1:0;
   if(iou(observed,best.mask)<.999)throw Error('Learned contour materialization changed the selected geometry.');
   return{asset:{name:node.id,png:cv.toDataURL('image/png').split(',')[1]},program:{id:node.id,label:node.label,meaning:m,ink:pigment,baseHue,sourcePigment:p.pigments[0],sourceHue:originalHue,paletteAdaptedToObjective:global.toneConstrained||explicitHue!==null,generatedOriginalProgram:true,realWorldLikenessEstablished:false,
-   learnedContourOperatorsUsed:true,learnedModelDigest:vocabulary.digest,sourceBasis:best.receipt.sourceBasis,selectedOperator:best.profile,actualTopology:descriptors(observed),nearestOriginalMaskIoU:best.nearest,attempts,
+   learnedContourOperatorsUsed:true,learnedModelDigest:vocabulary.digest,sourceBasis:best.receipt.sourceBasis,selectedOperator:best.profile,actualTopology:{...descriptors(observed),...(typeof CVConceptual==='undefined'?{}:CVConceptual.observedTopology(observed,N,N,best.mask.aperturePrograms||[]))},nearestOriginalMaskIoU:best.nearest,attempts,
    exactSourceNameConceptHypothesis:target!==null?rows[target].sourceName:null,sourceNameDoesNotEstablishObjectIdentity:true,geometryNoveltyMeasuredNotArtisticQuality:true,actualRasterMaterializationObserved:true}};
  }
  return{learn,reopen,synthesize,descriptors,pack,unpack};

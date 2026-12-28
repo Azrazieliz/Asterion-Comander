@@ -111,10 +111,28 @@ fn source_relationships(contract:&Value)->Vec<Value>{
 // Acquisition identity belongs to that exact admitted source clause, never to
 // the particular query vocabulary which led us to it. This separates shared
 // interpretation from the many obligations that may depend on it.
-fn select_source_clause(row:&Value,terms:&BTreeSet<String>)->Option<Value>{
+fn select_source_clauses(row:&Value,terms:&BTreeSet<String>)->Vec<Value>{
+ let source=&row["actualOriginalSourceWitness"];let Some(root)=row["sourceRoot"].as_str()else{return vec![];};let mut inventory=Vec::<(usize,Value)>::new();let mut seen=BTreeSet::new();
+ for (ordinal,block) in std::iter::once(source).chain(row["actualAdjacentOriginalSourceContext"].as_array().into_iter().flatten()).enumerate(){
+  let Some(text)=block["exactOriginalText"].as_str()else{continue;};let Some(base)=block["exactOriginalByteSpan"][0].as_u64()else{continue;};
+  if block["originalSpanSha256"]!=sha(text){continue;}
+  for(a,b,_)in spans(text,false){
+   let Some(raw)=text.get(a..b).filter(|v|v.split_whitespace().count()>=3)else{continue;};let overlap=terms.intersection(&words(raw)).count();
+   let modifiers=role_signals(raw);let dependent=modifiers.iter().any(|m|matches!(m["observedSourceRoleSignal"].as_str(),Some("conditional-marker"|"exception-marker"|"temporal-marker"|"restriction-or-negation-marker"|"permission-marker"|"requirement-or-recommendation-marker")));
+   // The adjacent original clause is an evidence candidate, not an
+   // invented attachment. A qualifier can have no repeated topic words.
+   if overlap==0&&!dependent{continue;}let Some(first)=base.checked_add(a as u64)else{continue;};let Some(end)=base.checked_add(b as u64)else{continue;};if !seen.insert((first,end)){continue;}
+   let score=overlap.saturating_mul(8).saturating_add(if ordinal==0{3}else{0}).saturating_add(if dependent{4}else{0});
+   inventory.push((score,json!({"actualOriginalSourceRoot":root,"actualOriginalSourceSha256":source["actualSelectedSourceSha256"],"actualOriginalSourceScopeDigest":source["actualSourceScopeDigest"],"exactOriginalClauseByteSpan":[first,end],"exactOriginalClauseSha256":sha(raw),"exactOriginalClauseText":raw})));
+  }
+ }
+ inventory.sort_by(|a,b|b.0.cmp(&a.0).then(a.1["exactOriginalClauseByteSpan"][0].as_u64().cmp(&b.1["exactOriginalClauseByteSpan"][0].as_u64())));
+ inventory.into_iter().map(|(_,v)|v).collect()
+}
+fn select_legacy_source_clause(row:&Value,terms:&BTreeSet<String>)->Option<Value>{
  let source=&row["actualOriginalSourceWitness"];let text=source["exactOriginalText"].as_str()?;let base=source["exactOriginalByteSpan"][0].as_u64()?;let root=row["sourceRoot"].as_str()?;
  let mut clauses=spans(text,false);clauses.retain(|(a,b,_)|text.get(*a..*b).is_some_and(|v|v.split_whitespace().count()>=3&&v.len()<=800));
- clauses.sort_by_key(|(a,b,_)|std::cmp::Reverse(terms.intersection(&words(&text[*a..*b])).count()));let (a,b,_)=clauses.first().copied()?;let raw=text.get(a..b)?;if terms.is_disjoint(&words(raw)){return None;}
+ clauses.sort_by_key(|(a,b,_)|std::cmp::Reverse(terms.intersection(&words(&text[*a..*b])).count()));let(a,b,_)=clauses.first().copied()?;let raw=text.get(a..b)?;if terms.is_disjoint(&words(raw)){return None;}
  Some(json!({"actualOriginalSourceRoot":root,"actualOriginalSourceSha256":source["actualSelectedSourceSha256"],"actualOriginalSourceScopeDigest":source["actualSourceScopeDigest"],"exactOriginalClauseByteSpan":[base.checked_add(a as u64)?,base.checked_add(b as u64)?],"exactOriginalClauseSha256":sha(raw),"exactOriginalClauseText":raw}))
 }
 fn clause_key(clause:&Value)->String{sha(&json!([clause["actualOriginalSourceRoot"],clause["actualOriginalSourceSha256"],clause["actualOriginalSourceScopeDigest"],clause["exactOriginalClauseByteSpan"],clause["exactOriginalClauseSha256"]]).to_string())}
@@ -174,16 +192,18 @@ fn acquire_frozen_clause(s:&Interaction,clause:&Value,memory:u64,c:&AtomicBool)-
 // clauses; no extra expensive computation budget is added.
 fn semantic_work_plan(facets:&[Value],retrieval:&[BTreeSet<String>],work_grant:u64,memory:u64)->(Vec<Value>,usize){
  let mut work:Vec<Value>=Vec::new();let mut keyed=BTreeMap::<String,usize>::new();let mut deferred=BTreeSet::<String>::new();
- // One original clause can fulfill several independently interpreted facets.
- // Allocate round-robin across facet rankings, charge actual original bytes,
- // and preserve an explicit incomplete receipt for unselected source scopes.
- let max_candidates=facets.iter().filter_map(|v|v["actualRelevantOriginalSources"].as_array().map(Vec::len)).max().unwrap_or(0);
  let allowance=(work_grant/512).min(memory/(16<<10)) as usize;
- let mut used=0usize;
- for index in 0..max_candidates{for (facet,terms) in retrieval.iter().enumerate(){let Some(row)=facets.get(facet).and_then(|v|v["actualRelevantOriginalSources"].get(index))else{continue;};let Some(clause)=select_source_clause(row,terms)else{continue;};let key=clause_key(&clause);let binding=json!({"facetIndex":facet,"selectedSourceIndex":index,"actualOriginalRetrievalTerms":terms});
+ let mut used=0usize;let mut inventories=Vec::new();
+ for(facet,terms)in retrieval.iter().enumerate(){for(index,row)in facets.get(facet).and_then(|v|v["actualRelevantOriginalSources"].as_array()).into_iter().flatten().enumerate(){let clauses=select_source_clauses(row,terms);if !clauses.is_empty(){inventories.push((facet,index,terms,clauses));}}}
+ // Fair clause-by-clause admission preserves later conditions and alternate
+ // source statements through their own exact continuations. Repeated
+ // references to an already admitted original clause share its receipt.
+ let max=inventories.iter().map(|(_,_,_,v)|v.len()).max().unwrap_or(0);
+ for ordinal in 0..max{for(facet,index,terms,clauses)in &inventories{
+  let Some(clause)=clauses.get(ordinal)else{continue;};let key=clause_key(clause);let binding=json!({"facetIndex":facet,"selectedSourceIndex":index,"selectedOriginalClauseOrdinal":ordinal,"actualOriginalRetrievalTerms":terms});
   if let Some(&i)=keyed.get(&key){if let Some(bindings)=work[i]["bindings"].as_array_mut(){bindings.push(binding);}continue;}
   let cost=1+clause["exactOriginalClauseText"].as_str().map_or(0,str::len)/160;
-  if used.saturating_add(cost)>allowance{deferred.insert(key);continue;}used+=cost;keyed.insert(key,work.len());work.push(json!({"cacheKey":clause_key(&clause),"exactSelectedClause":clause,"bindings":[binding]}));
+  if used.saturating_add(cost)>allowance{deferred.insert(key);continue;}used+=cost;keyed.insert(key,work.len());work.push(json!({"cacheKey":clause_key(clause),"exactSelectedClause":clause,"bindings":[binding]}));
  }}
  (work,deferred.len())
 }
@@ -216,11 +236,12 @@ pub(super) fn scoped_discourse(s:&mut Interaction,grant:&Value,c:&AtomicBool,for
   if i>0{let best=&candidates[0];let disjoint_source=r.root!=best.root;let novel_terms=r.terms.difference(&best.terms).count();if r.lexical<best.lexical*0.65||(!disjoint_source&&novel_terms==0){continue;}}
   parse_inputs.insert(key,r.content.clone());
  }}
- let src_model=if model.language=="en"{Some(model)}else{embedded::model(memory/2).ok()};if let Some(source_model)=src_model{graph_cache=independent_source_structures(source_model,&parse_inputs,memory,c)?;}
+ let src_model=if model.language=="en"{Some(model)}else{embedded::model(memory/2).ok()};if !defer_semantics{if let Some(source_model)=src_model{graph_cache=independent_source_structures(source_model,&parse_inputs,memory,c)?;}}
  for ((obligation,terms,scope,retrieval,candidate_mappings),candidates) in prepared.into_iter().zip(pools){stop(c)?;let query_contract=json!({"candidateObligations":[obligation]});let mut ranked=vec![];
   for r in candidates{stop(c)?;if r.conditional||r.modality=="typed-original-document-field"{continue;}let key=sha(&r.content);let local=graph_cache.get(&key).cloned().unwrap_or(Value::Null);let graph_pin=sha(&local.to_string());if !local.is_null()&&!canonical_graphs.contains_key(&graph_pin){canonical_graphs.insert(graph_pin.clone(),compact_contract_view(&local));}let aligned=if model.language=="en"{alignment(model,&query_contract,&local,&mut lexical_memo)}else{Value::Null};let score=r.lexical+aligned["actualNativeRoleAlignmentAlternatives"][0]["conditionalRoleRelevanceScore"].as_f64().unwrap_or(0.).max(0.)*0.65;let exact=terms.intersection(&r.terms).cloned().collect::<Vec<_>>();let contextual_hits=prior_terms.intersection(&r.terms).cloned().collect::<Vec<_>>();let inferred_hits=retrieval.difference(&terms).filter(|v|r.terms.contains(*v)).cloned().collect::<Vec<_>>();ranked.push((score+exact.len()as f64*0.8,json!({"sourceRoot":r.root,"sourceModality":r.modality,"actualOriginalSourceWitness":r.scope,"actualAdjacentOriginalSourceContext":r.context,"actualExactSharedQueryTerms":exact,"conditionalInterlingualOrPriorTopicMatches":inferred_hits,"actualRevalidatedPriorTopicMatches":contextual_hits,"actualRoleAlignedRelevance":aligned,"actualCandidateRelevanceScore":score,"actualSourceRoleGraphReference":if local.is_null(){Value::Null}else{json!(graph_pin)},"actualOriginalSourceStructuralRelationships":source_relationships(&local),"conditionalSourceRecognition":false,"sourceClaimTruthOrEntailmentEstablished":false,"externalEffectsAuthorized":false})));}
   ranked.sort_by(|a,b|b.0.total_cmp(&a.0));let mut covered=BTreeSet::new();let mut represented_roots=BTreeSet::new();let mut represented_terms=BTreeSet::new();let mut selected=vec![];let mut admitted_bytes=0u64;let per_facet=memory/(64*total.max(1) as u64);let highest=ranked.first().map_or(0.,|p|p.0);
- for(score,r)in ranked{if score<highest*0.55{continue;}if !covered.insert(r["actualOriginalSourceWitness"].to_string()){continue;}let root=r["sourceRoot"].as_str().unwrap_or("").to_owned();let hits=r["actualExactSharedQueryTerms"].as_array().into_iter().flatten().chain(r["conditionalInterlingualOrPriorTopicMatches"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let novel_root=!represented_roots.contains(&root);let novel_terms=!hits.is_subset(&represented_terms);let structurally_new=r["actualOriginalSourceStructuralRelationships"].as_array().is_some_and(|a|!a.is_empty())&&!selected.iter().any(|x:&Value|x["actualOriginalSourceStructuralRelationships"]==r["actualOriginalSourceStructuralRelationships"]);
+ for(score,r)in ranked{if score<highest*0.55{continue;}if !covered.insert(r["actualOriginalSourceWitness"].to_string()){continue;}let root=r["sourceRoot"].as_str().unwrap_or("").to_owned();let hits=r["actualExactSharedQueryTerms"].as_array().into_iter().flatten().chain(r["conditionalInterlingualOrPriorTopicMatches"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let novel_root=!represented_roots.contains(&root);let novel_terms=!hits.is_subset(&represented_terms);let related_context=r["actualAdjacentOriginalSourceContext"].as_array().into_iter().flatten().filter_map(|v|v["exactOriginalText"].as_str()).any(|t|role_signals(t).iter().any(|m|matches!(m["observedSourceRoleSignal"].as_str(),Some("conditional-marker"|"exception-marker"|"temporal-marker"|"restriction-or-negation-marker"))));
+ let structurally_new=r["actualOriginalSourceStructuralRelationships"].as_array().is_some_and(|a|!a.is_empty())&&!selected.iter().any(|x:&Value|x["actualOriginalSourceStructuralRelationships"]==r["actualOriginalSourceStructuralRelationships"])||related_context&&!selected.iter().any(|x:&Value|x["actualAdjacentOriginalSourceContext"]==r["actualAdjacentOriginalSourceContext"]);
   if selected.len()>0&&!novel_root&&!novel_terms&&!structurally_new{continue;}let extent=crate::cognition::workspace::serialized_extent(&r)?;if admitted_bytes.saturating_add(extent)>per_facet{continue;}admitted_bytes+=extent;represented_roots.insert(root);represented_terms.extend(hits);selected.push(r);
  }facet_retrieval.push(retrieval);selected_graphs.extend(selected.iter().filter_map(|r|r["actualSourceRoleGraphReference"].as_str().map(str::to_owned)));original_sources.extend(selected.iter().filter_map(|r|r["sourceRoot"].as_str().map(str::to_owned)));result.push(json!({"originalRequestFacet":scope,"actualOriginalRequestObligation":obligation,"queryEvidenceTerms":terms,"conditionalOriginalInterlingualLexicalWitnesses":candidate_mappings,"actualRevalidatedPriorTopicContext":prior,"actualRelevantOriginalSources":selected,"sourceCoverageState":if selected.is_empty(){"not-established"}else{"candidate-source-passages-recovered"},"semanticFulfillmentNotEstablishedByRetrieval":true}));
  }
@@ -262,7 +283,9 @@ pub(super) fn advance_deferred(s:&Interaction,plan:&mut Value,next:usize,cache:&
  for binding in bindings{stop(c)?;let facet=binding["facetIndex"].as_u64().ok_or("E_INTEGRITY: source facet index")? as usize;let index=binding["selectedSourceIndex"].as_u64().ok_or("E_INTEGRITY: source selection index")? as usize;
   let row=plan["actualRequestFacets"].get(facet).and_then(|v|v["actualRelevantOriginalSources"].get(index)).ok_or("E_INTEGRITY: deferred original source row")?;let witness=&row["actualOriginalSourceWitness"];let root=row["sourceRoot"].as_str().ok_or("E_INTEGRITY: deferred original source root")?;let a=witness["exactOriginalByteSpan"][0].as_u64().ok_or("E_INTEGRITY: deferred original source start")? as usize;let b=witness["exactOriginalByteSpan"][1].as_u64().ok_or("E_INTEGRITY: deferred original source end")? as usize;
   let admitted=docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==root&&d["sourceSha256"]==witness["actualSelectedSourceSha256"]&&d["sourceScopeDigest"]==witness["actualSourceScopeDigest"]&&d["originalText"].as_str().and_then(|t|t.get(a..b))==witness["exactOriginalText"].as_str());if !admitted{return Err("E_SCOPE: deferred original source changed or was withdrawn".into());}
-  let terms=binding["actualOriginalRetrievalTerms"].as_array().ok_or("E_INTEGRITY: deferred exact retrieval terms")?.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let Some(clause)=select_source_clause(row,&terms)else{if legacy{return Ok(Some(next+1));}return Err("E_INTEGRITY: selected original clause no longer reproducible".into());};
+  let terms=binding["actualOriginalRetrievalTerms"].as_array().ok_or("E_INTEGRITY: deferred exact retrieval terms")?.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let clause=if let Some(ordinal)=binding["selectedOriginalClauseOrdinal"].as_u64(){select_source_clauses(row,&terms).into_iter().nth(ordinal as usize)}else{select_legacy_source_clause(row,&terms)};let Some(clause)=clause else{if legacy{return Ok(Some(next+1));}return Err("E_INTEGRITY: selected original clause no longer reproducible".into());};
+  let ca=clause["exactOriginalClauseByteSpan"][0].as_u64().ok_or("E_INTEGRITY: exact selected clause start")? as usize;let cb=clause["exactOriginalClauseByteSpan"][1].as_u64().ok_or("E_INTEGRITY: exact selected clause end")? as usize;
+  if !docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==root&&d["sourceSha256"]==clause["actualOriginalSourceSha256"]&&d["sourceScopeDigest"]==clause["actualOriginalSourceScopeDigest"]&&d["originalText"].as_str().and_then(|t|t.get(ca..cb))==clause["exactOriginalClauseText"].as_str()){return Err("E_SCOPE: exact source clause context changed or withdrawn".into());}
   if !legacy&&clause!=item["exactSelectedClause"]{return Err("E_INTEGRITY: shared original source clause changed".into());}if selected_clause.as_ref().is_some_and(|prior|prior!=&clause){return Err("E_INTEGRITY: shared original clauses differ".into());}selected_clause=Some(clause);dependents.push((facet,index));
  }
  let clause=selected_clause.ok_or("E_INTEGRITY: deferred exact original clause")?;let key=clause_key(&clause);if !legacy&&item["cacheKey"].as_str()!=Some(key.as_str()){return Err("E_INTEGRITY: exact source semantic work identity changed".into());}
@@ -270,7 +293,7 @@ pub(super) fn advance_deferred(s:&Interaction,plan:&mut Value,next:usize,cache:&
  // Canonical receipts contain the source once; each facet keeps its own
  // independent retrieval evidence and a reference, never a proof of coverage.
  let reference=sha(&receipt.to_string());plan["actualCanonicalFocusedSemanticReceipts"][&reference]=receipt;
- for (facet,index) in dependents{plan["actualRequestFacets"][facet]["actualRelevantOriginalSources"][index]["actualFocusedOriginalSemanticAcquisitionReference"]=json!(reference);}
+ for (facet,index) in dependents{let row=&mut plan["actualRequestFacets"][facet]["actualRelevantOriginalSources"][index];if row["actualFocusedOriginalSemanticAcquisitionReference"].is_null(){row["actualFocusedOriginalSemanticAcquisitionReference"]=json!(reference);}if !row["actualFocusedOriginalSemanticAcquisitionReferences"].is_array(){row["actualFocusedOriginalSemanticAcquisitionReferences"]=json!([]);}let values=row["actualFocusedOriginalSemanticAcquisitionReferences"].as_array_mut().unwrap();let value=json!(reference);if !values.contains(&value){values.push(value);}}
  Ok(Some(next+1))
 }
 pub(super) fn complete_deferred(s:&Interaction,mut plan:Value,cache:&BTreeMap<String,Value>,c:&AtomicBool)->Result<Value,String>{

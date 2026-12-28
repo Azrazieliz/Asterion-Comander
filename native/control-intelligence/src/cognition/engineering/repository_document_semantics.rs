@@ -67,25 +67,26 @@ fn witness(p:&Port,rule:&Value,seed:usize)->Option<Value>{let shape=&p.signature
 // callable. Resolve by the exact linked identity, not merely its spelling.
 // If independent original documentation defines that helper's result, use
 // that requirement rather than propagating its possibly defective behavior.
-fn expectation(rules:&[Value],input:&Value,ports:&BTreeMap<String,Port>,all_rules:&BTreeMap<String,Vec<Value>>,active:&mut BTreeSet<String>,evidence:&mut Vec<Value>,b:&mut Budget,c:&AtomicBool)->Result<Option<(Value,Vec<Value>)>,String>{
+fn expectation(rules:&[Value],input:&Value,ports:&BTreeMap<String,Port>,known:&BTreeMap<String,(Value,Value)>,all_rules:&BTreeMap<String,Vec<Value>>,active:&mut BTreeSet<String>,evidence:&mut Vec<Value>,b:&mut Budget,c:&AtomicBool)->Result<Option<(Value,Vec<Value>)>,String>{
  let mut found:Option<Value>=None;let mut ids=vec![];
  for rule in rules{
   if !meaning::covers(rule,input){continue;}
   let expected=meaning::expected_for_input_contextual(rule,input,|target,args|{
    let Some(name)=target["portIdentity"].as_str()else{return Ok(None);};
-   let Some(helper)=ports.get(name)else{return Ok(None);};
-   if target["entry"]!=helper.entry||target["inputProjection"]!=helper.signature["inputProjection"]||target["returnProjection"]!=helper.signature["returnProjection"]||!source_projection::matches(&helper.signature["inputProjection"],args)?{return Ok(None);}
+   let Some((entry,signature))=known.get(name)else{return Ok(None);};
+   if target["entry"]!=*entry||target["inputProjection"]!=signature["inputProjection"]||target["returnProjection"]!=signature["returnProjection"]||!source_projection::matches(&signature["inputProjection"],args)?{return Ok(None);}
    if !active.insert(name.to_owned()){return Ok(None);}
    let result=(||->Result<Option<Value>,String>{
     let documented=all_rules.get(name).map(Vec::as_slice).unwrap_or(&[]);
     let applicable=documented.iter().any(|r|meaning::covers(r,args));
-    if let Some((value,ids))=expectation(documented,args,ports,all_rules,active,evidence,b,c)?{
-     if !source_projection::matches_value_shape(&helper.signature["returnProjection"]["shape"],&value)?{return Ok(None);}
-     evidence.push(json!({"actualOriginalHelperIdentity":name,"actualOriginalHelperEntry":helper.entry,"input":args,"actualOriginalHelperDocumentaryContractIds":ids,"output":value,"actualHelperOutputDerivedFromOriginalRequirement":true}));
+    if let Some((value,ids))=expectation(documented,args,ports,known,all_rules,active,evidence,b,c)?{
+     if !source_projection::matches_value_shape(&signature["returnProjection"]["shape"],&value)?{return Ok(None);}
+     evidence.push(json!({"actualOriginalHelperIdentity":name,"actualOriginalHelperEntry":entry,"input":args,"actualOriginalHelperDocumentaryContractIds":ids,"output":value,"actualHelperOutputDerivedFromOriginalRequirement":true}));
      return Ok(Some(value));
     }
     // A documented but unresolved operand is not an independent oracle.
     if applicable{return Ok(None);}
+    let Some(helper)=ports.get(name)else{return Ok(None);};
     let Some(actual)=observed_execution(helper,args,b,c)?else{return Ok(None);};
     evidence.push(json!({"actualOriginalHelperIdentity":name,"actualOriginalHelperEntry":helper.entry,"input":args,"output":actual["output"],"actualOriginalHelperNativeReceipt":actual["receipt"],"actualHelperOutputObservedNotIndependentlyQualified":true}));
     Ok(Some(actual["output"].clone()))
@@ -110,7 +111,18 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
  let docs=original_documentation::inventory(s,m/4,c)?;
  let mut requirement_ports=ports.iter().map(|(name,p)|(name.clone(),(p.entry.clone(),p.signature.clone()))).collect::<BTreeMap<_,_>>();
  for (d,_) in &unlinked{if let Some(signature)=source_port_inventory::declared_from_source(s,d,&q["grant"],&mut b,c)?{requirement_ports.insert(d.name.clone(),(d.entry.clone(),signature));}}
- let req=source_requirements(&objective,&docs,&requirement_ports,&original_callable_catalog(&ports),c,&mut b)?;
+ let mut callable_catalog=original_callable_catalog(&ports);
+ // Typed original missing declarations are valid names and signatures for
+ // documentary computation composition, not observed executable helpers.
+ for(d,_)in &unlinked{let Some((entry,signature))=requirement_ports.get(&d.name)else{continue;};
+  let projection=&signature["inputProjection"];let order=d.indexed["declaredValueSignature"]["parameters"].as_array().and_then(|rows|{
+   let names=rows.iter().map(|v|v["name"].as_str().or_else(||v.as_str()).map(str::to_owned)).collect::<Option<Vec<_>>>()?;
+   let fields=projection["shape"]["fields"].as_object()?;let unique=names.iter().collect::<BTreeSet<_>>();
+   (names.len()==fields.len()&&unique.len()==names.len()&&names.iter().all(|n|fields.contains_key(n))).then_some(names)
+  });
+  callable_catalog.push(json!({"portIdentity":d.name,"entry":entry,"inputProjection":projection,"returnProjection":signature["returnProjection"],"parameterOrder":order,"originalExecutableBodyEstablished":false}));
+ }
+ let req=source_requirements(&objective,&docs,&requirement_ports,&callable_catalog,c,&mut b)?;
  let unlinked_receipts=unlinked.iter().map(|(d,error)|json!({"originalDeclaration":d.entry,"declarationIdentity":d.name,"actualOriginalLinkFailure":error,"executableSourceNotEstablished":true,"originalTypedDeclaration":requirement_ports.get(&d.name).map(|p|&p.1)})).collect::<Vec<_>>();
  // No supported requirement means preserve the ordinary repository discovery
  // path. Partial/ambiguous meanings of admitted requirements remain visible.
@@ -123,47 +135,63 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
   let signature=requirement_ports.get(&declaration.name)?.1.clone();let rules=req.by_port.get(&declaration.name)?;
   Some((declaration.clone(),signature,rules.clone()))
  }).collect::<Vec<_>>();
- if !targets.is_empty(){
-  if let Some(mut result)=super::missing_contract::propose_joint(s,&targets,m,&mut b,c)?{
-   result["originalObjective"]=json!(objective);result["originalObjectiveEvidence"]=req.receipt.clone();
-   result["actualUnlinkedOriginalDeclarations"]=json!(unlinked_receipts);
-   result["actualOriginalOtherDocumentedCallableRequirements"]=json!(req.by_port.keys().filter(|name|!targets.iter().any(|(d,_,_)|&d.name==*name)).collect::<Vec<_>>());
-   result["actualOriginalWholeObjectiveFulfillmentEstablished"]=json!(false);result["completeOriginalIntentMapped"]=json!(false);
-   result["receipt"]=b.receipt();result["complete"]=json!(true);result["objectiveComplete"]=json!(false);
-   return Ok(Some(result));
-  }
- }
  let mut cases=vec![];let mut used=BTreeSet::new();let mut coverage=BTreeSet::<String>::new();let mut unknown=vec![];let mut fitted=0;
  for(n,p)in &ports{let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);for input in samples(p,rules,0,48){
-   let mut helper_evidence=vec![];let mut active=BTreeSet::from([n.clone()]);if let Some((want,ids))=expectation(rules,&input,&ports,&req.by_port,&mut active,&mut helper_evidence,&mut b,c)?{for id in &ids{if let Some(s)=id.as_str(){coverage.insert(s.into());}}let reference=json!({"actualOriginalDocumentaryContractIds":ids,"actualOriginalDocumentarySourceRequirements":req.receipt["derivedRequirements"].as_array().into_iter().flatten().filter(|r|r["publicPort"].as_str()==Some(n.as_str())&&ids.iter().any(|id|id==&r["rule"]["id"])).collect::<Vec<_>>(),"actualOriginalExpectedContractValue":want,"actualOriginalHelperEvidence":helper_evidence,"actualIndependentReferenceExecutionEstablished":false,"actualOriginalDocumentationDerivedFitHypothesis":true});add_case(&mut cases,&mut used,n,&input,&want,"native-derived-original-objective-or-documentation-contract",&reference,p,&mut b,c)?;fitted+=1;}
+   let mut helper_evidence=vec![];let mut active=BTreeSet::from([n.clone()]);if let Some((want,ids))=expectation(rules,&input,&ports,&requirement_ports,&req.by_port,&mut active,&mut helper_evidence,&mut b,c)?{for id in &ids{if let Some(s)=id.as_str(){coverage.insert(s.into());}}let reference=json!({"actualOriginalDocumentaryContractIds":ids,"actualOriginalDocumentarySourceRequirements":req.receipt["derivedRequirements"].as_array().into_iter().flatten().filter(|r|r["publicPort"].as_str()==Some(n.as_str())&&ids.iter().any(|id|id==&r["rule"]["id"])).collect::<Vec<_>>(),"actualOriginalExpectedContractValue":want,"actualOriginalHelperEvidence":helper_evidence,"actualIndependentReferenceExecutionEstablished":false,"actualOriginalDocumentationDerivedFitHypothesis":true});add_case(&mut cases,&mut used,n,&input,&want,"native-derived-original-objective-or-documentation-contract",&reference,p,&mut b,c)?;fitted+=1;}
    else if let Some(before)=observe(p,&input,&mut b,c)?{unknown.push((n.clone(),input,before));}
  }}
- let unexercised=req.by_port.values().flatten().filter(|r|!coverage.contains(r["id"].as_str().unwrap_or(""))).map(|r|r["id"].clone()).collect::<Vec<_>>();
  // Unknown downstream behaviors are not presumed correct or wrong. They
  // are assessed after freeze independently from explicit contract fitting.
  let mut investigation=b.investigation_slice(2)?;
  let attempted=search(q,s,&hashes,&ports,&cases,&mut investigation,c);b.settle_investigation(&investigation)?;
  let (mut result,mut frozen)=match attempted{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>(receipt_state("native-repository-repair-unresolved-under-declared-search",cases.iter().filter(|r|r.before.as_ref()!=Some(&r.expected)).count(),&ports,&cases,&b),None),Err(e)=>return Err(e)};
- if frozen.is_none()&&matches!(result["state"].as_str(),Some("native-repository-repair-unresolved-under-declared-search"|"native-repository-source-alternative-scope-exceeded")){
+ if targets.is_empty()&&frozen.is_none()&&matches!(result["state"].as_str(),Some("native-repository-repair-unresolved-under-declared-search"|"native-repository-source-alternative-scope-exceeded")){
   if let Some((candidate,evidence))=super::missing_contract::propose_linked_joint(s,&ports,&req.by_port,&cases,&unknown,m,&mut b,c)?{
    result["actualPriorLocalCausalSourceSearchState"]=result["state"].clone();result["state"]=json!("native-complete-original-documentary-computation-candidate-frozen");result["actualNativeWholeComputationSourceReification"]=evidence;result["frozenSourceCandidateDigest"]=json!(candidate.pin);frozen=Some(candidate);
   }
  }
+ if !targets.is_empty(){
+  match super::missing_contract::propose_mixed_joint(s,&targets,&ports,&req.by_port,&cases,&unknown,frozen.as_ref(),m,&mut b,c)?{
+   Some((candidate,evidence))=>{
+    for row in evidence["actualReopenedMissingAndBlockedSourceObservations"].as_array().into_iter().flatten(){
+     for rule in row["actualOriginalDocumentaryRules"].as_array().into_iter().flatten(){if let Some(id)=rule["id"].as_str(){coverage.insert(id.to_owned());}}
+    }
+    result["actualPriorLinkedSourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-mixed-missing-and-linked-source-candidate-frozen");result["actualNativeMixedSourceTransactionEvidence"]=evidence;result["frozenSourceCandidateDigest"]=json!(candidate.pin);frozen=Some(candidate);
+   },
+   None=>{result["actualPriorLinkedSourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-mixed-requirement-transaction-unresolved");result["actualWholeSourceCandidateNotEstablished"]=json!(true);frozen=None;}
+  }
+ }
+ let unexercised=req.by_port.values().flatten().filter(|r|!coverage.contains(r["id"].as_str().unwrap_or(""))).map(|r|r["id"].clone()).collect::<Vec<_>>();
  result["schema"]=json!("asterion.control.documented-repository-objective-repair/1");result["nativeDocumentedCandidate"]=json!(true);result["originalObjective"]=json!(objective);result["originalObjectiveEvidence"]=req.receipt;result["actualUnlinkedOriginalDeclarations"]=json!(unlinked_receipts);result["allOriginalDeclaredCallableImplementationsLinked"]=json!(unlinked.is_empty());result["explicitOwnerObjectiveRules"]=json!(req.explicit_objective_rules);result["actualContractFittingInvocations"]=json!(fitted);result["unexercisedOriginalContractIds"]=json!(unexercised);result["objectiveNaturalLanguageInterpretationProven"]=json!(false);result["independentReferenceSourceSupplied"]=json!(false);result["complete"]=json!(true);result["objectiveComplete"]=json!(false);result["originalSnapshotModified"]=json!(false);
- if fitted==0{result["state"]=json!("native-original-documentation-no-valid-typed-contract-witnesses");return Ok(Some(result));}
+ if fitted==0&&frozen.is_none(){result["state"]=json!("native-original-documentation-no-valid-typed-contract-witnesses");return Ok(Some(result));}
  let Some(frozen)=frozen else{return Ok(Some(result));};
  let mut documentary_replay=vec![];let mut authored_replay=vec![];let mut downstream_changes=vec![];let mut all=unexercised.is_empty();let mut disjoint_authored=0;
  for(n,p)in &ports{let updated=&frozen.next[n];let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);
-  for input in samples(p,rules,101,48){if used.contains(&(n.clone(),input.to_string())){continue;}let mut helper_evidence=vec![];let mut active=BTreeSet::from([n.clone()]);if let Some((want,ids))=expectation(rules,&input,&ports,&req.by_port,&mut active,&mut helper_evidence,&mut b,c)?{let actual=observe(updated,&input,&mut b,c)?;let matched=actual.as_ref()==Some(&want);all&=matched;documentary_replay.push(json!({"port":n,"input":input,"expected":want,"candidate":actual,"matched":matched,"contractIds":ids,"actualOriginalHelperEvidence":helper_evidence,"independentlyAuthoredEvaluation":false}));}}
+  for input in samples(p,rules,101,48){if used.contains(&(n.clone(),input.to_string())){continue;}let mut helper_evidence=vec![];let mut active=BTreeSet::from([n.clone()]);if let Some((want,ids))=expectation(rules,&input,&ports,&requirement_ports,&req.by_port,&mut active,&mut helper_evidence,&mut b,c)?{let actual=observe(updated,&input,&mut b,c)?;let matched=actual.as_ref()==Some(&want);all&=matched;documentary_replay.push(json!({"port":n,"input":input,"expected":want,"candidate":actual,"matched":matched,"contractIds":ids,"actualOriginalHelperEvidence":helper_evidence,"independentlyAuthoredEvaluation":false}));}}
   // Only here, after the source candidate digest is frozen, extract actual
   // separately authored original assertion expectations.
   for row in authored::discover(s,&p.entry,&p.binding,m/4,c)?.0{let ev=&row["evidence"];let input=&ev["input"];let want=&ev["expected"]["value"];let actual=observe(updated,input,&mut b,c)?;let matched=actual.as_ref()==Some(want);all&=matched;let disjoint=!used.contains(&(n.clone(),input.to_string()));if disjoint{disjoint_authored+=1;}
    authored_replay.push(json!({"port":n,"originalSourceEvidence":ev,"input":input,"expected":want,"candidate":actual,"matched":matched,"inputNotUsedForSemanticFitting":disjoint}));}
  }
+ // The original authored evidence partition is opened only after the
+ // mixed candidate is frozen, also for formerly unlinked declarations.
+ if result["actualNativeMixedSourceTransactionEvidence"].is_object(){
+  for(d,_,_)in &targets{
+   let updated=match link(&frozen.revised,d,m,c,&mut b){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),_=>{all=false;continue;}};
+   for row in authored::discover(s,&updated.entry,&updated.binding,m/4,c)?.0{
+    let ev=&row["evidence"];let input=&ev["input"];let want=&ev["expected"]["value"];let actual=observe(&updated,input,&mut b,c)?;let matched=actual.as_ref()==Some(want);all&=matched;
+    // Development sample membership for newly reopened ports is retained
+    // by their mixed candidate receipts rather than the old linked ledger.
+    let used_for_missing=result["actualNativeMixedSourceTransactionEvidence"]["actualReopenedMissingAndBlockedSourceObservations"].as_array().into_iter().flatten().filter(|v|v["originalDeclaration"]==d.entry).any(|v|v["actualSourceDerivedBehaviorObservations"].as_array().into_iter().flatten().any(|r|r["partition"]=="source-derived-development"&&r["input"]==*input));
+    if !used_for_missing{disjoint_authored+=1;}
+    authored_replay.push(json!({"port":d.name,"actualOriginalPreviouslyUnlinkedDeclaration":true,"originalSourceEvidence":ev,"input":input,"expected":want,"candidate":actual,"matched":matched,"inputNotUsedForSemanticFitting":!used_for_missing}));
+   }
+  }
+ }
  for(n,input,before)in unknown{let actual=observe(&frozen.next[&n],&input,&mut b,c)?;if actual.as_ref()!=Some(&before){downstream_changes.push(json!({"port":n,"input":input,"originalObservation":before,"candidateObservation":actual,"requirementMeaningUnresolved":true}));}}
  result["freshDocumentDerivedObservationsAfterFreeze"]=json!(documentary_replay);result["independentlyAuthoredOriginalAssertionsAfterFreeze"]=json!(authored_replay);result["independentDisjointAuthoredInputs"]=json!(disjoint_authored);result["unresolvedDownstreamBehaviorChanges"]=json!(downstream_changes);result["allExplicitContractAndAuthoredChecksMatched"]=json!(all);result["receipt"]=b.receipt();
  if !all {result["state"]=json!("native-frozen-documentary-repair-failed-original-evidence");return Ok(Some(result));}
- let fully_interpreted=result["originalObjectiveEvidence"]["unresolvedOriginalIntent"].as_array().is_some_and(Vec::is_empty)&&result["originalObjectiveEvidence"]["ambiguousOriginalRequirementRoles"].as_array().is_some_and(Vec::is_empty)&&req.explicit_objective_rules>0&&unlinked.is_empty();
+ let fully_interpreted=result["originalObjectiveEvidence"]["unresolvedOriginalIntent"].as_array().is_some_and(Vec::is_empty)&&result["originalObjectiveEvidence"]["ambiguousOriginalRequirementRoles"].as_array().is_some_and(Vec::is_empty)&&req.explicit_objective_rules>0&&(unlinked.is_empty()||result["actualNativeMixedSourceTransactionEvidence"]["actualOriginalMissingBodiesReified"].as_u64().unwrap_or(0)+result["actualNativeMixedSourceTransactionEvidence"]["actualOriginalBlockedPeersReopenedWithoutChangingBodies"].as_u64().unwrap_or(0)==unlinked.len()as u64);
  let independent=disjoint_authored>0;result["independentOriginalAuthoredQualificationEstablished"]=json!(independent);result["completeOriginalIntentMapped"]=json!(fully_interpreted);
  result["state"]=json!(if independent&&fully_interpreted&&downstream_changes.is_empty(){"native-documentary-repository-source-repair-proposed"}else{"native-documentary-repository-source-candidate-needs-independent-objective-evidence"});artifact(&mut result,s,&hashes,&frozen)?;
  let source_edits=result["actualSourceTransaction"]["sourceEdits"].as_array().unwrap().iter().map(|x|json!({"path":x["path"],"beforeSha256":x["beforeSha256"],"afterSha256":x["afterSha256"],"replacementSource":x["afterSource"]})).collect::<Vec<_>>();

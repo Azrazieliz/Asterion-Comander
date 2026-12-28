@@ -120,7 +120,10 @@ pub(crate) fn ratio_query(question:&str,source:&Source,facts:&[EvidenceFact])->R
  let collection_paths=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_collection_count"|"office_observed_collection_count"|"original_json_observed_collection_count")).filter_map(|f|f.arguments.get(1).and_then(Value::as_str)).collect::<BTreeSet<_>>();
  let fields=facts.iter().filter_map(|f|{if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"original_json_observed_field"){return None;}let p=f.arguments.get(1)?.as_str()?;if p.match_indices('/').any(|(i,_)|collection_paths.contains(&p[..i])){return None;}let v=source.payload.pointer(p)?;if !v.is_number()||Some(v)!=f.arguments.get(2){return None;}Some((p.to_owned(),v.clone()))}).collect::<BTreeMap<_,_>>();let numeric=fields.keys().cloned().collect::<Vec<_>>();
  let Some(a)=unique_field(num,numeric.clone().into_iter())else{return Ok(None)};let Some(b)=unique_field(den,numeric.into_iter())else{return Ok(None)};
- if a==b{return Ok(None);}let av=&fields[&a];let bv=&fields[&b];let x=av.as_f64().unwrap_or(0.);let y=bv.as_f64().unwrap_or(0.);if !x.is_finite()||!y.is_finite()||y==0.{return Ok(None);}
+ execute_ratio_role_plan(source,facts,percent,a,b)
+}
+fn execute_ratio_role_plan(source:&Source,facts:&[EvidenceFact],percent:bool,a:String,b:String)->Result<Option<(Value,String,Vec<Value>)>,String>{
+ if a==b{return Ok(None);}let Some(av)=source.payload.pointer(&a).filter(|v|v.is_number())else{return Ok(None);};let Some(bv)=source.payload.pointer(&b).filter(|v|v.is_number())else{return Ok(None);};let x=av.as_f64().unwrap_or(0.);let y=bv.as_f64().unwrap_or(0.);if !x.is_finite()||!y.is_finite()||y==0.{return Ok(None);}
  let index=EvidenceIndex::new(facts);let Some(af)=index.find(&a,av,false)else{return Ok(None)};let Some(bf)=index.find(&b,bv,false)else{return Ok(None)};
  let v=x/y*if percent{100.}else{1.};if !v.is_finite(){return Ok(None);}
  let plan=json!({"operation":if percent{"percentage"}else{"ratio"},"numeratorPath":a,"denominatorPath":b,"observedNumerator":av,"observedDenominator":bv,"result":v,"approximateDecimal":true});
@@ -141,14 +144,24 @@ pub(crate) fn collection_query(question:&str,source:&Source,facts:&[EvidenceFact
  let op=if has(&["average","mean"]){"mean"}else if has(&["sum"]){"sum"}else if has(&["highest","largest","maximum"]){"max"}else if has(&["lowest","smallest","minimum"]){"min"}else if has(&["count"])||t.windows(2).any(|w|matches!((w[0].as_str(),w[1].as_str()),("how","many")|("number","of"))){"count"}else{return Ok(None)};
  let mut rows=observed_collections(source,facts);if rows.is_empty(){return Ok(None);}
  rows.sort_by(|a,b|row_field_score(&q,b).cmp(&row_field_score(&q,a)));
- if rows.len()>1&&row_field_score(&q,&rows[0])==row_field_score(&q,&rows[1]){return Ok(None);}let rows=&rows[0];let index=EvidenceIndex::new(facts);let Some(count_fact)=index.find(&rows.path,&json!(rows.rows.len()),true)else{return Ok(None)};
+ if rows.len()>1&&row_field_score(&q,&rows[0])==row_field_score(&q,&rows[1]){return Ok(None);}let rows=&rows[0];
  let filters=filters(&q,rows)?;if op=="count"&&filters.is_empty()&&q.contains(" are ")&&!q.contains(" are there"){return Err("E_INPUT: conditional count needs a uniquely established observed field/value predicate".into());}
- let mut selected=Vec::new();let mut witnesses=vec![witness(count_fact,&rows.path)];
- for(i,row)in rows.rows.iter().enumerate(){let mut include=true;for(field,value,op)in &filters{let Some(v)=row.pointer(field)else{include=false;continue;};let path=format!("{}/{i}{field}",rows.path);let Some(f)=index.find(&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));include&=matches_filter(v,value,op);}if include{selected.push((i,row));}}
  let (group,measure_phrase)=if let Some((a,b))=q.rsplit_once(" by "){(unique_field(b,rows.fields.iter().cloned()),a)}else{(None,q.as_str())};
  if q.contains(" by ")&&group.is_none(){return Ok(None);}
  let measure=if op=="count"{None}else{let numeric=rows.fields.iter().filter(|p|rows.rows.iter().all(|r|r.pointer(p).is_some_and(Value::is_number))).cloned();unique_field(measure_phrase,numeric)};
  if op!="count"&&measure.is_none(){return Ok(None);}
+ execute_collection_role_plan(source,facts,op,&rows.path,&filters,group,measure)
+}
+/// Execute an independently current-bound source role graph. No query text,
+/// historical role values or source provider invocation are needed.
+fn execute_collection_role_plan(source:&Source,facts:&[EvidenceFact],op:&str,collection:&str,filters:&[(String,Value,String)],group:Option<String>,measure:Option<String>)->Result<Option<(Value,String,Vec<Value>)>,String>{
+ if !matches!(op,"count"|"sum"|"mean"|"min"|"max"){return Ok(None);}
+ let collections=observed_collections(source,facts);let Some(rows)=collections.iter().find(|r|r.path==collection)else{return Ok(None);};
+ if filters.iter().any(|(path,value,operator)|!rows.fields.contains(path)||!matches!(operator.as_str(),"equals"|"gt"|"ge"|"lt"|"le")||operator!="equals"&&!value.is_number())||group.as_ref().is_some_and(|p|!rows.fields.contains(p))||
+   (op!="count"&&measure.as_ref().is_none_or(|p|!rows.fields.contains(p)||rows.rows.iter().any(|r|!r.pointer(p).is_some_and(Value::is_number)))){return Ok(None);}
+ let index=EvidenceIndex::new(facts);let Some(count_fact)=index.find(&rows.path,&json!(rows.rows.len()),true)else{return Ok(None);};
+ let mut selected=Vec::new();let mut witnesses=vec![witness(count_fact,&rows.path)];
+ for(i,row)in rows.rows.iter().enumerate(){let mut include=true;for(field,value,op)in filters{let Some(v)=row.pointer(field)else{return Ok(None);};let path=format!("{}/{i}{field}",rows.path);let Some(f)=index.find(&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));include&=matches_filter(v,value,op);}if include{selected.push((i,row));}}
  let mut groups=BTreeMap::<String,Vec<(usize,&Value)>>::new();
  for(i,row)in selected.iter().copied(){if let Some(group)=&group{let Some(v)=row.pointer(group)else{return Ok(None)};let path=format!("{}/{i}{group}",rows.path);let Some(f)=index.find(&path,v,false)else{return Ok(None)};witnesses.push(witness(f,&path));groups.entry(group_key(v)).or_default().push((i,row));}else{groups.entry("all".into()).or_default().push((i,row));}}
  if group.is_none()&&groups.is_empty(){groups.insert("all".into(),vec![]);}
@@ -162,6 +175,58 @@ pub(crate) fn collection_query(question:&str,source:&Source,facts:&[EvidenceFact
  let plan=json!({"operation":op,"collectionPath":rows.path,"originalCollectionCount":rows.rows.len(),"matchedRows":selected.len(),"filters":filter_rows,"groupBy":group,"measure":measure,"results":results});
  let mut answer=format!("From the actual {} observation: ",source.capability);if results.is_empty(){answer.push_str("no matching observed rows.");}else{for(i,result)in results.iter().enumerate(){if i>0{answer.push_str("; ");}if group.is_some(){answer.push_str(&format!("{}: ",result["group"].as_str().unwrap_or("")));}answer.push_str(&format!("{} {}",result["value"],if op=="count"{"matching rows"}else{op}));if let Some(extrema)=result["extremaRows"].as_array(){if !extrema.is_empty(){answer.push_str(&format!(" ({})",extrema.iter().map(|v|v.get("identity").map(group_key).unwrap_or_else(||v["rowPath"].as_str().unwrap_or("").into())).collect::<Vec<_>>().join(", ")));}}}answer.push('.');}
  Ok(Some((plan,answer,witnesses)))
+}
+/// Preserve the actually executed operator topology and required role kinds,
+/// including signed criterion operator. No previous filter criterion, numeric
+/// answer, row identity, or provider capability is carried into a new request.
+pub(crate) fn portable_role_contract(plan:&Value)->Option<Value>{
+ let op=plan["operation"].as_str()?;if !matches!(op,"ratio"|"percentage"|"count"|"sum"|"mean"|"min"|"max"){return None;}
+ let role=|kind:&str|plan[kind].as_str().map(|_|json!({"role":kind,"requiredType":match kind{"collectionPath"=>"record-collection","groupBy"=>"scalar",_=>"numeric"}}));
+ let roles=["collectionPath","numeratorPath","denominatorPath","groupBy","measure"].iter().filter_map(|kind|role(kind)).collect::<Vec<_>>();
+ let mut filters=plan["filters"].as_array().into_iter().flatten().map(|f|json!({"operator":f["operator"],"criterionRoleType":if f["comparisonValue"].is_number(){"numeric"}else if f["comparisonValue"].is_boolean(){"boolean"}else{"scalar"},"freshOriginalCriterionRequired":true})).collect::<Vec<_>>();filters.sort_by_key(Value::to_string);
+ let body=json!({"schema":"asterion.control.portable-observed-relational-procedure/1","operation":op,"roles":roles,"criterionOperators":filters,
+   "actualOperatorGraph":if matches!(op,"ratio"|"percentage"){json!(["bind-two-current-numeric-source-fields","verify-original-field-witnesses","checked-ratio"])}else{json!(["bind-current-observed-collection","verify-original-collection-and-filter-witnesses","select-current-rows","bind-current-group-and-measure","checked-aggregate"])},
+   "historicalValuesRetained":false,"connectorInvocationAuthorityRetained":false});
+ Some(json!({"body":body,"digest":asterion_store::persistence::hash(body.to_string().as_bytes())}))
+}
+/// Independently interpret the current request into its source role graph
+/// using the frozen prior computational topology only. Field names and
+/// thresholds are bound from this original request and fresh observed data;
+/// unresolved alternatives never choose the older path or prior answer.
+pub(crate) fn execute_portable_role_contract(question:&str,operation:&str,source:&Source,facts:&[EvidenceFact],contract:&Value,role_hints:&BTreeMap<String,BTreeSet<String>>)->Result<Option<(Value,String,Vec<Value>)>,String>{
+ let body=&contract["body"];if body["schema"]!="asterion.control.portable-observed-relational-procedure/1"||contract["digest"]!=asterion_store::persistence::hash(body.to_string().as_bytes())||
+   body["operation"]!=operation||body["historicalValuesRetained"]!=false||body["connectorInvocationAuthorityRetained"]!=false{return Ok(None);}
+ let has=|role:&str|body["roles"].as_array().into_iter().flatten().any(|r|r["role"]==role);
+ let phrases=|role:&str|->String{role_hints.get(role).map(|p|p.iter().cloned().collect::<Vec<_>>().join(" ")).filter(|s|!s.is_empty()).unwrap_or_else(||question.to_owned())};
+ if matches!(operation,"ratio"|"percentage"){
+  // Only an independently grounded ordered current numerator/denominator
+  // role is sufficient; historical role order cannot determine a ratio.
+  if !has("numeratorPath")||!has("denominatorPath")||!role_hints.contains_key("numeratorPath")||!role_hints.contains_key("denominatorPath"){return Ok(None);}
+  let collections=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_collection_count"|"original_json_observed_collection_count"|"office_observed_collection_count")).filter_map(|f|f.arguments.get(1).and_then(Value::as_str)).collect::<BTreeSet<_>>();
+  let paths=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_field"|"original_json_observed_field"|"office_observed_field")).filter_map(|f|f.arguments.get(1)?.as_str()).filter(|p|source.payload.pointer(p).is_some_and(Value::is_number)&&!p.match_indices('/').any(|(i,_)|collections.contains(&p[..i]))).map(str::to_owned).collect::<BTreeSet<_>>();
+  let Some(a)=unique_field(&phrases("numeratorPath"),paths.iter().cloned())else{return Ok(None);};let Some(b)=unique_field(&phrases("denominatorPath"),paths.into_iter())else{return Ok(None);};
+  return execute_ratio_role_plan(source,facts,operation=="percentage",a,b);
+ }
+ if !has("collectionPath"){return Ok(None);}
+ let q=question.to_lowercase();let tokens=words(&q);
+ // The inherited procedure does not resolve a negation, disjunction,
+ // grouped predicate or comparative threshold that the fresh request did not.
+ if tokens.iter().any(|w|matches!(w.as_str(),"not"|"except"|"unless"|"or"|"nein"|"nicht"|"sans"|"sauf"|"ou")){return Ok(None);}
+ let mut candidates=observed_collections(source,facts);candidates.sort_by_key(|r|std::cmp::Reverse(row_field_score(&phrases("collectionPath"),r)));
+ if candidates.is_empty()||candidates.get(1).is_some_and(|r|row_field_score(&phrases("collectionPath"),r)==row_field_score(&phrases("collectionPath"),&candidates[0])){return Ok(None);}
+ let rows=&candidates[0];let current_filters=filters(&q,rows)?;
+ let mut observed_types=current_filters.iter().map(|(_,v,op)|json!({"operator":op,"criterionRoleType":if v.is_number(){"numeric"}else if v.is_boolean(){"boolean"}else{"scalar"},"freshOriginalCriterionRequired":true})).collect::<Vec<_>>();observed_types.sort_by_key(Value::to_string);
+ // Match criterion structure, not the historical value. A newly expressed
+ // different filter is not a license to reuse a previous topology.
+ if json!(observed_types)!=body["criterionOperators"]{return Ok(None);}
+ if operation=="count"&&current_filters.is_empty()&&q.contains(" are ")&&!q.contains(" are there"){return Ok(None);}
+ let grouped=role_hints.contains_key("groupBy")||q.contains(" by ");
+ if grouped!=has("groupBy"){return Ok(None);}
+ let group=if grouped{let phrase=role_hints.get("groupBy").map(|_|phrases("groupBy")).or_else(||q.rsplit_once(" by ").map(|(_,b)|b.to_owned())).unwrap_or_default();let Some(p)=unique_field(&phrase,rows.fields.iter().cloned())else{return Ok(None);};Some(p)}else{None};
+ let measure=if operation=="count"{if has("measure"){return Ok(None);}None}else{if !has("measure"){return Ok(None);}
+  let measure_phrase=role_hints.get("measure").map(|_|phrases("measure")).unwrap_or_else(||q.rsplit_once(" by ").map(|(a,_)|a).unwrap_or(&q).to_owned());
+  let Some(p)=unique_field(&measure_phrase,rows.fields.iter().filter(|p|rows.rows.iter().all(|r|r.pointer(p).is_some_and(Value::is_number))).cloned())else{return Ok(None);};Some(p)};
+ execute_collection_role_plan(source,facts,operation,&rows.path,&current_filters,group,measure)
 }
 // Used only by the native exact-byte Office observer. Each projected scalar
 // and collection count is paired with original package/part/cell evidence
