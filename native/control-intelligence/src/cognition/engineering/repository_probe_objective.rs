@@ -4,6 +4,7 @@
 use super::{digest,source_projection};
 use serde_json::{json,Value};use std::collections::BTreeSet;
 #[path="repository_structured_result_contracts.rs"]mod structured_result;
+#[path="repository_owned_callable_requirement.rs"]mod owned_callable;
 #[derive(Clone,Debug)]
 struct Token{word:String,start:usize,end:usize,quoted:Option<String>,structured_literal:Option<Value>}
 fn tokens(text:&str)->Vec<Token>{
@@ -239,8 +240,8 @@ fn output_atom(w:&[Token],mut start:usize,end:usize,projection:&Value)->Option<V
  let (path,shape)=match_field(w,start,end,projection)?;
  Some(json!({"op":"input-field","path":path,"shape":shape,"sourceSpan":span}))
 }
-fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value,result_shape:&Value,original:&str)->Option<Value>{
- if start>=end{return None;}if let Some(value)=structured_result::derive(&w[start..end],projection,result_shape,original){return Some(value);}
+fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value,result_shape:&Value,entry:&Value,original:&str)->Option<Value>{
+ if start>=end{return None;}if let Some(value)=owned_callable::derive(&w[start..end],projection,entry,result_shape,original){return Some(value);}if let Some(value)=structured_result::derive(&w[start..end],projection,result_shape,entry,original){return Some(value);}
  let mut parts=vec![];let mut begin=start;let mut i=start;
  while i+1<end{
   if w[i].word=="followed"&&w[i+1].word=="by"{
@@ -282,7 +283,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let reference=if reference_behavior{let Some(r)=reference_transform(&w,expected_start,expected_end,projection)else{return Ok(vec![]);};Some(r)}else{None};
  let literal_result=if source_exception.is_none()&&reference.is_none()&&expected_end==expected_start+1{literal(&w[expected_start])}else{None};
  let relation=if source_exception.is_none()&&reference.is_none()&&literal_result.is_none(){
-  let Some(expression)=output_expression(&w,expected_start,expected_end,projection,&entry["originalReturnShape"],original)else{return Ok(vec![]);};Some(expression)
+  let Some(expression)=output_expression(&w,expected_start,expected_end,projection,&entry["originalReturnShape"],entry,original)else{return Ok(vec![]);};Some(expression)
  }else{None};
  let expected=literal_result.unwrap_or(Value::Null);
  if condition_start==condition_end&&condition_end!=w.len(){return Ok(vec![]);}
@@ -316,10 +317,10 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
    forms.push((vec![negated],value.clone(),"logical consequence of original condition scope"));
   }
  }
- let mut rules=vec![];
+ let mut rules=vec![];let mut stored_entry=entry.clone();if let Some(o)=stored_entry.as_object_mut(){o.remove("originalCallableCatalog");}
  for (conditions,expected,origin) in forms{
-  let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
-  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else if matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result")){"explicit original typed structured or arithmetic output computation"}else{"explicit original input field relation"});}
+  let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":stored_entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
+  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else if matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result"|"owned-call-result")){"explicit original typed structured or arithmetic output computation"}else{"explicit original input field relation"});}
   if let Some(exception)=&source_exception{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedSourceException"]=exception.clone();body["expectedOutputOrigin"]=json!("explicit original source-declared exceptional outcome requirement");}
   if let Some(reference)=&reference{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedReferenceObservation"]=reference.clone();body["expectedOutputOrigin"]=json!("explicit original source-relative behavioral requirement; output established only by paired exact original computation");}
   if let Some(role)=&native_role{body["inferredSourceRole"]=role.clone();}
@@ -337,7 +338,7 @@ pub(super) fn expected_matches_shape(rule:&Value,shape:&Value)->bool{
  if body.get("expectedSourceException").is_some(){return body["entry"]["diagnosticExceptionalContracts"]==true;}
  if body.get("expectedReferenceObservation").is_some(){return true;}
  if let Some(expression)=body.get("expectedOutputExpression"){
-  (matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&(expression["shape"]==*shape||shape["kind"]=="any"))||structured_result::output_shape(expression,shape)
+  (matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&(expression["shape"]==*shape||shape["kind"]=="any"))||structured_result::output_shape(expression,shape)||(expression["op"]=="owned-call-result"&&(expression["shape"]==*shape||shape["kind"]=="any"))
  }else{source_projection::matches_value_shape(shape,&body["expectedOutput"]).unwrap_or(false)}
 }
 fn evaluate_output(expression:&Value,input:&Value)->Option<Value>{
@@ -359,6 +360,8 @@ pub(super) fn expected_for_input(rule:&Value,input:&Value)->Option<Value>{
   evaluate_output(expression,input)
  }else{body.get("expectedOutput").cloned()}
 }
+fn contains_owned_call(expression:&Value)->bool{if expression["op"]=="owned-call-result"{return true;}match expression{Value::Object(o)=>o.iter().filter(|(k,_)|!matches!(k.as_str(),"shape"|"sourceSpan"|"target")).any(|(_,v)|contains_owned_call(v)),Value::Array(a)=>a.iter().any(contains_owned_call),_=>false}}
+pub(super) fn expected_for_input_contextual<F>(rule:&Value,input:&Value,resolve:F)->Result<Option<Value>,String>where F:FnMut(&Value,&Value)->Result<Option<Value>,String>{if let Some(expression)=rule["contract"].get("expectedOutputExpression"){if contains_owned_call(expression){return structured_result::evaluate_contextual(expression,input,resolve);}}Ok(expected_for_input(rule,input))}
 pub(super) fn structured_witnesses(rule:&Value,input:&Value)->Vec<Value>{let Some(expression)=rule["contract"].get("expectedOutputExpression")else{return vec![];};structured_result::contrastive_witnesses(expression,input)}
 pub(super) fn condition_covers(row:&Value,input:&Value)->bool{
  let actual=at_path(input,&row["path"]);

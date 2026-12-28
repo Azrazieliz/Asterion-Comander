@@ -5,6 +5,9 @@
 use super::*;
 const CALLABLE_SCHEMA:&str="asterion.native.source-closure/1";
 const COROUTINE_SCHEMA:&str="asterion.native.source-coroutine/1";
+const TASK_SCHEMA:&str="asterion.native.source-task/1";
+const GROUP_SCHEMA:&str="asterion.native.source-task-group/1";
+const SLEEP_TARGET:&str="$python-native-source-async-sleep/1";
 const DISPATCH:&str="$python-source-runtime-call-dispatch/1";
 const AWAIT:&str="$python-source-runtime-await-dispatch/1";
 pub(super) const CELL:&str="$python-lexical-cell";
@@ -98,8 +101,39 @@ impl Compiler<'_>{
   Ok(local(bindings,json!({"op":"call","name":DISPATCH,"args":[callee,positional,named]})))
  }
  pub(super) fn runtime_await(&mut self,coroutine:Value)->Result<Value,String>{
-  self.runtime_await_used=true;let (binding,coroutine)=self.expression_once(coroutine);let valid=choose(is_type(coroutine.clone(),"object"),raw_equal(get_field(coroutine.clone(),"schema",null()),constant(json!(COROUTINE_SCHEMA))),constant(json!(false)));
-  let task=json!({"op":"source.cell.take","value":field(coroutine,"cell")});Ok(local(vec![binding],choose(valid,json!({"op":"call","name":AWAIT,"args":[task]}),typed_failure("TypeError","source object is not an admitted awaitable"))))
+  self.runtime_await_used=true;let (binding,coroutine)=self.expression_once(coroutine);let schema=choose(is_type(coroutine.clone(),"object"),get_field(coroutine.clone(),"schema",null()),null());
+  let direct=raw_equal(schema.clone(),constant(json!(COROUTINE_SCHEMA)));let group=raw_equal(schema.clone(),constant(json!(GROUP_SCHEMA)));let task=raw_equal(schema,constant(json!(TASK_SCHEMA)));
+  let payload=json!({"op":"source.cell.take","value":field(coroutine.clone(),"cell")});let awaited=json!({"op":"call","name":AWAIT,"args":[payload]});let native=json!({"op":"source.async.await","value":coroutine});let grouped=self.source_new(native.clone());
+  Ok(local(vec![binding],choose(direct,awaited,choose(group,grouped,choose(task,native,typed_failure("TypeError","source object is not an admitted awaitable"))))))
+ }
+ pub(super) fn source_run_lifecycle(&mut self,body:Value)->Value{
+  let (enter,_)=self.expression_once(json!({"op":"source.async.enter"}));let (completed,outcome)=self.expression_once(json!({"op":"source.try","value":body}));let (cleanup,_)=self.expression_once(json!({"op":"source.async.close"}));
+  let result=choose(field(outcome.clone(),"accepted"),field(outcome.clone(),"value"),json!({"op":"source.raise","value":field(outcome,"exception")}));local(vec![enter,completed,cleanup],result)
+ }
+ fn source_async_intrinsic(&mut self,symbol:&str,params:Vec<Value>)->Result<Value,String>{
+  self.runtime_await_used=true;match symbol{
+   "sleep"=>{self.runtime_sleep_used=true;let task=record([("target".into(),constant(json!(SLEEP_TARGET))),("arguments".into(),json!({"op":"array","items":params}))]);Ok(record([("schema".into(),constant(json!(COROUTINE_SCHEMA))),("cell".into(),cell_new(task,true))]))},
+   "create_task"|"ensure_future"=>{let awaitable=params.first().cloned().ok_or("E_TYPE: source task awaitable")?;let context=params.get(if symbol=="create_task"{2}else{1}).cloned().unwrap_or_else(null);let name=if symbol=="create_task"{params.get(1).cloned().unwrap_or_else(null)}else{null()};let spawned=json!({"op":"source.async.spawn","value":awaitable,"name":name,"reuse":symbol=="ensure_future"});Ok(choose(raw_equal(context,null()),spawned,typed_failure("TypeError","external event loop or context is not part of original isolated source scheduling")))},
+   "gather"=>Ok(json!({"op":"source.async.gather","value":params.get(1).cloned().ok_or("E_TYPE: source gather awaitables")?,"returnExceptions":self.source_truth(params.first().cloned().ok_or("E_TYPE: source gather exception mode")?)})),
+   "run"=>{let main=params.first().cloned().ok_or("E_TYPE: source run awaitable")?;let loop_factory=params.get(2).cloned().unwrap_or_else(null);let result=self.runtime_await(main)?;let result=self.source_run_lifecycle(result);Ok(choose(raw_equal(loop_factory,null()),result,typed_failure("TypeError","external event-loop factory is outside isolated source scheduling")))},
+   "current_task"=>{let loop_value=params.first().cloned().unwrap_or_else(null);Ok(choose(raw_equal(loop_value,null()),json!({"op":"source.async.current"}),typed_failure("TypeError","external event loop is not part of isolated source scheduling")))},
+   _=>Err("E_SCOPE: original asyncio callable has no isolated source lifecycle semantics".into())
+  }
+ }
+ pub(super) fn runtime_async_builtin(&mut self,symbol:&str,depth:usize)->Result<Value,String>{
+  let id=format!("$python-native-async-builtin:{symbol}");let definition=match symbol{
+   "sleep"=>Signature{positional:vec!["delay".into(),"result".into()],positional_only:0,keyword_only:vec![],vararg:None,kwarg:None,defaults:BTreeMap::from([("result".into(),json!({"_type":"Constant","value":Value::Null}))])},
+   "create_task"=>Signature{positional:vec!["coro".into()],positional_only:0,keyword_only:vec!["name".into(),"context".into()],vararg:None,kwarg:None,defaults:BTreeMap::from([("name".into(),json!({"_type":"Constant","value":Value::Null})),("context".into(),json!({"_type":"Constant","value":Value::Null}))])},
+   "ensure_future"=>Signature{positional:vec!["coro_or_future".into()],positional_only:0,keyword_only:vec!["loop".into()],vararg:None,kwarg:None,defaults:BTreeMap::from([("loop".into(),json!({"_type":"Constant","value":Value::Null}))])},
+   "run"=>Signature{positional:vec!["main".into()],positional_only:0,keyword_only:vec!["debug".into(),"loop_factory".into()],vararg:None,kwarg:None,defaults:BTreeMap::from([("debug".into(),json!({"_type":"Constant","value":Value::Null})),("loop_factory".into(),json!({"_type":"Constant","value":Value::Null}))])},
+   "gather"=>Signature{positional:vec![],positional_only:0,keyword_only:vec!["return_exceptions".into()],vararg:Some("awaitables".into()),kwarg:None,defaults:BTreeMap::from([("return_exceptions".into(),json!({"_type":"Constant","value":false}))])},
+   "current_task"=>Signature{positional:vec!["loop".into()],positional_only:0,keyword_only:vec![],vararg:None,kwarg:None,defaults:BTreeMap::from([("loop".into(),json!({"_type":"Constant","value":Value::Null}))])},
+   _=>return Err("E_SCOPE: no isolated source lifecycle for original async import".into())};
+  if !self.functions.contains_key(&id){let params=definition.parameters();let body=self.source_async_intrinsic(symbol,params.iter().map(|n|variable(n)).collect())?;self.functions.insert(id.clone(),json!({"parameters":params,"body":body}));self.runtime_callables.insert(id.clone(),RuntimeCallable{signature:definition.clone(),captures:vec![],asynchronous:false});}
+  let defaults=self.defaults_at_definition(&definition,&Scope::new(),None,depth+1)?;Ok(descriptor(&id,vec![],defaults))
+ }
+ pub(super) fn runtime_task_method(&mut self,node:&Value,method:&str,args:&[Value],keywords:&[Value],scope:&Scope,depth:usize)->Result<Option<Value>,String>{
+  if !matches!(method,"cancel"|"done"|"cancelled"|"result"|"exception"|"get_name"|"set_name"){return Ok(None);}if !keywords.is_empty()||args.len()!=if method=="set_name"{1}else{0}{return Err("E_SCOPE: source native task method requires its exact lifecycle binding".into());}let receiver=self.expression(&node["func"]["value"],scope,depth+1)?;let argument=if let Some(value)=args.first(){self.expression(value,scope,depth+1)?}else{null()};Ok(Some(json!({"op":"source.async.task_method","value":receiver,"argument":argument,"method":method})))
  }
  pub(super) fn finish_runtime_dispatch(&mut self){
   let targets=self.runtime_callables.clone();
@@ -117,6 +151,7 @@ impl Compiler<'_>{
   if self.runtime_await_used{
    let task=variable("task");let failure=typed_failure("TypeError","source coroutine has no original asynchronous declaration");let mut branches=vec![];
    for (id,target) in targets.iter().filter(|(_,r)|r.asynchronous){let actuals=field(task.clone(),"arguments");let args=(0..target.captures.len()+target.signature.parameters().len()).map(|i|at(actuals.clone(),json!(i))).collect::<Vec<_>>();branches.push((id.clone(),json!({"op":"call","name":id,"args":args})));}
+   if self.runtime_sleep_used{let args=field(task.clone(),"arguments");branches.push((SLEEP_TARGET.into(),json!({"op":"source.async.sleep","value":at(args.clone(),json!(0)),"result":at(args,json!(1))})));branches.sort_by(|a,z|a.0.cmp(&z.0));}
    let body=dispatch_tree(&branches,&field(task,"target"),&failure);
    self.functions.insert(AWAIT.into(),json!({"parameters":["task"],"body":body}));
   }

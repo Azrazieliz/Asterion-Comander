@@ -232,7 +232,18 @@ fn shadow_snapshot(snapshot:&Value,module:&Module,contract:&Contract)->R<(Value,
  revised["revision"]=json!(format!("isolated-production-contract:{}",sha(&source)));
  Ok((revised,json!({"language":"python","path":module.path,"symbol":shadow})))
 }
-struct Oracle{contract:Value,program:Value}
+struct OracleCache{rows:BTreeMap<String,(Value,u64,u64)>,retained:u64,clock:u64,allowance:u64,hits:u64,executions:u64}
+impl OracleCache{fn new()->Self{Self{rows:BTreeMap::new(),retained:0,clock:0,allowance:0,hits:0,executions:0}}fn tick(&mut self)->u64{self.clock=self.clock.saturating_add(1);self.clock}fn store(&mut self,key:String,value:Value,bytes:u64){if bytes>self.allowance{return;}while self.retained.saturating_add(bytes)>self.allowance{let Some(old)=self.rows.iter().min_by_key(|(_,(_,_,last))|*last).map(|(k,_)|k.clone())else{break;};if let Some((_,size,_))=self.rows.remove(&old){self.retained=self.retained.saturating_sub(size);}}let clock=self.tick();if self.retained.saturating_add(bytes)<=self.allowance{self.retained=self.retained.saturating_add(bytes);self.rows.insert(key,(value,bytes,clock));}}}
+struct Oracle{contract:Value,program:Value,memo:std::cell::RefCell<OracleCache>}
+impl Oracle{
+ fn new(contract:Value,program:Value)->Self{Self{contract,program,memo:std::cell::RefCell::new(OracleCache::new())}}
+ fn observe(&self,input:&Value,b:&mut Budget,c:&AtomicBool)->R<(Value,bool)>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source contract observation".into());}let key=input.to_string();{let mut memo=self.memo.borrow_mut();let clock=memo.tick();if let Some((value,_,last))=memo.rows.get_mut(&key){*last=clock;let value=value.clone();memo.hits=memo.hits.saturating_add(1);b.spend(1,1)?;return Ok((value,true));}}
+  let got=b.run(&self.program,input,c)?;let retained=json!({"output":got["output"],"receipt":got["receipt"]});let bytes=resident_bytes(&retained).ok().map(|n|n.saturating_add(key.len()as u64).saturating_add(128));let mut memo=self.memo.borrow_mut();memo.executions=memo.executions.saturating_add(1);if let Some(bytes)=bytes{memo.store(key,retained.clone(),bytes);}Ok((retained,false))
+ }
+ fn cache_receipt(&self)->Value{let memo=self.memo.borrow();json!({"originalContractIdentity":self.contract["actualShadowProgramDigest"],"actualNativeOriginalOracleExecutions":memo.executions,"actualExactOriginalOracleObservationsReused":memo.hits,"actualRetainedOriginalObservationBytes":memo.retained,"actualOracleObservationStorageAllowance":memo.allowance})}
+}
+fn prepare_cache(oracles:&[Oracle],memory:u64){let allowance=memory.checked_div(oracles.len().max(1)as u64).unwrap_or(0);for oracle in oracles{oracle.memo.borrow_mut().allowance=allowance;}}
+
 fn oracle(snapshot:&Value,modules:&[Module],ct:&Contract,memory:u64,c:&AtomicBool)->R<Option<Oracle>>{
  let module=&modules[ct.caller.module];let (revised,shadow_entry)=shadow_snapshot(snapshot,module,ct)?;
  let linked=match repository::import(&json!({"snapshot":revised,"entry":shadow_entry,"grant":{"memoryBytes":memory}}),c){
@@ -244,16 +255,16 @@ fn oracle(snapshot:&Value,modules:&[Module],ct:&Contract,memory:u64,c:&AtomicBoo
  // source call, including an alias, nor reach a repository test function.
  if linked["resolvedSymbols"].as_array().into_iter().flatten().any(|r|r["path"]==target.path&&r["symbol"]==ct.target.symbol||r["path"].as_str().is_some_and(|p|!production(p))){return Ok(None);}
  let provenance=json!({"actualOriginalProductionCaller":entry(modules,&ct.caller),"actualOriginalTargetDeclaration":entry(modules,&ct.target),"actualOriginalCallerSha256":sha(&module.source),"actualOriginalAssertionByteSpan":ct.assertion_span,"actualOriginalAssertion":&module.source[ct.assertion_span.0..ct.assertion_span.1],"actualOriginalInvocationByteSpan":ct.call_span,"actualOriginalExpectedExpressionSpan":ct.rhs_span,"actualOriginalArgumentRoleMapping":ct.mapped,"actualOriginalDependencySlice":ct.source_slice.iter().map(|a|json!({"binding":a.name,"sourceOrder":a.order,"sourceSpan":span(&module.source,&a.value)})).collect::<Vec<_>>(),"actualConstructedShadowCallable":shadow_entry,"actualShadowSourceDigest":sha(&ct.shadow_source),"actualShadowProgramDigest":linked["programDigest"],"actualResolvedSourceSymbols":linked["resolvedSymbols"],"actualReferenceDoesNotReachTarget":true,"actualExistingTestEvidenceRead":false});
- Ok(Some(Oracle{contract:provenance,program:linked["program"].clone()}))
+ Ok(Some(Oracle::new(provenance,linked["program"].clone())))
 }
 fn expected(oracles:&[Oracle],input:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
  let mut rows=vec![];let mut agreed=None;
  for oracle in oracles{
-  match b.run(&oracle.program,input,c){
-   Ok(got)=>{
+  match oracle.observe(input,b,c){
+   Ok((got,reused))=>{
     if oracle.contract.get("actualDerivedOriginalDocumentaryRules").is_some(){let Some(want)=documentary::meaning_expectation(oracle,input)?else{return Ok(None);};if want!=got["output"]{return Err("E_EVIDENCE: constructed documentary source contradicts the independent typed requirement evaluator".into());}}
     if agreed.as_ref().is_some_and(|v|v!=&got["output"]){return Err("E_EVIDENCE: original production contracts require competing outputs on the same input".into());}
-    agreed=Some(got["output"].clone());rows.push(json!({"actualSourceContract":oracle.contract,"actualSourceReferenceExecutionReceipt":got["receipt"],"actualSourceExpectedValue":got["output"]}));
+    agreed=Some(got["output"].clone());rows.push(json!({"actualSourceContract":oracle.contract,"actualSourceReferenceExecutionReceipt":got["receipt"],"actualSourceExpectedValue":got["output"],"actualOriginalSourceReferenceObservationReused":reused}));
    },
    Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),
    Err(_)=>return Ok(None), // no contract admission outside actual source domain
@@ -435,7 +446,7 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
   let score=words(&target.symbol).intersection(&terms).count()+words(&modules[target.module].path).intersection(&terms).count()+contracts.iter().map(|r|words(&r.caller.symbol).intersection(&terms).count()).max().unwrap_or(0);
   (score,target,contracts)
  }).collect::<Vec<_>>();ranked.sort_by_key(|r|(std::cmp::Reverse(r.0),r.1.clone()));
- let strongest=ranked.first().map_or(0,|r|r.0);
+ let strongest=ranked.first().map_or(0,|r|r.0);let oracle_cache_per_scope=memory/8/(ranked.len().max(1)as u64);
  let mut diagnoses=vec![];let mut scopes=vec![];let mut unresolved_contradiction=false;
  for (score,target,contracts) in ranked{
   let e=entry(&modules,&target);
@@ -455,7 +466,7 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
    }
    match oracle(snapshot,&modules,&ct,memory/4,c){Ok(Some(v))=>sources.push(v),Ok(None)=>{},Err(x)if x.starts_with("E_CANCELLED")=>return Err(x),Err(_)=>{}}
   }
-  if sources.is_empty(){continue;}
+  if sources.is_empty(){continue;}prepare_cache(&sources,oracle_cache_per_scope);
   let identity=json!({"originalEntry":e,"originalSignature":signature,"originalProductionContracts":sources.iter().map(|o|o.contract.clone()).collect::<Vec<_>>()});
   let mut probes=probe_rows(&projection["shape"],&identity,memory/8,c)?;documentary::augment_probes(&mut probes,&sources,&projection)?;
   let is_stub=stub_statement(declaration).is_some();let mut original_linked=false;
@@ -474,5 +485,5 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
  let mut result=json!({"schema":"asterion.control.original-source-production-contract-repair/1","state":"native-source-derived-repository-diagnosis","entryDiscovery":discovery,"originalObjective":objective,"actualOriginalProductionContractDiagnoses":diagnoses,"actualOriginalSourceFilesModified":false,"actualExistingTestLabelsRead":false,"actualIndependentWholeObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"receipt":b.receipt()});
  let proposals=diagnoses.iter().filter_map(|r|r.get("sourceProposal")).cloned().collect::<Vec<_>>();
  if !unresolved_contradiction&&!proposals.is_empty(){match joint_transaction::qualify(snapshot,&scopes,memory/2,&mut b,c){Ok(Some(joint))=>{result["state"]=json!(if proposals.len()==1{"native-frozen-source-derived-repository-repair-candidate"}else{"native-frozen-joint-original-source-derived-repository-repair-candidate"});result["sourceProposal"]=joint["sourceProposal"].clone();result["candidateSnapshot"]=joint["candidateSnapshot"].clone();result["actualJointSourceContractRequalification"]=joint;},Ok(None)=>{result["actualJointSourceContractRequalificationUnresolved"]=json!(true);},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["actualJointSourceContractRequalificationUnresolved"]=json!(e)}}
- result["actualUnresolvedContradictedSourcePort"]=json!(unresolved_contradiction);result["receipt"]=b.receipt();Ok(Some(result))
+ result["actualUnresolvedContradictedSourcePort"]=json!(unresolved_contradiction);result["actualOriginalSourceOracleObservationCache"]=json!(scopes.iter().flat_map(|s|s.sources.iter().map(Oracle::cache_receipt)).collect::<Vec<_>>());result["receipt"]=b.receipt();Ok(Some(result))
 }

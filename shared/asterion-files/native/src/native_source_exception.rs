@@ -57,7 +57,8 @@ fn ancestor(actual:&str,wanted:&str)->bool{
    "NotImplementedError"|"RecursionError"=>"RuntimeError",
    "IndentationError"=>"SyntaxError","TabError"=>"IndentationError",
    "OSError"|"ValueError"|"ArithmeticError"|"LookupError"|"ImportError"|"NameError"|"RuntimeError"|"TypeError"|"AssertionError"|"AttributeError"|"MemoryError"|"StopIteration"|"StopAsyncIteration"|"BufferError"|"ReferenceError"|"EOFError"|"SyntaxError"=>"Exception",
-   "Exception"|"KeyboardInterrupt"|"SystemExit"|"GeneratorExit"=>"BaseException",
+   "InvalidStateError"=>"Exception",
+   "Exception"|"KeyboardInterrupt"|"SystemExit"|"GeneratorExit"|"CancelledError"=>"BaseException",
    _=>return false,
   };
   if current==wanted{return true;}

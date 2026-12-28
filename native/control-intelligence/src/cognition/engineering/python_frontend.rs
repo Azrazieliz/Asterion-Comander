@@ -443,6 +443,8 @@ struct Compiler<'a> {
     runtime_callables:BTreeMap<String,RuntimeCallable>,
     runtime_dispatch_used:bool,
     runtime_await_used:bool,
+    runtime_sleep_used:bool,
+    original_repository_link:bool,
     mutable_source_values:bool,
 }
 impl<'a> Compiler<'a> {
@@ -1109,7 +1111,7 @@ impl<'a> Compiler<'a> {
             return Err("E_RESOURCE: native Python expression nesting".into());
         }
         match kind(node) {
-            "Name" => {let id=name(&node["id"])?;if let Some(value)=scope.get(&id){if let Some(original)=value.get(CALLABLE).and_then(Value::as_str){self.runtime_named_callable(original,depth+1)}else if let Some(closure)=value.get(CLOSURE){self.runtime_local_callable(&closure["definition"],scope,depth+1)}else{ordinary_binding(value)}}else if self.definitions.contains_key(&id){self.runtime_named_callable(&id,depth+1)}else{Err(format!("E_SCOPE: Python global {id} lacks original value authority"))}},
+            "Name" => {let id=name(&node["id"])?;if let Some(symbol)=node["_asterionSourceAsyncIdentity"]["symbol"].as_str().filter(|symbol|self.original_repository_link&&node["_asterionSourceAsyncIdentity"]["module"]=="asyncio"&&node["_asterionSourceAsyncIdentity"]["isolatedVirtualLifecycleOnly"]==true&&id==format!("__asterion_source_async_{symbol}")){return self.runtime_async_builtin(symbol,depth+1);}if let Some(value)=scope.get(&id){if let Some(original)=value.get(CALLABLE).and_then(Value::as_str){self.runtime_named_callable(original,depth+1)}else if let Some(closure)=value.get(CLOSURE){self.runtime_local_callable(&closure["definition"],scope,depth+1)}else{ordinary_binding(value)}}else if self.definitions.contains_key(&id){self.runtime_named_callable(&id,depth+1)}else{Err(format!("E_SCOPE: Python global {id} lacks original value authority"))}},
             "Lambda"=>self.runtime_local_callable(node,scope,depth+1),
             "Await"=>{let coroutine=self.expression(&node["value"],scope,depth+1)?;self.runtime_await(coroutine)},
             "Constant" => {
@@ -1381,7 +1383,7 @@ impl<'a> Compiler<'a> {
             .ok_or("E_SYNTAX: call keywords")?;
         if kind(&node["func"])=="Lambda"{let callable=self.runtime_local_callable(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if kind(&node["func"])=="Attribute"{
-            if let Some(method)=node["func"]["attr"].as_str(){if let Some(value)=self.source_mutable_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}}
+            if let Some(method)=node["func"]["attr"].as_str(){if let Some(value)=self.runtime_task_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}if let Some(value)=self.source_mutable_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}}
             if let Some(method)=node["func"]["attr"].as_str().filter(|name|value_method_name(name)&&(*name!="get"||self.precise_source_values)){
                 return self.value_method(method,node,args,keywords,scope,depth+1);
             }
@@ -1408,6 +1410,7 @@ impl<'a> Compiler<'a> {
             let callable=self.expression(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);
         }
         let id = name(&node["func"]["id"])?;
+        if node["func"].get("_asterionSourceAsyncIdentity").is_some(){let callable=self.expression(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if scope.contains_key(&id){let callable=self.expression(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if let Some(intrinsic) = self.intrinsics.get(&id).cloned() {
             return self.intrinsic(&intrinsic, args, keywords, scope, depth + 1);
@@ -1791,7 +1794,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         precise_source_values: request["nativeSourceResourceOverlay"]==true||definitions.values().any(|f|node_contains(&f["body"],&["Try","While"])),
         specializations:BTreeMap::new(),
         eager_iterators:0,
-        runtime_callables:BTreeMap::new(),runtime_dispatch_used:false,runtime_await_used:false,
+        runtime_callables:BTreeMap::new(),runtime_dispatch_used:false,runtime_await_used:false,runtime_sleep_used:false,original_repository_link:request["sourcePath"]=="<exact-repository-closure>",
         mutable_source_values,
     };
     let scope = compiler.function_scope(&signature, &definition["body"], Scope::new(), true);
@@ -1801,6 +1804,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         .ok_or("E_SYNTAX: source function body")?;
     let (scope,prelude)=compiler.prepare_runtime_frame(&signature,&definition["body"],scope)?;
     let body = local(prelude,compiler.owned_function_body(statements, scope)?);
+    let body=if kind(definition)=="AsyncFunctionDef"{compiler.source_run_lifecycle(body)}else{body};
     let body=compiler.source_project(body);
     compiler.finish_runtime_dispatch();
     let compiled = program(body, &compiler.functions);
@@ -1848,6 +1852,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
     binding["actualExecutionLocalLexicalCells"]=json!(true);
     binding["actualOriginalMutableSourceIdentityLowering"]=json!(compiler.mutable_source_values);
     binding["actualSourceCoroutineAwaitCompilerImplemented"]=json!(compiler.runtime_await_used);
+    binding["actualSourceVirtualCooperativeSchedulingCompilerImplemented"]=json!(compiler.runtime_sleep_used||compiler.runtime_await_used);
     binding["actualSourceEntryAsyncDeclaration"]=json!(kind(definition)=="AsyncFunctionDef");
     if !signature.parameters().iter().any(|p|signature.sentinel(p)){
         if let Some(declared)=super::source_projection::python_declared_signature(definition){

@@ -17,7 +17,7 @@ fn protected(v:Value)->Value{json!({"op":"source.try","value":v})}
 // every constant, record assembly or state-preserving assignment.
 fn can_source_raise(v:&Value)->bool{
  if v["op"]=="const"{return false;}
- if v["op"].as_str().is_some_and(|op|op.starts_with("source.container."))||matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"call")){return true;}
+ if v["op"].as_str().is_some_and(|op|op.starts_with("source.container.")||op.starts_with("source.async."))||matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"call")){return true;}
  if v["op"]=="assert"&&v["code"].as_str().is_some_and(|s|s.starts_with("PYTHON_DECLARED_RAISE:")){return true;}
  match v{Value::Array(a)=>a.iter().any(can_source_raise),Value::Object(o)=>o.values().any(can_source_raise),_=>false}
 }

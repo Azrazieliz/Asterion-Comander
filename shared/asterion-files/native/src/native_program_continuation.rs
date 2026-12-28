@@ -9,6 +9,7 @@ use crate::{native_program, operative::{Budget, Limits}};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[path="native_source_mutable_vm.rs"]mod source_mutable_vm;
+#[path="native_source_async_vm.rs"]mod source_async_vm;
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Instant};
 
 // Version 3 retains logical depth and uses an exact streaming seal; version 2
@@ -117,6 +118,7 @@ struct Machine {
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_cells:BTreeMap<u64,SourceCell>,
     #[serde(default,skip_serializing_if="zero_u64")] next_source_cell:u64,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_defaults:BTreeMap<String,Value>,
+    #[serde(default,skip_serializing_if="source_async_vm::Runtime::idle")] source_async:source_async_vm::Runtime,
     base_bytes:u64,
     #[serde(skip)] failed_native_work:u64,
     #[serde(skip)] source_internal_work:u64,
@@ -151,16 +153,20 @@ fn cell_primitive(m:&mut Machine,expression:&Value,memory:u64)->Result<Value,Str
   _=>Err("E_CONTINUATION: unknown source lexical cell operation".into()),
  }
 }
-/// Mark actual cell references reachable from live execution values. This
-/// releases dead frames and even unreachable mutually recursive closure
-/// cycles, without changing any still-reachable cell identity.
+/// Mark the single execution-local graph of lexical cells, mutable
+/// containers and native source tasks. Cross-table cycles are reclaimed
+/// without ever changing a reachable source reference identity.
 fn collect_source_cells(m:&mut Machine){
- if m.source_cells.is_empty(){return;}
- fn visit(value:&Value,found:&mut std::collections::BTreeSet<u64>){if let Some(id)=cell_id(value){found.insert(id);return;}match value{Value::Array(a)=>for v in a{visit(v,found)},Value::Object(o)=>for v in o.values(){visit(v,found)},_=>{}}}
- let mut found=std::collections::BTreeSet::new();for frame in &m.frames{for v in frame.scope.values.values(){visit(&v.value,&mut found);}for v in &frame.values{visit(v,&mut found);}visit(&frame.accumulator,&mut found);}for collection in m.collections.values(){for v in collection.items.iter().chain(&collection.output){visit(v,&mut found);}}if let Some(v)=&m.pending{visit(v,&mut found);}if let Some(v)=&m.result{visit(v,&mut found);}
- for value in m.source_defaults.values(){visit(value,&mut found);}
- let mut scanned=std::collections::BTreeSet::new();loop{let next=found.iter().filter(|id|!scanned.contains(*id)).copied().collect::<Vec<_>>();if next.is_empty(){break;}for id in next{scanned.insert(id);if let Some(cell)=m.source_cells.get(&id){if cell.initialized{visit(&cell.value,&mut found);}}}}
- m.source_cells.retain(|id,_|found.contains(id));
+ if m.source_cells.is_empty()&&m.source_async.idle(){return;}
+ fn visit(value:&Value,cells:&mut std::collections::BTreeSet<u64>,tasks:&mut std::collections::BTreeSet<u64>){if let Some(id)=cell_id(value){cells.insert(id);return;}source_async_vm::referenced_tasks(value,tasks);match value{Value::Array(a)=>for v in a{visit(v,cells,tasks)},Value::Object(o)=>for v in o.values(){visit(v,cells,tasks)},_=>{}}}
+ let mut cells=std::collections::BTreeSet::new();let mut tasks=std::collections::BTreeSet::new();
+ for frame in &m.frames{for v in frame.scope.values.values(){visit(&v.value,&mut cells,&mut tasks);}for v in &frame.values{visit(v,&mut cells,&mut tasks);}visit(&frame.accumulator,&mut cells,&mut tasks);}for collection in m.collections.values(){for v in collection.items.iter().chain(&collection.output){visit(v,&mut cells,&mut tasks);}}if let Some(v)=&m.pending{visit(v,&mut cells,&mut tasks);}if let Some(v)=&m.result{visit(v,&mut cells,&mut tasks);}for value in m.source_defaults.values(){visit(value,&mut cells,&mut tasks);}
+ let mut root_cells=std::collections::BTreeSet::new();let mut root_tasks=std::collections::BTreeSet::new();m.source_async.initial_task_roots(&mut tasks,&mut |value|visit(value,&mut root_cells,&mut root_tasks));cells.extend(root_cells);tasks.extend(root_tasks);
+ let mut scanned_cells=std::collections::BTreeSet::new();let mut scanned_tasks=std::collections::BTreeSet::new();loop{let new_cells=cells.iter().filter(|id|!scanned_cells.contains(*id)).copied().collect::<Vec<_>>();let new_tasks=tasks.iter().filter(|id|!scanned_tasks.contains(*id)).copied().collect::<Vec<_>>();if new_cells.is_empty()&&new_tasks.is_empty(){break;}
+  for id in new_cells{scanned_cells.insert(id);if let Some(cell)=m.source_cells.get(&id){if cell.initialized{visit(&cell.value,&mut cells,&mut tasks);}}}
+  for id in new_tasks{scanned_tasks.insert(id);let mut reachable_cells=std::collections::BTreeSet::new();let mut reachable_tasks=std::collections::BTreeSet::new();m.source_async.task_roots(id,&mut tasks,&mut |value|visit(value,&mut reachable_cells,&mut reachable_tasks));cells.extend(reachable_cells);tasks.extend(reachable_tasks);}
+ }
+ m.source_cells.retain(|id,_|cells.contains(id));m.source_async.retain_reachable_tasks(&tasks);
 }
 fn value_bytes(v:&Value)->u64{
     match v{
@@ -174,7 +180,7 @@ fn live_bytes(m:&Machine)->u64{
     let frames=m.frames.iter().fold(0u64,|n,f|n.saturating_add(512+f.path.len()as u64)
         .saturating_add(f.scope.bytes)
         .saturating_add(f.values.iter().map(value_bytes).sum::<u64>()).saturating_add(value_bytes(&f.accumulator)));
-    m.base_bytes.saturating_add(frames).saturating_add(m.collections.values().map(|c|c.resident_bytes).sum::<u64>()).saturating_add(m.source_cells.values().map(cell_bytes).sum::<u64>()).saturating_add(m.source_defaults.iter().map(|(key,value)|128+(key.len()as u64)+value_bytes(value)).sum::<u64>())
+    m.base_bytes.saturating_add(frames).saturating_add(m.source_async.resident_bytes()).saturating_add(m.collections.values().map(|c|c.resident_bytes).sum::<u64>()).saturating_add(m.source_cells.values().map(cell_bytes).sum::<u64>()).saturating_add(m.source_defaults.iter().map(|(key,value)|128+(key.len()as u64)+value_bytes(value)).sum::<u64>())
         .saturating_add(m.pending.as_ref().map(value_bytes).unwrap_or(0)).saturating_add(m.result.as_ref().map(value_bytes).unwrap_or(0))
 }
 fn new_collection(m:&mut Machine,items:Vec<Value>)->Result<u64,String>{
@@ -238,7 +244,7 @@ fn fresh(program: &Value, input: &Value) -> Result<Machine, String> {
     let m = Machine {schema:SCHEMA.into(), program:Arc::new(program.clone()), input:Arc::new(input.clone()),
         program_digest:digest("control.continuation.program",program)?, input_digest:digest("control.continuation.input",input)?,
         frames:vec![Frame::new("/body".into(), Arc::new(ScopeData::default()),0)], pending:None, result:None,
-        total_steps:0, native_work:0, revision:0,collections:BTreeMap::new(),next_collection:0,source_cells:BTreeMap::new(),next_source_cell:0,source_defaults:BTreeMap::new(),
+        total_steps:0, native_work:0, revision:0,collections:BTreeMap::new(),next_collection:0,source_cells:BTreeMap::new(),next_source_cell:0,source_defaults:BTreeMap::new(),source_async:source_async_vm::Runtime::default(),
         base_bytes:value_bytes(program).saturating_add(value_bytes(input)).saturating_add(2048),failed_native_work:0,source_internal_work:0};
     Ok(m)
 }
@@ -305,6 +311,7 @@ fn open(checkpoint:&Value,profile:&mut Profile)->Result<Machine,String>{
         return Err("E_CONTINUATION: collection reference unavailable".into());
     }
     if m.source_cells.keys().any(|id|*id>=m.next_source_cell)||m.source_cells.values().any(|cell|!cell.initialized&&!cell.value.is_null()||cell.container&&(!cell.initialized||!cell.value.is_array()&&!cell.value.is_object())||cell.container_order.as_ref().is_some_and(|keys|cell.value.as_object().is_none_or(|o|keys.len()!=o.len()||keys.iter().any(|k|!o.contains_key(k))||keys.iter().collect::<std::collections::BTreeSet<_>>().len()!=keys.len()))){return Err("E_CONTINUATION: malformed source lexical cell state".into());}
+    m.source_async.validate(&m)?;
     profile.record("restoredStateValidation",clock);
     Ok(m)
 }
@@ -397,7 +404,8 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profil
             match result {
                 Ok(())=>{
                     machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE: exact continuation counter")?;
-                    if !machine.source_cells.is_empty()&&(machine.total_steps%128==0||live_bytes(&machine).saturating_mul(4)>memory){collect_source_cells(&mut machine);}
+                    if let Err(error)=source_async_vm::after_success(&mut machine){outcome="blocked";reason=json!({"kind":"program","detail":error});break;}
+                    if machine.total_steps%128==0||live_bytes(&machine).saturating_mul(4)>memory{collect_source_cells(&mut machine);}
                     // This is a transfer/admission check at the exact completed
                     // step, not abandonment or rollback of established results.
                     let size=live_bytes(&machine);
@@ -416,8 +424,9 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profil
                         if catch_source(&mut machine,&error){
                             machine.native_work=prior_work.saturating_add(machine.failed_native_work);
                             machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE: exact continuation counter")?;
-                            continue;
+                            if let Err(error)=source_async_vm::after_success(&mut machine){outcome="blocked";reason=json!({"kind":"program","detail":error});break;}continue;
                         }
+                        match source_async_vm::unhandled(&mut machine,&error){Ok(true)=>{machine.native_work=prior_work.saturating_add(machine.failed_native_work);machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE: exact continuation counter")?;continue;},Ok(false)=>{},Err(error)=>{outcome="blocked";reason=json!({"kind":"program","detail":error});break;}}
                     }
                     machine.frames.truncate(stack_len.saturating_sub(1));
                     if let Some(frame)=frame {machine.frames.push(frame);}
@@ -435,7 +444,8 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profil
             }
         }
     }
-    if machine.result.is_some(){outcome="completed";reason=Value::Null;}
+    if let Some(error)=machine.source_async.terminal_error(){outcome="blocked";reason=json!({"kind":"program","detail":format!("E_SOURCE_EXCEPTION:{error}")});}
+    else if machine.result.is_some(){outcome="completed";reason=Value::Null;}
     profile.record("execution",execution_clock);
     if outcome=="suspended" && reason.is_null(){reason=json!({"kind":"renewable-step-grant"});}
     machine.revision=machine.revision.checked_add(1).ok_or("E_RESOURCE: exact continuation revision")?;
@@ -445,14 +455,14 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profil
         "revision":machine.revision,"wp09Revision":"0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
         "sourceProgramDigest":machine.program_digest,"inputDigest":machine.input_digest,
         "scope":"resumable WP09 control flow; atomic pure primitives use exact native runtime",
-        "independentProof":false,"remainingFrames":machine.frames.len(),"lifetimeAllowance":Value::Null});
+        "independentProof":false,"remainingFrames":machine.frames.len(),"actualSourceVirtualAsyncClockNanoseconds":machine.source_async.virtual_clock(),"lifetimeAllowance":Value::Null});
     let bounded_incomplete=machine.result.as_ref().is_some_and(|v|v.get("complete")==Some(&Value::Bool(false)));
     let checkpoint=seal_profiled(&machine,&mut profile)?;
     let mut result=json!({"state":outcome,"receipt":receipt,
         "computationComplete":outcome=="completed","objectiveComplete":outcome=="completed"&&!bounded_incomplete,
         "boundedResultIncomplete":bounded_incomplete,"suspended":outcome=="suspended","blocker":reason});
     result["checkpoint"]=checkpoint;
-    if let Some(value)=machine.result {result["result"]=value;}
+    if outcome=="completed"{if let Some(value)=machine.result {result["result"]=value;}}
     if profile.enabled{result["profiling"]=json!({"schema":"asterion.control.continuation-profile/1",
         "clock":"host monotonic elapsed nanoseconds","phaseNanos":profile.phases,
         "outsideComputationalSeal":true,"independentProof":false});}
@@ -482,7 +492,7 @@ fn catch_source(machine:&mut Machine,error:&str)->bool{
 }
 fn finish(machine:&mut Machine,value:Value){
     if machine.frames.is_empty(){
-        machine.result=Some(if machine.program["returnTrace"]==true{json!({"result":value,"rewrites":[]})}else{value});
+        machine.result=Some(if machine.program["returnTrace"]==true&&machine.source_async.root_active(){json!({"result":value,"rewrites":[]})}else{value});
         machine.pending=None;
     }else{machine.pending=Some(value);}
 }
@@ -499,6 +509,12 @@ fn operand_paths(e:&Value)->Result<Vec<String>,String>{
         "source.container.new"|"source.container.dictionary"|"source.container.construct_dict"|"source.container.default"|"source.container.import"|"source.container.read"|"source.container.project"|"source.container.iterable"|"source.container.iterator"|"source.container.kind"=>&["value"],
         "source.container.binary"|"source.container.augment"|"source.container.next"|"source.container.same"|"source.container.compare"=>&["value","replacement"],
         "source.container.method"|"source.container.slice"=>&["value","arguments"],
+        "source.async.await"=>&["value"],
+        "source.async.spawn"=>&["value","name"],
+        "source.async.task_method"=>&["value","argument"],
+        "source.async.gather"=>&["value","returnExceptions"],
+        "source.async.sleep"=>&["value","result"],
+        "source.async.current"|"source.async.enter"|"source.async.close"=>&[],
         "identity"=>&["namespace","seed"],
         "object"=>&["entries"], "at"=>&["value","key"],
         "rational"=>&["value","phasePeriod","scale","offset"],
@@ -540,6 +556,7 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
     let e=program.pointer(&f.path).ok_or("E_CONTINUATION: source expression")?;
     let op=string(&e,"op")?;
     match (op,f.phase.as_str()) {
+        (op,"async-resume") if op.starts_with("source.async.")=>{let value=source_async_vm::resume(machine,op)?;finish(machine,value);},
         ("source.container.default","enter") if e["identity"].as_str().is_some_and(|id|machine.source_defaults.contains_key(id))=>{let value=machine.source_defaults[e["identity"].as_str().ok_or("E_TYPE: source default identity")?].clone();finish(machine,value);},
         ("source.try","enter")=>{f.phase="source-catch".into();let path=child(&f.path,"value");let scope=f.scope.clone();push_child(machine,f,path,scope)?;},
         ("source.try","source-catch")=>{let value=take_value(machine)?;finish(machine,json!({"accepted":true,"value":value,"exception":Value::Null}));},
@@ -677,7 +694,12 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
             if f.index<f.paths.len(){f.phase="operand".into();let path=format!("{}{}",f.path,f.paths[f.index]);let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
             else{
                 let mut expression=(*e).clone();
-                for(path,value)in f.paths.iter().zip(f.values){*expression.pointer_mut(path).ok_or("E_CONTINUATION: primitive operand path")?=literal(value);}
+                for(path,value)in f.paths.iter().zip(std::mem::take(&mut f.values)){*expression.pointer_mut(path).ok_or("E_CONTINUATION: primitive operand path")?=literal(value);}
+                if op.starts_with("source.async."){
+                    let spent=source_async_vm::operation_work(machine,&expression);if spent>work{return Err("E_RESOURCE: native source scheduling work".into());}machine.source_internal_work=spent;
+                    let action=match source_async_vm::primitive(machine,&expression,memory,work){Ok(action)=>action,Err(error)=>{machine.failed_native_work=spent;return Err(error);}};machine.native_work=machine.native_work.saturating_add(spent);
+                    match action{source_async_vm::Action::Finish(value)=>finish(machine,value),source_async_vm::Action::Suspend(wait)=>{f.phase="async-resume".into();f.paths.clear();f.index=0;machine.frames.push(f);machine.source_async.wait=Some(wait);}}return Ok(());
+                }
                 if op.starts_with("source.container."){
                     let(outcome,spent)=source_mutable_vm::execute(machine,&expression,work,memory,cancel);machine.source_internal_work=spent;
                     let value=match outcome{Ok(v)=>v,Err(error)=>{machine.failed_native_work=spent;return Err(error);}};machine.native_work=machine.native_work.saturating_add(spent);finish(machine,value);return Ok(());
@@ -707,7 +729,7 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
 /// explicitly scoped implementation. Constants and match patterns are opaque.
 pub(crate) fn supports_function_program(program:&Value)->bool{
     let Some(functions)=program["functions"].as_object()else{return false;};
-    if functions.is_empty(){fn stateful(n:&Value)->bool{if n["op"].as_str().is_some_and(|op|op.starts_with("source.container.")||op.starts_with("source.cell.")){return true;}if n["op"]=="const"{return false;}match n{Value::Array(a)=>a.iter().any(stateful),Value::Object(o)=>o.values().any(stateful),_=>false}}if !stateful(&program["body"]){return false;}}
+    if functions.is_empty(){fn stateful(n:&Value)->bool{if n["op"].as_str().is_some_and(|op|op.starts_with("source.container.")||op.starts_with("source.cell.")||op.starts_with("source.async.")){return true;}if n["op"]=="const"{return false;}match n{Value::Array(a)=>a.iter().any(stateful),Value::Object(o)=>o.values().any(stateful),_=>false}}if !stateful(&program["body"]){return false;}}
     let mut pending=vec![&program["body"]];
     pending.extend(functions.values().map(|f|&f["body"]));
     while let Some(e)=pending.pop(){
@@ -745,7 +767,7 @@ pub(crate) fn execute_bounded(program:&Value,input:&Value,budget:&mut Budget<'_>
     while machine.result.is_none(){
         budget.check()?;
         if machine.frames.last().is_some_and(|f|f.depth>budget.limits.depth){return Err("E_RESOURCE_EXHAUSTED: native program depth".into());}
-        if !machine.source_cells.is_empty()&&(machine.total_steps%128==0||live_bytes(&machine).saturating_mul(4)>memory){collect_source_cells(&mut machine);}
+        if machine.total_steps%128==0||live_bytes(&machine).saturating_mul(4)>memory{collect_source_cells(&mut machine);}
         let resident=live_bytes(&machine);
         if resident.saturating_mul(4)>memory{return Err("E_RESOURCE_EXHAUSTED: explicit frame memory".into());}
         budget.charge(1,0)?;
@@ -769,14 +791,17 @@ pub(crate) fn execute_bounded(program:&Value,input:&Value,budget:&mut Budget<'_>
             if catch_source(&mut machine,&error){
                 machine.native_work=machine.native_work.saturating_add(machine.failed_native_work);
                 machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE_EXHAUSTED: exact transition count")?;
-                continue;
+                source_async_vm::after_success(&mut machine).map_err(|e|->Box<dyn std::error::Error>{e.into()})?;continue;
             }
+            if source_async_vm::unhandled(&mut machine,&error).map_err(|e|->Box<dyn std::error::Error>{e.into()})?{machine.native_work=machine.native_work.saturating_add(machine.failed_native_work);machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE_EXHAUSTED: exact transition count")?;continue;}
             if let Some(message)=error.strip_prefix("E_PREDICATE: "){return Err(native_program::retained_owned_predicate(message.into()));}
             if let Some(descriptor)=native_program::source_exception::from_continuation(&error){return Err(Box::new(native_program::source_exception::declared(descriptor)?));}
             return Err(error.into());
         }
         machine.total_steps=machine.total_steps.checked_add(1).ok_or("E_RESOURCE_EXHAUSTED: exact transition count")?;
+        source_async_vm::after_success(&mut machine).map_err(|e|->Box<dyn std::error::Error>{e.into()})?;
     }
+    if let Some(error)=machine.source_async.terminal_error(){return Err(Box::new(native_program::source_exception::declared(error.clone())?));}
     let retained=live_bytes(&machine);
     let result=machine.result.take().ok_or("E_CONTINUATION: missing completed result")?;
     let scratch=crate::operative::canonical_scratch(&result,&mut |work|budget.charge(work,0))?;

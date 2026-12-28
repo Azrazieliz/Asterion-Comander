@@ -428,7 +428,7 @@ fn builtin_exception(name:&str)->bool{
  matches!(name,"BaseException"|"Exception"|"KeyboardInterrupt"|"SystemExit"|"GeneratorExit"|"StopIteration"|"StopAsyncIteration"|"ArithmeticError"|"AssertionError"|"AttributeError"|"BufferError"|"EOFError"|"ImportError"|"ModuleNotFoundError"|"LookupError"|"IndexError"|"KeyError"|"MemoryError"|"NameError"|"UnboundLocalError"|"OSError"|"BlockingIOError"|"ChildProcessError"|"ConnectionError"|"BrokenPipeError"|"ConnectionAbortedError"|"ConnectionRefusedError"|"ConnectionResetError"|"FileExistsError"|"FileNotFoundError"|"InterruptedError"|"IsADirectoryError"|"NotADirectoryError"|"PermissionError"|"ProcessLookupError"|"TimeoutError"|"ReferenceError"|"RuntimeError"|"NotImplementedError"|"RecursionError"|"SyntaxError"|"IndentationError"|"TabError"|"TypeError"|"ValueError"|"UnicodeError"|"UnicodeDecodeError"|"UnicodeEncodeError"|"UnicodeTranslateError"|"FloatingPointError"|"OverflowError"|"ZeroDivisionError")
 }
 fn external_exception(module:&str,name:&str)->Option<OriginalExceptionBinding>{
- let valid=match module{"builtins"=>builtin_exception(name),"json"=>name=="JSONDecodeError","io"=>name=="UnsupportedOperation",_=>false};
+ let valid=match module{"builtins"=>builtin_exception(name),"json"=>name=="JSONDecodeError","io"=>name=="UnsupportedOperation","asyncio"|"asyncio.exceptions"=>matches!(name,"CancelledError"|"InvalidStateError"),_=>false};
  valid.then(||OriginalExceptionBinding{constructor:name.into(),ancestors:vec![],source:None})
 }
 struct ResolvedSymbol {
@@ -788,6 +788,18 @@ impl<'a, 'source> Linker<'a, 'source> {
         }
         self.rewrite(node,module,locals,depth+1)
     }
+    fn original_source_async_builtin(&mut self,module:&str,symbol:&str,seen:&mut BTreeSet<(String,String)>)->Result<Option<String>,String>{
+        if !seen.insert((module.into(),symbol.into())){return Ok(None);}
+        if module=="asyncio"&&!self.units.contains_key(module){return Ok(matches!(symbol,"sleep"|"create_task"|"ensure_future"|"gather"|"run"|"current_task").then(||symbol.to_owned()));}
+        let Some(unit)=self.units.get(module)else{return Ok(None);};let bindings=unit.bindings(module,self.cancel)?;
+        if bindings.functions.contains_key(symbol)||bindings.classes.contains_key(symbol)||bindings.constants.contains_key(symbol){return Ok(None);}
+        let route=bindings.symbols.get(symbol).cloned().or_else(||bindings.aliases.get(symbol).map(|a|(module.to_owned(),a.target.to_owned())));
+        let Some((target,member))=route else{return Ok(None);};let result=self.original_source_async_builtin(&target,&member,seen)?;if result.is_some(){self.used_modules.insert(module.into());}Ok(result)
+    }
+    fn original_async_ast(&self,source:&Value,symbol:&str)->Value{
+        let mut value=json!({"_type":"Name","id":format!("__asterion_source_async_{symbol}"),"ctx":{"_type":"Load"},"_asterionSourceAsyncIdentity":{"module":"asyncio","symbol":symbol,"isolatedVirtualLifecycleOnly":true}});
+        for key in ["lineno","col_offset","end_lineno","end_col_offset"]{if let Some(v)=source.get(key){value[key]=v.clone();}}value
+    }
     fn rewrite(
         &mut self,
         node: &mut Value,
@@ -880,11 +892,10 @@ impl<'a, 'source> Linker<'a, 'source> {
                 self.module_attribute(&node["func"], module, locals)?
             };
             if let Some((m, s)) = target {
-                let resolved = self.reference(&m, &s)?;
-                if resolved.constant {
-                    return Err("E_TYPE: original repository constant is not callable".into());
-                }
-                node["func"] = json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});
+                if let Some(symbol)=self.original_source_async_builtin(&m,&s,&mut BTreeSet::new())?{node["func"]=self.original_async_ast(&node["func"],&symbol);}
+                else{let resolved = self.reference(&m, &s)?;
+                 if resolved.constant {return Err("E_TYPE: original repository constant is not callable".into());}
+                 node["func"] = json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});}
              }else if kind(&node["func"])=="Attribute"&&node["func"]["attr"].as_str().is_some_and(super::python_frontend::value_method_name){
                 self.rewrite(&mut node["func"]["value"],module,locals,depth+1)?;
             }else if kind(&node["func"])!="Name"{
@@ -908,6 +919,7 @@ impl<'a, 'source> Linker<'a, 'source> {
         }
         if node["ctx"]["_type"] == "Load" {
             if let Some((module, symbol)) = self.module_attribute(node, module, locals)? {
+                if let Some(symbol)=self.original_source_async_builtin(&module,&symbol,&mut BTreeSet::new())?{*node=self.original_async_ast(node,&symbol);return Ok(());}
                 let resolved = self.reference(&module, &symbol)?;
                 return self.load_constant(node, &resolved);
             }
@@ -920,6 +932,7 @@ impl<'a, 'source> Linker<'a, 'source> {
             if !locals.contains(&id) {
                 let unit = self.units[module].bindings(module, self.cancel)?;
                 if unit.admitted_symbol(&id) {
+                    if let Some(symbol)=self.original_source_async_builtin(module,&id,&mut BTreeSet::new())?{*node=self.original_async_ast(node,&symbol);return Ok(());}
                     let resolved = self.reference(module, &id)?;
                     self.load_constant(node, &resolved)?;
                 } else if unit.declarations.contains(&id) {
