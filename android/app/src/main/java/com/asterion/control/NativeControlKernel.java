@@ -83,7 +83,13 @@ public final class NativeControlKernel {
     }
     private static JSONObject result(String encoded)throws Exception{
         JSONObject envelope=new JSONObject(encoded);
-        if(!envelope.optBoolean("ok",false))throw new IllegalStateException(envelope.optString("error","native_computation_failed"));
-        Object value=envelope.opt("result");return value instanceof JSONObject?(JSONObject)value:new JSONObject().put("value",value);
+        // The envelope establishes transport/operation return only. Keep
+        // original completion semantics within the actual typed native
+        // result, not a coerced generic success flag.
+        if(!Boolean.TRUE.equals(envelope.opt("ok")))throw new IllegalStateException(envelope.optString("error","native_computation_failed"));
+        Object value=envelope.opt("result");JSONObject result=value instanceof JSONObject?(JSONObject)value:new JSONObject().put("value",value);
+        ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(result);
+        if(outcome.present()&&!outcome.valid())throw new IllegalStateException("native_objective_outcome_invalid:"+outcome.diagnostic());
+        return result;
     }
 }

@@ -16,6 +16,7 @@ fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn variable(stage:&str)->Value{json!({"op":"var","name":format!("graph_{stage}")})}
 fn select(value:Value,p:&str)->Value{if p.is_empty(){value}else{json!({"op":"get","value":value,"path":p})}}
 #[path="goal_graph_link_overlay.rs"] mod link_overlay;
+#[path="workflow_causal_diagnosis.rs"] mod causal_diagnosis;
 fn c(v:Value)->Value{json!({"op":"const","value":v})}
 fn var(n:&str)->Value{json!({"op":"var","name":n})}
 fn letv(name:&str,value:Value,body:Value)->Value{json!({"op":"let","bindings":[{"name":name,"value":value}],"body":body})}
@@ -314,10 +315,19 @@ pub(super) fn evolve(q:&Value,cancel:&AtomicBool)->R<Value>{
     if construction["state"]!="actual-original-whole-construction-cases"{return Ok(construction);}
     let cases=construction["cases"].as_array().ok_or("E_INTEGRITY: original whole fit cases")?;let terminal=&construction["actualTerminalPorts"];
     let mut donor_identity=Vec::new();for cap in q["sourceOperatorCapsules"].as_array().into_iter().flatten(){native_skill::validate_capsule(cap)?;let(_,pins,_)=old_support(cap);if !pins.is_disjoint(&source.held_pins){return Err("E_SCOPE: original retained donor overlaps independent assessment".into());}donor_identity.push(json!([cap["digest"],sha(&cap.to_string())]));}
-    let revision=sha(&json!([baseline["digest"],source.basis,source.fit_pins,source.held_pins,construction,donor_identity]).to_string());
     let cursor=if q["autonomousWorkflowCheckpoint"].is_null(){&q["wholeWorkflowCheckpoint"]}else{&q["autonomousWorkflowCheckpoint"]};
+    let expected_profiles=cursor["body"]["actualReviewedCausalProfileDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+    let excluded=source.fit_pins.union(&source.held_pins).cloned().collect::<BTreeSet<_>>();
+    let mut profiles=if q["actualHostCausalDiagnosisProfilesRevalidated"]==true{q["actualHostReviewedCausalDiagnosisProfiles"].as_array().into_iter().flatten().filter(|r|r["artifactDigest"].as_str().is_some_and(hex)&&r["originResultPin"].as_str().is_some_and(hex)&&r["currentProjectArtifactPin"]["artifactDigest"]==r["artifactDigest"]&&r["currentProjectArtifactPin"]["originResultPin"]==r["originResultPin"]&&r["profile"]["digest"]==sha(&r["profile"]["body"].to_string())&&r["profile"]["body"]["actualConstructionSourceContentPins"].as_array().is_some_and(|p|!p.is_empty()&&p.iter().all(|v|v.as_str().is_some_and(|p|hex(p)&&!excluded.contains(p))))).map(|r|r["profile"].clone()).collect::<Vec<_>>()}else{vec![]};
+    profiles.sort_by_key(|r|r["digest"].to_string());profiles.dedup();
+    if !cursor.is_null(){profiles.retain(|p|p["digest"].as_str().is_some_and(|d|expected_profiles.contains(d)));}
+    let profile_digests=profiles.iter().filter_map(|p|p["digest"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+    if !cursor.is_null()&&profile_digests!=expected_profiles{return Err("E_SCOPE: originally admitted project causal profile no longer current".into());}
+    let mut revision_basis=json!([baseline["digest"],source.basis,source.fit_pins,source.held_pins,construction,donor_identity]);
+    if !profiles.is_empty(){revision_basis.as_array_mut().unwrap().push(json!(profiles));}
+    let revision=sha(&revision_basis.to_string());
     let mut s=if cursor.is_null(){
-        json!({"schema":SCHEMA,"revision":revision,"phase":"diagnose","baselineAt":0,"failedStages":[],"baselineComparisons":[],"targets":[],"targetAt":0,"child":null,"search":null,"traceAt":0,"traceExamples":[],"candidate":null,"standalone":null,"lowered":null,"replacement":null})
+        json!({"schema":SCHEMA,"revision":revision,"phase":"diagnose","actualReviewedCausalProfileDigests":profile_digests,"baselineAt":0,"failedStages":[],"baselineComparisons":[],"baselineTraces":[],"causalDiagnosis":null,"actualBaselineTraceResourceDeferredCount":0,"targets":[],"targetAt":0,"child":null,"search":null,"traceAt":0,"traceExamples":[],"candidate":null,"standalone":null,"lowered":null,"replacement":null})
     }else{
         let cp=cursor;if cp["digest"]!=sha(&cp["body"].to_string())||cp["body"]["schema"]!=SCHEMA||cp["body"]["revision"]!=revision{return Err("E_INTEGRITY: autonomous workflow evolution original frontier changed".into());}cp["body"].clone()
     };
@@ -327,7 +337,13 @@ pub(super) fn evolve(q:&Value,cancel:&AtomicBool)->R<Value>{
             let at=s["baselineAt"].as_u64().unwrap_or(0)as usize;
             if at>=cases.len(){let failed=s["failedStages"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
                 let targets=target_stage_ids(baseline,&failed);if targets.is_empty(){return Ok(json!({"state":"autonomous-workflow-no-original-fit-failure-reproduced","actualBaselineFitComparisons":s["baselineComparisons"],"actualImprovementEstablished":false,"externalEffectsAuthorized":false}));}
-                s["targets"]=json!(targets);s["phase"]=json!("prepare");return Ok(suspended(&s,Value::Null));
+                s["targets"]=json!(targets);
+                if s["baselineTraces"].as_array().is_some_and(|a|a.len()==cases.len()){
+                    let budget=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;
+                    s["causalDiagnosis"]=causal_diagnosis::start(baseline,cases,&s["baselineTraces"],&source.fit_support,terminal,&targets,budget,cancel)?;
+                    s["phase"]=json!("causal-diagnose");
+                }else{s["actualCausalDiagnosisReceipt"]=json!({"actualOriginalCausalDiagnosisNotEstablished":true,"actualLegacyOriginalTraceScopeIncomplete":true});s["phase"]=json!("prepare");}
+                return Ok(suspended(&s,Value::Null));
             }
             let row=&cases[at];if s["child"].is_null(){let start=native_skill::start(&json!({"capsule":baseline,"inputs":row["input"],"requestId":format!("evolution-original-fit-{at}"),"grant":grant}),cancel)?;s["child"]=start["checkpoint"].clone();}
             let actual=native_skill::resume(&json!({"checkpoint":s["child"],"grant":grant}),cancel)?;
@@ -339,13 +355,30 @@ pub(super) fn evolve(q:&Value,cancel:&AtomicBool)->R<Value>{
                 for(p,expected)in row["output"].as_object().unwrap(){if observed.get(p)!=Some(expected){if let Some(id)=p.strip_prefix('/').and_then(|r|r.split('/').next()){failed.insert(id.to_owned());}}}
             }else if actual["state"]=="blocked"&&actual["skillDigest"]==baseline["digest"]&&actual["blocker"]["kind"]=="program"{failed.insert(st(&actual,"stageId")?.to_owned());}
             else{return Ok(json!({"state":"autonomous-workflow-original-diagnostic-unresolved","actualNativeBlocker":actual,"externalEffectsAuthorized":false}));}
+            if s["baselineTraces"].is_array(){
+                let mut trace=causal_diagnosis::baseline_trace(&actual,row,terminal)?;
+                let budget=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20)/8;
+                if (s["baselineTraces"].to_string().len()+trace.to_string().len())as u64>budget{
+                    trace["actualOriginalBaselineResults"]=Value::Null;trace["actualPrivateStageTraceResourceDeferred"]=json!(true);
+                    s["actualBaselineTraceResourceDeferredCount"]=json!(s["actualBaselineTraceResourceDeferredCount"].as_u64().unwrap_or(0)+1);
+                }
+                s["baselineTraces"].as_array_mut().unwrap().push(trace);
+            }
             s["failedStages"].as_array_mut().unwrap().extend(failed.iter().map(|x|json!(x)));
             s["baselineComparisons"].as_array_mut().unwrap().push(json!({"originalCaseId":row["id"],"actualBaselineExecutionReceiptDigest":sha(&actual.to_string()),"actualOriginalBaselineTerminalOutcomeDigest":original_terminal_digest,"actualOriginalBaselineProgramBlocked":actual["state"]=="blocked","exactFailedOrBlockedStageRoles":failed,"actualOriginalFitMatched":failed.is_empty()}));
             s["baselineAt"]=json!(at+1);s["child"]=Value::Null;
         },
+        "causal-diagnose"=>{
+            let r=causal_diagnosis::advance(baseline,cases,&s["baselineTraces"],terminal,&s["causalDiagnosis"],&grant,cancel)?;
+            s["causalDiagnosis"]=r["checkpoint"].clone();
+            if r["state"]!="completed"{return Ok(suspended(&s,r["blocker"].clone()));}
+            let raw=s["targets"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+            let (prioritized,receipt)=causal_diagnosis::summarize(&s["causalDiagnosis"],&raw,baseline,cases,&s["baselineTraces"],&source.fit_support,&source.held_pins,&json!(profiles));
+            s["targets"]=json!(prioritized);s["actualCausalDiagnosisReceipt"]=receipt;s["causalDiagnosis"]=Value::Null;s["baselineTraces"]=Value::Null;s["phase"]=json!("prepare");
+        },
         "prepare"=>{
             let at=s["targetAt"].as_u64().unwrap_or(0)as usize;
-            let Some(target)=s["targets"].as_array().and_then(|r|r.get(at)).and_then(Value::as_str).map(str::to_owned)else{return Ok(json!({"state":"autonomous-workflow-source-rewrite-frontier-exhausted","actualBaselineFitComparisons":s["baselineComparisons"],"actualOriginalImplicatedStageHypotheses":s["targets"],"lastRejectedSourceCandidate":s["lastRejectedSourceCandidate"],"actualImprovementEstablished":false,"externalEffectsAuthorized":false}));};
+            let Some(target)=s["targets"].as_array().and_then(|r|r.get(at)).and_then(Value::as_str).map(str::to_owned)else{return Ok(json!({"state":"autonomous-workflow-source-rewrite-frontier-exhausted","actualBaselineFitComparisons":s["baselineComparisons"],"actualOriginalImplicatedStageHypotheses":s["targets"],"actualOriginalNativeCausalDiagnosis":s["actualCausalDiagnosisReceipt"],"lastRejectedSourceCandidate":s["lastRejectedSourceCandidate"],"actualImprovementEstablished":false,"externalEffectsAuthorized":false}));};
             match lower(baseline,&target,terminal){Ok(v)=>s["lowered"]=v,Err(e)=>{s["lastRejectedSourceCandidate"]=json!({"stage":target,"actualOriginalLoweringBlocker":e});next_stage(&mut s);return Ok(suspended(&s,Value::Null));}}
             s["phase"]=json!("grammar");
         },
@@ -451,7 +484,7 @@ pub(super) fn evolve(q:&Value,cancel:&AtomicBool)->R<Value>{
             let patch=&proposal["patch"];
             let source_repair_receipt=json!({"actualNativeSourceRepairProposalDigest":sha(&proposal.to_string()),"actualOriginalGraphSourceDigest":proposal["beforeDigest"],"actualRevisedGraphSourceDigest":proposal["afterDigest"],"actualRevisedStageLocalExpressionPath":patch["path"],"actualExactSourcePatchDigest":sha(&patch.to_string()),"actualNativeAuthorReplacement":proposal["nativeAuthoredReplacement"]});
             let all_assessed=q["wholeWorkflowAssessmentSourceIds"].as_array().is_some_and(|a|a.len()==1)&&result["originalOutcomeAssessment"].is_object();
-            result["actualAutonomousStageSourceEvolution"]=json!({"actualOriginalBaselineFitDiagnosis":s["baselineComparisons"],"actualAllCandidateTerminalFitRolesMatched":true,"actualExactReconstructedGraphFitReceipts":s["fitReceipts"],"actualImplicatedStageHypotheses":s["targets"],"actualSelectedStage":s["lowered"]["originalSelectedStageId"],"actualNativeSourceRepairProposal":source_repair_receipt,"actualFrozenStandaloneProgramDigest":s["replacement"]["candidateProgramDigest"],"actualFrozenWholeWorkflowDigest":s["fitCap"]["digest"],"actualNoInternalDesiredValuesInvented":true,"actualFreshIndependentSourceScopeIsSelectedMappingOnly":true,"actualAllSelectedIndependentSourcesAssessed":all_assessed,"actualIndependentOutcomeLabelsUsedInConstruction":false,"actualStageLocalSemanticDependencyClosureEstablished":true,"actualOriginalStageConstructionBehaviorRetained":true,"actualKnownPriorIndependentScopeRequiresHistoricalReplay":historical_independent_scope,"actualKnownPriorIndependentScopeReplayed":false,"actualCanReplaceIncumbentWithoutLosingKnownIndependentCoverage":!historical_independent_scope,"automaticActivationAuthorized":false});
+            result["actualAutonomousStageSourceEvolution"]=json!({"actualOriginalBaselineFitDiagnosis":s["baselineComparisons"],"actualOriginalNativeCausalDiagnosis":s["actualCausalDiagnosisReceipt"],"actualAllCandidateTerminalFitRolesMatched":true,"actualExactReconstructedGraphFitReceipts":s["fitReceipts"],"actualImplicatedStageHypotheses":s["targets"],"actualSelectedStage":s["lowered"]["originalSelectedStageId"],"actualNativeSourceRepairProposal":source_repair_receipt,"actualFrozenStandaloneProgramDigest":s["replacement"]["candidateProgramDigest"],"actualFrozenWholeWorkflowDigest":s["fitCap"]["digest"],"actualNoInternalDesiredValuesInvented":true,"actualFreshIndependentSourceScopeIsSelectedMappingOnly":true,"actualAllSelectedIndependentSourcesAssessed":all_assessed,"actualIndependentOutcomeLabelsUsedInConstruction":false,"actualStageLocalSemanticDependencyClosureEstablished":true,"actualOriginalStageConstructionBehaviorRetained":true,"actualKnownPriorIndependentScopeRequiresHistoricalReplay":historical_independent_scope,"actualKnownPriorIndependentScopeReplayed":false,"actualCanReplaceIncumbentWithoutLosingKnownIndependentCoverage":!historical_independent_scope,"automaticActivationAuthorized":false});
             return Ok(result);
         },
         _=>return Err("E_INTEGRITY: unknown autonomous workflow evolution phase".into())

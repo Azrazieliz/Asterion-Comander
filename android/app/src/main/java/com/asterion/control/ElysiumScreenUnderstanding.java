@@ -246,10 +246,22 @@ final class ElysiumScreenUnderstanding {
             request.put("reviewedSources",sources);if(voicePcm!=null)request.put("nativeSpeechExpressionRequested",true);
             JSONObject result=engine.ask(request,prior,priorTurns,()->cancelled.getAsBoolean()||!current()||activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking));check(cancelled);if(activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking)){synchronized(this){retireTrackingIfRevoked();}throw new InterruptedException("elysium_continuous_tracking_revoked");}
             // No saved conversation, no action resolver, no imported memory:
-            // just the exact native context produced by this still-live lease.
-            if(result==null||"awaiting-action".equals(result.opt("phase"))||"awaiting-action".equals(result.opt("state")))return null;
+            // use the same validated native objective result, including an
+            // actual partial answer/clarification when that is all Control
+            // established. A waiting action is never authorized by this
+            // screen lease or turned into a successful external effect.
+            if(result==null)return null;
+            ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspectOwner(result,request,ControlNativeCognition.transientSourceIdentity(request));
+            JSONObject grounding=result.optJSONObject("grounding");
+            if(outcome.present()&&!outcome.valid()||grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
+                outcome.verifiedExternalEffect()||outcome.ownerSatisfied()&&!"answered".equals(result.opt("state")))return null;
+            if(("awaiting-action".equals(result.opt("phase"))||"awaiting-action".equals(result.opt("state")))&&!outcome.present())return null;
+            // Keep the exact admitted current conversational context even
+            // when the original objective remains open. A suspended cursor
+            // may expose partial evidence but cannot replace the last
+            // settled discourse; interruption still revokes the delivery.
             JSONObject next=result.optJSONObject("context");
-            if(next!=null)synchronized(this){check(cancelled);discourse=next;retiredSourceRoots.clear();utteranceSources.add(ControlNativeCognition.transientSourceIdentity(request));}
+            if(next!=null&&!"suspended".equals(result.opt("state")))synchronized(this){check(cancelled);discourse=next;retiredSourceRoots.clear();utteranceSources.add(ControlNativeCognition.transientSourceIdentity(request));}
             return result;
         }
     }

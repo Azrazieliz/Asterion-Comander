@@ -581,7 +581,7 @@ public final class AssistantActivity extends Activity {
                     answer.addView(AssistantNativeVisualView.render(this,m.nativeVisual,text,muted,panel,
                         m.state.equals("completed")?artifact->exportArtifact(c,m,artifact):null));
                 }
-                if(!user&&m.state.equals("completed")&&m.nativePublication!=null){
+                if(!user&&(m.state.equals("completed")||m.state.equals("unresolved"))&&m.nativePublication!=null){
                     AssistantArtifact publication=AssistantNativePublication.artifact(m.nativePublication);
                     if(publication!=null){android.widget.Button export=new android.widget.Button(this);export.setText("Save editable publication");export.setOnClickListener(v->exportArtifact(c,m,publication));answer.addView(export);}
                 }
@@ -599,14 +599,14 @@ public final class AssistantActivity extends Activity {
                         else if((m.sourceId.isEmpty()||m.sourceProject.equals(c.project))&&(m.reviewedSources==null||m.reviewedSources.project.equals(c.project)))tools.addView(iconControl("edit","Edit message",()->edit(index)));
                     }
                     else{
-                        if(index>0&&m.nativeWholeProjectProposal!=null&&"completed".equals(m.state)&&"user".equals(c.messages.get(index-1).role)){
+                        if(index>0&&m.nativeWholeProjectProposal!=null&&("completed".equals(m.state)||"unresolved".equals(m.state))&&"user".equals(c.messages.get(index-1).role)){
                             AssistantConversation.Message original=c.messages.get(index-1);
                             try{String pin=NexusLibraryProtocol.hash(original.text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                                 if(pin.equals(m.nativeWholeProjectProposal.optString("originalObjectiveSha256"))||NexusLibraryProtocol.hash(original.text.strip().getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(m.nativeWholeProjectProposal.optString("originalObjectiveSha256")))
                                     turn.addView(control("Develop original software",()->developOriginalProject(c,original)));
                             }catch(Exception invalid){}
                         }
-                        if(!m.text.isBlank()&&m.state.equals("completed"))tools.addView(answerAudioControl(c,m));
+                        if(!m.text.isBlank()&&(m.state.equals("completed")||m.nativeMeaningful()))tools.addView(answerAudioControl(c,m));
                         if(m.visual){
                             if(!m.visualEvidence.isBlank()){
                                 String exactEvidence=m.visualEvidence;
@@ -645,8 +645,8 @@ public final class AssistantActivity extends Activity {
                                 secondary.add(new TurnAction("Cancel app action",()->reviewPartnerCancellation(c,m)));
                             secondary.add(new TurnAction("Interpret receipt",()->interpretReceipt(c,m)));
                         }else if(!m.visual&&(!sourced||m.reviewedEvidence))try{
-                            JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;
-                            if(proposal!=null&&(!m.reviewedEvidence||session.reviewedActionLease(c,m,proposal)!=null))
+                            JSONObject proposal=m.state.equals("completed")||!m.nativeActionProposalDigest.isEmpty()?AssistantCapabilities.proposal(m.text):null;
+                            if(proposal!=null&&session.nativeActionProposalCurrent(m,proposal)&&(!m.reviewedEvidence||session.reviewedActionLease(c,m,proposal)!=null))
                                 turn.addView(control("Review proposed action",()->reviewAction(c,m,proposal)));
                         }catch(Exception ignored){}
                         if(!m.visual&&!sourced&&m.reviewedSources==null&&m.actionRecord==null&&index>0&&java.util.Set.of("completed","failed","unresolved").contains(m.state)&&"user".equals(c.messages.get(index-1).role))
@@ -678,6 +678,7 @@ public final class AssistantActivity extends Activity {
                     addMessageOverflow(tools,c,m,secondary);
                     if(tools.getChildCount()>0)turn.addView(tools,new LinearLayout.LayoutParams(-1,-2));
                     if(m.actionRecord!=null)turn.addView(label(m.actionRecord.evidence(),12,muted,false));
+                    else if(!m.nativeOutcomeLabel().isBlank()&&!m.state.equals("completed"))turn.addView(label(m.nativeOutcomeLabel(),12,muted,false));
                     if(m.omittedContextMessages>0)turn.addView(label(m.omittedContextMessages+" earlier messages remain in history outside this response's context",12,muted,false));
                     if(m.omittedReferenceBlocks>0)turn.addView(label(m.omittedReferenceBlocks+" retrieved reference blocks did not fit this response",12,muted,false));
                     if(!m.state.equals("completed")&&!m.state.equals("unresolved"))turn.addView(label(m.state.equals("cancelled")?"Stopped":m.state.equals("interrupted")?"Interrupted · response incomplete":m.state.equals("truncated")?(m.visual?"Incomplete visual answer · reattach image":"Incomplete answer · Continue to extend"):"Response incomplete",12,muted,false));
@@ -1290,8 +1291,8 @@ public final class AssistantActivity extends Activity {
     /** Explicit experimental generic speech; no microphone, system TTS,
      * Character identity, network or implicit recognition admission. */
     private void requestNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button){
-        if(!"completed".equals(message.state)||!"assistant".equals(message.role)){
-            notice("Only a completed answer can be read.");return;
+        if(!("completed".equals(message.state)||message.nativeMeaningful())||!"assistant".equals(message.role)){
+            notice("An established answer or useful partial answer is required.");return;
         }
         if(dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null){
             notice("Stop the current voice or dictation session first.");return;
@@ -1326,7 +1327,7 @@ public final class AssistantActivity extends Activity {
             if(nativeReadbackConsent!=dialog)return;
             nativeReadbackConsent=null;
             if(!alive||session.conversation!=owner||owner.revision!=revision||!owner.messages.contains(message)
-                ||!original.equals(message.text)||!"completed".equals(message.state)||!tag.equals(VoiceLanguageSettings.locale(this))
+                ||!original.equals(message.text)||!("completed".equals(message.state)||message.nativeMeaningful())||!tag.equals(VoiceLanguageSettings.locale(this))
                 ||dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null)return;
             if(chosen!=null&&ElysiumOverlayService.selectedReadbackClip()!=chosen){
                 notice("Selected clip changed or became unavailable. Nothing was played.");return;
@@ -2834,7 +2835,7 @@ public final class AssistantActivity extends Activity {
             }).show();
     }
     private void reviewAction(AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
-        if(!idle()||session.conversation!=owner||message.actionRecord!=null||
+        if(!idle()||session.conversation!=owner||message.actionRecord!=null||!session.nativeActionProposalCurrent(message,proposal)||
             message.reviewedEvidence&&session.reviewedActionLease(owner,message,proposal)==null)return;
         new AlertDialog.Builder(this).setTitle("Review application action").setMessage(proposal.optString("package")+"\n"+proposal.optString("action")+"\n\n"+proposal.optJSONObject("payload").toString())
             .setNegativeButton("Cancel",null).setPositiveButton("Authorize once",(d,w)->{

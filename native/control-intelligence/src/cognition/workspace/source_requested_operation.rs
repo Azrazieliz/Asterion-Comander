@@ -4,13 +4,13 @@
 use super::*;
 const FIELD:&str="actualNativeRequestedOperationContract";
 fn pin(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
-fn primary(o:&Value,rows:&[Value])->bool{
+pub(super) fn primary_scope(o:&Value,rows:&[Value])->bool{
  let mut current=o;let mut seen=BTreeSet::new();
  loop{
   if current["predictedParent"].as_u64()==Some(0)||current["parentRelation"]=="root"{return true;}
-  if current["parentRelation"]!="conj"{return false;}
+  if !matches!(current["parentRelation"].as_str(),Some("conj"|"parataxis")){return false;}
   let Some(p)=current["predictedParent"].as_u64()else{return false;};if !seen.insert(p){return false;}
-  let Some(parent)=rows.iter().find(|r|r["clauseId"].as_u64()==Some(p))else{return false;};current=parent;
+  let Some(parent)=rows.iter().find(|r|r["clauseId"].as_u64()==Some(p)&&r["sentence"]==o["sentence"])else{return false;};current=parent;
  }
 }
 fn contains_scope(outer:&Value,inner:&Value)->bool{
@@ -76,7 +76,7 @@ pub(super) fn select(s:&mut Interaction,model:&control_language_structure::Struc
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let contract=request_contract(s,model,memory,c)?;
  if contract.is_null(){return Ok(Value::Null);}
  let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
- let primary_requests=rows.iter().filter(|o|primary(o,rows)&&request_force(o,tokens)).map(|o|o["clauseId"].clone()).collect::<Vec<_>>();
+ let primary_requests=rows.iter().filter(|o|primary_scope(o,rows)&&request_force(o,tokens)).map(|o|o["clauseId"].clone()).collect::<Vec<_>>();
  if primary_requests.is_empty(){return Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":[],"actualOtherPrimaryRequestedOperationPresent":false,"actualOriginalOperationGroundingComplete":false,"effectAuthorityGranted":false}));}
  let mut selected_contract=contract.clone();selected_contract["candidateObligations"]=json!(rows.iter().filter(|o|primary_requests.contains(&o["clauseId"])).collect::<Vec<_>>());
  let acquired=match control_language_structure::operation_grounding::acquire(model,&s.text,&selected_contract,ontology,None,grant["work"].as_u64().unwrap_or(4096)/3,memory/2,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};

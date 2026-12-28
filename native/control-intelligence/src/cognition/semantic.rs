@@ -2,6 +2,7 @@
 //! working-state contracts, not another package format or source of authority.
 pub(crate) use control_semantic_core::{terms,reason,base_index,meaning_graph};
 mod learning;
+pub(in crate::cognition) mod context_template;
 mod causal;
 mod hypothetical;
 mod relational_induction;

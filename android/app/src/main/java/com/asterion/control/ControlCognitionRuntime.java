@@ -494,17 +494,23 @@ public final class ControlCognitionRuntime {
     AutomaticWorkRecall automaticWorkRecall(String project,String conversation,String original,String language,
                                            JSONObject liveContext,boolean useSavedContext,java.util.function.BooleanSupplier cancelled)throws Exception{
         boolean settled=tasks.hasAutomaticWork(project,conversation,cancelled),pending=tasks.hasWorkStatus(project,conversation,cancelled);
-        JSONArray recalled=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,original,java.util.Set.of());
-        if(!settled&&!pending&&recalled.length()==0)return new AutomaticWorkRecall(java.util.List.of(),false);
-        RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,original,language,retrievalContext(project,conversation,liveContext,useSavedContext),cancelled);
+        JSONObject context=retrievalContext(project,conversation,liveContext,useSavedContext);
+        RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,original,language,context,cancelled);
         String query=original+" "+interpretation.hint();
-        recalled=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,query,java.util.Set.of());
+        // One relevance-index page under the actual transport reservation.
+        // On an incomplete/index-backfill page, absence is not evidence that
+        // no retained original experience applies. Every reopened Work
+        // reference still passes its separate current-source lease.
+        JSONObject typed=context==null?null:context.optJSONObject("discourse");
+        JSONObject page=ControlAssistantMemory.continualExperiencePage(app,project,conversation,query,java.util.Set.of(),typed,null,ProjectSourceText.availableHeap()/64L,cancelled);
+        JSONArray recalled=page.getJSONArray("records");boolean partial=!Boolean.TRUE.equals(page.opt("complete"));
         // Prior qualified competence may inform a new goal as a conditional
         // read-only reference, while generic Work/status retrieval remains
         // restricted to existing query intents.
-        if(interpretation.nonQuery()){settled=false;pending=false;if(recalled.length()==0)return new AutomaticWorkRecall(java.util.List.of(),false);}
+        if(interpretation.nonQuery()){settled=false;pending=false;}
+        if(!settled&&!pending&&recalled.length()==0)return new AutomaticWorkRecall(java.util.List.of(),partial);
         JSONArray choices=settled?tasks.automaticWorkChoices(project,conversation,query,cancelled):new JSONArray();
-        java.util.ArrayList<AutomaticWorkSource> selected=new java.util.ArrayList<>();boolean partial=false;
+        java.util.ArrayList<AutomaticWorkSource> selected=new java.util.ArrayList<>();
         for(int i=0;i<choices.length();i++){
             if(cancelled.getAsBoolean())throw new InterruptedException("work_retrieval_cancelled");
             JSONObject choice=choices.getJSONObject(i);
@@ -1755,6 +1761,7 @@ public final class ControlCognitionRuntime {
     JSONArray projectCompilerAssessmentChoices(String candidateTask,String candidatePin)throws Exception{return ControlProjectCompilerContinuation.assessmentChoices(tasks,cognition,candidateTask,candidatePin);}
     JSONObject exportExactProjectCompilerPlan(String taskId,String pin)throws Exception{return ControlProjectCompilerContinuation.exportPlan(tasks,cognition,taskId,pin);}
     JSONObject reviewProjectCompilerPrepare(String candidateTask,String candidatePin,JSONObject independent)throws Exception{return ControlProjectCompilerContinuation.reviewPrepare(tasks,cognition,candidateTask,candidatePin,independent);}
+    JSONObject reviewProjectCompilerDiagnostics(String candidateTask,String candidatePin)throws Exception{return ControlProjectCompilerContinuation.reviewPrepareDiagnostics(tasks,cognition,candidateTask,candidatePin);}
     JSONArray projectCompilerObservationChoices(String priorTask,String priorPin)throws Exception{return ControlProjectCompilerContinuation.choices(app,tasks,cognition,priorTask,priorPin);}
     JSONObject reviewProjectCompilerAdvance(JSONObject choice)throws Exception{return ControlProjectCompilerContinuation.reviewAdvance(app,tasks,cognition,choice);}
     String submitProjectCompilerContinuation(JSONObject scope)throws Exception{JSONObject r=ControlProjectCompilerContinuation.admit(app,tasks,cognition,scope);return submit(new JSONObject().put("objective","Continue exact original project compiler verification").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PROJECT_COMPILER_CONTINUATION);}
@@ -2385,7 +2392,9 @@ public final class ControlCognitionRuntime {
         JSONObject result=cognitiveQuantum(admitted);
         if(retainedProjectCatalog!=null)ControlProjectCompetence.validateCatalog(tasks,cognition,project,retainedProjectCatalog,this::cognitiveQuantum);
         if(!"cognition.interact".equals(request.opt("operation")))return result;
-        return ControlNativeActions.finish(app,cognition,owner,result,this::execute,live);
+        ControlObjectiveOutcome.HostFrame hostFrame=ControlObjectiveOutcome.beforeHostResolution(result);
+        JSONObject resolved=ControlNativeActions.finish(app,cognition,owner,result,this::execute,live);
+        return ControlObjectiveOutcome.afterHostResolution(hostFrame,resolved,hostFrame!=null&&ControlCognitivePresentation.verifiedHostPresentation(resolved));
     }
     private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
         updateDeviceHealth();return nativeCall(request,true);
@@ -2708,6 +2717,7 @@ public final class ControlCognitionRuntime {
         // utterance can, however, request a live read-only catalog or a signed
         // proposal for separate owner review. Recheck all leases around the
         // local inspection; no provider action is submitted by this route.
+        ControlObjectiveOutcome.HostFrame reviewedOutcome=ControlObjectiveOutcome.beforeHostResolution(answer);
         answer=ControlNativeActions.finishReviewedProposal(app,cognition,request,answer,inspection->{
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
@@ -2722,6 +2732,7 @@ public final class ControlCognitionRuntime {
             ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             return observed;
         });
+        answer=ControlObjectiveOutcome.afterHostResolution(reviewedOutcome,answer,reviewedOutcome!=null&&ControlCognitivePresentation.verifiedHostPresentation(answer));
         if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
         ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
@@ -3026,7 +3037,9 @@ public final class ControlCognitionRuntime {
         // capture a sensor, fetch a remote catalog or import conversation data.
         JSONObject meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan");
         if("awaiting-action".equals(result.opt("state"))&&meaning!=null&&plan!=null&&"current-operational-self-evidence/1".equals(meaning.opt("composition"))&&"catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource"))&&original.getString("text").equals(plan.opt("originalOperationalQuestion"))&&Boolean.FALSE.equals(plan.opt("hostAuthorityGranted"))){
+            ControlObjectiveOutcome.HostFrame hostFrame=ControlObjectiveOutcome.beforeHostResolution(result);
             result=ControlCapabilityReadout.resolve(original,result,this::execute);
+            result=ControlObjectiveOutcome.afterHostResolution(hostFrame,result,hostFrame!=null&&ControlCognitivePresentation.verifiedHostPresentation(result));
             if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
         }
         JSONObject next=result.optJSONObject("context");
@@ -3685,10 +3698,16 @@ public final class ControlCognitionRuntime {
             // Appraise actual typed outcomes, not a generic successful return.
             // The one shared, source-revocable experience store supplies all
             // Elysium manifestations, including native Work and Chat.
-            boolean objectiveComplete=completed&&result.optBoolean("objectiveComplete",!operation.startsWith("cognition."));
+            ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(result);
+            boolean objectiveComplete=completed&&(outcome.present()?outcome.valid()&&outcome.objectiveComplete():Boolean.TRUE.equals(result.opt("objectiveComplete")));
             ControlAffect.EventAppraisal appraisal=ControlAffect.appraise(operation,result,cognition.evidenceMetadata().getJSONObject("records"),elapsed,completed);
             cognition.apply("experience",new JSONObject().put("id",event).put("project",project).put("subject","Control").put("predicate","computation_executed").put("value",operation)
                 .put("source_ids",evidence).put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",completed).put("objective_completion_observed",objectiveComplete)
+                .put("meaningful_answer_observed",outcome.present()&&outcome.valid()&&outcome.meaningful())
+                .put("objective_fulfillment_state",outcome.present()&&outcome.valid()?outcome.fulfillment():objectiveComplete?"complete":"unresolved")
+                .put("verified_external_effect_observed",outcome.present()&&outcome.valid()&&outcome.verifiedExternalEffect())
+                .put("independently_demonstrated_competence_observed",outcome.present()&&outcome.valid()&&outcome.independentCompetence())
+                .put("successful_transfer_observed",outcome.present()&&outcome.valid()&&outcome.transfer())
                 .put("native_origin",ControlNativeCognition.SCHEMA).put("native_context_record",nativeContext).put("native_evidence_records",recordEvidence)
                 .put("topic",appraisal.topic()).put("appraisal",appraisal.dimensions()),scope);
         }catch(Exception unavailable){persistenceIssue="A computational result could not be linked to durable experience";}

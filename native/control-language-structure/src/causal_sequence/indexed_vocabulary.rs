@@ -6,8 +6,8 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::cmp::Reverse;
 const NONE:u32=u32::MAX;
 type Pair=(usize,usize);
-struct Node{token:u32,previous:u32,next:u32,alive:bool}
-#[derive(Default)]struct Index{nodes:Vec<Node>,positions:BTreeMap<Pair,BTreeSet<u32>>,ranking:BTreeSet<(usize,Reverse<Pair>)>}
+struct Node{token:u32,previous:u32,next:u32,alive:bool,weight:u64}
+#[derive(Default)]struct Index{nodes:Vec<Node>,positions:BTreeMap<Pair,BTreeSet<u32>>,ranking:BTreeSet<(u128,Reverse<Pair>)>,scores:BTreeMap<Pair,u128>}
 impl Index{
  fn pair(&self,left:u32,pieces:&[Vec<u8>])->Option<Pair>{
     if left==NONE{return None;}
@@ -20,22 +20,20 @@ impl Index{
  fn add(&mut self,left:u32,pieces:&[Vec<u8>]){
     let Some(pair)=self.pair(left,pieces)else{return;};
     let entries=self.positions.entry(pair).or_default();
-    if !entries.is_empty(){self.ranking.remove(&(entries.len(),Reverse(pair)));}entries.insert(left);
-    self.ranking.insert((entries.len(),Reverse(pair)));
+    let score=self.scores.entry(pair).or_default();if entries.len()>=2{self.ranking.remove(&(*score,Reverse(pair)));}if entries.insert(left){*score+=self.nodes[left as usize].weight as u128;}if entries.len()>=2{self.ranking.insert((*score,Reverse(pair)));}
  }
  fn remove(&mut self,left:u32,pieces:&[Vec<u8>]){
     let Some(pair)=self.pair(left,pieces)else{return;};
     let Some(entries)=self.positions.get_mut(&pair)else{return;};
-    self.ranking.remove(&(entries.len(),Reverse(pair)));entries.remove(&left);
-    if entries.is_empty(){self.positions.remove(&pair);}else{self.ranking.insert((entries.len(),Reverse(pair)));}
+    let Some(score)=self.scores.get_mut(&pair)else{return;};if entries.len()>=2{self.ranking.remove(&(*score,Reverse(pair)));}if entries.remove(&left){*score-=self.nodes[left as usize].weight as u128;}if entries.is_empty(){self.positions.remove(&pair);self.scores.remove(&pair);}else if entries.len()>=2{self.ranking.insert((*score,Reverse(pair)));}
  }
  fn build(rows:&[Example],pieces:&[Vec<u8>],cancel:&AtomicBool)->Result<Self>{
-    let mut index=Self::default();
+    let mut index=Self::default();let weights=language_weights(rows);
     for row in rows{
       cancelled(cancel)?;
-      let start=index.nodes.len();for b in row.prefix.bytes().chain(row.text.bytes()){
+      let start=index.nodes.len();for b in row.text.bytes(){
         let i=index.nodes.len();if i>=u32::MAX as usize{return Err("E_RESOURCE: source byte position index extent".into());}
-        let previous=if i==start{NONE}else{(i-1)as u32};index.nodes.push(Node{token:b as u32,previous,next:NONE,alive:true});
+        let previous=if i==start{NONE}else{(i-1)as u32};index.nodes.push(Node{token:b as u32,previous,next:NONE,alive:true,weight:weights[&row.language]});
         if previous!=NONE{index.nodes[previous as usize].next=i as u32;}
       }
       for i in start..index.nodes.len(){index.add(i as u32,pieces);}
@@ -58,20 +56,30 @@ impl Index{
     }Ok(())
  }
 }
+/// Equalize original UTF-8 target exposure per admitted language without
+/// synthetic duplication. Integer weights provide identical exact ranking
+/// in the indexed and portable acquisitions, with raw support >= 2.
+/// Prefix is context only: it is encoded separately by the native model,
+/// need not be repeated in lexical statistics, and cannot create a piece
+/// crossing the runtime causal boundary. Every byte remains representable.
+pub(super) fn language_weights(rows:&[Example])->BTreeMap<String,u64>{
+ let mut bytes=BTreeMap::<String,u64>::new();for row in rows{let count=bytes.entry(row.language.clone()).or_default();*count=count.saturating_add(row.text.len()as u64);}
+ let max=bytes.values().copied().max().unwrap_or(1).max(1);bytes.into_iter().map(|(lang,n)|{let scaled=((max as u128)<<24)/(n.max(1)as u128);(lang,scaled.min(u64::MAX as u128)as u64)}).collect()
+}
 /// Return None when current physical memory or initial work grant favours the
 /// portable corpus-scan path. No partially constructed merge is retained.
 pub(super) fn acquire(rows:&[Example],limit:usize,work:&mut u64,memory:u64,cancel:&AtomicBool)->Result<Option<(Vec<Vec<u8>>,Vec<Pair>)>>{
- let bytes=rows.iter().map(|r|r.prefix.len().saturating_add(r.text.len())as u64).fold(0u64,u64::saturating_add);
+ let bytes=rows.iter().map(|r|r.text.len()as u64).fold(0u64,u64::saturating_add);
  // Conservative bound for native position nodes, B-tree postings, ranking,
  // and selected occurrence copy; avoid index admission on a memory-tight
  // device, even though no model weights exist yet during vocabulary fit.
- if bytes>=u32::MAX as u64||bytes.saturating_mul(128)>memory/2||bytes.saturating_mul(8)>*work{return Ok(None);}
+ if bytes>=u32::MAX as u64||bytes.saturating_mul(160)>memory/2||bytes.saturating_mul(8)>*work{return Ok(None);}
  let mut pieces=(0..256).map(|i|vec![i as u8]).chain([vec![],vec![]]).collect::<Vec<_>>();
  let mut merges=vec![];*work-=bytes*8;let mut index=Index::build(rows,&pieces,cancel)?;
  while pieces.len()<limit{
     cancelled(cancel)?;
-    let Some(&(count,Reverse(pair)))=index.ranking.last()else{break;};
-    if count<2{break;}
+    let Some(&(_,Reverse(pair)))=index.ranking.last()else{break;};
+    let count=index.positions[&pair].len();
     // Conservative grant for all postings and their exact neighboring
     // removals/additions, including tree operations. Finish an entire merge
     // or leave the previous acquired vocabulary intact.

@@ -39,7 +39,7 @@ final class ControlAssistantMemory {
     private ControlAssistantMemory(){}
 
     private static final class Database extends SQLiteOpenHelper {
-        Database(Context c){super(c,DB,null,6);}
+        Database(Context c){super(c,DB,null,7);}
         @Override public void onCreate(SQLiteDatabase db){
             db.execSQL("CREATE TABLE IF NOT EXISTS memory("+
                 "id TEXT PRIMARY KEY, project TEXT NOT NULL, origin TEXT NOT NULL,"+
@@ -48,7 +48,7 @@ final class ControlAssistantMemory {
             createConversations(db);
             createProjectSources(db);
             createSourceIndexes(db);
-            createReviewedContinuations(db);createContinualExperience(db);
+            createReviewedContinuations(db);createContinualExperience(db);ControlExperienceIndex.create(db);
         }
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
             if(oldVersion==1&&newVersion>=2){createConversations(db);oldVersion=2;}
@@ -56,6 +56,7 @@ final class ControlAssistantMemory {
             if(oldVersion==3&&newVersion>=4){createSourceIndexes(db);oldVersion=4;}
             if(oldVersion==4&&newVersion>=5){createReviewedContinuations(db);oldVersion=5;}
             if(oldVersion==5&&newVersion>=6){createContinualExperience(db);oldVersion=6;}
+            if(oldVersion==6&&newVersion>=7){ControlExperienceIndex.create(db);oldVersion=7;}
             if(oldVersion==newVersion)return;
             throw new IllegalStateException("memory_schema_requires_migration");
         }
@@ -594,6 +595,7 @@ final class ControlAssistantMemory {
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 JSONObject nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);if(nativeVisual!=null)entry.put("native_visual",nativeVisual);
                 JSONObject publication=AssistantNativePublication.restore(m.nativePublication);if(publication!=null)entry.put("native_publication",publication);
+                JSONObject objective=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);if(objective!=null)entry.put("native_objective_presentation",objective);
                 AssistantActionRecord record=m.actionRecord;
                 if(record!=null)entry.put("action_receipt",new JSONObject().put("id",record.requestId)
                     .put("package",record.appPackage).put("action",record.action)
@@ -680,7 +682,7 @@ final class ControlAssistantMemory {
         return ("native-abstract-production-carrier-outcome".equals(w.opt("kind"))?"abstract-carrier:":"")+roots.optString(0)+":"+w.optString("artifactIdentity")+":"+e.optString("nativeOutcomeDigest")+":"+study;
     }
     private static void clearContinualExperience(SQLiteDatabase db,String id){
-        db.delete("continual_experience_dependency","id=?",new String[]{id});db.delete("continual_experience","id=?",new String[]{id});
+        ControlExperienceIndex.remove(db,id);db.delete("continual_experience_dependency","id=?",new String[]{id});db.delete("continual_experience","id=?",new String[]{id});
     }
     /** Each independently qualified Work witness has its own encrypted
      * source binding. Revoking an unrelated prior turn no longer erases all
@@ -707,6 +709,7 @@ final class ControlAssistantMemory {
             if(retained.toString().getBytes(StandardCharsets.UTF_8).length>32*1024)continue;
             ContentValues values=new ContentValues();values.put("id",id);values.put("project",owner.project);values.put("conversation",owner.id);values.put("updated_ms",System.currentTimeMillis());
             sealSource(values,key(),"continual-experience:"+id+":"+owner.project+":"+owner.id,retained.toString());db.insertOrThrow("continual_experience",null,values);
+            try{ControlExperienceIndex.index(db,id,row);}catch(java.security.GeneralSecurityException unavailable){/* Original encrypted witness survives; retrieval will backfill. */}
             for(String hash:hashes){ContentValues pin=new ContentValues();pin.put("id",id);pin.put("dependency",hash);db.insertOrThrow("continual_experience_dependency",null,pin);}
             if(caseKey!=null&&executableOutcomeIndex(row))savedExecutableIndexes.add(caseKey);
         }
@@ -718,12 +721,10 @@ final class ControlAssistantMemory {
                 while(c.moveToNext()){JSONObject old=openContinualExperience(c,owner.project,owner.id);if(old==null)continue;JSONObject w=old.getJSONObject("witness");String key=executableStudyKey(w);if(key!=null&&executableCaseShard(w)&&savedExecutableIndexes.contains(key))redundant.add(c.getString(0));}}
             for(String id:redundant)clearContinualExperience(db,id);
         }
-        // Preserve one exact index per original executable outcome study;
-        // it is the compact entry to cumulative validated competence, not
-        // ordinary conversational history. Other history keeps its existing
-        // selective bound. Exact original Work and revocation remain checked.
-        ArrayList<String> overflow=new ArrayList<>();int ordinary=0;try(Cursor c=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id",new String[]{owner.project,owner.id})){while(c.moveToNext()){JSONObject stored=openContinualExperience(c,owner.project,owner.id);if(stored!=null&&executableOutcomeIndex(stored.getJSONObject("witness")))continue;if(++ordinary>256)overflow.add(c.getString(0));}}
-        for(String id:overflow)clearContinualExperience(db,id);
+        // A unique independently qualified witness is not ordinary recency
+        // history. Only exact semantic redundancy (above) may remove it;
+        // source revocation and owner conversation deletion still apply.
+
     }
     private static JSONObject openContinualExperience(Cursor row,String project,String conversation)throws Exception{
         String id=row.getString(0);String text=openSource(key(),"continual-experience:"+id+":"+project+":"+conversation,row.getBlob(1),row.getBlob(2));
@@ -749,45 +750,38 @@ final class ControlAssistantMemory {
      * source Work or raw historical invocation value is exposed. */
     static JSONObject continualExecutableOutcomeIndexes(Context app,String project,String conversation,java.util.Set<String> artifacts,java.util.Set<String> admittedMacroContent,long transportBytes)throws Exception{
         JSONArray out=new JSONArray();boolean complete=true;if(!ControlAssistantPreferences.reuseHistory(app)||artifacts.isEmpty()&&admittedMacroContent.isEmpty())return new JSONObject().put("indexes",out).put("complete",true);
-        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id",new String[]{project,conversation})){
-            java.util.LinkedHashMap<String,JSONObject> byStudy=new java.util.LinkedHashMap<>();while(row.moveToNext()){JSONObject v=openContinualExperience(row,project,conversation);if(v==null)continue;JSONObject w=v.getJSONObject("witness");if(!executableOutcomeKind(w))continue;boolean relevant=artifacts.contains(w.optString("artifactIdentity"));
-                if("native-abstract-production-carrier-outcome".equals(w.opt("kind"))){JSONObject e=w.getJSONObject("originalEvidenceReceipt");if(!Boolean.TRUE.equals(e.opt("actualCarrierAssociationEvidenceOnly"))||!Boolean.FALSE.equals(e.opt("standaloneMacroCausalAttributionEstablished")))continue;JSONArray origins=e.optJSONArray("actualOriginalMacroSourceContentPins");java.util.HashSet<String> required=new java.util.HashSet<>();boolean exact=origins!=null&&origins.length()>0;for(int i=0;exact&&i<origins.length();i++){String p=origins.optString(i);if(!p.matches("[a-f0-9]{64}"))exact=false;else required.add(p);}relevant|=exact&&admittedMacroContent.containsAll(required);}
+        JSONObject page=continualExperienceWork(app,project,conversation,"",artifacts,new JSONObject().put("actualExperienceArtifactContentPins",new JSONArray(admittedMacroContent)).put("actualExperienceExecutableIndexesOnly",true),transportBytes);complete=page.getBoolean("complete");JSONArray candidates=page.getJSONArray("records");
+            java.util.LinkedHashMap<String,JSONObject> byStudy=new java.util.LinkedHashMap<>();for(int i=0;i<candidates.length();i++){JSONObject v=candidates.getJSONObject(i);JSONObject w=v.getJSONObject("witness");if(!executableOutcomeKind(w))continue;boolean relevant=artifacts.contains(w.optString("artifactIdentity"));
+                if("native-abstract-production-carrier-outcome".equals(w.opt("kind"))){JSONObject e=w.getJSONObject("originalEvidenceReceipt");if(!Boolean.TRUE.equals(e.opt("actualCarrierAssociationEvidenceOnly"))||!Boolean.FALSE.equals(e.opt("standaloneMacroCausalAttributionEstablished")))continue;JSONArray origins=e.optJSONArray("actualOriginalMacroSourceContentPins");java.util.HashSet<String> required=new java.util.HashSet<>();boolean exact=origins!=null&&origins.length()>0;for(int j=0;exact&&j<origins.length();j++){String p=origins.optString(j);if(!p.matches("[a-f0-9]{64}"))exact=false;else required.add(p);}relevant|=exact&&admittedMacroContent.containsAll(required);}
                 if(!relevant)continue;
                 String key=executableStudyKey(w);if(key==null){JSONObject e=w.getJSONObject("originalEvidenceReceipt");key=w.optString("artifactIdentity")+":"+e.optString("nativeOutcomeDigest")+":"+v.getJSONObject("originalWorkPin").optString("sourceRoot");}
                 JSONObject old=byStudy.get(key);if(old==null||executableOutcomeIndex(w)&&!executableOutcomeIndex(old.getJSONObject("witness")))byStudy.put(key,v);
             }
             long used=0;for(JSONObject v:byStudy.values()){long bytes=v.toString().getBytes(StandardCharsets.UTF_8).length;if(used+bytes>transportBytes){complete=false;continue;}out.put(v);used+=bytes;}
-        }finally{helper.close();}}
         return new JSONObject().put("indexes",out).put("complete",complete);
     }
+    /** Current-scope physical retrieval page. The cursor is an inert local
+     * query continuation, never an authority or opened Work receipt. */
+    static JSONObject continualExperiencePage(Context app,String project,String conversation,String query,java.util.Set<String> artifacts,JSONObject typedContext,JSONObject cursor,long transportBytes,java.util.function.BooleanSupplier cancelled)throws Exception{
+        JSONArray out=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return new JSONObject().put("records",out).put("complete",true);
+        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getWritableDatabase()){
+            long physical=Math.min(Math.max(0L,transportBytes),ProjectSourceText.availableHeap()/64L);
+            return ControlExperienceIndex.page(db,project,conversation,query,artifacts,typedContext,cursor,physical,cancelled,
+                row->openContinualExperience(row,project,conversation));
+        }finally{helper.close();}}
+    }
+    /** Work can continue across physical retrieval slices. A repeated
+     * cursor without new index coverage stops explicitly rather than hiding
+     * omitted evidence or looping forever. Ordinary interactive recall can
+     * use a single page and report its incomplete context. */
+    static JSONObject continualExperienceWork(Context app,String project,String conversation,String query,java.util.Set<String> artifacts,JSONObject typedContext,long transportBytes)throws Exception{
+        JSONArray rows=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();JSONObject cursor=null;long bytes=0,lastGeneration=-1;String lastCursor="";boolean complete=false;long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(100L,transportBytes/1024L);
+        while(bytes<transportBytes&&android.os.SystemClock.elapsedRealtime()<deadline){JSONObject page=continualExperiencePage(app,project,conversation,query,artifacts,typedContext,cursor,transportBytes-bytes,()->Thread.currentThread().isInterrupted());JSONArray slice=page.getJSONArray("records");for(int i=0;i<slice.length();i++){JSONObject row=slice.getJSONObject(i);if(seen.add(row.getString("recordId"))){long n=row.toString().getBytes(StandardCharsets.UTF_8).length;if(n>transportBytes-bytes)continue;rows.put(row);bytes+=n;}}
+            complete=page.getBoolean("complete");if(complete)break;JSONObject next=page.optJSONObject("nextCursor");long generation=page.optLong("indexGeneration",-1);String nextPin=next==null?"":next.toString();if(generation==lastGeneration&&nextPin.equals(lastCursor))break;lastGeneration=generation;lastCursor=nextPin;cursor=next;
+        }return new JSONObject().put("records",rows).put("complete",complete).put("nextCursor",cursor==null?JSONObject.NULL:cursor).put("transportBytes",bytes);
+    }
     static JSONArray continualExperienceCandidates(Context app,String project,String conversation,String query,java.util.Set<String> artifacts)throws Exception{
-        JSONArray out=new JSONArray(),structural=new JSONArray(),qualifiedPrograms=new JSONArray(),sourceMechanisms=new JSONArray(),named=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return out;
-        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE project=? AND conversation=? ORDER BY updated_ms DESC,id LIMIT 256",new String[]{project,conversation})){
-            while(row.moveToNext()){JSONObject v=openContinualExperience(row,project,conversation);if(v==null)continue;JSONObject w=v.getJSONObject("witness");if(!relevantExperience(w,query,artifacts))continue;
-                // Unnamed structural concepts are useful to unfamiliar
-                // native roles, but must not crowd exact current artifacts
-                // or typed named-source matches out of a bounded reopen.
-                String kind=w.optString("kind");boolean unnamed="native-qualified-document-explanation".equals(kind)||"native-attributed-explanation-mechanism".equals(kind)||"native-inductive-rule-outcome".equals(kind)||"native-acquired-relational-concept-bridge".equals(kind);
-                JSONObject f=w.optJSONObject("typedFamily"),conclusion=f==null?null:f.optJSONObject("conclusion");String role=conclusion==null?"":conclusion.optString("predicate");
-                String text=query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," "),term=role.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").strip();
-                boolean exact=artifacts.contains(w.optString("artifactIdentity"))||!term.isBlank()&&(" "+text+" ").contains(" "+term+" ");
-                JSONObject e=w.optJSONObject("originalEvidenceReceipt");boolean executable="native-inductive-rule-outcome".equals(kind)&&"independently-qualified-conditional-relation-mechanism".equals(w.opt("epistemicState"))&&e!=null&&e.optString("actualIndependentlyQualifiedOwnedProgramDigest").matches("[a-f0-9]{64}");
-                boolean sourceMechanism="native-attributed-explanation-mechanism".equals(kind)&&"independently-supported-source-attributed-explanation-mechanism".equals(w.opt("epistemicState"))&&e!=null&&e.optBoolean("actualAttributedSourceConceptCanBeNativeCandidate",false)&&e.optJSONArray("actualOriginalSourceIdentities")!=null;
-                sourceMechanism|="native-acquired-relational-concept-bridge".equals(kind)&&"independently-supported-source-acquired-relational-concept".equals(w.opt("epistemicState"))&&e!=null&&e.optBoolean("actualIndependentWrapperBehaviorPassed",false)&&e.optJSONArray("actualOriginalSourceIdentities")!=null;
-                if(exact){if(named.length()<16)named.put(v);}else if(executable){if(qualifiedPrograms.length()<16)qualifiedPrograms.put(v);}else if(sourceMechanism){if(sourceMechanisms.length()<16)sourceMechanisms.put(v);}else if(unnamed){if(structural.length()<16)structural.put(v);}else if(named.length()<16)named.put(v);
-            }
-            // Preserve exact current scope matches, then executable native
-            // hypotheses useful to the current original structured input.
-            // Source comparison shards do not occupy the whole reopen.
-            for(int i=0;i<named.length()&&out.length()<16;i++)out.put(named.getJSONObject(i));
-            // Preserve a fair original-source mechanism opportunity when
-            // both executable and independently supported document concepts
-            // can contribute to the current computation qualification.
-            for(int i=0;i<Math.max(qualifiedPrograms.length(),sourceMechanisms.length())&&out.length()<16;i++){
-                if(i<qualifiedPrograms.length())out.put(qualifiedPrograms.getJSONObject(i));
-                if(i<sourceMechanisms.length()&&out.length()<16)out.put(sourceMechanisms.getJSONObject(i));}
-            for(int i=0;i<structural.length()&&out.length()<16;i++)out.put(structural.getJSONObject(i));
-        }finally{helper.close();}}return out;
+        return continualExperiencePage(app,project,conversation,query,artifacts,null,null,ProjectSourceText.availableHeap()/64L,()->false).getJSONArray("records");
     }
     static JSONObject currentContinualExperience(Context app,String project,String conversation,String id)throws Exception{
         if(!ControlAssistantPreferences.reuseHistory(app))return null;
@@ -967,6 +961,7 @@ final class ControlAssistantMemory {
                     loaded.visualEvidence=m.optString("visual_evidence","");
                     if("assistant".equals(loaded.role))loaded.nativeVisual=AssistantNativeVisual.restore(m.optJSONObject("native_visual"));
                     if("assistant".equals(loaded.role))loaded.nativePublication=AssistantNativePublication.restore(m.optJSONObject("native_publication"));
+                    if("assistant".equals(loaded.role))loaded.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.optJSONObject("native_objective_presentation"),loaded.text);
                     loaded.nativeTaskId=m.optString("native_task_id","");
                     String localRoot=m.optString("reviewed_local_work_root","");
                     if(loaded.reviewedEvidence&&localRoot.matches("transient:[0-9a-f]{64}"))loaded.reviewedLocalWorkRoot=localRoot;

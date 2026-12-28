@@ -907,6 +907,14 @@ impl Evidence{
         }
         report
     }
+    /// Rebased dialogue with exactly the same validated knowledge revision
+    /// does not require the original reviewed bytes or measured source
+    /// graph to be acquired again. Each original source receipt remains
+    /// independently pinned; changed authorization still retracts it.
+    pub(super) fn unchanged_original_acquisition_complete(&self)->bool{
+        self.cursor==self.sources.len()&&self.pending.is_none()&&self.historical_replay.is_null()&&self.sources.iter().all(|source|
+            self.receipts.iter().any(|r|r["sourceRoot"]==source.source_root&&r["sourceRevision"]==source.source_revision&&r["sourceSha256"]==source.source_sha256))
+    }
     pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;self.visual_cursor=0;self.comparison=None;self.historical_replay=Value::Null;}
 }
 

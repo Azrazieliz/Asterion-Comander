@@ -52,7 +52,9 @@ public final class ControlAffect {
      * over facts, permissions, native evaluations, or subjective emotion. */
     record EventAppraisal(String topic,JSONObject dimensions){}
     static EventAppraisal appraise(String operation,JSONObject result,JSONObject records,long elapsed,boolean completed)throws Exception{
-        boolean cognitive=operation.startsWith("cognition."),objective=completed&&result.optBoolean("objectiveComplete",!cognitive);
+        boolean cognitive=operation.startsWith("cognition.");
+        ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(result);
+        boolean objective=completed&&(outcome.present()?outcome.valid()&&outcome.objectiveComplete():Boolean.TRUE.equals(result.opt("objectiveComplete")));
         JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan"),detail=result.optJSONObject("detail");
         String state=result.optString("state",""),status=answers==null?"":answers.optString("status",""),act=meaning==null?"":meaning.optString("act","");
         ControlReviewedGoalOutcome.State reviewedGoal=ControlReviewedGoalOutcome.classify(result);
@@ -98,6 +100,18 @@ public final class ControlAffect {
             .put("conditional_plan",conditional?1:0).put("evidence_gap",inquiry?1:0).put("unresolved_objective",objective?0:1)
             .put("reviewed_goal_candidate_established",completed&&reviewedSolved?1:0)
             .put("reviewed_goal_replayed_unestablished",completed&&reviewedUnresolved?1:0);
+        if(outcome.present()&&outcome.valid()){
+            // Same actual original-clause ledger that Chat and Work use;
+            // this is an appraisal of evidence, not an emotion attributed
+            // to the owner or a qualification inferred from language output.
+            double coverage=outcome.required()==0?0:(double)outcome.fulfilled()/outcome.required();
+            if(completed&&!objective&&outcome.partiallyAnswered()){progress=Math.max(progress,.12+.46*coverage);agency=Math.max(agency,.35+.35*coverage);uncertainty=Math.max(.35,uncertainty);}
+            if(outcome.awaitingAction()||outcome.suspended()){uncertainty=Math.max(.58,uncertainty);}
+            extra.put("meaningful_answer_observed",outcome.meaningful()?1:0).put("original_required_obligation_coverage",coverage)
+                .put("verified_external_effect_observed",outcome.verifiedExternalEffect()?1:0)
+                .put("independently_demonstrated_competence_observed",outcome.independentCompetence()?1:0)
+                .put("successful_transfer_observed",outcome.transfer()?1:0);
+        }
         ElysiumDiscourseScore.appraise(extra,operation,result,completed);
         JSONObject sharedPresence=nativePresencePlan(result);
         if(sharedPresence!=null){

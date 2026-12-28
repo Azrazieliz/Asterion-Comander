@@ -650,7 +650,10 @@ public final class ElysiumOverlayService extends Service {
             String answer;JSONObject nativePresence=null;
             try{
                 JSONObject result=lease.ask(question,()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),visualLanguageEngine());
-                answer=result==null?null:ControlCognitivePresentation.interaction(result).text();nativePresence=ControlAffect.nativePresencePlan(result);
+                ControlCognitivePresentation.Reply shown=result==null?null:ControlCognitivePresentation.interaction(result);
+                answer=shown==null?null:shown.exactActionProposal()?"The screen conversation cannot authorize this action. Review it separately in Control.":shown.text();
+                if(shown!=null&&!shown.objectiveComplete()&&!shown.completionLabel().isBlank())answer+="\n\n"+shown.completionLabel()+".";
+                nativePresence=shown!=null&&shown.meaningful()&&!shown.exactActionProposal()?ControlAffect.nativePresencePlan(result):null;
             }catch(InterruptedException stopped){return;}
             catch(Exception unavailable){answer=null;}
             if(ticket!=screenTranslationEpoch.get()||!lease.current())return;

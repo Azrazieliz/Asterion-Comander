@@ -82,7 +82,11 @@ def immutable_plan(plan, approved_plan_sha256, approved_source_manifest):
     if set(rows)!=set(approved_source_manifest):
         raise ValueError("candidate_source_inventory_changed")
     probes=body.get("independentProbePlan")
-    if not isinstance(probes,list) or not 2<=len(probes)<=128 or len({p.get("id") for p in probes})!=len(probes) or any(not isinstance(p.get("id"),str) or not _SHA.fullmatch(p["id"]) for p in probes):
+    diagnostic=body.get("diagnosticMode")
+    if diagnostic is not None:
+        if (diagnostic!="original-source-compiler-diagnostics-only" or body.get("independentBehaviorQualificationPermitted") is not False or probes!=[] or body.get("candidateDerivedSelfAssessment") is not None or not isinstance(body.get("originalDiagnosticSourceManifest"),dict) or not isinstance(body.get("originalDiagnosticRepositoryIdentity"),dict) or body["originalDiagnosticRepositoryIdentity"].get("sourceManifest")!=body["originalDiagnosticSourceManifest"] or body.get("generation")==0 and body["originalDiagnosticSourceManifest"]!=approved_source_manifest):
+            raise ValueError("exact_original_compiler_diagnostic_only_plan_required")
+    elif not isinstance(probes,list) or not 2<=len(probes)<=128 or len({p.get("id") for p in probes})!=len(probes) or any(not isinstance(p.get("id"),str) or not _SHA.fullmatch(p["id"]) for p in probes):
         raise ValueError("original_independent_behavior_probe_plan_required")
     return body,rows
 
@@ -189,7 +193,10 @@ class WholeProjectVerificationGate:
         body,rows=immutable_plan(plan,approved_plan_sha256,approved_source_manifest)
         if body["requiredWorkerProfileKind"]!=self.kind:
             raise ValueError("trusted_project_worker_profile_changed")
-        if self.derived_assessment_argv is not None:
+        diagnostic_only=body.get("diagnosticMode")=="original-source-compiler-diagnostics-only"
+        if diagnostic_only and original_acceptance_files is not None:
+            raise ValueError("compiler_diagnostic_only_plan_cannot_execute_original_behavior_assessment")
+        if not diagnostic_only and self.derived_assessment_argv is not None:
             derived=body.get("candidateDerivedSelfAssessment")
             if (not isinstance(derived,dict) or derived.get("publicModule")!="control_app.self_assessment" or derived.get("scenarioPath")!="control_app/derived_scenarios.json" or derived.get("runnerPath")!="control_app/self_assessment.py" or derived.get("independentOriginalAcceptanceEvidence") is not False or derived.get("candidateCannotChooseVerificationCommand") is not True or any(path not in rows or sha(rows[path])!=derived.get(name) for path,name in (("control_app/derived_scenarios.json","scenarioSha256"),("control_app/self_assessment.py","runnerSha256")))):
                 raise ValueError("exact_original_goal_candidate_self_assessment_source_required")
@@ -239,12 +246,12 @@ class WholeProjectVerificationGate:
                 compile_observations.append({"actualExitCode":exit_code,"actualOutputMetadata":{k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in compiler_output.items()}})
                 if exit_code!=0:break
             derived_observation=None
-            if exit_code==0 and self.derived_assessment_argv is not None:
+            if not diagnostic_only and exit_code==0 and self.derived_assessment_argv is not None:
                 derived_exit,derived_raw=self._run(workspace,self.derived_assessment_argv)
                 derived_output=receipt_output(derived_raw);self._unchanged(workspace,rows)
                 derived_observation={"actualExitCode":derived_exit,"originalScenarioSha256":derived["scenarioSha256"],"originalRunnerSha256":derived["runnerSha256"],"candidateOutputTail":derived_output["stdout"]["retainedText"][-16000:],"actualOutputMetadata":{k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in derived_output.items()},"candidateOutputIsIndependentOracle":False,"independentOriginalAcceptanceEstablished":False}
             independent_exit=None;acceptance_output=None;probes=[]
-            if exit_code==0 and self.acceptance_argv is not None and acceptance_root is not None:
+            if not diagnostic_only and exit_code==0 and self.acceptance_argv is not None and acceptance_root is not None:
                 independent_exit,accepted=self._run(workspace,self.acceptance_argv,acceptance_root)
                 acceptance_output=receipt_output(accepted);self._unchanged(workspace,rows)
                 probes=reported_probe_outcomes(acceptance_output,{p["id"] for p in body["independentProbePlan"]})
@@ -254,6 +261,14 @@ class WholeProjectVerificationGate:
             compiler_metadata={k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in compiler_output.items()}
             acceptance_metadata=None if acceptance_output is None else {k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in acceptance_output.items()}
             receipt={"schema":"asterion.control.isolated-project-verification-observation/1","approvedPlanSha256":approved_plan_sha256,"sourceManifest":approved_source_manifest,"workerProfileKind":self.kind,"workerImageDigest":self.image,"workerProfileSha256":self.profile_sha,"compiler":self.compiler,"runnerKind":"isolated_container","exitCode":exit_code,"diagnosticText":diagnostic_text,"diagnosticSha256":sha(diagnostic_text.encode("utf-8")),"diagnosticTranscriptComplete":diagnostic_complete,"compilerOutput":compiler_metadata,"actualCompilerStepObservations":compile_observations,"candidateDerivedAssessmentObservation":derived_observation,"independentAcceptanceExitCode":independent_exit,"independentAcceptanceOutput":acceptance_metadata,"probeOutcomes":probes,"ownerReviewedIndependentAcceptanceSourcePins":self.profile.get("independentAcceptanceSourcePins") if acceptance_root else None,"originalRepositoryModified":False,"newBuildAuthorized":False,"externalEffectsAuthorized":False,"publicationAuthorized":False}
+            if diagnostic_only:
+                receipt["diagnosticOnly"]=True
+                receipt["actualIndependentOriginalBehaviorEstablished"]=False
+            elif acceptance_output is not None and (independent_exit!=0 or len(probes)!=len(body["independentProbePlan"])):
+                # Preserve actual retained failure/incomplete runtime diagnostics from the already
+                # authorized acceptance invocation. No new tool runs, original
+                # oracle labels or candidate-chosen commands are introduced.
+                receipt["runtimeDiagnosticStreams"]={key:dict(value) for key,value in acceptance_output.items()}
             raw=canonical(receipt)
             envelope={"body":receipt,"receiptJson":raw.decode("utf-8"),"receiptSha256":sha(raw)}
             from .whole_project_verification_observations import record_if_enabled

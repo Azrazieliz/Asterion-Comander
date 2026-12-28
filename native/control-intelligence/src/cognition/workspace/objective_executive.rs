@@ -1,0 +1,346 @@
+//! Objective-level state inside the ordinary Interaction. Existing native
+//! structural meaning, source proof, discourse and executable mechanisms
+//! supply the evidence. A selected mechanism is not itself a fulfilled goal.
+use super::*;
+const OUTCOME:&str="asterion.control.objective-outcome/1";
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub(super) struct Obligation{
+    id:String,original_span:[usize;2],original_clause_sha256:String,kind:String,required:bool,
+    #[serde(default)] meaning:Value,state:String,#[serde(default)] evidence_digests:Vec<String>,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub(super) struct Executive{
+    original_source:String,original_text:String,original_text_sha256:String,original_offset:u64,
+    original_language:String,structural_contract_digest:Option<String>,
+    obligations:Vec<Obligation>,#[serde(default)] source_segments:Vec<Value>,
+    #[serde(default)] selected_mechanism:Option<String>,
+    #[serde(default)] attempts:Vec<Value>,
+    #[serde(default)] common_parse_result:Option<Value>,
+    #[serde(default)] common_parse_started:bool,
+    #[serde(default)] common_parse_finished:bool,
+    #[serde(default)] terminal_observed:bool,
+    #[serde(default)] independent_scope_attempted:bool,
+    #[serde(default)] deferred_source_scopes:Vec<[usize;2]>,
+    #[serde(default)] active_scope:Option<[usize;2]>,
+    #[serde(default)] contributions:Vec<Value>,
+    #[serde(default)] original_contribution:Option<Value>,
+    #[serde(default)] ordinary_reconsideration_attempted:bool,
+}
+fn sha(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
+fn bounds(text:&str,v:&Value)->Option<[usize;2]>{let a=usize::try_from(v[0].as_u64()?).ok()?;let b=usize::try_from(v[1].as_u64()?).ok()?;(a<b&&text.get(a..b).is_some()).then_some([a,b])}
+fn row_bounds(text:&str,row:&Value)->Option<[usize;2]>{
+    let mut spans=row["sourceSpans"].as_array().into_iter().flatten().filter_map(|s|bounds(text,s)).collect::<Vec<_>>();
+    if let Some(span)=bounds(text,&row["predicateSpan"]){spans.push(span);}
+    let a=spans.iter().map(|s|s[0]).min()?;let b=spans.iter().map(|s|s[1]).max()?;Some([a,b])
+}
+fn obligation(source:&str,text:&str,span:[usize;2],kind:&str,required:bool,meaning:Value)->Result<Obligation,String>{
+    let original=text.get(span[0]..span[1]).ok_or("E_INTEGRITY: original objective scope coordinates")?;
+    let pin=sha(original);let id=digest("control.original-objective-obligation",&json!([source,sha(text),span,kind,meaning["clauseId"],meaning["predicateSpan"]]))?;
+    Ok(Obligation{id,original_span:span,original_clause_sha256:pin,kind:kind.into(),required,meaning,state:"unresolved".into(),evidence_digests:vec![]})
+}
+impl Executive{
+    fn new(s:&Interaction)->Result<Self,String>{
+        let text=s.compound["originalText"].as_str().unwrap_or(&s.text);let offset=s.compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);let span=[0,text.len()];let root=obligation(&s.source,text,span,"whole-objective",true,Value::Null)?;
+        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],selected_mechanism:None,attempts:vec![],common_parse_result:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
+    }
+    fn valid(&self,s:&Interaction)->bool{
+        self.original_source==s.source&&sha(&self.original_text)==self.original_text_sha256&&self.obligations.iter().all(|o|self.original_text.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|sha(v)==o.original_clause_sha256))&&
+        if let Some([a,b])=self.active_scope{self.original_text.get(a..b)==Some(s.text.as_str())&&self.original_offset.checked_add(a as u64)==Some(s.source_text_origin_offset)}else{self.original_text==s.text||compound::active(s)||s.discourse["nativeMixedDialogueExecution"].is_object()&&open_dialogue::mixed_execution_valid(s)}
+    }
+    fn apply_contract(&mut self,contract:&Value)->Result<(),String>{
+        if contract["originalObjective"]!=self.original_text||contract["originalSha256"]!=self.original_text_sha256{return Ok(());}
+        let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);let requested=control_language_structure::discourse::requested_content_clauses(contract);
+        let mut next=Vec::new();
+        // Preserve actual original topology and role spans, including
+        // negation/conditions; nested clauses describe dependencies instead
+        // of silently becoming independent executable requests.
+        for row in rows{
+            let Some(span)=row_bounds(&self.original_text,row)else{continue;};
+            let primary=super::source_requested_operation::primary_scope(row,rows);
+            let negative=row["negativeDirectiveSignal"]==true;
+            let selected=requested.iter().any(|r|r["clauseId"]==row["clauseId"]);
+            let constraint=negative||row["parentRelation"]=="advcl"&&selected;
+            let required=constraint||primary&&selected;
+            let kind=if constraint{"constraint"}else if primary&&selected{"requested-outcome"}else{"context-or-dependent-meaning"};
+            next.push(obligation(&self.original_source,&self.original_text,span,kind,required,row.clone())?);
+        }
+        if !next.iter().any(|r|r.required){return Ok(());}
+        self.structural_contract_digest=Some(digest("control.original-objective-structure",contract)?);
+        self.source_segments=contract["actualOriginalRequestSentenceSegments"].as_array().cloned().unwrap_or_default();
+        self.obligations=next;Ok(())
+    }
+}
+pub(super) fn valid(s:&Interaction)->bool{s.executive.as_ref().is_none_or(|e|e.valid(s))}
+/// One native original-language structural acquisition is shared by the
+/// whole objective, document/visual reasoning and subsequent specialists.
+/// An unavailable structural model leaves the original objective intact.
+pub(super) fn ensure(s:&mut Interaction)->Result<(),String>{if s.executive.is_none()&&s.phase!="deleted"{s.executive=Some(Executive::new(s)?);}Ok(())}
+pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+    ensure(s)?;
+    if s.executive.as_ref().is_some_and(|e|e.structural_contract_digest.is_some()||e.active_scope.is_some()||e.attempts.iter().any(|a|a["mechanism"]=="native-original-request-structure"))||compound::active(s){return Ok(());}
+    let cached=super::source_requested_operation::cached_current_contract(s).cloned();
+    let contract=if let Some(contract)=cached{contract}else{
+        let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+        let language=super::source_requested_operation::language_for_structure(s,grant)?;
+        let model=if language=="en"{control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&language,memory/2).ok().flatten().map(|p|&p.model)};
+        if let Some(model)=model{super::source_requested_operation::request_contract(s,model,memory,c)?}else{Value::Null}
+    };
+    if let Some(e)=s.executive.as_mut(){e.apply_contract(&contract)?;e.attempts.push(json!({"mechanism":"native-original-request-structure","originalStructureAvailable":e.structural_contract_digest.is_some(),"meaningEstablished":false,"effectAuthorityGranted":false}));}
+    Ok(())
+}
+fn refresh(s:&mut Interaction)->Result<(),String>{
+    if s.executive.as_ref().is_some_and(|e|e.structural_contract_digest.is_none()&&e.active_scope.is_none()&&e.original_text==s.text){
+        if let Some(contract)=super::source_requested_operation::cached_current_contract(s).cloned(){s.executive.as_mut().unwrap().apply_contract(&contract)?;}
+    }Ok(())
+}
+pub(super) fn selected(s:&mut Interaction,mechanism:&str){
+    if let Some(e)=s.executive.as_mut(){e.selected_mechanism=Some(mechanism.into());let attempt=json!({"mechanism":mechanism,"scope":e.active_scope,"phase":s.phase,"status":s.answers["status"],"actualSelectionNotWholeObjectiveProof":true});if e.attempts.last()!=Some(&attempt){e.attempts.push(attempt);}}
+}
+pub(super) fn read_only_scope(s:&Interaction)->bool{s.executive.as_ref().is_some_and(|e|e.active_scope.is_some())}
+pub(super) fn actual_partial(a:&Value)->bool{
+    a["actualUnresolvedOriginalScopes"].as_array().is_some_and(|v|!v.is_empty())||
+    a["unresolvedObligations"].as_array().is_some_and(|v|!v.is_empty())||
+    a["actualUnresolvedOriginalSourceObligations"].as_array().is_some_and(|v|!v.is_empty())||
+    a["allAnswered"]==false||a["actualAllOriginalSourceObligationsFulfilled"]==false||
+    a["status"].as_str().is_some_and(|status|status.contains("unresolved")||status.contains("partial")||status.contains("blocked")||status.contains("incomplete"))||
+    a["candidate"]["state"].as_str().is_some_and(|state|state.contains("unresolved")||state.contains("blocked"))||
+    a["execution"]["state"].as_str().is_some_and(|state|state.contains("blocked")||state.contains("unresolved"))
+}
+pub(super) fn local_proof_complete(s:&Interaction)->bool{
+    if s.phase!="done"||actual_partial(&s.answers)||s.answers["objectiveComplete"]==false{return false;}
+    let a=&s.answers;let status=a["status"].as_str().unwrap_or("");
+    if status=="compound-answered"{return a["allAnswered"]==true&&a["containsSourceInferredReadings"]!=true;}
+    if matches!(s.meaning["composition"].as_str(),Some(SOURCE_REFERENCE|"independently-learned-semantic-frame/1")){return false;}
+    // Existing proven computation routes keep their result. A query also
+    // needs a closed proof scope; supported text alone is not its witness.
+    if matches!(status,"supported"|"refuted"){return a["closureComplete"]==true||qualified_query_answers(s);}
+    if matches!(status,"formal-computed"|"linear-solved"|"grounded-concept-computed"){
+        return s.responses.iter().any(|r|r["state"]=="computed"||r["formalEntailment"].is_object())||a["receipt"].is_object()||a["formalEntailment"].is_object();
+    }
+    if status=="translated"{return a["semanticTransfer"]==true;}
+    // An attributed social act and a fully executed native pure skill have
+    // real completion witnesses, independent of frontier qualification.
+    if s.meaning["act"]=="source-social-act"{let r=&a["socialAct"];return r["schema"]=="asterion.control.source-backed-social-act/1"&&r["originalUtterance"]==s.text&&r["sourceCoverage"]=="whole original phrase"&&!r["sourceEvidence"].is_null()&&r["externalEffectsAuthorized"]==false&&!s.responses.is_empty();}
+    if s.meaning["act"]=="run-native-computation-skill"{let r=&a["execution"];return r["schema"]=="asterion.control.native-computation-skill-execution/1"&&r["state"]=="completed"&&r["executionEstablished"]==true&&r["stageReceipts"].as_array().is_some_and(|v|!v.is_empty())&&!r["results"].is_null()&&r["externalEffectsAuthorized"]==false;}
+    matches!(status,"attributed-rule-retained"|"learning-updated"|"observed-selected-goal"|"catalog")&&!s.responses.is_empty()
+}
+fn ledger<'a>(a:&'a Value)->Option<&'a Value>{
+    let l=&a["actualOriginalSourceObligationOutcomeLedger"];
+    (l["schema"]=="asterion.control.native-original-source-obligation-outcomes/1").then_some(l)
+}
+fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
+    let Some(l)=ledger(a)else{return Ok(false);};
+    let text=if offset==0{e.original_text.as_str()}else{e.original_text.get(offset..).unwrap_or("")};
+    // The full original ledger is directly pinned. Child scope ledgers
+    // are admitted only with the separately pinned exact child source.
+    let scoped=e.active_scope.and_then(|[start,end]|e.original_text.get(start..end)).unwrap_or(text);
+    if l["actualOriginalObjectiveSource"]!=e.original_source||l["actualOriginalObjectiveSha256"]!=sha(scoped){return Ok(false);}
+    for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){
+        let Some([a,b])=bounds(scoped,&row["originalSpan"])else{continue;};let Some(a)=a.checked_add(offset)else{continue;};let Some(b)=b.checked_add(offset)else{continue;};
+        let Some(raw)=e.original_text.get(a..b)else{continue;};if row["originalClauseSha256"]!=sha(raw){continue;}
+        let state=row["state"].as_str().unwrap_or("unresolved");
+        if !matches!(state,"fulfilled"|"conditional"|"unresolved"|"conflicting"|"deferred"){continue;}
+        let pins=row["originalEvidenceDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<Vec<_>>();
+        let mut matched=false;for o in &mut e.obligations{
+            // A broad source span is not proof of all the independently
+            // interpreted roles. Exact identity or exact own scope only.
+            let exact=o.original_span==[a,b]&&o.original_clause_sha256==sha(raw);
+            let semantic_scope=l["actualAllOriginalSourceObligationsFulfilled"]==true&&row["nativeMeaningDigest"].is_string()&&o.kind=="requested-outcome"&&a<=o.original_span[0]&&o.original_span[1]<=b;
+            if exact||semantic_scope{matched=true;
+                if state=="fulfilled"&&!pins.is_empty(){o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
+                else if o.state!="fulfilled"{o.state=state.into();}}
+        }
+        if !matched{
+            let mut item=obligation(&e.original_source,&e.original_text,[a,b],"source-qualified-obligation",true,row.clone())?;
+            if state=="fulfilled"&&!pins.is_empty(){item.state=state.into();item.evidence_digests=pins;}else{item.state=if state=="fulfilled"{"unresolved".into()}else{state.into()};}
+            e.obligations.push(item);
+        }
+    }
+    Ok(l["actualAllOriginalSourceObligationsFulfilled"]==true)
+}
+pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Value,String>{
+    if s.phase=="deleted"{return Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"phase":"deleted","processingState":"deleted","answerState":"none","fulfillmentState":"deleted","objectiveComplete":false,"meaningfulAnswerDelivered":false,"answerSha256":Value::Null,"originalSource":"","originalTextSha256":sha(""),"obligations":[],"effectState":"none","verifiedExternalEffect":false,"qualificationState":"unqualified","independentlyDemonstratedCompetence":false,"successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"externalEffectsAuthorityChanged":false}));}
+    ensure(s)?;refresh(s)?;
+    let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);
+    let a=&s.answers;
+    let nonempty=|v:&Value|v.as_array().is_some_and(|r|!r.is_empty())||v.as_object().is_some_and(|r|!r.is_empty())||v.as_str().is_some_and(|r|!r.trim().is_empty());
+    let source_evidence=nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
+        nonempty(&a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"])||
+        nonempty(&a["actualOriginalScopedContributions"])&&a["actualOriginalScopedContributions"].as_array().into_iter().flatten().any(|r|r["actualLocalProofComplete"]==true)||
+        nonempty(&a["execution"]["stageReceipts"])&&nonempty(&a["execution"]["results"])||
+        nonempty(&a["candidate"]["source"])||nonempty(&a["candidate"]["files"]);
+    // A pure blocked diagnostic or generic uncertainty string is delivered
+    // as such, not counted as a meaningful answer to the original objective.
+    let useful=!answer.trim().is_empty()&&(proof||source_evidence||s.phase=="done"&&!partial&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty()))&&!matches!(s.phase.as_str(),"deleted");
+    let e=s.executive.as_mut().unwrap();
+    let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;
+    let required=e.obligations.iter().filter(|o|o.required).count();
+    // A proven single complete original operation retains its exact native
+    // witness. It is not generalized to multiple source requests.
+    if proof&&!partial&&required==1&&e.active_scope.is_none(){
+        let pin=digest("control.actual-original-objective-result",&json!([s.meaning,s.answers,s.responses]))?;
+        for o in e.obligations.iter_mut().filter(|o|o.required){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
+    }
+    let complete=s.phase=="done"&&!partial&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
+    let fulfillment=if s.phase=="deleted"{"deleted"}else if s.phase=="awaiting-action"{"awaiting-action"}else if !matches!(s.phase.as_str(),"done"|"blocked"){"in-progress"}else if complete{"complete"}else if useful||e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){"partial"}else{"unresolved"};
+    let effect=if s.phase=="awaiting-action"||s.plan.is_object()&&s.plan["kind"].is_string(){"planned"}else{"none"};
+    let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else{"none"};
+    if !e.terminal_observed&&e.active_scope.is_none()&&matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
+        e.terminal_observed=true;
+        if let Some(mechanism)=&e.selected_mechanism{let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}}
+    }
+    Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"originalSource":e.original_source,"originalTextSha256":e.original_text_sha256,"phase":s.phase,
+        "processingState":processing,"answerState":answer_state,"fulfillmentState":fulfillment,"objectiveComplete":complete,
+        "answerSha256":if answer.is_empty(){Value::Null}else{json!(sha(answer))},"meaningfulAnswerDelivered":useful,
+        "effectState":effect,"verifiedExternalEffect":false,"qualificationState":"unqualified","independentlyDemonstratedCompetence":false,
+        "successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"obligations":e.obligations,
+        "originalStructuralContractDigest":e.structural_contract_digest,"actualSelectedMechanism":e.selected_mechanism,
+        "actualMechanismAttempts":e.attempts,"actualScopedContributionCount":e.contributions.len()+s.answers["actualOriginalScopedContributions"].as_array().map_or(0,Vec::len),
+        "externalEffectsAuthorityChanged":false}))
+}
+
+fn apply_compound(e:&mut Executive,a:&Value)->Result<(),String>{
+    if !matches!(a["status"].as_str(),Some("compound-answered"|"compound-answered-partial")){return Ok(());}
+    for row in a["clauses"].as_array().into_iter().flatten(){
+        let clause=&row["clause"];let (Some(start),Some(end))=(clause["startByte"].as_u64().and_then(|v|usize::try_from(v).ok()),clause["endByte"].as_u64().and_then(|v|usize::try_from(v).ok()))else{continue;};
+        let Some(raw)=e.original_text.get(start..end)else{continue;};if Some(raw)!=clause["text"].as_str(){continue;}
+        let proved=row["answered"]==true&&row["actualSourceQuestionEvaluatedIndependently"]==true&&clause["sourceInferredSingleMeaning"]!=true&&row["answer"]["status"]!="conditional";
+        let pins=if proved{vec![digest("control.actual-compound-original-result",row)?]}else{vec![]};
+        let candidates=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
+        // A clause's exact joint interpretation covers all of its own roles
+        // only if the original compound producer explicitly qualified it.
+        if proved&&clause["verifiedSingleMeaning"]==true&&!candidates.is_empty(){
+            for i in candidates{let o=&mut e.obligations[i];o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
+        }else if row["answer"]["status"]=="conditional"{for i in candidates{if e.obligations[i].state!="fulfilled"{e.obligations[i].state="conditional".into();}}}
+    }
+    Ok(())
+}
+fn contribution(s:&mut Interaction,scope:Option<[usize;2]>,proof:bool)->Value{
+    json!({"originalScope":scope,"meaning":std::mem::take(&mut s.meaning),"answers":std::mem::take(&mut s.answers),
+        "interpretations":std::mem::take(&mut s.interpretations),"responses":std::mem::take(&mut s.responses),
+        "plan":std::mem::take(&mut s.plan),"capabilityPlans":std::mem::take(&mut s.capability_plans),"blocker":std::mem::take(&mut s.blocker),
+        "actualLocalProofComplete":proof,"processingPhase":s.phase,"language":s.language,"sourceKnowledgeRevision":s.knowledge.revision,
+        "actualOriginalSource":s.source,"actualOriginalScopeSha256":sha(&s.text)})
+}
+fn question_scopes(e:&Executive)->Vec<[usize;2]>{
+    if e.obligations.iter().any(|o|o.required&&o.kind=="constraint"){return vec![];}
+    let mut spans=Vec::new();let mut end=0;
+    for segment in &e.source_segments{
+        if segment["questionPunctuation"]!=true{return vec![];}
+        let Some([a,b])=bounds(&e.original_text,&segment["byteSpan"])else{return vec![];};
+        if a<end||e.original_text.get(end..a).is_none_or(|v|!v.trim().is_empty()){return vec![];}
+        end=b;spans.push([a,b]);
+    }
+    if e.original_text.get(end..).is_none_or(|v|!v.trim().is_empty()){return vec![];}
+    if spans.len()==1{
+        let mut clauses=e.obligations.iter().filter(|o|o.required&&o.kind=="requested-outcome").map(|o|o.original_span).collect::<Vec<_>>();clauses.sort_unstable();clauses.dedup();
+        if clauses.len()<2||clauses.windows(2).any(|p|p[0][1]>p[1][0]){return vec![];}spans=clauses;
+    }
+    if spans.len()<2{return vec![];}
+    spans.into_iter().filter(|[a,b]|e.obligations.iter().any(|o|o.required&&o.state!="fulfilled"&&*a<=o.original_span[0]&&o.original_span[1]<=*b)).collect()
+}
+fn load_next(s:&mut Interaction)->Result<bool,String>{
+    let e=s.executive.as_mut().ok_or("E_STATE: missing native objective continuation")?;
+    if e.deferred_source_scopes.is_empty(){return Ok(false);}
+    let [a,b]=e.deferred_source_scopes.remove(0);let text=e.original_text.get(a..b).ok_or("E_INTEGRITY: exact unresolved original scope")?.to_owned();
+    e.active_scope=Some([a,b]);e.selected_mechanism=None;e.common_parse_result=None;e.common_parse_started=false;e.common_parse_finished=false;s.text=text;s.source_text_origin_offset=e.original_offset.checked_add(a as u64).ok_or("E_LIMIT: original source span")?;
+    s.language=e.original_language.clone();s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;s.pending=None;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.phase="parse-native".into();s.image_projection=None;s.document_semantic_cursor=None;s.document_preliminary_scope_attempted=false;
+    Ok(true)
+}
+fn restore(s:&mut Interaction,mut root:Value){
+    s.meaning=std::mem::take(&mut root["meaning"]);s.answers=std::mem::take(&mut root["answers"]);s.interpretations=std::mem::take(&mut root["interpretations"]);s.responses=root["responses"].as_array().cloned().unwrap_or_default();
+    s.plan=std::mem::take(&mut root["plan"]);s.capability_plans=std::mem::take(&mut root["capabilityPlans"]);s.blocker=std::mem::take(&mut root["blocker"]);s.phase=root["processingPhase"].as_str().unwrap_or("done").to_owned();
+}
+/// A specialist completing a local source computation is not a terminal
+/// decision for the entire original objective. Use the actual root source
+/// sentence scopes to continue unresolved independent read questions in the
+/// same Interaction. General mixed/effectful goals remain on the existing
+/// native planner/owner-review path; never dispatch an effect from this
+/// read-only continuation.
+pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+    if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||compound::active(s)||s.discourse["nativeMixedDialogueExecution"].is_object()||s.executive.is_none(){return Ok(());}
+    if c.load(Ordering::Acquire){return Ok(());}
+    // The reviewed evidence acquisition path can itself deliver a native
+    // document/scene candidate before parse. It still enters the same
+    // objective analysis, not a bypass around its obligations.
+    refresh(s)?;if s.executive.as_ref().is_some_and(|e|e.structural_contract_digest.is_none()&&e.active_scope.is_none())&&!s.evidence.is_empty(){prepare(s,grant,c)?;}
+    let local_complete=local_proof_complete(s);
+    let active=s.executive.as_ref().and_then(|e|e.active_scope);
+    if let Some([start,end])=active{
+        // Re-use the exact native proof and discourse from this original
+        // child before loading the next scope. The child cannot acquire
+        // effect authority or mark later obligations delivered.
+        let ledger_complete={let e=s.executive.as_mut().unwrap();apply_ledger(e,&s.answers,start)?};
+        {let e=s.executive.as_mut().unwrap();
+            let indices=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
+            if local_complete&&indices.len()==1{let pin=digest("control.actual-native-scoped-objective-result",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[indices[0]];o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}
+        }
+        // Read-only sources can retain qualified discourse on this exact
+        // span; unqualified terminal alternatives do not assert facts.
+        if s.phase=="done"{super::meaning_context::observe(s,grant,c);dialogue::retain_mixed_operation_history(s);}
+        let row=contribution(s,active,local_complete||ledger_complete);
+        let e=s.executive.as_mut().unwrap();e.contributions.push(row);e.active_scope=None;
+        if load_next(s)?{return Ok(());}
+        let (root_text,root_offset,root_language,root,rows,unresolved,all)={
+            let e=s.executive.as_mut().unwrap();let unresolved=e.obligations.iter().filter(|o|o.required&&o.state!="fulfilled").cloned().collect::<Vec<_>>();
+            (e.original_text.clone(),e.original_offset,e.original_language.clone(),e.original_contribution.take().unwrap_or(Value::Null),std::mem::take(&mut e.contributions),unresolved.clone(),unresolved.is_empty())
+        };
+        s.text=root_text;s.source_text_origin_offset=root_offset;s.language=root_language;s.phase="done".into();s.pending=None;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;
+        let scopes=rows.iter().filter_map(|row|{let [a,b]=bounds(&s.text,&row["originalScope"])?;let original=s.text.get(a..b)?;let local=row["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");Some(json!({"originalText":original,"sourceSpan":[a,b],"meaning":row["meaning"],"answer":local,"answerReceipt":row["answers"],"answered":row["actualLocalProofComplete"],"state":row["processingPhase"],"answerLanguage":row["language"],"actualOriginalScopeDeferred":false,"externalEffectsAuthorized":false}))}).collect::<Vec<_>>();
+        let (text,communication)=dialogue::compose_evaluated_scopes(s,&scopes,grant,c)?;
+        let prior=root["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+        let text=if text.trim().is_empty(){prior}else{text};
+        s.meaning=json!({"act":"source-objective-composition","utteranceSource":s.source,"actualOriginalScopeMeanings":rows.iter().map(|r|&r["meaning"]).collect::<Vec<_>>()});
+        s.interpretations=Value::Array(rows.iter().flat_map(|r|r["interpretations"].as_array().into_iter().flatten().cloned()).collect());
+        s.answers=json!({"status":"unified-objective-scope-result","allAnswered":all,"actualUnresolvedOriginalScopes":unresolved,
+            "originalWholeObjectiveContribution":root,"actualOriginalScopedContributions":rows,"actualSharedCompoundCommunication":communication,"externalEffectsAuthorized":false});
+        s.responses=if text.trim().is_empty(){vec![]}else{vec![json!({"text":text,"basis":"native-original-objective-scope-composition"})]};s.response_meanings.clear();s.response_index=0;
+        return Ok(());
+    }
+    if s.executive.as_ref().is_some_and(|e|e.ordinary_reconsideration_attempted&&e.original_contribution.is_some()){
+        let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();
+        let earlier=prior["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+        let later=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+        if !earlier.is_empty()&&!later.contains(&earlier){s.responses.insert(0,json!({"text":earlier,"basis":"retained-earlier-source-grounded-contribution"}));}
+        if s.answers.is_object(){s.answers["actualPriorObjectiveContribution"]=prior;}return Ok(());
+    }
+    if s.phase=="awaiting-action"{return Ok(());}
+    let can_reconsider=s.objective_analysis_authorized&&s.objective_analysis.is_null();
+    let mut reconsider=false;
+    {
+        let e=s.executive.as_mut().unwrap();apply_ledger(e,&s.answers,0)?;apply_compound(e,&s.answers)?;
+        // Full proof for a single scope is finalized by the common outcome.
+        let required=e.obligations.iter().filter(|o|o.required).count();
+        if required<=1&&local_complete||e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled"){return Ok(());}
+        if e.original_contribution.is_some(){return Ok(());}
+        let scopes=if e.independent_scope_attempted{vec![]}else{question_scopes(e)};
+        if scopes.is_empty(){
+            if required>1&&can_reconsider&&!e.ordinary_reconsideration_attempted{e.ordinary_reconsideration_attempted=true;reconsider=true;}else{return Ok(());}
+        }else{e.independent_scope_attempted=true;e.deferred_source_scopes=scopes;}
+    }
+    let prior=contribution(s,None,local_complete);s.executive.as_mut().unwrap().original_contribution=Some(prior);
+    if reconsider{
+        if objective_understanding::begin(s,false){s.objective_analysis["actualPriorPartialObjectiveEvidenceRetained"]=true;selected(s,"common-native-objective-reconsideration");return Ok(());}
+        let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();restore(s,prior);return Ok(());
+    }
+    load_next(s)?;Ok(())
+}
+
+pub(super) fn should_common_parse(s:&Interaction)->bool{
+    let Some(e)=&s.executive else{return false;};
+    if e.active_scope.is_some()||e.common_parse_result.is_some()||e.common_parse_finished{return false;}
+    if e.common_parse_started{return s.pending.is_some();}
+    // A real reviewed source or an explicit prior dialogue selection needs
+    // its source-bound interpretation, not a closed grammar's short replay.
+    // Other ordinary text starts with native compositional language.
+    if !s.evidence.is_empty()||s.phase!="parse-native"||s.pending.is_some(){return false;}
+    !s.discourse.as_object().into_iter().flatten().any(|(key,value)|key.to_ascii_lowercase().contains("pending")&&!value.is_null()&&value!=false&&value.as_object().is_none_or(|v|!v.is_empty()))
+}
+pub(super) fn common_parse_started(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.common_parse_started=true;}}
+pub(super) fn retain_common_parse(s:&mut Interaction,result:Value){if let Some(e)=s.executive.as_mut(){e.common_parse_started=false;e.common_parse_finished=true;e.common_parse_result=Some(result);e.attempts.push(json!({"mechanism":"ordinary-native-compositional-language","actualCompleteParse":true,"wholeObjectiveNotEstablishedByParsing":true}));}}
+pub(super) fn take_common_parse(s:&mut Interaction)->Option<Value>{s.executive.as_mut()?.common_parse_result.take()}
+pub(super) fn finish_common_parse(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.common_parse_started=false;e.common_parse_finished=true;}}
+
+pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();}e.terminal_observed=false;e.common_parse_result=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}

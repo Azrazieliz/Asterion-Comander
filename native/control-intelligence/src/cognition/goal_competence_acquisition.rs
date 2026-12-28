@@ -704,15 +704,24 @@ fn local_transition_study(q:&Value,v:&Value,c:&AtomicBool)->R<Option<Value>>{
 /// bounded source-disjoint competitors using original fit interface and
 /// structural role correspondence alone, before any heldout execution.
 /// No historical inputs, labels, or constants are copied into bindings.
-fn freeze_incumbent_competition(q:&Value,mapping:&Value,fit:&[Value],evaluation:&[Value],candidate:&Value,c:&AtomicBool)->R<Vec<Value>>{
- let Ok(current_input)=native_skill::shape(&fit.iter().map(|r|&r["input"]).collect::<Vec<_>>())else{return Ok(vec![]);};
- let Ok(current_output)=native_skill::shape(&fit.iter().map(|r|&r["output"]).collect::<Vec<_>>())else{return Ok(vec![]);};
- let Some(current_fields)=current_input["fields"].as_object()else{return Ok(vec![]);};
+fn incumbent_history(q:&Value)->BTreeMap<String,Value>{let mut profiles=BTreeMap::<String,(BTreeSet<String>,BTreeSet<String>)>::new();for row in super::experience_kernel::executable_experience::reopened_outcome_witnesses(q){let Some(id)=row["artifactIdentity"].as_str()else{continue;};let e=&row["originalEvidenceReceipt"];let fit=e["constructionContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let held=e["independentHeldContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let result=profiles.entry(id.to_owned()).or_default();for case in e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten(){if let Some((id,_,passed))=super::experience_kernel::executable_case_identity::verified_pin(case,&fit,&held){if passed{result.0.insert(id);}else{result.1.insert(id);}}}}
+ profiles.into_iter().map(|(id,(yes,no))|(id,json!({"knownIndependentSuccessCasePins":yes,"knownIndependentCounterexampleCasePins":no,"actualCoverageTransportComplete":q["actualHostNativeCaseCoverageTransportComplete"]==true}))).collect()}
+/// Reconstruct the frozen executable from its still-current original
+/// capsule and exact role map. No copy of every incumbent AST occupies the
+/// persistent competition frontier, and no held outcome can select a map.
+fn reopen_incumbent_program(q:&Value,old:&Value)->R<Value>{let name=st(old,"retainedSkillName")?;let cap=&q["skills"][name];native_skill::validate_capsule(cap)?;if cap["digest"]!=old["retainedCapsuleDigest"]{return Err("E_SCOPE: frozen incumbent capsule changed".into());}let Some([stage])=cap["body"]["stages"].as_array().map(Vec::as_slice)else{return Err("E_SCOPE: frozen incumbent stage changed".into());};if stage["programDigest"]!=old["retainedStageProgramDigest"]{return Err("E_INTEGRITY: frozen incumbent executable changed".into());}let original=&stage["program"];let output=st(old,"actualFrozenOutputCorrespondence")?;let map=old["actualFrozenInputCorrespondence"].as_object().ok_or("E_SCOPE: frozen incumbent role map")?;
+ let program=if old["actualDirectInputRoleProjection"].is_null()&&old["program"].is_object(){old["program"].clone()}else if old["actualDirectInputRoleProjection"]==true&&original["body"]["op"]=="record"&&original["body"]["fields"].get(output).is_some(){let mut p=original.clone();p["body"]=original["body"]["fields"][output].clone();p}else{let(functions,callable)=engineering::link_pure_mechanism(original,&format!("retained-fresh-competition:{}",cap["digest"]))?;let fields=map.iter().map(|(prior,fresh)|Ok((prior.clone(),json!({"op":"input","path":format!("/{}",esc(fresh.as_str().ok_or("E_INTEGRITY: frozen incumbent role correspondence")?))})))).collect::<R<BTreeMap<_,_>>>()?;json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":{"op":"get","value":{"op":"call","name":callable,"args":[{"op":"record","fields":fields}]},"path":format!("/{}",esc(output))}})};
+ if old["programDigest"]!=engineering::digest("control.engineering.source",&program)?||old["programContentSha256"]!=sha(&program.to_string()){return Err("E_INTEGRITY: reconstructed incumbent content differs from pre-held freeze".into());}engineering::validate_owned_execution(&program)?;Ok(program)
+}
+fn freeze_incumbent_competition(q:&Value,mapping:&Value,fit:&[Value],evaluation:&[Value],candidate:&Value,c:&AtomicBool)->R<(Vec<Value>,bool,usize)>{
+ let Ok(current_input)=native_skill::shape(&fit.iter().map(|r|&r["input"]).collect::<Vec<_>>())else{return Ok((vec![],true,0));};
+ let Ok(current_output)=native_skill::shape(&fit.iter().map(|r|&r["output"]).collect::<Vec<_>>())else{return Ok((vec![],true,0));};
+ let Some(current_fields)=current_input["fields"].as_object()else{return Ok((vec![],true,0));};
  let output_role=st(mapping,"fieldRole")?;
  let evaluation_roots=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let evaluation_pins=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|s|evaluation_roots.contains(s))).flat_map(witness_pins).collect::<BTreeSet<_>>();
- let mut choices=Vec::new();let mut seen=BTreeSet::new();
- for(name,cap)in q["skills"].as_object().into_iter().flatten().take(64){
+ let mut choices=Vec::new();let mut seen=BTreeSet::new();let history=incumbent_history(q);
+ for(name,cap)in q["skills"].as_object().into_iter().flatten(){
   stop(c)?;
   // Only the existing host retained project catalog or an actually
   // independently acquired transient study skill can be an incumbent.
@@ -760,15 +769,15 @@ fn freeze_incumbent_competition(q:&Value,mapping:&Value,fit:&[Value],evaluation:
       "body":{"op":"get","value":{"op":"call","name":callable,"args":[{"op":"record","fields":fields}]},"path":format!("/{}",esc(&output))}})
    };
   if engineering::validate_owned_execution(&program).is_err(){continue;}let identity=sha(&program.to_string());
-  if !seen.insert(identity.clone()){continue;}
+  if !seen.insert(cap["digest"].to_string()){continue;}
   choices.push(json!({"retainedSkillName":name,"retainedCapsuleDigest":cap["digest"],"retainedStageProgramDigest":stage["programDigest"],
-    "program":program,"programDigest":engineering::digest("control.engineering.source",&program)?,"programContentSha256":identity,"trainingRoots":roots,"originalSourceContentPins":pins,
+    "actualDirectInputRoleProjection":direct_input,"programDigest":engineering::digest("control.engineering.source",&program)?,"programContentSha256":identity,"trainingRoots":roots,"originalSourceContentPins":pins,
     "actualFrozenInputCorrespondence":correspondence,"actualFrozenOutputCorrespondence":output,"exactSameExternalRoleContract":direct_role,
     "comparableDirectNativeProgram":pure_direct&&direct_role,"identicalCandidateProgramContent":program==candidate["program"],
-    "independentLabelsUsedToSelectCorrespondence":false,"externalEffectsAuthorized":false}));
+    "actualHistoricalCompetenceCoverage":history.get(cap["digest"].as_str().unwrap_or("")).cloned().unwrap_or(Value::Null),"independentLabelsUsedToSelectCorrespondence":false,"externalEffectsAuthorized":false}));
  }
- choices.sort_by_key(|r|(!r["exactSameExternalRoleContract"].as_bool().unwrap_or(false),!r["comparableDirectNativeProgram"].as_bool().unwrap_or(false),r["retainedCapsuleDigest"].as_str().unwrap_or("").to_owned()));
- choices.truncate(2);Ok(choices)
+ choices.sort_by_key(|r|(!r["exactSameExternalRoleContract"].as_bool().unwrap_or(false),std::cmp::Reverse(r["actualHistoricalCompetenceCoverage"]["knownIndependentSuccessCasePins"].as_array().map_or(0,Vec::len)),!r["comparableDirectNativeProgram"].as_bool().unwrap_or(false),r["retainedCapsuleDigest"].as_str().unwrap_or("").to_owned()));
+ let total=choices.len();let budget=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/12;let mut admitted=0u64;choices.retain(|row|{let bytes=(row.to_string().len() as u64).saturating_mul(2);if bytes>budget.saturating_sub(admitted){false}else{admitted+=bytes;true}});let complete=choices.len()==total;Ok((choices,complete,total))
 }
 fn after_candidate_assessment_phase(v:&Value)->&'static str{
  if v["frozenIncumbentCompetition"].as_array().is_some_and(|a|!a.is_empty())&&v["incumbentCompetitionCompleted"]!=true{"compare-incumbent-original-fit"}else{next_portable_phase(v)}
@@ -786,19 +795,27 @@ fn freeze_fit_portfolio_alternative(v:&mut Value,mapping:&Value,g:&Value,c:&Atom
  if basis["actualOriginalFitDigest"]!=sha(&v["fit"].to_string())||basis["actualAcquiredGrammarDigest"]!=sha(&v["constructionGrammar"].to_string())||basis["actualPrimaryProgramDigest"]!=primary["programDigest"]||basis["actualIndependentLabelsConsulted"]!=false{return Err("E_INTEGRITY: exact original fit portfolio source changed".into());}
  let contract=actual_input_contract(&primary["program"],mapping,&v["fit"])?;let fingerprint=program_abstraction::mechanism_graph_identity(&primary["program"]);
  if basis["actualPrimaryMechanismGraphDigest"]!=fingerprint{return Err("E_INTEGRITY: frozen original fit architecture changed".into());}
- let mut frontier=v["actualFitPortfolioAlternativeSearchFrontier"].clone();let mut alternative=Value::Null;let mut remaining=g["steps"].as_u64().unwrap_or(4096);let mut attempts=Vec::new();let mut disposition=Value::Null;
+ let mut frontier=v["actualFitPortfolioAlternativeSearchFrontier"].clone();let mut alternative=Value::Null;let mut remaining=g["steps"].as_u64().unwrap_or(4096);let mut attempts=v["actualFitPortfolioAlternativeSourceAttempts"].as_array().cloned().unwrap_or_default();let mut disposition=Value::Null;let mut pending=frontier.is_object();let mut blocker=Value::Null;let mut count=v["actualFitPortfolioComparisonAttemptCount"].as_u64().unwrap_or(0);let mut chain=v["actualFitPortfolioComparisonAttemptChain"].as_str().unwrap_or("").to_owned();let mut kept_bytes=attempts.iter().map(|r|r.to_string().len()as u64).sum::<u64>();let max_receipt=g["memoryBytes"].as_u64().unwrap_or(64<<20)/64;let mut record=|row:Value|{count=count.saturating_add(1);chain=sha(&json!([chain,row]).to_string());let bytes=row.to_string().len()as u64;if bytes<=max_receipt.saturating_sub(kept_bytes){kept_bytes+=bytes;attempts.push(row);}};
  while remaining>0{
   stop(c)?;let mut budget=g.clone();budget["steps"]=json!(remaining);budget["totalNativeSteps"]=json!(remaining);let result=engineering::resume_search(&frontier,&budget,c)?;
-  let used=result["receipt"]["schedulingStepsThisGrant"].as_u64().unwrap_or(0).saturating_add(result["receipt"]["nativeStepsThisGrant"].as_u64().unwrap_or(0)).max(1);remaining=remaining.saturating_sub(used);
-  frontier=result["checkpoint"].clone();disposition=result["reason"].clone();
-  if result["state"]!="candidate"{break;}let candidate=&result["candidate"];
+  let used=result["receipt"]["schedulingStepsThisGrant"].as_u64().unwrap_or(0).saturating_add(result["receipt"]["nativeStepsThisGrant"].as_u64().unwrap_or(0));remaining=remaining.saturating_sub(used.max(1));
+  let previous=frontier["digest"].clone();frontier=result["checkpoint"].clone();disposition=result["reason"].clone();blocker=if result["reason"]["kind"]=="memory"{result["reason"].clone()}else{result["blocker"].clone()};pending=frontier.is_object()&&matches!(result["state"].as_str(),Some("suspended"|"candidate"));
+  if result["state"]!="candidate"{if pending&&frontier["digest"]==previous&&used==0&&!blocker.is_object(){pending=false;}break;}let candidate=&result["candidate"];
   if candidate["fit"]["allObservedCasesMatched"]!=true{continue;}let next_fingerprint=program_abstraction::mechanism_graph_identity(&candidate["program"]);
-  let next_contract=match actual_input_contract(&candidate["program"],mapping,&v["fit"]){Ok(contract)=>contract,Err(_)=>{attempts.push(json!({"actualFitProgramDigest":candidate["programDigest"],"actualSameExternalInputRoleContract":false,"actualOriginalInterfaceUnresolved":true}));continue;}};
+  let next_contract=match actual_input_contract(&candidate["program"],mapping,&v["fit"]){Ok(contract)=>contract,Err(_)=>{record(json!({"actualFitProgramDigest":candidate["programDigest"],"actualSameExternalInputRoleContract":false,"actualOriginalInterfaceUnresolved":true}));continue;}};
   let same_interface=next_contract["selectedActualInputRoles"]==contract["selectedActualInputRoles"];let distinct=next_fingerprint!=fingerprint&&candidate["programDigest"]!=primary["programDigest"];
-  attempts.push(json!({"actualFitProgramDigest":candidate["programDigest"],"actualValueFreeMechanismGraphDigest":next_fingerprint,"actualSameExternalInputRoleContract":same_interface,"actualStructurallyDifferentMechanism":distinct}));
-  if same_interface&&distinct{alternative=candidate.clone();break;}
+  record(json!({"actualFitProgramDigest":candidate["programDigest"],"actualValueFreeMechanismGraphDigest":next_fingerprint,"actualSameExternalInputRoleContract":same_interface,"actualStructurallyDifferentMechanism":distinct}));
+  if same_interface&&distinct{alternative=candidate.clone();pending=false;break;}
  }
- v["actualFrozenFitPortfolioAlternative"]=alternative.clone();v["actualFitPortfolioAlternativeSearchDisposition"]=json!({"actualStructurallyDifferentSameInterfaceAlternativeFrozen":alternative.is_object(),"actualSourceFitCandidateComparisons":attempts,"actualPendingFitFrontierDigest":frontier["digest"],"actualRemainingFitSearchDisposition":disposition,"actualIndependentLabelsConsulted":false,"actualFutureAlternativesRequireFreshIndependentAssessment":true});
+ drop(record);v["actualFitPortfolioComparisonAttemptCount"]=json!(count);v["actualFitPortfolioComparisonAttemptChain"]=json!(chain);
+ if alternative.is_null()&&pending{
+  // A renewed fit-only quantum may discover a genuinely different
+  // executable without consulting any independent outcome. Preserve the
+  // exact engine frontier and accumulated comparison identities, instead
+  // of silently discarding that mechanism search at the first grant.
+  v["actualFitPortfolioAlternativeSearchFrontier"]=frontier;v["actualFitPortfolioAlternativeSourceAttempts"]=json!(attempts);v["actualFitPortfolioAlternativeBlocker"]=blocker;v["actualFitPortfolioAlternativeSearchDisposition"]=json!({"actualStructurallyDifferentSameInterfaceAlternativeFrozen":false,"actualRemainingFitSearchDisposition":disposition,"actualFitOnlyContinuationRetained":true,"actualIndependentLabelsConsulted":false});return Ok(());
+ }
+ v["actualFitPortfolioAlternativeBlocker"]=Value::Null;v["actualFitPortfolioAlternativeSourceAttempts"]=Value::Null;v["actualFrozenFitPortfolioAlternative"]=alternative.clone();v["actualFitPortfolioAlternativeSearchDisposition"]=json!({"actualStructurallyDifferentSameInterfaceAlternativeFrozen":alternative.is_object(),"actualSourceFitCandidateComparisons":attempts,"actualSourceFitCandidateComparisonCount":count,"actualSourceFitCandidateComparisonDigestChain":chain,"actualPendingFitFrontierDigest":frontier["digest"],"actualRemainingFitSearchDisposition":disposition,"actualIndependentLabelsConsulted":false,"actualFutureAlternativesRequireFreshIndependentAssessment":true});
  // The unresolved fit-only frontier remains a proposal, not permission to
  // try another candidate against the same protected source after failure.
  v["actualFitPortfolioAlternativeSearchFrontier"]=Value::Null;v["actualFrozenFitPortfolioReady"]=primary;v["actualFitPortfolioFreezeComplete"]=json!(true);v["phase"]=json!("construct-from-fit-only");Ok(())
@@ -806,29 +823,33 @@ fn freeze_fit_portfolio_alternative(v:&mut Value,mapping:&Value,g:&Value,c:&Atom
 fn independent_native_work(assessment:&Value)->Option<u64>{
  assessment["results"].as_array()?.iter().try_fold(0u64,|sum,row|sum.checked_add(row["receipt"]["totalNativeWork"].as_u64()?))
 }
+fn prior_success(row:&Value)->BTreeSet<&str>{row["actualHistoricalCompetenceCoverage"]["knownIndependentSuccessCasePins"].as_array().into_iter().flatten().filter_map(Value::as_str).collect()}
+fn prior_failure(row:&Value)->BTreeSet<&str>{row["actualHistoricalCompetenceCoverage"]["knownIndependentCounterexampleCasePins"].as_array().into_iter().flatten().filter_map(Value::as_str).collect()}
+fn direct_cost(row:&Value)->Option<(u64,u64)>{if row["comparableDirectNativeProgram"]!=true{return None;}Some((row["actualIndependentNativeSteps"].as_u64()?,row["actualIndependentNativeWork"].as_u64()?))}
+fn stronger_incumbent(a:&Value,b:&Value,passed:bool)->bool{
+ let raw_a=prior_success(a);let raw_b=prior_success(b);let no_a=prior_failure(a);let no_b=prior_failure(b);let yes_a=raw_a.difference(&no_a).copied().collect::<BTreeSet<_>>();let yes_b=raw_b.difference(&no_b).copied().collect::<BTreeSet<_>>();if !yes_b.is_subset(&yes_a)||no_a.iter().any(|p|yes_b.contains(p)){return false;}
+ // Do not rank outcomes from different historical scopes by a pooled score.
+ // Exact previous case coverage is a partial order; direct native resource
+ // measurements are comparable only on the same freshly observed cases.
+ let strictly_more=yes_a!=yes_b||no_b.iter().any(|p|yes_a.contains(p)&&!yes_b.contains(p));
+ if !passed{return strictly_more;}match(direct_cost(a),direct_cost(b)){(Some((sa,wa)),Some((sb,wb)))=>sa<=sb&&wa<=wb&&(strictly_more||sa<sb||wa<wb),_=>strictly_more&&a["actualComparedProgramDigest"]==b["actualComparedProgramDigest"]}
+}
 fn incumbent_decision(v:&Value)->Value{
- let rows=v["actualIncumbentComparisons"].as_array().cloned().unwrap_or_default();
- let candidate_steps=v["assessment"]["receipt"]["nativeStepsTotal"].as_u64().unwrap_or(u64::MAX);
- let candidate_work=independent_native_work(&v["assessment"]);
- let best=rows.iter().filter(|r|r["actualIndependentAssessmentPassed"]==true&&r["exactSameExternalRoleContract"]==true).min_by_key(|r|(r["actualIndependentNativeSteps"].as_u64().unwrap_or(u64::MAX),r["retainedCapsuleDigest"].as_str().unwrap_or("").to_owned()));
- let defeated=rows.iter().filter(|r|r["actualIndependentAssessmentPassed"]==false&&r["actualOriginalFitAllMatched"]==true&&r["exactSameExternalRoleContract"]==true).collect::<Vec<_>>();
+ let rows=v["actualIncumbentComparisons"].as_array().cloned().unwrap_or_default();let candidate_steps=v["assessment"]["receipt"]["nativeStepsTotal"].as_u64();let candidate_work=independent_native_work(&v["assessment"]);
+ let passed=rows.iter().filter(|r|r["actualIndependentAssessmentPassed"]==true&&r["exactSameExternalRoleContract"]==true&&r["actualIndependentEvidenceDigest"]==v["assessment"]["evidenceDigest"]).collect::<Vec<_>>();
+ let defeated=rows.iter().filter(|r|r["actualIndependentAssessmentPassed"]==false&&r["actualOriginalFitAllMatched"]==true&&r["exactSameExternalRoleContract"]==true&&r["actualIndependentEvidenceDigest"]==v["assessment"]["evidenceDigest"]).collect::<Vec<_>>();
+ let frontier=|choices:&[&Value],passed:bool|{choices.iter().copied().filter(|b|!choices.iter().copied().any(|a|a["retainedCapsuleDigest"]!=b["retainedCapsuleDigest"]&&stronger_incumbent(a,b,passed))).map(|r|r["retainedCapsuleDigest"].clone()).collect::<Vec<_>>()};
+ let passing_frontier=frontier(&passed,true);let defeated_frontier=frontier(&defeated,false);let admitted=v["actualFrozenAdmittedIncumbentCount"].as_u64().unwrap_or_else(||v["frozenIncumbentCompetition"].as_array().map_or(0,|a|a.len()as u64));let inventory=v["actualFrozenCompatibleIncumbentInventoryCount"].as_u64().unwrap_or(admitted);
+ let complete=v["actualFrozenIncumbentInventoryComplete"]!=false&&admitted==inventory&&rows.len()as u64==admitted;
  let mut recommendation="retain-new-source-derived-candidate";let mut selected=Value::Null;let mut replacement=Value::Null;
- if let Some(old)=best{
-  let prior_steps=old["actualIndependentNativeSteps"].as_u64().unwrap_or(0);
-  // Only like-for-like direct native execution can establish an actual
-  // measured computational speed improvement, not alias-wrapper overhead.
-  let prior_work=old["actualIndependentNativeWork"].as_u64();
-  let faster=old["comparableDirectNativeProgram"]==true&&candidate_steps.saturating_mul(5)<prior_steps.saturating_mul(4)
-      &&candidate_work.zip(prior_work).is_some_and(|(new,prior)|new.saturating_mul(5)<prior.saturating_mul(4));
-  if faster{recommendation="replace-exact-incumbent-after-owner-review";replacement=old["retainedCapsuleDigest"].clone();}
-  else{recommendation="reuse-existing-equally-qualified-incumbent";selected=old["retainedCapsuleDigest"].clone();}
- }else if let [old]=defeated.as_slice(){recommendation="replace-exact-incumbent-after-owner-review";replacement=old["retainedCapsuleDigest"].clone();}
- json!({"schema":"asterion.control.actual-fresh-executable-competence-competition/1","actualFrozenCompetitorCount":v["frozenIncumbentCompetition"].as_array().map(Vec::len).unwrap_or(0),
-  "actualSameFreshSourceCompetitorComparisons":rows,"candidateProgramDigest":v["assessment"]["programDigest"],"candidateIndependentResultDigest":v["assessment"]["resultDigest"],
-  "freshIndependentEvidenceDigest":v["assessment"]["evidenceDigest"],"candidatePassedAllFreshOriginalCases":v["assessment"]["passed"],"candidateActualIndependentNativeSteps":candidate_steps,"candidateActualIndependentNativeWork":candidate_work,
-  "recommendedRetention":recommendation,"preferredExistingCompetenceDigest":selected,"exactImprovedIncumbentCapsuleDigest":replacement,
-  "newIndependentBehavioralOrMeasuredExecutionBenefitEstablished":recommendation=="replace-exact-incumbent-after-owner-review",
-  "historicalLabelsUsedToConstructAlternateCandidate":false,"activationAuthorized":false,"externalEffectsAuthorized":false})
+ if complete&&v["assessment"]["passed"]==true{
+  if let [id]=passing_frontier.as_slice(){if let Some(old)=passed.iter().copied().find(|r|r["retainedCapsuleDigest"]==*id){let faster=direct_cost(old).zip(candidate_steps.zip(candidate_work)).is_some_and(|((prior_steps,prior_work),(steps,work))|steps<=prior_steps&&work<=prior_work&&(steps<prior_steps||work<prior_work));
+   if faster{recommendation="replace-exact-incumbent-after-owner-review";replacement=id.clone();}else if old["identicalCandidateProgramContent"]==true||direct_cost(old).zip(candidate_steps.zip(candidate_work)).is_some_and(|((prior_steps,prior_work),(steps,work))|prior_steps<=steps&&prior_work<=work){recommendation="reuse-existing-equally-qualified-incumbent";selected=id.clone();}}
+  }else if passed.is_empty(){if let [id]=defeated_frontier.as_slice(){recommendation="replace-exact-incumbent-after-owner-review";replacement=id.clone();}}
+ }
+ json!({"schema":"asterion.control.actual-fresh-executable-competence-competition/1","actualFrozenCompetitorCount":admitted,"actualCompatibleIncumbentInventoryCount":inventory,"actualCompleteCompatibleIncumbentComparison":complete,"actualPassingNondominatedIncumbents":passing_frontier,"actualPreviouslyValidatedDefeatedIncumbents":defeated_frontier,"actualDistinctIncomparableValidatedCompetencePreserved":true,
+  "actualSameFreshSourceCompetitorComparisons":rows,"candidateProgramDigest":v["assessment"]["programDigest"],"candidateIndependentResultDigest":v["assessment"]["resultDigest"],"freshIndependentEvidenceDigest":v["assessment"]["evidenceDigest"],"candidatePassedAllFreshOriginalCases":v["assessment"]["passed"],"candidateActualIndependentNativeSteps":candidate_steps,"candidateActualIndependentNativeWork":candidate_work,
+  "recommendedRetention":recommendation,"preferredExistingCompetenceDigest":selected,"exactImprovedIncumbentCapsuleDigest":replacement,"newIndependentBehavioralOrMeasuredExecutionBenefitEstablished":recommendation=="replace-exact-incumbent-after-owner-review","historicalLabelsUsedToConstructAlternateCandidate":false,"activationAuthorized":false,"externalEffectsAuthorized":false})
 }
 fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value],inherited:&BTreeSet<String>)->R<(Value,Value)>{
  let current_fit=source_rows.iter().filter(|r|r["supportKind"]=="construction"||r["supportKind"]=="source-operator").flat_map(witness_pins).chain(inherited.iter().cloned()).collect::<BTreeSet<_>>();
@@ -840,7 +861,7 @@ fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value]
   let exact=prior.and_then(|skill|skill["body"]["stages"].as_array()).and_then(|stages|if stages.len()==1{Some(&stages[0])}else{None}).is_some_and(|stage|stage["inputShape"]==current["inputShape"]&&stage["outputShape"]==current["outputShape"]);
   if !exact{row["exactSameExternalRoleContract"]=json!(false);row["comparableDirectNativeProgram"]=json!(false);row["actualPortableObservedTypeContractDiffers"]=json!(true);}
  }
- let basis=json!({"actualIncumbentComparisons":comparisons,"frozenIncumbentCompetition":v["frozenIncumbentCompetition"],"assessment":v["assessment"]});let mut decision=incumbent_decision(&basis);decision["actualPortableObservedRoleComparisonRevalidated"]=json!(true);
+ let basis=json!({"actualIncumbentComparisons":comparisons,"frozenIncumbentCompetition":v["frozenIncumbentCompetition"],"actualFrozenAdmittedIncumbentCount":v["actualFrozenAdmittedIncumbentCount"],"actualFrozenCompatibleIncumbentInventoryCount":v["actualFrozenCompatibleIncumbentInventoryCount"],"actualFrozenIncumbentInventoryComplete":v["actualFrozenIncumbentInventoryComplete"]!=false&&q["actualHostNativeCaseCoverageTransportComplete"]!=false,"assessment":v["assessment"]});let mut decision=incumbent_decision(&basis);decision["actualPortableObservedRoleComparisonRevalidated"]=json!(true);
  if decision["recommendedRetention"]=="replace-exact-incumbent-after-owner-review"{
   let old=decision["exactImprovedIncumbentCapsuleDigest"].clone();let prior=q["skills"].as_object().into_iter().flatten().map(|(_,skill)|skill).find(|skill|skill["digest"]==old);
   let required_pairs=prior.and_then(|skill|skill["body"]["stages"].as_array()).into_iter().flatten().flat_map(|stage|stage["actualIndependentObservedInterfaceExpansion"]["body"]["actualIndependentRowWitnesses"].as_array().into_iter().flatten()).filter_map(|row|Some((row["actualIndependentInputDigest"].as_str()?.to_owned(),row["actualIndependentOutputDigest"].as_str()?.to_owned()))).collect::<BTreeSet<_>>();
@@ -1121,9 +1142,9 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             }
             if search["state"]=="candidate"{
                 let mut candidate=search["candidate"].clone();
-                if !portfolio_ready&&!partial_turn&&!behavioral_fit&&!relation_algebra_fit&&!higher_order_fit&&!inverse_fit&&!transition_fit&&!graph_fit&&!relational_fit&&!structured&&!stateful&&!repairing&&prior_scope.is_null()&&v["actualFitPortfolioFreezeComplete"]!=true&&search["checkpoint"].is_object()&&has_acquired_abstraction(&candidate,&v["actualSourceDisjointProgramAbstractionStudy"]){
+                if !portfolio_ready&&!partial_turn&&!behavioral_fit&&!relation_algebra_fit&&!higher_order_fit&&!inverse_fit&&!transition_fit&&!graph_fit&&!relational_fit&&!structured&&!stateful&&!repairing&&prior_scope.is_null()&&v["actualFitPortfolioFreezeComplete"]!=true&&search["checkpoint"].is_object()&&(has_acquired_abstraction(&candidate,&v["actualSourceDisjointProgramAbstractionStudy"])||v["corpus"].as_array().is_some_and(|rows|rows.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>().len()>1)){
                     v["actualFrozenFitPortfolioPrimary"]=candidate.clone();v["actualFitPortfolioAlternativeSearchFrontier"]=search["checkpoint"].clone();
-                    v["actualFitPortfolioFreezeBasis"]=json!({"actualOriginalFitDigest":sha(&v["fit"].to_string()),"actualAcquiredGrammarDigest":sha(&v["constructionGrammar"].to_string()),"actualPrimaryProgramDigest":candidate["programDigest"],"actualPrimaryMechanismGraphDigest":program_abstraction::mechanism_graph_identity(&candidate["program"]),"actualIndependentLabelsConsulted":false,"actualPriorSourceAbstractionIntroduced":true});
+                    v["actualFitPortfolioFreezeBasis"]=json!({"actualOriginalFitDigest":sha(&v["fit"].to_string()),"actualAcquiredGrammarDigest":sha(&v["constructionGrammar"].to_string()),"actualPrimaryProgramDigest":candidate["programDigest"],"actualPrimaryMechanismGraphDigest":program_abstraction::mechanism_graph_identity(&candidate["program"]),"actualIndependentLabelsConsulted":false,"actualPriorSourceAbstractionIntroduced":has_acquired_abstraction(&candidate,&v["actualSourceDisjointProgramAbstractionStudy"]),"actualSourceMechanismPortfolioUsesOriginalFitOnly":true});
                     v["phase"]=json!("freeze-fit-portfolio-alternative");return Ok(suspended(&v,Value::Null));
                 }
                 if repairing{v["actualPriorStructuralRepair"]=prior_repair::candidate(&prior_executable,&prior_scope,&v["fit"],&mut candidate)?;}
@@ -1170,7 +1191,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     if identity["body"]["actualIndependentMappedRelationInputsNovelWithinOriginalScope"]!=true{return Ok(json!({"state":"competence-actual-interface-independent-evidence-unresolved","selectedMapping":mapping,"actualDerivedInputContract":contract,"actualProtectedMappedRelationalInputIdentityStudy":identity,"frozenOriginalRelationalProgramDigest":candidate["programDigest"],"actualFailureReason":"independent original relation facts and query repeat a mapped computation input, previous source relation input, or already contain the queried outcome","freshIndependentAssessmentSourceRequired":true,"heldOutLabelsFedBackIntoSearch":false,"heldIdentityUsedToSelectAlternativeMechanism":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
                     v["actualProtectedMappedRelationalInputIdentityStudy"]=identity;
                 }
-                v["frozenIncumbentCompetition"]=json!(freeze_incumbent_competition(q,mapping,&effective_fit,&effective_eval,&candidate,c)?);
+                let(incumbents,complete,total)=freeze_incumbent_competition(q,mapping,&effective_fit,&effective_eval,&candidate,c)?;v["actualFrozenCompatibleIncumbentInventoryCount"]=json!(total);v["actualFrozenIncumbentInventoryComplete"]=json!(complete);v["actualFrozenAdmittedIncumbentCount"]=json!(incumbents.len());v["frozenIncumbentCompetition"]=json!(incumbents);
                 v["actualIncumbentComparisons"]=json!([]);v["incumbentAt"]=json!(0);v["incumbentCompetitionCompleted"]=json!(false);v["incumbentFitReplay"]=Value::Null;
                 // Local field/transition fits have not yet executed the
                 // assembled whole original procedure. Reserve independent
@@ -1224,7 +1245,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             Ok(suspended(&v,search_reason))
         }
         Some("freeze-fit-portfolio-alternative")=>{
-            freeze_fit_portfolio_alternative(&mut v,&effective_mapping,&g,c)?;Ok(suspended(&v,Value::Null))
+            freeze_fit_portfolio_alternative(&mut v,&effective_mapping,&g,c)?;Ok(suspended(&v,v["actualFitPortfolioAlternativeBlocker"].clone()))
         }
         Some("replay-composed-whole-original-fit")=>{
             let fit=projected_cases(&v["fit"],&v["effectiveInputContract"])?;
@@ -1292,7 +1313,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             v["actualIndependentlyComparedFitPortfolioCarrierOutcomes"]=json!([other_outcome]);
             v["actualFrozenFitPortfolioComparison"]=seal(&json!({"schema":"asterion.control.independently-compared-frozen-native-fit-portfolio/1","actualOriginalFitFreezeBasis":v["actualFitPortfolioFreezeBasis"],"actualOriginalAlternateFreezeDisposition":v["actualFitPortfolioAlternativeSearchDisposition"],"actualExactSameFreshIndependentEvidenceDigest":actual["evidenceDigest"],"actualPrimaryProgramDigest":primary["programDigest"],"actualAlternativeProgramDigest":alternative["programDigest"],"actualPrimaryIndependentResultDigest":first["resultDigest"],"actualAlternativeIndependentResultDigest":actual["resultDigest"],"actualPrimaryIndependentPassed":first_pass,"actualAlternativeIndependentPassed":alternate_pass,"actualSelectedProgramDigest":winner["programDigest"],"actualSelectedIndependentResultDigest":winner_assessment["resultDigest"],"actualAlternativeStrictMeasuredNativeBenefit":measured,"actualPrimaryNativeWork":independent_native_work(&first),"actualAlternativeNativeWork":independent_native_work(&actual),"actualSameExternalInputRoleContract":true,"allAlternativesFrozenBeforeIndependentOutcomes":true,"independentOutcomeLabelsFedBackIntoConstruction":false,"standaloneAbstractionCausalAttributionEstablished":false,"priorActiveCompetenceReplacementAuthorized":false,"activationAuthorized":false,"externalEffectsAuthorized":false}));
             v["candidate"]=winner.clone();v["actualFrozenFitPortfolioSelectedAssessment"]=winner_assessment.clone();v["actualFrozenFitPortfolioComparisonCompleted"]=json!(true);v["actualFrozenFitPortfolioPrimary"]=Value::Null;v["actualFrozenFitPortfolioPrimaryAssessment"]=Value::Null;v["actualFrozenFitPortfolioAlternative"]=Value::Null;v["child"]=Value::Null;
-            if let Some(rows)=v["frozenIncumbentCompetition"].as_array_mut(){for row in rows{row["identicalCandidateProgramContent"]=json!(row["program"]==winner["program"]);}}
+            if let Some(rows)=v["frozenIncumbentCompetition"].as_array_mut(){for row in rows{row["identicalCandidateProgramContent"]=json!(row["programDigest"]==winner["programDigest"]);}}
             v["phase"]=json!("independent-source-evaluation");Ok(suspended(&v,Value::Null))
         }
         Some("independent-prior-mechanism-comparison")=>{
@@ -1315,16 +1336,16 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 v["frozenIncumbentCompetition"]=Value::Null;v["phase"]=json!(next_portable_phase(&v));return Ok(suspended(&v,Value::Null));
             };
             let fit=v["fit"].as_array().ok_or("E_INTEGRITY: exact current original fit observations")?.clone();
-            let replay=resume_whole_fit_replay(&mut v["incumbentFitReplay"],&old["program"],&fit,&g,c)?;
+            let program=reopen_incumbent_program(q,&old)?;let replay=resume_whole_fit_replay(&mut v["incumbentFitReplay"],&program,&fit,&g,c)?;
             if replay["state"]=="suspended"{return Ok(suspended(&v,replay["blocker"].clone()));}
             if replay["state"]!="replayed"{
                 v["actualIncumbentComparisons"].as_array_mut().unwrap().push(json!({"retainedCapsuleDigest":old["retainedCapsuleDigest"],"retainedSkillName":old["retainedSkillName"],
-                    "actualFrozenInputCorrespondence":old["actualFrozenInputCorrespondence"],"exactSameExternalRoleContract":old["exactSameExternalRoleContract"],
+                    "actualFrozenInputCorrespondence":old["actualFrozenInputCorrespondence"],"exactSameExternalRoleContract":old["exactSameExternalRoleContract"],"actualHistoricalCompetenceCoverage":old["actualHistoricalCompetenceCoverage"],
                     "actualOriginalFitAllMatched":false,"actualOriginalFitContradiction":replay,"freshIndependentAssessmentConsumedForIncumbent":false}));
                 advance_incumbent(&mut v);return Ok(suspended(&v,Value::Null));
             }
             v["incumbentFitReceipt"]=replay;v["incumbentFitReplay"]=Value::Null;
-            v["child"]=engineering::start_evaluation(&json!({"program":old["program"],"trainingRoots":old["trainingRoots"],"cases":v["evaluation"]}))?;
+            v["child"]=engineering::start_evaluation(&json!({"program":program,"trainingRoots":old["trainingRoots"],"cases":v["evaluation"]}))?;
             v["phase"]=json!("compare-incumbent-independent-source");Ok(suspended(&v,Value::Null))
         }
         Some("compare-incumbent-independent-source")=>{
@@ -1339,7 +1360,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let exact_cases=super::experience_kernel::executable_case_identity::assessed_cases(&assessed,&v["evaluation"],&source_rows,mapping,&construction_pins)?;
             let comparison=json!({"retainedCapsuleDigest":old["retainedCapsuleDigest"],"retainedSkillName":old["retainedSkillName"],
                 "retainedStageProgramDigest":old["retainedStageProgramDigest"],"actualComparedProgramDigest":assessed["programDigest"],"actualFrozenInputCorrespondence":old["actualFrozenInputCorrespondence"],
-                "actualFrozenOutputCorrespondence":old["actualFrozenOutputCorrespondence"],"exactSameExternalRoleContract":old["exactSameExternalRoleContract"],"comparableDirectNativeProgram":old["comparableDirectNativeProgram"],
+                "actualFrozenOutputCorrespondence":old["actualFrozenOutputCorrespondence"],"exactSameExternalRoleContract":old["exactSameExternalRoleContract"],"comparableDirectNativeProgram":old["comparableDirectNativeProgram"],"actualHistoricalCompetenceCoverage":old["actualHistoricalCompetenceCoverage"],
                 "identicalCandidateProgramContent":old["identicalCandidateProgramContent"],"actualOriginalFitAllMatched":true,"actualOriginalFitReplay":v["incumbentFitReceipt"],
                 "actualIndependentAssessmentPassed":assessed["passed"],"actualIndependentExecutableCaseStudy":exact_cases,"actualIncumbentComparisonConstructionContentPins":construction_pins,"actualIndependentFailureCount":fail,"actualIndependentResultDigest":assessed["resultDigest"],
                 "actualIndependentEvidenceDigest":assessed["evidenceDigest"],"actualIndependentNativeSteps":assessed["receipt"]["nativeStepsTotal"],"actualIndependentNativeWork":independent_native_work(&assessed),"freshIndependentAssessmentConsumedForIncumbent":true,

@@ -69,6 +69,11 @@ impl Knowledge{
    priors.push(Prior{artifact:artifact.into(),proof:proof.clone(),witness:json!({"witnessDigest":w["witnessDigest"],"sourceDependencies":w["sourceDependencies"],"originalEvidenceContentPins":content}),content,passed});
   }Self{priors}
  }
+ /// Frozen search semantics are the actual independently validated role
+ /// mapping witnesses, including contradictory outcomes, not the changing
+ /// size/recency of an unrelated conversational memory inventory.
+ pub(super) fn search_identity(&self)->Value{let mut rows=self.priors.iter().map(|p|json!([p.artifact,p.proof["digest"],p.witness,p.content,p.passed])).collect::<Vec<_>>();rows.sort_by_key(Value::to_string);json!(rows)}
+ pub(super) fn source_dependencies(&self)->BTreeSet<String>{self.priors.iter().flat_map(|p|p.witness["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect()}
  /// An equivalent unchanged executable is recognized by reconstructing its
  /// actual originally assessed body, not by shape alone. A differently
  /// named but type-compatible independent capability is not thereby equal.

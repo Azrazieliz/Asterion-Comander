@@ -527,6 +527,11 @@ final class ControlNativeCognition {
             throw new SecurityException("native_continuation_cache_scope_changed");
         state.put("localCursorReference",reference);
     }
+    private static void validateObjectiveReturn(JSONObject result,JSONObject original,String expectedSource){
+        ControlObjectiveOutcome.View view=ControlObjectiveOutcome.inspectOwner(result,original,expectedSource);
+        if(view.present()&&!view.valid())throw new SecurityException("native_objective_outcome_binding_changed:"+view.diagnostic());
+        if(!view.present()&&ControlObjectiveOutcome.legacyIncomplete(result))try{result.put("objectiveComplete",false);}catch(Exception unavailable){throw new IllegalStateException(unavailable);}
+    }
     JSONObject run(JSONObject request,ControlCognitiveTasks.Execution execution,Kernel kernel)throws Exception{
         if(execution==null)throw new IllegalStateException("durable_cognitive_task_required");
         JSONObject envelope=execution.checkpoint(),state=envelope.optJSONObject("nativeCognition");
@@ -544,7 +549,7 @@ final class ControlNativeCognition {
         while(true){
             execution.checkCancelled();JSONObject observed=store.evidenceMetadata();validateSources(state,observed);
             JSONObject recovered=recoverPublishedContext(state,observed);
-            if(recovered!=null){execution.checkCancelled();return recovered;}
+            if(recovered!=null){validateObjectiveReturn(recovered,request,sourceIdentity(request));execution.checkCancelled();return recovered;}
             if(!sameContext(state,observed)){
                 JSONObject head=contextHead(state,observed);
                 if(head==null)throw new SecurityException("cognitive_context_removed");
@@ -573,9 +578,9 @@ final class ControlNativeCognition {
                     !Boolean.TRUE.equals(report.opt("continuationInTaskCheckpoint"))||
                     nativeRequest.optJSONObject("checkpoint")==null)
                     throw new SecurityException("conversation_stop_receipt_binding_changed");
-                execution.checkCancelled();return report;
+                validateObjectiveReturn(report,request,sourceIdentity(request));execution.checkCancelled();return report;
             }
-            JSONObject result=callWithExactCursorCache(state,nativeRequest,kernel);JSONObject checkpoint=result.optJSONObject("checkpoint");
+            JSONObject result=callWithExactCursorCache(state,nativeRequest,kernel);validateObjectiveReturn(result,request,sourceIdentity(request));JSONObject checkpoint=result.optJSONObject("checkpoint");
             if(checkpoint==null)throw new IllegalStateException("native_interaction_continuation_missing");
             retainExactCursorReference(state,nativeRequest,checkpoint,result);
             JSONObject previous=nativeRequest.optJSONObject("checkpoint");
@@ -585,6 +590,10 @@ final class ControlNativeCognition {
             boolean unchanged=suspended&&stalled(previous,checkpoint,result);
             state.put("presentation",new JSONObject().put("state",result.optString("state")).put("phase",result.optString("phase"))
                 .put("answer",result.opt("answer")).put("objectiveComplete",result.optBoolean("objectiveComplete",false)).put("progress",progress));
+            ControlObjectiveOutcome.View observedOutcome=ControlObjectiveOutcome.inspect(result);
+            if(observedOutcome.present()&&observedOutcome.valid())state.getJSONObject("presentation")
+                .put("answerState",observedOutcome.answerState()).put("fulfillmentState",observedOutcome.fulfillment())
+                .put("meaningfulAnswerDelivered",observedOutcome.meaningful()).put("verifiedExternalEffect",observedOutcome.verifiedExternalEffect());
             // Stop evidence is bound to this exact request/grant and predecessor.
             // A pause or process death before scheduler settlement must not run
             // the known denied grant again. A real interruption is still live.
@@ -998,7 +1007,7 @@ final class ControlNativeCognition {
         request.put("grant",grant).put("memory_bytes",reservation).put("compactHostResult",true).put("compactHostContextDiscourse",true).put("internExactNativeResult",true);
         while(true){
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
-            JSONObject result=rehydrateSharedCheckpointResult(kernel.call(request));JSONObject checkpoint=result.getJSONObject("checkpoint");
+            JSONObject result=rehydrateSharedCheckpointResult(kernel.call(request));validateObjectiveReturn(result,original,transientSourceIdentity(original));JSONObject checkpoint=result.getJSONObject("checkpoint");
             if(!"suspended".equals(result.optString("state")))return result.put("retention","volatile-history-disabled");
             boolean stop=stalled(request.optJSONObject("checkpoint"),checkpoint,result);
             if(stop&&admission!=null&&policyBoundary(result)==null&&result.optJSONObject("blocker")!=null){

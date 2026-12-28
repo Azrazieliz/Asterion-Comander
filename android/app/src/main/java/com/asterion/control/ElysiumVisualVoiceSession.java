@@ -83,17 +83,32 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=previousPlaybackInterruption;previousPlaybackInterruption=null;
                             lease.prepareVoiceInput(text,actualPcm,acousticRevision,interruption);
                             try{pending=work.submit(()->{
-                                String answer=null,nativeLocale="",expression=null;JSONObject presencePlan=null;
+                                String answer=null,nativeLocale="",expression=null,objectiveState="";JSONObject presencePlan=null;
                                 try{
                                     JSONObject result=lease.askVoice(text,actualPcm,acousticRevision,interruption,()->closed||dialogueGeneration.get()!=token||!lease.current(),engine);
-                                    if(result!=null){answer=NativeReadbackText.prose(ControlCognitivePresentation.interaction(result).text());nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));expression=AssistantNativeSpeech.expression(result,answer);presencePlan=ControlAffect.nativePresencePlan(result);}
+                                    if(result!=null){
+                                        ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);
+                                        objectiveState=shown.completionLabel();
+                                        // Speech completion is playback completion, not objective
+                                        // fulfillment. Partial answers and clarifications can be
+                                        // spoken; do not attach semantic expression or initiative
+                                        // to an unestablished answer.
+                                        if(shown.exactActionProposal())answer="That requires a separate authorized review outside this screen conversation.";
+                                        else answer=NativeReadbackText.prose(shown.text());
+                                        if(shown.meaningful()&&!shown.exactActionProposal()){
+                                            nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));
+                                            expression=AssistantNativeSpeech.expression(result,answer);
+                                            presencePlan=ControlAffect.nativePresencePlan(result);
+                                        }
+                                    }
                                 }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}catch(Exception unavailable){}
-                                String exact=answer,exactLocale=nativeLocale,exactExpression=expression;JSONObject exactPresence=presencePlan;
+                                String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState;JSONObject exactPresence=presencePlan;
                                 post(()->{
                                     if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
                                     pending=null;
                                     if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed("visual_meaning_unresolved");return;}
-                                    view.reply(exact);view.presencePlan(exactPresence);reply.complete(exact,exactLocale,exactExpression);
+                                    view.reply(exact);if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
+                                    reply.complete(exact,exactLocale,exactExpression);
                                 });
                             });return true;}catch(RuntimeException rejected){return false;}
                         }

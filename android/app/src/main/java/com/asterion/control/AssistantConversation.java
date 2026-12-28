@@ -28,6 +28,14 @@ final class AssistantConversation {
         JSONObject nativePublication; // exact source-bound native publication export
         JSONObject nativeVisual; // bounded, data-only visual from an actual delivered native answer
         JSONObject nativeWholeProjectProposal; // current process exact native source proposal, never restored from text
+        JSONObject nativeOutcomePresentation; // delivered display accounting only; no action authority
+        String nativeActionProposalDigest=""; // live exact signed proposal receipt; never inferred from displayed prose
+        void associateNativeOutcome(ControlCognitivePresentation.Reply reply,String displayed){
+            nativeOutcomePresentation=ControlObjectiveOutcome.presentationSummary(reply.outcome(),displayed);
+        }
+        String nativeOutcomeLabel(){return ControlObjectiveOutcome.presentationLabel(nativeOutcomePresentation,text);}
+        boolean nativeMeaningful(){return nativeOutcomePresentation!=null&&Boolean.TRUE.equals(nativeOutcomePresentation.opt("meaningfulAnswerDelivered"));}
+
         // A reviewed-source research proposal is actionable only with its
         // live native source lease. Never restore this from message text.
         String reviewedResearchQuery="",reviewedResearchQuestionSha256="";
@@ -196,14 +204,14 @@ final class AssistantConversation {
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
             cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;cloned.reviewedSources=m.reviewedSources;
-            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;cloned.nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);cloned.nativePublication=AssistantNativePublication.restore(m.nativePublication);copy.messages.add(cloned);}
+            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;cloned.nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);cloned.nativePublication=AssistantNativePublication.restore(m.nativePublication);cloned.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);copy.messages.add(cloned);}
         return copy;
     }
     boolean running(){return !messages.isEmpty()&&messages.get(messages.size()-1).state.equals("running");}
     boolean update(long generation,String text,String state){
         if(generation!=revision||!running())return false;
         Message last=messages.get(messages.size()-1);
-        last.text=text;last.nativeProvisionalText="";last.state=state;return true;
+        last.text=text;last.nativeProvisionalText="";last.nativeOutcomePresentation=null;last.nativeActionProposalDigest="";last.state=state;return true;
     }
     void recover(){
         for(Message m:messages)if(m.state.equals("running")){m.state="interrupted";m.nativeProvisionalText="";}

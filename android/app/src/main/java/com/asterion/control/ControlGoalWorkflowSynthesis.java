@@ -271,6 +271,24 @@ final class ControlGoalWorkflowSynthesis {
             }
             if(fit.isEmpty()||!selected.containsAll(held))throw new SecurityException("Select separate original workflow construction and independent assessment observations.");
             q.put("autonomousWorkflowEvolution",true).put("wholeWorkflowConstructionSourceIds",new JSONArray(fit));
+            // Reopen already owner-retained project competence only. These
+            // value-free prior diagnostic profiles rank source hypotheses;
+            // no donor is invoked and no additional original source read is
+            // authorized by the presence of a profile.
+            JSONObject priorCatalog=ControlProjectCompetence.catalog(ts,store,project,
+                baseline.getJSONObject("body").optString("originalObjective",baselineName),16,2L<<20,call);
+            JSONArray causalProfiles=new JSONArray(),descriptors=priorCatalog.getJSONArray("descriptors"),capsulePins=priorCatalog.getJSONArray("capsulePins");
+            for(int i=0;i<descriptors.length();i++){
+                JSONObject descriptor=descriptors.getJSONObject(i),identity=descriptor.optJSONObject("sourceWorkIdentity"),profile=descriptor.optJSONObject("actualValueFreeWorkflowCausalDiagnosisProfile");
+                if(identity==null||profile==null||!Boolean.TRUE.equals(descriptor.opt("causalDiagnosisProfileSearchPriorOnly"))||!Boolean.TRUE.equals(descriptor.opt("currentProjectScoped")))continue;
+                JSONObject body=profile.optJSONObject("body");if(body==null||!pin(body).equals(profile.optString("digest")))continue;
+                JSONObject actualPin=null;
+                for(int j=0;j<capsulePins.length();j++){JSONObject p=capsulePins.getJSONObject(j);if(identity.optString("artifactDigest").equals(p.optString("artifactDigest"))&&identity.optString("originResultPin").equals(p.optString("originResultPin"))&&identity.optString("recordPin").equals(p.optString("recordPin"))){actualPin=p;break;}}
+                if(actualPin==null)continue;
+                causalProfiles.put(new JSONObject().put("artifactDigest",identity.getString("artifactDigest"))
+                    .put("originResultPin",identity.getString("originResultPin")).put("currentProjectArtifactPin",actualPin).put("profile",profile));
+            }
+            q.put("actualHostReviewedCausalDiagnosisProfiles",causalProfiles).put("actualHostCausalDiagnosisProfilesRevalidated",true);
         }
         if(scopeDigest!=null&&!scopeDigest.isBlank()){
             if(mappingDigest==null||!scopeDigest.matches("[0-9a-f]{64}")||!mappingDigest.matches("[0-9a-f]{64}"))
@@ -409,8 +427,8 @@ final class ControlGoalWorkflowSynthesis {
                 for(JSONObject m:new JSONObject[]{stage.optJSONObject("actualQualifiedReusableAbstractionManifest"),hb==null?null:hb.optJSONObject("originalQualifiedAbstractionManifest")}){JSONObject mb=m==null?null:m.optJSONObject("body");JSONArray macros=mb==null?null:mb.optJSONArray("actualQualifiedReusableProductions");for(int j=0;macros!=null&&j<macros.length();j++){String id=macros.getJSONObject(j).optString("productionDigest");if(id.matches("[a-f0-9]{64}"))artifacts.add(id);}}
             }
         }
-        JSONArray durable=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,objective,java.util.Set.of("current-original-structured-observation"));
-        JSONObject executable=ControlAssistantMemory.continualExecutableOutcomeIndexes(app,project,conversation,artifacts,macroContent,8L<<20);boolean coverage=executable.getBoolean("complete");
+        JSONObject durablePage=ControlAssistantMemory.continualExperienceWork(app,project,conversation,objective,java.util.Set.of("current-original-structured-observation"),null,ProjectSourceText.availableHeap()/64L);JSONArray durable=durablePage.getJSONArray("records");
+        JSONObject executable=ControlAssistantMemory.continualExecutableOutcomeIndexes(app,project,conversation,artifacts,macroContent,ProjectSourceText.availableHeap()/64L);boolean coverage=executable.getBoolean("complete")&&durablePage.getBoolean("complete");
         java.util.LinkedHashMap<String,JSONArray> groups=new java.util.LinkedHashMap<>();java.util.HashSet<String> ids=new java.util.HashSet<>();java.util.HashSet<String> executableIds=new java.util.HashSet<>();
         for(int i=0;i<durable.length();i++){JSONObject saved=durable.getJSONObject(i);if(!eligibleRelationalMechanism(saved.getJSONObject("witness")))continue;String task=saved.getJSONObject("originalWorkPin").getString("taskId"),id=saved.getString("recordId");if(ids.add(id))groups.computeIfAbsent(task+":relations",k->new JSONArray()).put(id);}
         JSONArray indexes=executable.getJSONArray("indexes");for(int i=0;i<indexes.length();i++){JSONObject saved=indexes.getJSONObject(i),w=saved.getJSONObject("witness");String task=saved.getJSONObject("originalWorkPin").getString("taskId"),id=saved.getString("recordId"),study=w.getJSONObject("originalEvidenceReceipt").optString("nativeOutcomeDigest");if("native-abstract-production-carrier-outcome".equals(w.opt("kind")))artifacts.add(w.getString("artifactIdentity"));executableIds.add(id);if(ids.add(id))groups.computeIfAbsent(task+":"+study,k->new JSONArray()).put(id);}
@@ -1239,11 +1257,12 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience");
         java.util.HashSet<String> liveArtifacts=new java.util.HashSet<>();for(var it=skills.keys();it.hasNext();){JSONObject cap=skills.optJSONObject(it.next());if(cap!=null)liveArtifacts.add(cap.optString("digest"));}
         if(evidence.observations.length()>0)liveArtifacts.add("current-original-structured-observation");
-        JSONArray durable=ControlAssistantMemory.continualExperienceCandidates(app,project,conversation,objective,liveArtifacts),reopened=new JSONArray();java.util.LinkedHashMap<String,JSONArray> witnessGroups=new java.util.LinkedHashMap<>();
+        JSONObject durablePage=ControlAssistantMemory.continualExperienceWork(app,project,conversation,objective,liveArtifacts,goalDraft==null?null:goalDraft.optJSONObject("body"),ProjectSourceText.availableHeap()/64L);JSONArray durable=durablePage.getJSONArray("records"),reopened=new JSONArray();java.util.LinkedHashMap<String,JSONArray> witnessGroups=new java.util.LinkedHashMap<>();
         java.util.LinkedHashSet<String> durableWorkIds=new java.util.LinkedHashSet<>(),durableRoots=new java.util.LinkedHashSet<>();
         for(int i=0;i<durable.length();i++){JSONObject saved=durable.getJSONObject(i);String task=saved.getJSONObject("originalWorkPin").getString("taskId");witnessGroups.computeIfAbsent(task,k->new JSONArray()).put(saved.getString("recordId"));}
-        for(var group:witnessGroups.entrySet())try{
-            ControlWorkEvidence.Admission admission=ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());if(admission==null)continue;
+        for(var group:witnessGroups.entrySet())for(int at=0;at<group.getValue().length();at+=16)try{
+            JSONArray admittedIds=new JSONArray();for(int i=at;i<Math.min(at+16,group.getValue().length());i++)admittedIds.put(group.getValue().getString(i));
+            ControlWorkEvidence.Admission admission=ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,admittedIds);if(admission==null)continue;
             JSONObject attachment=new JSONObject(admission.evidence().getString("text"));JSONArray witnesses=attachment.getJSONArray("actualRetainedQualifiedExperienceWitnesses");
             for(int j=0;j<witnesses.length();j++)reopened.put(witnesses.getJSONObject(j));durableWorkIds.add(admission.lease().id());durableRoots.add(admission.evidence().getString("sourceRoot"));
         }catch(SecurityException revoked){/* Another independent source may remain live. */}
@@ -1266,7 +1285,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"build hybrid workflow to "+objective,call);
         JSONObject q=new JSONObject().put("operation",reviewedDiscovery==null?"cognition.integration.hybrid_workflow.next_discovery":"cognition.integration.hybrid_workflow.advance_next_discovery")
             .put("objective",objective).put("skills",skills).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes).put("originalExplanatoryDocuments",evidence.explanatoryDocuments)
-            .put("selectedSettledWork",progress).put("sourceResearchStudies",researchStudies).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory).put("actualHostRevalidatedDurableExperienceWitnesses",reopened).put("actualHostRevalidatedNativeOutcomeStudies",relational.nativeOutcomeStudies).put("actualHostNativeCaseCoverageTransportComplete",relational.nativeCaseCoverageComplete).put("externalEffectsAuthorized",false)
+            .put("selectedSettledWork",progress).put("sourceResearchStudies",researchStudies).put("liveProjectCompetenceCatalog",projectCatalog).put("currentProjectMethodArtifactDigests",methodDigests).put("acceptedMeaningExperienceProjection",acceptedMeaning==null?JSONObject.NULL:acceptedMeaning).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory).put("actualHostRevalidatedDurableExperienceWitnesses",reopened).put("actualHostRevalidatedNativeOutcomeStudies",relational.nativeOutcomeStudies).put("actualHostNativeCaseCoverageTransportComplete",relational.nativeCaseCoverageComplete&&durablePage.getBoolean("complete")).put("actualContinualExperienceRecallComplete",durablePage.getBoolean("complete")).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(catalog!=null)q.put("catalog",catalog);
         if(goalDraft!=null)q.put("goalDraft",goalDraft);

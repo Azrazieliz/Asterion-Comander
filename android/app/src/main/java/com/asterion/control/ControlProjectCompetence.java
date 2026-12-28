@@ -505,6 +505,17 @@ final class ControlProjectCompetence {
                     .put("actualFreshWholeObjectiveDifferentialImprovement",result.optBoolean("actualWholeWorkflowImprovementEstablished"))
                     .put("actualHistoricalCoveragePending",evolved.optBoolean("actualKnownPriorIndependentScopeRequiresHistoricalReplay")&&!evolved.optBoolean("actualKnownPriorIndependentScopeReplayed"))
                     .put("qualifiedChallengerMayNotReplaceIncumbentWithoutOriginalHistoricalReplay",true);
+                JSONObject diagnostic=evolved.optJSONObject("actualOriginalNativeCausalDiagnosis");
+                JSONObject profile=diagnostic==null?null:diagnostic.optJSONObject("actualValueFreeTransferableCausalProfile");
+                JSONObject pb=profile==null?null:profile.optJSONObject("body");
+                if(Boolean.TRUE.equals(full.opt("hostAutonomousWorkflowFitAndIndependentSourcesRevalidated"))&&pb!=null
+                        &&"asterion.control.value-free-native-workflow-causal-transfer/1".equals(pb.optString("schema"))
+                        &&pin(pb).equals(profile.optString("digest"))
+                        &&Boolean.FALSE.equals(pb.opt("historicalValuesRetained"))&&Boolean.FALSE.equals(pb.opt("externalEffectsAuthorized"))
+                        &&Boolean.FALSE.equals(pb.opt("actualCounterfactualPeerValuesRetained"))
+                        &&Boolean.TRUE.equals(pb.opt("actualCurrentOriginalDiagnosisNotIndependentCandidateQualification")))
+                    descriptor.put("actualValueFreeWorkflowCausalDiagnosisProfile",profile)
+                        .put("causalDiagnosisProfileSearchPriorOnly",true);
             }
             if(competition!=null){descriptor.put("freshIncumbentCompetitionDisposition",competition.getString("recommendedRetention"));
                 if("reuse-existing-equally-qualified-incumbent".equals(competition.opt("recommendedRetention")))descriptor.put("preferredExistingCompetenceDigest",competition.getString("preferredExistingCompetenceDigest"));

@@ -12,7 +12,12 @@ public final class ControlCognitiveResult {
     static ControlCognitivePresentation.Reply reply(String operation,JSONObject result)throws Exception{
         if(operation.equals("cognition.converse")||operation.equals("cognition.interact"))
             return ControlCognitivePresentation.interaction(result);
-        boolean complete=result.optBoolean("objectiveComplete",!operation.startsWith("cognition."));
+        ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(result);
+        if(outcome.present())return new ControlCognitivePresentation.Reply(other(operation,result),outcome.deliveryState(),outcome,false);
+        // Legacy explicit typed results still display their own evidence.
+        // A generic successful computation is not a completed objective.
+        boolean complete=Boolean.TRUE.equals(result.opt("objectiveComplete"))||
+            !result.has("objectiveComplete")&&(operation.equals("foundation.evaluate")||operation.equals("foundation.program.execute")||operation.equals("memory.recall"));
         boolean suspended=java.util.Set.of("suspended","paused").contains(result.optString("state"));
         return new ControlCognitivePresentation.Reply(other(operation,result),
             complete?"completed":suspended?"suspended":"unresolved");

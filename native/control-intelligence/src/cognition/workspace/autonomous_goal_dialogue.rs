@@ -17,6 +17,10 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
  s.discourse[KEY]["body"]["originalSource"].as_str().into_iter()
   .chain(s.discourse[KEY]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str))
 }
+/// Keep the same active objective after an unrelated source retraction.
+/// Any original owner source, current evidence or supporting acquired
+/// mechanism dependency being retired invalidates the search and review.
+pub(super) fn after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Option<Value>{let record=&s.discourse[KEY];let b=&record["body"];if b.is_null()||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return None;}if roots(s).any(|root|removed.contains(root)){return None;}Some(record.clone())}
 pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}}
 pub(super) fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
  let (mut original,mut scopes)=s.evidence.goal_workflow_sources()?;
@@ -100,6 +104,12 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  if values.as_object().is_some_and(|m|!m.is_empty())&&!objective.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
     q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
  }
+ // The existing active-objective record owns the value-free native search
+ // frontier. Only the exact original objective/source may supply it; the
+ // underlying planner independently checks current source/capability and
+ // acquired mapping pins before reopening any cached computation.
+ let retained=&s.discourse[KEY];let old=&retained["body"];let cursor_draft=&old["activeNativeDependencySearchDraft"];
+ if old["originalObjective"]==objective&&old["originalSource"]==root&&old["originalObjectiveSha256"]==sha(objective)&&old["historicalValuesRetained"]==false&&old["externalEffectsAuthorized"]==false&&retained["digest"].as_str()==Some(sha(&old.to_string()).as_str())&&cursor_draft["digest"].as_str()==Some(sha(&cursor_draft["body"].to_string()).as_str())&&cursor_draft["body"]["actualRenewableDependencySearchCursor"]["historicalValuesRetained"]==false{q["priorDraft"]=cursor_draft.clone();}
  let discovery=match analysis{
   Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,&profiles,c)?,
   None=>goal_workflow_adapter::discover_with_source_profiles(&q,c,false,&profiles)?
@@ -108,9 +118,21 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let strong=source_relevant(goal);
  let directive=analysis.is_some_and(original_directive)||root!=s.source;
  let semantic=semantic_pure_candidate(goal);
- if goal["body"]["status"]!="review-source-derived-workflow"&&adaptive_concept_repair::answer(s,objective,root,analysis,&adaptive_repairs)?{return Ok(true);}
- if goal["body"]["status"]!="review-source-derived-workflow"&&principle_proof_plans::answer(s,objective,root,analysis,&composed_proofs)?{return Ok(true);}
- if goal["body"]["status"]!="review-source-derived-workflow"&&principle_inference_dialogue::answer(s,objective,root,analysis,&principle_checks,&observations)?{return Ok(true);}
+ if goal["body"]["status"]!="review-source-derived-workflow"&&adaptive_concept_repair::answer(s,objective,root,analysis,&adaptive_repairs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
+ if goal["body"]["status"]!="review-source-derived-workflow"&&principle_proof_plans::answer(s,objective,root,analysis,&composed_proofs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
+ if goal["body"]["status"]!="review-source-derived-workflow"&&principle_inference_dialogue::answer(s,objective,root,analysis,&principle_checks,&observations)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
+ let frontier=&goal["body"]["actualRenewableDependencySearchCursor"];
+ if directive&&frontier.is_object()&&frontier["historicalValuesRetained"]==false&&frontier["exactOriginalInputsRehydratedBeforeSearchReuse"]==true{
+  let mut roots=BTreeSet::<String>::from([root.to_owned()]);roots.extend(scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(documents.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(unified_experience["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(frontier["actualCurrentSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned));
+  let original_pins=observations.as_array().into_iter().flatten().chain(documents.as_array().into_iter().flatten()).map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]})).collect::<Vec<_>>();
+  let draft_body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":"workflow-architecture-search-incomplete","actualRenewableDependencySearchCursor":frontier,"missingEvidence":[],"externalEffectsAuthorized":false,"historicalValuesRetained":false});let active=json!({"body":draft_body,"digest":sha(&draft_body.to_string())});
+  let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],"selectedOriginalSourcePins":original_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"activeNativeDependencySearchDraft":active,"actualNativeSearchStillInProgress":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
+  s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
+  s.answers=json!({"status":"ordinary-original-source-goal-search-suspended","actualNativeGoalPlan":discovery,"actualExactSourceSearchContinuationRetained":true,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+  let text=if frontier["actualNeedsRenewedReservation"]==true{"I have preserved the completed native search work. The current computational reservation is insufficient to distinguish the remaining alternatives; a larger reservation or changed source evidence is needed before resuming."}else{"I am still comparing the possible native dependency graphs for your original objective. I have retained the completed search work and its exact original-source references, without reusing any previous input values. Continue the objective to resume; changed sources or capabilities will be reconsidered."};s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
+ }
+ if directive&&(goal["body"]["actualSearchProgressRequiresRenewedComputationalReservation"]==true||goal["body"]["actualSearchMemoryReservationLimited"]==true){clear(s);s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"originalGoalSource":root});s.answers=json!({"status":"ordinary-original-source-goal-search-resource-unresolved","actualNativeGoalPlan":discovery,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":"The current computational reservation was insufficient to finish comparing the dependency alternatives. I cannot yet identify an unambiguous complete solution."}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);}
  if !directive&&!strong&&!semantic{return Ok(false);}
  let source_review_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]}))
  .chain(documents.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))).collect::<Vec<_>>();

@@ -1,0 +1,98 @@
+package com.asterion.control;
+
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import java.security.KeyStore;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.function.BooleanSupplier;
+import javax.crypto.KeyGenerator;
+import javax.crypto.Mac;
+import javax.crypto.SecretKey;
+import org.json.*;
+
+/** Scope-separated blind postings for *value-free* native source witnesses.
+ * No historical inputs, answers or plaintext role labels enter the index.
+ * The existing encrypted row is always reopened and authenticated. A match
+ * is a retrieval cue, never a proof, execution grant, or source lease. */
+final class ControlExperienceIndex {
+    private static final String KEY="asterion_control_experience_postings_v1";
+    private ControlExperienceIndex(){}
+    interface Opener { JSONObject open(Cursor cursor)throws Exception; }
+    static void create(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE IF NOT EXISTS continual_experience_posting(id TEXT NOT NULL,token TEXT NOT NULL,PRIMARY KEY(id,token))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS continual_experience_posting_lookup ON continual_experience_posting(token,id)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS continual_experience_indexed(id TEXT PRIMARY KEY)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS continual_experience_index_meta(id INTEGER PRIMARY KEY,epoch TEXT NOT NULL,generation INTEGER NOT NULL)");
+    }
+    private static Mac mac()throws Exception{
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);java.security.Key key=ks.getKey(KEY,null);
+        if(!(key instanceof SecretKey)){KeyGenerator kg=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256,"AndroidKeyStore");kg.init(new KeyGenParameterSpec.Builder(KEY,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY).setKeySize(256).setDigests(KeyProperties.DIGEST_SHA256).build());key=kg.generateKey();}
+        Mac mac=Mac.getInstance("HmacSHA256");mac.init(key);return mac;
+    }
+    private static String pin(Mac mac,String scope,String term){return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal((scope+"\n"+term).getBytes(StandardCharsets.UTF_8)));}
+    private static String scope(String project,String conversation){return project.length()+":"+project+conversation.length()+":"+conversation;}
+    private static void ensureEpoch(SQLiteDatabase db,Mac mac){String epoch=pin(mac,"index-key","epoch");try(Cursor c=db.rawQuery("SELECT epoch FROM continual_experience_index_meta WHERE id=1",null)){if(c.moveToFirst()&&epoch.equals(c.getString(0)))return;}
+        db.delete("continual_experience_posting",null,null);db.delete("continual_experience_indexed",null,null);ContentValues cv=new ContentValues();cv.put("id",1);cv.put("epoch",epoch);cv.put("generation",0);db.insertWithOnConflict("continual_experience_index_meta",null,cv,SQLiteDatabase.CONFLICT_REPLACE);
+    }
+    static void remove(SQLiteDatabase db,String id){db.delete("continual_experience_posting","id=?",new String[]{id});db.delete("continual_experience_indexed","id=?",new String[]{id});db.execSQL("UPDATE continual_experience_index_meta SET generation=generation+1 WHERE id=1");}
+    private static String normal(String s){return s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").strip();}
+    private static void roles(Set<String> out,String s){String t=normal(s);if(t.isEmpty())return;out.add("role:"+t);for(String w:t.split(" +"))if(!w.isBlank())out.add("word:"+w);}
+    /** Traverse typed schema, not original evidence values or user text.
+     * Names are cues, ordered arity/equality/polarity structure is separate. */
+    private static void typed(Set<String> out,Object root)throws JSONException{
+        ArrayDeque<Object> queue=new ArrayDeque<>();if(root instanceof JSONObject||root instanceof JSONArray)queue.add(root);
+        while(!queue.isEmpty()){Object v=queue.removeFirst();if(v instanceof JSONArray a){for(int i=0;i<a.length();i++){Object child=a.opt(i);if(child instanceof JSONObject||child instanceof JSONArray)queue.add(child);}continue;}
+            JSONObject o=(JSONObject)v;for(String field:new String[]{"predicate","logicalRole","actualPredicateSymbol","relation","nativeFamily","roleName","requiredRolePointer","requiredRole","exactCapabilityRolePointer"})if(o.opt(field) instanceof String text)roles(out,text);
+            String kind=o.optString("kind",o.optString("type",""));if(!kind.isBlank())out.add("kind:"+normal(kind));JSONArray args=o.optJSONArray("argumentRoles");if(args==null)args=o.optJSONArray("typedArgumentRoles");if(args==null)args=o.optJSONArray("anonymousTypedArgumentRoles");if(args!=null){StringBuilder pattern=new StringBuilder("arity:").append(args.length());for(int i=0;i<args.length();i++){JSONObject a=args.optJSONObject(i);pattern.append(':').append(a==null?"?":a.optString("kind",a.optString("type","?"))).append('/').append(a==null?"?":a.optString("equalityRole","?"));}out.add(pattern.toString());out.add("arity-only:"+args.length());}
+            for(Iterator<String> it=o.keys();it.hasNext();){String k=it.next();Object item=o.opt(k);if(item instanceof JSONObject||item instanceof JSONArray)queue.add(item);}
+        }
+    }
+    private static Set<String> witnessTerms(JSONObject w)throws JSONException{
+        TreeSet<String> out=new TreeSet<>();String artifact=w.optString("artifactIdentity"),family=w.optString("familyDigest"),kind=w.optString("kind"),state=w.optString("epistemicState");out.add("artifact:"+artifact);out.add("family:"+family);out.add("witness-kind:"+kind);out.add("state:"+state);
+        if(state.contains("counterexample")||state.contains("contradict"))out.add("counterevidence");
+        if(Set.of("native-qualified-observed-principle","native-inductive-rule-outcome","native-qualified-document-explanation","native-attributed-explanation-mechanism","native-acquired-relational-concept-bridge").contains(kind))out.add("transferable");
+        typed(out,w.optJSONObject("typedFamily"));typed(out,w.optJSONObject("typedRole"));JSONArray sources=w.optJSONArray("originalEvidenceContentPins");for(int i=0;sources!=null&&i<sources.length();i++)out.add("content:"+sources.optString(i));JSONObject evidence=w.optJSONObject("originalEvidenceReceipt");JSONArray macro=evidence==null?null:evidence.optJSONArray("actualOriginalMacroSourceContentPins");for(int i=0;macro!=null&&i<macro.length();i++)out.add("content:"+macro.optString(i));return out;
+    }
+    static void index(SQLiteDatabase db,String id,JSONObject w)throws Exception{
+        try(Cursor row=db.rawQuery("SELECT project,conversation FROM continual_experience WHERE id=?",new String[]{id})){if(!row.moveToFirst())return;Mac mac=mac();ensureEpoch(db,mac);index(db,mac,scope(row.getString(0),row.getString(1)),id,w);}
+    }
+    private static void index(SQLiteDatabase db,Mac mac,String scope,String id,JSONObject w)throws Exception{
+        for(String t:witnessTerms(w)){ContentValues v=new ContentValues();v.put("id",id);v.put("token",pin(mac,scope,t));db.insertWithOnConflict("continual_experience_posting",null,v,SQLiteDatabase.CONFLICT_IGNORE);}
+        ContentValues done=new ContentValues();done.put("id",id);db.insertWithOnConflict("continual_experience_indexed",null,done,SQLiteDatabase.CONFLICT_IGNORE);db.execSQL("UPDATE continual_experience_index_meta SET generation=generation+1 WHERE id=1");
+    }
+    private static long generation(SQLiteDatabase db){try(Cursor c=db.rawQuery("SELECT generation FROM continual_experience_index_meta WHERE id=1",null)){return c.moveToFirst()?c.getLong(0):-1;}}
+    /** Backfill legacy rows incrementally under physical time and byte limits.
+     * Unindexed rows are not deleted or treated as irrelevant. */
+    private static boolean backfill(SQLiteDatabase db,Mac mac,String scope,String project,String conversation,long budget,long deadline,BooleanSupplier cancelled,Opener opener)throws Exception{
+        long used=0;boolean complete=true;while(true){if(cancelled.getAsBoolean())throw new InterruptedException("experience_index_cancelled");String id;JSONObject witness=null;long bytes;
+            try(Cursor c=db.rawQuery("SELECT e.id,e.nonce,e.payload,length(e.payload) FROM continual_experience e LEFT JOIN continual_experience_indexed i ON i.id=e.id WHERE e.project=? AND e.conversation=? AND i.id IS NULL ORDER BY e.id LIMIT 1",new String[]{project,conversation})){if(!c.moveToFirst())return complete;id=c.getString(0);bytes=c.getLong(3);if(used>0&&(used+bytes>budget||android.os.SystemClock.elapsedRealtime()>=deadline))return false;if(bytes>Math.max(0,budget-used))return false;JSONObject v=opener.open(c);if(v!=null)witness=v.optJSONObject("witness");}
+            if(witness==null){return false;}db.beginTransaction();try{index(db,mac,scope,id,witness);db.setTransactionSuccessful();}finally{db.endTransaction();}used+=bytes;
+        }
+    }
+    private static void add(Map<String,Integer> q,String token,int weight){q.merge(token,weight,Math::max);}
+    private static Map<String,Integer> queryTerms(String query,Set<String> artifacts,JSONObject typedContext)throws JSONException{
+        TreeMap<String,Integer> q=new TreeMap<>();for(String a:artifacts)add(q,"artifact:"+a,1000);TreeSet<String> role=new TreeSet<>();roles(role,query);typed(role,typedContext);for(String text:role)add(q,text,text.startsWith("role:")?40:text.startsWith("arity:")?24:text.startsWith("word:")?8:4);
+        // Transfer candidates with unfamiliar names remain reachable, behind
+        // exact source and current structural matches. Counterexamples join
+        // their exact artifact/family cohort rather than global disqualification.
+        JSONArray content=typedContext==null?null:typedContext.optJSONArray("actualExperienceArtifactContentPins");for(int i=0;content!=null&&i<content.length();i++)add(q,"content:"+content.optString(i),100);
+        if((typedContext==null||!typedContext.optBoolean("actualExperienceExecutableIndexesOnly"))&&(!query.isBlank()||typedContext!=null||artifacts.contains("current-original-structured-observation")))add(q,"transferable",1);return q;
+    }
+    static JSONObject page(SQLiteDatabase db,String project,String conversation,String query,Set<String> artifacts,JSONObject typedContext,JSONObject cursor,long budget,BooleanSupplier cancelled,Opener opener)throws Exception{
+        JSONArray out=new JSONArray();long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(30L,Math.min(700L,budget/4096L));Mac mac=mac();ensureEpoch(db,mac);String scope=scope(project,conversation);Map<String,Integer> queryTerms=queryTerms(query,artifacts,typedContext);String queryPin=pin(mac,scope,new JSONObject(queryTerms).toString());
+        boolean indexed=backfill(db,mac,scope,project,conversation,budget,deadline,cancelled,opener);long generation=generation(db);if(queryTerms.isEmpty())return new JSONObject().put("records",out).put("complete",indexed).put("indexBackfillComplete",indexed);
+        long score=Long.MAX_VALUE;String after="";if(cursor!=null&&queryPin.equals(cursor.optString("queryPin"))&&generation==cursor.optLong("generation",-1)){score=cursor.optLong("score",Long.MAX_VALUE);after=cursor.optString("id");}
+        db.beginTransaction();try{db.execSQL("CREATE TEMP TABLE IF NOT EXISTS continual_experience_query(token TEXT PRIMARY KEY,weight INTEGER NOT NULL)");db.execSQL("DELETE FROM continual_experience_query");
+            for(var t:queryTerms.entrySet()){ContentValues v=new ContentValues();v.put("token",pin(mac,scope,t.getKey()));v.put("weight",t.getValue());db.insertOrThrow("continual_experience_query",null,v);}
+            String sql="SELECT e.id,e.nonce,e.payload,length(e.payload),m.score FROM (SELECT p.id,SUM(q.weight) score FROM continual_experience_posting p JOIN continual_experience_query q ON q.token=p.token GROUP BY p.id) m JOIN continual_experience e ON e.id=m.id WHERE e.project=? AND e.conversation=? AND (m.score<? OR (m.score=? AND e.id>?)) ORDER BY m.score DESC,e.id";
+            long used=0;boolean exhausted=true;try(Cursor c=db.rawQuery(sql,new String[]{project,conversation,Long.toString(score),Long.toString(score),after})){
+                while(c.moveToNext()){if(cancelled.getAsBoolean())throw new InterruptedException("experience_retrieval_cancelled");long bytes=c.getLong(3);if(bytes>budget-used||(used>0&&android.os.SystemClock.elapsedRealtime()>=deadline)){exhausted=false;break;}JSONObject v=opener.open(c);if(v!=null){long extent=v.toString().getBytes(StandardCharsets.UTF_8).length;if(extent>budget-used){exhausted=false;break;}out.put(v);used+=extent;}score=c.getLong(4);after=c.getString(0);}
+            }
+            db.execSQL("DELETE FROM continual_experience_query");db.setTransactionSuccessful();return new JSONObject().put("records",out).put("complete",indexed&&exhausted).put("indexBackfillComplete",indexed).put("indexGeneration",generation).put("transportBytes",used).put("nextCursor",indexed&&!exhausted?new JSONObject().put("queryPin",queryPin).put("generation",generation).put("score",score).put("id",after):JSONObject.NULL);
+        }finally{db.endTransaction();}
+    }
+}

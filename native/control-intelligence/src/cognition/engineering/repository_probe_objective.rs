@@ -140,19 +140,19 @@ struct SourceScope{condition_start:usize,condition_end:usize,expected_start:usiz
 // not to an existing callable. Their original imperative predicates can
 // express the same value algebra without rewriting the owner's sentence to
 // an artificial function declaration or introducing example outputs.
-fn project_value_verb(verb:&str)->bool{matches!(verb,"return"|"returns"|"produce"|"produces"|"output"|"outputs"|"calculate"|"compute"|"derive"|"determine"|"count"|"sum"|"average"|"filter"|"select"|"map")}
-fn project_action_at(w:&[Token])->Option<usize>{let at=if w.first().is_some_and(|t|matches!(t.word.as_str(),"then"|"next"|"finally"|"subsequently")){1}else{0};project_value_verb(&w.get(at)?.word).then_some(at)}
+fn project_value_verb(verb:&str)->bool{matches!(verb,"return"|"returns"|"produce"|"produces"|"output"|"outputs"|"calculate"|"compute"|"derive"|"determine"|"find"|"count"|"sum"|"average"|"filter"|"select"|"map"|"sort")}
+fn project_action_at(w:&[Token])->Option<usize>{let at=w.iter().position(|t|!matches!(t.word.as_str(),"then"|"next"|"finally"|"subsequently"|"also"|"please"))?;project_value_verb(&w.get(at)?.word).then_some(at)}
 fn project_condition_action(w:&[Token],source:&str)->Option<(usize,usize)>{
  if !w.first().is_some_and(|t|matches!(t.word.as_str(),"if"|"when"|"unless")){return None;}let mut matches=vec![];for i in 2..w.len(){if !project_value_verb(&w[i].word){continue;}if w[i-1].word=="then"{matches.push((i-1,i));}else if source.get(w[i-1].end..w[i].start).is_some_and(|gap|gap.contains(',')){matches.push((i,i));}}if matches.len()==1{matches.pop()}else{None}
 }
 fn project_action_alias(w:&[Token],at:usize,end:usize)->Option<(String,usize)>{
- if !matches!(w.get(at)?.word.as_str(),"calculate"|"compute"|"derive"|"determine"|"produce"|"output"){return None;}
- let start=at+1+if w.get(at+1).is_some_and(|t|matches!(t.word.as_str(),"the"|"a"|"an")){1}else{0};let marks=(start+1..end).filter(|i|w[*i].word=="as").collect::<Vec<_>>();let [mark]=marks.as_slice()else{return None;};let label=&w[start..*mark];if label.is_empty()||label.iter().any(|t|t.quoted.is_some()||t.structured_literal.is_some()||!t.word.chars().all(|c|c.is_alphanumeric()||c=='_')){return None;}let label=label.iter().map(|t|t.word.as_str()).collect::<Vec<_>>().join("_");if label.chars().next()?.is_numeric()||*mark+1>=end{return None;}Some((label,*mark+1))
+ if !matches!(w.get(at)?.word.as_str(),"calculate"|"compute"|"derive"|"determine"|"find"|"produce"|"output"){return None;}
+ let start=at+1+if w.get(at+1).is_some_and(|t|matches!(t.word.as_str(),"the"|"a"|"an")){1}else{0};let marks=(start+1..end).filter(|i|w[*i].word=="as"||w[*i].word=="by"&&w.get(*i+1).is_some_and(|t|matches!(t.word.as_str(),"sum"|"summing"|"count"|"counting"|"average"|"averaging"|"filter"|"filtering"|"select"|"selecting"|"map"|"mapping"))).collect::<Vec<_>>();let [mark]=marks.as_slice()else{return None;};let label=&w[start..*mark];if label.is_empty()||label.iter().any(|t|t.quoted.is_some()||t.structured_literal.is_some()||!t.word.chars().all(|c|c.is_alphanumeric()||c=='_')){return None;}let label=label.iter().map(|t|t.word.as_str()).collect::<Vec<_>>().join("_");if label.chars().next()?.is_numeric()||*mark+1>=end{return None;}Some((label,*mark+1))
 }
 pub(super) fn project_intrinsic_output_aliases(text:&str)->BTreeSet<String>{let mut labels=BTreeSet::new();for(a,z)in clause_spans(text){let clause=&text[a..z];let w=tokens(clause);let action=project_action_at(&w).map(|at|(at,w.iter().enumerate().skip(at+1).find(|(_,t)|matches!(t.word.as_str(),"when"|"if"|"unless")).map_or(w.len(),|(i,_)|i))).or_else(||project_condition_action(&w,clause).map(|(_,at)|(at,w.len())));let Some((at,end))=action else{continue;};if let Some((label,_))=project_action_alias(&w,at,end){labels.insert(label);}}labels}
 fn expected_scope(w:&[Token],at:usize,end:usize,entry:&Value,original:&str)->Option<(usize,Option<Value>,bool)>{
  let verb=w.get(at)?.word.as_str();
- if entry["originalProjectActionRequirement"]==true&&project_value_verb(verb){let start=if let Some((_,start))=project_action_alias(w,at,end){start}else if matches!(verb,"count"|"sum"|"average"|"filter"|"select"|"map"){at}else{at+1};if start<end{return Some((start,None,false));}}
+ if entry["originalProjectActionRequirement"]==true&&project_value_verb(verb){let start=if let Some((_,start))=project_action_alias(w,at,end){start}else if matches!(verb,"count"|"sum"|"average"|"filter"|"select"|"map"|"sort"){at}else{at+1};if start<end{return Some((start,None,false));}}
  if matches!(verb,"return"|"returns")&&at+1<end{return Some((at+1,None,false));}
  // A source-relative requirement specifies an exact neighboring original
  // input relation, not a guessed literal expected output. This can preserve

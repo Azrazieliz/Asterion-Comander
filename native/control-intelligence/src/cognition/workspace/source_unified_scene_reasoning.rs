@@ -37,6 +37,7 @@ fn seed_with_dependencies(a:Atom,refs:Vec<SourceRef>,deps:&BTreeSet<String>,why:
  let mut sources=roots(&refs);if sources.is_empty()||a.validate(true).is_err(){return;}sources.extend(deps.iter().cloned());sources.sort();sources.dedup();let id=format!("conditional-scene-premise:{}",fingerprint(&(&a,&refs,why,&proof)));
  let fact=Fact{id:id.clone(),atom:a,epistemic:Epistemic::Hypothesis,sources,valid:ValidInterval::default()};out.entry(id).or_insert((fact,json!({"actualSourceFactReferences":refs,"conditionalPremiseBasis":why,"actualCanonicalSceneWitness":proof,"notAdmittedWorldFact":true})));
 }
+pub(super) fn structural_role_context_authority(scene:&Scene,r:&Relation)->Option<Value>{source_structural_evidence_authority::structural_support(scene,r,&[])}
 fn relation_predicates(r:&Relation)->Vec<(&'static str,bool)>{
  match r.relation{RelationKind::LeftOf=>vec![("left_of",false),("right_of",true)],RelationKind::Above=>vec![("above",false),("below",true)],RelationKind::Contains=>vec![("contains",false),("inside",true)],RelationKind::Overlaps=>vec![("overlaps",false),("overlaps",true)],RelationKind::Disjoint=>vec![("disjoint",false),("disjoint",true)],RelationKind::EarlierThan=>vec![("before",false),("after",true)],_=>vec![]}
 }
@@ -101,6 +102,7 @@ fn source_atoms(scene:&Scene,world:&Value,scope:&Scope,vocabulary:&BTreeSet<Stri
   if let Some(p)=native{seed(atom(p,vec![json!(r.from),json!(r.to)],false),r.source_facts.clone(),"exact measured source-scope geometric/clock assumption for conditional relation algebra",json!({"actualSceneRelationId":r.id,"actualCoordinateScope":scope}),&mut out);}
   for (p,reverse)in relation_predicates(r){if !vocabulary.contains(p){continue;}let(a,b)=if reverse{(&r.to,&r.from)}else{(&r.from,&r.to)};seed(atom(p,vec![json!(a),json!(b)],false),r.source_facts.clone(),"conditional author/native schema bridge from exact projected source geometry or guarded source-clock ordering",json!({"actualSceneRelationId":r.id,"actualCoordinateScope":scope,"physicalPredicateApplicabilityConditional":true}),&mut out);}
  }
+ for(a,refs,witness)in super::source_native_observed_role_context::conditional_premises(scene,scope,vocabulary){seed(a,refs,"conditional observed original source relational role path, not physical cause or class",witness,&mut out);}
  // Native observer predicates retain different evidence/epistemic families
  // rather than being collapsed into generic geometric or object-part edges.
  for r in scene.relations.values().filter(|r|includes(&r.from)&&includes(&r.to)&&r.status==Status::Conditional){

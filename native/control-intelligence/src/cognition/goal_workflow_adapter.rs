@@ -19,7 +19,7 @@ fn catalog(q:&Value)->R<Value>{
     Ok(q["catalog"].clone())
 }
 fn analysis(objective:&str,caps:&[discovery::Capability],memory:u64,c:&AtomicBool)->R<Value>{
-    let descriptors:Vec<_>=caps.iter().take(96).map(|cap|json!({"id":cap.id,"title":cap.title,
+    let descriptors:Vec<_>=caps.iter().map(|cap|json!({"id":cap.id,"title":cap.title,
         "description":format!("{} Produces typed roles {}.",cap.purpose,cap.outputs.iter().map(|p|p.path.as_str()).collect::<Vec<_>>().join(", ")),
         "inputFields":["objective"],"sourceKind":"exact-reviewed-native-skill","pure":true,"publicationAuthorized":false})).collect();
     let model=control_language_structure::embedded::model(memory)?;
@@ -138,7 +138,7 @@ fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Optio
     let objective=st(q,"objective")?;
     let catalog=catalog(q)?;
     let mut skills=BTreeMap::new();let mut caps=Vec::new();
-    for(name,cap)in q["skills"].as_object().into_iter().flatten().take(96){
+    for(name,cap)in q["skills"].as_object().into_iter().flatten(){
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: native goal synthesis".into());}
         // Retained capsules are authenticated by the existing actual skill
         // validator, not a caller-declared abstract capability signature.
@@ -150,7 +150,7 @@ fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Optio
     // projection can affect bounded search order. A caller-supplied prior
     // JSON body cannot create an asserted actual execution.
     if let Some(m)=input.as_object_mut(){m.remove("priorGoalExecutionProfiles");if profiles.is_none(){m.remove("priorStrategyPlanningChecks");m.remove("priorUnifiedExperienceGraph");m.remove("actualContinualExperienceMemory");m.remove("actualHostRevalidatedDurableExperienceWitnesses");}}
-    if let Some(profiles)=profiles{input["priorGoalExecutionProfiles"]=profiles.clone();}
+    if let Some(profiles)=profiles{input["priorGoalExecutionProfiles"]=profiles.clone();input["actualOwnerContextSearchContinuationVerified"]=json!(true);}else if let Some(o)=input.as_object_mut(){o.remove("actualOwnerContextSearchContinuationVerified");}
     input["readMechanisms"]=catalog["descriptors"].clone();
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
     input["nativeObjectiveAnalysis"]=if let Some(existing)=existing{existing.clone()}else{match analysis(objective,&caps,memory,c){

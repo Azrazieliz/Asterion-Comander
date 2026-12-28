@@ -296,11 +296,20 @@ int shown=0;
     }
 
     private static final String INTERACTION="asterion.control.interaction-result/1";
-    record Reply(String text,String state){
+    record Reply(String text,String state,ControlObjectiveOutcome.View outcome,boolean exactActionProposal){
+        Reply(String text,String state){this(text,state,null,false);}
         // A stop can race the UI post after the calculation has returned.
         // Suppress delivery without asserting that the calculation was undone.
         Reply forDelivery(boolean stopped){
             return stopped&&!"cancelled".equals(state)?new Reply("Reply stopped.","cancelled"):this;
+        }
+        boolean meaningful(){return outcome!=null&&outcome.present()?outcome.speakUseful():"completed".equals(state)&&!text.isBlank();}
+        boolean objectiveComplete(){return outcome!=null&&outcome.present()?outcome.valid()&&outcome.objectiveComplete():"completed".equals(state);}
+        boolean partial(){return outcome!=null&&outcome.partiallyAnswered();}
+        String completionLabel(){return outcome==null?"":outcome.label();}
+        String settledLabel(String whenComplete,String whenIncomplete){
+            if("cancelled".equals(state))return "Stopped";
+            String label=completionLabel();return label.isBlank()?objectiveComplete()?whenComplete:whenIncomplete:label;
         }
     }
 
@@ -393,12 +402,12 @@ int shown=0;
             if(verified&&envelope.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"compared".equals(envelope.opt("state"))&&Boolean.TRUE.equals(envelope.opt("allFramePairsCompared"))?"completed":"unresolved");
             return new Reply("The exact temporal preview evidence could not be verified.","unresolved");
         }
-        Reply reply=interactionCore(envelope);
+        Reply reply=applyObjectiveOutcome(envelope,interactionCore(envelope));
         JSONObject nested=envelope.optJSONObject("result"),result=!INTERACTION.equals(envelope.opt("schema"))&&nested!=null&&INTERACTION.equals(nested.opt("schema"))?nested:envelope;
         JSONObject offer=result.optJSONObject("paraphraseFeedbackOffer"),grounding=result.optJSONObject("grounding");
         // A structural diagnostic remains in the Work evidence. It is not
         // another user-facing answer or instruction appended to Chat.
-        if(offer==null||grounding==null||!"asterion.control.paraphrase-feedback-offer/1".equals(offer.opt("schema"))||
+        if(reply.exactActionProposal()||offer==null||grounding==null||!"asterion.control.paraphrase-feedback-offer/1".equals(offer.opt("schema"))||
             !Boolean.FALSE.equals(offer.opt("confirmedEquivalent"))||!grounding.optString("utteranceSource").equals(offer.opt("utteranceSource"))||
             "volatile-history-disabled".equals(result.opt("retention"))||"volatile-history-disabled".equals(envelope.opt("retention"))||
             !saveAllowed(result)||!saveAllowed(envelope)||result.optString("contextRecordId").isBlank()||result.optJSONObject("contextCorrectionOffer")!=null||
@@ -407,7 +416,51 @@ int shown=0;
         String earlier=offer.optString("earlierText"),verified=offer.optString("verifiedText");
         if(earlier.isBlank()||verified.isBlank()||earlier.codePoints().anyMatch(c->Character.isISOControl(c)||Character.getType(c)==Character.FORMAT)||
             verified.codePoints().anyMatch(c->Character.isISOControl(c)||Character.getType(c)==Character.FORMAT)||earlier.contains("`")||verified.contains("`")||earlier.contains("](")||verified.contains("](")||earlier.contains("**")||verified.contains("**"))return reply;
-        return new Reply(inertAnswer(reply.text()+"\n\nDid your earlier wording ‘"+earlier+"’ mean the same thing as ‘"+verified+"’? If so, reply ‘remember equivalent wording’ to keep it as a learning example."),reply.state());
+        return new Reply(inertAnswer(reply.text()+"\n\nDid your earlier wording ‘"+earlier+"’ mean the same thing as ‘"+verified+"’? If so, reply ‘remember equivalent wording’ to keep it as a learning example."),reply.state(),reply.outcome(),reply.exactActionProposal());
+    }
+    // Host continuations may return observations through existing exact
+    // validators. This never consults objectiveOutcome recursively or grants
+    // authority: the caller has already entered its separately admitted
+    // host route. A useful typed observation remains distinct from fulfillment.
+    static boolean verifiedHostPresentation(JSONObject result){
+        Reply observed=interactionCore(result);
+        if("completed".equals(observed.state())&&!observed.text().isBlank())return true;
+        String answer=result.optString("answer","");JSONObject answers=result.optJSONObject("answers");
+        return reviewableProposal(result,answers)!=null||!answer.isBlank()&&
+            (observed.text().equals(inertAnswer(answer))||observed.text().equals(answer));
+    }
+    private static Reply applyObjectiveOutcome(JSONObject envelope,Reply rendered){
+        JSONObject result=ControlObjectiveOutcome.interaction(envelope);
+        ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(envelope);
+        if(result==null||"cancelled".equals(rendered.state()))return rendered;
+        boolean proposal=reviewableProposal(result,result.optJSONObject("answers"))!=null;
+        if(!outcome.present()){
+            // Older native kernels may have no common ledger. Preserve the
+            // result of their exact existing protocol validators, but never
+            // transform an explicitly unfinished computation/proposal into
+            // completed objective work merely because it has display text.
+            if(proposal)return new Reply(rendered.text(),"unresolved",null,true);
+            if((Boolean.FALSE.equals(result.opt("objectiveComplete"))||ControlObjectiveOutcome.legacyIncomplete(result))&&"completed".equals(rendered.state()))
+                return new Reply(rendered.text(),"unresolved",null,false);
+            if("completed".equals(rendered.state())&&INTERACTION.equals(result.opt("schema"))&&
+                !Boolean.TRUE.equals(result.opt("objectiveComplete")))
+                return new Reply(rendered.text(),"unresolved");
+            return rendered;
+        }
+        if(!outcome.valid())return new Reply("The returned native completion evidence did not match the original objective. No completed result or action is established.","unresolved",outcome,false);
+        boolean exactProposal=proposal&&outcome.awaitingAction();
+        String text=rendered.text();
+        // A native answer that has independently bound its own original
+        // obligations need not use one of the historical presentation status
+        // names. Ordinary new meanings can reach both Chat and Elysium as
+        // inert answer text, not an executable fence or external claim.
+        if(outcome.meaningful()&&result.opt("answer") instanceof String answer&&!answer.isBlank()&&
+                !exactProposal&&"none".equals(outcome.effect())&&!"completed".equals(rendered.state())&&
+                !result.has("hostObjectiveOutcome"))text=inertAnswer(answer);
+        if(outcome.partiallyAnswered()&&!exactProposal&&outcome.required()>0&&outcome.fulfilled()<outcome.required()&&
+                !outcome.suspended()&&!text.isBlank())
+            text+="\n\n"+outcome.fulfilled()+" of "+outcome.required()+" required parts established; the original objective is incomplete.";
+        return new Reply(text,outcome.deliveryState(),outcome,exactProposal);
     }
     private static Reply interactionCore(JSONObject envelope){
         JSONObject nested=envelope.optJSONObject("result");
@@ -1768,6 +1821,13 @@ int shown=0;
         String source=ControlNativeCognition.transientSourceIdentity(owner);
         return source.equals(grounding.opt("utteranceSource"))&&source.equals(meaning.opt("utteranceSource"))&&
             ControlCognitiveTasks.requestSha256(plan).equals(ControlCognitiveTasks.requestSha256(meaning.getJSONObject("arguments")));
+    }
+    static JSONObject exactActionProposal(JSONObject envelope){
+        JSONObject result=ControlObjectiveOutcome.interaction(envelope);
+        if(result==null||reviewableProposal(result,result.optJSONObject("answers"))==null)return null;
+        ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(envelope);
+        if(outcome.present()&&(!outcome.valid()||!outcome.awaitingAction()))return null;
+        try{return new JSONObject(result.getJSONObject("answers").getJSONObject("action").toString());}catch(Exception malformed){return null;}
     }
     static JSONObject reviewedOwnerAction(JSONObject result){
         if(!Boolean.TRUE.equals(result.opt("reviewedOwnerActionProposal"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;

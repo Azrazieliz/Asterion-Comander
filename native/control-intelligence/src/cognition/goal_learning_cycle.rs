@@ -29,7 +29,7 @@ fn partitions(q:&Value)->R<Partitions>{
  let p=Partitions{goal:ids(v,"goalSourceIds")?,fit:ids(v,"fitSourceIds")?,component:ids(v,"competenceEvaluationSourceIds")?,whole:ids(v,"wholeGoalEvaluationSourceIds")?,operators:ids(v,"operatorSourceIds")?};
  let mut claimed=BTreeMap::<String,usize>::new();
  for(i,group)in [&p.goal,&p.fit,&p.component,&p.whole,&p.operators].into_iter().enumerate(){for id in group{if claimed.insert(id.clone(),i).is_some(){return Err("E_SCOPE: original fit, assessment and execution roots must be disjoint".into());}}}
- if p.whole.is_empty()||claimed.len()>32||(!p.fit.is_empty()&&p.component.is_empty())||(!p.component.is_empty()&&p.fit.is_empty()){
+ if p.whole.is_empty()||(!p.fit.is_empty()&&p.component.is_empty())||(!p.component.is_empty()&&p.fit.is_empty()){
   return Err("E_SCOPE: separate whole-goal original evaluation and balanced skill acquisition sources required".into());
  }
  let mut available=BTreeSet::new();let mut original_pins=BTreeMap::<String,usize>::new();
@@ -83,7 +83,6 @@ fn original_revision(q:&Value)->String{
 }
 fn initial(q:&Value)->R<Value>{
  let mut skills=BTreeMap::new();for(k,v)in q["skills"].as_object().into_iter().flatten(){native_skill::validate_capsule(v)?;skills.insert(k.clone(),v.clone());}
- if skills.len()>64{return Err("E_RESOURCE: unified original study skill extent".into());}
  Ok(json!({"schema":"asterion.control.unified-original-goal-learning-cursor/1","originalRevision":original_revision(q),
   "phase":"discover","skills":skills,"actualAcquiredCompetences":[],"actualAuxiliaryTransitionCompetences":[],"usedComponentEvaluationSources":[],"goalDraft":null,"replanningHistory":[],
   "acquisition":null,"child":null,"wholeGoalIndependentAssessment":null,"compiledDefinition":null,"actualOriginalExecution":null}))
@@ -97,7 +96,7 @@ fn validate_cursor(q:&Value,v:&Value)->R<()>{
  for(k,cap)in retained{if actual.get(k)!=Some(cap){return Err("E_SCOPE: retained original skill changed during study".into());}}
  let learned=v["actualAcquiredCompetences"].as_array().ok_or("E_INTEGRITY: actual acquired competence lineage")?;
  let auxiliary=v["actualAuxiliaryTransitionCompetences"].as_array().map(Vec::as_slice).unwrap_or(&[]);
- if learned.len()>3||auxiliary.len()>3||actual.len()!=retained.len()+learned.len()+auxiliary.len(){return Err("E_INTEGRITY: transient acquired original skill count changed".into());}
+ if actual.len()!=retained.len()+learned.len()+auxiliary.len(){return Err("E_INTEGRITY: transient acquired original skill count changed".into());}
  for r in learned.iter().chain(auxiliary){
   let id=st(r,"transientSkillId")?;let cap=&r["actualAcquisition"]["capsule"];
   if r["actualAcquisition"]["state"]!="acquired-source-derived-workflow-competence"||r["actualAcquisition"]["sourceDisjointEvaluationPassed"]!=true||
@@ -149,7 +148,14 @@ fn goal_query(q:&Value,p:&Partitions,v:&Value)->Value{
      cmp["newIndependentBehavioralOrMeasuredExecutionBenefitEstablished"]==true&&cmp["activationAuthorized"]==false{cmp["exactImprovedIncumbentCapsuleDigest"].as_str()}else{None}
  }).collect::<BTreeSet<_>>();
  if let Some(catalog)=skills.as_object_mut(){catalog.retain(|_,cap|cap["digest"].as_str().is_none_or(|d|!superseded.contains(d)));}
- goal["skills"]=skills;goal
+ goal["skills"]=skills;
+ // Prior acquired competence enters ordinary Work discovery only when its
+ // source lineage is disjoint from *every* current partition, including
+ // independent evaluation. No held bytes or historical labels are copied.
+ let mut current=BTreeSet::<String>::new();let mut roots=BTreeSet::<String>::new();for row in q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten()){if let Some(root)=row["sourceId"].as_str(){roots.insert(root.into());}if let Some(pin)=row["sourceSha256"].as_str(){current.insert(pin.into());}current.extend(row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
+ goal["actualHostRevalidatedDurableExperienceWitnesses"]=json!(q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|{let e=&w["originalEvidenceReceipt"];let lineage=w["originalEvidenceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let source=w["sourceDependencies"].as_array().into_iter().flatten().chain(e["originalSourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();!lineage.is_empty()&&lineage.is_disjoint(&current)&&!source.is_empty()&&source.is_disjoint(&roots)}).collect::<Vec<_>>());
+ goal["actualHostNativeCaseCoverageTransportComplete"]=q["actualHostNativeCaseCoverageTransportComplete"].clone();
+ if !v["goalDraft"]["body"]["actualRenewableDependencySearchCursor"].is_null(){goal["priorDraft"]=v["goalDraft"].clone();}goal
 }
 fn missing_gap(d:&Value)->Option<Value>{
  let b=&d["body"];let impact=|node:&str|{let mut seen=BTreeSet::new();let mut todo=VecDeque::from([node.to_owned()]);while let Some(n)=todo.pop_front(){if !seen.insert(n.clone()){continue;}
@@ -192,13 +198,14 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
  if q.to_string().len() as u64>memory/3{return Err("E_RESOURCE: selected original study source extent".into());}
  let mut v=if q["checkpoint"].is_null(){initial(q)?}else{unseal(&q["checkpoint"])?};
- validate_cursor(q,&v)?;
+ validate_cursor(q,&v)?;if v.to_string().len() as u64>memory/3{return Err("E_RESOURCE: actual acquired competence study continuation extent; preserve checkpoint and renew memory reservation".into());}
  // Principle evidence is discovered from the distinct fitting/holdout sources independently of the goal DAG. It is not passed to goal construction.
  if v["sourceRelationalPrincipleEvidence"].is_null(){v["sourceRelationalPrincipleEvidence"]=study_experience_principles(q,&p.fit,&p.whole,c)?;}
  match v["phase"].as_str(){
   Some("discover")=>{
-   let goal=goal_query(q,&p,&v);
-   let discovery=goal_workflow_adapter::discover(&goal,c,false)?;
+   let mut goal=goal_query(q,&p,&v);
+   goal["priorUnifiedExperienceGraph"]=super::experience_kernel::build(&goal,c)?;
+   let discovery=goal_workflow_adapter::discover_with_source_profiles(&goal,c,false,&json!([]))?;
    let draft=discovery["draft"].clone();
    if draft["digest"].as_str().is_none(){return Ok(finish(&v,"original-goal-study-planning-unresolved",discovery));}
    let prior=v["goalDraft"]["digest"].clone();
@@ -215,7 +222,9 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
     }
     v["phase"]=json!("whole-assessment-preview");return Ok(suspended(&v,"actual complete typed goal graph ready for independent whole-goal assessment"));
    }
-   if prior==draft["digest"]||v["actualAcquiredCompetences"].as_array().unwrap().len()>=3||p.fit.is_empty(){
+   if !draft["body"]["actualRenewableDependencySearchCursor"].is_null(){let frontier=&draft["body"]["actualRenewableDependencySearchCursor"];if frontier["actualNeedsRenewedReservation"]==true{let mut result=suspended(&v,"native dependency search requires a renewed computation reservation; completed original subproblems retained");let last=&frontier["actualLastReservation"];result["blocker"]=if frontier["actualLastReservationMemoryLimited"]==true{json!({"kind":"memory","minimumMemoryBytes":last["memoryBytes"].as_u64().unwrap_or(memory).saturating_mul(2),"actualSearchFrontierPreserved":true})}else{json!({"kind":"native-work","minimumNativeSteps":last["steps"].as_u64().unwrap_or(8000).saturating_mul(2),"actualSearchFrontierPreserved":true})};return Ok(result);}return Ok(suspended(&v,"continuing exact current native whole dependency discovery without reopening held source labels"));}
+   if draft["body"]["actualSearchProgressRequiresRenewedComputationalReservation"]==true||draft["body"]["actualSearchMemoryReservationLimited"]==true{return Ok(finish(&v,"original-goal-study-native-search-resource-unresolved",draft["body"]["actualSearchMemoryReservationLimited"].clone()));}
+   if prior==draft["digest"]||p.fit.is_empty(){
     return Ok(finish(&v,"original-goal-study-missing-competence-or-evidence",draft["body"]["missingEvidence"].clone()));
    }
    let gap=missing_gap(&draft).unwrap_or(Value::Null);

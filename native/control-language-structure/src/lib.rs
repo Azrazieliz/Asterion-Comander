@@ -35,6 +35,7 @@ pub mod contextual_sense;
 pub mod neural_pair;
 pub mod causal_sequence;
 pub mod sequence_corpus;
+mod sequence_annotated_source;
 pub mod structural_pair;
 pub mod proposition_pair;
 pub mod lexical_entailment;

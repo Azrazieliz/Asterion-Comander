@@ -861,7 +861,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     // Legacy operations can omit the objective flag. Present flags are never
     // string-coerced, and an explicit block must not also claim completion.
     static boolean validCompletionFlags(JSONObject report){
-        return (!report.has("objectiveComplete")||report.opt("objectiveComplete") instanceof Boolean)
+        return ControlObjectiveOutcome.taskFlagsValid(report)&&(!report.has("objectiveComplete")||report.opt("objectiveComplete") instanceof Boolean)
             &&(!report.has("blocked")||report.opt("blocked") instanceof Boolean)
             &&(!Boolean.TRUE.equals(report.opt("blocked"))||Boolean.FALSE.equals(report.opt("objectiveComplete")));
     }
@@ -880,6 +880,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                (result.has("providerRequestId")&&!requestId.equals(result.opt("providerRequestId"))))return;
             if("completed".equals(result.opt("providerObservation"))&&!"completed".equals(status))return;
             requireEvidenceAvailable(result);
+            ControlObjectiveOutcome.HostFrame hostFrame=ControlObjectiveOutcome.beforeHostResolution(result);
             boolean finished="completed".equals(status);
             boolean answered=finished&&data!=null&&"provider_reported_metadata_only".equals(data.opt("scope"))
                 &&data.optJSONObject("values")!=null&&data.getJSONObject("values").length()>0;
@@ -893,11 +894,23 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     .put("answers",new JSONObject().put("status","provider-observation"))
                     .put("objectiveComplete",answered).put("blocked",!answered)
                     .put("state",answered?"answered":"awaiting-action").put("phase",answered?"done":"awaiting-action");
-                task.put("objectiveComplete",answered).put("updatedAt",now).put("reason",reason);
-                if(answered){
+                // Keep the original objective ledger bound when a real
+                // provider observation supersedes the pending proposal.
+                // The whitelisted bound metadata above answers a read only;
+                // it does not independently verify a requested world effect.
+                if(answered)result.remove("blockKind");else result.put("blockKind",reason);
+                ControlObjectiveOutcome.afterHostResolution(hostFrame,result,answered||PartnerDispatchPolicy.terminal(status));
+                ControlObjectiveOutcome.View objective=ControlObjectiveOutcome.inspect(result);
+                boolean objectiveFulfilled=objective.present()?objective.valid()&&objective.objectiveComplete():answered;
+                String objectiveReason=objectiveFulfilled?reason:finished?"awaiting_postcondition_evidence":reason;
+                task.put("objectiveComplete",objectiveFulfilled).put("updatedAt",now).put("reason",objectiveReason);
+                if(objective.present()&&objective.valid())task.put("objectiveFulfillmentState",objective.fulfillment())
+                    .put("meaningfulAnswerDelivered",objective.meaningful()).put("verifiedExternalEffect",objective.verifiedExternalEffect())
+                    .put("independentlyDemonstratedCompetence",objective.independentCompetence()).put("successfulTransferEstablished",objective.transfer());
+                if(objectiveFulfilled){
                     task.put("status","completed").put("completedAt",now);
-                    task.remove("blockKind");result.remove("blockKind");
-                }else{task.put("blockKind",reason);result.put("blockKind",reason);}
+                    task.remove("blockKind");
+                }else{task.put("blockKind",objectiveReason);task.remove("completedAt");}
             });
             scheduleLocked();
         }
@@ -1081,11 +1094,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private JSONObject workStatusSnapshot(JSONObject task,String project,String conversation,long observedAt)throws Exception{
         String id=task.getString("id");JSONObject request=task.getJSONObject("request");
-        return new JSONObject().put("taskId",id).put("project",project).put("conversation",conversation)
+        JSONObject snapshot=new JSONObject().put("taskId",id).put("project",project).put("conversation",conversation)
             .put("objective",task.optString("objective","Native Work")).put("operation",request.getString("operation"))
             .put("state",task.getString("status")).put("workerActive",active.containsKey(id))
             .put("objectiveComplete",task.optBoolean("objectiveComplete",false)).put("blockKind",task.optString("blockKind",""))
             .put("taskCreatedAt",task.getLong("createdAt")).put("observedAt",observedAt);
+        ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(task.optJSONObject("result"));
+        if(outcome.present()&&outcome.valid())snapshot.put("objectiveFulfillmentState",outcome.fulfillment()).put("meaningfulAnswerDelivered",outcome.meaningful())
+            .put("verifiedExternalEffect",outcome.verifiedExternalEffect()).put("independentlyDemonstratedCompetence",outcome.independentCompetence()).put("successfulTransferEstablished",outcome.transfer());
+        return snapshot;
     }
     /** Current owner-scoped task observations. The underlying scheduler
      * remains the only task owner; reading status never queues or resumes
@@ -1877,7 +1894,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                         cognition.remove("suspendedReturn");
                     }
                     sealedCheckpoint.remove("typedNativeReturn");
-                    boolean incomplete=Boolean.FALSE.equals(outcome.opt("objectiveComplete"));
+                    ControlObjectiveOutcome.View objective=ControlObjectiveOutcome.inspect(outcome);
+                    boolean incomplete=objective.present()?!objective.valid()||!objective.objectiveComplete():
+                        Boolean.FALSE.equals(outcome.opt("objectiveComplete"))||
+                        ControlObjectiveOutcome.INTERACTION.equals(outcome.opt("schema"))&&(!Boolean.TRUE.equals(outcome.opt("objectiveComplete"))||ControlObjectiveOutcome.legacyIncomplete(outcome));
+                    if(objective.present()&&objective.valid())task.put("objectiveFulfillmentState",objective.fulfillment())
+                        .put("meaningfulAnswerDelivered",objective.meaningful()).put("verifiedExternalEffect",objective.verifiedExternalEffect())
+                        .put("independentlyDemonstratedCompetence",objective.independentCompetence()).put("successfulTransferEstablished",objective.transfer());
                     if(incomplete){
                         String kind=outcome.optString("blockKind","objective_incomplete");
                         String reason=outcome.optString("reason",kind.equals("independent_evidence")?"independent_evidence_required":"objective_incomplete");
@@ -2030,7 +2053,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         boolean receipt="independently_reconciled".equals(task.opt("reason"));
         boolean malformed=!validCompletionFlags(report)
             ||(!receipt&&report.has("ok")&&!Boolean.TRUE.equals(report.opt("ok")));
-        if(!partialProof&&!malformed&&!Boolean.FALSE.equals(report.opt("objectiveComplete")))return false;
+        if(!partialProof&&!malformed&&!Boolean.FALSE.equals(report.opt("objectiveComplete"))&&!ControlObjectiveOutcome.legacyIncomplete(report))return false;
         if(task.has("completedAt")&&!task.has("computationReturnedAt"))
             task.put("computationReturnedAt",task.get("completedAt"));
         task.remove("readySinceTurn");

@@ -3025,6 +3025,8 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Requalify in another project…",()->crossProjectCompetenceDestination(portable,sheet));
         if(sheet!=null&&value instanceof JSONObject software&&java.util.Set.of("asterion.control.whole-project-original-goal/1","asterion.control.natural-source-project/1","asterion.control.invented-source-system/1","asterion.control.repository-algorithm-extension/1").contains(software.optString("schema")))
             addAction(row,"Prepare independent compiler verification…",()->prepareOriginalProjectCompiler(software,sheet));
+        if(sheet!=null&&value instanceof JSONObject originalRepository&&originalRepository.optBoolean("actualOriginalCompilerDiagnosticAlternativeAvailable",false))
+            addAction(row,"Prepare original source compiler diagnosis…",()->prepareOriginalCompilerDiagnostics(originalRepository,sheet));
         if(sheet!=null&&value instanceof JSONObject compiler&&(compiler.optJSONObject("plan")!=null&&"asterion.control.project-compiler-review-plan/1".equals(compiler.opt("schema"))||compiler.optJSONObject("nextReviewedWorkerPlan")!=null&&"asterion.control.project-compiler-repair-continuation/1".equals(compiler.opt("schema")))){
             addAction(row,"Export exact isolated compiler plan",()->exportOriginalProjectCompiler(compiler,sheet));
             addAction(row,"Continue from actual compiler evidence…",()->continueOriginalProjectCompiler(compiler,sheet));
@@ -3557,6 +3559,15 @@ StringBuilder digest=new StringBuilder(64);
                     .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,k)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompetenceRetention(scope)),r->toast("Exact project competence rollback queued."));}).create(),sheet);
             });
         }catch(Exception changed){showNotice("The original retained competence changed.");}
+    }
+    private void prepareOriginalCompilerDiagnostics(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            perform(()->runtime.reviewProjectCompilerDiagnostics(owner.id(),owner.exactResultDigest()),scope->{if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                track(new AlertDialog.Builder(this).setTitle("Prepare original source compiler diagnosis?").setMessage("Freeze the exact original repository for a separate, owner-reviewed isolated compiler observation. No compiler runs now, and compilation alone cannot establish intended behavior.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Prepare diagnostic plan",(d,k)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompilerContinuation(scope)),r->toast("Original compiler diagnostic plan queued in Work."));}).create(),sheet);
+            });
+        }catch(Exception changed){showNotice("The exact original repository is unavailable for compiler diagnosis.");}
     }
     private void prepareOriginalProjectCompiler(JSONObject result,WorkEvidence sheet){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;

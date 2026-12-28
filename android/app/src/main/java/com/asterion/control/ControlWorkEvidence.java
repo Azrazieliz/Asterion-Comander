@@ -161,6 +161,9 @@ final class ControlWorkEvidence {
         observed(facts,root,"work_status_operation",snapshot.getString("operation"));
         observed(facts,root,"work_status_active",snapshot.getBoolean("workerActive"));
         observed(facts,root,"work_status_objective_complete",snapshot.getBoolean("objectiveComplete"));
+        if(snapshot.opt("objectiveFulfillmentState") instanceof String fulfillment)observed(facts,root,"work_status_objective_fulfillment",fulfillment);
+        for(String flag:new String[]{"meaningfulAnswerDelivered","verifiedExternalEffect","independentlyDemonstratedCompetence","successfulTransferEstablished"})
+            if(snapshot.opt(flag) instanceof Boolean observedValue)observed(facts,root,"work_status_"+flag,observedValue);
         observed(facts,root,"work_status_observed_at_ms",snapshot.getLong("observedAt"));
         if(!snapshot.optString("blockKind").isBlank())observed(facts,root,"work_status_block_kind",snapshot.getString("blockKind"));
         observedArguments(facts,root,"alias_of",new JSONArray().put("status-"+revision.substring(0,12)).put(root));
@@ -364,7 +367,15 @@ final class ControlWorkEvidence {
             String objective=task.optString("objective","");
             if(!objective.isBlank())observedArguments(facts,root,"alias_of",new JSONArray().put("work "+objective).put(root));
         }
-        if(result.opt("objectiveComplete") instanceof Boolean value)observed(facts,root,"work_reported_objective_complete",value);
+        ControlObjectiveOutcome.View objective=ControlObjectiveOutcome.inspect(result);
+        if(objective.present()&&objective.valid()){
+            observed(facts,root,"work_reported_objective_complete",objective.objectiveComplete());
+            observed(facts,root,"work_reported_objective_fulfillment",objective.fulfillment());
+            observed(facts,root,"work_meaningful_answer_observed",objective.meaningful());
+            observed(facts,root,"work_verified_external_effect_observed",objective.verifiedExternalEffect());
+            observed(facts,root,"work_independently_demonstrated_competence",objective.independentCompetence());
+            observed(facts,root,"work_successful_transfer_established",objective.transfer());
+        }else if(!objective.present()&&result.opt("objectiveComplete") instanceof Boolean value)observed(facts,root,"work_reported_objective_complete",value&&!ControlObjectiveOutcome.legacyIncomplete(result));
         if(groundedWorkOperation(request.opt("operation")))observedProof(facts,root,result);
         if("repository-computed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("sourceExecutionObserved"))&&
             Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))&&result.has("result")){
