@@ -76,6 +76,18 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
         "research-evidence-acquisition-needed"=>"I can formulate the competing explanation classes, but the selected original evidence does not yet contain a structured observation set. I identified the evidence to acquire; no observation or intervention has been invented.".into(),
         _=>"I found several possible source views or response roles. Review the exact original table or episode join and intended target before comparing competing explanations; I will not assume that equal-looking source keys refer to the same event.".into(),
     };
+    // Actual source-attributed relational meaning belongs in the user-facing
+    // research dialogue, not just the numerical model count. Partial native
+    // role scope remains explicitly attributed and does not become causal
+    // proof. Use the same native ordinary source realization mechanism.
+    let body=&result["body"];let claims=body["attributedOriginalExplanatoryClaims"].as_array().or_else(||body["attributedExplanatoryClaims"].as_array());if let Some(claims)=claims{
+        let mut displayed=BTreeSet::<String>::new();let mut remaining=grant["work"].as_u64().unwrap_or(4096)/16;let mut extent=0u64;let byte_limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4096;
+        for claim in claims{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native explanatory research source realization".into());}if remaining<16{break;}remaining-=16;
+            let partial=&claim["actualAttributedPartialExplanatoryRoleScope"];let realized=if partial.is_object(){source_document_attributed_scope::surface_clause_interpretation(partial,&s.language)}else{let atom=if claim["attributedRelation"].is_object(){&claim["attributedRelation"]}else{&claim["attributedHypothesis"]};if atom.is_object(){dialogue::realize_document_conclusion(s,atom,grant,cancel)?}else{None}};
+            let Some(statement)=realized else{continue;};if !displayed.insert(statement.clone()){continue;}let size=statement.len()as u64;if extent.saturating_add(size)>byte_limit{break;}extent+=size;let intro=if partial.is_object(){""}else{match s.language.as_str(){"fr"=>"Selon l'interprétation de la source originale : ","de"=>"Nach der Interpretation der Originalquelle: ","ja"=>"元の資料の解釈では：",_=>"According to the original source reading: "}};text.push_str("\n\n");text.push_str(intro);text.push_str(&statement);
+        }
+        if !displayed.is_empty(){let note=match s.language.as_str(){"fr"=>" Ces éléments proviennent des sources; ils ne démontrent pas à eux seuls la direction d'un effet.","de"=>" Diese Aussagen stammen aus den Quellen und belegen für sich keine Wirkungsrichtung.","ja"=>" これらは資料の記述であり、因果の方向を独立して証明するものではありません。",_=>" These are attributed source interpretations; they do not independently establish a causal direction."};text.push_str(note);}
+    }
     text.push_str(&project_relational_knowledge_dialogue::summary(&relation));
     s.answers=json!({"status":"source-grounded-explanatory-research","candidate":result,"projectCompetenceBinding":project_binding,
         "currentFreshRetainedRelationMethodAssessment":relation,"externalEffectsAuthorized":false});

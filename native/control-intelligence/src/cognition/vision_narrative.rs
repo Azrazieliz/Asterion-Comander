@@ -41,27 +41,34 @@ fn model(memory:u64)->Result<&'static Model,String>{
 }
 fn normalize(v:&mut [f32],epsilon:f32){let norm=v.iter().map(|x|x*x).sum::<f32>().sqrt().max(epsilon);for x in v{*x/=norm;}}
 fn project(v:&[f32],w:&[f32])->Vec<f32>{let mut out=vec![0.0;EMBED];for(i,&x)in v.iter().enumerate(){if x!=0.0{for (o,&weight)in out.iter_mut().zip(&w[i*EMBED..(i+1)*EMBED]){*o+=x*weight;}}}normalize(&mut out,1e-6);out}
-fn raster_feature_grid(rgb:&[u8],width:usize,height:usize,m:&Model,c:&AtomicBool)->Result<(Vec<f32>,usize,usize),String>{
- if width==0||height==0||width.checked_mul(height).and_then(|v|v.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: exact original RGB raster dimensions".into());}
- let mut x:Vec<f32>=rgb.iter().map(|&v|v as f32/127.5-1.0).collect();let(mut h,mut w)=(height,width);
- for l in &m.layers{
-  let oh=h.div_ceil(l.stride);let ow=w.div_ceil(l.stride);let mut y=vec![0.0f32;oh*ow*l.output];
-  for row in 0..oh{check(c)?;for col in 0..ow{
-   let dest=&mut y[(row*ow+col)*l.output..(row*ow+col+1)*l.output];
-   dest.copy_from_slice(&l.b);
-   for ky in 0..3{let yy=row*l.stride+ky;if yy==0||yy>h{continue;}for kx in 0..3{let xx=col*l.stride+kx;if xx==0||xx>w{continue;}
-    let pixels=&x[((yy-1)*w+xx-1)*l.input..((yy-1)*w+xx)*l.input];
-    for(ch,&v)in pixels.iter().enumerate(){
-     let at=((ky*3+kx)*l.input+ch)*l.output;
-     for (value,&weight)in dest.iter_mut().zip(&l.w[at..at+l.output]){*value+=v*weight;}
-    }
-   }}
-   for v in dest{*v=v.max(0.0);}
-  }}
-  x=y;h=oh;w=ow;
- }
- Ok((x,w,h))
+// Exact request-local numerical reuse. Same actual RGB bytes and original
+// model weights imply the same convolution field, regardless of which native
+// observer requested it. No prior image or user language survives the native
+// request. Retained capacity is charged to a small fraction of its grant.
+struct GridMemo{model:usize,width:usize,height:usize,source:Vec<u8>,grid:Vec<f32>,w:usize,h:usize,bytes:u64}
+struct TextMemo{model:usize,text:String,vector:Vec<f32>,bytes:u64}
+#[derive(Default)]struct VisualMathCache{depth:usize,budget:u64,used:u64,grids:std::collections::VecDeque<GridMemo>,texts:std::collections::VecDeque<TextMemo>}
+thread_local!{static VISUAL_MATH_CACHE:std::cell::RefCell<VisualMathCache>=std::cell::RefCell::new(VisualMathCache::default());}
+fn trim_math(c:&mut VisualMathCache,target:u64){while c.used>target{if c.grids.front().is_some_and(|g|g.bytes>c.texts.front().map_or(0,|t|t.bytes)){if let Some(row)=c.grids.pop_front(){c.used=c.used.saturating_sub(row.bytes);continue;}}if let Some(row)=c.texts.pop_front(){c.used=c.used.saturating_sub(row.bytes);}else if let Some(row)=c.grids.pop_front(){c.used=c.used.saturating_sub(row.bytes);}else{c.used=0;break;}}}
+pub struct ExactVisualComputationScope{_local:std::marker::PhantomData<std::rc::Rc<()>>}
+pub fn exact_visual_computation_scope(memory:u64)->ExactVisualComputationScope{VISUAL_MATH_CACHE.with(|v|{let mut v=v.borrow_mut();let budget=memory/32;if v.depth==0{v.grids.clear();v.texts.clear();v.used=0;v.budget=budget;}else{v.budget=v.budget.min(budget);let budget=v.budget;trim_math(&mut v,budget);}v.depth+=1;});ExactVisualComputationScope{_local:std::marker::PhantomData}}
+impl Drop for ExactVisualComputationScope{fn drop(&mut self){VISUAL_MATH_CACHE.with(|v|{let mut v=v.borrow_mut();v.depth=v.depth.saturating_sub(1);if v.depth==0{v.grids.clear();v.texts.clear();v.used=0;v.budget=0;}});}}
+/// Each output row is independent. Parallelize only sufficiently dense
+/// original convolutional work; every destination coefficient keeps its
+/// original ky/kx/channel accumulation order, so no numerical semantics or
+/// learned precision is changed. Row slices are disjoint, no atomic sums.
+fn convolve_rows(l:&Layer,x:&[f32],h:usize,w:usize,ow:usize,first:usize,y:&mut [f32],c:&AtomicBool)->Result<(),String>{
+ let row_width=ow*l.output;for (local_row,dest_row) in y.chunks_exact_mut(row_width).enumerate(){check(c)?;let row=first+local_row;for col in 0..ow{let dest=&mut dest_row[col*l.output..(col+1)*l.output];dest.copy_from_slice(&l.b);for ky in 0..3{let yy=row*l.stride+ky;if yy==0||yy>h{continue;}for kx in 0..3{let xx=col*l.stride+kx;if xx==0||xx>w{continue;}let pixels=&x[((yy-1)*w+xx-1)*l.input..((yy-1)*w+xx)*l.input];for(ch,&v)in pixels.iter().enumerate(){let at=((ky*3+kx)*l.input+ch)*l.output;for(value,&weight)in dest.iter_mut().zip(&l.w[at..at+l.output]){*value+=v*weight;}}}}for v in dest{*v=v.max(0.0);}}}Ok(())
 }
+fn raster_feature_grid(rgb:&[u8],width:usize,height:usize,m:&Model,c:&AtomicBool)->Result<(Vec<f32>,usize,usize),String>{
+ if width==0||height==0||width.checked_mul(height).and_then(|v|v.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: exact original RGB raster dimensions".into());}check(c)?;let identity=m as *const Model as usize;
+ let prior=VISUAL_MATH_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0{return None;}let i=cache.grids.iter().position(|v|v.model==identity&&v.width==width&&v.height==height&&v.source.as_slice()==rgb)?;let row=cache.grids.remove(i)?;let output=(row.grid.clone(),row.w,row.h);cache.grids.push_back(row);Some(output)});if let Some(v)=prior{check(c)?;return Ok(v);}
+ let mut x:Vec<f32>=rgb.iter().map(|&v|v as f32/127.5-1.0).collect();let(mut h,mut w)=(height,width);
+ let cpu=std::thread::available_parallelism().map(|v|v.get()).unwrap_or(1);
+ for l in &m.layers{let oh=h.div_ceil(l.stride);let ow=w.div_ceil(l.stride);let mut y=vec![0.0f32;oh*ow*l.output];let operations=oh.saturating_mul(ow).saturating_mul(l.input).saturating_mul(l.output).saturating_mul(9);let workers=(operations/(1<<20)).max(1).min(cpu).min(oh.max(1));if workers==1{convolve_rows(l,&x,h,w,ow,0,&mut y,c)?;}else{let rows=oh.div_ceil(workers);let per=rows*ow*l.output;std::thread::scope(|scope|{let mut tasks=Vec::new();let input=&x;for(i,chunk)in y.chunks_mut(per).enumerate(){tasks.push(scope.spawn(move||convolve_rows(l,input,h,w,ow,i*rows,chunk,c)));}for task in tasks{task.join().map_err(|_|"E_INTERNAL: native exact convolution worker failed".to_owned())??;}Ok::<(),String>(())})?;}x=y;h=oh;w=ow;}
+ check(c)?;let cost=(rgb.len()as u64).saturating_add((x.len()as u64).saturating_mul(4)).saturating_mul(2).saturating_add(512);VISUAL_MATH_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0||cost>cache.budget{return;}let target=cache.budget.saturating_sub(cost);trim_math(&mut cache,target);cache.used=cache.used.saturating_add(cost);cache.grids.push_back(GridMemo{model:identity,width,height,source:rgb.to_vec(),grid:x.clone(),w,h,bytes:cost});});Ok((x,w,h))
+}
+
 /// Expose the original learned convolutional feature field before spatial
 /// averaging. This shares the same actual owned weights; no new model is
 /// embedded and no crop label or target annotation is required.
@@ -86,12 +93,13 @@ fn pool_feature_grid(x:&[f32],w:usize,h:usize)->Vec<f32>{
 }
 fn raster_embedding(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{Ok(project(&raster_pooled(rgb,m,c)?,&m.image_w))}
 fn text_embedding(text:&str,m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
+ check(c)?;let identity=m as *const Model as usize;let prior=VISUAL_MATH_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0{return None;}let i=cache.texts.iter().position(|row|row.model==identity&&row.text==text)?;let row=cache.texts.remove(i)?;let output=row.vector.clone();cache.texts.push_back(row);Some(output)});if let Some(v)=prior{check(c)?;return Ok(v);}
  let lower=text.to_lowercase();let mut counts=vec![0u32;TEXT];
  for word in lower.split(|ch:char|!ch.is_ascii_lowercase()&&!ch.is_ascii_digit()).filter(|v|!v.is_empty()){
   check(c)?;let hash=Sha256::digest(word.as_bytes());let ix=(u32::from_be_bytes(hash[..4].try_into().unwrap())as usize)%TEXT;counts[ix]=counts[ix].saturating_add(1);
  }
  let mut tf:Vec<f32>=counts.iter().zip(&m.idf).map(|(&n,&idf)|if n==0{0.0}else{(1.0+(n as f32).ln())*idf}).collect();
- normalize(&mut tf,1e-8);Ok(project(&tf,&m.text_w))
+ normalize(&mut tf,1e-8);let output=project(&tf,&m.text_w);check(c)?;let cost=(text.len()as u64).saturating_add((output.len()as u64).saturating_mul(4)).saturating_mul(2).saturating_add(256);VISUAL_MATH_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0||cost>cache.budget{return;}let target=cache.budget.saturating_sub(cost);trim_math(&mut cache,target);cache.used=cache.used.saturating_add(cost);cache.texts.push_back(TextMemo{model:identity,text:text.into(),vector:output.clone(),bytes:cost});});Ok(output)
 }
 pub fn encode(rgb:&[u8],descriptions:&[String],memory:u64,c:&AtomicBool)->Result<(Vec<f32>,Vec<Vec<f32>>),String>{
  let need=(MODEL.len() as u64).saturating_mul(3).saturating_add(5<<20).saturating_add(descriptions.iter().map(|x|x.len()as u64+EMBED as u64*4).sum::<u64>());

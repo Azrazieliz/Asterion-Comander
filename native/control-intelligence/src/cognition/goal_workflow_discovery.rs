@@ -8,6 +8,7 @@ use super::native_skill;
 type R<T>=Result<T,String>;
 #[path="goal_transition_recurrence.rs"] pub(super) mod recurrence;
 #[path="procedural_context_learning.rs"] pub(in crate::cognition) mod procedural_context_learning;
+#[path="goal_acquired_role_transfer.rs"] pub(in crate::cognition) mod acquired_role_transfer;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: goal dependency {k}"))}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -147,7 +148,7 @@ fn trim_joint_states(states:&mut Vec<(Plan,Value)>)->bool{
 }
 struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,search_incomplete:bool,
     prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>,experience_priority:BTreeMap<String,i64>,
-    procedural_priors:procedural_context_learning::Priors,procedure_signatures:BTreeMap<String,Value>}
+    procedural_priors:procedural_context_learning::Priors,procedure_signatures:BTreeMap<String,Value>,role_knowledge:acquired_role_transfer::Knowledge}
 impl<'a> Search<'a>{
     fn node_id(&self,ix:usize)->String{format!("discovered-{}",ix+1)}
     /// Prior independently compared procedural context can order viable
@@ -238,7 +239,27 @@ impl<'a> Search<'a>{
         // A state is an entire current dependency closure, not a local
         // choice for one input. Producer branches remain distinct until all
         // downstream roles can reuse their actual qualified outputs.
-        let mut states=vec![(p,json!({}))];
+        let mut states=vec![(p.clone(),json!({}))];
+        // An independently assessed original alternate schema can supply
+        // a complete scoped adapter, not merely a guessed renamed field.
+        // Compare its closure against ordinary exact-name binding; current
+        // conflicts and alternate whole contexts remain distinct plans.
+        let adapters=self.role_knowledge.adapters(&cap,self.q);
+        for bundle in acquired_role_transfer::sources(&adapters,self.ev,self.c)?{
+            if bundle.bindings.iter().any(|(role,e)|self.inputs.as_object().into_iter().flatten().any(|(k,v)|
+                (k==&role.native_path||canon(k)==canon(&leaf(&role.native_path)))&&v!=&e.value)){continue;}
+            if self.budget==0{self.search_incomplete=true;break;} self.budget-=1;
+            let proof=acquired_role_transfer::proof(&bundle);let mut plan=p.clone();let mut inputs=json!({});
+            for(role,e)in &bundle.bindings{
+                set_path(&mut inputs,&role.native_path,e.value.clone())?;
+                plan.bindings.push(json!({"node":self.node_id(ix),"inputPath":role.native_path,"kind":"exact-observed-source-field",
+                    "source":ev_ref(e),"actualCompleteAcquiredRoleTransferDigest":proof["digest"],"actualCurrentAcquiredFieldRole":role.foreign}));
+            }
+            plan.decisions.push(json!({"targetNode":self.node_id(ix),"basis":"independently observed complete alternate original source interface; current meaning requires review",
+                "actualCompleteAcquiredRoleTransfer":proof}));
+            states.push((plan,inputs));
+        }
+        self.search_incomplete|=trim_joint_states(&mut states);
         for port in &ports{
             stop(self.c)?;let mut next_states=Vec::<(Plan,Value)>::new();
             // Source evidence and owner inputs remain first-class exact
@@ -255,6 +276,9 @@ impl<'a> Search<'a>{
             let prior=&self.prior_links;
             candidates.sort_by_cached_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(self.learned_edge_order(*j,o,ix,port)),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0)),std::cmp::Reverse(*self.experience_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
             for(mut plan,mut inputs)in states{
+                if plan.bindings.iter().any(|b|b["node"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["inputPath"].as_str().is_some_and(|p|p==port.path||parent_of(p,&port.path))){
+                    next_states.push((plan,inputs));continue;
+                }
                 if bad||conflict{
                     let reason=if bad{"explicit named owner input does not conform to the original typed role"}else{"ambiguous or conflicting exact named inputs"};
                     plan.missing.push(self.missing(ix,port,reason,observed.iter().map(|e|ev_ref(e)).collect()));next_states.push((plan,inputs));continue;
@@ -339,6 +363,7 @@ fn source_trace(contract:&Value,target:&Value,bindings:&[Value],links:&[Value])-
         .chain(target["outputPath"].as_str()){
         matched.extend(terms(&leaf(path)));
     }
+    for b in bindings{if b["actualCompleteAcquiredRoleTransferDigest"].is_string(){if let Some(role)=b["actualCurrentAcquiredFieldRole"].as_str(){matched.extend(terms(role));}}}
     let semantic_clauses:BTreeSet<_>=witness["sharedLanguageCapabilityWitness"].as_array().into_iter().flatten()
         .filter_map(|w|w["clause"].as_u64()).collect();
     let mut spans=BTreeMap::new();
@@ -415,7 +440,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         }).collect::<BTreeMap<_,_>>()
     };
     targets.sort_by_key(|(score,i,p,_)|(std::cmp::Reverse(*score),std::cmp::Reverse(prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))),std::cmp::Reverse(*strategy_priority.get(&caps[*i].digest).unwrap_or(&0)),std::cmp::Reverse(*experience_priority.get(&caps[*i].digest).unwrap_or(&0))));
-    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,search_incomplete:false,prior_links,strategy_priority:strategy_priority.clone(),experience_priority:experience_priority.clone(),procedural_priors,procedure_signatures};
+    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,search_incomplete:false,prior_links,strategy_priority:strategy_priority.clone(),experience_priority:experience_priority.clone(),procedural_priors,procedure_signatures,role_knowledge:acquired_role_transfer::Knowledge::from(q)};
     let mut alternatives=Vec::new();
     let top_score=targets.first().map(|t|t.0);
     let top_targets=targets.iter().take_while(|t|Some(t.0)==top_score).count();
@@ -430,7 +455,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     // execute. Resolve the intended output first, then compare real closure.
     alternatives.sort_by_cached_key(|a|(std::cmp::Reverse(a.0),a.4.missing.len(),a.4.nodes.len(),std::cmp::Reverse(search.learned_closure_order(&a.4,a.1)),std::cmp::Reverse(prior_targets.contains(&(caps[a.1].digest.clone(),a.2.path.clone())))));
     let choices:Vec<_>=alternatives.iter().map(|(s,i,p,w,plan)|json!({"capabilityId":caps[*i].id,"outputPath":p.path,"intentScore":s,
-        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"exactCandidateClosureDigest":plan_identity(plan,&Value::Null),"candidateDependencyLinks":plan.links,"actualSourceQualifiedProceduralContextSearchPreference":search.learned_closure_order(plan,*i),"candidateNodeIdentities":plan.nodes.values().map(|n|json!({"id":n["id"],"capabilityId":n["capabilityId"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
+        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"exactCandidateClosureDigest":plan_identity(plan,&Value::Null),"candidateDependencyLinks":plan.links,"actualAcquiredRoleTransferAlternatives":plan.decisions.iter().filter_map(|r|r.get("actualCompleteAcquiredRoleTransfer")).collect::<Vec<_>>(),"actualSourceQualifiedProceduralContextSearchPreference":search.learned_closure_order(plan,*i),"candidateNodeIdentities":plan.nodes.values().map(|n|json!({"id":n["id"],"capabilityId":n["capabilityId"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
     let unique=!search.search_incomplete&&alternatives.first().is_some_and(|a|alternatives.get(1).is_none_or(|b|(a.0,a.4.missing.len(),a.4.nodes.len())!=(b.0,b.4.missing.len(),b.4.nodes.len())));
     let mut target=Value::Null;let mut nodes=Vec::new();let mut links=Vec::new();let mut missing=Vec::new();let mut bindings=Vec::new();let mut decisions=Vec::new();let mut evaluation=Vec::new();
     let status=if unique{
@@ -457,9 +482,10 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         super::objective_audit::review_contract(&json!({"originalObjective":objective,"originalSha256":sha(objective),
             "candidateOriginalObjective":objective,"candidateTrace":trace,"producerClaimsObjectiveComplete":false}),contract,c)?
     }else{json!({"state":"source-obligation-inventory-unavailable","actualObjectiveFulfillmentEstablished":false,"independentOutcomeEvidenceRequired":true})};
+    let learned_role_transfers=decisions.iter().filter_map(|r|r.get("actualCompleteAcquiredRoleTransfer")).cloned().collect::<Vec<_>>();
     let mut body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":status,
         "selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,"actualJointDependencyClosureSearchComplete":!search.search_incomplete,"actualJointDependencyClosureAlternativeCount":alternatives.len()+usize::from(unique),"lowerSemanticTargetCandidatesNotExecuted":targets.iter().skip(top_targets).take(16).map(|(score,ix,port,_)|json!({"capabilityId":caps[*ix].id,"outputPath":port.path,"intentScore":score})).collect::<Vec<_>>(),
-        "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,
+        "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,"actualCompleteAcquiredRoleTransfers":learned_role_transfers,"actualAcquiredRoleTransferMeaningReviewRequired":!learned_role_transfers.is_empty(),
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
         "evaluationPlan":evaluation,"revision":revision,"actualPriorExecutionStructureTransfer":{"profileDigests":prior_digests,
           "currentTypedRoleAndOriginalObjectiveStillRequired":true,"historicalValuesOrAuthorityTransferred":false,"ambiguityResolvedByPriorOnly":false},"actualSourceDisjointProceduralContextSearchPrior":{"qualifiedModelDigests":procedural_model_digests,"currentLearningQualificationStatus":procedural_learning_status,"independentBehaviorAndExecutionReliabilitySeparated":true,"typedEdgeAndCompleteClosureOrderingOnly":true,"actualCurrentObjectiveFulfillmentEstablished":false,"actualAmbiguityResolvedByPriorOnly":false},"actualSourceDisjointStrategySearchPrior":{"profileDigests":strategy_digests,"boundedCapabilitySearchOrder":strategy_priority,"semanticAndTypedRoleStillRequired":true,"causalProofOrOutcomeEstablished":false,"ambiguousAlternativesRetained":true},

@@ -59,19 +59,20 @@ fn exact_pure_candidate(goal:&Value)->bool{
   .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true)&&
  b["sharedObjectiveAnalysis"]["constraintClauses"].as_array().is_none_or(Vec::is_empty)
 }
-pub(super) fn original_permitted_pure_plan(goal:&Value)->bool{source_relevant(goal)&&exact_pure_candidate(goal)&&goal["body"]["originalObservedTransitionRecurrence"].is_null()}
+pub(super) fn original_permitted_pure_plan(goal:&Value)->bool{source_relevant(goal)&&exact_pure_candidate(goal)&&goal["body"]["originalObservedTransitionRecurrence"].is_null()&&goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]!=true}
 pub(super) fn semantic_pure_candidate(goal:&Value)->bool{
  let witness=&goal["body"]["selectedGoal"]["selectionWitness"];
- exact_pure_candidate(goal)&&(witness["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())||
+ exact_pure_candidate(goal)&&(goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&source_relevant(goal)||witness["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())||
    goal["body"]["originalObservedTransitionRecurrence"]["requiresExactMeaningConfirmation"]==true&&source_relevant(goal))&&
- witness["matchedIntentTerms"].as_array().is_some_and(|v|!v.is_empty())
+ (goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&source_relevant(goal)||witness["matchedIntentTerms"].as_array().is_some_and(|v|!v.is_empty()))
 }
 fn confirmation(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),"confirm objective"|"confirm the computation"|"run the proposed computation")}
 fn project_binding(s:&Interaction,goal:&Value)->Value{
  let used=goal["body"]["nodes"].as_array().into_iter().flatten().filter_map(|n|n["capabilityDigest"].as_str()).collect::<BTreeSet<_>>();
  let pins=s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten()
     .filter(|p|p["artifactDigest"].as_str().is_some_and(|d|used.contains(d))).cloned().collect::<Vec<_>>();
- let deps=pins.iter().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let mut deps=pins.iter().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ deps.extend(goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualReviewedHistoricalInterfaceHypothesis"]["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten()).flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)));
  json!({"selectedProjectCapsulePins":pins,"sourceDependencies":deps,"historicalValuesReused":false,"externalEffectsAuthorized":false})
 }
 fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,confirmed:Option<&Value>,grant:&Value,c:&AtomicBool)->R<bool>{
@@ -118,7 +119,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // be reconstructed after an explicit confirmation; changed evidence
  // simply earns a new focused review.
  let recurrence=&goal["body"]["originalObservedTransitionRecurrence"];
- if semantic&&(!strong||recurrence["requiresExactMeaningConfirmation"]==true)&&!reviewed{
+ if semantic&&(!strong||recurrence["requiresExactMeaningConfirmation"]==true||goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true)&&!reviewed{
    let binding=project_binding(s,goal);let mut roots=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    roots.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
    let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"exactPureSourceCandidateDigest":goal["digest"],"exactPureProjectCapsulePins":binding["selectedProjectCapsulePins"],"selectedOriginalSourcePins":source_review_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
@@ -126,7 +127,10 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
    let role=goal["body"]["selectedGoal"]["outputPath"].as_str().unwrap_or("original result").rsplit('/').next().unwrap_or("original result").replace('~',"");
    s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-meaning-review/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
    s.answers=json!({"status":"source-grounded-original-computation-confirmation-required","actualNativeGoalPlan":discovery,"projectCompetenceBinding":binding,"exactSourceCandidateDigest":goal["digest"],"currentSourceScopeValidated":true,"externalEffectsAuthorized":false});
-   let reply=if recurrence["requiresExactMeaningConfirmation"]==true{
+   let reply=if goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true{
+    let bindings=goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualCompleteCurrentSourceRoleBindings"].as_array().into_iter().flatten()).filter_map(|r|Some(format!("{} as {}",r["currentOriginalFieldRole"].as_str()?,r["nativeInputPath"].as_str()?.rsplit('/').next()?))).collect::<Vec<_>>().join(", ");
+    format!("The retained computation previously succeeded with an alternate source interface. For these current records I propose interpreting {bindings}, to compute {role}. Is that the intended interpretation? Say ‘confirm the computation’ to run this local computation.")
+   }else if recurrence["requiresExactMeaningConfirmation"]==true{
     format!("I can apply the independently assessed transition to all {} selected {} items in their original order, passing each actual state result into the next step. Is the final {role} the intended result? Say ‘confirm the computation’ to run only this local sequence.",recurrence["originalSequenceCount"].as_u64().unwrap_or(0),recurrence["originalSequenceRole"].as_str().unwrap_or("source"))
    }else{format!("I can compute the {role} result using the selected original evidence and retained native computation. Is that the result you mean? Say ‘confirm the computation’ to run only this closed local computation.")};
    s.responses.push(json!({"text":reply}));
@@ -136,6 +140,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // local pure computation, not a signature, external read, mutation or new
  // interpretation of an unresolved constraint.
  if (strong&&original_permitted_pure_plan(goal)||semantic&&reviewed&&exact_pure_candidate(goal))&&confirmed.is_none_or(|_|reviewed){
+  if reviewed{q["reviewedDraftDigest"]=goal["digest"].clone();}
   let compiled=goal_workflow_adapter::compile_reviewed_goal(&q,goal,c)?;
   let def=&compiled["definition"];
   if def["body"]["nodes"].as_array().is_some_and(|ns|!ns.is_empty()&&ns.iter().all(|n|n["kind"]=="native")){

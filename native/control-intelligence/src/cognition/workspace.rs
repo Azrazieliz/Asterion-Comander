@@ -301,7 +301,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(operational_self_dialogue::roots(s).map(str::to_owned));
     sources.extend(dialogue::discourse_roots(s));
     sources.extend(meaning_context::roots(s));
-    sources.extend(source_presence_state::roots(s));sources.extend(visual_context_graph::owner_role_correction_roots(s));
+    sources.extend(source_presence_state::roots(s));sources.extend(visual_context_graph::owner_role_correction_roots(s));sources.extend(visual_context_graph::retained_event_concept_roots(s));
     sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
     sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
@@ -2343,6 +2343,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let _native_working_context=dialogue::native_working_context_scope();
     let mut syntax_scope=if let Some(id)=&host_identity{control_language_structure::joint_structure::exact_host_request_scope(id,q.get("checkpointReference").is_some())}else{control_language_structure::joint_structure::request_scope()};
     let _visual_graph_request_scope=visual_context_graph::request_scope();
+    let _visual_math_request_scope=control_perception_core::vision_narrative::exact_visual_computation_scope(q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20));
     let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
     if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
     let turns=grant.get("transitions").map(|v|v.as_u64().ok_or("E_TYPE: cognitive transition grant")).transpose()?.unwrap_or(8);

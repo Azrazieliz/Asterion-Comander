@@ -88,6 +88,7 @@ pub(super) fn learned_source_property_atoms(o:&Value)->Vec<Value>{source_unified
 pub(super) fn align_direct_pixel_reference(attributes:&[Value],phrase:&str,work:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{source_direct_pixel_projection::align_reference(attributes,phrase,work,c)}
 pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_unified_scene::owner_role_correction(s,grant,c)}
 pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::owner_role_correction_roots(s)}
+pub(super) fn retained_event_concept_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::retained_event_concept_roots(s)}
 pub(super) fn owner_role_concept_anchors(s:&Interaction)->Vec<Value>{source_unified_scene::owner_role_concept_anchors(s)}
 pub(super) fn remember_unified_scene(s:&mut Interaction,state:&Value){source_open_perceptual_concept::remember(s,&state["actualSharedOriginalSourceOpenConceptContext"]);source_perceptual_semantic_propositions::remember(s,&state["actualSharedOriginalSourceNativeSemanticPropositionContext"]);source_unlabeled_event_relations::remember(s,&state["actualSharedOriginalSourceUnlabeledEventRelations"]);source_unified_scene::remember(s,state)}
 /// Same scene cognition for a reviewed live/ordinary source without

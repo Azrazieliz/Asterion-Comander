@@ -51,6 +51,10 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
         !body["missingEvidence"].as_array().is_some_and(Vec::is_empty){
         return Err("E_SCOPE: exact complete source-derived workflow draft required".into());
     }
+    if body["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&q["reviewedDraftDigest"]!=draft["digest"]{
+        return Ok(json!({"state":"workflow-acquired-role-meaning-review-required","draft":draft,"externalEffectsAuthorized":false}));
+    }
+    discovery::acquired_role_transfer::validate_current(q,draft,c)?;
     let audit=&body["independentOriginalObjectiveCoverageReview"];
     let critical=audit["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
         .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true);
@@ -145,7 +149,7 @@ fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Optio
     // Only the ordinary native conversation's validated live profile
     // projection can affect bounded search order. A caller-supplied prior
     // JSON body cannot create an asserted actual execution.
-    if let Some(m)=input.as_object_mut(){m.remove("priorGoalExecutionProfiles");if profiles.is_none(){m.remove("priorStrategyPlanningChecks");m.remove("priorUnifiedExperienceGraph");}}
+    if let Some(m)=input.as_object_mut(){m.remove("priorGoalExecutionProfiles");if profiles.is_none(){m.remove("priorStrategyPlanningChecks");m.remove("priorUnifiedExperienceGraph");m.remove("actualContinualExperienceMemory");m.remove("actualHostRevalidatedDurableExperienceWitnesses");}}
     if let Some(profiles)=profiles{input["priorGoalExecutionProfiles"]=profiles.clone();}
     input["readMechanisms"]=catalog["descriptors"].clone();
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
@@ -166,7 +170,8 @@ fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Optio
     let unrepresented_hard_modifiers=literal_review["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
         .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true);
     let unresolved_constraints=input["nativeObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|a|!a.is_empty())||unrepresented_hard_modifiers;
-    if ready&&(reviewed||allow_local_compile&&!actual_sources&&!unresolved_constraints&&draft["body"]["originalObservedTransitionRecurrence"].is_null()){
+    if ready&&(reviewed||allow_local_compile&&!actual_sources&&!unresolved_constraints&&draft["body"]["originalObservedTransitionRecurrence"].is_null()&&draft["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]!=true){
+        discovery::acquired_role_transfer::validate_current(&input,&draft,c)?;
         if unresolved_constraints&&q["originalObjectiveConstraintsReviewed"]!=true{
             return Ok(json!({"state":"workflow-original-constraints-review-required","draft":draft,"partialGraph":graph,
                 "unresolvedClauses":input["nativeObjectiveAnalysis"]["constraintClauses"],"externalEffectsAuthorized":false}));
