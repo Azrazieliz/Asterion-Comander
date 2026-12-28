@@ -47,7 +47,7 @@ struct ClassRef{module:usize,name:String,import:Option<String>}
 #[derive(Clone)]
 struct Module{path:String,module_name:String,source:String,body:Vec<Value>}
 #[derive(Clone)]
-struct Method{symbol:String,definition:Value,receiver:String,arguments:Vec<String>,signature:String,shapes:BTreeMap<String,Value>,defaults:BTreeMap<String,Value>,docstring:Option<String>,synthetic:String}
+struct Method{symbol:String,definition:Value,receiver:String,arguments:Vec<String>,signature:String,shapes:BTreeMap<String,Value>,defaults:BTreeMap<String,Value>,docstring:Option<String>,synthetic:String,property:bool}
 #[derive(Clone,Default)]
 struct Member{shape:Option<Value>,nested:Option<ClassRef>,constructor:bool,writes:BTreeSet<String>,reads:BTreeSet<String>,sites:Vec<(String,(usize,usize))>}
 #[derive(Clone)]
@@ -99,7 +99,10 @@ fn infer_expr(v:&Value,params:&BTreeMap<String,Value>)->Option<Value>{
 fn attr<'a>(node:&'a Value,receiver:&str)->Option<&'a str>{(k(node)=="Attribute"&&name(&node["value"])==Some(receiver)).then(||node["attr"].as_str()).flatten()}
 fn fresh(source:&str,seed:&str)->String{let mut n=format!("__asterion_owned_{seed}");while source.contains(&n){n.push('_');}n}
 fn parse_method(module:&Module,class:&str,node:&Value)->Option<Method>{
- if k(node)!="FunctionDef"||node["decorator_list"].as_array().is_none_or(|a|!a.is_empty()){return None;}
+ if k(node)!="FunctionDef"{return None;}
+ let decorators=node["decorator_list"].as_array()?;let property=decorators.len()==1&&name(&decorators[0])==Some("property");
+ if !decorators.is_empty()&&!property{return None;}
+ if property{let mut rebound=false;for statement in &module.body{match k(statement){"FunctionDef"|"AsyncFunctionDef"|"ClassDef"=>rebound|=statement["name"]=="property","Import"|"ImportFrom"=>for alias in statement["names"].as_array().into_iter().flatten(){let raw=alias["name"].as_str().unwrap_or("");rebound|=alias["asname"].as_str().unwrap_or(raw)=="property"||raw=="*";},_=>walk(statement,&mut |part|{if name(part)==Some("property")&&k(&part["ctx"])=="Store"{rebound=true;}})}}if rebound{return None;}}
  let symbol=node["name"].as_str()?.to_owned();let args=&node["args"];
  if !args["vararg"].is_null()||!args["kwarg"].is_null(){return None;}
  let position=args["posonlyargs"].as_array()?.iter().chain(args["args"].as_array()?.iter()).collect::<Vec<_>>();
@@ -113,7 +116,7 @@ fn parse_method(module:&Module,class:&str,node:&Value)->Option<Method>{
   names.push(n);signature.push(term);
   if i+1==args["posonlyargs"].as_array()?.len(){signature.push("/".into());}
  }
- let kw=args["kwonlyargs"].as_array()?;let kw_defaults=args["kw_defaults"].as_array()?;if kw.len()!=kw_defaults.len(){return None;}
+ let kw=args["kwonlyargs"].as_array()?;let kw_defaults=args["kw_defaults"].as_array()?;if kw.len()!=kw_defaults.len(){return None;}if property&&(position.len()!=1||!kw.is_empty()){return None;}
  if !kw.is_empty(){signature.push("*".into());}
  for(a,d)in kw.iter().zip(kw_defaults){
   let n=a["arg"].as_str()?.to_owned();let mut term=n.clone();if !a["annotation"].is_null(){if let Some(t)=source_projection::python_annotation(&a["annotation"],0){shapes.insert(n.clone(),t);}}
@@ -121,7 +124,7 @@ fn parse_method(module:&Module,class:&str,node:&Value)->Option<Method>{
   names.push(n);signature.push(term);
  }
  let synthetic=fresh(&module.source,&format!("{}_{}",class,symbol));
- Some(Method{symbol,definition:node.clone(),receiver,arguments:names,signature:signature.join(", "),shapes,defaults:known_defaults,docstring:doc(node),synthetic})
+ Some(Method{symbol,definition:node.clone(),receiver,arguments:names,signature:signature.join(", "),shapes,defaults:known_defaults,docstring:doc(node),synthetic,property})
 }
 fn inventory(modules:&[Module],b:&mut Budget,c:&AtomicBool)->R<BTreeMap<(usize,String),Class>>{
  let mut classes=BTreeMap::new();
@@ -190,10 +193,10 @@ impl Lower<'_>{
  fn method_call(&self,func:&Value)->Option<(ClassRef,String,Option<String>)>{
   if k(func)!="Attribute"{return None;}
   let method=func["attr"].as_str()?.to_owned();
-  if name(&func["value"])==Some(self.method.receiver.as_str())&&self.class.methods.contains_key(&method){return Some((self.class.reference.clone(),method,None));}
+  if name(&func["value"])==Some(self.method.receiver.as_str())&&self.class.methods.get(&method).is_some_and(|m|!m.property){return Some((self.class.reference.clone(),method,None));}
   let field=attr(&func["value"],&self.method.receiver)?;
   let nested=self.class.members.get(field)?.nested.clone()?;
-  if self.class_at(&nested)?.methods.contains_key(&method){Some((nested,method,Some(field.into())))}else{None}
+  if self.class_at(&nested)?.methods.get(&method).is_some_and(|m|!m.property){Some((nested,method,Some(field.into())))}else{None}
  }
  fn altered_constructor(&self,func:&Value)->Option<ClassRef>{let r=resolve_class(self.modules,self.class.reference.module,func)?;self.class_at(&r).filter(|c|c.methods.contains_key("__init__")).map(|_|r)}
  fn operation_name(&mut self,r:&ClassRef,method:&str)->R<String>{
@@ -216,8 +219,9 @@ impl Lower<'_>{
   }
   Ok(args)
  }
+ fn property_read(&self,v:&Value)->Option<String>{if k(&v["ctx"])!="Load"{return None;}let field=attr(v,&self.method.receiver)?;self.class.methods.get(field).filter(|m|m.property).map(|m|m.symbol.clone())}
  fn effectful_expression(&self,v:&Value)->bool{
-  let mut found=false;walk(v,&mut |node|{if k(node)=="Call"&&(self.method_call(&node["func"]).is_some()||self.altered_constructor(&node["func"]).is_some()||self.collection_effect_call(node)){found=true;}});
+  let mut found=false;walk(v,&mut |node|{if self.property_read(node).is_some()||k(node)=="Call"&&(self.method_call(&node["func"]).is_some()||self.altered_constructor(&node["func"]).is_some()||self.collection_effect_call(node)){found=true;}});
   found
  }
  fn eager_value(&mut self,v:&Value,pre:&mut Vec<String>)->R<String>{
@@ -230,9 +234,45 @@ impl Lower<'_>{
      let operator=match k(&v["op"]){"Add"=>"+","Sub"=>"-","Mult"=>"*","Div"=>"/","FloorDiv"=>"//","Mod"=>"%","BitOr"=>"|",_=>return Err("E_SCOPE: original stateful binary operand order unresolved".into())};
      let a=self.eager_value(&v["left"],pre)?;let z=self.eager_value(&v["right"],pre)?;return Ok(format!("({a}) {operator} ({z})"));
     },
-    "Compare" if v["comparators"].as_array().is_some_and(|r|r.len()==1)=>{
-     let operator=match k(&v["ops"][0]){"Eq"=>"==","NotEq"=>"!=","Lt"=>"<","LtE"=>"<=","Gt"=>">","GtE"=>">=","In"=>"in","NotIn"=>"not in","Is"=>"is","IsNot"=>"is not",_=>return Err("E_SCOPE: original stateful comparison operator unresolved".into())};
-     let a=self.eager_value(&v["left"],pre)?;let z=self.eager_value(&v["comparators"][0],pre)?;return Ok(format!("({a}) {operator} ({z})"));
+    "Compare"=>{
+     let comparisons=v["comparators"].as_array().filter(|a|!a.is_empty()).ok_or("E_SCOPE: original stateful comparison operands")?;
+     let operators=v["ops"].as_array().filter(|a|a.len()==comparisons.len()).ok_or("E_SCOPE: original stateful comparison operators")?;
+     let mut left=self.eager_value(&v["left"],pre)?;let result=self.temp("chained_comparison_result");
+     for(i,(right,operator))in comparisons.iter().zip(operators).enumerate(){
+      let op=match k(operator){"Eq"=>"==","NotEq"=>"!=","Lt"=>"<","LtE"=>"<=","Gt"=>">","GtE"=>">=","In"=>"in","NotIn"=>"not in","Is"=>"is","IsNot"=>"is not",_=>return Err("E_SCOPE: original stateful comparison operator unresolved".into())};
+      let mut branch=vec![];let right=self.eager_value(right,&mut branch)?;branch.push(format!("{result} = ({left}) {op} ({right})"));
+      if i==0{pre.extend(branch);}else{pre.push(format!("{}if {result}:","    ".repeat(i-1)));pre.extend(branch.into_iter().map(|line|format!("{}{line}","    ".repeat(i))));}
+      // Each comparator operand is evaluated once. Its value is reused as
+      // the next comparison's left operand only when the prefix succeeds.
+      left=right;
+     }
+     return Ok(result);
+    },
+    "BoolOp"=>{
+     let operands=v["values"].as_array().filter(|a|a.len()>=2).ok_or("E_SCOPE: original stateful Boolean operands")?;
+     let and=match k(&v["op"]){"And"=>true,"Or"=>false,_=>return Err("E_SCOPE: original stateful Boolean connective unresolved".into())};
+     let result=self.temp("short_circuit_operand");let first=self.eager_value(&operands[0],pre)?;pre.push(format!("{result} = {first}"));
+     for (i,operand) in operands[1..].iter().enumerate(){
+      let mut branch=vec![];let selected=self.eager_value(operand,&mut branch)?;branch.push(format!("{result} = {selected}"));
+      let indentation="    ".repeat(i);pre.push(if and{format!("{indentation}if {result}:")}else{format!("{indentation}if not ({result}):")});pre.extend(branch.into_iter().map(|line|format!("{indentation}    {line}")));
+     }
+     return Ok(result);
+    },
+    "IfExp"=>{
+     let condition=self.eager_value(&v["test"],pre)?;let result=self.temp("conditional_expression_result");
+     let mut yes=vec![];let selected=self.eager_value(&v["body"],&mut yes)?;yes.push(format!("{result} = {selected}"));
+     let mut no=vec![];let selected=self.eager_value(&v["orelse"],&mut no)?;no.push(format!("{result} = {selected}"));
+     pre.push(format!("if {condition}:"));pre.extend(yes.into_iter().map(|line|format!("    {line}")));
+     pre.push("else:".into());pre.extend(no.into_iter().map(|line|format!("    {line}")));return Ok(result);
+    },
+    "Dict"=>{
+     let keys=v["keys"].as_array().ok_or("E_SCOPE: original stateful dictionary keys")?;let values=v["values"].as_array().filter(|r|r.len()==keys.len()).ok_or("E_SCOPE: original stateful dictionary values")?;
+     let result=self.temp("ordered_dictionary_construction");pre.push(format!("{result} = {{}}"));
+     for (key,value)in keys.iter().zip(values){
+      if key.is_null(){let value=self.eager_value(value,pre)?;pre.push(format!("{result} = {{**{result}, **({value})}}"));}
+      else{let key=self.eager_value(key,pre)?;let value=self.eager_value(value,pre)?;pre.push(format!("{result} = {{**{result}, {key}: {value}}}"));}
+     }
+     return Ok(result);
     },
     "UnaryOp"=>{
      let operator=match k(&v["op"]){"Not"=>"not ","USub"=>"-","UAdd"=>"+",_=>return Err("E_SCOPE: original unary state operation unresolved".into())};
@@ -246,10 +286,10 @@ impl Lower<'_>{
     },
     "Subscript"=>{let a=self.eager_value(&v["value"],pre)?;let z=self.eager_value(&v["slice"],pre)?;return Ok(format!("{a}[{z}]"));},
     "List"|"Tuple"=>{
-     let mut values=vec![];for row in v["elts"].as_array().ok_or("E_SCOPE: original object collection operands")?{values.push(self.eager_value(row,pre)?);}
+     let mut values=vec![];for row in v["elts"].as_array().ok_or("E_SCOPE: original object collection operands")?{if k(row)=="Starred"{return Err("E_SCOPE: original stateful starred collection construction requires exact iterable expansion".into());}values.push(self.eager_value(row,pre)?);}
      return Ok(if k(v)=="List"{format!("[{}]",values.join(", "))}else{format!("({},)",values.join(", "))});
     },
-    "Call"=>{},
+    "Call"|"Attribute"=>{},
     _=>return Err("E_SCOPE: original stateful nested expression needs explicit conditional/evaluation-order lowering".into())
    }
   }
@@ -286,6 +326,12 @@ impl Lower<'_>{
     let(a,z)=span(self.source(),v).ok_or("E_SCOPE: exact original constructor call span")?;edits.push((a,z,format!("{result}['state']")));return Ok(());
    }
   }
+  if let Some(property)=self.property_read(v){
+   if lazy{return Err("E_SCOPE: original property getter in unsupported lazy expression requires conditional state threading".into());}
+   let owner=self.class.reference.clone();let operation=self.operation_name(&owner,&property)?;let result=self.temp("owned_property_result");
+   pre.push(format!("{result} = {operation}({})",self.state));pre.push(format!("{} = {result}['state']",self.state));
+   let(a,z)=span(self.source(),v).ok_or("E_SCOPE: exact source property getter access")?;edits.push((a,z,format!("{result}['result']")));return Ok(());
+  }
   if let Some(field)=attr(v,&self.method.receiver){
    if self.class.methods.contains_key(field){return Err("E_SCOPE: bound original methods cannot escape the explicit source state protocol".into());}
    let(a,z)=span(self.source(),v).ok_or("E_SCOPE: exact original receiver member span")?;edits.push((a,z,self.state_field(field)));return Ok(());
@@ -296,7 +342,7 @@ impl Lower<'_>{
   let kids=children(v,self.source());for child in kids{self.expression_edits(child,pre,edits,lazy)?;}Ok(())
  }
  fn write_target(&mut self,target:&Value,value:&str,depth:usize,lines:&mut Vec<String>)->R<()>{
-  if let Some(field)=attr(target,&self.method.receiver){Self::indent(lines,depth,&self.update_field(field,value));return Ok(());}
+  if let Some(field)=attr(target,&self.method.receiver){if self.class.methods.get(field).is_some_and(|m|m.property){return Err("E_SCOPE: original property setter/descriptors require their own source effect semantics".into());}Self::indent(lines,depth,&self.update_field(field,value));return Ok(());}
   if k(target)=="Subscript"{
    if let Some(field)=attr(&target["value"],&self.method.receiver){
     let key_name=self.temp("member_key");let value_name=self.temp("member_value");
@@ -740,9 +786,12 @@ fn validate_repair(q:&Value,objective:&str,original:&Value,class:&Class,prior_li
  // argument partition and fresh reachable state trajectory, and compare
  // the original operation at exactly those newly reached concrete inputs.
  let mut fresh_rows=vec![];let mut fresh_improvements=0usize;let mut fresh_regressions=0usize;let mut fresh_contracts=0usize;
- let initial=run_constructor(new_class,&linked,&protocol,&modules,&classes,q["grant"]["maxOwnedObjectConstructorInputs"].as_u64().unwrap_or(8),memory/2,b,c,&mut BTreeSet::new(),true)?;
  let mut prospective=q.clone();let requested=q["grant"]["maxOwnedObjectProtocolTransitions"].as_u64().unwrap_or(128);prospective["grant"]["maxOwnedObjectProtocolTransitions"]=json!(requested.div_ceil(2));
- let fresh=study(&prospective,objective,new_class,&linked,initial,memory/2,b,c,true)?;
+ // Fresh observation and differential comparison share the existing grant.
+ // Do not let trajectory expansion consume every unit of comparison work.
+ let mut fresh_budget=b.investigation_slice(2)?;
+ let fresh_result=(||->R<Study>{let initial=run_constructor(new_class,&linked,&protocol,&modules,&classes,q["grant"]["maxOwnedObjectConstructorInputs"].as_u64().unwrap_or(8),memory/2,&mut fresh_budget,c,&mut BTreeSet::new(),true)?;study(&prospective,objective,new_class,&linked,initial,memory/2,&mut fresh_budget,c,true)})();
+ b.settle_investigation(&fresh_budget)?;let fresh=fresh_result?;
  let fit_keys=observation.transitions.iter().map(|r|json!([r["actualOriginalMethod"],r["actualOriginalPreState"],r["actualMethodArguments"]]).to_string()).collect::<BTreeSet<_>>();
  for row in fresh.transitions{
   let key=json!([row["actualOriginalMethod"],row["actualOriginalPreState"],row["actualMethodArguments"]]).to_string();if fit_keys.contains(&key){continue;}
@@ -773,7 +822,7 @@ fn validate_repair(q:&Value,objective:&str,original:&Value,class:&Class,prior_li
  let old=original["files"].as_array().unwrap().iter().find(|r|r["path"]==edit.path).unwrap();
  let new=revised["files"].as_array().unwrap().iter().find(|r|r["path"]==edit.path).unwrap();
  let proposal=json!({"path":edit.path,"beforeSha256":sha(old["source"].as_str().unwrap_or("")),"afterSha256":sha(new["source"].as_str().unwrap_or("")),"replacementSource":new["source"],"patch":{"startByte":edit.start,"endByte":edit.end,"before":edit.before,"after":edit.after},"actualExactOriginalSourceRepair":true,"actualRepairedOwnedObjectSourceReopened":true,"actualActivationAuthorized":false});
- Ok(Some(json!({"actualNativeObjectProtocolSourceRepair":edit.reason,"actualSourceRepairCandidateDigest":digest("control.original-object-protocol-source-repair",&proposal)?,"actualSourceTransaction":proposal,"actualOriginalSourceBehaviorImprovementObservations":observations,"actualPreviouslyRejectedSourceTransitionsReopened":improvements,"actualPreviouslySuccessfulSourceTransitionRegressions":regressions,"actualFreshProspectiveSourceTrajectoryObservations":fresh_rows,"actualFreshProspectiveStateContractAssessments":fresh_contracts,"actualFreshProspectiveSourceImprovements":fresh_improvements,"actualFreshProspectiveSourceRegressions":fresh_regressions,"actualFreshProspectiveSourceTrajectoryIndependentFromFitInputs":true,"actualOwnerIntentIndependentlyEstablished":false,"actualHostCompilationEstablished":false,"actualExistingAuthoredTestsOpened":false})))
+ Ok(Some(json!({"actualNativeObjectProtocolSourceRepair":edit.reason,"actualSourceRepairCandidateDigest":digest("control.original-object-protocol-source-repair",&proposal)?,"actualSourceTransaction":proposal,"actualOriginalSourceBehaviorImprovementObservations":observations,"actualPreviouslyRejectedSourceTransitionsReopened":improvements,"actualPreviouslySuccessfulSourceTransitionRegressions":regressions,"actualFreshProspectiveSourceTrajectoryObservations":fresh_rows,"actualFreshProspectiveStateContractAssessments":fresh_contracts,"actualFreshProspectiveSourceImprovements":fresh_improvements,"actualFreshProspectiveSourceRegressions":fresh_regressions,"actualFreshProspectiveSourceTrajectoryIndependentFromFitInputs":!fresh_rows.is_empty(),"actualFreshIndependentObjectStateTransitionCompetenceWitnessed":fresh_contracts>0&&!fresh_rows.is_empty(),"actualOwnerIntentIndependentlyEstablished":false,"actualHostCompilationEstablished":false,"actualExistingAuthoredTestsOpened":false})))
 }
 fn repair_observed_signature(candidate:&Value)->R<String>{
  let mut fit=candidate["actualOriginalSourceBehaviorImprovementObservations"].as_array().into_iter().flatten().map(|r|json!([r["actualOriginalMethod"],r["actualOriginalPreState"],r["actualSourceArguments"],r["actualReopenedOriginalCandidateSourceOutput"],r["actualKnownOriginalSourceBehaviorPreserved"]]).to_string()).collect::<Vec<_>>();fit.sort();
@@ -810,10 +859,15 @@ pub(super) fn investigate(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool
  for(score,class)in targets{
   if strongest>0&&score<strongest{continue;}
   let (linked,blockers)=link_methods(&protocol,&modules,class,objective,memory/4,&mut b,c)?;
-  let initial=run_constructor(class,&linked,&protocol,&modules,&classes,q["grant"]["maxOwnedObjectConstructorInputs"].as_u64().unwrap_or(8),memory/2,&mut b,c,&mut BTreeSet::new(),false)?;
-  let observation=study(q,objective,class,&linked,initial,memory/2,&mut b,c,false)?;
+  // Reserve source invention and candidate re-opening work before broad
+  // trajectory exploration. The child grant is settled on actual native
+  // work; no new execution allowance or arbitrary capability ceiling.
+  let mut exploration=if q["diagnoseOnly"]==true{b.investigation_slice(1)?}else{b.investigation_slice(3)?};
+  let observation_result=(||->R<Study>{let initial=run_constructor(class,&linked,&protocol,&modules,&classes,q["grant"]["maxOwnedObjectConstructorInputs"].as_u64().unwrap_or(8),memory/2,&mut exploration,c,&mut BTreeSet::new(),false)?;study(q,objective,class,&linked,initial,memory/2,&mut exploration,c,false)})();
+  b.settle_investigation(&exploration)?;
+  let observation=match observation_result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{reports.push(json!({"actualOriginalSourceObjectClass":class.reference.name,"actualOriginalSourcePath":modules[class.reference.module].path,"actualNativeOriginalObjectExplorationResourceBoundary":e,"actualOriginalObjectSourceLinkageBlockers":blockers}));continue;},Err(e)=>return Err(e)};
   let member_evidence=class.members.iter().map(|(name,role)|json!({"originalMember":name,"actualOriginalMemberTypeHypothesis":role.shape,"actualOriginalConstructorWrite":role.constructor,"actualOriginalMethodReaders":role.reads,"actualOriginalMethodWriters":role.writes,"actualOriginalImportedOwnedObjectRole":role.nested.as_ref().map(|r|json!({"originalSourcePath":modules[r.module].path,"originalClass":r.name}))})).collect::<Vec<_>>();
-  let mut report=json!({"actualOriginalSourceObjectClass":class.reference.name,"actualOriginalSourcePath":modules[class.reference.module].path,"actualOriginalClassDocstring":doc(&class.definition),"actualOriginalMemberStateRoles":member_evidence,"actualOriginalExecutableMethodBoundaries":linked.values().map(|m|json!({"actualOriginalMethod":m.original,"actualOriginalStateInputRole":class.state_name,"actualSyntheticSourceEntry":m.entry,"actualOriginalMethodArgumentShape":m.argument_shape,"actualOriginalNativeMethodProgramDigest":m.linked["programDigest"],"actualActualOriginalSourceMethodContracts":m.source_contracts,"actualOriginalIndependentStateTransitionContracts":m.state_contracts})).collect::<Vec<_>>(),"actualOriginalSourceStateProjection":object_state_shape(class),"actualOriginalNativeInitialObjectStates":observation.initial,"actualOriginalNativeObjectStateTransitions":observation.transitions,"actualPendingSourceObjectStateFrontier":observation.pending,"actualOriginalObjectSourceLinkageBlockers":blockers,"actualSourceStatefulIdentityAliasingIndependentlyEstablished":false,"actualHostCompilationEstablished":false});
+  let mut report=json!({"actualOriginalSourceObjectClass":class.reference.name,"actualOriginalSourcePath":modules[class.reference.module].path,"actualOriginalClassDocstring":doc(&class.definition),"actualOriginalMemberStateRoles":member_evidence,"actualOriginalExecutableMethodBoundaries":linked.values().map(|m|json!({"actualOriginalMethod":m.original,"actualOriginalSourcePropertyGetter":class.methods.get(&m.original).is_some_and(|r|r.property),"actualOriginalStateInputRole":class.state_name,"actualSyntheticSourceEntry":m.entry,"actualOriginalMethodArgumentShape":m.argument_shape,"actualOriginalNativeMethodProgramDigest":m.linked["programDigest"],"actualActualOriginalSourceMethodContracts":m.source_contracts,"actualOriginalIndependentStateTransitionContracts":m.state_contracts})).collect::<Vec<_>>(),"actualOriginalSourceStateProjection":object_state_shape(class),"actualOriginalNativeInitialObjectStates":observation.initial,"actualOriginalNativeObjectStateTransitions":observation.transitions,"actualPendingSourceObjectStateFrontier":observation.pending,"actualOriginalObjectSourceLinkageBlockers":blockers,"actualSourceStatefulIdentityAliasingIndependentlyEstablished":false,"actualHostCompilationEstablished":false});
   if q["diagnoseOnly"]!=true{
    let mut edits=member_repairs(class,&modules[class.reference.module],&observation);
    edits.extend(repository_object_state_reify::candidates(class,&modules[class.reference.module],&linked,&observation));
@@ -825,9 +879,12 @@ pub(super) fn investigate(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool
      edits=match causal_method_repairs(q,class,&modules[class.reference.module],&protocol,&linked,&observation,memory/4,&mut b,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{report["actualSourceMethodCausalConstructionUnresolved"]=json!(e);vec![]}};total+=edits.len();
     }
     edits.sort_by_key(|e|(std::cmp::Reverse(e.reason["actualStateRelationContradictionsObserved"].as_u64().unwrap_or(0)),edit_distance(&e.before,&e.after),e.start));
-    for edit in std::mem::take(&mut edits){
+    let candidate_hypotheses=std::mem::take(&mut edits);let hypothesis_count=candidate_hypotheses.len();
+    for (ordinal,edit) in candidate_hypotheses.into_iter().enumerate(){
      if !seen_edits.insert((edit.path.clone(),edit.start,edit.end,edit.after.clone())){continue;}
-     let candidate=match validate_repair(q,objective,snapshot,class,&linked,&observation,&edit,memory/2,&mut b,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{report["actualSourceRepairCandidateEvaluationResourceBoundary"]=json!(e);break;},Err(_)=>None};
+     let divisor=if ordinal+1<hypothesis_count{2}else{1};let mut candidate_budget=match b.investigation_slice(divisor){Ok(v)=>v,Err(e)=>{report["actualSourceRepairCandidateEvaluationResourceBoundary"]=json!(e);break;}};
+     let evaluation=validate_repair(q,objective,snapshot,class,&linked,&observation,&edit,memory/2,&mut candidate_budget,c);b.settle_investigation(&candidate_budget)?;
+     let candidate=match evaluation{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{report["actualSourceRepairCandidateEvaluationResourceBoundary"]=json!(e);continue;},Err(_)=>None};
      if let Some(v)=candidate{repairs.push(v);}
     }
    }

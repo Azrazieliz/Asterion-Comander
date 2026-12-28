@@ -211,7 +211,7 @@ pub(super) fn verified_record(s:&Interaction,r:&Value)->bool{
  if !valid(r)||r["projectScope"]!=json!(super::super::meaning_context::project_identity(s)){return false;}
  let Some(source)=r["originalSource"].as_str()else{return false;};let Some(text)=r["originalText"].as_str()else{return false;};
  if r["originalSourceTextSha256"]!=asterion_store::persistence::hash(text.as_bytes())||r["conditionalGoalReading"]["allOriginalSourceTokensRepresented"]!=true{return false;}
- if source==s.source{return text==s.text&&r["originalSourceOffset"].as_u64()==Some(s.source_text_origin_offset);}
+ if source==s.source&&text==s.text&&r["originalSourceOffset"].as_u64()==Some(s.source_text_origin_offset){return true;}
  super::conversation_graph::entries(s).into_iter().any(|e|e["originalSource"]==source&&e["originalText"]==text&&e["originalUtteranceByteSpan"][0]==r["originalSourceOffset"])
 }
 pub(super) fn rows(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)).cloned().collect()}

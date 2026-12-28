@@ -146,6 +146,10 @@ pub(super) fn inventory(scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(Str
             }
         }
     }
+    // Current owner corrections are original source-specific signed meaning.
+    // They can revise an earlier exact source goal even without a new camera
+    // frame, while remaining distinct from physically observed facts.
+    for (id,o) in scene["occurrences"].as_object().into_iter().flatten(){for r in o["sourceAttributes"].as_array().into_iter().flatten().filter_map(|a|a.get("actualOwnerAttributedSourceRoleCorrection")){stop(c)?;if *work==0{return Ok(out);}*work-=1;let(Some(label),Some(source),Some(text))=(r["actualOwnerAttributedRolePhrase"].as_str(),r["actualOriginalOwnerUtteranceSource"].as_str(),r["actualOriginalOwnerUtterance"].as_str())else{continue;};if !live.roots.contains(source)||!registered_utterance(source)||r["actualOriginalOwnerUtteranceSha256"]!=exact_hash(text)||r["actualOriginalSourceOccurrenceId"]!=id.as_str()||r["actualExactOriginalSourceOccurrenceDigest"]!=occurrence_pin(o)||anchor(scene,id,live,docs).is_none(){continue;}let Some(refs)=refs_of(&o["sourceFacts"],live,docs).filter(|r|!r.is_empty())else{continue;};let mut roots=refs.iter().filter_map(|v|v["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();roots.insert(source.into());for predicate in ["instance_of","type"]{add(&mut out,Atom{predicate:predicate.into(),arguments:vec![json!(id),json!(label)],negative:r["actualOwnerAttributedRoleNegativePolarity"]==true},refs.clone(),roots.clone(),None,"exact-owner-attributed-source-role-revision-not-world-fact",hash(r),false,wanted);}}}
     // Use the ordinary conditional native proof inventory, including
     // cross-coordinate/source inference. A proof receipt with an expired
     // source or no exact live original premise cannot revise an episode.

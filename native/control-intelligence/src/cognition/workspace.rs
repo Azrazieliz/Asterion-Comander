@@ -2421,7 +2421,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let observer_wall_ms=observer_started.elapsed().as_secs_f64()*1000.;
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-    if let Some(text)=s.answers["sourceConversationalTurnPlan"]["compositionalDirectAnswer"]["text"].as_str().filter(|v|!v.is_empty()){
+    if let Some(text)=s.answers["sourceConversationalTurnPlan"]["compositionalDirectAnswer"]["text"].as_str().filter(|v|!v.is_empty()&&!(s.meaning["act"]=="source-knowledge-change-review"&&s.answers["actualNativeSourceRevisionImplications"]["actualCompleteReachabilityOfCurrentProofGraph"]==true)){
         let supplemental=s.responses.iter().filter(|r|r["basis"].as_str().is_some_and(|b|matches!(b,"source-task-continuity"|"grounded-conversation-purpose-reassessment"|"source-deliberation-portfolio"|"native-typed-next-inquiry"|"source-partial-turn-clarification"|"earlier-competing-intent-reassessment"|"frozen-source-hypothesis-evaluation"|"native-adaptive-source-rhetorical-plan"))).filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
         answer=if supplemental.is_empty(){text.to_owned()}else{format!("{text}\n{supplemental}")};
     }

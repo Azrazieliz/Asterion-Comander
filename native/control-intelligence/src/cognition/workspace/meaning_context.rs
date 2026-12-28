@@ -152,7 +152,7 @@ fn conditional_goal_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&C
  let reading=&r["conditionalGoalReading"];let Some(atoms)=actual_atoms(&reading["desiredContent"]["atoms"])else{return Ok(None);};
  let binder=digest("control.meaning.original-conditional-goal-binding",&json!([source,r["conditionalGoalIdentity"],reading["originalSourceObligationContract"]]))?;
  let goal_scope=scope(s,ScopeMode::Desired,source,&binder,language,None)?;
- let pin=if source==s.source{current_pin.to_owned()}else{g.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(hash(text)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:Some(binder),original_byte_span:Some([offset,offset.saturating_add(text.len() as u64)]),original_time_interval_us:None,model_revision:None,receipt_digest:r["digest"].as_str().map(str::to_owned)})?};
+ let current_original=source==s.source&&text==s.text&&offset==s.source_text_origin_offset;let pin=if current_original{current_pin.to_owned()}else{g.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(hash(text)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:Some(binder),original_byte_span:Some([offset,offset.saturating_add(text.len() as u64)]),original_time_interval_us:None,model_revision:None,receipt_digest:r["digest"].as_str().map(str::to_owned)})?};
  let desired=atoms_expression(g,&goal_scope,&atoms,Qualification::Desired,&pin)?;
  let force_unknown=reading["actualVolitionalForceUnresolved"]==true;let negative=reading["matrixNegated"]==true;
  let desired=if force_unknown||negative{expr(g,&goal_scope,Expression::Modal{forces:vec![if force_unknown{"owner-volitional-force-unresolved".into()}else{"negative-owner-volitional-content".into()}],content:desired,negation_scopes:if negative{vec!["volitional-matrix".into()]}else{vec![]},condition:None,authority_term:None},Qualification::Desired,&pin)?}else{desired};
@@ -164,7 +164,7 @@ fn conditional_goal_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&C
  let condition=if matches!(kind,"sufficient-trigger"|"necessary-condition"){Expression::Conditional{guard,consequence,source_operator:Some(operator),necessary_only:kind=="necessary-condition"}}else{Expression::Modal{forces:vec![operator],content:consequence,negation_scopes:vec![],condition:Some(guard),authority_term:None}};
  conditions.push(expr(g,&goal_scope,condition,Qualification::Hypothetical,&pin)?);}
  let original=expr(g,&goal_scope,Expression::Goal{desired,conditions,constraints:vec![]},Qualification::Desired,&pin)?;
- if source==s.source{return Ok(Some(original));}
+ if current_original{return Ok(Some(original));}
  Ok(Some(expr(g,sc,Expression::Attributed{content:original,attribution:source.into()},Qualification::Desired,current_pin)?))
 }
 /// A deliberated conjunction is a desired object, rather than a set of

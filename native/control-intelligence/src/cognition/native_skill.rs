@@ -320,6 +320,8 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
             for row in rows{if evidence_support(row)?!=*row{return Err("E_INTEGRITY: native skill original source support changed".into());}}
         }
         super::goal_competence_acquisition::validate_retained_abstraction_manifest(s,b)?;
+        if let Some(manifest)=s.get("actualQualifiedBehavioralOperatorManifest"){super::goal_competence_acquisition::validate_behavioral_operator_manifest(s,manifest)?;}
+        if let Some(manifest)=s.get("actualHistoricalQualifiedBehavioralOperatorManifest"){super::goal_competence_acquisition::validate_historical_behavioral_operator_manifest(s,b,manifest)?;}
         let mut paths=BTreeSet::new();input_paths(&s["program"],&mut paths);if s["sourceInputPaths"]!=json!(paths){return Err("E_INTEGRITY: native skill source input paths changed".into());}
     }
     let links=b["links"].as_array().ok_or("E_TYPE: native skill links")?;validate_links(stages,links)?;
@@ -333,6 +335,12 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
 pub(super) fn attach_qualified_abstraction_manifest(cap:&Value,manifest:&Value,memory:u64)->Result<Value,String>{
  validate_capsule(cap)?;let mut body=cap["body"].clone();let stages=body["stages"].as_array_mut().filter(|a|a.len()==1).ok_or("E_SCOPE: exact original abstraction carrier stage")?;
  stages[0]["actualQualifiedReusableAbstractionManifest"]=manifest.clone();let result=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&result)?;bound_size(&result,memory)?;Ok(result)
+}
+/// Attach the compact executable anonymous operator only after its exact
+/// current carrier has passed the protected original independent outcome.
+pub(super) fn attach_qualified_behavioral_operator(cap:&Value,manifest:&Value,memory:u64)->Result<Value,String>{
+ validate_capsule(cap)?;let mut body=cap["body"].clone();let stages=body["stages"].as_array_mut().filter(|a|a.len()==1).ok_or("E_SCOPE: exact behavioral operator carrier stage")?;
+ stages[0]["actualQualifiedBehavioralOperatorManifest"]=manifest.clone();let result=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&result)?;bound_size(&result,memory)?;Ok(result)
 }
 /// A transferable recurrent role contract is derived only after the actual
 /// frozen local transition passed separately observed original transition
@@ -493,11 +501,12 @@ pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&
         let output=shape(&examples.iter().map(|r|&r["output"]).collect::<Vec<_>>())?;
         let sources=support.iter().map(|r|{let row=json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":if r["partition"]=="construction-replay"{"construction"}else{"independent-assessment"}});evidence_support(&row)}).collect::<Result<Vec<_>,String>>()?;
         let carried=super::goal_competence_acquisition::rebase_historical_abstraction(s,origin,origin_lease_digest,historical)?;
+        let carried_behavior=super::goal_competence_acquisition::rebase_historical_behavioral_operator(s,origin,origin_lease_digest,historical)?;
         let mut rebased_stage=json!({"id":id,"sourceRoot":source,"sourceObjective":objective,"sourceCandidateDigest":pin("control.native-skill.destination-program",&json!({"originProgramDigest":s["programDigest"],"destinationSource":source,"freshSourceEvidence":sources}))?,
             "program":s["program"],"programDigest":s["programDigest"],"inputShape":input,"outputShape":output,"sourceInputPaths":s["sourceInputPaths"],
             "sourceExamples":examples,"sourceExamplesReplayed":fresh.len(),"sourceExamplesAreExecutablePredictions":true,
             "predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false,"originalEvidenceSources":sources,
-            "distinctFreshStageInputCount":distinct.len()});if carried.is_object(){rebased_stage["actualHistoricalQualifiedAbstractionCarrier"]=carried;}stages.push(rebased_stage);
+            "distinctFreshStageInputCount":distinct.len()});if carried.is_object(){rebased_stage["actualHistoricalQualifiedAbstractionCarrier"]=carried;}if carried_behavior.is_object(){rebased_stage["actualHistoricalQualifiedBehavioralOperatorManifest"]=carried_behavior;}stages.push(rebased_stage);
     }
     let mut links=Vec::new();
     for link in original["links"].as_array().unwrap(){links.push(link_record(&stages,link,"requalified-destination-original-program-link")?);}

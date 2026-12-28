@@ -15,6 +15,7 @@ struct Bridge {
     references: Vec<SourceRef>,
     witness: Value,
     scopes: Vec<Scope>,
+    owner_sources:BTreeSet<String>,
 }
 struct Component {
     scopes: BTreeSet<Scope>,
@@ -57,7 +58,7 @@ fn add_bridge(
             "actualOriginalCoordinateScopes":scopes,
             "actualOriginalSourceAssociationWitness":witness,
             "noCrossCoordinateMeasurementOrPhysicalIdentityTransfer":true}),
-        scopes,
+        scopes,owner_sources:BTreeSet::new(),
     });
 }
 
@@ -222,6 +223,7 @@ pub(super) fn analyze<F>(
     vocabulary:&BTreeSet<String>, all_rules:&[Rule], goal_atoms:&[Atom], current_native_goal_exists:bool,
     prior:&source_native_continuing_goal_activation::WorldActivation,
     mechanism:&source_native_spatiotemporal_mechanism::Grounding,
+    context_rules:&source_native_revision_sensitive_context_rules::Grounding,
     memory:u64, remaining:&mut u64, c:&AtomicBool, mut local:F,
 )->Result<(Vec<Value>,Vec<Value>,Vec<Value>),String>
 where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
@@ -237,8 +239,9 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         stop(c)?;if *remaining==0{all_bridges=false;break;}*remaining-=1;
         if p.refs.is_empty()||!lexicon.contains(&p.atom.predicate)||p.atom.validate(true).is_err(){continue;}
         let Some(scopes)=membership(scene,&p.subjects)else{continue;};
-        links.push(Bridge{fact:p.atom.clone(),references:complete_references(scene,&p.subjects,&p.refs),scopes:scopes.clone(),witness:json!({"actualNativeCrossScopeSourcePremise":true,"actualOriginalSourceOccurrenceIds":p.subjects,"actualOriginalCoordinateScopes":scopes,"actualOriginalGuardedSourceSpatiotemporalAssociationWitness":p.witness,"conditionalClockBoundariesNotNumericalTimeConversionOrPhysicalCausalProof":true})});
+        links.push(Bridge{fact:p.atom.clone(),references:complete_references(scene,&p.subjects,&p.refs),scopes:scopes.clone(),owner_sources:BTreeSet::new(),witness:json!({"actualNativeCrossScopeSourcePremise":true,"actualOriginalSourceOccurrenceIds":p.subjects,"actualOriginalCoordinateScopes":scopes,"actualOriginalGuardedSourceSpatiotemporalAssociationWitness":p.witness,"conditionalClockBoundariesNotNumericalTimeConversionOrPhysicalCausalProof":true})});
     }
+    for p in context_rules.cross.get(world_id).into_iter().flatten(){stop(c)?;if *remaining==0{all_bridges=false;break;}*remaining-=1;if p.refs.is_empty()||!lexicon.contains(&p.atom.predicate)||p.atom.validate(true).is_err(){continue;}let Some(scopes)=membership(scene,&p.subjects)else{continue;};links.push(Bridge{fact:p.atom.clone(),references:complete_references(scene,&p.subjects,&p.refs),scopes:scopes.clone(),owner_sources:p.owner_sources.clone(),witness:json!({"actualNativeCrossScopeSourcePremise":true,"actualOriginalSourceOccurrenceIds":p.subjects,"actualOriginalCoordinateScopes":scopes,"actualOriginalSourceRevisionSensitiveContextRule":p.witness,"conditionalSourceRuleNotPhysicalRoleOrIdentity":true})});}
     let mut rows=vec![]; let mut pending=vec![]; let mut cursors=vec![];
     if !all_bridges{pending.push(json!({"actualSceneInterpretationId":world_id,
         "actualCrossScopeOriginalPremiseAdmissionDeferred":true}));}
@@ -290,7 +293,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
             "actualCrossScopeOriginalPremiseMemoryOrWorkDeferred":true}));*remaining=remaining.saturating_sub(before.saturating_sub(budget));continue;}
         for i in &component.bridges{
             if budget==0{admitted=false;break;}budget-=1;
-            let b=&links[*i];seed(b.fact.clone(),b.references.clone(),"conditional selected original cross-scope association or independently understood source proposition",b.witness.clone(),&mut seeds);
+            let b=&links[*i];seed_with_dependencies(b.fact.clone(),b.references.clone(),&b.owner_sources,"conditional selected original cross-scope association or independently understood source proposition",b.witness.clone(),&mut seeds);
         }
         if !admitted{pending.push(json!({"actualSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
             "actualCrossScopeSelectedAssociationWorkDeferred":true}));*remaining=remaining.saturating_sub(before.saturating_sub(budget));continue;}
