@@ -63,9 +63,9 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
  let (ports,unlinked)=match documentary_inventory(s,m,c,&mut b){Ok(inventory)=>inventory,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>return Ok(None)};
  let docs=original_documentation::inventory(s,m/4,c)?;
  let mut requirement_ports=ports.iter().map(|(name,p)|(name.clone(),(p.entry.clone(),p.signature.clone()))).collect::<BTreeMap<_,_>>();
- for (d,_) in &unlinked{if let Some(signature)=source_port_inventory::declared(d){requirement_ports.insert(d.name.clone(),(d.entry.clone(),signature));}}
+ for (d,_) in &unlinked{if let Some(signature)=source_port_inventory::declared_from_source(s,d,&q["grant"],&mut b,c)?{requirement_ports.insert(d.name.clone(),(d.entry.clone(),signature));}}
  let req=source_requirements(&objective,&docs,&requirement_ports,c,&mut b)?;
- let unlinked_receipts=unlinked.iter().map(|(d,error)|json!({"originalDeclaration":d.entry,"declarationIdentity":d.name,"actualOriginalLinkFailure":error,"executableSourceNotEstablished":true,"originalTypedDeclaration":source_port_inventory::declared(d)})).collect::<Vec<_>>();
+ let unlinked_receipts=unlinked.iter().map(|(d,error)|json!({"originalDeclaration":d.entry,"declarationIdentity":d.name,"actualOriginalLinkFailure":error,"executableSourceNotEstablished":true,"originalTypedDeclaration":requirement_ports.get(&d.name).map(|p|&p.1)})).collect::<Vec<_>>();
  // No supported requirement means preserve the ordinary repository discovery
  // path. Partial/ambiguous meanings of admitted requirements remain visible.
  if req.by_port.is_empty(){return Ok(None);}
@@ -74,7 +74,7 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
  // source-derived observation alone does not establish independent owner
  // acceptance or authorize activating the repository.
  let targets=unlinked.iter().filter_map(|(declaration,_)|{
-  let signature=source_port_inventory::declared(declaration)?;let rules=req.by_port.get(&declaration.name)?;
+  let signature=requirement_ports.get(&declaration.name)?.1.clone();let rules=req.by_port.get(&declaration.name)?;
   Some((declaration.clone(),signature,rules.clone()))
  }).collect::<Vec<_>>();
  if !targets.is_empty(){

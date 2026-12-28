@@ -14,16 +14,29 @@ fn verified(receipt:&Value)->Result<Value,String>{
  if receipt["schema"]!="asterion.control.integration-observation/1"||receipt["observedOnly"]!=true||receipt["externalEffectsAuthorized"]!=false||receipt["payloadSha256"]!=sha(raw){return Err("E_EVIDENCE: changed tool observation".into());}
  serde_json::from_str(raw).map_err(|e|e.to_string())
 }
+fn table(blocks:&mut Vec<Value>,headers:Vec<String>,rows:Vec<Vec<String>>){if !headers.is_empty()&&!rows.is_empty(){blocks.push(json!({"kind":"table","headers":headers,"rows":rows}));}}
+fn field_table(blocks:&mut Vec<Value>,fields:Vec<(String,String)>){table(blocks,vec!["Original field".into(),"Observed value".into()],fields.into_iter().map(|(k,v)|vec![k,v]).collect());}
 fn visible_fields(record:&Value)->Vec<(String,String)>{
- fn visit(record:&Value,path:&str,depth:usize,out:&mut Vec<(String,String)>){
-  if depth>5||out.len()>=128{return;}if let Some(row)=record.as_object(){for(k,v)in row{
-   if out.len()>=128{break;}if k.contains("token")||k.contains("secret")||k.contains("credential")||k=="definition"||k=="text"||k=="payloadJson"{continue;}
+ let mut out=vec![];let mut pending=vec![(String::new(),record)];
+ while let Some((path,node))=pending.pop(){match node{
+  Value::Object(row)=>for(k,v)in row.iter().rev(){
+   if k.contains("token")||k.contains("secret")||k.contains("credential")||k=="definition"||k=="text"||k=="payloadJson"{continue;}
    let label=if path.is_empty(){k.replace('_'," ")}else{format!("{path}.{}",k.replace('_'," "))};
-   if let Some(s)=v.as_str(){if s.len()<=250{out.push((label,s.into()));}}else if v.is_number()||v.is_boolean(){out.push((label,v.to_string()));}
-   else if v.is_object(){visit(v,&label,depth+1,out);}
-  }}
- }
- let mut out=vec![];visit(record,"",0,&mut out);out
+   pending.push((label,v));
+  },Value::Array(rows)=>for(i,v)in rows.iter().enumerate().rev(){pending.push((format!("{path}[{}]",i+1),v));},
+  Value::String(value)=>{if !path.is_empty(){out.push((path,value.clone()));}},
+  Value::Bool(_)|Value::Number(_)=>{if !path.is_empty(){out.push((path,node.to_string()));}},_=>{}
+ }}out
+}
+fn block_extent(blocks:&[Value])->(u64,u64,u64){
+ let mut text=0u64;let mut paragraphs=0u64;let mut xml=16384u64;
+ let expand=|t:&str|t.chars().map(|ch|match ch{'&'=>5,'<'=>4,'>'=>4,'\r'=>5,'\t'=>44,'\n'=>43,_=>ch.len_utf8()as u64}).sum::<u64>();
+ for block in blocks{if block["kind"]=="table"{
+  let headers=block["headers"].as_array().map(Vec::as_slice).unwrap_or(&[]);let rows=block["rows"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  for cell in headers.iter().chain(rows.iter().flat_map(|r|r.as_array().into_iter().flatten())){let value=cell.as_str().unwrap_or("");text=text.saturating_add(value.len()as u64);xml=xml.saturating_add(expand(value)).saturating_add(256);paragraphs+=1;}
+  paragraphs+=1;xml=xml.saturating_add(2048).saturating_add((rows.len()as u64+1).saturating_mul(64));
+ }else{let value=block["text"].as_str().unwrap_or("");text=text.saturating_add(value.len()as u64);xml=xml.saturating_add(expand(value)).saturating_add(160);paragraphs+=1;}}
+ (text,paragraphs,xml)
 }
 fn passages(row:&Value,objective:&BTreeSet<String>)->Vec<String>{
  let Some(text)=row["text"].as_str()else{return vec![];};
@@ -39,7 +52,7 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["primitiveWork"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000000);
  let mut budget=asterion_store::owned_inference::Budget::new(memory,work);
  let mut blocks=vec![];let mut nodes=vec![];let mut cited=0usize;let mut missing=0usize;let mut hashes=vec![];
- let terms=words(objective);heading(&mut blocks,1,"Evidence and findings");paragraph(&mut blocks,format!("Original objective: {objective}"));paragraph(&mut blocks,"This document distinguishes observed service records and source passages from established world facts. Missing observations remain explicit.");
+ let terms=words(objective);blocks.push(json!({"kind":"title","text":"Evidence and findings"}));blocks.push(json!({"kind":"subtitle","text":format!("Original objective: {objective}")}));paragraph(&mut blocks,"This document distinguishes observed service records and source passages from established world facts. Missing observations remain explicit.");
  for (i,wrapper) in receipts.iter().enumerate(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: evidence document".into());}
   let receipt=wrapper.get("observation").unwrap_or(wrapper);let payload=verified(receipt)?;hashes.push(receipt["payloadSha256"].clone());
   let capability=receipt["capability"].as_str().unwrap_or("observed service");heading(&mut blocks,2,format!("{} · {}",i+1,capability.replace('.'," ")));
@@ -56,11 +69,11 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   }else if let Some(items)=payload["items"].as_array().or_else(||payload["candidates"].as_array()){
    paragraph(&mut blocks,format!("{} records returned.",items.len()));count=items.len();
    for row in items{let id=row["id"].as_str().or_else(||row["repo"].as_str()).unwrap_or("Observed record");heading(&mut blocks,3,short(id,180));
-    for(k,v)in visible_fields(row){paragraph(&mut blocks,format!("{k}: {v}"));}
+    field_table(&mut blocks,visible_fields(row));
     if let Some(probes)=row["probes"].as_array(){paragraph(&mut blocks,format!("{} recorded probes.",probes.len()));if probes.is_empty(){missing+=1;paragraph(&mut blocks,"No observed performance probe for this candidate.");}
-     for probe in probes{let facts=visible_fields(probe).into_iter().map(|(k,v)|format!("{k}: {v}")).collect::<Vec<_>>();if !facts.is_empty(){paragraph(&mut blocks,facts.join(" · "));}}}
+     for probe in probes{field_table(&mut blocks,visible_fields(probe));}}
    }
-  }else{for(k,v)in visible_fields(&payload){paragraph(&mut blocks,format!("{k}: {v}"));count+=1;}}
+  }else{let fields=visible_fields(&payload);count+=fields.len();field_table(&mut blocks,fields);}
   nodes.push(json!({"label":capability,"observedRecords":count,"sourceDigest":receipt["payloadSha256"]}));
  }
  for analysis in q["researchAnalyses"].as_array().into_iter().flatten(){
@@ -88,17 +101,26 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  heading(&mut blocks,2,"Evidence coverage and unresolved questions");
  paragraph(&mut blocks,format!("{} service observations; {} captured source passages with provenance; {} explicitly missing or failed observations.",receipts.len(),cited,missing));
  paragraph(&mut blocks,"The source objective and evidence are retained separately. The report does not authorize actions or certify an external claim.");
+ let (text_bytes,paragraph_count,xml_extent)=block_extent(&blocks);
  let document=json!({"schema":"asterion.document/1","blocks":blocks});
- let program=json!({"schema":"asterion.codec/1","format":"docx","input":"document","maximumTextBytes":1<<20,"maximumParagraphs":8192,"maximumOutputBytes":4<<20});
- let text_bytes=blocks.iter().map(|b|b["text"].as_str().unwrap_or("").len()as u64).sum::<u64>();
- let xml_extent=blocks.iter().map(|b|160u64+b["text"].as_str().unwrap_or("").chars().map(|ch|match ch{'&'=>5,'<'|'>'=>4,'\r'=>5,'\t'=>44,'\n'=>43,_=>ch.len_utf8()as u64}).sum::<u64>()).sum::<u64>().saturating_add(16384);
+ // The native codec accepts an exact measured document extent instead of
+ // an old fixed maximum text/paragraph count independent of physical grant.
+ let program=json!({"schema":"asterion.codec/1","format":"docx","input":"document","maximumTextBytes":text_bytes.max(1),"maximumParagraphs":paragraph_count.max(1),"maximumOutputBytes":xml_extent.max(1)});
  let office=super::integration_office::requested(objective);
  let prepared_office=if office{Some(super::integration_office::prepare(objective,receipts,memory.saturating_sub(budget.live_bytes),cancel)?)}else{None};let additional=prepared_office.as_ref().map_or(0,|p|p.required_work);if let Some(p)=&prepared_office{budget.reserve(p.retained_bytes).map_err(|e|e.to_string())?;}
  let required=2u64.saturating_mul(text_bytes).saturating_add(blocks.len()as u64).saturating_add(12u64.saturating_mul(xml_extent)).saturating_add(additional);
- if xml_extent>4<<20{return Err("E_RESOURCE: document exceeds existing owned output profile".into());}
+ if xml_extent.saturating_mul(12)>memory.saturating_sub(budget.live_bytes){return Err("E_RESOURCE: actual conventional document and transport exceed the available memory grant".into());}
  if work<required&&q["hybridRetainedCursor"]==true{return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedPrimitiveWork":required,"requestedWorkspaceWork":required,"actualGrant":work,"basis":"source-derived conservative owned DOCX codec work extent"},"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
  let encoded=asterion_store::owned_codec::encode(&program,&json!({"document":document}),&mut budget,cancel).map_err(|e|e.to_string())?;
- let mut md=String::new();for block in &blocks{let text=block["text"].as_str().unwrap_or("");match block["kind"].as_str(){Some("heading")=>{md.push_str(&"#".repeat(block["level"].as_u64().unwrap_or(1)as usize));md.push(' ');},Some("quote")=>md.push_str("> "),_=>{}}md.push_str(text);md.push_str("\n\n");}
+ let mut md=String::new();let cell=|v:&Value|v.as_str().unwrap_or("").replace('|',"\\|").replace('\r',"").replace('\n',"<br>");
+ for block in &blocks{let text=block["text"].as_str().unwrap_or("");match block["kind"].as_str(){
+  Some("title")=>{md.push_str("# ");md.push_str(text);},
+  Some("subtitle")=>{md.push_str(text);},
+  Some("heading")=>{md.push_str(&"#".repeat(block["level"].as_u64().unwrap_or(1)as usize));md.push(' ');md.push_str(text);},
+  Some("quote")=>{md.push_str("> ");md.push_str(text);},
+  Some("table")=>{if let Some(headers)=block["headers"].as_array(){md.push_str(&format!("| {} |\n| {} |\n",headers.iter().map(&cell).collect::<Vec<_>>().join(" | "),vec!["---";headers.len()].join(" | ")));for row in block["rows"].as_array().into_iter().flatten(){if let Some(cells)=row.as_array(){md.push_str(&format!("| {} |\n",cells.iter().map(&cell).collect::<Vec<_>>().join(" | ")));}}}},
+  _=>md.push_str(text)
+ }md.push_str("\n\n");}
  // The visual is derived from the observed source graph, not a fictional
  // picture. Each node represents one actual service receipt and digest.
  let h=180+nodes.len()*95;let mut svg=format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="{h}" viewBox="0 0 960 {h}"><rect width="960" height="{h}" fill="#f3f5fa"/><text x="40" y="46" font-family="sans-serif" font-size="26" fill="#192d4a">Source evidence map</text><rect x="40" y="80" rx="12" width="250" height="70" fill="#234a80"/><text x="60" y="110" font-family="sans-serif" font-size="18" fill="white">Original objective</text><text x="60" y="135" font-family="sans-serif" font-size="12" fill="white">Observed tool outputs</text>"##);
@@ -111,6 +133,33 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  "actualConventionalDocumentEncoded":true,"visualEvidenceDerived":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"independentProfessionalQualityEstablished":false}))
 }
 
+// The exact native main-body source remains first and byte-identical.
+ // Materialize a second explicitly attributed structural view only from
+ // declared header and exact original cell spans, so ordinary text-backed
+ // document queries no longer lose table row/column semantics at the host.
+fn docx_structural_text(projection:&str,coverage:&Value,memory:u64,c:&AtomicBool)->Result<(String,Value),String>{
+ let mut out=projection.to_owned();let mut emitted=Vec::new();let mut unresolved=Vec::new();
+ for table in coverage["documentCoverage"]["actualStructuredTableProjections"].as_array().into_iter().flatten(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native original document table projection".into());}
+  let ordinal=&table["tableOrdinal"];
+  let Some(rows)=table["observedRows"].as_array().filter(|v|v.len()>=2)else{unresolved.push(ordinal.clone());continue;};
+  if table["mergedOrComplexGridGeometryUnresolved"]!=false||rows[0]["declaredRepeatedHeader"]!=true{unresolved.push(ordinal.clone());continue;}
+  let cells=|row:&Value|->Option<Vec<String>>{row["cells"].as_array()?.iter().map(|cell|{
+    let range=&cell["projectedTextSpan"];let a=usize::try_from(range[0].as_u64()?).ok()?;let b=usize::try_from(range[1].as_u64()?).ok()?;
+    // The projected leading paragraph separator is not cell content.
+    let value=projection.get(a..b)?.trim_start_matches('\n');
+    if value.contains(['\n','\r']){return None;}Some(value.replace('|',"\\|"))
+  }).collect()};
+  let Some(headers)=cells(&rows[0]).filter(|v|!v.is_empty()&&v.iter().all(|s|!s.trim().is_empty()))else{unresolved.push(ordinal.clone());continue;};
+  let Some(body)=rows[1..].iter().map(cells).collect::<Option<Vec<_>>>()else{unresolved.push(ordinal.clone());continue;};
+  if body.iter().any(|r|r.len()!=headers.len()){unresolved.push(ordinal.clone());continue;}
+  let mut display=format!("\n\n[Native structural projection of original DOCX table {}. Header is explicitly declared in the original document.]\n| {} |\n| {} |\n",ordinal,headers.join(" | "),vec!["---";headers.len()].join(" | "));
+  for row in body{display.push_str(&format!("| {} |\n",row.join(" | ")));}
+  if (out.len()as u64).saturating_add(display.len()as u64).saturating_mul(4)>memory/2{unresolved.push(ordinal.clone());continue;}
+  let start=out.len();out.push_str(&display);emitted.push(json!({"originalTableOrdinal":ordinal,"derivedProjectionByteSpan":[start,out.len()],"actualOriginalTableXmlSpan":table["sourceDocumentXmlByteSpan"],"actualOriginalRows":rows.len(),"actualOriginalColumnCount":headers.len()}));
+ }
+ Ok((out,json!({"actualOriginalLiteralMainBodySha256":sha(projection),"actualOriginalLiteralMainBodyByteExtent":projection.len(),"actualSourceTableProjectionSpans":emitted,"unresolvedOriginalTableOrdinals":unresolved,"derivedStructuralFormattingNotOriginalText":true})))
+}
 /// Decode an authorized original document with Asterion Files' installed
 /// conventional source reader. The exact projection becomes a candidate
 /// document source for the existing native document understanding engine.
@@ -129,7 +178,10 @@ pub(crate) fn read_document(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let observed=asterion_store::owned_codec::decode(&program,&json!({"bytes":{"nativeBytes":bytes},"sourceMime":mime}),&mut budget,cancel).map_err(|e|e.to_string())?;
  if observed["sourceSha256"]!=expected{return Err("E_EVIDENCE: decoded document identity changed".into());}
  let projection=observed["text"].as_str().ok_or("E_TYPE: original document projection")?;
+ let mut coverage=observed["native"].clone();
+ let (text,table_projection)=if mime=="application/vnd.openxmlformats-officedocument.wordprocessingml.document"{docx_structural_text(projection,&coverage,memory,cancel)?}else{(projection.to_owned(),Value::Null)};
+ if !table_projection.is_null(){coverage["actualSourceDerivedStructuralProjection"]=table_projection;}
  Ok(json!({"schema":"asterion.control.native-document-projection/1","state":"observed","originalArtifactSha256":expected,"originalSource":source,
- "documentSource": {"sourceRoot":source,"sourceRevision":expected,"sourceSha256":sha(projection),"sourceText":projection,"coverage":observed["native"],"kind":"original-document-projection"},
+ "documentSource": {"sourceRoot":source,"sourceRevision":expected,"sourceSha256":sha(&text),"sourceText":text,"coverage":coverage,"kind":"original-document-projection"},
  "originalPackageFullyInterpreted":false,"externalEffectsAuthorized":false,"worldTruthEstablished":false}))
 }

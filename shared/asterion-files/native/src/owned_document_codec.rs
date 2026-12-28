@@ -7,6 +7,7 @@ use super::*;
 
 const NS:&str="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 struct Paragraph<'a>{text:&'a str,style:String}
+enum DocumentBlock<'a>{Paragraph(Paragraph<'a>),Table{headers:Vec<&'a str>,rows:Vec<Vec<&'a str>>},PageBreak}
 fn bound(program:&Value,key:&str)->Result<u64>{program[key].as_u64().filter(|n|*n>0).ok_or_else(||format!("E_TYPE: explicit document {key}").into())}
 fn xml_extent(text:&str,b:&mut Budget,c:&AtomicBool)->Result<u64>{
     b.charge(text.len()as u64,c)?;let mut total=0u64;
@@ -23,37 +24,76 @@ fn text(out:&mut String,value:&str){
         '\n'=>out.push_str("</w:t><w:br/><w:t xml:space=\"preserve\">"),_=>out.push(ch),
     }}
 }
-fn paragraphs<'a>(input:&'a Value,program:&Value,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Paragraph<'a>>,u64)>{
+fn paragraphs<'a>(input:&'a Value,program:&Value,b:&mut Budget,c:&AtomicBool)->Result<(Vec<DocumentBlock<'a>>,u64)>{
     let maximum=bound(program,"maximumTextBytes")?;let maximum_blocks=bound(program,"maximumParagraphs")?;
-    let mut paragraphs=Vec::new();let mut input_bytes=0u64;let mut expanded=0u64;
-    let mut push=|value:&'a str,style:&str,b:&mut Budget|->Result<()>{
+    let mut blocks=Vec::new();let mut input_bytes=0u64;let mut paragraph_count=0u64;let mut expanded=0u64;
+    let mut account=|value:&'a str,overhead:u64,b:&mut Budget|->Result<()>{
         input_bytes=input_bytes.checked_add(value.len()as u64).ok_or("E_LIMIT: authored document extent")?;
-        if input_bytes>maximum||paragraphs.len()as u64>=maximum_blocks{return Err("E_BUDGET: owned document content extent".into());}
-        expanded=expanded.checked_add(xml_extent(value,b,c)?).and_then(|n|n.checked_add(160))
-            .ok_or("E_LIMIT: authored paragraph markup")?;
-        // Account the actual small per-block descriptor before retaining it.
-        b.reserve(128)?;paragraphs.push(Paragraph{text:value,style:style.into()});Ok(())
+        paragraph_count=paragraph_count.checked_add(1).ok_or("E_LIMIT: authored paragraph extent")?;
+        if input_bytes>maximum||paragraph_count>maximum_blocks{return Err("E_BUDGET: owned document content extent".into());}
+        expanded=expanded.checked_add(xml_extent(value,b,c)?).and_then(|n|n.checked_add(overhead)).ok_or("E_LIMIT: authored paragraph markup")?;
+        b.reserve(128)?;Ok(())
     };
     if let Some(value)=input.as_str(){
-        if value.len()as u64>maximum{return Err("E_BUDGET: authored Unicode document extent".into());}
-        for paragraph in value.split('\n'){push(paragraph,"Normal",b)?;}
+        for paragraph in value.split('\n'){account(paragraph,160,b)?;blocks.push(DocumentBlock::Paragraph(Paragraph{text:paragraph,style:"Normal".into()}));}
     }else{
         if input["schema"]!="asterion.document/1"{return Err("E_TYPE: actual authored text or native document blocks".into());}
-        let blocks=input["blocks"].as_array().filter(|v|!v.is_empty()).ok_or("E_TYPE: actual native document blocks")?;
-        for block in blocks{
-            let value=block["text"].as_str().ok_or("E_TYPE: authored native block text")?;
-            let style=match block["kind"].as_str(){
-                Some("paragraph")=>"Normal".to_owned(),Some("quote")=>"Quote".to_owned(),Some("code")=>"Code".to_owned(),
-                Some("heading")=>{let level=block["level"].as_u64().filter(|n|(1..=9).contains(n)).ok_or("E_TYPE: authored heading level")?;format!("Heading{level}")},
-                _=>return Err("E_UNSUPPORTED: declared native document block kind".into()),
-            };push(value,&style,b)?;
+        let source_blocks=input["blocks"].as_array().filter(|v|!v.is_empty()).ok_or("E_TYPE: actual native document blocks")?;
+        for block in source_blocks{
+            match block["kind"].as_str(){
+                Some("table")=>{
+                    let headers=block["headers"].as_array().filter(|v|!v.is_empty()).ok_or("E_TYPE: native table headers")?;
+                    let rows=block["rows"].as_array().ok_or("E_TYPE: native table rows")?;
+                    // Table geometry is derived from actual column count,
+                    // header and row data. No arbitrary cell or row ceiling
+                    // beyond the explicit native content/storage grant.
+                    let mut head=Vec::new();for cell in headers{let value=cell.as_str().ok_or("E_TYPE: authored native table header")?;account(value,256,b)?;head.push(value);}
+                    let mut body=Vec::new();for row in rows{let row=row.as_array().filter(|v|v.len()==head.len()).ok_or("E_TYPE: native table row width")?;let mut cells=Vec::new();
+                        for cell in row{let value=cell.as_str().ok_or("E_TYPE: authored native table cell")?;account(value,256,b)?;cells.push(value);}body.push(cells);
+                    }
+                    // Account fixed table markup and every row wrapper.
+                    account("",2048u64.saturating_add((body.len()as u64+1).saturating_mul(64)),b)?;
+                    blocks.push(DocumentBlock::Table{headers:head,rows:body});
+                },
+                Some("page-break")=>{account("",160,b)?;blocks.push(DocumentBlock::PageBreak);},
+                kind=>{
+                    let value=block["text"].as_str().ok_or("E_TYPE: authored native block text")?;
+                    let style=match kind{
+                        Some("paragraph")=>"Normal".to_owned(),Some("quote")=>"Quote".to_owned(),Some("code")=>"Code".to_owned(),
+                        Some("title")=>"Title".to_owned(),Some("subtitle")=>"Subtitle".to_owned(),Some("caption")=>"Caption".to_owned(),
+                        Some("heading")=>{let level=block["level"].as_u64().filter(|n|(1..=9).contains(n)).ok_or("E_TYPE: authored heading level")?;format!("Heading{level}")},
+                        _=>return Err("E_UNSUPPORTED: declared native document block kind".into()),
+                    };account(value,160,b)?;blocks.push(DocumentBlock::Paragraph(Paragraph{text:value,style}));
+                }
+            }
         }
     }
-    Ok((paragraphs,expanded))
+    Ok((blocks,expanded))
+}
+fn render_paragraph(out:&mut String,p:&Paragraph<'_>,b:&mut Budget,c:&AtomicBool)->Result<()>{
+    b.charge(p.text.len()as u64+1,c)?;
+    out.push_str("<w:p><w:pPr><w:pStyle w:val=\"");out.push_str(&p.style);
+    out.push_str("\"/></w:pPr><w:r><w:t xml:space=\"preserve\">");text(out,p.text);out.push_str("</w:t></w:r></w:p>");Ok(())
+}
+fn render_table(out:&mut String,headers:&[&str],rows:&[Vec<&str>],b:&mut Budget,c:&AtomicBool)->Result<()>{
+    out.push_str("<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblLayout w:type=\"autofit\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\" w:color=\"CED6E2\"/><w:left w:val=\"single\" w:sz=\"4\" w:color=\"CED6E2\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:color=\"CED6E2\"/><w:right w:val=\"single\" w:sz=\"4\" w:color=\"CED6E2\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"CED6E2\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"CED6E2\"/></w:tblBorders></w:tblPr>");
+    for (i,row)in std::iter::once(headers).chain(rows.iter().map(Vec::as_slice)).enumerate(){
+        out.push_str("<w:tr>");if i==0{out.push_str("<w:trPr><w:tblHeader/></w:trPr>");}
+        for cell in row{
+            b.charge(cell.len()as u64+1,c)?;out.push_str("<w:tc><w:tcPr>");
+            if i==0{out.push_str("<w:shd w:fill=\"233D5B\"/>");}else if i%2==0{out.push_str("<w:shd w:fill=\"F3F6FA\"/>");}
+            out.push_str("</w:tcPr><w:p><w:r>");
+            if i==0{out.push_str("<w:rPr><w:b/><w:color w:val=\"FFFFFF\"/></w:rPr>");}
+            out.push_str("<w:t xml:space=\"preserve\">");text(out,cell);out.push_str("</w:t></w:r></w:p></w:tc>");
+        }out.push_str("</w:tr>");
+    }out.push_str("</w:tbl>");Ok(())
 }
 fn styles()->String{
     let mut value=format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:styles xmlns:w=\"{NS}\"><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"Quote\"><w:name w:val=\"Quote\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:ind w:left=\"720\"/></w:pPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Code\"><w:name w:val=\"Code\"/><w:basedOn w:val=\"Normal\"/><w:rPr><w:rFonts w:ascii=\"monospace\" w:hAnsi=\"monospace\"/></w:rPr></w:style>");
     for level in 1..=9{value.push_str(&format!("<w:style w:type=\"paragraph\" w:styleId=\"Heading{level}\"><w:name w:val=\"heading {level}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val=\"{}\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>",level-1));}
+    for (id,size,color,bold) in [("Title",52,"233D5B",true),("Subtitle",26,"65758B",false),("Caption",19,"65758B",false)]{
+        value.push_str(&format!("<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{id}\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:keepNext/><w:spacing w:after=\"160\"/></w:pPr><w:rPr><w:sz w:val=\"{size}\"/><w:color w:val=\"{color}\"/>{}</w:rPr></w:style>",if bold{"<w:b/>"}else{""}));
+    }
     value.push_str("</w:styles>");value
 }
 pub(super) fn encode(program:&Value,input:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<u8>>{
@@ -68,11 +108,11 @@ pub(super) fn encode(program:&Value,input:&Value,b:&mut Budget,c:&AtomicBool)->R
         b.reserve(xml_limit.checked_mul(4).ok_or("E_LIMIT: document serialization workspace")?)?;
         let mut document=String::with_capacity(usize::try_from(xml_limit)?);
         document.push_str(&format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"{NS}\"><w:body>"));
-        for paragraph in &paragraphs{
-            b.charge(paragraph.text.len()as u64+1,c)?;
-            document.push_str("<w:p><w:pPr><w:pStyle w:val=\"");document.push_str(&paragraph.style);
-            document.push_str("\"/></w:pPr><w:r><w:t xml:space=\"preserve\">");text(&mut document,paragraph.text);document.push_str("</w:t></w:r></w:p>");
-        }
+        for block in &paragraphs{match block{
+            DocumentBlock::Paragraph(p)=>render_paragraph(&mut document,p,b,c)?,
+            DocumentBlock::Table{headers,rows}=>render_table(&mut document,headers,rows,b,c)?,
+            DocumentBlock::PageBreak=>{b.charge(1,c)?;document.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");}
+        }}
         document.push_str("<w:sectPr/></w:body></w:document>");
         let content_types="<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/></Types>";
         let relationships="<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
@@ -204,16 +244,17 @@ fn xml_attributes<'a>(mut text:&'a str,mut visit:impl FnMut(&'a str,&'a str)->Re
     Ok(())
 }
 
-struct WordTag<'a>{name:&'a str,word:&'a str,body:bool,suppressed:bool}
-fn main_body_text(xml:&str,b:&mut Budget,c:&AtomicBool)->Result<(String,u64,u64)>{
+struct WordTag<'a>{name:&'a str,word:&'a str,body:bool,suppressed:bool,xml_start:usize,text_start:usize}
+struct WordTable{ordinal:u64,parent:Option<u64>,start:usize,rows:Vec<Value>,cells:Vec<Value>,row_start:usize,header:bool,ambiguous_geometry:bool}
+fn main_body_projection(xml:&str,b:&mut Budget,c:&AtomicBool)->Result<(String,u64,u64,Vec<Value>)>{
     b.charge(u64::try_from(xml.len())?.checked_mul(5).ok_or("E_LIMIT: DOCX XML scan")?,c)?;
     if xml.chars().any(|c|!matches!(c,'\t'|'\n'|'\r'|'\u{20}'..='\u{D7FF}'|'\u{E000}'..='\u{FFFD}'|'\u{10000}'..='\u{10FFFF}')){
         return Err("E_ENCODING: invalid DOCX XML 1.0 character".into());
     }
-    let xml=xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let bom=if xml.starts_with('\u{feff}'){3}else{0};let xml=xml.strip_prefix('\u{feff}').unwrap_or(xml);
     let bytes=xml.as_bytes();let mut at=0;let mut out=String::new();
     let mut stack:Vec<WordTag<'_>>=Vec::new();let mut prefix=None;let mut namespace=None;
-    let(mut paragraphs,mut omitted,mut body_count)=(0u64,0u64,0u64);
+    let(mut paragraphs,mut omitted,mut body_count)=(0u64,0u64,0u64);let mut tables=Vec::<WordTable>::new();let mut structured=Vec::new();let mut next_table=0u64;
     while at<bytes.len(){
         b.charge(1,c)?;
         if bytes[at]!=b'<'{
@@ -233,11 +274,16 @@ fn main_body_text(xml:&str,b:&mut Budget,c:&AtomicBool)->Result<(String,u64,u64)
         if xml[at..].starts_with("<!")||xml[at..].starts_with("<?"){
             return Err("E_PERMISSION: DOCX XML declarations, DTDs and external entity resolution are forbidden".into());
         }
-        let end=tag_end(bytes,at+1)?;let tag=&xml[at+1..end];at=end+1;
+        let xml_start=at+bom;let end=tag_end(bytes,at+1)?;let tag=&xml[at+1..end];at=end+1;
         if let Some(close)=tag.strip_prefix('/'){
             let node=stack.pop().ok_or("E_ENCODING: unexpected DOCX XML close")?;
             if close.trim_end()!=node.name{return Err("E_ENCODING: unbalanced DOCX XML document".into());}
-            continue;
+            if node.body&&!node.suppressed{match node.word{
+                "tc"=>if let Some(table)=tables.last_mut(){b.reserve(256)?;table.cells.push(json!({"projectedTextSpan":[node.text_start,out.len()],"originalDocumentXmlByteSpan":[node.xml_start,at+bom]}));},
+                "tr"=>if let Some(table)=tables.last_mut(){b.reserve(256)?;table.rows.push(json!({"cells":std::mem::take(&mut table.cells),"originalDocumentXmlByteSpan":[table.row_start,at+bom],"declaredRepeatedHeader":table.header}));table.header=false;},
+                "tbl"=>if let Some(table)=tables.pop(){b.reserve(256)?;structured.push(json!({"tableOrdinal":table.ordinal,"parentTableOrdinal":table.parent,"sourceDocumentXmlByteSpan":[table.start,at+bom],"observedRows":table.rows,"mergedOrComplexGridGeometryUnresolved":table.ambiguous_geometry,"tableDataNotInferred":true}));},
+                _=>{}
+            }}continue;
         }
         if stack.last().is_some_and(|node|node.word=="t"){return Err("E_ENCODING: nested tag inside DOCX literal text".into());}
         let tag=tag.trim_end();let empty=tag.ends_with('/');
@@ -280,22 +326,37 @@ fn main_body_text(xml:&str,b:&mut Budget,c:&AtomicBool)->Result<(String,u64,u64)
         if omit{omitted+=1;}
         let suppressed=omit||stack.last().is_some_and(|node|node.suppressed);
         if body&&!suppressed{
+            match word{
+                "tbl"=>{let parent=tables.last().map(|t|t.ordinal);if let Some(parent)=tables.last_mut(){parent.ambiguous_geometry=true;}b.reserve(256)?;next_table+=1;tables.push(WordTable{ordinal:next_table,parent,start:xml_start,rows:Vec::new(),cells:Vec::new(),row_start:0,header:false,ambiguous_geometry:false});},
+                "tr"=>if let Some(table)=tables.last_mut(){table.row_start=xml_start;table.header=false;},
+                "tblHeader"=>if let Some(table)=tables.last_mut(){table.header=true;},
+                "gridSpan"|"vMerge"|"hMerge"=>if let Some(table)=tables.last_mut(){table.ambiguous_geometry=true;},
+                _=>{}
+            }
             if word=="p"{if paragraphs>0{out.push('\n');}paragraphs+=1;}
             else if matches!(word,"tab"|"br"|"cr"|"t")&&stack.iter().any(|parent|parent.word=="p"&&parent.body){
                 if word=="tab"{out.push('\t');}
                 else if matches!(word,"br"|"cr"){out.push('\n');}
             }else if word=="t"{return Err("E_ENCODING: DOCX text lacks an actual body paragraph".into());}
         }
+        if empty&&body&&!suppressed{match word{
+            "tc"=>if let Some(table)=tables.last_mut(){b.reserve(256)?;table.cells.push(json!({"projectedTextSpan":[out.len(),out.len()],"originalDocumentXmlByteSpan":[xml_start,at+bom]}));},
+            "tr"=>if let Some(table)=tables.last_mut(){b.reserve(256)?;table.rows.push(json!({"cells":[],"originalDocumentXmlByteSpan":[xml_start,at+bom],"declaredRepeatedHeader":table.header}));table.header=false;},
+            "tbl"=>if let Some(table)=tables.pop(){b.reserve(256)?;structured.push(json!({"tableOrdinal":table.ordinal,"parentTableOrdinal":table.parent,"sourceDocumentXmlByteSpan":[table.start,at+bom],"observedRows":[],"mergedOrComplexGridGeometryUnresolved":false,"tableDataNotInferred":true}));},
+            _=>{}
+        }}
         if !empty{
-            if stack.len()>=256{return Err("E_RESOURCE_EXHAUSTED: DOCX XML nesting".into());}
-            stack.push(WordTag{name,word,body,suppressed});
+            if (stack.len()as u64).saturating_mul(128)>b.max_bytes.saturating_sub(b.live_bytes){return Err("E_RESOURCE_EXHAUSTED: DOCX XML nesting".into());}
+            stack.push(WordTag{name,word,body,suppressed,xml_start,text_start:out.len()});
         }
     }
-    if !stack.is_empty()||body_count!=1||paragraphs==0||out.is_empty(){
+    if !stack.is_empty()||!tables.is_empty()||body_count!=1||paragraphs==0||out.is_empty(){
         return Err("E_EVIDENCE: no complete supported DOCX main-body text surface".into());
     }
-    Ok((out,paragraphs,omitted))
+    structured.sort_by_key(|r|r["tableOrdinal"].as_u64().unwrap_or(0));Ok((out,paragraphs,omitted,structured))
 }
+#[cfg(test)]fn main_body_text(xml:&str,b:&mut Budget,c:&AtomicBool)->Result<(String,u64,u64)>{let(text,paragraphs,omitted,_)=main_body_projection(xml,b,c)?;Ok((text,paragraphs,omitted))}
+
 
 pub(super) fn decode_main_text(program:&Value,bytes:&[u8],b:&mut Budget,c:&AtomicBool)->Result<Value>{
     b.with_live_scope(|b|{
@@ -320,12 +381,12 @@ pub(super) fn decode_main_text(program:&Value,bytes:&[u8],b:&mut Budget,c:&Atomi
             xml.extend_from_slice(&chunk[..n]);
         }
         if xml.len()as u64!=extent{return Err("E_TRUNCATED: actual DOCX body bytes".into());}
-        let (text,paragraphs,omitted)=main_body_text(std::str::from_utf8(&xml)?,b,c)?;
+        let (text,paragraphs,omitted,tables)=main_body_projection(std::str::from_utf8(&xml)?,b,c)?;
         b.charge(u64::try_from(bytes.len())?.checked_add(extent).ok_or("E_LIMIT: exact DOCX evidence digests")?,c)?;
         Ok(json!({"text":text,"sourceSha256":format!("{:x}",Sha256::digest(bytes)),
             "native":{"sourceFormat":"docx","documentCoverage":{"projectedPart":"word/document.xml",
                 "projectedPartSha256":format!("{:x}",Sha256::digest(&xml)),"scope":"main-body-supported-literal-text",
-                "bodyParagraphs":paragraphs,"omittedBodyNodes":omitted,"selectedProjectionFullyObserved":true,
+                "bodyParagraphs":paragraphs,"omittedBodyNodes":omitted,"actualStructuredTableProjections":tables,"tableTextCoordinate":"exact-byte-span-in-main-body-text-projection","selectedProjectionFullyObserved":true,
                 "originalPackageFullyInterpreted":false,
                 "relationshipPartsFollowed":false,"claimsCanonicalTruth":false}}}))
     })

@@ -12,6 +12,7 @@ use super::super::{nonempty,python_source,python_syntax,source_projection,transf
 type R<T>=Result<T,String>;
 #[path="repository_production_documentary_oracle.rs"]mod documentary;
 #[path="repository_production_joint_transaction.rs"]mod joint_transaction;
+#[path="repository_rust_production_contract.rs"]mod rust_production;
 fn k(v:&Value)->&str{v["_type"].as_str().unwrap_or("")}
 fn production(path:&str)->bool{
  if !path.ends_with(".py"){return false;}
@@ -423,7 +424,7 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
   definitions.retain(|name,_|!duplicate.contains(name));
   modules.push(Module{path:path.into(),source:source.into(),body:body.clone(),definitions});
  }
- if modules.is_empty(){return Ok(None);}
+ if modules.is_empty(){return rust_production::propose(q,discovery,c);}
  let all=discover(&modules,&mut b,c)?;
  let terms=words(&objective);let exact_objective_symbols=objective.split(|c:char|!c.is_alphanumeric()&&c!='_').filter(|s|!s.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();
  let mut groups=BTreeMap::<Site,Vec<Contract>>::new();for row in all{groups.entry(row.target.clone()).or_default().push(row);}
@@ -469,7 +470,7 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
    Ok(Some(v))=>{let proposal=v.get("sourceProposal").cloned();unresolved_contradiction|=proposal.is_none();diagnoses.push(v);proposal},Ok(None)=>{unresolved_contradiction|=is_stub;None},Err(x)if x.starts_with("E_CANCELLED")=>return Err(x),Err(x)=>{unresolved_contradiction=true;diagnoses.push(json!({"originalEntry":e,"actualProductionContractResourceOrConstructionUnresolved":x}));None}
   };scopes.push(joint_transaction::Scope{entry:e,sources,probes,proposal,original_scope_linked:original_linked});
  }
- if diagnoses.is_empty(){return Ok(None);}
+ if diagnoses.is_empty(){return rust_production::propose(q,discovery,c);}
  let mut result=json!({"schema":"asterion.control.original-source-production-contract-repair/1","state":"native-source-derived-repository-diagnosis","entryDiscovery":discovery,"originalObjective":objective,"actualOriginalProductionContractDiagnoses":diagnoses,"actualOriginalSourceFilesModified":false,"actualExistingTestLabelsRead":false,"actualIndependentWholeObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"receipt":b.receipt()});
  let proposals=diagnoses.iter().filter_map(|r|r.get("sourceProposal")).cloned().collect::<Vec<_>>();
  if !unresolved_contradiction&&!proposals.is_empty(){match joint_transaction::qualify(snapshot,&scopes,memory/2,&mut b,c){Ok(Some(joint))=>{result["state"]=json!(if proposals.len()==1{"native-frozen-source-derived-repository-repair-candidate"}else{"native-frozen-joint-original-source-derived-repository-repair-candidate"});result["sourceProposal"]=joint["sourceProposal"].clone();result["candidateSnapshot"]=joint["candidateSnapshot"].clone();result["actualJointSourceContractRequalification"]=joint;},Ok(None)=>{result["actualJointSourceContractRequalificationUnresolved"]=json!(true);},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["actualJointSourceContractRequalificationUnresolved"]=json!(e)}}

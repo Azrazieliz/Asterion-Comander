@@ -320,7 +320,18 @@ pub(crate) fn symbolic_requirements(q:&Value,cancel:&AtomicBool)->Result<Value,S
 
 pub fn learn(q:&Value)->Result<Value,String>{acquisition::execute(q,&AtomicBool::new(false))}
 
+#[path="planning/source_projection.rs"] mod source_projection;
+#[path="planning/source_search.rs"] mod source_search;
+pub(in crate::cognition) fn project_source_world(base:&[Atom],rules:&[super::semantic::Rule],work:u64,memory:u64,cancel:&AtomicBool)->Result<(Option<Vec<Atom>>,u64),String>{
+ let mut projection=source_projection::Projection::new(base.to_vec(),rules.to_vec())?;let result=projection.advance(work,memory,cancel)?;Ok((result,projection.work))
+}
+pub(in crate::cognition) fn direct_source_effects(base:&[Atom],world:&[Atom],op:&Operator,b:&Bindings)->Result<Option<(Vec<Atom>,Value,Vec<Atom>,Vec<Atom>)>,String>{source_projection::direct_transition(base,world,op,b)}
+pub(in crate::cognition) fn source_effects_hold(world:&[Atom],remove:&[Atom],add:&[Atom])->bool{source_projection::effects_hold(world,remove,add)}
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    if matches!(q["operation"].as_str(),Some("cognition.plan.search"|"cognition.plan.verify"))
+        &&(q.get("sourceInitialFacts").is_some()||q.get("sourceRules").is_some()||q["checkpoint"]["schema"]==source_search::SCHEMA){
+        return source_search::execute(q,cancel);
+    }
     match q["operation"].as_str().ok_or("E_TYPE: planning operation")?{
         "cognition.plan.learn"=>return acquisition::execute(q,cancel),
         "cognition.plan.parallelize"=>return parallel::execute(q,cancel),

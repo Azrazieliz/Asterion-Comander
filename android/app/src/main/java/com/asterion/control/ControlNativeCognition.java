@@ -973,6 +973,7 @@ final class ControlNativeCognition {
         if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",context.optJSONObject("discourse"))
                 .put("nativeLearning",context.optJSONObject("nativeLearning"));
         if(original.has("reviewedSources"))request.put("reviewedSources",original.getJSONArray("reviewedSources"));
+        if(original.has("removeSources")&&original.optString("conversation_id").startsWith("elysium-screen:"))request.put("removeSources",original.getJSONArray("removeSources"));
         if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
         if(original.has("objectiveCatalog"))request.put("objectiveCatalog",original.getJSONObject("objectiveCatalog"));
         if(reviewedModel!=null)request.put("model",reviewedModel);
@@ -1018,7 +1019,7 @@ final class ControlNativeCognition {
                 return result.put("retention","volatile-history-disabled");
             }
             request.put("checkpoint",checkpoint);request.remove("appendReviewedObservation");request.remove("nativeLearning");request.remove("discourse");
-            request.remove("knowledge");request.remove("selfModel");request.remove("reviewedSources");request.remove("model");
+            request.remove("knowledge");request.remove("selfModel");request.remove("reviewedSources");request.remove("model");request.remove("removeSources");
         }
     }
 }

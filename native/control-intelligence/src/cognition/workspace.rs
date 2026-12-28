@@ -362,7 +362,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if removed.is_empty()&&rules.is_empty(){return Ok(());}
     let receipt=s.knowledge.revise(&removed,&rules,vec![],vec![])?;
     let prior_language_revision=s.model["revision"].clone();
-    let language=if s.model.is_null(){json!({"invalidated":true,"model":null})}else{language::retract(&json!({"model":s.model,"removeSources":removed}))?};
+    let language=if s.model.is_null(){json!({"invalidated":false,"model":null})}else{language::retract(&json!({"model":s.model,"removeSources":removed}))?};
     s.model=language["model"].clone();s.operators.retain(|op|!op.sources.iter().any(|source|removed.contains(source)));
     let reference_revoked=[&s.discourse["clarification"],&s.meaning["clarifiedBy"],&s.discourse["meaning"]["clarifiedBy"]]
         .into_iter().any(|record|reference_sources(record).any(|source|removed.contains(source)));
@@ -1228,7 +1228,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::structural_analogy_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_induction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{return Ok(());}
-            if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::topic_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::sequence_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::modal_context_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_first(s,grant,cancel)?{return Ok(());}
@@ -1871,7 +1871,7 @@ fn observation_search_proposal(s:&Interaction,observation:&Atom,scope:&Value,bas
 /// an actual regressed source mechanism before falling back to the goal
 /// itself. Contradictions require reconciliation, not an external search.
 fn planning_gap(s:&Interaction,result:&Value)->Result<Value,String>{
-    if result["state"]!="requirements-regressed"||result["complete"]!=true||result["hostAuthorityGranted"]!=false{return Ok(Value::Null);}
+    if !matches!(result["state"].as_str(),Some("requirements-regressed"|"source-model-requirement-proposals"))||result["complete"]!=true||result["hostAuthorityGranted"]!=false{return Ok(Value::Null);}
     let rows=result["alternatives"].as_array().ok_or("E_INVARIANT: regressed planning alternatives")?;
     let mut best:Option<((u8,usize,usize,usize),usize,usize,Atom,String,Vec<Value>)>=None;
     for (alternative,row) in rows.iter().enumerate(){
@@ -2159,7 +2159,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let conditional=s.answers["planningProjection"]=="source-conditional";
             let (initial,evidence)=planning_context(s,time,conditional)?;
-            if !conditional&&s.meaning.get("orderedMilestones").is_none(){
+            if !conditional&&s.meaning.get("orderedMilestones").is_none()&&s.meaning["sourceProtectedInvariants"].as_array().is_none_or(Vec::is_empty){
                 if let Some(observed)=selection::observe_goal(s,&initial,time)?{
                     s.answers=observed;s.plan=Value::Null;s.pending=None;s.blocker=Value::Null;
                     s.responses.push(json!({"text":"The stated selected objective is established by current reviewed observations. No additional Work or project completion is implied.","state":"observed"}));
@@ -2170,7 +2170,23 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             let goal=interpreted_atoms(s)?;let mut request=json!({"operation":"cognition.plan.search","initial":initial,"goal":goal,"operators":s.operators,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent});
             if let Some(stages)=meaning_context::accepted_milestones(s)?{request["milestones"]=stages;}else if let Some(stages)=s.meaning.get("orderedMilestones"){request["milestones"]=stages.clone();}
-            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+            // Direct source evidence and the exact signed rule program remain
+            // separate so a hypothetical transition cannot leave stale inferred facts.
+            let source_rules=s.knowledge.rules.iter().filter(|r|conditional||!r.epistemic.conditional()).cloned().collect::<Vec<_>>();
+            let source_aware=!source_rules.is_empty();
+            if source_aware{
+                let direct=s.knowledge.bases.iter().filter(|f|f.valid.contains(time)&&(!f.epistemic.conditional()||conditional)).cloned().collect::<Vec<_>>();
+                request["sourceInitialFacts"]=json!(direct);request["sourceRules"]=json!(source_rules);
+                request["sourceConditional"]=json!(conditional);request["sourceTime"]=json!(time);
+            }
+            if let Some(rows)=s.meaning["sourceProtectedInvariants"].as_array(){
+                let focus=s.meaning["goalSource"].as_str().unwrap_or(&s.source);let mut invariants=Vec::new();
+                for row in rows{
+                    if row["originalSource"]!=focus||!row["originalSourceSpan"].is_array(){return Err("E_EVIDENCE: original protected planning condition scope".into());}
+                    let atom:Atom=decode(&row["atom"],"protected original planning condition")?;atom.validate(true)?;invariants.push(atom);
+                }request["invariants"]=json!(invariants);
+            }
+            if let Some(cp)=&s.pending{let projected=cp["schema"]=="asterion.control.source-rule-planning-continuation/1";if projected==source_aware{request["checkpoint"]=cp.clone();}}
             let result=planning::execute_cancelable(&request,cancel)?;
             experience(s,"plan.search",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="plan_found"),result["missingCompetence"].clone());
             if result["state"]=="suspended"{
@@ -2208,6 +2224,13 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     let (_,alternative)=planning_context(s,time,true)?;
                     if !conditional&&alternative["premisesConsidered"].as_array().is_some_and(|rows|rows.iter().any(|row|row["conditional"]==true)){
                         s.answers=json!({"planningProjection":"source-conditional","factualSearchUnresolved":true});s.blocker=Value::Null;
+                    }else if source_aware{
+                        // A flat regression would incorrectly reuse stale inferred
+                        // state. Offer grounded source-producer deficiencies only.
+                        let proposals=json!({"state":"source-model-requirement-proposals","complete":true,"hostAuthorityGranted":false,"alternatives":result["actualBackwardAcquisitionAlternatives"]});
+                        let acquisition=planning_gap(s,&proposals)?;
+                        if !acquisition.is_null(){s.answers=json!({"status":"planning-evidence-required","evidenceGap":acquisition,"hypothesesAreFacts":false,"actualSourceRuleProjectedSearchUnresolved":true,"externalEffectsAuthorized":false});}
+                        reject(s,"transition-evidence",result["actualCausalCompetenceGaps"].clone());
                     }else{s.phase="regress".into();s.blocker=Value::Null;}
                 }else{reject(s,"transition-evidence",result);}
             }

@@ -274,24 +274,28 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     }
     @Override public NativeVoiceRuntime.Chunk readSpeech(NativeVoiceRuntime.NativeId id, int maximumSamples) throws Exception {
         if(readingSource!=null)readingSource.validate();
-        JSONObject result = call(request("voice.synthesis.read", id).put("maxSamples", maximumSamples));
+        JSONObject result = call(request("voice.synthesis.read", id).put("maxSamples", maximumSamples).put("pcmTransport","base64-le16"));
         long firstSample = unsignedInteger(result, "firstSample");
         int sampleRate = Math.toIntExact(unsignedInteger(result, "sampleRate"));
         int channels = Math.toIntExact(unsignedInteger(result, "channels"));
         Object finality = result.get("finished");
         if (!(finality instanceof Boolean)) throw new IllegalStateException("E_PROTOCOL: native PCM finality is not boolean");
-        JSONArray pcm = result.getJSONArray("pcm");
-        if (pcm.length() > maximumSamples) throw new IllegalStateException("Native PCM output exceeds requested bound");
-        short[] samples = new short[pcm.length()];
+        int count=result.has("sampleCount")?Math.toIntExact(unsignedInteger(result,"sampleCount")):result.getJSONArray("pcm").length();
+        if(count>maximumSamples)throw new IllegalStateException("Native PCM output exceeds requested bound");
+        short[] samples = new short[count];
         boolean accepted = false;
         try {
-            for (int i = 0; i < samples.length; i++) {
-                Object value = pcm.get(i);
-                if (!(value instanceof Number)) throw new IllegalStateException("E_PROTOCOL: native PCM output is not numeric");
-                double exact = ((Number) value).doubleValue();
-                if (!Double.isFinite(exact) || exact < Short.MIN_VALUE || exact > Short.MAX_VALUE || exact != Math.rint(exact))
-                    throw new IllegalStateException("E_PROTOCOL: native PCM output is not signed PCM16");
-                samples[i] = (short) exact;
+            if("base64-le16".equals(result.optString("pcmTransport"))){
+                String encoded=result.getString("pcmBase64");int byteCount=Math.multiplyExact(count,2),encodedCount=Math.multiplyExact((byteCount+2)/3,4);
+                if(encoded.length()!=encodedCount)throw new IllegalStateException("E_PROTOCOL: compact PCM extent changed");
+                byte[] bytes=android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP);
+                try{if(bytes.length!=byteCount)throw new IllegalStateException("E_PROTOCOL: compact PCM byte count changed");
+                    for(int i=0;i<count;i++)samples[i]=(short)((bytes[i*2]&255)|(bytes[i*2+1]<<8));
+                }finally{java.util.Arrays.fill(bytes,(byte)0);}
+            }else{
+                JSONArray pcm=result.getJSONArray("pcm");if(pcm.length()!=count)throw new IllegalStateException("E_PROTOCOL: PCM sample count changed");
+                for(int i=0;i<count;i++){Object value=pcm.get(i);if(!(value instanceof Number))throw new IllegalStateException("E_PROTOCOL: native PCM output is not numeric");
+                    double exact=((Number)value).doubleValue();if(!Double.isFinite(exact)||exact<Short.MIN_VALUE||exact>Short.MAX_VALUE||exact!=Math.rint(exact))throw new IllegalStateException("E_PROTOCOL: native PCM output is not signed PCM16");samples[i]=(short)exact;}
             }
             java.util.ArrayList<NativeVoicePlayback.PhoneSpan> phones=new java.util.ArrayList<>();
             JSONArray timings=result.optJSONArray("phonemes");

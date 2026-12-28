@@ -277,6 +277,15 @@ pub(super) fn contract_routes(snapshot:&Value,path:&str,target_path:&str,target_
     }
     Ok(accepted)
 }
+/// Resolve actual production caller paths under the original active source
+/// module layout, never admitting test-only external module identities.
+pub(super) fn production_contract_routes(snapshot:&Value,path:&str,paths:&[Vec<String>],memory:u64,cancel:&AtomicBool)->Result<BTreeMap<String,(String,String)>,String>{
+    let(_,module,link)=layout(snapshot,path,memory,cancel,false)?;let mut accepted=BTreeMap::new();
+    for path in paths{match link.resolve(&module,path.clone(),&mut BTreeSet::new()){
+        Ok((owner,symbol))=>{match link.function(&owner,&symbol){Ok(_)=>{let unit=link.unit(&owner)?;accepted.insert(path.join("::"),(unit.path.clone(),symbol));},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{}}},
+        Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{},
+    }}Ok(accepted)
+}
 pub(super) fn import(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
     let(root,module,mut link)=layout(snapshot,path,memory,cancel,false)?;
     link.pending.insert((module.clone(),symbol.into()));

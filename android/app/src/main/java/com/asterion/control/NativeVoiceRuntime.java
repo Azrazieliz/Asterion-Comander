@@ -356,9 +356,10 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             }
             long expectedSample = 0;
             while (currentId(turn) != null) {
-                Chunk chunk = engine.readSpeech(id, 320);
+                int maximum=expectedSample==0?Math.max(format.channels(),format.sampleRate()/50*format.channels()):Math.min(8192,format.sampleRate()/8*format.channels());
+                Chunk chunk = engine.readSpeech(id, maximum);
                 try {
-                    long nextSample = validateChunk(chunk, format, expectedSample, 320);
+                    long nextSample = validateChunk(chunk, format, expectedSample, maximum);
                     while (currentId(turn) != null) {
                         NativeVoicePlayback.Offer offered = playback.offer(output, chunk.pcm(),chunk.phones());
                         if (offered == NativeVoicePlayback.Offer.ACCEPTED) break;

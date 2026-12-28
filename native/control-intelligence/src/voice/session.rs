@@ -436,6 +436,15 @@ fn validate_playback(q:&Value)->Result<Value,String>{
     let mut out=summary(handle,&slot,&s);
     out["speechCurrent"]=json!(true);Ok(out)
 }
+// Host-native streaming transport uses one compact PCM16 byte encoding
+// instead of thousands of JSON integer objects per audio quantum. The
+// native audio clock, exact sample count and articulation remain unchanged.
+fn compact_pcm(samples:&[i16])->String{
+ const ALPHABET:&[u8;64]=b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+ let mut out=String::with_capacity(samples.len().saturating_mul(2).div_ceil(3).saturating_mul(4));let mut pending=[0u8;3];let mut len=0usize;
+ let push=|out:&mut String,p:&[u8;3],n:usize|{let a=p[0];let b=if n>1{p[1]}else{0};let c=if n>2{p[2]}else{0};for v in [ALPHABET[(a>>2)as usize],ALPHABET[((a&3)<<4|b>>4)as usize],if n>1{ALPHABET[((b&15)<<2|c>>6)as usize]}else{b'='},if n>2{ALPHABET[(c&63)as usize]}else{b'='}]{out.push(v as char);}};
+ for sample in samples{for byte in sample.to_le_bytes(){pending[len]=byte;len+=1;if len==3{push(&mut out,&pending,3);len=0;}}}if len>0{push(&mut out,&pending,len);}out
+}
 fn read_synthesis(q:&Value)->Result<Value,String>{
     let(handle,slot)=lookup(q)?;check(&slot)?;
     let max=bounded(q,"maxSamples",320,1,MAX_READ_SAMPLES as u64)? as usize;
@@ -476,7 +485,7 @@ fn read_synthesis(q:&Value)->Result<Value,String>{
     let mut out=summary(handle,&slot,&s);out["firstSample"]=json!(first);out["sampleCount"]=json!(chunk.samples.len());
     out["outputFormat"]=json!(s.output_format);
     if let Some(bytes)=encoded{out["wavBytes"]=json!(bytes);out["firstByte"]=json!(first_byte);out["wavComplete"]=json!(s.wav_complete);}
-    else{out["pcm"]=json!(chunk.samples);}
+    else if q["pcmTransport"]=="base64-le16"{out["pcmBase64"]=json!(compact_pcm(&chunk.samples));out["pcmTransport"]=json!("base64-le16");}else{out["pcm"]=json!(chunk.samples);}
     out["finished"]=json!(chunk.finished);out["sampleRate"]=json!(chunk.sample_rate);out["channels"]=json!(1);
     out["phonemes"]=json!(chunk.phonemes);out["playbackVerified"]=json!(false);Ok(out)
 }

@@ -2953,7 +2953,7 @@ public final class ControlCognitionRuntime {
     private static void validateElysiumVoiceVisualClockScope(JSONArray sources,String originalRoot)throws Exception{
         Long frozen=null,generation=null;Integer width=null,height=null;java.util.HashSet<String> voiceTurns=new java.util.HashSet<>();
         for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);String root=source.optString("sourceRoot");JSONObject clock=null;
-            if(root.startsWith("reviewed-elysium-voice:")){clock=new JSONObject(source.getString("text"));JSONObject recognition=clock.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");if(!voiceTurns.add(recognition.getString("actualNativeUtteranceSource"))||voiceTurns.size()>4||clock.getJSONObject("actualForegroundPcmCaptureReceipt").getLong("actualCaptureClosedElapsedMs")>android.os.SystemClock.elapsedRealtime())throw new SecurityException("elysium_voice_turn_source_scope");}
+            if(root.startsWith("reviewed-elysium-voice:")){clock=new JSONObject(source.getString("text"));JSONObject recognition=clock.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");if(!voiceTurns.add(recognition.getString("actualNativeUtteranceSource"))||clock.getJSONObject("actualForegroundPcmCaptureReceipt").getLong("actualCaptureClosedElapsedMs")>android.os.SystemClock.elapsedRealtime())throw new SecurityException("elysium_voice_turn_source_scope");}
             else if(root.startsWith("reviewed-preview:")){JSONArray facts=source.getJSONArray("facts");for(int k=0;k<facts.length();k++){JSONObject atom=facts.getJSONObject(k).getJSONObject("atom");if("preview_original_same_lease_clock_receipt".equals(atom.optString("predicate"))){JSONObject exact=atom.getJSONArray("arguments").getJSONObject(1);if(exact.has("actualFrozenPreviewElapsedMs"))clock=exact;}}}
             if(clock==null)continue;long t=clock.getLong("actualFrozenPreviewElapsedMs"),g=clock.getLong("actualCaptureGeneration");int w=clock.getInt("actualNativeWidth"),h=clock.getInt("actualNativeHeight");
             if(!originalRoot.equals(clock.getString("reviewedFrozenOriginalRasterRoot"))||frozen!=null&&(frozen!=t||generation!=g||width!=w||height!=h))throw new SecurityException("elysium_voice_visual_same_lease_clock_changed");frozen=t;generation=g;width=w;height=h;
@@ -2971,7 +2971,7 @@ public final class ControlCognitionRuntime {
         ControlSourceVisualObjectiveEvidence.Binding binding=ControlSourceVisualObjectiveEvidence.screenBinding(originalRaster);
         java.util.ArrayList<ControlSourceVisualObjectiveEvidence.PairBinding> pairBindings=new java.util.ArrayList<>();java.util.HashSet<String> expectedPairProjections=new java.util.HashSet<>(),matchedPairProjections=new java.util.HashSet<>();
         for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);if(!"local-preview-temporal-measurement".equals(source.optString("kind"))||!source.optString("sourceRoot").equals("reviewed-preview:"+source.optString("sourceRevision")))continue;
-            var p=ControlSourceVisualObjectiveEvidence.previewPairBinding(source);for(String r:p.projectionRoots()){if(binding.projectionRoots().contains(r)||!expectedPairProjections.add(r)||expectedPairProjections.size()>8)throw new SecurityException("elysium_duplicate_semantic_preview_scope");}pairBindings.add(p);}
+            var p=ControlSourceVisualObjectiveEvidence.previewPairBinding(source);for(String r:p.projectionRoots()){if(binding.projectionRoots().contains(r)||!expectedPairProjections.add(r))throw new SecurityException("elysium_duplicate_semantic_preview_scope");}pairBindings.add(p);}
         for(int i=0;i<sources.length();i++){
             JSONObject source=sources.getJSONObject(i);String root=source.getString("sourceRoot"),revision=source.getString("sourceRevision"),kind=source.getString("kind");
             boolean raster=i==0&&root.equals(originalRoot),pair="local-preview-temporal-measurement".equals(kind)&&root.equals("reviewed-preview:"+revision),tracker="local-preview-temporal-measurement".equals(kind)&&root.startsWith("reviewed-screen-tracker:")&&ControlScreenTrackingEvidence.valid(source,originalRoot),
@@ -2998,7 +2998,22 @@ public final class ControlCognitionRuntime {
         final JSONObject model=selected,pin=model==null?null:new JSONObject().put("project",languageScope.project()).put("conversation",languageScope.conversation())
             .put("revision",model.getString("revision")).put("modelDigest",ControlCognitiveTasks.requestSha256(model));
         if(priorPin!=null&&(pin==null||!ControlCognitiveTasks.requestSha256(pin).equals(ControlCognitiveTasks.requestSha256(priorPin))))throw new SecurityException("elysium_visual_language_scope_revoked");
-        if(!validElysiumVisualContext(context,roots,priorTurns,priorPin,priorPin==null?null:model))throw new SecurityException("elysium_visual_context_changed");
+        java.util.HashSet<String> priorRoots=new java.util.HashSet<>(roots);
+        JSONArray retired=original.optJSONArray("retiredElysiumSourceRoots");
+        if(retired!=null&&retired.length()>0){
+            JSONArray oldDeps=context==null?null:context.optJSONArray("sourceDependencies");java.util.HashSet<String> known=new java.util.HashSet<>();
+            for(int i=0;oldDeps!=null&&i<oldDeps.length();i++)known.add(oldDeps.getString(i));
+            java.util.HashSet<String> retiredSet=new java.util.HashSet<>();
+            for(int i=0;i<retired.length();i++){String r=retired.getString(i);if(!r.startsWith("reviewed-")||roots.contains(r)||!known.contains(r)||!retiredSet.add(r))throw new SecurityException("elysium_exact_retired_source_identity_required");priorRoots.add(r);}
+            // Remove only previously admitted and now unavailable original
+            // source dependencies within this still-live volatile lease.
+            original.put("removeSources",new JSONArray(retiredSet));
+        }
+        if(!validElysiumVisualContext(context,priorRoots,priorTurns,priorPin,priorPin==null?null:model))throw new SecurityException("elysium_visual_context_changed");
+        long sourceExtent=original.toString().getBytes(StandardCharsets.UTF_8).length;
+        if(context!=null)sourceExtent=Math.addExact(sourceExtent,context.toString().getBytes(StandardCharsets.UTF_8).length);
+        if(model!=null&&context==null)sourceExtent=Math.addExact(sourceExtent,model.toString().getBytes(StandardCharsets.UTF_8).length);
+        long reservation=Math.addExact(32L<<20,Math.multiplyExact(sourceExtent,20L));original.put("memory_bytes",reservation);
         java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||pin!=null&&!languageScope.reuseAllowed().getAsBoolean();
         JSONObject result=transientInteraction(original,context,stop,this::cognitiveQuantum,model);
         if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
