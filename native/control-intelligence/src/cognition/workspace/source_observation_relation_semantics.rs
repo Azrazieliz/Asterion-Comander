@@ -83,6 +83,9 @@ pub(in crate::cognition::workspace) fn describe(predicate:&str,a:&str,b:&str)->O
  "source_visible_foreground_of"=>format!("the visible membership {a} lies in front of the terminating visible contour of {b}"),
  "source_visible_contour_continuation"=>format!("visible contours at {a} and {b} support a continuation across the intervening membership"),
  "source_sampled_subregion_contains"=>format!("original sampled source extent {a} contains subdivision {b}"),
+ "source_preview_region_exact_pixels_reobserved"=>format!("the exact original sampled pixels of the same reviewed source viewport region are unchanged between {a} and {b}; prior source evidence is retained conditionally"),
+ "source_preview_same_scope_region_content_changed"=>format!("the reviewed source viewport region {a} has different actual sampled pixels in {b}; current direct reinspection remains distinct from prior class knowledge and does not establish a physical object or action"),
+ "source_preview_same_scope_region_previous_content_differs"=>format!("the original earlier source region {b} has different actual sampled pixels from the reviewed current same-scope region {a}"),
  "source_original_direct_highres_role_reobservation"=>format!("the actual original high-resolution observations {a} and {b} conditionally re-observe corresponding independently aligned local role structure; physical identity and intervening visibility are unresolved"),
  "source_original_invariant_role_reobservation"=>format!("the source observations {a} and {b} conditionally re-observe the same visual role through independently validated invariant original parts across an unresolved source interval"),
  "source_original_shared_sample_role_correspondence"=>format!("the source observations {a} and {b} conditionally represent the same original sampled role across independently tracked source windows, supported by held raw-pixel correspondences"),
@@ -104,6 +107,8 @@ pub(in crate::cognition::workspace) fn state_predicates(family:&str)->&'static[&
  "visible-contour-continuation"=>&["source_visible_contour_continuation"],
  "visible-sampled-subdivision"=>&["source_sampled_subregion_contains","source_sampled_subregion_of"],
  "original-source-role-correspondence"=>&["source_original_role_recurrence","source_original_track_role_recurrence","source_original_shared_sample_role_correspondence","source_original_invariant_role_reobservation","source_original_direct_highres_role_reobservation"],
+ "original-preview-source-region-pixel-continuity"=>&["source_preview_region_exact_pixels_reobserved"],
+ "original-preview-source-region-content-state"=>&["source_preview_same_scope_region_content_changed","source_preview_same_scope_region_previous_content_differs"],
  "original-source-structure-persistence"=>&["source_original_structure_persistence_without_unique_identity"],
  _=>&[]
  }

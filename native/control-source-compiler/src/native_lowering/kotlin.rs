@@ -1,6 +1,9 @@
 //! Compile owned native source programs directly to ordinary Kotlin/JVM.
 use super::required;use crate::HostSemantics;use serde_json::Value;use std::collections::BTreeMap;
 const RUNTIME:&str=r#"
+    class PredicateFailure(val sourceCode:String):IllegalStateException("E_PREDICATE: "+sourceCode),java.util.function.Supplier<String>{override fun get():String=sourceCode}
+    private fun sourcePort(owner:Class<*>,value:()->Any?):Any?=try{value()}catch(failure:RuntimeException){if(failure.javaClass.enclosingClass==owner&&failure.javaClass.simpleName=="PredicateFailure"&&failure is java.util.function.Supplier<*>) {val code=failure.get();if(code is String)throw PredicateFailure(code)};throw failure}
+    private fun attempt(value:()->Any?):Any?=try{rec("accepted" to true,"value" to value(),"error" to null)}catch(failure:PredicateFailure){rec("accepted" to false,"value" to null,"error" to rec("code" to "E_PREDICATE","message" to failure.sourceCode))}
     private fun rec(vararg pairs: Pair<String,Any?>): Map<String,Any?> = linkedMapOf(*pairs)
     private fun arr(vararg values: Any?): List<Any?> = values.toList()
     private fun list(v: Any?): List<*> = v as? List<*> ?: error("native collection")
@@ -79,7 +82,8 @@ impl Emit{
    "array"|"concat"=>{let v=if op=="array"{&n["items"]}else{&n["args"]};let a=v.as_array().ok_or("E_TYPE: Kotlin array")?.iter().map(|x|self.expr(x,env,depth)).collect::<Result<Vec<_>,_>>()?.join(",");format!("{}({a})",if op=="array"{"arr"}else{"concat"})},
    "record"=>{let a=n["fields"].as_object().ok_or("E_TYPE: Kotlin record")?.iter().map(|(k,v)|Ok(format!("{} to ({})",quoted(k),self.expr(v,env,depth)?))).collect::<Result<Vec<_>,String>>()?.join(",");format!("rec({a})")},
    "if"=>format!("(if (truth({})) ({}) else ({}))",self.expr(&n["condition"],env,depth)?,self.expr(&n["then"],env,depth)?,self.expr(&n["else"],env,depth)?),
-   "assert"=>{let code=match n.get("code"){None=>"required owned constraint",Some(v)=>v.as_str().ok_or("E_TYPE: Kotlin owned predicate identifier")?};format!("run {{ if(!truth({}))error({}); {} }}",self.expr(&n["condition"],env,depth)?,quoted(code),self.expr(&n["value"],env,depth)?)},
+   "attempt"=>format!("attempt {{ {} }}",self.expr(&n["value"],env,depth)?),
+   "assert"=>{let code=match n.get("code"){None=>"required owned constraint",Some(v)=>v.as_str().ok_or("E_TYPE: Kotlin owned predicate identifier")?};format!("run {{ if(!truth({}))throw PredicateFailure({}); {} }}",self.expr(&n["condition"],env,depth)?,quoted(code),self.expr(&n["value"],env,depth)?)},
    "iterate"=>{let initial=self.expr(&n["initial"],env,depth)?;let maximum=self.expr(&n["maximum"],env,depth)?;
     let state=n["stateName"].as_str().unwrap_or("state");let index=n["indexName"].as_str().unwrap_or("iteration");if state.is_empty()||index.is_empty()||state==index{return Err("E_TYPE: distinct iterate state/index bindings".into());}
     let mut scope=env.clone();let s=self.fresh();let i=self.fresh();scope.insert(state.into(),s.clone());scope.insert(index.into(),i.clone());let condition=self.expr(&n["condition"],&scope,depth)?;let body=self.expr(&n["body"],&scope,depth)?;
@@ -105,6 +109,6 @@ pub fn compile_ports(host:&dyn HostSemantics,program:&Value,class:&str,ports:&BT
  let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: Kotlin native functions")?;
  let mut em=Emit{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0};
  let mut code=format!("object {class} {{\n{RUNTIME}\n");
- for(name,f)in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["input:Any?".into()];for p in f["parameters"].as_array().ok_or("E_TYPE: Kotlin parameters")?{let alias=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: Kotlin parameter")?.into(),alias.clone());args.push(format!("{alias}:Any?"));}let body=if let Some(target)=ports.get(name){if args.len()!=2||!target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: exact one-record Kotlin source port".into());}let arg=args[1].strip_suffix(":Any?").ok_or("E_INTEGRITY: Kotlin port argument")?;format!("{target}.solve({arg})")}else{em.expr(&f["body"],&env,0)?};code.push_str(&format!("private fun {id}({}):Any? = {body}\n",args.join(",")));}
+ for(name,f)in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["input:Any?".into()];for p in f["parameters"].as_array().ok_or("E_TYPE: Kotlin parameters")?{let alias=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: Kotlin parameter")?.into(),alias.clone());args.push(format!("{alias}:Any?"));}let body=if let Some(target)=ports.get(name){if args.len()!=2||!target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: exact one-record Kotlin source port".into());}let arg=args[1].strip_suffix(":Any?").ok_or("E_INTEGRITY: Kotlin port argument")?;format!("sourcePort({target}::class.java) {{ {target}.solve({arg}) }}")}else{em.expr(&f["body"],&env,0)?};code.push_str(&format!("private fun {id}({}):Any? = {body}\n",args.join(",")));}
  let body=em.expr(&program["body"],&BTreeMap::new(),0)?;code.push_str(&format!("@JvmStatic fun solve(input:Any?):Any? = {body}\n}}\n"));Ok(code)
 }

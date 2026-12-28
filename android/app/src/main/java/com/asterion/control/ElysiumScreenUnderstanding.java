@@ -315,18 +315,67 @@ final class ElysiumScreenUnderstanding {
         }
         private synchronized void retireReviewedEndpoint(){if(lastReviewedEndpoint!=null){Arrays.fill(lastReviewedEndpoint,(byte)0);lastReviewedEndpoint=null;}lastReviewedEndpointPairRoot=null;lastReviewedEndpointSamplePin=null;lastSemanticPreviewElapsed=-1;}
         private record PendingComparison(ControlVisualTemporalEvidence.Comparison comparison,byte[] latestEndpoint,long latestElapsed){}
+        // A current prior-region reference may be reused only while its
+        // exact semantic origin and every intervening source endpoint are
+        // still in this consent-bound lease's retained original history.
+        // Never reconstruct a retired original scope from a cached label.
+        private record RetainedPreviewObservationLineage(java.util.Set<String> regionOrigins,boolean broaderObserverEvidence){}
+        private RetainedPreviewObservationLineage retainedPreviewRegionOrigins(String predecessor,JSONObject prior,BooleanSupplier cancelled)throws Exception{
+            if(predecessor==null||prior==null)return new RetainedPreviewObservationLineage(java.util.Set.of(),false);
+            java.util.Map<String,JSONObject> deltas=new java.util.HashMap<>(),clocks=new java.util.HashMap<>();
+            java.util.Map<String,JSONObject> regions=new java.util.HashMap<>();java.util.Set<String> ambiguous=new java.util.HashSet<>();
+            for(var entry:temporalSources.entrySet()){check(cancelled);String root=entry.getKey();if(!root.matches("reviewed-preview:[a-f0-9]{64}"))continue;JSONArray facts=entry.getValue().getJSONArray("facts");JSONObject delta=null,clock=null;
+                for(int k=0;k<facts.length();k++){JSONObject atom=facts.getJSONObject(k).getJSONObject("atom");JSONArray a=atom.optJSONArray("arguments");if(a==null||a.length()!=2||!root.equals(a.optString(0)))continue;
+                    if("preview_original_selective_region_delta_hypothesis".equals(atom.optString("predicate")))delta=a.optJSONObject(1);
+                    if("preview_original_same_lease_clock_receipt".equals(atom.optString("predicate")))clock=a.optJSONObject(1);}
+                if(delta==null||clock==null||!delta.optString("actualLaterSampledRgbSha256").equals(clock.optString("actualLaterSampledRgbSha256"))||!reviewed.getString("sourceRoot").equals(clock.optString("reviewedFrozenOriginalRasterRoot"))||clock.optLong("actualCaptureGeneration",-1)!=generation)continue;
+                deltas.put(root,delta);clocks.put(root,clock);JSONArray rows=delta.optJSONArray("actualCurrentRegionReceipts");if(rows==null)continue;for(int k=0;k<rows.length();k++){JSONObject r=rows.optJSONObject(k);if(r==null)continue;String id=r.optString("actualCurrentRegionReceiptId");if(!id.matches("[a-f0-9]{64}"))continue;String key=root+":"+id;if(regions.put(key,r)!=null)ambiguous.add(key);}
+            }
+            for(String key:ambiguous)regions.remove(key);
+            JSONObject actual=deltas.get(predecessor);if(actual==null||!actual.toString().equals(prior.toString()))return new RetainedPreviewObservationLineage(java.util.Set.of(),false);
+            java.util.Map<String,Boolean> memo=new java.util.HashMap<>();java.util.Set<String> eligible=new java.util.HashSet<>();JSONArray rows=prior.optJSONArray("actualCurrentRegionReceipts");if(rows==null)return new RetainedPreviewObservationLineage(java.util.Set.of(),false);
+            for(int i=0;i<rows.length();i++){check(cancelled);JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("actualCurrentRegionReceiptId"),root=predecessor,key=root+":"+id;
+                java.util.List<String> path=new java.util.ArrayList<>();java.util.Set<String> seen=new java.util.HashSet<>();boolean qualified=false;
+                while(seen.add(key)){check(cancelled);Boolean known=memo.get(key);if(known!=null){qualified=known;break;}path.add(key);JSONObject r=regions.get(key),clock=clocks.get(root);if(r==null||clock==null||!r.optString("actualCurrentSampledRasterSha256").equals(clock.optString("actualLaterSampledRgbSha256")))break;
+                    if(Boolean.TRUE.equals(r.opt("freshCurrentRegionNativeRanking"))){qualified=r.optString("actualNativeSourceModelDigest").matches("[a-f0-9]{64}")&&r.optString("actualCurrentRegionSourcePixelSha256").matches("[a-f0-9]{64}")&&r.optJSONArray("conditionalRegionClassAlternatives")!=null;break;}
+                    if(!Boolean.TRUE.equals(r.opt("exactPreviousRegionUnchangedReference")))break;String previous=r.optString("actualPreviousReviewedPairRoot"),pid=r.optString("actualPreviousRegionReceiptId");JSONObject pc=clocks.get(previous),p=regions.get(previous+":"+pid);
+                    if(pc==null||p==null||!previous.equals(clock.optString("actualPriorReviewedPreviewPairRoot"))||pc.optLong("actualLaterPreviewElapsedMs",-1)!=clock.optLong("actualEarlierPreviewElapsedMs",-2)
+                        ||!pc.optString("actualLaterSampledRgbSha256").equals(r.optString("actualPreviousSampledRasterSha256"))
+                        ||!r.optString("actualCurrentRegionSourcePixelSha256").equals(p.optString("actualCurrentRegionSourcePixelSha256"))
+                        ||!r.optString("actualPreviousRegionSourcePixelSha256").equals(p.optString("actualCurrentRegionSourcePixelSha256"))
+                        ||r.optJSONArray("actualSampleRasterRegionPixelBounds")==null||p.optJSONArray("actualSampleRasterRegionPixelBounds")==null
+                        ||!r.optJSONArray("actualSampleRasterRegionPixelBounds").toString().equals(p.optJSONArray("actualSampleRasterRegionPixelBounds").toString()))break;
+                    root=previous;key=root+":"+pid;
+                }
+                for(String visited:path)memo.put(visited,qualified);if(qualified)eligible.add(id);
+            }
+            // Only skip wider observation if a previous wider native source
+            // packet for this exact objective is still live along the same
+            // actual endpoint chain. A delta alone is not a broad scene.
+            boolean broad=false;String root=predecessor;java.util.Set<String> checked=new java.util.HashSet<>();String objective=prior.optString("normalizedOriginalObjective");
+            while(root!=null&&checked.add(root)){check(cancelled);JSONObject d=deltas.get(root),clock=clocks.get(root);if(d==null||clock==null||!objective.equals(d.optString("normalizedOriginalObjective")))break;
+                Set<String> projectionRoots=pairProjectionRoots.get(root);
+                if(projectionRoots!=null&&!projectionRoots.isEmpty()&&projectionRoots.stream().allMatch(semanticPairSources::containsKey)){broad=true;break;}
+                if(!Boolean.TRUE.equals(d.opt("selectiveRegionObservationCanAvoidRepeatedFullObjectiveObserver")))break;
+                String previous=clock.optString("actualPriorReviewedPreviewPairRoot","");JSONObject pc=clocks.get(previous);
+                if(pc==null||pc.optLong("actualLaterPreviewElapsedMs",-1)!=clock.optLong("actualEarlierPreviewElapsedMs",-2)
+                    ||!pc.optString("actualLaterSampledRgbSha256").equals(clock.optString("actualEarlierSampledRgbSha256")))break;root=previous;
+            }
+            return new RetainedPreviewObservationLineage(java.util.Set.copyOf(eligible),broad);
+        }
         private PendingComparison compareCurrent(String question,BooleanSupplier cancelled)throws Exception{
             check(cancelled);CaptureService.Frame current=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
             if(current==null||current.capturedElapsedMs<=frozenElapsed||current.generation!=generation||CaptureService.observationSession(current)!=capture||CaptureService.activeSession()!=captureSession||current.width!=expectedWidth||current.height!=expectedHeight||current.nativeWidth!=originalWidth||current.nativeHeight!=originalHeight||current.jpeg==null||current.jpeg.length==0||current.jpeg.length>4*1024*1024)throw new InterruptedException("elysium_temporal_preview_unavailable");
             byte[] first=null,second=current.jpeg.clone();
-            try{long earlier;String predecessor=null,previousPin=null;JSONObject priorDelta=null,priorOcr=null;boolean againstFrozen;
+            try{long earlier;String predecessor=null,previousPin=null;JSONObject priorDelta=null,priorOcr=null;RetainedPreviewObservationLineage retainedPrior=null;boolean againstFrozen;
                 synchronized(this){check(cancelled);boolean initial=initialPreviewReference(question);againstFrozen=initial||lastReviewedEndpoint==null||lastReviewedEndpointPairRoot==null||!temporalSources.containsKey(lastReviewedEndpointPairRoot);
                     if(current.capturedElapsedMs<lastSemanticPreviewElapsed||current.capturedElapsedMs==lastSemanticPreviewElapsed&&!initial)return null;
                     if(againstFrozen){earlier=frozenElapsed;first=copyFrame(cancelled);if(initial&&current.capturedElapsedMs==lastSemanticPreviewElapsed){for(JSONObject p:temporalSources.values()){JSONArray facts=p.getJSONArray("facts");for(int k=0;k<facts.length();k++){JSONObject a=facts.getJSONObject(k).getJSONObject("atom");if(!"preview_original_same_lease_clock_receipt".equals(a.optString("predicate")))continue;JSONObject clock=a.getJSONArray("arguments").getJSONObject(1);if(clock.optLong("actualEarlierPreviewElapsedMs",-1)==frozenElapsed&&clock.optLong("actualLaterPreviewElapsedMs",-1)==current.capturedElapsedMs)return null;}}}}
                     else{earlier=lastSemanticPreviewElapsed;predecessor=lastReviewedEndpointPairRoot;previousPin=lastReviewedEndpointSamplePin;first=lastReviewedEndpoint.clone();JSONObject p=temporalSources.get(predecessor);if(p!=null){JSONArray facts=p.getJSONArray("facts");for(int k=0;k<facts.length();k++){JSONObject a=facts.getJSONObject(k).getJSONObject("atom");if("preview_original_selective_region_delta_hypothesis".equals(a.optString("predicate"))){JSONObject candidate=a.getJSONArray("arguments").getJSONObject(1);if(previousPin.equals(candidate.optString("actualLaterSampledRgbSha256")))priorDelta=new JSONObject(candidate.toString());}else if("preview_original_ocr_transition_hypothesis".equals(a.optString("predicate"))){JSONObject candidate=a.getJSONArray("arguments").getJSONObject(1);if(previousPin.equals(candidate.optString("actualLaterSampledRgbSha256")))priorOcr=new JSONObject(candidate.toString());}}}}
+                    if(priorDelta!=null)retainedPrior=retainedPreviewRegionOrigins(predecessor,priorDelta,cancelled);
                 }
                 check(cancelled);JSONObject clock=new JSONObject().put("reviewedFrozenOriginalRasterRoot",reviewed.getString("sourceRoot")).put("actualFrozenPreviewElapsedMs",frozenElapsed).put("actualEarlierPreviewElapsedMs",earlier).put("actualLaterPreviewElapsedMs",current.capturedElapsedMs).put("actualCaptureGeneration",generation).put("actualNativeWidth",originalWidth).put("actualNativeHeight",originalHeight).put("bothPreviewRastersMapEntireSameNativeSourceViewport",true).put("actualEarlierEndpointAuthority",againstFrozen?"frozen-original-reviewed-preview":"previous-explicitly-reviewed-pair-endpoint").put("actualPriorReviewedPreviewPairRoot",predecessor==null?JSONObject.NULL:predecessor).put("actualPriorReviewedEndpointSampledRgbSha256",previousPin==null?JSONObject.NULL:previousPin).put("noUnrequestedNewCaptureOrDurableHistoryAuthorized",true);
-                var result=ControlVisualTemporalEvidence.compare(first,second,expectedWidth,expectedHeight,Math.multiplyExact(current.capturedElapsedMs-earlier,1000L),question,clock,priorDelta,priorOcr,()->cancelled.getAsBoolean()||!current());check(cancelled);
+                var result=ControlVisualTemporalEvidence.compare(first,second,expectedWidth,expectedHeight,Math.multiplyExact(current.capturedElapsedMs-earlier,1000L),question,clock,priorDelta,priorOcr,retainedPrior==null?null:retainedPrior.regionOrigins(),retainedPrior!=null&&retainedPrior.broaderObserverEvidence(),()->cancelled.getAsBoolean()||!current());check(cancelled);
                 return new PendingComparison(result,second.clone(),current.capturedElapsedMs);}
             finally{if(first!=null)Arrays.fill(first,(byte)0);Arrays.fill(second,(byte)0);}
         }

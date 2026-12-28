@@ -12,25 +12,36 @@ fn clause(s:&Interaction,span:&metalinguistic_pair::Span,grant:&Value,cancel:&At
  let q=json!({"text":text,"sourceId":s.source,"sourceTextOriginOffset":s.source_text_origin_offset.saturating_add(span.start as u64),"projectIntentContinuity":s.project_intent_continuity,"language":"auto","model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"objectiveAnalysisAuthorized":false});
  let mut child=open(&q,cancel)?;let selection=super::automatic_language::candidates(&child,grant)?;
  let mut readings=BTreeMap::<String,(Atom,Vec<Value>)>::new();
- let mut accept=|meaning:&Value,evidence:Value,language:&str|{
-  if meaning["act"]!="assert"||meaning.get("supersedesFact").is_some(){return;}let Ok(rows)=atoms(meaning)else{return;};let [atom]=rows.as_slice()else{return;};
-  if atom.validate(true).is_err()||atom.arguments.len()<2||atom.arguments.iter().any(|v|!v.is_string())||atom.predicate.starts_with("owner-lexeme:"){return;}
-  readings.entry(atom.key()).or_insert_with(||(atom.clone(),vec![])).1.push(json!({"nativeMeaning":meaning,"originalInterpretations":evidence,"actualSourceLanguage":language}));
+ let mut accept=|child:&Interaction,meaning:&Value,evidence:Value,language:&str|{
+  if meaning["act"]!="assert"||meaning.get("supersedesFact").is_some(){return;}
+  // A role equivalence does not strip an original temporal, modal,
+  // quantifier, contextual-reference or supplemental clause qualification.
+  if ["sourceCurrentTemporalScope","sourceAdditiveScope","sourceTypedAnswerConstraint","sourceTypedAnswerConstraints","sourcePragmaticRoleReferences","multilingualDiscourseReferences","sourceModalScope","actualSourceScopedPredication","isolatedConditionalScope","relativeConjunction"].iter().any(|k|match &meaning[*k]{Value::Null=>false,Value::Array(v)=>!v.is_empty(),Value::Object(v)=>!v.is_empty(),_=>true}){return;}
+  let Ok(rows)=atoms(meaning)else{return;};let [atom]=rows.as_slice()else{return;};
+  if atom.validate(true).is_err()||atom.arguments.len()<2||atom.arguments.iter().any(|v|!v.is_string()){return;}
+  let mut owner=Value::Null;if atom.predicate.starts_with("owner-lexeme:"){
+   let record=&meaning["sourceOwnerLexicalEvidence"];if record["semanticPredicate"]!=atom.predicate||record["language"]!=language||atom.arguments.len()!=2||meaning["sourceRoleParticipants"].as_array().is_none_or(|v|v.len()!=2){return;}
+   let candidate=if meaning["foreignRoleShape"]["actualOwnerLexicalRoleEvidence"].is_object(){meaning["foreignRoleShape"]["actualOwnerLexicalRoleEvidence"].clone()}else{json!({"ownerLexicalSource":record,"morphology":record["originalMorphologyAlternatives"][record["lexicalLabel"].as_str().unwrap_or("")],"sourceRoleSyntaxMustBeComplete":true})};
+   let Some(qualification)=super::source_lexeme_context::current_language_witness(child,&candidate,language,&selection)else{return;};owner=json!({"actualOriginalOwnerRoleRecord":record,"actualIndependentOwnerRoleLanguageWitness":qualification,"actualOriginalOwnerLexicalIdentityNotMeaning":true});
+  }
+  readings.entry(atom.key()).or_insert_with(||(atom.clone(),vec![])).1.push(json!({"nativeMeaning":meaning,"originalInterpretations":evidence,"actualSourceLanguage":language,"actualOwnerRoleOrigin":owner}));
  };
  for language in &selection.languages{if !matches!(language.as_str(),"fr"|"de"){continue;}if let Some(row)=super::foreign_roles::read(&child,text,language,grant,cancel)?{
   let lemma=row["meaning"]["atoms"][0]["predicate"].as_str().and_then(|p|p.strip_prefix(language.as_str()).and_then(|v|v.strip_prefix(':')));
-  if let Some(lemma)=lemma{if let Some(witness)=super::automatic_language::lexical_witness(&selection,language,lemma,"VERB",grant,cancel)?{accept(&row["meaning"],json!({"actualNativeRoleReading":row,"actualIndependentLanguageWitness":witness}),language);}}
+  if row["meaning"]["atoms"][0]["predicate"].as_str().is_some_and(|p|p.starts_with("owner-lexeme:")){accept(&child,&row["meaning"],json!({"actualNativeRoleReading":row}),language);}
+  else if let Some(lemma)=lemma{if let Some(witness)=super::automatic_language::lexical_witness(&selection,language,lemma,"VERB",grant,cancel)?{accept(&child,&row["meaning"],json!({"actualNativeRoleReading":row,"actualIndependentLanguageWitness":witness}),language);}}
  }}
  if !open_dialogue::structural_priority(&mut child,grant,cancel)?{
   if let Ok(meaning)=compose(&child,text,0){child.meaning=meaning;}
   else{let known=json!(s.knowledge);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if let Some(row)=document_open_reading(text,&s.source,&s.model,Some(&known),false,memory,cancel)?{child.meaning=row["meaning"].clone();child.interpretations=row["sourceRoleEvidence"].clone();}}
  }
- accept(&child.meaning,child.interpretations.clone(),"en");
+ accept(&child,&child.meaning,child.interpretations.clone(),"en");
  if readings.len()!=1{return Ok(None);}let (_, (atom,evidence))=readings.into_iter().next().unwrap();
  Ok(Some((atom,json!({"actualIndependentNativeReadings":evidence,"actualSource":s.source,"actualOriginalContentSpan":[span.start,span.end],"actualAbsoluteOriginalContentSpan":[s.source_text_origin_offset.saturating_add(span.start as u64),s.source_text_origin_offset.saturating_add(span.end as u64)],"actualOriginalContentSha256":asterion_store::persistence::hash(text.as_bytes()),"noFactAsserted":true}))))
 }
 fn lexical_lemma(atom:&Atom)->&str{if let Some(rest)=atom.predicate.strip_prefix("preposition:"){rest.split(':').next().unwrap_or(&atom.predicate)}else{&atom.predicate}}
-fn contextual(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+fn contextual(s:&Interaction,atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+ if atom.predicate.starts_with("owner-lexeme:"){return Ok(super::source_lexeme_context::visible_role_origin(s,&atom.predicate).map(|origin|json!({"actualOwnerSourceConceptIdentity":atom.predicate,"actualRetainedOriginalOwnerRoleOrigin":origin,"actualOriginalOwnerLexicalIdentityNotDefinition":true,"actualNoSemanticSenseInvented":true})).unwrap_or(Value::Null));}
  if let Some((language,lemma))=atom.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de")){
   let mut receipt=super::foreign_roles::lexical_context(atom,text,memory,cancel)?;
   if receipt.is_object()&&!lemma.contains(':'){let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);
@@ -56,9 +67,8 @@ fn contextual(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,
  let ranked=match control_language_structure::contextual_sense::rank(lemma,"v",&words,target,memory/2,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
  Ok(json!({"lemma":lemma,"sourcePredicateSpan":source_span,"originalSenseInventory":senses,"actualContextRanking":ranked,"corpusContextIsEvidenceNotEquivalenceProof":true}))
 }
-fn atom_language(a:&Atom)->&str{if a.predicate.starts_with("fr:"){"fr"}else if a.predicate.starts_with("de:"){"de"}else{"en"}}
-fn role_alignment(a:&Atom,b:&Atom,memory:u64,c:&AtomicBool)->Result<Option<(Vec<usize>,Value)>,String>{
- if a.arguments.len()!=b.arguments.len(){return Ok(None);}let n=a.arguments.len();let al=atom_language(a);let bl=atom_language(b);
+fn role_alignment(a:&Atom,b:&Atom,al:&str,bl:&str,memory:u64,c:&AtomicBool)->Result<Option<(Vec<usize>,Value)>,String>{
+ if a.arguments.len()!=b.arguments.len(){return Ok(None);}let n=a.arguments.len();
  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/3);
  let mut evidence=BTreeMap::<(usize,usize),Value>::new();let mut edges=vec![vec![];n];
  for (j,target) in b.arguments.iter().enumerate(){for(i,source)in a.arguments.iter().enumerate(){
@@ -98,10 +108,10 @@ fn reversed_pair(mut pair:Value)->Value{
    let left=obj.remove(a).unwrap_or(Value::Null);let right=obj.remove(b).unwrap_or(Value::Null);obj.insert(a.into(),right);obj.insert(b.into(),left);
   }
  }
- if let (Ok(a),Ok(b))=(decode::<Atom>(&pair["actualOriginalSourceAtom"],"inverse original source"),decode::<Atom>(&pair["actualOriginalTargetAtom"],"inverse original target")){
+ let source_language=pair["actualParticipantRoleAlignment"]["originalTargetLanguage"].clone();let target_language=pair["actualParticipantRoleAlignment"]["originalSourceLanguage"].clone(); if let (Ok(a),Ok(b))=(decode::<Atom>(&pair["actualOriginalSourceAtom"],"inverse original source"),decode::<Atom>(&pair["actualOriginalTargetAtom"],"inverse original target")){
   let old=pair["actualParticipantRoleAlignment"]["actualParticipantRoleWitnesses"].as_array().cloned().unwrap_or_default();let mut roles=vec![usize::MAX;a.arguments.len()];
   let mut witnesses=vec![];for row in old{let (Some(i),Some(j))=(row["sourceRole"].as_u64(),row["targetRole"].as_u64())else{continue;};if (i as usize)<roles.len(){roles[i as usize]=j as usize;witnesses.push(json!({"sourceRole":j,"targetRole":i,"originalSourceParticipant":row["originalTargetParticipant"],"originalTargetParticipant":row["originalSourceParticipant"],"actualSourceParticipantLexicalEvidence":row["actualSourceParticipantLexicalEvidence"]}));}}
-  if let Some(projected)=transformed(&a,&mapping(&a,&b,&roles)){pair["sourceAtom"]=json!(a);pair["targetAtom"]=json!(projected);pair["actualParticipantRoleAlignment"]["actualParticipantRoleWitnesses"]=json!(witnesses);pair["actualParticipantRoleAlignment"]["originalSourceLanguage"]=json!(atom_language(&a));pair["actualParticipantRoleAlignment"]["originalTargetLanguage"]=json!(atom_language(&b));}
+  if let Some(projected)=transformed(&a,&mapping(&a,&b,&roles)){pair["sourceAtom"]=json!(a);pair["targetAtom"]=json!(projected);pair["actualParticipantRoleAlignment"]["actualParticipantRoleWitnesses"]=json!(witnesses);pair["actualParticipantRoleAlignment"]["originalSourceLanguage"]=source_language;pair["actualParticipantRoleAlignment"]["originalTargetLanguage"]=target_language;}
  }pair
 }
 fn install_inverse(catalog:&mut Value,entry_key:&str,variant_key:&str,entry:&Value){
@@ -115,6 +125,12 @@ fn install_inverse(catalog:&mut Value,entry_key:&str,variant_key:&str,entry:&Val
  family["variants"][&variant]=json!({"mapping":map,"fit":fit,"heldout":heldout,"contrary":[],"status":"source-disjoint-validated-role-equivalence","inverseOf":{"family":entry_key,"variant":variant_key},"explicitBidirectionalRoleReplay":true});
  catalog["entries"][&inverse_key]=family;
 }
+fn original_language(e:&Value)->Option<&str>{let langs=e["actualIndependentNativeReadings"].as_array()?.iter().filter_map(|r|r["actualSourceLanguage"].as_str()).collect::<BTreeSet<_>>();if langs.len()==1{langs.first().copied()}else{None}}
+fn admit_original_role(s:&mut Interaction,a:&Atom,e:&Value,span:&metalinguistic_pair::Span,pair:&Value)->Result<bool,String>{
+ if !a.predicate.starts_with("owner-lexeme:"){return Ok(true);}if super::source_lexeme_context::visible_role_origin(s,&a.predicate).is_some(){return Ok(true);}
+ let mut records=BTreeMap::<String,Value>::new();for reading in e["actualIndependentNativeReadings"].as_array().into_iter().flatten(){let row=&reading["actualOwnerRoleOrigin"];if row["actualOriginalOwnerRoleRecord"]["semanticPredicate"]!=a.predicate{continue;}records.insert(row["actualOriginalOwnerRoleRecord"].to_string(),row.clone());}if records.len()!=1{return Ok(false);}let row=records.into_values().next().unwrap();
+ Ok(super::source_lexeme_context::retain_metalinguistic_role(s,&row["actualOriginalOwnerRoleRecord"],[span.start,span.end],&row["actualIndependentOwnerRoleLanguageWitness"],pair)?.is_some())
+}
 pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
  let original=match metalinguistic_pair::acquire(s,grant,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_SOURCE")=>None,Err(e)=>return Err(e)};let Some(original)=original else{return Ok(false);};
@@ -122,8 +138,9 @@ pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let Some((a,ae))=clause(s,&original.left,grant,cancel)?else{return Ok(false);};
  let Some((original_target,be))=clause(s,&original.right,grant,cancel)?else{return Ok(false);};
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- let Some((roles,alignment))=role_alignment(&a,&original_target,memory,cancel)?else{return Ok(false);};
+ let (Some(al),Some(bl))=(original_language(&ae),original_language(&be))else{return Ok(false);};let Some((roles,alignment))=role_alignment(&a,&original_target,al,bl,memory,cancel)?else{return Ok(false);};
  let map=mapping(&a,&original_target,&roles);let Some(b)=transformed(&a,&map)else{return Ok(false);};if a==b{return Ok(false);}let entry_key=key(&a);
+ if !admit_original_role(s,&a,&ae,&original.left,&original.evidence)?||!admit_original_role(s,&original_target,&be,&original.right,&original.evidence)?{return Ok(false);}
  let mut catalog=s.discourse[FIELD].clone();
  if catalog["schema"]!=SCHEMA{catalog=json!({"schema":SCHEMA,"entries":{},"retained":true});}
  let mut family=catalog["entries"][&entry_key].clone();
@@ -131,10 +148,10 @@ pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let variant_key=map.to_string();let mut entry=family["variants"][&variant_key].clone();
  if !entry.is_object(){entry=json!({"mapping":map,"fit":[],"heldout":[],"contrary":[],"status":"fitting-owner-equivalence"});}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- let ac=contextual(&a,left,memory,cancel)?;let bc=contextual(&original_target,right,memory,cancel)?;
+ let ac=contextual(s,&a,left,memory,cancel)?;let bc=contextual(s,&original_target,right,memory,cancel)?;
  let pair=json!({"source":s.source,"actualOriginalSourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceAtom":a,"targetAtom":b,"actualOriginalSourceAtom":a,"actualOriginalTargetAtom":original_target,"actualParticipantRoleAlignment":alignment,"actualMetalinguisticSourceScope":original.evidence,"sourceSpan":[original.left.start,original.left.end],"targetSpan":[original.right.start,original.right.end],"nativeSourceEvidence":ae,"nativeTargetEvidence":be,"sourceCorpusSenseEvidence":ac,"targetCorpusSenseEvidence":bc,"ownerExplicitEquivalence":true});
  let mut fit=entry["fit"].as_array().cloned().unwrap_or_default();let mut heldout=entry["heldout"].as_array().cloned().unwrap_or_default();let mut contrary=entry["contrary"].as_array().cloned().unwrap_or_default();
- let distinct=!fit.iter().chain(&heldout).chain(&contrary).any(|p|p["source"]==s.source||p["sourceAtom"]["arguments"]==json!(a.arguments));
+ let distinct=!fit.iter().chain(&heldout).chain(&contrary).any(|p|p["source"]==s.source||p["actualOriginalSourceSha256"]==pair["actualOriginalSourceSha256"]||p["sourceAtom"]["arguments"]==json!(a.arguments));
  if entry["mapping"]!=map{
   if !contrary.iter().any(|p|p["source"]==s.source){contrary.push(pair.clone());}entry["status"]=json!("refuted-by-explicit-owner-equivalence");
  }else if distinct&&entry["status"]!="refuted-by-explicit-owner-equivalence"{
@@ -164,9 +181,7 @@ pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  family["variants"][&variant_key]=entry.clone();catalog["entries"][&entry_key]=family;install_inverse(&mut catalog,&entry_key,&variant_key,&entry);if crate::cognition::workspace::serialized_extent(&catalog)?.saturating_mul(8)>memory{return Ok(false);}s.discourse[FIELD]=catalog;
  // A changed mapping catalog cannot leave canonical derived knowledge from
  // its previous qualification active while a different task is running.
- let stale=s.knowledge.rules.iter().filter(|r|r.id.starts_with(PROJECTION_PREFIX)).map(|r|r.id.clone()).collect::<BTreeSet<_>>();
- if !stale.is_empty(){s.knowledge.revise(&BTreeSet::new(),&stale,vec![],vec![])?;}
- s.discourse.as_object_mut().map(|m|m.remove(PROJECTION_STATE));clear_transfer_cursors(s);
+ invalidate_projection_rules(s)?;
  s.meaning=json!({"act":"role-equivalence-teaching","composition":SCHEMA,"mapping":map,"explicitOwnerEquivalence":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"sourcePair":pair}]);s.answers=json!({"status":"role-equivalence-learning","learningStatus":entry["status"],"fitCount":fit.len(),"heldoutCount":heldout.len(),"candidateMapping":entry["mapping"],"sourceDisjointValidation":true,"readOnlyTransfer":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  let reply=match entry["status"].as_str(){
@@ -187,6 +202,7 @@ fn contextual_top(evidence:&Value)->Option<&str>{
 /// inventory establishes one sense or independently acquired context
 /// explicitly qualifies it; otherwise retain competing source senses.
 fn qualified_contextual_sense(evidence:&Value)->Option<&str>{
+ if let Some(id)=evidence["actualOwnerSourceConceptIdentity"].as_str().filter(|v|v.starts_with("owner-lexeme:")&&evidence["actualRetainedOriginalOwnerRoleOrigin"]["semanticPredicate"]==*v&&evidence["actualOriginalOwnerLexicalIdentityNotDefinition"]==true){return Some(id);}
  if let Some(id)=evidence["actualIndependentOriginalCanonicalSense"]["actualUniqueOriginalCanonicalConcept"].as_str(){return Some(id);}
  let inventory=evidence["originalSenseInventory"].as_object();if let Some(rows)=inventory.filter(|r|r.len()==1){return rows.keys().next().map(String::as_str);}
  if evidence["actualContextRanking"]["contextualMeaningEstablished"]==true{return contextual_top(evidence);}None
@@ -202,10 +218,16 @@ fn original_pair_replays(row:&Value,map:&Value)->bool{
   let lexical=&w["actualSourceParticipantLexicalEvidence"];if w["originalSourceParticipant"]!=a.arguments[i]||w["originalTargetParticipant"]!=b.arguments[j]||!(lexical["actualExactOriginalParticipantLabel"]==true&&a.arguments[i]==b.arguments[j]||lexical["fullLexicalComponentCoverage"]==true&&lexical["uniqueComponentRoleAlignment"]==true&&lexical["actualSourceHeadsAligned"]==true){return false;}
  }true
 }
+fn pair_origin_roots(pair:&Value)->BTreeSet<String>{["sourceCorpusSenseEvidence","targetCorpusSenseEvidence"].into_iter().filter_map(|k|pair[k]["actualRetainedOriginalOwnerRoleOrigin"]["originalSource"].as_str().filter(|v|registered_utterance(v)).map(str::to_owned)).collect()}
+fn live_pair_origins(s:&Interaction,pair:&Value)->bool{
+ [("sourceAtom","sourceCorpusSenseEvidence"),("targetAtom","targetCorpusSenseEvidence")].into_iter().all(|(a,e)|{let predicate=pair[a]["predicate"].as_str().unwrap_or("");if !predicate.starts_with("owner-lexeme:"){return true;}let origin=&pair[e]["actualRetainedOriginalOwnerRoleOrigin"];origin["semanticPredicate"]==predicate&&super::source_lexeme_context::retained_role_origin(s,origin)})
+}
+fn live_entry_origins(s:&Interaction,entry:&Value)->bool{["fit","heldout"].into_iter().flat_map(|key|entry[key].as_array().into_iter().flatten()).all(|pair|live_pair_origins(s,pair))}
+fn original_owner_sense(s:&Interaction,a:&Atom)->Option<String>{a.predicate.starts_with("owner-lexeme:").then(||super::source_lexeme_context::visible_role_origin(s,&a.predicate)).flatten().map(|_|a.predicate.clone())}
 fn validated_entry(catalog:&Value,entry:&Value)->bool{
  if entry["status"]!="source-disjoint-validated-role-equivalence"{return false;}
  if let Some(parent)=entry["inverseOf"].as_object(){let Some(f)=parent.get("family").and_then(Value::as_str)else{return false;};let Some(v)=parent.get("variant").and_then(Value::as_str)else{return false;};if catalog["entries"][f]["variants"][v]["status"]!="source-disjoint-validated-role-equivalence"{return false;}}
- let Some(fit)=entry["fit"].as_array().filter(|v|v.len()>=2)else{return false;};let Some(held)=entry["heldout"].as_array().filter(|v|!v.is_empty())else{return false;};let roots=fit.iter().chain(held).filter_map(|r|r["source"].as_str().filter(|v|registered_utterance(v))).collect::<BTreeSet<_>>();roots.len()==fit.len()+held.len()&&fit.iter().chain(held).all(|p|original_pair_replays(p,&entry["mapping"]))
+ let Some(fit)=entry["fit"].as_array().filter(|v|v.len()>=2)else{return false;};let Some(held)=entry["heldout"].as_array().filter(|v|!v.is_empty())else{return false;};if ["sourcePredicate","targetPredicate"].into_iter().any(|k|entry["mapping"][k].as_str().is_some_and(|p|p.starts_with("owner-lexeme:"))){let hashes=fit.iter().chain(held).filter_map(|row|row["actualOriginalSourceSha256"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))).collect::<BTreeSet<_>>();let tuples=fit.iter().chain(held).map(|row|row["sourceAtom"]["arguments"].to_string()).collect::<BTreeSet<_>>();if hashes.len()!=fit.len()+held.len()||tuples.len()!=fit.len()+held.len(){return false;}}let roots=fit.iter().chain(held).filter_map(|r|r["source"].as_str().filter(|v|registered_utterance(v))).collect::<BTreeSet<_>>();roots.len()==fit.len()+held.len()&&fit.iter().chain(held).all(|p|original_pair_replays(p,&entry["mapping"]))
 }
 /// Compose independently validated semantic-role mappings as a bounded graph.
 /// Each edge must retain its own original fit/heldout proof; only actual
@@ -216,7 +238,7 @@ pub(super) fn choose_transfer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
  let mut roots=BTreeSet::new();if let Some(entries)=s.discourse[FIELD]["entries"].as_object(){
   for family in entries.values(){for entry in family["variants"].as_object().into_iter().flat_map(|m|m.values()){for pair in ["fit","heldout","contrary"].into_iter().flat_map(|key|entry[key].as_array().into_iter().flatten()){
-   if let Some(v)=pair["source"].as_str().filter(|v|registered_utterance(v)){roots.insert(v.to_owned());}
+   if let Some(v)=pair["source"].as_str().filter(|v|registered_utterance(v)){roots.insert(v.to_owned());}roots.extend(pair_origin_roots(pair));
   }}}
  }
  roots
@@ -238,24 +260,49 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
 /// Independent contextual role transfer needs the same finite qualified
 /// source closure as ordinary query transfer, under renewable physical
 /// work. Never select one target relation from a partially searched graph.
-pub(super) fn has_original_role_mapping(s:&Interaction,predicate:&str,arity:usize)->bool{let key=json!([predicate,arity]).to_string();s.discourse[FIELD]["entries"][&key]["variants"].as_object().is_some_and(|v|v.values().any(|e|validated_entry(&s.discourse[FIELD],e)))}
+pub(super) fn has_original_role_mapping(s:&Interaction,predicate:&str,arity:usize)->bool{let key=json!([predicate,arity]).to_string();s.discourse[FIELD]["entries"][&key]["variants"].as_object().is_some_and(|v|v.values().any(|e|validated_entry(&s.discourse[FIELD],e)&&live_entry_origins(s,e)))}
 pub(super) fn contextual_projection(s:&Interaction,original:&Atom,language:&str,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{contextual_projection_with_sense(s,original,language,None,cursor,grant,c)}
 pub(super) fn contextual_projection_with_sense(s:&Interaction,original:&Atom,language:&str,sense:Option<String>,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  const SCHEMA:&str="asterion.control.renewable-contextual-role-projection/1";
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);let catalog=&s.discourse[FIELD];
- let (graph,extent)=match closure::Graph::compile_reachable(catalog,original,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Ok(json!({"state":"suspended","workThisGrant":0,"blocker":{"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"native-concept-resource"},"detail":e,"actualQualifiedRoleCatalogRetained":true}})),Err(e)=>return Err(e)};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);let (graph,extent)=match closure::Graph::compile_reachable(s,original,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Ok(json!({"state":"suspended","workThisGrant":0,"blocker":{"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"native-concept-resource"},"detail":e,"actualQualifiedRoleCatalogRetained":true}})),Err(e)=>return Err(e)};
  if !graph.has(original){if !cursor.is_null(){return Err("E_CONTINUATION: original contextual role source qualification was withdrawn".into());}*cursor=Value::Null;return Ok(json!({"state":"complete","workThisGrant":0,"candidates":[],"actualCompleteSourceRoleStates":true}));}
  let binding=digest("control.contextual-source-role-projection",&json!([s.source,s.source_text_origin_offset,s.knowledge.revision,s.time,original,language,sense,graph.identity,super::super::meaning_context::project_identity(s)]))?;
- let mut search=if cursor.is_null(){closure::Search::new(&graph,original,sense)}else{if cursor["schema"]!=SCHEMA||cursor["binding"]!=binding||cursor["digest"]!=digest("control.contextual-role-search-cursor",&cursor["search"])?{return Err("E_CONTINUATION: original contextual role projection changed".into());}decode::<closure::Search>(&cursor["search"],"renewable contextual source role closure")?};
+ let mut search=if cursor.is_null(){closure::Search::new(&graph,original,sense.or_else(||original_owner_sense(s,original)))}else{if cursor["schema"]!=SCHEMA||cursor["binding"]!=binding||cursor["digest"]!=digest("control.contextual-role-search-cursor",&cursor["search"])?{return Err("E_CONTINUATION: original contextual role projection changed".into());}decode::<closure::Search>(&cursor["search"],"renewable contextual source role closure")?};
  let before=search.work();let blocker=search.advance(&graph,work,memory.saturating_sub(extent),c)?;let used=search.work().saturating_sub(before);if !search.complete(){let state=json!(search);*cursor=json!({"schema":SCHEMA,"binding":binding,"search":state,"digest":digest("control.contextual-role-search-cursor",&state)?});return Ok(json!({"state":"suspended","workThisGrant":used,"blocker":blocker}));}
  let candidates=search.candidates(&graph)?;let concepts=search.concept_candidates(&graph)?;*cursor=Value::Null;Ok(json!({"state":"complete","workThisGrant":used,"candidates":candidates,"actualSourceQualifiedConceptCandidates":concepts,"actualCompleteSourceRoleStates":true}))
 }
 pub(super) fn correction_candidates(s:&Interaction,original:&Atom,cancel:&AtomicBool)->Vec<Value>{closure::complete_candidates(s,original,cancel)}
+/// Independently learned equivalence may reverse grammatical polarity or
+/// reorder argument roles while preserving original semantic meaning.
+pub(super) fn replays_mapping_path(original:&Atom,target:&Atom,path:&Value)->bool{
+ let Some(rows)=path.as_array().filter(|v|!v.is_empty())else{return false;};let mut atom=original.clone();
+ for edge in rows{if edge["sourceDisjointValidated"]!=true||edge["inputAtom"]!=json!(atom){return false;}let Some(next)=transformed(&atom,&edge["mapping"])else{return false;};if edge["outputAtom"]!=json!(next){return false;}atom=next;}atom==*target
+}
+
 
 const PROJECTION_PREFIX:&str="source-role-projection:";
 const PROJECTION_STATE:&str="sourceRoleProjectionState";
+pub(super) fn invalidate_projection_rules(s:&mut Interaction)->Result<(),String>{let stale=s.knowledge.rules.iter().filter(|r|r.id.starts_with(PROJECTION_PREFIX)).map(|r|r.id.clone()).collect::<BTreeSet<_>>();if !stale.is_empty(){s.knowledge.revise(&BTreeSet::new(),&stale,vec![],vec![])?;}s.discourse.as_object_mut().map(|m|m.remove(PROJECTION_STATE));clear_transfer_cursors(s);Ok(())}
+fn mapping_path_still_admitted(s:&Interaction,path:&Value)->bool{
+ let Some(rows)=path.as_array().filter(|v|!v.is_empty())else{return false;};rows.iter().all(|edge|{let map=&edge["mapping"];let(Some(predicate),Some(arity))=(map["sourcePredicate"].as_str(),map["arity"].as_u64())else{return false;};let key=json!([predicate,arity]).to_string();let variant=map.to_string();let entry=&s.discourse[FIELD]["entries"][&key]["variants"][&variant];validated_entry(&s.discourse[FIELD],entry)&&live_entry_origins(s,entry)&&[("fitSources","fit"),("heldoutSources","heldout")].into_iter().all(|(from,to)|edge[from].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|r|entry[to].as_array().into_iter().flatten().any(|pair|pair["source"]==*r))))})
+}
+
+/// Recover the actual original proposition used by a live learned
+/// lexical-proof rule, never an association selected by answer text.
+pub(super) fn live_equivalent_source_propositions(s:&Interaction,a:&Atom,belief_id:&str)->Vec<Atom>{
+ let Some(b)=s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),s.time).find(|b|b.id==belief_id&&b.atom==*a&&!b.epistemic.conditional())else{return vec![];};let mut result=BTreeMap::new();
+ for id in b.rules_used.iter().filter(|id|id.starts_with(PROJECTION_PREFIX)){
+  if !s.knowledge.rules.iter().any(|r|&r.id==id){continue;}
+  for receipt in s.discourse[PROJECTION_STATE]["receipts"].as_array().into_iter().flatten().filter(|r|r["ruleId"].as_str()==Some(id.as_str())&&r["canonicalAtom"]==json!(a)){
+   let Ok(original)=decode::<Atom>(&receipt["originalAtom"],"actual original learned lexical proof source")else{continue;};if !replays_mapping_path(&original,a,&receipt["mappingPath"])||!mapping_path_still_admitted(s,&receipt["mappingPath"]){continue;}
+   if !s.knowledge.bases.iter().any(|f|Some(f.id.as_str())==receipt["originalFactId"].as_str()&&f.atom==original&&f.valid.contains(s.time)&&!f.epistemic.conditional()){continue;}
+   if original!=*a{result.insert(original.key(),original);}
+  }
+ }
+ result.into_values().collect()
+}
 fn projected_belief(b:&semantic::Belief)->bool{b.rules_used.iter().any(|id|id.starts_with(PROJECTION_PREFIX))}
-fn path_roots(path:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for row in path.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|registered_utterance(v)).map(str::to_owned));}}out}
+fn path_roots(path:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for row in path.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources","actualOriginalLexicalOriginSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|registered_utterance(v)).map(str::to_owned));}}out}
 /// Make original, independently attributed foreign propositions available to
 /// the shared native closure via grounded proof rules. This preserves the
 /// original assertion and all mapping witnesses, never fabricates a base
@@ -271,7 +318,7 @@ pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>
  if catalog["schema"]!=SCHEMA{return Value::Null;}
  if let Some(families)=catalog["entries"].as_object_mut(){for family in families.values_mut(){
   if let Some(variants)=family["variants"].as_object_mut(){for entry in variants.values_mut(){
-   for name in ["fit","heldout","contrary"]{if let Some(rows)=entry[name].as_array_mut(){rows.retain(|r|r["source"].as_str().is_some_and(|id|!removed.contains(id)));}}
+   for name in ["fit","heldout","contrary"]{if let Some(rows)=entry[name].as_array_mut(){rows.retain(|r|r["source"].as_str().is_some_and(|id|!removed.contains(id))&&pair_origin_roots(r).is_disjoint(removed));}}
    let fits=entry["fit"].as_array().map(Vec::len).unwrap_or(0);let held=entry["heldout"].as_array().map(Vec::len).unwrap_or(0);let contrary=entry["contrary"].as_array().map(Vec::len).unwrap_or(0);
    if contrary>0{entry["status"]=json!("refuted-by-explicit-owner-equivalence");}
    else if fits<2{entry["status"]=json!("fitting-owner-equivalence");}

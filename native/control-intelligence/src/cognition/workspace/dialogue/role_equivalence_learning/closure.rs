@@ -9,26 +9,26 @@ use super::*;
 struct SensePair{source:String,target:String,fit_sources:BTreeSet<String>,heldout_sources:BTreeSet<String>,fit_sha256:BTreeSet<String>,heldout_sha256:BTreeSet<String>}
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
-pub(super) struct Edge{pub mapping:Value,pub fit_sources:Vec<String>,pub heldout_sources:Vec<String>,pub source_senses:BTreeSet<String>,pub target_senses:BTreeSet<String>,paired_senses:Vec<SensePair>}
+pub(super) struct Edge{pub mapping:Value,pub fit_sources:Vec<String>,pub heldout_sources:Vec<String>,pub source_senses:BTreeSet<String>,pub target_senses:BTreeSet<String>,paired_senses:Vec<SensePair>,lexical_origin_sources:BTreeSet<String>}
 #[derive(Clone)]
 pub(super) struct Graph{pub identity:String,edges:BTreeMap<String,Vec<Edge>>}
 impl Graph{
- pub fn compile(catalog:&Value)->Result<Self,String>{Self::compile_families(catalog,None)}
- pub fn compile_reachable(catalog:&Value,original:&Atom,memory:u64,c:&AtomicBool)->Result<(Self,u64),String>{
+ pub fn compile(s:&Interaction)->Result<Self,String>{Self::compile_families(s,None)}
+ pub fn compile_reachable(s:&Interaction,original:&Atom,memory:u64,c:&AtomicBool)->Result<(Self,u64),String>{let catalog=&s.discourse[FIELD];
   // Sparse predicate adjacency: only actual connected lexical signatures
   // can enter a role-equivalence proof. Unrelated retained learning does
   // not require constructing or repeatedly scanning its semantic graph.
   let mut frontier=std::collections::VecDeque::from([key(original)]);let mut visited=BTreeSet::<String>::new();let mut extent=0u64;
   while let Some(k)=frontier.pop_front(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: sparse source-role graph".into());}if !visited.insert(k.clone()){continue;}let Some(family)=catalog["entries"].get(&k)else{continue;};extent=extent.saturating_add(crate::cognition::workspace::serialized_extent(family)?.saturating_mul(8));if extent>memory/2{return Err(format!("E_RESOURCE: sparse source-role graph needs {} bytes",extent.saturating_mul(2)));}
-   for entry in family["variants"].as_object().into_iter().flat_map(|m|m.values()){let (Some(target),Some(arity))=(entry["mapping"]["targetPredicate"].as_str(),entry["mapping"]["arity"].as_u64())else{continue;};if validated_entry(catalog,entry){let next=json!([target,arity]).to_string();if !visited.contains(&next){frontier.push_back(next);}}}
+   for entry in family["variants"].as_object().into_iter().flat_map(|m|m.values()){let (Some(target),Some(arity))=(entry["mapping"]["targetPredicate"].as_str(),entry["mapping"]["arity"].as_u64())else{continue;};if validated_entry(catalog,entry)&&live_entry_origins(s,entry){let next=json!([target,arity]).to_string();if !visited.contains(&next){frontier.push_back(next);}}}
   }
-  Ok((Self::compile_families(catalog,Some(&visited))?,extent))
+  Ok((Self::compile_families(s,Some(&visited))?,extent))
  }
- fn compile_families(catalog:&Value,selected:Option<&BTreeSet<String>>)->Result<Self,String>{
+ fn compile_families(s:&Interaction,selected:Option<&BTreeSet<String>>)->Result<Self,String>{let catalog=&s.discourse[FIELD];
   let mut edges=BTreeMap::<String,Vec<Edge>>::new();
   let families=catalog["entries"].as_object();let chosen:Box<dyn Iterator<Item=&Value>+'_>=match selected{Some(keys)=>Box::new(keys.iter().filter_map(|k|families.and_then(|m|m.get(k)))),None=>Box::new(families.into_iter().flat_map(|m|m.values()))};
   for family in chosen{for entry in family["variants"].as_object().into_iter().flat_map(|m|m.values()){
-   if !validated_entry(catalog,entry){continue;}let fit=entry["fit"].as_array().ok_or("E_STATE: role mapping fit")?;let heldout=entry["heldout"].as_array().ok_or("E_STATE: role mapping held-out")?;
+   if !validated_entry(catalog,entry)||!live_entry_origins(s,entry){continue;}let fit=entry["fit"].as_array().ok_or("E_STATE: role mapping fit")?;let heldout=entry["heldout"].as_array().ok_or("E_STATE: role mapping held-out")?;
    // Revalidate the actual source-pair replay, not simply the stored
    // qualification label. A stale/withdrawn/incompatible source pair
    // cannot become an edge of the current meaning graph.
@@ -38,7 +38,7 @@ impl Graph{
    let mut paired=BTreeMap::<(String,String),(BTreeSet<String>,BTreeSet<String>,BTreeSet<String>,BTreeSet<String>)>::new();
    for (rows,held) in [(fit,false),(heldout,true)]{for p in rows{let (Some(source),Some(target),Some(root))=(qualified_contextual_sense(&p["sourceCorpusSenseEvidence"]),qualified_contextual_sense(&p["targetCorpusSenseEvidence"]),p["source"].as_str())else{continue;};let Some(sha)=p["actualOriginalSourceSha256"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))else{continue;};if p["actualMetalinguisticSourceScope"]["ownerExplicitEquivalence"]!=true||["nativeSourceEvidence","nativeTargetEvidence"].iter().any(|k|p[*k]["actualOriginalContentSha256"].as_str().is_none_or(|v|v.len()!=64)||p[*k]["actualSource"].as_str()!=Some(root)){continue;}let item=paired.entry((source.into(),target.into())).or_default();if held{item.1.insert(root.into());item.3.insert(sha.into());}else{item.0.insert(root.into());item.2.insert(sha.into());}}}
    let paired_senses=paired.into_iter().filter_map(|((source,target),(fit_sources,heldout_sources,fit_sha256,heldout_sha256))|(!fit_sources.is_empty()&&!heldout_sources.is_empty()&&fit_sources.is_disjoint(&heldout_sources)&&fit_sha256.is_disjoint(&heldout_sha256)).then_some(SensePair{source,target,fit_sources,heldout_sources,fit_sha256,heldout_sha256})).collect();
-   let edge=Edge{mapping:entry["mapping"].clone(),fit_sources:fit.iter().filter_map(|p|p["source"].as_str().map(str::to_owned)).collect(),heldout_sources:heldout.iter().filter_map(|p|p["source"].as_str().map(str::to_owned)).collect(),source_senses,target_senses,paired_senses};edges.entry(key).or_default().push(edge);
+   let edge=Edge{mapping:entry["mapping"].clone(),fit_sources:fit.iter().filter_map(|p|p["source"].as_str().map(str::to_owned)).collect(),heldout_sources:heldout.iter().filter_map(|p|p["source"].as_str().map(str::to_owned)).collect(),source_senses,target_senses,paired_senses,lexical_origin_sources:fit.iter().chain(heldout).flat_map(pair_origin_roots).collect()};edges.entry(key).or_default().push(edge);
   }}
   for rows in edges.values_mut(){rows.sort_by_key(|r|json!(r).to_string());}
   let identity=digest("control.semantic-role-map-graph",&json!(edges))?;Ok(Self{identity,edges})
@@ -82,7 +82,7 @@ impl Search{
  }
  fn path(&self,graph:&Graph,mut index:usize)->Result<Vec<Value>,String>{let mut route=vec![];while let Some(parent)=self.nodes.get(index).ok_or("E_STATE: role transfer node")?.predecessor{if parent>=index{return Err("E_INTEGRITY: role transfer predecessor cycle".into());}let child=&self.nodes[index];let input=&self.nodes[parent];let e=graph.edges(&input.atom).get(child.edge.ok_or("E_STATE: role transfer edge")?).ok_or("E_STATE: role transfer edge changed")?;if transformed(&input.atom,&e.mapping)!=Some(child.atom.clone()){return Err("E_INTEGRITY: role transfer replay changed".into());}
    let pair=e.paired_senses.iter().find(|p|input.sense.as_deref()==Some(p.source.as_str())&&child.sense.as_deref()==Some(p.target.as_str()));
-   route.push(json!({"actualIndependentlyPairedConceptTransition":pair,"inputAtom":input.atom,"outputAtom":child.atom,"mapping":e.mapping,"fitSources":e.fit_sources,"heldoutSources":e.heldout_sources,"actualSourceSenseConstraint":input.sense,"actualTargetSenseConstraint":child.sense,"actualQualifiedSourceSenses":e.source_senses,"actualQualifiedTargetSenses":e.target_senses,"sourceDisjointValidated":true}));index=parent;}route.reverse();Ok(route)
+   route.push(json!({"actualIndependentlyPairedConceptTransition":pair,"actualOriginalLexicalOriginSources":e.lexical_origin_sources,"inputAtom":input.atom,"outputAtom":child.atom,"mapping":e.mapping,"fitSources":e.fit_sources,"heldoutSources":e.heldout_sources,"actualSourceSenseConstraint":input.sense,"actualTargetSenseConstraint":child.sense,"actualQualifiedSourceSenses":e.source_senses,"actualQualifiedTargetSenses":e.target_senses,"sourceDisjointValidated":true}));index=parent;}route.reverse();Ok(route)
  }
  /// No positive or negative answer is consulted to enumerate these
  /// meanings. Equivalent atom identities across multiple routes share
@@ -104,5 +104,5 @@ impl Search{
 /// every simple path. Cancellation cannot turn an incomplete search into
 /// a unique or qualified candidate set.
 pub(super) fn complete_candidates(s:&Interaction,original:&Atom,c:&AtomicBool)->Vec<Value>{
- let Ok(graph)=Graph::compile(&s.discourse[FIELD])else{return vec![];};if !graph.has(original){return vec![];}let mut cursor=Search::new(&graph,original,None);while !cursor.complete(){if cursor.advance(&graph,4096,u64::MAX,c).is_err()||c.load(Ordering::Acquire){return vec![];}}cursor.candidates(&graph).unwrap_or_default()
+ let Ok(graph)=Graph::compile(s)else{return vec![];};if !graph.has(original){return vec![];}let mut cursor=Search::new(&graph,original,original_owner_sense(s,original));while !cursor.complete(){if cursor.advance(&graph,4096,u64::MAX,c).is_err()||c.load(Ordering::Acquire){return vec![];}}cursor.candidates(&graph).unwrap_or_default()
 }

@@ -25,7 +25,8 @@ final class ControlVisualTemporalEvidence {
     record Comparison(JSONObject originalMeasurement,java.util.List<JSONObject> semanticProjections){}
     static JSONObject compare(byte[] first,byte[] second,int width,int height,BooleanSupplier cancelled)throws Exception{return compare(first,second,width,height,0,null,null,cancelled).originalMeasurement();}
     static Comparison compare(byte[] first,byte[] second,int width,int height,long elapsedUs,String objective,JSONObject leaseClock,BooleanSupplier cancelled)throws Exception{return compare(first,second,width,height,elapsedUs,objective,leaseClock,null,null,cancelled);}
-    static Comparison compare(byte[] first,byte[] second,int width,int height,long elapsedUs,String objective,JSONObject leaseClock,JSONObject priorDelta,JSONObject priorOcr,BooleanSupplier cancelled)throws Exception{
+    static Comparison compare(byte[] first,byte[] second,int width,int height,long elapsedUs,String objective,JSONObject leaseClock,JSONObject priorDelta,JSONObject priorOcr,BooleanSupplier cancelled)throws Exception{return compare(first,second,width,height,elapsedUs,objective,leaseClock,priorDelta,priorOcr,null,false,cancelled);}
+    static Comparison compare(byte[] first,byte[] second,int width,int height,long elapsedUs,String objective,JSONObject leaseClock,JSONObject priorDelta,JSONObject priorOcr,java.util.Set<String> retainedPriorRegionOrigins,boolean retainedPriorBroaderObserverEvidence,BooleanSupplier cancelled)throws Exception{
         Sample a=null,b=null;try{a=sample(first,width,height,cancelled);b=sample(second,width,height,cancelled);stop(cancelled);
             JSONArray frames=new JSONArray();for(Sample s:new Sample[]{a,b}){JSONArray bytes=new JSONArray();for(byte pixel:s.rgb)bytes.put(pixel&255);frames.put(new JSONObject().put("width",s.width).put("height",s.height).put("rgb",bytes));}
             JSONObject result=NativeControlKernel.call(new JSONObject().put("operation","cognition.vision.temporal.compare").put("frames",frames).put("grant",new JSONObject().put("memoryBytes",192L<<20).put("patchSearchRadius",12).put("patchComparisons",800000)));
@@ -44,21 +45,29 @@ final class ControlVisualTemporalEvidence {
             if(objective!=null&&elapsedUs>0){try{JSONObject text=ControlPreviewTextTransitions.inspect(a.width,a.height,a.rgb,b.rgb,a.hash,b.hash,priorOcr,leaseClock==null?null:leaseClock.optString("actualPriorReviewedPreviewPairRoot",null),cancelled);if(text!=null)result.put("actualOriginalPreviewTextTransitions",text);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}}
             boolean selectiveReuse=false;
             if(objective!=null&&elapsedUs>0&&leaseClock!=null){try{
-                JSONObject request=new JSONObject().put("operation","cognition.vision.preview_delta").put("frames",frames).put("objective",objective).put("grant",new JSONObject().put("memoryBytes",192L<<20).put("changedRegionRankLimit",3));
+                Runtime rt=Runtime.getRuntime();long free=Math.max(0,rt.maxMemory()-(rt.totalMemory()-rt.freeMemory()));long memory=Math.min(192L<<20,free/2);
+                JSONObject request=new JSONObject().put("operation","cognition.vision.preview_delta").put("frames",frames).put("objective",objective).put("grant",new JSONObject().put("memoryBytes",memory).put("changedRegionObservationWork",memory/1024L).put("changedRegionStructureSampleWork",memory/8192L));
                 String predecessor=leaseClock.optString("actualPriorReviewedPreviewPairRoot","");if(priorDelta!=null&&predecessor.matches("reviewed-preview:[a-f0-9]{64}")&&a.hash.equals(priorDelta.optString("actualLaterSampledRgbSha256")))request.put("priorPairRoot",predecessor).put("priorDelta",priorDelta);
+                if(retainedPriorRegionOrigins!=null){JSONArray exact=new JSONArray();for(String id:new java.util.TreeSet<>(retainedPriorRegionOrigins)){if(!id.matches("[a-f0-9]{64}"))throw new SecurityException("native_preview_prior_region_origin_id");exact.put(id);}request.put("actualRetainedPriorSourceRegionReceiptIds",exact);}
                 JSONObject delta=NativeControlKernel.call(request);stop(cancelled);JSONArray extent=delta.optJSONArray("actualSampledSourceExtent");
                 if(!"asterion.control.selective-source-preview-delta/1".equals(delta.optString("schema"))||!a.hash.equals(delta.optString("actualEarlierSampledRgbSha256"))||!b.hash.equals(delta.optString("actualLaterSampledRgbSha256"))||extent==null||extent.length()!=2||extent.optInt(0)!=a.width||extent.optInt(1)!=a.height||!Boolean.FALSE.equals(delta.opt("sourceCaptureOrPersistenceAuthorized"))||!Boolean.FALSE.equals(delta.opt("newExecutionAuthorized")))throw new SecurityException("native_preview_selective_delta_source_scope");
                 if(Boolean.TRUE.equals(delta.opt("actualPriorSameEndpointAndViewportReceiptAdmitted"))&&(priorDelta==null||!predecessor.matches("reviewed-preview:[a-f0-9]{64}")))throw new SecurityException("native_preview_prior_delta_scope");
-                result.put("actualSelectiveOriginalPreviewRegionDelta",delta);selectiveReuse=Boolean.TRUE.equals(delta.opt("selectiveRegionObservationCanAvoidRepeatedFullObjectiveObserver"));
+                if(retainedPriorRegionOrigins!=null&&!Boolean.TRUE.equals(delta.opt("actualHostRetainedPriorRegionOriginInventorySupplied")))throw new SecurityException("native_preview_prior_region_origin_inventory_not_applied");
+                result.put("actualSelectiveOriginalPreviewRegionDelta",delta);
+                selectiveReuse=Boolean.TRUE.equals(delta.opt("selectiveRegionObservationCanAvoidRepeatedFullObjectiveObserver"))
+                    &&Boolean.TRUE.equals(delta.opt("actualCurrentMaterialChangedSourceGroupsAndAffectedPriorRolesAllObserved"))
+                    &&delta.optLong("actualUnavailableRetiredPriorRegionOrigins",-1)==0&&retainedPriorBroaderObserverEvidence;
             }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Broader existing observation remains available. */}}
+            if(leaseClock!=null){result.put("actualPriorBroaderNativeObserverSourcePacketRetained",retainedPriorBroaderObserverEvidence);result.put("actualRepeatedBroaderNativeObserverAvoidedWithExactCurrentSourceCoverage",selectiveReuse);}
             java.util.List<JSONObject> projections=java.util.List.of();
             if(objective!=null&&elapsedUs>0&&!selectiveReuse){try{
                 String root="reviewed-preview:"+ControlCognitiveTasks.requestSha256(result);
                 var semantic=ControlSourceVisualObjectiveEvidence.inspect(java.util.List.of(
                     new ControlSourceVisualObjectiveEvidence.Frame(0,0,a.width,a.height,a.rgb,a.hash),
                     new ControlSourceVisualObjectiveEvidence.Frame(1,elapsedUs,b.width,b.height,b.rgb,b.hash)),root,objective,cancelled);
-                var admitted=new java.util.ArrayList<JSONObject>();long size=0;
-                for(JSONObject projection:semantic.sources()){long n=projection.toString().length()*2L;if(admitted.size()>=4||size+n>3L<<20)continue;admitted.add(projection);size+=n;}
+                var admitted=new java.util.ArrayList<JSONObject>();long size=0;Runtime rt=Runtime.getRuntime();
+                long free=Math.max(0L,rt.maxMemory()-(rt.totalMemory()-rt.freeMemory()));long evidenceBudget=Math.min(rt.maxMemory()/12L,free/8L);
+                for(JSONObject projection:semantic.sources()){long n=projection.toString().length()*2L;if(n>evidenceBudget-size)continue;admitted.add(projection);size+=n;}
                 projections=java.util.List.copyOf(admitted);
             }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Existing reviewed pair remains intact. */}}
             stop(cancelled);return new Comparison(result,projections);

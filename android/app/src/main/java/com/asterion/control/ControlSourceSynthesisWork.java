@@ -14,7 +14,7 @@ final class ControlSourceSynthesisWork {
     private static String pin(JSONObject x)throws Exception{return ControlCognitiveTasks.requestSha256(x);}
     static JSONObject review(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,ControlNativeCognition cognition,
             String project,String conversation,String objective,JSONArray selectedSources,ControlNativeCognition.Kernel call)throws Exception{
-        if(project.isBlank()||conversation.isBlank()||objective.isBlank()||objective.length()>4096)
+        if(project.isBlank()||conversation.isBlank()||objective.isBlank())
             throw new SecurityException("Exact original source study objective and scope required.");
         JSONArray refs=ControlCompetenceAcquisitionWork.sourceRefs(store,project,selectedSources);
         JSONObject basis=ControlGoalWorkflowSynthesis.sourceSynthesisBasis(app,tasks,store,project,conversation,refs,call,true);

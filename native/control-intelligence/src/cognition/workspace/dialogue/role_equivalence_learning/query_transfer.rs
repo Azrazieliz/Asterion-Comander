@@ -32,7 +32,7 @@ fn contextual_factor(s:&Interaction,p:&Cursor,i:usize,a:&Atom,memory:u64,c:&Atom
    return Ok(json!({"lemma":lemma,"sourcePredicateSpan":predicate_span,"originalSenseInventory":senses,"actualContextRanking":ranking,"actualOriginalSemanticFactorTokenScope":words,"actualReusedAcquiredStructureRevision":scope["sourceStructureRevision"],"corpusContextIsEvidenceNotEquivalenceProof":true}));
   }}}
  }
- let _=s;contextual(a,&p.text,memory,c)
+ contextual(s,a,&p.text,memory,c)
 }
 fn map_receipt(f:&Factor,target:&Value)->Value{json!({"originalAtom":f.original,"transformedAtom":target["atom"],"mappingPath":target["mappingPath"],"mappingPathLength":target["actualPathLength"],"actualFiniteSemanticStateClosureComplete":true,"actualAllQualifiedSemanticCandidates":f.candidates.iter().map(|r|json!({"atom":r["atom"],"actualSourceSenseAlternatives":r["actualSourceSenseAlternatives"],"actualPathLength":r["actualPathLength"]})).collect::<Vec<_>>(),"actualAllDirectSourceMappings":f.direct_candidates.iter().map(|r|&r["atom"]).collect::<Vec<_>>(),"queryCorpusContext":f.context,"actualSourceSenseAlternatives":target["actualSourceSenseAlternatives"],"explicitOwnerEquivalence":true,"sourceDisjointValidated":true,"worldFactsAsserted":false,"actualCandidateSelectionIndependentOfAnswerProof":true})}
 fn describe(a:&Value)->String{let arg=|v:&Value|v.as_str().map(str::to_owned).unwrap_or_else(||"?".into());format!("{}{}({})",if a["negative"]==true{"¬"}else{""},a["predicate"].as_str().unwrap_or(""),a["arguments"].as_array().into_iter().flatten().map(arg).collect::<Vec<_>>().join(", "))}
@@ -63,7 +63,7 @@ fn preferred(s:&Interaction,graph:&closure::Graph,cursor:&closure::Search,origin
  Ok(Factor{original:original.clone(),context,candidates,direct_candidates,selected,native_signature_already_established:known})
 }
 pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- if !safe(s){clear(s);return Ok(true);}let graph=closure::Graph::compile(&s.discourse[super::FIELD])?;if graph.empty(){clear(s);return Ok(true);}let atoms=atoms(&s.meaning)?;if atoms.iter().all(|a|!graph.has(a)){clear(s);return Ok(true);}
+ if !safe(s){clear(s);return Ok(true);}let graph=closure::Graph::compile(s)?;if graph.empty(){clear(s);return Ok(true);}let atoms=atoms(&s.meaning)?;if atoms.iter().all(|a|!graph.has(a)){clear(s);return Ok(true);}
  let current_digest=digest("control.original-role-query-meaning",&s.meaning)?;let project=super::super::super::meaning_context::project_identity(s);
  let mut p=match restore(s)?{Some(p)if p.source==s.source&&p.meaning_digest==current_digest&&p.graph_identity==graph.identity&&p.project==project=>p,_=>Cursor{schema:SCHEMA.into(),source:s.source.clone(),text:s.text.clone(),text_sha:asterion_store::persistence::hash(s.text.as_bytes()),language:s.language.clone(),project,meaning:s.meaning.clone(),meaning_digest:current_digest,graph_identity:graph.identity.clone(),atoms,factors:vec![],index:0,active:None,active_context:Value::Null,pending_choice:None,choice_sources:vec![]}};
  let mut remaining=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
@@ -79,7 +79,7 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<boo
 pub(super) fn choose(s:&mut Interaction,_grant:&Value,_c:&AtomicBool)->Result<bool,String>{
  let Some(mut p)=restore(s)?else{return Ok(false);};let Some(i)=p.pending_choice else{return Ok(false);};if p.source==s.source{return Ok(false);}
  let rows=p.factors.get(i).ok_or("E_STATE: source role choice position")?.direct_candidates.clone();let labels=rows.iter().map(|r|json!(describe(&r["atom"]))).collect::<Vec<_>>();let Some(chosen)=select_option(&s.text,&labels)else{clear(s);return Ok(false);};
- let graph=closure::Graph::compile(&s.discourse[super::FIELD])?;if graph.identity!=p.graph_identity||p.project!=super::super::super::meaning_context::project_identity(s)||!registered_utterance(&p.source){clear(s);return Ok(false);}
+ let graph=closure::Graph::compile(s)?;if graph.identity!=p.graph_identity||p.project!=super::super::super::meaning_context::project_identity(s)||!registered_utterance(&p.source){clear(s);return Ok(false);}
  p.factors[i].selected=Some(rows[chosen].clone());p.pending_choice=None;p.choice_sources.push(s.source.clone());if finish(s,&mut p)?{s.phase="interpret".into();}Ok(true)
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();if let Ok(Some(p))=restore(s){out.insert(p.source);out.extend(p.choice_sources);for factor in p.factors{for row in factor.candidates{out.extend(path_roots(&row["mappingPath"]));}}}out}

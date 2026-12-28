@@ -202,7 +202,8 @@ fn original_recording_recurrence(scene:&mut Scene,grant:&Value,c:&AtomicBool)->R
 fn observed_relation_meaning(scene:&Scene,r:&Relation)->Option<super::source_observation_relation_semantics::Meaning>{
  if r.status!=Status::Conditional||r.source_facts.is_empty(){return None;}
  let (a,b)=(scene.occurrences.get(&r.from)?,scene.occurrences.get(&r.to)?);
- if a.source_root!=b.source_root||a.source_facts.is_empty()||b.source_facts.is_empty(){return None;}
+ if a.source_facts.is_empty()||b.source_facts.is_empty(){return None;}
+ if a.source_root!=b.source_root{let m=super::super::source_preview_region_delta::qualified_transition(&r.source_relation,&r.source_attributes,&a.source_attributes,&b.source_attributes,&a.source_root,&b.source_root)?;return (a.scope!=b.scope&&m.cross_scope).then_some(m);}
  let meaning=super::source_observation_relation_semantics::qualify(&r.source_relation,&r.source_attributes,&a.source_attributes,&b.source_attributes,&a.source_node,&b.source_node).or_else(||super::source_observation_relation_semantics::qualify_recording(&r.source_relation,&r.source_attributes,recording_projection_geometry(a)?,recording_projection_geometry(b)?,&a.source_root,&a.source_node,&b.source_node))?;
  if (a.scope!=b.scope)!=meaning.cross_scope{return None;}Some(meaning)
 }

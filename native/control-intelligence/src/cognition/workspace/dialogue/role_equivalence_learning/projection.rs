@@ -19,7 +19,7 @@ fn finish(s:&mut Interaction,p:Cursor,old:BTreeSet<String>)->Result<bool,String>
  s.discourse.as_object_mut().map(|d|d.remove(CURSOR));s.blocker=Value::Null;Ok(true)
 }
 pub(super) fn synchronize(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- let graph=closure::Graph::compile(&s.discourse[super::FIELD])?;let old=s.knowledge.rules.iter().filter(|r|r.id.starts_with(PROJECTION_PREFIX)).map(|r|r.id.clone()).collect::<BTreeSet<_>>();
+ let graph=closure::Graph::compile(s)?;let old=s.knowledge.rules.iter().filter(|r|r.id.starts_with(PROJECTION_PREFIX)).map(|r|r.id.clone()).collect::<BTreeSet<_>>();
  if graph.empty()&&old.is_empty()&&s.discourse[PROJECTION_STATE].is_null(){s.discourse.as_object_mut().map(|d|d.remove(CURSOR));return Ok(true);}
  let original=s.knowledge.bases.iter().filter(|f|original_owner_fact(f,s)&&graph.has(&f.atom)).collect::<Vec<_>>();let facts=original.iter().map(|f|f.id.clone()).collect::<Vec<_>>();let identity=digest("control.semantic-role-projection-input/2",&json!({"mappingGraph":graph.identity,"facts":original,"project":super::super::super::meaning_context::project_identity(s)}))?;
  if s.discourse[PROJECTION_STATE]["identity"]==identity&&s.discourse[PROJECTION_STATE]["ruleIds"]==json!(old){return Ok(true);}
@@ -31,7 +31,7 @@ pub(super) fn synchronize(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result
   let extent=held.saturating_add(crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8));if extent>memory{store(s,&p)?;s.blocker=json!({"kind":"memory","minimumMemoryBytes":extent,"actualSourceRoleProjectionWorkRetained":true});return Ok(false);}
   if work==0{store(s,&p)?;s.blocker=json!({"kind":"renewable-work-grant","actualSourceRoleProjectionWorkRetained":true});return Ok(false);}
   let fact=original.get(p.index).copied().filter(|f|f.id==p.facts[p.index]).ok_or("E_STATE: source role projection fact changed")?;
-  if p.active.is_none()&&p.candidates.is_empty(){p.active=Some(closure::Search::new(&graph,&fact.atom,None));}
+  if p.active.is_none()&&p.candidates.is_empty(){p.active=Some(closure::Search::new(&graph,&fact.atom,original_owner_sense(s,&fact.atom)));}
   if let Some(active)=p.active.as_mut(){
    let before=active.work();let blocker=active.advance(&graph,work,memory.saturating_sub(extent),c)?;let used=active.work().saturating_sub(before);work=work.saturating_sub(used);s.total_work=s.total_work.saturating_add(used);
    if !active.complete(){store(s,&p)?;s.blocker=blocker;if let Some(n)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(n.saturating_add(extent));}return Ok(false);}

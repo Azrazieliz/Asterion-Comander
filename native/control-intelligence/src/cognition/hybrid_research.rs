@@ -145,11 +145,14 @@ fn selected_document_concept_sources(q:&Value)->Result<Vec<Value>,String>{let mu
 }
 pub(in crate::cognition) fn validate_selected_document_concept(q:&Value,study:&Value,c:&AtomicBool)->Result<(),String>{document_concept_induction::validate(study,&selected_document_concept_sources(q)?,c)}
 pub(in crate::cognition) fn selected_document_concept_step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ selected_document_concept_step_with_checkpoint(q,&q["checkpoint"],q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20),q["grant"]["work"].as_u64().unwrap_or(10000),cancel)
+}
+pub(in crate::cognition) fn selected_document_concept_step_with_checkpoint(q:&Value,cp:&Value,memory:u64,work:u64,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let sources=selected_document_concept_sources(q)?;
  let basis=pin("control.selected-document-concept-original-basis",&json!(sources.iter().map(|r|json!([r["sourceRoot"],r["sourceRevision"],r["sourceSha256"],r["receiptSha256"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>()))?;
- let cp=&q["checkpoint"];let mut state=if cp.is_null(){json!({"schema":"asterion.control.selected-document-concept-cursor/1","originalSourceBasis":basis,"sourceIndex":0,"child":null,"proofLeaves":[],"passageRecords":[],"conceptCursor":null,"actualWorkUsed":0})}else{
+ let mut state=if cp.is_null(){json!({"schema":"asterion.control.selected-document-concept-cursor/1","originalSourceBasis":basis,"sourceIndex":0,"child":null,"proofLeaves":[],"passageRecords":[],"conceptCursor":null,"actualWorkUsed":0})}else{
   if cp["digest"]!=pin("control.selected-document-concept-cursor",&cp["body"])?||cp["body"]["schema"]!="asterion.control.selected-document-concept-cursor/1"||cp["body"]["originalSourceBasis"]!=basis{return Err("E_INTEGRITY: exact selected document concept continuation changed".into());}cp["body"].clone()};
- let work=q["grant"]["work"].as_u64().unwrap_or(10000);let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let resident=engineering::resident_bytes(&state)?.saturating_mul(2);let suspend=|state:Value,used:u64,blocker:Value|->Result<Value,String>{Ok(json!({"state":"suspended","complete":false,"checkpoint":{"digest":pin("control.selected-document-concept-cursor",&state)?,"body":state},"workThisGrant":used,"blocker":blocker,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false}))};
+ let resident=engineering::resident_bytes(&state)?.saturating_mul(2);let suspend=|state:Value,used:u64,blocker:Value|->Result<Value,String>{Ok(json!({"state":"suspended","complete":false,"checkpoint":{"digest":pin("control.selected-document-concept-cursor",&state)?,"body":state},"workThisGrant":used,"blocker":blocker,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false}))};
  let Some(available)=memory.checked_sub(resident).filter(|x|*x>0)else{return suspend(state,0,json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(1)}));};
  let index=state["sourceIndex"].as_u64().ok_or("E_INTEGRITY: local document source position")? as usize;if index>sources.len(){return Err("E_INTEGRITY: local document source position exceeds exact original inventory".into());}
  let rows=state["proofLeaves"].as_array().ok_or("E_INTEGRITY: local document proof leaves")?;research_source_proof::checked_leaves(&sources[..index],rows)?;

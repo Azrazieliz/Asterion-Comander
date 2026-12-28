@@ -203,7 +203,17 @@ final class ControlSelfUpgradeFailureDiscovery {
             if(!complete||edge.length()!=changed.size()){jointCoverageComplete=false;continue;}
             retainedBytes+=edgeBytes;jointImages.put(new JSONObject().put("edgeIndex",i).put("actualCompleteChangedSourcePaths",new JSONArray(changed)).put("actualExactDifferentialSourceImages",edge));
         }
-        return new JSONObject().put("schema","asterion.control.actual-owned-source-construction-history/1").put("lineageDigest",history.getString("digest")).put("actualOriginalBuiltSourceIdentity",history.getString("actualOriginalBuiltSourceIdentity")).put("latestToEarliest",routes).put("actualDifferentialSourceImages",images).put("actualJointDifferentialSourceImages",jointImages).put("actualJointSourceImageTransportComplete",jointCoverageComplete).put("actualPersistentComparableFailureObserved",basis.optBoolean("actualPersistentComparableFailureObserved",false)).put("allLinkedActualRecordsRevalidated",true);
+        JSONObject originalFailureScope=null;
+        JSONObject first=source.getJSONObject(source.length()-1);
+        Origin originalOwnerCandidate=origin(tasks,first.getString("assessmentTaskId"),first.getString("assessmentResultPin"));
+        JSONObject firstRequest=tasks.task(originalOwnerCandidate.candidateId()).getJSONObject("request"),firstScope=firstRequest.getJSONObject("reviewedSelfSourceObjective"),failure=firstScope.optJSONObject("failureBasis");
+        if(failure!=null&&failure.optJSONArray("actualNativeFailureComponentWitnesses")!=null){
+            originalFailureScope=new JSONObject().put("actualOriginalCandidateTaskId",originalOwnerCandidate.candidateId()).put("actualOriginalCandidateResultPin",originalOwnerCandidate.candidatePin())
+                .put("actualOriginalOwnerScopePin",pin(firstScope)).put("actualOriginalFailureBasisPin",pin(failure)).put("actualOriginalRepairObjectiveDigest",failure.getString("repairObjectiveSha256"))
+                .put("actualOriginalFailureComponentWitnesses",failure.getJSONArray("actualNativeFailureComponentWitnesses"))
+                .put("actualOriginalOwnerObjective",history.getString("originalOwnerObjective")).put("actualOriginalFailureBasisWorkLeaseRevalidated",true).put("externalEffectsAuthorized",false);
+        }
+        return new JSONObject().put("schema","asterion.control.actual-owned-source-construction-history/1").put("actualOriginalFailureComponentScope",originalFailureScope==null?JSONObject.NULL:originalFailureScope).put("lineageDigest",history.getString("digest")).put("actualOriginalBuiltSourceIdentity",history.getString("actualOriginalBuiltSourceIdentity")).put("latestToEarliest",routes).put("actualDifferentialSourceImages",images).put("actualJointDifferentialSourceImages",jointImages).put("actualJointSourceImageTransportComplete",jointCoverageComplete).put("actualPersistentComparableFailureObserved",basis.optBoolean("actualPersistentComparableFailureObserved",false)).put("allLinkedActualRecordsRevalidated",true);
     }
     /** Actual prior failed compiler evidence from an authenticated paired
      * worker assessment. Diagnostics are supplied as source data only; the
