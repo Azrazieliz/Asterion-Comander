@@ -8,6 +8,13 @@ use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::{O
 static PROFILE:OnceLock<Value>=OnceLock::new();
 const SCHEMA:&str="asterion.control.compositional-frame-realization/1";
 fn profile()->Result<&'static Value>{if let Some(v)=PROFILE.get(){return Ok(v);}let raw=include_bytes!("../assets/native-narrative-english-surface.json");let value=serde_json::from_slice(raw).map_err(|e|format!("E_LANGUAGE: original morphology {e}"))?;let _=PROFILE.set(value);PROFILE.get().ok_or_else(||"E_LANGUAGE: source morphology profile unavailable".into())}
+/// The same immutable original-fit morphology inventory is shared by
+/// canonical scoped meaning generation. No learned parameters are fitted or
+/// modified here.
+pub fn original_surface_inventory()->Result<&'static Value>{profile()}
+/// Productive source-induced English inflection proposals, admitted only
+/// by independent full-scope grammar replay at the caller.
+pub fn original_finite_surface_candidates(lemma:&str,tense:&str,singular:bool)->Result<Vec<Value>>{Ok(narrative_surface::forms(profile()?,lemma,tense,singular))}
 fn cap(v:&str)->String{let mut chars=v.chars();chars.next().map(|c|format!("{}{}",c.to_uppercase(),chars.as_str())).unwrap_or_default()}
 fn normalized(v:&str)->String{v.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}

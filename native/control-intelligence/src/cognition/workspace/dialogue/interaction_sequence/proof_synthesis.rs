@@ -7,7 +7,7 @@ use super::*;
 #[derive(Clone)]
 pub(super) struct Claim{pub atom:Atom,pub surface:Value,pub evidence:Value,pub rows:BTreeSet<usize>}
 pub(super) struct Arm{pub ordinal:usize,pub language:String,pub claims:Vec<Claim>,pub receipt:Value}
-fn no_extra_scope(m:&Value,r:&Value)->bool{
+pub(super) fn no_extra_scope(m:&Value,r:&Value)->bool{
  m["act"]=="query"&&!read_only_context(m)&&m["explain"]!=true&&m["conversationIntent"]["explanatoryPurpose"]!=true&&m["relativeConjunction"]!=true
  &&["openEventFrame","purposeExplanation","sourceTypedAnswerConstraint","sourceTypedAnswerConstraints","scenarioSource","excludedBinding","actualFactorizedJointDiscourse","sourceQuantifierScope","sourceComposedScope","actualOriginalContextOperation"].iter().all(|k|m[*k].is_null())
  &&r["status"]=="supported"&&r["closureComplete"]==true&&r["absenceIsFalse"]==false&&r["conflicts"].as_array().is_some_and(Vec::is_empty)

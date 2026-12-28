@@ -135,6 +135,16 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
    let (text,mut evidence)=if let Some(arm)=actual{let(text,evidence)=super::proof_synthesis::combine(s,vec![arm],grant,cancel,&mut joint_budget)?;let intro=match language.as_str(){"fr"=>"J’ai aussi retenu les éléments inchangés :","de"=>"Die unveränderten Angaben habe ich ebenfalls festgehalten:","ja"=>"変更されていない内容も把握しています。",_=>"I've also retained the unchanged information:"};(format!("{intro} {text}"),evidence)}else{let original=row["originalText"].as_str().unwrap_or("");let text=match language.as_str(){"fr"=>format!("Votre première formulation était « {original} ». Une partie a été corrigée ensuite."),"de"=>format!("Ihre frühere Formulierung lautete „{original}“. Ein Teil davon wurde anschließend berichtigt."),"ja"=>format!("当初は「{original}」と述べられましたが、一部は後で訂正されています。"),_=>format!("Your earlier statement was “{original}”. Part of it was subsequently corrected.")};(text,json!({"earlierOriginalStatementOnlyHistorical":true,"actualUnchangedClaimsNotFullyRealized":true}))};
    evidence["actualOriginalPartialSupersession"]=json!({"changedOriginalPropositionKeys":effect.changed,"unchangedOriginalAtoms":retained,"exactSourceRevisionLinks":effect.links,"actualLaterClauseOrdinal":effect.target,"earlierObsoleteClaimsNotPresentedAsCurrent":true});units.push(Utterance{indices:vec![i],text,evidence,category:"native-partially-revised-source-statement",language});i+=1;continue;
   }}
+  // Complete native proof programs, acquired definitions and correction
+  // consequences can supply actual semantic dependencies between separate
+  // question arms. Preserve every original scope; share only an actually
+  // identical proof step or independently verified original definition.
+  if !lineage.involved(i)&&joint_budget>0{
+   let stop=((i+1)..rows.len()).find(|&j|lineage.involved(j)).unwrap_or(rows.len());
+   if let Some((end,language,text,evidence))=super::semantic_cohort::compose(s,rows,i,stop,grant,cancel,&mut joint_budget)?{
+    units.push(Utterance{indices:(i..end).collect(),text,evidence,category:"native-coherent-semantic-cohort",language});i=end;continue;
+   }
+  }
   let is_plain=plain_assertion(row);
   if let Some((end,text,evidence))=if lineage.involved(i){None}else{super::revision_synthesis::consecutive(s,rows,i,is_plain)?}{
    let language=rows[end]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();

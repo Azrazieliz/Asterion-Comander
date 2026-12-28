@@ -14,6 +14,8 @@ use repository_object_state_contracts as state_contracts;
 mod repository_object_state_reify;
 #[path="repository_object_collection_effect.rs"]
 mod repository_object_collection_effect;
+#[path="repository_shared_object_identity.rs"]
+mod repository_shared_object_identity;
 type R<T>=Result<T,String>;
 fn k(v:&Value)->&str{v["_type"].as_str().unwrap_or("")}
 fn sha(s:&str)->String{python_source::raw_digest(s)}
@@ -846,6 +848,7 @@ pub(super) fn investigate(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool
  let mut b=Budget::new(q)?;
  let modules=read_modules(snapshot,memory,&mut b,c)?;if modules.is_empty(){return Ok(None);}
  let classes=inventory(&modules,&mut b,c)?;if classes.is_empty(){return Ok(None);}
+ if let Some(shared)=repository_shared_object_identity::investigate(q,objective,discovery,&modules,&classes,memory,&mut b,c)?{return Ok(Some(shared));}
  let protocol=lower_repository(snapshot,&modules,&classes,memory,&mut b,c)?;
  let wanted=words(objective);
  let mut targets=classes.values().map(|class|{

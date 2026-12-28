@@ -8,6 +8,7 @@ use super::*;
 mod response_plan;
 mod subgoal_synthesis;
 mod coordination;
+mod semantic_cohort;
 const SCHEMA:&str="asterion.control.conversational-sequence/1";
 #[derive(Clone,Serialize,Deserialize)]
 struct Span{start:usize,end:usize,text:String,#[serde(default)] independent_question_arm:bool}

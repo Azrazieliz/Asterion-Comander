@@ -124,7 +124,7 @@ pub(super) fn proof(bundle:&SourceBundle)->Value{seal(json!({"schema":"asterion.
 /// Reconstruct the exact proposed complete schema adapter from currently
 /// admitted memory, executable and source bytes. A prior confirmation
 /// cannot authorize a different value, scope, capability or mapping.
-pub(super) fn validate_current(q:&Value,draft:&Value,c:&AtomicBool)->R<()>{
+pub(crate) fn validate_current(q:&Value,draft:&Value,c:&AtomicBool)->R<()>{
  let body=&draft["body"];let declared=body["actualCompleteAcquiredRoleTransfers"].as_array().cloned().unwrap_or_default();
  let invoked=body["inputBindings"].as_array().into_iter().flatten().filter_map(|b|b["actualCompleteAcquiredRoleTransferDigest"].as_str()).collect::<BTreeSet<_>>();
  if declared.is_empty()&&invoked.is_empty(){return Ok(());}

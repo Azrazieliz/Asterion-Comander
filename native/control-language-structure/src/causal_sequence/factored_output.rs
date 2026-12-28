@@ -18,7 +18,8 @@ impl Checkpoint{
  fn token_range(&self,g:usize)->std::ops::Range<usize>{let width=group_width(self.pieces.len());let start=g*width;start..(start+width).min(self.pieces.len())}
  fn group_tokens(&self,h:&[f32],g:usize)->Vec<f32>{let d=self.config.width;let bias=self.bias();softmax(self.token_range(g).map(|i|self.weight(bias+i)+self.dot_weights(i*d,h)).collect())}
  fn dense_tokens(&self,h:&[f32])->Vec<f32>{let d=self.config.width;let bias=self.bias();softmax((0..self.pieces.len()).map(|i|self.weight(bias+i)+self.dot_weights(i*d,h)).collect())}
- pub(super) fn exact_target(&self,h:&[f32],target:usize)->Target{
+ pub(super) fn exact_target(&self,h:&[f32],target:usize)->Target{let adapted=self.adapted_output(h);self.exact_target_raw(&adapted,target)}
+ pub(super) fn exact_target_raw(&self,h:&[f32],target:usize)->Target{
    if !self.config.factored_output{let p=self.dense_tokens(h);return Target{confidence:p[target],group:None,start:0,tokens:p};}
    let g=target/group_width(self.pieces.len());let start=self.token_range(g).start;let gp=self.group_probabilities(h);let p=self.group_tokens(h,g);
    Target{confidence:gp[g]*p[target-start],group:Some((g,gp)),start,tokens:p}
@@ -33,9 +34,10 @@ impl Checkpoint{
    for(i,&e)in output.tokens.iter().enumerate(){let token=output.start+i;grad.add(bias+token,e);let row=token*d;numerics::axpy(grad.range_mut(row,d),h,e);numerics::axpy(&mut dy,&self.weights[row..row+d],e);}
    dy
  }
+ pub(super) fn target_hidden_gradient_raw(&self,h:&[f32],target:usize)->(f32,Vec<f32>){let mut output=self.exact_target_raw(h,target);let confidence=output.confidence;let d=self.config.width;let mut dy=vec![0.;d];if let Some((g,mut groups))=output.group.take(){groups[g]-=1.;let start=self.factor_offset();for(i,&e)in groups.iter().enumerate(){let row=start+i*d;numerics::axpy(&mut dy,&self.weights[row..row+d],e);}}output.tokens[target-output.start]-=1.;for(i,&e)in output.tokens.iter().enumerate(){let row=(output.start+i)*d;numerics::axpy(&mut dy,&self.weights[row..row+d],e);} (confidence,dy)}
  /// Complete distribution for legacy diagnostic consumers; the operational
  /// fit/generate/assessment paths use the exact targeted methods below.
- pub(super) fn output_probabilities(&self,h:&[f32])->Vec<f32>{
+ pub(super) fn output_probabilities(&self,h:&[f32])->Vec<f32>{let adapted=self.adapted_output(h);let h=adapted.as_ref();
     if !self.config.factored_output{return self.dense_tokens(h);}
     let gp=self.group_probabilities(h);let mut out=Vec::with_capacity(self.pieces.len());
     for(g,&p)in gp.iter().enumerate(){out.extend(self.group_tokens(h,g).into_iter().map(|q|p*q));}out
@@ -43,7 +45,7 @@ impl Checkpoint{
  /// Exact highest-probability continuation set. The kth retained joint
  /// probability is a rigorous upper-bound stop for every remaining group.
  /// This returns genuine competing learned hypotheses, not a sampled list.
- pub(super) fn exact_top_k(&self,h:&[f32],k:usize,exclude_bos:bool)->(Vec<(usize,f32)>,usize){
+ pub(super) fn exact_top_k(&self,h:&[f32],k:usize,exclude_bos:bool)->(Vec<(usize,f32)>,usize){let adapted=self.adapted_output(h);let h=adapted.as_ref();
   let k=k.max(1).min(self.pieces.len());let mut best=Vec::<(usize,f32)>::new();let rank=|rows:&mut Vec<(usize,f32)>|{rows.sort_by(|a,b|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));rows.truncate(k);};
   if !self.config.factored_output{let p=self.dense_tokens(h);best.extend(p.iter().enumerate().filter(|(id,_)|!exclude_bos||*id!=BOS).map(|(id,&p)|(id,p)));rank(&mut best);return (best,p.len());}
   let group=self.group_probabilities(h);let mut order=(0..group.len()).collect::<Vec<_>>();order.sort_by(|&a,&b|group[b].total_cmp(&group[a]).then(a.cmp(&b)));let mut scored=group.len();
@@ -53,7 +55,7 @@ impl Checkpoint{
  /// every conditional token probability lies in [0,1], a group probability
  /// is an upper bound for every member's joint score. Keep equal-bound
  /// groups to preserve deterministic lowest-token-ID ties.
- pub(super) fn best_and_confidence(&self,h:&[f32],target:Option<usize>,exclude_bos:bool)->(usize,Option<f32>,usize){
+ pub(super) fn best_and_confidence(&self,h:&[f32],target:Option<usize>,exclude_bos:bool)->(usize,Option<f32>,usize){let adapted=self.adapted_output(h);let h=adapted.as_ref();
     if !self.config.factored_output{let p=self.dense_tokens(h);let best=(0..p.len()).filter(|&i|!exclude_bos||i!=BOS).max_by(|&a,&b|p[a].total_cmp(&p[b]).then(b.cmp(&a))).unwrap();return (best,target.map(|i|p[i]),p.len());}
     let v=self.pieces.len();let gp=self.group_probabilities(h);let target_g=target.map(|i|i/group_width(v));let target_p=target_g.map(|g|self.group_tokens(h,g));let confidence=target.zip(target_g).zip(target_p.as_ref()).map(|((token,g),p)|gp[g]*p[token-self.token_range(g).start]);
     let mut group_order=(0..gp.len()).collect::<Vec<_>>();group_order.sort_by(|&a,&b|gp[b].total_cmp(&gp[a]).then(a.cmp(&b)));

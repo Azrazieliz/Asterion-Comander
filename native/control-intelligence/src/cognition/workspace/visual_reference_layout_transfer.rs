@@ -1,0 +1,55 @@
+//! Candidate creative transfer of independently acquired layout relationships.
+//! Existing editable geometry is never replaced with an aesthetic template.
+//! Exact original user obligations and source-authored actor identity remain
+//! independent constraints; a candidate is not rendered quality evidence.
+use super::*;
+use super::super::super::visual_artistic_understanding::visual_reference_layout_principles::{Descriptor,descriptors,map};
+fn valid_pattern(v:&Value)->bool{
+ if v["schema"]!="asterion.control.original-source-layout-relational-exemplar/1"{return false;}
+ let mut sealed=v.clone();let Some(o)=sealed.as_object_mut()else{return false;};
+ let Some(pin)=o.remove("actualReferenceCompositionPatternSha256")else{return false;};
+ pin==asterion_store::persistence::hash(&serde_json::to_vec(&sealed).unwrap_or_default())
+}
+fn norm(s:&Scene,b:B)->B{let v=s.viewport;let w=v[2]-v[0];let h=v[3]-v[1];[(b[0]-v[0])/w,(b[1]-v[1])/h,(b[2]-v[0])/w,(b[3]-v[1])/h]}
+fn target(s:&Scene)->Vec<Descriptor>{let mut r=s.roles.values().filter(|r|r.parent.is_none()).collect::<Vec<_>>();r.sort_by(|a,b|area(b.b).total_cmp(&area(a.b)).then(a.id.cmp(&b.id)));let max=r.first().map_or(1.,|r|area(r.b));let n=r.len();r.into_iter().map(|r|Descriptor{id:r.id.clone(),label:r.label.clone(),b:norm(s,r.b),rank:0.,emphasis:(area(r.b)/max).sqrt()}).enumerate().map(|(i,mut r)|{r.rank=if n>1{i as f64/(n-1)as f64}else{0.};r}).collect()}
+#[derive(Clone)]struct Link{r:Descriptor,id:String}
+fn score(s:&Scene,links:&[Link])->Option<(f64,Vec<Value>)>{
+ let mut rows=vec![];let mut total=0.;for(i,x)in links.iter().enumerate(){for y in links.iter().skip(i+1){let a=norm(s,s.roles.get(&x.id)?.b);let b=norm(s,s.roles.get(&y.id)?.b);let ca=center(a);let cb=center(b);let ra=center(x.r.b);let rb=center(y.r.b);let d=[cb[0]-ca[0],cb[1]-ca[1]];let reference=[rb[0]-ra[0],rb[1]-ra[1]];let dr=(d[0]-reference[0]).hypot(d[1]-reference[1]);let aa=(area(a)/area(b)).ln();let rr=(area(x.r.b)/area(y.r.b)).ln();let ao=intersect(a,b)/area(a).min(area(b));let ro=intersect(x.r.b,y.r.b)/area(x.r.b).min(area(y.r.b));let error=dr+0.12*(aa-rr).abs()+0.20*(ao-ro).abs();if !error.is_finite(){return None;}total+=error;rows.push(json!({"actualReferenceRolePair":[x.r.id,y.r.id],"actualTargetRolePair":[x.id,y.id],"actualOriginalReferenceCenterDisplacement":reference,"actualIndependentlyObservedTargetSourceCenterDisplacement":d,"actualOriginalReferenceLogAreaRatio":rr,"actualTargetLogAreaRatio":aa,"actualReferenceProjectedOverlap":ro,"actualTargetProjectedOverlap":ao,"actualRelationalResidual":error}));}}
+ if rows.is_empty(){return None;}Some((total/rows.len()as f64,rows))
+}
+fn extras_preserved(first:&Scene,after:&Scene,links:&[Link])->bool{
+ let wanted=links.iter().map(|x|(&x.id,&x.r)).collect::<BTreeMap<_,_>>();
+ for(i,a)in first.roles.values().filter(|r|r.parent.is_none()).enumerate(){for b in first.roles.values().filter(|r|r.parent.is_none()).skip(i+1){let(Some(x),Some(y))=(after.roles.get(&a.id),after.roles.get(&b.id))else{return false;};let before=intersect(a.b,b.b)/area(a.b).min(area(b.b));let next=intersect(x.b,y.b)/area(x.b).min(area(y.b));let cap=wanted.get(&a.id).zip(wanted.get(&b.id)).map_or(before,|(a,b)|intersect(a.b,b.b)/area(a.b).min(area(b.b))).max(before);if next>cap+0.025{return false;}}}true
+}
+fn candidates(s:&Scene,links:&[Link])->Vec<Move>{
+ let rt=links.iter().map(|r|area(r.r.b)).sum::<f64>();let st=links.iter().filter_map(|r|s.roles.get(&r.id)).map(|r|area(r.b)).sum::<f64>();let mut out=vec![];
+ let mut reference_centroid=[0.,0.];let mut actual_centroid=[0.,0.];for l in links{let Some(r)=s.roles.get(&l.id)else{continue;};let c=center(l.r.b);let a=center(norm(s,r.b));for k in 0..2{reference_centroid[k]+=c[k]/links.len()as f64;actual_centroid[k]+=a[k]/links.len()as f64;}}
+ let v=s.viewport;let w=v[2]-v[0];let h=v[3]-v[1];for l in links{let Some(r)=s.roles.get(&l.id)else{continue;};if r.protected||r.affine.is_none()||r.descendants.iter().any(|d|s.roles.get(d).is_some_and(|x|x.protected)){continue;}let a=center(norm(s,r.b));let b=center(l.r.b);let dx=(actual_centroid[0]+b[0]-reference_centroid[0]-a[0])*w;let dy=(actual_centroid[1]+b[1]-reference_centroid[1]-a[1])*h;let size=((st*area(l.r.b)/rt)/area(r.b)).sqrt().clamp(0.35,3.);for (dx,dy,size)in [(dx,dy,1.),(0.,0.,size),(dx,dy,size),(dx*0.5,dy*0.5,size.sqrt())]{if dx.hypot(dy)>0.01||(size-1.).abs()>0.001{out.push(Move::new(&r.id,dx,dy,size,"transfer independently observed source reference relative hierarchy and arrangement"));}}}out
+}
+fn original_obligations_preserved(a:&BTreeMap<String,Option<f64>>,b:&BTreeMap<String,Option<f64>>)->bool{
+ preserves(a,b)&&a.iter().all(|(k,x)|x.is_none_or(|x|b.get(k).copied().flatten().is_some_and(|v|v<=x+1e-8)))
+}
+pub(super) fn transfer(p:&Value,objective:&str,refs:&Value,grant:&Value,apply:bool,c:&AtomicBool)->R<Value>{
+ let mut result=json!({"schema":"asterion.control.original-reference-composition-candidate/1","actualOriginalObjectiveSha256":hash(objective),"actualReferenceLayoutAssetCandidates":[],"actualPixelRenderingEstablished":false,"actualRenderComparisonRequired":true,"externalEffectsAuthorized":false});
+ let plan=&p["editableProgram"]["originalSemanticScenePlan"];if plan["schema"]!="asterion.control.original-semantic-scene-objective/1"||plan["originalObjective"]!=objective||plan["originalObjectiveSha256"]!=hash(objective){result["state"]=json!("exact-original-editable-scene-objective-unavailable");return Ok(result);}
+ let patterns=refs["actualIndependentOriginalReferenceLayoutPatterns"].as_array().into_iter().flatten().filter(|v|valid_pattern(v)).collect::<Vec<_>>();let Some(&reference)=patterns.first()else{result["state"]=json!("no-independent-reference-hierarchy-observed");return Ok(result);};
+ if patterns.iter().skip(1).any(|p|!refs["actualIndependentReferenceRelationalOrganizationComparisons"].as_array().into_iter().flatten().any(|r|r["conditionalReusableSourceOrganizationDistinct"]==true&&r["actualIndependentSourceReferencePatternPins"][0]==reference["actualReferenceCompositionPatternSha256"]&&r["actualIndependentSourceReferencePatternPins"][1]==p["actualReferenceCompositionPatternSha256"])){result["state"]=json!("independent-reference-layouts-have-no-distinct-shared-organization");return Ok(result);}
+ let (cs,pending)=constraints(plan,objective);let rd=descriptors(reference);let mut work=grant["work"].as_u64().unwrap_or(10000)/3;let mut map_work=work.saturating_mul(64);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut rows=vec![];let mut retained=0u64;
+ result["actualOriginalReferenceCompositionPattern"]=reference.clone();result["actualUnresolvedOriginalObjectiveObligations"]=json!(pending);
+ for asset in p["actualSerializedAssets"].as_array().into_iter().flatten(){
+ check(c)?;if asset["mime"]!="image/svg+xml"{continue;}let Some(source)=asset["source"].as_str().filter(|s|asset["sha256"]==hash(s))else{continue;};
+ let cost=(source.len()as u64/768).saturating_add(64);if work<cost{break;}work-=cost;
+ let Some(mut scene)=observe_plan(source,plan,c)?else{continue;};let td=target(&scene);let mapping=map(&rd,&td,&mut map_work,c)?;
+ let links=mapping["actualConditionalReferenceTargetRoleMappings"].as_array().into_iter().flatten().filter(|r|r["conditionalDistinctSourceLayoutRoleMapping"]==true).filter_map(|r|Some(Link{r:rd.get(r["actualReferenceRoleIndex"].as_u64()? as usize)?.clone(),id:td.get(r["actualTargetRoleIndex"].as_u64()? as usize)?.id.clone()})).collect::<Vec<_>>();
+ let Some((initial,before))=score(&scene,&links)else{rows.push(json!({"actualAssetSha256":asset["sha256"],"actualIndependentReferenceRoleMapping":mapping,"state":"distinct-reference-role-relationships-unresolved"}));continue;};
+ let baseline=scene.clone();let original_values=values(&baseline,&cs);let original_hierarchy=hierarchy(&baseline,plan,objective);let mut current=source.to_owned();let mut operations=vec![];let mut attempts=vec![];let mut tried=BTreeSet::new();
+ if apply{loop{check(c)?;if work<cost{break;}let Some((prior,_))=score(&scene,&links)else{break;};let mut proposed=vec![];for m in candidates(&scene,&links){let n=predicted(&scene,&m);if nonregression_scene(&baseline,&n)&&extras_preserved(&baseline,&n,&links)&&original_obligations_preserved(&original_values,&values(&n,&cs)){if let Some((error,_))=score(&n,&links){if error<prior-0.002{proposed.push((error,m));}}}}proposed.sort_by(|a,b|a.0.total_cmp(&b.0).then(a.1.size().total_cmp(&b.1.size())));let mut accepted=false;
+ for(_,m)in proposed{check(c)?;if work<cost{break;}let key=hash(&json!([hash(&current),m.actor,m.dx,m.dy,m.scale]).to_string());if !tried.insert(key){continue;}let Some((patched,receipt))=patch(&current,&scene,&m)else{continue;};work-=cost;let Some(after)=observe_plan(&patched,plan,c)?else{continue;};let Some((error,_))=score(&after,&links)else{continue;};let preserve=nonregression_scene(&baseline,&after)&&extras_preserved(&baseline,&after,&links)&&original_obligations_preserved(&original_values,&values(&after,&cs));attempts.push(json!({"actualReobservedCandidateSha256":hash(&patched),"actualReferenceRelationResidual":error,"actualOriginalObjectiveAndAuthoredGeometryNonregressed":preserve,"actualRenderInspected":false}));if preserve&&error<prior-0.002{current=patched;scene=after;operations.push(receipt);accepted=true;break;}}
+ if !accepted{break;}}}
+ let (final_score,after)=score(&scene,&links).unwrap_or((initial,before.clone()));
+ let candidate=if !operations.is_empty(){json!({"actualEditableCandidateSvgSource":current,"actualEditableCandidateSvgSha256":hash(&current),"actualOriginalAssetSha256":asset["sha256"],"actualOriginalObjectiveSha256":hash(objective),"actualOriginalSourceRetainedUnchanged":true,"actualIndependentlyReobservedSourceOperations":operations,"actualRenderComparisonRequired":true,"actualRenderComparisonInputs":[{"role":"original","sha256":asset["sha256"],"svgSource":source},{"role":"reference-layout-candidate","sha256":hash(&current),"svgSource":current}],"actualPixelRenderingEstablished":false})}else{Value::Null};
+ let row=json!({"actualAssetSha256":asset["sha256"],"actualIndependentReferenceRoleMapping":mapping,"actualReferenceRelationalResidualBefore":initial,"actualReobservedReferenceRelationalResidualAfter":final_score,"actualOriginalTargetGeometryComparison":before,"actualReobservedTargetGeometryComparison":after,"actualOriginalObjectiveHierarchy":original_hierarchy,"actualReobservedOriginalObjectiveHierarchy":hierarchy(&scene,plan,objective),"actualIndependentCandidateSearchReceipts":attempts,"actualEditableReferenceLayoutCandidate":candidate,"actualRenderComparisonRequired":true});
+ let n=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);if retained.saturating_add(n)>memory/7{break;}retained+=n;rows.push(row);
+ }
+ result["actualReferenceLayoutAssetCandidates"]=json!(rows);result["state"]=json!("independent-reference-layout-source-comparison");result["actualReferenceRoleAssignmentWorkRemaining"]=json!(map_work);result["actualSourceSearchWorkRemaining"]=json!(work);Ok(result)
+}

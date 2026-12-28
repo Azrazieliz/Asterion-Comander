@@ -22,8 +22,8 @@ pub(in crate::cognition::workspace::dialogue) enum ResultState{Realized(Value,u6
 fn binding(s:&Interaction,a:&Atom)->Result<String,String>{digest("control.scoped-native-surface-current",&json!([s.source,s.language,s.knowledge.revision,s.time,a,super::super::super::meaning_context::project_identity(s)]))}
 fn seal(p:&Program)->Result<Value,String>{let body=json!(p);Ok(json!({"body":body,"digest":digest("control.scoped-native-surface-program",&body)?}))}
 fn source_fact(s:&Interaction,a:&Atom)->Option<Value>{s.knowledge.bases.iter().find(|f|f.atom==*a&&!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.sources.first().is_some_and(|source|registered_utterance(source)&&owner_statement_id(source,a).ok().as_deref()==Some(f.id.as_str()))).map(|f|json!({"actualOriginalOwnerStatementFactId":f.id,"actualOriginalOwnerStatementSources":f.sources,"actualExactSourceScopedAtom":a}))}
-fn operand_key(v:&Value)->Value{let mut o=v.clone();if let Some(row)=o.as_object_mut(){row.remove("display");row.remove("actualNominalHeadPartOfSpeech");if matches!(row.get("mode").and_then(Value::as_str),Some("named-entity"|"source-resolved-entity")){row.insert("mode".into(),json!("exact-entity"));if row.get("term").and_then(Value::as_str).is_some_and(|v|matches!(v,"i"|"you"))&&row.get("grammaticalNumber").is_none_or(|v|v.is_null()||v=="Sing"){row.insert("grammaticalNumber".into(),json!("Sing"));}}}o}
-fn role_keys(v:&Value)->Option<Vec<(String,String)>>{let mut out=v.as_array()?.iter().map(|r|Some((r["role"].as_str()?.into(),operand_key(&r["operand"]).to_string()))).collect::<Option<Vec<_>>>()?;out.sort();Some(out)}
+fn operand_key(v:&Value)->Value{let mut o=v.clone();if let Some(row)=o.as_object_mut(){row.remove("display");row.remove("actualNominalHeadPartOfSpeech");if matches!(row.get("mode").and_then(Value::as_str),Some("named-entity"|"source-resolved-entity"))||row.get("mode").and_then(Value::as_str)==Some("query-variable")&&row.get("term").is_some_and(|v|v.is_string()||v.is_number()||v.is_boolean())&&row.get("head").is_none_or(Value::is_null)&&row.get("constraints").and_then(Value::as_array).is_some_and(Vec::is_empty){row.insert("mode".into(),json!("exact-entity"));if row.get("term").and_then(Value::as_str).is_some_and(|v|matches!(v,"i"|"you"))&&row.get("grammaticalNumber").is_none_or(|v|v.is_null()||v=="Sing"){row.insert("grammaticalNumber".into(),json!("Sing"));}}}o}
+pub(super) fn role_keys(v:&Value)->Option<Vec<(String,String)>>{let mut out=v.as_array()?.iter().map(|r|Some((r["role"].as_str()?.into(),operand_key(&r["operand"]).to_string()))).collect::<Option<Vec<_>>>()?;out.sort();Some(out)}
 fn equivalent(a:&Atom,b:&Atom)->bool{a.predicate==PREDICATE&&b.predicate==PREDICATE&&a.negative==b.negative&&a.arguments.len()==2&&b.arguments.len()==2&&evaluation::predicate_identity(&a.arguments[0],&b.arguments[0]).is_some()&&a.arguments[1]["scope"]==b.arguments[1]["scope"]&&role_keys(&a.arguments[1]["roles"]).is_some_and(|v|Some(v)==role_keys(&b.arguments[1]["roles"]))}
 fn target(s:&Interaction,a:&Atom)->Option<(Atom,Value)>{
  if a.arguments.first()?["language"]==s.language{return Some((a.clone(),source_fact(s,a)?));}
@@ -142,7 +142,7 @@ fn recover(s:&Interaction,p:&Program,pack:&control_language_structure::multiling
  let expected=&p.target_atom.arguments[1];let same=exact_predicate&&agreement_valid&&clause.negative==p.target_atom.negative&&clause.scope==expected["scope"]&&role_keys(&json!(clause.roles)).is_some_and(|v|Some(v)==role_keys(&expected["roles"]));
  Ok(Some((same,json!({"actualGeneratedSubjectFiniteAgreement":agreement,"actualGeneratedOriginalRootMorphology":forms,"actualGeneratedIndependentRoot":g["root"],"actualGeneratedCanonicalRoleScopes":clause.roles,"actualGeneratedFullPredicateScope":clause.scope,"actualGeneratedPolarity":clause.negative,"actualGeneratedSourceRoleWitnesses":composer.witnesses,"actualOriginalGeneratedTokenCoverage":composer.covered,"actualVerifiedCanonicalPredicate":predicate,"actualWholeSemanticReplay":same}))))
 }
-pub(in crate::cognition::workspace::dialogue) fn search(s:&Interaction,a:&Atom,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<ResultState,String>{
+fn original_source_search(s:&Interaction,a:&Atom,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<ResultState,String>{
  if a.predicate!=PREDICATE||!matches!(s.language.as_str(),"fr"|"de"|"ja")||a.validate(true).is_err(){return Ok(ResultState::Unsupported);}
  let maximum=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if maximum<64{return Ok(ResultState::Pending(0));}
  let Some(pack)=control_language_structure::multilingual_pack::get(&s.language,memory)?else{return Ok(ResultState::Unsupported);};
@@ -182,3 +182,36 @@ pub(in crate::cognition::workspace::dialogue) fn search(s:&Interaction,a:&Atom,c
  }
  *cursor=Value::Null;Ok(ResultState::Exhausted(work))
 }
+
+/// Independent canonical and original-source surface mechanisms share
+/// the same renewable request. Do not make an already available exact
+/// original-target language realization wait for an exhaustive new
+/// grammatical search; both frontiers remain source-pinned.
+pub(in crate::cognition::workspace::dialogue) fn search(s:&Interaction,a:&Atom,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<ResultState,String>{
+ const JOINT:&str="asterion.control.independent-scoped-surface-search/1";
+ if a.predicate!=PREDICATE||a.validate(true).is_err(){return Ok(ResultState::Unsupported);}
+ let pin=binding(s,a)?;let mut state=if cursor.is_null(){json!({"schema":JOINT,"binding":pin,"canonical":null,"original":null,"canonicalComplete":false,"originalComplete":false,"next":"canonical"})}
+ else if cursor["schema"]==JOINT{if cursor["binding"]!=pin{return Err("E_INTEGRITY: independent source surface binding changed".into());}cursor.clone()}
+ else if cursor["actualSurfaceRoute"]=="canonical"{json!({"schema":JOINT,"binding":pin,"canonical":cursor["cursor"],"original":null,"canonicalComplete":false,"originalComplete":false,"next":"original"})}
+ else if cursor["actualSurfaceRoute"]=="original"{json!({"schema":JOINT,"binding":pin,"canonical":null,"original":cursor["cursor"],"canonicalComplete":true,"originalComplete":false,"next":"original"})}
+ else{json!({"schema":JOINT,"binding":pin,"canonical":null,"original":cursor,"canonicalComplete":true,"originalComplete":false,"next":"original"})};
+ // Fast incumbent native scope grammar already independently realizes
+ // these complete simple clauses. It is not a source quotation.
+ if cursor.is_null()&&s.language=="en"&&grant["work"].as_u64().unwrap_or(0)>=64{if let Some(row)=super::super::surface_graph::realize_source_scoped(s,a,grant,c)?.filter(|v|v["actualSourceAttributedSurfaceNotGeneratedGrammar"]!=true){return Ok(ResultState::Realized(row,64));}}
+ let mut work=0u64;let mut blocker=None;let mut attempted=BTreeSet::new();let maximum=grant["work"].as_u64().unwrap_or(0);
+ if s.language=="en"{state["originalComplete"]=json!(true);}
+ loop{if state["canonicalComplete"]==true&&state["originalComplete"]==true{*cursor=Value::Null;return Ok(if work==0{ResultState::Unsupported}else{ResultState::Exhausted(work)});}
+  let remaining=maximum.saturating_sub(work);if remaining<64||c.load(Ordering::Acquire){*cursor=state;return Ok(if let Some(e)=blocker{ResultState::Blocked(e,work)}else{ResultState::Pending(work)});}
+  let canonical=state["canonicalComplete"]!=true&&(state["next"]!="original"||state["originalComplete"]==true);
+  let (field,done,next)=if canonical{("canonical","canonicalComplete","original")}else{("original","originalComplete","canonical")};
+  if !attempted.insert(field){*cursor=state;return Ok(if let Some(e)=blocker{ResultState::Blocked(e,work)}else{ResultState::Pending(work)});}
+  let mut inner=state[field].clone();let parallel=state["canonicalComplete"]!=true&&state["originalComplete"]!=true;let amount=if parallel{(remaining/2).max(64).min(remaining)}else{remaining};let mut local=grant.clone();local["work"]=json!(amount);
+  let result=if canonical{super::canonical_surface::search(s,a,false,&mut inner,&local,c)}else{original_source_search(s,a,&mut inner,&local,c)};
+  let result=match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>ResultState::Blocked(e,0),Err(e)=>return Err(e)};
+  state["next"]=json!(next);state[field]=inner;
+  match result{ResultState::Realized(v,w)=>{*cursor=Value::Null;return Ok(ResultState::Realized(v,work.saturating_add(w)));},
+   ResultState::Pending(w)=>work=work.saturating_add(w),ResultState::Blocked(e,w)=>{work=work.saturating_add(w);blocker=Some(e);},
+   ResultState::Exhausted(w)=>{work=work.saturating_add(w);state[done]=json!(true);state[field]=Value::Null;},ResultState::Unsupported=>{state[done]=json!(true);state[field]=Value::Null;}}
+ }
+}
+pub(in crate::cognition::workspace::dialogue) fn query_search(s:&Interaction,a:&Atom,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<ResultState,String>{super::canonical_surface::search(s,a,true,cursor,grant,c)}

@@ -38,8 +38,17 @@ fn op(d:&Value,path:&str,item:&Value,budget:&mut ReadInventory,c:&AtomicBool)->O
  Some(Get{id:id.into(),path:path.into(),hint:g["summary"].as_str().unwrap_or("").chars().take(180).collect(),ports,fields:f,links})
 }
 pub(super) fn tokens(s:&str)->BTreeSet<String>{let mut out=String::new();let mut lower=false;for c in s.chars(){if lower&&c.is_uppercase(){out.push(' ')}if c.is_alphanumeric(){out.extend(c.to_lowercase());}else{out.push(' ');}lower=c.is_lowercase()}out.split_whitespace().filter(|s|s.len()>1&&!["the","for","get","and","from","with","that","what","this","find","return","using"].contains(s)).map(str::to_owned).collect()}
-struct Inputs{d:Value,base:String,origin:String,data:Value,objective:String,scope:String,contract_pin:String,work:u64,memory:u64}
-fn inputs(q:&Value)->R<Inputs>{let raw=st(q,"originalContractJson")?;let goal=st(q,"objective")?;let seeds=&q["publicInputs"];let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["work"].as_u64().unwrap_or(10000);if (raw.len()as u64).saturating_mul(6)>memory||(goal.len()as u64).saturating_mul(256)>memory||hash(raw)!=st(q,"contractSha256")?||!q["sourceReviewPin"].as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))||q["publicInputsDeclared"]!=true||q["externalEffectsAuthorized"]!=false||!seeds.as_object().is_some_and(|v|(v.len()as u64).saturating_mul(512)<=memory&&v.iter().all(|(k,y)|name(k)&&["string","number","boolean"].iter().any(|t|scalar(y,t)))){return Err("E_SCOPE: one reviewed contract, local purpose and explicitly public named inputs required".into())}let d:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original OpenAPI JSON")?;let urls=d["servers"].as_array().filter(|s|s.len()==1).ok_or("E_SCOPE: one public server in the selected document")?;let s=st(&urls[0],"url")?;let (origin,base)=public_base(s).ok_or("E_SCOPE: literal public HTTPS service base required")?;if !d["openapi"].as_str().is_some_and(|s|s.starts_with("3.0.")||s.starts_with("3.1."))||d["paths"].as_object().is_none()||urls[0].get("variables").is_some()||origin!=q["reviewedOrigin"].as_str().unwrap_or(""){return Err("E_SCOPE: reviewed OpenAPI subset and origin".into())}let scope=hash(&json!([q["sourceReviewPin"],q["contractSha256"],goal,seeds,origin]).to_string());let contract_pin=hash(&d.to_string());let retained=super::engineering::resident_bytes(&d)?.saturating_add(super::engineering::resident_bytes(seeds)?).saturating_mul(2);let memory=memory.checked_sub(retained).ok_or("E_RESOURCE: original service source inventory does not fit memory")?;Ok(Inputs{base:base.into(),origin:origin.into(),d,data:seeds.clone(),objective:goal.into(),scope,contract_pin,work,memory})}
+struct Inputs{d:Value,base:String,origin:String,reviewed_server:Option<String>,data:Value,objective:String,scope:String,contract_pin:String,work:u64,memory:u64}
+fn inputs(q:&Value)->R<Inputs>{let raw=st(q,"originalContractJson")?;let goal=st(q,"objective")?;let seeds=&q["publicInputs"];let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["work"].as_u64().unwrap_or(10000);if (raw.len()as u64).saturating_mul(6)>memory||(goal.len()as u64).saturating_mul(256)>memory||hash(raw)!=st(q,"contractSha256")?||!q["sourceReviewPin"].as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))||q["publicInputsDeclared"]!=true||q["externalEffectsAuthorized"]!=false||!seeds.as_object().is_some_and(|v|(v.len()as u64).saturating_mul(512)<=memory&&v.iter().all(|(k,y)|name(k)&&["string","number","boolean"].iter().any(|t|scalar(y,t)))){return Err("E_SCOPE: one reviewed contract, local purpose and explicitly public named inputs required".into())}let d:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original OpenAPI JSON")?;let urls=d["servers"].as_array().filter(|s|!s.is_empty()).ok_or("E_SCOPE: original declared public service servers")?;
+ let reviewed_origin=st(q,"reviewedOrigin")?;
+ let selected=q["reviewedServerUrl"].as_str();
+ let mut candidates=BTreeMap::<String,(&str,&str)>::new();
+ for row in urls{if row.get("variables").is_some(){continue;}let Some(url)=row["url"].as_str()else{continue;};let Some((origin,base))=public_base(url)else{continue;};if origin!=reviewed_origin||selected.is_some_and(|v|v!=url){continue;}candidates.insert(url.to_owned(),(origin,base));}
+ if candidates.len()!=1{return Err("E_SCOPE: original reviewed service server ambiguity or unavailable exact server".into());}
+ let (server,(origin,base))=candidates.into_iter().next().unwrap();
+ if !d["openapi"].as_str().is_some_and(|s|s.starts_with("3.0.")||s.starts_with("3.1."))||d["paths"].as_object().is_none(){return Err("E_SCOPE: reviewed OpenAPI subset and origin".into());}
+ let reviewed_server=(urls.len()>1).then_some(server);
+ let scope=if let Some(server)=&reviewed_server{hash(&json!([q["sourceReviewPin"],q["contractSha256"],goal,seeds,origin,server]).to_string())}else{hash(&json!([q["sourceReviewPin"],q["contractSha256"],goal,seeds,origin]).to_string())};let contract_pin=hash(&d.to_string());let retained=super::engineering::resident_bytes(&d)?.saturating_add(super::engineering::resident_bytes(seeds)?).saturating_mul(2);let memory=memory.checked_sub(retained).ok_or("E_RESOURCE: original service source inventory does not fit memory")?;Ok(Inputs{base:base.into(),origin:origin.into(),reviewed_server,d,data:seeds.clone(),objective:goal.into(),scope,contract_pin,work,memory})}
 fn operations(input:&mut Inputs,c:&AtomicBool)->R<Vec<Get>>{let mut ops=Vec::new();let mut ids=BTreeSet::new();let inventory_memory=input.memory/4;let initial_work=input.work;let mut budget=ReadInventory{work:initial_work,memory:inventory_memory,exhausted:false};for(k,item)in input.d["paths"].as_object().ok_or("E_TYPE: original paths")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original service operation inventory".into());}if let Some(g)=op(&input.d,k,item,&mut budget,c){if !ids.insert(g.id.clone()){return Err("E_TYPE: duplicate operation identity".into())}ops.push(g)}if budget.exhausted{return Err("E_RESOURCE: original service operation inventory requires a larger current source grant".into());}}input.work=budget.work;input.memory=input.memory.saturating_sub(inventory_memory.saturating_sub(budget.memory));Ok(ops)}
 // Work backwards from the requested output rather than walking a chain of reachable
 // endpoints. Every admitted operation must supply that output or a recursively
@@ -55,8 +64,9 @@ struct Planner<'a> {
     input: &'a Inputs,
     ops: &'a [Get],
     // Pre-index possible bindings per exact required port. Explicit links outrank
-    // component identity, but ambiguity in either selected evidence class fails closed.
-    bindings: Vec<Vec<Option<Binding>>>,
+    // component identity. Competing declared dependencies remain distinct
+    // graph alternatives, never an automatically selected concrete read.
+    bindings: Vec<Vec<Vec<Binding>>>,
     remaining:std::cell::Cell<u64>,
 }
 impl<'a> Planner<'a> {
@@ -78,53 +88,109 @@ impl<'a> Planner<'a> {
           let mut collect=|rows:Option<&Vec<Binding>>|->R<BTreeSet<Binding>>{let mut result=BTreeSet::new();for b in rows.into_iter().flatten(){charge(1)?;if matches!(b,Binding::Response{operation,..}if *operation!=next_ix){result.insert(b.clone());}}Ok(result)};
           let mut candidates=collect(links)?;if candidates.is_empty()&&!p.kind.is_empty(){candidates=collect(typed)?;}
           // Explicit owner public input cannot override a real source edge.
-          let selected=match(candidates.len(),input.data.get(&p.key)){(0,Some(v))if scalar(v,&p.typ)=>Some(Binding::PublicInput(p.key.clone())),(1,None)=>candidates.into_iter().next(),(0,None)if allow_missing_public_inputs=>Some(Binding::MissingPublicInput(p.key.clone())),_=>None};
+          let selected=match(candidates.len(),input.data.get(&p.key)){(0,Some(v))if scalar(v,&p.typ)=>vec![Binding::PublicInput(p.key.clone())],(0,None)if allow_missing_public_inputs=>vec![Binding::MissingPublicInput(p.key.clone())],(n,None)if n>0=>candidates.into_iter().collect::<Vec<_>>(),_=>vec![]};index_bytes=index_bytes.saturating_add((selected.len()as u64).saturating_mul(96));if index_bytes>input.memory/4{return Err("E_RESOURCE: original source dependency alternatives exceed current memory grant".into());}
           ports.push(selected);
          }bindings.push(ports);
         }
         Ok(Self{input,ops,bindings,remaining})
     }
     fn charge(&self,n:u64,c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: contract dependency planning".into());}self.remaining.set(self.remaining.get().checked_sub(n).ok_or("E_RESOURCE: actual original service dependency search needs continuation")?);Ok(())}
-    fn order(&self,targets:&[usize],c:&AtomicBool)->R<Option<Vec<usize>>>{
+    fn order(&self,targets:&[usize],chosen:&BTreeMap<(usize,usize),Binding>,c:&AtomicBool)->R<Option<Vec<usize>>>{
         let mut order=Vec::new();let mut emitted=BTreeSet::new();let mut active=BTreeSet::new();let mut stack=targets.iter().rev().map(|i|(*i,false)).collect::<Vec<_>>();
-        while let Some((ix,finished))=stack.pop(){self.charge(1,c)?;if emitted.contains(&ix){continue;}if finished{active.remove(&ix);emitted.insert(ix);order.push(ix);continue;}
+        while let Some((ix,finished))=stack.pop(){
+         self.charge(1,c)?;if emitted.contains(&ix){continue;}if finished{active.remove(&ix);emitted.insert(ix);order.push(ix);continue;}
          if !active.insert(ix){return Ok(None);}let bindings=self.bindings.get(ix).ok_or("E_INTEGRITY: original service dependency identity")?;stack.push((ix,true));
-         for b in bindings.iter().rev(){self.charge(1,c)?;match b{Some(Binding::PublicInput(_)|Binding::MissingPublicInput(_))=>{},Some(Binding::Response{operation,..})=>{if active.contains(operation){return Ok(None);}if !emitted.contains(operation){stack.push((*operation,false));}},None=>return Ok(None)}}
+         for pi in (0..bindings.len()).rev(){self.charge(1,c)?;match chosen.get(&(ix,pi)){
+          Some(Binding::PublicInput(_)|Binding::MissingPublicInput(_))=>{},
+          Some(Binding::Response{operation,..})=>{if active.contains(operation){return Ok(None);}if !emitted.contains(operation){stack.push((*operation,false));}},
+          None=>return Ok(None)
+         }}
          if ((stack.len()+active.len()+emitted.len())as u64).saturating_mul(64)>self.input.memory/4{return Err("E_RESOURCE: original native service graph needs greater memory".into());}
         }Ok(Some(order))
     }
-    fn steps_for(&self, targets: &[usize], c: &AtomicBool) -> R<Option<(Vec<Value>, BTreeMap<usize, usize>)>> {
-        let Some(order)=self.order(targets,c)?else{return Ok(None);};
-        let mut used_inputs = BTreeSet::new();
-        let mut steps = Vec::new();
-        let mut positions = BTreeMap::new();
-        for (position, ix) in order.into_iter().enumerate() {
-            self.charge(1,c)?;
-            let g = &self.ops[ix];
-            let mut params = BTreeMap::new();
-            for (p, b) in g.ports.iter().zip(&self.bindings[ix]) {
-                let value = match b {
-                    Some(Binding::PublicInput(k)) => {
-                        used_inputs.insert(k.clone());
-                        json!({"source":"publicInput","key":k,"type":p.typ})
-                    }
-                    Some(Binding::MissingPublicInput(k)) => {
-                        json!({"source":"requiredOwnerPublicInput","key":k,"type":p.typ})
-                    }
-                    Some(Binding::Response { operation, pointer }) => {
-                        let source_position = positions.get(operation).ok_or("E_INTEGRITY: dependency order")?;
-                        json!({"source":"response","step":source_position,"pointer":pointer,"type":p.typ})
-                    }
-                    None => return Ok(None),
-                };
-                params.insert(p.key.clone(), value);
-            }
-            steps.push(json!({"operationId":g.id,"method":"GET","template":g.path,"parameters":params}));
-            positions.insert(ix, position);
+    fn materialize(&self,targets:&[usize],chosen:&BTreeMap<(usize,usize),Binding>,c:&AtomicBool)->R<Option<(Vec<Value>,BTreeMap<usize,usize>)>>{
+        let Some(order)=self.order(targets,chosen,c)?else{return Ok(None);};
+        let mut used_inputs=BTreeSet::new();let mut steps=Vec::new();let mut positions=BTreeMap::new();
+        for(position,ix)in order.into_iter().enumerate(){
+         self.charge(1,c)?;let g=&self.ops[ix];let mut params=BTreeMap::new();
+         for(pi,p)in g.ports.iter().enumerate(){
+          let value=match chosen.get(&(ix,pi)){
+           Some(Binding::PublicInput(k))=>{used_inputs.insert(k.clone());json!({"source":"publicInput","key":k,"type":p.typ})},
+           Some(Binding::MissingPublicInput(k))=>json!({"source":"requiredOwnerPublicInput","key":k,"type":p.typ}),
+           Some(Binding::Response{operation,pointer})=>{let source_position=positions.get(operation).ok_or("E_INTEGRITY: dependency order")?;json!({"source":"response","step":source_position,"pointer":pointer,"type":p.typ})},
+           None=>return Ok(None)
+          };
+          params.insert(p.key.clone(),value);
+         }
+         steps.push(json!({"operationId":g.id,"method":"GET","template":g.path,"parameters":params}));positions.insert(ix,position);
         }
-        if used_inputs.len() != self.input.data.as_object().unwrap().len() { return Ok(None); }
-        Ok(Some((steps, positions)))
+        if used_inputs.len()!=self.input.data.as_object().unwrap().len(){return Ok(None);}
+        Ok(Some((steps,positions)))
     }
+    /// Solve the complete dependency assignment, not simply the first port
+    /// that has a unique producer. Cycles, missing requirements and surplus
+    /// owner inputs invalidate a particular graph, not unrelated choices.
+    /// No path discovered here carries concrete network authorization.
+    fn steps_for(&self,targets:&[usize],c:&AtomicBool)->R<Vec<(Vec<Value>,BTreeMap<usize,usize>)>>{
+        type Assignment=BTreeMap<(usize,usize),Binding>;
+        let mut frontier=vec![(targets.iter().copied().collect::<BTreeSet<_>>(),Assignment::new())];
+        let mut plans=Vec::new();let mut seen=BTreeSet::new();let mut retained=0u64;let mut frontier_bytes=0u64;
+        while let Some((required,chosen))=frontier.pop(){
+         self.charge(1,c)?;frontier_bytes=frontier_bytes.saturating_sub((required.len()as u64).saturating_mul(64)+(chosen.len()as u64).saturating_mul(192));
+         let mut next:Option<(usize,usize,&Vec<Binding>)>=None;let mut viable=true;
+         for &op in &required{
+          let Some(ports)=self.bindings.get(op)else{return Err("E_INTEGRITY: original required operation graph".into());};
+          for (pi,options)in ports.iter().enumerate(){
+           self.charge(1,c)?;if chosen.contains_key(&(op,pi)){continue;}
+           if options.is_empty(){viable=false;break;}
+           if next.as_ref().is_none_or(|(_,_,old)|options.len()<old.len()){next=Some((op,pi,options));}
+          }
+          if !viable{break;}
+         }
+         if !viable{continue;}
+         if let Some((op,pi,options))=next{
+          for candidate in options.iter().rev(){
+           self.charge(1,c)?;let mut dependency=required.clone();if let Binding::Response{operation,..}=candidate{dependency.insert(*operation);}
+           let mut assignment=chosen.clone();assignment.insert((op,pi),candidate.clone());
+           frontier_bytes=frontier_bytes.saturating_add((dependency.len()as u64).saturating_mul(64)+(assignment.len()as u64).saturating_mul(192));
+           if frontier_bytes>self.input.memory/4{return Err("E_RESOURCE: competing original service graph frontier".into());}
+           frontier.push((dependency,assignment));
+          }
+         }else if let Some(plan)=self.materialize(targets,&chosen,c)?{
+          let key=hash(&json!(plan.0).to_string());if !seen.insert(key){continue;}
+          retained=retained.saturating_add(super::engineering::resident_bytes(&json!(plan.0))?.saturating_mul(2));
+          if retained>self.input.memory/4{return Err("E_RESOURCE: original service graph alternative retention".into());}
+          plans.push(plan);
+         }
+        }
+        Ok(plans)
+    }
+    /// Reopen the exact owner's selected graph without enumerating other
+    /// candidates, and revalidate every edge against current original schema
+    /// and declared port alternatives. A different graph never inherits it.
+    fn reviewed_steps_for(&self,targets:&[usize],selected:&Value,c:&AtomicBool)->R<Option<(Vec<Value>,BTreeMap<usize,usize>)>>{
+        let Some(rows)=selected.as_array()else{return Ok(None);};let mut order=Vec::new();let mut assignment=BTreeMap::new();
+        for row in rows{
+         self.charge(1,c)?;let Some((op,g))=self.ops.iter().enumerate().find(|(_,g)|row["operationId"]==g.id)else{return Ok(None);};
+         if order.contains(&op)||row["method"]!="GET"||row["template"]!=g.path{return Ok(None);}
+         let Some(params)=row["parameters"].as_object().filter(|v|v.len()==g.ports.len())else{return Ok(None);};
+         for(pi,p)in g.ports.iter().enumerate(){
+          self.charge(1,c)?;let Some(r)=params.get(&p.key)else{return Ok(None);};if r["type"]!=p.typ{return Ok(None);}
+          let selected=match r["source"].as_str(){
+           Some("publicInput")=>Binding::PublicInput(st(r,"key")?.to_owned()),
+           Some("response")=>{let Some(previous)=r["step"].as_u64().and_then(|i|usize::try_from(i).ok()).and_then(|i|order.get(i)).copied()else{return Ok(None);};Binding::Response{operation:previous,pointer:st(r,"pointer")?.to_owned()}},
+           _=>return Ok(None)
+          };
+          if !self.bindings[op][pi].contains(&selected){return Ok(None);}
+          assignment.insert((op,pi),selected);
+         }
+         order.push(op);
+        }
+        let Some(plan)=self.materialize(targets,&assignment,c)?else{return Ok(None);};
+        if json!(plan.0)!=*selected{return Ok(None);}
+        Ok(Some(plan))
+    }
+
 }
 fn native_field_candidates<'a>(g:&'a Get,terms:&BTreeSet<String>,matcher:&mut Option<contract_goal_role_semantics::Matcher>,c:&AtomicBool)->R<Vec<(&'a Field,usize,Option<Value>)>>{
  let mut out=Vec::new();for f in &g.fields{let hit=terms.intersection(&tokens(&format!("{} {}",f.name,f.hint))).count();if hit>0{out.push((f,hit,None));continue;}if let Some(m)=matcher{if let Some(w)=m.field(&f.name,&f.hint,c)?{out.push((f,w["actualMatchedOriginalGoalRoleCount"].as_u64().unwrap_or(1)as usize,Some(w)));}}}Ok(out)
@@ -137,18 +203,18 @@ fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
         planner.charge(g.fields.len()as u64+1,c)?;
         let relevant=native_field_candidates(g,&terms,&mut matcher,c)?;
         if relevant.is_empty() { continue; }
-        let Some((steps, _)) = planner.steps_for(&[ix], c)? else { continue; };
+        let graphs=planner.steps_for(&[ix],c)?;
         let oh = terms.intersection(&tokens(&format!("{} {}",g.id,g.hint))).count();
-        for (f, hit,semantic) in relevant {
+        for (steps,_) in graphs { for (f,hit,semantic) in &relevant {
             planner.charge(1,c)?;
-            let score = ((if semantic.is_some(){6}else{10}) * hit + 2 * oh) as i64 - steps.len() as i64;
+            let score = ((if semantic.is_some(){6}else{10}) * *hit + 2 * oh) as i64 - steps.len() as i64;
             let mut definition = json!({"schema":"asterion.control.source-bound-public-get-definition/1",
                 "steps":steps,"output":{"pointer":f.path,"type":f.typ},
                 "contractSha256":x.contract_pin.clone(),"origin":x.origin,
                 "externalEffectsAuthorized":false,"approvalCarriedForward":false});
-            if let Some(witness)=semantic{definition["actualOriginalOutputRoleGrounding"]=witness;}definition["definitionDigest"] = json!(hash(&definition.to_string()));
+            if let Some(witness)=semantic{definition["actualOriginalOutputRoleGrounding"]=witness.clone();}if let Some(server)=&x.reviewed_server{definition["reviewedServerUrl"]=json!(server);}definition["definitionDigest"] = json!(hash(&definition.to_string()));
             retained=retained.saturating_add(super::engineering::resident_bytes(&definition)?.saturating_mul(2));if retained>x.memory/4{return Err("E_RESOURCE: original service definition retention requires a greater current grant".into());}out.push((score, definition));
-        }
+        }}
     }
     // A report may require separate original values without any terminal join API.
     // Admit the bundle only for uniquely named, independently supported fields
@@ -169,7 +235,7 @@ fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
         targets.sort_unstable();
         targets.dedup();
         if targets.len() > 1 {
-            if let Some((steps, positions)) = planner.steps_for(&targets, c)? {
+            for (steps, positions) in planner.steps_for(&targets,c)? {
                 let fields: Vec<_> = requested.iter().map(|(ix, f)| json!({
                     "name": f.name, "step": positions[ix], "pointer": f.path, "type": f.typ,
                 })).collect();
@@ -179,7 +245,7 @@ fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
                     "contractSha256":x.contract_pin.clone(),"origin":x.origin,
                     "externalEffectsAuthorized":false,"approvalCarriedForward":false
                 });
-                definition["definitionDigest"] = json!(hash(&definition.to_string()));
+                if let Some(server)=&x.reviewed_server{definition["reviewedServerUrl"]=json!(server);}definition["definitionDigest"] = json!(hash(&definition.to_string()));
                 retained=retained.saturating_add(super::engineering::resident_bytes(&definition)?.saturating_mul(2));if retained>x.memory/4{return Err("E_RESOURCE: original source field bundle retention".into());}out.push((20 * requested.len() as i64 - steps.len() as i64, definition));
             }
         }
@@ -202,7 +268,8 @@ pub(super) fn symbolic_requirements(q:&Value,c:&AtomicBool)->R<Value>{
         planner.charge(op.fields.len()as u64+1,c)?;
         let relevant=native_field_candidates(op,&goal_tokens,&mut matcher,c)?;
         if relevant.is_empty(){continue;}
-        let Some((steps,_))=planner.steps_for(&[ix],c)? else{continue};
+        let graphs=planner.steps_for(&[ix],c)?;
+        for (steps,_) in graphs{
         let mut missing=BTreeMap::new();
         let mut conflict=false;
         for s in &steps{
@@ -213,15 +280,15 @@ pub(super) fn symbolic_requirements(q:&Value,c:&AtomicBool)->R<Value>{
             }
         }
         if conflict{continue;}
-        for (f,hit,semantic) in relevant{
+        for (f,hit,semantic) in &relevant{
             planner.charge(1,c)?;
             let mut view=json!({"schema":"asterion.control.symbolic-original-get-requirements/1",
                 "steps":steps,"output":{"fieldName":f.name,"pointer":f.path,"type":f.typ},
                 "requiredOwnerPublicInputs":missing,"sourceContractSha256":x.contract_pin.clone(),"origin":x.origin,
                 "concreteReadDefinition":false,"actualNetworkReadAuthorized":false,"externalEffectsAuthorized":false});
-            if let Some(witness)=&semantic{view["actualOriginalOutputRoleGrounding"]=witness.clone();}view["requirementsDigest"]=json!(hash(&view.to_string()));
-            retained=retained.saturating_add(super::engineering::resident_bytes(&view)?.saturating_mul(2));if retained>x.memory/4{return Err("E_RESOURCE: original symbolic service requirements need greater retained source memory".into());}ranked.push((hit*if semantic.is_some(){6}else{10},steps.len()+missing.len(),view));
-        }
+            if let Some(witness)=semantic{view["actualOriginalOutputRoleGrounding"]=witness.clone();}if let Some(server)=&x.reviewed_server{view["reviewedServerUrl"]=json!(server);}view["requirementsDigest"]=json!(hash(&view.to_string()));
+            retained=retained.saturating_add(super::engineering::resident_bytes(&view)?.saturating_mul(2));if retained>x.memory/4{return Err("E_RESOURCE: original symbolic service requirements need greater retained source memory".into());}ranked.push((*hit*if semantic.is_some(){6}else{10},steps.len()+missing.len(),view));
+        }}
     }
     if let Some(m)=&matcher{planner.charge(m.used(),c)?;}
     ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1.cmp(&b.1)));
@@ -232,7 +299,7 @@ pub(super) fn symbolic_requirements(q:&Value,c:&AtomicBool)->R<Value>{
 /// Never trust a presented graph, permit a new edge, or repeat every possible
 /// unrelated definition when advancing a single concrete read.
 fn selected_definition(x:&Inputs,ops:&[Get],selected:&Value,c:&AtomicBool)->R<Value>{
- if selected["schema"]!="asterion.control.source-bound-public-get-definition/1"||selected["contractSha256"]!=x.contract_pin||selected["origin"]!=x.origin||selected["externalEffectsAuthorized"]!=false||selected["approvalCarriedForward"]!=false{return Err("E_SCOPE: reviewed original definition identity changed".into());}
+ if selected["schema"]!="asterion.control.source-bound-public-get-definition/1"||selected["contractSha256"]!=x.contract_pin||selected["origin"]!=x.origin||selected["externalEffectsAuthorized"]!=false||selected["approvalCarriedForward"]!=false||selected["reviewedServerUrl"].as_str()!=x.reviewed_server.as_deref(){return Err("E_SCOPE: reviewed original definition identity changed".into());}
  let planner=Planner::new(x,ops,false,c)?;let terms=tokens(&x.objective);let output=&selected["output"];
  let mut semantic_witness=None;let (steps,output)=if output["kind"]=="observed-field-bundle"{
   let mut named=BTreeMap::<String,Vec<(usize,&Field)>>::new();
@@ -240,7 +307,7 @@ fn selected_definition(x:&Inputs,ops:&[Get],selected:&Value,c:&AtomicBool)->R<Va
   if named.len()<2||named.values().any(|rows|rows.len()!=1){return Err("E_SCOPE: original selected bundle no longer uniquely grounded".into());}
   let requested=named.into_values().map(|r|r[0]).collect::<Vec<_>>();let mut targets=requested.iter().map(|(i,_)|*i).collect::<Vec<_>>();targets.sort_unstable();targets.dedup();
   if targets.len()<2{return Err("E_SCOPE: original source bundle has no independent operation roles".into());}
-  let Some((steps,positions))=planner.steps_for(&targets,c)?else{return Err("E_SCOPE: original selected bundle dependencies no longer unique".into());};
+  let Some((steps,positions))=planner.reviewed_steps_for(&targets,&selected["steps"],c)?else{return Err("E_SCOPE: original selected bundle dependencies no longer exact".into());};
   let fields=requested.iter().map(|(i,f)|json!({"name":f.name,"step":positions[i],"pointer":f.path,"type":f.typ})).collect::<Vec<_>>();
   (steps,json!({"kind":"observed-field-bundle","fields":fields}))
  }else{
@@ -252,11 +319,11 @@ fn selected_definition(x:&Inputs,ops:&[Get],selected:&Value,c:&AtomicBool)->R<Va
    let mut matcher=contract_goal_role_semantics::Matcher::acquire(&x.objective,x.memory/2,planner.remaining.get()/3,c)?.ok_or("E_SCOPE: original selected output lexical proof no longer available")?;
    semantic_witness=matcher.field(&field.name,&field.hint,c)?;planner.charge(matcher.used(),c)?;if semantic_witness.is_none(){return Err("E_SCOPE: original selected output lexical concept proof changed".into());}
   }
-  let Some((steps,_))=planner.steps_for(&[ix],c)?else{return Err("E_SCOPE: original selected dependencies no longer unique".into());};
+  let Some((steps,_))=planner.reviewed_steps_for(&[ix],&selected["steps"],c)?else{return Err("E_SCOPE: original selected dependencies no longer exact".into());};
   (steps,json!({"pointer":field.path,"type":field.typ}))
  };
  let mut definition=json!({"schema":"asterion.control.source-bound-public-get-definition/1","steps":steps,"output":output,"contractSha256":x.contract_pin,"origin":x.origin,"externalEffectsAuthorized":false,"approvalCarriedForward":false});
- if let Some(witness)=semantic_witness{definition["actualOriginalOutputRoleGrounding"]=witness;}definition["definitionDigest"]=json!(hash(&definition.to_string()));
+ if let Some(witness)=semantic_witness{definition["actualOriginalOutputRoleGrounding"]=witness;}if let Some(server)=&x.reviewed_server{definition["reviewedServerUrl"]=json!(server);}definition["definitionDigest"]=json!(hash(&definition.to_string()));
  if &definition!=selected{return Err("E_SCOPE: no current reviewed exact source-derived definition".into());}Ok(definition)
 }
 fn enc(v:&Value)->R<String>{let s=match v{Value::String(s)=>s.clone(),Value::Number(n)=>n.to_string(),Value::Bool(b)=>b.to_string(),_=>return Err("E_TYPE: public argument".into())};if s=="."||s==".."||s.contains(['\\','/'])||s.contains('%'){return Err("E_SCOPE: unambiguous single public argument required".into())}let mut x=String::new();for b in s.bytes(){if b.is_ascii_alphanumeric()||b"-._~".contains(&b){x.push(b as char)}else{x.push_str(&format!("%{b:02X}"))}}Ok(x)}

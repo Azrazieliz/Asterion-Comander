@@ -7,6 +7,7 @@ pub(super) mod evaluation;
 mod revision;
 mod concept_projection;
 pub(super) mod surface;
+mod canonical_surface;
 const PREDICATE:&str="source_scoped_predication";
 const SCHEMA:&str="asterion.control.complete-source-scoped-predication/1";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -50,6 +51,10 @@ impl Composer<'_>{
      interpretations.insert((person.into(),number.into()));
     }
    }else if let (Some(p),Some(n))=(actual_person,actual_number){interpretations.insert((p.into(),n.into()));}
+   else if self.model.language=="en"{
+    let inventory=control_language_structure::compositional_surface::original_surface_inventory()?;
+    for (profile,count) in inventory["pronounProfiles"][&surface].as_object().into_iter().flatten(){let Some((person,number))=profile.split_once(':')else{continue;};if count.as_u64().unwrap_or(0)==0||actual_person.is_some_and(|p|p!=person){continue;}let number=if number=="_"&&person=="2"&&actual_number.is_none(){"Sing"}else{number};if matches!(person,"1"|"2")&&actual_number.is_none_or(|n|n==number){interpretations.insert((person.into(),number.into()));}}
+   }
    if interpretations.len()!=1{return Ok(None);}let (person,number)=interpretations.into_iter().next().unwrap();
    if !matches!(person.as_str(),"1"|"2")||number!="Sing"{return Ok(None);}
    value=json!(if person=="1"{"you"}else{"i"});reference=json!({"actualGeneratedSpeakerPerspective":true,"actualGeneratedOriginalGrammaticalRole":n,"actualGeneratedOriginalPerson":person,"actualGeneratedOriginalNumber":number,"actualReversibleSpeakerAddresseeMapping":true});mode="source-resolved-entity";

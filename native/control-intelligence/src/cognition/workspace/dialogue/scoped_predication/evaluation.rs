@@ -80,7 +80,7 @@ fn prepare_surfaces(s:&Interaction,q:&Atom,cursor:&mut Cursor)->Result<(),String
  // actual supporting or opposing proposition. Open variable inquiries
  // already express their verified binding values directly; do not
  // produce a separate long paragraph for every returned entity.
- if !matches!(s.language.as_str(),"fr"|"de"|"ja")||q.arguments.iter().flat_map(semantic::variables).next().is_some(){return Ok(());}
+ if !matches!(s.language.as_str(),"en"|"fr"|"de"|"ja")||q.arguments.iter().flat_map(semantic::variables).next().is_some(){return Ok(());}
  let mut by_polarity=BTreeMap::<bool,Atom>::new();
  for fact in &cursor.matched{let Some(polarity)=fact["actualExplicitSourcePolarityMatchesOriginalQuery"].as_bool()else{continue;};
   if !fact["actualCompleteSourceRoleBindings"].as_array().is_some_and(|rows|rows.iter().any(|r|r["actualDefiniteDescriptionIdentityUnresolved"]!=true&&r["actualConceptReadingUnresolved"]!=true)){continue;}

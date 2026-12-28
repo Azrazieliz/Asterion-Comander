@@ -193,8 +193,11 @@ final class ControlSequenceWork {
         for(String p:List.of("selection","heldout"))if(!checkpoint.has(p+"Assessment")||checkpoint.optBoolean("empiricalReferenceRequired")&&!checkpoint.has(p+"EmpiricalReferenceComparison"))return p;
         if(checkpoint.optBoolean("architecturePredecessorRequired")&&!checkpoint.has("architectureDecision"))
             for(String p:List.of("selection","heldout"))if(!checkpoint.has("predecessor"+p+"Assessment"))return p;
-        if(!checkpoint.has("precisionDecision")&&checkpoint.has("precisionPacked"))
-            for(String p:List.of("selection","heldout"))if(!checkpoint.has("precision"+p+"Assessment"))return p;
+        if(!checkpoint.has("precisionDecision")){
+            if(checkpoint.optBoolean("precisionMixedPending"))return "selection";
+            if(checkpoint.has("precisionMixedCalibration"))return "heldout";
+            if(checkpoint.has("precisionPacked"))for(String p:List.of("selection","heldout"))if(!checkpoint.has("precision"+p+"Assessment"))return p;
+        }
         return "";
     }
     private static JSONObject corpusPlan(JSONObject corpus)throws Exception{
@@ -286,12 +289,81 @@ final class ControlSequenceWork {
         envelope.put("nativeComputation",new JSONObject().put("checkpoint",checkpoint));execution.checkpointCompletedQuantum(envelope);execution.yieldNativeQuantum();
         return new JSONObject().put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("state",state).put("candidateActivated",false);
     }
+    private static long plusSat(long a,long b){return a>Long.MAX_VALUE-b?Long.MAX_VALUE:a+b;}
+    private static long timesSat(long a,long b){return a!=0&&b>Long.MAX_VALUE/a?Long.MAX_VALUE:a*b;}
+    /** A comparative precision study has no model-sized gradient or repeated
+     * fitting. Reserve measured native token/parameter work for the exact
+     * selected original source extent, not the four-token fit quantum. */
+    private static long mixedPrecisionWork(JSONObject configuration,JSONArray rows)throws Exception{
+        long d=configuration.getLong("width"),depth=configuration.getLong("depth"),vocab=configuration.getLong("vocabulary"),heads=configuration.getLong("attention_heads"),ctx=configuration.getLong("context");
+        long output=vocab+(configuration.optBoolean("factored_output")?outputGroupCount(vocab):0),token=plusSat(timesSat(output,d),timesSat(2*depth,d*d));
+        if(configuration.optBoolean("gated_memory"))token=plusSat(token,timesSat(12*depth,d));
+        if(heads>0)token=plusSat(token,plusSat(4*d*d,plusSat(timesSat(4*ctx,d),timesSat(4*ctx,heads))));
+        token=plusSat(token,d+timesSat(32,d));long bytes=0;
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);bytes=plusSat(bytes,2L+row.optString("prefix").getBytes(StandardCharsets.UTF_8).length+row.optString("text").getBytes(StandardCharsets.UTF_8).length);}
+        return Math.max(adaptiveQuantum(configuration,false),plusSat(timesSat(timesSat(bytes,Math.max(1,token)),4),plusSat(timesSat(parameterCount(configuration),32),timesSat(timesSat(bytes,Math.max(1,vocab)),4))));
+    }
+    private static JSONObject precisionRetainDense(ControlCognitiveTasks.Execution execution,JSONObject envelope,JSONObject checkpoint,String reason)throws Exception{
+        checkpoint.remove("precisionPacked");checkpoint.remove("precisionMixedPending");checkpoint.remove("precisionSha256");
+        checkpoint.put("precisionDecision",new JSONObject().put("state",reason).put("selectedFormat","ASTSEQ01-f32").put("selectedCheckpointSha256",checkpoint.getString("checkpointSha256")).put("candidateActivated",false));
+        return precisionYield(execution,envelope,checkpoint,"precision-dense-retained");
+    }
+    private static boolean precisionResourceOrUnqualifiedScope(IllegalStateException e){String m=e.getMessage();return m!=null&&(m.contains("E_RESOURCE")||m.contains("reviewed independently sourced original precision observations"));}
+    private static JSONObject mixedPrecisionTrial(Context app,ControlCognitiveStore store,JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel kernel,JSONObject scope,JSONObject corpus,JSONObject envelope,JSONObject checkpoint,long memory)throws Exception{
+        final double tolerance=0.005;JSONObject cfg=scope.getJSONObject("configuration");
+        if(checkpoint.optBoolean("precisionMixedPending")){
+            // No held-out rows enter this call. The exact original selection
+            // partition alone was the uniform candidate's failing context.
+            JSONArray rows=corpus.getJSONArray("selection");long params=checkpoint.getLong("parameterCount");
+            // Reserve a meaningful coefficient saving while using the
+            // physically admitted available memory; this is a trial budget,
+            // not a lifetime capability or exception-count restriction.
+            long uniform=params+(params+63)/64*4,extra=Math.min(Math.max(0,params*2-uniform),memory/8);
+            if(extra<384)return precisionRetainDense(execution,envelope,checkpoint,"dense-retained-mixed-precision-budget-unresolved");
+            JSONObject query=new JSONObject().put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("rows",rows).put("precisionPartition","selection").put("exactOriginalPrecisionPartitionRevalidated",true).put("maximumExtraCoefficientBytes",extra).put("maximumMeanCrossEntropyIncrease",tolerance).put("externalEffectsAuthorized",false).put("activationAuthorized",false);
+            JSONObject result;
+            try{result=call(kernel,request,query,"prepare_mixed_precision",memory,mixedPrecisionWork(cfg,rows));}catch(IllegalStateException e){if(!precisionResourceOrUnqualifiedScope(e))throw e;checkpoint.put("precisionMixedCalibrationBlocker",e.getMessage());verifySources(app,store,request);return precisionRetainDense(execution,envelope,checkpoint,"dense-retained-mixed-precision-resource-or-source-unresolved");}
+            verifySources(app,store,request);if(result.optBoolean("candidateActivated",true)||result.optBoolean("weightsTrained",false))throw new SecurityException("Mixed precision proposal changed training or activation authority.");
+            if(!"frozen-mixed-precision-candidate-awaits-independent-comparison".equals(result.optString("state"))){checkpoint.put("precisionMixedCalibration",result);return precisionRetainDense(execution,envelope,checkpoint,"dense-retained-mixed-precision-calibration-unqualified");}
+            String payload=result.getString("checkpointPacked"),pin=result.getString("frozenCandidateCheckpointSha256");
+            if(!"ASTSEQ01-mixed-int8-f32-block64".equals(result.optString("checkpointFormat"))||!result.optBoolean("inferenceOnly")||pin.length()!=64||payload.length()>=checkpoint.getString("checkpointPacked").length()||!checkpoint.getString("checkpointSha256").equals(result.optString("predecessorCheckpointSha256")))throw new SecurityException("Mixed precision candidate identity or memory benefit changed.");
+            result.remove("checkpointPacked");checkpoint.put("precisionMixedCalibration",result).put("precisionPacked",payload).put("precisionSha256",pin);checkpoint.remove("precisionMixedPending");
+            return precisionYield(execution,envelope,checkpoint,"mixed-precision-frozen-before-independent-held-comparison");
+        }
+        if(!checkpoint.has("precisionMixedCalibration"))throw new SecurityException("Missing frozen mixed precision calibration.");
+        if(!checkpoint.has("precisionMixedIndependentComparison")){
+            JSONArray rows=corpus.getJSONArray("heldout");JSONObject query=new JSONObject().put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("candidateCheckpointPacked",checkpoint.getString("precisionPacked")).put("candidateCheckpointSha256",checkpoint.getString("precisionSha256")).put("frozenCalibrationReceipt",checkpoint.getJSONObject("precisionMixedCalibration")).put("rows",rows).put("precisionPartition","heldout").put("exactOriginalPrecisionPartitionRevalidated",true).put("maximumMeanCrossEntropyIncrease",tolerance).put("externalEffectsAuthorized",false).put("activationAuthorized",false);
+            JSONObject compared;
+            try{compared=call(kernel,request,query,"qualify_mixed_precision",memory,mixedPrecisionWork(cfg,rows));}catch(IllegalStateException e){if(!precisionResourceOrUnqualifiedScope(e))throw e;checkpoint.put("precisionMixedIndependentBlocker",e.getMessage());verifySources(app,store,request);return precisionRetainDense(execution,envelope,checkpoint,"dense-retained-mixed-precision-independent-resource-unresolved");}
+            verifySources(app,store,request);checkpoint.put("precisionMixedIndependentComparison",compared);
+            if(compared.optBoolean("candidateActivated",true)||compared.optBoolean("weightsUpdated",true)||!checkpoint.getString("precisionSha256").equals(compared.optString("frozenCandidateCheckpointSha256"))||!checkpoint.getString("checkpointSha256").equals(compared.optString("exactRecoverablePredecessorCheckpointSha256")))throw new SecurityException("Mixed independent comparison changed source authority or candidate identity.");
+            if(!compared.optBoolean("strictMeasuredBehaviorRecoveryAndMemoryImprovementQualified"))return precisionRetainDense(execution,envelope,checkpoint,"dense-retained-mixed-independent-comparison-unqualified");
+            return precisionYield(execution,envelope,checkpoint,"mixed-precision-paired-held-comparison-qualified");
+        }
+        // The mixed competition qualifies exact original target behavior. The
+        // existing Work gate additionally preserves native context-ablation
+        // gain; use the same frozen candidate and keep its resumable cursor.
+        String key="precisionmixedheldout";
+        if(!checkpoint.has(key+"Assessment")){
+            JSONObject query=new JSONObject().put("rows",corpus.getJSONArray("heldout")).put("checkpointPacked",checkpoint.getString("precisionPacked")).put("checkpointSha256",checkpoint.getString("precisionSha256"));
+            if(checkpoint.has(key+"Cursor"))query.put("assessmentCursor",checkpoint.getJSONObject(key+"Cursor")).put("assessmentCursorSha256",checkpoint.getString(key+"CursorSha256"));
+            long work=Math.max(adaptiveQuantum(cfg,false),checkpoint.optLong(key+"MinimumNextWork",0));JSONObject result=call(kernel,request,query,"assess",memory,work);
+            if(result.optBoolean("weightsUpdated",true)||result.optBoolean("candidateActivated",true))throw new SecurityException("Frozen mixed context assessment altered candidate.");verifySources(app,store,request);
+            if(!result.optBoolean("assessmentComplete")){long minimum=result.optLong("minimumNextWork",0);String digest=result.getString("assessmentCursorSha256");if(minimum<1||digest.length()!=64||result.optLong("assessmentTokensProcessedThisGrant",0)<=0&&minimum<=work)throw new SecurityException("Mixed context assessment made no progress.");checkpoint.put(key+"Cursor",result.getJSONObject("assessmentCursor")).put(key+"CursorSha256",digest).put(key+"MinimumNextWork",minimum);return precisionYield(execution,envelope,checkpoint,"mixed-precision-held-context-assessment-checkpointed");}
+            checkpoint.put(key+"Assessment",result);checkpoint.remove(key+"Cursor");checkpoint.remove(key+"CursorSha256");checkpoint.remove(key+"MinimumNextWork");
+            if(!noPrecisionRegression(checkpoint.getJSONObject("heldoutAssessment"),result))return precisionRetainDense(execution,envelope,checkpoint,"dense-retained-mixed-context-gain-regression");
+            return precisionYield(execution,envelope,checkpoint,"mixed-precision-held-context-assessment-completed");
+        }
+        checkpoint.put("precisionDecision",new JSONObject().put("state","mixed-precision-independently-qualified-compact-candidate-selected").put("selectedFormat","ASTSEQ01-mixed-int8-f32-block64").put("selectedCheckpointSha256",checkpoint.getString("precisionSha256")).put("recoverableDensePredecessorSha256",checkpoint.getString("checkpointSha256")).put("retainedPredecessorCount",1).put("actualIndependentExactBehaviorCompetition",checkpoint.getJSONObject("precisionMixedIndependentComparison")).put("packedTransportReductionBytes",checkpoint.getString("checkpointPacked").length()-checkpoint.getString("precisionPacked").length()).put("numericalAssessmentOnly",true).put("candidateActivated",false));
+        return precisionYield(execution,envelope,checkpoint,"mixed-precision-selection-complete");
+    }
     private static JSONObject precisionTrial(Context app,ControlCognitiveStore store,JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel kernel,JSONObject scope,JSONObject corpus,JSONObject envelope,JSONObject checkpoint,long memory)throws Exception{
         if(checkpoint.has("precisionDecision"))return null;
         if(!numericalEvidence(checkpoint.optJSONObject("selectionAssessment"))||!numericalEvidence(checkpoint.optJSONObject("heldoutAssessment"))){
             checkpoint.put("precisionDecision",new JSONObject().put("state","skipped-unqualified-dense-baseline").put("selectedFormat","ASTSEQ01-f32").put("selectedCheckpointSha256",checkpoint.getString("checkpointSha256")));
             return precisionYield(execution,envelope,checkpoint,"precision-not-warranted");
         }
+        if(checkpoint.optBoolean("precisionMixedPending")||checkpoint.has("precisionMixedCalibration"))return mixedPrecisionTrial(app,store,request,execution,kernel,scope,corpus,envelope,checkpoint,memory);
         if(!checkpoint.has("precisionPacked")){
             JSONObject packed=call(kernel,request,new JSONObject().put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("quantizeInt8",true),"pack",memory,adaptiveQuantum(scope.getJSONObject("configuration"),false));
             if(!"ASTSEQ01-int8-block64".equals(packed.optString("checkpointFormat"))||!packed.optBoolean("inferenceOnly")||packed.optBoolean("candidateActivated",true)||
@@ -320,8 +392,15 @@ final class ControlSequenceWork {
             }
             checkpoint.put(key+"Assessment",assessment);checkpoint.remove(key+"Cursor");checkpoint.remove(key+"CursorSha256");checkpoint.remove(key+"MinimumNextWork");
             if(!noPrecisionRegression(checkpoint.getJSONObject(partition+"Assessment"),assessment)){
-                // Keep audit evidence, discard the unqualified numerical payload.
+                // A failed selection-only uniform trial can motivate one
+                // calibrated exception candidate. If the uniform trial only
+                // fails on heldout, retain dense: held labels must not guide
+                // another candidate on that same protected source partition.
                 checkpoint.remove("precisionPacked");
+                if("selection".equals(partition)){
+                    checkpoint.put("precisionMixedPending",true);
+                    return precisionYield(execution,envelope,checkpoint,"uniform-precision-selection-regression-mixed-calibration-pending");
+                }
                 checkpoint.put("precisionDecision",new JSONObject().put("state","dense-retained-precision-regression").put("failedPartition",partition).put("selectedFormat","ASTSEQ01-f32").put("selectedCheckpointSha256",checkpoint.getString("checkpointSha256")));
                 return precisionYield(execution,envelope,checkpoint,"precision-rejected");
             }
