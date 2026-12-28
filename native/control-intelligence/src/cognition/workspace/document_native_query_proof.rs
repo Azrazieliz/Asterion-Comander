@@ -13,6 +13,18 @@ pub(super) struct Cursor{
     query_checkpoint:Option<Value>,source_meaning_inventory_incomplete:bool,
     #[serde(default)] proof_closure_ready:bool,
     #[serde(default)] replayed_question:Option<Value>,
+    #[serde(default)] source_admission:Option<SourceAdmission>,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct SourceAdmission{
+    plan_digest:String,focused_keys:Vec<String>,clause_count:usize,receipt_index:usize,item_index:usize,
+    facts:Vec<Fact>,rules:Vec<Rule>,physical_extent:u64,
+}
+fn plan_pin(plan:&Value)->Result<String,String>{
+    let clauses=digest("control.document-original-proof-clause-receipts",&plan["actualSourceDiscourseComposition"]["revalidatedOriginalClauseReceipts"])?;
+    let focused=digest("control.document-original-proof-focused-receipts",&plan["actualCanonicalFocusedSemanticReceipts"])?;
+    digest("control.document-original-proof-admission", &json!([plan["actualOriginalRequestContract"]["originalObjective"],plan["actualOriginalRequestContract"]["originalStructuralScopeGraph"]["originalSourceSha256"],clauses,focused]))
 }
 fn sha(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
 fn exact_receipt(rows:&[(&str,&str,String,&str)],r:&Value)->Option<Value>{
@@ -35,55 +47,81 @@ pub(super) fn valid(s:&Interaction,local:bool)->Result<bool,String>{
     if !exact{return Ok(false);}
     let refs=s.evidence.explanatory_document_refs()?;
     if !c.source_pins.iter().all(|(root,(pin,scope))|refs.iter().any(|(rr,ss,dd,_)|*rr==root.as_str()&&*ss==pin.as_str()&&dd==scope)){return Ok(false);}
-    if !local{c.state.validate_resume()?;}
-    Ok(true)
-}
-pub(super) fn begin(s:&mut Interaction,plan:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
-    if s.document_query_proof.is_some()||plan["actualOriginalRequestContract"]["originalObjective"]!=s.text||plan["actualOriginalRequestContract"]["originalStructuralScopeGraph"]["originalSourceSha256"]!=sha(&s.text){return Ok(false);}
-    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let parent=super::interaction_admission_extent(s)?.saturating_mul(8);
-    let Some(available)=memory.checked_sub(parent).filter(|v|*v>0)else{return Ok(false);};
-    let refs=s.evidence.explanatory_document_refs()?;if refs.is_empty(){return Ok(false);}
-    let mut facts=Vec::<Fact>::new();let mut rules=Vec::<Rule>::new();let mut fact_pins=BTreeMap::new();let mut rule_pins=BTreeMap::new();let mut source_pins=BTreeMap::new();let mut inventory_incomplete=false;
-    let mut used=0u64;let mut extent=0u64;let work=grant["work"].as_u64().unwrap_or(0);
-    let receipts=plan["actualSourceDiscourseComposition"]["revalidatedOriginalClauseReceipts"].as_array().into_iter().flatten().chain(plan["actualCanonicalFocusedSemanticReceipts"].as_object().into_iter().flatten().map(|(_,v)|v));
-    'admit:for receipt in receipts{if c.load(Ordering::Acquire){return Err("E_CANCELLED: document original proof acquisition".into());}if used>=work/4{inventory_incomplete=true;break;}used+=1;
-        let Some(pin)=exact_receipt(&refs,receipt)else{continue;};let root=pin["actualOriginalSourceRoot"].as_str().ok_or("E_INTEGRITY: exact original clause source")?.to_owned();
-        source_pins.insert(root.clone(),(pin["actualOriginalSourceSha256"].as_str().unwrap_or("").into(),pin["actualOriginalSourceScopeDigest"].as_str().unwrap_or("").into()));
-        let meaning=&receipt["actualIndependentNativeSemanticReading"]["meaning"];
-        if meaning["act"]=="assert"{
-            for raw in meaning["atoms"].as_array().into_iter().flatten(){if used>=work/4{inventory_incomplete=true;break 'admit;}used+=1;
-                let Ok(atom)=decode::<Atom>(raw,"original document query source atom")else{continue;};
-                if atom.validate(true).is_err()||atom.predicate=="source_attributed_scoped_clause"{continue;}
-                let id=digest("control.exact-document-source-atom",&json!([pin,atom]))?;
-                if fact_pins.contains_key(&id){continue;}
-                let bytes=super::serialized_extent(&atom)?.saturating_add(super::serialized_extent(&pin)?).saturating_mul(8).saturating_add(512);
-                if extent.saturating_add(bytes)>available/3{inventory_incomplete=true;break 'admit;}extent+=bytes;
-                fact_pins.insert(id.clone(),pin.clone());facts.push(Fact{id,atom,epistemic:Epistemic::Hypothesis,sources:vec![root.clone()],valid:Interval::default()});
-            }
-        }else if meaning["act"]=="rule"{
-            let(Ok(premises),Ok(conclusion))=(decode::<Vec<Atom>>(&meaning["premises"],"original document rule premises"),decode::<Atom>(&meaning["conclusion"],"original document rule conclusion"))else{continue;};
-            if premises.is_empty(){continue;}
-            let id=digest("control.exact-document-source-rule",&json!([pin,premises,conclusion]))?;
-            if rule_pins.contains_key(&id){continue;}let rule=Rule{id:id.clone(),premises,conclusion,sources:vec![root.clone()],epistemic:Epistemic::Hypothesis};
-            if semantic::validate_rule(&rule).is_err(){continue;}
-            let bytes=super::serialized_extent(&rule)?.saturating_add(super::serialized_extent(&pin)?).saturating_mul(8).saturating_add(512);
-            if extent.saturating_add(bytes)>available/3{inventory_incomplete=true;break;}extent+=bytes;
-            rule_pins.insert(id,pin);rules.push(rule);
+    if !local{
+        c.state.validate_resume()?;
+        if let Some(admission)=&c.source_admission{
+            let plan=&s.answers["crossFormatOriginalDocumentRoleReading"];if admission.plan_digest!=plan_pin(plan)?||admission.receipt_index>admission.clause_count.saturating_add(admission.focused_keys.len())||admission.facts.len()!=c.fact_pins.len()||admission.rules.len()!=c.rule_pins.len(){return Ok(false);}
         }
     }
-    drop(refs);s.total_work=s.total_work.saturating_add(used);
-    if facts.is_empty(){return Ok(false);}
-    let state=ReasonState::new(facts,rules)?;let encoded=encode(&state)?;
-    let language=super::source_requested_operation::language_for_structure(s,grant)?;
-    let reading=match super::document_open_reading_in_language(&s.text,&s.source,&s.model,Some(&encoded),true,Some(&language),available.saturating_sub(extent),c){
-        Ok(Some(v))=>v,Ok(None)=>return Ok(false),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
-    if reading["actualSource"]!=s.source||reading["sharedStructuralInterpreter"]!=true||reading["externalEffectsAuthorized"]!=false||reading["meaning"]["act"]!="query"{return Ok(false);}
-    let queries=decode::<Vec<Atom>>(&reading["meaning"]["atoms"],"exact original document query")?;if queries.is_empty()||queries.iter().any(|a|a.validate(false).is_err()){return Ok(false);}
-    // The branch has only currently exact original attributed source facts
-    // and rules, never the owner's goal, world beliefs or historical answers.
+    Ok(true)
+}
+pub(super) fn begin(s:&mut Interaction,plan:&Value,_grant:&Value,c:&AtomicBool)->Result<bool,String>{
+    if c.load(Ordering::Acquire){return Err("E_CANCELLED: document original proof acquisition".into());}
+    if s.document_query_proof.is_some()||plan["actualOriginalRequestContract"]["originalObjective"]!=s.text||plan["actualOriginalRequestContract"]["originalStructuralScopeGraph"]["originalSourceSha256"]!=sha(&s.text){return Ok(false);}
+    let refs=s.evidence.explanatory_document_refs()?;if refs.is_empty(){return Ok(false);}
+    let source_pins=refs.iter().map(|(root,hash,scope,_)|(root.to_string(),(hash.to_string(),scope.clone()))).collect::<BTreeMap<_,_>>();
+    let clause_count=plan["actualSourceDiscourseComposition"]["revalidatedOriginalClauseReceipts"].as_array().map_or(0,Vec::len);
+    let focused_keys=plan["actualCanonicalFocusedSemanticReceipts"].as_object().into_iter().flatten().map(|(k,_)|k.clone()).collect::<Vec<_>>();
+    if clause_count==0&&focused_keys.is_empty(){return Ok(false);}
+    let admission=SourceAdmission{plan_digest:plan_pin(plan)?,focused_keys,clause_count,receipt_index:0,item_index:0,facts:vec![],rules:vec![],physical_extent:0};
     s.document_query_proof=Some(Cursor{schema:SCHEMA.into(),original_source:s.source.clone(),original_text_sha256:sha(&s.text),original_source_offset:s.source_text_origin_offset,
-        original_reading:reading,queries,source_pins,fact_pins,rule_pins,state,query_checkpoint:None,source_meaning_inventory_incomplete:inventory_incomplete,proof_closure_ready:false,replayed_question:None});
+        original_reading:Value::Null,queries:vec![],source_pins,fact_pins:BTreeMap::new(),rule_pins:BTreeMap::new(),state:ReasonState::new(vec![],vec![])?,
+        query_checkpoint:None,source_meaning_inventory_incomplete:false,proof_closure_ready:false,replayed_question:None,source_admission:Some(admission)});
     s.phase="document-original-query-proof".into();s.blocker=Value::Null;s.pending=None;Ok(true)
+}
+/// Progressively admit each exact original source atom/rule. A physical
+/// grant suspends the source cursor instead of silently turning an
+/// arbitrary first subset of documents into the entire proof universe.
+fn admit_chunk(s:&mut Interaction,cursor:&mut Cursor,available:u64,work:&mut u64,c:&AtomicBool)->Result<bool,String>{
+    let Some(next)=cursor.source_admission.as_mut()else{return Ok(true);};
+    let refs=s.evidence.explanatory_document_refs()?;let plan=&s.answers["crossFormatOriginalDocumentRoleReading"];
+    let receipts=&plan["actualSourceDiscourseComposition"]["revalidatedOriginalClauseReceipts"];let focused=&plan["actualCanonicalFocusedSemanticReceipts"];
+    let count=next.clause_count.saturating_add(next.focused_keys.len());let limit=*work/2;let mut spent=0u64;let mut need=None;
+    while next.receipt_index<count&&spent<limit{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: document original proof acquisition".into());}
+        let receipt=if next.receipt_index<next.clause_count{&receipts[next.receipt_index]}else{&focused[&next.focused_keys[next.receipt_index-next.clause_count]]};
+        let Some(pin)=exact_receipt(&refs,receipt)else{cursor.source_meaning_inventory_incomplete=true;next.receipt_index+=1;next.item_index=0;spent+=1;continue;};
+        let root=pin["actualOriginalSourceRoot"].as_str().ok_or("E_INTEGRITY: exact original clause source")?.to_owned();
+        let meaning=&receipt["actualIndependentNativeSemanticReading"]["meaning"];
+        if meaning["act"]=="assert"{
+            let atoms=meaning["atoms"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            if next.item_index>=atoms.len(){next.receipt_index+=1;next.item_index=0;spent+=1;continue;}
+            let raw=&atoms[next.item_index];
+            if let Ok(atom)=decode::<Atom>(raw,"original document query source atom"){
+                if atom.validate(true).is_ok()&&atom.predicate!="source_attributed_scoped_clause"{
+                    let id=digest("control.exact-document-source-atom",&json!([pin,atom]))?;
+                    if !cursor.fact_pins.contains_key(&id){
+                        let bytes=super::serialized_extent(&atom)?.saturating_add(super::serialized_extent(&pin)?).saturating_mul(8).saturating_add(512);
+                        if next.physical_extent.saturating_add(bytes)>available/3{need=Some(next.physical_extent.saturating_add(bytes).saturating_mul(3));break;}
+                        next.physical_extent=next.physical_extent.saturating_add(bytes);cursor.fact_pins.insert(id.clone(),pin);
+                        next.facts.push(Fact{id,atom,epistemic:Epistemic::Hypothesis,sources:vec![root],valid:Interval::default()});
+                    }
+                }else{cursor.source_meaning_inventory_incomplete=true;}
+            }else{cursor.source_meaning_inventory_incomplete=true;}
+            next.item_index+=1;spent+=1;continue;
+        }
+        if meaning["act"]=="rule"{
+            if let (Ok(premises),Ok(conclusion))=(decode::<Vec<Atom>>(&meaning["premises"],"original document rule premises"),decode::<Atom>(&meaning["conclusion"],"original document rule conclusion")){
+                if !premises.is_empty(){
+                    let id=digest("control.exact-document-source-rule",&json!([pin,premises,conclusion]))?;
+                    if !cursor.rule_pins.contains_key(&id){
+                        let rule=Rule{id:id.clone(),premises,conclusion,sources:vec![root],epistemic:Epistemic::Hypothesis};
+                        if semantic::validate_rule(&rule).is_ok(){
+                            let bytes=super::serialized_extent(&rule)?.saturating_add(super::serialized_extent(&pin)?).saturating_mul(8).saturating_add(512);
+                            if next.physical_extent.saturating_add(bytes)>available/3{need=Some(next.physical_extent.saturating_add(bytes).saturating_mul(3));break;}
+                            next.physical_extent=next.physical_extent.saturating_add(bytes);cursor.rule_pins.insert(id,pin);next.rules.push(rule);
+                        }else{cursor.source_meaning_inventory_incomplete=true;}
+                    }
+                }else{cursor.source_meaning_inventory_incomplete=true;}
+            }else{cursor.source_meaning_inventory_incomplete=true;}
+        }else{cursor.source_meaning_inventory_incomplete=true;}
+        next.receipt_index+=1;next.item_index=0;spent+=1;
+    }
+    drop(refs);s.total_work=s.total_work.saturating_add(spent);*work=work.saturating_sub(spent);
+    if let Some(need)=need{s.blocker=json!({"kind":"memory","minimumMemoryBytes":super::interaction_admission_extent(s)?.saturating_mul(8).saturating_add(need),"actualOriginalDocumentSourceAdmissionRetained":true});return Ok(false);}
+    if next.receipt_index<count{s.blocker=json!({"kind":"renewable-work-grant","minimumWork":2,"actualOriginalDocumentSourceAdmissionRetained":true,"originalReceiptIndex":next.receipt_index,"originalReceiptCount":count});return Ok(false);}
+    let admitted=cursor.source_admission.take().ok_or("E_STATE: source admission cursor")?;
+    cursor.state=ReasonState::new(admitted.facts,admitted.rules)?;Ok(true)
 }
 /// The current owner reference and the original question are different
 /// sources. A discourse replay may resume the same proof only after its
@@ -110,6 +148,22 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     let outcome=(||->Result<(),String>{
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let parent=super::interaction_admission_extent(s)?.saturating_mul(8);
     let available=memory.saturating_sub(parent);let mut work=grant["work"].as_u64().unwrap_or(0);
+    if !admit_chunk(s,&mut cursor,available,&mut work,c)?{return Ok(());}
+    if cursor.queries.is_empty(){
+        if cursor.state.bases.is_empty(){s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-exact-native-source-atoms","originalSourceInventoryIncomplete":cursor.source_meaning_inventory_incomplete});s.phase="done".into();s.blocker=Value::Null;return Ok(());}
+        let held=cursor.state.exact_wire_extent()?.saturating_mul(8).saturating_add(super::serialized_extent(&cursor.fact_pins)?.saturating_mul(8)).saturating_add(super::serialized_extent(&cursor.rule_pins)?.saturating_mul(8));
+        if available<=held||work==0{s.blocker=json!({"kind":if available<=held{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":parent.saturating_add(held).saturating_add(1),"minimumWork":1,"actualOriginalDocumentSourceAdmissionRetained":true});return Ok(());}
+        let encoded=encode(&cursor.state)?;
+        let language=if cursor.replayed_question.is_some(){s.language.clone()}else{super::source_requested_operation::language_for_structure(s,grant)?};
+        let original=if cursor.replayed_question.is_some(){s.meaning["originalReplayedDocumentQuestion"]["originalText"].as_str().ok_or("E_INTEGRITY: original replay text")?}else{&s.text};
+        let source=cursor.replayed_question.as_ref().and_then(|r|r["originalQuestionSource"].as_str()).unwrap_or(&s.source);
+        let reading=match super::document_open_reading_in_language(original,source,&s.model,Some(&encoded),true,Some(&language),available.saturating_sub(held),c){
+            Ok(Some(v))=>v,Ok(None)=>{s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-native-original-query-representation"});s.phase="done".into();s.blocker=Value::Null;return Ok(());},
+            Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"actualOriginalDocumentSourceAdmissionRetained":true,"detail":e});return Ok(());},Err(e)=>return Err(e)};
+        if reading["actualSource"]!=source||reading["sharedStructuralInterpreter"]!=true||reading["externalEffectsAuthorized"]!=false||reading["meaning"]["act"]!="query"{s.answers["actualOriginalDocumentProofAcquisition"]=json!({"state":"unresolved","reason":"no-qualified-original-query-representation"});s.phase="done".into();s.blocker=Value::Null;return Ok(());}
+        let queries=decode::<Vec<Atom>>(&reading["meaning"]["atoms"],"exact original document query")?;if queries.is_empty()||queries.iter().any(|a|a.validate(false).is_err()){s.phase="done".into();s.blocker=Value::Null;return Ok(());}
+        cursor.original_reading=reading;cursor.queries=queries;
+    }
     if !cursor.proof_closure_ready{
         let reason=cursor.state.advance_native(work,available,&cursor.queries,c)?;let used=reason["progress"]["workThisGrant"].as_u64().unwrap_or(0);s.total_work=s.total_work.saturating_add(used);work=work.saturating_sub(used);
         if reason["complete"]==true{cursor.proof_closure_ready=true;}else{if reason["state"]=="blocked"{s.answers["actualOriginalDocumentQueryProofBlocker"]=reason;s.phase="done".into();s.blocker=Value::Null;return Ok(());}

@@ -167,11 +167,22 @@ fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
 }
 fn substantive_evidence(a:&Value)->bool{
     let nonempty=|v:&Value|v.as_array().is_some_and(|r|!r.is_empty())||v.as_object().is_some_and(|r|!r.is_empty())||v.as_str().is_some_and(|r|!r.trim().is_empty());
-    nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
-    a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten().any(|r|r["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty()))||
-    a["actualOriginalScopedContributions"].as_array().into_iter().flatten().any(|r|r["actualLocalProofComplete"]==true)||
-    nonempty(&a["execution"]["stageReceipts"])&&nonempty(&a["execution"]["results"])||
-    nonempty(&a["candidate"]["source"])||nonempty(&a["candidate"]["files"])
+    let mut pending=vec![a];
+    while let Some(a)=pending.pop(){
+        if nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
+            a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten().any(|r|r["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty()))||
+            nonempty(&a["execution"]["stageReceipts"])&&nonempty(&a["execution"]["results"])||
+            nonempty(&a["candidate"]["source"])||nonempty(&a["candidate"]["files"]){return true;}
+        for field in ["actualOriginalScopedContributions","actualPriorOriginalSourceContributions"]{
+            for r in a[field].as_array().into_iter().flatten(){
+                if r["actualLocalProofComplete"]==true{return true;}if r["answers"].is_object(){pending.push(&r["answers"]);}
+            }
+        }
+        for field in ["actualPriorObjectiveContribution","originalWholeObjectiveContribution"]{
+            let r=&a[field];if r["actualLocalProofComplete"]==true{return true;}if r["answers"].is_object(){pending.push(&r["answers"]);}
+        }
+        if a["actualCurrentSourceContribution"].is_object(){pending.push(&a["actualCurrentSourceContribution"]);}
+    }false
 }
 /// Diagnose the missing dependency of an actual original objective. These
 /// are evidence-bearing hypotheses, not a closed inventory of competencies.
@@ -445,9 +456,21 @@ fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
     if current_proof{let [start,end]=e.active_scope.unwrap_or([0,e.original_text.len()]);let targets=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
         if targets.len()==1{let pin=digest("control.actual-source-alternative-proof",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[targets[0]];if o.state!="conflicting"{o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}}
     let prior=std::mem::take(&mut e.source_alternative_contributions);
+    let current_supported=current_proof||substantive_evidence(&s.answers);
+    let current_spans=ledger(&s.answers).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)).into_iter().flat_map(|l|l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten()).filter(|row|row["state"]=="fulfilled"&&row["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty())).filter_map(|row|bounds(&s.text,&row["originalSpan"])).collect::<Vec<_>>();
     let mut seen=s.responses.iter().filter_map(|r|r["text"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
-    let mut responses=Vec::new();for row in &prior{for response in row["responses"].as_array().into_iter().flatten(){if response["text"].as_str().is_some_and(|text|!text.trim().is_empty()&&seen.insert(text.into())){responses.push(response.clone());}}}
-    responses.append(&mut s.responses);s.responses=responses;
+    let mut responses=Vec::new();
+    for row in &prior{
+        let earlier=&row["answers"];let supported=row["actualLocalProofComplete"]==true||substantive_evidence(earlier);if !supported{continue;}
+        // Preserve separate proven original roles. An earlier ungrounded
+        // answer, or one superseded for the same scope, belongs in the
+        // evidence record rather than a contradictory user-facing concatenation.
+        let disjoint=ledger(earlier).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)).into_iter().flat_map(|l|l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten()).filter(|r|r["state"]=="fulfilled"&&r["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty())).filter_map(|r|bounds(&s.text,&r["originalSpan"])).any(|[a,b]|!current_spans.is_empty()&&current_spans.iter().all(|[x,y]|b<=*x||*y<=a));
+        if current_supported&&!disjoint{continue;}
+        for response in row["responses"].as_array().into_iter().flatten(){if response["text"].as_str().is_some_and(|text|!text.trim().is_empty()&&seen.insert(text.into())){responses.push(response.clone());}}
+    }
+    if current_supported||responses.is_empty()||s.phase=="awaiting-action"{responses.append(&mut s.responses);}
+    s.responses=responses;
     // Keep every original local result distinct. A partially answered local
     // candidate cannot invalidate a separately qualified other obligation,
     // nor may it be silently promoted to a complete source interpretation.
