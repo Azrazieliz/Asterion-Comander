@@ -1,0 +1,136 @@
+//! Construct a genuine runtime constraint algorithm from arbitrary original
+//! typed source predicates. Output roles become a problem-specific set of
+//! variables and exact domain providers. Native search phases are synthesized
+//! from that graph; no application family, sampled desired output or
+//! externally supplied algorithm is required. Original postconditions remain
+//! executable authority and ambiguity is never replaced by a guessed result.
+use super::*;
+#[derive(Clone)]enum Domain{Literal(Vec<Value>),Interval{lower:i64,extent:i64},Owned(usize)}
+#[derive(Clone)]struct Variable{path:String,shape:Value,domain:Domain}
+fn v(s:&str)->Value{json!({"op":"var","name":s})}
+fn cn(x:Value)->Value{json!({"op":"const","value":x})}
+fn g(x:Value,path:&str)->Value{if path.is_empty(){x}else{json!({"op":"get","value":x,"path":path})}}
+fn rec(fields:impl IntoIterator<Item=(String,Value)>)->Value{json!({"op":"record","fields":fields.into_iter().collect::<BTreeMap<_,_>>()})}
+fn r(fields:Vec<(&str,Value)>)->Value{rec(fields.into_iter().map(|(k,x)|(k.into(),x)))}
+fn cmp(op:&str,a:Value,z:Value)->Value{json!({"op":"compare","operator":op,"args":[a,z]})}
+fn iff(c:Value,a:Value,z:Value)->Value{json!({"op":"if","condition":c,"then":a,"else":z})}
+fn not(x:Value)->Value{json!({"op":"not","value":x})}
+fn and(xs:Vec<Value>)->Value{if xs.is_empty(){cn(json!(true))}else{json!({"op":"and","items":xs})}}
+fn or(xs:Vec<Value>)->Value{json!({"op":"or","items":xs})}
+fn length(x:Value)->Value{json!({"op":"length","value":x})}
+fn at(x:Value,i:Value)->Value{json!({"op":"at","value":x,"key":i})}
+fn integer(op:&str,a:Value,z:Value)->Value{json!({"op":"integer","operator":op,"args":[a,z]})}
+fn bind(rows:Vec<(&str,Value)>,body:Value)->Value{json!({"op":"let","bindings":rows.into_iter().map(|(n,x)|json!({"name":n,"value":x})).collect::<Vec<_>>(),"body":body})}
+fn assertion(condition:Value,code:&str,value:Value)->Value{json!({"op":"assert","condition":condition,"code":code,"value":value})}
+fn def(body:Value)->Value{json!({"parameters":["packet"],"body":body})}
+fn dbefore()->Value{cn(json!({"found":false,"ambiguous":false,"value":null}))}
+fn dresult(x:Value)->Value{r(vec![("found",cn(json!(true))),("ambiguous",cn(json!(false))),("value",x)])}
+fn key(i:usize)->String{format!("role_{i}")}
+fn path_key(base:&str,k:&str)->String{format!("{base}/{}",esc(k))}
+fn variable_inventory(path:&str,shape:&Value,domain:Option<usize>,variables:&mut Vec<Variable>,b:&mut Budget,c:&AtomicBool)->Result<bool,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: original constraint variable inventory".into());}b.spend(1,1)?;
+ if let Some(i)=domain{variables.push(Variable{path:path.into(),shape:shape.clone(),domain:Domain::Owned(i)});return Ok(true);}
+ let kind=shape["kind"].as_str().unwrap_or("");
+ let domain=match kind{
+  "boolean"=>Domain::Literal(vec![json!(false),json!(true)]),"null"=>Domain::Literal(vec![Value::Null]),
+  "integer"|"unsignedInteger"=>{let Some((lo,hi))=shape["minimum"].as_i64().zip(shape["maximum"].as_i64())else{return Ok(false);};let Some(n)=hi.checked_sub(lo).and_then(|d|d.checked_add(1)).filter(|n|*n>0)else{return Ok(false);};Domain::Interval{lower:lo,extent:n}},
+  "record"=>{let Some(fields)=shape["fields"].as_object()else{return Ok(false);};for(k,t)in fields{if source_projection::record_field_optional(shape,k)||!variable_inventory(&path_key(path,k),t,None,variables,b,c)?{return Ok(false);}}return Ok(true);},
+  "array"=>{let Some(n)=shape["length"].as_u64().and_then(|n|usize::try_from(n).ok())else{return Ok(false);};for i in 0..n{if !variable_inventory(&path_key(path,&i.to_string()),&shape["items"],None,variables,b,c)?{return Ok(false);}}return Ok(true);},
+  _=>return Ok(false)
+ };variables.push(Variable{path:path.into(),shape:shape.clone(),domain});Ok(true)
+}
+fn domain_cost(d:&Domain)->u64{match d{Domain::Literal(v)=>v.len()as u64,Domain::Interval{extent,..}=>*extent as u64,Domain::Owned(_)=>u64::MAX}}
+fn source_deps(x:&Value,variables:&[Variable],deps:&mut BTreeSet<usize>)->bool{
+ if x["op"]=="const"{return true;}if x["op"]=="input"{let Some(path)=x["path"].as_str()else{return false;};if path=="/input"||path.starts_with("/input/"){return true;}if path=="/output"||path.starts_with("/output/"){
+  if let Some((i,_))=variables.iter().enumerate().find(|(_,v)|v.path==path||path.strip_prefix(v.path.as_str()).is_some_and(|s|s.starts_with('/'))){deps.insert(i);return true;}
+  return false;
+ }return false;}if x["op"]=="call"{return false;}
+ match x{Value::Object(o)=>o.iter().filter(|(k,_)|x["op"]!="match"||k.as_str()!="pattern").all(|(_,z)|source_deps(z,variables,deps)),Value::Array(a)=>a.iter().all(|z|source_deps(z,variables,deps)),_=>true}
+}
+fn conjunction(x:&Value,out:&mut Vec<Value>){if x["op"]=="and"{if let Some(items)=x["items"].as_array(){for t in items{conjunction(t,out);}return;}}out.push(x.clone());}
+fn lower_partial(x:&Value,variables:&[Variable],assigned:&BTreeSet<usize>,packet:&Value)->Option<Value>{
+ if x["op"]=="const"{return Some(x.clone());}
+ if x["op"]=="input"{let path=x["path"].as_str()?;if path=="/input"||path.starts_with("/input/"){return Some(g(g(packet.clone(),"/input"),path.strip_prefix("/input")?));}
+ let (i,variable)=variables.iter().enumerate().find(|(i,v)|assigned.contains(i)&&(v.path==path||path.strip_prefix(v.path.as_str()).is_some_and(|s|s.starts_with('/'))))?;
+ return Some(g(g(g(packet.clone(),"/bindings"),&format!("/{}",key(i))),path.strip_prefix(variable.path.as_str())?));}
+ if x["op"]=="call"{return None;}
+ Some(match x{Value::Object(o)=>Value::Object(o.iter().map(|(k,v)|Some((k.clone(),if x["op"]=="match"&&k=="pattern"{v.clone()}else{lower_partial(v,variables,assigned,packet)?}))).collect::<Option<serde_json::Map<_,_>>>()?),Value::Array(a)=>Value::Array(a.iter().map(|v|lower_partial(v,variables,assigned,packet)).collect::<Option<Vec<_>>>()?),_=>x.clone()})
+}
+fn full_value(path:&str,shape:&Value,variables:&[Variable],packet:&Value)->Option<Value>{
+ if let Some((i,_))=variables.iter().enumerate().find(|(_,v)|v.path==path){return Some(g(g(packet.clone(),"/bindings"),&format!("/{}",key(i))));}
+ Some(match shape["kind"].as_str()?{"record"=>rec(shape["fields"].as_object()?.iter().map(|(k,t)|Some((k.clone(),full_value(&path_key(path,k),t,variables,packet)?))).collect::<Option<Vec<_>>>()?),
+ "array"=>{let n=usize::try_from(shape["length"].as_u64()?).ok()?;json!({"op":"array","items":(0..n).map(|i|full_value(&path_key(path,&i.to_string()),&shape["items"],variables,packet)).collect::<Option<Vec<_>>>()?})},_=>return None})
+}
+fn linked_wrapper(p:&Value,name:&str,functions:&mut BTreeMap<String,Value>)->Result<(),String>{let(defs,entry)=mechanism_linker::link(p,&format!("original-source-constraint-search:{name}"))?;for(k,x)in defs{if functions.insert(k,x).is_some(){return Err("E_INTEGRITY: original constraint callable namespace collision".into());}}if functions.insert(name.into(),def(call(&entry,v("packet")))).is_some(){return Err("E_INTEGRITY: original constraint boundary collision".into());}Ok(())}
+fn domain_function(variable:&Variable,name:&str,catalog:&[Owned],functions:&mut BTreeMap<String,Value>)->Result<Value,String>{
+ let body=match &variable.domain{
+ Domain::Literal(values)=>cn(json!({"extent":values.len(),"start":0,"items":values})),
+ Domain::Interval{lower,extent}=>cn(json!({"extent":extent,"start":lower,"items":null})),
+ Domain::Owned(i)=>{let o=&catalog[*i];let(defs,entry)=mechanism_linker::link(&o.port.program,&format!("source-constraint-domain:{name}"))?;for(k,v)in defs{if functions.insert(k,v).is_some(){return Err("E_INTEGRITY: original source domain callable namespace collision".into());}}
+ let fields=args(&o.port).ok_or("E_SCOPE: original typed finite source domain formals")?.keys().map(|k|(k.clone(),g(v("packet"),&format!("/{}",esc(k))))).collect::<Vec<_>>();let source=call(&entry,rec(fields));bind(vec![("values",source)],r(vec![("extent",length(v("values"))),("start",cn(json!(0))),("items",v("values"))]))}
+ };
+ if functions.insert(name.into(),def(body)).is_some(){return Err("E_INTEGRITY: original source domain function collision".into());}
+ Ok(match &variable.domain{Domain::Owned(i)=>json!({"actualOriginalDomainSource":owned_row(&catalog[*i]),"actualDomainValueShape":variable.shape}),Domain::Literal(values)=>json!({"actualOriginalFiniteType":variable.shape,"actualLiteralDomainCardinality":values.len()}),Domain::Interval{lower,extent}=>json!({"actualOriginalFiniteType":variable.shape,"actualLazyIntegerDomainLower":lower,"actualLazyIntegerDomainExtent":extent})})
+}
+fn combine(old:Value,new:Value,existential:bool)->Value{
+ if existential{return iff(g(old.clone(),"/found"),old,new);}
+ let different=cmp("ne",g(old.clone(),"/value"),g(new.clone(),"/value"));
+ iff(not(g(new.clone(),"/found")),old.clone(),iff(not(g(old.clone(),"/found")),new.clone(),r(vec![("found",cn(json!(true))),("ambiguous",or(vec![g(old.clone(),"/ambiguous"),g(new,"/ambiguous"),different])),("value",g(old,"/value"))])))
+}
+fn prefix_ready(deps:&[BTreeSet<usize>],assigned:&BTreeSet<usize>)->usize{deps.iter().take_while(|d|d.is_subset(assigned)).count()}
+fn exact_assignment(next:&Value,variable:&Variable,variables:&[Variable],assigned:&BTreeSet<usize>,packet:&Value)->Option<Value>{
+ if next["op"]!="compare"||next["operator"]!="eq"{return None;}let args=next["args"].as_array().filter(|v|v.len()==2)?;
+ for(left,right)in [(&args[0],&args[1]),(&args[1],&args[0])]{if left["op"]=="input"&&left["path"]==variable.path{if let Some(value)=lower_partial(right,variables,assigned,packet){return Some(value);}}}None
+}
+fn domain_admits(variable:&Variable,domain:Value,value:Value)->Value{match &variable.domain{Domain::Interval{lower,extent}=>{let upper=lower.checked_add(*extent-1).unwrap_or(i64::MAX);and(vec![g(json!({"op":"match","value":value.clone(),"pattern":{"$var":"constraint_integer_candidate","$type":"integer"}}),"/matched"),cmp("ge",value.clone(),cn(json!(lower))),cmp("le",value,cn(json!(upper)))])},_=>cmp("in",value,g(domain,"/items"))}}
+fn ordered_variables(variables:&[Variable],deps:&[BTreeSet<usize>])->Vec<usize>{
+ let mut assigned=BTreeSet::new();let mut order=vec![];while assigned.len()<variables.len(){let next=(0..variables.len()).filter(|i|!assigned.contains(i)).min_by_key(|i|{let mut now=assigned.clone();now.insert(*i);(std::cmp::Reverse(prefix_ready(deps,&now)),domain_cost(&variables[*i].domain),variables[*i].path.clone())}).unwrap();assigned.insert(next);order.push(next);}order
+}
+/// Return a freshly compiled source search algorithm with exact callable
+/// boundaries. No candidate/native program is executed to obtain its logic.
+pub(super) fn construct(contract:&Contract,catalog:&[Owned],objective:&str,b:&mut Budget,c:&AtomicBool)->Result<Option<(Value,Vec<String>,Value)>,String>{
+ let mut variables=vec![];for role in &contract.outputs{if !variable_inventory(&path_key("/output",&role.name),&role.shape,role.domain,&mut variables,b,c)?{return Ok(None);}}
+ if variables.is_empty(){return Ok(None);}
+ let pre=guards_program(contract,catalog,&contract.pre,false)?;let post=guards_program(contract,catalog,&contract.post,true)?;
+ // Domain providers are pure original source programs evaluated once per
+ // public input. The original complete predicate membership is still
+ // checked at the public boundary; during search each candidate already
+ // comes from those exact domain values and does not regenerate them.
+ let mut relation_contract=contract.clone();for role in &mut relation_contract.outputs{role.domain=None;}
+ let relation_post=guards_program(&relation_contract,catalog,&relation_contract.post,true)?;
+ // Acquire a safely ordered original conjunction prefix. An unsupported
+ // dynamic dependency disables partial pruning without modifying the
+ // full actual source predicate used by every accepted complete model.
+ let symbolic=match b.investigation_slice(4){Ok(mut child)=>{let actual=source_predicate_constructive_invention::normalize_original_source(&relation_post,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None}},Err(_)=>None};
+ let mut constraints=vec![];let mut deps=vec![];if let Some(normalized)=symbolic{let mut rows=vec![];conjunction(&normalized,&mut rows);for row in rows{let mut found=BTreeSet::new();if !source_deps(&row,&variables,&mut found){break;}constraints.push(row);deps.push(found);}}
+ let order=ordered_variables(&variables,&deps);let text=objective.to_ascii_lowercase();let result_text=contract.clause.outputs.to_ascii_lowercase();let existential=["any valid","any solution","one valid","one solution","a solution"].iter().any(|phrase|result_text.contains(*phrase))&&!["not","never","unique","exactly one","only one","all solutions"].iter().any(|phrase|text.contains(*phrase));let mut functions=BTreeMap::new();let mut modules=vec![];let mut evidence=vec![];
+ linked_wrapper(&pre,"original_constraint_input_admission",&mut functions)?;linked_wrapper(&post,"original_constraint_output_admission",&mut functions)?;linked_wrapper(&relation_post,"original_constraint_relation_admission",&mut functions)?;modules.extend(["original_constraint_input_admission".into(),"original_constraint_output_admission".into(),"original_constraint_relation_admission".into()]);
+ let mut domain_calls=vec![];for(i,variable)in variables.iter().enumerate(){let name=format!("invented_constraint_domain_{i}");let origin=domain_function(variable,&name,catalog,&mut functions)?;domain_calls.push((key(i),call(&name,v("packet"))));modules.push(name);evidence.push(json!({"actualOriginalOutputRolePath":variable.path,"derivedDomain":origin}));}
+ let output=output_shape(contract);let Some(value)=full_value("/output",&output,&variables,&v("packet"))else{return Ok(None);};
+ let relation=call("original_constraint_relation_admission",r(vec![("input",g(v("packet"),"/input")),("output",v("complete_output"))]));
+ let leaf=bind(vec![("complete_output",value)],iff(relation,dresult(v("complete_output")),dbefore()));let leaf_name="invented_constraint_complete_model".to_owned();functions.insert(leaf_name.clone(),def(leaf));modules.push(leaf_name.clone());
+ let mut prior=leaf_name;let mut stages=vec![];
+ for depth in (0..order.len()).rev(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: original constraint search phase synthesis".into());}b.spend(1,1)?;let i=order[depth];let assigned=order[..depth].iter().copied().collect::<BTreeSet<_>>();
+ let ready_before=if depth==0{0}else{prefix_ready(&deps,&order[..depth-1].iter().copied().collect())};let ready_now=prefix_ready(&deps,&assigned);
+ let guards=constraints[ready_before..ready_now].iter().map(|x|lower_partial(x,&variables,&assigned,&v("packet"))).collect::<Option<Vec<_>>>().ok_or("E_SCOPE: original partial predicate dependency binding")?;
+ let domain=g(g(v("packet"),"/domains"),&format!("/{}",key(i)));let items=g(v("current_domain"),"/items");let ordinal=v("domain_ordinal");let choice=match &variables[i].domain{Domain::Interval{..}=>integer("add",g(v("current_domain"),"/start"),ordinal),_=>at(items,ordinal)};
+ let packet_for=|choice:Value|{let mut fields=assigned.iter().map(|j|(key(*j),g(g(v("packet"),"/bindings"),&format!("/{}",key(*j))))).collect::<Vec<_>>();fields.push((key(i),choice));r(vec![("input",g(v("packet"),"/input")),("domains",g(v("packet"),"/domains")),("bindings",rec(fields))])};
+ let next=call(&prior,packet_for(choice));let step=bind(vec![("next_solution",next)],combine(v("search_state"),v("next_solution"),existential));
+ let condition=not(g(v("search_state"),if existential{"/found"}else{"/ambiguous"}));let iteration=json!({"op":"iterate","stateName":"search_state","indexName":"domain_ordinal","maximum":g(v("current_domain"),"/extent"),"condition":condition,"initial":dbefore(),"body":step});
+ // The next still-unresolved original conjunct may mathematically fix this
+ // variable from the earlier chosen variables and inputs. Propagate that
+ // actual equation rather than enumerate an otherwise enormous domain.
+ // No later predicate is evaluated ahead of an unresolved earlier conjunct.
+ let direct=constraints.get(ready_now).and_then(|x|exact_assignment(x,&variables[i],&variables,&assigned,&v("packet")));
+ let derived=direct.is_some();
+ let search=if let Some(expression)=direct{bind(vec![("equation_value",expression)],iff(domain_admits(&variables[i],v("current_domain"),v("equation_value")),call(&prior,packet_for(v("equation_value"))),dbefore()))}else{g(iteration,"/state")};
+ let solve=bind(vec![("current_domain",domain)],iff(cmp("gt",g(v("current_domain"),"/extent"),cn(json!(0))),search,dbefore()));
+ let stage=iff(and(guards),solve,dbefore());let name=format!("invented_constraint_search_role_{i}");functions.insert(name.clone(),def(stage));modules.push(name.clone());stages.push(json!({"actualInventedSearchPhase":name,"actualOriginalOutputRole":variables[i].path,"actualSearchDepth":depth,"actualNextExecutablePhase":prior,"actualOriginalConjunctionPrefixReadyBefore":ready_before,"actualOriginalConjunctionPrefixReadyNow":ready_now,"actualEnumeratedSourceDomainModule":format!("invented_constraint_domain_{i}"),"actualOriginalEquationAvoidedDomainEnumeration":derived}));prior=name;
+ }
+ let domain_graph=rec(domain_calls);let entry=bind(vec![("domains",domain_graph),("solved",call(&prior,r(vec![("input",v("packet")),("domains",v("domains")),("bindings",rec(Vec::<(String,Value)>::new()))])))],
+ assertion(g(v("solved"),"/found"),"E_ORIGINAL_SOURCE_NO_SATISFYING_MODEL",if existential{g(v("solved"),"/value")}else{assertion(not(g(v("solved"),"/ambiguous")),"E_ORIGINAL_SOURCE_AMBIGUOUS_RESULT",g(v("solved"),"/value"))}));
+ let core_name="invented_constraint_problem_solver".to_owned();functions.insert(core_name.clone(),def(entry));modules.push(core_name.clone());
+ let input=input("");let checked=assertion(call("original_constraint_input_admission",input.clone()),"E_ORIGINAL_SOURCE_PRECONDITION",bind(vec![("solved",call(&core_name,input.clone()))],assertion(call("original_constraint_output_admission",r(vec![("input",input),("output",v("solved"))])),"E_ORIGINAL_SOURCE_POSTCONDITION",v("solved"))));
+ let p=program(checked,&functions);analysis::pure_closed(&p)?;b.memory(&p)?;
+ stages.sort_by_key(|s|s["actualSearchDepth"].as_u64().unwrap_or(u64::MAX));let report=json!({"actualAlgorithm":"original finite source-domain constraint backtracking with resource-aware native iteration, source-derived early constraint dependency pruning, complete original predicate assessment and ambiguity retention","actualIndependentNativeProgramDerived":true,"actualOriginalTypedOutputVariablesAndDomains":evidence,"actualOriginalConstraintDependencySets":deps,"actualOriginalConjunctionPrefixExpressions":constraints,"actualInventedVariableOrder":order.iter().map(|i|variables[*i].path.clone()).collect::<Vec<_>>(),"actualExecutableSearchPhaseGraph":stages,"actualOriginalPreconditionProgramDigest":digest("control.source-constraint-original-pre",&pre)?,"actualOriginalPostconditionProgramDigest":digest("control.source-constraint-original-post",&post)?,"actualOriginalRelationWithoutRedundantDomainRecomputationDigest":digest("control.source-constraint-original-relation",&relation_post)?,"actualOriginalExplicitExistentialChoiceSignal":existential,"actualUnspecifiedSelectionNeverArbitrarilyResolvesMultipleModels":!existential,"allSourceDomainCardinalitiesBoundByActualOriginalTypesOrSourceProviders":true,"nativeProgramInvokedDuringConstruction":false,"actualSourcePredicateBehaviorQualified":false,"actualIndependentAuthoredEvaluationEstablished":false});b.memory(&report)?;Ok(Some((p,modules,report)))
+}

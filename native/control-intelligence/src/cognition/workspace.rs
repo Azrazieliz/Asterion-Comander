@@ -1257,7 +1257,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&observed_relational_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"observed_relational_dialogue::answer");return Ok(());}
             if s.pending.is_none()&&project_source_method_dialogue::answer(s,grant,cancel)?{objective_executive::selected(s,"project_source_method_dialogue::answer");return Ok(());}
             if s.pending.is_none()&&autonomous_goal_dialogue::resume(s,grant,cancel)?{objective_executive::selected(s,"autonomous_goal_dialogue::resume");return Ok(());}
-            if s.pending.is_none()&&integration_dialogue::recall(s)?{objective_executive::selected(s,"integration_dialogue::recall");return Ok(());}
+            if s.pending.is_none()&&integration_dialogue::recall(s,grant,cancel)?{objective_executive::selected(s,"integration_dialogue::recall");return Ok(());}
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{objective_executive::selected(s,"objective_understanding::choose");return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{objective_executive::selected(s,"semantic_choice::choose");return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose_joint_reference(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::choose_joint_reference");return Ok(());}
