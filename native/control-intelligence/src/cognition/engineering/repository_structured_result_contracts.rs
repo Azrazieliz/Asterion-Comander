@@ -31,12 +31,16 @@ fn scalar(s:&Value)->bool{numeric(s)||matches!(s["kind"].as_str(),Some("boolean"
 fn result_type(a:&Value,b:&Value,op:&str)->Option<Value>{if !numeric(a)||!numeric(b){return None;}if integer(a)&&integer(b)&&op!="divide"{Some(json!({"kind":"integer"}))}else{Some(json!({"kind":"number"}))}}
 fn field(w:&[Token],projection:&Value,row:Option<&Value>)->Option<Value>{
  if w.len()==1{if let Some(v)=literal(&w[0]).or_else(||w[0].word.parse::<f64>().ok().filter(|v|v.is_finite()).map(|v|json!(v))){let kind=super::super::analysis::scalar_type(&v);return Some(json!({"op":"literal","value":v,"shape":{"kind":kind},"sourceSpan":span(w)}));}}
- let explicitly_input=phrase(w,&["input"])||phrase(w,&["parameter"])||phrase(w,&["argument"]);let w=if explicitly_input{&w[1..]}else{w};
- let a=binding(w,&projection["shape"]);let b=if explicitly_input{None}else{row.and_then(|s|binding(w,s))};
+ if w.len()==1{if let Some((prefix,tail))=w[0].word.split_once('.'){
+  let is_row=row.and_then(|r|r["$originalRowAliases"].as_array()).is_some_and(|aliases|aliases.iter().any(|a|a.as_str()==Some(prefix)));let is_input=matches!(prefix,"input"|"parameter"|"argument");if is_row||is_input{let mut token=w[0].clone();token.word=tail.into();token.start=token.start.saturating_add(prefix.len()+1);let (path,shape)=binding(&[token],if is_row{row?}else{&projection["shape"]})?;return Some(json!({"op":if is_row{"row-field"}else{"input-field"},"path":path,"shape":shape,"sourceSpan":span(w)}));}
+ }}
+ let explicitly_input=phrase(w,&["input"])||phrase(w,&["parameter"])||phrase(w,&["argument"]);let w=if explicitly_input{&w[1..]}else{w};let row_alias=if explicitly_input{false}else{row.is_some()&&w.first().is_some_and(|t|(matches!(t.word.as_str(),"row"|"element"|"item")&&w.get(1).is_some_and(|x|x.word=="field"))||row.and_then(|r|r["$originalRowAliases"].as_array()).is_some_and(|aliases|aliases.iter().any(|a|a.as_str()==Some(t.word.as_str()))))};let w=if row_alias{&w[1..]}else{w};let w=if row_alias&&phrase(w,&["field"]){&w[1..]}else{w};
+ if row_alias&&w.is_empty(){let mut shape=row?.clone();if let Some(o)=shape.as_object_mut(){o.remove("$originalRowAliases");}return Some(json!({"op":"row-field","path":[],"shape":shape}));}
+ let a=if row_alias{None}else{binding(w,&projection["shape"])};let b=if explicitly_input{None}else{row.and_then(|s|binding(w,s))};
  match(a,b){(Some((p,s)),None)=>Some(json!({"op":"input-field","path":p,"shape":s,"sourceSpan":span(w)})),(None,Some((p,s)))=>Some(json!({"op":"row-field","path":p,"shape":s,"sourceSpan":span(w)})),(None,None)if row.is_none()=>output_atom(w,0,w.len(),projection),_=>None}
 }
 fn op(w:&[Token],at:usize,ops:&[(&[&str],&str)])->Option<(usize,String)>{ops.iter().find(|(p,_)|phrase(&w[at..],p)).map(|(p,k)|(at+p.len(),(*k).into()))}
-fn predicate_operand(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>{if let Some(value)=field(w,projection,Some(row)){return Some(value);}let value=expression(w,projection,depth+1)?;matches!(value["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(value)}
+fn predicate_operand(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>{if let Some(value)=field(w,projection,Some(row)){return Some(value);}let value=expression_in(w,projection,Some(row),depth+1)?;matches!(value["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(value)}
 fn predicate(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>{
  if depth>20||w.is_empty(){return None;}let w=trim(w);
  if phrase(w,&["not"]){return Some(json!({"op":"logic-not","value":predicate(&w[1..],projection,row,depth+1)?,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}
@@ -47,20 +51,20 @@ fn predicate(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>
  if candidates.len()==1{return candidates.pop();}if !candidates.is_empty(){return None;}
  let p=predicate_operand(w,projection,row,depth+1)?;(p["shape"]["kind"]=="boolean").then_some(p)
 }
-fn collection_phrase(w:&[Token],projection:&Value,depth:usize)->Vec<(Value,Option<Value>)>{let mut out=vec![];if let Some(src)=field(w,projection,None){if src["shape"]["kind"]=="array"{out.push((src,None));}}if depth>20{return out;}
+fn collection_phrase(w:&[Token],projection:&Value,row:Option<&Value>,depth:usize)->Vec<(Value,Option<Value>)>{let mut out=vec![];if let Some(src)=field(w,projection,row){if src["shape"]["kind"]=="array"{out.push((src,None));}}if depth>20{return out;}
  // An ordinary modifier may denote an actual typed element property,
  // not a distinct collection name. Only an independently bound Boolean
  // property is admitted; ambiguous alternate collections remain unresolved.
- for i in 1..w.len(){if let Some(src)=field(&w[i..],projection,None){if src["shape"]["kind"]!="array"{continue;}if let Some(p)=predicate(&w[..i],projection,&src["shape"]["items"],depth+1){out.push((src,Some(p)));}}}out}
-fn aggregate(w:&[Token],projection:&Value,depth:usize)->Option<Value>{
+ for i in 1..w.len(){if let Some(src)=field(&w[i..],projection,row){if src["shape"]["kind"]!="array"{continue;}if let Some(p)=predicate(&w[..i],projection,&src["shape"]["items"],depth+1){out.push((src,Some(p)));}}}out}
+fn aggregate(w:&[Token],projection:&Value,row:Option<&Value>,depth:usize)->Option<Value>{
  let prefixes:&[(&[&str],&str)]=&[(&["number","of"],"count"),(&["count","of"],"count"),(&["length","of"],"length"),(&["size","of"],"length"),(&["sum","of"],"sum"),(&["total","of"],"sum"),(&["minimum","of"],"min"),(&["maximum","of"],"max"),(&["average","of"],"mean"),(&["mean","of"],"mean"),(&["elements","of"],"select"),(&["items","of"],"select"),(&["values","of"],"select"),(&["any","of"],"any"),(&["every","one","of"],"all"),(&["all","of"],"all"),(&["each","of"],"select")];
  let (start,kind)=op(w,0,prefixes)?;let rest=trim(&w[start..]);if rest.is_empty(){return None;}
  let mut candidates=vec![];
  for cut in 1..=rest.len(){if cut<rest.len()&&!matches!(rest[cut].word.as_str(),"where"|"whose"|"with"|"satisfying"|"matching"){continue;}
   // Direct collection reference or projected element field over a named
   // source collection. The split must uniquely bind both declared roles.
-  let mut sources=collection_phrase(&rest[..cut],projection,depth+1).into_iter().map(|(src,filter)|(src,None,filter)).collect::<Vec<_>>();
-  for i in 1..cut{if !matches!(rest[i].word.as_str(),"of"|"in"|"from"|"across"){continue;}for(src,filter)in collection_phrase(&rest[i+1..cut],projection,depth+1){if let Some((path,shape))=binding(&rest[..i],&src["shape"]["items"]){sources.push((src,Some(json!({"op":"row-field","path":path,"shape":shape})),filter));}}}
+  let mut sources=collection_phrase(&rest[..cut],projection,row,depth+1).into_iter().map(|(src,filter)|(src,None,filter)).collect::<Vec<_>>();
+  for i in 1..cut{if !matches!(rest[i].word.as_str(),"of"|"in"|"from"|"across"){continue;}for(src,filter)in collection_phrase(&rest[i+1..cut],projection,row,depth+1){if let Some((path,shape))=binding(&rest[..i],&src["shape"]["items"]){sources.push((src,Some(json!({"op":"row-field","path":path,"shape":shape})),filter));}}}
   for(src,project,implicit)in sources{let item=&src["shape"]["items"];let trailing=if cut<rest.len(){let Some(f)=predicate(&rest[cut+1..],projection,item,depth+1)else{continue;};Some(f)}else{None};let filter=match(implicit,trailing){(Some(a),Some(b))=>Some(json!({"op":"logic-and","left":a,"right":b,"shape":{"kind":"boolean"}})),(a,None)|(None,a)=>a};
    let value_ty=project.as_ref().map(|p|&p["shape"]).unwrap_or(item);
    let shape=match kind.as_str(){"count"|"length"=>{if project.is_some()||kind=="length"&&filter.is_some(){continue;}json!({"kind":"integer"})},"any"|"all"=>{if project.is_some()||filter.is_none(){continue;}json!({"kind":"boolean"})},"sum"|"min"|"max"=>{if !numeric(value_ty){continue;}if integer(value_ty){json!({"kind":"integer"})}else{json!({"kind":"number"})}},"mean"=>{if !numeric(value_ty){continue;}json!({"kind":"number"})},"select"=>json!({"kind":"array","items":value_ty}),_=>continue};
@@ -69,30 +73,80 @@ fn aggregate(w:&[Token],projection:&Value,depth:usize)->Option<Value>{
  }
  candidates.sort_by_key(|v|v.to_string());candidates.dedup();(candidates.len()==1).then(||candidates.remove(0))
 }
-fn expression(w:&[Token],projection:&Value,depth:usize)->Option<Value>{
+fn expression_in(w:&[Token],projection:&Value,row:Option<&Value>,depth:usize)->Option<Value>{
  if depth>20||w.is_empty(){return None;}let w=trim(w);if w.is_empty(){return None;}
  // Word-form precedence and left association are preserved; an unsupported
  // ambiguous phrase is not silently shortened or fitted to observed values.
  for ops in [&[(&["plus"][..],"add"),(&["minus"][..],"subtract")][..],&[(&["multiplied","by"][..],"multiply"),(&["times"][..],"multiply"),(&["divided","by"][..],"divide")][..]]{
-  for i in (1..w.len()).rev(){if let Some((z,k))=op(w,i,ops){let(Some(a),Some(b))=(expression(&w[..i],projection,depth+1),expression(&w[z..],projection,depth+1))else{continue;};let shape=result_type(&a["shape"],&b["shape"],&k)?;return Some(json!({"op":"numeric-result","operator":k,"left":a,"right":b,"shape":shape,"sourceSpan":span(w)}));}}
+  for i in (1..w.len()).rev(){if let Some((z,k))=op(w,i,ops){let(Some(a),Some(b))=(expression_in(&w[..i],projection,row,depth+1),expression_in(&w[z..],projection,row,depth+1))else{continue;};let shape=result_type(&a["shape"],&b["shape"],&k)?;return Some(json!({"op":"numeric-result","operator":k,"left":a,"right":b,"shape":shape,"sourceSpan":span(w)}));}}
  }
- if let Some(a)=aggregate(w,projection,depth){return Some(a);}
- field(w,projection,None)
+ if let Some(a)=aggregate(w,projection,row,depth){return Some(a);}
+ field(w,projection,row)
 }
-pub(super) fn derive(w:&[Token],projection:&Value)->Option<Value>{
- let w=trim(w);if phrase(w,&["whether"]){let result=predicate(&w[1..],projection,&Value::Null,0)?;return (result["shape"]["kind"]=="boolean").then_some(result);}
+fn expression(w:&[Token],projection:&Value,depth:usize)->Option<Value>{expression_in(w,projection,None,depth)}
+fn value_for_shape(w:&[Token],projection:&Value,result_shape:&Value,row:Option<&Value>,source:&str,depth:usize)->Option<Value>{if depth>20{return None;}let w=trim(w);if w.is_empty(){return None;}if result_shape["kind"]=="record"{if let Some(v)=record_expression(w,projection,result_shape,row,source,depth+1){return Some(v);}}
+ let mut value=if phrase(w,&["whether"]){predicate(&w[1..],projection,row.unwrap_or(&Value::Null),depth+1)?}else{let mut concat=vec![];let mut first=0usize;let mut i=0usize;while i+1<w.len(){if phrase(&w[i..],&["followed","by"]){let v=expression_in(&w[first..i],projection,row,depth+1)?;if v["shape"]["kind"]!="string"{return None;}concat.push(v);first=i+2;i+=2;}else{i+=1;}}if concat.is_empty(){expression_in(w,projection,row,depth+1)?}else{let tail=expression_in(&w[first..],projection,row,depth+1)?;if tail["shape"]["kind"]!="string"{return None;}concat.push(tail);json!({"op":"concat","parts":concat,"shape":{"kind":"string"},"sourceSpan":span(w)})}};
+ if value["op"]=="literal"&&super::super::source_projection::matches_value_shape(result_shape,&value["value"]).ok()?{value["shape"]=result_shape.clone();return Some(value);}same_shape(&value["shape"],result_shape).then_some(value)
+}
+fn field_assignment(w:&[Token],projection:&Value,shape:&Value,row:Option<&Value>,source:&str,depth:usize)->Option<(String,Value)>{let w=trim(w);let w=if phrase(w,&["field"]){&w[1..]}else{w};let ops:&[(&[&str],&str)]=&[(&["is","equal","to"],"set"),(&["equal","to"],"set"),(&["set","to"],"set"),(&["equals"],"set"),(&["is"],"set")];let mut candidates=vec![];
+ for i in 1..w.len(){let Some((z,_))=op(w,i,ops)else{continue;};let Some((path,field_shape))=binding(&w[..i],shape)else{continue;};if path.len()!=1{continue;}if let Some(value)=value_for_shape(&w[z..],projection,&field_shape,row,source,depth+1){candidates.push((path[0].clone(),value));}}
+ (candidates.len()==1).then(||candidates.remove(0))
+}
+fn record_fields(w:&[Token],projection:&Value,shape:&Value,row:Option<&Value>,source:&str,depth:usize,remaining:&mut usize)->Vec<serde_json::Map<String,Value>>{if depth>20||w.is_empty()||*remaining==0{return vec![];}*remaining-=1;let mut out=vec![];if let Some((name,v))=field_assignment(w,projection,shape,row,source,depth+1){out.push(serde_json::Map::from_iter([(name,v)]));}
+ for i in 1..w.len(){let next=if w[i].word=="and"{i+1}else if source.get(w[i-1].end..w[i].start).is_some_and(|gap|gap.contains(',')){i}else{continue;};if next>=w.len(){continue;}let Some((name,v))=field_assignment(&w[..i],projection,shape,row,source,depth+1)else{continue;};for mut z in record_fields(&w[next..],projection,shape,row,source,depth+1,remaining){if z.contains_key(&name){continue;}z.insert(name.clone(),v.clone());out.push(z);}}
+ out
+}
+fn record_expression(w:&[Token],projection:&Value,result_shape:&Value,row:Option<&Value>,source:&str,depth:usize)->Option<Value>{if depth>20||result_shape["kind"]!="record"{return None;}let w=trim(w);let prefixes=[&["record","with"][..],&["record","containing"][..],&["records","with"][..],&["records","containing"][..],&["object","with"][..],&["objects","with"][..],&["object","containing"][..],&["result","with"][..]];let prefix=prefixes.iter().find(|p|phrase(w,p))?;let mut remaining=w.len().saturating_mul(w.len()).max(1);let mut candidates=record_fields(&w[prefix.len()..],projection,result_shape,row,source,depth+1,&mut remaining);let declared=result_shape["fields"].as_object()?;candidates.retain(|v|declared.keys().all(|k|v.contains_key(k)||super::super::source_projection::record_field_optional(result_shape,k)));candidates.sort_by_key(|v|json!(v).to_string());candidates.dedup();if candidates.len()!=1{return None;}Some(json!({"op":"record-result","fields":candidates.remove(0),"shape":result_shape,"sourceSpan":span(w)}))}
+fn mapping_sources(w:&[Token],projection:&Value,depth:usize)->Vec<(Value,Option<Value>,Vec<String>)>{let w=trim(w);let mut out=vec![];for cut in 1..=w.len(){if cut<w.len()&&!matches!(w[cut].word.as_str(),"where"|"whose"|"with"|"satisfying"|"matching"){continue;}let mut collections=collection_phrase(&w[..cut],projection,None,depth+1).into_iter().map(|(src,p)|(src,p,vec![])).collect::<Vec<_>>();
+  for i in 1..cut{if w[i].word!="in"||i+1>=cut{continue;}let alias=trim(&w[..i]);if alias.len()!=1||!alias[0].word.chars().all(|c|c.is_alphanumeric()||c=='_'){continue;}for(src,p)in collection_phrase(&w[i+1..cut],projection,None,depth+1){collections.push((src,p,vec![alias[0].word.clone()]));}}
+  for(src,implicit,aliases)in collections{let mut shape=src["shape"]["items"].clone();if let Some(o)=shape.as_object_mut(){o.insert("$originalRowAliases".into(),json!(aliases));}let trailing=if cut<w.len(){let Some(p)=predicate(&w[cut+1..],projection,&shape,depth+1)else{continue;};Some(p)}else{None};let filter=match(implicit,trailing){(Some(a),Some(b))=>Some(json!({"op":"logic-and","left":a,"right":b,"shape":{"kind":"boolean"}})),(a,None)|(None,a)=>a};out.push((src,filter,aliases));}}
+ out
+}
+fn mapped_collection(w:&[Token],projection:&Value,result_shape:&Value,source:&str,depth:usize)->Option<Value>{if depth>20||result_shape["kind"]!="array"{return None;}let w=trim(w);let mut candidates=vec![];let mut pairs=vec![];
+ // A result-oriented clause binds its generated projection to the exact
+ // original source collection and current element, not an arbitrary
+ // matching interface or historical generated example family.
+ for i in 1..w.len(){if phrase(&w[i..],&["for","each"])||phrase(&w[i..],&["for","every"]){if i+2<w.len(){let result=trim(&w[..i]);let result=if phrase(result,&["list","of"])||phrase(result,&["array","of"])||phrase(result,&["sequence","of"]){&result[2..]}else{result};pairs.push((result,&w[i+2..]));}}}
+ if phrase(w,&["map","each"])||phrase(w,&["mapping","each"]){for i in 3..w.len(){if w[i].word=="to"&&i+1<w.len(){pairs.push((&w[i+1..],&w[2..i]));}}}
+ for(project,collection)in pairs{for(src,filter,aliases)in mapping_sources(collection,projection,depth+1){if result_shape.get("length").is_some()&&(filter.is_some()||result_shape["length"]!=src["shape"]["length"]){continue;}let mut item=src["shape"]["items"].clone();if let Some(o)=item.as_object_mut(){o.insert("$originalRowAliases".into(),json!(aliases));}let Some(value)=value_for_shape(project,projection,&result_shape["items"],Some(&item),source,depth+1)else{continue;};candidates.push(json!({"op":"collection-result","operator":"select","collection":src,"projection":value,"predicate":filter,"shape":result_shape,"sourceSpan":span(w),"actualOriginalMappedElementRoles":aliases}));}}
+ candidates.sort_by_key(|v|v.to_string());candidates.dedup();(candidates.len()==1).then(||candidates.remove(0))
+}
+fn order_key(w:&[Token],item:&Value)->Option<(Value,bool)>{let w=trim(w);if w.is_empty(){return None;}let mut end=w.len();let descending=if end>=2&&phrase(&w[end-2..],&["highest","first"]){end-=2;true}else if end>=2&&phrase(&w[end-2..],&["lowest","first"]){end-=2;false}else if matches!(w[end-1].word.as_str(),"ascending"|"descending"){end-=1;w[end].word=="descending"}else{return None;};let field=trim(&w[..end]);let(path,shape)=if field.len()==1&&matches!(field[0].word.as_str(),"value"|"values"|"element"|"elements")&&numeric(item){(vec![],item.clone())}else{binding(field,item)?};if !numeric(&shape){return None;}Some((json!({"op":"row-field","path":path,"shape":shape,"sourceSpan":span(field)}),descending))}
+fn order_keys(w:&[Token],item:&Value)->Option<Vec<Value>>{let mut start=0;let mut keys=vec![];let mut i=0;while i+1<w.len(){if phrase(&w[i..],&["then","by"]){let(key,descending)=order_key(&w[start..i],item)?;keys.push(json!({"expression":key,"descending":descending}));start=i+2;i+=2;}else{i+=1;}}let(key,descending)=order_key(&w[start..],item)?;keys.push(json!({"expression":key,"descending":descending}));Some(keys)}
+fn ordering_expression(w:&[Token],projection:&Value,result_shape:&Value)->Option<Value>{if result_shape["kind"]!="array"{return None;}let w=trim(w);let mut candidates=vec![];for i in 1..w.len(){let marker=if phrase(&w[i..],&["sorted","by"])||phrase(&w[i..],&["ordered","by"]){2}else if w.first().is_some_and(|t|matches!(t.word.as_str(),"top"|"bottom"))&&w[i].word=="by"{1}else{continue;};if i+marker>=w.len(){continue;}
+  let mut sources=vec![];let prefix=trim(&w[..i]);if let Some(src)=field(prefix,projection,None){if src["shape"]["kind"]=="array"{sources.push((src,None,None));}}
+  if prefix.first().is_some_and(|t|matches!(t.word.as_str(),"top"|"bottom"|"first")){for split in 2..prefix.len(){let Some(limit)=expression(&prefix[1..split],projection,1)else{continue;};if !integer(&limit["shape"]){continue;}let rest=if prefix[split].word=="of"{&prefix[split+1..]}else{&prefix[split..]};if let Some(src)=field(rest,projection,None){if src["shape"]["kind"]=="array"{let direction=match prefix[0].word.as_str(){"top"=>Some(true),"bottom"=>Some(false),_=>None};sources.push((src,Some(limit),direction));}}}}
+  let mut key_words=&w[i+marker..];let mut stable=false;for suffix in [&["preserving","original","order","for","equal","keys"][..],&["keeping","original","order","for","equal","keys"][..],&["with","stable","ties"][..],&["stably"][..]]{if key_words.len()>=suffix.len()&&phrase(&key_words[key_words.len()-suffix.len()..],suffix){key_words=&key_words[..key_words.len()-suffix.len()];stable=true;break;}}
+  for(src,limit,implicit)in sources{if !same_shape(&src["shape"]["items"],&result_shape["items"]){continue;}let keys=if let Some(keys)=order_keys(key_words,&src["shape"]["items"]){keys}else if let Some(descending)=implicit{let Some((path,shape))=binding(key_words,&src["shape"]["items"])else{continue;};if !numeric(&shape){continue;}vec![json!({"expression":{"op":"row-field","path":path,"shape":shape},"descending":descending})]}else{continue;};if implicit.is_some_and(|direction|keys.first().is_none_or(|key|key["descending"].as_bool()!=Some(direction))){continue;}if result_shape.get("length").is_some()&&(limit.is_some()||result_shape["length"]!=src["shape"]["length"]){continue;}candidates.push(json!({"op":"ordering-result","collection":src,"keys":keys,"limit":limit,"stableTieOrderExplicit":stable,"shape":result_shape,"sourceSpan":span(w)}));}
+ }
+ candidates.sort_by_key(|v|v.to_string());candidates.dedup();(candidates.len()==1).then(||candidates.remove(0))
+}
+pub(super) fn derive(w:&[Token],projection:&Value,result_shape:&Value,source:&str)->Option<Value>{
+ let w=trim(w);if let Some(record)=record_expression(w,projection,result_shape,None,source,0){return Some(record);}if let Some(mapped)=mapped_collection(w,projection,result_shape,source,0){return Some(mapped);}if let Some(ordered)=ordering_expression(w,projection,result_shape){return Some(ordered);}if phrase(w,&["whether"]){let result=predicate(&w[1..],projection,&Value::Null,0)?;return (result["shape"]["kind"]=="boolean").then_some(result);}
  let result=expression(w,projection,0)?;matches!(result["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(result)
 }
 fn same_shape(from:&Value,to:&Value)->bool{if to["kind"]=="any"{return true;}if from["kind"]==to["kind"]{if from["kind"]=="array"{return same_shape(&from["items"],&to["items"]);}if from["kind"]=="record"{return from==to;}return true;}to["kind"]=="number"&&numeric(from)||integer(from)&&integer(to)}
-pub(super) fn output_shape(expression:&Value,shape:&Value)->bool{matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"))&&same_shape(&expression["shape"],shape)}
+pub(super) fn output_shape(expression:&Value,shape:&Value)->bool{matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result"))&&same_shape(&expression["shape"],shape)}
 fn exact_integer(v:&Value)->Option<i128>{v.as_i64().map(i128::from).or_else(||v.as_u64().map(i128::from))}
 fn integer_value(v:i128)->Option<Value>{i64::try_from(v).ok().map(|n|json!(n)).or_else(||u64::try_from(v).ok().map(|n|json!(n)))}
 fn numeric_eval(op:&str,a:&Value,b:&Value)->Option<Value>{
  if let(Some(a),Some(b))=(exact_integer(a),exact_integer(b)){if op!="divide"{return integer_value(match op{"add"=>a.checked_add(b)?,"subtract"=>a.checked_sub(b)?,"multiply"=>a.checked_mul(b)?,_=>return None});}}
  let(a,b)=(a.as_f64()?,b.as_f64()?);let v=match op{"add"=>a+b,"subtract"=>a-b,"multiply"=>a*b,"divide"if b!=0.0=>a/b,_=>return None};v.is_finite().then(||json!(v))
 }
+fn numeric_order(a:&Value,b:&Value)->Option<std::cmp::Ordering>{if let(Some(a),Some(b))=(exact_integer(a),exact_integer(b)){Some(a.cmp(&b))}else{a.as_f64()?.partial_cmp(&b.as_f64()?)}}
+fn ordered(e:&Value,input:&Value,row:Option<&Value>,depth:usize)->Option<Value>{let collection=eval(&e["collection"],input,row,depth+1)?;let keys=e["keys"].as_array()?;let mut indexed=vec![];for row in collection.as_array()?{let values=keys.iter().map(|k|eval(&k["expression"],input,Some(row),depth+1)).collect::<Option<Vec<_>>>()?;if values.iter().any(|v|!v.is_number()){return None;}indexed.push((row.clone(),values));}
+ let compare=|a:&(Value,Vec<Value>),b:&(Value,Vec<Value>)|a.1.iter().zip(&b.1).zip(keys).find_map(|((a,b),k)|{let o=numeric_order(a,b)?;if o.is_eq(){None}else{Some(if k["descending"]==true{o.reverse()}else{o})}}).unwrap_or(std::cmp::Ordering::Equal);indexed.sort_by(|a,b|compare(a,b));
+ let limit=if e["limit"].is_null(){indexed.len()}else{usize::try_from(exact_integer(&eval(&e["limit"],input,row,depth+1)?)?).ok()?.min(indexed.len())};
+ // An unstated tie order is not an output target. Identical elements are
+ // indistinguishable; different tied records are admitted only when
+ // original stable order is explicit or no selected element is affected.
+ if e["stableTieOrderExplicit"]!=true{for i in 1..indexed.len(){if i-1<limit&&compare(&indexed[i-1],&indexed[i]).is_eq()&&indexed[i-1].0!=indexed[i].0{return None;}}}
+ Some(json!(indexed.into_iter().take(limit).map(|(v,_)|v).collect::<Vec<_>>()))}
 fn eval(e:&Value,input:&Value,row:Option<&Value>,depth:usize)->Option<Value>{if depth>32{return None;}match e["op"].as_str()?{
+ "ordering-result"=>ordered(e,input,row,depth),
+ "record-result"=>Some(Value::Object(e["fields"].as_object()?.iter().map(|(k,v)|Some((k.clone(),eval(v,input,row,depth+1)?))).collect::<Option<serde_json::Map<String,Value>>>()?)),
  "literal"=>e.get("value").cloned(),"input-field"=>at_path(input,&e["path"]).cloned(),"row-field"=>at_path(row?,&e["path"]).cloned(),
+ "concat"=>{let mut out=String::new();for v in e["parts"].as_array()?{let piece=eval(v,input,row,depth+1)?;out.push_str(piece.as_str()?);}Some(json!(out))},
  "numeric-result"=>numeric_eval(e["operator"].as_str()?,&eval(&e["left"],input,row,depth+1)?,&eval(&e["right"],input,row,depth+1)?),
  "logic-not"=>Some(json!(!eval(&e["value"],input,row,depth+1)?.as_bool()?)),"logic-and"=>{let a=eval(&e["left"],input,row,depth+1)?.as_bool()?;Some(json!(a&&eval(&e["right"],input,row,depth+1)?.as_bool()?))},"logic-or"=>{let a=eval(&e["left"],input,row,depth+1)?.as_bool()?;Some(json!(a||eval(&e["right"],input,row,depth+1)?.as_bool()?))},
  "comparison"=>{let a=eval(&e["left"],input,row,depth+1)?;let b=eval(&e["right"],input,row,depth+1)?;let k=e["operator"].as_str()?;if let(Some(a),Some(b))=(exact_integer(&a),exact_integer(&b)){return Some(json!(match k{"eq"=>a==b,"ne"=>a!=b,"lt"=>a<b,"le"=>a<=b,"gt"=>a>b,"ge"=>a>=b,_=>return None}));}if a.is_number()&&b.is_number(){let(a,b)=(a.as_f64()?,b.as_f64()?);return Some(json!(match k{"eq"=>a==b,"ne"=>a!=b,"lt"=>a<b,"le"=>a<=b,"gt"=>a>b,"ge"=>a>=b,_=>return None}));}Some(json!(condition(&a,k,&b)))},

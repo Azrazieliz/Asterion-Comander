@@ -11,7 +11,8 @@ import org.json.JSONObject;
  * credentials, arbitrary files or other conversation data are projected. */
 final class ControlOperationalSnapshot {
     private ControlOperationalSnapshot(){}
-    static JSONObject capture(Context app,JSONObject inventory,JSONObject health,JSONArray scopedTasks,String project,String conversation,ControlNativeCognition.Kernel invoke)throws Exception{
+    static JSONObject capture(Context app,JSONObject inventory,JSONObject health,JSONArray scopedTasks,String project,String conversation,ControlNativeCognition.Kernel invoke)throws Exception{return capture(app,inventory,health,scopedTasks,project,conversation,invoke,false);}
+    static JSONObject capture(Context app,JSONObject inventory,JSONObject health,JSONArray scopedTasks,String project,String conversation,ControlNativeCognition.Kernel invoke,boolean localOnly)throws Exception{
         JSONObject scoped=new JSONObject(inventory.toString());JSONArray capabilities=scoped.getJSONArray("capabilities");
         for(int i=0;i<capabilities.length();i++){
             JSONObject row=capabilities.getJSONObject(i);int settled=0,verified=0;String id=row.getString("id");
@@ -26,7 +27,7 @@ final class ControlOperationalSnapshot {
         JSONObject foundation=inspection(invoke,"foundation.inspect"),cognition=inspection(invoke,"cognition.inspect"),voice=inspection(invoke,"voice.inspect");
         JSONObject source=null;try{JSONObject actual=ControlSelfSource.list(app,new JSONObject().put("start",0).put("limit",1));source=new JSONObject().put("identity",actual.getString("identity")).put("total_sources",actual.getInt("total_sources")).put("source_authority",actual.getString("source_authority"));}catch(Exception unavailable){}
         JSONArray dispatchSources=new JSONArray();if(source!=null)for(String path:new String[]{"native/control-intelligence/src/cognition/mod.rs","native/control-intelligence/src/voice/mod.rs","native/control-intelligence/src/foundation.rs"})try{dispatchSources.put(ControlSelfSource.source(app,path));}catch(Exception unavailable){}
-        JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"capabilities and connectors",invoke);
+        JSONObject catalog=localOnly?null:ControlIntegrationServices.contextCatalog(app,"capabilities and connectors",invoke);
         JSONObject redactedHealth=new JSONObject();if(health!=null){copyNumber(health,redactedHealth,"available_memory_bytes","availableMemoryBytes");copyNumber(health,redactedHealth,"total_memory_bytes","totalMemoryBytes");copyNumber(health,redactedHealth,"thermal_status","thermalStatus");copyNumber(health,redactedHealth,"battery_percent","batteryPercent");copyBoolean(health,redactedHealth,"memory_pressure","memoryPressure");copyBoolean(health,redactedHealth,"charging","charging");}
         JSONObject device=new JSONObject().put("elysiumRunning",ElysiumOverlayService.isRunning()).put("overlayPermission",Settings.canDrawOverlays(app))
             .put("microphonePermission",app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)

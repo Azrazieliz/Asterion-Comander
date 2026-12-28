@@ -8,6 +8,7 @@
 use crate::{native_program, operative::{Budget, Limits}};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+#[path="native_source_mutable_vm.rs"]mod source_mutable_vm;
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Instant};
 
 // Version 3 retains logical depth and uses an exact streaming seal; version 2
@@ -115,8 +116,10 @@ struct Machine {
     next_collection:u64,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_cells:BTreeMap<u64,SourceCell>,
     #[serde(default,skip_serializing_if="zero_u64")] next_source_cell:u64,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_defaults:BTreeMap<String,Value>,
     base_bytes:u64,
     #[serde(skip)] failed_native_work:u64,
+    #[serde(skip)] source_internal_work:u64,
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Collection{items:Vec<Value>,output:Vec<Value>,resident_bytes:u64}
@@ -124,25 +127,26 @@ struct Collection{items:Vec<Value>,output:Vec<Value>,resident_bytes:u64}
 /// a resumed execution. It has no host address, file identity, or provider
 /// authority. Distinct closures can share this exact cell, including cycles.
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct SourceCell{initialized:bool,value:Value}
+struct SourceCell{initialized:bool,value:Value,#[serde(default,skip_serializing_if="zero_bool")]container:bool,#[serde(default,skip_serializing_if="Option::is_none")]container_order:Option<Vec<String>>,#[serde(default,skip_serializing_if="zero_u64")]container_version:u64}
+fn zero_bool(v:&bool)->bool{!*v}
 const CELL_SCHEMA:&str="asterion.native.source-cell/1";
 fn cell_ref(id:u64)->Value{json!({"$asterion-source-cell":id,"schema":CELL_SCHEMA})}
 fn cell_id(value:&Value)->Option<u64>{if value.as_object().is_some_and(|o|o.len()==2)&&value["schema"]==CELL_SCHEMA{value["$asterion-source-cell"].as_u64()}else{None}}
-fn cell_bytes(cell:&SourceCell)->u64{192u64.saturating_add(value_bytes(&cell.value))}
+fn cell_bytes(cell:&SourceCell)->u64{192u64.saturating_add(value_bytes(&cell.value)).saturating_add(cell.container_order.as_ref().map_or(0,|keys|keys.iter().map(|k|64+k.len()as u64).sum()))}
 fn source_cell_error(class:&str,message:&str)->String{native_program::source_exception::domain(class,message).to_string()}
 fn cell_primitive(m:&mut Machine,expression:&Value,memory:u64)->Result<Value,String>{
  let op=expression["op"].as_str().ok_or("E_CONTINUATION: source cell operation")?;let operand=&expression["value"]["value"];
  if op=="source.cell.new"{
-  let initialized=expression["initialized"].as_bool().ok_or("E_TYPE: source cell initialization flag")?;let value=if initialized{operand.clone()}else{Value::Null};let cell=SourceCell{initialized,value};
+  let initialized=expression["initialized"].as_bool().ok_or("E_TYPE: source cell initialization flag")?;let value=if initialized{operand.clone()}else{Value::Null};let cell=SourceCell{initialized,value,container:false,container_order:None,container_version:0};
   if live_bytes(m).saturating_add(cell_bytes(&cell)).saturating_add(256)>memory{return Err("E_RESOURCE: source lexical cell needs larger memory grant".into());}
   let id=m.next_source_cell;let next=id.checked_add(1).ok_or("E_RESOURCE: source lexical cell identity")?;m.source_cells.insert(id,cell);m.next_source_cell=next;return Ok(cell_ref(id));
  }
- let id=cell_id(operand).ok_or("E_TYPE: original source lexical cell reference")?;let cell=m.source_cells.get(&id).ok_or("E_INTEGRITY: original lexical cell is unavailable in this execution")?;
+ let id=cell_id(operand).ok_or("E_TYPE: original source lexical cell reference")?;let cell=m.source_cells.get(&id).filter(|c|!c.container).ok_or("E_INTEGRITY: original lexical cell is unavailable in this execution")?;
  match op{
   "source.cell.read"|"source.cell.take"=>{if !cell.initialized{return Err(source_cell_error(if op=="source.cell.take"{"RuntimeError"}else{"UnboundLocalError"},if op=="source.cell.take"{"original coroutine has already been consumed"}else{"source lexical variable is unbound"}));}
    if live_bytes(m).saturating_add(value_bytes(&cell.value))>memory{return Err("E_RESOURCE: original lexical value read requires memory".into());}let value=cell.value.clone();if op=="source.cell.take"{let cell=m.source_cells.get_mut(&id).ok_or("E_INTEGRITY: source cell disappeared")?;cell.initialized=false;cell.value=Value::Null;}Ok(value)
   },
-  "source.cell.write"=>{let replacement=expression["replacement"]["value"].clone();let incoming=cell_bytes(&SourceCell{initialized:true,value:replacement.clone()});if live_bytes(m).saturating_sub(cell_bytes(cell)).saturating_add(incoming)>memory{return Err("E_RESOURCE: source lexical cell assignment requires memory".into());}let cell=m.source_cells.get_mut(&id).ok_or("E_INTEGRITY: source cell disappeared")?;cell.initialized=true;cell.value=replacement;Ok(Value::Null)},
+  "source.cell.write"=>{let replacement=expression["replacement"]["value"].clone();let incoming=cell_bytes(&SourceCell{initialized:true,value:replacement.clone(),container:false,container_order:None,container_version:0});if live_bytes(m).saturating_sub(cell_bytes(cell)).saturating_add(incoming)>memory{return Err("E_RESOURCE: source lexical cell assignment requires memory".into());}let cell=m.source_cells.get_mut(&id).ok_or("E_INTEGRITY: source cell disappeared")?;cell.initialized=true;cell.value=replacement;Ok(Value::Null)},
   "source.cell.clear"=>{let cell=m.source_cells.get_mut(&id).ok_or("E_INTEGRITY: source cell disappeared")?;cell.initialized=false;cell.value=Value::Null;Ok(Value::Null)},
   _=>Err("E_CONTINUATION: unknown source lexical cell operation".into()),
  }
@@ -154,6 +158,7 @@ fn collect_source_cells(m:&mut Machine){
  if m.source_cells.is_empty(){return;}
  fn visit(value:&Value,found:&mut std::collections::BTreeSet<u64>){if let Some(id)=cell_id(value){found.insert(id);return;}match value{Value::Array(a)=>for v in a{visit(v,found)},Value::Object(o)=>for v in o.values(){visit(v,found)},_=>{}}}
  let mut found=std::collections::BTreeSet::new();for frame in &m.frames{for v in frame.scope.values.values(){visit(&v.value,&mut found);}for v in &frame.values{visit(v,&mut found);}visit(&frame.accumulator,&mut found);}for collection in m.collections.values(){for v in collection.items.iter().chain(&collection.output){visit(v,&mut found);}}if let Some(v)=&m.pending{visit(v,&mut found);}if let Some(v)=&m.result{visit(v,&mut found);}
+ for value in m.source_defaults.values(){visit(value,&mut found);}
  let mut scanned=std::collections::BTreeSet::new();loop{let next=found.iter().filter(|id|!scanned.contains(*id)).copied().collect::<Vec<_>>();if next.is_empty(){break;}for id in next{scanned.insert(id);if let Some(cell)=m.source_cells.get(&id){if cell.initialized{visit(&cell.value,&mut found);}}}}
  m.source_cells.retain(|id,_|found.contains(id));
 }
@@ -169,7 +174,7 @@ fn live_bytes(m:&Machine)->u64{
     let frames=m.frames.iter().fold(0u64,|n,f|n.saturating_add(512+f.path.len()as u64)
         .saturating_add(f.scope.bytes)
         .saturating_add(f.values.iter().map(value_bytes).sum::<u64>()).saturating_add(value_bytes(&f.accumulator)));
-    m.base_bytes.saturating_add(frames).saturating_add(m.collections.values().map(|c|c.resident_bytes).sum::<u64>()).saturating_add(m.source_cells.values().map(cell_bytes).sum::<u64>())
+    m.base_bytes.saturating_add(frames).saturating_add(m.collections.values().map(|c|c.resident_bytes).sum::<u64>()).saturating_add(m.source_cells.values().map(cell_bytes).sum::<u64>()).saturating_add(m.source_defaults.iter().map(|(key,value)|128+(key.len()as u64)+value_bytes(value)).sum::<u64>())
         .saturating_add(m.pending.as_ref().map(value_bytes).unwrap_or(0)).saturating_add(m.result.as_ref().map(value_bytes).unwrap_or(0))
 }
 fn new_collection(m:&mut Machine,items:Vec<Value>)->Result<u64,String>{
@@ -233,8 +238,8 @@ fn fresh(program: &Value, input: &Value) -> Result<Machine, String> {
     let m = Machine {schema:SCHEMA.into(), program:Arc::new(program.clone()), input:Arc::new(input.clone()),
         program_digest:digest("control.continuation.program",program)?, input_digest:digest("control.continuation.input",input)?,
         frames:vec![Frame::new("/body".into(), Arc::new(ScopeData::default()),0)], pending:None, result:None,
-        total_steps:0, native_work:0, revision:0,collections:BTreeMap::new(),next_collection:0,source_cells:BTreeMap::new(),next_source_cell:0,
-        base_bytes:value_bytes(program).saturating_add(value_bytes(input)).saturating_add(2048),failed_native_work:0};
+        total_steps:0, native_work:0, revision:0,collections:BTreeMap::new(),next_collection:0,source_cells:BTreeMap::new(),next_source_cell:0,source_defaults:BTreeMap::new(),
+        base_bytes:value_bytes(program).saturating_add(value_bytes(input)).saturating_add(2048),failed_native_work:0,source_internal_work:0};
     Ok(m)
 }
 pub fn start(program:&Value,input:&Value)->Result<Value,String>{seal(&fresh(program,input)?)}
@@ -299,7 +304,7 @@ fn open(checkpoint:&Value,profile:&mut Profile)->Result<Machine,String>{
     if m.frames.iter().filter_map(|f|f.collection).any(|id|!m.collections.contains_key(&id)){
         return Err("E_CONTINUATION: collection reference unavailable".into());
     }
-    if m.source_cells.keys().any(|id|*id>=m.next_source_cell)||m.source_cells.values().any(|cell|!cell.initialized&&!cell.value.is_null()){return Err("E_CONTINUATION: malformed source lexical cell state".into());}
+    if m.source_cells.keys().any(|id|*id>=m.next_source_cell)||m.source_cells.values().any(|cell|!cell.initialized&&!cell.value.is_null()||cell.container&&(!cell.initialized||!cell.value.is_array()&&!cell.value.is_object())||cell.container_order.as_ref().is_some_and(|keys|cell.value.as_object().is_none_or(|o|keys.len()!=o.len()||keys.iter().any(|k|!o.contains_key(k))||keys.iter().collect::<std::collections::BTreeSet<_>>().len()!=keys.len()))){return Err("E_CONTINUATION: malformed source lexical cell state".into());}
     profile.record("restoredStateValidation",clock);
     Ok(m)
 }
@@ -387,7 +392,7 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profil
             let pending=machine.pending.clone();let stack_len=machine.frames.len();
             let prior_work=machine.native_work;
             let prior_collection=machine.next_collection;
-            machine.failed_native_work=0;
+            machine.failed_native_work=0;machine.source_internal_work=0;
             let result=step(&mut machine, primitive_work, memory/2, cancel);
             match result {
                 Ok(())=>{
@@ -491,6 +496,9 @@ fn operand_paths(e:&Value)->Result<Vec<String>,String>{
         "source.exception-matches"=>&["value","classes"],
         "source.cell.new"|"source.cell.read"|"source.cell.take"|"source.cell.clear"=>&["value"],
         "source.cell.write"=>&["value","replacement"],
+        "source.container.new"|"source.container.dictionary"|"source.container.construct_dict"|"source.container.default"|"source.container.import"|"source.container.read"|"source.container.project"|"source.container.iterable"|"source.container.iterator"|"source.container.kind"=>&["value"],
+        "source.container.binary"|"source.container.augment"|"source.container.next"|"source.container.same"|"source.container.compare"=>&["value","replacement"],
+        "source.container.method"|"source.container.slice"=>&["value","arguments"],
         "identity"=>&["namespace","seed"],
         "object"=>&["entries"], "at"=>&["value","key"],
         "rational"=>&["value","phasePeriod","scale","offset"],
@@ -532,6 +540,7 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
     let e=program.pointer(&f.path).ok_or("E_CONTINUATION: source expression")?;
     let op=string(&e,"op")?;
     match (op,f.phase.as_str()) {
+        ("source.container.default","enter") if e["identity"].as_str().is_some_and(|id|machine.source_defaults.contains_key(id))=>{let value=machine.source_defaults[e["identity"].as_str().ok_or("E_TYPE: source default identity")?].clone();finish(machine,value);},
         ("source.try","enter")=>{f.phase="source-catch".into();let path=child(&f.path,"value");let scope=f.scope.clone();push_child(machine,f,path,scope)?;},
         ("source.try","source-catch")=>{let value=take_value(machine)?;finish(machine,json!({"accepted":true,"value":value,"exception":Value::Null}));},
         ("const","enter")=>finish(machine,e.get("value").ok_or("E_TYPE: constant body")?.clone()),
@@ -669,6 +678,10 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
             else{
                 let mut expression=(*e).clone();
                 for(path,value)in f.paths.iter().zip(f.values){*expression.pointer_mut(path).ok_or("E_CONTINUATION: primitive operand path")?=literal(value);}
+                if op.starts_with("source.container."){
+                    let(outcome,spent)=source_mutable_vm::execute(machine,&expression,work,memory,cancel);machine.source_internal_work=spent;
+                    let value=match outcome{Ok(v)=>v,Err(error)=>{machine.failed_native_work=spent;return Err(error);}};machine.native_work=machine.native_work.saturating_add(spent);finish(machine,value);return Ok(());
+                }
                 if op.starts_with("source.cell."){
                     let value=cell_primitive(machine,&expression,memory)?;finish(machine,value);return Ok(());
                 }
@@ -693,7 +706,8 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
 /// File effects, attempts and extension-specific control stay on their original
 /// explicitly scoped implementation. Constants and match patterns are opaque.
 pub(crate) fn supports_function_program(program:&Value)->bool{
-    let Some(functions)=program["functions"].as_object().filter(|f|!f.is_empty())else{return false;};
+    let Some(functions)=program["functions"].as_object()else{return false;};
+    if functions.is_empty(){fn stateful(n:&Value)->bool{if n["op"].as_str().is_some_and(|op|op.starts_with("source.container.")||op.starts_with("source.cell.")){return true;}if n["op"]=="const"{return false;}match n{Value::Array(a)=>a.iter().any(stateful),Value::Object(o)=>o.values().any(stateful),_=>false}}if !stateful(&program["body"]){return false;}}
     let mut pending=vec![&program["body"]];
     pending.extend(functions.values().map(|f|&f["body"]));
     while let Some(e)=pending.pop(){
@@ -738,7 +752,7 @@ pub(crate) fn execute_bounded(program:&Value,input:&Value,budget:&mut Budget<'_>
         // Existing branch admission remains active for actually visited loops.
         if machine.frames.last().is_some_and(|f|matches!(f.phase.as_str(),"iterate-test"|"iterate-body")){budget.branch()?;}
         let available=budget.limits.work.saturating_sub(budget.work);
-        machine.failed_native_work=0;
+        machine.failed_native_work=0;machine.source_internal_work=0;
         let cancellation=budget.cancellation();
         let result=step_with(&mut machine,available,memory/2,cancellation,&mut |expression,input,_work,cap,_cancel|{
             let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":expression});
@@ -750,6 +764,7 @@ pub(crate) fn execute_bounded(program:&Value,input:&Value,budget:&mut Budget<'_>
             budget.output_bytes=public_output;
             (outcome,budget.work.saturating_sub(before))
         });
+        if machine.source_internal_work>0{budget.charge(machine.source_internal_work,0)?;}
         if let Err(error)=result{
             if catch_source(&mut machine,&error){
                 machine.native_work=machine.native_work.saturating_add(machine.failed_native_work);

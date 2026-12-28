@@ -231,7 +231,7 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let Some(selected)=selection else{return Ok(json!({"state":"skill-capability-selection-required","sourceHypotheses":plan,"actualNativeSourceWorkflowInference":source_workflow_evidence,"externalEffectsAuthorized":false}));};selected
  };
  if selected.is_empty(){return Ok(json!({"state":"skill-objective-unresolved","externalEffectsAuthorized":false}));}
- let mut props=BTreeMap::<String,Value>::new();let mut parameter_roles=BTreeMap::<String,String>::new();let mut required=BTreeSet::<String>::new();let mut steps=vec![];let mut result_witnesses=vec![];
+ let mut binding_work=source_workflow_evidence["actualSourceWorkflowSearchWorkRemaining"].as_u64().unwrap_or_else(||q["grant"]["work"].as_u64().unwrap_or(4096));let mut props=BTreeMap::<String,Value>::new();let mut parameter_roles=BTreeMap::<String,String>::new();let mut required=BTreeSet::<String>::new();let mut steps=vec![];let mut result_witnesses=vec![];
  for (i,id) in selected.iter().enumerate(){
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native skill creation".into());}
   let source=rows.iter().find(|row|row["id"]==id.as_str()).ok_or("E_SCOPE: selected skill service absent")?;
@@ -241,8 +241,17 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let required_fields=source["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
   for (field,schema) in field_schema{
    let role=source["argumentRoles"][field].as_str().unwrap_or("").to_owned();
-   let native_clause=source_workflow_evidence["actualBestCompleteOriginalSourceWorkflow"]["actualNativeClauseAndServiceEvidence"].as_array().and_then(|v|v.get(i));let source_port=if let Some(clause)=native_clause{integration_source_ports::bind(q,rows,&selected[..i],field,schema,&role,original,&clause["actualOriginalClause"],&clause["actualNativePredicateAndArgumentEvidence"],cancel)?}else{None};
-   if let Some((binding,witness))=source_port.or_else(||observed_result_port(q,rows,&selected[..i],field,schema,&role,original)){bindings.insert(field.clone(),binding);result_witnesses.push(witness);continue;}
+   let native_clause=source_workflow_evidence["actualBestCompleteOriginalSourceWorkflow"]["actualNativeClauseAndServiceEvidence"].as_array().and_then(|v|v.get(i));
+   // The exact source binding was already acquired while constructing the
+   // winning native workflow. Reuse that execution-independent source path
+   // rather than rescanning the same original receipts for each field.
+   let source_port=if let Some(clause)=native_clause{
+    let matches=clause["actualPriorObservedTypedSourcePorts"].as_array().into_iter().flatten().filter(|w|w["targetArgument"]==field.as_str()).collect::<Vec<_>>();
+    if let [w]=matches.as_slice(){let step=w["actualProducerStepOrdinal"].as_u64().unwrap_or(0)as usize;
+     if step>0&&step<=i&&w["capability"]==selected[step-1]&&w["observedPath"].is_string(){Some((json!({"result":{"step":format!("step{step}"),"path":format!("/payload{}",w["observedPath"].as_str().unwrap())}}),(**w).clone()))}else{None}
+    }else if matches.is_empty()&&binding_work>0{integration_source_ports::bind(q,rows,&selected[..i],field,schema,&role,original,&clause["actualOriginalClause"],&clause["actualNativePredicateAndArgumentEvidence"],&mut binding_work,cancel)?}else{None}
+   }else{observed_result_port(q,rows,&selected[..i],field,schema,&role,original)};
+   if let Some((binding,witness))=source_port{bindings.insert(field.clone(),binding);result_witnesses.push(witness);continue;}
    let compatible=props.get(field).is_none_or(|old|old==schema&&parameter_roles.get(field)==Some(&role));
    let key=if compatible{field.clone()}else{format!("step{}_{}",i+1,field)};
    props.insert(key.clone(),schema.clone());parameter_roles.insert(key.clone(),role);

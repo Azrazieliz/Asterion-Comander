@@ -360,6 +360,40 @@ fn sorted_values(mut values:Vec<Value>,reverse:bool,keyed:bool,b:&mut Budget,c:&
  if let Some(error)=failure{return Err(error);}
  if keyed{Ok(Value::Array(values.into_iter().map(|mut row|row["value"].take()).collect()))}else{Ok(Value::Array(values))}
 }
+/// Mutable list/dictionary transition over already resolved native source
+/// values. Raw container references survive insertion; the independent
+/// projected operands are used only for equality/order comparisons.
+pub(super) fn mutable_transition(mut data:Value,action:&str,args:&[Value],projected:&Value,projected_args:&[Value],b:&mut Budget,c:&AtomicBool)->Result<Value>{
+ let mut result=Value::Null;
+ if let Some(values)=data.as_array_mut(){match action{
+  "append"=>{arity(args,1)?;values.push(args[0].clone());},
+  "extend"=>{arity(args,1)?;values.extend(sequence(&args[0],false,b,c)?);},
+  "insert"=>{arity(args,2)?;let n=values.len()as i128;let mut index=integer(&args[0],"list insert index must be an integer")?;if index<0{index+=n;}values.insert(index.clamp(0,n)as usize,args[1].clone());},
+  "pop"=>{if args.len()>1{return domain("TypeError","list.pop takes at most one argument");}let i=index_position(args.first().unwrap_or(&json!(-1)),values.len())?;result=values.remove(i);},
+  "remove"=>{arity(args,1)?;let comparison=projected.as_array().ok_or("E_TYPE: source list comparison projection")?;let wanted=projected_args.first().ok_or("E_TYPE: source remove comparison argument")?;let mut found=None;for(i,name)in values.iter().enumerate(){b.charge(1,c)?;if name==&args[0]||comparison.get(i).is_some_and(|v|v==wanted)||eq(comparison.get(i).ok_or("E_INTEGRITY: source list comparison item")?,wanted,b,c)?{found=Some(i);break;}}let Some(i)=found else{return domain("ValueError","list.remove(x): x not in list");};values.remove(i);},
+  "reverse"=>{arity(args,0)?;values.reverse();},
+  "sort"=>{arity(args,1)?;let reverse=args[0].as_bool().ok_or("E_TYPE: source list sort reverse flag")?;let keys=projected.as_array().ok_or("E_TYPE: source list ordering projection")?;if keys.len()!=values.len(){return Err("E_INTEGRITY: source ordering extent".into());}let decorated=values.iter().zip(keys).map(|(value,key)|json!({"value":value,"key":key})).collect::<Vec<_>>();*values=sorted_values(decorated,reverse,true,b,c)?.as_array().cloned().ok_or("E_INTEGRITY: source sort result")?;},
+  "clear"=>{arity(args,0)?;values.clear();},
+  "set"=>{arity(args,2)?;let i=index_position(&args[0],values.len())?;values[i]=args[1].clone();},
+  "delete"=>{arity(args,1)?;let i=index_position(&args[0],values.len())?;values.remove(i);},
+  "slice_set"|"slice_delete"=>{arity(args,if action=="slice_set"{4}else{3})?;let(start,stop,step)=bounded_indices(&args[0],&args[1],&args[2],values.len())?;
+   if action=="slice_set"&&step==1{let replacement=sequence(&args[3],false,b,c)?;let from=start as usize;let to=stop.max(start)as usize;values.splice(from..to,replacement);}
+   else{let mut positions=vec![];let mut i=start;while if step>0{i<stop}else{i>stop}{b.charge(1,c)?;positions.push(i as usize);i=i.checked_add(step).ok_or("E_LIMIT: source mutable slice cursor")?;}
+    if action=="slice_set"{let replacement=sequence(&args[3],false,b,c)?;if replacement.len()!=positions.len(){return domain("ValueError","attempt to assign sequence of different size to extended slice");}for(i,value)in positions.into_iter().zip(replacement){values[i]=value;}}
+    else{positions.sort_unstable_by(|a,z|z.cmp(a));for i in positions{values.remove(i);}}
+   }
+  },
+  _=>return domain("AttributeError","list has no admitted mutable operation"),
+ }}else if let Some(values)=data.as_object_mut(){match action{
+  "clear"=>{arity(args,0)?;values.clear();},
+  "get"|"pop"|"setdefault"=>{if !(1..=2).contains(&args.len()){return domain("TypeError","dictionary method argument count");}let key=text(&args[0],"represented dictionary key must be text")?;let default=args.get(1).cloned().unwrap_or(Value::Null);result=match action{"get"=>values.get(key).cloned().unwrap_or(default),"pop"=>match values.remove(key){Some(value)=>value,None if args.len()==2=>default,None=>return domain("KeyError",key)},_=>values.entry(key.to_owned()).or_insert(default).clone()};},
+  "update"=>{arity(args,1)?;let other=to_dict(&args[0],b,c)?;values.extend(other.as_object().ok_or("E_INTEGRITY: source dictionary update")?.clone());},
+  "set"=>{arity(args,2)?;values.insert(text(&args[0],"represented dictionary key must be text")?.into(),args[1].clone());},
+  "delete"=>{arity(args,1)?;let key=text(&args[0],"represented dictionary key must be text")?;if values.remove(key).is_none(){return domain("KeyError",key);}},
+  _=>return domain("AttributeError","dictionary has no admitted mutable operation"),
+ }}else{return domain("TypeError","mutable source operation requires list or dictionary identity");}
+ Ok(json!({"value":data,"result":result}))
+}
 fn merge_keywords(a:&Value,z:&Value)->Result<Value>{
  let mut a=a.as_object().cloned().ok_or("E_TYPE: prior source keyword binding record")?;
  let Some(z)=z.as_object()else{return domain("TypeError","argument after ** must be a mapping");};

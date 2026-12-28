@@ -66,9 +66,9 @@ fn route(state:&[u8],w:usize,h:usize,from:&[Attachment],to:&[Attachment],c:&Atom
 }
 fn sample_width(path:&[u32],gray:&[u8],w:usize,h:usize,threshold:u8)->usize{
     if path.len()<5{return 0;}
-    let mut widths=Vec::new();let n=path.len();let stride=(n/64).max(1);let end=(n/8).max(2);
+    let mut widths=Vec::new();let n=path.len();let stride=(n/64).max(1);let end=(n/8).max(2);let normal_sample_extent=(n/3).min(w.min(h)/6).max(16);
     for i in (end..n.saturating_sub(end)).step_by(stride){let a=point(path[i.saturating_sub(3)],w);let b=point(path[(i+3).min(n-1)],w);let p=point(path[i],w);let dx=b[0]as f64-a[0]as f64;let dy=b[1]as f64-a[1]as f64;let d=dx.hypot(dy);if d<1.0{continue;}let normal=[-dy/d,dx/d];let mut width=1;
-        for s in [-1.,1.]{let mut previous=p;for k in 1..=16{let x=(p[0]as f64+s*normal[0]*k as f64).round()as isize;let y=(p[1]as f64+s*normal[1]*k as f64).round()as isize;if x<0||y<0||x as usize>=w||y as usize>=h{break;}let q=[x as usize,y as usize];if gray[q[1]*w+q[0]]>threshold{break;}if q!=previous{width+=1;previous=q;}}}widths.push(width);
+        for s in [-1.,1.]{let mut previous=p;for k in 1..=normal_sample_extent{let x=(p[0]as f64+s*normal[0]*k as f64).round()as isize;let y=(p[1]as f64+s*normal[1]*k as f64).round()as isize;if x<0||y<0||x as usize>=w||y as usize>=h{break;}let q=[x as usize,y as usize];if gray[q[1]*w+q[0]]>threshold{break;}if q!=previous{width+=1;previous=q;}}}widths.push(width);
     }widths.sort_unstable();widths.get(widths.len()/2).copied().unwrap_or(0)
 }
 /// A geodesic through a broad dark region or a crossing with a long
@@ -82,8 +82,8 @@ fn covered_ink(path:&[u32],state:&[u8],w:usize,h:usize,width:usize,c:&AtomicBool
 /// pixels are counted once, and unrepresented foreground remains evidence
 /// against the proposed network.
 fn covered_ink_paths(paths:&[(&[u32],usize)],state:&[u8],w:usize,h:usize,c:&AtomicBool)->R<usize>{
-    let mut remaining=HashMap::<u32,u8>::new();let mut queue=VecDeque::new();
-    for &(path,width) in paths{let n=path.len();let end=(n/6).clamp(5,28);let inner=(width+2).min(16) as u8;let outer=(width*3+6).min(24) as u8;
+    let mut remaining=HashMap::<u32,u32>::new();let mut queue=VecDeque::new();
+    for &(path,width) in paths{let n=path.len();let end=(n/6).max(5).min(width.saturating_mul(3).saturating_add(12));let inner=width.saturating_add(2).min(w.min(h)) as u32;let outer=width.saturating_mul(3).saturating_add(6).min(w.min(h)) as u32;
      for (i,&p) in path.iter().enumerate(){let r=if i<end||n-1-i<end{outer}else{inner};if remaining.get(&p).is_none_or(|x|*x<r){remaining.insert(p,r);queue.push_back((p,r));}}}
     let mut steps=0usize;while let Some((p,r))=queue.pop_front(){steps+=1;if steps%512==0{check(c)?;}if r==0||remaining.get(&p).copied()!=Some(r){continue;}for q in neighbors(p,w,h){if state[q as usize]!=3||remaining.get(&q).is_some_and(|&old|old>=r-1){continue;}remaining.insert(q,r-1);queue.push_back((q,r-1));}}
     Ok(remaining.len())
@@ -128,7 +128,7 @@ fn branch_paths(state:&[u8],gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,te
  let mut out=Vec::new();for (id,end) in found{check(c)?;let mut path=vec![end];let mut node=end;while node!=start.pixel{let Some(&p)=parent.get(&node)else{return Ok(None);};if p==node{return Ok(None);}node=p;path.push(node);}path.reverse();
   if path.len()<8{ return Ok(None); }let Some(target)=terminals[&id].iter().find(|a|a.pixel==end).cloned()else{return Ok(None);};
   if tangent(&path,&start,w,true).is_none()||tangent(&path,&target,w,false).is_none(){return Ok(None);}
-  let width=sample_width(&path,gray,w,h,threshold);if width==0||width>12||path.len()<width*3{return Ok(None);}
+  let width=sample_width(&path,gray,w,h,threshold);if width==0||path.len()<width.saturating_mul(3){return Ok(None);}
   let root_arrow=terminal_shape(gray,w,h,threshold,&path,&start,true,width,tol);let target_arrow=terminal_shape(gray,w,h,threshold,&path,&target,false,width,tol);
   out.push(BranchPath{target:id,path,root_contact:start.clone(),target_contact:target,width,root_arrow,target_arrow});
  }Ok(Some(out))
@@ -177,7 +177,7 @@ pub(super) struct Recovery { pub edges:Vec<Value>, pub strokes:Vec<Value>, pub r
 pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[Rect],contours:&[Option<&super::source_enclosed_anchors::Contour>],prior:&[Value],first_stroke_id:usize,memory:u64,c:&AtomicBool)->R<Recovery>{
     if gray.len()!=w.checked_mul(h).ok_or("E_RESOURCE: original source geodesic extent")?||gray.len()>u32::MAX as usize{return Err("E_INTEGRITY: original geodesic raster extent".into());}
     let mut result=Recovery{edges:vec![],strokes:vec![],receipt:Value::Null};
-    if nodes.len()<2||first_stroke_id>=2048{return Ok(result);}
+    if nodes.len()<2{return Ok(result);}
     let mut state=gray.iter().map(|&p|u8::from(p<=threshold)).collect::<Vec<_>>();
     // Remove only actual already observed framed region support. It may
     // otherwise join every incident connector through the same dark border.
@@ -195,7 +195,7 @@ pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[
     // Re-observe the actual pixel path; retain it only if it contributes
     // independently qualified new direction rather than duplicate geometry.
     let informed=prior.iter().filter(|e|(!e["candidateFrom"].is_null()&&!e["candidateTo"].is_null())||e["actualConditionalTerminalDirection"]=="bidirectional-shape-evidence").filter_map(|e|Some((e["candidateNodeIds"][0].as_u64()?as usize,e["candidateNodeIds"][1].as_u64()?as usize))).map(|(a,b)|(a.min(b),a.max(b))).collect::<BTreeSet<_>>();
-    let mut observed=0usize;let mut unqualified=0usize;let mut deferred=0usize;let mut witnesses=Vec::new();let mut receipt_bytes=0u64;
+    let mut observed=0usize;let mut unqualified=0usize;let mut deferred=0usize;let mut witnesses=Vec::new();let mut receipt_bytes=0u64;let mut deferred_competing_receipts=0usize;
     // Sparse path/corridor maps are charged against the available source
     // working grant. Oversized components remain observed but unresolved.
     let component_grant=(memory.saturating_sub((gray.len()as u64).saturating_mul(7))/112).max(1)as usize;
@@ -207,7 +207,7 @@ pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[
             let terminals=terminal_attachments(&state,gray,w,h,threshold,nodes,contours,bounds,tol,c)?;
             if terminals.len()<2{return Ok(());}
             if terminals.len()>2{
-                if first_stroke_id.saturating_add(result.strokes.len()).saturating_add(terminals.len()-1)>=2048{deferred+=1;return Ok(());}
+                if first_stroke_id.checked_add(result.strokes.len()).and_then(|n|n.checked_add(terminals.len()-1)).is_none(){deferred+=1;return Ok(());}
                 if let Some(branch)=recover_branch(&state,gray,w,h,threshold,tol,&terminals,&component,first_stroke_id+result.strokes.len(),component_grant,c)?{
                     let cost=crate::resource::resident_bytes(&json!({"edges":branch.edges,"strokes":branch.strokes,"receipt":branch.receipt}))?.saturating_mul(2);
                     if receipt_bytes.saturating_add(cost)>memory/12{deferred+=1;return Ok(());}receipt_bytes+=cost;
@@ -217,18 +217,18 @@ pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[
                     for e in branch.edges{let a=e["candidateNodeIds"][0].as_u64().unwrap_or(0)as usize;let b=e["candidateNodeIds"][1].as_u64().unwrap_or(0)as usize;if !informed.contains(&(a.min(b),a.max(b))){result.edges.push(e);}}
                     result.strokes.extend(branch.strokes);witnesses.push(branch.receipt);return Ok(());
                 }
-                unqualified+=1;if witnesses.len()<64{witnesses.push(json!({"actualOriginalComponentPixelBounds":bounds,"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalConnectedInkComponentSha256":pin_path(&component,gray),"actualCompetingMeasuredTerminalIds":terminals.keys().collect::<Vec<_>>(),"reason":"shared branch/merge direction not uniquely supported by complete original ink paths and measured terminal shapes; crossing remains unresolved"}));}return Ok(());
+                unqualified+=1;let witness=json!({"actualOriginalComponentPixelBounds":bounds,"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalConnectedInkComponentSha256":pin_path(&component,gray),"actualCompetingMeasuredTerminalIds":terminals.keys().collect::<Vec<_>>(),"reason":"shared branch/merge direction not uniquely supported by complete original ink paths and measured terminal shapes; crossing remains unresolved"});let cost=crate::resource::resident_bytes(&witness)?.saturating_mul(2);if receipt_bytes.saturating_add(cost)<=memory/12{receipt_bytes+=cost;witnesses.push(witness);}else{deferred_competing_receipts+=1;}return Ok(());
             }
             if terminals.values().any(|a|!contact_unique(a,tol)){unqualified+=1;return Ok(());}
             let mut rows=terminals.iter();let (&a,aa)=rows.next().unwrap();let (&b,bb)=rows.next().unwrap();let key=(a.min(b),a.max(b));if informed.contains(&key){return Ok(());}
-            if first_stroke_id+result.strokes.len()>=2048{deferred+=1;return Ok(());}
+            if first_stroke_id.checked_add(result.strokes.len()).is_none(){deferred+=1;return Ok(());}
             let Some(path)=route(&state,w,h,aa,bb,c)? else {unqualified+=1;return Ok(());};
             if path.len()<8{unqualified+=1;return Ok(());}
             let Some(x)=aa.iter().find(|r|r.pixel==path[0])else{return Err("E_INTEGRITY: geodesic first actual attachment".into());};let Some(y)=bb.iter().find(|r|r.pixel==*path.last().unwrap())else{return Err("E_INTEGRITY: geodesic second actual attachment".into());};
             if tangent(&path,x,w,true).is_none()||tangent(&path,y,w,false).is_none(){unqualified+=1;return Ok(());}
-            let width=sample_width(&path,gray,w,h,threshold);if width==0||width>12||path.len()<width*3{unqualified+=1;return Ok(());}
+            let width=sample_width(&path,gray,w,h,threshold);if width==0||path.len()<width.saturating_mul(3){unqualified+=1;return Ok(());}
             let covered=covered_ink(&path,&state,w,h,width,c)?;let outside=component.len().saturating_sub(covered);
-            if outside>width.saturating_mul(2).max(2)&&outside.saturating_mul(100)>component.len().saturating_mul(3){unqualified+=1;if witnesses.len()<64{witnesses.push(json!({"actualOriginalComponentPixelBounds":bounds,"actualCompetingMeasuredTerminalIds":[a,b],"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalGeodesicCorridorCoverage":covered,"actualUnexplainedForegroundPixelCount":outside,"reason":"geodesic does not account for original connected ink; loop, branch or crossing unresolved"}));}return Ok(());}
+            if outside>width.saturating_mul(2).max(2)&&outside.saturating_mul(100)>component.len().saturating_mul(3){unqualified+=1;let witness=json!({"actualOriginalComponentPixelBounds":bounds,"actualCompetingMeasuredTerminalIds":[a,b],"actualOriginalForegroundComponentPixelCount":component.len(),"actualOriginalGeodesicCorridorCoverage":covered,"actualUnexplainedForegroundPixelCount":outside,"reason":"geodesic does not account for original connected ink; loop, branch or crossing unresolved"});let cost=crate::resource::resident_bytes(&witness)?.saturating_mul(2);if receipt_bytes.saturating_add(cost)<=memory/12{receipt_bytes+=cost;witnesses.push(witness);}else{deferred_competing_receipts+=1;}return Ok(());}
             let arrow0=terminal_shape(gray,w,h,threshold,&path,x,true,width,tol);let arrow1=terminal_shape(gray,w,h,threshold,&path,y,false,width,tol);
             let h0=arrow0.as_ref().is_some_and(|v|v["conditionalUniqueMeasuredTerminalArrowShape"]==true);let h1=arrow1.as_ref().is_some_and(|v|v["conditionalUniqueMeasuredTerminalArrowShape"]==true);
             let (from,to,direction)=match(h0,h1,arrow0.is_none(),arrow1.is_none()){
@@ -247,6 +247,6 @@ pub(super) fn recover(gray:&[u8],w:usize,h:usize,threshold:u8,tol:usize,nodes:&[
         })();
         for &i in &component{state[i as usize]=2;}processed?;
     }
-    result.receipt=json!({"schema":"asterion.control.original-pixel-geodesic-connector-recovery/1","actualSourceForegroundComponentCount":observed,"actualAdmittedOriginalGeodesicConnections":result.edges.len(),"actualUnqualifiedOriginalInkComponents":unqualified,"actualResourceDeferredOriginalInkComponents":deferred,"actualCompetingOriginalInkComponentEvidence":witnesses,"actualAxisAlignedRunRequirementRemoved":true,"actualNoSemanticOrPhysicalGraphTruthEstablished":true});
+    result.receipt=json!({"schema":"asterion.control.original-pixel-geodesic-connector-recovery/1","actualSourceForegroundComponentCount":observed,"actualAdmittedOriginalGeodesicConnections":result.edges.len(),"actualUnqualifiedOriginalInkComponents":unqualified,"actualResourceDeferredOriginalInkComponents":deferred,"actualCompetingOriginalInkComponentEvidence":witnesses,"actualResourceDeferredCompetingOriginalInkReceipts":deferred_competing_receipts,"actualAxisAlignedRunRequirementRemoved":true,"actualNoSemanticOrPhysicalGraphTruthEstablished":true});
     Ok(result)
 }

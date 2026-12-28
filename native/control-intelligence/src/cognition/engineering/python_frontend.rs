@@ -14,6 +14,8 @@ mod python_value_calls;
 mod python_protected;
 #[path="python_runtime_closures.rs"]
 mod python_runtime_closures;
+#[path="python_mutable_values.rs"]
+mod python_mutable_values;
 use python_runtime_closures::{CELL,RuntimeCallable,cell_read,cell_write,cell_clear};
 use python_protected::{RUNTIME_SLOT,EXCEPTION_VALUE};
 pub(super) fn exception_class_name(name:&str)->bool{python_protected::exception_class_name(name)}
@@ -441,6 +443,7 @@ struct Compiler<'a> {
     runtime_callables:BTreeMap<String,RuntimeCallable>,
     runtime_dispatch_used:bool,
     runtime_await_used:bool,
+    mutable_source_values:bool,
 }
 impl<'a> Compiler<'a> {
     fn fresh(&mut self) -> String {
@@ -577,20 +580,20 @@ impl<'a> Compiler<'a> {
         let args=formals.iter().zip(values).filter(|(formal,_)|!callbacks.contains_key(*formal)).map(|(_,value)|value).collect::<Vec<_>>();
         Ok(json!({"op":"call","name":id,"args":args}))
     }
-    fn bind_dynamic_signature(&mut self,signature:&Signature,args:&[Value],keywords:&[Value],scope:&Scope,depth:usize)->Result<(Vec<Value>,Vec<Value>),String>{
+    fn bind_dynamic_signature(&mut self,signature:&Signature,owner:&str,args:&[Value],keywords:&[Value],scope:&Scope,depth:usize)->Result<(Vec<Value>,Vec<Value>),String>{
         if args.iter().any(ellipsis)||keywords.iter().any(|k|ellipsis(&k["value"])){return Err("E_SCOPE: dynamic argument expansion containing explicit Ellipsis requires exact sentinel identity".into());}
         let mut bindings=vec![];let mut positional=constant(json!([]));let mut keyword_record=constant(json!({}));
         for node in args{
-            let value=if kind(node)=="Starred"{let value=self.expression(&node["value"],scope,depth+1)?;source_value("sequence",vec![value,constant(json!(false))])}
+            let value=if kind(node)=="Starred"{let value=self.expression(&node["value"],scope,depth+1)?;self.finite_iterable(value,false)}
                 else{json!({"op":"array","items":[self.expression(node,scope,depth+1)?]})};
             let next=json!({"op":"concat","args":[positional,value]});let(b,v)=self.expression_once(next);bindings.push(b);positional=v;
         }
         for keyword in keywords{
             let value=self.expression(&keyword["value"],scope,depth+1)?;
-            let part=if let Some(name)=keyword["arg"].as_str(){json!({"op":"record","fields":BTreeMap::from([(name.to_owned(),value)])})}else{value};
+            let part=if let Some(name)=keyword["arg"].as_str(){json!({"op":"record","fields":BTreeMap::from([(name.to_owned(),value)])})}else{self.source_read(value)};
             let next=source_value("merge_keywords",vec![keyword_record,part]);let(b,v)=self.expression_once(next);bindings.push(b);keyword_record=v;
         }
-        let bound=source_value("bind_call",vec![positional,keyword_record,constant(signature.metadata()?)]);
+        let metadata=if self.mutable_source_values{self.runtime_signature_metadata(signature,owner,depth+1)?}else{constant(signature.metadata()?)};let bound=source_value("bind_call",vec![positional,keyword_record,metadata]);
         let(binding,bound)=self.expression_once(bound);bindings.push(binding);
         let values=(0..signature.parameters().len()).map(|i|at(bound.clone(),json!(i))).collect();
         Ok((bindings,values))
@@ -598,6 +601,7 @@ impl<'a> Compiler<'a> {
     fn signature_call(
         &mut self,
         signature: &Signature,
+        owner:&str,
         args: &[Value],
         keywords: &[Value],
         scope: &Scope,
@@ -605,7 +609,7 @@ impl<'a> Compiler<'a> {
     ) -> Result<(Vec<Value>,Vec<Value>), String> {
         if args.iter().any(|a| kind(a) == "Starred") || keywords.iter().any(|k| k["arg"].is_null())
         {
-            return self.bind_dynamic_signature(signature,args,keywords,scope,depth+1);
+            return self.bind_dynamic_signature(signature,owner,args,keywords,scope,depth+1);
         }
         if args.len() > signature.positional.len() && signature.vararg.is_none() {
             return Err("E_TYPE: too many positional call arguments".into());
@@ -655,7 +659,7 @@ impl<'a> Compiler<'a> {
                 let value = if ellipsis(d) {
                     constant(json!([false, null]))
                 } else {
-                    constant(literal_default(d)?)
+                    self.source_default(owner,n,d)?
                 };
                 values.insert(n.clone(), value);
             }
@@ -689,6 +693,7 @@ impl<'a> Compiler<'a> {
                 let elements = target["elts"]
                     .as_array()
                     .ok_or("E_SYNTAX: unpacking target")?;
+                let value=if self.mutable_source_values{self.source_iterable(value,false)}else{value};
                 let (binding, v) = self.expression_once(value);
                 let checked = self.fresh();
                 let mut result = vec![
@@ -705,6 +710,7 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(result)
             }
+            "Subscript" if self.mutable_source_values=>self.source_mutation_target(target,value,scope,0),
             "Subscript" if kind(&target["value"]) == "Name" => {
                 let n = name(&target["value"]["id"])?;
                 if !owned.contains(&n) {
@@ -752,7 +758,7 @@ impl<'a> Compiler<'a> {
             }
             "Nonlocal"=>self.block(rest,scope,owned,end,depth+1),
             "Global"=>Err("E_SCOPE: original module-global mutation is outside isolated lexical cells".into()),
-            "Delete"=>{let mut bindings=vec![];for target in statement["targets"].as_array().ok_or("E_SYNTAX: original deletion targets")?{let n=name(&target["id"])?;let cell=scope.get(&n).and_then(|v|v.get(CELL)).ok_or("E_SCOPE: source delete requires original lexical cell")?.clone();let alias=self.fresh();bindings.push(json!({"name":alias,"value":cell_clear(cell)}));}let next=self.block(rest,scope,owned,end,depth+1)?;self.statement_continuation(bindings,next)}
+            "Delete"=>{let mut bindings=vec![];for target in statement["targets"].as_array().ok_or("E_SYNTAX: original deletion targets")?{bindings.extend(self.source_delete_target(target,&scope,depth+1)?);}let next=self.block(rest,scope,owned,end,depth+1)?;self.statement_continuation(bindings,next)}
             "Return" => {
                 if statement["value"].is_null() {
                     Ok(constant(Value::Null))
@@ -772,21 +778,20 @@ impl<'a> Compiler<'a> {
             {
                 self.block(rest, scope, owned, end, depth + 1)
             }
-            "Assign" => {
-                let targets = statement["targets"]
-                    .as_array()
-                    .filter(|v| v.len() == 1)
-                    .ok_or("E_UNSUPPORTED: chained assignment may alias mutable values")?;
+            "Expr"=>{let expression=self.expression(&statement["value"],&scope,depth+1)?;let (binding,_)=self.expression_once(expression);let next=self.block(rest,scope,owned,end,depth+1)?;self.statement_continuation(vec![binding],next)},
+            "Assert"=>{let condition=self.expression(&statement["test"],&scope,depth+1)?;let condition=self.source_truth(condition);let error=json!({"op":"source.raise","value":constant(json!({"constructor":"AssertionError","arguments":[],"keywords":{},"sourceDeclaredExceptionalExit":true,"ambientConstructorExecuted":false}))});let next=self.block(rest,scope,owned,end,depth+1)?;Ok(choose(condition,next,error))},
+            "Assign"|"AnnAssign" => {
+                if statement["value"].is_null(){return self.block(rest,scope,owned,end,depth+1);}
+                let targets=if kind(statement)=="AnnAssign"{vec![&statement["target"]]}else{statement["targets"].as_array().filter(|v|!v.is_empty()).ok_or("E_SYNTAX: source assignment targets")?.iter().collect::<Vec<_>>()};
+                if targets.len()>1&&!self.mutable_source_values{return Err("E_UNSUPPORTED: chained source assignment may alias mutable values".into());}
                 let mut references = BTreeSet::new();
                 names_in(&statement["value"], &mut references);
                 for n in references {
                     owned.remove(&n);
                 }
                 let value = self.expression(&statement["value"], &scope, depth + 1)?;
-                let bindings = self.bind_target(&targets[0], value, &mut scope, &mut owned)?;
-                if kind(&targets[0]) == "Name" && kind(&statement["value"]) == "Dict" {
-                    owned.insert(name(&targets[0]["id"])?);
-                }
+                let mut bindings=vec![];let value=if targets.len()>1{let(b,v)=self.expression_once(value);bindings.push(b);v}else{value};
+                for target in &targets{bindings.extend(self.bind_target(target,value.clone(),&mut scope,&mut owned)?);if kind(target)=="Name"&&kind(&statement["value"])=="Dict"&&!self.mutable_source_values{owned.insert(name(&target["id"])?);}}
                 let body = self.block(rest, scope, owned, end, depth + 1)?;
                 self.statement_continuation(bindings, body)
             }
@@ -794,12 +799,13 @@ impl<'a> Compiler<'a> {
                 let n = name(&statement["target"]["id"])?;
                 let left = ordinary_binding(scope.get(&n).ok_or("E_SCOPE: augmented local assignment")?)?;
                 let right = self.expression(&statement["value"], &scope, depth + 1)?;
-                let value = self.binary(kind(&statement["op"]), left, right)?;
+                let value = self.source_augment(left,kind(&statement["op"]),right)?;
                 let bindings =
                     self.bind_target(&statement["target"], value, &mut scope, &mut owned)?;
                 let body = self.block(rest, scope, owned, end, depth + 1)?;
                 self.statement_continuation(bindings, body)
             }
+            "AugAssign" if self.mutable_source_values&&kind(&statement["target"])=="Subscript"=>{let bindings=self.source_augmented_index(statement,&scope,depth+1)?;let next=self.block(rest,scope,owned,end,depth+1)?;self.statement_continuation(bindings,next)},
             "If" => {
                 let condition = self.expression(&statement["test"], &scope, depth + 1)?;
                 let mut yes = statement["body"]
@@ -813,7 +819,7 @@ impl<'a> Compiler<'a> {
                     .clone();
                 no.extend_from_slice(rest);
                 Ok(choose(
-                    truth(condition),
+                    self.source_truth(condition),
                     self.block(&yes, scope.clone(), owned.clone(), end.clone(), depth + 1)?,
                     self.block(&no, scope, owned, end, depth + 1)?,
                 ))
@@ -826,7 +832,7 @@ impl<'a> Compiler<'a> {
                 let done=self.protected_while(statement,&[],scope.clone(),owned.clone(),depth+1)?;
                 self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)
             }
-            "For" if node_contains(&statement["body"],&["Try","Return","Break","Continue","Await"])||statement["orelse"].as_array().is_some_and(|a|!a.is_empty())||scope.values().any(|v|v.get(RUNTIME_SLOT).is_some()||v.get(CELL).is_some())=>{
+            "For" if node_contains(&statement["body"],&["Try","Return","Break","Continue","Await"])||statement["orelse"].as_array().is_some_and(|a|!a.is_empty())||self.mutable_source_values||scope.values().any(|v|v.get(RUNTIME_SLOT).is_some()||v.get(CELL).is_some())=>{
                 let done=self.protected_for(statement,&[],scope.clone(),owned.clone(),depth+1)?;
                 self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)
             }
@@ -913,6 +919,7 @@ impl<'a> Compiler<'a> {
         }
     }
     fn binary(&mut self, operator: &str, left: Value, right: Value) -> Result<Value, String> {
+        if self.mutable_source_values{return Ok(self.source_binary_mutable(left,operator,right));}
         if self.precise_source_values||!matches!(operator,"Add"|"Sub"|"Mult"){
             if !matches!(operator,"Add"|"Sub"|"Mult"|"Div"|"FloorDiv"|"Mod"|"Pow"|"BitAnd"|"BitOr"|"BitXor"|"LShift"|"RShift"){return Err(format!("E_UNSUPPORTED: Python arithmetic {operator}"));}
             return Ok(source_value(&format!("binary.{operator}"),vec![left,right]));
@@ -983,6 +990,7 @@ impl<'a> Compiler<'a> {
     /// its keys may therefore be iterated only for order-independent
     /// identity-key record reconstruction, never arbitrary list/loop order.
     fn finite_iterable(&mut self, value: Value, unordered_record_keys: bool) -> Value {
+        if self.mutable_source_values{return self.source_iterable(value,unordered_record_keys);}
         if matches!(value["op"].as_str(),Some("array"|"range"|"text.chars"|"keys")) || value["op"]=="const"&&value["value"].is_array(){return value;}
         if self.precise_source_values{return source_value("sequence",vec![value,constant(json!(unordered_record_keys))]);}
         let(binding,v)=self.expression_once(value);
@@ -1045,7 +1053,7 @@ impl<'a> Compiler<'a> {
             .rev()
         {
             let c = self.expression(test, &inner, depth + 1)?;
-            body = choose(truth(c), body, constant(json!([])));
+            body = choose(self.source_truth(c), body, constant(json!([])));
         }
         let body = local(
             bindings,
@@ -1058,6 +1066,7 @@ impl<'a> Compiler<'a> {
             let pair = self.fresh();
             let ordinal = self.fresh();
             let result = self.fresh();
+            if self.mutable_source_values{let entries=json!({"op":"map","value":rows,"itemName":pair,"indexName":ordinal,"body":{"op":"record","fields":{"key":at(variable(&pair),json!(0)),"value":at(variable(&pair),json!(1))}}});return Ok(json!({"op":"source.container.dictionary","value":entries}));}
             Ok(
                 json!({"op":"fold","value":rows,"initial":constant(json!({})),"itemName":pair,"indexName":ordinal,"accumulatorName":result,"body":{"op":"merge","replace":true,"args":[variable(&result),{"op":"object","entries":{"op":"array","items":[variable(&pair)]}}]}}),
             )
@@ -1068,7 +1077,7 @@ impl<'a> Compiler<'a> {
     /// Exact unformatted conversion of admitted JSON scalar values. Integer
     /// decimal digits are generated by ordinary native arithmetic and a finite
     /// fold, not delegated to Python or a target-specific string template.
-    fn scalar_text(&mut self,value:Value)->Result<Value,String>{
+    fn scalar_text(&mut self,value:Value)->Result<Value,String>{let value=self.source_project(value);
         let (binding,v)=self.expression_once(value);let state=self.fresh();let item=self.fresh();let index=self.fresh();
         let negative=numeric_compare("lt",v.clone(),constant(json!(0)));
         let magnitude=choose(negative.clone(),json!({"op":"integer","operator":"sub","args":[constant(json!(0)),v.clone()]}),v.clone());
@@ -1089,8 +1098,8 @@ impl<'a> Compiler<'a> {
         let g=&generators[0];if g["is_async"]!=0{return Err("E_UNSUPPORTED: asynchronous generators have host effects".into());}
         let values=self.expression(&g["iter"],scope,depth+1)?;let mut inner=scope.clone();let item=self.fresh();let ordinal=self.fresh();let acc=self.fresh();
         let bindings=self.bind_target(&g["target"],variable(&item),&mut inner,&mut BTreeSet::new())?;
-        let mut predicate=truth(self.expression(&node["elt"],&inner,depth+1)?);
-        for test in g["ifs"].as_array().ok_or("E_SYNTAX: generator filters")?.iter().rev(){predicate=choose(truth(self.expression(test,&inner,depth+1)?),predicate,variable(&acc));}
+        let element=self.expression(&node["elt"],&inner,depth+1)?;let mut predicate=self.source_truth(element);
+        for test in g["ifs"].as_array().ok_or("E_SYNTAX: generator filters")?.iter().rev(){let condition=self.expression(test,&inner,depth+1)?;predicate=choose(self.source_truth(condition),predicate,variable(&acc));}
         let done=if want_any{variable(&acc)}else{json!({"op":"not","value":variable(&acc)})};
         let body=choose(done,variable(&acc),local(bindings,predicate));
         Ok(json!({"op":"fold","value":values,"initial":constant(json!(!want_any)),"itemName":item,"indexName":ordinal,"accumulatorName":acc,"body":body}))
@@ -1121,10 +1130,9 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(if parts.is_empty(){constant(json!(""))}else{json!({"op":"concat","args":parts})})
             }
-            "List" | "Tuple" => Ok(
-                json!({"op":"array","items":node["elts"].as_array().ok_or("E_SYNTAX: sequence literal")?.iter().map(|v|self.expression(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?}),
-            ),
+            "List" | "Tuple" => {let elements=node["elts"].as_array().ok_or("E_SYNTAX: sequence literal")?;let value=if elements.iter().any(|e|kind(e)=="Starred"){let mut parts=vec![];for element in elements{if kind(element)=="Starred"{let value=self.expression(&element["value"],scope,depth+1)?;parts.push(self.finite_iterable(value,false));}else{parts.push(json!({"op":"array","items":[self.expression(element,scope,depth+1)?]}));}}json!({"op":"concat","args":parts})}else{json!({"op":"array","items":elements.iter().map(|v|self.expression(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?})};Ok(if kind(node)=="List"{self.source_new(value)}else{value})},
             "Dict" => {
+                if self.mutable_source_values{return self.source_dictionary(node,scope,depth+1);}
                 let keys = node["keys"].as_array().ok_or("E_SYNTAX: dictionary keys")?;
                 let values = node["values"]
                     .as_array()
@@ -1165,7 +1173,7 @@ impl<'a> Compiler<'a> {
             "IfExp" => {
                 let c = self.expression(&node["test"], scope, depth + 1)?;
                 Ok(choose(
-                    truth(c),
+                    self.source_truth(c),
                     self.expression(&node["body"], scope, depth + 1)?,
                     self.expression(&node["orelse"], scope, depth + 1)?,
                 ))
@@ -1187,9 +1195,9 @@ impl<'a> Compiler<'a> {
                     body = local(
                         vec![binding],
                         if and {
-                            choose(truth(value.clone()), body, value)
+                            choose(self.source_truth(value.clone()), body, value)
                         } else {
-                            choose(truth(value.clone()), value, body)
+                            choose(self.source_truth(value.clone()), value, body)
                         },
                     );
                 }
@@ -1200,7 +1208,7 @@ impl<'a> Compiler<'a> {
                 let op=kind(&node["op"]);
                 if matches!(op,"UAdd"|"USub"|"Invert")&&(self.precise_source_values||op=="Invert"){return Ok(source_value(&format!("unary.{op}"),vec![v]));}
                 match op {
-                    "Not" => Ok(json!({"op":"not","value":truth(v)})),
+                    "Not" => Ok(json!({"op":"not","value":self.source_truth(v)})),
                     "USub" => Ok(
                         json!({"op":"integer","operator":"sub","args":[constant(json!(0)),boolean_number(v)]}),
                     ),
@@ -1224,10 +1232,11 @@ impl<'a> Compiler<'a> {
                 if kind(&node["slice"]) == "Slice" {
                     let mut values=vec![self.expression(&node["value"],scope,depth+1)?];
                     for field in ["lower","upper","step"]{let v=&node["slice"][field];values.push(if v.is_null(){constant(Value::Null)}else{self.expression(v,scope,depth+1)?});}
-                    return Ok(source_value("slice",values));
+                    return Ok(if self.mutable_source_values{let receiver=values.remove(0);self.source_slice(receiver,values)}else{source_value("slice",values)});
                 }
                 let v = self.expression(&node["value"], scope, depth + 1)?;
                 let key = self.expression(&node["slice"], scope, depth + 1)?;
+                if self.mutable_source_values{return Ok(source_value("index",vec![self.source_read(v),key]));}
                 if self.precise_source_values{return Ok(source_value("index",vec![v,key]));}
                 let (a, av) = self.expression_once(v);
                 let (b, bv) = self.expression_once(key);
@@ -1252,7 +1261,7 @@ impl<'a> Compiler<'a> {
                     json!({"op":"at","value":sequence,"key":adjusted}),
                 ))
             }
-            "ListComp" | "DictComp" => self.comprehension(node, scope, depth + 1),
+            "ListComp" | "DictComp" => {let value=self.comprehension(node,scope,depth+1)?;Ok(if kind(node)=="ListComp"{self.source_new(value)}else{value})},
             "Attribute" if matches!(node["attr"].as_str(),Some("args"|"__class__"))=>{
                 let value=self.expression(&node["value"],scope,depth+1)?;let (binding,v)=self.expression_once(value);
                 let projected=choose(is_type(v.clone(),"object"),compare("in",constant(json!(EXCEPTION_VALUE)),json!({"op":"keys","value":v.clone()})),constant(json!(false)));
@@ -1288,8 +1297,8 @@ impl<'a> Compiler<'a> {
             !scope.contains_key("type")&&!self.definitions.contains_key("type")&&kind(&rights[0])=="Name"{
             let class=name(&rights[0]["id"])?;let args=node["left"]["args"].as_array().filter(|v|v.len()==1).ok_or("E_UNSUPPORTED: exact builtin type identity arity")?;
             if !scope.contains_key(&class)&&!self.definitions.contains_key(&class)&&node["left"]["keywords"].as_array().is_some_and(Vec::is_empty){
-                let typ=match class.as_str(){"int"=>"integer","bool"=>"boolean","str"=>"string","dict"=>"object",_=>return Err("E_UNSUPPORTED: Python type identity outside represented JSON classes".into())};
-                let value=self.expression(&args[0],scope,depth+1)?;let same=is_type(value,typ);return Ok(if kind(&ops[0])=="IsNot"{json!({"op":"not","value":same})}else{same});
+                let typ=match class.as_str(){"int"=>"integer","bool"=>"boolean","str"=>"string","dict"=>if self.mutable_source_values{"dict"}else{"object"},"list" if self.mutable_source_values=>"list","tuple" if self.mutable_source_values=>"tuple",_=>return Err("E_UNSUPPORTED: Python type identity outside represented JSON classes".into())};
+                let value=self.expression(&args[0],scope,depth+1)?;let same=self.source_type_is(value,typ);return Ok(if kind(&ops[0])=="IsNot"{json!({"op":"not","value":same})}else{same});
             }
         }
         if ops.len() == 1 && (ellipsis(&node["left"]) || ellipsis(&rights[0])) {
@@ -1343,7 +1352,7 @@ impl<'a> Compiler<'a> {
             let (binding, r) = self.expression_once(right);
             let operator=kind(op);
             let precise=self.precise_source_values&&!literal_set&&matches!(operator,"Eq"|"NotEq"|"Lt"|"LtE"|"Gt"|"GtE"|"In"|"NotIn");
-            let test=if precise{source_value(&format!("compare.{operator}"),vec![last.clone(),r.clone()])}else{match operator{
+            let test=if self.mutable_source_values{if matches!(operator,"Is"|"IsNot"){let same=self.source_same(last.clone(),r.clone());if operator=="IsNot"{json!({"op":"not","value":same})}else{same}}else{self.source_compare(last.clone(),operator,r.clone())}}else if precise{source_value(&format!("compare.{operator}"),vec![last.clone(),r.clone()])}else{match operator{
             "Eq"=>self.equal(last.clone(),r.clone()),"NotEq"=>json!({"op":"not","value":self.equal(last.clone(),r.clone())}),
             "Lt"|"LtE"|"Gt"|"GtE"=>numeric_compare(match kind(op){"Lt"=>"lt","LtE"=>"le","Gt"=>"gt",_=>"ge"},boolean_number(last.clone()),boolean_number(r.clone())),
             "In"|"NotIn"=>{
@@ -1372,6 +1381,7 @@ impl<'a> Compiler<'a> {
             .ok_or("E_SYNTAX: call keywords")?;
         if kind(&node["func"])=="Lambda"{let callable=self.runtime_local_callable(&node["func"],scope,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
         if kind(&node["func"])=="Attribute"{
+            if let Some(method)=node["func"]["attr"].as_str(){if let Some(value)=self.source_mutable_method(node,method,args,keywords,scope,depth+1)?{return Ok(value);}}
             if let Some(method)=node["func"]["attr"].as_str().filter(|name|value_method_name(name)&&(*name!="get"||self.precise_source_values)){
                 return self.value_method(method,node,args,keywords,scope,depth+1);
             }
@@ -1405,7 +1415,7 @@ impl<'a> Compiler<'a> {
         if self.definitions.contains_key(&id) {
             if kind(&self.definitions[&id])=="AsyncFunctionDef"{let callable=self.runtime_named_callable(&id,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
             let signature = Signature::read(&self.definitions[&id])?;
-            let (bindings,values) = self.signature_call(&signature, args, keywords, scope, depth + 1)?;
+            let (bindings,values) = self.signature_call(&signature,&id,args,keywords,scope,depth+1)?;
             return Ok(local(bindings,self.call_bound_function(&id,&signature,values)?));
         }
         // Original resource lowering has already bound the exact source
@@ -1462,8 +1472,9 @@ impl<'a> Compiler<'a> {
                     "int"=>{types.push(is_type(value.clone(),"integer"));types.push(is_type(value.clone(),"boolean"));},
                     "bool"=>types.push(is_type(value.clone(),"boolean")),
                     "str"=>types.push(is_type(value.clone(),"string")),
-                    "list"=>types.push(is_type(value.clone(),"array")),
-                    "dict"=>types.push(is_type(value.clone(),"object")),
+                    "list"=>types.push(self.source_type_is(value.clone(),if self.mutable_source_values{"list"}else{"array"})),
+                    "dict"=>types.push(self.source_type_is(value.clone(),if self.mutable_source_values{"dict"}else{"object"})),
+                    "tuple" if self.mutable_source_values=>types.push(self.source_type_is(value.clone(),"tuple")),
                     "float"=>types.push(json!({"op":"and","items":[is_type(value.clone(),"number"),{"op":"not","value":is_type(value.clone(),"integer")}]})),
                     // Tuple identity is projected into arrays; do not make
                     // a false distinction from the original list class.
@@ -1484,9 +1495,13 @@ impl<'a> Compiler<'a> {
         if eager{self.eager_iterators-=1;}
         let mut values=values?;
         match (id.as_str(), values.len()) {
+            ("len", 1) if self.mutable_source_values=>Ok(source_value("length",vec![self.source_read(values.remove(0))])),
             ("len", 1) => if self.precise_source_values{Ok(source_value("length",values))}else{Ok(json!({"op":"length","value":values.remove(0)}))},
+            ("list",0) if self.mutable_source_values=>Ok(self.source_new(constant(json!([])))),
             ("list" | "tuple", 0) => Ok(constant(json!([]))),
+            ("dict",0) if self.mutable_source_values=>Ok(self.source_empty_dict()),
             ("dict",0)=>Ok(constant(json!({}))),
+            ("dict",1) if self.mutable_source_values=>Ok(self.source_dict(values.remove(0))),
             ("dict",1) if self.precise_source_values=>Ok(source_value("dict",values)),
             ("dict",1)=>{
                 let value=values.remove(0);let(binding,v)=self.expression_once(value);
@@ -1520,8 +1535,10 @@ impl<'a> Compiler<'a> {
             },
             ("sum",1|2)=>{
                 if values.len()==1{values.push(constant(json!(0)));}
+                if self.mutable_source_values{let iterable=values.remove(0);values.insert(0,self.source_iterable(iterable,false));}
                 Ok(source_value("sum",values))
             },
+            ("list"|"tuple",1) if self.mutable_source_values=>{let value=self.source_iterable(values.remove(0),false);Ok(if id=="list"{self.source_new(value)}else{value})},
             ("list" | "tuple",1)if self.precise_source_values=>Ok(source_value("sequence",vec![values.remove(0),constant(json!(false))])),
             ("list" | "tuple", 1) => {
                 let value = values.remove(0);
@@ -1531,10 +1548,10 @@ impl<'a> Compiler<'a> {
                     json!({"op":"assert","condition":is_type(value.clone(),"array"),"value":value,"code":"E_TYPE: collection conversion requires an array or string"}),
                 ))
             }
-            ("bool", 1) => Ok(truth(values.remove(0))),
+            ("bool", 1) => Ok(self.source_truth(values.remove(0))),
             ("str", 1) => {
                 let (binding,v)=self.expression_once(values.remove(0));
-                let ordinary=if self.precise_source_values{source_value("str",vec![v.clone()])}else{self.scalar_text(v.clone())?};
+                let ordinary=if self.precise_source_values||self.mutable_source_values{source_value("str",vec![self.source_project(v.clone())])}else{self.scalar_text(v.clone())?};
                 let special=choose(is_type(v.clone(),"object"),compare("in",constant(json!(EXCEPTION_VALUE)),json!({"op":"keys","value":v.clone()})),constant(json!(false)));
                 Ok(local(vec![binding],choose(special,json!({"op":"source.exception-text","value":at(v,json!(EXCEPTION_VALUE))}),ordinary)))
             },
@@ -1759,6 +1776,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
     let signature = Signature::read(definition)?;
     let params = signature.parameters();
     let intrinsics = compiler_intrinsics(source, &definitions)?;
+    let mutable_source_values=request["nativeSourceResourceOverlay"]!=true&&intrinsics.is_empty()&&definitions.values().any(python_mutable_values::requires_mutable_source);
     let mut compiler = Compiler {
         definitions: &definitions,
         functions: BTreeMap::new(),
@@ -1774,6 +1792,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         specializations:BTreeMap::new(),
         eager_iterators:0,
         runtime_callables:BTreeMap::new(),runtime_dispatch_used:false,runtime_await_used:false,
+        mutable_source_values,
     };
     let scope = compiler.function_scope(&signature, &definition["body"], Scope::new(), true);
     let statements = definition["body"]
@@ -1782,6 +1801,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         .ok_or("E_SYNTAX: source function body")?;
     let (scope,prelude)=compiler.prepare_runtime_frame(&signature,&definition["body"],scope)?;
     let body = local(prelude,compiler.owned_function_body(statements, scope)?);
+    let body=compiler.source_project(body);
     compiler.finish_runtime_dispatch();
     let compiled = program(body, &compiler.functions);
     analysis::pure_closed(&compiled)?;
@@ -1826,6 +1846,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
     binding["actualOriginalCallableSpecializations"]=json!(compiler.specializations);
     binding["actualOriginalRuntimeCallableDeclarations"]=json!(compiler.runtime_callables.keys().collect::<Vec<_>>());
     binding["actualExecutionLocalLexicalCells"]=json!(true);
+    binding["actualOriginalMutableSourceIdentityLowering"]=json!(compiler.mutable_source_values);
     binding["actualSourceCoroutineAwaitCompilerImplemented"]=json!(compiler.runtime_await_used);
     binding["actualSourceEntryAsyncDeclaration"]=json!(kind(definition)=="AsyncFunctionDef");
     if !signature.parameters().iter().any(|p|signature.sentinel(p)){

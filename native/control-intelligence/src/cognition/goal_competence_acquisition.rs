@@ -134,7 +134,7 @@ fn target(q:&Value)->R<(String,Option<Value>,String)>{
     if body["schema"]!="asterion.control.goal-backward-workflow-draft/1"||draft["digest"]!=sha(&body.to_string())||body["externalEffectsAuthorized"]!=false{
         return Err("E_INTEGRITY: exact unresolved goal draft required".into());
     }
-    if let Some(selected)=q.get("selectedGap"){
+    if let Some(selected)=q.get("selectedGap").filter(|v|!v.is_null()){
         let found=body["missingEvidence"].as_array().into_iter().flatten().find(|r|r["node"]==selected["node"]&&r["inputPath"]==selected["inputPath"])
             .ok_or("E_SCOPE: selected acquisition gap no longer exists")?;
         if found["reason"]!="no established producer or original observation"{return Err("E_SCOPE: resolve ambiguous existing evidence before inventing a mechanism".into());}
@@ -198,6 +198,51 @@ fn interface_bindings(fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eou
         bindings.sort_by(|a,b|a["role"].as_str().cmp(&b["role"].as_str()));(score,bindings)
     }).collect())
 }
+/// Enumerate complete typed role correspondence with outcome values excluded.
+/// Unlike the legacy beam, this never silently omits a required construction
+/// field or drops a viable injective mapping because of lexical rank.
+fn adaptive_interface_bindings(fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eouts:&BTreeSet<String>,work:u64,memory:u64,c:&AtomicBool)->R<Vec<(usize,Vec<Value>)>>{
+ let mut roles=Vec::new();
+ for(name,kind)in fit.fields.iter().filter(|(k,_)|!outputs.contains(*k)){
+  let Some(shape)=fit.shapes.get(name)else{return Ok(vec![]);};let mut options=field_options(evaluation,name,shape,true);
+  options.retain(|(n,_)|!eouts.contains(*n));
+  if options.is_empty()&&shape["optional"]==true&&!evaluation.rows.iter().any(|r|r.get(name.as_str()).is_some())&&!eouts.contains(name){options.push((name.as_str(),94));}
+  if options.is_empty(){return Ok(vec![]);}roles.push((name,kind,shape,options));
+ }
+ if roles.is_empty(){return Ok(vec![]);}
+ roles.sort_by_key(|r|(r.3.len(),r.0.to_owned()));
+ // A complete matching is necessary before spending on alternatives.
+ fn augment(i:usize,roles:&[(&String,&String,&Value,Vec<(&str,usize)>)],occupied:&mut BTreeMap<String,usize>,seen:&mut BTreeSet<String>)->bool{
+  for(field,_)in &roles[i].3{if !seen.insert((*field).to_owned()){continue;}let prior=occupied.get(*field).copied();
+   if prior.is_none_or(|j|augment(j,roles,occupied,seen)){occupied.insert((*field).to_owned(),i);return true;}
+  }false
+ }
+ let mut occupied=BTreeMap::new();for i in 0..roles.len(){stop(c)?;if !augment(i,&roles,&mut occupied,&mut BTreeSet::new()){return Ok(vec![]);}}
+ let mut stack=vec![(0usize,0usize,eouts.clone(),Vec::<Value>::new())];let mut out=Vec::new();let mut bytes=0u64;let mut spent=0u64;
+ while let Some((at,score,used,rows))=stack.pop(){
+  stop(c)?;spent+=1;if spent>work{return Err("E_RESOURCE: renewable complete typed role correspondence requires more allocation or exact role evidence".into());}
+  if at==roles.len(){let mut bindings=rows;bindings.sort_by(|a,b|a["role"].as_str().cmp(&b["role"].as_str()));out.push((score,bindings));continue;}
+  let(name,kind,shape,options)=&roles[at];
+  for(field,rank)in options.iter().rev(){
+   if used.contains(*field){continue;}
+   let mut selected=used.clone();selected.insert((*field).to_owned());let mut next=rows.clone();
+   let mut binding=json!({"role":name,"type":kind,"shape":shape,"fitField":name,"evaluationField":field,
+    "correspondenceEvidence":if *rank==100{"exact-label-and-type"}else if *rank==95{"exact-label-observed-interface-variant"}else if *rank==94{"known-original-optional-role-absent-in-all-assessment-records"}else if *rank>0{"overlapping-role-label-and-type"}else{"type-compatible-unresolved-role"}});
+   if *rank==94{binding["evaluationObservedShape"]=json!({"kind":"unobserved","optional":true});binding["evaluationRoleTypeUsedOnlyForOriginalCorrespondence"]=json!(true);}
+   else if let Some(obs)=evaluation.shapes.get(*field).filter(|s|*s!=*shape){binding["evaluationObservedShape"]=obs.clone();binding["evaluationRoleTypeUsedOnlyForOriginalCorrespondence"]=json!(true);}
+   next.push(binding);bytes=bytes.saturating_add(serde_json::to_vec(&json!([selected,next])).map_err(|e|e.to_string())?.len()as u64*4+128);
+   if bytes>memory{return Err("E_RESOURCE: complete typed role mapping alternatives exceed current memory; retain exact role scope for further allocation".into());}
+   stack.push((at+1,score+rank,selected,next));
+  }
+ }
+ out.sort_by(|a,b|b.0.cmp(&a.0).then_with(||json!(a.1).to_string().cmp(&json!(b.1).to_string())));Ok(out)
+}
+fn causal_mapping_basis(q:&Value,mapping:&Value)->Value{
+ if !q["selectedGap"].is_null(){return Value::Null;}
+ let choices=super::experience_kernel::acquisition_gap_choices(&q["goalDraft"]);
+ if let Some(pin)=mapping["actualSelectedCausalGapBasisDigest"].as_str(){return choices.into_iter().find(|r|sha(&r.to_string())==pin).unwrap_or(Value::Null);}
+ if choices.len()==1{choices.into_iter().next().unwrap()}else{Value::Null}
+}
 fn table_ref(t:&Table)->Value{let mut value=json!({"sourceId":t.source,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"partition":t.partition});if t.projection.is_object(){value["actualOriginalRowProjection"]=t.projection.clone();value["actualOriginalRecordOrdinals"]=json!(t.record_ordinals);}value}
 fn exact_record_columns(fit:&Table,evaluation:&Table,required:&Value,variants:bool)->Option<(Vec<Value>,BTreeSet<String>,BTreeSet<String>)>{
     let fields=required["fields"].as_object()?;if fields.is_empty()||fields.len()>16{return None;}
@@ -248,8 +293,17 @@ pub(super) fn mapping_tables(mapping:&Value,eval:bool)->Vec<&Value>{
  let(singular,plural)=if eval{("evaluationTable","evaluationTables")}else{("fitTable","fitTables")};
  mapping[plural].as_array().map(|a|a.iter().collect()).unwrap_or_else(||vec![&mapping[singular]])
 }
-fn mappings_version(q:&Value,ts:&[Table],c:&AtomicBool,variants:bool)->R<Vec<Value>>{
-    let (role,kind,objective)=target(q)?;let goal=terms(&objective);let mut out=Vec::new();
+fn mappings_version(q:&Value,ts:&[Table],c:&AtomicBool,variants:bool,adaptive:bool)->R<Vec<Value>>{
+    let (role,kind,objective)=target(q)?;let mut targets=vec![(role,kind,Value::Null)];
+    if adaptive&&q["selectedGap"].is_null(){
+      let choices=super::experience_kernel::acquisition_gap_choices(&q["goalDraft"]);
+      if !choices.is_empty(){targets=choices.into_iter().filter_map(|basis|Some((basis["unfulfilledObjectiveRole"]["actualPredicateSymbol"].as_str()?.to_owned(),Some(basis["requiredOutputShape"].clone()),basis))).collect();}
+    }
+    let sibling_roles=targets.iter().filter(|(_,_,b)|!b.is_null()).map(|(r,_,_)|canon(r)).collect::<BTreeSet<_>>();
+    let goal=terms(&objective);let mut out=Vec::new();let mut mapping_bytes=0u64;
+    let work=q["grant"]["steps"].as_u64().unwrap_or(100000);let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let bind=|fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eouts:&BTreeSet<String>|if adaptive{adaptive_interface_bindings(fit,evaluation,outputs,eouts,work,memory/4,c)}else{interface_bindings(fit,evaluation,outputs,eouts,c,variants)};
+    for(role,kind,basis)in targets{
     for fit in ts.iter().filter(|t|t.partition=="fit"){
         for evaluation in ts.iter().filter(|t|t.partition=="evaluation"){
             stop(c)?;
@@ -259,16 +313,18 @@ fn mappings_version(q:&Value,ts:&[Table],c:&AtomicBool,variants:bool)->R<Vec<Val
                 if !role.is_empty()&&canon(output)!=canon(&role)||role.is_empty()&&overlap==0{continue;}
                 for(eout,output_score) in field_options(evaluation,output,shape,variants){
                     let observed=&evaluation.shapes[eout];if observed["optional"]==true||!value_kind(observed,kind.as_ref(),variants){continue;}
-                    let outputs=BTreeSet::from([output.clone()]);let eouts=BTreeSet::from([eout.to_owned()]);
-                    for(input_score,inputs) in interface_bindings(fit,evaluation,&outputs,&eouts,c,variants)?{
+                    let mut outputs=BTreeSet::from([output.clone()]);let mut eouts=BTreeSet::from([eout.to_owned()]);
+                    if adaptive{outputs.extend(fit.fields.keys().filter(|k|sibling_roles.contains(&canon(k))).cloned());eouts.extend(evaluation.fields.keys().filter(|k|sibling_roles.contains(&canon(k))).cloned());}
+                    for(input_score,inputs) in bind(fit,evaluation,&outputs,&eouts)?{
                         let mut m=json!({"fieldRole":if role.is_empty(){output}else{&role},"outputType":typ,"outputShape":shape,"fitOutputField":output,"evaluationOutputField":eout,
                             "inputRoles":inputs,"fitTable":table_ref(fit),"evaluationTable":table_ref(evaluation),
                             "originalObjective":objective,"labelsInvented":false,"requiresSeparateMappingReview":true,
                             "separateAcquisitionAndAssessmentSources":true,
                             "evaluationOutcomeValuesUsedInMapping":false,"structuralAndLexicalRoleCorrespondence":true});
                         if !same_shape(observed,shape){m["evaluationOutputObservedShape"]=observed.clone();m["actualOutputRoleCorrespondence"]=json!("exact-label-observed-interface-variant");m["evaluationRoleTypeUsedOnlyForOriginalCorrespondence"]=json!(true);}
+                        if adaptive{m["actualCompleteTypedCorrespondenceEnumeration"]=json!(true);if !basis.is_null(){m["actualSelectedCausalGapBasisDigest"]=json!(sha(&basis.to_string()));m["actualCurrentRoleObligationIdentity"]=basis["actualCurrentRoleObligationIdentity"].clone();m["actualOtherUnfulfilledGoalOutcomeRolesExcludedFromInput"]=json!(sibling_roles);}}
                         m["mappingDigest"]=json!(sha(&m.to_string()));
-                        out.push((overlap*10000+output_score+input_score,m));if out.len()>512{return Err("E_RESOURCE: choose narrower original competence evidence".into());}
+                        if adaptive{mapping_bytes=mapping_bytes.saturating_add(serde_json::to_vec(&m).map_err(|e|e.to_string())?.len()as u64*8);if mapping_bytes>memory/2{return Err("E_RESOURCE: original typed role alternatives exceed the current mapping allocation".into());}}out.push((overlap*10000+output_score+input_score,m));if !adaptive&&out.len()>512{return Err("E_RESOURCE: choose narrower original competence evidence".into());}
                     }
                 }
             }
@@ -276,26 +332,29 @@ fn mappings_version(q:&Value,ts:&[Table],c:&AtomicBool,variants:bool)->R<Vec<Val
             // authored outcome columns. The consumer's actual required
             // record shape supplies role names, never expected values.
             if let Some(required)=kind.as_ref().filter(|s|s["kind"]=="record"){
-                if let Some((bindings,outputs,eouts))=exact_record_columns(fit,evaluation,required,variants){
-                    for(input_score,inputs)in interface_bindings(fit,evaluation,&outputs,&eouts,c,variants)?{
+                if let Some((bindings,mut outputs,mut eouts))=exact_record_columns(fit,evaluation,required,variants){
+                    if adaptive{outputs.extend(fit.fields.keys().filter(|k|sibling_roles.contains(&canon(k))).cloned());eouts.extend(evaluation.fields.keys().filter(|k|sibling_roles.contains(&canon(k))).cloned());}
+                    for(input_score,inputs)in bind(fit,evaluation,&outputs,&eouts)?{
                         let shape=json!({"kind":"record","fields":bindings.iter().filter_map(|r|Some((r["originalOutcomeFieldRole"].as_str()?,r["shape"].clone()))).collect::<BTreeMap<_,_>>()});
                         let mut m=json!({"fieldRole":role,"outputType":"object","outputShape":shape,"structuredOutputBindings":bindings,
                             "fitOutputField":"structured-original-record","evaluationOutputField":"structured-original-record","inputRoles":inputs,
                             "fitTable":table_ref(fit),"evaluationTable":table_ref(evaluation),"originalObjective":objective,
                             "recordShapeFromOriginalConsumerContract":true,"labelsInvented":false,"requiresSeparateMappingReview":true,
                             "separateAcquisitionAndAssessmentSources":true,"evaluationOutcomeValuesUsedInMapping":false,"structuralAndLexicalRoleCorrespondence":true});
-                        m["mappingDigest"]=json!(sha(&m.to_string()));out.push((input_score+bindings.len()*100,m));
-                        if out.len()>512{return Err("E_RESOURCE: choose narrower original structured competence evidence".into());}
+                        if adaptive{m["actualCompleteTypedCorrespondenceEnumeration"]=json!(true);if !basis.is_null(){m["actualSelectedCausalGapBasisDigest"]=json!(sha(&basis.to_string()));m["actualCurrentRoleObligationIdentity"]=basis["actualCurrentRoleObligationIdentity"].clone();m["actualOtherUnfulfilledGoalOutcomeRolesExcludedFromInput"]=json!(sibling_roles);}}
+                        m["mappingDigest"]=json!(sha(&m.to_string()));if adaptive{mapping_bytes=mapping_bytes.saturating_add(serde_json::to_vec(&m).map_err(|e|e.to_string())?.len()as u64*8);if mapping_bytes>memory/2{return Err("E_RESOURCE: original structured role alternatives exceed the current mapping allocation".into());}}out.push((input_score+bindings.len()*100,m));
+                        if !adaptive&&out.len()>512{return Err("E_RESOURCE: choose narrower original structured competence evidence".into());}
                     }
                 }
             }
         }
     }
+    }
     let mut out=coalesce_exact_mappings(out);
     out.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1["mappingDigest"].as_str().cmp(&b.1["mappingDigest"].as_str())));
-    Ok(out.into_iter().take(128).map(|(_,m)|m).collect())
+    if adaptive{let extent=serde_json::to_vec(&out).map_err(|e|e.to_string())?.len()as u64*8;if extent>memory/2{return Err("E_RESOURCE: original typed role alternatives exceed the current mapping allocation".into());}Ok(out.into_iter().map(|(_,m)|m).collect())}else{Ok(out.into_iter().take(128).map(|(_,m)|m).collect())}
 }
-fn mappings(q:&Value,ts:&[Table],c:&AtomicBool)->R<Vec<Value>>{mappings_version(q,ts,c,true)}
+fn mappings(q:&Value,ts:&[Table],c:&AtomicBool)->R<Vec<Value>>{mappings_version(q,ts,c,true,true)}
 fn cases(table:&Table,m:&Value,eval:bool)->R<Vec<Value>>{
     let mut output=Vec::new();let mut known=BTreeMap::new();
     let output_field=st(m,if eval{"evaluationOutputField"}else{"fitOutputField"})?;
@@ -582,7 +641,7 @@ fn resume_whole_fit_replay(state:&mut Value,program:&Value,fit:&[Value],g:&Value
 pub(super) fn original_assessment_cases(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
     let t=tables(q,c)?;let m=mappings(q,&t,c)?;
     if let Some(mapping)=m.iter().find(|r|r["mappingDigest"]==q["selectedMappingDigest"]){return cohort_cases(&t,mapping,true);}
-    let legacy=tables_version(q,c,false)?;let options=mappings_version(q,&legacy,c,false)?;
+    let legacy=tables_version(q,c,false)?;let options=mappings_version(q,&legacy,c,false,false)?;
     let mapping=options.iter().find(|r|r["mappingDigest"]==q["selectedMappingDigest"]).ok_or("E_SCOPE: exact selected revised assessment mapping")?;
     cohort_cases(&legacy,mapping,true)
 }
@@ -813,13 +872,13 @@ fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value]
 }
 
 fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
- let (role,shape,objective)=target(q)?;let body=&q["goalDraft"]["body"];
+ let (mut role,mut shape,objective)=target(q)?;let basis=causal_mapping_basis(q,mapping);if !basis.is_null(){role=basis["unfulfilledObjectiveRole"]["actualPredicateSymbol"].as_str().unwrap_or(&role).to_owned();shape=Some(basis["requiredOutputShape"].clone());}let body=&q["goalDraft"]["body"];
  let consumer=if let Some(g)=q.get("selectedGap"){body["nodes"].as_array().into_iter().flatten().find(|n|n["id"]==g["node"]).map(|n|json!({"capabilityDigest":n["capabilityDigest"],"inputPath":g["inputPath"]})).unwrap_or(Value::Null)}else{Value::Null};
- Ok(json!({"originalObjectiveSha256":sha(&objective),"goalLogicalRole":role,"mappedOutcomeRole":mapping["fieldRole"],"originalRequiredShape":shape,"outputShape":mapping["outputShape"],"originalConsumerContract":consumer}))
+ let mut result=json!({"originalObjectiveSha256":sha(&objective),"goalLogicalRole":role,"mappedOutcomeRole":mapping["fieldRole"],"originalRequiredShape":shape,"outputShape":mapping["outputShape"],"originalConsumerContract":consumer});if !mapping["actualCurrentRoleObligationIdentity"].is_null(){result["actualCurrentRoleObligationIdentity"]=mapping["actualCurrentRoleObligationIdentity"].clone();}Ok(result)
 }
 fn witness_pins(table:&Value)->BTreeSet<String>{std::iter::once(table["sourceSha256"].as_str()).flatten().chain(table["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
-    stop(c)?;let mut ts=tables(q,c)?;let mut choices=mappings(q,&ts,c)?;let mut variant_interface=true;
+    stop(c)?;let mut ts=tables(q,c)?;let mut choices=match mappings(q,&ts,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")&&q["scopeDigest"].is_string()=>mappings_version(q,&ts,c,true,false)?,Err(e)=>return Err(e)};let mut variant_interface=true;
     let discovered=super::source_operator_corpus::discover(q,c)?;
     let retained_relational=relational_donors::scope_pins(q);
     if !q["priorFailureLearningReceipt"].is_null(){let prior=checkpoint(&q["priorFailureLearningReceipt"])?;if prior["schema"]!="asterion.control.original-competence-failure/1"||prior["externalEffectsAuthorized"]!=false||q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: exact owner-reviewed prior failed competence required".into());}}
@@ -839,9 +898,14 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         // Reopen a previously owner-reviewed exact fixed-role mapping under
         // its original enumeration. Newly discovered variant roles cannot
         // silently alter the prior approved source selection or cursor.
-        let old_tables=tables_version(q,c,false)?;let old_choices=mappings_version(q,&old_tables,c,false)?;let old_scope=scope_for(&old_choices);
+        let prior_variant_choices=mappings_version(q,&ts,c,true,false)?;let prior_variant_scope=scope_for(&prior_variant_choices);
+        if !historical_cursor&&q["scopeDigest"]==prior_variant_scope&&prior_variant_choices.iter().any(|m|m["mappingDigest"]==selected){
+            choices=prior_variant_choices;scope=prior_variant_scope;
+        }else{
+        let old_tables=tables_version(q,c,false)?;let old_choices=mappings_version(q,&old_tables,c,false,false)?;let old_scope=scope_for(&old_choices);
         if q["scopeDigest"]!=old_scope||!old_choices.iter().any(|m|m["mappingDigest"]==selected){return Err("E_SCOPE: original source competence mapping changed".into());}
         ts=old_tables;choices=old_choices;scope=old_scope;variant_interface=false;
+        }
     }
     let mapping=choices.iter().find(|m|m["mappingDigest"]==selected).ok_or("E_SCOPE: unreviewed original competence mapping")?;
     // New reviewed studies enumerate every currently admitted source role;
@@ -851,7 +915,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     let structural_rank_revision=if structural_inventory{json!(sha(&json!([mapping["mappingDigest"],q["actualContinualExperienceMemory"]["digest"],q["skills"].as_object().into_iter().flatten().map(|(n,c)|json!([n,c["digest"]])).collect::<Vec<_>>(),q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|&r["witnessDigest"]).collect::<Vec<_>>(),q["actualHostRevalidatedNativeOutcomeStudies"],q["actualHostNativeCaseCoverageTransportComplete"]]).to_string()))}else{Value::Null};
     let mut structural_rank=if structural_inventory&&q["checkpoint"]["body"]["actualStructuralRankRevision"]==structural_rank_revision{q["checkpoint"]["body"]["actualStructuralSkillRankOrder"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>())}else{None};
     let structural_fit=if structural_inventory&&structural_rank.is_none(){Some(cohort_cases(&ts,mapping,false)?)}else{None};
-    let causal_basis=if q["selectedGap"].is_null(){super::experience_kernel::selected_gap_basis(&q["goalDraft"]).unwrap_or(Value::Null)}else{Value::Null};
+    let causal_basis=causal_mapping_basis(q,mapping);if mapping["actualSelectedCausalGapBasisDigest"].is_string()&&causal_basis.is_null(){return Err("E_SCOPE: exact selected typed causal acquisition role changed".into());}
     let gap_construction_pins=causal_basis["originalIndependentSourcePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
     if mapping_tables(mapping,true).iter().any(|r|!witness_pins(r).is_disjoint(&gap_construction_pins)){return Err("E_SCOPE: actual causal-gap construction observations cannot also qualify the new executable".into());}
 

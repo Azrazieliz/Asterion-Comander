@@ -1342,7 +1342,8 @@ mod long_form_synthesis;
 pub(super) fn long_form_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{long_form_synthesis::begin(s,grant,cancel)}
 pub(super) fn long_form_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{long_form_synthesis::finish(s,grant,cancel)}
 pub(super) fn long_form_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(detail)=long_form_synthesis::observe(s,budget,cancel){if s.answers.is_object(){s.answers["longFormReassessmentError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
-pub(super) fn topic_first(s:&mut Interaction)->Result<bool,String>{topic_synthesis::begin(s)}
+pub(super) fn topic_reference_sources(meaning:&Value)->BTreeSet<String>{let mut roots=discourse_history::reference_sources(meaning);roots.extend(role_discourse::roots(meaning));roots.extend(multilingual_references::roots(meaning));roots}
+pub(super) fn topic_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{topic_synthesis::begin(s,grant,c)}
 pub(super) fn topic_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{topic_synthesis::finish(s,grant,cancel)}
 
 /// An independently evaluated unknown/conflict is still a conversational

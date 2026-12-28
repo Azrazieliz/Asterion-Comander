@@ -84,7 +84,7 @@ impl IdentityLower<'_>{
  pub(super) fn mutable_collection_call(&mut self,func:&Value,call:&Value,pre:&mut Vec<String>)->R<Option<String>>{
   if k(func)!="Attribute"{return Ok(None);}
   let action=func["attr"].as_str().unwrap_or("");
-  if !matches!(action,"append"|"extend"|"remove"|"pop"|"insert"|"clear"|"get"|"setdefault"|"update"){return Ok(None);}
+  if !matches!(action,"append"|"extend"|"remove"|"pop"|"insert"|"clear"|"get"|"setdefault"|"update"|"reverse"|"sort"){return Ok(None);}
   let receiver=&func["value"];
   // A scalar path/string may have a potential lexical reference but the
   // source class shape or a direct local mutation must justify this route.
@@ -105,7 +105,8 @@ impl IdentityLower<'_>{
    let mut items=vec![];if let Some(value)=arguments.first(){items.push(format!("**({value})"));}
    for kw in keywords{let key=kw["arg"].as_str().ok_or("E_SCOPE: original dictionary update keyword")?;let value=self.materialize_shared_reference(&kw["value"],pre)?;items.push(format!("{}: {value}",quote(key)));}
    arguments=vec![format!("{{{}}}",items.join(", "))];
-  }else if !keywords.is_empty(){return Err("E_TYPE: original mutable collection method keyword arguments".into());}
+  }else if action=="sort"{if !arguments.is_empty()||keywords.len()>1||keywords.iter().any(|k|k["arg"]!="reverse"){return Err("E_SCOPE: original shared list sort requires no callable key and optional reverse flag".into());}let reverse=if let Some(keyword)=keywords.first(){let value=self.materialize(&keyword["value"],pre)?;format!("bool({value})")}else{"False".into()};arguments=vec![reverse];}
+  else if !keywords.is_empty(){return Err("E_TYPE: original mutable collection method keyword arguments".into());}
   Ok(Some(self.apply_collection(&reference,action,arguments,pre)))
  }
  pub(super) fn mutable_collection_assignment(&mut self,target:&Value,value:&str,pre:&mut Vec<String>)->R<bool>{

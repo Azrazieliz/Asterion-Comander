@@ -169,8 +169,9 @@ fn prepare_inference(s:&Interaction,plan:Option<&Value>,scene:Option<&Value>,gra
  let aliases=grounding::aliases(&graph,&available,s,work,c)?;
  let declared=graph.declared_source_operator_inventory(&available,&s.knowledge,s.time,work,c)?;
  let declared_possible=!declared.is_empty();
+ let bank=super::meaning_context::original_rule_bank(s);let previously_acquired=bank["body"]["slots"].as_array().is_some_and(|slots|slots.iter().any(|r|r["incumbent"].is_object()));
  let learning_possible=graph.sources.iter().filter(|(id,pin)|available.contains(*id)&&pin.sha256.is_some()&&pin.modality!=semantic::meaning_graph::Modality::OwnerUtterance).map(|(_,p)|&p.root).collect::<BTreeSet<_>>().len()>=4;
- if learning_possible&&*work>0{
+ if (learning_possible||previously_acquired)&&*work>0{
   let mut learning_work=*work/4;let initial=learning_work;
   let acquired=graph.independently_grounded_source_roles(&available,&s.knowledge,s.time,&mut learning_work,c)?;
   *work=work.saturating_sub(initial.saturating_sub(learning_work));
@@ -179,8 +180,8 @@ fn prepare_inference(s:&Interaction,plan:Option<&Value>,scene:Option<&Value>,gra
  }
  inventory.extend(declared);
  if inventory.is_empty()||*work==0{return Ok(None);}
- let bank=super::meaning_context::original_rule_bank(s);let max_bank=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/64;
- Ok(Some(SharedInference{graph,available,inventory,aliases,learning_possible:learning_possible||declared_possible,bank,max_bank}))
+ let max_bank=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/64;
+ Ok(Some(SharedInference{graph,available,inventory,aliases,learning_possible:learning_possible||declared_possible||previously_acquired,bank,max_bank}))
 }
 fn infer(s:&mut Interaction,queries:&[Atom],plan:Option<&Value>,explain:bool,grant:&Value,c:&AtomicBool)->Result<Option<(Value,String)>,String>{
  let mut work=grant["work"].as_u64().unwrap_or(0)/4;

@@ -96,39 +96,14 @@ fn completion(mut args:Vec<Value>,failed:bool,b:&mut Budget,c:&AtomicBool)->Resu
  if failed{out["exception"]=result;}
  Ok(out)
 }
-fn mutable_operation(mut data:Value,action:&str,arguments:&[Value],heap:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value>{
- let mut result=Value::Null;
- if let Some(values)=data.as_array_mut(){
-  match action{
-   "append"=>{arity(arguments,1)?;values.push(arguments[0].clone());},
-   "extend"=>{arity(arguments,1)?;values.extend(sequence(&arguments[0],false,b,c)?);},
-   "remove"=>{arity(arguments,1)?;let mut index=None;let expected=project(&arguments[0],heap,&mut std::collections::BTreeSet::new(),0,b,c)?;for(i,v)in values.iter().enumerate(){let actual=project(v,heap,&mut std::collections::BTreeSet::new(),0,b,c)?;if eq(&actual,&expected,b,c)?{index=Some(i);break;}}let Some(i)=index else{return domain("ValueError","list.remove(x): x not in list");};values.remove(i);},
-   "insert"=>{arity(arguments,2)?;let n=values.len()as i128;let mut i=integer(&arguments[0],"list index must be integer")?;if i<0{i+=n;}let i=i.clamp(0,n)as usize;values.insert(i,arguments[1].clone());},
-   "pop"=>{if arguments.len()>1{return domain("TypeError","list.pop takes at most one argument");}let i=index_position(arguments.first().unwrap_or(&json!(-1)),values.len())?;result=values.remove(i);},
-   "clear"=>{arity(arguments,0)?;values.clear();},
-   "set"=>{arity(arguments,2)?;let i=index_position(&arguments[0],values.len())?;values[i]=arguments[1].clone();},
-   "delete"=>{arity(arguments,1)?;let i=index_position(&arguments[0],values.len())?;values.remove(i);},
-   _=>return domain("AttributeError","original list has no admitted mutable operation"),
-  }
- }else if let Some(values)=data.as_object_mut(){
-  match action{
-   "clear"=>{arity(arguments,0)?;values.clear();},
-   "get"|"pop"|"setdefault"=>{if !(1..=2).contains(&arguments.len()){return domain("TypeError","dictionary method argument count");}
-    let key=text(&arguments[0],"represented mutable dictionary key must be text")?;
-    let default=arguments.get(1).cloned().unwrap_or(Value::Null);
-    result=match action{
-     "get"=>values.get(key).cloned().unwrap_or(default),
-     "pop"=>match values.remove(key){Some(value)=>value,None if arguments.len()==2=>default,None=>return domain("KeyError",key)},
-     _=>values.entry(key.to_owned()).or_insert(default).clone(),
-    };
-   },
-   "update"=>{arity(arguments,1)?;let other=to_dict(&arguments[0],b,c)?;values.extend(other.as_object().ok_or("E_INTEGRITY: source mapping conversion")?.clone());},
-   "set"=>{arity(arguments,2)?;values.insert(text(&arguments[0],"represented mutable dictionary key must be text")?.into(),arguments[1].clone());},
-   "delete"=>{arity(arguments,1)?;let key=text(&arguments[0],"represented mutable dictionary key must be text")?;if values.remove(key).is_none(){return domain("KeyError",key);}},
-   _=>return domain("AttributeError","original dictionary has no admitted mutable operation"),
-  }
- }else{return domain("TypeError","source mutable collection operation requires a list or dictionary");}
- Ok(json!({"value":data,"result":result}))
+fn mutable_operation(data:Value,action:&str,arguments:&[Value],heap:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value>{
+ let (projected,projected_args)=if matches!(action,"remove"|"sort"){
+  (project(&data,heap,&mut std::collections::BTreeSet::new(),0,b,c)?,arguments.iter().map(|value|project(value,heap,&mut std::collections::BTreeSet::new(),0,b,c)).collect::<Result<Vec<_>>>()?)
+ }else{(Value::Null,vec![])};
+ // Shared source object heaps and the direct lexical VM use the same
+ // ordinary source collection transition kernel; only identity storage
+ // and projection differ between the execution carriers.
+ super::mutable_transition(data,action,arguments,&projected,&projected_args,b,c)
 }
 pub(super) fn execute(op:&str,mut args:Vec<Value>,b:&mut Budget,c:&AtomicBool)->Result<Value>{
  match op{

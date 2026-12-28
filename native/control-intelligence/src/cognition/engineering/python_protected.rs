@@ -17,7 +17,7 @@ fn protected(v:Value)->Value{json!({"op":"source.try","value":v})}
 // every constant, record assembly or state-preserving assignment.
 fn can_source_raise(v:&Value)->bool{
  if v["op"]=="const"{return false;}
- if matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"call")){return true;}
+ if v["op"].as_str().is_some_and(|op|op.starts_with("source.container."))||matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"call")){return true;}
  if v["op"]=="assert"&&v["code"].as_str().is_some_and(|s|s.starts_with("PYTHON_DECLARED_RAISE:")){return true;}
  match v{Value::Array(a)=>a.iter().any(can_source_raise),Value::Object(o)=>o.values().any(can_source_raise),_=>false}
 }
@@ -164,6 +164,12 @@ impl Compiler<'_>{
     }
    }
   }
+  if self.mutable_source_values{
+   let completed=self.protected_block(statements,scope,BTreeSet::new(),0)?;let (binding,completed)=self.expression_once(completed);
+   let invalid=json!({"op":"assert","condition":constant(json!(false)),"value":constant(Value::Null),"code":"E_SCOPE: original loop completion escaped function boundary"});
+   let normal=choose(is_completion(completed.clone(),"normal"),constant(Value::Null),invalid);let result=choose(is_completion(completed.clone(),"return"),field(completed.clone(),"value"),normal);
+   return Ok(local(vec![binding],choose(is_completion(completed.clone(),"raise"),raise(field(completed,"exception")),result)));
+  }
   self.block(statements,scope,BTreeSet::new(),End::Null,0)
  }
  /// Exact ordinary source raise descriptors. Literal declarations retain
@@ -289,7 +295,17 @@ impl Compiler<'_>{
  /// Finite iteration carries actual lexical completion in a native
  /// recurrence; break/return/raise stop without scanning unused suffixes.
  /// Every successful iteration is retained if a later one throws.
+ fn protected_for_mutable(&mut self,statement:&Value,rest:&[Value],scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
+  let sequence=self.expression(&statement["iter"],&scope,depth+1)?;let iterator=self.source_iterator(sequence);let (initial_binding,initial)=self.expression_once(protected(iterator));
+  let iterator_name=self.fresh();let i_name=self.fresh();let carry_name=self.fresh();let iterator=variable(&iterator_name);let index=variable(&i_name);let prior=variable(&carry_name);let loop_id=format!("$python-source-mutable-for:{}",self.fresh());
+  let original=restore(&scope,prior.clone());let mut inner=original.clone();let (next_binding,next)=self.expression_once(protected(self.source_next(iterator.clone(),index.clone())));let current=field(next.clone(),"value");let item=field(current.clone(),"item");let mut loop_owned=BTreeSet::new();let target=self.bind_target(&statement["target"],item,&mut inner,&mut loop_owned)?;
+  let body=self.protected_block(statement["body"].as_array().ok_or("E_SYNTAX: original mutable iteration body")?,inner,loop_owned,depth+1)?;let (body_binding,body_done)=self.expression_once(local(target,body));let normalized=self.normalize_continue(body_done);let (done_binding,done)=self.expression_once(normalized);let next_index=json!({"op":"integer","operator":"add","args":[index.clone(),constant(json!(1))]});
+  let repeat=json!({"op":"call","name":loop_id,"args":[iterator.clone(),next_index,done.clone()]});let step=local(vec![body_binding,done_binding],choose(is_completion(done.clone(),"normal"),repeat,done));
+  let failure=raised(field(next.clone(),"exception"),&original);let next_step=local(vec![next_binding],choose(accepted(next),choose(field(current,"done"),prior.clone(),step),failure));let body=choose(is_completion(prior.clone(),"normal"),next_step,prior);
+  let done=self.recurrence(loop_id,vec![iterator_name,i_name,carry_name],body,vec![field(initial.clone(),"value"),constant(json!(0)),normal(&scope)])?;let run=self.complete_loop_else(done,statement,rest,&scope,owned,depth+1)?;Ok(local(vec![initial_binding],choose(accepted(initial.clone()),run,raised(field(initial,"exception"),&scope))))
+ }
  pub(super) fn protected_for(&mut self,statement:&Value,rest:&[Value],scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
+  if self.mutable_source_values{return self.protected_for_mutable(statement,rest,scope,owned,depth+1);}
   let sequence=self.expression(&statement["iter"],&scope,depth+1)?;
   let sequence=self.finite_iterable(sequence,false);
   let (sequence_binding,sequence)=self.expression_once(protected(sequence));
@@ -318,7 +334,7 @@ impl Compiler<'_>{
  pub(super) fn protected_while(&mut self,statement:&Value,rest:&[Value],scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
   let carry_name=self.fresh();let prior=variable(&carry_name);let loop_id=format!("$python-source-while:{}",self.fresh());
   let inner=restore(&scope,prior.clone());
-  let condition=truth(self.expression(&statement["test"],&inner,depth+1)?);
+  let condition=self.expression(&statement["test"],&inner,depth+1)?;let condition=self.source_truth(condition);
   let (condition_binding,condition)=self.expression_once(protected(condition));
   let body=self.protected_block(statement["body"].as_array().ok_or("E_SYNTAX: protected while body")?,inner.clone(),BTreeSet::new(),depth+1)?;
   let normalized=self.normalize_continue(body);
@@ -329,6 +345,11 @@ impl Compiler<'_>{
   let body=choose(is_completion(prior.clone(),"normal"),body,prior);
   let done=self.recurrence(loop_id,vec![carry_name],body,vec![normal(&scope)])?;
   self.complete_loop_else(done,statement,rest,&scope,owned,depth+1)
+ }
+ fn protected_mutable_targets(&mut self,targets:&[Value],assigned:Value,mut scope:Scope,mut owned:BTreeSet<String>,rest:&[Value],depth:usize)->Result<Value,String>{
+  let Some((target,remaining))=targets.split_first()else{return self.protected_block(rest,scope,owned,depth+1);};let before=scope.clone();
+  let bindings=self.bind_target(target,assigned.clone(),&mut scope,&mut owned)?;let completion=local(bindings,normal(&scope));let (binding,result)=self.expression_once(protected(completion));let resumed=restore(&scope,field(result.clone(),"value"));
+  let next=self.protected_mutable_targets(remaining,assigned,resumed,owned,rest,depth+1)?;let failure=raised(field(result.clone(),"exception"),&before);self.statement_continuation(vec![binding],choose(accepted(result),next,failure))
  }
  pub(super) fn protected_block(&mut self,statements:&[Value],mut scope:Scope,mut owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
   if depth>256{return Err("E_RESOURCE: protected Python statement nesting".into());}
@@ -341,7 +362,7 @@ impl Compiler<'_>{
     if !can_source_raise(&value){let bindings=self.bind_target(&target,value,&mut scope,&mut owned)?;let next=self.protected_block(rest,scope,owned,depth+1)?;return self.statement_continuation(bindings,next);}
     let (b,result)=self.expression_once(protected(value));let failure=raised(field(result.clone(),"exception"),&scope);let bindings=self.bind_target(&target,field(result.clone(),"value"),&mut scope,&mut owned)?;let next=self.protected_block(rest,scope,owned,depth+1)?;self.statement_continuation(vec![b],choose(accepted(result),local(bindings,next),failure))
    },
-   "Delete"=>{let mut bindings=vec![];for target in statement["targets"].as_array().ok_or("E_SYNTAX: protected deletion targets")?{let n=name(&target["id"])?;let cell=scope.get(&n).and_then(|v|v.get(CELL)).ok_or("E_SCOPE: protected deletion requires original lexical cell")?.clone();let alias=self.fresh();bindings.push(json!({"name":alias,"value":cell_clear(cell)}));}let next=self.protected_block(rest,scope,owned,depth+1)?;self.statement_continuation(bindings,next)},
+   "Delete"=>{let mut bindings=vec![];for target in statement["targets"].as_array().ok_or("E_SYNTAX: protected deletion targets")?{bindings.extend(self.source_delete_target(target,&scope,depth+1)?);}let (b,result)=self.expression_once(protected(local(bindings,constant(Value::Null))));let failure=raised(field(result.clone(),"exception"),&scope);let next=self.protected_block(rest,scope,owned,depth+1)?;self.statement_continuation(vec![b],choose(accepted(result),next,failure))},
    "Expr" if kind(&statement["value"])=="Constant"&&statement["value"]["value"].is_string()=>self.protected_block(rest,scope,owned,depth+1),
    "Expr"=>{
     let value=self.expression(&statement["value"],&scope,depth+1)?;
@@ -352,10 +373,13 @@ impl Compiler<'_>{
     Ok(local(vec![b],choose(accepted(result),next,failure)))
    },
    "Assign"|"AnnAssign"=>{
+    if self.mutable_source_values{if statement["value"].is_null(){return self.protected_block(rest,scope,owned,depth+1);}let targets=if kind(statement)=="Assign"{statement["targets"].as_array().filter(|v|!v.is_empty()).ok_or("E_SYNTAX: original protected assignment targets")?.clone()}else{vec![statement["target"].clone()]};
+     let value=self.expression(&statement["value"],&scope,depth+1)?;let (binding,result)=self.expression_once(protected(value));let assigned=field(result.clone(),"value");let failure=raised(field(result.clone(),"exception"),&scope);let next=self.protected_mutable_targets(&targets,assigned,scope,owned,rest,depth+1)?;return self.statement_continuation(vec![binding],choose(accepted(result),next,failure));}
     let target=if kind(statement)=="Assign"{statement["targets"].as_array().filter(|a|a.len()==1).map(|a|&a[0]).ok_or("E_SCOPE: protected chained Python assignment")?}else{&statement["target"]};
     if statement["value"].is_null(){return self.protected_block(rest,scope,owned,depth+1);}
     if kind(target)=="Name"&&target["id"].as_str().and_then(|n|scope.get(n)).is_some_and(|v|v.get(OPTIONAL).is_some()){return Err("E_SCOPE: protected rebind of source omitted-argument slot requires dynamic optional identity".into());}
     let value=self.expression(&statement["value"],&scope,depth+1)?;
+    if self.mutable_source_values&&kind(target)=="Subscript"{let bindings=self.source_mutation_target(target,value,&scope,depth+1)?;let(b,result)=self.expression_once(protected(local(bindings,constant(Value::Null))));let failure=raised(field(result.clone(),"exception"),&scope);let next=self.protected_block(rest,scope,owned,depth+1)?;return self.statement_continuation(vec![b],choose(accepted(result),next,failure));}
     let mut references=BTreeSet::new();names_in(&statement["value"],&mut references);owned.retain(|n|!references.contains(n));
     if !can_source_raise(&value){
      let bindings=self.bind_target(target,value,&mut scope,&mut owned)?;
@@ -373,12 +397,17 @@ impl Compiler<'_>{
     let target=&statement["target"];let n=name(&target["id"])?;
     let left=ordinary_binding(scope.get(&n).ok_or("E_SCOPE: protected augmented local assignment")?)?;
     let right=self.expression(&statement["value"],&scope,depth+1)?;
-    let value=self.binary(kind(&statement["op"]),left,right)?;
+    let value=self.source_augment(left,kind(&statement["op"]),right)?;
     if !can_source_raise(&value){let bindings=self.bind_target(target,value,&mut scope,&mut owned)?;let next=self.protected_block(rest,scope,owned,depth+1)?;return self.statement_continuation(bindings,next);}
     let (b,result)=self.expression_once(protected(value));let failure=raised(field(result.clone(),"exception"),&scope);
     let bindings=self.bind_target(target,field(result.clone(),"value"),&mut scope,&mut owned)?;
     let next=self.protected_block(rest,scope,owned,depth+1)?;
     self.statement_continuation(vec![b],choose(accepted(result),local(bindings,next),failure))
+   },
+   "AugAssign" if self.mutable_source_values&&kind(&statement["target"])=="Subscript"=>{let bindings=self.source_augmented_index(statement,&scope,depth+1)?;let(b,result)=self.expression_once(protected(local(bindings,constant(Value::Null))));let failure=raised(field(result.clone(),"exception"),&scope);let next=self.protected_block(rest,scope,owned,depth+1)?;self.statement_continuation(vec![b],choose(accepted(result),next,failure))},
+   "Assert"=>{
+    let condition=self.expression(&statement["test"],&scope,depth+1)?;let condition=self.source_truth(condition);let(b,result)=self.expression_once(protected(condition));let next=self.protected_block(rest,scope.clone(),owned,depth+1)?;
+    let arguments=if statement["msg"].is_null(){json!({"op":"array","items":[]})}else{let msg=self.expression(&statement["msg"],&scope,depth+1)?;json!({"op":"array","items":[self.source_project(msg)]})};let descriptor=record([("constructor".into(),constant(json!("AssertionError"))),("arguments".into(),arguments),("keywords".into(),constant(json!({}))),("sourceDeclaredExceptionalExit".into(),constant(json!(true))),("ambientConstructorExecuted".into(),constant(json!(false)))]);let(d,value)=self.expression_once(protected(descriptor));let assertion=local(vec![d],choose(accepted(value.clone()),raised(field(value.clone(),"value"),&scope),raised(field(value,"exception"),&scope)));let failed=raised(field(result.clone(),"exception"),&scope);Ok(local(vec![b],choose(accepted(result.clone()),choose(field(result,"value"),next,assertion),failed)))
    },
    "Return"=>{
     let value=if self.virtual_source_overlay&&shared_return_arguments(statement).is_some(){
@@ -399,7 +428,7 @@ impl Compiler<'_>{
    },
    "If"=>{
     let condition=self.expression(&statement["test"],&scope,depth+1)?;
-    let condition=truth(condition);
+    let condition=self.source_truth(condition);
     // Compile the branch bodies once, then merge their actual lexical
     // slot values before compiling the continuation. Duplicating the
     // entire tail at every source guard is exponential in ordinary

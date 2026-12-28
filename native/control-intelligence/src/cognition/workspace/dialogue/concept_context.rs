@@ -8,17 +8,24 @@ fn normal(v:&str)->String{v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_
 fn source_pin(v:&Value)->Result<String,String>{let mut r=v.clone();r.as_object_mut().map(|m|m.remove("digest"));digest("control.source-concept-discourse",&r)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(source_pin(&v)?);Ok(v)}
 fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["originalSource"].as_str().is_some_and(registered_utterance)&&v["digest"].as_str()==source_pin(v).ok().as_deref()&&v["sourceConceptsNotWorldFacts"]==true}
-fn rows(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)).take(24).cloned().collect()}
+fn rows(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)).cloned().collect()}
 fn source_ids(record:&Value)->Vec<String>{record["sourceSenseCandidates"].as_array().into_iter().flatten().filter_map(|r|r["sourceSense"]["lexicalSense"]["synset"].as_str()).map(str::to_owned).collect()}
 pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
  if s.phase!="done"{return Ok(());}
  let source=s.answers["conceptualConversation"].as_object().map(|_|&s.answers["conceptualConversation"]).or_else(||s.answers["conceptualFallback"].as_object().map(|_|&s.answers["conceptualFallback"]));
- let mut records=rows(s);
+ let mut records=rows(s);let prior_count=records.len();
+ if s.answers["status"]=="source-lexical-topic"&&s.meaning["topicReferenceEvidence"]["actualTopicIsLexicalConceptNotEntity"]==true&&s.meaning["actualNativeTopicInquiry"]["actualOriginalSource"]==s.source&&s.meaning["actualNativeTopicInquiry"]["actualOriginalSourceTextSha256"]==asterion_store::persistence::hash(s.text.as_bytes()){
+  let evidence=&s.meaning["topicReferenceEvidence"];let candidates=evidence["actualWholeOriginalTopicLexicalConceptCandidates"].as_array().map(Vec::as_slice).unwrap_or(&[]);let ids=candidates.iter().filter(|r|r["actualSourceConceptNotEntityIdentity"]==true&&r["actualOriginalSourceConcept"]["sourceRoot"]==control_language_structure::lexical_knowledge::SOURCE_ROOT&&r["actualOriginalSourceConcept"]["originalSynsetFileSha256"].is_string()).filter_map(|r|r["actualOriginalSourceConcept"]["synset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();if !ids.is_empty()&&ids.len()==candidates.len(){let concept=seal(json!({"schema":SCHEMA,"originalSource":s.source,"sourceTerm":s.meaning["topic"],"sourceTermWitness":s.meaning["actualNativeTopicInquiry"],"originalSenseIds":ids,"originalPartOfSpeech":"NOUN","sourceSenseSelected":false,"sourceConceptsNotWorldFacts":true,"actualOriginalLexicalTopicScopePreserved":true,"actualOriginalSenseInventoryComplete":evidence["actualOriginalSenseInventoryComplete"],"lastReferenceSource":s.source}))?;records.retain(|r|r["sourceTerm"]!=concept["sourceTerm"]||r["originalSource"]!=concept["originalSource"]);records.insert(0,concept);}
+ }
  if let Some(record)=source{let mut concepts=vec![];for c in record["concepts"].as_array().into_iter().flatten(){let ids=source_ids(c);if ids.is_empty(){continue;}let term=c["originalTerm"]["nominalLookupText"].as_str().unwrap_or("");concepts.push(seal(json!({"schema":SCHEMA,"originalSource":s.source,"sourceTerm":term,"sourceTermWitness":c["originalTerm"],"originalSenseIds":ids,"originalPartOfSpeech":c["originalTerm"]["headPartOfSpeech"],"sourceSenseSelected":false,"sourceConceptsNotWorldFacts":true,"lastReferenceSource":s.source}))?);}
   for c in concepts{records.retain(|r|r["sourceTerm"]!=c["sourceTerm"]||r["originalSource"]!=c["originalSource"]);records.insert(0,c);}
  }
  if let Some(selected)=s.meaning["selectedSourceConcepts"].as_array(){let mut active=vec![];for id in selected{if let Some(mut r)=records.iter().find(|r|r["digest"]==id["digest"]).cloned(){records.retain(|v|v["digest"]!=r["digest"]);r["lastReferenceSource"]=json!(s.source);active.push(seal(r)?);}}active.append(&mut records);records=active;}
- records.truncate(24);if !records.is_empty(){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(records);}Ok(())
+ // The source concept ledger is a contextual knowledge carrier, not a
+ // rolling last-N example list. Keep old authorized senses if admitting
+ // another would exceed the actual current semantic resource grant.
+ let memory=s.meaning_memory_grant;let current=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);let old=crate::cognition::workspace::serialized_extent(&s.discourse[FIELD])?.saturating_mul(8);let required=current.saturating_sub(old).saturating_add(crate::cognition::workspace::serialized_extent(&records)?.saturating_mul(8));if memory>0&&required>memory{s.answers["actualSourceConceptContextRetentionDeferred"]=json!({"actualRequiredMemoryBytes":required,"actualPriorConceptRowsPreserved":prior_count,"actualPriorConceptSerializedBytes":old/8,"actualSourceConceptNotWorldFact":true});return Ok(());}
+ if !records.is_empty(){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(records);}Ok(())
 }
 const OPS:[(&str,&[(&str,&str)]);5]=[
  ("components",&[("part","n"),("component","n"),("constituent","n"),("composition","n"),("consist","v"),("contain","v")]),

@@ -384,6 +384,9 @@ public final class ControlCognitionRuntime {
                 if(value<=0||value!=physicalInteger(copy.opt(field)))throw new IllegalArgumentException("positive_exact_physical_grant_required:"+field);}}
     }
     public String submit(JSONObject specification)throws Exception{return submit(specification,false);}
+    JSONObject recommendSequenceWork(String project,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout)throws Exception{
+        return ControlSequenceWork.recommendedConfiguration(app,cognition,project,fit,selection,heldout);
+    }
     String submitSequenceWork(String project,String language,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout,JSONObject configuration)throws Exception{
         JSONObject request=ControlSequenceWork.request(app,cognition,project,language,fit,selection,heldout,configuration);
         return submit(new JSONObject().put("objective","Train and independently assess an owner-selected native communication candidate").put("request",request),true);
@@ -3017,6 +3020,15 @@ public final class ControlCognitionRuntime {
         java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||pin!=null&&!languageScope.reuseAllowed().getAsBoolean();
         JSONObject result=transientInteraction(original,context,stop,this::cognitiveQuantum,model);
         if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+        // The same native intelligence can answer an exact local operational
+        // self inquiry in its volatile Elysium embodiment. This specific
+        // read-only descriptor path does not enter the action resolver,
+        // capture a sensor, fetch a remote catalog or import conversation data.
+        JSONObject meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan");
+        if("awaiting-action".equals(result.opt("state"))&&meaning!=null&&plan!=null&&"current-operational-self-evidence/1".equals(meaning.opt("composition"))&&"catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource"))&&original.getString("text").equals(plan.opt("originalOperationalQuestion"))&&Boolean.FALSE.equals(plan.opt("hostAuthorityGranted"))){
+            result=ControlCapabilityReadout.resolve(original,result,this::execute);
+            if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+        }
         JSONObject next=result.optJSONObject("context");
         if(pin!=null&&next!=null){
             JSONObject current=nativeCognition.reviewedContext(languageScope.project(),languageScope.conversation()),currentModel=current==null?null:current.optJSONObject("model");
@@ -3979,7 +3991,7 @@ public final class ControlCognitionRuntime {
             .put("capabilities",capabilities(new JSONObject(),new JSONObject().put("tasks",scoped)))
             .put("localWorkCapabilities",ControlReviewedLocalWork.descriptors())
             .put("independentlyQualified",false).put("externalEffectsAuthorized",false);
-        try{inventory.put("operationalObservation",ControlOperationalSnapshot.capture(app,inventory,health,scoped,project,conversation,this::execute));}catch(Exception unavailable){inventory.put("operationalObservation",JSONObject.NULL);}
+        try{inventory.put("operationalObservation",ControlOperationalSnapshot.capture(app,inventory,health,scoped,project,conversation,this::execute,request.optBoolean("localOnly",false)&&conversation.startsWith("elysium-screen:")));}catch(Exception unavailable){inventory.put("operationalObservation",JSONObject.NULL);}
         return inventory;
     }
     private JSONArray capabilities(JSONObject state,JSONObject work)throws Exception{

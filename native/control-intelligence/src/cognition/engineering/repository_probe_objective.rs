@@ -239,8 +239,8 @@ fn output_atom(w:&[Token],mut start:usize,end:usize,projection:&Value)->Option<V
  let (path,shape)=match_field(w,start,end,projection)?;
  Some(json!({"op":"input-field","path":path,"shape":shape,"sourceSpan":span}))
 }
-fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value)->Option<Value>{
- if start>=end{return None;}
+fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value,result_shape:&Value,original:&str)->Option<Value>{
+ if start>=end{return None;}if let Some(value)=structured_result::derive(&w[start..end],projection,result_shape,original){return Some(value);}
  let mut parts=vec![];let mut begin=start;let mut i=start;
  while i+1<end{
   if w[i].word=="followed"&&w[i+1].word=="by"{
@@ -248,7 +248,7 @@ fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value)->Option
    parts.push(part);begin=i+2;i+=2;
   }else{i+=1;}
  }
- if parts.is_empty(){return structured_result::derive(&w[start..end],projection).or_else(||output_atom(w,start,end,projection));}
+ if parts.is_empty(){return output_atom(w,start,end,projection);}
  let last=output_atom(w,begin,end,projection)?;if last["shape"]["kind"]!="string"{return None;}parts.push(last);
  Some(json!({"op":"concat","parts":parts,"shape":{"kind":"string"},"sourceSpan":[w[start].start,w[end-1].end]}))
 }
@@ -282,7 +282,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let reference=if reference_behavior{let Some(r)=reference_transform(&w,expected_start,expected_end,projection)else{return Ok(vec![]);};Some(r)}else{None};
  let literal_result=if source_exception.is_none()&&reference.is_none()&&expected_end==expected_start+1{literal(&w[expected_start])}else{None};
  let relation=if source_exception.is_none()&&reference.is_none()&&literal_result.is_none(){
-  let Some(expression)=output_expression(&w,expected_start,expected_end,projection)else{return Ok(vec![]);};Some(expression)
+  let Some(expression)=output_expression(&w,expected_start,expected_end,projection,&entry["originalReturnShape"],original)else{return Ok(vec![]);};Some(expression)
  }else{None};
  let expected=literal_result.unwrap_or(Value::Null);
  if condition_start==condition_end&&condition_end!=w.len(){return Ok(vec![]);}
@@ -319,7 +319,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let mut rules=vec![];
  for (conditions,expected,origin) in forms{
   let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
-  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else if matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or")){"explicit original typed structured or arithmetic output computation"}else{"explicit original input field relation"});}
+  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else if matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result")){"explicit original typed structured or arithmetic output computation"}else{"explicit original input field relation"});}
   if let Some(exception)=&source_exception{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedSourceException"]=exception.clone();body["expectedOutputOrigin"]=json!("explicit original source-declared exceptional outcome requirement");}
   if let Some(reference)=&reference{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedReferenceObservation"]=reference.clone();body["expectedOutputOrigin"]=json!("explicit original source-relative behavioral requirement; output established only by paired exact original computation");}
   if let Some(role)=&native_role{body["inferredSourceRole"]=role.clone();}

@@ -7,39 +7,27 @@
 use super::*;
 use semantic::Belief;
 const SCHEMA:&str="asterion.control.grounded-topic-synthesis/1";
-const MAX_DIRECT:usize=16;
-const MAX_RELATED:usize=8;
+mod source_intent;
 #[derive(Clone,Serialize,Deserialize)]
 struct Row{atom:Atom,evidence:Vec<Value>,score:u32}
 #[derive(Clone,Serialize,Deserialize)]
-struct Cursor{stage:String,position:usize,direct:BTreeMap<String,Row>,related:BTreeMap<String,Row>,neighbors:BTreeSet<String>,ordered:Vec<(bool,Row)>,contrary:BTreeMap<String,Vec<Value>>,rendered:Vec<Value>,omitted:usize,scanned:usize,direct_witnesses:usize,related_witnesses:usize}
-fn blank()->Cursor{Cursor{stage:"direct".into(),position:0,direct:BTreeMap::new(),related:BTreeMap::new(),neighbors:BTreeSet::new(),ordered:vec![],contrary:BTreeMap::new(),rendered:vec![],omitted:0,scanned:0,direct_witnesses:0,related_witnesses:0}}
-fn mention(atom:&Atom,entity:&str)->bool{
- if matches!(atom.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement"){return false;}
- atom.arguments.iter().enumerate().any(|(slot,v)|v.as_str()==Some(entity)&&!(atom.predicate=="be"&&slot==1))
+struct Cursor{#[serde(default)] identity:String,stage:String,position:usize,direct:BTreeMap<String,Row>,related:BTreeMap<String,Row>,neighbors:BTreeSet<String>,ordered:Vec<(bool,String)>,contrary:BTreeMap<String,Vec<Value>>,rendered:Vec<Value>,#[serde(default)] surface_pending:Value,#[serde(default)] surface_gaps:usize,#[serde(default)] extent:u64,scanned:usize,direct_witnesses:usize,related_witnesses:usize}
+fn blank(identity:String)->Cursor{Cursor{identity,stage:"direct".into(),position:0,direct:BTreeMap::new(),related:BTreeMap::new(),neighbors:BTreeSet::new(),ordered:vec![],contrary:BTreeMap::new(),rendered:vec![],surface_pending:Value::Null,surface_gaps:0,extent:0,scanned:0,direct_witnesses:0,related_witnesses:0}}
+/// Actual scoped source predications store their role identities inside a
+/// proposition, not a flat string argument. Do not lose those acquired
+/// participants, or promote a definite/existential description, a type
+/// label, an embedded event, or a lexical concept to a named entity.
+fn participants(atom:&Atom)->BTreeSet<&str>{
+ if atom.predicate=="source_scoped_predication"{return atom.arguments.get(1).into_iter().flat_map(|f|f["roles"].as_array().into_iter().flatten()).filter_map(|r|{let v=&r["operand"];if matches!(v["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"exact-entity")){v["term"].as_str()}else{None}}).collect();}
+ if matches!(atom.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement"){return BTreeSet::new();}
+ atom.arguments.iter().enumerate().filter(|(slot,_)|!(atom.predicate=="be"&&*slot==1)).filter_map(|(_,v)|v.as_str()).collect()
 }
-fn related_names<'a>(atom:&'a Atom,topic:&'a str)->impl Iterator<Item=&'a str>+'a{
- atom.arguments.iter().enumerate().filter(move |(slot,_)|!(atom.predicate=="be"&&*slot==1)).filter_map(|(_,v)|v.as_str()).filter(move |name|*name!=topic&&!matches!(*name,"i"|"me"|"you"|"we"|"us"))
-}
-fn source_row(b:&Belief)->Value{json!({"belief":b.id,"atom":b.atom,"sources":b.sources,"epistemic":b.epistemic,"valid":b.valid})}
-fn relevance(atom:&Atom,entity:&str,direct:bool)->u32{
- let mut value=if direct{16}else{4};
- if atom.arguments.first().and_then(Value::as_str)==Some(entity){value+=4;}
- if atom.predicate=="be"{value+=2;}
- if atom.arguments.get(1).is_some_and(|v|v.get("proposition").is_some()){value+=1;}
- value
-}
-fn insert(map:&mut BTreeMap<String,Row>,b:&Belief,score:u32,max:usize)->bool{
- let key=b.atom.key();
- if let Some(row)=map.get_mut(&key){if row.evidence.len()<4{let witness=source_row(b);if !row.evidence.contains(&witness){row.evidence.push(witness);}}return false;}
- let mut evicted=false;
- if map.len()>=max{
-  let worst=map.iter().min_by(|(ka,a),(kb,b)|a.score.cmp(&b.score).then(ka.cmp(kb))).map(|(k,r)|(k.clone(),r.score));
-  if let Some((old,old_score))=worst{if old_score>=score{return true;}map.remove(&old);evicted=true;}
- }
- map.insert(key,Row{atom:b.atom.clone(),evidence:vec![source_row(b)],score});evicted
-}
-pub(super) fn begin(s:&mut Interaction)->Result<bool,String>{
+fn mention(atom:&Atom,entity:&str)->bool{participants(atom).contains(entity)}
+fn source_row(b:&Belief,slot:usize)->Value{json!({"actualNativeBeliefSlot":slot,"belief":b.id,"atom":b.atom,"sources":b.sources,"epistemic":b.epistemic,"valid":b.valid})}
+fn relevance(atom:&Atom,entity:&str,direct:bool)->u32{let mut value=if direct{16}else{4};if atom.arguments.first().and_then(Value::as_str)==Some(entity)||atom.predicate=="source_scoped_predication"&&atom.arguments.get(1).is_some_and(|f|f["roles"].as_array().into_iter().flatten().any(|r|r["role"]=="nsubj"&&r["operand"]["term"]==entity)){value+=4;}if atom.predicate=="be"{value+=2;}if atom.arguments.get(1).is_some_and(|v|v.get("proposition").is_some()){value+=1;}value}
+fn proof_extent(v:&Value)->Result<u64,String>{Ok(crate::cognition::workspace::serialized_extent(v)?.saturating_mul(8).saturating_add(128))}
+fn insert(map:&mut BTreeMap<String,Row>,b:&Belief,slot:usize,score:u32,extent:&mut u64,available:u64)->Result<bool,String>{let key=b.atom.key();let witness=source_row(b,slot);if let Some(row)=map.get_mut(&key){if row.evidence.iter().any(|w|w["belief"]==b.id){return Ok(true);}let growth=proof_extent(&witness)?;if extent.saturating_add(growth)>available{return Ok(false);}row.evidence.push(witness);*extent=extent.saturating_add(growth);return Ok(true);}let row=Row{atom:b.atom.clone(),evidence:vec![witness],score};let growth=crate::cognition::workspace::serialized_extent(&row)?.saturating_mul(8).saturating_add(key.len()as u64*8+128);if extent.saturating_add(growth)>available{return Ok(false);}map.insert(key,row);*extent=extent.saturating_add(growth);Ok(true)}
+fn incumbent_begin(s:&mut Interaction)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
  let source=s.text.trim();let lower=source.to_ascii_lowercase();
  // Information-seeking speech act, not a domain vocabulary. Every suffix
@@ -60,82 +48,54 @@ pub(super) fn begin(s:&mut Interaction)->Result<bool,String>{
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"topicOriginalSurface":tail,"completeSourceCoverage":true,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();experience(s,"language.topic-information-intent",1,Some(true),Value::Null);Ok(true)
 }
-fn order(map:&BTreeMap<String,Row>)->Vec<Row>{let mut rows=map.values().cloned().collect::<Vec<_>>();rows.sort_by(|a,b|b.score.cmp(&a.score).then(a.atom.key().cmp(&b.atom.key())));rows}
-fn text_for(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<String,String>{
- let atom=json!(a);
- let text=if a.arguments.get(1).is_some_and(|v|v.get("proposition").is_some()){open_dialogue::render_scoped_atom(s,&atom,grant,cancel)?}
- else{realize_scoped_leaf(s,&atom,grant,cancel)?};
- Ok(text.unwrap_or_else(||format!("Structured evidence: {}{}({}).",if a.negative{"not "}else{""},a.predicate,a.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "))))
+pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if source_intent::begin(s,grant,c)?{return Ok(true);}incumbent_begin(s)}
+/// A lexical topic is not a named object. Surface independently attested
+/// source concept definitions, preserving alternative senses and the
+/// distinction between original definition language and response language.
+fn lexical_finish(s:&mut Interaction)->Result<(),String>{let evidence=&s.meaning["topicReferenceEvidence"];if evidence["actualTopicIsLexicalConceptNotEntity"]!=true{return Err("E_SCOPE: original lexical topic identity".into());}let concepts=evidence["actualWholeOriginalTopicLexicalConceptCandidates"].as_array().ok_or("E_SCOPE: original lexical topic candidates")?;let label=s.meaning["topic"].as_str().ok_or("E_SCOPE: original lexical topic label")?;let mut actual=vec![];let mut definitions=BTreeSet::<String>::new();for row in concepts{let original=&row["actualOriginalSourceConcept"];let Some(synset)=original["synset"].as_str()else{continue;};let definition=original["originalSynset"]["definition"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" ");if definition.is_empty()||original["sourceRoot"]!=control_language_structure::lexical_knowledge::SOURCE_ROOT||!original["originalSynsetFileSha256"].is_string(){continue;}if definitions.insert(definition.clone()){actual.push(json!({"actualOriginalConceptIdentity":synset,"actualOriginalDefinitionText":definition,"actualOriginalSourceDefinitionLanguage":"en","actualSourceConceptProof":row,"actualWorldFactNotAsserted":true}));}}
+ let ambiguous=evidence["actualUniqueSourceSenseEstablished"]!=true;let mut text=match s.language.as_str(){"fr"=>format!("Voici {} sens de « {label} » attestés par le lexique source. Les définitions originales sont en anglais :",if ambiguous{"plusieurs sens possibles ou partiellement couverts"}else{"le sens"}),"de"=>format!("Der ursprüngliche Wortschatz belegt {} für „{label}“. Die Originaldefinitionen sind auf Englisch:",if ambiguous{"mögliche Bedeutungen"}else{"eine Bedeutung"}),"ja"=>format!("「{label}」について原典の辞書に確認できる{}です。原文の定義は英語です。",if ambiguous{"意味の候補"}else{"意味"}),_=>if ambiguous{format!("{label} has these source-attested possible meanings:")}else{format!("{label}:")}};for row in &actual{text.push(' ');text.push_str(row["actualOriginalDefinitionText"].as_str().unwrap_or(""));if !text.ends_with(['.','!','?','。','！','？']){text.push('.');}}
+ if actual.len()!=concepts.len()||evidence["actualOriginalSenseInventoryComplete"]!=true{text.push(' ');text.push_str(match s.language.as_str(){"fr"=>"La couverture des sens n’est pas encore complète.","de"=>"Die Bedeutungsabdeckung ist noch nicht vollständig.","ja"=>"意味の網羅性はまだ確立されていません。",_=>"The source sense coverage is not yet complete."});}
+ s.answers=json!({"status":"source-lexical-topic","actualOriginalLexicalConceptDefinitions":actual,"actualSourceSenseCoverageComplete":evidence["actualOriginalSenseInventoryComplete"],"actualUniqueSourceSenseEstablished":!ambiguous,"actualOriginalTopicIsLexicalConceptNotEntity":true,"actualWorldFactsAsserted":false,"closureComplete":false,"absenceIsFalse":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text,"basis":"actual-original-topic-concept-definitions"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())}
+fn order(map:&BTreeMap<String,Row>)->Vec<String>{let mut rows=map.iter().collect::<Vec<_>>();rows.sort_by(|(ka,a),(kb,b)|b.score.cmp(&a.score).then(ka.cmp(kb)));rows.into_iter().map(|(k,_)|k.clone()).collect()}
+fn localized(lang:&str,kind:&str)->&'static str{match(lang,kind){("fr","conflict")=>"Les sources se contredisent au sujet de cette proposition :",("fr","about")=>"Les éléments vérifiés concernant",("fr","related")=>"Contexte associé :",("fr","unknown")=>"Je n’ai pas encore d’information indépendante établie sur",("fr","unrealized")=>"D’autres relations sont étayées, mais je ne peux pas encore les formuler de manière indépendante.",("de","conflict")=>"Die Quellen widersprechen sich zu dieser Aussage:",("de","about")=>"Die belegten Informationen zu",("de","related")=>"Zusammenhängender Kontext:",("de","unknown")=>"Ich habe noch keine unabhängig belegten Informationen zu",("de","unrealized")=>"Weitere Beziehungen sind belegt, lassen sich aber noch nicht unabhängig formulieren.",("ja","conflict")=>"この命題について証拠が矛盾しています：",("ja","about")=>"確認できている情報：",("ja","related")=>"関連する文脈：",("ja","unknown")=>"独立に裏付けられた情報はまだありません：",("ja","unrealized")=>"ほかにも裏付けられた関係がありますが、独立した表現はまだ確立できていません。",(_,"conflict")=>"The sources conflict about this proposition:",(_,"about")=>"What the evidence establishes about",(_,"related")=>"Related context:",(_,"unknown")=>"I don't yet have independently supported information about",_=>"Some further supported relationships could not yet be independently expressed."}}
+fn flat_surface(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<(String,Value)>,String>{let atom=json!(a);if s.language=="en"&&a.arguments.get(1).is_some_and(|v|v.get("proposition").is_some()){return Ok(open_dialogue::render_scoped_atom(s,&atom,grant,c)?.map(|text|(text.clone(),json!({"actualOriginalScopedProposition":atom,"actualSourceNativePropositionRealization":text}))));}if let Some(row)=super::joint_answer_surface(s,a,grant,c)?{let text=row["text"].as_str().filter(|v|!v.trim().is_empty()).map(str::to_owned);return Ok(text.map(|text|(text,row)));}Ok(None)}
+fn suspend(s:&mut Interaction,cursor:&Cursor,used:u64,blocker:Value)->Result<(),String>{s.pending=Some(encode(cursor)?);s.blocker=blocker;s.answers=json!({"status":"topic-proof-in-progress","actualScopedTopic":s.meaning["topic"],"actualVerifiedDirectPropositionCount":cursor.direct.len(),"actualVerifiedRelatedPropositionCount":cursor.related.len(),"actualCompletedSourceSurfaceCount":cursor.rendered.iter().filter(|r|r["text"].is_string()).count(),"actualNativeTopicProofAndSurfaceCursorRetained":true,"closureComplete":false,"absenceIsFalse":false,"externalEffectsAuthorized":false});experience(s,"language.topic-evidence-synthesis",used,None,Value::Null);Ok(())}
+fn validate_cursor(s:&Interaction,cursor:&Cursor,topic:&str)->Result<(),String>{
+ if !matches!(cursor.stage.as_str(),"direct"|"related"|"conflicts"|"render")||cursor.position>(if cursor.stage=="render"{cursor.ordered.len()}else{s.knowledge.beliefs.len()}){return Err("E_CONTINUATION: original topic proof position".into());}
+ let valid=|atom:&Atom,w:&Value|w["actualNativeBeliefSlot"].as_u64().and_then(|i|usize::try_from(i).ok()).is_some_and(|slot|s.knowledge.beliefs.get(slot).and_then(Option::as_ref).is_some_and(|b|b.valid.contains(s.time)&&!b.epistemic.conditional()&&b.atom==*atom&&w==&source_row(b,slot)));
+ for (direct,map) in [(true,&cursor.direct),(false,&cursor.related)]{for(k,row)in map{if k!=&row.atom.key()||row.evidence.is_empty()||row.evidence.iter().any(|w|!valid(&row.atom,w))||(if direct{!mention(&row.atom,topic)}else{mention(&row.atom,topic)||participants(&row.atom).into_iter().all(|n|!cursor.neighbors.contains(n))}){return Err("E_CONTINUATION: topic proof no longer current".into());}}}
+ for(k,proofs)in &cursor.contrary{let row=cursor.direct.get(k).or_else(||cursor.related.get(k)).ok_or("E_CONTINUATION: contrary topic proof scope")?;if proofs.iter().any(|w|!valid(&row.atom.opposite(),w)){return Err("E_CONTINUATION: contrary topic proof no longer current".into());}}
+ if cursor.stage=="render"{if cursor.rendered.len()!=cursor.position||cursor.ordered.iter().collect::<BTreeSet<_>>().len()!=cursor.ordered.len(){return Err("E_CONTINUATION: topic surface proof extent".into());}for (i,item) in cursor.rendered.iter().enumerate(){let(direct,key)=&cursor.ordered[i];let row=if *direct{cursor.direct.get(key)}else{cursor.related.get(key)}.ok_or("E_CONTINUATION: topic surface proposition scope")?;if item["atom"]!=json!(row.atom)||item["evidence"]!=json!(row.evidence)||item["direct"]!=*direct||item["contraryEvidence"]!=json!(cursor.contrary.get(key).cloned().unwrap_or_default()){return Err("E_CONTINUATION: topic surface proof changed".into());}}}
+ Ok(())
 }
 pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let topic=s.meaning["topic"].as_str().ok_or("E_LANGUAGE: missing topic identity")?.to_owned();
- let mut cursor=match &s.pending{Some(v)=>decode::<Cursor>(v,"topic synthesis continuation")?,None=>blank()};
- let work=grant["work"].as_u64().unwrap_or(1).max(1);let mut used=0;
+ let topic=s.meaning["topic"].as_str().ok_or("E_LANGUAGE: missing topic identity")?.to_owned();let identity=digest("control.topic.original-native-proof-scope",&json!([s.source,s.text,s.source_text_origin_offset,topic,s.language,s.knowledge.revision,s.time,super::super::meaning_context::project_identity(s)]))?;
+ let old=s.pending.take();let mut cursor=match &old{Some(v)if v["identity"].as_str()==Some(identity.as_str())=>decode::<Cursor>(v,"topic synthesis continuation")?,Some(v)if v["identity"].is_string()=>return Err("E_CONTINUATION: original topic proof scope changed".into()),_=>blank(identity)};drop(old);validate_cursor(s,&cursor,&topic)?;
+ let work=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);let available=memory.saturating_sub(held);cursor.extent=cursor.extent.max(crate::cognition::workspace::serialized_extent(&cursor)?.saturating_mul(8));let mut used=0;
+ if cursor.extent>available{return suspend(s,&cursor,0,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(cursor.extent),"actualTopicProofScopeRetained":true}));}
  while used<work{
-  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: grounded topic synthesis".into());}
+  if cancel.load(Ordering::Acquire){return suspend(s,&cursor,used,json!({"kind":"interrupted","actualTopicProofScopeRetained":true}));}
   match cursor.stage.as_str(){
    "direct"|"related"=>{
-    if cursor.position>=s.knowledge.beliefs.len(){
-     if cursor.stage=="direct"{
-      for row in cursor.direct.values(){for name in related_names(&row.atom,&topic){if cursor.neighbors.len()<32{cursor.neighbors.insert(name.into());}}}
-      cursor.stage="related".into();cursor.position=0;continue;
-     }else{
-      cursor.ordered.extend(order(&cursor.direct).into_iter().filter(|r|!r.atom.negative||!cursor.direct.contains_key(&r.atom.opposite().key())).map(|r|(true,r)));
-      cursor.ordered.extend(order(&cursor.related).into_iter().filter(|r|!r.atom.negative||!cursor.related.contains_key(&r.atom.opposite().key())).map(|r|(false,r)));
-      cursor.stage="conflicts".into();cursor.position=0;continue;
-     }
-    }
-    let i=cursor.position;cursor.position+=1;used+=1;cursor.scanned+=1;
-    let Some(b)=s.knowledge.beliefs[i].as_ref().filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional())else{continue;};
-    if cursor.stage=="direct"{
-     if mention(&b.atom,&topic){cursor.direct_witnesses+=1;if insert(&mut cursor.direct,b,relevance(&b.atom,&topic,true),MAX_DIRECT){cursor.omitted+=1;}}
-    }else if !mention(&b.atom,&topic){
-     if let Some(anchor)=cursor.neighbors.iter().find(|name|mention(&b.atom,name)){
-      cursor.related_witnesses+=1;
-      if insert(&mut cursor.related,b,relevance(&b.atom,anchor,false),MAX_RELATED){cursor.omitted+=1;}
-     }
-    }
+    if cursor.position>=s.knowledge.beliefs.len(){if cursor.stage=="direct"{let neighbors=cursor.direct.values().flat_map(|row|participants(&row.atom)).filter(|n|*n!=topic.as_str()&&!matches!(*n,"i"|"me"|"you"|"we"|"us")).map(str::to_owned).collect::<BTreeSet<_>>();let growth=crate::cognition::workspace::serialized_extent(&neighbors)?.saturating_mul(8);if cursor.extent.saturating_add(growth)>available{return suspend(s,&cursor,used,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(cursor.extent).saturating_add(growth),"actualTopicNeighborScopeRetained":true}));}cursor.extent+=growth;cursor.neighbors=neighbors;cursor.stage="related".into();cursor.position=0;continue;}else{let ordered=order(&cursor.direct).into_iter().filter(|k|cursor.direct.get(k).is_some_and(|r|!r.atom.negative||!cursor.direct.contains_key(&r.atom.opposite().key()))).map(|k|(true,k)).chain(order(&cursor.related).into_iter().filter(|k|cursor.related.get(k).is_some_and(|r|!r.atom.negative||!cursor.related.contains_key(&r.atom.opposite().key()))).map(|k|(false,k))).collect::<Vec<_>>();let growth=crate::cognition::workspace::serialized_extent(&ordered)?.saturating_mul(8);if cursor.extent.saturating_add(growth)>available{return suspend(s,&cursor,used,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(cursor.extent).saturating_add(growth),"actualTopicOrderingPending":true}));}cursor.extent+=growth;cursor.ordered=ordered;cursor.stage="conflicts".into();cursor.position=0;continue;}}
+    let i=cursor.position;let Some(b)=s.knowledge.beliefs[i].as_ref().filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional())else{cursor.position+=1;used+=1;cursor.scanned+=1;continue;};let direct=mention(&b.atom,&topic);
+    if cursor.stage=="direct"&&direct{if !insert(&mut cursor.direct,b,i,relevance(&b.atom,&topic,true),&mut cursor.extent,available)?{let blocker=json!({"kind":"memory","actualNextDirectSourceProofRetained":true,"minimumMemoryBytes":held.saturating_add(cursor.extent).saturating_add(proof_extent(&source_row(b,i))?)});return suspend(s,&cursor,used,blocker);}cursor.direct_witnesses+=1;}
+    else if cursor.stage=="related"&&!direct{if let Some(anchor)=participants(&b.atom).into_iter().find(|name|cursor.neighbors.contains(*name)){if !insert(&mut cursor.related,b,i,relevance(&b.atom,anchor,false),&mut cursor.extent,available)?{let blocker=json!({"kind":"memory","actualNextRelatedSourceProofRetained":true,"minimumMemoryBytes":held.saturating_add(cursor.extent).saturating_add(proof_extent(&source_row(b,i))?)});return suspend(s,&cursor,used,blocker);}cursor.related_witnesses+=1;}}
+    cursor.position+=1;used+=1;cursor.scanned+=1;
    },
    "conflicts"=>{
-    if cursor.position>=s.knowledge.beliefs.len(){cursor.stage="render".into();cursor.position=0;continue;}
-    let i=cursor.position;cursor.position+=1;used+=1;cursor.scanned+=1;
-    let Some(b)=s.knowledge.beliefs[i].as_ref().filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional())else{continue;};
-    let opposite=b.atom.opposite().key();
-    if cursor.direct.contains_key(&opposite)||cursor.related.contains_key(&opposite){
-      let witnesses=cursor.contrary.entry(opposite).or_default();if witnesses.len()<4{witnesses.push(source_row(b));}
-    }
+    if cursor.position>=s.knowledge.beliefs.len(){cursor.stage="render".into();cursor.position=0;continue;}let i=cursor.position;let Some(b)=s.knowledge.beliefs[i].as_ref().filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional())else{cursor.position+=1;used+=1;cursor.scanned+=1;continue;};let opposite=b.atom.opposite().key();if cursor.direct.contains_key(&opposite)||cursor.related.contains_key(&opposite){let witness=source_row(b,i);if !cursor.contrary.get(&opposite).is_some_and(|rows|rows.iter().any(|r|r["belief"]==b.id)){let growth=proof_extent(&witness)?;if cursor.extent.saturating_add(growth)>available{return suspend(s,&cursor,used,json!({"kind":"memory","actualNextContrarySourceProofRetained":true,"minimumMemoryBytes":held.saturating_add(cursor.extent).saturating_add(growth)}));}cursor.extent+=growth;cursor.contrary.entry(opposite).or_default().push(witness);}}cursor.position+=1;used+=1;cursor.scanned+=1;
    },
    "render"=>{
-    if cursor.position>=cursor.ordered.len(){break;}
-    let (direct,row)=&cursor.ordered[cursor.position];cursor.position+=1;used+=1;
-    // Opposite proof witnesses were indexed during one bounded scan,
-    // including the side that may have exceeded the display budget.
-    let contrary=cursor.contrary.get(&row.atom.key()).cloned().unwrap_or_default();
-    let mut text=text_for(s,&row.atom,grant,cancel)?;
-    if !contrary.is_empty(){text=format!("Conflicting evidence concerns the claim: {text}");}
-    cursor.rendered.push(json!({"direct":direct,"atom":row.atom,"text":text,"evidence":row.evidence,"contraryEvidence":contrary}));
+    let Some((direct,key))=cursor.ordered.get(cursor.position).cloned()else{break;};let row=if direct{cursor.direct.get(&key)}else{cursor.related.get(&key)}.ok_or("E_STATE: actual topic proposition ordinal")?.clone();let contrary=cursor.contrary.get(&key).cloned().unwrap_or_default();let mut local=grant.clone();local["work"]=json!(work.saturating_sub(used));local["memoryBytes"]=json!(available.saturating_sub(cursor.extent));
+    let prior_surface_cursor=cursor.surface_pending.clone();let (rendered,surface)=if row.atom.predicate=="source_scoped_predication"{match scoped_predication::surface::search(s,&row.atom,&mut cursor.surface_pending,&local,cancel)?{scoped_predication::surface::ResultState::Realized(v,w)=>{used=used.saturating_add(w.max(1));match scoped_predication::surface::remember_canonical_surface(s,&v,&local){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}(v["text"].as_str().map(str::to_owned),v)},scoped_predication::surface::ResultState::Pending(w)=>{used=used.saturating_add(w);return suspend(s,&cursor,used,json!({"kind":"renewable-work-grant","actualScopedTopicSurfaceSearchRetained":true}));},scoped_predication::surface::ResultState::Blocked(detail,w)=>{used=used.saturating_add(w);return suspend(s,&cursor,used,json!({"kind":"native-surface-resource","detail":detail,"actualScopedTopicSurfaceSearchRetained":true}));},scoped_predication::surface::ResultState::Exhausted(w)=>{used=used.saturating_add(w.max(1));(None,Value::Null)},scoped_predication::surface::ResultState::Unsupported=>{used+=1;(None,Value::Null)}}}else{match flat_surface(s,&row.atom,&local,cancel){Ok(Some((text,proof)))=>{used=used.saturating_add(proof["surfaceCandidatesAttempted"].as_u64().unwrap_or(1).max(1));(Some(text),proof)},Ok(None)=>{used+=1;(None,Value::Null)},Err(e)if e.starts_with("E_RESOURCE")=>return suspend(s,&cursor,used,json!({"kind":"native-surface-resource","detail":e,"actualTopicSourceProofRetained":true})),Err(e)if e.starts_with("E_SOURCE")=>{used+=1;(None,Value::Null)},Err(e)=>return Err(e)}};
+    let text=rendered.map(|text|if contrary.is_empty(){text}else{format!("{} {text}",localized(&s.language,"conflict"))});let item=json!({"direct":direct,"atom":row.atom,"text":text,"actualNativeScopeSurface":surface,"evidence":row.evidence,"contraryEvidence":contrary,"sourceProofNotSurfaceGuess":true});let growth=proof_extent(&item)?;if cursor.extent.saturating_add(growth)>available{cursor.surface_pending=prior_surface_cursor;return suspend(s,&cursor,used,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(cursor.extent).saturating_add(growth),"actualTopicSourceProofRetained":true}));}cursor.extent+=growth;if item["text"].is_null(){cursor.surface_gaps+=1;}cursor.rendered.push(item);cursor.surface_pending=Value::Null;cursor.position+=1;
    },_=>return Err("E_STATE: topic synthesis stage".into())
   }
  }
- if cursor.stage!="render"||cursor.position<cursor.ordered.len(){s.pending=Some(encode(&cursor)?);s.blocker=json!({"kind":"primitive-grant","workCompleted":used});experience(s,"language.topic-evidence-synthesis",used,None,Value::Null);return Ok(());}
- let direct=cursor.rendered.iter().filter(|r|r["direct"]==true).filter_map(|r|r["text"].as_str()).map(str::to_owned).collect::<Vec<_>>();
- let related=cursor.rendered.iter().filter(|r|r["direct"]==false).filter_map(|r|r["text"].as_str()).map(str::to_owned).collect::<Vec<_>>();
- // The same whole-message proof/content graph used by explanations is
- // also used by ordinary open-topic conversation. Conflict qualifiers and
- // exact fallback text cannot be rephrased as established facts.
- let (direct_text,related_text,realization)=match compositional_response::paragraphs(s,&cursor.rendered,Some(&topic),grant,cancel){
-  Ok(Some((parts,r)))=>{let(d,q):(Vec<_>,Vec<_>)=parts.into_iter().partition(|(direct,_)|*direct);(d.into_iter().map(|(_,t)|t).collect::<Vec<_>>().join("\n\n"),q.into_iter().map(|(_,t)|t).collect::<Vec<_>>().join("\n\n"),r)},
-  Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),_ => (direct.join("\n"),related.join("\n"),Value::Null)
- };
- let label=scoped_subject_label(s,&topic);
- let reply=if direct.is_empty(){format!("I don't have independently supported information about {label} in our retained conversation.")}
- else{
-  let mut reply=format!("About {label}, here is what the available evidence establishes:\n{direct_text}");
-  if !related.is_empty(){reply.push_str(&format!("\n\nRelated context:\n{related_text}"));}
-  if cursor.omitted>0{reply.push_str("\nAdditional relationships are available; this is a bounded summary.");}reply
- };
- let evidence=cursor.rendered.iter().filter(|r|r["direct"]==true).flat_map(|r|r["evidence"].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();
- let conflicts=cursor.rendered.iter().filter(|r|r["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty())).cloned().collect::<Vec<_>>();
- s.answers=json!({"status":if direct.is_empty(){"unknown"}else if conflicts.is_empty(){"supported"}else{"inconsistent"},"closureComplete":true,"topic":topic,"topicSummary":cursor.rendered,"wholeMessageProofDiscourse":realization,"solutions":if evidence.is_empty(){vec![]}else{vec![json!({"bindings":{},"evidence":evidence})]},"conflicts":conflicts,"boundedSummary":true,"coverage":{"proofClosureVerified":true,"nativeBeliefEntriesScanned":cursor.scanned,"directWitnessesExamined":cursor.direct_witnesses,"relatedWitnessesExamined":cursor.related_witnesses,"selectedDirectPropositions":cursor.direct.len(),"selectedRelatedPropositions":cursor.related.len(),"displayedDirectPropositions":direct.len(),"displayedRelatedPropositions":related.len(),"omittedCandidateRows":cursor.omitted},"omittedCandidateRows":cursor.omitted,"externalEffectsAuthorized":false});
- s.responses.push(json!({"text":reply}));s.pending=None;s.phase="done".into();s.blocker=Value::Null;experience(s,"language.topic-evidence-synthesis",used,Some(true),Value::Null);Ok(())
+ if cursor.stage!="render"||cursor.position<cursor.ordered.len(){return suspend(s,&cursor,used,json!({"kind":"renewable-work-grant","actualNativeTopicEvidenceSearchRetained":true}));}
+ let surface_claims=cursor.rendered.iter().filter(|r|r["text"].is_string()).cloned().collect::<Vec<_>>();let direct=surface_claims.iter().filter(|r|r["direct"]==true).filter_map(|r|r["text"].as_str()).map(str::to_owned).collect::<Vec<_>>();let related=surface_claims.iter().filter(|r|r["direct"]==false).filter_map(|r|r["text"].as_str()).map(str::to_owned).collect::<Vec<_>>();let mut local=grant.clone();local["work"]=json!(work.saturating_sub(used));local["memoryBytes"]=json!(available.saturating_sub(cursor.extent));
+ let composed=if work>used{compositional_response::paragraphs(s,&surface_claims,Some(&topic),&local,cancel)}else{Ok(None)};let (direct_text,related_text,realization)=match composed{Ok(Some((parts,r)))=>{let(d,q):(Vec<_>,Vec<_>)=parts.into_iter().partition(|(direct,_)|*direct);(d.into_iter().map(|(_,t)|t).collect::<Vec<_>>().join("\n\n"),q.into_iter().map(|(_,t)|t).collect::<Vec<_>>().join("\n\n"),r)},Err(e)if e.starts_with("E_CANCELLED")=>return suspend(s,&cursor,used,json!({"kind":"interrupted","actualTopicSourceRealizationsRetained":true})),_=>(direct.join("\n"),related.join("\n"),Value::Null)};
+ let label=scoped_subject_label(s,&topic);let mut reply=if cursor.direct.is_empty(){format!("{} {label}.",localized(&s.language,"unknown"))}else{let mut text=format!("{} {label}:",localized(&s.language,"about"));if !direct_text.is_empty(){text.push('\n');text.push_str(&direct_text);}if !related_text.is_empty(){text.push_str(&format!("\n\n{}\n{related_text}",localized(&s.language,"related")));}text};if cursor.surface_gaps>0{reply.push_str(&format!("\n{}",localized(&s.language,"unrealized")));}
+ let evidence=cursor.direct.values().flat_map(|r|r.evidence.iter()).cloned().collect::<Vec<_>>();let conflicts=cursor.rendered.iter().filter(|r|r["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty())).cloned().collect::<Vec<_>>();let final_answer=json!({"status":if cursor.direct.is_empty(){"unknown"}else if conflicts.is_empty(){"supported"}else{"inconsistent"},"closureComplete":true,"absenceIsFalse":false,"topic":topic,"topicSummary":cursor.rendered,"wholeMessageProofDiscourse":realization,"solutions":if evidence.is_empty(){vec![]}else{vec![json!({"bindings":{},"evidence":evidence})]},"conflicts":conflicts,"actualAllCurrentDirectAndRelatedProofsPreserved":true,"actualNaturalSurfaceGaps":cursor.surface_gaps,"boundedSummary":false,"coverage":{"proofClosureVerified":true,"nativeBeliefEntriesScanned":cursor.scanned,"directWitnessesExamined":cursor.direct_witnesses,"relatedWitnessesExamined":cursor.related_witnesses,"selectedDirectPropositions":cursor.direct.len(),"selectedRelatedPropositions":cursor.related.len(),"displayedDirectPropositions":direct.len(),"displayedRelatedPropositions":related.len(),"omittedCandidateRows":0},"externalEffectsAuthorized":false});let final_extent=crate::cognition::workspace::serialized_extent(&final_answer)?.saturating_mul(8).saturating_add(reply.len()as u64*8).saturating_add(held);if final_extent>memory{return suspend(s,&cursor,used,json!({"kind":"memory","minimumMemoryBytes":final_extent,"actualCompletedTopicProofAndSurfaceRetained":true}));}s.answers=final_answer;s.responses.push(json!({"text":reply}));s.pending=None;s.phase="done".into();s.blocker=Value::Null;experience(s,"language.topic-evidence-synthesis",used,Some(true),Value::Null);Ok(())
 }

@@ -85,19 +85,30 @@ final class ControlSequenceWork {
     // A recommendation is provisional, not a qualified numerical capability.
     // Grow one axis at a time until real memory or the available teaching
     // material makes further growth unjustified; do not reward empty slots.
-    private static double planningMerit(JSONObject cfg,long fitBytes)throws Exception{
+    private static double planningMerit(JSONObject cfg,long fitBytes,long maxSourceContextBytes)throws Exception{
         double parameters=parameterCount(cfg),estimatedTargets=Math.max(1,fitBytes/3.0);
         double supported=estimatedTargets/(parameters+estimatedTargets);
         return (Math.log1p(cfg.getLong("width"))+Math.log1p(cfg.getLong("depth"))+
-            Math.log1p(cfg.getLong("context"))+Math.log1p(cfg.getLong("vocabulary")))*supported;
+            Math.log1p(Math.min(cfg.getLong("context"),Math.max(2,maxSourceContextBytes/3)))+Math.log1p(cfg.getLong("vocabulary")))*supported;
     }
-    static JSONObject recommendedConfiguration(Context app)throws Exception{
+    static JSONObject recommendedConfiguration(Context app)throws Exception{return recommendedConfiguration(app,512L<<10,512L<<10,8192,true);}
+    static JSONObject recommendedConfiguration(Context app,ControlCognitiveStore store,String project,List<String> fit,List<String> selection,List<String> heldout)throws Exception{
+        long raw=0,expanded=0,targets=0,context=0;
+        Set<String> groups=new HashSet<>();List<List<String>> partitions=List.of(fit,selection,heldout);
+        for(int p=0;p<partitions.size();p++)for(String id:partitions.get(p)){
+            JSONObject source=store.sourceSnapshot(id);if(source==null||!project.equals(source.opt("project"))||!groups.add(group(source)))throw new SecurityException("Original selected source groups changed.");
+            JSONObject row=original(app,source,"und",p==0?"train":p==1?"selection":"heldout",Math.max(1,managedModelBudget()/4),true);
+            raw=add(raw,row.toString().getBytes(StandardCharsets.UTF_8).length);expanded=add(expanded,normalizedCorpusUpperBound(row));
+            if(p==0&&"document".equals(row.optString("kind"))){long bytes=row.getString("text").getBytes(StandardCharsets.UTF_8).length;targets=add(targets,bytes);context=Math.max(context,Math.min(bytes,8192));}
+            else if(p==0){JSONArray turns=row.getJSONArray("turns");long history=0;for(int i=0;i<turns.length();i++){JSONObject turn=turns.getJSONObject(i);long bytes=turn.getString("text").getBytes(StandardCharsets.UTF_8).length;
+                if("user".equals(turn.optString("role"))){targets=add(targets,bytes);context=Math.max(context,add(history,bytes));}history=bytes+64>16384?0:Math.min(16384L,add(history,bytes+64));}}
+        }
+        return recommendedConfiguration(app,Math.max(raw,expanded),targets,context,false);
+    }
+    private static JSONObject recommendedConfiguration(Context app,long provisional,long fitTargets,long sourceContext,boolean provisionalExtent)throws Exception{
         long physical=physicalModelBudget(app,true),managed=managedModelBudget();
-        // Source selection happens prior to admission; this is only an explicit
-        // provisional estimate until exact admitted corpus extent is available.
-        long provisional=512L<<10;
         JSONObject best=configuration(32,1,32,258);
-        double score=planningMerit(best,provisional);
+        double score=planningMerit(best,fitTargets,sourceContext);
         if(fits(best,provisional,physical,managed))for(;;){
             long[] shape={best.getLong("width"),best.getLong("depth"),best.getLong("context"),best.getLong("vocabulary")};
             JSONObject next=null;double nextScore=score;
@@ -108,12 +119,12 @@ final class ControlSequenceWork {
                 if(candidate[axis]>Integer.MAX_VALUE)continue;
                 JSONObject proposed=configuration(candidate[0],candidate[1],candidate[2],candidate[3]);
                 if(!fits(proposed,provisional,physical,managed))continue;
-                double merit=planningMerit(proposed,provisional);
+                double merit=planningMerit(proposed,fitTargets,sourceContext);
                 if(merit>nextScore){next=proposed;nextScore=merit;}
             }
             if(next==null)break;best=next;score=nextScore;
         }
-        return new JSONObject().put("configuration",best).put("parameterCountAtVocabularyLimit",parameterCount(best)).put("estimatedReservationBytes",reservation(best,provisional)).put("currentlyAvailablePlanningBudgetBytes",physical).put("currentlyAvailableManagedHeapBytes",managed).put("provisionalSourceExtentBytes",provisional).put("fitsCurrentlyEstimatedBudget",fits(best,provisional,physical,managed)).put("runtimeThroughputQualified",false).put("inputAndStateConditionedGatedMemory",best.optBoolean("gated_memory",false)).put("exactFactorizedVocabularyDistribution",best.optBoolean("factored_output",false)).put("newArchitectureCapabilityQualified",false);
+        return new JSONObject().put("configuration",best).put("parameterCountAtVocabularyLimit",parameterCount(best)).put("estimatedReservationBytes",reservation(best,provisional)).put("currentlyAvailablePlanningBudgetBytes",physical).put("currentlyAvailableManagedHeapBytes",managed).put("provisionalSourceExtentBytes",provisionalExtent?provisional:0).put("actualSelectedSourceExtentBytes",provisionalExtent?0:provisional).put("actualOriginalFitTargetBytes",provisionalExtent?0:fitTargets).put("actualOriginalContextExtentBytes",provisionalExtent?0:sourceContext).put("numericalCompetencyNotQualifiedByParameterCount",true).put("fitsCurrentlyEstimatedBudget",fits(best,provisional,physical,managed)).put("runtimeThroughputQualified",false).put("inputAndStateConditionedGatedMemory",best.optBoolean("gated_memory",false)).put("exactFactorizedVocabularyDistribution",best.optBoolean("factored_output",false)).put("newArchitectureCapabilityQualified",false);
     }
     private static long adaptiveQuantum(JSONObject cfg,boolean fit)throws Exception{
         long d=cfg.getLong("width"),depth=cfg.getLong("depth"),vocab=cfg.getLong("vocabulary"),heads=cfg.getLong("attention_heads"),ctx=cfg.getLong("context"),roles=cfg.optLong("structural_role_classes",0),params=parameterCount(cfg);
@@ -128,7 +139,7 @@ final class ControlSequenceWork {
     static boolean operation(String op){return OP.equals(op);}
     private static String hash(String s)throws Exception{byte[] bytes=MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder(64);for(byte b:bytes)out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return out.toString();}
     private static String group(JSONObject source){String conversation=source.optString("conversation_id","");return conversation.isEmpty()?"document:"+source.optString("id"):"conversation:"+conversation;}
-    private static JSONObject original(Context app,JSONObject source,String language,String partition,long sourceLimit)throws Exception{
+    private static JSONObject original(Context app,JSONObject source,String language,String partition,long sourceLimit,boolean ownerLanguage)throws Exception{
         String id=source.getString("id"),project=source.getString("project"),group=group(source);
         JSONObject out=new JSONObject().put("sourceId",id).put("sourceGroup",group).put("language",language).put("partition",partition);
         if("conversation".equals(source.opt("kind"))){
@@ -140,7 +151,7 @@ final class ControlSequenceWork {
                 bytes+=m.text.getBytes(StandardCharsets.UTF_8).length;if(bytes>sourceLimit)throw new IllegalArgumentException("Selected conversation exceeds the available local source memory.");
                 turns.put(new JSONObject().put("id",m.id).put("role",m.role).put("text",m.text));}
             if(turns.length()<2)throw new IllegalArgumentException("Select a saved conversation containing completed turns.");
-            return out.put("kind","conversation").put("turns",turns);
+            out.put("kind","conversation").put("turns",turns);if(ownerLanguage)out.put("ownerLanguageStructureAuthorized",true);return out;
         }
         if(!"project".equals(source.opt("kind"))||!source.optString("conversation_id","").isEmpty())throw new SecurityException("Only selected local documents and conversations are eligible.");
         String text=source.getString("text");if(!hash(text).equals(source.optString("sha256")))throw new SecurityException("Selected document bytes changed.");
@@ -163,7 +174,7 @@ final class ControlSequenceWork {
         long history=0,expanded=0;
         for(int i=0;i<turns.length();i++){
             JSONObject turn=turns.getJSONObject(i);long bytes=turn.getString("text").getBytes(StandardCharsets.UTF_8).length;
-            if("assistant".equals(turn.getString("role"))&&positive.contains(turn.getString("id"))&&!negative.contains(turn.getString("id")))
+            if("user".equals(turn.getString("role"))&&original.optBoolean("ownerLanguageStructureAuthorized",false)||"assistant".equals(turn.getString("role"))&&positive.contains(turn.getString("id"))&&!negative.contains(turn.getString("id")))
                 expanded=Math.addExact(expanded,Math.addExact(history,bytes+512));
             history=bytes+64>16384?0:Math.min(16384L,Math.addExact(history,bytes+64));
         }
@@ -185,9 +196,9 @@ final class ControlSequenceWork {
         JSONArray refs=new JSONArray(),dependencies=new JSONArray();Set<String> groups=new HashSet<>(),ids=new HashSet<>();long bytes=0,eval=0,normalizedExtent=0;
         List<List<String>> partitions=List.of(fit,selection,heldout);String[] names={"train","selection","heldout"};
         for(int p=0;p<3;p++)for(String id:partitions.get(p)){JSONObject source=store.sourceSnapshot(id);if(source==null||!project.equals(source.opt("project"))||!ids.add(id)||!groups.add(group(source)))throw new SecurityException("Use one original source per source group and keep groups disjoint.");
-            JSONObject row=original(app,source,language,names[p],sourceLimit);long size=row.toString().getBytes(StandardCharsets.UTF_8).length;bytes=Math.addExact(bytes,size);normalizedExtent=Math.addExact(normalizedExtent,normalizedCorpusUpperBound(row));if(p>0)eval+=size;if(Math.max(bytes,normalizedExtent)>sourceLimit)throw new IllegalArgumentException("Selected originals or expanded context rows exceed available physical local learning memory.");
+            JSONObject row=original(app,source,language,names[p],sourceLimit,true);long size=row.toString().getBytes(StandardCharsets.UTF_8).length;bytes=Math.addExact(bytes,size);normalizedExtent=Math.addExact(normalizedExtent,normalizedCorpusUpperBound(row));if(p>0)eval+=size;if(Math.max(bytes,normalizedExtent)>sourceLimit)throw new IllegalArgumentException("Selected originals or expanded context rows exceed available physical local learning memory.");
             refs.put(new JSONObject().put("id",id).put("revision",source.optString("revision")).put("sha256",source.getString("sha256")).put("sourceGroup",group(source)).put("partition",names[p]).put("language",language).put("originalDigest",hash(row.toString())).put("originalBytes",size));dependencies.put(id);}
-        JSONObject scope=new JSONObject().put("project",project).put("references",refs).put("configuration",configuration).put("sourceBytes",bytes).put("resourceSourceBytes",Math.max(bytes,normalizedExtent)).put("normalizedCorpusUpperBoundBytes",normalizedExtent).put("originalSourceBudgetBytes",sourceLimit).put("originalEvaluationBytes",eval).put("sourceDependencies",dependencies).put("epochs",1).put("learningRate",configuration.optBoolean("adaptive_optimizer",false)?0.003:0.01).put("empiricalReferenceRequired",true).put("activationAuthorized",false);
+        JSONObject scope=new JSONObject().put("project",project).put("references",refs).put("configuration",configuration).put("sourceBytes",bytes).put("resourceSourceBytes",Math.max(bytes,normalizedExtent)).put("ownerSelectedLanguageSourceProfile",2).put("normalizedCorpusUpperBoundBytes",normalizedExtent).put("originalSourceBudgetBytes",sourceLimit).put("originalEvaluationBytes",eval).put("sourceDependencies",dependencies).put("epochs",1).put("learningRate",configuration.optBoolean("adaptive_optimizer",false)?0.003:0.01).put("empiricalReferenceRequired",true).put("activationAuthorized",false);
         return new JSONObject().put("operation",OP).put("project",project).put("ownerSequenceAdmission",true).put("sequenceScope",scope).put("sequenceScopeDigest",hash(scope.toString())).put("sourceDependencies",dependencies);
     }
     /** Explicitly reviewed predecessor plus new disjoint original source
@@ -226,7 +237,7 @@ final class ControlSequenceWork {
         JSONObject scope=request.getJSONObject("sequenceScope");if(!Boolean.TRUE.equals(request.opt("ownerSequenceAdmission"))||!Boolean.FALSE.equals(scope.opt("activationAuthorized"))||!hash(scope.toString()).equals(request.optString("sequenceScopeDigest")))throw new SecurityException("Exact owner sequence admission required.");
         JSONArray refs=scope.getJSONArray("references"),rows=new JSONArray();Set<String> groups=new HashSet<>();long bytes=0;long sourceLimit=scope.optLong("originalSourceBudgetBytes",1L<<20);
         for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i),source=store.sourceSnapshot(ref.getString("id"));if(source==null||!scope.getString("project").equals(source.opt("project"))||!ref.getString("revision").equals(source.optString("revision"))||!ref.getString("sha256").equals(source.opt("sha256"))||!ref.getString("sourceGroup").equals(group(source))||!groups.add(group(source)))throw new SecurityException("Selected local source revoked or changed.");
-            JSONObject row=original(app,source,ref.getString("language"),ref.getString("partition"),sourceLimit);long size=row.toString().getBytes(StandardCharsets.UTF_8).length;if(size!=ref.getLong("originalBytes")||!hash(row.toString()).equals(ref.getString("originalDigest")))throw new SecurityException("Selected conversation or document changed since approval.");bytes+=size;if(!discard&&(partition==null||partition.equals(ref.getString("partition"))))rows.put(row);}
+            JSONObject row=original(app,source,ref.getString("language"),ref.getString("partition"),sourceLimit,scope.optInt("ownerSelectedLanguageSourceProfile",1)>=2);long size=row.toString().getBytes(StandardCharsets.UTF_8).length;if(size!=ref.getLong("originalBytes")||!hash(row.toString()).equals(ref.getString("originalDigest")))throw new SecurityException("Selected conversation or document changed since approval.");bytes+=size;if(!discard&&(partition==null||partition.equals(ref.getString("partition"))))rows.put(row);}
         if(bytes!=scope.getLong("sourceBytes")||bytes>sourceLimit)throw new SecurityException("Selected source extent changed.");return rows;
     }
     private static JSONObject call(ControlNativeCognition.Kernel kernel,JSONObject request,JSONObject body,String operation,long memory,long work)throws Exception{
@@ -263,7 +274,7 @@ final class ControlSequenceWork {
             String pin=ControlCognitiveTasks.requestSha256(new JSONObject().put("train",corpus.getJSONArray("train")).put("selection",corpus.getJSONArray("selection")).put("heldout",corpus.getJSONArray("heldout")));
             if(checkpoint.has("corpusPin")&&!pin.equals(checkpoint.opt("corpusPin")))throw new SecurityException("Exact selected corpus changed.");
             plan=corpusPlan(corpus);
-            checkpoint.put("corpusPin",pin).put("corpusPlan",plan).put("corpusPlanSha256",ControlCognitiveTasks.requestSha256(plan));
+            checkpoint.put("actualOwnerLanguageSourceTargets",corpus.optLong("actualOwnerLanguageTargets",0)).put("corroboratedAssistantSourceTargets",corpus.optLong("corroboratedAssistantTargets",0)).put("corpusPin",pin).put("corpusPlan",plan).put("corpusPlanSha256",ControlCognitiveTasks.requestSha256(plan));
             return corpus;
         }
         if(!ControlCognitiveTasks.requestSha256(plan).equals(checkpoint.optString("corpusPlanSha256")))throw new SecurityException("Original partition plan changed.");
@@ -549,6 +560,6 @@ final class ControlSequenceWork {
             verifySources(app,store,request);currentPredecessor(tasks,scope,false);return new JSONObject().put("objectiveComplete",true).put("state","native-architecture-study-predecessor-retained").put("architectureDecision",checkpoint.getJSONObject("architectureDecision")).put("sourceDependencies",request.getJSONArray("sourceDependencies")).put("candidateRetainedInPrivateWorkCheckpoint",false).put("candidateActivated",false).put("generalLanguageQualified",false);
         }
         JSONObject precision=precisionTrial(app,store,request,execution,kernel,scope,corpus,envelope,checkpoint,memory);if(precision!=null)return precision;
-        verifySources(app,store,request);return new JSONObject().put("architectureDecision",checkpoint.optJSONObject("architectureDecision")).put("precisionDecision",checkpoint.getJSONObject("precisionDecision")).put("objectiveComplete",true).put("state","native-candidate-study-complete").put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("candidateRetainedInPrivateWorkCheckpoint",true).put("inputAndStateConditionedGatedMemory",scope.getJSONObject("configuration").optBoolean("gated_memory",false)).put("exactFactorizedVocabularyDistribution",scope.getJSONObject("configuration").optBoolean("factored_output",false)).put("parameterCount",checkpoint.getLong("parameterCount")).put("trainedTokens",checkpoint.getLong("trainedTokens")).put("evaluatedTargetTokens",checkpoint.optLong("evaluatedTargetTokens",checkpoint.getLong("trainedTokens"))).put("confidentTargetsWithoutGradient",checkpoint.optLong("confidentTargetsWithoutGradient")).put("zeroGradientReverseStepsSkipped",checkpoint.optLong("zeroGradientReverseStepsSkipped")).put("numericalTokenSelectionNotGeneralCapabilityQualification",true).put("selectionAssessment",checkpoint.getJSONObject("selectionAssessment")).put("heldoutAssessment",checkpoint.getJSONObject("heldoutAssessment")).put("selectionEmpiricalReferenceComparison",checkpoint.optJSONObject("selectionEmpiricalReferenceComparison")).put("heldoutEmpiricalReferenceComparison",checkpoint.optJSONObject("heldoutEmpiricalReferenceComparison")).put("sourceDependencies",request.getJSONArray("sourceDependencies")).put("candidateActivated",false).put("generalLanguageQualified",false);
+        verifySources(app,store,request);return new JSONObject().put("architectureDecision",checkpoint.optJSONObject("architectureDecision")).put("precisionDecision",checkpoint.getJSONObject("precisionDecision")).put("objectiveComplete",true).put("state","native-candidate-study-complete").put("actualOwnerLanguageSourceTargets",checkpoint.optLong("actualOwnerLanguageSourceTargets",0)).put("corroboratedAssistantSourceTargets",checkpoint.optLong("corroboratedAssistantSourceTargets",0)).put("actualGeneralCommunicationCompetencyEstablished",false).put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("candidateRetainedInPrivateWorkCheckpoint",true).put("inputAndStateConditionedGatedMemory",scope.getJSONObject("configuration").optBoolean("gated_memory",false)).put("exactFactorizedVocabularyDistribution",scope.getJSONObject("configuration").optBoolean("factored_output",false)).put("parameterCount",checkpoint.getLong("parameterCount")).put("trainedTokens",checkpoint.getLong("trainedTokens")).put("evaluatedTargetTokens",checkpoint.optLong("evaluatedTargetTokens",checkpoint.getLong("trainedTokens"))).put("confidentTargetsWithoutGradient",checkpoint.optLong("confidentTargetsWithoutGradient")).put("zeroGradientReverseStepsSkipped",checkpoint.optLong("zeroGradientReverseStepsSkipped")).put("numericalTokenSelectionNotGeneralCapabilityQualification",true).put("selectionAssessment",checkpoint.getJSONObject("selectionAssessment")).put("heldoutAssessment",checkpoint.getJSONObject("heldoutAssessment")).put("selectionEmpiricalReferenceComparison",checkpoint.optJSONObject("selectionEmpiricalReferenceComparison")).put("heldoutEmpiricalReferenceComparison",checkpoint.optJSONObject("heldoutEmpiricalReferenceComparison")).put("sourceDependencies",request.getJSONArray("sourceDependencies")).put("candidateActivated",false).put("generalLanguageQualified",false);
     }
 }

@@ -4,14 +4,34 @@
 //! synthesis. No external authority or sensor capture is introduced.
 use super::*;
 const LAST:&str="lastOperationalSelfObservation";
-pub(super) fn begin(s:&mut Interaction)->Result<bool,String>{
+pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
  let lower=s.text.trim().to_ascii_lowercase();let words=lower.split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).collect::<BTreeSet<_>>();
  let operational=["capabilities","capability","abilities","voice","recognition","synthesis","elysium","runtime","source","architecture","qualification","qualified","verified","installed","available","permissions","resources","limitations","tools","plugins","connectors","health","memory"].iter().any(|w|words.contains(w));
  let self_reference=["you","your","yourself","asterion","control","elysium"].iter().any(|w|words.contains(w));let question=lower.ends_with('?')||["what ","how ","which ","are ","can ","describe ","explain ","tell me ","show me "].iter().any(|prefix|lower.starts_with(prefix));
  let explicit=["what can you do","what are your capabilities","what are your limitations","what is your current state","what do you know about yourself","what are you capable of"].iter().any(|phrase|lower.starts_with(phrase));
  let followup=s.discourse[LAST]["snapshotDigest"].is_string()&&lower.starts_with("what about ")&&operational;
- if !(explicit||operational&&self_reference&&question||followup){return Ok(false);}
+ let legacy=explicit||operational&&self_reference&&question||followup;
+ let mut actual_source_intent=Value::Null;
+ if !legacy{
+  let language=super::source_requested_operation::language_for_structure(s,grant)?;
+  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+  let model=if language=="en"{control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&language,memory/2).ok().flatten().map(|p|&p.model)};
+  let Some(model)=model else{return Ok(false);};
+  let contract=super::source_requested_operation::request_contract(s,model,memory,c)?;
+  let current_self=contract["sourceTokens"].as_array().into_iter().flatten().any(|token|{
+   let tag=token["observedStructuralTag"].as_str().unwrap_or("");let form=token["originalText"].as_str().unwrap_or("").to_ascii_lowercase();
+   token["partOfSpeech"]=="PRON"&&tag.contains("Person=2")||matches!(form.as_str(),"asterion"|"elysium")||token["partOfSpeech"]=="PROPN"&&form=="control"
+  });
+  let retained_self=s.discourse[LAST]["snapshotDigest"].is_string();
+  if !current_self&&!retained_self{return Ok(false);}
+  let mut anchors=["describe","explain","identify","inspect","know","report","list","show","verify","understand"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
+  anchors.extend(["capability","ability","architecture","resource","memory","identity","state","permission","voice","tool","qualification","limitation","function"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"})));
+  let ontology=json!([{"operationId":"query-current-operational-self-evidence","requiresOriginalArgumentRole":true,"anchorConcepts":anchors}]);
+  let proof=super::source_requested_operation::select(s,model,&ontology,grant,c)?;
+  if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false||proof["actualQualifiedRequestedOperationScopes"].as_array().is_none_or(|rows|rows.is_empty()||rows.iter().any(|r|r["actualRequestedNativeOperation"]!="query-current-operational-self-evidence")){return Ok(false);}
+  actual_source_intent=proof;
+ }
  let plan=json!({"kind":"catalog","resource":"capabilities","originalOperationalQuestion":s.text,"refreshActualObservationRequired":true,"hostAuthorityGranted":false});
  s.meaning=json!({"act":"invoke","composition":"current-operational-self-evidence/1","arguments":plan,"utteranceSource":s.source,"hostAuthorityGranted":false});s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.answers=json!({"status":"current-operational-self-observation-requested","externalEffectsAuthorized":false,"sensorCaptureAuthorized":false});Ok(true)
 }

@@ -46,7 +46,7 @@ fn components_original_rotations(p:&[u8],w:usize,h:usize,allocation:u64,c:&Atomi
  let mut output:[Vec<Component>;3]=[vec![],vec![],vec![]];for(i,mut rows)in retained.into_iter().enumerate(){rows.sort_by_key(|(first,_)|*first);output[i]=rows.into_iter().map(|(_,r)|r).collect();}Ok(Some(output))
 }
 pub fn bands(p:&[u8],w:usize,h:usize,c:&AtomicBool)->R<Vec<LineBand>>{bands_with_budget(p,w,h,(p.len()as u64).saturating_mul(64).saturating_add(32<<20),c)}
-fn bands_with_budget(p:&[u8],w:usize,h:usize,allocation:u64,c:&AtomicBool)->R<Vec<LineBand>>{if w<2||h<2||w.checked_mul(h)!=Some(p.len())||w*h>5_000_000{return Ok(vec![]);}let cs=components(p,w,h,allocation,c)?;bands_from_components(p,w,h,cs,c)}
+pub(super) fn bands_with_budget(p:&[u8],w:usize,h:usize,allocation:u64,c:&AtomicBool)->R<Vec<LineBand>>{if w<2||h<2||w.checked_mul(h)!=Some(p.len())||w*h>5_000_000{return Ok(vec![]);}let cs=components(p,w,h,allocation,c)?;bands_from_components(p,w,h,cs,c)}
 fn bands_from_components(p:&[u8],w:usize,h:usize,mut cs:Vec<Component>,c:&AtomicBool)->R<Vec<LineBand>>{cs.sort_by_key(|r|(r.b[1],r.b[0]));let mut groups:Vec<ComponentGroup>=vec![];let mut centers=BTreeMap::<usize,BTreeSet<usize>>::new();
  // A compatible group must have median height less than 3.2 times the
  // current component height, and center gap at most .48 of that scale.
