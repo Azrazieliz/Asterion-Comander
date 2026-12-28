@@ -59,4 +59,4 @@ pub(super) fn propose(snapshot:&Value,targets:&[(source_port_inventory::Declarat
 }
 
 #[path="repository_missing_declaration_mixed.rs"]mod mixed;
-pub(super) fn propose_mixed(snapshot:&Value,targets:&[(source_port_inventory::Declaration,Value,Vec<Value>)],ports:&BTreeMap<String,Port>,rules:&BTreeMap<String,Vec<Value>>,cases:&[Case],unknown:&[(String,Value,Value)],existing:Option<&Frozen>,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<(Frozen,Value)>,String>{mixed::propose(snapshot,targets,ports,rules,cases,unknown,existing,memory,b,c)}
+pub(super) fn propose_mixed(snapshot:&Value,targets:&[(source_port_inventory::Declaration,Value,Vec<Value>)],ports:&BTreeMap<String,Port>,rules:&BTreeMap<String,Vec<Value>>,cases:&[Case],unknown:&[(String,Value,Value)],outcomes:&[SourceOutcomeCase],need_exception_draft:bool,existing:Option<&Frozen>,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<(Frozen,Value)>,String>{mixed::propose(snapshot,targets,ports,rules,cases,unknown,outcomes,need_exception_draft,existing,memory,b,c)}

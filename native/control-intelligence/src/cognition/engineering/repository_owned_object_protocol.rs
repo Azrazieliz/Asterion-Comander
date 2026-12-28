@@ -117,10 +117,23 @@ fn infer_expr(v:&Value,params:&BTreeMap<String,Value>)->Option<Value>{
 }
 fn attr<'a>(node:&'a Value,receiver:&str)->Option<&'a str>{(k(node)=="Attribute"&&name(&node["value"])==Some(receiver)).then(||node["attr"].as_str()).flatten()}
 fn fresh(source:&str,seed:&str)->String{let mut n=format!("__asterion_owned_{seed}");while source.contains(&n){n.push('_');}n}
+/// Admit only an exact standard contextlib generator-decorator import
+/// here. Arbitrary original source function decorators are handled in the
+/// lexical runtime; forcing them through hidden heap arguments would alter
+/// their public signature and is not a class protocol proof.
+fn source_context_decorator(module:&Module,node:&Value)->Option<String>{
+ let decorator=node["decorator_list"].as_array().filter(|a|a.len()==1)?.first()?;let desired=if k(node)=="AsyncFunctionDef"{"asynccontextmanager"}else{"contextmanager"};
+ let mut matched=false;for row in &module.body{match k(row){
+  "ImportFrom" if row["module"]=="contextlib"&&row["level"].as_u64().unwrap_or(0)==0=>for alias in row["names"].as_array().into_iter().flatten(){if alias["name"]==desired&&name(decorator)==alias["asname"].as_str().or_else(||alias["name"].as_str()){matched=true;}},
+  "Import"=>for alias in row["names"].as_array().into_iter().flatten(){if alias["name"]=="contextlib"&&k(decorator)=="Attribute"&&decorator["attr"]==desired&&name(&decorator["value"])==alias["asname"].as_str().or_else(||alias["name"].as_str()){matched=true;}},
+  _=>{},
+ }}
+ matched.then(||text(&module.source,decorator).map(str::to_owned)).flatten()
+}
 fn parse_method(module:&Module,class:&str,node:&Value)->Option<Method>{
  if !matches!(k(node),"FunctionDef"|"AsyncFunctionDef"){return None;}
  let decorators=node["decorator_list"].as_array()?;let property=decorators.len()==1&&name(&decorators[0])==Some("property");
- if !decorators.is_empty()&&!property{return None;}
+ if !decorators.is_empty()&&!property&&source_context_decorator(module,node).is_none(){return None;}
  if property{let mut rebound=false;for statement in &module.body{match k(statement){"FunctionDef"|"AsyncFunctionDef"|"ClassDef"=>rebound|=statement["name"]=="property","Import"|"ImportFrom"=>for alias in statement["names"].as_array().into_iter().flatten(){let raw=alias["name"].as_str().unwrap_or("");rebound|=alias["asname"].as_str().unwrap_or(raw)=="property"||raw=="*";},_=>walk(statement,&mut |part|{if name(part)==Some("property")&&k(&part["ctx"])=="Store"{rebound=true;}})}}if rebound{return None;}}
  let symbol=node["name"].as_str()?.to_owned();if k(node)=="AsyncFunctionDef"&&(symbol=="__init__"||property){return None;}let args=&node["args"];
  if !args["vararg"].is_null()||!args["kwarg"].is_null(){return None;}

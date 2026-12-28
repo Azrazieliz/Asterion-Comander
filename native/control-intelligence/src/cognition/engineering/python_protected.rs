@@ -17,7 +17,7 @@ fn protected(v:Value)->Value{json!({"op":"source.try","value":v})}
 // every constant, record assembly or state-preserving assignment.
 fn can_source_raise(v:&Value)->bool{
  if v["op"]=="const"{return false;}
- if v["op"].as_str().is_some_and(|op|op.starts_with("source.container.")||op.starts_with("source.async."))||matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"call")){return true;}
+ if v["op"].as_str().is_some_and(|op|op.starts_with("source.container.")||op.starts_with("source.async."))||matches!(v["op"].as_str(),Some("source.resource"|"source.value"|"source.raise"|"source.cell.read"|"source.cell.take"|"source.cell.memo"|"source.cell.memo-read"|"call")){return true;}
  if v["op"]=="assert"&&v["code"].as_str().is_some_and(|s|s.starts_with("PYTHON_DECLARED_RAISE:")){return true;}
  match v{Value::Array(a)=>a.iter().any(can_source_raise),Value::Object(o)=>o.values().any(can_source_raise),_=>false}
 }
@@ -268,7 +268,7 @@ impl Compiler<'_>{
  /// Install an exact source recurrence with all lexical captures made
  /// explicit. Its ordinary native tail calls are renewable under the
  /// interpreter's work/memory grant; there is no invented fixed loop bound.
- fn recurrence(&mut self,id:String,mut parameters:Vec<String>,mut body:Value,mut initial:Vec<Value>)->Result<Value,String>{
+ pub(super) fn recurrence(&mut self,id:String,mut parameters:Vec<String>,mut body:Value,mut initial:Vec<Value>)->Result<Value,String>{
   let report=analysis::analyze_program(&program(body.clone(),&BTreeMap::new()),None)?;
   let free:Vec<String>=serde_json::from_value(report["freeVariables"].clone()).map_err(|_|"E_INVARIANT: source recurrence capture inventory")?;
   let captures=free.into_iter().filter(|n|!parameters.contains(n)).collect::<Vec<_>>();
@@ -297,13 +297,14 @@ impl Compiler<'_>{
  /// recurrence; break/return/raise stop without scanning unused suffixes.
  /// Every successful iteration is retained if a later one throws.
  fn protected_for_mutable(&mut self,statement:&Value,rest:&[Value],scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
-  let sequence=self.expression(&statement["iter"],&scope,depth+1)?;let iterator=if statement["iter"]["_asterionPreparedSourceIterator"]==true{sequence}else{self.source_iterator(sequence)};let (initial_binding,initial)=self.expression_once(protected(iterator));
-  let iterator_name=self.fresh();let i_name=self.fresh();let carry_name=self.fresh();let iterator=variable(&iterator_name);let index=variable(&i_name);let prior=variable(&carry_name);let loop_id=format!("$python-source-mutable-for:{}",self.fresh());
-  let original=restore(&scope,prior.clone());let mut inner=original.clone();let (next_binding,next)=self.expression_once(protected(self.source_next(iterator.clone(),index.clone())));let current=field(next.clone(),"value");let item=field(current.clone(),"item");let mut loop_owned=BTreeSet::new();let target=self.bind_target(&statement["target"],item,&mut inner,&mut loop_owned)?;
-  let body=self.protected_block(statement["body"].as_array().ok_or("E_SYNTAX: original mutable iteration body")?,inner,loop_owned,depth+1)?;let (body_binding,body_done)=self.expression_once(local(target,body));let normalized=self.normalize_continue(body_done);let (done_binding,done)=self.expression_once(normalized);let next_index=json!({"op":"integer","operator":"add","args":[index.clone(),constant(json!(1))]});
-  let repeat=json!({"op":"call","name":loop_id,"args":[iterator.clone(),next_index,done.clone()]});let step=local(vec![body_binding,done_binding],choose(is_completion(done.clone(),"normal"),repeat,done));
-  let failure=raised(field(next.clone(),"exception"),&original);let next_step=local(vec![next_binding],choose(accepted(next),choose(field(current,"done"),prior.clone(),step),failure));let body=choose(is_completion(prior.clone(),"normal"),next_step,prior);
-  let done=self.recurrence(loop_id,vec![iterator_name,i_name,carry_name],body,vec![field(initial.clone(),"value"),constant(json!(0)),normal(&scope)])?;let run=self.complete_loop_else(done,statement,rest,&scope,owned,depth+1)?;Ok(local(vec![initial_binding],choose(accepted(initial.clone()),run,raised(field(initial,"exception"),&scope))))
+  let sequence=self.expression(&statement["iter"],&scope,depth+1)?;let iterator=if statement["iter"]["_asterionPreparedSourceIterator"]==true{sequence}else{self.source_sync_iterator(sequence)};let (initial_binding,initial)=self.expression_once(protected(iterator));
+  let iterator_name=self.fresh();let carry_name=self.fresh();let iterator=variable(&iterator_name);let prior=variable(&carry_name);let loop_id=format!("$python-source-mutable-for:{}",self.fresh());
+  let original=restore(&scope,prior.clone());let mut inner=original.clone();let pull=self.source_sync_next(iterator.clone());let (next_binding,next)=self.expression_once(protected(pull));let item=field(next.clone(),"value");let mut loop_owned=BTreeSet::new();let target=self.bind_target(&statement["target"],item,&mut inner,&mut loop_owned)?;
+  let body=self.protected_block(statement["body"].as_array().ok_or("E_SYNTAX: original source iteration body")?,inner,loop_owned,depth+1)?;
+  let (body_binding,body_done)=self.expression_once(protected(local(target,body)));let completed=choose(accepted(body_done.clone()),field(body_done.clone(),"value"),raised(field(body_done,"exception"),&original));let normalized=self.normalize_continue(completed);let (done_binding,done)=self.expression_once(normalized);
+  let repeat=json!({"op":"call","name":loop_id,"args":[iterator.clone(),done.clone()]});let step=local(vec![body_binding,done_binding],choose(is_completion(done.clone(),"normal"),repeat,done));
+  let error=field(next.clone(),"exception");let exhausted=json!({"op":"source.exception-matches","value":error.clone(),"classes":constant(json!(["StopIteration"]))});let failure=choose(exhausted,prior.clone(),raised(error,&original));let next_step=local(vec![next_binding],choose(accepted(next),step,failure));let body=choose(is_completion(prior.clone(),"normal"),next_step,prior);
+  let done=self.recurrence(loop_id,vec![iterator_name,carry_name],body,vec![field(initial.clone(),"value"),normal(&scope)])?;let run=self.complete_loop_else(done,statement,rest,&scope,owned,depth+1)?;Ok(local(vec![initial_binding],choose(accepted(initial.clone()),run,raised(field(initial,"exception"),&scope))))
  }
  /// A source async generator is a pull-driven suspended computation, not
  /// a materialized list. Each iteration awaits the next actual value, and
@@ -332,23 +333,27 @@ impl Compiler<'_>{
  /// Exit can await, suppress the pending exception, or replace it.
  pub(super) fn protected_async_with(&mut self,statement:&Value,scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
   let items=statement["items"].as_array().filter(|a|!a.is_empty()).ok_or("E_SYNTAX: source async context items")?;
-  self.async_context_items(items,statement["body"].as_array().ok_or("E_SYNTAX: source async context body")?,scope,owned,depth+1)
+  self.generator_context_items(items,statement["body"].as_array().ok_or("E_SYNTAX: source async context body")?,scope,owned,true,depth+1)
  }
- fn async_context_items(&mut self,items:&[Value],body:&[Value],scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
+ pub(super) fn protected_sync_with(&mut self,statement:&Value,scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
+  let items=statement["items"].as_array().filter(|a|!a.is_empty()).ok_or("E_SYNTAX: source context items")?;
+  self.generator_context_items(items,statement["body"].as_array().ok_or("E_SYNTAX: source context body")?,scope,owned,false,depth+1)
+ }
+ fn generator_context_items(&mut self,items:&[Value],body:&[Value],scope:Scope,owned:BTreeSet<String>,asynchronous:bool,depth:usize)->Result<Value,String>{
   use super::python_runtime_closures::{generator_request,ASYNC_CONTEXT_SCHEMA};
   let Some((item,remaining))=items.split_first()else{return self.protected_block(body,scope,owned,depth+1);};
   if depth>256{return Err("E_RESOURCE: source context nesting".into());}
   let source=self.expression(&item["context_expr"],&scope,depth+1)?;let (manager_binding,manager_outcome)=self.expression_once(protected(source));let manager=field(manager_outcome.clone(),"value");
   let runtime_error=|message:&str|constant(json!({"constructor":"RuntimeError","arguments":[message],"keywords":{},"sourceDeclaredExceptionalExit":false,"ambientConstructorExecuted":false}));
-  let type_error=constant(json!({"constructor":"TypeError","arguments":["source object does not implement an admitted asynchronous context manager"],"keywords":{},"sourceDeclaredExceptionalExit":false,"ambientConstructorExecuted":false}));
+  let stop_class=if asynchronous{"StopAsyncIteration"}else{"StopIteration"};let context_schema=if asynchronous{ASYNC_CONTEXT_SCHEMA}else{super::python_sync_generators::CONTEXT_SCHEMA};let type_error=constant(json!({"constructor":"TypeError","arguments":["source object does not implement the required source context manager protocol"],"keywords":{},"sourceDeclaredExceptionalExit":false,"ambientConstructorExecuted":false}));
   let generation=field(manager.clone(),"generator");
   let entry_token=field(manager.clone(),"entry");let (token_binding,_)=self.expression_once(json!({"op":"source.cell.take","value":entry_token.clone()}));
   let enter=local(vec![token_binding],generator_request(generation.clone(),constant(Value::Null),"next"));
   let (entry_binding,entry)=self.expression_once(protected(enter));let entry_error=field(entry.clone(),"exception");
-  let entry_stopped=json!({"op":"source.exception-matches","value":entry_error.clone(),"classes":constant(json!(["StopAsyncIteration"]))});
-  let entry_failure=raised(choose(entry_stopped,runtime_error("async generator context did not yield"),entry_error),&scope);
+  let entry_stopped=json!({"op":"source.exception-matches","value":entry_error.clone(),"classes":constant(json!([stop_class]))});
+  let entry_failure=raised(choose(entry_stopped,runtime_error("source generator context did not yield"),entry_error),&scope);
   let mut inner=scope.clone();let mut inner_owned=owned.clone();let bindings=if item["optional_vars"].is_null(){vec![]}else{self.bind_target(&item["optional_vars"],field(entry.clone(),"value"),&mut inner,&mut inner_owned)?};
-  let nested=self.async_context_items(remaining,body,inner,inner_owned,depth+1)?;
+  let nested=self.generator_context_items(remaining,body,inner,inner_owned,asynchronous,depth+1)?;
   let (body_binding,body_outcome)=self.expression_once(protected(local(bindings,nested)));
   let body_completed=choose(accepted(body_outcome.clone()),field(body_outcome.clone(),"value"),raised(field(body_outcome,"exception"),&scope));
   let (completed_binding,completed)=self.expression_once(body_completed);let after=restore(&scope,completed.clone());
@@ -359,7 +364,7 @@ impl Compiler<'_>{
   let marked=json!({"op":"merge","replace":true,"args":[original.clone(),record([("sourceAsyncContextExceptionToken".into(),entry_token.clone())])]});
   let exit=choose(exceptional.clone(),generator_request(generation.clone(),marked,"throw"),generator_request(generation.clone(),constant(Value::Null),"next"));
   let (exit_binding,exit_result)=self.expression_once(protected(exit));
-  let exit_error=field(exit_result.clone(),"exception");let exited=json!({"op":"source.exception-matches","value":exit_error.clone(),"classes":constant(json!(["StopAsyncIteration"]))});
+  let exit_error=field(exit_result.clone(),"exception");let exited=json!({"op":"source.exception-matches","value":exit_error.clone(),"classes":constant(json!([stop_class]))});
   let observed_token=json!({"op":"get","value":exit_error.clone(),"path":"/sourceAsyncContextExceptionToken","default":constant(Value::Null)});
   let original_again=raw_equal(observed_token,entry_token);let exit_failed=raised(exit_error,&after);
   let normal_exit=choose(exceptional,normal(&after),completed.clone());
@@ -367,15 +372,15 @@ impl Compiler<'_>{
   // A second yield is a protocol violation, but the original generator
   // must still be closed and its actual finally code allowed to complete.
   let (close_binding,closed)=self.expression_once(protected(generator_request(generation,constant(Value::Null),"close")));
-  let extra_yield=local(vec![close_binding],choose(accepted(closed.clone()),raised(runtime_error("async generator context yielded more than once"),&after),raised(field(closed,"exception"),&after)));
+  let extra_yield=local(vec![close_binding],choose(accepted(closed.clone()),raised(runtime_error("source generator context yielded more than once"),&after),raised(field(closed,"exception"),&after)));
   let exit_completion=local(vec![body_binding,completed_binding,exit_binding],choose(accepted(exit_result),extra_yield,stopped));
   let enter_completion=local(vec![entry_binding],choose(accepted(entry),exit_completion,entry_failure));
   let schema=choose(is_type(manager.clone(),"object"),json!({"op":"get","value":manager,"path":"/schema","default":constant(Value::Null)}),constant(Value::Null));
-  let run=choose(raw_equal(schema,constant(json!(ASYNC_CONTEXT_SCHEMA))),enter_completion,raised(type_error,&scope));
+  let run=choose(raw_equal(schema,constant(json!(context_schema))),enter_completion,raised(type_error,&scope));
   Ok(local(vec![manager_binding],choose(accepted(manager_outcome.clone()),run,raised(field(manager_outcome,"exception"),&scope))))
  }
  pub(super) fn protected_for(&mut self,statement:&Value,rest:&[Value],scope:Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
-  if self.mutable_source_values{return self.protected_for_mutable(statement,rest,scope,owned,depth+1);}
+  if self.mutable_source_values||self.virtual_source_overlay{return self.protected_for_mutable(statement,rest,scope,owned,depth+1);}
   let sequence=self.expression(&statement["iter"],&scope,depth+1)?;
   let sequence=self.finite_iterable(sequence,false);
   let (sequence_binding,sequence)=self.expression_once(protected(sequence));
@@ -515,6 +520,7 @@ impl Compiler<'_>{
    "For"=>self.protected_for(statement,rest,scope,owned,depth+1),
    "AsyncFor"=>self.protected_async_for(statement,rest,scope,owned,depth+1),
    "AsyncWith"=>{let done=self.protected_async_with(statement,scope.clone(),owned.clone(),depth+1)?;self.protected_finish(done,rest,&scope,owned,depth+1)},
+   "With"=>{let done=self.protected_sync_with(statement,scope.clone(),owned.clone(),depth+1)?;self.protected_finish(done,rest,&scope,owned,depth+1)},
    "While"=>self.protected_while(statement,rest,scope,owned,depth+1),
    "Break"|"Continue"=>Ok(completion(if kind(statement)=="Break"{"break"}else{"continue"},constant(Value::Null),constant(Value::Null),&scope)),
    _=>Err(format!("E_SCOPE: protected original Python statement {} needs explicit exceptional completion semantics",kind(statement))),

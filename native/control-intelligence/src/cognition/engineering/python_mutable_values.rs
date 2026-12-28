@@ -6,7 +6,7 @@ fn op(name:&str,value:Value)->Value{json!({"op":format!("source.container.{name}
 fn method(value:Value,name:&str,arguments:Vec<Value>)->Value{json!({"op":"source.container.method","value":value,"method":name,"arguments":{"op":"array","items":arguments}})}
 fn binary(value:Value,name:&str,right:Value,inplace:bool)->Value{json!({"op":if inplace{"source.container.augment"}else{"source.container.binary"},"value":value,"operator":name,"replacement":right})}
 pub(super) fn requires_mutable_source(node:&Value)->bool{
- if matches!(kind(node),"AsyncFunctionDef"|"AsyncFor"|"AsyncWith"|"Await")||node.get("_asterionSourceAsyncIdentity").is_some(){return true;}
+ if matches!(kind(node),"AsyncFunctionDef"|"AsyncFor"|"AsyncWith"|"Await"|"Yield"|"YieldFrom"|"GeneratorExp")||kind(node)=="Call"&&matches!(node["func"]["id"].as_str(),Some("iter"|"next"))||node.get("_asterionSourceAsyncIdentity").is_some(){return true;}
  if kind(node)=="AugAssign"&&matches!(kind(&node["op"]),"Add"|"Mult"|"BitOr"){return true;}
  if kind(node)=="Delete"&&node["targets"].as_array().into_iter().flatten().any(|t|kind(t)=="Subscript"){return true;}
  if kind(node)=="Assign"&&node["targets"].as_array().into_iter().flatten().any(|t|kind(t)=="Subscript"){return true;}

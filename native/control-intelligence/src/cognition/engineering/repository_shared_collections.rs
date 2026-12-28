@@ -37,7 +37,7 @@ impl IdentityLower<'_>{
  /// evaluation. Newly constructed literals are allocated once when their
  /// identity crosses a source assignment/call boundary.
  pub(super) fn materialize_shared_reference(&mut self,v:&Value,pre:&mut Vec<String>)->R<String>{
-  if self.role(v).instance().is_some()||matches!(self.role(v),Role::Awaitable(_)|Role::AsyncIterator(_)){return self.materialize(v,pre);}
+  if self.role(v).instance().is_some()||matches!(self.role(v),Role::Awaitable(_)|Role::AsyncIterator(_)|Role::SyncIterator(_)){return self.materialize(v,pre);}
   if let Some((receiver,_,field,_))=self.collection_target(v){return self.ensure_field_alias(receiver,&field,true,pre);}
   if self.role(v)==Role::Unknown{if let Some((receiver,_,field))=self.class_field_target(v){return self.ensure_field_alias(receiver,&field,false,pre);} }
   if k(v)=="Subscript"{if let Some(reference)=self.nested_reference(v,pre)?{return Ok(reference);}}

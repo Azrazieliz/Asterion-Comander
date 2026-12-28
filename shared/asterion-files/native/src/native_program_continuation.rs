@@ -558,6 +558,22 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
     let op=string(&e,"op")?;
     match (op,f.phase.as_str()) {
         (op,"async-resume") if op.starts_with("source.async.")=>{let value=source_async_vm::resume(machine,op,memory)?;finish(machine,value);},
+        ("source.cell.memo-read","enter")=>{
+            let identity=e["identity"].as_str().ok_or("E_TYPE: original definition callable identity")?;
+            let value=machine.source_defaults.get(identity).ok_or_else(||source_cell_error("NameError","source decorated binding not initialized at original declaration site"))?;
+            if live_bytes(machine).saturating_add(value_bytes(value))>memory{return Err("E_RESOURCE: source definition callable read needs memory".into());}let value=value.clone();finish(machine,value);
+        },
+        ("source.cell.memo","enter")=>{
+            let identity=e["identity"].as_str().ok_or("E_TYPE: original definition callable identity")?;
+            if let Some(value)=machine.source_defaults.get(identity){if live_bytes(machine).saturating_add(value_bytes(value))>memory{return Err("E_RESOURCE: source definition callable memo needs memory".into());}let value=value.clone();finish(machine,value);}
+            else{if machine.frames.iter().any(|frame|frame.phase=="source-memo"&&machine.program.pointer(&frame.path).is_some_and(|node|node["identity"]==identity))||source_async_vm::memo_pending(&machine.source_async,&machine.program,identity){return Err(source_cell_error("NameError","source decorated binding is still being initialized"));}
+            f.phase="source-memo".into();let path=child(&f.path,"value");let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
+        },
+        ("source.cell.memo","source-memo")=>{
+            let identity=e["identity"].as_str().ok_or("E_TYPE: original definition callable identity")?;let value=take_value(machine)?;
+            if live_bytes(machine).saturating_add(value_bytes(&value).saturating_mul(2)).saturating_add(identity.len()as u64+128)>memory{return Err("E_RESOURCE: source decorated binding retention requires memory".into());}
+            machine.source_defaults.insert(identity.into(),value.clone());finish(machine,value);
+        },
         ("source.container.default","enter") if e["identity"].as_str().is_some_and(|id|machine.source_defaults.contains_key(id))=>{let value=machine.source_defaults[e["identity"].as_str().ok_or("E_TYPE: source default identity")?].clone();finish(machine,value);},
         ("source.try","enter")=>{f.phase="source-catch".into();let path=child(&f.path,"value");let scope=f.scope.clone();push_child(machine,f,path,scope)?;},
         ("source.try","source-catch")=>{let value=take_value(machine)?;finish(machine,json!({"accepted":true,"value":value,"exception":Value::Null}));},

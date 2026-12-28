@@ -28,6 +28,7 @@ mod hybrid_collection_clarification;
 mod hybrid_reviewed_proposal;
 #[path="hybrid_conditional.rs"]
 mod hybrid_conditional;
+#[path="hybrid_workflow_native_frontier.rs"]mod native_frontier;
 const SCHEMA:&str="asterion.control.hybrid-native-workflow/1";
 fn pin(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn field<'a>(v:&'a Value,k:&str)->Result<&'a str,String>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: hybrid workflow {k}"))}
@@ -49,6 +50,11 @@ fn target_shape<'a>(n:&'a Value,path:&str)->Result<Option<&'a Value>,String>{
 }
 fn kind(s:&Value)->Option<&str>{s["kind"].as_str().or_else(||s["type"].as_str()).map(|v|match v{"record"=>"object",other=>other})}
 fn accepts(v:&Value,s:&Value)->bool{
+ if s.get("kind").is_none(){
+  let extent=engineering::resident_bytes(v).ok().zip(engineering::resident_bytes(s).ok()).map(|(a,b)|a.saturating_add(b)).unwrap_or(0);
+  let mut work=extent.saturating_mul(64).max(2048);
+  return super::contract_schema::matches_declared_value(s,s,v,&mut work,&AtomicBool::new(false)).ok().flatten()==Some(true);
+ }
  if v.is_null(){return s["nullable"]==true||kind(s)==Some("null");}
  (match kind(s){
  Some("object")=>v.as_object().is_some_and(|m|{let properties=s.get("properties").or_else(||s.get("fields")).and_then(Value::as_object);if let Some(p)=properties{
@@ -148,6 +154,7 @@ pub(crate) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 fn validate_cursor(v:&Value)->Result<(),String>{
  let b=verify("control.hybrid-workflow.definition",&v["definition"])?;checked_graph(b)?;let ns=nodes(b)?;let at=v["next"].as_u64().ok_or("E_TYPE: workflow execution position")? as usize;let receipts=v["receipts"].as_array().ok_or("E_TYPE: workflow receipts")?;let outs=v["outputs"].as_object().ok_or("E_TYPE: workflow outputs")?;
+ if !v["nativeBatch"].is_null()&&(!v["nativeCursor"].is_null()||!v["pending"].is_null()||ns.get(at).is_none_or(|n|n["kind"]!="native")){return Err("E_INTEGRITY: independent native work cannot overlap another source stage".into());}
  if at>ns.len()||receipts.len()!=at||outs.len()!=at{return Err("E_INTEGRITY: hybrid workflow execution position changed".into());}
  for (i,n) in ns.iter().take(at).enumerate(){let key=field(n,"id")?;let out=outs.get(key).ok_or("E_EVIDENCE: prior workflow output unavailable")?;let (inputs,bindings)=input_with_bindings(b,&v["outputs"],n)?;let r=&receipts[i];if r["node"]!=key||r["kind"]!=n["kind"]||r["inputDigest"]!=pin("control.hybrid-workflow.node-input",&inputs)?||r["outputDigest"]!=pin("control.hybrid-workflow.node-output",out)?||b["bindingEvidenceVersion"]==1&&r["resultBindings"]!=bindings{return Err("E_INTEGRITY: workflow result lineage changed".into());}
  if n["kind"]=="read"{field(&r["receipt"],"sourceRoot")?;let plan=planned_read(field(v,"run")?,n,inputs)?;if valid_read(&plan,&r["receipt"]["observation"])?!=*out{return Err("E_INTEGRITY: retained workflow tool result changed".into());}}
@@ -191,10 +198,11 @@ pub(super) fn recover_original_pure_graph(old:&Value,blocked:&Value,replacement:
   "liveReplacementQualification":authority,"historicalSourceValuesUsedAsDefaults":false,"freshObjectiveOutcomeEstablished":false,"externalEffectsAuthorized":false});
  history.push(recovery.clone());body["actualPureRecoveryHistory"]=json!(history);checked_graph(&body)?;
  let definition=seal("control.hybrid-workflow.definition",body)?;
- v["definition"]=definition;v["nativeCursor"]=Value::Null;v["pending"]=Value::Null;v["actualPureRecoveryHistory"]=json!(history);
+ let prior_native_frontier=v["nativeBatch"].clone();let blocked_already_counted=blocked["actualBlockedWorkAlreadyAccountedInCheckpoint"]==true&&prior_native_frontier["children"][0]["result"]==blocked["actualNativeBlocker"];
+ v["definition"]=definition;v["nativeCursor"]=Value::Null;v["pending"]=Value::Null;native_frontier::recover_frontier(&mut v,&prior_native_frontier)?;v["actualPureRecoveryHistory"]=json!(history);
  let used=blocked["actualNativeBlocker"]["stepsThisGrant"].as_u64().unwrap_or(0);
- if used>grant["work"].as_u64().or_else(||grant["steps"].as_u64()).unwrap_or(10000){return Err("E_RESOURCE: actual failed native stage work exceeded grant".into());}
- v["totalNativeWork"]=json!(v["totalNativeWork"].as_u64().unwrap_or(0).saturating_add(used));
+ if !blocked_already_counted&&used>grant["work"].as_u64().or_else(||grant["steps"].as_u64()).unwrap_or(10000){return Err("E_RESOURCE: actual failed native stage work exceeded grant".into());}
+ if !blocked_already_counted{v["totalNativeWork"]=json!(v["totalNativeWork"].as_u64().unwrap_or(0).saturating_add(used));}
  validate_cursor(&v)?;
  let checkpoint=checkpoint(v)?;bound(&checkpoint,memory(&json!({"grant":grant})))?;
  Ok(Some(json!({"state":"suspended","checkpoint":checkpoint,"actualPureRecovery":recovery,"failedNativeWorkThisGrant":used,
@@ -270,6 +278,7 @@ pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
    Err(e)=>return Err(e)
   }
  }else{
+ if let Some(result)=native_frontier::advance(q,&mut v,&body,ns,at,m,cancel)?{return Ok(result);}
  if !q["observation"].is_null()||!v["pending"].is_null(){return Err("E_SCOPE: connector observation cannot enter native execution stage".into());}
  let work=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000);let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: workflow native child grant")?;
  if v["nativeCursor"].is_null(){let start=native_skill::start(&json!({"capsule":node["capsule"],"inputs":inputs,"requestId":request_id(&run,field(node,"id")?,&inputs)?,"grant":{"memoryBytes":available}}),cancel)?;v["nativeCursor"]=start["checkpoint"].clone();}

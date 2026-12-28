@@ -18,6 +18,8 @@ mod python_runtime_closures;
 mod python_mutable_values;
 #[path="python_async_comprehensions.rs"]
 mod python_async_comprehensions;
+#[path="python_sync_generators.rs"]
+mod python_sync_generators;
 use python_runtime_closures::{CELL,RuntimeCallable,cell_read,cell_write,cell_clear};
 use python_protected::{RUNTIME_SLOT,EXCEPTION_VALUE};
 pub(super) fn exception_class_name(name:&str)->bool{python_protected::exception_class_name(name)}
@@ -320,12 +322,6 @@ impl Signature {
     fn read(function: &Value) -> Result<Self, String> {
         if !matches!(kind(function),"FunctionDef"|"AsyncFunctionDef"|"Lambda") {
             return Err("E_SYNTAX: owned Python callable".into());
-        }
-        if function["decorator_list"]
-            .as_array()
-            .is_some_and(|v| !v.is_empty())&&!python_runtime_closures::async_context_declaration(function)
-        {
-            return Err("E_UNSUPPORTED: decorated Python callable".into());
         }
         let args = &function["args"];
         let mut positional = Vec::new();
@@ -839,6 +835,7 @@ impl<'a> Compiler<'a> {
             }
             "AsyncFor"=>{let done=self.protected_async_for(statement,&[],scope.clone(),owned.clone(),depth+1)?;self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)},
             "AsyncWith"=>{let done=self.protected_async_with(statement,scope.clone(),owned.clone(),depth+1)?;self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)},
+            "With"=>{let done=self.protected_sync_with(statement,scope.clone(),owned.clone(),depth+1)?;self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)},
             "For" if node_contains(&statement["body"],&["Try","Return","Break","Continue","Await"])||statement["orelse"].as_array().is_some_and(|a|!a.is_empty())||self.mutable_source_values||scope.values().any(|v|v.get(RUNTIME_SLOT).is_some()||v.get(CELL).is_some())=>{
                 let done=self.protected_for(statement,&[],scope.clone(),owned.clone(),depth+1)?;
                 self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)
@@ -1120,7 +1117,7 @@ impl<'a> Compiler<'a> {
             "Lambda"=>self.runtime_local_callable(node,scope,depth+1),
             "Await"=>{let coroutine=self.expression(&node["value"],scope,depth+1)?;self.runtime_await(coroutine)},
             "Yield"=>{let value=if node["value"].is_null(){constant(Value::Null)}else{self.expression(&node["value"],scope,depth+1)?};Ok(self.source_generator_yield(value))},
-            "YieldFrom"=>Err("E_UNSUPPORTED: yield from requires synchronous generator delegation".into()),
+            "YieldFrom"=>{let source=self.expression(&node["value"],scope,depth+1)?;self.source_yield_from(source)},
             "Constant" => {
                 let v = required(node, "value")?;
                 if v.is_array() || v.is_object() {
@@ -1270,13 +1267,13 @@ impl<'a> Compiler<'a> {
                     json!({"op":"at","value":sequence,"key":adjusted}),
                 ))
             }
-            "ListComp"|"DictComp"|"GeneratorExp" if python_async_comprehensions::required(node)=>self.runtime_async_comprehension(node,scope,depth+1),
+            "ListComp"|"DictComp"|"GeneratorExp" if python_async_comprehensions::required(node)||kind(node)=="GeneratorExp"=>self.runtime_async_comprehension(node,scope,depth+1),
             "ListComp" | "DictComp" => {let value=self.comprehension(node,scope,depth+1)?;Ok(if kind(node)=="ListComp"{self.source_new(value)}else{value})},
-            "Attribute" if matches!(node["attr"].as_str(),Some("args"|"__class__"))=>{
+            "Attribute" if matches!(node["attr"].as_str(),Some("args"|"__class__"|"value"))=>{
                 let value=self.expression(&node["value"],scope,depth+1)?;let (binding,v)=self.expression_once(value);
                 let projected=choose(is_type(v.clone(),"object"),compare("in",constant(json!(EXCEPTION_VALUE)),json!({"op":"keys","value":v.clone()})),constant(json!(false)));
                 let descriptor=at(v,json!(EXCEPTION_VALUE));
-                let out=if node["attr"]=="args"{at(descriptor,json!("arguments"))}else{json!({"op":"source.exception-type","value":descriptor})};
+                let out=if node["attr"]=="args"{at(descriptor,json!("arguments"))}else if node["attr"]=="value"{python_sync_generators::iteration_value(descriptor)}else{json!({"op":"source.exception-type","value":descriptor})};
                 Ok(local(vec![binding],json!({"op":"assert","condition":projected,"value":out,"code":"E_SCOPE: source exception attribute requires projected exception identity"})))
             },
             "Call" => self.call(node, scope, depth + 1),
@@ -1424,7 +1421,7 @@ impl<'a> Compiler<'a> {
             return self.intrinsic(&intrinsic, args, keywords, scope, depth + 1);
         }
         if self.definitions.contains_key(&id) {
-            if kind(&self.definitions[&id])=="AsyncFunctionDef"{let callable=self.runtime_named_callable(&id,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
+            if kind(&self.definitions[&id])=="AsyncFunctionDef"||python_runtime_closures::sync_generator(&self.definitions[&id])||python_runtime_closures::general_decorators(&self.definitions[&id]){let callable=self.runtime_named_callable(&id,depth+1)?;return self.runtime_call(callable,args,keywords,scope,depth+1);}
             let signature = Signature::read(&self.definitions[&id])?;
             let (bindings,values) = self.signature_call(&signature,&id,args,keywords,scope,depth+1)?;
             return Ok(local(bindings,self.call_bound_function(&id,&signature,values)?));
@@ -1466,6 +1463,12 @@ impl<'a> Compiler<'a> {
                 let values=args.iter().map(|a|self.expression(a,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;
                 return Ok(json!({"op":"source.resource","operator":operation,"args":values}));
             }
+        }
+        if matches!(id.as_str(),"iter"|"next"){
+            if !keywords.is_empty()||args.is_empty()||args.len()>if id=="next"{2}else{1}{return Err("E_TYPE: source synchronous iterator builtin arity".into());}
+            let iterator=self.expression(&args[0],scope,depth+1)?;if id=="iter"{return Ok(self.source_sync_iterator(iterator));}
+            let default=args.get(1).map(|v|self.expression(v,scope,depth+1)).transpose()?;
+            return Ok(self.source_sync_next_default(iterator,default));
         }
         if matches!(id.as_str(),"aiter"|"anext"){
             if !keywords.is_empty()||args.is_empty()||args.len()>if id=="anext"{2}else{1}{return Err("E_TYPE: source asynchronous iterator builtin arity".into());}
@@ -1509,7 +1512,12 @@ impl<'a> Compiler<'a> {
             }
             return Ok(local(vec![binding],json!({"op":"or","items":types})));
         }
-        if matches!(id.as_str(),"any"|"all")&&args.len()==1&&kind(&args[0])=="GeneratorExp"{return self.generator_quantifier(&args[0],scope,id=="any",depth+1);}
+        if matches!(id.as_str(),"any"|"all"|"list"|"tuple"|"sum")&&args.len()>=1&&args.len()<=if id=="sum"{2}else{1}{
+            // The same incremental source iterator contract drives native
+            // generator consumers and ordinary collection consumers.
+            let eager=matches!(id.as_str(),"list"|"tuple");if eager{self.eager_iterators+=1;}let source=self.expression(&args[0],scope,depth+1);if eager{self.eager_iterators-=1;}let source=source?;let start=args.get(1).map(|v|self.expression(v,scope,depth+1)).transpose()?;
+            return self.source_sync_reduce(source,&id,start);
+        }
         let eager=matches!(id.as_str(),"list"|"tuple")&&args.len()==1;
         if eager{self.eager_iterators+=1;}
         let values = args.iter().map(|v| self.expression(v, scope, depth + 1)).collect::<Result<Vec<_>, _>>();
@@ -1822,10 +1830,15 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         .ok_or("E_SYNTAX: source function body")?;
     let (scope,prelude)=compiler.prepare_runtime_frame(&signature,&definition["body"],scope)?;
     let world=if compiler.virtual_source_overlay{python_protected::shared_world_slots(&definition["body"]).and_then(|(heap,trace)|Some((scope.get(&heap)?.get(CELL)?.clone(),scope.get(&trace)?.get(CELL)?.clone())))}else{None};
-    let body = compiler.owned_function_body(statements, scope)?;
-    if python_runtime_closures::async_generator(definition){return Err("E_SCOPE: selected async generator entry is lazy; an original consuming coroutine is required to observe program behavior".into());}
-    let body=if kind(definition)=="AsyncFunctionDef"{if let Some((heap,trace))=world{local(prelude,compiler.source_run_shared_lifecycle(body,heap,trace))}else{compiler.source_run_lifecycle(local(prelude,body))}}else{local(prelude,body)};
-    let body=compiler.source_project(body);
+    let body=if python_runtime_closures::general_decorators(definition){
+        let body=compiler.call_decorated_entry(&entry,&signature)?;if kind(definition)=="AsyncFunctionDef"&&!python_runtime_closures::async_generator(definition){let body=compiler.runtime_await(body)?;compiler.source_run_lifecycle(body)}else{body}
+    }else{
+        let body=compiler.owned_function_body(statements,scope)?;
+        if python_runtime_closures::async_generator(definition)||python_runtime_closures::sync_generator(definition){return Err("E_SCOPE: selected generator entry is lazy; an original consumer is required to observe its behavior".into());}
+        if kind(definition)=="AsyncFunctionDef"{if let Some((heap,trace))=world{local(prelude,compiler.source_run_shared_lifecycle(body,heap,trace))}else{compiler.source_run_lifecycle(local(prelude,body))}}else{local(prelude,body)}
+    };
+    let initializers=compiler.initialize_original_decorators(request)?;
+    let body=compiler.source_project(local(initializers,body));
     compiler.finish_runtime_dispatch();
     let compiled = program(body, &compiler.functions);
     analysis::pure_closed(&compiled)?;

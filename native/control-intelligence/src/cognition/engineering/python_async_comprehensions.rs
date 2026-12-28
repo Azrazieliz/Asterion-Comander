@@ -16,7 +16,7 @@ impl Compiler<'_>{
   let clauses=node["generators"].as_array().filter(|a|!a.is_empty()).ok_or("E_SYNTAX: source async comprehension clauses")?;
   // Python evaluates the outermost iterable and obtains its iterator at
   // expression creation, even though a generator's body remains lazy.
-  let first=self.expression(&clauses[0]["iter"],scope,depth+1)?;let prepared=if asynchronous_clause(&clauses[0]){self.source_async_iterator(first)}else if self.mutable_source_values{self.source_iterator(first)}else{self.finite_iterable(first,false)};
+  let first=self.expression(&clauses[0]["iter"],scope,depth+1)?;let prepared=if asynchronous_clause(&clauses[0]){self.source_async_iterator(first)}else{self.source_sync_iterator(first)};
   let (prepared_binding,prepared)=self.expression_once(prepared);
   let private=|tag:&str,identity:u64|format!("__asterion_native_private_async_comprehension_{tag}_{identity}");
   let id=self.next;self.next=self.next.checked_add(1).ok_or("E_RESOURCE: source comprehension lexical identity")?;
@@ -35,11 +35,11 @@ impl Compiler<'_>{
   for (i,clause) in clauses.iter().enumerate().rev(){
    for filter in clause["ifs"].as_array().ok_or("E_SYNTAX: source async comprehension filter sequence")?.iter().rev(){body=vec![json!({"_type":"If","test":filter,"body":body,"orelse":[]})];}
    let mut iterable=if i==0{ast_name(&first_name,"Load")}else{clause["iter"].clone()};
-   if i==0&&!asynchronous_clause(clause)&&self.mutable_source_values{iterable["_asterionPreparedSourceIterator"]=json!(true);}
+   if i==0&&!asynchronous_clause(clause){iterable["_asterionPreparedSourceIterator"]=json!(true);}
    body=vec![json!({"_type":if asynchronous_clause(clause){"AsyncFor"}else{"For"},"target":clause["target"],"iter":iterable,"body":body,"orelse":[]})];
   }
   if !lazy{body.insert(0,assignment(&accumulator,if dictionary{json!({"_type":"Dict","keys":[],"values":[]})}else{json!({"_type":"List","elts":[],"ctx":{"_type":"Load"}})}));body.push(json!({"_type":"Return","value":ast_name(&accumulator,"Load")}));}
-  let declaration=json!({"_type":"AsyncFunctionDef","name":private("frame",id),"args":{"_type":"arguments","posonlyargs":[],"args":[{"_type":"arg","arg":first_name,"annotation":null}],"vararg":null,"kwonlyargs":[],"kw_defaults":[],"kwarg":null,"defaults":[]},"body":body,"decorator_list":[],"returns":null,"actualSourceComprehensionSyntax":node});
+  let declaration=json!({"_type":if lazy&&!required(node){"FunctionDef"}else{"AsyncFunctionDef"},"name":private("frame",id),"args":{"_type":"arguments","posonlyargs":[],"args":[{"_type":"arg","arg":first_name,"annotation":null}],"vararg":null,"kwonlyargs":[],"kw_defaults":[],"kwarg":null,"defaults":[]},"body":body,"decorator_list":[],"returns":null,"actualSourceComprehensionSyntax":node});
   let callable=self.runtime_local_callable(&declaration,scope,depth+1)?;let mut arguments=scope.clone();arguments.insert(first_name.clone(),prepared);
   let result=self.runtime_call(callable,&[ast_name(&first_name,"Load")],&[],&arguments,depth+1)?;
   let result=if lazy{result}else{self.runtime_await(result)?};Ok(local(vec![prepared_binding],result))

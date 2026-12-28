@@ -11,7 +11,7 @@ pub(super) fn generator_body(definition:&Value)->bool{
  fn scan(v:&Value)->bool{if matches!(k(v),"FunctionDef"|"AsyncFunctionDef"|"Lambda"|"ClassDef"){return false;}if matches!(k(v),"Yield"|"YieldFrom"){return true;}match v{Value::Array(a)=>a.iter().any(scan),Value::Object(o)=>o.values().any(scan),_=>false}}
  scan(&definition["body"])
 }
-pub(super) fn call_role(definition:&Value,result:Role)->Role{if k(definition)=="AsyncFunctionDef"{if generator_body(definition){Role::AsyncIterator(Box::new(result))}else{Role::Awaitable(Box::new(result))}}else{result}}
+pub(super) fn call_role(definition:&Value,result:Role)->Role{if k(definition)=="AsyncFunctionDef"{if generator_body(definition){Role::AsyncIterator(Box::new(result))}else{Role::Awaitable(Box::new(result))}}else if generator_body(definition){Role::SyncIterator(Box::new(result))}else{result}}
 pub(super) fn parent_trace(source:&str,symbol:&str)->String{fresh(source,&format!("identity_parent_trace_{symbol}"))}
 pub(super) fn finalize_generator_method(lower:&mut IdentityLower<'_>,method:&Method,lines:&mut Vec<String>)->R<()>{
  let done=lower.fresh("source_async_generator_trace_done");let error=lower.fresh("source_async_generator_exception");let receipt=lower.fresh("source_async_generator_receipt");
@@ -40,30 +40,36 @@ impl IdentityLower<'_>{
  pub(super) fn shared_async_comprehension(&mut self,node:&Value,pre:&mut Vec<String>)->R<String>{
   let clauses=node["generators"].as_array().filter(|a|!a.is_empty()).ok_or("E_SYNTAX: original shared async comprehension clauses")?;
   let source=&clauses[0]["iter"];let role=self.role(source);let value=self.materialize(source,pre)?;
-  let (value,role)=if asynchronous_clause(&clauses[0]){self.prepare_comprehension_iterator(value,role,pre)?}else{(value,role)};
+  let (value,role)=if asynchronous_clause(&clauses[0]){self.prepare_comprehension_iterator(value,role,pre)?}else{self.prepare_sync_comprehension_iterator(value,role,pre)?};
   let first=self.fresh("source_async_comprehension_iter");let function=self.fresh("source_async_comprehension_frame");let result=self.fresh("source_async_comprehension_result");
-  let mut nested=vec![format!("async def {function}({first}):"),format!("    nonlocal {}, {}",self.heap,self.trace)];
+  let asynchronous=asynchronous_comprehension(node);let mut nested=vec![format!("{}def {function}({first}):",if asynchronous{"async "}else{""}),format!("    nonlocal {}, {}",self.heap,self.trace)];
   let lazy=k(node)=="GeneratorExp";if !lazy{Self::line(&mut nested,1,&format!("{result} = {}",if k(node)=="DictComp"{"{}"}else{"[]"}));}
   let prior=self.env.clone();let paths=self.resource_paths.clone();let calls=self.callables.clone();let mutable=self.mutable_locals.clone();
   self.shared_comprehension_level(node,clauses,Some((first,role)),&result,1,&mut nested)?;
   self.env=prior;self.resource_paths=paths;self.callables=calls;self.mutable_locals=mutable;
   if !lazy{Self::line(&mut nested,1,&format!("return {result}"));}
-  pre.extend(nested);Ok(if lazy{format!("{function}({value})")}else{format!("await {function}({value})")})
+  pre.extend(nested);Ok(if lazy||!asynchronous{format!("{function}({value})")}else{format!("await {function}({value})")})
  }
  fn prepare_comprehension_iterator(&mut self,value:String,role:Role,pre:&mut Vec<String>)->R<(String,Role)>{
   if let Some(class)=role.instance().cloned(){if !self.has_receiver_method(&class,"__aiter__",false){return Err("E_SCOPE: original async comprehension class has no __aiter__".into());}let iterator=self.invoke(&class,"__aiter__",Some(&value),vec![],pre)?;let result=self.fresh("prepared_class_async_iterator");pre.push(format!("{result} = {iterator}"));let role=self.declared_method(&class,"__aiter__").map(|(_,m)|call_role(&m.definition,self.roles.result(&class,"__aiter__"))).unwrap_or(Role::Unknown);if matches!(role,Role::Awaitable(_)){return Err("E_SCOPE: original __aiter__ returned a coroutine rather than an async iterator".into());}Ok((result,role))}
   else{let result=self.fresh("prepared_native_async_iterator");pre.push(format!("{result} = aiter({value})"));Ok((result,role))}
  }
+ fn prepare_sync_comprehension_iterator(&mut self,value:String,role:Role,pre:&mut Vec<String>)->R<(String,Role)>{
+  if let Some(class)=role.instance().cloned(){self.prepare_class_iter(&value,&class,pre)}else{let iterator=self.fresh("prepared_sync_source_iterator");pre.push(format!("{iterator} = iter({value})"));Ok((iterator,role))}
+ }
  fn shared_comprehension_level(&mut self,node:&Value,clauses:&[Value],prepared:Option<(String,Role)>,result:&str,depth:usize,lines:&mut Vec<String>)->R<()>{
   if depth>256{return Err("E_RESOURCE: original shared comprehension nesting".into());}
   let Some((clause,rest))=clauses.split_first()else{let mut pre=vec![];if k(node)=="DictComp"{let key=self.materialize(&node["key"],&mut pre)?;let value=self.materialize_shared_reference(&node["value"],&mut pre)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&format!("{result} = {{**{result}, {key}: {value}}}"));}else{let value=self.materialize_shared_reference(&node["elt"],&mut pre)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&if k(node)=="GeneratorExp"{format!("yield {value}")}else{format!("{result} = {result} + [{value}]")});}return Ok(());};
-  let mut pre=vec![];let async_clause=asynchronous_clause(clause);let (value,role)=if let Some(pair)=prepared{pair}else{let role=self.role(&clause["iter"]);let value=self.materialize(&clause["iter"],&mut pre)?;if async_clause{self.prepare_comprehension_iterator(value,role,&mut pre)?}else{(value,role)}};
+  let mut pre=vec![];let async_clause=asynchronous_clause(clause);let (value,role)=if let Some(pair)=prepared{pair}else{let role=self.role(&clause["iter"]);let value=self.materialize(&clause["iter"],&mut pre)?;if async_clause{self.prepare_comprehension_iterator(value,role,&mut pre)?}else{self.prepare_sync_comprehension_iterator(value,role,&mut pre)?}};
   let target=name(&clause["target"]).ok_or("E_SCOPE: source shared async comprehension target requires one original lexical name")?.to_owned();
   for p in pre{Self::line(lines,depth,&p);}let element=if async_clause{if let Some(class)=role.instance().cloned(){
    if !self.declared_method(&class,"__anext__").is_some_and(|(_,d)|k(&d.definition)=="AsyncFunctionDef"){return Err("E_SCOPE: original comprehension iterator lacks source async next protocol".into());}
    Self::line(lines,depth,"while True:");Self::line(lines,depth+1,"try:");let mut pull=vec![];let awaited=self.invoke(&class,"__anext__",Some(&value),vec![],&mut pull)?;for p in pull{Self::line(lines,depth+2,&p);}Self::line(lines,depth+2,&format!("{target} = await ({awaited})"));Self::line(lines,depth+1,"except StopAsyncIteration:");Self::line(lines,depth+2,"break");self.roles.result(&class,"__anext__")
    }else{Self::line(lines,depth,&format!("async for {target} in {value}:"));role.element()}}
-   else{Self::line(lines,depth,&format!("for {target} in {value}:"));role.element()};
+   else if let Some(class)=role.instance().cloned(){
+    if !self.has_receiver_method(&class,"__next__",false){return Err("E_SCOPE: original synchronous comprehension iterator lacks source next protocol".into());}
+    Self::line(lines,depth,"while True:");Self::line(lines,depth+1,"try:");let mut pull=vec![];let item=self.invoke(&class,"__next__",Some(&value),vec![],&mut pull)?;for p in pull{Self::line(lines,depth+2,&p);}Self::line(lines,depth+2,&format!("{target} = {item}"));Self::line(lines,depth+1,"except StopIteration:");Self::line(lines,depth+2,"break");self.roles.result(&class,"__next__")
+   }else{Self::line(lines,depth,&format!("for {target} in {value}:"));role.element()};
   self.env.insert(target,element);let mut inner_depth=depth+1;
   for filter in clause["ifs"].as_array().ok_or("E_SYNTAX: original comprehension filters")?{let mut pre=vec![];let role=self.role(filter);let value=self.materialize(filter,&mut pre)?;let condition=self.truth(&value,&role,&mut pre)?;for p in pre{Self::line(lines,inner_depth,&p);}Self::line(lines,inner_depth,&format!("if {condition}:"));inner_depth+=1;}
   self.shared_comprehension_level(node,rest,None,result,inner_depth,lines)

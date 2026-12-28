@@ -111,10 +111,10 @@ impl IdentityLower<'_>{
  }
  fn with_items(&mut self,items:&[Value],body:&Value,asynchronous:bool,depth:usize,lines:&mut Vec<String>)->R<()>{
   let Some((item,rest))=items.split_first()else{return self.block(body,depth,lines);};
-  if asynchronous&&self.role(&item["context_expr"]).instance().is_none(){
+  if self.role(&item["context_expr"]).instance().is_none()&&(asynchronous||!self.resource_open_value(&item["context_expr"])){
    let mut pre=vec![];let value=self.materialize(&item["context_expr"],&mut pre)?;for p in pre{Self::line(lines,depth,&p);}
-   let target=if item["optional_vars"].is_null(){String::new()}else{let alias=name(&item["optional_vars"]).ok_or("E_SCOPE: source async generator context lexical target")?;self.env.insert(alias.into(),Role::Unknown);format!(" as {alias}")};Self::line(lines,depth,&format!("async with {value}{target}:"));
-   return self.with_items(rest,body,true,depth+1,lines);
+   let target=if item["optional_vars"].is_null(){String::new()}else{let alias=name(&item["optional_vars"]).ok_or("E_SCOPE: source async generator context lexical target")?;self.env.insert(alias.into(),self.role(&item["context_expr"]).element());format!(" as {alias}")};Self::line(lines,depth,&format!("{}with {value}{target}:",if asynchronous{"async "}else{""}));
+   return self.with_items(rest,body,asynchronous,depth+1,lines);
   }
   let exit=self.enter_shared(item,asynchronous,depth,lines)?;
   Self::line(lines,depth,"try:");Self::line(lines,depth+1,"try:");

@@ -11,7 +11,7 @@ impl IdentityLower<'_>{
  }
  pub(super) fn invoke_declared(&mut self,declaring:&Key,m:&str,receiver:&str,args:Vec<String>,pre:&mut Vec<String>)->R<String>{
   let symbol=if m=="__init__"{initializer_symbol(self.modules,declaring)}else{method_symbol(self.modules,declaring,m)};
-  let asynchronous=self.classes[declaring].methods.get(m).is_some_and(|method|k(&method.definition)=="AsyncFunctionDef");self.invoke_symbol(declaring,symbol,Some(receiver),args,asynchronous,pre)
+  let asynchronous=self.classes[declaring].methods.get(m).is_some_and(|method|k(&method.definition)=="AsyncFunctionDef"||super::repository_shared_async::generator_body(&method.definition));self.invoke_symbol(declaring,symbol,Some(receiver),args,asynchronous,pre)
  }
  pub(super) fn invoke_constructor(&mut self,class:&Key,args:Vec<String>,pre:&mut Vec<String>)->R<String>{let symbol=method_symbol(self.modules,class,"__init__");self.invoke_symbol(class,symbol,None,args,false,pre)}
  fn receiver_tags(&self,receiver:&str,tags:&[String])->String{let values=tags.iter().map(|t|quote(t)).collect::<Vec<_>>().join(", ");format!("{}[{receiver}]['class'] in [{values}]",self.heap)}

@@ -42,7 +42,7 @@ impl Agenda{
   let source_text=g.nodes.values().any(|n|n.labels.iter().any(|l|matches!(l.kind.as_str(),"original-document-text-geometry"|"original-document-reference-text-context"|"native-source-recording-visual-text-recognition-hypothesis")||l.kind.starts_with("exact-original-selected-pdf-text")));
   let role_tracks=kinds("actual-original-source-role-semantic-and-geometry-context");
   let cross_scale=kinds("actual-original-cross-scale-source-scene-grouping");
-  let contour=kinds("actual-original-source-visible-contour-completion-comparison");
+  let contour=kinds("actual-original-source-visible-contour-completion-comparison")||kinds("actual-original-joint-visible-layer-order-context");
   let highres=kinds("conditional-direct-original-highres-role-structure-continuity");
   let observed_temporal=role_tracks||kinds("source-supported-temporal-interval")||kinds("source-presentation-time-interval-us")||kinds("actual-original-visual-source-projected-event-transition");
   let memory_reference=!s.discourse["sourcePerceptualConceptContinuity"].is_null()||!s.discourse["actualQualifiedOpenSourceConceptReferences"].is_null();

@@ -792,14 +792,14 @@ impl<'a, 'source> Linker<'a, 'source> {
     fn original_source_async_builtin(&mut self,module:&str,symbol:&str,seen:&mut BTreeSet<(String,String)>)->Result<Option<String>,String>{
         if !seen.insert((module.into(),symbol.into())){return Ok(None);}
         if module=="asyncio"&&!self.units.contains_key(module){return Ok(matches!(symbol,"sleep"|"create_task"|"ensure_future"|"gather"|"run"|"current_task").then(||symbol.to_owned()));}
-        if module=="contextlib"&&!self.units.contains_key(module){return Ok((symbol=="asynccontextmanager").then(||symbol.to_owned()));}
+        if module=="contextlib"&&!self.units.contains_key(module){return Ok(matches!(symbol,"asynccontextmanager"|"contextmanager").then(||symbol.to_owned()));}
         let Some(unit)=self.units.get(module)else{return Ok(None);};let bindings=unit.bindings(module,self.cancel)?;
         if bindings.functions.contains_key(symbol)||bindings.classes.contains_key(symbol)||bindings.constants.contains_key(symbol){return Ok(None);}
         let route=bindings.symbols.get(symbol).cloned().or_else(||bindings.aliases.get(symbol).map(|a|(module.to_owned(),a.target.to_owned())));
         let Some((target,member))=route else{return Ok(None);};let result=self.original_source_async_builtin(&target,&member,seen)?;if result.is_some(){self.used_modules.insert(module.into());}Ok(result)
     }
     fn original_async_ast(&self,source:&Value,symbol:&str)->Value{
-        let mut value=json!({"_type":"Name","id":format!("__asterion_source_async_{symbol}"),"ctx":{"_type":"Load"},"_asterionSourceAsyncIdentity":{"module":if symbol=="asynccontextmanager"{"contextlib"}else{"asyncio"},"symbol":symbol,"isolatedVirtualLifecycleOnly":true}});
+        let mut value=json!({"_type":"Name","id":format!("__asterion_source_async_{symbol}"),"ctx":{"_type":"Load"},"_asterionSourceAsyncIdentity":{"module":if matches!(symbol,"asynccontextmanager"|"contextmanager"){"contextlib"}else{"asyncio"},"symbol":symbol,"isolatedVirtualLifecycleOnly":true}});
         for key in ["lineno","col_offset","end_lineno","end_col_offset"]{if let Some(v)=source.get(key){value[key]=v.clone();}}value
     }
     fn rewrite(
@@ -960,6 +960,28 @@ impl<'a, 'source> Linker<'a, 'source> {
         Ok(())
     }
 }
+/// Reconstruct declaration-time ordering for the reached source closure.
+/// Imported dependencies precede the importing declaration, but a later
+/// import does not move earlier declarations behind it. Unreached modules
+/// and unrelated original module commands are not executed.
+fn reached_definition_order(entry:&str,units:&BTreeMap<String,Unit>,used:&BTreeSet<String>,reached:&BTreeSet<String>,cancel:&AtomicBool)->Result<Vec<String>,String>{
+ fn visit(module:&str,units:&BTreeMap<String,Unit>,used:&BTreeSet<String>,reached:&BTreeSet<String>,seen:&mut BTreeSet<String>,out:&mut Vec<String>,cancel:&AtomicBool)->Result<(),String>{
+  if !used.contains(module)||seen.contains(module){return Ok(());}if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original definition ordering".into());}
+  // Python loads admitted parent packages before a child module.
+  for (index,_) in module.match_indices('.') {let parent=&module[..index];visit(parent,units,used,reached,seen,out,cancel)?;}
+  if !seen.insert(module.into()){return Ok(());}
+  let unit=units.get(module).ok_or("E_DEPENDENCY: reached definition source module")?;let _=unit.bindings(module,cancel)?;
+  let syntax=if let Some(syntax)=unit.syntax{syntax}else{unit.native_syntax.get().ok_or("E_INTEGRITY: reached source syntax absent")?.as_ref().map_err(Clone::clone)?};
+  for row in syntax["body"].as_array().ok_or("E_SYNTAX: original declaration body")?{match kind(row){
+   "Import"=>for alias in row["names"].as_array().into_iter().flatten(){if let Some(target)=alias["name"].as_str(){visit(target,units,used,reached,seen,out,cancel)?;}},
+   "ImportFrom"=>{let target=resolve_module(module,&unit.path,row["module"].as_str().unwrap_or(""),row["level"].as_u64().unwrap_or(0))?;visit(&target,units,used,reached,seen,out,cancel)?;for alias in row["names"].as_array().into_iter().flatten(){if let Some(member)=alias["name"].as_str(){let child=if target.is_empty(){member.to_owned()}else{format!("{target}.{member}")};visit(&child,units,used,reached,seen,out,cancel)?;}}},
+   "FunctionDef"|"AsyncFunctionDef"=>if let Some(symbol)=row["name"].as_str(){let id=qualified(module,symbol);if reached.contains(&id){out.push(id);}},
+   _=>{},
+  }}
+  Ok(())
+ }
+ let mut seen=BTreeSet::new();let mut out=vec![];visit(entry,units,used,reached,&mut seen,&mut out,cancel)?;for module in used{visit(module,units,used,reached,&mut seen,&mut out,cancel)?;}Ok(out)
+}
 fn shift_lines(node: &mut Value, lines: u64) {
     match node {
         Value::Object(o) => {
@@ -1116,13 +1138,14 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         }).collect::<Result<Vec<_>,String>>()?;
         Ok(json!({"route":definitions}))
     }).collect::<Result<Vec<_>,String>>()?;
+    let source_definition_order=if reached.values().any(|(_,definition)|definition["decorator_list"].as_array().is_some_and(|a|!a.is_empty())){reached_definition_order(&entry_module,&units,&linker.used_modules,&reached.keys().cloned().collect(),cancel)?}else{vec![]};
     let mut definitions = BTreeMap::new();
     for (id, (module, mut function)) in reached {
         shift_lines(&mut function, line_offsets[&module]);
         definitions.insert(id, function);
     }
     let linked = python_source::import(
-        &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"entry":qualified(&entry_module,&entry_symbol),"nativeSourceResourceOverlay":snapshot["nativeSourceResourceOverlay"]==true&&original_symbol.starts_with("__asterion_owned_")}),
+        &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"sourceDefinitionOrder":source_definition_order,"entry":qualified(&entry_module,&entry_symbol),"nativeSourceResourceOverlay":snapshot["nativeSourceResourceOverlay"]==true&&original_symbol.starts_with("__asterion_owned_")}),
     )?;
     // Recover the exact original-module coordinates rather than treating
     // the synthetic joined closure as an editable file.

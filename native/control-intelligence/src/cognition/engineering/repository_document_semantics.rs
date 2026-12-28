@@ -155,20 +155,21 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
    result["actualPriorLocalCausalSourceSearchState"]=result["state"].clone();result["state"]=json!("native-complete-original-documentary-computation-candidate-frozen");result["actualNativeWholeComputationSourceReification"]=evidence;result["frozenSourceCandidateDigest"]=json!(candidate.pin);frozen=Some(candidate);
   }
  }
+ let mut need_exception_draft=source_exception_mismatch;
  if source_exception_mismatch{
   match super::missing_contract::propose_exception_joint(s,&ports,&req.by_port,&cases,&unknown,&outcome_cases,frozen.as_ref(),m,&mut b,c)?{
-   Some((candidate,evidence))=>{result["actualPriorOrdinarySourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-declared-source-outcome-candidate-frozen");result["actualNativeDeclaredSourceOutcomeReification"]=evidence;result["frozenSourceCandidateDigest"]=json!(candidate.pin);frozen=Some(candidate);},
-   None=>{result["actualPriorOrdinarySourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-declared-source-outcome-repair-unresolved");result["actualWholeSourceCandidateNotEstablished"]=json!(true);frozen=None;}
+   Some((candidate,evidence))=>{result["actualPriorOrdinarySourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-declared-source-outcome-candidate-frozen");result["actualNativeDeclaredSourceOutcomeReification"]=evidence;result["frozenSourceCandidateDigest"]=json!(candidate.pin);frozen=Some(candidate);need_exception_draft=false;},
+   None=>{result["actualPriorOrdinarySourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-declared-source-outcome-repair-unresolved");result["actualWholeSourceCandidateNotEstablished"]=json!(true);if targets.is_empty(){frozen=None;}}
   }
  }
  result["actualOriginalTaggedSourceOutcomeInvestigation"]=outcome_evidence;
  if !targets.is_empty(){
-  match super::missing_contract::propose_mixed_joint(s,&targets,&ports,&req.by_port,&cases,&unknown,frozen.as_ref(),m,&mut b,c)?{
+  match super::missing_contract::propose_mixed_outcome_joint(s,&targets,&ports,&req.by_port,&cases,&unknown,&outcome_cases,need_exception_draft,frozen.as_ref(),m,&mut b,c)?{
    Some((candidate,evidence))=>{
     for row in evidence["actualReopenedMissingAndBlockedSourceObservations"].as_array().into_iter().flatten(){
      for rule in row["actualOriginalDocumentaryRules"].as_array().into_iter().flatten(){if let Some(id)=rule["id"].as_str(){coverage.insert(id.to_owned());}}
     }
-    result["actualPriorLinkedSourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-mixed-missing-and-linked-source-candidate-frozen");result["actualNativeMixedSourceTransactionEvidence"]=evidence;result["frozenSourceCandidateDigest"]=json!(candidate.pin);frozen=Some(candidate);
+    result["actualPriorLinkedSourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-mixed-missing-and-linked-source-candidate-frozen");result["actualNativeMixedSourceTransactionEvidence"]=evidence;result["actualWholeSourceCandidateNotEstablished"]=json!(false);result["frozenSourceCandidateDigest"]=json!(candidate.pin);frozen=Some(candidate);
    },
    None=>{result["actualPriorLinkedSourceSearchState"]=result["state"].clone();result["state"]=json!("native-original-mixed-requirement-transaction-unresolved");result["actualWholeSourceCandidateNotEstablished"]=json!(true);frozen=None;}
   }

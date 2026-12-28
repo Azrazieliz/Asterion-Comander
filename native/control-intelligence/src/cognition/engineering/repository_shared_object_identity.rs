@@ -11,21 +11,22 @@ use super::*;
 #[path="repository_shared_callables.rs"]mod repository_shared_callables;
 #[path="repository_shared_dispatch.rs"]mod repository_shared_dispatch;
 #[path="repository_shared_async.rs"]mod repository_shared_async;
+#[path="repository_shared_sync.rs"]mod repository_shared_sync;
 use repository_shared_resources as shared_resources;
 use super::repository_owned_resources::Resources;
 use super::repository_source_inheritance as inheritance;
 
 type Key=(usize,String);
 #[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd)]
-enum Role{Scalar,Null,Instance(Key),OptionalInstance(Key),ArrayOfInstances(Key),DictionaryOfInstances(Key),Awaitable(Box<Role>),AsyncIterator(Box<Role>),Unknown,Conflict}
+enum Role{Scalar,Null,Instance(Key),OptionalInstance(Key),ArrayOfInstances(Key),DictionaryOfInstances(Key),Awaitable(Box<Role>),AsyncIterator(Box<Role>),SyncIterator(Box<Role>),Unknown,Conflict}
 impl Role{
  fn instance(&self)->Option<&Key>{match self{Self::Instance(k)|Self::OptionalInstance(k)=>Some(k),_=>None}}
- fn protocol_value(&self)->bool{matches!(self,Self::Awaitable(_)|Self::AsyncIterator(_))}
+ fn protocol_value(&self)->bool{matches!(self,Self::Awaitable(_)|Self::AsyncIterator(_)|Self::SyncIterator(_))}
  fn contains_identity(&self)->bool{matches!(self,Self::Instance(_)|Self::OptionalInstance(_)|Self::ArrayOfInstances(_)|Self::DictionaryOfInstances(_))}
- fn evidence(&self,modules:&[Module])->Value{match self{Self::Instance(k)=>json!({"kind":"owned-instance-reference","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::OptionalInstance(k)=>json!({"kind":"optional-owned-instance-reference","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::ArrayOfInstances(k)=>json!({"kind":"array-of-owned-instance-references","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::DictionaryOfInstances(k)=>json!({"kind":"dictionary-of-owned-instance-references","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::Awaitable(value)=>json!({"kind":"source-owned-awaitable","sourceAwaitedRole":value.evidence(modules)}),Self::AsyncIterator(value)=>json!({"kind":"source-owned-async-iterator","sourceYieldedRole":value.evidence(modules)}),Self::Scalar=>json!({"kind":"non-instance-value"}),Self::Null=>json!({"kind":"null-value"}),Self::Unknown=>json!({"kind":"unresolved"}),Self::Conflict=>json!({"kind":"conflicting-source-identity-roles"})}}
- fn join(&self,other:&Self)->Self{if self==other{return self.clone();}match(self,other){(Self::Unknown,r)|(r,Self::Unknown)=>r.clone(),(Self::Instance(k),Self::Null)|(Self::Null,Self::Instance(k))|(Self::OptionalInstance(k),Self::Null)|(Self::Null,Self::OptionalInstance(k))=>Self::OptionalInstance(k.clone()),(Self::OptionalInstance(a),Self::Instance(z))|(Self::Instance(z),Self::OptionalInstance(a))if a==z=>Self::OptionalInstance(a.clone()),(Self::Scalar,Self::Null)|(Self::Null,Self::Scalar)=>Self::Scalar,(Self::Awaitable(a),Self::Awaitable(z))=>Self::Awaitable(Box::new(a.join(z))),(Self::AsyncIterator(a),Self::AsyncIterator(z))=>Self::AsyncIterator(Box::new(a.join(z))),_=>Self::Conflict}}
+ fn evidence(&self,modules:&[Module])->Value{match self{Self::Instance(k)=>json!({"kind":"owned-instance-reference","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::OptionalInstance(k)=>json!({"kind":"optional-owned-instance-reference","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::ArrayOfInstances(k)=>json!({"kind":"array-of-owned-instance-references","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::DictionaryOfInstances(k)=>json!({"kind":"dictionary-of-owned-instance-references","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::Awaitable(value)=>json!({"kind":"source-owned-awaitable","sourceAwaitedRole":value.evidence(modules)}),Self::AsyncIterator(value)=>json!({"kind":"source-owned-async-iterator","sourceYieldedRole":value.evidence(modules)}),Self::SyncIterator(value)=>json!({"kind":"source-owned-sync-iterator","sourceYieldedRole":value.evidence(modules)}),Self::Scalar=>json!({"kind":"non-instance-value"}),Self::Null=>json!({"kind":"null-value"}),Self::Unknown=>json!({"kind":"unresolved"}),Self::Conflict=>json!({"kind":"conflicting-source-identity-roles"})}}
+ fn join(&self,other:&Self)->Self{if self==other{return self.clone();}match(self,other){(Self::Unknown,r)|(r,Self::Unknown)=>r.clone(),(Self::Instance(k),Self::Null)|(Self::Null,Self::Instance(k))|(Self::OptionalInstance(k),Self::Null)|(Self::Null,Self::OptionalInstance(k))=>Self::OptionalInstance(k.clone()),(Self::OptionalInstance(a),Self::Instance(z))|(Self::Instance(z),Self::OptionalInstance(a))if a==z=>Self::OptionalInstance(a.clone()),(Self::Scalar,Self::Null)|(Self::Null,Self::Scalar)=>Self::Scalar,(Self::Awaitable(a),Self::Awaitable(z))=>Self::Awaitable(Box::new(a.join(z))),(Self::AsyncIterator(a),Self::AsyncIterator(z))=>Self::AsyncIterator(Box::new(a.join(z))),(Self::SyncIterator(a),Self::SyncIterator(z))=>Self::SyncIterator(Box::new(a.join(z))),_=>Self::Conflict}}
  fn join_in(&self,other:&Self,h:&inheritance::Hierarchy)->Self{
-  if let (Self::Awaitable(a),Self::Awaitable(z))=(self,other){return Self::Awaitable(Box::new(a.join_in(z,h)));}if let (Self::AsyncIterator(a),Self::AsyncIterator(z))=(self,other){return Self::AsyncIterator(Box::new(a.join_in(z,h)));}let ordinary=self.join(other);if ordinary!=Self::Conflict{return ordinary;}
+  if let (Self::Awaitable(a),Self::Awaitable(z))=(self,other){return Self::Awaitable(Box::new(a.join_in(z,h)));}if let (Self::AsyncIterator(a),Self::AsyncIterator(z))=(self,other){return Self::AsyncIterator(Box::new(a.join_in(z,h)));}if let (Self::SyncIterator(a),Self::SyncIterator(z))=(self,other){return Self::SyncIterator(Box::new(a.join_in(z,h)));}let ordinary=self.join(other);if ordinary!=Self::Conflict{return ordinary;}
   match(self,other){
    (Self::Instance(a),Self::Instance(z))=>inheritance::common_source_class(h,a,z).map(Self::Instance).unwrap_or(Self::Conflict),
    (Self::Instance(a)|Self::OptionalInstance(a),Self::Instance(z)|Self::OptionalInstance(z))=>inheritance::common_source_class(h,a,z).map(Self::OptionalInstance).unwrap_or(Self::Conflict),
@@ -34,7 +35,7 @@ impl Role{
   }
  }
  fn awaited(&self)->Self{match self{Self::Awaitable(value)=>*value.clone(),_=>Self::Unknown}}
- fn element(&self)->Self{match self{Self::ArrayOfInstances(k)|Self::DictionaryOfInstances(k)=>Self::Instance(k.clone()),Self::AsyncIterator(role)=>*role.clone(),Self::Scalar=>Self::Scalar,_=>Self::Unknown}}
+ fn element(&self)->Self{match self{Self::ArrayOfInstances(k)|Self::DictionaryOfInstances(k)=>Self::Instance(k.clone()),Self::AsyncIterator(role)|Self::SyncIterator(role)=>*role.clone(),Self::Scalar=>Self::Scalar,_=>Self::Unknown}}
 }
 fn key(reference:&ClassRef)->Key{(reference.module,reference.name.clone())}
 fn class_role(modules:&[Module],module:usize,v:&Value)->Role{
@@ -96,6 +97,11 @@ fn aggregate_role(values:&[Value],kind:&str,env:&BTreeMap<String,Role>,module:us
  let mut ty=Role::Unknown;for value in values{ty=roles.join(&ty,&expr_role(value,env,module,modules,classes,roles));}
  match ty{Role::Instance(class)=>if kind=="array"{Role::ArrayOfInstances(class)}else{Role::DictionaryOfInstances(class)},Role::Scalar=>Role::Scalar,_=>Role::Unknown}
 }
+fn original_iterator_element(role:&Role,asynchronous:bool,roles:&Roles,classes:&BTreeMap<Key,Class>)->Role{
+ let Some(class)=role.instance()else{return role.element();};let entry=if asynchronous{"__aiter__"}else{"__iter__"};let next=if asynchronous{"__anext__"}else{"__next__"};
+ let result=roles.result(class,entry);let iterator=inheritance::method(&roles.hierarchy,classes,class,entry).map(|(_,m)|repository_shared_async::call_role(&m.definition,result.clone())).unwrap_or(result);
+ if let Some(actual)=iterator.instance(){roles.result(actual,next)}else{iterator.element()}
+}
 fn expr_role(v:&Value,env:&BTreeMap<String,Role>,module:usize,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles)->Role{
  match k(v){
   "Name"=>v["id"].as_str().and_then(|n|env.get(n)).cloned().unwrap_or(Role::Unknown),
@@ -114,9 +120,9 @@ fn expr_role(v:&Value,env:&BTreeMap<String,Role>,module:usize,modules:&[Module],
    Role::Unknown
   },
   "Subscript"=>expr_role(&v["value"],env,module,modules,classes,roles).element(),
-  "ListComp"|"DictComp"|"GeneratorExp"=>{let mut nested=env.clone();for g in v["generators"].as_array().into_iter().flatten(){let sequence=expr_role(&g["iter"],&nested,module,modules,classes,roles);let element=if g["is_async"]==true||g["is_async"].as_i64().is_some_and(|n|n!=0){sequence.instance().and_then(|class|roles.result(class,"__aiter__").instance().cloned()).map(|iterator|roles.result(&iterator,"__anext__")).unwrap_or_else(||sequence.element())}else{sequence.element()};if let Some(target)=name(&g["target"]){nested.insert(target.into(),element);}}
+  "ListComp"|"DictComp"|"GeneratorExp"=>{let mut nested=env.clone();for g in v["generators"].as_array().into_iter().flatten(){let sequence=expr_role(&g["iter"],&nested,module,modules,classes,roles);let element=original_iterator_element(&sequence,g["is_async"]==true||g["is_async"].as_i64().is_some_and(|n|n!=0),roles,classes);if let Some(target)=name(&g["target"]){nested.insert(target.into(),element);}}
    let value=expr_role(if k(v)=="DictComp"{&v["value"]}else{&v["elt"]},&nested,module,modules,classes,roles);
-   if k(v)=="GeneratorExp"&&repository_shared_async::asynchronous_comprehension(v){Role::AsyncIterator(Box::new(value))}else if let Role::Instance(class)=value{if k(v)=="DictComp"{Role::DictionaryOfInstances(class)}else{Role::ArrayOfInstances(class)}}else{Role::Unknown}
+   if k(v)=="GeneratorExp"{if repository_shared_async::asynchronous_comprehension(v){Role::AsyncIterator(Box::new(value))}else{Role::SyncIterator(Box::new(value))}}else if let Role::Instance(class)=value{if k(v)=="DictComp"{Role::DictionaryOfInstances(class)}else{Role::ArrayOfInstances(class)}}else{Role::Unknown}
   },
   "List"|"Tuple"=>aggregate_role(v["elts"].as_array().map(Vec::as_slice).unwrap_or(&[]),"array",env,module,modules,classes,roles),
   "Dict"=>aggregate_role(v["values"].as_array().map(Vec::as_slice).unwrap_or(&[]),"record",env,module,modules,classes,roles),
@@ -175,7 +181,7 @@ impl Inference<'_>{
    }}}}}
   }
  }
- fn scan_expr(&mut self,v:&Value,env:&BTreeMap<String,Role>){if !v.is_object(){return;}let mut children_nodes=children(v,&self.modules[self.module].source);for child in children_nodes.drain(..){self.scan_expr(child,env);}if k(v)=="Call"{self.infer_call(v,env);}if k(v)=="Yield"{let role=if v["value"].is_null(){Role::Null}else{self.role(&v["value"],env)};if let Some((class,method))=&self.context{if refine(&mut self.roles.returns,(class.clone(),method.clone()),role.clone(),&self.roles.hierarchy){self.changed=true;}}if let Some((module,name))=&self.root_context{if refine(&mut self.roles.root_returns,(*module,name.clone()),role,&self.roles.hierarchy){self.changed=true;}}}}
+ fn scan_expr(&mut self,v:&Value,env:&BTreeMap<String,Role>){if !v.is_object(){return;}let mut children_nodes=children(v,&self.modules[self.module].source);for child in children_nodes.drain(..){self.scan_expr(child,env);}if k(v)=="Call"{self.infer_call(v,env);}if matches!(k(v),"Yield"|"YieldFrom"){let role=if v["value"].is_null(){Role::Null}else{let role=self.role(&v["value"],env);if k(v)=="YieldFrom"{role.element()}else{role}};if let Some((class,method))=&self.context{if refine(&mut self.roles.returns,(class.clone(),method.clone()),role.clone(),&self.roles.hierarchy){self.changed=true;}}if let Some((module,name))=&self.root_context{if refine(&mut self.roles.root_returns,(*module,name.clone()),role,&self.roles.hierarchy){self.changed=true;}}}}
  fn assign(&mut self,target:&Value,role:Role,env:&mut BTreeMap<String,Role>){
   if let Some(n)=name(target){env.insert(n.into(),role);return;}
   if k(target)=="Attribute"{if let Some(class)=self.role(&target["value"],env).instance().cloned(){if let Some(field)=target["attr"].as_str(){if (role.contains_identity()||role.protocol_value()||matches!(role,Role::Scalar|Role::Null))&&refine(&mut self.roles.fields,(class.clone(),field.into()),role.clone(),&self.roles.hierarchy){self.changed=true;self.evidence("original-receiver-assignment-instance-role",target,json!({"receiver":class,"member":field,"role":role.evidence(self.modules)}));}}}}
@@ -186,8 +192,8 @@ impl Inference<'_>{
    "Assign"|"AnnAssign"=>{let v=&node["value"];self.scan_expr(v,env);let role=self.role(v,env);let targets=if k(node)=="Assign"{node["targets"].as_array().map(|a|a.iter().collect::<Vec<_>>()).unwrap_or_default()}else{vec![&node["target"]]};for target in targets{self.assign(target,role.clone(),env);}},
    "Return"=>{let value=&node["value"];self.scan_expr(value,env);if self.context.as_ref().and_then(|(class,method)|self.classes.get(class)?.methods.get(method)).is_some_and(|m|repository_shared_async::generator_body(&m.definition))||self.root_context.as_ref().and_then(|(module,name)|root_declaration(self.modules,*module,name)).is_some_and(repository_shared_async::generator_body){continue;}let role=if value.is_null(){Role::Null}else{self.role(value,env)};if let Some((class,method))=&self.context{if role.contains_identity()||role.protocol_value()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.returns,(class.clone(),method.clone()),role.clone(),&self.roles.hierarchy){self.changed=true;let context=json!({"class":class,"method":method,"role":role.evidence(self.modules)});self.evidence("original-method-return-instance-role",node,context);}}}if let Some((module,name))=&self.root_context{if role.contains_identity()||role.protocol_value()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.root_returns,(*module,name.clone()),role.clone(),&self.roles.hierarchy){self.changed=true;let context=json!({"module":self.modules[*module].module_name,"function":name,"role":role.evidence(self.modules)});self.evidence("original-helper-return-instance-role",node,context);}}}},
    "If"=>{self.scan_expr(&node["test"],env);let mut yes=env.clone();let mut no=env.clone();self.block(&node["body"],&mut yes);self.block(&node["orelse"],&mut no);for n in yes.keys().chain(no.keys()).cloned().collect::<BTreeSet<_>>(){let a=yes.get(&n).unwrap_or(&Role::Unknown);let z=no.get(&n).unwrap_or(&Role::Unknown);env.insert(n,self.roles.join(a,z));}},
-   "For"|"AsyncFor"=>{self.scan_expr(&node["iter"],env);let role=self.role(&node["iter"],env);let mut body=env.clone();if let Some(n)=name(&node["target"]){let item=if k(node)=="AsyncFor"{role.instance().and_then(|class|self.roles.result(class,"__aiter__").instance().cloned()).map(|iterator|self.roles.result(&iterator,"__anext__")).unwrap_or_else(||role.element())}else{role.element()};body.insert(n.into(),item);}self.block(&node["body"],&mut body);for n in env.keys().cloned().collect::<Vec<_>>(){if let Some(r)=body.get(&n){let next=self.roles.join(&env[&n],r);env.insert(n,next);}}},
-   "With"|"AsyncWith"=>{for item in node["items"].as_array().into_iter().flatten(){let source=&item["context_expr"];self.scan_expr(source,env);if let Some(n)=name(&item["optional_vars"]){let method=if k(node)=="AsyncWith"{"__aenter__"}else{"__enter__"};let role=self.role(source,env).instance().map(|class|self.roles.result(class,method)).unwrap_or(Role::Unknown);env.insert(n.into(),role);}}self.block(&node["body"],env);},
+   "For"|"AsyncFor"=>{self.scan_expr(&node["iter"],env);let role=self.role(&node["iter"],env);let mut body=env.clone();if let Some(n)=name(&node["target"]){let item=original_iterator_element(&role,k(node)=="AsyncFor",self.roles,self.classes);body.insert(n.into(),item);}self.block(&node["body"],&mut body);for n in env.keys().cloned().collect::<Vec<_>>(){if let Some(r)=body.get(&n){let next=self.roles.join(&env[&n],r);env.insert(n,next);}}},
+   "With"|"AsyncWith"=>{for item in node["items"].as_array().into_iter().flatten(){let source=&item["context_expr"];self.scan_expr(source,env);if let Some(n)=name(&item["optional_vars"]){let method=if k(node)=="AsyncWith"{"__aenter__"}else{"__enter__"};let source_role=self.role(source,env);let role=source_role.instance().map(|class|self.roles.result(class,method)).unwrap_or_else(||source_role.element());env.insert(n.into(),role);}}self.block(&node["body"],env);},
    "Expr"=>self.scan_expr(&node["value"],env),
    _=>for child in children(node,&self.modules[self.module].source){self.scan_expr(child,env);}
   }}
@@ -215,7 +221,7 @@ fn acquire_roles(modules:&[Module],classes:&BTreeMap<Key,Class>,b:&mut Budget,c:
 #[derive(Clone)]
 struct Root{module:usize,name:String,definition:Value,arguments:Vec<String>,signature:String,shapes:BTreeMap<String,Value>,defaults:BTreeMap<String,Value>}
 fn parse_root(module:&Module,index:usize,node:&Value)->Option<Root>{
- if !matches!(k(node),"FunctionDef"|"AsyncFunctionDef")||node["decorator_list"].as_array().is_none_or(|a|!a.is_empty()){return None;}
+ if !matches!(k(node),"FunctionDef"|"AsyncFunctionDef")||node["decorator_list"].as_array().is_none_or(|a|!a.is_empty())&&source_context_decorator(module,node).is_none(){return None;}
  let args=&node["args"];if !args["vararg"].is_null()||!args["kwarg"].is_null(){return None;}
  let posonly=args["posonlyargs"].as_array()?;let position=posonly.iter().chain(args["args"].as_array()?.iter()).collect::<Vec<_>>();let defaults=args["defaults"].as_array()?;if defaults.len()>position.len(){return None;}
  let mut names=vec![];let mut signature=vec![];let mut shapes=BTreeMap::new();let mut known_defaults=BTreeMap::new();
@@ -270,7 +276,7 @@ impl IdentityLower<'_>{
   if let Some(receiver)=receiver{self.invoke_dynamic(class,m,receiver,args,pre)}else if m=="__init__"{self.invoke_constructor(class,args,pre)}else{Err("E_SCOPE: original non-constructor missing actual receiver".into())}
  }
  fn invoke_root(&mut self,module:usize,name:&str,args:Vec<String>,pre:&mut Vec<String>)->R<String>{
-  let function=root_symbol(&self.modules[module],name);let asynchronous=root_declaration(self.modules,module,name).is_some_and(|d|k(d)=="AsyncFunctionDef");
+  let function=root_symbol(&self.modules[module],name);let asynchronous=root_declaration(self.modules,module,name).is_some_and(|d|k(d)=="AsyncFunctionDef"||repository_shared_async::generator_body(d));
   let function=if asynchronous{repository_shared_async::adapter_symbol(&function)}else{function};if module!=self.module{self.imports.insert((self.modules[module].module_name.clone(),function.clone()));}
   let mut values=vec![repository_shared_async::world_ref(&self.heap)];if asynchronous{values.push(repository_shared_async::world_ref(&self.trace));}values.extend(args);if asynchronous{return Ok(format!("{function}({})",values.join(", ")));}let result=self.fresh("helper_call_receipt");pre.push(format!("{result} = {function}({})",values.join(", ")));pre.push(format!("{} = {} + {result}['trace']",self.trace,self.trace));self.propagate_shared_exception(&result,pre);Ok(format!("{result}['result']"))
  }
@@ -318,12 +324,14 @@ impl IdentityLower<'_>{
   if let Some(value)=self.shared_resource_expression(v,pre)?{return Ok(value);}
   if let Some(value)=self.shared_callable_call(v,pre)?{return Ok(value);}
   if let Some(value)=self.source_type_comparison(v,pre)?{return Ok(value);}
+  if let Some(value)=self.source_iterator_builtin(v,pre)?{return Ok(value);}
   if self.shared_resource_handle(v){return Err("E_SCOPE: original file handle escapes admitted source resource operations".into());}
   if self.role(v)==Role::Conflict{return Err("E_SCOPE: original expression has contradictory acquired instance/value identity roles".into());}
   match k(v){
-   "ListComp"|"DictComp"|"GeneratorExp" if repository_shared_async::asynchronous_comprehension(v)=>self.shared_async_comprehension(v,pre),
+   "ListComp"|"DictComp"|"GeneratorExp"=>self.shared_async_comprehension(v,pre),
    "Await"=>{let awaitable=self.materialize(&v["value"],pre)?;Ok(format!("await ({awaitable})"))},
    "Yield"=>{let value=if v["value"].is_null(){"None".into()}else{self.materialize_shared_reference(&v["value"],pre)?};Ok(format!("yield ({value})"))},
+   "YieldFrom"=>self.shared_yield_from(&v["value"],pre),
    "Name"|"Constant"=>text(self.source(),v).map(str::to_owned).ok_or("E_SCOPE: exact source identity operand bytes".into()),
    "Attribute"=>{
     let target=self.role(&v["value"]);if let Some(class)=target.instance().cloned(){let field=v["attr"].as_str().ok_or("E_SCOPE: original instance attribute name")?.to_owned();let receiver=self.materialize(&v["value"],pre)?;
@@ -346,7 +354,7 @@ impl IdentityLower<'_>{
       // captured handle still names the original object, exactly as Python.
       let receiver=self.materialize(receiver_node,pre)?;self.require_handle(&receiver,pre);let args=self.arguments_shared(v,pre)?;return self.invoke(&class,&action,Some(&receiver),args,pre);
      }
-     if matches!(action.as_str(),"cancel"|"done"|"cancelled"|"result"|"exception"|"get_name"|"set_name"|"__aiter__"|"__anext__"|"asend"|"athrow"|"aclose"){
+     if matches!(action.as_str(),"cancel"|"done"|"cancelled"|"result"|"exception"|"get_name"|"set_name"|"__aiter__"|"__anext__"|"asend"|"athrow"|"aclose"|"__iter__"|"__next__"|"send"|"throw"){
       let receiver=self.materialize(receiver_node,pre)?;let args=self.arguments(v,pre)?;return Ok(format!("{receiver}.{action}({})",args.join(", ")));
      }
      if let Some(result)=self.collection_call(&v["func"],v,pre)?{return Ok(result);}
@@ -438,6 +446,7 @@ impl IdentityLower<'_>{
    "AsyncWith"=>self.shared_async_with(node,depth,lines)?,
    "AsyncFor"=>self.shared_async_for(node,depth,lines)?,
    "Try"=>self.shared_try(node,depth,lines)?,
+   "For" if self.role(&node["iter"]).instance().is_some()=>self.shared_sync_for(node,depth,lines)?,
    "For"=>{let target=name(&node["target"]).ok_or("E_SCOPE: original shared lifecycle loop target identity shape")?.to_owned();let role=self.role(&node["iter"]);let mut pre=vec![];let values=self.materialize(&node["iter"],&mut pre)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&format!("for {target} in ({values}):"));let prior=self.env.clone();self.env.insert(target,role.element());self.block(&node["body"],depth+1,lines)?;for(n,r)in prior{let next=self.roles.join(&r,self.env.get(&n).unwrap_or(&Role::Unknown));self.env.insert(n,next);}if node["orelse"].as_array().is_some_and(|a|!a.is_empty()){Self::line(lines,depth,"else:");self.block(&node["orelse"],depth+1,lines)?;}},
    "While"=>{
     let mut pre=vec![];let role=self.role(&node["test"]);let value=self.materialize(&node["test"],&mut pre)?;let condition=self.truth(&value,&role,&mut pre)?;
@@ -468,7 +477,7 @@ impl IdentityLower<'_>{
 }
 
 fn generated_primitives_unshadowed(module:&Module,definition:Option<&Value>)->bool{
- let names=["len","range","type","int","bool","aiter","StopAsyncIteration","AttributeError","IndexError","KeyError","TypeError","ValueError","AssertionError","BaseException"];
+ let names=["len","range","type","int","bool","aiter","iter","next","StopIteration","StopAsyncIteration","AttributeError","IndexError","KeyError","TypeError","ValueError","AssertionError","BaseException"];
  let mut shadowed=false;let relevant=|n:&str|names.contains(&n);
  if let Some(def)=definition{for a in parameter_nodes(def){if a["arg"].as_str().is_some_and(relevant){shadowed=true;}}walk(&def["body"],&mut |n|{if name(n).is_some_and(relevant)&&k(&n["ctx"])=="Store"{shadowed=true;}});}
  for n in &module.body{match k(n){
@@ -483,13 +492,13 @@ fn lower_method(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,clas
  if !generated_primitives_unshadowed(&modules[class.0],Some(&method.definition)){return Err("E_SCOPE: generated heap carrier primitive is shadowed by original source binding".into());}
  let method_name=method.symbol.as_str();let initializer=method_name=="__init__";
  let heap=fresh(&modules[class.0].source,&format!("identity_heap_{}_{}",class.1,method_name));let receiver=method.receiver.clone();
- let original_symbol=if initializer{initializer_symbol(modules,class)}else{method_symbol(modules,class,method_name)};let asynchronous=k(&method.definition)=="AsyncFunctionDef";let generator=asynchronous&&repository_shared_async::generator_body(&method.definition);
+ let original_symbol=if initializer{initializer_symbol(modules,class)}else{method_symbol(modules,class,method_name)};let asynchronous=k(&method.definition)=="AsyncFunctionDef";let generator=repository_shared_async::generator_body(&method.definition);
  let symbol=if generator{repository_shared_async::adapter_symbol(&original_symbol)}else{original_symbol};let rest=method.signature.as_str();let parent=repository_shared_async::parent_trace(&modules[class.0].source,&symbol);let mut formals=vec![heap.clone()];if generator{formals.push(parent.clone());}formals.push(receiver.clone());if !rest.is_empty(){formals.push(rest.into());}let signature=formals.join(", ");
  let mut env=BTreeMap::from([(receiver.clone(),Role::Instance(class.clone()))]);for arg in &method.arguments{let role=roles.arg(class,method_name,arg);if role==Role::Conflict{return Err(format!("E_SCOPE: conflicting original instance role for argument {arg}"));}env.insert(arg.clone(),role);}local_role_slots(&method.definition,&mut env);
  let trace=if generator{parent}else{fresh(&modules[class.0].source,&format!("identity_trace_{}_{}",class.1,method_name))};let entry_receiver=fresh(&modules[class.0].source,&format!("identity_entry_receiver_{}_{}",class.1,method_name));let entry_arguments=fresh(&modules[class.0].source,&format!("identity_entry_arguments_{}_{}",class.1,method_name));let entry_fields=fresh(&modules[class.0].source,&format!("identity_entry_fields_{}_{}",class.1,method_name));let trace_entry=fresh(&modules[class.0].source,&format!("identity_trace_entry_{}_{}",class.1,method_name));
  let resource_profile=Resources::for_method(modules,owner,method);let resource_paths=resource_profile.path_names().clone();
  let mut lower=IdentityLower{modules,classes,roles,module:class.0,owner:Some(class),method:Some(method),root:None,env,heap:heap.clone(),receiver:Some(receiver.clone()),serial:0,imports:BTreeSet::new(),constructor:false,trace:trace.clone(),entry_receiver:Some(entry_receiver.clone()),entry_arguments:Some(entry_arguments.clone()),entry_fields:Some(entry_fields.clone()),trace_entry:trace_entry.clone(),resource_profile,resource_paths,callables:BTreeMap::new(),mutable_locals:method.arguments.iter().filter(|n|roles.arg(class,method_name,n).instance().is_none()).cloned().collect()};
- let mut lines=vec![format!("{}def {symbol}({signature}):",if asynchronous{"async "}else{""})];if !generator{IdentityLower::line(&mut lines,1,&format!("{trace} = []"));}
+ let mut lines=vec![];if let Some(decorator)=source_context_decorator(&modules[class.0],&method.definition){if modules.iter().any(|module|module.module_name=="contextlib"){return Err("E_SCOPE: original class context decorator is not the standard contextlib binding".into());}if !generator{return Err("E_SCOPE: original contextlib declaration does not own a generator body".into());}lines.push(format!("@{decorator}"));}lines.push(format!("{}def {symbol}({signature}):",if asynchronous{"async "}else{""}));if !generator{IdentityLower::line(&mut lines,1,&format!("{trace} = []"));}
  let arguments=method.arguments.iter().map(|a|format!("{}: {a}",quote(a))).collect::<Vec<_>>().join(", ");
  IdentityLower::line(&mut lines,1,&format!("{entry_receiver} = {receiver}"));IdentityLower::line(&mut lines,1,&format!("{entry_arguments} = {{{arguments}}}"));IdentityLower::line(&mut lines,1,&format!("{entry_fields} = {}",shared_resources::heap_primitive("shared_state",&[heap.clone(),entry_receiver.clone()])));
  IdentityLower::line(&mut lines,1,&format!("{trace_entry} = {{'class': {}, 'runtimeClass': {heap}[{entry_receiver}]['class'], 'method': {}, 'receiver': {entry_receiver}, 'arguments': {entry_arguments}, 'before': {entry_fields}, 'allocation': False, 'initializerBody': {}}}",quote(&class_tag(modules,class)),quote(method_name),if initializer{"True"}else{"False"}));
@@ -530,10 +539,10 @@ fn lower_constructor(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles
 }
 fn lower_root(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,root:&Root)->R<Lowered>{
  if !generated_primitives_unshadowed(&modules[root.module],Some(&root.definition)){return Err("E_SCOPE: original root shadows a generated shared heap carrier primitive".into());}
- let heap=fresh(&modules[root.module].source,&format!("identity_root_heap_{}",root.name));let original_symbol=root_symbol(&modules[root.module],&root.name);let asynchronous=k(&root.definition)=="AsyncFunctionDef";let generator=asynchronous&&repository_shared_async::generator_body(&root.definition);let symbol=if generator{repository_shared_async::adapter_symbol(&original_symbol)}else{original_symbol};let parent=repository_shared_async::parent_trace(&modules[root.module].source,&symbol);let mut formals=vec![heap.clone()];if generator{formals.push(parent.clone());}if !root.signature.is_empty(){formals.push(root.signature.clone());}let signature=formals.join(", ");
+ let heap=fresh(&modules[root.module].source,&format!("identity_root_heap_{}",root.name));let original_symbol=root_symbol(&modules[root.module],&root.name);let asynchronous=k(&root.definition)=="AsyncFunctionDef";let generator=repository_shared_async::generator_body(&root.definition);let symbol=if generator{repository_shared_async::adapter_symbol(&original_symbol)}else{original_symbol};let parent=repository_shared_async::parent_trace(&modules[root.module].source,&symbol);let mut formals=vec![heap.clone()];if generator{formals.push(parent.clone());}if !root.signature.is_empty(){formals.push(root.signature.clone());}let signature=formals.join(", ");
  let mut env=parameter_nodes(&root.definition).into_iter().filter_map(|a|{let arg=a["arg"].as_str()?;Some((arg.to_owned(),roles.root_arg(root.module,&root.name,arg)))}).collect::<BTreeMap<_,_>>();local_role_slots(&root.definition,&mut env);
  let trace=if generator{parent}else{fresh(&modules[root.module].source,&format!("identity_root_trace_{}",root.name))};let trace_entry=fresh(&modules[root.module].source,&format!("identity_root_trace_entry_{}",root.name));let resource_profile=Resources::for_root(modules,root.module,&root.definition,&root.arguments);let resource_paths=resource_profile.path_names().clone();
- let mut lower=IdentityLower{modules,classes,roles,module:root.module,owner:None,method:None,root:Some(root),env,heap:heap.clone(),receiver:None,serial:0,imports:BTreeSet::new(),constructor:false,trace:trace.clone(),entry_receiver:None,entry_arguments:None,entry_fields:None,trace_entry:trace_entry.clone(),resource_profile,resource_paths,callables:BTreeMap::new(),mutable_locals:root.arguments.iter().filter(|n|roles.root_arg(root.module,&root.name,n).instance().is_none()).cloned().collect()};let mut lines=vec![format!("{}def {symbol}({signature}):",if asynchronous{"async "}else{""})];if !generator{IdentityLower::line(&mut lines,1,&format!("{trace} = []"));IdentityLower::line(&mut lines,1,&format!("{trace_entry} = None"));}lower.block(&root.definition["body"],1,&mut lines)?;if !generator{IdentityLower::line(&mut lines,1,&lower.returned("None"));if asynchronous{repository_shared_async::append_root_adapter(&mut lines,&symbol,&heap,root,modules[root.module].source.as_str());}}Ok(Lowered{module:root.module,symbol,source:lines.join("\n")+"\n",imports:lower.imports,heap,receiver:None})
+ let mut lower=IdentityLower{modules,classes,roles,module:root.module,owner:None,method:None,root:Some(root),env,heap:heap.clone(),receiver:None,serial:0,imports:BTreeSet::new(),constructor:false,trace:trace.clone(),entry_receiver:None,entry_arguments:None,entry_fields:None,trace_entry:trace_entry.clone(),resource_profile,resource_paths,callables:BTreeMap::new(),mutable_locals:root.arguments.iter().filter(|n|roles.root_arg(root.module,&root.name,n).instance().is_none()).cloned().collect()};let mut lines=vec![];if let Some(decorator)=source_context_decorator(&modules[root.module],&root.definition){if modules.iter().any(|module|module.module_name=="contextlib"){return Err("E_SCOPE: original helper context decorator is not the standard contextlib binding".into());}if !generator{return Err("E_SCOPE: original contextlib declaration does not own a generator body".into());}lines.push(format!("@{decorator}"));}lines.push(format!("{}def {symbol}({signature}):",if asynchronous{"async "}else{""}));if !generator{IdentityLower::line(&mut lines,1,&format!("{trace} = []"));IdentityLower::line(&mut lines,1,&format!("{trace_entry} = None"));}lower.block(&root.definition["body"],1,&mut lines)?;if !generator{IdentityLower::line(&mut lines,1,&lower.returned("None"));if asynchronous{repository_shared_async::append_root_adapter(&mut lines,&symbol,&heap,root,modules[root.module].source.as_str());}}Ok(Lowered{module:root.module,symbol,source:lines.join("\n")+"\n",imports:lower.imports,heap,receiver:None})
 }
 struct IdentityProtocol{snapshot:Value,methods:BTreeMap<(Key,String),Lowered>,roots:BTreeMap<(usize,String),Lowered>,blockers:Vec<Value>}
 fn compile_protocol(snapshot:&Value,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,roots:&[Root],memory:u64,b:&mut Budget,c:&AtomicBool)->R<IdentityProtocol>{
@@ -611,7 +620,7 @@ fn halt_ref(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED:
 fn method_input(method:&IdentityMethod,heap:&Value,receiver:Option<u64>,args:&Value)->Option<Value>{let mut fields=args.as_object()?.clone();fields.insert(method.heap.clone(),heap.clone());match(&method.receiver,receiver){(Some(name),Some(handle))=>{fields.insert(name.clone(),json!(handle));},(None,None)=>{},_=>return None};Some(Value::Object(fields))}
 fn root_input(root:&IdentityRoot,heap:&Value,args:&Value)->Option<Value>{let mut fields=args.as_object()?.clone();fields.insert(root.heap.clone(),heap.clone());Some(Value::Object(fields))}
 fn validate_heap(heap:&Value,prior:&Value,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles)->bool{
- fn live_execution_identity(v:&Value)->bool{if v["schema"].as_str().is_some_and(|s|matches!(s,"asterion.native.source-coroutine/1"|"asterion.native.source-task/1"|"asterion.native.source-task-group/1"|"asterion.native.source-async-generator/1"|"asterion.native.source-async-context/1"|"asterion.native.source-closure/1"|"asterion.native.source-container/1")){return true;}match v{Value::Array(a)=>a.iter().any(live_execution_identity),Value::Object(o)=>o.values().any(live_execution_identity),_=>false}}
+ fn live_execution_identity(v:&Value)->bool{if v["schema"].as_str().is_some_and(|s|matches!(s,"asterion.native.source-coroutine/1"|"asterion.native.source-task/1"|"asterion.native.source-task-group/1"|"asterion.native.source-async-generator/1"|"asterion.native.source-generator/1"|"asterion.native.source-sync-iterator/1"|"asterion.native.source-context/1"|"asterion.native.source-async-context/1"|"asterion.native.source-closure/1"|"asterion.native.source-container/1")){return true;}match v{Value::Array(a)=>a.iter().any(live_execution_identity),Value::Object(o)=>o.values().any(live_execution_identity),_=>false}}
  if live_execution_identity(heap){return false;}
  let Some(rows)=heap.as_array()else{return false;};let Some(before)=prior.as_array()else{return false;};if rows.len()<before.len(){return false;}
  for(i,row)in rows.iter().enumerate(){if !row["fields"].is_object()||row["class"].as_str().is_none(){return false;}if i<before.len()&&row["class"]!=before[i]["class"]{return false;}
@@ -870,7 +879,7 @@ fn validate_identity_repair(q:&Value,objective:&str,original:&Value,old_modules:
 }
 
 fn qualifies(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,roots:&[Root])->bool{
- if classes.values().any(|class|class.methods.values().any(|method|k(&method.definition)=="AsyncFunctionDef")){return true;}
+ if classes.values().any(|class|class.methods.values().any(|method|k(&method.definition)=="AsyncFunctionDef"||repository_shared_async::generator_body(&method.definition))){return true;}
  if classes.values().any(|class|super::repository_owned_resources::has_file_protocol(modules,class)){return true;}
  if classes.values().any(|class|class.members.values().any(|member|member.shape.as_ref().is_some_and(|s|matches!(s["kind"].as_str(),Some("array"|"record"))))&&class.methods.values().any(|method|{let mut aliases=false;walk(&method.definition["body"],&mut |n|{if matches!(k(n),"Assign"|"AnnAssign")&&attr(&n["value"],&method.receiver).is_some(){aliases=true;}});aliases})){return true;}
  if roles.hierarchy.values().any(|order|order.len()>1){return true;}
