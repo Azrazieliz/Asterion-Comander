@@ -10,6 +10,7 @@ mod protocol_learning;
 pub mod feature_learning;
 pub mod acquisition;
 pub mod language;
+mod live_voice_understanding;
 pub mod language_pair_learning;
 mod neural_pair_query;
 mod expert_arbitration_query;
@@ -111,6 +112,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             "independentRetentionAuthority":"existing host cognition and task stores"}));
     }
     if matches!(op,"cognition.reverse.inspect"|"cognition.reverse.compare"|"cognition.reverse.reconstruct"){return binary_compatibility::execute(request,cancel);}
+    if op=="cognition.voice.live_prefix_understanding"{return live_voice_understanding::observe(request,cancel);}
     if op=="cognition.objective.audit"{return objective_audit::execute(request,cancel);}
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.original_scene_motion"{return control_perception_core::original_scene_motion::run(request,cancel);}

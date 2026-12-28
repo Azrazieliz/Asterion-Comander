@@ -23,6 +23,7 @@ final class ElysiumScreenUnderstanding {
     private ElysiumScreenUnderstanding(){}
     interface Engine {
         JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled)throws Exception;
+        default JSONObject observeVoicePrefix(NativeVoiceRuntime.ProvisionalHypothesis source,String invocation,JSONObject context,BooleanSupplier cancelled)throws Exception{return null;}
         default JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled,ControlNativeCognition.EphemeralProgress resume,
                                java.util.function.Consumer<ControlNativeCognition.EphemeralProgress> progress)throws Exception{
             if(resume!=null)throw new SecurityException("exact native continuation route required");
@@ -126,6 +127,7 @@ final class ElysiumScreenUnderstanding {
         }
         private volatile boolean closed;
         private JSONObject reviewed,discourse;
+        synchronized JSONObject currentVoicePrefixContext(){return current()?discourse:null;}
         private JSONObject characterKnowledge,characterRepresentation;
         private ElysiumFloatingCharacter.ReviewedPresentation characterPresentation;
         private String sourceSelection;

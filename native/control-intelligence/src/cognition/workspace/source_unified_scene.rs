@@ -180,7 +180,19 @@ fn original_recording_frame(o:&Occurrence)->Option<super::source_native_recordin
 fn original_recording_recurrence(scene:&mut Scene,grant:&Value,c:&AtomicBool)->Result<(),String>{
  let mut work=grant["work"].as_u64().unwrap_or(10000)/9;let mut pending=0usize;let mut admitted=0usize;let mut groups=BTreeMap::<String,BTreeMap<u64,Vec<String>>>::new();
  for o in scene.occurrences.values(){stop(c)?;if let Some(f)=original_recording_frame(o).filter(|f|f.tracked){groups.entry(o.source_node.clone()).or_default().entry(f.index).or_default().push(o.id.clone());}}
- for slots in groups.into_values(){let ordered=slots.into_iter().collect::<Vec<_>>();for pair in ordered.windows(2){stop(c)?;if pair[0].0.checked_add(1)!=Some(pair[1].0)||pair[0].1.len()!=1||pair[1].1.len()!=1{continue;}if work==0||scene.relations.len()>=scene.relation_limit{pending+=1;continue;}work-=1;
+ for slots in groups.into_values(){let ordered=slots.into_iter().collect::<Vec<_>>();
+ // Direct original high-resolution source reinspection can reconnect
+ // a guarded projected role across an actual unlocalized source gap.
+ // Its separately measured structure witness remains distinct from the
+ // bounded tracker; neither an equal role ID nor a gap alone qualifies.
+ let highres=ordered.first().and_then(|(_,ids)|ids.first()).and_then(|id|scene.occurrences.get(id)).is_some_and(|o|o.source_root.starts_with("reviewed-highres-projected-video:"));
+ if highres{let mut by_ordinal=BTreeMap::<u64,Vec<String>>::new();for(_,ids)in &ordered{for id in ids{if let Some(f)=original_recording_frame(&scene.occurrences[id]){by_ordinal.entry(f.ordinal).or_default().push(id.clone());}}}
+  let mut accepted=vec![];for (aord,ids)in &by_ordinal{stop(c)?;if ids.len()!=1{continue;}let a=&ids[0];let x=&scene.occurrences[a];let Some(g)=recording_projection_geometry(x)else{continue;};let Some(rows)=g["actualConditionalNativeOriginalRoleSampleProjection"]["actualQualifiedDirectOriginalHighResolutionRoleStructureRecurrences"].as_array()else{continue;};
+   for w in rows.iter().filter(|w|w["actualEarlierAndLaterOriginalSourceOrdinals"][0]==*aord){let Some(bord)=w["actualEarlierAndLaterOriginalSourceOrdinals"][1].as_u64()else{continue;};let Some(bs)=by_ordinal.get(&bord).filter(|ids|ids.len()==1)else{continue;};if work==0{pending+=1;break;}work-=1;let b=&bs[0];let y=&scene.occurrences[b];let Some(h)=recording_projection_geometry(y)else{continue;};let Some(row)=super::source_native_highres_recording_projection::direct_recurrence(g,h,&x.source_root,&x.source_node)else{continue;};if row!=*w{continue;}let refs=x.source_facts.iter().chain(&y.source_facts).cloned().collect::<Vec<_>>();accepted.push((a.clone(),b.clone(),refs,row));}
+  }
+  for(a,b,refs,row)in accepted{if let Some(id)=scene.relation(&a,&b,RelationKind::RoleRecurrence,"source-conditional-native-direct-highres-structure-role-reobservation",Status::Conditional,refs,vec![]){if let Some(r)=scene.relations.get_mut(&id){if !r.source_attributes.contains(&row){r.source_attributes.push(row);}admitted+=1;}}else{pending+=1;}}
+ }
+ for pair in ordered.windows(2){stop(c)?;if pair[0].0.checked_add(1)!=Some(pair[1].0)||pair[0].1.len()!=1||pair[1].1.len()!=1{continue;}if work==0||scene.relations.len()>=scene.relation_limit{pending+=1;continue;}work-=1;
   let a=&pair[0].1[0];let b=&pair[1].1[0];let x=&scene.occurrences[a];let y=&scene.occurrences[b];if x.source_root!=y.source_root||x.scope==y.scope||x.source_node!=y.source_node{continue;}
   let(Some(g),Some(h))=(recording_projection_geometry(x),recording_projection_geometry(y))else{continue};let Some(w)=super::source_native_recording_frame_projection::adjacent(g,h,&x.source_root,&x.source_node)else{continue;};let refs=x.source_facts.iter().chain(&y.source_facts).cloned().collect::<Vec<_>>();
   if let Some(id)=scene.relation(a,b,RelationKind::RoleRecurrence,"source-conditional-native-adjacent-original-track-role-recurrence",Status::Conditional,refs,vec![]){if let Some(r)=scene.relations.get_mut(&id){if !r.source_attributes.contains(&w){r.source_attributes.push(w);}admitted+=1;}}

@@ -37,6 +37,12 @@ final class AssistantSession {
     // Main-thread owned. The worker receives only the last delivered turn's context.
     private JSONObject transientCognition;
     private String transientConversation="";
+    /** Main-thread snapshot of the exact last delivered history-off native
+     * context; this is never copied into a saved conversation or Work. */
+    JSONObject liveVoicePrefixContext(AssistantConversation owner){
+        if(owner==null||owner!=conversation||!transientConversation.equals(owner.id+"/"+owner.project))return null;
+        return transientCognition;
+    }
     private JSONObject reviewedCognition;
     private ControlReviewedEvidence.Validation reviewedValidation;
     private String reviewedScope="";

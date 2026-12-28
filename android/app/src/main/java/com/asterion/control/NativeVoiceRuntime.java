@@ -20,7 +20,9 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                               boolean finalSegment, String status,String acousticRevisionReceipt) {
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status){this(transcript,language,acquired,finalSegment,status,null);}
     }
-    public record ProvisionalHypothesis(String leadingCandidate,long acceptedSourceFrames,String receipt) {}
+    public record ProvisionalHypothesis(String leadingCandidate,long acceptedSourceFrames,String receipt,NativeId nativeSource) {
+        public ProvisionalHypothesis(String leadingCandidate,long acceptedSourceFrames,String receipt){this(leadingCandidate,acceptedSourceFrames,receipt,null);}
+    }
     public record NativeTurnTiming(long acceptedSourceFrames,boolean boundaryProposed,String exactReceipt) {}
     /** firstSample is the zero-based per-channel frame clock, not a byte offset. */
     public record Chunk(long firstSample, short[] pcm, int sampleRate, int channels, boolean finished,java.util.List<NativeVoicePlayback.PhoneSpan> phones) {

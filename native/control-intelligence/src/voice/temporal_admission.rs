@@ -231,8 +231,11 @@ impl AcceptedSession{
     pub fn acceptance_id(&self)->&str{&self.lease.id}
     pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
     pub(crate) fn original_prefix_sha256(&self)->String{format!("{:x}",self.source_digest.clone().finalize())}
+    pub(crate) fn check_live_prefix(&self,registry:&mut Registry,stopped:&AtomicBool)->Result<(),String>{
+        if self.closed||stopped.load(Ordering::Acquire){return Err("E_ACCEPTANCE_STALE: partial source retired".into());}registry.check(&self.lease)?;Ok(())
+    }
     pub(crate) fn partial_hypotheses(&self,registry:&mut Registry,stopped:&AtomicBool)->Result<Value,String>{
-        if self.closed||stopped.load(Ordering::Acquire){return Err("E_ACCEPTANCE_STALE: partial source retired".into());}registry.check(&self.lease)?;
+        self.check_live_prefix(registry,stopped)?;
         let mut v=self.stream.prefix_hypotheses();if v.is_null(){return Ok(v);}
         v["actualOriginalAcceptedPcmPrefixSha256"]=json!(self.original_prefix_sha256());v["actualOriginalAcceptedPcmSourceFrames"]=json!(self.source_frames());v["actualCurrentAnalysisSamples"]=json!(self.analysis_samples());v["actualAcceptedModelArtifactSha256"]=json!(self.artifact_sha256());v["actualSpeechAcceptanceId"]=json!(self.acceptance_id());v["schema"]=json!("asterion.control.native-accepted-acoustic-prefix-observation/1");
         if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: partial source retired".into());}Ok(v)

@@ -201,7 +201,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         JSONArray alternatives=v.getJSONArray("actualRetainedBeamAlternatives");if(alternatives.length()==0||alternatives.length()>3)return null;
         String text=alternatives.getJSONObject(0).getString("conditionalPartialText");if(text.isBlank())return null;
         synchronized(this){if(!acceptedSessions.contains(id))return null;}
-        return new NativeVoiceRuntime.ProvisionalHypothesis(text,unsignedInteger(v,"actualOriginalAcceptedPcmSourceFrames"),v.toString());
+        return new NativeVoiceRuntime.ProvisionalHypothesis(text,unsignedInteger(v,"actualOriginalAcceptedPcmSourceFrames"),v.toString(),id);
     }
     @Override public NativeVoiceRuntime.Recognition finish(NativeVoiceRuntime.NativeId id, boolean truncated) throws Exception {
         JSONObject result = call(request("voice.finish", id).put("truncated", truncated));

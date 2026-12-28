@@ -25,6 +25,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private final View view;
     private final NativeVoiceMicrophone microphone;
     private final NativeVoiceContinuity continuity=new NativeVoiceContinuity();
+    private final NativeVoicePrefixUnderstanding prefixUnderstanding=new NativeVoicePrefixUnderstanding();
     private final ExecutorService work=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"Elysium visual conversation");t.setDaemon(true);return t;});
     private final AtomicLong dialogueGeneration=new AtomicLong();
     private volatile boolean closed;
@@ -94,9 +95,14 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         public void provisional(long turn,NativeVoiceRuntime.ProvisionalHypothesis result){
                             if(closed||runtime==null||turn!=epoch||!visible())return;
                             view.heard("Provisional: "+result.leadingCandidate());
+                            final long generation=dialogueGeneration.get();final JSONObject context=lease.currentVoicePrefixContext();
+                            prefixUnderstanding.offer(result,(source,invocation,cancelled)->engine.observeVoicePrefix(source,invocation,context,cancelled),
+                                ()->!closed&&runtime!=null&&turn==epoch&&visible()&&dialogueGeneration.get()==generation&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING,
+                                actual->view.state(NativeVoicePrefixUnderstanding.label(actual)));
                         }
                         public void recognized(long turn,NativeVoiceRuntime.Recognition result){
                             if(closed||runtime==null||turn!=epoch)return;
+                            prefixUnderstanding.reset();
                             acceptedAcousticRevision=result.acquired()&&result.finalSegment()?result.acousticRevisionReceipt():null;
                             view.heard(result.acquired()&&result.finalSegment()&&result.transcript()!=null?result.transcript():"No accepted complete transcript.");
                         }
@@ -185,7 +191,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(closed||runtime==null||status.epoch()!=epoch)return;
         switch(status.state()){
             case LISTENING -> view.state(status.microphoneActive()?"Listening locally. Speak and pause.":"Opening the exact accepted microphone route.");
-            case PROCESSING -> view.state("Microphone closing; understanding this screen and the utterance together.");
+            case PROCESSING -> {prefixUnderstanding.reset();view.state("Microphone closing; understanding this screen and the utterance together.");}
             case SPEAKING -> {
                 if(unlink==null)unlink=ElysiumOverlayService.linkSpeechArticulation(runtime,epoch);
                 view.state("Speaking the source-grounded visual answer. Voice quality remains unqualified.");
@@ -239,12 +245,12 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         }catch(Exception unavailable){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;lease.unmarkInterruptedVoiceInput(turn);}
     }
     void stop(){
-        ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
+        prefixUnderstanding.reset();ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
         NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;ownerInterruptedEpoch=0;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();lease.retireSpeechSources();
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){
-        if(closed)return;closed=true;stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=null;ui.removeCallbacksAndMessages(null);work.shutdownNow();
+        if(closed)return;closed=true;prefixUnderstanding.close();stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=null;ui.removeCallbacksAndMessages(null);work.shutdownNow();
         try{microphone.close();}catch(RuntimeException uncertain){android.widget.Toast.makeText(app,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();}
     }
 }

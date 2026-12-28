@@ -600,6 +600,11 @@ public final class ElysiumOverlayService extends Service {
     private ElysiumScreenUnderstanding.Engine visualLanguageEngine(){
         final ControlCognitionRuntime.ScreenLanguageScope selected=screenLanguageScope;
         return new ElysiumScreenUnderstanding.Engine(){
+            public JSONObject observeVoicePrefix(NativeVoiceRuntime.ProvisionalHypothesis source,String invocation,JSONObject current,java.util.function.BooleanSupplier cancelled)throws Exception{
+                boolean reuse=selected!=null&&selected.reuseAllowed().getAsBoolean()&&(current==null||current.optJSONObject("screenLanguagePin")!=null);
+                if(current!=null&&current.optJSONObject("screenLanguagePin")!=null&&!reuse)return null;
+                return runtime.liveVoicePrefixUnderstanding(source,invocation,reuse?selected.project():"Control",reuse?selected.conversation():"",reuse?null:current,reuse,null,cancelled);
+            }
             public JSONObject ask(JSONObject request,JSONObject context,java.util.Set<String> turns,java.util.function.BooleanSupplier cancelled)throws Exception{
                 return runtime.answerElysiumVisualJob(request,context,turns,cancelled,selected);
             }

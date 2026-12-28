@@ -32,6 +32,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     private final NativeVoiceReplyMotion replyMotion=new NativeVoiceReplyMotion();
     private final NativeVoiceMicrophone microphone;
     private final NativeVoiceContinuity continuity=new NativeVoiceContinuity();
+    private final NativeVoicePrefixUnderstanding prefixUnderstanding=new NativeVoicePrefixUnderstanding();
     private NativeVoiceMicrophone.TurnCapture capture;
     private volatile boolean closed;
     private NativeVoiceKernelEngine.ActiveBinding binding;
@@ -41,6 +42,22 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     // not the numeric epoch alone, fences terminal or PCM callbacks from a
     // retired recorder when a new one is already speaking.
     private final class OwnerTurn implements NativeVoiceRuntime.Listener {
+        @Override public boolean wantsProvisionalHypotheses(){return wake==null;}
+        @Override public void provisional(long turn,NativeVoiceRuntime.ProvisionalHypothesis candidate){
+            if(ownerTurn!=this||closed||turn!=epoch||runtime==null||wake!=null||runtime.status().state()!=NativeVoiceRuntime.State.LISTENING)return;
+            heard.setText("Provisional: "+candidate.leadingCandidate());
+            final AssistantConversation expected=AssistantSession.INSTANCE.conversation;
+            if(expected==null||expected!=canonicalOwner)return;
+            final String project=expected.project,conversation=expected.id;
+            final boolean saved=ControlAssistantPreferences.saveHistory(owner);
+            final org.json.JSONObject context=saved?null:AssistantSession.INSTANCE.liveVoicePrefixContext(expected);
+            final AssistantProjectSelection.WorkRef selected=expected.selectedNativeModel;
+            prefixUnderstanding.offer(candidate,(source,invocation,cancelled)->ControlCognitionRuntime.get(owner).liveVoicePrefixUnderstanding(
+                source,invocation,project,conversation,context,saved,selected,cancelled),
+                ()->ownerTurn==this&&!closed&&turn==epoch&&runtime!=null&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&
+                    AssistantSession.INSTANCE.conversation==expected&&project.equals(expected.project)&&selected==expected.selectedNativeModel&&saved==ControlAssistantPreferences.saveHistory(owner),
+                actual->state.setText(NativeVoicePrefixUnderstanding.label(actual)));
+        }
         @Override public void recognized(long turn,NativeVoiceRuntime.Recognition result){
             if(ownerTurn==this)NativeVoiceTurnPanel.this.recognized(turn,result);
         }
@@ -283,6 +300,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     }
     private void recognized(long turn,NativeVoiceRuntime.Recognition result){
         if(closed||runtime==null||turn!=epoch)return;
+        prefixUnderstanding.reset();
         // The runtime has already rechecked the current accepted lease.
         if(wake!=null){
             String command=result.acquired()&&result.finalSegment()?wake.command(result.transcript()):null;
@@ -299,7 +317,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
                     "Listening once. Say “"+wake.cue+"” and your request, then pause.") :"Waiting for native model and exact microphone route.");
                 finish.setEnabled(status.microphoneActive());stop.setEnabled(true);
             }
-            case PROCESSING -> {state.setText(status.microphoneStateUncertain()?"Microphone closure unconfirmed.":
+            case PROCESSING -> {prefixUnderstanding.reset();state.setText(status.microphoneStateUncertain()?"Microphone closure unconfirmed.":
                 status.microphoneActive()?"Closing the microphone…":"Microphone closed. Native recognition or canonical conversation processing…");finish.setEnabled(false);}
             case SPEAKING -> {
                 NativeVoiceRuntime exact=runtime;
@@ -338,13 +356,13 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         old=unlinkSpeechOverlay;unlinkSpeechOverlay=null;if(old!=null)old.run();
     }
     private void retireRuntime(){
-        continuity.stop();ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);
+        prefixUnderstanding.reset();continuity.stop();ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);
         NativeVoiceRuntime old=runtime;runtime=null;ownerTurn=null;capture=null;epoch=0;wake=null;
         replyMotion.retire();retireSpeechPresentation();
         if(old!=null)old.close();
     }
     @Override public void close(){
-        if(closed)return;closed=true;ui.removeCallbacksAndMessages(null);heard.setText("");
+        if(closed)return;closed=true;prefixUnderstanding.close();ui.removeCallbacksAndMessages(null);heard.setText("");
         try{retireRuntime();}finally{
             try{microphone.close();}catch(RuntimeException unconfirmed){
                 android.widget.Toast.makeText(owner,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();

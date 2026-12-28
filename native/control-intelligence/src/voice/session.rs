@@ -69,6 +69,26 @@ fn lookup(q:&Value)->Result<(u64,Arc<Slot>),String>{
 fn check(slot:&Slot)->Result<(),String>{
     if slot.stopped.load(Ordering::Acquire){Err("E_CANCELLED: native voice session has been retired".into())}else{Ok(())}
 }
+/// Reopen only an actual retained nonfinal observation from the live accepted
+/// microphone. The state lock never covers language computation. A newer
+/// observation with changed completed lexical alternatives invalidates the
+/// previous semantic preview; ongoing PCM alone is not a new text reading.
+#[cfg(feature="full-runtime")]
+pub(crate) fn live_prefix_source(q:&Value)->Result<(Value,String),String>{
+    let(_,slot)=lookup(q)?;check(&slot)?;
+    let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+    if s.phase!="input_ready"{return Err("E_STALE: acoustic prefix is no longer live".into());}
+    let accepted=s.accepted.as_ref().ok_or("E_ACCEPTANCE_STALE: no live accepted acoustic input")?;
+    temporal_admission::with_host_registry(|registry|accepted.check_live_prefix(registry,&slot.stopped))?;
+    let source=&q["conditionalPrefixObservation"];
+    let retained=s.prefix_observations.iter().find(|row|*row==source).ok_or("E_STALE: original native prefix observation changed or retired")?;
+    let latest=s.prefix_observations.last().ok_or("E_STALE: no live native prefix")?;
+    let signature=|v:&Value|v["actualRetainedBeamAlternatives"].as_array().into_iter().flatten().map(|a|a["conditionalCompletedLexicalPrefixText"].as_str().unwrap_or("").to_owned()).collect::<std::collections::BTreeSet<_>>();
+    if signature(retained)!=signature(latest)||retained["actualNativeSessionEpoch"].as_u64()!=Some(slot.epoch)||retained["actualSpeechAcceptanceId"].as_str()!=Some(accepted.acceptance_id())||retained["actualAcceptedModelArtifactSha256"].as_str()!=Some(accepted.artifact_sha256())||retained["actualOriginalAcceptedPcmSourceFrames"].as_u64().is_none_or(|frames|frames>accepted.source_frames())||retained["finalSegment"]!=false||retained["speechRecognitionAcquired"]!=false{
+        return Err("E_STALE: original acoustic prefix reading no longer current".into());
+    }
+    Ok((retained.clone(),s.language.clone()))
+}
 fn micros(start:Instant)->u64{u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)}
 fn summary(handle:u64,slot:&Slot,s:&State)->Value{
     let st=s.input.stats();

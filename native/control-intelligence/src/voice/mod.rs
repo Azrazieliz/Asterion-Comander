@@ -29,6 +29,8 @@ pub mod source_profile;
 pub mod synthesis;
 pub mod wav_stream;
 mod session;
+#[cfg(feature="full-runtime")]
+pub(crate) use session::live_prefix_source;
 mod source_dialogue_expression;
 mod source_turn_timing;
 

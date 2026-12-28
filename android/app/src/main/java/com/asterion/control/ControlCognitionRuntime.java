@@ -2507,6 +2507,52 @@ public final class ControlCognitionRuntime {
         }
         return result;
     }
+    /** Same local language model as the current authorized conversation. A
+     * nonfinal acoustic observation is never a canonical turn or Work task. */
+    JSONObject liveVoicePrefixUnderstanding(NativeVoiceRuntime.ProvisionalHypothesis hypothesis,String invocation,
+            String project,String conversation,JSONObject liveContext,boolean useSavedContext,
+            AssistantProjectSelection.WorkRef explicitModel,java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(hypothesis.nativeSource()==null||cancelled.getAsBoolean())return null;
+        JSONObject context=useSavedContext?nativeCognition.reviewedContext(project,conversation):liveContext;
+        ControlLanguageTrial.ReviewedModel selected=null;
+        if(explicitModel!=null)selected=ControlLanguageTrial.reviewedModel(tasks,cognition,project,conversation,
+            explicitModel.taskId(),explicitModel.resultDigest(),explicitModel.modelRevision());
+        else if(context!=null&&context.has("reviewedNativeModelTaskId"))selected=ControlLanguageTrial.reviewedModel(tasks,cognition,project,conversation,
+            context.getString("reviewedNativeModelTaskId"),context.getString("reviewedNativeModelResultDigest"),context.getString("modelRevision"));
+        JSONObject model=selected==null?(context==null?null:context.optJSONObject("model")):selected.model();
+        if(model==null&&context!=null&&context.has("reviewedCanonicalRecord")){
+            nativeCognition.validateReviewedContextPin(context,project,conversation);
+            JSONObject canonical=nativeCognition.reviewedContext(project,conversation);
+            if(canonical!=null&&context.optString("modelRevision").equals(canonical.opt("modelRevision")))model=canonical.optJSONObject("model");
+        }
+        if(cancelled.getAsBoolean()||(selected!=null&&!selected.current()))return null;
+        if(context!=null&&model==null&&context.has("modelRevision"))return null;
+        JSONObject original=new JSONObject(hypothesis.receipt());
+        JSONObject request=new JSONObject().put("operation","cognition.voice.live_prefix_understanding")
+            .put("requestId",invocation).put("handle",hypothesis.nativeSource().handle()).put("epoch",hypothesis.nativeSource().epoch())
+            .put("conditionalPrefixObservation",original);
+        if(model!=null)request.put("model",model);
+        long reservation=resourceReservation(request);if(reservation<=0)return null;
+        // A foreground preview does not take a durable computation grant or
+        // compete with final completion; it may report unresolved honestly.
+        request.put("memory_bytes",reservation).put("grant",new JSONObject().put("memoryBytes",reservation/4).put("work",20000));
+        conversationalCancellation.set(cancelled);
+        try{
+            JSONObject observed=cognitiveQuantum(request);
+            if(cancelled.getAsBoolean()||selected!=null&&!selected.current())return null;
+            if(useSavedContext)nativeCognition.validateReviewedContextPin(context,project,conversation);
+            if(!"asterion.control.native-live-acoustic-meaning/1".equals(observed.optString("schema"))||
+                observed.optLong("actualNativeSessionEpoch",-1)!=hypothesis.nativeSource().epoch()||
+                observed.optLong("actualOriginalAcceptedPcmSourceFrames",-1)!=hypothesis.acceptedSourceFrames()||
+                !original.getString("actualOriginalAcceptedPcmPrefixSha256").equals(observed.optString("actualOriginalAcceptedPcmPrefixSha256"))||
+                !original.getString("actualAcceptedModelArtifactSha256").equals(observed.optString("actualAcceptedModelArtifactSha256"))||
+                !original.getString("actualSpeechAcceptanceId").equals(observed.optString("actualSpeechAcceptanceId"))||
+                observed.optBoolean("finalSegment",true)||observed.optBoolean("recognitionAcquired",true)||
+                observed.optBoolean("canonicalWrite",true)||observed.optBoolean("externalEffectsAuthorized",true))return null;
+            if(model!=null&&!model.getString("revision").equals(observed.optString("actualNativeLanguageModelRevision")))return null;
+            return observed;
+        }finally{conversationalCancellation.remove();}
+    }
     private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
         updateDeviceHealth();return nativeCall(request,true);
     }
