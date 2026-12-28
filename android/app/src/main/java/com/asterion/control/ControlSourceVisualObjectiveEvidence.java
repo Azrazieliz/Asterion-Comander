@@ -149,25 +149,36 @@ final class ControlSourceVisualObjectiveEvidence {
     static void bindSameRaster(JSONObject original,JSONObject sameRaster,java.util.Collection<JSONObject> projections)throws Exception{
         if(sameRaster==null||projections.isEmpty())return;
         String root=original.getString("sourceRoot");require(root.equals(sameRaster.getString("reviewedShapeBoundRasterRoot")),"native_visual_original_review_coordinate_scope");
-        JSONArray linked=new JSONArray();java.util.TreeSet<String> roots=new java.util.TreeSet<>();for(JSONObject p:projections)roots.add(p.getString("sourceRoot"));for(String r:roots)linked.put(r);
+        JSONArray linked=new JSONArray();java.util.TreeSet<String> roots=new java.util.TreeSet<>();long referenceBytes=0L,referenceBudget=projectionReferenceBudget();for(JSONObject p:projections)referenceBytes=addProjectionReference(root,p.getString("sourceRoot"),roots,referenceBytes,referenceBudget);for(String r:roots)linked.put(r);
         String id=root+":actual-native-decoded-raster-equivalence:"+digest(linked.toString().getBytes(StandardCharsets.UTF_8));JSONArray facts=original.getJSONArray("facts");for(int i=0;i<facts.length();i++)if(id.equals(facts.getJSONObject(i).optString("id")))return;
         facts.put(new JSONObject().put("id",id).put("atom",new JSONObject().put("predicate","image_original_source_same_decoded_raster_projection_receipt")
             .put("arguments",new JSONArray().put(root).put(sameRaster.getString("actualNativeRawRasterSha256"))
                 .put(sameRaster.getInt("exactDecodedWidth")).put(sameRaster.getInt("exactDecodedHeight")).put(linked)).put("negative",false))
             .put("epistemic","observed").put("sources",new JSONArray().put(root)));
     }
+    /** Projection references are exact current reviewed source identities,
+     * not a fixed number of native observer capabilities. Charge their
+     * actual retained identity metadata to the current process lease. */
+    private static long projectionReferenceBudget(){
+        Runtime runtime=Runtime.getRuntime();long free=Math.max(0L,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));
+        return Math.min(runtime.maxMemory()/128L,free/16L);
+    }
+    private static long addProjectionReference(String sourceRoot,String peer,java.util.Set<String> seen,long used,long budget)throws Exception{
+        int split=peer==null?-1:peer.lastIndexOf(':');require(split>=0&&!sourceRoot.equals(peer)&&transientSourceRoot(peer)&&pin(peer.substring(split+1))&&seen.add(peer),"screen_native_projection_reference_identity");
+        long cost=160L+peer.length()*2L;require(cost<=budget-used,"screen_native_projection_reference_resource");return used+cost;
+    }
     record Binding(String originalRoot,String rawPin,int width,int height,java.util.Set<String> projectionRoots){}
     static Binding screenBinding(JSONObject original)throws Exception{
-        String root=original.getString("sourceRoot"),raw=null;int width=0,height=0;java.util.HashSet<String> linked=new java.util.HashSet<>();JSONArray facts=original.getJSONArray("facts");
+        String root=original.getString("sourceRoot"),raw=null;int width=0,height=0;java.util.HashSet<String> linked=new java.util.HashSet<>();JSONArray facts=original.getJSONArray("facts");long referenceBytes=0L,referenceBudget=projectionReferenceBudget();
         for(int i=0;i<facts.length();i++){JSONObject f=facts.getJSONObject(i),atom=f.getJSONObject("atom");if(!"image_original_source_same_decoded_raster_projection_receipt".equals(atom.optString("predicate")))continue;
             JSONArray args=atom.getJSONArray("arguments"),sources=f.getJSONArray("sources");
             require("observed".equals(f.optString("epistemic"))&&Boolean.FALSE.equals(atom.opt("negative"))&&sources.length()==1&&root.equals(sources.optString(0))&&args.length()==5&&root.equals(args.optString(0)),"screen_native_original_raster_receipt");
             String p=args.getString(1);int w=args.getInt(2),h=args.getInt(3);require(pin(p)&&w>=64&&h>=64&&w<=2048&&h<=2048&&(raw==null||raw.equals(p)&&width==w&&height==h),"screen_native_mixed_original_raster");
-            raw=p;width=w;height=h;JSONArray refs=args.getJSONArray(4);require(refs.length()>0&&refs.length()<=8,"screen_native_projection_scope");
+            raw=p;width=w;height=h;JSONArray refs=args.getJSONArray(4);require(refs.length()>0,"screen_native_projection_scope");
             String id=root+":actual-native-decoded-raster-equivalence:"+digest(refs.toString().getBytes(StandardCharsets.UTF_8));require(id.equals(f.getString("id")),"screen_native_projection_receipt_changed");
-            for(int j=0;j<refs.length();j++)linked.add(refs.getString(j));
+            for(int j=0;j<refs.length();j++)referenceBytes=addProjectionReference(root,refs.getString(j),linked,referenceBytes,referenceBudget);
         }
-        require(linked.size()<=8,"screen_native_projection_scope");return new Binding(root,raw,width,height,java.util.Set.copyOf(linked));
+        return new Binding(root,raw,width,height,java.util.Set.copyOf(linked));
     }
     static boolean verifyBoundScreenProjection(JSONObject projection,Binding binding)throws Exception{
         String root=projection.getString("sourceRoot"),revision=projection.getString("sourceRevision"),hash=projection.getString("sourceSha256"),content=projection.getString("text");
@@ -180,18 +191,18 @@ final class ControlSourceVisualObjectiveEvidence {
         if(semantic.isEmpty())return;
         String root=pair.getString("sourceRoot");JSONArray frame=measured.getJSONArray("sourceFrameHashes");JSONArray extent=measured.getJSONArray("sampledPreviewExtent");
         require(root.equals("reviewed-preview:"+ControlCognitiveTasks.requestSha256(measured))&&frame.length()==2&&extent.length()==2&&pin(frame.getString(0))&&pin(frame.getString(1)),"screen_semantic_pair_original_receipt");
-        java.util.TreeSet<String> roots=new java.util.TreeSet<>();for(JSONObject q:semantic)roots.add(q.getString("sourceRoot"));JSONArray linked=new JSONArray();for(String r:roots)linked.put(r);
-        require(linked.length()<=4,"screen_semantic_pair_scope");
+        require(extent.getInt(0)>=64&&extent.getInt(1)>=64&&extent.getInt(0)<=320&&extent.getInt(1)<=320,"screen_semantic_pair_original_extent");
+        java.util.TreeSet<String> roots=new java.util.TreeSet<>();long referenceBytes=0L,referenceBudget=projectionReferenceBudget();for(JSONObject q:semantic)referenceBytes=addProjectionReference(root,q.getString("sourceRoot"),roots,referenceBytes,referenceBudget);JSONArray linked=new JSONArray();for(String r:roots)linked.put(r);
         pair.getJSONArray("facts").put(new JSONObject().put("id",root+":actual-native-pair-projections:"+digest(linked.toString().getBytes(StandardCharsets.UTF_8)))
             .put("atom",new JSONObject().put("predicate","preview_original_sample_pair_projection_receipt").put("arguments",new JSONArray().put(root).put(frame.getString(0)).put(frame.getString(1)).put(extent.getInt(0)).put(extent.getInt(1)).put(linked)).put("negative",false))
             .put("epistemic","observed").put("sources",new JSONArray().put(root)));
     }
     static PairBinding previewPairBinding(JSONObject pair)throws Exception{
-        String root=pair.getString("sourceRoot"),a=null,b=null;java.util.HashSet<String> roots=new java.util.HashSet<>();JSONArray facts=pair.getJSONArray("facts");
+        String root=pair.getString("sourceRoot"),a=null,b=null;java.util.HashSet<String> roots=new java.util.HashSet<>();JSONArray facts=pair.getJSONArray("facts");long referenceBytes=0L,referenceBudget=projectionReferenceBudget();
         for(int i=0;i<facts.length();i++){JSONObject f=facts.getJSONObject(i),atom=f.getJSONObject("atom");if(!"preview_original_sample_pair_projection_receipt".equals(atom.optString("predicate")))continue;
             JSONArray args=atom.getJSONArray("arguments"),sources=f.getJSONArray("sources");require(a==null&&args.length()==6&&root.equals(args.optString(0))&&"observed".equals(f.optString("epistemic"))&&Boolean.FALSE.equals(atom.opt("negative"))&&sources.length()==1&&root.equals(sources.optString(0)),"screen_native_pair_receipt_authority");
-            a=args.getString(1);b=args.getString(2);int w=args.getInt(3),h=args.getInt(4);JSONArray linked=args.getJSONArray(5);require(pin(a)&&pin(b)&&w>=64&&h>=64&&w<=320&&h<=320&&linked.length()>0&&linked.length()<=4&&f.getString("id").equals(root+":actual-native-pair-projections:"+digest(linked.toString().getBytes(StandardCharsets.UTF_8))),"screen_native_pair_receipt_changed");
-            for(int j=0;j<linked.length();j++)require(roots.add(linked.getString(j)),"screen_native_pair_duplicate_projection");
+            a=args.getString(1);b=args.getString(2);int w=args.getInt(3),h=args.getInt(4);JSONArray linked=args.getJSONArray(5);require(pin(a)&&pin(b)&&w>=64&&h>=64&&w<=320&&h<=320&&linked.length()>0&&f.getString("id").equals(root+":actual-native-pair-projections:"+digest(linked.toString().getBytes(StandardCharsets.UTF_8))),"screen_native_pair_receipt_changed");
+            for(int j=0;j<linked.length();j++)referenceBytes=addProjectionReference(root,linked.getString(j),roots,referenceBytes,referenceBudget);
         }return new PairBinding(root,a,b,java.util.Set.copyOf(roots));
     }
     static boolean verifyBoundPreviewProjection(JSONObject projection,PairBinding pair)throws Exception{
@@ -220,9 +231,9 @@ final class ControlSourceVisualObjectiveEvidence {
         String prompt=objective; // The original objective stays intact; native resource handling may defer it, never silently change its meaning.
         JSONObject nativeSource=new JSONObject().put("sourceId",sourceId).put("width",first.width).put("height",first.height).put("frames",frames);
         if(audio!=null)nativeSource.put("audioSource",audio.source());
-        JSONObject request=new JSONObject().put("operation","cognition.vision.resolve_source_objective").put("objective",prompt)
+        JSONObject request=new JSONObject().put("operation","cognition.vision.resolve_source_objective").put("objective",prompt).put("compactReviewedSourceBodies",true).put("hostWillInterpretReviewedSourceScene",true)
             .put("source",nativeSource)
-            .put("grant",new JSONObject().put("memoryBytes",grant).put("sourceAnalysisLimit",Math.max(1L,(grant-inputBytes*4L)/(64L<<20)))
+            .put("grant",new JSONObject().put("memoryBytes",grant)
                 .put("sourceFrameSampleLimit",selected.size()).put("work",10000));
         ArrayList<JSONObject> forwardedMemory=new ArrayList<>();if(comparison){request.put("inSessionVisualSourceMemoryRequested",true);JSONArray prior=new JSONArray();long bytes=0;for(JSONObject candidate:previousMemory){if(!Boolean.TRUE.equals(candidate.opt("currentAuthorizedComparisonOnly"))||!Boolean.TRUE.equals(candidate.opt("ownerOrHostRetentionAuthorityNotGranted"))||candidate.optJSONObject("sourceMemory")==null||!pin(candidate.optString("sourceMemoryDigest")))throw new SecurityException("selected_comparison_memory_scope");bytes+=candidate.toString().length()*2L;if(bytes>8L<<20||prior.length()>=7)break;prior.put(candidate);forwardedMemory.add(candidate);}if(prior.length()>0)request.put("sourceMemoryCandidates",prior);}
         JSONObject result=NativeControlKernel.call(request);check(stop);
@@ -233,7 +244,15 @@ final class ControlSourceVisualObjectiveEvidence {
         ArrayList<JSONObject> admitted=new ArrayList<>();java.util.HashSet<String> roots=new java.util.HashSet<>();
         for(int i=0;i<candidates.length();i++){
             check(stop);JSONObject projection=candidates.getJSONObject(i);String root=projection.getString("sourceRoot"),revision=projection.getString("sourceRevision"),hash=projection.getString("sourceSha256"),content=projection.getString("text");
-            long candidateBytes=(long)content.getBytes(StandardCharsets.UTF_8).length*6L;if(candidateBytes>retainedBudget-admittedBytes){retentionDeferred=true;continue;}
+            // Exact source-body transport sends the pinned original JSON text
+            // once; duplicate nested fact bodies are reconstructed only by
+            // the native evidence authority after current source review.
+            JSONArray transportFacts=projection.getJSONArray("facts");boolean compactAll=transportFacts.length()>0;
+            for(int j=0;j<transportFacts.length();j++){JSONObject f=transportFacts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray args=atom.getJSONArray("arguments");JSONObject reference=args.length()==2?args.optJSONObject(1):null;
+                if(reference!=null&&reference.has("actualExactOriginalSourceBodyReferenceSha256")){require(reference.length()==1&&hash.equals(reference.optString("actualExactOriginalSourceBodyReferenceSha256"))&&revision.equals(hash)&&root.endsWith(":"+hash)&&f.getString("id").equals(root+":source:fact")&&root.equals(args.optString(0)),"native_visual_compact_body_reference_authority");}
+                else compactAll=false;
+            }
+            long candidateBytes=(long)content.getBytes(StandardCharsets.UTF_8).length*(compactAll?4L:6L);if(candidateBytes>retainedBudget-admittedBytes){retentionDeferred=true;continue;}
             require(pin(revision)&&pin(hash)&&hash.equals(digest(content.getBytes(StandardCharsets.UTF_8)))&&roots.add(root),"native_visual_projection_revision");
             JSONObject body=new JSONObject(content);if(!bodyMatches(body,root,revision,actual,sourceId,audio,forwardedMemory))continue;String observerSchema=body.optString("schema");if(observerSchema.equals("asterion.control.original-source-layout-affordance/1")&&!exactLayoutSources(body,selected,stop))continue;if(observerSchema.equals("asterion.control.original-pixel-oriented-text-region-context/1")||observerSchema.equals("asterion.control.original-pixel-labelled-diagram/1")){JSONArray extent=body.optJSONArray(observerSchema.contains("oriented-text")?"actualOriginalRasterDimensions":"actualSourceRasterDimensions");if(!revision.equals(hash)||extent==null||extent.length()!=2||extent.optInt(0)!=first.width||extent.optInt(1)!=first.height)continue;}if("asterion.control.original-source-articulated-part-context/1".equals(body.optString("schema"))&&body.has("actualOriginalRasterExtent")){JSONArray extent=body.optJSONArray("actualOriginalRasterExtent");if(extent==null||extent.length()!=2||extent.optInt(0)!=first.width||extent.optInt(1)!=first.height)continue;}if("asterion.control.original-multimodal-source-event-context/1".equals(body.optString("schema"))){JSONArray timed=body.getJSONObject("actualSourceTimelineReceipt").getJSONArray("originalVisualPresentationSampleReceipts");for(int j=0;j<timed.length();j++){JSONObject t=timed.getJSONObject(j);Long pts=actualTimes.get(t.getLong("ordinal"));require(pts!=null&&pts==t.getLong("sourcePresentationTimeUs"),"native_visual_original_presentation_clock_changed");}}
             String kind=projection.getString("kind");require(kind.equals("local-image-measurement")||kind.equals("local-video-measurement"),"native_visual_projection_kind");

@@ -682,6 +682,18 @@ pub(crate) fn new(snap:&'a Value,memory:u64,cancel:&AtomicBool)->Result<Self,Str
 }
 pub(crate) fn link(&self,entry:&Value,cancel:&AtomicBool)->Result<Value,String>{self.link_entry(entry,cancel,false)}
 pub(crate) fn discover(&self,entry:&Value,cancel:&AtomicBool)->Result<Value,String>{self.link_entry(entry,cancel,true)}
+/// Resolve an original Kotlin typed callable declaration (including actual
+/// imported records) without compiling its possibly absent/defective
+/// implementation. No return type is inferred from a missing body.
+pub(crate) fn signature_only(&self,entry:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    check(cancel)?;let path=nonempty(entry,"path")?;let symbol_name=nonempty(entry,"symbol")?;let params=entry["parameterTypes"].as_array().ok_or("E_TYPE: exact Kotlin entry parameter types")?.iter().map(|ty|ty.as_str().and_then(Ty::parse_declared).ok_or(UNSUPPORTED)).collect::<Result<Vec<_>,_>>()?;
+    let selected=self.functions.iter().enumerate().filter(|(_,f)|f.receiver.is_none()&&self.units[f.unit].path==path&&f.decl.name==symbol_name&&f.decl.sig.as_ref().is_some_and(|sig|sig.admitted&&sig.params.iter().map(|(_,ty)|ty.clone()).eq(params.iter().cloned()))).map(|(i,_)|i).collect::<Vec<_>>();if selected.len()!=1{return Err("E_SCOPE: unique exact admitted Kotlin source declaration required".into());}
+    let f=self.functions[selected[0]].clone();let raw=f.decl.sig.as_ref().ok_or(UNSUPPORTED)?.clone();let mut linker=Linker{units:Arc::clone(&self.units),functions:Arc::clone(&self.functions),records:Arc::clone(&self.records),used_records:BTreeSet::new(),compiled:BTreeMap::new(),types:BTreeMap::new(),active:BTreeSet::new(),reached:BTreeSet::new(),routes:vec![],memory:self.memory,resident:self.resident,serial:0,cancel};let sig=linker.resolved_signature(f.unit,&raw)?;let result=sig.result.as_ref().ok_or("E_TYPE: Kotlin type-only original declaration requires an explicit return annotation")?;
+    let source=&self.units[f.unit];let source_tokens=tokens(source.source,"kotlin",cancel)?;let start=source_tokens.get(sig.body.checked_sub(1).ok_or("E_SOURCE: Kotlin original declaration body start")?).ok_or("E_SOURCE: Kotlin original declaration body start")?.byte;let end=source_tokens.get(if sig.block{sig.end}else{sig.end.checked_sub(1).ok_or("E_SOURCE: Kotlin original declaration body end")?}).ok_or("E_SOURCE: Kotlin original declaration body end")?.end;let original_body=source.source.get(start..end).ok_or("E_SOURCE: exact Kotlin declaration body extent")?;
+    let mut record_bindings=vec![];for qualified in &linker.used_records{let def=linker.records.definition(qualified).ok_or("E_SOURCE: missing original record declaration")?;record_bindings.push(json!({"qualifiedName":qualified,"symbol":def.symbol,"path":def.path,"sourceSha256":def.sha,"type":linker.records.type_for(def)?}));}
+    let signature=json!({"inputProjection":source_projection(&sig),"returnProjection":{"shape":result.projection()},"parameters":sig.params.iter().map(|(name,ty)|json!({"name":name,"shape":ty.projection(),"type":ty.name()})).collect::<Vec<_>>(),"actualResolvedOriginalRecordBindings":record_bindings});
+    Ok(json!({"state":"original-typed-declaration-observed","entry":entry,"sourceSha256":source.sha,"bodyStartByte":start,"bodyEndByte":end,"originalBody":original_body,"expressionBody":!sig.block,"originalDeclaredValueSignature":signature,"actualOriginalBodyBehaviorEstablished":false,"actualOriginalHostCodeExecuted":false}))
+}
 fn link_entry(&self,entry:&Value,cancel:&AtomicBool,compact:bool)->Result<Value,String>{
     check(cancel)?;
     let path=nonempty(entry,"path")?;let symbol_name=nonempty(entry,"symbol")?;
@@ -714,6 +726,7 @@ fn link_entry(&self,entry:&Value,cancel:&AtomicBool,compact:bool)->Result<Value,
     Ok(json!({"schema":"asterion.control.repository-semantics/1","state":"linked","repositoryId":repo,"revision":revision,"entry":entry,"snapshotDigest":digest("control.engineering.kotlin-repository-snapshot",&json!({"repositoryId":repo,"revision":revision,"sourceUnits":manifest,"entry":entry}))?,"closureDigest":closure_digest,"programDigest":program_digest,"sourceUnits":manifest,"sourceClosure":closure,"resolvedSymbols":reached,"recordDeclarations":record_bindings,"declarationBindings":self.bindings,"dependencyRoutes":linker.routes,"program":program,"semantics":semantics,"originalEntryBinding":binding,"parserAuthority":"native original Kotlin typed top-level value functions, exact package/import linkage, immutable bindings, conditional expressions and JVM Int wrapping","runtimeEquivalenceEstablished":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false}))
 }
 }
+pub(crate) fn signature_only(q:&Value,cancel:&AtomicBool)->Result<Value,String>{let snap=required(q,"snapshot")?;let entry=required(q,"entry")?;RepositoryCatalog::new(snap,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20),cancel)?.signature_only(entry,cancel)}
 pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let snap=required(q,"snapshot")?;let entry=required(q,"entry")?;
     RepositoryCatalog::new(snap,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20),cancel)?.link(entry,cancel)

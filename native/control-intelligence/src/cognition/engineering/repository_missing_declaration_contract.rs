@@ -69,3 +69,6 @@ fn expectation(rules:&[Value],input:&Value)->Result<Option<Value>,String>{let mu
 #[path="repository_missing_declaration_joint.rs"]mod joint;
 pub(super) fn propose(snapshot:&Value,d:&source_port_inventory::Declaration,signature:&Value,rules:&[Value],memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{joint::propose(snapshot,&[(d.clone(),signature.clone(),rules.to_vec())],memory,b,c)}
 pub(super) fn propose_joint(snapshot:&Value,targets:&[(source_port_inventory::Declaration,Value,Vec<Value>)],memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{joint::propose(snapshot,targets,memory,b,c)}
+
+#[path="repository_linked_documentary_reification.rs"]mod linked_reification;
+pub(super) fn propose_linked_joint(snapshot:&Value,ports:&BTreeMap<String,Port>,rules:&BTreeMap<String,Vec<Value>>,cases:&[Case],unknown:&[(String,Value,Value)],memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<(Frozen,Value)>,String>{linked_reification::propose(snapshot,ports,rules,cases,unknown,memory,b,c)}
