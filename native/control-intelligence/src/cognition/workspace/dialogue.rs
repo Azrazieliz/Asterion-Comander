@@ -1373,6 +1373,7 @@ pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=di
 
 mod pattern_feedback;
 mod event_reasoning;
+pub(super) fn source_event_from_cached_request_contract(s:&mut Interaction,plan:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<(Value,String)>,String>{event_reasoning::from_cached_request_contract(s,plan,grant,cancel)}
 pub(super) fn source_event_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{event_reasoning::begin(s,grant,cancel)}
 pub(super) fn source_event_perspective_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{event_reasoning::perspective_query(s,grant,cancel)}
 pub(super) fn source_event_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{event_reasoning::finish(s,grant,cancel)}

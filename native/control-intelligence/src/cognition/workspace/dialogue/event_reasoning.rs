@@ -33,16 +33,23 @@ fn connective(n:&Value)->Option<Relation>{if rel(n)!="mark"||!matches!(pos(n),"S
  // readings. Do not select one unless the full construction is represented.
  _=>None
 }}
+fn original_scope_relation(scope:&Value,parent:u64,child:u64,marker:u64)->Option<Relation>{
+ let edge=scope["scopeEdges"].as_array()?.iter().find(|r|r["parentClauseTokenId"].as_u64()==Some(parent)&&r["childClauseTokenId"].as_u64()==Some(child)&&r["actualPredictedAttachment"]=="advcl")?;
+ let m=edge["originalOperatorMarkers"].as_array()?.iter().find(|r|r["originalMarker"]["tokenId"].as_u64()==Some(marker))?;
+ if !m["originalMarkerModifiers"].as_array()?.is_empty(){return None;}let [meaning]=m["candidateOperatorMeanings"].as_array()?.as_slice()else{return None;};
+ match meaning.as_str()?{"main-before-subordinate"=>Some(Relation::MainBeforeSub),"subordinate-before-main"=>Some(Relation::SubBeforeMain),"temporal-overlap"=>Some(Relation::Overlap),"temporal-association"=>Some(Relation::TemporalAssociation),"subordinate-reported-explanation"=>Some(Relation::SubReportedCause),"reported-contrast"|"subordinate-reported-contrast"=>Some(Relation::Contrast),_=>None}
+}
 fn signature(frame:&Value)->Value{let mut role=frame["roles"].as_array().into_iter().flatten().map(|r|json!({"role":r["role"],"value":r["value"]})).collect::<Vec<_>>();role.sort_by_key(Value::to_string);json!({"predicate":frame["predicate"],"roles":role,"grammaticalTense":frame["grammaticalTense"]})}
 fn descriptor(row:&Value,graph:&Value,text:&str)->Value{
  let frame=&row["meaning"]["openEventFrame"];let spans=graph["tokens"].as_array().into_iter().flatten().filter_map(|n|{let a=n["byteSpan"][0].as_u64()?as usize;let b=n["byteSpan"][1].as_u64()?as usize;Some(json!({"span":[a,b],"text":text.get(a..b)?}))}).collect::<Vec<_>>();
  json!({"signature":signature(frame),"eventFrame":frame,"sourceTokens":spans,"sourceRoleWitness":row,"propositionDescriptionNotOccurrenceProof":true})
 }
-fn lexical_clauses(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+fn lexical_clauses(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{let scope=control_language_structure::conceptual_roles::structural_scope(model,g,&s.text,0)?;lexical_clauses_from_scope(s,model,g,&scope,rank,memory,cancel)}
+fn lexical_clauses_from_scope(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,scope:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(main)=nodes.iter().find(|n|n["head"]==0&&pos(n)=="VERB")else{return Ok(vec![]);};let Some(mid)=id(main)else{return Ok(vec![]);};let all=nodes.iter().filter_map(id).collect::<BTreeSet<_>>();
  let mut readings=vec![];
  for sub in children(nodes,mid).filter(|n|rel(n)=="advcl"&&pos(n)=="VERB"){
-  let Some(sid)=id(sub)else{continue;};let markers=children(nodes,sid).filter_map(|n|connective(n).map(|r|(n,r))).collect::<Vec<_>>();let [(marker,relation)]=markers.as_slice()else{continue;};let Some(marker_id)=id(marker)else{continue;};
+  let Some(sid)=id(sub)else{continue;};let markers=children(nodes,sid).filter_map(|n|id(n).and_then(|marker|original_scope_relation(scope,mid,sid,marker)).map(|r|(n,r))).collect::<Vec<_>>();let [(marker,relation)]=markers.as_slice()else{continue;};let Some(marker_id)=id(marker)else{continue;};
   let secondary=subtree(nodes,sid);let primary=all.difference(&secondary).copied().collect::<BTreeSet<_>>();
   let mut marker_ids=BTreeSet::from([marker_id]);marker_ids.extend(children(nodes,marker_id).filter(|q|rel(q)=="fixed").filter_map(id));
   // Multiword markers carry additional scope; the grammar must explicitly
@@ -80,11 +87,21 @@ fn match_events(events:&BTreeMap<String,Event>,desc:&Value)->Vec<String>{
 fn event_atoms(desc:&Value)->Result<Vec<Atom>,String>{let atoms=decode::<Vec<Atom>>(&desc["sourceRoleWitness"]["meaning"]["atoms"],"source event description atoms")?;let rows=atoms.into_iter().filter(|a|matches!(a.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement")).collect::<Vec<_>>();if rows.is_empty(){return Err("E_EVENT: source event description missing".into());}Ok(rows)}
 fn event_id(desc:&Value)->Option<String>{desc["eventFrame"]["event"].as_str().map(str::to_owned)}
 fn edge_atom(predicate:&str,left:&str,right:&str)->Atom{Atom{predicate:predicate.into(),arguments:vec![json!(left),json!(right)],negative:false}}
-fn setup(s:&mut Interaction,reading:Value,ask:bool)->Result<bool,String>{
+fn source_event_answer(s:&mut Interaction,reading:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let Some((proof,text))=super::super::source_event_proof::answer_reading(s,reading,None,grant,cancel)?else{return Ok(false);};
+ s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"originalSource":s.source,"sourceEventReading":reading,"sourceEventRelationshipAttributed":true,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"source-qualified-native-event-proof","actualOriginalSourceEventProof":proof,"eventIdentityNotAssumed":true,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
+ s.responses.push(json!({"text":text,"basis":"exact-current-original-source-event-proof"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;Ok(true)
+}
+fn setup(s:&mut Interaction,reading:Value,ask:bool,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let predicate=reading["relation"].as_str().unwrap_or("").to_owned();if predicate.is_empty(){return Ok(false);}
  if ask{
   let event_rows=events(s);let left=match_events(&event_rows,&reading["left"]);let right=match_events(&event_rows,&reading["right"]);
   if left.len()!=1||right.len()!=1{
+   if source_event_answer(s,&reading,grant,cancel)?{return Ok(true);}
+   // Selected original evidence may still be acquired by the ordinary
+   // document/perceptual reader. Do not terminate on missing world events.
+   if !s.evidence.is_empty(){return Ok(false);}
    let labels=|ids:&[String]|ids.iter().filter_map(|i|event_rows.get(i)).map(|e|json!({"event":e.event,"predicate":e.predicate,"roles":e.roles,"tense":e.tense,"sourceRoots":e.sources})).collect::<Vec<_>>();
    s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"originalSource":s.source,"sourceEventReading":reading,"eventReferenceAmbiguous":left.len()>1||right.len()>1});
    s.answers=json!({"status":"source-event-reference-unresolved","leftCandidates":labels(&left),"rightCandidates":labels(&right),"eventIdentityNotAssumed":true,"externalEffectsAuthorized":false});
@@ -97,7 +114,7 @@ fn setup(s:&mut Interaction,reading:Value,ask:bool)->Result<bool,String>{
   let mut facts=event_atoms(&reading["left"])?;facts.extend(event_atoms(&reading["right"])?);facts.push(edge_atom(&predicate,&left,&right));
   s.meaning=json!({"act":"assert","composition":SCHEMA,"atoms":facts,"originalSource":s.source,"sourceEventReading":reading,"leftEvent":left,"rightEvent":right,"sourceObligationContract":reading["originalSourceObligationContract"],"ownerAttributedEventStatement":true,"causalIdentificationEstablished":false});
  }
- s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventRelationComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();experience(s,"language.source-event-composition",1,Some(true),Value::Null);Ok(true)
+ s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventRelationComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;experience(s,"language.source-event-composition",1,Some(true),Value::Null);Ok(true)
 }
 fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(main)=nodes.iter().find(|n|n["head"]==0&&pos(n)=="VERB")else{return Ok(vec![]);};let Some(mid)=id(main)else{return Ok(vec![]);};
@@ -125,19 +142,21 @@ fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureM
  }
  Ok(result)
 }
-fn setup_inquiry(s:&mut Interaction,reading:Value)->Result<bool,String>{
+fn setup_inquiry(s:&mut Interaction,reading:Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let ev=events(s);let matches=match_events(&ev,&reading["description"]);let kind=reading["eventInquiry"].as_str().unwrap_or("").to_owned();
  // A generalization about event structure may intentionally refer to
  // numerous independent occurrences. An ordinary definite occurrence
  // still requires a unique source-grounded reference.
  let general=reading["originalQuestionOperator"]["generalizationRequested"]==true;
  if matches.is_empty()||matches.len()!=1&&!general{
+  if source_event_answer(s,&reading,grant,cancel)?{return Ok(true);}
+  if !s.evidence.is_empty(){return Ok(false);}
   s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"originalSource":s.source,"sourceEventReading":reading});
   s.answers=json!({"status":"source-event-reference-unresolved","occurrenceCandidates":matches.iter().filter_map(|i|ev.get(i)).map(describe).collect::<Vec<_>>(),"eventIdentityNotAssumed":true,"externalEffectsAuthorized":false});
   s.responses.push(json!({"text":if matches.is_empty(){"I understand the event description, but I have no matching occurrence in the retained source record."}else{"More than one retained occurrence matches that description. Which occurrence do you mean?"}}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
  }
  s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"atoms":[],"eventInquiry":kind,"targetEvents":matches,"originalSource":s.source,"sourceEventReading":reading,"sourceObligationContract":reading["originalSourceObligationContract"]});
- s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventInquiryComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
+ s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventInquiryComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;Ok(true)
 }
 fn previous_order_inquiry(s:&mut Interaction,model:&control_language_structure::StructureModel,g:&Value,cancel:&AtomicBool,memory:u64,forced_question:bool)->Result<bool,String>{
  if (!forced_question&&!s.text.trim_end().ends_with('?'))||!contextual_inquiry::available(s){return Ok(false);}let focus=&s.discourse[FIELD];let(Some(left),Some(right))=(focus["leftEvent"].as_str(),focus["rightEvent"].as_str())else{return Ok(false);};if left==right||!focus["currentEventScope"].as_array().is_some_and(|v|v.iter().any(|id|id==left)&&v.iter().any(|id|id==right)){return Ok(false);}
@@ -153,27 +172,53 @@ fn previous_order_inquiry(s:&mut Interaction,model:&control_language_structure::
  s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"atoms":[],"eventInquiry":"prior-pair-order","targetEvents":target,"originalSource":s.source,"priorEventFocusSource":source,"sourceRoots":roots,"sourceEventReading":{"originalLexicalTemporalInquiry":witnesses,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}});
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"priorOccurrenceIdentitiesRevalidated":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
 }
+/// The document reader already acquired the exact original structural
+/// request contract. Reuse its token IDs, spans, roles and native operator
+/// scope instead of running a second syntax analysis after source retrieval.
+pub(super) fn from_cached_request_contract(s:&mut Interaction,plan:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<(Value,String)>,String>{
+ if !s.text.trim_end().ends_with(['?','？'])||s.evidence.is_empty(){return Ok(None);}
+ let Some(contract)=super::super::source_requested_operation::cached_current_contract(s).cloned()else{return Ok(None);};
+ let scope=&contract["originalStructuralScopeGraph"];if scope["originalSourceSha256"].as_str().is_some_and(|sha|sha!=asterion_store::persistence::hash(s.text.as_bytes())){return Ok(None);}
+ let language=super::super::source_requested_operation::language_for_structure(s,grant)?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(x)=>x,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(&language,memory)?{Some(p)=>&p.model,None=>return Ok(None)}};
+ if contract["sourceStructureRevision"]!=model.revision{return Ok(None);}let mut tokens=Vec::new();
+ for t in contract["sourceTokens"].as_array().into_iter().flatten(){let Some(raw)=t["originalText"].as_str()else{return Ok(None);};let Some((lo,hi))=t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64())else{return Ok(None);};if s.text.get(lo as usize..hi as usize)!=Some(raw){return Ok(None);}
+  tokens.push(json!({"id":t["tokenId"],"surface":raw,"byteSpan":[lo,hi],"tag":t["observedStructuralTag"],"head":t["predictedParent"],"relation":t["dependentRole"],"partOfSpeech":t["partOfSpeech"]}));
+ }
+ let mut proofs=Vec::new();let mut surfaces=Vec::new();for sentence in contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten(){
+  if sentence["questionPunctuation"]!=true{continue;}let Some((lo,hi))=sentence["byteSpan"][0].as_u64().zip(sentence["byteSpan"][1].as_u64())else{continue;};
+  let local=tokens.iter().filter(|t|t["byteSpan"][0].as_u64().zip(t["byteSpan"][1].as_u64()).is_some_and(|(a,b)|a>=lo&&b<=hi)).cloned().collect::<Vec<_>>();if local.is_empty(){continue;}
+  let graph=json!({"tokens":local,"root":sentence["root"],"questionPunctuation":true});let mut readings=BTreeMap::<String,Value>::new();
+  for r in lexical_clauses_from_scope(s,model,&graph,scope,0,memory/3,cancel)?{let key=json!([r["relation"],r["left"]["signature"],r["right"]["signature"]]).to_string();readings.entry(key).or_insert(r);}
+  if readings.is_empty(){for r in describe_inquiry(s,model,&graph,0,memory/3,cancel)?{let key=json!([r["eventInquiry"],r["description"]["signature"],r["originalQuestionOperator"]]).to_string();readings.entry(key).or_insert(r);}}
+  if readings.len()!=1{continue;}let mut reading=readings.into_values().next().unwrap();reading["actualOriginalEventRequestByteSpan"]=json!([lo,hi]);reading["actualSharedOriginalRequestStructureContractReused"]=json!(true);
+  if let Some((proof,text))=super::super::source_event_proof::answer_reading(s,&reading,Some(plan),grant,cancel)?{proofs.push(proof);if !surfaces.contains(&text){surfaces.push(text);}}
+ }
+ if proofs.is_empty(){return Ok(None);}Ok(Some((json!({"actualOriginalEventSourceProofs":proofs,"actualCurrentNativeRequestContractReused":true,"originalSourceToWorldTruthPromotion":false,"externalEffectsAuthorized":false}),surfaces.join("
+"))))
+}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{begin_mode(s,grant,cancel,false)}
 /// The independent source-clause decoder already established question force
 /// from the original full-turn structure; do not require punctuation that
 /// belongs to another arm. No original token or scope is synthesized.
 pub(super) fn begin_scoped_question(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{begin_mode(s,grant,cancel,true)}
 fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,forced_question:bool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||s.text.len()>4096{return Ok(false);}
- let words=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_ascii_lowercase).collect::<BTreeSet<_>>();let explicit_marker=["before","after","while","when","because","although","though","why","first","earlier","precede"].iter().any(|w|words.contains(*w));let contextual=(forced_question||s.text.trim_end().ends_with('?'))&&contextual_inquiry::available(s);if !explicit_marker&&!contextual{return Ok(false);}
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if s.text.len()as u64>memory/128{return Ok(false);}
+ let language=super::super::source_requested_operation::language_for_structure(s,grant)?;
+ let words=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_ascii_lowercase).collect::<BTreeSet<_>>();let explicit_marker=["before","after","while","when","because","although","though","why","first","earlier","precede"].iter().any(|w|words.contains(*w));let contextual=(forced_question||s.text.trim_end().ends_with('?'))&&contextual_inquiry::available(s);if !explicit_marker&&!contextual&&(language=="en"||s.evidence.is_empty()){return Ok(false);}
+ let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(&language,memory)?{Some(p)=>&p.model,None=>return Ok(false)}};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;
- if contextual&&contextual_inquiry::begin(s,model,&graph,memory,cancel,forced_question)?{return Ok(true);}if !explicit_marker{return Ok(false);}
+ if contextual&&contextual_inquiry::begin(s,model,&graph,memory,cancel,forced_question)?{return Ok(true);}if !explicit_marker{let structural=control_language_structure::conceptual_roles::structural_scope(model,&graph,&s.text,0)?;let actual_marker=structural["scopeEdges"].as_array().into_iter().flatten().any(|e|e["originalOperatorMarkers"].as_array().into_iter().flatten().any(|m|m["originalMarker"]["tokenId"].as_u64().zip(e["parentClauseTokenId"].as_u64()).zip(e["childClauseTokenId"].as_u64()).is_some_and(|((id,p),q)|original_scope_relation(&structural,p,q,id).is_some())));if !actual_marker{return Ok(false);}}
  let ask=forced_question||s.text.trim_end().ends_with('?');let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut candidates=BTreeMap::new();let mut inquiries=BTreeMap::new();let mut graphs=BTreeMap::new();
  for(rank,g)in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
   for row in event_graph::candidates(s,model,g,rank,memory,cancel)?{graphs.entry(event_graph::key(&row)).or_insert(row);}
   for row in lexical_clauses(s,model,g,rank,memory,cancel)?{let key=json!([row["relation"],row["left"]["signature"],row["right"]["signature"]]).to_string();candidates.entry(key).or_insert(row);}
   if ask{for r in describe_inquiry(s,model,g,rank,memory,cancel)?{let key=json!([r["eventInquiry"],r["description"]["signature"],r["originalQuestionOperator"]["generalizationRequested"]]).to_string();inquiries.entry(key).or_insert(r);}}
  }
- if graphs.len()==1&&inquiries.is_empty(){return event_graph::setup(s,graphs.into_values().next().unwrap(),ask);}
+ if graphs.len()==1&&inquiries.is_empty(){return event_graph::setup(s,graphs.into_values().next().unwrap(),ask,grant,cancel);}
  if !graphs.is_empty(){return Ok(false);}
- if candidates.len()==1&&inquiries.is_empty(){return setup(s,candidates.into_values().next().unwrap(),ask);}
- if candidates.is_empty()&&inquiries.len()==1{return setup_inquiry(s,inquiries.into_values().next().unwrap());}
+ if candidates.len()==1&&inquiries.is_empty(){return setup(s,candidates.into_values().next().unwrap(),ask,grant,cancel);}
+ if candidates.is_empty()&&inquiries.len()==1{return setup_inquiry(s,inquiries.into_values().next().unwrap(),grant,cancel);}
  if candidates.is_empty()&&inquiries.is_empty()&&ask{return previous_order_inquiry(s,model,&graph,cancel,memory,forced_question);}
  Ok(false)
 }

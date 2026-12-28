@@ -144,6 +144,7 @@ mod document_foreign_query;
 mod document_native_attempt_cache;
 mod source_document_native_relation;
 mod source_rule_dialogue;
+mod source_event_proof;
 mod source_document_attributed_scope;
 pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
 mod cursor_cache;

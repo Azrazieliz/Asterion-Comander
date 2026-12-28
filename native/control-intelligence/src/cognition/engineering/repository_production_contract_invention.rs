@@ -10,6 +10,8 @@
 use super::*;
 use super::super::{nonempty,python_source,python_syntax,source_projection,transfer_learning::Budget};
 type R<T>=Result<T,String>;
+#[path="repository_production_documentary_oracle.rs"]mod documentary;
+#[path="repository_production_joint_transaction.rs"]mod joint_transaction;
 fn k(v:&Value)->&str{v["_type"].as_str().unwrap_or("")}
 fn production(path:&str)->bool{
  if !path.ends_with(".py"){return false;}
@@ -248,6 +250,7 @@ fn expected(oracles:&[Oracle],input:&Value,b:&mut Budget,c:&AtomicBool)->R<Optio
  for oracle in oracles{
   match b.run(&oracle.program,input,c){
    Ok(got)=>{
+    if oracle.contract.get("actualDerivedOriginalDocumentaryRules").is_some(){let Some(want)=documentary::meaning_expectation(oracle,input)?else{return Ok(None);};if want!=got["output"]{return Err("E_EVIDENCE: constructed documentary source contradicts the independent typed requirement evaluator".into());}}
     if agreed.as_ref().is_some_and(|v|v!=&got["output"]){return Err("E_EVIDENCE: original production contracts require competing outputs on the same input".into());}
     agreed=Some(got["output"].clone());rows.push(json!({"actualSourceContract":oracle.contract,"actualSourceReferenceExecutionReceipt":got["receipt"],"actualSourceExpectedValue":got["output"]}));
    },
@@ -358,7 +361,12 @@ fn stub_source_candidates(
  let mut candidates=BTreeMap::<String,Value>::new();
  for oracle in oracles{
   let candidate=&oracle.program;
-  let proposal=match python_source::emit(&json!({"binding":binding,"source":module.source,"program":candidate})){Ok(v)=>v,Err(_)=>continue};
+  let proposal=if let Some(statement)=oracle.contract["actualConstructedDocumentaryStatement"].as_str(){
+   // Exact one-statement reification of a source-owned documentary
+   // computation. It is not a generic runtime prelude or an emitted stub.
+   let mut replacement=module.source.clone();replacement.replace_range(a..z,statement);
+   json!({"state":"source-proposed","language":"python","sourcePath":module.path,"entry":target.symbol,"beforeSha256":sha(&module.source),"afterSha256":sha(&replacement),"replacementSource":replacement,"patch":{"startByte":a,"endByte":z,"before":&module.source[a..z],"after":statement},"nativeAuthoredSource":true,"minimalSourceTokenEdits":true,"actualOriginalDocumentarySourceExpression":oracle.contract["actualDerivedOriginalDocumentaryRules"],"sourceConstruction":{"targetSpecificExpressions":"independent original typed requirement computation","genericRuntimePrelude":"not required","targetCorrectionTemplateSupplied":false},"written":false,"publicationAuthorized":false})
+  }else{match python_source::emit(&json!({"binding":binding,"source":module.source,"program":candidate})){Ok(v)=>v,Err(_)=>continue}};
   let Some(replacement)=proposal["replacementSource"].as_str()else{continue;};
   if replacement==module.source{continue;}
   let mut revised=snapshot.clone();let row=revised["files"].as_array_mut().ok_or("E_SOURCE: original stub source file inventory")?.iter_mut().find(|r|r["path"]==module.path).ok_or("E_INTEGRITY: original stub file disappeared")?;
@@ -417,23 +425,26 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
  }
  if modules.is_empty(){return Ok(None);}
  let all=discover(&modules,&mut b,c)?;
- if all.is_empty(){return Ok(None);}
- let terms=words(&objective);
+ let terms=words(&objective);let exact_objective_symbols=objective.split(|c:char|!c.is_alphanumeric()&&c!='_').filter(|s|!s.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();
  let mut groups=BTreeMap::<Site,Vec<Contract>>::new();for row in all{groups.entry(row.target.clone()).or_default().push(row);}
+ // Missing and unlinked original declarations deserve independent discovery
+ // from their actual owned documentation, not only production assertions.
+ for (i,module) in modules.iter().enumerate(){for(symbol,definition)in &module.definitions{if definition["body"].as_array().and_then(|b|b.first()).is_some_and(|v|k(v)=="Expr"&&k(&v["value"])=="Constant"&&v["value"]["value"].is_string())||exact_objective_symbols.contains(&symbol.to_lowercase()){groups.entry(Site{module:i,symbol:symbol.clone()}).or_default();}}}
  let mut ranked=groups.into_iter().map(|(target,contracts)|{
   let score=words(&target.symbol).intersection(&terms).count()+words(&modules[target.module].path).intersection(&terms).count()+contracts.iter().map(|r|words(&r.caller.symbol).intersection(&terms).count()).max().unwrap_or(0);
   (score,target,contracts)
  }).collect::<Vec<_>>();ranked.sort_by_key(|r|(std::cmp::Reverse(r.0),r.1.clone()));
  let strongest=ranked.first().map_or(0,|r|r.0);
- let mut diagnoses=vec![];
+ let mut diagnoses=vec![];let mut scopes=vec![];let mut unresolved_contradiction=false;
  for (score,target,contracts) in ranked{
-  if strongest>0&&score<strongest{continue;}
   let e=entry(&modules,&target);
   let declaration=&modules[target.module].definitions[&target.symbol];
   let Some(signature)=source_projection::python_declared_signature(declaration)else{continue;};
   let projection=source_projection::python_witness_projection(&signature);
   if source_projection::validate(&projection).is_err(){continue;}
-  let mut sources=vec![];for ct in contracts{
+  let mut sources=documentary::acquire(snapshot,&modules[target.module],&target,&e,&signature,&projection,&objective,memory/4,c)?;
+  if strongest>0&&score<strongest&&sources.is_empty(){continue;}
+  for ct in contracts{
    if let Some(other)=&ct.opposite{
     // For a symmetric source relation we need original objective evidence
     // naming which implementation should conform to the other.
@@ -445,21 +456,22 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
   }
   if sources.is_empty(){continue;}
   let identity=json!({"originalEntry":e,"originalSignature":signature,"originalProductionContracts":sources.iter().map(|o|o.contract.clone()).collect::<Vec<_>>()});
-  let probes=probe_rows(&projection["shape"],&identity,memory/8,c)?;
-  let candidate=if stub_statement(declaration).is_some(){
+  let mut probes=probe_rows(&projection["shape"],&identity,memory/8,c)?;documentary::augment_probes(&mut probes,&sources,&projection)?;
+  let is_stub=stub_statement(declaration).is_some();let mut original_linked=false;
+  let candidate=if is_stub{
    stub_source_candidates(q,snapshot,&modules[target.module],&target,&e,&sources,&probes,&signature["returnProjection"]["shape"],&mut b,memory/2,c)
   }else{
-   let original=match repository::import(&json!({"snapshot":snapshot,"entry":e,"grant":{"memoryBytes":memory/4}}),c){Ok(v)if v["state"]=="linked"=>v,Err(x)if x.starts_with("E_CANCELLED")=>return Err(x),_=>continue};
-   if analysis::pure_closed(&original["program"]).is_err(){continue;}
+   let original=match repository::import(&json!({"snapshot":snapshot,"entry":e,"grant":{"memoryBytes":memory/4}}),c){Ok(v)if v["state"]=="linked"=>v,Err(x)if x.starts_with("E_CANCELLED")=>return Err(x),other=>{unresolved_contradiction=true;diagnoses.push(json!({"originalEntry":e,"actualOriginalProductionContracts":sources.iter().map(|o|o.contract.clone()).collect::<Vec<_>>(),"actualOriginalSourceBehaviorNotEstablished":true,"actualOriginalSourceLinkUnresolved":match other{Ok(v)=>v,Err(x)=>json!(x)}}));continue}};
+   if analysis::pure_closed(&original["program"]).is_err(){unresolved_contradiction=true;diagnoses.push(json!({"originalEntry":e,"actualOriginalProductionContracts":sources.iter().map(|o|o.contract.clone()).collect::<Vec<_>>(),"actualOriginalSourceBehaviorNotEstablished":true,"actualOriginalSourcePureSemanticsUnresolved":true}));continue;}original_linked=true;
    source_candidates(q,snapshot,&e,&original,&sources,&probes,&mut b,memory/2,c)
   };
-  match candidate{
-   Ok(Some(v))=>diagnoses.push(v),Ok(None)=>{},Err(x)if x.starts_with("E_CANCELLED")=>return Err(x),Err(x)=>diagnoses.push(json!({"originalEntry":e,"actualProductionContractResourceOrConstructionUnresolved":x}))
-  }
+  let proposal=match candidate{
+   Ok(Some(v))=>{let proposal=v.get("sourceProposal").cloned();unresolved_contradiction|=proposal.is_none();diagnoses.push(v);proposal},Ok(None)=>{unresolved_contradiction|=is_stub;None},Err(x)if x.starts_with("E_CANCELLED")=>return Err(x),Err(x)=>{unresolved_contradiction=true;diagnoses.push(json!({"originalEntry":e,"actualProductionContractResourceOrConstructionUnresolved":x}));None}
+  };scopes.push(joint_transaction::Scope{entry:e,sources,probes,proposal,original_scope_linked:original_linked});
  }
  if diagnoses.is_empty(){return Ok(None);}
  let mut result=json!({"schema":"asterion.control.original-source-production-contract-repair/1","state":"native-source-derived-repository-diagnosis","entryDiscovery":discovery,"originalObjective":objective,"actualOriginalProductionContractDiagnoses":diagnoses,"actualOriginalSourceFilesModified":false,"actualExistingTestLabelsRead":false,"actualIndependentWholeObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"receipt":b.receipt()});
  let proposals=diagnoses.iter().filter_map(|r|r.get("sourceProposal")).cloned().collect::<Vec<_>>();
- if proposals.len()==1{result["state"]=json!("native-frozen-source-derived-repository-repair-candidate");result["sourceProposal"]=proposals[0].clone();}
- Ok(Some(result))
+ if !unresolved_contradiction&&!proposals.is_empty(){match joint_transaction::qualify(snapshot,&scopes,memory/2,&mut b,c){Ok(Some(joint))=>{result["state"]=json!(if proposals.len()==1{"native-frozen-source-derived-repository-repair-candidate"}else{"native-frozen-joint-original-source-derived-repository-repair-candidate"});result["sourceProposal"]=joint["sourceProposal"].clone();result["candidateSnapshot"]=joint["candidateSnapshot"].clone();result["actualJointSourceContractRequalification"]=joint;},Ok(None)=>{result["actualJointSourceContractRequalificationUnresolved"]=json!(true);},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["actualJointSourceContractRequalificationUnresolved"]=json!(e)}}
+ result["actualUnresolvedContradictedSourcePort"]=json!(unresolved_contradiction);result["receipt"]=b.receipt();Ok(Some(result))
 }

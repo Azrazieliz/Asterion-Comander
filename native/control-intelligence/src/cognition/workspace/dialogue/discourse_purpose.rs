@@ -24,7 +24,7 @@ fn registered(v:&Value)->bool{v.as_str().is_some_and(registered_utterance)}
 fn evidence_roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>){match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"sources"|"sourceRoots"|"supportSources"|"constraintSources"|"referenceSources"|"fitSources"|"heldoutSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,o)}},Value::Array(a)=>for v in a{walk(v,o)},_=>{}}}walk(v,&mut out);out}
 fn read_atoms(r:&Value)->Option<Vec<Atom>>{let a=decode::<Vec<Atom>>(&r["query"]["atoms"],"conversation purpose query").ok()?;if a.is_empty()||a.iter().any(|q|q.validate(false).is_err()){return None;}Some(a)}
 fn valid(r:&Value)->bool{
- if r["schema"]!=SCHEMA||!registered(&r["originalSource"])||r["originalText"].as_str().is_none_or(|v|v.is_empty())||r["digest"].as_str()!=seal(r).ok().as_deref()||(r["query"]["act"].as_str().and_then(projection).is_none()&&!(r["query"]["act"]=="scoped-quantified-query"&&r["query"]["readings"].as_array().is_some_and(|v|!v.is_empty())))||read_atoms(r).is_none(){return false;}
+ if r["schema"]!=SCHEMA||!registered(&r["originalSource"])||r["originalText"].as_str().is_none_or(|v|v.is_empty())||r["digest"].as_str()!=seal(r).ok().as_deref()||(r["query"]["act"].as_str().and_then(projection).is_none()&&!(r["query"]["act"]=="scoped-quantified-query"&&r["query"]["readings"].as_array().is_some_and(|v|!v.is_empty()))&&!(r["query"]["act"]=="source-typed-role-query"&&r["query"]["exactTypedNativeQueryScopeVerified"]==true&&r["query"]["actualOriginalTypedMeaningAlternatives"].as_array().is_some_and(|v|!v.is_empty())))||read_atoms(r).is_none(){return false;}
  if r["worldFactsAsserted"]!=false||r["externalEffectsAuthorized"]!=false||r["meaningRoots"].as_array().is_none_or(|v|v.is_empty()||!v.iter().all(Value::is_string))||r["proofRoots"].as_array().is_none_or(|v|!v.iter().all(Value::is_string)){return false;}
  true
 }
@@ -49,6 +49,11 @@ fn tuples(v:&Value)->Option<Vec<Value>>{
 /// conflicts, count, actual per-conjunct status. Ignore proof ID churn when
 /// the answer is unchanged. Every fresh proof is still retained in its update.
 fn outcome(a:&Value)->Option<Value>{
+ if a["status"]=="source-typed-role-query"&&a["closureComplete"]==true&&a["absenceIsFalse"]==false&&a["typeConstraintNotDiscarded"]==true{
+  let common=a["actualCommonVerifiedBindingKeys"].as_array()?.iter().map(|v|serde_json::from_str::<Value>(v.as_str()?).ok()).collect::<Option<Vec<_>>>()?;let mut states=vec![];for r in a["actualAllIndependentTypedReadings"].as_array()?{let tuple_set=|field:&str|->Option<Vec<Value>>{let rows=r[field].as_array()?;let keys=rows.iter().map(|v|v["actualJoinedRelationBinding"]["bindings"].clone()).map(|v|(v.to_string(),v)).collect::<BTreeMap<_,_>>();Some(keys.into_values().collect())};states.push(json!({"verifiedBindings":tuple_set("typedQualifiedRelationBindings")?,"refutedBindings":tuple_set("typedRefutedRelationBindings")?,"unresolvedBindings":tuple_set("typeUnresolvedBindings")?,"definiteIdentityUnresolved":r["actualRelativeAnswerProjection"]["actualDefiniteIdentityUnresolved"]}));}
+  if states.is_empty(){return None;}return Some(json!({"status":if a["answerInvariantAcrossCompleteReadings"]!=true{"ambiguous"}else if common.is_empty(){"unknown"}else{"supported"},"supportedBindings":common,"actualIndependentTypedOutcomes":states,"actualOriginalTypedRestrictionsPreserved":true,"absenceIsFalse":false}));
+ }
+
  if a["allOriginalReadingsEvaluated"]==true&&a["absenceIsFalse"]==false{
   let status=a["status"].as_str()?;if !matches!(status,"supported"|"refuted"|"inconsistent"|"unknown"|"ambiguous"){return None;}
   let readings=a["readings"].as_array()?;if readings.is_empty(){return None;}
@@ -102,8 +107,13 @@ fn original_query_roles(s:&Interaction,meaning:&Value)->Vec<Value>{
  }
  out
 }
+fn capture_typed(s:&Interaction,meaning:&Value,answer:&Value,text:&str,span:[u64;2],language:&str,time:Value,revision:&str)->Result<Option<Value>,String>{
+ if meaning["actualTypedInquiryReplay"].is_object(){return Ok(None);}let Some(previous)=outcome(answer)else{return Ok(None);};let Some(query)=exact_query_descriptor(meaning,answer)else{return Ok(None);};if query["exactTypedNativeQueryScopeVerified"]!=true{return Ok(None);}let absolute=[s.source_text_origin_offset.saturating_add(span[0]),s.source_text_origin_offset.saturating_add(span[1])];let key=source_question_identity(s,text,absolute,&query,&time)?;let mut roots=BTreeSet::from([s.source.clone()]);roots.extend(evidence_roots(meaning));roots.extend(super::grounded_reference_sources(s));let proven=evidence_roots(answer);
+ let row=pin(json!({"schema":SCHEMA,"queryIdentity":key,"originalSource":s.source,"originalText":text,"originalSourceSpan":span,"actualAbsoluteOriginalSourceSpan":absolute,"actualOriginalQuestionSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalQueryRoleWitnesses":original_query_roles(s,meaning),"originalLanguage":language,"originalTime":time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;Ok(valid(&row).then_some(row))
+}
 fn capture(s:&Interaction)->Result<Option<Value>,String>{
  if !matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source)||s.text.is_empty()||read_only_context(&s.meaning)||s.meaning["purposeExplanation"].is_object()||s.meaning["clarifiedBy"].is_object()&&s.meaning["actualPragmaticQuestionRevision"].is_null()&&s.meaning["actualPragmaticQuestionContinuation"].is_null()||s.answers["reviewedSourceQuery"].is_object(){return Ok(None);}
+ if s.meaning["act"]=="source-typed-role-query"{return capture_typed(s,&s.meaning,&s.answers,&s.text,[0,s.text.len()as u64],&s.language,json!(s.time),&s.knowledge.revision);}
  if s.meaning["act"]=="scoped-quantified-query"{return capture_scoped(s,&s.meaning,&s.answers,&s.text,Value::Null);}
  if s.meaning["act"].as_str().and_then(projection).is_none(){return Ok(None);}let Some(previous)=outcome(&s.answers)else{return Ok(None);};let queries=atoms(&s.meaning)?;if queries.is_empty()||queries.iter().any(|q|q.validate(false).is_err()){return Ok(None);}
  query::validate_exclusion(&queries,s.meaning.get("excludedBinding").filter(|v|!v.is_null()))?;
@@ -125,6 +135,7 @@ fn capture_compound(s:&Interaction)->Result<Vec<Value>,String>{
   let (a,b,original,answer)=if sequence{(&row["sourceSpan"][0],&row["sourceSpan"][1],&row["originalText"],&row["answerReceipt"])}else{(&clause["startByte"],&clause["endByte"],&clause["text"],&row["answer"])};
   let Some((start,end))=a.as_u64().zip(b.as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{continue;};
   let Some(text)=s.text.get(start..end).filter(|v|Some(*v)==original.as_str())else{continue;};
+  if meaning["act"]=="source-typed-role-query"{let time=if sequence&&row.get("answerTime").is_some(){row["answerTime"].clone()}else{json!(s.time)};if let Some(r)=capture_typed(s,meaning,answer,text,[start as u64,end as u64],row["answerLanguage"].as_str().unwrap_or(&s.language),time,row["answerKnowledgeRevision"].as_str().unwrap_or(&s.knowledge.revision))?{records.push(r);}continue;}
   if meaning["act"]=="scoped-quantified-query"{if let Some(r)=capture_scoped(s,meaning,answer,text,json!([start,end]))?{records.push(r);}continue;}
   if meaning["act"].as_str().and_then(projection).is_none(){continue;}
   let Some(previous)=outcome(answer)else{continue;};
@@ -221,11 +232,11 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   let Some(id)=r["queryIdentity"].as_str().map(str::to_owned)else{continue;};let Some(mut task)=agenda.get(&id).cloned()else{continue;};
   if task["targetKnowledgeRevision"]!=revision{task["targetKnowledgeRevision"]=json!(revision);task["nativeQueryCheckpoint"]=Value::Null;}
   let Some(queries)=read_atoms(r)else{agenda.remove(&id);continue;};
-  if !s.knowledge.query_complete(&queries){task["actualDeferredReason"]=json!("exact current native query dependencies not yet closed");agenda.insert(id,task);continue;}
+  if !s.knowledge.query_complete(&queries){let result=s.knowledge.advance_native(remaining,grant["memoryBytes"].as_u64().unwrap_or(0),&queries,cancel);match result{Ok(receipt)=>{let used=receipt["progress"]["workThisGrant"].as_u64().unwrap_or(0);remaining=remaining.saturating_sub(used);s.total_work=s.total_work.saturating_add(used);if receipt["complete"]!=true||!s.knowledge.query_complete(&queries){task["actualDeferredReason"]=json!({"kind":"exact-current-purpose-dependencies-pending","actualNativeDemandProgress":receipt["progress"],"actualOriginalQueryPreserved":true});agenda.insert(id,task);continue;}},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}}
   let original_time:Option<i64>=decode(&r["originalTime"],"retained original conversational question time")?;
   let local=json!({"work":remaining,"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(0)});let checkpoint=task.get("nativeQueryCheckpoint").filter(|v|!v.is_null());
   let exclusion=r["query"].get("excludedBinding").filter(|v|!v.is_null());
-  let result=if r["query"]["act"]=="scoped-quantified-query"{
+  let result=if r["query"]["act"]=="source-typed-role-query"{match super::super::open_dialogue::reassess_typed_source_query(s,r,checkpoint,&local,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}}else if r["query"]["act"]=="scoped-quantified-query"{
    match super::super::open_dialogue::evaluate_quantified_scopes(&s.knowledge,&r["query"]["readings"],original_time,checkpoint,&local,cancel){
     Ok(mut v)=>{let checkpoint=v.as_object_mut().and_then(|m|m.remove("checkpoint")).unwrap_or_default();json!({"complete":v["complete"],"progress":v["progress"],"answer":v,"checkpoint":checkpoint})},Err(e)if e.starts_with("E_RESOURCE")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}
   }else{let Some(p)=r["query"]["act"].as_str().and_then(projection)else{agenda.remove(&id);continue;};match query::execute(&s.knowledge,&queries,original_time,checkpoint,&local,p,exclusion,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}};
@@ -238,7 +249,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   let Some(now)=outcome(&result["answer"])else{task["actualDeferredReason"]=json!("fully qualified canonical inquiry answer unavailable");agenda.insert(id,task);continue;};let before=r["lastOutcome"].clone();let mut roots=evidence_roots(&result["answer"]);
   if r["query"]["act"]=="scoped-quantified-query"{let actual=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter())).cloned().collect::<BTreeSet<_>>();roots.retain(|id|actual.contains(id));}
   if before!=now&&s.answers["conversationalEvidenceFeedback"]["priorQuerySource"]!=r["originalSource"]{
-   let (response,realized)=if r["query"]["exactNativeQueryScopeVerified"]==true{corrected_question_response(s,r["originalText"].as_str().unwrap_or(""),&r["query"],&before,&result["answer"],&s.language,&local,cancel)?}else{(feedback_text(s,r,&before,&now),Value::Null)};
+   let (response,realized)=if r["query"]["act"]=="source-typed-role-query"{let content=result["response"].as_str().unwrap_or("");let lead=match s.language.as_str(){"fr"=>"Cela change aussi la réponse à votre question précédente :", "de"=>"Das ändert auch die Antwort auf Ihre frühere Frage:", "ja"=>"以前の質問に対する答えも変わります。",_=>"That also changes the answer to your earlier question:"};(format!("{lead} {content}"),json!({"actualCurrentTypedScopeProof":result["actualOriginalTypedScopeReassessed"],"actualPriorOutcomeNotReplayed":true,"actualCurrentProjectedAnswer":content}))}else if r["query"]["exactNativeQueryScopeVerified"]==true{corrected_question_response(s,r["originalText"].as_str().unwrap_or(""),&r["query"],&before,&result["answer"],&s.language,&local,cancel)?}else{(feedback_text(s,r,&before,&now),Value::Null)};
    let mut update=json!({"schema":"asterion.control.conversational-purpose-reassessment/1","originalQuestionSource":r["originalSource"],"originalQuestionText":r["originalText"],"originalQuery":r["query"],"priorAnswerOutcome":before,"currentAnswerOutcome":now,"currentActualQueryProof":result["answer"],"actualSemanticResponsePlan":realized,"originalTime":original_time,"currentSource":s.source,"actualKnowledgeChangingSource":task["latestActualChangingSource"],"currentKnowledgeRevision":revision,"sourceRoots":roots,"independentNativeQueryReplayed":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
    let extent=crate::cognition::workspace::serialized_extent(s)?.saturating_add(crate::cognition::workspace::serialized_extent(&update)?).saturating_mul(8);
    if extent>grant["memoryBytes"].as_u64().unwrap_or(0){update["actualCurrentQueryProofDigest"]=json!(digest("control.source-purpose-reassessment-proof",&result["answer"])?);update["currentActualQueryProof"]=Value::Null;update["actualProofBodyNotRetainedDueToMemory"]=json!(true);}
@@ -246,6 +257,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   }
   r["lastOutcome"]=now;r["proofRoots"]=json!(roots);r["lastEvaluatedRevision"]=json!(revision);*r=pin(r.clone())?;agenda.remove(&id);
  }
+ if s.phase=="done"&&s.meaning["actualTypedInquiryReplay"].is_object(){let replay=&s.meaning["actualTypedInquiryReplay"];if let Some(id)=replay["actualRetainedInquiryIdentity"].as_str(){if let Some(r)=records.iter_mut().find(|r|r["queryIdentity"]==id&&r["digest"]==replay["actualOriginalInquiryDigest"]&&r["originalSource"]==replay["actualOriginalSource"]){if let Some(now)=outcome(&s.answers){r["lastOutcome"]=now;r["proofRoots"]=json!(evidence_roots(&s.answers));r["lastEvaluatedRevision"]=json!(revision);*r=pin(r.clone())?;agenda.remove(id);}}}}
  if !feedback.is_empty(){s.answers["conversationPurposeUpdates"]=json!(feedback);}
  if agenda.is_empty(){s.discourse.as_object_mut().map(|d|d.remove(REASSESS));}else{s.answers["actualConversationalPurposeReassessmentPending"]=json!({"actualIncompleteIndependentPurposeCount":agenda.len(),"exactNativeQueryProgressRetained":true,"worldFactsChanged":false});s.discourse[REASSESS]=Value::Object(agenda);}
  for r in capture_compound(s)?{if !s.discourse.is_object(){s.discourse=json!({});}admit_purpose(s,&mut records,r,grant)?;}
@@ -280,6 +292,7 @@ fn valid_selection(s:&Interaction,records:&[Value])->bool{
  })
 }
 fn choose(s:&mut Interaction,r:&Value)->Result<(),String>{
+ if r["query"]["act"]=="source-typed-role-query"{let witness=json!({"actualOriginalPurposeSelected":r["queryIdentity"],"actualCurrentOwnerSource":s.source});if !super::super::open_dialogue::resume_typed_source_query(s,r,"en",true,&witness)?{return Err("E_SCOPE: retained typed purpose proof replay unavailable".into());}s.discourse[FOCUS]=r["queryIdentity"].clone();s.discourse.as_object_mut().map(|o|o.remove(EXPLAIN_SELECTION));return Ok(());}
  let mut meaning=r["query"].clone();
  if meaning["act"]=="scoped-quantified-query"{meaning.as_object_mut().map(|m|m.remove("atoms"));}
  if meaning["excludedBinding"].is_null(){meaning.as_object_mut().unwrap().remove("excludedBinding");}
@@ -356,6 +369,7 @@ pub(super) fn explanation_summary(s:&Interaction)->Option<String>{
 pub(super) fn resume_identity(s:&mut Interaction,identity:&str,explain:bool,requested_language:&str,source_witness:&Value)->Result<bool,String>{
  let Some(r)=entries(s).into_iter().find(|r|r["queryIdentity"]==identity)else{return Ok(false);};
  let time:Option<i64>=decode(&r["originalTime"],"retained original query time")?;s.time=time;
+ if r["query"]["act"]=="source-typed-role-query"{if !super::super::open_dialogue::resume_typed_source_query(s,&r,requested_language,explain,source_witness)?{return Ok(false);}s.discourse[FOCUS]=r["queryIdentity"].clone();s.discourse.as_object_mut().map(|o|o.remove(EXPLAIN_SELECTION));s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"retainedOriginalQuestionSource":r["originalSource"],"actualOriginalTypedScopeReplayed":true}]);return Ok(true);}
  if explain{
   choose(s,&r)?;s.language=requested_language.to_owned();s.meaning["requestedResponseLanguage"]=json!(requested_language);
  }else{

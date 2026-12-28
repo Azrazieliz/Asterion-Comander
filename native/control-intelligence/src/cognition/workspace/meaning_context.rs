@@ -280,7 +280,22 @@ fn add_pragmatic_query_continuation(s:&Interaction,g:&mut MeaningGraph,roots:&[S
   let content=atoms_expression(g,&sc,&previous,Qualification::SourceAttributed,&prior_pin)?;let f=if prior["query"]["act"]=="count-query"{SpeechForce::Count}else{SpeechForce::Question};expr(g,&sc,Expression::Speech{force:f,content,original_act:prior["query"]["act"].as_str().unwrap_or("query").into()},Qualification::SourceAttributed,&prior_pin)?};
  g.require_source_dependencies(root,&pins)?;g.link(root,&old,ContextLinkKind::SourceDependency,pins)?;Ok(())
 }
+/// A native typed inquiry replay is a current read-only selection of an
+/// earlier original semantic object. Its query/class role bytes still
+/// belong to that earlier owner source, not to the current selector words.
+fn build_retained_typed_inquiry(s:&Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{
+ let replay=&s.meaning["actualTypedInquiryReplay"];if !replay.is_object(){return Ok(None);}if replay["actualOriginalTypedScopePreserved"]!=true||replay["priorAnswerNotCurrentProof"]!=true||replay["externalEffectsAuthorized"]!=false||replay["actualCurrentSelectorSource"]!=s.source||replay["actualOriginalTime"]!=json!(s.time){return Err("E_INTEGRITY: retained typed inquiry selection changed".into());}
+ let id=replay["actualRetainedInquiryIdentity"].as_str().ok_or("E_SCOPE: retained typed inquiry identity")?;let prior=dialogue::prior_inquiry_for_continuation(s,id).ok_or("E_SCOPE: prior typed inquiry withdrawn")?;let query=&prior["query"];
+ let original_scope=digest("control.source-typed-retained-query-scope",&json!([prior["queryIdentity"],prior["originalSource"],prior["actualOriginalQuestionSha256"],prior["actualAbsoluteOriginalSourceSpan"],query,prior["meaningRoots"],prior["originalTime"]]))?;
+ if replay["actualOriginalTypedInquiryScopeDigest"]!=original_scope||prior["originalSource"]!=replay["actualOriginalSource"]||prior["actualOriginalQuestionSha256"]!=replay["actualOriginalTextSha256"]||prior["actualAbsoluteOriginalSourceSpan"]!=replay["actualOriginalSourceSpan"]||prior["meaningRoots"]!=replay["actualOriginalMeaningRoots"]||query["exactTypedNativeQueryScopeVerified"]!=true||query["actualOriginalTypedMeaningAlternatives"]!=s.meaning["actualIndependentTypedMeaningAlternatives"]||!prior["queryIntentSupersededBy"].is_null(){return Err("E_INTEGRITY: original typed inquiry scope no longer matches".into());}
+ let source=prior["originalSource"].as_str().filter(|v|registered_utterance(v)).ok_or("E_SCOPE: original typed query source")?;let raw=prior["originalText"].as_str().ok_or("E_SCOPE: original typed query text")?;let span=decode::<[u64;2]>(&prior["actualAbsoluteOriginalSourceSpan"],"original typed inquiry byte scope")?;if hash(raw)!=replay["actualOriginalTextSha256"].as_str().unwrap_or("")||span[1].saturating_sub(span[0])!=raw.len()as u64{return Err("E_INTEGRITY: original typed inquiry bytes".into());}
+ let language=prior["originalLanguage"].as_str().ok_or("E_SCOPE: original typed language")?;let mut graph=graph_for(s)?;let selector=graph.add_source(owner_pin(s,original_span(s)))?;let original=graph.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(hash(raw)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:Some(original_scope.clone()),original_byte_span:Some(span),original_time_interval_us:None,model_revision:None,receipt_digest:Some(original_scope.clone())})?;
+ let mut pins=BTreeSet::from([selector.clone(),original.clone()]);for root in prior["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str){if root==source||root==s.source{continue;}pins.insert(graph.add_source(SourcePin{root:root.into(),modality:Modality::LearnedSource,sha256:None,sha256_kind:None,scope_digest:Some(original_scope.clone()),original_byte_span:None,original_time_interval_us:None,model_revision:None,receipt_digest:Some(original_scope.clone())})?);}
+ let readings=query["actualOriginalTypedMeaningAlternatives"].as_array().ok_or("E_SCOPE: original typed query alternatives")?;let mut roots=vec![];for m in readings{let identity=digest("control.meaning.retained-native-typed-query-reading",&json!([original_scope,m]))?;let sc=scope(s,ScopeMode::NativeContext,source,&identity,language,s.time)?;for root in meaning_roots(s,&mut graph,m,&sc,&original,0)?{graph.require_source_dependencies(&root,&pins)?;graph.admit_alternative(root.clone(),original.clone(),identity.clone(),if readings.len()==1{Admission::IndependentlyAdmitted}else{Admission::CompetingCompleteReading},semantic_position(s),Some(span))?;roots.push(root);}}
+ if roots.is_empty(){return Err("E_SCOPE: original typed query has no canonical roots".into());}graph.validate()?;Ok(Some((graph,roots)))
+}
 fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
+ if let Some(replayed)=build_retained_typed_inquiry(s)?{return Ok(replayed);}
  let mut graph=graph_for(s)?;let pin=graph.add_source(owner_pin(s,original_span(s)))?;
  let input_digest=meaning_digest(s)?;let binder=digest("control.meaning.current-binding",&json!([s.source,s.source_text_origin_offset,input_digest]))?;
  let sc=scope(s,meaning_mode(&s.meaning),&s.source,&binder,&s.language,s.time)?;
@@ -556,6 +571,19 @@ fn original_role_rows(scope:&Value,roles:&Value)->Vec<Value>{
   out.push(json!({"exactParticipantLabel":label,"originalSpan":span,"role":role["actualRoleHead"]["predictedDependencyRole"],"actualOriginalRoleWitness":role}));
  }out
 }
+/// Preserve the exact nested original conditional guard expression. The
+/// source plan's top-level combination is not authority to flatten its
+/// nested AND/OR scopes, and every independently acquired leaf must occur.
+fn original_guard_tree(g:&mut MeaningGraph,sc:&ContextScope,tree:&Value,leaves:&[String],pin:&str,used:&mut BTreeSet<usize>,depth:usize)->Result<Option<String>,String>{
+ if depth>leaves.len().saturating_mul(2).saturating_add(1){return Ok(None);}
+ if let Some(i)=tree["guardClauseIndex"].as_u64().and_then(|v|usize::try_from(v).ok()){
+  return Ok(leaves.get(i).filter(|_|used.insert(i)).cloned());
+ }
+ let Some(children)=tree["operands"].as_array().filter(|a|!a.is_empty())else{return Ok(None);};let mut nodes=Vec::new();
+ for child in children{let Some(id)=original_guard_tree(g,sc,child,leaves,pin,used,depth+1)?else{return Ok(None);};nodes.push(id);}
+ let expression=match tree["operator"].as_str(){Some("all")=>Expression::All{children:nodes},Some("any")=>Expression::Any{children:nodes},_=>return Ok(None)};
+ expr(g,sc,expression,Qualification::SourceAttributed,pin).map(Some)
+}
 fn attributed_scope_expression(g:&mut MeaningGraph,sc:&ContextScope,meaning:&Value,pin:&str)->Result<Option<String>,String>{
  let mut expressions=vec![];
  let conditional=&meaning["actualSourceConditionalPlan"];if conditional.is_object(){
@@ -563,8 +591,14 @@ fn attributed_scope_expression(g:&mut MeaningGraph,sc:&ContextScope,meaning:&Val
    let predicate=guard["originalPredicate"]["originalText"].as_str().unwrap_or("");let roles=guard["originalRoleWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);guards.push(source_role(g,sc,guard,pin,predicate,roles,Qualification::SourceAttributed)?);
   }
   let consequence=&conditional["originalGuardedConsequence"];let predicate=consequence["originalPredicate"]["originalText"].as_str().unwrap_or("");let roles=consequence["originalRoleWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-  if !guards.is_empty()&&!predicate.is_empty(){let guard=if conditional["guardCombination"]=="any"{expr(g,sc,Expression::Any{children:guards},Qualification::SourceAttributed,pin)?}else{g.add_conjunction(sc,guards,Qualification::SourceAttributed,pin)?};let result=source_role(g,sc,consequence,pin,predicate,roles,Qualification::SourceAttributed)?;
-   expressions.push(expr(g,sc,Expression::Conditional{guard,consequence:result,source_operator:conditional["possibleGuardMeanings"].as_array().filter(|v|v.len()==1).and_then(|v|v[0].as_str()).map(str::to_owned),necessary_only:conditional["possibleGuardMeanings"].as_array().is_some_and(|v|v.iter().any(|w|w=="necessary-condition"))},Qualification::SourceAttributed,pin)?);}
+  if !guards.is_empty()&&!predicate.is_empty(){let tree=conditional["originalGuardExpression"].clone();let mut used=BTreeSet::new();
+   let guard=if tree.is_object(){original_guard_tree(g,sc,&tree,&guards,pin,&mut used,0)?.filter(|_|used.len()==guards.len())}else if guards.len()==1{guards.first().cloned()}else{None};
+   if let Some(guard)=guard{let result=source_role(g,sc,consequence,pin,predicate,roles,Qualification::SourceAttributed)?;
+    let qualified=conditional["completeOriginalClauseScope"]==true&&conditional["actualGuardOperator"]["originalMarkerModifiers"].as_array().is_some_and(Vec::is_empty);
+    let operator=conditional["possibleGuardMeanings"].as_array().filter(|v|qualified&&v.len()==1).and_then(|v|v[0].as_str()).map(str::to_owned);
+    expressions.push(expr(g,sc,Expression::Conditional{guard,consequence:result,source_operator:operator,necessary_only:conditional["possibleGuardMeanings"].as_array().is_some_and(|v|v.iter().any(|w|w=="necessary-condition"))},Qualification::SourceAttributed,pin)?);
+   }else{expressions.push(unresolved(g,sc,conditional,pin,"exact original nested source guard scope unresolved")?);}
+  }
  }
  for lexical in meaning["actualLexicalOperatorScopes"].as_array().into_iter().flatten(){
   let graph=&lexical["originalScopeGraph"];let matrix=&lexical["actualOriginalMatrixRoleScope"];let roles=original_role_rows(graph,&matrix["argumentRoleWitnesses"]);let predicate=lexical["originalMatrixPredicate"]["surface"].as_str().unwrap_or("");

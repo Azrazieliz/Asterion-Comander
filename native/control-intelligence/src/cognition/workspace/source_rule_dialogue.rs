@@ -11,6 +11,10 @@ struct Predicate{atom:Atom,namespace:String,identity:String,kinds:Vec<String>}
 #[derive(Clone)]
 struct Candidate{expression:String,query:Atom,grounded:Atom,terms:Vec<String>,bindings:BTreeMap<String,String>,labels:BTreeMap<String,Value>,role_witnesses:Vec<Value>}
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native source-rule dialogue".into())}else{Ok(())}}
+pub(super) fn current_source_proof_inventory(s:&Interaction,plan:Option<&Value>,work:&mut u64,c:&AtomicBool)->Result<Option<(MeaningGraph,Vec<Value>)>,String>{
+ let (graph,available)=match super::meaning_context::ordinary_rule_query_graph_with_scene(s,plan,None){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let rows=grounding::inventory(&graph,&available,s,work,c)?;Ok(Some((graph,rows)))
+}
 fn source_value(graph:&MeaningGraph,id:&str)->Option<Value>{Some(match &graph.terms.get(id)?.term{TermKind::Entity{canonical}=>canonical.clone(),TermKind::Literal{value}|TermKind::Structure{value,..}=>value.clone(),TermKind::Concept{identity,..}|TermKind::Event{identity}=>json!(identity),TermKind::Variable{..}|TermKind::Proposition{..}=>return None})}
 fn relation_form(s:&str)->String{s.split(|c:char|c=='-'||c=='_'||c.is_whitespace()).filter(|v|!v.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
 fn applies(query:&Atom,predicate:&Predicate)->bool{query.arguments.len()==predicate.kinds.len()&&(query.predicate==predicate.atom.predicate||predicate.atom.predicate.strip_prefix("binary-source:").is_some_and(|relation|super::binary_meaning::relation_accepts(&query.predicate,relation))||predicate.atom.predicate.strip_prefix("source-perceptual:").is_some_and(|relation|relation_form(&query.predicate)==relation_form(relation)))}

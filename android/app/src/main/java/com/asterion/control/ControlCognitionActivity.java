@@ -1797,7 +1797,7 @@ public final class ControlCognitionActivity extends Activity {
         ElysiumContextReflection.Proposal reflection=contextReflection;
         if(reflection!=null&&suggestion==null&&!prefs.getBoolean("quiet",false)&&reflection.current(state)){
             boolean relevant="review-goal-connected-source-observations".equals(reflection.result().optString("kind"));
-            LinearLayout shared=card(relevant?"A connection to your current objective":"Something worth checking",relevant?"Two independently sourced observations share an original reference that may help with your current goal. Their relationship is worth examining, not assumed true.":"Two independently sourced observations in the same context differ. They may describe a change rather than a contradiction.");
+            LinearLayout shared=card(relevant?"A connection to your current objective":"Something worth checking",relevant?"Connected source observations may help with your current goal. Their original references are worth examining; no new conclusion is assumed.":"Two independently sourced observations in the same context differ. They may describe a change rather than a contradiction.");
             gap(shared,12);shared.addView(button("Review observations",()->reviewReflection(reflection,prefs,true)));
             gap(shared,8);shared.addView(button("Dismiss",()->reviewReflection(reflection,prefs,false)));card(shared);
         }
