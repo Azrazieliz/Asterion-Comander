@@ -132,6 +132,14 @@ final class ControlSelfSourceWork {
             .put("originalBuiltSourcePins",new JSONObject(allPins)).put("transportBindingSha256",NexusLibraryProtocol.hash(transport.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))).put("actualSourceAssessmentState",result.optString("state")).put("actualOwnedSourceConstructionRoute",result.optString("actualOwnedSourceConstructionRoute","")).put("priorCandidateTransport",currentSnapshot.optString("priorCandidateTransport","")).put("revisionRecomposedFromExactOriginalBaseline",currentSnapshot!=snapshot)
             .put("actualSourcePreimagesRevalidated",true).put("additionalSourcePathsRequireOriginalTreeAbsenceVerification",true).put("exactReversibleSourceImagesRetained",true).put("affectedBuildTargets",new JSONArray(targets)).put("originalLocalSourceModified",false)
             .put("candidateWholeBuildEstablished",false).put("independentWholeIntelligenceBehaviorEstablished",false).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false);
+        if("joint-historical-source-mechanism-transplantation".equals(result.opt("actualOwnedSourceConstructionRoute"))){
+            JSONObject migration=result.getJSONObject("actualSourceMechanismMigration"),evaluation=result.getJSONObject("actualIndependentEvaluationPlan"),predecessor=result.getJSONObject("actualExactRecoverablePredecessor");
+            if(!Boolean.TRUE.equals(migration.opt("actualExistingExternalSignaturesPreserved"))||!Boolean.TRUE.equals(migration.opt("actualFreshCompilerAndIndependentConnectionQualificationRequired"))||
+                !Boolean.TRUE.equals(evaluation.opt("actualSeparatelyAuthoredFreshObjectiveCasesRequired"))||!Boolean.TRUE.equals(evaluation.opt("actualIndependentlyObservedMechanismReplacementStillUnqualified"))||
+                !snapshot.getString("revision").equals(predecessor.opt("actualBuiltSourceIdentity"))||!currentSnapshot.optString("priorCandidateTransport").equals(predecessor.opt("actualPriorCandidateTransport")))
+                throw new SecurityException("Original mechanism migration or independent candidate evaluation prerequisite changed.");
+            body.put("actualSourceMechanismMigration",migration).put("actualIndependentEvaluationPlan",evaluation).put("actualExactRecoverablePredecessor",predecessor);
+        }
         return new JSONObject().put("body",body).put("digest",pin(body));
     }
     static JSONObject quantum(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel call)throws Exception{

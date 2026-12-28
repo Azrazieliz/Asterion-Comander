@@ -1,21 +1,39 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>State workspace</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Original state workspace</title>
 <style>
-:root{color-scheme:dark;--bg:#111820;--sheet:#1c2730;--line:#344550;--text:#e7edf1;--muted:#a9bac5;--accent:#8bd5ca}
+:root{color-scheme:dark;--bg:#101821;--panel:#1b2832;--panel2:#243542;--line:#3a4b57;--text:#e9f0f3;--muted:#a8bbc6;--accent:#84d5c6;--accent-text:#0c2925;--danger:#ffb5a7;--space:18px}
+:root[data-theme=light]{color-scheme:light;--bg:#f4f6f7;--panel:#fff;--panel2:#eef3f4;--line:#cad6da;--text:#1e303a;--muted:#526874;--accent:#17695e;--accent-text:#fff;--danger:#9a3020}
+:root[data-density=compact]{--space:11px}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
-header,main{max-width:1280px;margin:auto;padding:24px}header{border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:end;gap:12px}
-h1,h2,h3{margin:0 0 12px;font-weight:650}h1{font-size:clamp(24px,4vw,36px)}h2{font-size:19px}h3{font-size:16px}
-small,.muted{color:var(--muted)}main{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px}
-section,article{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
-#operations{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}article{margin:0}
-label{display:block;color:var(--muted);margin:10px 0 5px}input,textarea,button{font:inherit}
-input,textarea{width:100%;padding:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:8px}input[type=checkbox]{width:auto}textarea{min-height:75px}
-fieldset{border:1px solid var(--line);border-radius:9px;padding:10px;margin:12px 0}legend{color:var(--muted)}
-button{border:0;border-radius:8px;background:var(--accent);color:#11251f;font-weight:650;padding:9px 14px;cursor:pointer;margin-top:12px}button:disabled{opacity:.55}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;background:var(--bg);border-radius:8px;padding:12px;font-size:12px}
-#status{color:var(--accent);margin-top:10px}#initialize[hidden]{display:none}
-@media(max-width:750px){main{grid-template-columns:1fr}header{align-items:start;flex-direction:column}}
+button,input,textarea,select{font:inherit}button{border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--panel2);padding:8px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:650}button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+h1,h2,h3,h4{margin:0 0 12px;font-weight:650;overflow-wrap:anywhere}h1{font-size:clamp(22px,3vw,34px)}h2{font-size:clamp(21px,2.4vw,27px)}h3{font-size:17px}h4{font-size:15px}
+header{display:flex;justify-content:space-between;align-items:end;gap:16px;padding:20px max(16px,calc((100vw - 1500px)/2));border-bottom:1px solid var(--line)}header small{display:block;color:var(--muted);letter-spacing:.07em}
+header .revision{text-align:right;white-space:nowrap}main{max-width:1500px;margin:auto;display:grid;grid-template-columns:clamp(190px,23vw,300px) minmax(0,1fr);gap:20px;padding:20px}
+aside nav{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+nav button{display:block;width:100%;text-align:left;background:transparent;border-color:transparent;margin:3px 0;white-space:normal;overflow-wrap:anywhere}
+nav button[aria-current=page]{background:var(--panel2);border-color:var(--accent);font-weight:650}
+nav .indent{margin-left:10px;padding-left:9px;border-left:1px solid var(--line)}
+#breadcrumbs{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0 0 15px;color:var(--muted)}
+#breadcrumbs button{background:transparent;border-color:transparent;padding:3px 5px}
+section,.card,article{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:var(--space);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}.grid>.card{margin:0}
+.flow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}.flow span{padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel2)}
+.transaction{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:15px}
+.metric{font-size:clamp(21px,4vw,32px);font-weight:650;overflow-wrap:anywhere;color:var(--accent)}
+.muted,small{color:var(--muted)}.danger{color:var(--danger)}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:9px 0}
+.table-scroll{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:9px}
+table{width:100%;border-collapse:collapse;min-width:400px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--panel2)}tr:last-child td{border-bottom:0}
+dl{display:grid;grid-template-columns:minmax(85px,1fr) minmax(0,2fr);gap:8px 14px;margin:12px 0}dt{color:var(--muted);overflow-wrap:anywhere}dd{margin:0;font-weight:550;overflow-wrap:anywhere}
+label{display:block;color:var(--muted);margin:10px 0 5px}input,textarea,select{width:100%;padding:9px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:8px}input[type=checkbox]{width:auto;margin-right:8px}
+fieldset{min-width:0;border:1px solid var(--line);border-radius:9px;padding:12px;margin:10px 0}legend{color:var(--muted);padding:0 4px}textarea{min-height:80px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;background:var(--bg);border-radius:8px;padding:12px;font-size:12px}
+#status{color:var(--accent);margin-bottom:10px}#initialize[hidden]{display:none}
+@media(max-width:850px){main{grid-template-columns:1fr;padding:12px}header{padding:15px;align-items:start}header .revision{text-align:left}nav button{margin:1px 0}.transaction{grid-template-columns:1fr}#navigation{max-height:220px;overflow:auto}}
+@media(max-width:420px){header{flex-direction:column}.grid{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:3px}dd{margin-bottom:8px}}
 </style></head><body>
-<header><div><small>ORIGINAL SOURCE CONTRACT</small><h1 id="workspace">State workspace</h1></div><div><small>Current revision</small><h2 id="revision">Not initialized</h2></div></header>
-<main><aside><section id="initialize"><h2>Initial state</h2><p class="muted">Supply the original state before the first command. Nothing is stored until a command commits.</p><div id="state-form"></div></section><section><h2>Current state and journal</h2><button id="refresh">Refresh</button><pre id="state">Not loaded</pre></section></aside>
-<div><section><h2>Available operations</h2><p class="muted">Each form comes from its actual typed source arguments. All operations use one shared committed state.</p><div id="operations"></div></section><section><h2>Last source outcome</h2><div id="status" role="status" aria-live="polite"></div><pre id="outcome">No command submitted.</pre></section></div></main><script src="/ui.js"></script></body></html>
+<header><div><small>ORIGINAL SOURCE CONTRACT</small><h1 id="workspace">State workspace</h1></div><div class="revision"><small>Committed revision</small><h2 id="revision">Not initialized</h2><button id="refresh" type="button">Refresh state</button></div></header>
+<main><aside><nav id="navigation" aria-label="Original application navigation"></nav><section id="initialize"><h3>Initial state</h3><p class="muted">Supply the original state before the first operation. Nothing is stored until a command commits.</p><div id="state-form"></div></section></aside>
+<div><div id="breadcrumbs" aria-label="Current route"></div><div id="status" role="status" aria-live="polite"></div><div id="content" tabindex="-1"></div><section id="outcome-panel" hidden><h3>Most recent source outcome</h3><pre id="outcome"></pre></section></div></main>
+<script type="module" src="/ui.js"></script></body></html>

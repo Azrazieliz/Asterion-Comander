@@ -1,6 +1,7 @@
 """Local command interface over the actual generated state transaction program."""
 import argparse
 import hmac
+import hashlib
 import json
 import secrets
 import sqlite3
@@ -12,6 +13,20 @@ from state_store import step
 
 BASE = Path(__file__).resolve().parent
 SCHEMA = json.loads((BASE / "state_contract_interface.json").read_text(encoding="utf-8"))
+INTERACTION = None
+COMPONENTS = {}
+if SCHEMA.get("interactionPlanDigest"):
+    raw_plan = (BASE / "state_contract_interaction_plan.json").read_bytes()
+    if hashlib.sha256(raw_plan).hexdigest() != SCHEMA["interactionPlanSourceSha256"]:
+        raise ValueError("exact original interaction plan source changed")
+    INTERACTION = json.loads(raw_plan)
+    if INTERACTION["digest"] != SCHEMA["interactionPlanDigest"] or INTERACTION["body"]["actualSourceGeneratedComponentManifest"] != SCHEMA["interactionComponentManifest"]:
+        raise ValueError("original generated route manifest changed")
+    for row in SCHEMA["interactionComponentManifest"]:
+        name = row["path"]
+        if not name.startswith("ui_views/") or name.count("/") != 1 or ".." in name:
+            raise ValueError("original route module source path invalid")
+        COMPONENTS["/"+name] = row["sha256"]
 
 def exact_json(raw):
     def pairs(items):
@@ -45,10 +60,18 @@ def current(path):
     finally:
         conn.close()
 
+def state_pin(state):
+    if state is None:
+        return None
+    raw = json.dumps(state, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",",":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
 def request(path, body):
-    if not isinstance(body, dict) or set(body) - {"command", "initialState"} or "command" not in body:
+    if not isinstance(body, dict) or set(body) - {"command", "initialState", "selectedStatePin"} or "command" not in body:
         raise ValueError("exact original command and optional explicit initial state required")
     state = current(path)
+    if "selectedStatePin" in body and state_pin(state) != body["selectedStatePin"]:
+        raise ValueError("Selected record state changed; review the current original record again")
     if state is None:
         if "initialState" not in body or not shape(SCHEMA["stateShape"], body["initialState"]):
             raise ValueError("explicit typed initial state required")
@@ -78,6 +101,7 @@ def main():
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(raw)
         def do_GET(self):
@@ -85,14 +109,19 @@ def main():
                 return self.reply({"error":"local host required"}, 403)
             try:
                 if self.path == "/schema":
-                    return self.reply({"schema":SCHEMA, "session":token})
+                    return self.reply({"schema":SCHEMA, "session":token,"interaction":INTERACTION})
                 if self.path == "/state":
                     state = current(state_path)
-                    return self.reply({"state":state,"revisionText":None if state is None else str(state["revision"])})
+                    return self.reply({"state":state,"statePin":state_pin(state),"revisionText":None if state is None else str(state["revision"])})
                 if self.path.startswith("/jobs/") and queue is not None:
                     return self.reply(queue.observe(self.path[len("/jobs/"):]))
+                if self.path in COMPONENTS:
+                    raw = (BASE / self.path[1:]).read_bytes()
+                    if hashlib.sha256(raw).hexdigest() != COMPONENTS[self.path]:
+                        raise ValueError("exact original interaction source module changed")
+                    return self.reply(raw,mime="text/javascript; charset=utf-8")
                 name = {"/":"state_contract_ui.html", "/ui.js":"state_contract_ui.js"}.get(self.path)
-                if name is None:
+                if name is None or INTERACTION is None:
                     return self.reply({"error":"not found"},404)
                 return self.reply((BASE / name).read_bytes(),mime="text/javascript; charset=utf-8" if name.endswith(".js") else "text/html; charset=utf-8")
             except Exception as error:

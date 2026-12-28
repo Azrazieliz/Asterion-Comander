@@ -66,6 +66,9 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="exact-actual-worker-compiler-diagnostic-source-repair"){
     match actual_compiler_revision(q,snapshot,c){Ok(Some(mut result))=>{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);},Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>return Err(e)}
  }
+ if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="joint-historical-source-mechanism-transplantation"){
+    if let Some(mut result)=differential::propose_mechanism_migration(q,c)?{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);}
+ }
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="exact-prior-single-source-differential-intervention"){
     if let Some(mut result)=differential::propose(q,c)?{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);}
  }

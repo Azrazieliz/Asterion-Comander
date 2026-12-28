@@ -4,6 +4,8 @@
 //! A one-file intervention is evidence of association, not proof of cause.
 //! Restore only its exact previous image into a materially different current
 //! candidate; the ordinary isolated worker must evaluate the whole result.
+#[path="self_upgrade_mechanism_transplant.rs"] mod mechanism_transplant;
+pub(super) fn propose_mechanism_migration(q:&Value,c:&AtomicBool)->R<Option<Value>>{mechanism_transplant::propose(q,c)}
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};

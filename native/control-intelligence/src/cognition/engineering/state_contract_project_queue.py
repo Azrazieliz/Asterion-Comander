@@ -32,7 +32,7 @@ class CommandQueue:
         return conn
 
     def submit(self, body):
-        if not isinstance(body, dict) or set(body) - {"command", "initialState"}:
+        if not isinstance(body, dict) or set(body) - {"command", "initialState", "selectedStatePin"}:
             raise ValueError("exact original queued command required")
         command = body.get("command")
         if not isinstance(command, dict) or not isinstance(command.get("id"),str) or not command["id"]:
@@ -43,7 +43,13 @@ class CommandQueue:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT job_id,body,status FROM control_command_jobs WHERE command_id=?",(command["id"],)).fetchone()
             if row:
-                if row[1] != encoded:
+                prior = json.loads(row[1])
+                # The exact original command is the identity. Initial-state
+                # or explicit row-selection assertions may be omitted on a
+                # later review of the already queued original command, but
+                # a changed supplied assertion cannot replace its payload.
+                canonical = lambda value: json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",",":"))
+                if canonical(prior.get("command")) != canonical(body.get("command")) or any(key in body and canonical(body[key]) != canonical(prior.get(key)) for key in ("initialState","selectedStatePin")):
                     raise ValueError("original queued command identity conflict")
                 conn.execute("COMMIT")
                 return {"jobId":row[0],"status":row[2]}
