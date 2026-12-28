@@ -3,7 +3,7 @@
 //! retracting every statement sharing a predicate or noun.
 use super::*;
 
-fn canonical_operand(v:&Value)->Value{let mut v=v.clone();if let Some(row)=v.as_object_mut(){row.remove("display");}v}
+fn canonical_operand(v:&Value)->Value{let mut v=v.clone();if let Some(row)=v.as_object_mut(){row.remove("display");row.remove("actualNominalHeadPartOfSpeech");}v}
 fn exact_entity(operand:&Value)->bool{matches!(operand["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"source-literal"))&&!operand["term"].is_null()}
 fn roles(a:&Atom)->Option<BTreeMap<String,Vec<Value>>>{
  let mut out=BTreeMap::<String,Vec<Value>>::new();

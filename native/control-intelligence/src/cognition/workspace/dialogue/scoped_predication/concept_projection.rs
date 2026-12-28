@@ -1,0 +1,81 @@
+//! Renewable, original-source concept proof for whole predication operands.
+//! No isolated lexical similarity or nearest embedding is a role entailment.
+//! Every source morphology/sense alternative remains represented, with a
+//! separately qualified conditional reading when complete meaning is open.
+use super::*;
+use std::collections::VecDeque;
+
+#[derive(Clone,Serialize,Deserialize)]
+struct Lexeme{language:String,lemma:String,source_side:bool}
+#[derive(Clone,Serialize,Deserialize)]
+struct Parent{prior:Option<String>,relation:Option<String>,source_file_sha:Option<Value>}
+#[derive(Clone,Serialize,Deserialize)]
+struct Walk{source:String,frontier:VecDeque<String>,parents:BTreeMap<String,Parent>,targets:BTreeSet<String>}
+#[derive(Clone,Serialize,Deserialize)]
+pub(super) struct Projection{
+ origin:Value,target:Value,lexemes:Vec<Lexeme>,at:usize,source_ids:BTreeSet<String>,target_ids:BTreeSet<String>,source_complete:bool,target_complete:bool,inventory:Vec<Value>,remaining_sources:VecDeque<String>,walk:Option<Walk>,paths:BTreeMap<String,Vec<Value>>,loaded:bool,work:u64,
+}
+pub(super) enum Progress{Pending,Absent,Proved(Value,bool)}
+pub(super) struct Banks{memory:u64,english:Option<control_language_structure::lexical_knowledge::Bank>,foreign:Option<control_language_structure::interlingual_bank::Bank>}
+impl Banks{
+ pub(super) fn new(memory:u64)->Self{Self{memory,english:None,foreign:None}}
+ fn english(&mut self)->Result<&mut control_language_structure::lexical_knowledge::Bank,String>{let m=self.memory/2;if m<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Err(format!("E_RESOURCE: source concept ancestry needs {} bytes",control_language_structure::lexical_knowledge::minimum_verification_memory()?.saturating_mul(2)));}Ok(self.english.get_or_insert_with(||control_language_structure::lexical_knowledge::Bank::new(m)))}
+ fn foreign(&mut self)->Result<&mut control_language_structure::interlingual_bank::Bank,String>{let m=self.memory/2;if m/2<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Err(format!("E_RESOURCE: multilingual concept ancestry needs {} bytes",control_language_structure::lexical_knowledge::minimum_verification_memory()?.saturating_mul(4)));}Ok(self.foreign.get_or_insert_with(||control_language_structure::interlingual_bank::Bank::new(m)))}
+}
+fn lexemes(head:&Value,source_side:bool)->Option<Vec<Lexeme>>{let language=head["language"].as_str()?;if !matches!(language,"en"|"fr"|"de"|"ja"){return None;}let values=head["alternatives"].as_array()?;if values.is_empty(){return None;}values.iter().map(|v|Some(Lexeme{language:language.into(),lemma:v.as_str()?.into(),source_side})).collect()}
+/// Composition supplies the monotonicity proof. Only native explicit
+/// existential noun operands (or typed existential question variable)
+/// may change category. Neither a definite referring description nor
+/// an unidentified quantifier may inherit a class relation by spelling.
+pub(super) fn start(narrow:&Value,broad:&Value)->Option<Projection>{
+ if narrow["mode"]!="existential-description"||!matches!(broad["mode"].as_str(),Some("existential-description"|"query-variable"))||narrow["actualNominalHeadPartOfSpeech"]!="NOUN"||broad["actualNominalHeadPartOfSpeech"]!="NOUN"||nonempty(&narrow["constraints"])||nonempty(&broad["constraints"])||narrow["head"]==broad["head"]{return None;}
+ let mut lexical=lexemes(&narrow["head"],true)?;lexical.extend(lexemes(&broad["head"],false)?);
+ Some(Projection{origin:narrow["head"].clone(),target:broad["head"].clone(),lexemes:lexical,at:0,source_ids:BTreeSet::new(),target_ids:BTreeSet::new(),source_complete:true,target_complete:true,inventory:vec![],remaining_sources:VecDeque::new(),walk:None,paths:BTreeMap::new(),loaded:false,work:0})
+}
+fn lexical_inventory(bank:&mut Banks,l:&Lexeme,c:&AtomicBool)->Result<(BTreeSet<String>,bool,Value),String>{
+ if l.language=="en"{
+  let original=bank.english()?.original_candidates(&l.lemma,"n",c)?;let ids=original.keys().cloned().collect::<BTreeSet<_>>();
+  let complete=!ids.is_empty();
+  return Ok((ids.clone(),complete,json!({"actualOriginalLanguage":l.language,"actualOriginalLemma":l.lemma,"actualOriginalNounSenseOrdinals":original,"actualOriginalSenseIds":ids,"actualCompleteOriginalNounInventory":complete})));
+ }
+ let inventory=bank.foreign()?.source_lemma_evidence(&l.language,&l.lemma,Some("NOUN"),c)?;
+ let rows=bank.foreign()?.english_senses(&l.language,&l.lemma,Some("NOUN"),c)?;
+ let ids=rows.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let mapped=inventory["mappedOriginalSourceSenseRows"].as_array().into_iter().flatten().flat_map(|r|r["englishSourceSynsets"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
+ let complete=!ids.is_empty()&&ids==mapped&&inventory["originalUnmappedSourceSenseRows"].as_array().is_some_and(|v|v.is_empty());
+ Ok((ids.clone(),complete,json!({"actualOriginalLanguage":l.language,"actualOriginalLemma":l.lemma,"actualOriginalSourceLemmaInventory":inventory,"actualMappedOriginalNounWitnesses":rows,"actualOriginalSenseIds":ids,"actualCompleteOriginalNounInventory":complete})))
+}
+fn path(w:&Walk,target:&str)->Result<Value,String>{let mut current=target.to_owned();let mut nodes=vec![current.clone()];let mut edges=vec![];while let Some(prior)=w.parents.get(&current){let Some(parent)=prior.prior.as_ref()else{break;};edges.push(json!({"from":parent,"to":current,"actualOriginalRelation":prior.relation,"actualOriginalSourceSynsetFileSha256":prior.source_file_sha}));current=parent.clone();nodes.push(current.clone());}
+ if current!=w.source{return Err("E_INTEGRITY: original concept ancestry predecessor".into());}nodes.reverse();edges.reverse();Ok(json!({"sourceSense":w.source,"targetSense":target,"actualExactNativeOriginalConceptPath":nodes,"actualOriginalTaxonomyEdges":edges}))}
+impl Projection{
+ pub(super) fn step(&mut self,banks:&mut Banks,c:&AtomicBool)->Result<Progress,String>{
+  if c.load(Ordering::Acquire){return Ok(Progress::Pending);}
+  if self.at<self.lexemes.len(){let l=&self.lexemes[self.at];let (ids,complete,receipt)=lexical_inventory(banks,l,c)?;
+   if l.source_side{self.source_complete&=complete;self.source_ids.extend(ids);}else{self.target_complete&=complete;self.target_ids.extend(ids);}
+   self.inventory.push(receipt);self.at+=1;self.work=self.work.saturating_add(1);return Ok(Progress::Pending);
+  }
+  if !self.loaded{if self.source_ids.is_empty()||self.target_ids.is_empty(){return Ok(Progress::Absent);}self.remaining_sources=self.source_ids.iter().cloned().collect();self.loaded=true;}
+  if let Some(walk)=self.walk.as_mut(){
+   if let Some(node)=walk.frontier.front().cloned(){
+    // Source read before changing the continuation so a resource stall
+    // resumes at this exact original synset, not at the beginning.
+    let original=banks.english()?.original_concept(&node,c)?.ok_or("E_INTEGRITY: original concept path source absent")?;
+    let synset=&original["originalSynset"];if synset["partOfSpeech"]!="n"{return Err("E_INTEGRITY: non-noun in original noun ancestry".into());}
+    walk.frontier.pop_front();if self.target_ids.contains(&node){walk.targets.insert(node.clone());}
+    if walk.targets==self.target_ids{walk.frontier.clear();self.work=self.work.saturating_add(1);return Ok(Progress::Pending);}
+    for relation in ["hypernym","instance_hypernym"]{for next in synset[relation].as_array().into_iter().flatten().filter_map(Value::as_str){
+      if !walk.parents.contains_key(next){walk.parents.insert(next.into(),Parent{prior:Some(node.clone()),relation:Some(relation.into()),source_file_sha:Some(original["originalSynsetFileSha256"].clone())});walk.frontier.push_back(next.into());}
+    }}
+    self.work=self.work.saturating_add(1);return Ok(Progress::Pending);
+   }
+   let walk=self.walk.take().unwrap();let receipts=walk.targets.iter().map(|target|path(&walk,target)).collect::<Result<Vec<_>,_>>()?;
+   self.paths.insert(walk.source,receipts);return Ok(Progress::Pending);
+  }
+  if let Some(source)=self.remaining_sources.pop_front(){let mut frontier=VecDeque::new();frontier.push_back(source.clone());self.walk=Some(Walk{source:source.clone(),frontier,parents:BTreeMap::from([(source,Parent{prior:None,relation:None,source_file_sha:None})]),targets:BTreeSet::new()});return Ok(Progress::Pending);}
+  let mut common:Option<BTreeSet<String>>=None;let mut any=false;
+  for paths in self.paths.values(){let ids=paths.iter().filter_map(|r|r["targetSense"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();any|=!ids.is_empty();common=Some(match common.take(){Some(old)=>old.intersection(&ids).cloned().collect(),None=>ids});}
+  if !any{return Ok(Progress::Absent);}let common=common.unwrap_or_default();let strict=self.source_complete&&self.target_complete&&common==self.target_ids;
+  let receipt=json!({"actualNarrowerSourceConcept":self.origin,"actualBroaderRequestedConcept":self.target,"actualOriginalSenseInventories":self.inventory,"actualAllOriginalSourceSenseIds":self.source_ids,"actualAllOriginalTargetSenseIds":self.target_ids,"actualSourceInventoryComplete":self.source_complete,"actualTargetInventoryComplete":self.target_complete,"actualOriginalConceptAncestryPathsBySourceSense":self.paths,"actualCommonTargetSenseIds":common,"actualAllOriginalSourceAndTargetReadingsEntail":strict,"actualCompleteRequiredTargetAncestrySearch":true,"actualOriginalSourceNodesRead":self.work,"actualClassInclusionNotIndividualIdentity":true,"actualContextMeaningAlternativesRemain":!strict,"worldFactsAsserted":false});
+  Ok(Progress::Proved(receipt,!strict))
+ }
+}

@@ -8,6 +8,7 @@ fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CA
 fn pin(receipt:&Value)->Value{json!({"actualOriginalSourceRoot":receipt["actualOriginalSourceRoot"],"actualOriginalSourceSha256":receipt["actualOriginalSourceSha256"],"actualOriginalSourceScopeDigest":receipt["actualOriginalSourceScopeDigest"],"exactOriginalClauseByteSpan":receipt["exactOriginalClauseByteSpan"],"exactOriginalClauseSha256":receipt["exactOriginalClauseSha256"]})}
 fn text_terms(text:&str)->BTreeSet<String>{text.split(|ch:char|!ch.is_alphanumeric()).filter(|w|w.chars().count()>1).map(str::to_lowercase).collect()}
 fn atom_terms(atom:&Atom)->BTreeSet<String>{
+ if atom.predicate=="source_attributed_scoped_clause"{let body=&atom.arguments.get(1).unwrap_or(&Value::Null);let mut out=text_terms(body["actualOriginalPredicateSurface"].as_str().unwrap_or(""));for role in body["actualOriginalRoleWitnesses"].as_array().into_iter().flatten(){out.extend(text_terms(role["actualOriginalRolePhrase"].as_str().unwrap_or("")));}return out;}
  let mut out=text_terms(&atom.predicate);let mut pending=atom.arguments.iter().collect::<Vec<_>>();
  while let Some(v)=pending.pop(){match v{Value::String(raw)=>out.extend(text_terms(raw)),Value::Array(a)=>pending.extend(a),Value::Object(o)=>pending.extend(o.values()),_=>{}}}out
 }
@@ -58,8 +59,8 @@ pub(super) fn interpret(s:&Interaction,plan:&Value,grant:&Value,c:&AtomicBool)->
   let candidate=json!({"actualSourceAttributedAtom":row.atom,"actualExactNativeSourceProofPins":row.pins,"actualRelevantRequestFacetIndices":row.facets,"actualSharedNativeContentTerms":row.actual_shared,"actualContrarySourceProofPins":opposite.map(|r|&r.pins),"sourceMeaningIsConditional":true,"requestFulfillmentEstablished":false,"worldTruthEstablished":false});
   let extent=crate::cognition::workspace::serialized_extent(&candidate)?;if used.saturating_add(extent)>bytes{bounded=true;break;}used+=extent;rows.push(candidate);
   if opposite.is_some()&&!seen.insert(row.atom.opposite().key()){continue;}
-  let Some(realized)=dialogue::realize_document_conclusion(s,&json!(row.atom),grant,c)?else{continue;};if !seen.insert(row.atom.key()){continue;}
-  let statement=match (s.language.as_str(),opposite.is_some()){
+  let partial=row.atom.predicate=="source_attributed_scoped_clause";let realized=if partial{super::super::source_document_attributed_scope::surface_clause_interpretation(row.atom.arguments.get(1).unwrap_or(&Value::Null),&s.language)}else{dialogue::realize_document_conclusion(s,&json!(row.atom),grant,c)?};let Some(realized)=realized else{continue;};if !seen.insert(row.atom.key()){continue;}
+  let statement=if partial{realized}else{match (s.language.as_str(),opposite.is_some()){
    ("fr",true)=>format!("Les sources présentent des lectures contradictoires sur ce point : {realized}"),
    ("de",true)=>format!("Die Quellen widersprechen sich zu diesem Punkt: {realized}"),
    ("ja",true)=>format!("この点について資料の解釈に矛盾があります：{realized}"),
@@ -68,7 +69,7 @@ pub(super) fn interpret(s:&Interaction,plan:&Value,grant:&Value,c:&AtomicBool)->
    ("de",false)=>format!("Nach der Interpretation der Originalpassage: {realized}"),
    ("ja",false)=>format!("原資料の記述の解釈では：{realized}"),
    (_,false)=>format!("The source passage indicates: {realized}"),
-  };if used.saturating_add(statement.len()as u64)>bytes{bounded=true;break;}used+=statement.len()as u64;statements.push(statement);
+  }};if used.saturating_add(statement.len()as u64)>bytes{bounded=true;break;}used+=statement.len()as u64;statements.push(statement);
  }
  Ok((json!({"schema":"asterion.control.source-attributed-ordinary-semantic-response/1","actualIndependentNativeAssertionReceiptCount":qualified,"actualAttributedResponseRelations":rows,"actualResourceExtentIncomplete":bounded,"sourceClaimTruthIndependentlyEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false}),statements))
 }

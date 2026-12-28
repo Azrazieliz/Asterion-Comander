@@ -28,14 +28,14 @@ fn scoped_groups(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Op
    if !polarity&&!query.arguments.iter().flat_map(semantic::variables).collect::<BTreeSet<_>>().is_empty(){continue;}
    let mut claims=vec![];let mut matched=vec![];
    for fact in row["actualScopedSourceEvidence"].as_array().into_iter().flatten(){
-    if fact["actualExplicitSourcePolarityMatchesOriginalQuery"]!=polarity||!fact["actualCompleteSourceRoleBindings"].as_array().is_some_and(|bindings|bindings.iter().any(|b|b["actualDefiniteDescriptionIdentityUnresolved"]!=true&&b["actualNativeGroundBindings"]==row["bindings"])){continue;}
+    if fact["actualExplicitSourcePolarityMatchesOriginalQuery"]!=polarity||!fact["actualCompleteSourceRoleBindings"].as_array().is_some_and(|bindings|bindings.iter().any(|b|b["actualDefiniteDescriptionIdentityUnresolved"]!=true&&b["actualConceptReadingUnresolved"]!=true&&b["actualNativeGroundBindings"]==row["bindings"])){continue;}
     let Ok(a)=decode::<Atom>(&fact["actualOriginalSourceAtom"],"actual retained scoped source proposition")else{continue;};
     let Some(id)=fact["actualOriginalSourceFactId"].as_str()else{continue;};
     let Some(base)=s.knowledge.bases.iter().find(|f|f.id==id&&f.atom==a&&json!(f.sources)==fact["sources"]&&f.valid.contains(time)&&!f.epistemic.conditional())else{continue;};
     let Some(b)=s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),time).find(|b|b.atom==a&&b.bases.contains(id)&&b.sources==base.sources&&!b.epistemic.conditional())else{continue;};
     if claims.iter().any(|r:&Value|r["originalBeliefId"]==b.id){continue;}
     claims.push(json!({"atom":a,"originalBeliefId":b.id,"sourceRoots":b.sources,"actualOriginalEpistemicScope":b.epistemic}));
-    matched.push(json!({"actualOriginalSourceFactId":id,"actualOriginalScopedQuery":query,"actualSourceMatchPolarity":polarity,"actualNativeGroundBindings":row["bindings"],"actualScopedPredicateIdentity":fact["actualPredicateIdentityWitness"],"actualOriginalScopedFactNotBroaderQuery":true}));
+    matched.push(json!({"actualOriginalSourceFactId":id,"actualOriginalScopedQuery":query,"actualSourceMatchPolarity":polarity,"actualNativeGroundBindings":row["bindings"],"actualScopedPredicateIdentity":fact["actualPredicateIdentityWitness"],"actualStrictOriginalRoleConceptProjections":fact["actualCompleteSourceRoleBindings"].as_array().into_iter().flatten().filter(|b|b["actualDefiniteDescriptionIdentityUnresolved"]!=true&&b["actualConceptReadingUnresolved"]!=true&&b["actualNativeGroundBindings"]==row["bindings"]).flat_map(|b|b["actualOriginalRoleConceptProjectionProofs"].as_array().into_iter().flatten()).collect::<Vec<_>>(),"actualOriginalScopedFactNotBroaderQuery":true}));
    }
    if claims.is_empty(){continue;}
    let identity=json!([row["bindings"],claims]).to_string();if !admitted.insert(identity){continue;}
