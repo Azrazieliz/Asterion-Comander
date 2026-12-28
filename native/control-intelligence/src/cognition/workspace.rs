@@ -9,6 +9,7 @@ use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
 pub(super) mod query;
 mod dialogue;
+mod exact_result_transport;
 mod open_dialogue;
 mod social_act;
 mod visual_topology;
@@ -2573,6 +2574,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let compact_host=q["compactHostResult"]==true;
     let sealed_checkpoint=seal(&s)?;
+    // Only the updated host opts into this additional exact field reference.
+    // The exported conversation discourse sometimes differs from the native
+    // cursor, so compare the actual sealed values before sharing the bytes.
+    let compact_discourse=compact_host&&q["compactHostContextDiscourse"]==true&&sealed_checkpoint["value"]["discourse"]==discourse;
     // The sealed state is the exact authoritative representation of these
     // serialized fields. With an explicitly negotiated host transport,
     // construct no second potentially multi-megabyte JSON clone.
@@ -2603,7 +2608,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "twoAnswerRoles":s.meaning["contextModel"]["twoAnswerRoles"]==true,
                 "factorizedComposition":s.meaning["contextModel"]["factorizedComposition"]==true,
                 "groundedRoleTransfer":s.meaning["contextModel"]["groundedRoleTransfer"]==true})
-        }else{Value::Null},"context":{"knowledge":null,"nativeLearning":null,"discourse":discourse,"selfModel":null,"modelRevision":s.model["revision"],"sourceDependencies":sources,"sourceSemanticDependencies":s.learning.source_semantic.provenance()},
+        }else{Value::Null},"context":{"knowledge":null,"nativeLearning":null,"discourse":if compact_discourse{Value::Null}else{discourse},"selfModel":null,"modelRevision":s.model["revision"],"sourceDependencies":sources,"sourceSemanticDependencies":s.learning.source_semantic.provenance()},
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0,"terminalTurnObserversExecuted":observe_terminal_turn,"actualPhaseWallTimings":phase_wall_receipts,"actualTerminalObserverWallMs":observer_wall_ms,"actualNativeRequestWallMs":native_request_started.elapsed().as_secs_f64()*1000.,"actualExactHostContextValidationReused":s.exact_host_context_validation_reused},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
@@ -2630,6 +2635,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for (outer,inner) in [("knowledge","knowledge"),("nativeLearning","learning"),("selfModel","experiences")]{
             if result["context"].get(outer).is_some()&&result["checkpoint"]["value"].get(inner).is_some(){context_fields.push(outer);}
         }
+        if compact_discourse{context_fields.push("discourse");}
         if !top.is_empty()||!context_fields.is_empty(){
             let checkpoint_digest=result["checkpoint"]["digest"].clone();
             for key in &top{result.as_object_mut().unwrap().remove(*key);}
@@ -2637,6 +2643,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             result["exactSharedCheckpointTransport"]=json!({"schema":"asterion.control.exact-shared-interaction-output/1","checkpointDigest":checkpoint_digest,"sharedTopLevelFields":top,"sharedContextFields":context_fields,"originalReviewAuthorityUnchanged":true});
         }
     }
+    if q["internExactNativeResult"]==true{exact_result_transport::compact(&mut result,memory,cancel);}
     Ok(result)
 }
 

@@ -446,10 +446,35 @@ final class ControlNativeCognition {
             .put("reason","A compatible acquired profile is required; physical grant renewal cannot change it");
         return result;
     }
+    /** Lossless source/proof interning. Only exact host-native relocation
+     * paths are interpreted; original user/source objects cannot create
+     * reference markers or alter the source authorization boundary. */
+    private static String exactPointerToken(String encoded)throws Exception{
+        StringBuilder out=new StringBuilder();for(int i=0;i<encoded.length();i++){char c=encoded.charAt(i);if(c!='~'){out.append(c);continue;}if(++i>=encoded.length())throw new SecurityException("native_interned_pointer_escape");char n=encoded.charAt(i);if(n=='0')out.append('~');else if(n=='1')out.append('/');else throw new SecurityException("native_interned_pointer_escape");}return out.toString();
+    }
+    private static int exactPointerIndex(String token,JSONArray values)throws Exception{
+        if(!token.matches("0|[1-9][0-9]*"))throw new SecurityException("native_interned_pointer_index");int index;try{index=Integer.parseInt(token);}catch(NumberFormatException e){throw new SecurityException("native_interned_pointer_index",e);}if(index<0||index>=values.length())throw new SecurityException("native_interned_pointer_bounds");return index;
+    }
+    private static void setExactInternedPointer(JSONObject result,String pointer,Object value)throws Exception{
+        if(!pointer.startsWith("/")||pointer.startsWith("/exactInternedInteractionTransport"))throw new SecurityException("native_interned_pointer_scope");String[] tokens=pointer.substring(1).split("/",-1);Object parent=result;for(int i=0;i<tokens.length-1;i++){String key=exactPointerToken(tokens[i]);if(parent instanceof JSONObject object){if(!object.has(key))throw new SecurityException("native_interned_pointer_missing");parent=object.get(key);}else if(parent instanceof JSONArray array){parent=array.get(exactPointerIndex(key,array));}else throw new SecurityException("native_interned_pointer_type");}String leaf=exactPointerToken(tokens[tokens.length-1]);if(parent instanceof JSONObject object){if(!object.has(leaf)||!object.isNull(leaf))throw new SecurityException("native_interned_nonnull_preimage");object.put(leaf,value);}else if(parent instanceof JSONArray array){int index=exactPointerIndex(leaf,array);if(!array.isNull(index))throw new SecurityException("native_interned_nonnull_preimage");array.put(index,value);}else throw new SecurityException("native_interned_pointer_type");
+    }
+    // Each mutable original tree was independent before transport. Restore
+    // independent mutable JSON containers rather than sharing a new alias
+    // that could change an unrelated sealed source/proof after a host edit.
+    private static Object cloneExactInternedValue(Object value)throws Exception{
+        if(value instanceof JSONObject object){JSONObject copy=new JSONObject();for(java.util.Iterator<String> it=object.keys();it.hasNext();){String key=it.next();copy.put(key,cloneExactInternedValue(object.get(key)));}return copy;}
+        if(value instanceof JSONArray array){JSONArray copy=new JSONArray();for(int i=0;i<array.length();i++)copy.put(cloneExactInternedValue(array.get(i)));return copy;}return value;
+    }
+    private static void rehydrateInternedResult(JSONObject result)throws Exception{
+        JSONObject transport=result.optJSONObject("exactInternedInteractionTransport");if(transport==null)return;JSONObject checkpoint=result.getJSONObject("checkpoint");if(!"asterion.control.exact-interned-interaction-output/1".equals(transport.optString("schema"))||!Boolean.TRUE.equals(transport.opt("originalReviewAuthorityUnchanged"))||!checkpoint.getString("digest").equals(transport.optString("checkpointDigest")))throw new SecurityException("native_interned_result_binding_changed");
+        JSONArray values=transport.getJSONArray("values"),refs=transport.getJSONArray("references");int[] used=new int[values.length()];java.util.TreeSet<String> paths=new java.util.TreeSet<>();for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);String path=ref.getString("path");int slot=ref.getInt("slot");if(slot<0||slot>=values.length()||paths.contains(path))throw new SecurityException("native_interned_duplicate_reference");for(int slash=path.indexOf('/',1);slash>=0;slash=path.indexOf('/',slash+1))if(paths.contains(path.substring(0,slash)))throw new SecurityException("native_interned_overlapping_reference");String next=paths.ceiling(path+"/");if(next!=null&&next.startsWith(path+"/"))throw new SecurityException("native_interned_overlapping_reference");paths.add(path);used[slot]++;}
+        for(int count:used)if(count<2)throw new SecurityException("native_interned_unshared_value");for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);setExactInternedPointer(result,ref.getString("path"),cloneExactInternedValue(values.get(ref.getInt("slot"))));}result.remove("exactInternedInteractionTransport");
+    }
     /** Rehydrate only negotiated, fixed exact field references from the
      * sealed durable native checkpoint. This is a transport representation,
      * not a new inference, evidence source, permission or context revision. */
     private static JSONObject rehydrateSharedCheckpointResult(JSONObject result)throws Exception{
+        rehydrateInternedResult(result);
         JSONObject shared=result.optJSONObject("exactSharedCheckpointTransport");
         if(shared==null)return result;
         JSONObject checkpoint=result.optJSONObject("checkpoint"),value=checkpoint==null?null:checkpoint.optJSONObject("value"),context=result.optJSONObject("context");
@@ -459,7 +484,7 @@ final class ControlNativeCognition {
         JSONArray top=shared.getJSONArray("sharedTopLevelFields"),nested=shared.getJSONArray("sharedContextFields");
         for(int i=0;i<top.length();i++){String k=top.getString(i);if(!allowedTop.contains(k)||!seen.add(k)||result.has(k)||!value.has(k))throw new SecurityException("native_shared_checkpoint_field_changed");result.put(k,value.get(k));}
         seen.clear();
-        for(int i=0;i<nested.length();i++){String k=nested.getString(i),source=switch(k){case "knowledge"->"knowledge";case "nativeLearning"->"learning";case "selfModel"->"experiences";default->"";};
+        for(int i=0;i<nested.length();i++){String k=nested.getString(i),source=switch(k){case "knowledge"->"knowledge";case "nativeLearning"->"learning";case "selfModel"->"experiences";case "discourse"->"discourse";default->"";};
             if(source.isEmpty()||!seen.add(k)||context.has(k)||!value.has(source))throw new SecurityException("native_shared_context_field_changed");context.put(k,value.get(source));}
         result.remove("exactSharedCheckpointTransport");return result;
     }
@@ -467,7 +492,7 @@ final class ControlNativeCognition {
      * checkpoint remains the authority and the fallback. No new source or
      * continuation is granted by the token itself. */
     private static JSONObject callWithExactCursorCache(JSONObject state,JSONObject nativeRequest,Kernel kernel)throws Exception{
-        nativeRequest.put("cacheContinuation",true).put("compactHostResult",true);
+        nativeRequest.put("cacheContinuation",true).put("compactHostResult",true).put("compactHostContextDiscourse",true).put("internExactNativeResult",true);
         JSONObject reference=state.optJSONObject("localCursorReference"),checkpoint=nativeRequest.optJSONObject("checkpoint");
         if(reference!=null&&checkpoint!=null&&!nativeRequest.has("rebaseContext")&&!nativeRequest.has("appendReviewedObservation")&&
             !nativeRequest.has("removeSources")&&!nativeRequest.has("removeRules")&&
@@ -969,7 +994,7 @@ final class ControlNativeCognition {
                                                   VolatileAdmission admission,JSONObject request)throws Exception{
         long reservation=original.optLong("memory_bytes",32L<<20);
         JSONObject grant=new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4);
-        request.put("grant",grant).put("memory_bytes",reservation).put("compactHostResult",true);
+        request.put("grant",grant).put("memory_bytes",reservation).put("compactHostResult",true).put("compactHostContextDiscourse",true).put("internExactNativeResult",true);
         while(true){
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
             JSONObject result=rehydrateSharedCheckpointResult(kernel.call(request));JSONObject checkpoint=result.getJSONObject("checkpoint");

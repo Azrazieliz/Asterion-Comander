@@ -988,6 +988,22 @@ final class ControlGoalWorkflowSynthesis {
             relational=reviewedRelationalStudies(app,ts,store,cognition,scope,full,call);
         }else if(lab){relational=ControlMeasurementLabWork.reviewedRelationalStudies(store,req,full);}
         else if(!req.getJSONObject("reviewedCompetenceAcquisition").getString("reviewDigest").equals(full.opt("reviewedCompetenceAcquisitionScopeDigest")))throw new SecurityException("Selected competence acquisition scope changed.");
+        // An alternative native carrier is evidence only when the exact
+        // admitted Work froze it before current independent outcomes and
+        // compared both on the same original assessment. It is not a new
+        // selectable skill, nor a license to run unrelated source Work.
+        int originalCandidateCount=candidates.length();for(int i=0;i<originalCandidateCount;i++){JSONObject acquisition=candidates.getJSONObject(i),wrapped=acquisition.optJSONObject("actualAcquisition");if(wrapped!=null)acquisition=wrapped;
+            JSONArray alternatives=acquisition.optJSONArray("actualIndependentlyComparedFitPortfolioCarrierOutcomes");if(alternatives==null||alternatives.length()==0)continue;
+            JSONObject comparison=acquisition.optJSONObject("actualFrozenFitPortfolioComparison"),proof=comparison==null?null:comparison.optJSONObject("body"),selected=acquisition.optJSONObject("actualUnifiedExperienceOutcome"),selectedBody=selected==null?null:selected.optJSONObject("body");
+            if(alternatives.length()!=1||proof==null||selectedBody==null||!comparison.optString("digest").matches("[a-f0-9]{64}")||!"asterion.control.independently-compared-frozen-native-fit-portfolio/1".equals(proof.opt("schema"))||
+                !Boolean.TRUE.equals(proof.opt("allAlternativesFrozenBeforeIndependentOutcomes"))||!Boolean.TRUE.equals(proof.opt("actualSameExternalInputRoleContract"))||!Boolean.FALSE.equals(proof.opt("independentOutcomeLabelsFedBackIntoConstruction"))||
+                !Boolean.FALSE.equals(proof.opt("priorActiveCompetenceReplacementAuthorized"))||!Boolean.FALSE.equals(proof.opt("activationAuthorized"))||!Boolean.FALSE.equals(proof.opt("externalEffectsAuthorized"))||
+                !selectedBody.optString("nativeProgramDigest").equals(proof.opt("actualSelectedProgramDigest"))||!selectedBody.optString("actualNativeAssessmentDigest").equals(proof.opt("actualSelectedIndependentResultDigest"))||!selectedBody.optString("actualFrozenAssessmentEvidenceDigest").equals(proof.opt("actualExactSameFreshIndependentEvidenceDigest")))throw new SecurityException("Original independently compared frozen native fit portfolio changed.");
+            boolean selectedPrimary=proof.getString("actualSelectedProgramDigest").equals(proof.getString("actualPrimaryProgramDigest"));String otherProgram=proof.getString(selectedPrimary?"actualAlternativeProgramDigest":"actualPrimaryProgramDigest"),otherResult=proof.getString(selectedPrimary?"actualAlternativeIndependentResultDigest":"actualPrimaryIndependentResultDigest");
+            JSONObject alternative=alternatives.getJSONObject(0),ab=alternative.getJSONObject("body");if(otherProgram.equals(proof.opt("actualSelectedProgramDigest"))||!otherProgram.equals(ab.opt("nativeProgramDigest"))||!otherResult.equals(ab.opt("actualNativeAssessmentDigest"))||
+                !proof.getString("actualExactSameFreshIndependentEvidenceDigest").equals(ab.opt("actualFrozenAssessmentEvidenceDigest"))||!pin(new JSONObject().put("fit",selectedBody.getJSONArray("originalConstructionSourcePins")).put("held",selectedBody.getJSONArray("originalIndependentSourcePins"))).equals(pin(new JSONObject().put("fit",ab.getJSONArray("originalConstructionSourcePins")).put("held",ab.getJSONArray("originalIndependentSourcePins")))))throw new SecurityException("Original source-disjoint alternative carrier assessment changed.");
+            candidates.put(new JSONObject().put("actualUnifiedExperienceOutcome",alternative));
+        }
         java.util.HashSet<String> seen=new java.util.HashSet<>();JSONArray outcomes=new JSONArray();JSONArray bridges=new JSONArray();Selected conceptOriginals=null;java.util.HashSet<String> seenBridges=new java.util.HashSet<>();
         for(int i=0;i<candidates.length();i++){JSONObject c=candidates.getJSONObject(i),outcome=c.optJSONObject("actualUnifiedExperienceOutcome");
             if(outcome==null){JSONObject wrapped=c.optJSONObject("actualAcquisition");if(wrapped!=null)outcome=wrapped.optJSONObject("actualUnifiedExperienceOutcome");}

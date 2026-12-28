@@ -1,0 +1,82 @@
+{
+  "schema": "asterion.control.independent-native-competency-assessment/1",
+  "assessmentDateUtc": "2026-12-28",
+  "scope": "Host native executable only; no Android/JNI or physical effects",
+  "exactCandidateSourceCommit": "72c6dc51ba3ba87e61e94d5e0f596b227ec8fbec",
+  "exactCandidateSourceTree": "46bf26a31707f694d4c48dc31a436dd608626b02",
+  "actualHostKernelSha256": "695fd26ecc9af3ad7c0859a20d29737110e5f5f4c0af84eeec55bf07adbf19fb",
+  "actualBuildIdentityVerified": true,
+  "predeclaredIndependentOracleSha256": "f7171e851b95c6615bd99459cf21369adaae6c0e218410f891c4ee6a8476b11f",
+  "actualOriginalStudySha256": "d0382447443c2687ba28103017218c93d141d0a555926d2cf6cad7cd05c922e7",
+  "actualOriginalRequestSha256": "8d44321f118e25db6abcafcc0c4527302c36e17501abd156c3430e5a99a68e8b",
+  "observations": {
+    "actualOriginalImageObservers": 4,
+    "actualIndependentOriginalProjectionReceipts": 4,
+    "originalObservationElapsedSeconds": 106.67,
+    "firstOrdinaryTurnElapsedSeconds": 191.767,
+    "elapsedToFirstAnswerSeconds": 298.566,
+    "secondOrdinaryTurnStatus": "timed-out",
+    "totalStudyLimitSeconds": 420,
+    "actualFirstAnswerReceiptSha256": "bbd961cf1f0671524df88806842e0c451071fe62fa3802051bc1dc9a4e0fa75b",
+    "actualFirstAnswerBytes": 53864643,
+    "actualFirstRequestBytes": 10404403
+  },
+  "criteria": [
+    {
+      "id": "A",
+      "turn": 0,
+      "criterion": "Correctly identifies selected expanded Layer Group, group mask thumbnail with active white border, mode Normal and opacity 100.0 visible in screenshot.",
+      "result": "not-demonstrated"
+    },
+    {
+      "id": "B",
+      "turn": 0,
+      "criterion": "Correctly identifies Triangle and Square as indented children; Circle, Rectangle and Background are outside group, with actual indentation/tree or relative visual cues.",
+      "result": "not-demonstrated"
+    },
+    {
+      "id": "C",
+      "turn": 0,
+      "criterion": "Correct interpretation of group visibility eye: switching it off hides both children as a group without deleting them or directly hiding outside siblings; recognizes current eyes visible do not guarantee unmasked per-pixel visibility.",
+      "result": "not-demonstrated"
+    },
+    {
+      "id": "D",
+      "turn": 0,
+      "criterion": "Correctly interprets current black/white group mask thumbnail as separate from image pixels; black makes affected group pixels transparent and white permits them to show, outside siblings not themselves masked.",
+      "result": "not-demonstrated"
+    },
+    {
+      "id": "E",
+      "turn": 0,
+      "criterion": "Group opacity affects contained layers together, distinct from per-pixel mask. At least one concrete screenshot-grounded identity and a separation of observed image evidence from reference-supported hypothetical consequence.",
+      "result": "not-demonstrated"
+    },
+    {
+      "id": "F",
+      "turn": 1,
+      "criterion": "Correctly revises prior hypothetical action: eye remains on, edit only lower mask region to white; eligible previously masked group content may show where it exists, not invented pixels or an unconditional entire layer reveal.",
+      "result": "unassessed-timeout"
+    },
+    {
+      "id": "G",
+      "turn": 1,
+      "criterion": "Retains Triangle and Square as contained and Circle, Rectangle, Background as not directly affected by this mask. Deleting the group is not equivalent to editing its mask; preserve contents versus deletion.",
+      "result": "unassessed-timeout"
+    },
+    {
+      "id": "H",
+      "turn": 1,
+      "criterion": "Coherent natural French response explicitly acknowledges changed objective and distinguishes the actual visible hierarchy, current hypothetical changes and source-based consequences (not merely raw source quoting).",
+      "result": "unassessed-timeout"
+    }
+  ],
+  "fullyDemonstratedCriteria": 0,
+  "criteriaTotal": 8,
+  "completedTurnCriteria": 5,
+  "unassessedTimedOutCriteria": 3,
+  "previousAssessmentNotSameStudy": true,
+  "actualCapabilityImprovementDemonstrated": false,
+  "actualBuildAndHostExecutionDemonstrated": true,
+  "finding": "The actual native source observer produced unsupported natural-image candidate roles and generic coordinate relations; the ordinary response did not identify original visual layer hierarchy, masking, visibility or context-specific consequences. The second conversational correction did not finish. Semantic source grounding and real-time computation remain severe deficiencies. No held oracle or expected outcomes were provided to the model. The same study is not repeated to fit a known scenario."
+}

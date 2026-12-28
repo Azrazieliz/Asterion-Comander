@@ -301,3 +301,37 @@ pub(super) fn selected_carrier_outcome(study:&Value,candidate:&Value,assessment:
  if selected.is_empty(){return Ok(Value::Null);}let body=json!({"schema":"asterion.control.actual-source-abstract-production-carrier-outcome/1","actualCarrierProgramDigest":candidate["programDigest"],"actualCarrierIndependentAssessmentDigest":assessment["resultDigest"],"actualCarrierIndependentEvidenceDigest":assessment["evidenceDigest"],"actualCarrierIndependentCaseStudyDigest":case_study["digest"],"actualSelectedProductionCarrierComparisons":selected.into_values().collect::<Vec<_>>(),"actualOriginalConstructionSourceContentPins":construction,"actualOriginalIndependentHeldSourceContentPins":held,"standaloneMacroCausalAttributionEstablished":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
  Ok(json!({"digest":sha(&body.to_string()),"body":body}))
 }
+
+/// Value/name-free executable architecture identity for fit-frontier
+/// diversity. This is a conservative structural comparator, not a proof
+/// that two programs are equivalent or causally different.
+pub(super) fn mechanism_graph_identity(program:&Value)->String{
+ fn scalar(v:&Value)->Value{match v{Value::Null=>json!("null"),Value::Bool(_)=>json!("boolean"),Value::Number(n)=>json!(if n.is_i64()||n.is_u64(){"integer"}else{"number"}),Value::String(_)=>json!("string"),Value::Array(a)=>json!(["array",a.iter().map(scalar).collect::<Vec<_>>()]),Value::Object(o)=>{let mut fields=o.values().map(scalar).collect::<Vec<_>>();fields.sort_by_key(Value::to_string);json!(["record",fields])}}}
+ struct Walk<'a>{functions:&'a Value,input_roles:BTreeMap<String,usize>,next_binding:usize,active:Vec<String>,memo:BTreeMap<String,Value>}
+ impl Walk<'_>{
+  fn binding(&mut self,env:&mut BTreeMap<String,usize>,name:&str)->usize{let id=self.next_binding;self.next_binding+=1;env.insert(name.into(),id);id}
+  fn expression(&mut self,v:&Value,env:&BTreeMap<String,usize>)->Value{
+   let Some(op)=v["op"].as_str()else{return match v{Value::Array(a)=>json!(a.iter().map(|x|self.expression(x,env)).collect::<Vec<_>>()),Value::Object(o)=>{let mut children=o.values().map(|x|self.expression(x,env)).collect::<Vec<_>>();children.sort_by_key(Value::to_string);json!(children)},_=>scalar(v)};};
+   match op{
+    "const"=>json!(["literal-role",scalar(&v["value"])]),
+    "input"=>{let p=v["path"].as_str().unwrap_or("");let n=self.input_roles.len();let id=*self.input_roles.entry(p.into()).or_insert(n);json!(["external-input",id,p.matches('/').count()])},
+    "var"=>json!(["bound-role",env.get(v["name"].as_str().unwrap_or("")).copied()]),
+    "get"=>json!(["field-selection",v["path"].as_str().unwrap_or("").matches('/').count(),self.expression(&v["value"],env)]),
+    "record"=>{let mut fields=v["fields"].as_object().into_iter().flatten().map(|(_,x)|self.expression(x,env)).collect::<Vec<_>>();fields.sort_by_key(Value::to_string);json!(["record-construction",fields])},
+    "let"=>{let mut local=env.clone();let mut bindings=Vec::new();for b in v["bindings"].as_array().into_iter().flatten(){let value=self.expression(&b["value"],&local);let id=self.binding(&mut local,b["name"].as_str().unwrap_or(""));bindings.push(json!([id,value]));}json!(["let",bindings,self.expression(&v["body"],&local)])},
+    "map"|"filter"|"fold"|"group"|"sort"|"unique"|"iterate"=>{
+     let mut local=env.clone();let mut before=Vec::new();for k in ["value","initial","maximum"]{if let Some(source)=v.get(k){before.push(json!([k,self.expression(source,env)]));}}
+     let mut roles=Vec::new();if op=="iterate"{for(field,default)in [("stateName","state"),("indexName","iteration")]{roles.push(json!([field,self.binding(&mut local,v[field].as_str().unwrap_or(default))]));}}
+     else{let implicit=matches!(op,"sort"|"unique");roles.push(json!(["element",self.binding(&mut local,if implicit{"item"}else{v["itemName"].as_str().unwrap_or("item")})]));if !implicit{roles.push(json!(["index",self.binding(&mut local,v["indexName"].as_str().unwrap_or("index"))]));}if op=="fold"{roles.push(json!(["carried-state",self.binding(&mut local,v["accumulatorName"].as_str().unwrap_or("acc"))]));}}
+     let mut after=Vec::new();for k in ["key","condition","body"]{if let Some(child)=v.get(k){after.push(json!([k,self.expression(child,&local)]));}}let flags=v.as_object().into_iter().flatten().filter(|(_,r)|r.is_boolean()).map(|(k,r)|(k,r)).collect::<BTreeMap<_,_>>();json!([op,before,roles,after,flags])
+    },
+    "call"=>{let args=v["args"].as_array().into_iter().flatten().map(|a|self.expression(a,env)).collect::<Vec<_>>();let name=v["name"].as_str().unwrap_or("").to_owned();
+     let callee=if let Some(i)=self.active.iter().position(|f|f==&name){json!(["recursive-call",self.active.len()-i])}
+      else if let Some(prior)=self.memo.get(&name){prior.clone()}else if let Some(f)=self.functions.get(&name).cloned(){self.active.push(name.clone());let mut local=BTreeMap::new();let params=f["parameters"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p|self.binding(&mut local,p)).collect::<Vec<_>>();let body=self.expression(&f["body"],&local);self.active.pop();let shape=json!(["callable-graph",sha(&json!([params,body]).to_string())]);self.memo.insert(name,shape.clone());shape}else{json!("unresolved-callable")};json!(["call",args,callee])
+    },
+    _=>{let mut fields=Vec::new();for(k,x)in v.as_object().into_iter().flatten(){if k=="op"{continue;}if k=="operator"||x.is_boolean(){fields.push(json!([k,x]));}else if k=="pattern"{fields.push(json!([k,scalar(x)]));}else if x.is_object()||x.is_array(){fields.push(json!([k,self.expression(x,env)]));}else{fields.push(json!([k,scalar(x)]));}}json!([op,fields])}
+   }
+  }
+ }
+ let mut w=Walk{functions:&program["functions"],input_roles:BTreeMap::new(),next_binding:0,active:vec![],memo:BTreeMap::new()};let body=w.expression(&program["body"],&BTreeMap::new());sha(&json!([program["numericPolicy"],body]).to_string())
+}

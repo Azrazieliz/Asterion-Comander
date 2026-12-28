@@ -749,6 +749,28 @@ impl Evidence{
     pub(super) fn reset(&mut self){self.cursor=0;self.pending=None;self.receipts.clear();self.link_cursor=0;self.cross_candidates=0;self.visual_cursor=0;self.comparison=None;self.historical_replay=Value::Null;}
 }
 
+/// Original reviewed media envelopes are evidence, not semantic world facts.
+/// A source may transport its complete multi-megabyte JSON observation as an
+/// opaque argument to one host-verified fact. Keep the exact original Fact
+/// and source bytes in Evidence for all actual visual/audio proof access,
+/// but do not replicate the entire envelope into ReasonState bases/beliefs
+/// when no acquired rule actually uses that transport predicate.
+fn opaque_media_capsules(source:&Source,required:&BTreeSet<String>)->Result<BTreeSet<String>,String>{
+ if !matches!(source.kind.as_str(),"local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement"|"local-audio-measurement"|"local-voice-measurement")||!source.text.trim_start().starts_with('{')||!source.facts.iter().any(|f|f.atom.arguments.iter().any(Value::is_object)){return Ok(BTreeSet::new());}
+ let body:Value=serde_json::from_str(&source.text).map_err(|e|format!("E_EVIDENCE: exact reviewed media envelope: {e}"))?;if !body["schema"].as_str().is_some_and(|s|s.starts_with("asterion.control.")){return Ok(BTreeSet::new());}
+ Ok(source.facts.iter().filter(|f|f.epistemic==Epistemic::Hypothesis&&!f.atom.negative&&f.sources.len()==1&&f.sources[0]==source.source_root&&!required.contains(&f.atom.predicate)&&f.atom.arguments.iter().any(|arg|arg.is_object()&&arg==&body)).map(|f|f.id.clone()).collect())
+}
+fn media_capsule_predicates_in_native_use(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for r in s.knowledge.rules.iter().chain(s.evidence.sources.iter().flat_map(|src|src.rules.iter())){out.insert(r.conclusion.predicate.clone());out.extend(r.premises.iter().map(|a|a.predicate.clone()));}for a in s.meaning["atoms"].as_array().into_iter().flatten(){if let Some(p)=a["predicate"].as_str(){out.insert(p.into());}}out}
+/// Migrate only an already retained exact opaque media capsule whose original
+/// Fact and payload are presently revalidated in Evidence. Original source
+/// roots, every other base proposition, and existing source rules survive.
+/// Any previous dependent semantic proofs are recomputed by the existing
+/// truth-maintenance revision rather than silently kept as stale facts.
+fn migrate_opaque_media(s:&mut Interaction,opaque:&BTreeMap<String,String>)->Result<(),String>{
+ if opaque.is_empty(){return Ok(());}let mut roots=BTreeSet::new();for f in &s.knowledge.bases{if let Some(root)=opaque.get(&f.id){if f.sources.len()!=1||f.sources[0]!=*root||!s.evidence.sources.iter().any(|src|src.source_root==*root&&src.facts.iter().any(|original|original==f)){return Err("E_EVIDENCE: retained opaque media fact identity differs from exact original source".into());}roots.insert(root.clone());}}
+ if roots.is_empty(){return Ok(());}let facts=s.knowledge.bases.iter().filter(|f|f.sources.iter().any(|r|roots.contains(r))&&!opaque.contains_key(&f.id)).cloned().collect::<Vec<_>>();let rules=s.knowledge.rules.iter().filter(|r|r.sources.iter().any(|r|roots.contains(r))).cloned().collect::<Vec<_>>();s.knowledge.revise(&roots,&BTreeSet::new(),facts,rules)?;Ok(())
+}
+
 fn integrate(s:&mut Interaction,facts:Vec<Fact>,rules:Vec<Rule>)->Result<(),String>{
     // Exact repeat observations are not a second corroborating source.
     let mut new_facts=Vec::new();let mut new_rules=Vec::new();
@@ -999,7 +1021,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         // serializing every large visual projection again for each source.
         // Eligibility and per-source scope are unchanged; document, code,
         // Work attachment, and source-specific branches still run separately.
-        let mut batch_facts=Vec::new();let mut batch_rules=Vec::new();let mut receipts=Vec::new();
+        let mut batch_facts=Vec::new();let mut batch_rules=Vec::new();let mut receipts=Vec::new();let mut opaque=BTreeMap::<String,String>::new();let required=media_capsule_predicates_in_native_use(s);
         let allowance=grant["work"].as_u64().unwrap_or(4096).max(1);let allocation=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut extent=0u64;let mut consumed=0u64;
         for next in s.evidence.sources.iter().skip(s.evidence.cursor){
             if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: exact typed source batch".into());}
@@ -1007,20 +1029,20 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             let special=(k=="reviewed-static-artifact")||(k=="document"&&is_vector_document(&next.text)&&next.facts.is_empty()&&next.rules.is_empty())||
                 (k=="typed-observation"&&next.source_root.starts_with("reviewed-work:")&&next.text.starts_with('{')&&serde_json::from_str::<Value>(&next.text).is_ok_and(|v|matches!(v["schema"].as_str(),Some("asterion.control.reviewed-work-principle-attachment/1"|"asterion.control.reviewed-work-continual-experience-attachment/1"|"asterion.control.reviewed-work-public-research-attachment/1"))));
             if special||!(k==screen_scene::KIND||k=="retained-conditional-document"||k=="reviewed-transition-work"||!next.facts.is_empty()||!next.rules.is_empty()){break;}
-            let n=crate::cognition::workspace::serialized_extent(&next.facts)?.saturating_add(crate::cognition::workspace::serialized_extent(&next.rules)?);
+            let media=opaque_media_capsules(next,&required)?;let native_facts=next.facts.iter().filter(|f|!media.contains(&f.id)).collect::<Vec<_>>();let n=crate::cognition::workspace::serialized_extent(&native_facts)?.saturating_add(crate::cognition::workspace::serialized_extent(&next.rules)?);
             let cost=1u64.saturating_add(next.facts.len()as u64).saturating_add(next.rules.len()as u64);
             if !receipts.is_empty()&&(extent.saturating_add(n)>allocation||consumed.saturating_add(cost)>allowance){break;}
             consumed=consumed.saturating_add(cost);extent=extent.saturating_add(n);
-            batch_facts.extend(next.facts.iter().cloned());batch_rules.extend(next.rules.iter().cloned());
+            batch_facts.extend(native_facts.iter().map(|f|(**f).clone()));for id in &media{if opaque.insert(id.clone(),next.source_root.clone()).is_some(){return Err("E_EVIDENCE: duplicate opaque original media fact identity".into());}}batch_rules.extend(next.rules.iter().cloned());
             receipts.push(json!({"sourceRoot":next.source_root,"sourceRevision":next.source_revision,"sourceSha256":next.source_sha256,"kind":next.kind,
-                "assertionCount":next.facts.len(),"ruleCount":next.rules.len(),"unresolvedSpans":next.unresolved_spans,
+                "assertionCount":native_facts.len(),"actualOpaqueMediaCapsulesRetainedInOriginalEvidenceOnly":media.len(),"actualExactOpaqueMediaFactIdentities":media,"ruleCount":next.rules.len(),"unresolvedSpans":next.unresolved_spans,
                 "basis":if k=="retained-conditional-document"{"exact retained conditional document claims"}else if k=="reviewed-transition-work"{"exact reviewed Work transition hypothesis; conditional only"}else if k=="reviewed-local-work-result"{"exact local engineering Work result; no source publication"}else{"host-reviewed typed observation"},
                 "transitionHypothesisAdmitted":k=="reviewed-transition-work","sourceTruthIndependentlyEstablished":false}));
         }
         if receipts.is_empty(){return Err("E_INTEGRITY: eligible typed source batch empty".into());}
         // Record each source separately, including exact source identity and
         // consumed work, but admit the knowledge delta atomically.
-        let count=receipts.len();integrate(s,batch_facts,batch_rules)?;
+        let count=receipts.len();migrate_opaque_media(s,&opaque)?;integrate(s,batch_facts,batch_rules)?;
         s.evidence.receipts.extend(receipts);s.evidence.cursor+=count;s.total_work=s.total_work.saturating_add(consumed);s.blocker=Value::Null;return Ok(());
     }
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);

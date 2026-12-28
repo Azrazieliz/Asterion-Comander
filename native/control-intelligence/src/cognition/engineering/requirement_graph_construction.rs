@@ -9,6 +9,7 @@ use super::*;
 #[path="requirement_graph_multi_state.rs"] mod multi_state;
 #[path="source_state_lifecycle_planning.rs"] mod state_lifecycle_planning;
 #[path="source_state_replication.rs"] mod state_replication;
+#[path="source_transaction_composition.rs"] mod transaction_composition;
 #[derive(Clone)]struct Mechanism{identity:String,root:String,program:Value,input:Value,output:Value,source:Value,score:usize}
 #[derive(Clone)]struct Node{id:u64,group:String,roles:BTreeSet<String>,options:Vec<Mechanism>,span:(usize,usize)}
 #[derive(Clone)]struct Selection{choices:Vec<Option<Mechanism>>,score:usize}
