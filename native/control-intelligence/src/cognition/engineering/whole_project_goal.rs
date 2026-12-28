@@ -15,6 +15,7 @@ pub(super) fn derive_repository_application_ui(objective:&str,files:&mut Vec<Val
 #[path="requirement_control_flow_invention.rs"] mod requirement_control_flow_invention;
 #[path="requirement_constraint_search.rs"] mod requirement_constraint_search;
 #[path="requirement_contract_constructive_synthesis.rs"] mod requirement_contract_constructive_synthesis;
+pub(super) fn normalize_original_source(p:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{requirement_contract_constructive_synthesis::normalize_original_source(p,b,c)}
 #[path="requirement_durable_workflow_invention.rs"] mod requirement_durable_workflow_invention;
 #[path="requirement_component_system_invention.rs"] mod requirement_component_system_invention;
 #[path="interaction_contract_discovery.rs"] mod interaction_contract_discovery;

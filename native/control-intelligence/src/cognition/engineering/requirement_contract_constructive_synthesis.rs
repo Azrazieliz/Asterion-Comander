@@ -7,6 +7,7 @@
 use super::*;
 #[path="requirement_relational_semantics.rs"] mod relational;
 #[path="source_predicate_constructive_invention.rs"] mod source_predicate_constructive_invention;
+pub(super) fn normalize_original_source(p:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{source_predicate_constructive_invention::normalize_original_source(p,b,c)}
 use super::super::repository_system_invention::{Example,invent_repository_feature};
 #[derive(Clone)]struct Clause{before:String,outputs:String,conditions:String,span:(usize,usize)}
 #[derive(Clone)]struct Guard{index:usize,positive:bool,span:(usize,usize),relation:Option<relational::Relation>}

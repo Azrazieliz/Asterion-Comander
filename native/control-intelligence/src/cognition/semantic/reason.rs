@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 fn digest(domain:&str,value:&Value)->Result<String,String>{asterion_store::operative::digest(domain,value).map_err(|e|e.to_string())}
+fn semantic_inputs_revision(facts:&[Fact],rules:&[Rule])->Result<String,String>{asterion_store::operative::digest_serialized_array_pair("control.semantic.inputs","facts",facts,"rules",rules).map_err(|e|e.to_string())}
 fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{T::deserialize(v).map_err(|e|format!("E_TYPE: {name}: {e}"))}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="lowercase")]
@@ -133,7 +134,7 @@ impl ReasonState{
     pub fn new(facts:Vec<Fact>,rules:Vec<Rule>)->Result<Self,String>{
         let mut ids=BTreeSet::new();for f in &facts{validate_fact(f)?;if !ids.insert(&f.id){return Err("E_ID: duplicate fact".into());}}
         let mut ids=BTreeSet::new();for r in &rules{validate_rule(r)?;if !ids.insert(&r.id){return Err("E_ID: duplicate rule".into());}}
-        let revision=digest("control.semantic.inputs",&json!({"facts":facts,"rules":rules}))?;
+        let revision=semantic_inputs_revision(&facts,&rules)?;
         let mut s=Self{schema:"asterion.control.semantic-continuation/2".into(),revision,bases:facts.clone(),rules,
             beliefs:vec![],index:BTreeMap::new(),keys:BTreeMap::new(),scalar_index:BTreeMap::new(),scalar_join_profile:1,deltas:VecDeque::new(),seed:None,joins:VecDeque::new(),work:0,revision_number:0,delta_join_profile:true,redundant_derived_proofs_avoided:0,rule_seed_cuts:vec![],rule_anchor_index:None,exact_term_index:None,dependency_index:None,focus_cursor:None};
         for f in facts{s.insert(Self::from_fact(&f))?;}
@@ -339,7 +340,7 @@ impl ReasonState{
         if remove_sources.is_empty()&&remove_rules.is_empty(){
             for f in facts{self.insert(Self::from_fact(&f))?;self.bases.push(f);}
             self.append_rules(rules)?;
-            self.revision=digest("control.semantic.inputs",&json!({"facts":self.bases,"rules":self.rules}))?;
+            self.revision=semantic_inputs_revision(&self.bases,&self.rules)?;
             self.revision_number+=1;return Ok(json!({"removedBeliefSlots":[],"remainingBeliefs":self.keys.len(),"revision":self.revision,"previousProofsPreserved":true,"incrementalAppendWithoutReindexing":true}));
         }
         self.bases.retain(|f|!f.sources.iter().any(|s|remove_sources.contains(s)));
@@ -378,7 +379,7 @@ impl ReasonState{
         // each accepted item was quadratic without adding any protection.
         for f in facts{self.insert(Self::from_fact(&f))?;self.bases.push(f);}
         self.append_rules(rules)?;
-        self.revision=digest("control.semantic.inputs",&json!({"facts":self.bases,"rules":self.rules}))?;
+        self.revision=semantic_inputs_revision(&self.bases,&self.rules)?;
         self.revision_number+=1;Ok(json!({"removedBeliefSlots":removals,"remainingBeliefs":self.keys.len(),"revision":self.revision,"previousProofsPreserved":true,"reverseSourceDependencySelection":used_reverse_dependencies,"unaffectedPostingIndexesPreserved":true}))
     }
     pub fn validate_resume(&self)->Result<(),String>{
@@ -386,7 +387,7 @@ impl ReasonState{
             ("asterion.control.semantic-continuation/1",0)|("asterion.control.semantic-continuation/2",1)){
             return Err("E_VERSION: semantic continuation".into());
         }
-        if self.revision!=digest("control.semantic.inputs",&json!({"facts":self.bases,"rules":self.rules}))?{return Err("E_REVISION: semantic source identity changed".into());}
+        if self.revision!=semantic_inputs_revision(&self.bases,&self.rules)?{return Err("E_REVISION: semantic source identity changed".into());}
         let mut ids=BTreeSet::new();for f in &self.bases{validate_fact(f)?;if !ids.insert(&f.id){return Err("E_ID: checkpoint duplicate source fact".into());}}
         let mut ids=BTreeSet::new();for r in &self.rules{validate_rule(r)?;if !ids.insert(&r.id){return Err("E_ID: checkpoint duplicate rule".into());}}
         for (slot,b) in self.beliefs.iter().enumerate(){if let Some(b)=b{

@@ -123,6 +123,21 @@ pub(crate) fn canonical_scratch_at_depth(value:&Value,depth:u32,charge:&mut impl
     }
     walk(value,depth,charge)
 }
+/// Digest an exact schema object containing two typed source arrays without
+/// materializing the entire fact/rule corpus as a duplicate JSON tree. Each
+/// serialized row is canonicalized at the same actual nesting depth as the
+/// original request writer. Keys must be unique ASCII schema identifiers;
+/// the domain prefix and normalized canonical byte identity are unchanged.
+pub fn digest_serialized_array_pair<A:serde::Serialize,B:serde::Serialize>(domain:&str,first_key:&str,first:&[A],second_key:&str,second:&[B])->Result<String>{
+    use std::io::Write;
+    if first_key==second_key||!first_key.is_ascii()||!second_key.is_ascii(){return Err("E_ENCODING: unique original schema keys required".into());}
+    fn member<T:serde::Serialize>(key:&str,rows:&[T],writer:&mut impl Write)->Result<()>{serde_json::to_writer(&mut *writer,key)?;writer.write_all(b":[")?;for (i,row)in rows.iter().enumerate(){if i>0{writer.write_all(b",")?;}let value=serde_json::to_value(row)?;write_canonical_at_depth(&value,writer,2)?;}writer.write_all(b"]")?;Ok(())}
+    fn emit<A:serde::Serialize,B:serde::Serialize>(a:&str,first:&[A],b:&str,second:&[B],writer:&mut impl Write)->Result<()>{writer.write_all(b"{")?;if a<b{member(a,first,writer)?;writer.write_all(b",")?;member(b,second,writer)?;}else{member(b,second,writer)?;writer.write_all(b",")?;member(a,first,writer)?;}writer.write_all(b"}")?;Ok(())}
+    struct Count(u64);impl Write for Count{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0=self.0.checked_add(bytes.len()as u64).ok_or_else(||std::io::Error::other("E_LIMIT: typed canonical source extent"))?;Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+    let mut counter=Count(0);emit(first_key,first,second_key,second,&mut counter)?;
+    struct HashWrite{hash:Sha256,left:u64}impl Write for HashWrite{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.left=self.left.checked_sub(bytes.len()as u64).ok_or_else(||std::io::Error::other("E_INTEGRITY: typed canonical source extent changed"))?;self.hash.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+    let mut writer=HashWrite{hash:request_digest_prefix(domain,counter.0),left:counter.0};emit(first_key,first,second_key,second,&mut writer)?;if writer.left!=0{return Err("E_INTEGRITY: typed canonical source extent changed".into());}Ok(format!("{:x}",writer.hash.finalize()))
+}
 pub fn digest(domain: &str, value: &Value) -> Result<String> {
     digest_metered(domain,value,&mut |_|Ok(()))
 }

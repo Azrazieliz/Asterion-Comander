@@ -24,10 +24,10 @@ fn output_path(value:&Value)->Option<String>{
  let path=value["path"].as_str()?;
  if path=="/output"||path.starts_with("/output/"){Some(path.to_owned())}else{None}
 }
-fn output_dependent(value:&Value)->bool{
+fn source_dependent(value:&Value,all_inputs:bool)->bool{
  if value["op"]=="const"{return false;}
- if value["op"]=="input"{return value["path"].as_str().is_none_or(|p|p.is_empty()||p=="/output"||p.starts_with("/output/"));}
- match value{Value::Object(o)=>o.values().any(output_dependent),Value::Array(a)=>a.iter().any(output_dependent),_=>false}
+ if value["op"]=="input"{return all_inputs||value["path"].as_str().is_none_or(|p|p.is_empty()||p=="/output"||p.starts_with("/output/"));}
+ match value{Value::Object(o)=>o.values().any(|v|source_dependent(v,all_inputs)),Value::Array(a)=>a.iter().any(|v|source_dependent(v,all_inputs)),_=>false}
 }
 /// Pure source projection over ordinary nested records and source values.
 /// Unlike string rewriting this never interprets a literal as an AST node.
@@ -51,7 +51,7 @@ fn has_fixed_item(v:&Value)->bool{
  if v["op"]=="var"&&v["name"]=="item"{return true;}
  match v{Value::Object(o)=>o.values().any(has_fixed_item),Value::Array(a)=>a.iter().any(has_fixed_item),_=>false}
 }
-struct Normalizer<'a>{functions:&'a serde_json::Map<String,Value>,active:BTreeSet<String>,serial:u64,work:&'a mut Budget,cancel:&'a AtomicBool}
+struct Normalizer<'a>{functions:&'a serde_json::Map<String,Value>,active:BTreeSet<String>,serial:u64,all_inputs:bool,work:&'a mut Budget,cancel:&'a AtomicBool}
 impl Normalizer<'_>{
  fn tick(&mut self,depth:usize)->R<()>{
   if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: predicate constructive inversion".into());}
@@ -81,7 +81,7 @@ impl Normalizer<'_>{
     let call=json!({"op":"call","name":name,"args":args});
     // A wholly known executable sub-computation needs no inlining. Preserve
     // recursive algorithms and complex computational operators exactly.
-    if !args.iter().any(output_dependent){return Ok(call);}
+    if !self.all_inputs&&!args.iter().any(|v|source_dependent(v,false)){return Ok(call);}
     if !self.active.insert(name.into()){return Err("E_SCOPE: recursive predicate inversion depends on unresolved output".into());}
     let result=(||->R<Value>{
      let function=self.functions.get(name).ok_or("E_SCOPE: original predicate source definition missing")?;
@@ -244,12 +244,23 @@ fn result_value(path:&str,shape:&Value,known:&BTreeMap<String,String>)->Option<V
  Some(json!({"op":"record","fields":fields.iter().map(|(k,s)|Some((k.clone(),result_value(&format!("{path}/{}",esc(k)),s,known)?))).collect::<Option<BTreeMap<_,_>>>()?}))
 }
 
+pub(super) fn normalize_original_source(program_value:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<Value>>{
+ let (functions,entry)=mechanism_linker::link(program_value,"control.complete-source-symbolic-inversion")?;
+ let linked=program(json!({"op":"call","name":entry,"args":[{"op":"input","path":""}]}),&functions);
+ let empty=serde_json::Map::new();let functions=linked["functions"].as_object().unwrap_or(&empty);
+ let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,all_inputs:true,work:b,cancel:c};
+ match normalizer.walk(&linked["body"],&BTreeMap::new(),0){
+  Ok(v)=>{b.memory(&v)?;Ok(Some(v))},
+  Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>Err(e),
+  Err(_)=>Ok(None)
+ }
+}
 /// A complete output structure is required before materialization. Unknown
 /// constraints and absent output fields never become arbitrary defaults.
 pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
  analysis::pure_closed(post)?;
  let empty=serde_json::Map::new();let functions=post["functions"].as_object().unwrap_or(&empty);
- let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,work:b,cancel:c};
+ let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,all_inputs:false,work:b,cancel:c};
  let symbolic=match normalizer.walk(&post["body"],&BTreeMap::new(),0){
   Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)
  };
