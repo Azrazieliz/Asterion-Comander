@@ -392,7 +392,19 @@ struct DocumentIdentity{source_index:usize,scope:String,structured_body:bool}
 /// prevents an in-place source edit from aliasing a cached visual graph.
 #[derive(Clone)]
 pub(super) struct OriginalSourceSnapshot(Arc<Vec<Source>>);
-impl OriginalSourceSnapshot{pub(super) fn same(&self,other:&Self)->bool{Arc::ptr_eq(&self.0,&other.0)}}
+impl OriginalSourceSnapshot{
+ pub(super) fn same(&self,other:&Self)->bool{Arc::ptr_eq(&self.0,&other.0)}
+ /// The selected original visual source projections and their exact reviewed
+ /// facts, including validity and all authority fields. Streaming the hash
+ /// avoids copying large pixel-derived proof trees merely to identify them.
+ pub(super) fn visual_content_pin(&self)->Result<String,String>{
+  use sha2::{Digest,Sha256};
+  struct Sink(Sha256);impl std::io::Write for Sink{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+  let mut sink=Sink(Sha256::new());sink.0.update(b"asterion.control.exact-original-visual-source-projection/1\0");
+  for source in self.0.iter().filter(|s|matches!(s.kind.as_str(),"local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement")){sink.0.update(b"\0source\0");serde_json::to_writer(&mut sink,source).map_err(|e|e.to_string())?;}
+  Ok(format!("{:x}",sink.0.finalize()))
+ }
+}
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(super) struct Evidence{

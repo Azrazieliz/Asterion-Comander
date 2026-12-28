@@ -6,7 +6,7 @@
 //! inferred binding is checked against the actual collection/record shape.
 use super::*;
 use super::super::finite_domain_program_synthesis as ir;
-use ir::{c as val,v,g,int,cmp,iff,arr,call,bind,fold,map,filter,len};
+use ir::{c as val,v,g,int,cmp,iff,arr,call,fold,map,filter,len};
 type R<T>=Result<T,String>;
 type Fields=BTreeMap<String,Value>;
 #[derive(Clone,Debug)]
@@ -240,8 +240,9 @@ fn describe(e:&Typed)->Value{
   Node::Query{mode,collection,role,condition,projection}=>json!({"quantifier":format!("{mode:?}"),"lexicalRole":role,"collection":describe(collection),"predicate":describe(condition),"projection":describe(projection)})
  };json!({"actualType":e.shape,"expression":node})
 }
-fn parse(objective:&str,catalog:&[Owned])->R<(Typed,Fields,BTreeSet<usize>,Vec<(usize,usize)>)>{
- let tokens=lex(objective)?;let mut p=Parser{tokens:&tokens,i:0,public:catalog_fields(catalog),bindings:Fields::new(),used:BTreeSet::new(),sources:BTreeSet::new(),catalog,next_binder:0,scope:BTreeMap::new(),declaration_spans:vec![]};
+fn parser<'a>(tokens:&'a[Token],catalog:&'a[Owned],public:Fields)->Parser<'a>{Parser{tokens,i:0,public,bindings:Fields::new(),used:BTreeSet::new(),sources:BTreeSet::new(),catalog,next_binder:0,scope:BTreeMap::new(),declaration_spans:vec![]}}
+fn parse_with(objective:&str,catalog:&[Owned],public:Fields,require_query:bool)->R<(Typed,Fields,BTreeSet<usize>,Vec<(usize,usize)>)>{
+ let tokens=lex(objective)?;let mut p=parser(&tokens,catalog,public);
  p.declarations()?;
  // Exact optional objective framing, no silently discarded unknown clauses.
  if p.eat("create")||p.eat("build")||p.eat("implement"){
@@ -251,17 +252,33 @@ fn parse(objective:&str,catalog:&[Owned])->R<(Typed,Fields,BTreeSet<usize>,Vec<(
  let returning=p.eat("return")||p.eat("produce")||p.eat("compute");
  let query=if returning{p.projections()?}else{p.expression(0)?};
  p.eat(".");if p.i!=p.tokens.len(){return Err(format!("Unresolved original requirement at byte {}",p.tokens[p.i].start));}
- if !has_quantifier(&query)||p.used.is_empty()||!concrete(&query.shape,0){return Err("No established complete typed original collection expression".into());}
+ if require_query&&(!has_quantifier(&query)||p.used.is_empty())||!concrete(&query.shape,0){return Err("No established complete typed original collection expression".into());}
  let fields=p.used.iter().map(|k|(k.clone(),p.public[k].clone())).collect();
  Ok((query,fields,p.sources,p.declaration_spans))
 }
+fn parse(objective:&str,catalog:&[Owned])->R<(Typed,Fields,BTreeSet<usize>,Vec<(usize,usize)>)>{parse_with(objective,catalog,catalog_fields(catalog),true)}
+pub(super) fn schema(declarations:&str,catalog:&[Owned])->R<Fields>{
+ let tokens=lex(declarations)?;let mut p=parser(&tokens,catalog,catalog_fields(catalog));p.declarations()?;
+ if p.i!=p.tokens.len(){return Err("Unresolved original project input declaration".into());}Ok(p.public)
+}
+fn compile_query(query:&Typed,sources:&BTreeSet<usize>,catalog:&[Owned],namespace:&str)->R<Value>{
+ let mut fs=BTreeMap::new();let mut linked=BTreeMap::new();
+ for &i in sources{let(f,n)=mechanism_linker::link(&catalog[i].port.program,&format!("quantified-query:{namespace}:{i}"))?;for(k,v)in f{if fs.insert(k,v).is_some(){return Err("E_INTEGRITY: actual query source namespace conflict".into());}}linked.insert(i,n);}
+ let p=program(lower(query,&linked)?,&fs);analysis::pure_closed(&p)?;Ok(p)
+}
+pub(super) struct Fragment{expression:Typed,pub(super) inputs:Fields,pub(super) output:Value,pub(super) program:Value,pub(super) description:Value,pub(super) source_rows:Vec<Value>,pub(super) binding_count:usize}
+pub(super) fn fragment(text:&str,catalog:&[Owned],known:&Fields)->R<Fragment>{
+ let(expression,inputs,sources,_)=parse_with(text,catalog,known.clone(),false)?;
+ let output=expression.shape.clone();let p=compile_query(&expression,&sources,catalog,&hash(text))?;
+ let source_rows=sources.iter().map(|i|owned_row(&catalog[*i])).collect();let description=describe(&expression);let binding_count=bind_count(&expression);
+ Ok(Fragment{expression,inputs,output,program:p,description,source_rows,binding_count})
+}
+pub(super) fn evaluate(fragment:&Fragment,data:&Value,catalog:&[Owned],b:&mut Budget,c:&AtomicBool)->R<Value>{observed(&fragment.expression,data,&mut BTreeMap::new(),catalog,b,c)}
 pub(super) fn requested(objective:&str)->bool{let s=objective.to_ascii_lowercase();s.contains("for each ")||s.contains("for every ")||s.contains("count of ")||s.contains("sum of ")||s.contains("there exists ")}
 pub(super) fn run(_q:&Value,objective:&str,root:&str,graph:&Value,catalog:&[Owned],b:&mut Budget,c:&AtomicBool)->R<Option<Value>>{
  if !requested(objective)||graph["body"]["originalObjectiveSha256"]!=hash(objective)||graph["digest"]!=hash(&graph["body"].to_string()){return Ok(None);}
  let (query,fields,sources,spans)=match parse(objective,catalog){Ok(x)=>x,Err(reason)=>return Ok(Some(json!({"schema":"asterion.control.quantified-query-invention/1","state":"native-original-quantified-query-meaning-unresolved","actualOriginalQueryInterpretationBlocker":reason,"originalObjective":objective,"externalEffectsAuthorized":false})))};
- let mut fs=BTreeMap::new();let mut linked=BTreeMap::new();
- for &i in &sources{let(f,n)=mechanism_linker::link(&catalog[i].port.program,&format!("quantified-query:{}:{i}",hash(objective)))?;for(k,v)in f{if fs.insert(k,v).is_some(){return Err("E_INTEGRITY: actual query source namespace conflict".into());}}linked.insert(i,n);}
- let input=record(fields);let output=query.shape.clone();let p=program(lower(&query,&linked)?,&fs);analysis::pure_closed(&p)?;
+ let input=record(fields);let output=query.shape.clone();let p=compile_query(&query,&sources,catalog,&hash(objective))?;
  let mut rows=vec![];let mut distinct=BTreeSet::new();
  for seed in 0..8{let Some(data)=boundary_value(&input,seed,0)else{continue;};if !distinct.insert(data.to_string()){continue;}let reference=match observed(&query,&data,&mut BTreeMap::new(),catalog,b,c){Ok(x)=>x,Err(e)if e.starts_with("E_EXECUTION")||e.starts_with("E_TYPE")=>continue,Err(e)=>return Err(e)};
   let actual=b.run(&p,&data,c)?;if actual["output"]!=reference{return Err("E_INTEGRITY: actual lowered native query diverged from separate original expression interpretation".into());}

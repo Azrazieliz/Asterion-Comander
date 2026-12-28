@@ -6,6 +6,7 @@ use super::*;
 use semantic::meaning_graph::{Admission,ContextLinkKind,ContextScope,Expression,MeaningGraph,Modality,ProofRequest,Qualification,ScopeMode,SourcePin,SourceRole,SpeechForce,TermKind,TruthSupport,TypeConstraint};
 
 const CURRENT:&str="nativeCurrentMeaningGraph";
+const SOURCE_RULE_BANK:&str="nativeSourceQualifiedRuleBank";
 const CONTEXT:&str="sourceNativeSemanticMeaningContext";
 const CURRENT_SCHEMA:&str="asterion.control.native-current-meaning/1";
 const RETAINED_SCHEMA:&str="asterion.control.retained-native-meaning/1";
@@ -832,6 +833,10 @@ fn next_context(s:&Interaction,current:MeaningGraph)->Result<(MeaningGraph,Vec<V
 /// remain original scope alternatives.
 pub(super) fn observe(s:&mut Interaction,grant:&Value,c:&AtomicBool){
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source){return;}
+ let rule_cursor=&s.answers["actualNativeUnifiedVisualScene"]["actualCanonicalMeaningGraphProof"]["actualNativeSourceRuleRetentionCursor"];
+ if !c.load(Ordering::Acquire)&&valid(rule_cursor,"asterion.control.source-rule-bank-observation/1")&&rule_cursor["originalSource"]==s.source&&rule_cursor["originalUtteranceSha256"]==hash(&s.text)&&rule_cursor["previousBankDigest"]==s.discourse[SOURCE_RULE_BANK]["digest"]&&rule_cursor["externalEffectsAuthorized"]==false&&MeaningGraph::validate_source_rule_bank(&rule_cursor["bank"]).is_ok()&&serialized_extent(&rule_cursor["bank"]).is_ok_and(|bytes|bytes.saturating_mul(2)<=graph_budget(s)/4){
+  s.discourse[SOURCE_RULE_BANK]=rule_cursor["bank"].clone();
+ }
  let result=(||->Result<Option<Value>,String>{
   if c.load(Ordering::Acquire){return Ok(None);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
   let (mut current,roots)=match current(s)?{Some(v)=>v,None=>{let pending=&s.discourse["nativeMeaningResourceDeferred"];if pending["originalSource"]==s.source&&pending["serializedGraphGrant"].as_u64().unwrap_or(0)>=graph_budget(s){return Err("E_RESOURCE: original semantic cohort retained for larger graph grant".into());}build_current(s)?}};
@@ -857,8 +862,17 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,c:&AtomicBool){
  if let Some(o)=s.discourse.as_object_mut(){o.remove(CURRENT);}
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for field in [CONTEXT,CURRENT]{out.extend(s.discourse[field]["activeContextDeferredSources"].as_array().into_iter().flatten().filter_map(|v|v["originalSource"]["root"].as_str().map(str::to_owned)));let graph=&s.discourse[field]["graph"];out.extend(graph["sources"].as_object().into_iter().flatten().filter_map(|(_,p)|p["root"].as_str().map(str::to_owned)));for (_,node) in graph["expressions"].as_object().into_iter().flatten(){out.extend(node["proofReferences"].as_array().into_iter().flatten().flat_map(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)));}}out}
-pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{let Some(graph)=retained(s).ok().flatten()else{return Value::Null;};let Ok(graph)=graph.surviving(removed)else{return Value::Null;};if graph.alternatives.is_empty(){return Value::Null;}let deferred=s.discourse[CONTEXT]["activeContextDeferredSources"].as_array().into_iter().flatten().filter(|r|!r["originalSource"]["root"].as_str().is_some_and(|v|removed.contains(v))).cloned().collect::<Vec<_>>();let position=graph.alternatives.iter().map(|a|a.turn_position).max().unwrap_or(0);let source=graph.alternatives.iter().filter(|a|a.turn_position==position).filter_map(|a|graph.sources.get(&a.original_source_pin)).find(|p|p.modality==Modality::OwnerUtterance).map(|p|p.root.clone());seal(json!({"schema":RETAINED_SCHEMA,"graph":graph,"lastOriginalOwnerSource":source,"lastSemanticTurnPosition":position,"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"originalSourceRetractionApplied":true,"activeContextDeferredSources":deferred,"externalEffectsAuthorized":false})).unwrap_or_default()}
-pub(super) fn restore_surviving(s:&mut Interaction,value:Value){if value.is_object(){s.discourse[CONTEXT]=value;}}
+fn surviving_graph(s:&Interaction,removed:&BTreeSet<String>)->Value{let Some(graph)=retained(s).ok().flatten()else{return Value::Null;};let Ok(graph)=graph.surviving(removed)else{return Value::Null;};if graph.alternatives.is_empty(){return Value::Null;}let deferred=s.discourse[CONTEXT]["activeContextDeferredSources"].as_array().into_iter().flatten().filter(|r|!r["originalSource"]["root"].as_str().is_some_and(|v|removed.contains(v))).cloned().collect::<Vec<_>>();let position=graph.alternatives.iter().map(|a|a.turn_position).max().unwrap_or(0);let source=graph.alternatives.iter().filter(|a|a.turn_position==position).filter_map(|a|graph.sources.get(&a.original_source_pin)).find(|p|p.modality==Modality::OwnerUtterance).map(|p|p.root.clone());seal(json!({"schema":RETAINED_SCHEMA,"graph":graph,"lastOriginalOwnerSource":source,"lastSemanticTurnPosition":position,"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"originalSourceRetractionApplied":true,"activeContextDeferredSources":deferred,"externalEffectsAuthorized":false})).unwrap_or_default()}
+
+pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
+ let graph=surviving_graph(s,removed);
+ let bank=MeaningGraph::surviving_source_rule_bank(&s.discourse[SOURCE_RULE_BANK],removed).unwrap_or(Value::Null);
+ json!({"graph":graph,"sourceRuleBank":bank})
+}
+pub(super) fn restore_surviving(s:&mut Interaction,value:Value){
+ if value["graph"].is_object(){s.discourse[CONTEXT]=value["graph"].clone();}
+ if value["sourceRuleBank"].is_object()&&MeaningGraph::validate_source_rule_bank(&value["sourceRuleBank"]).is_ok(){s.discourse[SOURCE_RULE_BANK]=value["sourceRuleBank"].clone();}
+}
 /// Independently admitted complete alternative reads use the same graph
 /// compiler before entering native proof. The caller has already checked
 /// full original surface/role admission; the graph won't widen scope.
@@ -946,13 +960,65 @@ pub(super) fn composed_ground_proof(s:&Interaction,original:&Value,checkpoint:Op
  Ok(None)
 }
 
+/// Revalidate retained original document spans against the currently
+/// selected source bytes before they can qualify a transferable rule.
+/// Original source permissions are never inferred from the context cache.
+fn current_rule_source_pin(pin:&SourcePin,docs:&mut VisualArtifactIndex<'_>,facts:&mut VisualProofIndex<'_>)->bool{
+ if pin.modality==Modality::OriginalDocument{
+  let(Some(sha),Some(scope),Some(span),Some(receipt))=(&pin.sha256,&pin.scope_digest,pin.original_byte_span,&pin.receipt_digest)else{return false;};
+  return docs.valid(&json!({"authority":"selectedArtifactSpan","sourceRoot":pin.root,"sourceArtifactSha256":sha,"sourceSelectedScopeDigest":scope,"sourceByteSpan":span,"sourceByteSpanDigest":receipt}));
+ }
+ if pin.modality==Modality::NativeKnowledge{
+  let(Some(scope),Some(receipt))=(&pin.scope_digest,&pin.receipt_digest)else{return false;};
+  let candidates=facts.facts.keys().filter(|(root,_)|root==&pin.root).cloned().collect::<Vec<_>>();
+  for (root,id) in candidates{let reference=json!({"authority":"originalFact","sourceRoot":root,"sourceFactId":id,"sourceFactDigest":receipt});if facts.valid(&reference)&&digest("control.meaning.exact-measured-source-fact",&reference).ok().as_ref()==Some(scope){return true;}}
+ }
+ false
+}
+/// Independently learned cross-source rules may refine the interpretation
+/// of a currently observed candidate, but cannot create new measurements.
+fn scene_context_rule_inference(s:&Interaction,current:&MeaningGraph,roots:&BTreeSet<String>,pins:&BTreeSet<String>)->Result<(BTreeMap<String,Value>,Value),String>{
+ let prior=&s.discourse[SOURCE_RULE_BANK];
+ let mut queries=BTreeMap::<String,String>::new();
+ for root in roots{let Some(node)=current.expressions.get(root)else{continue;};if !matches!(node.qualification,Qualification::CompetingInterpretation|Qualification::SourceAttributed){continue;}
+  let atom=match &node.expression{Expression::Atom{..}=>Some(root.clone()),Expression::SourceObservation{content:Some(atom),..} if current.expressions.get(atom).is_some_and(|n|matches!(n.expression,Expression::Atom{..}))=>Some(atom.clone()),_=>None};if let Some(atom)=atom{queries.insert(root.clone(),atom);}
+ }
+ if queries.is_empty(){return Ok((BTreeMap::new(),prior.clone()));}
+ let mut scope=match retained(s)?{Some(graph)=>graph,None=>current.clone()};let mut available=pins.clone();
+ let mut docs=VisualArtifactIndex::new(s)?;let mut facts=VisualProofIndex::new(s);
+ for (id,pin) in &scope.sources{if !available.contains(id)&&current_rule_source_pin(pin,&mut docs,&mut facts){available.insert(id.clone());}}
+ // There must be a nontrivial independent source pool before allocation
+ // of executable discovery work. This check is a necessary lower bound
+ // on two fit and one validation source per signed outcome, not a score.
+ let live_sources=scope.sources.iter().chain(current.sources.iter()).filter(|(id,pin)|available.contains(*id)&&pin.sha256.is_some()).map(|(_,pin)|pin.root.clone()).collect::<BTreeSet<_>>();
+ if live_sources.len()<4{return Ok((BTreeMap::new(),prior.clone()));}
+ match scope.merge_resource_scoped(current,graph_budget(s)){Ok(_)=>{},Err(e)if e.starts_with("E_RESOURCE")=>return Ok((BTreeMap::new(),prior.clone())),Err(e)=>return Err(e)}
+ available.retain(|p|scope.sources.contains_key(p));let target=pins.intersection(&available).cloned().collect::<BTreeSet<_>>();
+ let mut work=graph_budget(s)/128;let cancelled=AtomicBool::new(false);
+ let requested=queries.values().cloned().collect::<BTreeSet<_>>();
+ let(inferred,bank)=scope.infer_source_rules_retained(&requested,&available,&target,&s.knowledge,s.time,&mut work,&cancelled,prior,graph_budget(s)/4)?;
+ Ok((queries.into_iter().filter_map(|(root,atom)|inferred.get(&atom).cloned().map(|proof|(root,proof))).collect(),bank))
+}
+
 pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,String>{
  let mut graph=graph_for(s)?;let demand=VisualProofDemand::from_scene(scene);let roots=add_visual_scene(s,&mut graph,scene,demand.as_ref())?;graph.validate()?;
  // Every admitted pin in this graph was just independently validated
  // against the current source Fact or selected artifact bytes.
  let pins=graph.sources.keys().cloned().collect::<BTreeSet<_>>();let wanted=scene["objectiveInterpretation"]["actualRelevantRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let proof_roots=wanted.iter().filter_map(|id|roots.get(*id)).chain(scene["objectiveInterpretation"]["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).filter_map(|id|roots.get(id))).chain(scene["objectiveInterpretation"]["actualExplicitSourceObligationAnswers"].as_array().into_iter().flatten().enumerate().filter_map(|(index,_)|roots.get(&format!("obligation:{index}")))).cloned().collect::<BTreeSet<_>>();
- let source_proofs=graph.source_qualified_proofs_with_live_knowledge(&proof_roots,&pins,&s.knowledge,s.time);
+ let mut source_proofs=graph.source_qualified_proofs_with_live_knowledge(&proof_roots,&pins,&s.knowledge,s.time);
+ // Request the source rules for the interpreted relations and every exact
+ // premise of the original obligation, using only live selected sources.
+ let mut rule_roots=proof_roots.clone();for proof in source_proofs.values(){rule_roots.extend(proof["actualTransitiveSourceDependencyExpressionIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
+ let(inferred,bank)=scene_context_rule_inference(s,&graph,&rule_roots,&pins).unwrap_or_else(|_|(BTreeMap::new(),s.discourse[SOURCE_RULE_BANK].clone()));
+ let bank_update=if bank["digest"]!=s.discourse[SOURCE_RULE_BANK]["digest"]&&bank.is_object(){seal(json!({"schema":"asterion.control.source-rule-bank-observation/1","originalSource":s.source,"originalUtteranceSha256":hash(&s.text),"previousBankDigest":s.discourse[SOURCE_RULE_BANK]["digest"],"bank":bank,"externalEffectsAuthorized":false}))?}else{Value::Null};
+ for (root,proof) in &mut source_proofs{
+  let premises=std::iter::once(root.as_str()).chain(proof["actualTransitiveSourceDependencyExpressionIds"].as_array().into_iter().flatten().filter_map(Value::as_str));
+  let applied=premises.filter_map(|id|inferred.get(id).map(|p|json!({"actualQualifiedSourceCandidate":id,"actualConditionalRuleProof":p}))).collect::<Vec<_>>();
+  let contrary=applied.iter().any(|r|matches!(r["actualConditionalRuleProof"]["actualSourceInferenceState"].as_str(),Some("contested"|"conditionally-contrary")));
+  proof["actualIndependentConditionalSourceRuleEvidence"]=json!(applied);
+  proof["actualIndependentSourceRuleContraryEvidence"]=json!(contrary);
+ }
  let mut proofs=vec![];let mut unresolved=vec![];
  for id in wanted{if let Some(root)=roots.get(id){if let Some(proof)=source_proofs.get(root){proofs.push(json!({"actualOriginalSceneRelationId":id,"actualTypedSourceProof":proof}));}else{unresolved.push(id.to_owned());}}else{unresolved.push(id.to_owned());}}
  let hypotheses=scene["objectiveInterpretation"]["actualRelevantSemanticHypothesisAssessments"].as_array().into_iter().flatten().filter_map(|row|row["actualSemanticHypothesisId"].as_str().or_else(||row["hypothesisId"].as_str())).filter_map(|id|roots.get(id).and_then(|root|source_proofs.get(root)).map(|proof|json!({"actualOriginalSceneHypothesisId":id,"actualTypedSourceProof":proof}))).collect::<Vec<_>>();
@@ -963,7 +1029,7 @@ pub(super) fn canonical_scene_proof(s:&Interaction,scene:&Value)->Result<Value,S
   let missing_occurrences=row["actualSelectedSourceOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|!roots.contains_key(&format!("occurrence:{id}"))).collect::<Vec<_>>();
   json!({"actualOriginalObjectiveSpan":row["actualOriginalObjectiveSpan"],"actualAcquiredObligationKind":row["actualAcquiredObligationKind"],"actualCanonicalObligationReadingProof":proof,"unresolvedOriginalRelationIds":missing_relations,"unresolvedOriginalOccurrenceIds":missing_occurrences,"originalObjectiveFulfillmentIndependentlyEstablished":false})
  }).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.native-unified-scene-meaning-proof/1","actualCanonicalMeaningGraphDigest":digest("control.meaning.actual-selected-scene",&json!(graph))?,"actualDemandScopedProjection":demand.is_some(),"actualAdmittedSourceProofExpressions":roots.len(),"actualSelectedSourceRelationProofs":proofs,"actualSelectedSourceHypothesisProofs":hypotheses,"actualOriginalObligationProofs":obligations,"unresolvedOriginalRelationIds":unresolved,"originalScopeAndAlternativesPreserved":true,"actualWorldIdentityEstablished":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.native-unified-scene-meaning-proof/1","actualCanonicalMeaningGraphDigest":digest("control.meaning.actual-selected-scene",&json!(graph))?,"actualDemandScopedProjection":demand.is_some(),"actualAdmittedSourceProofExpressions":roots.len(),"actualSelectedSourceRelationProofs":proofs,"actualSelectedSourceHypothesisProofs":hypotheses,"actualOriginalObligationProofs":obligations,"actualNativeSourceRuleRetentionCursor":bank_update,"unresolvedOriginalRelationIds":unresolved,"originalScopeAndAlternativesPreserved":true,"actualWorldIdentityEstablished":false,"externalEffectsAuthorized":false}))
 }
 /// Bind each claimed source-qualified obligation to the independently
 /// checked original source dependency closure. Keep partial useful
@@ -982,11 +1048,12 @@ pub(super) fn qualify_visual_obligation_answers(reading:&mut Value,canonical:&Va
   let prior=row["actualSourceObligationState"]=="source-qualified";if prior{original_source_qualified+=1;}
   let covered=proof.is_some_and(|p|{
    let native=&p["actualCanonicalObligationReadingProof"];
-   native.is_object()&&native["status"]=="competing-source-interpretation"&&native["actualSourceCompositionClosureComplete"]==true&&native["actualQualifiedSourceExpressionSupport"]["status"]=="supported"&&p["unresolvedOriginalRelationIds"].as_array().is_some_and(Vec::is_empty)&&p["unresolvedOriginalOccurrenceIds"].as_array().is_some_and(Vec::is_empty)&&native["actualSourceDependencyExpressionIds"].as_array().is_some_and(|v|!v.is_empty())
+   native.is_object()&&native["status"]=="competing-source-interpretation"&&native["actualSourceCompositionClosureComplete"]==true&&native["actualIndependentSourceRuleContraryEvidence"]!=true&&native["actualQualifiedSourceExpressionSupport"]["status"]=="supported"&&p["unresolvedOriginalRelationIds"].as_array().is_some_and(Vec::is_empty)&&p["unresolvedOriginalOccurrenceIds"].as_array().is_some_and(Vec::is_empty)&&native["actualSourceDependencyExpressionIds"].as_array().is_some_and(|v|!v.is_empty())
   });
   if prior&&covered{independently_bound+=1;}
-  else if prior{row["actualSourceObligationState"]=json!("canonical-source-dependency-unresolved");claim_lost+=1;}
+  else if prior{row["actualSourceObligationState"]=json!(if proof.is_some_and(|p|p["actualCanonicalObligationReadingProof"]["actualIndependentSourceRuleContraryEvidence"]==true){"conditional-source-interpretation-contradicted-by-qualified-rule"}else{"canonical-source-dependency-unresolved"});claim_lost+=1;}
   if !covered{unresolved.push(json!({"actualOriginalObjectiveSpan":row["actualOriginalObjectiveSpan"],"actualOriginalObjectiveClause":row["actualOriginalObjectiveClause"],"actualAcquiredObligationKind":row["actualAcquiredObligationKind"],"previouslyClaimedSourceQualification":prior,"actualCanonicalSourceProofMissingOrCompeting":true}));}
+  if let Some(p)=proof{let acquired=&p["actualCanonicalObligationReadingProof"]["actualIndependentConditionalSourceRuleEvidence"];if acquired.as_array().is_some_and(|v|!v.is_empty()){row["actualIndependentConditionalSourceRuleInference"]=acquired.clone();}}
   row["actualCanonicalOriginalSourceDependencyProof"]=proof.map(|p|p["actualCanonicalObligationReadingProof"].clone()).unwrap_or(Value::Null);
   row["actualCanonicalSourceDependencyClosureAvailable"]=json!(covered);row["independentOriginalObjectiveFulfillmentEstablished"]=json!(false);
  }

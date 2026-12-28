@@ -547,6 +547,8 @@ impl MeaningGraph{
 
 #[path="source_composition_proof.rs"]
 mod source_composition_proof;
+#[path="source_rule_discovery.rs"]
+mod source_rule_discovery;
 
 impl MeaningGraph{
  /// Evaluate exact current source-scoped content, not an asserted world
@@ -561,6 +563,17 @@ impl MeaningGraph{
  pub fn source_qualified_proofs_with_live_knowledge(&self,roots:&BTreeSet<String>,current_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>)->BTreeMap<String,Value>{
   source_composition_proof::evaluate_many(self,roots,current_pins,Some(knowledge),time)
  }
+ /// Independently qualify connected signed source rules, then execute
+ /// them to closure over the exact target source terms. No world facts
+ /// or newly inferred source observation are inserted into the graph.
+ pub fn infer_source_rules(&self,queries:&BTreeSet<String>,current_pins:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
+  source_rule_discovery::infer_many(self,queries,current_pins,target_pins,Some(knowledge),time,work,cancel,&Value::Null,self.admission_limit.unwrap_or(u64::MAX)).map(|(result,_)|result)
+ }
+ pub fn infer_source_rules_retained(&self,queries:&BTreeSet<String>,current_pins:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool,prior:&Value,bank_bytes:u64)->Result<(BTreeMap<String,Value>,Value),String>{
+  source_rule_discovery::infer_many(self,queries,current_pins,target_pins,Some(knowledge),time,work,cancel,prior,bank_bytes)
+ }
+ pub fn validate_source_rule_bank(bank:&Value)->Result<(),String>{source_rule_discovery::validate_bank(bank)}
+ pub fn surviving_source_rule_bank(bank:&Value,removed:&BTreeSet<String>)->Result<Value,String>{source_rule_discovery::surviving_bank(bank,removed)}
  pub fn source_qualified_proof_with_live_knowledge(&self,expression:&str,current_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>)->Option<Value>{
   source_composition_proof::evaluate(self,expression,current_pins,Some(knowledge),time)
  }
