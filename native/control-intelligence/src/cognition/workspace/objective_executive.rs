@@ -165,22 +165,65 @@ fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
     }
     Ok(l["actualAllOriginalSourceObligationsFulfilled"]==true)
 }
+fn substantive_evidence(a:&Value)->bool{
+    let nonempty=|v:&Value|v.as_array().is_some_and(|r|!r.is_empty())||v.as_object().is_some_and(|r|!r.is_empty())||v.as_str().is_some_and(|r|!r.trim().is_empty());
+    nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
+    a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten().any(|r|r["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty()))||
+    a["actualOriginalScopedContributions"].as_array().into_iter().flatten().any(|r|r["actualLocalProofComplete"]==true)||
+    nonempty(&a["execution"]["stageReceipts"])&&nonempty(&a["execution"]["results"])||
+    nonempty(&a["candidate"]["source"])||nonempty(&a["candidate"]["files"])
+}
+/// Diagnose the missing dependency of an actual original objective. These
+/// are evidence-bearing hypotheses, not a closed inventory of competencies.
+/// Unknown gaps remain open; a blocker supplies a route, not proof.
+fn gap_report(s:&Interaction,e:&Executive)->Value{
+    let a=&s.answers;let kind=s.blocker["kind"].as_str().unwrap_or("");
+    let unresolved=e.obligations.iter().filter(|o|o.required&&o.state!="fulfilled").map(|o|json!({"id":o.id,"originalSpan":o.original_span,"state":o.state,"evidenceDigests":o.evidence_digests})).collect::<Vec<_>>();
+    let mut hypotheses=Vec::new();
+    let mut add=|dimension:&str,basis:Value,alternative:&str|hypotheses.push(json!({"dimension":dimension,"observedBasis":basis,"proposedAlternative":alternative,"causeEstablished":false}));
+    if s.phase=="awaiting-action"{add("authority",json!({"phase":s.phase,"planKind":s.plan["kind"]}),"retain-pending-reviewed-action");}
+    if matches!(kind,"memory"|"resource"|"renewable-work-grant"|"interrupted"){
+        add("physical-computation",s.blocker.clone(),"resume-with-appropriate-physical-grant");
+    }
+    if matches!(kind,"linguistic-evidence"|"linguistic-acquisition")||s.meaning.is_null()&&e.structural_contract_digest.is_some(){
+        add("representation",json!({"blocker":s.blocker,"structure":e.structural_contract_digest,"competingInterpretations":s.interpretations.as_array().map_or(0,Vec::len)}),"reconsider-original-objective");
+    }
+    if matches!(kind,"expressive-knowledge"|"operational-acquisition")||s.meaning["act"]=="query"&&a["status"]=="unknown"{
+        add("knowledge-or-operation",json!({"blocker":s.blocker,"meaningAct":s.meaning["act"],"answerStatus":a["status"]}),"reviewed-native-acquisition-or-alternative-reasoning");
+    }
+    if e.obligations.iter().any(|o|o.required&&o.state=="conflicting"){
+        add("competing-evidence",json!({"unresolvedObligations":unresolved}),"preserve-and-reconsider-opposing-original-evidence");
+    }
+    if ledger(a).is_some()&&!unresolved.is_empty(){
+        add("source-proof-coverage",json!({"sourceLedger":ledger(a).map(|l|&l["actualAllOriginalSourceObligationsFulfilled"]),"unresolvedObligations":unresolved}),"renew-original-source-proof");
+    }
+    if a["execution"]["executionEstablished"]==false||a["candidate"]["state"]=="unresolved"||a["candidate"]["state"]=="blocked"{
+        add("execution-or-construction",json!({"executionState":a["execution"]["state"],"candidateState":a["candidate"]["state"],"unresolvedObligations":a["unresolvedObligations"]}),"reviewed-alternative-construction");
+    }
+    if !unresolved.is_empty()&&e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){
+        add("objective-composition",json!({"unresolvedObligations":unresolved}),"continue-unfulfilled-original-scopes");
+    }
+    drop(add);if hypotheses.is_empty()&&!unresolved.is_empty(){hypotheses.push(json!({"dimension":"undetermined","observedBasis":{"meaningAvailable":!s.meaning.is_null(),"sourceCoverageAvailable":ledger(a).is_some()},"proposedAlternative":"retain-unresolved-objective","causeEstablished":false}));}
+    json!({"schema":"asterion.control.actual-objective-gap/1","originalObjectiveSha256":e.original_text_sha256,"unresolvedObligations":unresolved,"hypotheses":hypotheses,"externalEffectsAuthorityChanged":false})
+}
+fn admits_reconsideration(s:&Interaction,e:&Executive)->bool{
+    if e.ordinary_reconsideration_attempted||!s.objective_analysis_authorized||!s.objective_analysis.is_null()||!matches!(s.phase.as_str(),"done"|"blocked"){return false;}
+    let gap=gap_report(s,e);let hypotheses=gap["hypotheses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if hypotheses.iter().any(|h|matches!(h["dimension"].as_str(),Some("authority"|"physical-computation"))){return false;}
+    let genuine_read_or_reviewed_goal=s.meaning["act"]=="query"||ledger(&s.answers).is_some()||!s.objective_catalog.is_null()||e.obligations.iter().filter(|o|o.required).count()>1;
+    genuine_read_or_reviewed_goal&&hypotheses.iter().any(|h|matches!(h["dimension"].as_str(),Some("representation"|"knowledge-or-operation"|"competing-evidence"|"source-proof-coverage"|"execution-or-construction"|"objective-composition")))
+}
 pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Value,String>{
     if s.phase=="deleted"{return Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"phase":"deleted","processingState":"deleted","answerState":"none","fulfillmentState":"deleted","objectiveComplete":false,"meaningfulAnswerDelivered":false,"answerSha256":Value::Null,"originalSource":"","originalTextSha256":sha(""),"obligations":[],"effectState":"none","verifiedExternalEffect":false,"qualificationState":"unqualified","independentlyDemonstratedCompetence":false,"successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"externalEffectsAuthorityChanged":false}));}
     ensure(s)?;refresh(s)?;
     let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);
     let a=&s.answers;
-    let nonempty=|v:&Value|v.as_array().is_some_and(|r|!r.is_empty())||v.as_object().is_some_and(|r|!r.is_empty())||v.as_str().is_some_and(|r|!r.trim().is_empty());
-    let source_evidence=nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
-        nonempty(&a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"])||
-        nonempty(&a["actualOriginalScopedContributions"])&&a["actualOriginalScopedContributions"].as_array().into_iter().flatten().any(|r|r["actualLocalProofComplete"]==true)||
-        nonempty(&a["execution"]["stageReceipts"])&&nonempty(&a["execution"]["results"])||
-        nonempty(&a["candidate"]["source"])||nonempty(&a["candidate"]["files"]);
+    let source_evidence=substantive_evidence(a);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let useful=!answer.trim().is_empty()&&(proof||source_evidence||s.phase=="done"&&!partial&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty()))&&!matches!(s.phase.as_str(),"deleted");
+    {let e=s.executive.as_mut().unwrap();let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;}
     let e=s.executive.as_mut().unwrap();
-    let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;
     let required=e.obligations.iter().filter(|o|o.required).count();
     // A proven single complete original operation retains its exact native
     // witness. It is not generalized to multiple source requests.
@@ -196,13 +239,15 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
         e.terminal_observed=true;
         if let Some(mechanism)=&e.selected_mechanism{let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}}
     }
+    let gap=gap_report(s,s.executive.as_ref().unwrap());
+    let e=s.executive.as_ref().unwrap();
     Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"originalSource":e.original_source,"originalTextSha256":e.original_text_sha256,"phase":s.phase,
         "processingState":processing,"answerState":answer_state,"fulfillmentState":fulfillment,"objectiveComplete":complete,
         "answerSha256":if answer.is_empty(){Value::Null}else{json!(sha(answer))},"meaningfulAnswerDelivered":useful,
         "effectState":effect,"verifiedExternalEffect":false,"qualificationState":"unqualified","independentlyDemonstratedCompetence":false,
         "successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"obligations":e.obligations,
         "originalStructuralContractDigest":e.structural_contract_digest,"actualSelectedMechanism":e.selected_mechanism,
-        "actualMechanismAttempts":e.attempts,"actualScopedContributionCount":e.contributions.len()+s.answers["actualOriginalScopedContributions"].as_array().map_or(0,Vec::len),
+        "actualMechanismAttempts":e.attempts,"actualCapabilityGap":gap,"actualScopedContributionCount":e.contributions.len()+s.answers["actualOriginalScopedContributions"].as_array().map_or(0,Vec::len),
         "externalEffectsAuthorityChanged":false}))
 }
 
@@ -224,7 +269,7 @@ fn apply_compound(e:&mut Executive,a:&Value)->Result<(),String>{
 }
 fn contribution(s:&mut Interaction,scope:Option<[usize;2]>,proof:bool)->Value{
     json!({"originalScope":scope,"meaning":std::mem::take(&mut s.meaning),"answers":std::mem::take(&mut s.answers),
-        "interpretations":std::mem::take(&mut s.interpretations),"responses":std::mem::take(&mut s.responses),
+        "interpretations":std::mem::take(&mut s.interpretations),"responses":std::mem::take(&mut s.responses),"responseMeanings":std::mem::take(&mut s.response_meanings),"responseIndex":std::mem::take(&mut s.response_index),
         "plan":std::mem::take(&mut s.plan),"capabilityPlans":std::mem::take(&mut s.capability_plans),"blocker":std::mem::take(&mut s.blocker),
         "actualLocalProofComplete":proof,"processingPhase":s.phase,"language":s.language,"sourceKnowledgeRevision":s.knowledge.revision,
         "actualOriginalSource":s.source,"actualOriginalScopeSha256":sha(&s.text)})
@@ -256,7 +301,7 @@ fn load_next(s:&mut Interaction)->Result<bool,String>{
 }
 fn restore(s:&mut Interaction,mut root:Value){
     s.meaning=std::mem::take(&mut root["meaning"]);s.answers=std::mem::take(&mut root["answers"]);s.interpretations=std::mem::take(&mut root["interpretations"]);s.responses=root["responses"].as_array().cloned().unwrap_or_default();
-    s.plan=std::mem::take(&mut root["plan"]);s.capability_plans=std::mem::take(&mut root["capabilityPlans"]);s.blocker=std::mem::take(&mut root["blocker"]);s.phase=root["processingPhase"].as_str().unwrap_or("done").to_owned();
+    s.response_meanings=root["responseMeanings"].as_array().cloned().unwrap_or_default();s.response_index=root["responseIndex"].as_u64().and_then(|v|usize::try_from(v).ok()).unwrap_or_default();s.plan=std::mem::take(&mut root["plan"]);s.capability_plans=std::mem::take(&mut root["capabilityPlans"]);s.blocker=std::mem::take(&mut root["blocker"]);s.phase=root["processingPhase"].as_str().unwrap_or("done").to_owned();
 }
 /// A specialist completing a local source computation is not a terminal
 /// decision for the entire original objective. Use the actual root source
@@ -308,13 +353,21 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     }
     if s.executive.as_ref().is_some_and(|e|e.ordinary_reconsideration_attempted&&e.original_contribution.is_some()){
         let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();
-        let earlier=prior["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-        let later=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-        if !earlier.is_empty()&&!later.contains(&earlier){s.responses.insert(0,json!({"text":earlier,"basis":"retained-earlier-source-grounded-contribution"}));}
-        if s.answers.is_object(){s.answers["actualPriorObjectiveContribution"]=prior;}return Ok(());
+        let ledger_improvement={let e=s.executive.as_mut().unwrap();let before=e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled").count();apply_ledger(e,&s.answers,0)?;apply_compound(e,&s.answers)?;let after=e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled").count();after>before};
+        let prior_supported=prior["actualLocalProofComplete"]==true||substantive_evidence(&prior["answers"]);
+        let alternate_supported=local_complete||ledger_improvement||substantive_evidence(&s.answers);
+        // Keep the better source-bound result when a re-read yields only
+        // unsupported prose. Opposing candidate evidence remains available
+        // but is not concatenated into a seemingly settled answer.
+        if prior_supported&&!alternate_supported&&s.phase!="awaiting-action"{
+            let alternative=contribution(s,None,false);restore(s,prior);
+            if s.answers.is_object(){s.answers["actualUnsuccessfulObjectiveReconsideration"]=alternative;}
+        }else if s.answers.is_object(){s.answers["actualPriorObjectiveContribution"]=prior;}
+        return Ok(());
     }
     if s.phase=="awaiting-action"{return Ok(());}
-    let can_reconsider=s.objective_analysis_authorized&&s.objective_analysis.is_null();
+    let can_reconsider=s.executive.as_ref().is_some_and(|e|admits_reconsideration(s,e));
+    let resource_admitted=super::interaction_admission_extent(s)?.saturating_mul(8)<=grant["memoryBytes"].as_u64().unwrap_or(64<<20).saturating_mul(7)/8;
     let mut reconsider=false;
     {
         let e=s.executive.as_mut().unwrap();apply_ledger(e,&s.answers,0)?;apply_compound(e,&s.answers)?;
@@ -324,12 +377,13 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         if e.original_contribution.is_some(){return Ok(());}
         let scopes=if e.independent_scope_attempted{vec![]}else{question_scopes(e)};
         if scopes.is_empty(){
-            if required>1&&can_reconsider&&!e.ordinary_reconsideration_attempted{e.ordinary_reconsideration_attempted=true;reconsider=true;}else{return Ok(());}
+            if can_reconsider&&resource_admitted&&!e.ordinary_reconsideration_attempted{e.ordinary_reconsideration_attempted=true;reconsider=true;}else{return Ok(());}
         }else{e.independent_scope_attempted=true;e.deferred_source_scopes=scopes;}
     }
-    let prior=contribution(s,None,local_complete);s.executive.as_mut().unwrap().original_contribution=Some(prior);
+    let diagnosis=gap_report(s,s.executive.as_ref().unwrap());
+    let mut prior=contribution(s,None,local_complete);prior["actualGapBeforeAlternative"]=diagnosis; s.executive.as_mut().unwrap().original_contribution=Some(prior);
     if reconsider{
-        if objective_understanding::begin(s,false){s.objective_analysis["actualPriorPartialObjectiveEvidenceRetained"]=true;selected(s,"common-native-objective-reconsideration");return Ok(());}
+        if objective_understanding::begin(s,false){s.objective_analysis["actualPriorPartialObjectiveEvidenceRetained"]=true;s.objective_analysis["actualGapBeforeAlternative"]=s.executive.as_ref().unwrap().original_contribution.as_ref().unwrap()["actualGapBeforeAlternative"].clone();selected(s,"common-native-objective-reconsideration");return Ok(());}
         let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();restore(s,prior);return Ok(());
     }
     load_next(s)?;Ok(())

@@ -43,6 +43,12 @@ final class AssistantArtifact {
         if(filename.isBlank()||filename.equals(".")||filename.equals(".."))throw new IllegalArgumentException("source_name");
         return new AssistantArtifact(filename,"text/plain",source.getBytes(StandardCharsets.UTF_8));
     }
+    static AssistantArtifact nativeDocument(String filename,String mime,byte[] source){
+        if(!AssistantNativeDocx.MIME.equals(mime)||filename==null||!filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*\\.docx")||source==null||source.length==0)throw new IllegalArgumentException("exact native document bytes required");
+        return new AssistantArtifact(filename,mime,source.clone());
+    }
+    String digest(){try{return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}catch(Exception unavailable){throw new IllegalStateException(unavailable);}}
+    boolean same(AssistantArtifact other){return other!=null&&filename.equals(other.filename)&&mime.equals(other.mime)&&MessageDigest.isEqual(bytes,other.bytes);}
     byte[] data(){return bytes.clone();}
     int size(){return bytes.length;}
     boolean verified(byte[] actual){return actual!=null&&MessageDigest.isEqual(bytes,actual);}

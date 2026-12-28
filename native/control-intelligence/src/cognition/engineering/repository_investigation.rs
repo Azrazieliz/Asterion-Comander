@@ -6,6 +6,8 @@ use super::{digest,nonempty,repository,resident_bytes,repository_autodiscovery::
 #[path="repository_effect_graph.rs"] mod repository_effect_graph;
 #[path="repository_owned_object_protocol.rs"] mod owned_object_protocol;
 #[path="repository_static_semantic_invariants.rs"] mod static_semantic_invariants;
+#[path="repository_static_goal_architecture.rs"] mod static_goal_architecture;
+pub(super) fn static_goal(snapshot:&Value,index:&Value,objective:&str,grant:&Value,permit_draft:bool,b:&mut super::transfer_learning::Budget,c:&AtomicBool)->Result<Value,String>{static_goal_architecture::analyze(snapshot,index,objective,grant,permit_draft,b,c)}
 pub(super) fn static_diagnosis(snapshot:&Value,index:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{static_semantic_invariants::analyze(snapshot,index,objective,grant,c)}
 pub(super) fn static_diagnosis_budget(snapshot:&Value,index:&Value,objective:&str,memory:u64,b:&mut super::transfer_learning::Budget,c:&AtomicBool)->Result<Value,String>{static_semantic_invariants::analyze_with_budget(snapshot,index,objective,memory,b,c)}
 pub(super) fn object_protocol(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool)->Result<Option<Value>,String>{owned_object_protocol::investigate(q,objective,discovery,c)}
@@ -108,10 +110,17 @@ pub(super) fn impact(index:&Value,objective:&str,c:&AtomicBool)->Result<Value,St
   "rankedSourceSlice":ranked,"ambiguousRelevantLinks":relevant_ambiguity,"runtimeBindingEstablished":false,"defectEstablished":false,
   "ownerSuppliedEntryPoints":false,"generalRepositoryComprehensionEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
+fn finish_impact(q:&Value,snapshot:&Value,index:&Value,objective:&str,c:&AtomicBool)->Result<Value,String>{
+ let mut result=impact(index,objective,c)?;let mut budget=super::transfer_learning::Budget::new(q)?;
+ result["originalSourceEffectControlFlow"]=match effect_graph(snapshot,objective,q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20),c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalEffectControlFlowUnresolved":e})};
+ result["actualOriginalStaticSemanticArchitecture"]=match budget.investigation_slice(3){Ok(mut child)=>{let actual=static_diagnosis_budget(snapshot,index,objective,q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20),&mut child,c);budget.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})}},Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})};
+ result["actualOriginalGoalStaticArchitecture"]=match static_goal(snapshot,index,objective,&q["grant"],false,&mut budget,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticGoalArchitectureUnresolved":e})};
+ result["actualOriginalCompilerDiagnosticAlternativeAvailable"]=json!(true);result["complete"]=json!(true);result["receipt"]=budget.receipt();Ok(result)
+}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=nonempty(q,"objective")?;let snapshot=&q["snapshot"];
  if let Some(index)=q.get("index").filter(|v|v.is_object()){
-  repository::validate_completed_index(snapshot,index,c)?;let mut result=impact(index,&objective,c)?;result["originalSourceEffectControlFlow"]=effect_graph(snapshot,&objective,q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20),c)?;result["actualOriginalStaticSemanticArchitecture"]=match static_diagnosis(snapshot,index,&objective,&q["grant"],c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})};result["actualOriginalCompilerDiagnosticAlternativeAvailable"]=json!(true);return Ok(result);
+  repository::validate_completed_index(snapshot,index,c)?;return finish_impact(q,snapshot,index,&objective,c);
  }
  let mut request=json!({"snapshot":snapshot,"grant":q["grant"]});
  if let Some(cp)=q.get("checkpoint"){request["checkpoint"]=cp.clone();}
@@ -119,5 +128,5 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  if index["complete"]!=true{return Ok(json!({"state":"suspended","complete":false,"checkpoint":index["checkpoint"],"blocker":index["blocker"],"indexProgress":index["progress"],"publicationAuthorized":false}));}
  // Preserve the reusable original index in the result. Subsequent repair
  // can reuse these exact byte pins rather than repeating repository intake.
- let mut result=impact(&index,&objective,c)?;result["originalSourceEffectControlFlow"]=effect_graph(snapshot,&objective,q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20),c)?;result["actualOriginalStaticSemanticArchitecture"]=match static_diagnosis(snapshot,&index,&objective,&q["grant"],c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})};result["actualOriginalCompilerDiagnosticAlternativeAvailable"]=json!(true);result["complete"]=json!(true);result["sourceIndex"]=index;Ok(result)
+ let mut result=finish_impact(q,snapshot,&index,&objective,c)?;result["sourceIndex"]=index;Ok(result)
 }

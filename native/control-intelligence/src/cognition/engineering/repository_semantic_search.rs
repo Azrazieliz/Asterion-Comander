@@ -10,7 +10,7 @@ use syn::{spanned::Spanned,visit::{self,Visit},Item};
 #[path="repository_document_semantics.rs"] pub(super) mod documented;
 #[path="repository_missing_declaration_contract.rs"] mod missing_contract;
 pub(super) use missing_contract::construct_intrinsic_body;
-pub(super) use missing_contract::static_documentary_body_draft;
+pub(super) use missing_contract::{static_documentary_body_draft,static_missing_body_set};
 #[path="repository_reference_role_alignment.rs"] mod reference_alignment;
 #[path="repository_reference_mechanism_repair.rs"] mod reference_mechanism;
 #[path="repository_internal_source_consensus.rs"] mod internal_source_consensus;

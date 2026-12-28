@@ -19,6 +19,18 @@ fn assemble(snapshot:&Value,drafts:&[Draft])->Result<(Value,Value),String>{let m
  }
  let candidate_digest=digest("control.original-documentary-joint-missing-source-transaction",&json!(edits))?;candidate["revision"]=json!(format!("isolated-original-typed-joint-missing-bodies:{candidate_digest}"));let proposal=if drafts.len()==1&&edits.len()==1&&drafts[0].routes.import.is_none(){let d=&drafts[0];let e=&edits[0];json!({"state":"source-proposed","language":d.declaration.language,"sourcePath":d.path,"entry":d.declaration.entry["symbol"],"beforeSha256":e["beforeSha256"],"afterSha256":e["afterSha256"],"replacementSource":e["replacementSource"],"patch":{"startByte":d.a,"endByte":d.z,"before":d.before,"after":d.body},"candidateDigest":candidate_digest,"nativeAuthoredSource":true,"actualOriginalDeclaredMissingBody":true,"written":false,"publicationAuthorized":false})}else{json!({"state":"source-proposed","schema":"asterion.control.interprocedural-source-set/1","candidateDigest":candidate_digest,"sourceEdits":edits,"nativeAuthoredSource":true,"actualOriginalDeclaredMissingBodies":drafts.len(),"written":false,"publicationAuthorized":false,"originalSnapshotModified":false})};Ok((candidate,proposal))
 }
+/// Independent static construction of exact missing original bodies. Every
+/// draft and its source-owned dependency route is retained, whether or not
+/// the internal interpreter can re-open this whole project. No execution
+/// or qualification occurs in this route.
+pub(in super::super::super) fn static_draft_set(snapshot:&Value,targets:&[(source_port_inventory::Declaration,Value,Vec<Value>)],memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ let mut drafts=vec![];let mut blockers=vec![];
+ for(d,signature,rules)in targets{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original static source construction".into());}match draft(snapshot,d,signature,rules,memory,c)?{Some(v)=>drafts.push(v),None=>blockers.push(json!({"sourceDeclaration":d.name,"originalEntry":d.entry,"actualOriginalBodyNotAnAdmittedExplicitPlaceholderOrCompleteRequirementUnresolved":true}))}}
+ if drafts.is_empty(){return Ok(None);}
+ let (candidate,proposal)=assemble(snapshot,&drafts)?;
+ let mut roles=vec![];for d in &drafts{roles.push(json!({"originalSourceIdentity":d.declaration.name,"originalEntry":d.declaration.entry,"originalTypedSignature":d.signature,"originalDocumentaryRules":d.rules,"originalCompleteGuardProof":d.proof,"actualConstructedOwnedCallDependencies":d.routes.evidence,"actualConstructedSourceExceptionDependencies":d.exceptions.evidence()}));}
+ Ok(Some(json!({"candidateSnapshot":candidate,"sourceProposal":proposal,"actualConstructedSourceRoles":roles,"actualUnresolvedAdditionalSourceRoles":blockers,"actualOriginalSourcePreimagesVerified":true,"actualOriginalSourceManifest":source_port_inventory::manifest(snapshot)?,"actualCandidateSourceManifest":source_port_inventory::manifest(&candidate)?,"actualNativeInterpreterExecutionRequired":false,"actualHostCompilationEstablished":false,"actualIndependentOriginalBehaviorEstablished":false,"candidateNotYetCompiledOrExecuted":true,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
+}
 fn output_matches(shape:&Value,want:&Value,got:&Value)->bool{want==got||shape["kind"]=="number"&&want.as_f64().zip(got.as_f64()).is_some_and(|(a,b)|a.is_finite()&&b.is_finite()&&a==b)}
 type OriginalDeclarations=BTreeMap<String,(Value,Value)>;
 struct HelperContext<'a>{original:&'a Value,known_rules:&'a BTreeMap<String,Vec<Value>>,declarations:&'a OriginalDeclarations,ports:BTreeMap<String,source_port_inventory::Port>,observations:Vec<Value>,active:BTreeSet<String>,memory:u64}

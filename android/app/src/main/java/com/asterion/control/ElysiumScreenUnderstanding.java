@@ -52,6 +52,7 @@ final class ElysiumScreenUnderstanding {
         private byte[] encoded,decodedRaster;
         private String decodedRasterPin,sourceCacheScope,activeInvocation;
         private boolean sourceCacheRegistered;
+        private final ControlSourceVisualObjectiveEvidence.FrozenTransport rawTransport=new ControlSourceVisualObjectiveEvidence.FrozenTransport();
         private long sourceGeneration,turnGeneration;
         private String conversation(){return "elysium-screen:"+frameIdentity;}
         private synchronized String prepareSourceCache(BooleanSupplier cancelled)throws Exception{
@@ -65,7 +66,7 @@ final class ElysiumScreenUnderstanding {
             return sourceCacheScope;
         }
         private void retireSourceCache(){
-            String old=sourceCacheScope;sourceCacheScope=null;sourceCacheRegistered=false;sourceGeneration++;
+            String old=sourceCacheScope;sourceCacheScope=null;sourceCacheRegistered=false;sourceGeneration++;rawTransport.retire();
             if(old==null)return;CURRENT_SOURCE_CACHE_LEASES.remove(conversation(),old);
             try{NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.elysium.retire_source_lease").put("sourcePacketLease",old));}catch(Exception|LinkageError unavailable){/* No subsequent request can reuse this generation. */}
         }
@@ -164,6 +165,7 @@ final class ElysiumScreenUnderstanding {
         }
         private Object trackingScope;
         private final HashSet<String> utteranceSources=new HashSet<>(),acquiredAnalyses=new HashSet<>();
+        private final HashSet<String> activeTurnAnalyses=new HashSet<>();
         private Lease(Context app,CaptureService.Frame frame,ControlScreenContext.Session capture,long captureSession){
             this.app=app.getApplicationContext();this.capture=capture;this.captureSession=captureSession;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
             originalWidth=frame.nativeWidth;originalHeight=frame.nativeHeight;expectedWidth=frame.width;expectedHeight=frame.height;
@@ -176,7 +178,7 @@ final class ElysiumScreenUnderstanding {
         }
         @Override public synchronized void close(){
             if(closed)return;closed=true;cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
-            if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;trackingScope=null;
+            if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;trackingScope=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
             if(!current()){close();throw new InterruptedException("elysium_screen_observation_revoked");}if(cancelled.getAsBoolean())throw new InterruptedException("elysium_screen_observation_revoked");
@@ -194,13 +196,17 @@ final class ElysiumScreenUnderstanding {
         private String nativeObjectiveKey(String question){return "native-visual:"+question.strip().toLowerCase(java.util.Locale.ROOT);}
         private void nativeVisual(JSONObject original,byte[] rgb,int w,int h,String shapedPin,String question,BooleanSupplier cancelled)throws Exception{
             String key=nativeObjectiveKey(question);
-            synchronized(this){check(cancelled);if(acquiredAnalyses.contains(key))return;}
-            ControlSourceVisualObjectiveEvidence.Result result=ControlSourceVisualObjectiveEvidence.inspectDecoded(rgb,w,h,shapedPin,question,()->cancelled.getAsBoolean()||!current());
+            final String lease,invocation;
+            synchronized(this){check(cancelled);if(acquiredAnalyses.contains(key)||!activeTurnAnalyses.add(key))return;String scope=prepareSourceCache(cancelled);lease=sourceCacheRegistered?scope:null;invocation=activeInvocation;}
+            ControlSourceVisualObjectiveEvidence.Result result=ControlSourceVisualObjectiveEvidence.inspectFrozen(rgb,w,h,shapedPin,question,rawTransport,lease,invocation,()->cancelled.getAsBoolean()||!current());
             synchronized(this){check(cancelled);long remaining=additionalSourceBudget();
-                java.util.ArrayList<JSONObject> added=new java.util.ArrayList<>();
-                for(JSONObject p:result.sources()){String root=p.getString("sourceRoot");long bytes=sourceBytes(p);if(nativeVisualSources.containsKey(root)||semanticPairSources.containsKey(root)||bytes>remaining)continue;remaining-=bytes;added.add(p);}
+                java.util.ArrayList<JSONObject> added=new java.util.ArrayList<>();boolean deferred=result.sourceObservationDeferred();
+                for(JSONObject p:result.sources()){String root=p.getString("sourceRoot");if(nativeVisualSources.containsKey(root)||semanticPairSources.containsKey(root))continue;long bytes=sourceBytes(p);if(bytes>remaining){deferred=true;continue;}remaining-=bytes;added.add(p);}
                 ControlSourceVisualObjectiveEvidence.bindSameRaster(original,result.sameDecodedRaster(),added);
-                for(JSONObject p:added)nativeVisualSources.put(p.getString("sourceRoot"),p);if(!added.isEmpty()||result.sources().isEmpty())acquiredAnalyses.add(key);
+                for(JSONObject p:added)nativeVisualSources.put(p.getString("sourceRoot"),p);
+                // No evidence because a memory/observer grant was exhausted
+                // is not a completed source qualification or cached absence.
+                if(!deferred)acquiredAnalyses.add(key);
             }
         }
         private JSONObject inspect(String question,BooleanSupplier cancelled)throws Exception{
@@ -307,7 +313,7 @@ final class ElysiumScreenUnderstanding {
             synchronized(this){check(cancelled);
                 invocation=voicePcm!=null&&formingVoice!=null&&formingVoice.pcm().epoch()==voicePcm.epoch()&&formingVoice.text().equals(question)?formingVoice.invocation():"elysium-screen-"+UUID.randomUUID();
                 if(activeInvocation!=null&&!activeInvocation.equals(invocation))signalInvocation(activeInvocation);
-                generation=++turnGeneration;activeInvocation=invocation;
+                generation=++turnGeneration;activeInvocation=invocation;activeTurnAnalyses.clear();
             }
             BooleanSupplier currentTurn=()->cancelled.getAsBoolean()||!currentInvocation(invocation,generation);
             try{return askCurrent(question,voicePcm,nativeRevision,previousInterruption,currentTurn,engine,invocation);}

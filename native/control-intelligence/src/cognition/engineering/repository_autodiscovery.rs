@@ -205,9 +205,19 @@ pub(super) fn run_with_documentary(q:&Value,c:&AtomicBool)->Result<Value,String>
  if let Some(result)=partial{if result["editableCandidateArtifact"].is_object(){out["actualPriorUnqualifiedDocumentaryCandidate"]=result["editableCandidateArtifact"].clone();}}
  Ok(out)
 }
+fn begin_static_fallback(q:&Value,prior:Value)->Result<Value,String>{
+ let state=json!({"schema":"asterion.control.source-autodiscovered-repair-cursor/1","inputDigest":pin(q)?,"phase":"static-index","staticPriorOutcome":prior,"child":null,"selected":[],"evaluated":[],"ambiguity":[]});
+ suspended(&state,Value::Null)
+}
+/// The exact native importer is an optional investigative instrument, not
+/// an eligibility condition for the original repository. Preserve its prior
+/// outcome and independently continue through source structure, original
+/// requirements and reviewed actual compiler diagnostic alternatives.
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let prior=q["checkpoint"]["state"]["actualPriorDocumentaryInvestigation"].clone();
- let mut out=run_inner(q,c)?;
+ let already_static=q["checkpoint"]["state"]["phase"]=="static-index";
+ let mut out=match run_inner(q,c){Ok(v)=>v,Err(e)if !already_static&&q["snapshot"]["files"].as_array().is_some_and(|v|!v.is_empty())&&q["probeObjective"].as_str().is_some_and(|v|!v.trim().is_empty())&&["E_UNSUPPORTED","E_EXECUTION","E_TYPE","E_SOURCE"].iter().any(|p|e.starts_with(p))=>begin_static_fallback(q,json!({"state":"native-original-source-runtime-investigation-unresolved","actualNativeImporterOrInterpreterBlocker":e,"objectiveComplete":false}))?,Err(e)=>return Err(e)};
+ if !already_static&&out["complete"]==true&&out["objectiveComplete"]!=true&&out["candidateSnapshot"].is_null()&&out["candidate"].is_null()&&out["sourceProposal"].is_null()&&out["actualOriginalGoalStaticArchitecture"].is_null(){out=begin_static_fallback(q,out)?;}
  if prior.is_object(){retain_documentary_diagnostic(&mut out,&prior)?;}Ok(out)
 }
 fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
@@ -236,6 +246,28 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{return suspended(&s,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
  let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(available);
  match s["phase"].as_str(){
+  Some("static-index")=>{
+   // Reuse a completed reviewed source index when supplied; otherwise
+   // continue the exact independent structural index in renewable quanta.
+   // Native importer failure is preserved verbatim in the final report.
+   let index=if let Some(v)=q.get("index").filter(|v|v.is_object()){repository::validate_completed_index(&q["snapshot"],v,c)?;v.clone()}else{
+    let mut request=json!({"snapshot":q["snapshot"],"grant":{"memoryBytes":available,"work":grant["work"].as_u64().unwrap_or(32)}});
+    if s["child"].is_object(){request["checkpoint"]=s["child"].clone();}
+    let result=repository::index(&request,c)?;
+    if result["complete"]!=true{s["child"]=result["checkpoint"].clone();let mut blocker=result["blocker"].clone();super::include_parent_memory(&mut blocker,held);return suspended(&s,blocker);}
+    result
+   };
+   let mut report=s["staticPriorOutcome"].clone();if !report.is_object(){return Err("E_INTEGRITY: original native investigation fallback outcome missing".into());}
+   report["schema"]=json!("asterion.control.source-autodiscovered-repair/1");report["originalObjective"]=json!(objective);report["complete"]=json!(true);report["objectiveComplete"]=json!(false);report["actualOriginalStaticSourceIndexEstablished"]=json!(true);report["actualOriginalCompilerDiagnosticAlternativeAvailable"]=json!(true);report["actualNativeImporterRequiredForOriginalSourceInvestigation"]=json!(false);
+   report["actualOriginalRepositoryImpact"]=super::repository_investigation::impact(&index,objective,c)?;
+   let mut budget=super::transfer_learning::Budget::new(&json!({"grant":grant}))?;
+   report["actualOriginalStaticSemanticArchitecture"]=match budget.investigation_slice(3){Ok(mut child)=>{let actual=super::repository_investigation::static_diagnosis_budget(&q["snapshot"],&index,objective,available,&mut child,c);budget.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})}},Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})};
+   let goal=match super::repository_investigation::static_goal(&q["snapshot"],&index,objective,&grant,q["diagnoseOnly"]!=true,&mut budget,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticGoalArchitectureUnresolved":e})};
+   if let Some(alternative)=goal.get("actualOriginalStaticJointSourceConstructionAlternative").filter(|x|x["candidateSnapshot"]["files"].as_array().is_some_and(|f|!f.is_empty())){
+     report["state"]=json!("native-original-static-joint-source-candidate-unverified");report["candidateSnapshot"]=alternative["candidateSnapshot"].clone();report["sourceProposal"]=alternative["sourceProposal"].clone();report["actualOriginalSourcePreimagesVerified"]=json!(true);report["actualStaticCandidateRequiresReviewedCompilerAndFreshIndependentBehavior"]=json!(true);
+   }else{report["state"]=json!("native-original-static-repository-investigation-unresolved-runtime");}
+   report["actualOriginalGoalStaticArchitecture"]=goal;report["actualIndependentOriginalMeaningEstablished"]=json!(false);report["productionActivationAuthorized"]=json!(false);report["publicationAuthorized"]=json!(false);report["externalEffectsAuthorized"]=json!(false);report["receipt"]=budget.receipt();return Ok(report)
+  }
   Some("compact-index")=>{
    let (ordered,manifest,pin)=repository::snapshot_index_identity(&q["snapshot"],c)?;
    if s["indexDigest"]!=pin||s["sourceManifestEntries"]!=json!(manifest.len()){return Err("E_REVISION: original compact source manifest changed".into())}

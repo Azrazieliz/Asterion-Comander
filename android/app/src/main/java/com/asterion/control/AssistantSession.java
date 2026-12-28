@@ -837,7 +837,7 @@ final class AssistantSession {
                         if(delivered&&!stopped){
                             if(!(specialistImageOnly&&"completed".equals(measurementState)))response.associateNativeOutcome(shown,answer);
                             if(shown.exactActionProposal()&&!actionDigest.isEmpty())response.nativeActionProposalDigest=actionDigest;
-                            response.nativeVisual=nativeVisual;response.nativePublication=nativePublication;response.nativeWholeProjectProposal=wholeProject;
+                            response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;
                             response.nativeResponseLanguage=answer.equals(nativeSpeechText)?nativeSpeechLanguage:"";
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
                             if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
@@ -981,7 +981,7 @@ final class AssistantSession {
                         (!request.isCancelled()?priorReferenceNote:"")+
                         (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":"")+
                         (incompleteWorkRecall&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
-                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actualActionDigest;response.nativeVisual=nativeVisual;response.nativePublication=nativePublication;response.nativeWholeProjectProposal=wholeProject;response.nativeResponseLanguage=shown.meaningful()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";}
+                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actualActionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;response.nativeResponseLanguage=shown.meaningful()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";}
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.
                     if(delivered&&conversation==target&&project.equals(target.project)&&scope.equals(transientConversation)
@@ -1214,7 +1214,7 @@ final class AssistantSession {
             main.post(()->{if(activeRequest!=request)return;activeRequest=null;
                 ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
                 if(conversation!=owner||!owner.update(generation,shown.text(),shown.state()))return;
-                if(!request.isCancelled()){response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actionDigest;response.nativeVisual=nativeVisual;response.nativePublication=nativePublication;response.nativeResponseLanguage=shown.meaningful()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";}
+                if(!request.isCancelled()){response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeResponseLanguage=shown.meaningful()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";}
                 status=shown.settledLabel("Retained native objective fulfilled","Retained work remains unresolved");save(app);changed();});
         }catch(Exception|LinkageError failure){
             boolean unavailable=missingRetainedTurn(failure);

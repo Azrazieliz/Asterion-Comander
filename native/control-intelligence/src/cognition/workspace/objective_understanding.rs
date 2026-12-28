@@ -132,7 +132,7 @@ fn try_source_meaning(s:&mut Interaction,model:&control_language_structure::Stru
 /// source roles, lexical evidence and owner confirmation are still required.
 fn try_joint_source_meaning(s:&mut Interaction,model:&control_language_structure::StructureModel,semantic:&control_language_structure::semantic_graph::SemanticGraphModel,result:&Value,memory:u64,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"auto"|"en")||result["structure"]["sentenceRoots"].as_array().is_some_and(|r|r.len()!=1){return Ok(false);}
-    let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
+    let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;if lattice["actualQualifiedRoleConditionedGrammarSearch"].is_object(){s.objective_analysis["actualQualifiedRoleConditionedGrammarSearch"]=lattice["actualQualifiedRoleConditionedGrammarSearch"].clone();}
     let bank=joint_meaning::bank(s,model)?;let admitted=s.learning.source_semantic.admitted();
     let mut aggregate=None::<Value>;let mut accepted=vec![];let mut evaluated=0usize;let mut dedup=BTreeSet::new();
     for row in lattice["hypotheses"].as_array().into_iter().flatten(){
@@ -151,7 +151,7 @@ fn try_joint_source_meaning(s:&mut Interaction,model:&control_language_structure
             // from different dependency candidates are not calibrated; do
             // not combine them with structural score into false certainty.
             let key=digest("control.joint-source-role-candidate",&json!({"meaning":reading["meaningHypothesis"],"roles":reading["resolvedRoles"],"unrepresented":reading["unrepresentedConstraints"]}))?;
-            if dedup.insert(key){let mut reading=reading.clone();reading["jointStructuralAlternative"]=json!({"candidateRank":evaluated,"tagLogScore":row["tagLogScore"],"transitionLogScore":row["transitionLogScore"],"originalSha256":lattice["originalSha256"],"independentActivationEstablished":false});accepted.push(reading);}
+            if dedup.insert(key){let mut reading=reading.clone();if graph["actualQualifiedRoleSearchEvidence"].is_object(){reading["actualNativeRoleConditionedGrammarProposal"]=graph["actualQualifiedRoleSearchEvidence"].clone();if reading["meaningHypothesis"].is_object(){reading["meaningHypothesis"]["actualNativeRoleConditionedGrammarProposal"]=graph["actualQualifiedRoleSearchEvidence"].clone();}}reading["jointStructuralAlternative"]=json!({"candidateRank":evaluated,"tagLogScore":row["tagLogScore"],"transitionLogScore":row["transitionLogScore"],"originalSha256":lattice["originalSha256"],"independentActivationEstablished":false});accepted.push(reading);}
         }
     }
     accepted.sort_by(|a,b|b["ownerConfirmable"].as_bool().cmp(&a["ownerConfirmable"].as_bool()).then_with(||b["jointScore"].as_i64().cmp(&a["jointScore"].as_i64())));

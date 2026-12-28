@@ -5,6 +5,24 @@
 //! trained transition model. Scores are hypotheses, not accepted meaning.
 use super::*;
 use std::{cell::RefCell,collections::VecDeque,marker::PhantomData,rc::Rc};
+mod role_conditioned;
+/// Current owner-reviewed learned role proposals are separate from the
+/// immutable original grammar cache. They are scoped to this exact current
+/// utterance and never retained across turns or outside the host-authorized
+/// native interaction. Nested source-clause use requires one exact original
+/// location, not string overlap with an unrelated utterance.
+#[derive(PartialEq,Eq)]struct RoleCacheKey{revision:String,model_instance:usize,offset:usize,text_digest:String,width:usize,maximum_graphs:usize,memory:u64}
+struct RoleCacheEntry{key:RoleCacheKey,value:Value,extent:u64}
+struct RoleScopeData{full:String,receipts:Vec<Value>,cached:RefCell<VecDeque<RoleCacheEntry>>}
+thread_local!{static ROLE_SCOPE:RefCell<Option<Rc<RoleScopeData>>>=RefCell::new(None);}
+pub struct QualifiedRoleScope{previous:Option<Rc<RoleScopeData>>,_marker:PhantomData<Rc<()>>}
+pub fn qualified_role_scope(original:&str,receipts:Vec<Value>)->QualifiedRoleScope{let data=if receipts.is_empty(){None}else{Some(Rc::new(RoleScopeData{full:original.into(),receipts,cached:RefCell::new(VecDeque::new())}))};let previous=ROLE_SCOPE.with(|s|s.replace(data));QualifiedRoleScope{previous,_marker:PhantomData}}
+impl Drop for QualifiedRoleScope{fn drop(&mut self){ROLE_SCOPE.with(|s|{s.replace(self.previous.take());});}}
+fn apply_role_scope(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,base:Value,c:&AtomicBool)->Result<Value>{
+ let Some(scope)=ROLE_SCOPE.with(|s|s.borrow().clone())else{return Ok(base);};if c.load(std::sync::atomic::Ordering::Acquire){scope.cached.borrow_mut().clear();cancelled(c)?;}let offset=if text==scope.full{0}else{let positions=scope.full.match_indices(text).map(|(i,_)|i).take(2).collect::<Vec<_>>();let [i]=positions.as_slice()else{return Ok(base);};*i};if !scope.receipts.iter().any(|r|r["actualCurrentQualifiedNativeRoleProjection"]["sourceLanguage"]==model.language){return Ok(base);}
+ let key=RoleCacheKey{revision:model.revision.clone(),model_instance:model as *const StructureModel as usize,offset,text_digest:hash(text.as_bytes()),width,maximum_graphs,memory};let budget=memory/32;{let mut cache=scope.cached.borrow_mut();while cache.iter().map(|r|r.extent).fold(0u64,u64::saturating_add)>budget{cache.pop_front();}if let Some(row)=cache.iter().find(|r|r.key==key){return Ok(row.value.clone());}}
+ let value=role_conditioned::augment(model,text,&scope.full,offset,&scope.receipts,width,maximum_graphs,memory,base,c)?;cancelled(c)?;let extent=(serde_json::to_vec(&value).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);if extent<=budget{let mut cache=scope.cached.borrow_mut();while cache.iter().map(|r|r.extent).fold(0u64,u64::saturating_add).saturating_add(extent)>budget{if cache.pop_front().is_none(){break;}}cache.push_back(RoleCacheEntry{key,value:value.clone(),extent});}Ok(value)
+}
 // Cache only within one exact native objective. A host-resident continuation
 // can preserve original lexical structure between renewable work slices;
 // a different request, source, model identity, permission context or an
@@ -34,7 +52,7 @@ fn cache_key(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,me
 // Source-segmentation profiles retain the stricter grant identity.
 fn same_computation(a:&SyntaxKey,b:&SyntaxKey)->bool{a==b||(a.budget_independent&&b.budget_independent&&a.revision==b.revision&&a.model_instance==b.model_instance&&a.source_digest==b.source_digest&&a.width==b.width&&a.maximum_graphs==b.maximum_graphs&&a.greedy==b.greedy)}
 /// Cache retention must fit alongside the estimated current syntax workspace.
-pub(crate) fn reserve_syntax_workspace(memory:u64,minimum:u64){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache_trim(&mut cache,cache_budget(memory).min(memory.saturating_sub(minimum)));});}
+pub(crate) fn reserve_syntax_workspace(memory:u64,minimum:u64){let spare=memory.saturating_sub(minimum);let has_roles=ROLE_SCOPE.with(|scope|scope.borrow().is_some());REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache_trim(&mut cache,cache_budget(memory).min(if has_roles{spare/2}else{spare}));});ROLE_SCOPE.with(|scope|{if let Some(data)=scope.borrow().as_ref(){let mut cache=data.cached.borrow_mut();let bound=cache_budget(memory).min(spare/2);while cache.iter().map(|r|r.extent).fold(0u64,u64::saturating_add)>bound{if cache.pop_front().is_none(){break;}}}});}
 #[derive(Clone)]struct Tagged{tags:Vec<usize>,score:f64}
 #[derive(Clone)]struct Parse{state:State,margins:Vec<i64>,score:f64,steps:usize}
 fn log_weights(scores:&[i64],indices:&[usize])->Vec<(usize,f64)>{
@@ -188,12 +206,12 @@ pub(crate) fn cached_greedy<F>(model:&StructureModel,text:&str,memory:u64,c:&Ato
 /// these graphs using their own lexical and proof requirements. Public calls
 /// outside that scope retain the complete conceptual diagnostic contract.
 pub fn analyze_hypotheses(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<Value>{
- if REQUEST_CACHE.with(|cache|cache.borrow().depth>0){let(mut value,_)=syntax(model,text,width,maximum_graphs,memory,c)?;value["conceptualProjectionDeferred"]=json!(true);Ok(value)}else{analyze_hypotheses_with_concepts(model,text,width,maximum_graphs,memory,c)}
+ if REQUEST_CACHE.with(|cache|cache.borrow().depth>0){let(value,_)=syntax(model,text,width,maximum_graphs,memory,c)?;let mut value=apply_role_scope(model,text,width,maximum_graphs,memory,value,c)?;value["conceptualProjectionDeferred"]=json!(true);Ok(value)}else{analyze_hypotheses_with_concepts(model,text,width,maximum_graphs,memory,c)}
 }
 /// Explicit full lexical/conceptual projection for objective meaning and the
 /// public diagnostic. Syntax search and candidate ranking remain identical.
 pub fn analyze_hypotheses_with_concepts(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<Value>{
- let(mut value,minimum)=syntax(model,text,width,maximum_graphs,memory,c)?;let graphs=value["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"]).collect::<Vec<_>>();let conceptual=match conceptual_roles::alternatives(model,&graphs,text,0,memory.saturating_sub(minimum).min(memory/4),c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>vec![]};if let Some(hypotheses)=value["hypotheses"].as_array_mut(){for(row,projection)in hypotheses.iter_mut().zip(conceptual){row["conceptualRoleHypotheses"]=projection;}}Ok(value)
+ let(value,minimum)=syntax(model,text,width,maximum_graphs,memory,c)?;let mut value=apply_role_scope(model,text,width,maximum_graphs,memory,value,c)?;let graphs=value["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"]).collect::<Vec<_>>();let conceptual=match conceptual_roles::alternatives(model,&graphs,text,0,memory.saturating_sub(minimum).min(memory/4),c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>vec![]};if let Some(hypotheses)=value["hypotheses"].as_array_mut(){for(row,projection)in hypotheses.iter_mut().zip(conceptual){row["conceptualRoleHypotheses"]=projection;}}Ok(value)
 }
 #[cfg(test)]mod cache_tests{
  use super::*;

@@ -105,6 +105,19 @@ fn samples(p:&Port,rules:&[Value],seed:usize,max:usize)->Vec<Value>{let shape=&p
  for i in seed..seed+32{for rule in rules{
   if let Some(x)=witness(p,rule,i){add(x.clone());for shaped in meaning::structured_witnesses(rule,&x){if source_projection::matches(&p.signature["inputProjection"],&shaped).ok()==Some(true)&&meaning::covers(rule,&shaped){add(shaped);}}}
  }if let Some(x)=generated(shape,i,0){for rule in rules{for shaped in meaning::structured_witnesses(rule,&x){if source_projection::matches(&p.signature["inputProjection"],&shaped).ok()==Some(true)&&meaning::covers(rule,&shaped){add(shaped);}}}add(x);}}out}
+/// Source-only original semantic requirement mapping, independent of all
+/// executable import/VM support. The exact source declaration catalogue
+/// represents typed hypotheses, never observed behavior.
+pub(in super::super) fn static_requirements(snapshot:&Value,objective:&str,declared:&[(source_port_inventory::Declaration,Value)],memory:u64,b:&mut Budget,c:&AtomicBool)->Result<(Vec<(source_port_inventory::Declaration,Value,Vec<Value>)>,Value),String>{
+ let docs=original_documentation::inventory(snapshot,memory/4,c)?;
+ let mut ports=BTreeMap::new();let mut catalog=vec![];
+ for(d,signature)in declared{if ports.insert(d.name.clone(),(d.entry.clone(),signature.clone())).is_some(){return Err("E_INTEGRITY: duplicate static original declaration identity".into());}
+ let projection=&signature["inputProjection"];let order=d.indexed["declaredValueSignature"]["parameters"].as_array().and_then(|rows|{let names=rows.iter().map(|r|r["name"].as_str().or_else(||r.as_str()).map(str::to_owned)).collect::<Option<Vec<_>>>()?;let fields=projection["shape"]["fields"].as_object()?;let unique=names.iter().collect::<BTreeSet<_>>();(names.len()==fields.len()&&unique.len()==names.len()&&names.iter().all(|n|fields.contains_key(n))).then_some(names)});
+ catalog.push(json!({"portIdentity":d.name,"entry":d.entry,"inputProjection":projection,"returnProjection":signature["returnProjection"],"parameterOrder":order,"originalExecutableBodyEstablished":false}));}
+ let req=source_requirements(objective,&docs,&ports,&catalog,c,b)?;
+ let targets=declared.iter().filter_map(|(d,s)|Some((d.clone(),s.clone(),req.by_port.get(&d.name)?.clone()))).collect::<Vec<_>>();
+ Ok((targets,req.receipt))
+}
 pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if !eligible(q){return Ok(None);}
  let objective=nonempty(q,"probeObjective")?;let mut b=Budget::new(q)?;b.memory(q)?;let m=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let s=&q["snapshot"];let hashes=source_hashes(s)?;
  let (ports,unlinked)=match documentary_inventory(s,m,c,&mut b){Ok(inventory)=>inventory,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>return Ok(None)};

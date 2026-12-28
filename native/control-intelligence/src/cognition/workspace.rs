@@ -158,7 +158,8 @@ pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Va
 mod cursor_cache;
 mod host_context_validation_cache;
 pub(crate) fn open_source_packet_lease(lease:&str)->bool{evidence::open_packet_scope(lease)}
-pub(crate) fn retire_source_packet_lease(lease:&str)->bool{let retired=evidence::retire_packet_scope(lease);visual_context_graph::retire_source_lease(lease);retired}
+pub(crate) fn source_packet_lease_current(lease:&str)->bool{evidence::packet_scope_current(lease)}
+pub(crate) fn retire_source_packet_lease(lease:&str)->bool{let retired=evidence::retire_packet_scope(lease);visual_context_graph::retire_source_lease(lease);super::source_visual_objective::retire_ephemeral_raster_scope(lease);retired}
 pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);host_context_validation_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
 /// Exact serialized extent without allocating a speculative full checkpoint
 /// byte vector for each admission/phase transition.
@@ -2458,6 +2459,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let host_identity=if q["cacheContinuation"]==true&&q["requestId"].as_str().is_some_and(|id|!id.is_empty()){Some(digest("control.interaction.native-syntax-scope",&json!([q["requestId"],s.source,s.id,s.input_bindings.get("text"),s.input_bindings.get("model"),s.input_bindings.get("reviewedSources"),s.input_bindings.get("discourse")]))?)}else{None};
     let _native_working_context=dialogue::native_working_context_scope();
     let mut syntax_scope=if let Some(id)=&host_identity{control_language_structure::joint_structure::exact_host_request_scope(id,q.get("checkpointReference").is_some())}else{control_language_structure::joint_structure::request_scope()};
+    let _current_qualified_role_scope=control_language_structure::joint_structure::qualified_role_scope(&s.text,s.evidence.current_qualified_native_role_priors(&s.text)?);
     let _visual_graph_request_scope=visual_context_graph::request_scope();
     let _visual_math_request_scope=control_perception_core::vision_narrative::exact_visual_computation_scope(q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20));
     let mut grant=q.get("grant").cloned().unwrap_or(json!({}));

@@ -25,14 +25,14 @@ impl Agenda{
     has_crop|=a["actualNativeOriginalCropLearnedRepresentation"]["schema"]=="asterion.control.native-original-crop-learned-representation/1";
     glyph|=a["actualOriginalPixelGlyphSequenceEvidence"].is_object();
     enrolled|=a["actualNativeEnrolledClassRankingAlternatives"].as_array().is_some_and(|x|!x.is_empty());
-    appearance|=a["actualOriginalMembershipAppearanceAndShapeWitness"].is_object()||a["actualOriginalRectangularSourceAppearance"].is_object()||a["actualSourceAppearanceReceipt"].is_object()||a["actualNativeCompositionalCropRoleCandidates"].as_array().is_some_and(|x|!x.is_empty());
+    appearance|=a["actualOriginalMembershipAppearanceAndShapeWitness"].is_object()||a["actualOriginalRectangularSourceAppearanceWitness"].is_object()||a["actualOriginalRectangularSourceAppearance"].is_object()||a["actualSourceAppearanceReceipt"].is_object()||a["actualNativeCompositionalCropRoleCandidates"].as_array().is_some_and(|x|!x.is_empty());
     panels|=a["actualOriginalPixelDiagramFramedRegion"].is_object()||a["actualOriginalSourceVisualPanel"].is_object()||a["actualOriginalDocumentVisualPanel"].is_object()||a["actualOriginalSourcePanelObservation"].is_object();
    }
    crops+=usize::from(has_crop);
    for c in &o.source_cues{let kind=c.authority.as_str();text|=kind.contains("text")||kind.contains("ocr")||kind.contains("glyph")||kind.contains("speech");attribution|=matches!(kind,"exact-selected-serialized-source-text"|"attributed-original-document-text"|"exact-original-prose-statement-context")||kind.contains("owner-attributed")||kind.contains("original-author-caption");}
   }
   attribution|=scene.hypotheses.iter().any(|h|h.status==Status::Attributed&&h.prior_transfer_id.is_none())||!super::source_scene_owner_roles::anchors(s).is_empty();
-  let structure=scene.relations.values().any(|r|matches!(r.relation,RelationKind::SourcePart|RelationKind::SourceConnection|RelationKind::EventParticipation)&&!r.source_facts.is_empty());
+  let structure=scene.relations.values().any(|r|!r.source_facts.is_empty()&&(matches!(r.relation,RelationKind::SourcePart|RelationKind::SourceConnection|RelationKind::EventParticipation)||observed_relation_meaning(scene,r).is_some_and(|m|!m.cross_scope)));
   let model_relations=scene.relations.values().any(|r|r.source_relation=="source-conditional-native-semantic-part"||r.source_relation.starts_with("source-conditional-native-compositional-role-relation"));
   let events=scene.relations.values().any(|r|matches!(r.relation,RelationKind::EventParticipation|RelationKind::RoleRecurrence))||scene.source_contexts.iter().any(|o|o.source_attributes.iter().any(|m|m["actualNativeSourceEvent"].is_object()));
   let prepared=&goal["actualPreparedOriginalNativeSourceGoalScopes"];let valid=prepared["schema"]=="asterion.control.prepared-original-native-source-goal-scopes/1"&&prepared["actualOriginalObjectiveSource"]==s.source&&prepared["actualOriginalObjectiveSha256"]==asterion_store::persistence::hash(objective.as_bytes());

@@ -582,8 +582,10 @@ public final class AssistantActivity extends Activity {
                         m.state.equals("completed")?artifact->exportArtifact(c,m,artifact):null));
                 }
                 if(!user&&(m.state.equals("completed")||m.state.equals("unresolved"))&&m.nativePublication!=null){
-                    AssistantArtifact publication=AssistantNativePublication.artifact(m.nativePublication);
-                    if(publication!=null){android.widget.Button export=new android.widget.Button(this);export.setText("Save editable publication");export.setOnClickListener(v->exportArtifact(c,m,publication));answer.addView(export);}
+                    for(AssistantNativePublication.Choice choice:AssistantNativePublication.choices(m)){
+                        android.widget.Button export=new android.widget.Button(this);export.setText(choice.label(!m.state.equals("completed")));
+                        export.setOnClickListener(v->exportNativePublication(c,m,choice));answer.addView(export);
+                    }
                 }
                 if(!m.state.equals("running")){
                     LinearLayout tools=DesignSystem.horizontal(this);
@@ -1672,12 +1674,26 @@ public final class AssistantActivity extends Activity {
             }catch(Exception unavailable){runOnUiThread(()->notice("The selected revision is no longer available."));}
         });
     }
-    private void exportArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact){
+    private void exportNativePublication(AssistantConversation owner,AssistantConversation.Message source,AssistantNativePublication.Choice choice){
+        if(!idle()||session.conversation!=owner||session.artifactExport.active())return;
+        try{session.artifactExportWork.execute(()->{
+            try{
+                AssistantArtifact exact=AssistantNativePublication.selectedArtifact(source,choice);
+                runOnUiThread(()->{
+                    if(!alive||session.conversation!=owner||!owner.messages.contains(source)||!AssistantNativePublication.choices(source).contains(choice))return;
+                    if(exact==null){notice("The selected editable publication draft could not be verified.");return;}
+                    exportArtifact(owner,source,exact,true);
+                });
+            }catch(Exception|OutOfMemoryError unavailable){runOnUiThread(()->notice("The exact selected publication artifact could not be admitted."));}
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("The local artifact selection is unavailable.");}
+    }
+    private void exportArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact){exportArtifact(owner,source,artifact,false);}
+    private void exportArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact,boolean publication){
         if(!idle()||session.conversation!=owner)return;
         if(session.artifactExport.active()){notice("Finish the current file selection or export first.");return;}
         AssistantArtifactExport.Attempt attempt=null;
         try{
-            attempt=session.artifactExport.open(owner,source,artifact);
+            attempt=session.artifactExport.open(owner,source,artifact,publication);
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(artifact.mime).addCategory(Intent.CATEGORY_OPENABLE);
             intent.putExtra(Intent.EXTRA_TITLE,artifact.filename);
             artifactOutcomeLost=false;renderArtifactStatus(owner);
@@ -1714,9 +1730,15 @@ public final class AssistantActivity extends Activity {
         try{
             ownerSession.artifactExportWork.execute(()->{
                 AssistantArtifactExport.Outcome outcome=AssistantArtifactExport.Outcome.UNVERIFIED;
-                byte[] source=attempt.artifact.data();
+                byte[] source=null;
                 try{
-                    android.content.ContentResolver provider=app.getContentResolver();
+                    // The explicit chosen destination applies only to the
+                    // same current artifact/source. A revoked draft never
+                    // silently writes an older candidate before I/O starts.
+                    if(!attempt.belongsTo(ownerSession.conversation)){
+                        main.post(()->{if(ownerSession.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.REFUSED))ownerSession.changed();});return;
+                    }
+                    source=attempt.artifact.data();android.content.ContentResolver provider=app.getContentResolver();
                     try(java.io.OutputStream out=provider.openOutputStream(destination,"wt")){
                         if(out==null)throw new java.io.IOException("no_output_stream");
                         out.write(source);out.flush();
@@ -1730,7 +1752,7 @@ public final class AssistantActivity extends Activity {
                     }
                     if(matches)outcome=AssistantArtifactExport.Outcome.VERIFIED;
                 }catch(Exception unavailable){/* A provider may have written some bytes; never claim success. */}
-                finally{java.util.Arrays.fill(source,(byte)0);}
+                finally{if(source!=null)java.util.Arrays.fill(source,(byte)0);}
                 AssistantArtifactExport.Outcome observed=outcome;
                 main.post(()->{if(ownerSession.artifactExport.confirmOutcome(attempt,observed))ownerSession.changed();});
             });

@@ -37,7 +37,7 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
         if let Some(op) = request.get("op").cloned() { request["operation"] = op; }
     }
     let operation = request["operation"].as_str().ok_or("E_TYPE: operation required")?;
-    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","checkpointReference","cacheContinuation","generationCheckpoint","rebaseContext","nativeLearning","discourse","reviewedSources","retainedWorkingSourceLaws","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized","nativeFitSourceRowsPin","nativeFitTransportCachePin","sourcePacketLease"].iter().any(|key|request.get(*key).is_some()){
+    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","checkpointReference","cacheContinuation","generationCheckpoint","rebaseContext","nativeLearning","discourse","reviewedSources","retainedWorkingSourceLaws","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized","nativeFitSourceRowsPin","nativeFitTransportCachePin","sourcePacketLease","sourceVisualLease","sourceVisualReference"].iter().any(|key|request.get(*key).is_some()){
         return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
     }
     // Native source caches are an optional, host-authenticated acceleration
@@ -52,6 +52,7 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
         return Ok(json!({"schema":"asterion.control.ephemeral-elysium-source-cache-lease/1","sourcePacketLease":lease,"opened":opened&&changed,"retired":!opened&&changed,"externalEffectsAuthorized":false,"newCaptureAuthorized":false}));
     }
     if request.get("sourcePacketLease").is_some()&&operation!="cognition.interact"{return Err("E_SCOPE: ephemeral source packet cache applies only to original interactions".into());}
+    if (request.get("sourceVisualLease").is_some()||request.get("sourceVisualReference").is_some())&&operation!="cognition.vision.resolve_source_objective"{return Err("E_SCOPE: original frozen raster transport applies only to native source visual objectives".into());}
     // The existing host continuation authorization above is deliberately
     // unchanged. A learning request uniquely owns its potentially large
     // checkpoint; transfer it to native fitting instead of cloning it.
