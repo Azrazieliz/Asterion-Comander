@@ -96,9 +96,10 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             if(closed||runtime==null||turn!=epoch||!visible())return;
                             view.heard("Provisional: "+result.leadingCandidate());
                             final long generation=dialogueGeneration.get();final JSONObject context=lease.currentVoicePrefixContext();
-                            prefixUnderstanding.offer(result,(source,invocation,cancelled)->engine.observeVoicePrefix(source,invocation,context,cancelled),
+                            boolean changed=prefixUnderstanding.offer(result,(source,invocation,cancelled)->engine.observeVoicePrefix(source,invocation,context,cancelled),
                                 ()->!closed&&runtime!=null&&turn==epoch&&visible()&&dialogueGeneration.get()==generation&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING,
                                 actual->view.state(NativeVoicePrefixUnderstanding.label(actual)));
+                            if(changed)view.state("Listening; interpreting the revised current acoustic candidate conditionally.");
                         }
                         public void recognized(long turn,NativeVoiceRuntime.Recognition result){
                             if(closed||runtime==null||turn!=epoch)return;

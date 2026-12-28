@@ -237,7 +237,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             throw new IllegalStateException("E_PROTOCOL: confirmed transcript identity changed");
         synchronized (this) { if (!acceptedSessions.remove(id)) throw new IllegalStateException("E_STALE: accepted turn retired"); }
         JSONObject revision=confirmed.optJSONObject("actualStreamingSourceRevisionReceipt");
-        return new NativeVoiceRuntime.Recognition(text, acceptedBinding.language(), true, true, "accepted_recognition",revision==null?null:revision.toString());
+        return new NativeVoiceRuntime.Recognition(text, acceptedBinding.language(), true, true, "accepted_recognition",revision==null?null:revision.toString(),id);
     }
     @Override public void validateRecognitionForDispatch(NativeVoiceRuntime.NativeId id, NativeVoiceRuntime.Recognition recognition) throws Exception {
         if (!recognition.acquired()) return;

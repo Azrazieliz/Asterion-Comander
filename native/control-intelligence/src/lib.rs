@@ -40,6 +40,7 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
     if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","checkpointReference","cacheContinuation","generationCheckpoint","rebaseContext","nativeLearning","discourse","reviewedSources","retainedWorkingSourceLaws","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized","nativeFitSourceRowsPin","nativeFitTransportCachePin","sourcePacketLease","sourceVisualLease","sourceVisualReference"].iter().any(|key|request.get(*key).is_some()){
         return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
     }
+    if request.get("nativeLiveAcousticSource").is_some()&&(!host_continuation||operation!="cognition.interact"){return Err("E_PERMISSION: current authenticated foreground acoustic scope required".into());}
     if operation=="cognition.voice.live_prefix_understanding"&&!host_continuation{return Err("E_PERMISSION: authenticated live accepted acoustic source required".into());}
     // Native source caches are an optional, host-authenticated acceleration
     // of an already consented ephemeral Elysium source lease. Opening one

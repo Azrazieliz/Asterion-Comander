@@ -142,8 +142,10 @@ struct Interaction{
     #[serde(skip)] model_wire_extent:std::sync::OnceLock<u64>,
     #[serde(skip)] meaning_memory_grant:u64,
     #[serde(skip)] exact_host_context_validation_reused:bool,
+    #[serde(skip)] live_acoustic_source:Value,
 }
 mod source_requested_operation;
+mod live_ordinary_voice_source;
 mod objective_executive;
 pub(in crate::cognition) mod ordinary_goal_outcome;
 mod document_native_query_proof;
@@ -305,7 +307,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         executive:None,context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_query_proof:None,document_preliminary_scope_attempted:false,model_wire_extent:std::sync::OnceLock::new(),meaning_memory_grant:0,exact_host_context_validation_reused})
+        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_query_proof:None,document_preliminary_scope_attempted:false,model_wire_extent:std::sync::OnceLock::new(),meaning_memory_grant:0,exact_host_context_validation_reused,live_acoustic_source:Value::Null})
 }
 // Keep reusable source-bound solution hypotheses in the existing durable
 // discourse. Recent success affects order, not admission or qualification.
@@ -2456,6 +2458,9 @@ fn advance_reviewed_planning(s:&mut Interaction,grant:&Value)->Result<(),String>
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let native_request_started=std::time::Instant::now();let mut phase_wall_receipts=Vec::new();
     let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;resume_reviewed_planning(&mut s,q)?;objective_executive::ensure(&mut s)?;
+    // Never recover a capture from a serialized or process-local work cursor;
+    // the real current foreground acoustic lease must be presented again.
+    s.live_acoustic_source=if s.phase=="deleted"{Value::Null}else{match live_ordinary_voice_source::admit(&s,q){Ok(v)=>v,Err(e)if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED")=>Value::Null,Err(e)=>return Err(e)}};
     let host_identity=if q["cacheContinuation"]==true&&q["requestId"].as_str().is_some_and(|id|!id.is_empty()){Some(digest("control.interaction.native-syntax-scope",&json!([q["requestId"],s.source,s.id,s.input_bindings.get("text"),s.input_bindings.get("model"),s.input_bindings.get("reviewedSources"),s.input_bindings.get("discourse")]))?)}else{None};
     let _native_working_context=dialogue::native_working_context_scope();
     let mut syntax_scope=if let Some(id)=&host_identity{control_language_structure::joint_structure::exact_host_request_scope(id,q.get("checkpointReference").is_some())}else{control_language_structure::joint_structure::request_scope()};

@@ -1414,7 +1414,7 @@ pub(super) fn current_voice_delivery(s:&Interaction)->Result<Value,String>{
   let prefix=&r["actualNativeAcousticPrefixRevision"];let accepted=super::source_native_voice_revision::validated(prefix,pcm,r);
   found.push(json!({"actualVoiceSourceRoot":root,"actualFinalCandidateFactId":candidate.id,"actualAcceptedCaptureFactId":capture.id,"actualOriginalPcmSha256":pcm["actualPcm16LittleEndianSha256"],"actualFinalRecognitionCandidateSha256":r["actualRecognitionCandidateTextSha256"],"actualAcousticPrefixRevisionDigest":if accepted{json!(digest("control.meaning.voice-prefix-revision",prefix)?)}else{Value::Null},"actualCaptureCompletionReason":pcm["actualCaptureCompletionReason"],"actualPriorCandidateCount":if accepted{json!(prefix["actualObservedPrefixHypotheses"].as_array().map_or(0,Vec::len))}else{Value::Null},"speechCompletionEstablished":false,"actualPriorReplyInterruption":interruption,"previousReplyFullyHeardEstablished":false,"nativeSpeechTruthEstablished":false,"partialHypothesesUsedAsMeaning":false}));
  }
- Ok(if found.len()==1{found.pop().unwrap()}else{Value::Null})
+ Ok(if found.len()==1{found.pop().unwrap()}else if found.is_empty(){super::live_ordinary_voice_source::delivery(s)}else{Value::Null})
 }
 
 pub(super) fn frontier_graph(s:&Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{

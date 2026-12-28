@@ -62,8 +62,20 @@ pub(super) fn turn_timing_valid(t:&Value,p:&Value)->bool{
  if onsets.iter().any(|r|r["actualNativeActivityStartSourceFrame"].as_u64().is_none_or(|v|v>through)||r["recognizedSpeechEstablished"]!=false){return false;}
  for r in ends{let(Some(a),Some(b))=(r["actualNativeActivityStartSourceFrame"].as_u64(),r["actualNativeLastActiveEndSourceFrame"].as_u64())else{return false;};if a>=b||b>through||r["recognizedSpeechEstablished"]!=false||r["actualNativeEndpointReason"].as_str().is_none_or(|v|!matches!(v,"silence"|"limit"|"gap"|"complete"|"truncated"|"cancelled")){return false;}}
  let mut prior=0;for r in proposals{let(Some(n),Some(c),Some(q),Some(hold),Some(end))=(r["actualOriginalAcceptedPcmSourceFrames"].as_u64(),r["actualCompleteNativeObservedSourceFrames"].as_u64(),r["actualCurrentQuietSourceFrameCount"].as_u64(),r["conditionalRequiredContinuationPauseMs"].as_u64(),r["actualNativeAcousticEndCandidateFrame"].as_u64())else{return false;};
-  if r["schema"]!="asterion.control.native-source-turn-timing/1"||n<=prior||n>frames||c>n||end>c||q>c||q<rate.saturating_mul(hold)/1000||!matches!(hold,900|1400|1650)||r["actualSourceSampleRateHz"]!=rate||r["conditionalTurnBoundaryProposal"]!=true||r["acousticActivityOrQuietNotSpeechOrMeaningCompletion"]!=true||r["newCaptureOrExecutionAuthorized"]!=false||!pin(&r["actualOriginalAcceptedPcmPrefixSha256"]){return false;}prior=n;
+  if r["schema"]!="asterion.control.native-source-turn-timing/1"||n<=prior||n>frames||c>n||end>c||q>c||q<rate.saturating_mul(hold)/1000||!valid_source_hold(r,rate,hold,n)||r["actualSourceSampleRateHz"]!=rate||r["conditionalTurnBoundaryProposal"]!=true||r["acousticActivityOrQuietNotSpeechOrMeaningCompletion"]!=true||r["newCaptureOrExecutionAuthorized"]!=false||!pin(&r["actualOriginalAcceptedPcmPrefixSha256"]){return false;}prior=n;
  }
  if let Some(chosen)=p.get("actualSelectedNativeSourceTurnBoundary"){if p["actualCaptureCompletionReason"]!="native-acoustic-boundary-proposal"||!proposals.contains(chosen){return false;}}
  true
+}
+
+fn valid_source_hold(r:&Value,rate:u64,hold:u64,frames:u64)->bool{
+ let Some(adaptive)=r.get("actualAdaptiveContinuationTiming")else{return matches!(hold,900|1400|1650);};
+ let Some(base)=adaptive["baselinePauseMs"].as_u64().filter(|v|matches!(*v,900|1400|1650))else{return false;};
+ if adaptive["acousticPauseNotRecognizedSpeechOrOwnerIntent"]!=true{return false;}
+ let Some(rows)=adaptive["actualEarlierWithinCaptureQuietGapFrames"].as_array().filter(|r|r.len()<=48)else{return false;};
+ let Some(gaps)=rows.iter().map(|r|r.as_u64().filter(|&n|n>0&&n<=frames)).collect::<Option<Vec<_>>>()else{return false;};
+ if gaps.iter().copied().try_fold(0u64,u64::checked_add).is_none_or(|n|n>frames){return false;}
+ let semantic=adaptive.get("actualCurrentConditionalSemanticObservation").filter(|v|!v.is_null());
+ if semantic.is_some_and(|v|!pin(&v["actualPrefixObservationSha256"])||v["actualSemanticPrefixSourceFrames"].as_u64().is_none_or(|n|n==0||n>frames)||v["actualAllConditionalAlternativeSearchesComplete"].as_bool().is_none()||v["actualSharedConditionalNativeMeaningCount"].as_u64().is_none()||v["semanticCompletenessOfSpokenUtteranceEstablished"]!=false){return false;}
+ let(expected,allowance)=crate::voice::adaptive_hold(rate,base,&gaps,semantic);hold==expected&&adaptive["actualMeasuredQuietGapAllowanceMs"]==allowance
 }

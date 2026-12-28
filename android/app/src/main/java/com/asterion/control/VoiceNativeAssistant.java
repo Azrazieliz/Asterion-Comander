@@ -22,12 +22,15 @@ final class VoiceNativeAssistant {
         return submit(context,text,VoiceLanguageSettings.locale(context),listener);
     }
     boolean submit(Context context,String text,String locale,Listener listener){
+        return submit(context,text,locale,null,listener);
+    }
+    boolean submit(Context context,String text,String locale,NativeConversationAcousticSource.Lease acoustic,Listener listener){
         if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Main thread required");
         if(busy()||session.busy())return false;
         target=session.conversation;revision=target.revision+1;callback=listener;
         session.listeners.add(observer);
         try{
-            session.sendVoice(context,text,locale);
+            session.sendVoice(context,text,locale,acoustic);
             if(target.revision!=revision){detach();return false;}
             listener.accepted();
             observe();

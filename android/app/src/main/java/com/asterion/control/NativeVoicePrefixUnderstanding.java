@@ -30,17 +30,17 @@ final class NativeVoicePrefixUnderstanding implements AutoCloseable {
         }
         return nonempty?value.nativeSource().handle()+":"+value.nativeSource().epoch()+":"+new JSONArray(surfaces).toString():"";
     }
-    synchronized void offer(NativeVoiceRuntime.ProvisionalHypothesis source,Read read,BooleanSupplier current,Consumer<JSONObject> delivered){
-        if(closed)return;String exact;
-        try{exact=key(source);}catch(Exception unavailable){return;}
-        if(exact.equals(currentKey))return;
+    synchronized boolean offer(NativeVoiceRuntime.ProvisionalHypothesis source,Read read,BooleanSupplier current,Consumer<JSONObject> delivered){
+        if(closed)return false;String exact;
+        try{exact=key(source);}catch(Exception unavailable){return false;}
+        if(exact.equals(currentKey))return false;
         generation++;currentKey=exact;pending=null;
         if(running!=null)signal(running.invocation());
         // If a later acoustic observation no longer has a completed lexical
         // candidate, invalidate the old preview instead of reusing it.
-        if(exact.isEmpty())return;
+        if(exact.isEmpty())return true;
         pending=new Request(generation,exact,source,"live-voice-meaning:"+UUID.randomUUID(),read,current,delivered);
-        if(running==null)launch();
+        if(running==null)launch();return true;
     }
     private void launch(){
         if(closed||running!=null||pending==null)return;Request request=pending;pending=null;running=request;

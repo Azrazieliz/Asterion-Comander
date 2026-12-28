@@ -17,7 +17,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public record NativeId(long handle, long epoch) {}
     public record Format(int sampleRate, int channels,String exactPhraseClock) {public Format(int sampleRate,int channels){this(sampleRate,channels,null);}}
     public record Recognition(String transcript, String language, boolean acquired,
-                              boolean finalSegment, String status,String acousticRevisionReceipt) {
+                              boolean finalSegment, String status,String acousticRevisionReceipt,NativeId nativeSource) {
+        public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status,String acousticRevisionReceipt){this(transcript,language,acquired,finalSegment,status,acousticRevisionReceipt,null);}
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status){this(transcript,language,acquired,finalSegment,status,null);}
     }
     public record ProvisionalHypothesis(String leadingCandidate,long acceptedSourceFrames,String receipt,NativeId nativeSource) {
@@ -62,6 +63,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             default void reviewRequired(){failed("owner_review_required");}
         }
         boolean submit(long epoch, String text, String language, Reply reply);
+        default boolean submit(long epoch,Recognition recognition,Reply reply){return submit(epoch,recognition.transcript(),recognition.language(),reply);}
         void cancel(long epoch);
     }
     public interface Capture {
@@ -282,7 +284,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                         catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
                         pendingReply = true;
                         final boolean accepted;
-                        try { accepted = dialogue.submit(turn, result.transcript(), result.language(), new Dialogue.Reply() {
+                        try { accepted = dialogue.submit(turn, result, new Dialogue.Reply() {
                             @Override public void complete(String text) {complete(text,result.language(),null);}
                             @Override public void complete(String text,String nativeLanguage,String exactExpression) {complete(text,nativeLanguage,exactExpression,true);}
                             @Override public void complete(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled) {

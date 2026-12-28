@@ -26,6 +26,7 @@ mod source_semantic_initialization;
 mod local_fit_cache;
 mod context_expert;
 mod consistent_prefix;
+mod context_contrast;
 pub fn retire_local_fit(request:&str){local_fit_cache::retire_request(request);}
 pub fn retire_idle_local_fit(){local_fit_cache::retire_idle();}
 pub use structural_supervision::StructuralRoleTarget;

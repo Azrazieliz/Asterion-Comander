@@ -26,6 +26,8 @@ struct State {
     first_partial_us: Option<u64>,
     prefix_observations: Vec<Value>,
     prefix_last_source_frames: u64,
+    live_prefix_semantics: BTreeMap<String,Value>,
+    confirmed_revision_sha256: Option<String>,
     final_source_identity: Value,
     turn_timing:super::source_turn_timing::TurnTiming,
     final_turn_timing:Value,
@@ -88,6 +90,45 @@ pub(crate) fn live_prefix_source(q:&Value)->Result<(Value,String),String>{
         return Err("E_STALE: original acoustic prefix reading no longer current".into());
     }
     Ok((retained.clone(),s.language.clone()))
+}
+#[cfg(feature="full-runtime")]
+pub(crate) fn retain_live_prefix_meaning(q:&Value,meaning:&Value)->Result<(),String>{
+    let (source,_)=live_prefix_source(q)?;let(_,slot)=lookup(q)?;check(&slot)?;
+    let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+    if s.phase!="input_ready"||!s.prefix_observations.contains(&source){return Err("E_STALE: acoustic interpretation retired during publication".into());}
+    let key=scorer::sha256(source.to_string().as_bytes());
+    if meaning["actualOriginalNativePrefixObservationSha256"]!=key||meaning["recognitionAcquired"]!=false||meaning["canonicalWrite"]!=false{return Err("E_VOICE_PREFIX: invalid conditional meaning identity".into());}
+    // One compact, actual current semantic result per retained source prefix.
+    // Never store its source audio, language model, chart or Work cursor.
+    let observation=json!({"actualPrefixObservationSha256":key,"actualNativeLanguageModelRevision":meaning["actualNativeLanguageModelRevision"],"actualSourceFrames":meaning["actualOriginalAcceptedPcmSourceFrames"],"actualCompleteSearch":meaning["allRetainedAlternativeSearchesComplete"],"actualConditionalSharedMeanings":meaning["conditionalMeaningsSharedByEveryAcousticAlternative"],"actualConditionalSharedAtoms":meaning["conditionalAtomsSharedByEveryNativeReadingOfEveryAlternative"]});
+    s.turn_timing.semantic_prefix(&source,meaning);
+    let bytes=observation.to_string().len();let grant=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);
+    if (bytes as u64)<=grant/128{
+        let existing=s.live_prefix_semantics.values().map(|v|v.to_string().len() as u64).sum::<u64>();
+        if existing.saturating_add(bytes as u64)<=grant/64{s.live_prefix_semantics.insert(key,observation);}
+    }
+    Ok(())
+}
+/// Exact previously confirmed original acoustic source and native semantic
+/// prefix observations. Only the authenticated current foreground caller can
+/// consult it, never a stored interaction or reconstructed candidate.
+#[cfg(feature="full-runtime")]
+pub(crate) fn live_final_source(q:&Value,text:&str,pcm:&Value,recognition:&Value)->Result<Vec<Value>,String>{
+    let(_,slot)=lookup(q)?;check(&slot)?;
+    let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+    let confirmed=s.confirmed_recognition.as_ref().ok_or("E_ACCEPTANCE_STALE: no confirmed live recognition")?;
+    let exact=temporal_admission::with_host_registry(|registry|Ok(confirmed.authorize_use(registry)?.to_owned()))?;
+    let revision=&recognition["actualNativeAcousticPrefixRevision"];
+    if exact!=text||s.phase!="input_finished"||s.final_source_identity!=revision["actualFinalSourceIdentity"]||
+       s.confirmed_revision_sha256.as_deref()!=Some(scorer::sha256(revision.to_string().as_bytes()).as_str())||
+       revision["actualFinalSourceIdentity"]["actualNativeSessionEpoch"].as_u64()!=Some(slot.epoch)||
+       pcm["actualPcm16LittleEndianSha256"]!=s.final_source_identity["actualOriginalAcceptedPcmSha256"]||
+       pcm["actualAcceptedPcmFrameCount"]!=s.final_source_identity["actualOriginalAcceptedPcmSourceFrames"]||
+       pcm["actualSampleRateHz"].as_u64()!=Some(s.source_rate as u64)||pcm["actualInterleavedChannelCount"].as_u64()!=Some(s.source_channels as u64)||
+       recognition["actualAcceptedModelBindingId"].as_str()!=Some(confirmed.acceptance_id())||recognition["actualAcceptedModelArtifactSha256"].as_str()!=Some(confirmed.artifact_sha256()){
+        return Err("E_ACCEPTANCE_SCOPE: original accepted acoustic source or confirmed text differs".into());
+    }
+    Ok(s.live_prefix_semantics.values().cloned().collect())
 }
 fn micros(start:Instant)->u64{u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)}
 fn summary(handle:u64,slot:&Slot,s:&State)->Value{
@@ -204,7 +245,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_last_source_frames:0,final_source_identity:Value::Null,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate),final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate),final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -220,7 +261,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
-            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.final_source_identity=Value::Null;s.final_turn_timing=Value::Null;
+            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.live_prefix_semantics.clear();s.confirmed_revision_sha256=None;s.final_source_identity=Value::Null;s.final_turn_timing=Value::Null;
             if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
             if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
@@ -274,7 +315,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 let common=previous.chars().zip(new.chars()).take_while(|(a,b)|a==b).count();
                 observed["actualPriorLeadingCandidateCommonUnicodePrefixLength"]=json!(common);observed["actualPreviousLeadingCandidateChanged"]=json!(!previous.is_empty()&&previous!=new);observed["actualNativeSessionEpoch"]=json!(slot.epoch);observed["actualPriorObservationSha256"]=s.prefix_observations.last().map(|p|json!(scorer::sha256(p.to_string().as_bytes()))).unwrap_or(Value::Null);
                 if s.first_partial_us.is_none(){s.first_partial_us=Some(micros(s.created));}s.turn_timing.prefix(&observed);
-                if s.prefix_observations.len()>=12{s.prefix_observations.remove(0);}s.prefix_observations.push(observed.clone());
+                if s.prefix_observations.len()>=12{let old=s.prefix_observations.remove(0);s.live_prefix_semantics.remove(&scorer::sha256(old.to_string().as_bytes()));}s.prefix_observations.push(observed.clone());
             }
             Ok(json!({"handle":handle,"epoch":slot.epoch,"conditionalPrefixObservation":observed,"recognitionAcquired":false,"finalSegment":false}))
         },
@@ -336,6 +377,10 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                     let common=latest.chars().zip(text.chars()).take_while(|(a,b)|a==b).count();revision["actualLastCandidateFinalCommonUnicodePrefixLength"]=json!(common);
                 }
             }
+            let revision=&out["actualStreamingSourceRevisionReceipt"];
+            s.confirmed_revision_sha256=(!revision.is_null()).then(||scorer::sha256(revision.to_string().as_bytes()));
+            let retained=revision["actualObservedPrefixHypotheses"].as_array().into_iter().flatten().map(|v|scorer::sha256(v.to_string().as_bytes())).collect::<std::collections::BTreeSet<_>>();
+            s.live_prefix_semantics.retain(|key,_|retained.contains(key));
             s.prefix_observations.clear();s.confirmed_recognition=Some(recognition);Ok(out)
         },
         "voice.validateRecognition"=>{

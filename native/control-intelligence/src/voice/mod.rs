@@ -30,9 +30,11 @@ pub mod synthesis;
 pub mod wav_stream;
 mod session;
 #[cfg(feature="full-runtime")]
-pub(crate) use session::live_prefix_source;
+pub(crate) use session::{live_prefix_source,retain_live_prefix_meaning,live_final_source};
 mod source_dialogue_expression;
 mod source_turn_timing;
+#[cfg(feature="full-runtime")]
+pub(crate) use source_turn_timing::adaptive_hold;
 
 use serde_json::{json, Value};
 

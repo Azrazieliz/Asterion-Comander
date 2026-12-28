@@ -3476,6 +3476,10 @@ public final class ControlCognitionRuntime {
         return nativeCall(request,false);
     }
     private JSONObject nativeCall(JSONObject request,boolean authenticatedContinuation)throws Exception{
+        // A live canonical accepted microphone receipt is projected only
+        // into the actual authenticated native quantum, never its Work or
+        // history record, and cannot be revived by checkpoint replay.
+        if(authenticatedContinuation){JSONObject acoustic=NativeConversationAcousticSource.current(request);if(acoustic!=null){JSONObject live=new JSONObject();for(java.util.Iterator<String> it=request.keys();it.hasNext();){String key=it.next();live.put(key,request.get(key));}request=live.put("nativeLiveAcousticSource",acoustic);}}
         java.util.function.BooleanSupplier stopped=conversationalCancellation.get();
         if(stopped!=null&&stopped.getAsBoolean())throw new InterruptedException("conversation_cancelled");
         if("cognition.language.authorized_original_dictionary_lookup".equals(operation(request))){

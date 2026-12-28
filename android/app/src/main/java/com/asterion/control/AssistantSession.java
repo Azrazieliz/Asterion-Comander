@@ -399,6 +399,7 @@ final class AssistantSession {
             !body.substring(newline+1).isBlank();
     }
     void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null,false);}
+    void sendVoice(Context context,String prompt,String locale,NativeConversationAcousticSource.Lease acoustic){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null,false,false,false,null,acoustic);}
     boolean sendImage(Context context,AssistantSourceIntake.Attempt admitted,String prompt,android.net.Uri uri){
         if(uri==null||!"content".equals(uri.getScheme()))throw new IllegalArgumentException("document_provider_required");
         if(admitted==null||busy()||!admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
@@ -479,6 +480,9 @@ final class AssistantSession {
         return send(context,prompt,responseLocale,image,consumeDraft,recording,visualPdf,null);
     }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording,boolean visualPdf,java.util.List<android.net.Uri> multipleImages){
+        return send(context,prompt,responseLocale,image,consumeDraft,recording,visualPdf,multipleImages,null);
+    }
+    private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording,boolean visualPdf,java.util.List<android.net.Uri> multipleImages,NativeConversationAcousticSource.Lease acoustic){
 
         if(busy())return false;
         Context app=context.getApplicationContext();
@@ -704,6 +708,7 @@ final class AssistantSession {
                         .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
                         .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
                     if(!responseLocale.isEmpty())computation.put("nativeSpeechExpressionRequested",true);
+                    if(acoustic!=null)acoustic.bind(computation,false);
                     long reviewedBegan=android.os.SystemClock.elapsedRealtime();
                     JSONObject result;
                     final ControlReviewedEvidence previewEvidence=evidence;
@@ -964,6 +969,7 @@ final class AssistantSession {
                     .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
                     .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
                 if(!responseLocale.isEmpty())computation.put("nativeSpeechExpressionRequested",true);
+                if(acoustic!=null)acoustic.bind(computation,retain);
                 // Submission and observation share one call. Once it starts, a thrown
                 // exception is not evidence that the objective was never registered.
                 retainedCallStarted=retain;

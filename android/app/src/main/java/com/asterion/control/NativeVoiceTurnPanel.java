@@ -52,11 +52,12 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
             final boolean saved=ControlAssistantPreferences.saveHistory(owner);
             final org.json.JSONObject context=saved?null:AssistantSession.INSTANCE.liveVoicePrefixContext(expected);
             final AssistantProjectSelection.WorkRef selected=expected.selectedNativeModel;
-            prefixUnderstanding.offer(candidate,(source,invocation,cancelled)->ControlCognitionRuntime.get(owner).liveVoicePrefixUnderstanding(
+            boolean changed=prefixUnderstanding.offer(candidate,(source,invocation,cancelled)->ControlCognitionRuntime.get(owner).liveVoicePrefixUnderstanding(
                 source,invocation,project,conversation,context,saved,selected,cancelled),
                 ()->ownerTurn==this&&!closed&&turn==epoch&&runtime!=null&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&
                     AssistantSession.INSTANCE.conversation==expected&&project.equals(expected.project)&&selected==expected.selectedNativeModel&&saved==ControlAssistantPreferences.saveHistory(owner),
                 actual->state.setText(NativeVoicePrefixUnderstanding.label(actual)));
+            if(changed)state.setText("Listening; interpreting the current completed lexical candidate conditionally.");
         }
         @Override public void recognized(long turn,NativeVoiceRuntime.Recognition result){
             if(ownerTurn==this)NativeVoiceTurnPanel.this.recognized(turn,result);
@@ -225,7 +226,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
                 throw new SecurityException("Voice language changed");
             if(requestedWake!=null&&!"en".equals(binding.language()))return;
             review.setVisibility(android.view.View.GONE);wake=requestedWake;
-            OwnerTurn listener=new OwnerTurn();ownerTurn=listener;capture=microphone.turnCapture();
+            OwnerTurn listener=new OwnerTurn();ownerTurn=listener;capture=microphone.turnCapture(requestedWake==null);
             ElysiumVoiceCandidate synthesis=NativeConversationVoiceSource.current(canonicalOwner);NativeVoiceRuntime next;
             if(AssistantSession.INSTANCE.conversation!=canonicalOwner)throw new SecurityException("Canonical conversation changed");
             if(continuous){
@@ -357,9 +358,9 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     }
     private void retireRuntime(){
         prefixUnderstanding.reset();continuity.stop();ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);
-        NativeVoiceRuntime old=runtime;runtime=null;ownerTurn=null;capture=null;epoch=0;wake=null;
+        NativeVoiceRuntime old=runtime;NativeVoiceMicrophone.TurnCapture oldCapture=capture;runtime=null;ownerTurn=null;capture=null;epoch=0;wake=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();
         replyMotion.retire();retireSpeechPresentation();
-        if(old!=null)old.close();
+        if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){
         if(closed)return;closed=true;prefixUnderstanding.close();ui.removeCallbacksAndMessages(null);heard.setText("");
