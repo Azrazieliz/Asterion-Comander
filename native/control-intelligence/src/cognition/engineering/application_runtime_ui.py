@@ -4,6 +4,8 @@ import json
 import math
 import secrets
 import sqlite3
+import threading
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from interfaces import shape
@@ -13,6 +15,8 @@ PLAN = json.loads((BASE / "application_ui_plan.json").read_text(encoding="utf-8"
 MODE = PLAN["runtimeMode"]
 if MODE == "state" and PLAN["stateContract"] != json.loads((BASE / "event_journal_contract.json").read_text(encoding="utf-8")):
     raise ValueError("exact state UI contract identity mismatch")
+if MODE == "reactive" and PLAN["reactiveContract"] != json.loads((BASE / "reactive_source_architecture.json").read_text(encoding="utf-8")):
+    raise ValueError("exact reactive source UI contract identity mismatch")
 
 def exact_json(text):
     if not isinstance(text, str): raise ValueError("exact JSON text required")
@@ -77,7 +81,31 @@ def display(value):
     if type(value) is dict: return {k: display(v) for k,v in value.items()}
     return value
 
+REACTIVE_CACHE=OrderedDict()
+REACTIVE_CACHE_LOCK=threading.Lock()
+def reactive_session(args,identity):
+    from reactive_session import ReactiveSession
+    if not isinstance(identity,str) or not identity.strip():raise ValueError("explicit original draft identity required")
+    with REACTIVE_CACHE_LOCK:
+        key=(args.db,identity)
+        if key not in REACTIVE_CACHE:REACTIVE_CACHE[key]=ReactiveSession(args.db,identity)
+        REACTIVE_CACHE.move_to_end(key)
+        while len(REACTIVE_CACHE)>args.draft_cache_sessions:REACTIVE_CACHE.popitem(last=False)
+        return REACTIVE_CACHE[key]
+
 def dispatch(args, action, body):
+    if MODE == "reactive":
+        session=body["session"];draft=reactive_session(args,session)
+        if action=="inspect":return {"session":session,**draft.inspect()}
+        if action=="patch-draft":
+            revision=body["expectedRevision"]
+            if not isinstance(revision,str) or not revision.isdigit():raise ValueError("exact original draft revision required")
+            raw=body["set"];fields=PLAN["publicInput"]["fields"]
+            if not isinstance(raw,dict) or any(k not in fields for k in raw):raise ValueError("unknown original reactive draft input role")
+            changes={k:typed(fields[k],v) for k,v in raw.items()}
+            return {"session":session,**draft.patch({"expectedRevision":int(revision),"set":changes,"remove":body["remove"]})}
+        raise ValueError("unknown original reactive source operation")
+
     if MODE == "state":
         from event_journal import EventJournal
         session=body["session"]
@@ -189,9 +217,10 @@ def main():
     parser.add_argument("--db")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--lease-ms", type=int, default=30000)
+    parser.add_argument("--draft-cache-sessions", type=int, default=16)
     args = parser.parse_args()
     if MODE != "pure" and not args.db: parser.error("explicit local durable database path required")
-    if args.lease_ms <= 0 or not 1 <= args.port <= 65535: parser.error("invalid explicit runtime settings")
+    if args.lease_ms <= 0 or args.draft_cache_sessions<=0 or not 1 <= args.port <= 65535: parser.error("invalid explicit runtime settings")
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
         def send(self, code, data, kind):
