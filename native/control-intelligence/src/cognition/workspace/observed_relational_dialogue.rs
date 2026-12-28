@@ -4,7 +4,7 @@
 //! are anchored to exact observed field/count facts, not service-specific
 //! response templates or a second external invocation.
 use super::*;
-use super::super::relational_observation::{Source,EvidenceFact,ratio_query,collection_query};
+use super::super::relational_observation::{Source,EvidenceFact,ratio_query,collection_query,relational_operation_requested};
 fn facts_for<'a>(s:&'a Interaction,root:&str,id:&str)->Vec<&'a Fact>{s.knowledge.bases.iter().filter(|f|f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.valid.contains(s.time)&&f.sources.iter().any(|v|v==root)&&f.atom.arguments.first().and_then(Value::as_str)==Some(id)&&f.atom.predicate.starts_with("tool_observed_")).collect()}
 fn admitted(s:&Interaction,root:&str,r:&Value)->Option<Source>{
  let id=r["requestId"].as_str()?;let raw=r["payloadJson"].as_str()?;let sha=r["payloadSha256"].as_str()?;
@@ -75,7 +75,7 @@ fn transferred_procedure(s:&Interaction,source:&Source,plan:&Value)->Value{
 }
 pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null(){return Ok(false);}let q=s.text.trim();
- if !["how many","number of","count ","average","mean ","sum ","highest","lowest","largest","smallest","maximum","minimum","percentage","ratio"].iter().any(|x|q.to_lowercase().contains(x)){return Ok(false);}
+ if !relational_operation_requested(q){return Ok(false);}
  if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: observed relational reasoning".into());}
  let mut candidates=Vec::new();for (source,facts) in analysis_inputs(s,false,grant["memoryBytes"].as_u64().unwrap_or(64<<20))?{let result=match ratio_query(q,&source,&facts).and_then(|r|if r.is_some(){Ok(r)}else{collection_query(q,&source,&facts)}){Ok(r)=>r,Err(e)if e.starts_with("E_INPUT")=>continue,Err(e)=>return Err(e)};if let Some((plan,answer,witnesses))=result{
   if (witnesses.len()as u64).saturating_mul(512)>grant["memoryBytes"].as_u64().unwrap_or(64<<20){continue;}candidates.push((source,plan,answer,witnesses));}}

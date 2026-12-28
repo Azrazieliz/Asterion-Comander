@@ -102,7 +102,7 @@ fn external_argument(shape:&Value,path:&str,stage:&str,bindings:&BTreeMap<String
  }return Ok(Some(optional_binding::merge_fields(record,dynamic)));}
  Err("E_SCOPE: original graph external role has no frozen binding".into())
 }
-fn build_external(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{build_external_with_modes(cap,target,bindings,&BTreeMap::new(),scope)}
+pub(super) fn build_external(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{build_external_with_modes(cap,target,bindings,&BTreeMap::new(),scope)}
 fn build_external_with_modes(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,assembled:&BTreeMap<String,Value>,scope:&str)->R<Value>{build_external_with_optional_modes(cap,target,bindings,assembled,&BTreeSet::new(),scope)}
 fn build_external_with_optional_modes(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,assembled:&BTreeMap<String,Value>,optional:&BTreeSet<String>,scope:&str)->R<Value>{
  let body=&cap["body"];let stages=body["stages"].as_array().ok_or("E_SCOPE: original graph stages")?;let links=body["links"].as_array().ok_or("E_SCOPE: original graph links")?;

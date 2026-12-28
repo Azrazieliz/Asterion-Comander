@@ -331,7 +331,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let evidence=discovery(&s);
     if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}if let Some(plan)=structural_temporal_candidate(q,&evidence,c)?{return Ok(plan);}}
     match repository_production_contract_invention::propose(q,&evidence,c){Ok(Some(plan))=>return Ok(plan),Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}
-    let mut unresolved=finish(&s,"No original source role and typed condition established a covered objective.")?;
+    let mut unresolved=finish(&s,"No original source role and typed condition established a covered objective.")?;unresolved["actualOriginalSourceOwnedDocumentationInventory"]=super::repository_semantic_search::documented::original_prose_inventory(q,c)?;
     if q["snapshot"]["files"].as_array().is_some_and(|files|files.iter().any(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".py")))){
       unresolved["actualOriginalUntypedSourceEffectControlFlow"]=super::repository_investigation::effect_graph(&q["snapshot"],objective,memory,c)?;
       unresolved["untypedSourceEffectsAndInvariantHypothesesRetained"]=json!(true);

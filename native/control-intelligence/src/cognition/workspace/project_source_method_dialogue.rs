@@ -3,7 +3,7 @@
 //! source paths even when a newly encountered field is bound to an acquired
 //! logical role. No old value, endpoint, or approval is reused.
 use super::*;
-use crate::cognition::relational_observation::{Source,EvidenceFact,ratio_query,collection_query};
+use crate::cognition::relational_observation::{Source,EvidenceFact,ratio_query,collection_query,relational_operation_requested,structured_original_selected};
 type R<T>=Result<T,String>;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
@@ -21,34 +21,68 @@ fn fact(source:&Source,path:&str,value:Value,count:bool,physical:&Value,facts:&m
         arguments:vec![json!(source.id),json!(path),value],sources:vec![source.root.clone()]});
     witness.insert(id,physical.clone());
 }
-fn walk(source:&Source,v:&Value,path:&str,scope:&Value,facts:&mut Vec<EvidenceFact>,proof:&mut BTreeMap<String,Value>,depth:u8,c:&AtomicBool)->R<()>{
-    stop(c)?;if depth>16||facts.len()>2048{return Err("E_RESOURCE: original structured document relational witness extent".into());}
-    if let Some(m)=v.as_object(){for(k,v)in m{walk(source,v,&format!("{path}/{}",esc(k)),scope,facts,proof,depth+1,c)?;}}
-    else if let Some(a)=v.as_array(){
-        fact(source,path,json!(a.len()),true,&json!({"source":scope,"originalPointer":path,"observedCollectionCount":a.len()}),facts,proof);
-        for(i,v)in a.iter().enumerate(){walk(source,v,&format!("{path}/{i}"),scope,facts,proof,depth+1,c)?;}
-    }else if kind(v).is_some(){
-        fact(source,path,v.clone(),false,&json!({"source":scope,"originalPointer":path,"observedValueSha256":sha(&v.to_string())}),facts,proof);
+// Allocate against the actual request grant rather than an arbitrary
+// witness count. A source is admitted atomically or not used at all.
+struct WitnessBudget{memory:u64,work:u64}
+impl WitnessBudget{
+    fn charge(&mut self,bytes:u64,work:u64)->R<()>{
+        if bytes>self.memory||work>self.work{return Err("E_RESOURCE: original structured document exceeds current relational grant".into());}
+        self.memory-=bytes;self.work-=work;Ok(())
+    }
+}
+fn walk(source:&Source,v:&Value,path:&str,scope:&Value,facts:&mut Vec<EvidenceFact>,proof:&mut BTreeMap<String,Value>,budget:&mut WitnessBudget,c:&AtomicBool)->R<()>{
+    let mut stack=vec![(v,path.to_owned())];
+    let scope_bytes=scope.to_string().len() as u64;
+    while let Some((v,path))=stack.pop(){
+        stop(c)?;budget.charge(0,1)?;
+        match v{
+            Value::Object(m)=>{
+                budget.charge(m.iter().map(|(k,_)|(path.len()+k.len()*2+48) as u64).fold(0,u64::saturating_add),0)?;
+                for(k,v)in m.iter().rev(){stack.push((v,format!("{path}/{}",esc(k))));}
+            }
+            Value::Array(a)=>{
+                budget.charge((a.len() as u64).saturating_mul(path.len() as u64+72).saturating_add(scope_bytes+512),0)?;
+                fact(source,&path,json!(a.len()),true,&json!({"source":scope,"originalPointer":path,"observedCollectionCount":a.len()}),facts,proof);
+                for(i,v)in a.iter().enumerate().rev(){stack.push((v,format!("{path}/{i}")));}
+            }
+            _ if kind(v).is_some()=>{
+                let encoded=v.to_string();budget.charge(scope_bytes+512+(path.len() as u64).saturating_mul(3)+(encoded.len() as u64).saturating_mul(2),0)?;
+                fact(source,&path,v.clone(),false,&json!({"source":scope,"originalPointer":path,"observedValueSha256":sha(&encoded)}),facts,proof);
+            }
+            _=>{}
+        }
     }Ok(())
 }
-fn originals(s:&Interaction,contextual:bool,c:&AtomicBool)->R<Vec<Original>>{
+fn originals(s:&Interaction,contextual:bool,grant:&Value,c:&AtomicBool)->R<Vec<Original>>{
     let (observations,scopes)=s.evidence.goal_workflow_sources()?;let mut result=Vec::new();
+    let mut budget=WitnessBudget{memory:grant["memoryBytes"].as_u64().unwrap_or(64<<20)/3,work:grant["primitiveWork"].as_u64().unwrap_or(1_000_000)};
     for row in observations.as_array().into_iter().flatten(){
-        stop(c)?;let raw=row["sourceJson"].as_str().ok_or("E_EVIDENCE: current original structured source bytes")?;
+        stop(c)?;if !structured_original_selected(row){continue;}let raw=row["sourceJson"].as_str().ok_or("E_EVIDENCE: current original structured source bytes")?;
         let root=row["sourceId"].as_str().ok_or("E_EVIDENCE: current original source identity")?;
         let pin=row["sourceSha256"].as_str().ok_or("E_EVIDENCE: current original source digest")?;
         if sha(raw)!=pin||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: current selected source changed".into());}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: current structured original source")?;
+        if row.get("selectedPointers").is_none()&&(doc["schema"].as_str().is_some_and(|v|v.starts_with("asterion.control."))||doc["openapi"].is_string()&&doc["paths"].is_object()){continue;}
+        let mut source_budget=WitnessBudget{memory:budget.memory,work:budget.work};
+        if source_budget.charge((raw.len() as u64).saturating_mul(3),0).is_err(){continue;}
         let label=scopes.as_array().into_iter().flatten().find(|r|r["sourceId"]==root).and_then(|r|r["name"].as_str()).unwrap_or(root);
         let scope=json!({"sourceId":root,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"],"sourceKind":row["sourceKind"],"sourceLabel":label});
         let source=Source{root:root.into(),id:format!("original:{pin}"),sha:pin.into(),capability:label.into(),payload:doc};
         let mut facts=Vec::new();let mut proof=BTreeMap::new();
-        if let Some(paths)=row.get("selectedPointers"){
-            for path in paths.as_array().ok_or("E_SCOPE: exact selected source field pointers")?{
-                let p=path.as_str().ok_or("E_TYPE: exact original source field pointer")?;
-                walk(&source,source.payload.pointer(p).ok_or("E_EVIDENCE: selected original field absent")?,p,&scope,&mut facts,&mut proof,0,c)?;
-            }
-        }else{walk(&source,&source.payload,"",&scope,&mut facts,&mut proof,0,c)?;}
+        let completed=(||->R<()>{
+            if let Some(paths)=row.get("selectedPointers"){
+                let mut unique=BTreeSet::<String>::new();
+                for path in paths.as_array().ok_or("E_SCOPE: exact selected source field pointers")?{
+                    let p=path.as_str().ok_or("E_TYPE: exact original source field pointer")?;
+                    unique.insert(p.to_owned());
+                }
+                let mut cover=Vec::<String>::new();
+                for p in unique{if !cover.iter().any(|a|p==*a||p.strip_prefix(a.as_str()).is_some_and(|tail|tail.starts_with('/'))){cover.push(p);}}
+                for p in cover{walk(&source,source.payload.pointer(&p).ok_or("E_EVIDENCE: selected original field absent")?,&p,&scope,&mut facts,&mut proof,&mut source_budget,c)?;}
+            }else{walk(&source,&source.payload,"",&scope,&mut facts,&mut proof,&mut source_budget,c)?;}
+            Ok(())
+        })();
+        match completed{Ok(())=>budget=source_budget,Err(e) if e.starts_with("E_RESOURCE:")=>continue,Err(e)=>return Err(e)}
         result.push(Original{source,facts,witness:proof,scope});
     }
     // Existing actual connector observations enter through their exact
@@ -80,22 +114,24 @@ fn derived(question:&str,original:&Original)->R<Option<(Value,String,Vec<Value>)
     }
 }
 #[derive(Clone)]
-struct Table{source:usize,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>}
-fn collect_tables(v:&Value,path:&str,source:usize,out:&mut Vec<Table>,d:u8,c:&AtomicBool)->R<()>{
-    stop(c)?;if d>12||out.len()>64{return Ok(());}
-    if let Some(a)=v.as_array(){
-        if !a.is_empty()&&a.len()<=512&&a.iter().all(Value::is_object){
-            let mut fields=BTreeMap::new();
-            for(k,x)in a[0].as_object().unwrap(){
-                let Some(mut t)=kind(x)else{continue;};
-                if matches!(t,"integer"|"number")&&a.iter().any(|r|r.get(k).and_then(kind)==Some("number")){t="number";}
-                if a.iter().all(|r|r.get(k).and_then(kind).is_some_and(|p|agrees(p,t))){fields.insert(k.clone(),t.into());}
-            }
-            if !fields.is_empty(){out.push(Table{source,path:path.into(),rows:a.clone(),fields});}
+struct Table<'a>{source:usize,path:String,rows:&'a [Value],fields:BTreeMap<String,String>}
+fn collect_tables<'a>(original:&'a Original,source:usize,out:&mut Vec<Table<'a>>,c:&AtomicBool)->R<()>{
+    let mut seen=BTreeSet::new();
+    for f in &original.facts{
+        stop(c)?;
+        if f.predicate!="tool_observed_collection_count"{continue;}
+        let Some(path)=f.arguments.get(1).and_then(Value::as_str)else{continue;};
+        if !seen.insert(path){continue;}
+        let Some(a)=original.source.payload.pointer(path).and_then(Value::as_array)else{continue;};
+        if f.arguments.get(2).and_then(Value::as_u64)!=Some(a.len() as u64)||a.is_empty()||!a.iter().all(Value::is_object){continue;}
+        let mut fields=BTreeMap::new();
+        for(k,x)in a[0].as_object().unwrap(){
+            let Some(mut t)=kind(x)else{continue;};
+            if matches!(t,"integer"|"number")&&a.iter().any(|r|r.get(k).and_then(kind)==Some("number")){t="number";}
+            if a.iter().all(|r|r.get(k).and_then(kind).is_some_and(|p|agrees(p,t))){fields.insert(k.clone(),t.into());}
         }
-        for(i,v)in a.iter().enumerate().take(32){collect_tables(v,&format!("{path}/{i}"),source,out,d+1,c)?;}
-    }else if let Some(m)=v.as_object(){for(k,v)in m{collect_tables(v,&format!("{path}/{}",esc(k)),source,out,d+1,c)?;}}
-    Ok(())
+        if !fields.is_empty(){out.push(Table{source,path:path.into(),rows:a.as_slice(),fields});}
+    }Ok(())
 }
 fn admitted_field(original:&Original,path:&str,value:&Value)->bool{
     original.facts.iter().any(|f|f.predicate=="tool_observed_field"&&f.arguments.get(1).and_then(Value::as_str)==Some(path)&&f.arguments.get(2)==Some(value))
@@ -126,7 +162,7 @@ fn binding_candidate(method:&Value,logical:&str,table:&Table,original:&Original,
 }
 fn transfer(s:&Interaction,originals:&[Original],objective:&str,reviewed:&BTreeSet<String>,c:&AtomicBool)->R<Option<(Value,String,BTreeSet<String>,Value)>>{
     let intent=words(objective);let mut tables=Vec::new();
-    for(i,o)in originals.iter().enumerate(){collect_tables(&o.source.payload,"",i,&mut tables,0,c)?;}
+    for(i,o)in originals.iter().enumerate(){collect_tables(o,i,&mut tables,c)?;}
     let mut plans=Vec::new();let mut missing=Vec::new();let mut ambiguity=Vec::new();
     for(name,method)in s.project_competence_catalog["methods"].as_object().into_iter().flatten(){
         if method["body"]["schema"]!="asterion.control.source-work-skill/1"||method["body"]["observedValuesRetained"]!=false||
@@ -344,11 +380,9 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
     let acquisition_root=acquisition.as_ref().map(|(_,root)|root.clone()).or_else(||selection.as_ref().and_then(|_|s.discourse["projectSourceMethodPending"]["body"]["originalSource"].as_str().map(str::to_owned))).unwrap_or_else(||s.source.clone());
     let (objective,reviewed)=selection.or_else(||acquisition.map(|(objective,_)|(objective,BTreeSet::new()))).unwrap_or_else(||(s.text.trim().to_owned(),BTreeSet::new()));
     let q=objective.as_str();let low=q.to_lowercase();
-    let relational=["how many","number of","count ","average","mean ","sum ","highest","lowest","largest","smallest","maximum","minimum","percentage","ratio"]
-        .iter().any(|w|low.contains(w));
-    if !relational{return Ok(false);}
+    if !relational_operation_requested(q){return Ok(false);}
     let same_acquisition_scope=s.discourse["projectSourceAcquisition"]["body"]["originalSource"].as_str()==Some(acquisition_root.as_str());
-    let originals=originals(s,contextual&&same_acquisition_scope,c)?;
+    let originals=originals(s,contextual&&same_acquisition_scope,grant,c)?;
     let method=transfer(s,&originals,q,&reviewed,c)?;
     let explicit_method=s.project_competence_catalog["methods"].as_object().into_iter().flatten().any(|(name,_)|
         low.contains(name.trim_start_matches("project:")));

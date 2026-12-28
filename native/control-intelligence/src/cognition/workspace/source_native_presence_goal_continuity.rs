@@ -153,7 +153,7 @@ pub(super) fn inventory(scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(Str
         .filter_map(|r|r["conditionalSceneInterpretationId"].as_str()).collect::<BTreeSet<_>>();
     for w in scene["actualSourceConditionedHigherOrderReasoning"]["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten(){
         let Some(world)=w["actualConditionalSceneInterpretationId"].as_str().filter(|x|live_worlds.contains(*x)||*x=="measured-source-only"&&live_worlds.is_empty())else{continue;};
-        for r in w["actualConditionalHigherOrderConclusions"].as_array().into_iter().flatten().chain(w["actualCurrentGoalConditionedNativePremiseProofs"].as_array().into_iter().flatten()){
+        for r in w["actualConditionalHigherOrderConclusions"].as_array().into_iter().flatten().chain(w["actualCurrentGoalConditionedNativePremiseProofs"].as_array().into_iter().flatten()).chain(w["actualRetainedPriorGoalSourceProofs"].as_array().into_iter().flatten()){
             stop(c)?;if *work==0{return Ok(out);}*work-=1;
             let Ok(a)=serde_json::from_value::<Atom>(r["actualConditionalInferredAtom"].clone())else{continue;};
             if !wanted.contains(&(a.predicate.clone(),a.arguments.len())){continue;}
@@ -394,5 +394,12 @@ pub(super) fn contextual_templates(s:&Interaction,live:&Live,scene:&Value)->Vec<
         if let Some(array)=row["actualExactOriginalOccurrenceReferences"].as_array_mut(){for r in refs{if !array.contains(r){array.push(r.clone());}}}
     }
     by_scope.into_values().collect()
+}
+/// Only original unresolved source goal episodes are eligible for selective
+/// reactivation in the ordinary native source reasoner; this is not new
+/// intent, a prior answer, or a request to obtain more observations.
+pub(super) fn active_original_goal_records(s:&Interaction,live:&Live)->Vec<Value>{
+    let Ok(docs)=s.evidence.explanatory_document_refs()else{return vec![];};
+    retained(s,live,&docs).into_iter().rev().filter(|r|r["actualOriginalGoalSource"]!=s.source&&matches!(r["actualLastSourceGoalDisposition"].as_str(),None|Some("source-goal-unresolved"|"competing-source-polarities"))).collect()
 }
 pub(super) fn field()->&'static str{FIELD}

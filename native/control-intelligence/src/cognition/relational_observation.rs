@@ -3,7 +3,7 @@
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::AtomicBool;
 #[derive(Clone)]pub(crate) struct Source{pub root:String,pub id:String,pub sha:String,pub capability:String,pub payload:Value}
 #[derive(Clone)]pub(crate) struct EvidenceFact{pub id:String,pub predicate:String,pub arguments:Vec<Value>,pub sources:Vec<String>}
-#[derive(Clone)]struct Rows{path:String,rows:Vec<Value>,fields:BTreeSet<String>}
+#[derive(Clone)]struct Rows<'a>{path:String,rows:&'a [Value],fields:BTreeSet<String>}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn terms(s:&str)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut word=String::new();let mut prior_lower=false;
@@ -15,12 +15,56 @@ fn terms(s:&str)->BTreeSet<String>{
 }
 fn query_terms(s:&str)->BTreeSet<String>{terms(s).into_iter().filter(|v|!matches!(v.as_str(),"the"|"a"|"an"|"of"|"is"|"are"|"by"|"which"|"what"|"how"|"many"|"number"|"count"|"sum"|"average"|"mean"|"highest"|"largest"|"lowest"|"smallest"|"percentage"|"ratio"|"to"|"with"|"have"|"has"|"in"|"items"|"records"|"total"|"all")||v=="total").collect()}
 fn words(s:&str)->Vec<String>{s.split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).map(str::to_lowercase).collect()}
-fn flatten(v:&Value,path:&str,out:&mut BTreeMap<String,Value>,depth:usize){if depth>20||out.len()>512{return;}match v{Value::Object(m)=>for(k,v)in m{flatten(v,&format!("{path}/{}",esc(k)),out,depth+1);},Value::Array(_)=>{},_=>{out.insert(path.into(),v.clone());}}}
-fn collections(v:&Value,path:&str,out:&mut Vec<Rows>,depth:usize){if depth>16||out.len()>64{return;}match v{
- Value::Object(m)=>for(k,v)in m{collections(v,&format!("{path}/{}",esc(k)),out,depth+1);},
- Value::Array(a)=>{if !a.is_empty()&&a.len()<=512&&a.iter().all(Value::is_object){let mut fields=BTreeSet::new();for row in a{let mut map=BTreeMap::new();flatten(row,"",&mut map,0);fields.extend(map.into_keys());}if !fields.is_empty(){out.push(Rows{path:path.into(),rows:a.clone(),fields});}}
- for(i,v)in a.iter().take(64).enumerate(){collections(v,&format!("{path}/{i}"),out,depth+1);}},_=>{}
-}}
+/// Lexical operators must occupy complete words; an operation name inside
+/// an unrelated concept does not constitute a computation request.
+pub(crate) fn relational_operation_requested(question:&str)->bool{
+ let q=words(question);
+ q.iter().any(|w|matches!(w.as_str(),"average"|"mean"|"sum"|"highest"|"largest"|"lowest"|"smallest"|"maximum"|"minimum"|"count"|"percentage"|"ratio"))
+ ||q.windows(2).any(|w|matches!((w[0].as_str(),w[1].as_str()),("how","many")|("number","of")))
+}
+/// Internal observation capsules contain computational implementation metadata,
+/// not an owner's tabular document. A precise selected field is different.
+pub(crate) fn structured_original_selected(row:&Value)->bool{
+ if row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false{return false;}
+ match row["sourceKind"].as_str(){
+  Some("reviewed-original-document")=>true,
+  Some("reviewed-original-visual-observation"|"reviewed-repository-observation")=>row["selectedPointers"].as_array().is_some_and(|p|!p.is_empty()),
+  _=>false
+ }
+}
+/// Enumerate *admitted* source rows, not every array in the raw payload.
+fn observed_collections<'a>(source:&'a Source,facts:&[EvidenceFact])->Vec<Rows<'a>>{
+ let mut collections=BTreeMap::<String,(&[Value],BTreeSet<String>)>::new();
+ for f in facts{
+  if !matches!(f.predicate.as_str(),"tool_observed_collection_count"|"office_observed_collection_count"|"original_json_observed_collection_count"){continue;}
+  let Some(p)=f.arguments.get(1).and_then(Value::as_str)else{continue;};
+  let Some(a)=source.payload.pointer(p).and_then(Value::as_array)else{continue;};
+  if f.arguments.get(2).and_then(Value::as_u64)!=Some(a.len() as u64)||a.is_empty()||!a.iter().all(Value::is_object){continue;}
+  collections.entry(p.into()).or_insert((a.as_slice(),BTreeSet::new()));
+ }
+ // Each observed field contributes only to its physically admitted parent
+ // collection(s). Nested arrays are not flattened into their parent row.
+ for f in facts{
+  if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"original_json_observed_field"){continue;}
+  let Some(p)=f.arguments.get(1).and_then(Value::as_str)else{continue;};
+  let Some((parent,field))=p.rsplit_once('/')else{continue;};
+  if field.is_empty(){continue;}
+  let mut prefix=parent;
+  while let Some((ancestor,segment))=prefix.rsplit_once('/'){
+   if let Some((rows,fields))=collections.get_mut(ancestor){
+    if let Ok(i)=segment.parse::<usize>(){
+     let relative=&p[prefix.len()..];
+     if rows.get(i).and_then(|r|r.pointer(relative)).is_some_and(|v|Some(v)==f.arguments.get(2)){
+      fields.insert(relative.to_owned());
+     }
+    }
+    break;
+   }
+   prefix=ancestor;
+  }
+ }
+ collections.into_iter().filter_map(|(path,(rows,fields))|(!fields.is_empty()).then_some(Rows{path,rows,fields})).collect()
+}
 fn evidence<'a>(facts:&'a [EvidenceFact],path:&str,value:&Value,count:bool)->Option<&'a EvidenceFact>{
  let predicate=if count{"tool_observed_collection_count"}else{"tool_observed_field"};let office=if count{"office_observed_collection_count"}else{"office_observed_field"};let original=if count{"original_json_observed_collection_count"}else{"original_json_observed_field"};
  facts.iter().find(|f|(f.predicate==predicate||f.predicate==office||f.predicate==original)&&f.arguments.get(1).and_then(Value::as_str)==Some(path)&&f.arguments.get(2)==Some(value))
@@ -32,7 +76,7 @@ fn row_field_score(question:&str,rows:&Rows)->usize{let mut score=field_score(qu
 fn named_value(question:&str,v:&Value)->bool{let Some(text)=v.as_str()else{return false;};let tokens=words(text);if tokens.is_empty(){return false;}let q=words(question);q.windows(tokens.len()).any(|x|x==tokens)}
 fn filters(question:&str,rows:&Rows)->Result<Vec<(String,Value,String)>,String>{
  let mut selected=BTreeMap::<String,Value>::new();let mut matches=BTreeMap::<String,BTreeSet<String>>::new();for field in &rows.fields{
-  for row in &rows.rows{let Some(v)=row.pointer(field)else{continue;};if !named_value(question,v){continue;}let k=serde_json::to_string(v).map_err(|e|e.to_string())?;
+  for row in rows.rows{let Some(v)=row.pointer(field)else{continue;};if !named_value(question,v){continue;}let k=serde_json::to_string(v).map_err(|e|e.to_string())?;
    matches.entry(k).or_default().insert(field.clone());if let Some(old)=selected.get(field){if old!=v{return Err("E_INPUT: multiple observed alternatives for one field; clarify conjunction or disjunction".into());}}else{selected.insert(field.clone(),v.clone());}
   }
  }
@@ -56,13 +100,13 @@ fn matches_filter(actual:&Value,expected:&Value,op:&str)->bool{
  match op{"gt"=>a>b,"lt"=>a<b,"ge"=>a>=b,"le"=>a<=b,_=>false}
 }
 pub(crate) fn ratio_query(question:&str,source:&Source,facts:&[EvidenceFact])->Result<Option<(Value,String,Vec<Value>)>,String>{
- let q=question.to_lowercase();if !q.contains("percentage")&&!q.contains("ratio"){return Ok(None);}
+ let q=question.to_lowercase();let tokens=words(&q);let percent=tokens.iter().any(|w|w=="percentage");if !percent&&!tokens.iter().any(|w|w=="ratio"){return Ok(None);}
  let (num,den)=if let Some((a,b))=q.split_once(" to "){(a,b)}else if let Some((_,rest))=q.split_once(" of "){if let Some((den,num))=rest.split_once(" is ").or_else(||rest.split_once(" are ")){(num,den)}else{return Ok(None)}}else{return Ok(None)};
- let mut fields=BTreeMap::new();flatten(&source.payload,"",&mut fields,0);let numeric=fields.iter().filter(|(_,v)|v.is_number()).map(|(p,_)|p.clone()).collect::<Vec<_>>();
+ let fields=facts.iter().filter_map(|f|{if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"original_json_observed_field"){return None;}let p=f.arguments.get(1)?.as_str()?;let v=source.payload.pointer(p)?;if !v.is_number()||Some(v)!=f.arguments.get(2){return None;}Some((p.to_owned(),v.clone()))}).collect::<BTreeMap<_,_>>();let numeric=fields.keys().cloned().collect::<Vec<_>>();
  let Some(a)=unique_field(num,numeric.clone().into_iter())else{return Ok(None)};let Some(b)=unique_field(den,numeric.into_iter())else{return Ok(None)};
  if a==b{return Ok(None);}let av=&fields[&a];let bv=&fields[&b];let x=av.as_f64().unwrap_or(0.);let y=bv.as_f64().unwrap_or(0.);if !x.is_finite()||!y.is_finite()||y==0.{return Ok(None);}
  let Some(af)=evidence(facts,&a,av,false)else{return Ok(None)};let Some(bf)=evidence(facts,&b,bv,false)else{return Ok(None)};
- let percent=q.contains("percentage");let v=x/y*if percent{100.}else{1.};if !v.is_finite(){return Ok(None);}
+ let v=x/y*if percent{100.}else{1.};if !v.is_finite(){return Ok(None);}
  let plan=json!({"operation":if percent{"percentage"}else{"ratio"},"numeratorPath":a,"denominatorPath":b,"observedNumerator":av,"observedDenominator":bv,"result":v,"approximateDecimal":true});
  let answer=if percent{format!("The observed {} is {:.2}% of {}.",a,v,b)}else{format!("The observed ratio of {} to {} is {:.4}.",a,b,v)};
  Ok(Some((plan,answer,vec![witness(af,&a),witness(bf,&b)])))
@@ -77,8 +121,9 @@ fn aggregate(op:&str,values:&[&Value])->Option<Value>{
  if v.is_finite(){Some(json!(v))}else{None}
 }
 pub(crate) fn collection_query(question:&str,source:&Source,facts:&[EvidenceFact])->Result<Option<(Value,String,Vec<Value>)>,String>{
- let q=question.to_lowercase();let op=if q.contains("average")||q.contains("mean "){ "mean" }else if q.contains("sum "){ "sum" }else if q.contains("highest")||q.contains("largest")||q.contains("maximum"){ "max" }else if q.contains("lowest")||q.contains("smallest")||q.contains("minimum"){ "min" }else if q.contains("how many")||q.contains("number of")||q.contains("count "){ "count" }else{return Ok(None)};
- let mut rows=Vec::new();collections(&source.payload,"",&mut rows,0);if rows.is_empty(){return Ok(None);}
+ let q=question.to_lowercase();let t=words(&q);let has=|choices:&[&str]|t.iter().any(|w|choices.contains(&w.as_str()));
+ let op=if has(&["average","mean"]){"mean"}else if has(&["sum"]){"sum"}else if has(&["highest","largest","maximum"]){"max"}else if has(&["lowest","smallest","minimum"]){"min"}else if has(&["count"])||t.windows(2).any(|w|matches!((w[0].as_str(),w[1].as_str()),("how","many")|("number","of"))){"count"}else{return Ok(None)};
+ let mut rows=observed_collections(source,facts);if rows.is_empty(){return Ok(None);}
  rows.sort_by(|a,b|row_field_score(&q,b).cmp(&row_field_score(&q,a)));
  if rows.len()>1&&row_field_score(&q,&rows[0])==row_field_score(&q,&rows[1]){return Ok(None);}let rows=&rows[0];let Some(count_fact)=evidence(facts,&rows.path,&json!(rows.rows.len()),true)else{return Ok(None)};
  let filters=filters(&q,rows)?;if op=="count"&&filters.is_empty()&&q.contains(" are ")&&!q.contains(" are there"){return Err("E_INPUT: conditional count needs a uniquely established observed field/value predicate".into());}
@@ -99,7 +144,7 @@ pub(crate) fn collection_query(question:&str,source:&Source,facts:&[EvidenceFact
  }
  let filter_rows=filters.iter().map(|(p,v,op)|json!({"field":p,"comparisonValue":v,"operator":op})).collect::<Vec<_>>();
  let plan=json!({"operation":op,"collectionPath":rows.path,"originalCollectionCount":rows.rows.len(),"matchedRows":selected.len(),"filters":filter_rows,"groupBy":group,"measure":measure,"results":results});
- let mut answer=format!("From the actual {} observation: ",source.capability);if results.is_empty(){answer.push_str("no matching observed rows.");}else{for(i,result)in results.iter().take(12).enumerate(){if i>0{answer.push_str("; ");}if group.is_some(){answer.push_str(&format!("{}: ",result["group"].as_str().unwrap_or("")));}answer.push_str(&format!("{} {}",result["value"],if op=="count"{"matching rows"}else{op}));if let Some(extrema)=result["extremaRows"].as_array(){if !extrema.is_empty(){answer.push_str(&format!(" ({})",extrema.iter().map(|v|v.get("identity").map(group_key).unwrap_or_else(||v["rowPath"].as_str().unwrap_or("").into())).collect::<Vec<_>>().join(", ")));}}}answer.push('.');}
+ let mut answer=format!("From the actual {} observation: ",source.capability);if results.is_empty(){answer.push_str("no matching observed rows.");}else{for(i,result)in results.iter().enumerate(){if i>0{answer.push_str("; ");}if group.is_some(){answer.push_str(&format!("{}: ",result["group"].as_str().unwrap_or("")));}answer.push_str(&format!("{} {}",result["value"],if op=="count"{"matching rows"}else{op}));if let Some(extrema)=result["extremaRows"].as_array(){if !extrema.is_empty(){answer.push_str(&format!(" ({})",extrema.iter().map(|v|v.get("identity").map(group_key).unwrap_or_else(||v["rowPath"].as_str().unwrap_or("").into())).collect::<Vec<_>>().join(", ")));}}}answer.push('.');}
  Ok(Some((plan,answer,witnesses)))
 }
 // Used only by the native exact-byte Office observer. Each projected scalar
@@ -129,14 +174,16 @@ pub(crate) fn analyze_office_projection(objective:&str,root:&str,sha:&str,payloa
 /// a document, engineering result or connector without relabeling its origin.
 pub(crate) fn exact_json_source(row:&Value,memory:u64)->Result<Option<(Source,Vec<EvidenceFact>)>,String>{
  let kind=row["sourceKind"].as_str().unwrap_or("");
- if !matches!(kind,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation")||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||row.get("selectedPointers").is_some(){return Ok(None);}
+ if !structured_original_selected(row){return Ok(None);}
  let (Some(root),Some(pin),Some(raw),Some(scope))=(row["sourceId"].as_str(),row["sourceSha256"].as_str(),row["sourceJson"].as_str(),row["sourceScopeDigest"].as_str())else{return Ok(None)};
- if raw.len()>512*1024||asterion_store::persistence::hash(raw.as_bytes())!=pin||scope.len()!=64||!scope.bytes().all(|b|b.is_ascii_hexdigit()){return Err("E_INTEGRITY: exact selected structured observation changed".into());}
+ if (raw.len() as u64)>memory/4{return Err("E_RESOURCE: original JSON source bytes".into());}
+ if asterion_store::persistence::hash(raw.as_bytes())!=pin||scope.len()!=64||!scope.bytes().all(|b|b.is_ascii_hexdigit()){return Err("E_INTEGRITY: exact selected structured observation changed".into());}
  let payload:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: selected structured original source")?;
  if !payload.is_object()&&!payload.is_array()||payload["openapi"].is_string()&&payload["paths"].is_object(){return Ok(None);}
+ if row.get("selectedPointers").is_none()&&payload["schema"].as_str().is_some_and(|v|v.starts_with("asterion.control.")){return Ok(None);}
  let id=format!("original-json:{scope}");let mut facts=Vec::new();
  fn visit(v:&Value,path:&str,root:&str,id:&str,pin:&str,scope:&str,selected:Option<&Value>,depth:usize,facts:&mut Vec<EvidenceFact>,memory:u64)->Result<(),String>{
-  if depth>20||facts.len()>=8192||(facts.len() as u64).saturating_mul(1024)>memory/4{return Err("E_RESOURCE: original JSON relational witness extent".into());}
+  if (facts.len() as u64).saturating_mul(1024).saturating_add(path.len() as u64)>memory/4{return Err("E_RESOURCE: original JSON relational witness extent".into());}
   let allowed=selected.is_none_or(|ps|ps.as_array().is_some_and(|a|a.iter().filter_map(Value::as_str).any(|p|path==p||path.strip_prefix(p).is_some_and(|s|s.starts_with('/')))));
   let observed=match v{Value::Array(a) if allowed=>Some(("original_json_observed_collection_count",json!(a.len()))),Value::Object(_)|Value::Array(_)=>None,_ if allowed=>Some(("original_json_observed_field",v.clone())),_=>None};
   if let Some((predicate,value))=observed{let evidence=json!({"sourceRoot":root,"sourceSha256":pin,"sourceScopeDigest":scope,"originalPointer":path,"observedValue":value,"predicate":predicate});

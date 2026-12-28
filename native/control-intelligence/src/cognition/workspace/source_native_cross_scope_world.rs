@@ -219,7 +219,8 @@ pub(super) fn analyze<F>(
     scene:&Scene,s:&Interaction,world:&Value,objective:&str,prepared:&Value,
     concepts:&source_native_role_concepts::Grounding,
     grounding:&source_native_relation_concepts::Grounding,
-    vocabulary:&BTreeSet<String>, all_rules:&[Rule], goal_atoms:&[Atom],
+    vocabulary:&BTreeSet<String>, all_rules:&[Rule], goal_atoms:&[Atom], current_native_goal_exists:bool,
+    prior:&source_native_continuing_goal_activation::WorldActivation,
     memory:u64, remaining:&mut u64, c:&AtomicBool, mut local:F,
 )->Result<(Vec<Value>,Vec<Value>,Vec<Value>),String>
 where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
@@ -287,11 +288,13 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         let Some(goal_activation)=goal_activation else{continue;};
         let mut direct=source_native_goal_proof_activation::direct(&goal_activation,&seeds,memory/32,c)?;
         direct.retain(|v|contains_bridge(&v["actualOriginalSourceConditionedPremiseWitness"]));
+        let mut prior_direct=prior.direct(scene,&seeds,memory/48,c)?;
+        prior_direct.retain(|v|contains_bridge(&v["actualOriginalSourceConditionedPremiseWitness"])||row_uses_local_cross_source(scene,v));
         let original_seed_count=seeds.len();
         let original_rule_count=scoped_rules.len();
         let mut cone_work=budget/8;
         let original_cone_work=cone_work;
-        let cone=goal_cone(&scoped_rules,goal_atoms,&mut cone_work,c)?;
+        let cone=if current_native_goal_exists{goal_cone(&scoped_rules,goal_atoms,&mut cone_work,c)?}else{None};
         budget=budget.saturating_sub(original_cone_work.saturating_sub(cone_work));
         if let Some(cone)=&cone{
             scoped_rules.retain(|r|cone.contains(&signature(&r.conclusion)));
@@ -312,8 +315,8 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         let selection=source_native_knowledge_relevance::select(&seeds,&scoped_rules,bases,s.time,selection_budget,memory/12,c)?;
         budget=budget.saturating_sub(selection_budget);
         let Some(selection)=selection else {
-            if !direct.is_empty(){rows.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
-                "actualCurrentGoalConditionedNativePremiseProofs":direct,"actualConditionalHigherOrderConclusions":[],
+            if !direct.is_empty()||!prior_direct.is_empty(){rows.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
+                "actualCurrentGoalConditionedNativePremiseProofs":direct,"actualRetainedPriorGoalSourceProofs":prior_direct,"actualConditionalHigherOrderConclusions":[],
                 "actualCrossScopeJointSourceReasoning":true,"exactConditionalClosureComplete":false}));}
             pending.push(json!({"actualSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
                 "actualCrossScopeArgumentSensitiveKnowledgeSelectionDeferred":true}));
@@ -328,10 +331,11 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
             stop(c)?;if !state.step()?{break;}budget-=1;
             if (state.work-initial)%64==0{current=crate::cognition::engineering::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(2);}
         }
-        let mut consequences=selected_consequences(&state,&seeds,scene,s.time,objective,&goal_activation);
-        consequences.retain(|v|row_uses_bridge(v)||row_uses_local_cross_source(scene,v));
+        let mut all_consequences=selected_consequences_with_prior(&state,&seeds,scene,s.time,objective,&goal_activation,Some(prior));
+        all_consequences.retain(|v|row_uses_bridge(v)||row_uses_local_cross_source(scene,v));
+        let mut consequences=partition_prior_consequences(all_consequences,&mut prior_direct,memory/32)?;
         while !consequences.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(consequences))?.saturating_mul(2)>memory/24{consequences.pop();}
-        if !direct.is_empty()||!consequences.is_empty(){
+        if !direct.is_empty()||!consequences.is_empty()||!prior_direct.is_empty(){
             rows.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
                 "actualSourceWorldInputDigest":exact,"actualOriginalSourceConditionedPremiseCount":seeds.len(),
                 "actualNativeRuleCount":state.rules.len(),"actualNativeStepsThisGrant":state.work.saturating_sub(initial),
@@ -339,6 +343,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
                 "actualExactGoalDependencyCone":cone_receipt,
                 "actualCrossScopeJointSourceReasoning":true,
                 "actualCurrentGoalConditionedNativePremiseProofs":direct,
+                "actualRetainedPriorGoalSourceProofs":prior_direct,
                 "actualConditionalHigherOrderConclusions":consequences,
                 "exactConditionalClosureComplete":state.complete(),
                 "actualExactLocalCoordinateDomainsNotMerged":true,"closureIncompleteNotFalse":true}));

@@ -5,24 +5,26 @@
 //! reserved for independent post-freeze qualification.
 use super::*;
 use super::super::{repository_probe_objective as meaning,repository_autodiscovery};
+#[path="repository_original_documentation.rs"]mod original_documentation;
 struct RequirementSet{by_port:BTreeMap<String,Vec<Value>>,receipt:Value,explicit_objective_rules:usize}
-fn docs(s:&Value)->Vec<(&str,&str)>{s["files"].as_array().into_iter().flatten().filter_map(|row|{let path=row["path"].as_str()?;let lower=path.to_lowercase();let body=row["source"].as_str()?;if body.len()>256*1024||!(lower.ends_with(".md")||lower.ends_with(".rst")||lower.ends_with(".txt")){return None;}Some((path,body))}).collect()}
-pub(in super::super) fn eligible(q:&Value)->bool{q.get("checkpoint").is_none()&&q.get("entries").is_none()&&q["diagnoseOnly"]!=true&&q["repairFromOriginalAuthoredEvidence"]!=true&&!docs(&q["snapshot"]).is_empty()&&q["snapshot"]["files"].as_array().is_some_and(|a|a.iter().any(|v|v["path"].as_str().is_some_and(|p|[".rs",".java",".kt",".py",".ts",".c",".cpp"].iter().any(|ext|p.ends_with(*ext)))))}
-fn source_requirements(s:&Value,objective:&str,ports:&BTreeMap<String,Port>,c:&AtomicBool,b:&mut Budget)->Result<RequirementSet,String>{
- let mut sources=vec![("original-owner-objective",objective)];sources.extend(docs(s));let mut by_port=BTreeMap::<String,Vec<Value>>::new();let mut mapped=vec![];let mut ambiguous=vec![];let mut unresolved=vec![];let mut explicit_objective_rules=0;
- for(path,body)in sources{let hash=asterion_store::persistence::hash(body.as_bytes());let mut grouped=BTreeMap::<(u64,u64),BTreeMap<String,Vec<Value>>>::new();
-  for(n,p)in ports{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native repository requirement interpretation".into());}b.spend(1,body.len()as u64)?;let mut entry=p.entry.clone();let mut role=repository_autodiscovery::words(n);role.extend(repository_autodiscovery::words(p.entry["path"].as_str().unwrap_or("")));entry["discoveredSourceRoleTokens"]=json!(role);
+
+pub(in super::super) fn eligible(q:&Value)->bool{q.get("checkpoint").is_none()&&q.get("entries").is_none()&&q["diagnoseOnly"]!=true&&q["repairFromOriginalAuthoredEvidence"]!=true&&original_documentation::may_have_original_prose(&q["snapshot"])&&q["snapshot"]["files"].as_array().is_some_and(|a|a.iter().any(|v|v["path"].as_str().is_some_and(|p|[".rs",".java",".kt",".py",".ts",".c",".cpp"].iter().any(|ext|p.ends_with(*ext)))))}
+pub(in super::super) fn original_prose_inventory(q:&Value,c:&AtomicBool)->Result<Value,String>{let docs=original_documentation::inventory(&q["snapshot"],q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20)/4,c)?;Ok(json!({"actualOriginalRepositoryDocumentationFragments":docs.iter().map(|d|original_documentation::exact_witness(d,0,d.body.len()as u64)).collect::<Vec<_>>(),"actualSourceDocumentationNotOwnerExecutionAuthority":true,"completeOriginalRepositoryRequirementsEstablished":false}))}
+fn source_requirements(objective:&str,source_docs:&[original_documentation::Document<'_>],ports:&BTreeMap<String,Port>,c:&AtomicBool,b:&mut Budget)->Result<RequirementSet,String>{
+ let mut sources=vec![original_documentation::Document{path:"original-owner-objective",body:objective,offset:0,full_sha:asterion_store::persistence::hash(objective.as_bytes()),origin:"original-owner-natural-language-objective",owner:None}];sources.extend_from_slice(source_docs);let mut by_port=BTreeMap::<String,Vec<Value>>::new();let mut mapped=vec![];let mut ambiguous=vec![];let mut unresolved=vec![];let mut explicit_objective_rules=0;
+ for doc in sources{let path=doc.path;let body=doc.body;let mut grouped=BTreeMap::<(u64,u64),BTreeMap<String,Vec<Value>>>::new();
+  for(n,p)in ports{if let Some(owner)=doc.owner.as_deref(){let symbol=p.entry["symbol"].as_str().unwrap_or("");let same_source=p.entry["path"]==path;let same_symbol=owner==symbol||owner.rsplit(|c|c=='.'||c==':').next()==Some(symbol)||symbol.rsplit("::").next()==owner.rsplit(|c|c=='.'||c==':').next();if !same_source||!same_symbol{continue;}}if c.load(Ordering::Acquire){return Err("E_CANCELLED: native repository requirement interpretation".into());}b.spend(1,body.len()as u64)?;let mut entry=p.entry.clone();let mut role=repository_autodiscovery::words(n);role.extend(repository_autodiscovery::words(p.entry["path"].as_str().unwrap_or("")));entry["discoveredSourceRoleTokens"]=json!(role);
    for rule in meaning::derive(body,&entry,&p.signature["inputProjection"])?{if !meaning::expected_matches_shape(&rule,&p.signature["returnProjection"]["shape"])||rule["contract"].get("expectedReferenceObservation").is_some()||rule["contract"].get("expectedSourceException").is_some(){continue;}let span=&rule["contract"]["sourceSpan"];let Some((a,z))=span[0].as_u64().zip(span[1].as_u64())else{continue;};grouped.entry((a,z)).or_default().entry(n.clone()).or_default().push(rule);}
   }
   let mut resolved=BTreeSet::new();for ((a,z),mut candidates)in grouped{let top=candidates.values().filter_map(|v|v.first()).map(|r|meaning::role_score(&r["contract"]["inferredSourceRole"])).max();let winners=candidates.iter().filter(|(_,r)|r.first().is_some_and(|r|Some(meaning::role_score(&r["contract"]["inferredSourceRole"]))==top)).map(|(n,_)|n.clone()).collect::<Vec<_>>();
-   let phrase=body.get(a as usize..z as usize).unwrap_or("");let identity=json!({"sourcePath":path,"sourceSha256":hash,"sourceSpan":[a,z],"originalRequirement":phrase});
+   let identity=original_documentation::exact_witness(&doc,a,z);
    if winners.len()!=1{ambiguous.push(json!({"source":identity,"candidatePublicRoles":winners,"reason":"no unique original callable role"}));continue;}
    let n=&winners[0];let rules=candidates.remove(n).unwrap();if path=="original-owner-objective"{explicit_objective_rules+=rules.len();}
    for rule in &rules{mapped.push(json!({"source":identity,"publicPort":n,"rule":rule,"roleBindingHypothesis":rule["contract"].get("inferredSourceRole").is_some()}));}
    resolved.insert((a,z));by_port.entry(n.clone()).or_default().extend(rules);
   }
   for(a,z)in meaning::clause_spans(body){let phrase=body[a..z].trim();if phrase.is_empty(){continue;}let normative=phrase.split(|ch:char|!ch.is_alphabetic()).any(|w|matches!(w.to_ascii_lowercase().as_str(),"must"|"should"|"shall"|"required"|"never"|"always"));
-   if (path=="original-owner-objective"||normative)&&!resolved.iter().any(|(x,y)|*x>=a as u64&&*y<=z as u64){unresolved.push(json!({"sourcePath":path,"sourceSha256":hash,"sourceSpan":[a,z],"originalText":phrase,"reason":"no unambiguous supported typed behavioral requirement established"}));}}
+   if (path=="original-owner-objective"||normative)&&!resolved.iter().any(|(x,y)|*x>=a as u64&&*y<=z as u64){unresolved.push(json!({"actualOriginalRequirementWitness":original_documentation::exact_witness(&doc,a as u64,z as u64),"originalText":phrase,"reason":"no unambiguous supported typed behavioral requirement established"}));}}
  }
  Ok(RequirementSet{by_port,receipt:json!({"derivedRequirements":mapped,"ambiguousOriginalRequirementRoles":ambiguous,"unresolvedOriginalIntent":unresolved,"originalTextRewritten":false,"roleBindingIsSemanticHypothesis":true,"independentUnderstandingOfAllOriginalIntentEstablished":false}),explicit_objective_rules})
 }
@@ -43,7 +45,7 @@ fn samples(p:&Port,rules:&[Value],seed:usize,max:usize)->Vec<Value>{let shape=&p
 pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if !eligible(q){return Ok(None);}
  let objective=nonempty(q,"probeObjective")?;let mut b=Budget::new(q)?;b.memory(q)?;let m=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let s=&q["snapshot"];let hashes=source_hashes(s)?;
  let ports=match inventory(s,m,c,&mut b){Ok(ports)=>ports,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(None)};
- let req=source_requirements(s,&objective,&ports,c,&mut b)?;
+ let docs=original_documentation::inventory(s,m/4,c)?;let req=source_requirements(&objective,&docs,&ports,c,&mut b)?;
  // No supported requirement means preserve the ordinary repository discovery
  // path. Partial/ambiguous meanings of admitted requirements remain visible.
  if req.by_port.is_empty(){return Ok(None);}
