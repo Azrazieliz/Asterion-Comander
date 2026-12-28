@@ -75,11 +75,11 @@ pub fn ordered_clause(profile:&Value,subject:&str,predicate:&str,object:&str)->O
 /// finite morphology and negative vocabulary. Every candidate must still be
 /// decoded to its requested atom by the runtime; corpus frequency is only
 /// a search priority. Oblique source-case roles retain their exact marker.
-pub fn clause_candidates(profile:&Value,subject:&str,predicate:&str,object:&str,case:Option<&str>,negative:bool)->Vec<Value>{
+fn clause_candidates_impl(profile:&Value,subject:&str,predicate:&str,object:&str,case:Option<&str>,negative:bool,compatibility:bool)->Vec<Value>{
  let mut orders=profile["roleOrderCounts"].as_object().into_iter().flatten().filter_map(|(name,n)|Some((n.as_u64()?,name.split_whitespace().map(str::to_owned).collect::<Vec<_>>()))).filter(|(_,r)|r.len()==3&&["subject","predicate","object"].iter().all(|role|r.iter().any(|v|v.as_str()==*role))).collect::<Vec<_>>();
- orders.sort_by_key(|r|std::cmp::Reverse(r.0));orders.truncate(3);
+ orders.sort_by_key(|r|std::cmp::Reverse(r.0));if compatibility{orders.truncate(3);}
  let mut negatives=profile["negativeForms"].as_object().into_iter().flatten().filter_map(|(word,n)|n.as_u64().map(|n|(n,word.clone()))).collect::<Vec<_>>();
- negatives.sort_by_key(|r|std::cmp::Reverse(r.0));negatives.truncate(6);
+ negatives.sort_by_key(|r|std::cmp::Reverse(r.0));if compatibility{negatives.truncate(6);}
  let object=case.map(|c|format!("{c} {object}")).unwrap_or_else(||object.to_owned());
  let mut proposals=vec![];let mut unique=BTreeSet::new();
  for(count,order)in orders{
@@ -95,8 +95,13 @@ pub fn clause_candidates(profile:&Value,subject:&str,predicate:&str,object:&str,
    for slot in [p+1,stem.len(),p]{let mut parts=stem.clone();parts.insert(slot,marker.clone());emit(parts,vec![marker.clone()]);}
   }
  }
- proposals.truncate(48);proposals
+ if compatibility{proposals.truncate(48);}proposals
 }
+pub fn clause_candidates(profile:&Value,subject:&str,predicate:&str,object:&str,case:Option<&str>,negative:bool)->Vec<Value>{clause_candidates_impl(profile,subject,predicate,object,case,negative,true)}
+/// All original corpus-attested constituent orders and grammatical
+/// marker proposals. The caller retains the candidate frontier under its
+/// physical resource grant and independently replays the full source role.
+pub fn complete_clause_candidates(profile:&Value,subject:&str,predicate:&str,object:&str,case:Option<&str>,negative:bool)->Vec<Value>{clause_candidates_impl(profile,subject,predicate,object,case,negative,false)}
 
 /// Acquire finite-inflection edits from actual original surface profiles,
 /// holding out whole lemma identities before selecting reusable edits. An
@@ -117,6 +122,12 @@ mod finite_transfer {
  qualified.sort_by(|a,b|b.held_total.cmp(&a.held_total).then(b.fit.len().cmp(&a.fit.len())).then(a.rule.cmp(&b.rule)));qualified
  }
  fn acquired(profile:&Value)->Arc<Vec<Qualified>>{let Some(revision)=profile["revision"].as_str()else{return Arc::new(vec![]);};let cache=CACHE.get_or_init(||Mutex::new(BTreeMap::new()));if let Ok(rows)=cache.lock(){if let Some(v)=rows.get(revision){return v.clone();}}let rules=Arc::new(build(profile));if let Ok(mut rows)=cache.lock(){if rows.len()>=8{rows.clear();}rows.insert(revision.into(),rules.clone());}rules}
+ pub(super) fn generation(profile:&Value,lemma:&str,person:&str,number:&str)->Vec<Value>{let Some(original)=profile["finiteVerbForms"][lemma].as_array()else{return vec![];};let direct=original.iter().filter(|v|v["tense"]=="Pres"&&v["mood"]=="Ind"&&v["person"]==person&&v["number"]==number&&v["observations"].as_u64().unwrap_or(0)>0).cloned().collect::<Vec<_>>();if !direct.is_empty(){return direct;}let rules=acquired(profile);let mut out=BTreeMap::<String,Value>::new();for q in rules.iter().filter(|q|q.rule.person==person&&q.rule.number==number){let r=&q.rule;let Some(surface)=applies(lemma,r)else{continue;};let fit=q.fit.iter().filter(|l|l.as_str()!=lemma).count();let held_correct=q.held_correct.iter().filter(|l|l.as_str()!=lemma).count();let held_total=q.held_total-if q.held_correct.contains(lemma){1}else{0};if fit<4||!qualified_counts(held_correct,held_total){continue;}let receipt=json!({"schema":"asterion.control.source-finite-inflection-transfer/1","sourceInventoryRevision":profile["revision"],"sourceObservedLemma":lemma,"originalLemmaTail":r.lemma_tail,"originalTargetFormTail":r.surface_tail,"sourceStemContext":r.stem_end,"independentFitLemmaCount":fit,"independentHeldCorrectLemmaCount":held_correct,"independentHeldLemmaCount":held_total,"targetLemmaExcludedFromCounts":true,"formDirectlyAttested":false,"generalRoleMeaningEstablished":false,"actualExistingQualifiedInflectionRuleAppliedForward":true});let row=json!({"surface":surface,"person":person,"number":number,"tense":"Pres","mood":"Ind","observations":0,"sourceMorphologicalTransfer":receipt});out.entry(surface).or_insert(row);}out.into_values().collect()}
  pub(super) fn candidates(profile:&Value,surface:&str)->Vec<Value>{let rules=acquired(profile);let mut out=BTreeMap::<String,Value>::new();for q in rules.iter(){let r=&q.rule;let Some(stem)=surface.strip_suffix(&r.surface_tail)else{continue;};if stem.chars().count()<2||!stem.ends_with(&r.stem_end){continue;}let lemma=format!("{stem}{}",r.lemma_tail);let Some(original)=profile["finiteVerbForms"][&lemma].as_array()else{continue;};if original.iter().any(|v|v["tense"]=="Pres"&&v["mood"]=="Ind"&&v["person"]==r.person&&v["number"]==r.number){continue;}let fit=q.fit.iter().filter(|l|**l!=lemma).count();let held_correct=q.held_correct.iter().filter(|l|**l!=lemma).count();let held_total=q.held_total-if q.held_correct.contains(&lemma){1}else{0};if fit<4||!qualified_counts(held_correct,held_total){continue;}let evidence=json!({"schema":"asterion.control.source-finite-inflection-transfer/1","sourceInventoryRevision":profile["revision"],"sourceObservedLemma":lemma,"originalLemmaTail":r.lemma_tail,"originalTargetFormTail":r.surface_tail,"sourceStemContext":r.stem_end,"independentFitLemmaCount":fit,"independentHeldCorrectLemmaCount":held_correct,"independentHeldLemmaCount":held_total,"minimumQualification":"90% on small independent sets or 85% with at least twelve correct held lemmas; provisional only","fitLemmaExamples":q.fit.iter().filter(|l|**l!=lemma).take(6).collect::<Vec<_>>(),"heldLemmaExamples":q.held_correct.iter().filter(|l|**l!=lemma).take(6).collect::<Vec<_>>(),"targetLemmaExcludedFromCounts":true,"formDirectlyAttested":false,"generalRoleMeaningEstablished":false});let profile_row=json!({"surface":surface,"person":r.person,"number":r.number,"tense":r.tense,"mood":r.mood,"observations":0,"sourceMorphologicalTransfer":evidence});let key=json!([lemma,r.person,r.number]).to_string();out.entry(key).or_insert(json!({"lemma":lemma,"profile":profile_row}));if out.len()>24{return vec![];}}out.into_values().collect()}
 }
 pub fn finite_present_candidates(profile:&Value,surface:&str,exact_lemmas:Option<&Vec<String>>)->Vec<Value>{let mut direct=vec![];for lemma in exact_lemmas.into_iter().flatten(){for row in profile["finiteVerbForms"][lemma].as_array().into_iter().flatten().filter(|v|v["surface"]==surface&&v["tense"]=="Pres"&&v["mood"]=="Ind"){direct.push(json!({"lemma":lemma,"profile":row}));}}if !direct.is_empty(){direct}else{finite_transfer::candidates(profile,surface)}}
+
+/// Complete present-form source domain. A directly attested form retains
+/// priority; missing forms may use only the same independently qualified
+/// source-induced morphological rule already used by the native parser.
+pub fn native_present_generation_candidates(profile:&Value,lemma:&str,person:&str,number:&str)->Vec<Value>{finite_transfer::generation(profile,lemma,person,number)}

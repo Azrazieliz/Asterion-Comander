@@ -121,6 +121,84 @@ impl Articulation{
  }
 }
 
+/// Source-acquired filter knots for the actual pronunciation sequence.
+/// No waveform is retained. The renderer keeps only this compact sequence,
+/// the generic excitation clock and a continuous time-varying filter state.
+#[derive(Clone,Copy,Debug)]struct FilterKnot{reflection:[f64;ORDER],periodicity:f64,power:f64}
+const KNOTS:usize=8;
+#[derive(Debug)]struct UnitFilter{knots:[FilterKnot;KNOTS]}
+#[derive(Debug)]pub(super) struct StreamingArticulation{
+ units:Vec<Option<UnitFilter>>,history:[f64;ORDER],inverse_emphasis:f64,coefficients:[f64;ORDER],
+ last_unit:Option<usize>,mix:f64,level:f64,
+}
+impl StreamingArticulation{
+ pub(super) fn retire(&mut self){self.history.fill(0.);self.inverse_emphasis=0.;self.coefficients.fill(0.);self.last_unit=None;self.mix=0.;self.level=0.;}
+ pub(super) fn sample(&mut self,i:usize,t:f64,offset:u64,voiced:f64,noise:f64,neutral:f64,envelope:f64)->f64{
+  let Some(Some(unit))=self.units.get(i)else{
+   self.mix=(self.mix-1./96.).max(0.);if self.mix==0.{self.retire();return neutral;}
+   // Fade a remaining resonant state rather than reuse the prior phone's
+   // evidence for an uncovered source phone.
+   self.inverse_emphasis*=0.96;self.history.iter_mut().for_each(|x|*x*=0.90);
+   return neutral*(1.-self.mix)+self.inverse_emphasis.tanh()*self.mix*envelope*0.68;
+  };
+  let position=(t.clamp(0.,1.)*(KNOTS-1)as f64).max(0.);let a=position.floor()as usize;let b=(a+1).min(KNOTS-1);let f=position-a as f64;
+  let blend=|a:f64,b:f64|a*(1.-f)+b*f;
+  let mut reflection=std::array::from_fn(|j|blend(unit.knots[a].reflection[j],unit.knots[b].reflection[j]));
+  // The aggregate source profiles describe phone-conditioned trajectories.
+  // Interpolate stable reflection coefficients across adjacent supported
+  // source phones, rather than resetting at every lexical boundary.
+  let edge=0.12;
+  if t<edge&&i>0{if let Some(Some(previous))=self.units.get(i-1){let f=(t/edge).clamp(0.,1.);for(j,k)in reflection.iter_mut().enumerate(){*k=previous.knots[KNOTS-1].reflection[j]*(1.-f)+*k*f;}}}
+  if t>1.-edge{if let Some(Some(next))=self.units.get(i+1){let f=((t-(1.-edge))/edge).clamp(0.,1.);for(j,k)in reflection.iter_mut().enumerate(){*k=*k*(1.-f)+next.knots[0].reflection[j]*f;}}}
+  if self.last_unit!=Some(i)||offset%32==0{self.coefficients=coefficients(reflection);self.last_unit=Some(i);}
+  let periodic=blend(unit.knots[a].periodicity,unit.knots[b].periodicity).clamp(0.,1.);
+  let power=blend(unit.knots[a].power,unit.knots[b].power).max(0.01).sqrt().clamp(0.1,2.4);
+  // LPC coefficients estimate the tract, not the speaker. A generic
+  // independent clock provides excitation. Normalize excitation residual
+  // by the stable reflection energy so high-Q filters do not dominate.
+  let residual=reflection.iter().map(|x|1.-x*x).product::<f64>().sqrt().clamp(0.015,1.);
+  let excitation=(voiced*periodic.sqrt()+noise*(1.-periodic).sqrt()*0.32)*power*residual*0.11;
+  let prediction=excitation+self.coefficients.iter().zip(self.history).map(|(a,b)|a*b).sum::<f64>();
+  if !prediction.is_finite(){self.retire();return neutral;}
+  let y=prediction.clamp(-2.,2.);self.history.rotate_right(1);self.history[0]=y;self.inverse_emphasis=(y+0.92*self.inverse_emphasis).clamp(-4.,4.);
+  // Relative normalization is slow compared with a phone; articulation
+  // and prosodic amplitude remain separate, not a per-sample hard limiter.
+  self.level+=(self.inverse_emphasis*self.inverse_emphasis-self.level)*0.0007;
+  let sample=(self.inverse_emphasis/(0.12+self.level.sqrt()).max(0.12)*0.21).tanh()*envelope;
+  self.mix=(self.mix+1./96.).min(1.);neutral*(1.-self.mix)+sample*self.mix
+ }
+}
+impl Articulation{
+ pub(super) fn stream(&self,plan:&PronunciationPlan,memory:u64)->Result<(StreamingArticulation,Value),String>{
+  self.validate()?;let bytes=(plan.units.len()as u64).checked_mul((std::mem::size_of::<Option<UnitFilter>>()as u64).saturating_add(512)).ok_or("E_RESOURCE: source articulation stream size")?;
+  if bytes>memory{return Err("E_RESOURCE: actual source articulation stream extent exceeds grant".into());}
+  let mut units=Vec::with_capacity(plan.units.len());let mut receipts=Vec::new();let mut unsupported=Vec::new();
+  for(i,u)in plan.units.iter().enumerate(){
+   if u.phone==Phone::Pause{units.push(None);continue;}
+   let key=format!("{:?}",u.phone);
+   let Some(row)=self.phones.get(&key).filter(|r|r.phases.iter().all(|p|p.frames>=8))else{units.push(None);unsupported.push(json!({"phone":key,"sourceStartByte":u.source_start_byte,"sourceEndByte":u.source_end_byte}));continue;};
+   let neighbor=|offset:Option<usize>|offset.and_then(|i|plan.units.get(i)).filter(|u|u.phone!=Phone::Pause).map(|u|format!("{:?}",u.phone)).unwrap_or_else(||"boundary".into());
+   let left=neighbor(i.checked_sub(1));let right=neighbor(i.checked_add(1));let context=self.contexts.select(&key,&left,&right);
+   let ratio=(row.phases[0].frames as f64/row.phases.iter().map(|p|p.frames).sum::<u64>()as f64).clamp(0.15,0.85);
+   let knots=std::array::from_fn(|j|{
+    let t=j as f64/(KNOTS-1)as f64;let(a,b,f)=if let Some((profile,_))=&context{profile.interp(t)}else{(&row.phases[0],&row.phases[1],((t-ratio)*8.+0.5).clamp(0.,1.))};
+    FilterKnot{reflection:std::array::from_fn(|k|a.reflection[k]*(1.-f)+b.reflection[k]*f),periodicity:a.periodicity*(1.-f)+b.periodicity*f,power:a.relative_power*(1.-f)+b.relative_power*f}
+   });
+   units.push(Some(UnitFilter{knots}));receipts.push(json!({"phone":key,"sourceStartByte":u.source_start_byte,"sourceEndByte":u.source_end_byte,"sourceAggregatePhaseFrames":[row.phases[0].frames,row.phases[1].frames],"actualIndependentContextCalibration":context.as_ref().map(|(_,r)|r)}));
+  }
+  if receipts.is_empty(){return Err("E_SOURCE_ARTICULATION: no actual original phone profile applies to this pronunciation".into());}
+  let receipt=json!({"schema":"asterion.control.native-streaming-source-articulation-candidate/1","originalTextSha256":scorer::sha256(plan.original_text.as_bytes()),"actualOriginalFitPlanSha256":self.fit_plan_sha256,"actualOriginalAlignmentModelSha256":self.acoustic_model_sha256,"actualSourceSupportedPhones":receipts,"actualUncoveredPhonesRetainGenericSynthesizer":unsupported,"actualSourceStreamResidentBytesEstimate":bytes,"actualSourceAudioReplayed":false,"actualSpeechIntelligibilityEstablished":false,"characterVoiceAccepted":false,"productActivationAuthorized":false});
+  Ok((StreamingArticulation{units,history:[0.;ORDER],inverse_emphasis:0.,coefficients:[0.;ORDER],last_unit:None,mix:0.,level:0.},receipt))
+ }
+}
+pub(super) fn streaming_admission(q:&Value)->Result<(Articulation,String,u64),String>{
+ if q["explicitSourceArticulationCandidate"]!=true{return Err("E_PERMISSION: explicit source articulation candidate required".into());}
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let raw=q["artifactJson"].as_str().filter(|v|!v.is_empty()&&(v.len()as u64).saturating_mul(4)<=memory/2).ok_or("E_RESOURCE: exact source articulation artifact exceeds grant")?;
+ let digest=scorer::sha256(raw.as_bytes());if q["artifactSha256"].as_str()!=Some(digest.as_str()){return Err("E_SOURCE_ARTICULATION: exact aggregate artifact pin required".into());}
+ let model:Articulation=serde_json::from_str(raw).map_err(|e|format!("E_SOURCE_ARTICULATION: {e}"))?;model.validate()?;Ok((model,digest,memory/2))
+}
+
 /// Explicit offline generic-candidate PCM rendering over the trusted native
 /// audio-host boundary; no automatic capture, installation or playback.
 pub(super) fn host_render(q:&Value)->Result<Value,String>{

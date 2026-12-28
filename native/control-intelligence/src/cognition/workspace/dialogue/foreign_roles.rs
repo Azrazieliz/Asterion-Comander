@@ -4,6 +4,8 @@
 //! as monolingual wording, not a hardcoded translation dictionary.
 use super::*;
 mod quantified;
+mod flat_surface_search;
+pub(super) use flat_surface_search::{search_reply,ForeignSurfaceSearch};
 pub(super) fn quantified_operator(n:&Value)->bool{quantified::operator(n).is_some()}
 const SCHEMA:&str="asterion.control.native-multilingual-role-frame/1";
 fn phrase(nodes:&[Value],root:u64,text:&str,excluded:&BTreeSet<u64>)->Option<(String,Value,BTreeSet<u64>)>{
@@ -390,18 +392,18 @@ pub(super) fn lexical_context(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool
  let form=text.split(|c:char|!c.is_alphabetic()).find(|w|super::source_lexical_forms::surface_forms(&pack.model,w,memory).ok().is_some_and(|forms|forms.contains_key(lemma)));if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual lexical context".into());}
  Ok(json!({"language":language,"lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"parallelOriginalSourceCorrespondences":control_language_structure::parallel_lexical_bank::lookup(language,"en",lemma,Some("VERB")).unwrap_or(Value::Null),"externalModel":false}))
 }
-fn render(s:&Interaction,atom:&Atom,canonical:Option<&Atom>,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if atom.arguments.len()!=2{return Ok(None);}let Some((language,rest))=atom.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de"))else{return Ok(None);};
- let (lemma,case)=if let Some(rest)=rest.strip_prefix("preposition:"){let Some((lemma,case))=rest.rsplit_once(':')else{return Ok(None);};(lemma,Some(case))}else if !rest.contains(':'){(rest,None)}else{return Ok(None);};
- let (Some(a),Some(b))=(atom.arguments[0].as_str(),atom.arguments[1].as_str())else{return Ok(None);};
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(pack)=control_language_structure::multilingual_pack::get(language,memory)?else{return Ok(None);};
+/// Actual original participant and native role morphology domains shared by
+/// the immediate and renewable multilingual realizers. The latter preserves
+/// unknown grammatical number as a candidate domain, not an asserted fact.
+fn surface_domains(s:&Interaction,atom:&Atom,canonical:Option<&Atom>,pack:&control_language_structure::multilingual_pack::Pack,case:Option<&str>,memory:u64,broaden:bool)->Option<(Vec<(String,String,String)>,Vec<(String,String,String)>)>{
+ let language=&pack.model.language;let (Some(a),Some(b))=(atom.arguments.first().and_then(Value::as_str),atom.arguments.get(1).and_then(Value::as_str))else{return None;};
  let roles=role_discourse::live_roles(s);
  let forms_for=|entity:&str,slot:usize|->Vec<(String,String,String)>{
   let original=canonical.and_then(|a|a.arguments.get(slot)).and_then(Value::as_str).unwrap_or(entity);
   let profile=match entity{"i"=>Some(("1","Sing")),"we"=>Some(("1","Plur")),"you"=>Some(("2","Sing")),_=>None};
   let Some((person,default_number))=profile else{
-   let numbers=roles.iter().filter(|r|r["participant"]["entity"]==original&&r["originalSourceLanguage"]==language).filter_map(|r|multilingual_references::retained_role_morphology(s,&r["participant"],language)).filter_map(|r|control_language_structure::source_morphosyntax::unique_feature(&r,"Number")).collect::<BTreeSet<_>>();
-   if numbers.len()>1{return vec![];}let number=numbers.into_iter().next().unwrap_or_else(||"Sing".into());return vec![(scoped_subject_label(s,entity),"3".into(),number)];
+   let numbers=roles.iter().filter(|r|r["participant"]["entity"]==original&&r["originalSourceLanguage"]==language.as_str()).filter_map(|r|multilingual_references::retained_role_morphology(s,&r["participant"],language.as_str())).filter_map(|r|control_language_structure::source_morphosyntax::unique_feature(&r,"Number")).collect::<BTreeSet<_>>();
+   if broaden{let values=if numbers.is_empty(){vec!["Sing".into(),"Plur".into()]}else{numbers.into_iter().collect::<Vec<_>>()};return values.into_iter().map(|number|(scoped_subject_label(s,entity),"3".into(),number)).collect();}if numbers.len()>1{return vec![];}let number=numbers.into_iter().next().unwrap_or_else(||"Sing".into());return vec![(scoped_subject_label(s,entity),"3".into(),number)];
   };
   // Morphology is drawn from the actual original participant before the
   // response perspective swap, never from another participant's form.
@@ -416,6 +418,14 @@ fn render(s:&Interaction,atom:&Atom,canonical:Option<&Atom>,grant:&Value,cancel:
   rows.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(&b.1)));rows.into_iter().map(|(_,f)|(f,person.into(),number.into())).collect()
  };
  let subjects=forms_for(a,0);let objects=forms_for(b,1);
+ Some((subjects,objects))
+}
+fn render(s:&Interaction,atom:&Atom,canonical:Option<&Atom>,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if atom.arguments.len()!=2{return Ok(None);}let Some((language,rest))=atom.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de"))else{return Ok(None);};
+ let (lemma,case)=if let Some(rest)=rest.strip_prefix("preposition:"){let Some((lemma,case))=rest.rsplit_once(':')else{return Ok(None);};(lemma,Some(case))}else if !rest.contains(':'){(rest,None)}else{return Ok(None);};
+ let (Some(a),Some(b))=(atom.arguments[0].as_str(),atom.arguments[1].as_str())else{return Ok(None);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(pack)=control_language_structure::multilingual_pack::get(language,memory)?else{return Ok(None);};
+ let Some((subjects,objects))=surface_domains(s,atom,canonical,pack,case,memory,false)else{return Ok(None);};
  let mut candidates=vec![];let mut attempts=0u64;let maximum=grant["work"].as_u64().unwrap_or(0)/64;
  'surfaces: for(subject,person,number)in subjects{for form in control_language_structure::multilingual_surface::present_forms(&pack.surface,lemma,&person,&number){for(object,_,_)in &objects{
   if case.is_some_and(|c|pack.surface["caseForms"].get(c).is_none()){continue;}

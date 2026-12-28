@@ -117,6 +117,7 @@ pub struct Synthesizer {
     voice_mix:f64,
     air_mix:f64,
     cancelled:bool,
+    source_articulation:Option<super::source_articulatory::StreamingArticulation>,
 }
 impl Synthesizer {
     pub fn new(plan:PronunciationPlan,sample_rate:u32)->Result<Self,String>{
@@ -147,7 +148,7 @@ impl Synthesizer {
         let trajectories=phrase_trajectory(&plan,&extents);
         Ok(Self{plan,options,extents,trajectories,total_samples,position:0,unit_index:0,phase:0.0,noise:0x9e3779b97f4a7c15,
             noise_previous:0.0,resonators:[Resonator{y1:0.0,y2:0.0};3],nasal_resonator:Resonator{y1:0.,y2:0.},
-            upper_resonators:[Resonator{y1:0.,y2:0.};2],radiation_previous:0.,oral_previous:0.,voice_mix:0.,air_mix:0.,cancelled:false})
+            upper_resonators:[Resonator{y1:0.,y2:0.};2],radiation_previous:0.,oral_previous:0.,voice_mix:0.,air_mix:0.,cancelled:false,source_articulation:None})
     }
     pub(super) fn with_source_prosody(plan:PronunciationPlan,options:SynthesisOptions,profile:&super::source_prosody_profile::ProsodyProfile,learn_pitch:bool,learn_gain:bool)->Result<(Self,bool,bool),String>{
         profile.validate()?;let mut synth=Self::with_options(plan,options)?;
@@ -247,7 +248,11 @@ impl Synthesizer {
         }
         serde_json::json!({"schema":"asterion.control.native-expression-phrase-clock/1","actualExpressionReceiptSha256":expression.receipt_sha,"actualSpeakableTextSha256":super::scorer::sha256(self.plan.original_text.as_bytes()),"actualOutputSampleRateHz":self.sample_rate(),"actualOutputTotalPcmFrames":self.total_samples(),"actualPlannedPhrasePcmExtents":rows,"actualPlaybackOrSpeechComprehensionEstablished":false})
     }
-    pub fn acoustic_mechanism_revision(&self)->&'static str{"native-articulatory-source-filter-phrase-continuity/2"}
+    pub(super) fn apply_source_articulation(&mut self,model:&super::source_articulatory::Articulation,memory:u64)->Result<serde_json::Value,String>{
+        if self.position!=0||self.sample_rate()!=16000{return Err("E_SOURCE_ARTICULATION: original 16kHz spectral coordinates and initial speech clock required".into());}
+        let (stream,receipt)=model.stream(&self.plan,memory)?;self.source_articulation=Some(stream);Ok(receipt)
+    }
+    pub fn acoustic_mechanism_revision(&self)->&'static str{if self.source_articulation.is_some(){"native-source-acquired-articulatory-stream/1"}else{"native-articulatory-source-filter-phrase-continuity/2"}}
     pub fn plan(&self)->&PronunciationPlan{&self.plan}
     pub fn total_samples(&self)->u64{self.total_samples}
     pub fn generated_samples(&self)->u64{self.position}
@@ -258,6 +263,7 @@ impl Synthesizer {
     /// resurrect an interrupted synthesis stream.
     pub fn cancel(&mut self){
         self.cancelled=true;
+        if let Some(stream)=&mut self.source_articulation{stream.retire();}
         for filter in &mut self.resonators{filter.reset();}
         for filter in &mut self.upper_resonators{filter.reset();}self.nasal_resonator.reset();
         self.phase=0.0;self.noise_previous=0.0;self.radiation_previous=0.;self.oral_previous=0.;self.voice_mix=0.;self.air_mix=0.;
@@ -293,6 +299,7 @@ impl Synthesizer {
     fn sample(&mut self,index:usize,offset:u64,count:u64)->f64{
         let unit=&self.plan.units[index];let phone=unit.phone;
         if phone==Phone::Pause {
+            if let Some(stream)=&mut self.source_articulation{stream.retire();}
             // No residual ringing after pause admission. Stop flush happens in
             // the playback owner and does not rely on this envelope.
             for filter in &mut self.resonators{filter.reset();}
@@ -362,7 +369,8 @@ impl Synthesizer {
         let envelope=onset*release*interpolate(trajectory.gain,t)*(1.+0.07*emphasis);
         // Soft limiting avoids discontinuous clipping when consonant bursts
         // overlap a decaying vowel formant.
-        ((radiation*1.48+direct_noise)*self.options.amplitude*envelope).tanh()
+        let neutral=((radiation*1.48+direct_noise)*self.options.amplitude*envelope).tanh();
+        if let Some(stream)=&mut self.source_articulation{stream.sample(index,t,offset,voiced,noise,neutral,envelope*self.options.amplitude)}else{neutral}
     }
 }
 

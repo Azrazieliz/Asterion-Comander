@@ -56,7 +56,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,
  // Ordinary one-clause answers already have a fast, proof-backed realizer.
  // Full discourse planning is useful for actual explanation, multi-clause
  // content, or multiple answer groups, regardless of subject vocabulary.
- if !explanation&&queries.len()==1&&solutions.len()==1{return Ok(false);}
+ if !explanation&&queries.len()==1&&solutions.len()==1&&s.language=="en"{return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8)>memory{return Ok(false);}
  let Some((g,roots))=super::super::meaning_context::response_graph(s)?else{return Ok(false);};let [root]=roots.as_slice()else{return Ok(false);};let Some((force,actual_queries))=g.exact_native_query(root)else{return Ok(false);};if actual_queries!=queries||!matches!(force,SpeechForce::Question|SpeechForce::Explain){return Ok(false);}
  if g.alternatives.iter().filter(|a|a.admission==Admission::CompetingCompleteReading&&a.expression!=*root).any(|a|g.exact_native_query(&a.expression).is_none_or(|(f,atoms)|f!=force||atoms!=queries)){return Ok(false);}
@@ -274,7 +274,17 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
        Ok(class_surface::SearchResult::Pending(work))=>{spend(s,&mut remaining,work);store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","minimumWork":64,"actualNativeMorphologicalSearchRetained":true,"actualProofDiscourseWorkRetained":true});return Ok(());},
        Ok(class_surface::SearchResult::Blocked(detail,work))=>{spend(s,&mut remaining,work);store(s,&p)?;s.blocker=json!({"kind":if detail.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":detail,"actualNativeMorphologicalSearchRetained":true,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>Err(e)
       }
-     }else{lexical(s,&node,&local,c)};
+     }else{
+      use surface_graph::FlatSurfaceSearch as R;
+      match surface_graph::search_flat(s,&node.atom,false,&mut p.class_surface_pending,&local,c){
+       Ok(R::Realized(v,w))=>{consumed=w.max(1);Ok(Some(v))},
+       Ok(R::Exhausted(w))=>{consumed=w.max(1);Ok(None)},
+       Ok(R::Incomplete(gap,w))=>{consumed=w.max(1);let mut v=semantic_description::describe(s,&node.atom,false,&local,c)?;v["actualNativeSurfaceContinuation"]=gap;v["actualSourceAttributedSurfaceNotGeneratedGrammar"]=json!(true);Ok(Some(v))},
+       Ok(R::Unsupported)=>lexical(s,&node,&local,c),
+       Ok(R::Pending(w))=>{spend(s,&mut remaining,w);store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","actualNativeFlatSurfaceSearchRetained":true,"actualProofDiscourseWorkRetained":true});return Ok(());},
+       Ok(R::Blocked(detail,w))=>{spend(s,&mut remaining,w);store(s,&p)?;s.blocker=detail;return Ok(());},Err(e)=>Err(e)
+      }
+     };
      match result{Ok(Some(v))=>{super::scoped_predication::surface::remember_canonical_surface(s,&v,&local)?;resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&v)?.saturating_mul(16)).saturating_add(key.len()as u64*16+256);if v["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true{p.actual_grammar_gaps+=1;}else{p.actual_grammar_coverage+=1;}p.surfaces.insert(key,v);},Ok(None)=>{let description=semantic_description::describe(s,&node.atom,false,&local,c)?;resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&description)?.saturating_mul(16)).saturating_add(key.len()as u64*16+256);p.surfaces.insert(key,description);p.actual_grammar_gaps+=1;},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)}
     }
     p.class_surface_pending=Value::Null;p.render_index+=1;spend(s,&mut remaining,consumed);
@@ -291,7 +301,17 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
       Ok(Surface::Exhausted(w))=>{consumed=w.max(1);Ok(None)},Ok(Surface::Unsupported)=>Ok(None),
       Ok(Surface::Pending(w))=>{spend(s,&mut remaining,w);store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","actualUnresolvedMeaningSurfaceSearchRetained":true});return Ok(());},
       Ok(Surface::Blocked(detail,w))=>{spend(s,&mut remaining,w);store(s,&p)?;s.blocker=json!({"kind":if detail.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":detail,"actualUnresolvedMeaningSurfaceSearchRetained":true});return Ok(());},Err(e)=>Err(e)}
-    }else if s.language=="en"{surface_graph::realize_read_only_query(s,&q,&local,c)}else if q.validate(true).is_ok(){surface_graph::realize_multilingual(s,&q,&local,c)}else{Ok(None)};
+    }else{
+     use surface_graph::FlatSurfaceSearch as R;
+     match surface_graph::search_flat(s,&q,s.language=="en"||q.validate(true).is_err(),&mut p.unresolved_surface_pending,&local,c){
+      Ok(R::Realized(v,w))=>{consumed=w.max(1);Ok(Some(v))},
+      Ok(R::Exhausted(w))=>{consumed=w.max(1);Ok(None)},
+      Ok(R::Incomplete(gap,w))=>{consumed=w.max(1);let mut v=semantic_description::describe(s,&q,true,&local,c)?;v["actualNativeSurfaceContinuation"]=gap;v["actualSourceAttributedSurfaceNotGeneratedGrammar"]=json!(true);Ok(Some(v))},
+      Ok(R::Unsupported)=>Ok(None),
+      Ok(R::Pending(w))=>{spend(s,&mut remaining,w);store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","actualUnresolvedMeaningSurfaceSearchRetained":true});return Ok(());},
+      Ok(R::Blocked(detail,w))=>{spend(s,&mut remaining,w);store(s,&p)?;s.blocker=detail;return Ok(());},Err(e)=>Err(e)
+     }
+    };
     let surface=match result{Ok(Some(v))=>{super::scoped_predication::surface::remember_canonical_surface(s,&v,&local)?;v},Ok(None)=>semantic_description::describe(s,&q,true,&local,c)?,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualUnresolvedMeaningSurfaceSearchRetained":true});return Ok(());},Err(e)=>return Err(e)};
     if surface["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true{p.actual_grammar_gaps+=1;}else{p.actual_grammar_coverage+=1;}
     resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&surface)?.saturating_mul(16));p.unresolved_surfaces.insert(key,surface);p.unresolved_index+=1;p.unresolved_surface_pending=Value::Null;spend(s,&mut remaining,consumed);
@@ -308,8 +328,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     let explanation=p.paragraphs.iter().filter(|x|x.segment=="logical-proof-step").map(|x|x.text.as_str()).collect::<Vec<_>>();if !explanation.is_empty(){blocks.push(format!("{}\n{}",intro(&s.language,"proof"),explanation.join("\n")));}else if p.explanation&&!p.nodes.is_empty()&&p.query_outcome["actualVerifiedCount"].is_null(){blocks.push(intro(&s.language,"direct").to_owned());}
     if (!scoped&&p.actual_grammar_coverage==0&&!p.surfaces.values().any(|v|v["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true))||blocks.is_empty(){s.answers["actualProofDiscourseGenerationGap"]=json!({"actualOriginalGraphQuery":p.query_expression,"actualOriginalAnswerGroups":p.groups.len(),"actualSelectedProofNodes":p.nodes.len(),"actualNoQualifiedNativeSurface":true});clear(s);s.phase="formulate".into();s.blocker=Value::Null;return Ok(());}
     let reported=p.nodes.values().any(|n|n.sources.iter().any(|r|!registered_utterance(r)));let mut text=blocks.join("\n\n");if reported{text=format!("{} {}",intro(&s.language,"reported"),text);}
-    let delivery=super::super::meaning_context::current_voice_delivery(s)?;let receipt=json!({"program":p,"actualAllOriginalAnswerGroupsPreserved":true,"actualOriginalSemanticGraphQuery":p.query_expression,"actualSelectedDerivationDAGRetained":p.explanation,"actualAlternativeQualifiedProofIdentitiesRetained":true,"actualAllNativeSurfacesQualified":p.actual_grammar_gaps==0,"actualOriginalFourValuedScopeOutcome":p.query_outcome,"actualNoJointBindingInventedFromPartialScopes":true,"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"newWorldFactsAsserted":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
-    if p.query_outcome["actualContextualContinuation"]==true{let time=evaluation_time(s,&p)?;clear(s);return super::discourse_proposition_context::complete_contextual_proof_part(s,text,receipt,time);}s.answers["actualResumableProofDiscourseProgram"]=receipt;
+    let speech=surface_graph::mixed_speech_presentation(s,&text,p.surfaces.values().chain(p.unresolved_surfaces.values()));let delivery=super::super::meaning_context::current_voice_delivery(s)?;let receipt=json!({"program":p,"actualAllOriginalAnswerGroupsPreserved":true,"actualOriginalSemanticGraphQuery":p.query_expression,"actualSelectedDerivationDAGRetained":p.explanation,"actualAlternativeQualifiedProofIdentitiesRetained":true,"actualAllNativeSurfacesQualified":p.actual_grammar_gaps==0,"actualOriginalFourValuedScopeOutcome":p.query_outcome,"actualNoJointBindingInventedFromPartialScopes":true,"actualVoiceDeliveryContext":delivery,"speechPresentation":speech,"priorDeliveryAssumed":false,"newWorldFactsAsserted":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
+    if p.query_outcome["actualContextualContinuation"]==true{let time=evaluation_time(s,&p)?;clear(s);return super::discourse_proposition_context::complete_contextual_proof_part(s,text,receipt,time);}s.answers["actualNativeDiscourseSpeechPresentation"]=speech;s.answers["actualResumableProofDiscourseProgram"]=receipt;
     s.responses.push(json!({"text":text,"basis":"native source-grounded typed proof discourse"}));clear(s);s.phase="done".into();s.blocker=Value::Null;return Ok(());}
    _=>return Err("E_STATE: unknown proof discourse program phase".into()),
   }

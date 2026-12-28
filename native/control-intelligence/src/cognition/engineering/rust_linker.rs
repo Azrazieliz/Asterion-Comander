@@ -286,6 +286,13 @@ pub(super) fn production_contract_routes(snapshot:&Value,path:&str,paths:&[Vec<S
         Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{},
     }}Ok(accepted)
 }
+/// Reify a new original source-owned Rust call spelling only through the
+/// actual attached crate module layout and original declaration visibility.
+pub(super) fn production_callable_spelling(snapshot:&Value,caller_path:&str,target_path:&str,target_symbol:&str,memory:u64,cancel:&AtomicBool)->Result<Option<String>,String>{
+    let(_,caller,link)=layout(snapshot,caller_path,memory,cancel,false)?;let owners=link.units.iter().filter(|(_,u)|u.path==target_path).map(|(m,_)|m.clone()).collect::<Vec<_>>();let [owner]=owners.as_slice()else{return Ok(None);};let f=link.function(owner,target_symbol)?;
+    if owner!=&caller&&!matches!(&f.vis,syn::Visibility::Public(_))&&!matches!(&f.vis,syn::Visibility::Restricted(v)if v.path.is_ident("crate")){return Ok(None);}
+    let mut parts=owner.split("::").map(str::to_owned).collect::<Vec<_>>();parts.push(target_symbol.into());match link.resolve(&caller,parts.clone(),&mut BTreeSet::new())?{(resolved,symbol)if &resolved==owner&&symbol==target_symbol=>Ok(Some(parts.join("::"))),_=>Ok(None)}
+}
 pub(super) fn import(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
     let(root,module,mut link)=layout(snapshot,path,memory,cancel,false)?;
     link.pending.insert((module.clone(),symbol.into()));

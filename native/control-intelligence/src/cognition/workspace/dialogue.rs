@@ -1185,6 +1185,26 @@ pub(super) fn render_open(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if let Some(row)=open_realization::realize(s,&meaning["atoms"][0],grant,cancel)?{return Ok(Some(row));}
     let Ok(a)=decode::<Atom>(&meaning["atoms"][0],"verified semantic frame")else{return Ok(None);};surface_graph::realize_atom(s,&a,grant,cancel)
 }
+const FLAT_RESPONSE_FIELD:&str="actualRenewableNativeFlatResponse";
+pub(super) fn flat_response_active(s:&Interaction)->bool{s.discourse[FLAT_RESPONSE_FIELD].is_object()}
+/// Ordinary verified assertion fallback. Exact source semantics precede
+/// realization; a resource-suspended native candidate is not a failed answer.
+pub(super) fn advance_flat_response(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if s.pending.is_some()||s.answers["closureComplete"]!=true||!matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))||!s.answers["conflicts"].as_array().is_some_and(Vec::is_empty){return Ok(false);}
+ let Some(meaning)=s.response_meanings.get(s.response_index)else{return Ok(false);};if meaning["act"]!="assert"||meaning["atoms"].as_array().is_none_or(|v|v.len()!=1){return Ok(false);}let Ok(a)=decode::<Atom>(&meaning["atoms"][0],"verified ordinary semantic frame")else{return Ok(false);};
+ let scope=digest("control.ordinary-flat-response-cursor",&json!([s.source,s.response_index,s.language,s.knowledge.revision,s.time,a]))?;
+ let mut cursor=if flat_response_active(s){let row=&s.discourse[FLAT_RESPONSE_FIELD];if row["scope"]!=scope{return Err("E_CONTINUATION: ordinary response meaning changed".into());}row["cursor"].clone()}else{Value::Null};
+ use surface_graph::FlatSurfaceSearch as R;
+ let (used,next)=match surface_graph::search_flat(s,&a,false,&mut cursor,grant,c)?{
+  R::Realized(v,w)=>{s.responses.push(v);s.response_index+=1;s.discourse.as_object_mut().map(|d|d.remove(FLAT_RESPONSE_FIELD));s.blocker=Value::Null;experience(s,"language.renewable-native-flat-realization",w.max(1),Some(true),Value::Null);return Ok(true);},
+  R::Pending(w)=>(w,json!({"kind":"renewable-work-grant","actualNativeOrdinarySurfaceSearchRetained":true})),
+  R::Blocked(detail,w)=>(w,detail),
+  R::Incomplete(gap,w)=>{s.answers["actualOrdinaryNativeSurfaceGap"]=gap;s.discourse.as_object_mut().map(|d|d.remove(FLAT_RESPONSE_FIELD));experience(s,"language.renewable-native-flat-realization",w,Some(false),Value::Null);return Ok(false);},
+  R::Exhausted(w)=>{s.discourse.as_object_mut().map(|d|d.remove(FLAT_RESPONSE_FIELD));experience(s,"language.renewable-native-flat-realization",w,Some(false),Value::Null);return Ok(false);},
+  R::Unsupported=>{s.discourse.as_object_mut().map(|d|d.remove(FLAT_RESPONSE_FIELD));return Ok(false);}
+ };
+ s.discourse[FLAT_RESPONSE_FIELD]=json!({"scope":scope,"cursor":cursor});s.blocker=next;experience(s,"language.renewable-native-flat-realization",used,None,Value::Null);Ok(true)
+}
 fn sentence(s:&Interaction,a:&Value)->Option<String>{
     let subject=a["arguments"][0].as_str()?;
     let object=a["arguments"][1].as_str()?;

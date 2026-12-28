@@ -6,6 +6,8 @@
 use super::{analyze,joint_structure,StructureModel,Result,narrative_surface,hash};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::{OnceLock,atomic::{AtomicBool,Ordering}}};
 static PROFILE:OnceLock<Value>=OnceLock::new();
+mod search;
+pub use search::realize_search;
 const SCHEMA:&str="asterion.control.compositional-frame-realization/1";
 fn profile()->Result<&'static Value>{if let Some(v)=PROFILE.get(){return Ok(v);}let raw=include_bytes!("../assets/native-narrative-english-surface.json");let value=serde_json::from_slice(raw).map_err(|e|format!("E_LANGUAGE: original morphology {e}"))?;let _=PROFILE.set(value);PROFILE.get().ok_or_else(||"E_LANGUAGE: source morphology profile unavailable".into())}
 /// The same immutable original-fit morphology inventory is shared by
@@ -25,19 +27,19 @@ fn children(nodes:&[Value],root:u64)->impl Iterator<Item=&Value>{nodes.iter().fi
 struct Role{index:usize,name:String,display:String,canonical:Value,case:Option<String>,wh:bool}
 #[derive(Clone)]
 struct Frame{lemma:String,roles:Vec<Role>,tense:String,negative:bool,question:bool,person:String,singular:bool,source:Value}
-fn safe_surface(v:&str)->bool{!v.is_empty()&&v.len()<=256&&v.chars().all(|c|c.is_alphanumeric()||matches!(c,' '|'\''|'’'|'-'))}
+fn safe_surface(v:&str)->bool{!v.is_empty()&&v.chars().all(|c|c.is_alphanumeric()||matches!(c,' '|'\''|'’'|'-'))}
 fn frame(v:&Value)->Option<Frame>{
  let lemma=v["predicate"].as_str()?.to_lowercase();if lemma.is_empty()||!lemma.chars().all(char::is_alphabetic){return None;}
  let mut roles=vec![];let mut unique=BTreeSet::new();
  for(i,r)in v["roles"].as_array()?.iter().enumerate(){
-  let role=r["role"].as_str()?.to_owned();if !matches!(role.as_str(),"subject"|"object"|"complement"|"indirect-object"|"temporal"|"location")&&!role.starts_with("oblique:"){return None;}if !unique.insert(role.clone()){return None;}
+  let role=r["role"].as_str()?.to_owned();if !matches!(role.as_str(),"subject"|"object"|"complement"|"indirect-object"|"temporal"|"location")&&!role.starts_with("oblique:"){return None;}if matches!(role.as_str(),"subject"|"object"|"complement"|"indirect-object")&&!unique.insert(role.clone()){return None;}
   let wh=r["value"].get("var").is_some();let display=r["display"].as_str().or_else(||r["value"].as_str())?.to_owned();if !safe_surface(&display){return None;}
   let case=r["case"].as_str().map(str::to_owned).or_else(||role.strip_prefix("oblique:").map(str::to_owned));
   if case.as_deref().is_some_and(|p|!safe_surface(p)||p.split_whitespace().count()!=1){return None;}
   if role=="location"&&case.is_none()&&!wh{return None;}if role=="indirect-object"&&case.is_some(){return None;}
   roles.push(Role{index:i,name:role,display,canonical:r["value"].clone(),case,wh});
  }
- if !(1..=6).contains(&roles.len())||roles.iter().filter(|r|r.name=="subject").count()!=1||roles.iter().filter(|r|r.wh).count()>1{return None;}
+ if roles.is_empty()||roles.iter().filter(|r|r.name=="subject").count()!=1{return None;}
  let subject=roles.iter().find(|r|r.name=="subject")?;let display=subject.display.to_lowercase();
  let (person,singular)=if let Some(p)=v["subjectPerson"].as_str(){(p.to_owned(),v["subjectNumber"]!="Plur")}else{match display.as_str(){"i"=>("1".into(),true),"we"=>("1".into(),false),"you"=>("2".into(),false),"they"=>("3".into(),false),_=>("3".into(),v["subjectNumber"]!="Plur")}};
  let tense=match v["tense"].as_str().unwrap_or("present"){"past"|"Past"=>"Past","present"|"Pres"=>"Pres",_=>return None};
@@ -62,15 +64,16 @@ fn grammatical_order(f:&Frame)->Vec<Vec<usize>>{
   if seen.insert(q.clone()){orders.push(q.clone());queue.push_back(q);if orders.len()>=16{break;}}
  }}orders
 }
-fn finite_forms(f:&Frame,p:&Value,auxiliary:bool)->Vec<Value>{
+fn finite_forms_all(f:&Frame,p:&Value,auxiliary:bool)->Vec<Value>{
  let lemma=if auxiliary{"do"}else{f.lemma.as_str()};let number=if f.singular{"Sing"}else{"Plur"};let mut direct=p["finiteVerbForms"][lemma].as_array().into_iter().flatten().filter(|r|r["tense"]==f.tense&&r["mood"]=="Ind"&&(f.tense=="Past"&&lemma!="be"||r["person"]==f.person&&r["number"]==number)).cloned().collect::<Vec<_>>();
  direct.sort_by_key(|r|std::cmp::Reverse(r["observations"].as_u64().unwrap_or(0)));direct.dedup_by(|a,b|a["surface"]==b["surface"]);
  if direct.is_empty()&&!auxiliary&&f.person=="3"&&lemma!="be"{direct=narrative_surface::forms(p,lemma,&f.tense,f.singular);}
  // English bare/present person inflection is source-attested independently
  // of a particular subject string. Never invent an irregular auxiliary.
  if direct.is_empty()&&auxiliary{let form=if f.tense=="Past"{"did"}else if f.person=="3"&&f.singular{"does"}else{"do"};if p["finiteVerbForms"]["do"].as_array().into_iter().flatten().any(|r|r["surface"]==form&&r["tense"]==f.tense){direct.push(json!({"surface":form,"tense":f.tense,"sourceAttestedAuxiliary":true}));}}
- direct.truncate(4);direct
+ direct
 }
+fn finite_forms(f:&Frame,p:&Value,auxiliary:bool)->Vec<Value>{let mut forms=finite_forms_all(f,p,auxiliary);forms.truncate(4);forms}
 fn subject_agreement(n:&Value,f:&Frame,display:&str)->bool{
  let lower=display.to_lowercase();if matches!(lower.as_str(),"i"|"we"|"you"|"they"|"he"|"she"|"it"|"who"|"what"){return true;}
  let tag=n["tag"].as_str().unwrap_or("");let observed=if tag.contains("Number=Sing")||n["partOfSpeech"]=="PROPN"{Some(true)}else if tag.contains("Number=Plur"){Some(false)}else{None};
@@ -112,7 +115,7 @@ fn verify_copular(g:&Value,text:&str,f:&Frame,surface:&str)->Option<Value>{
  for n in children(ns,root_id){let i=id(n)?;match rel(n){"advmod"|"neg" if word(n).eq_ignore_ascii_case("not")=>{negative=true;excluded.insert(i);},"punct" if word(n)==if f.question{"?"}else{"."}=>{punct=true;excluded.insert(i);},_=>{}}}
  if negative!=f.negative||!punct{return None;}
  let(a,ap,aa)=noun_span(ns,id(subj)?,&BTreeSet::new(),text)?;let(b,bp,bb)=noun_span(ns,root_id,&excluded,text)?;
- if normalized(&a)!=normalized(&subject.display)||normalized(&b)!=normalized(&complement.display)||!subject_agreement(subj,f,&a){return None;}
+ if normalized(&a)!=normalized(&subject.display)||normalized(&b)!=normalized(&complement.display)||!subject_agreement(subj,f,&a)||subject.wh&&!subj["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")||t.contains("PronType=Rel"))||complement.wh&&!root["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")||t.contains("PronType=Rel")){return None;}
  let mut covered=excluded;covered.extend(aa);covered.extend(bb);if ns.iter().any(|n|id(n).is_none_or(|i|!covered.contains(&i))){return None;}
  let tag=cop["tag"].as_str().unwrap_or("");if tag.contains("Tense=Past")&&f.tense!="Past"||tag.contains("Tense=Pres")&&f.tense!="Pres"{return None;}
  Some(json!({"exactRoleCoverage":true,"exactPolarityCoverage":true,"originalSpeechForceReplayed":true,"sourceRoleWitnesses":[{"roleIndex":subject.index,"role":"subject","canonicalValue":subject.canonical,"generatedSourceSpan":ap},{"roleIndex":complement.index,"role":complement.name,"canonicalValue":complement.canonical,"generatedSourceSpan":bp}],"generatedPredicateSpan":cop["byteSpan"],"structuralReplay":g}))
@@ -123,8 +126,8 @@ fn copular_candidate(f:&Frame,surface:&str)->Option<String>{
  Some(format!("{}{}",cap(&text),if f.question{"?"}else{"."}))
 }
 fn pos(n:&Value)->&str{n["partOfSpeech"].as_str().unwrap_or("")}
-fn candidate(f:&Frame,order:&[usize],surface:&str,aux:Option<&str>)->Option<String>{
- let subject=f.roles.iter().find(|r|r.name=="subject")?;let wh=f.roles.iter().find(|r|r.wh);
+fn candidate_with_fronted(f:&Frame,order:&[usize],surface:&str,aux:Option<&str>,fronted:Option<usize>)->Option<String>{
+ let subject=f.roles.iter().find(|r|r.name=="subject")?;let wh=fronted.and_then(|i|f.roles.get(i)).filter(|r|r.wh);
  let mut words=vec![];
  // Fronted interrogative role is a typed operation, not a stored question
  // pattern. The role itself remains in the source verifier.
@@ -133,9 +136,10 @@ fn candidate(f:&Frame,order:&[usize],surface:&str,aux:Option<&str>)->Option<Stri
  if invert{if let Some(a)=aux{words.push(a.into());}}
  words.push(subject.display.clone());if !invert{if let Some(a)=aux{words.push(a.into());}}
  if f.negative{words.push("not".into());}words.push(surface.into());
- for &i in order{let r=&f.roles[i];if r.wh{continue;}if let Some(case)=&r.case{words.push(case.clone());}words.push(r.display.clone());}
+ for &i in order{let r=&f.roles[i];if fronted==Some(i)&&r.name!="subject"{continue;}if let Some(case)=&r.case{words.push(case.clone());}words.push(r.display.clone());}
  Some(format!("{}{}",cap(&words.join(" ")),if f.question{"?"}else{"."}))
 }
+fn candidate(f:&Frame,order:&[usize],surface:&str,aux:Option<&str>)->Option<String>{candidate_with_fronted(f,order,surface,aux,f.roles.iter().position(|r|r.wh))}
 /// Candidate role permutations and original finite-form evidence establish
 /// a new surface only after independent exact structural reconstruction.
 pub fn realize(model:&StructureModel,source:&Value,memory:u64,cancel:&AtomicBool)->Result<Option<Value>>{

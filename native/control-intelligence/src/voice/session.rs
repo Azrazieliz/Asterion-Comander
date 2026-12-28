@@ -369,8 +369,9 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let started=Instant::now();
     let(handle,slot)=lookup(q)?;check(&slot)?;
     let candidate_voice=q["voiceId"]=="asterion.experimental.source-prosody";
-    if q["allowExperimental"]!=true||(!candidate_voice&&q["voiceId"]!="asterion.experimental.formant")||candidate_voice&&q["explicitSourceProsodyCandidate"]!=true{
-        return Err("E_UNAVAILABLE: explicit generic experimental synthesis selection required; source-prosody remains a nonactivated candidate".into());
+    let candidate_articulation=q["voiceId"]=="asterion.experimental.source-articulation";
+    if q["allowExperimental"]!=true||(!candidate_voice&&!candidate_articulation&&q["voiceId"]!="asterion.experimental.formant")||candidate_voice&&q["explicitSourceProsodyCandidate"]!=true||candidate_articulation&&q["explicitSourceArticulationCandidate"]!=true{
+        return Err("E_UNAVAILABLE: explicit generic experimental synthesis selection required; source-acquired voices remain experimental nonactivated candidates".into());
     }
     if q.get("characterId").is_some()||q.get("speakerId").is_some(){return Err("E_PERMISSION: experimental synthesis cannot claim a Character or real-speaker identity".into());}
     let output_format=match q.get("outputFormat") {
@@ -405,6 +406,10 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
         let(pitch,gain)=synth.apply_source_relative_contour(&selected.profile,selected.learn_pitch,selected.learn_gain,expression.is_some())?;
         json!({"schema":"asterion.control.native-streaming-source-relative-prosody-candidate/1","actualOriginalFitProfileSha256":selected.profile_sha,"actualIndependentCalibrationSha256":selected.calibration_sha,"actualFitPlanSha256":selected.fit_plan_sha,"actualSourceRelativePitchApplied":pitch,"actualSourceRelativeGainApplied":gain,"incumbentUnimprovedAxisRetained":true,"actualExactSemanticExpressionResidualRetained":expression.is_some(),"productActivationAuthorized":false,"heldEvaluationOpened":false,"speechIntelligibilityEstablished":false,"speakerIdentityEstablished":false})
     }else{Value::Null};
+    let articulation_receipt=if candidate_articulation{
+        let(model,pin,memory)=super::source_articulatory::streaming_admission(q)?;
+        let mut receipt=synth.apply_source_articulation(&model,memory)?;receipt["actualOriginalAggregateArtifactSha256"]=json!(pin);receipt
+    }else{Value::Null};
     let normalized_plan=serde_json::to_value(synth.plan()).map_err(|e|e.to_string())?;
     let phrase_clock=expression.as_ref().map(|p|synth.dialogue_expression_timing(p)).unwrap_or(Value::Null);
     let total_samples=synth.total_samples();let acoustic_mechanism_revision=synth.acoustic_mechanism_revision();
@@ -420,7 +425,7 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     s.synth=Some(synth);s.language=lang;s.phase="generating";
     s.output_format=output_format;s.wav=writer;s.wav_header_pending=s.wav.is_some();s.wav_bytes=0;s.wav_complete=false;
     s.synthesis_started=Some(started);s.first_audio_us=None;s.generated_samples=0;
-    let mut out=summary(handle,&slot,&s);out["voiceId"]=json!(if candidate_voice{"asterion.experimental.source-prosody"}else{"asterion.experimental.formant"});out["actualStreamingSourceProsodyCandidate"]=candidate_receipt;
+    let mut out=summary(handle,&slot,&s);out["voiceId"]=json!(if candidate_voice{"asterion.experimental.source-prosody"}else if candidate_articulation{"asterion.experimental.source-articulation"}else{"asterion.experimental.formant"});out["actualStreamingSourceProsodyCandidate"]=candidate_receipt;out["actualStreamingSourceArticulationCandidate"]=articulation_receipt;
     out["sampleRate"]=json!(rate);out["channels"]=json!(1);out["characterVoice"]=json!(false);
     out["actualAppliedNativeDialogueExpression"]=expression_receipt;out["actualNativeExpressionPhraseClock"]=phrase_clock;out["pronunciation"]=normalized_plan;out["nativeAcousticMechanismRevision"]=json!(acoustic_mechanism_revision);out["sourcePhraseAndArticulatoryDynamicsUsed"]=json!(true);out["totalSamples"]=json!(total_samples);out["outputFormat"]=json!(output_format);
     if let Some(header_bytes)=header_bytes{out["headerBytes"]=json!(header_bytes);out["containerBytes"]=json!(header_bytes as u64+total_samples*2);}

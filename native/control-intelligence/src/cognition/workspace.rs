@@ -2272,7 +2272,11 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     return Ok(());
                 }
             }
-            if s.pending.is_none(){if let Some(clause)=dialogue::render_open(s,grant,cancel)?{s.responses.push(clause);s.response_index+=1;s.blocker=Value::Null;experience(s,"language.open-source-realization",1,Some(true),Value::Null);return Ok(());}}
+            if s.pending.is_none(){
+                let active=dialogue::flat_response_active(s);
+                if !active{if let Some(clause)=dialogue::render_open(s,grant,cancel)?{s.responses.push(clause);s.response_index+=1;s.blocker=Value::Null;experience(s,"language.open-source-realization",1,Some(true),Value::Null);return Ok(());}}
+                if dialogue::advance_flat_response(s,grant,cancel)?{return Ok(());}
+            }
             // The canonical language model remains unchanged. A source
             // lexical projection can contribute to the existing native
             // generator without replacing its independently verified grammar.
