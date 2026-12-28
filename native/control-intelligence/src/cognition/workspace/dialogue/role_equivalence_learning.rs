@@ -228,6 +228,19 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
 /// queries, but a corrected target need not already be true: the affected
 /// owner fact and replacement are separate objects. This search does not
 /// mutate either object or assume a proposed target is supported.
+/// Independent contextual role transfer needs the same finite qualified
+/// source closure as ordinary query transfer, under renewable physical
+/// work. Never select one target relation from a partially searched graph.
+pub(super) fn contextual_projection(s:&Interaction,original:&Atom,language:&str,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ const SCHEMA:&str="asterion.control.renewable-contextual-role-projection/1";
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);let catalog=&s.discourse[FIELD];let extent=crate::cognition::workspace::serialized_extent(catalog)?.saturating_mul(8);
+ if extent>memory/2{return Ok(json!({"state":"suspended","workThisGrant":0,"blocker":{"kind":"memory","minimumMemoryBytes":extent.saturating_mul(2),"actualQualifiedRoleCatalogRetained":true}}));}
+ let graph=closure::Graph::compile(catalog)?;if !graph.has(original){if !cursor.is_null(){return Err("E_CONTINUATION: original contextual role source qualification was withdrawn".into());}*cursor=Value::Null;return Ok(json!({"state":"complete","workThisGrant":0,"candidates":[],"actualCompleteSourceRoleStates":true}));}
+ let binding=digest("control.contextual-source-role-projection",&json!([s.source,s.source_text_origin_offset,s.knowledge.revision,s.time,original,language,graph.identity,super::super::meaning_context::project_identity(s)]))?;
+ let mut search=if cursor.is_null(){closure::Search::new(&graph,original,None)}else{if cursor["schema"]!=SCHEMA||cursor["binding"]!=binding||cursor["digest"]!=digest("control.contextual-role-search-cursor",&cursor["search"])?{return Err("E_CONTINUATION: original contextual role projection changed".into());}decode::<closure::Search>(&cursor["search"],"renewable contextual source role closure")?};
+ let before=search.work();let blocker=search.advance(&graph,work,memory.saturating_sub(extent),c)?;let used=search.work().saturating_sub(before);if !search.complete(){let state=json!(search);*cursor=json!({"schema":SCHEMA,"binding":binding,"search":state,"digest":digest("control.contextual-role-search-cursor",&state)?});return Ok(json!({"state":"suspended","workThisGrant":used,"blocker":blocker}));}
+ let candidates=search.candidates(&graph)?;*cursor=Value::Null;Ok(json!({"state":"complete","workThisGrant":used,"candidates":candidates,"actualCompleteSourceRoleStates":true}))
+}
 pub(super) fn correction_candidates(s:&Interaction,original:&Atom,cancel:&AtomicBool)->Vec<Value>{closure::complete_candidates(s,original,cancel)}
 
 const PROJECTION_PREFIX:&str="source-role-projection:";

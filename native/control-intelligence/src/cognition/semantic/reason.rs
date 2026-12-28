@@ -280,6 +280,14 @@ impl ReasonState{
     pub fn next_query_candidate(&self,query:&Atom,at:usize)->Option<usize>{
         let mut rows=self.read_candidates(query);rows.a=rows.left.partition_point(|slot|*slot<at);rows.b=rows.right.partition_point(|slot|*slot<at);rows.next()
     }
+    /// Reuse the resident exact source-dependency index without rebuilding
+    /// it during a conversational read. None requires an independent
+    /// resumable source/rule search; an empty complete posting is distinct.
+    pub fn source_dependency_postings(&self,source:&str)->Option<&[usize]>{self.dependency_index.as_ref()?.source_slots(source)}
+    /// Exact resident premise-signature posting in source rule order.
+    /// This is a retrieval optimization only; downstream proof binding
+    /// and polarity/authority tests still apply.
+    pub fn rule_premise_postings(&self,atom:&Atom)->Option<&[(usize,usize)]>{self.rule_anchor_index.as_ref().map(|index|index.get(&atom.index_key()).map(Vec::as_slice).unwrap_or(&[]))}
     /// Read-only predicate/arity candidates, both polarities, with actual
     /// valid nonconditional witness identity. This is retrieval, not proof.
     pub fn live_relation_beliefs(&self,predicate:&str,arity:usize,time:Option<i64>)->impl Iterator<Item=&Belief>{

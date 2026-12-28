@@ -12,16 +12,18 @@ pub(crate) fn dependencies(nodes:&[Value],links:&[Value])->Result<BTreeMap<Strin
 /// Kahn frontiers preserve explicit precedence and permit all independent read
 /// nodes to be admitted together. Native computation remains work-granted.
 pub(crate) fn schedule(nodes:Vec<Value>,links:&[Value])->Result<(Vec<Value>,Value),String>{
- let deps=dependencies(&nodes,links)?;let mut completed=BTreeSet::<String>::new();let mut result=Vec::new();let mut frontiers=Vec::new();
- while result.len()<nodes.len(){
-  let mut ready=nodes.iter().filter(|n|!completed.contains(key(n).unwrap())&&deps[key(n).unwrap()].iter().all(|d|completed.contains(d))).collect::<Vec<_>>();
-  if ready.is_empty(){return Err("E_SCOPE: hybrid workflow contains a dependency cycle".into());}
-  // Stable owner-list order within identical kind. Independent reads are
-  // adjacent to avoid blocking an unrelated read behind pure computation.
-  ready.sort_by_key(|n|if n["kind"]=="read"{0}else{1});
-  let mut frontier=Vec::new();for n in ready{let id=key(n)?.to_owned();completed.insert(id.clone());frontier.push(id);result.push(n.clone());}
-  frontiers.push(frontier);
+ let deps=dependencies(&nodes,links)?;let ids=nodes.iter().map(|n|key(n).map(str::to_owned)).collect::<Result<Vec<_>,_>>()?;
+ let index=ids.iter().enumerate().map(|(i,id)|(id.as_str(),i)).collect::<BTreeMap<_,_>>();
+ let mut incoming=vec![0usize;nodes.len()];let mut children=vec![Vec::<usize>::new();nodes.len()];
+ for(node,parents)in deps{let child=index[node.as_str()];incoming[child]=parents.len();for parent in parents{children[index[parent.as_str()]].push(child);}}
+ let mut ready=(0..nodes.len()).filter(|&i|incoming[i]==0).collect::<BTreeSet<_>>();let mut result=Vec::with_capacity(nodes.len());let mut frontiers=Vec::new();
+ while !ready.is_empty(){
+  let mut current=ready.into_iter().collect::<Vec<_>>();current.sort_by_key(|&i|(if nodes[i]["kind"]=="read"{0}else{1},i));
+  let mut frontier=Vec::with_capacity(current.len());let mut next=BTreeSet::new();
+  for i in current{frontier.push(ids[i].clone());result.push(nodes[i].clone());for &child in &children[i]{incoming[child]=incoming[child].checked_sub(1).ok_or("E_INTEGRITY: duplicate source dependency edge")?;if incoming[child]==0{next.insert(child);}}}
+  frontiers.push(frontier);ready=next;
  }
+ if result.len()!=nodes.len(){return Err("E_SCOPE: hybrid workflow contains a dependency cycle".into());}
  Ok((result,json!(frontiers)))
 }
 pub(crate) fn ready_reads<'a>(nodes:&'a[Value],links:&[Value],at:usize,outputs:&Value)->Result<Vec<&'a Value>,String>{

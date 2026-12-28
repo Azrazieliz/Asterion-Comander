@@ -4,6 +4,7 @@ use super::*;
 
 mod open_realization;
 mod surface_graph;
+mod assertion_discourse;
 mod source_revision_discourse;
 mod conditional_goal;
 pub(super) fn verified_conditional_goal_record(s:&Interaction,r:&Value)->bool{conditional_goal::verified_record(s,r)}
@@ -1543,7 +1544,12 @@ mod semantic_response_plan;
 mod proof_discourse_program;
 mod meaning_response;
 mod multilingual_discourse;
-pub(super) fn semantic_communication_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if proof_discourse_program::begin(s,grant,cancel)?{return Ok(true);}if meaning_response::finish(s,grant,cancel)?{return Ok(true);}semantic_response_plan::finish(s,grant,cancel)}
+pub(super) fn semantic_communication_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if proof_discourse_program::begin(s,grant,cancel)?{return Ok(true);}
+ if meaning_response::finish(s,grant,cancel)?{if s.phase=="done"&&s.meaning["act"]=="assert"{let _=assertion_discourse::begin(s,grant,cancel)?;}return Ok(true);}
+ if assertion_discourse::begin(s,grant,cancel)?{return Ok(true);}
+ semantic_response_plan::finish(s,grant,cancel)
+}
 
 mod interlingual_dialogue;
 pub(super) fn interlingual_source_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_dialogue::query(s,grant,cancel)}
@@ -1593,7 +1599,7 @@ pub(super) fn foreign_factorized_first(s:&mut Interaction,grant:&Value,c:&Atomic
 pub(super) fn joint_answer_surface(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if s.language=="en"{match surface_graph::realize_atom(s,a,grant,c){Ok(Some(v))=>Ok(Some(v)),Ok(None)=>Ok(sentence(s,&json!(a)).map(|text|json!({"text":text,"actualSourceProposition":a}))),Err(e)=>Err(e)}}else{surface_graph::realize_multilingual(s,a,grant,c)}}
 
 pub(super) fn begin_unified_factorized_proof(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{proof_discourse_program::begin_factorized(s,grant,c)}
-pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{proof_discourse_program::advance(s,grant,c)}
+pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{if assertion_discourse::active(s){assertion_discourse::advance(s,grant,c)}else{proof_discourse_program::advance(s,grant,c)}}
 pub(super) fn advance_source_morphological_realization(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{class_surface::advance(s,grant,c)}
 pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);class_surface::clear(s);}
 pub(super) fn resolve_original_pronoun_scoped(s:&Interaction,node:&Value,slot:usize,anchors:&Value)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence_scoped(s,node,slot,anchors)}

@@ -72,6 +72,14 @@ impl Emit<'_>{
  fn body(&self,rules:&[Value])->Option<String>{let mut branches=vec![];for r in rules{branches.push((self.guard(r)?,self.statement(r)?));}let(_,fallback)=branches.pop()?;if self.lang=="python"{let mut lines=String::new();for(guard,statement)in branches{lines.push_str(&format!("if {guard}:\n    {statement}\n"));}lines.push_str(&fallback);return Some(lines);}let mut lines=String::new();for(guard,statement)in branches{if self.lang=="go"{lines.push_str(&format!("\n    if {guard} {{ {statement} }}"));}else{lines.push_str(&format!("\n    if ({guard}) {{ {statement} }}"));}}lines.push_str(&format!("\n    {fallback}\n"));Some(lines)}
 
 }
+/// The same complete typed source rule compiler also constructs a wholly new
+/// isolated pure value mechanism when a project has no implementation for
+/// an original computational requirement. No source body or helper is
+/// substituted, and any unbound owned callable or exceptional constructor
+/// prevents emission. The caller must independently reimport and assess it.
+pub(in super::super) fn construct_intrinsic_body(rules:&[Value],projection:&Value,memory:u64,c:&AtomicBool)->Option<(String,Value)>{
+ let proof=logic::prove(rules,projection,memory,c)?;let formals=projection["shape"]["fields"].as_object()?.keys().cloned().collect::<BTreeSet<_>>();let mut fresh="__asterion_constructed_row".to_owned();while formals.iter().any(|k|k.starts_with(&fresh)){fresh.push('_');}let routes=owned_route::Routes::default();let exceptions=declared_outcomes::ExceptionRoutes::default();let emit=Emit{lang:"python",formals,return_source:"",fresh,routes:&routes,exceptions:&exceptions};Some((emit.body(rules)?,proof))
+}
 fn styled_body(emit:&Emit<'_>,rules:&[Value],style:&BodyStyle)->Option<String>{let body=emit.body(rules)?;Some(match style{BodyStyle::Interior=>body,BodyStyle::WholeBlock=>format!("{{{body}}}"),BodyStyle::Python{indent,insert}=>{let content=body.lines().collect::<Vec<_>>().join(&format!("\n{indent}"));if *insert{format!("\n{indent}{content}")}else{content}}})}
 #[derive(Clone,Debug,PartialEq)]enum ExpectedOutcome{Returned(Value),DeclaredException(Value)}
 impl ExpectedOutcome{fn evidence(&self)->Value{match self{Self::Returned(v)=>json!({"state":"returned","output":v}),Self::DeclaredException(e)=>json!({"state":"source-declared-exception","exception":e})}}}

@@ -75,7 +75,7 @@ pub(super) fn advance(q:&Value,v:&mut Value,body:&Value,ns:&[Value],at:usize,m:u
  let total=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000);
  let workers=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1);
  let requested=q["grant"]["parallelNativeWorkers"].as_u64().and_then(|n|usize::try_from(n).ok()).unwrap_or(workers).max(1).min(workers);
- jobs.sort_by_key(|r|(r.2,r.0));
+ let minimum_needed=jobs.iter().map(|r|r.1).min().unwrap_or(0);jobs.sort_by_key(|r|(r.2,r.0));
  let mut selected=vec![];let mut reserved=0u64;for job in jobs{if selected.len()>=requested||selected.len()as u64>=total{break;}if job.1>available.saturating_sub(reserved){continue;}reserved=reserved.saturating_add(job.1);selected.push(job);}
  let selected_count=selected.len();let mut consumed=0u64;let mut blockers=Vec::new();
  if !selected.is_empty(){
@@ -103,5 +103,5 @@ pub(super) fn advance(q:&Value,v:&mut Value,body:&Value,ns:&[Value],at:usize,m:u
   }
  }
  let cp=checkpoint(v.clone())?;bound(&cp,m)?;
- Ok(Some(json!({"state":"suspended","checkpoint":cp,"actualNativeIndependentFrontier":{"actualAdmittedParallelWorkerCount":selected_count,"actualSummedChildWorkThisGrant":consumed,"actualCompletedDependencyPrefixThisGrant":committed,"actualPureSourceOnly":true},"blocker":if blockers.is_empty()&&consumed==0&&committed==0{json!({"kind":"native-frontier-resource","minimumMemoryBytes":held.saturating_add(1)})}else{json!({"kind":"native-frontier-continuation","actualChildBlockers":blockers})},"externalEffectsAuthorized":false})))
+ Ok(Some(json!({"state":"suspended","checkpoint":cp,"actualNativeIndependentFrontier":{"actualAdmittedParallelWorkerCount":selected_count,"actualSummedChildWorkThisGrant":consumed,"actualCompletedDependencyPrefixThisGrant":committed,"actualPureSourceOnly":true},"blocker":if blockers.is_empty()&&consumed==0&&committed==0{json!({"kind":"native-frontier-resource","minimumMemoryBytes":held.saturating_add(minimum_needed),"actualIndependentStageWorkGrant":total})}else{json!({"kind":"native-frontier-continuation","actualChildBlockers":blockers})},"externalEffectsAuthorized":false})))
 }

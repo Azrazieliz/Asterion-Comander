@@ -32,6 +32,7 @@ fn plain_assertion(row:&Value)->bool{
  // regardless of the grammatical route or the language of its generated text.
  let m=&row["meaning"];let a=&row["answerReceipt"];
  if ["purposeExplanation","revisionProposal","crossContextCorrection","historicalOwnerCorrection","eventCorrection","supersedesFact","supersedesFacts","actualPragmaticAnswerRepair","actualPragmaticQuestionRevision","actualSourceCorrection","actualSourceContextCorrection"].iter().any(|k|!m[*k].is_null())||["sourceRevisionConversationRecord","semanticTaskContinuityUpdates","goalAgendaUpdates","generalHypothesisObservationUpdates"].iter().any(|k|!a[*k].is_null()){return false;}
+ let assertion_discourse=&a["actualNativeAssertionDiscourse"];if assertion_discourse["actualCommunicatedConsequencesAndContext"].as_array().is_some_and(|v|!v.is_empty())||assertion_discourse["actualSourceConflictRetained"]==true||assertion_discourse["actualReaffirmedPriorStatement"]==true||assertion_discourse["actualNativeSurfaceGaps"].as_array().is_some_and(|v|!v.is_empty()){return false;}
  if a["sourceConversationalTurnPlan"]["communicationMoves"].as_array().is_some_and(|moves|moves.len()>1){return false;}
  let claims=atoms(m).unwrap_or_default();!claims.is_empty()&&claims.iter().all(|atom|atom.validate(true).is_ok()&&a["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()).any(|w|w["atom"]==json!(atom)))&&row["originalText"].as_str().is_some_and(|x|!x.trim().is_empty())
 }
@@ -137,6 +138,18 @@ fn changed_since_answer(s:&mut Interaction,row:&Value,later:&[Value],lang:&str,g
 /// but never merge their role tuples. The child answer itself must be
 /// exactly the verified complete structured projection (no lost proof
 /// explanation, correction, contradiction, or unresolved qualifier).
+/// A quiet acknowledgment is appropriate for source statements which
+/// have already been independently interpreted and retained and produced
+/// no additional communicative obligation. Do not echo each original
+/// sentence, and do not swallow a newly derived consequence or correction.
+fn quiet_assertion_ack(s:&Interaction,row:&Value,budget:&mut u64,c:&AtomicBool)->Option<Value>{
+ if !plain_assertion(row)||row["answerReceipt"]["actualNativeAssertionDiscourse"]["actualAcknowledgmentOnly"]!=true||row["answerTime"]!=json!(s.time){return None;}let discourse=&row["answerReceipt"]["actualNativeAssertionDiscourse"];if discourse["schema"]!="asterion.control.native-assertion-discourse/1"{return None;}
+ let Some((a,b))=row["sourceSpan"][0].as_u64().zip(row["sourceSpan"][1].as_u64())else{return None;};if s.text.get(a as usize..b as usize)!=row["originalText"].as_str(){return None;}let assertions=atoms(&row["meaning"]).ok()?;let roots=discourse["actualCurrentOwnerAssertionRoots"].as_array()?;if roots.len()!=assertions.len()||!s.knowledge.query_complete(&assertions){return None;}
+ let mut exact=vec![];for atom in assertions{let id=owner_statement_id(&s.source,&atom).ok()?;if !roots.iter().any(|r|r["fact_id"]==id&&r["atom"]==json!(atom)){return None;}let mut at=0usize;let mut witness=None;while let Some(slot)=s.knowledge.next_query_candidate(&atom,at){if *budget==0||c.load(Ordering::Acquire){return None;}*budget-=1;at=slot.saturating_add(1);let Some(b)=s.knowledge.beliefs.get(slot).and_then(Option::as_ref).filter(|b|!b.epistemic.conditional()&&b.valid.contains(s.time))else{continue;};if b.atom==atom.opposite(){return None;}if b.atom==atom&&b.rule.is_none()&&b.bases.contains(&id)&&b.sources.contains(&s.source){witness=Some(json!({"actualCurrentOwnerFactId":id,"atom":atom,"belief":b.id,"sources":b.sources}));}}
+  exact.push(witness?);
+ }
+ Some(json!({"actualOriginalSource":s.source,"actualOriginalScopeSpan":row["sourceSpan"],"actualExactOwnerStatements":exact,"actualOriginalAnswerReceiptDigest":digest("control.source-sequence-answer",&row["answerReceipt"]).ok()?,"actualNoAdditionalCommunicativeObligation":true}))
+}
 fn scoped_tuple_arm(s:&Interaction,row:&Value,language:&str)->Option<Value>{
  let answer=&row["answerReceipt"];let proof=&answer["actualScopedPredicationProof"];let presentation=&proof["actualStructuredAnswerPresentation"];
  if row["answered"]!=true||row["meaning"]["act"]!="query"||row["answerLanguage"]!=language||row["answerKnowledgeRevision"]!=s.knowledge.revision||row["answerTime"]!=json!(s.time)||answer["status"]!="supported"||answer["closureComplete"]!=true||answer["absenceIsFalse"]!=false||!answer["conflicts"].as_array().is_some_and(Vec::is_empty)||proof["actualCompleteScopeAssignmentSearch"]!=true||proof["actualOriginalSourceKnowledgeRevision"]!=s.knowledge.revision||presentation["schema"]!="asterion.control.native-scoped-answer-presentation/1"||presentation["actualBindingTupleAssociationPreserved"]!=true||presentation["actualNoCrossTupleBindingJoin"]!=true||presentation["actualOriginalQuery"]!=row["meaning"]["atoms"][0]||row["answer"]!=presentation["text"]{return None;}
@@ -204,6 +217,11 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   if let Some((end,text,evidence))=if lineage.involved(i){None}else{super::revision_synthesis::consecutive(s,rows,i,is_plain)?}{
    let language=rows[end]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();
    units.push(Utterance{indices:(i..=end).collect(),text,evidence,category:"native-current-revision-chain",language});i=end+1;continue;
+  }
+  if is_plain&&!lineage.involved(i)&&rows[i]["answerReceipt"]["actualNativeAssertionDiscourse"]["actualAcknowledgmentOnly"]==true{
+   let start=i;let language=rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();let mut acknowledged=vec![];
+   while i<rows.len()&&!lineage.involved(i)&&rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang)==language{let Some(proof)=quiet_assertion_ack(s,&rows[i],&mut joint_budget,cancel)else{break;};acknowledged.push(proof);i+=1;}
+   if !acknowledged.is_empty(){let text=if acknowledged.len()==1{rows[start]["answer"].as_str().unwrap_or("").to_owned()}else{match language.as_str(){"fr"=>"Compris, j’ai retenu ces éléments.","de"=>"Verstanden, ich habe diese Angaben festgehalten.","ja"=>"わかりました。これらの内容を保持しました。",_=>"Got it. I've retained those statements."}.into()};units.push(Utterance{indices:(start..i).collect(),text,evidence:json!({"actualEverySourceStatementAcknowledged":acknowledged,"actualCurrentProofScopesIndependentlyRetained":true,"actualOriginalStatementsNotNeedlesslyRepeated":true,"actualNoNewWorldObservation":true}),category:"native-quiet-source-acknowledgment",language});continue;}
   }
   if is_plain{
    let start=i;let language=rows[i]["answerLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(&lang).to_owned();let mut reflected=vec![];

@@ -11,6 +11,14 @@ fn part(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 struct ReadInventory{work:u64,memory:u64,exhausted:bool}
 impl ReadInventory{fn charge(&mut self,work:u64,bytes:u64)->bool{if work>self.work||bytes>self.memory{self.exhausted=true;return false;}self.work-=work;self.memory-=bytes;true}}
 fn resolve<'a>(doc:&'a Value,v:&'a Value,budget:&mut ReadInventory)->Option<(&'a Value,String)>{let mut a=v;let mut r=String::new();let mut seen=BTreeSet::new();loop{if !budget.charge(1,0){return None;}if let Some(link)=a["$ref"].as_str(){let key=link.strip_prefix("#/components/schemas/")?;if key.is_empty()||a.as_object()?.len()!=1||!seen.insert(link){return None;}if r.is_empty(){r=link.into();}a=doc.pointer(&link[1..])?;}else if ["allOf","anyOf","oneOf","not","if","else","then","patternProperties","unevaluatedProperties"].iter().any(|k|a.get(*k).is_some()){return None;}else{return Some((a,r));}}}
+/// Resolve an original local OpenAPI component declaration separately
+/// from its schema. No remote reference, alternate server, or ambiguous
+/// sibling declaration becomes an implicit permission or source route.
+fn component<'a>(doc:&'a Value,mut node:&'a Value,kind:&str,budget:&mut ReadInventory)->Option<&'a Value>{
+ let prefix=format!("#/components/{kind}/");let mut seen=BTreeSet::new();
+ while let Some(reference)=node["$ref"].as_str(){if !budget.charge(1,reference.len()as u64+32)||!reference.starts_with(&prefix)||reference.len()==prefix.len()||node.as_object()?.len()!=1||!seen.insert(reference){return None;}node=doc.pointer(&reference[1..])?;}
+ node.is_object().then_some(node)
+}
 fn public_base(s:&str)->Option<(&str,&str)>{let rest=s.strip_prefix("https://")?;if rest.contains(['?','#','@','%','\\',':'])||!s.is_ascii(){return None}let host=rest.split('/').next()?;if host.is_empty()||!host.contains('.')||!host.split('.').all(|l|name(l)&&l.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-')){return None}let origin=&s[..8+host.len()];let suffix=s.strip_prefix(origin)?;if suffix.split('/').filter(|p|!p.is_empty()).any(|p|!name(p))||suffix.contains("//"){return None}Some((origin,s.trim_end_matches('/')))}
 #[derive(Clone)]struct Port{key:String,loc:String,typ:String,kind:String,original_schema:Value}
 #[derive(Clone)]struct Field{path:String,name:String,typ:String,kind:String,hint:String}
@@ -27,11 +35,22 @@ fn op(d:&Value,path:&str,item:&Value,budget:&mut ReadInventory,c:&AtomicBool)->O
  if c.load(Ordering::Acquire)||!budget.charge(1,path.len()as u64+64){return None;}
  if !path.starts_with('/')||path.contains("//")||path.ends_with('/')||path.len()>384||item.get("servers").is_some()||item.get("$ref").is_some(){return None}
  let g=item.get("get")?;let id=g.get("operationId")?.as_str()?;if !name(id)||g["deprecated"]==true||["servers","callbacks","requestBody","$ref"].iter().any(|k|g.get(*k).is_some())||g.get("security").or_else(||d.get("security")).is_some_and(|s|!s.as_array().is_some_and(Vec::is_empty)){return None}
- let mut ports=Vec::new();let mut unique=BTreeSet::new();for obj in [item,g]{if obj.get("parameters").is_some()&&!obj["parameters"].is_array(){return None}for p in obj["parameters"].as_array().into_iter().flatten(){let k=p["name"].as_str()?;let loc=p["in"].as_str()?;if !name(k)||!["path","query"].contains(&loc)||!unique.insert(k)||p.get("style").is_some()||p.get("content").is_some()||p["allowReserved"]==true||p["allowEmptyValue"]==true{return None}if p["required"]!=true{if loc=="path"{return None}continue}let original=&p["schema"];let(kind,reference)=if let Some((s,r))=resolve(d,original,budget).and_then(|(s,r)|schema_type(s).map(|t|(t.to_owned(),r))){(s,r)}else{
- let grant=json!({"work":budget.work,"memoryBytes":budget.memory});let(t,used,retained)=match super::contract_schema::declared_scalar_kind(d,original,&grant,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{budget.exhausted=true;return None;},Err(_)=>return None};if !budget.charge(used,retained){return None;}(t?,original["$ref"].as_str().unwrap_or("").to_owned())
- };if !budget.charge(1,super::engineering::resident_bytes(original).ok()?.saturating_mul(2)){return None;}ports.push(Port{key:k.into(),loc:loc.into(),typ:kind,kind:reference,original_schema:original.clone()});}}
+ // The operation's exact local parameter declaration overrides the
+ // matching path-level (name, location) entry; duplicate definitions in
+ // the same original scope remain ambiguous.
+ let mut declarations=BTreeMap::<(String,String),&Value>::new();let mut original_order=Vec::new();for obj in [item,g]{
+  if obj.get("parameters").is_some()&&!obj["parameters"].is_array(){return None;}let mut unique=BTreeSet::new();
+  for raw in obj["parameters"].as_array().into_iter().flatten(){let p=component(d,raw,"parameters",budget)?;let k=p["name"].as_str()?;let loc=p["in"].as_str()?;if !name(k)||!["path","query"].contains(&loc)||!unique.insert((k,loc))||p.get("style").is_some()||p.get("content").is_some()||p["allowReserved"]==true||p["allowEmptyValue"]==true{return None;}let identity=(k.to_owned(),loc.to_owned());if !declarations.contains_key(&identity){original_order.push(identity.clone());}declarations.insert(identity,p);}
+ }
+ let mut ports=Vec::new();for(k,loc)in original_order{let p=declarations.get(&(k.clone(),loc.clone())).copied()?;
+  if p["required"]!=true{if loc=="path"{return None;}continue;}
+  let original=&p["schema"];let(kind,reference)=if let Some((s,r))=resolve(d,original,budget).and_then(|(s,r)|schema_type(s).map(|t|(t.to_owned(),r))){(s,r)}else{
+   let grant=json!({"work":budget.work,"memoryBytes":budget.memory});let(t,used,retained)=match super::contract_schema::declared_scalar_kind(d,original,&grant,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{budget.exhausted=true;return None;},Err(_)=>return None};if !budget.charge(used,retained){return None;}(t?,original["$ref"].as_str().unwrap_or("").to_owned())
+  };if !budget.charge(1,super::engineering::resident_bytes(original).ok()?.saturating_mul(2)){return None;}ports.push(Port{key:k,loc,typ:kind,kind:reference,original_schema:original.clone()});
+ }
+ let mut names=BTreeSet::new();if ports.iter().any(|p|!names.insert(p.key.clone())){return None;}
  let mut used=BTreeSet::new();for v in path[1..].split('/'){if let Some(k)=v.strip_prefix('{').and_then(|v|v.strip_suffix('}')){if !ports.iter().any(|p|p.key==k&&p.loc=="path")||!used.insert(k){return None}}else if !name(v){return None}}if ports.iter().filter(|p|p.loc=="path").count()!=used.len(){return None}
- let res=&g["responses"]["200"];if res.get("$ref").is_some(){return None}let s=&res["content"]["application/json"]["schema"];let mut f=Vec::new();if resolve(d,s,budget).is_some_and(|(shape,_)|shape["type"]=="object"){fields(d,s,"","",&mut f,budget);}else{
+ let res=component(d,&g["responses"]["200"],"responses",budget)?;let s=&res["content"]["application/json"]["schema"];let mut f=Vec::new();if resolve(d,s,budget).is_some_and(|(shape,_)|shape["type"]=="object"){fields(d,s,"","",&mut f,budget);}else{
  let grant=json!({"work":budget.work,"memoryBytes":budget.memory});match super::contract_schema::declared_response_projections(d,s,&grant,c){
  Ok((projections,used,retained))=>{if !budget.charge(used,retained){return None;}for p in projections{if p.body["op"]!="input"||p.path.is_empty()||!matches!(p.output_kind.as_str(),"string"|"integer"|"number"|"boolean"){continue;}let key=p.path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~");let reference=if p.refs.len()==1{p.refs.into_iter().next().unwrap_or_default()}else{String::new()};f.push(Field{path:p.path,name:key,typ:p.output_kind,kind:reference,hint:String::new()});}},
  Err(e)if e.starts_with("E_RESOURCE")=>{budget.exhausted=true;return None;},Err(_)=>return None,

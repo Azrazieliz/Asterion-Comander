@@ -68,6 +68,9 @@ impl DependencyIndex{
   for rule in &belief.rules_used{self.bytes=self.bytes.saturating_add(rule.len()+32);self.rules.entry(rule.clone()).or_default().push(slot);}
   if self.bytes>MAX_DEPENDENCY_INDEX_BYTES{self.sources.clear();self.rules.clear();self.complete=false;self.bytes=0;}
  }
+ /// Exact resident source postings only when the entire dependency
+ /// index remains complete. No truncated posting can establish absence.
+ pub(super) fn source_slots(&self,source:&str)->Option<&[usize]>{self.complete.then(||self.sources.get(source).map(Vec::as_slice).unwrap_or(&[]))}
  pub(super) fn invalidated(&self,sources:&std::collections::BTreeSet<String>,rules:&std::collections::BTreeSet<String>)->Option<std::collections::BTreeSet<usize>>{
   if !self.complete{return None;}
   let mut slots=std::collections::BTreeSet::new();for source in sources{if let Some(rows)=self.sources.get(source){slots.extend(rows);}}for rule in rules{if let Some(rows)=self.rules.get(rule){slots.extend(rows);}}Some(slots)

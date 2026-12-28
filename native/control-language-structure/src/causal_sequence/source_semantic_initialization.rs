@@ -14,7 +14,7 @@ fn normalize(row:&mut[f32],target:f32){let norm=row.iter().map(|x|x*x).sum::<f32
 /// next embedding from actual fit-only pairs and solve a regularized native
 /// least-squares mapping. This initializes real recurrent coefficients, not
 /// an unused statistical side table or a model-produced target set.
-fn original_causal_projection(cfg:&Config,pieces:&[Vec<u8>],enc:&indexed_tokenizer::Encoder<'_>,rows:&[Example],weights:&mut[f32],target_count:u64,resident:u64,memory:u64,work:&mut u64,c:&AtomicBool)->Result<Value>{
+fn original_causal_projection(cfg:&Config,pieces:&[Vec<u8>],enc:&indexed_tokenizer::Encoder<'_>,rows:&[Example],weights:&mut[f32],source_context_counts:&[u64],target_count:u64,resident:u64,memory:u64,work:&mut u64,c:&AtomicBool)->Result<Value>{
  let d=cfg.width;let v=pieces.len();let source_cost=rows.iter().map(|r|enc.work_extent(r.prefix.len()).saturating_add(enc.work_extent(r.text.len()))).fold(0u64,u64::saturating_add);
  let reserved_fit=cost(cfg,v,1,true);let allowance=work.saturating_sub(reserved_fit)/2;
  let mut k=d;let extent=|k:usize|(v as u64).saturating_mul(k as u64).saturating_mul(8).saturating_add((k as u64).saturating_mul(k as u64).saturating_mul(48)).saturating_add((v as u64).saturating_mul(16)).saturating_add((d as u64).saturating_mul(32));
@@ -24,7 +24,7 @@ fn original_causal_projection(cfg:&Config,pieces:&[Vec<u8>],enc:&indexed_tokeniz
  take_work(work,effort(k))?;
  // Select coordinates by actual source embedding variance rather than
  // arbitrarily restricting the model to its first coordinate block.
- let mut variance=vec![0f64;d];for id in 0..v{cancelled(c)?;for(j,&x)in weights[id*d..(id+1)*d].iter().enumerate(){variance[j]+=f64::from(x).powi(2);}}
+ let mut variance=vec![0f64;d];for id in 0..v{cancelled(c)?;if source_context_counts.get(id).copied().unwrap_or(0)==0{continue;}for(j,&x)in weights[id*d..(id+1)*d].iter().enumerate(){variance[j]+=f64::from(x).powi(2);}}
  let mut coordinates=(0..d).collect::<Vec<_>>();coordinates.sort_by(|a,b|variance[*b].total_cmp(&variance[*a]).then(a.cmp(b)));coordinates.truncate(k);coordinates.sort_unstable();
  let mut accum=vec![0f64;v.checked_mul(k).ok_or("E_RESOURCE: original conditional embedding extent")?];let mut previous=vec![0u64;v];let mut global=vec![0f64;k];let mut transitions=0u64;
  for row in rows{cancelled(c)?;let prefix=enc.encode(&row.prefix);let target=enc.encode(&row.text);let first=prefix.len();let ids=std::iter::once(BOS).chain(prefix).chain(target).chain([EOS]).collect::<Vec<_>>();
@@ -79,7 +79,7 @@ pub(super) fn initialize(cfg:&Config,pieces:&[Vec<u8>],merges:&[(usize,usize)],l
  // through the recurrent stack at initialization. Recurrent coefficients
  // remain trainable, and gated variants retain a bounded convex memory.
  let layers=v*d;let stride=cfg.layer_coefficients();for l in 0..cfg.depth{cancelled(c)?;let start=layers+l*stride;for w in &mut weights[start..start+2*d*d]{*w*=0.25;}for i in 0..d{weights[start+i*d+i]+=0.85;weights[start+d*d+i*d+i]+=0.5;if cfg.gated_memory{let gate=start+2*d*d+d+2*d+i;weights[gate]=0.5;}}weights[start+2*d*d..start+2*d*d+d].fill(0.);}
- let causal_projection=original_causal_projection(cfg,pieces,&enc,rows,weights,total,resident,memory,work,c)?;
+ let causal_projection=original_causal_projection(cfg,pieces,&enc,rows,weights,&token_contexts,total,resident,memory,work,c)?;
  // Initialize native attention in the same actual source coordinate
  // system, not unrelated random projections. Existing residual and
  // learned recurrent state retain their original numerical semantics.
