@@ -663,7 +663,31 @@ fn attributed_scope_expression(g:&mut MeaningGraph,sc:&ContextScope,meaning:&Val
  if expressions.is_empty(){Ok(None)}else{Ok(Some(g.add_conjunction(sc,expressions,Qualification::SourceAttributed,pin)?))}
 }
 fn add_documents(s:&Interaction,g:&mut MeaningGraph,owner:&str)->Result<(),String>{
- for a in super::objective_executive::evidence_contributions(s){add_document_plan(s,g,owner,&a["crossFormatOriginalDocumentRoleReading"])?;}Ok(())
+ for a in super::objective_executive::evidence_contributions(s){
+  add_document_plan(s,g,owner,&a["crossFormatOriginalDocumentRoleReading"])?;
+  add_research_passage_meaning(s,g,&a["synthesis"]["body"])?;
+ }Ok(())
+}
+/// Native research and the ordinary document interpreter now share the
+/// same canonical semantic memory. Re-admit only exact original clauses
+/// with an actual native semantic reading, never research-generated prose.
+fn add_research_passage_meaning(s:&Interaction,g:&mut MeaningGraph,body:&Value)->Result<(),String>{
+ if body["schema"]!="asterion.control.original-source-research-synthesis/1"||body["originalObjectiveSource"]!=s.source{return Ok(());}
+ let refs=s.evidence.explanatory_document_refs()?;
+ for row in body["exactOriginalPassages"].as_array().into_iter().flatten(){
+    if row["sharedOriginalSemanticInterpreterUsed"]!=true||row["unresolvedOriginalPassage"]!=false||row["claimTruthEstablished"]!=false{continue;}
+    let(Some(root),Some(sha),Some(source_scope),Some(raw))=(row["source"]["sourceId"].as_str(),row["source"]["sourceSha256"].as_str(),row["source"]["sourceScopeDigest"].as_str(),row["originalSpan"].as_str())else{continue;};
+    let Ok([a,b])=decode::<[u64;2]>(&row["sourceSpan"],"exact researched original source span")else{continue;};
+    let (Ok(start),Ok(end))=(usize::try_from(a),usize::try_from(b))else{continue;};if a>=b||row["originalSpanSha256"]!=hash(raw){continue;}
+    if !refs.iter().any(|(r,p,scope,text)|*r==root&&*p==sha&&scope==source_scope&&text.get(start..end)==Some(raw)){continue;}
+    let pin=SourcePin{root:root.into(),modality:Modality::OriginalDocument,sha256:Some(sha.into()),sha256_kind:Some("original-document-bytes".into()),scope_digest:Some(source_scope.into()),original_byte_span:Some([a,b]),original_time_interval_us:None,model_revision:None,receipt_digest:Some(hash(raw))};
+    let pin_id=g.add_source(pin)?;let sc=scope(s,ScopeMode::SourceAttributed,root,&digest("control.meaning.document-scope-binding",&json!([root,[a,b],hash(raw)]))?,"auto",None)?;
+    let meaning=if row["conditionalReading"]["act"]=="rule"{row["conditionalReading"].clone()}else if row["atoms"].as_array().is_some_and(|v|!v.is_empty()){json!({"act":"assert","atoms":row["atoms"]})}else{continue;};
+    for expression in meaning_roots(s,g,&meaning,&sc,&pin_id,0)?{
+        let attributed=expr(g,&sc,Expression::Attributed{content:expression,attribution:root.into()},Qualification::SourceAttributed,&pin_id)?;
+        g.admit_alternative(attributed,pin_id.clone(),digest("control.meaning.original-research-native-reading",&json!([raw,meaning]))?,Admission::IndependentlyAdmitted,semantic_position(s),Some([a,b]))?;
+    }
+ }Ok(())
 }
 fn add_document_plan(s:&Interaction,g:&mut MeaningGraph,owner:&str,role:&Value)->Result<(),String>{
  if !role.is_object(){return Ok(());}

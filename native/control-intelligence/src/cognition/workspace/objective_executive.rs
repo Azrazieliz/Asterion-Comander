@@ -114,6 +114,7 @@ pub(super) fn actual_partial(a:&Value)->bool{
     a["actualNativeCompoundSourceRecovery"]["originallyUnrecognizedScopesRemainUnresolved"]==true||
     a["actualNativeUnifiedVisualScene"]["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"]==true||
     a["actualOriginalDocumentProofAcquisition"]["state"]=="unresolved"||
+    a["synthesis"]["body"]["actualStructuredSourceInventory"]["actualInventoryComplete"]==false||a["synthesis"]["body"]["nextResearchObjectives"].as_array().is_some_and(|v|!v.is_empty())||
     a["status"].as_str().is_some_and(|status|status.contains("unresolved")||status.contains("partial")||status.contains("blocked")||status.contains("incomplete"))||
     a["candidate"]["state"].as_str().is_some_and(|state|state.contains("unresolved")||state.contains("blocked"))||
     a["execution"]["state"].as_str().is_some_and(|state|state.contains("blocked")||state.contains("unresolved"))
@@ -200,11 +201,16 @@ fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
     }
     Ok(l["actualAllOriginalSourceObligationsFulfilled"]==true)
 }
+pub(super) fn actual_research_source_evidence(a:&Value)->bool{
+    let b=&a["synthesis"]["body"];if b["schema"]!="asterion.control.original-source-research-synthesis/1"||b["originalObjectiveSource"].as_str().is_none(){return false;}
+    b["exactOriginalPassages"].as_array().into_iter().flatten().any(|r|r["source"]["sourceId"].is_string()&&r["source"]["sourceSha256"].is_string()&&r["sourceSpan"].as_array().is_some_and(|v|v.len()==2)&&r["originalSpan"].as_str().is_some_and(|text|r["originalSpanSha256"]==sha(text)))||
+    b["actualTypedFieldWitnesses"].as_array().into_iter().flatten().any(|r|r["source"]["sourceId"].is_string()&&r["source"]["sourceSha256"].is_string()&&r["fieldPath"].is_string()&&r["valueDigest"]==sha(&r["actualObservedValue"].to_string()))
+}
 fn substantive_evidence(a:&Value)->bool{
     let nonempty=|v:&Value|v.as_array().is_some_and(|r|!r.is_empty())||v.as_object().is_some_and(|r|!r.is_empty())||v.as_str().is_some_and(|r|!r.trim().is_empty());
     let mut pending=vec![a];
     while let Some(a)=pending.pop(){
-        if nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
+        if actual_research_source_evidence(a)||nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
             a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten().any(|r|r["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty()))||
             nonempty(&a["execution"]["stageReceipts"])&&nonempty(&a["execution"]["results"])||
             nonempty(&a["candidate"]["source"])||nonempty(&a["candidate"]["files"]){return true;}

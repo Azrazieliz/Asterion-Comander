@@ -502,18 +502,18 @@ pub(super) fn permanent_exclusion(e:&Evidence)->Result<(),String>{
 }
 
 /// One streaming candidate, independent of labels and training state.
-pub struct Stream{model:std::sync::Arc<Model>,frontend:Frontend,beam:PrefixBeam,state:Vec<f64>,context:ObservedContextDelay,activity:bool,active_frames:u64,closed:bool,failed:bool}
+pub struct Stream{model:std::sync::Arc<Model>,frontend:Frontend,beam:PrefixBeam,state:Vec<f64>,context:ObservedContextDelay,prosodic_track:Option<super::source_live_lexical_lattice::ProsodicTrack>,final_lexical_snapshot:Option<super::source_live_lexical_lattice::Snapshot>,activity:bool,active_frames:u64,closed:bool,failed:bool}
 impl Stream{
     pub fn new(model:&Model,start:u64)->Result<Self,String>{Self::new_shared(std::sync::Arc::new(model.clone()),start)}
     pub(crate) fn new_shared(model:std::sync::Arc<Model>,start:u64)->Result<Self,String>{
         model.validate()?;let spec=&model.spec;
         let beam=PrefixBeam::new(spec.vocabulary.len(),spec.beam_width,spec.maximum_tokens,MAX_FRAMES as u64,start)?;
-        let state=vec![0.0;spec.hidden];let context=ObservedContextDelay::new(spec.encoder_profile.context_radius());
-        Ok(Self{model,frontend:Frontend::new(start)?,beam,state,context,activity:false,active_frames:0,closed:false,failed:false})
+        let state=vec![0.0;spec.hidden];let context=ObservedContextDelay::new(spec.encoder_profile.context_radius());let prosodic_track=spec.encoder_profile.phonetic().then(super::source_live_lexical_lattice::ProsodicTrack::default);
+        Ok(Self{model,frontend:Frontend::new(start)?,beam,state,context,prosodic_track,final_lexical_snapshot:None,activity:false,active_frames:0,closed:false,failed:false})
     }
     pub fn push(&mut self,frame:&AudioFrame)->Result<(),String>{
         if self.closed||self.failed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}
-        let result=(||{let x=self.frontend.observe(frame)?;
+        let result=(||{let x=self.frontend.observe(frame)?;if let Some(track)=&mut self.prosodic_track{track.push(frame);}
             if self.context.radius==0{let step=self.model.step(x,self.state.clone());
                 self.beam.advance(&step.logits,frame.start_sample,frame.end_sample,!frame.complete)?;self.state=step.state;
                 if frame.rms>=0.015{self.activity=true;self.active_frames+=1;}
@@ -530,26 +530,31 @@ impl Stream{
         }Ok(())
     }
     pub fn observation(&self)->Observation{self.beam.observe()}
+    pub(crate) fn live_lexical_snapshot(&self)->Option<super::source_live_lexical_lattice::Snapshot>{
+        let track=self.prosodic_track.as_ref()?;if self.closed||self.failed||self.model.training_updates==0||!self.activity{return None;}
+        let observation=self.beam.observe();Some(track.snapshot(self.model.clone(),observation.alternatives.into_iter().take(3).collect(),observation.frames))
+    }
     /// Read the existing incremental beam without finishing, restarting,
     /// rescoring prior PCM or authorizing dialogue from a partial sequence.
+    pub(crate) fn take_final_lexical_snapshot(&mut self)->Option<super::source_live_lexical_lattice::Snapshot>{self.final_lexical_snapshot.take()}
     pub(crate) fn prefix_hypotheses(&self)->Value{
         if self.closed||self.failed||self.model.training_updates==0||!self.activity{return Value::Null;}
         let o=self.beam.observe();if o.frames<5{return Value::Null;}
         let symbols=|tokens:&[usize]|tokens.iter().filter_map(|i|self.model.spec.vocabulary.get(*i)).map(String::as_str).collect::<String>();
         let text=|tokens:&[usize]|{let encoded=symbols(tokens);if self.model.spec.encoder_profile.phonetic(){super::phonetic_units::decode(&encoded,&self.model.spec.lexical_prior).ok().map(|d|d.text).unwrap_or_default()}else{encoded}};
         let phonetic=self.model.spec.encoder_profile.phonetic();let vocab=&self.model.spec.vocabulary;let prior=&self.model.spec.lexical_prior;
-        let alternatives=o.alternatives.iter().take(3).map(|a|{let raw=text(&a.tokens);let(completed,through)=super::source_acoustic_constituent_lattice::completed_prefix(&a.tokens,vocab,phonetic,prior);let exact=raw.starts_with(&completed)&&(raw.get(completed.len()..).is_some_and(|s|s.is_empty()||s.starts_with(char::is_whitespace))||completed.is_empty());json!({"conditionalPartialText":raw,"actualRetainedAcousticTokenSequence":a.tokens,"actualRetainedBeamLogMass":a.log_mass,"conditionalBestAlignmentAnalysisSampleSpans":a.spans.iter().take(128).map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect::<Vec<_>>(),"conditionalCompletedLexicalPrefixText":if exact{completed}else{String::new()},"actualCompletedLexicalPrefixTokenCount":if exact{through}else{0},"unfinishedAcousticLexicalTailNotSemanticInput":true})}).collect::<Vec<_>>();
+        let alternatives=o.alternatives.iter().take(3).map(|a|{let raw=text(&a.tokens);let(completed,through)=super::source_acoustic_constituent_lattice::completed_prefix(&a.tokens,vocab,phonetic,prior);let exact=raw.starts_with(&completed)&&(raw.get(completed.len()..).is_some_and(|s|s.is_empty()||s.starts_with(char::is_whitespace))||completed.is_empty());json!({"conditionalPartialText":raw,"actualRetainedAcousticTokenSequence":a.tokens,"actualRetainedBeamLogMass":a.log_mass,"conditionalBestAlignmentAnalysisSampleSpans":a.spans.iter().take(128).map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect::<Vec<_>>(),"conditionalCompletedLexicalPrefixText":if exact{completed}else{String::new()},"actualCompletedLexicalPrefixTokenCount":if exact{through}else{0},"unfinishedAcousticLexicalTailNotSemanticInput":true,"actualNativeClosedSourcePhoneTokenSequenceSha256":if phonetic{a.tokens.iter().rposition(|&i|vocab.get(i).is_some_and(|v|v=="\u{e0ff}")).filter(|n|*n>0).map(|n|scorer::sha256(serde_json::to_string(&a.tokens[..n]).unwrap_or_default().as_bytes()))}else{None}})}).collect::<Vec<_>>();
         if alternatives.first().and_then(|a|a["conditionalPartialText"].as_str()).is_none_or(|v|v.trim().is_empty()){return Value::Null;}
         let(shared_completed,shared_through)=super::source_acoustic_constituent_lattice::completed_prefix(&o.shared_prefix,vocab,phonetic,prior);
         json!({"actualScoredAnalysisFrames":o.frames,"actualSharedSurvivingTokenPrefix":o.shared_prefix,"conditionalSharedPrefixText":text(&o.shared_prefix),"conditionalSharedClosedLexicalPrefixText":shared_completed,"actualSharedClosedLexicalPrefixTokenCount":shared_through,"actualAcousticClosedLexicalPrefixComposition":true,"actualRetainedBeamAlternatives":alternatives,"actualLeadingSequenceMargin":o.margin(),"prefixMayBeRevised":true,"speechRecognitionAcquired":false,"finalSegment":false,"wordTimingEstablished":false})
     }
 
-    pub fn cancel(&mut self){self.failed=true;self.closed=true;self.state.fill(0.0);self.context.retire();self.beam.cancel();}
+    pub fn cancel(&mut self){self.failed=true;self.closed=true;self.state.fill(0.0);self.context.retire();self.beam.cancel();self.final_lexical_snapshot=None;if let Some(track)=&mut self.prosodic_track{track.retire();}}
     pub fn finish(&mut self,truncated:bool)->Result<Value,String>{
         if self.closed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}
         if truncated{self.cancel();return Ok(json!({"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"abstention":"truncated_input","finalHypothesis":null,"candidateEligible":false,"decisionFeatures":null,"recognitionAcquired":false}));}
         if self.context.radius>0{self.drain_observed_context(true)?;self.context.retire();}
-        let obs=self.beam.finish()?;self.closed=true;
+        let obs=self.beam.finish()?;self.closed=true;if let Some(track)=&mut self.prosodic_track{if self.model.training_updates>0&&self.activity{self.final_lexical_snapshot=Some(track.snapshot(self.model.clone(),obs.alternatives.iter().take(3).cloned().collect(),obs.frames));}track.retire();}
         let best=obs.alternatives.first().ok_or("E_CTC_STATE: no alternatives")?;
         let symbols=|tokens:&[usize]|tokens.iter().map(|i|self.model.spec.vocabulary[*i].as_str()).collect::<String>();
         let phonetic=self.model.spec.encoder_profile.phonetic();

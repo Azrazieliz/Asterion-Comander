@@ -219,8 +219,11 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         verifyAccepted(id, result);
         if (!pending) {
             synchronized (this) { acceptedSessions.remove(id); }
-            return new NativeVoiceRuntime.Recognition(null, acceptedBinding.language(), false, false,
-                result.optString("recognitionStatus", "accepted_model_abstained"));
+            JSONObject conditional=result.optJSONObject("actualUnacceptedFinalSourceLexicalAlternatives");String candidateReceipt=null;
+            if(conditional!=null&&!truncated){JSONObject source=conditional.optJSONObject("actualFinalOriginalAcousticSource"),lattice=conditional.optJSONObject("lattice");
+                if(source!=null&&lattice!=null&&source.optLong("actualNativeSessionEpoch",-1)==id.epoch()&&acceptedBinding.id().equals(source.optString("actualSpeechAcceptanceId"))&&acceptedBinding.artifact().equals(source.optString("actualAcceptedModelArtifactSha256"))&&source.optString("actualOriginalAcceptedPcmSha256").matches("[a-f0-9]{64}")&&
+                    "asterion.control.native-source-phonetic-lexical-lattice/1".equals(lattice.optString("schema"))&&Boolean.FALSE.equals(conditional.opt("recognitionAcquired"))&&Boolean.FALSE.equals(conditional.opt("automaticDialogueDispatchAuthorized"))&&Boolean.TRUE.equals(conditional.opt("ownerMustConfirmCandidateText")))candidateReceipt=conditional.toString();}
+            return new NativeVoiceRuntime.Recognition(null,acceptedBinding.language(),false,false,result.optString("recognitionStatus","accepted_model_abstained"),null,id,candidateReceipt);
         }
         if (truncated || !"accepted_recognition_pending_confirmation".equals(result.getString("recognitionStatus")))
             throw new IllegalStateException("E_PROTOCOL: truncated or invalid pending recognition");

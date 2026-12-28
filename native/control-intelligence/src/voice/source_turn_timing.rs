@@ -17,7 +17,7 @@ pub(super) struct TurnTiming{
 impl TurnTiming{
  pub(super) fn new(rate:u32)->Self{Self{source_rate:rate as u64,..Self::default()}}
  fn lexical_key(v:&Value)->String{
-  let surfaces=v["actualRetainedBeamAlternatives"].as_array().into_iter().flatten().map(|a|a["conditionalCompletedLexicalPrefixText"].as_str().unwrap_or("")).collect::<std::collections::BTreeSet<_>>();
+  let surfaces=v["actualRetainedBeamAlternatives"].as_array().into_iter().flatten().map(|a|(a["conditionalCompletedLexicalPrefixText"].as_str().unwrap_or(""),a["actualNativeClosedSourcePhoneTokenSequenceSha256"].as_str().unwrap_or(""))).collect::<std::collections::BTreeSet<_>>();
   serde_json::to_string(&surfaces).unwrap_or_default()
  }
  pub(super) fn semantic_prefix(&mut self,source:&Value,meaning:&Value){

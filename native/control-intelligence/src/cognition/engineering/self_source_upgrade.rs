@@ -67,8 +67,12 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="exact-actual-worker-compiler-diagnostic-source-repair"){
     match actual_compiler_revision(q,snapshot,c){Ok(Some(mut result))=>{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);},Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>return Err(e)}
  }
- if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="novel-source-defined-qualified-operator-composition"){
+ let operator_cursor=q["checkpoint"]["body"]["schema"]=="asterion.control.self-source-operator-search-cursor/1";
+ if operator_cursor||q["checkpoint"].is_null()&&q["actualOperatorSearchExhausted"]!=true{
+    // Recurrence excludes the exact previously failing graph, not the
+    // entire native synthesis route. A different graph can still be found.
     if let Some(mut result)=operator_synthesis::propose(q,c)?{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);}
+    if operator_cursor{let mut fresh=q.clone();fresh.as_object_mut().unwrap().remove("checkpoint");fresh["actualOperatorSearchExhausted"]=json!(true);return run(&fresh,c);}
  }
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="joint-historical-source-mechanism-transplantation"){
     if let Some(mut result)=differential::propose_mechanism_migration(q,c)?{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);}

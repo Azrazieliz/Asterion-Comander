@@ -26,7 +26,8 @@ final class NativeVoicePrefixUnderstanding implements AutoCloseable {
         JSONArray alternatives=new JSONObject(value.receipt()).getJSONArray("actualRetainedBeamAlternatives");
         TreeSet<String> surfaces=new TreeSet<>();boolean nonempty=false;
         for(int i=0;i<alternatives.length();i++){
-            String prefix=alternatives.getJSONObject(i).getString("conditionalCompletedLexicalPrefixText");surfaces.add(prefix);nonempty|=!prefix.isBlank();
+            JSONObject row=alternatives.getJSONObject(i);String prefix=row.getString("conditionalCompletedLexicalPrefixText"),phone=row.optString("actualNativeClosedSourcePhoneTokenSequenceSha256","");
+            boolean exactPhone=phone.matches("[a-f0-9]{64}");surfaces.add(prefix+":"+(exactPhone?phone:""));nonempty|=!prefix.isBlank()||exactPhone;
         }
         return nonempty?value.nativeSource().handle()+":"+value.nativeSource().epoch()+":"+new JSONArray(surfaces).toString():"";
     }
@@ -59,6 +60,21 @@ final class NativeVoicePrefixUnderstanding implements AutoCloseable {
     }
     synchronized void reset(){generation++;currentKey="";pending=null;if(running!=null)signal(running.invocation());}
     @Override public synchronized void close(){if(closed)return;reset();closed=true;worker.shutdownNow();ui.removeCallbacksAndMessages(null);}
+    static String finalAlternatives(NativeVoiceRuntime.Recognition recognition){
+        if(recognition.acquired()||recognition.unacceptedFinalLexicalReceipt()==null)return "";
+        try{JSONObject receipt=new JSONObject(recognition.unacceptedFinalLexicalReceipt());
+            JSONArray rows=receipt.getJSONObject("lattice").getJSONArray("conditionalLexicalAlternatives");
+            java.util.LinkedHashSet<String> choices=new java.util.LinkedHashSet<>();
+            for(int i=0;i<rows.length()&&choices.size()<3;i++){JSONObject row=rows.getJSONObject(i);String candidate=row.optString("conditionalExactSourceLexicalCandidate");if(!candidate.isBlank()&&Boolean.FALSE.equals(row.opt("speechRecognitionAcquired"))&&Boolean.FALSE.equals(row.opt("ownerIntentEstablished")))choices.add(candidate);}
+            return choices.isEmpty()?"":"Native phonetic alternatives (not accepted; enter the intended text yourself):\n"+String.join("\n",choices);
+        }catch(Exception unavailable){return "";}
+    }
+    static String candidatePreview(JSONObject result){
+        JSONArray rows=result.optJSONArray("actualNativeConditionalReadings");if(rows==null)return "";
+        java.util.LinkedHashSet<String> choices=new java.util.LinkedHashSet<>();
+        for(int i=0;i<rows.length()&&choices.size()<3;i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;JSONArray meanings=row.optJSONArray("exactNativeMeaningCandidates");String candidate=row.optString("exactClosedLexicalCandidate");if(meanings!=null&&meanings.length()>0&&!candidate.isBlank())choices.add(candidate);}
+        return choices.isEmpty()?"":"Possible meaning-bearing lexical reading"+(choices.size()>1?"s":"")+": "+String.join(" / ",choices);
+    }
     static String label(JSONObject result){
         JSONArray common=result.optJSONArray("conditionalMeaningsSharedByEveryAcousticAlternative");
         JSONArray atoms=result.optJSONArray("conditionalAtomsSharedByEveryNativeReadingOfEveryAlternative");

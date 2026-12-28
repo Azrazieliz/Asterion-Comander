@@ -37,7 +37,7 @@ pub(super) fn advance(cursor:&mut Cursor,original:&[Value],facets:&[Facet],hints
     while cursor.source_index<original.len(){
         stop(c)?;let source=&original[cursor.source_index];let raw=source["sourceJson"].as_str().ok_or("E_EVIDENCE: exact original structured source bytes")?;
         if source["sourceSha256"]!=sha(raw)||source["originalSourceSelected"]!=true||source["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: original structured inventory source changed".into());}
-        let decode_extent=parse_extent(raw);let held=cursor.retained_extent.saturating_add((cursor.stack.len()as u64).saturating_mul(512));let decode_work=raw.len()as u64;
+        let decode_extent=parse_extent(raw);let held=cursor.retained_extent.saturating_add(cursor.stack.iter().map(|f|f.path.len()as u64+160).fold(0,u64::saturating_add));let decode_work=raw.len()as u64;
         if held.saturating_add(decode_extent)>memory{return Ok(Some(memory_block(held.saturating_add(decode_extent))));}
         if *work<=decode_work{return Ok(Some(work_block(decode_work.saturating_add(1))));}
         *work-=decode_work;cursor.decoded_source_work=cursor.decoded_source_work.saturating_add(decode_work);
@@ -60,13 +60,14 @@ pub(super) fn advance(cursor:&mut Cursor,original:&[Value],facets:&[Facet],hints
                             if !charge(work,value_work){return Ok(Some(work_block(decode_work.saturating_add(value_work).saturating_add(path.len()as u64+1))));}
                             let mut terms=words(path);if let Some(t)=node.as_str(){terms.extend(words(t));}let coverage=matching(facets,&terms);
                             if !coverage.is_empty(){
-                                let value_extent=super::super::serialized_extent(node)?.saturating_mul(8).saturating_add(path.len()as u64*8).saturating_add(4096);
+                                let value_extent=super::super::serialized_extent(node)?.saturating_mul(8).saturating_add(super::super::serialized_extent(&scope)?.saturating_mul(8)).saturating_add(path.len()as u64*8).saturating_add(1024);
                                 let need=cursor.retained_extent.saturating_add(decode_extent).saturating_add(value_extent);
                                 if need>memory{return Ok(Some(memory_block(need)));}
                                 let row=json!({"kind":"selected-original-structured-field","source":scope,"fieldPath":path,"fieldRole":leaf_name(path),"actualObservedValue":node,
                                     "valueDigest":sha(&node.to_string()),"candidateObjectiveFacets":coverage,"actualTransferredRoleHintMatchCount":hints.intersection(&terms).count(),
                                     "fieldInSelectedOriginalBytesEstablished":true,"physicalOrDocumentClaimTruthEstablished":false,"sameEntityOrUnitAcrossSourcesEstablished":false});
-                                cursor.retained_extent=cursor.retained_extent.saturating_add(super::super::serialized_extent(&row)?.saturating_mul(8));cursor.fields.push(row);
+                                let actual=super::super::serialized_extent(&row)?.saturating_mul(8);let exact_need=cursor.retained_extent.saturating_add(decode_extent).saturating_add(actual);if exact_need>memory{return Ok(Some(memory_block(exact_need)));}
+                                cursor.retained_extent=cursor.retained_extent.saturating_add(actual);cursor.fields.push(row);
                                 cursor.relevant_leaves=cursor.relevant_leaves.saturating_add(1);
                             }
                             cursor.selected_leaves=cursor.selected_leaves.saturating_add(1);

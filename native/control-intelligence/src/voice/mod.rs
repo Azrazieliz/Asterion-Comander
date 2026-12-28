@@ -19,6 +19,7 @@ pub mod sequence;
 pub mod temporal;
 mod phonetic_units;
 mod source_acoustic_constituent_lattice;
+mod source_live_lexical_lattice;
 pub mod temporal_evidence;
 pub mod temporal_confidence;
 pub mod temporal_artifact;
@@ -30,7 +31,7 @@ pub mod synthesis;
 pub mod wav_stream;
 mod session;
 #[cfg(feature="full-runtime")]
-pub(crate) use session::{live_prefix_source,retain_live_prefix_meaning,live_final_source};
+pub(crate) use session::{live_prefix_source,live_lexical_source,retain_live_prefix_meaning,live_final_source};
 mod source_dialogue_expression;
 mod source_turn_timing;
 #[cfg(feature="full-runtime")]

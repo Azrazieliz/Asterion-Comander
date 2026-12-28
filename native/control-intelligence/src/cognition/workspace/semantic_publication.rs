@@ -167,7 +167,7 @@ fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool,blocker:&mut Valu
 fn prepare_source_content(s:&mut Interaction)->Result<bool,String>{
     if s.answers["sections"].as_array().is_some_and(|v|!v.is_empty())&&s.answers["actualEvidenceClosureVerified"]==true{return Ok(true);}
     let actual=super::objective_executive::evidence_contributions(s).into_iter().any(|a|
-        a["actualOriginalDocumentNativeQueryProof"]["actualAttributedQueryProofEstablished"]==true||
+        super::objective_executive::actual_research_source_evidence(a)||a["actualOriginalDocumentNativeQueryProof"]["actualAttributedQueryProofEstablished"]==true||
         a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().is_some_and(|r|r.iter().any(|o|o["originalEvidenceDigests"].as_array().is_some_and(|v|!v.is_empty())))||
         a["actualOriginalPassages"].as_array().is_some_and(|v|!v.is_empty())||
         a["argumentPlan"]["claims"].as_array().is_some_and(|v|!v.is_empty())||

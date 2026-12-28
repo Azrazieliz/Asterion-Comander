@@ -98,14 +98,14 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             final long generation=dialogueGeneration.get();final JSONObject context=lease.currentVoicePrefixContext();
                             boolean changed=prefixUnderstanding.offer(result,(source,invocation,cancelled)->engine.observeVoicePrefix(source,invocation,context,cancelled),
                                 ()->!closed&&runtime!=null&&turn==epoch&&visible()&&dialogueGeneration.get()==generation&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING,
-                                actual->view.state(NativeVoicePrefixUnderstanding.label(actual)));
+                                actual->{view.state(NativeVoicePrefixUnderstanding.label(actual));String conditional=NativeVoicePrefixUnderstanding.candidatePreview(actual);if(!conditional.isEmpty())view.heard("Provisional: "+result.leadingCandidate()+"\n"+conditional);});
                             if(changed)view.state("Listening; interpreting the revised current acoustic candidate conditionally.");
                         }
                         public void recognized(long turn,NativeVoiceRuntime.Recognition result){
                             if(closed||runtime==null||turn!=epoch)return;
                             prefixUnderstanding.reset();
                             acceptedAcousticRevision=result.acquired()&&result.finalSegment()?result.acousticRevisionReceipt():null;
-                            view.heard(result.acquired()&&result.finalSegment()&&result.transcript()!=null?result.transcript():"No accepted complete transcript.");
+                            String alternatives=NativeVoicePrefixUnderstanding.finalAlternatives(result);view.heard(result.acquired()&&result.finalSegment()&&result.transcript()!=null?result.transcript():alternatives.isEmpty()?"No accepted complete transcript.":alternatives+"\nNo dialogue submitted.");
                         }
                     },new NativeVoiceRuntime.Dialogue(){
                         @Override public boolean submit(long turn,String text,String language,Reply reply){

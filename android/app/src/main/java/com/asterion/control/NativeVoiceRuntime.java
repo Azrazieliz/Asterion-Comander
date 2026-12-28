@@ -17,7 +17,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public record NativeId(long handle, long epoch) {}
     public record Format(int sampleRate, int channels,String exactPhraseClock) {public Format(int sampleRate,int channels){this(sampleRate,channels,null);}}
     public record Recognition(String transcript, String language, boolean acquired,
-                              boolean finalSegment, String status,String acousticRevisionReceipt,NativeId nativeSource) {
+                              boolean finalSegment, String status,String acousticRevisionReceipt,NativeId nativeSource,String unacceptedFinalLexicalReceipt) {
+        public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status,String acousticRevisionReceipt,NativeId nativeSource){this(transcript,language,acquired,finalSegment,status,acousticRevisionReceipt,nativeSource,null);}
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status,String acousticRevisionReceipt){this(transcript,language,acquired,finalSegment,status,acousticRevisionReceipt,null);}
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status){this(transcript,language,acquired,finalSegment,status,null);}
     }

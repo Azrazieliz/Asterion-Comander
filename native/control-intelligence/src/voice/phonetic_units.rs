@@ -57,7 +57,17 @@ pub(super) fn source_pronunciation(word:&str)->Result<Option<(Vec<(String,u8)>,S
 pub(super) fn phone_name(c:char)->Result<Option<String>,String>{
  let lex=bank()?;Ok(if is_phone(c){Some(lex.phones[(c as u32-START)as usize].clone())}else{None})
 }
-fn is_phone(c:char)->bool{(START..START+39).contains(&(c as u32))}
+pub(super) fn is_phone(c:char)->bool{(START..START+39).contains(&(c as u32))}
+/// Source dictionary exact phone-prefix access. The ordered inverse index
+/// permits compositional lexical segmentation without another large trie or
+/// requiring any word to occur in an acoustic fitting transcript.
+pub(super) fn source_phone_prefix(sequence:&str)->Result<(bool,Vec<(String,Option<Vec<u8>>)>),String>{
+ let lex=bank()?;
+ let reachable=lex.inverse.range(sequence.to_owned()..).next().is_some_and(|(key,_)|key.starts_with(sequence));
+ let words=lex.inverse.get(sequence).into_iter().flatten().map(|word|{
+  let stress=lex.forward.get(word).filter(|p|p.as_str()==sequence).and_then(|_|lex.stress.get(word)).cloned();(word.clone(),stress)
+ }).collect();Ok((reachable,words))
+}
 fn edit_one(a:&str,b:&str)->bool{
  let a=a.chars().collect::<Vec<_>>();let b=b.chars().collect::<Vec<_>>();
  if a.len().abs_diff(b.len())>1{return false}

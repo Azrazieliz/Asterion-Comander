@@ -6,7 +6,8 @@
 use super::super::{analysis,digest,mechanism_linker,mechanism_rust,rust_linker,source_projection};
 use crate::cognition::native_skill;
 use serde_json::{json,Value};
-use std::{collections::{BTreeMap,BTreeSet,VecDeque},sync::atomic::{AtomicBool,Ordering}};
+use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+use serde::{Deserialize,Serialize};
 type R<T>=Result<T,String>;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn hex(v:&Value)->bool{v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))}
@@ -45,7 +46,7 @@ fn inventory(q:&Value,protected:&BTreeSet<String>,c:&AtomicBool)->R<Vec<Donor>>{
  }out.sort_by_key(|r|r.artifact.clone());Ok(out)
 }
 #[derive(Clone)]
-struct Slot{role:String,shape:Value,expr:Value,origin:BTreeSet<String>,stage:Option<usize>}
+struct Slot{role:String,shape:Value,expr:Value,origin:BTreeSet<String>,stage:Option<usize>,ancestors:BTreeSet<usize>,identity:String}
 #[derive(Clone)]
 struct Plan{slots:Vec<Slot>,used:BTreeSet<String>,content:BTreeSet<String>,functions:BTreeMap<String,Value>,bindings:Vec<Value>,links:Vec<Value>,used_inputs:BTreeSet<String>,input_guards:BTreeMap<String,Value>}
 fn ancestry(q:&Value)->R<Option<(Value,BTreeSet<String>,BTreeSet<String>,BTreeSet<String>)>>{
@@ -67,48 +68,106 @@ fn role_matches(role:&str,objective:&str,symbol:&str)->bool{
  let words=super::super::repository_autodiscovery::words(role);if words.is_empty(){return false;}let goal=super::super::repository_autodiscovery::words(objective);let entry=super::super::repository_autodiscovery::words(symbol);
  words.is_subset(&goal)&&!words.is_disjoint(&entry)
 }
-fn choose_graph(initial:&BTreeMap<String,Value>,expected:&Value,objective:&str,symbol:&str,donors:&[Donor],q:&Value,c:&AtomicBool)->R<Option<(Plan,Slot)>>{
- let start=Plan{slots:initial.iter().map(|(role,shape)|Slot{role:role.clone(),shape:shape.clone(),expr:json!({"op":"input","path":format!("/{}",esc(role))}),origin:BTreeSet::from([role.clone()]),stage:None}).collect(),used:BTreeSet::new(),content:BTreeSet::new(),functions:BTreeMap::new(),bindings:vec![],links:vec![],used_inputs:BTreeSet::new(),input_guards:BTreeMap::new()};
- let mut frontier=VecDeque::from([start]);let mut seen=BTreeSet::new();let mut solutions=BTreeMap::<String,(Plan,Slot)>::new();let mut best_depth=None;
- let mut work=q["grant"]["steps"].as_u64().unwrap_or(10000);let max_memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/5;let mut resident=0u64;
- while let Some(plan)=frontier.pop_front(){
-  stop(c)?;if best_depth.is_some_and(|d|plan.bindings.len()>=d){continue;}
-  for donor in donors{
-   stop(c)?;if work==0{return Ok(None);}work-=1;
-   if plan.used.contains(&donor.artifact)||!plan.content.is_disjoint(&donor.content){continue;}
-   let mut args=BTreeMap::new();let mut original=BTreeSet::new();let mut uses_prior=false;let mut links=Vec::new();let mut guards=plan.input_guards.clone();let mut used_slots=BTreeSet::new();
-   for(role,required)in &donor.contract{
-    let choices=plan.slots.iter().enumerate().filter(|(_,s)|canon(&s.role)==canon(role)&&
-      (native_skill::compatible(&s.shape,required)||s.stage.is_none()&&s.shape["kind"]=="any"&&required["optional"]!=true)).collect::<Vec<_>>();
-    let [(at,slot)]=choices.as_slice()else{break;};if !used_slots.insert(*at){break;}
-    if slot.stage.is_none()&&slot.shape["kind"]=="any"{if guards.get(&slot.role).is_some_and(|prior|prior!=required){break;}guards.insert(slot.role.clone(),required.clone());}
-    uses_prior|=slot.stage.is_some();args.insert(role.clone(),slot.expr.clone());original.extend(slot.origin.iter().cloned());
-    links.push(json!({"actualConsumerInputRole":role,"actualProducerRole":slot.role,"actualProducerStage":slot.stage,"actualConsumerRequiredShape":required,"actualProducerObservedShape":slot.shape}));
-   }
-   if args.len()!=donor.contract.len()||!plan.bindings.is_empty()&&!uses_prior{continue;}
-   let index=plan.bindings.len();let alias=format!("native_evolved_role_{index}");
-   let(ns,entry)=mechanism_linker::link(&donor.stage["program"],&format!("self-source-operator:{index}:{}",donor.artifact))?;
-   let mut current=plan.clone();current.input_guards=guards;current.used.insert(donor.artifact.clone());current.content.extend(donor.content.iter().cloned());current.functions.extend(ns);
-   current.bindings.push(json!({"name":alias,"value":{"op":"call","name":entry,"args":[{"op":"record","fields":args}]}}));
-   current.links.push(json!({"actualNewStage":index,"actualRetainedQualifiedArtifact":donor.artifact,"actualSourceCarrierProgramDigest":donor.stage["programDigest"],"actualExactOwnerRetainedLease":donor.lease,"actualNamedTypedConnections":links}));
-   current.used_inputs.extend(original.iter().cloned());
-   for(role,shape)in &donor.outputs{
-    if shape["optional"]==true||shape["nullable"]==true{continue;}
-    let slot=Slot{role:role.clone(),shape:shape.clone(),expr:json!({"op":"get","value":{"op":"var","name":alias},"path":format!("/{}",esc(role))}),origin:original.clone(),stage:Some(index)};
-    current.slots.push(slot.clone());
-    if current.bindings.len()>=2&&slot.origin.len()==initial.len()&&initial.keys().all(|k|slot.origin.contains(k))&&role_matches(role,objective,symbol)&&(expected["kind"]=="any"||native_skill::compatible(shape,expected)){
-     best_depth=Some(current.bindings.len());let identity=sha(&json!([current.bindings,current.functions,slot.expr]).to_string());
-     solutions.insert(identity,(current.clone(),slot));
-    }
-   }
-   if best_depth.is_some(){continue;}
-   let identity=sha(&json!([current.links,current.bindings]).to_string());if !seen.insert(identity){continue;}
-   let cost=super::super::resident_bytes(&json!([current.bindings,current.functions,current.links]))?.saturating_mul(2);
-   if cost>max_memory.saturating_sub(resident){return Ok(None);}resident+=cost;frontier.push_back(current);
-  }
-  if solutions.len()>1{return Ok(None);}
+// A compact depth-first continuation stores choices, not duplicated programs
+// and source examples. Every step's typed assignment and link is reconstructed
+// from the exact retained live catalog on renewal. Independent branches may
+// later join; an admitted terminal must depend on every proposed operation.
+#[derive(Clone,Serialize,Deserialize,Default)]
+struct Frame{donor:usize,assignment:Vec<usize>,inspected_terminal:bool}
+#[derive(Clone,Serialize,Deserialize)]
+struct Choice{donor:usize,slots:Vec<usize>}
+#[derive(Clone,Serialize,Deserialize)]
+struct Alternative{choices:Vec<Choice>,terminal:usize,identity:String,prior_pass:BTreeSet<String>,prior_witnesses:BTreeSet<String>}
+#[derive(Clone,Serialize,Deserialize)]
+struct Tier{prior_pass:BTreeSet<String>,representatives:Vec<Alternative>}
+#[derive(Clone,Serialize,Deserialize)]
+struct Search{path:Vec<Choice>,stack:Vec<Frame>,tiers:Vec<Tier>,visited:u64}
+impl Default for Search{fn default()->Self{Self{path:vec![],stack:vec![Frame::default()],tiers:vec![],visited:0}}}
+enum Selection{Pending(Search),Complete(Vec<Alternative>,u64)}
+fn initial_plan(initial:&BTreeMap<String,Value>)->Plan{Plan{slots:initial.iter().map(|(role,shape)|Slot{role:role.clone(),shape:shape.clone(),expr:json!({"op":"input","path":format!("/{}",esc(role))}),origin:BTreeSet::from([role.clone()]),stage:None,ancestors:BTreeSet::new(),identity:sha(&json!(["original-input",role,shape]).to_string())}).collect(),used:BTreeSet::new(),content:BTreeSet::new(),functions:BTreeMap::new(),bindings:vec![],links:vec![],used_inputs:BTreeSet::new(),input_guards:BTreeMap::new()}}
+fn assignments(p:&Plan,d:&Donor)->Vec<Vec<usize>>{d.contract.iter().map(|(role,required)|p.slots.iter().enumerate().filter(|(_,slot)|canon(&slot.role)==canon(role)&&(native_skill::compatible(&slot.shape,required)||slot.stage.is_none()&&slot.shape["kind"]=="any"&&required["optional"]!=true)).map(|(i,_)|i).collect()).collect()}
+fn extend(p:&Plan,d:&Donor,selected:&[usize])->R<Option<Plan>>{
+ if p.used.contains(&d.artifact)||!p.content.is_disjoint(&d.content)||selected.len()!=d.contract.len(){return Ok(None);}
+ let mut args=BTreeMap::new();let mut original=BTreeSet::new();let mut ancestors=BTreeSet::new();let mut links=Vec::new();let mut guards=p.input_guards.clone();let mut identities=BTreeMap::new();
+ for ((role,required),at) in d.contract.iter().zip(selected){let Some(slot)=p.slots.get(*at)else{return Ok(None);};
+  if canon(&slot.role)!=canon(role)||!(native_skill::compatible(&slot.shape,required)||slot.stage.is_none()&&slot.shape["kind"]=="any"&&required["optional"]!=true){return Ok(None);}
+  if slot.stage.is_none()&&slot.shape["kind"]=="any"{if guards.get(&slot.role).is_some_and(|prior|prior!=required){return Ok(None);}guards.insert(slot.role.clone(),required.clone());}
+  args.insert(role.clone(),slot.expr.clone());original.extend(slot.origin.iter().cloned());ancestors.extend(slot.ancestors.iter().copied());identities.insert(role.clone(),slot.identity.clone());
+  links.push(json!({"actualConsumerInputRole":role,"actualProducerRole":slot.role,"actualProducerStage":slot.stage,"actualConsumerRequiredShape":required,"actualProducerObservedShape":slot.shape,"actualProducerIdentity":slot.identity}));
  }
- Ok(if solutions.len()==1{solutions.into_values().next()}else{None})
+ let index=p.bindings.len();ancestors.insert(index);let alias=format!("native_evolved_role_{index}");
+ let(ns,entry)=mechanism_linker::link(&d.stage["program"],&format!("self-source-operator:{index}:{}",d.artifact))?;
+ let mut current=p.clone();current.input_guards=guards;current.used.insert(d.artifact.clone());current.content.extend(d.content.iter().cloned());current.functions.extend(ns);
+ current.bindings.push(json!({"name":alias,"value":{"op":"call","name":entry,"args":[{"op":"record","fields":args}]}}));
+ current.links.push(json!({"actualNewStage":index,"actualRetainedQualifiedArtifact":d.artifact,"actualSourceCarrierProgramDigest":d.stage["programDigest"],"actualExactOwnerRetainedLease":d.lease,"actualNamedTypedConnections":links}));
+ current.used_inputs.extend(original.iter().cloned());
+ for(role,shape)in &d.outputs{if shape["optional"]==true||shape["nullable"]==true{continue;}
+  let identity=sha(&json!(["source-operation",d.stage["programDigest"],d.artifact,identities,role,shape]).to_string());
+  current.slots.push(Slot{role:role.clone(),shape:shape.clone(),expr:json!({"op":"get","value":{"op":"var","name":alias},"path":format!("/{}",esc(role))}),origin:original.clone(),stage:Some(index),ancestors:ancestors.clone(),identity});
+ }Ok(Some(current))
+}
+fn rebuild(initial:&BTreeMap<String,Value>,donors:&[Donor],choices:&[Choice],c:&AtomicBool)->R<Plan>{let mut p=initial_plan(initial);for choice in choices{stop(c)?;p=extend(&p,donors.get(choice.donor).ok_or("E_INTEGRITY: retained source carrier continuation")?,&choice.slots)?.ok_or("E_INTEGRITY: retained source role composition continuation")?;}Ok(p)}
+fn signature_pin(s:&Value)->String{sha(&json!([s["parameters"],s["inputProjection"],s["returnProjection"]]).to_string())}
+fn case_id(case:&Value)->String{sha(&json!([case["caseId"],case["domain"],case["originalInputWitness"],case["independentOriginalOracleWitness"]]).to_string())}
+// Exact historical objective outcomes are evidence about the same graph and
+// callable only. Donor success counts never imply the whole replacement works.
+fn prior_proof(q:&Value,path:&str,symbol:&str,identity:&str,signature:&Value,persistent:&BTreeSet<String>,controls:&BTreeSet<String>)->Option<(BTreeSet<String>,BTreeSet<String>)>{
+ let mut pass=BTreeSet::new();let mut fail=BTreeSet::new();let mut witnesses=BTreeSet::new();
+ for row in q["actualOwnedSourceConstructionHistory"]["latestToEarliest"].as_array().into_iter().flatten(){let m=&row["actualSourceMechanismMigrationIdentity"];
+  if m["actualCanonicalComposedGraphIdentity"]!=identity||m["actualOriginalSourceCallable"]!=symbol||m["actualOriginalSourceFile"]!=path||m["actualOriginalTypedCallableSignatureDigest"]!=signature_pin(signature){continue;}
+  for case in row["cases"].as_array().into_iter().flatten(){let id=case_id(case);if !persistent.contains(&id)&&!controls.contains(&id){continue;}match case["candidateMatchedOriginalOracle"].as_bool(){Some(true)=>{pass.insert(id);},Some(false)=>{fail.insert(id);},None=>{}}}
+  if hex(&row["workerReceiptSha256"]){witnesses.insert(row["workerReceiptSha256"].as_str().unwrap().into());}
+ }
+ // Contradictory behavior or a regression on any original objective is not
+ // hidden by aggregate success. Search another current source mechanism.
+ if !fail.is_empty(){return None;}Some((pass,witnesses))
+}
+fn offer(tiers:&mut Vec<Tier>,a:Alternative){
+ if tiers.iter().any(|t|t.prior_pass!=a.prior_pass&&a.prior_pass.is_subset(&t.prior_pass)){return;}
+ tiers.retain(|t|t.prior_pass==a.prior_pass||!t.prior_pass.is_subset(&a.prior_pass));
+ if let Some(t)=tiers.iter_mut().find(|t|t.prior_pass==a.prior_pass){
+  // Two distinct representatives suffice to establish non-uniqueness. This
+  // is a lossless ambiguity certificate, not a candidate search beam.
+  if !t.representatives.iter().any(|v|v.identity==a.identity)&&t.representatives.len()<2{t.representatives.push(a);}return;
+ }tiers.push(Tier{prior_pass:a.prior_pass.clone(),representatives:vec![a]});
+}
+fn choose_graph(initial:&BTreeMap<String,Value>,expected:&Value,objective:&str,path:&str,symbol:&str,signature:&Value,donors:&[Donor],q:&Value,persistent:&BTreeSet<String>,controls:&BTreeSet<String>,mut search:Search,work:&mut u64,c:&AtomicBool)->R<Selection>{
+ let max_memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/5;
+ let mut cached=None::<Plan>;
+ if search.stack.len()!=search.path.len()+1{return Err("E_INTEGRITY: native source graph continuation depth".into());}
+ while !search.stack.is_empty(){
+  stop(c)?;if *work==0{return Ok(Selection::Pending(search));}
+  if cached.is_none(){cached=Some(rebuild(initial,donors,&search.path,c)?);}
+  let plan=cached.as_ref().unwrap();
+  let cost=super::super::resident_bytes(&json!([plan.bindings,plan.functions,plan.links,search]))?.saturating_mul(2);
+  if cost>max_memory{return Ok(Selection::Pending(search));}
+  let at=search.stack.len()-1;
+  if !search.stack[at].inspected_terminal{
+   search.stack[at].inspected_terminal=true;*work-=1;search.visited=search.visited.saturating_add(1);
+   for(index,slot)in plan.slots.iter().enumerate(){
+    if slot.stage!=plan.bindings.len().checked_sub(1)||slot.stage.is_none()||slot.ancestors.len()!=plan.bindings.len()||slot.origin.len()!=initial.len()||!initial.keys().all(|k|slot.origin.contains(k))||!role_matches(&slot.role,objective,symbol)||!(expected["kind"]=="any"||native_skill::compatible(&slot.shape,expected)){continue;}
+    let identity=sha(&json!(["typed-source-terminal",slot.identity,expected,plan.input_guards]).to_string());
+    if let Some((prior_pass,prior_witnesses))=prior_proof(q,path,symbol,&identity,signature,persistent,controls){offer(&mut search.tiers,Alternative{choices:search.path.clone(),terminal:index,identity,prior_pass,prior_witnesses});}
+   }
+   continue;
+  }
+  let d=search.stack[at].donor;
+  if d>=donors.len(){search.stack.pop();search.path.pop();cached=None;continue;}
+  *work-=1;let donor=&donors[d];
+  if plan.used.contains(&donor.artifact)||!plan.content.is_disjoint(&donor.content){search.stack[at].donor+=1;search.stack[at].assignment.clear();continue;}
+  let options=assignments(plan,donor);
+  if options.iter().any(Vec::is_empty){search.stack[at].donor+=1;search.stack[at].assignment.clear();continue;}
+  if search.stack[at].assignment.is_empty(){search.stack[at].assignment=vec![0;options.len()];}
+  let candidate_cost=super::super::resident_bytes(&donor.stage["program"])?.saturating_mul(4);if candidate_cost>max_memory.saturating_sub(cost){return Ok(Selection::Pending(search));}
+  let digits=&mut search.stack[at].assignment;
+  if digits.len()!=options.len()||digits.iter().zip(&options).any(|(i,a)|*i>=a.len()){return Err("E_INTEGRITY: typed source mapping cursor changed".into());}
+  let selected=digits.iter().zip(&options).map(|(i,a)|a[*i]).collect::<Vec<_>>();
+  let mut carry=true;for(i,possible)in digits.iter_mut().zip(&options).rev(){*i+=1;if *i<possible.len(){carry=false;break;}*i=0;}
+  if carry{search.stack[at].donor+=1;search.stack[at].assignment.clear();}
+  if let Some(next)=extend(plan,donor,&selected)?{search.path.push(Choice{donor:d,slots:selected});search.stack.push(Frame::default());cached=Some(next);}
+ }
+ let alternatives=search.tiers.into_iter().flat_map(|t|t.representatives).collect();
+ Ok(Selection::Complete(alternatives,search.visited))
 }
 fn typed_input_expr(ty:&str,name:&str,module:&str)->Option<String>{Some(match ty{
  "Bool"=>format!("{module}::V::Bool({name})"),"I64"=>format!("{module}::V::Int({name})"),"I32"=>format!("{module}::V::Int(i64::from({name}))"),
@@ -140,38 +199,75 @@ pub(super) fn to_json(v:V)->Option<serde_json::Value>{Some(match v{
 V::Null=>serde_json::Value::Null,V::Bool(v)=>serde_json::Value::Bool(v),V::Int(v)=>serde_json::json!(v),V::UInt(v)=>serde_json::json!(v),V::Float(v)=>serde_json::Value::Number(serde_json::Number::from_f64(f64::from_bits(v))?),V::Text(v)=>serde_json::Value::String(v),
 V::List(v)=>serde_json::Value::Array(v.into_iter().map(to_json).collect::<Option<Vec<_>>>()?),V::Record(v)=>serde_json::Value::Object(v.into_iter().map(|(k,v)|Some((k,to_json(v)?))).collect::<Option<serde_json::Map<String,serde_json::Value>>>()?)})}
 "#;
-pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Option<Value>>{
- let Some((original,persistent,controls,protected))=ancestry(q)?else{return Ok(None);};let donors=inventory(q,&protected,c)?;if donors.len()<2{return Ok(None);}
- let snapshot=&q["snapshot"];let files=snapshot["files"].as_array().ok_or("E_SCOPE: exact currently authorized source tree")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
- let objective=original["actualOriginalOwnerObjective"].as_str().unwrap_or("");let mut proposals=BTreeMap::new();
- for witness in original["actualOriginalFailureComponentWitnesses"].as_array().into_iter().flatten(){
-  stop(c)?;if witness["actualRuntimeDefectEstablished"]!=false||!hex(&witness["originalFileSha256"]){continue;}
-  let Some(path)=witness["originalFilePath"].as_str().filter(|p|allowed(p))else{continue;};let Some(symbol)=witness["originalSymbol"].as_str().and_then(|s|s.rsplit("::").next())else{continue;};
-  if syn::parse_str::<syn::Ident>(symbol).is_err(){continue;}
-  let Some(file)=files.iter().find(|f|f["path"]==path)else{continue;};let source=file["source"].as_str().ok_or("E_SCOPE: exact original source callable")?;if sha(source)!=file["sha256"]{return Err("E_INTEGRITY: current owned source bytes changed".into());}
+struct Target<'a>{path:&'a str,symbol:&'a str,file:&'a Value,source:&'a str,linked:Value,signature:Value,input:BTreeMap<String,Value>,output:Value}
+fn target<'a>(q:&'a Value,witness:&'a Value,memory:u64,c:&AtomicBool)->R<Option<Target<'a>>>{
+ let snapshot=&q["snapshot"];let files=snapshot["files"].as_array().ok_or("E_SCOPE: exact currently authorized source tree")?;
+  stop(c)?;if witness["actualRuntimeDefectEstablished"]!=false||!hex(&witness["originalFileSha256"]){return Ok(None);}
+  let Some(path)=witness["originalFilePath"].as_str().filter(|p|allowed(p))else{return Ok(None);};let Some(symbol)=witness["originalSymbol"].as_str().and_then(|s|s.rsplit("::").next())else{return Ok(None);};
+  if syn::parse_str::<syn::Ident>(symbol).is_err(){return Ok(None);}
+  let Some(file)=files.iter().find(|f|f["path"]==path)else{return Ok(None);};let source=file["source"].as_str().ok_or("E_SCOPE: exact original source callable")?;if sha(source)!=file["sha256"]{return Err("E_INTEGRITY: current owned source bytes changed".into());}
   let history=&q["actualOwnedSourceConstructionHistory"]["latestToEarliest"][0]["actualCandidateChangedSourcePins"];
-  if file["sha256"]!=witness["originalFileSha256"]&&!(history[path]["beforeSha256"]==witness["originalFileSha256"]&&history[path]["afterSha256"]==file["sha256"]){continue;}
-  let linked=match rust_linker::import(snapshot,path,symbol,memory/3,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>continue};
-  let binding=&linked["binding"];let Some(body)=binding["originalBody"].as_str().filter(|b|!sensitive(b))else{continue;};
-  let Some(projection)=binding["returnProjection"].as_str()else{continue;};
-  let parsed=match syn::parse_file(source){Ok(v)=>v,Err(_)=>continue};let profiles=source_projection::rust_declaration_profiles(&parsed,c)?;let Some(signature)=profiles.get(symbol)else{continue;};
-  let Some(parameters)=signature["parameters"].as_object()else{continue;};if parameters.is_empty(){continue;}
-  let Some(input)=signature["inputProjection"]["shape"]["fields"].as_object()else{continue;};let input=input.iter().map(|(k,v)|(k.clone(),source_shape(v))).collect::<BTreeMap<_,_>>();let output=source_shape(&signature["returnProjection"]["shape"]);
-  let Some((plan,terminal))=choose_graph(&input,&output,objective,symbol,&donors,q,c)?else{continue;};
+  if file["sha256"]!=witness["originalFileSha256"]&&!(history[path]["beforeSha256"]==witness["originalFileSha256"]&&history[path]["afterSha256"]==file["sha256"]){return Ok(None);}
+  let linked=match rust_linker::import(snapshot,path,symbol,memory/3,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)};
+  let binding=&linked["binding"];let Some(body)=binding["originalBody"].as_str().filter(|b|!sensitive(b))else{return Ok(None);};
+  let Some(projection)=binding["returnProjection"].as_str()else{return Ok(None);};
+  let parsed=match syn::parse_file(source){Ok(v)=>v,Err(_)=>return Ok(None)};let profiles=source_projection::rust_declaration_profiles(&parsed,c)?;let Some(signature)=profiles.get(symbol).cloned()else{return Ok(None);};
+  let Some(parameters)=signature["parameters"].as_object()else{return Ok(None);};if parameters.is_empty(){return Ok(None);}
+  let Some(input)=signature["inputProjection"]["shape"]["fields"].as_object()else{return Ok(None);};let input=input.iter().map(|(k,v)|(k.clone(),source_shape(v))).collect::<BTreeMap<_,_>>();let output=source_shape(&signature["returnProjection"]["shape"]);
+ Ok(Some(Target{path,symbol,file,source,linked,signature,input,output}))
+}
+const CURSOR:&str="asterion.control.self-source-operator-search-cursor/1";
+#[derive(Clone,Serialize,Deserialize)]
+struct SelectedTarget{witness:usize,location:String,alternative:Alternative,evidence:Value}
+#[derive(Clone,Serialize,Deserialize,Default)]
+struct Across{witness:usize,search:Search,selected:Vec<SelectedTarget>,visited:u64}
+fn suspension(scope:&str,across:&Across)->R<Value>{let body=json!({"schema":CURSOR,"exactSearchScope":scope,"actualCompactGraphFrontier":across});let checkpoint=json!({"digest":digest("control.self-source-operator-search.cursor",&body)?,"body":body});Ok(json!({"state":"suspended","checkpoint":checkpoint,"progress":{"actualOriginalWitnessIndex":across.witness,"actualCompletedGraphStates":across.search.visited,"actualPendingGraphDepth":across.search.path.len(),"actualAllAlternativeGraphsCompared":false},"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false}))}
+fn ambiguous(scope:&str,evidence:Value)->Value{json!({"state":"native-novel-source-mechanism-alternatives-unresolved","actualOriginalSearchScope":scope,"actualAlternativeEvidence":evidence,"actualIndependentEvaluationRequired":true,"complete":false,"objectiveComplete":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})}
+pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Option<Value>>{
+ let Some((original,persistent,controls,protected))=ancestry(q)?else{return Ok(None);};let donors=inventory(q,&protected,c)?;if donors.is_empty(){return Ok(None);}
+ let snapshot=&q["snapshot"];let files=snapshot["files"].as_array().ok_or("E_SCOPE: exact currently authorized source tree")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let objective=original["actualOriginalOwnerObjective"].as_str().unwrap_or("");
+ let scope=sha(&json!([snapshot["revision"],snapshot["priorCandidateTransport"],files.iter().map(|f|json!([f["path"],f["sha256"]])).collect::<Vec<_>>(),q["actualOwnedSourceConstructionHistory"]["lineageDigest"],original,persistent,controls,donors.iter().map(|d|json!([d.artifact,d.lease,d.stage["programDigest"]])).collect::<Vec<_>>()]).to_string());
+ let mut across=Across::default();if q["checkpoint"]["body"]["schema"]==CURSOR{let checkpoint=&q["checkpoint"];let body=&checkpoint["body"];if body["exactSearchScope"]!=scope||checkpoint["digest"]!=digest("control.self-source-operator-search.cursor",body)?{return Err("E_INTEGRITY: original owned source and acquired mechanism continuation changed".into());}across=serde_json::from_value(body["actualCompactGraphFrontier"].clone()).map_err(|e|e.to_string())?;}
+ let witnesses=original["actualOriginalFailureComponentWitnesses"].as_array().ok_or("E_SCOPE: original retained failure component witnesses")?;
+ let mut work=q["grant"]["steps"].as_u64().unwrap_or(10000).min(q["grant"]["primitiveWork"].as_u64().unwrap_or(u64::MAX)).min(q["grant"]["work"].as_u64().unwrap_or(u64::MAX));
+ while across.witness<witnesses.len(){
+  stop(c)?;if work==0{return Ok(Some(suspension(&scope,&across)?));}
+  let current=match target(q,&witnesses[across.witness],memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Some(suspension(&scope,&across)?)),Err(e)=>return Err(e)};
+  let Some(t)=current else{across.witness+=1;across.search=Search::default();work-=1;continue;};
+  let selection=choose_graph(&t.input,&t.output,objective,t.path,t.symbol,&t.signature,&donors,q,&persistent,&controls,std::mem::take(&mut across.search),&mut work,c)?;
+  match selection{Selection::Pending(next)=>{across.search=next;return Ok(Some(suspension(&scope,&across)?));},Selection::Complete(alternatives,visited)=>{
+   across.visited=across.visited.saturating_add(visited);
+   for alternative in alternatives{
+    let pass=&alternative.prior_pass;
+    if across.selected.iter().any(|v|v.alternative.prior_pass!=*pass&&pass.is_subset(&v.alternative.prior_pass)){continue;}
+    across.selected.retain(|v|v.alternative.prior_pass==*pass||!v.alternative.prior_pass.is_subset(pass));
+    let location=sha(&json!([t.path,t.symbol]).to_string());
+    if across.selected.iter().any(|v|v.location==location&&v.alternative.identity==alternative.identity)||across.selected.iter().filter(|v|v.alternative.prior_pass==*pass).count()>=2{continue;}
+    let evidence=json!({"actualCanonicalComposedGraphIdentity":alternative.identity,"actualOriginalTypedCallableSignatureDigest":signature_pin(&t.signature),"actualHistoricalWholeObjectiveSelectionEvidence":{"actualExactSameGraphPriorPassingIdentities":alternative.prior_pass,"actualExactPriorWorkerReceiptPins":alternative.prior_witnesses,"actualDonorQualificationNotWholeGraphQualification":true}});
+    across.selected.push(SelectedTarget{witness:across.witness,location,alternative,evidence});
+   }
+  }}across.witness+=1;
+ }
+ if across.selected.len()>1{return Ok(Some(ambiguous(&scope,json!({"actualComparableAlternativeRepresentatives":across.selected,"actualEnumeratedSourceGraphStates":across.visited,"actualAllAdmittedTypedAssignmentsExamined":true}))));}
+ let Some(mut selected)=across.selected.pop()else{return Ok(None);};selected.evidence["actualHistoricalWholeObjectiveSelectionEvidence"]["actualEnumeratedSourceGraphStates"]=json!(across.visited);selected.evidence["actualHistoricalWholeObjectiveSelectionEvidence"]["actualAllAdmittedTypedAssignmentsExamined"]=json!(true);
+ let Some(t)=target(q,&witnesses[selected.witness],memory,c)?else{return Err("E_INTEGRITY: selected original callable changed".into());};
+ let Target{path,symbol,file,source,linked,signature,input,..}=t;let binding=&linked["binding"];let body=binding["originalBody"].as_str().ok_or("E_SCOPE: original selected callable body")?;let projection=binding["returnProjection"].as_str().ok_or("E_SCOPE: original selected return projection")?;let parameters=signature["parameters"].as_object().ok_or("E_SCOPE: original selected typed parameters")?;
+ let plan=rebuild(&input,&donors,&selected.alternative.choices,c)?;let terminal=plan.slots.get(selected.alternative.terminal).ok_or("E_INTEGRITY: selected original terminal")?.clone();
   let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":plan.functions,"body":{"op":"let","bindings":plan.bindings,"body":terminal.expr}});analysis::pure_closed(&program)?;
   let pid=digest("control.engineering.source",&program)?;let name=format!("control_synthesized_operator_{}",&pid[..20]);let module=format!("crate::{name}");
-  let root=linked["crateRoot"].as_str().ok_or("E_SCOPE: exact original compiler crate root")?;if !allowed(root){continue;}
-  let Some(root_file)=files.iter().find(|f|f["path"]==root)else{continue;};let root_source=root_file["source"].as_str().ok_or("E_SCOPE: exact original private module owner")?;
-  let Some((dir,_))=root.rsplit_once('/')else{continue;};let new_path=format!("{dir}/{name}.rs");if root_source.contains(&name)||files.iter().any(|f|f["path"]==new_path){continue;}
-  let mut compiled=match mechanism_rust::compile(&program){Ok(v)=>v,Err(_)=>continue};let needs_json=projection=="json"||parameters.values().any(|v|matches!(v.as_str(),Some("Value"|"BorrowedValue")));if needs_json{compiled.push_str(JSON_BRIDGE);}
+  let root=linked["crateRoot"].as_str().ok_or("E_SCOPE: exact original compiler crate root")?;if !allowed(root){return Ok(None);}
+  let Some(root_file)=files.iter().find(|f|f["path"]==root)else{return Ok(None);};let root_source=root_file["source"].as_str().ok_or("E_SCOPE: exact original private module owner")?;
+  let Some((dir,_))=root.rsplit_once('/')else{return Ok(None);};let new_path=format!("{dir}/{name}.rs");if root_source.contains(&name)||files.iter().any(|f|f["path"]==new_path){return Ok(None);}
+  let mut compiled=match mechanism_rust::compile(&program){Ok(v)=>v,Err(_)=>return Ok(None)};let needs_json=projection=="json"||parameters.values().any(|v|matches!(v.as_str(),Some("Value"|"BorrowedValue")));if needs_json{compiled.push_str(JSON_BRIDGE);}
   let mut checks=Vec::new();for(role,shape)in &plan.input_guards{let Some(test)=guard(shape,"nested")else{checks.clear();break;};checks.push(format!("fields.get({}).is_some_and(|nested|{test})",string(role)));}
-  if checks.len()!=plan.input_guards.len(){continue;}
+  if checks.len()!=plan.input_guards.len(){return Ok(None);}
   let checks=if checks.is_empty(){"true".into()}else{checks.join("&&")};
   compiled.push_str(&format!("\npub(super) fn candidate(input:&V)->R{{let V::Record(fields)=input else{{return Err(\"original typed input boundary\".into());}};if !({checks}){{return Err(\"original role structural mismatch\".into());}}solve(input)}}\n"));
-  let args=parameters.iter().map(|(name,ty)|{if syn::parse_str::<syn::Ident>(name).is_err(){return None;}Some(format!("({}, {})",string(name),typed_input_expr(ty.as_str()?,name,&module)?))}).collect::<Option<Vec<_>>>();let Some(args)=args else{continue;};
-  let Some(result)=target_result(projection,&module)else{continue;};let mut local=format!("control_source_operator_candidate_{}",&pid[..16]);while source.contains(&local){local.push('_');}
+  let args=parameters.iter().map(|(name,ty)|{if syn::parse_str::<syn::Ident>(name).is_err(){return None;}Some(format!("({}, {})",string(name),typed_input_expr(ty.as_str()?,name,&module)?))}).collect::<Option<Vec<_>>>();let Some(args)=args else{return Ok(None);};
+  let Some(result)=target_result(projection,&module)else{return Ok(None);};let mut local=format!("control_source_operator_candidate_{}",&pid[..16]);while source.contains(&local){local.push('_');}
   let result=result.replace("candidate",&local);
-  if (compiled.len()as u64).saturating_mul(4)>memory/4{continue;}
+  if (compiled.len()as u64).saturating_mul(4)>memory/4{across.selected.push(selected);return Ok(Some(suspension(&scope,&across)?));}
   let replacement=format!("{{\n let {local}=(||->std::result::Result<{module}::V,std::string::String>{{ {module}::candidate(&{module}::record(vec![{}])) }})();\n {result}\n {body}\n}}",args.join(","));
   let start=binding["bodyStartByte"].as_u64().ok_or("E_SCOPE: original callable body start")?as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SCOPE: original callable body extent")?as usize;
   if source.get(start..end)!=Some(body){return Err("E_INTEGRITY: exact original callable preimage changed".into());}
@@ -179,11 +275,11 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Option<Value>>{
   let mut tx=vec![json!({"path":path,"beforeSource":source,"beforeSha256":sha(source),"afterSource":if path==root{format!("{revised}{insertion}")}else{revised.clone()},"afterSha256":if path==root{sha(&format!("{revised}{insertion}"))}else{sha(&revised)}})];
   if path!=root{tx.push(json!({"path":root,"beforeSource":root_source,"beforeSha256":sha(root_source),"afterSource":format!("{root_source}{insertion}"),"afterSha256":sha(&format!("{root_source}{insertion}"))}));}
   tx.push(json!({"path":new_path,"beforeSource":Value::Null,"beforeSha256":Value::Null,"afterSource":compiled,"afterSha256":sha(&compiled)}));
-  let migration=json!({"actualOriginalSourceCallable":symbol,"actualOriginalSourceFile":path,"actualCurrentSourceFileSha256":file["sha256"],"actualOriginalLinkedSourceProgramDigest":binding["programDigest"],"actualOriginalSourceClosure":linked["sourceClosure"],"actualOriginalTypedCallableSignature":signature,"actualIndependentlyAcquiredSourceMechanismDag":plan.links,"actualNovelComposedProgramDigest":pid,"actualNewPrivateSourceModule":new_path,"actualNewModuleOwner":root,"actualExistingExternalSignaturesPreserved":true,"actualOriginalImplementationRetainedAsTypedFailureFallback":true,"actualFreshCompilerAndIndependentConnectionQualificationRequired":true,"actualNoAmbientEffectGranted":true});
+  let mut migration=json!({"actualOriginalSourceCallable":symbol,"actualOriginalSourceFile":path,"actualCurrentSourceFileSha256":file["sha256"],"actualOriginalLinkedSourceProgramDigest":binding["programDigest"],"actualOriginalSourceClosure":linked["sourceClosure"],"actualOriginalTypedCallableSignature":signature,"actualIndependentlyAcquiredSourceMechanismDag":plan.links,"actualNovelComposedProgramDigest":pid,"actualNewPrivateSourceModule":new_path,"actualNewModuleOwner":root,"actualExistingExternalSignaturesPreserved":true,"actualOriginalImplementationRetainedAsTypedFailureFallback":true,"actualFreshCompilerAndIndependentConnectionQualificationRequired":true,"actualNoAmbientEffectGranted":true});
+  for(k,v)in selected.evidence.as_object().into_iter().flatten(){migration[k]=v.clone();}
   let candidate=json!({"schema":"asterion.control.novel-source-defined-operator-evolution/1","state":"native-isolated-novel-source-operator-candidate","actualOwnedSourceConstructionRoute":"novel-source-defined-qualified-operator-composition","isolatedSourceTransaction":{"sourceEdits":tx,"independentAcceptanceSourcesModified":false},"actualSourceMechanismMigration":migration,
    "actualIndependentEvaluationPlan":{"actualRecheckPersistentOriginalObjectiveIdentityPins":persistent,"actualRecheckStillPassingControlIdentityPins":controls,"actualSeparatelyAuthoredFreshObjectiveCasesRequired":true,"actualIndependentlyObservedMechanismReplacementStillUnqualified":true,"actualWholeCandidateExecutionAndInterfaceValidationRequired":true,"actualNativeResourceAndFallbackBehaviorQualificationRequired":true,"actualHeldOracleValuesUsedInSynthesis":false},
    "actualExactRecoverablePredecessor":{"actualBuiltSourceIdentity":snapshot["revision"],"actualPriorCandidateTransport":snapshot["priorCandidateTransport"]},"actualOriginalFailureComponentScope":original,"originalInstalledSourceIdentity":snapshot["revision"],"actualCandidateCompilerExecutionEstablished":false,"independentOriginalBehaviorPreservationEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false});
-  proposals.insert(sha(&json!([path,symbol,pid]).to_string()),candidate);if proposals.len()>1{return Ok(None);}
- }
- Ok(proposals.into_values().next())
+
+ Ok(Some(candidate))
 }

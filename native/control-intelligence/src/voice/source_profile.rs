@@ -78,6 +78,19 @@ pub struct Receipt {
 impl Receipt{
     pub fn digest(&self)->Result<String,String>{Ok(scorer::sha256(&serde_json::to_vec(self).map_err(|e|e.to_string())?))}
 }
+/// Observed source/analysis prefix mapping, not a finished conversion or
+/// independently observed word clock. Pending filter tail is deliberately
+/// not claimed to be an omitted final extent.
+#[derive(Clone,Debug)]
+pub(super) struct PrefixClock {pub profile:Profile,pub origin:u64,pub observed_source_frames:u64,pub analysis_samples:u64}
+impl PrefixClock {
+ pub(super) fn from_final(clock:&Clock)->Option<Self>{if !clock.complete||clock.truncated{return None;}Some(Self{profile:clock.profile,origin:clock.first_absolute_target_sample?,observed_source_frames:clock.observed_source_frames,analysis_samples:clock.analysis_samples})}
+ pub fn map(&self,start:u64,end:u64)->Option<serde_json::Value>{
+  if start>=end||end>self.analysis_samples{return None;}
+  let rate=self.profile.source_rate()as u64;let a=self.origin.checked_add(start)?.checked_mul(rate)?;let b=self.origin.checked_add(end)?.checked_mul(rate)?;
+  Some(serde_json::json!({"startNumerator":a,"endNumerator":b,"denominator":TARGET_RATE,"sourceUnit":"per-channel frames","filterRadiusSourceFrames":if rate==TARGET_RATE as u64{0}else{96},"actualObservedOriginalSourceFrames":self.observed_source_frames,"actualSourceRateHz":rate,"conditionalSourceClockMappingNotIndependentWordTiming":true}))
+ }
+}
 pub struct AnalysisBatch{pub first_local_sample:u64,pub pcm:Vec<i16>}
 pub struct Bridge{
     profile:Profile,resampler:Option<RationalResampler>,source_frames:u64,analysis_samples:u64,
@@ -93,6 +106,7 @@ impl Bridge{
     pub fn profile(&self)->Profile{self.profile}
     pub fn source_frames(&self)->u64{self.source_frames}
     pub fn analysis_samples(&self)->u64{self.analysis_samples}
+    pub(super) fn live_prefix_clock(&self)->Option<PrefixClock>{(!self.closed).then_some(())?;Some(PrefixClock{profile:self.profile,origin:self.origin?,observed_source_frames:self.source_frames,analysis_samples:self.analysis_samples})}
     pub fn cancel(&mut self){self.closed=true;if let Some(r)=&mut self.resampler{r.cancel();}}
     pub fn push(&mut self,first:u64,source:&[i16],stop:&AtomicBool)->Result<AnalysisBatch,String>{
         if self.closed{return Err("E_AUDIO_CLOSED: source profile retired".into());}

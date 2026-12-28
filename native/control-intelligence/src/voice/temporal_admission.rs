@@ -231,6 +231,7 @@ impl AcceptedSession{
     pub fn acceptance_id(&self)->&str{&self.lease.id}
     pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
     pub(crate) fn original_prefix_sha256(&self)->String{format!("{:x}",self.source_digest.clone().finalize())}
+    pub(crate) fn live_lexical_snapshot(&self)->Option<super::source_live_lexical_lattice::Snapshot>{Some(self.stream.live_lexical_snapshot()?.with_clock(self.bridge.live_prefix_clock()?))}
     pub(crate) fn check_live_prefix(&self,registry:&mut Registry,stopped:&AtomicBool)->Result<(),String>{
         if self.closed||stopped.load(Ordering::Acquire){return Err("E_ACCEPTANCE_STALE: partial source retired".into());}registry.check(&self.lease)?;Ok(())
     }
@@ -258,22 +259,24 @@ impl AcceptedSession{
     pub fn finish_interruptible(self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)->Result<Option<AcceptedRecognition>,String>{
         Ok(self.finish_with_clock(registry,truncated,stopped)?.0)
     }
-    pub fn finish_with_clock(mut self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)
-        ->Result<(Option<AcceptedRecognition>,Option<Clock>),String>{
+    pub fn finish_with_clock(self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)
+        ->Result<(Option<AcceptedRecognition>,Option<Clock>),String>{let(recognition,clock,_)=self.finish_with_lexical_clock(registry,truncated,stopped)?;Ok((recognition,clock))}
+    pub(crate) fn finish_with_lexical_clock(mut self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)
+        ->Result<(Option<AcceptedRecognition>,Option<Clock>,Option<super::source_live_lexical_lattice::Snapshot>),String>{
         if self.closed||stopped.load(Ordering::Acquire){return Err("E_ACCEPTANCE_STALE: session closed".into());}
         registry.check(&self.lease)?;
-        if self.bridge.analysis_samples()==0{self.cancel();return Ok((None,None));}
+        if self.bridge.analysis_samples()==0{self.cancel();return Ok((None,None,None));}
         let clock=self.bridge.finish(truncated)?;
-        if truncated{self.cancel();return Ok((None,Some(clock)));}
+        if truncated{self.cancel();return Ok((None,Some(clock),None));}
         for frame in self.input.finish(false)?.frames{
             if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}
             self.stream.push(&frame)?;
         }
-        let result=self.stream.finish(false)?;registry.check(&self.lease)?;
+        let result=self.stream.finish(false)?;registry.check(&self.lease)?;let lexical=self.stream.take_final_lexical_snapshot().and_then(|snapshot|super::source_profile::PrefixClock::from_final(&clock).map(|p|snapshot.with_clock(p)));
         if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}
-        let Some(text)=result.get("finalHypothesis").and_then(Value::as_str).filter(|s|!s.trim().is_empty())else{return Ok((None,Some(clock)));};
+        let Some(text)=result.get("finalHypothesis").and_then(Value::as_str).filter(|s|!s.trim().is_empty())else{return Ok((None,Some(clock),lexical));};
         let conditional_alignment=super::source_acoustic_constituent_lattice::bind_source_clock(result["actualNativeFinalLexicalConstituents"].clone(),&clock).unwrap_or(Value::Null);
-        Ok((Some(AcceptedRecognition{lease:self.lease,text:text.to_owned(),conditional_alignment}),Some(clock)))
+        Ok((Some(AcceptedRecognition{lease:self.lease,text:text.to_owned(),conditional_alignment}),Some(clock),lexical))
     }
 }
 pub fn inspect()->Value{json!({"signedAcceptanceSchema":ACCEPTANCE,"revocationSchema":REVOCATIONS,

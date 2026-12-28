@@ -74,6 +74,12 @@ final class ControlSelfUpgradeFailureDiscovery {
             JSONObject unified=o.assessment.optJSONObject("actualUnifiedExperienceOutcome"),ub=unified==null?null:unified.optJSONObject("body");
             if(ub!=null&&"asterion.control.unified-native-experience-outcome/1".equals(ub.opt("schema"))&&transport.equals(ub.opt("mechanismArtifactDigest"))&&built.equals(ub.opt("recoverablePredecessorArtifactDigest"))
                 &&Boolean.TRUE.equals(ub.opt("actualEvaluationEstablished"))&&Boolean.FALSE.equals(ub.opt("historicalValuesRetained"))&&Boolean.FALSE.equals(ub.opt("externalEffectsAuthorized"))&&NexusLibraryProtocol.sha(unified.optString("digest")))row.put("actualUnifiedExperienceOutcome",unified);
+            JSONObject migration=tx.optJSONObject("actualSourceMechanismMigration");
+            if(migration!=null&&"novel-source-defined-qualified-operator-composition".equals(tx.optString("actualOwnedSourceConstructionRoute"))&&NexusLibraryProtocol.sha(migration.optString("actualCanonicalComposedGraphIdentity"))&&NexusLibraryProtocol.sha(migration.optString("actualOriginalTypedCallableSignatureDigest"))){
+                // The exact actually assessed candidate transport owns this
+                // graph identity. Never reopen or pass prior oracle values.
+                JSONObject proof=new JSONObject();for(String key:new String[]{"actualCanonicalComposedGraphIdentity","actualOriginalTypedCallableSignatureDigest","actualOriginalSourceCallable","actualOriginalSourceFile"})proof.put(key,migration.get(key));row.put("actualSourceMechanismMigrationIdentity",proof);
+            }
             row.put("actualCandidateChangedSourcePins",changePins).put("profiles",profiles).put("cases",cases).put("continuity",continuity).put("addedSourceCoverageFailures",added);
             chain.put(row);JSONObject prior=originalScope.optJSONObject("upgradeRevisionBasis");
             if(prior==null){rootObjective=originalScope.getString("originalObjective");break;}
@@ -149,7 +155,7 @@ final class ControlSelfUpgradeFailureDiscovery {
         for(int i=0;i<source.length();i++){JSONObject row=source.getJSONObject(i);
             JSONObject route=new JSONObject().put("candidateTransport",row.getString("candidateTransport")).put("actualOwnedSourceConstructionRoute",row.getString("actualOwnedSourceConstructionRoute")).put("workerReceiptSha256",row.getString("workerReceiptSha256"))
                 .put("actualCandidateChangedSourcePins",row.getJSONObject("actualCandidateChangedSourcePins")).put("profiles",row.getJSONArray("profiles")).put("cases",row.getJSONArray("cases")).put("continuity",row.getJSONArray("continuity")).put("addedSourceCoverageFailures",row.getJSONArray("addedSourceCoverageFailures"));
-            JSONObject unified=row.optJSONObject("actualUnifiedExperienceOutcome");if(unified!=null)route.put("actualUnifiedExperienceOutcome",unified);routes.put(route);
+            JSONObject unified=row.optJSONObject("actualUnifiedExperienceOutcome");if(unified!=null)route.put("actualUnifiedExperienceOutcome",unified);JSONObject migration=row.optJSONObject("actualSourceMechanismMigrationIdentity");if(migration!=null)route.put("actualSourceMechanismMigrationIdentity",migration);routes.put(route);
         }
         // Only transport exact source bytes for isolated one-file historical
         // changes. Native independently compares the observed outcomes and

@@ -41,7 +41,7 @@ fn targets(s:&Interaction,atom:&Atom)->Vec<Value>{
  if exact.is_empty(){alternatives}else{exact}
 }
 fn mapping_roots(v:&Value)->BTreeSet<String>{
- let mut out=BTreeSet::new();for row in v.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned));}}
+ let mut out=BTreeSet::new();for row in v.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources","actualOriginalLexicalOriginSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned));}}
  out
 }
 fn label(v:&Value)->String{if let Some(text)=v["actualNativeCorrectionChoiceLabel"].as_str(){return text.to_owned();}if let Some(batch)=v["batchTargets"].as_array(){return batch.iter().map(label).collect::<Vec<_>>().join("; ");}let render=|a:&Value|format!("{}{}({})",if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or("?"),a["arguments"].as_array().into_iter().flatten().map(|v|v.as_str().unwrap_or("?")).collect::<Vec<_>>().join(", "));format!("{} → {}",render(&v["priorAtom"]),render(&v["replacementAtom"]))}
@@ -269,13 +269,29 @@ fn scoped_role_replacement(s:&Interaction,record:&Value,row:&Value)->Result<Opti
  let original=decode::<Atom>(&row["sourceLexicalMapping"]["originalForeignAtom"],"actual original current replacement role")?;
  if original!=replacement&&row["sourceDisjointValidated"]!=true{return Ok(None);}if prior.predicate!=replacement.predicate||prior.negative||replacement.negative||prior.arguments.len()!=replacement.arguments.len(){return Ok(None);}
  let changed=prior.arguments.iter().zip(&replacement.arguments).enumerate().filter(|(_, (a,b))|a!=b).map(|(i,_)|i).collect::<Vec<_>>();if changed.len()!=1{return Ok(None);}
- let order=super::super::meaning_context::source_order(s);let latest=order.iter().find(|source|*source!=&s.source).map(String::as_str).or_else(||s.discourse["source"].as_str());let Some(latest)=latest else{return Ok(None);};
- if !row["priorSources"].as_array().is_some_and(|v|v.iter().any(|r|r==latest)){return Ok(None);}
- let groups=super::super::meaning_context::proposition_groups(s).into_iter().filter(|g|g["actualOriginalAct"]=="assert"&&g["actualOriginalSource"]==latest&&g["actualGroundedPropositions"].as_array().is_some_and(|rows|rows.iter().any(|r|r["atom"]==json!(prior)&&r["sourceRoots"].as_array().is_some_and(|sources|sources.iter().any(|source|source==latest))))).collect::<Vec<_>>();
+ let order=super::super::meaning_context::source_order(s);let latest=order.iter().find(|source|*source!=&s.source).map(String::as_str).or_else(||s.discourse["source"].as_str());
+ let prior_roots=row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|r|registered_utterance(r)).collect::<BTreeSet<_>>();
+ let immediate=latest.is_some_and(|r|prior_roots.contains(r));
+ // An older exact owner assertion can be the target only when the current
+ // original correction independently resolves a role to that actual
+ // proposition occurrence. A shared noun or an older matching answer is
+ // insufficient; the current reference receipt must still replay.
+ let mut references=vec![];let mut selected_roots=BTreeSet::<String>::new();
+ if immediate{if let Some(source)=latest{selected_roots.insert(source.into());}}else{
+  if !referent_context::correction_references_live(s,&record["foreignMeaning"]){return Ok(None);}
+  for r in record["foreignMeaning"]["multilingualDiscourseReferences"].as_array().into_iter().flatten(){let evidence=&r["evidence"];let Some(source)=evidence["utteranceSource"].as_str().filter(|v|prior_roots.contains(v))else{continue;};
+   if r["participantDeixis"]==true||r["actualSourceOccurrenceIdentity"].as_str().is_none()||evidence["actualOwnerConfirmedDescriptionReference"]!=true&&r["actualAutomaticReferenceQualified"]!=true&&evidence["actualAutomaticReferenceQualified"]!=true{continue;}
+   if !prior.arguments.iter().enumerate().any(|(i,a)|i!=changed[0]&&a==&r["entity"]&&a==&replacement.arguments[i]){continue;}
+   if !evidence["mentionWitnesses"].as_array().into_iter().flatten().any(|w|w["atom"]==row["priorAtom"]&&w["sources"]==row["priorSources"]){continue;}
+   selected_roots.insert(source.into());references.push(r.clone());
+  }
+  if selected_roots.len()!=1||references.is_empty(){return Ok(None);}
+ }
+ let groups=super::super::meaning_context::proposition_groups(s).into_iter().filter(|g|g["actualOriginalAct"]=="assert"&&g["actualOriginalSource"].as_str().is_some_and(|source|selected_roots.contains(source))&&g["actualGroundedPropositions"].as_array().is_some_and(|rows|rows.iter().any(|r|r["atom"]==json!(prior)&&r["sourceRoots"].as_array().is_some_and(|sources|sources.iter().any(|source|source.as_str().is_some_and(|v|selected_roots.contains(v))))))).collect::<Vec<_>>();
  // The original owner assertion and repair operator establish which
  // actual statement is meant, not exclusion of all other role values.
  if groups.is_empty()||!still_valid(s,row){return Ok(None);}
- Ok(Some(json!({"actualExplicitCurrentSourceRepairOperator":record["markerEvidence"],"actualImmediatelyPrecedingOwnerPropositionGroups":groups,"actualExactChangedRoleOccurrence":changed[0],"actualUnchangedArgumentOccurrences":(0..prior.arguments.len()).filter(|i|*i!=changed[0]).collect::<Vec<_>>(),"actualOriginalPriorOwnerFactId":row["priorFactId"],"actualSourceScopedStatementReplacement":true,"worldRelationFunctionalNotAssumed":true,"unrelatedFactsPreserved":true})))
+ Ok(Some(json!({"actualExplicitCurrentSourceRepairOperator":record["markerEvidence"],"actualImmediatelyPrecedingOwnerPropositionGroups":if immediate{groups.clone()}else{vec![]},"actualPersistentEarlierOwnerPropositionGroups":groups,"actualExactCurrentSourceReferenceWitnesses":references,"actualIndependentlySelectedOriginalSourceRoots":selected_roots,"actualOlderSourceStatementNotResumedByRecencyAlone":!immediate,"actualExactChangedRoleOccurrence":changed[0],"actualUnchangedArgumentOccurrences":(0..prior.arguments.len()).filter(|i|*i!=changed[0]).collect::<Vec<_>>(),"actualOriginalPriorOwnerFactId":row["priorFactId"],"actualSourceScopedStatementReplacement":true,"worldRelationFunctionalNotAssumed":true,"unrelatedFactsPreserved":true})))
 }
 fn automatic(r:&Value)->bool{
  if r["actualScopedDiscourseReplacement"]["actualSourceScopedStatementReplacement"]==true{return true;}if r["actualDifferentRoleReplacementRequiresOwnerSelection"]==true{return false;}

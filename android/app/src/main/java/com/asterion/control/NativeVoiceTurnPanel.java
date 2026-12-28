@@ -56,7 +56,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
                 source,invocation,project,conversation,context,saved,selected,cancelled),
                 ()->ownerTurn==this&&!closed&&turn==epoch&&runtime!=null&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&
                     AssistantSession.INSTANCE.conversation==expected&&project.equals(expected.project)&&selected==expected.selectedNativeModel&&saved==ControlAssistantPreferences.saveHistory(owner),
-                actual->state.setText(NativeVoicePrefixUnderstanding.label(actual)));
+                actual->{state.setText(NativeVoicePrefixUnderstanding.label(actual));String conditional=NativeVoicePrefixUnderstanding.candidatePreview(actual);if(!conditional.isEmpty())heard.setText("Provisional: "+candidate.leadingCandidate()+"\n"+conditional);});
             if(changed)state.setText("Listening; interpreting the current completed lexical candidate conditionally.");
         }
         @Override public void recognized(long turn,NativeVoiceRuntime.Recognition result){
@@ -307,8 +307,9 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
             String command=result.acquired()&&result.finalSegment()?wake.command(result.transcript()):null;
             heard.setText(command==null||command.isEmpty()?"":"Accepted wake request: "+command);return;
         }
+        String alternatives=NativeVoicePrefixUnderstanding.finalAlternatives(result);
         heard.setText(result.acquired()&&result.finalSegment()&&result.transcript()!=null?
-            "Accepted candidate transcript: "+result.transcript():"No accepted complete transcript. No dialogue submitted.");
+            "Accepted candidate transcript: "+result.transcript():alternatives.isEmpty()?"No accepted complete transcript. No dialogue submitted.":alternatives+"\nNo dialogue submitted.");
     }
     private void changed(NativeVoiceRuntime.Status status){
         if(closed||runtime==null||status.epoch()!=epoch)return;
