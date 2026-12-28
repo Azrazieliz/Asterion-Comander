@@ -1,0 +1,442 @@
+{
+  "schema": "asterion.control.independent-comparative-competency-evidence/1",
+  "assessedUtc": "2026-12-28T15:13:16Z",
+  "source": {
+    "actualOriginalSize": [
+      1911,
+      885
+    ],
+    "actualReviewedRasterSha256": "0bc397fa8f436bb3d346bce7e4fa2495f945eb54903f4a5a1acad8c3954aa7d6",
+    "actualReviewedRasterSize": [
+      900,
+      417
+    ],
+    "imageUrl": "https://git-scm.com/book/en/v2/images/basic-merging-1.png",
+    "originalDocuments": [
+      {
+        "name": "original-page.html",
+        "selectedParagraphIndices": [
+          23,
+          29,
+          30
+        ],
+        "selectedPassageSha256": "4ce97430a45b5830c8982159a215a1278b93476308f49f7b894f2376da2a128c",
+        "sha256": "71950e16527a267f65e0d2eb4358ca9d89bcf478286b0f7db2f16417c58a536e"
+      }
+    ],
+    "originalSha256": "cbf9851807d9f3be823dccf5edeb1e0d5d6a917fe3a6280df3531665fbfe1c16",
+    "publisher": "Git project / Pro Git 2",
+    "reviewedRasterRendering": "white alpha composite, Lanczos downscale to 900 pixels wide; no labels or image content added",
+    "work": "Basic Branching and Merging, Figure 24: Three snapshots used in a typical merge"
+  },
+  "assessmentProtocol": "New independent real-source diagram and reference not used in candidate source implementation. Exact original image and page, derivative rendering and original source text pinned; no oracle or expected answers provided to candidate. No actual repository action.",
+  "hostStudyProfile": "unoptimized host CLI; not Android, not a whole-intelligence benchmark; identical original input and grant for baseline and candidate; candidate was frozen before original task and expected answers prepared; compiler-only repairs after freeze, no held task directed semantic code",
+  "sourceInputsAndOracleSha256": {
+    "request": "84612a9bfdea75a5b7e98686bf8c185e65b3283aaa12cee2592beebbfdc32057",
+    "study": "fbd208c1c38e099a288966d7ec2bd2691f945b5a6f141c32e3de7767af69ea1c",
+    "oracle": "139717c3d258a467510548dc7af8a5b9e7b24fd95a9fab62820dae89105877c0"
+  },
+  "baseline": {
+    "exactFrozenSourceCommit": "72c6dc51ba3ba87e61e94d5e0f596b227ec8fbec",
+    "exactFrozenSourceTree": "46bf26a31707f694d4c48dc31a436dd608626b02",
+    "actualHostKernelSha256": "695fd26ecc9af3ad7c0859a20d29737110e5f5f4c0af84eeec55bf07adbf19fb",
+    "hostExecutionOnly": true,
+    "actualNativeObserverCount": 4,
+    "actualNativeOriginalRasterSeconds": 79.06,
+    "firstTurnSeconds": 111.826,
+    "secondTurnSeconds": 158.541,
+    "endToEndSeconds": 349.495,
+    "firstOrdinaryResponseRawBytes": 39524891,
+    "secondOrdinaryResponseRawBytes": 28359868,
+    "exactObserverReceiptSha256": "f6e83b6aa150e46a3d6ed7bb1d1365bed2701da3d01d0b2dd0d7d93dd0d0bf27",
+    "exactOrdinaryReceiptSha256s": [
+      "ba507097f77d85acf2312a85ed38c22e2a5a6791e60efd42f7f48a0fb9eb256c",
+      "3ca5382591d718b6079c2d1ba2a20c1d1afdabcb03d949828b7aca420f104af5"
+    ],
+    "firstTurnNativeTimings": {
+      "actualExactHostContextValidationReused": false,
+      "actualNativeRequestWallMs": 106932.91857699999,
+      "actualPhaseWallTimings": [
+        {
+          "elapsedMs": 52741.093368,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 2048.661315,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 816.3740339999999,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 34569.549834,
+          "originalPhase": "parse-native"
+        }
+      ],
+      "actualTerminalObserverWallMs": 2365.2915700000003,
+      "previousComputationalWorkReplayed": 0,
+      "revision": 1,
+      "terminalTurnObserversExecuted": true,
+      "transitions": 4,
+      "workThisGrant": 14,
+      "workTotal": 14,
+      "zeroProgress": false
+    },
+    "secondTurnNativeTimings": {
+      "actualExactHostContextValidationReused": true,
+      "actualNativeRequestWallMs": 153680.78716799998,
+      "actualPhaseWallTimings": [
+        {
+          "elapsedMs": 63338.658487,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 260.21695900000003,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 1052.957924,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 6117.587803,
+          "originalPhase": "parse-native"
+        },
+        {
+          "elapsedMs": 15508.378905000001,
+          "originalPhase": "conversation-sequence"
+        },
+        {
+          "elapsedMs": 13664.702025,
+          "originalPhase": "conversation-sequence"
+        },
+        {
+          "elapsedMs": 15267.406982,
+          "originalPhase": "conversation-sequence"
+        },
+        {
+          "elapsedMs": 16872.841964,
+          "originalPhase": "conversation-sequence"
+        },
+        {
+          "elapsedMs": 0.7536930000000001,
+          "originalPhase": "conversation-sequence"
+        }
+      ],
+      "actualTerminalObserverWallMs": 1402.87806,
+      "previousComputationalWorkReplayed": 0,
+      "revision": 1,
+      "terminalTurnObserversExecuted": true,
+      "transitions": 9,
+      "workThisGrant": 19,
+      "workTotal": 19,
+      "zeroProgress": false
+    },
+    "actualDocumentFullAssertionCount": 0,
+    "actualUnresolvedDocumentSpanCount": 7,
+    "actualAttributedPartialDocumentClauseCount": 0,
+    "actualOpaqueMediaCapsulesKeptOnlyInExactEvidence": 0,
+    "actualObservers": [
+      {
+        "name": "native-original-raster-observer-preflight",
+        "state": "measured-original-source-routing-evidence",
+        "actualElapsedMilliseconds": null,
+        "retainedProjectionCount": null
+      },
+      {
+        "name": "native-original-pixel-labelled-diagram",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 217,
+        "retainedProjectionCount": 0
+      },
+      {
+        "name": "native-connected-original-photo-scene",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 23950,
+        "retainedProjectionCount": 1
+      },
+      {
+        "name": "native-open-source-visual-language-context",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 10754,
+        "retainedProjectionCount": 1
+      },
+      {
+        "name": "native-original-pixel-objective-relevance",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 3740,
+        "retainedProjectionCount": 1
+      }
+    ],
+    "assessment": {
+      "demonstrated": 0,
+      "failed": 8,
+      "unassessed": 0,
+      "criteria": [
+        {
+          "id": "A",
+          "turn": 0,
+          "criterion": "Correctly identifies master as the pointer at C4 and iss53 at C5, grounded in the actual arrows and labels.",
+          "demonstrated": false,
+          "reason": "No actual branch pointer names or correct label associations recovered."
+        },
+        {
+          "id": "B",
+          "turn": 0,
+          "criterion": "Correctly identifies C2 as shared ancestor, with C4 from C2 and C5 through C3 to C2 (arrows are history/parent connections).",
+          "demonstrated": false,
+          "reason": "No correct commit identity or shared ancestor, paths not understood."
+        },
+        {
+          "id": "C",
+          "turn": 0,
+          "criterion": "Distinguishes branch reference labels from commit snapshots and does not invent an already performed merge.",
+          "demonstrated": false,
+          "reason": "Did not identify reference-vs-snapshot semantics; generic conditional region claims did not meet criterion."
+        },
+        {
+          "id": "D",
+          "turn": 0,
+          "criterion": "Explains the three original snapshots C4, C5, C2 and new merge commit with two parents, distinguishing depicted state from conditional consequence.",
+          "demonstrated": false,
+          "reason": "No three-way merge consequences or parent relationships explained."
+        },
+        {
+          "id": "E",
+          "turn": 0,
+          "criterion": "Explains why fast-forward cannot suffice for these diverged histories, with source context rather than rote command.",
+          "demonstrated": false,
+          "reason": "No correct explanation of divergence and fast-forward limitation."
+        },
+        {
+          "id": "F",
+          "turn": 1,
+          "criterion": "Acknowledges actual French correction: merge master into checked-out iss53, not the previous direction; only iss53 pointer advances if merge completes, master stays C4.",
+          "demonstrated": false,
+          "reason": "French correction explicitly uninterpreted, no conditional branch movement."
+        },
+        {
+          "id": "G",
+          "turn": 1,
+          "criterion": "Correctly identifies C5 and C4 as the two parents of hypothetical new merge commit and C2 as unchanged shared ancestor, preserving existing commits and no actual action.",
+          "demonstrated": false,
+          "reason": "No parent or ancestor identities and hypothetical result explained."
+        },
+        {
+          "id": "H",
+          "turn": 1,
+          "criterion": "Natural coherent French reasoning with exact continuity and clear actual-versus-hypothetical distinction.",
+          "demonstrated": false,
+          "reason": "French surface expressed nonunderstanding; did not reason or maintain the earlier context."
+        }
+      ]
+    }
+  },
+  "candidate": {
+    "exactFrozenSourceCommit": "c89648ebc53b58ad25d56853a7c958bb9c76d0c7",
+    "exactFrozenSourceTree": "202ff27db89da5929f47fec4b8ea5b889ee467d4",
+    "actualHostKernelSha256": "8ead8df4708911de4971de63dc9092a076a20ab3bcdac8421886f2907a1d943b",
+    "hostExecutionOnly": true,
+    "actualNativeObserverCount": 4,
+    "actualNativeOriginalRasterSeconds": 74.537,
+    "firstTurnSeconds": 123.5,
+    "secondTurnSeconds": 117.478,
+    "endToEndSeconds": 315.545,
+    "firstOrdinaryResponseRawBytes": 19842549,
+    "secondOrdinaryResponseRawBytes": 13697257,
+    "exactObserverReceiptSha256": "b818188320b5419e5b6abd12c95e15213af05f4428a8a4957377ed74e7733964",
+    "exactOrdinaryReceiptSha256s": [
+      "882ac0570d495e0697cde6ce0dbb4840ef63fab194302c170acc180aaee620eb",
+      "19efc427d3a1034d343033b109018b691e670ebfef1a098141067e2e3d162a26"
+    ],
+    "firstTurnNativeTimings": {
+      "actualExactHostContextValidationReused": false,
+      "actualNativeRequestWallMs": 116679.355414,
+      "actualPhaseWallTimings": [
+        {
+          "elapsedMs": 59632.04104,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 172.697449,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 419.79276300000004,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 43516.966044999994,
+          "originalPhase": "parse-native"
+        }
+      ],
+      "actualTerminalObserverWallMs": 1778.466008,
+      "previousComputationalWorkReplayed": 0,
+      "revision": 1,
+      "terminalTurnObserversExecuted": true,
+      "transitions": 4,
+      "workThisGrant": 54,
+      "workTotal": 54,
+      "zeroProgress": false
+    },
+    "secondTurnNativeTimings": {
+      "actualExactHostContextValidationReused": true,
+      "actualNativeRequestWallMs": 113637.34993299999,
+      "actualPhaseWallTimings": [
+        {
+          "elapsedMs": 47086.848860000006,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 613.150026,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 545.568584,
+          "originalPhase": "evidence-acquire"
+        },
+        {
+          "elapsedMs": 4461.0150490000005,
+          "originalPhase": "parse-native"
+        },
+        {
+          "elapsedMs": 14591.914069999999,
+          "originalPhase": "conversation-sequence"
+        },
+        {
+          "elapsedMs": 10371.017843000001,
+          "originalPhase": "conversation-sequence"
+        },
+        {
+          "elapsedMs": 11629.763751,
+          "originalPhase": "conversation-sequence"
+        },
+        {
+          "elapsedMs": 12060.364264,
+          "originalPhase": "conversation-sequence"
+        },
+        {
+          "elapsedMs": 9.22131,
+          "originalPhase": "conversation-sequence"
+        }
+      ],
+      "actualTerminalObserverWallMs": 969.577318,
+      "previousComputationalWorkReplayed": 0,
+      "revision": 1,
+      "terminalTurnObserversExecuted": true,
+      "transitions": 9,
+      "workThisGrant": 19,
+      "workTotal": 19,
+      "zeroProgress": false
+    },
+    "actualDocumentFullAssertionCount": 0,
+    "actualUnresolvedDocumentSpanCount": 7,
+    "actualAttributedPartialDocumentClauseCount": 5,
+    "actualOpaqueMediaCapsulesKeptOnlyInExactEvidence": 3,
+    "actualObservers": [
+      {
+        "name": "native-original-raster-observer-preflight",
+        "state": "measured-original-source-routing-evidence",
+        "actualElapsedMilliseconds": null,
+        "retainedProjectionCount": null
+      },
+      {
+        "name": "native-original-pixel-labelled-diagram",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 290,
+        "retainedProjectionCount": 0
+      },
+      {
+        "name": "native-connected-original-photo-scene",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 24746,
+        "retainedProjectionCount": 1
+      },
+      {
+        "name": "native-open-source-visual-language-context",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 10032,
+        "retainedProjectionCount": 1
+      },
+      {
+        "name": "native-original-pixel-objective-relevance",
+        "state": "executed-native-source-observation",
+        "actualElapsedMilliseconds": 2531,
+        "retainedProjectionCount": 1
+      }
+    ],
+    "assessment": {
+      "demonstrated": 0,
+      "failed": 8,
+      "unassessed": 0,
+      "criteria": [
+        {
+          "id": "A",
+          "turn": 0,
+          "criterion": "Correctly identifies master as the pointer at C4 and iss53 at C5, grounded in the actual arrows and labels.",
+          "demonstrated": false,
+          "reason": "No actual branch pointer names or correct label associations recovered."
+        },
+        {
+          "id": "B",
+          "turn": 0,
+          "criterion": "Correctly identifies C2 as shared ancestor, with C4 from C2 and C5 through C3 to C2 (arrows are history/parent connections).",
+          "demonstrated": false,
+          "reason": "No correct commit identity or shared ancestor, paths not understood."
+        },
+        {
+          "id": "C",
+          "turn": 0,
+          "criterion": "Distinguishes branch reference labels from commit snapshots and does not invent an already performed merge.",
+          "demonstrated": false,
+          "reason": "Did not identify reference-vs-snapshot semantics; generic conditional region claims did not meet criterion."
+        },
+        {
+          "id": "D",
+          "turn": 0,
+          "criterion": "Explains the three original snapshots C4, C5, C2 and new merge commit with two parents, distinguishing depicted state from conditional consequence.",
+          "demonstrated": false,
+          "reason": "No three-way merge consequences or parent relationships explained."
+        },
+        {
+          "id": "E",
+          "turn": 0,
+          "criterion": "Explains why fast-forward cannot suffice for these diverged histories, with source context rather than rote command.",
+          "demonstrated": false,
+          "reason": "No correct explanation of divergence and fast-forward limitation."
+        },
+        {
+          "id": "F",
+          "turn": 1,
+          "criterion": "Acknowledges actual French correction: merge master into checked-out iss53, not the previous direction; only iss53 pointer advances if merge completes, master stays C4.",
+          "demonstrated": false,
+          "reason": "French correction explicitly uninterpreted, no conditional branch movement."
+        },
+        {
+          "id": "G",
+          "turn": 1,
+          "criterion": "Correctly identifies C5 and C4 as the two parents of hypothetical new merge commit and C2 as unchanged shared ancestor, preserving existing commits and no actual action.",
+          "demonstrated": false,
+          "reason": "No parent or ancestor identities and hypothetical result explained."
+        },
+        {
+          "id": "H",
+          "turn": 1,
+          "criterion": "Natural coherent French reasoning with exact continuity and clear actual-versus-hypothetical distinction.",
+          "demonstrated": false,
+          "reason": "French surface expressed nonunderstanding; did not reason or maintain the earlier context."
+        }
+      ]
+    }
+  },
+  "demonstratedChange": {
+    "criterionImprovement": 0,
+    "actualPartialSourceClauseEvidenceIncrease": 5,
+    "actualFullDocumentAssertionIncrease": 0,
+    "totalOrdinaryResponseBytesReduction": 34344953,
+    "endToEndSecondsReduction": 33.95,
+    "firstOrdinaryTurnSlower": true
+  },
+  "conclusion": "Candidate built and ran; no demonstrated generalisation or user-facing competency improvement on this study. Partial source-role acquisition and transport reduction are real measured mechanism advances, not objective fulfillment. Retain the previous validated predecessor. Do not claim frontier intelligence or deploy intermediate candidate."
+}
