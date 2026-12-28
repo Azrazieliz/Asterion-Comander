@@ -43,6 +43,13 @@ impl Lower{
 /// Keep original callable identity and exact source program. The wrapper is
 /// a value-free contract check in the composed proposal, not a new donor or
 /// evidence that a different behavioral interface was independently proven.
+/// Independent reusable Boolean representation of an exact typed source
+/// contract. Unlike a checked invocation, it can decide whether a new
+/// source mechanism is admissible while another original branch survives.
+pub(in super::super) fn condition_for_shape(shape:&Value,value:Value,namespace:&str)->Result<Value,String>{
+ let mut lower=Lower{prefix:format!("__observed_source_condition_{namespace}"),next:0};
+ lower.condition(shape,value,0)
+}
 pub(super) fn guarded_call(program_pin:&str,entry:&str,in_shape:&Value,out_shape:&Value,input:Value)->Result<Value,String>{
  let prefix=program_pin.get(..16).ok_or("E_INTEGRITY: exact native source program pin")?;
  let mut lower=Lower{prefix:format!("__observed_source_{prefix}"),next:0};

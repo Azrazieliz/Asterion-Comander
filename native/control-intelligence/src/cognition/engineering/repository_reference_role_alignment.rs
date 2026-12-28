@@ -37,6 +37,32 @@ fn field_report(f:&Field)->Value{json!({"actualOriginalFromRole":f.from,"actualO
 fn adapter_report(a:&Adapter)->Value{match a{Adapter::Identity=>json!({"kind":"identity"}),Adapter::Array(x)=>json!({"kind":"elementwise","item":adapter_report(x)}),Adapter::Record(f)=>json!({"kind":"exact-typed-record-role-map","fields":f.iter().map(field_report).collect::<Vec<_>>()})}}
 fn wrapper(target:&Port,reference:&Port,input:&Adapter,output:&Adapter)->Result<Port,String>{let mut p=reference.clone();let (defs,entry)=mechanism_linker::link(&reference.program,&format!("original-reference-role-adapter:{}:{}",reference.declaration.name,target.declaration.name))?;let mut serial=0;let argument=node(input,json!({"op":"input","path":""}),&mut serial);let result=json!({"op":"call","name":entry,"args":[argument]});p.program=program(node(output,result,&mut serial),&defs);analysis::pure_closed(&p.program)?;p.signature=target.signature.clone();Ok(p)}
 impl Aligned{
+ /// The shared neutral argument record can be projected into an exact
+ /// independently linked source declaration without name guessing.
+ pub(super) fn neutral_input_to_original(&self,value:&Value)->Option<Value>{convert(&self.input,value)}
+ /// Restore the original declared result roles from a neutral source
+ /// result; callers still verify the actual target output projection.
+ pub(super) fn neutral_output_to_original(&self,value:&Value)->Option<Value>{convert(&inverse(&self.output),value)}
+ /// Construct a genuinely executable cross-language transfer mechanism:
+ /// target raw input -> neutral roles -> source donor -> neutral result ->
+ /// target result. The target's own original implementation remains the
+ /// fallback outside the common admitted typed contract.
+ pub(super) fn guarded_transfer_from(&self,reference:&Aligned,common_input:&Value,target_output:&Value)->Result<Value,String>{
+  let mut serial=0;
+  let neutral=node(&inverse(&self.input),json!({"op":"input","path":""}),&mut serial);
+  let (mut functions,target_entry)=mechanism_linker::link(&self.original.program,&format!("neutral-contract-original:{}",self.original.declaration.name))?;
+  let (source_functions,source_entry)=mechanism_linker::link(&reference.native.program,&format!("neutral-contract-donor:{}",reference.original.declaration.name))?;
+  for (name,f) in source_functions{if functions.insert(name,f).is_some(){return Err("E_INTEGRITY: neutral source-transfer callable collision".into());}}
+  let fallback=json!({"op":"call","name":target_entry,"args":[{"op":"input","path":""}]});
+  let neutral_name="neutral_transfer_arguments";
+  let result_name="neutral_transfer_reference_result";
+  let result=node(&inverse(&self.output),json!({"op":"call","name":source_entry,"args":[var(neutral_name)]}),&mut serial);
+  let guard=super::super::repository_system_invention::repository_observed_port_guard::condition_for_shape(common_input,var(neutral_name),"neutral_transfer_input")?;
+  let output_guard=super::super::repository_system_invention::repository_observed_port_guard::condition_for_shape(target_output,var(result_name),"neutral_transfer_output")?;
+  let transfer=json!({"op":"let","bindings":[{"name":result_name,"value":result}],"body":{"op":"if","condition":output_guard,"then":var(result_name),"else":fallback}});
+  let body=json!({"op":"let","bindings":[{"name":neutral_name,"value":neutral}],"body":{"op":"if","condition":guard,"then":transfer,"else":fallback}});
+  let p=program(body,&functions);analysis::pure_closed(&p)?;Ok(p)
+ }
  pub(super) fn adapt_reference_input(&self,v:&Value)->Option<Value>{convert(&inverse(&self.input),v)}
  pub(super) fn observe_evidence(&self,v:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{let Some(args)=convert(&self.input,v)else{return Ok(None);};let Some(raw)=super::observed_execution(&self.original,&args,b,c)?else{return Ok(None);};let Some(expected)=convert(&self.output,&raw["output"])else{return Ok(None);};if !source_projection::matches_value_shape(&self.native.signature["returnProjection"]["shape"],&expected)?{return Ok(None);}let Some(actual)=super::observed_execution(&self.native,v,b,c)?else{return Err("E_INTEGRITY: adapted native reference did not execute on separately observed original source value".into());};if actual["output"]!=expected{return Err("E_INTEGRITY: adapted native reference disagreed with separately executed exact original source".into());}Ok(Some(json!({"output":expected,"actualOriginalReferenceExecutionReceipt":raw["receipt"],"actualNativeReferenceAdapterExecutionReceipt":actual["receipt"],"actualOriginalReferenceArgumentsDigest":digest("control.reference-original-arguments",&args)?,"actualOriginalReferenceProgramDigest":self.report["actualOriginalReferenceProgramDigest"],"actualReferenceSourceObservationOnly":true})))}
  pub(super) fn observe(&self,v:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{Ok(self.observe_evidence(v,b,c)?.map(|r|r["output"].clone()))}

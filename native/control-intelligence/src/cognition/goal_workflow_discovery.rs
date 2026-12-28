@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use super::native_skill;
 type R<T>=Result<T,String>;
 #[path="goal_transition_recurrence.rs"] pub(super) mod recurrence;
+#[path="procedural_context_learning.rs"] pub(in crate::cognition) mod procedural_context_learning;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: goal dependency {k}"))}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -145,9 +146,35 @@ fn trim_joint_states(states:&mut Vec<(Plan,Value)>)->bool{
  let incomplete=states.len()>24;states.truncate(24);incomplete
 }
 struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,search_incomplete:bool,
-    prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>,experience_priority:BTreeMap<String,i64>}
+    prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>,experience_priority:BTreeMap<String,i64>,
+    procedural_priors:procedural_context_learning::Priors,procedure_signatures:BTreeMap<String,Value>}
 impl<'a> Search<'a>{
     fn node_id(&self,ix:usize)->String{format!("discovered-{}",ix+1)}
+    /// Prior independently compared procedural context can order viable
+    /// producer alternatives, but it never replaces their exact semantic
+    /// role match or native type check.
+    fn learned_edge_order(&self,from:usize,output:&Port,to:usize,input:&Port)->i64{
+        if !self.procedural_priors.has_edge_laws(){return 0;}
+        let producer=&self.caps[from];let consumer=&self.caps[to];
+        let(Some(a),Some(b),Some(out),Some(required))=(self.procedure_signatures.get(&producer.digest),self.procedure_signatures.get(&consumer.digest),procedural_context_learning::anonymous_shape(&output.shape,0),procedural_context_learning::anonymous_shape(&input.shape,0))else{return 0;};
+        let features=procedural_context_learning::edge_features(a,b,&out,&required,producer.digest==consumer.digest);
+        self.procedural_priors.edge_score(&features)
+    }
+    fn learned_closure_order(&self,p:&Plan,target:usize)->i64{
+        if self.procedural_priors.is_empty(){return 0;}
+        let Some(nodes)=p.nodes.iter().map(|(&ix,n)|{
+            let digest=n["capabilityDigest"].as_str()?;let signature=self.procedure_signatures.get(digest)?;
+            Some(json!({"role":ix,"mechanismSignature":signature,"observedMechanismDigest":digest,"terminalGoalRole":ix==target}))
+        }).collect::<Option<Vec<_>>>()else{return 0;};
+        let roles=p.nodes.iter().filter_map(|(&ix,n)|Some((n["id"].as_str()?,ix))).collect::<BTreeMap<_,_>>();
+        let Some(topology)=p.links.iter().map(|e|{
+            let from=*roles.get(e["fromNode"].as_str()?)?;let to=*roles.get(e["toNode"].as_str()?)?;
+            let output=self.caps[from].outputs.iter().find(|r|e["fromPath"]==r.path)?;
+            let input=self.caps[to].inputs.iter().chain(&self.caps[to].input_records).find(|r|e["toPath"]==r.path)?;
+            Some(json!({"producerRole":from,"consumerRole":to,"producerOutputShape":procedural_context_learning::anonymous_shape(&output.shape,0)?,"consumerInputShape":procedural_context_learning::anonymous_shape(&input.shape,0)?}))
+        }).collect::<Option<Vec<_>>>()else{return 0;};
+        self.procedural_priors.graph_score(&json!(nodes),&json!(topology))
+    }
     fn acquisition(&self,port:&Port)->Vec<Value>{
         let role=terms(&leaf(&port.path));let mut ranked=Vec::new();
         for s in self.q["sourceScopes"].as_array().into_iter().flatten(){
@@ -226,7 +253,7 @@ impl<'a> Search<'a>{
                 for output in &producer.outputs{if named_role(&output.path,&port.path)&&compatible(&output.shape,&port.shape,0){candidates.push((j,output.clone()));}}
             }}
             let prior=&self.prior_links;
-            candidates.sort_by_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0)),std::cmp::Reverse(*self.experience_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
+            candidates.sort_by_cached_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(self.learned_edge_order(*j,o,ix,port)),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0)),std::cmp::Reverse(*self.experience_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
             for(mut plan,mut inputs)in states{
                 if bad||conflict{
                     let reason=if bad{"explicit named owner input does not conform to the original typed role"}else{"ambiguous or conflicting exact named inputs"};
@@ -375,8 +402,20 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         strategy_digests.push(p["digest"].clone());
     }
     let experience_priority=super::experience_kernel::priorities(&q["priorUnifiedExperienceGraph"]);
+    let procedural_priors=procedural_context_learning::Priors::from_profiles(&q["priorStrategyPlanningChecks"],&q["sourceObservations"]);
+    let procedural_model_digests=procedural_priors.digests.clone();
+    let procedural_learning_status=q["priorStrategyPlanningChecks"].as_array().into_iter().flatten().find(|r|{
+        let b=&r["body"];b["schema"]=="asterion.control.procedural-context-learning-qualification-status/1"&&r["digest"].as_str()==Some(sha(&b.to_string()).as_str())&&b["externalEffectsAuthorized"]==false&&b["actualCurrentObjectiveFulfillmentEstablished"]==false
+    }).map(|r|r["body"].clone()).unwrap_or(Value::Null);
+    let procedure_signatures=if procedural_priors.is_empty(){BTreeMap::new()}else{
+        q["skills"].as_object().into_iter().flatten().filter_map(|(_,cap)|{
+            let digest=cap["digest"].as_str().filter(|d|caps.iter().any(|c|c.digest==*d))?;
+            let signature=procedural_context_learning::signature(&cap["body"]["externalInputShape"],&cap["body"]["outputShape"])?;
+            Some((digest.to_owned(),signature))
+        }).collect::<BTreeMap<_,_>>()
+    };
     targets.sort_by_key(|(score,i,p,_)|(std::cmp::Reverse(*score),std::cmp::Reverse(prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))),std::cmp::Reverse(*strategy_priority.get(&caps[*i].digest).unwrap_or(&0)),std::cmp::Reverse(*experience_priority.get(&caps[*i].digest).unwrap_or(&0))));
-    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,search_incomplete:false,prior_links,strategy_priority:strategy_priority.clone(),experience_priority:experience_priority.clone()};
+    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,search_incomplete:false,prior_links,strategy_priority:strategy_priority.clone(),experience_priority:experience_priority.clone(),procedural_priors,procedure_signatures};
     let mut alternatives=Vec::new();
     let top_score=targets.first().map(|t|t.0);
     let top_targets=targets.iter().take_while(|t|Some(t.0)==top_score).count();
@@ -389,10 +428,9 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     let mut seen=BTreeSet::new();alternatives.retain(|(_,ix,port,_,p)|seen.insert((*ix,port.path.clone(),plan_identity(p,&Value::Null))));
     // A lower semantic score must not silently win because it is easier to
     // execute. Resolve the intended output first, then compare real closure.
-    alternatives.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.4.missing.len().cmp(&b.4.missing.len())).then_with(||a.4.nodes.len().cmp(&b.4.nodes.len()))
-        .then_with(||prior_targets.contains(&(caps[b.1].digest.clone(),b.2.path.clone())).cmp(&prior_targets.contains(&(caps[a.1].digest.clone(),a.2.path.clone())))));
+    alternatives.sort_by_cached_key(|a|(std::cmp::Reverse(a.0),a.4.missing.len(),a.4.nodes.len(),std::cmp::Reverse(search.learned_closure_order(&a.4,a.1)),std::cmp::Reverse(prior_targets.contains(&(caps[a.1].digest.clone(),a.2.path.clone())))));
     let choices:Vec<_>=alternatives.iter().map(|(s,i,p,w,plan)|json!({"capabilityId":caps[*i].id,"outputPath":p.path,"intentScore":s,
-        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"exactCandidateClosureDigest":plan_identity(plan,&Value::Null),"candidateDependencyLinks":plan.links,"candidateNodeIdentities":plan.nodes.values().map(|n|json!({"id":n["id"],"capabilityId":n["capabilityId"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
+        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"exactCandidateClosureDigest":plan_identity(plan,&Value::Null),"candidateDependencyLinks":plan.links,"actualSourceQualifiedProceduralContextSearchPreference":search.learned_closure_order(plan,*i),"candidateNodeIdentities":plan.nodes.values().map(|n|json!({"id":n["id"],"capabilityId":n["capabilityId"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
     let unique=!search.search_incomplete&&alternatives.first().is_some_and(|a|alternatives.get(1).is_none_or(|b|(a.0,a.4.missing.len(),a.4.nodes.len())!=(b.0,b.4.missing.len(),b.4.nodes.len())));
     let mut target=Value::Null;let mut nodes=Vec::new();let mut links=Vec::new();let mut missing=Vec::new();let mut bindings=Vec::new();let mut decisions=Vec::new();let mut evaluation=Vec::new();
     let status=if unique{
@@ -424,7 +462,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
         "evaluationPlan":evaluation,"revision":revision,"actualPriorExecutionStructureTransfer":{"profileDigests":prior_digests,
-          "currentTypedRoleAndOriginalObjectiveStillRequired":true,"historicalValuesOrAuthorityTransferred":false,"ambiguityResolvedByPriorOnly":false},"actualSourceDisjointStrategySearchPrior":{"profileDigests":strategy_digests,"boundedCapabilitySearchOrder":strategy_priority,"semanticAndTypedRoleStillRequired":true,"causalProofOrOutcomeEstablished":false,"ambiguousAlternativesRetained":true},
+          "currentTypedRoleAndOriginalObjectiveStillRequired":true,"historicalValuesOrAuthorityTransferred":false,"ambiguityResolvedByPriorOnly":false},"actualSourceDisjointProceduralContextSearchPrior":{"qualifiedModelDigests":procedural_model_digests,"currentLearningQualificationStatus":procedural_learning_status,"independentBehaviorAndExecutionReliabilitySeparated":true,"typedEdgeAndCompleteClosureOrderingOnly":true,"actualCurrentObjectiveFulfillmentEstablished":false,"actualAmbiguityResolvedByPriorOnly":false},"actualSourceDisjointStrategySearchPrior":{"profileDigests":strategy_digests,"boundedCapabilitySearchOrder":strategy_priority,"semanticAndTypedRoleStillRequired":true,"causalProofOrOutcomeEstablished":false,"ambiguousAlternativesRetained":true},
         "sourceObligationContract":contract,"originalSourceTrace":trace,"independentOriginalObjectiveCoverageReview":review,
         "sharedObjectiveAnalysis":{"primaryClauses":q["nativeObjectiveAnalysis"]["primaryClauses"],"constraintClauses":q["nativeObjectiveAnalysis"]["constraintClauses"],"modelRevision":q["nativeObjectiveAnalysis"]["modelRevision"]},
         "userSuppliedGraph":false,"noValuesInvented":true,

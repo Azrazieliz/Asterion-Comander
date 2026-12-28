@@ -104,7 +104,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let profiles=goal_learning_profile::priors(s,&s.text,&observations,&all);
  let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,cancel)?;
  let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations)?;
- let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&all);
+ let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&all,grant,cancel);
  let mut q=json!({"objective":s.text,"skills":all,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":source_scopes,"grant":grant,"priorStrategyPlanningChecks":strategy_checks});
  if values.as_object().is_some_and(|m|!m.is_empty())&&!s.text.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
   q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);

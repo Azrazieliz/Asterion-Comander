@@ -207,7 +207,7 @@ pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:V
 #[path="repository_shared_synthesis_kernel.rs"] mod repository_shared_synthesis_kernel;
 #[path="repository_cross_source_abstraction.rs"] mod repository_cross_source_abstraction;
 #[path="repository_experience_mechanisms.rs"] mod repository_experience_mechanisms;
-#[path="repository_observed_port_guard.rs"] mod repository_observed_port_guard;
+#[path="repository_observed_port_guard.rs"] pub(super) mod repository_observed_port_guard;
 #[path="repository_portable_qualification.rs"] mod repository_portable_qualification;
 #[path="relational_group_invention.rs"] mod relational_group_invention;
 #[path="pairwise_relation_invention.rs"] mod pairwise_relation_invention;

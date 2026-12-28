@@ -260,7 +260,16 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     if remaining<64{store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","minimumWork":64,"detail":"native grammar realization work budget","actualProofDiscourseWorkRetained":true});return Ok(());}
     let slot=p.render_order[p.render_index];let node=p.nodes[&slot].clone();let key=node.atom.key();let mut consumed=64;
     if !p.surfaces.contains_key(&key){let mut local=grant.clone();local["work"]=json!(remaining);
-     let result=if node.atom.predicate=="be"&&matches!(s.language.as_str(),"fr"|"de"){
+     let result=if node.atom.predicate=="source_scoped_predication"&&matches!(s.language.as_str(),"fr"|"de"|"ja"){
+      use super::scoped_predication::surface::ResultState as Surface;
+      match super::scoped_predication::surface::search(s,&node.atom,&mut p.class_surface_pending,&local,c){
+       Ok(Surface::Realized(v,work))=>{consumed=work.max(1);Ok(Some(v))},
+       Ok(Surface::Exhausted(work))=>{consumed=work.max(1);lexical(s,&node,&local,c)},
+       Ok(Surface::Unsupported)=>lexical(s,&node,&local,c),
+       Ok(Surface::Pending(work))=>{spend(s,&mut remaining,work);store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","minimumWork":64,"actualNativeWholeScopeSurfaceSearchRetained":true,"actualProofDiscourseWorkRetained":true});return Ok(());},
+       Ok(Surface::Blocked(detail,work))=>{spend(s,&mut remaining,work);store(s,&p)?;s.blocker=json!({"kind":if detail.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":detail,"actualNativeWholeScopeSurfaceSearchRetained":true,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>Err(e)
+      }
+     }else if node.atom.predicate=="be"&&matches!(s.language.as_str(),"fr"|"de"){
       match class_surface::search(s,&node.atom,&mut p.class_surface_pending,&local,c){
        Ok(class_surface::SearchResult::Realized(v,work))=>{consumed=work.max(1);Ok(Some(v))},
        Ok(class_surface::SearchResult::Exhausted(work))=>{consumed=work.max(1);Ok(None)},

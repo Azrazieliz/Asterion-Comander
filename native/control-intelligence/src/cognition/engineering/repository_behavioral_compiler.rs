@@ -189,7 +189,10 @@ fn instance_regex_proposal(q:&Value,discover:&Value,c:&AtomicBool)->Result<Optio
 }
 
 pub(super) fn propose(q:&Value,discover:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
- let objective=q["probeObjective"].as_str().unwrap_or("");let Some((reference,reported))=original_contrast(objective)else{return instance_regex_proposal(q,discover,c);};
+ let objective=q["probeObjective"].as_str().unwrap_or("");let Some((reference,reported))=original_contrast(objective)else{
+  if let Some(plan)=instance_regex_proposal(q,discover,c)?{return Ok(Some(plan));}
+  return match super::repository_semantic_search::internal_source_contracts(q,objective,discover,c){Ok(v)=>Ok(v),Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>Err(e),Err(_)=>Ok(None)};
+ };
  let mut candidates=vec![];
  for row in discover["evaluatedEntryCandidates"].as_array().into_iter().flatten(){
   check(c)?;let e=&row["entry"];let sig=&row["declaredValueSignature"];

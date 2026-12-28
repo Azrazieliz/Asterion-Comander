@@ -11,6 +11,7 @@ const PRINCIPLES:&str="sourceRelationalPrincipleProfiles";
 const CREDIBILITY:&str="sourceRelationalPrincipleCredibility";
 const STRATEGIES:&str="sourceNativeGoalStrategyExperience";
 const STRATEGY_WITNESSES:&str="sourceNativeGoalStrategyOutcomeWitnesses";
+const PROCEDURAL_LEARNING:&str="sourceProceduralContextLearningFrontier";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn words(v:&str)->BTreeSet<String>{v.split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"from"|"with")).map(str::to_lowercase).collect()}
 pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,observations:&Value)->R<Value>{
@@ -109,15 +110,12 @@ pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
  for key in [KEY,PRINCIPLES,CREDIBILITY,STRATEGIES,STRATEGY_WITNESSES]{if let Some(history)=s.discourse[key].as_array_mut(){
   history.retain(|p|!p["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|removed.contains(r)));
  }}
+ if !removed.is_empty(){if let Some(discourse)=s.discourse.as_object_mut(){discourse.remove(PROCEDURAL_LEARNING);}}
 }
 /// Abstract a typed interface to its structural constraints, retaining the
 /// distinction between scalar, nullable, optional, nested and collection roles.
 /// Field names (and any concrete supplied values) are not strategy identities.
-fn anonymous_shape(v:&Value,depth:usize)->Option<Value>{if depth>12{return None;}
- let kind=v["kind"].as_str().or_else(||v["type"].as_str())?;let shape=if let Some(fields)=v["fields"].as_object().or_else(||v["properties"].as_object()){
-  let mut children=fields.values().map(|x|anonymous_shape(x,depth+1)).collect::<Option<Vec<_>>>()?;children.sort_by_key(Value::to_string);json!({"kind":"record","children":children})
- }else if kind=="array"{json!({"kind":"array","item":anonymous_shape(v.get("item").or_else(||v.get("items"))?,depth+1)?})}
- else{json!({"kind":kind})};let mut result=shape;result["optional"]=json!(v["optional"]==true);result["nullable"]=json!(v["nullable"]==true);Some(result)}
+fn anonymous_shape(v:&Value,depth:usize)->Option<Value>{crate::cognition::goal_workflow_discovery::procedural_context_learning::anonymous_shape(v,depth)}
 fn mechanism_signature(input:&Value,output:&Value)->Option<Value>{Some(json!({"input":anonymous_shape(input,0)?,"output":anonymous_shape(output,0)?}))}
 fn abstract_ports(v:&Value,path:&str,depth:usize,out:&mut BTreeMap<String,Value>){if depth>12{return;}if let Some(fields)=v["fields"].as_object().or_else(||v["properties"].as_object()){
  for(k,x)in fields{abstract_ports(x,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),depth+1,out);}
@@ -131,7 +129,7 @@ fn strategy_mechanism_path(body:&Value)->String{canonical_strategy::identity(bod
 /// Preserve compact per-experience evidence independently from the chosen
 /// strategy body. This keeps counterexamples when more redundant procedure
 /// bodies are consolidated, without retaining any variable source values.
-fn retain_strategy_witness(s:&mut Interaction,profile:&Value){let b=&profile["body"];let body=json!({"schema":"asterion.control.actual-native-strategy-outcome-witness/1","strategyShapeDigest":strategy_shape(b),"mechanismPathDigest":strategy_mechanism_path(b),"typedDependencyTopology":b["dependencyTopology"],"actualStrategyExperienceDigest":profile["digest"],"actualTerminalState":b["actualTerminalState"],"stageRoles":b["stageRoles"].as_array().into_iter().flatten().map(|r|json!({"role":r["role"],"observedMechanismDigest":r["observedMechanismDigest"],"mechanismSignature":r["mechanismSignature"],"terminalGoalRole":r["terminalGoalRole"],"actualStageState":r["actualStageState"]})).collect::<Vec<_>>(),"originalSourcePins":b["originalSourcePins"],"sourceDependencies":b["sourceDependencies"],"historicalValuesRetained":false,"independentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});let sealed=json!({"body":body,"digest":sha(&body.to_string())});let mut ledger=s.discourse[STRATEGY_WITNESSES].as_array().cloned().unwrap_or_default();ledger.retain(|p|p["digest"]!=sealed["digest"]);ledger.push(sealed);if ledger.len()>128{ledger.drain(0..ledger.len()-128);}s.discourse[STRATEGY_WITNESSES]=json!(ledger);}
+fn retain_strategy_witness(s:&mut Interaction,profile:&Value){let b=&profile["body"];let body=json!({"schema":"asterion.control.actual-native-strategy-outcome-witness/1","strategyShapeDigest":strategy_shape(b),"mechanismPathDigest":strategy_mechanism_path(b),"typedDependencyTopology":b["dependencyTopology"],"actualStrategyExperienceDigest":profile["digest"],"actualTerminalState":b["actualTerminalState"],"stageRoles":b["stageRoles"].as_array().into_iter().flatten().map(|r|json!({"role":r["role"],"observedMechanismDigest":r["observedMechanismDigest"],"mechanismSignature":r["mechanismSignature"],"terminalGoalRole":r["terminalGoalRole"],"actualStageState":r["actualStageState"],"actualNativeStageExecutionIdentity":r["actualNativeStageExecutionIdentity"]})).collect::<Vec<_>>(),"originalSourcePins":b["originalSourcePins"],"sourceDependencies":b["sourceDependencies"],"historicalValuesRetained":false,"independentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});let sealed=json!({"body":body,"digest":sha(&body.to_string())});let mut ledger=s.discourse[STRATEGY_WITNESSES].as_array().cloned().unwrap_or_default();ledger.retain(|p|p["digest"]!=sealed["digest"]);ledger.push(sealed);ledger=crate::cognition::goal_workflow_discovery::procedural_context_learning::consolidate_witnesses(ledger,128);s.discourse[STRATEGY_WITNESSES]=json!(ledger);}
 fn consolidate_strategies(history:Vec<Value>,ledger:&Value)->Vec<Value>{
  let mut groups=BTreeMap::<String,Vec<Value>>::new();for p in history{let b=&p["body"];if p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.actual-native-strategy-experience/1"||b["historicalValuesRetained"]!=false{continue;}groups.entry(strategy_shape(b)).or_default().push(p);}
  let mut retained=Vec::new();for(shape,candidates)in groups{
@@ -161,7 +159,7 @@ pub(super) fn record_strategy(s:&mut Interaction,actual:&Value)->R<Value>{let ca
  let blocked=actual["node"].as_str();if actual["state"]=="completed"&&executed.len()!=stages.len()||actual["state"]=="blocked"&&(blocked.is_none()||!stages.iter().any(|n|n["nodeId"].as_str()==blocked)||blocked.is_some_and(|id|executed.contains_key(id))||actual["actualNativeBlocker"]["state"]!="blocked"){return Err("E_INTEGRITY: actual strategy terminal stage changed".into());}
  let mut nodes=Vec::new();let mut node_index=BTreeMap::new();for stage in stages{let id=stage["nodeId"].as_str().ok_or("E_SCOPE: strategy stage id")?;let digest=stage["capabilityDigest"].as_str().ok_or("E_SCOPE: strategy stage digest")?;
   let contract=contracts.iter().find(|x|x["capabilityDigest"]==digest).ok_or("E_SCOPE: strategy stage contract unavailable")?;let Some(signature)=mechanism_signature(&contract["externalInputShape"],&contract["outputShape"])else{return Ok(Value::Null);};
-  let role=nodes.len();node_index.insert(id,role);nodes.push(json!({"role":role,"mechanismSignature":signature,"observedMechanismDigest":digest,"terminalGoalRole":b["originalSelectedNode"]==id,"actualStageState":if executed.contains_key(id){"completed"}else if blocked==Some(id){"blocked"}else{"unreached"},"actualExecutionOrdinal":executed.get(id),"actualReceiptDigest":executed.get(id).map(|i|sha(&receipts[*i].to_string()))}));}
+  let role=nodes.len();node_index.insert(id,role);nodes.push(json!({"role":role,"mechanismSignature":signature,"observedMechanismDigest":digest,"terminalGoalRole":b["originalSelectedNode"]==id,"actualStageState":if executed.contains_key(id){"completed"}else if blocked==Some(id){"blocked"}else{"unreached"},"actualExecutionOrdinal":executed.get(id),"actualReceiptDigest":executed.get(id).map(|i|sha(&receipts[*i].to_string())),"actualNativeStageExecutionIdentity":executed.get(id).map(|i|crate::cognition::goal_workflow_discovery::procedural_context_learning::native_execution_identity(&receipts[*i]["receipt"],digest))}));}
  let mut topology=Vec::new();for edge in b["originalTypedStageLinks"].as_array().into_iter().flatten(){let from=edge["fromNode"].as_str().and_then(|id|node_index.get(id)).ok_or("E_INTEGRITY: strategy producer role")?;let to=edge["toNode"].as_str().and_then(|id|node_index.get(id)).ok_or("E_INTEGRITY: strategy consumer role")?;
   let find=|n:usize,which:&str,path:&str|->Option<Value>{let d=nodes[n]["observedMechanismDigest"].as_str()?;let cap=contracts.iter().find(|x|x["capabilityDigest"]==d)?;let mut ports=BTreeMap::new();abstract_ports(&cap[which],"",0,&mut ports);ports.get(path).cloned()};
   let Some(out)=find(*from,"outputShape",edge["fromPath"].as_str().unwrap_or(""))else{return Ok(Value::Null);};let Some(input)=find(*to,"externalInputShape",edge["toPath"].as_str().unwrap_or(""))else{return Ok(Value::Null);};
@@ -180,7 +178,7 @@ fn observed_strategy_outcomes(s:&Interaction,digest:&str,signature:&Value,curren
 /// Prior mechanisms are conditional search heuristics, never semantic role
 /// correspondences. Anonymous same-shape capabilities generate alternatives;
 /// fresh goal binding must still establish exact logical roles and evidence.
-pub(super) fn strategy_priors(s:&Interaction,current:&Value,skills:&Value)->Value{
+pub(super) fn strategy_priors(s:&mut Interaction,current:&Value,skills:&Value,grant:&Value,cancel:&AtomicBool)->Value{
  let hashes=current.as_array().into_iter().flatten().flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();if hashes.is_empty(){return json!([]);}
  let available=skills.as_object().into_iter().flatten().filter_map(|(_,cap)|Some((cap["digest"].as_str()?,mechanism_signature(&cap["body"]["externalInputShape"],&cap["body"]["outputShape"])?))).collect::<Vec<_>>();
  let mut results=Vec::new();for p in s.discourse[STRATEGIES].as_array().into_iter().flatten().rev(){let b=&p["body"];if b["schema"]!="asterion.control.actual-native-strategy-experience/1"||p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
@@ -190,7 +188,38 @@ pub(super) fn strategy_priors(s:&Interaction,current:&Value,skills:&Value)->Valu
    roles.push(json!({"role":stage["role"],"mechanismSignature":stage["mechanismSignature"],"terminalGoalRole":stage["terminalGoalRole"],"observedStageState":stage["actualStageState"],"actualPriorExecutionOrdinal":stage["actualExecutionOrdinal"],"currentAnonymousMechanismAlternatives":candidates,"strategy":if stage["actualStageState"]=="blocked"{"review-alternative-mechanism-or-missing-precondition"}else if stage["actualStageState"]=="completed"{"retain-as-conditional-search-prior"}else{"no-actual-prior-outcome"}}));}
   if !roles.iter().any(|r|r["terminalGoalRole"]==true&&r["currentAnonymousMechanismAlternatives"].as_array().is_some_and(|a|!a.is_empty())){continue;}
   let body=json!({"schema":"asterion.control.current-native-goal-strategy-proposal/1","actualPriorStrategyDigest":p["digest"],"priorTerminalState":b["actualTerminalState"],"currentAbstractStageAlternatives":roles,"priorAbstractDependencyTopology":b["dependencyTopology"],"freshLogicalRoleBindingsEstablished":false,"freshOutcomeEstablished":false,"historicalValuesReused":false,"externalEffectsAuthorized":false});results.push(json!({"body":body,"digest":sha(&body.to_string())}));if results.len()>=8{break;}
- }json!(results)
+ }
+ // Build executable context laws only from actual source-qualified
+ // procedural evidence. Compact execution witness history is distinct
+ // from the two retained whole procedure bodies; old witness evidence
+ // remains available even when a redundant procedure is replaced.
+ let histories=s.discourse[STRATEGY_WITNESSES].as_array().into_iter().flatten().chain(s.discourse[STRATEGIES].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();
+ let memory=super::continual_memory::snapshot(s);
+ let revision=sha(&json!([histories.iter().map(|r|&r["digest"]).collect::<Vec<_>>(),memory["digest"],current.as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>(),skills.as_object().into_iter().flatten().filter_map(|(_,r)|r["digest"].as_str()).collect::<BTreeSet<_>>()]).to_string());
+ let prior=s.discourse[PROCEDURAL_LEARNING].clone();let old=&prior["body"];
+ let exact=old["schema"]=="asterion.control.source-procedural-context-learning-frontier/1"&&old["actualOriginalExperienceAndCurrentSourceRevision"]==revision&&prior["digest"].as_str()==Some(sha(&old.to_string()).as_str())&&old["historicalValuesRetained"]==false&&old["externalEffectsAuthorized"]==false;
+ let work=grant["work"].as_u64().or_else(||grant["steps"].as_u64()).unwrap_or(10000);let memory_grant=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let start=if exact{old["actualCompletedModeCount"].as_u64().unwrap_or(0).min(4)as usize}else{0};
+ let mut models=if exact{old["actualQualifiedModels"].as_array().cloned().unwrap_or_default()}else{Vec::new()};
+ let stalled=exact&&start<4&&old["actualLastAttemptMode"].as_u64()==Some(start as u64)&&old["actualMinimumWorkForNextAttempt"].as_u64().is_some_and(|minimum|minimum>work)&&old["actualLastWorkGrant"].as_u64().is_some_and(|previous|previous>=work);
+ let memory_stalled=exact&&old["actualMinimumMemoryBytesForNextAttempt"].as_u64().is_some_and(|minimum|minimum>memory_grant);
+ if start<4&&!stalled&&!memory_stalled&&!cancel.load(std::sync::atomic::Ordering::Acquire){
+  let learned=crate::cognition::goal_workflow_discovery::procedural_context_learning::learn(&histories,&memory,current,skills,work,start,cancel);
+  let mut proposed=models.clone();proposed.extend(learned.models);
+  let required_memory=serde_json::to_vec(&proposed).map_or(u64::MAX,|v|v.len()as u64);
+  let admitted=required_memory<=memory_grant;
+  if admitted{models=proposed;}
+  let body=json!({"schema":"asterion.control.source-procedural-context-learning-frontier/1","actualOriginalExperienceAndCurrentSourceRevision":revision,"actualQualifiedModels":models,"actualCompletedModeCount":if admitted{learned.next_mode}else{start},"actualAllModesConsidered":admitted&&learned.complete,"actualLastAttemptMode":start,"actualLastWorkGrant":work,"actualLastStructuralLearningWorkUsed":learned.work_used,"actualMinimumWorkForNextAttempt":if admitted{learned.minimum_work}else{0},"actualMinimumMemoryBytesForNextAttempt":if admitted{0}else{required_memory},"historicalValuesRetained":false,"actualCurrentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+  if !s.discourse.is_object(){s.discourse=json!({});}
+  s.discourse[PROCEDURAL_LEARNING]=json!({"body":body,"digest":sha(&body.to_string())});
+ }
+ results.extend(models);
+ let progress=&s.discourse[PROCEDURAL_LEARNING];
+ if progress["body"]["actualOriginalExperienceAndCurrentSourceRevision"]==revision{
+  let b=&progress["body"];let report=json!({"schema":"asterion.control.procedural-context-learning-qualification-status/1","actualEvidenceAndCurrentScopeRevision":revision,"actualCompletedModeCount":b["actualCompletedModeCount"],"actualAllModesConsidered":b["actualAllModesConsidered"],"actualMinimumWorkForNextAttempt":b["actualMinimumWorkForNextAttempt"],"actualMinimumMemoryBytesForNextAttempt":b["actualMinimumMemoryBytesForNextAttempt"],"actualCurrentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+  results.push(json!({"body":report,"digest":sha(&report.to_string())}));
+ }
+ json!(results)
 }
 /// Retain a different record type from ordinary execution ordering profiles.
 /// Verify a supplied study by actually replaying native relation induction over
