@@ -9,8 +9,10 @@ use super::*;
 #[path="repository_shared_resources.rs"]mod repository_shared_resources;
 #[path="repository_shared_collections.rs"]mod repository_shared_collections;
 #[path="repository_shared_callables.rs"]mod repository_shared_callables;
+#[path="repository_shared_dispatch.rs"]mod repository_shared_dispatch;
 use repository_shared_resources as shared_resources;
 use super::repository_owned_resources::Resources;
+use super::repository_source_inheritance as inheritance;
 
 type Key=(usize,String);
 #[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd)]
@@ -20,6 +22,15 @@ impl Role{
  fn contains_identity(&self)->bool{matches!(self,Self::Instance(_)|Self::OptionalInstance(_)|Self::ArrayOfInstances(_)|Self::DictionaryOfInstances(_))}
  fn evidence(&self,modules:&[Module])->Value{match self{Self::Instance(k)=>json!({"kind":"owned-instance-reference","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::OptionalInstance(k)=>json!({"kind":"optional-owned-instance-reference","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::ArrayOfInstances(k)=>json!({"kind":"array-of-owned-instance-references","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::DictionaryOfInstances(k)=>json!({"kind":"dictionary-of-owned-instance-references","sourceModule":modules[k.0].module_name,"sourceClass":k.1}),Self::Scalar=>json!({"kind":"non-instance-value"}),Self::Null=>json!({"kind":"null-value"}),Self::Unknown=>json!({"kind":"unresolved"}),Self::Conflict=>json!({"kind":"conflicting-source-identity-roles"})}}
  fn join(&self,other:&Self)->Self{if self==other{return self.clone();}match(self,other){(Self::Unknown,r)|(r,Self::Unknown)=>r.clone(),(Self::Instance(k),Self::Null)|(Self::Null,Self::Instance(k))|(Self::OptionalInstance(k),Self::Null)|(Self::Null,Self::OptionalInstance(k))=>Self::OptionalInstance(k.clone()),(Self::OptionalInstance(a),Self::Instance(z))|(Self::Instance(z),Self::OptionalInstance(a))if a==z=>Self::OptionalInstance(a.clone()),(Self::Scalar,Self::Null)|(Self::Null,Self::Scalar)=>Self::Scalar,_=>Self::Conflict}}
+ fn join_in(&self,other:&Self,h:&inheritance::Hierarchy)->Self{
+  let ordinary=self.join(other);if ordinary!=Self::Conflict{return ordinary;}
+  match(self,other){
+   (Self::Instance(a),Self::Instance(z))=>inheritance::common_source_class(h,a,z).map(Self::Instance).unwrap_or(Self::Conflict),
+   (Self::Instance(a)|Self::OptionalInstance(a),Self::Instance(z)|Self::OptionalInstance(z))=>inheritance::common_source_class(h,a,z).map(Self::OptionalInstance).unwrap_or(Self::Conflict),
+   (Self::ArrayOfInstances(a),Self::ArrayOfInstances(z))=>inheritance::common_source_class(h,a,z).map(Self::ArrayOfInstances).unwrap_or(Self::Conflict),
+   (Self::DictionaryOfInstances(a),Self::DictionaryOfInstances(z))=>inheritance::common_source_class(h,a,z).map(Self::DictionaryOfInstances).unwrap_or(Self::Conflict),_=>Self::Conflict
+  }
+ }
  fn element(&self)->Self{match self{Self::ArrayOfInstances(k)|Self::DictionaryOfInstances(k)=>Self::Instance(k.clone()),Self::Scalar=>Self::Scalar,_=>Self::Unknown}}
 }
 fn key(reference:&ClassRef)->Key{(reference.module,reference.name.clone())}
@@ -41,20 +52,23 @@ fn class_role(modules:&[Module],module:usize,v:&Value)->Role{
 }
 #[derive(Clone,Default)]
 struct Roles{
- fields:BTreeMap<(Key,String),Role>,args:BTreeMap<(Key,String,String),Role>,returns:BTreeMap<(Key,String),Role>,root_args:BTreeMap<(usize,String,String),Role>,root_returns:BTreeMap<(usize,String),Role>,root_functions:BTreeSet<(usize,String)>,evidence:Vec<Value>,path_fields:BTreeSet<(Key,String)>,
+ fields:BTreeMap<(Key,String),Role>,args:BTreeMap<(Key,String,String),Role>,returns:BTreeMap<(Key,String),Role>,root_args:BTreeMap<(usize,String,String),Role>,root_returns:BTreeMap<(usize,String),Role>,root_functions:BTreeSet<(usize,String)>,evidence:Vec<Value>,path_fields:BTreeSet<(Key,String)>,hierarchy:inheritance::Hierarchy,
 }
 impl Roles{
- fn field(&self,class:&Key,field:&str)->Role{self.fields.get(&(class.clone(),field.into())).cloned().unwrap_or(Role::Unknown)}
+ fn field(&self,class:&Key,field:&str)->Role{self.hierarchy.get(class).into_iter().flatten().find_map(|owner|self.fields.get(&(owner.clone(),field.into())).cloned()).or_else(||self.fields.get(&(class.clone(),field.into())).cloned()).unwrap_or(Role::Unknown)}
  fn arg(&self,class:&Key,m:&str,arg:&str)->Role{self.args.get(&(class.clone(),m.into(),arg.into())).cloned().unwrap_or(Role::Unknown)}
- fn result(&self,class:&Key,m:&str)->Role{self.returns.get(&(class.clone(),m.into())).cloned().unwrap_or(Role::Unknown)}
+ fn result(&self,class:&Key,m:&str)->Role{self.hierarchy.get(class).into_iter().flatten().find_map(|owner|self.returns.get(&(owner.clone(),m.into())).cloned()).or_else(||self.returns.get(&(class.clone(),m.into())).cloned()).unwrap_or(Role::Unknown)}
+ fn join(&self,a:&Role,z:&Role)->Role{a.join_in(z,&self.hierarchy)}
+ fn is_subclass(&self,actual:&Key,expected:&Key)->bool{inheritance::is_subclass(&self.hierarchy,actual,expected)}
  fn root_arg(&self,module:usize,name:&str,arg:&str)->Role{self.root_args.get(&(module,name.into(),arg.into())).cloned().unwrap_or(Role::Unknown)}
  fn root_result(&self,module:usize,name:&str)->Role{self.root_returns.get(&(module,name.into())).cloned().unwrap_or(Role::Unknown)}
 }
-fn refine<K:Ord+Clone>(map:&mut BTreeMap<K,Role>,id:K,role:Role)->bool{
- if role==Role::Unknown{return false;}let prior=map.get(&id).cloned().unwrap_or(Role::Unknown);let joined=prior.join(&role);if joined==prior{return false;}map.insert(id,joined);true
+fn refine<K:Ord+Clone>(map:&mut BTreeMap<K,Role>,id:K,role:Role,h:&inheritance::Hierarchy)->bool{
+ if role==Role::Unknown{return false;}let prior=map.get(&id).cloned().unwrap_or(Role::Unknown);let joined=prior.join_in(&role,h);if joined==prior{return false;}map.insert(id,joined);true
 }
 fn parameter_nodes(def:&Value)->Vec<&Value>{let a=&def["args"];["posonlyargs","args","kwonlyargs"].into_iter().flat_map(|key|a[key].as_array().into_iter().flatten()).collect()}
 fn method_symbol(modules:&[Module],class:&Key,m:&str)->String{let identity=sha(&format!("{}::{}::{m}",modules[class.0].module_name,class.1));fresh(&modules[class.0].source,&format!("identity_{}_{}_{}",class.1,m,&identity[..12]))}
+fn initializer_symbol(modules:&[Module],class:&Key)->String{let identity=sha(&format!("{}::{}::__init__::body",modules[class.0].module_name,class.1));fresh(&modules[class.0].source,&format!("identity_initializer_{}_{}",class.1,&identity[..12]))}
 fn root_symbol(module:&Module,name:&str)->String{fresh(&module.source,&format!("identity_root_{name}"))}
 fn root_declaration<'a>(modules:&'a[Module],module:usize,symbol:&str)->Option<&'a Value>{let rows=modules.get(module)?.body.iter().filter(|r|k(r)=="FunctionDef"&&r["name"]==symbol).collect::<Vec<_>>();match rows.as_slice(){[row]=>Some(*row),_=>None}}
 fn resolve_root(modules:&[Module],current:usize,expression:&Value)->Option<(usize,String)>{
@@ -76,7 +90,7 @@ fn local_role_slots(definition:&Value,env:&mut BTreeMap<String,Role>){walk(&defi
 fn resolve_ctor(modules:&[Module],classes:&BTreeMap<Key,Class>,module:usize,func:&Value)->Option<Key>{let r=key(&resolve_class(modules,module,func)?);classes.contains_key(&r).then_some(r)}
 fn plain_literal(v:&Value)->bool{matches!(k(v),"Constant"|"UnaryOp")&&literal(v).is_some()}
 fn aggregate_role(values:&[Value],kind:&str,env:&BTreeMap<String,Role>,module:usize,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles)->Role{
- let mut ty=Role::Unknown;for value in values{ty=ty.join(&expr_role(value,env,module,modules,classes,roles));}
+ let mut ty=Role::Unknown;for value in values{ty=roles.join(&ty,&expr_role(value,env,module,modules,classes,roles));}
  match ty{Role::Instance(class)=>if kind=="array"{Role::ArrayOfInstances(class)}else{Role::DictionaryOfInstances(class)},Role::Scalar=>Role::Scalar,_=>Role::Unknown}
 }
 fn expr_role(v:&Value,env:&BTreeMap<String,Role>,module:usize,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles)->Role{
@@ -85,7 +99,7 @@ fn expr_role(v:&Value,env:&BTreeMap<String,Role>,module:usize,modules:&[Module],
   "Constant" if v["value"].is_null()=>Role::Null,
   "Attribute"=>{
    let parent=expr_role(&v["value"],env,module,modules,classes,roles);let Some(class)=parent.instance()else{return Role::Unknown;};let field=v["attr"].as_str().unwrap_or("");
-   if classes.get(class).and_then(|c|c.methods.get(field)).is_some_and(|m|m.property){roles.result(class,field)}else{roles.field(class,field)}
+   if inheritance::method(&roles.hierarchy,classes,class,field).is_some_and(|(_,m)|m.property){roles.result(class,field)}else{roles.field(class,field)}
   },
   "Call"=>{
    if source_global_callable(env,&v["func"]){if let Some(class)=resolve_ctor(modules,classes,module,&v["func"]){return Role::Instance(class);}if let Some((source,name))=resolve_root(modules,module,&v["func"]){return roles.root_result(source,&name);}}
@@ -98,26 +112,26 @@ fn expr_role(v:&Value,env:&BTreeMap<String,Role>,module:usize,modules:&[Module],
   "Subscript"=>expr_role(&v["value"],env,module,modules,classes,roles).element(),
   "List"|"Tuple"=>aggregate_role(v["elts"].as_array().map(Vec::as_slice).unwrap_or(&[]),"array",env,module,modules,classes,roles),
   "Dict"=>aggregate_role(v["values"].as_array().map(Vec::as_slice).unwrap_or(&[]),"record",env,module,modules,classes,roles),
-  "IfExp"=>expr_role(&v["body"],env,module,modules,classes,roles).join(&expr_role(&v["orelse"],env,module,modules,classes,roles)),
-  "BoolOp"=>v["values"].as_array().into_iter().flatten().fold(Role::Unknown,|a,x|a.join(&expr_role(x,env,module,modules,classes,roles))),
+  "IfExp"=>roles.join(&expr_role(&v["body"],env,module,modules,classes,roles),&expr_role(&v["orelse"],env,module,modules,classes,roles)),
+  "BoolOp"=>v["values"].as_array().into_iter().flatten().fold(Role::Unknown,|a,x|roles.join(&a,&expr_role(x,env,module,modules,classes,roles))),
   _=>if plain_literal(v)||matches!(k(v),"Compare"|"BinOp"|"UnaryOp"|"JoinedStr"){Role::Scalar}else{Role::Unknown}
  }
 }
 fn call_target(v:&Value,env:&BTreeMap<String,Role>,module:usize,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles)->Option<(Key,String)> {
  if k(v)!="Call"{return None;}
  if source_global_callable(env,&v["func"]){if let Some(class)=resolve_ctor(modules,classes,module,&v["func"]){return Some((class,"__init__".into()));}}
- if k(&v["func"])!="Attribute"{return None;}let class=expr_role(&v["func"]["value"],env,module,modules,classes,roles).instance()?.clone();let method=v["func"]["attr"].as_str()?.to_owned();classes.get(&class)?.methods.get(&method).filter(|m|!m.property)?;Some((class,method))
+ if k(&v["func"])!="Attribute"{return None;}let class=expr_role(&v["func"]["value"],env,module,modules,classes,roles).instance()?.clone();let method=v["func"]["attr"].as_str()?.to_owned();inheritance::method(&roles.hierarchy,classes,&class,&method).filter(|(_,m)|!m.property)?;Some((class,method))
 }
 fn seed_roles(modules:&[Module],classes:&BTreeMap<Key,Class>)->Roles{
- let mut roles=Roles::default();for(class,c)in classes{
+ let mut roles=Roles{hierarchy:inheritance::hierarchy(modules,classes),..Roles::default()};for(class,c)in classes{
   for(field,m)in &c.members{if let Some(r)=&m.nested{roles.fields.insert((class.clone(),field.clone()),Role::Instance(key(r)));}}
   for(method,m)in &c.methods{
-   for a in parameter_nodes(&m.definition){if let Some(arg)=a["arg"].as_str(){if arg==m.receiver{continue;}let role=class_role(modules,class.0,&a["annotation"]);refine(&mut roles.args,(class.clone(),method.clone(),arg.into()),role);}}
-   let result=class_role(modules,class.0,&m.definition["returns"]);refine(&mut roles.returns,(class.clone(),method.clone()),result);
-   walk(&m.definition["body"],&mut |node|{if k(node)=="AnnAssign"{if let Some(field)=attr(&node["target"],&m.receiver){let role=class_role(modules,class.0,&node["annotation"]);refine(&mut roles.fields,(class.clone(),field.into()),role);}}});
+   for a in parameter_nodes(&m.definition){if let Some(arg)=a["arg"].as_str(){if arg==m.receiver{continue;}let role=class_role(modules,class.0,&a["annotation"]);refine(&mut roles.args,(class.clone(),method.clone(),arg.into()),role,&roles.hierarchy);}}
+   let result=class_role(modules,class.0,&m.definition["returns"]);refine(&mut roles.returns,(class.clone(),method.clone()),result,&roles.hierarchy);
+   walk(&m.definition["body"],&mut |node|{if k(node)=="AnnAssign"{if let Some(field)=attr(&node["target"],&m.receiver){let role=class_role(modules,class.0,&node["annotation"]);refine(&mut roles.fields,(class.clone(),field.into()),role,&roles.hierarchy);}}});
   }
  }
- for(i,module)in modules.iter().enumerate(){for n in module.body.iter().filter(|n|k(n)=="FunctionDef"){let Some(symbol)=n["name"].as_str()else{continue;};for parameter in parameter_nodes(n){if let Some(arg)=parameter["arg"].as_str(){let role=class_role(modules,i,&parameter["annotation"]);refine(&mut roles.root_args,(i,symbol.into(),arg.into()),role);}}let role=class_role(modules,i,&n["returns"]);refine(&mut roles.root_returns,(i,symbol.into()),role);}}
+ for(i,module)in modules.iter().enumerate(){for n in module.body.iter().filter(|n|k(n)=="FunctionDef"){let Some(symbol)=n["name"].as_str()else{continue;};for parameter in parameter_nodes(n){if let Some(arg)=parameter["arg"].as_str(){let role=class_role(modules,i,&parameter["annotation"]);refine(&mut roles.root_args,(i,symbol.into(),arg.into()),role,&roles.hierarchy);}}let role=class_role(modules,i,&n["returns"]);refine(&mut roles.root_returns,(i,symbol.into()),role,&roles.hierarchy);}}
  roles
 }
 struct Inference<'a>{modules:&'a[Module],classes:&'a BTreeMap<Key,Class>,roles:&'a mut Roles,module:usize,context:Option<(Key,String)>,root_context:Option<(usize,String)>,changed:bool}
@@ -125,12 +139,25 @@ impl Inference<'_>{
  fn role(&self,v:&Value,env:&BTreeMap<String,Role>)->Role{expr_role(v,env,self.module,self.modules,self.classes,self.roles)}
  fn evidence(&mut self,relation:&str,node:&Value,roles:Value){let source=&self.modules[self.module];self.roles.evidence.push(json!({"actualOriginalSourcePath":source.path,"actualOriginalSourceSpan":span(&source.source,node),"actualIdentityRoleRelation":relation,"roles":roles}));}
  fn infer_call(&mut self,v:&Value,env:&BTreeMap<String,Role>){
-  if let Some((class,method))=call_target(v,env,self.module,self.modules,self.classes,self.roles){if let Some(m)=self.classes.get(&class).and_then(|c|c.methods.get(&method)){
-   let mut bound=vec![];for (arg,parameter)in v["args"].as_array().into_iter().flatten().zip(&m.arguments){bound.push((parameter.clone(),self.role(arg,env)));}for a in v["keywords"].as_array().into_iter().flatten(){if let Some(arg)=a["arg"].as_str(){if m.arguments.iter().any(|p|p==arg){bound.push((arg.to_owned(),self.role(&a["value"],env)));}}}
-   for(parameter,role)in bound{if role.contains_identity()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.args,(class.clone(),method.clone(),parameter.clone()),role.clone()){self.changed=true;self.evidence("original-call-argument-instance-role",v,json!({"callee":class,"method":method,"parameter":parameter,"role":role.evidence(self.modules)}));}}}
+  let mut declarations=BTreeSet::<(Key,String,usize)>::new();
+  if let Some((class,method))=call_target(v,env,self.module,self.modules,self.classes,self.roles){
+   let direct_constructor=resolve_ctor(self.modules,self.classes,self.module,&v["func"]).is_some();
+   if direct_constructor{if let Some((declaring,_))=inheritance::method(&self.roles.hierarchy,self.classes,&class,&method){declarations.insert((declaring,method,0));}}
+   else{for actual in self.roles.hierarchy.keys().filter(|a|self.roles.is_subclass(a,&class)){if let Some((declaring,_))=inheritance::method(&self.roles.hierarchy,self.classes,actual,&method){declarations.insert((declaring,method.clone(),0));}}}
+  }
+  if k(v)=="Call"&&k(&v["func"])=="Attribute"{let func=&v["func"];if let Some(method)=func["attr"].as_str(){
+   if let Some(class)=resolve_ctor(self.modules,self.classes,self.module,&func["value"]){if let Some((declaring,_))=inheritance::method(&self.roles.hierarchy,self.classes,&class,method){declarations.insert((declaring,method.into(),1));}}
+   let super_expr=&func["value"];if k(super_expr)=="Call"&&name(&super_expr["func"])==Some("super"){
+    let anchor=if super_expr["args"].as_array().is_some_and(Vec::is_empty){self.context.as_ref().map(|(class,_)|class.clone())}else{super_expr["args"].as_array().and_then(|a|a.first()).and_then(|a|resolve_ctor(self.modules,self.classes,self.module,a))};
+    if let Some(anchor)=anchor{for actual in self.roles.hierarchy.keys().filter(|a|self.roles.is_subclass(a,&anchor)){if let Some((declaring,_))=inheritance::super_method(&self.roles.hierarchy,self.classes,actual,&anchor,method){declarations.insert((declaring,method.into(),0));}}}
+   }
+  }}
+  for (class,method,skip) in declarations{if let Some(m)=self.classes.get(&class).and_then(|c|c.methods.get(&method)){
+   let mut bound=vec![];for (arg,parameter)in v["args"].as_array().into_iter().flatten().skip(skip).zip(&m.arguments){bound.push((parameter.clone(),self.role(arg,env)));}for a in v["keywords"].as_array().into_iter().flatten(){if let Some(arg)=a["arg"].as_str(){if m.arguments.iter().any(|p|p==arg){bound.push((arg.to_owned(),self.role(&a["value"],env)));}}}
+   for(parameter,role)in bound{if role.contains_identity()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.args,(class.clone(),method.clone(),parameter.clone()),role.clone(),&self.roles.hierarchy){self.changed=true;self.evidence("original-call-argument-instance-role",v,json!({"callee":class,"method":method,"parameter":parameter,"role":role.evidence(self.modules)}));}}}
   }}
   if k(v)=="Call"&&source_global_callable(env,&v["func"]){if let Some((module,name))=resolve_root(self.modules,self.module,&v["func"]){if let Some(target)=root_declaration(self.modules,module,&name){let mut bound=vec![];let positional=target["args"]["posonlyargs"].as_array().into_iter().flatten().chain(target["args"]["args"].as_array().into_iter().flatten());for (arg,parameter)in v["args"].as_array().into_iter().flatten().zip(positional){if let Some(p)=parameter["arg"].as_str(){bound.push((p.to_owned(),self.role(arg,env)));}}for a in v["keywords"].as_array().into_iter().flatten(){if let Some(p)=a["arg"].as_str(){if parameter_nodes(target).iter().any(|r|r["arg"]==p){bound.push((p.to_owned(),self.role(&a["value"],env)));}}}
-   for(parameter,role)in bound{if role.contains_identity()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.root_args,(module,name.clone(),parameter.clone()),role.clone()){self.changed=true;self.evidence("original-helper-call-argument-instance-role",v,json!({"calleeModule":self.modules[module].module_name,"callee":name,"parameter":parameter,"role":role.evidence(self.modules)}));}}}
+   for(parameter,role)in bound{if role.contains_identity()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.root_args,(module,name.clone(),parameter.clone()),role.clone(),&self.roles.hierarchy){self.changed=true;self.evidence("original-helper-call-argument-instance-role",v,json!({"calleeModule":self.modules[module].module_name,"callee":name,"parameter":parameter,"role":role.evidence(self.modules)}));}}}
   }}}
   if k(v)=="Call"&&k(&v["func"])=="Attribute"&&matches!(v["func"]["attr"].as_str(),Some("append"|"insert")){
    let target=&v["func"]["value"];if k(target)=="Attribute"{let parent=self.role(&target["value"],env);if let Some(class)=parent.instance(){if let Some(argument)=v["args"].as_array().and_then(|a|a.last()){if let Role::Instance(item)=self.role(argument,env){let field=target["attr"].as_str().unwrap_or("");let next=Role::ArrayOfInstances(item);let prior=self.roles.field(class,field);if matches!(prior,Role::Unknown|Role::Scalar)||prior==next{
@@ -143,15 +170,15 @@ impl Inference<'_>{
  fn scan_expr(&mut self,v:&Value,env:&BTreeMap<String,Role>){if !v.is_object(){return;}let mut children_nodes=children(v,&self.modules[self.module].source);for child in children_nodes.drain(..){self.scan_expr(child,env);}if k(v)=="Call"{self.infer_call(v,env);}}
  fn assign(&mut self,target:&Value,role:Role,env:&mut BTreeMap<String,Role>){
   if let Some(n)=name(target){env.insert(n.into(),role);return;}
-  if k(target)=="Attribute"{if let Some(class)=self.role(&target["value"],env).instance().cloned(){if let Some(field)=target["attr"].as_str(){if (role.contains_identity()||matches!(role,Role::Scalar|Role::Null))&&refine(&mut self.roles.fields,(class.clone(),field.into()),role.clone()){self.changed=true;self.evidence("original-receiver-assignment-instance-role",target,json!({"receiver":class,"member":field,"role":role.evidence(self.modules)}));}}}}
-  if k(target)=="Subscript"&&k(&target["value"])=="Attribute"{let receiver=&target["value"];if let Some(class)=self.role(&receiver["value"],env).instance().cloned(){if let Some(field)=receiver["attr"].as_str(){if let Role::Instance(item)=role{if self.classes.get(&class).and_then(|c|c.members.get(field)).and_then(|r|r.shape.as_ref()).is_some_and(|s|s["kind"]=="record"){let next=Role::DictionaryOfInstances(item);let prior=self.roles.field(&class,field);if prior!=next&&matches!(prior,Role::Unknown|Role::Scalar){let assigned=if prior==Role::Scalar{Role::Conflict}else{next};self.roles.fields.insert((class,field.into()),assigned);self.changed=true;}}}}}}
+  if k(target)=="Attribute"{if let Some(class)=self.role(&target["value"],env).instance().cloned(){if let Some(field)=target["attr"].as_str(){if (role.contains_identity()||matches!(role,Role::Scalar|Role::Null))&&refine(&mut self.roles.fields,(class.clone(),field.into()),role.clone(),&self.roles.hierarchy){self.changed=true;self.evidence("original-receiver-assignment-instance-role",target,json!({"receiver":class,"member":field,"role":role.evidence(self.modules)}));}}}}
+  if k(target)=="Subscript"&&k(&target["value"])=="Attribute"{let receiver=&target["value"];if let Some(class)=self.role(&receiver["value"],env).instance().cloned(){if let Some(field)=receiver["attr"].as_str(){if let Role::Instance(item)=role{if inheritance::member(&self.roles.hierarchy,self.classes,&class,field).and_then(|r|r.shape.as_ref()).is_some_and(|s|s["kind"]=="record"){let next=Role::DictionaryOfInstances(item);let prior=self.roles.field(&class,field);if prior!=next&&matches!(prior,Role::Unknown|Role::Scalar){let assigned=if prior==Role::Scalar{Role::Conflict}else{next};self.roles.fields.insert((class,field.into()),assigned);self.changed=true;}}}}}}
  }
  fn block(&mut self,nodes:&Value,env:&mut BTreeMap<String,Role>){
   for node in nodes.as_array().into_iter().flatten(){match k(node){
    "Assign"|"AnnAssign"=>{let v=&node["value"];self.scan_expr(v,env);let role=self.role(v,env);let targets=if k(node)=="Assign"{node["targets"].as_array().map(|a|a.iter().collect::<Vec<_>>()).unwrap_or_default()}else{vec![&node["target"]]};for target in targets{self.assign(target,role.clone(),env);}},
-   "Return"=>{let value=&node["value"];self.scan_expr(value,env);let role=if value.is_null(){Role::Null}else{self.role(value,env)};if let Some((class,method))=&self.context{if role.contains_identity()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.returns,(class.clone(),method.clone()),role.clone()){self.changed=true;let context=json!({"class":class,"method":method,"role":role.evidence(self.modules)});self.evidence("original-method-return-instance-role",node,context);}}}if let Some((module,name))=&self.root_context{if role.contains_identity()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.root_returns,(*module,name.clone()),role.clone()){self.changed=true;let context=json!({"module":self.modules[*module].module_name,"function":name,"role":role.evidence(self.modules)});self.evidence("original-helper-return-instance-role",node,context);}}}},
-   "If"=>{self.scan_expr(&node["test"],env);let mut yes=env.clone();let mut no=env.clone();self.block(&node["body"],&mut yes);self.block(&node["orelse"],&mut no);for n in yes.keys().chain(no.keys()).cloned().collect::<BTreeSet<_>>(){let a=yes.get(&n).unwrap_or(&Role::Unknown);let z=no.get(&n).unwrap_or(&Role::Unknown);env.insert(n,a.join(z));}},
-   "For"=>{self.scan_expr(&node["iter"],env);let role=self.role(&node["iter"],env);let mut body=env.clone();if let Some(n)=name(&node["target"]){body.insert(n.into(),role.element());}self.block(&node["body"],&mut body);for n in env.keys().cloned().collect::<Vec<_>>(){if let Some(r)=body.get(&n){let next=env[&n].join(r);env.insert(n,next);}}},
+   "Return"=>{let value=&node["value"];self.scan_expr(value,env);let role=if value.is_null(){Role::Null}else{self.role(value,env)};if let Some((class,method))=&self.context{if role.contains_identity()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.returns,(class.clone(),method.clone()),role.clone(),&self.roles.hierarchy){self.changed=true;let context=json!({"class":class,"method":method,"role":role.evidence(self.modules)});self.evidence("original-method-return-instance-role",node,context);}}}if let Some((module,name))=&self.root_context{if role.contains_identity()||matches!(role,Role::Scalar|Role::Null){if refine(&mut self.roles.root_returns,(*module,name.clone()),role.clone(),&self.roles.hierarchy){self.changed=true;let context=json!({"module":self.modules[*module].module_name,"function":name,"role":role.evidence(self.modules)});self.evidence("original-helper-return-instance-role",node,context);}}}},
+   "If"=>{self.scan_expr(&node["test"],env);let mut yes=env.clone();let mut no=env.clone();self.block(&node["body"],&mut yes);self.block(&node["orelse"],&mut no);for n in yes.keys().chain(no.keys()).cloned().collect::<BTreeSet<_>>(){let a=yes.get(&n).unwrap_or(&Role::Unknown);let z=no.get(&n).unwrap_or(&Role::Unknown);env.insert(n,self.roles.join(a,z));}},
+   "For"=>{self.scan_expr(&node["iter"],env);let role=self.role(&node["iter"],env);let mut body=env.clone();if let Some(n)=name(&node["target"]){body.insert(n.into(),role.element());}self.block(&node["body"],&mut body);for n in env.keys().cloned().collect::<Vec<_>>(){if let Some(r)=body.get(&n){let next=self.roles.join(&env[&n],r);env.insert(n,next);}}},
    "Expr"=>self.scan_expr(&node["value"],env),
    _=>for child in children(node,&self.modules[self.module].source){self.scan_expr(child,env);}
   }}
@@ -162,11 +189,11 @@ fn acquire_roles(modules:&[Module],classes:&BTreeMap<Key,Class>,b:&mut Budget,c:
  let mut roles=seed_roles(modules,classes);loop{let mut changed=false;
   for(class,cl)in classes{for(m,method)in &cl.methods{halt(b,c)?;let mut env=BTreeMap::from([(method.receiver.clone(),Role::Instance(class.clone()))]);for parameter in &method.arguments{env.insert(parameter.clone(),roles.arg(class,m,parameter));}local_role_slots(&method.definition,&mut env);
    let mut scan=Inference{modules,classes,roles:&mut roles,module:class.0,context:Some((class.clone(),m.clone())),root_context:None,changed:false};scan.block(&method.definition["body"],&mut env);changed|=scan.changed;
-   if roles.result(class,m).contains_identity()&&!guaranteed_exit(&method.definition["body"]){changed|=refine(&mut roles.returns,(class.clone(),m.clone()),Role::Null);}
+   if roles.result(class,m).contains_identity()&&!guaranteed_exit(&method.definition["body"]){changed|=refine(&mut roles.returns,(class.clone(),m.clone()),Role::Null,&roles.hierarchy);}
   }}
   for(i,module)in modules.iter().enumerate(){for node in module.body.iter().filter(|n|k(n)=="FunctionDef"){halt(b,c)?;let Some(symbol)=node["name"].as_str()else{continue;};let mut env=BTreeMap::new();for a in parameter_nodes(node){if let Some(arg)=a["arg"].as_str(){env.insert(arg.into(),roles.root_arg(i,symbol,arg));}}local_role_slots(node,&mut env);
    let mut scan=Inference{modules,classes,roles:&mut roles,module:i,context:None,root_context:Some((i,symbol.into())),changed:false};scan.block(&node["body"],&mut env);changed|=scan.changed;
-   if roles.root_result(i,symbol).contains_identity()&&!guaranteed_exit(&node["body"]){changed|=refine(&mut roles.root_returns,(i,symbol.into()),Role::Null);}
+   if roles.root_result(i,symbol).contains_identity()&&!guaranteed_exit(&node["body"]){changed|=refine(&mut roles.root_returns,(i,symbol.into()),Role::Null,&roles.hierarchy);}
   }}
   if !changed{break;}
  }
@@ -203,6 +230,14 @@ struct IdentityLower<'a>{
 }
 impl IdentityLower<'_>{
  fn source(&self)->&str{&self.modules[self.module].source}
+ fn original_builtin(&self,symbol:&str)->bool{
+  if self.env.contains_key(symbol){return false;}let mut shadowed=false;
+  for statement in &self.modules[self.module].body{match k(statement){
+   "FunctionDef"|"AsyncFunctionDef"|"ClassDef"=>shadowed|=statement["name"]==symbol,
+   "Import"|"ImportFrom"=>for a in statement["names"].as_array().into_iter().flatten(){let source=a["name"].as_str().unwrap_or("");let local=a["asname"].as_str().unwrap_or_else(||if k(statement)=="Import"{source.split('.').next().unwrap_or(source)}else{source});shadowed|=source=="*"||local==symbol;},
+   _=>walk(statement,&mut |part|{if name(part)==Some(symbol)&&k(&part["ctx"])=="Store"{shadowed=true;}}),
+  }}!shadowed
+ }
  fn fresh(&mut self,tag:&str)->String{self.serial+=1;fresh(self.source(),&format!("shared_identity_{tag}_{}",self.serial))}
  fn role(&self,v:&Value)->Role{self.shared_callable_role(v).unwrap_or_else(||expr_role(v,&self.env,self.module,self.modules,self.classes,self.roles))}
  fn line(lines:&mut Vec<String>,depth:usize,text:&str){lines.push(format!("{}{text}","    ".repeat(depth)));}
@@ -223,8 +258,7 @@ impl IdentityLower<'_>{
   let symbol=method_symbol(self.modules,class,m);if class.0!=self.module{self.imports.insert((self.modules[class.0].module_name.clone(),symbol.clone()));}Ok(symbol)
  }
  fn invoke(&mut self,class:&Key,m:&str,receiver:Option<&str>,args:Vec<String>,pre:&mut Vec<String>)->R<String>{
-  let function=self.method_name(class,m)?;let mut values=vec![self.heap.clone()];if let Some(receiver)=receiver{self.require_handle(receiver,pre);values.push(receiver.into());}values.extend(args);
-  let result=self.fresh("call_receipt");pre.push(format!("{result} = {function}({})",values.join(", ")));pre.push(format!("{} = {result}['heap']",self.heap));pre.push(format!("{} = {} + {result}['trace']",self.trace,self.trace));self.propagate_shared_exception(&result,pre);Ok(format!("{result}['result']"))
+  if let Some(receiver)=receiver{self.invoke_dynamic(class,m,receiver,args,pre)}else if m=="__init__"{self.invoke_constructor(class,args,pre)}else{Err("E_SCOPE: original non-constructor missing actual receiver".into())}
  }
  fn invoke_root(&mut self,module:usize,name:&str,args:Vec<String>,pre:&mut Vec<String>)->R<String>{
   let function=root_symbol(&self.modules[module],name);if module!=self.module{self.imports.insert((self.modules[module].module_name.clone(),function.clone()));}
@@ -255,10 +289,10 @@ impl IdentityLower<'_>{
  }
  fn class_field_target<'a>(&self,target:&'a Value)->Option<(&'a Value,Key,String)>{if k(target)!="Attribute"{return None;}let class=self.role(&target["value"]).instance()?.clone();let field=target["attr"].as_str()?.to_owned();Some((&target["value"],class,field))}
  fn collection_target<'a>(&self,target:&'a Value)->Option<(&'a Value,Key,String,Role)>{
-  if k(target)!="Attribute"{return None;}let owner=self.role(&target["value"]).instance()?.clone();let field=target["attr"].as_str()?.to_owned();let role=self.roles.field(&owner,&field);let shape=self.classes.get(&owner)?.members.get(&field)?.shape.as_ref().and_then(|s|s["kind"].as_str());
+  if k(target)!="Attribute"{return None;}let owner=self.role(&target["value"]).instance()?.clone();let field=target["attr"].as_str()?.to_owned();let role=self.roles.field(&owner,&field);let shape=inheritance::member(&self.roles.hierarchy,self.classes,&owner,&field)?.shape.as_ref().and_then(|s|s["kind"].as_str());
   if matches!(role,Role::ArrayOfInstances(_)|Role::DictionaryOfInstances(_))||matches!(shape,Some("array"|"record")){Some((&target["value"],owner,field,role))}else{None}
  }
- fn collection_kind(&self,owner:&Key,field:&str,role:&Role)->Option<&str>{match role{Role::ArrayOfInstances(_)=>Some("array"),Role::DictionaryOfInstances(_)=>Some("record"),_=>self.classes.get(owner)?.members.get(field)?.shape.as_ref()?["kind"].as_str()}}
+ fn collection_kind(&self,owner:&Key,field:&str,role:&Role)->Option<&str>{match role{Role::ArrayOfInstances(_)=>Some("array"),Role::DictionaryOfInstances(_)=>Some("record"),_=>inheritance::member(&self.roles.hierarchy,self.classes,owner,field)?.shape.as_ref()?["kind"].as_str()}}
  fn collection_index(&mut self,values:&str,raw:&str,pre:&mut Vec<String>,clamp:bool)->String{
   let numeric=self.fresh("collection_numeric_index");Self::block_lines(pre,&format!("type({raw}) is bool"),vec![format!("{numeric} = 1 if {raw} else 0")],vec![format!("if type({raw}) is not int:"),"    raise TypeError('original shared collection index not integer')".into(),format!("{numeric} = {raw}")]);
   let index=self.fresh("collection_index");pre.push(format!("{index} = {numeric} if {numeric} >= 0 else len({values}) + {numeric}"));
@@ -273,13 +307,14 @@ impl IdentityLower<'_>{
   // callable and receiver source, independently of class-handle roles.
   if let Some(value)=self.shared_resource_expression(v,pre)?{return Ok(value);}
   if let Some(value)=self.shared_callable_call(v,pre)?{return Ok(value);}
+  if let Some(value)=self.source_type_comparison(v,pre)?{return Ok(value);}
   if self.shared_resource_handle(v){return Err("E_SCOPE: original file handle escapes admitted source resource operations".into());}
   if self.role(v)==Role::Conflict{return Err("E_SCOPE: original expression has contradictory acquired instance/value identity roles".into());}
   match k(v){
    "Name"|"Constant"=>text(self.source(),v).map(str::to_owned).ok_or("E_SCOPE: exact source identity operand bytes".into()),
    "Attribute"=>{
     let target=self.role(&v["value"]);if let Some(class)=target.instance().cloned(){let field=v["attr"].as_str().ok_or("E_SCOPE: original instance attribute name")?.to_owned();let receiver=self.materialize(&v["value"],pre)?;
-     if let Some(method)=self.classes.get(&class).and_then(|c|c.methods.get(&field)){if method.property{return self.invoke(&class,&field,Some(&receiver),vec![],pre);}return Err("E_SCOPE: escaped original bound method requires a first-class identity callable".into());}
+     if let Some((_,method))=self.declared_method(&class,&field){if method.property{return self.invoke(&class,&field,Some(&receiver),vec![],pre);}return Err("E_SCOPE: escaped original bound method requires a first-class identity callable".into());}
      return Ok(self.checked_field(&receiver,&field,pre));
     }
     if target.contains_identity(){return Err("E_SCOPE: original dynamic attribute of reference collection unresolved".into());}
@@ -288,10 +323,11 @@ impl IdentityLower<'_>{
     if dotted(v).is_some(){return text(self.source(),v).map(str::to_owned).ok_or("E_SCOPE: exact original qualified source value".into());}Err("E_SCOPE: original dynamic attribute receiver role unresolved".into())
    },
    "Call"=>{
+    if let Some(value)=self.super_call(v,pre)?{return Ok(value);}if let Some(value)=self.explicit_class_call(v,pre)?{return Ok(value);}if let Some(value)=self.source_isinstance(v,pre)?{return Ok(value);}
     if source_global_callable(&self.env,&v["func"]){if let Some(class)=resolve_ctor(self.modules,self.classes,self.module,&v["func"]){let args=self.arguments_shared(v,pre)?;return self.invoke(&class,"__init__",None,args,pre);}if let Some((module,name))=resolve_root(self.modules,self.module,&v["func"]){if self.roles.root_functions.contains(&(module,name.clone())){let args=self.arguments_shared(v,pre)?;return self.invoke_root(module,&name,args,pre);}}}
     if k(&v["func"])=="Attribute"{
      let action=v["func"]["attr"].as_str().ok_or("E_SCOPE: original method name")?.to_owned();let receiver_node=&v["func"]["value"];
-     if let Some(class)=self.role(receiver_node).instance().cloned(){let Some(method)=self.classes.get(&class).and_then(|c|c.methods.get(&action))else{return Err("E_SCOPE: unresolved original instance method dispatch".into());};if method.property||action=="__init__"{return Err("E_SCOPE: original property callable or explicit constructor reinitialization requires dedicated lifecycle binding".into());}
+     if let Some(class)=self.role(receiver_node).instance().cloned(){if !self.has_receiver_method(&class,&action,false){return Err("E_SCOPE: unresolved original instance method dispatch".into());}if self.declared_method(&class,&action).is_some_and(|(_,method)|method.property){return Err("E_SCOPE: original property result requires callable identity".into());}
       // Receiver identity is evaluated and captured before arguments. A
       // later argument may mutate or replace a member pointing at it; the
       // captured handle still names the original object, exactly as Python.
@@ -302,8 +338,8 @@ impl IdentityLower<'_>{
     // Ordinary source-owned value functions may be retained by the exact
     // repository linker. Do not pass reference handles into a helper whose
     // original object dispatch was not qualified by this mechanism.
-    if name(&v["func"])==Some("bool")&&v["args"].as_array().is_some_and(|a|a.len()==1)&&v["keywords"].as_array().is_some_and(Vec::is_empty){let r=self.role(&v["args"][0]);if r.instance().is_some(){let a=self.materialize(&v["args"][0],pre)?;return self.truth(&a,&r);}}
-    if name(&v["func"])==Some("len")&&v["args"].as_array().is_some_and(|a|a.len()==1)&&v["keywords"].as_array().is_some_and(Vec::is_empty){if let Some(class)=self.role(&v["args"][0]).instance().cloned(){if self.classes.get(&class).is_some_and(|c|c.methods.contains_key("__len__")){let receiver=self.materialize(&v["args"][0],pre)?;return self.invoke(&class,"__len__",Some(&receiver),vec![],pre);}return Err("E_SCOPE: original instance does not establish a length protocol".into());}}
+    if name(&v["func"])==Some("bool")&&v["args"].as_array().is_some_and(|a|a.len()==1)&&v["keywords"].as_array().is_some_and(Vec::is_empty){let r=self.role(&v["args"][0]);if r.instance().is_some(){let a=self.materialize(&v["args"][0],pre)?;return self.truth(&a,&r,pre);}}
+    if name(&v["func"])==Some("len")&&v["args"].as_array().is_some_and(|a|a.len()==1)&&v["keywords"].as_array().is_some_and(Vec::is_empty){if let Some(class)=self.role(&v["args"][0]).instance().cloned(){if self.has_receiver_method(&class,"__len__",false){let receiver=self.materialize(&v["args"][0],pre)?;return self.source_length(&receiver,&class,pre);}return Err("E_SCOPE: original instance does not establish a length protocol".into());}}
     let has_refs=v["args"].as_array().into_iter().flatten().chain(v["keywords"].as_array().into_iter().flatten().map(|r|&r["value"])).any(|a|self.role(a).contains_identity());
     let original_name=dotted(&v["func"]).ok_or("E_SCOPE: original shared object dynamic callable unresolved")?;if !source_global_callable(&self.env,&v["func"]){return Err("E_SCOPE: original lexical value shadows an unresolved callable".into());}
     if has_refs&&!(original_name.len()==1&&matches!(original_name[0].as_str(),"len"|"bool")){return Err("E_SCOPE: unresolved source helper accepts class identity handles without a native source boundary".into());}
@@ -312,7 +348,7 @@ impl IdentityLower<'_>{
    "BinOp"=>{let left=self.role(&v["left"]);let right=self.role(&v["right"]);let op=Self::operator(&v["op"]).ok_or("E_SCOPE: unsupported original shared object binary operator")?;
     if left.instance().is_some()||right.instance().is_some(){return Err("E_SCOPE: original overloaded instance arithmetic needs exact special method semantics".into());}
     let a=self.materialize(&v["left"],pre)?;let z=self.materialize(&v["right"],pre)?;Ok(format!("({a}) {op} ({z})"))},
-   "UnaryOp"=>{if self.role(&v["operand"]).instance().is_some(){if k(&v["op"])=="Not"{let class=self.role(&v["operand"]).instance().cloned().unwrap();if self.classes.get(&class).is_some_and(|c|c.methods.contains_key("__bool__")||c.methods.contains_key("__len__")){return Err("E_SCOPE: custom source object truthiness requires original special-method dispatch".into());}let value=self.materialize(&v["operand"],pre)?;let role=self.role(&v["operand"]);let truth=self.truth(&value,&role)?;return Ok(format!("not ({truth})"));}return Err("E_SCOPE: unsupported original instance unary operator".into());}
+   "UnaryOp"=>{if self.role(&v["operand"]).instance().is_some(){if k(&v["op"])=="Not"{let value=self.materialize(&v["operand"],pre)?;let role=self.role(&v["operand"]);let truth=self.truth(&value,&role,pre)?;return Ok(format!("not ({truth})"));}return Err("E_SCOPE: unsupported original instance unary operator".into());}
     let value=self.materialize(&v["operand"],pre)?;let op=match k(&v["op"]){"Not"=>"not ","USub"=>"-","UAdd"=>"+",_=>return Err("E_SCOPE: unsupported original unary source operator".into())};Ok(format!("{op}({value})"))},
    "Compare"=>{let comparisons=v["comparators"].as_array().filter(|a|!a.is_empty()).ok_or("E_SCOPE: original comparison operands")?;let ops=v["ops"].as_array().filter(|a|a.len()==comparisons.len()).ok_or("E_SCOPE: original comparator sequence")?;
     let mut left=self.materialize(&v["left"],pre)?;let mut left_role=self.role(&v["left"]);let result=self.fresh("comparison_result");
@@ -320,9 +356,9 @@ impl IdentityLower<'_>{
     Ok(result)},
    "BoolOp"=>{
     let rows=v["values"].as_array().filter(|a|a.len()>=2).ok_or("E_SCOPE: original lazy expression operands")?;let and=match k(&v["op"]){"And"=>true,"Or"=>false,_=>return Err("E_SCOPE: invalid original Boolean connective".into())};let result=self.fresh("boolean_result");let first=self.materialize(&rows[0],pre)?;pre.push(format!("{result} = {first}"));
-    let mut role=self.role(&rows[0]);for(i,row)in rows[1..].iter().enumerate(){let truth=self.truth(&result,&role)?;let mut body=vec![];let value=self.materialize(row,&mut body)?;body.push(format!("{result} = {value}"));let indent="    ".repeat(i);pre.push(format!("{indent}if {}:",if and{truth}else{format!("not ({truth})")}));pre.extend(body.into_iter().map(|line|format!("{indent}    {line}")));role=self.role(row);}
+    let mut role=self.role(&rows[0]);for(i,row)in rows[1..].iter().enumerate(){let mut truth_pre=vec![];let truth=self.truth(&result,&role,&mut truth_pre)?;let mut body=vec![];let value=self.materialize(row,&mut body)?;body.push(format!("{result} = {value}"));let indent="    ".repeat(i);pre.extend(truth_pre.into_iter().map(|line|format!("{indent}{line}")));pre.push(format!("{indent}if {}:",if and{truth}else{format!("not ({truth})")}));pre.extend(body.into_iter().map(|line|format!("{indent}    {line}")));role=self.role(row);}
     Ok(result)},
-   "IfExp"=>{let role=self.role(&v["test"]);let condition=self.materialize(&v["test"],pre)?;let test=self.truth(&condition,&role)?;let result=self.fresh("conditional_result");let mut yes=vec![];let a=self.materialize(&v["body"],&mut yes)?;yes.push(format!("{result} = {a}"));let mut no=vec![];let z=self.materialize(&v["orelse"],&mut no)?;no.push(format!("{result} = {z}"));Self::block_lines(pre,&test,yes,no);Ok(result)},
+   "IfExp"=>{let role=self.role(&v["test"]);let condition=self.materialize(&v["test"],pre)?;let test=self.truth(&condition,&role,pre)?;let result=self.fresh("conditional_result");let mut yes=vec![];let a=self.materialize(&v["body"],&mut yes)?;yes.push(format!("{result} = {a}"));let mut no=vec![];let z=self.materialize(&v["orelse"],&mut no)?;no.push(format!("{result} = {z}"));Self::block_lines(pre,&test,yes,no);Ok(result)},
    "Subscript"=>{if self.role(&v["value"]).instance().is_some(){return Err("E_SCOPE: original custom object subscript requires exact special method".into());}let a=self.materialize(&v["value"],pre)?;let z=self.materialize(&v["slice"],pre)?;Ok(format!("{a}[{z}]"))},
    "List"|"Tuple"=>{let mut items=vec![];for row in v["elts"].as_array().ok_or("E_SCOPE: original collection operands")?{if k(row)=="Starred"{return Err("E_SCOPE: dynamic shared object collection expansion unresolved".into());}items.push(self.materialize_shared_reference(row,pre)?);}Ok(if k(v)=="List"{format!("[{}]",items.join(", "))}else if items.is_empty(){"()".into()}else{format!("({},)",items.join(", "))})},
    "Dict"=>{let keys=v["keys"].as_array().ok_or("E_SCOPE: original dictionary keys")?;let values=v["values"].as_array().filter(|a|a.len()==keys.len()).ok_or("E_SCOPE: original dictionary values")?;let result=self.fresh("dictionary_value");pre.push(format!("{result} = {{}}"));for(key,value)in keys.iter().zip(values){if key.is_null(){let value=self.materialize(value,pre)?;pre.push(format!("{result} = {{**{result}, **({value})}}"));}else{if self.role(key).contains_identity(){return Err("E_SCOPE: original object reference as dictionary key requires a non-JSON key representation".into());}let key=self.materialize(key,pre)?;let value=self.materialize_shared_reference(value,pre)?;pre.push(format!("{result} = {{**{result}, {key}: {value}}}"));}}Ok(result)},
@@ -335,13 +371,13 @@ impl IdentityLower<'_>{
    }
   }
  }
- fn truth(&self,value:&str,role:&Role)->R<String>{
-  if let Some(class)=role.instance(){if self.classes.get(class).is_some_and(|c|c.methods.contains_key("__bool__")||c.methods.contains_key("__len__")){return Err("E_SCOPE: source custom instance truth requires original special-method dispatch".into());}Ok(if matches!(role,Role::OptionalInstance(_)){format!("({value}) is not None")}else{"True".into()})}else if *role==Role::Conflict{Err("E_SCOPE: conflicting source truthiness identity role".into())}else{Ok(value.into())}
+ fn truth(&mut self,value:&str,role:&Role,pre:&mut Vec<String>)->R<String>{
+  if let Some(class)=role.instance(){self.source_truth(value,class,pre)}else if *role==Role::Conflict{Err("E_SCOPE: conflicting source truthiness identity role".into())}else{Ok(value.into())}
  }
  fn assign_target(&mut self,target:&Value,value:&str,role:Role,pre:&mut Vec<String>)->R<()> {
   if let Some(name)=name(target){self.callables.remove(name);if role.instance().is_none(){self.mutable_locals.insert(name.into());}else{self.mutable_locals.remove(name);}self.env.insert(name.into(),role);pre.push(format!("{name} = ({value})"));return Ok(());}
-  if let Some((receiver,class,field))=self.class_field_target(target){if self.classes.get(&class).and_then(|c|c.methods.get(&field)).is_some_and(|m|m.property){return Err("E_SCOPE: source property assignment requires actual setter identity dispatch".into());}
-   let expected=self.roles.field(&class,&field);if expected.contains_identity()&&expected.join(&role)!=expected&&role!=Role::Unknown{return Err("E_SCOPE: source identity member assignment conflicts with acquired original role".into());}
+  if let Some((receiver,class,field))=self.class_field_target(target){if self.declared_method(&class,&field).is_some_and(|(_,m)|m.property){return Err("E_SCOPE: source property assignment requires actual setter identity dispatch".into());}
+   let expected=self.roles.field(&class,&field);if expected.contains_identity()&&self.roles.join(&expected,&role)!=expected&&role!=Role::Unknown{return Err("E_SCOPE: source identity member assignment conflicts with acquired original role".into());}
    let handle=self.materialize(receiver,pre)?;self.require_handle(&handle,pre);let update=self.set_field(&handle,&field,value);pre.push(update);return Ok(());
   }
   if self.mutable_collection_assignment(target,value,pre)?{return Ok(());}
@@ -372,21 +408,21 @@ impl IdentityLower<'_>{
     if self.mutable_collection_augmented(target,&node["value"],op,&mut pre)?{}
     else if let Some((receiver,_,field))=self.class_field_target(target){let handle=self.materialize(receiver,&mut pre)?;let before=self.fresh("previous_member");let old=self.checked_field(&handle,&field,&mut pre);pre.push(format!("{before} = {old}"));let right=self.materialize(&node["value"],&mut pre)?;let update=self.set_field(&handle,&field,&format!("{before} {op} ({right})"));pre.push(update);}
     else if let Some(name)=name(target){let before=self.materialize(target,&mut pre)?;let right=self.materialize(&node["value"],&mut pre)?;pre.push(format!("{name} = ({before}) {op} ({right})"));}else{return Err("E_SCOPE: original augmented indexed shared member needs exact index ownership".into());}for p in pre{Self::line(lines,depth,&p);}},
-   "Return"=>{let mut pre=vec![];let value=&node["value"];if self.constructor&&!value.is_null()&&!(k(value)=="Constant"&&value["value"].is_null()){return Err("E_SCOPE: original constructor returned non-None source value".into());}
+   "Return"=>{let mut pre=vec![];let value=&node["value"];if (self.constructor||self.method.is_some_and(|m|m.symbol=="__init__"))&&!value.is_null()&&!(k(value)=="Constant"&&value["value"].is_null()){return Err("E_SCOPE: original constructor returned non-None source value".into());}
     let mut provenance=None;let result=if value.is_null(){"None".into()}else if self.root.is_some()&&k(value)=="Attribute"{
      let role=self.role(&value["value"]);if let Some(class)=role.instance().cloned(){let field=value["attr"].as_str().ok_or("E_SCOPE: original root returned member name")?.to_owned();
-      if self.classes.get(&class).and_then(|c|c.methods.get(&field)).is_none(){let handle=self.materialize(&value["value"],&mut pre)?;let selected=self.checked_field(&handle,&field,&mut pre);let result=self.fresh("direct_returned_member");pre.push(format!("{result} = {selected}"));provenance=Some(format!("{{'kind':'original-direct-instance-member-result','receiver':{handle},'field':{},'sourceSpan':{}}}",quote(&field),span(self.source(),value).map(|(a,z)|format!("[{a}, {z}]")).unwrap_or("None".into())));result}
+      if self.declared_method(&class,&field).is_none(){let handle=self.materialize(&value["value"],&mut pre)?;let selected=self.checked_field(&handle,&field,&mut pre);let result=self.fresh("direct_returned_member");pre.push(format!("{result} = {selected}"));provenance=Some(format!("{{'kind':'original-direct-instance-member-result','receiver':{handle},'field':{},'sourceSpan':{}}}",quote(&field),span(self.source(),value).map(|(a,z)|format!("[{a}, {z}]")).unwrap_or("None".into())));result}
       else{let result=self.materialize(value,&mut pre)?;provenance=Some(format!("{{'kind':'original-direct-instance-method-result','class':{},'method':{},'sourceSpan':{}}}",quote(&class_tag(self.modules,&class)),quote(&field),span(self.source(),value).map(|(a,z)|format!("[{a}, {z}]")).unwrap_or("None".into())));result}
      }else{self.materialize(value,&mut pre)?}
     }else if self.root.is_some()&&k(value)=="Call"{
      let direct=call_target(value,&self.env,self.module,self.modules,self.classes,self.roles);let result=self.materialize(value,&mut pre)?;if let Some((class,method))=direct{provenance=Some(format!("{{'kind':'original-direct-instance-method-result','class':{},'method':{},'sourceSpan':{}}}",quote(&class_tag(self.modules,&class)),quote(&method),span(self.source(),value).map(|(a,z)|format!("[{a}, {z}]")).unwrap_or("None".into())));}result
     }else{self.materialize_shared_reference(value,&mut pre)?};for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&self.returned_with(&result,provenance.as_deref()));},
-   "If"=>{let mut pre=vec![];let role=self.role(&node["test"]);let value=self.materialize(&node["test"],&mut pre)?;let condition=self.truth(&value,&role)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&format!("if {condition}:"));let prior=self.env.clone();let prior_calls=self.callables.clone();let prior_paths=self.resource_paths.clone();let prior_mutable=self.mutable_locals.clone();self.block(&node["body"],depth+1,lines)?;let yes=self.env.clone();let yes_calls=self.callables.clone();let yes_paths=self.resource_paths.clone();let yes_mutable=self.mutable_locals.clone();self.env=prior;self.callables=prior_calls;self.resource_paths=prior_paths;self.mutable_locals=prior_mutable;if node["orelse"].as_array().is_some_and(|r|!r.is_empty()){Self::line(lines,depth,"else:");self.block(&node["orelse"],depth+1,lines)?;}let no=self.env.clone();self.callables=repository_shared_callables::merge_callables(&yes_calls,&self.callables);self.resource_paths=self.resource_paths.intersection(&yes_paths).cloned().collect();self.mutable_locals.extend(yes_mutable);for n in yes.keys().chain(no.keys()).cloned().collect::<BTreeSet<_>>(){self.env.insert(n.clone(),yes.get(&n).unwrap_or(&Role::Unknown).join(no.get(&n).unwrap_or(&Role::Unknown)));}},
+   "If"=>{let mut pre=vec![];let role=self.role(&node["test"]);let value=self.materialize(&node["test"],&mut pre)?;let condition=self.truth(&value,&role,&mut pre)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&format!("if {condition}:"));let prior=self.env.clone();let prior_calls=self.callables.clone();let prior_paths=self.resource_paths.clone();let prior_mutable=self.mutable_locals.clone();self.block(&node["body"],depth+1,lines)?;let yes=self.env.clone();let yes_calls=self.callables.clone();let yes_paths=self.resource_paths.clone();let yes_mutable=self.mutable_locals.clone();self.env=prior;self.callables=prior_calls;self.resource_paths=prior_paths;self.mutable_locals=prior_mutable;if node["orelse"].as_array().is_some_and(|r|!r.is_empty()){Self::line(lines,depth,"else:");self.block(&node["orelse"],depth+1,lines)?;}let no=self.env.clone();self.callables=repository_shared_callables::merge_callables(&yes_calls,&self.callables);self.resource_paths=self.resource_paths.intersection(&yes_paths).cloned().collect();self.mutable_locals.extend(yes_mutable);for n in yes.keys().chain(no.keys()).cloned().collect::<BTreeSet<_>>(){self.env.insert(n.clone(),self.roles.join(yes.get(&n).unwrap_or(&Role::Unknown),no.get(&n).unwrap_or(&Role::Unknown)));}},
    "With"=>self.shared_with(node,depth,lines)?,
    "Try"=>self.shared_try(node,depth,lines)?,
-   "For"=>{let target=name(&node["target"]).ok_or("E_SCOPE: original shared lifecycle loop target identity shape")?.to_owned();let role=self.role(&node["iter"]);let mut pre=vec![];let values=self.materialize(&node["iter"],&mut pre)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&format!("for {target} in ({values}):"));let prior=self.env.clone();self.env.insert(target,role.element());self.block(&node["body"],depth+1,lines)?;for(n,r)in prior{let next=r.join(self.env.get(&n).unwrap_or(&Role::Unknown));self.env.insert(n,next);}if node["orelse"].as_array().is_some_and(|a|!a.is_empty()){Self::line(lines,depth,"else:");self.block(&node["orelse"],depth+1,lines)?;}},
+   "For"=>{let target=name(&node["target"]).ok_or("E_SCOPE: original shared lifecycle loop target identity shape")?.to_owned();let role=self.role(&node["iter"]);let mut pre=vec![];let values=self.materialize(&node["iter"],&mut pre)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&format!("for {target} in ({values}):"));let prior=self.env.clone();self.env.insert(target,role.element());self.block(&node["body"],depth+1,lines)?;for(n,r)in prior{let next=self.roles.join(&r,self.env.get(&n).unwrap_or(&Role::Unknown));self.env.insert(n,next);}if node["orelse"].as_array().is_some_and(|a|!a.is_empty()){Self::line(lines,depth,"else:");self.block(&node["orelse"],depth+1,lines)?;}},
    "While"=>{
-    let mut pre=vec![];let role=self.role(&node["test"]);let value=self.materialize(&node["test"],&mut pre)?;let condition=self.truth(&value,&role)?;
+    let mut pre=vec![];let role=self.role(&node["test"]);let value=self.materialize(&node["test"],&mut pre)?;let condition=self.truth(&value,&role,&mut pre)?;
     let exhausted=self.fresh("shared_source_while_exhaustion");Self::line(lines,depth,&format!("{exhausted} = False"));Self::line(lines,depth,"while True:");
     for p in pre{Self::line(lines,depth+1,&p);}Self::line(lines,depth+1,&format!("if not ({condition}):"));Self::line(lines,depth+2,&format!("{exhausted} = True"));Self::line(lines,depth+2,"break");
     self.block(&node["body"],depth+1,lines)?;if node["orelse"].as_array().is_some_and(|a|!a.is_empty()){Self::line(lines,depth,&format!("if {exhausted}:"));self.block(&node["orelse"],depth+1,lines)?;}
@@ -399,7 +435,7 @@ impl IdentityLower<'_>{
     for p in pre{Self::line(lines,depth,&p);}
    },
    "Expr"=>{if k(&node["value"])=="Constant"&&node["value"]["value"].is_string(){return Ok(());}let mut pre=vec![];let _=self.materialize(&node["value"],&mut pre)?;for p in pre{Self::line(lines,depth,&p);}},
-   "Assert"=>{let mut pre=vec![];let role=self.role(&node["test"]);let value=self.materialize(&node["test"],&mut pre)?;let condition=self.truth(&value,&role)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&format!("if not ({condition}):"));Self::line(lines,depth+1,"raise AssertionError('original source assertion')");},
+   "Assert"=>{let mut pre=vec![];let role=self.role(&node["test"]);let value=self.materialize(&node["test"],&mut pre)?;let condition=self.truth(&value,&role,&mut pre)?;for p in pre{Self::line(lines,depth,&p);}Self::line(lines,depth,&format!("if not ({condition}):"));Self::line(lines,depth+1,"raise AssertionError('original source assertion')");},
    "Raise"=>{
     if !node["cause"].is_null(){return Err("E_SCOPE: original shared source exception cause chain unresolved".into());}
     if node["exc"].is_null(){Self::line(lines,depth,"raise");}
@@ -423,28 +459,55 @@ fn generated_primitives_unshadowed(module:&Module,definition:Option<&Value>)->bo
   _=>walk(n,&mut |part|{if name(part).is_some_and(relevant)&&k(&part["ctx"])=="Store"{shadowed=true;}})
  }}!shadowed
 }
-fn lower_method(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,class:&Key,method:Option<&Method>)->R<Lowered>{
+fn lower_method(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,class:&Key,method:&Method)->R<Lowered>{
  let owner=classes.get(class).ok_or("E_SCOPE: original shared class definition")?;
  if owner.definition["body"].as_array().into_iter().flatten().any(|n|k(n)=="FunctionDef"&&matches!(n["name"].as_str(),Some("__new__"|"__getattribute__"|"__getattr__"|"__setattr__"|"__delattr__"|"__del__"))){return Err("E_SCOPE: original class overrides identity allocation/attribute/lifetime protocol".into());}
- if !generated_primitives_unshadowed(&modules[class.0],method.map(|m|&m.definition)){return Err("E_SCOPE: generated heap carrier primitive is shadowed by original source binding".into());}
- let method_name=method.map(|m|m.symbol.as_str()).unwrap_or("__init__");let constructor=method_name=="__init__";
- let heap=fresh(&modules[class.0].source,&format!("identity_heap_{}_{}",class.1,method_name));let receiver=method.map(|m|m.receiver.clone()).unwrap_or_else(||fresh(&modules[class.0].source,"identity_new_instance"));
- let symbol=method_symbol(modules,class,method_name);let signature=if constructor{let rest=method.map(|m|m.signature.as_str()).unwrap_or("");if rest.is_empty(){heap.clone()}else{format!("{heap}, {rest}")}}else{let rest=method.map(|m|m.signature.as_str()).unwrap_or("");if rest.is_empty(){format!("{heap}, {receiver}")}else{format!("{heap}, {receiver}, {rest}")}};
- let mut env=BTreeMap::from([(receiver.clone(),Role::Instance(class.clone()))]);if let Some(m)=method{for arg in &m.arguments{let role=roles.arg(class,method_name,arg);if role==Role::Conflict{return Err(format!("E_SCOPE: conflicting original instance role for argument {arg}"));}env.insert(arg.clone(),role);}local_role_slots(&m.definition,&mut env);}
- let trace=fresh(&modules[class.0].source,&format!("identity_trace_{}_{}",class.1,method_name));let entry_receiver=fresh(&modules[class.0].source,&format!("identity_entry_receiver_{}_{}",class.1,method_name));let entry_arguments=fresh(&modules[class.0].source,&format!("identity_entry_arguments_{}_{}",class.1,method_name));let entry_fields=fresh(&modules[class.0].source,&format!("identity_entry_fields_{}_{}",class.1,method_name));
- let trace_entry=fresh(&modules[class.0].source,&format!("identity_trace_entry_{}_{}",class.1,method_name));
- let resource_profile=method.map(|m|Resources::for_method(modules,owner,m)).unwrap_or_else(||Resources::for_root(modules,class.0,&Value::Null,&[]));let resource_paths=resource_profile.path_names().clone();
- let mut lower=IdentityLower{modules,classes,roles,module:class.0,owner:Some(class),method,root:None,env,heap:heap.clone(),receiver:Some(receiver.clone()),serial:0,imports:BTreeSet::new(),constructor,trace:trace.clone(),entry_receiver:Some(entry_receiver.clone()),entry_arguments:Some(entry_arguments.clone()),entry_fields:Some(entry_fields.clone()),trace_entry:trace_entry.clone(),resource_profile,resource_paths,callables:BTreeMap::new(),mutable_locals:method.map(|m|m.arguments.iter().filter(|n|!roles.arg(class,method_name,n).instance().is_some()).cloned().collect()).unwrap_or_default()};let mut lines=vec![format!("def {symbol}({signature}):")];
- IdentityLower::line(&mut lines,1,&format!("{trace} = []"));
- if constructor{
-  let fields=owner.static_values.iter().map(|(field,value)|format!("{}: ({value})",quote(field))).collect::<Vec<_>>().join(", ");let tag=quote(&format!("{}.{}",modules[class.0].module_name,class.1));
-  IdentityLower::line(&mut lines,1,&format!("{receiver} = len({heap})"));IdentityLower::line(&mut lines,1,&format!("{heap} = {heap} + [{{'class': {tag}, 'fields': {{{fields}}}}}]"));
- }
- let arguments=method.map(|m|m.arguments.iter().map(|a|format!("{}: {a}",quote(a))).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+ if !generated_primitives_unshadowed(&modules[class.0],Some(&method.definition)){return Err("E_SCOPE: generated heap carrier primitive is shadowed by original source binding".into());}
+ let method_name=method.symbol.as_str();let initializer=method_name=="__init__";
+ let heap=fresh(&modules[class.0].source,&format!("identity_heap_{}_{}",class.1,method_name));let receiver=method.receiver.clone();
+ let symbol=if initializer{initializer_symbol(modules,class)}else{method_symbol(modules,class,method_name)};let rest=method.signature.as_str();let signature=if rest.is_empty(){format!("{heap}, {receiver}")}else{format!("{heap}, {receiver}, {rest}")};
+ let mut env=BTreeMap::from([(receiver.clone(),Role::Instance(class.clone()))]);for arg in &method.arguments{let role=roles.arg(class,method_name,arg);if role==Role::Conflict{return Err(format!("E_SCOPE: conflicting original instance role for argument {arg}"));}env.insert(arg.clone(),role);}local_role_slots(&method.definition,&mut env);
+ let trace=fresh(&modules[class.0].source,&format!("identity_trace_{}_{}",class.1,method_name));let entry_receiver=fresh(&modules[class.0].source,&format!("identity_entry_receiver_{}_{}",class.1,method_name));let entry_arguments=fresh(&modules[class.0].source,&format!("identity_entry_arguments_{}_{}",class.1,method_name));let entry_fields=fresh(&modules[class.0].source,&format!("identity_entry_fields_{}_{}",class.1,method_name));let trace_entry=fresh(&modules[class.0].source,&format!("identity_trace_entry_{}_{}",class.1,method_name));
+ let resource_profile=Resources::for_method(modules,owner,method);let resource_paths=resource_profile.path_names().clone();
+ let mut lower=IdentityLower{modules,classes,roles,module:class.0,owner:Some(class),method:Some(method),root:None,env,heap:heap.clone(),receiver:Some(receiver.clone()),serial:0,imports:BTreeSet::new(),constructor:false,trace:trace.clone(),entry_receiver:Some(entry_receiver.clone()),entry_arguments:Some(entry_arguments.clone()),entry_fields:Some(entry_fields.clone()),trace_entry:trace_entry.clone(),resource_profile,resource_paths,callables:BTreeMap::new(),mutable_locals:method.arguments.iter().filter(|n|roles.arg(class,method_name,n).instance().is_none()).cloned().collect()};
+ let mut lines=vec![format!("def {symbol}({signature}):")];IdentityLower::line(&mut lines,1,&format!("{trace} = []"));
+ let arguments=method.arguments.iter().map(|a|format!("{}: {a}",quote(a))).collect::<Vec<_>>().join(", ");
  IdentityLower::line(&mut lines,1,&format!("{entry_receiver} = {receiver}"));IdentityLower::line(&mut lines,1,&format!("{entry_arguments} = {{{arguments}}}"));IdentityLower::line(&mut lines,1,&format!("{entry_fields} = {}",shared_resources::heap_primitive("shared_state",&[heap.clone(),entry_receiver.clone()])));
- IdentityLower::line(&mut lines,1,&format!("{trace_entry} = {{'class': {}, 'method': {}, 'receiver': {entry_receiver}, 'arguments': {entry_arguments}, 'before': {entry_fields}}}",quote(&class_tag(modules,class)),quote(method_name)));
- if let Some(method)=method{lower.block(&method.definition["body"],1,&mut lines)?;}IdentityLower::line(&mut lines,1,&lower.returned("None"));
- Ok(Lowered{module:class.0,symbol,source:lines.join("\n")+"\n",imports:lower.imports,heap,receiver:(!constructor).then_some(receiver)})
+ IdentityLower::line(&mut lines,1,&format!("{trace_entry} = {{'class': {}, 'runtimeClass': {heap}[{entry_receiver}]['class'], 'method': {}, 'receiver': {entry_receiver}, 'arguments': {entry_arguments}, 'before': {entry_fields}, 'allocation': False, 'initializerBody': {}}}",quote(&class_tag(modules,class)),quote(method_name),if initializer{"True"}else{"False"}));
+ lower.block(&method.definition["body"],1,&mut lines)?;IdentityLower::line(&mut lines,1,&lower.returned("None"));
+ Ok(Lowered{module:class.0,symbol,source:lines.join("\n")+"\n",imports:lower.imports,heap,receiver:Some(receiver)})
+}
+fn forwarded_arguments(method:&Method)->Vec<String>{
+ let args=&method.definition["args"];let mut result=args["posonlyargs"].as_array().into_iter().flatten().chain(args["args"].as_array().into_iter().flatten()).skip(1).filter_map(|a|a["arg"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+ if let Some(var)=args["vararg"]["arg"].as_str(){result.push(format!("*{var}"));}
+ result.extend(args["kwonlyargs"].as_array().into_iter().flatten().filter_map(|a|a["arg"].as_str().map(|n|format!("{n}={n}"))));
+ if let Some(var)=args["kwarg"]["arg"].as_str(){result.push(format!("**{var}"));}result
+}
+fn lower_constructor(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,class:&Key)->R<Lowered>{
+ let owner=classes.get(class).ok_or("E_SCOPE: original constructor class unavailable")?;
+ if roles.hierarchy.get(class).into_iter().flatten().any(|ancestor|classes.get(ancestor).is_some_and(|c|c.definition["body"].as_array().into_iter().flatten().any(|n|k(n)=="FunctionDef"&&matches!(n["name"].as_str(),Some("__new__"|"__getattribute__"|"__getattr__"|"__setattr__"|"__delattr__"|"__del__"))))){return Err("E_SCOPE: original inherited class overrides allocation/attribute/lifetime protocol".into());}
+ let initializer=inheritance::method(&roles.hierarchy,classes,class,"__init__");let method=initializer.as_ref().map(|(_,m)|*m);
+ if !generated_primitives_unshadowed(&modules[class.0],method.map(|m|&m.definition)){return Err("E_SCOPE: generated constructor primitive shadowed by original binding".into());}
+ // The inherited initializer still owns its exact original signature. A
+ // nonliteral default in another module cannot be re-bound by copying text.
+ if let Some((declaring,m))=&initializer{if declaring.0!=class.0&&m.definition["args"]["defaults"].as_array().into_iter().flatten().chain(m.definition["args"]["kw_defaults"].as_array().into_iter().flatten().filter(|v|!v.is_null())).any(|v|literal(v).is_none()){return Err("E_SCOPE: inherited initializer default requires its defining-module value".into());}}
+ let source=&modules[class.0].source;let heap=fresh(source,&format!("identity_constructor_heap_{}",class.1));let receiver=fresh(source,&format!("identity_allocated_receiver_{}",class.1));let trace=fresh(source,&format!("identity_constructor_trace_{}",class.1));let trace_entry=fresh(source,&format!("identity_constructor_entry_{}",class.1));let receipt=fresh(source,&format!("identity_initializer_receipt_{}",class.1));let error=fresh(source,&format!("identity_constructor_error_{}",class.1));
+ let symbol=method_symbol(modules,class,"__init__");let rest=method.map(|m|m.signature.as_str()).unwrap_or("");let signature=if rest.is_empty(){heap.clone()}else{format!("{heap}, {rest}")};let mut lines=vec![format!("def {symbol}({signature}):")];let mut imports=BTreeSet::new();
+ // The immutable literal class attributes inherit C3 precedence; each
+ // allocated receiver still owns all subsequently assigned member state.
+ let fields=inheritance::static_values(&roles.hierarchy,classes,class).iter().map(|(field,value)|format!("{}: ({value})",quote(field))).collect::<Vec<_>>().join(", ");
+ IdentityLower::line(&mut lines,1,&format!("{trace} = []"));IdentityLower::line(&mut lines,1,&format!("{receiver} = len({heap})"));IdentityLower::line(&mut lines,1,&format!("{heap} = {heap} + [{{'class': {}, 'fields': {{{fields}}}}}]",quote(&class_tag(modules,class))));
+ let arguments=method.map(|m|m.arguments.iter().map(|a|format!("{}: {a}",quote(a))).collect::<Vec<_>>().join(", ")).unwrap_or_default();let declaration=initializer.as_ref().map(|(declaring,_)|quote(&class_tag(modules,declaring))).unwrap_or_else(||quote("builtins.object"));
+ IdentityLower::line(&mut lines,1,&format!("{trace_entry} = {{'class': {}, 'runtimeClass': {}, 'initializerDeclaration': {declaration}, 'method': '__init__', 'receiver': {receiver}, 'arguments': {{{arguments}}}, 'before': {}, 'allocation': True}}",quote(&class_tag(modules,class)),quote(&class_tag(modules,class)),shared_resources::heap_primitive("shared_state",&[heap.clone(),receiver.clone()])));
+ if let Some((declaring,method))=initializer{
+  let body=initializer_symbol(modules,&declaring);if declaring.0!=class.0{imports.insert((modules[declaring.0].module_name.clone(),body.clone()));}
+  let mut args=vec![heap.clone(),receiver.clone()];args.extend(forwarded_arguments(method));
+  IdentityLower::line(&mut lines,1,&format!("{receipt} = {body}({})",args.join(", ")));IdentityLower::line(&mut lines,1,&format!("{heap} = {receipt}['heap']"));IdentityLower::line(&mut lines,1,&format!("{trace} = {trace} + {receipt}['trace']"));
+  IdentityLower::line(&mut lines,1,&format!("if {receipt}.get('exception', None) is not None:"));IdentityLower::line(&mut lines,2,&format!("{error} = {{'$python-projected-exception-value': {receipt}['exception']}}"));IdentityLower::line(&mut lines,2,&format!("raise {error}"));
+ }
+ let provenance=format!("{{'kind':'original-root-method-result','class':{},'method':'__init__','receiver':{receiver}}}",quote(&class_tag(modules,class)));
+ IdentityLower::line(&mut lines,1,&format!("return {}",shared_resources::heap_primitive("shared_return",&[heap.clone(),trace,receiver,provenance,trace_entry])));
+ let _=owner;Ok(Lowered{module:class.0,symbol,source:lines.join("\n")+"\n",imports,heap,receiver:None})
 }
 fn lower_root(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,root:&Root)->R<Lowered>{
  if !generated_primitives_unshadowed(&modules[root.module],Some(&root.definition)){return Err("E_SCOPE: original root shadows a generated shared heap carrier primitive".into());}
@@ -455,13 +518,13 @@ fn lower_root(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,root:&
 }
 struct IdentityProtocol{snapshot:Value,methods:BTreeMap<(Key,String),Lowered>,roots:BTreeMap<(usize,String),Lowered>,blockers:Vec<Value>}
 fn compile_protocol(snapshot:&Value,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,roots:&[Root],memory:u64,b:&mut Budget,c:&AtomicBool)->R<IdentityProtocol>{
- let mut methods=BTreeMap::new();let mut root_sources=BTreeMap::new();let mut blockers=vec![];
+ let mut methods=BTreeMap::new();let mut root_sources=BTreeMap::new();let mut initializer_bodies=vec![];let mut blockers=vec![];
  for (class,owner)in classes{halt(b,c)?;
-  if !owner.methods.contains_key("__init__"){match lower_method(modules,classes,roles,class,None){Ok(lowered)=>{methods.insert((class.clone(),"__init__".into()),lowered);},Err(e)=>blockers.push(json!({"actualOriginalClass":class.1,"actualOriginalSourcePath":modules[class.0].path,"actualOriginalMethod":"__init__","actualSharedIdentityLoweringGap":e}))}}
-  for (m,method)in &owner.methods{halt(b,c)?;match lower_method(modules,classes,roles,class,Some(method)){Ok(lowered)=>{methods.insert((class.clone(),m.clone()),lowered);},Err(e)=>blockers.push(json!({"actualOriginalClass":class.1,"actualOriginalSourcePath":modules[class.0].path,"actualOriginalMethod":m,"actualSharedIdentityLoweringGap":e}))}}
+  match lower_constructor(modules,classes,roles,class){Ok(lowered)=>{methods.insert((class.clone(),"__init__".into()),lowered);},Err(e)=>blockers.push(json!({"actualOriginalClass":class.1,"actualOriginalSourcePath":modules[class.0].path,"actualOriginalMethod":"__init__","actualSharedIdentityLoweringGap":e}))}
+  for (m,method)in &owner.methods{halt(b,c)?;match lower_method(modules,classes,roles,class,method){Ok(lowered)=>{if m=="__init__"{initializer_bodies.push(lowered);}else{methods.insert((class.clone(),m.clone()),lowered);}},Err(e)=>blockers.push(json!({"actualOriginalClass":class.1,"actualOriginalSourcePath":modules[class.0].path,"actualOriginalMethod":m,"actualSharedIdentityLoweringGap":e}))}}
  }
  for root in roots{halt(b,c)?;match lower_root(modules,classes,roles,root){Ok(lowered)=>{root_sources.insert((root.module,root.name.clone()),lowered);},Err(e)=>blockers.push(json!({"actualOriginalRootFunction":root.name,"actualOriginalSourcePath":modules[root.module].path,"actualSharedIdentityLoweringGap":e}))}}
- let mut groups=BTreeMap::<usize,Vec<&Lowered>>::new();for lowered in methods.values().chain(root_sources.values()){groups.entry(lowered.module).or_default().push(lowered);}
+ let mut groups=BTreeMap::<usize,Vec<&Lowered>>::new();for lowered in methods.values().chain(root_sources.values()).chain(&initializer_bodies){groups.entry(lowered.module).or_default().push(lowered);}
  let mut revised=snapshot.clone();let mut retained=0u64;for (module,rows)in groups{
   let original=&modules[module];let mut bytes=original.source.clone();bytes.push_str("\n\n");let mut imports=BTreeSet::new();for row in &rows{imports.extend(row.imports.clone());}for (module,symbol)in imports{bytes.push_str(&format!("from {module} import {symbol}\n"));}
   for row in rows{bytes.push_str(&row.source);bytes.push('\n');}retained=retained.saturating_add(bytes.len() as u64);if retained>memory/3{return Err("E_RESOURCE: shared source identity overlay memory".into());}
@@ -476,15 +539,15 @@ struct IdentityRoot{name:String,module:usize,entry:Value,program:Value,heap:Stri
 fn actual_link(protocol:&IdentityProtocol,modules:&[Module],lowered:&Lowered,memory:u64,c:&AtomicBool)->R<Value>{let entry=json!({"language":"python","module":modules[lowered.module].module_name,"path":modules[lowered.module].path,"symbol":lowered.symbol});let linked=repository::import(&json!({"snapshot":protocol.snapshot,"entry":entry,"grant":{"memoryBytes":memory}}),c)?;if linked["state"]!="linked"{return Err("E_SCOPE: original shared identity source linkage incomplete".into());}analysis::pure_closed(&linked["program"])?;Ok(linked)}
 fn link_protocol(protocol:&IdentityProtocol,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,roots:&[Root],objective:&str,memory:u64,b:&mut Budget,c:&AtomicBool)->R<(BTreeMap<(Key,String),IdentityMethod>,Vec<IdentityRoot>,Vec<Value>)>{
  let mut result=BTreeMap::new();let mut root_result=vec![];let mut blockers=vec![];
- for ((class,name),lowered)in &protocol.methods{halt(b,c)?;let owner=&classes[class];let method=owner.methods.get(name);
+ for ((class,name),lowered)in &protocol.methods{halt(b,c)?;let owner=&classes[class];let declaration=if name=="__init__"{inheritance::method(&roles.hierarchy,classes,class,name)}else{owner.methods.get(name).map(|m|(class.clone(),m))};let method=declaration.as_ref().map(|(_,m)|*m);
   match actual_link(protocol,modules,lowered,memory,c){
-   Ok(linked)=>{let args=method.map(|m|m.arguments.clone()).unwrap_or_default();let shapes=method.map(|m|m.shapes.clone()).unwrap_or_default();let defaults=method.map(|m|m.defaults.clone()).unwrap_or_default();let parameter_roles=args.iter().map(|a|(a.clone(),roles.arg(class,name,a))).collect::<BTreeMap<_,_>>();
-    let mut state_contracts=if let Some(m)=method{state_contracts::derive(objective,&modules[class.0],owner,m)?}else{vec![]};
-    if let Some(m)=method{state_contracts.extend(super::repository_owned_resources::persistence_contracts(modules,owner,m,objective)?);}
+   Ok(linked)=>{let args=method.map(|m|m.arguments.clone()).unwrap_or_default();let shapes=method.map(|m|m.shapes.clone()).unwrap_or_default();let defaults=method.map(|m|m.defaults.clone()).unwrap_or_default();let parameter_roles=args.iter().map(|a|(a.clone(),roles.arg(declaration.as_ref().map(|(k,_)|k).unwrap_or(class),name,a))).collect::<BTreeMap<_,_>>();
+    let mut state_contracts=if let Some((declaring,m))=&declaration{if declaring==class{state_contracts::derive(objective,&modules[class.0],owner,m)?}else{vec![]}}else{vec![]};
+    if let Some((declaring,m))=&declaration{if declaring==class{state_contracts.extend(super::repository_owned_resources::persistence_contracts(modules,owner,m,objective)?);}}
     // Raw numeric handles are not domain scalar data. Only independently
     // interpreted state relations over value members are admitted here.
     state_contracts.retain(|rule|rule["member"].as_str().is_some_and(|f|!roles.field(class,f).contains_identity()));
-    let source_contracts=if let Some(m)=method{method_contracts(objective,&modules[class.0],owner,m)?}else{vec![]};let return_role=roles.result(class,name);
+    let source_contracts=if let Some((declaring,m))=&declaration{if declaring==class{method_contracts(objective,&modules[class.0],owner,m)?}else{vec![]}}else{vec![]};let return_role=roles.result(class,name);
     let source_contracts=if name=="__init__"||return_role.contains_identity()||parameter_roles.values().any(Role::contains_identity){vec![]}else{source_contracts};
     result.insert((class.clone(),name.clone()),IdentityMethod{class:class.clone(),name:name.clone(),entry:linked["entry"].clone(),program:linked["program"].clone(),linked,heap:lowered.heap.clone(),receiver:lowered.receiver.clone(),args,shapes,defaults,roles:parameter_roles,return_role,state_contracts,source_contracts});
    },Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>blockers.push(json!({"actualOriginalClass":class.1,"actualOriginalMethod":name,"actualOriginalSourcePath":modules[class.0].path,"actualSharedIdentityLinkageGap":e}))
@@ -500,19 +563,20 @@ fn class_tag(modules:&[Module],class:&Key)->String{format!("{}.{}",modules[class
 fn handle_class(heap:&Value,handle:u64,modules:&[Module],classes:&BTreeMap<Key,Class>)->Option<Key>{let tag=heap.as_array()?.get(handle as usize)?["class"].as_str()?;let found=classes.keys().filter(|class|class_tag(modules,class)==tag).collect::<Vec<_>>();match found.as_slice(){[class]=>Some((*class).clone()),_=>None}}
 fn object_fields(heap:&Value,handle:u64)->Option<&Value>{heap.as_array()?.get(handle as usize)?.get("fields").filter(|v|v.is_object())}
 fn available_handles(heap:&Value,modules:&[Module],class:&Key)->Vec<Value>{let tag=class_tag(modules,class);heap.as_array().into_iter().flatten().enumerate().filter(|(_,r)|r["class"]==tag).map(|(i,_)|json!(i)).collect()}
-fn role_values(role:&Role,heap:&Value,modules:&[Module])->Option<Vec<Value>>{match role{
- Role::Instance(class)=>{let r=available_handles(heap,modules,class);(!r.is_empty()).then_some(r)},
- Role::OptionalInstance(class)=>{let mut r=vec![Value::Null];r.extend(available_handles(heap,modules,class));Some(r)},
- Role::ArrayOfInstances(class)=>{let h=available_handles(heap,modules,class);let mut out=vec![json!([])];for x in &h{out.push(json!([x]));out.push(json!([x,x]));}if h.len()>1{out.push(json!(h));out.push(json!(h.iter().rev().collect::<Vec<_>>()));}Some(out)},
- Role::DictionaryOfInstances(class)=>{let h=available_handles(heap,modules,class);let mut rows=vec![json!({})];for x in &h{rows.push(json!({"a":x}));rows.push(json!({"a":x,"b":x}));}if h.len()>1{rows.push(json!(h.iter().enumerate().map(|(i,v)|(format!("key_{i}"),v.clone())).collect::<BTreeMap<_,_>>()));}Some(rows)},
+fn subtype_handles(heap:&Value,modules:&[Module],class:&Key,h:&inheritance::Hierarchy)->Vec<Value>{let tags=h.keys().filter(|actual|inheritance::is_subclass(h,actual,class)).map(|k|class_tag(modules,k)).collect::<BTreeSet<_>>();heap.as_array().into_iter().flatten().enumerate().filter(|(_,r)|r["class"].as_str().is_some_and(|tag|tags.contains(tag))).map(|(i,_)|json!(i)).collect()}
+fn role_values(role:&Role,heap:&Value,modules:&[Module],h:&inheritance::Hierarchy)->Option<Vec<Value>>{match role{
+ Role::Instance(class)=>{let r=subtype_handles(heap,modules,class,h);(!r.is_empty()).then_some(r)},
+ Role::OptionalInstance(class)=>{let mut r=vec![Value::Null];r.extend(subtype_handles(heap,modules,class,h));Some(r)},
+ Role::ArrayOfInstances(class)=>{let h=subtype_handles(heap,modules,class,h);let mut out=vec![json!([])];for x in &h{out.push(json!([x]));out.push(json!([x,x]));}if h.len()>1{out.push(json!(h));out.push(json!(h.iter().rev().collect::<Vec<_>>()));}Some(out)},
+ Role::DictionaryOfInstances(class)=>{let h=subtype_handles(heap,modules,class,h);let mut rows=vec![json!({})];for x in &h{rows.push(json!({"a":x}));rows.push(json!({"a":x,"b":x}));}if h.len()>1{rows.push(json!(h.iter().enumerate().map(|(i,v)|(format!("key_{i}"),v.clone())).collect::<BTreeMap<_,_>>()));}Some(rows)},
  Role::Conflict=>None,_=>Some(vec![])
 }}
-fn input_rows(args:&[String],shapes:&BTreeMap<String,Value>,defaults:&BTreeMap<String,Value>,roles:&BTreeMap<String,Role>,identity:&Value,heap:&Value,modules:&[Module],limit:usize,memory:u64,fresh:bool,c:&AtomicBool)->R<Vec<Value>>{
+fn input_rows(args:&[String],shapes:&BTreeMap<String,Value>,defaults:&BTreeMap<String,Value>,roles:&BTreeMap<String,Role>,identity:&Value,heap:&Value,modules:&[Module],hierarchy:&inheritance::Hierarchy,limit:usize,memory:u64,fresh:bool,c:&AtomicBool)->R<Vec<Value>>{
  if limit==0{return Ok(vec![]);}let fields=args.iter().filter(|a|!roles.get(*a).is_some_and(Role::contains_identity)).map(|a|(a.clone(),shapes.get(a).cloned().unwrap_or_else(||json!({"kind":"any"})))).collect::<BTreeMap<_,_>>();let shape=json!({"kind":"record","fields":fields,"additional":false});
  let probes=repository_probes::probes(&shape,identity,&[],memory,c)?;let mut base=vec![];
  if fields.keys().all(|n|defaults.contains_key(n)){base.push(json!(fields.keys().map(|n|(n.clone(),defaults[n].clone())).collect::<BTreeMap<_,_>>()));}
  for row in probes.iter().filter(|r|if fresh{r["partition"]=="final-evaluation"||r["partition"]=="finite-domain-probe"}else{r["partition"]!="final-evaluation"}).take(limit){let x=row["input"].clone();if !base.contains(&x){base.push(x);}}
- if base.is_empty(){return Ok(vec![]);}let mut reference_domains=BTreeMap::new();for arg in args{let role=roles.get(arg).unwrap_or(&Role::Unknown);if role.contains_identity(){let Some(domain)=role_values(role,heap,modules)else{return Ok(vec![]);};if domain.is_empty(){return Ok(vec![]);}reference_domains.insert(arg.clone(),domain);}else if *role==Role::Conflict{return Ok(vec![]);}}
+ if base.is_empty(){return Ok(vec![]);}let mut reference_domains=BTreeMap::new();for arg in args{let role=roles.get(arg).unwrap_or(&Role::Unknown);if role.contains_identity(){let Some(domain)=role_values(role,heap,modules,hierarchy)else{return Ok(vec![]);};if domain.is_empty(){return Ok(vec![]);}reference_domains.insert(arg.clone(),domain);}else if *role==Role::Conflict{return Ok(vec![]);}}
  for row in &mut base{for(arg,domain)in &reference_domains{row[arg]=domain[0].clone();}}
  let mut rows=vec![];let mut seen=BTreeSet::new();let add=|out:&mut Vec<Value>,seen:&mut BTreeSet<String>,value:Value|{if seen.insert(value.to_string()){out.push(value);}};
  // Generate alias and non-alias topology variations from existing live
@@ -539,7 +603,7 @@ fn validate_heap(heap:&Value,prior:&Value,modules:&[Module],classes:&BTreeMap<Ke
    };continue;
   }
   let Some(class)=handle_class(heap,i as u64,modules,classes)else{return false;};
-  for(field,raw)in row["fields"].as_object().into_iter().flatten(){let Some(value)=shared_resources::contents(heap,raw)else{return false;};let role=roles.field(&class,field);let valid=|id:&Value,class:&Key|id.as_u64().and_then(|n|handle_class(heap,n,modules,classes)).as_ref()==Some(class);
+  for(field,raw)in row["fields"].as_object().into_iter().flatten(){let Some(value)=shared_resources::contents(heap,raw)else{return false;};let role=roles.field(&class,field);let valid=|id:&Value,class:&Key|id.as_u64().and_then(|n|handle_class(heap,n,modules,classes)).is_some_and(|actual|roles.is_subclass(&actual,class));
    let okay=match role{Role::Instance(class)=>valid(value,&class),Role::OptionalInstance(class)=>value.is_null()||valid(value,&class),Role::ArrayOfInstances(class)=>value.as_array().is_some_and(|a|a.iter().all(|v|valid(v,&class))),Role::DictionaryOfInstances(class)=>value.as_object().is_some_and(|a|a.values().all(|v|valid(v,&class))),Role::Conflict=>false,_=>true};if !okay{return false;}
   }
  }true
@@ -566,7 +630,7 @@ fn mutable_aliases(heap:&Value)->Value{
  for(i,row)in heap.as_array().into_iter().flatten().enumerate(){if shared_resources::is_metadata(row){continue;}for(field,value)in row["fields"].as_object().into_iter().flatten(){if let Some(id)=shared_resources::marker(value){aliases.entry(id).or_default().push(json!({"receiver":i,"member":field}));}}}
  json!(aliases.into_iter().map(|(id,locations)|json!({"actualMutableContainerIdentity":id,"actualOriginalMemberLocations":locations,"actualSharedMutableAlias":locations.len()>1})).collect::<Vec<_>>())
 }
-fn return_evidence(role:&Role,value:&Value,heap:&Value,modules:&[Module],classes:&BTreeMap<Key,Class>)->Value{let valid=if let Some(class)=role.instance(){matches!(role,Role::OptionalInstance(_))&&value.is_null()||value.as_u64().and_then(|h|handle_class(heap,h,modules,classes)).as_ref()==Some(class)}else{true};json!({"actualOriginalSourceReturnRole":role.evidence(modules),"actualOriginalSourceReturnedValueOrReferenceHandle":value,"actualReturnedInstanceHandleValid":valid})}
+fn return_evidence(role:&Role,value:&Value,heap:&Value,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles)->Value{let valid=if let Some(class)=role.instance(){matches!(role,Role::OptionalInstance(_))&&value.is_null()||value.as_u64().and_then(|h|handle_class(heap,h,modules,classes)).is_some_and(|actual|roles.is_subclass(&actual,class))}else{true};json!({"actualOriginalSourceReturnRole":role.evidence(modules),"actualOriginalSourceReturnedValueOrReferenceHandle":value,"actualReturnedInstanceHandleValid":valid})}
 #[derive(Clone,Default)]
 struct IdentityStudy{initial:Vec<Value>,roots:Vec<Value>,transitions:Vec<Value>,pending:usize}
 fn constructor_heaps(q:&Value,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,linked:&BTreeMap<(Key,String),IdentityMethod>,memory:u64,b:&mut Budget,c:&AtomicBool,fresh:bool)->R<Vec<Value>>{
@@ -577,7 +641,7 @@ fn constructor_heaps(q:&Value,modules:&[Module],classes:&BTreeMap<Key,Class>,rol
   if results.len()>=total{break;}
   for method in &constructor_order{
    if original_instance_count(heap)>=per_class.saturating_mul(classes.len())||available_handles(heap,modules,&method.class).len()>=per_class{continue;}
-   let args=match input_rows(&method.args,&method.shapes,&method.defaults,&method.roles,&method.entry,heap,modules,argument_limit,memory/8,fresh,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+   let args=match input_rows(&method.args,&method.shapes,&method.defaults,&method.roles,&method.entry,heap,modules,&roles.hierarchy,argument_limit,memory/8,fresh,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
    for args in args{match halt(b,c){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(results),Err(e)=>return Err(e)};steps+=1;
     let Some(input)=method_input(method,heap,None,&args)else{continue;};match b.run(&method.program,&input,c){
      Ok(actual)=>{let output=&actual["output"];let next=&output["heap"];let id=output["result"].as_u64();if !output["exception"].is_null()||!validate_heap(next,heap,modules,classes,roles)||id.and_then(|i|handle_class(next,i,modules,classes)).as_ref()!=Some(&method.class)||id!=Some(heap.as_array().map_or(0,Vec::len)as u64){continue;}
@@ -593,6 +657,7 @@ fn constructor_heaps(q:&Value,modules:&[Module],classes:&BTreeMap<Key,Class>,rol
  // reachable alias topologies before simple single-object states.
  results.sort_by_key(|r|(std::cmp::Reverse(r["heap"].as_array().map_or(0,Vec::len)),std::cmp::Reverse(heap_aliases(&r["heap"],modules,classes,roles).as_array().into_iter().flatten().filter(|a|a["actualSharedAlias"]==true).count())));Ok(results)
 }
+fn class_has_resource_protocol(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,class:&Key)->bool{roles.hierarchy.get(class).into_iter().flatten().any(|owner|classes.get(owner).is_some_and(|c|super::repository_owned_resources::has_file_protocol(modules,c)))}
 fn study_identity(q:&Value,objective:&str,modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,linked:&BTreeMap<(Key,String),IdentityMethod>,roots:&[IdentityRoot],initial:Vec<Value>,memory:u64,b:&mut Budget,c:&AtomicBool,fresh:bool)->R<IdentityStudy>{
  let max=q["grant"]["maxOwnedIdentityProtocolTransitions"].as_u64().unwrap_or(96) as usize;let argument_limit=q["grant"]["maxOwnedIdentityMethodArgumentTopologies"].as_u64().unwrap_or(6) as usize;
  let mut result=IdentityStudy{initial,..IdentityStudy::default()};let mut frontier=std::collections::VecDeque::new();let mut seen=BTreeSet::new();for row in &result.initial{let heap=row["heap"].clone();if seen.insert(heap.to_string()){frontier.push_back(heap);}}let wanted=words(objective);
@@ -600,7 +665,7 @@ fn study_identity(q:&Value,objective:&str,modules:&[Module],classes:&BTreeMap<Ke
  // several instances and pass aliases; it is not generated as a benchmark
  // family. Observe those exact source paths as well as native trajectories.
  for root in roots{let mut root_heaps=vec![json!([])];if root.roles.values().any(Role::contains_identity){root_heaps=result.initial.iter().map(|r|r["heap"].clone()).collect();}
-  for heap in root_heaps{let args=match input_rows(&root.args,&root.shapes,&root.defaults,&root.roles,&root.entry,&heap,modules,argument_limit,memory/8,fresh,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+  for heap in root_heaps{let args=match input_rows(&root.args,&root.shapes,&root.defaults,&root.roles,&root.entry,&heap,modules,&roles.hierarchy,argument_limit,memory/8,fresh,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
    for args in args{match halt(b,c){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{result.pending=frontier.len();return Ok(result);},Err(e)=>return Err(e)}
     let Some(input)=root_input(root,&heap,&args)else{continue;};match b.run(&root.program,&input,c){Ok(v)if validate_heap(&v["output"]["heap"],&heap,modules,classes,roles)=>{let next=v["output"]["heap"].clone();let exception=&v["output"]["exception"];let succeeded=exception.is_null();result.roots.push(json!({"actualOriginalRootFunction":root.name,"actualOriginalSourcePath":modules[root.module].path,"actualOriginalRootArguments":args,"actualOriginalPreHeap":heap,"actualOriginalPostHeap":next,"actualOriginalSourceRootResult":v["output"]["result"],"actualOriginalSourceException":exception,"actualNativeSourceFailure":if succeeded{Value::Null}else{json!(format!("PYTHON_DECLARED_RAISE:{}",exception))},"actualNativeSourceExecutionReceipt":v["receipt"],"actualOriginalIdentityInvocationTrace":v["output"]["trace"],"actualOriginalSourceReturnProvenance":v["output"]["returnProvenance"],"actualOriginalSharedReferences":heap_aliases(&next,modules,classes,roles),"actualOriginalMutableCollectionAliasTopology":mutable_aliases(&next),"actualOriginalSourceNamespaceChanged":shared_resources::namespace(&heap)!=shared_resources::namespace(&next),"actualNativeOriginalRootOperationSucceeded":succeeded}));if seen.insert(next.to_string()){frontier.push_front(next);}},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{result.pending=frontier.len();return Ok(result);},Err(e)=>result.roots.push(json!({"actualOriginalRootFunction":root.name,"actualOriginalSourcePath":modules[root.module].path,"actualOriginalRootArguments":args,"actualOriginalPreHeap":heap,"actualNativeOriginalRootOperationSucceeded":false,"actualNativeSourceFailure":e})),_=>{}}
     if result.roots.len()>=max/3{break;}
@@ -611,9 +676,9 @@ fn study_identity(q:&Value,objective:&str,modules:&[Module],classes:&BTreeMap<Ke
  let mut reopened=BTreeSet::new();
  let mut reopen_arguments=BTreeMap::<(Key,String),Value>::new();
  for row in result.initial.iter().flat_map(|r|r["constructorTrajectory"].as_array().into_iter().flatten()){
-  if let Some(class)=resolved_class(row,modules,classes){if super::repository_owned_resources::has_file_protocol(modules,&classes[&class]){let args=row["actualMethodArguments"].clone();reopen_arguments.insert((class,args.to_string()),args);}}
+  if let Some(class)=resolved_class(row,modules,classes){if class_has_resource_protocol(modules,classes,roles,&class){let args=row["actualMethodArguments"].clone();reopen_arguments.insert((class,args.to_string()),args);}}
  }
- for row in &result.roots{for event in trace_cases(&row["actualOriginalIdentityInvocationTrace"],linked,modules){if event["actualOriginalConstructorIdentityAllocation"]==true{if let Some(class)=resolved_class(&event,modules,classes){if super::repository_owned_resources::has_file_protocol(modules,&classes[&class]){let args=event["actualMethodArguments"].clone();reopen_arguments.insert((class,args.to_string()),args);}}}}}
+ for row in &result.roots{for event in trace_cases(&row["actualOriginalIdentityInvocationTrace"],linked,modules){if event["actualOriginalConstructorIdentityAllocation"]==true{if let Some(class)=resolved_class(&event,modules,classes){if class_has_resource_protocol(modules,classes,roles,&class){let args=event["actualMethodArguments"].clone();reopen_arguments.insert((class,args.to_string()),args);}}}}}
  'outer:while let Some(heap)=frontier.pop_front(){
   // Reopen the exact original constructor from a separate receiver, but
   // keep the actual source-world files and directories. No copied state,
@@ -632,20 +697,20 @@ fn study_identity(q:&Value,objective:&str,modules:&[Module],classes:&BTreeMap<Ke
     }
    }
   }
-  let mut order=vec![];for (i,_)in heap.as_array().into_iter().flatten().enumerate(){let Some(class)=handle_class(&heap,i as u64,modules,classes)else{continue;};for((owner,name),method)in linked{if *owner!=class||method.receiver.is_none()||name.starts_with("__"){continue;}let declaration=classes[owner].methods.get(name);let score=words(name).intersection(&wanted).count()+declaration.and_then(|m|m.docstring.as_deref()).map_or(0,|t|words(t).intersection(&wanted).count());order.push((std::cmp::Reverse(score),i as u64,owner.clone(),name.clone()));}}
+  let mut order=vec![];for (i,_)in heap.as_array().into_iter().flatten().enumerate(){let Some(class)=handle_class(&heap,i as u64,modules,classes)else{continue;};for((owner,name),method)in linked{if method.receiver.is_none()||name.starts_with("__")||inheritance::method(&roles.hierarchy,classes,&class,name).is_none_or(|(declaring,_)|declaring!=*owner){continue;}let declaration=classes[owner].methods.get(name);let score=words(name).intersection(&wanted).count()+declaration.and_then(|m|m.docstring.as_deref()).map_or(0,|t|words(t).intersection(&wanted).count());order.push((std::cmp::Reverse(score),i as u64,owner.clone(),name.clone()));}}
   order.sort();if fresh{order.reverse();}
-  for(_,handle,class,name)in order{let method=&linked[&(class.clone(),name.clone())];let args=match input_rows(&method.args,&method.shapes,&method.defaults,&method.roles,&method.entry,&heap,modules,argument_limit,memory/8,fresh,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+  for(_,handle,class,name)in order{let method=&linked[&(class.clone(),name.clone())];let args=match input_rows(&method.args,&method.shapes,&method.defaults,&method.roles,&method.entry,&heap,modules,&roles.hierarchy,argument_limit,memory/8,fresh,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
    let Some(pre_state)=shared_resources::contract_fields(&heap,handle)else{continue;};let shape=json!({"kind":"record","fields":method.args.iter().map(|a|(a.clone(),method.shapes.get(a).cloned().unwrap_or_else(||json!({"kind":"any"})))).collect::<BTreeMap<_,_>>(),"additional":false});
    let args=if method.roles.values().any(Role::contains_identity){args}else{state_contracts::argument_witnesses(&method.state_contracts,&pre_state,&args,&shape,fresh)};
    for args in args{if spent>=max{frontier.push_front(heap);break 'outer;}match halt(b,c){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{frontier.push_front(heap);break 'outer;},Err(e)=>return Err(e)};spent+=1;
     let Some(input)=method_input(method,&heap,Some(handle),&args)else{continue;};match b.run(&method.program,&input,c){
-     Ok(actual)if actual["output"]["exception"].is_null()&&validate_heap(&actual["output"]["heap"],&heap,modules,classes,roles)=>{let next=actual["output"]["heap"].clone();let Some(post_state)=shared_resources::contract_fields(&next,handle)else{continue;};let state_assessments=state_contracts::assess(&method.state_contracts,&pre_state,&args,&post_state);let projected_result=shared_resources::project(&next,&actual["output"]["result"],&mut BTreeSet::new()).ok_or("E_SCOPE: original return contains non-projectable collection cycle")?;let source_assessments=super::super::super::repository_probe_objective::assess(&method.source_contracts,&json!({"state":"observed-completion","input":contract_input(&pre_state,&args),"output":projected_result}));
-      result.transitions.push(json!({"actualOriginalClass":class.1,"actualOriginalSourceModule":modules[class.0].module_name,"actualOriginalMethod":name,"actualOriginalReceiverInstanceHandle":handle,"actualMethodArguments":args,"actualOriginalPreHeap":heap,"actualOriginalPostHeap":next,"actualOriginalPreState":pre_state,"actualOriginalPostState":post_state,"actualOriginalMethodResult":projected_result,"actualOriginalRawReturnIdentity":actual["output"]["result"],"actualOriginalReturnRoleEvidence":return_evidence(&method.return_role,&actual["output"]["result"],&next,modules,classes),"actualOriginalAffectedSharedInstances":actual_affected_instances(&heap,&next),"actualOriginalSharedAliasTopology":heap_aliases(&next,modules,classes,roles),"actualOriginalMutableCollectionAliasTopology":mutable_aliases(&next),"actualOriginalSourceNamespaceChanged":shared_resources::namespace(&heap)!=shared_resources::namespace(&next),"actualNativeSourceExecutionReceipt":actual["receipt"],"actualOriginalIdentityInvocationTrace":actual["output"]["trace"],"actualOriginalSourceReturnProvenance":actual["output"]["returnProvenance"],"actualOriginalSourceContractAssessments":source_assessments,"actualOriginalStateTransitionContractAssessments":state_assessments,"actualOriginalNativeSourceStateOperationSucceeded":true}));if next!=heap&&seen.insert(next.to_string()){frontier.push_back(next);}
+     Ok(actual)if actual["output"]["exception"].is_null()&&validate_heap(&actual["output"]["heap"],&heap,modules,classes,roles)=>{let next=actual["output"]["heap"].clone();let Some(post_state)=shared_resources::contract_fields(&next,handle)else{continue;};let state_assessments={let projected=shared_resources::project(&next,&actual["output"]["result"],&mut BTreeSet::new()).ok_or("E_SCOPE: original return contains non-projectable collection cycle")?;state_contracts::assess_with_result(&method.state_contracts,&pre_state,&args,&post_state,&projected)};let projected_result=shared_resources::project(&next,&actual["output"]["result"],&mut BTreeSet::new()).ok_or("E_SCOPE: original return contains non-projectable collection cycle")?;let source_assessments=super::super::super::repository_probe_objective::assess(&method.source_contracts,&json!({"state":"observed-completion","input":contract_input(&pre_state,&args),"output":projected_result}));
+      result.transitions.push(json!({"actualOriginalClass":class.1,"actualOriginalReceiverRuntimeClass":handle_class(&heap,handle,modules,classes).map(|k|class_tag(modules,&k)),"actualOriginalSourceModule":modules[class.0].module_name,"actualOriginalMethod":name,"actualOriginalReceiverInstanceHandle":handle,"actualMethodArguments":args,"actualOriginalPreHeap":heap,"actualOriginalPostHeap":next,"actualOriginalPreState":pre_state,"actualOriginalPostState":post_state,"actualOriginalMethodResult":projected_result,"actualOriginalRawReturnIdentity":actual["output"]["result"],"actualOriginalReturnRoleEvidence":return_evidence(&method.return_role,&actual["output"]["result"],&next,modules,classes,roles),"actualOriginalAffectedSharedInstances":actual_affected_instances(&heap,&next),"actualOriginalSharedAliasTopology":heap_aliases(&next,modules,classes,roles),"actualOriginalMutableCollectionAliasTopology":mutable_aliases(&next),"actualOriginalSourceNamespaceChanged":shared_resources::namespace(&heap)!=shared_resources::namespace(&next),"actualNativeSourceExecutionReceipt":actual["receipt"],"actualOriginalIdentityInvocationTrace":actual["output"]["trace"],"actualOriginalSourceReturnProvenance":actual["output"]["returnProvenance"],"actualOriginalSourceContractAssessments":source_assessments,"actualOriginalStateTransitionContractAssessments":state_assessments,"actualOriginalNativeSourceStateOperationSucceeded":true}));if next!=heap&&seen.insert(next.to_string()){frontier.push_back(next);}
      },Ok(actual)if !actual["output"]["exception"].is_null()&&validate_heap(&actual["output"]["heap"],&heap,modules,classes,roles)=>{
       let next=actual["output"]["heap"].clone();let exception=actual["output"]["exception"].clone();
-      result.transitions.push(json!({"actualOriginalClass":class.1,"actualOriginalSourceModule":modules[class.0].module_name,"actualOriginalMethod":name,"actualOriginalReceiverInstanceHandle":handle,"actualMethodArguments":args,"actualOriginalPreHeap":heap,"actualOriginalPreState":pre_state,"actualOriginalPostHeap":next,"actualOriginalStateAtExceptionalUnwind":shared_resources::contract_fields(&next,handle),"actualOriginalSourceException":exception,"actualOriginalNativeSourceFailure":format!("PYTHON_DECLARED_RAISE:{}",exception),"actualOriginalNativeSourceStateOperationSucceeded":false,"actualOriginalIdentityInvocationTrace":actual["output"]["trace"],"actualNativeSourceExecutionReceipt":actual["receipt"]}));
+      result.transitions.push(json!({"actualOriginalClass":class.1,"actualOriginalReceiverRuntimeClass":handle_class(&heap,handle,modules,classes).map(|k|class_tag(modules,&k)),"actualOriginalSourceModule":modules[class.0].module_name,"actualOriginalMethod":name,"actualOriginalReceiverInstanceHandle":handle,"actualMethodArguments":args,"actualOriginalPreHeap":heap,"actualOriginalPreState":pre_state,"actualOriginalPostHeap":next,"actualOriginalStateAtExceptionalUnwind":shared_resources::contract_fields(&next,handle),"actualOriginalSourceException":exception,"actualOriginalNativeSourceFailure":format!("PYTHON_DECLARED_RAISE:{}",exception),"actualOriginalNativeSourceStateOperationSucceeded":false,"actualOriginalIdentityInvocationTrace":actual["output"]["trace"],"actualNativeSourceExecutionReceipt":actual["receipt"]}));
       if next!=heap&&seen.insert(next.to_string()){frontier.push_back(next);}
-     },Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{frontier.push_front(heap);break 'outer;},Err(e)=>result.transitions.push(json!({"actualOriginalClass":class.1,"actualOriginalSourceModule":modules[class.0].module_name,"actualOriginalMethod":name,"actualOriginalReceiverInstanceHandle":handle,"actualMethodArguments":args,"actualOriginalPreHeap":heap,"actualOriginalPreState":pre_state,"actualOriginalNativeSourceStateOperationSucceeded":false,"actualOriginalNativeSourceFailure":e})),_=>{}
+     },Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{frontier.push_front(heap);break 'outer;},Err(e)=>result.transitions.push(json!({"actualOriginalClass":class.1,"actualOriginalReceiverRuntimeClass":handle_class(&heap,handle,modules,classes).map(|k|class_tag(modules,&k)),"actualOriginalSourceModule":modules[class.0].module_name,"actualOriginalMethod":name,"actualOriginalReceiverInstanceHandle":handle,"actualMethodArguments":args,"actualOriginalPreHeap":heap,"actualOriginalPreState":pre_state,"actualOriginalNativeSourceStateOperationSucceeded":false,"actualOriginalNativeSourceFailure":e})),_=>{}
     }
     if let Err(e)=b.memory(&json!({"actualNativeSharedIdentityFrontier":frontier,"actualNativeSharedIdentityTransitions":result.transitions})){if e.starts_with("E_RESOURCE"){frontier.push_front(heap);break 'outer;}return Err(e);}
    }
@@ -657,9 +722,9 @@ fn study_identity(q:&Value,objective:&str,modules:&[Module],classes:&BTreeMap<Ke
 fn trace_cases(trace:&Value,linked:&BTreeMap<(Key,String),IdentityMethod>,modules:&[Module])->Vec<Value>{
  let mut rows=vec![];for event in trace.as_array().into_iter().flatten(){let Some(tag)=event["class"].as_str()else{continue;};let Some(name)=event["method"].as_str()else{continue;};let Some(method)=linked.values().find(|m|m.name==name&&class_tag(modules,&m.class)==tag)else{continue;};let before=&event["before"];let after=&event["after"];let args=&event["arguments"];if !before.is_object()||!after.is_object()||!args.is_object(){continue;}
   let succeeded=event["exception"].is_null();
-  let state_assessments=if succeeded{state_contracts::assess(&method.state_contracts,before,args,after)}else{vec![]};
+  let state_assessments=if succeeded&&event["allocation"]!=true{state_contracts::assess_with_result(&method.state_contracts,before,args,after,&event["result"])}else{vec![]};
   let source_assessments=super::super::super::repository_probe_objective::assess(&method.source_contracts,&if succeeded{json!({"state":"observed-completion","input":contract_input(before,args),"output":event["result"]})}else{json!({"state":"observed-noncompletion","input":contract_input(before,args),"blocker":{"detail":format!("PYTHON_DECLARED_RAISE:{}",event["exception"])}})});
-  rows.push(json!({"actualOriginalClass":method.class.1,"actualOriginalSourceModule":modules[method.class.0].module_name,"actualOriginalMethod":name,"actualOriginalReceiverInstanceHandle":event["receiver"],"actualMethodArguments":args,"actualOriginalPreState":before,"actualOriginalPostState":after,"actualOriginalMethodResult":event["result"],"actualOriginalSourceContractAssessments":source_assessments,"actualOriginalStateTransitionContractAssessments":state_assessments, "actualOriginalNativeSourceStateOperationSucceeded":succeeded,"actualOriginalSourceException":event["exception"],"actualOriginalConstructorIdentityAllocation":name=="__init__"&&succeeded,"actualNestedOriginalSourceInvocationTrace":true}));
+  rows.push(json!({"actualOriginalClass":method.class.1,"actualOriginalSourceModule":modules[method.class.0].module_name,"actualOriginalMethod":name,"actualOriginalReceiverInstanceHandle":event["receiver"],"actualMethodArguments":args,"actualOriginalPreState":before,"actualOriginalPostState":after,"actualOriginalMethodResult":event["result"],"actualOriginalSourceContractAssessments":source_assessments,"actualOriginalStateTransitionContractAssessments":state_assessments, "actualOriginalNativeSourceStateOperationSucceeded":succeeded,"actualOriginalSourceException":event["exception"],"actualOriginalConstructorIdentityAllocation":name=="__init__"&&succeeded&&event["allocation"]==true,"actualOriginalReceiverRuntimeClass":event["runtimeClass"],"actualOriginalInitializerBody":event["initializerBody"]==true,"actualNestedOriginalSourceInvocationTrace":true}));
  }rows
 }
 fn collect_trace_cases(study:&IdentityStudy,linked:&BTreeMap<(Key,String),IdentityMethod>,modules:&[Module])->Vec<Value>{
@@ -784,7 +849,9 @@ fn validate_identity_repair(q:&Value,objective:&str,original:&Value,old_modules:
 }
 
 fn qualifies(modules:&[Module],classes:&BTreeMap<Key,Class>,roles:&Roles,roots:&[Root])->bool{
- if classes.values().any(|class|super::repository_owned_resources::has_file_protocol(modules,class))&&classes.len()>1{return true;}
+ if classes.values().any(|class|super::repository_owned_resources::has_file_protocol(modules,class)){return true;}
+ if classes.values().any(|class|class.members.values().any(|member|member.shape.as_ref().is_some_and(|s|matches!(s["kind"].as_str(),Some("array"|"record"))))&&class.methods.values().any(|method|{let mut aliases=false;walk(&method.definition["body"],&mut |n|{if matches!(k(n),"Assign"|"AnnAssign")&&attr(&n["value"],&method.receiver).is_some(){aliases=true;}});aliases})){return true;}
+ if roles.hierarchy.values().any(|order|order.len()>1){return true;}
  if roles.fields.values().chain(roles.args.values()).chain(roles.returns.values()).chain(roles.root_args.values()).chain(roles.root_returns.values()).any(Role::contains_identity){return true;}
  for root in roots{let mut constructors=0usize;let mut aliases=false;walk(&root.definition["body"],&mut |n|{if k(n)=="Call"&&resolve_ctor(modules,classes,root.module,&n["func"]).is_some(){constructors+=1;}
   if k(n)=="Assign"&&name(&n["value"]).is_some()&&n["targets"].as_array().is_some_and(|a|a.iter().any(|x|name(x).is_some())){aliases=true;}});
@@ -802,7 +869,7 @@ pub(super) fn investigate(q:&Value,objective:&str,discovery:&Value,modules:&[Mod
  let observation_result=(||->R<IdentityStudy>{let initial=constructor_heaps(q,modules,classes,&roles,&linked,memory/2,&mut exploration,c,false)?;study_identity(q,objective,modules,classes,&roles,&linked,&root_linked,initial,memory/2,&mut exploration,c,false)})();b.settle_investigation(&exploration)?;
  let mut unresolved=None;let observed=match observation_result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{unresolved=Some(e);IdentityStudy::default()},Err(e)=>return Err(e)};
  let traced=collect_trace_cases(&observed,&linked,modules);let mut report=json!({"schema":"asterion.control.repository-shared-object-identity-investigation/1","state":"native-original-shared-receiver-identity-investigated","originalObjective":objective,"entryDiscovery":discovery,
- "actualOriginalIdentityRoleAcquisitionEvidence":roles.evidence,"actualOriginalClassIdentityMemberRoles":roles.fields.iter().map(|((class,field),role)|json!({"sourceModule":modules[class.0].module_name,"sourceClass":class.1,"member":field,"actualSourceIdentityRole":role.evidence(modules)})).collect::<Vec<_>>(),
+ "actualOriginalIdentityRoleAcquisitionEvidence":roles.evidence,"actualOriginalSourceClassLinearization":roles.hierarchy.iter().map(|(class,order)|json!({"class":class_tag(modules,class),"actualC3MethodResolutionOrder":order.iter().map(|k|class_tag(modules,k)).collect::<Vec<_>>(),"originalSourcePath":modules[class.0].path})).collect::<Vec<_>>(),"actualOriginalClassIdentityMemberRoles":roles.fields.iter().map(|((class,field),role)|json!({"sourceModule":modules[class.0].module_name,"sourceClass":class.1,"member":field,"actualSourceIdentityRole":role.evidence(modules)})).collect::<Vec<_>>(),
  "actualOriginalMethodIdentityArgumentRoles":roles.args.iter().map(|((class,method,arg),role)|json!({"sourceModule":modules[class.0].module_name,"sourceClass":class.1,"method":method,"argument":arg,"actualSourceIdentityRole":role.evidence(modules)})).collect::<Vec<_>>(),
  "actualOriginalMethodIdentityReturnRoles":roles.returns.iter().map(|((class,method),role)|json!({"sourceModule":modules[class.0].module_name,"sourceClass":class.1,"method":method,"actualSourceIdentityRole":role.evidence(modules)})).collect::<Vec<_>>(),
  "actualOriginalSharedIdentityMethodBoundaries":linked.values().map(|m|json!({"sourceClass":m.class.1,"sourceModule":modules[m.class.0].module_name,"method":m.name,"actualExplicitSharedHeapInput":m.heap,"actualOriginalReceiverHandleInput":m.receiver,"actualOriginalSourceEntry":m.entry,"actualNativeOriginalProgramDigest":m.linked["programDigest"],"actualOriginalIndependentStateTransitionContracts":m.state_contracts})).collect::<Vec<_>>(),

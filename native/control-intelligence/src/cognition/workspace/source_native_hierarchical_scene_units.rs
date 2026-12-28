@@ -136,6 +136,17 @@ pub(super) fn analyze(scene:&Scene,joint:&Value,objective:&str,grant:&Value,c:&A
 /// Native conditional source premises keep hierarchy and context-connection
 /// predicates distinct from the ordinary physical part/connected predicates.
 /// Exact source scopes and compatible interpretation choices remain required.
+/// Distinct original source membership operands in the same source fact
+/// are valid structural context for conditional native role abstraction.
+/// Selected conditional model part interpretations are not independent.
+pub(super) fn original_membership_witness(scene:&Scene,r:&Relation)->Option<Value>{
+ let hierarchy=scene.hierarchy.as_ref()?;for m in &hierarchy.memberships{
+  if m.conditional||!m.original_relation_ids.contains(&r.id)||m.original_semantic_hypothesis_ids.len()>0||m.source_facts.is_empty()||m.parent==m.child{continue;}
+  if !matches!(m.family,Family::StructuredMembership|Family::DocumentSection|Family::TableColumn|Family::TableRow|Family::ChartCategory|Family::ChartSeries|Family::ProjectedEnclosure){continue;}
+  if !((m.parent==r.from&&m.child==r.to)||(m.parent==r.to&&m.child==r.from)){continue;}
+  return Some(json!({"actualOriginalStructuralMeasurementChannel":"revalidated-original-canonical-source-membership","actualOriginalMembershipWitness":m,"actualOriginalStructuralRelationId":r.id,"actualSourceMembershipNotPhysicalIdentity":true}));
+ }None
+}
 pub(super) fn premises(scene:&Scene,scope:&Scope,world:&Value,vocabulary:&BTreeSet<String>)->Vec<(Atom,Vec<SourceRef>,Value)>{let Some(h)=scene.hierarchy.as_ref()else{return vec![];};let includes=|id:&str|scene.occurrences.get(id).is_some_and(|o|&o.scope==scope);let wid=world["conditionalSceneInterpretationId"].as_str().unwrap_or("");let active=|w:&BTreeSet<String>|w.is_empty()||w.contains(wid);let mut out=Vec::new();
  for m in &h.memberships{if !includes(&m.parent)||!includes(&m.child)||!active(&m.worlds){continue;}let p=match m.family{Family::ProjectedEnclosure if m.projected_immediate=>"source_scene_immediate_projected_parent",Family::ProjectedEnclosure=>continue,Family::DepictedPart=>"source_scene_depicted_part_membership",Family::EventContext=>"source_scene_event_context_member",_=>"source_scene_structured_context_member"};if vocabulary.contains(p){out.push((Atom{predicate:p.into(),arguments:vec![json!(m.parent),json!(m.child)],negative:false},m.source_facts.clone(),json!({"actualNativeSourceHierarchyMembership":m,"physicalPartOrClassEstablished":false})));}}
  for r in &h.lifted_relationships{if !active(&r.worlds)||r.counter{continue;}if r.original_predicate=="source_guarded_audio_visual_overlap"&&includes(&r.first_original_role)&&includes(&r.second_original_role)&&vocabulary.contains("source_scene_guarded_audio_visual_overlap"){out.push((Atom{predicate:"source_scene_guarded_audio_visual_overlap".into(),arguments:vec![json!(r.first_original_role),json!(r.second_original_role)],negative:false},r.source_facts.clone(),json!({"actualOriginalSourceHierarchicalRelationship":r,"originalSameGuardedPresentationClockNotActionCauseOrSpeechTruth":true})));}

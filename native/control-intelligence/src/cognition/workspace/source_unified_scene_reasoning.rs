@@ -6,6 +6,7 @@
 //! Partial exact inference retains a revalidated, resource-bounded cursor.
 use super::*;
 #[path="source_native_role_authority.rs"] mod role_authority;
+#[path="source_structural_evidence_authority.rs"] mod source_structural_evidence_authority;
 #[path="source_scene_explanation_search.rs"] mod source_scene_explanation_search;
 #[path="source_native_role_concepts.rs"] mod source_native_role_concepts;
 #[path="source_native_relation_concepts.rs"] mod source_native_relation_concepts;

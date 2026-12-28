@@ -48,6 +48,25 @@ fn link(s:&Value,d:&source_port_inventory::Declaration,m:u64,c:&AtomicBool,b:&mu
  let root_path=nonempty(&d.entry,"path")?;let root_symbol=nonempty(&d.entry,"symbol")?;paths.insert(root_path.clone());deps.insert((root_path,root_symbol));
  Ok(Port{entry:d.entry.clone(),program:linked.program,signature:linked.signature,binding:linked.actual_source_binding["originalEntryBinding"].clone(),declaration:d.clone(),dependencies:deps,dependency_paths:paths})}
 fn inventory(s:&Value,m:u64,c:&AtomicBool,b:&mut Budget)->Result<BTreeMap<String,Port>,String>{let mut out=BTreeMap::new();for declaration in source_port_inventory::declarations(s,&json!({"memoryBytes":m}),b,c)?{let n=declaration.name.clone();out.insert(n,link(s,&declaration,m,c,b)?);}Ok(out)}
+// A single unsupported private/public declaration must not erase the
+// independently linkable original behavior of the rest of the repository.
+// No completeness claim is permitted for this inventory; strict reference
+// comparison still uses inventory() and refuses an incomplete interface.
+fn documentary_inventory(s:&Value,m:u64,c:&AtomicBool,b:&mut Budget)->Result<(BTreeMap<String,Port>,Vec<Value>),String>{
+ let mut out=BTreeMap::new();let mut unresolved=Vec::new();
+ for declaration in source_port_inventory::declarations(s,&json!({"memoryBytes":m}),b,c)?{
+  let n=declaration.name.clone();match link(s,&declaration,m,c,b){
+   Ok(port)=>{out.insert(n,port);},
+   Err(e) if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")||e.starts_with("E_INTEGRITY")=>return Err(e),
+   Err(e)=>unresolved.push(json!({"originalDeclaration":declaration.entry,"declarationIdentity":n,"actualOriginalLinkFailure":e,"executableSourceNotEstablished":true}))
+  }
+ }Ok((out,unresolved))
+}
+fn relink_known(s:&Value,ports:&BTreeMap<String,Port>,m:u64,c:&AtomicBool,b:&mut Budget)->Result<BTreeMap<String,Port>,String>{
+ let mut out=BTreeMap::new();
+ for(n,p)in ports{let updated=link(s,&p.declaration,m,c,b)?;if !same_interface(p,&updated){return Err("E_SCOPE: revised original admitted callable interface changed".into());}out.insert(n.clone(),updated);}
+ Ok(out)
+}
 fn same_interface(a:&Port,b:&Port)->bool{a.signature["inputProjection"]["shape"]==b.signature["inputProjection"]["shape"]&&a.signature["returnProjection"]["shape"]==b.signature["returnProjection"]["shape"]&&a.program["numericPolicy"]==b.program["numericPolicy"]}
 fn observed_execution(p:&Port,x:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{if !source_projection::matches(&p.signature["inputProjection"],x)?{return Ok(None);}match b.run(&p.program,x,c){Ok(actual)=>{if !source_projection::matches_value_shape(&p.signature["returnProjection"]["shape"],&actual["output"])?{return Ok(None);}Ok(Some(actual))},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>Ok(None),Err(e)=>Err(e)}}
 fn observe(p:&Port,x:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{Ok(observed_execution(p,x,b,c)?.map(|v|v["output"].clone()))}
@@ -105,7 +124,7 @@ fn search(q:&Value,t:&Value,th:&BTreeMap<String,String>,ports:&BTreeMap<String,P
  if !winning.is_empty()||reached_cap{break;}next.sort_by(|a,b|a.1.cmp(&b.1).then(a.0.cmp(&b.0)));if next.len()>beam{frontier_truncated=true;}next.truncate(beam);if next.is_empty(){break;}states=next;if round==depth{break;}}
  let mut result=receipt_state(if winning.len()==1&&!reached_cap{"native-repository-public-evidence-candidate-frozen"}else if winning.len()>1{"native-repository-public-evidence-repair-ambiguous"}else{"native-repository-repair-unresolved-under-declared-search"},baseline,ports,cases,b);
  result["generatedSourceAlternatives"]=json!(variants.len());result["actualCandidateComparisons"]=json!(evaluated);result["searchExtentReached"]=json!(reached_cap);result["repairFrontierTruncated"]=json!(frontier_truncated);result["passingCandidateCount"]=json!(winning.len());if winning.len()!=1||reached_cap{return Ok((result,None));}
- let edits=winning[0].iter().map(|&i|variants[i].clone()).collect::<Vec<_>>();let revised=apply(t,&edits)?;let new_hashes=source_hashes(&revised)?;let pin=digest("control.repository.semantic-repair.frozen",&json!({"target":th,"candidate":new_hashes,"edits":edits.iter().map(Edit::as_json).collect::<Vec<_>>()}))?;let next=inventory(&revised,m,c,b)?;if next.len()!=ports.len()||ports.iter().any(|(n,p)|next.get(n).is_none_or(|x|!same_interface(p,x))){return Err("E_SCOPE: revised original public interfaces changed".into());}
+ let edits=winning[0].iter().map(|&i|variants[i].clone()).collect::<Vec<_>>();let revised=apply(t,&edits)?;let new_hashes=source_hashes(&revised)?;let pin=digest("control.repository.semantic-repair.frozen",&json!({"target":th,"candidate":new_hashes,"edits":edits.iter().map(Edit::as_json).collect::<Vec<_>>()}))?;let next=relink_known(&revised,ports,m,c,b)?;
  result["frozenSourceCandidateDigest"]=json!(pin);Ok((result,Some(Frozen{edits,revised,new_hashes,next,pin})))}
 fn artifact(result:&mut Value,t:&Value,th:&BTreeMap<String,String>,frozen:&Frozen)->Result<(),String>{let revised=&frozen.revised;let new_hashes=&frozen.new_hashes;let edits=&frozen.edits;let pin=&frozen.pin;
  let mut files=vec![];for row in revised["files"].as_array().unwrap(){let path=nonempty(row,"path")?;if th[&path]==new_hashes[&path]{continue;}let original=t["files"].as_array().unwrap().iter().find(|r|r["path"]==path).unwrap();files.push(json!({"path":path,"beforeSource":original["source"],"afterSource":row["source"],"beforeSha256":th[&path],"afterSha256":new_hashes[&path]}));}

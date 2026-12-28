@@ -23,7 +23,7 @@ impl IdentityLower<'_>{
  fn shared_path(&self,v:&Value)->bool{
   if self.shared_callable_path_result(v)||self.resource_profile.path_expression(self.source_receiver(),v)||name(v).is_some_and(|n|self.resource_paths.contains(n)){return true;}
   if k(v)=="Attribute"{
-   if let Some(class)=self.role(&v["value"]).instance().cloned(){if v["attr"].as_str().is_some_and(|f|self.roles.path_fields.contains(&(class,f.into()))){return true;}}
+   if let Some(class)=self.role(&v["value"]).instance().cloned(){if v["attr"].as_str().is_some_and(|f|self.roles.hierarchy.get(&class).into_iter().flatten().any(|owner|self.roles.path_fields.contains(&(owner.clone(),f.into())))){return true;}}
    return v["attr"]=="parent"&&self.shared_path(&v["value"]);
   }
   if k(v)=="BinOp"&&k(&v["op"])=="Div"{return self.shared_path(&v["left"]);}
@@ -75,8 +75,7 @@ impl IdentityLower<'_>{
    Entered::File(handle)
   }else{
    let class=self.role(source).instance().cloned().or_else(||if k(source)=="Call"{resolve_ctor(self.modules,self.classes,self.module,&source["func"])}else{None}).ok_or("E_SCOPE: shared source context has no exact original class identity")?;
-   let owner=self.classes.get(&class).ok_or("E_SCOPE: original context class unavailable")?;
-   if !owner.methods.contains_key("__enter__")||!owner.methods.contains_key("__exit__"){return Err("E_SCOPE: original context class lacks independently admitted lifecycle methods".into());}
+   if self.declared_method(&class,"__enter__").is_none()||self.declared_method(&class,"__exit__").is_none(){return Err("E_SCOPE: original context class lacks independently admitted lifecycle methods".into());}
    let handle=self.materialize(source,&mut pre)?;self.require_handle(&handle,&mut pre);
    let entered=self.invoke(&class,"__enter__",Some(&handle),vec![],&mut pre)?;
    if !item["optional_vars"].is_null(){
@@ -96,7 +95,7 @@ impl IdentityLower<'_>{
    Entered::Owned{class,handle}=>{
     let args=if let Some(error)=error{vec![primitive("exception_type",&[error.into()]),error.into(),format!("{{'$python-source-traceback': {error}}}")]}else{vec!["None".into(),"None".into(),"None".into()]};
     let result=self.invoke(class,"__exit__",Some(handle),args,&mut pre)?;
-    let role=self.roles.result(class,"__exit__");Some(self.truth(&result,&role)?)
+    let role=self.roles.result(class,"__exit__");Some(self.truth(&result,&role,&mut pre)?)
    }
   };
   for line in pre{Self::line(lines,depth,&line);}
@@ -138,7 +137,7 @@ impl IdentityLower<'_>{
    self.env=branches[0].0.clone();self.resource_paths=branches[0].1.clone();self.callables=branches[0].2.clone();self.mutable_locals=branches[0].3.clone();Self::line(lines,depth,"else:");self.block(&node["orelse"],depth+1,lines)?;branches[0]=(self.env.clone(),self.resource_paths.clone(),self.callables.clone(),self.mutable_locals.clone());
   }
   self.env=prior;self.resource_paths=paths;self.callables=calls;self.mutable_locals=mutable;
-  for (env,paths,calls,mutable) in branches{for(k,v)in env{let old=self.env.get(&k).cloned().unwrap_or(Role::Unknown);self.env.insert(k,old.join(&v));}self.resource_paths=self.resource_paths.intersection(&paths).cloned().collect();self.callables=super::repository_shared_callables::merge_callables(&self.callables,&calls);self.mutable_locals.extend(mutable);}
+  for (env,paths,calls,mutable) in branches{for(k,v)in env{let old=self.env.get(&k).cloned().unwrap_or(Role::Unknown);self.env.insert(k,self.roles.join(&old,&v));}self.resource_paths=self.resource_paths.intersection(&paths).cloned().collect();self.callables=super::repository_shared_callables::merge_callables(&self.callables,&calls);self.mutable_locals.extend(mutable);}
   if node["finalbody"].as_array().is_some_and(|a|!a.is_empty()){Self::line(lines,depth,"finally:");self.block(&node["finalbody"],depth+1,lines)?;}
   Ok(())
  }

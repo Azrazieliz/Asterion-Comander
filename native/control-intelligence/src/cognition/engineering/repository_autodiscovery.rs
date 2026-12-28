@@ -167,7 +167,49 @@ fn exact_object_transaction(original:&Value,transaction:&Value)->Result<Option<(
  let(Some(path),Some(source))=(transaction["path"].as_str(),transaction["replacementSource"].as_str())else{return Ok(None);};let Some(before)=originals.get(path).and_then(|row|row["source"].as_str())else{return Err("E_INTEGRITY: source repair path outside original snapshot".into());};if transaction["beforeSha256"]!=h(before)||transaction.get("afterSha256").is_some_and(|v|v!=&json!(h(source)))||source==before{return Err("E_INTEGRITY: original source repair preimage changed".into());}let mut candidate=transaction.clone();candidate["sourcePath"]=json!(path);Ok(Some((candidate,None)))
 }
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+// Documentary inference is an independent source investigation, not an
+// exclusive terminal route selected by the presence of a README. Preserve
+// its exact diagnostic and allow the ordinary whole-source search to derive
+// a missing mechanism when the documentary route cannot reach a candidate.
+fn retain_documentary_diagnostic(out:&mut Value,diagnostic:&Value)->Result<(),String>{
+ out["actualPriorDocumentaryInvestigation"]=diagnostic.clone();
+ if out["state"]=="suspended"&&out["checkpoint"]["state"].is_object(){
+  out["checkpoint"]["state"]["actualPriorDocumentaryInvestigation"]=diagnostic.clone();
+  let pin=digest("control.source.autodiscovered-repair.cursor",&out["checkpoint"]["state"])?;
+  out["checkpoint"]["digest"]=json!(pin);
+ }Ok(())
+}
+pub(super) fn run_with_documentary(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let mut documentary=q.clone();
+ let steps=q["grant"]["steps"].as_u64().unwrap_or(100000);let primitive=q["grant"]["primitiveWork"].as_u64().unwrap_or(10_000_000);
+ if steps<2||primitive<2{return run(q,c);}
+ let documentary_steps=steps/2;let documentary_work=primitive/2;
+ documentary["grant"]["steps"]=json!(documentary_steps);
+ documentary["grant"]["primitiveWork"]=json!(documentary_work);
+ let (diagnostic,spent_steps,spent_work,partial)=match super::repository_semantic_search::documented::try_run(&documentary,c){
+  Ok(Some(result))=>{
+   if result["state"]=="native-documentary-repository-source-repair-proposed"&&result["independentOriginalAuthoredQualificationEstablished"]==true&&result["completeOriginalIntentMapped"]==true{return Ok(result);}
+   let diagnostic=json!({"state":result["state"],"actualOriginalIntentMapped":result["completeOriginalIntentMapped"],"actualContractFittingInvocations":result["actualContractFittingInvocations"],"unresolvedContractIds":result["unexercisedOriginalContractIds"],"unknownDeclaredCallableCount":result["actualUnlinkedOriginalDeclarations"].as_array().map(Vec::len),"actualIndependentQualification":false,"actualPartialResultDigest":digest("control.source.documentary-investigation",&result)?,"diagnosticNotExecutionAuthority":true});
+   let actual_steps=result["receipt"]["nativeSteps"].as_u64().unwrap_or(documentary_steps).min(documentary_steps);
+   let actual_work=result["receipt"]["nativePrimitiveWork"].as_u64().unwrap_or(documentary_work).min(documentary_work);
+   (diagnostic,actual_steps,actual_work,Some(result))
+  },
+  Ok(None)=>(json!({"state":"no-admitted-documentary-behavior-contract","diagnosticNotExecutionAuthority":true}),documentary_steps,documentary_work,None),
+  Err(e) if e.starts_with("E_RESOURCE")=>(json!({"state":"documentary-investigation-deferred-under-subgrant","detail":e,"diagnosticNotExecutionAuthority":true}),documentary_steps,documentary_work,None),
+  Err(e)=>return Err(e)
+ };
+ let mut remaining=q.clone();remaining["grant"]["steps"]=json!(steps.saturating_sub(spent_steps));remaining["grant"]["primitiveWork"]=json!(primitive.saturating_sub(spent_work));
+ let mut out=run(&remaining,c)?;
+ retain_documentary_diagnostic(&mut out,&diagnostic)?;
+ if let Some(result)=partial{if result["editableCandidateArtifact"].is_object(){out["actualPriorUnqualifiedDocumentaryCandidate"]=result["editableCandidateArtifact"].clone();}}
+ Ok(out)
+}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let prior=q["checkpoint"]["state"]["actualPriorDocumentaryInvestigation"].clone();
+ let mut out=run_inner(q,c)?;
+ if prior.is_object(){retain_documentary_diagnostic(&mut out,&prior)?;}Ok(out)
+}
+fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let read_only_broad=q["observeSourceBehavior"]==true;let authored=q["repairFromOriginalAuthoredEvidence"]==true;if read_only_broad&&q["diagnoseOnly"]!=true||authored&&(read_only_broad||q["diagnoseOnly"]==true){return Err("E_SCOPE: read-only broad source observation and authored-source repair have distinct authority".into());}let broad=read_only_broad||authored;let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
  if q.get("entries").is_some(){return Err("E_SCOPE: original source discovery expects no owner entry point descriptors".into());}
  let mut s=if let Some(cp)=q.get("checkpoint"){
@@ -205,14 +247,14 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let source=ordered[path]["source"].as_str().unwrap();
     // Discovery only needs typed function declarations. Non-JVM source
     // remains in the exact original manifest for later linkage.
-    if !matches!(language,"java"|"kotlin"|"python"|"rust"|"typescript"|"c"|"cpp"){
+    if !matches!(language,"java"|"kotlin"|"python"|"rust"|"go"|"typescript"|"c"|"cpp"){
      s["unresolvedSourceUnits"].as_array_mut().unwrap().push(json!({"path":path,"status":"outside-native-declaration-discovery-profile"}));
     }else{
      let current=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2));
      let available=memory.saturating_sub(current);
      let needed=(source.len()as u64).saturating_mul(64);
      if needed>available{return suspended(&s,json!({"kind":"memory","minimumMemoryBytes":current.saturating_add(needed)}));}
-     let inspected=if language=="typescript"{super::typescript_repository::declarations(path,source,c).map(|file|json!({"files":[file]}))}else if matches!(language,"c"|"cpp"){crate::reasoning::source::c_values::declarations(path,source,language,c).map(|file|json!({"files":[file]}))}else{crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":q["snapshot"]["revision"]}],"memory_bytes":available}),c)};
+     let inspected=if language=="go"{control_source_compiler::go_semantics::analyze(path,source,q["snapshot"]["revision"].as_str().unwrap_or(""),c)}else if language=="typescript"{super::typescript_repository::declarations(path,source,c).map(|file|json!({"files":[file]}))}else if matches!(language,"c"|"cpp"){crate::reasoning::source::c_values::declarations(path,source,language,c).map(|file|json!({"files":[file]}))}else{crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":q["snapshot"]["revision"]}],"memory_bytes":available}),c)};
      let unit=match inspected{
       Ok(r)=>{let file=&r["files"][0];if file["source_sha256"]!=row["sourceSha256"]||file["path"]!=row["path"]{return Err("E_INTEGRITY: original compact source analysis identity changed".into())}
        json!({"path":path,"module":row["module"],"language":language,"sourceSha256":row["sourceSha256"],"status":"indexed","file":file})}

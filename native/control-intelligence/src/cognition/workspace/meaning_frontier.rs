@@ -26,8 +26,8 @@ fn clause(s:&Interaction,g:&mut MeaningGraph,sc:&ContextScope,owner:&str,row:&Va
  let Some((raw,predicate_span))=text_at(s,&row["predicateSpan"])else{return Ok(None);};if row["originalPredicate"]!=raw||row["meaningEstablished"]!=false{return Ok(None);}
  let term=term_scope(s,g,sc,predicate_span,raw,"VERB")?;
  let mut roles=vec![SourceRole{role:"source-clause-predicate".into(),term,original_span:Some(predicate_span),span_coordinate:"exact-original-utterance-local-byte-span".into()}];let mut spans=vec![predicate_span];
- for r in row["originalArgumentRoles"].as_array().into_iter().flatten().take(12){if let Some(role)=role(s,g,sc,r)?{if let Some(span)=role.original_span{spans.push(span);}roles.push(role);}}
- for modifier in row["attachedModifierHypotheses"].as_array().into_iter().flatten().take(12){if let Some(mut r)=role(s,g,sc,&modifier["token"])?{if let Some(span)=r.original_span{spans.push(span);}r.role=format!("source-scope-modifier:{}",r.role);roles.push(r);}}
+ for r in row["originalArgumentRoles"].as_array().into_iter().flatten(){if let Some(role)=role(s,g,sc,r)?{if let Some(span)=role.original_span{spans.push(span);}roles.push(role);}}
+ for modifier in row["attachedModifierHypotheses"].as_array().into_iter().flatten(){if let Some(mut r)=role(s,g,sc,&modifier["token"])?{if let Some(span)=r.original_span{spans.push(span);}r.role=format!("source-scope-modifier:{}",r.role);roles.push(r);}}
  let id=source_node(g,sc,BTreeSet::from([owner.into()]),raw,roles,row,Qualification::Unresolved)?;Ok(Some((id,spans)))
 }
 /// Build explicit structural alternatives and lexically acquired candidates
@@ -38,8 +38,8 @@ pub(super) fn acquire(s:&Interaction,g:&mut MeaningGraph,sc:&ContextScope,owner:
  let contract=&analysis["sourceObligationContract"];
  if analysis["originalObjective"]!=s.text||contract["originalObjective"]!=s.text||contract["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||contract["meaningEstablished"]==true||contract["generatedCandidateConsulted"]!=false{return Ok(vec![]);}
  let mut roots=Vec::new();let mut anchors=BTreeMap::<String,Vec<[u64;2]>>::new();
- for row in contract["candidateObligations"].as_array().into_iter().flatten().take(12){if let Some((id,spans))=clause(s,g,sc,owner,row)?{anchors.insert(id.clone(),spans);roots.push(id);}}
- for alternate in contract["alternativeStructuralReadings"].as_array().into_iter().flatten().take(6){if alternate["actualCandidateMeaningNotEstablished"]!=true{continue;}let mut children=Vec::new();for row in alternate["alternativeOriginalObligations"].as_array().into_iter().flatten().take(8){if let Some((id,spans))=clause(s,g,sc,owner,row)?{anchors.insert(id.clone(),spans);children.push(id);}}
+ for row in contract["candidateObligations"].as_array().into_iter().flatten(){if let Some((id,spans))=clause(s,g,sc,owner,row)?{anchors.insert(id.clone(),spans);roots.push(id);}}
+ for alternate in contract["alternativeStructuralReadings"].as_array().into_iter().flatten(){if alternate["actualCandidateMeaningNotEstablished"]!=true{continue;}let mut children=Vec::new();for row in alternate["alternativeOriginalObligations"].as_array().into_iter().flatten(){if let Some((id,spans))=clause(s,g,sc,owner,row)?{anchors.insert(id.clone(),spans);children.push(id);}}
   if !children.is_empty(){let node=g.add_conjunction(sc,children,Qualification::Unresolved,owner)?;roots.push(node);}}
  if roots.is_empty(){return Ok(roots);}
  // The independently acquired lexical inventory applies to the actual
@@ -49,17 +49,16 @@ pub(super) fn acquire(s:&Interaction,g:&mut MeaningGraph,sc:&ContextScope,owner:
  if lexical["schema"]=="asterion.control.original-contextual-sense-graph/1"&&lexical["sourceRoot"]==control_language_structure::contextual_sense::SOURCE_ROOT&&lexical["contextualMeaningEstablished"]==false&&lexical["worldFactsAsserted"]==false{
   let lineage=digest("control.meaning.original-contextual-sense-lineage",&json!([lexical["sourceRoot"],lexical["modelSourceSha256"],lexical["assessmentSha256"],lexical["sourceExpansionAssessmentSha256"]]))?;
   let source=g.add_source(SourcePin{root:control_language_structure::contextual_sense::SOURCE_ROOT.into(),modality:Modality::LearnedSource,sha256:lexical["modelSourceSha256"].as_str().map(str::to_owned),sha256_kind:Some("source-trained-contextual-sense-model".into()),scope_digest:None,original_byte_span:None,original_time_interval_us:None,model_revision:None,receipt_digest:Some(lineage)})?;
-  let mut emitted=0usize;let mut total_candidates=0usize;
-  for token in lexical["originalTokens"].as_array().into_iter().flatten(){if emitted>=20{break;}let Some((raw,span))=text_at(s,&token["sourceSpan"])else{continue;};if token["originalSurface"]!=raw||token["contextualMeaningEstablished"]!=false{continue;}
+  for token in lexical["originalTokens"].as_array().into_iter().flatten(){let Some((raw,span))=text_at(s,&token["sourceSpan"])else{continue;};if token["originalSurface"]!=raw||token["contextualMeaningEstablished"]!=false{continue;}
    let attached=anchors.iter().filter(|(_,spans)|spans.iter().any(|[a,b]|*a<=span[0]&&span[1]<=*b)).map(|(id,_)|id.clone()).collect::<Vec<_>>();if attached.is_empty(){continue;}
    let form=term_scope(s,g,sc,span,raw,token["partOfSpeech"].as_str().unwrap_or(""))?;
    let mut candidates=BTreeMap::<String,Value>::new();for lemma in token["lemmaCandidates"].as_array().into_iter().flatten(){for rank in lemma["rankings"].as_array().into_iter().flatten(){let Some(id)=rank["synset"].as_str().filter(|v|!v.is_empty()&&v.len()<128)else{continue;};candidates.entry(id.into()).or_insert_with(||json!({"lemma":lemma["lemma"],"ranking":rank}));}}
-   if candidates.is_empty()||candidates.len()>12||total_candidates.saturating_add(candidates.len())>48{continue;}total_candidates+=candidates.len();
+   if candidates.is_empty(){continue;}
    let pins=BTreeSet::from([owner.into(),source.clone()]);let mut choices=Vec::new();for(id,witness)in candidates{let concept=g.add_term(sc,TermKind::Concept{namespace:"original-lexical-synset".into(),identity:id})?;
     let roles=vec![SourceRole{role:"exact-source-form".into(),term:form.clone(),original_span:Some(span),span_coordinate:"exact-original-utterance-local-byte-span".into()},SourceRole{role:"source-lexical-sense-candidate".into(),term:concept,original_span:None,span_coordinate:"original-acquired-lexical-concept".into()}];
     let candidate=source_node(g,sc,pins.clone(),"source-concept-role-alternative",roles,&json!({"originalToken":token["sourceToken"],"originalSpan":span,"actualCandidateWitness":witness,"sourceMeaningNotEstablished":true}),Qualification::CompetingInterpretation)?;choices.push(candidate);}
    let node=if choices.len()==1{choices.pop().unwrap()}else{g.add_expression(sc,Expression::Any{children:choices},Qualification::CompetingInterpretation,pins.clone())?};
-   for clause in attached{g.link(&clause,&node,ContextLinkKind::SupportingEvidence,pins.clone())?;}emitted+=1;
+   for clause in attached{g.link(&clause,&node,ContextLinkKind::SupportingEvidence,pins.clone())?;}
   }
  }
  Ok(roots)

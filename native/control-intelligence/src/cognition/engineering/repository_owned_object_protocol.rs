@@ -70,29 +70,36 @@ fn module_for(modules:&[Module],identity:&str)->Option<usize>{
  match found.as_slice(){[i]=>Some(*i),_=>None}
 }
 fn class_names(module:&Module)->BTreeSet<String>{module.body.iter().filter(|r|k(r)=="ClassDef").filter_map(|r|r["name"].as_str().map(str::to_owned)).collect()}
+fn resolve_class_path(modules:&[Module],current:usize,parts:&[String],active:&mut BTreeSet<(usize,String)>)->BTreeSet<(usize,String)>{
+ let mut candidates=BTreeSet::new();let Some(first)=parts.first()else{return candidates;};let key=(current,first.clone());if !active.insert(key.clone()){return candidates;}
+ if parts.len()==1&&class_names(&modules[current]).contains(first){candidates.insert((current,first.clone()));}
+ for row in &modules[current].body{match k(row){
+  "ImportFrom"=>{
+   let unresolved=row["module"].as_str().unwrap_or("");let level=row["level"].as_u64().unwrap_or(0);
+   let Ok(import)=repository::resolve_module(&modules[current].module_name,&modules[current].path,unresolved,level)else{continue;};
+   for a in row["names"].as_array().into_iter().flatten(){let Some(symbol)=a["name"].as_str()else{continue;};if a["asname"].as_str().unwrap_or(symbol)!=first.as_str(){continue;}
+    if let Some(module)=module_for(modules,&import){let mut exported=vec![symbol.to_owned()];exported.extend_from_slice(&parts[1..]);candidates.extend(resolve_class_path(modules,module,&exported,active));}
+    if parts.len()>1{if let Some(module)=module_for(modules,&format!("{import}.{symbol}")){candidates.extend(resolve_class_path(modules,module,&parts[1..],active));}}
+   }
+  },
+  "Import"=>for a in row["names"].as_array().into_iter().flatten(){
+   let Some(import)=a["name"].as_str()else{continue;};let prefix=if let Some(alias)=a["asname"].as_str(){vec![alias]}else{import.split('.').collect::<Vec<_>>()};
+   if parts.len()<=prefix.len()||!parts.iter().zip(&prefix).all(|(x,z)|x.as_str()==*z){continue;}
+   if let Some(module)=module_for(modules,import){candidates.extend(resolve_class_path(modules,module,&parts[prefix.len()..],active));}
+   // A package import binds its namespace; source submodule name may
+   // appear in the qualified access rather than the import statement.
+   for consumed in prefix.len()+1..parts.len(){let suffix=parts[prefix.len()..consumed].join(".");if let Some(module)=module_for(modules,&format!("{import}.{suffix}")){candidates.extend(resolve_class_path(modules,module,&parts[consumed..],active));}}
+  },
+  "Assign"|"AnnAssign"=>{
+   let targets=if k(row)=="Assign"{row["targets"].as_array().map(|a|a.iter().collect::<Vec<_>>()).unwrap_or_default()}else{vec![&row["target"]]};
+   if targets.iter().any(|t|name(t)==Some(first.as_str())){if let Some(mut alias)=dotted(&row["value"]){alias.extend_from_slice(&parts[1..]);candidates.extend(resolve_class_path(modules,current,&alias,active));}}
+  },_=>{}
+ }}active.remove(&key);candidates
+}
 fn resolve_class(modules:&[Module],current:usize,expression:&Value)->Option<ClassRef>{
- let parts=dotted(expression)?;let first=parts.first()?;let mut candidates=BTreeSet::new();
- if parts.len()==1&&class_names(&modules[current]).contains(first){candidates.insert(ClassRef{module:current,name:first.clone(),import:None});}
- for row in &modules[current].body{
-  match k(row){
-   "ImportFrom" if parts.len()==1=>{
-    let unresolved=row["module"].as_str().unwrap_or("");let level=row["level"].as_u64().unwrap_or(0);
-    let Ok(import)=repository::resolve_module(&modules[current].module_name,&modules[current].path,unresolved,level)else{continue;};
-    let Some(module)=module_for(modules,&import)else{continue;};
-    for a in row["names"].as_array().into_iter().flatten(){
-     let Some(symbol)=a["name"].as_str()else{continue;};if a["asname"].as_str().unwrap_or(symbol)==first.as_str()&&class_names(&modules[module]).contains(symbol){candidates.insert(ClassRef{module,name:symbol.into(),import:Some(import.clone())});}
-    }
-   },
-   "Import"=>for a in row["names"].as_array().into_iter().flatten(){
-    let Some(import)=a["name"].as_str()else{continue;};let prefix=if let Some(alias)=a["asname"].as_str(){vec![alias]}else{import.split('.').collect::<Vec<_>>()};
-    if parts.len()!=prefix.len()+1||!parts.iter().zip(prefix).all(|(x,z)|x.as_str()==z){continue;}
-    let Some(module)=module_for(modules,import)else{continue;};let symbol=parts.last()?;
-    if class_names(&modules[module]).contains(symbol){candidates.insert(ClassRef{module,name:symbol.clone(),import:Some(import.into())});}
-   },
-   _=>{}
-  }
- }
- if candidates.len()==1{candidates.pop_first()}else{None}
+ let parts=dotted(expression)?;let mut candidates=resolve_class_path(modules,current,&parts,&mut BTreeSet::new());
+ if candidates.len()!=1{return None;}let(module,name)=candidates.pop_first()?;
+ Some(ClassRef{module,name,import:(module!=current).then(||modules[module].module_name.clone())})
 }
 fn literal(v:&Value)->Option<Value>{
  match k(v){
@@ -156,7 +163,8 @@ fn inventory(modules:&[Module],b:&mut Budget,c:&AtomicBool)->R<BTreeMap<(usize,S
     }
    }
   }
-  if methods.is_empty()&&node["bases"].as_array().is_none_or(|bases|bases.iter().all(|v|name(v)==Some("object"))){continue;}
+  // An empty source class can still establish a meaningful receiver
+  // identity or an inherited constructor and must remain in the graph.
   for m in methods.values(){
    walk(&m.definition["body"],&mut |n|{
     if let Some(field)=attr(n,&m.receiver){
@@ -1066,7 +1074,7 @@ pub(super) fn investigate(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool
  let resource_target=targets.iter().filter(|(score,_)|strongest==0||*score==strongest).any(|(_,class)|repository_owned_resources::has_file_protocol(&modules,class));
  if let Some(shared)=repository_shared_object_identity::investigate(q,objective,discovery,&modules,&classes,memory,&mut b,c)?{
   let executed=shared["actualOriginalNativeInterleavedInstanceTransitions"].as_array().is_some_and(|a|!a.is_empty())||shared["actualOriginalNativeRootOrchestrations"].as_array().is_some_and(|a|!a.is_empty());
-  if executed||!resource_target||shared.get("actualNativeObjectSourceRepairCandidate").is_some(){return Ok(Some(shared));}
+  if executed||!resource_target||repository_source_inheritance::hierarchy(&modules,&classes).values().any(|order|order.len()>1)||shared.get("actualNativeObjectSourceRepairCandidate").is_some(){return Ok(Some(shared));}
  }
  let protocol=lower_repository(snapshot,&modules,&classes,memory,&mut b,c)?;
  for(score,class)in targets{

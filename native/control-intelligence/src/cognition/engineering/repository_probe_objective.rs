@@ -3,6 +3,7 @@
 //! derived separately from the original implementation, never fitted to it.
 use super::{digest,source_projection};
 use serde_json::{json,Value};use std::collections::BTreeSet;
+#[path="repository_structured_result_contracts.rs"]mod structured_result;
 #[derive(Clone,Debug)]
 struct Token{word:String,start:usize,end:usize,quoted:Option<String>,structured_literal:Option<Value>}
 fn tokens(text:&str)->Vec<Token>{
@@ -163,8 +164,9 @@ fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<Sourc
  let direct=w.iter().enumerate().find_map(|(i,t)|{
   (t.word==symbol&&w.get(i+1).is_some_and(|next|matches!(next.word.as_str(),"must"|"should"|"shall"|"return"|"returns"|"reject"|"rejects"|"raise"|"raises"|"behave"))).then_some(i)
  });
+ let doc_direct=if entry["originalDocumentationOwnerBound"]==true&&w.first().is_some_and(|t|matches!(t.word.as_str(),"return"|"returns")){Some(0usize)}else{None};
  let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"|"unless"))else{
-  let (at,native_role)=if let Some(at)=direct{
+  let (at,native_role)=if let Some(at)=doc_direct{(at,None)}else if let Some(at)=direct{
    if at!=0&&!w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method")){return None;}
    (at+1,None)
   }else{
@@ -177,7 +179,7 @@ fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<Sourc
   return Some(SourceScope{condition_start:w.len(),condition_end:w.len(),expected_start,expected_end:w.len(),native_role,logical_scope:LogicalScope::Positive,source_exception,reference_behavior});
  };
  let mut native_role=None;
- let (mut condition_start,condition_end,mut result_end,at)=if let Some(at)=direct{
+ let (mut condition_start,condition_end,mut result_end,at)=if let Some(at)=doc_direct{if condition_word>at{(condition_word+1,w.len(),condition_word,at)}else{return None;}}else if let Some(at)=direct{
   if condition_word==0&&at>=3{(1,if w.get(at-1).is_some_and(|t|t.word=="then"){at-1}else{at},w.len(),at+1)}
   else if condition_word>at&&(at==0||w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method"))){(condition_word+1,w.len(),condition_word,at+1)}
   else{return None;}
@@ -246,7 +248,7 @@ fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value)->Option
    parts.push(part);begin=i+2;i+=2;
   }else{i+=1;}
  }
- if parts.is_empty(){return output_atom(w,start,end,projection);}
+ if parts.is_empty(){return structured_result::derive(&w[start..end],projection).or_else(||output_atom(w,start,end,projection));}
  let last=output_atom(w,begin,end,projection)?;if last["shape"]["kind"]!="string"{return None;}parts.push(last);
  Some(json!({"op":"concat","parts":parts,"shape":{"kind":"string"},"sourceSpan":[w[start].start,w[end-1].end]}))
 }
@@ -317,7 +319,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let mut rules=vec![];
  for (conditions,expected,origin) in forms{
   let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
-  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else{"explicit original input field relation"});}
+  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else if expression["op"]=="collection-result"||expression["op"]=="numeric-result"{"explicit original typed structured or arithmetic output computation"}else{"explicit original input field relation"});}
   if let Some(exception)=&source_exception{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedSourceException"]=exception.clone();body["expectedOutputOrigin"]=json!("explicit original source-declared exceptional outcome requirement");}
   if let Some(reference)=&reference{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedReferenceObservation"]=reference.clone();body["expectedOutputOrigin"]=json!("explicit original source-relative behavioral requirement; output established only by paired exact original computation");}
   if let Some(role)=&native_role{body["inferredSourceRole"]=role.clone();}
@@ -335,7 +337,7 @@ pub(super) fn expected_matches_shape(rule:&Value,shape:&Value)->bool{
  if body.get("expectedSourceException").is_some(){return body["entry"]["diagnosticExceptionalContracts"]==true;}
  if body.get("expectedReferenceObservation").is_some(){return true;}
  if let Some(expression)=body.get("expectedOutputExpression"){
-  matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&(expression["shape"]==*shape||shape["kind"]=="any")
+  (matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&(expression["shape"]==*shape||shape["kind"]=="any"))||structured_result::output_shape(expression,shape)
  }else{source_projection::matches_value_shape(shape,&body["expectedOutput"]).unwrap_or(false)}
 }
 fn evaluate_output(expression:&Value,input:&Value)->Option<Value>{
@@ -348,7 +350,7 @@ fn evaluate_output(expression:&Value,input:&Value)->Option<Value>{
    }
    Some(json!(output))
   },
-  _=>None
+  _=>structured_result::evaluate(expression,input)
  }
 }
 pub(super) fn expected_for_input(rule:&Value,input:&Value)->Option<Value>{
@@ -357,6 +359,7 @@ pub(super) fn expected_for_input(rule:&Value,input:&Value)->Option<Value>{
   evaluate_output(expression,input)
  }else{body.get("expectedOutput").cloned()}
 }
+pub(super) fn structured_witnesses(rule:&Value,input:&Value)->Vec<Value>{let Some(expression)=rule["contract"].get("expectedOutputExpression")else{return vec![];};structured_result::contrastive_witnesses(expression,input)}
 pub(super) fn condition_covers(row:&Value,input:&Value)->bool{
  let actual=at_path(input,&row["path"]);
  if row["operator"]=="absent"{return actual.is_none();}
