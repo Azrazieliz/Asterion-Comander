@@ -195,18 +195,38 @@ fn read_cells(root:&str,facts:&[&semantic::Fact])->Vec<Cell>{
 // parse phase. Rebuilding the same large graph is neither new perception nor
 // independent corroboration. Keep a single immutable graph reference on that
 // current request only, with exact source Arc ownership and current grant.
-struct CachedGraph{sources:super::evidence::OriginalSourceSnapshot,source:String,text:String,time:Option<i64>,memory:u64,work:u64,graph:std::sync::Arc<Graph>}
+struct CachedGraph{sources:super::evidence::OriginalSourceSnapshot,source:String,text:String,time:Option<i64>,memory:u64,work:u64,graph:Option<std::sync::Arc<Graph>>}
 #[derive(Default)]struct GraphRequestCache{depth:usize,entry:Option<CachedGraph>}
 thread_local!{static GRAPH_REQUEST_CACHE:std::cell::RefCell<GraphRequestCache>=std::cell::RefCell::new(GraphRequestCache::default());}
 pub(super) struct GraphRequestScope{_local:std::marker::PhantomData<std::rc::Rc<()>>}
 pub(super) fn request_scope()->GraphRequestScope{GRAPH_REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.entry=None;}c.depth+=1;});GraphRequestScope{_local:std::marker::PhantomData}}
 impl Drop for GraphRequestScope{fn drop(&mut self){GRAPH_REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.entry=None;}});}}
 fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<std::sync::Arc<Graph>>,String>{
- stop(c)?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let snapshot=s.evidence.original_source_snapshot();let current=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==s.text&&v.time==s.time&&v.memory==memory&&v.work==work).map(|v|v.graph.clone())});if let Some(g)=current{stop(c)?;return Ok(Some(g));}
- // Drop a different graph before acquiring new source data. The Arc packet
- // and objective are retained only if the new complete projection fits.
- GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=None);let Some(mut g)=build_facts(s.evidence.original_visual_facts(),s.time,&s.text,grant,c)?else{return Ok(None);};source_document_spatial_claims::append_original_text_spans(&mut g,s,c)?;stop(c)?;let result=std::sync::Arc::new(g);
- let scope=GRAPH_REQUEST_CACHE.with(|cache|cache.borrow().depth>0);if scope{let extent=super::super::workspace::serialized_extent(&result.nodes)?.saturating_add(super::super::workspace::serialized_extent(&result.links)?).saturating_add(super::super::workspace::serialized_extent(&result.outgoing)?).saturating_add(super::super::workspace::serialized_extent(&result.incoming)?).saturating_mul(8).saturating_add((s.text.len()+s.source.len())as u64*4+4096);if extent<=memory/24{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:s.text.clone(),time:s.time,memory,work,graph:result.clone()}));}}Ok(Some(result))
+ stop(c)?;
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let snapshot=s.evidence.original_source_snapshot();
+ let current=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==s.text&&v.time==s.time&&v.memory==memory&&v.work==work).map(|v|v.graph.clone())});
+ if let Some(result)=current{stop(c)?;return Ok(result);}
+ // Even an unavailable full source graph is an exact current-grant result.
+ // Repeating the same heavy construction before every specialist cannot
+ // admit more evidence; the adaptive combined reasoner handles partial
+ // source scopes with its explicit admission receipt instead.
+ GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=None);
+ let mut result=build_facts(s.evidence.original_visual_facts(),s.time,&s.text,grant,c)?;
+ if let Some(g)=result.as_mut(){source_document_spatial_claims::append_original_text_spans(g,s,c)?;}
+ stop(c)?;let result=result.map(std::sync::Arc::new);
+ let scope=GRAPH_REQUEST_CACHE.with(|cache|cache.borrow().depth>0);
+ if scope{
+  let extent=match result.as_ref(){
+   None=>0,
+   Some(g)=>super::super::workspace::serialized_extent(&g.nodes)?.saturating_add(super::super::workspace::serialized_extent(&g.links)?).saturating_add(super::super::workspace::serialized_extent(&g.outgoing)?).saturating_add(super::super::workspace::serialized_extent(&g.incoming)?).saturating_mul(8).saturating_add((s.text.len()+s.source.len())as u64*4+4096)
+  };
+  // Preserve actual request memory for native answer assembly. The cache
+  // holds one Arc, not a second copy, and evicts it on grant/source change.
+  let resident=super::super::workspace::serialized_extent(s)?.saturating_mul(4);
+  let usable=memory.saturating_sub(resident)/3;
+  if extent<=usable{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:s.text.clone(),time:s.time,memory,work,graph:result.clone()}));}
+ }
+ Ok(result)
 }
 
 fn build_facts<'a>(rows:impl IntoIterator<Item=(&'a str,&'a [Fact])>,time:Option<i64>,objective_text:&str,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String>{
@@ -542,11 +562,11 @@ pub(super) fn candidate_source_interpretation(projections:&[Value],objective:&st
  for r in projections{stop(c)?;let Some(root)=r["sourceRoot"].as_str()else{continue;};let Some(text)=r["text"].as_str()else{continue;};
   let exact=asterion_store::persistence::hash(text.as_bytes());if !r["sourceRevision"].as_str().is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))||r["sourceSha256"]!=exact||!matches!(r["kind"].as_str(),Some("local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement"))||r["rules"].as_array().is_some_and(|v|!v.is_empty()){continue;}
   if let Some(prior)=seen.insert(root.to_owned(),exact.clone()){if prior!=exact{return Err("E_EVIDENCE: competing native candidate projection source".into());}continue;}
-  let Ok(facts)=serde_json::from_value::<Vec<Fact>>(r["facts"].clone())else{continue;};
+  let Ok(facts)=<Vec<Fact> as serde::Deserialize>::deserialize(&r["facts"])else{continue;};
   if facts.is_empty()||facts.iter().any(|f|f.atom.negative||f.sources.len()!=1||f.sources[0]!=root||!f.id.starts_with(&format!("{root}:"))||!matches!(f.epistemic,Epistemic::Observed|Epistemic::Hypothesis)){continue;}rows.push((root.into(),facts));
  }
  if rows.is_empty(){return Ok(None);}
- let legacy=build_facts(rows.iter().map(|(root,facts)|(root.as_str(),facts.as_slice())),None,objective,grant,c)?;
+ let graph_rows=rows.iter().map(|(root,facts)|(root.as_str(),facts.as_slice())).collect::<Vec<_>>();let (legacy,source_admission)=source_graph_adaptive_admission::acquire_rows(&graph_rows,None,objective,grant,c)?;
  let empty=Graph{nodes:BTreeMap::new(),links:vec![],source_roots:BTreeSet::new(),fact_count:0,outgoing:BTreeMap::new(),incoming:BTreeMap::new()};let g=legacy.as_ref().unwrap_or(&empty);
  // Both candidate-source inspection and authenticated ordinary dialogue
  // use the same canonical visual relationship machinery. No candidate
@@ -558,11 +578,11 @@ pub(super) fn candidate_source_interpretation(projections:&[Value],objective:&st
     result["answerText"]=json!(text);result["state"]="provisional-native-source-interpretation-before-authenticated-host-review".into();
     result["actualCanonicalCandidateSceneDigest"]=json!(asterion_store::persistence::hash(&serde_json::to_vec(&scene).map_err(|e|e.to_string())?));
     result["existingHostSourceReviewRequiredBeforeSharedGoalDialogueAdmission"]=json!(true);
-    result["actualCanonicalCandidateSceneUsed"]=json!(true);return Ok(Some(result));
+    result["actualCanonicalCandidateSceneUsed"]=json!(true);result["actualCandidateSourceGraphAdmission"]=source_admission.clone();return Ok(Some(result));
    },Ok(None)=>{canonical_blocker=json!({"state":"canonical-original-scope-unresolved","unresolvedObjectiveDoesNotEstablishAbsence":true});},Err(e)if e.starts_with("E_RESOURCE")=>{canonical_blocker=json!({"state":"canonical-original-scope-resource-deferred","detail":e});},Err(e)=>return Err(e)
   },Err(e)if e.starts_with("E_RESOURCE")=>{canonical_blocker=json!({"state":"canonical-original-scope-resource-deferred","detail":e});},Err(e)=>return Err(e)
  }
- let Some(g)=legacy else{return Ok(None);};let Some(goal)=goal_evidence_from_graph(&g,objective,grant,c)?else{return Ok(None);};let mut result=interpretation(&g,&goal,objective,c)?;
+ let Some(g)=legacy else{return Ok(None);};let Some(goal)=goal_evidence_from_graph(&g,objective,grant,c)?else{return Ok(None);};let mut result=interpretation(&g,&goal,objective,c)?;result["actualCandidateSourceGraphAdmission"]=source_admission;
  result["state"]="provisional-native-source-interpretation-before-authenticated-host-review".into();result["existingHostSourceReviewRequiredBeforeSharedGoalDialogueAdmission"]=json!(true);result["actualCanonicalCandidateSceneBlocker"]=canonical_blocker;Ok(Some(result))
 }
 fn with_actual_live_av(s:&Interaction,mut goal:Option<Value>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if let Some(row)=goal.as_mut(){if let Some(av)=super::source_elysium_av_context::analyze(s,grant,c)?{let mut roots=row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(av["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));row["sourceRoots"]=json!(roots);row["actualSameLeaseVoiceAndVisualSourceContext"]=av;}}Ok(goal)}

@@ -79,35 +79,71 @@ fn range_restricted(premises:&[Atom],conclusion:&Atom)->bool {
 }
 fn conditional_chains(rules:&[RuleRow],nodes:&[Node],current:&BTreeSet<String>,grant:&ProofGrant,c:&AtomicBool)->Result<(Vec<Value>,bool),String>{
  let mut frontier=vec![];let mut result=vec![];let mut seen=BTreeSet::new();let mut bounded=false;let mut work=0usize;
- let mut dependent=BTreeMap::<Shape,BTreeSet<usize>>::new();
- for(i,r)in rules.iter().enumerate(){for p in &r.premises{dependent.entry(shape(p)).or_default().insert(i);}}
- for (i,r) in rules.iter().enumerate(){if !range_restricted(&r.premises,&r.conclusion){continue;}if frontier.len()>=grant.nodes{bounded=true;break;}let (premises,conclusion)=renamed(r,0)?;frontier.push(ConditionalChain{premises,conclusion,steps:vec![i],witnesses:vec![]});}
+ let mut dependent=BTreeMap::<Shape,BTreeSet<usize>>::new();let mut providers=BTreeMap::<Shape,BTreeSet<usize>>::new();
+ for(i,r)in rules.iter().enumerate(){for p in &r.premises{dependent.entry(shape(p)).or_default().insert(i);}providers.entry(shape(&r.conclusion)).or_default().insert(i);}
+ // A source-rule state represents the whole AND set of conditions, not
+ // one preferred linear chain. Its actual source rule lineage remains
+ // part of identity, so independent alternatives are not collapsed.
+ let state_key=|premises:&[Atom],conclusion:&Atom,steps:&[usize]|->Result<String,String>{
+  let mut atoms=vec![conclusion.clone()];atoms.extend_from_slice(premises);
+  let map=vars(&atoms).into_iter().enumerate().map(|(i,name)|(name,json!({"var":format!("source_compose_canonical_{i}")}))).collect::<Bindings>();
+  let head=semantic::substitute_atom(conclusion,&map)?;
+  let mut body=premises.iter().map(|p|semantic::substitute_atom(p,&map)).collect::<Result<Vec<_>,_>>()?;body.sort_by_key(Atom::key);body.dedup();
+  let rules=steps.iter().copied().collect::<BTreeSet<_>>();
+  Ok(json!([body,head,rules]).to_string())
+ };
+ for (i,r) in rules.iter().enumerate(){
+  if !range_restricted(&r.premises,&r.conclusion){continue;}
+  if frontier.len()>=grant.nodes{bounded=true;break;}
+  let (premises,conclusion)=renamed(r,0)?;
+  let steps=vec![i];let key=state_key(&premises,&conclusion,&steps)?;
+  if seen.insert(key){frontier.push(ConditionalChain{premises,conclusion,steps,witnesses:vec![]});}
+ }
  let mut cursor=0;let mut result_bytes=0usize;
- 'search:while cursor<frontier.len(){stop(c)?;let chain=frontier[cursor].clone();cursor+=1;
-  for &ri in dependent.get(&shape(&chain.conclusion)).into_iter().flatten(){let rule=&rules[ri];if chain.steps.contains(&ri)||!range_restricted(&rule.premises,&rule.conclusion){continue;}
+ 'search:while cursor<frontier.len(){
+  stop(c)?;let chain=frontier[cursor].clone();cursor+=1;
+  // Enumerate source-backed alternatives lazily. Neither a large rule
+  // inventory nor a high-arity original objective allocates its full product
+  // before the physical search grant is applied.
+  let output_shape=shape(&chain.conclusion);
+  let forward=dependent.get(&output_shape).into_iter().flatten().flat_map(|&ri|{
+   let expected=output_shape.clone();
+   rules[ri].premises.iter().enumerate().filter_map(move |(pi,p)|(shape(p)==expected).then_some((ri,pi,false)))
+  });
+  let backward=chain.premises.iter().enumerate().flat_map(|(pi,p)|providers.get(&shape(p)).into_iter().flatten().map(move |&ri|(ri,pi,true)));
+  for(ri,pi,backward)in forward.chain(backward){
+   if work>=grant.work||frontier.len()>=grant.nodes||result_bytes>=grant.output_bytes{bounded=true;break 'search;}
+   work+=1;let rule=&rules[ri];if !range_restricted(&rule.premises,&rule.conclusion){continue;}
    let (next_pre,next_conclusion)=renamed(rule,chain.steps.len())?;
-   for (pi,premise) in next_pre.iter().enumerate(){if shape(premise)!=shape(&chain.conclusion){continue;}if work>=grant.work||frontier.len()>=grant.nodes||result_bytes>=grant.output_bytes{bounded=true;break 'search;}work+=1;
-    let mut binding=Bindings::new();if !semantic::unify_atom(&chain.conclusion,premise,&mut binding)?{continue;}
-    let mut premises=chain.premises.iter().chain(next_pre.iter().enumerate().filter(|(i,_)|*i!=pi).map(|(_,a)|a)).map(|a|semantic::substitute_atom(a,&binding)).collect::<Result<Vec<_>,_>>()?;
-    premises.sort_by_key(Atom::key);premises.dedup();let conclusion=semantic::substitute_atom(&next_conclusion,&binding)?;
-    if !range_restricted(&premises,&conclusion)||premises.contains(&conclusion)||premises.iter().any(|a|premises.contains(&a.opposite())){continue;}
-    let mut steps=chain.steps.clone();steps.push(ri);let mut witnesses=chain.witnesses.clone();witnesses.push(json!({"consumedIntermediateSourceConclusion":semantic::substitute_atom(&chain.conclusion,&binding)?,"matchedNextPremise":semantic::substitute_atom(premise,&binding)?,"upstreamRuleIndexes":chain.steps,"downstreamRuleIndex":ri,"downstreamPremiseIndex":pi,"actualJointUnifier":binding}));
-    let key=json!([premises,conclusion,steps]).to_string();if !seen.insert(key){continue;}
-    if steps.iter().any(|i|current.contains(&receipt_key(&rules[*i].receipt))){
-     let ground=premises.iter().chain(std::iter::once(&conclusion)).all(|a|a.validate(true).is_ok());
-     let contrary=if ground{premises.iter().chain(std::iter::once(&conclusion)).any(|a|nodes.iter().any(|n|n.atom==a.opposite()))}else{false};
-     let roots=steps.iter().filter_map(|i|rules[*i].receipt["actualOriginalSourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
-     let row=json!({"conditionalPremises":premises,"conditionalConclusion":conclusion,"actualSourceRuleSequence":steps.iter().map(|i|original_pin(&rules[*i].receipt)).collect::<Vec<_>>(),"actualIntermediateUnificationWitnesses":witnesses,"sourceRoots":roots,"actualChainDepth":steps.len(),"allRemainingSidePremisesRetained":true,"rangeRestricted":true,"groundExpression":ground,"exactGroundContraryEvidence":contrary,"premiseObservationNotEstablishedByRuleComposition":true,"worldFactsAsserted":false,"necessityOrCausalIdentificationEstablished":false});result_bytes=result_bytes.saturating_add(row.to_string().len());if result_bytes>grant.output_bytes{bounded=true;break 'search;}result.push(row);
-    }
-    frontier.push(ConditionalChain{premises,conclusion,steps,witnesses});
+   let (upstream,downstream)=if backward{(&next_conclusion,&chain.premises[pi])}else{(&chain.conclusion,&next_pre[pi])};
+   let mut binding=Bindings::new();if !semantic::unify_atom(upstream,downstream,&mut binding)?{continue;}
+   let (mut premises,conclusion)=if backward{
+    let p=chain.premises.iter().enumerate().filter(|(i,_)|*i!=pi).map(|(_,a)|a).chain(next_pre.iter()).map(|a|semantic::substitute_atom(a,&binding)).collect::<Result<Vec<_>,_>>()?;
+    (p,semantic::substitute_atom(&chain.conclusion,&binding)?)
+   }else{
+    let p=chain.premises.iter().chain(next_pre.iter().enumerate().filter(|(i,_)|*i!=pi).map(|(_,a)|a)).map(|a|semantic::substitute_atom(a,&binding)).collect::<Result<Vec<_>,_>>()?;
+    (p,semantic::substitute_atom(&next_conclusion,&binding)?)
+   };
+   premises.sort_by_key(Atom::key);premises.dedup();
+   if !range_restricted(&premises,&conclusion)||premises.contains(&conclusion)||premises.iter().any(|a|premises.contains(&a.opposite())){continue;}
+   let mut steps=chain.steps.clone();steps.push(ri);
+   let key=state_key(&premises,&conclusion,&steps)?;
+   if !seen.insert(key){continue;}
+   let mut witnesses=chain.witnesses.clone();
+   witnesses.push(json!({"consumedIntermediateSourceConclusion":semantic::substitute_atom(upstream,&binding)?,"matchedNextPremise":semantic::substitute_atom(downstream,&binding)?,"previouslyComposedSourceRuleIndexes":chain.steps,"newOriginalSourceRuleIndex":ri,"matchedOriginalPremiseIndex":pi,"actualBackwardSidePremiseExpansion":backward,"actualOriginalAccumulatedPremiseCount":chain.premises.len(),"actualJointUnifier":binding}));
+   if steps.iter().any(|i|current.contains(&receipt_key(&rules[*i].receipt))){
+    let ground=premises.iter().chain(std::iter::once(&conclusion)).all(|a|a.validate(true).is_ok());
+    let contrary=if ground{premises.iter().chain(std::iter::once(&conclusion)).any(|a|nodes.iter().any(|n|n.atom==a.opposite()))}else{false};
+    let roots=steps.iter().filter_map(|i|rules[*i].receipt["actualOriginalSourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+    let row=json!({"conditionalPremises":premises,"conditionalConclusion":conclusion,"actualSourceRuleSequence":steps.iter().map(|i|original_pin(&rules[*i].receipt)).collect::<Vec<_>>(),"actualIntermediateUnificationWitnesses":witnesses,"sourceRoots":roots,"actualChainDepth":steps.len(),"allRemainingSidePremisesRetained":true,"actualJoinedMultiplePrerequisiteBranches":witnesses.iter().any(|w|w["actualBackwardSidePremiseExpansion"]==true&&w["actualOriginalAccumulatedPremiseCount"].as_u64().unwrap_or(0)>1)&&witnesses.len()>1,"rangeRestricted":true,"groundExpression":ground,"exactGroundContraryEvidence":contrary,"premiseObservationNotEstablishedByRuleComposition":true,"worldFactsAsserted":false,"necessityOrCausalIdentificationEstablished":false});
+    result_bytes=result_bytes.saturating_add(row.to_string().len());if result_bytes>grant.output_bytes{bounded=true;break 'search;}result.push(row);
    }
+   frontier.push(ConditionalChain{premises,conclusion,steps,witnesses});
   }
  }
  result.sort_by_key(|r|(std::cmp::Reverse(r["actualChainDepth"].as_u64().unwrap_or(0)),r["conditionalConclusion"].to_string()));Ok((result,bounded))
 }
-/// Natural realization follows exact native atom replay, not arbitrary
-/// excerpt paraphrase. A variable-bearing relation or unrenderable argument
-/// remains in the structured proof rather than inventing a readable entity.
+
 #[path="document_attributed_scope.rs"]mod attributed_scope;
 pub(super) fn acquire_attributed_scope(raw:&str,root:&str,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{attributed_scope::acquire(raw,root,memory,c)}
 pub(super) fn circumstance_assessment(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{attributed_scope::circumstance_assessment(s,composition,grant,c)}
@@ -167,23 +203,38 @@ pub(super) fn compose(s:&Interaction,receipts:&BTreeMap<String,Value>,work_grant
   let before=nodes.len();
   'rules:for (ri,r) in rules.iter().enumerate(){stop(c)?;
    let sizes=r.premises.iter().map(|p|index.get(&shape(p)).map_or(0,Vec::len)).collect::<Vec<_>>();
-   if sizes.contains(&0)||last_sizes.get(&ri)==Some(&sizes){continue;}last_sizes.insert(ri,sizes.clone());
+   let prior=last_sizes.get(&ri).cloned().unwrap_or_else(||vec![0;sizes.len()]);
+   if sizes.contains(&0)||prior==sizes{continue;}
+   last_sizes.insert(ri,sizes.clone());
+   // Semi-naive native source reasoning: the earliest premise that uses
+   // genuinely new evidence owns a binding. Old Cartesian combinations
+   // are never repeated merely because one unrelated role acquired a fact.
+   // Snapshot cardinalities isolate this quantum from nodes derived below.
    let mut order=(0..r.premises.len()).collect::<Vec<_>>();order.sort_by_key(|i|sizes[*i]);
-   let mut joins=vec![(Bindings::new(),Vec::<usize>::new())];
-   for pi in order{let premise=&r.premises[pi];let mut next=vec![];
-    let Some(candidates)=index.get(&shape(premise))else{joins=vec![];break;};
-    for(binding,parents)in joins{for &i in candidates{
-     if attempts>=grant.work||next.len()>=grant.nodes{bounded=true;break 'rules;}attempts+=1;
-     let mut b=binding.clone();if semantic::unify_atom(premise,&nodes[i].atom,&mut b)?{let mut p=parents.clone();p.push(i);next.push((b,p));}
-    }}joins=next;if joins.is_empty(){break;}
-   }
-   for(binding,mut parents)in joins{if nodes.len()>=grant.nodes{bounded=true;break 'rules;}
-    let atom=semantic::substitute_atom(&r.conclusion,&binding)?;if atom.validate(true).is_err()||has_ancestor(&nodes,&parents,&atom){continue;}
-    let depth=parents.iter().map(|i|nodes[*i].depth).max().unwrap_or(0)+1;
-    let mut roots=parents.iter().flat_map(|i|nodes[*i].roots.iter().cloned()).collect::<BTreeSet<_>>();
-    if let Some(root)=r.receipt["actualOriginalSourceRoot"].as_str(){roots.insert(root.into());}
-    parents.sort_unstable();parents.dedup();let key=json!([atom,ri,parents]).to_string();if !seen.insert(key){continue;}
-    let i=nodes.len();index.entry(shape(&atom)).or_default().push(i);nodes.push(Node{atom,roots,parents,rule:Some(ri),leaf:std::sync::Arc::new(Value::Null),depth});derived.push((i,binding));
+   for (pivot_pos,&pivot) in order.iter().enumerate(){
+    if prior[pivot]>=sizes[pivot]{continue;}
+    let mut joins=vec![(Bindings::new(),Vec::<usize>::new())];
+    for (position,&pi) in order.iter().enumerate(){
+     let premise=&r.premises[pi];let mut next=Vec::new();
+     let Some(candidates)=index.get(&shape(premise))else{joins=vec![];break;};
+     let start=if position==pivot_pos{prior[pi]}else{0};
+     let end=if position<pivot_pos{prior[pi]}else{sizes[pi]};
+     if start>=end{joins=vec![];break;}
+     let Some(delta)=candidates.get(start..end)else{return Err("E_INTEGRITY: original document dependency frontier changed".into());};
+     for(binding,parents)in joins{for &i in delta{
+      if attempts>=grant.work||next.len()>=grant.nodes{bounded=true;break 'rules;}attempts+=1;
+      let mut b=binding.clone();if semantic::unify_atom(premise,&nodes[i].atom,&mut b)?{let mut p=parents.clone();p.push(i);next.push((b,p));}
+     }}
+     joins=next;if joins.is_empty(){break;}
+    }
+    for(binding,mut parents)in joins{if nodes.len()>=grant.nodes{bounded=true;break 'rules;}
+     let atom=semantic::substitute_atom(&r.conclusion,&binding)?;if atom.validate(true).is_err()||has_ancestor(&nodes,&parents,&atom){continue;}
+     let depth=parents.iter().map(|i|nodes[*i].depth).max().unwrap_or(0)+1;
+     let mut roots=parents.iter().flat_map(|i|nodes[*i].roots.iter().cloned()).collect::<BTreeSet<_>>();
+     if let Some(root)=r.receipt["actualOriginalSourceRoot"].as_str(){roots.insert(root.into());}
+     parents.sort_unstable();parents.dedup();let key=json!([atom,ri,parents]).to_string();if !seen.insert(key){continue;}
+     let i=nodes.len();index.entry(shape(&atom)).or_default().push(i);nodes.push(Node{atom,roots,parents,rule:Some(ri),leaf:std::sync::Arc::new(Value::Null),depth});derived.push((i,binding));
+    }
    }
   }
   if before==nodes.len()||attempts>=grant.work||nodes.len()>=grant.nodes{break;}

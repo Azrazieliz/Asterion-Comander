@@ -12,10 +12,55 @@ fn row_pin(root:&str,f:&Fact)->String{asterion_store::persistence::hash(serde_js
 /// consuming the whole grant on the first attachment. Increasing resources
 /// admits more evidence; deferred source inventories remain explicit.
 pub(super) fn acquire(s:&Interaction,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Option<Graph>,Value),String>{
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let count_limit=(work/2).min(memory/2048)as usize;let input=s.evidence.original_visual_facts().collect::<Vec<_>>();let q=terms(objective);let mut total=0usize;let mut inventories=Vec::new();for(root,rows)in &input{let mut valid_rows=rows.iter().filter(|f|exact(f,root,s.time)&&graph_support(f)).collect::<Vec<_>>();valid_rows.sort_by_key(|f|std::cmp::Reverse(rank(f,&q)));total=total.saturating_add(valid_rows.len());inventories.push((*root,valid_rows));}let raw_count=input.iter().map(|(root,rows)|rows.iter().filter(|f|exact(f,root,s.time)).count()).sum::<usize>();
- if raw_count<=count_limit{let mut g=build_facts(input.iter().map(|(r,f)|(*r,*f)),s.time,objective,grant,c)?;if let Some(g)=g.as_mut(){source_document_spatial_claims::append_original_text_spans(g,s,c)?;}return Ok((g,json!({"actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualDeferredMeaningfulSourceFactCount":0,"actualCompleteOriginalFactInventoryWithinGrant":true,"originalSourceEvidenceUnchanged":true})));}if count_limit==0{return Ok((None,json!({"actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualDeferredMeaningfulSourceFactCount":total,"actualCompleteOriginalFactInventoryWithinGrant":false,"actualResourceDeferredOriginalSourceRoots":inventories.iter().map(|(r,_)|r).collect::<Vec<_>>(),"originalSourceEvidenceUnchanged":true})));}let mut picked=vec![Vec::<Fact>::new();inventories.len()];let mut at=vec![0usize;inventories.len()];let mut remaining=count_limit;let mut bytes=0u64;let mut exhausted=false;loop{let mut progress=false;for(i,(_,rows))in inventories.iter().enumerate(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: adaptive original source graph admission".into());}let Some(f)=rows.get(at[i])else{continue;};if remaining==0{exhausted=true;break;}let size=crate::cognition::engineering::resident_bytes(&json!(f))?.saturating_mul(2);if bytes.saturating_add(size)>memory/4{exhausted=true;break;}at[i]+=1;remaining-=1;bytes+=size;picked[i].push((*f).clone());progress=true;}if exhausted||!progress{break;}}
- let mut scopes=Vec::new();let mut deferred=0usize;for(i,(root,rows))in inventories.iter().enumerate(){let n=rows.len().saturating_sub(at[i]);deferred+=n;let admitted=picked[i].iter().map(|f|json!({"actualOriginalSourceFactId":f.id,"actualExactSourceFactDigest":row_pin(root,f)})).collect::<Vec<_>>();let frontier=rows.get(at[i]).map(|f|json!({"actualNextDeferredOriginalSourceFactId":f.id,"actualNextDeferredOriginalSourceFactDigest":row_pin(root,f),"actualRemainingOriginalSourceCandidates":n}));scopes.push(json!({"actualOriginalSourceRoot":root,"actualOriginalMeaningfulFactCount":rows.len(),"actualAdmittedOriginalSourceFactCount":at[i],"actualAdmittedExactOriginalSourceFactPins":admitted,"actualOriginalSourceFrontier":frontier,"actualSourceScopeComplete":n==0}));}
- let rows=inventories.iter().enumerate().map(|(i,(root,_))|(*root,picked[i].as_slice()));let mut graph=build_facts(rows,s.time,objective,grant,c)?;if let Some(g)=graph.as_mut(){source_document_spatial_claims::append_original_text_spans(g,s,c)?;}
- let report=json!({"schema":"asterion.control.adaptive-original-perceptual-graph-admission/1","actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualAdmittedMeaningfulSourceFactCount":at.iter().sum::<usize>(),"actualDeferredMeaningfulSourceFactCount":deferred,"actualCompleteOriginalFactInventoryWithinGrant":deferred==0,"actualResourceFairOriginalSourceScopes":scopes,"actualOriginalSourceSelectionMemoryBytes":bytes,"actualOriginalSourceCandidateAdmissionWorkRemaining":remaining,"sourceProjectionRelevanceNotSourceTruth":true,"unadmittedOriginalFactsDoNotDisproveSceneRelation":true,"rawMediaOrSourcePayloadRetainedByReceipt":false,"newCaptureOrExecutionAuthorized":false});
+ let input=s.evidence.original_visual_facts().collect::<Vec<_>>();
+ let (mut graph,receipt)=acquire_rows(&input,s.time,objective,grant,c)?;
+ if let Some(g)=graph.as_mut(){source_document_spatial_claims::append_original_text_spans(g,s,c)?;}
+ Ok((graph,receipt))
+}
+/// Exact original candidate projections and authenticated dialogue use the
+/// same grant-aware admission. An oversized scope cannot block all other
+/// sources, and the explicit deferred inventory prevents false completeness.
+pub(super) fn acquire_rows(input:&[(&str,&[Fact])],time:Option<i64>,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Option<Graph>,Value),String>{
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let count_limit=(work/2).min(memory/2048)as usize;
+ let q=terms(objective);let mut total=0usize;let mut inventories=Vec::new();let mut raw_count=0usize;let mut raw_bytes=0u64;
+ for(root,rows)in input{
+  let mut valid_rows=Vec::new();
+  for f in *rows{
+   stop(c)?;if !exact(f,root,time){continue;}raw_count=raw_count.saturating_add(1);
+   let size=super::super::workspace::serialized_extent(f)?.saturating_mul(8).saturating_add(256);raw_bytes=raw_bytes.saturating_add(size);
+   if graph_support(f){valid_rows.push((f,size));}
+  }
+  valid_rows.sort_by_key(|(f,_)|std::cmp::Reverse(rank(f,&q)));total=total.saturating_add(valid_rows.len());inventories.push((*root,valid_rows));
+ }
+ if raw_count<=count_limit&&raw_bytes<=memory/3{
+  if let Some(g)=build_facts(input.iter().map(|(r,f)|(*r,*f)),time,objective,grant,c)?{
+   return Ok((Some(g),json!({"actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualDeferredMeaningfulSourceFactCount":0,"actualCompleteOriginalFactInventoryWithinGrant":true,"actualOriginalSourceSerializedExtentEstimate":raw_bytes,"originalSourceEvidenceUnchanged":true})));
+  }
+ }
+ let mut picked=vec![Vec::<Fact>::new();inventories.len()];let mut at=vec![0usize;inventories.len()];let mut deferred_first=vec![None::<String>;inventories.len()];let mut remaining=count_limit;let mut bytes=0u64;
+ loop{
+  let mut progress=false;
+  for(i,(_,rows))in inventories.iter().enumerate(){
+   stop(c)?;let Some((f,size))=rows.get(at[i])else{continue;};
+   if remaining==0{break;}
+   at[i]+=1;progress=true;
+   // Continue scanning other complete original evidence, not just the first
+   // over-large record. Retain the actual omitted fact identity explicitly.
+   if bytes.saturating_add(*size)>memory/4{if deferred_first[i].is_none(){deferred_first[i]=Some(f.id.clone());}continue;}
+   remaining-=1;bytes+=*size;picked[i].push((*f).clone());
+  }
+  if remaining==0||!progress{break;}
+ }
+ let mut scopes=Vec::new();let mut deferred=0usize;
+ for(i,(root,rows))in inventories.iter().enumerate(){
+  let n=rows.len().saturating_sub(picked[i].len());deferred=deferred.saturating_add(n);
+  let admitted=picked[i].iter().map(|f|json!({"actualOriginalSourceFactId":f.id,"actualExactSourceFactDigest":row_pin(root,f)})).collect::<Vec<_>>();
+  let first=deferred_first[i].as_deref().and_then(|id|rows.iter().find(|(f,_)|f.id==id)).or_else(||rows.get(at[i]));
+  let frontier=first.map(|(f,_)|json!({"actualNextDeferredOriginalSourceFactId":f.id,"actualNextDeferredOriginalSourceFactDigest":row_pin(root,f),"actualRemainingOriginalSourceCandidates":n}));
+  scopes.push(json!({"actualOriginalSourceRoot":root,"actualOriginalMeaningfulFactCount":rows.len(),"actualAdmittedOriginalSourceFactCount":picked[i].len(),"actualAdmittedExactOriginalSourceFactPins":admitted,"actualOriginalSourceFrontier":frontier,"actualSourceScopeComplete":n==0}));
+ }
+ let rows=inventories.iter().enumerate().map(|(i,(root,_))|(*root,picked[i].as_slice()));
+ let graph=build_facts(rows,time,objective,grant,c)?;
+ let report=json!({"schema":"asterion.control.adaptive-original-perceptual-graph-admission/1","actualOriginalEligibleSourceFactCount":raw_count,"actualSourceGraphCandidateFactCount":total,"actualAdmittedMeaningfulSourceFactCount":picked.iter().map(Vec::len).sum::<usize>(),"actualDeferredMeaningfulSourceFactCount":deferred,"actualCompleteOriginalFactInventoryWithinGrant":deferred==0,"actualResourceFairOriginalSourceScopes":scopes,"actualOriginalSourceSelectionMemoryBytes":bytes,"actualOriginalSourceCandidateAdmissionWorkRemaining":remaining,"sourceProjectionRelevanceNotSourceTruth":true,"unadmittedOriginalFactsDoNotDisproveSceneRelation":true,"rawMediaOrSourcePayloadRetainedByReceipt":false,"newCaptureOrExecutionAuthorized":false});
  Ok((graph,report))
 }
