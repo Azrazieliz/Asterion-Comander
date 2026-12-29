@@ -166,6 +166,32 @@ fn exact_object_transaction(original:&Value,transaction:&Value)->Result<Option<(
  }
  let(Some(path),Some(source))=(transaction["path"].as_str(),transaction["replacementSource"].as_str())else{return Ok(None);};let Some(before)=originals.get(path).and_then(|row|row["source"].as_str())else{return Err("E_INTEGRITY: source repair path outside original snapshot".into());};if transaction["beforeSha256"]!=h(before)||transaction.get("afterSha256").is_some_and(|v|v!=&json!(h(source)))||source==before{return Err("E_INTEGRITY: original source repair preimage changed".into());}let mut candidate=transaction.clone();candidate["sourcePath"]=json!(path);Ok(Some((candidate,None)))
 }
+/// Static mechanisms can produce a complete isolated repository transaction
+/// without the interpreter-specific sourceProposal envelope. Promote its
+/// actual bytes through the ordinary repair result only after reopening all
+/// source preimages and the complete revised candidate identity.
+fn exact_static_source_proposal(original:&Value,alternative:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ let existing=alternative.get("sourceProposal").filter(|v|v.is_object());
+ let transaction=&alternative["actualSourceTransaction"];let rows=transaction["sourceEdits"].as_array().filter(|v|!v.is_empty()).or_else(||existing.and_then(|v|v["sourceEdits"].as_array()).filter(|v|!v.is_empty()));
+ let single=existing.filter(|v|v["sourcePath"].is_string()&&v["replacementSource"].is_string());let edits=if let Some(rows)=rows{rows.clone()}else if let Some(single)=single{let mut exact=single.clone();exact["path"]=single["sourcePath"].clone();vec![exact]}else{return Ok(existing.cloned());};
+ let revised=&alternative["candidateSnapshot"];let(base,_,base_pin)=repository::snapshot_index_identity(original,c)?;let(next,_,candidate_pin)=repository::snapshot_index_identity(revised,c)?;
+ if original["repositoryId"]!=revised["repositoryId"]||base.keys().ne(next.keys()){return Err("E_INTEGRITY: static source transaction changed original repository inventory identity".into());}
+ let sha=|s:&str|asterion_store::persistence::hash(s.as_bytes());let mut normalized=vec![];let mut changed=BTreeSet::<String>::new();
+ for row in &edits{if c.load(Ordering::Acquire){return Err("E_CANCELLED: exact static source transaction promotion".into());}
+  let path=row["path"].as_str().ok_or("E_INTEGRITY: static source transaction path missing")?;let before=base.get(path).and_then(|v|v["source"].as_str()).ok_or("E_INTEGRITY: static original source preimage absent")?;
+  let Some(replacement)=row["afterSource"].as_str().or_else(||row["replacementSource"].as_str())else{return Err("E_INTEGRITY: static source transaction replacement bytes absent".into());};
+  if row["beforeSha256"]!=sha(before)||row["afterSha256"]!=sha(replacement)||row["beforeSource"].as_str().is_some_and(|v|v!=before)||before==replacement||next.get(path).and_then(|v|v["source"].as_str())!=Some(replacement)||!changed.insert(path.to_owned()){return Err("E_INTEGRITY: original static source proposal pre/postimage or changed path identity differs".into());}
+  let mut exact=row.clone();let object=exact.as_object_mut().ok_or("E_INTEGRITY: original static source edit")?;object.remove("beforeSource");object.remove("afterSource");exact["replacementSource"]=json!(replacement);normalized.push(exact);
+ }
+ for(path,row)in &base{let revised=next.get(path).ok_or("E_INTEGRITY: original static candidate source unit lost")?;if row["module"]!=revised["module"]||row["language"]!=revised["language"]||(row["source"]!=revised["source"])!=changed.contains(path){return Err("E_INTEGRITY: original static candidate changed unrelated source or module identity".into());}}
+ let mut proposal=existing.cloned().unwrap_or_else(||json!({}));if proposal["written"]==true||alternative["publicationAuthorized"]==true||alternative["productionActivationAuthorized"]==true||alternative["externalEffectsAuthorized"]==true{return Err("E_INTEGRITY: isolated static source proposal acquired unexpected authority".into());}
+ proposal["sourceEdits"]=json!(normalized);let frozen=alternative["frozenCandidateDigest"].as_str().or_else(||existing.and_then(|v|v["candidateDigest"].as_str())).unwrap_or(&candidate_pin);
+ if existing.and_then(|v|v["candidateDigest"].as_str()).is_some_and(|pin|pin!=frozen){return Err("E_INTEGRITY: static source proposal frozen candidate identity changed".into());}
+ proposal["candidateDigest"]=json!(frozen);proposal["actualOriginalSourceSnapshotDigest"]=json!(base_pin);proposal["actualCandidateSnapshotDigest"]=json!(candidate_pin);proposal["actualCandidateRevision"]=revised["revision"].clone();proposal["written"]=json!(false);proposal["actualIndependentOriginalBehaviorEstablished"]=json!(false);proposal["actualHostCompilationEstablished"]=json!(false);proposal["actualOriginalAndRevisedSourceInventoryRevalidated"]=json!(true);
+ if !proposal["sourcePath"].is_string()&&normalized.len()==1{proposal["sourcePath"]=normalized[0]["path"].clone();proposal["replacementSource"]=normalized[0]["replacementSource"].clone();proposal["beforeSha256"]=normalized[0]["beforeSha256"].clone();proposal["afterSha256"]=normalized[0]["afterSha256"].clone();}
+ proposal.as_object_mut().ok_or("E_INTEGRITY: verified static source proposal shape")?.remove("candidateSnapshot");Ok(Some(proposal))
+}
+
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 // Documentary inference is an independent source investigation, not an
 // exclusive terminal route selected by the presence of a README. Preserve
@@ -264,7 +290,7 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
    report["actualOriginalStaticSemanticArchitecture"]=match budget.investigation_slice(3){Ok(mut child)=>{let actual=super::repository_investigation::static_diagnosis_budget(&q["snapshot"],&index,objective,available,&mut child,c);budget.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})}},Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})};
    let goal=match super::repository_investigation::static_goal(&q["snapshot"],&index,objective,&grant,q["diagnoseOnly"]!=true,&mut budget,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticGoalArchitectureUnresolved":e})};
    if let Some(alternative)=goal.get("actualOriginalStaticJointSourceConstructionAlternative").filter(|x|x["candidateSnapshot"]["files"].as_array().is_some_and(|f|!f.is_empty())){
-     report["state"]=json!("native-original-static-joint-source-candidate-unverified");report["candidateSnapshot"]=alternative["candidateSnapshot"].clone();report["sourceProposal"]=alternative["sourceProposal"].clone();report["actualOriginalSourcePreimagesVerified"]=json!(true);report["actualStaticCandidateRequiresReviewedCompilerAndFreshIndependentBehavior"]=json!(true);
+     report["state"]=json!("native-original-static-joint-source-candidate-unverified");report["candidateSnapshot"]=alternative["candidateSnapshot"].clone();let proposal=exact_static_source_proposal(&q["snapshot"],alternative,c)?;report["actualOriginalSourcePreimagesVerified"]=json!(proposal.as_ref().is_some_and(|v|v["actualOriginalAndRevisedSourceInventoryRevalidated"]==true));report["sourceProposal"]=json!(proposal);report["actualStaticCandidateRequiresReviewedCompilerAndFreshIndependentBehavior"]=json!(true);
    }else{report["state"]=json!("native-original-static-repository-investigation-unresolved-runtime");}
    report["actualOriginalGoalStaticArchitecture"]=goal;report["actualIndependentOriginalMeaningEstablished"]=json!(false);report["productionActivationAuthorized"]=json!(false);report["publicationAuthorized"]=json!(false);report["externalEffectsAuthorized"]=json!(false);report["receipt"]=budget.receipt();return Ok(report)
   }
