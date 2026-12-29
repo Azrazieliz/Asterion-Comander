@@ -5,6 +5,7 @@
 use super::*;
 mod contextual_quantifier;
 mod source_rules;
+mod flat_query;
 
 
 #[derive(Clone,Serialize,Deserialize)]
@@ -517,6 +518,7 @@ fn resource_incomplete(proof:&Value)->bool{
 }
 fn scope_proof_complete(proof:&Value)->bool{let mut pending=vec![proof];while let Some(v)=pending.pop(){if v["boundedIncomplete"]==true||v["actualExactEvaluatedScopeClosureComplete"]==false||v["actualNativeSourceReasoningBlocked"].is_object()||v["actualNativeQuantifiedSourceProofBlocked"].is_object()||v["eventOccurrenceOrHypotheticalRelationNotEstablished"]==true{return false;}if v["kind"]=="quantified"&&v["actualScopedQuantifierProof"]["complete"]!=true{return false;}match v{Value::Object(o)=>pending.extend(o.values()),Value::Array(a)=>pending.extend(a),_=>{}}}true}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ if flat_query::active(s){return flat_query::advance(s,grant,c);}
  let mut cursor:ComposedProofCursor=decode(s.pending.as_ref().ok_or("E_CONTINUATION: missing original composed proof cursor")?,"resumable original composed scope")?;
  if cursor.source!=s.source||cursor.source_hash!=asterion_store::persistence::hash(s.text.as_bytes())||cursor.source_offset!=s.source_text_origin_offset||cursor.project!=super::super::meaning_context::project_identity(s)||cursor.revision!=s.knowledge.revision||cursor.time!=s.time||cursor.rows.len()>cursor.expressions.len(){return Err("E_REVISION: original composed proof scope changed".into());}
  let mut remaining=grant["work"].as_u64().unwrap_or(10000);let start=remaining;let mut blocked=Value::Null;
@@ -578,12 +580,9 @@ pub(super) fn direct_declared_conditional_proof(s:&Interaction,a:&Atom,checkpoin
  Ok(Some(contextual_quantifier::advance_ground(s,std::slice::from_ref(a),&[],checkpoint,grant,c)?))
 }
 pub(super) fn direct_declared_conditional_explanation(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<String>,String>{let mut out=vec![];let mut budget=grant["work"].as_u64().unwrap_or(0);owner_rule_explanations(s,proof,grant,c,&mut out,&mut budget)?;Ok(out)}
-pub(super) fn declared_conditional_query_bridge(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- if s.meaning["act"]!="query"||s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||read_only_context(&s.meaning)||s.answers["reviewedSourceQuery"].is_object()||["excludedBinding","sourceTypedAnswerConstraint","sourceTypedAnswerConstraints","purposeExplanation","relativeConjunction","actualOriginalContextOperation"].iter().any(|k|!s.meaning[*k].is_null()){return Ok(false);}
- let atoms=atoms(&s.meaning)?;if atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err())||!atoms.iter().any(|a|source_rules::relevant_for(s,a)){return Ok(false);}
- let original=json!({"actualOriginalIncumbentMeaning":s.meaning,"actualOriginalIncumbentProof":s.answers,"actualRetainedConditionalSourceProofRequested":true});let expression=Expr::Ground{atoms,evidence:original.clone()};
- let language=s.language.clone();finish(s,vec![expression],language,grant,c,original)
-}
+pub(super) fn declared_conditional_query_bridge(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{flat_query::begin(s,grant,c)}
+pub(super) fn flat_declared_query_relevant(s:&Interaction,q:&Value)->bool{flat_query::relevant(s,q)}
+pub(super) fn evaluate_flat_declared_query(s:&Interaction,q:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{flat_query::evaluate(s,q,checkpoint,grant,c)}
 /// Extract all exact relation dependencies without turning the original
 /// conditional/quantified/negated expression into a factual conjunction.
 pub(super) fn retained_scope_dependencies(scopes:&Value)->Result<Option<Vec<Atom>>,String>{

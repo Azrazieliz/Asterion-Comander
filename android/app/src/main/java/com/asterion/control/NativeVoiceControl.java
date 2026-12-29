@@ -46,11 +46,16 @@ final class NativeVoiceControl {
     }
     static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeVoiceRuntime.Dialogue dialogue,ElysiumVoiceCandidate source,boolean continuous){
+        return accepted(context,binding,capture,listener,dialogue,source,continuous,null);
+    }
+    static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeVoiceRuntime.Dialogue dialogue,ElysiumVoiceCandidate source,boolean continuous,NativeVoiceKernelEngine.ReadingSource readings){
         Context owner=context.getApplicationContext();
         Handler main=new Handler(Looper.getMainLooper());
         NativeVoiceKernelEngine engine=NativeVoiceKernelEngine.forActiveBinding(binding).withForegroundPronunciationConsent();
         if(continuous)engine.withForegroundContinuousTiming();
         if(source!=null)engine.withExplicitSynthesisCandidate(source);
+        if(readings!=null)engine.withForegroundDialogueReadings(readings);
         NativeVoiceRuntime runtime=new NativeVoiceRuntime(engine,
             dialogue,capture,(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
             listener,action->{if(!main.post(action))throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");});

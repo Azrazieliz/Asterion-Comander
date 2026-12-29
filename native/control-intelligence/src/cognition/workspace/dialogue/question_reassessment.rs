@@ -86,3 +86,25 @@ pub(super) fn render(s:&Interaction,original:&str,q:&Value,before:&Value,current
  }
  Ok((text,json!({"exactOriginalQuestion":q,"priorCanonicalOutcome":old,"currentCanonicalOutcome":now,"newlySupportedBindings":added,"noLongerSupportedBindings":removed,"actualIndependentRealizedPropositions":surfaces,"absenceNotFalse":true,"externalEffectsAuthorized":false})))
 }
+
+/// Ordinary communication of the exact native query result after its
+/// source dependency closure has been evaluated. The result can carry
+/// isolated owner-scoped proof witnesses; no global belief or effect is
+/// implied by the generated sentence.
+pub(super) fn current_native_surface(s:&Interaction,q:&Value,current:&Value,grant:&Value,c:&AtomicBool)->Result<(String,Value),String>{
+ let lang=s.language.as_str();let mut text=String::new();let mut projected=vec![];let status=current["status"].as_str().unwrap_or("unknown");
+ if q["act"]=="query"&&status=="supported"{if let Some((body,witnesses))=realized_current_groups(s,q,current,lang,grant,c)?{text=body;projected=witnesses;}}
+ if text.trim().is_empty(){text=status_text(lang,status).into();}
+ if let Some(count)=current["aggregate"]["count"].as_u64(){text.push_str(&match lang{"fr"=>format!(" {count} correspondances vérifiées."),"de"=>format!(" {count} belegte Übereinstimmungen."),"ja"=>format!("確認済みの一致は{count}件です。"),_=>format!(" {count} verified matches.")});}
+ else if status=="supported"&&projected.is_empty(){let values=outcome(current).and_then(|v|v["supportedBindings"].as_array().cloned()).unwrap_or_default();let values=labels(s,&values).join("; ");if !values.is_empty(){text.push_str(&match lang{"fr"=>format!(" Résultats actuellement étayés : {values}."),"de"=>format!(" Aktuell belegte Werte: {values}."),"ja"=>format!("現在確認できる値：{values}。"),_=>format!(" Current supported values: {values}.")});}}
+ let mut actual_alternatives=vec![];let mut remaining=grant["work"].as_u64().unwrap_or(0);
+ if q["act"]=="alternative-query"{for r in current["alternatives"].as_array().into_iter().flatten(){
+  let state=r["status"].as_str().unwrap_or("unknown");let atom=decode::<Atom>(&r["query"],"exact separate query alternative")?;let mut surface=None;
+  if matches!(state,"supported"|"refuted")&&remaining>=16{remaining-=16;let proposition=if state=="refuted"{atom.opposite()}else{atom.clone()};surface=if lang=="en"{surface_graph::realize_atom(s,&proposition,grant,c)?}else{surface_graph::realize_multilingual(s,&proposition,grant,c)?};}
+  if let Some(t)=surface.as_ref().and_then(|v|v["text"].as_str()).filter(|v|!v.trim().is_empty()){text.push(' ');text.push_str(&punct(t,lang));}
+  else{let term=format!("{}({})",if atom.negative{format!("¬{}",atom.predicate)}else{atom.predicate.clone()},atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "));text.push(' ');text.push_str(&term);text.push_str(": ");text.push_str(status_text(lang,state));}
+  actual_alternatives.push(json!({"actualOriginalAlternative":atom,"actualCurrentProof":r,"actualNativeSurface":surface,"actualOriginalAlternativeNotConjoined":true}));
+ }}
+ if current["actualReadOnlyLocalSourceQueryProof"]["actualConflictingAncestryBeliefIds"].as_array().is_some_and(|v|!v.is_empty())&&status!="inconsistent"{text.push_str(match lang{"fr"=>" Les déductions dépendant de preuves contradictoires n’ont pas été utilisées pour établir la réponse.","de"=>"Schlussfolgerungen aus widersprüchlicher Beweisgrundlage wurden nicht zur Bestätigung herangezogen.","ja"=>"矛盾する証拠に依存する推論は、答えの根拠として採用していません。",_=>" Derivations depending on contradictory evidence were not used to establish the answer."});}
+ Ok((text,json!({"actualOriginalCompleteNativeQuery":q,"actualNativeCurrentProofStatus":status,"actualExactNativeRealizedBindingGroups":projected,"actualIndependentAlternativeRealizations":actual_alternatives,"actualNoCrossBindingJoin":true,"absenceNotFalse":true,"externalEffectsAuthorized":false})))
+}

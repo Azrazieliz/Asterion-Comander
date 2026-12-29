@@ -281,6 +281,9 @@ pub fn plan_with_policy(text:&str,language:Language,allow_approximate:bool)->Res
 /// Mixed language is explicit by segment; no unverified automatic detector is
 /// substituted. Spans refer to the exact concatenation (without inserted text).
 pub fn plan_mixed(segments:&[(String,Language)],allow_approximate:bool)->Result<PronunciationPlan,String>{
+    plan_mixed_with_model(segments,allow_approximate,None)
+}
+fn plan_mixed_with_model(segments:&[(String,Language)],allow_approximate:bool,reading_model:Option<&readings::ReadingModel>)->Result<PronunciationPlan,String>{
     let mut original=String::new();let mut tokens=Vec::new();
     for (text,language) in segments {
         let offset=original.len();
@@ -289,12 +292,15 @@ pub fn plan_mixed(segments:&[(String,Language)],allow_approximate:bool)->Result<
         for token in &mut next{token.source_start_byte+=offset;token.source_end_byte+=offset;}
         original.push_str(text);tokens.extend(next);
     }
-    build_plan(original,tokens,allow_approximate,"explicit-segments".into(),None)
+    build_plan(original,tokens,allow_approximate,"explicit-segments".into(),reading_model)
 }
 /// Consume exact independently generated canonical response-language spans
 /// instead of reclassifying the output text. Whitespace gaps are attached to
 /// an adjacent spoken segment without adding/removing any source bytes.
 pub(crate) fn plan_canonical_source_languages(text:&str,expression:&serde_json::Value,allow_approximate:bool)->Result<Option<PronunciationPlan>,String>{
+ plan_canonical_source_languages_with_readings(text,expression,allow_approximate,None)
+}
+pub(crate) fn plan_canonical_source_languages_with_readings(text:&str,expression:&serde_json::Value,allow_approximate:bool,candidate:Option<&serde_json::Value>)->Result<Option<PronunciationPlan>,String>{
  let v=&expression["actualCanonicalSpeechLanguageProjection"];let sha=super::scorer::sha256(text.as_bytes());
  let pin=|v:&serde_json::Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
  if v["schema"]!="asterion.control.canonical-speech-language-projection/1"||v["actualSpeakableTextSha256"]!=sha||v["actualFinalAnswerSha256"]!=expression["actualOriginalAnswerSha256"]||!pin(&v["actualOriginalNativeSpeechPresentationSha256"])||v["actualSourceLanguageSpansVerified"]!=true||v["sourceTextUnchangedForExpression"]!=true||v["newPlaybackOrExternalExecutionAuthorized"]!=false{return Ok(None);}
@@ -305,7 +311,9 @@ pub(crate) fn plan_canonical_source_languages(text:&str,expression:&serde_json::
   if let Some(last)=spans.last_mut(){if last.2==language{last.1=b;}else{let start=last.1;spans.push((start,b,language));}}else{spans.push((0,b,language));}at=b;
  }
  if text.get(at..).is_none_or(|t|!t.chars().all(char::is_whitespace)){return Ok(None);}let Some(last)=spans.last_mut()else{return Ok(None);};last.1=text.len();
- let segments=spans.iter().map(|(a,b,l)|(text[*a..*b].to_owned(),*l)).collect::<Vec<_>>();let mut plan=plan_mixed(&segments,allow_approximate)?;
+ let segments=spans.iter().map(|(a,b,l)|(text[*a..*b].to_owned(),*l)).collect::<Vec<_>>();
+ let reading_model=if let Some(source)=candidate{if !allow_approximate{return Err("E_PERMISSION: explicit experimental dialogue reading consent required".into());}let model=readings::ReadingModel::parse(source)?;if model.parent_revision().is_none(){return Err("E_PRONUNCIATION_EVIDENCE: exact projected dialogue reading required".into());}model.require_text(text)?;Some(model)}else{None};
+ let mut plan=plan_mixed_with_model(&segments,allow_approximate,reading_model.as_ref())?;
  if plan.original_text!=text{return Err("E_INTEGRITY: canonical speech source bytes changed".into());}
  plan.language_selection="canonical-shared-meaning-exact-source-language-units".into();let evidence=serde_json::json!({"actualOriginalNativeSpeechPresentationSha256":v["actualOriginalNativeSpeechPresentationSha256"],"sourceEvidenceQualified":true,"actualLanguageFromCanonicalMeaningNotAcousticRecognition":true,"newPlaybackOrExternalExecutionAuthorized":false});
  plan.source_language_routes=spans.into_iter().map(|(a,b,language)|SourceSpeechLanguageRoute{source_start_byte:a,source_end_byte:b,selected_language:language,route_basis:"exact-native-canonical-response-speech-span".into(),native_source_language_evidence:evidence.clone()}).collect();Ok(Some(plan))
@@ -370,12 +378,18 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
             }
         }
         let phones=if let Some(model)=reading_model.filter(|_|token.language==Language::Japanese&&contains_kanji(&token.text)){
-            let kana=model.resolve(&token.text)?;
-            let phones=multilingual::japanese(&kana)?;
-            acquired_readings.push(ReadingUse{source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,
-                surface:token.text.clone(),kana,candidate_revision:model.revision().to_owned(),
-                parent_revision:model.parent_revision().map(str::to_owned)});
-            approximated_words.push(token.text.clone());phones
+            match model.resolve(&token.text){
+                Ok(kana)=>{let phones=multilingual::japanese(&kana)?;
+                    acquired_readings.push(ReadingUse{source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,
+                        surface:token.text.clone(),kana,candidate_revision:model.revision().to_owned(),parent_revision:model.parent_revision().map(str::to_owned)});
+                    approximated_words.push(token.text.clone());phones},
+                // Mixed dialogue can retain an independently existing exact
+                // pronunciation where this candidate adds no reading. Never
+                // guess between conflicting acquired readings, and preserve
+                // the original readback-only route's strict semantics.
+                Err(e) if language_selection=="explicit-segments"&&e=="E_PRONUNCIATION_UNACQUIRED: missing exact Japanese lexeme reading"=>known_pronunciation(&token.text,token.language).ok_or(e)?,
+                Err(e)=>return Err(e),
+            }
         }else if let Some(phones)=known_pronunciation(&token.text,token.language){phones}
             else if allow_approximate {let phones=approximate(&token.text,token.language)?;approximated_words.push(token.text.clone());phones}
             else {return Err(format!("E_PRONUNCIATION_UNACQUIRED: {} word {:?}; explicit approximate rules or acquired pronunciation required",token.language.tag(),token.text));};

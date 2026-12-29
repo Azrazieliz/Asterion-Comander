@@ -712,6 +712,12 @@ public final class ElysiumOverlayService extends Service {
                 });
             }
             if(session.sourceCandidateCurrent()){labels.add("Use generic local voice instead");actions.add(()->session.selectSynthesisCandidate(null));}
+            // A readback selection is not itself authority for dialogue
+            // use. The owner explicitly chooses this current source again
+            // for the active foreground Elysium conversation.
+            ControlCognitionRuntime.ReadingPin reviewedReadings=ControlCognitionRuntime.selectedReadingPin(this);
+            if(session.dialogueReadingsSelected()){labels.add("Stop using reviewed Japanese dialogue readings");actions.add(()->session.selectDialogueReadings(null));}
+            else if(reviewedReadings!=null){labels.add("Use selected reviewed Japanese readings for this conversation");actions.add(()->session.selectDialogueReadings(reviewedReadings));}
             labels.add(lease.hasCharacterKnowledge()?"Replace character Knowledge text":"Select character Knowledge text");
             actions.add(()->chooseCharacterKnowledge(ticket,lease,()->state.setText("Owner-reviewed character Knowledge attached to this live dialogue.")));
             if(lease.hasCharacterKnowledge()){labels.add("Remove character Knowledge");actions.add(()->{lease.retireCharacterKnowledge();state.setText("Character Knowledge retired; shared Control intelligence remains active.");});}ElysiumFloatingCharacter.ReviewedPresentation currentCharacter=floating==null?null:floating.reviewPresentation();if(ElysiumCharacterKnowledgeReference.exists(this,currentCharacter)){labels.add("Forget saved character Knowledge reference");actions.add(()->{ElysiumCharacterKnowledgeReference.forget(this,currentCharacter);lease.retireCharacterKnowledge();state.setText("Saved source reference removed. No conversation or character text was stored in it.");});}

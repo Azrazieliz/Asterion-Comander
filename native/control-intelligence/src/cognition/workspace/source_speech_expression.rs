@@ -6,9 +6,39 @@ use super::*;
 use semantic::meaning_graph::{Expression,MeaningGraph,ContextLinkKind};
 #[path="source_native_delivery_continuity.rs"] mod source_native_delivery_continuity;
 #[path="source_native_realtime_voice_transition.rs"] mod source_native_realtime_voice_transition;
-pub(super) fn interrupted_native_delivery_context(s:&Interaction)->Value{let spoken=source_native_delivery_continuity::interrupted(s);if spoken.is_null(){source_native_realtime_voice_transition::context(s)}else{spoken}}
-pub(super) fn resume_interrupted_native_delivery(s:&mut Interaction,witness:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{if source_native_delivery_continuity::resume(s,witness,grant,c)?{return Ok(true);}source_native_realtime_voice_transition::resume(s,witness,grant,c)}
-pub(super) fn revise_interrupted_ordinary_response(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicBool)->Result<Value,String>{source_native_realtime_voice_transition::revise(s,answer,grant,c)}
+pub(super) fn interrupted_native_delivery_context(s:&Interaction)->Value{
+ // A new physical owner interruption outranks remembered pending work. If
+ // its exact former meaning cannot be recovered, do not silently substitute
+ // an older independent interruption.
+ let delivered=meaning_context::current_voice_delivery(s).unwrap_or(Value::Null);
+ if delivered["actualPriorReplyInterruption"].is_object(){
+  if delivered["actualPriorReplyInterruption"]["actualNativeInterruptedHostStage"]=="forming-response"{return source_native_realtime_voice_transition::current_context(s);}
+  return source_native_delivery_continuity::immediate(s);
+ }
+ let mut pending=source_native_delivery_continuity::pending_contexts(s);pending.extend(source_native_realtime_voice_transition::pending_contexts(s));
+ pending.sort_by_key(|r|r["actualInterruptedNativeSemanticFrontierDigest"].as_str().unwrap_or("").to_owned());pending.dedup_by(|a,b|a["actualInterruptedNativeSemanticFrontierDigest"]==b["actualInterruptedNativeSemanticFrontierDigest"]);
+ if pending.len()==1{return pending.pop().unwrap();}if pending.is_empty(){return Value::Null;}
+ let mut result=json!({"schema":"asterion.control.competing-live-interrupted-delivery-or-objective/1","actualCompetingInterruptedReadOnlyObjectives":pending,"newCaptureOrExternalExecutionAuthorized":false});
+ result["actualInterruptedNativeSemanticFrontierDigest"]=json!(hash(&result.to_string()));result
+}
+pub(super) fn resume_interrupted_native_delivery(s:&mut Interaction,witness:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: native interrupted dialogue selection".into());}
+ let context=interrupted_native_delivery_context(s);
+ if context.is_null()||witness["actualInterruptedNativeSemanticDelivery"]["actualInterruptedNativeSemanticFrontierDigest"]!=context["actualInterruptedNativeSemanticFrontierDigest"]{return Ok(false);}
+ if context["schema"]=="asterion.control.competing-live-interrupted-delivery-or-objective/1"{
+  if witness["operation"]!="continue"||witness["acquiredOperationWitnesses"]["continue"].is_null()||witness["actualInterruptedNativeSemanticDelivery"]["actualInterruptedNativeSemanticFrontierDigest"]!=context["actualInterruptedNativeSemanticFrontierDigest"]{return Ok(false);}
+  let mut labels=Vec::new();for row in context["actualCompetingInterruptedReadOnlyObjectives"].as_array().into_iter().flatten(){
+   let(Some(root),Some(original))=(row["actualPreviousReviewedVoiceSourceRoot"].as_str(),row["actualOriginalInterruptedGoalSource"].as_str())else{continue;};
+   let Some((_,facts))=s.evidence.original_visual_facts().find(|(r,_)|*r==root)else{continue;};
+   if let Some(text)=facts.iter().filter(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt").filter_map(|f|f.atom.arguments.get(1)).find(|v|v["actualAcceptedNativeRecognitionDispatch"]==true&&v["actualNativeUtteranceSource"]==original).and_then(|v|v["actualRecognitionCandidateText"].as_str().filter(|text|v["actualRecognitionCandidateTextSha256"]==hash(text))){labels.push(text.to_owned());}
+  }
+  let language=witness["sourceLanguage"].as_str().unwrap_or("en");let intro=match language{"fr"=>"Plusieurs échanges ont été interrompus. Lequel souhaitez-vous reprendre ?","de"=>"Mehrere Gesprächsthemen wurden unterbrochen. Welches möchtest du fortsetzen?","ja"=>"中断された話題が複数あります。どの話題を続けますか？",_=>"Several exchanges were interrupted. Which would you like to continue?"};
+  let text=if labels.is_empty(){intro.to_owned()}else{format!("{intro}\n{}",labels.iter().map(|text|format!("• {text}")).collect::<Vec<_>>().join("\n"))};
+  s.language=language.into();s.meaning=json!({"act":"source-conversation-clarification","actualCompetingInterruptedObjectiveSources":context,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));reject(s,"live-interrupted-objective-ambiguous",json!({"actualCompetingOriginalSourceObjectivesPreserved":true}));return Ok(true);
+ }
+ if source_native_delivery_continuity::resume(s,witness,grant,c)?{return Ok(true);}source_native_realtime_voice_transition::resume(s,witness,grant,c)
+}
+pub(super) fn revise_interrupted_ordinary_response(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicBool)->Result<Value,String>{if let Err(error)=source_native_delivery_continuity::retain_interruption(s,grant){if s.answers.is_object(){s.answers["actualInterruptedDeliveryReferenceRetentionDeferred"]=json!({"detail":error,"ordinaryAnswerPreserved":true});}}source_native_realtime_voice_transition::revise(s,answer,grant,c)}
 pub(super) fn retained_delivery_roots(s:&Interaction)->BTreeSet<String>{let mut roots=source_native_delivery_continuity::roots(s);roots.extend(source_native_realtime_voice_transition::roots(s));roots}
 
 fn hash(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}

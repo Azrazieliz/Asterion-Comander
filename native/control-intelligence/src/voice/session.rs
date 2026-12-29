@@ -522,10 +522,12 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     };
     let expression_source=q.get("sourceDialogueExpressionPlan");
     let expression=expression_source.and_then(|v|super::source_dialogue_expression::ExpressionPlan::validated(text,v));
-    let canonical_languages=if q["allowSourceDialogueLanguageRouting"]==true&&expression.is_some()&&q.get("readingCandidate").is_none(){match expression_source{Some(v)=>pronunciation::plan_canonical_source_languages(text,v,approximate)?,None=>None}}else{None};
-    let mut plan=if let Some(candidate)=q.get("readingCandidate"){
+    let candidate=q.get("readingCandidate");let live_dialogue_readings=q["explicitForegroundDialogueReadings"]==true;
+    if live_dialogue_readings&&(q["allowSourceDialogueLanguageRouting"]!=true||!approximate||candidate.is_none_or(|v|v["parentRevision"].as_str().is_none()||v["projectedTextSha256"]!=scorer::sha256(text.as_bytes()))){return Err("E_PERMISSION: exact foreground dialogue reading consent and projection required".into());}
+    let canonical_languages=if q["allowSourceDialogueLanguageRouting"]==true&&expression.is_some()&&(candidate.is_none()||live_dialogue_readings){match expression_source{Some(v)=>pronunciation::plan_canonical_source_languages_with_readings(text,v,approximate,if live_dialogue_readings{candidate}else{None})?,None=>None}}else{None};
+    let mut plan=if let Some(known)=canonical_languages{known}else if let Some(candidate)=candidate.filter(|_|!live_dialogue_readings||selected==pronunciation::Language::Japanese){
         pronunciation::plan_with_reading_candidate(text,selected,approximate,candidate)?
-    }else if let Some(known)=canonical_languages{known}else{
+    }else{
         #[cfg(feature="full-runtime")]
         let planned=if q["allowSourceDialogueLanguageRouting"]==true{pronunciation::plan_dialogue_reply(text,selected,approximate,q["sourceDialogueLanguageMemoryBytes"].as_u64().unwrap_or(96<<20).min(128<<20))?}else{pronunciation::plan_with_policy(text,selected,approximate)?};
         #[cfg(not(feature="full-runtime"))]

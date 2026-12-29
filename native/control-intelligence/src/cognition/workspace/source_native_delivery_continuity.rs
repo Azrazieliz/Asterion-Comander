@@ -5,6 +5,7 @@
 use super::*;
 use crate::cognition::semantic::Atom;
 const KEY:&str="nativeSpeechDeliverySemanticFrontier";
+const PENDING:&str="nativeLiveInterruptedDeliveryContinuations";
 const LEGACY_SCHEMA:&str="asterion.control.native-speech-delivery-semantic-frontier/1";
 const SCHEMA:&str="asterion.control.native-speech-delivery-semantic-frontier/2";
 fn digest(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
@@ -252,7 +253,11 @@ pub(super) fn remember(s:&mut Interaction,receipt:&Value,text:&str,grant:&Value,
     records.push(record);
     let mut costs=records.iter().map(|r|crate::cognition::engineering::resident_bytes(r).map(|v|v.saturating_mul(2))).collect::<Result<std::collections::VecDeque<_>,_>>()?;
     let mut total=costs.iter().copied().fold(0u64,u64::saturating_add);
-    while records.len()>1&&total>reserve{records.remove(0);total=total.saturating_sub(costs.pop_front().unwrap_or(0));}
+    let pending=pending_rows(s).into_iter().filter_map(|r|r["body"]["delivery"]["actualPriorReplyInterruption"]["actualNativeSemanticExpressionDelivery"]["actualNativeExpressionReceiptSha256"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+    while records.len()>1&&total>reserve{
+        let remove=records.iter().take(records.len()-1).position(|r|!r["actualNativeExpressionReceiptSha256"].as_str().is_some_and(|pin|pending.contains(pin))).unwrap_or(0);
+        records.remove(remove);total=total.saturating_sub(costs.remove(remove).unwrap_or(0));
+    }
     let records=json!(records);
     if !s.discourse.is_object(){s.discourse=json!({});}
     s.discourse[KEY]=json!({"schema":SCHEMA,"records":records,"digest":digest(&records)});
@@ -297,13 +302,13 @@ fn sanitize(s:&Interaction,r:&Value)->Value{
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
     if s.discourse[KEY].is_null(){return BTreeSet::new();}
-    retained(s).into_iter().flat_map(|r|strings(&sanitize(s,r)["actualOriginalSourceRoots"])).collect()
+    let mut roots=retained(s).into_iter().flat_map(|r|strings(&sanitize(s,r)["actualOriginalSourceRoots"])).collect::<BTreeSet<_>>();
+    for r in pending_rows(s){for reference in r["body"]["originalVoiceReceiptReferences"].as_array().into_iter().flatten(){if let Some(root)=reference["sourceRoot"].as_str(){roots.insert(root.to_owned());}}}roots
 }
 /// Exact current reviewed host interruption + immutable speech expression
 /// identity determines what rendering was complete, partial, or remaining.
 /// Already rendered is not equivalent to heard or understood.
-pub(super) fn interrupted(s:&Interaction)->Value{
-    let Ok(delivery)=meaning_context::current_voice_delivery(s)else{return Value::Null;};
+fn interrupted_from_delivery(s:&Interaction,delivery:&Value)->Value{
     let interruption=&delivery["actualPriorReplyInterruption"];
     let host=&interruption["actualNativeSemanticExpressionDelivery"];
     if host["heardWordsOrUnderstandingEstablished"]!=false{return Value::Null;}
@@ -336,6 +341,66 @@ pub(super) fn interrupted(s:&Interaction)->Value{
         "actualOriginalSourceRoots":old["actualOriginalSourceRoots"],
         "previouslyRenderedNotAssumedHeard":true,"newCaptureOrExternalExecutionAuthorized":false});
     let mut out=body;out["actualInterruptedNativeSemanticFrontierDigest"]=json!(digest(&out));out
+}
+/// A genuine spoken interruption is still relevant after an unrelated
+/// owner utterance. Preserve only the exact reviewed receipt reference and
+/// boundary, never the previous raw answer, audio, or an executable action.
+fn pending_rows(s:&Interaction)->Vec<Value>{
+ let Some(lease)=s.evidence.source_packet_lease()else{return vec![];};
+ if !s.source.starts_with("transient:"){return vec![];}
+ let state=&s.discourse[PENDING];if state["schema"]!="asterion.control.live-interrupted-delivery-references/1"||state["digest"]!=digest(&state["rows"]){return vec![];}
+ state["rows"].as_array().into_iter().flatten().filter(|row|{
+  let body=&row["body"];let delivery=&body["delivery"];let refs=&body["originalVoiceReceiptReferences"];
+  if row["digest"]!=digest(body)||body["lease"]!=lease||body["project"]!=json!(meaning_context::project_identity(s))||body["nativeModelRevision"]!=s.model["revision"]||body["rawAudioOrPriorAnswerRetained"]!=false||refs.as_array().is_none_or(|v|v.len()!=4||v.iter().any(|r|!original_reference_live(s,r))){return false;}
+  let previous=delivery["actualPriorReplyInterruption"]["actualPreviousReviewedVoiceSourceRoot"].as_str();let current=delivery["actualVoiceSourceRoot"].as_str();
+  previous.is_some()&&current.is_some()&&previous!=current&&retained_receipt_matches(s,delivery,previous.unwrap(),current.unwrap())&&[previous.unwrap(),current.unwrap()].iter().all(|root|refs.as_array().unwrap().iter().filter(|r|r["sourceRoot"]==*root).count()==2)
+ }).cloned().collect()
+}
+fn retained_receipt_matches(s:&Interaction,delivery:&Value,previous:&str,current:&str)->bool{
+ let source=|root:&str,predicate:&str|s.evidence.original_visual_facts().find(|(r,_)|*r==root).and_then(|(_,facts)|facts.iter().find(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.predicate==predicate&&f.atom.arguments.first()==Some(&json!(root)))).and_then(|f|f.atom.arguments.get(1));
+ let(Some(prior),Some(now),Some(recognition))=(source(previous,"preview_reviewed_foreground_pcm_capture_receipt"),source(current,"preview_reviewed_foreground_pcm_capture_receipt"),source(current,"preview_reviewed_native_speech_candidate_receipt"))else{return false;};
+ let v=&delivery["actualPriorReplyInterruption"];
+ recognition["actualAcceptedNativeRecognitionDispatch"]==true&&recognition["actualPreviousReplyDeliveryInterruption"]==*v&&super::super::source_native_voice_revision::interruption_valid(v,&now["actualForegroundPcmCaptureReceipt"])&&
+ ["actualCaptureGeneration","reviewedFrozenOriginalRasterRoot","actualFrozenPreviewElapsedMs","actualNativeWidth","actualNativeHeight"].iter().all(|k|!now[*k].is_null()&&prior[*k]==now[*k])&&prior["actualForegroundPcmCaptureReceipt"]["actualNativeVoiceTurnEpoch"]==v["actualPreviousHostVoiceTurnEpoch"]
+}
+fn write_pending(s:&mut Interaction,rows:Vec<Value>){let rows=json!(rows);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"schema":"asterion.control.live-interrupted-delivery-references/1","digest":digest(&rows),"rows":rows});}
+fn live_voice_references(s:&Interaction,roots:[&str;2])->Option<Vec<Value>>{
+ let mut out=vec![];for root in roots{
+  let (_,facts)=s.evidence.original_visual_facts().find(|(r,_)|*r==root)?;
+  for predicate in ["preview_reviewed_foreground_pcm_capture_receipt","preview_reviewed_native_speech_candidate_receipt"]{
+   let f=facts.iter().find(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.predicate==predicate&&f.atom.arguments.first()==Some(&json!(root)))?;
+   out.push(json!({"sourceRoot":root,"sourceFactId":f.id,"sourceFactDigest":asterion_store::persistence::hash(&serde_json::to_vec(f).ok()?)}));
+  }
+ }Some(out)
+}
+pub(super) fn immediate(s:&Interaction)->Value{meaning_context::current_voice_delivery(s).ok().map(|v|interrupted_from_delivery(s,&v)).unwrap_or(Value::Null)}
+pub(super) fn pending_contexts(s:&Interaction)->Vec<Value>{
+ let mut contexts=pending_rows(s).into_iter().map(|r|interrupted_from_delivery(s,&r["body"]["delivery"])).filter(|v|v.is_object()&&v["actualPriorPendingNativeClaimUnits"].as_array().is_some_and(|a|!a.is_empty())).collect::<Vec<_>>();
+ contexts.sort_by_key(|r|r["actualInterruptedNativeSemanticFrontierDigest"].as_str().unwrap_or("").to_owned());contexts.dedup_by(|a,b|a["actualInterruptedNativeSemanticFrontierDigest"]==b["actualInterruptedNativeSemanticFrontierDigest"]);contexts
+}
+pub(super) fn interrupted(s:&Interaction)->Value{
+ let current=immediate(s);if current.is_object(){return current;}
+ // Do not guess which of several independently interrupted explanations
+ // should continue. The shared context selector preserves the alternatives.
+ let mut contexts=pending_contexts(s);if contexts.len()==1{contexts.pop().unwrap()}else{Value::Null}
+}
+pub(super) fn retain_interruption(s:&mut Interaction,grant:&Value)->Result<(),String>{
+ let Some(lease)=s.evidence.source_packet_lease().map(str::to_owned)else{return Ok(());};if !s.source.starts_with("transient:"){return Ok(());}
+ let mut rows=pending_rows(s);let resolved=&s.answers["actualNativeInterruptedDeliveryContinuation"]["actualPriorNativeExpressionReceiptSha256"];
+ if resolved.is_string(){rows.retain(|r|r["body"]["delivery"]["actualPriorReplyInterruption"]["actualNativeSemanticExpressionDelivery"]["actualNativeExpressionReceiptSha256"]!=*resolved);}
+ let delivery=meaning_context::current_voice_delivery(s)?;let direct=interrupted_from_delivery(s,&delivery);
+ if direct.is_object()&&direct["actualPriorNativeExpressionReceiptSha256"]!=*resolved&&direct["actualPriorPendingNativeClaimUnits"].as_array().is_some_and(|v|!v.is_empty()){
+  if let Some((previous,current))=direct["actualPreviousReviewedVoiceSourceRoot"].as_str().zip(direct["actualCurrentReviewedVoiceSourceRoot"].as_str()){
+   if let Some(refs)=live_voice_references(s,[previous,current]){
+    let minimal=json!({"actualVoiceSourceRoot":current,"actualPriorReplyInterruption":delivery["actualPriorReplyInterruption"]});
+    let body=json!({"lease":lease,"project":meaning_context::project_identity(s),"nativeModelRevision":s.model["revision"],"delivery":minimal,"originalVoiceReceiptReferences":refs,"rawAudioOrPriorAnswerRetained":false});
+    let key=digest(&body);if !rows.iter().any(|r|r["digest"]==key){rows.push(json!({"body":body,"digest":key}));}
+   }
+  }
+ }
+ let reserve=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/128;
+ while !rows.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(rows))?.saturating_mul(2)>reserve{rows.remove(0);}
+ write_pending(s,rows);Ok(())
 }
 fn append(text:&mut String,clause:&str,language:&str){
     let body=clause.trim();if body.is_empty(){return;}

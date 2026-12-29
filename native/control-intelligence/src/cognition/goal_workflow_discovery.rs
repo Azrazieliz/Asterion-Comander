@@ -201,7 +201,7 @@ fn source_role_links(q:&Value,clauses:&BTreeSet<u64>)->Vec<SourceRoleLink>{
  }out
 }
 struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,search_incomplete:bool,memory:usize,memory_limited:bool,memo:BTreeMap<String,Vec<Plan>>,memo_bytes:usize,
-    prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>,experience_priority:BTreeMap<String,i64>,
+    prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>,experience_priority:BTreeMap<String,i64>,experience_links:BTreeMap<(String,String,String,String),u64>,
     procedural_priors:procedural_context_learning::Priors,procedure_signatures:BTreeMap<String,Value>,role_knowledge:acquired_role_transfer::Knowledge,role_adapters:BTreeMap<usize,Vec<acquired_role_transfer::Adapter>>,target_clauses:BTreeSet<u64>,target_source_links:Vec<SourceRoleLink>}
 impl<'a> Search<'a>{
     fn node_id(&self,ix:usize)->String{format!("discovered-{}",ix+1)}
@@ -391,7 +391,7 @@ impl<'a> Search<'a>{
                 for output in &producer.outputs{if named_role(&output.path,&port.path)&&compatible(&output.shape,&port.shape,0){candidates.push((j,output.clone()));}}
             }}
             let prior=&self.prior_links;
-            candidates.sort_by_cached_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(self.learned_edge_order(*j,o,ix,port)),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0)),std::cmp::Reverse(*self.experience_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
+            candidates.sort_by_cached_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(self.learned_edge_order(*j,o,ix,port)),std::cmp::Reverse(*self.experience_links.get(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone())).unwrap_or(&0)),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0)),std::cmp::Reverse(*self.experience_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
             for(mut plan,mut inputs)in states{
                 if plan.bindings.iter().any(|b|b["node"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["inputPath"].as_str().is_some_and(|p|p==port.path||parent_of(p,&port.path)))||
                     plan.links.iter().any(|b|b["toNode"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["toPath"].as_str().is_some_and(|p|p==port.path||parent_of(p,&port.path))){
@@ -418,7 +418,7 @@ impl<'a> Search<'a>{
                     }if self.memory_limited||self.budget==0{break;}
                 }
                 if options.is_empty(){plan.missing.push(self.missing(ix,port,if source_scope_witness.is_some(){"no established typed producer or original observation in the explicitly named current source scope"}else{"no established producer or original observation"},source_scope_witness.iter().cloned().collect()));next_states.push((plan,inputs));continue;}
-                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1,"priorActualExecutionRoleSeen":self.prior_links.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))})).collect::<Vec<_>>();
+                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1,"priorActualExecutionRoleSeen":self.prior_links.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone())),"actualCurrentTypedProducerPathPriority":self.experience_links.get(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone())).copied().unwrap_or(0)})).collect::<Vec<_>>();
                 for(_,j,output,mut resolved)in options{
                     resolved.links.push(json!({"fromNode":self.node_id(j),"fromPath":output.path,"toNode":self.node_id(ix),"toPath":port.path}));
                     resolved.decisions.push(json!({"targetNode":self.node_id(ix),"inputPath":port.path,"selectedProducer":self.caps[j].id,"sourcePath":output.path,
@@ -660,6 +660,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         strategy_digests.push(p["digest"].clone());
     }
     let experience_priority=super::experience_kernel::priorities(&q["priorUnifiedExperienceGraph"]);
+    let experience_links=super::experience_kernel::typed_link_priorities(&q["priorUnifiedExperienceGraph"]);
     let procedural_priors=procedural_context_learning::Priors::from_profiles(&q["priorStrategyPlanningChecks"],&q["sourceObservations"]);
     let procedural_model_digests=procedural_priors.digests.clone();
     let procedural_learning_status=q["priorStrategyPlanningChecks"].as_array().into_iter().flatten().find(|r|{
@@ -677,14 +678,14 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     // exact current objective/role choices. Unrelated new conversational
     // facts and recency changes cannot invalidate a still-live subproblem.
     let target_identity=targets.iter().map(|(score,ix,p,w)|json!([score,ix,p.path,w])).collect::<Vec<_>>();
-    let scope=sha(&json!({"objective":objective,"capabilities":caps.iter().map(|x|(&x.id,&x.digest)).collect::<Vec<_>>(),"originalObservedRoles":observed.iter().map(ev_ref).collect::<Vec<_>>(),"ownerInputDigest":sha(&inputs.to_string()),"originalScopes":q["sourceScopes"],"sourceContract":q["nativeObjectiveAnalysis"]["sourceObligationContract"],"targetOrdering":target_identity,"readMechanisms":q["readMechanisms"],"projectPins":q["actualCurrentRetainedProjectCapabilityPins"],"sourceRoleMappingWitnesses":role_knowledge.search_identity(),"priorLinks":prior_links,"strategyPriority":strategy_priority,"experiencePriority":experience_priority,"proceduralPriorDigests":procedural_model_digests,"actualUnchangedPureGoalFailureExclusions":excluded}).to_string());
+    let scope=sha(&json!({"objective":objective,"capabilities":caps.iter().map(|x|(&x.id,&x.digest)).collect::<Vec<_>>(),"originalObservedRoles":observed.iter().map(ev_ref).collect::<Vec<_>>(),"ownerInputDigest":sha(&inputs.to_string()),"originalScopes":q["sourceScopes"],"sourceContract":q["nativeObjectiveAnalysis"]["sourceObligationContract"],"targetOrdering":target_identity,"readMechanisms":q["readMechanisms"],"projectPins":q["actualCurrentRetainedProjectCapabilityPins"],"sourceRoleMappingWitnesses":role_knowledge.search_identity(),"priorLinks":prior_links,"strategyPriority":strategy_priority,"experiencePriority":experience_priority,"actualCurrentTypedProducerLinkOrdering":experience_links.iter().map(|(key,value)|json!([key,value])).collect::<Vec<_>>(),"proceduralPriorDigests":procedural_model_digests,"actualUnchangedPureGoalFailureExclusions":excluded}).to_string());
     let old_cursor=&q["priorDraft"]["body"]["actualRenewableDependencySearchCursor"];let valid_cursor=q["actualOwnerContextSearchContinuationVerified"]==true&&old_cursor["scopeDigest"]==scope;
     let mut memo:BTreeMap<String,Vec<Plan>>=BTreeMap::new();if valid_cursor{let raw:BTreeMap<String,Vec<Plan>>=serde_json::from_value(old_cursor["completedSubproblems"].clone()).map_err(|_|"E_INTEGRITY: renewable completed subproblems")?;for(key,plans)in raw{let restored=plans.into_iter().map(|p|reopen_plan(p,caps,&observed,&inputs)).collect::<R<Vec<_>>>()?;memo.insert(key,restored);}}
     let search_memory=memory.saturating_sub(adapter_bytes);
     let mut memo_bytes=serde_json::to_vec(&memo).map_or(usize::MAX,|x|x.len()).saturating_mul(2);if memo_bytes>search_memory/3{memo.clear();memo_bytes=0;}
     let grant=q["grant"]["steps"].as_u64().unwrap_or(8000).min(q["grant"]["work"].as_u64().unwrap_or(u64::MAX)).min(usize::MAX as u64)as usize;
     let adapter_work=caps.len().saturating_add(adapter_bytes.div_ceil(256));
-    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:grant.saturating_sub(adapter_work),c,search_incomplete:false,memory:search_memory,memory_limited:false,memo,memo_bytes,prior_links,strategy_priority:strategy_priority.clone(),experience_priority:experience_priority.clone(),procedural_priors,procedure_signatures,role_knowledge,role_adapters,target_clauses:BTreeSet::new(),target_source_links:vec![]};
+    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:grant.saturating_sub(adapter_work),c,search_incomplete:false,memory:search_memory,memory_limited:false,memo,memo_bytes,prior_links,strategy_priority:strategy_priority.clone(),experience_priority:experience_priority.clone(),experience_links:experience_links.clone(),procedural_priors,procedure_signatures,role_knowledge,role_adapters,target_clauses:BTreeSet::new(),target_source_links:vec![]};
     let top_score=targets.first().map(|t|t.0);
     let top_targets=targets.iter().take_while(|t|Some(t.0)==top_score).count();
     let mut next=if valid_cursor{old_cursor["nextTarget"].as_u64().unwrap_or(0)as usize}else{0};if next>top_targets{return Err("E_INTEGRITY: goal search target continuation changed".into());}
@@ -810,7 +811,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         "sharedObjectiveAnalysis":{"primaryClauses":q["nativeObjectiveAnalysis"]["primaryClauses"],"constraintClauses":q["nativeObjectiveAnalysis"]["constraintClauses"],"modelRevision":q["nativeObjectiveAnalysis"]["modelRevision"]},
         "userSuppliedGraph":false,"noValuesInvented":true,
         "objectiveSemanticEquivalenceIndependentlyEstablished":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false,"ownerReviewRequired":true});
-    if q["priorUnifiedExperienceGraph"].is_object(){body["actualUnifiedExperienceSearchPrior"]=json!({"experienceGraphDigest":q["priorUnifiedExperienceGraph"]["digest"],"boundedTypedClosureOrder":experience_priority,"currentSemanticBindingAndSourceEvidenceStillRequired":true,"alternativesPrunedByPrior":false});if q["priorUnifiedExperienceGraph"]["body"]["actualCausalGapAcquisitionObligations"].as_array().is_some_and(|a|!a.is_empty()){body["actualUnifiedExperienceAcquisitionObligations"]=q["priorUnifiedExperienceGraph"]["body"]["actualCausalGapAcquisitionObligations"].clone();}}
+    if q["priorUnifiedExperienceGraph"].is_object(){body["actualUnifiedExperienceSearchPrior"]=json!({"experienceGraphDigest":q["priorUnifiedExperienceGraph"]["digest"],"boundedTypedClosureOrder":experience_priority,"actualCurrentTypedProducerLinkOrder":experience_links.iter().map(|(key,value)|json!([key,value])).collect::<Vec<_>>(),"currentSemanticBindingAndSourceEvidenceStillRequired":true,"alternativesPrunedByPrior":false});if q["priorUnifiedExperienceGraph"]["body"]["actualCausalGapAcquisitionObligations"].as_array().is_some_and(|a|!a.is_empty()){body["actualUnifiedExperienceAcquisitionObligations"]=q["priorUnifiedExperienceGraph"]["body"]["actualCausalGapAcquisitionObligations"].clone();}}
     if status!="review-source-derived-workflow"&&multi.is_none(){
         if let Some(recurrent)=recurrence::propose(q,caps,&observed,&inputs,&body,c)?{
             return Ok(json!({"state":"review-source-derived-workflow","body":recurrent,"digest":sha(&recurrent.to_string()),"externalEffectsAuthorized":false}));

@@ -105,6 +105,7 @@ struct State{
     schema:String,revision:String,queries:Vec<Atom>,time:Option<i64>,stage:String,slot:usize,query:usize,
     summaries:Vec<Summary>,solutions:Vec<Solution>,next:Vec<Solution>,solution:usize,candidate:usize,
     #[serde(default,skip_serializing_if="Option::is_none")] excluded:Option<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] invalid_ancestry_pin:Option<String>,
     #[serde(default,skip_serializing_if="false_value")] source_conditional:bool,
     #[serde(default,skip_serializing_if="is_zero")] join_index_profile:u8,
     #[serde(default,skip_serializing_if="is_zero")] indexed_scan_profile:u8,
@@ -115,7 +116,7 @@ struct State{
 }
 impl State{
     fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&Value>,projection:Projection)->Self{
-        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),source_conditional:projection==Projection::SourceConditional,join_index_profile:1,indexed_scan_profile:1,stage:"scan".into(),slot:0,query:0,
+        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),invalid_ancestry_pin:None,source_conditional:projection==Projection::SourceConditional,join_index_profile:1,indexed_scan_profile:1,stage:"scan".into(),slot:0,query:0,
             summaries:vec![Summary::default();queries.len()],solutions:vec![],next:vec![],solution:0,candidate:0,live_join:true,frontier:vec![],frontier_started:false,work:0}
     }
     fn migrate(&mut self)->bool{
@@ -149,9 +150,9 @@ impl State{
         }
         false
     }
-    fn scan_belief(&mut self,knowledge:&ReasonState,query_index:usize,slot:usize)->Result<(),String>{
+    fn scan_belief(&mut self,knowledge:&ReasonState,query_index:usize,slot:usize,invalid_ancestry:&BTreeSet<String>)->Result<(),String>{
                     let query=&self.queries[query_index];let summary=&mut self.summaries[query_index];
-                    if let Some(b)=&knowledge.beliefs[slot]{if b.valid.contains(self.time){
+                    if let Some(b)=&knowledge.beliefs[slot]{if b.valid.contains(self.time)&&!invalid_ancestry.contains(&b.id){
                         let mut bindings=Bindings::new();let same=semantic::unify_atom(query,&b.atom,&mut bindings)?;
                         let mut opposite_bindings=Bindings::new();let opposite=semantic::unify_atom(&query.opposite(),&b.atom,&mut opposite_bindings)?;
                         // Apply before recording either polarity so a conflict
@@ -254,7 +255,7 @@ impl State{
             &&frame.best.is_none_or(|(_,_,q)|q<frame.considered&&frame.row.witnesses[q]==UNASSIGNED)
             &&frame.relation.is_none_or(|q|q<n&&frame.row.witnesses[q]==UNASSIGNED&&frame.best.is_some_and(|(_,_,best)|best==q)))
     }
-    fn step(&mut self,knowledge:&ReasonState,projection:Projection)->Result<(),String>{
+    fn step(&mut self,knowledge:&ReasonState,projection:Projection,invalid_ancestry:&BTreeSet<String>)->Result<(),String>{
         match self.stage.as_str(){
             "scan"=>{
                 if self.indexed_scan_profile==1{
@@ -262,12 +263,12 @@ impl State{
                         self.stage=if projection==Projection::GroundedAlternatives{"complete"}else{"join"}.into();
                         self.query=0;self.slot=0;
                     }else if let Some(slot)=knowledge.next_query_candidate(&self.queries[self.query],self.slot){
-                        self.scan_belief(knowledge,self.query,slot)?;self.slot=slot+1;
+                        self.scan_belief(knowledge,self.query,slot,invalid_ancestry)?;self.slot=slot+1;
                     }else{self.query+=1;self.slot=0;}
                 }else if self.slot==knowledge.beliefs.len(){
                     self.stage=if projection==Projection::GroundedAlternatives{"complete"}else{"join"}.into();self.query=0;
                 }else if self.query==self.queries.len(){self.slot+=1;self.query=0;}
-                else{self.scan_belief(knowledge,self.query,self.slot)?;self.query+=1;}
+                else{self.scan_belief(knowledge,self.query,self.slot,invalid_ancestry)?;self.query+=1;}
             },
             "join" if self.live_join=>self.live_join_step()?,
             "join"=>{
@@ -398,12 +399,22 @@ pub(in crate::cognition) fn validate_exclusion(queries:&[Atom],excluded:Option<&
 }
 pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
                       projection:Projection,excluded:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
+    execute_excluding_ancestry(knowledge,queries,time,checkpoint,grant,projection,excluded,&BTreeSet::new(),cancel)
+}
+/// Read-only query in an already constructed local source world. The
+/// caller's independently qualified invalid ancestry is bound to the
+/// native query cursor and excluded before candidate indexing or joins,
+/// not subtracted from a completed answer or count.
+pub(in crate::cognition) fn execute_excluding_ancestry(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
+                      projection:Projection,excluded:Option<&Value>,invalid_ancestry:&BTreeSet<String>,cancel:&AtomicBool)->Result<Value,String>{
     validate_exclusion(queries,excluded)?;
+    let invalid_ancestry_pin=if invalid_ancestry.is_empty(){None}else{Some(digest("control.exact-local-query-invalid-ancestry",&json!(invalid_ancestry))?)};
+
     if projection==Projection::GroundedAlternatives&&(queries.len()<2||queries.iter().any(|query|query.validate(true).is_err())){
         return Err("E_TYPE: separate grounded alternatives required".into());
     }
     let (mut s,restarted_join)=if let Some(v)=checkpoint{let mut s:State=decode(v,"conjunctive query checkpoint")?;
-        if !matches!(s.schema.as_str(),SCHEMA|SCHEMA_V4|INDEXED_JOIN_SCHEMA|LEGACY_SCHEME|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
+        if !matches!(s.schema.as_str(),SCHEMA|SCHEMA_V4|INDEXED_JOIN_SCHEMA|LEGACY_SCHEME|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.excluded.as_ref()!=excluded||s.invalid_ancestry_pin!=invalid_ancestry_pin||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
         }
         if s.join_index_profile>1||s.indexed_scan_profile>1||(matches!(s.schema.as_str(),SCHEMA|SCHEMA_V4)&&(s.join_index_profile!=1||s.indexed_scan_profile!=1))||
@@ -426,14 +437,14 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
             return Err("E_CONTINUATION: alternative query has a conjunctive cursor".into());
         }
         (s,restarted)
-    }else{(State::start(knowledge,queries,time,excluded,projection),false)};
+    }else{let mut s=State::start(knowledge,queries,time,excluded,projection);s.invalid_ancestry_pin=invalid_ancestry_pin.clone();(s,false)};
     let limit=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let start=s.work;
     let mut size=crate::cognition::workspace::serialized_extent(&s)?.saturating_mul(8);let mut blocker=Value::Null;
     while s.stage!="complete"&&s.work-start<limit{
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"cancelled"});break;}
         if size>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":size});break;}
         let scanned=s.stage=="scan";let q=s.query;let rows=if scanned&&q<s.summaries.len(){let r=&s.summaries[q];(r.positive.len(),r.negative.len(),r.conditional.len())}else{(0,0,0)};
-        let before=(s.next.len(),s.frontier.len(),s.solutions.len());s.step(knowledge,projection)?;
+        let before=(s.next.len(),s.frontier.len(),s.solutions.len());s.step(knowledge,projection,invalid_ancestry)?;
         if scanned&&q<s.summaries.len(){
             let r=&s.summaries[q];
             let added=if r.positive.len()>rows.0{r.positive.last()}else if r.negative.len()>rows.1{r.negative.last()}else if r.conditional.len()>rows.2{r.conditional.last()}else{None};

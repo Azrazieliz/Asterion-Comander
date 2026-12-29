@@ -17,6 +17,8 @@ pub(super) fn canonical_question_outcome(answer:&Value)->Option<Value>{outcome(a
 pub(super) fn exact_query_descriptor(meaning:&Value,answer:&Value)->Option<Value>{reassessment::descriptor(meaning,answer)}
 pub(super) fn exact_query_reassessment(s:&Interaction,query:&Value,time:Option<i64>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{reassessment::evaluate(s,query,time,grant,c)}
 pub(super) fn corrected_question_response(s:&Interaction,original:&str,query:&Value,before:&Value,current:&Value,lang:&str,grant:&Value,c:&AtomicBool)->Result<(String,Value),String>{reassessment::render(s,original,query,before,current,lang,grant,c)}
+pub(super) fn original_query_references_live(s:&Interaction,q:&Value)->bool{reassessment::references_live(s,q)}
+pub(super) fn current_native_query_surface(s:&Interaction,q:&Value,answer:&Value,grant:&Value,c:&AtomicBool)->Result<(String,Value),String>{reassessment::current_native_surface(s,q,answer,grant,c)}
 fn projection(act:&str)->Option<Projection>{match act{"query"=>Some(Projection::Bindings),"count-query"=>Some(Projection::DistinctCount),"alternative-query"=>Some(Projection::GroundedAlternatives),_=>None}}
 fn seal(r:&Value)->Result<String,String>{let mut a=r.clone();if let Some(o)=a.as_object_mut(){o.remove("digest");}digest("control.conversation-purpose",&a)}
 fn pin(mut r:Value)->Result<Value,String>{r["digest"]=json!(seal(&r)?);Ok(r)}
@@ -285,7 +287,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
     s.responses.push(json!({"text":text,"basis":"source-correction-invalidated-earlier-reference-meaning"}));invalidations.push(invalidation.clone());r["actualOriginalReferenceInterpretationInvalidation"]=invalidation;r["lastOutcome"]=Value::Null;r["lastEvaluatedRevision"]=Value::Null;*r=pin(r.clone())?;
    }agenda.remove(&id);continue;
   }
-  if r["query"]["act"]!="source-composed-scope-query"&&!s.knowledge.query_complete(&queries){let result=s.knowledge.advance_native(remaining,grant["memoryBytes"].as_u64().unwrap_or(0),&queries,cancel);match result{Ok(receipt)=>{let used=receipt["progress"]["workThisGrant"].as_u64().unwrap_or(0);remaining=remaining.saturating_sub(used);s.total_work=s.total_work.saturating_add(used);if receipt["complete"]!=true||!s.knowledge.query_complete(&queries){task["actualDeferredReason"]=json!({"kind":"exact-current-purpose-dependencies-pending","actualNativeDemandProgress":receipt["progress"],"actualOriginalQueryPreserved":true});agenda.insert(id,task);continue;}},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}}
+  if r["query"]["act"]!="source-composed-scope-query"&&!composed_scope::flat_declared_query_relevant(s,&r["query"])&&!s.knowledge.query_complete(&queries){let result=s.knowledge.advance_native(remaining,grant["memoryBytes"].as_u64().unwrap_or(0),&queries,cancel);match result{Ok(receipt)=>{let used=receipt["progress"]["workThisGrant"].as_u64().unwrap_or(0);remaining=remaining.saturating_sub(used);s.total_work=s.total_work.saturating_add(used);if receipt["complete"]!=true||!s.knowledge.query_complete(&queries){task["actualDeferredReason"]=json!({"kind":"exact-current-purpose-dependencies-pending","actualNativeDemandProgress":receipt["progress"],"actualOriginalQueryPreserved":true});agenda.insert(id,task);continue;}},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}}
   let original_time:Option<i64>=decode(&r["originalTime"],"retained original conversational question time")?;
   let local=json!({"work":remaining,"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(0)});let checkpoint=task.get("nativeQueryCheckpoint").filter(|v|!v.is_null());
   let exclusion=r["query"].get("excludedBinding").filter(|v|!v.is_null());
@@ -294,6 +296,9 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
    let evaluated=if contextual{let current=s.time;s.time=original_time;let r=composed_scope::evaluate_contextual_quantifier_readings(s,&r["query"]["readings"],checkpoint,&local,cancel);s.time=current;r}else{super::super::open_dialogue::evaluate_quantified_scopes(&s.knowledge,&r["query"]["readings"],original_time,checkpoint,&local,cancel)};
    match evaluated{
     Ok(mut v)=>{let checkpoint=v.as_object_mut().and_then(|m|m.remove("checkpoint")).unwrap_or_default();json!({"complete":v["complete"],"progress":v["progress"],"answer":v,"checkpoint":checkpoint})},Err(e)if e.starts_with("E_RESOURCE")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}
+  }else if composed_scope::flat_declared_query_relevant(s,&r["query"]){
+   let current=s.time;s.time=original_time;let evaluated=composed_scope::evaluate_flat_declared_query(s,&r["query"],checkpoint,&local,cancel);s.time=current;
+   match evaluated{Ok(Some(v))=>v,Ok(None)=>{task["actualDeferredReason"]=json!("retained source condition unavailable");agenda.insert(id,task);continue;},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}
   }else{let Some(p)=r["query"]["act"].as_str().and_then(projection)else{agenda.remove(&id);continue;};match query::execute(&s.knowledge,&queries,original_time,checkpoint,&local,p,exclusion,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{task["actualDeferredReason"]=json!(e);agenda.insert(id,task);continue;},Err(e)=>return Err(e)}};
   let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);remaining=remaining.saturating_sub(used);let already=s.total_work.saturating_sub(before_replay_work);experience(s,"language.revisit-conversational-purpose",used.saturating_sub(already),None,Value::Null);
   if result["complete"]!=true{
@@ -482,7 +487,7 @@ pub(super) fn replay_same_turn_inquiry(s:&mut Interaction,r:&Value,grant:&Value,
   Some("scoped-quantified-query")=>{
    let current=s.time;s.time=time;let evaluated=if composed_scope::quantified_role_context_relevant(s,&q["readings"]){composed_scope::evaluate_contextual_quantifier_readings(s,&q["readings"],None,grant,c)}else{super::super::open_dialogue::evaluate_quantified_scopes(&s.knowledge,&q["readings"],time,None,grant,c)};s.time=current;let mut answer=evaluated?;if answer["complete"]!=true{return Ok(None);}answer.as_object_mut().map(|m|m.remove("checkpoint"));Ok(Some(json!({"complete":true,"progress":answer["progress"],"answer":answer,"actualOriginalQuantifiedScopeReassessed":true})))
   },
-  _=>Ok(reassessment::evaluate(s,q,time,grant,c)?.map(|answer|json!({"complete":true,"answer":answer,"actualOriginalFlatScopeReassessed":true})))
+  _=>{if composed_scope::flat_declared_query_relevant(s,q){let current=s.time;s.time=time;let result=composed_scope::evaluate_flat_declared_query(s,q,None,grant,c);s.time=current;return result.map(|v|v.filter(|r|r["complete"]==true));}Ok(reassessment::evaluate(s,q,time,grant,c)?.map(|answer|json!({"complete":true,"answer":answer,"actualOriginalFlatScopeReassessed":true})))}
  }
 }
 /// Render the actual current quantified proof through a native

@@ -98,7 +98,7 @@ pub(super) fn select(all:&[Rule],original:&BTreeSet<(String,usize,bool)>)->Vec<R
 pub(super) fn relevant_for(s:&Interaction,a:&Atom)->bool{
  if s.discourse[FIELD].as_array().is_none_or(Vec::is_empty){return false;}let records=records(s);if records.is_empty(){return false;}
  let (signatures,_)=super::super::discourse_hypothetical::source_scope(s,std::slice::from_ref(a),&[]);
- records.iter().flat_map(|r|r["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten()).any(|r|decode::<Atom>(&r["conclusion"],"retained exact source conditional head").ok().is_some_and(|a|signatures.contains(&signature(&a))||signatures.contains(&signature(&a.opposite()))))
+ records.iter().any(|r|r["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten().any(|rule|decode::<Atom>(&rule["conclusion"],"retained exact source conditional head").ok().is_some_and(|a|signatures.contains(&signature(&a))||signatures.contains(&signature(&a.opposite()))))||!original_core_signatures(r).is_disjoint(&signatures))
 }
 
 fn original_atoms(expr:&Expr,negate:bool,out:&mut Vec<Atom>){match expr{
@@ -118,3 +118,98 @@ pub(super) fn current_pin(s:&Interaction)->Result<String,String>{digest("control
 /// independently reconstructs and validates original owner rule scope.
 pub(super) fn dependency_edges(s:&Interaction)->Vec<(Atom,Atom)>{let mut out=vec![];for record in records(s){for row in record["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten(){let Ok(rule)=decode::<Rule>(row,"retained conditional scheduling dependencies")else{continue;};if rule.epistemic.conditional(){continue;}for premise in rule.premises{out.push((premise,rule.conclusion.clone()));}}}out}
 pub(super) fn available(s:&Interaction)->bool{!records(s).is_empty()}
+
+/// Only exact plain current core roles can inhabit the same meaning as a
+/// flat native relation. Never discard an aspect, modal, temporal, nested,
+/// descriptive, quantified or arbitrary unknown lexical restriction.
+fn flat_core_shape(a:&Atom)->Option<(&Value,Vec<Value>)>{
+ if a.predicate!="source_scoped_predication"||a.validate(true).is_err(){return None;}
+ let [predicate,frame]=a.arguments.as_slice()else{return None;};let scope=&frame["scope"];
+ if scope["actualNegationAttachesToRoot"]!=true||["aspectAlternatives","auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators"].iter().any(|key|scope[*key].as_array().is_none_or(|v|!v.is_empty())){return None;}
+ let tense=scope["tenseAlternatives"].as_array()?;if !tense.is_empty()&&tense.iter().any(|v|v!="Pres"){return None;}
+ let roles=frame["roles"].as_array()?;if roles.len()!=2{return None;}let mut arguments=vec![];
+ for name in ["subject","object"]{let r=roles.iter().find(|r|r["role"]==name)?;let operand=&r["operand"];
+  if !matches!(operand["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"exact-entity"|"source-literal"))||!operand["head"].is_null()||operand["constraints"].as_array().is_none_or(|v|!v.is_empty())||!operand["term"].is_string()&&!operand["term"].is_number()&&!operand["term"].is_boolean(){return None;}arguments.push(operand["term"].clone());
+ }Some((predicate,arguments))
+}
+fn flat_candidate_predicates(a:&Atom)->Vec<String>{
+ let Some((predicate,_))=flat_core_shape(a)else{return vec![];};let Some(lemma)=predicate["lemma"].as_str().filter(|v|!v.is_empty()&&!v.contains(':'))else{return vec![];};let Some(language)=predicate["language"].as_str()else{return vec![];};
+ let mut names=BTreeSet::<String>::new();if language=="en"{names.insert(lemma.into());}else if matches!(language,"fr"|"de"|"ja"){names.insert(format!("{language}:{lemma}"));}
+ for member in predicate["independentlyQualifiedCanonicalCoreRoleMembers"].as_array().into_iter().flatten().filter_map(Value::as_str){if !member.is_empty()&&!member.contains(':'){names.insert(member.into());}}names.into_iter().collect()
+}
+/// Source-candidate retrieval only. A matching flat signature can justify
+/// a proof search, but only actual lexical and role replay can supply its
+/// source adapter. This does not equate any source entity or rule.
+fn original_core_signatures(row:&Value)->BTreeSet<(String,usize,bool)>{
+ let Ok(expression)=decode::<Expr>(&row["actualOriginalCompleteConditionalExpression"],"original retained conditional core scope")else{return BTreeSet::new();};
+ let Expr::Given{guard,then,..}=expression else{return BTreeSet::new();};let mut atoms=vec![];original_atoms(&guard,false,&mut atoms);original_atoms(&then,false,&mut atoms);
+ atoms.iter().flat_map(|a|flat_candidate_predicates(a).into_iter().flat_map(move|p|[(p.clone(),2,a.negative),(p,2,!a.negative)])).collect()
+}
+fn lexical_flat_labels(a:&Atom,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,memory:u64,c:&AtomicBool)->Result<Vec<(String,Value)>,String>{
+ let Some((predicate,_))=flat_core_shape(a)else{return Ok(vec![]);};let Some(lemma)=predicate["lemma"].as_str().filter(|v|!v.is_empty()&&!v.contains(':'))else{return Ok(vec![]);};
+ let Some(language)=predicate["language"].as_str()else{return Ok(vec![]);};let Some(ids)=predicate["originalConceptIds"].as_array()else{return Ok(vec![]);};let [sense]=ids.as_slice()else{return Ok(vec![]);};let Some(sense)=sense.as_str()else{return Ok(vec![]);};
+ let english_inventory=|bank:&mut control_language_structure::lexical_knowledge::Bank,word:&str|->Result<Option<Value>,String>{let inv=bank.original_candidates(word,"v",c)?;if inv.len()!=1||!inv.contains_key(sense){return Ok(None);}let Some(frame)=bank.original_verb_role_witness(word,sense,2,c)?else{return Ok(None);};Ok(Some(json!({"actualExactOriginalSenseInventory":inv,"actualOriginalCompleteVerbRoleWitness":frame})))};
+ let mut qualified=vec![];
+ if language=="en"{if let Some(proof)=english_inventory(english,lemma)?{qualified.push((lemma.to_owned(),proof));}}
+ else if matches!(language,"fr"|"de"|"ja"){
+  let inv=foreign.source_lemma_evidence(language,lemma,Some("VERB"),c)?;if inv["originalUnmappedSourceSenseRows"].as_array().is_none_or(|v|!v.is_empty()){return Ok(vec![]);}
+  let observed=inv["mappedOriginalSourceSenseRows"].as_array().into_iter().flatten().flat_map(|r|r["englishSourceSynsets"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();
+  let entries=foreign.english_senses(language,lemma,Some("VERB"),c)?;let senses=entries.iter().filter_map(|r|r["englishSourceSynset"].as_str()).collect::<BTreeSet<_>>();
+  if observed!=senses||senses.len()!=1||!senses.contains(sense){return Ok(vec![]);}
+  qualified.push((format!("{language}:{lemma}"),json!({"actualExactOriginalForeignSenseInventory":inv,"actualOriginalForeignRoleIdentity":entries,"actualOriginalSourceSubjectObjectOrderPreserved":true})));
+  // A different source language needs actual paired argument-role
+  // evidence, not merely the same bilingual dictionary concept.
+  for member in predicate["independentlyQualifiedCanonicalCoreRoleMembers"].as_array().into_iter().flatten().filter_map(Value::as_str){
+   let Some(target)=english_inventory(english,member)?else{continue;};
+   let rows=match control_language_structure::parallel_argument_runtime::lookup(language,lemma,member,memory/4){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>return Err(e)};
+   let events=rows["actualSourceExamples"]["shownEvents"].as_array().into_iter().flatten().filter(|row|{let role=|name:&str|row["roles"].as_array().into_iter().flatten().any(|r|r["sourceRole"]==name&&r["targetRole"]==name&&(r["independentAnchor"].is_object()||r["independentIdentityWitness"].is_object()));role("nsubj")&&role("obj")}).cloned().collect::<Vec<_>>();
+   let documents=events.iter().filter_map(|r|r["document"].as_str()).collect::<BTreeSet<_>>();if documents.len()<2{continue;}
+   qualified.push((member.into(),json!({"actualOriginalForeignSenseInventory":inv,"actualOriginalForeignConcepts":entries,"actualExactTargetRoleInventory":target,"actualIndependentParallelSourceArgumentRoles":events,"actualSourceDocumentDisjointOrientation":true})));
+  }
+ }
+ Ok(qualified)
+}
+
+/// Produce local, provenance-preserving inference edges between a source
+/// declaration's exact scoped core and independently established flat
+/// representations. The original source rule remains intact. These adapters
+/// never enter the factual rule catalog and are selected only by the
+/// native backward proof cone.
+pub(super) fn verified_with_core_adapters(s:&Interaction,targets:&[Atom],grant:&Value,c:&AtomicBool)->Result<(Vec<Rule>,BTreeMap<String,Value>),String>{
+ let mut rules=verified(s,grant)?;let mut proof=BTreeMap::new();if rules.is_empty(){return Ok((rules,proof));}let (mut demanded,_)=super::super::discourse_hypothetical::source_scope(s,targets,&[]);
+ // The potential predicate cone is widened before expensive lexical
+ // requalification. A declaration whose flat head is demanded can depend
+ // on another scoped declaration that in turn needs a different flat
+ // core. Structural candidates here are scheduling evidence only.
+ let records=records(s);loop{let size=demanded.len();for row in &records{
+  let possible=original_core_signatures(row);let stored=row["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten().filter_map(|r|decode::<Rule>(r,"retained source rule dependency").ok()).collect::<Vec<_>>();
+  if possible.is_disjoint(&demanded)&&!stored.iter().any(|r|demanded.contains(&signature(&r.conclusion))||demanded.contains(&signature(&r.conclusion.opposite()))){continue;}
+  demanded.extend(possible);for r in stored{for a in r.premises.iter().chain(std::iter::once(&r.conclusion)){demanded.insert(signature(a));demanded.insert(signature(&a.opposite()));}}
+ }if demanded.len()==size{break;}}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut foreign=control_language_structure::interlingual_bank::Bank::new(memory/3);let mut memo=BTreeMap::<String,Vec<(String,Value)>>::new();let mut extent=0u64;let mut added=BTreeMap::new();
+ let owners=records.iter().flat_map(|row|row["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten().filter_map(move|r|r["id"].as_str().map(|id|(id,(row,r))))).collect::<BTreeMap<_,_>>();
+ for r in &rules{
+  let Some((row,actual))=owners.get(r.id.as_str()).copied()else{continue;};
+  let owner=json!({"actualOriginalOwnerConditionalRule":actual,"actualOriginalOwnerConditionalExpression":row["actualOriginalCompleteConditionalExpression"],"actualOriginalOwnerConditionalSource":row["originalSource"],"actualOriginalOwnerConditionalSourceSha256":row["actualOriginalSourceTextSha256"],"actualOriginalOwnerConditionalSourceLanguage":row["actualOriginalLanguage"],"actualOriginalOwnerConditionalSourceRoots":row["sourceRoots"],"actualRecordDigest":row["digest"],"actualLogicalImplicationNotPhysicalCausalIdentification":true});let Ok(expr)=decode::<Expr>(&owner["actualOriginalOwnerConditionalExpression"],"verified source condition original core")else{continue;};let Expr::Given{guard,then,..}=expr else{continue;};let mut guards=vec![];let mut outputs=vec![];original_atoms(&guard,false,&mut guards);original_atoms(&then,false,&mut outputs);
+  let related=demanded.contains(&signature(&r.conclusion))||demanded.contains(&signature(&r.conclusion.opposite()))||guards.iter().chain(&outputs).any(|a|flat_candidate_predicates(a).into_iter().any(|name|demanded.contains(&(name.clone(),2,a.negative))||demanded.contains(&(name,2,!a.negative))));if !related&&!demanded.iter().any(|(predicate,_,_)|predicate=="source_scoped_predication"){continue;}
+  for(original,is_guard)in guards.into_iter().map(|a|(a,true)).chain(outputs.into_iter().map(|a|(a,false))){
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: exact source core condition adapters".into());}
+   let Some(scoped)=normalize(&original)else{continue;};if (is_guard&&!r.premises.contains(&scoped))||(!is_guard&&r.conclusion!=scoped){continue;}
+   if flat_candidate_predicates(&original).is_empty(){continue;}
+   let Some((predicate,arguments))=flat_core_shape(&original)else{continue;};let key=predicate.to_string();if !memo.contains_key(&key){let labels=lexical_flat_labels(&original,&mut english,&mut foreign,memory,c)?;extent=extent.saturating_add(crate::cognition::workspace::serialized_extent(&labels)?.saturating_mul(8));memo.insert(key.clone(),labels);}
+   for(name,lexical)in &memo[&key]{
+    // Only the immutable lexical/role qualification is reused. Each
+    // different owner source operand and its actual polarity are rebound
+    // from the exact complete original scoped core.
+    let flat=Atom{predicate:name.clone(),arguments:arguments.clone(),negative:original.negative};
+    let witness=json!({"actualOriginalScopedCore":original,"actualQualifiedCoreLexicalRoleProof":lexical,"actualPlainCurrentPredicateOnly":true,"actualExactIdentityOperandsAndSourcePolarityPreserved":true,"actualNoModalTenseAspectOrDescriptionRestrictionDiscarded":true});
+    let (premise,conclusion)=if is_guard{(&flat,&scoped)}else{(&scoped,&flat)};let id=digest("control.exact-local-source-condition-core-adapter",&json!([r.id,premise,conclusion,witness]))?;
+    if added.contains_key(&id){continue;}
+    let rule=Rule{id:id.clone(),premises:vec![premise.clone()],conclusion:conclusion.clone(),sources:r.sources.clone(),epistemic:Epistemic::Trusted};
+    let receipt=json!({"actualSourceConditionalCoreAdapter":rule,"actualOriginalOwnerConditionalRuleId":r.id,"actualOriginalOwnerConditionalSourceProof":owner,"actualIndependentSourceCoreMeaningProof":witness,"actualSourceScopedPredicatePreserved":scoped,"actualExactFlatPredicate":flat,"actualOrientation":if is_guard{"flat-current-relation-to-exact-guard"}else{"exact-derived-consequence-to-flat-current-relation"},"actualNoWorldFactsAsserted":true});
+    extent=extent.saturating_add(crate::cognition::workspace::serialized_extent(&receipt)?.saturating_mul(8));if extent>memory/3{return Err(format!("E_RESOURCE: native source condition core adapters require {} bytes",extent.saturating_mul(3)));}proof.insert(id.clone(),receipt);added.insert(id,rule);
+   }
+  }
+ }
+ rules.extend(added.into_values());Ok((rules,proof))
+}

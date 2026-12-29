@@ -45,6 +45,26 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
 
     private Runnable unlink;
     private volatile ElysiumVoiceCandidate synthesisCandidate;
+    private volatile ControlCognitionRuntime.ReadingPin dialogueReadingPin;
+    boolean dialogueReadingsSelected(){return dialogueReadingPin!=null;}
+    void selectDialogueReadings(ControlCognitionRuntime.ReadingPin pin){
+        if(closed)return;stop();
+        if(pin!=null&&!pin.equals(ControlCognitionRuntime.selectedReadingPin(app))){view.state("The reviewed Japanese reading source changed. Select a current source first.");return;}
+        dialogueReadingPin=pin;
+        view.state(pin==null?"Dialogue uses its existing local pronunciation.":"Reviewed Japanese readings selected for this foreground conversation only. Pronunciation quality remains unverified.");
+    }
+    private NativeVoiceKernelEngine.ReadingSource foregroundReadingSource(){
+        final ControlCognitionRuntime.ReadingPin pin=dialogueReadingPin;if(pin==null)return null;
+        return new NativeVoiceKernelEngine.ReadingSource(){
+            private ControlCognitionRuntime.ReadingLease source;
+            private synchronized ControlCognitionRuntime.ReadingLease current()throws Exception{
+                if(!visible()||!pin.equals(dialogueReadingPin)||!pin.equals(ControlCognitionRuntime.selectedReadingPin(app)))throw new SecurityException("foreground_dialogue_reading_scope_retired");
+                if(source==null)source=ControlCognitionRuntime.get(app).readingLease(pin);source.validate();return source;
+            }
+            @Override public JSONObject project(String text)throws Exception{JSONObject result=current().project(text);current();return result;}
+            @Override public void validate()throws Exception{current();}
+        };
+    }
     void selectSynthesisCandidate(ElysiumVoiceCandidate selected){
         if(closed||selected!=null&&!selected.current()){if(selected!=null)selected.close();return;}
         stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=selected;
@@ -78,7 +98,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     }
     private boolean visible(){
         ElysiumVoiceCandidate selected=synthesisCandidate;
-        if(closed||!lease.current()||!ownerVisible.getAsBoolean()||selected!=null&&!selected.current())return false;
+        if(closed||!lease.current()||!ownerVisible.getAsBoolean()||selected!=null&&!selected.current()||dialogueReadingPin!=null&&!dialogueReadingPin.equals(ControlCognitionRuntime.selectedReadingPin(app)))return false;
         try{
             android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
             android.app.KeyguardManager keys=app.getSystemService(android.app.KeyguardManager.class);
@@ -137,7 +157,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             return runDialogue(turn,token,reply,text,actualPcm,acousticRevision,interruption,accepted,false);
                         }
                         @Override public void cancel(long turn){if(turn==epoch)cancelPending();}
-                    },synthesisCandidate,true);
+                    },synthesisCandidate,true,foregroundReadingSource());
                     runtime.selectVoice(synthesisCandidate==null?"asterion.experimental.formant":synthesisCandidate.voice(),true);begin();
                 }catch(RuntimeException denied){stop();view.state("The exact local microphone or playback session could not open.");}
             });
@@ -274,7 +294,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){
-        if(closed)return;closed=true;prefixUnderstanding.close();stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=null;ui.removeCallbacksAndMessages(null);work.shutdownNow();
+        if(closed)return;closed=true;prefixUnderstanding.close();stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=null;dialogueReadingPin=null;ui.removeCallbacksAndMessages(null);work.shutdownNow();
         try{microphone.close();}catch(RuntimeException uncertain){android.widget.Toast.makeText(app,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();}
     }
 }

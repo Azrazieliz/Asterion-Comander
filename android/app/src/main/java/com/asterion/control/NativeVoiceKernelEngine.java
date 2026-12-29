@@ -20,6 +20,11 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     NativeVoiceKernelEngine withForegroundPronunciationConsent(){allowApproximate=true;return this;}
     interface ReadingSource { JSONObject project(String text)throws Exception;void validate()throws Exception; }
     private ReadingSource readingSource;
+    private boolean foregroundDialogueReadings;
+    NativeVoiceKernelEngine withForegroundDialogueReadings(ReadingSource source){
+        if(acceptedBinding==null||readingSource!=null||source==null)throw new IllegalArgumentException("Exact owner-selected foreground reading projection required");
+        readingSource=source;foregroundDialogueReadings=true;return this;
+    }
     private ElysiumVoiceCandidate synthesisCandidate;
     NativeVoiceKernelEngine withExplicitSynthesisCandidate(ElysiumVoiceCandidate source){
         if(candidateJson!=null||readingSource!=null||source==null||!source.current())throw new IllegalArgumentException("exact reviewed generic synthesis candidate required");
@@ -278,13 +283,26 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         JSONObject speech=request("voice.synthesis.start", id).put("text", text)
             .put("language", language).put("voiceId", voiceId).put("allowExperimental", allowed)
             .put("allowApproximatePronunciation", allowed && allowApproximate);
-        if(canonicalDialogue&&allowed&&readingSource==null)speech.put("allowSourceDialogueLanguageRouting",true).put("sourceDialogueLanguageMemoryBytes",96L<<20);
+        if(canonicalDialogue&&allowed&&(readingSource==null||foregroundDialogueReadings))speech.put("allowSourceDialogueLanguageRouting",true).put("sourceDialogueLanguageMemoryBytes",96L<<20);
         JSONObject expressionPlan=null;
         if(canonicalDialogue){String admitted=AssistantNativeSpeech.expressionForText(exactExpression,text);if(admitted!=null)try{expressionPlan=new JSONObject(admitted);}catch(Exception unavailable){/* exact text remains available to incumbent synthesis */}}
 
         if(readingSource!=null){
-            if(!allowed||!allowApproximate||!"ja".equals(language))throw new SecurityException("Explicit experimental Japanese readback required");
-            readingSource.validate();speech.put("readingCandidate",readingSource.project(text));readingSource.validate();
+            if(!allowed||!allowApproximate||!foregroundDialogueReadings&&!"ja".equals(language)||foregroundDialogueReadings&&!canonicalDialogue)throw new SecurityException("Explicit experimental reading consent required");
+            readingSource.validate();
+            // A Latin-only answer never needs a Japanese reading projection.
+            // Mixed replies may use it only in independently provided exact
+            // canonical Japanese language spans, verified again by native.
+            boolean han=text.codePoints().anyMatch(cp->Character.UnicodeScript.of(cp)==Character.UnicodeScript.HAN);
+            JSONObject map=expressionPlan==null?null:expressionPlan.optJSONObject("actualCanonicalSpeechLanguageProjection");
+            boolean exactMixed=map!=null&&Boolean.TRUE.equals(map.opt("actualSourceLanguageSpansVerified"));
+            if(!foregroundDialogueReadings||han&&("ja".equals(language)||exactMixed)){
+                JSONObject projection=null;
+                try{projection=readingSource.project(text);}catch(Exception unavailable){
+                    if(!foregroundDialogueReadings||unavailable.getMessage()==null||!unavailable.getMessage().contains("E_PRONUNCIATION_UNACQUIRED: no original reading evidence in this utterance"))throw unavailable;
+                }
+                readingSource.validate();if(projection!=null){speech.put("readingCandidate",projection);if(foregroundDialogueReadings)speech.put("explicitForegroundDialogueReadings",true);}
+            }
             if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576)
                 throw new IllegalArgumentException("Complete reading projection exceeds native voice request extent");
         }
@@ -295,7 +313,12 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             // expression cannot overrun the native audio transport extent;
             // the returned actual expression receipt is then absent rather
             // than claiming semantic control that was never admitted.
-            if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576)speech.remove("sourceDialogueExpressionPlan");
+            if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576){
+                // A multilingual candidate requires the exact canonical
+                // language map, not a single-language reinterpretation.
+                if(foregroundDialogueReadings&&speech.has("readingCandidate")){speech.remove("readingCandidate");speech.remove("explicitForegroundDialogueReadings");}
+                if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576)speech.remove("sourceDialogueExpressionPlan");
+            }
         }
         JSONObject result=call(speech);
         if(synthesisCandidate!=null){try{synthesisCandidate.verify(result);}catch(Exception changed){try{call(request("voice.stop",id).put("reason","source-candidate-changed"));}catch(Exception ignored){}throw changed;}}

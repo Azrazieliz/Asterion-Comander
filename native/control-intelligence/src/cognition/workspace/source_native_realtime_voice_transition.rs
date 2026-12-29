@@ -25,7 +25,7 @@ fn accepted_frontier(s:&Interaction,interruption:&Value,prior:&Value)->Option<Va
 /// Exact original accepted candidate pair and host clock, distinct from
 /// the inferred meaning. The current recognition remains the only input
 /// accepted for ordinary dispatch, and the previous candidate only context.
-fn current_context(s:&Interaction)->Value{
+pub(super) fn current_context(s:&Interaction)->Value{
  let Ok(delivery)=meaning_context::current_voice_delivery(s)else{return Value::Null;};let interruption=&delivery["actualPriorReplyInterruption"];
  if interruption["actualNativeInterruptedHostStage"]!="forming-response"{return Value::Null;}
  let(Some(a),Some(b),Some(at))=(interruption["actualPreviousReviewedVoiceSourceRoot"].as_str(),delivery["actualVoiceSourceRoot"].as_str(),interruption["actualOwnerInterruptionElapsedMs"].as_u64())else{return Value::Null;};
@@ -106,6 +106,7 @@ fn store_retained(s:&mut Interaction,w:&Value,grant:&Value)->Result<(),String>{
 }
 fn forget_retained(s:&mut Interaction,w:&Value){let mut rows=retained_records(s);rows.retain(|r|r["body"]["context"]["actualOriginalInterruptedGoalSource"]!=w["actualOriginalInterruptedGoalSource"]);s.discourse[RETAINED]=json!(rows);}
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for row in retained_records(s){let w=&row["body"]["context"];out.extend(w["actualOriginalSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if let Some(source)=w["actualOriginalInterruptedGoalSource"].as_str(){out.insert(source.into());}}out}
+pub(super) fn pending_contexts(s:&Interaction)->Vec<Value>{retained_records(s).into_iter().map(|row|row["body"]["context"].clone()).collect()}
 pub(super) fn context(s:&Interaction)->Value{
  let current=current_context(s);if current.is_object(){return current;}
  let rows=retained_records(s);if rows.len()==1{return rows[0]["body"]["context"].clone();}

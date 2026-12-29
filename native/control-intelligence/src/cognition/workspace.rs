@@ -2105,6 +2105,12 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 let subsequent_start=s.total_work;
                 let remainder=|s:&Interaction|grant["work"].as_u64().unwrap_or(0).saturating_sub(query_work).saturating_sub(s.total_work.saturating_sub(subsequent_start));
                 let mut lexical_grant=grant.clone();lexical_grant["work"]=json!(remainder(s));
+                // A retained source condition can add evidence, reveal a
+                // contradiction or change a binding set even when the
+                // incumbent flat native query was already supported.
+                // Qualify that exact same query before any post-query
+                // specialist selects a terminal response.
+                if dialogue::declared_conditional_query_bridge(s,&lexical_grant,cancel)?{return Ok(());}
                 if s.answers["status"]=="unknown"&&remainder(s)>0&&s.answers["actualPostQuerySourceRuleConsidered"]!=true{
                     if source_rule_dialogue::answer(s,&lexical_grant,cancel)?{return Ok(());}
                     if remainder(s)>0&&s.answers.is_object(){s.answers["actualPostQuerySourceRuleConsidered"]=json!(true);}
@@ -2127,7 +2133,6 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 if dialogue::owner_defined_lexeme_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::existential_context_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::scoped_predication_bridge(s,&lexical_grant,cancel)?{return Ok(());}
-                if dialogue::declared_conditional_query_bridge(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::lexical_relation_explain(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::concept_induction_predict(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::source_event_perspective_query(s,&lexical_grant,cancel)?{return Ok(());}
