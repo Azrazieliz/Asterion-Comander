@@ -35,7 +35,7 @@ final class ProjectSourceIndex {
         long h=hash(term);
         for(int i=0;i<4;i++){int p=position(h,i);bits[p>>>3]|=(byte)(1<<(p&7));}
     }
-    /** Conservative RAM-only union for same-project encrypted history rows.
+    /** Conservative union for same-project history, stored only in authenticated encrypted indexes.
      * Exact source terms are never retained in the prefilter; the original
      * message is reopened and ranked whenever any indexed term could match. */
     static void unionHistoryTerms(byte[] bits,String content){

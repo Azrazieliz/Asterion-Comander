@@ -36,7 +36,7 @@ struct Program{
  attempts:u64,work:u64,preparation_work:u64,#[serde(default)] expansion:Option<Expansion>,
  #[serde(default)] exact_text_competing_meaning:BTreeMap<String,Value>,#[serde(default)] exact_unresolved_lattice_memo:BTreeSet<String>,#[serde(default)] direct_competing_rejections:u64,#[serde(default)] exact_rejection_memo_reuses:u64,#[serde(default)] lattice_attempts:u64,
 }
-struct Builder<'a>{s:&'a Interaction,model:&'a control_language_structure::StructureModel,pack:Option<&'a control_language_structure::multilingual_pack::Pack>,inventory:&'a Value,leaves:Vec<Leaf>,groups:Vec<Group>,inverse:BTreeMap<String,Vec<Form>>,memory:u64}
+struct Builder<'a>{s:&'a Interaction,model:&'a control_language_structure::StructureModel,pack:Option<&'a control_language_structure::multilingual_pack::Pack>,inventory:&'a Value,leaves:Vec<Leaf>,groups:Vec<Group>,inverse:BTreeMap<String,Vec<Form>>,memory:u64,cancel:&'a AtomicBool}
 fn binding(s:&Interaction,a:&Atom,query:bool)->Result<String,String>{digest("control.canonical-scoped-surface-binding",&json!([s.source,s.knowledge.revision,s.time,s.language,a,query,super::super::super::meaning_context::project_identity(s)]))}
 fn seal(p:&Program)->Result<Value,String>{let body=json!(p);Ok(json!({"schema":SCHEMA,"body":body,"digest":digest("control.canonical-scoped-surface-cursor",&body)?}))}
 fn safe_text(text:&str)->bool{!text.trim().is_empty()&&!text.chars().any(|c|c.is_control())}
@@ -54,7 +54,7 @@ fn prepare_wanted(target:&Target,query:bool)->BTreeSet<String>{
  wanted_identity(scope,&mut wanted);
  let en_support=a.arguments.first().is_some_and(|p|p["language"]=="en")&&(a.negative||query&&frame["roles"].as_array().is_none_or(|r|!r.iter().any(|r|r["role"]=="subject"&&!semantic::variables(&r["operand"]["term"]).is_empty())));
  if en_support||scope["auxiliaryOperators"].as_array().is_some_and(|v|!v.is_empty()){wanted.extend(target.predicates.iter().filter_map(|p|p["lemma"].as_str()).map(str::to_owned));}
- for row in frame["roles"].as_array().into_iter().flatten(){if row["operand"]["mode"]=="source-bare-description"{wanted_identity(&row["operand"]["head"],&mut wanted);}if let Some((_,encoded))=row["role"].as_str().and_then(|v|v.split_once(':')){if let Ok(cases)=serde_json::from_str::<Value>(encoded){wanted_identity(&cases,&mut wanted);}}}wanted
+ for row in frame["roles"].as_array().into_iter().flatten(){if row["operand"]["mode"]=="source-bare-description"||row["operand"]["display"].as_str().is_none_or(|v|!safe_text(v)){wanted_identity(&row["operand"],&mut wanted);}if let Some((_,encoded))=row["role"].as_str().and_then(|v|v.split_once(':')){if let Ok(cases)=serde_json::from_str::<Value>(encoded){wanted_identity(&cases,&mut wanted);}}}wanted
 }
 fn prepare(s:&Interaction,a:&Atom,query:bool,model:&control_language_structure::StructureModel,pack:Option<&control_language_structure::multilingual_pack::Pack>,inventory:&Value,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<(Option<(Target,BTreeMap<String,Vec<Form>>,u64)>,u64,Option<String>),String>{
  let mut work=0u64;let mut p=if cursor.is_null(){let Some(target)=target_projection::project(s,a,grant,c)?else{return Ok((None,0,Some("E_SOURCE: no independently qualified canonical target-language role projection".into())));};let wanted=prepare_wanted(&target,query);
@@ -94,9 +94,41 @@ impl Builder<'_>{
   for child in tree["children"].as_array()?{let relation=child["relation"].as_str()?;let item=self.tree(child)?;items.push((tree_priority(relation),item));}
   items.sort_by_key(|r|r.0);self.group("source-dependent-constituent-tree",items.into_iter().map(|(_,v)|v).collect(),true)
  }
+ /// Compose an unfamiliar nominal expression from the actual typed
+ /// operand and source-attested lexical forms. The group is kept as a
+ /// single role: coordination never distributes the containing predicate.
+ fn constructed_nominal(&mut self,operand:&Value,role:&str,query:bool)->Result<Option<Part>,String>{
+  if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: composed native role surface".into());}
+  let mode=operand["mode"].as_str().unwrap_or("");let term=&operand["term"];
+  if mode=="source-coordinated-group"{
+   let group=&term["nominalCoordination"];let operator=group["operator"].as_str().unwrap_or("");if !matches!(operator,"all"|"any")||group["predicateDistributionEstablished"]!=false{return Ok(None);}let Some(members)=group["members"].as_array()else{return Ok(None);};if members.len()<2{return Ok(None);}
+   let mut connectors=vec![];for row in control_language_structure::discourse_function_inventory::forms(self.model,self.cancel)?.iter(){let Some(surface)=row["surface"].as_str()else{continue;};let node=json!({"surface":surface,"partOfSpeech":row["partOfSpeech"],"relation":"cc"});if super::super::composed_scope::original_operator(&self.model.language,&node)==Some(operator){connectors.push(Form{surface:surface.into(),evidence:json!({"actualOriginalSourceCoordinationOperator":operator,"actualNativeSourceConnectiveForm":row,"actualTopLevelPredicateDistributionNotInferred":true})});}}
+   if connectors.is_empty(){return Ok(None);}let core_role=role.split(':').next().unwrap_or(role);let mut parts=vec![];
+   for (index,member) in members.iter().enumerate(){if index>0{let Some(p)=self.leaf("source-coordination-connector",connectors.clone())else{return Ok(None);};parts.push(p);}let Some(p)=self.role(&json!({"role":core_role,"operand":member}),query)?else{return Ok(None);};parts.push(p);}
+   return Ok(self.group("source-coordinated-nominal-operand",parts,false));
+  }
+  let Some(constraints)=operand["constraints"].as_array()else{return Ok(None);};
+  if mode!="source-bare-description"&&constraints.is_empty(){return Ok(None);}
+  let head=if mode=="source-bare-description"{let Some(forms)=self.lexical(&operand["head"])else{return Ok(None);};forms}else if matches!(mode,"named-entity"|"exact-entity"|"source-resolved-entity"|"source-literal"){
+   let Some(value)=term.as_str().filter(|v|safe_text(v))else{return Ok(None);};vec![Form{surface:addressed(self.s,value),evidence:json!({"actualOriginalCanonicalNominalIdentity":term})}]
+  }else{return Ok(None);};
+  let Some(head)=self.leaf("source-composed-nominal-head",head)else{return Ok(None);};let mut children=vec![(tree_priority("head"),head)];
+  for child in constraints{let relation=child["relation"].as_str().unwrap_or("");let Some(part)=self.tree(child)else{return Ok(None);};children.push((tree_priority(relation),part));}
+  children.sort_by_key(|r|r.0);Ok(self.group("source-composed-nominal-operand",children.into_iter().map(|(_,p)|p).collect(),true))
+ }
+ fn case_role(&mut self,role:&str,noun:Part)->Result<Option<Part>,String>{
+  if let Some((kind,encoded))=role.split_once(':'){if !matches!(kind,"temporal"|"location"|"oblique"){return Ok(None);}let Ok(cases)=serde_json::from_str::<Vec<Value>>(encoded)else{return Ok(None);};let mut parts=vec![];
+   for case in cases{let Some(markers)=self.lexical(&case)else{return Ok(None);};let Some(mark)=self.leaf("source-case-operator",markers)else{return Ok(None);};parts.push(mark);}
+   if self.model.language=="ja"{parts.insert(0,noun);}else{parts.push(noun);}return Ok(self.group("source-case-marked-role",parts,true));
+  }
+  Ok(Some(noun))
+ }
  fn role(&mut self,row:&Value,query:bool)->Result<Option<Part>,String>{
   let role=row["role"].as_str().unwrap_or("");let operand=&row["operand"];let term=&operand["term"];let mut domains=Vec::new();
-  if let Some(person)=perspective(term).filter(|_|operand["mode"]=="source-resolved-entity"){
+  // Preserve the established original display route; invoke structural
+  // composition when it cannot supply an original exact operand surface.
+  if operand["display"].as_str().is_none_or(|v|!safe_text(v)){let leaves=self.leaves.len();let groups=self.groups.len();if let Some(part)=self.constructed_nominal(operand,role,query)?{return self.case_role(role,part);}self.leaves.truncate(leaves);self.groups.truncate(groups);}
+  if let Some(person)=perspective(term).filter(|_|matches!(operand["mode"].as_str(),Some("source-resolved-entity"|"exact-entity"))){
    for(surface,profiles)in self.inventory["pronounProfiles"].as_object().into_iter().flatten(){let profile=format!("{person}:Sing");let count=profiles[&profile].as_u64().or_else(||if self.model.language=="en"&&person=="2"{profiles["2:_"].as_u64()}else{None}).unwrap_or(0);if count==0{continue;}
     if self.model.language=="en"&&person=="1"{let correct=if role=="subject"{surface.eq_ignore_ascii_case("i")}else{surface.eq_ignore_ascii_case("me")};if !correct{continue;}}
     let morphology=if let Some(pack)=self.pack{control_language_structure::source_morphosyntax::token_profiles(pack,&json!({"surface":surface,"partOfSpeech":"PRON","tag":"PRON","relation":role_dependency(role)}),self.memory/8)?}else{None};
@@ -105,20 +137,16 @@ impl Builder<'_>{
    }
   }else if let Some(raw)=operand["display"].as_str().filter(|v|safe_text(v)){
    if semantic::variables(term).is_empty()||query{domains.push((1,Form{surface:raw.into(),evidence:json!({"actualOriginalCanonicalRoleDisplay":raw,"actualCanonicalRoleOperand":operand,"completeNominalScopeRequiresReplay":true})}));}
-  }else if operand["mode"]=="named-entity"||operand["mode"]=="source-literal"||operand["mode"]=="source-resolved-entity"{if let Some(raw)=term.as_str().filter(|v|safe_text(v)){domains.push((1,Form{surface:raw.into(),evidence:json!({"actualExactCanonicalRoleValue":term})}));}}
-  if perspective(term).is_none()&&semantic::variables(term).is_empty()&&matches!(operand["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"source-literal"|"query-variable")){
+  }else if matches!(operand["mode"].as_str(),Some("named-entity"|"source-literal"|"source-resolved-entity"|"exact-entity")){if let Some(raw)=term.as_str().filter(|v|safe_text(v)){domains.push((1,Form{surface:raw.into(),evidence:json!({"actualExactCanonicalRoleValue":term})}));}}
+  if perspective(term).is_none()&&semantic::variables(term).is_empty()&&matches!(operand["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"source-literal"|"query-variable"|"exact-entity")){
    if let Some(raw)=term.as_str().filter(|v|safe_text(v)){let display=addressed(self.s,raw);domains.push((2,Form{surface:display,evidence:json!({"actualCanonicalResolvedRoleTerm":term,"actualGeneratedIdentityMustReplay":true})}));}
    else if term.is_number()||term.is_boolean(){domains.push((2,Form{surface:term.to_string(),evidence:json!({"actualCanonicalScalarRoleTerm":term})}));}
   }
   if operand["mode"]=="source-bare-description"&&operand["constraints"].as_array().is_some_and(Vec::is_empty){if let Some(forms)=self.lexical(&operand["head"]){domains.extend(forms.into_iter().map(|f|(1,f)));}}
   if domains.is_empty(){return Ok(None);}domains.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.surface.cmp(&b.1.surface)));
-  let mut forms=domains.into_iter().map(|(_,v)|v).collect::<Vec<_>>();
-  if let Some((kind,encoded))=role.split_once(':'){if !matches!(kind,"temporal"|"location"|"oblique"){return Ok(None);}let Ok(cases)=serde_json::from_str::<Vec<Value>>(encoded)else{return Ok(None);};let mut parts=vec![];
-   for case in cases{let Some(markers)=self.lexical(&case)else{return Ok(None);};let Some(mark)=self.leaf("source-case-operator",markers)else{return Ok(None);};parts.push(mark);}
-   let Some(noun)=self.leaf(role,std::mem::take(&mut forms))else{return Ok(None);};if self.model.language=="ja"{parts.insert(0,noun);}else{parts.push(noun);}return Ok(self.group("source-case-marked-role",parts,true));
-  }
-  Ok(self.leaf(role,forms))
+  let forms=domains.into_iter().map(|(_,v)|v).collect::<Vec<_>>();let Some(noun)=self.leaf(role,forms)else{return Ok(None);};self.case_role(role,noun)
  }
+
  fn finite(&self,lemma:&str,persons:&BTreeSet<String>,numbers:&BTreeSet<String>,tenses:&BTreeSet<String>,mood:Option<&str>)->Result<Vec<Form>,String>{
   let mut forms=Vec::<(u64,Form)>::new();for row in self.inventory["finiteVerbForms"][lemma].as_array().into_iter().flatten(){
    let Some(text)=row["surface"].as_str()else{continue;};let Some(person)=row["person"].as_str()else{continue;};let Some(number)=row["number"].as_str()else{continue;};let tense=row["tense"].as_str().unwrap_or("");
@@ -139,13 +167,13 @@ impl Builder<'_>{
 }
 fn agreement(operand:&Value)->(BTreeSet<String>,BTreeSet<String>){let person_role=perspective(&operand["term"]).filter(|_|operand["mode"]=="source-resolved-entity");let persons=if let Some(person)=person_role{BTreeSet::from([person.into()])}else{BTreeSet::from(["3".into()])};let numbers=if let Some(number)=operand["grammaticalNumber"].as_str().filter(|v|matches!(*v,"Sing"|"Plur")){BTreeSet::from([number.into()])}else if person_role.is_some(){BTreeSet::from(["Sing".into()])}else{BTreeSet::from(["Sing".into(),"Plur".into()])};(persons,numbers)}
 fn strings(v:&Value)->Option<BTreeSet<String>>{Some(v.as_array()?.iter().map(Value::as_str).collect::<Option<Vec<_>>>()?.into_iter().map(str::to_owned).collect())}
-fn construct(s:&Interaction,original:&Atom,target:Target,query:bool,model:&control_language_structure::StructureModel,pack:Option<&control_language_structure::multilingual_pack::Pack>,inventory:&Value,inverse:BTreeMap<String,Vec<Form>>,preparation_work:u64,grant:&Value)->Result<Option<Program>,String>{
+fn construct(s:&Interaction,original:&Atom,target:Target,query:bool,model:&control_language_structure::StructureModel,pack:Option<&control_language_structure::multilingual_pack::Pack>,inventory:&Value,inverse:BTreeMap<String,Vec<Form>>,preparation_work:u64,grant:&Value,c:&AtomicBool)->Result<Option<Program>,String>{
  let a=&target.atom;let [predicate,frame]=a.arguments.as_slice()else{return Ok(None);};if predicate["language"]!=s.language{return Ok(None);}let Some(lemma)=predicate["lemma"].as_str().filter(|v|safe_text(v))else{return Ok(None);};
  let scope=&frame["scope"];let Some(roles)=frame["roles"].as_array()else{return Ok(None);};let subjects=roles.iter().filter(|r|r["role"]=="subject").collect::<Vec<_>>();let [subject]=subjects.as_slice()else{return Ok(None);};
  let vars=a.arguments.iter().flat_map(semantic::variables).collect::<BTreeSet<_>>();if !query&&!vars.is_empty()||query&&vars.len()>1{return Ok(None);}
  let (persons,numbers)=agreement(&subject["operand"]);let Some(tenses)=strings(&scope["tenseAlternatives"])else{return Ok(None);};
  if tenses.is_empty(){return Ok(None);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- let mut b=Builder{s,model,pack,inventory,leaves:vec![],groups:vec![],inverse,memory};
+ let mut b=Builder{s,model,pack,inventory,leaves:vec![],groups:vec![],inverse,memory,cancel:c};
  let mut blocks=Vec::<(String,Part,bool)>::new();
  for row in roles{let Some(role)=row["role"].as_str()else{return Ok(None);};let Some(part)=b.role(row,query)?else{return Ok(None);};let wh=!semantic::variables(&row["operand"]["term"]).is_empty();blocks.push((role.into(),part,wh));}
  let aux=scope["auxiliaryOperators"].as_array().ok_or("E_SOURCE: canonical auxiliary scope")?;
@@ -212,8 +240,14 @@ fn replay(s:&Interaction,p:&Program,model:&control_language_structure::Structure
  }
  let expected_scope=&p.target.atom.arguments[1]["scope"];let actual_roles=super::surface::role_keys(&json!(clause.roles)).unwrap_or_default().into_iter().collect::<BTreeSet<_>>();let wanted_roles=super::surface::role_keys(&p.target.atom.arguments[1]["roles"]).unwrap_or_default().into_iter().collect::<BTreeSet<_>>();
  let different_roles=actual_roles.symmetric_difference(&wanted_roles).map(|(r,_)|r.split(':').next().unwrap_or(r).to_owned()).collect::<BTreeSet<_>>();let different_scope=clause.scope.as_object().into_iter().flat_map(|m|m.keys()).chain(expected_scope.as_object().into_iter().flat_map(|m|m.keys())).filter(|k|clause.scope[k.as_str()]!=expected_scope[k.as_str()]).cloned().collect::<BTreeSet<_>>();
- let same=exact_predicate&&agreement_valid&&clause.negative==p.target.atom.negative&&clause.scope==*expected_scope&&actual_roles==wanted_roles;
- Ok(Some((same,json!({"actualIndependentWholeClauseCanonicalReplay":same,"actualPredicateIdentityMatches":exact_predicate,"actualFiniteAgreementQualified":agreement_valid,"actualNegationScopeMatches":clause.negative==p.target.atom.negative,"actualDifferentRoleKinds":different_roles,"actualDifferentPredicateScopeFields":different_scope,"actualGeneratedSourceFiniteAgreement":agreement_witnesses,"actualGeneratedRootForms":forms,"actualIndependentlyQualifiedTargetPredicate":predicate,"actualGeneratedRoleBindings":clause.roles,"actualGeneratedPredicateScope":clause.scope,"actualGeneratedNegativePolarity":clause.negative,"actualGeneratedSourceTokenCoverage":composer.covered,"actualGeneratedSourceRoleWitnesses":composer.witnesses,"actualGeneratedWholeStructure":g}))))
+ let projected=p.target.proof["actualRecursiveContentScopeProjection"]==true;
+ let equal_scope=if projected{target_projection::projected_equal(&clause.scope,expected_scope,"")}else{clause.scope==*expected_scope};
+ let equal_roles=if projected{
+  let normalize=|rows:&BTreeSet<(String,String)>|rows.iter().map(|(role,value)|serde_json::from_str::<Value>(value).ok().map(|operand|json!({"role":role,"operand":operand}))).collect::<Option<Vec<_>>>();
+  normalize(&actual_roles).zip(normalize(&wanted_roles)).is_some_and(|(a,b)|target_projection::projected_equal(&json!(a),&json!(b),"roles"))
+ }else{actual_roles==wanted_roles};
+ let same=exact_predicate&&agreement_valid&&clause.negative==p.target.atom.negative&&equal_scope&&equal_roles;
+ Ok(Some((same,json!({"actualIndependentWholeClauseCanonicalReplay":same,"actualProjectedContentIdentityScopeReplay":equal_scope,"actualProjectedOriginalRoleReplay":equal_roles,"actualPredicateIdentityMatches":exact_predicate,"actualFiniteAgreementQualified":agreement_valid,"actualNegationScopeMatches":clause.negative==p.target.atom.negative,"actualDifferentRoleKinds":different_roles,"actualDifferentPredicateScopeFields":different_scope,"actualGeneratedSourceFiniteAgreement":agreement_witnesses,"actualGeneratedRootForms":forms,"actualIndependentlyQualifiedTargetPredicate":predicate,"actualGeneratedRoleBindings":clause.roles,"actualGeneratedPredicateScope":clause.scope,"actualGeneratedNegativePolarity":clause.negative,"actualGeneratedSourceTokenCoverage":composer.covered,"actualGeneratedSourceRoleWitnesses":composer.witnesses,"actualGeneratedWholeStructure":g}))))
 }
 fn mismatch(v:&Value)->Value{json!({"actualPredicateIdentityMatches":v["actualPredicateIdentityMatches"],"actualFiniteAgreementQualified":v["actualFiniteAgreementQualified"],"actualNegationScopeMatches":v["actualNegationScopeMatches"],"actualDifferentRoleKinds":v["actualDifferentRoleKinds"],"actualDifferentPredicateScopeFields":v["actualDifferentPredicateScopeFields"]})}
 fn reject_candidate(p:&mut Program,state:State,diagnostic:&Value,prioritized:bool){
@@ -232,7 +266,7 @@ pub(super) fn search(s:&Interaction,a:&Atom,query:bool,cursor:&mut Value,grant:&
  if a.predicate!=PREDICATE||a.validate(!query).is_err()||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja")||a.arguments.first().is_none(){return Ok(ResultState::Unsupported);}
  let maximum=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if maximum<64{return Ok(ResultState::Pending(0));}
  let pack=if s.language=="en"{None}else{control_language_structure::multilingual_pack::get(&s.language,memory)?};let (model,inventory)=if let Some(pack)=pack{(&pack.model,&pack.surface)}else if s.language=="en"{(control_language_structure::embedded::model(memory)?,control_language_structure::compositional_surface::original_surface_inventory()?)}else{return Ok(ResultState::Unsupported);};
- let mut work=0u64;let mut preparation_this_grant=0u64;let mut p=if cursor.is_null()||cursor["schema"]==PREPARATION{let (inventory_rows,used,blocked)=prepare(s,a,query,model,pack,inventory,cursor,grant,c)?;work=used;preparation_this_grant=used;if let Some(e)=blocked{if e.starts_with("E_SOURCE"){return Ok(ResultState::Unsupported);}return Ok(ResultState::Blocked(e,work));}let Some((target,inverse,preparation_work))=inventory_rows else{return Ok(ResultState::Pending(work));};let Some(p)=construct(s,a,target,query,model,pack,inventory,inverse,preparation_work,grant)?else{*cursor=Value::Null;return Ok(if work>0{ResultState::Exhausted(work)}else{ResultState::Unsupported});};p}else{if cursor["schema"]!=SCHEMA||cursor["digest"]!=digest("control.canonical-scoped-surface-cursor",&cursor["body"])?{return Err("E_INTEGRITY: canonical scoped surface cursor".into());}let p=decode::<Program>(&cursor["body"],"canonical scoped surface program")?;if p.binding!=binding(s,a,query)?||p.atom!=*a||p.grammar_revision!=model.revision||p.source_inventory_revision!=inventory["revision"]||!valid_program(&p){return Err("E_INTEGRITY: canonical scoped source or grammar revision changed".into());}p};
+ let mut work=0u64;let mut preparation_this_grant=0u64;let mut p=if cursor.is_null()||cursor["schema"]==PREPARATION{let (inventory_rows,used,blocked)=prepare(s,a,query,model,pack,inventory,cursor,grant,c)?;work=used;preparation_this_grant=used;if let Some(e)=blocked{if e.starts_with("E_SOURCE"){return Ok(ResultState::Unsupported);}return Ok(ResultState::Blocked(e,work));}let Some((target,inverse,preparation_work))=inventory_rows else{return Ok(ResultState::Pending(work));};let Some(p)=construct(s,a,target,query,model,pack,inventory,inverse,preparation_work,grant,c)?else{*cursor=Value::Null;return Ok(if work>0{ResultState::Exhausted(work)}else{ResultState::Unsupported});};p}else{if cursor["schema"]!=SCHEMA||cursor["digest"]!=digest("control.canonical-scoped-surface-cursor",&cursor["body"])?{return Err("E_INTEGRITY: canonical scoped surface cursor".into());}let p=decode::<Program>(&cursor["body"],"canonical scoped surface program")?;if p.binding!=binding(s,a,query)?||p.atom!=*a||p.grammar_revision!=model.revision||p.source_inventory_revision!=inventory["revision"]||!valid_program(&p){return Err("E_INTEGRITY: canonical scoped source or grammar revision changed".into());}p};
  let mut resident=crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8);let mut growth=0u64;
  loop{if p.frontier.is_empty()&&p.priority_frontier.is_empty()&&p.expansion.is_none(){*cursor=Value::Null;return Ok(ResultState::Exhausted(work));}if c.load(Ordering::Acquire)||maximum.saturating_sub(work)<64{p.work=p.work.saturating_add(work.saturating_sub(preparation_this_grant));*cursor=seal(&p)?;return Ok(ResultState::Pending(work));}
   if growth>=memory/64||resident.saturating_add(growth)>memory/3{resident=crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8);growth=0;}if resident.saturating_add(growth)>memory/3{p.work=p.work.saturating_add(work.saturating_sub(preparation_this_grant));*cursor=seal(&p)?;return Ok(ResultState::Blocked("E_RESOURCE: canonical scoped realization search frontier exceeds memory grant".into(),work));}
