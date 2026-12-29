@@ -553,6 +553,8 @@ pub(super) fn embedded_query(s:&Interaction,language:&str,pack:&control_language
 pub(super) fn composed_quantifier_readings(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{quantified::composed_readings(s,pack,graph,rank,memory,cancel)}
 
 mod event_frame;
+pub(super) fn description_event_candidates(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{let Some(pack)=control_language_structure::multilingual_pack::get(&model.language,memory)?else{return Ok(vec![]);};if pack.model.revision!=model.revision{return Ok(vec![]);}let grant=json!({"memoryBytes":memory,"work":memory/64});Ok(event_frame::description_candidates(s,&s.text,pack,graph,rank,&grant,c)?.into_iter().filter(|r|r["actualCompleteEventSourceCoverage"]==true&&r["unresolvedEventReferences"].as_array().is_none_or(Vec::is_empty)&&r["meaning"]["openEventFrame"]["negative"]!=true).collect())}
+
 pub(super) fn choose_event(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{event_frame::choose(s,grant,c)}
 pub(super) fn event_reply(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{event_frame::reply(s,grant,c)}
 pub(super) fn observe_event(s:&mut Interaction){event_frame::observe(s)}

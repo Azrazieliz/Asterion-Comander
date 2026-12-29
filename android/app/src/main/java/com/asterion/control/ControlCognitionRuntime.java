@@ -2583,6 +2583,11 @@ public final class ControlCognitionRuntime {
         JSONObject request=new JSONObject().put("operation","cognition.voice.live_prefix_understanding")
             .put("requestId",invocation).put("handle",hypothesis.nativeSource().handle()).put("epoch",hypothesis.nativeSource().epoch())
             .put("conditionalPrefixObservation",original);
+        // Elysium's accepted final dialogue uses the ordinary auto-language
+        // parser. Its independent conditional grammar observation can use
+        // exactly that input, while the actual acoustic locale remains a
+        // separate witness for contextual interpretation.
+        if(conversation!=null&&conversation.startsWith("elysium-screen:"))request.put("actualOrdinaryNativeGrammarUsesAutoLanguage",true);
         if(model!=null)request.put("model",model);
         if(context!=null&&context.optJSONObject("knowledge")!=null&&context.optJSONObject("discourse")!=null&&context.optJSONArray("sourceDependencies")!=null){
             // Exactly the reviewed or current ephemeral conversation context;

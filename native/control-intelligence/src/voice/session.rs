@@ -129,12 +129,34 @@ pub(crate) fn retain_live_prefix_meaning(q:&Value,meaning:&Value)->Result<(),Str
     if meaning["actualOriginalNativePrefixObservationSha256"]!=key||meaning["recognitionAcquired"]!=false||meaning["canonicalWrite"]!=false{return Err("E_VOICE_PREFIX: invalid conditional meaning identity".into());}
     // One compact, actual current semantic result per retained source prefix.
     // Never store its source audio, language model, chart or Work cursor.
-    let observation=json!({"actualPrefixObservationSha256":key,"actualNativeLanguageModelRevision":meaning["actualNativeLanguageModelRevision"],"actualSourceFrames":meaning["actualOriginalAcceptedPcmSourceFrames"],"actualCompleteSearch":meaning["allRetainedAlternativeSearchesComplete"],"actualConditionalSharedMeanings":meaning["conditionalMeaningsSharedByEveryAcousticAlternative"],"actualConditionalSharedAtoms":meaning["conditionalAtomsSharedByEveryNativeReadingOfEveryAlternative"]});
+    let mut observation=json!({"actualPrefixObservationSha256":key,"actualOriginalAcceptedPcmPrefixSha256":source["actualOriginalAcceptedPcmPrefixSha256"],"actualNativeLanguageModelRevision":meaning["actualNativeLanguageModelRevision"],"actualNativeLanguageModelSha256":meaning["actualNativeLanguageModelSha256"],"actualSourceLanguage":meaning["actualLanguage"],"actualNativeGrammarInputLanguage":meaning["actualNativeGrammarInputLanguage"],"actualSourceFrames":meaning["actualOriginalAcceptedPcmSourceFrames"],"actualCompleteSearch":meaning["allRetainedAlternativeSearchesComplete"],"actualConditionalSharedMeanings":meaning["conditionalMeaningsSharedByEveryAcousticAlternative"],"actualConditionalSharedAtoms":meaning["conditionalAtomsSharedByEveryNativeReadingOfEveryAlternative"]});
     s.turn_timing.semantic_prefix(&source,meaning);
-    let bytes=observation.to_string().len();let grant=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);
-    if (bytes as u64)<=grant/128{
-        let existing=s.live_prefix_semantics.values().map(|v|v.to_string().len() as u64).sum::<u64>();
-        if existing.saturating_add(bytes as u64)<=grant/64{s.live_prefix_semantics.insert(key,observation);}
+    // Per-surface complete independent grammar work is reusable after final
+    // microphone closure if the exact confirmed lease/source and model match.
+    // Keep no candidate text, acoustic paths, context cursor or partial search.
+    let mut readings=Vec::new();let mut candidate_bytes=0usize;let grant=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);
+    for row in meaning["actualNativeConditionalReadings"].as_array().into_iter().flatten(){
+      if row["completeNativeSearch"]!=true||!matches!(row["nativeParseState"].as_str(),Some("understood"|"ambiguous")){continue;}
+      let Some(text)=row["exactClosedLexicalCandidate"].as_str().filter(|v|!v.trim().is_empty())else{continue;};let candidate=scorer::sha256(text.as_bytes());
+      if row["candidateSha256"]!=candidate{continue;}
+      let mut exact=Vec::new();let mut valid=true;
+      for r in row["exactNativeMeaningCandidates"].as_array().into_iter().flatten(){let m=&r["nativeMeaning"];if r["nativeExactSurfaceReplay"]!=true||r["meaningSha256"]!=scorer::sha256(m.to_string().as_bytes())||!m["act"].is_string(){valid=false;break;}exact.push(json!({"actualNativeMeaningSha256":r["meaningSha256"],"actualNativeGrammarRevision":r["nativeGrammarRevision"],"actualNativeMeaning":m}));}
+      if !valid||exact.is_empty(){continue;}
+      let v=json!({"actualExactClosedCandidateSha256":candidate,"actualOriginalBeamAlternativeIndices":row["actualOriginalBeamAlternativeIndices"],"actualNativeParseState":row["nativeParseState"],"actualCompleteExactIndependentGrammarReadings":exact});let bytes=v.to_string().len();if (candidate_bytes.saturating_add(bytes)as u64)>grant/256{continue;}candidate_bytes=candidate_bytes.saturating_add(bytes);readings.push(v);
+    }
+    let base_size=observation.to_string().len() as u64;
+    if base_size<=grant/128{
+      let limit=grant/64;let mut existing=s.live_prefix_semantics.iter().filter(|(k,_)|*k!=&key).map(|(_,v)|v.to_string().len() as u64).sum::<u64>();
+      // Prefer preserving every original shared comparison over bulky older
+      // exact candidate caches. Their grammar work can be reacquired if needed.
+      if existing.saturating_add(base_size)>limit{
+        let old_keys=s.prefix_observations.iter().map(|o|scorer::sha256(o.to_string().as_bytes())).filter(|k|k!=&key).collect::<Vec<_>>();
+        for old in old_keys{if existing.saturating_add(base_size)<=limit{break;}if let Some(row)=s.live_prefix_semantics.get_mut(&old){let before=row.to_string().len()as u64;if let Some(obj)=row.as_object_mut(){obj.remove("actualExactConditionalCandidateGrammarReadings");}existing=existing.saturating_sub(before.saturating_sub(row.to_string().len()as u64));}}
+      }
+      if existing.saturating_add(base_size)<=limit{
+        if !readings.is_empty(){observation["actualExactConditionalCandidateGrammarReadings"]=json!(readings);let size=observation.to_string().len()as u64;if size>grant/128||existing.saturating_add(size)>limit{if let Some(obj)=observation.as_object_mut(){obj.remove("actualExactConditionalCandidateGrammarReadings");}}}
+        s.live_prefix_semantics.insert(key,observation);
+      }
     }
     Ok(())
 }

@@ -269,10 +269,45 @@ impl<'a> QueryProofIndex<'a>{
         Self{beliefs,grounded}
     }
 }
+// Within one actual native request the source outcome can be inspected
+// by the objective executive, late dialogue composition and final delivery.
+// Reuse the exact independently checked result only while all semantic,
+// source, proof and current knowledge identities remain unchanged.
+#[derive(Default)]struct LocalProofMemo{depth:usize,entries:BTreeMap<&'static str,(String,bool)>}
+thread_local!{static LOCAL_PROOF_MEMO:std::cell::RefCell<LocalProofMemo>=std::cell::RefCell::new(LocalProofMemo::default());}
+pub(super) struct LocalProofRequestScope;
+pub(super) fn local_proof_request_scope()->LocalProofRequestScope{
+ LOCAL_PROOF_MEMO.with(|cell|{let mut memo=cell.borrow_mut();if memo.depth==0{memo.entries.clear();}memo.depth+=1;});LocalProofRequestScope
+}
+impl Drop for LocalProofRequestScope{fn drop(&mut self){LOCAL_PROOF_MEMO.with(|cell|{let mut memo=cell.borrow_mut();memo.depth=memo.depth.saturating_sub(1);if memo.depth==0{memo.entries.clear();}});}}
+fn local_proof_pin<T:Serialize>(s:&Interaction,inputs:&T)->Option<String>{
+ use sha2::{Digest,Sha256};
+ struct Sink(Sha256);impl std::io::Write for Sink{
+  fn write(&mut self,b:&[u8])->std::io::Result<usize>{self.0.update(b);Ok(b.len())}
+  fn flush(&mut self)->std::io::Result<()>{Ok(())}
+ }
+ let mut sink=Sink(Sha256::new());
+ let exact=(&s.source,&s.text,&s.language,&s.meaning,&s.knowledge.revision,s.knowledge.revision_number,s.knowledge.work,s.time,
+  &s.context_revisions,s.evidence.source_packet_lease(),super::meaning_context::project_identity(s),inputs);
+ serde_json::to_writer(&mut sink,&exact).ok()?;Some(format!("{:x}",sink.0.finalize()))
+}
+fn memo_proof<T:Serialize>(s:&Interaction,kind:&'static str,inputs:&T,validate:impl FnOnce()->bool)->bool{
+ if !LOCAL_PROOF_MEMO.with(|c|c.borrow().depth>0){return validate();}
+ let Some(pin)=local_proof_pin(s,inputs)else{return validate();};
+ if let Some(value)=LOCAL_PROOF_MEMO.with(|c|c.borrow().entries.get(kind).filter(|(old,_)|old==&pin).map(|(_,value)|*value)){return value;}
+ let value=validate();LOCAL_PROOF_MEMO.with(|c|{c.borrow_mut().entries.insert(kind,(pin,value));});value
+}
 fn closed_query_proof(s:&Interaction,status:&str)->bool{
-    let Ok(queries)=super::atoms(&s.meaning)else{return false;};
-    let index=QueryProofIndex::for_queries(s,&queries);
-    closed_query_witness(s,&index,&queries,s.meaning["act"].as_str().unwrap_or(""),&s.answers,s.meaning.get("excludedBinding"),status)
+    let a=&s.answers;let actual=(status,&a["closureComplete"],&a["solutions"],&a["conjuncts"],&a["alternatives"],&a["alternativesSupported"],&a["alternativesRefuted"],&a["queryOperator"],&a["conflicts"],&a["aggregate"]);
+    memo_proof(s,"closed-original-native-query",&actual,||{
+      let Ok(queries)=super::atoms(&s.meaning)else{return false;};
+      let index=QueryProofIndex::for_queries(s,&queries);
+      closed_query_witness(s,&index,&queries,s.meaning["act"].as_str().unwrap_or(""),a,s.meaning.get("excludedBinding"),status)
+    })
+}
+fn owner_definition_proof(s:&Interaction)->bool{
+ let inputs=(&s.answers["sourceOwnerDefinedRelationQuery"],&s.discourse["sourceOwnerLexemes"],&s.responses);
+ memo_proof(s,"source-owner-defined-relation",&inputs,||dialogue::validated_owner_definition_result(s).is_some())
 }
 fn closed_query_witness(s:&Interaction,index:&QueryProofIndex<'_>,queries:&[Atom],act:&str,a:&Value,excluded:Option<&Value>,status:&str)->bool{
     if a["closureComplete"]!=true||!matches!(act,"query"|"count-query"|"alternative-query"){return false;}
@@ -432,7 +467,7 @@ pub(super) fn local_proof_complete(s:&Interaction)->bool{
     // The acquired definition changes the actual query representation.
     // Prove the original predicate through its current source-bound DAG
     // and current native branch witnesses, not the unresolved raw predicate.
-    if a["sourceOwnerDefinedRelationQuery"].is_object(){return dialogue::validated_owner_definition_result(s).is_some();}
+    if a["sourceOwnerDefinedRelationQuery"].is_object(){return owner_definition_proof(s);}
     if status=="compound-answered"{return a["allAnswered"]==true&&a["containsSourceInferredReadings"]!=true;}
     if a["actualFactorizedJointAnswer"].is_object(){return factorized_question_proof(s);}
     if matches!(s.meaning["composition"].as_str(),Some(SOURCE_REFERENCE|"independently-learned-semantic-frame/1")){return false;}

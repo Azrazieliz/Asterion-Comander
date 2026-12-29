@@ -9,6 +9,7 @@ mod causal_counterfactual;
 mod topic_narrative;
 mod counterpart_projection;
 mod contextual_inquiry;
+mod temporal_constraints;
 const SCHEMA:&str="asterion.control.source-event-reasoning/1";
 const FIELD:&str="sourceEventConversationFocus";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -16,7 +17,7 @@ fn rel(n:&Value)->&str{n["relation"].as_str().unwrap_or("").split(':').next().un
 fn word(n:&Value)->&str{n["surface"].as_str().unwrap_or("")}
 fn pos(n:&Value)->&str{n["partOfSpeech"].as_str().unwrap_or("")}
 fn children(nodes:&[Value],root:u64)->impl Iterator<Item=&Value>{nodes.iter().filter(move|n|n["head"].as_u64()==Some(root))}
-fn subtree(nodes:&[Value],root:u64)->BTreeSet<u64>{let mut ids=BTreeSet::from([root]);for _ in 0..32{let old=ids.clone();ids.extend(nodes.iter().filter(|n|n["head"].as_u64().is_some_and(|h|old.contains(&h))).filter_map(id));if old==ids{break;}}ids}
+fn subtree(nodes:&[Value],root:u64)->BTreeSet<u64>{let mut ids=BTreeSet::from([root]);let mut frontier=vec![root];while let Some(at)=frontier.pop(){for child in children(nodes,at).filter_map(id){if ids.insert(child){frontier.push(child);}}}ids}
 fn projected(graph:&Value,root:u64,ids:&BTreeSet<u64>,excluded:&BTreeSet<u64>)->Value{
  let mut copy=graph.clone();let mut rows=graph["tokens"].as_array().into_iter().flatten().filter(|n|id(n).is_some_and(|i|ids.contains(&i)&&!excluded.contains(&i))).cloned().collect::<Vec<_>>();
  for n in &mut rows{if id(n)==Some(root){n["head"]=json!(0);n["relation"]=json!("root");}}copy["root"]=json!(root);copy["tokens"]=json!(rows);copy
@@ -44,6 +45,7 @@ fn descriptor(row:&Value,graph:&Value,text:&str)->Value{
  let frame=&row["meaning"]["openEventFrame"];let spans=graph["tokens"].as_array().into_iter().flatten().filter_map(|n|{let a=n["byteSpan"][0].as_u64()?as usize;let b=n["byteSpan"][1].as_u64()?as usize;Some(json!({"span":[a,b],"text":text.get(a..b)?}))}).collect::<Vec<_>>();
  json!({"signature":signature(frame),"eventFrame":frame,"sourceTokens":spans,"sourceRoleWitness":row,"propositionDescriptionNotOccurrenceProof":true})
 }
+fn event_descriptions(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{let rows=if model.language=="en"{open_dialogue::event_description_candidates(s,model,g,rank,memory,c)?}else{foreign_roles::description_event_candidates(s,model,g,rank,memory,c)?};Ok(rows.into_iter().filter(|r|r["meaning"]["openEventFrame"]["negative"]!=true).collect())}
 fn lexical_clauses(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{let scope=control_language_structure::conceptual_roles::structural_scope(model,g,&s.text,0)?;lexical_clauses_from_scope(s,model,g,&scope,rank,memory,cancel)}
 fn lexical_clauses_from_scope(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,scope:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(main)=nodes.iter().find(|n|n["head"]==0&&pos(n)=="VERB")else{return Ok(vec![]);};let Some(mid)=id(main)else{return Ok(vec![]);};let all=nodes.iter().filter_map(id).collect::<BTreeSet<_>>();
@@ -56,11 +58,11 @@ fn lexical_clauses_from_scope(s:&Interaction,model:&control_language_structure::
   // account for them instead of discarding words.
   if marker_ids.len()!=1{continue;}
   let first=projected(g,mid,&primary,&BTreeSet::new());let second=projected(g,sid,&secondary,&marker_ids);
-  let aa=open_dialogue::event_description_candidates(s,model,&first,rank,memory/2,cancel)?;
-  let bb=open_dialogue::event_description_candidates(s,model,&second,rank,memory/2,cancel)?;
+  let aa=event_descriptions(s,model,&first,rank,memory/2,cancel)?;
+  let bb=event_descriptions(s,model,&second,rank,memory/2,cancel)?;
   for a in &aa{for b in &bb{
    let (left,right)=if relation.reverse(){(descriptor(b,&second,&s.text),descriptor(a,&first,&s.text))}else{(descriptor(a,&first,&s.text),descriptor(b,&second,&s.text))};
-   readings.push(json!({"relation":relation.predicate(),"left":left,"right":right,"originalConnective":{"text":word(marker),"sourceSpan":marker["byteSpan"],"dependencyRelation":marker["relation"],"subordinateClauseRoot":sid},"originalDependencyGraph":g,"originalSourceCoverageComplete":true,"reportedCauseNotIdentifiedCausalEffect":*relation==Relation::SubReportedCause,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));
+   readings.push(json!({"relation":relation.predicate(),"left":left,"right":right,"originalConnective":{"text":word(marker),"sourceSpan":marker["byteSpan"],"dependencyRelation":marker["relation"],"subordinateClauseRoot":sid},"originalDependencyGraph":g,"actualOriginalSourceLanguage":model.language,"originalSourceCoverageComplete":true,"reportedCauseNotIdentifiedCausalEffect":*relation==Relation::SubReportedCause,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));
   }}
  }
  Ok(readings)
@@ -68,11 +70,11 @@ fn lexical_clauses_from_scope(s:&Interaction,model:&control_language_structure::
 #[derive(Clone,Default)]
 struct Event{event:String,predicate:String,roles:BTreeMap<String,Value>,tense:Option<String>,sources:BTreeSet<String>,witnesses:Vec<String>,invalid:bool}
 fn events(s:&Interaction)->BTreeMap<String,Event>{
- let mut out=BTreeMap::<String,Event>::new();
+ let mut out=BTreeMap::<String,Event>::new();let negative=s.knowledge.bases.iter().filter(|f|f.atom.negative&&!f.epistemic.conditional()&&f.valid.contains(s.time)&&matches!(f.atom.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense")).map(|f|f.atom.opposite().key()).collect::<BTreeSet<_>>();
  for f in &s.knowledge.bases{if f.epistemic.conditional()||f.atom.negative||!f.valid.contains(s.time)||f.sources.is_empty(){continue;}
   let a=&f.atom;let Some(key)=a.arguments.first().and_then(Value::as_str).filter(|v|v.starts_with("event:"))else{continue;};
   if !matches!(a.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement"){continue;}
-  let e=out.entry(key.into()).or_default();e.event=key.into();e.sources.extend(f.sources.iter().cloned());e.witnesses.push(f.id.clone());
+  let e=out.entry(key.into()).or_default();if negative.contains(&a.key()){e.invalid=true;}e.event=key.into();e.sources.extend(f.sources.iter().cloned());e.witnesses.push(f.id.clone());
   match a.predicate.as_str(){
    "event_relation"=>{let v=a.arguments.get(1).and_then(Value::as_str).unwrap_or("");if !e.predicate.is_empty()&&e.predicate!=v{e.invalid=true;}e.predicate=v.into();},
    "event_argument"=>{if let(Some(role),Some(value))=(a.arguments.get(1).and_then(Value::as_str),a.arguments.get(2)){if e.roles.insert(role.into(),value.clone()).is_some_and(|old|old!=*value){e.invalid=true;}}},
@@ -81,10 +83,17 @@ fn events(s:&Interaction)->BTreeMap<String,Event>{
  }
  out.retain(|_,e|!e.invalid&&!e.predicate.is_empty()&&e.roles.contains_key("subject"));out
 }
-fn match_events(events:&BTreeMap<String,Event>,desc:&Value)->Vec<String>{
- let signature=&desc["signature"];events.iter().filter(|(_,e)|e.predicate==signature["predicate"].as_str().unwrap_or("")&&signature["grammaticalTense"].as_str().is_none_or(|t|e.tense.as_deref()==Some(t))&&signature["roles"].as_array().into_iter().flatten().all(|r|r["role"].as_str().and_then(|role|e.roles.get(role))==Some(&r["value"]))).map(|(id,_)|id.clone()).collect()
+fn match_events(s:&Interaction,events:&BTreeMap<String,Event>,desc:&Value,c:&AtomicBool)->Vec<Value>{
+ if !referent_context::correction_references_live(s,&desc["sourceRoleWitness"]["meaning"]){return vec![];}let signature=&desc["signature"];let pred=signature["predicate"].as_str().unwrap_or("");let roles=signature["roles"].as_array().map(Vec::as_slice).unwrap_or(&[]);let role=|name:&str|roles.iter().find(|r|r["role"]==name).map(|r|r["value"].clone());let mut mapping=vec![];
+ if role_equivalence_learning::has_original_role_mapping(s,pred,2){if let(Some(subject),Some(object))=(role("subject"),role("object")){let original=Atom{predicate:pred.into(),arguments:vec![subject,object],negative:false};if original.validate(true).is_ok(){mapping=role_equivalence_learning::correction_candidates(s,&original,c).into_iter().filter(|v|v["sourceDisjointValidated"]==true&&v["actualAllRoleAndPolarityTransitionsSourcePaired"]==true&&v["actualFiniteSemanticStateClosureComplete"]==true).collect();}}}
+ let mut out=vec![];for (id,e)in events{if signature["grammaticalTense"].as_str().is_some_and(|t|e.tense.as_deref()!=Some(t)){continue;}let exact=e.predicate==pred&&roles.iter().all(|r|r["role"].as_str().and_then(|role|e.roles.get(role))==Some(&r["value"]));let projected=mapping.iter().filter(|r|decode::<Atom>(&r["atom"],"source event relation counterpart mapping").ok().is_some_and(|a|!a.negative&&a.predicate==e.predicate&&a.arguments.first()==e.roles.get("subject")&&a.arguments.get(1)==e.roles.get("object"))&&roles.iter().filter(|r|!matches!(r["role"].as_str(),Some("subject"|"object"))).all(|r|r["role"].as_str().and_then(|role|e.roles.get(role))==Some(&r["value"]))).cloned().collect::<Vec<_>>();
+  if exact||!projected.is_empty(){out.push(json!({"event":id,"actualOriginalEventDescriptor":signature,"actualRetainedEvent":describe(e),"actualExactNativeDescriptionMatched":exact,"actualSourceQualifiedRoleProjectionWitnesses":projected,"actualPredicateSemanticsNotOccurrenceIdentity":true}));}
+ }out
 }
-fn event_atoms(desc:&Value)->Result<Vec<Atom>,String>{let atoms=decode::<Vec<Atom>>(&desc["sourceRoleWitness"]["meaning"]["atoms"],"source event description atoms")?;let rows=atoms.into_iter().filter(|a|matches!(a.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement")).collect::<Vec<_>>();if rows.is_empty(){return Err("E_EVENT: source event description missing".into());}Ok(rows)}
+fn event_ids(rows:&[Value])->Vec<String>{rows.iter().filter_map(|r|r["event"].as_str().map(str::to_owned)).collect()}
+fn event_reference_roots(v:&Value,out:&mut BTreeSet<String>){match v{Value::Object(m)=>for (k,v)in m{if matches!(k.as_str(),"sourceRoots"|"sources"|"fitSources"|"heldoutSources"|"actualOriginalLexicalOriginSources"|"actualOriginalContextSenseSources"){out.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else if v.is_object()||v.is_array(){event_reference_roots(v,out);}},Value::Array(rows)=>for r in rows{event_reference_roots(r,out)},_=>{}}}
+
+fn event_atoms(desc:&Value)->Result<Vec<Atom>,String>{let atoms=decode::<Vec<Atom>>(&desc["sourceRoleWitness"]["meaning"]["atoms"],"source event description atoms")?;let rows=atoms.into_iter().filter(|a|matches!(a.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_grammatical_form"|"event_source_statement")).collect::<Vec<_>>();if rows.is_empty(){return Err("E_EVENT: source event description missing".into());}Ok(rows)}
 fn event_id(desc:&Value)->Option<String>{desc["eventFrame"]["event"].as_str().map(str::to_owned)}
 fn edge_atom(predicate:&str,left:&str,right:&str)->Atom{Atom{predicate:predicate.into(),arguments:vec![json!(left),json!(right)],negative:false}}
 fn source_event_answer(s:&mut Interaction,reading:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
@@ -93,10 +102,10 @@ fn source_event_answer(s:&mut Interaction,reading:&Value,grant:&Value,cancel:&At
  s.answers=json!({"status":"source-qualified-native-event-proof","actualOriginalSourceEventProof":proof,"eventIdentityNotAssumed":true,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":text,"basis":"exact-current-original-source-event-proof"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;Ok(true)
 }
-fn setup(s:&mut Interaction,reading:Value,ask:bool,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+fn setup(s:&mut Interaction,mut reading:Value,ask:bool,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let predicate=reading["relation"].as_str().unwrap_or("").to_owned();if predicate.is_empty(){return Ok(false);}
  if ask{
-  let event_rows=events(s);let left=match_events(&event_rows,&reading["left"]);let right=match_events(&event_rows,&reading["right"]);
+  let event_rows=events(s);let left_refs=match_events(s,&event_rows,&reading["left"],cancel);let right_refs=match_events(s,&event_rows,&reading["right"],cancel);let left=event_ids(&left_refs);let right=event_ids(&right_refs);reading["actualLeftEventReferenceCandidates"]=json!(left_refs);reading["actualRightEventReferenceCandidates"]=json!(right_refs);
   if left.len()!=1||right.len()!=1{
    if source_event_answer(s,&reading,grant,cancel)?{return Ok(true);}
    // Selected original evidence may still be acquired by the ordinary
@@ -114,7 +123,7 @@ fn setup(s:&mut Interaction,reading:Value,ask:bool,grant:&Value,cancel:&AtomicBo
   let mut facts=event_atoms(&reading["left"])?;facts.extend(event_atoms(&reading["right"])?);facts.push(edge_atom(&predicate,&left,&right));
   s.meaning=json!({"act":"assert","composition":SCHEMA,"atoms":facts,"originalSource":s.source,"sourceEventReading":reading,"leftEvent":left,"rightEvent":right,"sourceObligationContract":reading["originalSourceObligationContract"],"ownerAttributedEventStatement":true,"causalIdentificationEstablished":false});
  }
- s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventRelationComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;experience(s,"language.source-event-composition",1,Some(true),Value::Null);Ok(true)
+ let mut roots=BTreeSet::from([s.source.clone()]);event_reference_roots(&s.meaning["sourceEventReading"],&mut roots);s.meaning["sourceRoots"]=json!(roots);s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventRelationComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;experience(s,"language.source-event-composition",1,Some(true),Value::Null);Ok(true)
 }
 fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(main)=nodes.iter().find(|n|n["head"]==0&&pos(n)=="VERB")else{return Ok(vec![]);};let Some(mid)=id(main)else{return Ok(vec![]);};
@@ -122,7 +131,7 @@ fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureM
  // A why/when interrogative adverb asks about one actual occurrence.
  let wh=children(nodes,mid).filter(|n|rel(n)=="advmod"&&n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int"))&&matches!(word(n).to_ascii_lowercase().as_str(),"why"|"when")).collect::<Vec<_>>();
  if let [w]=wh.as_slice(){let Some(wid)=id(w)else{return Ok(vec![]);};let excluded=BTreeSet::from([wid]);let g2=projected(g,mid,&all,&excluded);
-  for d in open_dialogue::event_description_candidates(s,model,&g2,rank,memory/2,cancel)?{result.push(json!({"eventInquiry":if word(w).eq_ignore_ascii_case("why"){"reported-explanation"}else{"temporal-context"},"description":descriptor(&d,&g2,&s.text),"originalQuestionOperator":{"sourceText":word(w),"sourceSpan":w["byteSpan"],"acquiredInterrogativeRole":w["tag"]},"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));}
+  for d in event_descriptions(s,model,&g2,rank,memory/2,cancel)?{result.push(json!({"eventInquiry":if word(w).eq_ignore_ascii_case("why"){"reported-explanation"}else{"temporal-context"},"description":descriptor(&d,&g2,&s.text),"originalQuestionOperator":{"sourceText":word(w),"sourceSpan":w["byteSpan"],"acquiredInterrogativeRole":w["tag"]},"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));}
  }
  // An explicitly interrogative event subject asks for an occurrence related
  // to the subordinate described event, not an imaginary predicate answer.
@@ -134,7 +143,7 @@ fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureM
    let Some(mark_id)=id(mark)else{continue;};if children(nodes,mark_id).next().is_some(){continue;}let subids=subtree(nodes,sid);let main_ids=all.difference(&subids).copied().collect::<BTreeSet<_>>();
    if nodes.iter().filter(|n|id(n).is_some_and(|i|main_ids.contains(&i)&&i!=mid)).any(|n|!matches!(rel(n),"nsubj"|"aux"|"punct"|"advmod")||rel(n)=="advmod"&&!matches!(word(n).to_ascii_lowercase().as_str(),"usually"|"typically"|"normally"|"next")){continue;}
    let g2=projected(g,sid,&subids,&BTreeSet::from([mark_id]));
-   for d in open_dialogue::event_description_candidates(s,model,&g2,rank,memory/2,cancel)?{
+   for d in event_descriptions(s,model,&g2,rank,memory/2,cancel)?{
     let general=nodes.iter().filter(|n|id(n).is_some_and(|i|main_ids.contains(&i))).any(|n|matches!(word(n).to_ascii_lowercase().as_str(),"usually"|"typically"|"normally"));
     result.push(json!({"eventInquiry":direction,"description":descriptor(&d,&g2,&s.text),"originalQuestionOperator":{"sourceText":word(mark),"sourceSpan":mark["byteSpan"],"generalizationRequested":general},"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));
    }
@@ -142,8 +151,8 @@ fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureM
  }
  Ok(result)
 }
-fn setup_inquiry(s:&mut Interaction,reading:Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let ev=events(s);let matches=match_events(&ev,&reading["description"]);let kind=reading["eventInquiry"].as_str().unwrap_or("").to_owned();
+fn setup_inquiry(s:&mut Interaction,mut reading:Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let ev=events(s);let refs=match_events(s,&ev,&reading["description"],cancel);let matches=event_ids(&refs);reading["actualEventReferenceCandidates"]=json!(refs);let kind=reading["eventInquiry"].as_str().unwrap_or("").to_owned();
  // A generalization about event structure may intentionally refer to
  // numerous independent occurrences. An ordinary definite occurrence
  // still requires a unique source-grounded reference.
@@ -156,7 +165,7 @@ fn setup_inquiry(s:&mut Interaction,reading:Value,grant:&Value,cancel:&AtomicBoo
   s.responses.push(json!({"text":if matches.is_empty(){"I understand the event description, but I have no matching occurrence in the retained source record."}else{"More than one retained occurrence matches that description. Which occurrence do you mean?"}}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
  }
  s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"atoms":[],"eventInquiry":kind,"targetEvents":matches,"originalSource":s.source,"sourceEventReading":reading,"sourceObligationContract":reading["originalSourceObligationContract"]});
- s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventInquiryComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;Ok(true)
+ let mut roots=BTreeSet::from([s.source.clone()]);event_reference_roots(&s.meaning["sourceEventReading"],&mut roots);s.meaning["sourceRoots"]=json!(roots);s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventInquiryComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;Ok(true)
 }
 fn previous_order_inquiry(s:&mut Interaction,model:&control_language_structure::StructureModel,g:&Value,cancel:&AtomicBool,memory:u64,forced_question:bool)->Result<bool,String>{
  if (!forced_question&&!s.text.trim_end().ends_with('?'))||!contextual_inquiry::available(s){return Ok(false);}let focus=&s.discourse[FIELD];let(Some(left),Some(right))=(focus["leftEvent"].as_str(),focus["rightEvent"].as_str())else{return Ok(false);};if left==right||!focus["currentEventScope"].as_array().is_some_and(|v|v.iter().any(|id|id==left)&&v.iter().any(|id|id==right)){return Ok(false);}
@@ -205,20 +214,20 @@ fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,forced_question
  if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if s.text.len()as u64>memory/128{return Ok(false);}
  let language=super::super::source_requested_operation::language_for_structure(s,grant)?;
- let words=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_ascii_lowercase).collect::<BTreeSet<_>>();let explicit_marker=["before","after","while","when","because","although","though","why","first","earlier","precede"].iter().any(|w|words.contains(*w));let contextual=(forced_question||s.text.trim_end().ends_with('?'))&&contextual_inquiry::available(s);if !explicit_marker&&!contextual&&(language=="en"||s.evidence.is_empty()){return Ok(false);}
+ let words=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_ascii_lowercase).collect::<BTreeSet<_>>();let explicit_marker=["before","after","while","when","because","although","though","why","first","earlier","precede"].iter().any(|w|words.contains(*w));let contextual=(forced_question||s.text.trim_end().ends_with(['?','？']))&&contextual_inquiry::available(s);if !explicit_marker&&!contextual{if language=="en"{return Ok(false);}if let Some(contract)=super::super::source_requested_operation::cached_current_contract(s){let scope=&contract["originalStructuralScopeGraph"];if scope["scopeEdges"].is_array()&&!scope["scopeEdges"].as_array().into_iter().flatten().any(|e|e["originalOperatorMarkers"].as_array().into_iter().flatten().any(|m|m["candidateOperatorMeanings"].as_array().into_iter().flatten().any(|v|matches!(v.as_str(),Some("main-before-subordinate"|"subordinate-before-main"|"temporal-overlap"|"temporal-association"|"subordinate-reported-explanation"|"reported-contrast"))))) {return Ok(false);}}}
  let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(&language,memory)?{Some(p)=>&p.model,None=>return Ok(false)}};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;
  if contextual&&contextual_inquiry::begin(s,model,&graph,memory,cancel,forced_question)?{return Ok(true);}if !explicit_marker{let structural=control_language_structure::conceptual_roles::structural_scope(model,&graph,&s.text,0)?;let actual_marker=structural["scopeEdges"].as_array().into_iter().flatten().any(|e|e["originalOperatorMarkers"].as_array().into_iter().flatten().any(|m|m["originalMarker"]["tokenId"].as_u64().zip(e["parentClauseTokenId"].as_u64()).zip(e["childClauseTokenId"].as_u64()).is_some_and(|((id,p),q)|original_scope_relation(&structural,p,q,id).is_some())));if !actual_marker{return Ok(false);}}
- let ask=forced_question||s.text.trim_end().ends_with('?');let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut candidates=BTreeMap::new();let mut inquiries=BTreeMap::new();let mut graphs=BTreeMap::new();
+ let ask=forced_question||s.text.trim_end().ends_with(['?','？']);let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut candidates=BTreeMap::new();let mut inquiries=BTreeMap::new();let mut graphs=BTreeMap::new();
  for(rank,g)in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
   for row in event_graph::candidates(s,model,g,rank,memory,cancel)?{graphs.entry(event_graph::key(&row)).or_insert(row);}
   for row in lexical_clauses(s,model,g,rank,memory,cancel)?{let key=json!([row["relation"],row["left"]["signature"],row["right"]["signature"]]).to_string();candidates.entry(key).or_insert(row);}
   if ask{for r in describe_inquiry(s,model,g,rank,memory,cancel)?{let key=json!([r["eventInquiry"],r["description"]["signature"],r["originalQuestionOperator"]["generalizationRequested"]]).to_string();inquiries.entry(key).or_insert(r);}}
  }
- if graphs.len()==1&&inquiries.is_empty(){return event_graph::setup(s,graphs.into_values().next().unwrap(),ask,grant,cancel);}
+ if graphs.len()==1&&inquiries.is_empty(){let old=std::mem::replace(&mut s.language,language.clone());let result=event_graph::setup(s,graphs.into_values().next().unwrap(),ask,grant,cancel);if result.as_ref().is_ok_and(|v|!*v){s.language=old;}return result;}
  if !graphs.is_empty(){return Ok(false);}
- if candidates.len()==1&&inquiries.is_empty(){return setup(s,candidates.into_values().next().unwrap(),ask,grant,cancel);}
- if candidates.is_empty()&&inquiries.len()==1{return setup_inquiry(s,inquiries.into_values().next().unwrap(),grant,cancel);}
+ if candidates.len()==1&&inquiries.is_empty(){let old=std::mem::replace(&mut s.language,language.clone());let result=setup(s,candidates.into_values().next().unwrap(),ask,grant,cancel);if result.as_ref().is_ok_and(|v|!*v){s.language=old;}return result;}
+ if candidates.is_empty()&&inquiries.len()==1{let old=std::mem::replace(&mut s.language,language.clone());let result=setup_inquiry(s,inquiries.into_values().next().unwrap(),grant,cancel);if result.as_ref().is_ok_and(|v|!*v){s.language=old;}return result;}
  if candidates.is_empty()&&inquiries.is_empty()&&ask{return previous_order_inquiry(s,model,&graph,cancel,memory,forced_question);}
  Ok(false)
 }
@@ -265,81 +274,79 @@ fn event_pattern(ev:&BTreeMap<String,Event>,e:&[Edge],targets:&[String],directio
  }out
 }
 fn finish_inquiry(s:&mut Interaction,kind:&str,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let ev=events(s);let targets=s.meaning["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();let mut rows=vec![];let mut patterns=vec![];let mut nearest_scope_truncated=false;
- let before=edges(s,&ev,"event_before",cancel);
+ let ev=events(s);let targets=s.meaning["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();let reading=&s.meaning["sourceEventReading"];if reading["actualEventReferenceCandidates"].is_array()&&event_ids(&match_events(s,&ev,&reading["description"],cancel))!=targets{reject(s,"source-event-inquiry-reference-changed",Value::Null);return Ok(());}let mut rows=vec![];let mut patterns=vec![];let mut nearest_scope_truncated=false;
+ let temporal=temporal_constraints::Snapshot::acquire(s,&ev,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?;
  if kind=="prior-pair-order"{
-  let [a,b]=targets.as_slice()else{return Err("E_EVENT: previous event pair missing".into());};let ab=path(&before,a,b,true,cancel);let ba=path(&before,b,a,true,cancel);
-  let status=match(ab.is_some(),ba.is_some()){(true,false)=>"supported",(false,true)=>"refuted",(true,true)=>"inconsistent",_=>"unknown"};
-  let text=match status{"supported"=>"The first previously described occurrence precedes the second.","refuted"=>"The second previously described occurrence precedes the first.","inconsistent"=>"The retained chronology contains conflicting precedence paths.",_=>"The retained source evidence does not establish which occurrence came first."};
-  s.answers=json!({"status":status,"sourceEventReasoning":{"schema":SCHEMA,"targetEvents":targets,"supportPath":path_receipt(&before,ab),"contraryPath":path_receipt(&before,ba),"originalEventFocusReused":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(());
+  let [a,b]=targets.as_slice()else{return Err("E_EVENT: previous event pair missing".into());};let query=edge_atom("event_before",a,b);let actual=temporal.prove(&query,cancel)?;let reverse=temporal.prove(&edge_atom("event_before",b,a),cancel)?;let status=actual["status"].as_str().unwrap_or("unknown");let text=if status=="supported"{match s.language.as_str(){"fr"=>"La première occurrence décrite précède la seconde.","de"=>"Das zuerst beschriebene Ereignis liegt vor dem zweiten.","ja"=>"先に説明した出来事は後の出来事より前です。",_=>"The first previously described occurrence precedes the second."}.to_owned()}else if reverse["status"]=="supported"{match s.language.as_str(){"fr"=>"La seconde occurrence décrite précède la première.","de"=>"Das zweite beschriebene Ereignis liegt vor dem ersten.","ja"=>"後に説明した出来事は先の出来事より前です。",_=>"The second previously described occurrence precedes the first."}.to_owned()}else{event_proof_text(&s.language,&query,status)};
+  s.answers=json!({"status":status,"sourceEventReasoning":{"schema":SCHEMA,"targetEvents":targets,"supportPath":actual["actualSupportPath"],"contraryPath":actual["actualContraryPath"],"actualTemporalConstraintProof":actual,"actualReverseOrderProof":reverse,"originalEventFocusReused":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(());
  }
- let relation=if matches!(kind,"reported-explanation"|"reported-consequence"){"event_reported_cause"}else if kind=="contemporaneous"{"event_temporal_association"}else{"event_before"};let mut e=if relation=="event_before"{before.clone()}else{edges(s,&ev,relation,cancel)};
- if kind=="contemporaneous"{e.extend(edges(s,&ev,"event_overlap",cancel));}
+
+ let relation=if matches!(kind,"reported-explanation"|"reported-consequence"){"event_reported_cause"}else if kind=="contemporaneous"{"event_temporal_association"}else{"event_before"};let mut row_bytes=0u64;let row_budget=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/16;let mut remaining=grant["work"].as_u64().unwrap_or(0);let mut omitted_related=0usize;let mut complete_related=true;
  for t in &targets{let Some(target)=ev.get(t)else{continue;};
   if kind=="temporal-context"{for(role,value)in target.roles.iter().filter(|(k,_)|k.as_str()=="temporal"){rows.push(json!({"target":describe(target),"observedTemporalRole":role,"value":value,"sourceRoots":target.sources,"originalWitnesses":target.witnesses}));}}
-  for (id,event)in ev.iter().filter(|(id,_)|*id!=t){
-   let p=match kind{"reported-explanation"|"predecessors"|"nearest-predecessor"=>path(&e,id,t,kind!="reported-explanation",cancel),"reported-consequence"=>path(&e,t,id,false,cancel),"successors"|"nearest-successor"=>path(&e,t,id,true,cancel),"contemporaneous"=>path(&e,t,id,false,cancel).or_else(||path(&e,id,t,false,cancel)),"temporal-context"=>path(&before,id,t,true,cancel).or_else(||path(&before,t,id,true,cancel)),_=>None};
-   if let Some(p)=p{rows.push(json!({"target":describe(target),"relatedOccurrence":describe(event),"actualPath":path_receipt(if kind=="temporal-context"{&before}else{&e},Some(p)),"relation":kind,"reportedCauseNotIdentifiedCausalEffect":matches!(kind,"reported-explanation"|"reported-consequence")}));if rows.len()>=(if matches!(kind,"nearest-successor"|"nearest-predecessor"){256}else{24}){nearest_scope_truncated=matches!(kind,"nearest-successor"|"nearest-predecessor");break;}}
+  for (id,event)in ev.iter().filter(|(id,_)|*id!=t){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: related source event scope".into());}if remaining==0{complete_related=false;nearest_scope_truncated=matches!(kind,"nearest-successor"|"nearest-predecessor");break;}remaining=remaining.saturating_sub(1);
+   let pairs=match kind{"reported-explanation"|"predecessors"|"nearest-predecessor"=>vec![(relation,id.as_str(),t.as_str())],"reported-consequence"|"successors"|"nearest-successor"=>vec![(relation,t.as_str(),id.as_str())],"contemporaneous"=>vec![("event_overlap",t.as_str(),id.as_str()),("event_temporal_association",t.as_str(),id.as_str())],"temporal-context"=>vec![("event_before",id.as_str(),t.as_str()),("event_before",t.as_str(),id.as_str()),("event_overlap",t.as_str(),id.as_str())],_=>vec![]};let mut evidence=vec![];
+   for (predicate,a,b) in pairs{let proof=temporal.prove(&edge_atom(predicate,a,b),cancel)?;if proof["actualTemporalConstraintGraphComplete"]==false{complete_related=false;}if proof["status"]=="supported"{evidence.push(proof);}}
+   if !evidence.is_empty(){let path=evidence[0]["actualSupportPath"].clone();let row=json!({"target":describe(target),"relatedOccurrence":describe(event),"actualPath":path,"actualRelatedRelationProofs":evidence,"relation":kind,"reportedCauseNotIdentifiedCausalEffect":matches!(kind,"reported-explanation"|"reported-consequence")});let extent=crate::cognition::workspace::serialized_extent(&row)?.saturating_mul(4);if row_bytes.saturating_add(extent)>row_budget{omitted_related+=1;complete_related=false;nearest_scope_truncated=matches!(kind,"nearest-successor"|"nearest-predecessor");continue;}row_bytes+=extent;rows.push(row);}
   }
  }
- // "Next" is nearest among known temporal successors, not every later
- // occurrence. Preserve incomparable candidates; never claim an exhaustive
- // world chronology or resolve inconsistent cyclic source evidence by rank.
- if matches!(kind,"nearest-successor"|"nearest-predecessor")&&!nearest_scope_truncated{
-  let original=rows.clone();let mut adjacency=BTreeMap::<&str,Vec<&str>>::new();for edge in &before{adjacency.entry(&edge.a).or_default().push(&edge.b);}let mut reachable=BTreeMap::<String,BTreeSet<String>>::new();for r in &original{let Some(id)=r["relatedOccurrence"]["event"].as_str()else{continue;};if reachable.contains_key(id){continue;}let mut seen=BTreeSet::<String>::new();let mut queue=VecDeque::from([id]);while let Some(node)=queue.pop_front(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: nearest retained event comparison".into());}if !seen.insert(node.into()){continue;}queue.extend(adjacency.get(node).into_iter().flatten().copied());}reachable.insert(id.into(),seen);}
-  rows.retain(|row|{let Some(id)=row["relatedOccurrence"]["event"].as_str()else{return true;};let Some(t)=row["target"]["event"].as_str()else{return true;};!original.iter().any(|other|{let Some(other_id)=other["relatedOccurrence"]["event"].as_str()else{return false;};if other_id==id||other["target"]["event"]!=t{return false;}let (first,second)=if kind=="nearest-successor"{(other_id,id)}else{(id,other_id)};reachable.get(first).is_some_and(|v|v.contains(second))&&!reachable.get(second).is_some_and(|v|v.contains(first))})});for row in &mut rows{row["nearestAmongRetainedComparableOccurrences"]=json!(true);row["completeWorldChronologyNotEstablished"]=json!(true);}
+ // Nearest means a minimal element of the actual retained partial order,
+ // not mention/sorted-ID order. Compare only current minimal candidates;
+ // preserve incomparable and inconsistent relationships. If the renewable
+ // grant ends mid-comparison, don't claim nearest among a truncated set.
+ if matches!(kind,"nearest-successor"|"nearest-predecessor")&&!nearest_scope_truncated&&complete_related{
+  let original=rows.clone();let mut minima=BTreeMap::<String,Vec<usize>>::new();let mut comparisons_complete=true;for (i,row)in original.iter().enumerate(){let Some(id)=row["relatedOccurrence"]["event"].as_str()else{continue;};let Some(t)=row["target"]["event"].as_str()else{continue;};let set=minima.entry(t.into()).or_default();let mut dominated=false;let mut remove=BTreeSet::new();for &j in set.iter(){if remaining<2{comparisons_complete=false;break;}remaining-=2;let other=original[j]["relatedOccurrence"]["event"].as_str().unwrap_or("");let(first,second)=if kind=="nearest-successor"{(other,id)}else{(id,other)};let forward=temporal.prove(&edge_atom("event_before",first,second),cancel)?;let reverse=temporal.prove(&edge_atom("event_before",second,first),cancel)?;if forward["status"]=="supported"&&reverse["status"]!="supported"{dominated=true;break;}if reverse["status"]=="supported"&&forward["status"]!="supported"{remove.insert(j);}}
+   if !comparisons_complete{break;}if !dominated{set.retain(|j|!remove.contains(j));set.push(i);}
+  }
+  if comparisons_complete{let keep=minima.values().flatten().copied().collect::<BTreeSet<_>>();rows=original.into_iter().enumerate().filter(|(i,_)|keep.contains(i)).map(|(_,mut row)|{row["nearestAmongRetainedComparableOccurrences"]=json!(true);row["completeWorldChronologyNotEstablished"]=json!(true);row}).collect();}else{nearest_scope_truncated=true;complete_related=false;}
  }
- if matches!(kind,"nearest-successor"|"nearest-predecessor"){rows.truncate(24);}
+
  // A cause participating in a reported group may contribute to the group's
  // outcome without being an individually sufficient cause. Keep hyperedges
  // intact and include exact original source witness, never flatten to pairs.
  if kind=="reported-consequence"{for f in s.knowledge.bases.iter().filter(|f|!f.atom.negative&&f.atom.predicate=="event_reported_group_relation"&&!f.epistemic.conditional()&&f.valid.contains(s.time)).take(256){if cancel.load(Ordering::Acquire)||rows.len()>=24{break;}if f.atom.arguments.first().and_then(Value::as_str)!=Some("event_reported_cause")||s.knowledge.bases.iter().any(|o|o.atom==f.atom.opposite()&&!o.epistemic.conditional()&&o.valid.contains(s.time)){continue;}let Some(causes)=f.atom.arguments.get(1).and_then(Value::as_array)else{continue;};let Some(effects)=f.atom.arguments.get(2).and_then(Value::as_array)else{continue;};if !causes.iter().any(|v|v.as_str().is_some_and(|id|targets.iter().any(|target|target==id)))||causes.iter().chain(effects).any(|v|v.as_str().is_none_or(|id|!ev.contains_key(id))){continue;}rows.push(json!({"reportedGroupConsequence":{"causeGroup":causes.iter().filter_map(Value::as_str).filter_map(|id|ev.get(id)).map(describe).collect::<Vec<_>>(),"effectGroup":effects.iter().filter_map(Value::as_str).filter_map(|id|ev.get(id)).map(describe).collect::<Vec<_>>(),"actualGroupSourceWitness":f,"individualSufficiencyNotEstablished":true,"groupNotFlattenedIntoPairwiseRelations":true}}));}}
- if s.meaning["sourceEventReading"]["originalQuestionOperator"]["generalizationRequested"]==true&&matches!(kind,"successors"|"predecessors"){patterns=event_pattern(&ev,&before,&targets,kind);}
+ if s.meaning["sourceEventReading"]["originalQuestionOperator"]["generalizationRequested"]==true&&matches!(kind,"successors"|"predecessors"){let before=edges(s,&ev,"event_before",cancel);patterns=event_pattern(&ev,&before,&targets,kind);}
  let describe_text=|v:&Value|{let role=&v["roles"];let subject=role["subject"].as_str().unwrap_or("");let predicate=v["predicate"].as_str().unwrap_or("");let object=role["object"].as_str().unwrap_or("");format!("{subject} {predicate} {object}").trim().to_owned()};
- let mut text:String=if rows.is_empty(){"The retained source record does not establish a matching event relationship.".into()}else if kind=="reported-explanation"{"The source record reports these explanations for the occurrence:".into()}else if kind=="reported-consequence"{"The source record reports these consequences or joint outcomes:".into()}else if nearest_scope_truncated{"The retained temporal candidate set exceeds this bounded comparison, so I cannot establish which occurrence is nearest. These are some supported related occurrences:".into()}else if matches!(kind,"nearest-successor"|"nearest-predecessor"){"Among the comparable occurrences in the retained record, the nearest are:".into()}else{"The retained event record supports these related occurrences or temporal details:".into()};
+ let mut text:String=match (s.language.as_str(),rows.is_empty(),kind,nearest_scope_truncated){
+ ("fr",true,_,_)=>"Les sources retenues n’établissent pas de relation correspondant à cette occurrence.", ("de",true,_,_)=>"Die vorhandenen Quellen belegen keine passende Ereignisbeziehung.", ("ja",true,_,_)=>"保持された資料では対応する出来事の関係が確認できません。",(_,true,_,_)=>"The retained source record does not establish a matching event relationship.",
+ ("fr",false,"reported-explanation",_)=>"Les sources rapportent les explications suivantes :",("de",false,"reported-explanation",_)=>"Die Quellen berichten folgende Erklärungen:",("ja",false,"reported-explanation",_)=>"資料による説明は次のとおりです：",(_,false,"reported-explanation",_)=>"The source record reports these explanations for the occurrence:",
+ ("fr",false,"reported-consequence",_)=>"Les sources rapportent les conséquences ou résultats communs suivants :",("de",false,"reported-consequence",_)=>"Die Quellen berichten folgende Konsequenzen oder gemeinsame Ergebnisse:",("ja",false,"reported-consequence",_)=>"資料による結果または共同の結果は次のとおりです：",(_,false,"reported-consequence",_)=>"The source record reports these consequences or joint outcomes:",
+ ("fr",false,_,true)=>"La comparaison temporelle reste incomplète ; je ne peux pas établir l’occurrence la plus proche. Voici les occurrences étayées :",("de",false,_,true)=>"Der zeitliche Vergleich ist noch unvollständig; die nächste Begebenheit ist nicht festgestellt. Belegt sind:",("ja",false,_,true)=>"時系列比較が未完了で、最も近い出来事は未確定です。根拠がある関連事象は：",(_,false,_,true)=>"The temporal comparison is incomplete, so I cannot establish which occurrence is nearest. These are supported related occurrences:",
+ ("fr",false,"nearest-successor"|"nearest-predecessor",false)=>"Parmi les occurrences comparables conservées, les plus proches sont :",("de",false,"nearest-successor"|"nearest-predecessor",false)=>"Unter den vergleichbaren erfassten Ereignissen sind die nächsten:",("ja",false,"nearest-successor"|"nearest-predecessor",false)=>"保持資料内で比較可能な最も近い出来事は：",(_,false,"nearest-successor"|"nearest-predecessor",false)=>"Among the comparable occurrences in the retained record, the nearest are:",
+ ("fr",false,_,_)=>"Les éléments actuels étayent les occurrences ou détails temporels suivants :",("de",false,_,_)=>"Die erfassten Ereignisse belegen folgende Beziehungen oder zeitliche Angaben:",("ja",false,_,_)=>"資料が支持する関連事象や時間的情報は：",_=>"The retained event record supports these related occurrences or temporal details:"}.into();
  for row in &rows{if let Some(v)=row.get("relatedOccurrence"){let body=if let Some(event)=v["event"].as_str(){surface_graph::realize_event(s,event,grant,cancel)?.and_then(|r|r["text"].as_str().map(str::to_owned)).unwrap_or_else(||describe_text(v))}else{describe_text(v)};text.push_str(&format!("\n• {body}"));}else if let Some(group)=row.get("reportedGroupConsequence"){let causes=group["causeGroup"].as_array().into_iter().flatten().map(&describe_text).collect::<Vec<_>>();let effects=group["effectGroup"].as_array().into_iter().flatten().map(&describe_text).collect::<Vec<_>>();text.push_str(&format!("\n• Together, the source attributes {} to {}. It does not establish an individual sufficient cause.",effects.join("; "),causes.join("; ")));}else if let Some(v)=row.get("value"){text.push_str(&format!("\n• Reported time: {v}"));}}
  let ancestry=if kind=="reported-explanation"{event_graph::causal_ancestry(s,&ev,&targets,grant,cancel)?}else{None};
  if let Some((prose,_))=&ancestry{text=prose.clone();}else if matches!(kind,"reported-explanation"|"reported-consequence"){text.push_str("\nThese are attributed relationships, not independently established causal effects.");}
- if !patterns.is_empty(){text.push_str(&format!("\nI found {} recurrent event-role pattern(s) with two independent fit sources and separate held-out source evidence. This supports a provisional generalization, not a universal rule or population frequency.",patterns.len()));}
- s.answers=json!({"status":if rows.is_empty()&&ancestry.is_none(){"unknown"}else{"supported"},"sourceEventReasoning":{"schema":SCHEMA,"reportedExplanationNetwork":ancestry.map(|(_,v)|v),"inquiryKind":kind,"targetEvents":targets,"actualRelatedOccurrences":rows,"sourceDisjointEventPatternHypotheses":patterns,"nearestCandidateScopeTruncated":nearest_scope_truncated,"causalIdentificationEstablished":false,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
+ if !complete_related&&!nearest_scope_truncated{text.push_str("\nThe current retained event search or presentation remains incomplete.");}if !patterns.is_empty(){text.push_str(&format!("\nI found {} recurrent event-role pattern(s) with two independent fit sources and separate held-out source evidence. This supports a provisional generalization, not a universal rule or population frequency.",patterns.len()));}
+ s.answers=json!({"status":if rows.is_empty()&&ancestry.is_none(){"unknown"}else{"supported"},"sourceEventReasoning":{"schema":SCHEMA,"reportedExplanationNetwork":ancestry.map(|(_,v)|v),"inquiryKind":kind,"targetEvents":targets,"actualRelatedOccurrences":rows,"sourceDisjointEventPatternHypotheses":patterns,"nearestCandidateScopeTruncated":nearest_scope_truncated,"actualRelatedOccurrenceSearchComplete":complete_related,"actualRelatedOccurrencePresentationOmitted":omitted_related,"causalIdentificationEstablished":false,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
+}
+fn event_proof_text(lang:&str,q:&Atom,status:&str)->String{
+ let note=match(lang,status,q.negative){("fr","supported",true)=>"Les éléments actuels étayent la négation de la relation demandée.",("de","supported",true)=>"Die aktuellen Belege stützen die Verneinung der gefragten Beziehung.",("ja","supported",true)=>"求められた関係の否定を支持する根拠があります。",(_,"supported",true)=>"The retained evidence supports the negation of the requested relationship.",("fr","supported",false)=>"Les éléments retenus étayent la relation demandée.",("de","supported",false)=>"Die vorhandenen Belege stützen die gefragte Beziehung.",("ja","supported",false)=>"求められた関係を支持する根拠があります。",(_,"supported",false)=>"The retained source evidence supports the requested relationship.",("fr","refuted",_)=>"Les éléments retenus contredisent la relation demandée.",("de","refuted",_)=>"Die vorhandenen Belege widersprechen der gefragten Beziehung.",("ja","refuted",_)=>"求められた関係に反証があります。",(_,"refuted",_)=>"The retained source evidence contradicts the requested relationship.",("fr","inconsistent",_)=>"Les éléments temporels se contredisent ; une seule chronologie ne peut pas être établie.",("de","inconsistent",_)=>"Die Belege widersprechen sich; eine eindeutige Chronologie ist nicht belegt.",("ja","inconsistent",_)=>"根拠が矛盾しており、単一の順序は確定できません。",(_,"inconsistent",_)=>"The source evidence conflicts; one chronology cannot be established.",("fr",_,_)=>"La relation reste non établie ; l’ordre du récit et l’absence d’éléments ne prouvent pas la chronologie.",("de",_,_)=>"Die Beziehung ist nicht belegt; Erwähnungsreihenfolge und fehlende Belege beweisen keine Chronologie.",("ja",_,_)=>"関係は未確定です。言及順や証拠の不足は時系列の証明ではありません。",_=>"The retained evidence does not establish that relationship. Mention order and missing evidence cannot establish chronology."};
+ let mut text=note.to_owned();if q.predicate=="event_reported_cause"{text.push_str(match lang{"fr"=>" Il s’agit d’une causalité rapportée, pas d’un effet causal indépendant établi.","de"=>" Es handelt sich um eine berichtete Ursache, nicht um einen unabhängig festgestellten kausalen Effekt.","ja"=>" 報告された因果関係であり、独立して確認された因果効果ではありません。",_=>" This is an attributed causal claim, not an independently identified causal effect."});}text
 }
 pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  if s.meaning["eventGraphQuery"]==true{return event_graph::finish(s,grant,cancel);}
  if let Some(kind)=s.meaning["eventInquiry"].as_str().map(str::to_owned){return finish_inquiry(s,&kind,grant,cancel);}
  let q=atoms(&s.meaning)?;let [q]=q.as_slice()else{return Err("E_EVENT: event relation query not singular".into());};let [left,right]=q.arguments.as_slice()else{return Err("E_EVENT: event pair missing".into());};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Err("E_EVENT: event identity missing".into());};
- let ev=events(s);let(Some(a),Some(b))=(ev.get(left),ev.get(right))else{reject(s,"source-event-revoked",json!({"originalReferencePreserved":true}));return Ok(());};
- let e=edges(s,&ev,&q.predicate,cancel);let transitive=q.predicate=="event_before";let symmetric=matches!(q.predicate.as_str(),"event_overlap"|"event_temporal_association"|"event_reported_contrast");
- let yes=path(&e,left,right,transitive,cancel).or_else(||symmetric.then(||path(&e,right,left,false,cancel)).flatten());
- let contrary=if transitive{path(&e,right,left,true,cancel)}else{None};
- let negative=s.knowledge.bases.iter().filter(|f|f.atom==q.opposite()&&!f.epistemic.conditional()&&f.valid.contains(s.time)).map(|f|json!({"fact":f.id,"sources":f.sources,"atom":f.atom})).collect::<Vec<_>>();
- let status=match(yes.is_some(),contrary.is_some()||!negative.is_empty()){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"};
- let support=path_receipt(&e,yes);let opposite=path_receipt(&e,contrary);
- let text=match(q.predicate.as_str(),status){
-  ("event_before","supported")=>format!("The retained source evidence places the first described event before the second{}.",if support["strictTransitiveComposition"]==true{" through a chain of individually sourced precedence relations"}else{""}),
-  ("event_before","refuted")=>"The retained source evidence places the events in the opposite order, or explicitly contradicts the requested order.".into(),
-  ("event_before","inconsistent")=>"The retained ordering evidence is inconsistent: both orders, or a contrary source claim, are supported. I cannot establish one chronology.".into(),
-  ("event_reported_cause","supported")=>"The original source reports the first event as an explanation for the second. That is an attributed causal claim, not an independently identified causal effect.".into(),
-  (_,"supported")=>"The described event relationship is supported by original attributed source evidence.".into(),
-  (_,"refuted")=>"The requested event relationship has explicit contrary evidence.".into(),
-  (_,"inconsistent")=>"The source event relationship has conflicting evidence.".into(),
-  _=>"The retained evidence does not establish that relationship between the two occurrences. Mention order and missing evidence cannot establish chronology or cause.".into(),
- };
- s.answers=json!({"status":status,"sourceEventReasoning":{"schema":SCHEMA,"originalQuery":q,"leftEvent":describe(a),"rightEvent":describe(b),"supportPath":support,"contraryPath":opposite,"explicitContraryEvidence":negative,"causalIdentificationEstablished":false,"actualSourceRulesOnly":true,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});
- s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;experience(s,"semantic.source-event-reasoning",e.len().max(1)as u64,Some(status=="supported"||status=="refuted"),Value::Null);let _=grant;Ok(())
+ let ev=events(s);let reading=&s.meaning["sourceEventReading"];if reading["actualLeftEventReferenceCandidates"].is_array()&&(event_ids(&match_events(s,&ev,&reading["left"],cancel))!=vec![left.to_owned()]||event_ids(&match_events(s,&ev,&reading["right"],cancel))!=vec![right.to_owned()]){reject(s,"source-event-reference-changed",json!({"actualEarlierOccurrenceReferenceNotReused":true}));return Ok(());}let(Some(a),Some(b))=(ev.get(left),ev.get(right))else{reject(s,"source-event-revoked",json!({"originalReferencePreserved":true}));return Ok(());};
+ let proof=if matches!(q.predicate.as_str(),"event_before"|"event_overlap"){temporal_constraints::Snapshot::acquire(s,&ev,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?.prove(q,cancel)?}else{temporal_constraints::direct_proof(s,q,cancel)?};let status=proof["status"].as_str().unwrap_or("unknown");let support=proof["actualSupportPath"].clone();let opposite=proof["actualContraryPath"].clone();let negative=proof["explicitContraryEvidence"].clone();
+ let text=event_proof_text(s.language.as_str(),q,status);
+ s.answers=json!({"status":status,"sourceEventReasoning":{"schema":SCHEMA,"originalQuery":q,"leftEvent":describe(a),"rightEvent":describe(b),"supportPath":support,"contraryPath":opposite,"explicitContraryEvidence":negative,"causalIdentificationEstablished":false,"actualSourceRulesOnly":true,"actualTemporalConstraintProof":proof,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});
+ s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;experience(s,"semantic.source-event-reasoning",1,Some(status=="supported"||status=="refuted"),Value::Null);Ok(())
 }
 pub(super) fn reply(s:&Interaction)->Option<String>{
  if s.meaning["composition"]!=SCHEMA||s.meaning["act"]!="assert"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true{return None;}
  let relation=s.meaning["sourceEventReading"]["relation"].as_str()?;Some(match relation{"multi-event-source-graph"=>"I retained the connected source events and their distinct temporal and reported causal relationships. Joint explanations remain grouped.","event_before"=>"I retained the two reported occurrences and their explicitly stated order.","event_reported_cause"=>"I retained the reported events and the explanation you attributed to them; that is not an independently established causal effect.",_=>"I retained the two reported occurrences and their stated relationship."}.into())
 }
 pub(super) fn observe(s:&mut Interaction){
- if s.phase!="done"||s.meaning["composition"]!=SCHEMA&&!s.meaning["openEventFrame"].is_object(){return;}let mut roots=BTreeSet::from([s.source.clone()]);
+ if s.phase!="done"||s.meaning["composition"]!=SCHEMA&&!s.meaning["openEventFrame"].is_object(){return;}let mut roots=BTreeSet::from([s.source.clone()]);event_reference_roots(&s.meaning["sourceEventReading"],&mut roots);event_reference_roots(&s.meaning["sourceEventGraph"],&mut roots);
  if let Some(rows)=s.answers["sourceEventReasoning"]["supportPath"]["sourceRoots"].as_array(){roots.extend(rows.iter().filter_map(Value::as_str).map(str::to_owned));}
  let ev=events(s);for key in ["leftEvent","rightEvent"]{if let Some(r)=s.meaning[key].as_str().and_then(|id|ev.get(id)){roots.extend(r.sources.iter().cloned());}}for id in s.meaning["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(r)=ev.get(id){roots.extend(r.sources.iter().cloned());}}
  let mut topical=s.meaning["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|ev.contains_key(*id)).map(str::to_owned).collect::<Vec<_>>();
  for key in ["leftEvent","rightEvent"]{if let Some(id)=s.meaning[key].as_str().filter(|id|ev.contains_key(*id)){if !topical.iter().any(|r|r==id){topical.push(id.into());}}}
  if let Some(id)=s.meaning["openEventFrame"]["event"].as_str().filter(|id|ev.contains_key(*id)){if !topical.iter().any(|r|r==id){topical.push(id.into());}}
  let mut history=s.discourse[FIELD]["occurrenceHistory"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|ev.contains_key(*id)).map(str::to_owned).collect::<Vec<_>>();
- for id in &topical{history.retain(|v|v!=id);history.insert(0,id.clone());}history.truncate(24);
+ let old_history=history.clone();for id in &topical{history.retain(|v|v!=id);history.insert(0,id.clone());}let memory=if s.meaning_memory_grant==0{64<<20}else{s.meaning_memory_grant};if crate::cognition::workspace::serialized_extent(&history).ok().is_none_or(|v|v.saturating_mul(8)>memory/16){history=old_history;s.answers["actualEventHistoryRetentionDeferred"]=json!(true);}
  for id in &history{if let Some(e)=ev.get(id){roots.extend(e.sources.iter().cloned());}}
  let left=topical.first().or_else(||history.get(1));let right=topical.get(1).or_else(||history.iter().find(|id|Some(*id)!=left));s.discourse[FIELD]=json!({"schema":SCHEMA,"source":s.source,"leftEvent":left,"rightEvent":right,"currentEventScope":topical,"occurrenceHistory":history,"sourceRoots":roots,"originalSourceEventReading":s.meaning["sourceEventReading"],"mentionOrderNotChronology":true,"worldFactsAssertedByFocus":false});
 }
@@ -402,22 +409,12 @@ pub(super) fn topic_narrative(s:&Interaction,topics:&BTreeSet<String>,grant:&Val
 /// alternatives; the temporal/causal relationship itself is not asserted.
 pub(super) fn composed_query_readings(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let ev=events(s);let mut out=vec![];
- for row in lexical_clauses(s,model,graph,rank,memory,cancel)?{
-  let left=match_events(&ev,&row["left"]);let right=match_events(&ev,&row["right"]);let mut atoms=vec![];let mut unresolved=vec![];
+ for mut row in lexical_clauses(s,model,graph,rank,memory,cancel)?{
+  let left_refs=match_events(s,&ev,&row["left"],cancel);let right_refs=match_events(s,&ev,&row["right"],cancel);let left=event_ids(&left_refs);let right=event_ids(&right_refs);row["actualLeftEventReferenceCandidates"]=json!(left_refs);row["actualRightEventReferenceCandidates"]=json!(right_refs);let mut atoms=vec![];let mut unresolved=vec![];
   if let ([a],[b])=(left.as_slice(),right.as_slice()){if let Some(pred)=row["relation"].as_str(){atoms.push(edge_atom(pred,a,b));}}
   else{unresolved.push(json!({"leftCandidateOccurrences":left,"rightCandidateOccurrences":right,"occurrenceIdentityNotAssumed":true}));}
-  out.push(json!({"actualEventRelationAtoms":atoms,"actualUnresolvedEventDescriptions":unresolved,"originalSourceEventReading":row,"causalIdentificationEstablished":false}));
+  let mut roots=BTreeSet::new();event_reference_roots(&row,&mut roots);row["sourceRoots"]=json!(roots);out.push(json!({"actualEventRelationAtoms":atoms,"actualUnresolvedEventDescriptions":unresolved,"actualOriginalEventReferenceSourceRoots":roots,"originalSourceEventReading":row,"causalIdentificationEstablished":false}));
  }
  Ok(out)
 }
-pub(super) fn composed_relation_proof(s:&Interaction,a:&Atom,cancel:&AtomicBool)->Result<Value,String>{
- let ev=events(s);let [left,right]=a.arguments.as_slice()else{return Ok(json!({"status":"unknown"}));};
- let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(json!({"status":"unknown"}));};
- if !ev.contains_key(left)||!ev.contains_key(right){return Ok(json!({"status":"unknown","eventOccurrenceMissing":true}));}
- let e=edges(s,&ev,&a.predicate,cancel);let strict=a.predicate=="event_before";let symmetric=matches!(a.predicate.as_str(),"event_overlap"|"event_temporal_association"|"event_reported_contrast");
- let yes=path(&e,left,right,strict,cancel).or_else(||symmetric.then(||path(&e,right,left,false,cancel)).flatten());
- let no=if strict{path(&e,right,left,true,cancel)}else{None};
- let neg=s.knowledge.bases.iter().any(|f|f.atom==a.opposite()&&!f.epistemic.conditional()&&f.valid.contains(s.time));
- let status=match(yes.is_some(),no.is_some()||neg){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"};
- Ok(json!({"status":status,"originalRelation":a,"actualSupportPath":path_receipt(&e,yes),"actualContraryPath":path_receipt(&e,no),"explicitContraryEvidence":neg,"onlyStrictPrecedenceTransitive":strict,"causalIdentificationEstablished":false}))
-}
+pub(super) fn composed_relation_proof(s:&Interaction,a:&Atom,cancel:&AtomicBool)->Result<Value,String>{let ev=events(s);let [left,right]=a.arguments.as_slice()else{return Ok(json!({"status":"unknown"}));};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(json!({"status":"unknown"}));};if !ev.contains_key(left)||!ev.contains_key(right){return Ok(json!({"status":"unknown","eventOccurrenceMissing":true}));}if matches!(a.predicate.as_str(),"event_before"|"event_overlap"){let memory=if s.meaning_memory_grant==0{64<<20}else{s.meaning_memory_grant};temporal_constraints::Snapshot::acquire(s,&ev,memory,cancel)?.prove(a,cancel)}else{temporal_constraints::direct_proof(s,a,cancel)}}

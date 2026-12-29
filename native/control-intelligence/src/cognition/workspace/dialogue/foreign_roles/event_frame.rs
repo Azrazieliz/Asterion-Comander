@@ -92,8 +92,14 @@ fn build_atoms(frame:&Value,ask:bool,text:&str)->Result<Vec<Atom>,String>{
 }
 /// Read actual complete source-grammatical event candidates. A finite
 /// present two-role ordinary atom is left to the existing faster parser.
-pub(super) fn candidates(s:&Interaction,text:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
- if !probe(pack,graph){return Ok(vec![]);}let language=pack.model.language.as_str();let ask=text.trim_end().ends_with(['?','？']);let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=root(graph)else{return Ok(vec![]);};let Some(rid)=id(root)else{return Ok(vec![]);};if exact_span(root,text).is_none()||nodes.iter().any(quantified_operator){return Ok(vec![]);}
+pub(super) fn candidates(s:&Interaction,text:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{candidates_mode(s,text,pack,graph,rank,grant,c,false,text.trim_end().ends_with(['?','？']))}
+/// The independently acquired outer event relation requests the exact
+/// occurrence description, even if its own finite predicate is present
+/// tense and the outer source is a question. No occurrence is asserted by
+/// this local semantic extraction.
+pub(super) fn description_candidates(s:&Interaction,text:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{candidates_mode(s,text,pack,graph,rank,grant,c,true,false)}
+fn candidates_mode(s:&Interaction,text:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,grant:&Value,c:&AtomicBool,force_description:bool,ask:bool)->Result<Vec<Value>,String>{
+ if !force_description&&!probe(pack,graph){return Ok(vec![]);}let language=pack.model.language.as_str();let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=root(graph)else{return Ok(vec![]);};let Some(rid)=id(root)else{return Ok(vec![]);};if exact_span(root,text).is_none()||nodes.iter().any(quantified_operator){return Ok(vec![]);}
  let mut covered=BTreeSet::from([rid]);let mut negative_tokens=vec![];let mut roles=Vec::<Value>::new();let mut unique=BTreeSet::new();let mut gaps=vec![];let mut aux=None;
  for n in nodes.iter().filter(|n|n["head"].as_u64()==Some(rid)){let Some(i)=id(n)else{return Ok(vec![]);};if exact_span(n,text).is_none(){return Ok(vec![]);}let relation=rel(n);let primary=relation.split(':').next().unwrap_or("");
   if primary=="punct"{covered.insert(i);continue;}

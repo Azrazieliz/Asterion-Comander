@@ -11,12 +11,51 @@ fn digest(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_b
 fn add(out:&mut BTreeMap<String,Move>,kind:&'static str,atom:Value,roles:BTreeSet<String>,relations:BTreeSet<String>,witness:&Value,world:Option<&str>,counter:bool){
  if roles.is_empty()||atom["predicate"].as_str().is_none_or(str::is_empty){return;}let key=digest(&json!([kind,atom]));let m=out.entry(key).or_insert_with(||Move{kind,atom,roles:roles.clone(),relations:BTreeSet::new(),witnesses:BTreeSet::new(),worlds:BTreeSet::new(),counter:false,conditions:BTreeSet::new(),support:Vec::new(),event_frame:None});m.roles.extend(roles);m.relations.extend(relations);m.witnesses.insert(digest(witness));if let Some(w)=world{m.worlds.insert(w.into());}m.counter|=counter;
 }
-fn role_text(scene:&Value,id:&str)->String{let o=&scene["occurrences"][id];let names=o["sourceCues"].as_array().into_iter().flatten().filter(|v|crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,v)&&v["sourceFacts"].as_array().is_some_and(|a|!a.is_empty())&&v["authority"].as_str().is_some_and(|a|!a.contains("hypothesis")&&!a.contains("conditional")&&!a.contains("candidate")&&!a.contains("model"))).filter_map(|v|v["text"].as_str()).collect::<BTreeSet<_>>();if names.len()==1{return names.iter().next().unwrap().to_string();}if let Some(b)=coord(o){return format!("source region near ({:.2}, {:.2})",(b[0]+b[2])/2.,(b[1]+b[3])/2.);}if let (Some(a),Some(b),Some(units))=(o["sourceInterval"]["start"].as_i64(),o["sourceInterval"]["end"].as_i64(),o["scope"]["units"].as_str()){return format!("the source interval {a}–{b} ({})",units.replace('-', " "));}format!("the source {} {}",o["observationKind"].as_str().unwrap_or("occurrence").replace('-', " "),&digest(&json!([o["sourceRoot"],id]))[..6])}
+fn source_handle(scene:&Value,id:&str)->String{
+ let full=if id.len()==64&&id.bytes().all(|v|v.is_ascii_hexdigit()){id.to_owned()}else{digest(&json!([id,&scene["occurrences"][id]["scope"]]))};
+ let mut width=8usize;for(other,_)in scene["occurrences"].as_object().into_iter().flatten(){if other==id||other.len()!=64||!other.bytes().all(|b|b.is_ascii_hexdigit()){continue;}let shared=full.bytes().zip(other.bytes()).take_while(|(a,b)|a==b).count();if shared<full.len(){width=width.max(shared+1);}}
+ full[..width.min(full.len())].into()
+}
+fn role_text(scene:&Value,id:&str)->String{
+ let o=&scene["occurrences"][id];let handle=source_handle(scene,id);
+ let names=o["sourceCues"].as_array().into_iter().flatten().filter(|v|crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,v)&&v["sourceFacts"].as_array().is_some_and(|a|!a.is_empty())&&v["authority"].as_str().is_some_and(|a|!["hypothesis","conditional","candidate","model","prior"].iter().any(|k|a.contains(k)))).filter_map(|v|v["text"].as_str()).collect::<BTreeSet<_>>();
+ if names.len()==1{return format!("{} (source reference {handle})",names.first().unwrap());}
+ if let(Some(a),Some(b),Some(units))=(o["sourceInterval"]["start"].as_i64(),o["sourceInterval"]["end"].as_i64(),o["scope"]["units"].as_str()){return format!("source interval {a}–{b} ({units}), reference {handle}");}
+ if coord(o).is_some(){format!("source region {handle}")}else{format!("source observation {handle}")}
+}
 fn atom(p:&str,args:Vec<Value>,negative:bool)->Value{json!({"predicate":p,"arguments":args,"negative":negative})}
-fn atom_roles(scene:&Value,a:&Value)->BTreeSet<String>{a["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|valid(&scene["occurrences"][*id])).map(str::to_owned).collect()}
+fn atom_roles(scene:&Value,a:&Value)->BTreeSet<String>{
+ // Native n-ary and functional claims have structured arguments (ordered
+ // role lists, state transitions and bound contexts), not only bare IDs.
+ // Retain every exact current source occurrence found inside them.
+ let mut out=BTreeSet::new();let mut pending=a["arguments"].as_array().into_iter().flatten().collect::<Vec<_>>();
+ while let Some(v)=pending.pop(){if crate::cognition::semantic::variable(v).is_some(){continue;}match v{Value::String(id)if valid(&scene["occurrences"][id])=>{out.insert(id.clone());},Value::Array(a)=>pending.extend(a.iter()),Value::Object(o)=>pending.extend(o.values()),_=>{}}}out
+}
 fn actual_relation_kind(r:&Value)->Option<(&'static str,&'static str)>{let status=r["status"].as_str()?;let source=r["sourceRelation"].as_str().unwrap_or("");let observed=matches!(status,"measured"|"derived");let predicate=match r["relation"].as_str()?{"contains"=>"source_contains","leftOf"=>"left_of","above"=>"above","earlierThan"=>"source_before","overlaps"=>"overlaps","disjoint"=>"disjoint","sourcePart"=>"source_has_part","sourceConnection" if source.contains("directed")&&!source.contains("undirected")=>"source_points_to","sourceConnection"=>"source_connection_direction_unresolved","eventParticipation"=>"source_event_participation","roleRecurrence" if source.contains("panel")=>"conditional_source_role_correspondence","roleRecurrence"=>return None,_=>return None};Some((if observed{"measured"}else{"structural-candidate"},predicate))}
-fn surface_atom(scene:&Value,a:&Value)->Value{let mut b=a.clone();if let Some(args)=b["arguments"].as_array_mut(){for x in args{if let Some(id)=x.as_str().filter(|id|valid(&scene["occurrences"][*id])){*x=json!(role_text(scene,id));}}}b}
-fn fallback(a:&Value)->String{let p=a["predicate"].as_str().unwrap_or("relation").replace('_'," ");let args=a["arguments"].as_array().into_iter().flatten().map(|x|x.as_str().map(str::to_owned).unwrap_or_else(||x.to_string())).collect::<Vec<_>>();let neg=a["negative"]==true;if args.len()==2{match p.as_str(){"source contains"=>format!("{} {}contains {} in the source projection",args[0],if neg{"does not "}else{""},args[1]),"source points to"=>format!("the depicted connection {}points from {} to {}",if neg{"does not "}else{""},args[0],args[1]),"source connection direction unresolved"=>format!("{} and {} have a possible depicted connection whose direction is unresolved",args[0],args[1]),"source has part"=>format!("{} {}has {} as a represented part",args[0],if neg{"does not "}else{""},args[1]),"instance of"|"type"=>format!("{} {}represents {}",args[0],if neg{"does not "}else{""},args[1]),"source before"=>format!("{} {}precedes {} in the source clock",args[0],if neg{"does not "}else{""},args[1]),"left of"=>format!("{} is {}to the left of {}",args[0],if neg{"not "}else{""},args[1]),"above"=>format!("{} is {}above {}",args[0],if neg{"not "}else{""},args[1]),"overlaps"=>format!("{} {}overlaps {}",args[0],if neg{"does not "}else{""},args[1]),"disjoint"=>format!("{} is {}separate from {}",args[0],if neg{"not "}else{""},args[1]),_=>format!("{} {}has the relation ‘{}’ to {}",args[0],if neg{"does not "}else{""},p,args[1])}}else{format!("{}{} involving {}",if neg{"not "}else{""},p,args.join(", "))}}
+fn surface_atom(scene:&Value,a:&Value)->Value{
+ fn surface(scene:&Value,x:&mut Value){if crate::cognition::semantic::variable(x).is_some(){return;}if let Some(id)=x.as_str().filter(|id|valid(&scene["occurrences"][*id])){*x=json!(role_text(scene,id));}
+ else if let Some(a)=x.as_array_mut(){for v in a{surface(scene,v);}}
+ else if let Some(o)=x.as_object_mut(){for v in o.values_mut(){surface(scene,v);}}}
+ let mut b=a.clone();if let Some(args)=b["arguments"].as_array_mut(){for x in args{surface(scene,x);}}b
+}
+fn term_text(x:&Value)->String{match x{Value::String(s)=>s.clone(),Value::Array(v)=>format!("({})",v.iter().map(term_text).collect::<Vec<_>>().join("; ")),Value::Object(o)=>o.iter().map(|(k,v)|format!("{}: {}",k.replace('_'," "),term_text(v))).collect::<Vec<_>>().join("; "),_=>x.to_string()}}
+/// Reuse native typed state-transition argument structure to express an
+/// arbitrary observed or predicted mechanism without exposing raw role
+/// arrays as JSON or asserting a physical cause.
+fn structured_state_transition_surface(a:&Value)->Option<String>{
+ let p=a["predicate"].as_str()?;let args=a["arguments"].as_array()?;
+ let (prediction,antecedent,consequence)=match p{"source_original_contrastive_state_transition_association"|"source_original_contrastive_state_transition_candidate" if args.len()==6=>(false,4usize,5usize),"source_original_conditional_transition_mechanism_prediction" if args.len()==5=>(true,3usize,4usize),_=>return None};
+ if a["negative"]==true{return None;}
+ let state=|i:usize|->Option<(String,String,String)>{
+  let t=args[i].as_array().filter(|t|t.len()==4)?;let mut predicate=t[0].as_str()?.replace(['_','-']," ");if let Some(literal)=t[1].as_str().filter(|v|!v.is_empty()){predicate.push_str(" for ");predicate.push_str(literal);}
+  Some((predicate,term_text(&t[2]),term_text(&t[3])))
+ };
+ let (p,before,after)=state(antecedent)?;let(q,old,new)=state(consequence)?;
+ let first=format!("{} for {} changes from ‘{}’ to ‘{}’ at {}",p,term_text(&args[0]),before,after,term_text(&args[1]));
+ if prediction{Some(format!("given that {first}, the conditionally predicted later {} for {} is ‘{}’ rather than the current ‘{}’; its actual later state is not observed",q,term_text(&args[2]),new,old))}
+ else{Some(format!("{first}; in the observed sequence, {} for {} then changes from ‘{}’ to ‘{}’ at {}. This is a source-state association, not proof of a physical cause",q,term_text(&args[2]),old,new,term_text(&args[3])))}
+}
+fn fallback(a:&Value)->String{if let Some(text)=structured_state_transition_surface(a){return text;}let p=a["predicate"].as_str().unwrap_or("relation").replace('_'," ");let args=a["arguments"].as_array().into_iter().flatten().map(term_text).collect::<Vec<_>>();let neg=a["negative"]==true;if args.len()==2{match p.as_str(){"source contains"=>format!("{} {}contains {} in the source projection",args[0],if neg{"does not "}else{""},args[1]),"source points to"=>format!("the depicted connection {}points from {} to {}",if neg{"does not "}else{""},args[0],args[1]),"source connection direction unresolved"=>format!("{} and {} have a possible depicted connection whose direction is unresolved",args[0],args[1]),"source has part"=>format!("{} {}has {} as a represented part",args[0],if neg{"does not "}else{""},args[1]),"instance of"|"type"=>format!("{} {}represents {}",args[0],if neg{"does not "}else{""},args[1]),"source before"=>format!("{} {}precedes {} in the source clock",args[0],if neg{"does not "}else{""},args[1]),"left of"=>format!("{} is {}to the left of {}",args[0],if neg{"not "}else{""},args[1]),"above"=>format!("{} is {}above {}",args[0],if neg{"not "}else{""},args[1]),"overlaps"=>format!("{} {}overlaps {}",args[0],if neg{"does not "}else{""},args[1]),"disjoint"=>format!("{} is {}separate from {}",args[0],if neg{"not "}else{""},args[1]),_=>format!("{} {}has the relation ‘{}’ to {}",args[0],if neg{"does not "}else{""},p,args[1])}}else{format!("{}{} involving {}",if neg{"not "}else{""},p,args.join(", "))}}
 /// Reconstruct n-ary source-attributed event meaning only from exact
 /// current goal-conditioned premises within one source scope and world.
 /// Semantic event IDs remain local abstractions, not physical identity.
@@ -50,7 +89,9 @@ pub(super) fn render(s:&Interaction,scene:&Value,row:&Value,cl:&Clause,focus:&BT
  // with no claim for this component; absence is not agreement.
  worlds.extend(scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten().filter_map(|w|w["conditionalSceneInterpretationId"].as_str().map(str::to_owned)));
  let participants=moves.iter().flat_map(|m|m.roles.iter().cloned()).collect::<BTreeSet<_>>();
- let lex=Lexicon::acquire(scene,&participants,&worlds);
+ let mut reference_work=(*remaining/4).max(1).min(*remaining);let before_reference=reference_work;
+ let lex=Lexicon::acquire(scene,&participants,&worlds,&mut reference_work,grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12,c)?;
+ *remaining=remaining.saturating_sub(before_reference.saturating_sub(reference_work));
  let joint_complete=scene["actualJointSceneInference"]["allAlternativeDomainsIndependentlyExcludedAndSolved"]==true&&
      scene["actualJointSceneInference"]["actualAlternativeInterpretationsDeferredFromPresentation"].as_u64().unwrap_or(1)==0;
  let move_refs=moves.iter().collect::<Vec<_>>();
@@ -59,20 +100,29 @@ pub(super) fn render(s:&Interaction,scene:&Value,row:&Value,cl:&Clause,focus:&BT
  let before_planning=planning_work;
  let plan=source_native_explanation_discourse::plan(&move_refs,&fits,focus,relevant,cl,&mut planning_work,c)?;
  *remaining=remaining.saturating_sub(before_planning.saturating_sub(planning_work));
- let mut text=Vec::<String>::new();let mut receipts=Vec::new();let mut presented_goals=BTreeSet::<usize>::new();
+ let mut text=Vec::<String>::new();let mut receipts=Vec::new();let mut presented_goals=BTreeSet::<usize>::new();let mut reference_receipts=BTreeMap::<String,Value>::new();let mut reference_bytes=0u64;let mut reference_deferred_count=0usize;
  let budget=(cl.text.chars().count().saturating_mul(8).max(900)).min((grant["memoryBytes"].as_u64().unwrap_or(64<<20)/16384).max(512)as usize);
  let mut used=0usize;let mut native_work=(*remaining).min(grant["work"].as_u64().unwrap_or(10000)/12);
  let mut surfaced=BTreeSet::new();
  for item in plan{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source component discourse".into());}
   let m=&moves[item.index];let fit=source_native_explanation_discourse::best(&fits[item.index]);
-  let surface=lex.realize_atom(scene,&m.atom,&m.worlds,m.atom["predicate"]=="instance_of"||m.atom["predicate"]=="type");
+  let class_subject=m.atom["predicate"]=="instance_of"||m.atom["predicate"]=="type";
+  let surface=lex.realize_atom(scene,&m.atom,&m.worlds,class_subject);
+  let mut reference_ids=vec![];let mut required_handles=BTreeSet::<String>::new();let mut reference_deferred=false;
+  for id in &m.roles{let raw=class_subject&&m.atom["arguments"][0]==*id;let proof=lex.reference_evidence(scene,id,&m.worlds,raw);
+      if let(Some(h),Some(t))=(proof["actualStableSourceOccurrenceReference"].as_str(),proof["actualSourceReferentExpression"].as_str()){
+          if t.contains(h){required_handles.insert(h.to_owned());}
+      }
+      let key=digest(&proof);reference_ids.push(key.clone());
+      if !reference_receipts.contains_key(&key){let size=crate::cognition::engineering::resident_bytes(&proof)?.saturating_mul(2);if reference_bytes.saturating_add(size)<=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{reference_bytes+=size;reference_receipts.insert(key,proof);}else{reference_deferred=true;reference_deferred_count=reference_deferred_count.saturating_add(1);}}
+  }
   let mut native=false;let mut presented=false;let mut compact_surface=Value::Null;
   if item.connection!=Connection::Duplicate&&used<budget{
    let mut claim=m.event_frame.as_ref().map(|f|event_surface(scene,f,&lex,&m.worlds)).unwrap_or_else(||fallback(&surface));
    if m.event_frame.is_none()&&native_work>=256&&used+claim.len()<budget&&!m.atom["predicate"].as_str().is_some_and(|p|p.starts_with("source_")){
     let mut local=grant.clone();let amount=native_work.min(1000);native_work-=amount;*remaining=remaining.saturating_sub(amount);local["work"]=json!(amount);
-    match crate::cognition::workspace::dialogue::realize_document_conclusion(s,&surface,&local,c){Ok(Some(v))if !v.trim().is_empty()=>{claim=v;native=true;},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),_=>{}}
+    match crate::cognition::workspace::dialogue::realize_document_conclusion(s,&surface,&local,c){Ok(Some(v))if !v.trim().is_empty()&&required_handles.iter().all(|h|v.contains(h))=>{claim=v;native=true;},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),_=>{}}
    }
    let compared_all_worlds=!worlds.is_empty()&&m.worlds==worlds&&joint_complete&&deferred==0&&row["actualSourceComponentSearchComplete"]==true;
    let qualification=match m.kind{
@@ -119,14 +169,14 @@ pub(super) fn render(s:&Interaction,scene:&Value,row:&Value,cl:&Clause,focus:&BT
       "actualCompatibleSourceInterpretationIds":m.worlds,
       "actualSameClaimAcrossComparedWorlds":!worlds.is_empty()&&m.worlds==worlds&&joint_complete&&deferred==0&&row["actualSourceComponentSearchComplete"]==true,
       "actualEpistemicDiscourseKind":m.kind,"actualOriginalNativeGoalGeometricAndSemanticFit":fit.receipt(),
-      "actualNativeDiscourseConnection":item.connection.label(),"actualNativeInferencePremiseGroups":m.support,
+      "actualNativeDiscourseConnection":item.connection.label(),"actualNativeInferencePremiseGroups":m.support,"actualOriginalReferentExpressionProofDigests":reference_ids,"actualUniqueSourceReferenceHandlePreservationRequired":required_handles,"actualSourceReferenceProofReceiptDeferred":reference_deferred,
       "actualNativeSurfaceRealizerUsed":native, "actualConclusionInCompactSurface":presented,"actualCompactSourceClaimText":compact_surface,
       "actualOpposingSourceEvidenceRetained":m.counter,"actualConditionalExplanationPrerequisiteSurface":m.conditions,
       "actualOriginalSourceEventFrame":m.event_frame}));
  }
  let unresolved=cl.native["atoms"].as_array().into_iter().flatten().enumerate().filter(|(i,a)|a["arguments"].as_array().is_some_and(|x|!x.is_empty())&&!presented_goals.contains(i)).map(|(_,a)|a.clone()).collect::<Vec<_>>();
  if deferred>0{text.push("Additional distinct source claims remain deferred or in the detailed source proof.".into());}
- Ok((text.join(" "),json!({"actualSourceComponentCommunicativeMoves":receipts,
+ Ok((text.join(" "),json!({"actualSourceComponentCommunicativeMoves":receipts,"actualExactNativeSourceReferentExpressionInventory":reference_receipts,"actualSourceReferenceExpressionEvidenceDeferredCount":reference_deferred_count,
      "actualNativeSourceGoalClaimsStillUnresolved":unresolved,
      "actualPresentedNativeGoalAtomOrdinals":presented_goals,
      "actualDeferredDistinctSourceClaims":deferred,"actualOriginalSourceScopePreserved":true,

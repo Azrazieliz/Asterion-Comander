@@ -5,6 +5,8 @@
 //! categories. Select an actual answer, preserve its ordered participants,
 //! connect its evidence, and explicitly contrast competing interpretations.
 use super::*;
+use std::cell::RefCell;
+#[path="source_native_referential_individuation.rs"]mod individuation;
 
 fn norm(v:&str)->String{words(v).join(" ")}
 fn bounded_name(v:&str)->bool{
@@ -15,39 +17,63 @@ struct Referent {
     original:BTreeSet<String>,
     selected:BTreeMap<String,BTreeSet<String>>,
 }
-pub(super) struct Lexicon{roles:BTreeMap<String,Referent>,worlds:BTreeSet<String>}
+pub(super) struct Lexicon{roles:BTreeMap<String,Referent>,worlds:BTreeSet<String>,references:individuation::Index,reference_cache:RefCell<(u64,BTreeMap<(String,BTreeSet<String>,bool),(String,Value)>)>,reference_memory:u64}
 impl Lexicon{
-    pub(super) fn acquire(scene:&Value,participants:&BTreeSet<String>,worlds:&BTreeSet<String>)->Self{
-        let mut roles=BTreeMap::<String,Referent>::new();
+    pub(super) fn acquire(scene:&Value,participants:&BTreeSet<String>,worlds:&BTreeSet<String>,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Self,String>{
+        let mut roles=BTreeMap::<String,Referent>::new();let mut complete=true;let mut bytes=0u64;
+        let original_names=|o:&Value|o["sourceCues"].as_array().into_iter().flatten().filter_map(|c|{
+            let name=c["text"].as_str().filter(|v|bounded_name(v))?;
+            (crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,c)&&c["sourceFacts"].as_array().is_some_and(|x|!x.is_empty())&&
+                c["authority"].as_str().is_some_and(|a|!["hypothesis","conditional","candidate","model","prior"].iter().any(|s|a.contains(s)))).then(||name.to_owned())
+        }).collect::<BTreeSet<_>>();
+        let mut wanted=BTreeSet::<String>::new();
+        // Always preserve actual participants. The additional inventory is
+        // source referent competition, not permission to promote every
+        // observer label to a new visual subject.
         for id in participants{
+            if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source referent inventory".into());}
             let o=&scene["occurrences"][id];if !valid(o){continue;}
-            let entry=roles.entry(id.clone()).or_default();
-            for c in o["sourceCues"].as_array().into_iter().flatten(){
-                let Some(name)=c["text"].as_str().filter(|v|bounded_name(v))else{continue;};
-                if !crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,c)||
-                    c["sourceFacts"].as_array().is_none_or(Vec::is_empty)||
-                    c["authority"].as_str().is_none_or(|a|["hypothesis","conditional","candidate","model","prior"].iter().any(|s|a.contains(s))){continue;}
-                entry.original.insert(name.into());
-            }
+            let names=original_names(o);wanted.extend(names.iter().map(|n|individuation::name_key(n)));
+            roles.entry(id.clone()).or_default().original=names;
         }
-        // Only names selected by an actual current interpretation and with
-        // their own source witnesses can ground a conditional referent.
         let candidates=scene["conceptCandidates"].as_array().into_iter().flatten()
             .filter_map(|row|row["id"].as_str().map(|id|(id,row))).collect::<BTreeMap<_,_>>();
-        for w in scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten(){
-            let Some(wid)=w["conditionalSceneInterpretationId"].as_str().filter(|v|worlds.contains(*v))else{continue;};
-            for r in w["actualRoleAssignments"].as_array().into_iter().flatten(){
-                let (Some(id),Some(cid))=(r["actualSourceOccurrenceId"].as_str(),
-                    r["conditionalChosenSourceRoleCandidateId"].as_str())else{continue;};
-                if !participants.contains(id){continue;}
-                let Some(candidate)=candidates.get(cid)else{continue;};
-                let Some(name)=candidate["phrase"].as_str().filter(|v|bounded_name(v))else{continue;};
-                if !valid(&scene["occurrences"][id])||candidate["occurrence"]!=id||
-                    candidate["sourceFacts"].as_array().is_none_or(Vec::is_empty){continue;}
-                roles.entry(id.into()).or_default().selected.entry(wid.into()).or_default().insert(name.into());
-            }
+        // Acquire all actual participant names before inspecting the other
+        // roles, so the complete matching-only candidate inventory needs
+        // no large temporary table and does not exhaust effort on unrelated
+        // source labels.
+        let assignments=||scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten().filter_map(move |w|{
+            let wid=w["conditionalSceneInterpretationId"].as_str().filter(|v|worlds.contains(*v))?;Some((wid,w))
+        }).flat_map(|(wid,w)|w["actualRoleAssignments"].as_array().into_iter().flatten().filter_map(move |r|{
+            Some((wid,r["actualSourceOccurrenceId"].as_str()?,r["conditionalChosenSourceRoleCandidateId"].as_str()?))
+        }));
+        for (wid,id,cid) in assignments().filter(|(_,id,_)|participants.contains(*id)){
+            let Some(candidate)=candidates.get(cid)else{continue;};let Some(name)=candidate["phrase"].as_str().filter(|v|bounded_name(v))else{continue;};
+            if !valid(&scene["occurrences"][id])||candidate["occurrence"]!=id||candidate["sourceFacts"].as_array().is_none_or(Vec::is_empty){continue;}
+            wanted.insert(individuation::name_key(name));roles.entry(id.into()).or_default().selected.entry(wid.into()).or_default().insert(name.into());
         }
-        Self{roles,worlds:worlds.clone()}
+        for (wid,id,cid) in assignments().filter(|(_,id,_)|!participants.contains(*id)){
+            if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source referent alternatives".into());}
+            let Some(candidate)=candidates.get(cid)else{continue;};let Some(name)=candidate["phrase"].as_str().filter(|v|bounded_name(v)&&wanted.contains(&individuation::name_key(v)))else{continue;};
+            if !valid(&scene["occurrences"][id])||candidate["occurrence"]!=id||candidate["sourceFacts"].as_array().is_none_or(Vec::is_empty){continue;}
+            if *work==0{complete=false;continue;}*work-=1;
+            let size=(id.len()+wid.len()+name.len())as u64+64;if bytes.saturating_add(size)>memory/4{complete=false;continue;}bytes+=size;
+            roles.entry(id.into()).or_default().selected.entry(wid.into()).or_default().insert(name.into());
+        }
+        // Competing exact source labels elsewhere in the current scene or
+        // active source interpretation must participate in disambiguation.
+        // Leave resource-deferred referents explicitly unresolved.
+        for(id,o)in scene["occurrences"].as_object().into_iter().flatten(){
+            if participants.contains(id)||!valid(o){continue;}
+            if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source referent alternatives".into());}
+            let names=original_names(o).into_iter().filter(|n|wanted.contains(&individuation::name_key(n))).collect::<BTreeSet<_>>();
+            if names.is_empty(){continue;}if *work==0{complete=false;continue;}*work-=1;
+            let size=names.iter().map(|n|n.len()as u64+64).sum::<u64>().saturating_add(id.len()as u64+128);
+            if bytes.saturating_add(size)>memory/3{complete=false;continue;}bytes+=size;
+            roles.entry(id.clone()).or_default().original=names;
+        }
+        let references=individuation::Index::build(scene,&roles,participants,worlds,complete,work,memory.saturating_sub(bytes),c)?;
+        Ok(Self{roles,worlds:worlds.clone(),references,reference_cache:RefCell::new((0,BTreeMap::new())),reference_memory:memory/4})
     }
     fn names(&self,id:&str,worlds:&BTreeSet<String>)->(BTreeSet<String>,BTreeSet<String>,bool){
         let Some(r)=self.roles.get(id)else{return(BTreeSet::new(),BTreeSet::new(),false);};
@@ -56,30 +82,39 @@ impl Lexicon{
         let complete=!scope.is_empty()&&scope.iter().all(|w|r.selected.get(w).is_some_and(|x|!x.is_empty()));
         (r.original.clone(),selected,complete)
     }
-    pub(super) fn reference(&self,scene:&Value,id:&str,worlds:&BTreeSet<String>)->String{
+    fn base_reference(&self,scene:&Value,id:&str,worlds:&BTreeSet<String>)->(String,Option<String>){
         let (original,selected,complete)=self.names(id,worlds);
-        if original.len()==1{
-            return original.iter().next().cloned().unwrap_or_default();
-        }
+        if original.len()==1{let n=original.first().cloned().unwrap_or_default();return (n.clone(),Some(n));}
         let anchor=role_text(scene,id);
-        if selected.len()==1&&complete{
-            let name=selected.iter().next().cloned().unwrap_or_default();
-            // The description is conditional, even if an observation's
-            // selected semantic role agrees in every retained interpretation.
-            return format!("the source region interpreted as {name}");
-        }
+        if selected.len()==1&&complete{let name=selected.first().cloned().unwrap_or_default();return (format!("the source region interpreted as {name}"),Some(name));}
         if selected.len()>1{
             let alternatives=selected.iter().take(3).cloned().collect::<Vec<_>>().join(" or ");
-            return format!("{anchor} (possibly {alternatives}{})",if selected.len()>3{" or another role"}else{""});
+            return (format!("{anchor} (possibly {alternatives}{})",if selected.len()>3{" or another role"}else{""}),None);
         }
-        anchor
+        (anchor,None)
     }
-    fn fit_name(&self,id:&str,expected:&str,worlds:&BTreeSet<String>)->FitName{
+    fn reference_description(&self,scene:&Value,id:&str,worlds:&BTreeSet<String>,raw:bool)->(String,Value){
+        let key=(id.into(),worlds.clone(),raw);if let Some(v)=self.reference_cache.borrow().1.get(&key){return v.clone();}
+        let(base,name)=self.base_reference(scene,id,worlds);let v=self.references.describe(scene,id,&base,name.as_deref(),worlds,&self.roles,raw);
+        let size=crate::cognition::engineering::resident_bytes(&v.1).unwrap_or(u64::MAX).saturating_mul(2).saturating_add(v.0.len()as u64);
+        let mut cache=self.reference_cache.borrow_mut();if cache.0.saturating_add(size)<=self.reference_memory{cache.0+=size;cache.1.insert(key,v.clone());}v
+    }
+    pub(super) fn reference_evidence(&self,scene:&Value,id:&str,worlds:&BTreeSet<String>,raw:bool)->Value{self.reference_description(scene,id,worlds,raw).1}
+    pub(super) fn reference(&self,scene:&Value,id:&str,worlds:&BTreeSet<String>)->String{self.reference_description(scene,id,worlds,false).0}
+    fn fit_name(&self,scene:&Value,id:&str,expected:&str,worlds:&BTreeSet<String>)->FitName{
         let (original,selected,complete)=self.names(id,worlds);
-        let target=norm(expected);
-        if original.iter().any(|name|norm(name)==target){return if original.len()==1{FitName::Exact}else{FitName::Ambiguous};}
-        let matches=selected.iter().any(|name|norm(name)==target);
-        if matches{return if selected.len()==1&&complete{FitName::Conditional}else{FitName::Ambiguous};}
+        let matching=original.iter().filter(|name|individuation::same_name(name,expected)).collect::<Vec<_>>();
+        let selected_match=selected.iter().any(|name|individuation::same_name(name,expected));
+        if !matching.is_empty()||selected_match{
+            // The label may be source-exact but the referenced occurrence
+            // still ambiguous. Only exact same-projection witnesses or
+            // qualified current original recurrence exclude alternatives.
+            let ambiguity=self.references.ambiguity(scene,id,expected,worlds);
+            if ambiguity>=2{return FitName::Ambiguous;}
+            if !matching.is_empty(){if original.len()!=1{return FitName::Ambiguous;}
+                return if ambiguity==0&&individuation::exact_name_match(matching[0],expected){FitName::Exact}else{FitName::Conditional};}
+            return if selected.len()==1&&complete{FitName::Conditional}else{FitName::Ambiguous};
+        }
         if original.len()==1||complete&&!selected.is_empty(){FitName::Mismatch}else{FitName::Unknown}
     }
     pub(super) fn realize_atom(&self,scene:&Value,a:&Value,worlds:&BTreeSet<String>,self_class:bool)->Value{
@@ -87,8 +122,9 @@ impl Lexicon{
         // identical displayed label. A class claim must not name its subject
         // with that same candidate class, making the utterance tautological.
         fn substitute(lex:&Lexicon,scene:&Value,v:&mut Value,worlds:&BTreeSet<String>,raw:bool){
+            if crate::cognition::semantic::variable(v).is_some(){return;}
             if let Some(id)=v.as_str().filter(|id|valid(&scene["occurrences"][*id])){
-                *v=json!(if raw{role_text(scene,id)}else{lex.reference(scene,id,worlds)});
+                *v=json!(if raw{lex.reference_description(scene,id,worlds,true).0}else{lex.reference(scene,id,worlds)});
             }else if let Some(a)=v.as_array_mut(){for x in a{substitute(lex,scene,x,worlds,false);}}
             else if let Some(o)=v.as_object_mut(){for x in o.values_mut(){substitute(lex,scene,x,worlds,false);}}
         }
@@ -144,13 +180,13 @@ fn compare(scene:&Value,lex:&Lexicon,q:&Value,v:&Value,worlds:&BTreeSet<String>,
     }
     let(Some(a),Some(b))=(q.as_str(),v.as_str())else{fit.mismatch+=1;return;};
     if valid(&scene["occurrences"][b]){
-        match lex.fit_name(b,a,worlds){
+        match lex.fit_name(scene,b,a,worlds){
             FitName::Exact=>fit.exact+=1,
             FitName::Conditional=>fit.conditional+=1,
             FitName::Unknown|FitName::Ambiguous=>fit.unresolved+=1,
             FitName::Mismatch=>fit.mismatch+=1,
         }
-    }else if norm(a)==norm(b){fit.exact+=1;}
+    }else if individuation::same_name(a,b){if individuation::exact_name_match(a,b){fit.exact+=1;}else{fit.conditional+=1;}}
     else if a.starts_with("event:")&&b.starts_with("source-semantic-event:"){fit.unresolved+=1;}
     else{fit.mismatch+=1;}
 }

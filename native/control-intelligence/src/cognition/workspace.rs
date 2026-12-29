@@ -2572,6 +2572,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     s.live_acoustic_source=if s.phase=="deleted"{Value::Null}else{match live_ordinary_voice_source::admit(&s,q){Ok(v)=>v,Err(e)if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED")=>Value::Null,Err(e)=>return Err(e)}};
     let host_identity=if q["cacheContinuation"]==true&&q["requestId"].as_str().is_some_and(|id|!id.is_empty()){Some(digest("control.interaction.native-syntax-scope",&json!([q["requestId"],s.source,s.id,s.input_bindings.get("text"),s.input_bindings.get("model"),s.input_bindings.get("reviewedSources"),s.input_bindings.get("discourse")]))?)}else{None};
     let _native_working_context=dialogue::native_working_context_scope();
+    let _local_proof_scope=objective_executive::local_proof_request_scope();
     let mut syntax_scope=if let Some(id)=&host_identity{control_language_structure::joint_structure::exact_host_request_scope(id,q.get("checkpointReference").is_some())}else{control_language_structure::joint_structure::request_scope()};
     let _current_qualified_role_scope=control_language_structure::joint_structure::qualified_role_scope(&s.text,s.evidence.current_qualified_native_role_priors(&s.text)?);
     let _visual_graph_request_scope=visual_context_graph::request_scope();
