@@ -14,6 +14,8 @@ import java.util.function.BooleanSupplier;
  * encrypted project store owns originals. The native workspace receives
  * exact temporary evidence; a browser page or document cannot issue commands. */
 final class ControlReviewedEvidence {
+    private static final String REPRESENTATION_HISTORY="native-context-representation-history";
+    private record RepresentationLease(String project,String conversation,String recordId,String archiveDigest){boolean current(Context app)throws Exception{JSONObject archive=ControlAssistantMemory.currentContextRepresentationArchive(app,project,conversation,recordId);return archive!=null&&archiveDigest.equals(ControlCognitiveTasks.requestSha256(archive));}}
     private record Pin(String project,String id,String sha256,int ordinal,int start,int end,String passageDigest){
         Pin(String project,String id,String sha256){this(project,id,sha256,-1,-1,-1,"");}
         boolean historicalOwner(){return ordinal==-2;}
@@ -41,6 +43,7 @@ final class ControlReviewedEvidence {
         for(int i=0;work!=null&&i<work.length();i++){
             JSONObject row=work.optJSONObject(i);if(row!=null&&Boolean.TRUE.equals(row.opt("automatic")))return true;
         }
+        JSONArray backing=receipt==null?null:receipt.optJSONArray("backing");for(int i=0;backing!=null&&i<backing.length();i++)if(REPRESENTATION_HISTORY.equals(backing.optString(i)))return true;
         return false;
     }
     /** Only source identities survive a delivered turn. No original text or
@@ -53,12 +56,17 @@ final class ControlReviewedEvidence {
         private final java.util.Set<String> automaticWork;private final java.util.Map<String,JSONArray> retainedExperiences;
         private final java.util.List<ControlWorkEvidence.StatusLease> statuses;
         private final java.util.List<ControlConnectionEvidence.Lease> connections;
+        private final java.util.List<RepresentationLease> representationLeases;private final boolean representationHistory;
         Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories,
                    java.util.List<ControlWorkEvidence.Lease> work,java.util.Set<String> automaticWork,
-                   java.util.List<ControlWorkEvidence.StatusLease> statuses,java.util.List<ControlConnectionEvidence.Lease> connections,java.util.Map<String,JSONArray> retainedExperiences){
+                   java.util.List<ControlWorkEvidence.StatusLease> statuses,java.util.List<ControlConnectionEvidence.Lease> connections,java.util.Map<String,JSONArray> retainedExperiences,java.util.List<RepresentationLease> representationLeases,boolean representationHistory){
             this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);
-            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);this.retainedExperiences=java.util.Map.copyOf(retainedExperiences);this.statuses=java.util.List.copyOf(statuses);this.connections=java.util.List.copyOf(connections);
+            this.work=java.util.List.copyOf(work);this.automaticWork=java.util.Set.copyOf(automaticWork);this.retainedExperiences=java.util.Map.copyOf(retainedExperiences);this.statuses=java.util.List.copyOf(statuses);this.connections=java.util.List.copyOf(connections);this.representationLeases=java.util.List.copyOf(representationLeases);this.representationHistory=representationHistory;
         }
+        /** Retained answers depend on their exact original source leases,
+         * not on the archive's future active-slot decision. Live execution
+         * still checks the exact archive before delivery. */
+        Validation historicalView(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections,retainedExperiences,java.util.List.of(),representationHistory);}
         JSONArray durableProjectPins()throws Exception{
             JSONArray out=new JSONArray();
             for(Pin pin:pins)out.put(pin.receipt());
@@ -89,7 +97,7 @@ final class ControlReviewedEvidence {
             // completed Work receipt. It cannot be restored as current
             // state from encrypted history after the conversation closes.
             if(statusObservation())throw new SecurityException("live_status_not_durable");
-            JSONArray repo=new JSONArray();java.util.TreeSet<String> backing=new java.util.TreeSet<>();
+            JSONArray repo=new JSONArray();java.util.TreeSet<String> backing=new java.util.TreeSet<>();if(representationHistory)backing.add(REPRESENTATION_HISTORY);
             for(ControlRepositoryEvidence.Lease lease:repositories){
                 repo.put(repositoryPin(lease));
                 JSONArray refs=lease.request().getJSONArray("repositoryReferences");
@@ -116,11 +124,12 @@ final class ControlReviewedEvidence {
         boolean connectionObservation(){return !connections.isEmpty();}
         boolean statusObservation(){return !statuses.isEmpty()||connectionObservation();}
         boolean statusStillCurrent(){for(ControlWorkEvidence.StatusLease state:statuses)if(!state.stateCurrent())return false;for(ControlConnectionEvidence.Lease state:connections)if(!state.stateCurrent())return false;return true;}
-        boolean automatic(){return statusObservation()||!automaticWork.isEmpty()||pins.stream().anyMatch(Pin::automatic);}
+        boolean automatic(){return representationHistory||statusObservation()||!automaticWork.isEmpty()||pins.stream().anyMatch(Pin::automatic);}
         boolean current(){
             try{for(Pin pin:pins)if(!pin.current(app))return false;
                 for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;
-                if((!automaticWork.isEmpty()||statusObservation())&&!ControlAssistantPreferences.reuseHistory(app))return false;
+                if((representationHistory||!automaticWork.isEmpty()||statusObservation())&&!ControlAssistantPreferences.reuseHistory(app))return false;
+                for(RepresentationLease lease:representationLeases)if(!lease.current(app))return false;
                 for(ControlWorkEvidence.StatusLease state:statuses)if(!state.current())return false;
                 for(ControlWorkEvidence.Lease item:work){
                     if(!item.current())return false;
@@ -192,7 +201,8 @@ final class ControlReviewedEvidence {
             if(!row.getString("sourceRoot").equals(admission.evidence().opt("sourceRoot")))throw new SecurityException("reviewed_work_context_changed");
             work.add(admission.lease());if(automatic)automaticWork.add(admission.lease().id());
         }
-        Validation validation=new Validation(app,pins,repositories,work,automaticWork,java.util.List.of(),java.util.List.of(),retainedExperiences);
+        boolean representationHistory=false;JSONArray backing=receipt.getJSONArray("backing");for(int i=0;i<backing.length();i++)if(REPRESENTATION_HISTORY.equals(backing.getString(i)))representationHistory=true;
+        Validation validation=new Validation(app,pins,repositories,work,automaticWork,java.util.List.of(),java.util.List.of(),retainedExperiences,java.util.List.of(),representationHistory);
         String exact=ControlCognitiveTasks.requestSha256(receipt);
         if(!validation.current()||(!exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins()))&&
             !exact.equals(ControlCognitiveTasks.requestSha256(validation.durableContinuationPins(false)))))
@@ -206,6 +216,7 @@ final class ControlReviewedEvidence {
     private final HashSet<String> automaticWork=new HashSet<>();private final java.util.HashMap<String,JSONArray> retainedExperiences=new java.util.HashMap<>();
     private final ArrayList<ControlWorkEvidence.StatusLease> statuses=new ArrayList<>();
     private final ArrayList<ControlConnectionEvidence.Lease> connections=new ArrayList<>();
+    private final ArrayList<RepresentationLease> representationLeases=new ArrayList<>();private boolean representationHistory;
     private final HashSet<String> roots=new HashSet<>();
     private final HashSet<String> independentVisualAttachmentIdentities=new HashSet<>();
     private final ArrayList<android.net.Uri> transientVisualSourceGrants=new ArrayList<>();
@@ -426,6 +437,22 @@ final class ControlReviewedEvidence {
         return content.equals(actual)&&ControlAssistantPreferences.reuseHistory(app);
     }
     static boolean ordinaryComparisonSourcesCurrent(Context app,String project,JSONObject archive)throws Exception{return !ordinaryComparisonPins(app,project,archive).isEmpty();}
+    /** Admit the archived computation only as a pure value-free hypothesis.
+     * Exact originally selected documents and Work remain dependency leases,
+     * not new current facts or original invocation arguments. */
+    boolean automaticContextRepresentations(String project,String conversation,ControlCognitionRuntime.ContextRepresentationRecall recalled,BooleanSupplier cancelled)throws Exception{
+        if(recalled==null||!ControlAssistantPreferences.reuseHistory(app))return false;boolean partial=recalled.partial();var cache=new ControlNativeContextRepresentationArchive.ValidationCache();
+        for(JSONObject offered:recalled.archives()){if(cancelled.getAsBoolean())throw new InterruptedException("reviewed representation recall cancelled");try{
+            String id=offered.getString("recordId");JSONObject current=ControlAssistantMemory.currentContextRepresentationArchive(app,project,conversation,id);if(current==null||!ControlCognitiveTasks.requestSha256(offered).equals(ControlCognitiveTasks.requestSha256(current))){partial=true;continue;}var opened=ControlNativeContextRepresentationArchive.reopen(app,project,conversation,current,cache);if(opened==null){partial=true;continue;}
+            JSONArray documents=current.getJSONArray("originalProjectSourcePins"),workPins=current.getJSONArray("originalWorkSourcePins");ArrayList<Pin> admittedPins=new ArrayList<>();for(int i=0;i<documents.length();i++){JSONObject row=documents.getJSONObject(i);Pin pin=row.has("ordinal")?new Pin(project,row.getString("id"),row.getString("sha256"),row.getInt("ordinal"),row.getInt("start"),row.getInt("end"),row.getString("passageDigest")):new Pin(project,row.getString("id"),row.getString("sha256"));admittedPins.add(pin);}
+            // Do not change the selection mode of an existing explicitly
+            // selected Work lease or manufacture a new automatic lease.
+            for(ControlWorkEvidence.Admission a:opened.workAdmissions()){ControlWorkEvidence.Lease lease=a.lease();JSONObject row=null;for(int i=0;i<workPins.length();i++){JSONObject p=workPins.getJSONObject(i);if(lease.id().equals(p.opt("taskId"))){row=p;break;}}if(row==null)throw new SecurityException("archived representation Work scope changed");boolean already=work.stream().anyMatch(x->x.id().equals(lease.id())&&x.digest().equals(lease.digest()));addWorkLease(lease);if(!already&&row.optBoolean("automatic")){automaticWork.add(lease.id());JSONArray ids=row.optJSONArray("qualifiedExperienceIds");if(ids!=null)retainedExperiences.put(lease.id(),ids);}}
+            for(Pin pin:admittedPins)if(!pins.contains(pin))pins.add(pin);JSONObject witness=opened.witness();String root="native-context-representation-archive:"+id;JSONObject body=new JSONObject().put("schema","asterion.control.host-revalidated-native-context-representation/1").put("sourceRoot",root).put("recordId",id).put("witness",witness).put("actualOriginalSourceRoots",new JSONArray(new java.util.TreeSet<>(opened.roots()))).put("actualOriginalRepresentationSourcesRevalidated",true).put("historicalValuesAreNotInvocationDefaults",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
+            String text=body.toString();if(roots.add(root))sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",witness.getString("witnessDigest")).put("sourceSha256",sha(text)).put("kind","typed-observation").put("text",text));representationLeases.add(new RepresentationLease(project,conversation,id,ControlCognitiveTasks.requestSha256(current)));representationHistory=true;
+        }catch(InterruptedException stopped){throw stopped;}catch(SecurityException|IllegalArgumentException|IllegalStateException unavailable){partial=true;}}
+        return partial;
+    }
     ControlCognitionRuntime.AutomaticWorkRecall automaticWork(String project,String conversation,ControlCognitionRuntime.AutomaticWorkRecall recalled,BooleanSupplier cancelled)throws Exception{
         if(recalled==null)return new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),false);
         if(recalled.sources().isEmpty()&&recalled.statuses().isEmpty()&&recalled.ordinaryComparisons().isEmpty())return recalled;
@@ -696,8 +723,8 @@ final class ControlReviewedEvidence {
         for(ControlWorkEvidence.Lease prior:work)if(prior.id().equals(lease.id())&&prior.digest().equals(lease.digest())&&prior.project().equals(lease.project())&&prior.conversation().equals(lease.conversation()))return;
         work.add(lease);
     }
-    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);retainedExperiences.putAll(prior.retainedExperiences);for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);for(ControlConnectionEvidence.Lease state:prior.connections)if(!connections.contains(state))connections.add(state);}}
-    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections,retainedExperiences);}
+    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);retainedExperiences.putAll(prior.retainedExperiences);representationHistory|=prior.representationHistory;for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);for(ControlConnectionEvidence.Lease state:prior.connections)if(!connections.contains(state))connections.add(state);}}
+    Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections,retainedExperiences,representationLeases,representationHistory);}
     boolean current(){try{for(android.net.Uri uri:transientVisualSourceGrants)if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;return validation().current();}catch(RuntimeException revoked){return false;}}
     void requireCurrent(){if(!current())throw new SecurityException("reviewed_source_revision_revoked");}
     static String summary(JSONObject response,int limit){

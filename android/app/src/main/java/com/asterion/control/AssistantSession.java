@@ -630,6 +630,17 @@ final class AssistantSession {
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){workRecall=new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),true);}
                 }
+                ControlCognitionRuntime.ContextRepresentationRecall representationRecall=null;
+                // Archived pure native competencies matter when there is a
+                // current original source to interpret, including an explicit
+                // document/visual selection which disables ordinary automatic
+                // document retrieval. No unrelated original bodies are opened.
+                if(automaticRetrieval&&!BrowserResearchText.PROJECT.equals(project)&&(reviewedTurn||!source.sourceId.isEmpty()||retrieved!=null&&!retrieved.passages().isEmpty())){
+                    try{representationRecall=ControlCognitionRuntime.get(app).contextRepresentationRecall(project,target.id,admittedPrompt,request::isCancelled);}
+                    catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){representationRecall=new ControlCognitionRuntime.ContextRepresentationRecall(java.util.List.of(),true);}
+                }
+                final ControlCognitionRuntime.ContextRepresentationRecall archivedRepresentations=representationRecall;
+                final boolean hasArchivedRepresentations=archivedRepresentations!=null&&!archivedRepresentations.archives().isEmpty();
                 ControlConnectionEvidence.Lease sampledConnection=null;
                 if(automaticLookup&&(priorValidation==null||!priorValidation.connectionObservation())){
                     try{
@@ -652,7 +663,7 @@ final class AssistantSession {
                 final boolean hasHistoricalOwner=historicalOriginalOwner!=null&&!historicalOriginalOwner.passages().isEmpty();
                 final String searchCoverage=automaticSources==null?"":automaticSources.coverage();
                 final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage)||(historicalOriginalOwner!=null&&historicalOriginalOwner.partial());
-                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||hasHistoricalOwner||connection!=null;
+                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||hasArchivedRepresentations||hasHistoricalOwner||connection!=null;
                 if(reviewedPath){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
@@ -672,6 +683,7 @@ final class AssistantSession {
                     final boolean initialSpecialistImageOnly=imageOnly&&initialPassages.isEmpty()&&!hasHistoricalOwner;
                     final ControlCognitionRuntime.AutomaticWorkRecall admittedAutomaticWork=hasAutomaticWork?evidence.automaticWork(project,target.id,automaticWork,request::isCancelled):new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),false);
                     if(admittedAutomaticWork.partial())incompleteWorkRecall.set(true);
+                    if(hasArchivedRepresentations&&evidence.automaticContextRepresentations(project,target.id,archivedRepresentations,request::isCancelled))incompleteWorkRecall.set(true);
                     if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
@@ -857,7 +869,7 @@ final class AssistantSession {
                             response.nativeResponseLanguage=answer.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=answer.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
                             if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
-                                reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
+                                reviewedCognition=nextContext;reviewedValidation=validation.historicalView();reviewedScope=scope;
                                 target.savedReviewedContinuation=retain?savedCandidate:null;
                                 response.reviewedResearchQuery=nativeSearch==null?"":nativeSearch;
                                 response.reviewedResearchQuestionSha256=nativeQuestionSha;

@@ -449,6 +449,7 @@ int shown=0;
             return rendered;
         }
         if(!outcome.valid())return new Reply("The returned native completion evidence did not match the original objective. No completed result or action is established.","unresolved",outcome,false);
+        JSONObject objectiveAnswers=result.optJSONObject("answers");if(objectiveAnswers!=null&&"source-qualified-adaptive-concept-inference".equals(objectiveAnswers.opt("status"))&&verifiedAdaptiveContextInference(result,objectiveAnswers)==null)return new Reply("The current conditional source inference could not be verified.","unresolved");
         boolean exactProposal=proposal&&outcome.awaitingAction();
         String text=rendered.text();
         String reassessed=ControlIntegrationServices.verifiedOriginalReassessmentText(result);
@@ -468,6 +469,34 @@ int shown=0;
             text+="\n\n"+outcome.fulfilled()+" of "+outcome.required()+" required parts established; the original objective is incomplete.";
         return new Reply(text,outcome.deliveryState(),outcome,exactProposal);
     }
+    /** Display the exact conditional native representation inference without
+     * presenting historical qualification as observed current world truth.
+     * Validate the original request, current source, masked peer computation
+     * and actual independently retained mechanism before returning its prose. */
+    private static String verifiedAdaptiveContextInference(JSONObject result,JSONObject answers){
+        try{
+            if(result==null||answers==null||!"source-qualified-adaptive-concept-inference".equals(answers.opt("status"))||!"answered".equals(result.opt("state"))||!"done".equals(result.opt("phase")))return null;
+            JSONObject receipt=answers.optJSONObject("actualConditionalSourceInferenceReceipt"),body=receipt==null?null:receipt.optJSONObject("body"),inference=answers.optJSONObject("actualCurrentInference"),q=inference==null?null:inference.optJSONObject("qualification"),p=inference==null?null:inference.optJSONObject("currentInference"),meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
+            if(body==null||p==null||q==null||meaning==null||grounding==null||!"asterion.control.native-context-conditional-inference/1".equals(body.opt("schema"))||!receipt.optString("digest").equals(ControlCognitiveTasks.requestSha256(body))||!body.optString("actualCurrentInferenceDigest").equals(ControlCognitiveTasks.requestSha256(inference))||!body.optString("actualIndependentRepresentationQualificationDigest").equals(ControlCognitiveTasks.requestSha256(q)))return null;
+            if(!"native-adapted-concept-source-inference".equals(meaning.opt("act"))||!body.optString("originalObjectiveSource").equals(meaning.opt("utteranceSource"))||!body.optString("originalObjectiveSource").equals(grounding.opt("utteranceSource"))||!body.optString("originalObjectiveSha256").matches("[a-f0-9]{64}")||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
+            JSONObject owner=result.optJSONObject("actualOriginalOwnerSourceIdentity");if(owner!=null&&(!body.optString("originalObjectiveSource").equals(owner.opt("actualOriginalOwnerSource"))||!body.optString("originalObjectiveSha256").equals(owner.opt("actualOriginalOwnerTextSha256"))))return null;
+            for(String flag:new String[]{"directOutcomeObserved","worldTruthEstablished","activationAuthorized","workflowInputAuthorized","externalEffectsAuthorized"})if(!Boolean.FALSE.equals(body.opt(flag)))return null;
+            if(!Boolean.TRUE.equals(body.opt("actualCurrentSourceExcludedFromPriorQualification"))||!Boolean.TRUE.equals(body.opt("actualCurrentScopeConditionalBehaviorSupported"))||!Boolean.TRUE.equals(inference.opt("actualCurrentScopeConditionalBehaviorSupported"))||!Boolean.FALSE.equals(p.opt("directOutcomeObserved"))||!Boolean.FALSE.equals(answers.opt("historicalValuesReused"))||!Boolean.FALSE.equals(answers.opt("worldTruthEstablished"))||!Boolean.FALSE.equals(answers.opt("workflowInputAuthorized"))||!Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized")))return null;
+            if(!Boolean.TRUE.equals(q.opt("fitEligible"))||!Boolean.TRUE.equals(q.opt("qualified"))||!Boolean.FALSE.equals(q.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(q.opt("activationAuthorized"))||!Boolean.FALSE.equals(q.opt("externalEffectsAuthorized"))||!q.optString("candidateDigest").matches("[a-f0-9]{64}")||!q.optString("recoverablePredecessorRuleDigest").matches("[a-f0-9]{64}"))return null;
+            JSONArray fit=q.optJSONArray("fitOutcomeWitnessDigests"),held=q.optJSONArray("independentHeldOutcomeWitnessDigests");if(fit==null||held==null||fit.length()==0||held.length()==0)return null;java.util.HashSet<String> evidencePins=new java.util.HashSet<>();for(JSONArray list:new JSONArray[]{fit,held})for(int i=0;i<list.length();i++){String d=list.getString(i);if(!d.matches("[a-f0-9]{64}")||!evidencePins.add(d))return null;}
+            String root=body.optString("actualCurrentOriginalSourceId"),scope=body.optString("actualCurrentSourceScopeDigest");if(root.isBlank()||!root.equals(inference.opt("currentSourceId"))||!scope.matches("[a-f0-9]{64}")||!scope.equals(inference.opt("currentSourceScopeDigest"))||!body.optString("actualCurrentCollectionPointer").equals(inference.optString("currentSourceCollectionPointer")))return null;
+            JSONArray pins=body.optJSONArray("actualCurrentOriginalSourcePins");if(pins==null||pins.length()==0||!sameNativeValue(pins,inference.opt("originalCurrentSourcePins")))return null;java.util.Set<String> currentPins=new java.util.HashSet<>();for(int i=0;i<pins.length();i++){String d=pins.getString(i);if(!d.matches("[a-f0-9]{64}"))return null;currentPins.add(d);}
+            JSONObject reviewed=result.optJSONObject("reviewedEvidence");JSONArray sourceReceipts=reviewed==null?null:reviewed.optJSONArray("sourceReceipts");boolean sourceMatched=false;
+            for(int i=0;sourceReceipts!=null&&i<sourceReceipts.length();i++){JSONObject source=sourceReceipts.getJSONObject(i);if(root.equals(source.opt("sourceRoot"))&&currentPins.contains(source.optString("sourceSha256"))&&!source.optString("kind").equals("typed-observation"))sourceMatched=true;}
+            if(!sourceMatched)return null;JSONArray operands=meaning.optJSONArray("operandSources"),priorRoots=q.optJSONArray("sourceDependencies");if(operands==null||priorRoots==null||priorRoots.length()==0)return null;java.util.Set<String> allRoots=new java.util.HashSet<>();for(int i=0;i<operands.length();i++)allRoots.add(operands.getString(i));if(!allRoots.contains(root)||!allRoots.contains(body.optString("originalObjectiveSource")))return null;for(int i=0;i<priorRoots.length();i++){String prior=priorRoots.getString(i);if(prior.equals(root)||!allRoots.contains(prior))return null;}
+            String comparison=body.optString("actualCurrentMaskedOutcomeComparisonDigest");if(!comparison.matches("[a-f0-9]{64}")||!comparison.equals(inference.opt("actualCurrentMaskedOutcomeComparisonDigest"))||body.optLong("actualCurrentComparedRows",-1)<4||body.optLong("actualCurrentComparedRows",-1)!=inference.optLong("actualCurrentComparedRows",-2)||body.optLong("actualCurrentRegressedRows",-1)!=0||inference.optLong("actualCurrentRegressedRows",-1)!=0||body.optLong("actualCurrentUnresolvedRows",-1)!=0||inference.optLong("actualCurrentUnresolvedRows",-1)!=0)return null;
+            long target=body.optLong("actualTargetOriginalRowOrdinal",-1);if(target<0||target!=p.optLong("targetOriginalRowOrdinal",-2))return null;JSONArray peers=body.optJSONArray("actualObservedPeerRows"),roles=body.optJSONArray("actualCurrentRolePointers"),values=p.optJSONArray("currentContextValues");if(peers==null||peers.length()<2||roles==null||roles.length()<3||values==null||values.length()!=roles.length()||!sameNativeValue(peers,p.opt("actualIndependentCurrentPeerRows"))||!sameNativeValue(roles,p.opt("currentContextRolePointers")))return null;
+            java.util.Set<Long> distinctPeers=new java.util.HashSet<>();for(int i=0;i<peers.length();i++){if(!(peers.opt(i) instanceof Number number)||number.longValue()<0||number.longValue()==target||!distinctPeers.add(number.longValue()))return null;}
+            String outcome=body.optString("actualConditionalOutcomeRolePointer");if(!outcome.startsWith("/")||!outcome.equals(p.opt("inferredMissingOutcomeRolePointer"))||!sameNativeValue(body.opt("actualConditionalOutcomeValue"),p.opt("conditionalInferredOutcomeValue")))return null;java.util.Set<String> distinctRoles=new java.util.HashSet<>();for(int i=0;i<roles.length();i++){String role=roles.getString(i);if(!role.startsWith("/")||role.equals(outcome)||role.startsWith(outcome+"/")||outcome.startsWith(role+"/")||!distinctRoles.add(role)||values.isNull(i))return null;}
+            return result.opt("answer") instanceof String text&&!text.isBlank()?inertAnswer(text):null;
+        }catch(Exception invalid){return null;}
+    }
+    private static boolean sameNativeValue(Object a,Object b)throws Exception{return ControlCognitiveTasks.requestSha256(new JSONObject().put("value",a==null?JSONObject.NULL:a)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",b==null?JSONObject.NULL:b)));}
     private static Reply interactionCore(JSONObject envelope){
         JSONObject nested=envelope.optJSONObject("result");
         JSONObject result=!INTERACTION.equals(envelope.opt("schema"))&&nested!=null&&
@@ -778,6 +807,9 @@ int shown=0;
             message=draft==null?"A plan is ready. It still needs authorized execution and an observed outcome.":draft;
         }else if(conflict){
             message="The available evidence conflicts. I can’t give a reliable answer.";
+        }else if("source-qualified-adaptive-concept-inference".equals(status)){
+            String exact=verifiedAdaptiveContextInference(result,answers);if(exact!=null)return new Reply(exact,"unresolved");
+            message="The current conditional source inference could not be verified.";
         }else if("conditional".equals(status)&&answers!=null&&answers.optJSONObject("reviewedSourceQuery")!=null){
             String findings=reviewedConditionalQuery(envelope,result,answers);
             message=findings==null?"I couldn’t establish a reliable source-based answer.":findings;

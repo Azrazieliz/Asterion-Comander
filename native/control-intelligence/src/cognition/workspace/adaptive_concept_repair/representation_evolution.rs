@@ -9,6 +9,23 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 #[path="representation_evolution/search.rs"]mod search;
 
+#[path="representation_evolution/archive_binding.rs"]mod archive_binding;
+pub(super) fn archived_current_source_bindings(s:&mut Interaction,obs:&Value,history:&[Value],prior:&Value,grant:&Value,c:&AtomicBool)->Result<(Vec<Value>,Value,Value,bool),String>{
+ let proofs=s.evidence.reopened_context_representation_archives()?;let mut admitted=Vec::new();for p in proofs{let q=&p["actualIndependentQualification"];let current=history.iter().rev().find(|r|valid(r,STATE)&&r["body"]["predecessorRuleDigest"]==q["recoverablePredecessorRuleDigest"]);
+  if current.is_some_and(|state|state["body"]["heldObservations"].as_array().into_iter().flatten().any(|r|valid(r,HELD)&&r["body"]["candidateDigest"]==q["candidateDigest"]&&r["body"]["actualIndependentObservedRepresentationOutcome"]=="counterexample")){continue;}
+  // An old archive cannot replace a different explicitly retained current
+  // active representation. It may still propose a source binding when the
+  // predecessor mechanism is recoverable and no active alternative exists.
+  if current.is_some_and(|state|{let b=&state["body"];let id=&b["activeQualifiedCandidateDigest"];!id.is_null()&&id!=&q["candidateDigest"]&&b["recoverablePredecessorCandidateDigest"]!=q["candidateDigest"]}){continue;}
+  admitted.push(p);
+ }
+ let active=admitted.iter().filter(|p|p["actualOriginalRepresentationRetentionRole"]=="activeQualifiedCandidateDigest").filter_map(|p|p["actualIndependentQualification"]["recoverablePredecessorRuleDigest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ admitted.retain(|p|p["actualOriginalRepresentationRetentionRole"]=="activeQualifiedCandidateDigest"||p["actualIndependentQualification"]["recoverablePredecessorRuleDigest"].as_str().is_some_and(|r|!active.contains(r)));
+ // No additional machinery is needed on unrelated turns without a read
+ // objective and exact original structured source observations.
+ if admitted.is_empty()||obs.as_array().is_none_or(Vec::is_empty)||s.meaning["act"]!="query"&&!s.text.trim_end().ends_with('?')&&!s.objective_analysis["structure"]["tokens"].as_array().into_iter().flatten().any(|t|t["tag"].as_str().is_some_and(|tag|tag.contains("PronType=Int")||tag.contains("Mood=Int"))){return Ok((Vec::new(),json!({"actualArchivedRepresentationSearchComplete":true}),Value::Null,true));}
+ let allocation=grant["work"].as_u64().unwrap_or(10000)/3;let mut work=allocation;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let found=archive_binding::evaluate(s,obs,&admitted,prior,&mut work,memory,c)?;s.total_work=s.total_work.saturating_add(allocation.saturating_sub(work));Ok((found.reports,found.receipt,found.cursor,found.complete))
+}
 pub(in crate::cognition::workspace) const STATE:&str="asterion.control.native-representation-evolution-state/1";
 const FIT:&str="asterion.control.original-fit-context-invention/1";
 const FROZEN:&str="asterion.control.frozen-invented-representation/1";

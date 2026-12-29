@@ -15,6 +15,7 @@ pub(super) fn compile_qualified_terminal_harvest(cap:&Value,target:&str,bindings
 #[path="goal_program_abstraction.rs"] mod program_abstraction;
 #[path="goal_relational_donors.rs"] mod relational_donors;
 #[path="goal_context_representation_donors.rs"] mod context_donors;
+pub(in crate::cognition) fn verified_native_context_representation_archive(w:&Value)->Option<Value>{context_donors::verified_archive(w)}
 pub(in crate::cognition) fn native_context_computation_input_pin(coordinates:Vec<String>,peers:Vec<String>)->String{context_donors::input_pin(coordinates,peers)}
 pub(in crate::cognition) fn native_context_coordinate_spec(rows:&[&Value],base:&[String],extra:&[String])->Option<Value>{context_donors::coordinate_spec(rows,base,extra)}
 #[path="goal_relational_fit_selection.rs"] mod relational_fit_selection;

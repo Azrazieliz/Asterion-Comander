@@ -1,0 +1,72 @@
+//! A retained representation is an executable hypothesis rather than a
+//! fixed relation name. Restore a current source's query coordinate binding
+//! from its exact original rows and owner references even after the original
+//! predecessor conversational profile is no longer present.
+use super::{Interaction,Source,Step,hash,search};
+use serde_json::{json,Value};
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool,Ordering};
+use super::super::{cell,leaf,words,exact_value};
+fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
+fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: current source archived representation binding".into())}else{Ok(())}}
+fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
+fn overlap(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}
+fn disjoint(src:&Source,p:&Value)->bool{!strings(&p["actualOriginalSourceRoots"]).contains(&src.id)&&strings(&p["actualCompleteOriginalSourceContentPins"]).is_disjoint(&src.pins)}
+fn value_requested(s:&Interaction,v:&Value)->bool{exact_value(&s.text,v)||s.meaning["act"]=="query"&&s.meaning["atoms"].as_array().into_iter().flatten().flat_map(|a|a["arguments"].as_array().into_iter().flatten()).any(|x|x==v)}
+fn outcome_requested(s:&Interaction,path:&str)->bool{let requested=words(&leaf(path));!requested.is_empty()&&(requested.is_subset(&words(&s.text))||s.meaning["act"]=="query"&&s.meaning["atoms"].as_array().into_iter().flatten().filter_map(|a|a["predicate"].as_str()).any(|p|words(p)==requested))}
+fn field_paths(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();let mut stack=vec![(String::new(),v)];while let Some((p,node))=stack.pop(){if !p.is_empty()&&!node.is_null(){out.insert(p.clone());}if let Some(row)=node.as_object(){for(k,v)in row{stack.push((format!("{p}/{}",esc(k)),v));}}}out}
+#[derive(serde::Serialize,serde::Deserialize)]struct Plan{source:usize,proof:usize,target:usize,outcome:String,roles:Vec<String>,base:usize,width:usize}
+struct Inventory{sources:Vec<Source>,plans:Vec<Plan>,identity:String,extent:u64}
+fn source_tables(s:&Interaction,observations:&Value,proofs:&[Value],memory:u64,c:&AtomicBool)->Result<Inventory,String>{let mut sources=Vec::new();let mut plans=Vec::new();let mut bytes=0u64;for original in observations.as_array().into_iter().flatten(){stop(c)?;
+ if original["originalSourceSelected"]!=true||original["externalEffectsAuthorized"]!=false||original["providerReportedOnly"]==true{continue;}
+ let(Some(id),Some(raw),Some(pin),Some(scope))=(original["sourceId"].as_str(),original["sourceJson"].as_str(),original["sourceSha256"].as_str(),original["sourceScopeDigest"].as_str())else{continue;};if hash(raw)!=pin{continue;}let mut pins=strings(&original["originalIndependentWitnessSha256s"]);pins.insert(pin.to_owned());let Ok(doc)=serde_json::from_str::<Value>(raw)else{continue;};
+ let selection=original["selectedPointers"].as_array();let mut stack=vec![(String::new(),&doc)];while let Some((path,node))=stack.pop(){stop(c)?;
+  if let Some(rows)=node.as_array(){if !rows.is_empty()&&rows.iter().all(Value::is_object)&&selection.is_none_or(|a|a.iter().filter_map(Value::as_str).any(|p|path==p||path.strip_prefix(p).is_some_and(|x|x.starts_with('/')))){
+    let source=Source{key:json!([id,pin,path]).to_string(),domain:format!("{}:{}",original["sourceKind"].as_str().unwrap_or("original"),doc["schema"].as_str().unwrap_or("structured")),pins:pins.clone(),scope:json!(scope),id:id.into(),path:path.clone(),rows:rows.clone()};
+    let available=proofs.iter().enumerate().filter(|(_,p)|disjoint(&source,p)).collect::<Vec<_>>();if !available.is_empty(){let fields=rows.iter().flat_map(field_paths).collect::<BTreeSet<_>>();let outcomes=fields.iter().filter(|p|outcome_requested(s,p)).collect::<Vec<_>>();let at=sources.len();let prior_plans=plans.len();
+     for outcome in outcomes{for (target,row)in rows.iter().enumerate().filter(|(_,r)|cell(r,outcome).is_none()){let roles=field_paths(row).into_iter().filter(|p|!overlap(p,outcome)&&cell(row,p).is_some_and(|v|value_requested(s,v))).collect::<Vec<_>>();if roles.is_empty(){continue;}
+      for (proof,p)in &available{let q=&p["actualIndependentQualification"];let Some(base)=q["actualOriginalBaseCoordinateCount"].as_u64().map(|n|n as usize)else{continue;};let width=base.saturating_add(q["actualInventedRepresentation"]["contextCoordinateDescriptors"].as_array().map_or(0,Vec::len));if base==0||width<=base||roles.len()<width{continue;}
+       let plan=Plan{source:at,proof:*proof,target,outcome:(*outcome).clone(),roles:roles.clone(),base,width};bytes=bytes.saturating_add(super::super::super::serialized_extent(&plan)?.saturating_mul(2));if bytes>memory{return Err("E_RESOURCE: archived representation current role inventory physical memory".into());}plans.push(plan);
+      }
+     }}if plans.len()>prior_plans{bytes=bytes.saturating_add(super::super::super::serialized_extent(&source.rows)?.saturating_mul(2));if bytes>memory{return Err("E_RESOURCE: archived representation current source inventory physical memory".into());}sources.push(source);}
+    }
+  }for(i,v)in rows.iter().enumerate().rev(){if v.is_array()||v.is_object(){stack.push((format!("{path}/{i}"),v));}}}else if let Some(rows)=node.as_object(){for(k,v)in rows{if v.is_array()||v.is_object(){stack.push((format!("{path}/{}",esc(k)),v));}}}
+ }
+ }
+ let identity=hash(&json!([s.source,hash(&s.text),s.meaning,proofs.iter().map(|p|&p["actualOriginalRepresentationWitnessDigest"]).collect::<Vec<_>>(),sources.iter().map(|src|json!([src.key,src.scope,src.pins])).collect::<Vec<_>>(),plans]).to_string());Ok(Inventory{sources,plans,identity,extent:bytes})
+}
+#[derive(Clone,serde::Serialize,serde::Deserialize)]struct Node{coordinates:Vec<usize>,coordinate_at:usize,base:Vec<usize>,base_at:usize}
+#[derive(serde::Serialize,serde::Deserialize)]struct Cursor{scope:String,basis:String,at:usize,stack:Vec<Node>,reports:Vec<Value>,compared:u64,complete:bool}
+fn next(cursor:&mut Cursor,plans:&[Plan])->Option<(usize,Vec<usize>,Vec<usize>)>{if cursor.at>=plans.len(){cursor.complete=true;return None;}let p=&plans[cursor.at];if cursor.stack.is_empty(){cursor.stack.push(Node{coordinates:vec![],coordinate_at:0,base:vec![],base_at:0});}let node=cursor.stack.pop().unwrap();let mut result=None;
+ if node.coordinates.len()<p.width{for i in (node.coordinate_at..p.roles.len()).rev(){if p.roles.len()-i<p.width-node.coordinates.len()||node.coordinates.iter().any(|j|overlap(&p.roles[*j],&p.roles[i])){continue;}let mut next=node.clone();next.coordinates.push(i);next.coordinate_at=i+1;cursor.stack.push(next);}}
+ else if node.base.len()<p.base{for i in (node.base_at..p.width).rev(){if p.width-i<p.base-node.base.len(){continue;}let mut next=node.clone();next.base.push(i);next.base_at=i+1;cursor.stack.push(next);}}
+ else{result=Some((cursor.at,node.coordinates,node.base));}if cursor.stack.is_empty(){cursor.at+=1;}result}
+pub(super) struct Batch{pub reports:Vec<Value>,pub receipt:Value,pub cursor:Value,pub complete:bool}
+/// All currently possible bindings are considered before a conditional
+/// conclusion is delivered; no observed target outcome selects coordinates.
+/// One archive's current peer computation is never a new qualification.
+pub(super) fn evaluate(s:&Interaction,obs:&Value,proofs:&[Value],prior:&Value,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Batch,String>{
+ if proofs.is_empty(){return Ok(Batch{reports:vec![],receipt:json!({"actualArchivedRepresentationSearchComplete":true}),cursor:Value::Null,complete:true});}
+ let scope=hash(&json!([s.source,hash(&s.text),s.meaning,proofs.iter().map(|p|&p["actualOriginalRepresentationWitnessDigest"]).collect::<Vec<_>>(),obs.as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["originalIndependentWitnessSha256s"],r["selectedPointers"]])).collect::<Vec<_>>()]).to_string());
+ let empty=Value::Null;let prior=if prior["scope"]==scope{prior}else{&empty};
+ if prior["complete"]==true{let cursor:Cursor=serde_json::from_value(prior.clone()).map_err(|_|"E_INTEGRITY: completed archived representation current role frontier")?;return Ok(Batch{reports:cursor.reports,receipt:json!({"actualArchivedRepresentationSearchComplete":true,"actualCurrentSourceRoleBindingsCompared":cursor.compared,"actualExactCompletedCurrentArchiveSearchReused":true}),cursor:prior.clone(),complete:true});}
+ let inventory=match source_tables(s,obs,proofs,memory/2,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Batch{reports:vec![],receipt:json!({"actualArchivedRepresentationSearchComplete":false,"actualResourceBlocker":e}),cursor:prior.clone(),complete:false}),Err(e)=>return Err(e)};
+ let mut cursor=if prior.is_null(){Cursor{scope:scope.clone(),basis:inventory.identity.clone(),at:0,stack:vec![],reports:vec![],compared:0,complete:false}}else{serde_json::from_value(prior.clone()).map_err(|_|"E_INTEGRITY: archived representation current role frontier")?};if cursor.basis!=inventory.identity{return Err("E_SCOPE: original archived representation request/source inventory changed".into());}
+ if inventory.plans.is_empty(){cursor.complete=true;}let mut blocker=Value::Null;while !cursor.complete&&*work>0{stop(c)?;let before=json!(&cursor);let item=next(&mut cursor,&inventory.plans);*work-=1;
+  if super::super::super::serialized_extent(&cursor)?.saturating_mul(2).saturating_add(inventory.extent)>memory{cursor=serde_json::from_value(before).map_err(|e|e.to_string())?;blocker=json!({"kind":"memory","actualCurrentArchiveRoleSearchRetained":true});break;}
+  let Some((at,coordinates,base))=item else{continue;};let plan=&inventory.plans[at];let src=&inventory.sources[plan.source];let proof=&proofs[plan.proof];let q=&proof["actualIndependentQualification"];
+  let base_paths=base.iter().map(|i|plan.roles[coordinates[*i]].clone()).collect::<Vec<_>>();let extra=coordinates.iter().enumerate().filter(|(i,_)|!base.contains(i)).map(|(_,i)|plan.roles[*i].clone()).collect::<Vec<_>>();
+  let known=src.rows.iter().filter(|r|cell(r,&plan.outcome).is_some()).collect::<Vec<_>>();let cost=(known.len()as u64).saturating_mul((plan.width as u64).saturating_pow(2).saturating_add(1));if cost>*work{cursor=serde_json::from_value(before).map_err(|e|e.to_string())?;blocker=json!({"kind":"work-grant","minimumNextWork":cost.saturating_add(1)});break;}*work-=cost;cursor.compared+=1;
+  let Some(spec)=crate::cognition::goal_competence_acquisition::native_context_coordinate_spec(&known,&base_paths,&extra)else{continue;};if spec!=q["actualInventedRepresentation"]{continue;}
+  let step=Step{rule:q["recoverablePredecessorRuleDigest"].as_str().unwrap_or("").into(),profile:proof["actualOriginalRepresentationWitnessDigest"].as_str().unwrap_or("").into(),relation:"minimal-joint-context-determines-role".into(),input:base_paths,output:plan.outcome.clone(),roots:strings(&proof["actualOriginalSourceRoots"]),history:strings(&proof["actualCompleteOriginalSourceContentPins"]),ordinary_scope_admitted:false};
+  let problem=match search::problem(src,&step,work,memory/4,false,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{cursor=serde_json::from_value(before).map_err(|e|e.to_string())?;blocker=json!({"kind":"work-grant","actualCurrentArchiveSourceRoleAnalysisDeferred":e});break;},Err(e)=>return Err(e)};
+  let selected=extra.iter().map(|p|problem.columns.iter().position(|v|v.path==*p)).collect::<Option<BTreeSet<_>>>();let Some(selected)=selected else{continue;};
+  let cost=(src.rows.len()as u64).saturating_mul((plan.width as u64).saturating_add(1)).saturating_mul(4).saturating_add((src.rows.len()as u64).saturating_pow(2));if cost>*work{cursor=serde_json::from_value(before).map_err(|e|e.to_string())?;blocker=json!({"kind":"work-grant","minimumNextWork":cost.saturating_add(1)});break;}*work-=cost;
+  let mut current=search::assessment(src,&step,&problem,&selected,None);if current["actualCurrentConditionalSourceRowsCompletelySupported"]!=true{continue;}
+  let target=plan.target as u64;let Some(rows)=current["currentConditionalRepairedInferences"].as_array_mut()else{continue;};rows.retain(|r|r["targetOriginalRowOrdinal"].as_u64()==Some(target));if rows.is_empty(){continue;}
+  let mut qualification=q.clone();qualification["actualArchiveSourceWitnessDigest"]=proof["actualOriginalRepresentationWitnessDigest"].clone();qualification["actualCurrentArchivedRepresentationConditionalTransferOnly"]=json!(true);qualification["actualNewIndependentQualificationClaimed"]=json!(false);
+  let report=json!({"sourceId":src.id,"sourceScopeDigest":src.scope,"currentSourceCollectionPointer":src.path,"originalCurrentSourcePins":src.pins,"candidateQualification":qualification,"currentCandidateComparison":current,"uniquelyPreferredOnFitEvidence":true,"actualInventedMultiCoordinateRepresentation":true,"actualCurrentSourceExcludedFromPriorQualification":true,"actualCurrentArchiveRoleBindingUsesOriginalOwnerReferences":true,"actualOriginalPredecessorProfileRequired":false,"actualCurrentOutputLabelsUsedToSelectRoleCoordinates":false});
+  if !cursor.reports.contains(&report){cursor.reports.push(report);}
+ }
+ if !cursor.complete&&blocker.is_null(){blocker=json!({"kind":"work-grant"});}let receipt=json!({"actualArchivedRepresentationSearchComplete":cursor.complete,"actualCurrentSourceRoleBindingCandidateCount":inventory.plans.len(),"actualCurrentSourceRoleBindingsCompared":cursor.compared,"actualResourceBlocker":blocker,"actualCurrentArchiveSourceProofOnly":true,"actualIndependentCompetenceQualificationClaimed":false,"externalEffectsAuthorized":false});Ok(Batch{reports:cursor.reports.clone(),receipt,cursor:json!(cursor),complete:cursor.complete})
+}

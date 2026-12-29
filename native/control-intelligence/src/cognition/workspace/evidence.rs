@@ -800,6 +800,21 @@ impl Evidence{
         }Ok(out)
         }).clone()
     }
+    /// Exact separately reopened value-free native competence. It contributes
+    /// no world facts, historic original values, effects, or external access.
+    /// A current source packet lease must still admit the original host record.
+    pub(super) fn reopened_context_representation_archives(&self)->Result<Vec<Value>,String>{
+        if self.source_packet_lease.is_some()&&self.source_packet_lease().is_none(){return Ok(vec![]);}
+        let mut out=Vec::new();for source in self.sources.iter(){
+            if source.kind!="typed-observation"||!source.source_root.starts_with("native-context-representation-archive:"){continue;}
+            let a:Value=serde_json::from_str(&source.text).map_err(|_|"E_EVIDENCE: restored native context representation attachment")?;
+            let id=a["recordId"].as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_SCOPE: native context representation archive identity")?;
+            if a["schema"]!="asterion.control.host-revalidated-native-context-representation/1"||a["sourceRoot"]!=source.source_root||source.source_root!=format!("native-context-representation-archive:{id}")||source.source_revision!=a["witness"]["witnessDigest"].as_str().unwrap_or("")||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||a["actualOriginalRepresentationSourcesRevalidated"]!=true||a["historicalValuesAreNotInvocationDefaults"]!=true||a["activationAuthorized"]!=false||a["externalEffectsAuthorized"]!=false||!source.facts.is_empty()||!source.rules.is_empty(){return Err("E_INTEGRITY: restored native context representation source changed".into());}
+            let Some(mut proof)=crate::cognition::goal_competence_acquisition::verified_native_context_representation_archive(&a["witness"])else{return Err("E_INTEGRITY: archived original context representation qualification changed".into());};
+            if proof["actualOriginalSourceRoots"]!=a["actualOriginalSourceRoots"]{return Err("E_INTEGRITY: archived original context representation source lineage changed".into());}
+            proof["actualCurrentArchiveAttachmentSourceRoot"]=json!(source.source_root);out.push(proof);
+        }Ok(out)
+    }
     pub(super) fn cached_ordinary_comparison_work_proofs(&self,derive:impl FnOnce()->BTreeSet<String>)->&BTreeSet<String>{
         self.ordinary_comparison_work_proofs.get_or_init(derive)
     }
@@ -1428,9 +1443,9 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,"sourceMediaForm":"original-vector-geometry","assertionCount":0,"ruleCount":0,"basis":"exact original visual artifact, pending native perceptual interpretation; not sentence prose","sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false}));s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
     }
 
-    if kind=="typed-observation"&&root.starts_with("ordinary-native-comparison:"){
+    if kind=="typed-observation"&&(root.starts_with("ordinary-native-comparison:")||root.starts_with("native-context-representation-archive:")){
         if !source.facts.is_empty()||!source.rules.is_empty(){return Err("E_EVIDENCE: ordinary comparison cannot contribute world claims".into());}
-        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":kind,"assertionCount":0,"ruleCount":0,"basis":"exact host-revalidated historical ordinary comparison; no original invocation values or world observations admitted","sourceTruthIndependentlyEstablished":false}));
+        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":kind,"assertionCount":0,"ruleCount":0,"basis":"exact host-revalidated historical native source competence; no original invocation values or world observations admitted","sourceTruthIndependentlyEstablished":false}));
         s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);return Ok(());
     }
     if kind=="typed-observation"&&root.starts_with("reviewed-work:")&&source.text.starts_with('{')&&serde_json::from_str::<Value>(&source.text).is_ok_and(|v|matches!(v["schema"].as_str(),Some("asterion.control.reviewed-work-principle-attachment/1"|"asterion.control.reviewed-work-continual-experience-attachment/1"|"asterion.control.reviewed-work-public-research-attachment/1"))){

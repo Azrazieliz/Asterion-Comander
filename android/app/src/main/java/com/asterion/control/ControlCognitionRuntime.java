@@ -483,6 +483,18 @@ public final class ControlCognitionRuntime {
     record AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,java.util.List<ControlWorkEvidence.StatusAdmission> statuses,java.util.List<OrdinaryComparisonSource> ordinaryComparisons,boolean partial){
         AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,boolean partial){this(sources,java.util.List.of(),java.util.List.of(),partial);}
     }
+    record ContextRepresentationRecall(java.util.List<JSONObject> archives,boolean partial){}
+    /** A representation archive is pure retained competence, not a document
+     * retrieval or Work-status query. Explicit current source selections may
+     * reuse it without introducing unrelated historical source bodies. */
+    ContextRepresentationRecall contextRepresentationRecall(String project,String conversation,String objective,java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app)||BrowserResearchText.PROJECT.equals(project))return new ContextRepresentationRecall(java.util.List.of(),false);
+        java.util.ArrayList<JSONObject> rows=new java.util.ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();long cap=ProjectSourceText.availableHeap()/128L,used=0,lastGeneration=-1;JSONObject cursor=null;String lastCursor="";long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(100L,cap/1024L);boolean complete=false;
+        while(used<cap&&android.os.SystemClock.elapsedRealtime()<deadline){if(cancelled.getAsBoolean())throw new InterruptedException("context representation recall cancelled");JSONObject page=ControlAssistantMemory.contextRepresentationArchivePage(app,project,conversation,objective,null,cursor,cap-used,cancelled);JSONArray candidates=page.getJSONArray("records");for(int i=0;i<candidates.length();i++){JSONObject archive=candidates.getJSONObject(i);if(!seen.add(archive.getString("recordId")))continue;long n=archive.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;if(n>cap-used)continue;rows.add(archive);used+=n;}
+            complete=page.getBoolean("complete");if(complete)break;JSONObject next=page.optJSONObject("nextCursor");long generation=page.optLong("indexGeneration",-1);String nextPin=next==null?"":next.toString();if(generation==lastGeneration&&lastCursor.equals(nextPin))break;lastGeneration=generation;lastCursor=nextPin;cursor=next;
+        }
+        return ControlAssistantPreferences.reuseHistory(app)?new ContextRepresentationRecall(java.util.List.copyOf(rows),!complete):new ContextRepresentationRecall(java.util.List.of(),false);
+    }
     /** The historical immutable Work must independently carry the exact
      * original successful executable case. The archived replay comparison
      * remains a separate ordinary observation, not a Work result. */

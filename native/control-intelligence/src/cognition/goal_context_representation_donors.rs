@@ -38,6 +38,7 @@ fn proof(w:&Value)->Option<Proof<'_>>{let e=&w["originalEvidenceReceipt"];let q=
  let reconstructed=crate::cognition::experience_kernel::source_experience_witness(&w["typedFamily"],w["artifactIdentity"].as_str()?,&w["typedRole"],&roots,&expected,e,w["epistemicState"].as_str()?,true,w["kind"].as_str()?)?;
  if reconstructed!=*w{return None;}Some(Proof{w,q,roots,content:expected.union(&inherited).cloned().collect(),historical})
 }
+pub(super) fn verified_archive(w:&Value)->Option<Value>{let p=proof(w)?;Some(json!({"actualOriginalRepresentationWitnessDigest":p.w["witnessDigest"],"actualOriginalRetainedRepresentationArtifact":p.w["artifactIdentity"],"actualOriginalRepresentationRetentionRole":p.w["originalEvidenceReceipt"]["actualRetentionRole"],"actualOriginalSourceRoots":p.roots,"actualCompleteOriginalSourceContentPins":p.content,"actualIndependentQualification":p.q,"actualHistoricalComputationInputPins":p.historical,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn proofs(q:&Value)->Vec<Proof<'_>>{let rows=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter_map(proof).collect::<Vec<_>>();let active=rows.iter().filter(|p|p.w["originalEvidenceReceipt"]["actualRetentionRole"]=="activeQualifiedCandidateDigest").filter_map(|p|p.q["recoverablePredecessorRuleDigest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
  // A recoverable predecessor can propose a pure native computation only
  // when no exact active same-rule qualification was actually reopened.

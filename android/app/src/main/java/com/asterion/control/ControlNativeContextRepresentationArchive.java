@@ -15,7 +15,7 @@ final class ControlNativeContextRepresentationArchive {
     static final String KIND="native-context-representation-evolution";
     private ControlNativeContextRepresentationArchive(){}
     record Slot(String rule,String role,JSONObject state,JSONObject witness){}
-    record Opened(JSONObject witness,Set<String> roots,Set<String> workIds){}
+    record Opened(JSONObject witness,Set<String> roots,Set<String> workIds,List<ControlWorkEvidence.Admission> workAdmissions){}
     static final class ValidationCache { final Map<String,Boolean> projectPins=new HashMap<>();final Map<String,ControlWorkEvidence.Admission> workPins=new HashMap<>(); }
     static boolean digest(String s){return s!=null&&s.matches("[a-f0-9]{64}");}
     static Set<String> strings(JSONArray rows)throws JSONException{
@@ -81,12 +81,12 @@ final class ControlNativeContextRepresentationArchive {
     static Opened reopen(Context app,String project,String conversation,JSONObject archive,ValidationCache cache)throws Exception{
         if(!ControlAssistantPreferences.reuseHistory(app)||!SCHEMA.equals(archive.opt("schema"))||!project.equals(archive.opt("project"))||!conversation.equals(archive.opt("conversation"))||!Boolean.FALSE.equals(archive.opt("externalEffectsAuthorized"))||BrowserResearchText.PROJECT.equals(project))return null;
         JSONObject w=archive.optJSONObject("witness");if(!eligible(w)||!archive.optString("representationRuleDigest").equals(qualification(w).opt("recoverablePredecessorRuleDigest"))||!archive.optString("retentionRole").equals(w.getJSONObject("originalEvidenceReceipt").opt("actualRetentionRole")))return null;
-        Set<String> roots=strings(w.getJSONArray("sourceDependencies")),seen=new TreeSet<>(),workIds=new TreeSet<>();Map<String,String> original=observedSources(w);if(!roots.containsAll(original.keySet()))return null;
+        Set<String> roots=strings(w.getJSONArray("sourceDependencies")),seen=new TreeSet<>(),workIds=new TreeSet<>();ArrayList<ControlWorkEvidence.Admission> admissions=new ArrayList<>();Map<String,String> original=observedSources(w);if(!roots.containsAll(original.keySet()))return null;
         JSONArray docs=archive.getJSONArray("originalProjectSourcePins"),works=archive.getJSONArray("originalWorkSourcePins");for(int i=0;i<docs.length();i++){JSONObject pin=docs.getJSONObject(i);String root=pin.getString("sourceRoot");if(!roots.contains(root)||!seen.add(root))return null;String identity=ControlCognitiveTasks.requestSha256(pin)+":"+Objects.toString(original.get(root),"");Boolean valid=cache.projectPins.get(identity);if(valid==null){valid=ControlReviewedEvidence.contextRepresentationProjectPinCurrent(app,project,pin,original.get(root));cache.projectPins.put(identity,valid);}if(!valid)return null;}
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);for(int i=0;i<works.length();i++){JSONObject pin=works.getJSONObject(i);String root=pin.getString("sourceRoot"),task=pin.getString("taskId"),digest=pin.getString("resultDigest");if(!roots.contains(root)||!seen.add(root)||!project.equals(pin.opt("project"))||!conversation.equals(pin.opt("conversation")))return null;
             JSONArray ids=pin.optJSONArray("qualifiedExperienceIds");String identity=ControlCognitiveTasks.requestSha256(pin);ControlWorkEvidence.Admission admission=cache.workPins.get(identity);if(admission==null){admission=ids!=null?runtime.reviewedRetainedExperience(project,conversation,ids):pin.optBoolean("automatic")?runtime.reviewedAutomaticWork(project,conversation,task,digest):runtime.reviewedWork(project,conversation,task,digest);if(admission!=null)cache.workPins.put(identity,admission);}
-            if(admission==null||!admission.lease().current()||!task.equals(admission.lease().id())||!digest.equals(admission.lease().digest())||!root.equals(admission.evidence().opt("sourceRoot")))return null;String expected=original.get(root);if(expected!=null&&!expected.equals(admission.evidence().opt("sourceSha256")))return null;workIds.add(task);
+            if(admission==null||!admission.lease().current()||!task.equals(admission.lease().id())||!digest.equals(admission.lease().digest())||!root.equals(admission.evidence().opt("sourceRoot")))return null;String expected=original.get(root);if(expected!=null&&!expected.equals(admission.evidence().opt("sourceSha256")))return null;workIds.add(task);admissions.add(admission);
         }
-        return seen.equals(roots)&&ControlAssistantPreferences.reuseHistory(app)?new Opened(w,Set.copyOf(roots),Set.copyOf(workIds)):null;
+        return seen.equals(roots)&&ControlAssistantPreferences.reuseHistory(app)?new Opened(w,Set.copyOf(roots),Set.copyOf(workIds),List.copyOf(admissions)):null;
     }
 }
