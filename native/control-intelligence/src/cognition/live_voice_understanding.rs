@@ -78,6 +78,8 @@ pub(super) fn observe(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     for (at,surface) in selected.iter().enumerate(){
         stop(cancel)?;let indices=&candidates[surface];
         let share=remaining/(selected.len()-at) as u64;
+        let contextual=match super::workspace::observe_candidate(q,surface,&language_id,&model,share/3,memory,cancel){Ok(v)=>v,Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};
+        let contextual_work=contextual["actualWork"].as_u64().unwrap_or(0);if contextual_work>share/3{return Err("E_RESOURCE: native contextual acoustic grant".into());}remaining-=contextual_work;let share=share-contextual_work;
         let result=if surface.trim().is_empty()||share==0{json!({"state":"unresolved","completeSearch":false,"interpretations":[]})}else{
             let request=json!({"model":model,"text":surface,"language":language_id,"grant":{"work":share,"memoryBytes":memory},"compoundComprehension":false,"retainAcquisitionAlignment":!lattice.is_null()});
             match language::parse(&request,cancel){Ok(v)=>v,Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>json!({"state":"unresolved","completeSearch":false,"interpretations":[],"diagnostic":e})}
@@ -102,7 +104,7 @@ pub(super) fn observe(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         match &mut common_meanings{Some(shared)=>shared.retain(|m|meanings.contains(m)),None=>common_meanings=Some(meanings)}
         let candidate_atoms=atoms.unwrap_or_default();
         match &mut common_atoms{Some(shared)=>shared.retain(|k,v|candidate_atoms.get(k)==Some(v)),None=>common_atoms=Some(candidate_atoms)}
-        rows.push(json!({"exactClosedLexicalCandidate":surface,"candidateSha256":asterion_store::persistence::hash(surface.as_bytes()),"actualOriginalBeamAlternativeIndices":indices,"nativeParseState":result["state"],"completeNativeSearch":result["completeSearch"],"exactNativeMeaningCandidates":proofs,"actualNativeSemanticsAcousticAlignmentWork":alignment_work,"actualAcousticAlignmentGrantExhausted":!lattice.is_null()&&meaning_alignment_budget==0,"actualWork":actual+alignment_work}));
+        rows.push(json!({"exactClosedLexicalCandidate":surface,"candidateSha256":asterion_store::persistence::hash(surface.as_bytes()),"actualOriginalBeamAlternativeIndices":indices,"nativeParseState":result["state"],"completeNativeSearch":result["completeSearch"],"exactNativeMeaningCandidates":proofs,"actualNativeSemanticsAcousticAlignmentWork":alignment_work,"actualAcousticAlignmentGrantExhausted":!lattice.is_null()&&meaning_alignment_budget==0,"actualWork":actual+alignment_work+contextual_work,"actualConditionalContextualNativeReading":contextual}));
     }
     stop(cancel)?;
     // The host may have continued scoring or retired the microphone while

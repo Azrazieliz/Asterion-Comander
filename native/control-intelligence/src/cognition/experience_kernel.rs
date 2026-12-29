@@ -4,6 +4,7 @@
 //! executable *search over typed possibilities*, not invented source values,
 //! semantic bindings, or authority. Actual completed/failed evaluations are
 //! distinct from compatibility and from independent qualification.
+#[path="goal_relational_application_contract.rs"] pub(in crate::cognition) mod relational_application_contract;
 #[path="selective_competence.rs"]pub(in crate::cognition) mod selective_competence;
 #[path="executable_case_identity.rs"]pub(in crate::cognition) mod executable_case_identity;
 #[path="executable_scope_learning.rs"]pub(in crate::cognition) mod executable_scope_learning;

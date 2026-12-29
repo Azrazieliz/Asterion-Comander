@@ -107,7 +107,7 @@ const LEARNED_CONTEXT:&str="native-context-model/1";
 const SOURCE_REFERENCE:&str="exact-source-reference/1";
 fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE|"assessed-paraphrase-candidate/1"|"independently-learned-semantic-frame/1"|"acquired-compound-goal/1"|"owner-selected-acquired-meaning/1"|"asterion.control.reviewed-historical-owner-recall/1"))}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
-struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] local_partial_results:u64,#[serde(default)] objective_fulfilled:u64,#[serde(default)] objective_not_fulfilled:u64,#[serde(default)] dependencies:BTreeSet<String>}
+struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] local_partial_results:u64,#[serde(default)] objective_fulfilled:u64,#[serde(default)] objective_not_fulfilled:u64,#[serde(default)] dependencies:BTreeSet<String>,#[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_agenda_profiles:BTreeMap<String,source_agenda::ProfileStats>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Interaction{
@@ -143,9 +143,13 @@ struct Interaction{
     #[serde(skip)] meaning_memory_grant:u64,
     #[serde(skip)] exact_host_context_validation_reused:bool,
     #[serde(skip)] live_acoustic_source:Value,
+    #[serde(skip)] acoustic_context_preview_roots:BTreeSet<String>,
+    #[serde(skip)] acoustic_context_preview_project:Option<String>,
 }
 mod source_requested_operation;
 mod live_ordinary_voice_source;
+mod live_acoustic_context;
+pub(super) use live_acoustic_context::observe_candidate;
 mod objective_executive;
 pub(in crate::cognition) mod ordinary_goal_outcome;
 mod document_native_query_proof;
@@ -307,7 +311,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         executive:None,context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_query_proof:None,document_preliminary_scope_attempted:false,model_wire_extent:std::sync::OnceLock::new(),meaning_memory_grant:0,exact_host_context_validation_reused,live_acoustic_source:Value::Null})
+        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_query_proof:None,document_preliminary_scope_attempted:false,model_wire_extent:std::sync::OnceLock::new(),meaning_memory_grant:0,exact_host_context_validation_reused,live_acoustic_source:Value::Null,acoustic_context_preview_roots:BTreeSet::new(),acoustic_context_preview_project:None})
 }
 // Keep reusable source-bound solution hypotheses in the existing durable
 // discourse. Recent success affects order, not admission or qualification.
@@ -1134,6 +1138,12 @@ fn advance_original_read_scope(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
         if source_agenda::run(s,grant,cancel)?{return Ok(());}
         if !objective_executive::source_tried(s,"shared-context-proposition-proof")&&dialogue::proposition_context_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-proposition-proof");return Ok(());}
         if !objective_executive::source_tried(s,"shared-context-meaning-template")&&dialogue::contextual_template_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-meaning-template");return Ok(());}
+    }
+    if objective_executive::active_read_reconsideration(s)&&s.pending.is_none(){
+        // All admissible alternate source mechanisms were considered on
+        // the same original question. Do not spend another grant deriving
+        // the identical already retained ordinary language parse.
+        reject(s,"original-read-alternatives-exhausted",json!({"actualOriginalMeaning":s.meaning,"actualNativeSourceAlternativesExhaustedForCurrentEvidence":true,"externalEffectsAuthorized":false}));return Ok(());
     }
     let mut request=json!({"model":s.model,"text":s.text,"grant":grant,"compoundComprehension":true});
     if s.language!="auto"{request["language"]=json!(s.language);}
@@ -2474,7 +2484,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let limit=grant.get("work").map(|v|v.as_u64().ok_or("E_TYPE: cognitive work grant")).transpose()?.unwrap_or(10000);
     let memory=grant.get("memoryBytes").map(|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: cognitive memory grant")).transpose()?.unwrap_or(64<<20);grant["memoryBytes"]=json!(memory);s.meaning_memory_grant=memory;
     if turns==0{return Err("E_RESOURCE: positive renewable cognitive transition grant".into());}
-    let before=s.total_work;let mut transitions=0;let mut zero_progress=false;
+    let before=s.total_work;
+    if !s.live_acoustic_source.is_null(){if let Err(error)=live_ordinary_voice_source::acquire_final(&mut s,q,limit/4,memory,cancel){if error.starts_with("E_CANCELLED")&&cancel.load(Ordering::Acquire){return Err(error);}s.live_acoustic_source=Value::Null;}}
+    let _shared_source_graph_request=visual_context_graph::request_scope();
+    let mut transitions=0;let mut zero_progress=false;
     for _ in 0..turns{
         if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){break;}
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
@@ -2723,6 +2736,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // construct no second potentially multi-megabyte JSON clone.
     fn top_value<'a>(compact:bool,checkpoint:&Value,key:&str,value:&'a Value)->&'a Value{if compact&&checkpoint["value"].get(key).is_some(){&Value::Null}else{value}}
     let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,"nativePresencePlan":native_presence_plan,
+        "actualLiveAcousticMeaningComparison":if matches!(s.phase.as_str(),"done"|"blocked")&&!s.live_acoustic_source.is_null(){live_ordinary_voice_source::delivery(&s)}else{Value::Null},
         "objectiveComplete":completed,"objectiveOutcome":objective_outcome,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":null,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":top_value(compact_host,&sealed_checkpoint,"meaning",&s.meaning),

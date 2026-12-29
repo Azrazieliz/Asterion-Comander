@@ -25,6 +25,12 @@ final class AssistantNativeSpeech {
         if(v==null||!"asterion.control.native-semantic-speech-expression/1".equals(v.optString("schema"))||!sha256(result.optString("answer","")).equals(v.optString("actualOriginalAnswerSha256"))||!sha256(exactSpokenText).equals(v.optString("actualSpeakableTextSha256"))||!Boolean.TRUE.equals(v.opt("sourceTextUnchangedForExpression")))return null;
         String encoded=v.toString();return expressionForText(encoded,exactSpokenText);
     }
+    static boolean distinctConditionalAcousticMeaning(JSONObject result){
+        JSONObject source=result==null?null:result.optJSONObject("actualLiveAcousticMeaningComparison");
+        org.json.JSONArray rows=source==null?null:source.optJSONArray("actualFinalAcousticMeaningComparison");
+        for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&row.optBoolean("complete")&&row.optInt("actualDistinctConditionalMeanings",0)>0)return true;}
+        return false;
+    }
     private static boolean settledUseful(JSONObject result){
         ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspect(result);
         if(!proof.present())return "answered".equals(result.optString("state"));

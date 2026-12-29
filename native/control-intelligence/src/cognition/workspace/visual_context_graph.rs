@@ -218,7 +218,7 @@ fn read_cells(root:&str,facts:&[&semantic::Fact])->Vec<Cell>{
 // parse phase. Rebuilding the same large graph is neither new perception nor
 // independent corroboration. Keep a single immutable graph reference on that
 // current request only, with exact source Arc ownership and current grant.
-struct CachedGraph{sources:super::evidence::OriginalSourceSnapshot,source:String,text:String,time:Option<i64>,memory:u64,work:u64,graph:Option<std::sync::Arc<Graph>>,admission:Option<Value>}
+struct CachedGraph{sources:super::evidence::OriginalSourceSnapshot,source:String,text:String,time:Option<i64>,memory:u64,work:u64,graph:Option<std::sync::Arc<Graph>>,admission:Option<Value>,resident:u64}
 struct SourceInvariantGraph{pin:String,time:Option<i64>,memory:u64,work:u64,graph:std::sync::Arc<Graph>,admission:Option<Value>,resident:u64}
 #[derive(Default)]struct GraphRequestCache{depth:usize,entry:Option<CachedGraph>,source_pin:Option<(super::evidence::OriginalSourceSnapshot,String)>}
 // Host-authenticated ephemeral screen leases can move across JNI worker
@@ -236,8 +236,12 @@ fn graph_resident(result:&Option<std::sync::Arc<Graph>>,receipt:Option<&Value>)-
  let extent=match result.as_ref(){None=>0,Some(g)=>super::super::workspace::serialized_extent(&g.nodes)?.saturating_add(super::super::workspace::serialized_extent(&g.links)?).saturating_add(super::super::workspace::serialized_extent(&g.outgoing)?).saturating_add(super::super::workspace::serialized_extent(&g.incoming)?).saturating_mul(8)};
  Ok(extent.saturating_add(if let Some(v)=receipt{super::super::workspace::serialized_extent(v)?.saturating_mul(4)}else{0}))
 }
-fn available_graph_memory(s:&Interaction,memory:u64)->Result<u64,String>{let resident=super::super::workspace::serialized_extent(s)?.saturating_mul(4);Ok(memory.saturating_sub(resident)/3)}
-fn cached_graph_fits(s:&Interaction,result:&Option<std::sync::Arc<Graph>>,receipt:Option<&Value>,memory:u64)->Result<bool,String>{Ok(graph_resident(result,receipt)?.saturating_add((s.text.len()+s.source.len())as u64*4+4096)<=available_graph_memory(s,memory)?)}
+fn available_graph_memory(s:&Interaction,memory:u64)->Result<u64,String>{let resident=super::super::workspace::interaction_admission_extent(s)?.saturating_mul(4);Ok(memory.saturating_sub(resident)/3)}
+fn cached_graph_resident(s:&Interaction,result:&Option<std::sync::Arc<Graph>>,receipt:Option<&Value>,memory:u64)->Result<Option<u64>,String>{let bytes=graph_resident(result,receipt)?.saturating_add((s.text.len()+s.source.len())as u64*4+4096);Ok((bytes<=available_graph_memory(s,memory)?).then_some(bytes))}
+fn grant_reusable(prior_memory:u64,prior_work:u64,receipt:Option<&Value>,memory:u64,work:u64)->bool{
+ (prior_memory==memory&&prior_work==work)||receipt.is_some_and(|a|a["actualFullOriginalFactInventoryMaterialized"]==true)&&prior_memory>=memory&&prior_work>=work
+}
+fn current_cached_scope_allowed(s:&Interaction)->bool{s.evidence.declared_source_packet_lease().is_none()||s.evidence.source_packet_lease().is_some()}
 fn exact_visual_pin(snapshot:&super::evidence::OriginalSourceSnapshot)->Result<String,String>{
  if let Some(pin)=GRAPH_REQUEST_CACHE.with(|cache|cache.borrow().source_pin.as_ref().filter(|(prior,_)|prior.same(snapshot)).map(|(_,pin)|pin.clone())){return Ok(pin);}
  let pin=snapshot.visual_content_pin()?;GRAPH_REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth>0{cache.source_pin=Some((snapshot.clone(),pin.clone()));}});Ok(pin)
@@ -254,8 +258,8 @@ fn independent_source_graph(s:&Interaction,snapshot:&super::evidence::OriginalSo
   return Ok(None);
  }
  let pin=exact_visual_pin(snapshot)?;let available=available_graph_memory(s,memory)?;
- let matches=|v:&SourceInvariantGraph|v.pin==pin&&v.time==s.time&&v.memory==memory&&v.work==work&&v.resident<=available;
- let selected=|v:&SourceInvariantGraph|(!adaptive||v.admission.is_some()).then(||(v.graph.clone(),v.admission.clone()));
+ let matches=|v:&SourceInvariantGraph|v.pin==pin&&v.time==s.time;
+ let selected=|v:&SourceInvariantGraph|(grant_reusable(v.memory,v.work,v.admission.as_ref(),memory,work)&&v.resident<=available&&(!adaptive||v.admission.is_some())).then(||(v.graph.clone(),v.admission.clone()));
  let hit=if let Some(scope)=s.evidence.declared_source_packet_lease(){
   if s.evidence.source_packet_lease().is_none(){return Ok(None);}
   let mut cache=scoped_source_graphs().lock().map_err(|_|"E_INTERNAL: source graph cache unavailable".to_string())?;
@@ -292,18 +296,20 @@ fn retain_independent_source_graph(s:&Interaction,snapshot:&super::evidence::Ori
 /// does not deserialize or reconstruct the original pixel observations.
 fn admitted_graph(s:&Interaction,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Option<std::sync::Arc<Graph>>,Value),String>{
  stop(c)?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let snapshot=s.evidence.original_source_snapshot();
- let cached=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==objective&&v.time==s.time&&v.memory==memory&&v.work==work).and_then(|v|v.admission.as_ref().map(|r|(v.graph.clone(),r.clone())))});
+ let available=available_graph_memory(s,memory)?;
+ let cached=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==objective&&v.time==s.time&&grant_reusable(v.memory,v.work,v.admission.as_ref(),memory,work)&&v.resident<=available&&current_cached_scope_allowed(s)).and_then(|v|v.admission.as_ref().map(|r|(v.graph.clone(),r.clone())))});
  if let Some(result)=cached{stop(c)?;return Ok(result);}
  if let Some((graph,Some(receipt)))=independent_source_graph(s,&snapshot,memory,work,true,c)?{return Ok((Some(graph),receipt));}
  let(graph,admission)=source_graph_adaptive_admission::acquire(s,objective,grant,c)?;let graph=graph.map(std::sync::Arc::new);stop(c)?;if admission["actualFullOriginalFactInventoryMaterialized"]==true{retain_independent_source_graph(s,&snapshot,&graph,Some(&admission),memory,work)?;}
  let active=GRAPH_REQUEST_CACHE.with(|cache|cache.borrow().depth>0);
- if active&&cached_graph_fits(s,&graph,Some(&admission),memory)?{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:objective.into(),time:s.time,memory,work,graph:graph.clone(),admission:Some(admission.clone())}));}
+ if active{if let Some(resident)=cached_graph_resident(s,&graph,Some(&admission),memory)?{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:objective.into(),time:s.time,memory,work,graph:graph.clone(),admission:Some(admission.clone()),resident}));}}
  Ok((graph,admission))
 }
 fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<std::sync::Arc<Graph>>,String>{
  stop(c)?;
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let snapshot=s.evidence.original_source_snapshot();
- let current=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==s.text&&v.time==s.time&&v.memory==memory&&v.work==work&&v.admission.as_ref().is_none_or(|a|a["actualFullOriginalFactInventoryMaterialized"]==true)).map(|v|v.graph.clone())});
+ let available=available_graph_memory(s,memory)?;
+ let current=GRAPH_REQUEST_CACHE.with(|cache|{let cache=cache.borrow();cache.entry.as_ref().filter(|v|cache.depth>0&&v.sources.same(&snapshot)&&v.source==s.source&&v.text==s.text&&v.time==s.time&&grant_reusable(v.memory,v.work,v.admission.as_ref(),memory,work)&&v.resident<=available&&current_cached_scope_allowed(s)&&v.admission.as_ref().is_none_or(|a|a["actualFullOriginalFactInventoryMaterialized"]==true)).map(|v|v.graph.clone())});
  if let Some(result)=current{stop(c)?;return Ok(result);}
  if let Some((graph,_))=independent_source_graph(s,&snapshot,memory,work,false,c)?{return Ok(Some(graph));}
  // Even an unavailable full source graph is an exact current-grant result.
@@ -318,7 +324,7 @@ fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<std::sync::Ar
  if scope{
   let admission=if result.is_some(){source_graph_adaptive_admission::completed_inventory_receipt(s,grant,c)?}else{None};
   retain_independent_source_graph(s,&snapshot,&result,admission.as_ref(),memory,work)?;
-  if cached_graph_fits(s,&result,admission.as_ref(),memory)?{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:s.text.clone(),time:s.time,memory,work,graph:result.clone(),admission}));}
+  if let Some(resident)=cached_graph_resident(s,&result,admission.as_ref(),memory)?{GRAPH_REQUEST_CACHE.with(|cache|cache.borrow_mut().entry=Some(CachedGraph{sources:snapshot,source:s.source.clone(),text:s.text.clone(),time:s.time,memory,work,graph:result.clone(),admission,resident}));}
  }
  Ok(result)
 }

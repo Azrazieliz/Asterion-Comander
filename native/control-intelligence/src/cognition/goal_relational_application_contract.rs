@@ -1,0 +1,84 @@
+//! Applicability learned from the actual independently executed source
+//! relation interface, not from a developer's predicate dictionary.
+//! Slots preserve structural type and co-reference across the WHOLE case;
+//! no originally observed entity values or outcome labels are retained.
+use crate::cognition::{semantic::Atom,engineering};
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet};
+fn pin(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
+fn kind(v:&Value)->&'static str{match v{Value::Null=>"null",Value::Bool(_)=>"bool",Value::Number(n)if n.is_i64()||n.is_u64()=>"integer",Value::Number(_)=>"number",Value::String(_)=>"string",Value::Array(_)=>"array",Value::Object(_)=>"object"}}
+fn term(v:&Value,slots:&mut BTreeMap<String,usize>)->Value{
+ let next=slots.len();let id=*slots.entry(v.to_string()).or_insert(next);
+ let children=match v{Value::Array(a)=>json!(a.iter().map(|x|term(x,slots)).collect::<Vec<_>>()),Value::Object(o)=>json!(o.iter().map(|(k,x)|(k.clone(),term(x,slots))).collect::<BTreeMap<_,_>>()),_=>Value::Null};
+ json!({"slot":id,"kind":kind(v),"children":children})
+}
+fn atom(a:&Atom,slots:&mut BTreeMap<String,usize>)->Value{json!({"predicate":a.predicate,"negative":a.negative,"arguments":a.arguments.iter().map(|v|term(v,slots)).collect::<Vec<_>>()})}
+/// Only records projected from genuine original signed relation sources
+/// qualify. A table coincidentally possessing fields "facts" and "query"
+/// cannot silently become a learned world inference.
+pub(super) fn profile(case:&engineering::Observation,mapping:&Value,result:&Value)->Value{
+ if case.execution_input.is_some()||case.execution_scope.is_some()||!case.output.is_boolean()||!result.get("actual").is_some_and(Value::is_boolean){return Value::Null;}
+ let table=std::iter::once(&mapping["evaluationTable"]).chain(mapping["evaluationTables"].as_array().into_iter().flatten()).find(|t|t["sourceId"]==case.source_root&&t["actualOriginalRowProjection"]["kind"]=="exact-original-signed-relation-to-conditional-computation");
+ let Some(table)=table else{return Value::Null;};let projection=&table["actualOriginalRowProjection"];
+ if projection["outcomePolaritySuppliedAsInput"]!=false||projection["originalOutcomeProjection"]!="positive-polarity-is-true"||mapping["evaluationOutputField"]!=projection["originalTargetPredicate"]{return Value::Null;}
+ let Some(roles)=mapping["inputRoles"].as_array().filter(|a|a.len()==2)else{return Value::Null;};
+ let Some(f)=roles.iter().find(|r|r["evaluationField"]=="facts").and_then(|r|r["role"].as_str())else{return Value::Null;};
+ let Some(q)=roles.iter().find(|r|r["evaluationField"]=="query").and_then(|r|r["role"].as_str())else{return Value::Null;};
+ if case.input.as_object().is_none_or(|o|o.len()!=2)||f==q{return Value::Null;}
+ let Ok(query)=serde_json::from_value::<Atom>(case.input[q].clone())else{return Value::Null;};
+ let Ok(facts)=serde_json::from_value::<Vec<Atom>>(case.input[f].clone())else{return Value::Null;};
+ if query.negative||query.validate(true).is_err()||query.predicate!=projection["originalTargetPredicate"].as_str().unwrap_or("")||projection["originalTargetArity"].as_u64()!=Some(query.arguments.len()as u64)||facts.is_empty()||facts.iter().any(|a|a.validate(true).is_err()||a==&query||a==&query.opposite()){return Value::Null;}
+ let mut slots=BTreeMap::new();let head=atom(&query,&mut slots);let body=facts.iter().map(|a|atom(a,&mut slots)).collect::<Vec<_>>();
+ let profile=json!({"schema":"asterion.control.typed-signed-relational-application/1","query":head,"premises":body,"factRole":f,"queryRole":q,"originalInputDigest":pin(&case.input),"actualHistoricalValuesRetained":false,"actualHistoricalOutcomeValuesRetained":false,"externalEffectsAuthorized":false});
+ json!({"digest":pin(&profile),"body":profile})
+}
+#[derive(Clone,Default)]
+pub(in crate::cognition) struct Correspondence{slots:BTreeMap<u64,Value>,reverse:BTreeMap<String,u64>,pub predicates:BTreeMap<String,String>,reverse_predicates:BTreeMap<String,String>}
+fn bind_term(t:&Value,v:&Value,m:&mut Correspondence)->bool{
+ if t["kind"]!=kind(v){return false;}let Some(slot)=t["slot"].as_u64()else{return false;};let key=v.to_string();
+ if m.slots.get(&slot).is_some_and(|x|x!=v)||m.reverse.get(&key).is_some_and(|x|*x!=slot){return false;}
+ m.slots.insert(slot,v.clone());m.reverse.insert(key,slot);
+ match v{Value::Array(a)=>t["children"].as_array().is_some_and(|b|a.len()==b.len()&&a.iter().zip(b).all(|(v,t)|bind_term(t,v,m))),
+ Value::Object(o)=>t["children"].as_object().is_some_and(|b|b.len()==o.len()&&o.iter().all(|(k,v)|b.get(k).is_some_and(|t|bind_term(t,v,m)))),_=>t["children"].is_null()}
+}
+impl Correspondence{
+ pub(in crate::cognition) fn estimated_resident_bytes(&self)->u64{
+  self.slots.values().map(|v|v.to_string().len()as u64+64).sum::<u64>()+
+  self.reverse.keys().map(|k|k.len()as u64+64).sum::<u64>()+
+  self.predicates.iter().chain(&self.reverse_predicates).map(|(k,v)|(k.len()+v.len())as u64+64).sum::<u64>()
+ }
+}
+pub(in crate::cognition) fn match_atom(t:&Value,a:&Atom,m:&mut Correspondence)->bool{
+ let Some(p)=t["predicate"].as_str()else{return false;};if t["negative"]!=a.negative||m.predicates.get(p).is_some_and(|v|v!=&a.predicate)||m.reverse_predicates.get(&a.predicate).is_some_and(|v|v!=p){return false;}
+ m.predicates.insert(p.into(),a.predicate.clone());m.reverse_predicates.insert(a.predicate.clone(),p.into());
+ t["arguments"].as_array().is_some_and(|b|b.len()==a.arguments.len()&&b.iter().zip(&a.arguments).all(|(t,v)|bind_term(t,v,m)))
+}
+pub(in crate::cognition) fn valid(p:&Value)->bool{p["digest"]==pin(&p["body"])&&p["body"]["schema"]=="asterion.control.typed-signed-relational-application/1"&&p["body"]["actualHistoricalValuesRetained"]==false&&p["body"]["actualHistoricalOutcomeValuesRetained"]==false&&p["body"]["externalEffectsAuthorized"]==false}
+/// Bind only what the current owner has actually specified. Open roles
+/// remain unbound until the admitted current premise graph establishes
+/// their original co-reference slots. No Cartesian guesses at values.
+fn seed_term(t:&Value,v:&Value,m:&mut Correspondence)->bool{
+ if crate::cognition::semantic::variables(v).is_empty(){return bind_term(t,v,m);}
+ if crate::cognition::semantic::variable(v).is_some(){return true;}
+ if t["kind"]!=kind(v){return false;}
+ match v{Value::Array(a)=>t["children"].as_array().is_some_and(|b|a.len()==b.len()&&a.iter().zip(b).all(|(v,t)|seed_term(t,v,m))),
+ Value::Object(o)=>t["children"].as_object().is_some_and(|b|b.len()==o.len()&&o.iter().all(|(k,v)|b.get(k).is_some_and(|t|seed_term(t,v,m)))),_=>false}
+}
+pub(in crate::cognition) fn seed_query(t:&Value,a:&Atom,m:&mut Correspondence)->bool{
+ let Some(p)=t["predicate"].as_str()else{return false;};if t["negative"]!=a.negative{return false;}
+ m.predicates.insert(p.into(),a.predicate.clone());m.reverse_predicates.insert(a.predicate.clone(),p.into());
+ t["arguments"].as_array().is_some_and(|b|b.len()==a.arguments.len()&&b.iter().zip(&a.arguments).all(|(t,v)|seed_term(t,v,m)))
+}
+fn instantiate_term(t:&Value,m:&mut Correspondence)->Option<Value>{
+ let slot=t["slot"].as_u64()?;if let Some(v)=m.slots.get(&slot){return Some(v.clone());}
+ let value=match t["kind"].as_str()?{
+  "array"=>json!(t["children"].as_array()?.iter().map(|x|instantiate_term(x,m)).collect::<Option<Vec<_>>>()?),
+  "object"=>json!(t["children"].as_object()?.iter().map(|(k,x)|Some((k.clone(),instantiate_term(x,m)?))).collect::<Option<BTreeMap<_,_>>>()?),
+  _=>return None};
+ if !bind_term(t,&value,m){return None;}Some(value)
+}
+pub(in crate::cognition) fn instantiate_query(t:&Value,original:&Atom,m:&mut Correspondence)->Result<Option<Atom>,()>{
+ let arguments=t["arguments"].as_array().ok_or(())?.iter().map(|x|instantiate_term(x,m)).collect::<Option<Vec<_>>>().ok_or(())?;
+ let candidate=Atom{predicate:original.predicate.clone(),arguments,negative:original.negative};
+ if candidate.validate(true).is_err(){return Err(());}if !crate::cognition::semantic::unify_atom(original,&candidate,&mut crate::cognition::semantic::Bindings::new()).map_err(|_|())?{return Ok(None);}Ok(Some(candidate))
+}

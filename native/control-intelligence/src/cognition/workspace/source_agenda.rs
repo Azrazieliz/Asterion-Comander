@@ -101,15 +101,60 @@ impl Current{
     }
     fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign}}
 }
-fn preference(s:&Interaction,id:&str)->f64{
-    s.experiences.get(id).map(|p|{
-        // Only objective outcome evidence influences selection. A local
-        // successful computation or large number of invocations is not a
-        // reason to trust a mechanism on an unresolved original question.
-        let success=(p.objective_fulfilled as f64+1.)/(p.objective_fulfilled.saturating_add(p.objective_not_fulfilled)as f64+2.);
-        let cost=(p.work as f64/p.invocations.max(1)as f64).max(1.);
-        success/(1.+cost.ln())
-    }).unwrap_or(0.5)
+/// Online mechanism selection learns from structural objective contexts,
+/// not a manually assigned catalogue of task words. Profiles contain only
+/// semantic type/role topology and source-family signatures; the source
+/// dependency ledger controls the retention of derived observations.
+#[derive(Clone,Debug,Serialize,Deserialize,Default)]
+pub(super) struct ProfileStats{attempts:u64,candidates:u64,fulfilled:u64,unfulfilled:u64,elapsed_micros:u64}
+fn shape_features(s:&Interaction,current:&Current)->BTreeSet<String>{
+    let mut features=BTreeSet::from(["global".to_owned(),format!("source-family:{}:{}:{}:{}",current.visual,current.document,current.observed,current.retained)]);
+    let add=|features:&mut BTreeSet<String>,domain:&str,v:Value|{if let Ok(id)=digest(domain,&v){features.insert(id);}};
+    if let Some(contract)=super::source_requested_operation::cached_current_contract(s){
+        let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let mut topology=vec![];
+        for row in rows{
+            let mut roles=row["originalArgumentRoles"].as_array().into_iter().flatten().filter_map(|r|r["role"].as_str()).collect::<Vec<_>>();roles.sort_unstable();
+            let shape=json!([row["parentRelation"],roles,row["negativeDirectiveSignal"],row["directiveMorphology"]]);
+            add(&mut features,"control.source-agenda.clause-shape",shape.clone());topology.push(shape);
+        }
+        add(&mut features,"control.source-agenda.objective-topology",json!(topology));
+    }
+    if let Some(act)=s.meaning["act"].as_str(){add(&mut features,"control.source-agenda.native-act",json!(act));}
+    if let Ok(atoms)=super::atoms(&s.meaning){
+        for atom in atoms{
+            let types=atom.arguments.iter().map(|arg|if !semantic::variables(arg).is_empty(){"variable"}else{match arg{Value::String(_)=>"entity",Value::Number(_)=>"number",Value::Bool(_)=>"boolean",Value::Array(_)=>"sequence",Value::Object(_)=>"structure",_=>"null"}}).collect::<Vec<_>>();
+            add(&mut features,"control.source-agenda.native-shape",json!([atom.negative,types]));
+            // An acquired concept predicate is open-ended, but exact lexical
+            // values do not become a new task-specific interception rule.
+            add(&mut features,"control.source-agenda.native-relation",json!([atom.predicate,atom.negative,types]));
+        }
+    }
+    features
+}
+pub(super) fn record_observation(s:&mut Interaction,id:&str,features:&BTreeSet<String>,deps:&BTreeSet<String>,produced:bool,elapsed_ms:f64){
+    let e=s.experiences.entry(id.into()).or_default();e.dependencies.extend(deps.iter().cloned());
+    let elapsed=(elapsed_ms.max(0.)*1000.).min(u64::MAX as f64)as u64;
+    for key in features{let stats=e.source_agenda_profiles.entry(key.clone()).or_default();stats.attempts=stats.attempts.saturating_add(1);stats.elapsed_micros=stats.elapsed_micros.saturating_add(elapsed);if produced{stats.candidates=stats.candidates.saturating_add(1);}}
+}
+pub(super) fn record_goal_outcome(s:&mut Interaction,id:&str,features:&Value,complete:bool){
+    let Some(e)=s.experiences.get_mut(id)else{return;};
+    for key in features.as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(stats)=e.source_agenda_profiles.get_mut(key){if complete{stats.fulfilled=stats.fulfilled.saturating_add(1);}else{stats.unfulfilled=stats.unfulfilled.saturating_add(1);}}}
+}
+fn preference(s:&Interaction,id:&str,features:&BTreeSet<String>)->f64{
+    let Some(p)=s.experiences.get(id)else{return 0.5;};
+    let success=(p.objective_fulfilled as f64+1.)/(p.objective_fulfilled.saturating_add(p.objective_not_fulfilled)as f64+2.);
+    let mut score=success;let mut weight=1.;
+    for key in features{if let Some(r)=p.source_agenda_profiles.get(key){
+        let outcomes=r.fulfilled.saturating_add(r.unfulfilled);
+        let proof=(r.fulfilled as f64+1.)/(outcomes as f64+2.);
+        let yield_rate=(r.candidates as f64+1.)/(r.attempts as f64+2.);
+        let mean_ms=r.elapsed_micros as f64/r.attempts.max(1)as f64/1000.;
+        let confidence=(r.attempts as f64/(r.attempts as f64+4.)).max(outcomes as f64/(outcomes as f64+4.));
+        let utility=(0.8*proof+0.2*yield_rate)/(1.+mean_ms.ln_1p()/12.);
+        score+=confidence*utility;weight+=confidence;
+    }}
+    score/weight
 }
 pub(super) fn remaining(s:&Interaction)->bool{
     let current=Current::from(s);mechanisms().iter().any(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity))
@@ -120,10 +165,11 @@ pub(super) fn remaining(s:&Interaction)->bool{
 /// the existing objective fulfillment process, not final authorization.
 pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     if s.pending.is_some(){return Ok(false);}
-    let current=Current::from(s);let mut candidates=mechanisms().into_iter().filter(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity)).collect::<Vec<_>>();
+    let current=Current::from(s);let features=shape_features(s,&current);let mut candidates=mechanisms().into_iter().filter(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity)).collect::<Vec<_>>();
     let tier=|m:&Mechanism|m.priority+if current.document&&!current.visual&&matches!(m.need,EvidenceNeed::VisualOrRetained){2}else{0};
-    candidates.sort_by(|a,b|tier(a).cmp(&tier(b)).then_with(||preference(s,b.identity).total_cmp(&preference(s,a.identity))));
-    let start=s.total_work;let available=grant["work"].as_u64().unwrap_or(0);
+    candidates.sort_by(|a,b|tier(a).cmp(&tier(b)).then_with(||preference(s,b.identity,&features).total_cmp(&preference(s,a.identity,&features))));
+    if candidates.is_empty(){return Ok(false);}
+    let deps=super::dependencies(s);let start=s.total_work;let available=grant["work"].as_u64().unwrap_or(0);
     for m in candidates{
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source objective agenda".into());}
         let left=available.saturating_sub(s.total_work-start);if left==0{s.blocker=json!({"kind":"renewable-work-grant","actualSourceAgendaRetained":true});return Ok(true);}
@@ -136,7 +182,8 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
         if s.phase==phase_before&&(result||s.blocker!=old_blocker)&&matches!(s.blocker["kind"].as_str(),Some("memory"|"resource"|"renewable-work-grant")){
             objective_executive::selected(s,m.identity);return Ok(true);
         }
-        objective_executive::record_source_attempt(s,m.identity,result,invoked.elapsed().as_secs_f64()*1000.);
+        let elapsed=invoked.elapsed().as_secs_f64()*1000.;record_observation(s,m.identity,&features,&deps,result,elapsed);
+        objective_executive::record_source_attempt(s,m.identity,result,elapsed,&features);
         if result{objective_executive::selected(s,m.identity);return Ok(true);}
     }
     Ok(false)

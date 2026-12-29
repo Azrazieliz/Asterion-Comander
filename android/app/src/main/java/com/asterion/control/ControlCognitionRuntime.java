@@ -2365,12 +2365,12 @@ public final class ControlCognitionRuntime {
         return result.put("reason","reasoning_checkpointed").put("continuationSaved",true);
     }
     private record ReviewedRoleProjectionLease(String taskId,String resultDigest,JSONObject sourceRequest){}
-    private List<ReviewedRoleProjectionLease> attachReviewedRolePriors(JSONObject current,String project,String conversation,java.util.function.BooleanSupplier live)throws Exception{
+    private List<ReviewedRoleProjectionLease> attachReviewedRolePriors(JSONObject current,String project,String conversation,JSONObject context,java.util.function.BooleanSupplier live)throws Exception{
         JSONArray sources=current.optJSONArray("reviewedSources");if(sources==null||!(current.opt("text") instanceof String))return List.of();String text=current.getString("text");JSONArray updated=new JSONArray();List<ReviewedRoleProjectionLease> leases=new ArrayList<>();
         for(int i=0;i<sources.length();i++){JSONObject row=sources.getJSONObject(i);JSONObject descriptor=null;try{descriptor=new JSONObject(row.optString("text",""));}catch(Exception ignored){}
             if(descriptor!=null&&"asterion.control.reviewed-native-role-candidate/1".equals(descriptor.optString("schema"))&&row.optString("sourceRoot").equals(descriptor.optString("sourceRoot"))&&row.optString("sourceRevision").equals(descriptor.optString("resultDigest"))){
                 if(!live.getAsBoolean())throw new SecurityException("reviewed_structural_role_scope_revoked");String id=descriptor.getString("taskId"),digest=descriptor.getString("resultDigest");JSONObject candidate=tasks.reviewedSequenceRoleCandidate(id,digest,project,conversation,true);if(!candidate.getString("checkpointSha256").equals(descriptor.optString("checkpointSha256")))throw new SecurityException("reviewed_structural_role_candidate_changed");
-                JSONObject prior=ControlSequenceWork.inferReviewedRoleContext(app,cognition,candidate,text,this::cognitiveQuantum);
+                nativeCognition.validateReviewedContextPin(context,project,conversation);JSONObject prior=ControlSequenceWork.inferReviewedRoleContext(app,cognition,candidate,text,context,this::cognitiveQuantum);nativeCognition.validateReviewedContextPin(context,project,conversation);
                 if(prior!=null){JSONObject projected=new JSONObject(descriptor.toString()).put("schema","asterion.control.reviewed-native-role-context/1").put("actualCurrentQualifiedNativeRoleProjection",prior);String content=projected.toString();row=new JSONObject(row.toString()).put("text",content).put("sourceSha256",sha256(content));leases.add(new ReviewedRoleProjectionLease(id,digest,candidate.getJSONObject("request")));}
             }
             updated.put(row);
@@ -2513,13 +2513,15 @@ public final class ControlCognitionRuntime {
             String project,String conversation,JSONObject liveContext,boolean useSavedContext,
             AssistantProjectSelection.WorkRef explicitModel,java.util.function.BooleanSupplier cancelled)throws Exception{
         if(hypothesis.nativeSource()==null||cancelled.getAsBoolean())return null;
-        JSONObject context=useSavedContext?nativeCognition.reviewedContext(project,conversation):liveContext;
+        JSONObject canonicalContext=useSavedContext?nativeCognition.reviewedContext(project,conversation):null;
+        JSONObject context=liveContext!=null?liveContext:canonicalContext;
+        JSONObject modelContext=canonicalContext!=null?canonicalContext:context;
         ControlLanguageTrial.ReviewedModel selected=null;
         if(explicitModel!=null)selected=ControlLanguageTrial.reviewedModel(tasks,cognition,project,conversation,
             explicitModel.taskId(),explicitModel.resultDigest(),explicitModel.modelRevision());
-        else if(context!=null&&context.has("reviewedNativeModelTaskId"))selected=ControlLanguageTrial.reviewedModel(tasks,cognition,project,conversation,
-            context.getString("reviewedNativeModelTaskId"),context.getString("reviewedNativeModelResultDigest"),context.getString("modelRevision"));
-        JSONObject model=selected==null?(context==null?null:context.optJSONObject("model")):selected.model();
+        else if(modelContext!=null&&modelContext.has("reviewedNativeModelTaskId"))selected=ControlLanguageTrial.reviewedModel(tasks,cognition,project,conversation,
+            modelContext.getString("reviewedNativeModelTaskId"),modelContext.getString("reviewedNativeModelResultDigest"),modelContext.getString("modelRevision"));
+        JSONObject model=selected==null?(modelContext==null?null:modelContext.optJSONObject("model")):selected.model();
         if(model==null&&context!=null&&context.has("reviewedCanonicalRecord")){
             nativeCognition.validateReviewedContextPin(context,project,conversation);
             JSONObject canonical=nativeCognition.reviewedContext(project,conversation);
@@ -2532,6 +2534,13 @@ public final class ControlCognitionRuntime {
             .put("requestId",invocation).put("handle",hypothesis.nativeSource().handle()).put("epoch",hypothesis.nativeSource().epoch())
             .put("conditionalPrefixObservation",original);
         if(model!=null)request.put("model",model);
+        if(context!=null&&context.optJSONObject("knowledge")!=null&&context.optJSONObject("discourse")!=null&&context.optJSONArray("sourceDependencies")!=null){
+            // Exactly the reviewed or current ephemeral conversation context;
+            // no new owner statement and no permission to retain a preview.
+            request.put("actualLiveContext",new JSONObject().put("knowledge",context.getJSONObject("knowledge"))
+                .put("discourse",context.getJSONObject("discourse")).put("sourceDependencies",context.getJSONArray("sourceDependencies"))
+                .put("actualProjectIdentity",conversation!=null&&!conversation.startsWith("elysium-screen:")&&!conversation.isBlank()&&liveContext==null&&useSavedContext?project:JSONObject.NULL));
+        }
         long reservation=resourceReservation(request);if(reservation<=0)return null;
         // A foreground preview does not take a durable computation grant or
         // compete with final completion; it may report unresolved honestly.
@@ -2540,7 +2549,7 @@ public final class ControlCognitionRuntime {
         try{
             JSONObject observed=cognitiveQuantum(request);
             if(cancelled.getAsBoolean()||selected!=null&&!selected.current())return null;
-            if(useSavedContext)nativeCognition.validateReviewedContextPin(context,project,conversation);
+            if(useSavedContext)nativeCognition.validateReviewedContextPin(canonicalContext,project,conversation);
             if(!"asterion.control.native-live-acoustic-meaning/1".equals(observed.optString("schema"))||
                 observed.optLong("actualNativeSessionEpoch",-1)!=hypothesis.nativeSource().epoch()||
                 observed.optLong("actualOriginalAcceptedPcmSourceFrames",-1)!=hypothesis.acceptedSourceFrames()||
@@ -2821,7 +2830,7 @@ public final class ControlCognitionRuntime {
             }
         }
         final JSONArray projectPins=adoptedPins;
-        final List<ReviewedRoleProjectionLease> currentRoleProjections=attachReviewedRolePriors(request,project,conversation,current);
+        final List<ReviewedRoleProjectionLease> currentRoleProjections=attachReviewedRolePriors(request,project,conversation,pinnedContext,current);
         long reservation=resourceReservation(request);
         if(activeModel!=null)reservation=Math.max(reservation,Math.multiplyExact((long)activeModel.toString().getBytes(StandardCharsets.UTF_8).length,64L));
         request.put("memory_bytes",reservation);

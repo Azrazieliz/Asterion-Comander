@@ -19,10 +19,12 @@ final class NativeConversationAcousticSource {
         private JSONObject envelope;
         private boolean retired;
         Lease(NativeVoiceMicrophone.AcceptedPcmReceipt pcm,NativeVoiceRuntime.Recognition recognition){this.pcm=pcm;this.recognition=recognition;}
-        synchronized void bind(JSONObject original,boolean durable){
+        synchronized void bind(JSONObject original,boolean durable){bind(original,durable,false);}
+        synchronized void bindVisual(JSONObject original){bind(original,false,true);}
+        private synchronized void bind(JSONObject original,boolean durable,boolean visual){
             if(retired||envelope!=null||pcm==null||recognition==null||recognition.nativeSource()==null||recognition.acousticRevisionReceipt()==null)return;
             try{
-                String exact=original.getString("text");if(!exact.equals(recognition.transcript())||!original.getString("language").equals(recognition.language())||!recognition.acquired()||!recognition.finalSegment())return;
+                String exact=original.getString("text");if(!exact.equals(recognition.transcript())||!(original.getString("language").equals(recognition.language())||visual&&"auto".equals(original.getString("language")))||!recognition.acquired()||!recognition.finalSegment())return;
                 String root=durable?ControlNativeCognition.sourceIdentity(original):ControlNativeCognition.transientSourceIdentity(original);
                 JSONObject capture=ElysiumReviewedVoiceSource.pcmReceipt(pcm),candidate=ElysiumReviewedVoiceSource.recognitionReceipt(pcm,exact,root,recognition.acousticRevisionReceipt(),capture);
                 if(!candidate.has("actualNativeAcousticPrefixRevision"))return;
@@ -32,6 +34,7 @@ final class NativeConversationAcousticSource {
                     .put("actualForegroundSourceLease",lease).put("actualCanonicalConversationScopeSha256",scope)
                     .put("actualForegroundPcmCaptureReceipt",capture).put("actualNativeSpeechRecognitionCandidateReceipt",candidate)
                     .put("newMicrophoneOrScreenCaptureAuthorized",false).put("durableAudioOrConversationRetentionAuthorized",false);
+                if(visual){String raster=original.getJSONArray("reviewedSources").getJSONObject(0).getString("sourceRoot");String packet=original.getString("sourcePacketLease");if(!raster.startsWith("reviewed-image:")||!ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),packet))return;body.put("actualVisualSourcePacketLease",packet).put("actualOriginalVisualRasterRoot",raster);}
                 JSONObject result=new JSONObject().put("actualOriginalSource",root).put("actualOriginalObjective",goal)
                     .put("actualInvocation",id).put("handle",recognition.nativeSource().handle()).put("epoch",recognition.nativeSource().epoch()).put("source",body);
                 invocation=id;source=root;objective=goal;envelope=result;

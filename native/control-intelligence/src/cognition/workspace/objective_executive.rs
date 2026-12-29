@@ -105,6 +105,7 @@ pub(super) fn selected(s:&mut Interaction,mechanism:&str){
     if let Some(e)=s.executive.as_mut(){e.selected_mechanism=Some(mechanism.into());let attempt=json!({"mechanism":mechanism,"scope":e.active_scope,"phase":s.phase,"status":s.answers["status"],"actualSelectionNotWholeObjectiveProof":true});if e.attempts.last()!=Some(&attempt){e.attempts.push(attempt);}}
 }
 pub(super) fn read_only_scope(s:&Interaction)->bool{s.executive.as_ref().is_some_and(|e|e.active_scope.is_some()||e.read_alternative_active)}
+pub(super) fn active_read_reconsideration(s:&Interaction)->bool{s.executive.as_ref().is_some_and(|e|e.read_alternative_active)}
 /// Applicability comes from actual native interpretation and original
 /// structural request scope rather than arbitrary words in owner text.
 pub(super) fn actual_read_objective(s:&Interaction)->bool{
@@ -225,32 +226,59 @@ fn ledger<'a>(a:&'a Value)->Option<&'a Value>{
 fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
     let Some(l)=ledger(a)else{return Ok(false);};
     let text=if offset==0{e.original_text.as_str()}else{e.original_text.get(offset..).unwrap_or("")};
-    // The full original ledger is directly pinned. Child scope ledgers
-    // are admitted only with the separately pinned exact child source.
     let scoped=e.active_scope.and_then(|[start,end]|e.original_text.get(start..end)).unwrap_or(text);
-    if l["actualOriginalObjectiveSource"]!=e.original_source||l["actualOriginalObjectiveSha256"]!=sha(scoped){return Ok(false);}
-    for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){
+    if l["actualOriginalObjectiveSource"]!=e.original_source||l["actualOriginalObjectiveSha256"]!=sha(scoped)||l["externalEffectsAuthorized"]==true{return Ok(false);}
+    let Some(rows)=l["actualOriginalSourceObligationOutcomes"].as_array().filter(|v|!v.is_empty())else{return Ok(false);};
+    // A native reader may identify several different obligations within the
+    // same original clause. Resolve the whole original clause only when
+    // every separately represented role in that scope has actual evidence.
+    // Order of local producer rows cannot erase an unresolved or opposed role.
+    type Group<'a>=Vec<(&'a Value,&'a str,BTreeSet<String>)>;
+    let mut groups=BTreeMap::<[usize;2],Group<'_>>::new();
+    let mut admitted=0;
+    for row in rows{
         let Some([a,b])=bounds(scoped,&row["originalSpan"])else{continue;};let Some(a)=a.checked_add(offset)else{continue;};let Some(b)=b.checked_add(offset)else{continue;};
         let Some(raw)=e.original_text.get(a..b)else{continue;};if row["originalClauseSha256"]!=sha(raw){continue;}
-        let state=row["state"].as_str().unwrap_or("unresolved");
+        let pins=row["originalEvidenceDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();
+        let mut state=row["state"].as_str().unwrap_or("unresolved");
         if !matches!(state,"fulfilled"|"conditional"|"unresolved"|"conflicting"|"deferred"){continue;}
-        let pins=row["originalEvidenceDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<Vec<_>>();
-        let mut matched=false;for o in &mut e.obligations{
-            // A broad source span is not proof of all the independently
-            // interpreted roles. Exact identity or exact own scope only.
+        if state=="fulfilled"&&(pins.is_empty()||row["nativeMeaningDigest"].as_str().is_none_or(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit()))){state="unresolved";}
+        admitted+=1;groups.entry([a,b]).or_default().push((row,state,pins));
+    }
+    let complete=l["actualAllOriginalSourceObligationsFulfilled"]==true&&admitted==rows.len()&&!groups.is_empty()&&groups.values().flatten().all(|(_,state,_)|*state=="fulfilled");
+    for ([a,b],group) in groups{
+        let raw=&e.original_text[a..b];
+        let state=if group.iter().any(|(_,v,_)|*v=="conflicting"){"conflicting"}
+            else if group.iter().any(|(_,v,_)|*v=="unresolved"){"unresolved"}
+            else if group.iter().any(|(_,v,_)|*v=="deferred"){"deferred"}
+            else if group.iter().any(|(_,v,_)|*v=="conditional"){"conditional"}else{"fulfilled"};
+        let pins=group.iter().filter(|(_,v,_)|*v=="fulfilled").flat_map(|(_,_,p)|p.iter().cloned()).collect::<BTreeSet<_>>();
+        let explicit_resolution=group.iter().all(|(r,_,_)|r["actualOppositionResolvedByOriginalEvidence"]==true);
+        let covered=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&a<=o.original_span[0]&&o.original_span[1]<=b).map(|(i,_)|i).collect::<Vec<_>>();
+        // A broad whole-response receipt can discharge one exact contained
+        // source request when the producer proved all of its native roles.
+        // It cannot silently certify several independent directives.
+        let broad=complete&&covered.len()==1;
+        let mut matched=false;
+        for (i,o) in e.obligations.iter_mut().enumerate(){
             let exact=o.original_span==[a,b]&&o.original_clause_sha256==sha(raw);
-            let semantic_scope=l["actualAllOriginalSourceObligationsFulfilled"]==true&&row["nativeMeaningDigest"].is_string()&&o.kind=="requested-outcome"&&a<=o.original_span[0]&&o.original_span[1]<=b;
-            if exact||semantic_scope{matched=true;
-                if state=="fulfilled"&&!pins.is_empty()&&(o.state!="conflicting"||row["actualOppositionResolvedByOriginalEvidence"]==true){o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
-                else if state=="conflicting"||o.state!="fulfilled"{o.state=state.into();}}
+            if exact||broad&&covered[0]==i&&o.kind=="requested-outcome"{
+                matched=true;
+                if state=="fulfilled"&&!pins.is_empty()&&(o.state!="conflicting"||explicit_resolution){
+                    o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}
+                }else if state=="conflicting"||o.state!="fulfilled"&&o.state!="conflicting"{o.state=state.into();}
+            }
         }
         if !matched{
-            let mut item=obligation(&e.original_source,&e.original_text,[a,b],"source-qualified-obligation",true,row.clone())?;
-            if state=="fulfilled"&&!pins.is_empty(){item.state=state.into();item.evidence_digests=pins;}else{item.state=if state=="fulfilled"{"unresolved".into()}else{state.into()};}
-            e.obligations.push(item);
+            // The producer discovered an original scope that the common
+            // structural reader did not recognize. Keep its exact group and
+            // roles as new obligations, not a generic answer category.
+            let evidence=Value::Array(group.iter().map(|(r,_,_)|(*r).clone()).collect());
+            let mut item=obligation(&e.original_source,&e.original_text,[a,b],"source-qualified-obligation",true,evidence)?;
+            item.state=state.into();item.evidence_digests=pins.into_iter().collect();e.obligations.push(item);
         }
     }
-    Ok(l["actualAllOriginalSourceObligationsFulfilled"]==true)
+    Ok(complete)
 }
 pub(super) fn actual_research_source_evidence(a:&Value)->bool{
     let b=&a["synthesis"]["body"];if b["schema"]!="asterion.control.original-source-research-synthesis/1"||b["originalObjectiveSource"].as_str().is_none(){return false;}
@@ -333,16 +361,17 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     // witness. It is not generalized to multiple source requests.
     if proof&&!partial&&required==1&&e.active_scope.is_none(){
         let pin=digest("control.actual-original-objective-result",&json!([s.meaning,s.answers,s.responses]))?;
-        for o in e.obligations.iter_mut().filter(|o|o.required){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
+        for o in e.obligations.iter_mut().filter(|o|o.required&&o.state!="conflicting"&&o.kind!="constraint"){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
     }
     let complete=s.phase=="done"&&!partial&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
     let fulfillment=if s.phase=="deleted"{"deleted"}else if s.phase=="awaiting-action"{"awaiting-action"}else if !matches!(s.phase.as_str(),"done"|"blocked"){"in-progress"}else if complete{"complete"}else if useful||e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){"partial"}else{"unresolved"};
     let effect=if s.phase=="awaiting-action"||s.plan.is_object()&&s.plan["kind"].is_string(){"planned"}else{"none"};
     let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else if surface_available{"partial"}else{"none"};
-    if !e.terminal_observed&&e.active_scope.is_none()&&matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
+    let terminal=if !e.terminal_observed&&e.active_scope.is_none()&&matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
         e.terminal_observed=true;
-        if let Some(mechanism)=&e.selected_mechanism{let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}}
-    }
+        e.selected_mechanism.clone().map(|m|{let features=e.attempts.iter().rev().find(|r|r["mechanism"]==m&&r["actualSourceCandidateProduced"]==true&&r["scope"].is_null()).map(|r|r["actualSourceAgendaFeatures"].clone()).unwrap_or_default();(m,features)})
+    }else{None};
+    if let Some((mechanism,features))=terminal{let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}super::source_agenda::record_goal_outcome(s,&mechanism,&features,complete);}
     let gap=gap_report(s,s.executive.as_ref().unwrap());
     let e=s.executive.as_ref().unwrap();
     Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"originalSource":e.original_source,"originalTextSha256":e.original_text_sha256,"phase":s.phase,
@@ -366,7 +395,7 @@ fn apply_compound(e:&mut Executive,a:&Value)->Result<(),String>{
         // A clause's exact joint interpretation covers all of its own roles
         // only if the original compound producer explicitly qualified it.
         if proved&&clause["verifiedSingleMeaning"]==true&&!candidates.is_empty(){
-            for i in candidates{let o=&mut e.obligations[i];o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
+            for i in candidates{let o=&mut e.obligations[i];if o.state=="conflicting"{continue;}o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
         }else if row["answer"]["status"]=="conditional"{for i in candidates{if e.obligations[i].state!="fulfilled"{e.obligations[i].state="conditional".into();}}}
     }
     Ok(())
@@ -376,6 +405,7 @@ fn contribution(s:&mut Interaction,scope:Option<[usize;2]>,proof:bool)->Value{
         "interpretations":std::mem::take(&mut s.interpretations),"responses":std::mem::take(&mut s.responses),"responseMeanings":std::mem::take(&mut s.response_meanings),"responseIndex":std::mem::take(&mut s.response_index),
         "plan":std::mem::take(&mut s.plan),"capabilityPlans":std::mem::take(&mut s.capability_plans),"blocker":std::mem::take(&mut s.blocker),
         "actualLocalProofComplete":proof,"processingPhase":s.phase,"language":s.language,"sourceKnowledgeRevision":s.knowledge.revision,
+        "actualSelectedSourceMechanism":s.executive.as_ref().and_then(|e|e.selected_mechanism.clone()),
         "actualOriginalSource":s.source,"actualOriginalScopeSha256":sha(&s.text)})
 }
 fn question_scopes(e:&Executive)->Vec<[usize;2]>{
@@ -404,6 +434,7 @@ fn load_next(s:&mut Interaction)->Result<bool,String>{
     Ok(true)
 }
 fn restore(s:&mut Interaction,mut root:Value){
+    if let Some(e)=s.executive.as_mut(){e.selected_mechanism=root["actualSelectedSourceMechanism"].as_str().map(str::to_owned);}
     s.meaning=std::mem::take(&mut root["meaning"]);s.answers=std::mem::take(&mut root["answers"]);s.interpretations=std::mem::take(&mut root["interpretations"]);s.responses=root["responses"].as_array().cloned().unwrap_or_default();
     s.response_meanings=root["responseMeanings"].as_array().cloned().unwrap_or_default();s.response_index=root["responseIndex"].as_u64().and_then(|v|usize::try_from(v).ok()).unwrap_or_default();s.plan=std::mem::take(&mut root["plan"]);s.capability_plans=std::mem::take(&mut root["capabilityPlans"]);s.blocker=std::mem::take(&mut root["blocker"]);s.phase=root["processingPhase"].as_str().unwrap_or("done").to_owned();
 }
@@ -413,6 +444,36 @@ fn restore(s:&mut Interaction,mut root:Value){
 /// same Interaction. General mixed/effectful goals remain on the existing
 /// native planner/owner-review path; never dispatch an effect from this
 /// read-only continuation.
+/// Reuse already proved original roles when the executive resumes only
+/// the remaining independent questions. The prior producer's whole answer
+/// must not disappear, and its unsupported neighboring prose must not be
+/// treated as a proved answer to the new child scope.
+fn prior_scope_surfaces(s:&Interaction,root:&Value,children:&[Value])->(Vec<Value>,Vec<[usize;2]>){
+    let a=&root["answers"];let Some(l)=ledger(a).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text))else{return (vec![],vec![]);};
+    let prior_rows=&a["actualNativeUnifiedSceneOrdinaryReasoning"]["actualIndependentSourceObligationAnswers"];
+    let mut surfaces=Vec::new();let mut undelivered=Vec::new();
+    for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){
+        if row["state"]!="fulfilled"||row["originalEvidenceDigests"].as_array().is_none_or(|v|v.is_empty()){continue;}
+        let Some([start,end])=bounds(&s.text,&row["originalSpan"])else{continue;};let raw=&s.text[start..end];
+        if row["originalClauseSha256"]!=sha(raw)||children.iter().any(|r|bounds(&s.text,&r["originalScope"]).is_some_and(|[x,y]|start<y&&x<end)){continue;}
+        let mut proofs=Vec::new();let mut texts=BTreeSet::new();
+        for index in row["proofRowIndices"].as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|n|usize::try_from(n).ok()){
+            let Some(proof)=prior_rows.as_array().and_then(|v|v.get(index))else{continue;};
+            if bounds(&s.text,&proof["actualOriginalObjectiveSpan"])!=Some([start,end])||proof["actualOriginalObjectiveClause"]!=raw||proof["actualOriginalObjectiveClauseSha256"]!=sha(raw){continue;}
+            if let Some(text)=proof["answerText"].as_str().filter(|v|!v.trim().is_empty()){texts.insert(text.to_owned());proofs.push(proof.clone());}
+        }
+        // A source-native compound producer has its own exact clause text
+        // and qualification; preserve that surface rather than generating
+        // a new claim from a source-status string.
+        for clause in a["clauses"].as_array().into_iter().flatten(){
+            if clause["clause"]["startByte"].as_u64()!=Some(start as u64)||clause["clause"]["endByte"].as_u64()!=Some(end as u64)||clause["clause"]["text"]!=raw||clause["answered"]!=true||clause["actualSourceQuestionEvaluatedIndependently"]!=true||clause["clause"]["verifiedSingleMeaning"]!=true{continue;}
+            if let Some(text)=clause["answer"].as_str().or_else(||clause["answerText"].as_str()).filter(|v|!v.trim().is_empty()){texts.insert(text.to_owned());proofs.push(clause.clone());}
+        }
+        if texts.is_empty(){undelivered.push([start,end]);continue;}
+        surfaces.push(json!({"originalText":raw,"sourceSpan":[start,end],"meaning":{"act":"source-qualified-scope","originalNativeMeaningDigest":row["nativeMeaningDigest"],"actualOriginalSourceRelativeEvidence":true},"answer":texts.into_iter().collect::<Vec<_>>().join("\n"),"answerReceipt":{"actualOriginalSourceObligationOutcome":row,"actualNativeProducerProofRows":proofs,"actualOriginalScopeAlreadyEvaluated":true},"answered":true,"state":"done","answerLanguage":root["language"],"actualOriginalScopeDeferred":false,"externalEffectsAuthorized":false}));
+    }
+    (surfaces,undelivered)
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
     if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||s.answers["nativePublicationWork"].is_object()||compound::active(s)||s.discourse["nativeMixedDialogueExecution"].is_object()||s.executive.is_none(){return Ok(());}
     if c.load(Ordering::Acquire){return Ok(());}
@@ -431,7 +492,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         let ledger_complete={let e=s.executive.as_mut().unwrap();apply_ledger(e,&s.answers,start)?};
         {let e=s.executive.as_mut().unwrap();
             let indices=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
-            if local_complete&&indices.len()==1{let pin=digest("control.actual-native-scoped-objective-result",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[indices[0]];o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}
+            if local_complete&&indices.len()==1{let pin=digest("control.actual-native-scoped-objective-result",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[indices[0]];if o.state!="conflicting"&&o.kind!="constraint"{o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}
         }
         // Read-only sources can retain qualified discourse on this exact
         // span; unqualified terminal alternatives do not assert facts.
@@ -444,13 +505,27 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
             (e.original_text.clone(),e.original_offset,e.original_language.clone(),e.original_contribution.take().unwrap_or(Value::Null),std::mem::take(&mut e.contributions),unresolved.clone(),unresolved.is_empty())
         };
         s.text=root_text;s.source_text_origin_offset=root_offset;s.language=root_language;s.phase="done".into();s.pending=None;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;
-        let scopes=rows.iter().filter_map(|row|{let [a,b]=bounds(&s.text,&row["originalScope"])?;let original=s.text.get(a..b)?;let local=row["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");Some(json!({"originalText":original,"sourceSpan":[a,b],"meaning":row["meaning"],"answer":local,"answerReceipt":row["answers"],"answered":row["actualLocalProofComplete"],"state":row["processingPhase"],"answerLanguage":row["language"],"actualOriginalScopeDeferred":false,"externalEffectsAuthorized":false}))}).collect::<Vec<_>>();
-        let (text,communication)=dialogue::compose_evaluated_scopes(s,&scopes,grant,c)?;
-        let prior=root["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-        let text=if text.trim().is_empty(){prior}else{text};
-        s.meaning=json!({"act":"source-objective-composition","utteranceSource":s.source,"actualOriginalScopeMeanings":rows.iter().map(|r|&r["meaning"]).collect::<Vec<_>>()});
+        let mut scopes=rows.iter().filter_map(|row|{let [a,b]=bounds(&s.text,&row["originalScope"])?;let original=s.text.get(a..b)?;let local=row["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");Some(json!({"originalText":original,"sourceSpan":[a,b],"meaning":row["meaning"],"answer":local,"answerReceipt":row["answers"],"answered":row["actualLocalProofComplete"],"state":row["processingPhase"],"answerLanguage":row["language"],"actualOriginalScopeDeferred":false,"externalEffectsAuthorized":false}))}).collect::<Vec<_>>();
+        let(prior_scopes,undelivered)=prior_scope_surfaces(s,&root,&rows);scopes.extend(prior_scopes);
+        scopes.sort_by_key(|r|r["sourceSpan"][0].as_u64().unwrap_or(u64::MAX));
+        let (mut text,mut communication)=dialogue::compose_evaluated_scopes(s,&scopes,grant,c)?;
+        if text.trim().is_empty(){
+            // The common language planner may defer under a physical grant.
+            // Every already evaluated exact native response remains available
+            // without repeating perceptual or semantic acquisition.
+            text=scopes.iter().filter_map(|r|r["answer"].as_str()).filter(|v|!v.trim().is_empty()).collect::<Vec<_>>().join("\n");
+            if communication.is_object(){communication["actualExactNativeScopeSurfaceFallback"]=json!(true);}
+        }
+        if !undelivered.is_empty()||text.trim().is_empty(){
+            let prior=root["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+            if !prior.trim().is_empty()&&!text.contains(&prior){
+                if !text.trim().is_empty(){text.push_str("\n");}
+                text.push_str(match s.language.as_str(){"fr"=>"Lecture antérieure des sources (avant la résolution des autres questions) :\n","de"=>"Frühere Quellenauswertung (vor Bearbeitung der weiteren Fragen):\n","ja"=>"残りの質問を処理する前の情報源の解釈：\n",_=>"Earlier source interpretation (before the remaining questions were processed):\n"});text.push_str(&prior);
+            }
+        }
+        s.meaning=json!({"act":"source-objective-composition","utteranceSource":s.source,"actualEarlierWholeObjectiveMeaning":root["meaning"],"actualOriginalScopeMeanings":rows.iter().map(|r|&r["meaning"]).collect::<Vec<_>>()});
         s.interpretations=Value::Array(rows.iter().flat_map(|r|r["interpretations"].as_array().into_iter().flatten().cloned()).collect());
-        s.answers=json!({"status":"unified-objective-scope-result","allAnswered":all,"actualUnresolvedOriginalScopes":unresolved,
+        s.answers=json!({"status":"unified-objective-scope-result","allAnswered":all&&undelivered.is_empty()&&!text.trim().is_empty(),"actualUnresolvedOriginalScopes":unresolved,"actualOriginalScopeProofSurfaceNotIsolated":undelivered,
             "originalWholeObjectiveContribution":root,"actualOriginalScopedContributions":rows,"actualSharedCompoundCommunication":communication,"externalEffectsAuthorized":false});
         s.responses=if text.trim().is_empty(){vec![]}else{vec![json!({"text":text,"basis":"native-original-objective-scope-composition"})]};s.response_meanings.clear();s.response_index=0;
         return Ok(());
@@ -513,8 +588,8 @@ pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.a
 pub(super) fn source_work<'a>(s:&'a Interaction,identity:&str)->Option<&'a Value>{s.executive.as_ref()?.source_mechanism_work.get(identity)}
 pub(super) fn retain_source_work(s:&mut Interaction,identity:&str,work:Option<Value>){if let Some(e)=s.executive.as_mut(){if let Some(work)=work{e.source_mechanism_work.insert(identity.into(),work);}else{e.source_mechanism_work.remove(identity);}}}
 pub(super) fn source_tried(s:&Interaction,identity:&str)->bool{s.executive.as_ref().is_some_and(|e|e.source_tried.contains(identity))}
-pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bool,elapsed_ms:f64){
-    if let Some(e)=s.executive.as_mut(){e.source_tried.insert(identity.into());e.attempts.push(json!({"mechanism":identity,"scope":e.active_scope,"actualSourceCandidateProduced":produced,"actualElapsedMs":elapsed_ms,"actualSelectionNotWholeObjectiveProof":true}));}
+pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bool,elapsed_ms:f64,features:&BTreeSet<String>){
+    if let Some(e)=s.executive.as_mut(){e.source_tried.insert(identity.into());e.attempts.push(json!({"mechanism":identity,"scope":e.active_scope,"actualSourceCandidateProduced":produced,"actualElapsedMs":elapsed_ms,"actualSourceAgendaFeatures":features,"actualSelectionNotWholeObjectiveProof":true}));}
 }
 
 /// A partially fulfilled source-grounded candidate may renew the agenda
@@ -523,7 +598,11 @@ pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bo
 /// remain in this same Interaction. Identical unresolved states do not
 /// trigger an endless tour of every legacy specialist.
 fn consider_source_alternative(s:&mut Interaction,grant:&Value)->Result<bool,String>{
-    let read_alternative=actual_read_objective(s)&&s.plan.is_null()&&s.executive.as_ref().is_some_and(|e|e.selected_mechanism.as_ref().is_some_and(|m|e.source_tried.contains(m)));
+    // A composed native query that could not acquire adequate evidence is
+    // itself an ordinary candidate. It must not bypass all other source or
+    // context mechanisms merely because its first route was not a specialist.
+    let read_alternative=actual_read_objective(s)&&s.plan.is_null()&&s.capability_plans.is_null()&&
+        s.executive.as_ref().is_some_and(|e|e.selected_mechanism.is_some()||e.common_parse_finished||ledger(&s.answers).is_some());
     if !matches!(s.phase.as_str(),"done"|"blocked")||(!read_alternative&&ledger(&s.answers).is_none())||local_proof_complete(s)||!super::source_agenda::remaining(s){return Ok(false);}
     if matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(false);}
     let a=s.executive.as_ref().and_then(|e|e.active_scope).map_or(0,|scope|scope[0]);
@@ -541,7 +620,12 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value)->Result<bool,Str
     if super::interaction_admission_extent(s)?.saturating_mul(8)>memory.saturating_sub(memory/8){return Ok(false);}
     s.executive.as_mut().unwrap().source_gap_signatures.insert(signature);
     let scope=s.executive.as_ref().and_then(|e|e.active_scope);
-    let prior=contribution(s,scope,false);let e=s.executive.as_mut().unwrap();e.source_alternative_contributions.push(prior);e.read_alternative_active=read_alternative;e.selected_mechanism=None;
+    let prior=contribution(s,scope,false);
+    // Keep an exact compositional read candidate available as a shared
+    // hypothesis. Later source mechanisms may extend or refute it; no
+    // owner meaning, constraints or known reference is discarded.
+    if read_alternative&&compound::is_read_only(&prior["meaning"]){s.meaning=prior["meaning"].clone();s.interpretations=prior["interpretations"].clone();}
+    let e=s.executive.as_mut().unwrap();e.source_alternative_contributions.push(prior);e.read_alternative_active=read_alternative;e.selected_mechanism=None;
     s.phase="parse-native".into();s.pending=None;s.blocker=Value::Null;s.response_meanings.clear();s.response_index=0;
     Ok(true)
 }
@@ -557,8 +641,13 @@ fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
     e.read_alternative_active=false;
     let mut current_supported=current_proof||substantive_evidence(&s.answers);
     if !current_supported&&!unresolved_conflict&&s.phase!="awaiting-action"{
-        if let Some(i)=prior.iter().rposition(|r|r["actualLocalProofComplete"]==true||substantive_evidence(&r["answers"])){
-            let selected=prior.remove(i);let failed=contribution(s,scope,false);restore(s,selected);prior.push(failed);current_supported=true;
+        let best=prior.iter().rposition(|r|r["actualLocalProofComplete"]==true||substantive_evidence(&r["answers"]));
+        // If alternate routes had no evidential contribution, preserve
+        // the original interpreted question and its concrete gap instead
+        // of replacing it with a generic alternative-exhaustion message.
+        let fallback=best.or_else(||(s.blocker["kind"]=="original-read-alternatives-exhausted").then(||prior.iter().position(|r|compound::is_read_only(&r["meaning"]))).flatten());
+        if let Some(i)=fallback{
+            let selected=prior.remove(i);let failed=contribution(s,scope,false);restore(s,selected);prior.push(failed);current_supported=best.is_some();
         }
     }
     let e=s.executive.as_mut().unwrap();

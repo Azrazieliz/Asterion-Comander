@@ -55,14 +55,15 @@ fn source_requirements(objective:&str,source_docs:&[original_documentation::Docu
 }
 fn at_path<'a>(x:&'a Value,path:&Value)->Option<&'a Value>{let mut a=x;for key in path.as_array()?{a=a.get(key.as_str()?)?;}Some(a)}
 fn assign_path(x:&mut Value,path:&Value,value:Option<Value>)->Option<()>{let (last,parents)=path.as_array()?.split_last()?;let mut a=x;for key in parents{a=a.get_mut(key.as_str()?)?;}let key=last.as_str()?;let fields=a.as_object_mut()?;if let Some(v)=value{fields.insert(key.into(),v);}else{fields.remove(key);}Some(())}
-fn witness(p:&Port,rule:&Value,seed:usize)->Option<Value>{let shape=&p.signature["inputProjection"]["shape"];let mut x=generated(shape,seed,0)?;let conditions=rule["contract"]["conditions"].as_array()?;
+fn witness_projection(projection:&Value,rule:&Value,seed:usize)->Option<Value>{let shape=&projection["shape"];let mut x=generated(shape,seed,0)?;let conditions=rule["contract"]["conditions"].as_array()?;
  // Exact typed relations are solved by assigning boundary-adjacent values
  // to the original input paths; recheck every relation after assignment.
  for _ in 0..conditions.len().max(1){for row in conditions{if meaning::condition_covers(row,&x){continue;}let path=&row["path"];let op=row["operator"].as_str()?;if op=="absent"{assign_path(&mut x,path,None)?;continue;}
   let wanted=if let Some(expr)=row.get("valueExpression"){at_path(&x,&expr["path"])?.clone()}else{row.get("value").cloned().unwrap_or(Value::Null)};
   let next=match op{"eq"=>wanted,"ne"=>match wanted{Value::Bool(v)=>json!(!v),Value::String(v)=>json!(format!("{v}{seed}")),Value::Number(v)=>json!(v.as_i64()?.checked_add(1)?),_=>return None},"gt"=>json!(wanted.as_i64()?.checked_add(1)?),"lt"=>json!(wanted.as_i64()?.checked_sub(1)?),"le"|"ge"=>wanted,_=>return None};assign_path(&mut x,path,Some(next))?;}}
- if meaning::covers(rule,&x)&&source_projection::matches(&p.signature["inputProjection"],&x).ok()?{Some(x)}else{None}
+ if meaning::covers(rule,&x)&&source_projection::matches(projection,&x).ok()?{Some(x)}else{None}
 }
+fn witness(p:&Port,rule:&Value,seed:usize)->Option<Value>{witness_projection(&p.signature["inputProjection"],rule,seed)}
 // A documentary equation can depend on another original source-owned
 // callable. Resolve by the exact linked identity, not merely its spelling.
 // If independent original documentation defines that helper's result, use
@@ -108,6 +109,76 @@ fn samples(p:&Port,rules:&[Value],seed:usize,max:usize)->Vec<Value>{let shape=&p
 /// Source-only original semantic requirement mapping, independent of all
 /// executable import/VM support. The exact source declaration catalogue
 /// represents typed hypotheses, never observed behavior.
+/// Evaluate only original documentary equations when constructing expected
+/// development cases. Never read a generated body or invoke an original
+/// helper to manufacture an expected answer. A missing helper definition or
+/// contradictory clause remains unresolved.
+fn static_contract_expectation(name:&str,input:&Value,catalog:&BTreeMap<String,(&source_port_inventory::Declaration,&Value,&Vec<Value>)>,active:&mut BTreeSet<String>,witnesses:&mut Vec<Value>,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: static original contract evaluation plan".into());}b.spend(1,1)?;
+ if !active.insert(name.to_owned()){return Ok(None);}
+ let result=(||->Result<Option<Value>,String>{
+  let Some((declaration,signature,rules))=catalog.get(name)else{return Ok(None);};
+  if !source_projection::matches(&signature["inputProjection"],input)?{return Ok(None);}
+  let mut expected=None;let mut evidence=Vec::new();
+  for rule in *rules{
+   if !meaning::covers(rule,input){continue;}
+   if rule["contract"].get("expectedSourceException").is_some()||rule["contract"].get("expectedReferenceObservation").is_some(){return Ok(None);}
+   let value=meaning::expected_for_input_contextual(rule,input,|target,args|{
+    let Some(helper)=target["portIdentity"].as_str()else{return Ok(None);};
+    let Some((owned,typed,_))=catalog.get(helper)else{return Ok(None);};
+    if target["entry"]!=owned.entry||target["inputProjection"]!=typed["inputProjection"]||target["returnProjection"]!=typed["returnProjection"]{return Ok(None);}
+    static_contract_expectation(helper,args,catalog,active,witnesses,b,c)
+   })?;
+   let Some(value)=value else{return Ok(None);};
+   if !source_projection::matches_value_shape(&signature["returnProjection"]["shape"],&value)?{return Ok(None);}
+   if expected.as_ref().is_some_and(|old|old!=&value){return Err("E_EVIDENCE: contradictory original typed documentary outcome".into());}
+   expected=Some(value);evidence.push(rule["id"].clone());
+  }
+  if let Some(value)=expected.as_ref(){witnesses.push(json!({"actualOriginalSourceDeclarationIdentity":name,"actualOriginalSourceEntry":declaration.entry,"actualOriginalInput":input,"actualOriginalContractRuleIds":evidence,"actualOriginalDerivedExpectedReturn":value,"actualCandidateSourceRead":false}));}
+  Ok(expected)
+ })();active.remove(name);result
+}
+
+/// Construct a reproducible source-contract-derived development assessment
+/// plan before any candidate source is created. This is not a held independent
+/// qualification plan: the same original requirements inform implementation
+/// and expected results, and the original interpretation remains reviewable.
+fn static_original_case_plan(targets:&[(source_port_inventory::Declaration,Value,Vec<Value>)],b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
+ let catalog=targets.iter().map(|(d,s,r)|(d.name.clone(),(d,s,r))).collect::<BTreeMap<_,_>>();
+ let mut declarations=Vec::new();
+ for (d,signature,rules) in targets{
+  let projection=&signature["inputProjection"];let shape=&projection["shape"];
+  let mut cases=Vec::new();let mut seen=BTreeSet::new();let mut unresolved=BTreeSet::new();
+  for (i,rule) in rules.iter().enumerate(){
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: static original assessment case planning".into());}
+   let mut generated_inputs=Vec::new();
+   // Multiple boundary assignments and structured contrastive witnesses are
+   // derived from the exact declared shape, not application family examples.
+   for seed in [i,i.saturating_add(1),i.saturating_add(7),i.saturating_add(15)]{
+    b.spend(1,1)?;
+    if let Some(x)=witness_projection(projection,rule,seed){generated_inputs.push(x.clone());generated_inputs.extend(meaning::structured_witnesses(rule,&x));}
+    if let Some(x)=generated(shape,seed,0){generated_inputs.push(x);}
+   }
+   let mut resolved=false;
+   for input in generated_inputs{
+    b.spend(1,1)?;
+    if !source_projection::matches(projection,&input)?||!meaning::covers(rule,&input){continue;}
+    let mut evidence=Vec::new();let Some(expected)=static_contract_expectation(&d.name,&input,&catalog,&mut BTreeSet::new(),&mut evidence,b,c)?else{continue;};
+    resolved=true;
+    if seen.insert(input.to_string()){
+     let body=json!({"originalEntry":d.entry,"originalInput":input,"originalExpectedReturn":expected,"actualOriginalDocumentaryComputationWitnesses":evidence});
+     let identity=digest("control.original-static-documentary-development-case",&body)?;
+     cases.push(json!({"id":identity,"body":body,"actualCandidateGeneratedLabelsUsed":false,"actualIndependentHeldQualificationCase":false,"actualExecutionEstablished":false}));
+    }
+   }
+   if !resolved{unresolved.insert(rule["id"].to_string());}
+  }
+  declarations.push(json!({"actualOriginalTypedDeclaration":d.entry,"actualOriginalDeclaredInputProjection":projection,"actualOriginalDeclaredReturnProjection":signature["returnProjection"],"actualOriginalDerivedDevelopmentCases":cases,"actualOriginalUnresolvedContractRuleIds":unresolved}));
+ }
+ let result=json!({"schema":"asterion.control.original-static-documentary-development-plan/1","actualOriginalTypedDevelopmentAssessmentPlans":declarations,"actualExpectedValuesDerivedFromOriginalContractNotCandidate":true,"actualIndependentlyAuthoredUnfamiliarQualificationStillRequired":true,"actualCompilerOrRuntimeExecuted":false,"externalEffectsAuthorized":false});
+ b.memory(&result)?;Ok(result)
+}
+
 pub(in super::super) fn static_requirements(snapshot:&Value,objective:&str,declared:&[(source_port_inventory::Declaration,Value)],memory:u64,b:&mut Budget,c:&AtomicBool)->Result<(Vec<(source_port_inventory::Declaration,Value,Vec<Value>)>,Value),String>{
  let docs=original_documentation::inventory(snapshot,memory/4,c)?;
  let mut ports=BTreeMap::new();let mut catalog=vec![];
@@ -116,7 +187,9 @@ pub(in super::super) fn static_requirements(snapshot:&Value,objective:&str,decla
  catalog.push(json!({"portIdentity":d.name,"entry":d.entry,"inputProjection":projection,"returnProjection":signature["returnProjection"],"parameterOrder":order,"originalExecutableBodyEstablished":false}));}
  let req=source_requirements(objective,&docs,&ports,&catalog,c,b)?;
  let targets=declared.iter().filter_map(|(d,s)|Some((d.clone(),s.clone(),req.by_port.get(&d.name)?.clone()))).collect::<Vec<_>>();
- Ok((targets,req.receipt))
+ let mut receipt=req.receipt;
+ receipt["actualOriginalStaticDevelopmentAssessmentPlan"]=match b.investigation_slice(4){Ok(mut child)=>{let plan=static_original_case_plan(&targets,&mut child,c);b.settle_investigation(&child)?;match plan{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticAssessmentPlanUnresolved":e})}},Err(e)=>json!({"actualOriginalStaticAssessmentPlanUnresolved":e})};
+ Ok((targets,receipt))
 }
 pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if !eligible(q){return Ok(None);}
  let objective=nonempty(q,"probeObjective")?;let mut b=Budget::new(q)?;b.memory(q)?;let m=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let s=&q["snapshot"];let hashes=source_hashes(s)?;

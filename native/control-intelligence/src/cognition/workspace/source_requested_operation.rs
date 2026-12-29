@@ -4,6 +4,13 @@
 use super::*;
 const FIELD:&str="actualNativeRequestedOperationContract";
 fn pin(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
+fn value_pin(value:&Value)->Result<String,String>{
+ use sha2::{Digest,Sha256};
+ struct Sink(Sha256);impl std::io::Write for Sink{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+ let mut sink=Sink(Sha256::new());serde_json::to_writer(&mut sink,value).map_err(|e|e.to_string())?;Ok(format!("{:x}",sink.0.finalize()))
+}
+const FAILED_CONTRACT:&str="actualNativeRequestedOperationUnresolvedAcquisition";
+
 pub(super) fn primary_scope(o:&Value,rows:&[Value])->bool{
  let mut current=o;let mut seen=BTreeSet::new();
  loop{
@@ -37,23 +44,24 @@ const LANGUAGE:&str="actualNativeCurrentRequestLanguageSelection";
 pub(super) fn language_for_structure(s:&mut Interaction,grant:&Value)->Result<String,String>{
  let explicit=s.language.split(['-','_']).next().unwrap_or("").to_owned();if matches!(explicit.as_str(),"fr"|"de"|"ja"){return Ok(explicit);}
  if !matches!(explicit.as_str(),"en"|"auto"){return Ok(explicit);}
- let sha=pin(&s.text);let cached=&s.discourse[LANGUAGE];
- if cached["actualOriginalRequestSha256"]==sha&&cached["actualOriginalRequestSource"]==s.source{if let Some(language)=cached["actualCandidateSourceLanguage"].as_str(){return Ok(language.to_owned());}}
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let evidence=match control_language_structure::language_id_runtime::identify(&s.text,memory/4){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
+ let sha=pin(&s.text);let cached=&s.discourse[LANGUAGE];let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ if cached["actualOriginalRequestSha256"]==sha&&cached["actualOriginalRequestSource"]==s.source&&
+    (cached["actualLanguageEvidenceAcquisitionDeferred"]!=true||cached["actualLanguageEvidenceMemoryGrant"].as_u64().is_some_and(|n|n>=memory/4)){if let Some(language)=cached["actualCandidateSourceLanguage"].as_str(){return Ok(language.to_owned());}}
+ let(evidence,deferred)=match control_language_structure::language_id_runtime::identify(&s.text,memory/4){Ok(v)=>(v,false),Err(e)if e.starts_with("E_RESOURCE")=>(Value::Null,true),Err(e)=>return Err(e)};
  let language=evidence["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&evidence["relativeSourceEvidenceQualified"]==true&&evidence["sourceEvidenceQualified"]==true&&!matches!(evidence["sourceCalibrationLengthClass"].as_str(),Some("short"|"very-short"))).unwrap_or("en").to_owned();
- if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[LANGUAGE]=json!({"actualOriginalRequestSha256":sha,"actualOriginalRequestSource":s.source,"actualCandidateSourceLanguage":language,"actualNativeSourceLanguageEvidence":evidence,"actualOwnerLanguageChoiceInferred":false});Ok(language)
+ if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[LANGUAGE]=json!({"actualOriginalRequestSha256":sha,"actualOriginalRequestSource":s.source,"actualCandidateSourceLanguage":language,"actualNativeSourceLanguageEvidence":evidence,"actualLanguageEvidenceAcquisitionDeferred":deferred,"actualLanguageEvidenceMemoryGrant":memory/4,"actualOwnerLanguageChoiceInferred":false});Ok(language)
 }
 fn cached_contract(s:&Interaction,revision:&str)->Option<Value>{
- let previous=&s.discourse[FIELD];let valid=previous["actualOriginalRequestSha256"]==pin(&s.text)&&previous["actualOriginalSource"]==s.source&&previous["actualNativeStructureRevision"]==revision&&previous["actualOriginalRequestContractSha256"]==pin(&previous["actualOriginalRequestContract"].to_string());
+ let previous=&s.discourse[FIELD];let valid=previous["actualOriginalRequestSha256"]==pin(&s.text)&&previous["actualOriginalSource"]==s.source&&previous["actualNativeStructureRevision"]==revision&&value_pin(&previous["actualOriginalRequestContract"]).is_ok_and(|v|previous["actualOriginalRequestContractSha256"]==v);
  (valid&&previous["actualOriginalRequestContract"]["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2").then(||previous["actualOriginalRequestContract"].clone())
 }
 /// Existing exact current-source contract only; this read does not run
 /// structural acquisition or confer operation/act authority.
 pub(super) fn cached_current_contract(s:&Interaction)->Option<&Value>{
- let row=&s.discourse[FIELD];let contract=&row["actualOriginalRequestContract"];if row["actualOriginalRequestSha256"]==pin(&s.text)&&row["actualOriginalSource"]==s.source&&row["actualNativeStructureRevision"].is_string()&&contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&row["actualOriginalRequestContractSha256"]==pin(&contract.to_string()){Some(contract)}else{None}
+ let row=&s.discourse[FIELD];let contract=&row["actualOriginalRequestContract"];if row["actualOriginalRequestSha256"]==pin(&s.text)&&row["actualOriginalSource"]==s.source&&row["actualNativeStructureRevision"].is_string()&&contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&value_pin(contract).is_ok_and(|v|row["actualOriginalRequestContractSha256"]==v){Some(contract)}else{None}
 }
 fn store_contract(s:&mut Interaction,revision:&str,contract:&Value){
- if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!({"actualOriginalRequestSha256":pin(&s.text),"actualOriginalSource":s.source,"actualNativeStructureRevision":revision,"actualOriginalRequestContractSha256":pin(&contract.to_string()),"actualOriginalRequestContract":contract});
+ if !s.discourse.is_object(){s.discourse=json!({});}let Ok(hash)=value_pin(contract)else{return;};s.discourse[FIELD]=json!({"actualOriginalRequestSha256":pin(&s.text),"actualOriginalSource":s.source,"actualNativeStructureRevision":revision,"actualOriginalRequestContractSha256":hash,"actualOriginalRequestContract":contract});if let Some(o)=s.discourse.as_object_mut(){o.remove(FAILED_CONTRACT);}
 }
 /// Share the same exact native structural acquisition between terminal
 /// operation selection, ordinary source obligation interpretation and
@@ -61,8 +69,17 @@ fn store_contract(s:&mut Interaction,revision:&str,contract:&Value){
 /// bytes and native source-language structure revision.
 pub(super) fn request_contract(s:&mut Interaction,model:&control_language_structure::StructureModel,memory:u64,c:&AtomicBool)->Result<Value,String>{
  if let Some(contract)=cached_contract(s,&model.revision){return Ok(contract);}
- let contract=match control_language_structure::discourse::original_request_contract(model,&s.text,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};
- if contract.is_null(){return Ok(Value::Null);}
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: native original source structure".into());}
+ let source_sha=pin(&s.text);let prior=&s.discourse[FAILED_CONTRACT];
+ // An unsuccessful structural acquisition is itself an exact shared
+ // result for the current model/source/grant; a second specialist cannot
+ // improve it by repeating the same computation. A new source or model,
+ // or a greater physical grant, reopens the original acquisition.
+ if prior["actualOriginalRequestSha256"]==source_sha&&prior["actualOriginalSource"]==s.source&&prior["actualNativeStructureRevision"]==model.revision&&prior["actualAttemptedMemoryGrant"].as_u64().is_some_and(|n|n>=memory){return Ok(Value::Null);}
+ let(contract,gap)=match control_language_structure::discourse::original_request_contract(model,&s.text,memory,c){Ok(v)=>(v,None),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>(Value::Null,Some(e))};
+ if contract.is_null(){
+    if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FAILED_CONTRACT]=json!({"actualOriginalRequestSha256":source_sha,"actualOriginalSource":s.source,"actualNativeStructureRevision":model.revision,"actualAttemptedMemoryGrant":memory,"actualNativeAcquisitionGap":gap,"actualOriginalStructureEstablished":false,"actualRenewableAcquisition":true});return Ok(Value::Null);
+ }
  store_contract(s,&model.revision,&contract);Ok(contract)
 }
 pub(super) fn retain_document_request_contract(s:&mut Interaction,plan:&Value){

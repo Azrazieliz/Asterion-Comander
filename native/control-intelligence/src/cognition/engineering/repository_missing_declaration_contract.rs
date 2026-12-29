@@ -70,6 +70,7 @@ impl Emit<'_>{
   let lhs=self.path(&c["path"],None)?;let rhs=if let Some(v)=c.get("valueExpression"){self.path(&v["path"],None)?}else{self.literal(c.get("value")?)?};if self.lang=="java"&&(c["value"].is_string()||c["valueExpression"]["shape"]["kind"]=="string"){if !matches!(op,"eq"|"ne"){return None;}out.push(format!("({}({lhs}).equals({rhs}))",if op=="ne"{"!"}else{""}));}else{if self.lang=="c"&&(c["value"].is_string()||c["valueExpression"]["shape"]["kind"]=="string"){return None;}out.push(format!("({lhs} {} {rhs})",self.compare(op)?));}}Some(if out.is_empty(){if self.lang=="python"{"True".into()}else{"true".into()}}else{out.join(if self.lang=="python"{" and "}else{" && "})})}
  fn result(&self,r:&Value)->Option<String>{let b=&r["contract"];if b.get("expectedSourceException").is_some()||b.get("expectedReferenceObservation").is_some(){return None;}if let Some(e)=b.get("expectedOutputExpression"){self.expr(e,None,0)}else{self.literal(b.get("expectedOutput")?)}}
  fn statement(&self,r:&Value)->Option<String>{if r["contract"].get("expectedSourceException").is_some(){return self.exceptions.statement(r).map(str::to_owned);}let value=self.result(r)?;Some(if matches!(self.lang,"python"|"go"){format!("return {value}")}else{format!("return {value};")})}
+ fn guarded_prefix(&self,rules:&[Value])->Option<String>{let mut out=String::new();for r in rules{let guard=self.guard(r)?;let statement=self.statement(r)?;if self.lang=="python"{out.push_str(&format!("if {guard}:\n    {statement}\n"));}else if self.lang=="go"{out.push_str(&format!("\n    if {guard} {{ {statement} }}"));}else{out.push_str(&format!("\n    if ({guard}) {{ {statement} }}"));}}Some(out)}
  fn body(&self,rules:&[Value])->Option<String>{let mut branches=vec![];for r in rules{branches.push((self.guard(r)?,self.statement(r)?));}let(_,fallback)=branches.pop()?;if self.lang=="python"{let mut lines=String::new();for(guard,statement)in branches{lines.push_str(&format!("if {guard}:\n    {statement}\n"));}lines.push_str(&fallback);return Some(lines);}let mut lines=String::new();for(guard,statement)in branches{if self.lang=="go"{lines.push_str(&format!("\n    if {guard} {{ {statement} }}"));}else{lines.push_str(&format!("\n    if ({guard}) {{ {statement} }}"));}}lines.push_str(&format!("\n    {fallback}\n"));Some(lines)}
 
 }
@@ -88,7 +89,35 @@ fn styled_body(emit:&Emit<'_>,rules:&[Value],style:&BodyStyle)->Option<String>{l
 /// establish real original contradiction and independent observed label
 /// consistency, then obtain a separately reviewed actual worker assessment.
 pub(in super::super) fn static_documentary_body_draft(snapshot:&Value,d:&source_port_inventory::Declaration,signature:&Value,rules:&[Value],memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
- if rules.is_empty()||rules.iter().any(|r|r["contract"].get("expectedSourceException").is_some()||r["contract"].get("expectedReferenceObservation").is_some()){return Ok(None);}let path=nonempty(&d.entry,"path")?;let original=snapshot["files"].as_array().into_iter().flatten().find(|f|f["path"]==path).and_then(|f|f["source"].as_str()).ok_or("E_SCOPE: original static source callable bytes")?;let Some((a,z,return_source,style))=body_span(original,d,signature,true,memory)else{return Ok(None);};let Some(effects)=static_effects::prove(original,d,signature,(a,z),&style,memory)else{return Ok(None);};let projection=&signature["inputProjection"];let Some(coverage)=logic::prove(rules,projection,memory,c)else{return Ok(None);};let Some(fields)=projection["shape"]["fields"].as_object()else{return Ok(None);};let routes=owned_route::Routes::default();let exceptions=declared_outcomes::ExceptionRoutes::default();let mut fresh="__asterion_static_documentary_item".to_owned();while original.contains(&fresh){fresh.push('_');}let emit=Emit{lang:d.language.as_str(),formals:fields.keys().cloned().collect(),return_source:&return_source,fresh,routes:&routes,exceptions:&exceptions};let Some(replacement)=styled_body(&emit,rules,&style)else{return Ok(None);};let before=original.get(a..z).ok_or("E_INTEGRITY: exact original static source body span")?;if before==replacement{return Ok(None);}let mut after=original.to_owned();after.replace_range(a..z,&replacement);Ok(Some(json!({"path":path,"beforeSha256":hash(original),"afterSha256":hash(&after),"actualOriginalStaticSourceBodySpan":[a,z],"actualOriginalSourceBodyBefore":before,"actualOriginalSourceBodyReplacement":replacement,"actualOriginalStaticSourceEffectAdmission":effects,"actualOriginalCompleteDocumentaryGuardCoverage":coverage,"actualOriginalTypedDeclaration":signature,"actualOriginalDocumentaryRules":rules,"actualOriginalCallableEntry":d.entry,"actualNativeInterpreterExecutionRequired":false,"candidateNotYetCompiledOrExecuted":true})))
+ if rules.is_empty()||rules.iter().any(|r|r["contract"].get("expectedSourceException").is_some()||r["contract"].get("expectedReferenceObservation").is_some()){return Ok(None);}
+ let path=nonempty(&d.entry,"path")?;
+ let original=snapshot["files"].as_array().into_iter().flatten().find(|f|f["path"]==path).and_then(|f|f["source"].as_str()).ok_or("E_SCOPE: original static source callable bytes")?;
+ let Some((a,z,return_source,style))=body_span(original,d,signature,true,memory)else{return Ok(None);};
+ let Some(effects)=static_effects::prove(original,d,signature,(a,z),&style,memory)else{return Ok(None);};
+ let projection=&signature["inputProjection"];
+ let Some(compatibility)=logic::prove_compatible(rules,projection)else{return Ok(None);};
+ let complete=logic::prove(rules,projection,memory,c);
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: original documentary source guards".into());}
+ let Some(fields)=projection["shape"]["fields"].as_object()else{return Ok(None);};
+ let routes=owned_route::Routes::default();let exceptions=declared_outcomes::ExceptionRoutes::default();let mut fresh="__asterion_static_documentary_item".to_owned();while original.contains(&fresh){fresh.push('_');}
+ let emit=Emit{lang:d.language.as_str(),formals:fields.keys().cloned().collect(),return_source:&return_source,fresh,routes:&routes,exceptions:&exceptions};
+ let before=original.get(a..z).ok_or("E_INTEGRITY: exact original static source body span")?;
+ let replacement=if complete.is_some(){let Some(v)=styled_body(&emit,rules,&style)else{return Ok(None);};v}else{
+  // Preserve every original byte on uncovered paths. A partial semantic
+  // contract is not permission to supply an invented else branch or replace
+  // unknown observable effects. Static original-source effect admission and
+  // compatible original guard proof above are mandatory.
+  let Some(prefix)=emit.guarded_prefix(rules)else{return Ok(None);};
+  match &style{
+   BodyStyle::Python{indent,insert:false} if !before.trim().is_empty()=>format!("{}{}{}",prefix.trim_end_matches('\n').replace('\n',&format!("\n{indent}")),format!("\n{indent}"),before),
+   BodyStyle::Interior if !before.trim().is_empty()=>format!("{prefix}\n{before}"),
+   BodyStyle::WholeBlock if before.starts_with('{')&&before.ends_with('}')=>format!("{{{prefix}\n{}", &before[1..]),
+   _=>return Ok(None),
+  }
+ };
+ if before==replacement{return Ok(None);}
+ let mut after=original.to_owned();after.replace_range(a..z,&replacement);
+ Ok(Some(json!({"path":path,"beforeSha256":hash(original),"afterSha256":hash(&after),"actualOriginalStaticSourceBodySpan":[a,z],"actualOriginalSourceBodyBefore":before,"actualOriginalSourceBodyReplacement":replacement,"actualOriginalStaticSourceEffectAdmission":effects,"actualOriginalCompleteDocumentaryGuardCoverage":complete,"actualOriginalCompatibleDocumentaryGuards":compatibility,"actualOriginalUnspecifiedBehaviorSourceRetained":complete.is_none(),"actualOriginalTypedDeclaration":signature,"actualOriginalDocumentaryRules":rules,"actualOriginalCallableEntry":d.entry,"actualNativeInterpreterExecutionRequired":false,"candidateNotYetCompiledOrExecuted":true})))
 }
 #[derive(Clone,Debug,PartialEq)]enum ExpectedOutcome{Returned(Value),DeclaredException(Value)}
 impl ExpectedOutcome{fn evidence(&self)->Value{match self{Self::Returned(v)=>json!({"state":"returned","output":v}),Self::DeclaredException(e)=>json!({"state":"source-declared-exception","exception":e})}}}

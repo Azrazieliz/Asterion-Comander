@@ -72,7 +72,7 @@ final class NativeVoicePrefixUnderstanding implements AutoCloseable {
     static String candidatePreview(JSONObject result){
         JSONArray rows=result.optJSONArray("actualNativeConditionalReadings");if(rows==null)return "";
         java.util.LinkedHashSet<String> choices=new java.util.LinkedHashSet<>();
-        for(int i=0;i<rows.length()&&choices.size()<3;i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;JSONArray meanings=row.optJSONArray("exactNativeMeaningCandidates");String candidate=row.optString("exactClosedLexicalCandidate");if(meanings!=null&&meanings.length()>0&&!candidate.isBlank())choices.add(candidate);}
+        for(int i=0;i<rows.length()&&choices.size()<3;i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;JSONArray meanings=row.optJSONArray("exactNativeMeaningCandidates");String candidate=row.optString("exactClosedLexicalCandidate");JSONObject contextual=row.optJSONObject("actualConditionalContextualNativeReading");if(!candidate.isBlank()&&(meanings!=null&&meanings.length()>0||contextual!=null&&contextual.optBoolean("actualContextRoleMeaningComplete")))choices.add(candidate);}
         return choices.isEmpty()?"":"Possible meaning-bearing lexical reading"+(choices.size()>1?"s":"")+": "+String.join(" / ",choices);
     }
     static String label(JSONObject result){
@@ -80,6 +80,7 @@ final class NativeVoicePrefixUnderstanding implements AutoCloseable {
         JSONArray atoms=result.optJSONArray("conditionalAtomsSharedByEveryNativeReadingOfEveryAlternative");
         if(common!=null&&common.length()>0&&result.optBoolean("allRetainedAlternativeSearchesComplete",false))return "Conditional meaning available; waiting for the accepted final utterance.";
         if(atoms!=null&&atoms.length()>0)return "Partial meaning agrees across the current acoustic candidates; final understanding is pending.";
+        JSONArray rows=result.optJSONArray("actualNativeConditionalReadings");for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i),contextual=row==null?null:row.optJSONObject("actualConditionalContextualNativeReading");if(contextual!=null&&contextual.optBoolean("actualContextRoleMeaningComplete"))return "A conditional reading fits the current conversation; the final utterance is still pending.";}
         return "Acoustic candidates remain semantically unresolved; continue speaking.";
     }
 }

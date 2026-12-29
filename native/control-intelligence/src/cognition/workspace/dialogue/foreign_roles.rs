@@ -115,6 +115,10 @@ fn derive_force_mode(s:&Interaction,text:&str,language:&str,pack:&control_langua
    let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence,"sourceOwnerLexicalEvidence":owner,"sourceRoleParticipants":[source_participant(s,text,nodes,l,&ap,&a,"subject",&pack.surface),source_participant(s,text,nodes,r,&bp,&b,"object",&pack.surface)],"multilingualDiscourseReferences":([ar.clone(),br.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>())});if !typed.is_empty(){meaning["sourceTypedAnswerConstraints"]=json!(typed);}out.push(joint_source_row(meaning,evidence,preserve));
   }
  }}
+ // The additional numerical branch remains a proposed original native
+ // parse: retain its precise source/context provenance with every complete
+ // meaning it actually generated, including multilingual factorized rows.
+ if graph["actualQualifiedRoleSearchEvidence"].is_object(){for row in &mut out{row["meaning"]["actualNativeRoleConditionedGrammarProposal"]=graph["actualQualifiedRoleSearchEvidence"].clone();row["sourceEvidence"]["actualNativeRoleConditionedGrammarProposal"]=graph["actualQualifiedRoleSearchEvidence"].clone();}}
  out
 }
 fn joint_source_row(mut meaning:Value,evidence:Value,preserve:bool)->Value{
@@ -132,7 +136,7 @@ pub(super) fn factorized_source_rows(s:&Interaction,pack:&control_language_struc
  if graph["tokens"].as_array().is_some_and(|v|v.iter().any(|r|r["head"]==0&&matches!(r["partOfSpeech"].as_str(),Some("NOUN"|"ADJ")))){
   let mut bank=control_language_structure::interlingual_bank::Bank::new(s.meaning_memory_grant/2);
   if let Ok(classes)=interlingual_class::derive_text(s,&s.text,&pack.model.language,pack,graph,&mut bank,cancel){
-   for row in classes{let mut meaning=row["meaning"].clone();meaning["act"]=json!(if ask{"query"}else{"assert"});let e=&meaning["originalForeignClassEvidence"];
+   for row in classes{let mut meaning=row["meaning"].clone();meaning["act"]=json!(if ask{"query"}else{"assert"});if graph["actualQualifiedRoleSearchEvidence"].is_object(){meaning["actualNativeRoleConditionedGrammarProposal"]=graph["actualQualifiedRoleSearchEvidence"].clone();}let e=&meaning["originalForeignClassEvidence"];
     let lexical=json!({"sourceAttestedVerb":false,"actualSourceAttestedCopularClass":true,"lemma":e["classLemma"],"sourceLexicalPart":e["sourceLexicalPart"],"actualOriginalClassSemanticEvidence":e});
     let roles=json!({"subjectSpan":e["sourceSubjectSpan"],"predicateSpan":e["sourceCopulaSpan"],"objectSpan":e["sourceNominalSpan"],"originalPredicate":"be"});
     let covered=graph["tokens"].as_array().into_iter().flatten().filter_map(|n|n["id"].as_u64()).collect::<Vec<_>>();
@@ -206,7 +210,7 @@ fn read_mode(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicB
  // decisive source transition margin need not pay for all alternate trees.
  // Questions, corrections, inferred inflections and low-margin roles still
  // use the full ambiguity search.
- if rows.len()==1&&!text.trim_end().ends_with('?')&&rows[0]["sourceEvidence"]["sourceAttestedCount"].as_u64().unwrap_or(0)>0&&rows[0]["sourceEvidence"]["negativeMarkers"].as_array().is_some_and(Vec::is_empty)&&rows[0]["sourceEvidence"]["competingPredictedMorphology"]!=true&&graph["tokens"].as_array().is_some_and(|tokens|tokens.iter().filter(|n|matches!(n["relation"].as_str(),Some("root"|"nsubj"|"obj"|"obl"|"obl:arg"))).all(|n|n["decisionMargin"].as_i64().unwrap_or(0)>256)){
+ if rows.len()==1&&!text.trim_end().ends_with('?')&&!s.evidence.current_qualified_native_role_priors(&s.text)?.iter().any(|r|r["actualCurrentQualifiedNativeRoleProjection"]["sourceLanguage"]==language)&&rows[0]["sourceEvidence"]["sourceAttestedCount"].as_u64().unwrap_or(0)>0&&rows[0]["sourceEvidence"]["negativeMarkers"].as_array().is_some_and(Vec::is_empty)&&rows[0]["sourceEvidence"]["competingPredictedMorphology"]!=true&&graph["tokens"].as_array().is_some_and(|tokens|tokens.iter().filter(|n|matches!(n["relation"].as_str(),Some("root"|"nsubj"|"obj"|"obl"|"obl:arg"))).all(|n|n["decisionMargin"].as_i64().unwrap_or(0)>256)){
   let mut row=rows.pop().unwrap();row["sourceEvidence"]["decisiveDirectSourceStructureFastPath"]=json!(true);row["meaning"]["foreignRoleShape"]=row["sourceEvidence"].clone();return Ok(Some(row));
  }
  let lattice=match relative_lattice{Some(v)=>v,None=>control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?};

@@ -35,6 +35,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private Future<?> pending;
     private long epoch;
     private String acceptedAcousticRevision;
+    private NativeVoiceRuntime.Recognition acceptedAcousticRecognition;
     private long ownerInterruptedEpoch;
     private JSONObject previousPlaybackInterruption;
     private record PausedReply(long turn,long generation,NativeVoiceRuntime.Dialogue.Reply reply){}
@@ -97,7 +98,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             view.heard("Provisional: "+result.leadingCandidate());
                             final long generation=dialogueGeneration.get();final JSONObject context=lease.currentVoicePrefixContext();
                             boolean changed=prefixUnderstanding.offer(result,(source,invocation,cancelled)->engine.observeVoicePrefix(source,invocation,context,cancelled),
-                                ()->!closed&&runtime!=null&&turn==epoch&&visible()&&dialogueGeneration.get()==generation&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING,
+                                ()->!closed&&runtime!=null&&turn==epoch&&visible()&&dialogueGeneration.get()==generation&&lease.currentVoicePrefixContext()==context&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING,
                                 actual->{view.state(NativeVoicePrefixUnderstanding.label(actual));String conditional=NativeVoicePrefixUnderstanding.candidatePreview(actual);if(!conditional.isEmpty())view.heard("Provisional: "+result.leadingCandidate()+"\n"+conditional);});
                             if(changed)view.state("Listening; interpreting the revised current acoustic candidate conditionally.");
                         }
@@ -105,14 +106,16 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             if(closed||runtime==null||turn!=epoch)return;
                             prefixUnderstanding.reset();
                             acceptedAcousticRevision=result.acquired()&&result.finalSegment()?result.acousticRevisionReceipt():null;
+                            acceptedAcousticRecognition=result.acquired()&&result.finalSegment()?result:null;
                             String alternatives=NativeVoicePrefixUnderstanding.finalAlternatives(result);view.heard(result.acquired()&&result.finalSegment()&&result.transcript()!=null?result.transcript():alternatives.isEmpty()?"No accepted complete transcript.":alternatives+"\nNo dialogue submitted.");
                         }
                     },new NativeVoiceRuntime.Dialogue(){
                         @Override public boolean submit(long turn,String text,String language,Reply reply){
                             if(!visible()||turn!=epoch)return false;
                             long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=previousPlaybackInterruption;previousPlaybackInterruption=null;
+                            NativeVoiceRuntime.Recognition accepted=acceptedAcousticRecognition;acceptedAcousticRecognition=null;
                             lease.prepareVoiceInput(text,actualPcm,acousticRevision,interruption);
-                            return runDialogue(turn,token,reply,text,actualPcm,acousticRevision,interruption,false);
+                            return runDialogue(turn,token,reply,text,actualPcm,acousticRevision,interruption,accepted,false);
                         }
                         @Override public void cancel(long turn){if(turn==epoch)cancelPending();}
                     },synthesisCandidate);
@@ -122,7 +125,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         });
     }
     private boolean runDialogue(long turn,long token,NativeVoiceRuntime.Dialogue.Reply reply,String input,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,
-                                String acousticRevision,JSONObject interruption,boolean resume){
+                                String acousticRevision,JSONObject interruption,NativeVoiceRuntime.Recognition accepted,boolean resume){
         try{pending=work.submit(()->{
             String answer=null,nativeLocale="",expression=null,objectiveState="";JSONObject presencePlan=null;boolean waiting=false,fulfilled=false;
             BooleanSupplier stop=()->closed||dialogueGeneration.get()!=token||!lease.current();
@@ -133,9 +136,9 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             });
             try{
                 if(resume&&!binding.equals(NativeVoiceKernelEngine.activeBinding()))throw new SecurityException("accepted speech binding changed before source resume");
-                JSONObject result=resume?lease.resume(stop,engine,observer):lease.askVoice(input,actualPcm,acousticRevision,interruption,stop,engine,observer);
+                JSONObject result=resume?lease.resume(stop,engine,observer):lease.askVoice(input,actualPcm,acousticRevision,interruption,stop,engine,observer,accepted);
                 if(result!=null){
-                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();fulfilled=shown.objectiveComplete();
+                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();fulfilled=shown.objectiveComplete();if(AssistantNativeSpeech.distinctConditionalAcousticMeaning(result))objectiveState+=(objectiveState.isBlank()?"":" · ")+"Distinct conditional acoustic readings; answering the accepted transcript.";
                     waiting="suspended".equals(result.optString("state"));
                     if(waiting){
                         ElysiumScreenUnderstanding.ProgressPresentation actual=lease.pendingPresentation();
@@ -179,11 +182,11 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(!lease.resumeAvailable()){pausedReply=null;view.resumable(false);paused.reply().failed("original_source_checkpoint_revoked");return;}
         pausedReply=null;view.resumable(false);view.state("Resuming the exact original native objective…");
         long token=dialogueGeneration.incrementAndGet();
-        if(!runDialogue(paused.turn(),token,paused.reply(),null,null,null,null,true))paused.reply().failed("resume_worker_unavailable");
+        if(!runDialogue(paused.turn(),token,paused.reply(),null,null,null,null,null,true))paused.reply().failed("resume_worker_unavailable");
     }
     private void begin(){
         if(runtime==null||!visible()||!microphone.canBegin())throw new IllegalStateException("Local visual voice route not available");
-        acceptedAcousticRevision=null;epoch=runtime.beginInput(binding.rate(),binding.channels(),binding.language(),NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+        acceptedAcousticRevision=null;acceptedAcousticRecognition=null;epoch=runtime.beginInput(binding.rate(),binding.channels(),binding.language(),NativeVoiceRuntime.Input.OWNER_MICROPHONE);
         view.heard("");view.state("Opening the local microphone for the selected screen…");
         microphone.begin(capture,runtime,epoch,binding,this::visible,true);
         ui.removeCallbacks(monitor);ui.post(monitor);
@@ -247,7 +250,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     }
     void stop(){
         prefixUnderstanding.reset();ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
-        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;ownerInterruptedEpoch=0;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();lease.retireSpeechSources();
+        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();lease.retireSpeechSources();
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){

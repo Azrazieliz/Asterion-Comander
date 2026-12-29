@@ -300,11 +300,40 @@ fn remember_document_proof_obligations(s:&Interaction,rows:&mut BTreeMap<String,
 /// retained evidence. Knowledge and rule references are rebuilt from the
 /// live canonical ReasonState so a source revision cannot retain stale
 /// semantic facts. Prior assessed outcomes are independent evidence only.
+/// A scoped replay comparison is retained only when the production evaluator
+/// actually completed a program, the independently compared prior witness
+/// remains present, and the fresh outcome came from a separate admitted
+/// source cohort. This is not qualification of a new mechanism.
+fn remember_current_executable_relational_comparisons(s:&Interaction,rows:&mut BTreeMap<String,Value>){
+ let receipt=&s.answers["actualOrdinaryNativeAcquiredRelationalPrograms"];
+ if !sealed(receipt)||receipt["body"]["actualCurrentOriginalOwnerSource"]!=s.source||receipt["body"]["actualWorldTruthEstablished"]!=false||receipt["body"]["externalEffectsAuthorized"]!=false{return;}
+ for r in receipt["body"]["actualCurrentPredictions"].as_array().into_iter().flatten(){
+  let comparison=&r["actualCurrentIndependentComparison"];
+  let Some(passed)=comparison["actualMatched"].as_bool()else{continue;};
+  let Some(program)=r["actualIndependentSourceProgramDigest"].as_str().filter(|x|hex(x))else{continue;};
+  let Some(artifact)=r["actualRetainedCapsuleDigest"].as_str().filter(|x|hex(x))else{continue;};
+  let profile=&r["actualHistoricalInterfaceProfile"];
+  if r["actualWorldTruthEstablished"]!=false||!crate::cognition::experience_kernel::relational_application_contract::valid(profile)||profile["digest"]!=r["actualHistoricalInterfaceProfileDigest"]||r["actualCurrentExecutionReceipt"].is_null(){continue;}
+  let Some(primary)=rows.values().find(|w|w["witnessDigest"]==r["actualPrimaryHistoricalWitnessDigest"]&&w["artifactIdentity"]==artifact&&w["epistemicState"]=="independent-native-success"&&w["independentQualificationEstablished"]==true&&w["originalEvidenceReceipt"]["actualExactExecutableCaseCoverageEstablished"]==true).cloned()else{continue;};
+  let Some(case)=rows.values().find(|w|w["witnessDigest"]==r["actualHistoricalExperienceWitnessDigest"]&&w["artifactIdentity"]==artifact&&w["independentQualificationEstablished"]==true).cloned()else{continue;};
+  let e=&case["originalEvidenceReceipt"];let old_fit=pins(&e["constructionContentPins"]);let old_held=pins(&e["independentHeldContentPins"]);
+  if !e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten().any(|row|row["actualEvaluatedProgramDigest"]==program&&row["actualRelationalApplicationProfile"]==*profile&&crate::cognition::experience_kernel::executable_case_identity::verified_pin(row,&old_fit,&old_held).is_some_and(|(_,_,ok)|ok)){continue;}
+  let prior=pins(&r["actualHistoricalOriginContentPins"]);let expected=pins(&primary["originalEvidenceContentPins"]).union(&pins(&case["originalEvidenceContentPins"])).cloned().collect::<BTreeSet<_>>();
+  let input=pins(&r["actualCurrentInputContentPins"]);let held=pins(&comparison["actualCurrentIndependentOutcomeContentPins"]);
+  let input_roots=strings(&r["actualSourceRootCohort"]);let held_roots=strings(&comparison["actualCurrentIndependentOutcomeSourceRoots"]);
+  if prior.is_empty()||prior!=expected||input.is_empty()||held.is_empty()||input_roots.is_empty()||held_roots.is_empty()||!input.is_disjoint(&prior)||!held.is_disjoint(&prior)||!input.is_disjoint(&held)||!input_roots.is_disjoint(&held_roots){continue;}
+  let mut roots=strings(&primary["sourceDependencies"]);roots.extend(strings(&case["sourceDependencies"]));roots.extend(input_roots.iter().cloned());roots.extend(held_roots.iter().cloned());
+  let mut construction=prior;construction.extend(input.iter().cloned());let content=construction.union(&held).cloned().collect::<BTreeSet<_>>();
+  let actual=json!({"actualMatched":passed,"actualCurrentInputDigest":r["actualCurrentInputDigest"],"actualCurrentPremiseFactSnapshotDigest":r["actualCurrentPremiseFactSnapshotDigest"],"actualCurrentCommonValidityDigest":hash(&r["actualCurrentCommonValidity"]),"actualCurrentExecutionReceiptDigest":hash(&r["actualCurrentExecutionReceipt"]),"actualCurrentIndependentOutcomeWitnessDigests":comparison["actualIndependentOutcomeWitnessDigests"],"actualCurrentTypedPredicateCorrespondenceDigest":hash(&r["actualCurrentTypedPredicateCorrespondence"]),"actualCurrentInputSourceRoots":input_roots,"actualIndependentOutcomeSourceRoots":held_roots,"actualCurrentInputContentPins":input,"actualIndependentOutcomeContentPins":held,"actualOnlyScopedTransferComparisonEstablished":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+  let evidence=json!({"actualComparisonDigest":hash(&actual),"actualFreshRelationalApplicationComparison":actual,"actualRelationalApplicationProfile":profile,"actualEvaluatedProgramDigest":program,"actualRetainedPrimaryQualificationWitnessDigest":primary["witnessDigest"],"actualRetainedOriginalCaseWitnessDigest":case["witnessDigest"],"constructionContentPins":construction,"independentHeldContentPins":held,"actualCaseComparisonOnlyNotWholeProgramQualification":true});
+  insert(rows,witness(&primary["typedFamily"],artifact,&primary["typedRole"],&roots,&content,&evidence,if passed{"independently-observed-native-relational-application-comparison"}else{"independently-observed-native-relational-application-counterexample"},true,"native-executable-outcome"));
+ }
+}
 pub(super) fn observe(s:&mut Interaction,budget:u64,c:&AtomicBool){
  if budget<128||c.load(Ordering::Acquire){return;}let extent=(budget.min(usize::MAX as u64) as usize/4).max(1);
  let mut rows=BTreeMap::new();if valid_memory(&s.discourse[KEY]){for r in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if admissible_row(r)&&historical_row(r){rows.insert(r["experienceId"].as_str().unwrap_or("").into(),migrated_row(r));}}}
  let semantic_incomplete=semantic_objects(s,&mut rows,extent);if c.load(Ordering::Acquire){return;}existing_experience(s,&mut rows);if selected_work(s,&mut rows).is_err(){return;}
- let provisional=seal(json!({"witnesses":rows.values().collect::<Vec<_>>()}));if let Err(detail)=document_concept_proof_reuse::observe(s,&provisional,budget/4,c){if s.answers.is_object(){s.answers["documentConceptProofReuseUnresolved"]=json!(detail);}}remember_current_relational_comparisons(s,&mut rows);transferred_retention::consolidate(&mut rows);remember_document_proof_obligations(s,&mut rows);let too_many=semantic_incomplete;let value=bounded_build(rows.into_values().collect(),&live_set(s),too_many,s.meaning_memory_grant,s.discourse[KEY]["body"]["actualSelectiveMechanismCompetition"]["body"]["actualCoverageTransportIncomplete"]!=true);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;
+ let provisional=seal(json!({"witnesses":rows.values().collect::<Vec<_>>()}));if let Err(detail)=document_concept_proof_reuse::observe(s,&provisional,budget/4,c){if s.answers.is_object(){s.answers["documentConceptProofReuseUnresolved"]=json!(detail);}}remember_current_relational_comparisons(s,&mut rows);remember_current_executable_relational_comparisons(s,&mut rows);transferred_retention::consolidate(&mut rows);remember_document_proof_obligations(s,&mut rows);let too_many=semantic_incomplete;let value=bounded_build(rows.into_values().collect(),&live_set(s),too_many,s.meaning_memory_grant,s.discourse[KEY]["body"]["actualSelectiveMechanismCompetition"]["body"]["actualCoverageTransportIncomplete"]!=true);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;
 }
 fn bounded_build(values:Vec<Value>,live:&BTreeSet<String>,mut incomplete:bool,memory_grant:u64,previous_coverage_complete:bool)->Value{
  // This is the existing bounded context transport, not a count limit on

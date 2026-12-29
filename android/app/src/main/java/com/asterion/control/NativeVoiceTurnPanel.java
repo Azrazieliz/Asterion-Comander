@@ -55,7 +55,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
             boolean changed=prefixUnderstanding.offer(candidate,(source,invocation,cancelled)->ControlCognitionRuntime.get(owner).liveVoicePrefixUnderstanding(
                 source,invocation,project,conversation,context,saved,selected,cancelled),
                 ()->ownerTurn==this&&!closed&&turn==epoch&&runtime!=null&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&
-                    AssistantSession.INSTANCE.conversation==expected&&project.equals(expected.project)&&selected==expected.selectedNativeModel&&saved==ControlAssistantPreferences.saveHistory(owner),
+                    AssistantSession.INSTANCE.conversation==expected&&project.equals(expected.project)&&selected==expected.selectedNativeModel&&saved==ControlAssistantPreferences.saveHistory(owner)&&(saved||AssistantSession.INSTANCE.liveVoicePrefixContext(expected)==context),
                 actual->{state.setText(NativeVoicePrefixUnderstanding.label(actual));String conditional=NativeVoicePrefixUnderstanding.candidatePreview(actual);if(!conditional.isEmpty())heard.setText("Provisional: "+candidate.leadingCandidate()+"\n"+conditional);});
             if(changed)state.setText("Listening; interpreting the current completed lexical candidate conditionally.");
         }

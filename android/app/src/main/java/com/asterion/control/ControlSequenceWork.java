@@ -276,10 +276,46 @@ final class ControlSequenceWork {
         for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i),row=current.optJSONObject(ref.getString("id"));if(row==null||!ref.getString("revision").equals(row.optString("revision"))||!ref.getString("sha256").equals(row.optString("sha256"))||!ref.getString("sourceGroup").equals(group(row)))throw new SecurityException("Reviewed structural role original source pin revoked.");}
     }
     static JSONObject inferReviewedRoleContext(Context app,ControlCognitiveStore store,JSONObject candidate,String text,ControlNativeCognition.Kernel kernel)throws Exception{
+        return inferReviewedRoleContext(app,store,candidate,text,null,kernel);
+    }
+    private record OriginalRoleContext(String prefix,JSONArray pins){}
+    /** Use only original owner utterance fragments from the already admitted
+     * conversation context, in their original order. Missing intervening
+     * answers are explicitly marked (not fabricated, repeated or learned).
+     * This is a local inference view aligned with the candidate's actual
+     * source training prefix extent; the ordinary semantic context is not
+     * shortened or replaced. */
+    private static OriginalRoleContext originalRoleContext(JSONObject context,JSONObject request)throws Exception{
+        JSONArray pins=new JSONArray();if(context==null)return new OriginalRoleContext("",pins);
+        JSONObject discourse=context.optJSONObject("discourse");JSONArray rows=discourse==null?null:discourse.optJSONArray("sourceConversationIntentGraph"),dependencies=context.optJSONArray("sourceDependencies");
+        JSONObject canonical=discourse==null?null:discourse.optJSONObject("sourceNativeSemanticMeaningContext"),graph=canonical==null?null:canonical.optJSONObject("graph"),sourcePins=graph==null?null:graph.optJSONObject("sources");
+        if(rows==null||dependencies==null||sourcePins==null)return new OriginalRoleContext("",pins);
+        int limit=request.getJSONObject("sequenceScope").optInt("contextualPrefixBytes",0);
+        if(limit<=0)return new OriginalRoleContext("",pins);
+        java.util.Set<String> live=new java.util.HashSet<>(),seen=new java.util.HashSet<>();for(int i=0;i<dependencies.length();i++)live.add(dependencies.getString(i));
+        java.util.List<JSONObject> latest=new java.util.ArrayList<>();String boundary="\n[omitted-intervening-conversation-context]\n",marker="\n[owner-language]\n";
+        int used=marker.getBytes(StandardCharsets.UTF_8).length;
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null||!"asterion.control.source-conversation-intent-graph/1".equals(row.optString("schema")))continue;
+            String root=row.optString("originalSource",""),text=row.optString("originalText",""),receipt=row.optString("digest","");
+            if(!live.contains(root)||!root.matches("(?:utterance|transient):[a-fA-F0-9]{64}")||receipt.isEmpty()||text.isEmpty())continue;
+            JSONArray span=row.optJSONArray("originalUtteranceByteSpan");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
+            if(span==null||span.length()!=2||span.optLong(0,-1)<0||span.optLong(1,-1)-span.optLong(0,-1)!=bytes.length||!seen.add(root+":"+span.toString()))continue;
+            boolean exact=false;String pinId="",textSha=hash(text);for(java.util.Iterator<String> it=sourcePins.keys();it.hasNext();){String id=it.next();JSONObject pin=sourcePins.optJSONObject(id);JSONArray sourceSpan=pin==null?null:pin.optJSONArray("originalByteSpan");if(pin!=null&&"owner-utterance".equals(pin.optString("modality"))&&root.equals(pin.optString("root"))&&textSha.equals(pin.optString("sha256"))&&sourceSpan!=null&&sourceSpan.toString().equals(span.toString())){exact=true;pinId=id;break;}}
+            if(!exact)continue;
+            String line="\n[user]\n"+text+"\n";int cost=line.getBytes(StandardCharsets.UTF_8).length+boundary.getBytes(StandardCharsets.UTF_8).length;
+            if(cost>limit-used)continue;used+=cost;
+            latest.add(new JSONObject().put("sourceRoot",root).put("originalSourceSpan",span).put("originalText",text).put("originalTextSha256",textSha).put("originalTurnReceiptDigest",receipt).put("actualCanonicalSourcePinIdentity",pinId));
+        }
+        if(latest.isEmpty())return new OriginalRoleContext("",pins);
+        java.util.Collections.reverse(latest);StringBuilder out=new StringBuilder();for(JSONObject row:latest){pins.put(row);out.append("\n[user]\n").append(row.getString("originalText")).append("\n").append(boundary);}out.append(marker);
+        return new OriginalRoleContext(out.toString(),pins);
+    }
+    static JSONObject inferReviewedRoleContext(Context app,ControlCognitiveStore store,JSONObject candidate,String text,JSONObject context,ControlNativeCognition.Kernel kernel)throws Exception{
         JSONObject request=candidate.getJSONObject("request");verifySources(app,store,request);long memory=physicalModelBudget(app,true);String packed=candidate.getString("checkpointPacked");
         if(memory<=0||packed.length()>(managedModelBudget()/4)||packed.length()>memory/4)return null;
-        JSONObject cfg=candidate.getJSONObject("configuration");long work=adaptiveQuantum(cfg,false);JSONObject q=new JSONObject().put("operation",PREFIX+"infer_structural_roles").put("requestId","reviewed-role-"+java.util.UUID.randomUUID()).put("checkpointPacked",packed).put("checkpointSha256",candidate.getString("checkpointSha256")).put("selectionRoleAssessment",candidate.getJSONObject("selectionRoleAssessment")).put("heldoutRoleAssessment",candidate.getJSONObject("heldoutRoleAssessment")).put("exactOwnerReviewedStructuralQualificationRevalidated",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false).put("language","auto").put("text",text).put("grant",new JSONObject().put("memoryBytes",memory).put("work",work)).put("memory_bytes",memory);
-        JSONObject result=kernel.call(q);if(!"asterion.control.native-qualified-source-role-priors/1".equals(result.optString("schema"))||!candidate.getString("checkpointSha256").equals(result.opt("exactCheckpointSha256"))||!hash(text).equals(result.opt("currentOriginalTextSha256"))||result.optBoolean("candidateActivated",true)||result.optBoolean("weightsUpdated",true)||result.optBoolean("worldFactsAsserted",true)||result.optBoolean("externalEffectsAuthorized",true))return null;
+        JSONObject cfg=candidate.getJSONObject("configuration");OriginalRoleContext originalContext=originalRoleContext(context,request);long work=adaptiveQuantum(cfg,false);if(!originalContext.prefix().isEmpty())work=work>Long.MAX_VALUE/2?Long.MAX_VALUE:work*2;JSONObject q=new JSONObject().put("operation",PREFIX+"infer_structural_roles").put("requestId","reviewed-role-"+java.util.UUID.randomUUID()).put("checkpointPacked",packed).put("checkpointSha256",candidate.getString("checkpointSha256")).put("selectionRoleAssessment",candidate.getJSONObject("selectionRoleAssessment")).put("heldoutRoleAssessment",candidate.getJSONObject("heldoutRoleAssessment")).put("exactOwnerReviewedStructuralQualificationRevalidated",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false).put("language","auto").put("text",text).put("prefix",originalContext.prefix()).put("actualOriginalContextSourcePins",originalContext.pins()).put("actualExactOwnerContextPrefixRevalidated",!originalContext.prefix().isEmpty()).put("grant",new JSONObject().put("memoryBytes",memory).put("work",work)).put("memory_bytes",memory);
+        JSONObject result=kernel.call(q);if(!"asterion.control.native-qualified-source-role-priors/1".equals(result.optString("schema"))||!candidate.getString("checkpointSha256").equals(result.opt("exactCheckpointSha256"))||!hash(text).equals(result.opt("currentOriginalTextSha256"))||!hash(originalContext.prefix()).equals(result.opt("currentOriginalPrefixSha256"))||result.optBoolean("candidateActivated",true)||result.optBoolean("weightsUpdated",true)||result.optBoolean("worldFactsAsserted",true)||result.optBoolean("externalEffectsAuthorized",true))return null;
         JSONArray priors=result.optJSONArray("actualQualifiedNativeRolePriors");if(priors==null||priors.length()==0)return null;verifySources(app,store,request);return result;
     }
     private static JSONObject corpusSourceRequest(JSONObject scope,JSONArray sources)throws Exception{

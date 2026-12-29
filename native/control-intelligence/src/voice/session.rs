@@ -31,6 +31,7 @@ struct State {
     confirmed_revision_sha256: Option<String>,
     final_source_identity: Value,
     final_lexical_source:Option<super::source_live_lexical_lattice::Snapshot>,
+    final_context_semantics:Option<(String,Value)>,
     turn_timing:super::source_turn_timing::TurnTiming,
     final_turn_timing:Value,
     source_rate: u32,
@@ -138,6 +139,20 @@ pub(crate) fn live_final_source(q:&Value,text:&str,pcm:&Value,recognition:&Value
         return Err("E_ACCEPTANCE_SCOPE: original accepted acoustic source or confirmed text differs".into());
     }
     Ok(s.live_prefix_semantics.values().cloned().collect())
+}
+/// Access to the final acoustic lattice and compact comparison is conditional on
+/// reopening the actual still-confirmed microphone lease for every read/write.
+#[cfg(feature="full-runtime")]
+pub(crate) fn live_final_lexical(q:&Value,text:&str,pcm:&Value,recognition:&Value,key:&str)->Result<(Option<super::source_live_lexical_lattice::Snapshot>,Option<Value>),String>{
+ live_final_source(q,text,pcm,recognition)?;let(_,slot)=lookup(q)?;let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+ if let Some((id,v))=&s.final_context_semantics{if id==key{return Ok((None,Some(v.clone())));}return Err("E_STALE: final acoustic context changed".into());}
+ Ok((s.final_lexical_source.clone(),None))
+}
+#[cfg(feature="full-runtime")]
+pub(crate) fn retain_final_context(q:&Value,text:&str,pcm:&Value,recognition:&Value,key:&str,value:&Value)->Result<(),String>{
+ live_final_source(q,text,pcm,recognition)?;let(_,slot)=lookup(q)?;let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+ if s.final_context_semantics.as_ref().is_some_and(|(id,_)|id!=key){return Err("E_STALE: final acoustic context changed".into());}
+ s.final_context_semantics=Some((key.into(),value.clone()));Ok(())
 }
 fn micros(start:Instant)->u64{u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)}
 fn summary(handle:u64,slot:&Slot,s:&State)->Value{
@@ -254,7 +269,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_lexical_sources:BTreeMap::new(),prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,final_lexical_source:None,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate),final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_lexical_sources:BTreeMap::new(),prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,final_lexical_source:None,final_context_semantics:None,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate),final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -270,7 +285,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
-            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.prefix_lexical_sources.clear();s.live_prefix_semantics.clear();s.confirmed_revision_sha256=None;s.final_source_identity=Value::Null;s.final_lexical_source=None;s.final_turn_timing=Value::Null;
+            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.prefix_lexical_sources.clear();s.live_prefix_semantics.clear();s.confirmed_revision_sha256=None;s.final_source_identity=Value::Null;s.final_lexical_source=None;s.final_context_semantics=None;s.final_turn_timing=Value::Null;
             if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
             if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};

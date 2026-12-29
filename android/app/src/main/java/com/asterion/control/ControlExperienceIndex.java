@@ -69,6 +69,18 @@ final class ControlExperienceIndex {
                 typed(out,row.optJSONObject("fitShape"));typed(out,row.optJSONObject("independentObservedShape"));
             }
         }
+        // Independently compared signed-relation interfaces retain only
+        // typed anonymous argument slots and original predicate roles.
+        // Index coherent case shards as well as their primary qualification.
+        JSONArray cases=evidence==null?null:evidence.optJSONArray("actualCompactIndependentExecutableCaseComparisons");
+        for(int i=0;cases!=null&&i<cases.length();i++){
+            JSONObject row=cases.optJSONObject(i),profile=row==null?null:row.optJSONObject("actualRelationalApplicationProfile"),layout=profile==null?null:profile.optJSONObject("body");
+            if(layout==null||!"asterion.control.typed-signed-relational-application/1".equals(layout.optString("schema"))||!Boolean.FALSE.equals(layout.opt("actualHistoricalValuesRetained")))continue;
+            out.add("transferable");typed(out,layout);
+            JSONObject query=layout.optJSONObject("query");JSONArray args=query==null?null:query.optJSONArray("arguments");if(args!=null)out.add("arity-only:"+args.length());
+        }
+        JSONObject fresh=evidence==null?null:evidence.optJSONObject("actualRelationalApplicationProfile"),freshLayout=fresh==null?null:fresh.optJSONObject("body");
+        if(freshLayout!=null&&"asterion.control.typed-signed-relational-application/1".equals(freshLayout.optString("schema"))&&Boolean.FALSE.equals(freshLayout.opt("actualHistoricalValuesRetained"))){out.add("transferable");typed(out,freshLayout);}
         return out;
     }
     static void index(SQLiteDatabase db,String id,JSONObject w)throws Exception{
