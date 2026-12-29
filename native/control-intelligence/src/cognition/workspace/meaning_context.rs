@@ -1036,8 +1036,17 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,c:&AtomicBool){
   // Each source kind is independently bounded. A large optional modality
   // cannot erase a complete current admitted language interpretation.
   for acquire in [add_documents as fn(&Interaction,&mut MeaningGraph,&str)->Result<(),String>,add_visual,add_engineering]{
-   let before=current.clone();match acquire(s,&mut current,&owner){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{deferred_modalities.push(e);current=before.clone();},Err(e)=>return Err(e)}
-   if !serialized_extent(&current).is_ok_and(|n|n<=graph_budget(s)&&n.saturating_mul(8)<=memory){current=before;}
+   let budget=graph_budget(s).min(memory/8);
+   let remaining=budget.saturating_sub(current.admitted_extent()?);
+   let mut modality=MeaningGraph::default();modality.set_resource_budget(remaining)?;
+   let modality_owner=match modality.add_source(owner_pin(s,original_span(s))){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{deferred_modalities.push(e);continue;},Err(e)=>return Err(e)};
+   match acquire(s,&mut modality,&modality_owner){
+    Ok(())=>{},
+    Err(e)if e.starts_with("E_RESOURCE")=>{deferred_modalities.push(e);if modality.validate().is_err(){continue;}},
+    Err(e)=>return Err(e)
+   }
+   if modality.alternatives.is_empty(){continue;}
+   match current.merge_preserving(modality,budget){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>deferred_modalities.push(e),Err(e)=>return Err(e)}
   }
   let(graph,evicted,deferred)=next_context(s,current)?;let mut pending=s.discourse[CONTEXT]["activeContextDeferredSources"].as_array().cloned().unwrap_or_default();for row in evicted{if !pending.contains(&row){pending.push(row);}}
   let live_roots=graph.sources.values().map(|p|p.root.as_str()).collect::<BTreeSet<_>>();pending.retain(|r|!r["originalSource"]["root"].as_str().is_some_and(|x|live_roots.contains(x)));

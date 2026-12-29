@@ -345,6 +345,40 @@ impl MeaningGraph{
   self.expressions.retain(|id,_|expressions.contains(id));self.terms.retain(|id,_|terms.contains(id));self.context_links.retain(|l|expressions.contains(&l.from)&&expressions.contains(&l.to));self.links_by_source.clear();self.indexed_link_count=0;self.alternatives_by_expression.clear();self.indexed_alternative_count=0;
   let mut pins=self.expressions.values().flat_map(|r|r.source_pins.iter().cloned()).collect::<BTreeSet<_>>();pins.extend(self.alternatives.iter().map(|r|r.original_source_pin.clone()));pins.extend(self.context_links.iter().flat_map(|l|l.source_pins.iter().cloned()));self.sources.retain(|id,_|pins.contains(id));Ok(())
  }
+ /// Resource use of the current immutable semantic cohort, without cloning
+ /// or serializing it into an intermediate buffer.
+ pub fn admitted_extent(&self)->Result<u64,String>{if self.admission_limit.is_some(){Ok(self.admitted_bytes)}else{extent(self)}}
+ /// Admit an independently constructed modality transaction. Unlike historical
+ /// cohort replacement, this operation cannot evict current owner meaning or
+ /// validated proof. Only touched expression rows are journaled for rollback.
+ pub fn merge_preserving(&mut self,other:MeaningGraph,serialized_bytes:u64)->Result<(),String>{
+  other.validate()?;
+  for(id,p)in &other.sources{if self.sources.get(id).is_some_and(|v|v!=p){return Err("E_INTEGRITY: modality source identity".into());}}
+  for(id,t)in &other.terms{if self.terms.get(id).is_some_and(|v|v!=t){return Err("E_INTEGRITY: modality term identity".into());}}
+  for(id,e)in &other.expressions{if self.expressions.get(id).is_some_and(|old|old.scope!=e.scope||old.expression!=e.expression||old.qualification!=e.qualification){return Err("E_INTEGRITY: modality expression identity".into());}}
+  let mut new_sources=Vec::new();let mut new_terms=Vec::new();let mut old_expressions=BTreeMap::new();let mut new_expressions=Vec::new();
+  let original_alternatives=self.alternatives.len();let original_links=self.context_links.len();
+  for(id,p)in other.sources{if !self.sources.contains_key(&id){new_sources.push(id.clone());self.sources.insert(id,p);}}
+  for(id,t)in other.terms{if !self.terms.contains_key(&id){new_terms.push(id.clone());self.terms.insert(id,t);}}
+  for(id,e)in other.expressions{
+   if let Some(old)=self.expressions.get_mut(&id){
+    if *old==e{continue;}old_expressions.insert(id,old.clone());
+    for set in e.source_support_sets{if !old.source_support_sets.contains(&set){old.source_support_sets.push(set);}}
+    old.source_pins.extend(e.source_pins);for p in e.proof_references{if !old.proof_references.contains(&p){old.proof_references.push(p);}}
+   }else{new_expressions.push(id.clone());self.expressions.insert(id,e);}
+  }
+  let result=(||->Result<u64,String>{
+   for a in other.alternatives{self.insert_alternative_row(a,false)?;}
+   for l in other.context_links{self.insert_link_row(l,false)?;}
+   let n=extent(self)?;if n>serialized_bytes{return Err("E_RESOURCE: optional semantic modality requires larger renewable grant".into());}
+   self.validate()?;Ok(n)
+  })();
+  match result{Ok(n)=>{self.admission_limit=Some(serialized_bytes);self.admitted_bytes=n;Ok(())},Err(error)=>{
+   for id in new_sources{self.sources.remove(&id);}for id in new_terms{self.terms.remove(&id);}for id in new_expressions{self.expressions.remove(&id);}for(id,row)in old_expressions{self.expressions.insert(id,row);}
+   self.alternatives.truncate(original_alternatives);self.context_links.truncate(original_links);
+   self.links_by_source.clear();self.indexed_link_count=0;self.alternatives_by_expression.clear();self.indexed_alternative_count=0;Err(error)
+  }}
+ }
  pub fn merge_resource_scoped(&mut self,other:&MeaningGraph,serialized_bytes:u64)->Result<Vec<Value>,String>{
   other.validate()?;
   for(id,p)in &other.sources{if self.sources.get(id).is_some_and(|v|v!=p){return Err("E_INTEGRITY: context merge source identity".into());}self.sources.insert(id.clone(),p.clone());}
