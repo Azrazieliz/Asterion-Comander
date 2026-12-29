@@ -5,7 +5,7 @@
 use super::*;
 type Produce=fn(&mut Interaction,&Value,&AtomicBool)->Result<bool,String>;
 #[derive(Clone,Copy)]
-enum EvidenceNeed{Visual,Document,Any,VisualOrRetained,Observed,AnyOrObserved}
+enum EvidenceNeed{Visual,Document,Any,VisualOrRetained,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective}
 struct Mechanism{identity:&'static str,need:EvidenceNeed,priority:u8,produce:Produce}
 fn run_visual_transfer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     let _=source_visual_proof_transfer::acquire(s,grant,c)?;source_visual_proof_transfer::answer(s,grant,c)
@@ -19,6 +19,16 @@ fn mechanisms()->Vec<Mechanism>{
     macro_rules! m{($id:literal,$need:expr,$priority:expr,$f:path)=>{Mechanism{identity:$id,need:$need,priority:$priority,produce:$f}};}
     vec![
         m!("original-visual-objective-proof",VisualOrRetained,0,visual_render_review::answer_prioritized_original_read),
+        m!("shared-context-proposition-proof",RetainedReadObjective,0,dialogue::proposition_context_first),
+        m!("shared-context-meaning-template",RetainedReadObjective,0,dialogue::contextual_template_first),
+        m!("shared-foreign-factorized-semantic-proof",ForeignReadObjective,0,dialogue::foreign_factorized_first),
+        m!("shared-open-scoped-query",ReadObjective,1,open_dialogue::scoped_query_first),
+        m!("shared-foreign-native-role-query",ForeignReadObjective,1,dialogue::foreign_first),
+        m!("shared-original-event-reasoning",ReadObjective,2,dialogue::source_event_first),
+        m!("shared-retained-topic-proof",RetainedReadObjective,1,dialogue::topic_first),
+        m!("shared-retained-concept-context",RetainedReadObjective,2,dialogue::concept_context_first),
+        m!("shared-structural-analogy",ReadObjective,2,dialogue::structural_analogy_first),
+        m!("shared-original-hypothesis",ReadObjective,2,dialogue::general_hypothesis_first),
         m!("original-document-role-proof",Document,0,document),
         m!("source-observed-relational-proof",AnyOrObserved,0,observed_relational_dialogue::answer),
         m!("source-observed-field-proof",Observed,0,integration_dialogue::recall),
@@ -71,7 +81,7 @@ fn mechanisms()->Vec<Mechanism>{
         m!("source-scene",Visual,2,visual_scene_dialogue::answer),
     ]
 }
-struct Current{visual:bool,document:bool,source:bool,retained:bool,observed:bool}
+struct Current{visual:bool,document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool}
 impl Current{
     fn from(s:&Interaction)->Self{
         let visual=s.evidence.original_visual_facts().next().is_some();
@@ -83,9 +93,13 @@ impl Current{
             (value.as_object().is_some_and(|r|!r.is_empty())||value.as_array().is_some_and(|r|!r.is_empty()))
         });
         let observed=(s.discourse["lastIntegrationObservation"]["receipt"]["schema"]=="asterion.control.integration-observation/1"||s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().is_some_and(|v|!v.is_empty())||s.discourse["projectSourceAcquisitionObservations"].as_array().is_some_and(|v|!v.is_empty()));
-        Self{visual,document,source:!s.evidence.is_empty(),retained,observed}
+        let read=objective_executive::actual_read_objective(s);
+        let meaning_context=s.discourse["sourceNativeSemanticMeaningContext"]["schema"]=="asterion.control.retained-native-meaning/1"||s.discourse["focus"].is_array()||s.discourse["sourceConversationIntentGraph"].is_array();
+        let candidate=&s.discourse["actualNativeCurrentRequestLanguageSelection"];let foreign=matches!(s.language.split(['-','_']).next(),Some("fr"|"de"|"ja"))||
+            candidate["actualOriginalRequestSource"]==s.source&&candidate["actualOriginalRequestSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&matches!(candidate["actualCandidateSourceLanguage"].as_str(),Some("fr"|"de"|"ja"));
+        Self{visual,document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign}
     }
-    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed}}
+    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign}}
 }
 fn preference(s:&Interaction,id:&str)->f64{
     s.experiences.get(id).map(|p|{

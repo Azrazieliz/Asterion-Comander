@@ -1132,14 +1132,14 @@ fn clarify_source_edit(s:&mut Interaction)->bool{
 fn advance_original_read_scope(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     if s.pending.is_none(){
         if source_agenda::run(s,grant,cancel)?{return Ok(());}
-        if dialogue::proposition_context_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-proposition-proof");return Ok(());}
-        if dialogue::contextual_template_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-meaning-template");return Ok(());}
+        if !objective_executive::source_tried(s,"shared-context-proposition-proof")&&dialogue::proposition_context_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-proposition-proof");return Ok(());}
+        if !objective_executive::source_tried(s,"shared-context-meaning-template")&&dialogue::contextual_template_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-meaning-template");return Ok(());}
     }
     let mut request=json!({"model":s.model,"text":s.text,"grant":grant,"compoundComprehension":true});
     if s.language!="auto"{request["language"]=json!(s.language);}
     if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
-    let result=language::parse(&request,cancel)?;let terminal=result["state"]!="suspended";
-    experience(s,"language.parse-original-read-scope",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),Value::Null);
+    let cached=if s.pending.is_none(){objective_executive::take_common_parse(s)}else{None};let reused=cached.is_some();let result=if let Some(value)=cached{value}else{language::parse(&request,cancel)?};let terminal=result["state"]!="suspended";
+    experience(s,"language.parse-original-read-scope",if reused{0}else{result["progress"]["grantWork"].as_u64().unwrap_or(0)},terminal.then_some(result["state"]=="understood"),Value::Null);
     s.interpretations=result["interpretations"].clone();
     if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});return Ok(());}
     s.pending=None;
@@ -1148,7 +1148,7 @@ fn advance_original_read_scope(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
     }
     // A structural/context hypothesis may recover an unfamiliar query;
     // the common interpret guard admits only an actual read-only meaning.
-    if open_dialogue::scoped_query_first(s,grant,cancel)?||dialogue::foreign_factorized_first(s,grant,cancel)?{return Ok(());}
+    if !objective_executive::source_tried(s,"shared-open-scoped-query")&&open_dialogue::scoped_query_first(s,grant,cancel)?||!objective_executive::source_tried(s,"shared-foreign-factorized-semantic-proof")&&dialogue::foreign_factorized_first(s,grant,cancel)?{return Ok(());}
     reject(s,"original-read-scope-unresolved",json!({"actualOriginalScopeInterpretations":s.interpretations,"actualOriginalScopeMeaningNotEstablished":true,"externalEffectsAuthorized":false}));Ok(())
 }
 
@@ -1283,16 +1283,16 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::proposition_context_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::proposition_context_choose");return Ok(());}
             if s.pending.is_none()&&open_dialogue::mixed_source_first(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::mixed_source_first");return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_event_continuation_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_event_continuation_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::foreign_factorized_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_factorized_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-foreign-factorized-semantic-proof")&&dialogue::foreign_factorized_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_factorized_first");return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::cross_context_correction_first");return Ok(());}
             if s.pending.is_none()&&dialogue::composed_scope_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::composed_scope_first");return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_foreign_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::conversation_graph_foreign_first");return Ok(());}
             if s.pending.is_none()&&dialogue::owner_lexeme_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::owner_lexeme_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_first");return Ok(());}
-            if s.pending.is_none()&&open_dialogue::scoped_query_first(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::scoped_query_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-foreign-native-role-query")&&dialogue::foreign_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-open-scoped-query")&&open_dialogue::scoped_query_first(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::scoped_query_first");return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::scenario_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::source_event_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::source_event_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::general_hypothesis_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::general_hypothesis_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-original-event-reasoning")&&dialogue::source_event_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::source_event_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-original-hypothesis")&&dialogue::general_hypothesis_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::general_hypothesis_first");return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{objective_executive::selected(s,"dialogue::pattern_first");return Ok(());}
             if s.pending.is_none()&&dialogue::narrative_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::narrative_first");return Ok(());}
             if s.pending.is_none()&&dialogue::author_adaptation_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::author_adaptation_first");return Ok(());}
@@ -1300,20 +1300,20 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::goal_deliberation_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::goal_deliberation_first");return Ok(());}
             if s.pending.is_none()&&dialogue::source_revision_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::source_revision_first");return Ok(());}
             if s.pending.is_none()&&dialogue::context_resume_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::context_resume_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::proposition_context_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::proposition_context_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::concept_context_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::concept_context_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-context-proposition-proof")&&dialogue::proposition_context_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::proposition_context_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-retained-concept-context")&&dialogue::concept_context_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::concept_context_first");return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_review(s,grant,cancel)?{objective_executive::selected(s,"dialogue::intent_context_review");return Ok(());}
             if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::judgment_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::structural_analogy_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::structural_analogy_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-structural-analogy")&&dialogue::structural_analogy_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::structural_analogy_first");return Ok(());}
             if s.pending.is_none()&&dialogue::concept_induction_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::concept_induction_first");return Ok(());}
             if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::long_form_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::topic_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::topic_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-retained-topic-proof")&&dialogue::topic_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::topic_first");return Ok(());}
             if s.pending.is_none()&&dialogue::sequence_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::sequence_first");return Ok(());}
             if s.pending.is_none()&&dialogue::modal_context_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::modal_context_first");return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::conversation_graph_first");return Ok(());}
             if s.pending.is_none()&&open_dialogue::structural_priority(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::structural_priority");return Ok(());}
             if s.pending.is_none()&&open_dialogue::rule_first(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::rule_first");return Ok(());}
-            if s.pending.is_none()&&dialogue::contextual_template_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::contextual_template_first");return Ok(());}
+            if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-context-meaning-template")&&dialogue::contextual_template_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::contextual_template_first");return Ok(());}
             if s.pending.is_none()&&open_dialogue::elliptical_query(s)?{objective_executive::selected(s,"open_dialogue::elliptical_query");return Ok(());}
             // A source-derived open predicate must not enter the older
             // ellipsis correction grammar, which can misread a whole new
