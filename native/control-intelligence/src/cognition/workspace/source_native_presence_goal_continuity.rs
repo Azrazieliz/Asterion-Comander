@@ -66,7 +66,7 @@ fn retained(s:&Interaction,live:&Live,docs:&Docs)->Vec<Value>{
             r["actualLastNativeSourceGoalProofDigest"]=Value::Null;
             r["actualLastSourceProofFactReferences"]=Value::Null;
             r["actualLastSourceProofRoots"]=Value::Null;
-            r["actualLastSourceGoalScalarAnswerAlternatives"]=Value::Null;
+            r["actualLastSourceGoalScalarAnswerAlternatives"]=Value::Null;r["actualCompetingPriorExactSourceGoalProofDigest"]=Value::Null;r["actualLastSourceGoalProofInventoryComplete"]=Value::Null;r["actualLastSourceGoalReferenceAssessmentComplete"]=Value::Null;
             r["actualPriorSourceProofNoLongerAvailable"]=json!(true);
         }
         if let Some(source)=r["actualLastOrdinaryNativeAttributedGoalSource"].as_str(){
@@ -93,7 +93,71 @@ fn add(out:&mut BTreeMap<(String,usize),Vec<Candidate>>,atom:Atom,refs:Vec<Value
     let entry=out.entry(sig).or_default();
     if !entry.iter().any(|r|r.atom==atom&&r.world==world&&r.witness==witness){entry.push(Candidate{atom,refs,roots,world,qualification,witness,contested});}
 }
-pub(super) fn inventory(s:&Interaction,scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(String,usize)>,work:&mut u64,c:&AtomicBool)->Result<BTreeMap<(String,usize),Vec<Candidate>>,String>{
+type SourceCandidates=BTreeMap<(String,usize),Vec<Candidate>>;
+struct PartialInventory{attempted_grant:u64,rows:SourceCandidates,bytes:u64}
+pub(super) struct InventoryRead{pub(super) candidates:SourceCandidates,pub(super) complete:bool}
+/// Shared immutable, verified current-scene working inventory for one
+/// native presence plan. Never serialized, never a new evidence source.
+/// Actual terminal source retirement invalidates it even within this plan.
+pub(super) struct SharedProofInventory{
+ scope:Option<String>,completed:SourceCandidates,partials:BTreeMap<String,PartialInventory>,
+ owner_role_rows:Option<BTreeMap<String,Value>>,used:u64,limit:u64,
+ scans:u64,complete_bucket_reuses:u64,partial_reuses:u64,
+}
+impl SharedProofInventory{
+ pub(super) fn new(memory:u64)->Self{Self{scope:None,completed:BTreeMap::new(),partials:BTreeMap::new(),owner_role_rows:None,used:0,limit:memory/12,scans:0,complete_bucket_reuses:0,partial_reuses:0}}
+ fn invalidate(&mut self){self.scope=None;self.completed.clear();self.partials.clear();self.owner_role_rows=None;self.used=0;}
+ pub(super) fn receipt(&self)->Value{json!({"actualCurrentPlanSourceProofInventoryScans":self.scans,"actualCompletedSourceSignatureBucketsReused":self.complete_bucket_reuses,"actualResourceIncompleteSourceInventoryWorkingSetsReused":self.partial_reuses,"actualCurrentPlanTransientProofInventoryBytes":self.used,"actualNoDurableEvidenceOrExternalAuthorityCreated":true})}
+}
+fn candidate_extent(rows:&SourceCandidates)->Result<u64,String>{let mut memory=0u64;for row in rows.values().flatten(){let bytes=crate::cognition::engineering::resident_bytes(&json!([row.atom,row.refs,row.roots,row.world,row.qualification,row.witness,row.contested]))?.saturating_mul(2);memory=memory.saturating_add(bytes);}Ok(memory)}
+fn merge_candidates(out:&mut SourceCandidates,other:&SourceCandidates){for(sig,rows)in other{let entry=out.entry(sig.clone()).or_default();for p in rows{if !entry.iter().any(|r|r.atom==p.atom&&r.world==p.world&&r.witness==p.witness){entry.push(p.clone());}}}}
+/// Complete signature buckets are reusable without re-examining original
+/// facts. An incomplete exact signature working set never proves absence;
+/// a genuinely larger grant can extend it, while a repeated no-larger
+/// grant on the identical immutable scene retains the same partial proof
+/// without repeating its failed search or spending synthetic work.
+pub(super) fn inventory(s:&Interaction,scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(String,usize)>,cache:&mut SharedProofInventory,work:&mut u64,c:&AtomicBool)->Result<InventoryRead,String>{
+ stop(c)?;
+ if wanted.is_empty(){return Ok(InventoryRead{candidates:BTreeMap::new(),complete:true});}
+ if scene["schema"]!="asterion.control.native-unified-perceptual-scene/1"||scene["candidateProjectionOnly"]==true||!s.evidence.source_packet_generation_current(){cache.invalidate();return Ok(InventoryRead{candidates:BTreeMap::new(),complete:false});}
+ let scope=hash(&json!([s as *const Interaction as usize,scene as *const Value as usize,s.source,s.time,s.evidence.source_packet_lease(),s.evidence.source_packet_generation(),s.knowledge.revision,live.roots]));
+ if cache.scope.as_deref()!=Some(scope.as_str()){cache.invalidate();cache.scope=Some(scope);}
+ let mut result=SourceCandidates::new();let mut missing=BTreeSet::new();
+ for sig in wanted{if let Some(rows)=cache.completed.get(sig){cache.complete_bucket_reuses+=1;result.insert(sig.clone(),rows.clone());}else{missing.insert(sig.clone());}}
+ if missing.is_empty(){return Ok(InventoryRead{candidates:result,complete:true});}
+ let key=hash(&missing);let previous=cache.partials.get(&key);
+ if let Some(old)=previous.filter(|p|p.attempted_grant>=*work){cache.partial_reuses+=1;merge_candidates(&mut result,&old.rows);return Ok(InventoryRead{candidates:result,complete:false});}
+ if *work==0{return Ok(InventoryRead{candidates:result,complete:false});}
+ // The active exact owner-attributed role receipt index is immutable
+ // within this source plan, not rebuilt for each desired class signature.
+ let requested_grant=*work;
+ let need_roles=(missing.contains(&("instance_of".into(),2))||missing.contains(&("type".into(),2)))&&scene["occurrences"].as_object().into_iter().flatten().any(|(_,o)|o["sourceAttributes"].as_array().into_iter().flatten().any(|a|a["actualOwnerAttributedSourceRoleCorrection"].is_object()));let mut local_roles=None;let mut owner_role_deferred=false;
+ if need_roles&&cache.owner_role_rows.is_none(){
+  if *work<8{owner_role_deferred=true;}else{
+   let rows=crate::cognition::workspace::visual_context_graph::live_goal_role_revision_rows(s).into_iter().filter_map(|v|v["actualOriginalOwnerRoleRevision"]["actualSourceRoleCorrectionId"].as_str().map(str::to_owned).map(|id|(id,v))).collect::<BTreeMap<_,_>>();
+   *work=work.saturating_sub((rows.len()as u64).saturating_add(1));
+   let bytes=crate::cognition::engineering::resident_bytes(&json!(rows))?.saturating_mul(2);
+   if cache.used.saturating_add(bytes)<=cache.limit{cache.used+=bytes;cache.owner_role_rows=Some(rows);}else{local_roles=Some(rows);}
+  }
+ }
+ cache.scans+=1;
+ let mut rows=scan_inventory(scene,live,docs,&missing,cache.owner_role_rows.as_ref().or(local_roles.as_ref()),work,c)?;
+ if !s.evidence.source_packet_generation_current(){cache.invalidate();return Ok(InventoryRead{candidates:BTreeMap::new(),complete:false});}
+ let complete=*work>0&&!owner_role_deferred;let previous=cache.partials.remove(&key);if let Some(old)=previous{cache.used=cache.used.saturating_sub(old.bytes);if !complete{merge_candidates(&mut rows,&old.rows);}}
+ merge_candidates(&mut result,&rows);
+ if complete{
+  // Empty buckets are also complete original-source searches; they are
+  // not generalized negative world facts.
+  let completed=missing.iter().map(|sig|(sig.clone(),rows.get(sig).cloned().unwrap_or_default())).collect::<SourceCandidates>();
+  let bytes=candidate_extent(&completed)?.saturating_add(completed.len()as u64*64);
+  if cache.used.saturating_add(bytes)>cache.limit{for p in std::mem::take(&mut cache.partials).into_values(){cache.used=cache.used.saturating_sub(p.bytes);}}
+  if cache.used.saturating_add(bytes)<=cache.limit{cache.used+=bytes;cache.completed.extend(completed);}
+ }else{
+  let bytes=candidate_extent(&rows)?.saturating_add(128);if cache.used.saturating_add(bytes)<=cache.limit{cache.used+=bytes;cache.partials.insert(key,PartialInventory{attempted_grant:requested_grant,rows,bytes});}
+ }
+ Ok(InventoryRead{candidates:result,complete})
+}
+fn scan_inventory(scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(String,usize)>,owner_roles:Option<&BTreeMap<String,Value>>,work:&mut u64,c:&AtomicBool)->Result<SourceCandidates,String>{
     let mut out=BTreeMap::new();
     if scene["candidateProjectionOnly"]==true{return Ok(out);}
     let worlds=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -154,12 +218,12 @@ pub(super) fn inventory(s:&Interaction,scene:&Value,live:&Live,docs:&Docs,wanted
     // every original source fact; no class/physical truth or durable
     // learning follows from the owner's attributed role.
     if wanted.contains(&("instance_of".into(),2))||wanted.contains(&("type".into(),2)){
-     let actual=crate::cognition::workspace::visual_context_graph::live_goal_role_revision_rows(s).into_iter().filter_map(|v|v["actualOriginalOwnerRoleRevision"]["actualSourceRoleCorrectionId"].as_str().map(str::to_owned).map(|id|(id,v))).collect::<BTreeMap<_,_>>();
+     let actual=owner_roles;
      for (id,o) in scene["occurrences"].as_object().into_iter().flatten(){for r in o["sourceAttributes"].as_array().into_iter().flatten().filter_map(|a|a.get("actualOwnerAttributedSourceRoleCorrection")){
       stop(c)?;if *work==0{return Ok(out);}*work-=1;
       let(Some(label),Some(source),Some(text),Some(correction))=(r["actualOwnerAttributedRolePhrase"].as_str(),r["actualOriginalOwnerUtteranceSource"].as_str(),r["actualOriginalOwnerUtterance"].as_str(),r["actualSourceRoleCorrectionId"].as_str())else{continue;};
-      let Some(proof)=actual.get(correction).filter(|v|v["actualOriginalOwnerRoleRevision"]==*r&&v["actualSourceConditionalGoalAssessmentOnly"]==true&&v["durableLearningOrWorldFactAuthorized"]==false)else{continue;};
-      if !live.roots.contains(source)||!crate::cognition::workspace::meaning_context::contextual_owner_source(s,source)||r["actualOriginalOwnerUtteranceSha256"]!=exact_hash(text)||r["actualOriginalSourceOccurrenceId"]!=id.as_str()||r["actualExactOriginalSourceOccurrenceDigest"]!=occurrence_pin(o)||anchor(scene,id,live,docs).is_none(){continue;}
+      let Some(proof)=actual.and_then(|rows|rows.get(correction)).filter(|v|v["actualOriginalOwnerRoleRevision"]==*r&&v["actualSourceConditionalGoalAssessmentOnly"]==true&&v["durableLearningOrWorldFactAuthorized"]==false)else{continue;};
+      if !live.roots.contains(source)||r["actualOriginalOwnerUtteranceSha256"]!=exact_hash(text)||r["actualOriginalSourceOccurrenceId"]!=id.as_str()||r["actualExactOriginalSourceOccurrenceDigest"]!=occurrence_pin(o)||anchor(scene,id,live,docs).is_none(){continue;}
       let Some(refs)=refs_of(&json!([o["sourceFacts"],proof["actualExactOriginalRoleCorrectionFactReferences"]]),live,docs).filter(|r|!r.is_empty())else{continue;};
       let mut roots=refs.iter().filter_map(|v|v["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();roots.insert(source.into());if !roots.is_subset(&live.roots){continue;}
       for predicate in ["instance_of","type"]{add(&mut out,Atom{predicate:predicate.into(),arguments:vec![json!(id),json!(label)],negative:r["actualOwnerAttributedRoleNegativePolarity"]==true},refs.clone(),roots.clone(),None,"exact-owner-attributed-source-role-revision-not-world-fact",hash(proof),false,wanted);}
@@ -341,7 +405,7 @@ fn new_goals(s:&Interaction,live:&Live,scene:&Value,docs:&Docs,work:&mut u64,c:&
     }
     Ok(out)
 }
-pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
+pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&Value,cache:&mut SharedProofInventory,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
     let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
     let mut records=retained(s,live,&docs);let mut work=grant["work"].as_u64().unwrap_or(4096)/8;
     let mut fresh_work=work/4;let initial_fresh=fresh_work;
@@ -349,28 +413,33 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
     work=work.saturating_sub(initial_fresh.saturating_sub(fresh_work));
     let wanted=records.iter().filter_map(|r|serde_json::from_value::<Atom>(r["actualOriginalNativeGoalAtom"].clone()).ok()).map(|a|(a.predicate,a.arguments.len())).collect::<BTreeSet<_>>();
     let mut inventory_work=work/2;let initial=inventory_work;
-    let candidates=if wanted.is_empty(){BTreeMap::new()}else{inventory(s,scene,live,&docs,&wanted,&mut inventory_work,c)?};
+    let read=inventory(s,scene,live,&docs,&wanted,cache,&mut inventory_work,c)?;let inventory_complete=read.complete;let candidates=read.candidates;
     work=work.saturating_sub(initial.saturating_sub(inventory_work));
-    let mut needs=vec![];let mut deferred=0usize;
+    let mut needs=vec![];let mut deferred=usize::from(!inventory_complete);
     let ephemeral_graph=if !records.is_empty()&&s.meaning["act"]=="assert"&&crate::cognition::workspace::meaning_context::ephemeral_elysium_context(s).is_some(){crate::cognition::workspace::meaning_context::retained(s).ok().flatten()}else{None};
     for record in &mut records{
         stop(c)?;if work==0{deferred+=1;continue;}work-=1;
         let Ok(goal)=serde_json::from_value::<Atom>(record["actualOriginalNativeGoalAtom"].clone())else{continue;};
-        let mut matches=Vec::new();
+        let mut matches=Vec::new();let mut assessment_complete=inventory_complete;
         for candidate in candidates.get(&(goal.predicate.clone(),goal.arguments.len())).into_iter().flatten(){
-            if work==0{break;}work-=1;
+            if work==0{assessment_complete=false;break;}work-=1;
             if let Some(r)=matching(scene,record,candidate,live,&docs){matches.push((candidate,r));}
         }
         let old=record["actualLastSourceGoalDisposition"].as_str().unwrap_or("source-goal-unresolved").to_owned();
-        let new=disposition(&matches,&goal);
-        let scalar=scalar_answers(scene,&matches,&goal);
+        if !assessment_complete{deferred+=1;}
+        let observed=disposition(&matches,&goal);
+        let retain_opposing_prior=!assessment_complete&&matches!((old.as_str(),observed),("conditionally-supported","conditionally-opposed")|("conditionally-opposed","conditionally-supported"));
+        let new=if retain_opposing_prior{"competing-source-polarities"}else{observed};
+        let mut scalar=scalar_answers(scene,&matches,&goal);
         let previous_scalar=strings(&record["actualLastSourceGoalScalarAnswerAlternatives"]);
         let scalar_revision=!scalar.is_empty()&&!previous_scalar.is_empty()&&scalar.is_disjoint(&previous_scalar);
+        if !assessment_complete&&!scalar.is_empty(){scalar.extend(previous_scalar);}
         // No proof in a later projection is not a retraction. Only an
         // actual new signed source proof can revise an established goal.
         if new!="source-goal-unresolved"&&(new!=old||scalar_revision)&&!(old=="competing-source-polarities"&&new!="competing-source-polarities"){
             let mut proof_roots=strings(&record["actualOriginalGoalSourceRoots"]);
             let mut refs=vec![];for(r,f)in &matches{proof_roots.extend(r.roots.iter().cloned());refs.extend(f.iter().cloned());}
+            let prior_proof=if retain_opposing_prior{proof_roots.extend(strings(&record["actualLastSourceProofRoots"]));refs.extend(record["actualLastSourceProofFactReferences"].as_array().into_iter().flatten().filter(|v|reference_valid(live,v,&docs)).cloned());record["actualLastNativeSourceGoalProofDigest"].clone()}else{Value::Null};
             refs.sort_by_key(hash);refs.dedup();
             let proof_pins=matches.iter().map(|(r,_)|r.witness.clone()).collect::<BTreeSet<_>>();
             let representative=matches.first().map(|(r,_)|*r);
@@ -379,7 +448,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
                 let mut local=grant.clone();local["work"]=json!(work/4);
                 let realized=match dialogue::realize_document_conclusion(s,&atom,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None}.unwrap_or_else(||format!("{}{}: {}",if atom["negative"]==true{"not "}else{""},goal.predicate.replace('_'," "),atom["arguments"].as_array().into_iter().flatten().map(|v|v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", ")));
                 let statement=realized.trim().trim_end_matches(['.','。']);
-                let text=match(s.language.as_str(),new){
+                let mut text=match(s.language.as_str(),new){
                     ("fr","competing-source-polarities")=>format!("Pour la question précédente, les sources donnent maintenant des indications opposées sur {statement}. L’interprétation reste ouverte."),
                     ("de","competing-source-polarities")=>format!("Zur früheren Frage liegen jetzt gegensätzliche Quellenhinweise vor: {statement}. Die Deutung bleibt offen."),
                     ("ja","competing-source-polarities")=>format!("以前の質問について、資料には相反する根拠があります：{statement}。解釈は未確定です。"),
@@ -389,13 +458,14 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
                     ("ja",_)=>format!("以前の質問について、今回の資料から条件付きの回答が得られました：{statement}。"),
                     _=>format!("Regarding part of the earlier question, the newly interpreted source conditionally supports: {statement}."),
                 };
+                if !assessment_complete{text.push_str(match s.language.as_str(){"fr"=>" D’autres interprétations de la source restent à examiner.","de"=>" Weitere Quellendeutungen sind noch nicht geprüft.","ja"=>" ほかの資料解釈は未確認です。",_=>" Other source alternatives remain unexamined."});}
                 let key=need_key("native-continuing-source-goal-revision",record["actualNativeGoalEpisodeId"].as_str().unwrap_or(""),&json!([new,proof_pins]));
                 let current_same=s.meaning["atoms"].as_array().is_some_and(|a|a.contains(&json!(goal)));
                 if !current_same&&!statement.is_empty()&&!answer.contains(statement){needs.push(Need{key,source:record["actualOriginalGoalSource"].as_str().unwrap_or("").into(),
                     text,kind:"native-continuing-source-goal-revision".into(),roots:proof_roots.iter().cloned().chain(std::iter::once(s.source.clone())).collect(),
                     refs:refs.iter().filter(|r|live.valid_ref(r)).cloned().collect(),score:13});}
-                record["actualLastSourceGoalDisposition"]=json!(new);
-                record["actualLastNativeSourceGoalProofDigest"]=json!(hash(&json!([proof_pins,refs])));
+                record["actualLastSourceGoalDisposition"]=json!(new);record["actualLastSourceGoalProofInventoryComplete"]=json!(inventory_complete);record["actualLastSourceGoalReferenceAssessmentComplete"]=json!(assessment_complete);record["actualCompetingPriorExactSourceGoalProofDigest"]=prior_proof.clone();
+                record["actualLastNativeSourceGoalProofDigest"]=json!(hash(&json!([proof_pins,refs,prior_proof])));
                 record["actualLastSourceProofFactReferences"]=json!(refs);
                 record["actualLastSourceProofRoots"]=json!(proof_roots);
                 record["actualLastSourceGoalResolutionQualifications"]=json!(matches.iter().map(|(r,_)|r.qualification).collect::<BTreeSet<_>>());
@@ -431,7 +501,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
     while !records.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(records))?.saturating_mul(2)>memory{records.remove(0);deferred+=1;}
     let records=json!(records);
     Ok((needs,json!({"schema":SCHEMA,"digest":hash(&records),"records":records,
-        "actualSourceGoalEpisodesDeferredOrRetired":deferred,"sameNativeGoalContextForElysiumAndOrdinaryDialogue":true,
+        "actualSourceGoalEpisodesDeferredOrRetired":deferred,"actualCurrentSourceProofInventoryComplete":inventory_complete,"sameNativeGoalContextForElysiumAndOrdinaryDialogue":true,
         "newObservationOrExecutionAuthorized":false})))
 }
 /// A prior unresolved source goal remains a candidate for an ordinary
@@ -464,7 +534,7 @@ pub(super) fn active_original_goal_records(s:&Interaction,live:&Live)->Vec<Value
 /// unresolved goal again, never a previously established answer.
 pub(super) fn surviving(s:&Interaction,live:&Live,removed:&BTreeSet<String>)->Value{
  let Ok(docs)=s.evidence.explanatory_document_refs()else{return Value::Null;};let before=&s.discourse[FIELD];let mut records=retained(s,live,&docs);
- for r in &mut records{if !strings(&r["actualLastSourceProofRoots"]).is_disjoint(removed)||!value_disjoint(&r["actualLastSourceProofFactReferences"],removed){r["actualLastSourceGoalDisposition"]=json!("source-goal-unresolved");for key in ["actualLastNativeSourceGoalProofDigest","actualLastSourceProofFactReferences","actualLastSourceProofRoots","actualLastSourceGoalScalarAnswerAlternatives"]{r[key]=Value::Null;}r["actualPriorSourceProofNoLongerAvailable"]=json!(true);}
+ for r in &mut records{if !strings(&r["actualLastSourceProofRoots"]).is_disjoint(removed)||!value_disjoint(&r["actualLastSourceProofFactReferences"],removed){r["actualLastSourceGoalDisposition"]=json!("source-goal-unresolved");for key in ["actualLastNativeSourceGoalProofDigest","actualLastSourceProofFactReferences","actualLastSourceProofRoots","actualLastSourceGoalScalarAnswerAlternatives","actualCompetingPriorExactSourceGoalProofDigest","actualLastSourceGoalProofInventoryComplete","actualLastSourceGoalReferenceAssessmentComplete"]{r[key]=Value::Null;}r["actualPriorSourceProofNoLongerAvailable"]=json!(true);}
   if r["actualLastOrdinaryNativeAttributedGoalSource"].as_str().is_some_and(|root|removed.contains(root)){for key in ["actualLastOrdinaryNativeAttributedGoalSource","actualLastOrdinaryNativeAttributedGoalRevision","actualLastOrdinaryNativeAttributedGoalDisposition","actualLastOrdinaryNativeAttributedGoalAtom","actualLastOrdinaryNativeAttributedGoalProof"]{r[key]=Value::Null;}}
  }
  records.retain(|r|value_disjoint(r,removed));if records.is_empty(){return Value::Null;}

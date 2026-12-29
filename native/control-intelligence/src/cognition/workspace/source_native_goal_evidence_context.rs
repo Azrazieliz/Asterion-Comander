@@ -4,7 +4,7 @@
 //! native goal atoms can nevertheless be jointly evaluated against current
 //! reviewed multimodal source meaning instead of isolated lexical matches.
 use super::*;
-use super::source_native_presence_goal_continuity::{Candidate,Docs,inventory,reference_valid};
+use super::source_native_presence_goal_continuity::{Candidate,Docs,SharedProofInventory,inventory,reference_valid};
 use crate::cognition::semantic::{Atom,variable};
 const FIELD:&str="nativeSharedIntentSourceConditionalEvidence";
 const SCHEMA:&str="asterion.control.native-shared-intent-source-conditional-evidence/1";
@@ -206,17 +206,17 @@ pub(super) fn context(s:&Interaction,live:&Live,identity:&str)->Value{
     let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
     retained(s,live,&docs).into_iter().find(|r|r["actualNativeIntentIdentity"]==identity).unwrap_or(Value::Null)
 }
-pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
+pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&Value,cache:&mut SharedProofInventory,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
     let intentions=intent_records(s);
     if intentions.is_empty()&&s.discourse[FIELD].is_null(){return Ok((vec![],Value::Null));}
     let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
     let mut records=retained(s,live,&docs);
-    let mut needs=vec![];let mut deferred=0usize;
+    let mut needs=vec![];let mut deferred=0usize;let mut source_inventory_complete=true;
     if scene["schema"]=="asterion.control.native-unified-perceptual-scene/1"&&scene["candidateProjectionOnly"]!=true&&!intentions.is_empty(){
         let wanted=intentions.iter().flat_map(|r|conditions(r)).map(|c|(c.atom.predicate,c.atom.arguments.len())).collect::<BTreeSet<_>>();
         let mut work=grant["work"].as_u64().unwrap_or(4096)/6;
         let mut inventory_work=work/2;let first=inventory_work;
-        let candidates=inventory(s,scene,live,&docs,&wanted,&mut inventory_work,c)?;
+        let read=inventory(s,scene,live,&docs,&wanted,cache,&mut inventory_work,c)?;source_inventory_complete=read.complete;if !read.complete{deferred+=1;}let candidates=read.candidates;
         work=work.saturating_sub(first.saturating_sub(inventory_work));
         let relevant=candidates.values().flatten().flat_map(|p|p.atom.arguments.iter().filter_map(Value::as_str)).filter(|id|scene["occurrences"][*id].is_object()).map(str::to_owned).collect::<BTreeSet<_>>();
         let names=Names::new(scene,live,&docs,&relevant);
@@ -237,7 +237,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
             let before=goal_work;
             if conditions.is_empty()||goal_work==0{deferred+=1;continue;}
             let mut assessments=vec![];let mut route_context=vec![];let mut used_proofs=BTreeSet::<String>::new();let mut used_role_proofs=BTreeSet::<String>::new();let mut exact_refs=vec![];let mut roots=BTreeSet::from([source.to_owned()]);roots.extend(strings(&intent["liveOriginalGoalComponentSources"]));
-            let mut all_complete=inventory_work>0;
+            let mut all_complete=source_inventory_complete;
             let mut world_count=worlds.len()as u64;
             for world in &worlds{
                 let mut local=goal_work/world_count.max(1);world_count=world_count.saturating_sub(1);
@@ -307,7 +307,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
     let reserve=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/24;
     while !records.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(records))?.saturating_mul(2)>reserve{records.remove(0);deferred+=1;}
     let records=json!(records);
-    Ok((needs,json!({"schema":SCHEMA,"records":records,"digest":hash(&records),"actualDeferredSourceObjectiveAssessments":deferred,
+    Ok((needs,json!({"schema":SCHEMA,"records":records,"digest":hash(&records),"actualDeferredSourceObjectiveAssessments":deferred,"actualCurrentSourceProofInventoryComplete":source_inventory_complete,
         "conditionalSourceMeaningNotWorldFactsOrExecutionAuthority":true})))
 }
 pub(super) fn field()->&'static str{FIELD}
