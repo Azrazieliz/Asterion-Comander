@@ -77,9 +77,31 @@ fn articulation_groups(text:&str,accents:&[Value])->Vec<(usize,usize,&'static st
   out.push((left,b,terminal));
  }out
 }
+/// Preserve exact source-grounded language units already emitted by the
+/// canonical shared response. Text extraction may remove only leading or
+/// trailing material here; noncontiguous prose requires an independently
+/// projected span map, never language inferred from output glyphs.
+fn canonical_speech_languages(s:&Interaction,answer:&str,text:&str)->Option<Value>{
+ let a=&s.answers;let receipts=[&a["actualNativeDiscourseSpeechPresentation"],&a["actualResumableProofDiscourseProgram"]["speechPresentation"],&a["coherentTurnRealization"]["speechPresentation"],&a["actualSharedCompoundCommunication"]["speechPresentation"]];
+ let positions=answer.match_indices(text).map(|(i,_)|i).collect::<Vec<_>>();let [origin]=positions.as_slice()else{return None;};let end=origin.checked_add(text.len())?;let mut candidates=BTreeMap::<String,Value>::new();
+ for r in receipts{
+  if r["schema"]!="asterion.control.exact-native-discourse-speech-presentation/1"||r["finalAnswerSha256"]!=hash(answer)||r["actualAllSourceLanguageSpansVerified"]!=true||r["sharedConversationIdentityPreserved"]!=true||r["playbackAuthorized"]!=false{continue;}
+  let Some(rows)=r["exactSpeechUnits"].as_array()else{continue;};let mut units=Vec::new();let mut at=0usize;let mut valid=true;
+  for row in rows{
+   let Some((lo,hi))=row["exactFinalAnswerUtf8Span"][0].as_u64().zip(row["exactFinalAnswerUtf8Span"][1].as_u64())else{valid=false;break;};let (Ok(lo),Ok(hi))=(usize::try_from(lo),usize::try_from(hi))else{valid=false;break;};let Some(lang)=row["language"].as_str().filter(|l|matches!(*l,"en"|"fr"|"de"|"ja"))else{valid=false;break;};
+   if lo<at||lo>=hi||answer.get(lo..hi)!=row["text"].as_str()||answer.get(at..lo).is_none_or(|t|!t.chars().all(char::is_whitespace)){valid=false;break;}at=hi;
+   let start=lo.max(*origin);let stop=hi.min(end);if start<stop{let Some(part)=answer.get(start..stop)else{valid=false;break;};units.push(json!({"sourceStartByte":start-*origin,"sourceEndByte":stop-*origin,"language":lang,"actualExactSourceSpanSha256":hash(part)}));}
+  }
+  if !valid||units.is_empty()||answer.get(at..).is_none_or(|t|!t.chars().all(char::is_whitespace)){continue;}
+  // Distinct independently emitted language maps may disagree; no ranked
+  // choice by output language or lexical guesses is allowed.
+  let key=units.iter().map(|u|json!([u["sourceStartByte"],u["sourceEndByte"],u["language"]])).collect::<Vec<_>>();candidates.entry(json!(key).to_string()).or_insert_with(||json!({"schema":"asterion.control.canonical-speech-language-projection/1","actualFinalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(text),"actualOriginalNativeSpeechPresentationSha256":hash(&r.to_string()),"actualOriginalSpeakableAnswerSpan":[origin,end],"actualExactLanguageUnits":units,"actualSourceLanguageSpansVerified":true,"sourceTextUnchangedForExpression":true,"newPlaybackOrExternalExecutionAuthorized":false}));
+ }
+ if candidates.len()==1{candidates.into_values().next()}else{None}
+}
 pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
- if s.phase!="done"||answer.is_empty()||answer.len()>16384||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja")||c.load(Ordering::Acquire){return Ok(Value::Null);}
- let text=prose(answer);if text.is_empty(){return Ok(Value::Null);}
+ if s.phase!="done"||answer.is_empty()||answer.len()>16384||c.load(Ordering::Acquire){return Ok(Value::Null);}
+ let text=prose(answer);if text.is_empty(){return Ok(Value::Null);}let exact_languages=canonical_speech_languages(s,answer,&text);if exact_languages.is_none()&&!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(Value::Null);}
  let mut anchors=Vec::new();let mut graph_stamp=None;let mut request_ids=Vec::new();
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let mut anchor_work=(work/3).max(1).min(memory/768);
  if let Ok(Some((g,roots)))=meaning_context::response_graph(s){let encoded=serde_json::to_vec(&g).map_err(|e|e.to_string())?;graph_stamp=Some(asterion_store::persistence::hash(&encoded));anchors=collect_graph(&g,&roots,&mut anchor_work,c,text.len());request_ids=roots;}
@@ -113,7 +135,7 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
   }
   for row in scene["conceptCandidates"].as_array().into_iter().flatten(){if anchor_work==0{break;}anchor_work-=1;if let(Some(id),Some(phrase))=(row["id"].as_str(),row["phrase"].as_str()){anchors.push(Anchor{expression:id.into(),kind:"alternatives".into(),phrase:phrase.into(),proof:false,source_scope:"conditional-native-perceptual-role".into()});}}
  }
- if graph_stamp.is_none()&&anchors.is_empty(){return Ok(Value::Null);}
+ if graph_stamp.is_none()&&anchors.is_empty()&&exact_languages.is_none(){return Ok(Value::Null);}
  let tokens=words(&text);let mut token_index=BTreeMap::<&str,Vec<usize>>::new();for(i,(_,_,word))in tokens.iter().enumerate(){token_index.entry(word.as_str()).or_default().push(i);}
  let priority=|a:&Anchor|usize::from(a.proof)*3+usize::from(a.kind!="request")*2+usize::from(a.kind=="contrast"||a.kind=="alternatives")*2;
  anchors.sort_by_key(|a|std::cmp::Reverse((priority(a),a.phrase.len())));
@@ -155,6 +177,6 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
   previous_kind=contour.into();let pause=(match boundary{"paragraph"=>230.0,"breath"=>125.0,"sentence"|"question"|"exclamation"=>150.0,"clause"=>110.0,_=>70.0}*boundary_scale).round().clamp(40.,260.)as u64;
   segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":pause,"actualSourceCognitiveProsodicControl":control,"actualSemanticConstraintNotEmotionClassification":true}));
  }
- let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"sourceSpeechPhrases":segments,"actualPriorSourceDeliveryContext":if interruption{delivery["actualPriorReplyInterruption"].clone()}else{Value::Null},"actualFinalAcousticMeaningComparison":delivery["actualFinalAcousticMeaningComparison"].clone(),"previousReplyFullyHeardAssumed":false,"actualSharedNativePresenceAppraisal":presence,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
+ let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"actualCanonicalSpeechLanguageProjection":exact_languages,"sourceSpeechPhrases":segments,"actualPriorSourceDeliveryContext":if interruption{delivery["actualPriorReplyInterruption"].clone()}else{Value::Null},"actualFinalAcousticMeaningComparison":delivery["actualFinalAcousticMeaningComparison"].clone(),"previousReplyFullyHeardAssumed":false,"actualSharedNativePresenceAppraisal":presence,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
  if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{return Ok(Value::Null);}source_native_delivery_continuity::remember(s,&receipt,&text,grant,c)?;Ok(receipt)
 }

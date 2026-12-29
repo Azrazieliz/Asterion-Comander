@@ -1161,7 +1161,7 @@ fn advance_original_read_scope(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
         if !objective_executive::source_tried(s,"shared-context-proposition-proof")&&dialogue::proposition_context_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-proposition-proof");return Ok(());}
         if !objective_executive::source_tried(s,"shared-context-meaning-template")&&dialogue::contextual_template_first(s,grant,cancel)?{objective_executive::selected(s,"shared-context-meaning-template");return Ok(());}
     }
-    if objective_executive::active_read_reconsideration(s)&&s.pending.is_none(){
+    if objective_executive::active_read_reconsideration(s)&&s.pending.is_none()&&!objective_executive::has_common_source_parse_checkpoint(s)&&objective_executive::common_source_parse_meaning(s).is_none(){
         // All admissible alternate source mechanisms were considered on
         // the same original question. Do not spend another grant deriving
         // the identical already retained ordinary language parse.
@@ -1169,8 +1169,9 @@ fn advance_original_read_scope(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
     }
     let mut request=json!({"model":s.model,"text":s.text,"grant":grant,"compoundComprehension":true});
     if s.language!="auto"{request["language"]=json!(s.language);}
-    if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
-    let cached=if s.pending.is_none(){objective_executive::take_common_parse(s)}else{None};let reused=cached.is_some();let result=if let Some(value)=cached{value}else{language::parse(&request,cancel)?};let terminal=result["state"]!="suspended";
+    if objective_executive::common_source_parse_attempted(s)&&matches!(s.language.as_str(),"auto"|"en"){request["editorialReplay"]=json!(true);}
+    if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}else if let Some(cp)=objective_executive::take_common_source_parse_checkpoint(s){request["checkpoint"]=cp;}
+    let cached=if request.get("checkpoint").is_none(){objective_executive::take_common_parse(s)}else{None};let reused=cached.is_some();let result=if let Some(value)=cached{value}else{language::parse(&request,cancel)?};let terminal=result["state"]!="suspended";
     experience(s,"language.parse-original-read-scope",if reused{0}else{result["progress"]["grantWork"].as_u64().unwrap_or(0)},terminal.then_some(result["state"]=="understood"),Value::Null);
     s.interpretations=result["interpretations"].clone();
     if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});return Ok(());}
@@ -1391,8 +1392,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let mut request=json!({"model":s.model,"text":surface,"grant":grant});if exact{request["compoundComprehension"]=json!(true);}
             if s.language!="auto"{request["language"]=json!(s.language);}
             if exact&&matches!(s.language.as_str(),"en"|"auto"){request["editorialReplay"]=json!(true);}
-            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
-            let previous=objective_executive::take_common_parse(s);let already_evaluated=previous.is_some();
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}else if exact{if let Some(cp)=objective_executive::take_common_source_parse_checkpoint(s){request["checkpoint"]=cp;}}
+            let previous=if request.get("checkpoint").is_none(){objective_executive::take_common_parse(s)}else{None};let already_evaluated=previous.is_some();
             let result=if let Some(result)=previous{result}else{language::parse(&request,cancel)?};s.interpretations=result["interpretations"].clone();
             if surface!=s.text{
                 for reading in s.interpretations.as_array_mut().into_iter().flatten(){
@@ -2551,8 +2552,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let admitted=interaction_admission_extent(&s)?.saturating_mul(8);
         if admitted>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":admitted});zero_progress=true;break;}
         let phase=s.phase.clone();let work=s.total_work;let time=s.time;let phase_started=std::time::Instant::now();
+        let source_execution=objective_executive::active_source_execution(&s);
         let phase_result=step(&mut s,&grant,time,cancel);
-        phase_wall_receipts.push(json!({"originalPhase":phase,"elapsedMs":phase_started.elapsed().as_secs_f64()*1000.}));
+        let elapsed=phase_started.elapsed();
+        if let Some((id,features))=source_execution{source_agenda::record_execution_cost(&mut s,&id,&features,elapsed.as_micros().min(u64::MAX as u128)as u64);}
+        phase_wall_receipts.push(json!({"originalPhase":phase,"elapsedMs":elapsed.as_secs_f64()*1000.}));
         if let Err(error)=phase_result{
             if error.starts_with("E_CANCELLED")||error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){s.blocker=json!({"kind":"resource","detail":error});zero_progress=true;}
             else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));compound::advance(&mut s,&grant,cancel)?;open_dialogue::advance_mixed_execution(&mut s,&grant,cancel)?;objective_executive::advance(&mut s,&grant,cancel)?;}break;

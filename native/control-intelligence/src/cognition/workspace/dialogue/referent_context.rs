@@ -4,7 +4,6 @@
 //! as a world fact, and an older topic is not automatic authority.
 use super::*;
 #[derive(Clone)]pub(super) struct Profile{pub language:String,pub form:String,pub numbers:BTreeSet<String>,pub gender:Option<String>,pub slot:usize,pub span:Value,pub source_morphology:Value}
-fn feature<'a>(tag:&'a str,key:&str)->Option<&'a str>{tag.split('|').find_map(|p|p.split_once('=').filter(|(k,_)|*k==key).map(|(_,v)|v))}
 fn source_span(s:&Interaction,local:&Value)->Option<(u64,u64)>{let a=local[0].as_u64()?;let b=local[1].as_u64()?;if a>=b||s.text.get(a as usize..b as usize).is_none(){return None;}Some((s.source_text_origin_offset.checked_add(a)?,s.source_text_origin_offset.checked_add(b)?))}
 pub(super) fn occurrence_key(s:&Interaction,p:&Profile)->Option<String>{let(a,b)=source_span(s,&p.span)?;let local=p.span[0].as_u64()?as usize..p.span[1].as_u64()?as usize;if s.text.get(local)?.to_lowercase()!=p.form{return None;}let digest=digest("control.original-reference-occurrence",&json!([s.source,a,b,p.slot,p.language,p.form])).ok()?;Some(format!("source-pronoun:{digest}"))}
 fn exact_witnesses(s:&Interaction,atom:&Atom,recorded:&Value)->Vec<Value>{let opposite=atom.opposite();if s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),s.time).any(|b|b.atom==opposite&&!b.epistemic.conditional()){return vec![];}let mut out=vec![];for b in s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),s.time).filter(|b|b.atom==*atom&&!b.epistemic.conditional()){let row=json!({"atom":b.atom,"id":b.id,"sources":b.sources});if recorded.as_array().is_some_and(|v|v.iter().any(|r|r["id"]==b.id&&r["atom"]==json!(b.atom)&&r["sources"]==json!(b.sources)))||recorded.is_null(){out.push(row);}}out}
@@ -25,7 +24,7 @@ pub(super) fn entity_mentions(a:&Atom)->Vec<(usize,&str)>{
  if a.predicate.starts_with("event_"){return vec![];}
  a.arguments.iter().enumerate().filter(|(i,_)|a.predicate!="be"||*i==0).filter_map(|(i,v)|v.as_str().filter(|n|!matches!(*n,"i"|"me"|"you"|"we"|"us"|"he"|"him"|"she"|"her"|"it"|"they"|"them")).map(|n|(i,n))).collect()
 }
-pub(super) fn agreement(s:&Interaction,p:&Profile,entity:&str,live:&[Value])->Option<Value>{let mut numbers=BTreeSet::new();let mut genders=BTreeSet::new();let mut witness=vec![];for r in live.iter().filter(|r|r["participant"]["entity"]==entity){let source_language=r["originalSourceLanguage"].as_str().unwrap_or("en");if source_language!=p.language{continue;}let tag=r["participant"]["sourceHeadTag"].as_str().unwrap_or("");let source=multilingual_references::retained_role_morphology(s,&r["participant"],source_language);let number=source.as_ref().and_then(|v|control_language_structure::source_morphosyntax::unique_feature(v,"Number")).or_else(||feature(tag,"Number").map(str::to_owned));let gender=source.as_ref().and_then(|v|control_language_structure::source_morphosyntax::unique_feature(v,"Gender")).or_else(||feature(tag,"Gender").map(str::to_owned));if let Some(n)=number{if matches!(n.as_str(),"Sing"|"Plur"){numbers.insert(n);}}if let Some(g)=gender{genders.insert(g);}if !tag.is_empty()||source.is_some(){witness.push(r.clone());}}
+pub(super) fn agreement(s:&Interaction,p:&Profile,entity:&str,live:&[Value])->Option<Value>{let mut numbers=BTreeSet::new();let mut genders=BTreeSet::new();let mut witness=vec![];for r in live.iter().filter(|r|r["participant"]["entity"]==entity){let source_language=r["originalSourceLanguage"].as_str().unwrap_or("en");if source_language!=p.language{continue;}let tag=r["participant"]["sourceHeadTag"].as_str().unwrap_or("");let source=multilingual_references::retained_role_morphology(s,&r["participant"],source_language);let number=multilingual_references::qualified_feature(source.as_ref(),tag,"Number");let gender=multilingual_references::qualified_feature(source.as_ref(),tag,"Gender");if let Some(n)=number{if matches!(n.as_str(),"Sing"|"Plur"){numbers.insert(n);}}if let Some(g)=gender{genders.insert(g);}if !tag.is_empty()||source.is_some(){witness.push(r.clone());}}
  // Explicit native grammatical-feature facts, when present, are stronger
  // than inferred name/gender stereotypes. Lexical gender in another
  // language is not a gender predicate over this canonical entity.
@@ -39,6 +38,46 @@ fn insert(out:&mut BTreeMap<String,Value>,entity:&str,source:&str,span:&Value,at
 /// recency rank. All independently grounded compatible participants in
 /// that cohort survive (including role shifts). A prior source is searched
 /// only if the nearer cohort supplies no compatible actual referent.
+/// Extract an actual predicate context for an original pronominal role.
+/// Lexical concept candidates are retrieval keys only: they can widen the
+/// historical cohort but cannot establish participant identity, semantic
+/// role equivalence, or a successful answer. Source morphology and exact
+/// token attachment are required, so an unrelated verb in the same turn
+/// is not mistaken for the pronoun's original relation.
+pub(super) fn predicate_anchor(s:&Interaction,model:&control_language_structure::StructureModel,nodes:&[Value],target:u64,text:&str,memory:u64,c:Option<&AtomicBool>)->Option<Value>{
+ let mention=nodes.iter().find(|n|n["id"].as_u64()==Some(target))?;
+ if mention["partOfSpeech"]!="PRON"||!matches!(mention["relation"].as_str().and_then(|r|r.split(':').next()),Some("nsubj"|"obj"|"iobj"|"obl")){return None;}
+ let parent=mention["head"].as_u64()?;let predicate=nodes.iter().find(|n|n["id"].as_u64()==Some(parent)&&n["partOfSpeech"]=="VERB")?;
+ let exact=|n:&Value|n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64()).is_some_and(|(a,b)|a<b&&text.get(a as usize..b as usize)==n["surface"].as_str());
+ if !exact(mention)||!exact(predicate){return None;}let shift=if text==s.text{0}else{let mut spans=s.text.match_indices(text);let first=spans.next()?.0;if spans.next().is_some(){return None;}first};
+ let absolute=|n:&Value|Some([s.source_text_origin_offset.checked_add((shift as u64).checked_add(n["byteSpan"][0].as_u64()?)?)?,s.source_text_origin_offset.checked_add((shift as u64).checked_add(n["byteSpan"][1].as_u64()?)?)?]);
+ let forms=super::source_lexical_forms::token_forms(model,predicate,memory).ok()?;let lexical=model.semantic.as_ref()?.lemmas(predicate["surface"].as_str()?);
+ let lemmas=lexical.into_iter().filter(|v|!v.is_empty()).collect::<BTreeSet<_>>();if lemmas.is_empty(){return None;}
+ let language=model.language.as_str();let direct=lemmas.iter().map(|lemma|if language=="en"{lemma.clone()}else{format!("{language}:{lemma}")}).collect::<BTreeSet<_>>();
+ let mut related=BTreeSet::<String>::new();let mut concepts=BTreeSet::<String>::new();let mut receipts=Vec::<Value>::new();let mut bridge_complete=true;
+ let retained_languages=s.discourse["sourceRoleDiscourse"].as_array().into_iter().flatten().filter_map(|r|r["originalSourceLanguage"].as_str()).filter(|v|*v!=language&&matches!(*v,"en"|"fr"|"de"|"ja")).collect::<BTreeSet<_>>();
+ if let Some(cancel)=c.filter(|_|!retained_languages.is_empty()&&memory>8<<20){
+  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/3);
+  for lemma in &lemmas{
+   if cancel.load(Ordering::Acquire){return None;}
+   let observation=(||->Result<Option<(BTreeSet<String>,Value)>,String>{if language=="en"{let inv=english.original_candidates(lemma,"v",cancel)?;return Ok(Some((inv.keys().cloned().collect(),json!({"actualOriginalEnglishRelationSenseInventory":inv}))));}
+    let original=inter.source_lemma_evidence(language,lemma,Some("VERB"),cancel)?;if original["originalUnmappedSourceSenseRows"].as_array().is_none_or(|v|!v.is_empty()){return Ok(None);}
+    let mapped=original["mappedOriginalSourceSenseRows"].as_array().into_iter().flatten().flat_map(|r|r["englishSourceSynsets"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();let independent=inter.english_senses(language,lemma,Some("VERB"),cancel)?;let ids=independent.iter().filter_map(|r|r["englishSourceSynset"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();if ids!=mapped||ids.is_empty(){return Ok(None);}Ok(Some((ids,json!({"actualOriginalRelationSenseInventory":original,"actualOriginalInterlingualRelationReceipts":independent}))))})();
+   let (ids,receipt)=match observation{Ok(Some(v))=>v,_=>{bridge_complete=false;continue;}};let original_ids=ids.clone();
+   // Keep all original senses and all attested target forms. Neither
+   // target availability in the knowledge base nor query results rank
+   // them. Ambiguous source senses merely widen retrieval.
+   for id in ids{let Some(concept)=english.original_concept(&id,cancel).ok().flatten()else{bridge_complete=false;continue;};concepts.insert(id.clone());
+    if retained_languages.contains("en"){for label in concept["originalSynset"]["members"].as_array().into_iter().flatten().filter_map(Value::as_str){related.insert(label.replace('_'," "));}}
+    let Some(ili)=concept["originalSynset"]["ili"].as_str()else{bridge_complete=false;continue;};
+    for target_language in retained_languages.iter().copied().filter(|v|*v!="en"){
+     match inter.target_sense_candidates(target_language,&id,ili,Some("VERB"),cancel){Ok(rows)=>{for row in rows{if let Some(form)=row["foreignLemma"].as_str(){related.insert(format!("{target_language}:{form}"));let pin=digest("control.reference-original-interlingual-target",&row).ok()?;receipts.push(json!({"actualOriginalTargetLanguage":target_language,"actualOriginalTargetLemma":form,"actualOriginalEnglishConcept":id,"actualOriginalInterlingualPackRevision":row["interlingualSourcePackRevision"],"actualExactOriginalTargetReceiptDigest":pin}));}}},Err(_)=>bridge_complete=false}
+    }
+   }let pin=digest("control.reference-original-source-relation-inventory",&receipt).ok()?;receipts.push(json!({"actualOriginalSourceLemma":lemma,"actualOriginalSourceLanguage":language,"actualExactOriginalSourceSenseInventoryDigest":pin,"actualOriginalSourceSenseIds":original_ids,"actualOriginalInterlingualPackStatus":control_language_structure::interlingual_bank::status().ok()}));
+  }
+ }else if !retained_languages.is_empty(){bridge_complete=false;}
+ Some(json!({"actualCurrentPredicateScope":true,"actualOriginalSource":s.source,"actualOriginalSourceTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalPredicateSpan":absolute(predicate)?,"actualOriginalMentionSpan":absolute(mention)?,"actualOriginalPredicateToken":predicate,"actualOriginalPronominalRoleToken":mention,"actualOriginalStructureRevision":model.revision,"actualOriginalSourceLanguage":language,"actualOriginalPredicateLemmaEvidence":forms,"actualExactNativePredicateCandidates":direct,"actualIndependentLexicalRetrievalPredicateCandidates":related,"actualIndependentOriginalRelationConceptIds":concepts,"actualInterlingualRetrievalWitnesses":receipts,"actualCompleteLexicalRetrievalExpansion":bridge_complete,"actualLexicalOverlapOnlyAContextSelector":true,"actualNotAnswerSelected":true}))
+}
 fn merge_candidate(out:&mut BTreeMap<String,Value>,name:String,row:Value){let retained=out.entry(name).or_insert_with(||row.clone());let roots=retained["sourceRoots"].as_array_mut().unwrap();for root in row["sourceRoots"].as_array().into_iter().flatten(){if !roots.contains(root){roots.push(root.clone());}}let same=*retained==row;let refs=retained.as_object_mut().unwrap().entry("actualPriorSourceAlternatives").or_insert_with(||json!([])).as_array_mut().unwrap();if !refs.contains(&row)&&!same{refs.push(row);}}
 pub(super) fn candidates(s:&Interaction,p:&Profile)->BTreeMap<String,Value>{
  let live=role_discourse::live_roles(s);let members=super::variable_fact_memory::reference_members(s);let frames=s.discourse["groundedDiscourseHistory"].as_array().map(Vec::as_slice).unwrap_or(&[]);let propositions=super::semantic_context::reference_propositions(s);let mut source_order=propositions.order.clone();let mut order_seen=source_order.iter().cloned().collect::<BTreeSet<_>>();let mut by_frame=BTreeMap::<String,Vec<&Value>>::new();let mut by_role=BTreeMap::<String,Vec<&Value>>::new();
@@ -48,10 +87,17 @@ pub(super) fn candidates(s:&Interaction,p:&Profile)->BTreeMap<String,Value>{
  let adjacent=&s.discourse["actualCompoundAdjacentContext"];let adjacent_span=if adjacent["actualNoInterveningOriginalScope"]==true&&adjacent["actualOriginalSource"]==s.source&&adjacent["actualCurrentClauseOffset"].as_u64()==Some(s.source_text_origin_offset)&&adjacent["actualPriorClauseOrdinal"].as_u64().and_then(|v|v.checked_add(1))==adjacent["actualCurrentClauseOrdinal"].as_u64()&&adjacent["actualAdjacentOriginalSourceProofDigest"].as_str().is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())){adjacent["actualPriorClauseSpan"][0].as_u64().zip(adjacent["actualPriorClauseSpan"][1].as_u64()).filter(|(a,b)|a<b&&*b<=s.source_text_origin_offset)}else{None};
  if adjacent_span.is_some(){source_order.retain(|source|source==&s.source);}
  let in_scope=|span:&Value|adjacent_span.is_none_or(|(a,b)|span[0].as_u64().zip(span[1].as_u64()).is_some_and(|(x,y)|a<=x&&x<y&&y<=b));
- let anchors=p.source_morphology["actualCurrentExplicitRoleOccurrences"].as_array().into_iter().flatten().filter_map(|r|r["entity"].as_str()).collect::<BTreeSet<_>>();
- let mut memo=BTreeMap::new();let mut nearest=None;let mut anchored=BTreeMap::<String,Value>::new();let mut older=BTreeMap::<String,Value>::new();
- for(position,source)in source_order.iter().enumerate(){let mut out=BTreeMap::new();let mut actual_anchors=BTreeSet::<String>::new();
-  let mut add=|a:&Atom,span:&Value,witnesses:Vec<Value>|{if witnesses.is_empty(){return;}
+ let selectors=p.source_morphology["actualCurrentExplicitRoleOccurrences"].as_array().map(Vec::as_slice).unwrap_or(&[]);let anchors=selectors.iter().filter_map(|r|r["entity"].as_str()).collect::<BTreeSet<_>>();
+ let current_relation=selectors.iter().find(|r|r["actualCurrentPredicateScope"]==true&&r["actualOriginalSource"]==s.source);
+ let relation_matches=|a:&Atom|current_relation.is_some_and(|selector|{
+  if a.predicate=="source_scoped_predication"{let Some(pred)=a.arguments.first()else{return false;};let key=pred["lemma"].as_str().zip(pred["language"].as_str()).map(|(lemma,lang)|if lang=="en"{lemma.to_owned()}else{format!("{lang}:{lemma}")});
+   return key.as_ref().is_some_and(|k|selector["actualExactNativePredicateCandidates"].as_array().into_iter().flatten().chain(selector["actualIndependentLexicalRetrievalPredicateCandidates"].as_array().into_iter().flatten()).any(|v|v.as_str()==Some(k.as_str())))||pred["originalConceptIds"].as_array().into_iter().flatten().any(|id|selector["actualIndependentOriginalRelationConceptIds"].as_array().into_iter().flatten().any(|other|id==other));
+  }
+  selector["actualExactNativePredicateCandidates"].as_array().into_iter().flatten().chain(selector["actualIndependentLexicalRetrievalPredicateCandidates"].as_array().into_iter().flatten()).any(|v|v.as_str()==Some(a.predicate.as_str()))
+ });
+ let mut memo=BTreeMap::new();let mut nearest=None;let mut nearest_relation_supported=false;let mut anchored=BTreeMap::<String,Value>::new();
+ for(position,source)in source_order.iter().enumerate(){let mut out=BTreeMap::new();let mut actual_anchors=BTreeSet::<String>::new();let mut actual_relation_witnesses=Vec::<Value>::new();
+  let mut add=|a:&Atom,span:&Value,witnesses:Vec<Value>|{if witnesses.is_empty(){return;}if relation_matches(a)&&!entity_mentions(a).is_empty(){let relation=json!({"actualPriorRelationAtom":a,"actualPriorOriginalSourceSpan":span,"actualCurrentProofWitnesses":witnesses,"actualOriginalSource":source,"actualLexicalOverlapNotRoleEquivalence":true});if !actual_relation_witnesses.contains(&relation){actual_relation_witnesses.push(relation);}}
    let aliases=propositions.atom_aliases(a);let scoped=aliases.iter().filter(|r|r["actualOriginalOwnerRoleSpelling"].as_str().is_some_and(|alias|anchors.iter().any(|name|super::semantic_context::normalized(name)==super::semantic_context::normalized(alias)))).collect::<Vec<_>>();
    for alias in &scoped{if let Some(v)=alias["actualCanonicalParticipant"].as_str(){actual_anchors.insert(v.into());}}
    for(slot,name)in entity_mentions(a){if anchors.contains(name){actual_anchors.insert(name.to_owned());}insert(&mut out,name,source,span,a,witnesses.clone(),slot,p,s,&live,&mut memo);
@@ -79,15 +125,15 @@ pub(super) fn candidates(s:&Interaction,p:&Profile)->BTreeMap<String,Value>{
     if !refs.contains(member){refs.push((*member).clone());}
    }
   }
-  if out.is_empty(){continue;}for row in out.values_mut(){row["actualSourceCohortPosition"]=json!(position);row["actualCurrentExplicitRoleAlignment"]=json!(actual_anchors);row["actualSourceCohortNotAnswerSelected"]=json!(true);}
-  if nearest.is_none(){nearest=Some(out.clone());if anchors.is_empty(){return out;}}
-  if !anchors.is_empty()&&!actual_anchors.is_empty(){for(name,row)in out{merge_candidate(&mut anchored,name,row);}}
-  else{for(name,row)in out{merge_candidate(&mut older,name,row);}}
+  if out.is_empty(){continue;}let relation_supported=!actual_relation_witnesses.is_empty();for row in out.values_mut(){row["actualSourceCohortPosition"]=json!(position);row["actualCurrentExplicitRoleAlignment"]=json!(actual_anchors);row["actualSourceCohortNotAnswerSelected"]=json!(true);if relation_supported{row["actualCurrentPredicateContextRetrieval"]=json!({"actualCurrentOriginalRelationSelector":current_relation,"actualOriginalPriorRelationWitnesses":actual_relation_witnesses,"actualCohortContextOnlyNotIdentityProof":true});let roots=row["sourceRoots"].as_array_mut().unwrap();for root in actual_relation_witnesses.iter().flat_map(|r|r["actualCurrentProofWitnesses"].as_array().into_iter().flatten()).flat_map(|w|w["sources"].as_array().into_iter().flatten()){if !roots.contains(root){roots.push(root.clone());}}}}
+  if nearest.is_none(){nearest_relation_supported=relation_supported;nearest=Some(out.clone());if anchors.is_empty()&&(current_relation.is_none()||nearest_relation_supported||adjacent_span.is_some()){return out;}}
+  if !anchors.is_empty()&&!actual_anchors.is_empty()||current_relation.is_some()&&!nearest_relation_supported&&relation_supported{for(name,row)in out{merge_candidate(&mut anchored,name,row);}}
+
  }
  // Exact current role anchors can retrieve an older compatible source
  // cohort, but do not alone prove who is referred to. A competing nearer
  // cohort remains an explicit alternative instead of being suppressed.
- if let Some(mut out)=nearest{for(name,row)in anchored{merge_candidate(&mut out,name,row);}return out;}if !older.is_empty(){return older;}
+ if let Some(mut out)=nearest{for(name,row)in anchored{merge_candidate(&mut out,name,row);}return out;}
  if adjacent_span.is_some(){return BTreeMap::new();}let mut contextual=BTreeMap::new();for(name,mut row)in intent_context::active_reference_candidates(s){if let Some(features)=agreement(s,p,&name,&live){row["actualSourceAgreement"]=features;row["referenceOnly"]=json!(true);row["conditionNotAnObservation"]=json!(true);contextual.insert(name,row);}}contextual
 }
 
@@ -114,5 +160,6 @@ fn description_receipt_live(s:&Interaction,entity:&str,row:&Value)->bool{
  }
  row["actualAutomaticReferenceQualified"]!=true&&possible
 }
-pub(super) fn receipt_live(s:&Interaction,row:&Value)->bool{if !super::semantic_context::scoped_alias_receipt_live(s,row)||!super::variable_fact_memory::reference_live(s,row){return false;}let Some(entity)=row["entity"].as_str()else{return false;};if row["referenceOnly"]==true{return intent_context::active_reference_candidates(s).get(entity).is_some_and(|r|r["intentIdentity"]==row["intentIdentity"]&&r["sourceRoots"]==row["sourceRoots"]);}if row["actualSourceDescriptionBinding"].is_object(){return description_receipt_live(s,entity,row);}row["mentionWitnesses"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().any(|w|{let Ok(a)=decode::<Atom>(&w["atom"],"retained exact referent proof")else{return false;};entity_mentions(&a).iter().any(|(_,v)|*v==entity)&&!exact_witnesses(s,&a,&json!([w])).is_empty()}))}
+pub(super) fn receipt_live(s:&Interaction,row:&Value)->bool{if !super::semantic_context::scoped_alias_receipt_live(s,row)||!super::variable_fact_memory::reference_live(s,row){return false;}
+ let context=&row["actualCurrentPredicateContextRetrieval"];if context.is_object(){let witnesses=context["actualOriginalPriorRelationWitnesses"].as_array();if !witnesses.is_some_and(|rows|rows.iter().any(|r|decode::<Atom>(&r["actualPriorRelationAtom"],"actual retained reference predicate context").ok().is_some_and(|a|!exact_witnesses(s,&a,&r["actualCurrentProofWitnesses"]).is_empty()))){return false;}}let Some(entity)=row["entity"].as_str()else{return false;};if row["referenceOnly"]==true{return intent_context::active_reference_candidates(s).get(entity).is_some_and(|r|r["intentIdentity"]==row["intentIdentity"]&&r["sourceRoots"]==row["sourceRoots"]);}if row["actualSourceDescriptionBinding"].is_object(){return description_receipt_live(s,entity,row);}row["mentionWitnesses"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().any(|w|{let Ok(a)=decode::<Atom>(&w["atom"],"retained exact referent proof")else{return false;};entity_mentions(&a).iter().any(|(_,v)|*v==entity)&&!exact_witnesses(s,&a,&json!([w])).is_empty()}))}
 pub(super) fn correction_references_live(s:&Interaction,meaning:&Value)->bool{for row in meaning["sourcePragmaticRoleReferences"].as_array().into_iter().flatten(){if row["actualOccurrenceIdentity"].is_string()&&!receipt_live(s,row){return false;}}for row in meaning["multilingualDiscourseReferences"].as_array().into_iter().flatten(){if row["participantDeixis"]==true{continue;}if row["actualSourceOccurrenceIdentity"].is_string()&&(!receipt_live(s,&row["evidence"])||row["evidence"]["actualSourceDescriptionBinding"].is_object()&&row["evidence"]["actualAutomaticReferenceQualified"]!=true&&row["evidence"]["actualOwnerConfirmedDescriptionReference"]!=true){return false;}}true}

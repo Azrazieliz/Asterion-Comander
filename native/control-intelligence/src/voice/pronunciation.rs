@@ -291,6 +291,25 @@ pub fn plan_mixed(segments:&[(String,Language)],allow_approximate:bool)->Result<
     }
     build_plan(original,tokens,allow_approximate,"explicit-segments".into(),None)
 }
+/// Consume exact independently generated canonical response-language spans
+/// instead of reclassifying the output text. Whitespace gaps are attached to
+/// an adjacent spoken segment without adding/removing any source bytes.
+pub(crate) fn plan_canonical_source_languages(text:&str,expression:&serde_json::Value,allow_approximate:bool)->Result<Option<PronunciationPlan>,String>{
+ let v=&expression["actualCanonicalSpeechLanguageProjection"];let sha=super::scorer::sha256(text.as_bytes());
+ let pin=|v:&serde_json::Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
+ if v["schema"]!="asterion.control.canonical-speech-language-projection/1"||v["actualSpeakableTextSha256"]!=sha||v["actualFinalAnswerSha256"]!=expression["actualOriginalAnswerSha256"]||!pin(&v["actualOriginalNativeSpeechPresentationSha256"])||v["actualSourceLanguageSpansVerified"]!=true||v["sourceTextUnchangedForExpression"]!=true||v["newPlaybackOrExternalExecutionAuthorized"]!=false{return Ok(None);}
+ let Some(rows)=v["actualExactLanguageUnits"].as_array().filter(|r|!r.is_empty()&&r.len()<=text.len())else{return Ok(None);};let mut spans=Vec::<(usize,usize,Language)>::new();let mut at=0usize;
+ for row in rows{let Some((a,b))=row["sourceStartByte"].as_u64().zip(row["sourceEndByte"].as_u64())else{return Ok(None);};let(Ok(a),Ok(b))=(usize::try_from(a),usize::try_from(b))else{return Ok(None);};let Some(language)=row["language"].as_str().filter(|l|matches!(*l,"en"|"fr"|"de"|"ja")).and_then(|l|Language::parse(l).ok())else{return Ok(None);};let Some(part)=text.get(a..b).filter(|_|a<b)else{return Ok(None);};
+  if a<at||text.get(at..a).is_none_or(|t|!t.chars().all(char::is_whitespace))||row["actualExactSourceSpanSha256"]!=super::scorer::sha256(part.as_bytes()){return Ok(None);}
+  if part.trim().is_empty(){if let Some(last)=spans.last_mut(){last.1=b;}at=b;continue;}
+  if let Some(last)=spans.last_mut(){if last.2==language{last.1=b;}else{let start=last.1;spans.push((start,b,language));}}else{spans.push((0,b,language));}at=b;
+ }
+ if text.get(at..).is_none_or(|t|!t.chars().all(char::is_whitespace)){return Ok(None);}let Some(last)=spans.last_mut()else{return Ok(None);};last.1=text.len();
+ let segments=spans.iter().map(|(a,b,l)|(text[*a..*b].to_owned(),*l)).collect::<Vec<_>>();let mut plan=plan_mixed(&segments,allow_approximate)?;
+ if plan.original_text!=text{return Err("E_INTEGRITY: canonical speech source bytes changed".into());}
+ plan.language_selection="canonical-shared-meaning-exact-source-language-units".into();let evidence=serde_json::json!({"actualOriginalNativeSpeechPresentationSha256":v["actualOriginalNativeSpeechPresentationSha256"],"sourceEvidenceQualified":true,"actualLanguageFromCanonicalMeaningNotAcousticRecognition":true,"newPlaybackOrExternalExecutionAuthorized":false});
+ plan.source_language_routes=spans.into_iter().map(|(a,b,language)|SourceSpeechLanguageRoute{source_start_byte:a,source_end_byte:b,selected_language:language,route_basis:"exact-native-canonical-response-speech-span".into(),native_source_language_evidence:evidence.clone()}).collect();Ok(Some(plan))
+}
 pub(crate) fn project_reading_candidate(text:&str,candidate:&serde_json::Value)->Result<serde_json::Value,String>{
     serde_json::to_value(readings::ReadingModel::parse(candidate)?.project(text)?).map_err(|e|e.to_string())
 }

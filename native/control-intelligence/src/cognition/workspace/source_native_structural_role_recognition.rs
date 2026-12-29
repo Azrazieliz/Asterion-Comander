@@ -135,7 +135,7 @@ fn candidate(phrase:&str,rows:&[Experience],mode:&str,work:&mut u64,c:&AtomicBoo
  let(mut floor,mut ceiling,mut margin,mut coverage)=(f64::INFINITY,f64::NEG_INFINITY,f64::INFINITY,1f64);let mut held=Vec::new();
  for(i,e)in rows.iter().enumerate(){stop(c)?;let fit_rows=rows.iter().enumerate().filter(|(j,_)|i!=*j).map(|(_,x)|x).collect::<Vec<_>>();let Some(w)=fit(&fit_rows,mode,work,c)?else{return Ok(None);};
   let Some((p,n,cmp))=evaluate(&w,e,work,c)?else{return Ok(None);};if p<=n{return Ok(None);}floor=floor.min(p);ceiling=ceiling.max(n);margin=margin.min(p-n);coverage=coverage.min(cmp.coverage);
-  held.push(json!({"actualExcludedOriginalRoleExperienceDigest":fingerprint(e),"actualHeldSourceRootSet":root_set(e),"actualHeldRoleAssociationMargin":p-n,"actualHeldLowestAttributedRoleScore":p,"actualHeldHighestUnattributedAlternativeScore":n,"actualHeldSharedObservedFeatureWeight":cmp.coverage,"actualHeldActualComparedFeatureKeys":cmp.keys,"actualIndependentSourceEntireGroupExcluded":true}));
+  held.push(json!({"actualExcludedOriginalRoleExperienceDigest":fingerprint(e),"actualHeldSourceRootSet":root_set(e),"actualHeldRoleAssociationMargin":p-n,"actualHeldLowestAttributedRoleScore":p,"actualHeldHighestUnattributedAlternativeScore":n,"actualHeldSharedObservedFeatureWeight":cmp.coverage,"actualHeldActualComparedFeatureKeys":cmp.keys,"actualHeldSourceExcludedFitWeights":w,"actualIndependentSourceEntireGroupExcluded":true}));
  }
  if floor<=ceiling{return Ok(None);}
  let Some(weights)=fit(&rows.iter().collect::<Vec<_>>(),mode,work,c)?else{return Ok(None);};
@@ -146,10 +146,41 @@ fn candidate(phrase:&str,rows:&[Experience],mode:&str,work:&mut u64,c:&AtomicBoo
  if floor<=ceiling||margin<=0.||coverage<=0.{return Ok(None);}
  let mut m=Model{id:String::new(),phrase:phrase.into(),channel:mode.into(),weights,examples:rows.to_vec(),held,positive_floor:floor,control_ceiling:ceiling,minimum_margin:margin,minimum_coverage:coverage};m.id=model_id(&m);Ok(Some(m))
 }
-fn distinctly_observed(a:&Sample,b:&Sample)->bool{
- // An exact same root/node/projected box is a duplicate observation.
- // Otherwise preserve different source roles, even when pixels overlap.
- a.root!=b.root||a.node!=b.node||a.scope!=b.scope||a.bounds!=b.bounds
+/// A partial visual observation need not share every feature with every
+/// other region in the scene. The missing feature is not zero. Recalibrate
+/// the exact observed subspace against each *source-disjoint* held fold,
+/// then compare the independently observed current role on that same
+/// subspace. Neither current identity nor current ranking enters the fit.
+#[derive(Clone)]struct Calibration{weights:Features,floor:f64,ceiling:f64,margin:f64,coverage:f64,held:Vec<Value>}
+fn masked(weights:&Features,keys:&[String])->Option<Features>{let mut out=Features::new();for k in keys{let v=*weights.get(k)?;out.insert(k.clone(),v);}let mass=out.values().map(|w|w.abs()).sum::<f64>();if !mass.is_finite()||mass<=f64::EPSILON{return None;}for w in out.values_mut(){*w/=mass;}Some(out)}
+fn calibration(m:&Model,keys:&[String],held_fit:&mut BTreeMap<usize,Features>,work:&mut u64,c:&AtomicBool)->Result<Option<Calibration>,String>{
+ let Some(weights)=masked(&m.weights,keys)else{return Ok(None)};let coverage=keys.iter().filter_map(|k|m.weights.get(k)).map(|w|w.abs()).sum::<f64>();let mut floor=f64::INFINITY;let mut ceiling=f64::NEG_INFINITY;let mut margin=f64::INFINITY;let mut held=Vec::new();
+ for(i,e)in m.examples.iter().enumerate(){stop(c)?;if !charge(work,keys.len()as u64){return Ok(None);}
+  if !held_fit.contains_key(&i){
+   // Fold weights in a newly produced model are themselves hashed into
+   // model identity; recover the same fold from original examples when a
+   // retained incumbent predates their storage.
+   let prior=m.held.get(i).filter(|r|r["actualIndependentSourceEntireGroupExcluded"]==true&&r["actualExcludedOriginalRoleExperienceDigest"]==fingerprint(e)).and_then(|r|serde_json::from_value::<Features>(r["actualHeldSourceExcludedFitWeights"].clone()).ok()).filter(|w|!w.is_empty()&&w.values().all(|v|v.is_finite()));
+   let w=if let Some(w)=prior{w}else{let rows=m.examples.iter().enumerate().filter(|(j,_)|i!=*j).map(|(_,x)|x).collect::<Vec<_>>();let Some(w)=fit(&rows,&m.channel,work,c)?else{return Ok(None)};w};held_fit.insert(i,w);
+  }
+  let Some(w)=held_fit.get(&i).and_then(|w|masked(w,keys))else{return Ok(None)};let Some((p,n,cmp))=evaluate(&w,e,work,c)?else{return Ok(None)};if cmp.keys.as_slice()!=keys||cmp.coverage<1.-1e-10||p<=n{return Ok(None);}
+  floor=floor.min(p);ceiling=ceiling.max(n);margin=margin.min(p-n);
+  held.push(json!({"actualIndependentExcludedSourceExperience":fingerprint(e),"actualHeldSourceExcludedFitSubspaceDigest":fingerprint(&w),"actualHeldRoleScoreFloor":p,"actualHeldAlternativeScoreCeiling":n,"actualHeldSubspaceMargin":p-n,"actualCurrentSourceNotIncludedInFit":true}));
+ }
+ // Validate the full retained model's exact masked scores against the same
+ // original evidence. Renormalizing a model alone cannot supply calibration.
+ for e in &m.examples{let Some((p,n,cmp))=evaluate(&weights,e,work,c)?else{return Ok(None)};if cmp.keys.as_slice()!=keys||cmp.coverage<1.-1e-10||p<=n{return Ok(None);}floor=floor.min(p);ceiling=ceiling.max(n);margin=margin.min(p-n);}
+ if floor<=ceiling||margin<=0.{return Ok(None);}Ok(Some(Calibration{weights,floor,ceiling,margin,coverage,held}))
+}
+fn distinctly_observed(scene:&Scene,index:&BTreeMap<(String,String),Vec<&Relation>>,a:&Sample,b:&Sample)->bool{
+ // An exact existing observer alias or an unresolved duplicate projection
+ // cannot serve as a separate contrasting example for the attributed role.
+ // This does not merge physical identity or eliminate unrelated overlapping
+ // roles from the candidate inventory.
+ if a.root==b.root&&a.node==b.node&&a.scope==b.scope&&a.bounds==b.bounds{return false;}
+ let(Some(x),Some(y))=(scene.occurrences.get(&a.id),scene.occurrences.get(&b.id))else{return false;};if x.scope!=y.scope{return true;}
+ let key=if a.id<=b.id{(a.id.clone(),b.id.clone())}else{(b.id.clone(),a.id.clone())};let relations=index.get(&key).map(Vec::as_slice).unwrap_or(&[]);
+ super::super::source_unified_scene_reasoning::exact_original_observer_projection_alias(x,y,relations).is_none()&&super::super::source_unified_scene_reasoning::unresolved_original_observer_projection_alias(x,y,relations).is_none()
 }
 pub(super) fn analyze(scene:&Scene,s:&Interaction,structural:&Value,grant:&Value,c:&AtomicBool)->Result<(Value,Vec<Proposal>,Vec<Value>),String>{
  let old=&s.discourse[KEY]["actualStructuralRoleConceptExperience"];
@@ -169,12 +200,13 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,structural:&Value,grant:&Value
   // supervision and downstream canonical binding may select either.
   scopes.entry(p.scope.clone()).or_default().push(p);
  }
+ let mut alias_index=BTreeMap::<(String,String),Vec<&Relation>>::new();for rel in scene.relations.values(){let key=if rel.from<=rel.to{(rel.from.clone(),rel.to.clone())}else{(rel.to.clone(),rel.from.clone())};alias_index.entry(key).or_default().push(rel);}
  let mut grouped=BTreeMap::<(Scope,String),Vec<Label>>::new();for l in labels{if negatives.contains(&(l.target.clone(),l.phrase.clone())){continue;}if let Some(o)=scene.occurrences.get(&l.target){grouped.entry((o.scope.clone(),l.phrase.clone())).or_default().push(l);}}
  let independent_attributions=grouped.values().map(Vec::len).sum::<usize>();let mut deferred=Vec::new();let mut pending_bytes=0u64;
  for((scope,phrase),ls)in grouped{stop(c)?;if incomplete.contains(&scope){deferred.push(json!({"actualSourceScope":scope,"conditionalRolePhrase":phrase,"actualReason":"incomplete-original-role-profile-inventory"}));continue;}
   let Some(ps)=scopes.get(&scope)else{continue;};if !charge(&mut work,(ps.len()as u64).saturating_mul(ls.len()as u64+1)){deferred.push(json!({"actualSourceScope":scope,"conditionalRolePhrase":phrase,"actualReason":"role-experience-work-deferred"}));continue;}
   let positives=ps.iter().filter(|p|ls.iter().any(|l|l.target==p.id)).cloned().collect::<Vec<_>>();
-  let mut controls=Vec::new();for p in ps{if positives.iter().all(|x|distinctly_observed(x,p))&&controls.iter().all(|x|distinctly_observed(x,p)){controls.push(p.clone());}}
+  let mut controls=Vec::new();let mut controls_complete=true;for p in ps{if !charge(&mut work,(positives.len()+controls.len()).max(1)as u64){controls_complete=false;break;}if positives.iter().all(|x|distinctly_observed(scene,&alias_index,x,p))&&controls.iter().all(|x|distinctly_observed(scene,&alias_index,x,p)){controls.push(p.clone());}}if !controls_complete{deferred.push(json!({"conditionalRolePhrase":phrase,"actualReason":"canonicalRoleContrastInventoryResourceDeferred"}));continue;}
   let e=Experience{positives,controls,labels:ls,scope};if !valid_experience(&e,&phrase,&live,&owners,&negatives,false){continue;}
   let size=bytes(&json!(e))?;if pending_bytes.saturating_add(size)>memory/2{deferred.push(json!({"conditionalRolePhrase":phrase,"actualReason":"original-role-experience-memory-deferred"}));continue;}pending_bytes+=size;
   let p=cohort.entry(phrase.clone()).or_insert_with(||Pending{phrase:phrase.clone(),examples:vec![],previously_compared:String::new()});
@@ -203,17 +235,29 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,structural:&Value,grant:&Value
  cohort.retain(|_,p|!p.examples.is_empty());
  let mut proposals=Vec::new();let mut transfers=Vec::new();let mut alternative_rows=Vec::new();let mut result_bytes=0u64;
  for r in retained.values(){stop(c)?;let m=&r.active;if !valid_model(m,&live,&owners,&negatives,false){deferred.push(json!({"conditionalRolePhrase":m.phrase,"actualReason":"previous-original-source-not-currently-admitted-model-dormant"}));continue;}
-  for(scope,ps)in &scopes{stop(c)?;if incomplete.contains(scope)||ps.iter().any(|p|!current_disjoint(m,p)){continue;}
-   // Every role is compared on the same actually observed feature basis;
-   // several roles can satisfy a concept. No forced unique top label.
-   let Some(cmp)=compare(&m.weights,&ps.iter().collect::<Vec<_>>(),&mut work,c)?else{deferred.push(json!({"conditionalRolePhrase":m.phrase,"actualSourceScope":scope,"actualReason":"no-complete-shared-observed-feature-comparison"}));continue;};
-   if cmp.coverage+1e-12<m.minimum_coverage{continue;}
-   let threshold=(m.positive_floor+m.control_ceiling)*0.5;
-   let mut candidates=Vec::new();for(p,score)in ps.iter().zip(&cmp.scores){let supported=*score>=m.positive_floor&&*score>threshold;candidates.push(json!({"actualOriginalRoleOccurrenceId":p.id,"actualSourceRoleProjectionScope":p.scope,"actualSourceRoleMatchScore":score,"actualRoleScoreWithinHeldAttributedRange":supported,"actualOtherInterpretationsRetained":true}));if !supported{continue;}let mut rr=p.refs.clone();rr.extend(m.examples.iter().flat_map(refs).cloned());let rr=proof(rr);
-    let transfer=json!({"actualLearnedNativeConceptId":m.id,"conditionalSourceRolePhrase":m.phrase,"actualNewOriginalSourceOccurrence":p.id,"actualNewOriginalSourceRoleProjectionDigest":fingerprint(&(&p.root,&p.scope,&p.node,p.bounds)),"actualCurrentSourceModality":"native-original-structured-role-observation","actualOriginalSourceFactReferences":rr,"actualSourceDisjointHeldRoleAssociationScore":score,"actualSharedObservedFeatureWeight":cmp.coverage,"actualSharedObservedFeatureKeys":cmp.keys,"actualSourceAssociationNotPhysicalClassIdentity":true});let cost=bytes(&transfer)?;if result_bytes.saturating_add(cost)>memory/2{deferred.push(json!({"conditionalRolePhrase":m.phrase,"actualSourceScope":scope,"actualReason":"original-role-transfer-output-resource-deferred"}));continue;}result_bytes+=cost;transfers.push(transfer);proposals.push((p.id.clone(),m.phrase.clone(),rr,m.id.clone()));
+  let mut held_fit=BTreeMap::<usize,Features>::new();let mut calibrated=BTreeMap::<Vec<String>,Option<Calibration>>::new();
+  for(scope,ps)in &scopes{stop(c)?;let mut candidates=Vec::new();let mut complete=true;let mut observed=0usize;
+   // Preserve the formerly validated common-basis comparison where it is
+   // applicable; a missing feature in a different object no longer
+   // invalidates all other independently observed role candidates.
+   let shared=if !incomplete.contains(scope)&&ps.iter().all(|p|current_disjoint(m,p)){compare(&m.weights,&ps.iter().collect::<Vec<_>>(),&mut work,c)?}else{None};
+   for (ordinal,p) in ps.iter().enumerate(){stop(c)?;if !current_disjoint(m,p){complete=false;continue;}
+    let usable_common=shared.as_ref().filter(|x|x.coverage+1e-12>=m.minimum_coverage);let keys=if let Some(common)=usable_common{common.keys.clone()}else{let Some(cmp)=compare(&m.weights,&[p],&mut work,c)?else{complete=false;continue;};cmp.keys};
+    let (score,floor,ceiling,coverage,proof_row)=if let Some(common)=usable_common{
+      (common.scores[ordinal],m.positive_floor,m.control_ceiling,common.coverage,json!({"actualRetainedCommonObservedFeatureCalibration":true,"actualOriginalScopeProfileInventoryComplete":true}))
+     }else{
+      if !calibrated.contains_key(&keys){let result=calibration(m,&keys,&mut held_fit,&mut work,c)?;if result.is_none(){complete=false;}calibrated.insert(keys.clone(),result);}
+      let Some(cal)=calibrated.get(&keys).and_then(Option::as_ref)else{complete=false;candidates.push(json!({"actualOriginalRoleOccurrenceId":p.id,"actualRoleScoreWithinHeldAttributedRange":Value::Null,"actualCurrentObservedFeatureKeys":keys,"actualSemanticRoleUnresolvedForUncalibratedObservedSubspace":true}));continue;};
+      let Some(correct)=compare(&cal.weights,&[p],&mut work,c)?else{complete=false;continue;};if correct.keys!=keys||correct.coverage<1.-1e-10{complete=false;continue;}
+      (correct.scores[0],cal.floor,cal.ceiling,cal.coverage,json!({"actualIndependentOriginalSourceHeldMaskedRoleCalibration":cal.held,"actualExactCalibratedObservedSubspaceKeys":keys,"actualMaskedRoleMinimumIndependentHeldMargin":cal.margin,"actualOriginallyObservedFeatureMass":cal.coverage,"actualMissingFeatureNotNegativeOrImputed":true}))
+     };
+    observed+=1;let threshold=(floor+ceiling)*0.5;let supported=score>=floor&&score>threshold;
+    candidates.push(json!({"actualOriginalRoleOccurrenceId":p.id,"actualSourceRoleProjectionScope":p.scope,"actualSourceRoleMatchScore":score,"actualRoleScoreWithinHeldAttributedRange":supported,"actualOriginalSourceQualifiedObservedSubspace":proof_row,"actualOtherInterpretationsRetained":true}));if !supported{continue;}
+    let mut rr=p.refs.clone();rr.extend(m.examples.iter().flat_map(refs).cloned());let rr=proof(rr);
+    let transfer=json!({"actualLearnedNativeConceptId":m.id,"conditionalSourceRolePhrase":m.phrase,"actualNewOriginalSourceOccurrence":p.id,"actualNewOriginalSourceRoleProjectionDigest":fingerprint(&(&p.root,&p.scope,&p.node,p.bounds)),"actualCurrentSourceModality":"native-original-structured-role-observation","actualOriginalSourceFactReferences":rr,"actualSourceDisjointHeldRoleAssociationScore":score,"actualSharedObservedFeatureWeight":coverage,"actualSharedObservedFeatureKeys":keys,"actualIndependentOriginalSourceRoleObservedSubspaceCalibration":proof_row,"actualSourceAssociationNotPhysicalClassIdentity":true});
+    let cost=bytes(&transfer)?;if result_bytes.saturating_add(cost)>memory/2{complete=false;deferred.push(json!({"conditionalRolePhrase":m.phrase,"actualSourceScope":scope,"actualReason":"original-role-transfer-output-resource-deferred"}));continue;}result_bytes+=cost;transfers.push(transfer);proposals.push((p.id.clone(),m.phrase.clone(),rr,m.id.clone()));
    }
-   let row=json!({"actualLearnedNativeConceptId":m.id,"conditionalSourceRolePhrase":m.phrase,"actualSourceScope":scope,"actualSourceCandidateRoleScores":candidates,"actualAllAdmittedOriginalRoleProfilesCompared":true,"actualHeldPositiveScoreFloor":m.positive_floor,"actualHeldUnattributedAlternativeScoreCeiling":m.control_ceiling,"actualSharedObservedFeatureWeight":cmp.coverage,"actualUnmentionedRoleNotClassNegative":true});
-   let cost=bytes(&row)?;if result_bytes.saturating_add(cost)<=memory/2{result_bytes+=cost;alternative_rows.push(row);}
+   let row=json!({"actualLearnedNativeConceptId":m.id,"conditionalSourceRolePhrase":m.phrase,"actualSourceScope":scope,"actualSourceCandidateRoleScores":candidates,"actualAllAdmittedOriginalRoleProfilesCompared":complete&&observed==ps.len()&&!incomplete.contains(scope),"actualObservedSourceRoleProfileCount":observed,"actualSourceRoleProfileCount":ps.len(),"actualHeldPositiveScoreFloor":m.positive_floor,"actualHeldUnattributedAlternativeScoreCeiling":m.control_ceiling,"actualSharedObservedFeatureWeight":shared.as_ref().map(|x|x.coverage),"actualDifferentObservedRoleSubspacesNotComparableWithoutCalibration":true,"actualUnmentionedRoleNotClassNegative":true});let cost=bytes(&row)?;if result_bytes.saturating_add(cost)<=memory/2{result_bytes+=cost;alternative_rows.push(row);}
   }
  }
  let state=json!({"schema":SCHEMA,"actualStructuralRoleMemoryUpdateComplete":true,"actualRetainedStructuralRoleModels":retained.into_values().collect::<Vec<_>>(),"actualPendingStructuralRoleExperiences":cohort.into_values().collect::<Vec<_>>(),"actualOriginalIndependentAttributions":independent_attributions,"actualCompetitiveStructuralRoleModelSelection":selection,"actualCurrentSourceRoleRecognitionAlternatives":alternative_rows,"actualSourceRecognitionResourcesDeferred":deferred,"actualMissingFeatureIsUnknownExceptObservedCompleteContextCount":true,"actualSemanticRoleTransferNotPhysicalClassIdentity":true});

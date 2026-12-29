@@ -56,9 +56,11 @@ impl Composer<'_>{
   // Exact original source token/role and unchanged owned context only.
   // Cache alternatives and unresolved references too, but never across
   // a changed utterance, project, native revision or correction.
-  let anchors=json!(self.nodes.iter().filter(|n|pos(n)=="PROPN"&&n["id"]!=node["id"]&&matches!(rel(n).split(':').next(),Some("nsubj"|"obj"|"iobj"|"obl"))&&id(n).is_some_and(|i|self.kids(i).iter().all(|k|self.node(*k).is_some_and(|v|matches!(rel(&v).split(':').next(),Some("punct"|"case")))))).filter_map(|n|n["surface"].as_str().map(|name|json!({"entity":normalized(name),"actualOriginalIndependentRoleToken":n}))).collect::<Vec<_>>());
-  let key=digest("control.scoped-native-request-local-reference",&json!([self.s.source,self.s.source_text_origin_offset,asterion_store::persistence::hash(self.text.as_bytes()),self.s.knowledge.revision,self.model.revision,super::super::meaning_context::project_identity(self.s),node,raw,slot,self.ask,pronoun,anchors]))?;
+  let mut anchors=json!(self.nodes.iter().filter(|n|pos(n)=="PROPN"&&n["id"]!=node["id"]&&matches!(rel(n).split(':').next(),Some("nsubj"|"obj"|"iobj"|"obl"))&&id(n).is_some_and(|i|self.kids(i).iter().all(|k|self.node(*k).is_some_and(|v|matches!(rel(&v).split(':').next(),Some("punct"|"case")))))).filter_map(|n|n["surface"].as_str().map(|name|json!({"entity":normalized(name),"actualOriginalIndependentRoleToken":n}))).collect::<Vec<_>>());
+  let key=digest("control.scoped-native-request-local-reference",&json!([self.s.source,self.s.source_text_origin_offset,asterion_store::persistence::hash(self.text.as_bytes()),self.s.knowledge.revision,self.model.revision,super::super::meaning_context::project_identity(self.s),node,raw,slot,self.ask,pronoun,anchors,node["head"].as_u64().and_then(|i|self.node(i))]))?;
   if let Some(cache)=&self.reference_memo{let mut cache=cache.borrow_mut();if let Some(row)=cache.rows.get(&key).cloned(){cache.hits=cache.hits.saturating_add(1);return Ok(row);}}
+
+  if pronoun{if let Some(target)=id(node){if let Some(relation)=super::referent_context::predicate_anchor(self.s,self.model,self.nodes,target,self.text,self.memory,Some(self.c)){if let Some(rows)=anchors.as_array_mut(){rows.push(relation);}}}}
 
   let value=if pronoun{if self.model.language=="en"{role_discourse::resolve_original_occurrence_scoped(self.s,node,slot,&anchors).or_else(||role_discourse::pronoun_resolution(self.s,raw,slot,self.ask)).map(|r|r.map(|w|(w["entity"].clone(),w)))}else if let Some(pack)=self.pack{multilingual_references::resolve_in_source_scoped(self.s,node,&pack.surface,slot,self.text,&anchors)}else{None}}
    else{role_discourse::nominal_resolution(self.s,raw,slot,self.ask).map(|r|r.map(|w|(w["entity"].clone(),w)))};

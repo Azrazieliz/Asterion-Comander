@@ -23,6 +23,8 @@ pub(super) struct Executive{
     #[serde(default)] source_alternative_contributions:Vec<Value>,
     #[serde(default)] source_gap_signatures:BTreeSet<String>,
     #[serde(default)] common_parse_result:Option<Value>,
+    #[serde(default)] common_source_parse_attempted:bool,
+    #[serde(default)] common_source_parse_checkpoint:Option<Value>,
     #[serde(default)] common_parse_started:bool,
     #[serde(default)] common_parse_finished:bool,
     #[serde(default)] terminal_observed:bool,
@@ -49,7 +51,7 @@ fn obligation(source:&str,text:&str,span:[usize;2],kind:&str,required:bool,meani
 impl Executive{
     fn new(s:&Interaction)->Result<Self,String>{
         let text=s.compound["originalText"].as_str().unwrap_or(&s.text);let offset=s.compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);let span=[0,text.len()];let root=obligation(&s.source,text,span,"whole-objective",true,Value::Null)?;
-        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],selected_mechanism:None,attempts:vec![],source_tried:BTreeSet::new(),source_mechanism_work:BTreeMap::new(),read_alternative_active:false,source_alternative_contributions:vec![],source_gap_signatures:BTreeSet::new(),common_parse_result:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,terminal_content_observers_ran:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
+        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],selected_mechanism:None,attempts:vec![],source_tried:BTreeSet::new(),source_mechanism_work:BTreeMap::new(),read_alternative_active:false,source_alternative_contributions:vec![],source_gap_signatures:BTreeSet::new(),common_parse_result:None,common_source_parse_attempted:false,common_source_parse_checkpoint:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,terminal_content_observers_ran:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
     }
     fn valid(&self,s:&Interaction)->bool{
         self.original_source==s.source&&sha(&self.original_text)==self.original_text_sha256&&self.obligations.iter().all(|o|self.original_text.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|sha(v)==o.original_clause_sha256))&&
@@ -387,7 +389,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
         e.terminal_observed=true;
         e.selected_mechanism.clone().map(|m|{let features=e.attempts.iter().rev().find(|r|r["mechanism"]==m&&r["actualSourceCandidateProduced"]==true&&r["scope"].is_null()).map(|r|r["actualSourceAgendaFeatures"].clone()).unwrap_or_default();(m,features)})
     }else{None};
-    if let Some((mechanism,features))=terminal{let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}super::source_agenda::record_goal_outcome(s,&mechanism,&features,complete);}
+    if let Some((mechanism,features))=terminal{let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}let _=features;}
     let gap=gap_report(s,s.executive.as_ref().unwrap());
     let e=s.executive.as_ref().unwrap();
     Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"originalSource":e.original_source,"originalTextSha256":e.original_text_sha256,"phase":s.phase,
@@ -445,7 +447,7 @@ fn load_next(s:&mut Interaction)->Result<bool,String>{
     let e=s.executive.as_mut().ok_or("E_STATE: missing native objective continuation")?;
     if e.deferred_source_scopes.is_empty(){return Ok(false);}
     let [a,b]=e.deferred_source_scopes.remove(0);let text=e.original_text.get(a..b).ok_or("E_INTEGRITY: exact unresolved original scope")?.to_owned();
-    e.active_scope=Some([a,b]);e.selected_mechanism=None;e.source_tried.clear();e.source_mechanism_work.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.common_parse_result=None;e.common_parse_started=false;e.common_parse_finished=false;s.text=text;s.source_text_origin_offset=e.original_offset.checked_add(a as u64).ok_or("E_LIMIT: original source span")?;
+    e.active_scope=Some([a,b]);e.selected_mechanism=None;e.source_tried.clear();e.source_mechanism_work.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.common_parse_result=None;e.common_source_parse_attempted=false;e.common_source_parse_checkpoint=None;e.common_parse_started=false;e.common_parse_finished=false;s.text=text;s.source_text_origin_offset=e.original_offset.checked_add(a as u64).ok_or("E_LIMIT: original source span")?;
     s.language=e.original_language.clone();s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;s.pending=None;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.phase="parse-native".into();s.image_projection=None;s.document_semantic_cursor=None;s.document_query_proof=None;s.document_preliminary_scope_attempted=false;
     Ok(true)
 }
@@ -497,9 +499,12 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     // document/scene candidate before parse. It still enters the same
     // objective analysis, not a bypass around its obligations.
     refresh(s)?;if s.executive.as_ref().is_some_and(|e|e.structural_contract_digest.is_none()&&e.active_scope.is_none())&&!s.evidence.is_empty(){prepare(s,grant,c)?;}
-    if consider_source_alternative(s,grant)?{return Ok(());}
-    settle_source_alternatives(s)?;
-    let local_complete=local_proof_complete(s);
+    let candidate_proof=local_proof_complete(s);
+    record_local_source_outcome(s,candidate_proof)?;
+    if consider_source_alternative(s,grant,candidate_proof)?{return Ok(());}
+    let changed_by_combination=s.executive.as_ref().is_some_and(|e|!e.source_alternative_contributions.is_empty());
+    settle_source_alternatives(s,candidate_proof)?;
+    let local_complete=if changed_by_combination{local_proof_complete(s)}else{candidate_proof};
     let active=s.executive.as_ref().and_then(|e|e.active_scope);
     if let Some([start,end])=active{
         // Re-use the exact native proof and discourse from this original
@@ -596,14 +601,92 @@ pub(super) fn should_common_parse(s:&Interaction)->bool{
 }
 pub(super) fn common_parse_started(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.common_parse_started=true;}}
 pub(super) fn retain_common_parse(s:&mut Interaction,result:Value){if let Some(e)=s.executive.as_mut(){e.common_parse_started=false;e.common_parse_finished=true;e.common_parse_result=Some(result);e.attempts.push(json!({"mechanism":"ordinary-native-compositional-language","actualCompleteParse":true,"wholeObjectiveNotEstablishedByParsing":true}));}}
+/// The current replayed native hypothesis is shared with the source agenda.
+/// Source mechanisms may use its semantic topology for choosing strategies
+/// without treating the candidate as proof, authority or a final answer.
+/// A reviewed source does not bypass shared native comprehension. Give the
+/// same native parser a bounded first opportunity; retain its exact cursor
+/// if the original language remains unresolved. Source proofs can proceed
+/// without waiting for an unrelated closed grammar search to exhaust itself.
+/// The deferred native parser resumes only if the original scope needs it.
+pub(super) fn prepare_common_source_parse(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+    let Some(e)=s.executive.as_ref()else{return Ok(());};
+    if e.common_source_parse_attempted||e.common_parse_finished||e.common_parse_started||e.common_parse_result.is_some()||s.pending.is_some()||s.phase!="parse-native"||s.evidence.is_empty()&&!read_only_scope(s){return Ok(());}
+    let work=grant["work"].as_u64().unwrap_or(0)/4;if work==0{return Ok(());}
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let resident=super::interaction_admission_extent(s)?.saturating_mul(8);
+    let available=memory.saturating_sub(resident);if available==0{return Ok(());}
+    let mut parse_grant=grant.clone();parse_grant["work"]=json!(work);parse_grant["memoryBytes"]=json!(available);
+    let mut request=json!({"model":s.model,"text":s.text,"grant":parse_grant,"compoundComprehension":true});
+    if s.language!="auto"{request["language"]=json!(s.language);}if matches!(s.language.as_str(),"auto"|"en"){request["editorialReplay"]=json!(true);}
+    let result=match super::language::parse(&request,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.executive.as_mut().unwrap().common_source_parse_attempted=true;return Ok(());},Err(e)=>return Err(e)};
+    let terminal=result["state"]!="suspended";let used=result["progress"]["grantWork"].as_u64().unwrap_or(0);
+    super::experience(s,"language.parse-original-source-shared",used,terminal.then_some(matches!(result["state"].as_str(),Some("understood"|"compound-understood"))),Value::Null);
+    s.executive.as_mut().unwrap().common_source_parse_attempted=true;
+    if terminal{
+        let extent=super::serialized_extent(&result)?.saturating_mul(8);let retained=resident.saturating_add(extent)<=memory;
+        if retained{retain_common_parse(s,result);}else{s.executive.as_mut().unwrap().attempts.push(json!({"mechanism":"ordinary-native-source-language-proposal","actualOptionalCompletedParseRetained":false,"actualPhysicalRetentionBytes":extent,"actualSourceMechanismsMayProceedWithoutMeaningClaim":true}));}
+    }else{
+        let checkpoint=result.get("checkpoint").filter(|v|v.is_object()).map(|cp|json!({"originalSource":s.source,"originalTextSha256":sha(&s.text),"language":s.language,"modelRevision":s.model["revision"],"body":cp}));
+        let retained=checkpoint.as_ref().is_some_and(|cp|super::serialized_extent(cp).is_ok_and(|bytes|resident.saturating_add(bytes.saturating_mul(8))<=memory.saturating_sub(memory/4)));
+        let e=s.executive.as_mut().unwrap();e.common_source_parse_checkpoint=if retained{checkpoint}else{None};e.attempts.push(json!({"mechanism":"ordinary-native-source-language-proposal","originalScope":e.active_scope,"actualNativeParsePhysicallyDeferred":true,"actualDeferredParseRetainedWithinMemory":retained,"actualSourceMechanismsMayProceedWithoutMeaningClaim":true}));
+    }
+    Ok(())
+}
+fn exact_common_source_checkpoint(s:&Interaction,cp:&Value)->bool{cp["originalSource"]==s.source&&cp["originalTextSha256"]==sha(&s.text)&&cp["language"]==s.language&&cp["modelRevision"]==s.model["revision"]&&cp["body"].is_object()}
+pub(super) fn common_source_parse_attempted(s:&Interaction)->bool{s.executive.as_ref().is_some_and(|e|e.common_source_parse_attempted)}
+pub(super) fn has_common_source_parse_checkpoint(s:&Interaction)->bool{s.executive.as_ref().and_then(|e|e.common_source_parse_checkpoint.as_ref()).is_some_and(|cp|exact_common_source_checkpoint(s,cp))}
+pub(super) fn take_common_source_parse_checkpoint(s:&mut Interaction)->Option<Value>{let cp=s.executive.as_mut()?.common_source_parse_checkpoint.take()?;exact_common_source_checkpoint(s,&cp).then(||cp["body"].clone())}
+pub(super) fn common_source_parse_meaning(s:&Interaction)->Option<&Value>{
+    let e=s.executive.as_ref()?;let result=e.common_parse_result.as_ref()?;
+    if result["state"]!="understood"{return None;}
+    let [row]=result["interpretations"].as_array()?.as_slice()else{return None;};
+    if row["surfaceReplayed"]!=true||!compound::is_read_only(&row["meaning"]){return None;}Some(&row["meaning"])
+}
 pub(super) fn take_common_parse(s:&mut Interaction)->Option<Value>{s.executive.as_mut()?.common_parse_result.take()}
 pub(super) fn finish_common_parse(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.common_parse_started=false;e.common_parse_finished=true;}}
 
-pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();}e.terminal_observed=false;e.terminal_content_observers_ran=false;e.common_parse_result=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.source_tried.clear();e.source_mechanism_work.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}
+pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();}e.terminal_observed=false;e.terminal_content_observers_ran=false;e.common_parse_result=None;e.common_source_parse_attempted=false;e.common_source_parse_checkpoint=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.source_tried.clear();e.source_mechanism_work.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}
 
 pub(super) fn source_work<'a>(s:&'a Interaction,identity:&str)->Option<&'a Value>{s.executive.as_ref()?.source_mechanism_work.get(identity)}
 pub(super) fn retain_source_work(s:&mut Interaction,identity:&str,work:Option<Value>){if let Some(e)=s.executive.as_mut(){if let Some(work)=work{e.source_mechanism_work.insert(identity.into(),work);}else{e.source_mechanism_work.remove(identity);}}}
 pub(super) fn source_tried(s:&Interaction,identity:&str)->bool{s.executive.as_ref().is_some_and(|e|e.source_tried.contains(identity))}
+/// Keep actual source-mechanism execution cost attributed across grants,
+/// and qualify each local original objective separately. The last selected
+/// contributor must never inherit the successes of all earlier scopes.
+pub(super) fn active_source_execution(s:&Interaction)->Option<(String,Value)>{
+    let e=s.executive.as_ref()?;let selected=e.selected_mechanism.as_ref()?;
+    if matches!(s.phase.as_str(),"parse"|"parse-native"|"done"|"blocked"|"awaiting-action"|"deleted"){return None;}
+    let row=e.attempts.iter().rev().find(|r|r["mechanism"]==selected.as_str()&&r["scope"]==json!(e.active_scope)&&r["actualSourceCandidateProduced"]==true&&r["actualLocalOutcomeRecorded"]!=true)?;
+    Some((selected.clone(),row["actualSourceAgendaFeatures"].clone()))
+}
+/// A conditional research response is useful only when its proof replay,
+/// original source bytes and exact delivered answer projection survive a
+/// separate recheck. This is not a claim of world truth or qualification.
+fn independently_projected_research_answer(s:&Interaction)->Result<bool,String>{
+    let body=&s.answers["synthesis"]["body"];let network=&body["sourceConditionalArgumentNetwork"];let presentation=&body["actualNativeResearchPresentation"];
+    if body["originalObjectiveSource"]!=s.source||body["originalObjective"]!=s.text||s.answers["synthesis"]["digest"]!=sha(&body.to_string())||network["independentNativeCertificateReplay"]["verified"]!=true||presentation["actualExactOriginalQuestionProjectionDelivered"]!=true{return Ok(false);}
+    let Some(n)=presentation["actualPresentationBytes"].as_u64().and_then(|v|usize::try_from(v).ok())else{return Ok(false);};
+    if !s.responses.iter().any(|r|r["text"].as_str().and_then(|v|v.get(..n)).is_some_and(|v|presentation["actualOriginalResearchPresentationSha256"]==sha(v))){return Ok(false);}
+    let Some(l)=ledger(&s.answers).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)&&l["externalEffectsAuthorized"]==false)else{return Ok(false);};
+    let mut pins=BTreeSet::new();for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){
+       if row["state"]!="conditional"||!bounds(&s.text,&row["originalSpan"]).is_some_and(|[a,b]|row["originalClauseSha256"]==sha(&s.text[a..b])){continue;}
+       pins.extend(row["originalEvidenceDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }if pins.is_empty(){return Ok(false);}
+    let refs=s.evidence.explanatory_document_refs()?;let mut found=BTreeSet::new();
+    for witness in network["actualOriginalPassageWitnessInventory"].as_object().into_iter().flatten().map(|(_,v)|v){
+       let pin=digest("control.original-research-proof-source-witness",witness)?;if !pins.contains(&pin){continue;}
+       let source=&witness["source"];let Some(a)=witness["sourceSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok())else{continue;};let Some(b)=witness["sourceSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok())else{continue;};
+       if refs.iter().any(|(root,hash,scope,text)|source["sourceId"]==*root&&source["sourceSha256"]==*hash&&source["sourceScopeDigest"]==scope.as_str()&&text.get(a..b).is_some_and(|v|witness["originalSpan"]==v&&witness["originalSpanSha256"]==sha(v))){found.insert(pin);}
+    }Ok(found==pins)
+}
+fn record_local_source_outcome(s:&mut Interaction,proof:bool)->Result<(),String>{
+    if !matches!(s.phase.as_str(),"done"|"blocked")||matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(());}
+    let Some(e)=s.executive.as_ref()else{return Ok(());};let Some(id)=e.selected_mechanism.clone()else{return Ok(());};
+    let Some(index)=e.attempts.iter().rposition(|r|r["mechanism"]==id&&r["scope"]==json!(e.active_scope)&&r["actualSourceCandidateProduced"]==true&&r["actualLocalOutcomeRecorded"]!=true)else{return Ok(());};
+    let attributed=!proof&&independently_projected_research_answer(s)?;
+    let row=&mut s.executive.as_mut().unwrap().attempts[index];let features=row["actualSourceAgendaFeatures"].clone();row["actualLocalOutcomeRecorded"]=json!(true);row["actualLocalObligationComplete"]=json!(proof);row["actualLocalAttributedEvidenceDelivered"]=json!(attributed);
+    super::source_agenda::record_goal_outcome(s,&id,&features,proof,attributed);Ok(())
+}
 pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bool,elapsed_ms:f64,features:&BTreeSet<String>){
     if let Some(e)=s.executive.as_mut(){e.source_tried.insert(identity.into());e.attempts.push(json!({"mechanism":identity,"scope":e.active_scope,"actualSourceCandidateProduced":produced,"actualElapsedMs":elapsed_ms,"actualSourceAgendaFeatures":features,"actualSelectionNotWholeObjectiveProof":true}));}
 }
@@ -613,13 +696,13 @@ pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bo
 /// unresolved-obligation state. The original source proof and its inputs
 /// remain in this same Interaction. Identical unresolved states do not
 /// trigger an endless tour of every legacy specialist.
-fn consider_source_alternative(s:&mut Interaction,grant:&Value)->Result<bool,String>{
+fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:bool)->Result<bool,String>{
     // A composed native query that could not acquire adequate evidence is
     // itself an ordinary candidate. It must not bypass all other source or
     // context mechanisms merely because its first route was not a specialist.
     let read_alternative=actual_read_objective(s)&&s.plan.is_null()&&s.capability_plans.is_null()&&
         s.executive.as_ref().is_some_and(|e|e.selected_mechanism.is_some()||e.common_parse_finished||ledger(&s.answers).is_some());
-    if !matches!(s.phase.as_str(),"done"|"blocked")||(!read_alternative&&ledger(&s.answers).is_none())||local_proof_complete(s)||!super::source_agenda::remaining(s){return Ok(false);}
+    if !matches!(s.phase.as_str(),"done"|"blocked")||(!read_alternative&&ledger(&s.answers).is_none())||candidate_proof||!super::source_agenda::remaining(s){return Ok(false);}
     if matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(false);}
     let a=s.executive.as_ref().and_then(|e|e.active_scope).map_or(0,|scope|scope[0]);
     let e=s.executive.as_mut().unwrap();
@@ -693,8 +776,7 @@ fn combined_scope_proof_valid(s:&Interaction,answer:&str)->bool{
     bounds(text,&surface["exactResponseByteSpan"]).and_then(|[start,end]|text.get(start..end)).is_some_and(|v|surface["actualDeliveredSurfaceSha256"]==sha(v)&&answer.contains(v))
  })
 }
-fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
-    let current_proof=local_proof_complete(s);
+fn settle_source_alternatives(s:&mut Interaction,current_proof:bool)->Result<(),String>{
     let Some(e)=s.executive.as_mut()else{return Ok(());};
     if e.source_alternative_contributions.is_empty(){return Ok(());}
     let offset=e.active_scope.map_or(0,|scope|scope[0]);apply_ledger(e,&s.answers,offset)?;

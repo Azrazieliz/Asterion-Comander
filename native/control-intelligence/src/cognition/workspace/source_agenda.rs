@@ -108,7 +108,7 @@ impl Current{
 /// semantic type/role topology and source-family signatures; the source
 /// dependency ledger controls the retention of derived observations.
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
-pub(super) struct ProfileStats{attempts:u64,candidates:u64,fulfilled:u64,unfulfilled:u64,elapsed_micros:u64}
+pub(super) struct ProfileStats{attempts:u64,candidates:u64,fulfilled:u64,unfulfilled:u64,elapsed_micros:u64,#[serde(default)] attributed_useful:u64}
 fn shape_features(s:&Interaction,current:&Current)->BTreeSet<String>{
     let mut features=BTreeSet::from(["global".to_owned(),format!("source-family:{}:{}:{}:{}",current.visual,current.document,current.observed,current.retained)]);
     let add=|features:&mut BTreeSet<String>,domain:&str,v:Value|{if let Ok(id)=digest(domain,&v){features.insert(id);}};
@@ -122,8 +122,9 @@ fn shape_features(s:&Interaction,current:&Current)->BTreeSet<String>{
         }
         add(&mut features,"control.source-agenda.objective-topology",json!(topology));
     }
-    if let Some(act)=s.meaning["act"].as_str(){add(&mut features,"control.source-agenda.native-act",json!(act));}
-    if let Ok(atoms)=super::atoms(&s.meaning){
+    let native=super::objective_executive::common_source_parse_meaning(s).unwrap_or(&s.meaning);
+    if let Some(act)=native["act"].as_str(){add(&mut features,"control.source-agenda.native-act",json!(act));}
+    if let Ok(atoms)=super::atoms(native){
         for atom in atoms{
             let types=atom.arguments.iter().map(|arg|if !semantic::variables(arg).is_empty(){"variable"}else{match arg{Value::String(_)=>"entity",Value::Number(_)=>"number",Value::Bool(_)=>"boolean",Value::Array(_)=>"sequence",Value::Object(_)=>"structure",_=>"null"}}).collect::<Vec<_>>();
             add(&mut features,"control.source-agenda.native-shape",json!([atom.negative,types]));
@@ -139,24 +140,44 @@ pub(super) fn record_observation(s:&mut Interaction,id:&str,features:&BTreeSet<S
     let elapsed=(elapsed_ms.max(0.)*1000.).min(u64::MAX as f64)as u64;
     for key in features{let stats=e.source_agenda_profiles.entry(key.clone()).or_default();stats.attempts=stats.attempts.saturating_add(1);stats.elapsed_micros=stats.elapsed_micros.saturating_add(elapsed);if produced{stats.candidates=stats.candidates.saturating_add(1);}}
 }
-pub(super) fn record_goal_outcome(s:&mut Interaction,id:&str,features:&Value,complete:bool){
+pub(super) fn record_goal_outcome(s:&mut Interaction,id:&str,features:&Value,complete:bool,attributed:bool){
     let Some(e)=s.experiences.get_mut(id)else{return;};
-    for key in features.as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(stats)=e.source_agenda_profiles.get_mut(key){if complete{stats.fulfilled=stats.fulfilled.saturating_add(1);}else{stats.unfulfilled=stats.unfulfilled.saturating_add(1);}}}
+    for key in features.as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(stats)=e.source_agenda_profiles.get_mut(key){if complete{stats.fulfilled=stats.fulfilled.saturating_add(1);}else if attributed{stats.attributed_useful=stats.attributed_useful.saturating_add(1);}else{stats.unfulfilled=stats.unfulfilled.saturating_add(1);}}}
 }
-fn preference(s:&Interaction,id:&str,features:&BTreeSet<String>)->f64{
-    let Some(p)=s.experiences.get(id)else{return 0.5;};
-    let success=(p.objective_fulfilled as f64+1.)/(p.objective_fulfilled.saturating_add(p.objective_not_fulfilled)as f64+2.);
-    let mut score=success;let mut weight=1.;
-    for key in features{if let Some(r)=p.source_agenda_profiles.get(key){
-        let outcomes=r.fulfilled.saturating_add(r.unfulfilled);
-        let proof=(r.fulfilled as f64+1.)/(outcomes as f64+2.);
-        let yield_rate=(r.candidates as f64+1.)/(r.attempts as f64+2.);
+pub(super) fn record_execution_cost(s:&mut Interaction,id:&str,features:&Value,elapsed_micros:u64){
+    let Some(e)=s.experiences.get_mut(id)else{return;};
+    for key in features.as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(stats)=e.source_agenda_profiles.get_mut(key){stats.elapsed_micros=stats.elapsed_micros.saturating_add(elapsed_micros);}}
+}
+/// A mechanism competes on expected *verified local obligation* yield
+/// per useful computation. Producing a surface or declaring itself done is
+/// not evidence of competency. Fixed catalogue priority is only a cold
+/// prior; independently observed performance can promote a formerly weak
+/// route above a formerly preferred route on the same kind of objective.
+fn preference(s:&Interaction,m:&Mechanism,features:&BTreeSet<String>,cold_tier:u8)->f64{
+    let prior=(0.62-0.09*f64::from(cold_tier)).max(0.20);
+    let Some(p)=s.experiences.get(m.identity)else{return prior;};
+    let estimate=|r:&ProfileStats|{
+        let outcomes=r.fulfilled.saturating_add(r.unfulfilled).saturating_add(r.attributed_useful);
+        // Missing observations are uncertainty, not a proof of failure.
+        // A producer returning a candidate impacts invocation usefulness;
+        // it does not increment the qualified-result numerator.
+        let applicability=(r.candidates as f64+2.*prior)/(r.attempts as f64+2.);
+        let proof=(r.fulfilled as f64+0.45*r.attributed_useful as f64+4.*prior)/(outcomes as f64+4.);
         let mean_ms=r.elapsed_micros as f64/r.attempts.max(1)as f64/1000.;
-        let confidence=(r.attempts as f64/(r.attempts as f64+4.)).max(outcomes as f64/(outcomes as f64+4.));
-        let utility=(0.8*proof+0.2*yield_rate)/(1.+mean_ms.ln_1p()/12.);
-        score+=confidence*utility;weight+=confidence;
-    }}
-    score/weight
+        let gain=applicability.sqrt()*proof/(1.+(mean_ms/1000.).ln_1p());
+        let confidence=(outcomes as f64/(outcomes as f64+4.)).max(r.attempts as f64/(r.attempts as f64+16.));
+        (gain,confidence)
+    };
+    // Overlapping feature observations are correlated, not independent
+    // trials. Blend global and context-specific estimates instead of
+    // counting one experience repeatedly as many new successes.
+    let (global,global_weight)=p.source_agenda_profiles.get("global").map(estimate).unwrap_or((prior,0.));
+    let mut matched=0.;let mut weight=0.;let mut strongest=0f64;
+    for key in features.iter().filter(|v|v.as_str()!="global"){
+        if let Some(stats)=p.source_agenda_profiles.get(key){let(utility,confidence)=estimate(stats);matched+=confidence*utility;weight+=confidence;strongest=strongest.max(confidence);}
+    }
+    let base=(1.-global_weight)*prior+global_weight*global;
+    if weight>0.{(1.-strongest)*base+strongest*(matched/weight)}else{base}
 }
 pub(super) fn remaining(s:&Interaction)->bool{
     let current=Current::from(s);mechanisms().iter().any(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity))
@@ -167,11 +188,15 @@ pub(super) fn remaining(s:&Interaction)->bool{
 /// the existing objective fulfillment process, not final authorization.
 pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     if s.pending.is_some(){return Ok(false);}
+    let start=s.total_work;super::objective_executive::prepare_common_source_parse(s,grant,c)?;
     let current=Current::from(s);let features=shape_features(s,&current);let mut candidates=mechanisms().into_iter().filter(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity)).collect::<Vec<_>>();
     let tier=|m:&Mechanism|m.priority+if current.document&&!current.visual&&matches!(m.need,EvidenceNeed::VisualOrRetained){2}else{0};
-    candidates.sort_by(|a,b|tier(a).cmp(&tier(b)).then_with(||preference(s,b.identity,&features).total_cmp(&preference(s,a.identity,&features))));
-    if candidates.is_empty(){return Ok(false);}
-    let deps=super::dependencies(s);let start=s.total_work;let available=grant["work"].as_u64().unwrap_or(0);
+    // Exact prerequisite admission above is still mandatory. Once admitted,
+    // no permanent specialist priority overrides the learned native choice.
+    let ranks=candidates.iter().map(|m|(m.identity,preference(s,m,&features,tier(m)))).collect::<BTreeMap<_,_>>();
+    candidates.sort_by(|a,b|ranks[b.identity].total_cmp(&ranks[a.identity]).then_with(||tier(a).cmp(&tier(b))));
+    if candidates.is_empty(){return Ok(s.total_work>start);}
+    let deps=super::dependencies(s);let available=grant["work"].as_u64().unwrap_or(0);
     for m in candidates{
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source objective agenda".into());}
         let left=available.saturating_sub(s.total_work-start);if left==0{s.blocker=json!({"kind":"renewable-work-grant","actualSourceAgendaRetained":true});return Ok(true);}
@@ -188,5 +213,7 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
         objective_executive::record_source_attempt(s,m.identity,result,elapsed,&features);
         if result{objective_executive::selected(s,m.identity);return Ok(true);}
     }
-    Ok(false)
+    // Yield after consuming this physical work; the next transition uses
+    // the reduced remaining grant, not a second full grant for fallback.
+    Ok(s.total_work>start)
 }

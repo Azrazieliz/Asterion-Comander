@@ -486,9 +486,12 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let approximate=match q.get("allowApproximatePronunciation"){
         None=>false,Some(Value::Bool(v))=>*v,_=>return Err("E_TYPE: pronunciation consent must be boolean".into()),
     };
-    let plan=if let Some(candidate)=q.get("readingCandidate"){
+    let expression_source=q.get("sourceDialogueExpressionPlan");
+    let expression=expression_source.and_then(|v|super::source_dialogue_expression::ExpressionPlan::validated(text,v));
+    let canonical_languages=if q["allowSourceDialogueLanguageRouting"]==true&&expression.is_some()&&q.get("readingCandidate").is_none(){match expression_source{Some(v)=>pronunciation::plan_canonical_source_languages(text,v,approximate)?,None=>None}}else{None};
+    let mut plan=if let Some(candidate)=q.get("readingCandidate"){
         pronunciation::plan_with_reading_candidate(text,selected,approximate,candidate)?
-    }else{
+    }else if let Some(known)=canonical_languages{known}else{
         #[cfg(feature="full-runtime")]
         let planned=if q["allowSourceDialogueLanguageRouting"]==true{pronunciation::plan_dialogue_reply(text,selected,approximate,q["sourceDialogueLanguageMemoryBytes"].as_u64().unwrap_or(96<<20).min(128<<20))?}else{pronunciation::plan_with_policy(text,selected,approximate)?};
         #[cfg(not(feature="full-runtime"))]
@@ -504,7 +507,6 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
         let(model,pin,memory)=articulation.as_ref().ok_or("E_SOURCE_ARTICULATION: timing requires exact source articulation")?;
         let mut r=model.relative_timing(&mut plan,*memory)?;r["actualOriginalAggregateArtifactSha256"]=json!(pin);r
     }else{Value::Null};
-    let expression=q.get("sourceDialogueExpressionPlan").and_then(|v|super::source_dialogue_expression::ExpressionPlan::validated(text,v));
     let mut expression_receipt=expression.as_ref().map(|p|p.receipt()).unwrap_or(Value::Null);
     let mut synth=if let Some(p)=&expression{synthesis::Synthesizer::with_dialogue_expression(plan,rate,p)?}else{synthesis::Synthesizer::new(plan,rate)?};
     let candidate_receipt=if let Some(selected)=prosody{

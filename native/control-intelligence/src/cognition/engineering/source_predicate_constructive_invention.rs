@@ -7,6 +7,7 @@
 //! The original independently executed predicate remains the authority.
 use super::*;
 #[path="source_predicate_affine_invention.rs"] mod affine_invention;
+#[path="source_predicate_collection_invention.rs"] mod collection_invention;
 pub(super) fn isolate_unit_integer_equation(eq:&Value,path:&str)->Option<Value>{affine_invention::isolate_unit(eq,path)}
 
 type R<T>=Result<T,String>;
@@ -269,7 +270,7 @@ pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicB
   Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)
  };
  b.memory(&symbolic)?;
- let mut eq=equations(&symbolic,true,b,c)?;let (linear,linear_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=affine_invention::eliminate(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))};eq.merge(linear);
+ let mut eq=equations(&symbolic,true,b,c)?;let (linear,linear_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=affine_invention::eliminate(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))};eq.merge(linear);let (collections,collection_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=collection_invention::derive(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))};eq.merge(collections);
  let mut known=BTreeMap::<String,String>::new();
  let mut binds=vec![];
  let mut provenance=vec![];
@@ -294,7 +295,7 @@ pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicB
  let p=program(json!({"op":"let","bindings":binds,"body":body}),&functions.iter().map(|(k,v)|(k.clone(),v.clone())).collect());
  analysis::pure_closed(&p)?;
  b.memory(&p)?;
- let proof=json!({"actualOriginalLinkedPostconditionDigest":digest("control.source-predicate-constructive-postcondition",post)?,"actualOriginalSymbolicPredicate":symbolic,"actualExplicitSourceOutputEquationGraph":provenance,"actualOriginalCoupledAffineConstraintConstruction":linear_proof,"actualGeneratedConstructiveProgramDigest":digest("control.source-predicate-constructive-core",&p)?,"actualAllOutputRolesConstructed":true,"actualOriginalPostconditionStillRequiresExecution":true,"actualIndependentAuthoredOuterObjectiveEvidenceEstablished":false,"actualDevelopmentLabelSearchUsed":false});
+ let proof=json!({"actualOriginalLinkedPostconditionDigest":digest("control.source-predicate-constructive-postcondition",post)?,"actualOriginalSymbolicPredicate":symbolic,"actualExplicitSourceOutputEquationGraph":provenance,"actualOriginalCoupledAffineConstraintConstruction":linear_proof,"actualOriginalQuantifiedCollectionConstruction":collection_proof,"actualGeneratedConstructiveProgramDigest":digest("control.source-predicate-constructive-core",&p)?,"actualAllOutputRolesConstructed":true,"actualOriginalPostconditionStillRequiresExecution":true,"actualIndependentAuthoredOuterObjectiveEvidenceEstablished":false,"actualDevelopmentLabelSearchUsed":false});
  b.memory(&proof)?;
  Ok(Some((p,proof)))
 }
