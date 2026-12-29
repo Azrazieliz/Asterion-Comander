@@ -16,13 +16,7 @@ fn source_symbol(s:&str)->bool{
  let mut c=s.chars();c.next().is_some_and(|x|x.is_alphabetic()||x=='_')&&c.all(|x|x.is_alphanumeric()||x=='_')
 }
 pub(super) fn decimal(raw:&str,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Option<Q>,String>{
- let raw=raw.trim();if raw.is_empty()||!charge(work,raw.len()as u64+1){return Ok(None);}
- let (mantissa,exponent)=if let Some(i)=raw.find(['e','E']){let Some(e)=raw[i+1..].parse::<i32>().ok()else{return Ok(None);};(&raw[..i],e)}else{(raw,0)};
- let mantissa=mantissa.strip_prefix('+').unwrap_or(mantissa);let evaluated=match calculation::evaluate(mantissa,c,(mantissa.len()as u64).saturating_mul(2).max(16),memory){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(None)};
- let(Some(n),Some(d))=(evaluated["receipt"]["numerator"].as_str().and_then(|v|v.parse::<BigInt>().ok()),evaluated["receipt"]["denominator"].as_str().and_then(|v|v.parse::<BigInt>().ok()))else{return Ok(None);};if d.is_zero(){return Ok(None);}
- if (exponent.unsigned_abs()as u64).saturating_mul(16)>memory||!charge(work,exponent.unsigned_abs()as u64){return Ok(None);}
- let q=Q::new(n,d);if exponent==0{return Ok(Some(q));}let p=BigInt::from(10).pow(exponent.unsigned_abs());
- Ok(Some(if exponent>0{q*Q::from_integer(p)}else{q/Q::from_integer(p)}))
+ calculation::exact_original_source_decimal(raw,work,memory,c)
 }
 fn rational(v:&Q)->Value{json!({"numerator":v.numer().to_string(),"denominator":v.denom().to_string()})}
 fn interval_value(lo:&Q,hi:&Q)->Value{json!([rational(lo),rational(hi)])}
@@ -87,12 +81,9 @@ fn namespace(o:&Occurrence)->Option<Namespace>{
     }
 }
 fn source_assignment(raw:&str,registry:&SourceFormulaUnitRegistry,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Option<(Q,Q,String)>,String>{
- let raw=raw.trim();let mut end=0;
- for(i,x)in raw.char_indices(){if x.is_ascii_digit()||matches!(x,'.'|'+'|'-'|'e'|'E'){end=i+x.len_utf8();}else{break;}}
- if end==0{return Ok(None);}let number=raw[..end].trim();let rest=raw[end..].trim();let Some(value)=decimal(number,work,memory,c)?else{return Ok(None);};
+ let Some((number,rest))=calculation::original_decimal_prefix(raw)else{return Ok(None);};let Some(value)=decimal(number,work,memory,c)?else{return Ok(None);};
  let mut error=Q::zero();let mut units=rest;
- if let Some(uncertain)=rest.strip_prefix('±').or_else(||rest.strip_prefix("+/-")){let u=uncertain.trim_start();let n=u.char_indices().take_while(|(_,x)|x.is_ascii_digit()||matches!(x,'.'|'+'|'-'|'e'|'E')).map(|(i,x)|i+x.len_utf8()).last().unwrap_or(0);
-    if n==0{return Ok(None);}let Some(e)=decimal(&u[..n],work,memory,c)?else{return Ok(None);};if e.is_negative(){return Ok(None);}error=e;units=u[n..].trim();}
+ if let Some(uncertain)=rest.strip_prefix('±').or_else(||rest.strip_prefix("+/-")){let Some((literal,tail))=calculation::original_decimal_prefix(uncertain)else{return Ok(None);};let Some(e)=decimal(literal,work,memory,c)?else{return Ok(None);};if e.is_negative(){return Ok(None);}error=e;units=tail;}
  let unit=if units.is_empty(){"1".into()}else{units.split_whitespace().collect::<Vec<_>>().join("")};
  let available=(*work).min(256);if available==0{return Ok(None);}let u=match registry.resolve(&unit,available,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None};if !charge(work,(unit.len()as u64).saturating_add(1))||u.is_none(){return Ok(None);}
  Ok(Some((&value-&error,&value+&error,unit)))

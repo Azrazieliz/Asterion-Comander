@@ -185,7 +185,7 @@ pub(super) fn source(s:&Interaction,cancel:&AtomicBool)->Option<Calculation>{
 
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{ToPrimitive,Zero};
+use num_traits::{ToPrimitive,Zero,Signed};
 
 fn decimal(literal:&str)->Result<BigRational,String>{
     if !numeric_literal(literal){return Err("E_TYPE: invalid decimal".into());}
@@ -193,6 +193,42 @@ fn decimal(literal:&str)->Result<BigRational,String>{
     let scale=u32::try_from(places).map_err(|_|"E_RESOURCE: decimal scale exceeds memory")?;
     let numerator=literal.replace('.', "").parse::<BigInt>().map_err(|_|"E_TYPE: decimal digits")?;
     Ok(BigRational::new(numerator,BigInt::from(10).pow(scale)))
+}
+
+/// Shared exact authored decimal literal acquisition. It is not an
+/// expression interpreter: the only accepted grammar is decimal digits,
+/// sign, an optional point and a complete scientific exponent.
+pub(super) fn exact_original_source_decimal(raw:&str,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Option<BigRational>,String>{
+    let raw=raw.trim();if c.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: exact original source decimal".into());}let cost=(raw.len()as u64).saturating_add(1);if raw.is_empty()||cost>*work{return Ok(None);}*work-=cost;
+    let (mantissa,exponent)=if let Some(i)=raw.find(['e','E']){let Some(e)=raw[i+1..].parse::<i32>().ok()else{return Ok(None);};(&raw[..i],e)}else{(raw,0)};
+    let mantissa=mantissa.strip_prefix('+').unwrap_or(mantissa);let normalized=mantissa.replace('−',"-");if !numeric_literal(&normalized){return Ok(None);}
+    let exp=exponent.unsigned_abs()as u64;let bytes=(normalized.len()as u64).saturating_mul(32).saturating_add(exp.saturating_mul(16)).saturating_add(256);if bytes>memory||exp>*work{return Ok(None);}*work-=exp;
+    let mut value=match decimal(&normalized){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_TYPE")=>return Ok(None),Err(e)=>return Err(e)};
+    if exponent!=0{let power=BigRational::from_integer(BigInt::from(10).pow(exponent.unsigned_abs()));if exponent>0{value*=power;}else{value/=power;}}
+    Ok(Some(value))
+}
+/// Locate the exact leading source numeric bytes, not a guessed locale
+/// grouping, date, arbitrary expression or incomplete exponent.
+pub(super) fn original_decimal_prefix(raw:&str)->Option<(&str,&str)>{
+    let t=raw.trim();let bytes=t.as_bytes();let mut end=if t.starts_with('−'){'−'.len_utf8()}else{usize::from(bytes.first().is_some_and(|x|matches!(*x,b'+'|b'-')))};
+    let mut digits=0usize;while bytes.get(end).is_some_and(u8::is_ascii_digit){end+=1;digits+=1;}if bytes.get(end)==Some(&b'.'){end+=1;while bytes.get(end).is_some_and(u8::is_ascii_digit){end+=1;digits+=1;}}
+    if digits==0{return None;}if bytes.get(end).is_some_and(|x|matches!(*x,b'e'|b'E')){let mut probe=end+1;if bytes.get(probe).is_some_and(|x|matches!(*x,b'+'|b'-')){probe+=1;}let start=probe;while bytes.get(probe).is_some_and(u8::is_ascii_digit){probe+=1;}if probe>start{end=probe;}}
+    Some((&t[..end],t[end..].trim()))
+}
+/// Literal unit identity only. Unit conversion or physical dimension
+/// authority remains the existing source quantity registry's responsibility.
+pub(super) fn original_literal_unit(raw:&str)->Option<String>{
+    let t=raw.trim();if t.is_empty(){return Some(String::new());}if !t.chars().any(|c|c.is_alphabetic()||matches!(c,'%'|'°'|'$'|'€'|'£'|'¥'|'₹'))||!t.chars().all(|c|c.is_alphanumeric()||c.is_whitespace()||matches!(c,'%'|'°'|'²'|'³'|'^'|'/'|'*'|'·'|'-'|'µ'|'μ'|'$'|'€'|'£'|'¥'|'₹')){return None;}Some(t.split_whitespace().collect::<Vec<_>>().join(""))
+}
+pub(super) fn original_numeric_field(raw:&str)->Option<(&str,String)>{let t=raw.trim();let prefix=t.chars().next().filter(|c|matches!(*c,'$'|'€'|'£'|'¥'|'₹'));let body=prefix.map_or(t,|p|t[p.len_utf8()..].trim_start());let(number,unit)=original_decimal_prefix(body)?;let mut unit=original_literal_unit(unit)?;if let Some(p)=prefix{let u=p.to_string();if !unit.is_empty()&&unit!=u{return None;}unit=u;}Some((number,unit))}
+/// Exact display for terminating source quantities, otherwise a reduced
+/// fraction. A short physical work grant never forces decimal rounding.
+pub(super) fn exact_source_rational_display(q:&BigRational,work:&mut u64,memory:u64)->String{
+    if q.is_integer(){return q.numer().to_string();}let mut den=q.denom().clone();let two=BigInt::from(2);let five=BigInt::from(5);let(mut a,mut b)=(0u32,0u32);
+    while (&den%&two).is_zero(){if *work==0{return q.to_string();}*work-=1;den/=&two;a=a.saturating_add(1);}
+    while (&den%&five).is_zero(){if *work==0{return q.to_string();}*work-=1;den/=&five;b=b.saturating_add(1);}
+    if den!=BigInt::from(1){return q.to_string();}let scale=a.max(b);if scale as u64>*work||(scale as u64).saturating_mul(16)>memory{return q.to_string();}*work-=scale as u64;
+    let n=q.numer().abs()*two.pow(scale-a)*five.pow(scale-b);let digits=n.to_string();let places=scale as usize;let sign=if q.is_negative(){"-"}else{""};if digits.len()<=places{format!("{sign}0.{}{digits}","0".repeat(places-digits.len()))}else{let at=digits.len()-places;format!("{sign}{}.{}",&digits[..at],&digits[at..])}
 }
 
 fn apply(values:&mut Vec<BigRational>,op:&str)->Result<(),String>{
