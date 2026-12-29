@@ -96,11 +96,11 @@ fn candidates_for_term(s:&Interaction,fragment:&Value,prior:&Value,atom:&Atom,sl
  let literal=match open_frame_term(s,raw,slot,true){Ok(v)if v.is_string()||v.is_number()=>v,Err(gap)=>{
   for value in gap["options"].as_array().into_iter().flatten().filter_map(Value::as_str){out.insert(value.into(),json!({"actualSourceCompetingNominalIdentity":value,"actualOriginalNominalRoleGap":gap,"requiresOwnerConfirmation":true}));}return Ok(out);
  },_=>return Ok(out)};
- if language!=original_language&&matches!((language,original_language),("en","fr"|"de")|("fr"|"de","en")){
+ if language!=original_language&&matches!(language,"en"|"fr"|"de"|"ja")&&matches!(original_language,"en"|"fr"|"de"|"ja"){
   let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/2);let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);
   let known=s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==atom.predicate&&f.atom.arguments.len()==atom.arguments.len()).filter_map(|f|f.atom.arguments[slot].as_str()).collect::<BTreeSet<_>>();
   let mut work=grant["work"].as_u64().unwrap_or(0);for value in known{if work==0{return Err("E_RESOURCE: current correction reference candidates remain".into());}work-=1;
-   let witness=if language=="en"{super::nominal_equivalence(original_language,value,raw,&mut inter,&mut english,c)?}else{super::nominal_equivalence(language,raw,value,&mut inter,&mut english,c)?};
+   let witness=super::nominal_equivalence_between(language,original_language,raw,value,&mut inter,&mut english,c)?;
    if let Some(row)=witness.filter(|r|r["fullLexicalComponentCoverage"]==true&&r["uniqueComponentRoleAlignment"]==true){out.insert(value.into(),json!({"actualPriorNativeRoleEntity":value,"actualSourceLexicalAlignment":row,"requiresOwnerConfirmation":true,"actualNotAnswerSelected":true}));}
   }
  }

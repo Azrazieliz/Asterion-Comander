@@ -74,7 +74,7 @@ fn role_alignment(a:&Atom,b:&Atom,al:&str,bl:&str,memory:u64,c:&AtomicBool)->Res
  let mut evidence=BTreeMap::<(usize,usize),Value>::new();let mut edges=vec![vec![];n];
  for (j,target) in b.arguments.iter().enumerate(){for(i,source)in a.arguments.iter().enumerate(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original role alignment".into());}let (Some(l),Some(r))=(source.as_str(),target.as_str())else{return Ok(None);};
-  let proof=if source==target{Some(json!({"actualExactOriginalParticipantLabel":true}))}else if al!=bl&&al=="en"{super::cross_context_correction::nominal_equivalence(bl,r,l,&mut inter,&mut english,c)?}else if al!=bl&&bl=="en"{super::cross_context_correction::nominal_equivalence(al,l,r,&mut inter,&mut english,c)?}else{None};
+  let proof=if source==target&&al==bl{Some(json!({"actualExactOriginalParticipantLabel":true,"actualSameOriginalSourceLanguage":true}))}else if al!=bl&&matches!(al,"en"|"fr"|"de"|"ja")&&matches!(bl,"en"|"fr"|"de"|"ja"){super::cross_context_correction::nominal_equivalence_between(al,bl,l,r,&mut inter,&mut english,c)?}else{None};
   if let Some(p)=proof.filter(|v|v["actualExactOriginalParticipantLabel"]==true||v["fullLexicalComponentCoverage"]==true&&v["uniqueComponentRoleAlignment"]==true&&v["actualSourceHeadsAligned"]==true){edges[j].push(i);evidence.insert((j,i),p);}
  }}
  fn matching(edges:&[Vec<usize>],exclude:Option<(usize,usize)>)->Option<Vec<usize>>{
