@@ -600,7 +600,16 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let approximate=match q.get("allowApproximatePronunciation"){
         None=>false,Some(Value::Bool(v))=>*v,_=>return Err("E_TYPE: pronunciation consent must be boolean".into()),
     };
-    let expression_source=q.get("sourceDialogueExpressionPlan");
+    // Keep the exact native JSON expression bytes through the Java host.
+    // Java numeric serialization need not preserve native f64 lexical
+    // spelling. A mismatched encoded payload is not an alternate proof.
+    let encoded_expression=if let Some(raw)=q.get("sourceDialogueExpressionPlanEncoded"){
+        let raw=raw.as_str().ok_or("E_TYPE: exact encoded native dialogue expression")?;
+        if raw.len()>1_048_576||q["sourceDialogueExpressionPlanEncodedSha256"].as_str()!=Some(scorer::sha256(raw.as_bytes()).as_str()){return Err("E_INTEGRITY: exact native dialogue expression transport changed".into());}
+        let parsed:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: encoded native dialogue expression JSON")?;
+        if q.get("sourceDialogueExpressionPlan").is_some_and(|v|v!=&parsed){return Err("E_INTEGRITY: encoded and object native dialogue expression differ".into());}Some(parsed)
+    }else{None};
+    let expression_source=encoded_expression.as_ref().or_else(||q.get("sourceDialogueExpressionPlan"));
     let expression=expression_source.and_then(|v|super::source_dialogue_expression::ExpressionPlan::validated(text,v));
     let candidate=q.get("readingCandidate");let live_dialogue_readings=q["explicitForegroundDialogueReadings"]==true;
     if live_dialogue_readings&&(q["allowSourceDialogueLanguageRouting"]!=true||!approximate||candidate.is_none_or(|v|v["parentRevision"].as_str().is_none()||v["projectedTextSha256"]!=scorer::sha256(text.as_bytes()))){return Err("E_PERMISSION: exact foreground dialogue reading consent and projection required".into());}

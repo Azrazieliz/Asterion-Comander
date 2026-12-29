@@ -32,7 +32,7 @@ final class ElysiumScreenUnderstanding {
             return ask(request,context,priorTurns,cancelled);
         }
     }
-    record ProgressPresentation(String nativePreview,String label,boolean resumable,boolean awaitingResources){}
+    record ProgressPresentation(String nativePreview,String label,boolean resumable,boolean awaitingResources,String nativeProgressiveSpeechOffer){}
     // This registry retains only opaque foreground source lease identities,
     // never pixels, text, source bodies or memory. A permission change
     // rotates the cache generation without changing the discourse identity.
@@ -106,6 +106,11 @@ final class ElysiumScreenUnderstanding {
                 body.optString("actualOriginalSourcePacketLease").equals(b.optString("actualSourcePacketLease"))&&body.optString("actualDisplayedCoreTextSha256").equals(b.optString("actualExactContinuationTextSha256"))&&body.optLong("actualDisplayedCoreTextByteExtent",-1)==b.optLong("actualExactContinuationTextByteExtent",-2)&&
                 Boolean.TRUE.equals(b.opt("actualCompletePendingProofSetReRealized"))&&Boolean.FALSE.equals(b.opt("actualTextWasDisplayed"))&&Boolean.FALSE.equals(b.opt("newCaptureOrExternalExecutionAuthorized"))&&deps.toString().equals(b.getJSONArray("actualOriginalSourceRoots").toString());
         }
+        if("asterion.control.elysium-native-completed-progressive-voice-delivery/1".equals(body.opt("schema"))){
+            JSONObject delivery=body.getJSONObject("actualNativeProgressiveDeviceDelivery"),binding=delivery.getJSONObject("actualNativeProgressiveFinalBinding");JSONArray roots=body.getJSONArray("actualSourceRoots");
+            return "elysium_actual_native_progressive_voice_delivery_completed".equals(atom.opt("predicate"))&&sourcePacketLeaseCurrent(conversation,body.optString("actualOriginalSourcePacketLease"))&&completeProgressiveDelivery(delivery)&&
+                body.optString("actualOriginalUtteranceSource").equals(binding.optString("actualOriginalOwnerSource"))&&body.optString("actualOriginalSourcePacketLease").equals(binding.optString("actualSourcePacketLease"))&&body.optString("actualOriginalReviewedVoiceSourceRoot").startsWith("reviewed-elysium-voice:")&&roots.length()>=2;
+        }
         if(!Boolean.TRUE.equals(body.opt("actualDisplayedInForeground")))return false;
         if("asterion.control.elysium-native-initiative-display/1".equals(body.opt("schema")))return "elysium_actual_native_initiative_displayed".equals(atom.opt("predicate"));
         if(semanticFrontierDisplaySchema(body)){
@@ -134,7 +139,7 @@ final class ElysiumScreenUnderstanding {
         JSONArray dependencies=body.getJSONArray("actualSourceRoots");String voice=reviewed.optString("actualReviewedVoiceSourceRoot");
         return voice.startsWith("reviewed-elysium-voice:")&&dependencies.length()==2&&voice.equals(dependencies.optString(0))&&body.getString("actualOriginalUtteranceSource").equals(dependencies.optString(1));
     }
-    private static boolean completeVoiceDelivery(JSONObject receipt)throws Exception{
+    static boolean completeVoiceDelivery(JSONObject receipt)throws Exception{
         if(receipt==null||!"asterion.control.native-observed-complete-expression-device-delivery/1".equals(receipt.optString("schema"))||
             !receipt.optString("actualNativeExpressionReceiptSha256").matches("[a-f0-9]{64}")||!receipt.optString("actualSpeakableTextSha256").matches("[a-f0-9]{64}")||
             receipt.optLong("actualPlaybackSourceHostTurnEpoch",0)<=0||receipt.optInt("actualPlaybackSampleRateHz",0)<=0||
@@ -147,6 +152,14 @@ final class ElysiumScreenUnderstanding {
         if(extents.length()==0)return false;
         for(int i=0;i<extents.length();i++){JSONArray span=extents.getJSONArray(i);long a=span.getLong(0),b=span.getLong(1);if(span.length()!=2||a<end||b<=a)return false;end=b;}
         return receipt.optLong("actualRenderedSourceByteBoundary",-1)==end;
+    }
+    static boolean completeProgressiveDelivery(JSONObject receipt)throws Exception{
+        if(receipt==null||!"asterion.control.native-observed-progressive-expression-delivery/1".equals(receipt.optString("schema"))||!Boolean.TRUE.equals(receipt.opt("actualBothExactNativeSourceSegmentsDrained"))||!Boolean.FALSE.equals(receipt.opt("ownerReadOrUnderstoodEstablished"))||!Boolean.FALSE.equals(receipt.opt("newCaptureOrExternalExecutionAuthorized")))return false;
+        JSONObject b=receipt.getJSONObject("actualNativeProgressiveFinalBinding"),prefix=receipt.optJSONObject("actualObservedPrefixDeviceReceipt"),tail=receipt.optJSONObject("actualObservedRemainderDeviceReceipt");long turn=receipt.optLong("actualPlaybackSourceHostTurnEpoch",-1);
+        long head=b.optLong("actualExactPrefixUtf8Bytes",-1),start=b.optLong("actualExactFinalRemainderFromByte",-1),end=b.optLong("actualFullFinalSourceByteExtent",-1);
+        if(!"asterion.control.native-progressive-speech-final-binding/1".equals(b.optString("schema"))||turn<=0||head<=0||start<head||end<start||!Boolean.FALSE.equals(b.opt("actualPlaybackOrOwnerUnderstandingEstablished"))||!Boolean.FALSE.equals(b.opt("newCaptureOrExternalExecutionAuthorized"))||!completeVoiceDelivery(prefix)||prefix.optLong("actualPlaybackSourceHostTurnEpoch",-2)!=turn||
+            !b.optString("actualExactPrefixSha256").equals(prefix.optString("actualSpeakableTextSha256"))||!b.optString("actualPrefixExpressionSha256").equals(prefix.optString("actualNativeExpressionReceiptSha256"))||prefix.optLong("actualRenderedSourceByteBoundary",-1)!=head)return false;
+        return end==start?tail==null&&b.isNull("actualRemainderExpressionSha256"):completeVoiceDelivery(tail)&&tail.optLong("actualPlaybackSourceHostTurnEpoch",-2)==turn&&b.optString("actualRemainderTextSha256").equals(tail.optString("actualSpeakableTextSha256"))&&b.optString("actualRemainderExpressionSha256").equals(tail.optString("actualNativeExpressionReceiptSha256"))&&tail.optLong("actualRenderedSourceByteBoundary",-1)==end-start;
     }
     /** A native source lexical frontier really asks for a choice. Retain the
      * exact question in text/voice presentations even where a generic
@@ -219,7 +232,7 @@ final class ElysiumScreenUnderstanding {
         synchronized boolean resumeAvailable(){return activeInvocation==null&&pendingCurrent();}
         synchronized String pendingQuestion(){return pendingCurrent()?pendingDialogue.original().optString("text",""):"";}
         synchronized ProgressPresentation pendingPresentation(){
-            if(!pendingCurrent())return null;var p=pendingDialogue.nativeProgress();return new ProgressPresentation(p.preview(),p.label(),p.resumable(),p.resourcePaused());
+            if(!pendingCurrent())return null;var p=pendingDialogue.nativeProgress();return new ProgressPresentation(p.preview(),p.label(),p.resumable(),p.resourcePaused(),null);
         }
         private void rememberProgress(JSONObject original,JSONObject prior,Set<String> turns,Object tracking,long generation,String packet,
                                       ControlNativeCognition.EphemeralProgress result,BooleanSupplier stop,java.util.function.Consumer<ProgressPresentation> observer){
@@ -231,7 +244,7 @@ final class ElysiumScreenUnderstanding {
                     // speculative durable history is constructed.
                     pendingDialogue=new PendingDialogue(original,prior,turns,tracking,generation,packet,result);
                 }
-                if(observer!=null&&!stop.getAsBoolean())observer.accept(new ProgressPresentation(result.preview(),result.label(),result.resumable(),result.resourcePaused()));
+                if(observer!=null&&!stop.getAsBoolean())observer.accept(new ProgressPresentation(result.preview(),result.label(),result.resumable(),result.resourcePaused(),original.optBoolean("nativeSpeechExpressionRequested")?result.progressiveSpeechOffer(original):null));
             }catch(Exception|OutOfMemoryError unavailable){/* No fabricated progress or checkpoint. */}
         }
         private JSONArray currentReviewedSources()throws Exception{
@@ -453,10 +466,14 @@ final class ElysiumScreenUnderstanding {
                 long epoch=observed.getLong("actualPreviousHostVoiceTurnEpoch"),at=observed.getLong("actualOwnerInterruptionElapsedMs");
                 if(epoch<=0||at<0||at>android.os.SystemClock.elapsedRealtime())return false;
                 String stage=observed.optString("actualNativeInterruptedHostStage");FormingVoice prior=null;JSONObject frontier=null,copy=new JSONObject(observed.toString());
-                if("forming-response".equals(stage)){
+                if(Set.of("forming-response","forming-with-progressive-delivery").contains(stage)){
                     prior=interruptedVoice;if(prior==null||prior.pcm().epoch()!=epoch||prior.pcm().closedElapsedMs()>at||
                         !NexusLibraryProtocol.hash(prior.text().getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(copy.optString("actualInterruptedPriorCandidateInputSha256")))return false;
                     frontier=interruptedNativeFrontier;
+                    if("forming-with-progressive-delivery".equals(stage)){
+                        JSONObject proof=copy.getJSONObject("actualProgressiveProofDeliveryAtInterruption");String source=ControlNativeCognition.transientSourceIdentity(voiceRequest(prior.invocation(),prior.text(),prior.pcm()));
+                        if(!ElysiumReviewedVoiceSource.validProgressiveInterruption(copy)||!source.equals(proof.optString("actualOriginalOwnerSource"))||!sourceCacheScope.equals(proof.optString("actualOriginalSourcePacketLease"))||proof.optLong("actualOriginalSourcePacketGeneration",-1)!=sourceCacheGeneration)return false;
+                    }
                 }else if("speaking".equals(stage)){
                     for(var entry:voiceSources.entrySet()){JSONObject b=new JSONObject(entry.getValue().getString("text"));if(b.getJSONObject("actualForegroundPcmCaptureReceipt").optLong("actualNativeVoiceTurnEpoch",-1)==epoch){if(copy.has("actualPreviousReviewedVoiceSourceRoot"))return false;copy.put("actualPreviousReviewedVoiceSourceRoot",entry.getKey());}}
                     if(!copy.has("actualPreviousReviewedVoiceSourceRoot"))return false;
@@ -528,7 +545,7 @@ final class ElysiumScreenUnderstanding {
             return request;
         }
         private void retainInterruptedVoice(JSONObject previousInterruption)throws Exception{
-            if(previousInterruption==null||!"forming-response".equals(previousInterruption.optString("actualNativeInterruptedHostStage")))return;
+            if(previousInterruption==null||!Set.of("forming-response","forming-with-progressive-delivery").contains(previousInterruption.optString("actualNativeInterruptedHostStage")))return;
             long epoch=previousInterruption.optLong("actualPreviousHostVoiceTurnEpoch",-1);PendingOwnerInterruption pending=pendingOwnerInterruptions.get(epoch);
             if(pending!=null&&!interruptionScopeCurrent(pending))return;
             FormingVoice prior=pending==null?interruptedVoice:pending.prior();JSONObject frontier=pending==null?interruptedNativeFrontier:pending.frontier();
@@ -770,6 +787,29 @@ final class ElysiumScreenUnderstanding {
                 presenceReceipts.put(root,source);CURRENT_PRESENCE_RECEIPTS.put(conversation(),Set.copyOf(presenceReceipts.keySet()));
             }catch(Exception|OutOfMemoryError unavailable){/* keep prior semantic delivery pending without a completion witness */}
         }
+        /** A separately planned prefix and final remainder each actually
+         * closed their own device stream. Preserve only pins and frame/span
+         * receipts; never substitute their sum for a fabricated monolithic
+         * native expression clock or owner comprehension. */
+        synchronized void recordCompletedProgressiveVoiceDelivery(JSONObject observed,long turn){
+            if(!current()||lastCommittedUtteranceSource==null||sourceCacheScope==null||discourse==null)return;
+            try{
+                if(!completeProgressiveDelivery(observed)||observed.optLong("actualPlaybackSourceHostTurnEpoch",-1)!=turn||!sourcePacketLeaseCurrent(conversation(),sourceCacheScope))return;
+                JSONObject b=observed.getJSONObject("actualNativeProgressiveFinalBinding"),state=discourse.optJSONObject("discourse");if(state==null||!lastCommittedUtteranceSource.equals(b.optString("actualOriginalOwnerSource"))||!sourceCacheScope.equals(b.optString("actualSourcePacketLease"))||!b.toString().equals(String.valueOf(state.opt("nativeProgressiveSpeechFinalBinding"))))return;
+                String matched=null;for(var entry:voiceSources.entrySet()){JSONObject source=new JSONObject(entry.getValue().getString("text")),pcm=source.getJSONObject("actualForegroundPcmCaptureReceipt"),rec=source.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");if(pcm.optLong("actualNativeVoiceTurnEpoch",-1)==turn&&lastCommittedUtteranceSource.equals(rec.optString("actualNativeUtteranceSource"))&&Boolean.TRUE.equals(rec.opt("actualAcceptedNativeRecognitionDispatch"))){if(matched!=null)return;matched=entry.getKey();}}
+                if(matched==null)return;JSONObject deliveryState=state.optJSONObject("nativeSpeechDeliverySemanticFrontier");JSONArray records=deliveryState==null?null:deliveryState.optJSONArray("records");boolean full=false;for(int i=0;records!=null&&i<records.length();i++){JSONObject row=records.getJSONObject(i);if(matched.equals(row.optString("actualReviewedVoiceSourceRoot"))&&lastCommittedUtteranceSource.equals(row.optString("actualOriginalUtteranceSource"))&&b.optString("actualOriginalFullExpressionSha256").equals(row.optString("actualNativeExpressionReceiptSha256"))&&b.optString("actualExactFinalSpeakableSha256").equals(row.optString("actualSpeakableTextSha256")))full=true;}
+                if(!full)return;
+                java.util.TreeSet<String> deps=new java.util.TreeSet<>();deps.add(matched);deps.add(lastCommittedUtteranceSource);JSONArray proof=b.getJSONArray("actualOriginalSourceRoots");for(int i=0;i<proof.length();i++)deps.add(proof.getString(i));
+                Set<String> live=new HashSet<>(utteranceSources);JSONArray active=currentReviewedSources();for(int i=0;i<active.length();i++)live.add(active.getJSONObject(i).getString("sourceRoot"));for(String r:deps)if(!live.contains(r)||retiredSourceRoots.contains(r)||leaseRetiredSourceRoots.contains(r))return;
+                JSONObject body=new JSONObject().put("schema","asterion.control.elysium-native-completed-progressive-voice-delivery/1").put("actualOriginalUtteranceSource",lastCommittedUtteranceSource).put("actualOriginalSourcePacketLease",sourceCacheScope).put("actualOriginalReviewedVoiceSourceRoot",matched)
+                    .put("actualNativeProgressiveDeviceDelivery",observed).put("actualSourceRoots",new JSONArray(deps)).put("ownerReadOrUnderstoodEstablished",false).put("ownerApprovalOrNewExecutionEstablished",false).put("externalEffectsAuthorized",false);
+                String raw=body.toString(),pin=NexusLibraryProtocol.hash(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)),root="reviewed-elysium-presence:"+pin;
+                if(presenceReceipts.containsKey(root)||leaseRetiredSourceRoots.contains(root)||retiredSourceRoots.contains(root))return;
+                JSONObject fact=new JSONObject().put("id",root+":source:fact").put("epistemic","observed").put("sources",new JSONArray().put(root)).put("atom",new JSONObject().put("predicate","elysium_actual_native_progressive_voice_delivery_completed").put("arguments",new JSONArray().put(root).put(body)).put("negative",false));
+                JSONObject source=new JSONObject().put("sourceRoot",root).put("sourceRevision",pin).put("sourceSha256",pin).put("kind","typed-observation").put("text",raw).put("facts",new JSONArray().put(fact)).put("rules",new JSONArray());
+                if(sourceBytes(source)>additionalSourceBudget())return;presenceReceipts.put(root,source);CURRENT_PRESENCE_RECEIPTS.put(conversation(),Set.copyOf(presenceReceipts.keySet()));
+            }catch(Exception|OutOfMemoryError unavailable){/* No inferred complete output. */}
+        }
         /** A complete native continuation was actually presented in the
          * ordinary foreground text dialog. Neither display nor generation
          * proves the owner read, understood or approved anything. */
@@ -800,7 +840,7 @@ final class ElysiumScreenUnderstanding {
             Set<String> retired=new HashSet<>();boolean changed;do{changed=false;var it=presenceReceipts.entrySet().iterator();while(it.hasNext()){var row=it.next();JSONObject body=new JSONObject(row.getValue().getString("text"));JSONArray deps=body.getJSONArray("actualSourceRoots");boolean retained=current.contains(body.getString("actualOriginalUtteranceSource"));
                 if(retained&&"asterion.control.elysium-native-acoustic-clarification-display/1".equals(body.optString("schema")))retained=sourcePacketLeaseCurrent(conversation(),new JSONObject(body.getString("actualNativeClarificationEncoded")).optString("actualOriginalSourcePacketLease"));
                 if(retained&&semanticFrontierDisplaySchema(body))retained=sourcePacketLeaseCurrent(conversation(),body.optString("actualOriginalSourcePacketLease"));
-                if(retained&&("asterion.control.elysium-native-completed-voice-delivery/1".equals(body.optString("schema"))||"asterion.control.elysium-native-owner-interruption/1".equals(body.optString("schema"))||"asterion.control.elysium-native-completed-text-delivery/1".equals(body.optString("schema"))))retained=sourcePacketLeaseCurrent(conversation(),body.optString("actualOriginalSourcePacketLease"));
+                if(retained&&("asterion.control.elysium-native-completed-voice-delivery/1".equals(body.optString("schema"))||"asterion.control.elysium-native-owner-interruption/1".equals(body.optString("schema"))||"asterion.control.elysium-native-completed-text-delivery/1".equals(body.optString("schema"))||"asterion.control.elysium-native-completed-progressive-voice-delivery/1".equals(body.optString("schema"))))retained=sourcePacketLeaseCurrent(conversation(),body.optString("actualOriginalSourcePacketLease"));
                 for(int i=0;retained&&i<deps.length();i++)retained=current.contains(deps.getString(i))&&!retiredSourceRoots.contains(deps.getString(i));if(!retained){String root=row.getKey();it.remove();current.remove(root);retired.add(root);changed=true;}}}while(changed);
             retireSourceRoots(retired);CURRENT_PRESENCE_RECEIPTS.put(conversation(),Set.copyOf(presenceReceipts.keySet()));
         }

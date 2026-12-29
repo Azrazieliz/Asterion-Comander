@@ -434,6 +434,35 @@ fn completed_text_parent(s:&Interaction,root:&str,body:&Value)->Option<BTreeSet<
  if matches==0||!evidence::packet_source_allowed(lease,gen,root){return None;}
  let mut ancestry=identities(&old["actualContinuationPriorDeliveryIdentities"]);ancestry.insert((parent.into(),voice.into()));Some(ancestry)
 }
+/// Reopen an actual split device delivery against the original persisted
+/// lease-local native prefix and final surface/semantic delivery binding.
+/// Never collapse the two physical streams into a fictitious full PCM clock.
+fn completed_progressive(s:&Interaction,root:&str,body:&Value)->Option<(Value,BTreeSet<DeliveryIdentity>)>{
+ let lease=s.evidence.source_packet_lease()?;let gen=s.evidence.source_packet_generation()?;
+ if body["schema"]!="asterion.control.elysium-native-completed-progressive-voice-delivery/1"||body["actualOriginalSourcePacketLease"]!=lease||body["ownerReadOrUnderstoodEstablished"]!=false||body["ownerApprovalOrNewExecutionEstablished"]!=false||body["externalEffectsAuthorized"]!=false||!evidence::packet_source_allowed(lease,gen,root){return None;}
+ let owner=body["actualOriginalUtteranceSource"].as_str()?;let voice=body["actualOriginalReviewedVoiceSourceRoot"].as_str()?;if owner==s.source||!meaning_context::contextual_owner_source(s,owner){return None;}
+ let d=&body["actualNativeProgressiveDeviceDelivery"];let b=&d["actualNativeProgressiveFinalBinding"];let offer=&s.discourse["nativeProgressiveProofSpeechFrontier"];let native=&offer["actualExactNativeProofPrefix"];let proof=&native["body"];
+ if d["schema"]!="asterion.control.native-observed-progressive-expression-delivery/1"||d["actualBothExactNativeSourceSegmentsDrained"]!=true||d["ownerReadOrUnderstoodEstablished"]!=false||d["newCaptureOrExternalExecutionAuthorized"]!=false||b["schema"]!="asterion.control.native-progressive-speech-final-binding/1"||b!=&s.discourse["nativeProgressiveSpeechFinalBinding"]||b["actualOriginalOwnerSource"]!=owner||b["actualSourcePacketLease"]!=lease||b["actualPlaybackOrOwnerUnderstandingEstablished"]!=false||b["newCaptureOrExternalExecutionAuthorized"]!=false||
+ b["actualOriginalProofPrefixDigest"]!=native["digest"]||native["digest"].as_str()!=super::super::super::digest("control.native-progressive-proof-prefix",proof).ok().as_deref()||proof["actualOriginalOwnerSource"]!=owner||proof["actualSourcePacketLease"]!=lease||proof["actualExactPrefixSha256"]!=b["actualExactPrefixSha256"]||offer["actualPrefixExpressionSha256"]!=b["actualPrefixExpressionSha256"]||proof["actualOriginalSourceRoots"]!=b["actualOriginalSourceRoots"]{return None;}
+ let mut roots=strings(&b["actualOriginalSourceRoots"]);roots.insert(owner.into());roots.insert(voice.into());if strings(&body["actualSourceRoots"])!=roots||!roots.iter().all(|r|evidence::packet_source_allowed(lease,gen,r)){return None;}
+ let(Some(head),Some(start),Some(end),Some(epoch))=(b["actualExactPrefixUtf8Bytes"].as_u64(),b["actualExactFinalRemainderFromByte"].as_u64(),b["actualFullFinalSourceByteExtent"].as_u64(),d["actualPlaybackSourceHostTurnEpoch"].as_u64())else{return None;};if head==0||start<head||end<start||epoch==0{return None;}
+ let prefix=&d["actualObservedPrefixDeviceReceipt"];let tail=&d["actualObservedRemainderDeviceReceipt"];if !super::super::source_native_voice_revision::drained_progressive_segment(prefix,&json!(epoch),&b["actualExactPrefixSha256"],&b["actualPrefixExpressionSha256"],head){return None;}
+ if end==start{if !tail.is_null()||!b["actualRemainderExpressionSha256"].is_null(){return None;}}else if !super::super::source_native_voice_revision::drained_progressive_segment(tail,&json!(epoch),&b["actualRemainderTextSha256"],&b["actualRemainderExpressionSha256"],end-start){return None;}
+ let(_,voice_facts)=s.evidence.original_voice_facts().find(|(r,_)|*r==voice)?;
+ let capture=voice_facts.iter().any(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.epistemic==Epistemic::Observed&&f.sources.as_slice()==[voice]&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"&&f.atom.arguments.first()==Some(&json!(voice))&&f.atom.arguments.get(1).is_some_and(|v|v["actualForegroundPcmCaptureReceipt"]["actualNativeVoiceTurnEpoch"]==epoch&&v["actualForegroundPcmCaptureReceipt"]["microphoneClosureConfirmed"]==true));
+ let recognition=voice_facts.iter().any(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.epistemic==Epistemic::Hypothesis&&f.sources.as_slice()==[voice]&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&f.atom.arguments.first()==Some(&json!(voice))&&f.atom.arguments.get(1).is_some_and(|v|v["actualNativeUtteranceSource"]==owner&&v["actualRecognitionCandidateTextSha256"]==proof["actualOriginalInputSha256"]&&v["actualAcceptedNativeRecognitionDispatch"]==true&&v["speechRecognitionTruthOrGeneralCompetenceEstablished"]==false));if !capture||!recognition{return None;}
+ let matches=retained(s).into_iter().filter(|r|r["actualOriginalUtteranceSource"]==owner&&r["actualReviewedVoiceSourceRoot"]==voice&&r["actualOriginalEphemeralVoicePacketLease"]==lease&&r["actualNativeExpressionReceiptSha256"]==b["actualOriginalFullExpressionSha256"]&&r["actualSpeakableTextSha256"]==b["actualExactFinalSpeakableSha256"]&&r["actualSpeakableByteExtent"]==end).collect::<Vec<_>>();let [old]=matches.as_slice()else{return None;};
+ let ancestry=if old["actualAllNativeProofDeliveryUnitsMapped"]==true{identities(&old["actualContinuationPriorDeliveryIdentities"])}else{BTreeSet::new()};
+ Some((json!({"actualObservedDeviceDeliverySourceRoot":root,"actualOriginalOwnerSource":owner,"actualReviewedVoiceSourceRoot":voice,"actualIndependentPrefixDeviceReceipt":prefix,"actualIndependentRemainderDeviceReceipt":tail,"actualOriginalFullNativeExpressionSha256":b["actualOriginalFullExpressionSha256"],"actualExactFinalSpeakableSha256":b["actualExactFinalSpeakableSha256"],"actualOriginalSourceRoots":roots,"actualBothSeparateSegmentsDrained":true,"heardWordsOrUnderstandingEstablished":false,"newCaptureOrExternalExecutionAuthorized":false}),ancestry))
+}
+pub(super) fn progressive_device_receipts(s:&Interaction)->Vec<Value>{
+ let mut rows=Vec::new();for(root,sha,kind,text,facts)in s.evidence.original_elysium_presence_sources(){
+  if kind!="typed-observation"||root.strip_prefix("reviewed-elysium-presence:")!=Some(sha)||hash(text)!=sha||facts.len()!=1{continue;}
+  let f=&facts[0];if f.atom.predicate!="elysium_actual_native_progressive_voice_delivery_completed"||f.id!=format!("{root}:source:fact")||f.epistemic!=Epistemic::Observed||f.atom.negative||!f.valid.contains(s.time)||f.sources.as_slice()!=[root]{continue;}
+  let Ok(body)=serde_json::from_str::<Value>(text)else{continue;};if f.atom.arguments.as_slice()!=[json!(root),body.clone()]{continue;}
+  if let Some((receipt,_))=completed_progressive(s,root,&body){rows.push(receipt);}
+ }rows
+}
 fn completed_continuation_parents(s:&Interaction)->BTreeSet<DeliveryIdentity>{
  let Some(lease)=s.evidence.source_packet_lease()else{return BTreeSet::new();};
  if !s.source.starts_with("transient:"){return BTreeSet::new();}
@@ -441,6 +470,7 @@ fn completed_continuation_parents(s:&Interaction)->BTreeSet<DeliveryIdentity>{
  for(root,sha,kind,text,facts)in s.evidence.original_elysium_presence_sources(){
   if !root.starts_with("reviewed-elysium-presence:")||kind!="typed-observation"||root.rsplit_once(':').is_none_or(|(_,pin)|pin!=sha)||hash(text)!=sha||facts.len()!=1{continue;}
   let f=&facts[0];let Ok(body)=serde_json::from_str::<Value>(text)else{continue;};
+  if f.atom.predicate=="elysium_actual_native_progressive_voice_delivery_completed"&&f.id==format!("{root}:source:fact")&&f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.valid.contains(s.time)&&f.sources.as_slice()==[root]&&f.atom.arguments.as_slice()==[json!(root),body.clone()]{if let Some((_,parents))=completed_progressive(s,root,&body){complete.extend(parents);}continue;}
   if f.atom.predicate=="elysium_actual_native_text_delivery_completed"&&f.id==format!("{root}:source:fact")&&f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.valid.contains(s.time)&&f.sources.as_slice()==[root]&&f.atom.arguments.as_slice()==[json!(root),body.clone()]{if let Some(parents)=completed_text_parent(s,root,&body){complete.extend(parents);}continue;}
   if f.id!=format!("{root}:source:fact")||f.epistemic!=Epistemic::Observed||f.atom.negative||!f.valid.contains(s.time)||f.atom.predicate!="elysium_actual_native_voice_device_delivery_completed"||f.sources.as_slice()!=[root]||
      f.atom.arguments.as_slice()!=[json!(root),body.clone()]||body["schema"]!="asterion.control.elysium-native-completed-voice-delivery/1"||body["actualOriginalSourcePacketLease"]!=lease||

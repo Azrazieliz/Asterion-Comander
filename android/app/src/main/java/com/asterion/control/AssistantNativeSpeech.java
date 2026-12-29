@@ -23,7 +23,10 @@ final class AssistantNativeSpeech {
         if(result==null||exactSpokenText==null||!"asterion.control.interaction-result/1".equals(result.optString("schema"))||!settledUseful(result))return null;
         JSONObject v=result.optJSONObject("nativeSpeechExpression");
         if(v==null||!"asterion.control.native-semantic-speech-expression/1".equals(v.optString("schema"))||!sha256(result.optString("answer","")).equals(v.optString("actualOriginalAnswerSha256"))||!sha256(exactSpokenText).equals(v.optString("actualSpeakableTextSha256"))||!Boolean.TRUE.equals(v.opt("sourceTextUnchangedForExpression")))return null;
-        String encoded=v.toString();return expressionForText(encoded,exactSpokenText);
+        String encoded=result.optString("nativeSpeechExpressionEncoded","");if(!encoded.isBlank()&&!"null".equals(encoded)){
+            try{JSONObject exact=new JSONObject(encoded);if(!v.toString().equals(exact.toString()))return null;return expressionForText(encoded,exactSpokenText);}catch(Exception invalid){return null;}
+        }
+        return expressionForText(v.toString(),exactSpokenText);
     }
     static boolean distinctConditionalAcousticMeaning(JSONObject result){
         JSONObject source=result==null?null:result.optJSONObject("actualLiveAcousticMeaningComparison");

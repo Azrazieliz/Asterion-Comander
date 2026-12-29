@@ -1009,6 +1009,21 @@ final class ControlNativeCognition {
             if(receipt.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>Math.min(32_768L,Math.max(0,ProjectSourceText.availableHeap()/64)))return null;
             return receipt;
         }
+        /** Native proof is fully closed for the offered semantic unit, not
+         * for the whole still-forming response. Bind the independent offer
+         * to this exact currently authorized source/checkpoint before audio. */
+        String progressiveSpeechOffer(JSONObject original)throws Exception{
+            if(!matches(original)||resourcePaused)return null;
+            JSONObject offer=result.optJSONObject("nativeProgressiveSpeechDelivery"),context=result.optJSONObject("context"),grounding=result.optJSONObject("grounding");
+            if(offer==null||context==null||grounding==null||!"asterion.control.native-progressive-proof-speech-offer/1".equals(offer.optString("schema"))||!Boolean.TRUE.equals(offer.opt("actualNativePrefixPreparationNotDelivery"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||!sourceId.equals(grounding.optString("utteranceSource")))return null;
+            JSONObject proof=offer.getJSONObject("actualExactNativeProofPrefix"),body=proof.getJSONObject("body"),expression=offer.getJSONObject("actualExactPrefixSpeechExpression");
+            String prefix=body.getString("actualExactPrefixText"),hash=NexusLibraryProtocol.hash(prefix.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if(!sourceId.equals(body.optString("actualOriginalOwnerSource"))||!originalTextSha256.equals(body.optString("actualOriginalInputSha256"))||!sourcePacketLease.equals(body.optString("actualSourcePacketLease"))||!context.optString("modelRevision").equals(body.optString("actualNativeModelRevision"))||!hash.equals(body.optString("actualExactPrefixSha256"))||
+                !Boolean.FALSE.equals(body.opt("actualCompleteOriginalObjectiveFulfillmentEstablished"))||!Boolean.FALSE.equals(body.opt("actualDeviceDeliveryOrOwnerUnderstandingEstablished"))||!Boolean.FALSE.equals(body.opt("newCaptureOrExternalExecutionAuthorized"))||AssistantNativeSpeech.expressionForText(expression.toString(),prefix)==null)return null;
+            JSONArray dependencies=context.optJSONArray("sourceDependencies"),roots=body.optJSONArray("actualOriginalSourceRoots"),claims=body.optJSONArray("actualIndependentlyLiveOriginalProofClaims");if(dependencies==null||roots==null||roots.length()==0||claims==null||claims.length()==0)return null;
+            Set<String> live=new java.util.HashSet<>();for(int i=0;i<dependencies.length();i++)live.add(dependencies.getString(i));for(int i=0;i<roots.length();i++)if(!live.contains(roots.getString(i)))return null;
+            return offer.toString();
+        }
         boolean matches(JSONObject original)throws Exception{
             return requestId.equals(original.getString("requestId"))&&objectiveId.equals(original.getString("objectiveId"))&&sourceId.equals(transientSourceIdentity(original))&&
                 originalTextSha256.equals(NexusLibraryProtocol.hash(original.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)))&&sourcePacketLease.equals(original.optString("sourcePacketLease"))&&

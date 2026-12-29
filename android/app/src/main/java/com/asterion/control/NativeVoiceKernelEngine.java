@@ -315,8 +315,8 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             .put("language", language).put("voiceId", voiceId).put("allowExperimental", allowed)
             .put("allowApproximatePronunciation", allowed && allowApproximate);
         if(canonicalDialogue&&allowed&&(readingSource==null||foregroundDialogueReadings))speech.put("allowSourceDialogueLanguageRouting",true).put("sourceDialogueLanguageMemoryBytes",96L<<20);
-        JSONObject expressionPlan=null;
-        if(canonicalDialogue){String admitted=AssistantNativeSpeech.expressionForText(exactExpression,text);if(admitted!=null)try{expressionPlan=new JSONObject(admitted);}catch(Exception unavailable){/* exact text remains available to incumbent synthesis */}}
+        JSONObject expressionPlan=null;String expressionEncoded=null;
+        if(canonicalDialogue){String admitted=AssistantNativeSpeech.expressionForText(exactExpression,text);if(admitted!=null)try{expressionPlan=new JSONObject(admitted);expressionEncoded=admitted;}catch(Exception unavailable){/* exact text remains available to incumbent synthesis */}}
 
         if(readingSource!=null){
             if(!allowed||!allowApproximate||!foregroundDialogueReadings&&!"ja".equals(language)||foregroundDialogueReadings&&!canonicalDialogue)throw new SecurityException("Explicit experimental reading consent required");
@@ -339,7 +339,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         }
         if(synthesisCandidate!=null){if(!allowed)throw new SecurityException("experimental synthesis candidate not selected");synthesisCandidate.apply(speech,voiceId);}
         if(expressionPlan!=null){
-            speech.put("sourceDialogueExpressionPlan",expressionPlan);
+            speech.put("sourceDialogueExpressionPlanEncoded",expressionEncoded).put("sourceDialogueExpressionPlanEncodedSha256",textDigest(expressionEncoded));
             // The exact source candidate remains authoritative. Optional
             // expression cannot overrun the native audio transport extent;
             // the returned actual expression receipt is then absent rather
@@ -348,7 +348,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                 // A multilingual candidate requires the exact canonical
                 // language map, not a single-language reinterpretation.
                 if(foregroundDialogueReadings&&speech.has("readingCandidate")){speech.remove("readingCandidate");speech.remove("explicitForegroundDialogueReadings");}
-                if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576)speech.remove("sourceDialogueExpressionPlan");
+                if(speech.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1_048_576){speech.remove("sourceDialogueExpressionPlanEncoded");speech.remove("sourceDialogueExpressionPlanEncodedSha256");}
             }
         }
         JSONObject result=call(speech);

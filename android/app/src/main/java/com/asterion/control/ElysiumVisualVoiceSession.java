@@ -194,11 +194,13 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private boolean runDialogue(long turn,long token,NativeVoiceRuntime.Dialogue.Reply reply,String input,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,
                                 String acousticRevision,JSONObject interruption,NativeVoiceRuntime.Recognition accepted,boolean resume){
         try{pending=work.submit(()->{
-            String answer=null,nativeLocale="",expression=null,objectiveState="";JSONObject presencePlan=null,acousticClarification=null,frontier=null;boolean waiting=false,fulfilled=false,continuationDelivery=false;
+            String answer=null,nativeLocale="",expression=null,objectiveState="",progressiveFinal=null;JSONObject presencePlan=null,acousticClarification=null,frontier=null;boolean waiting=false,fulfilled=false,continuationDelivery=false;
             BooleanSupplier stop=()->closed||dialogueGeneration.get()!=token||!lease.current();
             java.util.function.Consumer<ElysiumScreenUnderstanding.ProgressPresentation> observer=actual->post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
-                if(!actual.nativePreview().isBlank())view.reply("Provisional source answer:\n"+actual.nativePreview());
+                if(actual.nativeProgressiveSpeechOffer()!=null&&reply.progressive(actual.nativeProgressiveSpeechOffer())){
+                    try{JSONObject offer=new JSONObject(actual.nativeProgressiveSpeechOffer());view.reply(offer.getJSONObject("actualExactNativeProofPrefix").getJSONObject("body").getString("actualExactPrefixText"));}catch(Exception ignored){}
+                }else if(!actual.nativePreview().isBlank())view.reply("Provisional source answer:\n"+actual.nativePreview());
                 view.state(actual.awaitingResources()?"Original source analysis awaits a current resource grant.":actual.label().isBlank()?"Understanding the original utterance and scene…":actual.label());
             });
             try{
@@ -220,7 +222,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         if(frontier!=null)answer=frontier.optString("exactPrompt");
                         if((shown.meaningful()||frontier!=null)&&!shown.exactActionProposal()){
                             nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));
-                            expression=AssistantNativeSpeech.expression(result,answer);presencePlan=ControlAffect.nativePresencePlan(result);
+                            expression=AssistantNativeSpeech.expression(result,answer);presencePlan=ControlAffect.nativePresencePlan(result);JSONObject nativeProgressive=result.optJSONObject("nativeProgressiveSpeechDelivery");if(nativeProgressive!=null&&"asterion.control.native-progressive-proof-speech-final/1".equals(nativeProgressive.optString("schema")))progressiveFinal=nativeProgressive.toString();
                             JSONObject nativeAnswers=result.optJSONObject("answers");
                             if(nativeAnswers!=null&&answer.equals(result.optString("answer","")))acousticClarification=nativeAnswers.optJSONObject("actualNativeConditionalAcousticClarification");
                             continuationDelivery=nativeAnswers!=null&&expression!=null&&answer.equals(result.optString("answer",""))&&Boolean.TRUE.equals(nativeAnswers.opt("actualRetainedProofUnitsReRealized"))&&nativeAnswers.optJSONObject("actualNativeInterruptedDeliveryContinuation")!=null;
@@ -228,7 +230,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                     }
                 }
             }catch(InterruptedException interrupted){Thread.currentThread().interrupt();if(stop.getAsBoolean())return;waiting=lease.resumeAvailable();}catch(Exception unavailable){}
-            String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState;JSONObject exactPresence=presencePlan,exactAcousticClarification=acousticClarification,exactFrontier=frontier;
+            String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState,exactProgressiveFinal=progressiveFinal;JSONObject exactPresence=presencePlan,exactAcousticClarification=acousticClarification,exactFrontier=frontier;
             boolean paused=waiting,exactFulfilled=fulfilled,exactContinuationDelivery=continuationDelivery;
             post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
@@ -248,7 +250,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 view.reply(exact);if(exactAcousticClarification!=null)lease.recordPresentedAcousticClarification(exactAcousticClarification,exact);if(exactFrontier!=null)lease.recordPresentedSemanticFrontier(exactFrontier,exact);
                 if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
                 continuationDeliveryEpoch=exactContinuationDelivery?turn:0;
-                reply.complete(exact,exactLocale,exactExpression,exactFulfilled);
+                reply.completeProgressive(exact,exactLocale,exactExpression,exactFulfilled,exactProgressiveFinal);
             });
         });return true;}catch(RuntimeException rejected){return false;}
     }
@@ -280,6 +282,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             case FAILED,INTERRUPTED,STOPPED -> {
                 retireArticulation();
                 if(continuity.waiting())return;
+                if(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())&&visible()){JSONObject progressive=runtime.completedProgressiveDelivery(epoch);if(progressive!=null)lease.recordCompletedProgressiveVoiceDelivery(progressive,epoch);}
                 if(continuationDeliveryEpoch==epoch&&status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())&&visible()){
                     JSONObject completed=runtime.completedExpressionDelivery(epoch);if(completed!=null)lease.recordCompletedVoiceDelivery(completed,epoch);
                 }
@@ -336,12 +339,13 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
      * existing foreground voice consent remains active for the successor. */
     void interruptReplyAndContinue(){
         NativeVoiceRuntime exact=runtime;if(closed||exact==null||!visible()||!(exact.status().state()==NativeVoiceRuntime.State.SPEAKING||exact.status().state()==NativeVoiceRuntime.State.PROCESSING))return;
-        long turn=epoch;boolean forming=exact.status().state()==NativeVoiceRuntime.State.PROCESSING;NativeVoicePlayback.Presentation played=exact.presentation(turn);
+        long turn=epoch;JSONObject progressive=exact.progressiveInterruption(turn);boolean forming=exact.status().state()==NativeVoiceRuntime.State.PROCESSING||progressive!=null;NativeVoicePlayback.Presentation played=exact.presentation(turn);
         try{
             JSONObject observed=new JSONObject().put("actualPreviousHostVoiceTurnEpoch",turn).put("actualOwnerInterruptionElapsedMs",android.os.SystemClock.elapsedRealtime()).put("actualPlayedFramesAtOwnerInterruption",Math.max(0,played.playedFrames())).put("actualPlaybackSampleRateHz",Math.max(0,played.sampleRate())).put("actualForegroundOwnerInterruptionTap",true).put("actualPreviousReplyFullyHeardEstablished",false).put("wordLevelPlaybackTimingEstablished",false);
             if(forming){
                 String candidate=lease.markInterruptedVoiceInput(turn);if(candidate==null)return;
-                observed.put("actualNativeInterruptedHostStage","forming-response").put("actualInterruptedPriorCandidateInputSha256",candidate);
+                observed.put("actualNativeInterruptedHostStage",progressive==null?"forming-response":"forming-with-progressive-delivery").put("actualInterruptedPriorCandidateInputSha256",candidate);
+                if(progressive!=null){JSONObject boundary=progressive.optJSONObject("actualCurrentSegmentDeviceBoundary");observed.put("actualProgressiveProofDeliveryAtInterruption",progressive).put("actualPlayedFramesAtOwnerInterruption",boundary==null?0:boundary.getLong("actualPlaybackFramePosition")).put("actualPlaybackSampleRateHz",progressive.optInt("actualCurrentSegmentSampleRateHz",0));}
             }else{observed.put("actualNativeInterruptedHostStage","speaking");JSONObject delivery=exact.expressionDelivery(turn);if(delivery!=null)observed.put("actualNativeSemanticExpressionDelivery",delivery);}
             lease.rememberOwnerInterruption(observed);ownerInterruptedEpoch=turn;view.presencePlan(null);
             if(!exact.ownerInterruption(turn,true,true)){ownerInterruptedEpoch=0;lease.unmarkInterruptedVoiceInput(turn);}

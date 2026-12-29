@@ -2916,7 +2916,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // construct no second potentially multi-megabyte JSON clone.
     fn top_value<'a>(compact:bool,checkpoint:&Value,key:&str,value:&'a Value)->&'a Value{if compact&&checkpoint["value"].get(key).is_some(){&Value::Null}else{value}}
     if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed before response delivery".into());}
-    let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,"nativeProgressiveSpeechDelivery":native_progressive_speech_delivery,"nativePresencePlan":native_presence_plan,
+    let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,"nativeSpeechExpressionEncoded":if native_speech_expression.is_null(){Value::Null}else{json!(native_speech_expression.to_string())},"nativeProgressiveSpeechDelivery":native_progressive_speech_delivery,"nativePresencePlan":native_presence_plan,
         "actualLiveAcousticMeaningComparison":if matches!(s.phase.as_str(),"done"|"blocked")&&!s.live_acoustic_source.is_null(){live_ordinary_voice_source::delivery(&s)}else{Value::Null},
         "objectiveComplete":completed,"objectiveOutcome":objective_outcome,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},

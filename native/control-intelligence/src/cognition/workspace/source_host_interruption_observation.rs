@@ -36,7 +36,7 @@ pub(super) fn reopen(s:&Interaction,root:&str)->Option<Value>{
  let pcm=&p.atom.arguments[1]["actualForegroundPcmCaptureReceipt"];let rec=&r.atom.arguments[1];
  let candidate_text=rec["actualRecognitionCandidateText"].as_str().filter(|v|!v.trim().is_empty())?;
  if pcm["actualNativeVoiceTurnEpoch"]!=tap["actualPreviousHostVoiceTurnEpoch"]||pcm["actualCaptureClosedElapsedMs"].as_u64().is_none_or(|v|v>at)||pcm["microphoneClosureConfirmed"]!=true||rec["actualNativeUtteranceSource"]!=owner||rec["actualRecognitionCandidateTextSha256"]!=exact(candidate_text)||rec["actualAcceptedNativeRecognitionDispatch"]!=true||rec["speechRecognitionTruthOrGeneralCompetenceEstablished"]!=false||rec["speakerIdentityEstablished"]!=false{return None;}
- if tap["actualNativeInterruptedHostStage"]=="forming-response"&&tap["actualInterruptedPriorCandidateInputSha256"]!=rec["actualRecognitionCandidateTextSha256"]{return None;}
+ if matches!(tap["actualNativeInterruptedHostStage"].as_str(),Some("forming-response"|"forming-with-progressive-delivery"))&&tap["actualInterruptedPriorCandidateInputSha256"]!=rec["actualRecognitionCandidateTextSha256"]{return None;}
  Some(json!({"actualHostInterruptionBody":body,"actualHostInterruptionSourceRoot":root,"actualPriorReviewedPcm":pcm,"actualPriorAcceptedRecognition":rec,"actualOriginalSourceFactReferences":[fact_ref(voice,p)?,fact_ref(voice,r)?,fact_ref(root,f)?]}))
 }
 pub(super) fn current(s:&Interaction)->Option<Value>{

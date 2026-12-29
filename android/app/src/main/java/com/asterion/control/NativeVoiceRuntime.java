@@ -61,6 +61,9 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             void complete(String text);
             default void complete(String text,String nativeLanguage,String exactExpression){complete(text);}
             default void complete(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled){complete(text,nativeLanguage,exactExpression);}
+            /** Native source proof prefix, not a provisional utterance. */
+            default boolean progressive(String exactNativeOffer){return false;}
+            default void completeProgressive(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled,String exactNativeFinal){complete(text,nativeLanguage,exactExpression,objectiveFulfilled);}
             void failed(String reason);
             default void reviewRequired(){failed("owner_review_required");}
         }
@@ -103,6 +106,13 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     private boolean permission, muted, activeCapture, closed, ended;
     private boolean captureUncertain, listenerFailed;
     private boolean pendingReply;
+    private record ProgressiveOffer(String identity,String text,String language,String expression,String original){}
+    private record FinalReply(String text,String language,String expression,boolean fulfilled,String progressiveFinal){}
+    private ProgressiveOffer progressiveOffer;private NativeId progressiveId;
+    private boolean progressiveInFlight,progressiveRemainder;
+    private FinalReply pendingFinal;
+    private String progressivePrefixDeviceReceipt,progressiveFinalPlan,completedProgressiveReceipt;
+    private long completedProgressiveEpoch;
     private String language = "und", reason = "", replyOrigin = "none";
     private String voiceId = "";
     private boolean experimentalAuthorized;
@@ -131,6 +141,13 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                     if (token != playbackEpoch || !live(epoch)) return;
                     turn = epoch;
                     rememberCompletedExpression(turn,token);
+                    if(progressiveInFlight){
+                        progressivePrefixDeviceReceipt=completedExpressionReceipt;completedExpressionReceipt=null;completedExpressionEpoch=0;
+                        NativeId delivered=progressiveId;progressiveId=null;progressiveInFlight=false;playbackEpoch=0;expressionEpoch=0;expressionPhraseClock=null;
+                        if(delivered!=null)cancellation.execute(()->cancelNative(delivered,"progressive_prefix_drained"));
+                        state=State.PROCESSING;publish(turn);dispatchProgressiveFinalIfReady(turn);return;
+                    }
+                    if(progressiveRemainder){rememberProgressiveCompletion(turn,completedExpressionReceipt);completedExpressionReceipt=null;completedExpressionEpoch=0;progressiveRemainder=false;NativeId delivered=progressiveId;progressiveId=null;if(delivered!=null)cancellation.execute(()->cancelNative(delivered,"progressive_remainder_drained"));}
                 }
                 terminate(turn, State.STOPPED, "completed");
             }
@@ -295,15 +312,26 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                         try { accepted = dialogue.submit(turn, result, new Dialogue.Reply() {
                             @Override public void complete(String text) {complete(text,result.language(),null);}
                             @Override public void complete(String text,String nativeLanguage,String exactExpression) {complete(text,nativeLanguage,exactExpression,true);}
-                            @Override public void complete(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled) {
-                                synchronized (gate) {
-                                    if (!live(turn) || !pendingReply) return;
-                                    try { engine.validateRecognitionForDispatch(id, result); }
-                                    catch (Exception problem) { pendingReply = false; terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
-                                    pendingReply = false;
-                                    replyOrigin = objectiveFulfilled?"canonical_control_dialogue":"canonical_control_dialogue_partial"; publish(turn);
+                            @Override public boolean progressive(String exactNativeOffer){
+                                synchronized(gate){
+                                    if(!live(turn)||!pendingReply||activeCapture||captureUncertain||progressiveOffer!=null||progressiveInFlight)return false;
+                                    ProgressiveOffer offer=validatedProgressiveOffer(exactNativeOffer);if(offer==null)return false;
+                                    try{engine.validateRecognitionForDispatch(id,result);}catch(Exception changed){return false;}
+                                    progressiveOffer=offer;progressiveInFlight=true;replyOrigin="canonical_control_dialogue_progressive";publish(turn);
+                                    return enqueueWork(turn,()->playProgressivePrefix(turn,offer));
                                 }
-                                String locale=canonicalLanguage(nativeLanguage);if(locale.isEmpty()||"und".equals(locale))locale=result.language();final String selectedLocale=locale;enqueueWork(turn, () -> synthesize(turn, text, selectedLocale,exactExpression));
+                            }
+                            @Override public void complete(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled) {completeProgressive(text,nativeLanguage,exactExpression,objectiveFulfilled,null);}
+                            @Override public void completeProgressive(String text,String nativeLanguage,String exactExpression,boolean objectiveFulfilled,String exactNativeFinal){
+                                synchronized(gate){
+                                    if(!live(turn)||!pendingReply)return;
+                                    // The independently accepted recognition session has
+                                    // never been used for progressive output synthesis.
+                                    try{engine.validateRecognitionForDispatch(id,result);}catch(Exception problem){pendingReply=false;terminate(turn,State.FAILED,engineFailure("recognition_authority_retired",problem));return;}
+                                    pendingReply=false;String locale=canonicalLanguage(nativeLanguage);if(locale.isEmpty()||"und".equals(locale))locale=result.language();
+                                    pendingFinal=new FinalReply(text,locale,exactExpression,objectiveFulfilled,exactNativeFinal);
+                                    dispatchProgressiveFinalIfReady(turn);
+                                }
                             }
                             @Override public void reviewRequired(){
                                 synchronized(gate){
@@ -363,6 +391,11 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             final String selected; final boolean experimental,dialogue;
             synchronized (gate) { selected = voiceId; experimental = experimentalAuthorized;dialogue=replyOrigin.startsWith("canonical_control_dialogue"); }
             Format format = dialogue?engine.beginDialogueSpeech(id,text,selectedLanguage,selected,experimental,exactExpression):engine.beginSpeech(id,text,selectedLanguage,selected,experimental);
+            streamSpeech(turn,id,format);
+        } catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("native_synthesis_failed", problem)); }
+    }
+
+    private void streamSpeech(long turn,NativeId id,Format format)throws Exception{
             long output;
             synchronized (gate) {
                 if (!live(turn)) return;
@@ -387,8 +420,100 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                     if (chunk != null && chunk.pcm() != null) java.util.Arrays.fill(chunk.pcm(), (short) 0);
                 }
             }
-        } catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("native_synthesis_failed", problem)); }
     }
+    private static String textPin(String text)throws Exception{return NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+    private static ProgressiveOffer validatedProgressiveOffer(String encoded){
+        if(encoded==null)return null;try{
+            org.json.JSONObject offer=new org.json.JSONObject(encoded),proof=offer.getJSONObject("actualExactNativeProofPrefix"),body=proof.getJSONObject("body"),expression=offer.getJSONObject("actualExactPrefixSpeechExpression");
+            String id=proof.getString("digest"),text=body.getString("actualExactPrefixText"),language=canonicalLanguage(body.getString("actualOriginalNativeResponseLanguage"));String expressionEncoded=offer.getString("actualExactPrefixSpeechExpressionEncoded");if(!expression.toString().equals(new org.json.JSONObject(expressionEncoded).toString())||!textPin(expressionEncoded).equals(offer.optString("actualPrefixExpressionSha256")))return null;
+            if(!"asterion.control.native-progressive-proof-speech-offer/1".equals(offer.optString("schema"))||!"asterion.control.native-progressive-proof-prefix/1".equals(body.optString("schema"))||!id.matches("[a-f0-9]{64}")||language.isEmpty()||"und".equals(language)||text.isBlank()||!textPin(text).equals(body.optString("actualExactPrefixSha256"))||text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length!=body.optInt("actualExactPrefixUtf8Bytes",-1)||!Boolean.FALSE.equals(body.opt("actualCompleteOriginalObjectiveFulfillmentEstablished"))||!Boolean.FALSE.equals(body.opt("actualDeviceDeliveryOrOwnerUnderstandingEstablished"))||!Boolean.FALSE.equals(body.opt("newCaptureOrExternalExecutionAuthorized"))||AssistantNativeSpeech.expressionForText(expressionEncoded,text)==null)return null;
+            return new ProgressiveOffer(id,text,language,expressionEncoded,encoded);
+        }catch(Exception invalid){return null;}
+    }
+    /** Separate synthesis-only native session: no microphone or accepted
+     * recognizer retirement. The original source is revalidated again
+     * before final response dispatch. */
+    private void playProgressivePrefix(long turn,ProgressiveOffer offer){
+        NativeId opened=null;boolean began=false;
+        try{
+            synchronized(gate){if(!live(turn)||!progressiveInFlight||progressiveOffer!=offer)return;}
+            opened=engine.openSynthesis(offer.language());
+            final String selected;final boolean experimental;
+            synchronized(gate){if(!live(turn)||progressiveOffer!=offer){cancelNative(opened,"progressive_source_retired");return;}progressiveId=opened;selected=voiceId;experimental=experimentalAuthorized;}
+            Format format=engine.beginDialogueSpeech(opened,offer.text(),offer.language(),selected,experimental,offer.expression());
+            if(format.exactPhraseClock()==null)throw new IllegalStateException("E_PROGRESSIVE_EXPRESSION: exact planned source phrase extent unavailable");
+            org.json.JSONObject clock=new org.json.JSONObject(format.exactPhraseClock());
+            if(!textPin(offer.text()).equals(clock.optString("actualSpeakableTextSha256"))||!new org.json.JSONObject(offer.original()).optString("actualPrefixExpressionSha256").equals(clock.optString("actualExpressionReceiptSha256")))throw new IllegalStateException("E_PROGRESSIVE_EXPRESSION: exact source phrase changed");
+            began=true;streamSpeech(turn,opened,format);
+        }catch(Exception problem){
+            if(began){terminate(turn,State.FAILED,engineFailure("native_progressive_synthesis_failed",problem));return;}
+            synchronized(gate){if(live(turn)&&progressiveOffer==offer){progressiveId=null;progressiveInFlight=false;progressiveOffer=null;state=State.PROCESSING;publish(turn);dispatchProgressiveFinalIfReady(turn);}}
+            if(opened!=null)cancelNative(opened,"unavailable_exact_progressive_expression");
+        }
+    }
+    private void dispatchProgressiveFinalIfReady(long turn){
+        if(!live(turn)||progressiveInFlight||pendingFinal==null)return;
+        FinalReply finalReply=pendingFinal;pendingFinal=null;String text=finalReply.text(),expression=finalReply.expression();
+        replyOrigin=finalReply.fulfilled()?"canonical_control_dialogue":"canonical_control_dialogue_partial";
+        // Skip a prefix only after the actual device drains every planned
+        // source phrase and the final native response independently binds
+        // identical full prefix + source-exact remainder. Otherwise use the
+        // ordinary full final reply; never guess an overlapping suffix.
+        if(progressiveOffer!=null&&progressivePrefixDeviceReceipt!=null&&finalReply.progressiveFinal()!=null)try{
+            org.json.JSONObject finalPlan=new org.json.JSONObject(finalReply.progressiveFinal()),prior=finalPlan.getJSONObject("actualPriorOffer"),q=prior.getJSONObject("actualExactNativeProofPrefix"),completed=new org.json.JSONObject(progressivePrefixDeviceReceipt);
+            byte[] full=text.getBytes(java.nio.charset.StandardCharsets.UTF_8),prefix=progressiveOffer.text().getBytes(java.nio.charset.StandardCharsets.UTF_8);int start=finalPlan.optInt("actualExactFinalRemainderFromByte",-1);
+            String suffix=finalPlan.optString("actualExactRemainderText");org.json.JSONObject suffixExpression=finalPlan.optJSONObject("actualExactRemainderSpeechExpression");String suffixEncoded=finalPlan.optString("actualExactRemainderSpeechExpressionEncoded","");
+            org.json.JSONObject binding=finalPlan.getJSONObject("actualNativeFinalDeliveryBinding");
+            boolean match="asterion.control.native-progressive-speech-final/1".equals(finalPlan.optString("schema"))&&"asterion.control.native-progressive-speech-final-binding/1".equals(binding.optString("schema"))&&progressiveOffer.identity().equals(binding.optString("actualOriginalProofPrefixDigest"))&&textPin(text).equals(binding.optString("actualExactFinalSpeakableSha256"))&&textPin(progressiveOffer.text()).equals(binding.optString("actualExactPrefixSha256"))&&textPin(suffix).equals(binding.optString("actualRemainderTextSha256"))&&start==binding.optInt("actualExactFinalRemainderFromByte",-1)&&full.length==binding.optInt("actualFullFinalSourceByteExtent",-1)&&binding.optString("actualPrefixExpressionSha256").equals(completed.optString("actualNativeExpressionReceiptSha256"))&&(suffix.isEmpty()||suffixExpression!=null&&suffixExpression.toString().equals(new org.json.JSONObject(suffixEncoded).toString())&&textPin(suffixEncoded).equals(binding.optString("actualRemainderExpressionSha256")))&&Boolean.FALSE.equals(finalPlan.opt("actualCompleteFinalResponseSupersedesProgressivePrefix"))&&Boolean.TRUE.equals(finalPlan.opt("actualPriorDeliveryNotAssumed"))&&Boolean.FALSE.equals(finalPlan.opt("newCaptureOrExternalExecutionAuthorized"))&&progressiveOffer.identity().equals(q.optString("digest"))&&textPin(text).equals(finalPlan.optString("actualExactFinalSpeakableSha256"))&&
+                finalPlan.optInt("actualExactFinalPrefixThroughByte",-1)==prefix.length&&start>=prefix.length&&start<=full.length&&full.length>=prefix.length&&java.util.Arrays.equals(prefix,java.util.Arrays.copyOf(full,prefix.length))&&new String(full,prefix.length,start-prefix.length,java.nio.charset.StandardCharsets.UTF_8).isBlank()&&java.util.Arrays.equals(suffix.getBytes(java.nio.charset.StandardCharsets.UTF_8),java.util.Arrays.copyOfRange(full,start,full.length))&&
+                textPin(progressiveOffer.text()).equals(completed.optString("actualSpeakableTextSha256"))&&completed.optLong("actualRenderedSourceByteBoundary",-1)==prefix.length;
+            if(match&&(suffix.isEmpty()||suffixExpression!=null&&AssistantNativeSpeech.expressionForText(suffixEncoded,suffix)!=null)){
+                progressiveFinalPlan=finalReply.progressiveFinal();if(suffix.isEmpty()){rememberProgressiveCompletion(turn,null);publish(turn);enqueueWork(turn,()->terminate(turn,State.STOPPED,"completed"));return;}
+                progressiveRemainder=true;publish(turn);final String expectedExpression=binding.getString("actualRemainderExpressionSha256");enqueueWork(turn,()->playProgressiveRemainder(turn,finalReply,suffix,suffixEncoded,expectedExpression));return;
+            }
+        }catch(Exception invalid){/* actual final full utterance remains the independent fallback */}
+        final String selectedText=text,selectedExpression=expression;publish(turn);enqueueWork(turn,()->synthesize(turn,selectedText,finalReply.language(),selectedExpression));
+    }
+    /** The remainder also gets a separate exact synthesis session. If its
+     * independent phrase-clock admission fails before any output, the intact
+     * original final response still has its original accepted source session. */
+    private void playProgressiveRemainder(long turn,FinalReply full,String suffix,String expression,String expected){
+        NativeId opened=null;boolean began=false;
+        try{
+            synchronized(gate){if(!live(turn)||!progressiveRemainder)return;}
+            opened=engine.openSynthesis(full.language());String voice;boolean experimental;
+            synchronized(gate){if(!live(turn)||!progressiveRemainder){cancelNative(opened,"progressive_remainder_retired");return;}progressiveId=opened;voice=voiceId;experimental=experimentalAuthorized;}
+            Format format=engine.beginDialogueSpeech(opened,suffix,full.language(),voice,experimental,expression);
+            if(format.exactPhraseClock()==null)throw new IllegalStateException("E_PROGRESSIVE_EXPRESSION: remainder phrase clock unavailable");
+            org.json.JSONObject clock=new org.json.JSONObject(format.exactPhraseClock());
+            if(!textPin(suffix).equals(clock.optString("actualSpeakableTextSha256"))||!expected.equals(clock.optString("actualExpressionReceiptSha256")))throw new IllegalStateException("E_PROGRESSIVE_EXPRESSION: remainder phrase clock changed");
+            began=true;streamSpeech(turn,opened,format);
+        }catch(Exception invalid){
+            if(began){terminate(turn,State.FAILED,engineFailure("native_progressive_remainder_failed",invalid));return;}
+            synchronized(gate){if(live(turn)&&progressiveRemainder){progressiveId=null;progressiveRemainder=false;progressiveFinalPlan=null;state=State.PROCESSING;publish(turn);enqueueWork(turn,()->synthesize(turn,full.text(),full.language(),full.expression()));}}
+            if(opened!=null)cancelNative(opened,"unavailable_exact_progressive_remainder");
+        }
+    }
+    private void rememberProgressiveCompletion(long turn,String remainderReceipt){
+        completedProgressiveEpoch=0;completedProgressiveReceipt=null;
+        if(progressiveOffer==null||progressivePrefixDeviceReceipt==null||progressiveFinalPlan==null)return;try{
+            org.json.JSONObject finalPlan=new org.json.JSONObject(progressiveFinalPlan),prefix=new org.json.JSONObject(progressivePrefixDeviceReceipt);String suffix=finalPlan.getString("actualExactRemainderText");org.json.JSONObject tail=remainderReceipt==null?null:new org.json.JSONObject(remainderReceipt);
+            if(!suffix.isEmpty()&&(tail==null||!textPin(suffix).equals(tail.optString("actualSpeakableTextSha256"))||tail.optLong("actualRenderedSourceByteBoundary",-1)!=suffix.getBytes(java.nio.charset.StandardCharsets.UTF_8).length))return;
+            completedProgressiveReceipt=new org.json.JSONObject().put("schema","asterion.control.native-observed-progressive-expression-delivery/1").put("actualNativeProgressiveFinalBinding",finalPlan.getJSONObject("actualNativeFinalDeliveryBinding"))
+                .put("actualObservedPrefixDeviceReceipt",prefix).put("actualObservedRemainderDeviceReceipt",tail==null?org.json.JSONObject.NULL:tail).put("actualPlaybackSourceHostTurnEpoch",turn)
+                .put("actualBothExactNativeSourceSegmentsDrained",true).put("ownerReadOrUnderstoodEstablished",false).put("newCaptureOrExternalExecutionAuthorized",false).toString();completedProgressiveEpoch=turn;
+        }catch(Exception invalid){completedProgressiveEpoch=0;completedProgressiveReceipt=null;}
+    }
+    public org.json.JSONObject completedProgressiveDelivery(long turn){synchronized(gate){try{return turn==epoch&&turn==completedProgressiveEpoch&&state==State.STOPPED&&"completed".equals(reason)&&completedProgressiveReceipt!=null?new org.json.JSONObject(completedProgressiveReceipt):null;}catch(Exception invalid){return null;}}}
+    public org.json.JSONObject progressiveInterruption(long turn){synchronized(gate){try{
+        if(turn!=epoch||progressiveOffer==null||!live(turn)||!progressiveInFlight&&!progressiveRemainder&&!pendingReply)return null;
+        org.json.JSONObject actual=expressionDelivery(turn),offer=new org.json.JSONObject(progressiveOffer.original()),proof=offer.getJSONObject("actualExactNativeProofPrefix"),body=proof.getJSONObject("body");if(actual==null&&progressivePrefixDeviceReceipt==null)return null;
+        org.json.JSONObject binding=progressiveFinalPlan==null?null:new org.json.JSONObject(progressiveFinalPlan).optJSONObject("actualNativeFinalDeliveryBinding");
+        return new org.json.JSONObject().put("schema","asterion.control.observed-progressive-proof-host-interruption/1").put("actualOriginalProofPrefixDigest",proof.getString("digest")).put("actualOriginalOwnerSource",body.getString("actualOriginalOwnerSource")).put("actualOriginalInputSha256",body.getString("actualOriginalInputSha256")).put("actualOriginalSourcePacketLease",body.getString("actualSourcePacketLease")).put("actualOriginalSourcePacketGeneration",body.getLong("actualSourcePacketGeneration")).put("actualExactPrefixSha256",body.getString("actualExactPrefixSha256")).put("actualExactPrefixUtf8Bytes",body.getLong("actualExactPrefixUtf8Bytes")).put("actualPrefixExpressionSha256",offer.getString("actualPrefixExpressionSha256")).put("actualOriginalProofSourceRoots",body.getJSONArray("actualOriginalSourceRoots"))
+            .put("actualEarlierPrefixDeviceReceipt",progressivePrefixDeviceReceipt==null?org.json.JSONObject.NULL:new org.json.JSONObject(progressivePrefixDeviceReceipt)).put("actualCurrentSegmentDeviceBoundary",actual==null?org.json.JSONObject.NULL:actual)
+            .put("actualCurrentSegmentSampleRateHz",actual==null?0:playback.presentation().sampleRate()).put("actualCurrentProgressiveSegment",progressiveRemainder?"remainder":progressiveInFlight?"prefix":"between-segments").put("actualOriginalNativeFinalBinding",binding==null?org.json.JSONObject.NULL:binding)
+            .put("actualNativeObjectiveOrOwnerUnderstandingEstablished",false).put("newCaptureOrExternalExecutionAuthorized",false);
+    }catch(Exception invalid){return null;}}}
 
     /** Reject an invalid chunk before it can enter any device queue. */
     static long validateChunk(Chunk chunk, Format format, long expectedSample, int maximumSamples) {
@@ -538,6 +663,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             if (captureUncertain) throw new IllegalStateException("Microphone stop is unverified; device recovery required");
             epoch=HOST_TURN_EPOCH.updateAndGet(value->Math.addExact(value,1L)); completedExpressionEpoch=0;completedExpressionReceipt=null; language = selectedLanguage; reason = ""; replyOrigin = "none";
             ended = false; pendingReply = false; queuedInputSamples = 0; nativeId = null; playbackEpoch = 0; inputSource = null;
+            progressiveOffer=null;progressiveId=null;progressiveInFlight=false;progressiveRemainder=false;pendingFinal=null;progressivePrefixDeviceReceipt=null;progressiveFinalPlan=null;completedProgressiveReceipt=null;completedProgressiveEpoch=0;
             return epoch;
         }
     }
@@ -607,15 +733,16 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         }
     }
     private void terminate(long turn, State terminal, String why) {
-        final NativeId retired; final long output;
+        final NativeId retired,retiredProgressive; final long output;
         synchronized (gate) {
             if (!live(turn)) return;
-            retired = nativeId; nativeId = null; output = playbackEpoch; playbackEpoch = 0;expressionEpoch=0;expressionPhraseClock=null;
+            retired = nativeId; nativeId = null;retiredProgressive=progressiveId;progressiveId=null;progressiveInFlight=false;pendingFinal=null; output = playbackEpoch; playbackEpoch = 0;expressionEpoch=0;expressionPhraseClock=null;
             state = terminal; reason = why; ended = true; pendingReply = false;retiringEpoch=turn;
             // Do not publish a terminal state with a fictional closed mic or
             // drained speaker. The epoch is already fenced; retain the last
             // observed device state until the physical stop returns.
             if (retired != null) cancellation.execute(() -> cancelNative(retired, why));
+            if(retiredProgressive!=null)cancellation.execute(()->cancelNative(retiredProgressive,why));
         }
         try {
             if (!stopCapture(turn)) {
