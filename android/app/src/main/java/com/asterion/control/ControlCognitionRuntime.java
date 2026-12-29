@@ -3235,15 +3235,19 @@ public final class ControlCognitionRuntime {
         JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>(),matchedProjections=new java.util.HashSet<>();boolean image=false;
         if(sources.length()==0)throw new SecurityException("elysium_visual_original_source_missing");
         JSONObject originalRaster=sources.getJSONObject(0);String originalRoot=originalRaster.getString("sourceRoot"),originalRevision=originalRaster.getString("sourceRevision");
-        if(!"local-image-measurement".equals(originalRaster.getString("kind"))||!originalRoot.equals("reviewed-image:"+originalRevision))throw new SecurityException("elysium_visual_original_source_scope");
-        ControlSourceVisualObjectiveEvidence.Binding binding=ControlSourceVisualObjectiveEvidence.screenBinding(originalRaster);
+        boolean noScreen=original.optBoolean("actualForegroundConversationWithoutVisualCapture",false);
+        if(noScreen){
+            if(!original.has("sourcePacketLease")||original.optBoolean("actualLiveObservationScopeRequested")||!ElysiumScreenUnderstanding.foregroundConversationCurrent(original.getString("conversation_id"),originalRaster))throw new SecurityException("elysium_foreground_conversation_source_scope");
+        }else if(!"local-image-measurement".equals(originalRaster.getString("kind"))||!originalRoot.equals("reviewed-image:"+originalRevision))throw new SecurityException("elysium_visual_original_source_scope");
+        ControlSourceVisualObjectiveEvidence.Binding binding=noScreen?null:ControlSourceVisualObjectiveEvidence.screenBinding(originalRaster);
         java.util.ArrayList<ControlSourceVisualObjectiveEvidence.PairBinding> pairBindings=new java.util.ArrayList<>();java.util.HashSet<String> expectedPairProjections=new java.util.HashSet<>(),matchedPairProjections=new java.util.HashSet<>();
         for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);if(!"local-preview-temporal-measurement".equals(source.optString("kind"))||!source.optString("sourceRoot").equals("reviewed-preview:"+source.optString("sourceRevision")))continue;
+            if(noScreen)throw new SecurityException("elysium_foreground_no_visual_capture_scope");
             var p=ControlSourceVisualObjectiveEvidence.previewPairBinding(source);for(String r:p.projectionRoots()){if(binding.projectionRoots().contains(r)||!expectedPairProjections.add(r))throw new SecurityException("elysium_duplicate_semantic_preview_scope");}pairBindings.add(p);}
         for(int i=0;i<sources.length();i++){
             JSONObject source=sources.getJSONObject(i);String root=source.getString("sourceRoot"),revision=source.getString("sourceRevision"),kind=source.getString("kind");
-            boolean raster=i==0&&root.equals(originalRoot),pair="local-preview-temporal-measurement".equals(kind)&&root.equals("reviewed-preview:"+revision),tracker="local-preview-temporal-measurement".equals(kind)&&root.startsWith("reviewed-screen-tracker:")&&ControlScreenTrackingEvidence.valid(source,originalRoot),
-                nativeProjection=i>0&&ControlSourceVisualObjectiveEvidence.verifyBoundScreenProjection(source,binding),pairProjection=false,voice=i>0&&root.startsWith("reviewed-elysium-voice:")&&ElysiumReviewedVoiceSource.valid(source,originalRoot,priorTurns,ControlNativeCognition.transientSourceIdentity(original),original.getString("text"));
+            boolean raster=i==0&&root.equals(originalRoot),pair=!noScreen&&"local-preview-temporal-measurement".equals(kind)&&root.equals("reviewed-preview:"+revision),tracker=!noScreen&&"local-preview-temporal-measurement".equals(kind)&&root.startsWith("reviewed-screen-tracker:")&&ControlScreenTrackingEvidence.valid(source,originalRoot),
+                nativeProjection=!noScreen&&i>0&&ControlSourceVisualObjectiveEvidence.verifyBoundScreenProjection(source,binding),pairProjection=false,voice=i>0&&root.startsWith("reviewed-elysium-voice:")&&ElysiumReviewedVoiceSource.valid(source,originalRoot,priorTurns,ControlNativeCognition.transientSourceIdentity(original),original.getString("text"));
             if(i>0&&expectedPairProjections.contains(root))for(var p:pairBindings)if(ControlSourceVisualObjectiveEvidence.verifyBoundPreviewProjection(source,p)){pairProjection=true;break;}
             boolean character=i>0&&"document".equals(kind)&&root.equals("reviewed-elysium-character:"+revision)&&revision.equals(source.opt("sourceSha256"))&&
                 "Elysium owner-reviewed character Knowledge description".equals(source.opt("label"))&&ElysiumScreenUnderstanding.characterKnowledgeCurrent(original.getString("conversation_id"),root)&&
@@ -3260,9 +3264,17 @@ public final class ControlCognitionRuntime {
             JSONObject body=new JSONObject(source.getString("text"));if(!roots.contains(body.getString("exactOwnerReviewedCharacterDocumentSource")))throw new SecurityException("elysium_character_representation_document_scope_changed");
         }}
         for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);if(!source.getString("sourceRoot").startsWith("reviewed-elysium-presence:"))continue;JSONArray deps=new JSONObject(source.getString("text")).getJSONArray("actualSourceRoots");if(deps.length()==0)throw new SecurityException("empty native initiative display scope");for(int j=0;j<deps.length();j++)if(!roots.contains(deps.getString(j))&&!priorTurns.contains(deps.getString(j)))throw new SecurityException("native initiative display dependency retired");}
-        validateElysiumPreviewEndpointContinuity(sources,originalRoot,pairBindings);
-        validateElysiumVoiceVisualClockScope(sources,originalRoot);
-        if(!matchedProjections.equals(binding.projectionRoots())||!matchedPairProjections.equals(expectedPairProjections))throw new SecurityException("elysium_visual_native_review_scope_changed");
+        if(noScreen){
+            JSONObject anchor=new JSONObject(originalRaster.getString("text"));long opened=anchor.getLong("actualForegroundConversationOpenedElapsedMs");
+            java.util.HashSet<String> voiceTurns=new java.util.HashSet<>(),pcmIdentities=new java.util.HashSet<>();
+            for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);if(!source.optString("sourceRoot").startsWith("reviewed-elysium-voice:"))continue;
+                JSONObject body=new JSONObject(source.getString("text")),pcm=body.getJSONObject("actualForegroundPcmCaptureReceipt"),rec=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");
+                if(!"local-voice-measurement".equals(source.optString("kind"))||!originalRoot.equals(body.optString("actualForegroundConversationSourceRoot"))||body.optLong("actualForegroundConversationOpenedElapsedMs",-1)!=opened||!voiceTurns.add(rec.getString("actualNativeUtteranceSource"))||!pcmIdentities.add(pcm.getString("actualPcm16LittleEndianSha256")+":"+pcm.getLong("actualNativeVoiceTurnEpoch"))||pcm.getLong("actualCaptureClosedElapsedMs")>android.os.SystemClock.elapsedRealtime())throw new SecurityException("elysium_foreground_voice_source_scope");
+            }
+        }else{
+            validateElysiumPreviewEndpointContinuity(sources,originalRoot,pairBindings);validateElysiumVoiceVisualClockScope(sources,originalRoot);
+            if(!matchedProjections.equals(binding.projectionRoots())||!matchedPairProjections.equals(expectedPairProjections))throw new SecurityException("elysium_visual_native_review_scope_changed");
+        }
         if(!image)throw new SecurityException("elysium_visual_context_changed");
         if(cancelled.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
         JSONObject priorPin=context==null?null:context.optJSONObject("screenLanguagePin"),selected=null;

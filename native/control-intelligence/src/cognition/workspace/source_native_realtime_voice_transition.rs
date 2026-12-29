@@ -33,7 +33,7 @@ pub(super) fn current_context(s:&Interaction)->Value{
  if a==b{return Value::Null;}
  let mut records=Vec::new();
  for root in [a,b]{
-  let Some((_,facts))=s.evidence.original_visual_facts().find(|(k,_)|*k==root)else{return Value::Null;};
+  let Some((_,facts))=s.evidence.original_voice_facts().find(|(k,_)|*k==root)else{return Value::Null;};
   let Some(p)=facts.iter().find(|f|row_live(f,root,s)&&f.epistemic==crate::cognition::semantic::Epistemic::Observed&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt")else{return Value::Null;};
   let Some(r)=facts.iter().find(|f|row_live(f,root,s)&&f.epistemic==crate::cognition::semantic::Epistemic::Hypothesis&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt")else{return Value::Null;};
   let body=&p.atom.arguments[1];let pcm=&body["actualForegroundPcmCaptureReceipt"];let rec=&r.atom.arguments[1];
@@ -43,7 +43,7 @@ pub(super) fn current_context(s:&Interaction)->Value{
   records.push((body,pcm,rec,pr,rr));
  }
  let (ap,ac,ar,arp,arr)=&records[0];let(bp,bc,br,brp,brr)=&records[1];
- if !["actualCaptureGeneration","reviewedFrozenOriginalRasterRoot","actualFrozenPreviewElapsedMs","actualNativeWidth","actualNativeHeight"].iter().all(|k|!ap[*k].is_null()&&ap[*k]==bp[*k])||
+ if !super::super::source_native_voice_revision::same_foreground_scope(ap,bp)||
   ac["actualNativeVoiceTurnEpoch"]!=interruption["actualPreviousHostVoiceTurnEpoch"]||ar["actualRecognitionCandidateTextSha256"]!=interruption["actualInterruptedPriorCandidateInputSha256"]||
   ar["actualNativeUtteranceSource"]==s.source||br["actualNativeUtteranceSource"]!=s.source||br["actualRecognitionCandidateText"]!=s.text||
   ac["actualCaptureClosedElapsedMs"].as_u64().is_none_or(|t|t>at)||bc["actualCaptureOpenedElapsedMs"].as_u64().is_none_or(|t|t<at){return Value::Null;}
@@ -111,7 +111,7 @@ fn retained_records(s:&Interaction)->Vec<Value>{
   // only its actual independently accepted source receipt can supply that
   // source identity, not caller-provided historical text.
   let mut current_roots=live.clone();let Some(references)=w["actualOriginalSourceFactReferences"].as_array().filter(|v|v.len()==4)else{continue;};let mut valid=true;
-  for r in references{let Some(root)=r["sourceRoot"].as_str()else{valid=false;break;};let Some((_,facts))=s.evidence.original_visual_facts().find(|(k,_)|*k==root)else{valid=false;break;};let Some(f)=facts.iter().find(|f|row_live(f,root,s)&&reference(root,f).as_ref()==Some(r))else{valid=false;break;};
+  for r in references{let Some(root)=r["sourceRoot"].as_str()else{valid=false;break;};let Some((_,facts))=s.evidence.original_voice_facts().find(|(k,_)|*k==root)else{valid=false;break;};let Some(f)=facts.iter().find(|f|row_live(f,root,s)&&reference(root,f).as_ref()==Some(r))else{valid=false;break;};
    if f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"{let rec=&f.atom.arguments[1];if let Some(source)=rec["actualNativeUtteranceSource"].as_str().filter(|v|v.starts_with("transient:")&&rec["actualAcceptedNativeRecognitionDispatch"]==true){current_roots.insert(source.to_owned());}}
   }
   if !valid||w["actualOriginalSourceRoots"].as_array().is_none_or(|v|v.is_empty()||v.iter().any(|r|r.as_str().is_none())){continue;}
@@ -142,7 +142,7 @@ pub(super) fn context(s:&Interaction)->Value{
 }
 fn prior_text<'a>(s:&'a Interaction,w:&Value)->Option<(&'a str,&'a str)>{
  let root=w["actualPreviousReviewedVoiceSourceRoot"].as_str()?;
- let(_,facts)=s.evidence.original_visual_facts().find(|(k,_)|*k==root)?;
+ let(_,facts)=s.evidence.original_voice_facts().find(|(k,_)|*k==root)?;
  let f=facts.iter().find(|f|row_live(f,root,s)&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt")?;
  let body=&f.atom.arguments[1];let text=body["actualRecognitionCandidateText"].as_str()?;
  if w["actualExactPreviousRecognitionCandidateSha256"]!=exact(text){return None;}Some((text,body["actualRecognitionLanguage"].as_str().unwrap_or("auto")))

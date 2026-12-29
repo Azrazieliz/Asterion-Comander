@@ -29,7 +29,7 @@ pub(super) fn resume_interrupted_native_delivery(s:&mut Interaction,witness:&Val
   if witness["operation"]!="continue"||witness["acquiredOperationWitnesses"]["continue"].is_null()||witness["actualInterruptedNativeSemanticDelivery"]["actualInterruptedNativeSemanticFrontierDigest"]!=context["actualInterruptedNativeSemanticFrontierDigest"]{return Ok(false);}
   let mut labels=Vec::new();for row in context["actualCompetingInterruptedOriginalObjectives"].as_array().into_iter().flatten(){
    let(Some(root),Some(original))=(row["actualPreviousReviewedVoiceSourceRoot"].as_str(),row["actualOriginalInterruptedGoalSource"].as_str())else{continue;};
-   let Some((_,facts))=s.evidence.original_visual_facts().find(|(r,_)|*r==root)else{continue;};
+   let Some((_,facts))=s.evidence.original_voice_facts().find(|(r,_)|*r==root)else{continue;};
    if let Some(text)=facts.iter().filter(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt").filter_map(|f|f.atom.arguments.get(1)).find(|v|v["actualAcceptedNativeRecognitionDispatch"]==true&&v["actualNativeUtteranceSource"]==original).and_then(|v|v["actualRecognitionCandidateText"].as_str().filter(|text|v["actualRecognitionCandidateTextSha256"]==hash(text))){labels.push(text.to_owned());}
   }
   let language=witness["sourceLanguage"].as_str().unwrap_or("en");let intro=match language{"fr"=>"Plusieurs échanges ont été interrompus. Lequel souhaitez-vous reprendre ?","de"=>"Mehrere Gesprächsthemen wurden unterbrochen. Welches möchtest du fortsetzen?","ja"=>"中断された話題が複数あります。どの話題を続けますか？",_=>"Several exchanges were interrupted. Which would you like to continue?"};

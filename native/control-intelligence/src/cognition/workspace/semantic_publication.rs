@@ -227,6 +227,7 @@ fn scoped_publication_content(s:&Interaction)->Result<(Vec<Value>,Vec<Value>),St
             }
         }
     }
+ }
  let mut sections=Vec::new();let mut trace=Vec::new();let mut seen=BTreeSet::new();
  for ([start,end],rows) in groups{
     let raw=&s.text[start..end];let mut paragraphs=Vec::new();let mut items=Vec::new();

@@ -2,6 +2,15 @@
 //! candidate. Previous partial text can be revised or discarded; source
 //! authority remains the independently admitted final PCM/recognition pair.
 use super::*;
+/// Compare two exact foreground acoustic sources without inventing image
+/// identities for a conversation which never selected a screen.
+pub(super) fn same_foreground_scope(a:&Value,b:&Value)->bool{
+ let schema="asterion.control.elysium-reviewed-foreground-voice-source/2";
+ if a["schema"]==schema||b["schema"]==schema{
+  return a["schema"]==schema&&b["schema"]==schema&&a["actualNoScreenObservationSelected"]==true&&b["actualNoScreenObservationSelected"]==true&&["actualForegroundConversationSourceRoot","actualForegroundConversationOpenedElapsedMs"].iter().all(|k|!a[*k].is_null()&&a[*k]==b[*k]);
+ }
+ ["actualCaptureGeneration","reviewedFrozenOriginalRasterRoot","actualFrozenPreviewElapsedMs","actualNativeWidth","actualNativeHeight"].iter().all(|k|!a[*k].is_null()&&a[*k]==b[*k])
+}
 fn pin(v:&Value)->bool{v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|v|v.is_ascii_hexdigit()))}
 /// Revalidate candidate-text byte ranges, actual accepted-model alignment
 /// spans and exact rational PCM projection. These are conditional acoustic

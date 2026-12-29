@@ -63,7 +63,7 @@ pub(super) fn propose(snapshot:&Value,index:&Value,objective:&str,memory:u64,b:&
  for (from,links) in &edges{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original Rust typed dependency repair".into());}
   let Some(caller)=symbols.get(from).filter(|s|s.language=="rust"&&original_production(&s.path)&&!sensitive(s)&&s.raw["parent"].is_null())else{continue;};
-  let source=file(snapshot,&caller.path)?;let caller_fn=match rust_function(snapshot,caller){Ok(v)=>v,Err(_)=>continue;};
+  let source=file(snapshot,&caller.path)?;let caller_fn=match rust_function(snapshot,caller){Ok(v)=>v,Err(_)=>continue,};
   let mut visitor=Calls{rows:Vec::new(),shadowed:BTreeMap::new(),has_macro:false};visitor.visit_block(&caller_fn.block);
   // A macro can introduce a shadowing binding or a call not represented by
   // the original source index. Leave that function unresolved, never guess.
@@ -74,7 +74,7 @@ pub(super) fn propose(snapshot:&Value,index:&Value,objective:&str,memory:u64,b:&
    let line=edge["line"].as_u64();let rows=visitor.rows.iter().filter(|v|called(&v.func).as_deref()==Some(callee.name.as_str())&&owned_line(source,v)==line).collect::<Vec<_>>();
    if rows.len()!=1{if !rows.is_empty(){unresolved.push(json!({"actualOriginalCaller":from,"actualOriginalTarget":target,"actualAmbiguousExactCallSiteSource":edge}));}continue;}
    let call=rows[0];let range=call.span().byte_range();if !seen.insert((caller.path.clone(),range.start,range.end)){continue;}
-   let callee_fn=match rust_function(snapshot,callee){Ok(v)=>v,Err(_)=>continue;};
+   let callee_fn=match rust_function(snapshot,callee){Ok(v)=>v,Err(_)=>continue,};
    if let Some(edit)=edit_call(source,caller,callee,&caller_fn,&callee_fn,call,&visitor.shadowed,edge)?{edits.push(edit);}
   }
  }

@@ -155,10 +155,19 @@ final class ElysiumScreenUnderstanding {
         return "asterion.control.elysium-foreground-initiative-preference/1".equals(body.optString("schema"))&&conversation.equals(body.optString("actualForegroundConversation"))&&Boolean.TRUE.equals(body.opt("actualOwnerSelectedContextualInitiativeSpeech"))&&Boolean.TRUE.equals(body.opt("foregroundOnly"))&&Boolean.FALSE.equals(body.opt("newCaptureOrExternalExecutionAuthorized"))&&Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))&&"elysium_owner_explicit_foreground_initiative_preference".equals(atom.optString("predicate"))&&Boolean.FALSE.equals(atom.opt("negative"))&&"observed".equals(fact.optString("epistemic"))&&(root+":source:fact").equals(fact.optString("id"))&&roots.length()==1&&root.equals(roots.optString(0))&&args.length()==2&&root.equals(args.optString(0))&&body.toString().equals(args.getJSONObject(1).toString());
     }
     static boolean sourcePacketLeaseCurrent(String conversation,String scope){return scope!=null&&scope.equals(CURRENT_SOURCE_CACHE_LEASES.get(conversation));}
+    private static final java.util.concurrent.ConcurrentHashMap<String,String> CURRENT_NO_SCREEN_FOREGROUND=new java.util.concurrent.ConcurrentHashMap<>();
+    static boolean foregroundConversationCurrent(String conversation,JSONObject source)throws Exception{
+        String raw=source.getString("text"),pin=NexusLibraryProtocol.hash(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)),root=source.getString("sourceRoot");
+        if(!root.equals(CURRENT_NO_SCREEN_FOREGROUND.get(conversation))||!root.equals("reviewed-elysium-presence:"+pin)||!pin.equals(source.optString("sourceRevision"))||!pin.equals(source.optString("sourceSha256"))||!"typed-observation".equals(source.optString("kind"))||source.getJSONArray("facts").length()!=1||source.getJSONArray("rules").length()!=0)return false;
+        JSONObject b=new JSONObject(raw),f=source.getJSONArray("facts").getJSONObject(0),a=f.getJSONObject("atom");JSONArray args=a.getJSONArray("arguments"),roots=f.getJSONArray("sources");
+        return "asterion.control.elysium-owner-opened-foreground-conversation/1".equals(b.optString("schema"))&&conversation.equals(b.optString("actualForegroundConversation"))&&b.optLong("actualForegroundConversationOpenedElapsedMs",-1)>=0&&Boolean.TRUE.equals(b.opt("actualOwnerOpenedForegroundConversation"))&&Boolean.FALSE.equals(b.opt("actualVisualObservationSelected"))&&Boolean.FALSE.equals(b.opt("newMicrophoneOrScreenCaptureAuthorized"))&&Boolean.FALSE.equals(b.opt("durableConversationRetentionAuthorized"))&&Boolean.FALSE.equals(b.opt("externalEffectsAuthorized"))&&
+            "elysium_actual_owner_opened_foreground_conversation".equals(a.optString("predicate"))&&Boolean.FALSE.equals(a.opt("negative"))&&"observed".equals(f.optString("epistemic"))&&(root+":source:fact").equals(f.optString("id"))&&roots.length()==1&&root.equals(roots.optString(0))&&args.length()==2&&root.equals(args.optString(0))&&b.toString().equals(args.getJSONObject(1).toString());
+    }
     static final class Lease implements AutoCloseable {
         private final Context app;
         private final long captureSession,generation,frozenElapsed;
         private final ControlScreenContext.Session capture;
+        private final BooleanSupplier foregroundOnly;
         private final int originalWidth,originalHeight,expectedWidth,expectedHeight;
         private final String frameIdentity;
         private byte[] encoded,decodedRaster;
@@ -320,13 +329,14 @@ final class ElysiumScreenUnderstanding {
          * foreground microphone is physically live. Do not copy/decode any
          * pixels until the accepted objective independently needs the source. */
         synchronized void observeVoicePreview(long epoch){
+            if(!hasVisualObservation())return;
             if(!current()||epoch<=0)return;CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
             if(frame==null||frame.generation!=generation||CaptureService.observationSession(frame)!=capture||frame.width!=expectedWidth||frame.height!=expectedHeight||frame.nativeWidth!=originalWidth||frame.nativeHeight!=originalHeight||frame.jpeg==null||frame.jpeg.length==0||frame.jpeg.length>4*1024*1024||frame.capturedElapsedMs<=frozenElapsed)return;
             VoicePreviewWindow a=samplingVoicePreview;if(a==null||a.epoch()!=epoch)samplingVoicePreview=new VoicePreviewWindow(epoch,frame,frame);
             else if(frame.capturedElapsedMs>a.last().capturedElapsedMs)samplingVoicePreview=new VoicePreviewWindow(epoch,a.first(),frame);
         }
         private synchronized VoicePreviewWindow acceptVoicePreview(NativeVoiceMicrophone.AcceptedPcmReceipt pcm){
-            if(pcm==null){samplingVoicePreview=null;return null;}VoicePreviewWindow observed=samplingVoicePreview;samplingVoicePreview=null;long opened=pcm.openedElapsedMs(),closed=pcm.closedElapsedMs();
+            if(pcm==null||!hasVisualObservation()){samplingVoicePreview=null;return null;}VoicePreviewWindow observed=samplingVoicePreview;samplingVoicePreview=null;long opened=pcm.openedElapsedMs(),closed=pcm.closedElapsedMs();
             // Never replace a genuine in-envelope endpoint with a newer
             // sample taken after the microphone closed.
             CaptureService.Frame latest=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
@@ -395,17 +405,28 @@ final class ElysiumScreenUnderstanding {
         private final HashSet<String> utteranceSources=new HashSet<>(),acquiredAnalyses=new HashSet<>();
         private final HashSet<String> activeTurnAnalyses=new HashSet<>();
         private Lease(Context app,CaptureService.Frame frame,ControlScreenContext.Session capture,long captureSession){
-            this.app=app.getApplicationContext();this.capture=capture;this.captureSession=captureSession;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
+            this.app=app.getApplicationContext();this.capture=capture;this.foregroundOnly=null;this.captureSession=captureSession;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
             originalWidth=frame.nativeWidth;originalHeight=frame.nativeHeight;expectedWidth=frame.width;expectedHeight=frame.height;
             frameIdentity=UUID.randomUUID().toString();encoded=frame.jpeg.clone();
         }
+        private Lease(Context app,BooleanSupplier visible)throws Exception{
+            this.app=app.getApplicationContext();capture=null;foregroundOnly=visible;captureSession=-1;generation=-1;frozenElapsed=android.os.SystemClock.elapsedRealtime();
+            originalWidth=originalHeight=expectedWidth=expectedHeight=0;frameIdentity=UUID.randomUUID().toString();
+            JSONObject body=new JSONObject().put("schema","asterion.control.elysium-owner-opened-foreground-conversation/1").put("actualForegroundConversation",conversation()).put("actualForegroundConversationOpenedElapsedMs",frozenElapsed)
+                .put("actualOwnerOpenedForegroundConversation",true).put("actualVisualObservationSelected",false).put("newMicrophoneOrScreenCaptureAuthorized",false).put("durableConversationRetentionAuthorized",false).put("externalEffectsAuthorized",false);
+            String raw=body.toString(),pin=NexusLibraryProtocol.hash(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)),root="reviewed-elysium-presence:"+pin;
+            JSONObject fact=new JSONObject().put("id",root+":source:fact").put("epistemic","observed").put("sources",new JSONArray().put(root)).put("atom",new JSONObject().put("predicate","elysium_actual_owner_opened_foreground_conversation").put("arguments",new JSONArray().put(root).put(body)).put("negative",false));
+            reviewed=new JSONObject().put("sourceRoot",root).put("sourceRevision",pin).put("sourceSha256",pin).put("kind","typed-observation").put("text",raw).put("facts",new JSONArray().put(fact)).put("rules",new JSONArray());CURRENT_NO_SCREEN_FOREGROUND.put(conversation(),root);
+        }
+        boolean hasVisualObservation(){return foregroundOnly==null;}
         boolean current(){
+            if(foregroundOnly!=null){try{return !closed&&foregroundOnly.getAsBoolean()&&reviewed!=null&&reviewed.optString("sourceRoot").equals(CURRENT_NO_SCREEN_FOREGROUND.get(conversation()));}catch(RuntimeException unavailable){return false;}}
             if(closed||CaptureService.activeSession()!=captureSession)return false;
             CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
             return frame!=null&&frame.generation==generation&&CaptureService.observationSession(frame)==capture&&!closed;
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;if(foregroundOnly!=null)CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -773,7 +794,7 @@ final class ElysiumScreenUnderstanding {
             // Every turn retains the same frozen source root. Explicit later
             // observation requests compare the actually reviewed previous
             // endpoint; ordinary pronouns alone grant no new capture.
-            boolean temporalFollowup;JSONObject priorNative; synchronized(this){source=reviewed;temporalFollowup=discourse!=null&&explicitCurrentPreviewFollowup(question);priorNative=currentNativeVisualContext();}
+            boolean temporalFollowup;JSONObject priorNative; synchronized(this){source=reviewed;temporalFollowup=hasVisualObservation()&&discourse!=null&&explicitCurrentPreviewFollowup(question);priorNative=currentNativeVisualContext();}
             VoicePreviewWindow window=takeVoicePreview(invocation,voicePcm);
             // The same exact lease/invocation permits the original native
             // structural reader to reuse completed source-demand work.
@@ -789,7 +810,7 @@ final class ElysiumScreenUnderstanding {
                         .put("actualExistingPublishedPreviewOnly",true).put("newCaptureOrExternalExecutionAuthorized",false);
                 }
             }}
-            JSONObject nativeDemand=null;if(!resumeLiveObservation){try{nativeDemand=engine.observeLiveDemand(question,voicePcm==null?null:voicePcm.language(),priorNative,invocation,structureSource,structureLease,existingWindow,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|LinkageError unavailable){/* preserve the already supported explicit source route */}}
+            JSONObject nativeDemand=null;if(hasVisualObservation()&&!resumeLiveObservation){try{nativeDemand=engine.observeLiveDemand(question,voicePcm==null?null:voicePcm.language(),priorNative,invocation,structureSource,structureLease,existingWindow,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|LinkageError unavailable){/* preserve the already supported explicit source route */}}
             check(cancelled);JSONArray nativeScopes=nativeDemand==null?null:nativeDemand.optJSONArray("actualRequestedLiveObservationScopes");boolean nativeLive=false,concurrent=false;JSONArray acceptedPresentScopes=new JSONArray();
             for(int i=0;nativeScopes!=null&&i<nativeScopes.length();i++){JSONObject row=nativeScopes.optJSONObject(i);if(row==null||!row.optBoolean("actualRequestedExistingLivePreviewEndpoint"))continue;
                 // An implicitly present perception demand is only eligible
@@ -806,12 +827,11 @@ final class ElysiumScreenUnderstanding {
             // structure/lexical acquisition is incomplete; negative native
             // scope never authorizes a new endpoint by surface keywords.
             boolean legacy=temporalObjective(question)||currentVisualObjective(question)||initialPreviewReference(question)||temporalFollowup;
-            boolean latestRequested=resumeLiveObservation||nativeLive||!negative&&legacy&&(nativeDemand==null||!nativeDemand.optBoolean("actualScopeAcquisitionComplete"));
+            boolean latestRequested=hasVisualObservation()&&(resumeLiveObservation||nativeLive||!negative&&legacy&&(nativeDemand==null||!nativeDemand.optBoolean("actualScopeAcquisitionComplete")));
             temporalFollowup|=nativeLive&&priorNative!=null;
             // Do not repeatedly reinterpret the frozen initial raster as
             // current when the user explicitly asks for a later observation.
-            if(!latestRequested)enrich(question,cancelled);
-            reviewContinuousTracking(question,temporalFollowup,cancelled);
+            if(hasVisualObservation()){if(!latestRequested)enrich(question,cancelled);reviewContinuousTracking(question,temporalFollowup,cancelled);}
             if(latestRequested){
                 // Prefer the actual already-published endpoint observed while
                 // this accepted utterance was being captured. For an explicit
@@ -855,7 +875,7 @@ final class ElysiumScreenUnderstanding {
                 String currentTurn=ControlNativeCognition.transientSourceIdentity(request);var keep=voiceSources.entrySet().iterator();while(keep.hasNext()){var entry=keep.next();JSONObject body=new JSONObject(entry.getValue().getString("text"));String utterance=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").getString("actualNativeUtteranceSource");if(!utterance.equals(currentTurn)&&!utteranceSources.contains(utterance)){retireSource(entry.getKey());keep.remove();continue;}sources.put(entry.getValue());}
                 prunePresenceReceipts();for(JSONObject receipt:presenceReceipts.values())sources.put(receipt);if(initiativePreference!=null)sources.put(initiativePreference);prior=discourse;priorTurns=Set.copyOf(utteranceSources);if(prior!=null&&!retiredSourceRoots.isEmpty()){JSONArray deps=prior.optJSONArray("sourceDependencies"),retired=new JSONArray();for(int i=0;deps!=null&&i<deps.length();i++){String dep=deps.optString(i);boolean active=false;for(int j=0;j<sources.length();j++)if(dep.equals(sources.getJSONObject(j).optString("sourceRoot"))){active=true;break;}if(!active&&retiredSourceRoots.contains(dep))retired.put(dep);}if(retired.length()>0)request.put("retiredElysiumSourceRoots",retired);}activeTracking=trackingSources.isEmpty()?null:trackingScope;}
             request.put("reviewedSources",sources);if(voicePcm!=null||retainSpeechExpression)request.put("nativeSpeechExpressionRequested",true);
-            request.put("actualLiveObservationScopeRequested",latestRequested||trackingObjective(question)).put("actualLiveObservationScopeReviewedThroughElapsedMs",lastSemanticPreviewElapsed);
+            request.put("actualLiveObservationScopeRequested",hasVisualObservation()&&(latestRequested||trackingObjective(question))).put("actualLiveObservationScopeReviewedThroughElapsedMs",lastSemanticPreviewElapsed);if(!hasVisualObservation())request.put("actualForegroundConversationWithoutVisualCapture",true);
             final long exactSourceGeneration;
             synchronized(this){check(cancelled);
                 // A fresh explicitly reviewed immutable identity could be
@@ -863,7 +883,7 @@ final class ElysiumScreenUnderstanding {
                 // merely re-presenting it in the same generation. In that
                 // rare case start the prior fully fresh source lease.
                 for(int i=0;i<sources.length();i++){if(leaseRetiredSourceRoots.contains(sources.getJSONObject(i).getString("sourceRoot"))){retireSourceCache();break;}}
-                request.put("sourcePacketLease",prepareSourceCache(cancelled));exactSourceGeneration=sourceGeneration;}
+                request.put("sourcePacketLease",prepareSourceCache(cancelled));if(!hasVisualObservation()&&!sourceCacheRegistered)throw new SecurityException("elysium_foreground_source_lease_unavailable");exactSourceGeneration=sourceGeneration;}
             BooleanSupplier stop=()->cancelled.getAsBoolean()||!current()||activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking);
             String packet=packetPin(sources);
             JSONObject result;
@@ -884,7 +904,7 @@ final class ElysiumScreenUnderstanding {
                 if(!resumeAvailable())throw new SecurityException("elysium_original_checkpoint_not_current");
                 selected=pendingDialogue;if(!selected.packetDigest().equals(packetPin(currentReviewedSources()))||!selected.nativeProgress().matches(selected.original())){pendingDialogue=null;throw new SecurityException("elysium_original_resume_source_changed");}
                 invocation=selected.nativeProgress().requestId();generation=++turnGeneration;activeInvocation=invocation;
-                CaptureService.Frame available=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
+                CaptureService.Frame available=hasVisualObservation()?CaptureService.currentFrame(ControlScreenContext.FRESH_MS):null;
                 long through=selected.original().optLong("actualLiveObservationScopeReviewedThroughElapsedMs",-1);
                 // The original objective explicitly used the live foreground
                 // preview, and this explicit Resume tap continues that same
@@ -919,6 +939,7 @@ final class ElysiumScreenUnderstanding {
             finally{synchronized(this){if(generation==turnGeneration&&invocation.equals(activeInvocation))activeInvocation=null;}}
         }
         private synchronized JSONObject currentNativeVisualContext(){
+            if(!hasVisualObservation())return null;
             revalidateCharacterKnowledge();if(previousNativeVisualContext==null||!current())return null;JSONArray roots=previousNativeVisualContext.optJSONArray("actualPriorSourceRoots");if(roots==null)return null;try{Set<String> live=new HashSet<>(utteranceSources);JSONArray current=currentReviewedSources();for(int i=0;i<current.length();i++)live.add(current.getJSONObject(i).getString("sourceRoot"));for(int i=0;i<roots.length();i++)if(!live.contains(roots.getString(i))||retiredSourceRoots.contains(roots.getString(i)))return null;return previousNativeVisualContext;}catch(Exception unavailable){return null;}
         }
         private JSONObject nativeVisualContext(JSONObject result,JSONObject request,ControlObjectiveOutcome.View outcome)throws Exception{
@@ -966,6 +987,12 @@ final class ElysiumScreenUnderstanding {
     static boolean initialPreviewReference(String question){String q=question==null?"":question.toLowerCase(java.util.Locale.ROOT);return q.matches("(?s).*\\b(first|initial|original|frozen|beginning|start)\\b.*")&&q.matches("(?s).*\\b(since|compare|before|versus|changed|different|from)\\b.*");}
     static boolean explicitCurrentPreviewFollowup(String question){String q=question==null?"":question.toLowerCase(java.util.Locale.ROOT);boolean current=q.matches("(?s).*\\b(now|currently|latest|last time|since then|yet|still|again|changed|different|change)\\b.*");boolean deictic=q.matches("(?s).*\\b(it|that|there|this|changed|different|done|finished|complete|screen|preview)\\b.*");boolean query=q.matches("(?s)^\\s*(what|which|where|how|is|are|has|have|did|does|do|can|describe|explain)\\b.*");boolean unrelated=q.matches("(?s).*\\b(repository|codebase|project requirements|email|calendar|file transfer)\\b.*");return current&&deictic&&query&&!unrelated;}
     static boolean trackingObjective(String question){String q=question==null?"":question.toLowerCase(java.util.Locale.ROOT);return temporalObjective(question)||q.matches("(?s).*\\b(tracking|tracked|continuous|timeline|history|intervals|over time|since tracking|last minute)\\b.*");}
+    /** The owner opened the foreground live conversation explicitly. No
+     * CaptureService, camera, screen or microphone is accessed here. The
+     * microphone still needs its separate ordinary Start talking grant. */
+    static Lease foregroundConversation(Context app,BooleanSupplier visible){
+        try{if(visible==null||!visible.getAsBoolean())return null;Lease lease=new Lease(app,visible);if(!lease.current()){lease.close();return null;}return lease;}catch(Exception|OutOfMemoryError unavailable){return null;}
+    }
     static Lease capture(Context app){
         CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
         if(frame==null||frame.jpeg==null||frame.jpeg.length==0||frame.jpeg.length>4*1024*1024)return null;

@@ -9,7 +9,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::AtomicBool;
 
-fn decode(s:&str)->Option<Vec<String>>{let p=s.strip_prefix('/')?;let mut result=Vec::new();for raw in p.split('/'){let mut part=String::new();let mut chars=raw.chars();while let Some(c)=chars.next(){if c!='~'{part.push(c);continue;}match chars.next(){Some('0')=>part.push('~'),Some('1')=>part.push('/'),_=>return None;}}result.push(part);}Some(result)}
+fn decode(s:&str)->Option<Vec<String>>{let p=s.strip_prefix('/')?;let mut result=Vec::new();for raw in p.split('/'){let mut part=String::new();let mut chars=raw.chars();while let Some(c)=chars.next(){if c!='~'{part.push(c);continue;}match chars.next(){Some('0')=>part.push('~'),Some('1')=>part.push('/'),_=>return None,}}result.push(part);}Some(result)}
 fn path_depth(path:&str)->usize{path.bytes().filter(|x|*x==b'/').count()}
 fn overlaps(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|s|s.starts_with('/'))||b.strip_prefix(a).is_some_and(|s|s.starts_with('/'))}
 fn children<'a>(path:&str,shape:&'a Value)->Option<Vec<(String,&'a Value)>>{
@@ -69,9 +69,13 @@ pub(super) fn projected_input(value:&Value,slots:&BTreeMap<String,String>,histor
  // row; an omitted unknown field, reordered array, optional member or
  // overlapping path cannot silently change behavioral evidence.
  if historical&&raw(&original)?!=*value{return None;}Some(json!(projected))}
-pub(super) fn donor_program(program:&Value,slots:&BTreeMap<String,String>,output:&str)->R<Value>{let mut original=program.clone();original["body"]=original["body"]["fields"].get(output).cloned().ok_or("E_SCOPE: original structural behavioral output role")?;
+pub(super) fn donor_program(program:&Value,slots:&BTreeMap<String,String>,output:&str)->R<Value>{let mut original=program.clone();original["body"]=original["body"]["fields"].get(output).cloned().ok_or("E_SCOPE: original structural behavioral output role")?;bind_original(&original,slots)}
+/// Rebind a source's full original program (including an exact result-role
+/// projection) to the same reversible anonymous input cut. Existing whole
+/// output lowering retains its original namespace and program identity.
+pub(super) fn bind_original(original:&Value,slots:&BTreeMap<String,String>)->R<Value>{
  let rows=slots.values().enumerate().map(|(i,path)|Some((decode(path)?,json!({"op":"input","path":format!("/p{i}")})))).collect::<Option<Vec<_>>>().ok_or("E_SCOPE: original structural behavioral role path")?;
- let argument=build(&rows).ok_or("E_SCOPE: non-reversible original structural role cut")?;let identity=super::sha(&json!([original,slots]).to_string());let (functions,entry)=engineering::link_pure_mechanism(&original,&format!("behavioral-structural-carrier:{identity}"))?;
+ let argument=build(&rows).ok_or("E_SCOPE: non-reversible original structural role cut")?;let identity=super::sha(&json!([original,slots]).to_string());let (functions,entry)=engineering::link_pure_mechanism(original,&format!("behavioral-structural-carrier:{identity}"))?;
  let result=engineering::program(json!({"op":"call","name":entry,"args":[argument]}),&functions);engineering::validate_owned_execution(&result)?;Ok(result)}
 pub(super) fn observed_shape(shape:&Value,path:&str)->Option<Value>{native_skill::total_port_shape(shape,&decode(path)?)}
 pub(super) fn valid_map(map:&BTreeMap<String,String>)->bool{!map.is_empty()&&map.iter().all(|(a,b)|decode(a).is_some()&&decode(b).is_some())&&map.keys().enumerate().all(|(i,a)|map.keys().skip(i+1).all(|b|!overlaps(a,b)))&&map.values().enumerate().all(|(i,a)|map.values().skip(i+1).all(|b|!overlaps(a,b)))}

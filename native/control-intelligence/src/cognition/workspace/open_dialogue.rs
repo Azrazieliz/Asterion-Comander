@@ -783,6 +783,15 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
  let mut response=String::from("Did I understand the relationship correctly?");for (i,row) in rows.iter().enumerate(){response.push_str(&format!("\n{}. {}",i+1,row["label"].as_str().unwrap_or("")));}
  s.responses.clear();s.response_meanings.clear();s.response_index=0;s.answers=json!({"status":"open-dialogue-clarification","options":rows.iter().map(|r|r["label"].clone()).collect::<Vec<_>>(),"meaningEstablished":false,"externalEffectsAuthorized":false});if conditional_meaning_cases.is_object(){let mut cases=Vec::new();for c in conditional_meaning_cases["conditionalCases"].as_array().into_iter().flatten(){if let Some(row)=rows.iter().find(|r|digest("control.acquired-choice-meaning",&r["candidate"]["meaning"]).ok().as_deref()==c["meaningDigest"].as_str()){if let(Some(label),Some(content))=(row["label"].as_str(),c["content"].as_str()){cases.push(format!("{label} — {content}"));}}}if !cases.is_empty(){response=format!("The evidence gives different possible results:\n{}\n\n{response}",cases.join("\n"));s.answers["actualConditionalMeaningProofs"]=conditional_meaning_cases;}}s.responses.push(json!({"text":response}));reject(s,"open-dialogue-clarification",json!({"originalMeaningPreserved":true,"externalEffectsAuthorized":false}));Ok(true)
 }
+/// Native candidate portfolio from this exact disposable original parse.
+/// Lexical selection is not allowed to choose one of several different
+/// role readings unless all remaining independently compatible readings
+/// actually agree. Preserve the complete portfolio or return no scope.
+pub(super) fn frontier_complete_original_readings(s:&Interaction)->Result<Option<Vec<Value>>,String>{
+ let pending=&s.discourse[PENDING];let body=&pending["body"];if body["schema"]!=SCHEMA||body["source"]!=s.source||body["text"]!=s.text||body["textSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||body["modelRevision"]!=control_language_structure::embedded::MODEL_REVISION||pending["digest"]!=digest("control.open-dialogue-pending",body)?{return Ok(None);}
+ let Some(rows)=body["choices"].as_array()else{return Ok(None);};if rows.is_empty(){return Ok(None);}let mut candidates=Vec::new();for row in rows{let r=&row["candidate"];if !structurally_admitted(r)||r["meaning"]["act"]!="query"||!super::compound::is_read_only(&r["meaning"])||r["unresolvedReference"].is_object()||r["unresolvedReferences"].as_array().is_some_and(|v|!v.is_empty())||!r["meaning"]["supersedesFact"].is_null()||!r["meaning"]["supersedesFacts"].is_null(){return Ok(None);}candidates.push(json!({"meaning":r["meaning"],"sourceOpenFrame":r,"actualCompleteIndependentOriginalSourceReading":true,"externalEffectsAuthorized":false}));}Ok(Some(candidates))
+}
+
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};let body=&record["body"];
  let rows=body["choices"].as_array().ok_or("E_EVIDENCE: original open dialogue alternatives")?;let labels=rows.iter().map(|p|p["label"].clone()).collect::<Vec<_>>();

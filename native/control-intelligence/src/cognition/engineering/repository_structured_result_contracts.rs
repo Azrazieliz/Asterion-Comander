@@ -132,7 +132,7 @@ fn exact_integer(v:&Value)->Option<i128>{v.as_i64().map(i128::from).or_else(||v.
 fn integer_value(v:i128)->Option<Value>{i64::try_from(v).ok().map(|n|json!(n)).or_else(||u64::try_from(v).ok().map(|n|json!(n)))}
 fn numeric_eval(op:&str,a:&Value,b:&Value)->Option<Value>{
  if let(Some(a),Some(b))=(exact_integer(a),exact_integer(b)){if op!="divide"{return integer_value(match op{"add"=>a.checked_add(b)?,"subtract"=>a.checked_sub(b)?,"multiply"=>a.checked_mul(b)?,_=>return None});}}
- let(a,b)=(a.as_f64()?,b.as_f64()?);let v=match op{"add"=>a+b,"subtract"=>a-b,"multiply"=>a*b,"divide"if b!=0.0=>a/b,_=>return None};v.is_finite().then(||json!(v))
+ let(a,b)=(a.as_f64()?,b.as_f64()?);let v=match op{"add"=>a+b,"subtract"=>a-b,"multiply"=>a*b,"divide" if b!=0.0=>a/b,_=>return None};v.is_finite().then(||json!(v))
 }
 fn numeric_order(a:&Value,b:&Value)->Option<std::cmp::Ordering>{if let(Some(a),Some(b))=(exact_integer(a),exact_integer(b)){Some(a.cmp(&b))}else{a.as_f64()?.partial_cmp(&b.as_f64()?)}}
 struct EvalContext<'a>{resolver:Option<&'a mut dyn FnMut(&Value,&Value)->Result<Option<Value>,String>>,error:Option<String>}

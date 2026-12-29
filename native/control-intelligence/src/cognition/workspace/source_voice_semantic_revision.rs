@@ -84,7 +84,7 @@ fn visual_sample_times(o:&Occurrence,capture:&Value,clocks:&BTreeMap<String,(Val
 /// that happened to be present in two successive prefixes.
 pub(super) fn analyze(scene:&mut Scene,s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let facts=Facts::new(s);let mut budget=grant["work"].as_u64().unwrap_or(10000)/6;let mem=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut rows=Vec::new();let mut pending=Vec::new();let mut related=Vec::new();
- for(root,fs)in s.evidence.original_visual_facts(){stop(c)?;if !root.starts_with("reviewed-elysium-voice:"){continue;}
+ for(root,fs)in s.evidence.original_voice_facts(){stop(c)?;if !root.starts_with("reviewed-elysium-voice:"){continue;}
   let eligible=|f:&&Fact|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.arguments.len()==2&&f.atom.arguments[0]==root;
   let Some(p)=fs.iter().filter(eligible).find(|f|f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt")else{continue;};
   let Some(r)=fs.iter().filter(eligible).find(|f|f.epistemic==Epistemic::Hypothesis&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&f.atom.arguments[1]["actualNativeUtteranceSource"]==s.source&&f.atom.arguments[1]["actualRecognitionCandidateText"]==s.text)else{continue;};

@@ -8,7 +8,7 @@ const V2:&str="asterion.control.elysium-native-semantic-frontier-display/2";
 const RECORD:&str="asterion.control.native-meaning-frontier-clarification/1";
 fn lease_roots<'a>(s:&Interaction,r:&'a Value,lease:&str)->Option<(&'a str,&'a str,BTreeSet<String>)>{
  let g=s.evidence.source_packet_generation()?;if r["schema"]!=RECORD||r["actualEphemeralElysiumSourcePacketLease"]!=lease||r["actualEphemeralElysiumContextOnly"]!=true||r["externalEffectsAuthorized"]!=false{return None;}
- let original=r["originalSource"].as_str()?;let prompt=r["actualPromptSource"].as_str().unwrap_or(original);let mut prior=original;let mut roots=BTreeSet::from([original.to_owned()]);
+ let original=r["originalSource"].as_str()?;if let Some(text)=r["actualOriginalSourceText"].as_str(){if r["originalUtteranceSha256"]!=hash(text)||r["actualOriginalSourceOriginOffset"].as_u64().is_none(){return None;}}let prompt=r["actualPromptSource"].as_str().unwrap_or(original);let mut prior=original;let mut roots=BTreeSet::from([original.to_owned()]);
  let steps=r["actualPriorNarrowingSelections"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  for step in steps{let choice=step["actualChoiceSource"].as_str()?;let display=step["actualPriorReviewedDisplaySourceRoot"].as_str()?;
   if choice==prior||choice==original||step["actualPriorPromptSource"]!=prior||step["actualNotFinalSenseSelection"]!=true||!step["actualChoiceText"].as_str().is_some_and(|text|step["actualChoiceTextSha256"]==hash(text))||!display.starts_with("reviewed-elysium-presence:")||!super::super::meaning_context::contextual_owner_source(s,choice)||!roots.insert(choice.to_owned())||!roots.insert(display.to_owned()){return None;}prior=choice;
@@ -26,7 +26,7 @@ fn receipt(s:&Interaction,lease:&str,root:&str,sha:&str,kind:&str,text:&str,fact
  Some((SourcePin{root:root.into(),modality:Modality::Screen,sha256:Some(sha.into()),sha256_kind:Some("exact-reviewed-source-receipt".into()),scope_digest:None,original_byte_span:None,original_time_interval_us:None,model_revision:None,receipt_digest:Some(sha.into())},record))
 }
 fn prior_matches(before:&Value,after:&Value,step:&Value,index:usize)->bool{
- for key in ["schema","originalSource","originalUtteranceSha256","sourceSpan","choiceExpression","actualOriginalSourceForm","actualGraphDigest","actualProjectIdentity","actualOptions","actualAffectedOriginalClauseAnchors","actualEphemeralElysiumSourcePacketLease","actualEphemeralElysiumContextOnly","externalEffectsAuthorized"]{if before[key]!=after[key]{return false;}}
+ for key in ["schema","originalSource","originalUtteranceSha256","actualOriginalSourceText","actualOriginalSourceOriginOffset","sourceSpan","choiceExpression","actualOriginalSourceForm","actualGraphDigest","actualProjectIdentity","actualOptions","actualAffectedOriginalClauseAnchors","actualEphemeralElysiumSourcePacketLease","actualEphemeralElysiumContextOnly","externalEffectsAuthorized"]{if before[key]!=after[key]{return false;}}
  let old=before["actualPriorNarrowingSelections"].as_array().map(Vec::as_slice).unwrap_or(&[]);let chain=after["actualPriorNarrowingSelections"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  old.len()==index&&chain.get(..index)==Some(old)&&before["actualPromptSource"].as_str().or(before["originalSource"].as_str())==step["actualPriorPromptSource"].as_str()&&before["actualClarificationTextSha256"]==step["actualPriorPromptSha256"]&&before["actualPresentedOptions"]==step["actualPriorPresentedOptions"]&&before["actualRemainingSenseIds"]==step["actualPriorRemainingSenseIds"]
 }

@@ -9,7 +9,7 @@ fn pin(v:&Value)->bool{v.as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|b|b
 fn body_digest(v:&Value)->Result<String,String>{super::super::super::digest("control.interrupted-original-visual-continuation",v)}
 fn live_fact(f:&Fact,root:&str,s:&Interaction)->bool{!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root}
 fn selected_prior<'a>(s:&'a Interaction,w:&Value)->Option<(&'a str,&'a Value,&'a Value)>{
- let root=w["actualPreviousReviewedVoiceSourceRoot"].as_str()?;let(_,facts)=s.evidence.original_visual_facts().find(|(r,_)|*r==root)?;
+ let root=w["actualPreviousReviewedVoiceSourceRoot"].as_str()?;let(_,facts)=s.evidence.original_voice_facts().find(|(r,_)|*r==root)?;
  let p=facts.iter().find(|f|live_fact(f,root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"&&f.atom.arguments.len()==2&&f.atom.arguments[0]==root)?;
  let r=facts.iter().find(|f|live_fact(f,root,s)&&f.epistemic==Epistemic::Hypothesis&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&f.atom.arguments.len()==2&&f.atom.arguments[0]==root)?;
  let rec=&r.atom.arguments[1];let text=rec["actualRecognitionCandidateText"].as_str()?;

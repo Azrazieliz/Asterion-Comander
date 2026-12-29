@@ -182,21 +182,29 @@ fn answer_prioritized_original_read_inner(s:&mut Interaction,grant:&Value,c:&Ato
  if !s.meaning.is_null(){return Ok(false);}
  let actual_selected=s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:"))||s.evidence.selected_only_vector_documents()||s.evidence.explanatory_document_refs()?.iter().any(|(_,_,_,text)|{let t=text.trim_start();t.starts_with("<svg")||t.starts_with("<?xml")&&t.contains("<svg")});
  if !actual_selected{return Ok(false);}
+ let Some((proof,independently_directed))=original_source_read_routing(s,grant,c)?else{return Ok(false);};
+ let accepted=answer_selected_vector_inner(s,grant,c,true,independently_directed,interrupted)?;
+ if accepted&&s.answers.is_object(){s.answers["actualPrimaryOriginalSourceReadRoutingProof"]=proof;}
+ Ok(accepted)
+}
+/// The same acquired source-purpose distinction applies to an actual
+/// observation, or a request whose selected foreground context has no image.
+/// Creation, acquisition and independent directives never inherit this
+/// source-read interpretation merely from a visual noun.
+pub(super) fn original_source_read_routing(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<(Value,bool)>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let source_language=super::source_requested_operation::language_for_structure(s,grant)?;let model=if source_language=="en"{control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&source_language,memory/2).ok().flatten().map(|p|&p.model)};
- let Some(model)=model else{return Ok(false);};
+ let Some(model)=model else{return Ok(None);};
  let anchors=|names:&[&str]|names.iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
- let ontology=json!([{"operationId":"ordinary-original-source-understanding","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["explain","analyze","describe","interpret","inspect","compare","identify","examine","summarize","count","trace"])},{"operationId":"specialized-source-creation-or-acquisition","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["learn","acquire","generate","create","construct","repair","edit","execute","hypothesize","generalize"])}]);
+ let ontology=json!([{"operationId":"ordinary-original-source-understanding","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["explain","analyze","describe","interpret","inspect","compare","identify","examine","summarize","count","trace","observe","look","see","watch","view"])},{"operationId":"specialized-source-creation-or-acquisition","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["learn","acquire","generate","create","construct","repair","edit","execute","hypothesize","generalize"])}]);
  let proof=super::source_requested_operation::select(s,model,&ontology,grant,c)?;
  // Explicitly acquired creation/acquisition or another requested primary
  // directive belongs to its actual ordinary execution/acquisition route.
  // A genuine native relational question need not contain an ontology verb.
  let operations=proof["actualQualifiedRequestedOperationScopes"].as_array().map(Vec::as_slice).unwrap_or(&[]);
- if operations.iter().any(|r|r["actualRequestedNativeOperation"]=="specialized-source-creation-or-acquisition")||proof["actualOtherPrimaryDirectivePresent"]==true{return Ok(false);}
+ if operations.iter().any(|r|r["actualRequestedNativeOperation"]=="specialized-source-creation-or-acquisition")||proof["actualOtherPrimaryDirectivePresent"]==true{return Ok(None);}
  let independently_directed=proof["actualOriginalOperationGroundingComplete"]==true&&!operations.is_empty()&&operations.iter().all(|r|r["actualRequestedNativeOperation"]=="ordinary-original-source-understanding");
- let accepted=answer_selected_vector_inner(s,grant,c,true,independently_directed,interrupted)?;
- if accepted&&s.answers.is_object(){s.answers["actualPrimaryOriginalSourceReadRoutingProof"]=proof;}
- Ok(accepted)
+ Ok(Some((proof,independently_directed)))
 }
 pub(super) fn answer_selected_vector(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{answer_selected_vector_inner(s,grant,c,false,false,false)}
 fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,priority:bool,independently_directed:bool,interrupted:bool)->Result<bool,String>{

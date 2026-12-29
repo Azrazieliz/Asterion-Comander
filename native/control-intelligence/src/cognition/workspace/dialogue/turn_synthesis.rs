@@ -262,23 +262,38 @@ fn ordinary_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<
 fn correction_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let record=&s.answers["sourceRevisionConversationRecord"];
  if s.phase!="done"||record["revisionSource"]!=s.source||!s.knowledge.complete(){return Ok(None);}
- let Some(changes)=record["changes"].as_array()else{return Ok(None);};if changes.is_empty()||changes.len()>8{return Ok(None);}
- let mut proof=vec![];let mut realized=vec![];let mut all_current=true;let mut all_old_removed=true;
- for change in changes{if cancel.load(Ordering::Acquire){return Ok(None);}let old=decode::<Atom>(&change["priorAtom"],"source revision prior atom")?;let old_status=s.knowledge.query(&old,s.time)?;all_old_removed&=old_status["status"]!="supported";let mut current=vec![];
-  for v in change["replacementAtoms"].as_array().into_iter().flatten(){let a=decode::<Atom>(v,"source revision replacement atom")?;let q=s.knowledge.query(&a,s.time)?;all_current&=q["status"]=="supported";let surface=if q["status"]=="supported"&&realized.len()<8{if s.language=="en"{surface_graph::realize_atom(s,&a,grant,cancel)?}else{surface_graph::realize_multilingual(s,&a,grant,cancel)?}}else{None};if let Some(t)=surface.as_ref().and_then(|r|r["text"].as_str()).filter(|t|!t.trim().is_empty()){realized.push(t.trim().to_owned());}current.push(json!({"atom":a,"currentProof":q,"nativeRealization":surface}));}
+ let Some(changes)=record["changes"].as_array()else{return Ok(None);};if changes.is_empty(){return Ok(None);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);let mut distinct=BTreeSet::<String>::new();let mut original=Vec::<Value>::new();let mut replacements=Vec::<Atom>::new();
+ for change in changes{let old=decode::<Atom>(&change["priorAtom"],"source revision prior atom")?;if distinct.insert(old.key())&&!original.contains(&json!(old)){original.push(json!(old));}else if !original.contains(&json!(old)){original.push(json!(old));}
+  for v in change["replacementAtoms"].as_array().into_iter().flatten(){let a=decode::<Atom>(v,"source revision replacement atom")?;distinct.insert(a.key());if !replacements.contains(&a){replacements.push(a);}}}
+ let prior=s.answers["actualMeaningRevisionCommunication"].clone();
+ // A prior ordinary correction renderer already established this precise
+ // source transition and its live replacements. Reuse its exact text
+ // instead of generating another account from the same observation.
+ if prior["actualRevisionReceipt"]["replacementSource"]==s.source&&prior["priorPropositionsNotPresentedAsCurrent"]==true{
+  let text=prior["actualRevisionExplanationText"].as_str().unwrap_or("");let rows=prior["actualCurrentReplacementRealizations"].as_array().cloned().unwrap_or_default();let realized=rows.iter().filter_map(|r|decode::<Atom>(&r["actualReplacement"],"already rendered replacement").ok()).map(|a|a.key()).collect::<BTreeSet<_>>();
+  let old=prior["actualOriginalPriorPropositions"].as_array().into_iter().flatten().filter_map(|r|decode::<Atom>(r,"prior rendered original proposition").ok()).map(|a|a.key()).collect::<BTreeSet<_>>();
+  let original_keys=original.iter().filter_map(|r|decode::<Atom>(r,"current revision original").ok()).map(|a|a.key()).collect::<BTreeSet<_>>();
+  if !text.is_empty()&&prior["actualRevisionExplanationTextSha256"]==asterion_store::persistence::hash(text.as_bytes())&&realized==replacements.iter().map(Atom::key).collect()&&old==original_keys&&rows.iter().all(|r|decode::<Atom>(&r["actualReplacement"],"reused replacement proof").ok().is_some_and(|a|s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),s.time).any(|b|b.atom==a&&!b.epistemic.conditional()&&Some(b.id.as_str())==r["actualCurrentOwnerSourceWitness"]["belief"].as_str()&&json!(b.sources)==r["actualCurrentOwnerSourceWitness"]["sources"])&&!s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),s.time).any(|b|b.atom==a.opposite()))){
+   return Ok(Some(json!({"operator":"source-verified-correction-conversation","text":text,"actualRevisionRecord":record,"actualReusedExactOrdinaryRevisionCommunication":prior,"currentProofs":rows,"allReplacementsCurrentlySupported":true,"fullTargetLanguageReplay":rows.iter().all(|r|r["actualFullGrammaticalReplayQualified"]==true),"externalEffectsAuthorized":false})));
+  }
+ }
+ if crate::cognition::workspace::serialized_extent(&original)?.saturating_add(crate::cognition::workspace::serialized_extent(&replacements)?).saturating_mul(8)>memory/8{return Ok(None);}
+ let mut cache=super::meaning_response::surface_cache::Cache::new(grant,work.saturating_sub(work/4),distinct.len());let mut proof=vec![];let mut surfaces=vec![];let mut all_current=true;let mut all_old_removed=true;
+ for change in changes{if cancel.load(Ordering::Acquire){return Ok(None);}let old=decode::<Atom>(&change["priorAtom"],"source revision prior atom")?;let old_status=s.knowledge.query(&old,s.time)?;all_old_removed&=old_status["closureComplete"]==true&&matches!(old_status["status"].as_str(),Some("unknown"|"refuted"));let mut current=vec![];
+  for v in change["replacementAtoms"].as_array().into_iter().flatten(){let a=decode::<Atom>(v,"source revision replacement atom")?;let q=s.knowledge.query(&a,s.time)?;all_current&=q["status"]=="supported"&&q["closureComplete"]==true;let surface=super::meaning_response::semantic_change::source_surface(s,&a,&mut cache,grant,cancel)?;
+   if !surfaces.iter().any(|r:&Value|r["actualReplacement"]==json!(a)){surfaces.push(json!({"actualReplacement":a,"actualCurrentProof":q,"actualNativeSurface":surface,"actualFullGrammaticalReplayQualified":surface["actualSourceAttributedSurfaceNotGeneratedGrammar"]!=true&&(surface["exactSemanticReplay"]==true||surface["exactRoleAndPolarityReplay"]==true&&surface["speechForcePreserved"]==true)}));}
+   current.push(json!({"atom":a,"currentProof":q,"nativeRealization":surface}));}
   if current.is_empty(){all_current=false;}proof.push(json!({"actualPriorAtom":old,"actualCurrentPriorProof":old_status,"actualReplacementProofs":current,"sourceRevision":change}));
  }
- let expected=proof.iter().map(|r|r["actualReplacementProofs"].as_array().map(Vec::len).unwrap_or(0)).sum::<usize>();
- let source=record["originalCorrectionText"].as_str().unwrap_or(&s.text);let prior=record["originalPriorSourceTexts"].as_array().into_iter().flatten().filter_map(|r|r["originalText"].as_str()).take(3).collect::<Vec<_>>();
- let verified_surface=all_current&&realized.len()==expected&&expected>0;let corrected=if verified_surface{realized.join(if s.language=="ja"{""}else{" "})}else{match s.language.as_str(){"fr"=>format!("« {source} »"),"de"=>format!("„{source}“"),"ja"=>format!("「{source}」"),_=>format!("“{source}”")}};
- // A receipt establishes that a revision happened. Only current proof can
- // establish that the replacement is still the operative factual account.
- let text=match (s.language.as_str(),all_current&&all_old_removed){
-  ("fr",true)=>format!("Compris, j’ai pris en compte votre correction. {corrected}"),("de",true)=>format!("Verstanden, ich habe deine Korrektur übernommen. {corrected}"),("ja",true)=>format!("承知しました。訂正内容を反映しました。{corrected}"),(_,true)=>format!("Understood, I’ve applied your correction. {corrected}"),
-  ("fr",false)=>format!("J’ai enregistré votre correction ({corrected}), mais les éléments actuels ne permettent pas encore de confirmer toutes ses conséquences."),("de",false)=>format!("Ich habe deine Korrektur ({corrected}) erfasst, aber die aktuellen Belege bestätigen noch nicht alle Auswirkungen."),("ja",false)=>format!("訂正内容（{corrected}）を記録しましたが、現在の根拠ではすべての影響をまだ確認できません。"),(_,false)=>format!("I've recorded your correction ({corrected}), but the current evidence does not establish all its consequences yet."),
- };
- Ok(Some(json!({"operator":"source-verified-correction-conversation","text":text,"actualRevisionRecord":record,"actualOriginalPriorOwnerTexts":prior,"currentProofs":proof,"allReplacementsCurrentlySupported":all_current,"priorClaimsNoLongerSupported":all_old_removed,"fullTargetLanguageReplay":verified_surface,"fallbackQuotesOriginalCorrection":!verified_surface,"externalEffectsAuthorized":false})))
+ let explanation=super::meaning_response::semantic_change::render(s,record,&original,&replacements,&surfaces,&mut cache,grant,cancel)?;let mut text=match(s.language.as_str(),all_current&&all_old_removed){
+  ("fr",true)=>"Compris, j’ai pris en compte votre correction.",("de",true)=>"Verstanden, ich habe deine Korrektur übernommen.",("ja",true)=>"承知しました。訂正内容を反映しました。",(_,true)=>"Understood, I’ve applied your correction.",
+  ("fr",false)=>"J’ai enregistré votre correction. Les éléments actuels ne permettent pas encore de confirmer toutes ses conséquences.",("de",false)=>"Ich habe deine Korrektur erfasst. Die aktuellen Belege bestätigen noch nicht alle Auswirkungen.",("ja",false)=>"訂正内容を記録しました。現在の根拠ではすべての影響を確認できません。",(_,false)=>"I've recorded your correction. The current evidence does not establish all its consequences yet.",
+ }.to_owned();
+ for block in explanation["actualSourceQualifiedTransitionTextBlocks"].as_array().into_iter().flatten().filter_map(Value::as_str){text.push(' ');text.push_str(block);}for row in explanation["actualUnpairedOrIndependentReplacementSurfaces"].as_array().into_iter().flatten(){if let Some(clause)=row["actualNativeSurface"]["text"].as_str(){text.push(' ');text.push_str(clause);if !text.ends_with(['.','!','?','。','！','？']){text.push(if s.language=="ja"{'。'}else{'.'});}}}
+ let verified_surface=all_current&&surfaces.iter().all(|r|r["actualFullGrammaticalReplayQualified"]==true)&&!surfaces.is_empty();Ok(Some(json!({"operator":"source-verified-correction-conversation","text":text,"actualRevisionRecord":record,"actualOriginalPriorOwnerTexts":record["originalPriorSourceTexts"],"currentProofs":proof,"actualSourceRevisionSemanticExplanation":explanation,"allReplacementsCurrentlySupported":all_current,"priorClaimsNoLongerSupported":all_old_removed,"fullTargetLanguageReplay":verified_surface,"actualSourceAttributedFallbackPreserved":!verified_surface,"externalEffectsAuthorized":false})))
 }
+
 /// A turn plan is a small ordered graph of actual communicative operations.
 /// Direct response, correction effects and optional inquiry remain distinct;
 /// an unproved assertion is never added for conversational smoothness.

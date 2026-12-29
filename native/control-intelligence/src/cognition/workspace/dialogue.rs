@@ -1467,6 +1467,10 @@ pub(super) fn sequence_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)
 pub(super) fn sequence_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{interaction_sequence::advance(s,grant,cancel)}
 
 mod role_equivalence_learning;
+pub(super) fn frontier_foreign_original_reading(s:&Interaction,text:&str,language:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{foreign_roles::read(s,text,language,grant,c)}
+pub(super) fn frontier_confirmed_read_mapping_live(s:&Interaction,original:&Atom,target:&Atom,sense:&str,path:&Value)->Result<bool,String>{role_equivalence_learning::frontier_mapping_live(s,original,target,sense,path)}
+pub(super) fn frontier_confirmed_read_mapping(s:&Interaction,atom:&Atom,certificate:&Value,role_source:&Value,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{role_equivalence_learning::frontier_read_mapping(s,atom,certificate,role_source,grant,c)}
+
 pub(super) fn role_equivalence_teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::teach(s,grant,cancel)}
 pub(super) fn role_equivalence_apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::apply(s,grant,cancel)}
 pub(super) fn role_transfer_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::choose_transfer(s,grant,cancel)}

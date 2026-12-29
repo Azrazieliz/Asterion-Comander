@@ -33,7 +33,7 @@ fn add(features:&mut WeightedFeatures,id:u64,weight:f64){if !weight.is_finite()|
 fn weighted_features(context:&[Projected],target:usize,work:&mut u64,memory:u64,c:&AtomicBool)->Result<WeightedFeatures>{
  let mut out=BTreeMap::new();let start=target.saturating_sub(6);let end=context.len().min(target.saturating_add(7));for i in start..end{if i==target{continue;}for(member,&weight)in &context[i].alternatives{spend(work,c)?;if member.chars().any(char::is_alphabetic){add(&mut out,feature(&["bag",member]),weight);}let delta=i as isize-target as isize;if delta.abs()<=2{add(&mut out,feature(&["relative",&delta.to_string(),member]),weight);}if (out.len()as u64).saturating_mul(64)>memory/8{return Err("E_RESOURCE: native weighted contextual feature extent".into());}}}
  let pairs=[(target.checked_sub(2).zip(target.checked_sub(1)),"left-pair"),((target+2<context.len()).then_some((target+1,target+2)),"right-pair"),(target.checked_sub(1).filter(|_|target+1<context.len()).map(|i|(i,target+1)),"around")];
- for (pair,kind) in pairs{if let Some((a,b))=pair{for(x,p)in &context[a].alternatives{for(y,q)in &context[b].alternatives{spend(work,c)?;add(&mut out,feature(&[kind,x,y]),p*q);if (out.len()as u64).saturating_mul(64)>memory/8{return Err("E_RESOURCE: native weighted contextual feature extent".into());}}}}
+ for (pair,kind) in pairs{if let Some((a,b))=pair{for(x,p)in &context[a].alternatives{for(y,q)in &context[b].alternatives{spend(work,c)?;add(&mut out,feature(&[kind,x,y]),p*q);if (out.len()as u64).saturating_mul(64)>memory/8{return Err("E_RESOURCE: native weighted contextual feature extent".into());}}}}}
  Ok(out)
 }
 impl Bank{

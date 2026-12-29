@@ -84,7 +84,7 @@ pub(super) fn agenda(lattice:&Value,accepted:&str,memory:u64,c:&AtomicBool)->Res
 /// The source is re-opened on the later explicit owner correction.
 pub(super) fn reviewed_voice(s:&Interaction,source:&str,pcm:&str,text_sha:&str)->Option<(String,String,Vec<Value>)>{
  let mut matches=Vec::new();
- for(root,facts)in s.evidence.original_visual_facts(){
+ for(root,facts)in s.evidence.original_voice_facts(){
   if !root.starts_with("reviewed-elysium-voice:")||!s.evidence.roots().any(|r|r==root)||facts.len()!=2{continue;}
   let mut observation=None;let mut recognition=None;
   for f in facts{

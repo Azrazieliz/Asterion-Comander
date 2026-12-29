@@ -122,6 +122,16 @@ impl Search{
  }
  pub fn first_candidates(&self,graph:&Graph)->Result<Vec<Value>,String>{Ok(self.candidates(graph)?.into_iter().filter(|r|r["actualPathLength"]==1).collect())}
 }
+/// Revalidate the exact source-concept path without repeating graph
+/// search. Rebuild only the current explicit catalog families actually
+/// named by the receipt, then compare the paired fit/held-out concept
+/// transition and exact role/polarity projection of every edge.
+pub(super) fn frontier_concept_path_live(s:&Interaction,original:&Atom,target:&Atom,sense:&str,path:&Value)->Result<bool,String>{
+ let Some(rows)=path.as_array().filter(|v|!v.is_empty())else{return Ok(false);};let mut keys=BTreeSet::new();for row in rows{let Ok(a)=decode::<Atom>(&row["inputAtom"],"actual original source concept path input")else{return Ok(false);};keys.insert(key(&a));}let graph=Graph::compile_families(s,Some(&keys))?;let mut atom=original.clone();let mut concept=sense.to_owned();
+ for row in rows{let Ok(next)=decode::<Atom>(&row["outputAtom"],"actual original source concept path result")else{return Ok(false);};if row["inputAtom"]!=json!(atom)||row["actualSourceSenseConstraint"]!=concept||row["actualOwnerConfirmedCorrectionTransferEvidence"].is_object(){return Ok(false);}let Some(next_concept)=row["actualTargetSenseConstraint"].as_str()else{return Ok(false);};let valid=graph.edges(&atom).iter().any(|e|e.mapping==row["mapping"]&&transformed(&atom,&e.mapping)==Some(next.clone())&&json!(e.fit_sources)==row["fitSources"]&&json!(e.heldout_sources)==row["heldoutSources"]&&json!(e.required_source_concept)==row["actualRequiredSourceConcept"]&&json!(e.required_target_concept)==row["actualRequiredTargetConcept"]&&e.paired_senses.iter().any(|pair|pair.source==concept&&pair.target==next_concept&&json!(pair)==row["actualIndependentlyPairedConceptTransition"]));if !valid{return Ok(false);}atom=next;concept=next_concept.into();}
+ Ok(atom==*target)
+}
+
 /// Existing callers use complete finite closure rather than enumerating
 /// every simple path. Cancellation cannot turn an incomplete search into
 /// a unique or qualified candidate set.

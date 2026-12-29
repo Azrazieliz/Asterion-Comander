@@ -111,7 +111,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     void start(){
         if(closed||runtime!=null||pending!=null)return;
         if(synthesisCandidate!=null&&!synthesisCandidate.current()){synthesisCandidate.close();synthesisCandidate=null;view.state("The character voice source changed. Select a current source or explicitly start with generic voice.");return;}
-        if(!visible()||!microphone.canBegin()){view.state("Native microphone permission, foreground access, or the selected screen is unavailable.");return;}
+        if(!visible()||!microphone.canBegin()){view.state("Native microphone permission or the foreground conversation is unavailable.");return;}
         view.state("Checking the exact accepted local speech model…");
         long startToken=dialogueGeneration.incrementAndGet();
         pending=work.submit(()->{
@@ -184,7 +184,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         ElysiumScreenUnderstanding.ProgressPresentation actual=lease.pendingPresentation();
                         answer=actual!=null&&!actual.nativePreview().isBlank()?actual.nativePreview():shown.meaningful()?shown.text():null;
                     }else{
-                        if(shown.exactActionProposal())answer="That requires a separate authorized review outside this screen conversation.";
+                        if(shown.exactActionProposal())answer="That requires a separate authorized review outside this foreground conversation.";
                         else answer=NativeReadbackText.prose(shown.text());
                         // A qualified unresolved source-role question is an
                         // actual conversation turn, never objective success.
@@ -235,9 +235,9 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(!runDialogue(paused.turn(),token,paused.reply(),null,null,null,null,null,true))paused.reply().failed("resume_worker_unavailable");
     }
     private void begin(){
-        if(runtime==null||!visible()||!microphone.canBegin())throw new IllegalStateException("Local visual voice route not available");
+        if(runtime==null||!visible()||!microphone.canBegin())throw new IllegalStateException("Local foreground voice route not available");
         acceptedAcousticRevision=null;acceptedAcousticRecognition=null;epoch=runtime.beginInput(binding.rate(),binding.channels(),binding.language(),NativeVoiceRuntime.Input.OWNER_MICROPHONE);
-        view.heard("");view.state("Opening the local microphone for the selected screen…");
+        view.heard("");view.state(lease.hasVisualObservation()?"Opening the local microphone for the selected screen…":"Opening the local microphone for this foreground conversation…");
         microphone.begin(capture,runtime,epoch,binding,this::visible,true);
         ui.removeCallbacks(monitor);ui.post(monitor);
     }
@@ -245,10 +245,10 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(closed||runtime==null||status.epoch()!=epoch)return;
         switch(status.state()){
             case LISTENING -> view.state(status.microphoneActive()?"Listening locally. Speak and pause.":"Opening the exact accepted microphone route.");
-            case PROCESSING -> {prefixUnderstanding.reset();view.state("Microphone closing; understanding this screen and the utterance together.");}
+            case PROCESSING -> {prefixUnderstanding.reset();view.state(lease.hasVisualObservation()?"Microphone closing; understanding this screen and the utterance together.":"Microphone closing; understanding the original utterance and conversation.");}
             case SPEAKING -> {
                 if(unlink==null)unlink=ElysiumOverlayService.linkSpeechArticulation(runtime,epoch);
-                view.state(synthesisCandidate==null?"Speaking the source-grounded visual answer. Voice quality remains unqualified.":"Speaking the source-grounded answer with "+synthesisCandidate.label()+". Voice quality remains unqualified.");
+                view.state(synthesisCandidate==null?"Speaking the native answer. Voice quality remains unqualified.":"Speaking the source-grounded answer with "+synthesisCandidate.label()+". Voice quality remains unqualified.");
             }
             case FAILED,INTERRUPTED,STOPPED -> {
                 retireArticulation();

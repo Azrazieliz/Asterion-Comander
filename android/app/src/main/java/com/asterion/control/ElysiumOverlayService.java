@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Explicitly granted, user-visible native presence. This service owns no capture or microphone access. */
 public final class ElysiumOverlayService extends Service {
     public static final String PREFERENCES="control_native_presence";
-    public static final String SHOW="com.asterion.control.elysium.SHOW",HIDE="com.asterion.control.elysium.HIDE",QUIET="com.asterion.control.elysium.QUIET",OBSERVE="com.asterion.control.elysium.OBSERVE",INTERACTIVE="com.asterion.control.elysium.INTERACTIVE";
+    public static final String SHOW="com.asterion.control.elysium.SHOW",HIDE="com.asterion.control.elysium.HIDE",QUIET="com.asterion.control.elysium.QUIET",OBSERVE="com.asterion.control.elysium.OBSERVE",INTERACTIVE="com.asterion.control.elysium.INTERACTIVE",TALK="com.asterion.control.elysium.TALK";
     private static final String CHANNEL="elysium_presence";private static final int NOTICE=2137;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
@@ -253,11 +253,13 @@ public final class ElysiumOverlayService extends Service {
                     info.addAction(new AccessibilityNodeInfo.AccessibilityAction(direction.action,direction.label));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000005,"Toggle Elysium quiet mode"));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000006,"Open Work workspace"));
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000007,"Talk with Elysium"));
             }
             @Override public boolean performAccessibilityAction(View host,int action,android.os.Bundle args){
                 if(action==AccessibilityNodeInfo.ACTION_DISMISS){hide();return true;}
                 if(action==0x01000005){setQuiet(!settings.getBoolean("quiet",false));return true;}
                 if(action==0x01000006){openWorkspace();return true;}
+                if(action==0x01000007){openForegroundConversation();return true;}
                 for(Gesture.Nudge direction:Gesture.Nudge.values())if(action==direction.action){
                     cancelGesture(true);
                     // Round the positive distance once. Rounding signed dp values
@@ -412,10 +414,10 @@ public final class ElysiumOverlayService extends Service {
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
         PendingIntent open=PendingIntent.getActivity(this,2137,new Intent(this,ControlCognitionActivity.class),flags);
         PendingIntent hide=actionNotice(HIDE,2138,flags),observe=actionNotice(OBSERVE,2140,flags);
-        PendingIntent controls=passive?actionNotice(INTERACTIVE,2141,flags):actionNotice(QUIET,2139,flags);
+        PendingIntent controls=passive?actionNotice(INTERACTIVE,2141,flags):actionNotice(TALK,2142,flags);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Elysium is visible")
             .setContentText(passive?"Viewing only · notification opens Work":"Tap Elysium to chat · notification opens Work").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(new Notification.Action.Builder(null,"Observe",observe).build()).addAction(new Notification.Action.Builder(null,passive?"Enable touch":"Toggle quiet",controls).build())
+            .addAction(new Notification.Action.Builder(null,"Observe",observe).build()).addAction(new Notification.Action.Builder(null,passive?"Enable touch":"Talk",controls).build())
             .addAction(new Notification.Action.Builder(null,"Hide",hide).build()).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
@@ -429,7 +431,7 @@ public final class ElysiumOverlayService extends Service {
             ||!notificationGeneration.equals(intent.getData().getSchemeSpecificPart())
             ||!settings.getBoolean("visible",false))return START_NOT_STICKY;
         if(HIDE.equals(action))hide();else if(QUIET.equals(action))setQuiet(!settings.getBoolean("quiet",false));
-        else if(OBSERVE.equals(action))observeScreen();else if(INTERACTIVE.equals(action)&&passive)applyPassive(false);
+        else if(OBSERVE.equals(action))observeScreen();else if(TALK.equals(action))openForegroundConversation();else if(INTERACTIVE.equals(action)&&passive)applyPassive(false);
         return START_NOT_STICKY;
     }
     private boolean applyPassive(boolean requested){
@@ -611,6 +613,7 @@ public final class ElysiumOverlayService extends Service {
         showScreenUnderstandingChoices(regions,ticket,pin,lease,receipt);
     }
     private void showScreenUnderstandingChoices(java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin pin,ElysiumScreenUnderstanding.Lease lease,JSONObject receipt){
+        if(!lease.hasVisualObservation()){talkVisualScreen(ticket,lease);return;}
         boolean text=!regions.isEmpty()&&pin!=null&&pin.current();
         String[] choices=text?new String[]{"Ask about the visual screen","Talk about this preview","Explore screen layout, find text or translate"}:new String[]{"Ask about the visual screen","Talk about this preview"};
         android.app.AlertDialog choice=translationDialog().setTitle("Elysium · screen observation").setItems(choices,(d,i)->{
@@ -660,7 +663,7 @@ public final class ElysiumOverlayService extends Service {
         android.widget.LinearLayout content=new android.widget.LinearLayout(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
         content.setOrientation(android.widget.LinearLayout.VERTICAL);content.setPadding(24,16,24,16);
         android.widget.TextView state=new android.widget.TextView(content.getContext()),heard=new android.widget.TextView(content.getContext()),answer=new android.widget.TextView(content.getContext());
-        state.setText("Start a local, foreground conversation about the already selected screen. Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium uses Control’s current verified language model, not saved conversation content. No transcript or raster is saved.");
+        state.setText((lease.hasVisualObservation()?"Start a local, foreground conversation about the already selected screen. ":"Start a local, foreground conversation with Elysium. No screen or camera is observed. ")+ "Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium uses Control’s current verified language model, not saved conversation content. No transcript or raster is saved.");
         heard.setTextIsSelectable(true);answer.setTextIsSelectable(true);content.addView(state);content.addView(heard);content.addView(answer);
         android.widget.Button start=new android.widget.Button(content.getContext()),finish=new android.widget.Button(content.getContext()),stop=new android.widget.Button(content.getContext());
         start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);content.addView(finish);content.addView(stop);android.widget.Button interrupt=new android.widget.Button(content.getContext());interrupt.setText("Interrupt reply and continue");content.addView(interrupt);
@@ -668,7 +671,7 @@ public final class ElysiumOverlayService extends Service {
         android.widget.Button sourceOptions=new android.widget.Button(content.getContext());sourceOptions.setText("Dialogue sources…");content.addView(sourceOptions);
         android.widget.CheckBox spokenInitiative=new android.widget.CheckBox(content.getContext());spokenInitiative.setText("Speak relevant next-step suggestions in my voice conversation");spokenInitiative.setChecked(lease.initiativeSpeechEnabled());content.addView(spokenInitiative);
         android.widget.ScrollView scroll=new android.widget.ScrollView(content.getContext());scroll.addView(content);
-        android.app.AlertDialog dialog=translationDialog().setTitle("Elysium · visual conversation").setView(scroll).setNegativeButton("Close",null).setNeutralButton("Text follow-up",(d,k)->{
+        android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Elysium · visual conversation":"Elysium · live conversation").setView(scroll).setNegativeButton("Close",null).setNeutralButton("Text follow-up",(d,k)->{
             ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=null;if(old!=null)old.close();
             questionVisualScreen(ticket,lease);
         }).create();
@@ -693,7 +696,7 @@ public final class ElysiumOverlayService extends Service {
             });
         ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=session;if(old!=null)old.close();
         spokenInitiative.setOnClickListener(v->{boolean requested=spokenInitiative.isChecked();if(session.active()||!lease.setInitiativeSpeech(requested)){spokenInitiative.setChecked(lease.initiativeSpeechEnabled());state.setText("Stop the current voice session before changing this foreground preference.");}});
-        start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText("Stopped. The selected screen remains available for a text or voice follow-up.");});
+        start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText(lease.hasVisualObservation()?"Stopped. The selected screen remains available for a text or voice follow-up.":"Stopped. The foreground conversation remains available for a text or voice follow-up.");});
         sourceOptions.setOnClickListener(v->{
             session.stop();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
             labels.add(session.sourceCandidateCurrent()?"Replace source-fitted generic voice candidate":"Select source-fitted generic voice candidate");
@@ -735,10 +738,10 @@ public final class ElysiumOverlayService extends Service {
     }
     private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){
         android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
-        question.setHint("What would you like to understand about this image?");
+        question.setHint(lease.hasVisualObservation()?"What would you like to understand about this image?":"What would you like to discuss?");
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        android.app.AlertDialog dialog=translationDialog().setTitle("Ask Elysium about the visual screen")
-            .setMessage("Uses the frozen, consented screen preview and Control’s local intelligence, including its current verified language model when history reuse is enabled. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.")
+        android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Ask Elysium about the visual screen":"Talk with Elysium")
+            .setMessage(lease.hasVisualObservation()?"Uses the frozen, consented screen preview and Control’s local intelligence, including its current verified language model when history reuse is enabled. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.":"Uses the same local Control intelligence and this current foreground conversation, without opening a screen, camera or microphone. Nothing is saved or sent; no action is performed.")
             .setView(question).setNegativeButton("Cancel",null).setNeutralButton("Character Knowledge",null).setPositiveButton("Ask",(d,i)->{
                 String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
             }).create();
@@ -762,10 +765,11 @@ public final class ElysiumOverlayService extends Service {
             if(presence!=null)presence.bindNativePresence(lease,nativePlan);
             JSONObject proposal=nativePlan.optJSONObject("actualCurrentInitiative");if(proposal!=null&&Boolean.TRUE.equals(proposal.opt("reviewOnly"))&&Boolean.FALSE.equals(proposal.opt("newCaptureOrExternalExecutionAuthorized"))){String note=proposal.optString("actualGroundedPresentationText");if(!note.isBlank()&&(answer==null||!answer.contains(note)))suggestion="\n\nSuggested next step: "+note;}
         }
-        String text=answer==null?"The local native engine could not establish a visual answer.":answer;
-        android.app.AlertDialog.Builder builder=translationDialog().setTitle("About the visual screen")
-            .setMessage(text+suggestion+((ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed."))
-            .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton("Done",null);
+        String text=answer==null?"The local native engine could not establish an answer.":answer;
+        String scope=!lease.hasVisualObservation()?"\n\nNo screen or camera observation was selected. No action was performed.":(ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.";
+        android.app.AlertDialog.Builder builder=translationDialog().setTitle(lease.hasVisualObservation()?"About the visual screen":"Elysium")
+            .setMessage(text+suggestion+scope)
+            .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton(lease.hasVisualObservation()?"Done":"Talk",(dialog,which)->{if(!lease.hasVisualObservation())talkVisualScreen(ticket,lease);});
         if(lease.resumeAvailable())builder.setNegativeButton("Resume analysis",(dialog,which)->reasonVisualScreen(ticket,lease,lease.pendingQuestion(),true));
         if(!showVisualDialog(builder.create(),ticket,lease))retireScreenTranslation();else {
             if(!suggestion.isBlank())lease.recordPresentedInitiative(nativePlan);
@@ -975,6 +979,15 @@ public final class ElysiumOverlayService extends Service {
                 "The acquired native language knowledge could not verify this translation.",
                 "Translation of the selected accessible text, not pixel OCR or the whole page.");
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}
+    }
+    /** The existing live dialogue can start without granting any screen
+     * access. The ordinary canonical chat entry remains unchanged; only
+     * the owner's explicit Talk action opens this volatile foreground lease. */
+    private void openForegroundConversation(){
+        if(runtime==null||passive||!translationVisible())return;
+        retireScreenTranslation();long ticket=screenTranslationEpoch.get();
+        ElysiumScreenUnderstanding.Lease lease=ElysiumScreenUnderstanding.foregroundConversation(this,()->ticket==screenTranslationEpoch.get()&&!passive&&translationVisible());
+        if(lease==null)return;selectScreenUnderstanding(java.util.List.of(),ticket,null,lease,null);
     }
     private void observeScreen(){
         if(runtime==null||!alive||retiring||!registered||!screenOn||!displayReady())return;

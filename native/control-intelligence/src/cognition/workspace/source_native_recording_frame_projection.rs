@@ -140,6 +140,6 @@ pub(in crate::cognition::workspace) fn invariant_epoch(a:&Value,b:&Value,root:&s
   if w["actualExactOriginalFitComparisonSha256"]==w["actualExactIndependentHeldComparisonSha256"]||w["actualWholeSceneDistinctCorrespondenceMargin"].as_f64().is_none_or(|v|!v.is_finite()||v<=0.08){return false;}
   let Some(p)=w["actualOriginalSourceEpochs"][0].as_u64()else{return false;};let Some(q)=w["actualOriginalSourceEpochs"][1].as_u64()else{return false;};if p.checked_add(1)!=Some(q)||x.namespace!=format!("{root}:source-epoch:{p}")||y.namespace!=format!("{root}:source-epoch:{q}"){return false;}
   let Some(pins)=w["actualIndependentFourOriginalRasterPins"].as_array().filter(|r|r.len()==4&&r.iter().all(|p|p.as_str().is_some_and(valid_pin))&&r.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>().len()==4)else{return false;};
-  let i=match w["actualCurrentComparisonKind"].as_str(){Some("fit-source-pair")=>0,Some("different-independent-held-source-pair")=>2,_=>return false;};pins[i]==x.pin&&pins[i+1]==y.pin
+  let i=match w["actualCurrentComparisonKind"].as_str(){Some("fit-source-pair")=>0,Some("different-independent-held-source-pair")=>2,_=>return false,};pins[i]==x.pin&&pins[i+1]==y.pin
  });let w=found.next()?;found.next().is_none().then(||w.clone())
 }

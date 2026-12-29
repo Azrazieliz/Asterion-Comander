@@ -42,3 +42,16 @@ pub(in super::super) fn value(p:&Plan,values:&BTreeMap<usize,Value>)->Option<Val
 /// Re-index original source producer identities into a dense execution DAG
 /// without changing any structural conversion or original typed projection.
 pub(in super::super) fn remap(plan:&Plan,indices:&BTreeMap<usize,usize>)->Option<Plan>{Some(match plan{Plan::Source{producer,path,conversion}=>Plan::Source{producer:*indices.get(producer)?,path:path.clone(),conversion:conversion.clone()},Plan::Record(f)=>Plan::Record(f.iter().map(|(k,p)|Some((k.clone(),remap(p,indices)?))).collect::<Option<BTreeMap<_,_>>>()?)})}
+
+/// Reopen every exact structural binding plan, including alternative nested
+/// record assemblies. The ordinary unique resolver is unchanged; this is a
+/// separate productive architecture search under the caller's native grant.
+fn competing_plans(ports:&[Port],name:&str,target:&Value,depth:usize,b:&mut Budget,c:&AtomicBool)->Result<Vec<Plan>,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: native structural interface alternatives".into());}if depth>256{return Err("E_RESOURCE: native structural interface nesting requires renewed representation grant".into());}
+ let mut exact=vec![];for p in ports.iter().filter(|p|p.name==name){b.spend(1,1)?;if let Some(conversion)=conversion(&p.shape,target,0){exact.push(Plan::Source{producer:p.producer,path:p.path.clone(),conversion});}}if !exact.is_empty(){return Ok(exact);}
+ if target["kind"]!="record"{return Ok(vec![]);}let Some(fields)=target["fields"].as_object()else{return Ok(vec![]);};if fields.len()<2||fields.keys().any(|k|source_projection::record_field_optional(target,k)){return Ok(vec![]);}
+ let mut whole=vec![];for p in ports.iter().filter(|p|p.shape["kind"]=="record"){b.spend(1,1)?;if let Some(conversion)=conversion(&p.shape,target,0){whole.push(Plan::Source{producer:p.producer,path:p.path.clone(),conversion});}}if !whole.is_empty(){return Ok(whole);}
+ let mut partial=vec![BTreeMap::new()];for(k,shape)in fields{let alternatives=competing_plans(ports,k,shape,depth+1,b,c)?;if alternatives.is_empty(){return Ok(vec![]);}let work=(partial.len()as u64).saturating_mul(alternatives.len()as u64);b.spend(work,work)?;let mut next=vec![];let mut resident=0u64;for prior in &partial{for candidate in &alternatives{if c.load(Ordering::Acquire){return Err("E_CANCELLED: joint named interface composition".into());}let mut combined=prior.clone();combined.insert(k.clone(),candidate.clone());let bytes=(report(&Plan::Record(combined.clone())).to_string().len()as u64).saturating_mul(4).saturating_add(128);resident=resident.saturating_add(bytes);if resident>b.memory_limit()/8{return Err("E_RESOURCE: competing structural interface products need renewed memory".into());}next.push(combined);}}partial=next;}
+ Ok(partial.into_iter().map(Plan::Record).collect())
+}
+pub(super) fn alternatives(sources:&[(usize,&Value)],name:&str,target:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Plan>,String>{let mut ports=vec![];for(i,shape)in sources{project(*i,shape,"","",&mut ports,0);}let mut rows=competing_plans(&ports,name,target,0,b,c)?;let mut seen=BTreeSet::new();rows.retain(|p|seen.insert(report(p).to_string()));b.memory(&json!(rows.iter().map(report).collect::<Vec<_>>()))?;Ok(rows)}

@@ -5,7 +5,7 @@
 use super::*;
 type Produce=fn(&mut Interaction,&Value,&AtomicBool)->Result<bool,String>;
 #[derive(Clone,Copy)]
-enum EvidenceNeed{Visual,Document,Any,VisualOrRetained,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective,SkillReadObjective}
+enum EvidenceNeed{LivePerception,Visual,Document,Any,VisualOrRetained,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective,SkillReadObjective}
 struct Mechanism{identity:&'static str,need:EvidenceNeed,priority:u8,produce:Produce}
 fn run_visual_transfer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     let _=source_visual_proof_transfer::acquire(s,grant,c)?;source_visual_proof_transfer::answer(s,grant,c)
@@ -44,7 +44,7 @@ fn mechanisms()->Vec<Mechanism>{
         m!("source-document-spatial",Any,1,visual_context_graph::document_spatial_answer),
         m!("source-live-screen",VisualOrRetained,1,screen_scene::answer),
         m!("source-live-screen-tracking",VisualOrRetained,1,source_screen_tracking_dialogue::answer),
-        m!("source-live-audiovisual",Visual,1,source_elysium_av_context::answer),
+        m!("source-live-audiovisual",LivePerception,1,source_elysium_av_context::answer),
         m!("source-recording-text",Visual,1,visual_context_graph::recording_visual_text_answer),
         m!("source-recording-speech",Visual,1,source_recording_speech_dialogue::answer),
         m!("source-learned-visual-concept",VisualOrRetained,1,visual_context_graph::perceptual_concept_answer),
@@ -82,11 +82,11 @@ fn mechanisms()->Vec<Mechanism>{
         m!("source-scene",Visual,2,visual_scene_dialogue::answer),
     ]
 }
-struct Current{visual:bool,document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool}
+struct Current{visual:bool,live_perception:bool,document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool}
 impl Current{
     fn from(s:&Interaction)->Self{
         let visual=s.evidence.original_visual_facts().next().is_some();
-        let document=s.evidence.has_original_document_scope();
+        let document=s.evidence.has_original_document_scope();let live_perception=s.evidence.original_voice_facts().next().is_some()||s.evidence.foreground_conversation_without_screen(s.time).is_some();
         // These are exact retained native representation fields, not owner
         // text classification. Each candidate revalidates its own roots.
         let retained=s.discourse.as_object().into_iter().flatten().any(|(key,value)|{
@@ -99,9 +99,9 @@ impl Current{
         let candidate=&s.discourse["actualNativeCurrentRequestLanguageSelection"];let foreign=matches!(s.language.split(['-','_']).next(),Some("fr"|"de"|"ja"))||
             candidate["actualOriginalRequestSource"]==s.source&&candidate["actualOriginalRequestSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&matches!(candidate["actualCandidateSourceLanguage"].as_str(),Some("fr"|"de"|"ja"));
         let skills=s.discourse["nativeComputationSkillCatalog"].as_object().is_some_and(|v|!v.is_empty())||s.project_competence_catalog["capsules"].as_object().is_some_and(|v|!v.is_empty());
-        Self{visual,document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills}
+        Self{visual,live_perception,document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills}
     }
-    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills}}
+    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::LivePerception=>self.live_perception,EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills}}
 }
 /// Online mechanism selection learns from structural objective contexts,
 /// not a manually assigned catalogue of task words. Profiles contain only
@@ -116,6 +116,7 @@ pub(super) struct ProfileStats{
 }
 fn shape_features(s:&Interaction,current:&Current)->BTreeSet<String>{
     let mut features=BTreeSet::from(["global".to_owned(),format!("source-family:{}:{}:{}:{}",current.visual,current.document,current.observed,current.retained)]);
+    if current.live_perception{features.insert("actual-live-perceptual-source".into());}
     let add=|features:&mut BTreeSet<String>,domain:&str,v:Value|{if let Ok(id)=digest(domain,&v){features.insert(id);}};
     if let Some(contract)=super::source_requested_operation::cached_current_contract(s){
         let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);

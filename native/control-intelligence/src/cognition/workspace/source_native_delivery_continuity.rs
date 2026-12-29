@@ -78,7 +78,7 @@ pub(super) fn source_moves(s:&Interaction)->Vec<&Value>{
 fn original_reference_live(s:&Interaction,r:&Value)->bool{
     let Some(root)=r["sourceRoot"].as_str()else{return false;};
     if let(Some(id),Some(pin))=(r["sourceFactId"].as_str(),r["sourceFactDigest"].as_str()){
-        return s.evidence.original_visual_facts().find(|(k,_)|*k==root).is_some_and(|(_,rows)|rows.iter().any(|f|f.id==id&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&serde_json::to_vec(f).ok().is_some_and(|b|asterion_store::persistence::hash(&b)==pin)));
+        return s.evidence.original_perceptual_facts().find(|(k,_)|*k==root).is_some_and(|(_,rows)|rows.iter().any(|f|f.id==id&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&serde_json::to_vec(f).ok().is_some_and(|b|asterion_store::persistence::hash(&b)==pin)));
     }
     let(Some(pin),Some(scope),Some(fragment),Some(a),Some(b))=(r["sourceArtifactSha256"].as_str(),r["sourceSelectedScopeDigest"].as_str(),r["sourceByteSpanDigest"].as_str(),r["sourceByteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),r["sourceByteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()))else{return false;};
     s.evidence.explanatory_document_refs().ok().is_some_and(|docs|docs.iter().any(|(x,p,d,t)|*x==root&&*p==pin&&d.as_str()==scope&&t.get(a..b).is_some_and(|v|hash(v)==fragment)))
@@ -404,7 +404,7 @@ fn completed_continuation_parents(s:&Interaction)->BTreeSet<DeliveryIdentity>{
   let d=&body["actualNativeDeviceDelivery"];let(Some(frames),Some(epoch),Some(rate))=(d["actualPlayedPcmFrames"].as_u64(),d["actualPlaybackSourceHostTurnEpoch"].as_u64(),d["actualPlaybackSampleRateHz"].as_u64())else{continue;};
   if d["schema"]!="asterion.control.native-observed-complete-expression-device-delivery/1"||frames==0||epoch==0||!(8000..=96000).contains(&rate)||d["actualAcceptedPcmFrames"]!=frames||d["actualWrittenPcmFrames"]!=frames||d["actualDroppedPcmFrames"]!=0||
      d["actualNativePlannedDeviceStreamDrained"]!=true||d["actualPlaybackDeviceClosed"]!=true||d["heardWordsOrUnderstandingEstablished"]!=false||d["rawPcmOrAnswerRetained"]!=false||d["newCaptureOrExternalExecutionAuthorized"]!=false{continue;}
-  let Some((_,voice_facts))=s.evidence.original_visual_facts().find(|(r,_)|*r==voice)else{continue;};
+  let Some((_,voice_facts))=s.evidence.original_voice_facts().find(|(r,_)|*r==voice)else{continue;};
   let capture=voice_facts.iter().any(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.epistemic==Epistemic::Observed&&f.sources.as_slice()==[voice]&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"&&f.atom.arguments.first()==Some(&json!(voice))&&f.atom.arguments.get(1).is_some_and(|v|v["actualForegroundPcmCaptureReceipt"]["actualNativeVoiceTurnEpoch"]==epoch&&v["actualForegroundPcmCaptureReceipt"]["microphoneClosureConfirmed"]==true));
   let recognition=voice_facts.iter().any(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.epistemic==Epistemic::Hypothesis&&f.sources.as_slice()==[voice]&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&f.atom.arguments.first()==Some(&json!(voice))&&f.atom.arguments.get(1).is_some_and(|v|v["actualNativeUtteranceSource"]==owner&&v["actualAcceptedNativeRecognitionDispatch"]==true&&v["speechRecognitionTruthOrGeneralCompetenceEstablished"]==false));
   if !capture||!recognition{continue;}
@@ -430,16 +430,16 @@ fn pending_rows(s:&Interaction)->Vec<Value>{
  }).cloned().collect()
 }
 fn retained_receipt_matches(s:&Interaction,delivery:&Value,previous:&str,current:&str)->bool{
- let source=|root:&str,predicate:&str|s.evidence.original_visual_facts().find(|(r,_)|*r==root).and_then(|(_,facts)|facts.iter().find(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.predicate==predicate&&f.atom.arguments.first()==Some(&json!(root)))).and_then(|f|f.atom.arguments.get(1));
+ let source=|root:&str,predicate:&str|s.evidence.original_voice_facts().find(|(r,_)|*r==root).and_then(|(_,facts)|facts.iter().find(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.predicate==predicate&&f.atom.arguments.first()==Some(&json!(root)))).and_then(|f|f.atom.arguments.get(1));
  let(Some(prior),Some(now),Some(recognition))=(source(previous,"preview_reviewed_foreground_pcm_capture_receipt"),source(current,"preview_reviewed_foreground_pcm_capture_receipt"),source(current,"preview_reviewed_native_speech_candidate_receipt"))else{return false;};
  let v=&delivery["actualPriorReplyInterruption"];
  recognition["actualAcceptedNativeRecognitionDispatch"]==true&&recognition["actualPreviousReplyDeliveryInterruption"]==*v&&super::super::source_native_voice_revision::interruption_valid(v,&now["actualForegroundPcmCaptureReceipt"])&&
- ["actualCaptureGeneration","reviewedFrozenOriginalRasterRoot","actualFrozenPreviewElapsedMs","actualNativeWidth","actualNativeHeight"].iter().all(|k|!now[*k].is_null()&&prior[*k]==now[*k])&&prior["actualForegroundPcmCaptureReceipt"]["actualNativeVoiceTurnEpoch"]==v["actualPreviousHostVoiceTurnEpoch"]
+ super::super::source_native_voice_revision::same_foreground_scope(prior,now)&&prior["actualForegroundPcmCaptureReceipt"]["actualNativeVoiceTurnEpoch"]==v["actualPreviousHostVoiceTurnEpoch"]
 }
 fn write_pending(s:&mut Interaction,rows:Vec<Value>){let rows=json!(rows);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"schema":"asterion.control.live-interrupted-delivery-references/1","digest":digest(&rows),"rows":rows});}
 fn live_voice_references(s:&Interaction,roots:[&str;2])->Option<Vec<Value>>{
  let mut out=vec![];for root in roots{
-  let (_,facts)=s.evidence.original_visual_facts().find(|(r,_)|*r==root)?;
+  let (_,facts)=s.evidence.original_voice_facts().find(|(r,_)|*r==root)?;
   for predicate in ["preview_reviewed_foreground_pcm_capture_receipt","preview_reviewed_native_speech_candidate_receipt"]{
    let f=facts.iter().find(|f|!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.predicate==predicate&&f.atom.arguments.first()==Some(&json!(root)))?;
    out.push(json!({"sourceRoot":root,"sourceFactId":f.id,"sourceFactDigest":asterion_store::persistence::hash(&serde_json::to_vec(f).ok()?)}));

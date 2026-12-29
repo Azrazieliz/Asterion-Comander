@@ -10,7 +10,7 @@ use super::*;
 #[derive(Clone,Debug)]
 struct Seen{root:String,fact:String,ordinal:u64,pin:String,ids:Vec<String>,lo:[f64;2],hi:[f64;2],half:[f64;2],refs:Vec<SourceRef>}
 type SeriesKey=(String,String);
-type Endpoint=(u64,String,u64,String);
+pub(super) type Endpoint=(u64,String,u64,String);
 type Box4=[f64;4];
 fn charge(work:&mut u64,n:u64)->bool{if n>*work{*work=0;false}else{*work-=n;true}}
 fn same_scope(o:&Occurrence,fact:&str)->bool{o.source_facts.iter().any(|r|matches!(r,SourceRef::OriginalFact{source_root,source_fact_id,..}if source_root==&o.source_root&&source_fact_id==fact))}
@@ -52,7 +52,7 @@ fn gap_samples(scene:&Scene,nodes:&BTreeSet<String>,catalogue:&BTreeMap<(String,
  for node in nodes{for(n,r)in catalogue.get(&(a.root.clone(),node.clone())).into_iter().flatten(){if r["sourceWitnessFactId"]!=a.fact{continue;}stop(c)?;let mut used=false;let Some(rows)=r["actualOriginalSourceSampleOutcomes"].as_array()else{continue;};let start=rows.partition_point(|x|x["actualOriginalSourceOrdinal"].as_u64().unwrap_or(0)<=a.ordinal);let end=rows.partition_point(|x|x["actualOriginalSourceOrdinal"].as_u64().unwrap_or(0)<b.ordinal);for x in &rows[start..end]{let Some(t)=x["actualOriginalSourceOrdinal"].as_u64()else{continue;};if !charge(work,1){complete=false;break;}let Some(pin)=x["actualOriginalSourceRasterSha256"].as_str()else{continue;};let current=scene.by_node.get(node).into_iter().flatten().any(|id|scene.occurrences.get(id).and_then(original_recording_frame).is_some_and(|f|f.ordinal==t&&f.pin==pin&&f.tracked));grouped.entry((t,pin.into())).or_default().push(json!({"actualOriginalSourceRoleNode":node,"actualOriginalSourceObserverState":x["actualNativeSourceRoleVisibilityEvidenceState"],"actualExactAdmittedCurrentOriginalTrackProjectionAvailable":current,"actualOriginalJointCompetitionAlternatives":x["actualOriginalJointCompetitionAlternatives"],"actualOriginalObserverOutcomeDigest":fingerprint(x),"actualOriginalSourceCatalogueMeasurementDigest":r["actualCanonicalOriginalGraphMeasurementDigest"],"actualSourceNonlocalizationNotObservedPhysicalAbsence":true}));used=true;}if used{refs.extend(n.source_facts.clone());}}}
  let rows=grouped.into_iter().map(|((ord,pin),states)|json!({"actualOriginalSourceSampleOrdinal":ord,"actualOriginalSourceRasterSha256":pin,"actualSourceRoleObserverAlternatives":states,"actualSameSampleMultipleObserverOutcomesNotIndependentTime":true})).collect();Ok((rows,proof(refs),complete))
 }
-fn registration_index(scene:&Scene)->BTreeMap<Endpoint,Vec<(&SourceNodeContext,&Value)>>{
+pub(super) fn registration_index(scene:&Scene)->BTreeMap<Endpoint,Vec<(&SourceNodeContext,&Value)>>{
  let mut rows=BTreeMap::<Endpoint,Vec<(&SourceNodeContext,&Value)>>::new();for n in &scene.source_contexts{for v in n.source_attributes.iter().filter(|v|v["kind"]=="actual-original-source-visibility-and-image-plane-registration"){
   let(Some(a),Some(b),Some(p),Some(q),Some(f))=(v["actualEarlierOriginalSourceOrdinal"].as_u64(),v["actualLaterOriginalSourceOrdinal"].as_u64(),v["actualEarlierOriginalSourceRasterSha256"].as_str().filter(|v|valid_pin(v)),v["actualLaterOriginalSourceRasterSha256"].as_str().filter(|v|valid_pin(v)),v["sourceWitnessFactId"].as_str())else{continue;};if a>=b||!n.source_facts.iter().any(|r|matches!(r,SourceRef::OriginalFact{source_root,source_fact_id,..}if source_root==&n.source_root&&source_fact_id==f)){continue;}rows.entry((a,p.into(),b,q.into())).or_default().push((n,v));
  }}rows
