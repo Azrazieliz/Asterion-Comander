@@ -40,6 +40,11 @@ pub(super) fn integrate(plan:&HostPlan,objective:&str,files:&mut Vec<Value>,lang
  // The local host binds all actually generated component source bytes;
  // no worker is an unpinned auxiliary or silently replaced runtime.
  if files.iter().any(|r|r["path"]=="component_graph.json"){for row in files.iter(){if let Some(path)=row["path"].as_str(){if path.starts_with("components/")||matches!(path,"component_graph.json"|"engine.py"|"component_wire.py"|"component_callback.py"){backend.insert(path.to_owned(),row["sha256"].clone());}}}}
+ // Native contract project partitions have actual module files outside the
+ // ordinary components/ package. Their complete frozen emitted source
+ // inventory and module graph participate in the existing host pin.
+ if files.iter().any(|r|r["path"]=="checked_contract_source_graph.json"){for row in files.iter(){if let Some(path)=row["path"].as_str(){if path.ends_with(".py")||matches!(path,"checked_contract_source_graph.json"|"source_module_graph.json"){let source=row["source"].as_str().ok_or("E_INTEGRITY: generated source module bytes absent")?;if row["sha256"]!=hash(source){return Err("E_INTEGRITY: generated source module hash changed before host binding".into());}backend.insert(path.to_owned(),row["sha256"].clone());}}}}
+
  if !(plan.web||plan.api||plan.durable||plan.background){return Ok(Value::Null);}
  let title=graph.as_array().and_then(|a|a.last()).and_then(|r|r["name"].as_str().or_else(||r["actualOriginalProcedureName"].as_str())).map(|t|t.replace('_'," ")).unwrap_or_else(||"Original computation project".into());
  let program_pin=digest("control.target-source-program",program)?;

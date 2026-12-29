@@ -127,6 +127,10 @@ fn verify(c:&Contract,catalog:&[Owned],core:&Value,checked:&Value,input:&Value,b
 /// The caller may combine its actual typed interface with other synthesized
 /// operations; original source guards remain part of the executable program.
 pub(super) struct ConstructiveOperation{pub input_shape:Value,pub output_shape:Value,pub checked:Value,pub evidence:Value,pub original_precondition:Value,pub original_postcondition:Value}
+/// Resolve an original operation's interface before constructing any of its
+/// missing algorithms. A whole-project dependency planner consumes these
+/// exact source-derived roles; no candidate observation supplies its types.
+pub(super) fn acquire_constructive_interface(objective:&str,span:(usize,usize),catalog:&[Owned])->Result<Result<(Value,Value,Value),Value>,String>{let original=objective.get(span.0..span.1).ok_or("E_SCOPE: exact original operation interface source extent")?;let Some(cl)=clause(original)else{return Ok(Err(json!({"actualOriginalOperationContractClauseUnresolved":original})));};let contract=match derive_mode(cl,catalog,false){Ok(v)=>v,Err(e)=>return Ok(Err(e))};Ok(Ok((input_shape(&contract),output_shape(&contract),json!({"actualOriginalOperationSourceSpan":span,"actualOriginalOperationSource":original,"actualOriginalExecutableOperationContract":report(&contract,catalog),"actualOriginalTypedInterfaceDerivedWithoutCandidateBehavior":true,"actualOriginalOperationMeaningIndependentlyQualified":false}))))}
 pub(super) fn acquire_constructive_operation(objective:&str,span:(usize,usize),catalog:&[Owned],b:&mut Budget,c:&AtomicBool)->Result<Result<ConstructiveOperation,Value>,String>{
  let original=objective.get(span.0..span.1).ok_or("E_SCOPE: exact original operation source extent")?;let Some(cl)=clause(original)else{return Ok(Err(json!({"actualOriginalOperationContractClauseUnresolved":original})));};
  let contract=match derive_mode(cl,catalog,false){Ok(v)=>v,Err(e)=>return Ok(Err(e))};let input=input_shape(&contract);let output=output_shape(&contract);
