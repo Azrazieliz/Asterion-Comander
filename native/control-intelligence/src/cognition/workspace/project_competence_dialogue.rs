@@ -151,13 +151,15 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
 /// A native closed graph with several original requested outputs must
 /// deliver and retain each separately. Runtime completion of the graph is
 /// not independent qualification or proof of a missed/ambiguous objective.
-fn complete_original_goal_scopes(s:&mut Interaction,child:&Value)->Result<bool,String>{
+fn complete_original_goal_scopes(s:&mut Interaction,cursor:&Value,child:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  let Some(scopes)=s.answers["selectedOriginalGoalScopes"].as_array().filter(|v|v.len()>1).cloned()else{return Ok(false);};
  let profile=&s.answers["valueFreeGoalProfileCandidate"]["body"];
  let original=profile["originalObjective"].as_str().ok_or("E_INTEGRITY: original multi-goal objective")?.to_owned();
  let source=profile["originalSource"].as_str().ok_or("E_INTEGRITY: original multi-goal source")?.to_owned();
  let qualified=s.answers["actualMultiGoalOriginalInterpretationEstablished"]==true||s.answers["actualExactSemanticIntentConfirmation"]==true;
  let mut rows=Vec::new();let mut outputs=Vec::new();let mut responses=Vec::new();let mut seen=BTreeSet::new();
+ let scope_work=grant["work"].as_u64().unwrap_or(0)/scopes.len().max(1)as u64;
+ let mut comparisons=Vec::new();
  for selected in scopes{
     let scope=&selected["actualOriginalScope"];let id=scope["scopeId"].as_str().ok_or("E_INTEGRITY: original goal scope identity")?;
     if !seen.insert(id.to_owned()){return Err("E_INTEGRITY: duplicate original goal scope".into());}
@@ -174,11 +176,24 @@ fn complete_original_goal_scopes(s:&mut Interaction,child:&Value)->Result<bool,S
        (Some(value),Some(output),[receipt])=>receipt["outputDigest"]==digest("control.hybrid-workflow.node-output",value)?&&crate::cognition::native_skill::validate_observed_value(output,&selected["shape"],path).is_ok(),
        _=>false
     };
-    let pins=if exact{vec![digest("control.actual-original-multi-goal-output",&json!([scope,selected,receipts[0],output,child["workflowDigest"]]))?]}else{vec![]};
-    let state=if exact&&qualified{"fulfilled"}else if exact{"conditional"}else{"unresolved"};
+    let mut pins=if exact{vec![digest("control.actual-original-multi-goal-output",&json!([scope,selected,receipts[0],output,child["workflowDigest"]]))?]}else{vec![]};
+    let mut contrary=false;
+    if exact&&scope_work>0{
+        let mut local=grant.clone();local["work"]=json!(scope_work);local["steps"]=json!(scope_work);
+        if let Ok(witness)=super::ordinary_goal_outcome::observe_selected_goal_scope(s,cursor,child,output.unwrap(),&selected,&local,c){
+            if witness.is_object(){
+                let e=&witness["originalEvidenceReceipt"];
+                contrary=e["actualOriginalWorkflowDigest"]==child["workflowDigest"]&&e["actualContraryOriginalOutcomeEvidence"]==true&&e["actualOriginalObservedOutcomeComparisons"].as_array().is_some_and(|rows|rows.iter().any(|r|r["actualNativeTerminalOutputObserved"]==true&&r["actualOutcomeMatched"]==false));
+                s.total_work=s.total_work.saturating_add(e["actualNativeComparisonTraversalWork"].as_u64().unwrap_or(0).min(scope_work));
+                if let Some(pin)=witness["witnessDigest"].as_str(){pins.push(pin.to_owned());}comparisons.push(witness);
+            }
+        }
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original multiple-output source comparison".into());}
+    }
+    let state=if contrary{"conflicting"}else if exact&&qualified{"fulfilled"}else if exact{"conditional"}else{"unresolved"};
     rows.push(json!({"originalSpan":[a,b],"originalClauseSha256":clause_pin,"nativeMeaningDigest":digest("control.original-multi-goal-scope-meaning",&json!([scope,selected["selectionWitness"]]))?,"state":state,"originalEvidenceDigests":pins,"actualExactNativeOutputObserved":exact,"actualOriginalScopeMeaningEstablished":qualified}));
     if exact{let value=output.unwrap();outputs.push(json!({"originalScope":scope,"node":node,"outputPath":path,"actualTypedOutput":value,"actualSourceRelativeComputation":true}));
-        responses.push(json!({"text":format!("{raw}: {value}"),"basis":"exact-original-native-goal-scope-output"}));
+        responses.push(json!({"text":format!("{raw}: {value}{}",if contrary{" (a separately selected original record contradicts this result; it remains unresolved)"}else{""}),"basis":"exact-original-native-goal-scope-output"}));
     }else{responses.push(json!({"text":format!("The requested result for {raw} is not established by the actual native graph output."),"basis":"unresolved-original-native-goal-output"}));}
  }
  let complete=!rows.is_empty()&&rows.iter().all(|r|r["state"]=="fulfilled");
@@ -187,6 +202,8 @@ fn complete_original_goal_scopes(s:&mut Interaction,child:&Value)->Result<bool,S
  s.answers["actualRequestedOutput"]=json!(outputs);s.answers["actualNativeGraphExecution"]=child.clone();
  if source==s.source&&original==s.text{s.answers["actualOriginalSourceObligationOutcomeLedger"]=ledger;}else{s.answers["actualRetainedOriginalMultiGoalOutcomeLedger"]=ledger;}
  s.answers["actualIndependentWholeGoalComparisonRequired"]=json!(true);
+ if !comparisons.is_empty(){let mut retained=s.answers["actualOrdinarySourceOutcomeWitnesses"].as_array().cloned().unwrap_or_default();for comparison in comparisons{if !retained.iter().any(|v|v["witnessDigest"]==comparison["witnessDigest"]){retained.push(comparison);}}s.answers["actualOrdinarySourceOutcomeWitnesses"]=json!(retained);}
+
  match goal_learning_profile::record_strategy(s,child){Ok(profile)if !profile.is_null()=>s.answers["actualValueFreeStrategyExperience"]=profile,Err(error)=>s.answers["strategyExperienceLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false}),_=>{}}
  s.responses.extend(responses);s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
@@ -244,7 +261,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
    let used=child["totalNativeWork"].as_u64().unwrap_or(before).saturating_sub(before);
    if used>work{return Err("E_RESOURCE: project learned graph exceeded original work grant".into());}
    experience(s,"integration.project-competence-goal",used,Some(true),Value::Null);
-   if complete_original_goal_scopes(s,&child)?{return Ok(());}
+   if complete_original_goal_scopes(s,&cursor,&child,&json!({"memoryBytes":available,"work":work.saturating_sub(used),"steps":work.saturating_sub(used)}),cancel)?{return Ok(());}
    let target=&s.answers["selectedGoal"];let node=target["node"].as_str().ok_or("E_INTEGRITY: original selected project output node")?;
    let ptr=target["outputPath"].as_str().ok_or("E_INTEGRITY: original selected project output path")?;
    let output=child["outputs"].get(node).and_then(|v|v.pointer(ptr)).ok_or("E_EVIDENCE: actual desired project computation output absent")?.clone();

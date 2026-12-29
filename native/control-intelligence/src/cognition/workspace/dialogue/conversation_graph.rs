@@ -297,7 +297,7 @@ fn semantic_participants(atoms:&[Atom])->BTreeSet<String>{let mut out=BTreeSet::
 /// from every native route. Prior question, topic, goal, correction and
 /// response receipts are links, not copied world knowledge.
 pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
- if !matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source){return Ok(());}
+ if !matches!(s.phase.as_str(),"done"|"blocked")||!super::turn_synthesis::live_expression_source(s,&s.source){return Ok(());}
  let mut rows=entries(s);let mut roots=root_set(&s.meaning);roots.insert(s.source.clone());let proof_roots=root_set(&s.answers);roots.extend(proof_roots.iter().cloned());
  let mut links=vec![];let atoms=atoms(&s.meaning).unwrap_or_default();let members=semantic_participants(&atoms);let source_span=json!([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)]);
  let clauses=s.answers["clauses"].as_array().into_iter().flatten().filter_map(|r|{

@@ -730,15 +730,91 @@ final class ControlAssistantMemory {
                 while(c.moveToNext()){JSONObject old=openContinualExperience(c,owner.project,owner.id);if(old==null)continue;JSONObject w=old.getJSONObject("witness");String key=executableStudyKey(w);if(key!=null&&executableCaseShard(w)&&savedExecutableIndexes.contains(key))redundant.add(c.getString(0));}}
             for(String id:redundant)clearContinualExperience(db,id);
         }
+        saveOrdinaryNativeComparisons(db,owner,body,ordered);
         // A unique independently qualified witness is not ordinary recency
         // history. Only exact semantic redundancy (above) may remove it;
         // source revocation and owner conversation deletion still apply.
 
     }
+    /** The comparison itself did not originate in the immutable Work.
+     * Keep a separate encrypted envelope indexed by the exact original
+     * source roots, original reviewed qualification and independent source
+     * comparison identity. The existing Work reader never opens this schema. */
+    private static void saveOrdinaryNativeComparisons(SQLiteDatabase db,AssistantConversation owner,JSONObject body,java.util.List<JSONObject> witnesses)throws Exception{
+        JSONArray projectPins=body.getJSONObject("pins").getJSONArray("project");
+        for(JSONObject w:witnesses){
+            JSONObject e=w.optJSONObject("originalEvidenceReceipt"),index=e==null?null:e.optJSONObject("actualOrdinaryArchiveReopeningIndex"),b=index==null?null:index.optJSONObject("body");
+            if(b==null||!"asterion.control.ordinary-comparison-reopening-index/1".equals(b.opt("schema"))||!Boolean.FALSE.equals(b.opt("historicalValuesRetained"))||
+                !Boolean.FALSE.equals(b.opt("externalEffectsAuthorized"))||!Boolean.TRUE.equals(e.opt("actualCaseComparisonOnlyNotWholeProgramQualification"))||
+                !java.util.Set.of("independently-observed-native-relational-application-comparison","independently-observed-native-relational-application-counterexample").contains(w.optString("epistemicState")))continue;
+            String historicalRoot=b.optString("actualHistoricalWorkSourceRoot"),primaryId=b.optString("actualRetainedPrimaryQualificationExperienceId");
+            if(!historicalRoot.matches("reviewed-work:[a-f0-9]{64}")||!primaryId.matches("[a-f0-9]{64}")||!w.optString("artifactIdentity").equals(b.opt("actualOriginalCapsuleArtifactDigest")))continue;
+            String historicRecord=continuationDependency("qualified-experience:"+owner.id+":"+primaryId);
+            JSONObject primary=null;
+            try(Cursor c=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE id=? AND project=? AND conversation=?",new String[]{historicRecord,owner.project,owner.id})){if(c.moveToFirst())primary=openContinualExperience(c,owner.project,owner.id);}
+            if(primary==null)continue;JSONObject qualification=primary.getJSONObject("witness"),proof=qualification.getJSONObject("originalEvidenceReceipt"),historicalPin=primary.getJSONObject("originalWorkPin");
+            if(!historicalRoot.equals(historicalPin.opt("sourceRoot"))||!owner.project.equals(historicalPin.opt("project"))||!owner.id.equals(historicalPin.opt("conversation"))||
+               !"independent-native-success".equals(qualification.opt("epistemicState"))||!w.optString("artifactIdentity").equals(qualification.opt("artifactIdentity"))||
+               !e.optString("actualRetainedPrimaryQualificationWitnessDigest").equals(qualification.opt("witnessDigest"))||!b.optString("actualRetainedNativeOutcomeDigest").equals(proof.opt("nativeOutcomeDigest"))||
+               !b.optString("actualRetainedOriginalIndependentCaseStudyDigest").equals(proof.opt("actualIndependentExecutableCaseStudyDigest")))continue;
+            JSONArray exactPins=new JSONArray();java.util.TreeSet<String> roots=new java.util.TreeSet<>(),deps=new java.util.TreeSet<>();roots.add(historicalRoot);deps.add(historicalRoot);deps.add(historicRecord);deps.add(historicalPin.getString("taskId"));boolean valid=true;
+            for(String field:new String[]{"actualOriginalPremiseSources","actualIndependentOutcomeSources"}){
+                JSONArray sources=b.optJSONArray(field);if(sources==null||sources.length()==0){valid=false;break;}
+                for(int i=0;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);String root=source.optString("sourceRoot"),revision=source.optString("sourceRevision"),sha=source.optString("sourceSha256");JSONObject matched=null;
+                    if(!root.matches("reviewed-project:[a-f0-9]{64}")||!roots.add(root)||!revision.matches("[a-f0-9]{64}")||!sha.matches("[a-f0-9]{64}")||!source.optString("actualOriginalDocumentScopeDigest").matches("[a-f0-9]{64}")||!"document".equals(source.opt("sourceKind"))){valid=false;break;}
+                    for(int j=0;j<projectPins.length();j++){JSONObject p=projectPins.getJSONObject(j);if(!owner.project.equals(p.opt("project"))||!root.equals(p.opt("sourceRoot"))||!revision.equals(p.opt("sha256")))continue;
+                        // Historical owner messages and browser/transient
+                        // sources are not admitted by this archive path.
+                        if(p.has("ordinal")&&(p.optInt("ordinal",-1)<0||!sha.equals(p.opt("passageDigest"))))continue;
+                        if(!p.has("ordinal")&&!sha.equals(p.opt("sha256")))continue;
+                        if(matched!=null){valid=false;break;}matched=p;
+                    }
+                    if(!valid||matched==null){valid=false;break;}exactPins.put(matched);deps.add(root);deps.add(matched.getString("id"));String old=matched.optString("originalRoot");if(!old.isBlank())deps.add(old);
+                }if(!valid)break;
+            }
+            JSONArray sourceDependencies=w.optJSONArray("sourceDependencies");java.util.TreeSet<String> offered=new java.util.TreeSet<>();for(int i=0;sourceDependencies!=null&&i<sourceDependencies.length();i++)offered.add(sourceDependencies.getString(i));
+            if(!valid||!roots.equals(offered))continue;
+            String id=continuationDependency("ordinary-native-comparison:"+owner.id+":"+w.getString("experienceId"));
+            java.util.TreeSet<String> hashes=new java.util.TreeSet<>();boolean revoked=false;
+            for(String dep:deps){String hash=continuationDependency(dep);try(Cursor fence=db.rawQuery("SELECT 1 FROM reviewed_continuation_revoked WHERE dependency=?",new String[]{hash})){if(fence.moveToFirst()){revoked=true;break;}}hashes.add(hash);}
+            if(revoked){clearContinualExperience(db,id);continue;}
+            try(Cursor old=db.rawQuery("SELECT 1 FROM continual_experience WHERE id=?",new String[]{id})){if(old.moveToFirst())continue;}
+            JSONObject retained=new JSONObject().put("schema","asterion.control.durable-ordinary-native-comparison/1").put("project",owner.project).put("conversation",owner.id).put("witness",w)
+                .put("originalProjectSourcePins",exactPins).put("historicalWorkQualificationRecordId",historicRecord).put("historicalWorkLeasePin",historicalPin).put("sourceDependencies",new JSONArray(deps));
+            if(retained.toString().getBytes(StandardCharsets.UTF_8).length>32*1024)continue;
+            ContentValues values=new ContentValues();values.put("id",id);values.put("project",owner.project);values.put("conversation",owner.id);values.put("updated_ms",System.currentTimeMillis());
+            sealSource(values,key(),"continual-experience:"+id+":"+owner.project+":"+owner.id,retained.toString());db.insertOrThrow("continual_experience",null,values);
+            try{ControlExperienceIndex.index(db,id,w);}catch(java.security.GeneralSecurityException unavailable){/* The exact encrypted envelope remains available for index backfill. */}
+            for(String hash:hashes){ContentValues pin=new ContentValues();pin.put("id",id);pin.put("dependency",hash);db.insertOrThrow("continual_experience_dependency",null,pin);}
+        }
+    }
+    private static JSONObject openOrdinaryNativeComparison(Cursor row,String project,String conversation)throws Exception{
+        JSONObject value=openAnyContinualExperience(row,project,conversation);return value!=null&&"asterion.control.durable-ordinary-native-comparison/1".equals(value.opt("schema"))?value:null;
+    }
+    static JSONObject ordinaryNativeComparisonPage(Context app,String project,String conversation,String query,java.util.Set<String> artifacts,JSONObject typedContext,long transportBytes,java.util.function.BooleanSupplier cancelled)throws Exception{
+        JSONArray out=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return new JSONObject().put("records",out).put("complete",true);
+        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getWritableDatabase()){
+            long physical=Math.min(Math.max(0L,transportBytes),ProjectSourceText.availableHeap()/64L);
+            return ControlExperienceIndex.page(db,project,conversation,query,artifacts,typedContext,null,physical,cancelled,
+                row->openOrdinaryNativeComparison(row,project,conversation),row->openAnyContinualExperience(row,project,conversation),true);
+        }finally{helper.close();}}
+    }
+    static JSONObject currentOrdinaryNativeComparison(Context app,String project,String conversation,String id)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app))return null;
+        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT id,nonce,payload FROM continual_experience WHERE id=? AND project=? AND conversation=?",new String[]{id,project,conversation})){
+            return row.moveToFirst()?openOrdinaryNativeComparison(row,project,conversation):null;
+        }finally{helper.close();}}
+    }
     private static JSONObject openContinualExperience(Cursor row,String project,String conversation)throws Exception{
+        JSONObject value=openAnyContinualExperience(row,project,conversation);return value!=null&&"asterion.control.durable-qualified-experience-witness/1".equals(value.opt("schema"))?value:null;
+    }
+    private static JSONObject openAnyContinualExperience(Cursor row,String project,String conversation)throws Exception{
         String id=row.getString(0);String text=openSource(key(),"continual-experience:"+id+":"+project+":"+conversation,row.getBlob(1),row.getBlob(2));
-        JSONObject value=new JSONObject(text),w=value.optJSONObject("witness");if(!"asterion.control.durable-qualified-experience-witness/1".equals(value.opt("schema"))||!project.equals(value.opt("project"))||!conversation.equals(value.opt("conversation"))||!qualifiedWitness(w))return null;
-        return value.put("recordId",id);
+        JSONObject value=new JSONObject(text),w=value.optJSONObject("witness");
+        if(!project.equals(value.opt("project"))||!conversation.equals(value.opt("conversation"))||!qualifiedWitness(w))return null;
+        boolean work="asterion.control.durable-qualified-experience-witness/1".equals(value.opt("schema"))&&value.optJSONObject("originalWorkPin")!=null;
+        boolean ordinary="asterion.control.durable-ordinary-native-comparison/1".equals(value.opt("schema"))&&value.optJSONArray("originalProjectSourcePins")!=null&&value.optJSONObject("historicalWorkLeasePin")!=null&&value.optJSONObject("originalWorkPin")==null;
+        return work||ordinary?value.put("recordId",id):null;
     }
     private static boolean relevantExperience(JSONObject w,String query,java.util.Set<String> artifacts){
         if(artifacts.contains(w.optString("artifactIdentity")))return true;
@@ -776,7 +852,7 @@ final class ControlAssistantMemory {
         synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getWritableDatabase()){
             long physical=Math.min(Math.max(0L,transportBytes),ProjectSourceText.availableHeap()/64L);
             return ControlExperienceIndex.page(db,project,conversation,query,artifacts,typedContext,cursor,physical,cancelled,
-                row->openContinualExperience(row,project,conversation));
+                row->openContinualExperience(row,project,conversation),row->openAnyContinualExperience(row,project,conversation),false);
         }finally{helper.close();}}
     }
     /** Work can continue across physical retrieval slices. A repeated

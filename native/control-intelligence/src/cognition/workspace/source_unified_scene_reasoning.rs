@@ -37,6 +37,8 @@ fn seed_with_dependencies(a:Atom,refs:Vec<SourceRef>,deps:&BTreeSet<String>,why:
  let mut sources=roots(&refs);if sources.is_empty()||a.validate(true).is_err(){return;}sources.extend(deps.iter().cloned());sources.sort();sources.dedup();let id=format!("conditional-scene-premise:{}",fingerprint(&(&a,&refs,why,&proof)));
  let fact=Fact{id:id.clone(),atom:a,epistemic:Epistemic::Hypothesis,sources,valid:ValidInterval::default()};out.entry(id).or_insert((fact,json!({"actualSourceFactReferences":refs,"conditionalPremiseBasis":why,"actualCanonicalSceneWitness":proof,"notAdmittedWorldFact":true})));
 }
+pub(super) fn unresolved_original_observer_projection_alias(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<Value>{source_native_projection_individuation::unresolved_observer_alias(a,b,relations)}
+pub(super) fn exact_original_observer_projection_alias(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<(Vec<SourceRef>,Value)>{source_native_projection_individuation::exact_observer_alias(a,b,relations)}
 pub(super) fn structural_role_context_authority(scene:&Scene,r:&Relation)->Option<Value>{source_structural_evidence_authority::structural_support(scene,r,&[])}
 fn relation_predicates(r:&Relation)->Vec<(&'static str,bool)>{
  match r.relation{RelationKind::LeftOf=>vec![("left_of",false),("right_of",true)],RelationKind::Above=>vec![("above",false),("below",true)],RelationKind::Contains=>vec![("contains",false),("inside",true)],RelationKind::Overlaps=>vec![("overlaps",false),("overlaps",true)],RelationKind::Disjoint=>vec![("disjoint",false),("disjoint",true)],RelationKind::EarlierThan=>vec![("before",false),("after",true)],_=>vec![]}

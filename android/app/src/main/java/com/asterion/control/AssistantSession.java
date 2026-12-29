@@ -643,7 +643,7 @@ final class AssistantSession {
                 final ControlConnectionEvidence.Lease connection=sampledConnection;
                 final JSONObject connectionSnapshot=connection==null?null:connection.snapshot();
                 final ControlCognitionRuntime.AutomaticWorkRecall automaticWork=workRecall;
-                final boolean hasAutomaticWork=automaticWork!=null&&(!automaticWork.sources().isEmpty()||!automaticWork.statuses().isEmpty()),
+                final boolean hasAutomaticWork=automaticWork!=null&&(!automaticWork.sources().isEmpty()||!automaticWork.statuses().isEmpty()||!automaticWork.ordinaryComparisons().isEmpty()),
                     incompleteWorkRecall=automaticWork!=null&&automaticWork.partial();
                 final boolean usedSemanticHints=semanticHints;
                 final ControlAssistantMemory.ProjectSearch automaticSources=retrieved;

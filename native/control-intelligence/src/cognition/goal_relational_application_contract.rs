@@ -105,3 +105,26 @@ pub(in crate::cognition) fn verified_scope_comparison(w:&Value)->Option<(String,
   c["actualIndependentOutcomeWitnessDigests"]!=b["actualIndependentOutcomeWitnessDigests"]||w["epistemicState"]!=(if result{"independently-observed-native-relational-application-comparison"}else{"independently-observed-native-relational-application-counterexample"}){return None;}
  Some((id.into(),held,result))
 }
+/// Validate exactly the value-free reopening inventory created from the
+/// original source dependency partition. Historical Work qualification is
+/// separately re-opened and never conferred on the ordinary comparison.
+pub(in crate::cognition) fn verified_archive_index(w:&Value)->Option<&Value>{
+ let _=verified_scope_comparison(w)?;let e=&w["originalEvidenceReceipt"];let index=&e["actualOrdinaryArchiveReopeningIndex"];let b=&index["body"];let c=&e["actualFreshRelationalApplicationComparison"];
+ if index["digest"]!=pin(b)||b["schema"]!="asterion.control.ordinary-comparison-reopening-index/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||
+ b["actualOriginalCapsuleArtifactDigest"]!=w["artifactIdentity"]||b["actualExactNativeProgramDigest"]!=e["actualEvaluatedProgramDigest"]{return None;}
+ let strings=|v:&Value|v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ let root=b["actualHistoricalWorkSourceRoot"].as_str()?;if !root.starts_with("reviewed-work:"){return None;}
+ let mut expected=BTreeSet::from([root.to_owned()]);
+ for (field,roots,content)in [("actualOriginalPremiseSources","actualCurrentInputSourceRoots","actualCurrentInputContentPins"),("actualIndependentOutcomeSources","actualIndependentOutcomeSourceRoots","actualIndependentOutcomeContentPins")]{
+  let rows=b[field].as_array()?;let mut found=BTreeSet::new();let mut pins=BTreeSet::new();
+  for r in rows{
+   let id=r["sourceRoot"].as_str()?;let revision=r["sourceRevision"].as_str()?;let sha=r["sourceSha256"].as_str()?;
+   if !id.starts_with("reviewed-project:")||r["sourceKind"]!="document"||sha.len()!=64||revision.len()!=64||!found.insert(id.to_owned()){return None;}
+   let scope=asterion_store::operative::digest("control.explanatory.current-original-document",&json!([id,revision,sha])).ok()?;
+   if r["actualOriginalDocumentScopeDigest"]!=scope{return None;}pins.insert(sha.to_owned());
+  }
+  if found.is_empty()||found!=strings(&c[roots])||pins!=strings(&c[content])||!expected.is_disjoint(&found){return None;}expected.extend(found);
+ }
+ if expected!=strings(&w["sourceDependencies"]){return None;}
+ Some(index)
+}

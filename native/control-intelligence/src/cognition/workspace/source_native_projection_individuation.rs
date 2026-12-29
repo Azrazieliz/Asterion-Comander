@@ -28,6 +28,18 @@ fn pair(a:&Occurrence,b:&Occurrence,relations:&[&Relation],world:&Value)->Pair{l
  // distinct roles or layered objects, so the split remains admissible.
  if iou>=0.85&&area(aa).min(area(bb))>=0.85*area(aa).max(area(bb)){conditional.push(json!({"actualConditionalAliasBasis":"nearly-coincident-original-source-projected-bounds-only","actualOriginalProjectedRegionIou":iou}));}
  let kind=if !distinct.is_empty()&&!exact.is_empty(){Kind::Unresolved}else if !distinct.is_empty(){Kind::DistinctProjection}else if !exact.is_empty(){Kind::ExactSameProjection}else if !conditional.is_empty(){Kind::ConditionalProjectionAlias}else{Kind::Unresolved};Pair{kind,refs:proof(refs),why:json!({"actualOriginalProjectedSourceBounds":[aa,bb],"actualExactProjectionAliasWitnesses":exact,"actualConditionalProjectionAliasWitnesses":conditional,"actualDistinctProjectionWitnesses":distinct,"actualObservedProjectionAliasConflict":!exact.is_empty()&&!distinct.is_empty(),"actualProjectionAliasNotPhysicalObjectIdentity":true,"actualGeometricNearCoincidenceHeuristicOnly":true})}}
+/// The same exact projected source observer support can be used by
+/// pre-interpretation visual organization without a selected semantic
+/// label. Near-identical crops/bounds and selected recurrence hypotheses
+/// alone are not unconditional exact projection identity.
+pub(super) fn exact_observer_alias(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<(Vec<SourceRef>,Value)>{
+ if a.scope!=b.scope||a.source_facts.is_empty()||b.source_facts.is_empty()||a.normalized_bounds.is_none()||b.normalized_bounds.is_none(){return None;}
+ let p=pair(a,b,relations,&Value::Null);(p.kind==Kind::ExactSameProjection).then_some((p.refs,p.why))
+}
+pub(super) fn unresolved_observer_alias(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<Value>{
+ if a.scope!=b.scope||a.source_facts.is_empty()||b.source_facts.is_empty(){return None;}let p=pair(a,b,relations,&Value::Null);
+ matches!(p.kind,Kind::ConditionalProjectionAlias|Kind::Unresolved).then(||json!({"actualOriginalSourceFactReferences":p.refs,"actualConditionalProjectionIndividuationWitness":p.why,"actualProjectionRoleAliasRemainsUnresolved":true}))
+}
 fn pkey(i:usize,j:usize)->(usize,usize){(i.min(j),i.max(j))}
 fn exact_groups(n:usize,pairs:&BTreeMap<(usize,usize),Pair>)->(Vec<Vec<usize>>,bool){let mut groups=(0..n).map(|i|vec![i]).collect::<Vec<_>>();let mut conflict=false;for(&(a,b),p)in pairs{if p.why["actualObservedProjectionAliasConflict"]==true{conflict=true;}if p.kind!=Kind::ExactSameProjection{continue;}let x=groups.iter().position(|g|g.contains(&a)).unwrap();let y=groups.iter().position(|g|g.contains(&b)).unwrap();if x==y{continue;}let consistent=groups[x].iter().all(|i|groups[y].iter().all(|j|pairs.get(&pkey(*i,*j)).is_some_and(|p|p.kind==Kind::ExactSameProjection)));if !consistent{conflict=true;continue;}let right=groups.remove(y);let x=groups.iter().position(|g|g.contains(&a)).unwrap();groups[x].extend(right);} (groups,conflict)}
 fn compatible(a:&[usize],b:&[usize],pairs:&BTreeMap<(usize,usize),Pair>)->bool{a.iter().all(|i|b.iter().all(|j|pairs.get(&pkey(*i,*j)).is_some_and(|p|matches!(p.kind,Kind::ExactSameProjection|Kind::ConditionalProjectionAlias))))}

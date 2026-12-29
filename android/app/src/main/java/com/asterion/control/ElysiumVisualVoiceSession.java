@@ -75,6 +75,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         }catch(RuntimeException unavailable){return false;}
     }
     private void post(Runnable action){ui.post(()->{if(!closed)action.run();});}
+    boolean active(){return runtime!=null||pending!=null;}
     void start(){
         if(closed||runtime!=null||pending!=null)return;
         if(!visible()||!microphone.canBegin()){view.state("Native microphone permission, foreground access, or the selected screen is unavailable.");return;}

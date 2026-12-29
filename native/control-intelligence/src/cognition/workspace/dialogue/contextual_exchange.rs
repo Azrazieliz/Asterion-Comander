@@ -21,14 +21,14 @@ fn first_person_role(s:&Interaction)->Vec<Value>{
 /// topic labels. Exact proposition and retained proof identities coexist.
 fn prior_claims(s:&Interaction,remaining:&mut u64,c:&AtomicBool)->Result<BTreeMap<String,Vec<Value>>,String>{
  let mut claims=BTreeMap::<String,Vec<Value>>::new();let groups=super::super::meaning_context::proposition_groups(s);
- for group in groups{if c.load(Ordering::Acquire)||*remaining==0{break;}*remaining-=1;let Some(source)=group["actualOriginalSource"].as_str().filter(|v|registered_utterance(v))else{continue;};
+ for group in groups{if c.load(Ordering::Acquire)||*remaining==0{break;}*remaining-=1;let Some(source)=group["actualOriginalSource"].as_str().filter(|v|super::turn_synthesis::live_expression_source(s,v))else{continue;};
   for row in group["actualGroundedPropositions"].as_array().into_iter().flatten(){if *remaining==0{break;}*remaining-=1;let Ok(atom)=decode::<Atom>(&row["atom"],"actual retained context proposition")else{continue;};if atom.validate(true).is_err(){continue;}
    claims.entry(atom.key()).or_default().push(json!({"actualOriginalSource":source,"actualOriginalSourceSpan":group["actualOriginalSourceSpan"],"actualPriorSemanticProofGroup":group["actualTypedMeaningProofGroupIdentity"],"actualOriginalBeliefId":row["originalBeliefId"],"actualOriginalSourceRoots":row["sourceRoots"],"actualOriginalProposition":atom,"actualOriginalTurnPosition":group["actualNativeSemanticTurnPosition"]}));
   }
  }
  // Independently admitted original owner statements may have no answer
  // group. Their original source and native fact remain directly checkable.
- for row in conversation_graph::entries(s){if c.load(Ordering::Acquire)||*remaining==0{break;}*remaining-=1;if row["actualAdmittedAct"]!="assert"{continue;}let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v)&&*v!=s.source.as_str())else{continue;};
+ for row in conversation_graph::entries(s){if c.load(Ordering::Acquire)||*remaining==0{break;}*remaining-=1;if row["actualAdmittedAct"]!="assert"{continue;}let Some(source)=row["originalSource"].as_str().filter(|v|super::turn_synthesis::live_expression_source(s,v)&&*v!=s.source.as_str())else{continue;};
   for raw in row["semanticAtoms"].as_array().into_iter().flatten(){if *remaining==0{break;}*remaining-=1;let Ok(atom)=decode::<Atom>(raw,"original independently admitted owner statement")else{continue;};if atom.validate(true).is_err(){continue;}
    let id=owner_statement_id(source,&atom)?;let mut at=0usize;let mut matched=false;while let Some(slot)=s.knowledge.next_query_candidate(&atom,at){if *remaining==0{break;}*remaining-=1;at=slot.saturating_add(1);if s.knowledge.beliefs.get(slot).and_then(Option::as_ref).is_some_and(|b|b.atom==atom&&b.bases.contains(&id)&&b.sources.contains(source)&&!b.epistemic.conditional()&&b.valid.contains(s.time)){matched=true;break;}}if !matched{continue;}
    claims.entry(atom.key()).or_default().push(json!({"actualOriginalSource":source,"actualOriginalSourceSpan":row["originalUtteranceByteSpan"],"actualOriginalOwnerStatementId":id,"actualOriginalSourceTurnDigest":row["digest"],"actualOriginalProposition":atom,"actualOriginalSourceRoots":row["sourceRoots"]}));

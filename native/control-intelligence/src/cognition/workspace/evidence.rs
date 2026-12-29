@@ -540,6 +540,8 @@ pub(super) struct Evidence{
     #[serde(default,skip_serializing_if="Option::is_none")] comparison:Option<repository_compare::Cursor>,
     #[serde(skip)] source_wire_extent:std::sync::OnceLock<u64>,
     #[serde(skip)] current_document_identity:std::sync::OnceLock<Result<Vec<DocumentIdentity>,String>>,
+    #[serde(skip)] ordinary_comparison_cache:std::sync::OnceLock<Result<Vec<Value>,String>>,
+    #[serde(skip)] ordinary_comparison_work_proofs:std::sync::OnceLock<BTreeSet<String>>,
     #[serde(skip)] original_visual_proofs:Arc<OriginalVisualProofCache>,
 }
 impl Evidence{
@@ -606,6 +608,18 @@ impl Evidence{
                 rows.push(DocumentIdentity{source_index,scope,structured_body});
             }Ok(rows)
         }).as_ref().map(Vec::as_slice).map_err(Clone::clone)
+    }
+    /// Only exact durable reviewed project documents have a host-owned
+    /// reopening route for an ordinary comparison. Live raster, projected
+    /// roles and unavailable specialist sources do not acquire one.
+    pub(super) fn ordinary_comparison_document_pins(&self,roots:&BTreeSet<String>)->Result<Option<Vec<Value>>,String>{
+        let mut rows=Vec::new();for identity in self.verified_document_identities()?{
+            let source=&self.sources[identity.source_index];if !roots.contains(&source.source_root){continue;}
+            if !source.source_root.starts_with("reviewed-project:"){return Ok(None);}
+            rows.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"sourceKind":"document","actualOriginalDocumentScopeDigest":identity.scope}));
+        }
+        let present=rows.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+        if present!=*roots||rows.len()!=roots.len(){return Ok(None);}Ok(Some(rows))
     }
     pub(super) fn selected_document_witnesses(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
         // The original Source identity/body is immutable inside Evidence;
@@ -704,6 +718,29 @@ impl Evidence{
             out.push(a.clone());
         }Ok(out)
     }
+    /// A separately reopened ordinary comparison is a value-free
+    /// historical observation. It is not a Work result, original source
+    /// document, world fact, invocation, or execution authority.
+    pub(super) fn reopened_ordinary_native_comparisons(&self)->Result<Vec<Value>,String>{
+        if self.source_packet_lease.as_ref().is_some_and(|id|!source_packet_cache::scope_current(id)){return Ok(vec![]);}
+        self.ordinary_comparison_cache.get_or_init(||{
+        let mut out=Vec::new();for source in self.sources.iter(){
+            if source.kind!="typed-observation"||!source.source_root.starts_with("ordinary-native-comparison:"){continue;}
+            let a:Value=serde_json::from_str(&source.text).map_err(|_|"E_EVIDENCE: ordinary comparison reopening attachment")?;
+            let witness=&a["witness"];let Some(index)=crate::cognition::experience_kernel::relational_application_contract::verified_archive_index(witness)else{return Err("E_INTEGRITY: exact ordinary comparison reopening inventory changed".into());};
+            let id=a["recordId"].as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_EVIDENCE: exact ordinary comparison record")?;
+            if a["schema"]!="asterion.control.host-revalidated-ordinary-native-comparison/1"||a["sourceRoot"]!=source.source_root||source.source_root!=format!("ordinary-native-comparison:{id}")||
+                source.source_revision!=witness["witnessDigest"].as_str().unwrap_or("")||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||
+                a["actualHistoricalWorkSourceRoot"]!=index["body"]["actualHistoricalWorkSourceRoot"]||a["actualOriginalComparisonSourcesRevalidated"]!=true||a["actualHistoricalWorkQualificationRevalidated"]!=true||
+                a["historicalValuesAreNotInvocationDefaults"]!=true||a["activationAuthorized"]!=false||a["externalEffectsAuthorized"]!=false||!source.facts.is_empty()||!source.rules.is_empty()||source.text.len()>32*1024{return Err("E_EVIDENCE: exact host-revalidated ordinary comparison source changed".into());}
+            if !self.sources.iter().any(|s|s.source_root==a["actualHistoricalWorkSourceRoot"].as_str().unwrap_or("")){continue;}
+            out.push(witness.clone());
+        }Ok(out)
+        }).clone()
+    }
+    pub(super) fn cached_ordinary_comparison_work_proofs(&self,derive:impl FnOnce()->BTreeSet<String>)->&BTreeSet<String>{
+        self.ordinary_comparison_work_proofs.get_or_init(derive)
+    }
     /// Only actual selected immutable public research Work may provide
     /// captured original statements; no additional public read is implied.
     pub(super) fn reviewed_work_research_studies(&self)->Result<Vec<Value>,String>{
@@ -735,7 +772,7 @@ impl Evidence{
     /// scene pixels, source-derived world facts, or action authorization.
     pub(super) fn original_elysium_presence_sources(&self)->impl Iterator<Item=(&str,&str,&str,&str,&[Fact])>{
         let current=self.source_packet_lease().is_some();
-        self.sources.iter().filter(move |s|current&&(s.source_root.starts_with("reviewed-elysium-character:")||s.source_root.starts_with("reviewed-elysium-character-representation:")||s.source_root.starts_with("reviewed-elysium-presence:"))).map(|s|(s.source_root.as_str(),s.source_sha256.as_str(),s.kind.as_str(),s.text.as_str(),s.facts.as_slice()))
+        self.sources.iter().filter(move |s|current&&(s.source_root.starts_with("reviewed-elysium-character:")||s.source_root.starts_with("reviewed-elysium-character-representation:")||s.source_root.starts_with("reviewed-elysium-presence:")||s.source_root.starts_with("reviewed-elysium-initiative-preference:"))).map(|s|(s.source_root.as_str(),s.source_sha256.as_str(),s.kind.as_str(),s.text.as_str(),s.facts.as_slice()))
     }
     pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|visual_source_kind(&s.kind)).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     /// Exact time-qualified original source fact proofs. Cached positions
@@ -947,7 +984,7 @@ impl Evidence{
     /// utterance and may read its exact, fully admitted source scope. Reset
     /// query-specific work; do not reacquire facts or duplicate reviewed
     /// transitions already present in the parent's native state.
-    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,current_document_identity:std::sync::OnceLock::new(),original_visual_proofs:self.original_visual_proofs.clone()})}
+    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),source_packet_lease:self.source_packet_lease.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,source_wire_extent:self.source_wire_extent.clone(),current_document_identity:std::sync::OnceLock::new(),ordinary_comparison_cache:self.ordinary_comparison_cache.clone(),ordinary_comparison_work_proofs:self.ordinary_comparison_work_proofs.clone(),original_visual_proofs:self.original_visual_proofs.clone()})}
     pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())&&(self.historical_replay.is_null()||self.cursor==self.sources.len()&&self.historical_replay["schema"]=="asterion.control.reviewed-historical-correction-cursor/1"&&self.historical_replay["nextPair"].as_u64().zip(self.historical_replay["pairCount"].as_u64()).is_some_and(|(next,total)|next<total)&&self.historical_replay["sourceBinding"].is_string()&&self.historical_replay["knowledgeRevision"].is_string())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
@@ -1039,7 +1076,7 @@ pub(super) fn append_planning_observation(s:&mut Interaction,value:&Value,requir
         return Err(invalid());
     }
     integrate(s,vec![fact.clone()],vec![])?;
-    s.evidence.source_wire_extent.take();Arc::make_mut(&mut Arc::make_mut(&mut s.evidence.sources)[index]).facts.push(fact.clone());
+    s.evidence.source_wire_extent.take();s.evidence.ordinary_comparison_cache.take();s.evidence.ordinary_comparison_work_proofs.take();Arc::make_mut(&mut Arc::make_mut(&mut s.evidence.sources)[index]).facts.push(fact.clone());
     let receipt=json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"atom":fact.atom,"factId":fact.id,
         "epistemic":"observed","externalEffectsAuthorized":false,"originalSourcePreserved":true});
     s.evidence.supplemental.push(receipt.clone());
@@ -1232,6 +1269,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,"sourceMediaForm":"original-vector-geometry","assertionCount":0,"ruleCount":0,"basis":"exact original visual artifact, pending native perceptual interpretation; not sentence prose","sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false}));s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
     }
 
+    if kind=="typed-observation"&&root.starts_with("ordinary-native-comparison:"){
+        if !source.facts.is_empty()||!source.rules.is_empty(){return Err("E_EVIDENCE: ordinary comparison cannot contribute world claims".into());}
+        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":kind,"assertionCount":0,"ruleCount":0,"basis":"exact host-revalidated historical ordinary comparison; no original invocation values or world observations admitted","sourceTruthIndependentlyEstablished":false}));
+        s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);return Ok(());
+    }
     if kind=="typed-observation"&&root.starts_with("reviewed-work:")&&source.text.starts_with('{')&&serde_json::from_str::<Value>(&source.text).is_ok_and(|v|matches!(v["schema"].as_str(),Some("asterion.control.reviewed-work-principle-attachment/1"|"asterion.control.reviewed-work-continual-experience-attachment/1"|"asterion.control.reviewed-work-public-research-attachment/1"))){
         // This is a bounded selected source study. It is not natural-language
         // text for adaptation or a direct world assertion. Preserve only

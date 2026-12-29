@@ -476,8 +476,30 @@ public final class ControlCognitionRuntime {
     record AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission,JSONArray retainedExperienceIds){
         AutomaticWorkSource(String name,ControlWorkEvidence.Admission admission){this(name,admission,new JSONArray());}
     }
-    record AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,java.util.List<ControlWorkEvidence.StatusAdmission> statuses,boolean partial){
-        AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,boolean partial){this(sources,java.util.List.of(),partial);}
+    record OrdinaryComparisonSource(JSONObject archive,String historicalWorkRoot){}
+    record AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,java.util.List<ControlWorkEvidence.StatusAdmission> statuses,java.util.List<OrdinaryComparisonSource> ordinaryComparisons,boolean partial){
+        AutomaticWorkRecall(java.util.List<AutomaticWorkSource> sources,boolean partial){this(sources,java.util.List.of(),java.util.List.of(),partial);}
+    }
+    /** The historical immutable Work must independently carry the exact
+     * original successful executable case. The archived replay comparison
+     * remains a separate ordinary observation, not a Work result. */
+    private static boolean ordinaryHistoricalQualification(JSONObject archive,ControlWorkEvidence.Admission admission)throws Exception{
+        JSONObject w=archive.getJSONObject("witness"),e=w.getJSONObject("originalEvidenceReceipt"),b=e.getJSONObject("actualOrdinaryArchiveReopeningIndex").getJSONObject("body"),pin=archive.getJSONObject("historicalWorkLeasePin");
+        if(!admission.lease().current()||!pin.getString("taskId").equals(admission.lease().id())||!pin.getString("resultDigest").equals(admission.lease().digest())||
+            !b.optString("actualHistoricalWorkSourceRoot").equals(admission.evidence().opt("sourceRoot")))return false;
+        JSONObject attachment=new JSONObject(admission.evidence().getString("text"));JSONArray primary=attachment.optJSONArray("actualRetainedQualifiedExperienceWitnesses");boolean primaryExact=false;
+        for(int i=0;primary!=null&&i<primary.length();i++){JSONObject p=primary.getJSONObject(i);if(e.optString("actualRetainedPrimaryQualificationWitnessDigest").equals(p.opt("witnessDigest"))&&b.optString("actualRetainedPrimaryQualificationExperienceId").equals(p.opt("experienceId"))&&w.optString("artifactIdentity").equals(p.opt("artifactIdentity"))&&"independent-native-success".equals(p.opt("epistemicState")))primaryExact=true;}
+        if(!primaryExact)return false;JSONArray outcomes=attachment.optJSONArray("actualNativeIndependentOutcomes");
+        for(int i=0;outcomes!=null&&i<outcomes.length();i++){JSONObject output=outcomes.getJSONObject(i),body=output.getJSONObject("body"),study=body.optJSONObject("actualIndependentExecutableCaseStudy");
+            if(study==null||!b.optString("actualRetainedNativeOutcomeDigest").equals(output.opt("digest"))||!w.optString("artifactIdentity").equals(body.opt("mechanismArtifactDigest"))||
+                !b.optString("actualExactNativeProgramDigest").equals(body.opt("nativeProgramDigest"))||!Boolean.TRUE.equals(body.opt("independentActualBehaviorPassed"))||
+                !b.optString("actualRetainedOriginalIndependentCaseStudyDigest").equals(study.opt("digest")))continue;
+            JSONArray cases=study.getJSONObject("body").optJSONArray("actualIndependentExecutableCaseComparisons");
+            for(int j=0;cases!=null&&j<cases.length();j++){JSONObject row=cases.getJSONObject(j),scope=row.optJSONObject("actualExactIndependentExecutableCase"),profile=row.optJSONObject("actualRelationalApplicationProfile");
+                if(scope!=null&&profile!=null&&b.optString("actualRetainedOriginalExecutableCasePin").equals(scope.opt("digest"))&&b.optString("actualExactNativeProgramDigest").equals(row.opt("actualEvaluatedProgramDigest"))&&
+                    Boolean.TRUE.equals(row.opt("actualCompleteOutcomeMatched"))&&Boolean.TRUE.equals(row.opt("semanticBehaviorComparisonEstablished"))&&ControlCognitiveTasks.requestSha256(profile).equals(ControlCognitiveTasks.requestSha256(e.getJSONObject("actualRelationalApplicationProfile"))))return true;}
+        }
+        return false;
     }
     /** Acquired meaning refines relevance and excludes known non-query
      * speech acts. Unfamiliar wording may still locate inert references
@@ -506,11 +528,13 @@ public final class ControlCognitionRuntime {
         JSONObject typed=context==null?null:context.optJSONObject("discourse");
         JSONObject page=ControlAssistantMemory.continualExperiencePage(app,project,conversation,query,java.util.Set.of(),typed,null,ProjectSourceText.availableHeap()/64L,cancelled);
         JSONArray recalled=page.getJSONArray("records");boolean partial=!Boolean.TRUE.equals(page.opt("complete"));
+        JSONObject ordinaryPage=ControlAssistantMemory.ordinaryNativeComparisonPage(app,project,conversation,query,java.util.Set.of(),typed,ProjectSourceText.availableHeap()/64L,cancelled);
+        JSONArray ordinaryRows=ordinaryPage.getJSONArray("records");partial|=!Boolean.TRUE.equals(ordinaryPage.opt("complete"));
         // Prior qualified competence may inform a new goal as a conditional
         // read-only reference, while generic Work/status retrieval remains
         // restricted to existing query intents.
         if(interpretation.nonQuery()){settled=false;pending=false;}
-        if(!settled&&!pending&&recalled.length()==0)return new AutomaticWorkRecall(java.util.List.of(),partial);
+        if(!settled&&!pending&&recalled.length()==0&&ordinaryRows.length()==0)return new AutomaticWorkRecall(java.util.List.of(),partial);
         JSONArray choices=settled?tasks.automaticWorkChoices(project,conversation,query,cancelled):new JSONArray();
         java.util.ArrayList<AutomaticWorkSource> selected=new java.util.ArrayList<>();
         for(int i=0;i<choices.length();i++){
@@ -527,6 +551,15 @@ public final class ControlCognitionRuntime {
         // historical inputs or execution proposal.
         java.util.LinkedHashMap<String,JSONArray> groups=new java.util.LinkedHashMap<>();
         for(int i=0;i<recalled.length();i++){JSONObject v=recalled.getJSONObject(i);String task=v.getJSONObject("originalWorkPin").getString("taskId");groups.computeIfAbsent(task,k->new JSONArray()).put(v.getString("recordId"));}
+        java.util.ArrayList<JSONObject> eligibleOrdinary=new java.util.ArrayList<>();
+        for(int i=0;i<ordinaryRows.length();i++){if(cancelled.getAsBoolean())throw new InterruptedException("ordinary_comparison_retrieval_cancelled");
+            JSONObject archive=ordinaryRows.getJSONObject(i);try{
+                if(!ControlReviewedEvidence.ordinaryComparisonSourcesCurrent(app,project,archive))continue;
+                JSONObject historic=archive.getJSONObject("historicalWorkLeasePin");String task=historic.getString("taskId"),record=archive.getString("historicalWorkQualificationRecordId");
+                if(!project.equals(historic.opt("project"))||!conversation.equals(historic.opt("conversation")))continue;
+                JSONArray ids=groups.computeIfAbsent(task,k->new JSONArray());boolean existing=false;for(int j=0;j<ids.length();j++)existing|=record.equals(ids.getString(j));if(!existing)ids.put(record);eligibleOrdinary.add(archive);
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){partial=true;}
+        }
         for(var entry:groups.entrySet()){
             if(cancelled.getAsBoolean())throw new InterruptedException("continual_experience_retrieval_cancelled");
             try{ControlWorkEvidence.Admission a=reviewedRetainedExperience(project,conversation,entry.getValue());if(a!=null){selected.removeIf(x->x.admission().lease().id().equals(a.lease().id()));selected.add(new AutomaticWorkSource("Retained original source qualification",a,entry.getValue()));}}
@@ -539,7 +572,14 @@ public final class ControlCognitionRuntime {
             try{statuses.add(ControlWorkEvidence.observedStatus(tasks,state.getJSONObject(i)));}
             catch(SecurityException changed){partial=true;}
         }
-        return new AutomaticWorkRecall(java.util.List.copyOf(selected),java.util.List.copyOf(statuses),partial);
+        java.util.ArrayList<OrdinaryComparisonSource> ordinary=new java.util.ArrayList<>();for(JSONObject archive:eligibleOrdinary){
+            if(cancelled.getAsBoolean())throw new InterruptedException("ordinary_comparison_retrieval_cancelled");String task=archive.getJSONObject("historicalWorkLeasePin").getString("taskId");boolean admitted=false;
+            for(AutomaticWorkSource candidate:selected)if(task.equals(candidate.admission().lease().id())){try{
+                if(ordinaryHistoricalQualification(archive,candidate.admission())){ordinary.add(new OrdinaryComparisonSource(archive,candidate.admission().evidence().getString("sourceRoot")));admitted=true;break;}
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){/* This ordinary comparison is unavailable; never substitute a Work claim. */}}
+            if(!admitted)partial=true;
+        }
+        return new AutomaticWorkRecall(java.util.List.copyOf(selected),java.util.List.copyOf(statuses),java.util.List.copyOf(ordinary),partial);
     }
     private static java.util.TreeSet<String> exactDocumentStrings(JSONArray rows)throws Exception{
         java.util.TreeSet<String> values=new java.util.TreeSet<>();if(rows!=null)for(int i=0;i<rows.length();i++)values.add(rows.getString(i));return values;
@@ -3190,7 +3230,8 @@ public final class ControlCognitionRuntime {
                 source.getJSONArray("facts").length()==0&&source.getJSONArray("rules").length()==0;
             boolean characterRepresentation=i>0&&root.startsWith("reviewed-elysium-character-representation:")&&ElysiumScreenUnderstanding.characterRepresentationCurrent(original.getString("conversation_id"),source);
             boolean initiativeDisplay=i>0&&root.startsWith("reviewed-elysium-presence:")&&ElysiumScreenUnderstanding.initiativeDisplayCurrent(original.getString("conversation_id"),source,priorTurns);
-            if((!raster&&!pair&&!tracker&&!nativeProjection&&!pairProjection&&!voice&&!character&&!characterRepresentation&&!initiativeDisplay)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
+            boolean initiativePreference=i>0&&root.startsWith("reviewed-elysium-initiative-preference:")&&ElysiumScreenUnderstanding.initiativePreferenceCurrent(original.getString("conversation_id"),source);
+            if((!raster&&!pair&&!tracker&&!nativeProjection&&!pairProjection&&!voice&&!character&&!characterRepresentation&&!initiativeDisplay&&!initiativePreference)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
             if(pair){JSONArray pairFacts=source.getJSONArray("facts");for(int k=0;k<pairFacts.length();k++){JSONObject fact=pairFacts.getJSONObject(k),atom=fact.getJSONObject("atom");if(!"preview_original_same_lease_clock_receipt".equals(atom.optString("predicate")))continue;JSONArray args=atom.getJSONArray("arguments");JSONObject timing=args.getJSONObject(1);if(args.length()!=2||!root.equals(args.optString(0))||!originalRoot.equals(timing.optString("reviewedFrozenOriginalRasterRoot"))||timing.optLong("actualEarlierPreviewElapsedMs",-1)<0||timing.optLong("actualLaterPreviewElapsedMs",-1)<=timing.optLong("actualEarlierPreviewElapsedMs",-1)||timing.optLong("actualCaptureGeneration",-1)<0||timing.optInt("actualNativeWidth",0)<1||timing.optInt("actualNativeHeight",0)<1||!Boolean.TRUE.equals(timing.opt("bothPreviewRastersMapEntireSameNativeSourceViewport"))||!"observed".equals(fact.optString("epistemic")))throw new SecurityException("elysium_preview_pair_source_clock_changed");}}
             if(raster){if(image)throw new SecurityException("elysium_visual_mixed_capture_scope");image=true;}
             if(nativeProjection)matchedProjections.add(root);if(pairProjection)matchedPairProjections.add(root);

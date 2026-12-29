@@ -588,6 +588,26 @@ public final class ElysiumOverlayService extends Service {
         screenLanguageScope=ControlAssistantPreferences.reuseHistory(this)&&originalConversation!=null?
             new ControlCognitionRuntime.ScreenLanguageScope(originalConversation.project,originalConversation.id,
                 ()->ControlAssistantPreferences.reuseHistory(this)&&AssistantSession.INSTANCE.conversation==originalConversation):null;
+        ElysiumFloatingCharacter.ReviewedPresentation displayed=floating==null?null:floating.reviewPresentation();
+        if(ElysiumCharacterKnowledgeReference.exists(this,displayed)){
+            java.util.function.BooleanSupplier leaseValid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&lease.current()&&translationVisible();
+            java.util.function.BooleanSupplier valid=()->leaseValid.getAsBoolean()&&(displayed==null||displayed.current().getAsBoolean());
+            android.app.AlertDialog progress=translationDialog().setTitle("Elysium character Knowledge").setMessage("Reopening the exact previously reviewed character source…").setNegativeButton("Cancel",(d,k)->retireScreenTranslation()).create();
+            if(!showVisualDialog(progress,ticket,lease))return;
+            try{screenTranslationFuture=screenTranslationWork.submit(()->{
+                ElysiumCharacterKnowledgeReference.Restored restored=null;try{restored=ElysiumCharacterKnowledgeReference.reopen(this,displayed,valid);}catch(Exception|OutOfMemoryError unavailable){}
+                final ElysiumCharacterKnowledgeReference.Restored exact=restored;
+                if(!leaseValid.getAsBoolean()){if(exact!=null)exact.lease().close();return;}
+                if(!ui.post(()->{if(!leaseValid.getAsBoolean()||screenTranslationDialog!=progress){if(exact!=null)exact.lease().close();return;}screenTranslationFuture=null;
+                    if(exact!=null&&valid.getAsBoolean()){try{lease.selectCharacterKnowledge(exact.original(),displayed);lease.bindPersistentCharacterReference(exact.lease());}catch(Exception unavailable){exact.lease().close();Toast.makeText(this,"Saved character source is no longer available for this dialogue.",Toast.LENGTH_SHORT).show();}}else if(exact!=null)exact.lease().close();
+                    showScreenUnderstandingChoices(regions,ticket,pin,lease,receipt);
+                })&&exact!=null)exact.lease().close();
+            });}catch(java.util.concurrent.RejectedExecutionException unavailable){showScreenUnderstandingChoices(regions,ticket,pin,lease,receipt);}
+            return;
+        }
+        showScreenUnderstandingChoices(regions,ticket,pin,lease,receipt);
+    }
+    private void showScreenUnderstandingChoices(java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin pin,ElysiumScreenUnderstanding.Lease lease,JSONObject receipt){
         boolean text=!regions.isEmpty()&&pin!=null&&pin.current();
         String[] choices=text?new String[]{"Ask about the visual screen","Talk about this preview","Explore screen layout, find text or translate"}:new String[]{"Ask about the visual screen","Talk about this preview"};
         android.app.AlertDialog choice=translationDialog().setTitle("Elysium · screen observation").setItems(choices,(d,i)->{
@@ -623,7 +643,7 @@ public final class ElysiumOverlayService extends Service {
         ElysiumFloatingCharacter.ReviewedPresentation displayed=floating==null?null:floating.reviewPresentation();
         String token=ElysiumSourceSelectionActivity.chooseCharacter(this,valid,displayed,selection->{
             if(!valid.getAsBoolean())return;
-            try{lease.selectCharacterKnowledge(selection.original(),selection.includeDisplayedRepresentation()?displayed:null);selected.run();}
+            try{ElysiumFloatingCharacter.ReviewedPresentation identity=selection.includeDisplayedRepresentation()?displayed:null;lease.selectCharacterKnowledge(selection.original(),identity);if(selection.persistentReference()!=null){try{lease.bindPersistentCharacterReference(ElysiumCharacterKnowledgeReference.remember(this,selection.persistentReference(),selection.original(),identity));}catch(Exception unavailable){Toast.makeText(this,"Live character source attached; the saved reference could not be retained.",Toast.LENGTH_SHORT).show();}}selected.run();}
             catch(Exception unavailable){Toast.makeText(this,"The selected character Knowledge source could not be admitted.",Toast.LENGTH_LONG).show();}
         });
         lease.trackSourceSelection(token);
@@ -640,6 +660,7 @@ public final class ElysiumOverlayService extends Service {
         start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);content.addView(finish);content.addView(stop);android.widget.Button interrupt=new android.widget.Button(content.getContext());interrupt.setText("Interrupt reply and continue");content.addView(interrupt);
         android.widget.Button resumeAnalysis=new android.widget.Button(content.getContext());resumeAnalysis.setText("Resume original analysis");resumeAnalysis.setVisibility(View.GONE);content.addView(resumeAnalysis);
         android.widget.Button sourceOptions=new android.widget.Button(content.getContext());sourceOptions.setText("Dialogue sources…");content.addView(sourceOptions);
+        android.widget.CheckBox spokenInitiative=new android.widget.CheckBox(content.getContext());spokenInitiative.setText("Speak relevant next-step suggestions in my voice conversation");spokenInitiative.setChecked(lease.initiativeSpeechEnabled());content.addView(spokenInitiative);
         android.widget.ScrollView scroll=new android.widget.ScrollView(content.getContext());scroll.addView(content);
         android.app.AlertDialog dialog=translationDialog().setTitle("Elysium · visual conversation").setView(scroll).setNegativeButton("Close",null).setNeutralButton("Text follow-up",(d,k)->{
             ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=null;if(old!=null)old.close();
@@ -660,11 +681,12 @@ public final class ElysiumOverlayService extends Service {
                     JSONObject proposal=plan.optJSONObject("actualCurrentInitiative");
                     if(proposal!=null&&Boolean.TRUE.equals(proposal.opt("reviewOnly"))&&Boolean.FALSE.equals(proposal.opt("newCaptureOrExternalExecutionAuthorized"))){
                         String suggestion=proposal.optString("actualGroundedPresentationText");
-                        if(!suggestion.isBlank()&&!answer.getText().toString().contains(suggestion)){answer.append("\n\nSuggested next step: "+suggestion);lease.recordPresentedInitiative(plan);}
+                        if(!suggestion.isBlank()){if(!answer.getText().toString().contains(suggestion))answer.append("\n\nSuggested next step: "+suggestion);if(answer.getText().toString().contains(suggestion))lease.recordPresentedInitiative(plan); }
                     }
                 }
             });
         ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=session;if(old!=null)old.close();
+        spokenInitiative.setOnClickListener(v->{boolean requested=spokenInitiative.isChecked();if(session.active()||!lease.setInitiativeSpeech(requested)){spokenInitiative.setChecked(lease.initiativeSpeechEnabled());state.setText("Stop the current voice session before changing this foreground preference.");}});
         start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText("Stopped. The selected screen remains available for a text or voice follow-up.");});
         sourceOptions.setOnClickListener(v->{
             session.stop();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
@@ -684,7 +706,7 @@ public final class ElysiumOverlayService extends Service {
             if(session.sourceCandidateCurrent()){labels.add("Use generic local voice instead");actions.add(()->session.selectSynthesisCandidate(null));}
             labels.add(lease.hasCharacterKnowledge()?"Replace character Knowledge text":"Select character Knowledge text");
             actions.add(()->chooseCharacterKnowledge(ticket,lease,()->state.setText("Owner-reviewed character Knowledge attached to this live dialogue.")));
-            if(lease.hasCharacterKnowledge()){labels.add("Remove character Knowledge");actions.add(()->{lease.retireCharacterKnowledge();state.setText("Character Knowledge retired; shared Control intelligence remains active.");});}
+            if(lease.hasCharacterKnowledge()){labels.add("Remove character Knowledge");actions.add(()->{lease.retireCharacterKnowledge();state.setText("Character Knowledge retired; shared Control intelligence remains active.");});}ElysiumFloatingCharacter.ReviewedPresentation currentCharacter=floating==null?null:floating.reviewPresentation();if(ElysiumCharacterKnowledgeReference.exists(this,currentCharacter)){labels.add("Forget saved character Knowledge reference");actions.add(()->{ElysiumCharacterKnowledgeReference.forget(this,currentCharacter);lease.retireCharacterKnowledge();state.setText("Saved source reference removed. No conversation or character text was stored in it.");});}
             android.app.AlertDialog sources=translationDialog().setTitle("Dialogue sources · current lease").setItems(labels.toArray(new String[0]),(d,i)->{
                 if(ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current())actions.get(i).run();
             }).setNegativeButton("Close",null).create();
@@ -703,10 +725,11 @@ public final class ElysiumOverlayService extends Service {
         if(!showVisualDialog(dialog,ticket,lease)){retireScreenTranslation();return;}
         dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
             if(!lease.hasCharacterKnowledge()){chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show());return;}
+            ElysiumFloatingCharacter.ReviewedPresentation currentCharacter=floating==null?null:floating.reviewPresentation();boolean saved=ElysiumCharacterKnowledgeReference.exists(this,currentCharacter);
             android.app.AlertDialog source=translationDialog().setTitle("Character Knowledge · current dialogue")
-                .setItems(new String[]{"Replace reviewed text","Remove current character Knowledge"},(d,i)->{
+                .setItems(saved?new String[]{"Replace reviewed text","Remove current character Knowledge","Forget saved character Knowledge reference"}:new String[]{"Replace reviewed text","Remove current character Knowledge"},(d,i)->{
                     if(i==0)chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show());
-                    else{lease.retireCharacterKnowledge();Toast.makeText(this,"Character Knowledge retired.",Toast.LENGTH_SHORT).show();}
+                    else{if(i==2)ElysiumCharacterKnowledgeReference.forget(this,currentCharacter);lease.retireCharacterKnowledge();Toast.makeText(this,i==2?"Saved character source reference removed.":"Character Knowledge retired.",Toast.LENGTH_SHORT).show();}
                 }).setNegativeButton("Close",null).create();
             source.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);source.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);source.show();
         });

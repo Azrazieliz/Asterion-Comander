@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * owner sees and confirms the selected source. */
 public final class ElysiumSourceSelectionActivity extends Activity {
     private static final String TOKEN="asterion.elysium.source.selection",VOICE="voice",CHARACTER="character";
-    record CharacterSelection(String original,boolean includeDisplayedRepresentation){}
+    record CharacterSelection(String original,boolean includeDisplayedRepresentation,Uri persistentReference){}
     private record Pending(String kind,BooleanSupplier current,Consumer<ElysiumVoiceCandidate> voice,Consumer<CharacterSelection> character,ElysiumFloatingCharacter.ReviewedPresentation displayed){}
     private static final ConcurrentHashMap<String,Pending> requests=new ConcurrentHashMap<>();
     private String token;private volatile String profile;
@@ -64,7 +64,7 @@ public final class ElysiumSourceSelectionActivity extends Activity {
                 long available=ProjectSourceText.availableHeap()/16;
                 long maximum=Math.min(character?Math.max(1,available):Math.min(800_000L,available),Integer.MAX_VALUE-8L);
                 String source=readExact(uri,maximum);
-                if(character){runOnUiThread(()->reviewCharacter(source));return;}
+                if(character){runOnUiThread(()->reviewCharacter(source,uri));return;}
                 if(requestCode==FIRST&&"asterion.control.original-source-relative-prosody/1".equals(ElysiumVoiceCandidate.schema(source))){
                     runOnUiThread(()->{if(!current()){finish();return;}profile=source;new AlertDialog.Builder(this).setTitle("Independent calibration required")
                         .setMessage("Select the independently measured calibration file for this exact generic prosody profile. The profile is not a character voice.").setNegativeButton("Cancel",(d,i)->finish()).setPositiveButton("Select calibration",(d,i)->pick(CALIBRATION)).setOnCancelListener(d->finish()).show();});return;
@@ -97,7 +97,7 @@ public final class ElysiumSourceSelectionActivity extends Activity {
                 if(current()){Pending target=requests.remove(token);if(target!=null)target.voice().accept(selected);else selected.close();}else selected.close();finish();
             }).setOnCancelListener(d->{selected.close();finish();}).create();confirm.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);confirm.show();
     }
-    private void reviewCharacter(String original){
+    private void reviewCharacter(String original,Uri uri){
         if(!current()||original.isBlank()){finish();return;}
         TextView prose=new TextView(this);prose.setPadding(24,16,24,16);prose.setTextIsSelectable(true);prose.setText(original);ScrollView scroll=new ScrollView(this);
         android.widget.LinearLayout content=new android.widget.LinearLayout(this);content.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -105,13 +105,16 @@ public final class ElysiumSourceSelectionActivity extends Activity {
         if(displayed!=null&&displayed.current().getAsBoolean()){
             bind.setText("Also include the exact currently displayed K01 representation: "+displayed.displayName()+" (revision "+displayed.revision()+")");bind.setChecked(false);content.addView(bind);
         }
+        android.widget.CheckBox retain=new android.widget.CheckBox(this);if(ElysiumCharacterKnowledgeReference.hasExistingReadGrant(this,uri)){
+            retain.setText("Remember only this exact character source reference for future Elysium conversations (no text or conversation history saved)");retain.setEnabled(displayed==null||bind.isChecked());retain.setChecked(false);content.addView(retain);bind.setOnCheckedChangeListener((button,checked)->{retain.setEnabled(checked);if(!checked)retain.setChecked(false);});
+        }
         content.addView(prose);scroll.addView(content);
         AlertDialog confirm=new AlertDialog.Builder(this).setTitle("Use this character Knowledge source for this dialogue?")
             .setMessage("The full original text enters the same native Control intelligence as a reviewed, conditional description. It does not establish a real person or a speaker identity, change the core intelligence, grant actions, or persist this conversation.")
             .setView(scroll).setNegativeButton("Cancel",(d,i)->finish()).setPositiveButton("Use source",(d,i)->{
                 if(current()){
                     if(bind.isChecked()&&(displayed==null||!displayed.current().getAsBoolean())){fail("The displayed character representation changed; select the source again.");return;}
-                    Pending target=requests.remove(token);if(target!=null)target.character().accept(new CharacterSelection(original,bind.isChecked()));
+                    Pending target=requests.remove(token);if(target!=null)target.character().accept(new CharacterSelection(original,bind.isChecked(),retain.isChecked()&&ElysiumCharacterKnowledgeReference.hasExistingReadGrant(this,uri)?uri:null));
                 }finish();
             }).setOnCancelListener(d->finish()).create();confirm.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);confirm.show();
     }

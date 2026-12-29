@@ -9,6 +9,15 @@ fn current_receipt(root:&str,sha:&str,kind:&str,text:&str,facts:&[Fact],predicat
  let body:Value=serde_json::from_str(text).ok()?;let f=&facts[0];
  if f.id!=format!("{root}:source:fact")||f.epistemic!=Epistemic::Observed||f.atom.negative||f.atom.predicate!=predicate||f.sources.as_slice()!=[root]||f.atom.arguments.as_slice()!=[json!(root),body.clone()]||body["externalEffectsAuthorized"]!=false{return None;}Some(body)
 }
+/// The explicit foreground owner choice is the only permission to speak a
+/// distinct native initiative as part of this answer. Visual context, affect,
+/// task success or source familiarity cannot establish that preference.
+pub(super) fn spoken_initiative_preference(s:&Interaction)->Option<String>{
+ if !s.source.starts_with("transient:")||s.evidence.source_packet_lease().is_none(){return None;}
+ let mut candidates=Vec::new();for(root,sha,kind,text,facts)in s.evidence.original_elysium_presence_sources(){if !root.starts_with("reviewed-elysium-initiative-preference:"){continue;}
+  let Some(b)=current_receipt(root,sha,kind,text,facts,"elysium_owner_explicit_foreground_initiative_preference")else{continue;};if b["schema"]=="asterion.control.elysium-foreground-initiative-preference/1"&&b["actualForegroundConversation"].as_str().is_some_and(|v|v.starts_with("elysium-screen:"))&&b["actualOwnerSelectedContextualInitiativeSpeech"]==true&&b["foregroundOnly"]==true&&b["actualOwnerSelectionElapsedMs"].as_u64().is_some()&&b["newCaptureOrExternalExecutionAuthorized"]==false{candidates.push(root.to_owned());}
+ }if candidates.len()==1{candidates.pop()}else{None}
+}
 /// Exact source-separated character profile; no trait is invented from the
 /// displayed name. Native document clauses that actually acquired typed
 /// meanings remain linked by their original fact identity and source span.

@@ -83,6 +83,10 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  let mut anchors=Vec::new();let mut graph_stamp=None;let mut request_ids=Vec::new();
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let mut anchor_work=(work/3).max(1).min(memory/768);
  if let Ok(Some((g,roots)))=meaning_context::response_graph(s){let encoded=serde_json::to_vec(&g).map_err(|e|e.to_string())?;graph_stamp=Some(asterion_store::persistence::hash(&encoded));anchors=collect_graph(&g,&roots,&mut anchor_work,c,text.len());request_ids=roots;}
+ // The optional native communicative move is distinct from the original
+ // proof graph. An exact accepted suffix can guide expressive cadence
+ // without implying that a suggestion is a world fact or an authorized act.
+ if let Some((identity,suffix))=super::source_presence_state::integrated_initiative(s,answer){anchors.push(Anchor{expression:identity,kind:"conditional".into(),phrase:suffix,proof:false,source_scope:"owner-approved-foreground-native-initiative-proposal".into()});}
  // Actual grammar realization frames may provide complete compositional
  // spans when translated or inflected terms do not literally match names.
  let program=&s.answers["actualMeaningCommunicativeProgram"];for group in program["actualAnswerGroups"].as_array().into_iter().flatten(){let Some(id)=group["answerExpression"].as_str()else{continue;};for row in group["actualClaimRealizations"].as_array().into_iter().flatten(){if let Some(t)=row["text"].as_str(){anchors.push(Anchor{expression:id.into(),kind:"answer".into(),phrase:t.into(),proof:true,source_scope:"actual-native-answer-realization".into()});}}}

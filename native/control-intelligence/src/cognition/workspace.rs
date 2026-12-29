@@ -2639,7 +2639,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if error.starts_with("E_CANCELLED"){return Err(error);}
         s.answers["actualNativeRealtimeFormingResponseTransition"]=json!({"state":"native-original-interruption-revision-unresolved","actualBlocker":error,"oldResponseReplayed":false});
     }
-    let native_presence_plan=source_presence_state::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null);
+    let original_objective_answer=answer.clone();
+    let native_presence_plan=match source_presence_state::plan(&mut s,&mut answer,&grant,cancel){Ok(v)if answer==original_objective_answer||v["actualIntegratedSpokenInitiative"]==true&&answer.starts_with(&original_objective_answer)=>v,_=>{answer=original_objective_answer.clone();Value::Null}};
     let native_speech_expression=if q["nativeSpeechExpressionRequested"]==true{source_speech_expression::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null)}else{Value::Null};
     paraphrase_feedback::observe(&mut s);
     let sources=dependencies(&s);
@@ -2778,7 +2779,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         // each observed request against the live scoped receipt before use.
         discourse["partnerObservations"]=s.discourse["partnerObservations"].clone();
     }
-    let objective_outcome=objective_executive::outcome(&mut s,&answer,status)?;
+    let mut objective_outcome=objective_executive::outcome(&mut s,&original_objective_answer,status)?;
+    if answer!=original_objective_answer&&native_presence_plan["actualIntegratedSpokenInitiative"]==true&&answer.starts_with(&original_objective_answer){objective_outcome["actualOriginalCoreAnswerSha256"]=json!(asterion_store::persistence::hash(original_objective_answer.as_bytes()));objective_outcome["actualOptionalInitiativeNotUsedAsObjectiveProof"]=json!(true);objective_outcome["answerSha256"]=json!(asterion_store::persistence::hash(answer.as_bytes()));}
     let completed=objective_outcome["objectiveComplete"]==true;
     let compact_host=q["compactHostResult"]==true;
     let sealed_checkpoint=seal(&s)?;

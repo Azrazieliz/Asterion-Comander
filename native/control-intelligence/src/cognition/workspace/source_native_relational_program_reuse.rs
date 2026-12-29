@@ -46,9 +46,10 @@ fn cohorts<'a>(facts:&[&'a Fact],source_world:bool)->Vec<Vec<&'a Fact>>{
 }
 pub(super) fn observe(s:&mut Interaction,memory:&Value,queries:&[Atom],facts:&[Fact],exact:&BTreeMap<String,Value>,live:&BTreeSet<String>,lineage:&BTreeMap<String,BTreeSet<String>>,work:&mut u64,allow_response:bool,c:&AtomicBool)->Result<(),String>{
  if *work==0{return Ok(());}let allow_response=allow_response&&matches!(s.answers["status"].as_str(),Some("unknown"|"conditional"));
- let caps=super::super::project_competence_dialogue::skills(s);let rows=memory["body"]["witnesses"].as_array().into_iter().flatten().filter(|w|{
+ let caps=super::super::project_competence_dialogue::skills(s);let revalidated=s.evidence.reopened_ordinary_native_comparisons()?.into_iter().filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let rows=memory["body"]["witnesses"].as_array().into_iter().flatten().filter(|w|{
   let mut raw=(*w).clone();let Some(seal)=raw.as_object_mut().and_then(|b|b.remove("witnessDigest"))else{return false;};
-  seal==hash(&raw)&&w["kind"]=="native-executable-outcome"&&w["independentQualificationEstablished"]==true&&w["historicalValuesRetained"]==false&&w["externalEffectsAuthorized"]==false&&strings(&w["sourceDependencies"]).iter().all(|r|!r.starts_with("reviewed-")||live.contains(r))
+  seal==hash(&raw)&&w["kind"]=="native-executable-outcome"&&w["independentQualificationEstablished"]==true&&w["historicalValuesRetained"]==false&&w["externalEffectsAuthorized"]==false&&(strings(&w["sourceDependencies"]).iter().all(|r|!r.starts_with("reviewed-")||live.contains(r))||w["witnessDigest"].as_str().is_some_and(|p|revalidated.contains(p)))
  }).collect::<Vec<_>>();
  let mut candidates=Vec::new();let mut historical_inputs=BTreeMap::<String,BTreeSet<String>>::new();let mut counters=Vec::<(String,Value)>::new();
  for w in &rows{let e=&w["originalEvidenceReceipt"];

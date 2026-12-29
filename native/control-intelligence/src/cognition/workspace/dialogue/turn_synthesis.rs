@@ -4,6 +4,16 @@
 //! synthesis; missing meaning is never silently replaced by an invented task.
 use super::*;
 const SCHEMA:&str="asterion.control.source-conversational-turn-plan/1";
+/// The same conversational realization can consume a *live* transient
+/// Elysium owner source. This does not make it an approved durable utterance
+/// or broaden any parsing, learning, execution or publication authority.
+pub(super) fn live_expression_source(s:&Interaction,source:&str)->bool{
+ if registered_utterance(source){return true;}
+ if s.evidence.source_packet_lease().is_none()||!s.source.starts_with("transient:")||source.strip_prefix("transient:").is_none_or(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit())){return false;}
+ if source==s.source{return true;}
+ let Ok(Some(graph))=super::super::meaning_context::retained(s)else{return false;};
+ graph.alternatives.iter().any(|a|graph.sources.get(&a.original_source_pin).is_some_and(|p|p.root==source&&p.modality==crate::cognition::semantic::meaning_graph::Modality::OwnerUtterance)&&graph.expressions.get(&a.expression).is_some_and(|n|n.scope.project_identity==super::super::meaning_context::project_identity(s)))
+}
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
 fn rel(n:&Value)->&str{n["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("")}
 fn pos(n:&Value)->&str{n["partOfSpeech"].as_str().unwrap_or("")}
@@ -272,7 +282,7 @@ fn correction_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Resul
 /// Direct response, correction effects and optional inquiry remain distinct;
 /// an unproved assertion is never added for conversational smoothness.
 pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
- if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source)||s.answers["sourceConversationalTurnPlan"].is_object(){return Ok(());}
+ if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!live_expression_source(s,&s.source)||s.answers["sourceConversationalTurnPlan"].is_object(){return Ok(());}
  let mut moves=vec![];let mut text=vec![];
  let direct_composition=if budget>=64&&!cancel.load(Ordering::Acquire){let correction=correction_composition(s,grant,cancel)?;if correction.is_some(){correction}else{let exchange=super::contextual_exchange::compose(s,grant,budget,cancel)?;if exchange.is_some(){exchange}else{let joined=binding_discourse::compose(s,grant,cancel)?;if joined.is_some(){joined}else{ordinary_composition(s,grant,cancel)?}}}}else{None};
  for r in &s.responses{if let Some(t)=r["text"].as_str().filter(|v|!v.is_empty()){if !text.contains(&t.to_owned()){text.push(t.to_owned());moves.push(json!({"operator":"existing-native-response","text":t,"basis":r["basis"],"actualResponseReceiptDigest":digest("control.source-turn-response",r).ok(),"verifiedByOriginalRouteNotReclassified":true}));}}}
@@ -297,6 +307,6 @@ pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&Atomic
  let clauses=s.answers["clauses"].as_array().into_iter().flatten().filter_map(|r|Some(json!({"originalSourceText":r.get("originalText").or_else(||r["clause"].get("text"))?,"sourceSpan":r.get("sourceSpan").cloned().unwrap_or_else(||json!([r["clause"]["startByte"],r["clause"]["endByte"]])),"actualAdmittedAct":r["meaning"]["act"],"answerStatus":r["answerReceipt"]["status"],"answered":r["answered"],"separateScope":true}))).collect::<Vec<_>>();
  let downstream= ["semanticTaskContinuityUpdates","goalAgendaUpdates","conversationPurposeUpdates","sharedIntentContextUpdates","generalHypothesisObservationUpdates"].into_iter().filter_map(|k|s.answers.get(k).filter(|v|!v.is_null()).map(|v|json!({"nativeSource":k,"actualReassessment":v}))).collect::<Vec<_>>();
  if let Some(r)=&direct_composition{moves.insert(0,r.clone());}
- let source_plan=json!({"schema":SCHEMA,"originalSource":s.source,"originalUtterance":s.text,"sourceSpeechMeaning":s.meaning,"originalSourceObligationContract":source_scope(s),"originalClauseActs":clauses,"actualQueryStatus":s.answers["status"],"communicationMoves":moves,"compositionalDirectAnswer":direct_composition,"actualDownstreamReassessments":downstream,"originalResponseRetained":true,"worldFactsAssertedByPlan":false,"externalEffectsAuthorized":false});
+ let source_plan=json!({"schema":SCHEMA,"originalSource":s.source,"originalUtterance":s.text,"sourceSpeechMeaning":s.meaning,"originalSourceObligationContract":source_scope(s),"originalClauseActs":clauses,"actualQueryStatus":s.answers["status"],"communicationMoves":moves,"compositionalDirectAnswer":direct_composition,"actualDownstreamReassessments":downstream,"originalResponseRetained":true,"actualSameNativeTransientConversationalExpression":s.source.starts_with("transient:")&&s.evidence.source_packet_lease().is_some(),"worldFactsAssertedByPlan":false,"externalEffectsAuthorized":false});
  if s.answers.is_null(){s.answers=json!({"status":"source-conversational-partial"});}if s.answers.is_object(){s.answers["sourceConversationalTurnPlan"]=source_plan;}Ok(())
 }

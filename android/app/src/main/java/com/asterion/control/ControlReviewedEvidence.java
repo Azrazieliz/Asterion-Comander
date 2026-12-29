@@ -383,8 +383,37 @@ final class ControlReviewedEvidence {
         JSONObject row=lease.evidence();
         if(roots.add(row.getString("sourceRoot"))){connections.add(lease);sources.put(row);}
     }
+    /** Reopen exact original source bytes under their existing project
+     * pin. This checks identity/content only; no source text or historical
+     * answer is returned to the learning archive. Unsupported original
+     * modalities and another conversation's owner message stay unavailable. */
+    private static java.util.List<Pin> ordinaryComparisonPins(Context app,String project,JSONObject archive)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app)||!project.equals(archive.opt("project"))||BrowserResearchText.PROJECT.equals(project))throw new SecurityException("ordinary_comparison_history_scope");
+        JSONObject witness=archive.getJSONObject("witness"),index=witness.getJSONObject("originalEvidenceReceipt").getJSONObject("actualOrdinaryArchiveReopeningIndex").getJSONObject("body");
+        JSONArray pins=archive.getJSONArray("originalProjectSourcePins");ArrayList<Pin> reopened=new ArrayList<>();HashSet<String> seen=new HashSet<>();
+        for(String field:new String[]{"actualOriginalPremiseSources","actualIndependentOutcomeSources"}){
+            JSONArray sources=index.getJSONArray(field);for(int i=0;i<sources.length();i++){
+                JSONObject source=sources.getJSONObject(i);String root=source.getString("sourceRoot"),revision=source.getString("sourceRevision"),expected=source.getString("sourceSha256");
+                if(!"document".equals(source.opt("sourceKind"))||!seen.add(root))throw new SecurityException("ordinary_comparison_original_source_scope");
+                JSONObject row=null;for(int j=0;j<pins.length();j++){JSONObject candidate=pins.getJSONObject(j);if(root.equals(candidate.opt("sourceRoot"))){if(row!=null)throw new SecurityException("duplicate_ordinary_source_pin");row=candidate;}}
+                if(row==null||!project.equals(row.opt("project"))||!revision.equals(row.opt("sha256")))throw new SecurityException("ordinary_comparison_source_revoked");
+                String id=row.getString("id");Pin pin;String actual;
+                if(row.has("ordinal")){
+                    int ordinal=row.getInt("ordinal");if(ordinal<0||row.length()!=9||!expected.equals(row.opt("passageDigest")))throw new SecurityException("ordinary_comparison_unsupported_original_source");
+                    pin=new Pin(project,id,revision,ordinal,row.getInt("start"),row.getInt("end"),row.getString("passageDigest"));
+                    ControlAssistantMemory.ProjectPassage part=ControlAssistantMemory.readPinnedProjectPassage(app,project,id,revision,ordinal,pin.start(),pin.end(),pin.passageDigest());
+                    if(part==null)throw new SecurityException("ordinary_comparison_original_passage_revoked");actual=sha(part.text());
+                }else{if(row.length()!=4)throw new SecurityException("ordinary_comparison_source_pin_shape");pin=new Pin(project,id,revision);actual=sha(ControlAssistantMemory.readProjectSource(app,project,id));}
+                if(!root.equals(pin.root())||!expected.equals(actual)||!ControlCognitiveTasks.requestSha256(row).equals(ControlCognitiveTasks.requestSha256(pin.receipt()))||!pin.current(app))throw new SecurityException("ordinary_comparison_original_source_content_changed");
+                reopened.add(pin);
+            }
+        }
+        if(reopened.size()!=pins.length()||!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("ordinary_comparison_original_source_extent_changed");
+        return java.util.List.copyOf(reopened);
+    }
+    static boolean ordinaryComparisonSourcesCurrent(Context app,String project,JSONObject archive)throws Exception{return !ordinaryComparisonPins(app,project,archive).isEmpty();}
     void automaticWork(String project,String conversation,ControlCognitionRuntime.AutomaticWorkRecall recalled,BooleanSupplier cancelled)throws Exception{
-        if(recalled==null||recalled.sources().isEmpty()&&recalled.statuses().isEmpty())return;
+        if(recalled==null||recalled.sources().isEmpty()&&recalled.statuses().isEmpty()&&recalled.ordinaryComparisons().isEmpty())return;
         if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
         for(ControlCognitionRuntime.AutomaticWorkSource source:recalled.sources()){
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
@@ -398,6 +427,18 @@ final class ControlReviewedEvidence {
                 if(choice==null||!lease.digest().equals(choice.opt("resultDigest")))throw new SecurityException("automatic_work_receipt_revoked");}
             addWorkLease(lease);automaticWork.add(lease.id());
             JSONObject row=admission.evidence();if(roots.add(row.getString("sourceRoot")))sources.put(row);
+        }
+        for(ControlCognitionRuntime.OrdinaryComparisonSource ordinary:recalled.ordinaryComparisons()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("ordinary_comparison_retrieval_cancelled");
+            JSONObject old=ordinary.archive(),live=ControlAssistantMemory.currentOrdinaryNativeComparison(app,project,conversation,old.getString("recordId"));
+            if(live==null||!ControlCognitiveTasks.requestSha256(live).equals(ControlCognitiveTasks.requestSha256(old))||!roots.contains(ordinary.historicalWorkRoot()))continue;
+            java.util.List<Pin> current;try{current=ordinaryComparisonPins(app,project,live);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){continue;}
+            for(Pin pin:current)if(!pins.contains(pin))pins.add(pin); // exact revalidation, not a document read into cognition
+            JSONObject witness=live.getJSONObject("witness");String root="ordinary-native-comparison:"+live.getString("recordId");
+            JSONObject body=new JSONObject().put("schema","asterion.control.host-revalidated-ordinary-native-comparison/1").put("sourceRoot",root).put("recordId",live.getString("recordId")).put("witness",witness)
+                .put("actualHistoricalWorkSourceRoot",ordinary.historicalWorkRoot()).put("actualOriginalComparisonSourcesRevalidated",true).put("actualHistoricalWorkQualificationRevalidated",true)
+                .put("historicalValuesAreNotInvocationDefaults",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
+            String text=body.toString();if(roots.add(root))sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",witness.getString("witnessDigest")).put("sourceSha256",sha(text)).put("kind","typed-observation").put("text",text));
         }
         for(ControlWorkEvidence.StatusAdmission state:recalled.statuses()){
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
