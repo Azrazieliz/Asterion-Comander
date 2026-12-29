@@ -33,3 +33,23 @@ fn candidate(original:&str,span:(usize,usize),root:&str,interpretation:Interpret
 pub(super) fn acquire(text:&str,original:&str,span:(usize,usize),root:&str,catalog:&[Owned],memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<(Mechanism,Value)>,String>{acquire_with_roles(text,original,span,root,catalog,&[],&[],memory,b,c)}
 pub(in super::super) fn acquire_with_roles(text:&str,original:&str,span:(usize,usize),root:&str,catalog:&[Owned],original_roles:&[Value],prototype_shapes:&[Value],memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<(Mechanism,Value)>,String>{acquire_with_role_alias(text,original,span,root,catalog,original_roles,prototype_shapes,None,memory,b,c)}
 pub(in super::super) fn acquire_with_role_alias(text:&str,original:&str,span:(usize,usize),root:&str,catalog:&[Owned],original_roles:&[Value],prototype_shapes:&[Value],alias_hint:Option<(&str,&Value)>,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<(Mechanism,Value)>,String>{if original.get(span.0..span.1)!=Some(text)||(catalog.is_empty()&&original_roles.is_empty()){return Ok(None);}let (roles,outputs)=inventory(&tokens(text),catalog,original_roles,prototype_shapes,b,c)?;if roles.is_empty(){return Ok(None);}let ordered=roles.into_iter().collect::<Vec<_>>();let mut index=vec![0usize;ordered.len()];let mut candidates=BTreeMap::<String,Interpretation>::new();loop{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original project typed mechanism interpretation".into());}let fields=ordered.iter().zip(&index).map(|((n,v),i)|(n.clone(),v[*i].clone())).collect::<BTreeMap<_,_>>();for item in interpret(text,span.0,span.1,&fields,&outputs,memory,b,c)?{let key=semantics_key(&item.rules,&item.input,&item.output);candidates.entry(key).or_insert(item);if candidates.len()>1{return Ok(None);}}let mut at=index.len();while at>0{at-=1;index[at]+=1;if index[at]<ordered[at].1.len(){break;}index[at]=0;}if at==0&&index[0]==0{break;}}let Some((_,only))=candidates.into_iter().next()else{return Ok(None);};candidate(original,span,root,only,alias_hint,memory,b,c)}
+
+/// Original typed role acquisition can have several genuine executable
+/// semantic interpretations. The common whole-project executive can
+/// distinguish them through other original obligations, so retain every
+/// independently derived source program here instead of erasing all when
+/// a local source phrase is ambiguous. A renewed grant is not uniqueness.
+pub(super) fn acquire_competing_with_role_alias(text:&str,original:&str,span:(usize,usize),root:&str,original_roles:&[Value],prototype_shapes:&[Value],alias_hint:Option<(&str,&Value)>,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<(Vec<(Mechanism,Value)>,bool),String>{
+ if original.get(span.0..span.1)!=Some(text)||original_roles.is_empty(){return Ok((vec![],true));}
+ let(roles,outputs)=match inventory(&tokens(text),&[],original_roles,prototype_shapes,b,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok((vec![],false)),Err(e)=>return Err(e)};
+ if roles.is_empty(){return Ok((vec![],true));}
+ let ordered=roles.into_iter().collect::<Vec<_>>();let mut index=vec![0usize;ordered.len()];let mut interpretations=BTreeMap::<String,Interpretation>::new();let mut complete=true;let mut resident=0u64;
+ 'types:loop{if c.load(Ordering::Acquire){return Err("E_CANCELLED: competing original project typed meaning construction".into());}
+  let fields=ordered.iter().zip(&index).map(|((name,v),i)|(name.clone(),v[*i].clone())).collect::<BTreeMap<_,_>>();
+  let found=match interpret(text,span.0,span.1,&fields,&outputs,memory,b,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{complete=false;break;},Err(e)=>return Err(e)};
+  for row in found{let key=semantics_key(&row.rules,&row.input,&row.output);if interpretations.contains_key(&key){continue;}let bytes=(key.len()as u64).saturating_add(row.body.len()as u64).saturating_add(row.proof.to_string().len()as u64).saturating_add(json!(row.origins).to_string().len()as u64).saturating_mul(4);if resident.saturating_add(bytes)>b.memory_limit()/8{complete=false;break 'types;}resident=resident.saturating_add(bytes);interpretations.insert(key,row);}
+  let mut at=index.len();while at>0{at-=1;index[at]+=1;if index[at]<ordered[at].1.len(){break;}index[at]=0;}if at==0&&index[0]==0{break;}
+ }
+ let mut acquired=vec![];for(key,meaning)in interpretations{let root=format!("{root}:meaning:{}",hash(&key));match candidate(original,span,&root,meaning,alias_hint,memory,b,c){Ok(Some(v))=>acquired.push(v),Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{complete=false;break;},Err(e)=>return Err(e)}}
+ Ok((acquired,complete))
+}

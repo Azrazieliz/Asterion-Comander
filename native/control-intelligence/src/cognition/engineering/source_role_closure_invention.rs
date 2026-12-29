@@ -188,14 +188,12 @@ pub(super) fn pinned_binding(
   return Err("Joint source invention requires a related original producer stage".into());
  }
  let producer=selected.choices.get(index).and_then(Option::as_ref).ok_or("Joint source invention is missing its original producer")?;
- if producer.identity!=digest||!compatible(&pin["outputShape"],shape){return Err("Joint source invention has a competing producer identity or incompatible argument".into());}
- let mut value=&producer.output;
- for part in path.split('/').skip(1){
-  let key=part.replace("~1","/").replace("~0","~");
-  if value["kind"]!="record"||source_projection::record_field_optional(value,&key){return Err("Joint source invention selected an unavailable original projection".into());}
-  value=value["fields"].get(&key).ok_or("Joint source invention selected an unavailable original projection")?;
- }
- if value!=&pin["outputShape"]{return Err("Joint source invention projection changed from its original source type".into());}
+ if producer.identity!=digest||pin["actualOriginalProducerRoot"].as_str().is_some_and(|root|root!=producer.root.as_str())||!compatible(&pin["outputShape"],shape){return Err("Joint source invention has a competing producer identity or incompatible argument".into());}
+ let mut value=producer.output.clone();
+ if !path.is_empty(){for part in path.strip_prefix('/').ok_or("E_INTEGRITY: exact joint source projection path")?.split('/'){
+  let key=part.replace("~1","/").replace("~0","~");let mut fields=control_source_compiler::value_projection::guaranteed_fields(&value).map_err(|_|"Joint source invention selected an unavailable original projection")?;value=fields.remove(&key).ok_or("Joint source invention selected an unavailable original projection")?;
+ }}
+ if value!=pin["outputShape"]{return Err("Joint source invention projection changed from its original source type".into());}
  let expression=get(json!({"op":"var","name":format!("graph_stage_{index}")}),path);
  Ok(Some((index,expression,pin.clone())))
 }
