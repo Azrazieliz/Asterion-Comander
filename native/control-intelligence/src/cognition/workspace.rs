@@ -1939,7 +1939,6 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if !dialogue::synchronize_role_projections(s,grant,cancel)?{return Ok(());}
             if s.meaning["act"]=="scoped-quantified-query"&&!dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if !s.meaning["purposeExplanation"].is_object()&&s.meaning["act"]!="scoped-quantified-query"{
-            if !dialogue::taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if !dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if matches!(s.meaning["act"].as_str(),Some("goal"|"query"|"count-query"|"alternative-query")){
                 let requested=interpreted_atoms(s)?;

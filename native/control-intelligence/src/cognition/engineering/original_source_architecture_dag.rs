@@ -6,6 +6,7 @@
 use super::{digest,nonempty,source_port_inventory::Port,source_projection,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[path="original_source_polyglot_architecture.rs"] mod source_polyglot;
+#[path="original_source_architecture_frontier.rs"] mod frontier;
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn py(s:&str)->String{serde_json::to_string(s).unwrap()}
 fn add_file(out:&mut Vec<Value>,path:&str,text:String){out.push(json!({"path":path,"source":text,"sha256":hash(&text)}));}
@@ -33,7 +34,7 @@ fn infer_intent(objective:&str,ports:&[&Port])->Result<Intent,String>{
  let w=tokens(objective);let input_markers=["given","accept","input","inputs","receive","supplied","provided"];let output_markers=["produce","output","outputs","return","calculate","report","generate","derive","provide"];
  let mut input_spans=BTreeMap::<String,Vec<(usize,usize)>>::new();let mut output_spans=BTreeMap::<String,Vec<(usize,usize)>>::new();let mut unresolved=vec![];
  let mut at=0;while at<w.len(){let mode=if input_markers.contains(&w[at].text.as_str()){Some(true)}else if output_markers.contains(&w[at].text.as_str()){Some(false)}else{None};
- if let Some(mode)=mode{let a=w[at].end;let mut end=at+1;while end<w.len()&&end-at<=24&&!input_markers.contains(&w[end].text.as_str())&&!output_markers.contains(&w[end].text.as_str())&&!objective[w[end-1].end..w[end].start].contains(['.',';','!','\n']){end+=1;}
+ if let Some(mode)=mode{let a=w[at].end;let mut end=at+1;while end<w.len()&&!input_markers.contains(&w[end].text.as_str())&&!output_markers.contains(&w[end].text.as_str())&&!objective[w[end-1].end..w[end].start].contains(['.',';','!','\n']){end+=1;}
  let z=if end>at+1{w[end-1].end}else{a};let phrase=&objective[a..z];
  let names=if mode{&inputs}else{&outputs};let target=if mode{&mut input_spans}else{&mut output_spans};let mut found=false;
  let mut hits=names.iter().flat_map(|n|role_hits(phrase,n).into_iter().map(move |span|(span,n))).collect::<Vec<_>>();hits.sort_by_key(|r|std::cmp::Reverse(r.0.1-r.0.0));let mut used=Vec::<((usize,usize),&String)>::new();for ((x,y),n) in hits{if used.iter().any(|(s,old)|*s==(x,y)&&*old!=n){return Err("ambiguous original typed field identity for exact role phrase".into());}if used.iter().any(|(s,_)|x<s.1&&s.0<y){continue;}used.push(((x,y),n));target.entry(n.clone()).or_default().push((a+x,a+y));found=true;}
@@ -47,37 +48,10 @@ fn infer_intent(objective:&str,ports:&[&Port])->Result<Intent,String>{
  Ok(Intent{inputs:input_spans,outputs:output_spans,required:named,unresolved,durable,concurrent})
 }
 fn same_role(a:&str,z:&str)->bool{let a=tokens(a).into_iter().map(|w|w.text).collect::<Vec<_>>();let z=tokens(z).into_iter().map(|w|w.text).collect::<Vec<_>>();!a.is_empty()&&a==z}
-#[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd)]enum From{Public(String),Source(usize,String)}
-#[derive(Clone,Default)]struct Plan{nodes:BTreeMap<usize,BTreeMap<String,From>>,public:BTreeMap<String,Value>,outputs:BTreeMap<String,From>}
+#[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd,serde::Serialize,serde::Deserialize)]enum From{Public(String),Source(usize,String)}
+#[derive(Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]struct Plan{nodes:BTreeMap<usize,BTreeMap<String,From>>,public:BTreeMap<String,Value>,outputs:BTreeMap<String,From>}
 fn binding(v:&From)->Value{match v{From::Public(k)=>json!({"actualPublicInput":k}),From::Source(i,k)=>json!({"actualProducerSourceRole":i,"exactOutputField":if k.is_empty(){Value::Null}else{json!(k)},"entireOriginalResult":k.is_empty()})}}
 fn plan_value(p:&Plan)->Value{json!({"typedPublicInput":p.public,"actualNodeBindings":p.nodes.iter().map(|(i,m)|(i.to_string(),m.iter().map(|(k,f)|(k,binding(f))).collect::<BTreeMap<_,_>>())).collect::<BTreeMap<_,_>>(),"originalOutputBindings":p.outputs.iter().map(|(k,f)|(k,binding(f))).collect::<BTreeMap<_,_>>()})}
-struct Planner<'a,'b>{ports:&'a[&'a Port],intent:&'a Intent,b:&'b mut Budget,c:&'b AtomicBool,work:usize,max:usize,truncated:bool}
-impl Planner<'_, '_>{
- fn tick(&mut self)->Result<bool,String>{if self.c.load(Ordering::Acquire){return Err("E_CANCELLED: native source architecture discovery".into());}if self.work>=self.max{self.truncated=true;return Ok(false);}self.work+=1;self.b.spend(1,1)?;Ok(true)}
- fn resolve(&mut self,key:&str,want:Option<&Value>,plan:Plan,ancestors:&BTreeSet<usize>,force_source:bool)->Result<Vec<(Plan,From)>,String>{
- if !self.tick()?{return Ok(vec![]);}
- if !force_source{let names=self.intent.inputs.keys().filter(|n|n.as_str()==key||same_role(n,key)).cloned().collect::<Vec<_>>();if !names.is_empty(){let Some(want)=want else{return Ok(vec![]);};let mut resolved=Vec::new();for name in names{if plan.public.get(&name).is_some_and(|v|v!=want){continue;}let mut current=plan.clone();current.public.insert(name.clone(),want.clone());resolved.push((current,From::Public(name)));}return Ok(resolved);}}
- let mut candidates=vec![];for(i,p)in self.ports.iter().enumerate(){if ancestors.contains(&i){continue;}let out=&p.signature["returnProjection"]["shape"];
- if out["kind"]=="record"{if let Some(fields)=out["fields"].as_object(){for(field,shape)in fields{if (field==key||same_role(field,key))&&!source_projection::record_field_optional(out,field)&&want.is_none_or(|v|v==shape){candidates.push((i,field.clone()));}}}}
- else if p.declaration.entry["symbol"].as_str().is_some_and(|name|name==key||same_role(name,key))&&want.is_none_or(|v|v==out){candidates.push((i,String::new()));}}
- // An explicitly named physical mechanism remains evidence. Distinct
- // same-typed alias candidates are kept as competing architectures.
- if candidates.iter().any(|(i,_)|self.intent.required.contains(i)){candidates.retain(|(i,_)|self.intent.required.contains(i));}
- let mut resolved=vec![];
- for (i,field) in candidates{if !self.tick()?{break;}if plan.nodes.contains_key(&i){resolved.push((plan.clone(),From::Source(i,field)));continue;}
- if plan.nodes.len()+ancestors.len()>=16{self.truncated=true;continue;}
- let input=&self.ports[i].signature["inputProjection"]["shape"];let Some(fields)=input["fields"].as_object()else{continue;};if fields.keys().any(|k|source_projection::record_field_optional(input,k)){continue;}
- let fields=fields.iter().map(|(k,v)|(k.clone(),v.clone())).collect::<Vec<_>>();let mut parents=ancestors.clone();parents.insert(i);
- let mut partials=vec![(plan.clone(),BTreeMap::new())];for(arg,shape)in fields{let mut next=vec![];
-  for(p,args)in partials{for(next_plan,src)in self.resolve(&arg,Some(&shape),p,&parents,false)?{let mut a=args.clone();a.insert(arg.clone(),src);next.push((next_plan,a));if next.len()>=64{self.truncated=true;break;}}if next.len()>=64{break;}}
-  partials=next;if partials.is_empty(){break;}}
- for(mut candidate,args)in partials{if candidate.nodes.contains_key(&i){continue;}candidate.nodes.insert(i,args);resolved.push((candidate,From::Source(i,field.clone())));if resolved.len()>=64{self.truncated=true;break;}}
- if resolved.len()>=64{break;}}
- Ok(resolved)}
- fn search(&mut self)->Result<Vec<Plan>,String>{let goals=self.intent.outputs.keys().cloned().collect::<Vec<_>>();let mut current=vec![Plan::default()];for key in goals{let mut next=vec![];for plan in current{for(mut p,from)in self.resolve(&key,None,plan,&BTreeSet::new(),true)?{p.outputs.insert(key.clone(),from);next.push(p);if next.len()>=64{self.truncated=true;break;}}if next.len()>=64{break;}}current=next;}
- let mut unique=BTreeMap::new();for p in current{if self.intent.required.iter().all(|i|p.nodes.contains_key(i))&&self.intent.inputs.keys().all(|k|p.public.contains_key(k)){unique.insert(plan_value(&p).to_string(),p);}}
- Ok(unique.into_values().collect())}
-}
 fn levels(p:&Plan)->Result<Vec<Vec<usize>>,String>{let mut done=BTreeSet::new();let mut result=vec![];while done.len()<p.nodes.len(){let next=p.nodes.iter().filter(|(i,bindings)|!done.contains(*i)&&bindings.values().all(|from|match from{From::Public(_)=>true,From::Source(i,_)=>done.contains(i)})).map(|(i,_)|*i).collect::<Vec<_>>();if next.is_empty(){return Err("E_INTEGRITY: inferred actual source architecture has cyclic dependency".into());}done.extend(next.iter().copied());result.push(next);}Ok(result)}
 fn from_expr(f:&From)->String{match f{From::Public(k)=>format!("payload[{}]",py(k)),From::Source(i,k)=>if k.is_empty(){format!("known[{}]",py(&i.to_string()))}else{format!("known[{}][{}]",py(&i.to_string()),py(k))}}}
 fn emit(q:&Value,objective:&str,intent:&Intent,p:&Plan,ports:&[&Port],layers:&[Vec<usize>],b:&mut Budget,c:&AtomicBool)->Result<(Vec<Value>,Value,String),String>{
@@ -171,17 +145,16 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,ports:&[&Port],b:&m
  if !requested(q,objective)||ports.is_empty(){return Ok(None);}
  let intent=match infer_intent(objective,ports){Ok(v)=>v,Err(_)=>return Ok(None)};
  if intent.required.len()>=2&&!intent.concurrent&&words(objective).iter().any(|w|matches!(w.as_str(),"then"|"subsequently")){return Ok(None);}
- let cap=q["grant"]["maxArchitectureSearchSteps"].as_u64().unwrap_or(8192).clamp(128,32768)as usize;
- let mut planner=Planner{ports,intent:&intent,b,c,work:0,max:cap,truncated:false};let mut plans=planner.search()?;let searched=planner.work;let truncated=planner.truncated;drop(planner);
- let mut result=json!({"schema":"asterion.control.original-source-backward-architecture-project/1","originalObjective":objective,"sourceRoot":nonempty(q,"sourceRoot")?,"originalObligationContract":obligations,"originalExplicitInputRoleSpans":intent.inputs,"originalExplicitOutputRoleSpans":intent.outputs,"originalNamedPhysicalSourceRoles":intent.required,"unresolvedOriginalRoleClauses":intent.unresolved,"actualArchitecturalSearchWork":searched,"actualArchitecturalSearchBound":cap,"actualSearchTruncated":truncated,"counterfactualArchitectureCount":plans.len(),"state":"native-original-source-architecture-unresolved","actualWholeOriginalObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
- if plans.len()!=1||truncated{result["counterfactualTypedArchitectures"]=json!(plans.iter().take(12).map(plan_value).collect::<Vec<_>>());result["receipt"]=b.receipt();return Ok(Some(result));}
+ let search=frontier::search(q,objective,ports,&intent,false,b,c)?;let mut plans=search.plans;let searched=search.work;let truncated=search.suspended;
+ let mut result=json!({"schema":"asterion.control.original-source-backward-architecture-project/1","originalObjective":objective,"sourceRoot":nonempty(q,"sourceRoot")?,"originalObligationContract":obligations,"originalExplicitInputRoleSpans":intent.inputs,"originalExplicitOutputRoleSpans":intent.outputs,"originalNamedPhysicalSourceRoles":intent.required,"unresolvedOriginalRoleClauses":intent.unresolved,"actualArchitecturalSearchWork":searched,"actualPriorArchitecturalSearchWork":search.prior_work,"actualSearchTruncated":truncated,"actualArchitecturalAmbiguityProven":search.ambiguous,"actualOriginalArchitectureSearchContinuation":search.continuation,"actualOriginalArchitectureSearchPendingReason":search.reason,"counterfactualArchitectureCount":plans.len(),"state":"native-original-source-architecture-unresolved","actualWholeOriginalObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ if plans.len()!=1||truncated{result["counterfactualTypedArchitectures"]=json!(plans.iter().map(plan_value).collect::<Vec<_>>());result["receipt"]=b.receipt();return Ok(Some(result));}
  let p=plans.pop().unwrap();let layers=levels(&p)?;
  // Distinct independently inferred multi-module architecture, not a single
  // isolated callable wrapper or a route for an existing linear template.
  if p.nodes.len()<2{return Ok(None);}
  let target=q["targetLanguage"].as_str().unwrap_or("python");let polyglot=source_polyglot::requested(q,objective);if (polyglot||target!="python")&&(intent.durable||intent.concurrent){result["actualArchitectureLoweringUnresolved"]=json!("requested durable/concurrent architecture boundary requires a separately lowered target-native lifecycle");result["actualChosenTypedSourceArchitecture"]=plan_value(&p);result["receipt"]=b.receipt();return Ok(Some(result));}
  let emitted=if polyglot{source_polyglot::emit(q,objective,&p,ports,&layers,b,c)}else if target=="python"{emit(q,objective,&intent,&p,ports,&layers,b,c)}else{emit_foreign_architecture(q,objective,target,&p,ports,&layers,b,c)};
- let(files,source_modules,plan)=match emitted{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>{result["actualArchitectureLoweringUnresolved"]=json!(e);return Ok(Some(result));}};
+ let(files,source_modules,plan)=match emitted{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{result["actualArchitectureLoweringUnresolved"]=json!(e);result["actualOriginalArchitectureSearchContinuation"]=search.retry_lowering.clone();result["actualExactCompletedSourceArchitectureRetainedForLowering"]=plan_value(&p);return Ok(Some(result));},Err(e)=>{result["actualArchitectureLoweringUnresolved"]=json!(e);return Ok(Some(result));}};
  let frozen=digest("control.original-source.backward-architecture.candidate",&json!({"actualSourcePlan":plan,"files":files}))?;
  let mut observations=vec![];if let Some(doc)=q.get("independentEvaluationDocument").filter(|d|!d.is_null()){
  let text=nonempty(doc,"text")?;let sha=hash(&text);if doc["sha256"]!=sha||doc["sourceRoot"]==q["sourceRoot"]||sha==hash(objective)||q["reviewedSourceRepositories"].as_array().into_iter().flatten().any(|r|r["sourceRoot"]==doc["sourceRoot"]){return Err("E_PROVENANCE: separately authored original architecture acceptance required".into());}
@@ -245,9 +218,8 @@ pub(super) fn run_owned_source_opaque(q:&Value,objective:&str,obligations:&Value
  if candidates.len()<2{return Ok(None);}
  let ports=candidates.iter().collect::<Vec<_>>();let Ok(intent)=infer_intent(objective,&ports)else{return Ok(None);};
  if intent.concurrent||intent.durable{return Ok(None);}
- let cap=q["grant"]["maxArchitectureSearchSteps"].as_u64().unwrap_or(8192).clamp(128,32768)as usize;
- let mut planner=Planner{ports:&ports,intent:&intent,b,c,work:0,max:cap,truncated:false};let mut plans=planner.search()?;let truncated=planner.truncated;drop(planner);
- if truncated||plans.len()!=1{return Ok(Some(json!({"schema":"asterion.control.original-opaque-source-architecture/1","originalObjective":objective,"state":"native-original-opaque-source-architecture-unresolved","counterfactualTypedArchitectures":plans.iter().map(plan_value).collect::<Vec<_>>(),"actualOriginalArchitectureSearchTruncated":truncated,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))); }
+ let search=frontier::search(q,objective,&ports,&intent,true,b,c)?;let mut plans=search.plans;let truncated=search.suspended;
+ if truncated||plans.len()!=1{return Ok(Some(json!({"schema":"asterion.control.original-opaque-source-architecture/1","originalObjective":objective,"state":"native-original-opaque-source-architecture-unresolved","counterfactualTypedArchitectures":plans.iter().map(plan_value).collect::<Vec<_>>(),"actualOriginalArchitectureSearchTruncated":truncated,"actualOriginalArchitectureSearchContinuation":search.continuation,"actualOriginalArchitectureSearchPendingReason":search.reason,"actualArchitecturalAmbiguityProven":search.ambiguous,"actualArchitecturalSearchWork":search.work,"actualPriorArchitecturalSearchWork":search.prior_work,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))); }
  let plan=plans.pop().unwrap();if plan.nodes.len()<2{return Ok(None);}let layers=levels(&plan)?;
  let mut source=String::new();let mut evidence=Vec::new();
  if target=="python"{source.push_str("import json\n");for i in plan.nodes.keys(){let p=ports[*i];source.push_str(&format!("from {} import {} as source_{i}\n",nonempty(&p.declaration.entry,"module")?,nonempty(&p.declaration.entry,"symbol")?));}source.push_str("\ndef run(payload):\n");}
