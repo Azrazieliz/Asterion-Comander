@@ -64,3 +64,24 @@ pub(super) fn max_span(cfg:&Config,v:usize,prior:usize,remaining:usize,leading_p
   if resident_extent(cfg,v,prior,mid)<=memory&&work_extent(cfg,v,prior,mid)<=work{low=mid;}else{high=mid-1;}}
  low
 }
+
+/// Retain the longest original contextual prefix that can actually carry
+/// a gradient from at least the first supervised token. Attention's window
+/// limits attention, not recurrent credit assignment. For older prefixes
+/// that cannot coexist with the differentiable suffix, account real forward
+/// ingestion before deciding which tail remains affordable. When that debt
+/// itself exceeds this work grant, keep the longest feasible future tail
+/// and allow the ordinary renewable prefix ingestion cursor to advance.
+pub(super) fn contextual_prefix_tail(cfg:&Config,v:usize,prior:usize,leading:usize,per_supervised_step:f64,forward_step:u64,extra_target_work:u64,memory:u64,work:u64)->usize{
+ if leading==0||!per_supervised_step.is_finite()||per_supervised_step<=0.||per_supervised_step>0.100001{return 0;}
+ let admit=|tail:usize,include_forward:bool|{
+  let forward=leading-tail;let actual_prior=if cfg.attention_heads>0{prior.saturating_add(forward).min(cfg.context.saturating_sub(1))}else{0};
+  let span=tail.saturating_add(1);let charge=work_extent(cfg,v,actual_prior,span).saturating_add(extra_target_work).saturating_add(if include_forward{(forward as u64).saturating_mul(forward_step)}else{0});
+  resident_extent(cfg,v,actual_prior,span)<=memory&&charge<=work
+ };
+ // A supervised reverse step costs at least its forward ingestion. Thus
+ // retaining another prefix position cannot reduce the admitted upper
+ // estimate; the exact work bound accounts its prior attention occupancy.
+ let search=|include_forward:bool|{let mut low=0usize;let mut high=leading;while low<high{let mid=low+(high-low+1)/2;if admit(mid,include_forward){low=mid;}else{high=mid-1;}}low};
+ if admit(0,true){search(true)}else{search(false)}
+}
