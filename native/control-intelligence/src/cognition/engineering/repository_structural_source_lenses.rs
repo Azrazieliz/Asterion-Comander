@@ -10,9 +10,9 @@ struct Leaf{path:String,shape:Value}
 #[derive(Clone,Debug,serde::Serialize,serde::Deserialize,Default)]
 struct OutputCursor{selected:Vec<usize>,next:Vec<usize>,done:bool}
 #[derive(Clone)]
-struct Pair{a:usize,z:usize,a_input:Vec<Leaf>,z_input:Vec<Leaf>,a_output:Vec<Leaf>,z_output:Vec<Leaf>}
+struct Pair{a:usize,z:usize,a_input_root:Value,z_input_root:Value,a_input:Vec<Leaf>,z_input:Vec<Leaf>,a_output:Vec<Leaf>,z_output:Vec<Leaf>,legacy:bool}
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native structural source abstraction".into())}else{Ok(())}}
-fn record(d:&Donor)->Value{json!({"kind":"record","fields":d.names.iter().cloned().collect::<BTreeMap<_,_>>(),"additional":false})}
+fn record(d:&Donor,legacy:bool)->Value{if legacy{json!({"kind":"record","fields":d.names.iter().cloned().collect::<BTreeMap<_,_>>(),"additional":false})}else{donor_input_contract(d)}}
 fn collect(shape:&Value,path:&str,out:&mut Vec<Leaf>,remaining:&mut usize)->Option<()>{
     if *remaining==0{return None;}*remaining-=1;
     if shape["kind"]=="record"&&shape["additional"]!=true{
@@ -52,18 +52,25 @@ fn ordinary_bijection(a:&Donor,z:&Donor)->bool{
     let mut owners=vec![None;z.names.len()];
     (0..a.names.len()).all(|i|augment(i,&edges,&mut owners,&mut vec![false;z.names.len()]))
 }
-fn pair_for(a:usize,z:usize,donors:&[Donor])->Option<Pair>{
+fn pair_for_mode(a:usize,z:usize,donors:&[Donor],legacy:bool,force:bool)->Option<Pair>{
     let x=&donors[a];let y=&donors[z];if !disjoint(x,y){return None;}
+    let presence=!legacy&&(source_shapes::root_presence(x)||source_shapes::root_presence(y));
     let ordinary=common_output(&x.return_shape,&y.return_shape,0).is_some()&&ordinary_bijection(x,y);
-    if ordinary{return None;}
-    let a_input=leaves(&record(x))?;let z_input=leaves(&record(y))?;
-    let a_output=leaves(&x.return_shape)?;let z_output=leaves(&y.return_shape)?;
+    if ordinary&&!force&&!presence{return None;}
+    let a_input_root=record(x,legacy);let z_input_root=record(y,legacy);
+    // Root optional arguments are carried as actual whole records on both
+    // sides. The linked call receives the exact presence/absence structure,
+    // rather than fabricated required named arguments or inserted defaults.
+    let (a_input,z_input)=if presence{(vec![Leaf{path:String::new(),shape:a_input_root.clone()}],vec![Leaf{path:String::new(),shape:z_input_root.clone()}])}else{(leaves(&a_input_root)?,leaves(&z_input_root)?)};
+    let output_presence=!legacy&&common_output(&x.return_shape,&y.return_shape,0).is_some()&&(source_shapes::variant_contract(&x.return_shape)||source_shapes::variant_contract(&y.return_shape));
+    let (a_output,z_output)=if output_presence{(vec![Leaf{path:String::new(),shape:x.return_shape.clone()}],vec![Leaf{path:String::new(),shape:y.return_shape.clone()}])}else{(leaves(&x.return_shape)?,leaves(&y.return_shape)?)};
     if a_input.is_empty()||a_output.is_empty()||a_input.len()!=z_input.len()||a_output.len()!=z_output.len(){return None;}
     if a_input.iter().any(|a|!z_input.iter().any(|z|shape_intersection(&a.shape,&z.shape,0).is_some()))||
       z_input.iter().any(|z|!a_input.iter().any(|a|shape_intersection(&a.shape,&z.shape,0).is_some()))||
       a_output.iter().any(|a|!z_output.iter().any(|z|shape_compat(&a.shape,&z.shape))){return None;}
-    Some(Pair{a,z,a_input,z_input,a_output,z_output})
+    Some(Pair{a,z,a_input_root,z_input_root,a_input,z_input,a_output,z_output,legacy})
 }
+fn pair_for(a:usize,z:usize,donors:&[Donor])->Option<Pair>{pair_for_mode(a,z,donors,false,false)}
 fn output_options(p:&Pair,i:usize)->Vec<usize>{
     let mut options=p.z_output.iter().enumerate().filter(|(_,r)|shape_compat(&p.a_output[i].shape,&r.shape)).map(|(i,_)|i).collect::<Vec<_>>();
     options.sort_by_key(|j|(p.a_output[i].path!=p.z_output[*j].path,*j));options
@@ -100,8 +107,8 @@ fn output_lens(p:&Pair,mapping:&[usize])->Value{
     json!(p.a_output.iter().enumerate().map(|(i,a)|{let z=&p.z_output[mapping[i]];json!({"abstractResultField":names[&a.path],
         "firstOriginalOutputPath":a.path,"secondOriginalOutputPath":z.path,"firstOriginalResultType":a.shape,"secondOriginalResultType":z.shape})}).collect::<Vec<_>>())
 }
-fn wrap(d:&Donor,inputs:&[Leaf],output:&Value,side:usize)->Result<Donor,String>{
-    let names=field_names(inputs);let input=input_expr(&record(d),"",&names).ok_or("E_INTEGRITY: exact original record reconstruction lens")?;
+fn wrap(d:&Donor,root:&Value,inputs:&[Leaf],output:&Value,side:usize)->Result<Donor,String>{
+    let names=field_names(inputs);let input=input_expr(root,"",&names).ok_or("E_INTEGRITY: exact original record reconstruction lens")?;
     let key=if side==0{"firstOriginalOutputPath"}else{"secondOriginalOutputPath"};
     let type_key=if side==0{"firstOriginalResultType"}else{"secondOriginalResultType"};
     let fields=output.as_array().ok_or("E_INTEGRITY: exact source result lens")?;
@@ -134,14 +141,15 @@ fn wrappers(p:&Pair,donors:&[Donor],mapping:&[usize])->Result<(Vec<Donor>,Value)
     if !valid_mapping(p,mapping){return Err("E_INTEGRITY: exact original result lens mapping".into());}
     let output=output_lens(p,mapping);
     let a=&donors[p.a];let z=&donors[p.z];
-    let wrapped=vec![wrap(a,&p.a_input,&output,0)?,wrap(z,&p.z_input,&output,1)?];
-    let proof=json!({"schema":"asterion.control.original-structural-source-lenses/1",
+    let wrapped=vec![wrap(a,&p.a_input_root,&p.a_input,&output,0)?,wrap(z,&p.z_input_root,&p.z_input,&output,1)?];
+    let mut proof=json!({"schema":"asterion.control.original-structural-source-lenses/1",
         "actualOriginalSourceImplementations":[identity(a),identity(z)],
         "actualFirstOriginalInputLens":lens_input(&p.a_input),"actualSecondOriginalInputLens":lens_input(&p.z_input),
         "actualOriginalResultRoleMapping":mapping,"actualOriginalOutputLens":output,
         "actualWrappedSourceImplementations":wrapped.iter().map(identity).collect::<Vec<_>>(),
         "actualExactOriginalFieldPathsPreserved":true,"actualOriginalSemanticRoleEquivalenceEstablishedByStructureAlone":false,
         "externalEffectsAuthorized":false});
+    if !p.legacy{proof["sourceRepresentationRevision"]=json!(source_shapes::REVISION);proof["actualOriginalInputRecordShapesPreserved"]=json!([p.a_input_root,p.z_input_root]);}
     Ok((wrapped,proof))
 }
 fn outer(inner:&Value,proof:&Value)->Result<Value,String>{
@@ -168,7 +176,7 @@ pub(super) fn reopen_lensed(artifact:&Value,originals:&[Donor],b:&mut Budget,c:&
     let index=|r:&Value|originals.iter().position(|d|identity(d)==*r);
     let a=index(&source[0]).ok_or("E_PROVENANCE: first original source lens closure unavailable")?;
     let z=index(&source[1]).ok_or("E_PROVENANCE: second original source lens closure unavailable")?;
-    let p=pair_for(a,z,originals).ok_or("E_PROVENANCE: original structural source shape relation changed")?;
+    let legacy=proof["sourceRepresentationRevision"].is_null();if !legacy&&proof["sourceRepresentationRevision"]!=source_shapes::REVISION{return Err("E_INTEGRITY: unknown original structural representation revision".into());}let p=pair_for_mode(a,z,originals,legacy,true).ok_or("E_PROVENANCE: original structural source shape relation changed")?;
     let mapping:Vec<usize>=serde_json::from_value(proof["actualOriginalResultRoleMapping"].clone()).map_err(|_|"E_INTEGRITY: original source result mapping")?;
     let (wrapped,actual_proof)=wrappers(&p,originals,&mapping)?;
     if actual_proof!=*proof{return Err("E_INTEGRITY: exact structural source field projection changed".into());}
@@ -203,18 +211,20 @@ pub(super) fn acquire(q:&Value,donors:&[Donor],capacity:usize,checkpoint:&Value,
         pairs.push(pair);
     }}}
     pairs.sort_by_key(|p|(! (donors[p.a].language!=donors[p.z].language),p.a,p.z));
+    let pair_inventory=digest("control.structural-source-representation-pair-inventory",&json!(pairs.iter().map(|p|json!({"first":p.a,"second":p.z,"firstInput":lens_input(&p.a_input),"secondInput":lens_input(&p.z_input),"firstOutput":p.a_output.iter().map(|l|json!([l.path,l.shape])).collect::<Vec<_>>(),"secondOutput":p.z_output.iter().map(|l|json!([l.path,l.shape])).collect::<Vec<_>>() })).collect::<Vec<_>>()))?;
     let mut at=0usize;let mut cursor=OutputCursor::default();let mut mapping:Option<Vec<usize>>=None;
     let mut inner=Value::Null;let mut artifacts=vec![];let mut viable=vec![];let mut gaps=vec![];
     if !checkpoint.is_null(){
         let body=&checkpoint["body"];
         if checkpoint["digest"]!=digest("control.structural-source-discovery-cursor",body)?||body["schema"]!="asterion.control.structural-source-discovery-cursor/1"||body["originalSourceCorpusDigest"]!=source_manifest||body["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact structural source discovery continuation changed".into());}
-        at=body["nextPairIndex"].as_u64().ok_or("E_INTEGRITY: structural source pair cursor")?as usize;
-        cursor=serde_json::from_value(body["outputRoleCursor"].clone()).map_err(|_|"E_INTEGRITY: structural source role cursor")?;
-        if !body["pendingOutputMapping"].is_null(){mapping=Some(serde_json::from_value(body["pendingOutputMapping"].clone()).map_err(|_|"E_INTEGRITY: exact pending structural output mapping")?);}
-        inner=body["pendingWrappedSearch"].clone();
         artifacts=body["completedArtifacts"].as_array().cloned().ok_or("E_INTEGRITY: retained structural source artifacts")?;
-        viable=body["currentPairAlternatives"].as_array().cloned().ok_or("E_INTEGRITY: retained structural source role alternatives")?;
-        if at>pairs.len()||pairs.get(at).is_some_and(|p|!valid_cursor(p,&cursor)||mapping.as_ref().is_some_and(|m|!valid_mapping(p,m))){return Err("E_INTEGRITY: original structural source cursor outside exact corpus".into());}
+        if body["sourceRepresentationRevision"]==source_shapes::REVISION&&body["sourcePairInventoryDigest"]==pair_inventory{
+            at=body["nextPairIndex"].as_u64().ok_or("E_INTEGRITY: structural source pair cursor")?as usize;
+            cursor=serde_json::from_value(body["outputRoleCursor"].clone()).map_err(|_|"E_INTEGRITY: structural source role cursor")?;
+            if !body["pendingOutputMapping"].is_null(){mapping=Some(serde_json::from_value(body["pendingOutputMapping"].clone()).map_err(|_|"E_INTEGRITY: exact pending structural output mapping")?);}
+            inner=body["pendingWrappedSearch"].clone();viable=body["currentPairAlternatives"].as_array().cloned().ok_or("E_INTEGRITY: retained structural source role alternatives")?;
+            if at>pairs.len()||pairs.get(at).is_some_and(|p|!valid_cursor(p,&cursor)||mapping.as_ref().is_some_and(|m|!valid_mapping(p,m))){return Err("E_INTEGRITY: original structural source cursor outside exact corpus".into());}
+        }else{gaps.push(json!({"actualEarlierStructuralSourceRoleFrontierRe-derivedForExpandedRepresentation":true,"actualRetainedCompletedSourceAbstractionsRequireReplay":artifacts.len()}));}
     }
     let mut completed=vec![];
     // Reopen previous evidence before adding its executable abstraction to
@@ -225,6 +235,7 @@ pub(super) fn acquire(q:&Value,donors:&[Donor],capacity:usize,checkpoint:&Value,
         stop(c)?;
         if b.remaining_steps()<512||b.remaining_primitive()<4096{break;}
         let pair=&pairs[at];
+        let extended=source_shapes::root_presence(&donors[pair.a])||source_shapes::root_presence(&donors[pair.z])||pair.a_input.iter().chain(&pair.z_input).chain(&pair.a_output).chain(&pair.z_output).any(|l|source_shapes::variant_contract(&l.shape)||source_shapes::numeric_variant(&l.shape));if artifacts.iter().any(|r|r["body"]["sourceImplementations"]==json!([identity(&donors[pair.a]),identity(&donors[pair.z])])&&(!extended||r["body"]["actualOriginalStructuralSourceLens"]["originalProjectionProof"]["sourceRepresentationRevision"]==source_shapes::REVISION)){at+=1;cursor=OutputCursor::default();mapping=None;inner=Value::Null;viable.clear();continue;}
         while !cursor.done||mapping.is_some(){
             if b.remaining_steps()<512||b.remaining_primitive()<4096{break 'pairs;}
             let current=match mapping.take(){Some(v)=>v,None=>match next_mapping(pair,&mut cursor,b,c){Ok(Some(v))=>v,Ok(None)=>break,Err(e)if e.starts_with("E_RESOURCE")=>break 'pairs,Err(e)=>return Err(e)}};
@@ -278,7 +289,7 @@ pub(super) fn acquire(q:&Value,donors:&[Donor],capacity:usize,checkpoint:&Value,
         viable.clear();at+=1;cursor=OutputCursor::default();inner=Value::Null;
     }
     let incomplete=at<pairs.len();
-    let pending=if incomplete{let body=json!({"schema":"asterion.control.structural-source-discovery-cursor/1","originalSourceCorpusDigest":source_manifest,
+    let pending=if incomplete{let body=json!({"schema":"asterion.control.structural-source-discovery-cursor/1","sourceRepresentationRevision":source_shapes::REVISION,"sourcePairInventoryDigest":pair_inventory,"originalSourceCorpusDigest":source_manifest,
         "nextPairIndex":at,"outputRoleCursor":cursor,"pendingOutputMapping":mapping,"pendingWrappedSearch":inner,
         "completedArtifacts":artifacts,"currentPairAlternatives":viable,"externalEffectsAuthorized":false});b.memory(&body)?;
         json!({"digest":digest("control.structural-source-discovery-cursor",&body)?,"body":body})}else{Value::Null};
