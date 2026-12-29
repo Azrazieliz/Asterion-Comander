@@ -24,7 +24,7 @@ pub(super) fn acquire(m:&Checkpoint,rows:&[Example],selected:&BTreeMap<usize,BTr
     // Only build indexes for actual selected local context deficits.
     for (&i,positions) in selected{
         cancelled(c)?;let row=rows.get(i).ok_or("E_INTEGRITY: original selected contextual row")?;
-        if row.prefix.is_empty()||row.language.is_empty()||row.language=="und"{continue;}
+        if !row.has_original_context()||row.language.is_empty()||row.language=="und"{continue;}
         if !charge(work,encoder.work_extent(row.text.len())){return Ok(no_plan("renewable-original-contrast-acquisition-deferred"));}
         let tokens=encoder.encode(&row.text);let mut history=Sha256::new();append(&mut history,BOS);
         for(t,target)in tokens.into_iter().chain(row.target_end()).enumerate(){
@@ -44,7 +44,7 @@ pub(super) fn acquire(m:&Checkpoint,rows:&[Example],selected:&BTreeMap<usize,BTr
     // itself so competing original prefixes can supply different responses.
     let mut candidates=BTreeMap::<ContextKey,BTreeMap<usize,BTreeMap<String,Witness>>>::new();
     for row in rows{
-        cancelled(c)?;if row.prefix.is_empty()||row.language.is_empty()||row.language=="und"{continue;}
+        cancelled(c)?;if !row.has_original_context()||row.language.is_empty()||row.language=="und"{continue;}
         if !charge(work,encoder.work_extent(row.text.len())){return Ok(no_plan("renewable-original-contrast-acquisition-deferred"));}
         let tokens=encoder.encode(&row.text);let mut history=Sha256::new();append(&mut history,BOS);
         let source=hash(row.source.as_bytes());let content=row.content_digest();let prefix=hash(row.prefix.as_bytes());
@@ -126,12 +126,12 @@ impl FitPlan{
  }
 }
 pub(super) fn acquire_fit(m:&Checkpoint,rows:&[Example],source:&str,encoder:&indexed_tokenizer::Encoder<'_>,memory:u64,work:&mut u64,c:&AtomicBool)->Result<FitPlan>{
- let mut plan=FitPlan::empty(source,false);if rows.len()<2||!rows.iter().any(|r|!r.prefix.is_empty()&&!r.language.is_empty()&&r.language!="und"){return Ok(plan);}
+ let mut plan=FitPlan::empty(source,false);if rows.len()<2||!rows.iter().any(|r|r.has_original_context()&&!r.language.is_empty()&&r.language!="und"){return Ok(plan);}
  let floor=cost(&m.config,m.pieces.len(),1,true).saturating_mul(2);let mut extra=work.saturating_sub(floor);if extra==0{plan.resource_deferred=true;return Ok(plan);}
  let initial=extra;let budget=memory/16;let mut extent=0u64;
  let mut index=BTreeMap::<LocalHistory,Vec<LocalWitness>>::new();let mut pins=BTreeMap::<usize,OriginalPins>::new();
  let charge=|remaining:&mut u64,n:u64|->bool{if *remaining<n{false}else{*remaining-=n;true}};
- 'scan:for(i,row)in rows.iter().enumerate(){cancelled(c)?;if row.prefix.is_empty()||row.language.is_empty()||row.language=="und"{continue;}
+ 'scan:for(i,row)in rows.iter().enumerate(){cancelled(c)?;if !row.has_original_context()||row.language.is_empty()||row.language=="und"{continue;}
   let estimate=encoder.work_extent(row.text.len()).saturating_add((row.text.len().saturating_add(row.prefix.len())as u64).saturating_mul(4));if !charge(&mut extra,estimate){plan.resource_deferred=true;break;}
   let tokens=encoder.encode(&row.text);if tokens.is_empty(){continue;}
   let row_pins=OriginalPins{source:hash(row.source.as_bytes()),content:row.content_digest(),prefix:hash(row.prefix.as_bytes())};
@@ -251,7 +251,7 @@ impl StreamPlan{
   if !same{
    if self.frozen.as_ref().is_some_and(|f|(f.epoch,f.row)>=(epoch,row)){return Err("E_INTEGRITY: original renewable context cursor order".into());}
    self.frozen=Some(FrozenStreamRow{epoch,row,entries:vec![]});
-   if !example.prefix.is_empty()&&!example.language.is_empty()&&example.language!="und"{
+   if example.has_original_context()&&!example.language.is_empty()&&example.language!="und"{
     self.rows_observed=self.rows_observed.saturating_add(1);
     let floor=cost(&m.config,m.pieces.len(),1,true).saturating_mul(2);
     // Construction never consumes the work needed for a basic future

@@ -37,6 +37,13 @@ fn independent_mapping(scene:&Scene,id:&str,visiting:&mut BTreeSet<String>,memo:
   let(Some(a),Some(b))=(scene.occurrences.get(&r.from),scene.occurrences.get(&r.to))else{return Ok(Some(false));};if a.scope==b.scope||a.source_root==b.source_root{return Ok(Some(false));}
   if matches!(r.source_relation.as_str(),"source-conditional-cross-media-hierarchical-role-reference"|"source-conditional-cross-media-name-reference"){
    let Some(w)=r.source_attributes.iter().find(|x|x["conditionalMutuallyLeadingNameReference"]==true&&x["conditionalHierarchicallyCorroboratedCrossSourceReference"]==true&&x["actualCompleteCandidateScopeComparison"]==true&&x["actualConflictingLocalRelationPairs"].as_array().is_some_and(Vec::is_empty))else{return Ok(Some(false));};
+   // Exact original source identifiers have different semantics from
+   // case-folded natural language cues. Reopen current source identifier
+   // attachment and signed relation proofs before the existing independent
+   // supervision gates. A provisional role reference alone is not training
+   // authority and cannot weaken any of the earlier learning evidence.
+   if w["actualOpaqueOriginalRoleIdentifierReference"]==true&&(!source_cross_media_structure::current_identifier_reference(scene,r,w)||
+       !w["actualIndependentOriginalHierarchicalContextPathAlignments"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|row["actualUniqueConditionalContextAnchorCorrespondence"]==true&&row["actualOriginalContextPathAgreement"]==true&&source_cross_media_structure::current_context_relation_comparison(scene,r,row)))){return Ok(Some(false));}
    let(Some(name),Some(anchors),Some(pairs))=(w["actualSharedNormalizedSourceName"].as_str(),w["actualIndependentSourceNameAnchors"].as_array().filter(|x|x.len()==2),w["actualCorroboratingLocalRelationPairs"].as_array())else{return Ok(Some(false));};
    let valid_names=anchors.iter().all(|v|v.as_str().is_some_and(|id|exact_name(scene,id,name,&r.source_facts)));
    let valid_pairs=!pairs.is_empty()&&pairs.iter().all(|x|x.as_array().filter(|x|x.len()==2).is_some_and(|x|x.iter().all(|id|id.as_str().is_some_and(|id|original_edge(scene,id)))));

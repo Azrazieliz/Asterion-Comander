@@ -34,13 +34,30 @@ fn exact_roles(sentence:&crate::Sentence,ranges:Option<&BTreeMap<usize,(usize,St
  }
  if sentence.text.get(cursor..).is_some_and(|tail|tail.chars().all(char::is_whitespace)){roles}else{vec![]}
 }
+/// Continuation supervision does not depend on complete grammatical-role
+/// alignment. Source spelling and role alignment are different evidence:
+/// a contraction or unaligned morphology may still supply authentic
+/// contextual language. Never split through an independently aligned role.
+fn source_context_cut(text:&str,roles:&[StructuralRoleTarget])->Option<usize>{
+ let first=text.char_indices().find(|(_,c)|!c.is_whitespace()).map(|(i,c)|i+c.len_utf8())?;
+ let last=text.char_indices().rev().find(|(_,c)|!c.is_whitespace()).map(|(i,_)|i)?;
+ let safe=|at:usize|at>=first&&at<=last&&text.is_char_boundary(at)&&
+  roles.get(roles.partition_point(|r|r.byte_end<=at)).is_none_or(|r|r.byte_start>=at);
+ let middle=text.len()/2;
+ let mut original=roles.iter().map(|r|r.byte_end).filter(|at|safe(*at)).collect::<Vec<_>>();
+ original.extend(text.char_indices().filter_map(|(i,ch)|{
+  let at=i+ch.len_utf8();(safe(at)&&(ch.is_whitespace()||matches!(ch,'.'|'?'|'!'|','|';'|':'|'。'|'？'|'！'|'、'))).then_some(at)
+ }));
+ original.into_iter().min_by_key(|at|at.abs_diff(middle)).or_else(||
+   text.char_indices().map(|(i,_)|i).filter(|at|safe(*at)).min_by_key(|at|at.abs_diff(middle)))
+}
 pub(crate) struct AnnotatedRows{pub rows:Vec<Example>,pub original_words:u64,pub aligned_roles:u64,pub unaligned_words:u64}
 
 /// The exact source surface, not a reconstruction from annotated word rows,
 /// is the numeric target. Contractions/range spellings without a literal
 /// monotone alignment preserve language text but contribute no fabricated
 /// token-level annotation. An explicit source document boundary resets context.
-pub(crate) fn rows(id:&str,group:&str,language:&str,original:&str,prefix_limit:usize,within_sentence:bool,exact_storage_boundaries:bool,work:&mut u64,memory:u64,c:&AtomicBool)->Result<AnnotatedRows>{
+pub(crate) fn rows(id:&str,group:&str,language:&str,original:&str,prefix_limit:usize,within_sentence:bool,exact_storage_boundaries:bool,independent_source_context:bool,work:&mut u64,memory:u64,c:&AtomicBool)->Result<AnnotatedRows>{
  let initial_charge=(original.len()as u64).saturating_mul(if exact_storage_boundaries{12}else{8});if initial_charge>*work||initial_charge>memory{return Err("E_RESOURCE: original annotated source admission".into());}*work-=initial_charge;
  let mut result=AnnotatedRows{rows:vec![],original_words:0,aligned_roles:0,unaligned_words:0};let mut used=BTreeSet::new();let mut extent=0u64;let mut boundaries=vec![0usize];let mut offset=0usize;
  for line in original.split_inclusive('\n'){cancelled(c)?;if offset>0&&(line.starts_with("# newdoc id = ")||line.trim_end()=="# newdoc"){boundaries.push(offset);}offset+=line.len();}boundaries.push(original.len());
@@ -53,7 +70,7 @@ pub(crate) fn rows(id:&str,group:&str,language:&str,original:&str,prefix_limit:u
    }
    if !sentence.text.get(cursor..).is_some_and(|tail|tail.chars().all(char::is_whitespace)){roles.clear();}roles};
    result.aligned_roles=result.aligned_roles.saturating_add(roles.len()as u64);result.unaligned_words=result.unaligned_words.saturating_add(n.saturating_sub(roles.len()as u64));
-   let split=if within_sentence{roles.iter().map(|r|r.byte_end).filter(|end|*end>0&&*end<sentence.text.len()&&sentence.text[*end..].chars().any(|ch|!ch.is_whitespace())).min_by_key(|end|end.abs_diff(sentence.text.len()/2))}else{None};
+   let split=if within_sentence&&independent_source_context{source_context_cut(&sentence.text,&roles)}else if within_sentence{roles.iter().map(|r|r.byte_end).filter(|end|*end>0&&*end<sentence.text.len()&&sentence.text[*end..].chars().any(|ch|!ch.is_whitespace())).min_by_key(|end|end.abs_diff(sentence.text.len()/2))}else{None};
    let mut pending=Vec::new();let kind=if !within_sentence{""}else if context.is_empty(){"original-annotated-sentence-initial-target"}else{"original-annotated-document-continuation"};
    if let Some(cut)=split{let mut left=Vec::new();let mut right=Vec::new();for mut role in roles{if role.byte_end<=cut{left.push(role);}else if role.byte_start>=cut{role.byte_start-=cut;role.byte_end-=cut;right.push(role);}else{return Err("E_INTEGRITY: original annotation role crossed exact selected continuation boundary".into());}}
     let mut prefix=context.clone();prefix.push_str(&sentence.text[..cut]);if prefix.len()>prefix_limit{let mut start=prefix.len()-prefix_limit;while !prefix.is_char_boundary(start){start+=1;}prefix.drain(..start);}

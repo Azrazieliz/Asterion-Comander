@@ -11,7 +11,13 @@ const FIELD:&str="pendingPragmaticQuestionRepair";
 const SCHEMA:&str="asterion.control.source-pragmatic-inquiry-repair/1";
 fn record_digest(row:&Value)->Result<String,String>{let mut r=row.clone();r.as_object_mut().map(|m|m.remove("digest"));digest("control.source-pragmatic-inquiry-repair",&r)}
 fn seal(mut row:Value)->Result<Value,String>{row["digest"]=json!(record_digest(&row)?);Ok(row)}
-fn valid(row:&Value)->bool{row["schema"]==SCHEMA&&row["digest"].as_str()==record_digest(row).ok().as_deref()&&row["source"].as_str().is_some_and(registered_utterance)&&row["sourceText"].as_str().is_some_and(|t|row["sourceSha256"]==asterion_store::persistence::hash(t.as_bytes()))}
+fn live_scope(s:&Interaction)->Option<&str>{super::super::super::meaning_context::ephemeral_elysium_context(s)}
+fn owner_source(s:&Interaction,source:&str)->bool{super::super::super::meaning_context::contextual_owner_source(s,source)}
+fn scoped_seal(s:&Interaction,mut row:Value)->Result<Value,String>{if let Some(lease)=live_scope(s){row["actualEphemeralElysiumInquiryRepairLease"]=json!(lease);row["actualEphemeralReadOnlyInquiryRepair"]=json!(true);}seal(row)}
+fn valid(s:&Interaction,row:&Value)->bool{
+ let scope=if let Some(lease)=live_scope(s){row["actualEphemeralElysiumInquiryRepairLease"]==lease&&row["actualEphemeralReadOnlyInquiryRepair"]==true}else{row["actualEphemeralReadOnlyInquiryRepair"]!=true&&row["actualEphemeralElysiumInquiryRepairLease"].is_null()};
+ scope&&row["schema"]==SCHEMA&&row["digest"].as_str()==record_digest(row).ok().as_deref()&&row["source"].as_str().is_some_and(|r|owner_source(s,r))&&row["sourceText"].as_str().is_some_and(|t|row["sourceSha256"]==asterion_store::persistence::hash(t.as_bytes()))
+}
 fn span(n:&Value)->Option<(usize,usize)>{Some((n["byteSpan"][0].as_u64()?.try_into().ok()?,n["byteSpan"][1].as_u64()?.try_into().ok()?))}
 fn language_models<'a>(language:&str,memory:u64)->Result<Option<(&'a control_language_structure::StructureModel,Option<&'a control_language_structure::multilingual_pack::Pack>)>,String>{
  if language=="en"{return match control_language_structure::embedded::model(memory){Ok(m)=>Ok(Some((m,None))),Err(e)if e.starts_with("E_RESOURCE")=>Ok(None),Err(e)=>Err(e)};}
@@ -147,17 +153,18 @@ fn prior_live(s:&Interaction,row:&Value)->Option<Value>{
  let prior=&row["actualOriginalQuestionRecord"];let record=discourse_purpose::query_identity(s,prior["queryIdentity"].as_str()?)?;
  if record["digest"]!=prior["digest"]||record["originalSource"]!=prior["originalSource"]||record["query"]!=prior["query"]||!record["queryIntentSupersededBy"].is_null(){return None;}Some(record)
 }
-fn source_witness_roots(value:&Value,out:&mut BTreeSet<String>){
- match value{Value::Object(fields)=>for(key,v)in fields{if matches!(key.as_str(),"source"|"ownerSource"|"utteranceSource"|"referenceSources"|"sourceRoots"|"actualSourceRoots"|"supportSources"|"actualOriginalSource"|"actualPriorSource"|"actualOwnerSource"|"actualCanonicalSource"){for source in v.as_array().into_iter().flatten().filter_map(Value::as_str).chain(v.as_str()){if registered_utterance(source){out.insert(source.into());}}}if v.is_array()||v.is_object(){source_witness_roots(v,out);}},Value::Array(rows)=>for v in rows{source_witness_roots(v,out);},_=>{}}
+fn source_witness_roots(s:&Interaction,value:&Value,out:&mut BTreeSet<String>){
+ match value{Value::Object(fields)=>for(key,v)in fields{if matches!(key.as_str(),"source"|"ownerSource"|"utteranceSource"|"referenceSources"|"sourceRoots"|"actualSourceRoots"|"supportSources"|"actualOriginalSource"|"actualPriorSource"|"actualOwnerSource"|"actualCanonicalSource"){for source in v.as_array().into_iter().flatten().filter_map(Value::as_str).chain(v.as_str()){if owner_source(s,source)||live_scope(s).is_some()&&s.evidence.roots().any(|r|r==source){out.insert(source.into());}}}if v.is_array()||v.is_object(){source_witness_roots(s,v,out);}},Value::Array(rows)=>for v in rows{source_witness_roots(s,v,out);},_=>{}}
 }
 fn apply(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<bool,String>{
  let Some(prior)=prior_live(s,row)else{reject(s,"source-pragmatic-repair-target-changed",json!({"actualEarlierInquiryPreserved":true,"worldFactsChanged":false}));return Ok(true);};
- if !valid(record)||record["projectIdentity"]!=json!(super::super::super::meaning_context::project_identity(s)){return Err("E_INTEGRITY: pragmatic repair source scope".into());}
- let source=record["source"].as_str().ok_or("E_STATE: source pragmatic repair owner utterance")?;let mut roots=prior["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(source.into());roots.insert(s.source.clone());source_witness_roots(&row["sourceRoleBindingWitness"],&mut roots);
+ if !valid(s,record)||record["projectIdentity"]!=json!(super::super::super::meaning_context::project_identity(s)){return Err("E_INTEGRITY: pragmatic repair source scope".into());}
+ let source=record["source"].as_str().ok_or("E_STATE: source pragmatic repair owner utterance")?;let mut roots=prior["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(source.into());roots.insert(s.source.clone());source_witness_roots(s,&row["sourceRoleBindingWitness"],&mut roots);
  let fragment=&row["actualOriginalRepairFragment"];let (a,b)=fragment["actualOriginalFragmentSpan"][0].as_u64().zip(fragment["actualOriginalFragmentSpan"][1].as_u64()).ok_or("E_SCOPE: pragmatic repair source fragment span")?;
  if record["sourceText"].as_str().and_then(|t|t.get(a as usize..b as usize))!=fragment["actualOriginalFragmentText"].as_str(){return Err("E_INTEGRITY: original pragmatic correction fragment changed".into());}
  if matches!(row["kind"].as_str(),Some("question-context-continuation"|"question-intent-repair")){if !query_delta::validate(s,&prior["query"],&row["actualRevisedNativeQuery"],&row["actualChangedArgumentOccurrences"])?{reject(s,"source-pragmatic-reference-dependency-changed",json!({"actualEarlierInquiryPreserved":true,"actualUnchangedOriginalReferenceNeedsRevalidation":true,"worldFactsChanged":false}));return Ok(true);}}else if !super::super::question_reassessment::references_live(s,&prior["query"]){reject(s,"source-pragmatic-original-answer-interpretation-changed",json!({"actualEarlierInquiryPreserved":true,"worldFactsChanged":false}));return Ok(true);}
  if fragment["actualExplicitContrastAnchor"].is_object(){let old=&fragment["actualExplicitContrastAnchor"]["actualOriginalOldOperand"];let bounds=old["actualOriginalFragmentSpan"][0].as_u64().zip(old["actualOriginalFragmentSpan"][1].as_u64());if !bounds.is_some_and(|(a,b)|record["sourceText"].as_str().and_then(|text|text.get(a as usize..b as usize))==old["actualOriginalFragmentText"].as_str()){return Err("E_INTEGRITY: original contrast anchor source span changed".into());}}
+ if live_scope(s).is_some()&&!matches!(row["kind"].as_str(),Some("question-context-continuation"|"question-intent-repair")){return Err("E_SCOPE: foreground inquiry repair cannot assert an answer".into());}
  let mut meaning=if row["kind"]=="question-context-continuation"{
   let revised=row["actualRevisedNativeQuery"].clone();let mut m=revised.clone();let kind=row["actualContinuationProjectionKind"].as_str().unwrap_or("fixed-original-role-continuation");
   m["questionProjection"]=if kind=="grounded-answer-role-check"{json!({"actualReadOnlyGroundedBindingContinuation":true})}else{revised["originalQuestionProjection"].clone()};
@@ -177,11 +184,12 @@ fn apply(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<boo
  s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"actualOriginalPriorInquiryScopeRevalidated":true,"originalUtteranceSource":source,"externalEffectsAuthorized":false}]);s.language=fragment["actualSourceLanguage"].as_str().unwrap_or("en").into();s.discourse.as_object_mut().map(|d|d.remove(FIELD));s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;Ok(true)
 }
 pub(super) fn choose_pending(s:&mut Interaction)->Result<bool,String>{
- let Some(record)=s.discourse.get(FIELD).cloned()else{return Ok(false);};if !valid(&record)||record["projectIdentity"]!=json!(super::super::super::meaning_context::project_identity(s)){s.discourse.as_object_mut().map(|d|d.remove(FIELD));return Ok(false);}
+ let Some(record)=s.discourse.get(FIELD).cloned()else{return Ok(false);};if !valid(s,&record)||record["projectIdentity"]!=json!(super::super::super::meaning_context::project_identity(s)){s.discourse.as_object_mut().map(|d|d.remove(FIELD));return Ok(false);}
  if record["source"]==s.source&&record["sourceOriginOffset"].as_u64()!=Some(s.source_text_origin_offset){return Ok(false);}
  let choices=record["choices"].as_array().ok_or("E_STATE: pragmatic source repair choices")?;
  let labels=choices.iter().map(|v|v["label"].clone()).collect::<Vec<_>>();
- let Some(i)=select_option(&s.text,&labels)else{s.discourse.as_object_mut().map(|d|d.remove(FIELD));return Ok(false);};
+ let choice=if live_scope(s).is_some(){let exact=labels.iter().enumerate().filter(|(_,r)|r.as_str()==Some(s.text.trim())).map(|(i,_)|i).collect::<Vec<_>>();if exact.len()==1{exact.first().copied()}else{None}}else{select_option(&s.text,&labels)};
+ let Some(i)=choice else{if live_scope(s).is_none(){s.discourse.as_object_mut().map(|d|d.remove(FIELD));}return Ok(false);};
  let Some(row)=choices.get(i)else{return Ok(false);};apply(s,&record,row,true)
 }
 fn continuation_languages(s:&mut Interaction,purposes:&[Value],grant:&Value)->Result<(Vec<String>,Option<String>),String>{
@@ -192,10 +200,10 @@ fn start_continuation(s:&mut Interaction,purposes:Vec<Value>,languages:&[String]
  let mut readings=vec![];for language in languages.iter().filter(|v|matches!(v.as_str(),"en"|"fr"|"de"|"ja")){readings.extend(continuation::acquire(s,language,grant,c)?);}continuation_cursor::start(s,readings,purposes,preferred,grant)
 }
 pub(super) fn begin_continuation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- let purposes=discourse_purpose::repair_purposes(s);if purposes.is_empty()||!registered_utterance(&s.source)||continuation_cursor::dismissed(s){return Ok(false);}let(languages,preferred)=continuation_languages(s,&purposes,grant)?;start_continuation(s,purposes,&languages,preferred,grant,c)
+ let purposes=discourse_purpose::repair_purposes(s);if purposes.is_empty()||!owner_source(s,&s.source)||continuation_cursor::dismissed(s){return Ok(false);}let(languages,preferred)=continuation_languages(s,&purposes,grant)?;start_continuation(s,purposes,&languages,preferred,grant,c)
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- let purposes=discourse_purpose::repair_purposes(s);if !registered_utterance(&s.source)||continuation_cursor::dismissed(s){return Ok(false);}
+ let purposes=discourse_purpose::repair_purposes(s);if !owner_source(s,&s.source)||continuation_cursor::dismissed(s){return Ok(false);}
  if purposes.is_empty()&&!discourse_purpose::anchored_repair_possible(s){return Ok(false);}
  let(languages,preferred)=continuation_languages(s,&purposes,grant)?;let mut anchored=BTreeMap::new();let mut contrast_fragments=vec![];
  for language in languages.iter().filter(|v|matches!(v.as_str(),"en"|"fr"|"de"|"ja")){contrast_fragments.extend(contrast_delta::acquire(s,language,grant,c)?);}
@@ -211,15 +219,23 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,
 pub(super) fn admitted_continuation_pending(s:&Interaction)->bool{continuation_cursor::admitted_pending(s)}
 pub(super) fn advance_continuation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if !continuation_cursor::active(s){return Ok(false);}continuation_cursor::advance(s,grant,c)?;Ok(true)}
 fn finish_choices(s:&mut Interaction,mut choices:Vec<Value>,is_continuation:bool,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ // Read-only foreground scope cannot silently choose an inquiry just
+ // because an alternative could have asserted a fact. Keep the competing
+ // interpretation unresolved and ask for an explicit complete choice.
+ let unsupported_assertion=live_scope(s).is_some()&&choices.iter().any(|r|!matches!(r["kind"].as_str(),Some("question-intent-repair"|"question-context-continuation")));
+ if live_scope(s).is_some(){choices.retain(|r|matches!(r["kind"].as_str(),Some("question-intent-repair"|"question-context-continuation")));}
  if choices.is_empty(){return Ok(false);}
  let source_language=choices[0]["actualOriginalRepairFragment"]["actualSourceLanguage"].as_str().unwrap_or("en").to_owned();
- let record=seal(json!({"schema":SCHEMA,"source":s.source,"sourceText":s.text,"sourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceOriginOffset":s.source_text_origin_offset,"projectIdentity":super::super::super::meaning_context::project_identity(s),"choices":choices,"externalEffectsAuthorized":false}))?;
- if let [row]=choices.as_slice(){if matches!(row["kind"].as_str(),Some("question-intent-repair"|"question-context-continuation"))&&row["sourceRoleBindingWitness"]["requiresOwnerConfirmation"]!=true&&!row["actualCompetingSourceLanguageReadings"].as_array().is_some_and(|rows|rows.iter().any(|r|r["actualSourceRoleBindingWitness"]["requiresOwnerConfirmation"]==true)){return apply(s,&record,row,false);}}
+ let record=scoped_seal(s,json!({"schema":SCHEMA,"source":s.source,"sourceText":s.text,"sourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceOriginOffset":s.source_text_origin_offset,"projectIdentity":super::super::super::meaning_context::project_identity(s),"choices":choices,"externalEffectsAuthorized":false}))?;
+ if let [row]=choices.as_slice(){if !unsupported_assertion&&matches!(row["kind"].as_str(),Some("question-intent-repair"|"question-context-continuation"))&&row["sourceRoleBindingWitness"]["requiresOwnerConfirmation"]!=true&&!row["actualCompetingSourceLanguageReadings"].as_array().is_some_and(|rows|rows.iter().any(|r|r["actualSourceRoleBindingWitness"]["requiresOwnerConfirmation"]==true)){return apply(s,&record,row,false);}}
  let previous=std::mem::replace(&mut s.language,source_language.clone());let mut label_grant=grant.clone();if is_continuation{label_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0)/(choices.len().max(1)as u64));}let prepared=(||->Result<(),String>{for row in &mut choices{row["label"]=json!(label(s,row,&label_grant,c)?);}Ok(())})();s.language=previous;prepared?;
- let pending=seal(json!({"schema":SCHEMA,"source":s.source,"sourceText":s.text,"sourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceOriginOffset":s.source_text_origin_offset,"projectIdentity":super::super::super::meaning_context::project_identity(s),"choices":choices,"externalEffectsAuthorized":false}))?;
+ let pending=scoped_seal(s,json!({"schema":SCHEMA,"source":s.source,"sourceText":s.text,"sourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceOriginOffset":s.source_text_origin_offset,"projectIdentity":super::super::super::meaning_context::project_identity(s),"choices":choices,"externalEffectsAuthorized":false}))?;
  let labels=choices.iter().map(|r|r["label"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
  let intro=if is_continuation{match source_language.as_str(){"fr"=>"Comment souhaitez-vous poursuivre la question précédente ?","de"=>"Wie möchtest du die frühere Frage fortsetzen?","ja"=>"先ほどの質問をどのように続けますか？",_=>"How did you mean to continue the earlier question?"}}else{match source_language.as_str(){"fr"=>"Quelle interprétation vouliez-vous corriger ?","de"=>"Welche Lesart sollte ich korrigieren?",_=>"Which part did you mean to correct?"}};
- s.responses.push(json!({"text":format!("{intro}\n{}",labels.iter().enumerate().map(|(i,l)|format!("{}. {l}",i+1)).collect::<Vec<_>>().join("\n")),"basis":if is_continuation{"native-source-pragmatic-continuation-clarification"}else{"native-source-pragmatic-repair-clarification"}}));s.language=source_language;
+ let mut text=format!("{intro}\n{}",labels.iter().enumerate().map(|(i,l)|format!("{}. {l}",i+1)).collect::<Vec<_>>().join("\n"));
+ if live_scope(s).is_some(){text.push_str(match source_language.as_str(){"fr"=>"\nPour choisir, indiquez la formulation complète.","de"=>"\nNenne die vollständige gewünschte Formulierung.","ja"=>"\n選びたい質問を全文で示してください。",_=>"\nTo choose, state the complete wording."});}
+ if unsupported_assertion{text.push_str(match source_language.as_str(){"fr"=>"\nSi vous corrigiez plutôt un fait, formulez-le entièrement.","de"=>"\nWenn du stattdessen eine Tatsache korrigieren wolltest, formuliere sie vollständig.","ja"=>"\n事実の訂正なら、その内容を完全な文で示してください。",_=>"\nIf you meant to correct a fact instead, state it in full."});}
+ s.responses.push(json!({"text":text,"basis":if is_continuation{"native-source-pragmatic-continuation-clarification"}else{"native-source-pragmatic-repair-clarification"}}));s.language=source_language;
  if is_continuation{s.meaning=json!({"act":"source-conversation-clarification","originalUtteranceSource":s.source,"actualPragmaticContinuationPending":true,"originalReadingAmbiguous":true,"externalEffectsAuthorized":false});}
  s.discourse[FIELD]=pending;reject(s,if is_continuation{"source-pragmatic-inquiry-continuation-choice"}else{"source-pragmatic-inquiry-repair-choice"},json!({"options":labels,"earlierInquiryAndWorldFactsPreserved":true}));Ok(true)
 }
@@ -228,6 +244,7 @@ fn finish_choices(s:&mut Interaction,mut choices:Vec<Value>,is_continuation:bool
 /// prior answer. Never delete the assistant's prior proof or an unrelated
 /// source premise to make the new assertion appear true.
 pub(super) fn full_answer_repair(s:&mut Interaction,record:&Value,originals:&[Atom],c:&AtomicBool)->Result<bool,String>{
+ if live_scope(s).is_some(){return Ok(false);}
  let purposes=discourse_purpose::repair_purposes(s);let mut matches=vec![];
  for p in purposes{
   let q=decode::<Vec<Atom>>(&p["query"]["atoms"],"prior inquiry answer correction")?;
@@ -240,4 +257,4 @@ pub(super) fn full_answer_repair(s:&mut Interaction,record:&Value,originals:&[At
  let mut meaning=record["foreignMeaning"].clone();meaning["actualPragmaticAnswerRepair"]=json!({"actualPriorSupportedAnswerWitnesses":matches,"actualCurrentOriginalRepairSource":s.source,"actualCurrentOriginalRepairText":s.text,"actualExplicitCurrentOwnerAssertion":true,"actualOriginalCorrectionMarker":record["markerEvidence"],"sourceRoots":roots,"earlierProofsNotRetracted":true,"externalEffectsAuthorized":false});
  meaning["clarifiedBy"]=json!({"source":s.source,"referenceSources":roots,"kind":"current-explicit-owner-answer-repair"});s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"actualPriorAnsweredInquiryRevalidated":true,"externalEffectsAuthorized":false}]);s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;s.language=record["language"].as_str().unwrap_or("en").into();Ok(true)
 }
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let row=&s.discourse[FIELD];let mut out=continuation_cursor::roots(s);if valid(row){out.extend(row["source"].as_str().map(str::to_owned));for choice in row["choices"].as_array().into_iter().flatten(){out.extend(choice["actualOriginalQuestionRecord"]["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}out}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let row=&s.discourse[FIELD];let mut out=continuation_cursor::roots(s);if valid(s,row){out.extend(row["source"].as_str().map(str::to_owned));for choice in row["choices"].as_array().into_iter().flatten(){out.extend(choice["actualOriginalQuestionRecord"]["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}out}

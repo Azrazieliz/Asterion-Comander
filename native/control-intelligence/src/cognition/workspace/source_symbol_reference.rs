@@ -155,3 +155,61 @@ pub(super) fn analyze(scene:&mut Scene,s:&Interaction,objective:&str,grant:&Valu
 }
 
 pub(super) fn statements(v:&Value)->Vec<String>{let objective=v["actualSourceConditionedHigherOrderReasoning"]["actualOriginalObjective"].as_str().unwrap_or("");let q=terms0(objective);let selected=v["objectiveInterpretation"]["selectedOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();let mut out=Vec::new();for row in v["actualUnifiedSymbolReferenceInterpretation"]["actualSourceTextAndShapeReferenceAlternatives"].as_array().into_iter().flatten(){let Some(text)=row["conditionalOriginalSourceText"].as_str()else{continue;};let relevant=!terms0(text).is_disjoint(&q)||row["actualSourceTextOccurrence"].as_str().is_some_and(|id|selected.contains(id));if !relevant{continue;}let count=row["actualConditionalCompetingTargetBindings"].as_array().map_or(0,Vec::len);if row["actualUniqueStructurallyCorroboratedProjectedTarget"].is_string(){out.push(format!("The original source text candidate ‘{text}’ has one structurally corroborated projected attachment among {count} examined candidate regions. That can identify a represented source role, not prove a physical object's class."));}else if count>0{out.push(format!("The source cue ‘{text}’ has {count} possible projected region attachments; its intended referent remains unresolved."));}}out}
+
+/// Retrieve a locally qualified reference from the actual original
+/// attachment, not the role name that the attachment may have produced.
+/// Candidate-only proximity, arbitrary repeated OCR guesses and learned
+/// class names cannot become an exact source identifier foundation.
+pub(super) fn qualified_projected_reference(scene:&Scene,r:&Relation)->Option<(Cue,Vec<SourceRef>)>{
+    if r.source_relation!="conditional original source text or symbol and projected region attachment"||r.relation!=RelationKind::SemanticProposition||r.status!=Status::Conditional{return None;}
+    let (o,t)=(scene.occurrences.get(&r.from)?,scene.occurrences.get(&r.to)?);
+    if o.scope!=t.scope||o.id==t.id||r.source_facts.is_empty(){return None;}
+    let candidates=r.source_attributes.iter().filter(|a|a["conditionalUniqueStructurallyCorroboratedProjectedTarget"]==true&&a["physicalReferenceEstablished"]==false).collect::<Vec<_>>();
+    let texts=candidates.iter().filter_map(|a|a["conditionalOriginalSourceText"].as_str()).collect::<BTreeSet<_>>();
+    if texts.len()!=1{return None;}let a=*candidates.first()?;
+    let text=a["conditionalOriginalSourceText"].as_str()?;
+    // The projected attachment is structurally verified independently of
+    // recognition. Reopen exact original frame/glyph evidence in preference
+    // to the relation's own selected flag.
+    let g=&a["actualMeasuredProjectedGeometry"];
+    let explicit=a["actualExplicitSourceAttachmentWitnesses"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|id|scene.relations.get(id)).any(|e|e.source_facts.iter().all(|f|r.source_facts.contains(f))&&exact_original_frame_attachment(o,t,e).is_some_and(|x|x==g["actualExactOriginalFrameLocalGlyphAttachment"]));
+    let measured=exact_projected_frame_geometry(o,t).is_some_and(|x|x==g["actualExactIndependentOriginalProjectedFrameGeometry"]);
+    // Serialized glyph/text layout can carry an explicit exact original
+    // text anchor and measured containment without raster frame strokes.
+    let serialized_anchor=o.source_cues.iter().any(|q|q.text==text&&matches!(q.authority.as_str(),"exact-selected-serialized-source-text"|"attributed-original-document-text"|"original-document-text-geometry")&&q.source_facts.iter().all(|f|r.source_facts.contains(f)));
+    let linked=serialized_anchor&&g["candidateInsideProjectedTarget"]==true&&a["actualExplicitSourceAttachmentWitnesses"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|id|scene.relations.get(id)).any(|e|explicit_attachment(e)&&((e.from==o.id&&e.to==t.id)||(e.from==t.id&&e.to==o.id))&&e.source_facts.iter().all(|f|r.source_facts.contains(f)));
+    if !(explicit||measured||linked){return None;}
+    let mut cues=o.source_cues.iter().filter(|q|q.text==text&&matches!(q.authority.as_str(),"exact-selected-serialized-source-text"|"attributed-original-document-text"|"original-document-text-geometry")&&source_role_identity::cue_can_name(o,q)).cloned().collect::<Vec<_>>();
+    // A raw source glyph sequence can read arbitrary new designators
+    // without a lexical dictionary or the document's own label as a
+    // recognition template. Its actual selected glyph strings must
+    // reconstruct the exact source reading, including case and separators.
+    if original_glyph_crop(o).is_some_and(|(_,e)|e["conditionalSourceText"]==text&&control_perception_core::source_glyph_sequence::conditional_source_text_supported(e)){
+        cues.extend(o.source_cues.iter().filter(|q|q.text==text&&q.authority=="native-source-original-pixel-ocr-hypothesis"&&q.source_facts.iter().all(|f|o.source_facts.contains(f))).cloned());
+    }
+    cues.extend(lexical_text_cues(scene,o).into_iter().filter(|q|q.text==text));
+    let cue=cues.into_iter().find(|q|!q.source_facts.is_empty()&&q.source_facts.iter().all(|f|r.source_facts.contains(f)))?;
+    if o.source_facts.iter().chain(&t.source_facts).any(|f|!r.source_facts.contains(f)){return None;}
+    Some((cue,r.source_facts.clone()))
+}
+
+/// Rebuild a composed primary source label from its original frame reading
+/// unit and each independently qualified local glyph/text attachment.
+pub(super) fn qualified_composed_projected_reference(scene:&Scene,o:&Occurrence)->Option<(Cue,Vec<SourceRef>)>{
+    let frame=original_frame(o)?;
+    let order=frame["actualSourceRegionLocalTextHierarchy"]["conditionalPrimaryReadingUnit"].as_array().filter(|o|o.len()>1)?;
+    let p=o.source_attributes.iter().find(|p|p["actualOriginalCompositeFrameLabelTarget"]==o.id&&p["actualOriginalFrameReadingUnitOrder"]==json!(order)&&p["completeOriginalPrimaryReadingUnit"]==true&&p["physicalRoleIdentityEstablished"]==false)?;
+    let rows=p["actualOriginalOrderedGlyphAttachmentReadings"].as_array().filter(|r|r.len()==order.len())?;
+    let mut parts=vec![];let mut refs=vec![];let mut exact_designator_glyphs=true;let mut seen=BTreeSet::new();
+    for (i,w) in order.iter().zip(rows){
+        let index=i.as_u64()?;if !seen.insert(index){return None;}let id=w["actualOriginalUniqueProjectedAttachmentRelation"].as_str()?;let r=scene.relations.get(id)?;
+        if r.to!=o.id||w["actualOriginalGlyphSourceOccurrence"]!=r.from||!r.source_attributes.iter().any(|a|a["actualMeasuredProjectedGeometry"]["actualExactOriginalFrameLocalGlyphAttachment"]["actualOriginalFrameGlyphReadingUnitIndex"]==index){return None;}
+        let (cue,proof)=qualified_projected_reference(scene,r)?;
+        if w["actualConditionalOriginalGlyphReading"]!=cue.text||w["actualOriginalSourceFactReferences"]!=json!(proof){return None;}
+        exact_designator_glyphs&=cue.authority!="conditional-native-original-source-lexical-glyph-reading";
+        parts.push(cue.text);refs.extend(proof);
+    }
+    refs.sort();refs.dedup();let text=parts.iter().map(|t|t.trim()).collect::<Vec<_>>().join(" ");
+    if p["actualConditionalCompositeOriginalSourceLabel"]!=text||p["actualOriginalSourceFactReferences"]!=json!(refs){return None;}
+    Some((Cue{text,authority:if exact_designator_glyphs{"conditional-current-original-composed-source-designator-reading"}else{"conditional-native-original-source-lexical-glyph-reading"}.into(),source_facts:refs.clone()},refs))
+}

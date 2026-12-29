@@ -49,6 +49,22 @@ struct TrainingChunkOutcome{loss:f64,supervised:usize,adjusted:usize,reverse_ste
 /// an observed termination. Old profiles keep their exact previous objective.
 pub(crate) const NONTERMINAL_SOURCE_CUT:&str=";original-nonterminal-storage-cut";
 impl Example{
+/// Source profile 5 labels actually retained prior conversation history
+/// separately from the current input-role delimiter. A context ablation
+/// must keep the same owner/assistant role; removing the role itself would
+/// falsely attribute role discrimination to contextual understanding.
+pub(crate) fn ablated_prefix(&self)->&str{
+ if !self.context_kind.ends_with("|matched-current-role-baseline/1"){return "";}
+ for marker in ["\n[assistant]\n","\n[owner-language]\n"]{if self.prefix.ends_with(marker){return &self.prefix[self.prefix.len()-marker.len()..];}}
+ ""
+}
+pub(crate) fn has_original_context(&self)->bool{
+ if self.context_kind.ends_with("|matched-current-role-baseline/1"){
+  let role=self.ablated_prefix();
+  return !role.is_empty()&&self.prefix.strip_suffix(role).is_some_and(|s|!s.trim().is_empty());
+ }
+ !self.prefix.is_empty()
+}
 pub(crate) fn original_terminal_target(&self)->bool{!self.context_kind.ends_with(NONTERMINAL_SOURCE_CUT)}
 fn target_end(&self)->Option<usize>{self.original_terminal_target().then_some(EOS)}
 fn size(&self)->usize{self.source.len()+self.text.len()+self.prefix.len()+self.record.len()+self.language.len()+self.context_kind.len()+self.structural_roles.iter().map(StructuralRoleTarget::size).sum::<usize>()}fn content_digest(&self)->String{let mut b=Vec::new();for v in [&self.prefix,&self.text]{b.extend((v.len()as u64).to_le_bytes());b.extend(v.as_bytes());}hash(&b)}}
@@ -231,7 +247,7 @@ fn fit_from_validated(q:&Value,rows:&[Example],prior:Option<Checkpoint>,mut work
   }
   if !continuing&&m.fit_cursor.is_none()&&m.config.structural_role_classes>0&&rows.iter().any(|r|!r.structural_roles.is_empty()){m.structural_subspan_features=true;m.structural_context_features=true;}
   if m.config.structural_role_classes>0&&rows.iter().flat_map(|r|&r.structural_roles).any(|role|m.role_labels.binary_search(&role.role).is_err()){return Err("E_SCOPE: new original fitting role requires exact expanded union and reviewed physical extent".into());}
-  if !continuing{for row in rows{m.source_ids.insert(hash(row.source.as_bytes()));m.source_text_digests.insert(hash(row.text.as_bytes()));m.source_text_digests.insert(row.content_digest());}}
+  if !continuing{for row in rows{m.source_ids.insert(hash(row.source.as_bytes()));m.source_text_digests.insert(hash(row.text.as_bytes()));if row.has_original_context(){m.source_text_digests.insert(hash(row.prefix.as_bytes()));}m.source_text_digests.insert(row.content_digest());}}
   let selective=q.get("selectiveTargetProbability").and_then(Value::as_f64).map(|p|p as f32).unwrap_or_else(||m.fit_cursor.as_ref().map(|c|c.selective_target_probability).unwrap_or(0.985));if !selective.is_finite()||selective!=0.&&!(0.90..=1.).contains(&selective){return Err("E_INPUT: selective target confidence threshold".into());}let prior_span=m.fit_cursor.as_ref().map(|cursor|cursor.adaptive_training_span);
   let adaptive_span=q["adaptiveContiguousTrainingSpan"].as_bool().unwrap_or(prior_span.unwrap_or(true));
   if prior_span.is_some_and(|p|p!=adaptive_span){return Err("E_REVISION: original contiguous training span policy changed during pending fit".into());}

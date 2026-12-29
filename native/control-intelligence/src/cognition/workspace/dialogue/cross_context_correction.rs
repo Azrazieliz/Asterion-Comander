@@ -365,7 +365,7 @@ fn finish_plan(s:&mut Interaction,mut plan:Value,grant:&Value,cancel:&AtomicBool
  s.discourse.as_object_mut().map(|d|d.remove(ACQUIRE_FIELD));
  offer(s,pending,choices,grant,cancel)
 }
-pub(super) fn begin_continuation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if super::scoped_predication::scoped_correction_choice_first(s,grant,c)?{return Ok(true);}pragmatic_revision::begin_continuation(s,grant,c)}
+pub(super) fn begin_continuation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if super::super::meaning_context::ephemeral_elysium_context(s).is_none()&&super::scoped_predication::scoped_correction_choice_first(s,grant,c)?{return Ok(true);}pragmatic_revision::begin_continuation(s,grant,c)}
 pub(super) fn admitted_continuation_pending(s:&Interaction)->bool{super::scoped_predication::scoped_choice_active(s)||super::scoped_predication::revision_active(s)||pragmatic_revision::admitted_continuation_pending(s)}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  if super::scoped_predication::scoped_choice_active(s){return super::scoped_predication::advance_scoped_choice(s,grant,cancel);}
@@ -391,7 +391,12 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  Ok(())
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
+ if !s.meaning.is_null(){return Ok(false);}
+ if super::super::meaning_context::ephemeral_elysium_context(s).is_some(){
+  if pragmatic_revision::choose_pending(s)?{return Ok(true);}
+  return pragmatic_revision::begin(s,grant,cancel);
+ }
+ if !registered_utterance(&s.source){return Ok(false);}
  if pragmatic_revision::choose_pending(s)?{return Ok(true);}
  if let Some(record)=s.discourse.get(FIELD).cloned(){
   if pending_valid(s,&record){

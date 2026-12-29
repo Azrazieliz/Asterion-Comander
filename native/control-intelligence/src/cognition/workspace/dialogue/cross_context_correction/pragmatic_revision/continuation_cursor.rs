@@ -10,22 +10,23 @@ const SCHEMA:&str="asterion.control.source-elliptical-inquiry-acquisition/1";
 #[serde(rename_all="camelCase")]
 struct Cursor{
  schema:String,source:String,text_sha:String,source_offset:u64,project:Value,knowledge_revision:String,time:Option<i64>,preferred_language:Option<String>,
+ #[serde(default,skip_serializing_if="Option::is_none")]live_inquiry_packet_lease:Option<String>,
  fragments:Vec<Value>,prior_queries:Vec<Value>,fragment_index:usize,prior_index:usize,scope_index:usize,choices:BTreeMap<String,Value>,
 }
 fn seal(c:&Cursor)->Result<Value,String>{let body=json!(c);Ok(json!({"body":body,"digest":digest("control.source-elliptical-query-acquisition",&body)?}))}
 fn store(s:&mut Interaction,c:&Cursor)->Result<(),String>{s.discourse[FIELD]=seal(c)?;Ok(())}
 fn restore(s:&Interaction)->Result<Cursor,String>{let row=&s.discourse[FIELD];if row["digest"].as_str()!=Some(digest("control.source-elliptical-query-acquisition",&row["body"])?.as_str()){return Err("E_INTEGRITY: original continuation acquisition receipt".into());}
  let c:Cursor=decode(&row["body"],"original native continuation acquisition cursor")?;
- if c.schema!=SCHEMA||c.source!=s.source||c.text_sha!=asterion_store::persistence::hash(s.text.as_bytes())||c.source_offset!=s.source_text_origin_offset||c.project!=json!(super::super::super::super::meaning_context::project_identity(s))||c.knowledge_revision!=s.knowledge.revision||c.time!=s.time||c.fragment_index>c.fragments.len()||c.prior_index>c.prior_queries.len(){return Err("E_INTEGRITY: original continuation acquisition source context changed".into());}
+ if c.schema!=SCHEMA||c.live_inquiry_packet_lease.as_deref()!=super::live_scope(s)||!super::owner_source(s,&c.source)||c.source!=s.source||c.text_sha!=asterion_store::persistence::hash(s.text.as_bytes())||c.source_offset!=s.source_text_origin_offset||c.project!=json!(super::super::super::super::meaning_context::project_identity(s))||c.knowledge_revision!=s.knowledge.revision||c.time!=s.time||c.fragment_index>c.fragments.len()||c.prior_index>c.prior_queries.len(){return Err("E_INTEGRITY: original continuation acquisition source context changed".into());}
  Ok(c)
 }
 pub(super) fn active(s:&Interaction)->bool{s.discourse[FIELD]["body"].is_object()}
 pub(super) fn admitted_pending(s:&Interaction)->bool{s.phase=="cross-context-correction-resolve"&&s.meaning.is_null()&&restore(s).is_ok()}
-pub(super) fn dismissed(s:&Interaction)->bool{let r=&s.discourse[DISMISSED];r["source"]==s.source&&r["sourceSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&r["knowledgeRevision"]==s.knowledge.revision&&r["actualOriginalSourceOffset"].as_u64()==Some(s.source_text_origin_offset)}
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();if let Ok(c)=restore(s){out.insert(c.source);for choice in c.choices.values(){super::source_witness_roots(&choice["sourceRoleBindingWitness"],&mut out);}for row in c.prior_queries{out.extend(row["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if let Some(source)=row["originalSource"].as_str(){out.insert(source.into());}}}out}
+pub(super) fn dismissed(s:&Interaction)->bool{let r=&s.discourse[DISMISSED];r["liveInquiryPacketLease"].as_str()==super::live_scope(s)&&r["source"]==s.source&&r["sourceSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&r["knowledgeRevision"]==s.knowledge.revision&&r["actualOriginalSourceOffset"].as_u64()==Some(s.source_text_origin_offset)}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();if let Ok(c)=restore(s){out.insert(c.source);for choice in c.choices.values(){super::source_witness_roots(s,&choice["sourceRoleBindingWitness"],&mut out);}for row in c.prior_queries{out.extend(row["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if let Some(source)=row["originalSource"].as_str(){out.insert(source.into());}}}out}
 pub(super) fn start(s:&mut Interaction,fragments:Vec<Value>,prior_queries:Vec<Value>,preferred_language:Option<String>,grant:&Value)->Result<bool,String>{
  if fragments.is_empty()||prior_queries.is_empty(){return Ok(false);}
- let cursor=Cursor{schema:SCHEMA.into(),source:s.source.clone(),text_sha:asterion_store::persistence::hash(s.text.as_bytes()),source_offset:s.source_text_origin_offset,project:json!(super::super::super::super::meaning_context::project_identity(s)),knowledge_revision:s.knowledge.revision.clone(),time:s.time,preferred_language,fragments,prior_queries,fragment_index:0,prior_index:0,scope_index:0,choices:BTreeMap::new()};
+ let cursor=Cursor{schema:SCHEMA.into(),source:s.source.clone(),text_sha:asterion_store::persistence::hash(s.text.as_bytes()),source_offset:s.source_text_origin_offset,project:json!(super::super::super::super::meaning_context::project_identity(s)),knowledge_revision:s.knowledge.revision.clone(),time:s.time,preferred_language,live_inquiry_packet_lease:super::live_scope(s).map(str::to_owned),fragments,prior_queries,fragment_index:0,prior_index:0,scope_index:0,choices:BTreeMap::new()};
  let required=crate::cognition::workspace::serialized_extent(&cursor)?.saturating_mul(8);store(s,&cursor)?;s.phase="cross-context-correction-resolve".into();s.blocker=if required>grant["memoryBytes"].as_u64().unwrap_or(64<<20){json!({"kind":"memory","minimumMemoryBytes":required,"actualOriginalContinuationSourceRetained":true})}else{Value::Null};Ok(true)
 }
 fn add_choice(choices:&mut BTreeMap<String,Value>,mut row:Value,fragment:&Value,prior:&Value,preferred:Option<&str>){
@@ -51,6 +52,6 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
   for row in rows{add_choice(&mut cursor.choices,row,fragment,prior,cursor.preferred_language.as_deref());}cursor.scope_index+=1;remaining-=1;
  }
  let choices=cursor.choices.into_values().collect::<Vec<_>>();s.discourse.as_object_mut().map(|m|m.remove(FIELD));if remaining<initial{experience(s,"language.source-elliptical-query-acquisition",initial-remaining,Some(!choices.is_empty()),Value::Null);}
- if choices.is_empty(){s.discourse[DISMISSED]=json!({"source":s.source,"sourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalSourceOffset":s.source_text_origin_offset,"knowledgeRevision":s.knowledge.revision,"actualCompleteEllipticalRoleSearchUnqualified":true});s.phase="parse-native".into();s.blocker=Value::Null;return Ok(());}
+ if choices.is_empty(){s.discourse[DISMISSED]=json!({"source":s.source,"sourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalSourceOffset":s.source_text_origin_offset,"knowledgeRevision":s.knowledge.revision, "liveInquiryPacketLease":super::live_scope(s),"actualCompleteEllipticalRoleSearchUnqualified":true});s.phase="parse-native".into();s.blocker=Value::Null;return Ok(());}
  let mut local=grant.clone();local["work"]=json!(remaining);super::finish_choices(s,choices,true,&local,c)?;Ok(())
 }
