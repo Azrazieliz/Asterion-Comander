@@ -10,6 +10,7 @@ fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(source_pin(&v)?);Ok
 fn field(s:&Interaction)->&'static str{if super::super::meaning_context::ephemeral_elysium_context(s).is_some(){"sourceLiveConceptConversation"}else{FIELD}}
 fn valid(s:&Interaction,v:&Value)->bool{
  if v["schema"]!=SCHEMA||v["digest"].as_str()!=source_pin(v).ok().as_deref()||v["sourceConceptsNotWorldFacts"]!=true{return false;}
+ if v["sourceSenseSelected"]==true&&(!v["actualOwnerSelectedOriginalSenseContext"].is_object()||!super::super::meaning_context::retained_frontier_choice_still_live(s,&v["actualOwnerSelectedOriginalSenseContext"])){return false;}
  let Some(source)=v["originalSource"].as_str()else{return false;};if let Some(lease)=super::super::meaning_context::ephemeral_elysium_context(s){return v["actualEphemeralConceptContextOnly"]==true&&v["actualOriginalConceptPacketLease"]==lease&&v["actualConceptProjectIdentity"]==json!(super::super::meaning_context::project_identity(s))&&!registered_utterance(source)&&turn_synthesis::live_expression_source(s,source);}
  v["actualEphemeralConceptContextOnly"]!=true&&registered_utterance(source)
 }
@@ -26,10 +27,20 @@ fn source_ids(record:&Value)->Vec<String>{
   let source=&r["sourceSense"];source["lexicalSense"]["synset"].as_str().filter(|_|source["sourceRoot"]==control_language_structure::lexical_knowledge::SOURCE_ROOT&&source["originalSynsetFileSha256"].is_string()).map(str::to_owned)
  }).collect::<BTreeSet<_>>().into_iter().collect()
 }
+fn selected_context(s:&Interaction)->Option<Value>{
+ let certificate=s.meaning.get("actualOwnerSelectedOriginalSenseContinuation").filter(|v|v.is_object()).or_else(||s.answers.get("actualOwnerSelectedOriginalSenseContext").filter(|v|v.is_object()))?;
+ if certificate["actualChoiceSource"]!=s.source||certificate["actualChoiceTextSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||!super::super::meaning_context::retained_frontier_choice_still_live(s,certificate){return None;}
+ let source=certificate["actualOriginalSource"].as_str()?;let term=certificate["actualOriginalSourceForm"].as_str()?.to_owned();let id=certificate["actualSelectedOriginalSense"].as_str()?;
+ if certificate["actualOriginalLexicalSource"]["sourceRoot"]!=control_language_structure::lexical_knowledge::SOURCE_ROOT||certificate["actualOriginalLexicalSource"]["originalSynset"]!=id||!certificate["actualOriginalLexicalSource"]["originalSynsetFileSha256"].is_string(){return None;}
+ let scope_hash=digest("control.exact-owner-selected-concept-occurrence",&json!([source,certificate["actualOriginalSourceSha256"],certificate["actualOriginalPredicateSpan"],certificate["actualConfirmedExpression"]])).ok()?;
+ Some(json!({"schema":SCHEMA,"originalSource":source,"actualConceptProjectIdentity":super::super::meaning_context::project_identity(s),"actualConceptSourceLanguage":certificate["actualOriginalSourceLanguage"],"sourceTerm":term,"sourceTermWitness":{"actualSourceOccurrenceIdentity":scope_hash,"originalText":certificate["actualOriginalSourceForm"],"sourceSpan":certificate["actualOriginalPredicateSpan"],"actualOriginalSourceTextSha256":certificate["actualOriginalSourceSha256"],"actualOriginalSourceOriginOffset":certificate["actualOriginalSourceOriginOffset"]},"originalSenseIds":[id],"actualOwnerSelectedOriginalSenseContext":certificate,"sourceSenseSelected":true,"actualOriginalSelectedSenseScopeComplete":true,"actualOriginalUnselectedSenseInventoryNotPromoted":true,"actualNoGlobalLexicalMeaningEstablished":true,"sourceConceptsNotWorldFacts":true,"lastReferenceSource":s.source}))
+}
 pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
  if s.phase!="done"||!turn_synthesis::live_expression_source(s,&s.source){return Ok(());}
  let source=s.answers["conceptualConversation"].as_object().map(|_|&s.answers["conceptualConversation"]).or_else(||s.answers["conceptualFallback"].as_object().map(|_|&s.answers["conceptualFallback"]));
  let catalog=field(s);let mut records=rows(s);let prior_count=records.len();
+ if let Some(selected)=selected_context(s){let selected=pin_scope(s,selected)?;records.retain(|r|r["sourceTermWitness"]["actualSourceOccurrenceIdentity"]!=selected["sourceTermWitness"]["actualSourceOccurrenceIdentity"]);records.insert(0,selected);}
+
  if s.answers["status"]=="source-lexical-topic"&&s.meaning["topicReferenceEvidence"]["actualTopicIsLexicalConceptNotEntity"]==true&&s.meaning["actualNativeTopicInquiry"]["actualOriginalSource"]==s.source&&s.meaning["actualNativeTopicInquiry"]["actualOriginalSourceTextSha256"]==asterion_store::persistence::hash(s.text.as_bytes()){
   let evidence=&s.meaning["topicReferenceEvidence"];let candidates=evidence["actualWholeOriginalTopicLexicalConceptCandidates"].as_array().map(Vec::as_slice).unwrap_or(&[]);let ids=candidates.iter().filter(|r|r["actualSourceConceptNotEntityIdentity"]==true&&r["actualOriginalSourceConcept"]["sourceRoot"]==control_language_structure::lexical_knowledge::SOURCE_ROOT&&r["actualOriginalSourceConcept"]["originalSynsetFileSha256"].is_string()).filter_map(|r|r["actualOriginalSourceConcept"]["synset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();if !ids.is_empty()&&ids.len()==candidates.len(){let concept=pin_scope(s,json!({"schema":SCHEMA,"originalSource":s.source,"actualConceptProjectIdentity":super::super::meaning_context::project_identity(s),"actualConceptSourceLanguage":s.meaning["actualNativeTopicInquiry"]["actualOriginalSourceLanguage"],"sourceTerm":s.meaning["topic"],"sourceTermWitness":s.meaning["actualNativeTopicInquiry"],"originalSenseIds":ids,"originalPartOfSpeech":"NOUN","sourceSenseSelected":false,"sourceConceptsNotWorldFacts":true,"actualOriginalLexicalTopicScopePreserved":true,"actualOriginalSenseInventoryComplete":evidence["actualOriginalSenseInventoryComplete"],"lastReferenceSource":s.source}))?;records.retain(|r|r["sourceTerm"]!=concept["sourceTerm"]||r["originalSource"]!=concept["originalSource"]);records.insert(0,concept);}
  }
@@ -41,7 +52,7 @@ pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
    let ids=source_ids(c);let candidates=c["sourceSenseCandidates"].as_array().map(Vec::as_slice).unwrap_or(&[]);let whole=c["actualWholeOriginalNominalRepresented"]==true||candidates.iter().all(|r|r["wholeOriginalNominal"]==true);if ids.is_empty()||!whole||ids.len()!=candidates.len(){continue;}
    let complete=c["actualOriginalSenseInventoryComplete"]==true&&record["actualUnresolvedOriginalConceptualObligations"].as_array().is_none_or(|rows|!rows.iter().any(|r|r["actualOriginalTerm"]==*term));
    concepts.push(pin_scope(s,json!({"schema":SCHEMA,"originalSource":s.source,"actualConceptProjectIdentity":super::super::meaning_context::project_identity(s),"actualConceptSourceLanguage":language,"sourceTerm":label,"sourceTermWitness":term,"originalSenseIds":ids,"originalPartOfSpeech":term["headPartOfSpeech"],"actualOriginalSenseInventoryComplete":complete,"actualOriginalSourceConceptInventoryDigest":digest("control.source-concept-inventory",c)?,"actualOriginalContextCategoryEvidenceNotRetainedAsFact":true,"sourceSenseSelected":false,"sourceConceptsNotWorldFacts":true,"lastReferenceSource":s.source}))?);
-  }for c in concepts{records.retain(|r|r["sourceTerm"]!=c["sourceTerm"]||r["originalSource"]!=c["originalSource"]);records.insert(0,c);}
+  }for c in concepts{records.retain(|r|r["sourceTerm"]!=c["sourceTerm"]||r["originalSource"]!=c["originalSource"]||r["sourceTermWitness"]["sourceSpan"]!=c["sourceTermWitness"]["sourceSpan"]||r["sourceSenseSelected"]==true);records.insert(0,c);}
  }
 
  if let Some(selected)=s.meaning["selectedSourceConcepts"].as_array(){let mut active=vec![];for id in selected{if let Some(mut r)=records.iter().find(|r|r["digest"]==id["digest"]).cloned(){records.retain(|v|v["digest"]!=r["digest"]);r["lastReferenceSource"]=json!(s.source);active.push(seal(r)?);}}active.append(&mut records);records=active;}
@@ -99,12 +110,13 @@ fn nominal_mentions(s:&Interaction,graph:&Value,model:&control_language_structur
   // subject. Other nested nominal roles can only contribute if their
   // complete enclosing scope is understood by the outer request.
   if head["relation"].as_str().is_some_and(|r|matches!(r.split(':').next().unwrap_or(""),"compound"|"flat"|"fixed"|"nmod")){continue;}
-  let mut agenda=vec![hid];let mut used=BTreeSet::new();let mut words=vec![];let mut valid=true;
+  let mut agenda=vec![hid];let mut used=BTreeSet::new();let mut words=vec![];let mut reference_markers=vec![];let mut valid=true;
   while let Some(id)=agenda.pop(){if !used.insert(id){valid=false;break;}let Some(n)=nodes.iter().find(|n|n["id"]==id)else{valid=false;break;};
    let Some((a,b))=n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64()).and_then(|(a,b)|Some((usize::try_from(a).ok()?,usize::try_from(b).ok()?)))else{valid=false;break;};
    if s.text.get(a..b)!=n["surface"].as_str(){valid=false;break;}
    let tag=n["tag"].as_str().unwrap_or("");let rel=n["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("");
-   if tag.contains("Poss=Yes")||tag.contains("PronType=Neg")||tag.contains("PronType=Tot")||tag.contains("Definite=Def")||tag.contains("PronType=Dem"){valid=false;break;}
+   if tag.contains("PronType=Dem")&&rel=="det"{reference_markers.push(json!({"actualOriginalDemonstrative":n,"actualExactSourceSpan":[a,b]}));}
+   else if tag.contains("Poss=Yes")||tag.contains("PronType=Neg")||tag.contains("PronType=Tot")||tag.contains("Definite=Def")||tag.contains("PronType=Dem"){valid=false;break;}
    if !matches!(rel,"det"|"case"|"punct"){words.push((a,b,n));}
    for child in nodes.iter().filter(|c|c["head"]==id){let r=child["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("");if !matches!(r,"compound"|"flat"|"fixed"|"amod"|"det"|"case"|"punct"){valid=false;break;}if let Some(i)=child["id"].as_u64(){agenda.push(i);}else{valid=false;break;}}
    if !valid{break;}
@@ -114,7 +126,7 @@ fn nominal_mentions(s:&Interaction,graph:&Value,model:&control_language_structur
   let Some(raw)=s.text.get(words.first().unwrap().0..words.last().unwrap().1)else{continue;};let label=normal(raw);if label.is_empty(){continue;}
   let mut forms=BTreeMap::from([(label.clone(),json!({"actualExactWholeNominal":true}))]);
   if let Some(i)=words.iter().position(|(_,_,n)|n["id"]==hid){for(lemma,proof)in super::source_lexical_forms::token_forms(model,head,memory)?{let mut components=words.iter().map(|(_,_,n)|n["surface"].as_str().unwrap_or("").to_lowercase()).collect::<Vec<_>>();components[i]=lemma;forms.entry(components.join(" ")).or_insert(proof);}}
-  out.push(json!({"actualWholeNominal":label,"actualOriginalNominalSpan":[words.first().unwrap().0,words.last().unwrap().1],"actualNominalHead":head,"actualNominalTokenIds":used,"actualWholeNominalLemmaAlternatives":forms}));
+  out.push(json!({"actualWholeNominal":label,"actualOriginalNominalSpan":[words.first().unwrap().0,words.last().unwrap().1],"actualNominalHead":head,"actualNominalTokenIds":used,"actualWholeNominalLemmaAlternatives":forms,"actualOriginalNominalReferentialMarkers":reference_markers}));
  }Ok(out)
 }
 fn concept_ids(r:&Value)->BTreeSet<String>{r["originalSenseIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
@@ -128,7 +140,9 @@ fn scoped_record(s:&Interaction,r:&Value)->bool{
 /// unique context selection. Repeated mentions of the same original
 /// concept inventory are not distinguishable world entities.
 fn contextual_selection(s:&Interaction,w:&Value,graph:&Value,model:&control_language_structure::StructureModel,retained:&[Value],bank:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,memory:u64,c:&AtomicBool)->Result<Option<(Value,Value)>,String>{
- let mut matches=BTreeMap::<BTreeSet<String>,Vec<(Value,Value)>>::new();let mut owner_matches=BTreeMap::<String,(Value,Value)>::new();let mut partial=BTreeSet::new();let lang=model.language.as_str();
+ let prior_source=conversation_graph::retained_source_order(s).into_iter().chain(super::super::meaning_context::source_order(s)).find(|root|root!=&s.source);
+
+ let mut selected_matches=BTreeMap::<String,(Value,Value)>::new();let mut matches=BTreeMap::<BTreeSet<String>,Vec<(Value,Value)>>::new();let mut owner_matches=BTreeMap::<String,(Value,Value)>::new();let mut partial=BTreeSet::new();let lang=model.language.as_str();
  let mentions=nominal_mentions(s,graph,model,memory)?;
  // Only nominal subtrees containing a genuine content mention from the
  // operation's original evidence are eligible. Operator nouns are not
@@ -142,6 +156,20 @@ fn contextual_selection(s:&Interaction,w:&Value,graph:&Value,model:&control_lang
    else{let membership=inter.source_lemma_evidence(lang,lemma,Some("NOUN"),c)?;if membership["originalSourceLemmaAttested"]!=true{continue;}complete&=membership["originalUnmappedSourceSenseRows"].as_array().is_some_and(Vec::is_empty);let rows=inter.english_senses(lang,lemma,Some("NOUN"),c)?;for row in &rows{if let Some(id)=row["englishSourceSynset"].as_str(){ids.insert(id.into());}else{complete=false;}}inventory.push(json!({"originalLemma":lemma,"actualMorphology":morphology,"actualOriginalSourceMembership":membership,"actualOriginalConcepts":rows}));}
   }
   for r in retained{let prior=concept_ids(r);let same=r["actualConceptSourceLanguage"]==lang&&forms.contains_key(&normal(r["sourceTerm"].as_str().unwrap_or("")));
+   if r["sourceSenseSelected"]==true{
+    // Only the explicit demonstrative referring to the previously reviewed
+    // occurrence can use this narrower local sense. A bare new word with
+    // the same spelling remains a fresh, potentially ambiguous meaning.
+    let explicit_reference=m["actualOriginalNominalReferentialMarkers"].as_array().is_some_and(|v|!v.is_empty());
+    let active=r["lastReferenceSource"].as_str().is_some_and(|root|prior_source.as_deref()==Some(root));
+    // A named demonstrative can explicitly return to an earlier concept
+    // after an unrelated turn if its exact source wording or a completely
+    // unique acquired current lexical identity identifies it. A bare
+    // pronoun cannot use historical recency alone.
+    if prior.len()==1&&explicit_reference&&(active||same||complete&&ids==prior)&&!ids.is_disjoint(&prior){
+     let identity=r["sourceTermWitness"]["actualSourceOccurrenceIdentity"].as_str().unwrap_or("");if !identity.is_empty(){selected_matches.entry(identity.into()).or_insert((r.clone(),json!({"actualOriginalConceptOccurrence":m,"actualCurrentSourceConceptInventory":inventory,"actualCurrentSourceConceptIds":ids,"actualCurrentInventoryComplete":complete,"actualEarlierExactOwnerSelectedSenseContext":r["actualOwnerSelectedOriginalSenseContext"],"actualExplicitSourceLocalReferenceToPriorSelectedConcept":true,"actualCurrentFreshLexicalOccurrenceNotGloballyDisambiguated":true,"actualOriginalRetainedConceptSource":r["originalSource"],"actualOriginalRetainedConceptDigest":r["digest"]})));}}
+    continue;
+   }
    if prior.is_empty(){
     if same&&r["actualExactRetainedOwnerDefinition"].is_object(){if let Some(current)=source_lexeme_context::prior_definition(s,r["sourceTerm"].as_str().unwrap_or("")){if current==r["actualExactRetainedOwnerDefinition"]{let k=digest("control.exact-owner-concept-reference",&current)?;owner_matches.entry(k).or_insert((r.clone(),json!({"actualOriginalConceptOccurrence":m,"actualCurrentExactOwnerDefinition":current,"actualOriginalOwnerConceptSource":r["originalSource"],"actualExactRetainedConceptDigest":r["digest"],"actualCurrentOwnerDefinitionRevalidated":true})));}}}
     continue;
@@ -152,8 +180,18 @@ fn contextual_selection(s:&Interaction,w:&Value,graph:&Value,model:&control_lang
    if exact{matches.entry(prior).or_default().push((r.clone(),json!({"actualOriginalConceptOccurrence":m,"actualCurrentSourceConceptInventory":inventory,"actualCurrentInventoryComplete":complete,"actualExactSameSourceNominal":same,"actualSourceSenseInventoryNotDisambiguated":true,"actualOriginalRetainedConceptSource":r["originalSource"],"actualOriginalRetainedConceptDigest":r["digest"]})));}else if !ids.is_disjoint(&prior){partial.insert(prior);}
   }
  }
+ if selected_matches.len()==1&&eligible.len()==1{
+  let (_,pair)=selected_matches.into_iter().next().unwrap();
+  // Other active non-selected concepts are distinct competing targets,
+  // even when one lexical sense overlaps. Historical broad inventories
+  // of the exact selected occurrence do not create a new referent.
+  let current_ids=pair.1["actualCurrentSourceConceptIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+  let active_other=retained.iter().any(|r|r["lastReferenceSource"]==pair.0["lastReferenceSource"]&&r["sourceSenseSelected"]!=true&&!(r["originalSource"]==pair.0["originalSource"]&&r["sourceTermWitness"]["sourceSpan"]==pair.0["sourceTermWitness"]["sourceSpan"])&&!concept_ids(r).is_disjoint(&current_ids));
+  if !active_other{return Ok(Some(pair));}return Ok(None);
+ }
+ if !selected_matches.is_empty(){return Ok(None);}
  if owner_matches.len()==1&&matches.is_empty()&&partial.is_empty()&&eligible.len()==1{return Ok(owner_matches.into_values().next());}if owner_matches.is_empty()&&matches.len()==1&&eligible.len()==1{let (ids,mut rows)=matches.into_iter().next().unwrap();if partial.iter().all(|p|p==&ids)&&!rows.is_empty(){let (record,mut evidence)=rows.remove(0);evidence["actualEquivalentHistoricalTopicWitnesses"]=json!(rows.into_iter().map(|(_,v)|v).collect::<Vec<_>>());return Ok(Some((record,evidence)));}}
- if eligible.is_empty()&&w["deictic"]==true&&w["sourceMentions"].as_array().is_none_or(Vec::is_empty){let latest=retained.first().and_then(|r|r["lastReferenceSource"].as_str());let rows=retained.iter().filter(|r|r["lastReferenceSource"].as_str()==latest).collect::<Vec<_>>();if let [r]=rows.as_slice(){return Ok(Some(((*r).clone(),json!({"actualOriginalDeicticOperation":w,"actualExactRecentConceptSource":r["originalSource"],"actualSourceSenseInventoryNotDisambiguated":true}))));}}
+ if eligible.is_empty()&&w["deictic"]==true&&w["sourceMentions"].as_array().is_none_or(Vec::is_empty){let latest=prior_source.as_deref();let rows=retained.iter().filter(|r|latest.is_some()&&r["lastReferenceSource"].as_str()==latest).collect::<Vec<_>>();if let [r]=rows.as_slice(){return Ok(Some(((*r).clone(),json!({"actualOriginalDeicticOperation":w,"actualExactRecentConceptSource":r["originalSource"],"actualSourceSenseInventoryNotDisambiguated":r["sourceSenseSelected"]!=true,"actualEarlierExactOwnerSelectedSenseContext":r["actualOwnerSelectedOriginalSenseContext"],"actualExplicitSourceLocalConceptReferenceOnly":r["sourceSenseSelected"]==true}))));}}
  Ok(None)
 }
 fn requested_fields(operation:&str)->Vec<String>{
@@ -180,6 +218,10 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/3);
  let Some(w)=witnessed_operation(s,&graph,model,&lang,&mut bank,&mut inter,cancel)?else{return Ok(false);};
  let scoped=retained.into_iter().filter(|r|scoped_record(s,r)).collect::<Vec<_>>();let Some((concept,alignment))=contextual_selection(s,&w,&graph,model,&scoped,&mut bank,&mut inter,memory,cancel)?else{return Ok(false);};let ids=concept_ids(&concept).into_iter().collect::<Vec<_>>();let op=w["operation"].as_str().unwrap_or("");
+ let selected=concept["sourceSenseSelected"]==true;
+ if selected{let [id]=ids.as_slice()else{return Ok(false);};let Some(node)=bank.original_concept(id,cancel)?else{return Ok(false);};let certificate=&concept["actualOwnerSelectedOriginalSenseContext"];
+  if node["synset"]!=*id||node["sourceRoot"]!=certificate["actualOriginalLexicalSource"]["sourceRoot"]||node["originalSynsetFileSha256"]!=certificate["actualOriginalLexicalSource"]["originalSynsetFileSha256"]||!super::super::meaning_context::retained_frontier_choice_still_live(s,certificate){return Ok(false);}
+ }
  if ids.is_empty(){
   let Some(owner)=source_lexeme_context::prior_definition(s,concept["sourceTerm"].as_str().unwrap_or(""))else{return Ok(false);};if owner!=concept["actualExactRetainedOwnerDefinition"]{return Ok(false);}let label=owner["lexicalLabel"].as_str().unwrap_or("");let body=owner["definitionBody"]["text"].as_str().unwrap_or("");if label.is_empty()||body.is_empty(){return Ok(false);}
   let intro=match lang.as_str(){"fr"=>"Dans ta terminologie, la définition précédente est","de"=>"In deiner Terminologie lautete die vorherige Definition","ja"=>"あなたの用語では、前の定義は","_"=>"In your terminology, the previous definition was"};
@@ -197,12 +239,12 @@ let fields=requested_fields(op);let budget=grant["work"].as_u64().unwrap_or(0);l
  let reverse=if op=="types"&&budget>0{bank.source_reverse_relations(&ids,"hypernym",usize::try_from((budget/128).min(64)).unwrap_or(64),usize::try_from((memory/16384).min(budget/64)).unwrap_or(usize::MAX),cancel)?}else{Value::Null};
  if reverse["matches"].as_array().is_some_and(|v|!v.is_empty()){let mut localized=Vec::new();for row in reverse["matches"].as_array().into_iter().flatten(){if let Some(id)=row["from"].as_str(){let name=target_label(&lang,row,id,&mut bank,&mut inter,cancel)?;if !name.is_empty(){localized.push(name);}}}let related=localized.join(", ");paragraphs.push(match lang.as_str(){"fr"=>format!("Sous-types attestés dans la source : {related}"),"de"=>format!("In der Quelle belegte Untertypen: {related}"),"ja"=>format!("原資料で確認できる下位概念：{related}"),_=>format!("Source-attested more specific concepts: {related}")});}
  if paragraphs.is_empty(){return Ok(false);}
- let complete_roots=ids.iter().all(|id|node_index.contains_key(id.as_str()));let limited=!complete_roots||relation_graph["truncated"]==true||concept["actualOriginalSenseInventoryComplete"]!=true||op=="types"&&reverse["complete"]!=true;
+ let complete_roots=ids.iter().all(|id|node_index.contains_key(id.as_str()));let limited=!complete_roots||relation_graph["truncated"]==true||(!selected&&concept["actualOriginalSenseInventoryComplete"]!=true)||op=="types"&&reverse["complete"]!=true;
  if limited{paragraphs.push(match lang.as_str(){"fr"=>"La recherche de toutes les relations ou lectures n’est pas achevée.","de"=>"Die Suche nach allen Beziehungen oder Lesarten ist noch nicht abgeschlossen.","ja"=>"すべての関係や語義の探索はまだ完了していません。",_=>"The search of all relations or senses is not complete."}.into());}
- let qualification=match lang.as_str(){"fr"=>"Ce sont des relations conceptuelles de la source lexicale, pas une explication causale indépendante ni une preuve du sens voulu.","de"=>"Dies sind Begriffsbeziehungen der lexikalischen Quelle, keine unabhängige Kausalerklärung und kein Nachweis der beabsichtigten Lesart.","ja"=>"これは語彙資料の概念関係であり、独立した因果説明や意図された語義の証明ではありません。",_=>"These are relationships in the original lexical source, not a complete mechanism or independently verified causal explanation. The intended sense remains open if the source has alternatives."};
+ let qualification=if selected{match lang.as_str(){"fr"=>"Ces relations concernent le sens que tu avais confirmé dans le contexte précédent. Elles proviennent du lexique, pas d'une preuve causale indépendante.","de"=>"Diese Beziehungen betreffen die Bedeutung, die du im früheren Kontext bestätigt hast. Sie stammen aus dem Lexikon, nicht aus einem unabhängigen Kausalnachweis.","ja"=>"以前の文脈で確認した語義についての語彙資料上の関係です。独立した因果の証明ではありません。",_=>"These lexical relationships concern the meaning you confirmed in the earlier context, not an independently established empirical or causal mechanism."}}else{match lang.as_str(){"fr"=>"Ce sont des relations conceptuelles de la source lexicale, pas une explication causale indépendante ni une preuve du sens voulu.","de"=>"Dies sind Begriffsbeziehungen der lexikalischen Quelle, keine unabhängige Kausalerklärung und kein Nachweis der beabsichtigten Lesart.","ja"=>"これは語彙資料の概念関係であり、独立した因果説明や意図された語義の証明ではありません。",_=>"These are relationships in the original lexical source, not a complete mechanism or independently verified causal explanation. The intended sense remains open if the source has alternatives."}};
  s.meaning=json!({"act":"source-conceptual-conversation","originalSource":s.source,"sourceObligationContract":w["originalSourceObligationContract"],"selectedSourceConcepts":[{"digest":concept["digest"],"source":concept["originalSource"]}],"sourceConceptOperation":w["operation"],"actualConceptContextAlignment":alignment});
- s.answers=json!({"status":"source-conceptual-context-answered","originalConcept":concept,"sourceOperationWitness":w,"actualConceptContextAlignment":alignment,"originalConceptRelationGraph":relation_graph,"originalReverseSourceRelations":reverse,"actualAllOriginalConceptRootsIncluded":complete_roots,"actualRelatedSourceSearchIncomplete":limited,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"source-conceptual-context-answered","originalConcept":concept,"sourceOperationWitness":w,"actualConceptContextAlignment":alignment,"originalConceptRelationGraph":relation_graph,"originalReverseSourceRelations":reverse,"actualAllOriginalConceptRootsIncluded":complete_roots,"actualRelatedSourceSearchIncomplete":limited,"actualOriginalOwnerSelectedSenseReplayedForContextOnly":selected,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":format!("{}\n\n{qualification}",paragraphs.join("\n\n"))}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;s.language=lang;Ok(true)
 }
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut o=BTreeSet::new();for r in rows(s){for key in ["originalSource","lastReferenceSource"]{if let Some(v)=r[key].as_str().filter(|v|super::super::meaning_context::contextual_owner_source(s,v)){o.insert(v.into());}}if let Some(v)=r["actualExactRetainedOwnerDefinition"]["originalSource"].as_str().filter(|v|registered_utterance(v)){o.insert(v.into());}}o}
-pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|r["schema"]==SCHEMA&&r["actualEphemeralConceptContextOnly"]!=true&&r["digest"].as_str()==source_pin(r).ok().as_deref()).cloned().filter(|r|r["originalSource"].as_str().is_some_and(|v|registered_utterance(v)&&!removed.contains(v))&&r["actualExactRetainedOwnerDefinition"]["originalSource"].as_str().is_none_or(|v|!removed.contains(v))).map(|mut r|{if r["lastReferenceSource"].as_str().is_some_and(|v|removed.contains(v)){r["lastReferenceSource"]=r["originalSource"].clone();}seal(r.clone()).unwrap_or(r)}).collect::<Vec<_>>())}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut o=BTreeSet::new();for r in rows(s){for key in ["originalSource","lastReferenceSource"]{if let Some(v)=r[key].as_str().filter(|v|super::super::meaning_context::contextual_owner_source(s,v)){o.insert(v.into());}}if let Some(v)=r["actualExactRetainedOwnerDefinition"]["originalSource"].as_str().filter(|v|registered_utterance(v)){o.insert(v.into());}o.extend(r["actualOwnerSelectedOriginalSenseContext"]["actualOriginalContextSenseSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}o}
+pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|r["schema"]==SCHEMA&&r["actualEphemeralConceptContextOnly"]!=true&&r["digest"].as_str()==source_pin(r).ok().as_deref()).cloned().filter(|r|r["originalSource"].as_str().is_some_and(|v|registered_utterance(v)&&!removed.contains(v))&&r["actualExactRetainedOwnerDefinition"]["originalSource"].as_str().is_none_or(|v|!removed.contains(v))&&r["actualOwnerSelectedOriginalSenseContext"]["actualOriginalContextSenseSources"].as_array().is_none_or(|roots|roots.iter().filter_map(Value::as_str).all(|root|!removed.contains(root)))).map(|mut r|{if r["lastReferenceSource"].as_str().is_some_and(|v|removed.contains(v)){r["lastReferenceSource"]=r["originalSource"].clone();}seal(r.clone()).unwrap_or(r)}).collect::<Vec<_>>())}

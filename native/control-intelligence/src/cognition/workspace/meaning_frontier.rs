@@ -135,7 +135,12 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  let Some(option)=direct_options.iter().find(|r|r["synset"]==ids[0])else{return Ok(false);};
  if !super::meaning_context::confirm_frontier(s,&body,option)?{return Ok(false);}
  if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}
+ // The exact source-local meaning is independently established even
+ // when the complete prior objective could not yet be reopened. Keep its
+ // source graph certificate available to ordinary later conceptual
+ // conversation, without changing the original unresolved objective.
+ let source_choice=super::meaning_context::frontier_choice_certificate(s,&body,option)?;
  if replay::attempt(s,&body,option,grant,c)?{return Ok(true);}
- s.answers=json!({"status":"source-concept-sense-clarified","actualSelectedOriginalSense":option,"originalScopeMeaningStillUnresolved":true,"originalObjectiveReexecuted":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"source-concept-sense-clarified","actualSelectedOriginalSense":option,"actualOwnerSelectedOriginalSenseContext":source_choice,"originalScopeMeaningStillUnresolved":true,"originalObjectiveReexecuted":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  let form=body["actualOriginalSourceForm"].as_str().unwrap_or("");let definition=option["actualDisplayDefinition"].as_str().or_else(||option["definition"].as_str()).unwrap_or("");let lang=body["actualPromptLanguage"].as_str().unwrap_or("en");let text=match lang{"fr"=>format!("Compris : « {form} » signifie ici {definition}. Je garde ce sens dans le contexte original."),"de"=>format!("Verstanden: „{form}“ bedeutet hier {definition}. Ich behalte diese Bedeutung im ursprünglichen Kontext."),"ja"=>format!("わかりました。「{form}」はここでは {definition} という意味ですね。元の文脈にこの意味を保持します。"),_=>format!("Understood: by ‘{form}’, you meant {definition}. I’ve retained that meaning for the original context.")};s.responses.push(json!({"text":text,"basis":"explicit-owner-source-local-concept-selection"}));s.phase="done".into();s.blocker=Value::Null;Ok(true)
 }
