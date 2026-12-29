@@ -226,23 +226,17 @@ fn contextual_exact_repair(s:&Interaction,record:&Value,row:&Value,grant:&Value,
   let match_row=s.discourse["sourceRoleDiscourse"].as_array().into_iter().flatten().find(|r|r["participant"]["role"].as_str()==Some(*role)&&r["participant"]["entity"]==prior.arguments[index]&&r["actualSourceRoleWitnesses"].as_array().into_iter().flatten().any(|w|w["factId"]==row["priorFactId"]&&w["atom"]==row["priorAtom"]&&w["sources"]==row["priorSources"]));
   let Some(w)=match_row else{return Ok(None);};roles.push(w.clone());
  }
- let mut purposes=vec![];
- for p in s.discourse["sourceDialoguePurposes"].as_array().into_iter().flatten(){
-  if p["lastOutcome"]["status"]!="supported"||p["lastEvaluatedRevision"].as_str()!=Some(s.knowledge.revision.as_str()){continue;}
-  let q=atoms(&p["query"]).unwrap_or_default();let [q]=q.as_slice()else{continue;};
-  let Some(bindings)=p["lastOutcome"]["supportedBindings"].as_array()else{continue;};
-  if bindings.iter().any(|b|decode::<Bindings>(b,"previous verified scoped query binding").ok().and_then(|b|semantic::substitute_atom(q,&b).ok()).as_ref()==Some(&prior)){
-   let roots=p["proofRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
-   if row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|r|roots.contains(r)){purposes.push(p.clone());}
-  }
- }
+ let prior_roots=row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ // The live exact owner fact was revalidated above. Restore historical
+ // binding evidence only from the authenticated graph at the original
+ // question span, even after unrelated changes to the knowledge revision.
+ let purposes=discourse_purpose::retained_exact_correction_purposes(s,&prior,&prior_roots);
  let additive=record["foreignMeaning"]["sourceAdditiveScope"]["actualSourceMarkers"].as_array().is_some_and(|r|!r.is_empty());
  let alternatives=s.knowledge.bases.iter().filter(|f|owner_target(f,s)&&f.atom.predicate==prior.predicate&&f.atom.negative==replacement.negative&&f.atom.arguments.len()==2&&f.atom.arguments[0]==prior.arguments[0]&&f.atom.arguments[1]!=prior.arguments[1]).filter(|f|s.knowledge.query(&f.atom,s.time).ok().is_some_and(|q|q["status"]=="supported")).map(|f|json!({"fact":f.id,"atom":f.atom,"sources":f.sources})).collect::<Vec<_>>();
  if additive&&alternatives.is_empty(){return Ok(None);}
  // Explicit additive repair can also be anchored by an independently
  // established positive sibling in the same original source statement,
  // even when a later unrelated topic has displaced the prior question.
- let prior_roots=row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let same_original_contrast=additive&&alternatives.iter().any(|a|a["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|prior_roots.contains(r)));
  let full_component_alignment=role_rows.iter().all(|r|r["exactSourceLabel"]==true||r["uniqueComponentRoleAlignment"]==true);if purposes.is_empty()&&!same_original_contrast&&!full_component_alignment{return Ok(None);}
  // Search actual current role candidates, including already positive facts.

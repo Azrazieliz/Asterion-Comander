@@ -16,7 +16,7 @@ pub(super) fn resume_document_reference(s:&mut Interaction,grant:&Value,cancel:&
 pub(super) fn choose_resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::choose(s,grant,cancel)}
 pub(super) fn surviving_resume(s:&Interaction,removed:&BTreeSet<String>)->Value{context_resume::surviving(s,removed)}
 pub(super) fn surviving_propositional_alignment(s:&Interaction,removed:&BTreeSet<String>)->Value{proposition_alignment::surviving(s,removed)}
-fn roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();let mut agenda=vec![v];while let Some(v)=agenda.pop(){match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"originalSource"|"utteranceSource"|"taskSource"|"goalSource"|"scenarioSource"|"originalGoalSource"|"originalQuestionSource"|"actualOriginalOwnerConditionalSource"|"actualOriginalPriorGoalComponentSource"|"actualComponentOriginalSource"){if let Some(id)=v.as_str().filter(|v|!v.is_empty()){out.insert(id.into());}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"meaningRoots"|"proofRoots"|"referenceSources"|"sourceDependencies"){out.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else if !matches!(k.as_str(),"generatedFiles"|"code"|"program"|"response"){agenda.push(v);}},Value::Array(a)=>agenda.extend(a.iter()),_=>{}}}out}
+fn roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();let mut agenda=vec![v];while let Some(v)=agenda.pop(){match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"originalSource"|"utteranceSource"|"taskSource"|"goalSource"|"scenarioSource"|"originalGoalSource"|"originalQuestionSource"|"actualOriginalOwnerConditionalSource"|"actualOriginalPriorGoalComponentSource"|"actualComponentOriginalSource"){if let Some(id)=v.as_str().filter(|v|!v.is_empty()){out.insert(id.into());}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"meaningRoots"|"proofRoots"|"referenceSources"|"sourceDependencies"|"lastObservedProofRoots"|"fitSources"|"heldoutSources"){out.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else if !matches!(k.as_str(),"generatedFiles"|"code"|"program"|"response"){agenda.push(v);}},Value::Array(a)=>agenda.extend(a.iter()),_=>{}}}out}
 fn pin(v:&Value)->Result<String,String>{let mut c=v.clone();c.as_object_mut().map(|o|o.remove("digest"));digest("control.shared-intent-row",&c)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
 fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["originalSource"].as_str().is_some_and(registered_utterance)&&v["digest"].as_str()==pin(v).ok().as_deref()&&v["externalEffectsAuthorized"]==false}
@@ -49,7 +49,7 @@ fn ingest(out:&mut BTreeMap<String,Value>,old:&[Value],kind:&str,source:&str,ide
  if !registered_utterance(source)||identity.is_empty()||text.is_empty(){return Ok(());}dependencies.insert(source.into());
  let prior=old.iter().find(|r|r["identity"]==identity&&r["kind"]==kind);
  let mut conditions=conditions;
- if let Some(prior)=prior{for c in &mut conditions{if let Some(previous)=prior["conditions"].as_array().into_iter().flatten().find(|r|r["atom"]==c["atom"]&&r["kind"]==c["kind"]){if c["actualStatus"]=="unassessed"{c["actualStatus"]=previous["actualStatus"].clone();c["lastObservedProofRoots"]=previous["lastObservedProofRoots"].clone();c["lastAssessedRevision"]=previous["lastAssessedRevision"].clone();}}}}
+ if let Some(prior)=prior{for c in &mut conditions{if let Some(previous)=prior["conditions"].as_array().into_iter().flatten().find(|r|r["atom"]==c["atom"]&&r["kind"]==c["kind"]&&r["qualifiedCanonicalReading"]==c["qualifiedCanonicalReading"]){if c["actualStatus"]=="unassessed"{c["actualStatus"]=previous["actualStatus"].clone();c["lastObservedProofRoots"]=previous["lastObservedProofRoots"].clone();c["lastAssessedRevision"]=previous["lastAssessedRevision"].clone();}if c["actualReassessmentPending"].is_null(){c["actualReassessmentPending"]=previous["actualReassessmentPending"].clone();}}}}
  let row=seal(json!({"schema":SCHEMA,"identity":identity,"kind":kind,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"originalSourceObligationContract":compact_contract(contract),"actualOriginalNominalRoleMentions":original_nominal_mentions(text,contract),"originalSourceLanguage":origin["originalSourceLanguage"].as_str().or_else(||prior.and_then(|r|r["originalSourceLanguage"].as_str())),"sourceRoots":dependencies,"conditions":conditions,"entities":entities(&conditions),"actualOrigin":origin,"lastReassessment":prior.map(|r|r["lastReassessment"].clone()).unwrap_or_default(),"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
  if valid(&row){out.insert(format!("{kind}:{identity}"),row);}Ok(())
 }
@@ -57,7 +57,7 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
  let mut out=BTreeMap::new();
  for r in s.discourse["sourceSemanticTaskContinuity"].as_array().into_iter().flatten(){
   let(Some(src),Some(id),Some(text))=(r["taskSource"].as_str(),r["taskIdentity"].as_str(),r["originalObjective"].as_str())else{continue;};
-  let mut conditions=vec![];for c in r["conditions"].as_array().into_iter().flatten(){let source=c["qualifiedCanonicalReading"]["atom"].as_object().map(|_|&c["qualifiedCanonicalReading"]["atom"]).unwrap_or(&c["atom"]);if let Some(a)=atom(source){let mut v=condition(a,c["kind"].as_str().unwrap_or("original-task-condition"),c["originalSourceEvidence"].clone());if let Some(status)=c["lastActualStatus"].as_str(){v["actualStatus"]=json!(status);}conditions.push(v);}}
+  let mut conditions=vec![];for c in r["conditions"].as_array().into_iter().flatten(){if let Some(a)=atom(&c["atom"]){let mut v=condition(a,c["kind"].as_str().unwrap_or("original-task-condition"),c["originalSourceEvidence"].clone());v["qualifiedCanonicalReading"]=c["qualifiedCanonicalReading"].clone();if let Some(status)=c["lastActualStatus"].as_str(){v["actualStatus"]=json!(status);}v["lastObservedProofRoots"]=json!(roots(&c["lastActualProof"]));v["lastAssessedRevision"]=c["lastActualProofRevision"].clone();if let Some(id)=c["actualOriginalConditionIdentity"].as_str(){v["actualReassessmentPending"]=json!(r["actualPendingConditionReassessments"].get(id).is_some());}conditions.push(v);}}
   ingest(&mut out,old,"task",src,id,text,conditions,&r["originalSourceObligationContract"],roots(r),json!({"originalSourceLanguage":r["sourceLanguage"],"taskKind":r["taskKind"],"taskState":r["originalTaskState"],"taskReceiptIdentity":r["originalTaskReceiptIdentity"],"lastNativeTaskReassessment":r["lastReassessment"]}))?;
  }
  for r in s.discourse["sourceGoalAgenda"].as_array().into_iter().flatten(){
@@ -124,11 +124,12 @@ fn changed(s:&Interaction)->BTreeSet<(String,usize)>{
  for rule in &s.knowledge.rules{let conclusion=relation_key(&rule.conclusion);if rule.sources.contains(&s.source){x.insert(conclusion.clone());}for premise in &rule.premises{dependents.entry(relation_key(premise)).or_default().insert(conclusion.clone());}}
  let mut agenda=x.iter().cloned().collect::<Vec<_>>();while let Some(key)=agenda.pop(){for target in dependents.get(&key).into_iter().flatten(){if x.insert(target.clone()){agenda.push(target.clone());}}}x
 }
+fn effective_condition(v:&Value)->Option<Atom>{atom(v.get("qualifiedCanonicalReading").and_then(|r|r.get("atom")).filter(|v|!v.is_null()).unwrap_or(&v["atom"]))}
 fn condition_key(a:&Atom)->String{if a.predicate=="source_scoped_predication"{super::scoped_predication::scoped_atom_neutral_key(a)}else{a.key()}}
 fn graph_links(rows:&[Value])->Vec<Value>{
  let mut source_index=BTreeMap::<String,Vec<usize>>::new();let mut condition_index=BTreeMap::<String,BTreeSet<usize>>::new();let mut condition_rows=vec![];
  for(i,row)in rows.iter().enumerate(){if let Some(source)=row["originalSource"].as_str(){source_index.entry(source.into()).or_default().push(i);}
-  let atoms=row["conditions"].as_array().into_iter().flatten().filter_map(|v|atom(&v["atom"])).collect::<Vec<_>>();
+  let mut atoms=vec![];for v in row["conditions"].as_array().into_iter().flatten(){for a in [atom(&v["atom"]),effective_condition(v)].into_iter().flatten(){if !atoms.contains(&a){atoms.push(a);}}}
   for a in &atoms{condition_index.entry(condition_key(a)).or_default().insert(i);}condition_rows.push(atoms);
  }
  let mut dependencies=BTreeSet::new();for(i,row)in rows.iter().enumerate(){for source in row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str){if row["originalSource"]==source{continue;}for j in source_index.get(source).into_iter().flatten(){if i!=*j{dependencies.insert((i,*j));}}}}
@@ -200,18 +201,19 @@ fn reconcile(s:&mut Interaction,rows:&mut Vec<Value>,grant:&Value,remaining:&mut
  }
  Ok(())
 }
-fn assess_conditions(s:&mut Interaction,rows:&mut [Value],remaining:&mut u64,cancel:&AtomicBool)->Result<(),String>{
- if !s.knowledge.complete(){return Ok(());}let affected=changed(s);let scan=s.knowledge.beliefs.len().max(1)as u64;let mut directly=BTreeSet::new();let mut updates=vec![];
+fn assess_conditions(s:&mut Interaction,rows:&mut [Value],grant:&Value,remaining:&mut u64,cancel:&AtomicBool)->Result<(),String>{
+ let affected=changed(s);let mut directly=BTreeSet::new();let mut updates=vec![];
  let upstream=s.answers["semanticTaskContinuityUpdates"].as_array().into_iter().flatten().filter_map(|r|r["taskSource"].as_str()).chain(s.answers["goalAgendaUpdates"].as_array().into_iter().flatten().filter_map(|r|r["goalSource"].as_str())).chain(s.answers["conversationPurposeUpdates"].as_array().into_iter().flatten().filter_map(|r|r["originalQuestionSource"].as_str())).collect::<BTreeSet<_>>();
  for r in rows.iter(){if r["originalSource"].as_str().is_some_and(|id|upstream.contains(id)){directly.insert(r["identity"].as_str().unwrap_or_default().to_owned());}}
  for r in rows.iter_mut(){
   let mut modifications=vec![];let mut conditions=r["conditions"].as_array().cloned().unwrap_or_default();
   for c in &mut conditions{
-   if *remaining<scan||cancel.load(Ordering::Acquire){break;}let Some(a)=atom(&c["atom"])else{continue;};if a.validate(true).is_err(){continue;}
-   if c["actualStatus"]!="unassessed"&&!affected.contains(&relation_key(&a)){continue;}
-   let proof=s.knowledge.query(&a,s.time)?;*remaining-=scan;let before=c["actualStatus"].clone();let after=proof["status"].clone();
+   let Some(a)=effective_condition(c)else{continue;};if a.validate(true).is_err(){continue;}
+   if c["actualStatus"]!="unassessed"&&c["actualReassessmentPending"]!=true&&!affected.contains(&relation_key(&a)){continue;}
+   if *remaining==0||cancel.load(Ordering::Acquire){c["actualReassessmentPending"]=json!(true);continue;}
+   let Some(proof)=super::condition_revalidation::evaluate(s,&a,grant,remaining,cancel)?else{c["actualReassessmentPending"]=json!(true);continue;};c["actualReassessmentPending"]=json!(false);let before=c["actualStatus"].clone();let after=proof["status"].clone();
    c["actualStatus"]=after.clone();c["lastObservedProofRoots"]=json!(roots(&proof));c["lastAssessedRevision"]=json!(s.knowledge.revision);
-   if before!=after&&before!="unassessed"{modifications.push(json!({"atom":a,"intentConditionKind":c["kind"],"previousActualStatus":before,"currentActualStatus":after,"currentActualProof":proof,"assumptionPromotedToFact":false,"originalConditionModified":false}));}
+   if before!=after&&before!="unassessed"{modifications.push(json!({"atom":c["atom"],"actualQueryAtom":a,"intentConditionKind":c["kind"],"previousActualStatus":before,"currentActualStatus":after,"currentActualProof":proof,"assumptionPromotedToFact":false,"originalConditionModified":false}));}
   }
   r["conditions"]=json!(conditions);if !modifications.is_empty(){directly.insert(r["identity"].as_str().unwrap_or_default().to_owned());r["lastReassessment"]=json!({"source":s.source,"conditionChanges":modifications,"originalObjectiveModified":false});updates.push(json!({"identity":r["identity"],"originalSource":r["originalSource"],"kind":r["kind"],"conditionsChanged":modifications}));}
   *r=seal(r.clone())?;
@@ -235,7 +237,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source){return Ok(());}
  project_work::observe(s);
  let old=rows(s);let (mut records,deferred)=retain_index(s,rebuild(s,&old)?,grant);let mut remaining=budget;
- reconcile(s,&mut records,grant,&mut remaining,cancel)?;assess_conditions(s,&mut records,&mut remaining,cancel)?;
+ reconcile(s,&mut records,grant,&mut remaining,cancel)?;assess_conditions(s,&mut records,grant,&mut remaining,cancel)?;
  records.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="competing-interpretations"{1}else{2}));let edges=graph_links(&records);let active=records.iter().filter(|r|r["originalSource"]==s.source||r["identity"]==s.meaning["reviewedIntentIdentity"]).map(|r|&r["identity"]).collect::<Vec<_>>();
  let mut active=active.into_iter().cloned().collect::<Vec<_>>();
  if let Some(id)=s.meaning["selectedIntentIdentity"].as_str(){if records.iter().any(|r|r["identity"]==id)&&!active.iter().any(|v|v==id){active.push(json!(id));}}
@@ -250,7 +252,7 @@ pub(super) fn source_roots(s:&Interaction)->BTreeSet<String>{let mut r=rows(s).i
 pub(super) fn surviving_review(s:&Interaction,removed:&BTreeSet<String>)->Value{let pending=&s.discourse["pendingSharedIntentReview"];if roots(pending).is_disjoint(removed){pending.clone()}else{Value::Null}}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let mut records=rows(s);records.retain(|r|r["originalSource"].as_str().is_some_and(|id|!removed.contains(id))&&(r["kind"]!="document-question"||roots(r).is_disjoint(removed)));
- for r in &mut records{if !roots(r).is_disjoint(removed){r["conditions"].as_array_mut().map(|c|c.retain(|v|roots(&v["originalSourceEvidence"]).is_disjoint(removed)));if let Some(c)=r["conditions"].as_array_mut(){for v in c{v["actualStatus"]=json!("unassessed");v["lastObservedProofRoots"]=Value::Null;v["lastAssessedRevision"]=Value::Null;}}r["actualOrigin"]["evaluation"]=Value::Null;r["lastReassessment"]=json!({"sourceWithdrawalRequiresReassessment":true});r["sourceRoots"]=json!(roots(r).difference(removed).cloned().collect::<BTreeSet<_>>());if let Ok(updated)=seal(r.clone()){*r=updated;}}}
+ for r in &mut records{if !roots(r).is_disjoint(removed){r["conditions"].as_array_mut().map(|c|c.retain(|v|roots(&v["originalSourceEvidence"]).is_disjoint(removed)));if let Some(c)=r["conditions"].as_array_mut(){for v in c{v["actualStatus"]=json!("unassessed");v["lastObservedProofRoots"]=Value::Null;v["lastAssessedRevision"]=Value::Null;v["qualifiedCanonicalReading"]=Value::Null;v["actualReassessmentPending"]=json!(true);}}r["actualOrigin"]["evaluation"]=Value::Null;r["lastReassessment"]=json!({"sourceWithdrawalRequiresReassessment":true});r["sourceRoots"]=json!(roots(r).difference(removed).cloned().collect::<BTreeSet<_>>());if let Ok(updated)=seal(r.clone()){*r=updated;}}}
  let edges=graph_links(&records);let stack=s.discourse[FIELD]["topicStack"].as_array().into_iter().flatten().filter(|v|roots(v).is_disjoint(removed)&&records.iter().any(|r|r["identity"]==v["identity"])).cloned().collect::<Vec<_>>();let deferred=s.discourse[FIELD]["actualDeferredIntentIndexReferences"].as_array().into_iter().flatten().filter(|r|roots(r).is_disjoint(removed)).cloned().collect::<Vec<_>>();json!({"schema":SCHEMA,"nodes":records,"edges":edges,"topicStack":stack,"actualDeferredIntentIndexReferences":deferred,"originalObjectivesPreserved":true,"externalEffectsAuthorized":false})
 }
 
@@ -324,9 +326,9 @@ pub(super) fn review(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let candidate=candidates.pop().unwrap();finish_review(s,&candidate["record"],witness,&language,grant,cancel)
 }
 fn finish_review(s:&mut Interaction,record:&Value,witness:Value,language:&str,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let mut assessments=vec![];let mut remaining=grant["work"].as_u64().unwrap_or(10000);let scan=s.knowledge.beliefs.len().max(1)as u64;
- for c in record["conditions"].as_array().into_iter().flatten().take(24){
-  let Some(a)=atom(&c["atom"])else{continue;};let proof=if a.validate(true).is_ok()&&s.knowledge.complete()&&remaining>=scan&&!cancel.load(Ordering::Acquire){remaining-=scan;s.knowledge.query(&a,s.time)?}else{Value::Null};assessments.push(json!({"condition":c,"actualProof":proof,"objectiveConditionNotFact":true}));
+ let mut assessments=vec![];let mut remaining=grant["work"].as_u64().unwrap_or(10000);
+ for c in record["conditions"].as_array().into_iter().flatten(){
+  let Some(a)=effective_condition(c)else{continue;};let proof=super::condition_revalidation::evaluate(s,&a,grant,&mut remaining,cancel)?.unwrap_or(Value::Null);assessments.push(json!({"condition":c,"actualProof":proof,"objectiveConditionNotFact":true}));
  }
  let counts=|status:&str|assessments.iter().filter(|r|r["actualProof"]["status"]==status).count();let yes=counts("supported");let no=counts("refuted");let conflict=counts("inconsistent");let remaining_conditions=assessments.len().saturating_sub(yes+no+conflict);
  let intro=match language{"fr"=>format!("Pour cet objectif, {yes} conditions sont étayées, {no} contredites, {conflict} conflictuelles et {remaining_conditions} non établies."),"de"=>format!("Für dieses Ziel sind {yes} Bedingungen belegt, {no} widerlegt, {conflict} widersprüchlich und {remaining_conditions} ungeklärt."),"ja"=>format!("この目標では、{yes}件の条件に根拠があり、{no}件は反証され、{conflict}件は矛盾し、残り{remaining_conditions}件は未確定です。"),_=>format!("For this objective, {yes} retained conditions are supported, {no} explicitly contradicted, {conflict} conflicting, and {remaining_conditions} not established.")};

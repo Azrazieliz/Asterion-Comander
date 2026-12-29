@@ -40,6 +40,30 @@ pub(super) fn repair_purposes(s:&Interaction)->Vec<Value>{
   ))).filter(|r|valid(r)).cloned().collect::<Vec<_>>();
  let mut unique=vec![];for row in rows{if !unique.iter().any(|r|same_question_occurrence(r,&row)){unique.push(row);}}unique
 }
+/// Retained exact original questions are correction witnesses, not new
+/// mutation authority. Unlike immediate pragmatic inquiry repair, this
+/// read-only operation can refer to an older source occurrence after
+/// unrelated knowledge revisions. Its binding must still be supported
+/// by the live source proposition and the authenticated common graph.
+pub(super) fn retained_exact_correction_purposes(s:&Interaction,prior:&Atom,prior_roots:&BTreeSet<String>)->Vec<Value>{
+ let groups=super::super::meaning_context::proposition_groups(s);
+ let records=entries(s);let mut out=vec![];
+ for r in &records{
+  if r["queryIntentSupersededBy"].is_string()||records.iter().any(|other|other["queryIntentSupersededBy"].is_string()&&same_question_occurrence(other,r))||r["query"]["exactNativeQueryScopeVerified"]!=true||r["query"]["act"]!="query"||r["lastOutcome"]["status"]!="supported"||r["originalTime"]!=json!(s.time){continue;}
+  let Some(span)=absolute_question_span(r)else{continue;};let Some(a)=read_atoms(r)else{continue;};let [q]=a.as_slice()else{continue;};
+  let source_roots=r["proofRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+  if !prior_roots.iter().all(|root|source_roots.contains(root.as_str())){continue;}
+  let actual=r["lastOutcome"]["supportedBindings"].as_array().into_iter().flatten().filter(|v|decode::<Bindings>(v,"previous verified inquiry binding").ok().and_then(|b|semantic::substitute_atom(q,&b).ok()).as_ref()==Some(prior)).collect::<Vec<_>>();
+  if actual.is_empty(){continue;}
+  for group in &groups{
+   if group["actualOriginalAct"]!="query"||group["actualOriginalSource"]!=r["originalSource"]||group["actualOriginalSourceSpan"]!=json!(span)||group["originalQuestionTime"]!=r["originalTime"]{continue;}
+   if !actual.iter().any(|v|**v==group["actualOriginalAnswerBindings"]){continue;}
+   if !group["actualGroundedPropositions"].as_array().is_some_and(|claims|claims.iter().any(|claim|claim["atom"]==json!(prior)&&prior_roots.iter().all(|root|claim["sourceRoots"].as_array().into_iter().flatten().any(|v|v.as_str()==Some(root.as_str()))))){continue;}
+   let mut row=r.clone();row["actualRetainedExactSourceBindingWitness"]=group.clone();row["actualPriorHistoricalKnowledgeRevision"]=r["lastEvaluatedRevision"].clone();row["actualCurrentFactMustBeIndependentlyRevalidated"]=json!(true);out.push(row);break;
+  }
+ }
+ out
+}
 fn write(s:&mut Interaction,items:&[Value]){if !s.discourse.is_object(){s.discourse=json!({});}if items.is_empty(){if let Some(o)=s.discourse.as_object_mut(){o.remove(FIELD);}}else{s.discourse[FIELD]=json!(items);}}
 fn tuples(v:&Value)->Option<Vec<Value>>{
  let mut values=BTreeMap::<String,Value>::new();for row in v.as_array().into_iter().flatten(){let b=row["bindings"].as_object()?;let a=json!(b);values.entry(a.to_string()).or_insert(a);}

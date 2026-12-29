@@ -12,6 +12,7 @@ pub(super) fn contextual_template_choose(s:&mut Interaction)->Result<bool,String
 pub(super) fn contextual_template_dependencies(s:&Interaction,g:&crate::cognition::semantic::meaning_graph::MeaningGraph)->Result<Option<(String,BTreeSet<String>)>,String>{elliptical_context::validated_selected(s,g)}
 
 mod source_revision_discourse;
+mod condition_revalidation;
 mod conditional_goal;
 pub(super) fn verified_conditional_goal_record(s:&Interaction,r:&Value)->bool{conditional_goal::verified_record(s,r)}
 pub(super) fn conditional_goal_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conditional_goal::begin(s,grant,cancel)}

@@ -22,7 +22,7 @@ fn source_roots(v:&Value)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut pending=vec![v];
  while let Some(v)=pending.pop(){match v{Value::Object(m)=>for(k,v)in m{
   if matches!(k.as_str(),"source"|"sourceRoot"|"originalSource"|"utteranceSource"|"goalSource"|"originalProgramSource"|"creationSource"|"priorQuerySource"|"originalQuestionSource"|"newEvidenceSource"|"taskSource"){if let Some(id)=v.as_str().filter(|v|!v.is_empty()&&v.len()<=512){out.insert(id.to_owned());}}
-  else if matches!(k.as_str(),"sourceRoots"|"operandSources"|"sourceDependencies"|"derivedSkillSources"|"referenceSources"|"fitSources"|"heldoutSources"|"actualCurrentConditionDependencySourceRoots"){out.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|!v.is_empty()&&v.len()<=512).map(str::to_owned));}
+  else if matches!(k.as_str(),"sources"|"sourceRoots"|"operandSources"|"sourceDependencies"|"derivedSkillSources"|"referenceSources"|"fitSources"|"heldoutSources"|"actualCurrentConditionDependencySourceRoots"){out.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|!v.is_empty()&&v.len()<=512).map(str::to_owned));}
   else if !matches!(k.as_str(),"generatedFiles"|"sourceText"|"program"|"code"|"rawBody"){pending.push(v);}
  },Value::Array(a)=>pending.extend(a),_=>{}}}out
 }
@@ -98,9 +98,9 @@ fn capture(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>
  for c in &conditions{roots.extend(source_roots(c));}
  // Capture actual status where current closure is independently complete.
  let mut available=grant["work"].as_u64().unwrap_or(0);
- {for c in &mut conditions{if available==0{break;}available-=1;
+ {for c in &mut conditions{if available==0{break;}
   let atom=decode::<Atom>(c.get("qualifiedCanonicalReading").and_then(|v|v.get("atom")).filter(|v|!v.is_null()).unwrap_or(&c["atom"]),"task condition projection")?;
-  if s.knowledge.query_complete(std::slice::from_ref(&atom)){c["lastActualStatus"]=s.knowledge.query(&atom,s.time)?["status"].clone();}
+  if let Some(proof)=super::condition_revalidation::evaluate(s,&atom,grant,&mut available,cancel)?{c["lastActualStatus"]=proof["status"].clone();c["lastActualProof"]=proof;}
  }}
  let identity=digest("control.semantic-task-identity",&json!([s.id,s.source,s.meaning["act"]]))?;
  let record=seal(json!({"schema":SCHEMA,"taskIdentity":identity,"taskSource":s.source,"taskKind":kind,"originalObjective":s.text,"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalObjectiveTruncated":false,"projectIdentity":super::super::meaning_context::project_identity(s),"meaningAct":s.meaning["act"],"originalTaskState":s.answers["status"],"originalTaskPhase":s.phase,"originalTaskReceiptIdentity":s.answers["candidate"]["mechanismDigest"],"originalSourceObligationContract":if s.objective_analysis["originalObjective"]==s.text{s.objective_analysis["sourceObligationContract"].clone()}else{s.meaning["sourceObligationContract"].clone()},"candidateTraceNotIndependentFulfillment":true,"sourceRoots":roots,"conditions":conditions,"actualObservedReusableProcedure":procedure,"originalTime":s.time,"externalEffectsAuthorized":false,"actualExecutionInferred":false,"originalObjectiveModified":false}))?;
@@ -189,7 +189,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
     let mut entry=pending.get(&id).cloned().unwrap_or_else(||json!({"actualOriginalConditionIdentity":id,"originalPreviousActualStatus":cond["lastActualStatus"],"sourceRoots":[],"actualPriorPropositionExplicitlyRevised":false,"actualLocalMeaningProjectionChanged":false}));
     let mut triggers=entry["sourceRoots"].as_array().cloned().unwrap_or_default();let root=json!(s.source);if !triggers.contains(&root){triggers.push(root);}entry["sourceRoots"]=json!(triggers);entry["actualPriorPropositionExplicitlyRevised"]=json!(entry["actualPriorPropositionExplicitlyRevised"]==true||explicit);entry["actualLocalMeaningProjectionChanged"]=json!(entry["actualLocalMeaningProjectionChanged"]==true||changed_projection);entry["actualLatestTriggerKnowledgeRevision"]=json!(s.knowledge.revision);entry["actualCurrentQueryAtom"]=json!(atom);pending.insert(id.clone(),entry);dirty=true;
    }
-   if pending.contains_key(&id){demand.insert(atom.key(),atom);}
+   if pending.contains_key(&id)&&atom.predicate!="source_scoped_predication"{demand.insert(atom.key(),atom);}
   }
   let condition_roots=conditions.iter().flat_map(|v|source_roots(&v["qualifiedCanonicalReading"])).collect::<BTreeSet<_>>();record["actualCurrentConditionDependencySourceRoots"]=json!(condition_roots);record["conditions"]=json!(conditions);record["actualPendingConditionReassessments"]=json!(pending);if !record["actualPendingConditionReassessments"].as_object().is_some_and(serde_json::Map::is_empty){dirty=true;}
  }
@@ -209,16 +209,12 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   let mut conditions=record["conditions"].as_array().cloned().unwrap_or_default();let mut pending=record["actualPendingConditionReassessments"].as_object().cloned().unwrap_or_default();let mut changes=vec![];
   for cond in &mut conditions{
    let id=condition_identity(cond)?;let Some(trigger)=pending.get(&id).cloned()else{continue;};let Some(atom)=exact_condition(cond)else{continue;};
-   if remaining==0||cancel.load(Ordering::Acquire)||!s.knowledge.query_complete(std::slice::from_ref(&atom)){continue;}
-   // Count the exact indexed candidate work, not the entire belief bank.
-   let mut at=0usize;let mut count=1u64;while let Some(slot)=s.knowledge.next_query_candidate(&atom,at){count=count.saturating_add(1);if count>remaining{break;}at=slot.saturating_add(1);}
-   if count>remaining{continue;}remaining-=count;
-   let proof=s.knowledge.query(&atom,s.time)?;if proof["closureComplete"]!=true{continue;}
+   let Some(proof)=super::condition_revalidation::evaluate(s,&atom,grant,&mut remaining,cancel)?else{continue;};
    let status=proof["status"].as_str().unwrap_or("unknown");let old=trigger["originalPreviousActualStatus"].as_str().unwrap_or("unassessed");
    if status!=old||trigger["actualPriorPropositionExplicitlyRevised"]==true||trigger["actualLocalMeaningProjectionChanged"]==true{
     changes.push(json!({"originalCondition":cond["atom"],"actualQueryAtom":atom,"conditionKind":cond["kind"],"actualOriginalConditionScope":cond["originalSourceEvidence"],"previousActualStatus":old,"currentActualStatus":status,"currentProof":proof,"earlierStatementExplicitlyRevised":trigger["actualPriorPropositionExplicitlyRevised"],"actualLocalMeaningProjectionChanged":trigger["actualLocalMeaningProjectionChanged"],"sourceRoots":trigger["sourceRoots"],"originalConditionModified":false,"actualConditionTruthNotWholeObjectiveAchievement":true}));
    }
-   cond["lastActualStatus"]=json!(status);cond["lastActualProofRevision"]=json!(s.knowledge.revision);pending.remove(&id);dirty=true;
+   cond["lastActualStatus"]=json!(status);cond["lastActualProof"]=proof;cond["lastActualProofRevision"]=json!(s.knowledge.revision);pending.remove(&id);dirty=true;
   }
   pending_count+=pending.len();record["conditions"]=json!(conditions);record["actualPendingConditionReassessments"]=json!(pending);
   if !changes.is_empty(){let id=record["taskSource"].as_str().unwrap_or_default().to_owned();changed_sources.insert(id.clone());direct.insert(id,json!(changes));}
@@ -249,7 +245,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  for mut r in entries(s){
   if r["taskSource"].as_str().is_some_and(|id|removed.contains(id)){continue;}
   if !source_roots(&r).is_disjoint(removed){
-   if let Some(conditions)=r["conditions"].as_array_mut(){conditions.retain(|v|source_roots(&v["originalSourceEvidence"]).is_disjoint(removed));for v in conditions{if !source_roots(v).is_disjoint(removed){v["qualifiedCanonicalReading"]=Value::Null;v["lastActualStatus"]=Value::Null;}}}
+   if let Some(conditions)=r["conditions"].as_array_mut(){conditions.retain(|v|source_roots(&v["originalSourceEvidence"]).is_disjoint(removed));for v in conditions{if !source_roots(v).is_disjoint(removed){v["qualifiedCanonicalReading"]=Value::Null;v["lastActualStatus"]=Value::Null;v["lastActualProof"]=Value::Null;v["lastActualProofRevision"]=Value::Null;}}}
    if let Some(roots)=r["sourceRoots"].as_array_mut(){roots.retain(|v|v.as_str().is_some_and(|id|!removed.contains(id)));}
    if !source_roots(&r["actualObservedReusableProcedure"]).is_disjoint(removed){r["actualObservedReusableProcedure"]=Value::Null;}if let Some(current)=r["actualCurrentConditionDependencySourceRoots"].as_array_mut(){current.retain(|v|v.as_str().is_some_and(|id|!removed.contains(id)));}if let Some(pending)=r["actualPendingConditionReassessments"].as_object_mut(){pending.retain(|_,v|source_roots(v).is_disjoint(removed));}r.as_object_mut().map(|m|m.remove("lastReassessment"));r["reassessmentRequiredAfterWithdrawal"]=json!(true);
   }
