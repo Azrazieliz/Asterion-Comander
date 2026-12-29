@@ -657,7 +657,7 @@ public final class ElysiumOverlayService extends Service {
                     JSONObject proposal=plan.optJSONObject("actualCurrentInitiative");
                     if(proposal!=null&&Boolean.TRUE.equals(proposal.opt("reviewOnly"))&&Boolean.FALSE.equals(proposal.opt("newCaptureOrExternalExecutionAuthorized"))){
                         String suggestion=proposal.optString("actualGroundedPresentationText");
-                        if(!suggestion.isBlank()&&!answer.getText().toString().contains(suggestion))answer.append("\n\nSuggested next step: "+suggestion);
+                        if(!suggestion.isBlank()&&!answer.getText().toString().contains(suggestion)){answer.append("\n\nSuggested next step: "+suggestion);lease.recordPresentedInitiative(plan);}
                     }
                 }
             });
@@ -720,7 +720,7 @@ public final class ElysiumOverlayService extends Service {
             .setMessage(text+suggestion+((ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed."))
             .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton("Done",null);
         if(lease.resumeAvailable())builder.setNegativeButton("Resume analysis",(dialog,which)->reasonVisualScreen(ticket,lease,lease.pendingQuestion(),true));
-        if(!showVisualDialog(builder.create(),ticket,lease))retireScreenTranslation();
+        if(!showVisualDialog(builder.create(),ticket,lease))retireScreenTranslation();else if(!suggestion.isBlank())lease.recordPresentedInitiative(nativePlan);
     }
     private void reasonVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,boolean resume){
         if(resume&&!lease.resumeAvailable()){showVisualAnswer(ticket,lease,question,"The original source checkpoint is no longer current. No answer was replayed.",null);return;}

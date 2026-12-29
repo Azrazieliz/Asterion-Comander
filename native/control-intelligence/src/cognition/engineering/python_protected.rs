@@ -516,6 +516,7 @@ impl Compiler<'_>{
     };
     if rest.is_empty(){Ok(merged)}else{self.protected_finish(merged,rest,&scope,owned,depth+1)}
    },
+   "Match"=>{let mut expanded=self.expand_original_match(statement,&scope)?;expanded.extend_from_slice(rest);self.protected_block(&expanded,scope,owned,depth+1)}
    "Try"=>{let done=self.protected_try(statement,scope.clone(),owned.clone(),depth+1)?;self.protected_finish(done,rest,&scope,owned,depth+1)},
    "For"=>self.protected_for(statement,rest,scope,owned,depth+1),
    "AsyncFor"=>self.protected_async_for(statement,rest,scope,owned,depth+1),

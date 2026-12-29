@@ -891,10 +891,25 @@ fn portable_incumbent_decision(v:&Value,q:&Value,cap:&Value,source_rows:&[Value]
   let missing=previous_cases.difference(&preserved).cloned().collect::<BTreeSet<_>>();let linked=!required_pairs.is_empty()&&required_pairs.is_subset(&represented_pairs);
   let mechanisms=if let Some(prior)=prior{historical_regression::mechanism_preservation(prior,cap,replay,&v["assessment"])?}else{Value::Null};
   let mechanism_complete=mechanisms["body"]["actualCompleteHistoricallyQualifiedMechanismPreservation"]==true;
-  let complete=q["actualHostNativeCaseCoverageTransportComplete"]==true&&linked&&!previous_cases.is_empty()&&missing.is_empty()&&!prior_sources.is_empty()&&prior_sources.is_disjoint(&current_held)&&replay["actualHistoricalReplayComplete"]==true&&mechanism_complete;
+  // Independently observed ordinary transfers are real additional
+  // validated scopes. A challenger passing new Work cases cannot erase
+  // a rare previously successful scope it has never actually preserved.
+  // Keep the live incumbent and challenger until the exact source case
+  // is independently compared again or the unchanged executable is
+  // demonstrably carried forward.
+  let mut prior_scoped=BTreeSet::new();let mut candidate_scoped=BTreeSet::new();let mut candidate_scoped_fail=BTreeSet::new();let mut exact_same_program=true;
+  let ordinary=q["actualContinualExperienceMemory"].as_object().filter(|_|q["actualContinualExperienceMemory"]["digest"]==sha(&q["actualContinualExperienceMemory"]["body"].to_string())).map(|_|&q["actualContinualExperienceMemory"]["body"]["witnesses"]).unwrap_or(&Value::Null);
+  for w in q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().chain(ordinary.as_array().into_iter().flatten()){
+   let Some((id,_,passed))=super::experience_kernel::relational_application_contract::verified_scope_comparison(w)else{continue;};
+   if w["artifactIdentity"]==old&&passed{prior_scoped.insert(id);exact_same_program&=w["originalEvidenceReceipt"]["actualEvaluatedProgramDigest"]==v["assessment"]["programDigest"];}
+   else if w["artifactIdentity"]==cap["digest"]{if passed{candidate_scoped.insert(id);}else{candidate_scoped_fail.insert(id);}}
+  }
+  let missing_scoped=if exact_same_program{BTreeSet::new()}else{prior_scoped.difference(&candidate_scoped).cloned().collect::<BTreeSet<_>>()};
+  let scoped_complete=missing_scoped.is_empty()&&prior_scoped.is_disjoint(&candidate_scoped_fail);
+  let complete=scoped_complete&&q["actualHostNativeCaseCoverageTransportComplete"]==true&&linked&&!previous_cases.is_empty()&&missing.is_empty()&&!prior_sources.is_empty()&&prior_sources.is_disjoint(&current_held)&&replay["actualHistoricalReplayComplete"]==true&&mechanism_complete;
   decision["actualIndependentlyBoundHistoricalMechanismPreservation"]=mechanisms;
   decision["actualHistoricalRegressionReceipt"]=replay.clone();
-  decision["actualCumulativeHistoricalNonregressionBasis"]=json!({"actualPreviouslyQualifiedIncumbentArtifact":old,"actualPreviouslyIndependentStageProofCaseCount":required_pairs.len(),"actualReopenedPriorStageProofCaseCount":represented_pairs.len(),"actualExactKnownSuccessfulPriorCasePins":previous_cases,"actualPreviouslySuccessfulCasesNotYetVerifiedOnFrozenCandidate":missing,"actualOriginalPriorStageProofScopeRepresented":linked,"actualCompletePreviouslyQualifiedBehaviorPreserved":complete,"actualIndependentlyBoundHistoricalMechanismsPreserved":mechanism_complete,"actualCurrentIndependentGainIsSeparateFromPriorSourceScopes":prior_sources.is_disjoint(&current_held),"actualHistoricalRegressionReplayOnlyAfterFrozenCandidate":true,"actualPriorRegressionReplayIsNotNewIndependentGain":true,"existingExactOwnerReviewedOriginalSourceRequired":true,"activationAuthorized":false});
+  decision["actualCumulativeHistoricalNonregressionBasis"]=json!({"actualPreviouslySuccessfulOrdinaryTransferCasePins":prior_scoped,"actualSuccessorIndependentOrdinaryTransferCasePins":candidate_scoped,"actualSuccessorCounterexampleOrdinaryTransferCasePins":candidate_scoped_fail,"actualMissingPreviouslySuccessfulOrdinaryTransferCasePins":missing_scoped,"actualOrdinaryTransferScopeCoveragePreserved":scoped_complete,"actualPreviouslyQualifiedIncumbentArtifact":old,"actualPreviouslyIndependentStageProofCaseCount":required_pairs.len(),"actualReopenedPriorStageProofCaseCount":represented_pairs.len(),"actualExactKnownSuccessfulPriorCasePins":previous_cases,"actualPreviouslySuccessfulCasesNotYetVerifiedOnFrozenCandidate":missing,"actualOriginalPriorStageProofScopeRepresented":linked,"actualCompletePreviouslyQualifiedBehaviorPreserved":complete,"actualIndependentlyBoundHistoricalMechanismsPreserved":mechanism_complete,"actualCurrentIndependentGainIsSeparateFromPriorSourceScopes":prior_sources.is_disjoint(&current_held),"actualHistoricalRegressionReplayOnlyAfterFrozenCandidate":true,"actualPriorRegressionReplayIsNotNewIndependentGain":true,"existingExactOwnerReviewedOriginalSourceRequired":true,"activationAuthorized":false});
   if !complete{
    // A faster or more successful fresh case is actual progress, but
    // cannot evict the earlier independently acquired competence while

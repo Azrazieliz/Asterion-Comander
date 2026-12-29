@@ -8,6 +8,8 @@ use super::python_source::{kind, name, offset, raw_digest};
 use super::{analysis, digest, nonempty, program, required};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+#[path="python_pattern_matching.rs"]
+mod python_pattern_matching;
 #[path="python_value_calls.rs"]
 mod python_value_calls;
 #[path="python_protected.rs"]
@@ -78,6 +80,7 @@ fn declared_locals(node: &Value, out: &mut BTreeSet<String>) {
             }
         }
         "ExceptHandler"=>{if let Some(name)=node["name"].as_str(){out.insert(name.into());}},
+        "MatchAs"|"MatchStar"=>{if let Some(name)=node["name"].as_str(){out.insert(name.into());}},
         "withitem"=>target_names(&node["optional_vars"],out),
         "AugAssign" | "AnnAssign" | "For" | "AsyncFor" => {
             if kind(&node["target"]) != "Subscript" {
@@ -262,6 +265,7 @@ fn node_contains(node: &Value, types: &[&str]) -> bool {
     }
 }
 fn assigned(node: &Value, out: &mut BTreeSet<String>) {
+    if matches!(kind(node),"MatchAs"|"MatchStar"){if let Some(name)=node["name"].as_str(){out.insert(name.into());}}
     if kind(node) == "Assign" {
         if let Some(ts) = node["targets"].as_array() {
             for t in ts {
@@ -830,6 +834,7 @@ impl<'a> Compiler<'a> {
                     self.block(&no, scope, owned, end, depth + 1)?,
                 ))
             }
+            "Match"=>{let expanded=self.expand_original_match(statement,&scope)?;let done=self.protected_block(&expanded,scope.clone(),owned.clone(),depth+1)?;self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)}
             "Try"=>{
                 let done=self.protected_try(statement,scope.clone(),owned.clone(),depth+1)?;
                 self.protected_to_ordinary(done,rest,&scope,owned,end,depth+1)
@@ -1239,6 +1244,7 @@ impl<'a> Compiler<'a> {
                 let b = self.expression(&node["right"], scope, depth + 1)?;
                 self.binary(kind(&node["op"]), a, b)
             }
+            "AsterionOriginalSingletonPattern"|"AsterionOriginalSequencePattern"|"AsterionOriginalMappingPattern"=>self.original_pattern_expression(node,scope,depth+1),
             "Compare" => self.comparison(node, scope, depth + 1),
             "Subscript" => {
                 if kind(&node["slice"]) == "Slice" {

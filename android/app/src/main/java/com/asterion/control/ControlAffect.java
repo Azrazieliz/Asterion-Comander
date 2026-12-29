@@ -40,6 +40,13 @@ public final class ControlAffect {
     static Presence contextualPresence(Presence base,JSONObject plan){
         if(plan==null)return base;JSONObject a=plan.optJSONObject("actualCognitiveAppraisal");if(a==null)return base;
         float uncertainty=(float)read(a,"sourceUncertainty",.5,0,1),interest=(float)read(a,"evidenceSeekingEngagement",.4,0,1),attention=(float)read(a,"cognitiveAttention",.4,0,1),progress=(float)read(a,"evidenceBackedProgress",.4,0,1);
+        JSONObject continuity=plan.optJSONObject("actualSourceConditionedExpressiveContinuity");
+        if(continuity!=null&&Boolean.FALSE.equals(continuity.opt("externalEffectsAuthorized"))&&Boolean.TRUE.equals(continuity.opt("historicalStyleNotCurrentTruthOrOwnerIntent"))){
+            float engagement=(float)read(continuity,"actualExpressiveContinuityEngagement",interest,0,1),reserve=(float)read(continuity,"actualExpressiveContinuityReserve",uncertainty,0,1);
+            // Same native appraisal informs both expressive speech and pose,
+            // with current uncertainty dominating historical style.
+            interest=.8f*interest+.2f*engagement;attention=.8f*attention+.2f*reserve;
+        }
         return new Presence((float)clamp(.65*base.valence()+.35*(2*progress-1)*(1-uncertainty),-1,1),
             (float)clamp(.65*base.arousal()+.35*interest,0,1),(float)clamp(.55*base.curiosity()+.45*interest,0,1),
             (float)clamp(.65*base.confidence()+.35*(1-uncertainty),0,1),(float)clamp(.8*base.openness()+.2*(1-uncertainty),0,1),

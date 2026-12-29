@@ -133,6 +133,94 @@ pub(super) fn analyze(scene:&Scene,joint:&Value,objective:&str,grant:&Value,c:&A
  }
  Ok(Hierarchy{schema:VERSION,memberships:members,units:unit_map.into_values().collect(),lifted_relationships:lifted,multi_role_relationships,original_scene_hierarchy_not_physical_identity:true,context_connection_not_direct_physical_relation_or_cause:true,deferred_source_memberships:deferred,deferred_context_compositions:deferred_lifts.saturating_add(multi_deferred),complete_for_admitted_source:deferred==0&&deferred_lifts==0&&multi_deferred==0})
 }
+/// Reusable native state candidates for an independently solved depiction
+/// trajectory. Parent/child and ordered participant/context identities
+/// stay canonical; no label, class guess or rounded geometry is used as
+/// identity. The trajectory consumer decides whether all roles have
+/// independently grounded correspondences in one selected source world.
+pub(super) struct TrajectoryState{
+ pub(super) predicate:String,pub(super) occurrence_ids:Vec<String>,pub(super) state:String,
+ pub(super) source_facts:Vec<SourceRef>,pub(super) witness:Value,pub(super) projected_membership:bool,
+}
+fn trajectory_family(family:&Family)->&'static str{match family{
+ Family::ProjectedEnclosure=>"source_hierarchical_projected_enclosure_membership",
+ Family::StructuredMembership=>"source_hierarchical_structured_membership",
+ Family::DepictedPart=>"source_hierarchical_depicted_part_membership",
+ Family::DocumentSection=>"source_hierarchical_document_section_membership",
+ Family::TableColumn=>"source_hierarchical_table_column_membership",
+ Family::TableRow=>"source_hierarchical_table_row_membership",
+ Family::ChartCategory=>"source_hierarchical_chart_category_membership",
+ Family::ChartSeries=>"source_hierarchical_chart_series_membership",
+ Family::EventContext=>"source_hierarchical_event_context_membership"
+}}
+/// Independent source membership receipts whose child roles can help
+/// propose a higher-order contextual correspondence. This does not imply
+/// that matching groups are physically identical or that missing members
+/// are unobserved, absent, or unchanged.
+pub(super) struct ContextMember{
+ pub(super) parent:String,pub(super) child:String,pub(super) predicate:String,pub(super) refs:Vec<SourceRef>,pub(super) relation_ids:BTreeSet<String>,pub(super) witness:Value,
+}
+pub(super) fn context_members(scene:&Scene,world:&Value,eligible:&BTreeSet<&str>,work:&mut u64,memory:u64,c:&AtomicBool)->Result<(Vec<ContextMember>,bool),String>{
+ let Some(h)=scene.hierarchy.as_ref()else{return Ok((vec![],true));};let wid=world["conditionalSceneInterpretationId"].as_str().unwrap_or("");let mut out=Vec::new();let mut complete=h.complete_for_admitted_source;let mut resident=0u64;
+ for m in &h.memberships{stop(c)?;if *work==0{complete=false;break;}*work-=1;if !eligible.contains(m.child.as_str())||m.parent==m.child||m.parent_scope!=m.child_scope||m.source_facts.is_empty()||!m.worlds.is_empty()&&!m.worlds.contains(wid)||m.family==Family::EventContext{continue;}
+  // Exclude alternate chosen or indirectly enclosing parents as a basis
+  // for *independent* higher-order identity proposals. Exact original
+  // represented structure is the source of the proposal, not a prior
+  // inferred identity or a selected semantic-only part relation.
+  if m.conditional||!m.original_semantic_hypothesis_ids.is_empty()||!m.competing_parent_ids.is_empty()||m.family==Family::ProjectedEnclosure&&!m.projected_immediate{continue;}
+  let original=m.original_relation_ids.iter().all(|id|scene.relations.get(id).is_some_and(|r|matches!(r.status,Status::Measured|Status::Attributed|Status::Derived)&&!r.source_facts.is_empty()));
+  if !original||m.original_relation_ids.is_empty(){continue;}
+  let witness=json!({"actualIndependentOriginalContextMembership":m,"actualOriginalSourceRelationIds":m.original_relation_ids,"originalSourceMembershipNotPhysicalIdentityEstablished":true});
+  let charge=crate::cognition::engineering::resident_bytes(&witness)?.saturating_mul(2);if resident.saturating_add(charge)>memory{complete=false;continue;}resident+=charge;
+  out.push(ContextMember{parent:m.parent.clone(),child:m.child.clone(),predicate:if m.family==Family::ProjectedEnclosure{"source_hierarchical_immediate_projected_parent".into()}else{trajectory_family(&m.family).into()},refs:m.source_facts.clone(),relation_ids:m.original_relation_ids.clone(),witness});
+ }
+ Ok((out,complete))
+}
+pub(super) fn trajectory_states(scene:&Scene,world:&Value,roles:&BTreeSet<&str>,work:&mut u64,memory:u64,c:&AtomicBool)->Result<(Vec<TrajectoryState>,bool),String>{
+ let Some(h)=scene.hierarchy.as_ref()else{return Ok((vec![],true));};let wid=world["conditionalSceneInterpretationId"].as_str().unwrap_or("");let active=|w:&BTreeSet<String>|w.is_empty()||w.contains(wid);
+ let mut out=Vec::new();let mut complete=h.complete_for_admitted_source;let mut resident=0u64;
+ for m in &h.memberships{stop(c)?;if *work==0{complete=false;break;}*work-=1;
+  if !active(&m.worlds)||!roles.contains(m.parent.as_str())||!roles.contains(m.child.as_str())||m.parent==m.child||m.source_facts.is_empty(){continue;}
+  let projected=m.family==Family::ProjectedEnclosure;
+  // A non-immediate enclosure can coexist with a different immediate
+  // parent. Keep it as a different structural property instead of
+  // silently treating an ancestor as the same parent.
+  let predicate=if projected&&m.projected_immediate{"source_hierarchical_immediate_projected_parent"}else{trajectory_family(&m.family)};
+  let state=if projected&&m.projected_immediate&&!m.competing_parent_ids.is_empty(){"conditional-state-with-source-opposition"}else{"positive"};
+  let witness=json!({"actualOriginalHierarchyMembership":m,"actualOriginalSourceRelationIds":m.original_relation_ids,"actualOriginalHierarchySemanticHypothesisIds":m.original_semantic_hypothesis_ids,"actualOrderedSourceParentAndChildOccurrences":[m.parent,m.child],"actualOriginalConditionalSceneInterpretationId":wid,"originalSourceMembershipNotPhysicalIdentityEstablished":true});
+  let charge=crate::cognition::engineering::resident_bytes(&witness)?.saturating_mul(2);if resident.saturating_add(charge)>memory{complete=false;continue;}resident+=charge;
+  out.push(TrajectoryState{predicate:predicate.into(),occurrence_ids:vec![m.parent.clone(),m.child.clone()],state:state.into(),source_facts:m.source_facts.clone(),witness,projected_membership:projected});
+ }
+ for r in &h.lifted_relationships{stop(c)?;if *work==0{complete=false;break;}*work-=1;if !active(&r.worlds)||r.source_facts.is_empty(){continue;}
+  let ordered=[&r.first_context,&r.first_original_role,&r.second_original_role,&r.second_context];if ordered.iter().any(|id|!roles.contains(id.as_str())){continue;}
+  // Alias positions in a lifted relation are legitimate (a participant
+  // may itself be its context). Keep their positions in the witness and
+  // use the distinct ordered canonical participant identities for the
+  // trajectory's common source-time alignment.
+  let mut seen=BTreeSet::new();let ids=ordered.iter().filter(|id|seen.insert(id.as_str())).map(|id|(*id).to_string()).collect::<Vec<_>>();if ids.len()<3{continue;}
+  let witness=json!({"actualOriginalLiftedHierarchicalSourceRelation":r,"actualOriginalSourceRelationIds":r.relation_ids,"actualOriginalHierarchySemanticHypothesisIds":r.original_semantic_hypothesis_ids,"actualOriginalOrderedContextAndParticipantOccurrences":ordered,"actualOriginalContextParticipantPositionsMayAlias":true,"actualOriginalConditionalSceneInterpretationId":wid,"sourceContextRelationNotDirectPhysicalRelationOrCause":true});
+  let charge=crate::cognition::engineering::resident_bytes(&witness)?.saturating_mul(2);if resident.saturating_add(charge)>memory{complete=false;continue;}resident+=charge;
+  out.push(TrajectoryState{predicate:format!("source_hierarchical_contextual_{}",r.original_predicate),occurrence_ids:ids,state:(if r.counter{"conditional-state-with-source-opposition"}else if r.negative{"negative"}else{"positive"}).into(),source_facts:r.source_facts.clone(),witness,projected_membership:false});
+ }
+ // A higher-order event or relation can have more than two ordered roles.
+ // Do not flatten its context alternatives into a single invented world.
+ // Only individually unique, world-compatible role context choices are
+ // emitted, and unresolved alternatives remain visible in the shared scene.
+ for r in &h.multi_role_relationships{stop(c)?;if *work==0{complete=false;break;}*work-=1;if !active(&r.worlds)||r.source_facts.is_empty()||!r.complete_contexts{continue;}
+  let mut ordered=Vec::new();let mut witnesses=Vec::new();let mut all_refs=r.source_facts.clone();let mut valid=true;
+  for role in &r.ordered_roles{if *work==0{complete=false;valid=false;break;}*work-=1;
+   let available=role.context_alternatives.iter().filter(|a|active(&a.worlds)).collect::<Vec<_>>();let [context]=available.as_slice()else{valid=false;break;};
+   if !roles.contains(role.original_source_role.as_str())||!roles.contains(context.source_context.as_str()){valid=false;break;}
+   let mut path_complete=true;for membership_id in &context.source_membership_path{let Some(m)=h.memberships.iter().find(|m|m.id==*membership_id&&active(&m.worlds))else{path_complete=false;break;};all_refs.extend(m.source_facts.clone());}
+   if !path_complete{valid=false;break;}ordered.push(role.original_source_role.clone());ordered.push(context.source_context.clone());witnesses.push(json!({"originalRoleOrdinal":role.role_ordinal,"actualOriginalSourceRole":role.original_source_role,"actualUniqueConditionalRoleContext":context}));
+  }
+  if !valid{continue;}let mut seen=BTreeSet::new();let ids=ordered.iter().filter(|id|seen.insert(id.as_str())).cloned().collect::<Vec<_>>();if ids.len()<3{continue;}
+  let witness=json!({"actualOriginalHigherOrderHierarchicalRelation":r,"actualOriginalSourceRelationIds":r.relation_ids,"actualOriginalOrderedRoleContextOccurrences":ordered,"actualOriginalDistinctNativeRoleContextWitnesses":witnesses,"actualOriginalConditionalSceneInterpretationId":wid,"sourceContextRelationNotDirectPhysicalRelationOrCause":true});
+  let charge=crate::cognition::engineering::resident_bytes(&witness)?.saturating_mul(2);if resident.saturating_add(charge)>memory{complete=false;continue;}resident+=charge;
+  out.push(TrajectoryState{predicate:format!("source_hierarchical_multirole_{}",r.original_predicate),occurrence_ids:ids,state:(if r.counter{"conditional-state-with-source-opposition"}else if r.negative{"negative"}else{"positive"}).into(),source_facts:refs(all_refs),witness,projected_membership:false});
+ }
+ Ok((out,complete))
+}
 /// Native conditional source premises keep hierarchy and context-connection
 /// predicates distinct from the ordinary physical part/connected predicates.
 /// Exact source scopes and compatible interpretation choices remain required.

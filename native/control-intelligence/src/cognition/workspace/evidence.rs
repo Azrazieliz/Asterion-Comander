@@ -727,6 +727,12 @@ impl Evidence{
     pub(super) fn original_source_snapshot(&self)->OriginalSourceSnapshot{OriginalSourceSnapshot(self.sources.clone())}
     pub(super) fn source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref().filter(|scope|source_packet_cache::scope_current(scope))}
     pub(super) fn declared_source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref()}
+    /// Exact foreground character and presentation receipts. These are not
+    /// scene pixels, source-derived world facts, or action authorization.
+    pub(super) fn original_elysium_presence_sources(&self)->impl Iterator<Item=(&str,&str,&str,&str,&[Fact])>{
+        let current=self.source_packet_lease().is_some();
+        self.sources.iter().filter(move |s|current&&(s.source_root.starts_with("reviewed-elysium-character:")||s.source_root.starts_with("reviewed-elysium-character-representation:")||s.source_root.starts_with("reviewed-elysium-presence:"))).map(|s|(s.source_root.as_str(),s.source_sha256.as_str(),s.kind.as_str(),s.text.as_str(),s.facts.as_slice()))
+    }
     pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|visual_source_kind(&s.kind)).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     /// Exact time-qualified original source fact proofs. Cached positions
     /// and hashes are valid only for this immutable already-authorized

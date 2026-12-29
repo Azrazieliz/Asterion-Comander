@@ -16,6 +16,27 @@ fn collect_paths(s:&Value,p:&str,out:&mut BTreeMap<String,String>,depth:u8){
  if s["kind"]=="record"&&s["nullable"]!=true{for(k,v)in s["fields"].as_object().into_iter().flatten(){collect_paths(v,&format!("{p}/{}",esc(k)),out,depth+1);}}
 }
 fn role_set(mapping:&Value)->Option<BTreeSet<String>>{mapping["inputRoles"].as_array()?.iter().map(|r|{if r["shape"]["optional"]==true{return None;}Some(r["role"].as_str()?.to_owned())}).collect()}
+/// Learn when the predecessor actually needs correction from the fresh
+/// paired *execution* and original construction outcomes, not from held
+/// evaluation labels. The resulting predicate is a real owned program
+/// and preserves the predecessor as a callable branch of the successor.
+fn guard_cases(rows:&[Value],field:&str,witnesses:&Value)->R<Vec<Value>>{
+ let witnesses=witnesses.as_array().filter(|w|w.len()==rows.len()).ok_or("E_INTEGRITY: predecessor qualification witness extent")?;
+ rows.iter().zip(witnesses).map(|(r,w)|{
+  let actual=r["input"].get(field).ok_or("E_INTEGRITY: computed predecessor representation")?;let correct=actual==&r["output"];
+  if r["partition"]!="fit"||w["originalFitCaseId"]!=r["id"]||w["originalSourceRoot"]!=r["sourceRoot"]||w["actualPriorResultPin"]!=sha(&actual.to_string())||w["actualOriginalOutcomePin"]!=sha(&r["output"].to_string())||w["actualPriorMatched"]!=correct{return Err("E_INTEGRITY: actual fresh predecessor guard observation changed".into());}
+  let mut result=r.clone();result["output"]=json!(!correct);Ok(result)
+ }).collect()
+}
+fn guard_grammar(grammar:&Value)->Value{let mut result=grammar.clone();result["start"]=json!("boolean");result}
+fn correction_cases(rows:&[Value],guard:&Value,field:&str)->Vec<Value>{
+ // Keep the whole former fit search when the gate is unavailable. If
+ // the gate was actually learned, spend correction capacity on failures
+ // only; the passing original branch is still replayed in the whole
+ // successor before any separately admitted independent qualification.
+ if guard.is_object(){let failure=rows.iter().filter(|r|r["input"][field]!=r["output"]).cloned().collect::<Vec<_>>();if failure.len()>=2{return failure;}}
+ rows.to_vec()
+}
 pub(super) fn prepare(prior:&Value,scope:&Value,prior_failure:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value)->R<Option<Value>>{
  let Some(roles)=role_set(mapping).filter(|r|!r.is_empty())else{return Ok(None);};let old=prior["actualInputContract"]["selectedActualInputRoles"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
  if roles!=old||scope["digest"].as_str().is_none()||prior_failure["digest"].as_str().is_none()||baseline["sourceDigest"]!=prior["programDigest"]||baseline["allObservedCasesMatched"]!=false{return Ok(None);}
@@ -52,15 +73,30 @@ pub(super) fn prepare(prior:&Value,scope:&Value,prior_failure:&Value,mapping:&Va
  // All source roots in the newly introduced production must have exact
  // digests; preserve original program lineage without inventing identities.
  for r in scope["body"]["actualConstructionSourceEvidence"].as_array().into_iter().flatten(){let source=st(r,"sourceId")?;if grammar["sourceDigests"].get(source).is_some_and(|p|p!=&r["sourceSha256"]){return Ok(None);}grammar["sourceDigests"][source]=r["sourceSha256"].clone();}
- let child=engineering::start_search(&json!({"grammar":grammar,"observations":augmented}),false)?;
- Ok(Some(json!({"schema":"asterion.control.actual-native-residual-evolution-cursor/1","phase":"derive-correction","previousProgramDigest":prior["programDigest"],"previousFailureReceiptDigest":prior_failure["digest"],"priorIndependentFailureContentPins":historical_pins,"priorIndependentFailureSourceRoots":historical_roots,"originalConstructionScopeDigest":scope["digest"],"originalFitDigest":sha(&fit.to_string()),"originalPredecessorSuccessCount":passed,"originalPredecessorCounterexampleCount":failed,"actualFreshBaselineWitnesses":witnesses,"actualOldIndependentFailureCount":earlier["results"].as_array().unwrap().iter().filter(|r|r["passed"]==false).count(),"computedPriorResultField":field,"computedPriorResultShape":shape,"roles":roles,"augmentedFit":augmented,"grammar":grammar,"child":child,"actualComparedCorrectionCount":0})))
+ let guard_fit=guard_cases(&augmented,&field,&json!(witnesses))?;
+ let child=engineering::start_search(&json!({"grammar":guard_grammar(&grammar),"observations":guard_fit}),false)?;
+ Ok(Some(json!({"schema":"asterion.control.actual-native-residual-evolution-cursor/1","phase":"derive-selective-correction-guard","previousProgramDigest":prior["programDigest"],"previousFailureReceiptDigest":prior_failure["digest"],"priorIndependentFailureContentPins":historical_pins,"priorIndependentFailureSourceRoots":historical_roots,"originalConstructionScopeDigest":scope["digest"],"originalFitDigest":sha(&fit.to_string()),"originalPredecessorSuccessCount":passed,"originalPredecessorCounterexampleCount":failed,"actualFreshBaselineWitnesses":witnesses,"actualOldIndependentFailureCount":earlier["results"].as_array().unwrap().iter().filter(|r|r["passed"]==false).count(),"computedPriorResultField":field,"computedPriorResultShape":shape,"roles":roles,"augmentedFit":augmented,"grammar":grammar,"child":child,"actualComparedCorrectionCount":0})))
 }
-fn wrapper(prior:&Value,corrector:&Value,roles:&BTreeSet<String>,field:&str)->R<Value>{
- let identity=sha(&json!([prior,corrector,roles,field]).to_string());let (mut functions,old)=engineering::link_pure_mechanism(prior,&format!("residual-predecessor:{identity}"))?;
+fn wrapper(prior:&Value,corrector:&Value,roles:&BTreeSet<String>,field:&str,guard:&Value)->R<Value>{
+ let identity=if guard.is_object(){sha(&json!([prior,corrector,roles,field,guard]).to_string())}else{sha(&json!([prior,corrector,roles,field]).to_string())};let (mut functions,old)=engineering::link_pure_mechanism(prior,&format!("residual-predecessor:{identity}"))?;
  let (extra,correction)=engineering::link_pure_mechanism(corrector,&format!("residual-successor:{identity}"))?;for(k,v)in extra{if functions.insert(k,v).is_some(){return Err("E_INTEGRITY: residual native source declaration collision".into());}}
  let mut args=roles.iter().map(|r|(r.clone(),input(&format!("/{}",esc(r))))).collect::<BTreeMap<_,_>>();args.insert(field.to_owned(),json!({"op":"var","name":"actual_residual_predecessor_value"}));
- let program=engineering::program(json!({"op":"let","bindings":[{"name":"actual_residual_predecessor_value","value":{"op":"call","name":old,"args":[input("") ]}}],"body":{"op":"call","name":correction,"args":[{"op":"record","fields":args}]}}),&functions);
+ let correction_call=json!({"op":"call","name":correction,"args":[{"op":"record","fields":args}]});
+ let body=if guard.is_object(){
+  let (extra,select)=engineering::link_pure_mechanism(guard,&format!("residual-selective-guard:{identity}"))?;
+  for(k,v)in extra{if functions.insert(k,v).is_some(){return Err("E_INTEGRITY: residual native guard declaration collision".into());}}
+  // Only the independently reviewed successor can ever be published.
+  // An unchanged result calls the exact original pure program; a
+  // correction is selected by the learned actual-fit failure detector.
+  json!({"op":"if","condition":{"op":"call","name":select,"args":[{"op":"record","fields":args}]},"then":correction_call,"else":{"op":"var","name":"actual_residual_predecessor_value"}})
+ }else{correction_call};
+ let program=engineering::program(json!({"op":"let","bindings":[{"name":"actual_residual_predecessor_value","value":{"op":"call","name":old,"args":[input("") ]}}],"body":body}),&functions);
  engineering::validate_owned_execution(&program)?;Ok(program)
+}
+fn begin_correction(s:&mut Value,rows:&[Value],field:&str)->R<()>{
+ let fit=correction_cases(rows,&s["selectiveGuardCandidate"],field);
+ let child=engineering::start_search(&json!({"grammar":s["grammar"],"observations":fit}),false)?;
+ s["child"]=child;s["phase"]=json!("derive-correction");super::reset_acquired_fit_priority(s);Ok(())
 }
 fn suspend(s:&Value,reason:Value)->Value{json!({"state":"suspended","checkpoint":s,"reason":reason})}
 fn reject(s:&mut Value){s["phase"]=json!("derive-correction");s["candidate"]=Value::Null;s["probeAt"]=Value::Null;s["probeVm"]=Value::Null;s["intervention"]=Value::Null;s["wholeReplay"]=Value::Null;}
@@ -72,10 +108,38 @@ pub(super) fn resume(prior:&Value,scope:&Value,fit:&Value,checkpoint:&Value,gran
  let rows=s["augmentedFit"].as_array().ok_or("E_INTEGRITY: current computed predecessor observations")?.clone();let orig=fit.as_array().ok_or("E_SCOPE: exact current construction cases")?;
  if rows.len()!=orig.len()||rows.iter().zip(orig).any(|(a,b)|a["id"]!=b["id"]||a["output"]!=b["output"]||a["input"].as_object().is_none_or(|r|r.len()!=roles.len()+1||r.get(&field).is_none()||roles.iter().any(|role|r.get(role)!=b["input"].get(role)))){return Err("E_INTEGRITY: residual original construction rows changed".into());}
  match s["phase"].as_str(){
-  Some("derive-correction")=>{
-   let grammar=s["grammar"].clone();let augmented=s["augmentedFit"].clone();let result=super::resume_acquired_fit_search(&mut s,&grammar,&augmented,grant,c)?;s["child"]=result["checkpoint"].clone();
+  Some("derive-selective-correction-guard")=>{
+   let grammar=guard_grammar(&s["grammar"]);let fit=guard_cases(&rows,&field,&s["actualFreshBaselineWitnesses"])?;
+   let result=super::resume_acquired_fit_search(&mut s,&grammar,&json!(fit),grant,c)?;s["child"]=result["checkpoint"].clone();
    if result["state"]=="suspended"{return Ok(suspend(&s,result["reason"].clone()));}
-   if result["state"]!="candidate"{return Ok(json!({"state":"exhausted","receipt":{"actualPriorCorrectFitCount":s["originalPredecessorSuccessCount"],"actualPriorFailedFitCount":s["originalPredecessorCounterexampleCount"],"actualCorrectionCandidatesCompared":s["actualComparedCorrectionCount"],"actualNativeSearchReceipt":result["receipt"],"independentLabelsConsulted":false}}));}
+   if result["state"]!="candidate"{s["actualSelectiveGuardSearchDisposition"]=json!({"state":"no-separable-fit-region","actualNativeSearchReceipt":result["receipt"],"independentOutcomeLabelsRead":false});begin_correction(&mut s,&rows,&field)?;return Ok(suspend(&s,Value::Null));}
+   let candidate=&result["candidate"];
+   if candidate["programDigest"]!=engineering::digest("control.engineering.source",&candidate["program"])?||candidate["fit"]["allObservedCasesMatched"]!=true{return Err("E_INTEGRITY: actual selective predecessor guard candidate changed".into());}
+   s["selectiveGuardCandidate"]=candidate.clone();s["selectiveGuardFitReplay"]=Value::Null;s["phase"]=json!("validate-selective-correction-guard");Ok(suspend(&s,Value::Null))
+  }
+  Some("validate-selective-correction-guard")=>{
+   let fit=guard_cases(&rows,&field,&s["actualFreshBaselineWitnesses"])?;
+   let program=s["selectiveGuardCandidate"]["program"].clone();if s["selectiveGuardCandidate"]["programDigest"]!=engineering::digest("control.engineering.source",&program)?{return Err("E_INTEGRITY: frozen selective predecessor guard changed".into());}
+   let replay=super::resume_whole_fit_replay(&mut s["selectiveGuardFitReplay"],&program,&fit,grant,c)?;
+   if replay["state"]=="suspended"{return Ok(suspend(&s,replay["blocker"].clone()));}
+   if replay["state"]!="replayed"{s["selectiveGuardCandidate"]=Value::Null;s["selectiveGuardFitReplay"]=Value::Null;s["phase"]=json!("derive-selective-correction-guard");return Ok(suspend(&s,Value::Null));}
+   s["actualSelectiveGuardSearchDisposition"]=json!({"state":"actual-predecessor-failure-region-derived","actualGuardProgramDigest":s["selectiveGuardCandidate"]["programDigest"],"actualWholePriorOutcomeDecisionReplay":replay,"actualProtectedSuccessfulConstructionCount":s["originalPredecessorSuccessCount"],"actualCorrectiveConstructionCount":s["originalPredecessorCounterexampleCount"],"independentOutcomeLabelsRead":false});
+   begin_correction(&mut s,&rows,&field)?;Ok(suspend(&s,Value::Null))
+  }
+  Some("derive-correction")=>{
+   let grammar=s["grammar"].clone();let augmented=correction_cases(&rows,&s["selectiveGuardCandidate"],&field);let result=super::resume_acquired_fit_search(&mut s,&grammar,&json!(augmented),grant,c)?;s["child"]=result["checkpoint"].clone();
+   if result["state"]=="suspended"{return Ok(suspend(&s,result["reason"].clone()));}
+   if result["state"]!="candidate"{
+    // An unproductive specialized region must not permanently block
+    // the previously available whole-case residual search. Retain the
+    // actual failed regional search disposition, restore the original
+    // correction frontier, and continue without touching held labels.
+    if s["selectiveGuardCandidate"].is_object(){
+     s["actualGuardedCorrectiveSearchUnresolved"]=json!({"actualGuardProgramDigest":s["selectiveGuardCandidate"]["programDigest"],"actualConstructionGuardDisposition":s["actualSelectiveGuardSearchDisposition"],"actualNativeCorrectionSearchReceipt":result["receipt"],"independentLabelsConsulted":false});
+     s["selectiveGuardCandidate"]=Value::Null;s["actualSelectiveGuardSearchDisposition"]=json!({"state":"regional-correction-unresolved-reopen-whole-residual-search","independentLabelsConsulted":false});begin_correction(&mut s,&rows,&field)?;return Ok(suspend(&s,Value::Null));
+    }
+    return Ok(json!({"state":"exhausted","receipt":{"actualPriorCorrectFitCount":s["originalPredecessorSuccessCount"],"actualPriorFailedFitCount":s["originalPredecessorCounterexampleCount"],"actualCorrectionCandidatesCompared":s["actualComparedCorrectionCount"],"actualNativeSearchReceipt":result["receipt"],"actualGuardedCorrectiveSearchUnresolved":s["actualGuardedCorrectiveSearchUnresolved"],"independentLabelsConsulted":false}}));
+   }
    s["actualComparedCorrectionCount"]=json!(s["actualComparedCorrectionCount"].as_u64().unwrap_or(0)+1);let candidate=&result["candidate"];
    if candidate["programDigest"]!=engineering::digest("control.engineering.source",&candidate["program"])?||candidate["fit"]["allObservedCasesMatched"]!=true{return Err("E_INTEGRITY: actual new corrective fit candidate changed".into());}
    let analysis=engineering::analyze_program(&candidate["program"],None)?;let prefix=format!("/{}",esc(&field));
@@ -96,16 +160,16 @@ pub(super) fn resume(prior:&Value,scope:&Value,fit:&Value,checkpoint:&Value,gran
     s["probeVm"]=Value::Null;at+=1;s["probeAt"]=json!(at);
     if actual["state"]=="completed"&&actual["result"]!=rows[i]["output"]{
      s["intervention"]=json!({"actualOriginallyCorrectedFitCaseId":rows[i]["id"],"actualAlternativeComputedResultCaseId":rows[j]["id"],"actualOriginalComputedRepresentationPin":sha(&rows[i]["input"][&field].to_string()),"actualCounterfactualComputedRepresentationPin":sha(&rows[j]["input"][&field].to_string()),"actualExpectedOriginalFitResultPin":sha(&rows[i]["output"].to_string()),"actualChangedCorrectionResultPin":sha(&actual["result"].to_string()),"actualInterventionExecutionReceiptDigest":sha(&actual["receipt"].to_string()),"actualDependencyOnPreviousComputationDemonstrated":true});
-     let combined=wrapper(&prior["program"],&program,&roles,&field)?;s["combinedProgram"]=combined;s["phase"]=json!("replay-entire-successor");s["wholeReplay"]=Value::Null;return Ok(suspend(&s,Value::Null));
+     let combined=wrapper(&prior["program"],&program,&roles,&field,&s["selectiveGuardCandidate"]["program"])?;s["combinedProgram"]=combined;s["phase"]=json!("replay-entire-successor");s["wholeReplay"]=Value::Null;return Ok(suspend(&s,Value::Null));
     }
    }
    if at>=limit{reject(&mut s);}Ok(suspend(&s,json!({"kind":"work-grant"})))
   }
   Some("replay-entire-successor")=>{
-   let program=s["combinedProgram"].clone();let reconstructed=wrapper(&prior["program"],&s["candidate"]["program"],&roles,&field)?;if program!=reconstructed{return Err("E_INTEGRITY: actual frozen corrective native wrapper changed".into());}
+   let program=s["combinedProgram"].clone();let reconstructed=wrapper(&prior["program"],&s["candidate"]["program"],&roles,&field,&s["selectiveGuardCandidate"]["program"])?;if program!=reconstructed{return Err("E_INTEGRITY: actual frozen corrective native wrapper changed".into());}
    let replay=super::resume_whole_fit_replay(&mut s["wholeReplay"],&program,orig,grant,c)?;if replay["state"]=="suspended"{return Ok(suspend(&s,replay["blocker"].clone()));}if replay["state"]!="replayed"{reject(&mut s);return Ok(suspend(&s,Value::Null));}
-   let mut roots=prior["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(s["candidate"]["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(scope["body"]["originalConstructionSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(orig.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned));roots.extend(s["priorIndependentFailureSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-   let proof=json!({"schema":"asterion.control.actual-native-residual-evolution-construction/1","actualPriorIndependentFailureReceiptDigest":s["previousFailureReceiptDigest"],"actualPriorIndependentFailureContentPinsExcludedFromFutureQualification":s["priorIndependentFailureContentPins"],"actualIndependentEarlierCounterexampleCount":s["actualOldIndependentFailureCount"],"exactOriginalPredecessorConstructionScopeDigest":scope["digest"],"actualOriginalPredecessorProgramDigest":prior["programDigest"],"actualFreshBaselineSuccessCount":s["originalPredecessorSuccessCount"],"actualFreshBaselineCounterexampleCount":s["originalPredecessorCounterexampleCount"],"actualFreshBaselineOutcomeWitnesses":s["actualFreshBaselineWitnesses"],"actualDerivedComputedRepresentationType":s["computedPriorResultShape"],"actualLearnedCorrectorProgramDigest":s["candidate"]["programDigest"],"actualCorrectorDependencyIntervention":s["intervention"],"actualExactWholeSuccessorFitReplay":replay,"allOriginalGoodFitBehaviorsPreserved":true,"actualPriorSourceRetainedAsClosedCallable":true,"actualOldIndependentOutcomeValuesUsedForConstruction":false,"historicalValuesRetained":false,"actualIndependentWholeOutcomeQualificationStillRequired":true,"externalEffectsAuthorized":false});
+   let mut roots=prior["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(s["candidate"]["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(s["selectiveGuardCandidate"]["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(scope["body"]["originalConstructionSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(orig.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned));roots.extend(s["priorIndependentFailureSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+   let proof=json!({"schema":"asterion.control.actual-native-residual-evolution-construction/1","actualPriorIndependentFailureReceiptDigest":s["previousFailureReceiptDigest"],"actualPriorIndependentFailureContentPinsExcludedFromFutureQualification":s["priorIndependentFailureContentPins"],"actualIndependentEarlierCounterexampleCount":s["actualOldIndependentFailureCount"],"exactOriginalPredecessorConstructionScopeDigest":scope["digest"],"actualOriginalPredecessorProgramDigest":prior["programDigest"],"actualFreshBaselineSuccessCount":s["originalPredecessorSuccessCount"],"actualFreshBaselineCounterexampleCount":s["originalPredecessorCounterexampleCount"],"actualFreshBaselineOutcomeWitnesses":s["actualFreshBaselineWitnesses"],"actualDerivedComputedRepresentationType":s["computedPriorResultShape"],"actualLearnedCorrectorProgramDigest":s["candidate"]["programDigest"],"actualSelectiveCorrectiveRegionLearning":s["actualSelectiveGuardSearchDisposition"],"actualGuardedCorrectiveSearchUnresolved":s["actualGuardedCorrectiveSearchUnresolved"],"actualUnchangedPredecessorBranchExecutedForLearnedCorrectRegion":s["selectiveGuardCandidate"].is_object(),"actualCorrectorDependencyIntervention":s["intervention"],"actualExactWholeSuccessorFitReplay":replay,"allOriginalGoodFitBehaviorsPreserved":true,"actualPriorSourceRetainedAsClosedCallable":true,"actualOldIndependentOutcomeValuesUsedForConstruction":false,"historicalValuesRetained":false,"actualIndependentWholeOutcomeQualificationStillRequired":true,"externalEffectsAuthorized":false});
    let candidate=json!({"schema":"asterion.control.constructed-procedure/1","program":program,"programDigest":engineering::digest("control.engineering.source",&program)?,"constructedBy":"native-residual-corrective-evolution","trainingRoots":roots,"fit":{"allObservedCasesMatched":true,"actualWholeSuccessorFitReplay":replay},"actualFrozenResidualEvolution":proof,"actualNewCorrectiveProgram":s["candidate"]["program"],"independentOutcomeLabelsConsulted":false,"activationAuthorized":false});
    Ok(json!({"state":"candidate","candidate":candidate,"receipt":proof}))
   }

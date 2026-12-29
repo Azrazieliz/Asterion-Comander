@@ -82,3 +82,26 @@ pub(in crate::cognition) fn instantiate_query(t:&Value,original:&Atom,m:&mut Cor
  let candidate=Atom{predicate:original.predicate.clone(),arguments,negative:original.negative};
  if candidate.validate(true).is_err(){return Err(());}if !crate::cognition::semantic::unify_atom(original,&candidate,&mut crate::cognition::semantic::Bindings::new()).map_err(|_|())?{return Ok(None);}Ok(Some(candidate))
 }
+/// Reopen a separately observed native transfer scope for cumulative
+/// competition. The comparable identity is the *original* source case,
+/// not a program's private vocabulary, role mapping or predicted result.
+pub(in crate::cognition) fn verified_scope_comparison(w:&Value)->Option<(String,BTreeSet<String>,bool)>{
+ fn pins(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
+ fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
+ let mut raw=w.clone();let seal=raw.as_object_mut()?.remove("witnessDigest")?;
+ if seal!=pin(&raw)||w["kind"]!="native-executable-outcome"||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{return None;}
+ let e=&w["originalEvidenceReceipt"];let c=&e["actualFreshRelationalApplicationComparison"];let case=&c["actualExactIndependentFreshSourceCase"];let b=&case["body"];let id=case["digest"].as_str().filter(|p|hex(p))?;
+ let result=c["actualMatched"].as_bool()?;let fit=pins(&e["constructionContentPins"]);let held=pins(&e["independentHeldContentPins"]);let input=pins(&b["actualOriginalPremiseContentPins"]);let outcome=pins(&b["actualOriginalOutcomeContentPins"]);
+ let input_roots=pins(&c["actualCurrentInputSourceRoots"]);let outcome_roots=pins(&c["actualIndependentOutcomeSourceRoots"]);let dependencies=pins(&w["sourceDependencies"]);let witness_pins=pins(&b["actualIndependentOutcomeWitnessDigests"]);
+ if input_roots.is_empty()||outcome_roots.is_empty()||!input_roots.is_disjoint(&outcome_roots)||!input_roots.is_subset(&dependencies)||!outcome_roots.is_subset(&dependencies)||witness_pins.is_empty()||!witness_pins.iter().all(|p|hex(p))||pins(&w["originalEvidenceContentPins"])!=fit.union(&held).cloned().collect::<BTreeSet<_>>(){return None;}
+ if e["actualComparisonDigest"]!=pin(c)||!valid(&e["actualRelationalApplicationProfile"])||c["actualOnlyScopedTransferComparisonEstablished"]!=true||e["actualCaseComparisonOnlyNotWholeProgramQualification"]!=true||id!=pin(b)||
+  b["schema"]!="asterion.control.exact-independent-fresh-native-relational-application/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||
+  input.is_empty()||outcome.is_empty()||!input.is_subset(&fit)||outcome!=held||!fit.is_disjoint(&held)||!input.is_disjoint(&outcome)||!fit.iter().chain(&held).all(|p|hex(p))||
+  c["actualCurrentInputContentPins"]!=b["actualOriginalPremiseContentPins"]||c["actualIndependentOutcomeContentPins"]!=b["actualOriginalOutcomeContentPins"]||
+  c["actualCurrentPremiseFactSnapshotDigest"]!=b["actualOriginalPremiseScopeDigest"]||c["actualCurrentCommonValidityDigest"]!=b["actualOriginalCommonValidityDigest"]||
+  !["actualOriginalPremiseScopeDigest","actualOriginalCommonValidityDigest","actualOriginalGroundedQueryIdentity","actualObservedCompleteOutcomeDigest"].iter().all(|k|b[*k].as_str().is_some_and(hex))||
+  !["actualCurrentInputDigest","actualCurrentExecutionReceiptDigest","actualCurrentTypedPredicateCorrespondenceDigest"].iter().all(|k|c[*k].as_str().is_some_and(hex))||
+  !["actualEvaluatedProgramDigest","actualRetainedPrimaryQualificationWitnessDigest","actualRetainedOriginalCaseWitnessDigest"].iter().all(|k|e[*k].as_str().is_some_and(hex))||pins(&b["actualIndependentOutcomeWitnessDigests"]).is_empty()||
+  c["actualIndependentOutcomeWitnessDigests"]!=b["actualIndependentOutcomeWitnessDigests"]||w["epistemicState"]!=(if result{"independently-observed-native-relational-application-comparison"}else{"independently-observed-native-relational-application-counterexample"}){return None;}
+ Some((id.into(),held,result))
+}
