@@ -222,7 +222,7 @@ fn measured_predicate(scene:&Value,r:&Value)->Option<&'static str>{
   if r["relation"]!="sourceConnection"{return None;}
   let (Some(a),Some(b))=(r["from"].as_str(),r["to"].as_str())else{return None;};let first=&scene["occurrences"][a];let second=&scene["occurrences"][b];
   let is_raw=r["sourceAttributes"].as_array().into_iter().flatten().any(|w|w["actualOriginalSourceConnectorWitness"].is_object());
-  if is_raw{let direction=super::super::source_direct_pixel_projection::original_connector_direction(r,first,second)?;return Some(if direction{"directed_source_connection"}else{"source_connection"});}
+  if is_raw{let direction=crate::cognition::workspace::visual_context_graph::original_connector_direction(r,first,second)?;return Some(if direction{"directed_source_connection"}else{"source_connection"});}
   if !directional(r){return None;}
  }match r["relation"].as_str()?{
     "sourceConnection"=>Some(if directional(r){"directed_source_connection"}else{"source_connection"}),

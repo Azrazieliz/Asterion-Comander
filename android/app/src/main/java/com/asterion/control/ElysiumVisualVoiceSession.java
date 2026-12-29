@@ -108,6 +108,14 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     }
     private void post(Runnable action){ui.post(()->{if(!closed)action.run();});}
     boolean active(){return runtime!=null||pending!=null;}
+    String selectedInputLanguage(){return lease.foregroundInputLanguage(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app)));}
+    void chooseInputLanguage(NativeVoiceKernelEngine.ActiveBinding selected){
+        if(closed||selected==null||!lease.current()||runtime!=null||pending!=null||!lease.chooseForegroundInputLanguage(selected.language()))return;
+        // Choosing a locale is not microphone consent. Start talking again
+        // only after the owner explicitly presses the existing control;
+        // start() independently reopens the exact current signed binding.
+        view.state("Input language: "+java.util.Locale.forLanguageTag(selected.language()).getDisplayName()+". The same conversation remains available. Start talking when ready.");
+    }
     void start(){
         if(closed||runtime!=null||pending!=null)return;
         if(synthesisCandidate!=null&&!synthesisCandidate.current()){synthesisCandidate.close();synthesisCandidate=null;view.state("The character voice source changed. Select a current source or explicitly start with generic voice.");return;}
@@ -116,11 +124,12 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         long startToken=dialogueGeneration.incrementAndGet();
         pending=work.submit(()->{
             NativeVoiceKernelEngine.ActiveBinding current=null;
-            try{current=NativeVoiceKernelEngine.activeBinding();if(!current.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app))))current=null;}catch(Exception|LinkageError unavailable){}
+            try{current=NativeVoiceKernelEngine.activeBinding(selectedInputLanguage());}catch(Exception|LinkageError unavailable){}
             NativeVoiceKernelEngine.ActiveBinding selected=current;
             post(()->{
                 if(dialogueGeneration.get()!=startToken)return;
                 pending=null;if(!visible()||!microphone.canBegin())return;
+                if(selected!=null&&!selected.language().equals(selectedInputLanguage())){start();return;}
                 if(selected==null){view.state("No accepted local speech model is available for this language. Continue with text.");return;}
                 try{
                     binding=selected;capture=microphone.turnCapture(true);continuity.arm(lease,binding);
@@ -175,7 +184,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 view.state(actual.awaitingResources()?"Original source analysis awaits a current resource grant.":actual.label().isBlank()?"Understanding the original utterance and scene…":actual.label());
             });
             try{
-                if(resume&&!binding.equals(NativeVoiceKernelEngine.activeBinding()))throw new SecurityException("accepted speech binding changed before source resume");
+                if(resume&&!binding.equals(NativeVoiceKernelEngine.activeBinding(binding.language())))throw new SecurityException("accepted speech binding changed before source resume");
                 JSONObject result=resume?lease.resume(stop,engine,observer):lease.askVoice(input,actualPcm,acousticRevision,interruption,stop,engine,observer,accepted);
                 if(result!=null){
                     ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();fulfilled=shown.objectiveComplete();if(result.optJSONObject("actualResumedLiveObservationRevision")!=null)objectiveState+=(objectiveState.isBlank()?"":" · ")+"Re-evaluated the original question using the newer authorized preview.";if(AssistantNativeSpeech.distinctConditionalAcousticMeaning(result))objectiveState+=(objectiveState.isBlank()?"":" · ")+"Distinct conditional acoustic readings; answering the accepted transcript.";
@@ -271,14 +280,25 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 // miss the owner's first words after an explicit interruption.
                 // The preceding device teardown is already confirmed above.
                 if(!continuity.claim(ticket,lease,binding,visible()&&microphone.canBegin())||synthesisCandidate!=null&&!synthesisCandidate.current()){stop();view.state("The selected source or character voice changed. Microphone closed.");return;}
+                if(!binding.language().equals(selectedInputLanguage())){rebindSelectedInputLanguage();return;}
                 try{begin();if(retryAcoustics)view.heard("I didn’t catch that reliably. Please repeat it.");}catch(RuntimeException changed){stop();view.state("The next local utterance could not open.");}
             }
         }
     }
+    /** An explicit change of the owner's input-language setting can change
+     * the selected signed recognizer, not the identity of this conversation.
+     * An already forming answer is allowed to finish; an uncompleted old
+     * microphone turn is retired before asking the new accepted binding. */
+    private void rebindSelectedInputLanguage(){
+        if(closed||runtime==null||!visible())return;
+        stopInternal(false);view.state("Switching to the owner-selected input language in this conversation…");
+        if(visible()&&microphone.canBegin())start();else view.state("Previous microphone closure is not confirmed. Start only after Android microphone access is available.");
+    }
     private void monitor(){
         if(closed||runtime==null)return;
-        boolean current=false;try{current=visible()&&binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app)));}catch(RuntimeException revoked){}
+        boolean current=false;try{current=visible();}catch(RuntimeException revoked){}
         if(!current||synthesisCandidate!=null&&!synthesisCandidate.current()){stop();view.state("Visual voice session retired with the foreground, source, or selected character voice.");return;}
+        if(runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&!binding.language().equals(selectedInputLanguage())){rebindSelectedInputLanguage();return;}
         if(runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&runtime.status().microphoneActive())lease.observeVoicePreview(epoch);
         if(pausedReply!=null&&!lease.resumeAvailable()){PausedReply retired=pausedReply;pausedReply=null;view.resumable(false);retired.reply().failed("original_source_checkpoint_revoked");return;}
         ui.postDelayed(monitor,150);

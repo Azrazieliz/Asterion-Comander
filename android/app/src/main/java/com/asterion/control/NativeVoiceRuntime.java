@@ -87,6 +87,10 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     private final ExecutorService work;
     private final ExecutorService cancellation;
     private final NativeVoicePlayback playback;
+    // Source receipts can survive replacement of a particular runtime inside
+    // one authorized dialogue. Turn identity must not restart at one when a
+    // selected input language or audio route changes.
+    private static final java.util.concurrent.atomic.AtomicLong HOST_TURN_EPOCH=new java.util.concurrent.atomic.AtomicLong();
     private long epoch, playbackEpoch, queuedInputSamples, notification, retiringEpoch;
     private int inputChannels,inputRate;
     private long observedPrefixFrames;
@@ -529,7 +533,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             if(retiringEpoch!=0)throw new IllegalStateException("Previous audio device teardown is still in progress");
             if (listenerFailed) throw new IllegalStateException("Voice callback delivery unavailable; recreate the host binding before restarting");
             if (captureUncertain) throw new IllegalStateException("Microphone stop is unverified; device recovery required");
-            epoch++; completedExpressionEpoch=0;completedExpressionReceipt=null; language = selectedLanguage; reason = ""; replyOrigin = "none";
+            epoch=HOST_TURN_EPOCH.updateAndGet(value->Math.addExact(value,1L)); completedExpressionEpoch=0;completedExpressionReceipt=null; language = selectedLanguage; reason = ""; replyOrigin = "none";
             ended = false; pendingReply = false; queuedInputSamples = 0; nativeId = null; playbackEpoch = 0; inputSource = null;
             return epoch;
         }

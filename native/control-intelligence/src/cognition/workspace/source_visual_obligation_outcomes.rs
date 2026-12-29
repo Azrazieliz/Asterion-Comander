@@ -47,7 +47,7 @@ fn identity(scene:&Value,id:&str,live:&BTreeSet<String>)->Option<Value>{
  Some(json!({"actualOriginalSourceOccurrenceId":id,"actualSourceOccurrenceDigest":digest(&body),"actualOriginalSourceRoot":root,"actualOriginalSourceNode":o["sourceNode"],"actualOriginalSourceCoordinateScope":o["scope"],"actualOriginalProjectedBounds":o["normalizedBounds"],"actualOriginalSourceInterval":o["sourceInterval"],"actualExactOriginalSourceFactReferenceDigest":digest(&o["sourceFacts"]),"actualSourceObservationIdentityNotPhysicalObjectEquality":true}))
 }
 fn exact_span(s:&Interaction,v:&Value,clause:&Value,hash:&Value)->Option<(usize,usize)>{
- let (a,b)=span(v)?;let raw=s.text.get(a..b)?;if raw.is_empty()||clause!=raw||hash!=sha(raw){return None;}Some((a,b))
+ let (a,b)=span(v)?;let raw=s.text.get(a..b)?;if raw.is_empty()||clause!=raw||hash.as_str()!=Some(sha(raw).as_str()){return None;}Some((a,b))
 }
 fn atom_set(v:&Value)->Option<Vec<String>>{
  let rows=v.as_array()?;if rows.is_empty(){return None;}let mut out=Vec::new();for row in rows{let atom=serde_json::from_value::<Atom>(row.clone()).ok()?;if atom.validate(false).is_err(){return None;}out.push(atom.key());}out.sort();Some(out)

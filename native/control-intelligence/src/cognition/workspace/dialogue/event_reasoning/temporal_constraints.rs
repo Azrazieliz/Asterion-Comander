@@ -61,7 +61,7 @@ impl Snapshot{
   let pos=get(&self.direct,&a.predicate,left,right,false);let neg=get(&self.direct,&a.predicate,left,right,true);if proof["explicitContraryEvidence"]!=json!(if a.negative{pos}else{neg}){return Ok(false);}
   let mut inconsistent=false;let mut pos_verified=if pos.is_empty(){None}else{Some(*yes==receipts(pos))};let mut neg_verified=if neg.is_empty(){None}else{Some(*no==receipts(neg))};
   if matches!(a.predicate.as_str(),"event_before"|"event_overlap"){
-   let Some((&sa,&ea,&sb,&eb))=self.points.get(&(left.into(),false)).zip(self.points.get(&(left.into(),true))).zip(self.points.get(&(right.into(),false))).zip(self.points.get(&(right.into(),true))).map(|((sa,ea),(sb,eb))|(sa,ea,sb,eb))else{return Ok(false);};
+   let Some((&sa,&ea,&sb,&eb))=self.points.get(&(left.into(),false)).zip(self.points.get(&(left.into(),true))).zip(self.points.get(&(right.into(),false)).zip(self.points.get(&(right.into(),true)))).map(|((sa,ea),(sb,eb))|(sa,ea,sb,eb))else{return Ok(false);};
    inconsistent=[sa,ea,sb,eb].iter().any(|i|self.bad.contains(&self.component[*i]));
    if a.predicate=="event_before"{
     if pos_verified.is_none(){pos_verified=Some(if let Some(p)=self.calendar_order(left,right){*yes==p}else{self.check_path_or_absence(ea,sb,true,false,yes,c)?});}

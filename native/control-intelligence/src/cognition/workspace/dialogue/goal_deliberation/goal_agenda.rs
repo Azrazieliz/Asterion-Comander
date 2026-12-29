@@ -343,8 +343,8 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<
   }
  }
  if !updates.is_empty(){
-  let active=identity(&s.discourse[active_field(s)]).clone();
-  if let Some(r)=rows.iter().find(|r|identity(r)==&active){s.discourse[active_field(s)]=r.clone();}
+  let active_key=active_field(s);let active=identity(&s.discourse[active_key]).clone();
+  if let Some(r)=rows.iter().find(|r|identity(r)==&active){s.discourse[active_key]=r.clone();}
   write(s,&rows);s.answers["goalAgendaUpdates"]=json!(updates);
  }
  if remaining<budget{experience(s,"language.reassess-conversational-goals",budget.saturating_sub(remaining),Some(true),Value::Null);}

@@ -79,7 +79,7 @@ pub fn with_host_registry<T>(f:impl FnOnce(&mut Registry)->Result<T,String>)->Re
 pub fn host_registry_initialized()->bool{HOST_REGISTRY.get().is_some()}
 pub struct Registry{
     policy:TrustPolicy,snapshot:RevocationSnapshot,installed:BTreeMap<String,Installed>,
-    active:Option<String>,generation:u64,clock_high_water:u64,instance:Arc<()>,
+    active:Option<String>,selected_by_language:BTreeMap<String,String>,generation:u64,clock_high_water:u64,instance:Arc<()>,
 }
 impl Registry{
     /// persisted_snapshot is the host's independently retained last signed
@@ -98,7 +98,7 @@ impl Registry{
                 return Err("E_ACCEPTANCE_REVOCATION: snapshot rollback or equivocation".into());
             }
         }
-        Ok(Self{policy,snapshot,installed:BTreeMap::new(),active:None,generation:0,clock_high_water:clock,instance:Arc::new(())})
+        Ok(Self{policy,snapshot,installed:BTreeMap::new(),active:None,selected_by_language:BTreeMap::new(),generation:0,clock_high_water:clock,instance:Arc::new(())})
     }
     fn verify_snapshot(p:&TrustPolicy,r:&RevocationSnapshot,sig:&[u8;64],clock:u64)->Result<(),String>{
         if r.schema!=REVOCATIONS||r.evaluation_policy_sha256!=p.policy_sha256||r.sequence==0
@@ -128,6 +128,7 @@ impl Registry{
         self.advance_generation()?;self.snapshot=snapshot;
         self.installed.retain(|id,_|!self.snapshot.revoked_acceptance_ids.contains(id));
         if self.active.as_ref().is_some_and(|id|!self.installed.contains_key(id)){self.active=None;}
+        self.selected_by_language.retain(|_,id|self.installed.contains_key(id));
         Ok(())
     }
     pub fn clock_high_water(&self)->u64{self.clock_high_water}
@@ -165,13 +166,26 @@ impl Registry{
         let clock=self.current()?;
         let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
         if item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){return Err("E_ACCEPTANCE_REVOKED_OR_EXPIRED".into());}
-        self.advance_generation()?;self.active=Some(id.to_owned());Ok(())
+        let language=item.record.language.clone();
+        self.advance_generation()?;self.selected_by_language.clear();self.selected_by_language.insert(language,id.to_owned());self.active=Some(id.to_owned());Ok(())
     }
-    pub fn deactivate(&mut self)->Result<(),String>{self.advance_generation()?;self.active=None;Ok(())}
+    /// A separately trusted host may explicitly select several already
+    /// independently accepted language models. No request, candidate,
+    /// recognition outcome or preference can add an ID to this set. A
+    /// single-select retains its original replacement semantics.
+    pub fn select_language_set(&mut self,ids:&[String],primary:&str)->Result<(),String>{
+        let clock=self.current()?;if ids.is_empty()||ids.len()>MAX_INSTALLED||!ids.iter().any(|id|id==primary){return Err("E_ACCEPTANCE_SCOPE: explicit language selection and primary required".into());}
+        let mut selected=BTreeMap::new();for id in ids{let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
+            if item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){return Err("E_ACCEPTANCE_REVOKED_OR_EXPIRED".into());}
+            if selected.insert(item.record.language.clone(),id.clone()).is_some(){return Err("E_ACCEPTANCE_SCOPE: select one exact model per input language".into());}
+        }
+        self.advance_generation()?;self.active=Some(primary.to_owned());self.selected_by_language=selected;Ok(())
+    }
+    pub fn deactivate(&mut self)->Result<(),String>{self.advance_generation()?;self.active=None;self.selected_by_language.clear();Ok(())}
     fn check(&mut self,lease:&Lease)->Result<(),String>{
         let clock=self.current()?;
         if !Arc::ptr_eq(&self.instance,&lease.instance)||self.generation!=lease.generation
-            ||self.active.as_deref()!=Some(lease.id.as_str())
+            ||!self.selected_by_language.values().any(|id|id==&lease.id)
             ||self.snapshot.revoked_acceptance_ids.contains(&lease.id)
             ||self.installed.get(&lease.id).is_none_or(|i|i.record.valid_until<=clock){
             return Err("E_ACCEPTANCE_STALE: retired recognition lease".into());
@@ -180,13 +194,17 @@ impl Registry{
     /// Read only the independently installed and selected current acceptance.
     /// No candidate, preference, or request can create the registry or select
     /// a model through this query. The generation pins a subsequent open.
-    pub fn active_binding(&mut self)->Result<Value,String>{
+    pub fn active_binding(&mut self)->Result<Value,String>{self.active_language_binding(None)}
+    pub fn active_language_binding(&mut self,language:Option<&str>)->Result<Value,String>{
         let clock=self.current()?;
-        let id=self.active.as_ref().ok_or("E_ACCEPTANCE_MISSING")?;
+        let id=match language{Some(locale)=>self.selected_by_language.get(locale),None=>self.active.as_ref()}.ok_or("E_ACCEPTANCE_MISSING")?;
         let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
         if item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){
             return Err("E_ACCEPTANCE_REVOKED_OR_EXPIRED".into());
         }
+        self.binding_receipt(id,item)
+    }
+    fn binding_receipt(&self,id:&str,item:&Installed)->Result<Value,String>{
         let profile=Profile::from_id(&item.record.audio_profile)?;
         Ok(json!({"schema":"asterion.control.voice-active-binding/1","acceptanceId":id,
             "artifactSha256":item.record.artifact_sha256,"language":item.record.language,
@@ -195,13 +213,23 @@ impl Registry{
             "validUntil":item.record.valid_until.min(self.snapshot.valid_until),
             "microphoneAuthorized":false,"productionActivationGranted":false}))
     }
+    /// A read-only inventory of independently selected, current signed
+    /// input bindings. Installed but unselected candidates are not exposed.
+    pub fn selected_language_bindings(&mut self)->Result<Value,String>{
+        let clock=self.current()?;let mut selected=Vec::new();
+        for (locale,id) in &self.selected_by_language{let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
+            if item.record.language!=*locale{return Err("E_ACCEPTANCE_SCOPE: selected language binding differs".into());}
+            if item.record.valid_until>clock&&!self.snapshot.revoked_acceptance_ids.contains(id){selected.push(self.binding_receipt(id,item)?);}
+        }
+        Ok(json!({"schema":"asterion.control.voice-selected-language-bindings/1","generation":self.generation,"bindings":selected,"microphoneAuthorized":false,"productionActivationGranted":false}))
+    }
     pub fn binding_generation(&self)->u64{self.generation}
     /// Native recognition boundary, for a host that has independently granted
     /// this PCM stream. This API never opens a microphone. The host still owns
     /// capture authorization, session generation and cancellation.
     pub fn start(&mut self,language:&str,audio_profile:&str)->Result<AcceptedSession,String>{
         let clock=self.current()?;
-        let id=self.active.as_ref().ok_or("E_ACCEPTANCE_MISSING")?;
+        let id=self.selected_by_language.get(language).ok_or("E_ACCEPTANCE_MISSING")?;
         let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
         if item.record.language!=language||item.record.audio_profile!=audio_profile
             ||item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){

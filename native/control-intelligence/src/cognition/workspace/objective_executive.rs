@@ -1283,7 +1283,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     let diagnosis=gap_report(s,s.executive.as_ref().unwrap());
     let mut prior=contribution(s,None,local_complete);prior["actualGapBeforeAlternative"]=diagnosis; s.executive.as_mut().unwrap().original_contribution=Some(prior);
     if reconsider{
-        if objective_understanding::begin(s,false){s.objective_analysis["actualPriorPartialObjectiveEvidenceRetained"]=true;s.objective_analysis["actualGapBeforeAlternative"]=s.executive.as_ref().unwrap().original_contribution.as_ref().unwrap()["actualGapBeforeAlternative"].clone();selected(s,"common-native-objective-reconsideration");return Ok(());}
+        if objective_understanding::begin(s,false){s.objective_analysis["actualPriorPartialObjectiveEvidenceRetained"]=json!(true);s.objective_analysis["actualGapBeforeAlternative"]=s.executive.as_ref().unwrap().original_contribution.as_ref().unwrap()["actualGapBeforeAlternative"].clone();selected(s,"common-native-objective-reconsideration");return Ok(());}
         let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();restore(s,prior);return Ok(());
     }
     load_next(s)?;Ok(())

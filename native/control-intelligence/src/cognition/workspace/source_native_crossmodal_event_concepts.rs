@@ -5,6 +5,7 @@
 //! the episode context. Repeated independent schemas are symbolic retained
 //! competence, not a model score or an asserted physical cause.
 use super::*;
+#[path="source_native_functional_event_topology.rs"] mod functional_topology;
 const KEY:&str="nativeCrossModalEventConceptExperience";
 const VERSION:&str="asterion.control.native-cross-modal-event-concept-experience/1";
 type Premise=(Atom,Vec<SourceRef>,Value);
@@ -132,9 +133,9 @@ struct Example{identity:String,signature:String,projected_predicate:String,nativ
     // Older examples enforced distinct participant targets. Preserve
     // their identity; new learning records actual role co-reference
     // classes so new projections cannot merge/split those participants.
-    #[serde(default,skip_serializing_if="Vec::is_empty")]role_identity_classes:Vec<Vec<String>>}
+    #[serde(default,skip_serializing_if="Vec::is_empty")]role_identity_classes:Vec<Vec<String>>,#[serde(default,skip_serializing_if="Option::is_none")]topology:Option<functional_topology::Topology>}
 fn signature(p:&Projected)->String{fingerprint(&(&p.predicate,p.roles.keys().collect::<Vec<_>>(),&p.context))}
-fn example_id(e:&Example)->String{if !e.role_identity_classes.is_empty(){fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.projected_slots,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs,&e.role_identity_classes))}else if e.projected_slots.is_empty(){fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs))}else{fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.projected_slots,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs))}}
+fn example_id(e:&Example)->String{if let Some(t)=&e.topology{fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,&e.negative,&e.role_map,&e.context,&e.projected_slots,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs,&e.role_identity_classes,t))}else if !e.role_identity_classes.is_empty(){fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.projected_slots,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs,&e.role_identity_classes))}else if e.projected_slots.is_empty(){fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs))}else{fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.projected_slots,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs))}}
 fn independent(a:&Example,b:&Example)->bool{a.episode!=b.episode&&a.clock_scope!=b.clock_scope&&a.roots.is_disjoint(&b.roots)&&a.pins.is_disjoint(&b.pins)}
 fn role_classes(e:&Example)->Vec<Vec<String>>{
     if e.role_identity_classes.is_empty(){e.role_map.keys().map(|r|vec![r.clone()]).collect()}else{e.role_identity_classes.clone()}
@@ -149,7 +150,7 @@ fn identity_compatible(p:&Projected,e:&Example)->bool{
         if !groups.insert(slot)||class.iter().any(|r|e.role_map.get(r).and_then(|r|p.roles.get(r))!=Some(slot)){return false;}
     }true
 }
-fn valid_example(e:&Example,live:&Live)->bool{e.identity==example_id(e)&&valid_roles(e)&&!e.roots.is_empty()&&!e.pins.is_empty()&&live.all(&e.refs)}
+fn valid_example(e:&Example,live:&Live)->bool{e.identity==example_id(e)&&valid_roles(e)&&!e.roots.is_empty()&&!e.pins.is_empty()&&live.all(&e.refs)&&e.topology.as_ref().is_none_or(|t|functional_topology::valid_topology(t,e,live))}
 fn retained(s:&Interaction,live:&Live)->Vec<Example>{
     let state=&s.discourse[KEY];if state["schema"]!=VERSION||state["digest"]!=fingerprint(&state["examples"]){return vec![];}
     state["examples"].as_array().into_iter().flatten().filter_map(|r|serde_json::from_value::<Example>(r.clone()).ok()).filter(|e|valid_example(e,live)).collect()
@@ -268,7 +269,7 @@ fn map_event(scene:&Scene,p:&Projected,f:&Value,selected:&BTreeMap<String,Vec<&R
     let example=if reusable{
         let mut e=Example{identity:String::new(),signature:signature(p),projected_predicate:p.predicate.clone(),native_predicate:predicate.into(),
             negative,role_map,context:p.context.clone(),projected_slots:p.roles.keys().cloned().collect(),episode:p.episode.clone(),clock_scope:p.scope.clone(),
-            roots:roots(&refs).into_iter().collect(),pins,refs:refs.clone(),role_identity_classes:classes.clone()};
+            roots:roots(&refs).into_iter().collect(),pins,refs:refs.clone(),role_identity_classes:classes.clone(),topology:None};
         e.identity=example_id(&e);Some(e)
     }else{None};
     let witness=json!({"actualOriginalAttributedEventFrame":f,"actualOriginalProjectedEventOccurrenceId":p.id,
@@ -316,10 +317,13 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,attributed:&Value
     let projected=projected_frames(scene,&live,c)?;
     let mut out=Grounding{premises:BTreeMap::new(),receipt:Value::Null};
     let prior=retained(s,&live);
-    if projected.is_empty(){out.receipt=json!({"schema":VERSION,"actualRetainedSourceEventExamples":prior});return Ok(out);}
+    if projected.is_empty(){let models=functional_topology::surviving_models(functional_topology::saved(s),&prior);out.receipt=json!({"schema":VERSION,"actualRetainedSourceEventExamples":prior,"actualNativeFunctionalEventTopologyModels":models});return Ok(out);}
+    let mut model_work=work/6;work=work.saturating_sub(model_work);
+    let topology_models=functional_topology::fit_models(&prior,functional_topology::saved(s),&mut model_work,memory/4,c)?;
+    work=work.saturating_add(model_work);
     let frames=attributed["actualOriginalSourceMultiRoleEventFrames"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let mut examples=prior.clone();let mut seen=prior.iter().map(|e|e.identity.clone()).collect::<BTreeSet<_>>();
-    let mut mapping_rows=vec![];let mut transfer_rows=vec![];let mut temporal_rows=vec![];let mut deferred=0usize;
+    let mut mapping_rows=vec![];let mut transfer_rows=vec![];let mut functional_rows=vec![];let mut temporal_rows=vec![];let mut deferred=0usize;
     let index=projected.iter().map(|p|(p.id.as_str(),p)).collect::<BTreeMap<_,_>>();
     let mut worlds=joint["actualCompetingWholeSceneInterpretations"].as_array().cloned().unwrap_or_default();
     if worlds.is_empty(){worlds.push(json!({"conditionalSceneInterpretationId":"measured-source-only","actualConditionalMeaningAssignments":[],"actualConditionalSourceRecurrenceAssignments":[]}));}
@@ -333,7 +337,7 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,attributed:&Value
         let selected=selected_references(&world);
         let selected_h=world["actualConditionalMeaningAssignments"].as_array().into_iter().flatten().filter_map(|r|r["conditionalChosenSemanticHypothesisId"].as_str()).collect::<BTreeSet<_>>();
         let mut local=work/world_count.max(1);world_count=world_count.saturating_sub(1);let before=local;let Some(selected)=selected_role_index(scene,&selected,&live,&mut local)else{deferred+=1;work=work.saturating_sub(before.saturating_sub(local));continue;};
-        let mut mappings=Vec::<Mapping>::new();let mut unresolved_sources=BTreeSet::new();let mut unresolved_projected=BTreeSet::new();
+        let mut topologies=BTreeMap::<String,functional_topology::Topology>::new();let mut mappings=Vec::<Mapping>::new();let mut unresolved_sources=BTreeSet::new();let mut unresolved_projected=BTreeSet::new();
         for f in frames.iter().filter(|f|f["actualAnchorSemanticHypothesisId"].as_str().is_some_and(|id|selected_h.contains(id))){
             for p in &projected{
                 stop(c)?;if local==0{deferred+=1;break;}local-=1;
@@ -354,7 +358,7 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,attributed:&Value
         let mut counts=BTreeMap::<String,BTreeSet<String>>::new();for m in &mappings{counts.entry(m.source_event.clone()).or_default().insert(m.projected.clone());}
         let mut projected_meanings=BTreeMap::<String,BTreeSet<String>>::new();for m in &mappings{projected_meanings.entry(m.projected.clone()).or_default().insert(fingerprint(&(&m.native_predicate,m.negative,&m.roles)));}
         let mut unique=BTreeMap::<String,Mapping>::new();let mut interpreted=BTreeSet::new();
-        for m in mappings{
+        for mut m in mappings{
             let qualified=counts.get(&m.source_event).is_some_and(|v|v.len()==1)&&projected_meanings.get(&m.projected).is_some_and(|v|v.len()==1)&&local>0&&!unresolved_sources.contains(&m.source_event)&&!unresolved_projected.contains(&m.projected);
             let row=json!({"actualSceneInterpretationId":wid,"actualConditionalEventMappingQualified":qualified,"actualOriginalCrossModalNativeEventMapping":m.witness});
             let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);
@@ -362,6 +366,15 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,attributed:&Value
             native_bytes+=cost;mapping_rows.push(row);
             if !qualified{continue;}
             let p=index[m.projected.as_str()];
+            if m.example.is_some()&&!topologies.contains_key(&p.id){
+                let t=functional_topology::acquire(scene,p,&index,&selected,&live,&mut local,c)?;
+                topologies.insert(p.id.clone(),t);
+            }
+            if let(Some(e),Some(t))=(m.example.as_mut(),topologies.get(&p.id).filter(|t|functional_topology::usable(t))){
+                e.refs=canonical(e.refs.iter().cloned().chain(functional_topology::topology_refs(t).iter().cloned()).collect());
+                e.roots=roots(&e.refs).into_iter().collect();e.pins.extend(functional_topology::topology_pins(t).clone());
+                e.topology=Some(t.clone());e.identity=example_id(e);
+            }
             let witness=json!({"actualNativeCrossModalOriginalEventMeaningGrounding":m.witness,"actualNativeCrossModalEventConceptExampleId":m.example.as_ref().map(|e|&e.identity),"actualOriginalProjectedEventOccurrenceId":p.id,"conditionalOriginalEventMeaningNotPhysicalEvent":true});
             offer(&mut out,wid,&p.scope,atom("event_relation",vec![json!(p.id),json!(m.native_predicate)],m.negative),m.refs.clone(),witness.clone());
             for(role,target)in &m.roles{offer(&mut out,wid,&p.scope,atom("event_argument",vec![json!(p.id),json!(role),json!(target)],false),m.refs.clone(),witness.clone());}
@@ -373,7 +386,30 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,attributed:&Value
         // the current interpretation for both schema creation and transfer.
         for p in projected.iter().filter(|p|!interpreted.contains(&p.id)&&!projected_meanings.contains_key(&p.id)&&!unresolved_projected.contains(&p.id)){
             if local==0{deferred+=1;break;}local-=1;
-            let sig=signature(p);let Some(patterns)=generalizations(p,&prior,&mut local,c)?else{deferred+=1;break;};if patterns.is_empty(){continue;}
+            let sig=signature(p);let Some(patterns)=generalizations(p,&prior,&mut local,c)?else{deferred+=1;break;};
+            // Held-functional inference can transfer a native event concept
+            // across a genuinely new observer primitive through its actual
+            // time-ordered participant topology.
+            let mut functional=vec![];
+            if !topology_models.is_empty(){
+                if !topologies.contains_key(&p.id){let t=functional_topology::acquire(scene,p,&index,&selected,&live,&mut local,c)?;topologies.insert(p.id.clone(),t);}
+                if let Some(t)=topologies.get(&p.id){functional=functional_topology::predictions(p,t,&topology_models,&prior,&mut local,c)?;}
+            }
+            if !functional.is_empty(){
+                let outcomes=functional.iter().map(|(pred,neg,map,_,row)|fingerprint(&(pred,neg,map,&row["actualDistinctOriginalParticipantCoReferenceClasses"]))).collect::<BTreeSet<_>>();
+                let legacy_compatible=patterns.iter().all(|(pred,neg,map,_,_)|functional.iter().any(|(q,n,m,_,_)|q==pred&&n==neg&&m==map));
+                let qualified=outcomes.len()==1&&legacy_compatible&&local>0;
+                let row=json!({"actualSceneInterpretationId":wid,"actualCurrentOriginalProjectedEventOccurrence":p.id,"actualHeldQualifiedFunctionalEventAlternatives":functional.iter().map(|x|&x.4).collect::<Vec<_>>(),"actualFunctionalEventMeaningCompatibleWithExistingSourcePatternAlternatives":legacy_compatible,"conditionalNewIndependentSourceEventMeaningQualified":qualified,"actualOriginalSemanticTransferCrossesUnseenProjectedObserverPrimitive":true,"physicalActionOrCauseEstablished":false});
+                let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);
+                if native_bytes.saturating_add(cost)>memory{deferred+=1;continue;}
+                native_bytes+=cost;functional_rows.push(row.clone());
+                if !qualified{continue;}
+                let (pred,negative,map,refs,witness)=&functional[0];
+                offer(&mut out,wid,&p.scope,atom("event_relation",vec![json!(p.id),json!(pred)],*negative),refs.clone(),witness.clone());
+                for(role,slot)in map{if let Some(id)=p.roles.get(slot){offer(&mut out,wid,&p.scope,atom("event_argument",vec![json!(p.id),json!(role),json!(id)],false),refs.clone(),witness.clone());}}
+                continue;
+            }
+            if patterns.is_empty(){continue;}
             let exact=patterns.iter().filter(|(_,_,_,examples,proof)|proof["actualOriginalCompetingEventMeaningExamples"].as_array().is_some_and(Vec::is_empty)&&examples.iter().filter(|e|e.signature==sig).any(|a|examples.iter().filter(|e|e.signature==sig).any(|b|independent(a,b)))).collect::<Vec<_>>();
             let chosen=if exact.is_empty(){patterns.iter().collect::<Vec<_>>()}else{exact};
             let outcomes=chosen.iter().map(|(p,n,m,_,proof)|fingerprint(&(p,n,m,&proof["actualRequiredNativeParticipantCoReferenceClasses"]))).collect::<BTreeSet<_>>();
@@ -413,9 +449,12 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,attributed:&Value
         if acquisition_complete&&world_ids==all_world_ids&&seen.insert(example.identity.clone()){examples.push(example);}
         else{deferred+=1;}
     }
-    while !examples.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(examples))?.saturating_mul(2)>memory/2{examples.remove(0);deferred+=1;}
+    let protected=functional_topology::protected_examples(&topology_models);
+    while !examples.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(examples))?.saturating_mul(2)>memory/2{
+        if let Some(i)=examples.iter().position(|e|!protected.contains(&e.identity)){examples.remove(i);deferred+=1;}else{deferred+=1;break;}
+    }
     out.receipt=json!({"schema":VERSION,"actualOriginalCrossModalEventMappings":mapping_rows,"actualNativeEventConceptTransferAlternatives":transfer_rows,
-        "actualSourceReportedInterEventAndProjectedTemporalContext":temporal_rows,"actualRetainedSourceEventExamples":examples,
+        "actualSourceReportedInterEventAndProjectedTemporalContext":temporal_rows,"actualRetainedSourceEventExamples":examples,"actualNativeFunctionalEventTopologyModels":topology_models,"actualNativeHeldFunctionalEventTopologyTransfers":functional_rows,
         "actualDeferredSourceEventConceptWork":deferred,"actualNoAdditionalCaptureOrPhysicalCausalTruthEstablished":true});
     Ok(out)
 }
@@ -424,7 +463,7 @@ pub(super) fn remember(s:&mut Interaction,state:&Value){
     if state["schema"]!=VERSION{return;}
     let examples=&state["actualRetainedSourceEventExamples"];if !examples.is_array(){return;}
     if !s.discourse.is_object(){s.discourse=json!({});}
-    s.discourse[KEY]=json!({"schema":VERSION,"examples":examples,"digest":fingerprint(examples)});
+    s.discourse[KEY]=json!({"schema":VERSION,"examples":examples,"digest":fingerprint(examples),"actualNativeFunctionalEventTopologyModels":state["actualNativeFunctionalEventTopologyModels"]});
 }
 
 pub(super) fn statements(v:&Value)->Vec<String>{
@@ -443,6 +482,9 @@ pub(super) fn statements(v:&Value)->Vec<String>{
         if let Some(p)=r["actualCompetingIndependentSourceEventConcepts"][0]["actualConditionalNativeEventPredicate"].as_str(){
             out.push(format!("Independent earlier source episodes support the conditional event concept ‘{}’ for the current matching projected structure. This does not establish the physical action.",p.replace('_'," ")));
         }
+    }
+    for r in v["actualNativeHeldFunctionalEventTopologyTransfers"].as_array().into_iter().flatten().filter(|r|r["conditionalNewIndependentSourceEventMeaningQualified"]==true){
+        if let Some(p)=r["actualHeldQualifiedFunctionalEventAlternatives"][0]["actualConditionalNativeEventPredicate"].as_str(){out.push(format!("The current projected event uses an observer primitive unseen by the retained functional-source model, but its actual ordered participant correspondence matches an independently held source concept of ‘{}’. This is conditional source interpretation, not a physical action or cause.",p.replace('_'," ")));break;}
     }
     out
 }

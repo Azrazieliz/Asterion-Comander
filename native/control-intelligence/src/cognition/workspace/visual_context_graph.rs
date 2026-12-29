@@ -71,6 +71,7 @@ pub(super) mod source_native_recording_frame_projection;
 #[path="source_native_highres_recording_projection.rs"] pub(super) mod source_native_highres_recording_projection;
 pub(super) fn original_source_prose_content(o:&Value)->bool{source_unified_scene::original_source_prose_content(o)}
 pub(super) fn source_cue_can_name(o:&Value,cue:&Value)->bool{source_unified_scene::source_cue_can_name(o,cue)}
+pub(super) fn original_connector_direction(relation:&Value,first:&Value,second:&Value)->Option<bool>{source_direct_pixel_projection::original_connector_direction(relation,first,second)}
 #[path="source_unified_artifact_scene.rs"]
 mod source_unified_artifact_scene;
 #[path="source_native_analysis_agenda.rs"] mod source_native_analysis_agenda;

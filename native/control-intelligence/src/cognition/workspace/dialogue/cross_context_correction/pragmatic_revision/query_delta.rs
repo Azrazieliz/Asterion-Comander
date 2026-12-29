@@ -8,7 +8,7 @@ fn dependencies(prior:&Value,old:&[Atom],new:&[Atom])->Result<Value,String>{
  let original=&prior["actualOriginalReferenceMeaningDependencies"];if original.is_null(){return Ok(Value::Null);}
  let fields=original.as_object().ok_or("E_SCOPE: original inquiry reference receipts")?;let mut retained=serde_json::Map::new();
  for(field,rows)in fields{if !matches!(field.as_str(),"sourcePragmaticRoleReferences"|"multilingualDiscourseReferences"){return Err("E_SCOPE: unrecognized original reference obligation".into());}let mut surviving=vec![];
-  for row in rows.as_array().ok_or("E_SCOPE: original inquiry reference occurrences")?{let entity=&row["entity"];if !entity.is_string()||!occurs(old,entity)&&!contains(&prior["excludedBinding"],entity){return Err("E_INTEGRITY: original reference has no original operand") .into();}
+  for row in rows.as_array().ok_or("E_SCOPE: original inquiry reference occurrences")?{let entity=&row["entity"];if !entity.is_string()||!occurs(old,entity)&&!contains(&prior["excludedBinding"],entity){return Err("E_INTEGRITY: original reference has no original operand".into());}
    // A selected source occurrence is dropped only when its entity has
    // disappeared entirely from the revised inquiry. If the entity appears
    // elsewhere, its original proof cannot be silently discarded.
@@ -33,7 +33,7 @@ pub(super) fn construct(prior:&Value,new:Vec<Atom>,changed:&[(usize,usize)])->Re
 pub(super) fn validate(s:&Interaction,prior:&Value,revised:&Value,changed:&Value)->Result<bool,String>{
  let changes=decode::<Vec<(usize,usize)>>(changed,"selected exact inquiry role occurrences")?;let atoms=decode::<Vec<Atom>>(&revised["atoms"],"revised original native inquiry")?;let expected=construct(prior,atoms,&changes)?;
  if &expected!=revised{return Err("E_INTEGRITY: revised inquiry changed non-selected semantic metadata or reference lineage".into());}
- Ok(super::super::super::question_reassessment::references_live(s,&expected))
+ Ok(super::super::super::discourse_purpose::original_query_references_live(s,&expected))
 }
 /// The query descriptor is a retained proof contract; ordinary meaning
 /// stores selected source occurrence receipts in its existing fields.
@@ -50,7 +50,7 @@ pub(super) fn selected_references(s:&Interaction,meaning:&mut Value,witness:&Val
   for field in ["actualOriginalFragmentNominalRoleWitness","actualOriginalFragmentPronounRoleWitness","actualNativeSourceRoleReference","actualSelectedNominalRoleWitness"]{let source=&w[field];if !source.is_object()||!source["entity"].is_string()||!occurs(&atoms,&source["entity"]){continue;}
    let mut row=source.clone();let field=if row["actualSourceOccurrenceIdentity"].is_string(){if confirmed&&row["evidence"].is_object(){if row["evidence"]["actualReferenceRequiresExplicitChoice"]==true{row["evidence"]["actualOwnerConfirmedSourceOccurrenceReference"]=json!(true);}if row["evidence"]["actualSourceDescriptionBinding"].is_object(){row["evidence"]["actualOwnerConfirmedDescriptionReference"]=json!(true);}}"multilingualDiscourseReferences"}
     else if row["actualOccurrenceIdentity"].is_string(){if confirmed&&row["actualReferenceRequiresExplicitChoice"]==true{row["actualOwnerConfirmedSourceOccurrenceReference"]=json!(true);}"sourcePragmaticRoleReferences"}else{continue;};
-   let rows=refs.entry(field.into()).or_insert_with(||json!([])).as_array_mut().ok_or("E_SCOPE: selected replacement reference rows")?;if !rows.contains(&row){rows.push(row);}
+   let rows=refs.entry(field).or_insert_with(||json!([])).as_array_mut().ok_or("E_SCOPE: selected replacement reference rows")?;if !rows.contains(&row){rows.push(row);}
   }
   if let Some(inner)=w.get("actualCurrentFragmentSourceRole").filter(|v|v.is_object()){pending.push(inner);}
  }

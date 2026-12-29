@@ -272,7 +272,10 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
         "voice.sequence.profile"=>Ok(super::sequence::contract()),
         "voice.scorer.profile"=>Ok(json!({"frontend":scorer::frontend_contract(),"frontendSha256":scorer::frontend_sha256(),
             "mechanism":scorer::MECHANISM,"recognitionAcquired":false,"requires":"authorized-aligned-PCM-fit-and-independent-human-evaluation"})),
-        "voice.accepted.active"=>temporal_admission::with_host_registry(|registry|registry.active_binding()),
+        "voice.accepted.active"=>temporal_admission::with_host_registry(|registry|{
+            match q.get("language"){None=>registry.active_binding(),Some(v)=>registry.active_language_binding(Some(v.as_str().ok_or("E_ACCEPTANCE_SCOPE: exact selected input language required")?))}
+        }),
+        "voice.accepted.selectedLanguages"=>temporal_admission::with_host_registry(|registry|registry.selected_language_bindings()),
         "voice.open"|"voice.openAccepted"=>{
             let source_rate=bounded(q,"sampleRate",16000,8000,96000)? as u32;
             let source_channels=bounded(q,"channels",1,1,2)? as u16;

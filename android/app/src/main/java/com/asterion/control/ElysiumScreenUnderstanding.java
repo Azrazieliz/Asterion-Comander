@@ -255,6 +255,11 @@ final class ElysiumScreenUnderstanding {
             check(cancelled);if(decodedRaster==null||!pin.equals(decodedRasterPin))return null;try{return decodedRaster.clone();}catch(OutOfMemoryError unavailable){return null;}
         }
         private volatile boolean closed;
+        // Explicit input-language choice for this foreground conversation,
+        // not an account preference and not model activation authority.
+        private String selectedForegroundInputLanguage;
+        synchronized String foregroundInputLanguage(String fallback){return selectedForegroundInputLanguage==null?fallback:selectedForegroundInputLanguage;}
+        synchronized boolean chooseForegroundInputLanguage(String selected){if(!current()||selected==null||!selected.matches("[a-z]{2,8}"))return false;selectedForegroundInputLanguage=selected;return true;}
         private JSONObject reviewed,discourse;
         private String lastCommittedUtteranceSource;
         synchronized JSONObject currentVoicePrefixContext(){revalidateCharacterKnowledge();if(!current()||discourse==null)return null;if(retiredSourceRoots.isEmpty())return discourse;JSONArray deps=discourse.optJSONArray("sourceDependencies");if(deps==null)return null;for(int i=0;i<deps.length();i++)if(retiredSourceRoots.contains(deps.optString(i)))return null;return discourse;}
@@ -404,12 +409,18 @@ final class ElysiumScreenUnderstanding {
             return NexusLibraryProtocol.hash(formingVoice.text().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
         synchronized void unmarkInterruptedVoiceInput(long epoch){if(interruptedVoice!=null&&interruptedVoice.pcm().epoch()==epoch){interruptedVoice=null;interruptedNativeFrontier=null;}}
-        private JSONObject voiceRequest(String invocation,String text)throws Exception{
-            return new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation).put("text",text).put("language","auto").put("project","Control").put("conversation_id","elysium-screen:"+frameIdentity);
+        private JSONObject voiceRequest(String invocation,String text,NativeVoiceMicrophone.AcceptedPcmReceipt pcm)throws Exception{
+            JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation).put("text",text).put("language","auto").put("project","Control").put("conversation_id","elysium-screen:"+frameIdentity);
+            // Actual accepted recognition locale is only a candidate for
+            // common meaning inference, not an instruction to force the
+            // conversation or reply language. Bind every derived original
+            // source identity consistently, including interrupted requests.
+            if(pcm!=null&&pcm.language()!=null&&pcm.language().matches("[a-z]{2,8}"))request.put("speechSourceLanguageHint",pcm.language());
+            return request;
         }
         private void retainInterruptedVoice(JSONObject previousInterruption)throws Exception{
             if(interruptedVoice==null||previousInterruption==null||!"forming-response".equals(previousInterruption.optString("actualNativeInterruptedHostStage"))||interruptedVoice.pcm().epoch()!=previousInterruption.optLong("actualPreviousHostVoiceTurnEpoch",-1))return;
-            FormingVoice prior=interruptedVoice;String utterance=ControlNativeCognition.transientSourceIdentity(voiceRequest(prior.invocation(),prior.text()));
+            FormingVoice prior=interruptedVoice;String utterance=ControlNativeCognition.transientSourceIdentity(voiceRequest(prior.invocation(),prior.text(),prior.pcm()));
             JSONObject source=null;
             for(JSONObject old:voiceSources.values()){JSONObject b=new JSONObject(old.getString("text"));if(utterance.equals(b.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").optString("actualNativeUtteranceSource"))){source=old;break;}}
             if(source==null){VoiceScope scope=prior.scope();if(scope.root()==null&&scope.generation()==generation&&scope.frozen()==frozenElapsed)scope=voiceScope();source=scope.source(prior.pcm(),prior.text(),utterance,prior.revision(),null,null);}
@@ -496,7 +507,7 @@ final class ElysiumScreenUnderstanding {
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -874,7 +885,7 @@ final class ElysiumScreenUnderstanding {
             // structural reader to reuse completed source-demand work.
             // Supplying timing metadata of a previously sampled endpoint
             // does not acquire further pixels or authorize a new capture.
-            String structureLease=null;String structureSource=ControlNativeCognition.transientSourceIdentity(voiceRequest(invocation,question));JSONObject existingWindow=null;
+            String structureLease=null;String structureSource=ControlNativeCognition.transientSourceIdentity(voiceRequest(invocation,question,voicePcm));JSONObject existingWindow=null;
             if(!resumeLiveObservation){synchronized(this){check(cancelled);String proposed=prepareSourceCache(cancelled);if(sourceCacheRegistered)structureLease=proposed;
                 if(structureLease!=null&&window!=null&&voicePcm!=null&&window.epoch()==voicePcm.epoch()&&window.last().capturedElapsedMs>=lastSemanticPreviewElapsed){
                     existingWindow=new JSONObject().put("schema","asterion.control.same-lease-existing-accepted-voice-preview-window/1").put("actualSourcePacketLease",structureLease)
@@ -917,7 +928,7 @@ final class ElysiumScreenUnderstanding {
                     admitPreviewComparison(compareCurrent(question,cancelled,window.first(),voicePcm,false),cancelled);
                 CaptureService.Frame endpoint=window==null?null:window.last();admitPreviewComparison(compareCurrent(question,cancelled,endpoint,voicePcm,window!=null&&concurrent),cancelled);
             }
-            JSONObject request=voiceRequest(invocation,question);
+            JSONObject request=voiceRequest(invocation,question,voicePcm);
             JSONObject prior;Set<String> priorTurns;Object activeTracking;
             synchronized(this){revalidateCharacterKnowledge();check(cancelled);retireTrackingIfRevoked();if(voicePcm!=null){
                 // If the owner explicitly interrupted native processing,

@@ -39,8 +39,20 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     record ActiveBinding(String id,String artifact,String language,String profile,int rate,int channels,long maximumSeconds,long generation,long validUntil) {}
     /** Dedicated read-only registry query. This does not select, install, or
      * make a model current. In particular there is no fallback to a candidate. */
-    static ActiveBinding activeBinding()throws Exception{
-        JSONObject r=NativeControlKernel.callVoiceHost(new JSONObject().put("operation","voice.accepted.active"));
+    static ActiveBinding activeBinding()throws Exception{return activeBinding(null);}
+    static ActiveBinding activeBinding(String selectedLanguage)throws Exception{
+        JSONObject query=new JSONObject().put("operation","voice.accepted.active");if(selectedLanguage!=null)query.put("language",selectedLanguage);
+        return decodeActiveBinding(NativeControlKernel.callVoiceHost(query),selectedLanguage);
+    }
+    static java.util.List<ActiveBinding> selectedLanguageBindings()throws Exception{
+        JSONObject r=NativeControlKernel.callVoiceHost(new JSONObject().put("operation","voice.accepted.selectedLanguages"));
+        if(!"asterion.control.voice-selected-language-bindings/1".equals(r.optString("schema"))||exactBoolean(r,"microphoneAuthorized")||exactBoolean(r,"productionActivationGranted"))throw new SecurityException("E_ACCEPTANCE_SCOPE: invalid selected language set");
+        long generation=unsignedInteger(r,"generation");JSONArray rows=r.getJSONArray("bindings");if(rows.length()>16)throw new SecurityException("E_ACCEPTANCE_SCOPE: selected language set extent");
+        java.util.ArrayList<ActiveBinding> selected=new java.util.ArrayList<>();java.util.HashSet<String> languages=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){ActiveBinding binding=decodeActiveBinding(rows.getJSONObject(i),null);if(binding.generation()!=generation||!languages.add(binding.language()))throw new SecurityException("E_ACCEPTANCE_SCOPE: selected language set generation or identity differs");selected.add(binding);}
+        return java.util.List.copyOf(selected);
+    }
+    private static ActiveBinding decodeActiveBinding(JSONObject r,String selectedLanguage)throws Exception{
         if(!"asterion.control.voice-active-binding/1".equals(r.getString("schema"))||
             exactBoolean(r,"microphoneAuthorized")||exactBoolean(r,"productionActivationGranted"))
             throw new SecurityException("E_ACCEPTANCE_SCOPE: invalid active binding");
@@ -48,7 +60,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         NativeVoiceKernelEngine checked=forAcceptedModel(id,artifact,language,profile);
         long rate=unsignedInteger(r,"sampleRate"),channels=unsignedInteger(r,"channels"),seconds=unsignedInteger(r,"maximumSeconds"),
             generation=unsignedInteger(r,"generation"),validUntil=unsignedInteger(r,"validUntil");
-        if(rate!=checked.acceptedBinding.rate()||channels!=checked.acceptedBinding.channels()||seconds<=0||
+        if(selectedLanguage!=null&&!selectedLanguage.equals(language)||rate!=checked.acceptedBinding.rate()||channels!=checked.acceptedBinding.channels()||seconds<=0||
             generation<=0||validUntil<=0||seconds>Long.MAX_VALUE/rate)
             throw new SecurityException("E_ACCEPTANCE_SCOPE: invalid active audio profile");
         return new ActiveBinding(id,artifact,language,profile,(int)rate,(int)channels,seconds,generation,validUntil);

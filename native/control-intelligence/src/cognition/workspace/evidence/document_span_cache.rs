@@ -23,7 +23,7 @@ impl<'a> Witnesses<'a>{fn new(s:&'a Interaction,source:&Source)->Self{
  for r in &s.knowledge.rules{if r.epistemic==Epistemic::Hypothesis&&r.sources.contains(&source.source_root){rules.entry(r.id.as_str()).or_insert_with(||Indexed::new(r));}}
  Self{facts,rules}
 }}
-fn same_source(row:&Value,source:&Source)->bool{let v=&row["sourceIdentity"];v[0]==source.source_root&&v[1]==source.source_revision&&v[2]==source.source_sha256&&v[3]==source.language}
+fn same_source(row:&Value,source:&Source)->bool{let v=&row["sourceIdentity"];v[0]==source.source_root&&v[1]==source.source_revision&&v[2]==source.source_sha256&&v[3]==json!(source.language)}
 fn identity(source:&Source,parser:&str)->Value{json!([source.source_root,source.source_revision,source.source_sha256,source.language,parser])}
 fn digest_row(row:&Value)->String{hash(&[&row["sourceIdentity"],&row["record"],&row["factDigestPins"],&row["ruleDigestPins"]])}
 fn verified<'a>(s:&'a Interaction,source:&Source,row:&Value,parser:&str,witnesses:&Witnesses<'a>)->Option<(Vec<Fact>,Vec<Rule>)>{

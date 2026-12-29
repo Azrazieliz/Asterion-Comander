@@ -250,6 +250,10 @@ fn collect_measured_bindings(scene:&Scene,registry:&SourceFormulaUnitRegistry,ou
  for r in scene.relations.values().filter(|r|r.status==Status::Conditional&&matches!(r.source_relation.as_str(),"source-conditional-chart-category-segment-membership"|"source-conditional-chart-series-segment-membership")&&!r.source_facts.is_empty()){
     memberships.entry(r.to.clone()).or_default().push(r);
  }
+ let mut counts=BTreeMap::<String,BTreeSet<String>>::new();
+ for r in scene.relations.values().filter(|r|r.status==Status::Conditional&&r.source_relation=="source-conditional-segment-calibrated-magnitude"&&!r.source_facts.is_empty()){
+  for edge in memberships.get(&r.from).into_iter().flatten(){counts.entry(edge.from.clone()).or_default().insert(r.from.clone());}
+ }
  let mut ticks=BTreeMap::<String,Option<(f64,Vec<SourceRef>)>>::new();let mut bytes=0u64;
  'charts:for r in scene.relations.values().filter(|r|r.status==Status::Conditional&&r.source_relation=="source-conditional-segment-calibrated-magnitude"&&!r.source_facts.is_empty()){
     stop(c)?;if !charge(work,1){out.complete=false;break;}let(Some(mark),Some(axis))=(scene.occurrences.get(&r.from),scene.occurrences.get(&r.to))else{continue;};if mark.scope!=axis.scope||mark.source_root!=axis.source_root{continue;}
@@ -270,7 +274,7 @@ fn collect_measured_bindings(scene:&Scene,registry:&SourceFormulaUnitRegistry,ou
     for(symbol,member,owner)in labels{if !charge(work,1){out.complete=false;break 'charts;}
         let mut source_refs=r.source_facts.clone();source_refs.extend(axis_refs.clone());source_refs.extend(mark.source_facts.clone());source_refs.extend(owner.source_facts.clone());let mut subjects=BTreeSet::from([mark.id.clone(),axis.id.clone(),owner.id.clone()]);
         if let Some(m)=member{source_refs.extend(m.source_facts.clone());subjects.extend([m.from.clone(),m.to.clone()]);}
-        let source_refs=refs(source_refs);let anchor=Anchor{ns:ns.clone(),source_refs,occurrences:subjects,conditional:true,witness:json!({"actualOriginalCalibratedSourceMeasurementRelationId":r.id,"actualOriginalMeasurementOccurrence":mark.id,"actualOriginalMeasurementAxisOccurrence":axis.id,"actualOriginalSourceQuantitySymbolOccurrence":owner.id,"actualOriginalQuantityMembershipRelation":member.map(|r|&r.id),"actualAdmittedMeasuredMarksSharingLabel":counts.get(&owner.id).copied().unwrap_or(1),"actualMeasuredSegmentNotUnobservedCategoryTotal":true,"actualOriginalMeasurementAttribute":measure,"actualExactPrintedAxisCalibration":cal,"actualOriginalCalibratedSourceMagnitudeNotPhysicalTruth":true})};
+        let source_refs=refs(source_refs);let anchor=Anchor{ns:ns.clone(),source_refs,occurrences:subjects,conditional:true,witness:json!({"actualOriginalCalibratedSourceMeasurementRelationId":r.id,"actualOriginalMeasurementOccurrence":mark.id,"actualOriginalMeasurementAxisOccurrence":axis.id,"actualOriginalSourceQuantitySymbolOccurrence":owner.id,"actualOriginalQuantityMembershipRelation":member.map(|r|&r.id),"actualAdmittedMeasuredMarksSharingLabel":counts.get(&owner.id).map_or(1,BTreeSet::len),"actualMeasuredSegmentNotUnobservedCategoryTotal":true,"actualOriginalMeasurementAttribute":measure,"actualExactPrintedAxisCalibration":cal,"actualOriginalCalibratedSourceMagnitudeNotPhysicalTruth":true})};
         let cost=crate::cognition::engineering::resident_bytes(&anchor.witness)?.saturating_mul(2).saturating_add(512);if bytes.saturating_add(cost)>memory{out.complete=false;continue;}bytes+=cost;
         out.bindings.push(Binding{symbol,anchor,lo:&value-&error,hi:&value+&error,unit:unit.into()});
     }

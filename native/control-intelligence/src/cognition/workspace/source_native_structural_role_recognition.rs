@@ -75,7 +75,7 @@ fn original_label_rows(scene:&Scene,s:&Interaction,structural:&Value,live:&Live<
  let mut out=Vec::new();
  for a in structural["actualConditionalSourceLabelRoleBindings"].as_array().into_iter().flatten(){
   let(Some(id),Some(label_id),Some(expected))=(a["actualConditionalStructuralTargetOccurrence"].as_str(),a["actualOriginalTextOccurrence"].as_str(),a["conditionalSourceLabel"].as_str())else{continue;};
-  let Some(o)=scene.occurrences.get(label_id)else{continue;};let Some(t)=text(o)else{continue;};
+  let Some(o)=scene.occurrences.get(label_id)else{continue;};let Some(t)=o.source_cues.iter().find(|q|label_key(&q.text)==expected&&source_role_identity::cue_can_name(o,q)&&(matches!(q.authority.as_str(),"original-document-text-geometry"|"exact-selected-serialized-source-text"|"attributed-original-document-text")||q.authority.contains("ocr-hypothesis")||q.authority=="native-source-recording-visual-text-recognition-hypothesis"))else{continue;};
   if label_key(&t.text)!=expected||!source_role_identity::cue_can_name(o,t){continue;}
   let Ok(mut r)=serde_json::from_value::<Vec<SourceRef>>(a["actualOriginalSourceFactReferences"].clone())else{continue;};r.extend(t.source_facts.clone());let r=proof(r);
   if !r.is_empty()&&r.iter().all(|r|live.valid(r)){out.push(Label{target:id.into(),origin:label_id.into(),phrase:expected.into(),source_text:t.text.clone(),refs:r,owner_attribution:None,owner_source:None,owner_utterance_digest:None});}

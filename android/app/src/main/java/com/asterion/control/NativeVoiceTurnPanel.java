@@ -153,8 +153,8 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         try{query.execute(()->{
             NativeVoiceKernelEngine.ActiveBinding found=null;String reason="";
             try{
-                found=NativeVoiceKernelEngine.activeBinding();
                 String selected=VoiceReplyPolicy.language(VoiceLanguageSettings.locale(owner));
+                found=NativeVoiceKernelEngine.activeBinding(selected);
                 if(!selected.equals(found.language())){found=null;reason="Selected language has no matching active accepted model.";}
             }catch(Exception|LinkageError unavailable){reason="No current independently accepted native speech binding is available.";}
             final NativeVoiceKernelEngine.ActiveBinding result=found;final String notice=reason;
@@ -268,8 +268,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         try{query.execute(()->{
             NativeVoiceKernelEngine.ActiveBinding found=null;
             try{
-                found=NativeVoiceKernelEngine.activeBinding();
-                if(!found.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(owner))))found=null;
+                found=NativeVoiceKernelEngine.activeBinding(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(owner)));
             }catch(Exception|LinkageError unavailable){found=null;}
             NativeVoiceKernelEngine.ActiveBinding current=found;
             ui.post(()->{

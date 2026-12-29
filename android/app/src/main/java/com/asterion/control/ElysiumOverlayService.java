@@ -699,6 +699,7 @@ public final class ElysiumOverlayService extends Service {
         start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText(lease.hasVisualObservation()?"Stopped. The selected screen remains available for a text or voice follow-up.":"Stopped. The foreground conversation remains available for a text or voice follow-up.");});
         sourceOptions.setOnClickListener(v->{
             session.pauseForSourceChange();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
+            labels.add("Input language · "+java.util.Locale.forLanguageTag(session.selectedInputLanguage()).getDisplayName());actions.add(()->chooseForegroundInputLanguage(ticket,lease,session,state::setText));
             if(lease.anchoredForeground()){if(lease.hasVisualObservation()){labels.add("Remove current screen observation");actions.add(()->{lease.detachVisualObservation();state.setText("Screen observation removed. The same foreground conversation remains available.");});}else{labels.add("Attach current authorized screen preview");actions.add(()->attachVisualToForeground(ticket,lease,session,state::setText));}}
             labels.add(session.sourceCandidateCurrent()?"Replace source-fitted generic voice candidate":"Select source-fitted generic voice candidate");
             actions.add(()->{
@@ -736,6 +737,20 @@ public final class ElysiumOverlayService extends Service {
             }).setNegativeButton("Close",null).create();
             sources.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);sources.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);sources.show();
         });
+    }
+    private void chooseForegroundInputLanguage(long ticket,ElysiumScreenUnderstanding.Lease lease,ElysiumVisualVoiceSession session,java.util.function.Consumer<String> state){
+        java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible();
+        if(!valid.getAsBoolean())return;state.accept("Reviewing current independently accepted input languages…");
+        try{screenTranslationWork.submit(()->{
+            java.util.List<NativeVoiceKernelEngine.ActiveBinding> choices;try{choices=NativeVoiceKernelEngine.selectedLanguageBindings();}catch(Exception|LinkageError unavailable){choices=java.util.List.of();}
+            final java.util.List<NativeVoiceKernelEngine.ActiveBinding> exact=choices;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                if(!valid.getAsBoolean())return;if(exact.isEmpty()){state.accept("No current independently selected native recognition language is available.");return;}
+                String[] labels=new String[exact.size()];int current=-1;for(int i=0;i<exact.size();i++){String locale=exact.get(i).language();java.util.Locale name=java.util.Locale.forLanguageTag(locale);labels[i]=name.getDisplayLanguage(name);if(locale.equals(session.selectedInputLanguage()))current=i;}
+                android.app.AlertDialog chooser=translationDialog().setTitle("Input language · current conversation").setSingleChoiceItems(labels,current,(d,i)->{d.dismiss();if(valid.getAsBoolean())session.chooseInputLanguage(exact.get(i));}).setNegativeButton("Cancel",null).create();
+                chooser.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);chooser.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);chooser.show();
+            });
+        });}catch(RuntimeException unavailable){state.accept("Native input language selection is unavailable.");}
     }
     private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){
         android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));

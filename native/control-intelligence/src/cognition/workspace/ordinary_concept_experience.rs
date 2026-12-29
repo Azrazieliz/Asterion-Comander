@@ -355,7 +355,7 @@ fn paired(s:&Interaction,sources:&Sources<'_>,existing:&BTreeMap<String,Value>,n
 pub(super) fn collect(s:&Interaction,already:&BTreeMap<String,Value>,pending:&mut serde_json::Map<String,Value>,mut budget:u64,c:&AtomicBool)->R<Vec<Value>>{
  if !s.discourse["nativeConceptHypotheses"].is_object(){pending.clear();return Ok(vec![]);}if budget==0{return Ok(vec![]);}
  let sources=Sources::new(s)?;let mut result=Vec::new();
- let paired_budget=if already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==STATE).map(|w|&w["artifactIdentity"]).collect::<BTreeSet<_>>().len()>=2{budget/3}else{0};
+ let paired_budget=if already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==STATE).filter_map(|w|w["artifactIdentity"].as_str()).collect::<BTreeSet<_>>().len()>=2{budget/3}else{0};
  budget=budget.saturating_sub(paired_budget);
 
  let current_bases=records(s).flat_map(|(key,r)|r["hypotheses"].as_array().into_iter().flatten().filter(|h|frozen_candidate(h)).map(move|h|basis(key,r,h))).collect::<BTreeSet<_>>();
