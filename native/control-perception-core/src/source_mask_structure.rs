@@ -7,6 +7,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 
 type R<T> = Result<T, String>;
 type Span = (usize, usize);
+#[path="source_mask_scale_space.rs"] mod source_mask_scale_space;
 const SCHEMA: &str = "asterion.control.original-membership-invariant-structure/1";
 const SHARED_SCHEMA:&str="asterion.control.exact-original-shared-membership-run-algebra/1";
 pub(super) fn shared_state(counts:[u64;4],outside:[u64;2])->&'static str{
@@ -215,12 +216,26 @@ pub(super) fn measure(rows: &[Vec<Span>], extent: [usize;2], bbox: [usize;4], ar
     Ok(out)
 }
 
+/// Extend the same exact closed membership measurement without invalidating
+/// its previously available topology when the scale-space work is deferred.
+pub(super) fn measure_with_scale_space(rows:&[Vec<Span>],extent:[usize;2],bbox:[usize;4],area:f64,center:[f64;2],source:&str,mask:&str,origin:[usize;4],budget:&mut u64,workspace:u64,cancel:&AtomicBool)->R<Map<String,Value>>{
+    let mut out=measure(rows,extent,bbox,area,center,cancel)?;
+    out.insert("actualOriginalMembershipDistanceBinding".into(),json!({"originalRasterSha256":source,"exactMaskSha256":mask,"originalCoordinateBounds":origin}));
+    let scale_space=if out["actualObserverMembershipTopologyClosedInObservedWindow"]==true {
+        let components=out["actualObserverMembershipConnectedComponentCount"].as_u64().ok_or("E_INTEGRITY: original closed topology component count")? as usize;
+        match source_mask_scale_space::measure_scale(rows,bbox,area as usize,components,&out["actualOriginalMembershipDistanceBinding"],budget,workspace,cancel){
+            Ok(v)=>v,Err(e) if e.starts_with("E_RESOURCE")=>json!({"schema":"asterion.control.original-mask-euclidean-thickness-scale-space/1","actualCompleteOriginalMembershipDistanceFieldEstablished":false,"state":"resource-deferred-original-mask-distance-allocation","actualResourceBlocker":e,"unknownScaleSpaceNotZeroStructure":true}),Err(e)=>return Err(e),
+        }
+    }else{json!({"schema":"asterion.control.original-mask-euclidean-thickness-scale-space/1","actualCompleteOriginalMembershipDistanceFieldEstablished":false,"state":"unresolved-open-original-observer-membership","unknownScaleSpaceNotZeroStructure":true})};
+    out.insert("actualOriginalMembershipDistanceFieldScaleSpace".into(),scale_space);Ok(out)
+}
+
 /// Reusable non-label structure representation for native acquisition and
 /// comparison. The input must be an exact original-scale closed mask receipt.
 /// Shape and topology remain separate; neither should be confused with color
 /// or a current semantic label in learned similarity or correspondence.
 #[derive(Clone, Debug)]
-pub struct InvariantProfile { topology: [f64;7], moments: [f64;7], higher:[f64;2] }
+pub struct InvariantProfile { topology: [f64;7], moments: [f64;7], higher:[f64;2], scale_space:Option<BTreeMap<String,f64>> }
 impl InvariantProfile {
     pub fn from_shape(shape: &Value) -> Option<Self> {
         if shape["actualOriginalMembershipInvariantStructureSchema"] != SCHEMA || shape["actualOriginalScaleMembership"] != true || shape["actualExactObserverMembershipNotConfirmedObjectOutline"] != true || shape["actualObserverMembershipTopologyClosedInObservedWindow"] != true { return None; }
@@ -237,7 +252,8 @@ impl InvariantProfile {
         for i in 0..7 { moments[i]=(n(&format!("actualObserverMembershipHuInvariant{}",i+1))?/scale[i]).asinh().tanh(); }
         let higher=[n("actualObserverMembershipRadialFourthMomentConcentration")?,n("actualObserverMembershipFourthAngularHarmonicPower")?];
         if higher[0]<0. || !(0.0..=1.0).contains(&higher[1]) { return None; }
-        Some(Self{topology,moments,higher:[(higher[0]-1.).tanh(),higher[1]]})
+        let scale_space=n("actualObserverMembershipPixelArea").filter(|a|*a>0.&&a.fract()==0.).and_then(|area|source_mask_scale_space::features(&shape["actualOriginalMembershipDistanceFieldScaleSpace"],&shape["actualObserverMembershipBounds"],&shape["actualOriginalMembershipDistanceBinding"],area as u64,components as u64));
+        Some(Self{topology,moments,higher:[(higher[0]-1.).tanh(),higher[1]],scale_space})
     }
     pub fn features(&self) -> BTreeMap<String,f64> {
         let mut f=BTreeMap::new();
@@ -245,6 +261,7 @@ impl InvariantProfile {
         for (i,&v) in self.moments.iter().enumerate() { f.insert(format!("composition:original-mask-invariant-moment:{}",i+1),v); }
         f.insert("composition:original-mask-radial-fourth-moment-concentration".into(),self.higher[0]);
         f.insert("composition:original-mask-fourth-angular-harmonic-power".into(),self.higher[1]);
+        if let Some(extra)=&self.scale_space {f.extend(extra.clone());}
         f
     }
     /// Independent topology and continuous shape differences. Reflection is

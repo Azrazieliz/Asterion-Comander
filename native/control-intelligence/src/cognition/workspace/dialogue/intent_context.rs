@@ -127,61 +127,112 @@ fn graph_links(rows:&[Value])->Vec<Value>{
 fn projection(m:&Value)->Option<query::Projection>{match m["act"].as_str()?{"query"=>Some(query::Projection::Bindings),"count-query"=>Some(query::Projection::DistinctCount),"alternative-query"=>Some(query::Projection::GroundedAlternatives),_=>None}}
 fn read_candidates(s:&Interaction)->Vec<Value>{
  let mut out=BTreeMap::new();
- let add=|out:&mut BTreeMap<String,Value>,m:&Value,w:&Value|{if projection(m).is_some()&&atoms(m).ok().is_some_and(|v|!v.is_empty()&&true){let key=json!([m["act"],m["atoms"],m["excludedBinding"]]).to_string();out.entry(key).or_insert(json!({"meaning":m,"originalWitness":{"sourceCoverage":w["completeSourceCoverage"],"surfaceReplayed":w["surfaceReplayed"],"originalStructureRank":w["originalStructureRank"],"sourceRoles":w["sourceRoles"],"sourceRoots":roots(w),"originalWitnessDigest":digest("control.source-intent-candidate-witness",w).ok()}}));}};
+ let add=|out:&mut BTreeMap<String,Value>,m:&Value,w:&Value|{if projection(m).is_some()&&atoms(m).ok().is_some_and(|v|!v.is_empty()&&true){let key=json!([m,digest("control.source-intent-candidate-witness",w).ok()]).to_string();out.entry(key).or_insert(json!({"meaning":m,"originalWitness":{"sourceCoverage":w["completeSourceCoverage"],"surfaceReplayed":w["surfaceReplayed"],"originalStructureRank":w["originalStructureRank"],"sourceRoles":w["sourceRoles"],"sourceRoots":roots(w),"originalWitnessDigest":digest("control.source-intent-candidate-witness",w).ok()}}));}};
  if s.discourse["pendingAcquiredMeaning"]["body"]["originalSource"]==s.source{for r in s.discourse["pendingAcquiredMeaning"]["body"]["choices"].as_array().into_iter().flatten(){let w=&r["interpretation"];if w["surfaceReplayed"]==true||w["editorialReplay"]["originalRestored"]==true{add(&mut out,&w["meaning"],w);}}}
  if s.discourse["pendingConversationIntent"]["source"]==s.source{for r in s.discourse["pendingConversationIntent"]["alternatives"].as_array().into_iter().flatten(){add(&mut out,&r["meaning"],r);}}
  if s.discourse["pendingMultilingualReferenceChoice"]["source"]==s.source{for r in s.discourse["pendingMultilingualReferenceChoice"]["choices"].as_array().into_iter().flatten(){add(&mut out,&r["reading"]["meaning"],r);}}
  if s.discourse["pendingOpenDialogueFrame"]["body"]["source"]==s.source{for r in s.discourse["pendingOpenDialogueFrame"]["body"]["choices"].as_array().into_iter().flatten(){let w=&r["candidate"];if w["completeSourceCoverage"]==true&&w["lexicalEvidence"]["sourceAttestedVerb"]==true{add(&mut out,&w["meaning"],w);}}}
  out.into_values().collect()
 }
-fn outcome(m:&Value,answer:&Value)->Option<Value>{
- let status=answer["status"].as_str()?;if answer["closureComplete"]!=true||!matches!(status,"supported"|"refuted"|"counted"|"alternatives"){return None;}
- match m["act"].as_str()?{
-  "count-query"=>answer["aggregate"]["count"].as_u64().map(|n|json!({"kind":"count","value":n})),
-  "alternative-query"=>{let arms=answer["alternatives"].as_array()?;if arms.iter().any(|r|!matches!(r["status"].as_str(),Some("supported"|"refuted"))){return None;}Some(json!({"kind":"alternatives","arms":arms.iter().map(|r|json!({"query":r["query"].as_object().map(|_|r["query"].clone()).unwrap_or_else(||r["atom"].clone()),"status":r["status"]})).collect::<Vec<_>>()}))},
-  "query"=>{let variables=atoms(m).ok()?.iter().flat_map(|a|a.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();if variables.is_empty(){return Some(json!({"kind":"truth","status":status}));}
-   if status!="supported"||variables.len()!=1{return None;}let variable=variables.first()?;let bindings=answer["solutions"].as_array()?.iter().map(|r|r["bindings"].get(variable).cloned()).collect::<Option<Vec<_>>>()?;let mut values=bindings;values.sort_by_key(Value::to_string);values.dedup();if values.is_empty(){return None;}Some(json!({"kind":"single-answer-variable","bindings":values}))
-  },_=>None
+fn invariant_text(language:&str,result:&Value)->String{
+ match result["kind"].as_str(){
+  Some("grounded")=>match(language,result["commonStatus"].as_str()){("fr",Some("supported"))=>"oui".into(),("fr",_)=>"non".into(),("de",Some("supported"))=>"ja".into(),("de",_)=>"nein".into(),("ja",Some("supported"))=>"はい".into(),("ja",_)=>"いいえ".into(),(_,Some("supported"))=>"yes".into(),_=>"no".into()},
+  Some("verified-match-count")=>match language{"fr"=>format!("{} correspondances vérifiées (pas un total exhaustif)",result["count"]),"de"=>format!("{} belegte Übereinstimmungen (keine Gesamtzahl)",result["count"]),"ja"=>format!("確認できた一致は{}件（総数ではない）",result["count"]),_=>format!("{} verified matches, not an exhaustive total",result["count"])},
+  Some("common-supported-bindings")=>result["actualSharedBindingTuples"].as_array().into_iter().flatten().map(|tuple|tuple.as_object().map(|r|r.iter().map(|(k,v)|{let value=v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string());if r.len()==1{value}else{format!("{k}: {value}")}}).collect::<Vec<_>>().join("; ")).unwrap_or_else(||tuple.to_string())).collect::<Vec<_>>().join(", "),
+  Some("grounded-alternative-outcomes")=>result["actualSharedAlternativeOutcomes"].as_array().into_iter().flatten().map(|r|{let status=match(language,r["status"].as_str()){("fr",Some("supported"))=>"étayée",("fr",_)=>"contredite",("de",Some("supported"))=>"belegt",("de",_)=>"widerlegt",("ja",Some("supported"))=>"根拠あり",("ja",_)=>"反証あり",(_,Some("supported"))=>"supported",_=>"contradicted"};format!("{}: {status}",r["actualOriginalAlternative"])}).collect::<Vec<_>>().join("; "),
+  _=>String::new()
  }
 }
-fn assess_alternatives(s:&Interaction,candidates:&[Value],grant:&Value,budget:&mut u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if candidates.len()<2||!s.knowledge.complete()||*budget<32{return Ok(None);}let mut reports=vec![];let mut all=vec![];
- for c in candidates{if *budget<16||cancel.load(Ordering::Acquire){return Ok(None);}let m=&c["meaning"];let Some(p)=projection(m)else{return Ok(None);};let a=atoms(m)?;let mut g=grant.clone();g["work"]=json!((*budget/candidates.len()as u64).max(1));
-  let r=query::execute(&s.knowledge,&a,s.time,None,&g,p,m.get("excludedBinding"),cancel)?;*budget=budget.saturating_sub(r["progress"]["workThisGrant"].as_u64().unwrap_or(0));if r["complete"]!=true{return Ok(None);}
-  let value=outcome(m,&r["answer"]);all.push(value.clone());reports.push(json!({"meaning":m,"actualQueryProof":r["answer"],"resultProjection":value,"originalWitness":c["originalWitness"],"actualKnowledgeRevision":s.knowledge.revision,"meaningChosen":false}));
- }
- let invariant=all.first().and_then(Clone::clone).filter(|first|all.iter().all(|v|v.as_ref()==Some(first)));
- Ok(Some(json!({"readings":reports,"sameEstablishedOutcome":invariant,"allNativeQueriesCompleted":true,"ownerMeaningResolved":false,"worldFactsAsserted":false})))
-}
-fn localized_invariant(language:&str,result:&Value)->String{
- let value=match result["kind"].as_str(){Some("truth")=>match(language,result["status"].as_str()){("fr",Some("supported"))=>"oui".into(),("fr",_)=>"non".into(),("de",Some("supported"))=>"ja".into(),("de",_)=>"nein".into(),("ja",Some("supported"))=>"はい".into(),("ja",_)=>"いいえ".into(),(_,Some("supported"))=>"yes".into(),_=>"no".into()},Some("count")=>result["value"].to_string(),Some("single-answer-variable")=>result["bindings"].as_array().into_iter().flatten().map(|v|v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", "),_=>result.to_string()};
- match language{"fr"=>format!("Les interprétations possibles donnent actuellement la même réponse : {value}. Le sens précis de votre demande reste ouvert."),"de"=>format!("Die möglichen Lesarten ergeben derzeit dieselbe Antwort: {value}. Welche Lesart gemeint ist, bleibt offen."),"ja"=>format!("可能な解釈はいずれも現在、同じ答えになります：{value}。どの解釈を意図したかは未確定です。"),_=>format!("The possible readings currently give the same answer: {value}. I still haven't assumed which meaning you intended.")}
+fn historical_change(language:&str,original:&str,old:&Value,next:&Value)->Option<String>{
+ let before=invariant_text(language,old);let now=invariant_text(language,next);if before.is_empty()&&now.is_empty(){return None;}
+ Some(match(language,before.is_empty(),now.is_empty()){
+  ("fr",_,true)=>format!("Pour ta question précédente « {original} », les preuves actuelles ne permettent plus d'établir la même réponse dans toutes les lectures conservées. La réponse antérieure ({before}) doit être réexaminée."),
+  ("de",_,true)=>format!("Bei deiner früheren Frage „{original}“ belegen die aktuellen Nachweise nicht mehr dieselbe Antwort in allen erhaltenen Lesarten. Die frühere Antwort ({before}) muss neu beurteilt werden."),
+  ("ja",_,true)=>format!("以前の質問「{original}」では、保持したすべての解釈に共通する答えを現在の根拠から確定できなくなりました。以前の答え（{before}）は再検討が必要です。"),
+  (_,_,true)=>format!("For your earlier question “{original}”, the current evidence no longer establishes the same result across every retained reading. The previous answer ({before}) needs reconsideration."),
+  ("fr",true,false)=>format!("Pour « {original} », toutes les lectures conservées étayent maintenant : {now}. Le sens précis reste ouvert."),
+  ("de",true,false)=>format!("Für „{original}“ stützen jetzt alle erhaltenen Lesarten: {now}. Die beabsichtigte Lesart bleibt offen."),
+  ("ja",true,false)=>format!("「{original}」では、保持したすべての解釈が現在支持する答えは：{now}。意図した解釈は未確定です。"),
+  (_,true,false)=>format!("For “{original}”, every retained reading now supports: {now}. Your intended meaning is still open."),
+  ("fr",false,false)=>format!("Pour « {original} », le résultat commun aux lectures conservées est passé de {before} à {now}."),
+  ("de",false,false)=>format!("Für „{original}“ änderte sich das gemeinsame Ergebnis der erhaltenen Lesarten von {before} zu {now}."),
+  ("ja",false,false)=>format!("「{original}」では、保持した解釈に共通する答えが {before} から {now} に変わりました。"),
+  (_,false,false)=>format!("For “{original}”, the result shared by the retained readings changed from {before} to {now}.")
+ })
 }
 fn reconcile(s:&mut Interaction,rows:&mut Vec<Value>,grant:&Value,remaining:&mut u64,cancel:&AtomicBool)->Result<(),String>{
- let selected_original=s.meaning["clarifiedBy"]["source"].as_str().filter(|v|registered_utterance(v));
+ // Owner selection identifies the original source scope and the exact
+ // complete semantic branch. Same predicate/atoms with a different
+ // projection, exclusion or additional clause is not the selected meaning.
+ let clarification=&s.meaning["clarifiedBy"];let selected_original=clarification["source"].as_str().filter(|v|registered_utterance(v));
  if let Some(original)=selected_original{
-  for r in rows.iter_mut().filter(|r|r["kind"]=="competing-interpretations"&&r["originalSource"]==original){
-   let selected=atoms(&s.meaning).unwrap_or_default();let matches=r["actualOrigin"]["candidateReadings"].as_array().into_iter().flatten().filter(|v|atoms(&v["meaning"]).ok().as_ref()==Some(&selected)).count();
+  let original_hash=clarification["originalTextSha256"].as_str().or_else(||clarification["originalUtteranceSha256"].as_str());
+  let selection=s.interpretations.as_array().and_then(|v|v.first());
+  let derived_selection=selection.and_then(|v|if v["ownerConfirmedSourceHypothesis"]==true{v["sourceSemanticHypothesis"].get("meaningHypothesis")}else if v["ownerConfirmed"]==true{v["sourceOpenFrame"].get("meaning")}else{None}).filter(|v|v.is_object()).and_then(|v|digest("control.acquired-choice-meaning",v).ok());
+  let selected_digest=clarification["actualOriginalSelectedMeaningDigest"].as_str().or_else(||selection.and_then(|v|v["originalAcquiredMeaningDigest"].as_str())).or(derived_selection.as_deref());
+  for r in rows.iter_mut().filter(|r|r["kind"]=="competing-interpretations"&&r["originalSource"]==original&&original_hash.is_some_and(|sha|r["originalTextSha256"]==sha)){
+   let portfolio=&r["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"]["body"];if clarification["actualOriginalSourceOriginOffset"].is_number()&&clarification["actualOriginalSourceOriginOffset"]!=portfolio["actualOriginalSourceOriginOffset"]{continue;}
+   let exact=|v:&Value|selected_digest.is_some_and(|id|v["meaningDigest"]==id||v["equivalentOriginalMeaningReadings"].as_array().is_some_and(|p|p.iter().any(|q|q["meaningDigest"]==id)));
+   let matches=portfolio["actualOriginalReadings"].as_array().into_iter().flatten().filter(|v|exact(v)).count();
    if matches==1{r["actualOrigin"]["ownerMeaningResolved"]=json!(true);r["actualOrigin"]["selectedMeaning"]=s.meaning.clone();r["actualOrigin"]["selectionSource"]=json!(s.source);let mut deps=roots(r);deps.insert(s.source.clone());r["sourceRoots"]=json!(deps);*r=seal(r.clone())?;}
   }
  }
- let current=read_candidates(s);if current.len()>1{
-  if let Some(evaluation)=assess_alternatives(s,&current,grant,remaining,cancel)?{
-   let id=digest("control.source-competing-intent",&json!([s.source,s.text]))?;let mut c=vec![];for r in &current{for a in atoms(&r["meaning"]).unwrap_or_default(){add_condition(&mut c,a,"competing-interpretation-content",json!({"originalSource":s.source,"candidateMeaning":r["meaning"]}));}}
-   let mut map=BTreeMap::new();ingest(&mut map,rows,"competing-interpretations",&s.source,&id,&s.text,c,&Value::Null,roots(&evaluation),json!({"candidateReadings":current,"evaluation":evaluation,"originalLanguage":s.language,"originalTime":s.time,"meaningChosen":false}))?;
-   rows.retain(|r|r["identity"]!=id);rows.extend(map.into_values());s.answers["competingIntentReconciliation"]=evaluation.clone();
-   if let Some(outcome)=evaluation["sameEstablishedOutcome"].as_object(){let outcome=Value::Object(outcome.clone());if outcome["kind"]!="alternatives"{s.responses.push(json!({"text":localized_invariant(&s.language,&outcome),"basis":"independent-source-intent-answer-invariance"}));}}
+ // Consume the same exact portfolio produced by ordinary skeptical
+ // interpretation, including current complete or partially proved scopes.
+ // Do not solve an independent weaker flattened query a second time.
+ let current=super::super::semantic_choice::take_current_qualified_portfolios(s);
+ let has_qualified=!current.is_empty();
+ for record in current{
+  let portfolio=&record["portfolio"];let body=&portfolio["body"];let state=&record["evaluation"];let Some(original_text)=body["actualOriginalSourceText"].as_str()else{continue;};if body["actualOriginalSource"]!=s.source||!body["actualOriginalReadings"].is_array(){continue;}
+  let id=digest("control.source-qualified-competing-intent",&json!([s.source,body["actualOriginalSourceOriginOffset"],portfolio["digest"]]))?;
+  let candidates=body["actualOriginalReadings"].as_array().into_iter().flatten().map(|r|json!({"meaning":r["meaning"],"meaningDigest":r["meaningDigest"],"actualOriginalSourceQualification":r["actualCanonicalOriginalQuery"]})).collect::<Vec<_>>();
+  let mut conditions=vec![];for r in &candidates{for a in atoms(&r["meaning"]).unwrap_or_default(){add_condition(&mut conditions,a,"competing-interpretation-content",json!({"originalSource":s.source,"actualOriginalCandidateMeaningDigest":r["meaningDigest"],"candidateMeaning":r["meaning"]}));}}
+  let mut deps=roots(portfolio);deps.extend(roots(state));let evaluation=&state["body"];
+  let mut map=BTreeMap::new();ingest(&mut map,rows,"competing-interpretations",&s.source,&id,original_text,conditions,&Value::Null,deps,json!({"candidateReadings":candidates,"actualOriginalQualifiedMeaningPortfolio":portfolio,"actualCurrentQualifiedMeaningProofState":state,"actualLastCompletedCommonOutcome":if evaluation["allNativeQueriesCompleted"]==true{evaluation["commonVerifiedResult"].clone()}else{Value::Null},"actualPendingNativeReassessment":evaluation["allNativeQueriesCompleted"]!=true,"originalSourceLanguage":body["actualOriginalSourceLanguage"],"originalLanguage":body["actualOriginalSourceLanguage"],"originalTime":body["actualOriginalSourceTime"],"meaningChosen":false,"actualOriginalMeaningNotSelectedByProof":true}))?;
+  rows.retain(|r|r["identity"]!=id);rows.extend(map.into_values());
+ }
+ // Other existing clarification producers do not all establish complete
+ // native source coverage. Preserve their actual alternatives, but not a
+ // fabricated invariant result from dropping their unrepresented scope.
+ if !has_qualified{let candidates=read_candidates(s);if candidates.len()>1{
+  let id=digest("control.source-unqualified-competing-intent",&json!([s.source,s.source_text_origin_offset,s.text]))?;let mut conditions=vec![];for r in &candidates{for a in atoms(&r["meaning"]).unwrap_or_default(){add_condition(&mut conditions,a,"competing-interpretation-content",json!({"originalSource":s.source,"candidateMeaning":r["meaning"]}));}}
+  let mut map=BTreeMap::new();ingest(&mut map,rows,"competing-interpretations",&s.source,&id,&s.text,conditions,&Value::Null,roots(&json!(candidates)),json!({"candidateReadings":candidates,"actualIndependentCanonicalMeaningPortfolioNotEstablished":true,"originalLanguage":s.language,"originalTime":s.time,"meaningChosen":false}))?;
+  rows.retain(|r|r["identity"]!=id);rows.extend(map.into_values());
+ }}
+ if !s.knowledge.complete(){return Ok(());}
+ let changed=changed(s);let correction=matches!(s.meaning["act"].as_str(),Some("assert"|"rule"))||!s.revision_receipt.is_null();let mut active=vec![];
+ for (i,r) in rows.iter_mut().enumerate(){if r["kind"]!="competing-interpretations"||r["originalSource"]==s.source||r["actualOrigin"]["ownerMeaningResolved"]==true{continue;}
+  let affected=correction&&r["conditions"].as_array().into_iter().flatten().filter_map(|v|effective_condition(v)).any(|a|changed.contains(&relation_key(&a)));let pending=r["actualOrigin"]["actualPendingNativeReassessment"]==true;
+  if !affected&&!pending{continue;}
+  if !r["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"].is_object(){if affected{r["actualOrigin"]["actualLegacyOrUnqualifiedProofNotReused"]=json!(true);*r=seal(r.clone())?;}continue;}
+  r["actualOrigin"]["actualPendingNativeReassessment"]=json!(true);*r=seal(r.clone())?;active.push(i);
+ }
+ let mut updates=vec![];let mut pending=active;
+ // Every affected independent objective receives a renewable share in
+ // the actual grant. Deferred branches retain original time and scope
+ // and survive unrelated conversations rather than always revisiting the
+ // first changed historical question.
+ while !pending.is_empty()&&*remaining>0&&!cancel.load(Ordering::Acquire){
+  let before=*remaining;let mut next=vec![];let count=pending.len();
+  for (position,index) in pending.into_iter().enumerate(){
+   if *remaining==0||cancel.load(Ordering::Acquire){next.push(index);continue;}
+   let row=&mut rows[index];let share=(*remaining/(count-position)as u64).max(1);let state=&row["actualOrigin"]["actualCurrentQualifiedMeaningProofState"];let portfolio=&row["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"];
+   let Some((new_state,used))=super::super::semantic_choice::reassess_qualified_portfolio(s,portfolio,state,grant,share,cancel)?else{next.push(index);continue;};*remaining=remaining.saturating_sub(used);
+   let complete=new_state["body"]["allNativeQueriesCompleted"]==true;row["actualOrigin"]["actualCurrentQualifiedMeaningProofState"]=new_state.clone();row["actualOrigin"]["actualPendingNativeReassessment"]=json!(!complete);
+   let prior=row["actualOrigin"]["actualLastCompletedCommonOutcome"].clone();let now=new_state["body"]["commonVerifiedResult"].clone();
+   if complete{
+    row["actualOrigin"]["actualLastCompletedCommonOutcome"]=now.clone();row["lastReassessment"]=json!({"source":s.source,"previousInvariantOutcome":prior,"currentInvariantOutcome":now,"ownerMeaningStillUnresolved":true,"actualOriginalQueryTime":row["actualOrigin"]["originalTime"],"actualAllRetainedReadingProofsCurrent":true,"actualSourceProofWorkThisGrant":used});
+    if prior!=now{
+     let language=if matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){s.language.as_str()}else{row["originalSourceLanguage"].as_str().unwrap_or("en")};if let Some(text)=historical_change(language,row["originalText"].as_str().unwrap_or(""),&prior,&now){s.responses.push(json!({"text":text,"basis":"exact-retained-competing-intent-reassessment"}));}
+     updates.push(json!({"originalSource":row["originalSource"],"originalIntentIdentity":row["identity"],"actualOriginalQueryTime":row["actualOrigin"]["originalTime"],"previousOutcome":prior,"currentOutcome":now,"actualAllOriginallyQualifiedReadingsReassessed":true,"ownerMeaningStillUnresolved":true,"actualNewEvidenceDidNotChooseIntention":true}));
+    }
+   }else{next.push(index);}
+   let mut deps=roots(row);deps.extend(roots(&new_state));row["sourceRoots"]=json!(deps);*row=seal(row.clone())?;
   }
+  pending=next;if before==*remaining{break;}
  }
- if !matches!(s.meaning["act"].as_str(),Some("assert"|"rule"))||!s.knowledge.complete(){return Ok(());}let affected=changed(s);
- for r in rows.iter_mut().filter(|r|r["kind"]=="competing-interpretations"&&r["originalSource"]!=s.source&&r["actualOrigin"]["ownerMeaningResolved"]!=true){
-  if *remaining<64||r["actualOrigin"]["originalTime"]!=json!(s.time)||r["conditions"].as_array().into_iter().flatten().filter_map(|c|atom(&c["atom"])).all(|a|!affected.contains(&relation_key(&a))){continue;}
-  let candidates=r["actualOrigin"]["candidateReadings"].as_array().cloned().unwrap_or_default();let Some(evaluation)=assess_alternatives(s,&candidates,grant,remaining,cancel)?else{continue;};
-  let prior=r["actualOrigin"]["evaluation"]["sameEstablishedOutcome"].clone();let now=evaluation["sameEstablishedOutcome"].clone();
-  r["actualOrigin"]["evaluation"]=evaluation.clone();r["lastReassessment"]=json!({"source":s.source,"previousInvariantOutcome":prior,"currentInvariantOutcome":now,"ownerMeaningStillUnresolved":true});let mut roots=roots(r);roots.extend(super::intent_context::roots(&evaluation));r["sourceRoots"]=json!(roots);*r=seal(r.clone())?;
-  if prior!=now&&!now.is_null()&&now["kind"]!="alternatives"{s.answers["competingIntentReassessment"]=json!({"originalSource":r["originalSource"],"currentOutcome":now,"ownerMeaningStillUnresolved":true});s.responses.push(json!({"text":localized_invariant(r["actualOrigin"]["originalLanguage"].as_str().unwrap_or(&s.language),&now),"basis":"earlier-competing-intent-reassessment"}));}
-  break;
- }
+ if !updates.is_empty(){s.answers["competingIntentReassessment"]=json!(updates);}
+ if !pending.is_empty(){s.answers["actualDeferredCompetingIntentReassessment"]=json!({"actualOriginalIntentIdentities":pending.iter().map(|i|&rows[*i]["identity"]).collect::<Vec<_>>(),"actualOriginalMeaningAndTimePreserved":true,"actualNotReclassifiedAsFalse":true});}
  Ok(())
 }
 fn assess_conditions(s:&mut Interaction,rows:&mut [Value],grant:&Value,remaining:&mut u64,cancel:&AtomicBool)->Result<(),String>{
@@ -234,8 +285,8 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
 pub(super) fn source_roots(s:&Interaction)->BTreeSet<String>{let mut r=rows(s).iter().flat_map(roots).collect::<BTreeSet<_>>();r.extend(roots(&s.discourse["pendingSharedIntentReview"]));r.extend(context_resume::roots_pending(s));r.extend(roots(&s.discourse[FIELD]["actualDeferredIntentIndexReferences"]));r}
 pub(super) fn surviving_review(s:&Interaction,removed:&BTreeSet<String>)->Value{let pending=&s.discourse["pendingSharedIntentReview"];if roots(pending).is_disjoint(removed){pending.clone()}else{Value::Null}}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
- let mut records=rows(s);records.retain(|r|r["originalSource"].as_str().is_some_and(|id|!removed.contains(id))&&(r["kind"]!="document-question"||roots(r).is_disjoint(removed)));
- for r in &mut records{if !roots(r).is_disjoint(removed){r["conditions"].as_array_mut().map(|c|c.retain(|v|roots(&v["originalSourceEvidence"]).is_disjoint(removed)));if let Some(c)=r["conditions"].as_array_mut(){for v in c{v["actualStatus"]=json!("unassessed");v["lastObservedProofRoots"]=Value::Null;v["lastAssessedRevision"]=Value::Null;v["qualifiedCanonicalReading"]=Value::Null;v["actualReassessmentPending"]=json!(true);}}r["actualOrigin"]["evaluation"]=Value::Null;r["lastReassessment"]=json!({"sourceWithdrawalRequiresReassessment":true});r["sourceRoots"]=json!(roots(r).difference(removed).cloned().collect::<BTreeSet<_>>());if let Ok(updated)=seal(r.clone()){*r=updated;}}}
+ let mut records=rows(s);records.retain(|r|r["originalSource"].as_str().is_some_and(|id|!removed.contains(id))&&(r["kind"]!="document-question"||roots(r).is_disjoint(removed))&&(r["kind"]!="competing-interpretations"||roots(&r["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"]).is_disjoint(removed)));
+ for r in &mut records{if !roots(r).is_disjoint(removed){r["conditions"].as_array_mut().map(|c|c.retain(|v|roots(&v["originalSourceEvidence"]).is_disjoint(removed)));if let Some(c)=r["conditions"].as_array_mut(){for v in c{v["actualStatus"]=json!("unassessed");v["lastObservedProofRoots"]=Value::Null;v["lastAssessedRevision"]=Value::Null;v["qualifiedCanonicalReading"]=Value::Null;v["actualReassessmentPending"]=json!(true);}}r["actualOrigin"]["evaluation"]=Value::Null;if r["kind"]=="competing-interpretations"{r["actualOrigin"]["actualCurrentQualifiedMeaningProofState"]=Value::Null;r["actualOrigin"]["actualPendingNativeReassessment"]=json!(r["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"].is_object());}r["lastReassessment"]=json!({"sourceWithdrawalRequiresReassessment":true});r["sourceRoots"]=json!(roots(r).difference(removed).cloned().collect::<BTreeSet<_>>());if let Ok(updated)=seal(r.clone()){*r=updated;}}}
  let edges=graph_links(&records);let stack=s.discourse[FIELD]["topicStack"].as_array().into_iter().flatten().filter(|v|roots(v).is_disjoint(removed)&&records.iter().any(|r|r["identity"]==v["identity"])).cloned().collect::<Vec<_>>();let deferred=s.discourse[FIELD]["actualDeferredIntentIndexReferences"].as_array().into_iter().flatten().filter(|r|roots(r).is_disjoint(removed)).cloned().collect::<Vec<_>>();json!({"schema":SCHEMA,"nodes":records,"edges":edges,"topicStack":stack,"actualDeferredIntentIndexReferences":deferred,"originalObjectivesPreserved":true,"externalEffectsAuthorized":false})
 }
 

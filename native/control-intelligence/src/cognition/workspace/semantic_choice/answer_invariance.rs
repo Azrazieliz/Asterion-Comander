@@ -2,7 +2,7 @@
 //! meanings. A common proof is not a choice of intended interpretation.
 //! Distinct query scopes and bindings are evaluated independently.
 use super::*;
-fn candidate(meaning:&Value)->Option<(Vec<Atom>,BTreeSet<String>,query::Projection)>{
+pub(super) fn candidate(meaning:&Value)->Option<(Vec<Atom>,BTreeSet<String>,query::Projection)>{
  let m=meaning.as_object()?;
  // Never discard richer semantic operators or unrepresented restrictions
  // to get an apparently common answer from a flattened atom list.
@@ -31,9 +31,9 @@ fn grounded_status(proof:&Value)->Option<&str>{
  Some(status)
 }
 fn tuple_label(s:&Interaction,tuple:&Value)->String{let Some(row)=tuple.as_object()else{return String::new();};row.iter().map(|(key,value)|{let name=value.as_str().map(|v|dialogue::scoped_subject_label(s,v)).unwrap_or_else(||value.to_string());if row.len()==1{name}else{format!("{key}: {name}")}}).collect::<Vec<_>>().join("; ")}
-fn original_roots(v:&Value,out:&mut BTreeSet<String>,memory:u64,cancel:&AtomicBool)->Result<(),String>{
+pub(super) fn original_roots(v:&Value,out:&mut BTreeSet<String>,memory:u64,cancel:&AtomicBool)->Result<(),String>{
  let mut agenda=vec![v];let mut bytes=out.iter().map(|r|r.len()as u64+64).sum::<u64>();while let Some(v)=agenda.pop(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original meaning provenance".into());}match v{
-  Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"sourceRoot"|"originalSource"|"utteranceSource"|"originalLexicalSourceRoot"|"confirmationSource"){if let Some(id)=v.as_str(){if !id.is_empty()&&out.insert(id.into()){bytes=bytes.saturating_add(id.len()as u64+64);}}}else if matches!(k.as_str(),"sourceRoots"|"sources"|"referenceSources"|"sourceWorks"){for id in v.as_array().into_iter().flatten().filter_map(Value::as_str){if out.insert(id.into()){bytes=bytes.saturating_add(id.len()as u64+64);}}}else{agenda.push(v);}},
+  Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"sourceRoot"|"originalSource"|"utteranceSource"|"originalLexicalSourceRoot"|"confirmationSource"){if let Some(id)=v.as_str(){if !id.is_empty()&&out.insert(id.into()){bytes=bytes.saturating_add(id.len()as u64+64);}}}else if matches!(k.as_str(),"sourceRoots"|"sources"|"referenceSources"|"sourceWorks"|"actualOriginalContextSenseSources"|"actualOriginalLexicalOriginSources"|"actualOriginalSenseSourceRoots"|"fitSources"|"heldoutSources"){for id in v.as_array().into_iter().flatten().filter_map(Value::as_str){if out.insert(id.into()){bytes=bytes.saturating_add(id.len()as u64+64);}}}else{agenda.push(v);}},
   Value::Array(a)=>agenda.extend(a.iter()),_=>{}
  }if bytes.saturating_add((agenda.len()as u64).saturating_mul(16))>memory{return Err("E_RESOURCE: complete original meaning provenance".into());}}
  Ok(())
@@ -70,22 +70,47 @@ pub(super) fn evaluate_structural(s:&mut Interaction,proposals:&[Value],grant:&V
 pub(super) fn evaluate(s:&mut Interaction,result:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if crate::cognition::workspace::serialized_extent(result)?.saturating_mul(8)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4{return Ok(None);}let readings=initial(s,result)?;evaluate_readings(s,readings,grant,cancel)
 }
+pub(super) fn common_result(readings:&[Value],vars:&BTreeSet<String>,projection:query::Projection)->(Value,bool){
+ if readings.is_empty(){return(Value::Null,false);}
+ let all_complete=readings.iter().all(|r|r["actualIndependentProof"].is_object());
+ let mut common=Value::Null;
+ if all_complete{
+  if readings.len()==1&&readings[0]["actualIndependentProof"]["status"]=="unknown"{common=json!({"kind":"equivalent-source-meaning-unresolved-proof","meaningNotSelected":true});}
+  if projection==query::Projection::GroundedAlternatives{
+   let arms=readings.iter().map(|r|{let proof=&r["actualIndependentProof"];if proof["closureComplete"]!=true||proof["absenceIsFalse"]!=false{return None;}let mut values=BTreeMap::new();for row in proof["alternatives"].as_array()?{let a=row.get("query").filter(|v|v.is_object()).or_else(||row.get("atom"))?;if !matches!(row["status"].as_str(),Some("supported"|"refuted"))||!row["conditional"].as_array().is_some_and(Vec::is_empty){return None;}values.insert(a.to_string(),json!({"actualOriginalAlternative":a,"status":row["status"]}));}(!values.is_empty()).then_some(values)}).collect::<Option<Vec<_>>>();
+   if let Some(arms)=arms{if arms.windows(2).all(|p|p[0]==p[1]){common=json!({"kind":"grounded-alternative-outcomes","actualSharedAlternativeOutcomes":arms[0].values().collect::<Vec<_>>(),"actualOriginalAlternativeScopesUnchanged":true});}}
+  }else if vars.is_empty(){let statuses=readings.iter().map(|r|grounded_status(&r["actualIndependentProof"])).collect::<Option<Vec<_>>>();if let Some(statuses)=statuses{if statuses.windows(2).all(|p|p[0]==p[1]){common=json!({"kind":"grounded","commonStatus":statuses[0]});}}}
+  else if projection==query::Projection::DistinctCount{
+   let counts=readings.iter().map(|r|{let p=&r["actualIndependentProof"];tuple_map(p,vars)?;if p["aggregate"]["verifiedMatchesOnly"]!=true{return None;}p["aggregate"]["count"].as_u64()}).collect::<Option<Vec<_>>>();if let Some(counts)=counts{if counts.windows(2).all(|p|p[0]==p[1]){common=json!({"kind":"verified-match-count","count":counts[0],"worldPopulationNotEstablished":true});}}
+  }else if let Some(sets)=readings.iter().map(|r|tuple_map(&r["actualIndependentProof"],vars)).collect::<Option<Vec<_>>>(){
+   let all_equal=sets.windows(2).all(|v|v[0]==v[1]);let mut intersection=sets[0].clone();for set in sets.iter().skip(1){intersection.retain(|k,_|set.contains_key(k));}
+   if !intersection.is_empty(){common=json!({"kind":"common-supported-bindings","actualSharedBindingTuples":intersection.into_values().collect::<Vec<_>>(),"allCurrentSupportedSetsEqual":all_equal,"worldPopulationNotEstablished":true});}
+  }
+ }
+ (common,all_complete)
+}
 fn evaluate_readings(s:&mut Interaction,mut readings:Vec<Value>,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if readings.is_empty(){return Ok(None);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);if work==0{return Ok(None);}
  let (first,vars,projection)=candidate(&readings[0]["meaning"]).unwrap();let _=first;
  if readings.iter().any(|r|candidate(&r["meaning"]).is_none_or(|(_,v,p)|v!=vars||p!=projection)){return Ok(None);}
- let lang=language(s,&readings);let mut used=0u64;let mut proof_bytes=crate::cognition::workspace::serialized_extent(&readings)?.saturating_mul(8);if proof_bytes>memory/4{return Ok(None);}
+ let lang=language(s,&readings);let mut used=0u64;
+ // Compile each exact original source scope once. Retained portfolios use
+ // that already independently source-qualified canonical query, never
+ // reinterpret an old question as the current correction utterance.
+ if work<readings.len()as u64{return Ok(None);}
+ for row in &mut readings{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original complete ambiguity scope".into());}let Some((queries,canonical_projection,excluded))=super::super::meaning_context::alternative_query(s,&row["meaning"])?else{return Ok(None);};if canonical_projection!=projection{return Ok(None);}row["actualCanonicalOriginalQuery"]=super::retained_ambiguity::canonical_scope(s,row,&queries,excluded.as_ref())?;used=used.saturating_add(1);}
+ let mut proof_bytes=crate::cognition::workspace::serialized_extent(&readings)?.saturating_mul(8);if proof_bytes>memory/4{return Ok(None);}
  // Fair renewable advancement over all admitted meanings. A completed
  // branch frees its working cursor; unused grant is available to other
  // branches. No fixed count of meanings, atoms or proof steps.
  let mut pending=(0..readings.len()).collect::<Vec<_>>();while !pending.is_empty()&&used<work{
   let round_start=used;let mut next=Vec::new();let remaining_count=pending.len();
   for (position,index) in pending.into_iter().enumerate(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: source meaning ambiguity proof".into());}let row=&mut readings[index];let remaining=work.saturating_sub(used);if remaining==0{next.push(index);continue;}
-   let Some((queries,canonical_projection,excluded))=super::super::meaning_context::alternative_query(s,&row["meaning"])?else{return Ok(None);};if canonical_projection!=projection{return Ok(None);}
+   let queries=decode::<Vec<Atom>>(&row["actualCanonicalOriginalQuery"]["body"]["atoms"],"canonical original meaning branch")?;let excluded=row["actualCanonicalOriginalQuery"]["body"].get("excludedBinding").filter(|v|!v.is_null());
    let mut local=grant.clone();let share=(remaining/(remaining_count-position)as u64).max(1);local["work"]=json!(share);local["memoryBytes"]=json!(memory.saturating_sub(proof_bytes));
    let checkpoint=row.get("actualOriginalProofContinuation").filter(|v|v.is_object());let prior_bytes=checkpoint.map(crate::cognition::workspace::serialized_extent).transpose()?.unwrap_or(0).saturating_mul(8);
-   let proof=query::execute(&s.knowledge,&queries,s.time,checkpoint,&local,projection,excluded.as_ref(),cancel)?;used=used.saturating_add(proof["progress"]["workThisGrant"].as_u64().unwrap_or(0));proof_bytes=proof_bytes.saturating_sub(prior_bytes);
+   let proof=query::execute(&s.knowledge,&queries,s.time,checkpoint,&local,projection,excluded,cancel)?;used=used.saturating_add(proof["progress"]["workThisGrant"].as_u64().unwrap_or(0));proof_bytes=proof_bytes.saturating_sub(prior_bytes);
    if let Some(record)=row.as_object_mut(){record.remove("actualOriginalProofContinuation");record.remove("proofIncomplete");}
    if proof["complete"]==true&&proof["answer"]["closureComplete"]==true{let answer=&proof["answer"];proof_bytes=proof_bytes.saturating_add(crate::cognition::workspace::serialized_extent(answer)?.saturating_mul(8));if proof_bytes>memory/4{return Ok(None);}row["actualIndependentProof"]=answer.clone();}
    else{row["proofIncomplete"]=json!(true);row["actualOriginalProofBlocker"]=proof["blocker"].clone();let saved=&proof["checkpoint"];let bytes=crate::cognition::workspace::serialized_extent(saved)?.saturating_mul(8);if proof_bytes.saturating_add(bytes)>memory/4{return Ok(None);}proof_bytes=proof_bytes.saturating_add(bytes);row["actualOriginalProofContinuation"]=saved.clone();next.push(index);}
@@ -94,22 +119,13 @@ fn evaluate_readings(s:&mut Interaction,mut readings:Vec<Value>,grant:&Value,can
  }
  for index in &pending{readings[*index]["proofIncomplete"]=json!(true);}
 
- let all_complete=readings.iter().all(|r|r["actualIndependentProof"].is_object());
- let mut common=Value::Null;
- if all_complete{
-  if readings.len()==1&&readings[0]["actualIndependentProof"]["status"]=="unknown"{common=json!({"kind":"equivalent-source-meaning-unresolved-proof","meaningNotSelected":true});}
-  if vars.is_empty(){let statuses=readings.iter().map(|r|grounded_status(&r["actualIndependentProof"])).collect::<Option<Vec<_>>>();if let Some(statuses)=statuses{if statuses.windows(2).all(|p|p[0]==p[1]){common=json!({"kind":"grounded","commonStatus":statuses[0]});}}}
-  else if projection==query::Projection::DistinctCount{
-   let counts=readings.iter().map(|r|{let p=&r["actualIndependentProof"];tuple_map(p,&vars)?;if p["aggregate"]["verifiedMatchesOnly"]!=true{return None;}p["aggregate"]["count"].as_u64()}).collect::<Option<Vec<_>>>();if let Some(counts)=counts{if counts.windows(2).all(|p|p[0]==p[1]){common=json!({"kind":"verified-match-count","count":counts[0],"worldPopulationNotEstablished":true});}}
-  }else if let Some(sets)=readings.iter().map(|r|tuple_map(&r["actualIndependentProof"],&vars)).collect::<Option<Vec<_>>>(){
-   let all_equal=sets.windows(2).all(|v|v[0]==v[1]);let mut intersection=sets[0].clone();for set in sets.iter().skip(1){intersection.retain(|k,_|set.contains_key(k));}
-   if !intersection.is_empty(){common=json!({"kind":"common-supported-bindings","actualSharedBindingTuples":intersection.into_values().collect::<Vec<_>>(),"allCurrentSupportedSetsEqual":all_equal,"worldPopulationNotEstablished":true});}
-  }
- }
+ let (common,all_complete)=common_result(&readings,&vars,projection);
+ if let Err(e)=super::retained_ambiguity::remember_current(s,&readings,&common,all_complete,&lang,memory,cancel){if !e.starts_with("E_RESOURCE"){return Err(e);}}
  if !common.is_null(){
   let content=match common["kind"].as_str().unwrap_or(""){
    "equivalent-source-meaning-unresolved-proof"=>match lang.as_str(){"fr"=>"Les interprétations expriment la même demande, mais les preuves actuelles ne suffisent pas à établir la réponse.".into(),"de"=>"Die Lesarten ergeben dieselbe Frage, doch die aktuellen Belege reichen für eine Antwort nicht aus.".into(),"ja"=>"各解釈は同じ質問ですが、現在の根拠では回答を確定できません。".into(),_=>"The readings agree on the question, but I don't have sufficient evidence to establish its answer.".into()},
    "grounded"=>{let status=common["commonStatus"].as_str().unwrap_or("unknown");match(lang.as_str(),status){("fr","supported")=>"Les preuves soutiennent la conclusion dans toutes les interprétations retenues.".into(),("fr",_)=>"Les preuves contredisent la conclusion dans toutes les interprétations retenues.".into(),("de","supported")=>"Die Belege bestätigen die Schlussfolgerung in allen Lesarten.".into(),("de",_)=>"Die Belege widerlegen die Schlussfolgerung in allen Lesarten.".into(),("ja","supported")=>"どの解釈でも結論は根拠に支持されています。".into(),("ja",_)=>"どの解釈でも結論は反証されています。".into(),(_,"supported")=>"The evidence supports the conclusion under every admitted reading.".into(),_=>"The evidence contradicts the conclusion under every admitted reading.".into()}},
+   "grounded-alternative-outcomes"=>{let arms=common["actualSharedAlternativeOutcomes"].as_array().into_iter().flatten().map(|r|{let meaning=json!({"act":"query","atoms":[r["actualOriginalAlternative"]]});format!("{}: {}",super::label(&meaning).unwrap_or_else(|_|r["actualOriginalAlternative"].to_string()),stance(&lang,r["status"].as_str().unwrap_or("unknown")))}).collect::<Vec<_>>().join("; ");match lang.as_str(){"fr"=>format!("Les alternatives vérifiées donnent les mêmes résultats : {arms}."),"de"=>format!("Die überprüften Alternativen ergeben dieselben Resultate: {arms}."),"ja"=>format!("確認できた選択肢の結果は同じです：{arms}。"),_=>format!("The verified alternatives have the same results: {arms}.")}},
    "verified-match-count"=>{let n=common["count"].as_u64().unwrap_or(0);match lang.as_str(){"fr"=>format!("Les interprétations donnent toutes {n} correspondance(s) vérifiée(s), sans établir un nombre exhaustif."),"de"=>format!("Alle Lesarten ergeben {n} belegte Übereinstimmungen, aber keine vollständige Gesamtzahl."),"ja"=>format!("どの解釈でも確認できる一致は{n}件です。総数はそれだけでは確定しません。"),_=>format!("Every reading has {n} verified matches. That is not an exhaustive population count.")}},
    _=>{let labels=common["actualSharedBindingTuples"].as_array().into_iter().flatten().map(|v|tuple_label(s,v)).collect::<Vec<_>>().join(", ");match lang.as_str(){"fr"=>format!("Toutes les interprétations étayent ces réponses : {labels}. D'autres réponses restent possibles."),"de"=>format!("Alle Lesarten stützen diese Antworten: {labels}. Weitere Antworten bleiben möglich."),"ja"=>format!("すべての解釈で支持される回答は：{labels}。ほかの回答もあり得ます。"),_=>format!("Every admitted reading supports: {labels}. Other answers may still be possible.")}}
   };

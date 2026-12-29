@@ -3,6 +3,10 @@
 //! manufactures a new lexical training witness.
 use super::*;
 mod answer_invariance;
+mod retained_ambiguity;
+pub(super) fn take_current_qualified_portfolios(s:&mut Interaction)->Vec<Value>{retained_ambiguity::take_current(s)}
+pub(super) fn reassess_qualified_portfolio(s:&Interaction,portfolio:&Value,state:&Value,grant:&Value,work:u64,c:&AtomicBool)->Result<Option<(Value,u64)>,String>{retained_ambiguity::advance(s,portfolio,state,grant,work,c)}
+
 const FIELD:&str="pendingAcquiredMeaning";
 const SCHEMA:&str="asterion.control.acquired-meaning-clarification/1";
 pub(super) fn admissible(meaning:&Value)->bool{
@@ -67,7 +71,7 @@ fn offer_prepared(s:&mut Interaction,result:&Value,labels:&BTreeMap<String,Value
     if label_counts.values().any(|&count|count!=1){return Ok(false);}
     choices.sort_by_key(|row|row["label"].as_str().unwrap_or("").to_owned());
     let body=json!({"schema":SCHEMA,"originalSource":s.source,"modelRevision":s.model["revision"],"language":s.language,"time":s.time,
-        "originalUtteranceDigest":digest("control.acquired-choice-original",&json!(s.text))?,"choices":choices,"sourceDependencies":sources});
+        "originalUtteranceDigest":digest("control.acquired-choice-original",&json!(s.text))?,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalSourceOriginOffset":s.source_text_origin_offset,"choices":choices,"sourceDependencies":sources});
     let digest=digest("control.acquired-choice",&body)?;
     if !s.discourse.is_object(){s.discourse=json!({});}
     lexical_context::clear_pending(s);goal_input::clear(s);
@@ -98,7 +102,7 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value)->Result<bool,String>{
     let needed=crate::cognition::engineering::resident_bytes(&json!(s))?.saturating_mul(8).saturating_add(crate::cognition::engineering::resident_bytes(choice)?.saturating_mul(4));
     if needed>grant["memoryBytes"].as_u64().unwrap_or(64<<20){s.blocker=json!({"kind":"memory","minimumMemoryBytes":needed});return Ok(true);}
     s.meaning=meaning.clone();s.meaning["composition"]=json!("owner-selected-acquired-meaning/1");
-    s.meaning["clarifiedBy"]=json!({"schema":SCHEMA,"source":body["originalSource"],"referenceSources":body["sourceDependencies"],"option":index+1});
+    s.meaning["clarifiedBy"]=json!({"schema":SCHEMA,"source":body["originalSource"],"referenceSources":body["sourceDependencies"],"option":index+1,"originalTextSha256":body["originalTextSha256"],"actualOriginalSourceOriginOffset":body["actualOriginalSourceOriginOffset"],"actualOriginalSelectedMeaningDigest":choice["meaningDigest"]});
     let mut selected=proof.clone();selected["meaning"]=s.meaning.clone();selected["surfaceReplayed"]=json!(false);selected["surfaceScope"]=json!("original-owner-utterance");
     selected["originalAcquiredMeaningDigest"]=choice["meaningDigest"].clone();selected["ownerSelected"]=json!(true);
     s.interpretations=json!([selected]);if let Some(language)=body["language"].as_str().filter(|lang|*lang!="auto").or_else(||{let tree=&proof["tree"];tree["nodes"].as_array().into_iter().flatten().find(|node|node["id"]==tree["root"]).and_then(|node|node["features"]["language"].as_str())}){s.language=language.into();}
