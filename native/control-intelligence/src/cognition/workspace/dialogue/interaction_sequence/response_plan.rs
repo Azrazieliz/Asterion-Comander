@@ -31,7 +31,7 @@ fn plain_assertion(row:&Value)->bool{
  // a generic acknowledgment. Admit any ordinary source-proven assertion,
  // regardless of the grammatical route or the language of its generated text.
  let m=&row["meaning"];let a=&row["answerReceipt"];
- if ["purposeExplanation","revisionProposal","crossContextCorrection","historicalOwnerCorrection","eventCorrection","supersedesFact","supersedesFacts","actualPragmaticAnswerRepair","actualPragmaticQuestionRevision","actualSourceCorrection","actualSourceContextCorrection"].iter().any(|k|!m[*k].is_null())||["sourceRevisionConversationRecord","semanticTaskContinuityUpdates","goalAgendaUpdates","generalHypothesisObservationUpdates"].iter().any(|k|!a[*k].is_null()){return false;}
+ if ["purposeExplanation","revisionProposal","crossContextCorrection","historicalOwnerCorrection","eventCorrection","supersedesFact","supersedesFacts","actualPragmaticAnswerRepair","actualPragmaticQuestionRevision","actualSourceCorrection","actualSourceContextCorrection"].iter().any(|k|!m[*k].is_null())||["sourceRevisionConversationRecord","semanticTaskContinuityUpdates","goalAgendaUpdates","generalHypothesisObservationUpdates","conversationPurposeUpdates","actualConversationInterpretationInvalidations"].iter().any(|k|!a[*k].is_null()){return false;}
  let assertion_discourse=&a["actualNativeAssertionDiscourse"];if assertion_discourse["actualCommunicatedConsequencesAndContext"].as_array().is_some_and(|v|!v.is_empty())||assertion_discourse["actualSourceConflictRetained"]==true||assertion_discourse["actualReaffirmedPriorStatement"]==true||assertion_discourse["actualNativeSurfaceGaps"].as_array().is_some_and(|v|!v.is_empty()){return false;}
  if a["sourceConversationalTurnPlan"]["communicationMoves"].as_array().is_some_and(|moves|moves.len()>1){return false;}
  let claims=atoms(m).unwrap_or_default();!claims.is_empty()&&claims.iter().all(|atom|atom.validate(true).is_ok()&&a["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()).any(|w|w["atom"]==json!(atom)))&&row["originalText"].as_str().is_some_and(|x|!x.trim().is_empty())
@@ -78,37 +78,61 @@ fn render_independent(s:&mut Interaction,row:&Value,grant:&Value,cancel:&AtomicB
  }
  Ok(Some((texts.join(if s.language=="ja"{""}else{" "}),json!({"originalIndependentQuestion":row["meaning"],"propositions":rendered,"allWitnessedBindingsRendered":true,"otherArmsNotJoined":true}))))})();s.language=old_language;outcome
 }
-/// Complete an actual typed prior inquiry after a later original clause
-/// changed its world evidence. Use the already reassessed same source
-/// occurrence when the live knowledge revision still matches, otherwise
-/// invoke the exact typed relation/class evaluator, never flat atom replay.
-fn typed_current_after_change(s:&mut Interaction,row:&Value,later:&[&Value],query:&Value,before:&Value,time:Option<i64>,lang:&str,grant:&Value,cancel:&AtomicBool,budget:&mut u64)->Result<Option<(String,Value,bool)>,String>{
- let Some((a,b))=row["sourceSpan"][0].as_u64().zip(row["sourceSpan"][1].as_u64())else{return Ok(None);};let Some(text)=row["originalText"].as_str().filter(|v|s.text.get(a as usize..b as usize)==Some(*v))else{return Ok(None);};let absolute=[s.source_text_origin_offset.saturating_add(a),s.source_text_origin_offset.saturating_add(b)];let Some(record)=discourse_purpose::typed_question_occurrence(s,text,absolute,query,&json!(time))?else{return Ok(None);};
- let revision=s.knowledge.revision.clone();if record["lastEvaluatedRevision"]==revision&&record["lastOutcome"]==*before{return Ok(Some((String::new(),Value::Null,false)));}
- let mut actual=None;for later_row in later.iter().rev(){for update in later_row["answerReceipt"]["conversationPurposeUpdates"].as_array().into_iter().flatten(){let plan=&update["actualSemanticResponsePlan"];if update["originalQuestionIdentity"]==record["queryIdentity"]&&update["originalQuestionSource"]==s.source&&update["actualOriginalQuestionAbsoluteSpan"]==json!(absolute)&&update["originalQuery"]==*query&&update["currentKnowledgeRevision"]==revision&&plan["actualResponseLanguage"]==lang&&plan["actualCurrentTypedScopeProof"]==true&&discourse_purpose::canonical_question_outcome(&update["currentActualQueryProof"]).as_ref()==Some(&update["currentAnswerOutcome"]){actual=Some((update["currentActualQueryProof"].clone(),plan["actualCurrentProjectedAnswer"].as_str().unwrap_or("").to_owned(),true));break;}}if actual.is_some(){break;}}
- if actual.is_none()&&*budget>0{let mut local=grant.clone();local["work"]=json!(*budget);let before_work=s.total_work;let old_language=std::mem::replace(&mut s.language,lang.into());let result=super::super::super::open_dialogue::reassess_typed_source_query(s,&record,None,&local,cancel);s.language=old_language;let used=s.total_work.saturating_sub(before_work);s.total_work=before_work;*budget=budget.saturating_sub(used);let evaluated=result?;if evaluated["complete"]==true&&evaluated["actualOriginalTypedScopeReassessed"]==true{actual=Some((evaluated["answer"].clone(),evaluated["response"].as_str().unwrap_or("").to_owned(),false));}}
- let Some((current,response,reused))=actual else{return Ok(None);};let Some(now)=discourse_purpose::canonical_question_outcome(&current)else{return Ok(None);};if now==*before{return Ok(Some((String::new(),Value::Null,false)));}let lead=match lang{"fr"=>"Après la correction :","de"=>"Nach der Berichtigung:","ja"=>"訂正後：",_=>"After the correction:"};let rendered=format!("{lead} {response}");Ok(Some((rendered,json!({"exactOriginalAnswerTime":time,"actualCurrentKnowledgeRevision":revision,"actualExactOriginalTypedInquiryIdentity":record["queryIdentity"],"actualOriginalTypedScopePreserved":true,"originalHistoricalAnswerNotCurrentClaim":true,"actualLaterMutationSourceSpans":later.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>(),"currentIndependentProof":current,"actualCurrentTypedProofFromLaterClauseReused":reused,"actualCompleteOriginalQuestionReevaluation":true}),true)))
+/// A query composed earlier in the same utterance is not automatically
+/// a current answer after later source changes. The exact proof revision
+/// is an independent semantic dependency, even if its old witnesses still
+/// exist (new witnesses or quantified counterexamples may have appeared).
+fn communicated_inquiry_update(row:&Value)->bool{row["answerReceipt"]["conversationPurposeUpdates"].as_array().is_some_and(|v|!v.is_empty())||row["answerReceipt"]["actualConversationInterpretationInvalidations"].as_array().is_some_and(|v|!v.is_empty())}
+fn inquiry_scope(row:&Value)->bool{row["answered"]==true&&matches!(row["meaning"]["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"scoped-quantified-query"|"source-typed-role-query"|"source-composed-scope-query"|"source-proposition-discourse-query"|"source-event-relation-query"))}
+fn later_revision_transitions<'a>(row:&Value,later:&'a [Value])->Vec<&'a Value>{
+ let mut revision=row["answerKnowledgeRevision"].as_str().unwrap_or("").to_owned();let mut scope=row["actualAnswerSourceRuleScopePin"].as_str().unwrap_or("").to_owned();let mut result=vec![];
+ for r in later{let Some(next)=r["answerKnowledgeRevision"].as_str().filter(|v|!v.is_empty())else{continue;};if !(r["answered"]==true||r["answerReceipt"]["closureComplete"]==true||r["answerReceipt"]["status"]=="attributed-rule-retained"){continue;}
+  let next_scope=r["actualAnswerSourceRuleScopePin"].as_str().unwrap_or(&scope);if next!=revision||next_scope!=scope{result.push(r);}revision=next.into();scope=next_scope.into();
+ }result
+}
+fn requires_reassessment(_s:&Interaction,row:&Value,later:&[Value])->bool{inquiry_scope(row)&&!later_revision_transitions(row,later).is_empty()}
+fn cohort_stop(s:&Interaction,rows:&[Value],start:usize,lineage:&super::revision_synthesis::TurnLineage)->usize{
+ ((start+1)..rows.len()).find(|&j|lineage.involved(j)||communicated_inquiry_update(&rows[j])||requires_reassessment(s,&rows[j],&rows[j+1..])).unwrap_or(rows.len())
+}
+/// Every retained native inquiry family reuses its exact original scope.
+/// Later child proof updates can discharge the obligation without another
+/// evaluation only when source occurrence, canonical scope and final
+/// proof revision all match.
+fn retained_current_after_change(s:&mut Interaction,row:&Value,later:&[&Value],before:&Value,lang:&str,grant:&Value,cancel:&AtomicBool,budget:&mut u64)->Result<Option<(String,Value,bool)>,String>{
+ let Some(record)=discourse_purpose::same_turn_retained_inquiry(s,row)?else{return Ok(None);};let revision=s.knowledge.revision.clone();let current_scope_pin=discourse_purpose::proof_context_pin(s)?;let scope=&record["query"];
+ let mut reuse=None;
+ for later_row in later.iter().rev(){for update in later_row["answerReceipt"]["conversationPurposeUpdates"].as_array().into_iter().flatten(){if update["originalQuestionIdentity"]!=record["queryIdentity"]||update["originalQuestionSource"]!=s.source||update["actualOriginalQuestionAbsoluteSpan"]!=record["actualAbsoluteOriginalSourceSpan"]||update["originalQuery"]!=*scope||update["currentKnowledgeRevision"]!=revision||update["actualCurrentSourceRuleScopePin"]!=current_scope_pin||discourse_purpose::canonical_question_outcome(&update["currentActualQueryProof"]).as_ref()!=Some(&update["currentAnswerOutcome"]){continue;}
+  let plan=&update["actualSemanticResponsePlan"];let text=if plan["actualResponseLanguage"]==lang{plan["actualCurrentProjectedAnswer"].as_str().unwrap_or("").to_owned()}else{String::new()};let delivered=!text.trim().is_empty()&&later_row["answer"].as_str().is_some_and(|body|body.contains(&text));reuse=Some((update["currentActualQueryProof"].clone(),text,true,delivered));break;
+ }if reuse.is_some(){break;}}
+ if reuse.is_none()&&record["lastEvaluatedRevision"]==revision&&record["actualLastEvaluatedSourceRuleScopePin"]==current_scope_pin&&record["lastOutcome"]==*before{return Ok(Some((String::new(),json!({"actualExactOriginalInquiryIdentity":record["queryIdentity"],"actualCurrentKnowledgeRevision":revision,"actualRetainedOutcomeUnchanged":true}),false)));}
+ if reuse.is_none()&&*budget>0{
+  let mut local=grant.clone();local["work"]=json!(*budget);let old_work=s.total_work;let old_lang=std::mem::replace(&mut s.language,lang.into());let result=discourse_purpose::replay_same_turn_inquiry(s,&record,&local,cancel);s.language=old_lang;let charged=s.total_work.saturating_sub(old_work);s.total_work=old_work;
+  let evaluated=match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>None,Err(e)=>return Err(e)};
+  if let Some(evaluated)=evaluated{let used=evaluated["progress"]["workThisGrant"].as_u64().unwrap_or(charged).max(charged).max(1);*budget=budget.saturating_sub(used);reuse=Some((evaluated["answer"].clone(),evaluated["response"].as_str().unwrap_or("").to_owned(),false,false));}else{*budget=budget.saturating_sub(charged.max(1));}
+ }
+ let Some((current,mut text,reused,delivered))=reuse else{return Ok(None);};let Some(now)=discourse_purpose::canonical_question_outcome(&current)else{return Ok(None);};
+ let mut receipt=json!({"actualExactOriginalInquiryIdentity":record["queryIdentity"],"actualOriginalInquiryScope":scope,"exactOriginalAnswerTime":record["originalTime"],"actualCurrentKnowledgeRevision":revision,"actualCurrentProofFromLaterClauseReused":reused,"actualEarlierAnswerOutcome":before,"currentIndependentProof":current,"actualCompleteOriginalQuestionReevaluation":true,"originalHistoricalAnswerNotCurrentClaim":true,"actualLaterMutationSourceSpans":later.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>()});
+ if now==*before{return Ok(Some((String::new(),receipt,false)));}
+ if delivered{receipt["actualExactUpdatedAnswerAlreadyCommunicatedInLaterOriginalClause"]=json!(true);let note=match lang{"fr"=>"La réponse à cette première question est mise à jour par la correction ci-dessous.","de"=>"Die Antwort auf diese erste Frage wird durch die nachfolgende Berichtigung aktualisiert.","ja"=>"この最初の質問への答えは後の訂正によって更新されています。",_=>"The answer to this earlier question is updated by the later correction."};return Ok(Some((note.into(),receipt,true)));}
+ if text.is_empty(){if scope["act"]=="scoped-quantified-query"{text=discourse_purpose::quantified_reassessment_surface(&current,lang).unwrap_or_default();}
+  else if scope["exactNativeQueryScopeVerified"]==true{let mut local=grant.clone();local["work"]=json!(*budget);let old=std::mem::replace(&mut s.language,lang.into());let result=discourse_purpose::corrected_question_response(s,row["originalText"].as_str().unwrap_or(""),scope,&row["answerReceipt"],&current,lang,&local,cancel);s.language=old;let(t,plan)=result?;text=t;receipt["actualCorrectedQuestionResponsePlan"]=plan;}
+  else{
+   // A selected later proof in a different language may be semantically
+   // exact yet lack a verified re-expression. Ask the same native scoped
+   // renderer rather than relabel the other language or flatten its scope.
+   if *budget==0{return Ok(None);}let mut local=grant.clone();local["work"]=json!(*budget);let old_work=s.total_work;let old_lang=std::mem::replace(&mut s.language,lang.into());let result=discourse_purpose::replay_same_turn_inquiry(s,&record,&local,cancel);s.language=old_lang;let charged=s.total_work.saturating_sub(old_work);s.total_work=old_work;
+   let evaluated=match result{Ok(Some(v))=>v,Ok(None)=>{*budget=budget.saturating_sub(charged.max(1));return Ok(None);},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{*budget=budget.saturating_sub(charged.max(1));return Ok(None);},Err(e)=>return Err(e)};
+   *budget=budget.saturating_sub(evaluated["progress"]["workThisGrant"].as_u64().unwrap_or(charged).max(charged).max(1));
+   if discourse_purpose::canonical_question_outcome(&evaluated["answer"]).as_ref()!=Some(&now){return Ok(None);}text=evaluated["response"].as_str().unwrap_or("").to_owned();receipt["actualExactSameScopeReexpressedUnderOriginalLanguage"]=json!(true);
+  }}
+ if text.trim().is_empty(){return Ok(None);}
+ let lead=match lang{"fr"=>"Après les nouvelles informations :","de"=>"Nach den neuen Angaben:","ja"=>"新しい情報を反映すると：",_=>"With the later information:"};Ok(Some((format!("{lead} {text}"),receipt,true)))
 }
 fn changed_since_answer(s:&mut Interaction,row:&Value,later:&[Value],lang:&str,grant:&Value,cancel:&AtomicBool,budget:&mut u64)->Result<Option<(String,Value)>,String>{
- if row["answered"]!=true||later.is_empty()||row["answerReceipt"]["status"].as_str().is_none()||!matches!(row["meaning"]["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"source-typed-role-query"|"source-composed-scope-query"|"source-proposition-discourse-query"|"source-event-relation-query")){return Ok(None);}
- let later_mutations=later.iter().filter(|r|matches!(r["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(r["answered"]==true||r["answerReceipt"]["closureComplete"]==true)).collect::<Vec<_>>();if later_mutations.is_empty(){return Ok(None);}
- if row["answerKnowledgeRevision"].as_str()==Some(s.knowledge.revision.as_str()){return Ok(None);}
+ if !requires_reassessment(s,row,later){return Ok(None);}let later_mutations=later_revision_transitions(row,later);
  let time:Option<i64>=if row.get("answerTime").is_some(){decode(&row["answerTime"],"original independent answer time")?}else{s.time};
  let exact=discourse_purpose::exact_query_descriptor(&row["meaning"],&row["answerReceipt"]);let before=discourse_purpose::canonical_question_outcome(&row["answerReceipt"]);
- if let (Some(query),Some(before))=(exact.as_ref(),before.as_ref()){
-  if query["exactTypedNativeQueryScopeVerified"]==true{if let Some((text,proof,changed))=typed_current_after_change(s,row,&later_mutations,query,before,time,lang,grant,cancel,budget)?{return Ok(changed.then_some((text,proof)));}}
-  if query["exactTypedNativeQueryScopeVerified"]!=true&&*budget>=16{
-   // Reserve a physical share for each remaining source inquiry, rather
-   // than a fixed number of corrections over arbitrary-length turns.
-   let candidates=later.iter().filter(|r|matches!(r["meaning"]["act"].as_str(),Some("query"|"count-query"|"alternative-query"))).count()as u64;
-   let quantum=(*budget/(candidates.saturating_add(1))).max(16).min(*budget);*budget-=quantum;let mut local=grant.clone();local["work"]=json!(quantum);
-   if let Some(current)=discourse_purpose::exact_query_reassessment(s,query,time,&local,cancel)?{
-    if discourse_purpose::canonical_question_outcome(&current).as_ref()==Some(before){return Ok(None);}
-    let previous=std::mem::replace(&mut s.language,lang.into());let rendered=discourse_purpose::corrected_question_response(s,row["originalText"].as_str().unwrap_or(""),query,&row["answerReceipt"],&current,lang,&local,cancel);s.language=previous;let(text,plan)=rendered?;
-    return Ok(Some((text,json!({"exactOriginalAnswerTime":time,"actualCurrentKnowledgeRevision":s.knowledge.revision,"originalHistoricalAnswerNotCurrentClaim":true,"actualLaterMutationSourceSpans":later_mutations.iter().map(|r|&r["sourceSpan"]).collect::<Vec<_>>(),"currentIndependentProof":current,"actualCorrectedQuestionResponsePlan":plan,"actualCompleteOriginalQuestionReevaluation":true}))));
-   }
-  }
- }
+ if let Some(before)=before.as_ref(){if let Some((text,proof,changed))=retained_current_after_change(s,row,&later_mutations,before,lang,grant,cancel,budget)?{return Ok(Some((if changed{text}else{row["answer"].as_str().unwrap_or("").to_owned()},proof)));}}
  // If the exact original scope cannot be safely replayed, do not imply
  // the old result remains current. Preserve its substantive content as
  // an explicitly earlier answer, plus any actually rechecked contradiction.
@@ -214,13 +238,13 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
    let (text,mut evidence)=if let Some(arm)=actual{let(text,evidence)=super::proof_synthesis::combine(s,vec![arm],grant,cancel,&mut joint_budget)?;let intro=match language.as_str(){"fr"=>"J’ai aussi retenu les éléments inchangés :","de"=>"Die unveränderten Angaben habe ich ebenfalls festgehalten:","ja"=>"変更されていない内容も把握しています。",_=>"I've also retained the unchanged information:"};(format!("{intro} {text}"),evidence)}else{let original=row["originalText"].as_str().unwrap_or("");let text=match language.as_str(){"fr"=>format!("Votre première formulation était « {original} ». Une partie a été corrigée ensuite."),"de"=>format!("Ihre frühere Formulierung lautete „{original}“. Ein Teil davon wurde anschließend berichtigt."),"ja"=>format!("当初は「{original}」と述べられましたが、一部は後で訂正されています。"),_=>format!("Your earlier statement was “{original}”. Part of it was subsequently corrected.")};(text,json!({"earlierOriginalStatementOnlyHistorical":true,"actualUnchangedClaimsNotFullyRealized":true}))};
    evidence["actualOriginalPartialSupersession"]=json!({"changedOriginalPropositionKeys":effect.changed,"unchangedOriginalAtoms":retained,"exactSourceRevisionLinks":effect.links,"actualLaterClauseOrdinal":effect.target,"earlierObsoleteClaimsNotPresentedAsCurrent":true});units.push(Utterance{indices:vec![i],text,evidence,category:"native-partially-revised-source-statement",language});i+=1;continue;
   }}
-  if !lineage.involved(i)&&joint_budget>0{let stop=((i+1)..rows.len()).find(|&j|lineage.involved(j)).unwrap_or(rows.len());if let Some((end,language,text,evidence))=scoped_tuple_cohort(s,rows,i,stop,grant["memoryBytes"].as_u64().unwrap_or(64<<20),&mut joint_budget,cancel)?{units.push(Utterance{indices:(i..end).collect(),text,evidence,category:"native-structured-scoped-answer-cohort",language});i=end;continue;}}
+  if !lineage.involved(i)&&!communicated_inquiry_update(row)&&!requires_reassessment(s,row,&rows[i+1..])&&joint_budget>0{let stop=cohort_stop(s,rows,i,&lineage);if let Some((end,language,text,evidence))=scoped_tuple_cohort(s,rows,i,stop,grant["memoryBytes"].as_u64().unwrap_or(64<<20),&mut joint_budget,cancel)?{units.push(Utterance{indices:(i..end).collect(),text,evidence,category:"native-structured-scoped-answer-cohort",language});i=end;continue;}}
   // Complete native proof programs, acquired definitions and correction
   // consequences can supply actual semantic dependencies between separate
   // question arms. Preserve every original scope; share only an actually
   // identical proof step or independently verified original definition.
-  if !lineage.involved(i)&&joint_budget>0{
-   let stop=((i+1)..rows.len()).find(|&j|lineage.involved(j)).unwrap_or(rows.len());
+  if !lineage.involved(i)&&!communicated_inquiry_update(row)&&!requires_reassessment(s,row,&rows[i+1..])&&joint_budget>0{
+   let stop=cohort_stop(s,rows,i,&lineage);
    if let Some((end,language,text,evidence))=super::semantic_cohort::compose(s,rows,i,stop,grant,cancel,&mut joint_budget)?{
     units.push(Utterance{indices:(i..end).collect(),text,evidence,category:"native-coherent-semantic-cohort",language});i=end;continue;
    }
@@ -250,10 +274,10 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   // Every original complete answer arm is a separate proof. Reuse its
   // native surfaces and aggregate exact shared claims across contiguous
   // arms in the same language/time context, not question-text echoes.
-  if joint_budget>0&&!lineage.involved(i)&&previous_joint_miss!=Some(i){
+  if joint_budget>0&&!lineage.involved(i)&&!communicated_inquiry_update(row)&&!requires_reassessment(s,row,&rows[i+1..])&&previous_joint_miss!=Some(i){
    if let Some(first)=super::proof_synthesis::arm(s,row,i,grant,cancel,&mut joint_budget)?{
     let start=i;let language=first.language.clone();let mut arms=vec![first];i+=1;
-    while i<rows.len()&&!lineage.involved(i)&&joint_budget>0&&rows[i]["answerLanguage"].as_str()==Some(language.as_str()){
+    while i<rows.len()&&!lineage.involved(i)&&!communicated_inquiry_update(&rows[i])&&!requires_reassessment(s,&rows[i],&rows[i+1..])&&joint_budget>0&&rows[i]["answerLanguage"].as_str()==Some(language.as_str()){
      match super::proof_synthesis::arm(s,&rows[i],i,grant,cancel,&mut joint_budget)?{Some(arm)=>{arms.push(arm);i+=1;},None=>{previous_joint_miss=Some(i);break;}}
     }
     let (text,evidence)=super::proof_synthesis::combine(s,arms,grant,cancel,&mut joint_budget)?;

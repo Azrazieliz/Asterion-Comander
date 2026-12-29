@@ -9,18 +9,22 @@ use crate::cognition::semantic::{Atom,variable};
 const FIELD:&str="nativeSharedIntentSourceConditionalEvidence";
 const SCHEMA:&str="asterion.control.native-shared-intent-source-conditional-evidence/1";
 fn norm(v:&str)->String{v.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")}
-fn intent_records(s:&Interaction)->Vec<&Value>{
+fn intent_records(s:&Interaction)->Vec<Value>{
     let state=&s.discourse["sourceSharedIntentContext"];
-    if state["schema"]!="asterion.control.source-shared-intent-context/1"{return vec![];}
     let active=strings(&state["currentIntentIdentities"]);
     let mut records=state["nodes"].as_array().into_iter().flatten().filter(|row|{
+        if state["schema"]!="asterion.control.source-shared-intent-context/1"{return false;}
         if !matches!(row["kind"].as_str(),Some("goal"|"task"|"conditional-goal"))||
             row["schema"]!="asterion.control.source-shared-intent-context/1"||row["externalEffectsAuthorized"]!=false||
             row["originalSource"].as_str().is_none_or(|v|!registered_utterance(v))||
             row["identity"].as_str().is_none_or(str::is_empty){return false;}
         let mut body=(**row).clone();body.as_object_mut().map(|o|o.remove("digest"));
         digest("control.shared-intent-row",&body).ok().is_some_and(|pin|row["digest"]==pin)
-    }).collect::<Vec<_>>();
+    }).map(|row|json!({"kind":row["kind"],"identity":row["identity"],"originalSource":row["originalSource"],"originalText":row["originalText"],"originalTextSha256":row["originalTextSha256"],"conditions":row["conditions"]})).collect::<Vec<_>>();
+    // Live voice goals enter the same joint proof engine from the exact
+    // lease-bound native agenda, not from a guessed lexical reference or
+    // a fabricated durable intent node. Their component roots stay live.
+    let live=super::dialogue::live_goal_projection(s);records.extend(live);
     records.sort_by_key(|r|(r["originalSource"]!=s.source,!r["identity"].as_str().is_some_and(|id|active.contains(id))));
     records
 }
@@ -189,7 +193,7 @@ fn summarize(conditions:&[Condition],worlds:&[Value],complete:bool)->&'static st
 fn retained(s:&Interaction,live:&Live,docs:&Docs)->Vec<Value>{
     let state=&s.discourse[FIELD];if state["schema"]!=SCHEMA||state["digest"]!=hash(&state["records"]){return vec![];}
     let intents=intent_records(s);
-    state["records"].as_array().into_iter().flatten().filter(|r|intents.iter().any(|i|i["identity"]==r["actualNativeIntentIdentity"]&&i["originalSource"]==r["actualOriginalGoalSource"]&&i["originalTextSha256"]==r["actualOriginalIntentTextSha256"]&&condition_signature(i)==r["actualOriginalIntentConditionDigest"])&&
+    state["records"].as_array().into_iter().flatten().filter(|r|intents.iter().any(|i|i["identity"]==r["actualNativeIntentIdentity"]&&i["originalSource"]==r["actualOriginalGoalSource"]&&i["originalTextSha256"]==r["actualOriginalIntentTextSha256"]&&condition_signature(i)==r["actualOriginalIntentConditionDigest"]&&(i["actualVolatileSourceGoalProjectionOnly"]==true)==(r["actualVolatileSourceGoalProjectionOnly"]==true))&&
         strings(&r["actualOriginalSourceRoots"]).iter().all(|root|r["actualOriginalGoalSource"]==root.as_str()||live.roots.contains(root))&&
         r["actualOriginalSourceFactReferences"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|reference_valid(live,r,docs)))).cloned().collect()
 }
@@ -226,13 +230,13 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
             stop(c)?;
             let id=intent["identity"].as_str().unwrap_or("");
             let Some(source)=intent["originalSource"].as_str()else{continue;};
-            let all_conditions=conditions(intent);
+            let all_conditions=conditions(&intent);
             let conditions=all_conditions.iter().filter(|c|required(c)).cloned().collect::<Vec<_>>();
             let prerequisites=all_conditions.iter().filter(|c|!required(c)).cloned().collect::<Vec<_>>();
             let mut goal_work=work/remaining_goals;remaining_goals=remaining_goals.saturating_sub(1).max(1);
             let before=goal_work;
             if conditions.is_empty()||goal_work==0{deferred+=1;continue;}
-            let mut assessments=vec![];let mut route_context=vec![];let mut used_proofs=BTreeSet::<String>::new();let mut used_role_proofs=BTreeSet::<String>::new();let mut exact_refs=vec![];let mut roots=BTreeSet::from([source.to_owned()]);
+            let mut assessments=vec![];let mut route_context=vec![];let mut used_proofs=BTreeSet::<String>::new();let mut used_role_proofs=BTreeSet::<String>::new();let mut exact_refs=vec![];let mut roots=BTreeSet::from([source.to_owned()]);roots.extend(strings(&intent["liveOriginalGoalComponentSources"]));
             let mut all_complete=inventory_work>0;
             let mut world_count=worlds.len()as u64;
             for world in &worlds{
@@ -274,7 +278,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
             let previous=records.iter().find(|r|r["actualNativeIntentIdentity"]==id).map(|r|r["actualConditionalSourceGoalDisposition"].as_str().unwrap_or("").to_owned());
             let proof_rows=used_proofs.iter().filter_map(|key|proof_index.get(key).map(|p|json!({"actualOriginalSourceObjectiveProofId":key,"actualConditionalNativeSourceAtom":p.atom,"actualConditionalSceneInterpretationId":p.world,"actualSourceProofQualification":p.qualification,"actualOriginalSourceFactReferences":p.refs,"actualOriginalSourceProofRoots":p.roots,"actualRetainedOpposingSourceEvidence":p.contested}))).collect::<Vec<_>>();
             let record=json!({"actualNativeIntentIdentity":id,"actualOriginalGoalSource":source,
-                 "actualOriginalIntentTextSha256":intent["originalTextSha256"],"actualOriginalIntentConditionDigest":condition_signature(intent),"actualOriginalIntentKind":intent["kind"],
+                 "actualOriginalIntentTextSha256":intent["originalTextSha256"],"actualOriginalIntentConditionDigest":condition_signature(&intent),"actualOriginalIntentKind":intent["kind"],"actualVolatileSourceGoalProjectionOnly":intent["actualVolatileSourceGoalProjectionOnly"]==true,
                 "actualConditionalSourceGoalDisposition":disposition,"actualSourceGoalConditionWorlds":assessments, "actualAlternativeRoutePrerequisiteSourceContexts":route_context,"actualOriginalSourceObjectiveProofs":proof_rows, "actualOriginalSourceRoleBindingEvidence":used_role_proofs.iter().filter_map(|key|names.proof_refs.get(key).map(|refs|json!({"actualConditionalNativeRoleReferenceEvidenceId":key,"actualOriginalSourceFactReferences":refs}))).collect::<Vec<_>>(),
                 "actualOriginalSourceFactReferences":exact_refs,"actualOriginalSourceRoots":roots,
                 "actualSourceGoalAssessmentComplete":all_complete,

@@ -1522,6 +1522,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                         // ordinary scalar or skill operand.
                         s.discourse["lastValue"]=if unit["dimension"]==json!([0,0,0])&&unit["unit"]=="1"{result["result"].clone()}else{Value::Null};
                         s.discourse["lastQuantity"]=json!({"source":s.source,"value":result["result"],"unit":unit["unit"],"dimension":unit["dimension"]});
+                        if let Some(w)=unit.get("actualSourceUnitDefinitionWitnesses"){s.discourse["lastQuantity"]["actualSourceUnitDefinitionWitnesses"]=w.clone();}
                     }else{
                         s.discourse["lastValue"]=result["result"].clone();
                         if let Some(record)=s.discourse.as_object_mut(){record.remove("lastQuantity");}
@@ -1539,6 +1540,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     if let Some(unit)=quantity{
                         s.answers["quantity"]=unit.clone();s.meaning["quantity"]=unit.clone();
                         if let Some(label)=unit["unit"].as_str().filter(|label|*label!="1"){text.push(' ');text.push_str(label);}
+                        if unit["actualOriginalSourceUnitMeaningConditional"]==true{text.push_str(if s.language=="fr"{" (selon les conversions de la source)"}else{" (under the source-defined conversions)"});}
                     }
                     if percent{
                         s.answers["unit"]=json!("percent");

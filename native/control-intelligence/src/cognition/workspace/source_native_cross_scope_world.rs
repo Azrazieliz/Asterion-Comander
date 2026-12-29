@@ -352,7 +352,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         let functional_prediction=super::source_scene_explanation_search::prospective(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,&mut functional_work,memory,c)?;budget=budget.saturating_add(functional_work);
         if !direct.is_empty()||!consequences.is_empty()||!prior_direct.is_empty()||functional_prediction.is_object(){
             rows.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
-                "actualSourceWorldInputDigest":exact,"actualOriginalSourceConditionedPremiseCount":seeds.len(),
+                "actualSourceWorldInputDigest":exact,"actualSourceBaseSemanticDependencyIndex":super::source_base_semantic_dependency_index(&seeds),"actualOriginalSourceConditionedPremiseCount":seeds.len(),
                 "actualNativeRuleCount":state.rules.len(),"actualNativeStepsThisGrant":state.work.saturating_sub(initial),
                 "actualOriginalSourceKnowledgeRelevance":selection.receipt,
                 "actualExactGoalDependencyCone":cone_receipt,

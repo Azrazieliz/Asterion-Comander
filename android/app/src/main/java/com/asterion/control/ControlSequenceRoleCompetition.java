@@ -8,6 +8,11 @@ import org.json.JSONObject;
  * architecture retention decision. Do not trade a previously qualified
  * rare role for a larger aggregate next-token score. */
 final class ControlSequenceRoleCompetition {
+    private static String factorScope(String role){
+        String[] parts=role.split(":",3);if(parts.length!=3||!"ud".equals(parts[0]))return "joint";
+        if("*".equals(parts[1])&&"*".equals(parts[2]))throw new SecurityException("Unconstrained structural factor is not a measured role.");
+        if("*".equals(parts[1]))return "dependency-relation";if("*".equals(parts[2]))return "part-of-speech";return "joint";
+    }
     private static double[] interval(long correct,long total){
         if(total==0)return new double[]{0,1};
         double n=total,p=(double)correct/n,z=1.959963984540054,d=1+z*z/n,center=(p+z*z/(2*n))/d,radius=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d;
@@ -28,7 +33,7 @@ final class ControlSequenceRoleCompetition {
         if(groups.size()!=row.optLong("independentOriginalGroups"))throw new SecurityException("Structural role source group extent changed.");
         Map<String,Long> aligned=new HashMap<>();JSONArray languages=row.getJSONArray("perLanguage");for(int i=0;i<languages.length();i++){JSONObject l=languages.getJSONObject(i);if(aligned.put(l.getString("language"),l.getLong("aligned"))!=null)throw new SecurityException("Repeated original role language.");}
         Map<String,Measure> roles=new TreeMap<>();JSONArray measures=row.getJSONArray("actualPerLanguageRoleMeasures");
-        for(int i=0;i<measures.length();i++){JSONObject m=measures.getJSONObject(i);String lang=m.getString("language"),role=m.getString("role");long a=m.getLong("actual"),p=m.getLong("predicted"),c=m.getLong("correct"),extent=aligned.getOrDefault(lang,-1L);
+        for(int i=0;i<measures.length();i++){JSONObject m=measures.getJSONObject(i);String lang=m.getString("language"),role=m.getString("role");if(!"joint".equals(factorScope(role))&&!row.optBoolean("actualIndependentMarginalRoleComponentsMeasured",false))throw new SecurityException("Independent marginal role component evidence missing.");long a=m.getLong("actual"),p=m.getLong("predicted"),c=m.getLong("correct"),extent=aligned.getOrDefault(lang,-1L);
             Set<String> observed=new HashSet<>();JSONArray roots=m.getJSONArray("predictedSourceGroupDigests");for(int j=0;j<roots.length();j++)observed.add(roots.getString(j));
             if(extent<0||a<0||p<0||c<0||c>Math.min(a,p)||Math.max(a,p)>extent||!groups.containsAll(observed))throw new SecurityException("Actual original role measure changed.");
             Measure measure=new Measure(lang,role,a,p,c,extent,observed);if(roles.put(measure.key(),measure)!=null)throw new SecurityException("Repeated original role measure.");
@@ -61,7 +66,7 @@ final class ControlSequenceRoleCompetition {
     }
     static JSONArray protectedRoles(JSONObject selection,JSONObject held,String pin)throws Exception{
         Receipt a=receipt(selection,"selection",pin),b=receipt(held,"heldout",pin);JSONArray out=new JSONArray();
-        for(String key:qualified(a,b)){String[] parts=key.split("\037",-1);JSONObject row=new JSONObject().put("language",parts[0]).put("role",parts[1]);if(!"canonical-boundary".equals(parts[2]))row.put("representationCohort",parts[2]);out.put(row);}return out;
+        for(String key:qualified(a,b)){String[] parts=key.split("\037",-1);JSONObject row=new JSONObject().put("language",parts[0]).put("role",parts[1]);if(!"joint".equals(factorScope(parts[1])))row.put("roleFactorScope",factorScope(parts[1])).put("completeJointRoleQualified",false);if(!"canonical-boundary".equals(parts[2]))row.put("representationCohort",parts[2]);out.put(row);}return out;
     }
     static boolean hasQualifiedRolePartition(JSONObject assessment,String partition,String pin)throws Exception{
         Receipt measures=receipt(assessment,partition,pin);for(String kind:List.of("canonical-boundary","interior-subspan")){Receipt cohort=scope(measures,kind);if(cohort!=null&&cohort.roles().values().stream().anyMatch(Measure::qualified))return true;}return false;
@@ -81,7 +86,7 @@ final class ControlSequenceRoleCompetition {
             preserve&=covered;improved|=covered&&better;
             if(!covered){String[] parts=key.split("\037",-1);deficits.put(new JSONObject().put("language",parts[0]).put("role",parts[1]).put("representationCohort",parts[2]).put("reason","original-role-nonregression-or-fresh-coverage-not-established"));}
         }
-        for(String key:challenger)if(!incumbent.contains(key)){String[] parts=key.split("\037",-1);novel.put(new JSONObject().put("language",parts[0]).put("role",parts[1]).put("representationCohort",parts[2]));}
+        for(String key:challenger)if(!incumbent.contains(key)){String[] parts=key.split("\037",-1);JSONObject row=new JSONObject().put("language",parts[0]).put("role",parts[1]).put("representationCohort",parts[2]);if(!"joint".equals(factorScope(parts[1])))row.put("roleFactorScope",factorScope(parts[1])).put("completeJointRoleQualified",false);novel.put(row);}
         // A newly qualified role can be retained as a separate read-only
         // specialist even when the incumbent cannot safely be replaced.
         return new JSONObject().put("actualProtectedRoleCount",incumbent.size()).put("actualIndependentRoleComparisonsMatched",comparable).put("actualPriorQualifiedRolesPreserved",preserve).put("actualQualifiedRoleImprovement",improved||novel.length()>0).put("actualNewIndependentlyQualifiedRoles",novel).put("actualProtectedRoleDeficiencies",deficits).put("actualRoleSpecialistCanBeRetainedSeparately",novel.length()>0).put("candidateActivated",false);

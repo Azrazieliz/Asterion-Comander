@@ -2,13 +2,23 @@
 //! ungrounded rates, affine temperature conversion, or execution of source text.
 use super::{numeric_literal,Calculation,Interaction};
 use serde_json::{json,Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 
-type Dim=[i32;3]; // length, time, mass
-const SCALAR:Dim=[0;3];
+#[path="quantity_source_units.rs"]mod source_units;
+use source_units::UnitRegistry;
+/// Stable existing SI components plus open original-source dimensions.
+/// Preserve the original wire array for legacy length/time/mass results.
+#[derive(Clone,Debug,Default,PartialEq,Eq)]
+struct Dim{si:[i32;3],axes:BTreeMap<String,i32>}
+impl Dim{
+ fn standard(si:[i32;3])->Self{Self{si,axes:BTreeMap::new()}}
+ fn source_axis(id:String)->Self{Self{si:[0;3],axes:BTreeMap::from([(id,1)])}}
+ fn wire(&self)->Value{if self.axes.is_empty(){json!(self.si)}else{json!({"siLengthTimeMass":self.si,"additionalExactDimensions":self.axes})}}
+ fn pow(&mut self,n:i32)->Option<()>{for p in &mut self.si{*p=p.checked_mul(n)?;}for p in self.axes.values_mut(){*p=p.checked_mul(n)?;}Some(())}
+}
 #[derive(Clone)]
-struct Unit{label:String,dim:Dim,scale:String}
+struct Unit{label:String,dim:Dim,scale:String,proofs:BTreeSet<String>}
 fn atomic_unit(name:&str)->Option<Unit>{
     let (label,dim,scale)=match name{
         "m"|"meter"|"meters"|"metre"|"metres"|"mètre"|"mètres"=>("m",[1,0,0],"1"),
@@ -37,74 +47,71 @@ fn atomic_unit(name:&str)->Option<Unit>{
         "kW"=>("kW",[2,-3,1],"1000"),
         "Wh"=>("Wh",[2,-2,1],"3600"),
         "kWh"=>("kWh",[2,-2,1],"3600000"),
-        "1"=>("1",SCALAR,"1"),
+        "1"=>("1",[0;3],"1"),
         _=>return None,
-    };Some(Unit{label:label.into(),dim,scale:scale.into()})
+    };Some(Unit{label:label.into(),dim:Dim::standard(dim),scale:scale.into(),proofs:BTreeSet::new()})
 }
-fn dimension(a:Dim,b:Dim,subtract:bool)->Option<Dim>{
-    let mut result=SCALAR;for i in 0..3{result[i]=if subtract{a[i].checked_sub(b[i])?}else{a[i].checked_add(b[i])?};}Some(result)
+fn dimension(a:&Dim,b:&Dim,subtract:bool)->Option<Dim>{
+    let mut result=a.clone();for i in 0..3{result.si[i]=if subtract{a.si[i].checked_sub(b.si[i])?}else{a.si[i].checked_add(b.si[i])?};}
+    for(axis,n)in &b.axes{let p=result.axes.get(axis).copied().unwrap_or(0);let v=if subtract{p.checked_sub(*n)?}else{p.checked_add(*n)?};if v==0{result.axes.remove(axis);}else{result.axes.insert(axis.clone(),v);}}
+    Some(result)
 }
 fn factor(a:&str,b:&str,op:&str)->String{if b=="1"{a.into()}else if a=="1"&&op=="*"{b.into()}else{format!("({a} {op} {b})")}}
-fn unit_atom(token:&str)->Option<Unit>{
-    let (name,power)=if let Some((a,b))=token.split_once('^'){(a,b.parse::<i32>().ok()?.checked_abs()?)}else if let Some(a)=token.strip_suffix('²'){(a,2)}else if let Some(a)=token.strip_suffix('³'){(a,3)}else{(token,1)};
-    if token.contains("^-")||power<1{return None;}
-    let mut u=atomic_unit(name)?;
-    for v in &mut u.dim{*v=v.checked_mul(power)?;}
+fn unit_atom(token:&str,registry:&UnitRegistry)->Option<Unit>{
+    let (name,power)=if let Some((a,b))=token.split_once('^'){(a,b.parse::<i32>().ok()?)}else if let Some(a)=token.strip_suffix('²'){(a,2)}else if let Some(a)=token.strip_suffix('³'){(a,3)}else{(token,1)};
+    if power==0{return None;}
+    let mut u=registry.unit(name)?;u.dim.pow(power)?;
     if power!=1{
         // Nontrivial unit scale powers in the supported source grammar:
         // squared/cubed engineering units. Base SI powers need no allocation.
         if u.scale!="1"{
-            if !matches!(power,2|3){return None;}
-            let base=u.scale.clone();u.scale=factor(&base,&base,"*");if power==3{u.scale=factor(&u.scale,&base,"*");}
+            // The same exact rational evaluator handles arbitrary powers
+            // of a qualified unit scale within the real expression grant.
+            u.scale=source_units::exact_scale_power(&u.scale,power,registry.memory)?;
         }
         u.label=format!("{}^{power}",u.label);
     }
     Some(u)
 }
-fn unit(token:&str)->Option<Unit>{
-    let mut start=0;let mut result=Unit{label:String::new(),dim:SCALAR,scale:"1".into()};let mut op='*';
+fn unit(token:&str,registry:&UnitRegistry)->Option<Unit>{
+    let mut start=0;let mut result=Unit{label:String::new(),dim:Dim::default(),scale:"1".into(),proofs:BTreeSet::new()};let mut op='*';
     for (at,ch) in token.char_indices().chain(std::iter::once((token.len(),'\0'))){
         if !matches!(ch,'*'|'/'|'\0'){continue;}
-        let atom=unit_atom(&token[start..at])?;
-        result.dim=dimension(result.dim,atom.dim,op=='/')?;
+        let atom=unit_atom(&token[start..at],registry)?;
+        result.dim=dimension(&result.dim,&atom.dim,op=='/')?;result.proofs.extend(atom.proofs.iter().cloned());
         result.scale=factor(&result.scale,&atom.scale,if op=='/'{"/"}else{"*"});
         if !result.label.is_empty(){result.label.push(op);}
         result.label.push_str(&atom.label);op=ch;start=at+ch.len_utf8();
     }
     (!result.label.is_empty()).then_some(result)
 }
-fn base_unit(dim:Dim)->Unit{
-    let mut positive=vec![];let mut negative=vec![];
-    for (axis,name) in ["m","s","kg"].into_iter().enumerate(){
-        let n=dim[axis];if n==0{continue;}
-        let abs=n.unsigned_abs();let term=if abs==1{name.to_owned()}else{format!("{name}^{abs}")};
-        if n>0{positive.push(term);}else{negative.push(term);}
-    }
-    let top=if positive.is_empty(){"1".into()}else{positive.join("*")};
-    // Keep a slash for each denominator factor; this is also the unit parser's
-    // left-associative source form and preserves the exact retained dimension.
-    let label=if negative.is_empty(){top}else{format!("{top}/{}",negative.join("/"))};
-    Unit{dim,label,scale:"1".into()}
+fn base_unit(dim:Dim,registry:&UnitRegistry)->Option<Unit>{
+ let mut positive=vec![];let mut negative=vec![];
+ let mut emit=|n:i32,name:&str|{if n!=0{let power=n.unsigned_abs();let term=if power==1{name.to_owned()}else{format!("{name}^{power}")};if n>0{positive.push(term);}else{negative.push(term);}}};
+ for(axis,name)in ["m","s","kg"].into_iter().enumerate(){emit(dim.si[axis],name);}
+ let mut proofs=BTreeSet::new();for(axis,n)in &dim.axes{let(label,proof)=registry.axis_basis(axis)?;emit(*n,&label);proofs.insert(proof);}
+ let top=if positive.is_empty(){"1".into()}else{positive.join("*")};let label=if negative.is_empty(){top}else{format!("{top}/{}",negative.join("/"))};
+ Some(Unit{dim,label,scale:"1".into(),proofs})
 }
 
 #[derive(Clone)]
-struct Expr{base:String,dim:Dim,has_unit:bool,prior:bool}
-struct Partial{node:usize,dim:Dim,has_unit:bool,prior:bool}
+struct Expr{base:String,dim:Dim,has_unit:bool,prior:bool,proofs:BTreeSet<String>}
+struct Partial{node:usize,dim:Dim,has_unit:bool,prior:bool,proofs:BTreeSet<String>}
 enum Node{Leaf(String),Binary{left:usize,right:usize,op:&'static str}}
 fn leaf(arena:&mut Vec<Node>,expr:Expr)->Partial{
     let node=arena.len();arena.push(Node::Leaf(expr.base));
-    Partial{node,dim:expr.dim,has_unit:expr.has_unit,prior:expr.prior}
+    Partial{node,dim:expr.dim,has_unit:expr.has_unit,prior:expr.prior,proofs:expr.proofs}
 }
 fn combine(values:&mut Vec<Partial>,arena:&mut Vec<Node>,op:&'static str)->Option<()>{
     let right=values.pop()?;let left=values.pop()?;
     let dim=match op{
-        "+"|"-" if left.dim==right.dim=>left.dim,
-        "*"=>dimension(left.dim,right.dim,false)?,
-        "/"=>dimension(left.dim,right.dim,true)?,
+        "+"|"-" if left.dim==right.dim=>left.dim.clone(),
+        "*"=>dimension(&left.dim,&right.dim,false)?,
+        "/"=>dimension(&left.dim,&right.dim,true)?,
         _=>return None,
     };
     let node=arena.len();arena.push(Node::Binary{left:left.node,right:right.node,op});
-    values.push(Partial{node,dim,has_unit:left.has_unit||right.has_unit,prior:left.prior||right.prior});
+    let mut proofs=left.proofs;proofs.extend(right.proofs);values.push(Partial{node,dim,has_unit:left.has_unit||right.has_unit,prior:left.prior||right.prior,proofs});
     Some(())
 }
 fn render(arena:&[Node],root:usize,cancel:&AtomicBool)->Option<String>{
@@ -132,15 +139,16 @@ fn exact_value(value:&Value)->Option<String>{
     let raw=value.as_str()?;let (n,d)=raw.split_once('/').unwrap_or((raw,"1"));
     (numeric_literal(n)&&numeric_literal(d)).then(||format!("({n} / {d})"))
 }
-fn prior(s:&Interaction)->Option<Expr>{
+fn prior(s:&Interaction,registry:&UnitRegistry)->Option<Expr>{
     let row=&s.discourse["lastQuantity"];
     if row["source"]!=s.discourse["lastValueSource"]||!row["source"].is_string(){return None;}
-    let u=unit(row["unit"].as_str()?)?;
-    if row["dimension"]!=json!(u.dim){return None;}
+    let u=unit(row["unit"].as_str()?,registry)?;
+    if row["dimension"]!=u.dim.wire(){return None;}
+    let mut proofs=registry.prior_proofs(row)?;proofs.extend(u.proofs.iter().cloned());
     let value=exact_value(&row["value"])?;
-    Some(Expr{base:factor(&value,&u.scale,"*"),dim:u.dim,has_unit:true,prior:true})
+    Some(Expr{base:factor(&value,&u.scale,"*"),dim:u.dim,has_unit:true,prior:true,proofs})
 }
-fn expression(text:&str,s:&Interaction,cancel:&AtomicBool)->Option<Expr>{
+fn expression(text:&str,s:&Interaction,registry:&UnitRegistry,cancel:&AtomicBool)->Option<Expr>{
     let mut spaced=String::new();
     for ch in text.chars(){if cancel.load(Ordering::Acquire){return None;}if matches!(ch,'('|')'|'×'|'÷'|'−'){spaced.extend([' ',ch,' ']);}else{spaced.push(ch);}}
     let mut tokens=spaced.split_whitespace().peekable();let mut values=Vec::new();let mut arena=Vec::new();let mut ops:Vec<&'static str>=Vec::new();
@@ -151,12 +159,12 @@ fn expression(text:&str,s:&Interaction,cancel:&AtomicBool)->Option<Expr>{
         if expect{
             if t=="("{ops.push("(");continue;}
             if t.eq_ignore_ascii_case("it")||t.eq_ignore_ascii_case("that")||t=="ça"{
-                values.push(leaf(&mut arena,prior(s)?));expect=false;continue;
+                values.push(leaf(&mut arena,prior(s,registry)?));expect=false;continue;
             }
             if !numeric_literal(t){return None;}
-            let u=match tokens.peek(){Some(&next) if next!="1"=>unit(next),_=>None};
-            if let Some(u)=u{tokens.next();values.push(leaf(&mut arena,Expr{base:factor(t,&u.scale,"*"),dim:u.dim,has_unit:true,prior:false}));}
-            else{values.push(leaf(&mut arena,Expr{base:t.into(),dim:SCALAR,has_unit:false,prior:false}));}
+            let u=match tokens.peek(){Some(&next) if next!="1"=>unit(next,registry),_=>None};
+            if let Some(u)=u{tokens.next();values.push(leaf(&mut arena,Expr{base:factor(t,&u.scale,"*"),dim:u.dim,has_unit:true,prior:false,proofs:u.proofs}));}
+            else{values.push(leaf(&mut arena,Expr{base:t.into(),dim:Dim::default(),has_unit:false,prior:false,proofs:BTreeSet::new()}));}
             expect=false;continue;
         }
         if t==")"{
@@ -175,11 +183,12 @@ fn expression(text:&str,s:&Interaction,cancel:&AtomicBool)->Option<Expr>{
     }
     while let Some(op)=ops.pop(){if op=="("{return None;}combine(&mut values,&mut arena,op)?;}
     if expect||values.len()!=1{return None;}let value=values.pop()?;if !value.has_unit{return None;}
-    Some(Expr{base:render(&arena,value.node,cancel)?,dim:value.dim,has_unit:true,prior:value.prior})
+    Some(Expr{base:render(&arena,value.node,cancel)?,dim:value.dim,has_unit:true,prior:value.prior,proofs:value.proofs})
 }
 pub(super) fn source(s:&Interaction,cancel:&AtomicBool)->Option<Calculation>{
     // Keep SI symbols case-sensitive; only command introductions are folded.
-    let raw=s.text.trim().trim_end_matches(['.','?','!']).trim();
+    let original=s.text.as_str();if !original.chars().any(|c|c.is_ascii_digit())&&s.discourse["lastQuantity"].is_null(){return None;}
+    let(registry,body_source)=UnitRegistry::acquire(s,cancel)?;let raw=body_source.trim().trim_end_matches(['.','?','!']).trim();
     let lower=raw.to_ascii_lowercase();
     let mut body=raw;let mut convert=false;let mut speed=false;
     let mut french=s.language=="fr";
@@ -193,7 +202,7 @@ pub(super) fn source(s:&Interaction,cancel:&AtomicBool)->Option<Calculation>{
         if lower.starts_with(lead){
             let Some(relative)=lower[lead.len()..].find(separator)else{continue;};
             let at=relative+lead.len();
-            target=Some(unit(body[lead.len()..at].trim())?);
+            target=Some(unit(body[lead.len()..at].trim(),&registry)?);
             body=body[at+separator.len()..].trim();french|=is_french;break;
         }
     }
@@ -211,7 +220,7 @@ pub(super) fn source(s:&Interaction,cancel:&AtomicBool)->Option<Calculation>{
             let folded=body.to_ascii_lowercase();
             let separator=if french&&folded.contains(" en "){" en "}else{" to "};
             let at=folded.rfind(separator)?;
-            target=Some(unit(body[at+separator.len()..].trim())?);body=body[..at].trim();
+            target=Some(unit(body[at+separator.len()..].trim(),&registry)?);body=body[..at].trim();
         }
     }
     let mut multiplier=None;
@@ -223,19 +232,21 @@ pub(super) fn source(s:&Interaction,cancel:&AtomicBool)->Option<Calculation>{
         let (a,b)=body.split_once(if french{" en "}else{" in "})?;
         rate=format!("{a} / {b}");body=&rate;
     }
-    let mut value=expression(body,s,cancel)?;
+    let mut value=expression(body,s,&registry,cancel)?;
     if let Some(scale)=multiplier{
         value.base=factor(&value.base,scale,"*");
-        if value.prior&&target.is_none(){target=s.discourse["lastQuantity"]["unit"].as_str().and_then(unit);}
+        if value.prior&&target.is_none(){target=s.discourse["lastQuantity"]["unit"].as_str().and_then(|u|unit(u,&registry));}
     }
-    if speed&&value.dim!=[1,-1,0]{return None;}
-    let selected=target.unwrap_or_else(||base_unit(value.dim));
+    if speed&&value.dim!=Dim::standard([1,-1,0]){return None;}
+    let selected=if let Some(target)=target{target}else{base_unit(value.dim.clone(),&registry)?};
     if value.dim!=selected.dim{return None;}
     let mut inputs=BTreeSet::new();
     if value.prior{
         inputs.insert(s.discourse["lastValueSource"].as_str()?.to_owned());
         inputs.extend(s.discourse["lastValueSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     }
-    Some(Calculation{source:factor(&value.base,&selected.scale,"/"),inputs,french,percent:false,
-        quantity:Some(json!({"profile":"native-dimensional/1","unit":selected.label,"dimension":selected.dim}))})
+    let mut proofs=value.proofs;proofs.extend(selected.proofs.iter().cloned());let witnesses=registry.witnesses(&proofs);for w in &witnesses{if let Some(root)=w["body"]["sourceRoot"].as_str(){inputs.insert(root.into());}}
+    let mut quantity=json!({"profile":if witnesses.is_empty(){"native-dimensional/1"}else{"native-source-dimensional/2"},"unit":selected.label,"dimension":selected.dim.wire()});
+    if !witnesses.is_empty(){quantity["actualSourceUnitDefinitionWitnesses"]=json!(witnesses);quantity["actualOriginalSourceUnitMeaningConditional"]=json!(true);quantity["actualPhysicalUnitTruthIndependentlyEstablished"]=json!(false);}
+    Some(Calculation{source:factor(&value.base,&selected.scale,"/"),inputs,french,percent:false,quantity:Some(quantity)})
 }

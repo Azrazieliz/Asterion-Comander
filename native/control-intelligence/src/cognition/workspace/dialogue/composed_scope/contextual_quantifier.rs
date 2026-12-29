@@ -193,7 +193,7 @@ struct OrdinaryQuantifiers{schema:String,binding:String,index:usize,current:Valu
 const ORDINARY_SCHEMA:&str="asterion.control.ordinary-native-contextual-quantifiers/1";
 pub(super) fn relevant(s:&Interaction,readings:&Value)->bool{
  let demands=readings.as_array().into_iter().flatten().flat_map(|r|r["premises"].as_array().into_iter().flatten().chain(std::iter::once(&r["conclusion"]))).filter_map(|r|decode::<Atom>(r,"original quantified role demand").ok()).collect::<Vec<_>>();
- if super::super::role_equivalence_learning::quantified_projection::relevant(s,&demands){return true;}if demands.is_empty(){return false;}
+ if super::super::role_equivalence_learning::quantified_projection::relevant(s,&demands)||demands.iter().any(|a|source_rules::relevant_for(s,a)){return true;}if demands.is_empty(){return false;}
  let (_,rules)=super::super::discourse_hypothetical::source_scope(s,&demands,&[]);let upstream=rules.iter().flat_map(|i|s.knowledge.rules[*i].premises.iter().cloned()).collect::<Vec<_>>();super::super::role_equivalence_learning::quantified_projection::relevant(s,&upstream)
 }
 pub(super) fn advance_ordinary(s:&Interaction,readings:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Value,String>{

@@ -11,7 +11,7 @@ import org.json.*;
 /** Native Android route coordinator. Generated route components express
  * the actual source-derived workflow graph and data bindings. */
 public final class MainActivity extends Activity {
-    AppModel model; StateStore store; StateEditors editors; LinearLayout body; TextView heading, status;
+    AppModel model; StateStore store; StateEditors editors; SourceNavigation navigation; LinearLayout body; TextView heading, status;
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     final Map<String,JSONObject> views=new LinkedHashMap<>();
     final Map<String,Selection> selections=new HashMap<>();
@@ -33,11 +33,7 @@ public final class MainActivity extends Activity {
             if(b!=null)route=b.getString("originalRoute",model.interaction.getString("initialRoute"));
             else route=model.interaction.getString("initialRoute");if(!views.containsKey(route))route="overview";
             if(async)SourceJobService.prepare(this);
-            LinearLayout root=editors.column();root.setPadding(editors.dp(16),editors.dp(18),editors.dp(16),editors.dp(8));
-            heading=new TextView(this);heading.setTextSize(25);heading.setTypeface(null,android.graphics.Typeface.BOLD);root.addView(heading);
-            LinearLayout nav=new LinearLayout(this);nav.addView(editors.button("Overview",()->navigate("overview")));nav.addView(editors.button("History",()->navigate("history")));nav.addView(editors.button("Refresh",()->load(true)));root.addView(nav);
-            status=new TextView(this);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(status);
-            ScrollView scroll=new ScrollView(this);body=editors.column();scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);load(true);main.postDelayed(refreshJobs,2500L);
+            navigation=new SourceNavigation(this);setContentView(navigation.build());load(true);main.postDelayed(refreshJobs,2500L);
         }catch(Exception e){TextView error=new TextView(this);error.setText(message(e));setContentView(error);}
     }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("originalRoute",route);}
@@ -58,8 +54,8 @@ public final class MainActivity extends Activity {
     boolean isCommand(){JSONObject v=views.get(route);return v!=null&&"command".equals(v.optString("kind"));}
     void navigate(String id){if(!views.containsKey(id)){status.setText("Original route unavailable");return;}if(!Objects.equals(id,route)){page=0;lastResult=null;}route=id;render();}
     void render(){if(body==null)return;body.removeAllViews();try{
-        if(state==null){heading.setText(model.interaction.getString("actualOriginalApplicationTitle"));initial();return;}
-        JSONObject view=views.get(route);if(view==null){route="overview";view=views.get(route);}
+        if(state==null){heading.setText(model.interaction.getString("actualOriginalApplicationTitle"));navigation.update(route,false);initial();return;}
+        JSONObject view=views.get(route);if(view==null){route="overview";view=views.get(route);}navigation.update(route,true);
         if("selected-record".equals(view.optJSONObject("dataBinding")==null?"":view.getJSONObject("dataBinding").optString("scope"))&&!selections.containsKey(view.getJSONObject("dataBinding").getString("collectionRoute"))){note("The exact selected record is no longer available. Open its collection again.");link(view.optString("parent","overview"));heading.setText(view.getString("title"));return;}
         heading.setText(view.getString("title"));RouteComponent component=GeneratedRoutes.find(route);if(component==null)throw new IllegalStateException("Original route component unavailable");component.render(this,view);
     }catch(Exception e){note(message(e));}}
@@ -72,8 +68,8 @@ public final class MainActivity extends Activity {
     String summarize(Object x)throws Exception{if(x==AppModel.MISSING)return "Not present";if(x==null)return "None";if(x instanceof Map<?,?> m)return m.size()+" fields";if(x instanceof List<?> a)return a.size()+" items";return x instanceof String s?s:AppModel.encode(x);}
     void summary(Object x)throws Exception{if(x instanceof Map<?,?> m){for(var e:m.entrySet())note(AppModel.human((String)e.getKey())+": "+summarize(e.getValue()));}else note(summarize(x));}
     void initial()throws Exception{note("Supply the original initial state. No initial values are assumed.");StateEditors.Editor e=editors.make("Initial state",model.stateShape,AppModel.MISSING);body.addView(e.view());button("Initialize",()->{try{Object initial=e.value();submitWork(()->{store.initialize(initial);main.post(()->{if(!destroyed){busy=false;load(true);}});});}catch(Exception error){status.setText(message(error));}});}
-    void overview(JSONObject v)throws Exception{JSONArray tasks=v.optJSONArray("primaryTaskWorkflowRoutes");if(tasks!=null&&tasks.length()>0){note("Workflows");links(tasks);}note("Current source-backed state");JSONArray slots=v.optJSONArray("stateViews");if(slots!=null)for(int i=0;i<slots.length();i++){JSONObject slot=views.get(slots.getString(i));if(slot!=null){note(slot.getString("title")+": "+summarize(projection(slot)));link(slot.getString("id"));}}links(v.optJSONArray("children"));}
-    void workflowGroup(JSONObject v)throws Exception{JSONArray children=v.optJSONArray("children");if(children!=null)for(int i=0;i<children.length();i++){String child=children.getString(i);JSONObject target=views.get(child);if(target!=null&&target.has("dataBinding"))note(target.getString("title")+": "+summarize(projection(target)));link(child);}JSONArray related=v.optJSONArray("commandRoutes");Set<String> existing=new HashSet<>();if(children!=null)for(int i=0;i<children.length();i++)existing.add(children.getString(i));if(related!=null)for(int i=0;i<related.length();i++)if(!existing.contains(related.getString(i)))link(related.getString(i));}
+    void overview(JSONObject v)throws Exception{navigation.overview(v);}
+    void workflowGroup(JSONObject v)throws Exception{navigation.workflow(v);}
     void taskFlow(JSONObject v)throws Exception{
         note("Follow the original source dependencies. Every action is individually reviewed and submitted; an earlier receipt does not prove the whole objective is complete.");
         List<?> receipts=AppModel.array(state.get("receipts"));Map<String,Object> latest=receipts.isEmpty()?null:AppModel.record(receipts.get(receipts.size()-1));
@@ -97,13 +93,7 @@ public final class MainActivity extends Activity {
     void roleWorkspace(JSONObject v){note("Original audience workflow");links(v.optJSONArray("stateViews"));links(v.optJSONArray("commandRoutes"));}
     void recordDetail(JSONObject v)throws Exception{Object data=projection(v);summary(data);links(v.optJSONArray("children"));related(v);String parent=v.optString("parent");JSONObject collection=views.get(parent);if(collection!=null&&data!=AppModel.MISSING&&selections.containsKey(parent))prefill(collection,data);}
     void valueInspection(JSONObject v)throws Exception{summary(projection(v));links(v.optJSONArray("children"));related(v);}
-    void collection(JSONObject v)throws Exception{
-        Object value=projection(v);if(!(value instanceof List<?> rows)){note(summarize(value));return;}int pages=Math.max(1,(rows.size()+19)/20);page=Math.max(0,Math.min(page,pages-1));note(rows.size()+" items · "+(page+1)+"/"+pages);
-        String id=v.getString("id"),detail=v.getString("rowDetailRoute"),pin=statePin;
-        for(int i=page*20;i<Math.min(rows.size(),(page+1)*20);i++){Object row=rows.get(i);StringBuilder label=new StringBuilder("Item "+(i+1));JSONArray columns=v.optJSONArray("recordColumns");if(columns!=null)for(int j=0;j<columns.length();j++){JSONObject c=columns.getJSONObject(j);Object x=AppModel.get(row,c.getString("path"));if(x!=AppModel.MISSING)label.append("\n").append(c.getString("title")).append(": ").append(summarize(x));}else label.append(": ").append(summarize(row));
-            button(label.toString(),()->{if(!Objects.equals(pin,statePin)){status.setText("Original record selection expired");return;}selections.put(id,new Selection(pin,row));navigate(detail);});}
-        if(page>0)button("Previous items",()->{page--;render();});if(page+1<pages)button("Next items",()->{page++;render();});related(v);
-    }
+    void collection(JSONObject v)throws Exception{new SourceCollectionView(this).render(v);}
     void prefill(JSONObject collection,Object row)throws Exception{
         JSONArray offerings=collection.optJSONArray("prefillAffordances");if(offerings==null)return;for(int i=0;i<offerings.length();i++){JSONObject offer=offerings.getJSONObject(i);String target=offer.getString("commandRoute");Map<String,Object> values=AppModel.map();JSONArray bindings=offer.getJSONArray("actualSelectedRowArgumentProjections");for(int j=0;j<bindings.length();j++){JSONObject binding=bindings.getJSONObject(j);Object x=AppModel.get(row,binding.getString("sourceFieldPath"));if(x!=AppModel.MISSING)AppModel.put(values,binding.getString("targetArgumentPath"),x);}
             String pin=statePin;button("Review "+views.get(target).getString("title")+" with selected record",()->{if(!Objects.equals(pin,statePin)){status.setText("Original record selection expired");return;}prefillRoute=target;prefills=values;prefillPin=pin;navigate(target);});}

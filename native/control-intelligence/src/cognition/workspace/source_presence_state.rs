@@ -150,7 +150,7 @@ pub(super) fn plan(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicB
  let core_answer_sha256=exact_hash(answer);let mut integrated=false;
  if let (Some(n),Some(_))=(selected,preference.as_ref()){
   let source_relevant=n.roots.contains(&s.source)&&n.roots.is_subset(&live.roots)&&n.refs.iter().all(|r|live.valid_ref(r));
-  let language_qualified=s.language=="en"||matches!(n.kind.as_str(),"native-open-meaning"|"native-document-prerequisite")||memory_proofs.get(&n.key).is_some_and(|p|p["actualSurfaceLanguage"]==s.language);
+  let language_qualified=s.language=="en"||matches!(n.kind.as_str(),"native-open-meaning"|"native-document-prerequisite"|"native-continuing-objective-source-evidence")||memory_proofs.get(&n.key).is_some_and(|p|p["actualSurfaceLanguage"]==s.language);
   if live_embodiment&&current_voice&&!brief&&source_relevant&&language_qualified&&s.phase=="done"&&!s.plan["kind"].is_string()&&!answer.trim().is_empty()&&!answer.contains(&n.text)&&!n.text.trim().is_empty(){
    answer.push_str("\n\n");answer.push_str(&n.text);integrated=true;
   }

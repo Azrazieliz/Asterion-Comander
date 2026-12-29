@@ -41,6 +41,25 @@ pub(super) fn valid_record(s:&Interaction,r:&Value)->bool{
  let Some(atoms)=collect_atoms(s,components)else{return false;};json!(atoms)==r["goals"]
 }
 pub(super) fn has_entries(s:&Interaction)->bool{!entries(s).is_empty()}
+/// The common scene reasoner may inspect the exact current session's native
+/// desired conditions. This is a read-only working projection, not a durable
+/// shared-intent record, world-fact write or capability activation.
+pub(super) fn live_projection(s:&Interaction)->Vec<Value>{
+ if !live_scope(s){return vec![];}
+ entries(s).into_iter().filter_map(|row|{
+  let source=row["goalSource"].as_str()?.to_owned();let id=identity(&row).as_str()?.to_owned();
+  let parts=row["goalComponents"].as_array()?;let text=parts.iter().map(|p|p["text"].as_str()).collect::<Option<Vec<_>>>()?.join(" + ");
+  if text.is_empty(){return None;}
+  let mut conditions=Vec::new();let mut seen=BTreeSet::new();
+  for atom in goal_atoms(&row["goals"])?{if seen.insert((atom.key(),"desired-goal-condition")){conditions.push(json!({"atom":atom,"kind":"desired-goal-condition"}));}}
+  for route in row["alternatives"].as_array().into_iter().flatten().filter(|v|v["sourceProofGraph"]["independentProofVerified"]==true){
+   if let Some(atoms)=goal_atoms(&route["unobservedPrerequisites"]){for atom in atoms{if seen.insert((atom.key(),"provisional-route-prerequisite")){conditions.push(json!({"atom":atom,"kind":"provisional-route-prerequisite"}));}}}
+  }
+  let roots=parts.iter().filter_map(|p|p["source"].as_str()).chain(std::iter::once(source.as_str())).collect::<BTreeSet<_>>();
+  if roots.iter().any(|r|!goal_owner_source(s,r)){return None;}
+  Some(json!({"kind":"goal","identity":id,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"conditions":conditions,"liveOriginalGoalComponentSources":roots,"actualLiveGoalLease":row["actualLiveGoalLease"],"actualLiveGoalProject":row["actualLiveGoalProject"],"actualVolatileSourceGoalProjectionOnly":true,"externalEffectsAuthorized":false}))
+ }).collect()
+}
 fn entries(s:&Interaction)->Vec<Value>{
  let mut rows=s.discourse[catalog(s)].as_array().into_iter().flatten().filter(|r|valid_record(s,r)).cloned().collect::<Vec<_>>();
  // Import the previous single-goal form instead of losing already retained

@@ -1551,6 +1551,7 @@ pub(super) fn original_goal_component_source(s:&Interaction,row:&Value)->Option<
  None
 }
 pub(super) fn goal_deliberation_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::begin(s,grant,cancel)}
+pub(super) fn live_goal_projection(s:&Interaction)->Vec<Value>{goal_deliberation::live_goal_projection(s)}
 pub(super) fn adopt_repaired_goal_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::adopt_repaired_semantic_goal(s,grant,cancel)}
 pub(super) fn goal_deliberation_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{goal_deliberation::finish(s,grant,cancel)}
 pub(super) fn goal_agenda_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){goal_deliberation::agenda_observe(s,budget,cancel)}
