@@ -6,6 +6,7 @@
 //! and typed algebra, then replayed as complete candidate programs.
 use super::*;
 #[path="causal_joint_repair.rs"] mod causal_joint_repair;
+#[path="dynamic_lexical_repair.rs"] mod dynamic_lexical_repair;
 use super::super::{program,transfer_learning::Budget};
 use std::collections::{BTreeMap,BTreeSet};
 #[derive(Clone)]struct Sample{input:Value,before:Value,want:Value,id:Value,contradiction:bool}
@@ -224,10 +225,24 @@ pub(super) fn derive_in_budget(p:&Value,report:&Value,grant:&Value,memory:u64,b:
  // whole-body rewriting remains an available lower-priority alternative.
  sites.sort_by_key(|n|(n.path=="/body",n.result_type=="any",usize::from(!matches!(n.operation.as_str(),"compare"|"integer"|"if"|"get"|"record"|"call")),std::cmp::Reverse(n.path.matches('/').count()),n.path.clone()));
  let mut result=vec![];let mut work=grant["maxCausalLexicalPrimitiveWork"].as_u64().unwrap_or(40_000).min(usize::MAX as u64)as usize;let mut investigated=0;
+ // A single shared native lexical replay can observe every original
+ // repeated/called/loop-scoped expression admitted by the current grant.
+ // The old isolated observer remains a cheap competing route for simple
+ // unique-call sites. Do not lose genuine dynamic sites before diagnosis.
+ let dynamic_limit=grant["maxDynamicCausalSourceSites"].as_u64().unwrap_or_else(||b.remaining_steps()/64).max(1).min(nodes.len()as u64)as usize;
+ let dynamic_paths=sites.iter().filter(|n|observer(p,n,&nodes).is_none()).take(dynamic_limit).map(|n|(n.path.clone(),n.lexical_scope.keys().cloned().collect::<BTreeSet<_>>())).collect::<BTreeMap<_,_>>();
+ let mut dynamic_cohort=None;let mut legacy_sites=0usize;let legacy_limit=grant["maxCausalSourceSites"].as_u64().unwrap_or(if report["actualReferenceDirectedCausalFit"]==true{nodes.len()as u64}else{12})as usize;
  for n in sites.into_iter(){
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: causal source investigation".into());}
-  let Some(obs)=observer(p,n,&nodes)else{continue;};investigated+=1;if investigated>grant["maxCausalSourceSites"].as_u64().unwrap_or(if report["actualReferenceDirectedCausalFit"]==true{nodes.len()as u64}else{12})as usize{break;}
-  let rows=match observe(p,n,&obs,&samples,b,cancel){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>break,Err(e)=>return Err(e)};
+  let (rows,dynamic_evidence)=if let Some(obs)=observer(p,n,&nodes){
+   if legacy_sites>=legacy_limit{continue;}legacy_sites+=1;investigated+=1;
+   match observe(p,n,&obs,&samples,b,cancel){Ok(Some(v))=>(v,Value::Null),Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>break,Err(e)=>return Err(e)}
+  }else if dynamic_paths.contains_key(&n.path){
+   investigated+=1;
+   if dynamic_cohort.is_none(){let actual=samples.iter().map(|s|(s.id.clone(),s.input.clone(),s.before.clone())).collect::<Vec<_>>();match super::super::repository_system_invention::observe_repair_lexical_sites(p,&actual,&dynamic_paths,b,cancel){Ok(v)=>dynamic_cohort=Some(v),Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>dynamic_cohort=Some(json!({"actualSourceLexicalObservationCohortIncomplete":true,"actualObservationBlocker":e}))}}
+   let Some(cohort)=dynamic_cohort.as_ref()else{continue;};let dynamic=dynamic_lexical_repair::observe_dynamic(p,n,cohort,&samples,grant,b,cancel);
+   match dynamic{Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>break,Err(e)=>return Err(e)}
+  }else{continue;};
   let mut expressions=fitting(p,n,&rows,&mut work,cancel)?;let mut higher_order_route=false;if expressions.is_empty(){let local_grant=json!({"steps":steps,"primitiveWork":primitive,"memoryBytes":memory/2,"maxRetainedLocalRepairHypotheses":grant["maxRetainedLocalRepairHypotheses"]});match higher_order_lexical(p,n,&rows,&local_grant,b,cancel){Ok(v)=>{higher_order_route=!v.is_empty();expressions.extend(v);},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(result),Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}}
   for t in expressions{
    let Some(candidate)=changed(p,&n.path,&t.code)else{continue;};if candidate==*p||analysis::pure_closed(&candidate).is_err(){continue;}
@@ -235,7 +250,7 @@ pub(super) fn derive_in_budget(p:&Value,report:&Value,grant:&Value,memory:u64,b:
    for s in &samples{match budgeted(b,&candidate,&s.input,cancel){Ok(Some(r))if r["output"]==s.want=>receipts.push(json!({"originalFitProbeId":s.id,"actualOutput":r["output"],"actualExecutionReceipt":r["receipt"],"independentOriginalEvidence":false})),Ok(_)=>{pass=false;break;},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(result),Err(e)=>return Err(e)}}
    if !pass{continue;}
    let external_checks=if result.is_empty(){external_check_candidates(p,&candidate,&samples,b,cancel)}else{vec![]};if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: causal external check formulation".into());}
-   result.push(json!({"path":n.path,"field":"$expression","before":p.pointer(&n.path),"after":t.code,"sourceNodeOperation":"causal-observed-lexical-repair-synthesis","actualGeneralDisjunctiveNativeControlSynthesis":higher_order_route,"actualDiagnosticExpectedValuesExcludedFromGeneratedRuntimeOperands":true,"resultType":n.result_type,"actualSourceLexicalDefinitions":n.lexical_definitions,"actualObservedLocalValuesAndBindings":rows.iter().map(|r|json!({"originalFitProbeId":r.sample.id,"actualOriginalLocalValue":r.local,"actualLexicalBindings":r.bindings,"diagnosticAllowedInterventionValues":r.allowed,"actualOriginalContradiction":r.sample.contradiction})).collect::<Vec<_>>(),"actualCompleteCandidateFitReplay":receipts,"diagnosticInterventionValuesAreNotCandidateOutputLiterals":true,"actualOriginalFitEvidenceOnly":true,"independentSourceEvaluationUsedForConstruction":false,"actualSourceReificationAndIndependentEvaluationStillRequired":true, "actualLocalExpressionCost":t.cost,"actualSourceSitesInvestigated":investigated,"proposedDiscriminatingIndependentExternalChecks":external_checks,"sourceInvestigationReceipt":b.receipt()}));
+   result.push(json!({"path":n.path,"field":"$expression","before":p.pointer(&n.path),"after":t.code,"sourceNodeOperation":"causal-observed-lexical-repair-synthesis","actualGeneralDisjunctiveNativeControlSynthesis":higher_order_route,"actualDiagnosticExpectedValuesExcludedFromGeneratedRuntimeOperands":true,"resultType":n.result_type,"actualSourceLexicalDefinitions":n.lexical_definitions,"actualDynamicSourceInterventionEvidence":dynamic_evidence,"actualObservedLocalValuesAndBindings":rows.iter().map(|r|json!({"originalFitProbeId":r.sample.id,"actualOriginalLocalValue":r.local,"actualLexicalBindings":r.bindings,"diagnosticAllowedInterventionValues":r.allowed,"actualOriginalContradiction":r.sample.contradiction})).collect::<Vec<_>>(),"actualCompleteCandidateFitReplay":receipts,"diagnosticInterventionValuesAreNotCandidateOutputLiterals":true,"actualOriginalFitEvidenceOnly":true,"independentSourceEvaluationUsedForConstruction":false,"actualSourceReificationAndIndependentEvaluationStillRequired":true, "actualLocalExpressionCost":t.cost,"actualSourceSitesInvestigated":investigated,"proposedDiscriminatingIndependentExternalChecks":external_checks,"sourceInvestigationReceipt":b.receipt()}));
    if result.len()>=grant["maxRetainedLocalRepairHypotheses"].as_u64().unwrap_or(4).max(1)as usize{return Ok(result);}
   }
  }

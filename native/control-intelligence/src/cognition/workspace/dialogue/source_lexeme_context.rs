@@ -6,6 +6,7 @@ use super::*;
 mod definition_program;
 mod definition_closure;
 mod evaluation;
+mod scoped_evaluation;
 const FIELD:&str="sourceOwnerLexemes";
 const SCHEMA:&str="asterion.control.source-owner-lexeme/1";
 fn normal(v:&str)->String{v.trim_matches(|c:char|matches!(c,'"'|'“'|'”'|'\''|'‘'|'’')).split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ")}

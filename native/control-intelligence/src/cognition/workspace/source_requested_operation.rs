@@ -70,6 +70,19 @@ fn store_contract(s:&mut Interaction,revision:&str,contract:&Value){
 pub(super) fn request_contract(s:&mut Interaction,model:&control_language_structure::StructureModel,memory:u64,c:&AtomicBool)->Result<Value,String>{
  if let Some(contract)=cached_contract(s,&model.revision){return Ok(contract);}
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native original source structure".into());}
+ // The ordinary executive independently selected this model and source.
+ // Reuse an exact completed source-observer structural pass only when its
+ // foreground invocation, source bytes, lease and model revision coincide.
+ if s.source.starts_with("transient:")&&s.source_text_origin_offset==0{
+  if let Some(lease)=s.evidence.source_packet_lease(){
+   if let Some(contract)=super::super::source_live_observation_demand::retained_contract(lease,&s.id,&s.source,&s.text,model,memory){
+    store_contract(s,&model.revision,&contract);
+    if s.discourse[FIELD].is_object(){s.discourse[FIELD]["actualForegroundExactSourceObserverStructuralContractReused"]=json!(true);}
+    if s.answers.is_object(){s.answers["actualExactForegroundSourceStructureReused"]=json!({"actualOriginalSource":s.source,"actualStructureRevision":model.revision,"actualExistingSourceObserverContractRevalidated":true,"independentCurrentMeaningOrExternalAuthorityEstablished":false});}
+    return Ok(contract);
+   }
+  }
+ }
  let source_sha=pin(&s.text);let prior=&s.discourse[FAILED_CONTRACT];
  // An unsuccessful structural acquisition is itself an exact shared
  // result for the current model/source/grant; a second specialist cannot

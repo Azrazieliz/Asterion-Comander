@@ -657,6 +657,126 @@ impl OriginalDelivery{
   Ok(json!({"digest":digest("control.original-native-response-delivery",&body)?,"body":body}))
  }
 }
+// A closed native proof and a complete communicative surface are two
+// different results. The surface inventory has exact byte coordinates in
+// the response that the ordinary host actually receives.
+fn verified_semantic_plan_delivery(s:&Interaction,answer:&str)->bool{
+ let p=&s.answers["actualSemanticCommunicationPlan"];
+ if p.is_null()||p["actualResponseSha256"].is_null(){return true;} // legacy route retains its original proof semantics
+ if p["schema"]!="asterion.control.native-proof-response-plan/1"||p["originalSource"]!=s.source||p["originalTextSha256"]!=sha(&s.text)||
+  p["externalEffectsAuthorized"]!=false||p["actualKnowledgeRevision"]!=s.knowledge.revision||p["actualResponseStatus"]!=s.answers["status"]||
+  p["originalMeaning"]["act"]!=s.meaning["act"]||p["originalMeaning"]["excludedBinding"]!=s.meaning["excludedBinding"]{return false;}
+ let Ok(queries)=super::atoms(&s.meaning)else{return false;};if p["originalQueryAtoms"]!=json!(queries){return false;}
+ let Some(response)=s.responses.iter().find(|r|r["basis"]=="exact-native-proof-communicative-plan"&&r["text"].as_str().is_some_and(|v|p["actualResponseSha256"]==sha(v))).and_then(|r|r["text"].as_str())else{return false;};
+ if !answer.contains(response){return false;}
+ let surface=|row:&Value|->Option<&str>{
+   let [a,b]=bounds(response,&row["actualResponseByteSpan"])?;let text=response.get(a..b)?;
+   (row["actualResponseSpanSha256"]==sha(text)).then_some(text)
+ };
+ let act=s.meaning["act"].as_str().unwrap_or("");let status=s.answers["status"].as_str().unwrap_or("");
+ let explain=s.meaning["explain"]==true||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
+ if p["actualProofAncestryRequested"]!=explain{return false;}
+ if act=="count-query"{
+    let count=&p["actualPrimaryCountValueSurface"];let Some(n)=s.answers["aggregate"]["count"].as_u64()else{return false;};
+    if p["actualCountAggregate"]!=s.answers["aggregate"]||count["actualAggregateValue"].as_u64()!=Some(n)||surface(count).is_none_or(|v|!v.contains(&n.to_string())){return false;}
+    if !explain{return true;}
+ }
+ let (Some(groups),Some(rendered))=(p["actualIndependentBindingOrAlternativeGroups"].as_array(),p["actualGroupedSourceScopeRealizations"].as_array())else{return false;};
+ if groups.is_empty()||rendered.len()!=groups.len()||p["unshownVerifiedBindingCount"].as_u64()!=Some(0){return false;}
+ let mut shown=BTreeMap::new();let mut end=0;
+ for row in rendered{
+    let Some(i)=row["actualOriginalGroupOrdinal"].as_u64().and_then(|x|usize::try_from(x).ok()).filter(|x|*x<groups.len())else{return false;};
+    let Some([a,b])=bounds(response,&row["actualResponseByteSpan"])else{return false;};
+    let Some(text)=surface(row)else{return false;};
+    if a<end||shown.insert(i,(row,text)).is_some(){return false;}end=b;
+ }
+ if p["actualDisplayedGroupOrdinals"]!=json!(shown.keys().collect::<Vec<_>>()) {return false;}
+ let mut roots=BTreeSet::<usize>::new();let mut seen=BTreeSet::<String>::new();let mut independent=Vec::<String>::new();
+ let binding_label=|binding:&Value|->Option<String>{
+    let b=binding.as_object()?;if b.is_empty(){return None;}
+    Some(b.iter().map(|(k,v)|{let value=v.as_str().map(|x|dialogue::scoped_subject_label(s,x)).unwrap_or_else(||v.to_string());if b.len()==1{value}else{format!("{k}: {value}")}}).collect::<Vec<_>>().join(", "))
+ };
+ let mut label_counts=BTreeMap::<String,usize>::new();
+ for g in groups{if let Some(label)=binding_label(&g["actualCompleteJointBinding"]){*label_counts.entry(label).or_default()+=1;}}
+
+ // Each displayed proposition must replay an actual current native belief,
+ // including identity, exact argument values and polarity, not only a
+ // structurally similar proposition or a cited status.
+ for (i,g) in groups.iter().enumerate(){
+    let Some((render,paragraph))=shown.get(&i).copied()else{return false;};
+    let Some(claims)=g["actualVerifiedClaims"].as_array()else{return false;};
+    let mut actual_atoms=Vec::new();
+    for claim in claims{
+       let Ok(atom)=decode::<Atom>(&claim["atom"],"actual delivered native semantic atom")else{return false;};
+       let evidence=&claim["evidence"];let Some(witnesses)=evidence["actualQueryWitnesses"].as_array().filter(|v|!v.is_empty())else{return false;};
+       let Some(slots)=evidence["actualDerivationRootSlots"].as_array().filter(|v|!v.is_empty())else{return false;};
+       let mut current=BTreeSet::new();
+       for slot in slots{
+          let Some(slot)=slot.as_u64().and_then(|v|usize::try_from(v).ok())else{return false;};
+          let Some(b)=s.knowledge.beliefs.get(slot).and_then(Option::as_ref)else{return false;};
+          if b.atom!=atom||b.epistemic.conditional()||!b.valid.contains(s.time)||!witnesses.iter().any(|w|w["belief"]==b.id&&w["atom"]==json!(b.atom)&&w["sources"]==json!(b.sources)){return false;}
+          current.insert(b.id.as_str());roots.insert(slot);
+       }
+       if current.len()!=witnesses.len()||witnesses.iter().any(|w|w["belief"].as_str().is_none_or(|id|!current.contains(id))){return false;}
+       actual_atoms.push(atom);
+    }
+    if g["actualCompleteJointBinding"].is_object(){
+       let binding=&g["actualCompleteJointBinding"];let Ok(b)=decode::<Bindings>(binding,"delivered joined binding")else{return false;};
+       let expected=queries.iter().map(|q|semantic::substitute_atom(q,&b)).collect::<Result<Vec<_>,_>>();if expected.ok().as_ref()!=Some(&actual_atoms)||
+       !s.answers["solutions"].as_array().is_some_and(|v|v.iter().any(|r|r["bindings"]==*binding))||!seen.insert(binding.to_string()){return false;}
+    }else{
+       let field=if act=="alternative-query"{"originalAlternative"}else{"originalIndependentConjunct"};
+       let Some(q)=g.get(field).and_then(|v|decode::<Atom>(v,"delivered independent original query").ok())else{return false;};
+       let source_rows=if act=="alternative-query"{&s.answers["alternatives"]}else{&s.answers["conjuncts"]};
+       let expected_status=if act=="alternative-query"{&g["status"]}else{&g["actualIndividualConjunctStatus"]};
+       if !queries.contains(&q)||!source_rows.as_array().is_some_and(|v|v.iter().any(|r|r["query"]==json!(q)&&r["status"]==*expected_status))||
+        render["actualOriginalSourceScope"]!=json!(q){return false;}independent.push(q.key());
+       let scoped=&render["actualOriginalScopeRealization"];
+       if scoped["actualOriginalScopeAtom"]!=json!(q)||scoped["actualDisplayedSolverStatus"]!=*expected_status||
+        scoped["actualOriginalScopeText"].as_str().is_none_or(|v|v.trim().is_empty()||!paragraph.contains(v.trim()))||
+        scoped["actualDisplayedStatusText"].as_str().is_none_or(|v|v.trim().is_empty()||!paragraph.contains(v)){return false;}
+       for a in &actual_atoms{if !(semantic::unify_atom(&q,a,&mut Bindings::new()).unwrap_or(false)||semantic::unify_atom(&q.opposite(),a,&mut Bindings::new()).unwrap_or(false)){return false;}}
+    }
+    let label=render["actualBindingLabel"].as_str();
+    let expected_label=binding_label(&g["actualCompleteJointBinding"]).map(|name|if label_counts.get(&name).copied().unwrap_or(0)>1{format!("{name} [{}]",g["actualCompleteJointBinding"])}else{name});
+    if label!=expected_label.as_deref()||label.is_some_and(|v|!paragraph.contains(v)){return false;}
+    let Some(surfaces)=render["actualGroupClaimRealizations"].as_array()else{return false;};
+    if label.is_none()||explain{
+       if surfaces.len()!=claims.len(){return false;}
+       for (claim,realized) in claims.iter().zip(surfaces){
+          if realized["actualVerifiedAtom"]!=claim["atom"]||realized["exactSourceEvidence"]!=claim["evidence"]||
+            realized["actualSurfaceText"].as_str().is_none_or(|v|v.trim().is_empty()||!paragraph.contains(v.trim())){return false;}
+       }
+    }
+ }
+ if act=="alternative-query"||status=="refuted"{if independent!=queries.iter().map(Atom::key).collect::<Vec<_>>(){return false;}}else{
+    let expected=s.answers["solutions"].as_array().into_iter().flatten().map(|r|r["bindings"].to_string()).collect::<BTreeSet<_>>();if seen!=expected{return false;}
+ }
+ if explain{
+    let Some(nodes)=p["actualSourceDerivationNodes"].as_object()else{return false;};
+    let Some(segments)=p["actualLogicalExplanationSegments"].as_array()else{return false;};
+    let mut visited=BTreeSet::new();let mut agenda=roots.into_iter().collect::<Vec<_>>();
+    while let Some(slot)=agenda.pop(){if !visited.insert(slot){continue;}
+       let Some(b)=s.knowledge.beliefs.get(slot).and_then(Option::as_ref)else{return false;};
+       let Some(node)=nodes.get(&slot.to_string())else{return false;};
+       if b.epistemic.conditional()||!b.valid.contains(s.time)||node["beliefId"]!=b.id||node["exactGroundedAtom"]!=json!(b.atom)||node["actualOriginalSourceRoots"]!=json!(b.sources){return false;}
+       if let Some(rule)=&b.rule{
+         let r=&node["actualNativeRuleReplay"];
+         if r["ruleId"]!=*rule||r["actualRuleBinding"]!=json!(b.bindings)||node["parentSlots"]!=json!(b.parents)||node["sourceContraryWitnessPresent"]!=false{return false;}
+         let Some(actual)=s.knowledge.rules.iter().find(|row|row.id==*rule&&!row.epistemic.conditional())else{return false;};
+         let Ok(conclusion)=semantic::substitute_atom(&actual.conclusion,&b.bindings)else{return false;};
+         let Ok(premises)=actual.premises.iter().map(|a|semantic::substitute_atom(a,&b.bindings)).collect::<Result<Vec<_>,_>>()else{return false;};
+         if conclusion!=b.atom||r["exactGroundedConclusion"]!=json!(conclusion)||r["exactGroundedPremises"]!=json!(premises)||r["originalSourceRoots"]!=json!(actual.sources){return false;}
+         let multiset=|items:Vec<&Atom>|{let mut counts=BTreeMap::<String,usize>::new();for a in items{*counts.entry(a.key()).or_default()+=1;}counts};
+         let parents=b.parents.iter().filter_map(|p|s.knowledge.beliefs.get(*p).and_then(Option::as_ref).filter(|v|!v.epistemic.conditional()&&v.valid.contains(s.time)&&v.sources.is_subset(&b.sources)).map(|v|&v.atom)).collect::<Vec<_>>();
+         if parents.len()!=b.parents.len()||multiset(parents)!=multiset(premises.iter().collect()){return false;}
+         if !segments.iter().any(|seg|seg["actualIndependentRuleReplay"]==*r&&surface(seg).is_some_and(|text|seg["actualNativePremiseAndConclusionSurfaces"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|s|s["actualSurfaceText"].as_str().is_some_and(|t|!t.trim().is_empty()&&text.contains(t.trim())))))){return false;}
+         agenda.extend(b.parents.iter().copied());
+       }
+    }
+ }
+ true
+}
 fn valid_original_delivery(s:&Interaction,answer:&str)->bool{
  let record=&s.answers["actualOriginalNativeResponseDelivery"];
  if record.is_null(){return true;} // legacy/unqualified routes keep their own independently checked proof contracts
@@ -675,7 +795,7 @@ fn valid_original_delivery(s:&Interaction,answer:&str)->bool{
 pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Value,String>{
     if s.phase=="deleted"{return Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"phase":"deleted","processingState":"deleted","answerState":"none","fulfillmentState":"deleted","objectiveComplete":false,"meaningfulAnswerDelivered":false,"answerSha256":Value::Null,"originalSource":"","originalTextSha256":sha(""),"obligations":[],"effectState":"none","verifiedExternalEffect":false,"qualificationState":"unqualified","independentlyDemonstratedCompetence":false,"successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"externalEffectsAuthorityChanged":false}));}
     ensure(s)?;refresh(s)?;
-    let delivered=valid_original_delivery(s,answer);let delivery_receipt_present=s.answers["actualOriginalNativeResponseDelivery"].is_object();let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
+    let delivered=valid_original_delivery(s,answer)&&verified_semantic_plan_delivery(s,answer);let delivery_receipt_present=s.answers["actualOriginalNativeResponseDelivery"].is_object();let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
     let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
     let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s);
@@ -818,6 +938,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     let changed_by_combination=s.executive.as_ref().is_some_and(|e|!e.source_alternative_contributions.is_empty());
     settle_source_alternatives(s,candidate_proof)?;
     let local_complete=if changed_by_combination{local_proof_complete(s)}else{candidate_proof};
+    let scoped_text=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    let scoped_surface_complete=verified_semantic_plan_delivery(s,&scoped_text);
     let active=s.executive.as_ref().and_then(|e|e.active_scope);
     if let Some([start,end])=active{
         // Re-use the exact native proof and discourse from this original
@@ -826,12 +948,12 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         let ledger_complete={let e=s.executive.as_mut().unwrap();apply_ledger(e,&s.answers,start)?};
         {let e=s.executive.as_mut().unwrap();
             let indices=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
-            if local_complete&&indices.len()==1{let pin=digest("control.actual-native-scoped-objective-result",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[indices[0]];if o.state!="conflicting"&&o.kind!="constraint"{o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}
+            if local_complete&&scoped_surface_complete&&indices.len()==1{let pin=digest("control.actual-native-scoped-objective-result",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[indices[0]];if o.state!="conflicting"&&o.kind!="constraint"{o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}
         }
         // Read-only sources can retain qualified discourse on this exact
         // span; unqualified terminal alternatives do not assert facts.
         if s.phase=="done"{super::meaning_context::observe(s,grant,c);dialogue::retain_mixed_operation_history(s);}
-        let row=contribution(s,active,local_complete||ledger_complete);
+        let row=contribution(s,active,(local_complete||ledger_complete)&&scoped_surface_complete);
         let e=s.executive.as_mut().unwrap();e.contributions.push(row);e.active_scope=None;
         if load_next(s)?{return Ok(());}
         let (root_text,root_offset,root_language,root,rows,unresolved,all)={

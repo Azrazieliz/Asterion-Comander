@@ -23,18 +23,39 @@ pub(super) fn calls_and_global(v:&Value,calls:&mut BTreeSet<String>,global:&mut 
 }
 fn exact_closure(body:&Value,defs:&BTreeMap<String,Value>)->R<BTreeMap<String,Value>>{let mut pending=BTreeSet::new();let mut global=false;calls_and_global(body,&mut pending,&mut global);let mut result=BTreeMap::new();while let Some(n)=pending.pop_first(){if result.contains_key(&n){continue;}let f=defs.get(&n).ok_or("E_INTEGRITY: exact native invocation closure missing")?;calls_and_global(&f["body"],&mut pending,&mut global);result.insert(n,f.clone());}Ok(result)}
 fn exact_program(body:Value,defs:&BTreeMap<String,Value>,numeric:&Value,env:&Env)->R<Value>{let body=bind_env(body,env);let mut p=program(body.clone(),&exact_closure(&body,defs)?);p["numericPolicy"]=numeric.clone();analysis::pure_closed(&p)?;Ok(p)}
+struct Watched<'a>{
+ paths:&'a BTreeMap<String,BTreeSet<String>>,
+ states:BTreeMap<String,BTreeMap<String,Value>>,
+ unresolved:BTreeSet<String>,
+}
+impl Watched<'_>{
+ fn record(&mut self,path:&str,env:&Env,value:&Value,b:&mut Budget)->R<()>{
+  let Some(names)=self.paths.get(path)else{return Ok(());};let mut bindings=BTreeMap::new();for name in names{let Some(v)=env.get(name)else{self.unresolved.insert(path.into());return Ok(());};bindings.insert(name.clone(),v.clone());}
+  let pin=digest("control.polyglot.actual-source-expression-lexical-state",&json!([bindings,value]))?;let rows=self.states.entry(path.into()).or_default();
+  // Repeated identical calls are memoized; this is a distinct reached
+  // lexical-state observation, not an asserted complete occurrence count.
+  if !rows.contains_key(&pin){rows.insert(pin,json!({"actualLexicalBindings":bindings,"actualOriginalLocalValue":value,"actualDistinctReachedLexicalState":true}));if rows.len().is_power_of_two(){b.memory(&json!(self.states))?;}}
+  Ok(())
+ }
+ fn opaque(&mut self,path:&str,source:&Value,defs:&BTreeMap<String,Value>){
+  let mut pending=BTreeSet::new();let mut visited=BTreeSet::new();let mut global=false;calls_and_global(source,&mut pending,&mut global);while let Some(name)=pending.pop_first(){if !visited.insert(name.clone()){continue;}if let Some(f)=defs.get(&name){calls_and_global(&f["body"],&mut pending,&mut global);}}
+  for key in self.paths.keys(){if key.strip_prefix(path).is_some_and(|tail|tail.starts_with('/'))||visited.iter().any(|name|{let root=format!("/functions/{}/body",escape(name));key==&root||key.strip_prefix(&root).is_some_and(|tail|tail.starts_with('/'))}){self.unresolved.insert(key.clone());}}
+ }
+}
 struct Trace<'a,'b>{
+ watched:Option<Watched<'a>>,
  defs:&'a BTreeMap<String,Value>,numeric:&'a Value,global:&'a Value,fit_identity:String,b:&'b mut Budget,c:&'a AtomicBool,
  rows:Vec<Observation>,positions:BTreeMap<(String,String,String,String),usize>,opaque:Vec<Value>,memo:BTreeMap<(String,String),(Value,Value)>,primitive_memo:BTreeMap<String,Value>,active:BTreeSet<(String,String)>,depth:usize
 }
 impl Trace<'_,'_>{
  fn exact(&mut self,expr:Value,env:&Env)->R<Value>{self.b.run(&exact_program(expr,self.defs,self.numeric,env)?,self.global,self.c)}
- fn opaque(&mut self,v:&Value,env:&Env,caller:&str,path:&str)->R<Value>{let mut calls=BTreeSet::new();let mut global=false;calls_and_global(v,&mut calls,&mut global);if !calls.is_empty(){self.opaque.push(json!({"originalCaller":caller,"originalSourcePath":path,"actualSourceOpcode":v["op"],"actualPossiblyHiddenSourceCalls":calls,"actualHiddenInvocationEvidenceEstablished":false}));}Ok(self.exact(v.clone(),env)?["output"].clone())}
+ fn opaque(&mut self,v:&Value,env:&Env,caller:&str,path:&str)->R<Value>{if let Some(watched)=&mut self.watched{watched.opaque(path,v,self.defs);}let mut calls=BTreeSet::new();let mut global=false;calls_and_global(v,&mut calls,&mut global);if !calls.is_empty(){self.opaque.push(json!({"originalCaller":caller,"originalSourcePath":path,"actualSourceOpcode":v["op"],"actualPossiblyHiddenSourceCalls":calls,"actualHiddenInvocationEvidenceEstablished":false}));}Ok(self.exact(v.clone(),env)?["output"].clone())}
  fn walk(&mut self,v:&Value,env:&Env,caller:&str,path:&str)->R<Value>{
   if self.c.load(Ordering::Acquire){return Err("E_CANCELLED: native source invocation investigation".into());}self.b.spend(1,1)?;
   // The actual owned VM has a checked source depth limit. Unknown deeply
   // nested continuation is evaluated intact instead of claiming call trace.
-  if self.depth>=256{return self.opaque(v,env,caller,path);}self.depth+=1;let result=self.inner(v,env,caller,path);self.depth-=1;result
+  let result=if self.depth>=256{self.opaque(v,env,caller,path)}else{self.depth+=1;let actual=self.inner(v,env,caller,path);self.depth-=1;actual};
+  if let(Ok(value),Some(watched))=(&result,&mut self.watched){watched.record(path,env,value,self.b)?;}result
  }
  fn child(&mut self,v:&Value,k:&str,env:&Env,caller:&str,path:&str)->R<Value>{self.walk(v.get(k).ok_or_else(||format!("E_TYPE: original native operand {k}"))?,env,caller,&node_path(path,k))}
  fn strict_children(&mut self,v:&Value,env:&Env,caller:&str,path:&str)->R<Value>{
@@ -77,7 +98,7 @@ impl Trace<'_,'_>{
   "iterate"=>{let state=v["stateName"].as_str().unwrap_or("state");let index=v["indexName"].as_str().unwrap_or("iteration");if state==index||state.is_empty()||index.is_empty(){return Err("E_TYPE: distinct source iterate lexical bindings".into());}let mut current=self.child(v,"initial",env,caller,path)?;let maximum=self.child(v,"maximum",env,caller,path)?.as_u64().ok_or("E_TYPE: actual native iterate extent")?;let mut i=0u64;loop{let mut local=env.clone();local.insert(state.into(),current.clone());local.insert(index.into(),json!(i));let running=truth(&self.child(v,"condition",&local,caller,path)?)?;if !running||i==maximum{return Ok(json!({"state":current,"iterations":i,"complete":!running}));}current=self.child(v,"body",&local,caller,path)?;i=i.checked_add(1).ok_or("E_RESOURCE: actual native iteration counter")?;}},
   // Sorting/grouping key evaluation sees the actual original collection
   // elements; the owned runtime alone determines canonical ordering.
-  "sort"|"unique"|"group"=>{let sequence=self.child(v,"value",env,caller,path)?;let rows=sequence.as_array().ok_or("E_TYPE: actual original ordering source")?;if v.get("key").is_some(){for(i,row)in rows.iter().enumerate(){let mut local=env.clone();if op=="group"{local.insert(v["itemName"].as_str().unwrap_or("item").into(),row.clone());local.insert(v["indexName"].as_str().unwrap_or("index").into(),json!(i));}else{local.insert("item".into(),row.clone());}self.child(v,"key",&local,caller,path)?;}}Ok(self.exact(v.clone(),env)?["output"].clone())},
+  "sort"|"unique"|"group"=>{if let(Some(watched),Some(key))=(&mut self.watched,v.get("key")){watched.opaque(&node_path(path,"key"),key,self.defs);if watched.paths.contains_key(&node_path(path,"key")){watched.unresolved.insert(node_path(path,"key"));}}let sequence=self.child(v,"value",env,caller,path)?;let rows=sequence.as_array().ok_or("E_TYPE: actual original ordering source")?;if v.get("key").is_some(){for(i,row)in rows.iter().enumerate(){let mut local=env.clone();if op=="group"{local.insert(v["itemName"].as_str().unwrap_or("item").into(),row.clone());local.insert(v["indexName"].as_str().unwrap_or("index").into(),json!(i));}else{local.insert("item".into(),row.clone());}self.child(v,"key",&local,caller,path)?;}}Ok(self.exact(v.clone(),env)?["output"].clone())},
   "source.value"|"source.resource"|"source.exception-type"|"source.exception-text"|"source.exception-matches"|"record"|"array"|"object"|"entries"|"keys"|"length"|"at"|"not"|"integer"|"arithmetic"|"compare"|"concat"|"merge"|"range"|"match"|"normalize"|"digest"|"text.chars"|"text.byte-length"|"bytes.length"=>self.strict(v,env,caller,path),
   // Attempt/rewrite and unfamiliar owned opcodes may have additional
   // lexical/evaluation contracts. Preserve exact outcomes but abstain on
@@ -92,9 +113,38 @@ pub(super) fn run(p:&Value,fit:&[Example],b:&mut Budget,c:&AtomicBool)->R<Cohort
  // grant. Only complete frozen original fit rows contribute observations.
  let mut child=match b.investigation_slice(4){Ok(v)=>v,Err(_)=>{result.pending=true;return Ok(result);}};
  let observed=(||->R<()>{for row in fit{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native component call investigation".into());}let fit_identity=digest("control.polyglot.original-fit-invocation",&json!({"source":result.source_pin,"input":row.input,"originalSpan":row.span}))?;let root=child.run(p,&row.input,c)?;if root["output"]!=row.output{return Err("E_INTEGRITY: frozen original native program disagrees with original fit".into());}
-   let mut trace=Trace{defs:&defs,numeric:&p["numericPolicy"],global:&row.input,fit_identity:fit_identity.clone(),b:&mut child,c,rows:vec![],positions:BTreeMap::new(),opaque:vec![],memo:BTreeMap::new(),primitive_memo:BTreeMap::new(),active:BTreeSet::new(),depth:0};let traced=trace.walk(&p["body"],&Env::new(),"<public>","/body")?;
+   let mut trace=Trace{watched:None,defs:&defs,numeric:&p["numericPolicy"],global:&row.input,fit_identity:fit_identity.clone(),b:&mut child,c,rows:vec![],positions:BTreeMap::new(),opaque:vec![],memo:BTreeMap::new(),primitive_memo:BTreeMap::new(),active:BTreeSet::new(),depth:0};let traced=trace.walk(&p["body"],&Env::new(),"<public>","/body")?;
    if traced!=root["output"]{return Err("E_TRACE: source call investigation did not reproduce frozen native root outcome".into());}let next_rows=trace.rows;let next_opaque=trace.opaque;child.memory(&json!({"actualSourceObservations":result.observations.iter().chain(&next_rows).map(observation_row).collect::<Vec<_>>(),"actualOriginalFitInputs":result.fit_inputs,"nextOriginalInput":row.input}))?;result.observations.extend(next_rows);result.opaque.extend(next_opaque);result.completed+=1;result.fit_inputs.insert(fit_identity.clone(),row.input.clone());result.actual_root_receipts.push(json!({"actualOriginalFitIdentity":fit_identity,"actualOriginalNativeRootOutcome":root["output"],"actualOriginalNativeRootReceipt":root["receipt"],"actualReopenedLexicalControlOutcomeMatched":true}));}
    Ok(())})();
  b.settle_investigation(&child)?;match observed{Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_TRACE")=>{result.pending=true;result.opaque.push(json!({"actualUnfinishedOriginalFitOrdinal":result.completed,"actualNativeCallTraceBlocker":e}));},Err(e)=>return Err(e)}Ok(result)
 }
 pub(super) fn report(c:&Cohort,total:usize)->Value{json!({"actualOriginalNativeProgramDigest":c.source_pin,"actualCompletedOriginalFitInvocations":c.completed,"actualAvailableOriginalFitInvocations":total,"actualOriginalSourceCallObservations":c.observations.iter().map(observation_row).collect::<Vec<_>>(),"actualOriginalRootReplayReceipts":c.actual_root_receipts,"actualOpaqueSourceControlRegions":c.opaque,"actualOriginalInvocationFrontierPending":c.pending,"actualDistinctObservedSourceCallCoverageEstablished":!c.pending&&c.opaque.is_empty()&&c.completed==total,"actualCompleteDynamicCallOccurrenceCountsEstablished":false,"actualIndependentOriginalOutcomeLabelsOpened":false,"actualHostExecutionEstablished":false,"externalEffectsAuthorized":false})}
+
+/// Collect distinct lexical expression states across the actual original
+/// call/loop graph using the shared native invocation observer. The caller
+/// supplies only previously observed original-fit input/output pairs and
+/// exact source-expression paths; no desired or held labels enter tracing.
+pub(super) fn observe_lexical_sites(p:&Value,fit:&[(Value,Value,Value)],paths:&BTreeMap<String,BTreeSet<String>>,b:&mut Budget,c:&AtomicBool)->R<Value>{
+ let defs=p["functions"].as_object().ok_or("E_SCOPE: exact source function inventory")?.iter().map(|(k,v)|(k.clone(),v.clone())).collect::<BTreeMap<_,_>>();
+ let source_pin=digest("control.target-source-program",p)?;let mut rows=vec![];let mut incomplete=false;let mut blocker=Value::Null;
+ let Some(mut child)=b.investigation_slice(3).ok()else{return Ok(json!({"actualSourceLexicalObservationCohortIncomplete":true,"actualSourceLexicalObservationRows":[],"originalSourceProgramDigest":source_pin}));};
+ for (id,input,before) in fit{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native repair lexical source cohort".into());}
+  let identity=digest("control.polyglot.original-fit-site-invocation",&json!([source_pin,id,input]))?;
+  let watched=Watched{paths,states:BTreeMap::new(),unresolved:BTreeSet::new()};
+  let mut trace=Trace{watched:Some(watched),defs:&defs,numeric:&p["numericPolicy"],global:input,fit_identity:identity.clone(),b:&mut child,c,rows:vec![],positions:BTreeMap::new(),opaque:vec![],memo:BTreeMap::new(),primitive_memo:BTreeMap::new(),active:BTreeSet::new(),depth:0};
+  match trace.walk(&p["body"],&Env::new(),"<public>","/body"){
+   Ok(actual) if &actual==before=>{
+    let observed=trace.watched.take().ok_or("E_INVARIANT: original source lexical observer missing")?;
+    let states=observed.states.into_iter().map(|(k,v)|(k,v.into_values().collect::<Vec<_>>())).collect::<BTreeMap<_,_>>();
+    let row=json!({"actualOriginalFitProbeId":id,"actualOriginalInputIdentity":identity,"actualOriginalPublicOutcomeReproduced":true,"actualDistinctReachedSourceLexicalStates":states,"actualIncompleteSourceExpressionPaths":observed.unresolved,"actualCompleteDynamicOccurrenceCountsEstablished":false});
+    drop(trace);rows.push(row);if let Err(e)=child.memory(&json!(rows)){rows.pop();incomplete=true;blocker=json!({"actualOriginalFitProbeId":id,"actualLexicalObservationBlocker":e});break;}
+   },
+   Ok(_)=>{incomplete=true;blocker=json!({"actualOriginalFitProbeId":id,"actualReopenedLexicalControlOutcomeDiverged":true});break;},
+   Err(e) if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),
+   Err(e)=>{incomplete=true;blocker=json!({"actualOriginalFitProbeId":id,"actualLexicalObservationBlocker":e});break;},
+  }
+ }
+ b.settle_investigation(&child)?;
+ Ok(json!({"originalSourceProgramDigest":source_pin,"actualSourceLexicalObservationRows":rows,"actualSourceLexicalObservationCohortIncomplete":incomplete,"actualObservationBlocker":blocker,"actualIndependentOriginalOutcomeLabelsOpened":false,"actualHostExecutionEstablished":false}))
+}

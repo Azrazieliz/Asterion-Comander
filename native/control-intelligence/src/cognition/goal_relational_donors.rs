@@ -18,23 +18,46 @@ fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
 fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn known_query(facts:&[semantic::Atom],query:&semantic::Atom)->bool{facts.iter().any(|f|semantic::unify_atom(query,f,&mut semantic::Bindings::new()).unwrap_or(false)||semantic::unify_atom(&query.opposite(),f,&mut semantic::Bindings::new()).unwrap_or(false))}
 fn paths(v:&Value,at:&str,out:&mut BTreeSet<String>){if !at.is_empty(){out.insert(at.to_owned());}if let Some(o)=v.as_object(){for(k,v)in o{paths(v,&format!("{at}/{}",k.replace('~',"~0").replace('/',"~1")),out);}}}
-fn proof(w:&Value)->Option<(semantic::Rule,BTreeSet<String>,BTreeSet<String>,Vec<Value>)>{
+fn proof(w:&Value,allow_ordinary:bool)->Option<(semantic::Rule,BTreeSet<String>,BTreeSet<String>,Vec<Value>)>{
  let mut body=w.clone();let seal=body.as_object_mut()?.remove("witnessDigest")?;
  if seal!=hash(&body)||w["familyDigest"]!=hash(&w["typedFamily"])||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{return None;}
  let inductive=w["kind"]=="native-inductive-rule-outcome"&&w["epistemicState"]=="independently-qualified-conditional-relation-mechanism";
  let attributed=w["kind"]=="native-attributed-explanation-mechanism"&&w["epistemicState"]=="independently-supported-source-attributed-explanation-mechanism";
  let acquired=w["kind"]=="native-acquired-relational-concept-bridge"&&w["epistemicState"]=="independently-supported-source-acquired-relational-concept";
- if !inductive&&!attributed&&!acquired{return None;}
+ let ordinary=allow_ordinary&&w["kind"]=="native-ordinary-source-conditional-concept"&&w["epistemicState"]=="independently-observed-source-bound-dialogue-rule";
+ if !inductive&&!attributed&&!acquired&&!ordinary{return None;}
  let e=&w["originalEvidenceReceipt"];let rule=serde_json::from_value::<semantic::Rule>(e["conditionalCandidateRule"].clone()).ok()?;
  if rule.epistemic!=semantic::Epistemic::Hypothesis||!acquired&&semantic::validate_rule(&rule).is_err(){return None;}
- let mut roots=strings(&w["sourceDependencies"]);if roots.len()!=1||!roots.iter().all(|r|r.starts_with("reviewed-work:")){return None;}
+ let mut roots=strings(&w["sourceDependencies"]);if !ordinary&&(roots.len()!=1||!roots.iter().all(|r|r.starts_with("reviewed-work:"))){return None;}
  let original=strings(&e["originalSourceDependencies"]);let rule_roots=rule.sources.iter().cloned().collect::<BTreeSet<_>>();
- if original.is_empty()||rule_roots.is_empty()||!rule_roots.is_subset(&original){return None;}roots.extend(original.iter().cloned());
+ if original.is_empty()||rule_roots.is_empty()||!rule_roots.is_subset(&original)||ordinary&&!original.is_subset(&roots){return None;}roots.extend(original.iter().cloned());
  let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);let content=fit.union(&held).cloned().collect::<BTreeSet<_>>();
  if fit.is_empty()||held.is_empty()||!fit.is_disjoint(&held)||content!=strings(&w["originalEvidenceContentPins"])||!content.iter().all(|p|hex(p)){return None;}
  let fit_inputs=strings(&e["originalFitInputRelationPins"]);let held_inputs=strings(&e["originalIndependentHeldInputRelationPins"]);
  if fit_inputs.is_empty()||held_inputs.is_empty()||!fit_inputs.is_disjoint(&held_inputs){return None;}
- if inductive{
+ if ordinary{
+  // Ordinary history/local source qualification is intentionally not a
+  // host Work/owned executable certificate. Only the ordinary current
+  // proposal path admits it, after the source context has been reopened.
+  let artifact=w["artifactIdentity"].as_str().filter(|v|hex(v))?;
+  if rule.id.strip_prefix("ordinary-source-concept:")!=Some(artifact)||artifact!=hash(&json!([rule.premises,rule.conclusion]))||
+     rule_roots!=original||!original.is_subset(&roots)||roots.difference(&original).any(|p|!p.strip_prefix("utterance:").is_some_and(hex))||
+     e["actualOrdinaryScopedHistoryOnly"]!=true||e["actualExactOriginalConditionalRuleReplayMatched"]!=true||e["actualObservedHeldPositiveAndNegativeOutcomes"]!=true||
+     e["actualSourceOutcomeNotCandidateSelfReport"]!=true||e["actualOwnedProgramIndependentlyQualified"]!=false||
+     e["actualCurrentContextRequiresFreshBindingAndProof"]!=true||e["conditionalMechanismNotSemanticTruth"]!=true||
+     e["actualIndependentExternalEffectEstablished"]!=false||e["actualOriginalSourceIdentitiesDigest"]!=hash(&e["actualOriginalSourceIdentities"]){return None;}
+  let basis=e["actualExactOrdinaryConceptBasis"].as_str().filter(|x|hex(x))?;
+  let a=e["actualOriginalNativeFitCaseComparisons"].as_array()?;let b=e["actualOriginalNativeHeldCaseComparisons"].as_array()?;
+  if e["actualComparisonDigest"]!=hash(&json!([basis,a,b])){return None;}
+  for(rows,inputs,partition)in [(a,&fit_inputs,"fit"),(b,&held_inputs,"held")]{
+   let partition_roots=e["actualOriginalSourceIdentities"].as_array()?.iter().filter(|r|r["partition"]==partition).filter_map(|r|r["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+   let actual=rows.iter().filter_map(|r|r["actualOriginalInputRelationDigest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+   if actual!=*inputs||!rows.iter().any(|r|r["actualOriginalObservedOutcomePolarity"]==true)||!rows.iter().any(|r|r["actualOriginalObservedOutcomePolarity"]==false)||
+      rows.iter().any(|r|r["actualPredictionMatched"]!=true||r["actualOriginalOutcomeWasExcludedFromInputs"]!=true||!r["actualOriginalObservedOutcomePolarity"].is_boolean()||
+        r["actualFrozenCandidatePrediction"]!=r["actualOriginalObservedOutcomePolarity"]||!r["actualIndependentObservedOutcomeProofDigest"].as_str().is_some_and(hex)||
+        strings(&r["actualOriginalSourceRoots"]).is_empty()||!strings(&r["actualOriginalSourceRoots"]).is_subset(&partition_roots)){return None;}
+  }
+ }else if inductive{
   if e["conditionalMechanismNotSemanticTruth"]!=true||rule.id.strip_prefix("source-induced:")!=w["artifactIdentity"].as_str()||rule_roots!=original{return None;}
   let digest=e["actualIndependentlyQualifiedOwnedProgramDigest"].as_str()?;semantic::rule_program::reopen_qualified_rule(&rule,digest).ok()?;
   if e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)<2||e["actualOwnedProgramIndependentComparisonDigests"].as_array().is_none_or(|a|a.len()as u64!=e["actualOwnedProgramIndependentComparisonCount"].as_u64().unwrap_or(0)||a.iter().any(|p|!p.as_str().is_some_and(hex))){return None;}
@@ -60,13 +83,13 @@ fn proof(w:&Value)->Option<(semantic::Rule,BTreeSet<String>,BTreeSet<String>,Vec
   let id=r["sourceRoot"].as_str()?;let pin=r["sourceSha256"].as_str()?;let scope=r["sourceScopeDigest"].as_str()?;
   if !original.contains(id)||!content.contains(pin)||!hex(pin)||!hex(scope)||!seen.insert(id.to_owned())||!matches!(r["partition"].as_str(),Some("fit"|"held")){return None;}
   let upstream=strings(&r["originalIndependentWitnessSha256s"]);if !upstream.is_subset(&content){return None;}
-  if attributed||acquired{let partition=if r["partition"]=="held"{&held}else{&fit};if !partition.contains(pin)||!partition.contains(scope)||!upstream.is_subset(partition)||!acquired&&r["partition"]=="held"&&rule_roots.contains(id){return None;}}
+  if attributed||acquired||ordinary{let partition=if r["partition"]=="held"{&held}else{&fit};if !partition.contains(pin)||!partition.contains(scope)||!upstream.is_subset(partition)||!acquired&&!ordinary&&r["partition"]=="held"&&rule_roots.contains(id){return None;}}
   support.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"supportKind":"source-operator"}));
  }
  if seen!=original{return None;}Some((rule,roots,content,support))
 }
 fn composition_member(w:&Value,rule:semantic::Rule,roots:BTreeSet<String>,content:BTreeSet<String>,support:Vec<Value>)->composition::Mechanism{
- let rule=if w["kind"]=="native-acquired-relational-concept-bridge"{rule}else{crate::cognition::research_investigation::role_transfer::portable_rule_template(&rule)};
+ let rule=if matches!(w["kind"].as_str(),Some("native-acquired-relational-concept-bridge"|"native-ordinary-source-conditional-concept")){rule}else{crate::cognition::research_investigation::role_transfer::portable_rule_template(&rule)};
  let historical_inputs=strings(&w["originalEvidenceReceipt"]["originalFitInputRelationPins"]).union(&strings(&w["originalEvidenceReceipt"]["originalIndependentHeldInputRelationPins"])).cloned().collect();
  composition::Mechanism{rule,observed_interfaces:vec![w["originalEvidenceReceipt"]["actualSourceObservedRelationInterfaces"].clone()].into_iter().filter(|v|v.is_object()).collect(),witnesses:BTreeSet::from([w["witnessDigest"].as_str().unwrap_or("").to_owned()]),roots,content,support,historical_inputs,edges:vec![]}
 }
@@ -75,7 +98,7 @@ fn composition_member(w:&Value,rule:semantic::Rule,roots:BTreeSet<String>,conten
 /// independently qualified mechanism; each original member is revalidated
 /// from its exact admitted witness and the same resolution proof machinery.
 pub(super) fn ordinary_composition_hypotheses(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,cancel:&AtomicBool)->R<Value>{
- let originals=witnesses.iter().filter_map(|w|{let(rule,roots,content,support)=proof(w)?;Some((w,composition_member(w,rule,roots,content,support)))}).collect::<Vec<_>>();
+ let originals=witnesses.iter().filter_map(|w|{let(rule,roots,content,support)=proof(w,true)?;Some((w,composition_member(w,rule,roots,content,support)))}).collect::<Vec<_>>();
  let base=originals.iter().map(|(_,m)|m.clone()).collect::<Vec<_>>();
  let basis=hash(&json!(base));let empty=Value::Null;let cursor=if prior["basis"]==basis{prior}else{&empty};
  let batch=composition::expand(&base,cursor,work/2,memory,cancel)?;
@@ -97,7 +120,7 @@ pub(super) fn ordinary_composition_hypotheses(witnesses:&[Value],prior:&Value,ex
  Ok(json!({"actualSourceConditionalCompositionHypotheses":candidates,"actualCompositionFrontier":batch.cursor,"actualSearchComplete":batch.complete&&!pending_replay,"actualWorkUsed":used,"actualResourceBlocker":if pending_replay&&batch.blocker.is_null(){json!({"kind":"work","actualPendingSourceCompositionReplay":true})}else{batch.blocker},"actualOriginalMemberBasis":basis,"actualOriginalMemberWitnessDigests":base.iter().flat_map(|m|m.witnesses.iter().cloned()).collect::<BTreeSet<_>>(),"externalEffectsAuthorized":false}))
 }
 pub(super) fn compile_current_relational_recurrence(rule:&semantic::Rule,enumerate:bool)->R<(Value,Value)>{recurrence::compile(rule,enumerate)}
-pub(super) fn scope_pins(q:&Value)->BTreeSet<String>{q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|proof(w).is_some()).filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect()}
+pub(super) fn scope_pins(q:&Value)->BTreeSet<String>{q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|proof(w,false).is_some()).filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect()}
 #[derive(Clone)]
 struct InputPair{facts_port:String,query_port:String,facts_encoding:Option<Encoding>,query_encoding:Option<Encoding>}
 impl InputPair{
@@ -174,7 +197,7 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
  let grant=q["grant"]["work"].as_u64().or_else(||q["grant"]["steps"].as_u64()).unwrap_or(4096);
  let mut work=grant/3;
  let witnesses=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
- let original_eligible=witnesses.iter().filter_map(|w|Some((w,proof(w)?))).filter(|(w,(_,roots,content,_))|{let e=&w["originalEvidenceReceipt"];let previous=strings(&e["originalFitInputRelationPins"]).union(&strings(&e["originalIndependentHeldInputRelationPins"])).cloned().collect::<BTreeSet<_>>();roots.is_disjoint(&eval_roots)&&content.is_disjoint(&eval_content)&&previous.is_disjoint(&held_inputs)}).collect::<Vec<_>>();
+ let original_eligible=witnesses.iter().filter_map(|w|Some((w,proof(w,false)?))).filter(|(w,(_,roots,content,_))|{let e=&w["originalEvidenceReceipt"];let previous=strings(&e["originalFitInputRelationPins"]).union(&strings(&e["originalIndependentHeldInputRelationPins"])).cloned().collect::<BTreeSet<_>>();roots.is_disjoint(&eval_roots)&&content.is_disjoint(&eval_content)&&previous.is_disjoint(&held_inputs)}).collect::<Vec<_>>();
  let mut completed_composed=strings(&prior["actualCompletedComposedMechanismBindings"]);
  let mut composition_state=prior["actualSourceCompositionFrontier"].clone();let mut composition_complete=true;let mut composition_blocker=Value::Null;
  let eligible=if composed{
@@ -276,13 +299,13 @@ pub(super) fn protected_mapped_inputs(q:&Value,corpus:&Value,candidate:&Value,fi
  let source=&selected["actualFrozenWholeGraphDonor"];if source["actualOriginalRelationalWitnessDigest"]!=spec["sourceWitnessDigest"]{return Err("E_INTEGRITY: frozen original relational source scope changed".into());}
  let history=if source["actualSourceCompositionBasis"].is_object(){
   let receipt=&source["actualSourceCompositionBasis"];if receipt["digest"]!=spec["sourceWitnessDigest"]{return Err("E_INTEGRITY: frozen original composed relation identity changed".into());}
-  let members=strings(&receipt["body"]["witnesses"]);let base=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|w["witnessDigest"].as_str().is_some_and(|id|members.contains(id))).filter_map(|w|{let(rule,roots,content,support)=proof(w)?;Some(composition_member(w,rule,roots,content,support))}).collect::<Vec<_>>();
+  let members=strings(&receipt["body"]["witnesses"]);let base=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|w["witnessDigest"].as_str().is_some_and(|id|members.contains(id))).filter_map(|w|{let(rule,roots,content,support)=proof(w,false)?;Some(composition_member(w,rule,roots,content,support))}).collect::<Vec<_>>();
   let m=composition::replay(&base,receipt)?;
   if m.witnesses!=members||m.roots!=strings(&selected["sourceLineage"])||m.content!=strings(&selected["sourceContentLineage"])||json!(m.support)!=selected["retainedSourceEvidence"]{return Err("E_PROVENANCE: frozen original composed relation source lineage changed".into());}
   m.historical_inputs
  }else{
   let witness=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().find(|w|w["witnessDigest"]==spec["sourceWitnessDigest"]).ok_or("E_PROVENANCE: selected original relational source witness unavailable")?;
-  if proof(witness).is_none(){return Err("E_PROVENANCE: original relational source candidate evidence changed".into());}
+  if proof(witness,false).is_none(){return Err("E_PROVENANCE: original relational source candidate evidence changed".into());}
   strings(&witness["originalEvidenceReceipt"]["originalFitInputRelationPins"]).union(&strings(&witness["originalEvidenceReceipt"]["originalIndependentHeldInputRelationPins"])).cloned().collect::<BTreeSet<_>>()
  };
  let adapter=&source["actualCurrentRawRelationRecordAdapter"];

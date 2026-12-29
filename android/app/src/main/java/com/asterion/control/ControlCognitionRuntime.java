@@ -2615,9 +2615,14 @@ public final class ControlCognitionRuntime {
     /** Native structural source-demand proposal only; the foreground lease
      * remains the sole admission authority for any already published frame. */
     JSONObject liveObservationDemand(String exact,String acousticHint,JSONObject prior,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return liveObservationDemand(exact,acousticHint,prior,null,null,null,null,cancelled);
+    }
+    JSONObject liveObservationDemand(String exact,String acousticHint,JSONObject prior,String invocation,String originalSource,String sourcePacketLease,JSONObject existingVoiceWindow,java.util.function.BooleanSupplier cancelled)throws Exception{
         if(exact==null||exact.isBlank()||cancelled.getAsBoolean())return null;
         JSONObject request=new JSONObject().put("operation","cognition.elysium.live_observation_demand").put("requestId","elysium-live-demand:"+java.util.UUID.randomUUID()).put("text",exact);
         if(acousticHint!=null)request.put("actualAcousticSourceLanguageHint",acousticHint);if(prior!=null)request.put("actualPriorNativeVisualContext",prior);
+        if(invocation!=null&&originalSource!=null&&sourcePacketLease!=null){request.put("actualOriginalDialogueInvocation",invocation).put("actualOriginalDialogueSource",originalSource).put("sourcePacketLease",sourcePacketLease);
+            if(existingVoiceWindow!=null)request.put("actualExistingAcceptedForegroundVoiceWindow",existingVoiceWindow);}
         long reservation=resourceReservation(request);if(reservation<=0)return null;
         updateDeviceHealth();long available=health.optLong("available_memory_bytes",Runtime.getRuntime().maxMemory());reservation=Math.max(reservation,Math.min(768L<<20,Math.max(0,available/4)));
         request.put("memory_bytes",reservation).put("grant",new JSONObject().put("memoryBytes",reservation/4).put("work",20000));conversationalCancellation.set(cancelled);

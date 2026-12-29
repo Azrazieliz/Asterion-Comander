@@ -24,6 +24,7 @@ final class ElysiumScreenUnderstanding {
     interface Engine {
         JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled)throws Exception;
         default JSONObject observeLiveDemand(String exact,String acousticHint,JSONObject prior,BooleanSupplier cancelled)throws Exception{return null;}
+        default JSONObject observeLiveDemand(String exact,String acousticHint,JSONObject prior,String invocation,String originalSource,String sourcePacketLease,JSONObject existingVoiceWindow,BooleanSupplier cancelled)throws Exception{return observeLiveDemand(exact,acousticHint,prior,cancelled);}
         default JSONObject observeVoicePrefix(NativeVoiceRuntime.ProvisionalHypothesis source,String invocation,JSONObject context,BooleanSupplier cancelled)throws Exception{return null;}
         default JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled,ControlNativeCognition.EphemeralProgress resume,
                                java.util.function.Consumer<ControlNativeCognition.EphemeralProgress> progress)throws Exception{
@@ -697,9 +698,30 @@ final class ElysiumScreenUnderstanding {
             // endpoint; ordinary pronouns alone grant no new capture.
             boolean temporalFollowup;JSONObject priorNative; synchronized(this){source=reviewed;temporalFollowup=discourse!=null&&explicitCurrentPreviewFollowup(question);priorNative=currentNativeVisualContext();}
             VoicePreviewWindow window=takeVoicePreview(invocation,voicePcm);
-            JSONObject nativeDemand=null;if(!resumeLiveObservation){try{nativeDemand=engine.observeLiveDemand(question,voicePcm==null?null:voicePcm.language(),priorNative,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|LinkageError unavailable){/* preserve the already supported explicit source route */}}
+            // The same exact lease/invocation permits the original native
+            // structural reader to reuse completed source-demand work.
+            // Supplying timing metadata of a previously sampled endpoint
+            // does not acquire further pixels or authorize a new capture.
+            String structureLease=null;String structureSource=ControlNativeCognition.transientSourceIdentity(voiceRequest(invocation,question));JSONObject existingWindow=null;
+            if(!resumeLiveObservation){synchronized(this){check(cancelled);String proposed=prepareSourceCache(cancelled);if(sourceCacheRegistered)structureLease=proposed;
+                if(structureLease!=null&&window!=null&&voicePcm!=null&&window.epoch()==voicePcm.epoch()&&window.last().capturedElapsedMs>=lastSemanticPreviewElapsed){
+                    existingWindow=new JSONObject().put("schema","asterion.control.same-lease-existing-accepted-voice-preview-window/1").put("actualSourcePacketLease",structureLease)
+                        .put("actualOriginalAcceptedVoiceDialogueSource",structureSource).put("actualAcceptedPcmSha256",voicePcm.pcm16LeSha256()).put("actualAcceptedNativeVoiceEpoch",voicePcm.epoch())
+                        .put("actualAcceptedCaptureOpenedElapsedMs",voicePcm.openedElapsedMs()).put("actualAcceptedCaptureClosedElapsedMs",voicePcm.closedElapsedMs())
+                        .put("actualFirstExistingPreviewElapsedMs",window.first().capturedElapsedMs).put("actualLastExistingPreviewElapsedMs",window.last().capturedElapsedMs)
+                        .put("actualExistingPublishedPreviewOnly",true).put("newCaptureOrExternalExecutionAuthorized",false);
+                }
+            }}
+            JSONObject nativeDemand=null;if(!resumeLiveObservation){try{nativeDemand=engine.observeLiveDemand(question,voicePcm==null?null:voicePcm.language(),priorNative,invocation,structureSource,structureLease,existingWindow,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|LinkageError unavailable){/* preserve the already supported explicit source route */}}
             check(cancelled);JSONArray nativeScopes=nativeDemand==null?null:nativeDemand.optJSONArray("actualRequestedLiveObservationScopes");boolean nativeLive=false,concurrent=false;
-            for(int i=0;nativeScopes!=null&&i<nativeScopes.length();i++){JSONObject row=nativeScopes.optJSONObject(i);if(row==null||!row.optBoolean("actualRequestedExistingLivePreviewEndpoint"))continue;nativeLive=true;concurrent|=row.optBoolean("actualRequestedConcurrentAcousticVisualInterval");}
+            for(int i=0;nativeScopes!=null&&i<nativeScopes.length();i++){JSONObject row=nativeScopes.optJSONObject(i);if(row==null||!row.optBoolean("actualRequestedExistingLivePreviewEndpoint"))continue;
+                // An implicitly present perception demand is only eligible
+                // for this exact already observed voice-window endpoint,
+                // not a later current screen or a new microphone capture.
+                if(row.optBoolean("actualExistingAcceptedVoiceWindowRequired")&&(existingWindow==null||window==null||voicePcm==null||
+                    !sourcePacketLeaseCurrent(conversation(),structureLease)||!voicePcm.pcm16LeSha256().equals(row.optString("actualAcceptedVoiceWindowPcmSha256"))))continue;
+                nativeLive=true;concurrent|=row.optBoolean("actualRequestedConcurrentAcousticVisualInterval");
+            }
             boolean negative=nativeDemand!=null&&nativeDemand.optBoolean("actualExplicitNegativeVisualObservationScope");
             if(source==null){source=inspect(question,cancelled);synchronized(this){check(cancelled);reviewed=source;}}
             // Legacy explicit owner routes remain available if native

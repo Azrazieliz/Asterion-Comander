@@ -217,6 +217,7 @@ pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:V
 #[path="synthesized_module_graph.rs"] mod synthesized_module_graph;
 #[path="polyglot_wire_backends.rs"] mod polyglot_wire_backends;
 #[path="polyglot_native_graph.rs"] mod polyglot_native_graph;
+pub(super) fn observe_repair_lexical_sites(p:&Value,fit:&[(Value,Value,Value)],paths:&BTreeMap<String,BTreeSet<String>>,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{polyglot_native_graph::observe_repair_lexical_sites(p,fit,paths,b,c)}
 #[path="lexical_boundary_invention.rs"] mod lexical_boundary_invention;
 #[path="synthesized_interaction_ui.rs"] mod synthesized_interaction_ui;
 // Derive interface adapters from the acquired type, never from output labels

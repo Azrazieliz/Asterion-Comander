@@ -35,13 +35,17 @@ pub(super) fn open_scope(scope:&str)->bool{
 }
 pub(super) fn scope_current(scope:&str)->bool{cache().lock().ok().is_some_and(|c|c.active.get(scope).is_some_and(|p|!p.load(Ordering::Acquire)))}
 pub(super) fn retire_scope(scope:&str)->bool{
- let Ok(mut entry)=cache().lock()else{return false;};let permit=entry.active.remove(scope);if let Some(token)=&permit{token.store(true,Ordering::Release);}entry.leases.remove(scope);permit.is_some()
+ let retired={let Ok(mut entry)=cache().lock()else{return false;};let permit=entry.active.remove(scope);if let Some(token)=&permit{token.store(true,Ordering::Release);}entry.leases.remove(scope);permit.is_some()};
+ // Release the packet lock before retiring the exact structural source
+ // cache: its insertion/reuse checks this same foreground lease permit.
+ crate::cognition::source_live_observation_demand::retire_contract(scope);retired
 }
 pub(super) fn revoke(removed:&BTreeSet<String>){if let Ok(mut cache)=cache().lock(){
  let affected=|source:&Source|removed.contains(&source.source_root)||source.grammar_sources.iter().any(|r|removed.contains(r));
  if cache.generic.as_ref().is_some_and(|e|e.sources.iter().any(|source|affected(source))){cache.generic=None;}
  cache.leases.retain(|_,entry|!entry.items.iter().any(|(_,_,source)|affected(source)));
-}}
+ }crate::cognition::source_live_observation_demand::revoke_contract_sources(removed);
+}
 pub(super) fn identity(packet:&Value,model_roots:&BTreeSet<&str>,grant:u64,enabled:bool,scope:Option<&str>)->Option<Identity>{
  if !enabled{return None;}let permit=if let Some(scope)=scope{let token=cache().lock().ok()?.active.get(scope)?.clone();if token.load(Ordering::Acquire){return None;}Some(token)}else{None};let rows=packet.as_array()?;if rows.is_empty(){if let Some(scope)=scope{if let Ok(mut c)=cache().lock(){c.leases.remove(scope);}}else{clear();}return None;}
  // Preserve exact raw source bytes/facts and full ordered source list. Each

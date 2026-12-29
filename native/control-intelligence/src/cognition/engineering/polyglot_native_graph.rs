@@ -8,6 +8,7 @@ use super::polyglot_wire_backends as wire;
 #[path="component_target_assignment.rs"] mod assignment;
 #[path="polyglot_nested_boundaries.rs"] mod nested_boundaries;
 #[path="polyglot_native_invocation_observation.rs"] mod invocation_observation;
+pub(super) fn observe_repair_lexical_sites(p:&Value,fit:&[(Value,Value,Value)],paths:&BTreeMap<String,BTreeSet<String>>,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{invocation_observation::observe_lexical_sites(p,fit,paths,b,c)}
 #[path="polyglot_invocation_architecture.rs"] mod invocation_architecture;
 #[derive(Clone)]pub(super) struct ModuleSpec{pub name:String,pub role:String,pub input:Value,pub output:Value,pub samples:Vec<(Value,Value)>,pub source_language:Option<String>,pub explicit_target_language:Option<String>}
 #[derive(Clone)]struct Stage{name:String,role:String,original:Value,program:Value,dependencies:BTreeSet<String>,spec:ModuleSpec}

@@ -85,7 +85,7 @@ pub(super) fn compile(s:&Interaction,record:&Value,model:&control_language_struc
   for slot in 0..2{label_roles.push(json!({"slot":slot,"binding":"variable","actualImplicitCommonSourceLexicalRole":true}));}
  }
  if semantic_label.is_empty()||explicit.is_some()&&label_roles[0]["actualOriginalRole"]["label"]==label_roles[1]["actualOriginalRole"]["label"]{return Ok(None);}
- let mut covered=BTreeSet::new();let mut todo=vec![(body_root,None::<[Value;2]>)];let mut constituents=Vec::new();let mut operators=Vec::new();
+ let mut covered=BTreeSet::new();let mut todo=vec![(body_root,None::<[Value;2]>)];let mut constituents=Vec::new();let mut operators=Vec::new();let mut connective_kinds=BTreeSet::new();
  while let Some((head,inherited))=todo.pop(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source lexical definition".into());}let Some(node)=token(nodes,head)else{return Ok(None);};if !neutral_infinitive(node)||!body_ids.contains(&head)||!covered.insert(head){return Ok(None);}
   let Some(roles)=explicit_roles(nodes,head,&body_ids,&s.text)else{return Ok(None);};
   let mut args=[Value::Null,Value::Null];for slot in 0..2{
@@ -101,8 +101,8 @@ pub(super) fn compile(s:&Interaction,record:&Value,model:&control_language_struc
   let mut negative=false;
   for n in children(nodes,head){let Some(i)=id(n)else{return Ok(None);};if !body_ids.contains(&i){continue;}match role(n){
    "nsubj"|"obj"=>{},
-   "conj"=>{let markers=children(nodes,i).filter(|r|role(r)=="cc"&&body_ids.contains(&id(r).unwrap_or(0))).collect::<Vec<_>>();let [marker]=markers.as_slice()else{return Ok(None);};if super::super::composed_scope::original_operator(language,marker)!=Some("all"){return Ok(None);}operators.push((*marker).clone());todo.push((i,Some(args.clone())));},
-   "cc" if super::super::composed_scope::original_operator(language,n)==Some("all")=>{covered.insert(i);},
+   "conj"=>{let markers=children(nodes,i).filter(|r|role(r)=="cc"&&body_ids.contains(&id(r).unwrap_or(0))).collect::<Vec<_>>();let [marker]=markers.as_slice()else{return Ok(None);};let Some(kind)=super::super::composed_scope::original_operator(language,marker).filter(|v|matches!(*v,"all"|"any"))else{return Ok(None);};connective_kinds.insert(kind);operators.push((*marker).clone());todo.push((i,Some(args.clone())));},
+   "cc" if super::super::composed_scope::original_operator(language,n).is_some_and(|v|matches!(v,"all"|"any"))=>{covered.insert(i);},
    "mark" if n["partOfSpeech"]=="PART"&&n["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Inf"))||n["surface"]=="to"&&language=="en"=>{covered.insert(i);},
    "advmod"|"neg" if n["tag"].as_str().is_some_and(|t|t.contains("Polarity=Neg"))||language=="en"&&n["surface"]=="not"=>{if negative{return Ok(None);}negative=true;covered.insert(i);},
    "punct" if n["surface"]==","||n["surface"]=="."=>{covered.insert(i);},
@@ -112,24 +112,28 @@ pub(super) fn compile(s:&Interaction,record:&Value,model:&control_language_struc
   let atom=Atom{predicate:predicate.into(),arguments:args.into_iter().collect(),negative};if atom.validate(false).is_err(){return Ok(None);}
   constituents.push(json!({"template":atom,"actualOriginalRoleFrame":witness,"actualRoleSource":roles,"actualPredicateSourceSpan":node["byteSpan"]}));
  }
- if covered!=body_ids||constituents.is_empty(){return Ok(None);}
+ if covered!=body_ids||constituents.is_empty()||connective_kinds.len()>1{return Ok(None);}let operator=connective_kinds.iter().next().copied().unwrap_or("all");
  constituents.sort_by_key(|r|r["actualPredicateSourceSpan"][0].as_u64());
  let mut atoms=constraints.clone();for row in &constituents{atoms.push(decode::<Atom>(&row["template"],"owner lexical definition constituent")?);}
  if ![0,1].iter().all(|i|atoms.iter().any(|a|a.arguments.contains(&var(*i)))){return Ok(None);}
  let owner_refs=constituents.iter().filter_map(|row|row["actualOriginalRoleFrame"]["actualOwnerDefinedConstituentRef"].as_object().map(|_|row["actualOriginalRoleFrame"]["actualOwnerDefinedConstituentRef"].clone())).collect::<Vec<_>>();
- let program=json!({"schema":PROGRAM_SCHEMA,"actualConstituentOwnerDefinitionRefs":owner_refs,"language":language,"actualLexicalLabel":semantic_label,"arity":2,"originalRoleBindings":label_roles,"actualOriginalConstituents":constituents,"actualOriginalConjunctionOperators":operators,"actualRoleClassConditions":constraints,"semanticExpression":{"operator":"all","atoms":atoms},"actualAllConstituentSourceTokensCovered":true,"actualOriginalDefinitionSource":s.source,"actualOriginalOwnerUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ let program=json!({"schema":PROGRAM_SCHEMA,"actualConstituentOwnerDefinitionRefs":owner_refs,"language":language,"actualLexicalLabel":semantic_label,"arity":2,"originalRoleBindings":label_roles,"actualOriginalConstituents":constituents,"actualOriginalConjunctionOperators":operators,"actualRoleClassConditions":constraints,"semanticExpression":{"operator":operator,"atoms":atoms},"actualAllConstituentSourceTokensCovered":true,"actualOriginalDefinitionSource":s.source,"actualOriginalOwnerUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  Ok(Some(program))
 }
 pub(super) fn semantic_key(program:&Value)->Value{json!([program["actualLexicalLabel"],program["arity"],program["actualConstituentOwnerDefinitionRefs"],program["originalRoleBindings"].as_array().into_iter().flatten().map(|r|json!([r["binding"],r["fixedValue"],r["actualOriginalClassGuard"]])).collect::<Vec<_>>(),program["semanticExpression"]])}
-pub(super) fn expand(record:&Value,original:&Atom)->Result<Option<Vec<Atom>>,String>{
- let p=&record["actualSourceDefinitionProgram"];if p["schema"]!=PROGRAM_SCHEMA||p["actualOriginalDefinitionSource"]!=record["originalSource"]||p["actualOriginalOwnerUtteranceSha256"]!=asterion_store::persistence::hash(record["originalOwnerUtterance"].as_str().unwrap_or("").as_bytes())||p["actualAllConstituentSourceTokensCovered"]!=true||p["semanticExpression"]["operator"]!="all"||p["arity"].as_u64()!=Some(original.arguments.len()as u64){return Ok(None);}
- let roles=p["originalRoleBindings"].as_array().ok_or("E_INTEGRITY: owner lexical definition bound roles")?;let mut bindings=Bindings::new();
+#[derive(Clone)]pub(super) struct Expansion{pub atoms:Vec<Atom>,pub operator:String,pub guard_count:usize,pub guarded_negation:bool}
+pub(super) fn expand_scoped(record:&Value,original:&Atom)->Result<Option<Expansion>,String>{
+ let p=&record["actualSourceDefinitionProgram"];if p["schema"]!=PROGRAM_SCHEMA||p["actualOriginalDefinitionSource"]!=record["originalSource"]||p["actualOriginalOwnerUtteranceSha256"]!=asterion_store::persistence::hash(record["originalOwnerUtterance"].as_str().unwrap_or("").as_bytes())||p["actualAllConstituentSourceTokensCovered"]!=true||p["arity"].as_u64()!=Some(original.arguments.len()as u64){return Ok(None);}
+ let Some(operator)=p["semanticExpression"]["operator"].as_str().filter(|v|matches!(*v,"all"|"any"))else{return Ok(None);};let roles=p["originalRoleBindings"].as_array().ok_or("E_INTEGRITY: owner lexical definition bound roles")?;let mut bindings=Bindings::new();
  for r in roles{let slot=r["slot"].as_u64().ok_or("E_INTEGRITY: lexical role slot")?as usize;let Some(value)=original.arguments.get(slot)else{return Ok(None);};if r["binding"]=="fixed"&&value!=&r["fixedValue"]{return Ok(None);}bindings.insert(format!("defined_role_{slot}"),value.clone());}
- let mut atoms=decode::<Vec<Atom>>(&p["semanticExpression"]["atoms"],"owner lexical definition")?;
- // Boolean complement of A and B is not (not A) and (not B).
- // Until the native disjunctive binding proof supports this expression,
- // preserve the unexpanded negated definition rather than falsify scope.
- if original.negative{if atoms.len()!=1||!p["actualRoleClassConditions"].as_array().is_some_and(Vec::is_empty){return Ok(None);}atoms[0].negative=!atoms[0].negative;}
+ let mut atoms=decode::<Vec<Atom>>(&p["semanticExpression"]["atoms"],"owner lexical definition")?;let guards=decode::<Vec<Atom>>(&p["actualRoleClassConditions"],"original definition role guards")?;if atoms.len()<=guards.len()||atoms[..guards.len()]!=guards{return Ok(None);}
+ let body_operator=if original.negative{if operator=="all"{"any"}else{"all"}}else{operator};
+ // The class guards delimit the original role domain; do not infer a
+ // negative relation merely because a participant falls outside it.
+ if original.negative{for atom in &mut atoms[guards.len()..]{atom.negative=!atom.negative;}}
  for atom in &mut atoms{*atom=semantic::substitute_atom(atom,&bindings)?;if atom.validate(false).is_err(){return Ok(None);}}
- Ok(Some(atoms))
+ let body_operator=if atoms.len()-guards.len()==1{"all"}else{body_operator};Ok(Some(Expansion{atoms,operator:body_operator.into(),guard_count:guards.len(),guarded_negation:original.negative&&!guards.is_empty()}))
 }
+/// Existing flat proof consumers must never treat an alternative or a
+/// domain-restricted negation as a conjunction of dependency leaves.
+pub(super) fn expand(record:&Value,original:&Atom)->Result<Option<Vec<Atom>>,String>{Ok(expand_scoped(record,original)?.filter(|v|v.operator=="all"&&!v.guarded_negation).map(|v|v.atoms))}
