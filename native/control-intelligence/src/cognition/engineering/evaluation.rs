@@ -12,6 +12,19 @@ fn current_evaluator_revision()->Result<&'static str,String>{Ok((crate::shared_s
 #[cfg(not(control_engineering_core))]
 fn current_evaluator_revision()->Result<&'static str,String>{Ok(env!("CONTROL_BUILD_REVISION"))}
 
+/// A comparison of an exact failed incumbent is not qualification of a
+/// candidate. Preserve a deterministic unsupported pure computation as an
+/// actual execution inability on the same input, rather than retrying it
+/// forever or calling it a semantic wrong answer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct PriorComparison{program_digest:String,prior_failure_witness_digest:String,curriculum_digest:String,evaluator_revision:String}
+impl PriorComparison{
+    fn valid(&self,program:&str)->Result<bool,String>{
+        let digest=|s:&str|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit());
+        Ok(self.program_digest==program&&digest(&self.prior_failure_witness_digest)&&digest(&self.curriculum_digest)&&self.evaluator_revision==current_evaluator_revision()?)
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 struct Evaluation {
@@ -25,6 +38,7 @@ struct Evaluation {
     vm:Option<Value>,
     #[serde(default)] generated:Option<Value>,
     #[serde(default)] construction_receipt:Option<Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")] prior_comparison:Option<PriorComparison>,
     results:Vec<Value>,
     total_steps:u64,
 }
@@ -54,9 +68,15 @@ pub fn start_evaluation(request:&Value)->Result<Value,String>{
     for row in &cases{
         if row.partition=="fit"||training_roots.contains(&row.source_root){return Err("E_SCOPE: independent assessment and retained evidence must be source-disjoint from acquisition".into());}
     }
+    let prior_comparison:Option<PriorComparison>=request.get("actualPriorOnlyUnsupportedComparison").map(|v|serde_json::from_value(v.clone())).transpose().map_err(|e|format!("E_TYPE: prior comparison boundary: {e}"))?;
+    if let Some(policy)=&prior_comparison{
+        if request.get("candidate").is_some()||cases.iter().any(|r|r.execution_input.is_some()||r.execution_scope.is_some())||!policy.valid(&source_digest)?{
+            return Err("E_SCOPE: exact prior-only native computation comparison required".into());
+        }
+    }
     let evidence_digest=digest("control.engineering.independent-cases",&encode(&cases)?)?;
     seal(&Evaluation{schema:"asterion.control.program-evaluation/1".into(),program:source.clone(),program_digest:source_digest,
-        observations:cases,evidence_digest,training_roots,next_case:0,vm:None,generated:None,construction_receipt:None,results:vec![],total_steps:0},"control.engineering.evaluation-checkpoint")
+        observations:cases,evidence_digest,training_roots,next_case:0,vm:None,generated:None,construction_receipt:None,prior_comparison,results:vec![],total_steps:0},"control.engineering.evaluation-checkpoint")
 }
 
 pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
@@ -65,6 +85,9 @@ pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Res
     if state.schema!="asterion.control.program-evaluation/1"||state.program_digest!=digest("control.engineering.source",&state.program)?||
         state.evidence_digest!=digest("control.engineering.independent-cases",&encode(&state.observations)?)?||state.next_case>state.observations.len()||
         state.results.len()!=state.next_case{return Err("E_REVISION: independent evaluation source/evidence/cursor changed".into());}
+    if let Some(policy)=&state.prior_comparison{if !policy.valid(&state.program_digest)?{
+        return Err("E_REVISION: pinned native prior comparison changed".into());
+    }}
     let steps=grant["steps"].as_u64().unwrap_or(4096);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let execution=grant["executionSteps"].as_u64().unwrap_or(512);
@@ -88,10 +111,14 @@ pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Res
             "suspended"=>{blocker=reserve_blocker(actual["blocker"].clone(),resident/2);break;},
             "blocked"=>{
                 if actual["blocker"]["detail"].as_str().is_some_and(|s|s.starts_with("E_UNSUPPORTED")){
-                    blocker=reserve_blocker(actual["blocker"].clone(),resident/2);break;
-                }
-                state.results.push(json!({"observation":row.id,"sourceRoot":row.source_root,"partition":row.partition,
-                    "passed":false,"error":actual["blocker"],"receipt":actual["receipt"]}));
+                    if let Some(policy)=&state.prior_comparison{
+                        state.results.push(json!({"observation":row.id,"sourceRoot":row.source_root,"partition":row.partition,
+                            "passed":false,"error":actual["blocker"],"receipt":actual["receipt"],"actualPriorNativeComputationUnsupported":true,
+                            "actualTerminalValueProduced":false,"actualSemanticWrongResultEstablished":false,"actualPinnedPriorEvaluatorRevision":policy.evaluator_revision,
+                            "actualFrozenPriorProgramDigest":policy.program_digest,"actualOriginalFailedObjectiveWitnessDigest":policy.prior_failure_witness_digest}));
+                    }else{blocker=reserve_blocker(actual["blocker"].clone(),resident/2);break;}
+                }else{state.results.push(json!({"observation":row.id,"sourceRoot":row.source_root,"partition":row.partition,
+                    "passed":false,"error":actual["blocker"],"receipt":actual["receipt"]}));}
             },
             "completed"=>{
                 if row.execution_input.is_some()&&state.generated.is_none(){
@@ -111,14 +138,20 @@ pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Res
     let passed=complete&&state.results.iter().all(|v|v["passed"]==true);
     let scope=state.results.iter().filter(|v|v["passed"]==false).map(|v|v["observation"].clone()).collect::<Vec<_>>();
     let result_digest=digest("control.engineering.observed-evaluation",&json!({"program":state.program_digest,"evidence":state.evidence_digest,"results":state.results}))?;
-    Ok(json!({"state":if complete{"evaluated"}else{"suspended"},"complete":complete,"passed":passed,"blocker":blocker,
+    let mut report=json!({"state":if complete{"evaluated"}else{"suspended"},"complete":complete,"passed":passed,"blocker":blocker,
         "programDigest":state.program_digest,"evaluatorRevision":current_evaluator_revision()?,"evidenceDigest":state.evidence_digest,
         "resultDigest":result_digest,"results":state.results,"failedObservations":scope,"checkpoint":seal(&state,"control.engineering.evaluation-checkpoint")?,
         "receipt":{"nativeStepsThisGrant":state.total_steps-before,"nativeStepsTotal":state.total_steps,"casesCompleted":state.next_case,
             "casesRequired":state.observations.len(),"candidateAccess":"only the selected input; no labels, files, evaluator or host capabilities"},
         "evidenceScope":"caller-supplied source-disjoint observations executed by protected native evaluator code",
         "qualificationAuthority":"host must authenticate this source, evidence and evaluator before promotion",
-        "independentQualification":false,"activationAuthorized":false,"frontierQualified":false}))
+        "independentQualification":false,"activationAuthorized":false,"frontierQualified":false});
+    if let Some(policy)=&state.prior_comparison{
+        report["actualPriorOnlyUnsupportedComparison"]=json!(policy);
+        report["actualPriorUnsupportedOriginalObservationCount"]=json!(state.results.iter().filter(|r|r["actualPriorNativeComputationUnsupported"]==true).count());
+        report["actualPriorUnsupportedIsExecutionInabilityNotSemanticWrongResult"]=json!(true);
+    }
+    Ok(report)
 }
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
