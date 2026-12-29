@@ -293,21 +293,78 @@ fn build(objective:&str,original_source:&Value,contract:Value,original:&Value,sc
    "sourceTruthIndependentlyEstablished":false,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
  Ok(Some((body,roots)))
 }
-fn render(body:&Value,roots:&BTreeSet<String>)->String{
+fn render_minimum_work(body:&Value)->u64{
+ let mut count=32u64;
+ for key in ["candidateObjectiveFacetCoverage","exactOriginalPassages","actualTypedFieldWitnesses","nextResearchObjectives","sourceRelationSynthesis"]{count=count.saturating_add(body[key].as_array().map_or(0,Vec::len)as u64);}
+ for row in body["exactOriginalPassages"].as_array().into_iter().flatten().chain(body["actualTypedFieldWitnesses"].as_array().into_iter().flatten()){count=count.saturating_add(row["candidateObjectiveFacets"].as_array().map_or(0,Vec::len)as u64);}
+ for row in body["sourceRelationSynthesis"].as_array().into_iter().flatten(){count=count.saturating_add(row["actualAttributedReadings"].as_array().map_or(0,Vec::len)as u64);}
+ count=count.saturating_add(body["sourceConditionalArgumentNetwork"]["paragraphs"].as_array().map_or(0,Vec::len)as u64);count
+}
+/// Produce actual original-facet coverage and proof surfaces under a
+/// renewable presentation allocation. There is no fixed first-three or
+/// first-four evidence ceiling. Original rows not delivered as prose stay
+/// addressable, explicitly counted, and are not treated as absent.
+fn render(body:&Value,roots:&BTreeSet<String>,memory:u64,work:u64,c:&AtomicBool)->R<(String,Value,u64)>{
+ let required=render_minimum_work(body);
+ if work<=required{return Err("E_RESOURCE: native research presentation requires renewed work grant".into());}
+ let budget=(memory/16).min(work.saturating_sub(required).saturating_mul(64));if budget<512{return Err("E_RESOURCE: native research presentation requires renewed memory grant".into());}
  let mut answer=format!("I examined relevant passages and observed fields from {} distinct original sources.",roots.len());
- let opposing=body["sourceRelationSynthesis"].as_array().into_iter().flatten().filter(|r|r["relation"]=="opposed-original-readings").take(3).collect::<Vec<_>>();
- for item in opposing{let signature=&item["exactReadingSignature"];answer.push_str(&format!("\nOpposing source readings: {} {}. ",signature["predicate"].as_str().unwrap_or("relation"),signature["arguments"]));
-  for claim in item["actualAttributedReadings"].as_array().into_iter().flatten().take(2){if let Some(t)=claim["originalSpan"].as_str(){answer.push_str(&format!(" “{}”",t.chars().take(200).collect::<String>()));}}
+ let mut covered=BTreeSet::<String>::new();let mut presented=BTreeSet::<String>::new();let mut omitted=BTreeSet::<String>::new();
+ let mut append=|key:String,text:String,facets:Vec<String>|{
+    if presented.contains(&key){covered.extend(facets);return;}
+    if answer.len().saturating_add(text.len()).saturating_add(384)as u64>budget{omitted.insert(key);return;}
+    omitted.remove(&key);presented.insert(key);covered.extend(facets);answer.push('
+');answer.push_str(&text);
+ };
+ let source_labels=roots.iter().enumerate().map(|(i,r)|(r.as_str(),i+1)).collect::<BTreeMap<_,_>>();
+ let passages=body["exactOriginalPassages"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let fields=body["actualTypedFieldWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let memberships=|r:&Value|r["candidateObjectiveFacets"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+ let mut top_passage=BTreeMap::<String,usize>::new();let mut top_field=BTreeMap::<String,usize>::new();
+ for(i,r)in passages.iter().enumerate(){stop(c)?;for id in memberships(r){top_passage.entry(id).or_insert(i);}}
+ for(i,r)in fields.iter().enumerate(){stop(c)?;for id in memberships(r){top_field.entry(id).or_insert(i);}}
+ let passage_text=|r:&Value|{let number=r["source"]["sourceId"].as_str().and_then(|id|source_labels.get(id)).copied().unwrap_or(0);let t=r["originalSpan"].as_str().unwrap_or("");let marker=if r["unresolvedOriginalPassage"]==true{"literal passage; interpretation unresolved"}else{"attributed source reading"};format!("Source {number}: {t} ({marker})")};
+ let field_text=|r:&Value|{let number=r["source"]["sourceId"].as_str().and_then(|id|source_labels.get(id)).copied().unwrap_or(0);format!("Source {number}, observed {} = {}.",r["fieldPath"].as_str().unwrap_or("field"),r["actualObservedValue"])};
+ // Each separate original request facet receives an evidential outcome
+ // before surplus excerpts from a frequently matched facet are displayed.
+ for f in body["candidateObjectiveFacetCoverage"].as_array().into_iter().flatten(){
+    stop(c)?;let Some(id)=f["facetId"].as_str()else{continue;};let label=f["originalFacet"].as_str().unwrap_or("Original objective scope");
+    append(format!("facet:{id}"),format!("
+{label}"),vec![]);
+    if let Some(&i)=top_passage.get(id){append(format!("passage:{i}"),passage_text(&passages[i]),memberships(&passages[i]));}
+    if let Some(&i)=top_field.get(id){append(format!("field:{i}"),field_text(&fields[i]),memberships(&fields[i]));}
+    if !top_passage.contains_key(id)&&!top_field.contains_key(id){append(format!("facet-gap:{id}"),"No exact relevant original evidence was established for this part.".into(),vec![]);}
  }
- for paragraph in body["sourceConditionalArgumentNetwork"]["paragraphs"].as_array().into_iter().flatten().filter_map(Value::as_str).take(8){answer.push_str(&format!("\n{paragraph}"));}
- for (i,p)in body["exactOriginalPassages"].as_array().into_iter().flatten().take(4).enumerate(){
-  let t=p["originalSpan"].as_str().unwrap_or("");let marker=if p["unresolvedOriginalPassage"]==true{"literal passage; interpretation unresolved"}else{"attributed source reading"};
-  answer.push_str(&format!("\n{}. {} ({marker})",i+1,t.chars().take(240).collect::<String>()));
+ // Preserve exact contrary source readings even if no conditional
+ // rule closure was able to resolve the disagreement.
+ for(i,item)in body["sourceRelationSynthesis"].as_array().into_iter().flatten().enumerate(){
+    stop(c)?;if item["relation"]!="opposed-original-readings"{continue;}
+    let signature=&item["exactReadingSignature"];
+    append(format!("opposition:{i}"),format!("Opposing attributed source readings for {} {}. The disagreement remains unresolved.",signature["predicate"].as_str().unwrap_or("relation"),signature["arguments"]),vec![]);
+    for(j,claim)in item["actualAttributedReadings"].as_array().into_iter().flatten().enumerate(){
+        stop(c)?;if let Some(text)=claim["originalSpan"].as_str(){append(format!("opposition-source:{i}:{j}"),format!("Original contrary reading: {text}"),vec![]);}
+    }
  }
- for p in body["actualTypedFieldWitnesses"].as_array().into_iter().flatten().take(4){answer.push_str(&format!("\nObserved {} = {}.",p["fieldPath"].as_str().unwrap_or("field"),p["actualObservedValue"].to_string().chars().take(120).collect::<String>()));}
- if let Some(gap)=body["nextResearchObjectives"].as_array().and_then(|a|a.first()){answer.push_str(&format!("\nNext evidence to seek: {}",gap["nextOriginalResearchObjective"].as_str().unwrap_or("")));}
- answer.push_str("\nThese are attributed originals and candidate comparisons, not independently established truth.");
- answer
+ // Preserve every independently projected argument and contradiction before
+ // additional raw evidence. Their stated qualification is unchanged.
+ for(i,p)in body["sourceConditionalArgumentNetwork"]["paragraphs"].as_array().into_iter().flatten().filter_map(Value::as_str).enumerate(){
+    stop(c)?;append(format!("argument:{i}"),p.to_owned(),vec![]);
+ }
+ for(i,gap)in body["nextResearchObjectives"].as_array().into_iter().flatten().enumerate(){
+    stop(c)?;if let Some(text)=gap["nextOriginalResearchObjective"].as_str(){append(format!("gap:{i}"),format!("Open evidence: {text}"),vec![]);}
+ }
+ for(i,r)in passages.iter().enumerate(){stop(c)?;append(format!("passage:{i}"),passage_text(r),memberships(r));}
+ for(i,r)in fields.iter().enumerate(){stop(c)?;append(format!("field:{i}"),field_text(r),memberships(r));}
+ drop(append);
+ let unresolved=body["candidateObjectiveFacetCoverage"].as_array().into_iter().flatten().filter_map(|f|f["facetId"].as_str()).filter(|id|!covered.contains(*id)).map(str::to_owned).collect::<Vec<_>>();
+ if !omitted.is_empty(){answer.push_str(&format!("
+{} additional original evidence or argument surfaces are retained in the source result but not included in this presentation allocation.",omitted.len()));}
+ answer.push_str("
+These are attributed originals and candidate comparisons, not independently established truth.");
+ let used=required.saturating_add((answer.len()as u64).div_ceil(64));
+ if used>work||answer.len()as u64>budget{return Err("E_RESOURCE: native research answer surface grant".into());}
+ let receipt=json!({"actualOriginalFacetSurfaceCoverage":covered,"actualUnpresentedOriginalFacetIds":unresolved,"actualPresentedSourceSurfaceCount":presented.len(),"actualPresentationDeferredSurfaceIdentities":omitted,"actualFullSourceInventoryRetained":true,"actualOriginalResearchPresentationSha256":sha(&answer),"actualPresentationBytes":answer.len(),"actualPresentationNotIndependentObjectiveFulfillment":true,"externalEffectsAuthorized":false});
+ Ok((answer,receipt,used))
 }
 /// Source-driven report synthesis. It never lets a generated summary serve
 /// as an independent source and will only make literal opposition/repetition
@@ -353,7 +410,9 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<()>{
  let relation=if remainder["work"].as_u64().unwrap_or(0)>0{match project_relational_knowledge_dialogue::evaluate(s,&objective,&original,&scopes,&remainder,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)}}else{Value::Null};
  if relation.as_array().is_some_and(|a|!a.is_empty()){roots.extend(scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));}
  body["currentFreshRetainedRelationMethodAssessment"]=relation.clone();
- let mut answer=render(&body,&roots);answer.push_str(&project_relational_knowledge_dialogue::summary(&relation));
+ let mut answer=result["response"].as_str().ok_or("E_INTEGRITY: exact native source presentation")?.to_owned();
+ if body["actualNativeResearchPresentation"]["actualOriginalResearchPresentationSha256"]!=sha(&answer){return Err("E_INTEGRITY: original native research response surface changed".into());}
+ answer.push_str(&project_relational_knowledge_dialogue::summary(&relation));
  if remainder["work"].as_u64().unwrap_or(0)>0{match super::source_rule_dialogue::for_original_source_question(s,None,&remainder,c){Ok(Some((receipt,text)))=>{body["actualNativeIndependentlyQualifiedSourceRuleAnswer"]=receipt;answer.push_str("\n");answer.push_str(&text);},Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}}
  s.meaning=json!({"act":"source-grounded-research-synthesis","composition":"original-objective-multisource-synthesis/1","utteranceSource":s.source,"operandSources":roots});
  let mut method_dependencies=body["actualProjectMethodReadingPriorTransfer"].as_array().into_iter().flatten()
@@ -430,16 +489,26 @@ pub(super) fn work(q:&Value,c:&AtomicBool)->R<Value>{
  if let Some(a)=acquired{body["actualGeneralizedDocumentExplanationStudy"]=a["actualGeneralizedDocumentExplanationStudy"].clone();}
  state.body=Some(body);state.roots=Some(roots);
  }
- let body=state.body.as_ref().ok_or("E_STATE: retained original research body")?;
- let readings=body["exactOriginalPassages"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ if state.body.as_ref().is_none_or(|b|b["actualNativeArgumentProjectionProcessingFinished"]!=true){
+    let body=state.body.as_ref().ok_or("E_STATE: retained original research body")?;
+    let readings=body["exactOriginalPassages"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let held=super::serialized_extent(body)?.saturating_mul(8);
+    let Some(available)=memory.checked_sub(held).filter(|n|*n>0)else{return suspend_research(state,initial-remaining,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1),"actualCompleteOriginalSourceBodyRetained":true}));};
+    if state.argument.is_none(){state.argument=Some(argument_network::Cursor::new(readings)?);}
+    let (argument,blocker)=argument_network::advance(state.argument.as_mut().unwrap(),readings,available,&mut remaining,c)?;
+    if let Some(mut blocker)=blocker{if let Some(n)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(held.saturating_add(n));}return suspend_research(state,initial-remaining,blocker);}
+    let body=state.body.as_mut().ok_or("E_STATE: complete original research body")?;
+    body["sourceConditionalArgumentNetwork"]=argument.unwrap_or(Value::Null);body["actualNativeArgumentProjectionProcessingFinished"]=json!(true);state.argument=None;
+ }
+ let body=state.body.as_ref().ok_or("E_STATE: original research presentation body")?;
+ let roots=state.roots.as_ref().ok_or("E_STATE: original research root inventory")?;
  let held=super::serialized_extent(body)?.saturating_mul(8);
- let Some(available)=memory.checked_sub(held).filter(|n|*n>0)else{return suspend_research(state,initial-remaining,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1),"actualCompleteOriginalSourceBodyRetained":true}));};
- if state.argument.is_none(){state.argument=Some(argument_network::Cursor::new(readings)?);}
- let (argument,blocker)=argument_network::advance(state.argument.as_mut().unwrap(),readings,available,&mut remaining,c)?;
- if let Some(mut blocker)=blocker{if let Some(n)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(held.saturating_add(n));}return suspend_research(state,initial-remaining,blocker);}
- let mut body=state.body.take().ok_or("E_STATE: complete original research body")?;
- body["sourceConditionalArgumentNetwork"]=argument.unwrap_or(Value::Null);
- let roots=state.roots.take().ok_or("E_STATE: original research root inventory")?;let response=render(&body,&roots);
+ let available=memory.saturating_sub(held);let need=render_minimum_work(body).saturating_add(16);
+ if available<8192||remaining<need{return suspend_research(state,initial-remaining,json!({"kind":if available<8192{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":held.saturating_add(8192),"minimumWork":need,"actualCompletedSourceArgumentRetainedForPresentation":true}));}
+ let(response,presentation,used)=match render(body,roots,available,remaining,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return suspend_research(state,initial-remaining,json!({"kind":"renewable-work-grant","minimumWork":need.saturating_mul(2),"actualCompletedSourceArgumentRetainedForPresentation":true})),Err(e)=>return Err(e)};
+ remaining=remaining.saturating_sub(used);
+ let mut body=state.body.take().ok_or("E_STATE: complete original source presentation")?;body["actualNativeResearchPresentation"]=presentation;
+ let roots=state.roots.take().ok_or("E_STATE: original research root inventory")?;
  Ok(json!({"state":"source-synthesis-original-evidence-reviewed","body":body,"digest":sha(&body.to_string()),"response":response,"actualOriginalSourceRoots":roots,"workThisGrant":initial-remaining,
    "actualOriginalSourceWitnessesEstablished":true,"sourceTruthIndependentlyEstablished":false,"methodOutcomeIndependentlyQualified":false,"externalEffectsAuthorized":false,"complete":true}))
 }

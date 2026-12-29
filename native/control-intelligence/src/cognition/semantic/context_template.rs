@@ -66,11 +66,12 @@ impl Builder{
      for(i,row)in roles.iter().enumerate(){let operand=&row["operand"];let Some(kind)=operand_kind(operand)else{continue;};let term_path=vec!["roles".into(),i.to_string(),"operand".into(),"term".into()];let Some(term_id)=child_term(graph,frame_term,&term_path)else{return Err("E_INTEGRITY: original scoped operand term path".into());};
       let mut qualifier=operand.clone();if let Some(obj)=qualifier.as_object_mut(){obj.remove("display");obj.remove("actualNominalHeadPartOfSpeech");if matches!(kind,RoleType::Entity){obj.insert("mode".into(),json!("exact-entity"));}}
       put_slot(t,kind,&operand["term"],Occurrence{expression:id.clone(),atom_ordinal:Some(ordinal),value_path:vec!["arguments".into(),"1".into(),"roles".into(),i.to_string(),"operand".into()],original_value:operand.clone(),role:row["role"].as_str().unwrap_or("scoped-role").into(),term_identity:term_id,mode:"native-scoped-operand".into(),original_span:None,whole_scoped_operand:true,source_qualification:node.qualification},qualifier,true)?;
-      // Attributed modifiers are actual concepts and original scopes.
-      // Property replacement is retained as a proposal until a complete
-      // independent native scope recomposition qualifies it.
+      // Attached properties belong to this particular canonical operand.
+      // Distinct participants with similar lexical labels do not share
+      // one global property slot. Exact mirrored descriptor scopes can
+      // produce a read-only native query after verified typed substitution.
       let mut pending=operand["constraints"].as_array().into_iter().flatten().enumerate().map(|(j,v)|(vec!["roles".into(),i.to_string(),"operand".into(),"constraints".into(),j.to_string()],v)).collect::<Vec<_>>();
-      while let Some((path,modifier))=pending.pop(){if modifier["lexicalIdentity"].is_object(){let mut lexical_path=path.clone();lexical_path.push("lexicalIdentity".into());if let Some(term_id)=child_term(graph,frame_term,&lexical_path){let mut value_path=vec!["arguments".into(),"1".into()];value_path.extend(lexical_path);put_slot(t,RoleType::Concept,&modifier["lexicalIdentity"],Occurrence{expression:id.clone(),atom_ordinal:Some(ordinal),value_path,original_value:modifier["lexicalIdentity"].clone(),role:modifier["relation"].as_str().unwrap_or("modifier").into(),term_identity:term_id,mode:"attributed-lexical-modifier".into(),original_span:None,whole_scoped_operand:false,source_qualification:node.qualification},json!([modifier["partOfSpeech"],modifier["relation"],modifier["sourceGrammaticalFeatures"]]),false)?;}}
+      while let Some((path,modifier))=pending.pop(){if modifier["lexicalIdentity"].is_object(){let mut lexical_path=path.clone();lexical_path.push("lexicalIdentity".into());if let Some(modifier_term_id)=child_term(graph,frame_term,&lexical_path){let mut value_path=vec!["arguments".into(),"1".into()];value_path.extend(lexical_path);let exact=complete_description_mirror(operand)&&editable_property_tree(modifier);put_slot(t,RoleType::Concept,&modifier["lexicalIdentity"],Occurrence{expression:id.clone(),atom_ordinal:Some(ordinal),value_path,original_value:modifier["lexicalIdentity"].clone(),role:modifier["relation"].as_str().unwrap_or("modifier").into(),term_identity:modifier_term_id,mode:"attributed-lexical-modifier".into(),original_span:None,whole_scoped_operand:false,source_qualification:node.qualification},json!([term_id,row["role"],path[4..],modifier["partOfSpeech"],modifier["relation"],modifier["sourceGrammaticalFeatures"]]),exact)?;}}
        for(j,v)in modifier["children"].as_array().into_iter().flatten().enumerate(){let mut child=path.clone();child.extend(["children".into(),j.to_string()]);pending.push((child,v));}
       }
      }
@@ -84,6 +85,48 @@ impl Builder{
   self.pending.extend(node.expression.children().into_iter().rev().map(str::to_owned));Ok(())
  }
 }
+fn read_path<'a>(mut value:&'a Value,path:&[String])->Option<&'a Value>{for key in path{value=if value.is_array(){value.get(key.parse::<usize>().ok()?)?}else{value.get(key)?};}Some(value)}
+fn operand_path(occurrence:&Occurrence)->Option<Vec<String>>{
+ let path=&occurrence.value_path;if path.len()<8||path[0]!="arguments"||path[1]!="1"||path[2]!="roles"||path[4]!="operand"||path[5]!="constraints"||path.last()?.as_str()!="lexicalIdentity"{return None;}
+ Some(path[..5].to_vec())
+}
+fn complete_description_mirror(operand:&Value)->bool{
+ matches!(operand["mode"].as_str(),Some("source-bare-description"|"definite-description"|"existential-description"|"source-description"))&&operand["term"]["descriptionHead"]==operand["head"]&&operand["head"].is_object()&&operand["constraints"].is_array()&&operand["term"]["descriptionConstraints"]==operand["constraints"]
+}
+fn editable_property_tree(modifier:&Value)->bool{
+ matches!((modifier["relation"].as_str(),modifier["partOfSpeech"].as_str()),(Some("amod"),Some("ADJ"))|(Some("advmod"),Some("ADV")))&&modifier["children"].as_array().is_some_and(Vec::is_empty)&&modifier["lexicalIdentity"]["alternatives"].as_array().is_some_and(|v|!v.is_empty())&&modifier["sourceGrammaticalFeatures"].as_array().is_some_and(|v|v.iter().all(|feature|feature.as_str().is_some_and(|f|!f.starts_with("PronType=")&&!f.starts_with("Mood="))))
+}
+fn property_fragment_fits(occurrence:&Occurrence,row:&Value,replacement:&Replacement)->bool{
+ let Some(original)=read_path(row,&occurrence.value_path[..occurrence.value_path.len().saturating_sub(1)])else{return false;};
+ let Some(op)=replacement.scoped_operand.as_ref()else{return false;};let f=&replacement.actual_source_operand_receipt;
+ let old_features=original["sourceGrammaticalFeatures"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let tag=f["actualOriginalFragmentOperandWitness"]["actualOriginalRoleHead"]["tag"].as_str().unwrap_or("");let current_features=tag.split('|').skip(1).collect::<BTreeSet<_>>();
+ // A current explicit negative/modal/temporal feature cannot be erased
+ // by inherited scope. Number agreement must not contradict a known
+ // original property occurrence; absent features are inherited, not
+ // invented. An original negative property itself needs exact current
+ // negative-fragment evidence before an executable substitution.
+ for feature in &current_features{if feature.starts_with("Polarity=")||feature.starts_with("Mood=")||feature.starts_with("Tense=")||feature.starts_with("Aspect="){if !old_features.contains(feature){return false;}}if feature.starts_with("Number=")&&old_features.iter().any(|v|v.starts_with("Number=")&&v!=feature){return false;}}
+ if old_features.contains("Polarity=Neg")&&!current_features.contains("Polarity=Neg"){return false;}
+ replacement.role_type==RoleType::Concept&&editable_property_tree(original)&&op["actualNominalHeadPartOfSpeech"]==original["partOfSpeech"]&&op["constraints"].as_array().is_some_and(Vec::is_empty)&&op["head"]==replacement.lexical_identity&&op["term"]["descriptionHead"]==op["head"]&&op["term"]["descriptionConstraints"]==op["constraints"]&&f["actualCompleteOriginalFragmentCoverage"]==true&&f["actualOriginalHeadLexicalIdentity"]==replacement.lexical_identity&&f["actualOriginalCaseRoleMarkers"].as_array().is_some_and(Vec::is_empty)&&replacement.lexical_identity["alternatives"].as_array().is_some_and(|v|!v.is_empty())
+}
+/// Native description terms duplicate their exact qualifier tree inside the
+/// scoped operand. Substitute one typed semantic role in both representations
+/// atomically; the original participant identity and every unrelated role
+/// remain unchanged. A source-resolved entity is not a new description merely
+/// because one of its lexical properties was mentioned differently.
+fn replace_occurrence(row:&mut Value,occurrence:&Occurrence,value:&Value,replacement:&Replacement)->Result<bool,String>{
+ if occurrence.mode!="attributed-lexical-modifier"{return Ok(replace_path(row,&occurrence.value_path,&occurrence.original_value,value));}
+ let Some(path)=operand_path(occurrence)else{return Ok(false);};let Some(before)=read_path(row,&path)else{return Ok(false);};let mirrored=complete_description_mirror(before);
+ if !property_fragment_fits(occurrence,row,replacement){return Ok(false);}
+ let mut next=before.clone();let modifier_path=&occurrence.value_path[5..];
+ if !replace_path(&mut next,modifier_path,&occurrence.original_value,value){return Ok(false);}
+ if mirrored{let mut term_path=vec!["term".to_owned(),"descriptionConstraints".to_owned()];term_path.extend_from_slice(&modifier_path[1..]);if !replace_path(&mut next,&term_path,&occurrence.original_value,value)||!complete_description_mirror(&next){return Ok(false);}}
+ // The earlier display literally described the old lexical property.
+ // Generate the new operand from its actual structure, not those words.
+ next.as_object_mut().map(|m|m.remove("display"));
+ let old=before.clone();Ok(replace_path(row,&path,&old,&next))
+}
 fn replace_path(value:&mut Value,path:&[String],old:&Value,replacement:&Value)->bool{
  let mut current=value;for key in path{let next=if current.is_array(){key.parse::<usize>().ok().and_then(|i|current.get_mut(i))}else{current.get_mut(key.as_str())};let Some(next)=next else{return false;};current=next;}if *current!=*old{return false;}*current=replacement.clone();true
 }
@@ -95,9 +138,15 @@ impl Template{
   let Some(slot)=self.slots.get(slot_id)else{return Ok(None);};if !types_compatible(slot.role_type,replacement.role_type){return Ok(None);}let mut rows=self.original_atoms.iter().map(|a|serde_json::to_value(a).map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
   let mut executable=self.native_read_only_projection_possible&&slot.exact_executable_role;let mut changes=vec![];
   for occurrence in &slot.occurrences{
-   let value=if occurrence.whole_scoped_operand{let Some(v)=replacement.scoped_operand.as_ref()else{executable=false;changes.push(json!({"actualOriginalRoleOccurrence":occurrence,"actualCurrentSourceReplacement":replacement,"actualStructuredOperandRecompositionRequired":true}));continue;};v.clone()}else if occurrence.mode=="attributed-lexical-modifier"{if !replacement.lexical_identity.is_object(){executable=false;continue;}replacement.lexical_identity.clone()}else{if matches!(replacement.role_type,RoleType::Description|RoleType::Group|RoleType::Concept){executable=false;}replacement.value.clone()};
-   if let Some(i)=occurrence.atom_ordinal{let Some(row)=rows.get_mut(i)else{return Err("E_INTEGRITY: template original atom ordinal".into());};if !replace_path(row,&occurrence.value_path,&occurrence.original_value,&value){return Err("E_INTEGRITY: exact original semantic hole changed".into());}}else{executable=false;}
-   changes.push(json!({"actualOriginalRoleOccurrence":occurrence,"actualExactReplacementValue":value,"actualPriorTermEqualityPreservedAcrossOccurrences":true}));
+   let value=if occurrence.whole_scoped_operand{
+    // A standalone property supplies no independently established new
+    // noun or participant. It may replace an original property-shaped
+    // operand, or an exact attached lexical modifier, but not silently
+    // turn the containing entity/description into that property.
+    if replacement.role_type==RoleType::Concept&&replacement.scoped_operand.as_ref().is_some_and(|op|matches!(op["actualNominalHeadPartOfSpeech"].as_str(),Some("ADJ"|"ADV")))&&occurrence.original_value["actualNominalHeadPartOfSpeech"]!=replacement.scoped_operand.as_ref().unwrap()["actualNominalHeadPartOfSpeech"]{return Ok(None);}
+    let Some(v)=replacement.scoped_operand.as_ref()else{executable=false;changes.push(json!({"actualOriginalRoleOccurrence":occurrence,"actualCurrentSourceReplacement":replacement,"actualStructuredOperandRecompositionRequired":true}));continue;};v.clone()}else if occurrence.mode=="attributed-lexical-modifier"{if !replacement.lexical_identity.is_object(){executable=false;continue;}replacement.lexical_identity.clone()}else{if matches!(replacement.role_type,RoleType::Description|RoleType::Group|RoleType::Concept){executable=false;}replacement.value.clone()};
+   if let Some(i)=occurrence.atom_ordinal{let Some(row)=rows.get_mut(i)else{return Err("E_INTEGRITY: template original atom ordinal".into());};if !replace_occurrence(row,occurrence,&value,replacement)?{if occurrence.mode=="attributed-lexical-modifier"{return Ok(None);}return Err("E_INTEGRITY: exact original semantic hole changed".into());}}else{executable=false;}
+   changes.push(json!({"actualOriginalRoleOccurrence":occurrence,"actualExactReplacementValue":value,"actualPriorTermEqualityPreservedAcrossOccurrences":true,"actualMirroredNominalConstraintRecomposition":occurrence.mode=="attributed-lexical-modifier"}));
   }
   if changes.is_empty(){return Ok(None);}let transformed=rows.into_iter().map(|v|serde_json::from_value::<Atom>(v).map_err(|e|format!("E_TYPE: contextual role projection: {e}"))).collect::<Result<Vec<_>,_>>()?;if transformed.iter().any(|a|a.validate(false).is_err()){return Ok(None);}
   Ok(Some(Projection{original_root:self.root.clone(),slot_identity:slot_id.into(),original_force:self.original_force,source_pins:self.source_pins.clone(),original_topology:self.original_topology.clone(),original_atoms:self.original_atoms.clone(),native_read_only_atoms:if executable&&!transformed.is_empty(){Some(transformed.clone())}else{None},transformed_atoms:transformed,exact_role_changes:changes,replacement:replacement.clone()}))
@@ -112,7 +161,7 @@ impl Projection{
   let Some(root)=graph.expressions.get(&self.original_root)else{return Ok(false);};if !matches!(&root.expression,Expression::Speech{force,..}if Some(*force)==self.original_force){return Ok(false);}
   for row in &self.original_topology{let Some(id)=row["expressionIdentity"].as_str()else{return Ok(false);};let Some(n)=graph.expressions.get(id)else{return Ok(false);};if row["originalExpression"]!=json!(n.expression)||row["originalContextScope"]!=json!(n.scope)||row["actualSourceQualification"]!=json!(n.qualification)||n.scope.mode!=ScopeMode::NativeContext{return Ok(false);}match &n.expression{Expression::Speech{..}|Expression::Atom{..}|Expression::All{..}=>{},Expression::QueryScope{class_constraints,excluded_binding,..}if class_constraints.is_empty()&&excluded_binding.is_none()=>{},_=>return Ok(false)}}
   let mut atoms=self.original_atoms.iter().map(|a|serde_json::to_value(a).map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
-  for row in &self.exact_role_changes{let occurrence=serde_json::from_value::<Occurrence>(row["actualOriginalRoleOccurrence"].clone()).map_err(|e|format!("E_TYPE: original contextual role occurrence: {e}"))?;let Some(i)=occurrence.atom_ordinal else{return Ok(false);};let Some(original)=self.original_atoms.get(i)else{return Ok(false);};let Some(expression)=graph.expressions.get(&occurrence.expression)else{return Ok(false);};if !matches!(&expression.expression,Expression::Atom{atom,..}if atom==original)||!graph.terms.contains_key(&occurrence.term_identity){return Ok(false);}let Some(atom)=atoms.get_mut(i)else{return Ok(false);};let value=&row["actualExactReplacementValue"];let expected_replacement=if occurrence.whole_scoped_operand{self.replacement.scoped_operand.as_ref()}else{Some(&self.replacement.value)};if expected_replacement!=Some(value)||!replace_path(atom,&occurrence.value_path,&occurrence.original_value,value){return Ok(false);}}
+  for row in &self.exact_role_changes{let occurrence=serde_json::from_value::<Occurrence>(row["actualOriginalRoleOccurrence"].clone()).map_err(|e|format!("E_TYPE: original contextual role occurrence: {e}"))?;let Some(i)=occurrence.atom_ordinal else{return Ok(false);};let Some(original)=self.original_atoms.get(i)else{return Ok(false);};let Some(expression)=graph.expressions.get(&occurrence.expression)else{return Ok(false);};if !matches!(&expression.expression,Expression::Atom{atom,..}if atom==original)||!graph.terms.contains_key(&occurrence.term_identity){return Ok(false);}let Some(atom)=atoms.get_mut(i)else{return Ok(false);};if occurrence.mode=="attributed-lexical-modifier"&&operand_path(&occurrence).and_then(|path|read_path(atom,&path)).is_none_or(|v|!complete_description_mirror(v)){return Ok(false);}let value=&row["actualExactReplacementValue"];let expected_replacement=if occurrence.whole_scoped_operand{self.replacement.scoped_operand.as_ref()}else if occurrence.mode=="attributed-lexical-modifier"{Some(&self.replacement.lexical_identity)}else{Some(&self.replacement.value)};if expected_replacement!=Some(value)||!replace_occurrence(atom,&occurrence,value,&self.replacement)?{return Ok(false);}}
   let atoms=atoms.into_iter().map(|a|serde_json::from_value::<Atom>(a).map_err(|e|format!("E_TYPE: contextual replay atom: {e}"))).collect::<Result<Vec<_>,_>>()?;Ok(&atoms==expected&&atoms==self.transformed_atoms&&atoms.iter().all(|a|a.validate(false).is_ok()))
  }
 }

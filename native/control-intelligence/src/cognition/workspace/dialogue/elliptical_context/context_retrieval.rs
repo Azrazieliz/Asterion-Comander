@@ -43,7 +43,7 @@ fn lexical_concept(identity:&Value,part:&str,memory:u64,c:&AtomicBool)->Result<O
  Ok(Some(json!({"actualUniqueCompleteOriginalLexicalConcept":unique,"actualCompleteOriginalLexicalConceptAlternatives":concepts,"actualOriginalLexicalEvidence":receipts,"actualConceptNotWorldEntityIdentity":true,"actualOriginalConceptAmbiguityPreserved":true})))
 }
 impl Scan{
- pub(super) fn initialize(&mut self,s:&Interaction,g:&MeaningGraph,fragments:&BTreeMap<String,Value>,nearest:&[OriginalRoot]){if self.initialized{return;}self.initialized=true;self.anchors=anchors(fragments);if self.anchors.is_empty(){self.complete=true;return;}let nearest=nearest.iter().map(cohort).collect::<BTreeSet<_>>();self.roots=original_roots(s,g).into_iter().filter(|r|!nearest.contains(&cohort(r))).collect();}
+ pub(super) fn initialize(&mut self,s:&Interaction,g:&MeaningGraph,fragments:&BTreeMap<String,Value>,nearest:&[OriginalRoot]){if self.initialized{return;}self.initialized=true;self.anchors=anchors(fragments);if self.anchors.is_empty(){self.complete=true;return;}let _=nearest;self.roots=original_roots(s,g);}
  fn lexical(&mut self,identity:&Value,part:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{let key=lexical_key(identity,part);if let Some(row)=self.lexical.get(&key){return Ok(row.clone());}let result=match lexical_concept(identity,part,memory,c){Ok(v)=>v.unwrap_or(Value::Null),Err(e)if e.starts_with("E_SOURCE")||e.starts_with("E_LANGUAGE")=>Value::Null,Err(e)=>return Err(e)};self.growth=self.growth.saturating_add(crate::cognition::workspace::serialized_extent(&result)?.saturating_mul(8)).saturating_add(key.len()as u64*8+128);self.lexical.insert(key,result.clone());Ok(result)}
  fn term_match(&mut self,g:&MeaningGraph,id:&str,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
   let Some(term)=g.terms.get(id)else{return Ok(vec![]);};let mut matches=vec![];for anchor in self.anchors.clone(){
@@ -76,6 +76,10 @@ impl Scan{
  }
  pub(super) fn selected(&self,g:&MeaningGraph,nearest:&[OriginalRoot])->Vec<OriginalRoot>{
   let mut out=nearest.to_vec();let latest=nearest.iter().map(cohort).collect::<BTreeSet<_>>();let mut seen=out.iter().map(|r|(r.expression.clone(),r.source_pin.clone())).collect::<BTreeSet<_>>();
+  // The nearest original source is not discarded if its fragment has no
+  // lexical anchor, but when a real typed anchor exists preserve it just
+  // as we do for older source cohorts.
+  for root in &mut out{if let Some(proof)=self.matched.get(&cohort(root)){root.retrieval=json!({"actualOlderSourceContext":false,"actualPersistentOriginalGraphContextRetrieval":true,"actualSourceCohortAnchors":proof,"actualExactCurrentSourceReference":proof.iter().any(|r|r["actualExactCurrentSourceReference"]==true),"actualOriginalCompetingCohortPreserved":true});}}
   for root in &self.roots{if let Some(proof)=self.matched.get(&cohort(root)){if seen.insert((root.expression.clone(),root.source_pin.clone())){let mut root=root.clone();root.retrieval=json!({"actualOlderSourceContext":!latest.contains(&cohort(&root)),"actualPersistentOriginalGraphContextRetrieval":true,"actualSourceCohortAnchors":proof,"actualExactCurrentSourceReference":proof.iter().any(|r|r["actualExactCurrentSourceReference"]==true),"actualOriginalCompetingCohortPreserved":true});out.push(root);}}}
   // Reviewed evidence is attached to the exact selected owner expression,
   // not fetched from a different conversation or source scope.
@@ -91,7 +95,7 @@ impl Scan{
 /// Recheck retained graph identities after an explicit delayed selection.
 pub(super) fn fragment_root(root:&OriginalRoot,fragment:&Value)->Option<OriginalRoot>{
  if !root.retrieval.is_object(){return Some(root.clone());}let key=json!([fragment["actualOriginalLanguage"],fragment["actualOriginalFragmentOperand"],fragment["actualOriginalCaseRoleMarkers"],fragment["actualOriginalQuestionForce"],fragment["actualOriginalContinuationFraming"]]).to_string();
- let rows=root.retrieval["actualSourceCohortAnchors"].as_array()?.iter().filter(|v|v["actualCurrentFragmentIdentity"].as_str()==Some(key.as_str())).cloned().collect::<Vec<_>>();if rows.is_empty(){return None;}let mut root=root.clone();root.retrieval["actualExactCurrentSourceReference"]=json!(rows.iter().any(|r|r["actualExactCurrentSourceReference"]==true));root.retrieval["actualSourceCohortAnchors"]=json!(rows);Some(root)
+ let rows=root.retrieval["actualSourceCohortAnchors"].as_array()?.iter().filter(|v|v["actualCurrentFragmentIdentity"].as_str()==Some(key.as_str())).cloned().collect::<Vec<_>>();if rows.is_empty(){if root.retrieval["actualOlderSourceContext"]==true{return None;}let mut unanchored=root.clone();unanchored.retrieval=Value::Null;return Some(unanchored);}let mut root=root.clone();root.retrieval["actualExactCurrentSourceReference"]=json!(rows.iter().any(|r|r["actualExactCurrentSourceReference"]==true));root.retrieval["actualSourceCohortAnchors"]=json!(rows);Some(root)
 }
 pub(super) fn anchor_pins(root:&OriginalRoot)->BTreeSet<String>{root.retrieval["actualSourceCohortAnchors"].as_array().into_iter().flatten().filter_map(|r|r["actualMatchedOriginalSourcePin"].as_str().map(str::to_owned)).collect()}
 pub(super) fn valid(g:&MeaningGraph,root:&OriginalRoot)->bool{
