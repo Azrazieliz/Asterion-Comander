@@ -121,10 +121,12 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let (values,witnesses)=named_literals(&s.text,&all)?;
  let (observations,source_scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;
  let profiles=goal_learning_profile::priors(s,&s.text,&observations,&all);
- let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,cancel)?;
- let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations)?;
+ let mut principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,cancel)?;
+ let before_learning=s.total_work;let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations,grant,cancel)?;
+    if principle_credibility.as_array().is_some_and(|rows|!rows.is_empty()){goal_learning_profile::rebind_current_principle_scopes(s,&mut principle_checks,&observations)?;}
  let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&all,grant,cancel);
- let mut q=json!({"objective":s.text,"skills":all,"catalog":s.integration_catalog,"actualCurrentRetainedProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"sourceObservations":observations,"sourceScopes":source_scopes,"grant":grant,"priorStrategyPlanningChecks":strategy_checks,"actualContinualExperienceMemory":super::continual_memory::snapshot(s)});
+ let mut planning_grant=grant.clone();let consumed=s.total_work.saturating_sub(before_learning);planning_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(consumed));planning_grant["steps"]=json!(grant["steps"].as_u64().unwrap_or(u64::MAX).saturating_sub(consumed));
+ let mut q=json!({"objective":s.text,"skills":all,"catalog":s.integration_catalog,"actualCurrentRetainedProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"sourceObservations":observations,"sourceScopes":source_scopes,"grant":planning_grant,"priorStrategyPlanningChecks":strategy_checks,"actualContinualExperienceMemory":super::continual_memory::snapshot(s)});
  if values.as_object().is_some_and(|m|!m.is_empty())&&!s.text.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
   q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
  }

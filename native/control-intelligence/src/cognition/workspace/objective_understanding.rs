@@ -246,7 +246,7 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
     let mut hypotheses=if valid{saved["hypotheses"].as_array().cloned().unwrap_or_default()}else{vec![]};
     let start=if valid{saved["nextDescriptor"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v<=descriptors.len()).unwrap_or(0)}else{0};
     let mut next=start;let mut deferred=Value::Null;
-    let work=grant["work"].as_u64().unwrap_or(4096);
+    let work=grant["work"].as_u64().unwrap_or(4096);let descriptor_work=work.saturating_sub(work/3);let work_before=s.total_work;
     if start<descriptors.len(){
         // Loading an unrelated English source semantic network is not
         // necessary. Its separate structural model is only used to read
@@ -257,8 +257,8 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
             let english=embedded::model(working)?;
             let extra=if english_loaded{0}else{control_language_structure::resident_bytes(english)};
             let retrieval_memory=working.saturating_sub(extra);
-            if retrieval_memory>0&&work>0{
-                let page=control_language_structure::objective::multilingual_retrieval::page(model,english,boundary,&s.text,&graph,&descriptors,start,work,retrieval_memory,cancel)?;
+            if retrieval_memory>0&&descriptor_work>0{
+                let page=control_language_structure::objective::multilingual_retrieval::page(model,english,boundary,&s.text,&graph,&descriptors,start,descriptor_work,retrieval_memory,cancel)?;
                 next=page["nextDescriptor"].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_INTEGRITY: foreign objective descriptor cursor")?;
                 if next<start||next>descriptors.len(){return Err("E_INTEGRITY: foreign objective descriptor cursor extent".into());}
                 hypotheses.extend(page["hypotheses"].as_array().cloned().unwrap_or_default());
@@ -284,7 +284,9 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
     }
     if next<descriptors.len(){for h in &mut hypotheses{h["actualOriginalDescriptorSearchIncomplete"]=json!(true);h["actualReviewableBeforeCompleteDescriptorSearch"]=h["readyForReview"].clone();h["readyForReview"]=json!(false);}}
     hypotheses.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)).then(a["capability"].as_str().cmp(&b["capability"].as_str())));
-    let result=json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"actualOriginalSourceLanguage":language,
+    let lexical_work=work.saturating_sub(s.total_work.saturating_sub(work_before));
+    let lexical=match control_language_structure::contextual_sense::annotate_foreign_graph(model,&graph,&s.text,working/3,lexical_work,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>json!({"state":"deferred","actualOriginalForeignLanguage":language,"detail":e,"contextualMeaningEstablished":false}),Err(e)=>return Err(e)};s.total_work=s.total_work.saturating_add(lexical["actualWorkConsumed"].as_u64().unwrap_or(0).min(lexical_work));
+    let result=json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"actualOriginalSourceLanguage":language,"originalContextualSenseGraph":lexical,
         "originalObjective":s.text,"originalSha256":request_pin,"structure":graph,"semanticGraph":Value::Null,"sourceObligationContract":contract,
         "hypotheses":hypotheses,"actualForeignOriginalClauseStructureNotEnglishSubstitution":true,"actualOriginalCapabilityDescriptorInventoryDigest":catalog_pin,
         "actualExaminedOriginalCapabilityDescriptorCount":next,"actualOriginalCapabilityDescriptorCount":descriptors.len(),

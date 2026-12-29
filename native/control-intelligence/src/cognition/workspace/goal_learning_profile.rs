@@ -109,8 +109,10 @@ pub(super) fn record(s:&mut Interaction,actual:&Value,output:&Value)->R<()>{
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
  s.discourse[KEY].as_array().into_iter().flatten().chain(s.discourse[PRINCIPLES].as_array().into_iter().flatten()).chain(s.discourse[CREDIBILITY].as_array().into_iter().flatten()).chain(s.discourse[STRATEGIES].as_array().into_iter().flatten()).chain(s.discourse[STRATEGY_WITNESSES].as_array().into_iter().flatten()).chain(s.discourse["sourceComposedPrincipleGraphMemory"].as_array().into_iter().flatten()).flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
 }
+pub(super) fn trim_credibility(history:&mut Vec<Value>){scope_consolidation::trim(history,512);}
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
  for key in [KEY,PRINCIPLES,CREDIBILITY,STRATEGIES,STRATEGY_WITNESSES,"sourceComposedPrincipleGraphMemory"]{if let Some(history)=s.discourse[key].as_array_mut(){
+  if key==CREDIBILITY{scope_consolidation::retract_history(history,removed);}
   history.retain(|p|!p["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|removed.contains(r)));
  }}
  if !removed.is_empty(){if let Some(discourse)=s.discourse.as_object_mut(){discourse.remove(PROCEDURAL_LEARNING);discourse.remove("sourceComposedPrincipleCurrentGraphFrontier");}}
@@ -281,7 +283,7 @@ pub(super) fn ingest_reviewed_principle_attachments(s:&mut Interaction,c:&Atomic
 /// Record only fresh witnessed support/contradiction counts for each rule;
 /// don't overwrite the original qualified study or use its outcomes as defaults.
 /// Repeated review of identical content is one witness, not repeated learning.
-pub(super) fn record_principle_outcomes(s:&mut Interaction,priors:&Value,current:&Value)->R<Value>{
+pub(super) fn record_principle_outcomes(s:&mut Interaction,priors:&Value,current:&Value,grant:&Value,cancel:&AtomicBool)->R<Value>{
  let mut history=s.discourse[CREDIBILITY].as_array().cloned().unwrap_or_default();let mut added=Vec::new();
  for p in priors.as_array().into_iter().flatten(){let b=&p["body"];if p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.current-goal-principle-planning-profile/1"||b["externalEffectsAuthorized"]!=false{continue;}
   let Some(profile)=s.discourse[PRINCIPLES].as_array().into_iter().flatten().find(|r|r["digest"]==b["retainedOriginalStudyProfileDigest"])else{continue;};let original=&profile["body"];
@@ -307,10 +309,11 @@ pub(super) fn record_principle_outcomes(s:&mut Interaction,priors:&Value,current
    }
   }
  }
- if !added.is_empty(){let changed=history.iter().filter(|r|added.contains(&r["digest"])).filter_map(|r|r["body"]["ruleDigest"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
-  let rules=s.discourse[PRINCIPLES].as_array().into_iter().flatten().flat_map(|p|p["body"]["portablePrincipleCapsule"]["body"]["rules"].as_array().into_iter().flatten()).filter(|r|r["digest"].as_str().is_some_and(|id|changed.contains(id))).cloned().collect::<Vec<_>>();
-  for rule in rules{if let Some(record)=scope_consolidation::refresh(&mut history,&rule){added.push(record["digest"].clone());}}
-  scope_consolidation::trim(&mut history,512);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CREDIBILITY]=json!(history);}
+ let changed=history.iter().filter(|r|added.contains(&r["digest"])).filter_map(|r|r["body"]["ruleDigest"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ let rules=s.discourse[PRINCIPLES].as_array().into_iter().flatten().flat_map(|p|p["body"]["portablePrincipleCapsule"]["body"]["rules"].as_array().into_iter().flatten()).filter(|r|r["digest"].as_str().is_some_and(|id|changed.contains(id))||scope_consolidation::pending(&history,r)).filter_map(|r|Some((r["digest"].as_str()?.to_owned(),r.clone()))).collect::<BTreeMap<_,_>>().into_values().collect::<Vec<_>>();
+ let mut work=grant["work"].as_u64().unwrap_or(0).min(grant["steps"].as_u64().unwrap_or(u64::MAX))/4;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/8;let count=rules.len();
+ for (i,rule) in rules.into_iter().enumerate(){let share=if work==0{0}else{(work/(count-i).max(1)as u64).max(1)};let (record,used)=scope_consolidation::refresh(&mut history,&rule,share,memory,cancel)?;work=work.saturating_sub(used);s.total_work=s.total_work.saturating_add(used);if let Some(record)=record{added.push(record["digest"].clone());}}
+ if !added.is_empty(){scope_consolidation::trim(&mut history,512);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CREDIBILITY]=json!(history);}
  Ok(json!(added))
 }
 fn credibility(s:&Interaction,cap:&Value)->Value{
@@ -340,6 +343,16 @@ pub(super) fn principle_planning_priors(s:&Interaction,current:&Value,c:&AtomicB
    let body=json!({"schema":"asterion.control.current-goal-principle-planning-profile/1","retainedOriginalStudyProfileDigest":profile["digest"],"currentPrinciplePlanningChecks":result,"retainedPrincipleCredibility":credibility(s,&b["portablePrincipleCapsule"]),"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});out.push(json!({"body":body,"digest":sha(&body.to_string())}));}
  }
  Ok(json!(out))
+}
+/// Apply newly evolved or withdrawn scope qualification to the exact
+/// already observed native relation report; never repeat source analysis
+/// merely because the same turn produced a new independent contradiction.
+pub(super) fn rebind_current_principle_scopes(s:&Interaction,profiles:&mut Value,current:&Value)->R<()>{
+ let history=s.discourse[CREDIBILITY].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ for profile in profiles.as_array_mut().into_iter().flatten(){let body=&profile["body"];if profile["digest"].as_str()!=Some(sha(&body.to_string()).as_str())||body["schema"]!="asterion.control.current-goal-principle-planning-profile/1"||body["externalEffectsAuthorized"]!=false{continue;}let Some(original)=s.discourse[PRINCIPLES].as_array().into_iter().flatten().find(|r|r["digest"]==body["retainedOriginalStudyProfileDigest"])else{continue;};let cap=&original["body"]["portablePrincipleCapsule"];let mut result=body["currentPrinciplePlanningChecks"].clone();if result["digest"].as_str()!=Some(sha(&result["body"].to_string()).as_str())||result["body"]["originalCapsuleDigest"]!=cap["digest"]{continue;}
+  for check in result["body"]["currentRoleChecks"].as_array_mut().into_iter().flatten(){let Some(rule)=cap["body"]["rules"].as_array().into_iter().flatten().find(|r|r["digest"]==check["ruleDigest"])else{continue;};let guard=scope_consolidation::current(history,rule,check,current);if guard.is_null(){if let Some(o)=check.as_object_mut(){o.remove("sourceDisjointApplicabilityBoundary");}}else{check["sourceDisjointApplicabilityBoundary"]=guard;}}
+  result["digest"]=json!(sha(&result["body"].to_string()));profile["body"]["currentPrinciplePlanningChecks"]=result;profile["body"]["retainedPrincipleCredibility"]=credibility(s,cap);profile["digest"]=json!(sha(&profile["body"].to_string()));
+ }Ok(())
 }
 pub(super) fn remember_causal_competence_gap(s:&mut Interaction,result:&Value,original_sources:&Value,source_roots:&Value)->R<Value>{
  let Some(record)=crate::cognition::experience_kernel::causal_gap_record(result,&s.text,original_sources,source_roots)else{return Ok(Value::Null);};let mut history=s.discourse[CREDIBILITY].as_array().cloned().unwrap_or_default();if !history.iter().any(|r|r["digest"]==record["digest"]){history.push(record.clone());scope_consolidation::trim(&mut history,512);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CREDIBILITY]=json!(history);}Ok(record)

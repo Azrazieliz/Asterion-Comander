@@ -1300,6 +1300,11 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let _exact_visual_graph_scope=visual_context_graph::request_scope();
             objective_executive::ensure(s)?;
             if objective_executive::read_only_scope(s){return advance_original_read_scope(s,grant,cancel);}
+            // A source-pinned owner response to an actual earlier meaning
+            // distinction is contextual continuation, not a new arithmetic
+            // objective. The exact current prompt and source lease must be
+            // revalidated by the frontier before it can consume the turn.
+            if s.pending.is_none()&&meaning_frontier::choose(s,grant,cancel)?{objective_executive::selected(s,"meaning_frontier::choose");return Ok(());}
             let parse_before=s.total_work;
             // Ordinary text reaches the common native compositional parser
             // before a specialist claims a matching phrase. Source-bound
@@ -1336,7 +1341,6 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::contextual_template_resume(s,grant,cancel)?{objective_executive::selected(s,"dialogue::contextual_template_resume");return Ok(());}
             if s.pending.is_none()&&dialogue::contextual_template_choose(s)?{objective_executive::selected(s,"dialogue::contextual_template_choose");return Ok(());}
             if s.pending.is_none()&&s.evidence.is_empty()&&formal_discourse::begin(s,grant,cancel)?{return Ok(());}
-            if s.pending.is_none()&&meaning_frontier::choose(s)?{objective_executive::selected(s,"meaning_frontier::choose");return Ok(());}
             // Exact owner choices and active source continuation have a
             // different authority and meaning from a fresh read request.
             // Resolve them against their retained reviewed scope first.

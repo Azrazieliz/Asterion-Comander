@@ -113,8 +113,9 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let prepared=super::objective_executive::source_work(s,PREPARATION).filter(|r|r["body"]["actualExactCurrentSourcePreparationIdentity"]==preparation_pin&&r["body"]["actualOriginalGoalSource"]==root&&r["body"]["externalEffectsAuthorized"]==false&&digest("control.native-goal-current-preparation-receipt",&r["body"]).ok().as_deref()==r["digest"].as_str()).map(|r|r["body"].clone());
  let prep=if let Some(existing)=prepared{existing}else{
     let profiles=goal_learning_profile::priors(s,objective,&observations,&skills);
-    let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
-    let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations)?;
+    let mut principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
+    let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations,grant,c)?;
+    if principle_credibility.as_array().is_some_and(|rows|!rows.is_empty()){goal_learning_profile::rebind_current_principle_scopes(s,&mut principle_checks,&observations)?;}
     let composed_proofs=principle_proof_plans::evaluate(s,&principle_checks,&observations,grant,c)?;
     let adaptive_repairs=adaptive_concept_repair::evaluate(s,&principle_checks,&observations,c)?;
     let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills,grant,c);

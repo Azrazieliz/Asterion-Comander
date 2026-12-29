@@ -8,7 +8,7 @@ use sha2::{Sha256,Digest};
 use std::{collections::{BTreeMap,BTreeSet},io::Read,sync::{OnceLock,atomic::{AtomicBool,Ordering}}};
 mod packed{include!("original-contextual-sense-parts.rs");}
 mod transport;
-pub use transport::rank_foreign;
+pub use transport::{rank_foreign,annotate_foreign_graph};
 const MANIFEST:&str=include_str!("../assets/original-contextual-sense-manifest.json");
 const ASSESSMENT:&str=include_str!("../assets/original-contextual-sense-assessment.json");
 const EXPANDED_ASSESSMENT:&str=include_str!("../assets/original-source-expanded-sense-assessment.json");
