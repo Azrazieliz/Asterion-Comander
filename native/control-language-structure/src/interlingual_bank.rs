@@ -4,6 +4,7 @@
 //! English concept bank. Polysemous source senses remain separate; no role
 //! equivalence, lexical truth, or universal translation is asserted.
 use crate::{Result,lexical_knowledge};use serde_json::{json,Value};use sha2::{Sha256,Digest};use std::{collections::{BTreeMap,BTreeSet,VecDeque},io::Read,sync::{OnceLock,atomic::{AtomicBool,Ordering}}};
+mod entailment_cursor;
 const MANIFEST:&str=include_str!("../assets/native-interlingual-manifest.json");mod packed{include!("native-interlingual-parts.rs");}static INDEX:OnceLock<Result<Value>>=OnceLock::new();
 fn hash(data:&[u8])->String{format!("{:x}",Sha256::digest(data))}
 fn parts(language:&str)->Option<&'static[&'static[u8]]>{match language{"fr"=>Some(packed::FR),"de"=>Some(packed::DE),"ja"=>Some(packed::JA),_=>None}}
