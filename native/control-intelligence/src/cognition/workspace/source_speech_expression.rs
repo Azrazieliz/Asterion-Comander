@@ -42,8 +42,8 @@ pub(super) fn resume_interrupted_native_delivery(s:&mut Interaction,witness:&Val
 pub(super) fn verified_interrupted_visual_read(s:&Interaction)->bool{source_native_realtime_voice_transition::verified_interrupted_visual_read(s)}
 pub(super) fn interrupted_visual_read_evidence(s:&Interaction)->bool{source_native_realtime_voice_transition::interrupted_visual_read_evidence(s)}
 pub(super) fn revise_interrupted_ordinary_response(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicBool)->Result<Value,String>{if let Err(error)=source_native_delivery_continuity::retain_interruption(s,grant){if s.answers.is_object(){s.answers["actualInterruptedDeliveryReferenceRetentionDeferred"]=json!({"detail":error,"ordinaryAnswerPreserved":true});}}source_native_realtime_voice_transition::revise(s,answer,grant,c)}
-pub(super) fn surviving_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->BTreeMap<String,Value>{let mut out=source_native_delivery_continuity::surviving_after_retraction(s,removed);out.extend(source_native_realtime_voice_transition::surviving_after_retraction(s,removed));out}
-pub(super) fn retained_delivery_roots(s:&Interaction)->BTreeSet<String>{let mut roots=source_native_delivery_continuity::roots(s);roots.extend(source_native_realtime_voice_transition::roots(s));roots}
+pub(super) fn surviving_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->BTreeMap<String,Value>{let mut out=source_native_delivery_continuity::surviving_after_retraction(s,removed);out.extend(source_native_realtime_voice_transition::surviving_after_retraction(s,removed));let offer=&s.discourse[PROGRESSIVE];if progressive_scope(s,offer)&&super::source_presence_state::value_disjoint(offer,removed){out.insert(PROGRESSIVE.into(),offer.clone());}out}
+pub(super) fn retained_delivery_roots(s:&Interaction)->BTreeSet<String>{let mut roots=source_native_delivery_continuity::roots(s);roots.extend(source_native_realtime_voice_transition::roots(s));let offer=&s.discourse[PROGRESSIVE];if progressive_scope(s,offer){roots.extend(offer["actualExactNativeProofPrefix"]["body"]["actualOriginalSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}roots}
 
 fn hash(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}
 fn prose(source:&str)->String{
@@ -215,8 +215,8 @@ fn project_exact_presentation_suffix(receipt:&Value,suffix:&str,offset:usize,ori
  }
  if !suffix.get(at..)?.chars().all(char::is_whitespace){return None;}Some(())
 }
-fn canonical_speech_languages(s:&Interaction,answer:&str,text:&str)->Option<Value>{
- let a=&s.answers;let receipts=[&a["actualNativeDiscourseSpeechPresentation"],&a["actualResumableProofDiscourseProgram"]["speechPresentation"],&a["coherentTurnRealization"]["speechPresentation"],&a["actualSharedCompoundCommunication"]["speechPresentation"]];
+fn canonical_speech_languages(s:&Interaction,answer:&str,text:&str,additional:Option<&Value>)->Option<Value>{
+ let a=&s.answers;let mut receipts=vec![&a["actualNativeDiscourseSpeechPresentation"],&a["actualResumableProofDiscourseProgram"]["speechPresentation"],&a["coherentTurnRealization"]["speechPresentation"],&a["actualSharedCompoundCommunication"]["speechPresentation"]];if let Some(extra)=additional{receipts.push(extra);}
  let positions=answer.match_indices(text).map(|(i,_)|i).collect::<Vec<_>>();let [origin]=positions.as_slice()else{return None;};let end=origin.checked_add(text.len())?;let mut candidates=BTreeMap::<String,Value>::new();
  let clarification=acoustic_clarification_suffix(s,answer);let initiative=super::source_presence_state::integrated_initiative_speech(s,answer);
  for r in receipts{
@@ -254,9 +254,10 @@ fn canonical_speech_languages(s:&Interaction,answer:&str,text:&str)->Option<Valu
  }
  if candidates.len()==1{candidates.into_values().next()}else{None}
 }
-pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
- if s.phase!="done"||answer.is_empty()||answer.len()>16384||c.load(Ordering::Acquire){return Ok(Value::Null);}
- let text=prose(answer);if text.is_empty(){return Ok(Value::Null);}let exact_languages=canonical_speech_languages(s,answer,&text);if exact_languages.is_none()&&!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(Value::Null);}
+pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{plan_impl(s,answer,grant,c,None,true)}
+fn plan_impl(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool,exact_presentation:Option<&Value>,remember_delivery:bool)->Result<Value,String>{
+ if remember_delivery&&s.phase!="done"||answer.is_empty()||answer.len()>16384||c.load(Ordering::Acquire){return Ok(Value::Null);}
+ let text=prose(answer);if text.is_empty(){return Ok(Value::Null);}let exact_languages=canonical_speech_languages(s,answer,&text,exact_presentation);if exact_languages.is_none()&&!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(Value::Null);}
  let mut anchors=Vec::new();let mut graph_stamp=None;let mut request_ids=Vec::new();
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);let mut anchor_work=(work/3).max(1).min(memory/768);
  if let Ok(Some((g,roots)))=meaning_context::response_graph(s){let encoded=serde_json::to_vec(&g).map_err(|e|e.to_string())?;graph_stamp=Some(asterion_store::persistence::hash(&encoded));anchors=collect_graph(&g,&roots,&mut anchor_work,c,text.len());request_ids=roots;}
@@ -350,5 +351,47 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
   segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":pause,"actualSourceCognitiveProsodicControl":control,"actualSourceDiscourseRegister":{"actualSemanticDiscourseRegionId":region_id,"actualSourceSemanticDiscourseRegionsSha256":regions_digest,"actualOriginalAcousticCadenceSha256":cadence_digest,"relativeRegisterStart":register_start,"relativeRegisterEnd":register_end,"samePriorSemanticDiscourseRegion":same_group,"wordingOrVoiceIdentityChanged":false},"actualSemanticConstraintNotEmotionClassification":true}));
  }
  let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"actualCanonicalSpeechLanguageProjection":exact_languages,"actualSourceSpeechDeliveryPreferenceBindings":speech_preferences,"actualSourceSpeechDeliveryPreferenceBindingsSha256":speech_preference_digest,"actualSourceSpeechDeliveryPreferenceChangesWordsOrVoiceIdentity":false,"sourceSpeechPhrases":segments,"actualSourceSemanticDiscourseRegions":regions,"actualSourceSemanticDiscourseRegionsSha256":regions_digest,"actualCurrentOriginalAcousticCadence":cadence,"actualCurrentOriginalAcousticCadenceSha256":cadence_digest,"actualPriorSourceDeliveryContext":if interruption{delivery["actualPriorReplyInterruption"].clone()}else{Value::Null},"actualFinalAcousticMeaningComparison":delivery["actualFinalAcousticMeaningComparison"].clone(),"previousReplyFullyHeardAssumed":false,"actualSharedNativePresenceAppraisal":presence,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
- if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{return Ok(Value::Null);}source_native_delivery_continuity::remember(s,&receipt,&text,grant,c)?;Ok(receipt)
+ if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{return Ok(Value::Null);}if remember_delivery{source_native_delivery_continuity::remember(s,&receipt,&text,grant,c)?;}Ok(receipt)
+}
+
+
+const PROGRESSIVE:&str="nativeProgressiveProofSpeechFrontier";
+fn progressive_scope(s:&Interaction,offer:&Value)->bool{
+ let proof=&offer["actualExactNativeProofPrefix"];let b=&proof["body"];let Some(lease)=meaning_context::ephemeral_elysium_context(s)else{return false;};let Some(g)=s.evidence.source_packet_generation()else{return false;};
+ offer["schema"]=="asterion.control.native-progressive-proof-speech-offer/1"&&proof["digest"].as_str()==super::super::digest("control.native-progressive-proof-prefix",b).ok().as_deref()&&b["actualOriginalOwnerSource"]==s.source&&b["actualOriginalInputSha256"]==hash(&s.text)&&b["actualSourcePacketLease"]==lease&&b["actualSourcePacketGeneration"]==g&&b["actualNativeModelRevision"]==s.model["revision"]&&b["actualKnowledgeRevision"]==s.knowledge.revision&&b["actualCompleteOriginalObjectiveFulfillmentEstablished"]==false&&b["actualDeviceDeliveryOrOwnerUnderstandingEstablished"]==false&&b["newCaptureOrExternalExecutionAuthorized"]==false&&b["actualOriginalSourceRoots"].as_array().is_some_and(|r|!r.is_empty()&&r.iter().all(|v|v.as_str().is_some_and(|root|evidence::packet_source_allowed(lease,g,root))))&&
+ b["actualExactPrefixText"].as_str().is_some_and(|v|b["actualExactPrefixSha256"]==hash(v)&&b["actualExactPrefixUtf8Bytes"]==json!(v.len())&&offer["actualExactPrefixSpeechExpression"]["actualSpeakableTextSha256"]==hash(v))
+}
+/// Exact selected proof paragraphs and expression remain independent from
+/// the host's later observed device playback. Neither preview nor
+/// preparation completes any original objective.
+pub(super) fn progressive_delivery(s:&mut Interaction,answer:&str,full_expression:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ if meaning_context::ephemeral_elysium_context(s).is_none()||c.load(Ordering::Acquire){return Ok(Value::Null);}
+ let existing=s.discourse[PROGRESSIVE].clone();let offer=if progressive_scope(s,&existing){existing}else if s.phase=="semantic-discourse-realize"{
+  let Some(proof)=dialogue::stable_live_proof_prefix(s,grant,c)?else{return Ok(Value::Null);};let b=&proof["body"];let Some(prefix)=b["actualExactPrefixText"].as_str().filter(|v|prose(v)==*v)else{return Ok(Value::Null);};
+  let expression=plan_impl(s,prefix,grant,c,Some(&b["actualPrefixSpeechPresentation"]),false)?;if expression.is_null(){return Ok(Value::Null);}
+  let candidate=json!({"schema":"asterion.control.native-progressive-proof-speech-offer/1","actualExactNativeProofPrefix":proof,"actualExactPrefixSpeechExpression":expression,"actualNativePrefixPreparationNotDelivery":true,"newCaptureOrExternalExecutionAuthorized":false});
+  if crate::cognition::engineering::resident_bytes(&candidate)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(0)/48{return Ok(Value::Null);}
+  s.discourse[PROGRESSIVE]=candidate.clone();candidate
+ }else{return Ok(Value::Null);};
+ if s.phase!="done"{return Ok(offer);}
+ let b=&offer["actualExactNativeProofPrefix"]["body"];let prefix=b["actualExactPrefixText"].as_str().unwrap_or("");let text=prose(answer);if prefix.is_empty()||!text.starts_with(prefix)||text.get(prefix.len()..).is_none_or(|v|!v.is_empty()&&!v.chars().next().is_some_and(char::is_whitespace)){
+  return Ok(json!({"schema":"asterion.control.native-progressive-proof-speech-final/1","actualPriorOffer":offer,"actualCompleteFinalResponseSupersedesProgressivePrefix":true,"actualExactFinalSpeakableSha256":hash(&text),"actualPriorDeliveryNotAssumed":true,"newCaptureOrExternalExecutionAuthorized":false}));
+ }
+ let raw=text.get(prefix.len()..).unwrap_or("");let suffix=raw.trim_start();let start=text.len().saturating_sub(suffix.len());
+ let suffix_expression=if suffix.is_empty(){Value::Null}else{
+  // Use the final answer's actual canonical language spans whenever
+  // available; otherwise retain explicit pronunciation context only.
+  let canonical=&full_expression["actualCanonicalSpeechLanguageProjection"];let mut units=Vec::new();let mut complete=true;let mut at=start;
+  if canonical["actualSpeakableTextSha256"]==hash(&text){if let Some(spans)=canonical["actualExactLanguageUnits"].as_array(){for row in spans{
+   let(Some(a),Some(b))=(row["sourceStartByte"].as_u64().and_then(|v|usize::try_from(v).ok()),row["sourceEndByte"].as_u64().and_then(|v|usize::try_from(v).ok()))else{complete=false;break;};
+   let lo=a.max(start);let hi=b.min(text.len());if lo>=hi{continue;}if lo!=at{complete=false;break;}let Some(part)=text.get(lo..hi)else{complete=false;break;};let mut unit=json!({"exactFinalAnswerUtf8Span":[lo-start,hi-start],"text":part,"language":row["language"],"actualExactSourceSpanSha256":hash(part),"actualOriginalLanguageVerified":row["actualOriginalLanguageVerified"]});
+   if row["actualOriginalLanguageVerified"]==false{unit["actualSourceSurfacePronunciationContextOnly"]=json!(true);unit["actualSourceSurfaceOriginDigest"]=row["actualSourceSurfaceOriginDigest"].clone();}units.push(unit);at=hi;
+  }}else{complete=false;}}else{complete=false;}
+  let presentation=if complete&&at==text.len()&&!units.is_empty(){json!({"schema":"asterion.control.exact-native-discourse-speech-presentation/1","finalAnswerSha256":hash(suffix),"exactSpeechUnits":units,"actualAllSourceLanguageSpansVerified":units.iter().all(|v|v["actualOriginalLanguageVerified"]!=false),"actualExactLanguageOrExplicitPronunciationContextCoverage":true,"sharedConversationIdentityPreserved":true,"playbackAuthorized":false})}else{
+   let context=json!({"actualFinalOriginalNativeAnswerSha256":hash(answer),"actualFinalSpeakableTextSha256":hash(&text),"actualOriginalFinalSuffixByteSpan":[start,text.len()]});source_explanation_language_map(suffix,&[],&[json!({"text":suffix,"origin":context,"actualPronunciationContextLanguage":s.language})],&context).unwrap_or(Value::Null)
+  };
+  if presentation.is_null(){Value::Null}else{plan_impl(s,suffix,grant,c,Some(&presentation),false)?}
+ };
+ if !suffix.is_empty()&&suffix_expression.is_null(){return Ok(Value::Null);}
+ Ok(json!({"schema":"asterion.control.native-progressive-proof-speech-final/1","actualPriorOffer":offer,"actualCompleteFinalResponseSupersedesProgressivePrefix":false,"actualExactFinalSpeakableSha256":hash(&text),"actualExactFinalPrefixThroughByte":prefix.len(),"actualExactFinalRemainderFromByte":start,"actualExactRemainderText":suffix,"actualExactRemainderSpeechExpression":suffix_expression,"actualOriginalFullExpressionSha256":hash(&full_expression.to_string()),"actualPriorDeliveryNotAssumed":true,"newCaptureOrExternalExecutionAuthorized":false}))
 }

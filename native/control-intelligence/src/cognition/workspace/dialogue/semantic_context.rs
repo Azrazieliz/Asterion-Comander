@@ -120,3 +120,6 @@ pub(super) fn has_candidate(s:&Interaction)->bool{
 /// propositional queries. Returning the explicit conversational order with
 /// original spans avoids separate recency orderings for "it" and "why".
 pub(super) fn reference_propositions(s:&Interaction)->std::sync::Arc<working_context::WorkingContext>{working_context::acquire(s)}
+pub(super) fn cached_reference_role_context(key:&str)->Option<Value>{working_context::reference_role_context_get(key)}
+pub(super) fn cache_reference_role_context(key:String,value:&Value,memory:u64){working_context::reference_role_context_put(key,value,memory)}
+pub(super) fn reference_pattern_occurrences(s:&Interaction,patterns:&[Atom],only_sources:Option<&BTreeSet<String>>,cancel:Option<&AtomicBool>)->Option<std::sync::Arc<super::referent_context::source_occurrences::Occurrences>>{working_context::reference_pattern_occurrences(s,patterns,only_sources,cancel)}

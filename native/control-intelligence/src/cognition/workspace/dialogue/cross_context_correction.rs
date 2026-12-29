@@ -63,7 +63,7 @@ fn exact_correction_role_path(s:&Interaction,original:&Atom,target:&Atom,path:&V
 /// variants and contrary evidence. A subsequent unrelated role family
 /// does not invalidate this correction, but a newly relevant competing
 /// source meaning does. Store only digests, not duplicated inventories.
-fn correction_role_catalog_pin(s:&Interaction,original:&Atom)->Result<String,String>{
+pub(super) fn reachable_owner_role_catalog_pin(s:&Interaction,original:&Atom)->Result<String,String>{
  let mut frontier=std::collections::VecDeque::from([json!([original.predicate,original.arguments.len()]).to_string()]);
  let mut visited=BTreeMap::<String,String>::new();
  while let Some(key)=frontier.pop_front(){
@@ -105,7 +105,7 @@ fn still_valid(s:&Interaction,row:&Value)->bool{
  if row["actualPriorFactValidity"].is_object()&&prior_fact_scope(s,row).as_ref()!=Some(&row["actualPriorFactValidity"]){return false;}
  if let Some(pin)=row["actualCorrectionRoleClosureCatalogPin"].as_str(){
   let Ok(original)=decode::<Atom>(&row["actualCorrectionClosureOriginalAtom"],"actual original complete correction role closure")else{return false;};
-  if correction_role_catalog_pin(s,&original).ok().as_deref()!=Some(pin){return false;}
+  if reachable_owner_role_catalog_pin(s,&original).ok().as_deref()!=Some(pin){return false;}
  }
  if row["mappingPath"].as_array().is_some_and(|v|!v.is_empty()){
   let Some(start)=row.get("actualCorrectionMappedOriginalAtom").or_else(||row["mappingPath"].get(0).and_then(|v|v.get("inputAtom")))else{return false;};
@@ -279,7 +279,7 @@ fn candidate_targets_from_projection(s:&Interaction,original:&Atom,projection:&V
  // are unresolved source readings, not interchangeable translations.
  // Never select a mapping because only one of its meanings has old facts.
  let ambiguity=variants.values().any(|values|values.len()>1);
- let catalog_pin=correction_role_catalog_pin(s,original)?;
+ let catalog_pin=reachable_owner_role_catalog_pin(s,original)?;
  let mut rows=targets(s,original);
  for (atom,candidate) in qualified{
   for mut row in targets(s,&atom){

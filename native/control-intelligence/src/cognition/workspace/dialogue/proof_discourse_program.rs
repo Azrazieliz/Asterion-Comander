@@ -248,6 +248,42 @@ fn step_paragraph(s:&Interaction,p:&Program,g:&AnswerGroup,slot:usize,grant:&Val
  let text=if conflict{format!("{} {}",intro(&s.language,"conflict"),text)}else{text};
  Ok(Paragraph{group:g.identity.clone(),segment:"logical-proof-step".into(),text,slots:std::iter::once(slot).chain(node.parents.iter().copied()).collect(),actual_surface_program:json!({"actualRuleReplay":rule,"actualNativeClauseComposition":pair,"actualNativeJointPremiseComposition":joined_premises,"actualNativeDiscourseCompositionWork":work,"actualEveryPremiseRetainedTogether":true,"actualContraryWitnesses":node.parents.iter().flat_map(|i|p.nodes[i].contrary.iter()).chain(node.contrary.iter()).collect::<Vec<_>>(),"logicalRelationNotPhysicalCausalIdentification":true})})
 }
+/// An independently closed direct answer group can be delivered before the
+/// remaining surface generation finishes. It must already be an immutable
+/// prefix of the actual native discourse program, not a second speculative
+/// presentation. Scoped uncertainty, competing proofs and current mutation
+/// are deliberately left on the ordinary final response path.
+pub(super) fn stable_live_prefix(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ let Some(lease)=super::super::meaning_context::ephemeral_elysium_context(s)else{return Ok(None);};let Some(generation)=s.evidence.source_packet_generation()else{return Ok(None);};
+ if s.phase!="semantic-discourse-realize"||s.meaning["act"]!="query"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||!s.compound.is_null()||s.plan["kind"].is_string(){return Ok(None);}
+ let r=&s.discourse[FIELD];if r["digest"]!=digest("control.proof-discourse-program",&r["body"])?{return Ok(None);}
+ let p:Program=decode(&r["body"],"progressive exact native proof discourse")?;
+ if p.schema!=SCHEMA||p.identity!=identity(s)?||p.source!=s.source||p.language!=s.language||p.query_outcome.is_object()||p.group_index==0||!p.pending.is_empty()||p.nodes.is_empty()||p.nodes.values().any(|n|!n.contrary.is_empty()||n.epistemic.conditional()){return Ok(None);}
+ let Some(g)=p.groups.first()else{return Ok(None);};if g.claims.is_empty()||!g.unresolved.is_empty(){return Ok(None);}
+ // A complete first binding, not one member of a conjunction.
+ let paragraphs=p.paragraphs.iter().filter(|row|row.group==g.identity&&row.segment=="direct-answer").collect::<Vec<_>>();
+ let slots=paragraphs.iter().flat_map(|row|row.slots.iter().copied()).collect::<Vec<_>>();if slots!=g.claims.iter().map(|r|r.selected).collect::<Vec<_>>(){return Ok(None);}
+ let mut roots=BTreeSet::from([s.source.clone()]);let mut claims=Vec::new();
+ for claim in &g.claims{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native progressive proof unit".into());}let Some(n)=p.nodes.get(&claim.selected)else{return Ok(None);};let Some(b)=s.knowledge.beliefs.get(claim.selected).and_then(Option::as_ref)else{return Ok(None);};
+  if b.id!=n.belief||b.atom!=claim.atom||b.sources!=n.sources||b.epistemic.conditional()||!b.valid.contains(s.time)||!n.contrary.is_empty(){return Ok(None);}
+  let Some(surface)=p.surfaces.get(&n.atom.key())else{return Ok(None);};
+  if surface["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true||surface["actualSourceLanguageFallback"]==true||surface["actualSourceAttributedSurfaceNotRequestedGrammar"]==true||!(surface["exactSemanticReplay"]==true||surface["exactRoleAndPolarityReplay"]==true&&surface["speechForcePreserved"]==true){return Ok(None);}
+  roots.extend(n.sources.iter().cloned());claims.push(json!({"actualOriginalAnswerExpression":claim.expression,"actualGroundedAtom":claim.atom,"actualSelectedProofBelief":n.belief,"actualOriginalProofSourceRoots":n.sources,"actualExactNativeSurfaceSha256":digest("control.progressive-native-proof-surface",surface)?}));
+ }
+ if roots.iter().any(|r|!super::super::evidence::packet_source_allowed(lease,generation,r)){return Ok(None);}
+ let mut text=paragraphs.iter().map(|row|row.text.as_str()).collect::<Vec<_>>().join(" ");if text.trim().is_empty(){return Ok(None);}
+ // Exactly the same outer attribution and paragraph order as complete.
+ if p.nodes.values().any(|n|n.sources.iter().any(|r|!registered_utterance(r))){text=format!("{} {}",intro(&s.language,"reported"),text);}
+ // The selected first group independently replayed every exact target
+ // surface; its actual native connective composition is in paragraphs.
+ // Unverified/mixed source spellings are not streamed in this path.
+ if paragraphs.iter().flat_map(|q|q.actual_surface_program["actualNativeSourceDiscourseReplays"].as_array().into_iter().flatten()).any(|v|v["actualSourceLanguageFallback"]==true||v["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true){return Ok(None);}
+ let sha=asterion_store::persistence::hash(text.as_bytes());
+ let speech=json!({"schema":"asterion.control.exact-native-discourse-speech-presentation/1","finalAnswerSha256":sha,"exactSpeechUnits":[{"exactFinalAnswerUtf8Span":[0,text.len()],"text":text,"language":s.language,"actualOriginalLanguageVerified":true,"actualExactSourceSpanSha256":sha}],"homogeneousLanguage":s.language,"mixedLanguage":false,"actualAllSourceLanguageSpansVerified":true,"actualExactLanguageOrExplicitPronunciationContextCoverage":true,"sharedConversationIdentityPreserved":true,"playbackAuthorized":false});
+ let body=json!({"schema":"asterion.control.native-progressive-proof-prefix/1","actualOriginalOwnerSource":s.source,"actualOriginalInputSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualSourcePacketLease":lease,"actualSourcePacketGeneration":generation,"actualNativeModelRevision":s.model["revision"],"actualKnowledgeRevision":s.knowledge.revision,"actualOriginalProofDiscourseIdentity":p.identity,"actualOriginalQuestionExpression":p.query_expression,"actualCompleteFirstAnswerGroupIdentity":g.identity,"actualCompleteOriginalBinding":g.bindings,"actualIndependentlyLiveOriginalProofClaims":claims,"actualOriginalSourceRoots":roots,"actualExactPrefixText":text,"actualExactPrefixSha256":asterion_store::persistence::hash(text.as_bytes()),"actualExactPrefixUtf8Bytes":text.len(),"actualPrefixSpeechPresentation":speech,"actualOriginalNativeResponseLanguage":s.language,"actualCompleteOriginalObjectiveFulfillmentEstablished":false,"actualDeviceDeliveryOrOwnerUnderstandingEstablished":false,"newCaptureOrExternalExecutionAuthorized":false});
+ if crate::cognition::engineering::resident_bytes(&body)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(0)/48{return Ok(None);}
+ Ok(Some(json!({"body":body,"digest":digest("control.native-progressive-proof-prefix",&body)?})))
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  let record=s.discourse[FIELD].clone();if record["digest"]!=digest("control.proof-discourse-program",&record["body"])?{return Err("E_INTEGRITY: native proof discourse checkpoint".into());}let mut p:Program=decode(&record["body"],"native proof discourse program")?;if p.schema!=SCHEMA||p.identity!=identity(s)?||p.source!=s.source||p.language!=s.language{return Err("E_CONTINUATION: native proof discourse original meaning changed".into());}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut remaining=grant["work"].as_u64().unwrap_or(0);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);let mut resident=crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8);let mut prior=BTreeMap::<String,BTreeSet<String>>::new();let retained=super::semantic_context::reference_propositions(s);for g in &retained.groups{let Some(source)=g["actualOriginalSource"].as_str()else{continue;};for row in g["actualGroundedPropositions"].as_array().into_iter().flatten(){if let Some(b)=row["originalBeliefId"].as_str(){prior.entry(b.into()).or_default().insert(source.into());}}}
@@ -257,8 +293,26 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
   if remaining==0{store(s,&p)?;s.blocker=Value::Null;return Ok(());}
   match p.stage.as_str(){
    "trace"=>{if let Some(slot)=p.pending.pop(){if p.nodes.contains_key(&slot){spend(s,&mut remaining,1);continue;}let n=proof_node(s,slot,&prior,p.explanation,evaluation_time(s,&p)?)?;resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&n)?.saturating_mul(16)).saturating_add((n.parents.len()as u64).saturating_mul(128));p.pending.extend(n.parents.iter().rev().copied());p.nodes.insert(slot,n);spend(s,&mut remaining,1);}else{p.render_order=p.nodes.keys().copied().collect();for g in &p.groups{for claim in &g.claims{p.dependent_groups.entry(claim.selected).or_default().insert(g.identity.clone());}}resident=crate::cognition::workspace::serialized_extent(&p)?.saturating_mul(8);p.stage="associate".into();}}
-   "associate"=>{if p.association_index>=p.render_order.len(){p.stage="realize".into();continue;}let slot=p.render_order[p.render_order.len()-1-p.association_index];let members=p.dependent_groups.get(&slot).cloned().unwrap_or_default();let parents=&p.nodes[&slot].parents;for parent in parents{let entry=p.dependent_groups.entry(*parent).or_default();for member in &members{if entry.insert(member.clone()){resident=resident.saturating_add((member.len()as u64).saturating_mul(16).saturating_add(256));}}}p.association_index+=1;spend(s,&mut remaining,1);}
+   "associate"=>{if p.association_index>=p.render_order.len(){
+     // Dependency association has completed in topological order. Only
+     // subsequent surface generation is reordered: the selected original
+     // answer slots precede explanatory premises for early useful speech.
+     if super::super::meaning_context::ephemeral_elysium_context(s).is_some()&&p.query_outcome.is_null(){
+      let mut seen=BTreeSet::new();let mut prioritized=p.groups.iter().flat_map(|g|g.claims.iter().map(|r|r.selected)).filter(|r|seen.insert(*r)).collect::<Vec<_>>();prioritized.extend(p.render_order.iter().copied().filter(|r|seen.insert(*r)));p.render_order=prioritized;
+     }p.stage="realize".into();continue;}let slot=p.render_order[p.render_order.len()-1-p.association_index];let members=p.dependent_groups.get(&slot).cloned().unwrap_or_default();let parents=&p.nodes[&slot].parents;for parent in parents{let entry=p.dependent_groups.entry(*parent).or_default();for member in &members{if entry.insert(member.clone()){resident=resident.saturating_add((member.len()as u64).saturating_mul(16).saturating_add(256));}}}p.association_index+=1;spend(s,&mut remaining,1);}
    "realize"=>{
+    // Interleave the actual first group assembly once all its independent
+    // proof surfaces exist. These become the same immutable paragraphs the
+    // final renderer consumes; no alternate preview sentence is generated.
+    if super::super::meaning_context::ephemeral_elysium_context(s).is_some()&&p.query_outcome.is_null()&&p.group_index==0&&p.nodes.values().all(|n|n.contrary.is_empty()){
+     if let Some(first)=p.groups.first().filter(|g|g.unresolved.is_empty()&&!g.claims.is_empty()&&g.claims.iter().all(|r|p.nodes.get(&r.selected).is_some_and(|n|p.surfaces.get(&n.atom.key()).is_some_and(|v|v["actualSourceAttributedSurfaceNotGeneratedGrammar"]!=true&&v["actualSourceLanguageFallback"]!=true)))).cloned(){
+      if p.answer_index>=first.claims.len(){p.group_index=1;p.answer_index=0;}
+      else if remaining>=64{let mut local=grant.clone();local["work"]=json!(remaining);
+       let (paragraph,used)=match answer_paragraph(s,&p,&first,p.answer_index,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{store(s,&p)?;s.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"primitive-grant"},"detail":e,"actualProofDiscourseWorkRetained":true});return Ok(());},Err(e)=>return Err(e)};
+       resident=resident.saturating_add(crate::cognition::workspace::serialized_extent(&paragraph)?.saturating_mul(16));let work=paragraph.actual_surface_program["actualNativeDiscourseCompositionWork"].as_u64().unwrap_or(0);p.paragraphs.push(paragraph);p.answer_index+=used;if p.answer_index>=first.claims.len(){p.group_index=1;p.answer_index=0;}spend(s,&mut remaining,work.saturating_add(64u64.saturating_mul(used as u64)));continue;
+      }
+     }
+    }
     if p.render_index>=p.render_order.len(){let mut unique=BTreeSet::new();p.unresolved_order=p.groups.iter().flat_map(|g|g.unresolved.iter().cloned()).filter(|q|unique.insert(q.key())).collect();p.stage="realize-unresolved".into();continue;}
     if remaining<64{store(s,&p)?;s.blocker=json!({"kind":"primitive-grant","minimumWork":64,"detail":"native grammar realization work budget","actualProofDiscourseWorkRetained":true});return Ok(());}
     let slot=p.render_order[p.render_index];let node=p.nodes[&slot].clone();let key=node.atom.key();let mut consumed=64;

@@ -11,14 +11,41 @@ pub(in crate::cognition::workspace::dialogue) struct WorkingContext{
  by_source:BTreeMap<String,Vec<usize>>,by_mention:BTreeMap<String,BTreeSet<usize>>,
  alias_by_group:BTreeMap<usize,Vec<Value>>,alias_by_atom:BTreeMap<String,Vec<Value>>,scoped_alias_by_spelling:BTreeMap<String,Vec<Value>>,scoped_alias_complete:bool,scoped_alias_receipt:Value,
 }
-struct Cache{depth:usize,key:String,index:Option<Arc<WorkingContext>>}
-thread_local!{static CONTEXT:RefCell<Cache>=const{RefCell::new(Cache{depth:0,key:String::new(),index:None})};}
+struct Cache{depth:usize,key:String,index:Option<Arc<WorkingContext>>,role_contexts:BTreeMap<String,Value>,role_context_extent:u64,pattern_occurrences:BTreeMap<String,Arc<super::super::referent_context::source_occurrences::Occurrences>>,pattern_extent:u64}
+thread_local!{static CONTEXT:RefCell<Cache>=const{RefCell::new(Cache{depth:0,key:String::new(),index:None,role_contexts:BTreeMap::new(),role_context_extent:0,pattern_occurrences:BTreeMap::new(),pattern_extent:0})};}
 pub(super) struct Scope;
-impl Drop for Scope{fn drop(&mut self){CONTEXT.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.index=None;c.key.clear();}});}}
-pub(super) fn request_scope()->Scope{CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.index=None;c.key.clear();}c.depth+=1;});Scope}
+impl Drop for Scope{fn drop(&mut self){CONTEXT.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.index=None;c.key.clear();c.role_contexts.clear();c.role_context_extent=0;c.pattern_occurrences.clear();c.pattern_extent=0;}});}}
+pub(super) fn request_scope()->Scope{CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.index=None;c.key.clear();c.role_contexts.clear();c.role_context_extent=0;c.pattern_occurrences.clear();c.pattern_extent=0;}c.depth+=1;});Scope}
+/// Exact current-source lexical/grammatical reference contexts are
+/// shared across the original structural alternatives only while this
+/// request is active. No owner text or context survives the scope.
+pub(super) fn reference_role_context_get(key:&str)->Option<Value>{CONTEXT.with(|c|{let c=c.borrow();if c.depth>0{c.role_contexts.get(key).cloned()}else{None}})}
+pub(super) fn reference_role_context_put(key:String,value:&Value,memory:u64){
+ let extent=crate::cognition::workspace::serialized_extent(value).unwrap_or(u64::MAX).saturating_mul(8).saturating_add(key.len()as u64+128);let budget=memory/16;if extent>budget{return;}
+ CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth==0||c.role_contexts.contains_key(&key){return;}
+  if c.role_context_extent.saturating_add(extent)>budget{c.role_contexts.clear();c.role_context_extent=0;}
+  c.role_context_extent=c.role_context_extent.saturating_add(extent);c.role_contexts.insert(key,value.clone());
+ });
+}
 fn scope_key(s:&Interaction)->Option<String>{
  let sealed_rows=|field:&str|s.discourse[field].as_array().into_iter().flatten().map(|r|json!([r["digest"],r["originalSource"],r["revisionSource"],r["actualOriginalSourceSpan"]])).collect::<Vec<_>>();
  digest("control.request-local-conversation-context",&json!([s.source,s.source_text_origin_offset,s.time,s.knowledge.revision,s.evidence.source_packet_lease(),s.evidence.declared_source_packet_lease(),super::super::super::meaning_context::project_identity(s),s.discourse["sourceNativeSemanticMeaningContext"]["digest"],sealed_rows("sourceConversationIntentGraph"),sealed_rows("sourceKnowledgeRevisionDiscourse"),sealed_rows("sourceVariableFactMemory"),s.evidence.roots().collect::<Vec<_>>()])).ok()
+}
+/// Widen just the current exact source-role pattern through older
+/// original sources. Relevant competing alternatives use the same
+/// source scope and cannot be dropped by an unrelated mention budget.
+pub(super) fn reference_pattern_occurrences(s:&Interaction,patterns:&[Atom],only_sources:Option<&BTreeSet<String>>,cancel:Option<&AtomicBool>)->Option<Arc<super::super::referent_context::source_occurrences::Occurrences>>{
+ if patterns.is_empty()||cancel.is_some_and(|c|c.load(Ordering::Acquire)){return None;}
+ let key=scope_key(s).and_then(|scope|digest("control.exact-reference-pattern-occurrence-scope",&json!([scope,patterns,only_sources,s.meaning_memory_grant])).ok());
+ if let Some(value)=key.as_ref().and_then(|key|CONTEXT.with(|c|{let c=c.borrow();if c.depth>0{c.pattern_occurrences.get(key).cloned()}else{None}})){return Some(value);}
+ let graph=super::super::super::meaning_context::retained(s).ok().flatten()?;let conversation=super::super::conversation_graph::entries(s);
+ let result=Arc::new(super::super::referent_context::source_occurrences::build_filtered(s,&graph,&conversation,patterns,only_sources,cancel));
+ let extent=crate::cognition::workspace::serialized_extent(&result.by_source).unwrap_or(u64::MAX).saturating_add(crate::cognition::workspace::serialized_extent(&result.unresolved).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&result.actual_resource_deferred_sources).unwrap_or(u64::MAX)).saturating_mul(8);
+ let budget=s.meaning_memory_grant/16;if extent<=budget&&!cancel.is_some_and(|c|c.load(Ordering::Acquire)){if let Some(key)=key{CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth==0||c.pattern_occurrences.contains_key(&key){return;}
+  if c.pattern_extent.saturating_add(extent)>budget{c.pattern_occurrences.clear();c.pattern_extent=0;}
+  c.pattern_extent=c.pattern_extent.saturating_add(extent);c.pattern_occurrences.insert(key,result.clone());
+ });}}
+ Some(result)
 }
 fn build(s:&Interaction)->WorkingContext{
  let graph=super::super::super::meaning_context::retained(s).ok().flatten();let rows=super::super::conversation_graph::entries(s);let groups=super::all_proposition_groups_from_graph(s,graph.as_ref(),&rows);let mut order=Vec::<String>::new();let mut seen=BTreeSet::<String>::new();let original_mentions=graph.as_ref().map(|g|super::super::referent_context::source_occurrences::build(s,g,&rows)).unwrap_or_default();

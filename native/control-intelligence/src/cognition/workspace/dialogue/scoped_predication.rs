@@ -62,7 +62,7 @@ impl Composer<'_>{
 
   if pronoun{if let Some(target)=id(node){anchors=super::referent_context::role_context::qualify(self.s,self.model,self.nodes,target,self.text,&anchors,self.memory,Some(self.c));}}
 
-  let value=if pronoun{if self.model.language=="en"{role_discourse::resolve_original_occurrence_scoped(self.s,node,slot,&anchors).or_else(||role_discourse::pronoun_resolution(self.s,raw,slot,self.ask)).map(|r|r.map(|w|(w["entity"].clone(),w)))}else if let Some(pack)=self.pack{multilingual_references::resolve_in_source_scoped(self.s,node,&pack.surface,slot,self.text,&anchors)}else{None}}
+  let value=if pronoun{if self.model.language=="en"{role_discourse::resolve_original_occurrence_scoped_cancelable(self.s,node,slot,&anchors,Some(self.c)).or_else(||role_discourse::pronoun_resolution(self.s,raw,slot,self.ask)).map(|r|r.map(|w|(w["entity"].clone(),w)))}else if let Some(pack)=self.pack{multilingual_references::resolve_in_source_scoped_cancelable(self.s,node,&pack.surface,slot,self.text,&anchors,Some(self.c))}else{None}}
    else{role_discourse::nominal_resolution(self.s,raw,slot,self.ask).map(|r|r.map(|w|(w["entity"].clone(),w)))};
   if let Some(cache)=&self.reference_memo{let mut cache=cache.borrow_mut();cache.misses=cache.misses.saturating_add(1);let extent=crate::cognition::workspace::serialized_extent(&value)?.saturating_mul(8).saturating_add(128);if cache.extent.saturating_add(extent)<=self.memory/16{cache.extent=cache.extent.saturating_add(extent);cache.rows.insert(key,value.clone());}}
   Ok(value)

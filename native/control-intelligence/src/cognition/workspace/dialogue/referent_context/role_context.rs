@@ -24,6 +24,15 @@ fn exact_path(s:&Interaction,from:&Atom,to:&Atom,path:&Value)->bool{
 /// coarguments. Only independently localized literal semantic slots can
 /// contribute to automatic contextual continuation.
 pub(in crate::cognition::workspace) fn qualify(s:&Interaction,model:&control_language_structure::StructureModel,nodes:&[Value],target:u64,text:&str,anchors:&Value,memory:u64,c:Option<&AtomicBool>)->Value{
+ if c.is_some_and(|v|v.load(Ordering::Acquire)){return Value::Null;}
+ let retained_languages=s.discourse["sourceRoleDiscourse"].as_array().into_iter().flatten().filter_map(|row|row["originalSourceLanguage"].as_str()).collect::<BTreeSet<_>>();
+ let key=digest("control.exact-request-local-original-reference-role-context",&json!([s.source,s.source_text_origin_offset,asterion_store::persistence::hash(s.text.as_bytes()),asterion_store::persistence::hash(text.as_bytes()),model.revision,nodes,target,anchors,memory,c.is_some(),s.time,s.knowledge.revision,super::super::super::meaning_context::project_identity(s),s.evidence.source_packet_lease(),s.discourse["sourceNativeSemanticMeaningContext"]["digest"],retained_languages,s.discourse["roleEquivalenceLearning"]])).ok();
+ if let Some(value)=key.as_ref().and_then(|k|super::super::semantic_context::cached_reference_role_context(k)){return value;}
+ let value=qualify_uncached(s,model,nodes,target,text,anchors,memory,c);
+ if !c.is_some_and(|v|v.load(Ordering::Acquire)){if let Some(key)=key{super::super::semantic_context::cache_reference_role_context(key,&value,memory);}}
+ value
+}
+fn qualify_uncached(s:&Interaction,model:&control_language_structure::StructureModel,nodes:&[Value],target:u64,text:&str,anchors:&Value,memory:u64,c:Option<&AtomicBool>)->Value{
  let Some(shift)=offset(s,text)else{return Value::Null;};
  let Some(mention)=nodes.iter().find(|n|n["id"].as_u64()==Some(target)&&n["partOfSpeech"]=="PRON"&&exact_token(text,n))else{return Value::Null;};
  let Some(parent)=mention["head"].as_u64()else{return Value::Null;};let Some(governor)=nodes.iter().find(|n|n["id"].as_u64()==Some(parent)&&exact_token(text,n))else{return Value::Null;};
@@ -76,7 +85,8 @@ pub(in crate::cognition::workspace) fn qualify(s:&Interaction,model:&control_lan
      }
      let mut by_predicate=BTreeMap::<String,BTreeSet<String>>::new();for row in &patterns{if let Ok(atom)=decode::<Atom>(&row["actualProjectedRolePattern"],"actual contextual reference projected form"){by_predicate.entry(atom.predicate.clone()).or_default().insert(json!(atom.arguments).to_string());}}
      if by_predicate.values().any(|forms|forms.len()>1){exhaustive=false;}
-     relation["actualCompleteCurrentClauseRolePattern"]=json!({"actualOriginalOwnerSource":s.source,"actualOriginalWholeSourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalOwnerTextSpan":[s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)],"actualOriginalClauseSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalMentionSpan":span(&mention["byteSpan"]).and_then(|(a,b)|absolute(a,b)),"actualCurrentCanonicalReferenceSlot":mention_slot,"actualCurrentGoverningPredicate":governor,"actualOriginalStructureRevision":model.revision,"actualOriginalExactOtherRoleAnchors":filtered,"actualOriginalRolePatternProjections":patterns,"actualAllQualifiedOriginalRolePatternsRetained":exhaustive,"actualCompleteCurrentCoargumentRoleCoverage":true,"actualOriginalRelationContextNotAnswerProof":true});
+     let catalog=super::super::cross_context_correction::reachable_owner_role_catalog_pin(s,&original).ok();exhaustive&=catalog.is_some();
+     relation["actualCompleteCurrentClauseRolePattern"]=json!({"actualReachableOriginalOwnerRoleCatalogPin":catalog,"actualSourceRoleCatalogOriginalPattern":original,"actualOriginalOwnerSource":s.source,"actualOriginalWholeSourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalOwnerTextSpan":[s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)],"actualOriginalClauseSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalMentionSpan":span(&mention["byteSpan"]).and_then(|(a,b)|absolute(a,b)),"actualCurrentCanonicalReferenceSlot":mention_slot,"actualCurrentGoverningPredicate":governor, "actualOriginalStructureRevision":model.revision,"actualCurrentSourceLanguage":model.language,"actualOriginalExactOtherRoleAnchors":filtered,"actualOriginalRolePatternProjections":patterns,"actualAllQualifiedOriginalRolePatternsRetained":exhaustive,"actualCompleteCurrentCoargumentRoleCoverage":true,"actualOriginalRelationContextNotAnswerProof":true});
     }
    }
   }
@@ -84,8 +94,27 @@ pub(in crate::cognition::workspace) fn qualify(s:&Interaction,model:&control_lan
  }
  json!(filtered)
 }
+fn catalog_live(s:&Interaction,context:&Value)->bool{
+ let Some(language)=context["actualCurrentSourceLanguage"].as_str()else{return false;};
+ if language=="en"{if context["actualOriginalStructureRevision"]!=control_language_structure::embedded::MODEL_REVISION{return false;}}
+ else{let memory=s.meaning_memory_grant;if memory==0||control_language_structure::multilingual_pack::get(language,memory).ok().flatten().is_none_or(|pack|context["actualOriginalStructureRevision"]!=pack.model.revision){return false;}}
+ let Ok(original)=decode::<Atom>(&context["actualSourceRoleCatalogOriginalPattern"],"actual original reference role catalog scope")else{return false;};
+ context["actualReachableOriginalOwnerRoleCatalogPin"].as_str().is_some_and(|pin|super::super::cross_context_correction::reachable_owner_role_catalog_pin(s,&original).ok().as_deref()==Some(pin))
+}
 fn context(p:&Profile)->Option<&Value>{p.source_morphology["actualCurrentExplicitRoleOccurrences"].as_array()?.iter().find_map(|row|row.get("actualCompleteCurrentClauseRolePattern").filter(|v|v["actualAllQualifiedOriginalRolePatternsRetained"]==true&&v["actualCompleteCurrentCoargumentRoleCoverage"]==true))}
 pub(super) fn available(p:&Profile)->bool{context(p).is_some()}
+fn projected_patterns(context:&Value)->Option<Vec<Atom>>{
+ let rows=context["actualOriginalRolePatternProjections"].as_array()?;let mut unique=BTreeMap::<String,Atom>::new();
+ for row in rows{let atom=decode::<Atom>(&row["actualProjectedRolePattern"],"exact source role pattern replay").ok()?;unique.insert(atom.key(),atom);}
+ (!unique.is_empty()).then(||unique.into_values().collect())
+}
+pub(super) fn targeted_occurrences(s:&Interaction,p:&Profile,cancel:Option<&AtomicBool>)->Option<std::sync::Arc<super::source_occurrences::Occurrences>>{
+ let context=context(p)?;if !catalog_live(s,context){return None;}let patterns=projected_patterns(context)?;
+ let a=&s.discourse["actualCompoundAdjacentContext"];let adjacent=a["actualNoInterveningOriginalScope"]==true&&a["actualOriginalSource"]==s.source&&a["actualCurrentClauseOffset"].as_u64()==Some(s.source_text_origin_offset)&&a["actualPriorClauseOrdinal"].as_u64().and_then(|v|v.checked_add(1))==a["actualCurrentClauseOrdinal"].as_u64()&&a["actualAdjacentOriginalSourceProofDigest"].as_str().is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))&&span(&a["actualPriorClauseSpan"]).is_some_and(|(_,b)|b<=s.source_text_origin_offset);
+ let only=adjacent.then(||BTreeSet::from([s.source.clone()]));
+ super::super::semantic_context::reference_pattern_occurrences(s,&patterns,only.as_ref(),cancel)
+}
+
 fn pattern_match(pattern:&Atom,prior:&Atom,entity:&str,slot:usize)->bool{
  if pattern.predicate!=prior.predicate||pattern.arguments.len()!=prior.arguments.len(){return false;}
  let mut reference=0;for(index,(expected,actual))in pattern.arguments.iter().zip(&prior.arguments).enumerate(){
@@ -95,7 +124,7 @@ fn pattern_match(pattern:&Atom,prior:&Atom,entity:&str,slot:usize)->bool{
 /// Match only the actual independent owner source's named role
 /// occurrence, never an inferred answer node or the truth of the query.
 pub(super) fn original_match(s:&Interaction,p:&Profile,occurrence:&Value)->Option<Value>{
- let context=context(p)?;if occurrence["actualOriginalIndependentAdmittedMeaningOccurrence"]!=true||occurrence["actualSourceMentionNotAPropositionProof"]!=true||
+ let context=context(p)?;if occurrence["actualOriginalIndependentAdmittedMeaningOccurrence"]!=true&&occurrence["actualReferenceRoleOccurrenceInvariantAcrossCompleteReadings"]!=true||occurrence["actualSourceMentionNotAPropositionProof"]!=true||
     occurrence["actualOriginalRoleOccurrence"]["actualSourceLiteralOccurrenceRoleNotIndependentlyLocalized"]==true||
     !matches!(occurrence["actualOriginalMentionScopeMode"].as_str(),Some("native-context"|"source-attributed"|"reported")){return None;}
  let source=occurrence["actualOriginalSource"].as_str()?;if source==s.source&&occurrence["actualOriginalRoleSpan"][1].as_u64().is_none_or(|end|end>s.source_text_origin_offset)||!super::super::semantic_context::contextual_root_available(s,source){return None;}
@@ -110,35 +139,65 @@ pub(super) fn original_match(s:&Interaction,p:&Profile,occurrence:&Value)->Optio
  if proofs.is_empty(){return None;}
  Some(json!({"actualOriginalAntecedentOccurrence":occurrence,"actualCurrentClauseRoleContext":context,"actualMatchedSourceRolePatterns":proofs,"actualExactSameOtherSourceRoles":true,"actualReferencePragmaticContinuationNotWorldTruth":true,"actualNoQueryOutcomeUsedForReference":true}))
 }
-pub(super) fn attach_unique(s:&Interaction,p:&Profile,rows:&mut BTreeMap<String,Value>,matches:&BTreeMap<String,Vec<Value>>,complete:bool){
- if !complete||!available(p)||matches.len()!=1{return;}
- let (entity,proofs)=matches.first_key_value().unwrap();let competing=rows.keys().cloned().collect::<Vec<_>>();let Some(row)=rows.get_mut(entity)else{return;};
- if proofs.is_empty()||row["actualInterveningOriginalUnresolvedReferenceScopes"].as_array().is_some_and(|v|!v.is_empty()){return;}
- // An independently re-opened original role continuation can resolve
- // an otherwise unqualified nearer mention of the same entity, but it
- // cannot remove any distinct competing source scope.
+fn scope_key(row:&Value)->String{json!([row["actualOriginalSource"],row["actualOriginalSourceSpan"]]).to_string()}
+fn occurrence_inventory(scope:&super::source_occurrences::Occurrences,only:Option<&BTreeSet<String>>)->Option<String>{
+ let mut rows=BTreeSet::<String>::new();for row in scope.by_source.values().flatten(){
+  if only.is_some_and(|keys|!keys.contains(&scope_key(row))){continue;}
+  rows.insert(digest("control.exact-contextual-reference-original-role-occurrence",&json!([row["actualSourceRoleOccurrenceIdentity"],row["actualOriginalSourceSpan"],row["actualOriginalRoleSpan"],row["actualSourceMentionAtom"],row["actualOriginalMeaningDigest"],row["actualSourceMeaningAdmission"],row["actualOriginalIndependentAdmittedMeaningOccurrence"],row["actualReferenceRoleOccurrenceInvariantAcrossCompleteReadings"]])).ok()?);
+ }digest("control.exact-reference-role-source-occurrence-inventory",&json!(rows)).ok()
+}
+pub(super) fn attach_unique(s:&Interaction,p:&Profile,rows:&mut BTreeMap<String,Value>,matches:&BTreeMap<String,Vec<Value>>,targeted:&super::source_occurrences::Occurrences){
+ if !available(p)||matches.len()!=1||!targeted.actual_resource_deferred_sources.is_empty()||!targeted.unresolved.is_empty(){return;}
+ let (entity,proofs)=matches.first_key_value().unwrap();
+ // A genuinely competing conditional/desire source role is not a
+ // current-world premise, but it can still be the intended referent.
+ // Keep it unresolved rather than automatically choose an actual-world
+ // source simply because it has more available factual evidence.
+ if targeted.by_source.values().flatten().any(|r|r["entity"].as_str().is_some_and(|name|name!=entity.as_str()&&rows.contains_key(name))&& !matches!(r["actualOriginalMentionScopeMode"].as_str(),Some("native-context"|"source-attributed"|"reported"))){return;}
+ let competing=rows.keys().cloned().collect::<Vec<_>>();let Some(row)=rows.get_mut(entity)else{return;};
+ let scope_ids=targeted.by_source.values().flatten().map(scope_key).collect::<BTreeSet<_>>();let Some(inventory)=occurrence_inventory(targeted,None)else{return;};
+ if proofs.is_empty(){return;}
+ // Targeted replay considered all original competing readings
+ // satisfying the complete current source-role pattern. Broad unresolved
+ // unrelated scopes remain retained but do not masquerade as specific
+ // competing antecedents for this original contextual role.
  row["actualReferenceRequiresExplicitChoice"]=json!(false);
- let roots=row["sourceRoots"].as_array_mut();if let Some(roots)=roots{for proof in proofs{
+ let roots=row["sourceRoots"].as_array_mut();if let Some(roots)=roots{
+  for source in targeted.by_source.keys(){let value=json!(source);if !roots.contains(&value){roots.push(value);}}
+  for proof in proofs{
    for source in proof["actualOriginalAntecedentOccurrence"]["sourceRoots"].as_array().into_iter().flatten(){if !roots.contains(source){roots.push(source.clone());}}
    for path in proof["actualMatchedSourceRolePatterns"].as_array().into_iter().flatten().flat_map(|r|r["actualOriginalSourceRoleMappingPath"].as_array().into_iter().flatten()){
     for key in ["fitSources","heldoutSources","actualOriginalLexicalOriginSources"]{for source in path[key].as_array().into_iter().flatten(){if !roots.contains(source){roots.push(source.clone());}}}
    }
  }}
- row["actualSourceRoleContextSelection"]=json!({"actualSelectedReferenceEntity":entity,"actualIndependentOriginalSourceRoleContinuationProofs":proofs,"actualRetainedOtherPragmaticAlternatives":competing,"actualCompleteRetainedSourceRoleSearch":true,"actualOriginalReferenceSource":s.source,"actualSourceRoleContextNotFactualIdentity":true});
+ row["actualSourceRoleContextSelection"]=json!({"actualSelectedReferenceEntity":entity,"actualIndependentOriginalSourceRoleContinuationProofs":proofs, "actualRetainedOtherPragmaticAlternatives":competing, "actualRelevantOriginalRoleSearchSourceRoots":targeted.by_source.keys().collect::<Vec<_>>(),"actualRelevantOriginalRoleSearchSourceScopes":scope_ids,"actualExactOriginalRelevantRoleOccurrenceInventory":inventory,"actualOtherOriginalScopeUncertaintyRetainedCount":row["actualInterveningOriginalUnresolvedReferenceScopes"].as_array().map_or(0,Vec::len),"actualCompleteRetainedSourceRoleSearch":true,"actualOriginalReferenceSource":s.source,"actualSourceRoleContextNotFactualIdentity":true});
 }
 pub(super) fn context_choice(rows:&BTreeMap<String,Value>)->Option<String>{
  let mut selected=rows.iter().filter(|(_,r)|r["actualSourceRoleContextSelection"]["actualCompleteRetainedSourceRoleSearch"]==true&&r["actualReferenceRequiresExplicitChoice"]!=true);
  let(name,_)=selected.next()?;selected.next().is_none().then(||name.clone())
 }
+fn same_original_occurrence(current:&Value,prior:&Value)->bool{
+ ["actualSourceRoleOccurrenceIdentity","entity","slot","actualOriginalRoleSpan","actualOriginalRoleOccurrence","actualOriginalOwnerSemanticSourcePin","actualOriginalMeaningDigest","actualOriginalMeaningExpression","actualSourceMentionAtom","actualOriginalMentionScopeMode"].iter().all(|field|current[*field]==prior[*field])&&
+ prior["sourceRoots"].as_array().is_some_and(|roots|roots.iter().all(|root|current["sourceRoots"].as_array().is_some_and(|v|v.contains(root))))&&
+ (current["actualOriginalIndependentAdmittedMeaningOccurrence"]==true||current["actualReferenceRoleOccurrenceInvariantAcrossCompleteReadings"]==true)
+}
 pub(super) fn receipt_live(s:&Interaction,row:&Value)->bool{
  let selection=&row["actualSourceRoleContextSelection"];if selection.is_null(){return true;}
- let index=super::super::semantic_context::reference_propositions(s);
  if selection["actualSelectedReferenceEntity"]!=row["entity"]||selection["actualCompleteRetainedSourceRoleSearch"]!=true{return false;}
- selection["actualIndependentOriginalSourceRoleContinuationProofs"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|proof|{
-  let occurrence=&proof["actualOriginalAntecedentOccurrence"];let context=&proof["actualCurrentClauseRoleContext"];
-  if !index.original_mention_available(occurrence)||occurrence["entity"]!=row["entity"]||context["actualAllQualifiedOriginalRolePatternsRetained"]!=true{return false;}
+ let Some(proofs)=selection["actualIndependentOriginalSourceRoleContinuationProofs"].as_array().filter(|v|!v.is_empty())else{return false;};
+ let context=&proofs[0]["actualCurrentClauseRoleContext"];
+ let Some(source_roots)=selection["actualRelevantOriginalRoleSearchSourceRoots"].as_array().map(|rows|rows.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>())else{return false;};
+ if source_roots.is_empty()||source_roots.iter().any(|source|!super::super::semantic_context::contextual_root_available(s,source))||!catalog_live(s,context){return false;}
+ let Some(patterns)=projected_patterns(context)else{return false;};
+ let Some(current)=super::super::semantic_context::reference_pattern_occurrences(s,&patterns,Some(&source_roots),None)else{return false;};
+ let Some(scopes)=selection["actualRelevantOriginalRoleSearchSourceScopes"].as_array().map(|rows|rows.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>())else{return false;};
+ if scopes.is_empty()||!current.actual_resource_deferred_sources.is_empty()||current.unresolved.values().flatten().any(|row|scopes.contains(&scope_key(row)))||
+    occurrence_inventory(&current,Some(&scopes)).as_deref()!=selection["actualExactOriginalRelevantRoleOccurrenceInventory"].as_str(){return false;}
+ proofs.iter().all(|proof|{
+  let occurrence=&proof["actualOriginalAntecedentOccurrence"];let candidate_context=&proof["actualCurrentClauseRoleContext"];
+  if candidate_context!=context||occurrence["entity"]!=row["entity"]||context["actualAllQualifiedOriginalRolePatternsRetained"]!=true{return false;}
   let Some(antecedent_source)=occurrence["actualOriginalSource"].as_str()else{return false;};
-  if !index.original_mentions.by_source.get(antecedent_source).is_some_and(|rows|rows.iter().any(|r|r["actualSourceRoleOccurrenceIdentity"]==occurrence["actualSourceRoleOccurrenceIdentity"]&&r["actualSourceMentionAtom"]==occurrence["actualSourceMentionAtom"]&&r["actualOriginalMentionScopeMode"]==occurrence["actualOriginalMentionScopeMode"]&&r["actualOriginalIndependentAdmittedMeaningOccurrence"]==true)){return false;}
+  if !source_roots.contains(antecedent_source)||!current.by_source.get(antecedent_source).is_some_and(|rows|rows.iter().any(|r|same_original_occurrence(r,occurrence))){return false;}
   let Some(source)=context["actualOriginalOwnerSource"].as_str()else{return false;};if source==s.source{
    let Some((a,b))=span(&context["actualOriginalOwnerTextSpan"])else{return false;};let Some(a)=a.checked_sub(s.source_text_origin_offset)else{return false;};let Some(b)=b.checked_sub(s.source_text_origin_offset)else{return false;};let Some(text)=s.text.get(a as usize..b as usize)else{return false;};
    if context["actualOriginalWholeSourceSha256"]!=asterion_store::persistence::hash(text.as_bytes()){return false;}
@@ -148,5 +207,5 @@ pub(super) fn receipt_live(s:&Interaction,row:&Value)->bool{
    let(Ok(original),Ok(projected))=(decode::<Atom>(&r["actualOriginalSourceRolePattern"],"retained reference source form"),decode::<Atom>(&r["actualProjectedRolePattern"],"retained reference projected form"))else{return false;};
    context["actualOriginalRolePatternProjections"].as_array().is_some_and(|v|v.contains(r))&&pattern_match(&projected,&prior,entity,slot)&&exact_path(s,&original,&projected,&r["actualOriginalSourceRoleMappingPath"])
   }))
- }))
+ })
 }
