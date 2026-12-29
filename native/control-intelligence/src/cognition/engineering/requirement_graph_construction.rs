@@ -15,6 +15,7 @@ use super::*;
 #[path="requirement_graph_intrinsic_documentary.rs"] pub(super) mod intrinsic_documentary;
 #[path="requirement_graph_joint_observed_adapters.rs"] mod joint_observed;
 #[path="requirement_graph_wiring_search.rs"] mod wiring_search;
+#[path="requirement_graph_public_role_projection.rs"] mod public_role_projection;
 #[path="requirement_graph_data_role_pool.rs"] mod data_role_pool;
 #[path="requirement_graph_portfolio_mechanisms.rs"] pub(super) mod portfolio_mechanisms;
 #[derive(Clone)]pub(super) struct Mechanism{pub(super) identity:String,pub(super) root:String,pub(super) program:Value,pub(super) input:Value,pub(super) output:Value,pub(super) source:Value,pub(super) score:usize}
@@ -84,7 +85,9 @@ fn compose(nodes:&[Node],selected:&Selection,relations:&BTreeSet<(u64,u64)>,lear
   }else if let Some(binding)=wiring.and_then(|w|w.arguments.get(&(i,name.clone()))){
    match binding{
     Binding::Public(key)=>{if key!=name||!anchored||!project_evidence::public_input(fit,key,shape){return Err("E_INTEGRITY: alternate source public role lacks exact original interface evidence".into());}},
-    _=>{let mut actual=BTreeSet::new();match binding{Binding::Adapted(plan)=>structural_adapter::dependencies(plan,&mut actual),Binding::Invented{dependencies,..}=>actual.extend(dependencies),Binding::Public(_)=>unreachable!()};if actual.is_empty()||actual.iter().any(|j|!available.iter().any(|(k,_)|k==j)){return Err("E_INTEGRITY: alternative original source producer scope disappeared".into());}deps.extend(actual);}
+    _=>{let mut actual=BTreeSet::new();match binding{Binding::Adapted(plan)=>structural_adapter::dependencies(plan,&mut actual),Binding::Invented{dependencies,..}=>actual.extend(dependencies),Binding::Public(_)=>unreachable!()};
+      let mixed=if let Binding::Invented{source,..}=binding{if source.get("actualMixedPublicStructuralAdapterDigest").is_some(){let original_public=project_evidence::public_shape(fit,false).filter(|_|anchored).ok_or("E_INTEGRITY: mixed public structural adapter lost original public scope")?;public_role_projection::revalidate(binding,&original_public,&available,selected,i,name,shape)?}else{false}}else{false};
+      if (!mixed&&actual.is_empty())||actual.iter().any(|j|!available.iter().any(|(k,_)|k==j)){return Err("E_INTEGRITY: alternative original source producer scope disappeared".into());}deps.extend(actual);}
    }binding.clone()
   }else if anchored&&project_evidence::public_input(fit,name,shape){Binding::Public(name.clone())}
   else{

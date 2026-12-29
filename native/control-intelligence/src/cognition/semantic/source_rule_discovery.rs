@@ -31,6 +31,8 @@ mod source_rule_residual;
 mod source_rule_synthesis;
 #[path="source_rule_analogy.rs"]
 mod source_rule_analogy;
+#[path="source_rule_partition.rs"]
+mod source_rule_partition;
 #[path="source_declared_operator.rs"]
 mod source_declared_operator;
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
@@ -52,7 +54,9 @@ struct Counterexample{mechanism:String,case:OutcomeSeal,source_pins:BTreeSet<Str
 struct Slot{project:Option<String>,signature:Signature,polarity:bool,incumbent:Option<Rule>,predecessor:Option<Rule>,last_attempt:String,
  #[serde(default,skip_serializing_if="Vec::is_empty")] counterexamples:Vec<Counterexample>,
  #[serde(default,skip_serializing_if="Value::is_null")] induction_checkpoint:Value,
- #[serde(default,skip_serializing_if="Value::is_null")] induction_disposition:Value}
+ #[serde(default,skip_serializing_if="Value::is_null")] induction_disposition:Value,
+ #[serde(default,skip_serializing_if="BTreeSet::is_empty")] held_history:BTreeSet<Lineage>,
+ #[serde(default,skip_serializing_if="Option::is_none")] partition:Option<source_rule_partition::Lease>}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
 struct Bank{slots:Vec<Slot>}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
@@ -246,7 +250,7 @@ fn decode_bank(v:&Value)->Result<Bank,String>{
  if v["schema"]!="asterion.control.native-source-rule-bank/1"||key("control.meaning.source-rule-bank",&v["body"])?!=v["digest"].as_str().unwrap_or(""){return Err("E_INTEGRITY: source rule bank".into());}
  let bank:Bank=serde_json::from_value(v["body"].clone()).map_err(|e|format!("E_INTEGRITY: source rule bank: {e}"))?;
  let mut slots=BTreeSet::new();
- for slot in &bank.slots{if !slots.insert((slot.project.clone(),slot.signature.clone(),slot.polarity))||!hex64(&slot.last_attempt)||slot.incumbent.iter().chain(slot.predecessor.iter()).any(|r|!structural_rule(r)||r.project!=slot.project||r.body.head.signature!=slot.signature||r.body.head.negative!=slot.polarity)||slot.incumbent.is_none()&&slot.predecessor.is_some()||slot.counterexamples.iter().any(|c|!hex64(&c.mechanism)||!hex64(&c.case.digest)||c.source_pins.is_empty()||c.actual_rule_application==c.expected_application){return Err("E_INTEGRITY: invalid source-rule slot".into());}}
+ for slot in &bank.slots{if !slots.insert((slot.project.clone(),slot.signature.clone(),slot.polarity))||!hex64(&slot.last_attempt)||!source_rule_partition::history_valid(slot)||slot.incumbent.iter().chain(slot.predecessor.iter()).any(|r|!structural_rule(r)||r.project!=slot.project||r.body.head.signature!=slot.signature||r.body.head.negative!=slot.polarity)||slot.incumbent.is_none()&&slot.predecessor.is_some()||slot.counterexamples.iter().any(|c|!hex64(&c.mechanism)||!hex64(&c.case.digest)||c.source_pins.is_empty()||c.actual_rule_application==c.expected_application){return Err("E_INTEGRITY: invalid source-rule slot".into());}}
  Ok(bank)
 }
 fn encode_bank(bank:&Bank)->Result<Value,String>{let body=serde_json::to_value(bank).map_err(|e|e.to_string())?;Ok(json!({"schema":"asterion.control.native-source-rule-bank/1","digest":key("control.meaning.source-rule-bank",&body)?,"body":body,"externalEffectsAuthorized":false}))}
@@ -267,13 +271,14 @@ fn retire_protected_sources(mut rule:Rule,removed:&BTreeSet<String>)->Result<Opt
 pub(super) fn surviving_bank(v:&Value,removed:&BTreeSet<String>)->Result<Value,String>{
  let mut bank=decode_bank(v)?;
  for slot in &mut bank.slots{
+  source_rule_partition::retire(slot,removed);
   slot.counterexamples.retain(|c|!removed.contains(&c.case.lineage.root));
   if let Some(rule)=slot.predecessor.take(){slot.predecessor=retire_protected_sources(rule,removed)?;}
   if let Some(rule)=slot.incumbent.take(){slot.incumbent=retire_protected_sources(rule,removed)?;}
   if slot.incumbent.is_none(){slot.incumbent=slot.predecessor.take();}
   slot.last_attempt="0".repeat(64);slot.induction_checkpoint=Value::Null;slot.induction_disposition=Value::Null;
  }
- bank.slots.retain(|slot|slot.incumbent.is_some());
+ bank.slots.retain(|slot|slot.incumbent.is_some()||!slot.held_history.is_empty());
  encode_bank(&bank)
 }
 fn replay_rows<'a>(rule:&Rule,rows:&[Outcome<'a>],facts:&'a[Fact],current:&BTreeSet<String>,budget:&mut Budget<'_>)->Result<Option<Vec<Outcome<'a>>>,String>{
@@ -338,8 +343,8 @@ fn encounter(rule:&mut Rule,slot:&mut Slot,rows:&[Outcome<'_>],target:&BTreeSet<
 }
 // Partition original cohorts, not individual near-duplicate records. Each
 // partition needs explicit support and explicit counterevidence.
-fn choose_partition<'a>(rows:&'a[Outcome<'a>],polarity:bool,target:&BTreeSet<Lineage>,prior:&BTreeSet<Lineage>,budget:&mut Budget<'_>)->Result<Option<(Vec<&'a Outcome<'a>>,Vec<&'a Outcome<'a>>)>,String>{
- let groups=lineage_cohorts(rows.iter().map(|row|row.fact.lineage.clone()).chain(target.iter().cloned()).chain(prior.iter().cloned())).into_iter().filter(|g|g.is_disjoint(target)&&rows.iter().any(|row|g.contains(&row.fact.lineage))).collect::<Vec<_>>();
+fn choose_partition<'a>(rows:&'a[Outcome<'a>],polarity:bool,groups:&[BTreeSet<Lineage>],prior:&BTreeSet<Lineage>,budget:&mut Budget<'_>)->Result<Option<(Vec<&'a Outcome<'a>>,Vec<&'a Outcome<'a>>)>,String>{
+ let groups=groups.iter().filter(|g|rows.iter().any(|row|g.contains(&row.fact.lineage))).collect::<Vec<_>>();
  let ends=|g:&BTreeSet<Lineage>,sign:bool|rows.iter().any(|row|g.contains(&row.fact.lineage)&&row.fact.negative==sign);
  let context=|row:&Outcome<'_>|{
   let head=&row.fact.terms;let mut role_neighborhoods=BTreeMap::<String,Vec<String>>::new();
@@ -475,7 +480,7 @@ fn learn(facts:&[Fact],target:&BTreeSet<Lineage>,project:&Option<String>,demand:
   for polarity in [false,true]{
    if !budget.charge(1)?{break;}
    let position=bank.slots.iter().position(|slot|slot.project==*project&&slot.signature==signature&&slot.polarity==polarity);
-   let mut slot=position.map(|i|bank.slots[i].clone()).unwrap_or_else(||Slot{project:project.clone(),signature:signature.clone(),polarity,incumbent:None,predecessor:None,last_attempt:"0".repeat(64),counterexamples:vec![],induction_checkpoint:Value::Null,induction_disposition:Value::Null});
+   let mut slot=position.map(|i|bank.slots[i].clone()).unwrap_or_else(||Slot{project:project.clone(),signature:signature.clone(),polarity,incumbent:None,predecessor:None,last_attempt:"0".repeat(64),counterexamples:vec![],induction_checkpoint:Value::Null,induction_disposition:Value::Null,held_history:BTreeSet::new(),partition:None});
    let prior=slot.incumbent.as_ref().map(case_lineages).unwrap_or_default();
    let mechanism=slot.incumbent.as_ref().map(mechanism_key).transpose()?;
    let previous_failures=slot.counterexamples.iter().filter(|f|mechanism.as_deref()==Some(f.mechanism.as_str())).cloned().collect::<Vec<_>>();
@@ -487,11 +492,13 @@ fn learn(facts:&[Fact],target:&BTreeSet<Lineage>,project:&Option<String>,demand:
    let donors=if slot.incumbent.is_none(){source_rule_analogy::independent_donors(bank,project,&signature,polarity,&transport_exclusion)}else{vec![]};
    let mut attempt_basis=json!([project,signature,polarity,source_extent,previous_failures]);if !donors.is_empty(){attempt_basis.as_array_mut().unwrap().push(json!(donors.iter().map(|r|&r.identity).collect::<Vec<_>>()));}
    let attempt=key("control.meaning.source-rule-attempt",&attempt_basis)?;
+   if slot.partition.as_ref().is_some_and(|p|p.attempt()!=attempt){source_rule_partition::finish(&mut slot);slot.induction_checkpoint=Value::Null;slot.induction_disposition=Value::Null;}
    let incumbent=if let Some(old)=slot.incumbent.as_ref(){
     if construction_qualification_lineages(old).is_subset(&separated){replay_rows(old,&rows,facts,current,budget)?}else{None}
    }else{None};
    let incumbent_current=if let Some(old)=slot.incumbent.as_ref(){incumbent.is_some()&&previous_failures.is_empty()&&qualifies(&old.body,&eligible,budget)?==Some(true)}else{false};
    if incumbent_current{
+    source_rule_partition::finish(&mut slot);slot.induction_checkpoint=Value::Null;
     let mut old=slot.incumbent.take().unwrap();
     // Fresh original non-target outcomes have independently observed strong
     // support, since the current body was already frozen and all passed.
@@ -501,10 +508,38 @@ fn learn(facts:&[Fact],target:&BTreeSet<Lineage>,project:&Option<String>,demand:
     // The target label above must not become the proof producer or alter
     // this turn's already selected body. Its evidence is future learning.
     active.push(frozen);slot.incumbent=Some(old);
-   }else if slot.last_attempt!=attempt&&!(slot.induction_disposition["actualDiscoveryDisposition"]=="memory-frontier"&&slot.induction_disposition["actualMinimumFrontierMemoryBytes"].as_u64().unwrap_or(0)>max_bytes/3){
+   }else if slot.last_attempt!=attempt&&!(slot.induction_disposition["actualDiscoveryDisposition"]=="memory-frontier"&&slot.induction_disposition["actualMinimumFrontierMemoryBytes"].as_u64().unwrap_or(0)>(if slot.induction_disposition["actualOriginalPartitionReservationMemoryBlocked"]==true{max_bytes}else{max_bytes/3})){
     let mut prior_for_partition=prior.clone();prior_for_partition.extend(previous_failures.iter().map(|f|f.case.lineage.clone()));
-    if let Some((fit,held))=choose_partition(&rows,polarity,target,&prior_for_partition,budget)?{
-     if let Some(mut candidate)=discover(facts,&fit,&held,polarity,project,slot.incumbent.as_ref(),&donors,current,&mut slot.induction_checkpoint,&mut slot.induction_disposition,max_bytes/3,budget)?{
+    // Previously held originals, including failed candidates and the
+    // sibling signed mechanism, can only be replayed for protection.
+    let mut protected=source_rule_partition::historical(&slot,false);
+    for other in bank.slots.iter().filter(|s|s.project==*project&&s.signature==signature&&s.polarity!=polarity){protected.extend(source_rule_partition::historical(other,true));}
+    let mut cohorts=source_rule_partition::all_cohorts(facts,target,&prior_for_partition,&protected);
+    let mut partition=if let Some(lease)=&slot.partition{lease.reopen(&eligible,&cohorts,&protected,target)?}else{None};
+    if slot.partition.is_some()&&partition.is_none(){source_rule_partition::finish(&mut slot);slot.induction_checkpoint=Value::Null;slot.induction_disposition=Value::Null;protected.extend(slot.held_history.iter().cloned());cohorts=source_rule_partition::all_cohorts(facts,target,&prior_for_partition,&protected);}
+    if partition.is_none(){
+     let available=source_rule_partition::independent_fit_cohorts(&cohorts,target,&protected);
+     partition=choose_partition(&rows,polarity,&available,&prior_for_partition,budget)?;
+     if let Some((fit,held))=partition.as_ref(){
+      let lease=source_rule_partition::Lease::new(&attempt,fit,held,&cohorts)?;
+      if !lease.valid(&signature,polarity,project){return Err("E_INTEGRITY: independently separated original source partition".into());}
+      let old=position.map(|i|extent(&bank.slots[i])).transpose()?.unwrap_or(0);
+      let need=extent(bank)?.saturating_sub(old).saturating_add(extent(&slot)?).saturating_add(extent(&lease)?).saturating_add(128).saturating_mul(2);
+      if need>max_bytes{partition=None;slot.induction_disposition=json!({"actualSearchComplete":false,"actualDiscoveryDisposition":"memory-frontier","actualMinimumFrontierMemoryBytes":need,"actualOriginalPartitionReservationMemoryBlocked":true,"actualOriginalHeldOutcomesNotOpened":true,"externalEffectsAuthorized":false});}
+      else{slot.partition=Some(lease);}
+     }
+    }
+    if let Some((fit,held))=partition{
+     let reopened_candidate=slot.partition.as_ref().map(|p|p.resume_candidate(facts,current)).transpose()?.flatten();
+     let prior_candidate_invalid=slot.partition.as_ref().is_some_and(|p|p.has_candidate())&&reopened_candidate.is_none();
+     let candidate=if prior_candidate_invalid{source_rule_partition::finish(&mut slot);slot.induction_checkpoint=Value::Null;slot.induction_disposition=json!({"actualSearchComplete":true,"actualOriginalQualifiedSourceRevisionChanged":true,"externalEffectsAuthorized":false});None}
+      else if reopened_candidate.is_some(){reopened_candidate}
+      else{discover(facts,&fit,&held,polarity,project,slot.incumbent.as_ref(),&donors,current,&mut slot.induction_checkpoint,&mut slot.induction_disposition,max_bytes/3,budget)?};
+     if let Some(mut candidate)=candidate{
+      // Freeze independently qualified behavior before cumulative comparison.
+      // It may be re-opened on a renewed grant only against the exact
+      // original signed source material, not candidate self-report.
+      if let Some(lease)=slot.partition.as_mut(){lease.remember_candidate(&candidate,facts,current)?;}
       let fresh=held.iter().copied().filter(|row|prior_for_partition.iter().all(|source|independent(source,&row.fact.lineage))).collect::<Vec<_>>();
       // Reconstruct previous negative observations from exact originals.
       // A failure not currently recoverable forbids claiming replacement.
@@ -521,15 +556,34 @@ fn learn(facts:&[Fact],target:&BTreeSet<Lineage>,project:&Option<String>,demand:
        if let Some(previous)=incumbent.as_ref(){protect(&mut candidate,&previous.iter().collect::<Vec<_>>(),facts)?;}
        protect(&mut candidate,&eligible,facts)?;
        let frozen=candidate.clone();encounter(&mut candidate,&mut slot,&rows,target,facts,current,budget)?;
-       slot.predecessor=slot.incumbent.take();slot.incumbent=Some(candidate);active.push(frozen);
+       slot.predecessor=slot.incumbent.take();slot.incumbent=Some(candidate);source_rule_partition::finish(&mut slot);active.push(frozen);
       }
      }
     }
    }
-   if !budget.exhausted||slot.induction_checkpoint.is_object()||slot.induction_disposition.is_object(){
-    if !budget.exhausted&&slot.induction_checkpoint.is_null()&&slot.induction_disposition["actualSearchComplete"]!=false{slot.last_attempt=attempt;}let mut candidate_bank=bank.clone();
+   if !budget.exhausted&&slot.induction_checkpoint.is_null()&&slot.induction_disposition["actualSearchComplete"]!=false{
+    // Every selected held component remains reserved even when no
+    // candidate qualifies. No later retry may train on these labels.
+    source_rule_partition::finish(&mut slot);slot.last_attempt=attempt.clone();
+   }
+   if !budget.exhausted||slot.induction_checkpoint.is_object()||slot.induction_disposition.is_object()||slot.partition.is_some()||!slot.held_history.is_empty(){
+    let mut candidate_bank=bank.clone();
     if let Some(i)=position{candidate_bank.slots[i]=slot;}else{candidate_bank.slots.push(slot);}
     if extent(&candidate_bank)?.saturating_mul(2)<=max_bytes{*bank=candidate_bank;}
+    else{
+     // The reservation itself was admitted before qualification. If a
+     // physically larger candidate/frontier cannot be retained, keep the
+     // immutable holdout fence and exact previous incumbent instead.
+     let index=position.unwrap_or(candidate_bank.slots.len()-1);let attempted=&candidate_bank.slots[index];
+     let mut recovered=position.map(|i|bank.slots[i].clone()).unwrap_or_else(||Slot{project:project.clone(),signature:signature.clone(),polarity,incumbent:None,predecessor:None,last_attempt:"0".repeat(64),counterexamples:vec![],induction_checkpoint:Value::Null,induction_disposition:Value::Null,held_history:BTreeSet::new(),partition:None});
+     source_rule_partition::finish(&mut recovered);recovered.held_history.extend(attempted.held_history.iter().cloned());if let Some(lease)=&attempted.partition{recovered.held_history.extend(lease.held().iter().cloned());}
+     recovered.induction_checkpoint=Value::Null;
+     recovered.induction_disposition=json!({"actualSearchComplete":false,"actualDiscoveryDisposition":"memory-frontier","actualMinimumFrontierMemoryBytes":extent(&candidate_bank)?.saturating_mul(2),"actualOriginalPartitionReservationMemoryBlocked":true,"actualIndependentlyHeldOriginalSourceFencePreserved":true,"externalEffectsAuthorized":false});
+     if let Some(i)=position{bank.slots[i]=recovered;}else{bank.slots.push(recovered);}
+     // Do not publish a candidate that could not be retained; the current
+     // ordinary turn must continue with previously retained authority.
+     active.retain(|r|r.project!=*project||r.body.head.signature!=signature||r.body.head.negative!=polarity||bank.slots.iter().filter_map(|s|s.incumbent.as_ref()).any(|previous|previous.body==r.body&&previous.project==r.project));
+    }
    }
   }
  }
