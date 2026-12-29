@@ -318,3 +318,17 @@ pub(super) fn import(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&At
     let mut result=json!({"state":"linked","program":imported["program"],"binding":binding,"semantics":imported["semantics"],"sourceClosure":closure,"resolvedSymbols":symbols,"dependencyRoutes":link.routes,
         "crateRoot":root,"parserAuthority":"native static Rust module declarations, explicit import linkage and original-source syntax; no Rust compiler or macro expansion"});if link.feature_context.is_object(){result["actualExplicitRustBuildContext"]=link.feature_context;result["parserAuthority"]=json!("native static Rust module declarations, explicit selected original Cargo feature gates, import linkage and original-source syntax; no Rust compiler or macro expansion");}Ok(result)
 }
+
+/// Resolve exact original crate module ownership and the ordinary typed
+/// callable declaration without translating its body into the native
+/// interpreter. This is a source construction/real compiler boundary, not
+/// proof that the original implementation is pure or executable.
+pub(super) fn static_callable_binding(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+ let(root,module,link)=layout(snapshot,path,memory,cancel,false)?;let function=link.function(&module,symbol)?;let unit=link.unit(&module)?;let parsed=unit.file(&link.memory,cancel)?;
+ let profiles=rust_source::declaration_profiles(parsed,cancel)?;let signature=profiles.get(symbol).ok_or("E_UNSUPPORTED: original Rust callable has no exact static typed value interface")?;
+ let projection=control_source_compiler::rust_semantics::exact_return_projection(unit.source,symbol,cancel)?;
+ let body=function.block.span().byte_range();let declaration=function.span().byte_range();let original_body=unit.source.get(body.clone()).ok_or("E_INTEGRITY: exact static Rust callable body source span")?;
+ if unit.source.get(declaration.clone()).is_none(){return Err("E_INTEGRITY: exact static Rust callable declaration source span".into());}
+ let closure=link.units.iter().filter(|(_,u)|u.file.get().is_some()).map(|(module,u)|json!({"module":module,"path":u.path,"sourceSha256":raw_digest(u.source)})).collect::<Vec<_>>();
+ Ok(json!({"crateRoot":root,"module":module,"sourcePath":path,"sourceSha256":raw_digest(unit.source),"entry":symbol,"actualOriginalDeclarationSpan":[declaration.start,declaration.end],"bodyStartByte":body.start,"bodyEndByte":body.end,"originalBody":original_body,"actualDeclaredTypedInterface":signature,"returnProjection":projection,"actualOriginalModuleSourceOwnership":closure,"actualExplicitRustBuildContext":link.feature_context,"actualNativeInterpreterTranslationRequired":false,"actualOriginalBodyRuntimeBehaviorEstablished":false,"actualCompilerEstablished":false}))
+}

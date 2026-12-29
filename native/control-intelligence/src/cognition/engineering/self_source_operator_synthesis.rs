@@ -19,7 +19,7 @@ fn allowed(path:&str)->bool{
  path.starts_with("native/control-")&&path.contains("/src/")&&path.ends_with(".rs")&&!path.split('/').any(|p|matches!(p,""|"."|".."|"test"|"tests"))&&
  !["independent_","approval","authorization","activation","self_source","self_upgrade","source_successor","credential","security"].iter().any(|a|path.contains(a))
 }
-fn sensitive(s:&str)->bool{let s=s.to_ascii_lowercase();["authoriz","permission","ownerreview","owner_review","allowlist","denylist","activation","privilege","authentication","credential","secret","securityexception","e_scope","e_provenance"].iter().any(|a|s.contains(a))}
+pub(super) fn sensitive(s:&str)->bool{let s=s.to_ascii_lowercase();["authoriz","permission","ownerreview","owner_review","allowlist","denylist","activation","privilege","authentication","credential","secret","securityexception","e_scope","e_provenance"].iter().any(|a|s.contains(a))}
 fn pins(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter(|r|hex(r)).filter_map(Value::as_str).map(str::to_owned).collect()}
 fn witness_pins(v:&Value,out:&mut BTreeSet<String>){match v{Value::Object(o)=>for(k,v)in o{if (k.ends_with("Sha256")||k.ends_with("Digest")||k.ends_with("ContentPin"))&&hex(v){out.insert(v.as_str().unwrap().into());}else if v.is_array()||v.is_object(){witness_pins(v,out);}},Value::Array(a)=>for x in a{witness_pins(x,out)},_=>{}}}
 fn source_shape(s:&Value)->Value{match s["kind"].as_str(){
@@ -169,11 +169,11 @@ fn choose_graph(initial:&BTreeMap<String,Value>,expected:&Value,objective:&str,p
  let alternatives=search.tiers.into_iter().flat_map(|t|t.representatives).collect();
  Ok(Selection::Complete(alternatives,search.visited))
 }
-fn typed_input_expr(ty:&str,name:&str,module:&str)->Option<String>{Some(match ty{
+pub(super) fn typed_input_expr(ty:&str,name:&str,module:&str)->Option<String>{Some(match ty{
  "Bool"=>format!("{module}::V::Bool({name})"),"I64"=>format!("{module}::V::Int({name})"),"I32"=>format!("{module}::V::Int(i64::from({name}))"),
  "U64"=>format!("match i64::try_from({name}) {{ Ok(v)=>{module}::V::Int(v),Err(_)=>{module}::V::UInt({name}) }}"),"U32"=>format!("{module}::V::Int(i64::from({name}))"),
  "Usize"=>format!("match i64::try_from({name}) {{ Ok(v)=>{module}::V::Int(v),Err(_)=>{module}::V::UInt({name} as u64) }}"),"String"|"Str"=>format!("{module}::V::Text({name}.to_owned())"),"Value"=>format!("{module}::from_json(&{name})?"),"BorrowedValue"=>format!("{module}::from_json({name})?"),_=>return None})}
-fn target_result(projection:&str,module:&str)->Option<String>{Some(match projection{
+pub(super) fn target_result(projection:&str,module:&str)->Option<String>{Some(match projection{
  "boolean"=>format!("if let Ok({module}::V::Bool(v))=candidate {{ return v; }}"),
  "integer-i64"=>format!("if let Ok({module}::V::Int(v))=candidate {{ return v; }}"),
  "integer-i32"=>format!("if let Ok({module}::V::Int(v))=candidate {{ if let Ok(v)=i32::try_from(v) {{ return v; }} }}"),
@@ -191,7 +191,7 @@ fn guard(shape:&Value,v:&str)->Option<String>{
  "union"=>shape["variants"].as_array()?.iter().map(|s|guard(s,v)).collect::<Option<Vec<_>>>()?.join("||"),_=>return None};
  Some(if nullable{format!("(matches!({v},V::Null)||({g}))")}else{format!("({g})")})
 }
-const JSON_BRIDGE:&str=r#"
+pub(super) const JSON_BRIDGE:&str=r#"
 pub(super) fn from_json(v:&serde_json::Value)->Result<V,String>{Ok(match v{
 serde_json::Value::Null=>V::Null,serde_json::Value::Bool(x)=>V::Bool(*x),serde_json::Value::Number(n)=>if let Some(x)=n.as_i64(){V::Int(x)}else if let Some(x)=n.as_u64(){V::UInt(x)}else{let x=n.as_f64().filter(|x|x.is_finite()).ok_or("original JSON number outside native exact input")?;V::Float(if x==0.0{0}else{x.to_bits()})},
 serde_json::Value::String(x)=>V::Text(x.clone()),serde_json::Value::Array(a)=>V::List(a.iter().map(from_json).collect::<Result<Vec<_>,String>>()?),serde_json::Value::Object(o)=>V::Record(o.iter().map(|(k,v)|Ok((k.clone(),from_json(v)?))).collect::<Result<BTreeMap<_,_>,String>>()?)})}
