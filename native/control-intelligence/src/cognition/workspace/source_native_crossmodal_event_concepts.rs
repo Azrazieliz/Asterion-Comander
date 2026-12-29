@@ -128,11 +128,28 @@ fn explicit_context(scene:&Scene,p:&Projected,attributed_roots:&BTreeSet<String>
 #[serde(rename_all="camelCase")]
 struct Example{identity:String,signature:String,projected_predicate:String,native_predicate:String,negative:bool,
     role_map:BTreeMap<String,String>,context:Vec<(String,String)>,#[serde(default,skip_serializing_if="BTreeSet::is_empty")]projected_slots:BTreeSet<String>,episode:String,clock_scope:Scope,
-    roots:BTreeSet<String>,pins:BTreeSet<String>,refs:Vec<SourceRef>}
+    roots:BTreeSet<String>,pins:BTreeSet<String>,refs:Vec<SourceRef>,
+    // Older examples enforced distinct participant targets. Preserve
+    // their identity; new learning records actual role co-reference
+    // classes so new projections cannot merge/split those participants.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]role_identity_classes:Vec<Vec<String>>}
 fn signature(p:&Projected)->String{fingerprint(&(&p.predicate,p.roles.keys().collect::<Vec<_>>(),&p.context))}
-fn example_id(e:&Example)->String{if e.projected_slots.is_empty(){fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs))}else{fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.projected_slots,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs))}}
+fn example_id(e:&Example)->String{if !e.role_identity_classes.is_empty(){fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.projected_slots,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs,&e.role_identity_classes))}else if e.projected_slots.is_empty(){fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs))}else{fingerprint(&(&e.signature,&e.projected_predicate,&e.native_predicate,e.negative,&e.role_map,&e.context,&e.projected_slots,&e.episode,&e.clock_scope,&e.roots,&e.pins,&e.refs))}}
 fn independent(a:&Example,b:&Example)->bool{a.episode!=b.episode&&a.clock_scope!=b.clock_scope&&a.roots.is_disjoint(&b.roots)&&a.pins.is_disjoint(&b.pins)}
-fn valid_example(e:&Example,live:&Live)->bool{e.identity==example_id(e)&&!e.roots.is_empty()&&!e.pins.is_empty()&&live.all(&e.refs)}
+fn role_classes(e:&Example)->Vec<Vec<String>>{
+    if e.role_identity_classes.is_empty(){e.role_map.keys().map(|r|vec![r.clone()]).collect()}else{e.role_identity_classes.clone()}
+}
+fn valid_roles(e:&Example)->bool{
+ let classes=role_classes(e);let mut all=BTreeSet::new();
+ !classes.is_empty()&&classes.iter().all(|c|!c.is_empty()&&c.iter().all(|r|e.role_map.contains_key(r)&&all.insert(r.clone())))&&all.len()==e.role_map.len()
+}
+fn identity_compatible(p:&Projected,e:&Example)->bool{
+    let mut groups=BTreeSet::new();for class in role_classes(e){
+        let Some(slot)=class.first().and_then(|r|e.role_map.get(r)).and_then(|r|p.roles.get(r))else{return false;};
+        if !groups.insert(slot)||class.iter().any(|r|e.role_map.get(r).and_then(|r|p.roles.get(r))!=Some(slot)){return false;}
+    }true
+}
+fn valid_example(e:&Example,live:&Live)->bool{e.identity==example_id(e)&&valid_roles(e)&&!e.roots.is_empty()&&!e.pins.is_empty()&&live.all(&e.refs)}
 fn retained(s:&Interaction,live:&Live)->Vec<Example>{
     let state=&s.discourse[KEY];if state["schema"]!=VERSION||state["digest"]!=fingerprint(&state["examples"]){return vec![];}
     state["examples"].as_array().into_iter().flatten().filter_map(|r|serde_json::from_value::<Example>(r.clone()).ok()).filter(|e|valid_example(e,live)).collect()
@@ -144,49 +161,124 @@ fn offer(out:&mut Grounding,world:&str,scope:&Scope,a:Atom,refs:Vec<SourceRef>,w
     if !entry.iter().any(|(x,r,_)|x==&a&&r==&refs){entry.push((a,refs,witness));}
 }
 #[derive(Clone)]
-struct Mapping{source_event:String,projected:String,refs:Vec<SourceRef>,roles:BTreeMap<String,String>,witness:Value,example:Example}
-fn map_event(scene:&Scene,p:&Projected,f:&Value,selected:&BTreeMap<String,Vec<&Relation>>,live:&Live,work:&mut u64)->Option<Mapping>{
-    if f["conditionalOriginalSourceEventFrameAnchorQualified"]!=true||f["actualUnresolvedAdditionalArgumentCount"].as_u64().unwrap_or(1)!=0||
-        f["actualOriginalSourceEventFrameNotObservedPhysicalActionOrCausalFact"]!=true{return None;}
-    let source_event=f["actualConditionalSourceSemanticEventId"].as_str()?;
-    let predicate=f["actualOriginalAttributedEventPredicate"].as_str()?;
-    let mut refs=decode_refs(&f["actualOriginalSourceFactReferences"]);
-    if !live.all(&refs){return None;}
-    let attributed_roots=roots(&refs).into_iter().collect::<BTreeSet<_>>();
-    let linked=explicit_context(scene,p,&attributed_roots,live)?;
-    refs.extend(linked.clone());refs.extend(p.refs.clone());
-    let mut role_map=BTreeMap::new();let mut actual_roles=BTreeMap::new();let mut evidence=vec![];
-    let mut used=BTreeSet::new();
-    for arg in f["actualOriginalNativeEventArguments"].as_array()?.iter(){
-        if arg["conditionalBindingQualified"]!=true||arg["actualOriginalArgumentPolarity"]==true{return None;}
-        let role=arg["actualNativeSourceEventArgumentRole"].as_str()?;
-        let source=arg["actualConditionalBoundSourceOccurrence"].as_str()?;
-        let mut matches=vec![];
-        for(p_role,target)in &p.roles{
-            if *work==0{return None;}*work-=1;
-            if let Some(rr)=role_reference(scene,source,target,selected,live,work){matches.push((p_role,target,rr));}
+struct Mapping{source_event:String,projected:String,refs:Vec<SourceRef>,roles:Vec<(String,String)>,native_predicate:String,negative:bool,witness:Value,example:Option<Example>}
+#[derive(Clone)]
+struct Candidate{target:String,slots:Vec<String>,refs:Vec<SourceRef>}
+#[derive(Clone)]
+struct IdentityGroup{source:String,roles:BTreeSet<String>,candidates:Vec<Candidate>}
+enum MappingAttempt{Resolved(Mapping),Unresolved(Value)}
+/// Complete source-wide participant correspondence. A direct lexical/role
+/// comparison by itself may admit two targets; the jointly injective mapping
+/// across distinct original participants can still be uniquely established.
+/// Two actual assignments disprove uniqueness, not prove their exhaustive
+/// inventory. One assignment is qualified only after the remaining search
+/// finishes within the current real work grant.
+fn joint_assignments(groups:&[IdentityGroup],work:&mut u64,c:&AtomicBool)->Result<(Vec<Vec<usize>>,bool),String>{
+    if groups.is_empty()||groups.iter().any(|g|g.candidates.is_empty()){return Ok((vec![],true));}
+    let mut order=(0..groups.len()).collect::<Vec<_>>();order.sort_by_key(|&i|(groups[i].candidates.len(),i));
+    let mut next=vec![0usize;groups.len()];let mut chosen=vec![None;groups.len()];
+    let mut used=BTreeSet::new();let mut found=Vec::new();let mut at=0usize;
+    loop{
+        stop(c)?;
+        if at==order.len(){
+            let mut answer=vec![0;groups.len()];for (i,&g) in order.iter().enumerate(){answer[g]=chosen[i].ok_or("E_INTEGRITY: native event binding cursor")?;}found.push(answer);
+            if found.len()>1{return Ok((found,false));}
+            at-=1;let i=chosen[at].take().ok_or("E_INTEGRITY: native event binding backtrack")?;used.remove(&groups[order[at]].candidates[i].target);continue;
         }
-        let [(projected_role,target,rr)]=matches.as_slice()else{return None;};
-        if !used.insert((*target).clone())||role_map.insert(role.into(),(*projected_role).clone()).is_some(){return None;}
-        actual_roles.insert(role.into(),(*target).clone());refs.extend(rr.iter().cloned());
-        evidence.push(json!({"actualOriginalNativeEventRole":role,"actualOriginalAttributedSourceOccurrence":source,
-            "actualOriginalProjectedEventRole":projected_role,"actualOriginalProjectedRoleOccurrence":target,
-            "actualSelectedSourceRoleReferenceFacts":rr}));
+        let g=&groups[order[at]];
+        if next[at]>=g.candidates.len(){
+            next[at]=0;if at==0{return Ok((found,true));}
+            at-=1;let i=chosen[at].take().ok_or("E_INTEGRITY: native event binding backtrack")?;used.remove(&groups[order[at]].candidates[i].target);continue;
+        }
+        if *work==0{return Ok((found,false));}*work-=1;
+        let i=next[at];next[at]+=1;
+        if !used.insert(g.candidates[i].target.clone()){continue;}
+        chosen[at]=Some(i);at+=1;
     }
-    if role_map.len()<2||*work==0{return None;}
-    let refs=canonical(refs);
-    let mut pins=p.pins.clone();for id in f["actualOriginalNativeEventArguments"].as_array().into_iter().flatten().filter_map(|r|r["actualConditionalBoundSourceOccurrence"].as_str()){
-        if let Some(pin)=scene.occurrences.get(id).and_then(source_pin){pins.insert(pin);}
+}
+fn assignment_receipt(groups:&[IdentityGroup],indices:&[usize])->Vec<Value>{
+    groups.iter().zip(indices).map(|(g,&i)|{let r=&g.candidates[i];json!({"actualOriginalAttributedParticipantOccurrence":g.source,"actualOriginalAttributedNativeEventRoles":g.roles,"actualCurrentProjectedParticipantOccurrence":r.target,"actualCompatibleOriginalProjectedRoleSlots":r.slots,"actualSelectedSourceRoleReferenceFacts":r.refs})}).collect()
+}
+fn domains_receipt(groups:&[IdentityGroup])->Vec<Value>{
+    groups.iter().map(|g|json!({"actualOriginalAttributedParticipantOccurrence":g.source,"actualOriginalAttributedNativeEventRoles":g.roles,
+        "actualOriginalProjectedParticipantAlternatives":g.candidates.iter().map(|r|json!({"actualOriginalProjectedParticipantOccurrence":r.target,"actualCompatibleOriginalProjectedRoleSlots":r.slots,"actualSourceRoleReferenceFacts":r.refs})).collect::<Vec<_>>()})).collect()
+}
+fn map_event(scene:&Scene,p:&Projected,f:&Value,selected:&BTreeMap<String,Vec<&Relation>>,live:&Live,work:&mut u64,c:&AtomicBool)->Result<Option<MappingAttempt>,String>{
+    if f["conditionalOriginalSourceEventFrameAnchorQualified"]!=true||
+        f["actualOriginalSourceEventFrameNotObservedPhysicalActionOrCausalFact"]!=true{return Ok(None);}
+    let mut additional_unresolved=f["actualUnresolvedAdditionalArgumentCount"].as_u64().unwrap_or(1)>0;
+    let Some(source_event)=f["actualConditionalSourceSemanticEventId"].as_str()else{return Ok(None);};
+    let Some(predicate)=f["actualOriginalAttributedEventPredicate"].as_str()else{return Ok(None);};
+    let negative=f["actualOriginalAttributedEventPolarity"]==true;
+    let mut refs=decode_refs(&f["actualOriginalSourceFactReferences"]);
+    if !live.all(&refs){return Ok(None);}
+    let attributed_roots=roots(&refs).into_iter().collect::<BTreeSet<_>>();
+    let Some(linked)=explicit_context(scene,p,&attributed_roots,live)else{return Ok(None);};
+    refs.extend(linked.clone());refs.extend(p.refs.clone());
+    let Some(args)=f["actualOriginalNativeEventArguments"].as_array()else{return Ok(None);};
+    // Roles referring to the *same already source-bound occurrence* share
+    // its original participant identity. Different source ids remain
+    // different variables, regardless of repeated role labels/geometry.
+    let mut source_roles=BTreeMap::<String,BTreeSet<String>>::new();
+    for arg in args{
+        if arg["conditionalBindingQualified"]!=true||arg["actualOriginalArgumentPolarity"]==true{additional_unresolved=true;continue;}
+        let(Some(role),Some(source))=(arg["actualNativeSourceEventArgumentRole"].as_str(),arg["actualConditionalBoundSourceOccurrence"].as_str())else{return Ok(None);};
+        source_roles.entry(source.into()).or_default().insert(role.into());
     }
-    let mut example=Example{identity:String::new(),signature:signature(p),projected_predicate:p.predicate.clone(),native_predicate:predicate.into(),
-        negative:f["actualOriginalAttributedEventPolarity"]==true,role_map,context:p.context.clone(),projected_slots:p.roles.keys().cloned().collect(),episode:p.episode.clone(),clock_scope:p.scope.clone(),
-        roots:roots(&refs).into_iter().collect(),pins,refs:refs.clone()};
-    example.identity=example_id(&example);
+    if source_roles.is_empty(){return Ok(None);}
+    let mut targets=BTreeMap::<String,Vec<String>>::new();
+    for (role,target) in &p.roles{targets.entry(target.clone()).or_default().push(role.clone());}
+    let mut groups=Vec::new();let mut construction_complete=true;
+    for (source,roles) in source_roles{
+        stop(c)?;
+        let mut candidates=Vec::new();
+        for (target,slots) in &targets{
+            if *work==0{construction_complete=false;break;}*work-=1;
+            if let Some(rr)=role_reference(scene,&source,target,selected,live,work){candidates.push(Candidate{target:target.clone(),slots:slots.clone(),refs:rr});}
+            if *work==0{construction_complete=false;break;}
+        }
+        if candidates.is_empty()&&construction_complete{return Ok(None);}
+        groups.push(IdentityGroup{source,roles,candidates});
+    }
+    let (assignments,complete)=if construction_complete{joint_assignments(&groups,work,c)?}else{(vec![],false)};
+    if complete&&assignments.is_empty(){return Ok(None);}
+    if !complete||assignments.len()!=1||additional_unresolved{
+        return Ok(Some(MappingAttempt::Unresolved(json!({"actualOriginalAttributedEventFrame":f,"actualOriginalProjectedEventOccurrenceId":p.id,"actualOriginalProjectedEpisodeId":p.episode,
+            "actualOriginalJointParticipantSourceRoleDomains":domains_receipt(&groups),"actualCompetingCompleteOriginalParticipantAssignments":assignments.iter().map(|a|assignment_receipt(&groups,a)).collect::<Vec<_>>(),
+            "actualOriginalParticipantDomainAcquisitionComplete":construction_complete,"actualOriginalJointAssignmentSearchComplete":complete,"actualOriginalIndependentEpisodeContextFacts":linked,"actualConditionalNativeSourceEventMeaning":predicate,
+            "actualUnresolvedOrSignedAdditionalNativeArgumentsRemain":additional_unresolved,"actualSourceParticipantBindingUnresolved":true,"sourceStatementNotIndependentProofOfPhysicalActionOrCausalMechanism":true}))));
+    }
+    let assignment=&assignments[0];let mut role_map=BTreeMap::new();let mut actual_roles=Vec::new();let mut evidence=vec![];let mut classes=Vec::new();let mut reusable=true;let mut seen_roles=BTreeSet::new();let mut used_slots=BTreeSet::new();
+    for (g,&i) in groups.iter().zip(assignment){
+        let r=&g.candidates[i];refs.extend(r.refs.iter().cloned());
+        classes.push(g.roles.iter().cloned().collect::<Vec<_>>());
+        for role in &g.roles{
+            if !seen_roles.insert(role.clone()){reusable=false;} // set-valued role: direct event remains usable; a single-slot schema cannot encode it.
+            if let [slot]=r.slots.as_slice(){if role_map.insert(role.clone(),slot.clone()).is_some(){reusable=false;}}
+            else{reusable=false;} // role target known; alternative projected slot names remain unresolved.
+            used_slots.extend(r.slots.iter().cloned());actual_roles.push((role.clone(),r.target.clone()));
+            evidence.push(json!({"actualOriginalNativeEventRole":role,"actualOriginalAttributedSourceOccurrence":g.source,
+                "actualOriginalProjectedEventRole":if r.slots.len()==1{json!(r.slots[0])}else{Value::Null},"actualCompatibleOriginalProjectedEventRoles":r.slots,
+                "actualOriginalProjectedRoleOccurrence":r.target,"actualSelectedSourceRoleReferenceFacts":r.refs,
+                "actualNativeParticipantCoReferenceRoles":g.roles,"actualProjectedRoleSlotIndividuationComplete":r.slots.len()==1}));
+        }
+    }
+    actual_roles.sort();classes.sort();let refs=canonical(refs);
+    let mut pins=p.pins.clone();for g in &groups{if let Some(pin)=scene.occurrences.get(&g.source).and_then(source_pin){pins.insert(pin);}}
+    let example=if reusable{
+        let mut e=Example{identity:String::new(),signature:signature(p),projected_predicate:p.predicate.clone(),native_predicate:predicate.into(),
+            negative,role_map,context:p.context.clone(),projected_slots:p.roles.keys().cloned().collect(),episode:p.episode.clone(),clock_scope:p.scope.clone(),
+            roots:roots(&refs).into_iter().collect(),pins,refs:refs.clone(),role_identity_classes:classes.clone()};
+        e.identity=example_id(&e);Some(e)
+    }else{None};
     let witness=json!({"actualOriginalAttributedEventFrame":f,"actualOriginalProjectedEventOccurrenceId":p.id,
         "actualOriginalProjectedEpisodeId":p.episode,"actualOriginalSourceRoleCorrespondenceEvidence":evidence,
-        "actualOriginalIndependentEpisodeContextFacts":linked,"actualConditionalNativeSourceEventMeaning":predicate,"actualOriginalAdditionalProjectedRoleSlotsNotAttributedToSourceEvent":p.roles.keys().filter(|r|!example.role_map.values().any(|x|x==*r)).collect::<Vec<_>>(),
-        "sourceStatementNotIndependentProofOfPhysicalActionOrCausalMechanism":true});
-    Some(Mapping{source_event:source_event.into(),projected:p.id.clone(),refs,roles:actual_roles,witness,example})
+        "actualOriginalJointParticipantSourceRoleDomains":domains_receipt(&groups),"actualSelectedJointOriginalParticipantAssignment":assignment_receipt(&groups,assignment),
+        "actualOriginalJointAssignmentSearchComplete":true,"actualOriginalDistinctParticipantVariablesPreserved":true,
+        "actualOriginalNativeRoleCoReferenceClasses":classes,"actualOriginalIndependentEpisodeContextFacts":linked,"actualConditionalNativeSourceEventMeaning":predicate,
+        "actualOriginalAdditionalProjectedRoleSlotsNotAttributedToSourceEvent":p.roles.keys().filter(|r|!used_slots.contains(*r)).collect::<Vec<_>>(),
+        "actualReusableSingleSlotRoleSchemaQualified":example.is_some(),"sourceStatementNotIndependentProofOfPhysicalActionOrCausalMechanism":true});
+    Ok(Some(MappingAttempt::Resolved(Mapping{source_event:source_event.into(),projected:p.id.clone(),refs,roles:actual_roles,native_predicate:predicate.into(),negative,witness,example})))
 }
 /// Discover a transferable event substructure from independently retained
 /// examples. A richer current event may have additional observed slots
@@ -195,13 +287,13 @@ fn map_event(scene:&Scene,p:&Projected,f:&Value,selected:&BTreeMap<String,Vec<&R
 /// candidate pattern; a missing current context stays unresolved.
 fn generalizations<'a>(p:&Projected,prior:&'a[Example],work:&mut u64,c:&AtomicBool)->Result<Option<Vec<(String,bool,BTreeMap<String,String>,Vec<&'a Example>,Value)>>,String>{
  let roots_current=roots(&p.refs).into_iter().collect::<BTreeSet<_>>();let slots=p.roles.keys().cloned().collect::<BTreeSet<_>>();let ctx=p.context.iter().cloned().collect::<BTreeSet<_>>();
- let mut eligible=Vec::new();for e in prior{stop(c)?;if *work==0{return Ok(None);}*work-=1;if e.projected_predicate==p.predicate&&e.episode!=p.episode&&e.clock_scope!=p.scope&&e.roots.is_disjoint(&roots_current)&&e.pins.is_disjoint(&p.pins)&&e.role_map.values().all(|r|slots.contains(r)){eligible.push(e);}}
- let mut out=Vec::new();let mut seen=BTreeSet::new();for i in 0..eligible.len(){for j in i+1..eligible.len(){stop(c)?;if *work==0{return Ok(None);}*work-=1;let(a,b)=(eligible[i],eligible[j]);if !independent(a,b)||a.native_predicate!=b.native_predicate||a.negative!=b.negative||a.role_map!=b.role_map{continue;}
+ let mut eligible=Vec::new();for e in prior{stop(c)?;if *work==0{return Ok(None);}*work-=1;if e.projected_predicate==p.predicate&&e.episode!=p.episode&&e.clock_scope!=p.scope&&e.roots.is_disjoint(&roots_current)&&e.pins.is_disjoint(&p.pins)&&e.role_map.values().all(|r|slots.contains(r))&&identity_compatible(p,e){eligible.push(e);}}
+ let mut out=Vec::new();let mut seen=BTreeSet::new();for i in 0..eligible.len(){for j in i+1..eligible.len(){stop(c)?;if *work==0{return Ok(None);}*work-=1;let(a,b)=(eligible[i],eligible[j]);if !independent(a,b)||a.native_predicate!=b.native_predicate||a.negative!=b.negative||a.role_map!=b.role_map||role_classes(a)!=role_classes(b){continue;}
   let x=a.context.iter().cloned().collect::<BTreeSet<_>>();let y=b.context.iter().cloned().collect::<BTreeSet<_>>();let common=x.intersection(&y).cloned().collect::<BTreeSet<_>>();if !common.is_subset(&ctx){continue;}
   let sa=if a.projected_slots.is_empty(){a.role_map.values().cloned().collect()}else{a.projected_slots.clone()};let sb=if b.projected_slots.is_empty(){b.role_map.values().cloned().collect()}else{b.projected_slots.clone()};let required=sa.intersection(&sb).cloned().collect::<BTreeSet<_>>();if !required.is_subset(&slots){continue;}
-  let pattern=fingerprint(&(&required,&common,&a.native_predicate,a.negative,&a.role_map));if !seen.insert(pattern.clone()){continue;}
-  let mut matches=Vec::new();let mut opposed=Vec::new();for e in &eligible{if *work==0{return Ok(None);}*work-=1;let es=if e.projected_slots.is_empty(){e.role_map.values().cloned().collect()}else{e.projected_slots.clone()};let ec=e.context.iter().cloned().collect::<BTreeSet<_>>();if !required.is_subset(&es)||!common.is_subset(&ec){continue;}if e.native_predicate==a.native_predicate&&e.negative==a.negative&&e.role_map==a.role_map{matches.push(*e);}else{opposed.push(e.identity.clone());}}
-  let row=json!({"actualAcquiredOriginalEventSubstructureIdentity":pattern,"actualRequiredProjectedRoleSlots":required,"actualRequiredOriginalTemporalContext":common,"actualIndependentSourceSupportingEventExamples":matches.iter().map(|e|&e.identity).collect::<Vec<_>>(),"actualOriginalCompetingEventMeaningExamples":opposed,"actualSourceCurrentAdditionalProjectedRoles":slots.difference(&required).collect::<Vec<_>>(),"actualSourceCurrentAdditionalTemporalContext":ctx.difference(&common).collect::<Vec<_>>(),"actualSourcePatternNotPhysicalActionIdentityOrCause":true});
+  let pattern=fingerprint(&(&required,&common,&a.native_predicate,a.negative,&a.role_map,role_classes(a)));if !seen.insert(pattern.clone()){continue;}
+  let mut matches=Vec::new();let mut opposed=Vec::new();for e in &eligible{if *work==0{return Ok(None);}*work-=1;let es=if e.projected_slots.is_empty(){e.role_map.values().cloned().collect()}else{e.projected_slots.clone()};let ec=e.context.iter().cloned().collect::<BTreeSet<_>>();if !required.is_subset(&es)||!common.is_subset(&ec){continue;}if e.native_predicate==a.native_predicate&&e.negative==a.negative&&e.role_map==a.role_map&&role_classes(e)==role_classes(a){matches.push(*e);}else{opposed.push(e.identity.clone());}}
+  let row=json!({"actualAcquiredOriginalEventSubstructureIdentity":pattern,"actualRequiredProjectedRoleSlots":required,"actualRequiredOriginalTemporalContext":common,"actualRequiredNativeParticipantCoReferenceClasses":role_classes(a),"actualIndependentSourceSupportingEventExamples":matches.iter().map(|e|&e.identity).collect::<Vec<_>>(),"actualOriginalCompetingEventMeaningExamples":opposed,"actualSourceCurrentAdditionalProjectedRoles":slots.difference(&required).collect::<Vec<_>>(),"actualSourceCurrentAdditionalTemporalContext":ctx.difference(&common).collect::<Vec<_>>(),"actualSourcePatternNotPhysicalActionIdentityOrCause":true});
   out.push((a.native_predicate.clone(),a.negative,a.role_map.clone(),matches,row));
  }}Ok(Some(out))
 }
@@ -241,41 +333,50 @@ pub(super) fn analyze(scene:&Scene,s:&Interaction,joint:&Value,attributed:&Value
         let selected=selected_references(&world);
         let selected_h=world["actualConditionalMeaningAssignments"].as_array().into_iter().flatten().filter_map(|r|r["conditionalChosenSemanticHypothesisId"].as_str()).collect::<BTreeSet<_>>();
         let mut local=work/world_count.max(1);world_count=world_count.saturating_sub(1);let before=local;let Some(selected)=selected_role_index(scene,&selected,&live,&mut local)else{deferred+=1;work=work.saturating_sub(before.saturating_sub(local));continue;};
-        let mut mappings=Vec::<Mapping>::new();
+        let mut mappings=Vec::<Mapping>::new();let mut unresolved_sources=BTreeSet::new();let mut unresolved_projected=BTreeSet::new();
         for f in frames.iter().filter(|f|f["actualAnchorSemanticHypothesisId"].as_str().is_some_and(|id|selected_h.contains(id))){
             for p in &projected{
                 stop(c)?;if local==0{deferred+=1;break;}local-=1;
-                if let Some(mapping)=map_event(scene,p,f,&selected,&live,&mut local){mappings.push(mapping);}
+                match map_event(scene,p,f,&selected,&live,&mut local,c)?{
+                    Some(MappingAttempt::Resolved(mapping))=>mappings.push(mapping),
+                    Some(MappingAttempt::Unresolved(witness))=>{
+                        if let Some(id)=f["actualConditionalSourceSemanticEventId"].as_str(){unresolved_sources.insert(id.to_owned());}
+                        unresolved_projected.insert(p.id.clone());
+                        let row=json!({"actualSceneInterpretationId":wid,"actualConditionalEventMappingQualified":false,"actualOriginalCrossModalNativeEventMapping":witness});
+                        let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);
+                        if native_bytes.saturating_add(cost)<=memory{native_bytes+=cost;mapping_rows.push(row);}else{deferred+=1;}
+                    },None=>{}
+                }
             }
         }
         // A single original attributed event cannot be attached to several
         // competing observed event occurrences by traversal order.
         let mut counts=BTreeMap::<String,BTreeSet<String>>::new();for m in &mappings{counts.entry(m.source_event.clone()).or_default().insert(m.projected.clone());}
-        let mut projected_meanings=BTreeMap::<String,BTreeSet<String>>::new();for m in &mappings{projected_meanings.entry(m.projected.clone()).or_default().insert(fingerprint(&(&m.example.native_predicate,m.example.negative,&m.roles)));}
+        let mut projected_meanings=BTreeMap::<String,BTreeSet<String>>::new();for m in &mappings{projected_meanings.entry(m.projected.clone()).or_default().insert(fingerprint(&(&m.native_predicate,m.negative,&m.roles)));}
         let mut unique=BTreeMap::<String,Mapping>::new();let mut interpreted=BTreeSet::new();
         for m in mappings{
-            let qualified=counts.get(&m.source_event).is_some_and(|v|v.len()==1)&&projected_meanings.get(&m.projected).is_some_and(|v|v.len()==1)&&local>0;
+            let qualified=counts.get(&m.source_event).is_some_and(|v|v.len()==1)&&projected_meanings.get(&m.projected).is_some_and(|v|v.len()==1)&&local>0&&!unresolved_sources.contains(&m.source_event)&&!unresolved_projected.contains(&m.projected);
             let row=json!({"actualSceneInterpretationId":wid,"actualConditionalEventMappingQualified":qualified,"actualOriginalCrossModalNativeEventMapping":m.witness});
             let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);
             if native_bytes.saturating_add(cost)>memory{deferred+=1;continue;}
             native_bytes+=cost;mapping_rows.push(row);
             if !qualified{continue;}
             let p=index[m.projected.as_str()];
-            let witness=json!({"actualNativeCrossModalOriginalEventMeaningGrounding":m.witness,"actualNativeCrossModalEventConceptExampleId":m.example.identity,"actualOriginalProjectedEventOccurrenceId":p.id,"conditionalOriginalEventMeaningNotPhysicalEvent":true});
-            offer(&mut out,wid,&p.scope,atom("event_relation",vec![json!(p.id),json!(m.example.native_predicate)],m.example.negative),m.refs.clone(),witness.clone());
+            let witness=json!({"actualNativeCrossModalOriginalEventMeaningGrounding":m.witness,"actualNativeCrossModalEventConceptExampleId":m.example.as_ref().map(|e|&e.identity),"actualOriginalProjectedEventOccurrenceId":p.id,"conditionalOriginalEventMeaningNotPhysicalEvent":true});
+            offer(&mut out,wid,&p.scope,atom("event_relation",vec![json!(p.id),json!(m.native_predicate)],m.negative),m.refs.clone(),witness.clone());
             for(role,target)in &m.roles{offer(&mut out,wid,&p.scope,atom("event_argument",vec![json!(p.id),json!(role),json!(target)],false),m.refs.clone(),witness.clone());}
             interpreted.insert(p.id.clone());
-            fresh.entry(m.example.identity.clone()).or_insert_with(||(m.example.clone(),BTreeSet::new())).1.insert(wid.into());
+            if let Some(e)=&m.example{fresh.entry(e.identity.clone()).or_insert_with(||(e.clone(),BTreeSet::new())).1.insert(wid.into());}
             unique.insert(m.source_event.clone(),m);
         }
         // Use only *prior* independently acquired original examples, never
         // the current interpretation for both schema creation and transfer.
-        for p in projected.iter().filter(|p|!interpreted.contains(&p.id)&&!projected_meanings.contains_key(&p.id)){
+        for p in projected.iter().filter(|p|!interpreted.contains(&p.id)&&!projected_meanings.contains_key(&p.id)&&!unresolved_projected.contains(&p.id)){
             if local==0{deferred+=1;break;}local-=1;
             let sig=signature(p);let Some(patterns)=generalizations(p,&prior,&mut local,c)?else{deferred+=1;break;};if patterns.is_empty(){continue;}
             let exact=patterns.iter().filter(|(_,_,_,examples,proof)|proof["actualOriginalCompetingEventMeaningExamples"].as_array().is_some_and(Vec::is_empty)&&examples.iter().filter(|e|e.signature==sig).any(|a|examples.iter().filter(|e|e.signature==sig).any(|b|independent(a,b)))).collect::<Vec<_>>();
             let chosen=if exact.is_empty(){patterns.iter().collect::<Vec<_>>()}else{exact};
-            let outcomes=chosen.iter().map(|(p,n,m,_,_)|fingerprint(&(p,n,m))).collect::<BTreeSet<_>>();
+            let outcomes=chosen.iter().map(|(p,n,m,_,proof)|fingerprint(&(p,n,m,&proof["actualRequiredNativeParticipantCoReferenceClasses"]))).collect::<BTreeSet<_>>();
             let unique_unopposed=outcomes.len()==1&&chosen.iter().all(|(_,_,_,_,proof)|proof["actualOriginalCompetingEventMeaningExamples"].as_array().is_some_and(Vec::is_empty));
             let alternatives=patterns.iter().map(|(pred,neg,_,_,proof)|json!({"actualConditionalNativeEventPredicate":pred,"actualConditionalNativeEventNegativePolarity":neg,"actualIndependentSourceAcquiredEventPattern":proof})).collect::<Vec<_>>();
             let row=json!({"actualSceneInterpretationId":wid,"actualOriginalCurrentProjectedEventOccurrenceId":p.id,"actualOriginalProjectedEventStructuralSignature":sig,"actualCompetingIndependentSourceEventConcepts":alternatives,"conditionalNewIndependentSourceEventMeaningQualified":unique_unopposed,"physicalActionOrCauseEstablished":false});

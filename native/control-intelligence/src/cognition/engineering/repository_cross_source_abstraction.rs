@@ -5,6 +5,7 @@
 //! shared mechanism with the ordinary native grammar. Original target fit or
 //! independent labels never supply these prior source observations.
 use super::*;
+#[path="repository_structural_source_lenses.rs"] mod structural_lenses;
 
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|v|v.is_ascii_hexdigit())}
 fn pins(v:&Value,out:&mut BTreeSet<String>,depth:usize){if depth>12{return;}match v{
@@ -69,16 +70,189 @@ impl ProbeCache{fn run(&mut self,d:&Donor,input:&Value,b:&mut Budget,c:&AtomicBo
 fn observe(a:&Donor,z:&Donor,alignment:&Alignment,seeds:impl Iterator<Item=usize>,excluded:&BTreeSet<String>,limit:usize,cache:&mut ProbeCache,b:&mut Budget,c:&AtomicBool)->Result<Vec<Observation>,String>{let mut seen=excluded.clone();let mut rows=vec![];for seed in seeds{if rows.len()>=limit{break;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source abstraction observation".into());}let Some(input)=probe(alignment,seed)else{continue;};if !seen.insert(input.to_string()){continue;}let mut results=vec![];for (i,d)in [a,z].iter().enumerate(){let actual=mapped(alignment,&input,i).ok_or("E_INTEGRITY: source alignment input projection")?;let fields=json!({"kind":"record","fields":d.names.iter().cloned().collect::<BTreeMap<_,_>>(),"additional":false});if !source_projection::matches_value_shape(&fields,&actual)?{break;}match cache.run(d,&actual,b,c)?{Some(v)=>results.push(v),None=>break,}}
  if results.len()==2{rows.push(Observation{input,outputs:[results[0]["output"].clone(),results[1]["output"].clone()],receipts:[results[0]["receipt"].clone(),results[1]["receipt"].clone()]});}}
  Ok(rows)}
+// A structural correspondence chosen among permutations needs evidence
+// that independently changes each nonconstant source role. Correlated
+// seed-only probes may leave a wrong mapping observationally invisible.
+fn singleton_shape(shape:&Value)->bool{
+ match shape["kind"].as_str(){
+    Some("null")=>true,Some("integer")=>shape["minimum"].is_i64()&&shape["minimum"]==shape["maximum"],Some("unsignedInteger")=>shape["minimum"].is_u64()&&shape["minimum"]==shape["maximum"],
+    Some("array")=>shape["length"].as_u64()==Some(0)||shape["length"].is_u64()&&singleton_shape(&shape["items"]),
+    Some("record")=>shape["additional"]!=true&&shape["fields"].as_object().is_some_and(|f|f.iter().all(|(k,v)|!source_projection::record_field_optional(shape,k)&&singleton_shape(v))),
+    _=>false
+ }
+}
+fn coordinate_coverage(alignment:&Alignment,inputs:&[Value])->Option<Value>{
+ let mut covered=vec![];
+ for(role,_,_,shape)in &alignment.fields{
+    if singleton_shape(shape){covered.push(json!({"abstractRole":role,"actualOriginalTypeIsSingleton":true}));continue;}
+    let mut groups=BTreeMap::<String,usize>::new();let mut pair=None;
+    for(i,v)in inputs.iter().enumerate(){let fields=v.as_object()?;
+        let key=json!(fields.iter().filter(|(k,_)|*k!=role).collect::<BTreeMap<_,_>>()).to_string();
+        if let Some(old)=groups.get(&key){if inputs[*old].get(role)!=v.get(role){pair=Some((*old,i));break;}}else{groups.insert(key,i);}
+    }
+    let(before,after)=pair?;
+    covered.push(json!({"abstractRole":role,"actualOriginalTypeIsSingleton":false,"actualFirstDistinctOriginalProbeOrdinal":before,"actualSecondDistinctOriginalProbeOrdinal":after,"allOtherOriginalInputRoleValuesUnchanged":true}));
+ }
+ Some(json!(covered))
+}
+fn finite_cardinality(shape:&Value)->Option<u128>{
+ match shape["kind"].as_str()?{
+    "null"=>Some(1),"boolean"=>Some(2),
+    "integer"=>{let low=shape["minimum"].as_i64().unwrap_or(i64::MIN)as i128;let high=shape["maximum"].as_i64().unwrap_or(i64::MAX)as i128;u128::try_from(high-low+1).ok()},
+    "unsignedInteger"=>{let low=shape["minimum"].as_u64().unwrap_or(0)as i128;let high=shape["maximum"].as_u64().unwrap_or(u64::MAX)as i128;u128::try_from(high-low+1).ok()},
+    "array"=>{let size=shape["length"].as_u64()?;if size==0{return Some(1);}finite_cardinality(&shape["items"])?.checked_pow(u32::try_from(size).ok()?)},
+    "record"=>{if shape["additional"]==true{return None;}shape["fields"].as_object()?.iter().try_fold(1u128,|size,(k,v)|{if source_projection::record_field_optional(shape,k){return None;}size.checked_mul(finite_cardinality(v)?)})},
+    _=>None
+ }
+}
+fn structural_sample(shape:&Value,seed:usize,remaining:&mut usize)->Option<Value>{
+ if *remaining==0{return None;}*remaining-=1;
+ match shape["kind"].as_str()?{
+    "integer"|"unsignedInteger" if seed>=15=>{
+       let(low,high)=if shape["kind"]=="unsignedInteger"{(shape["minimum"].as_u64().unwrap_or(0)as i128,shape["maximum"].as_u64().unwrap_or(u64::MAX)as i128)}else{(shape["minimum"].as_i64().unwrap_or(i64::MIN)as i128,shape["maximum"].as_i64().unwrap_or(i64::MAX)as i128)};if high<low{return None;}
+       let width=u128::try_from(high-low+1).ok()?;
+       let small=if seed%2==0{seed as i128}else{-(seed as i128)};
+       let candidate=if seed%3==0{let residue=(seed as u128).wrapping_mul(11400714819323198485u128)%width;low+i128::try_from(residue).ok()?}else{small.clamp(low,high)};
+       if shape["kind"]=="unsignedInteger"{Some(json!(u64::try_from(candidate).ok()?))}else{Some(json!(i64::try_from(candidate).ok()?))}
+    },
+    "number" if seed>=12=>Some(json!((if seed%2==0{seed as f64}else{-(seed as f64)})/4.0)),
+    "string" if seed>=12=>Some(json!(format!("source-probe-{seed}"))),
+    "array"=>{let n=shape["length"].as_u64().map(usize::try_from).transpose().ok()?.unwrap_or(seed%5);if n>*remaining{return None;}
+       Some(Value::Array((0..n).map(|i|structural_sample(&shape["items"],seed.wrapping_mul(3).wrapping_add(i*7+1),remaining)).collect::<Option<Vec<_>>>()?))},
+    "record"=>Some(Value::Object(shape["fields"].as_object()?.iter().enumerate().map(|(i,(k,t))|Some((k.clone(),structural_sample(t,seed.wrapping_mul(5+i*2).wrapping_add(i+1),remaining)?))).collect::<Option<serde_json::Map<String,Value>>>()?)),
+    _=>sample(shape,seed,0)
+ }
+}
+fn coordinate_probe(alignment:&Alignment,seed:usize,role_index:Option<usize>,memory:u64)->Option<Value>{
+ let mut remaining=(memory/512).min(usize::MAX as u64)as usize;
+ let mut value=BTreeMap::new();
+ for(i,(key,_,_,shape))in alignment.fields.iter().enumerate(){
+    let base_seed=seed.wrapping_mul(1+i*2).wrapping_add(i*i+1);
+    let initial=structural_sample(shape,base_seed,&mut remaining)?;
+    let v=if role_index==Some(i){
+        let mut alternative=None;
+        // Exact finite typed probes are derived, not additional guessed
+        // source values. Try alternate source-native type representatives.
+        for offset in 1..=16{let mut room=remaining;if let Some(next)=structural_sample(shape,base_seed.wrapping_add(offset),&mut room){if next!=initial{alternative=Some(next);remaining=room;break;}}}
+        alternative?
+    }else{initial};
+    value.insert(key.clone(),v);
+ }
+ Some(json!(value))
+}
+fn observe_coordinates(a:&Donor,z:&Donor,alignment:&Alignment,start:usize,excluded:&BTreeSet<String>,minimum:usize,cache:&mut ProbeCache,b:&mut Budget,c:&AtomicBool)->Result<Vec<Observation>,String>{
+ let mut seen=excluded.clone();let mut rows=vec![];let mut seed=start;let memory=b.memory_limit()/8;
+ let cardinality=alignment.fields.iter().try_fold(1u128,|size,(_,_,_,shape)|size.checked_mul(finite_cardinality(shape)?));
+ if coordinate_probe(alignment,start,None,memory).is_none(){return Ok(rows);}
+ let active=alignment.fields.iter().enumerate().filter(|(_,r)|!singleton_shape(&r.3)).map(|(i,_)|i).collect::<Vec<_>>();
+ // Each incomplete physical grant resumes the exact existing probe cache.
+ // The next traversal may reopen those inputs and continue toward a full
+ // coordinate coverage witness without opening independent target labels.
+ loop{
+    if cache.remaining==0||cardinality.is_some_and(|n|seen.len()as u128>=n){return Ok(rows);}
+    if c.load(Ordering::Acquire){return Err("E_CANCELLED: native structural original role probes".into());}
+    for role in std::iter::once(None).chain(active.iter().copied().map(Some)){
+       if cache.remaining==0{return Ok(rows);}b.spend(1,1)?;
+       let Some(input)=coordinate_probe(alignment,seed,role,memory)else{continue;};
+       if !seen.insert(input.to_string()){continue;}
+       let mut results=vec![];
+       for (i,d)in [a,z].iter().enumerate(){
+          let actual=mapped(alignment,&input,i).ok_or("E_INTEGRITY: exact structural source input role projection")?;
+          let fields=json!({"kind":"record","fields":d.names.iter().cloned().collect::<BTreeMap<_,_>>(),"additional":false});
+          if !source_projection::matches_value_shape(&fields,&actual)?{break;}
+          match cache.run(d,&actual,b,c)?{Some(v)=>results.push(v),None=>break}
+       }
+       if results.len()==2{
+          rows.push(Observation{input,outputs:[results[0]["output"].clone(),results[1]["output"].clone()],receipts:[results[0]["receipt"].clone(),results[1]["receipt"].clone()]});
+          if rows.len()>=minimum&&coordinate_coverage(alignment,&rows.iter().map(|r|r.input.clone()).collect::<Vec<_>>()).is_some(){return Ok(rows);}
+       }
+    }
+    seed=seed.checked_add(1).ok_or("E_RESOURCE: native structural source probe ordinal")?;
+ }
+}
 fn assess(p:&Value,alignment:&Alignment,vars:&[Variation],rows:&[Observation],b:&mut Budget,c:&AtomicBool)->Result<Option<Vec<Value>>,String>{let mut reports=vec![];for row in rows{for side in 0..2{let input=varied_input(&row.input,vars,side);let actual=match b.run(p,&input,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)};if actual["output"]!=row.outputs[side]{return Ok(None);}reports.push(json!({"actualSourcePairIndex":side,"anonymousSourceProbe":row.input,"actualOriginalSourceInput":mapped(alignment,&row.input,side),"actualOriginalSourceOutput":row.outputs[side],"actualOriginalSourceNativeReceipt":row.receipts[side],"actualAbstractionInput":input,"actualAbstractionOutput":actual["output"],"actualAbstractionNativeReceipt":actual["receipt"],"matched":true}));}}Ok(Some(reports))}
 fn donor(artifact:&Value)->Result<Donor,String>{let body=&artifact["body"];let id=nonempty(artifact,"digest")?;if artifact["digest"]!=digest("control.cross-source-executable-abstraction",body)?||body["schema"]!="asterion.control.cross-source-executable-abstraction/1"||body["actualSourceDerivedReservedReplayMatched"]!=true||body["actualIndependentOriginalTargetMeaningEstablished"]!=false||body["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact native source abstraction evidence changed".into());}let program=body["program"].clone();analysis::pure_closed(&program)?;let pin=digest("control.target-source-program",&program)?;if body["frozenProgramDigest"]!=pin{return Err("E_INTEGRITY: exact frozen source abstraction program changed".into());}
- let names=body["inputShape"]["fields"].as_object().ok_or("E_SCOPE: actual source abstraction interface")?.iter().map(|(k,s)|(k.clone(),s.clone())).collect();let root=format!("native-cross-source-abstraction:{id}");let symbol=format!("shared_source_relation_{}",&id[..16]);let(link,entry)=mechanism_linker::link(&program,&format!("repository-cross-source:{id}"))?;Ok(Donor{root,symbol,language:"native-cross-source-abstraction".into(),program,names,return_shape:body["outputShape"].clone(),source_binding:json!({"actualCrossSourceAbstractionDigest":id,"originalSourceEvidence":body["sourceImplementations"],"actualAuxiliaryOriginalSourceMechanisms":body["auxiliaryOriginalMechanisms"],"actualSourceRoleAlignment":body["sourceRoleAlignment"],"actualTypedVariationRoles":body["variationRoles"],"actualSourceDerivedIndependentProbeQualification":body["actualSourceDerivedReservedReplayMatched"],"actualIndependentOriginalTargetMeaningEstablished":false,"externalEffectsAuthorized":false}),link,entry,pin})}
+ let names=body["inputShape"]["fields"].as_object().ok_or("E_SCOPE: actual source abstraction interface")?.iter().map(|(k,s)|(k.clone(),s.clone())).collect();let root=format!("native-cross-source-abstraction:{id}");let symbol=format!("shared_source_relation_{}",&id[..16]);let(link,entry)=mechanism_linker::link(&program,&format!("repository-cross-source:{id}"))?;let mut source_binding=json!({"actualCrossSourceAbstractionDigest":id,"originalSourceEvidence":body["sourceImplementations"],"actualAuxiliaryOriginalSourceMechanisms":body["auxiliaryOriginalMechanisms"],"actualSourceRoleAlignment":body["sourceRoleAlignment"],"actualTypedVariationRoles":body["variationRoles"],"actualSourceDerivedIndependentProbeQualification":body["actualSourceDerivedReservedReplayMatched"],"actualIndependentOriginalTargetMeaningEstablished":false,"externalEffectsAuthorized":false});
+ if body["actualOriginalStructuralSourceLens"].is_object(){source_binding["actualOriginalStructuralSourceLens"]=body["actualOriginalStructuralSourceLens"].clone();}
+ Ok(Donor{root,symbol,language:"native-cross-source-abstraction".into(),program,names,return_shape:body["outputShape"].clone(),source_binding,link,entry,pin})}
 /// A bounded separate native acquisition tranche cannot consume the current
 /// objective's entire remaining synthesis grant. All actual consumed native
 /// work is charged back to the original parent budget exactly once.
 pub(super) fn acquire(q:&Value,donors:&[Donor],capacity:usize,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Donor>,Vec<Value>,Value),String>{
  if capacity==0||donors.len()<2||q["grant"]["disableCrossSourceAbstractionAcquisition"]==true{return Ok((vec![],vec![],Value::Null));}
- let receipt=b.receipt();let steps=q["grant"]["steps"].as_u64().unwrap_or(100000).saturating_sub(receipt["nativeSteps"].as_u64().unwrap_or(0))/8;let primitive=q["grant"]["primitiveWork"].as_u64().unwrap_or(10_000_000).saturating_sub(receipt["nativePrimitiveWork"].as_u64().unwrap_or(0))/8;if steps<512||primitive<16384{return Ok((vec![],vec![],json!({"actualCrossSourceAbstractionAcquisitionUnresolved":"remaining native acquisition grant insufficient"})));}
- let mut task=q.clone();if !task["grant"].is_object(){task["grant"]=json!({});}task["grant"]["steps"]=json!(steps);task["grant"]["primitiveWork"]=json!(primitive);let mut child=Budget::new(&task)?;let result=acquire_under_grant(&task,donors,capacity,&mut child,c);let used=child.receipt();b.spend(used["nativeSteps"].as_u64().unwrap_or(0),used["nativePrimitiveWork"].as_u64().unwrap_or(0))?;match result{Ok((ds,artifacts,mut report))=>{if report.is_object(){report["actualBoundedNativeAcquisitionReceipt"]=used;}Ok((ds,artifacts,report))},Err(e)=>Err(e)}
+ let corpus=digest("control.cross-source-discovery.original-source-corpus",&json!(donors.iter().map(identity).collect::<Vec<_>>()))?;
+ let supplied=&q["crossSourceAbstractionCheckpoint"];
+ let combined=supplied["body"]["schema"]=="asterion.control.cross-source-combined-discovery-cursor/1";
+ let mut old_cursor=supplied.clone();let mut lens_cursor=Value::Null;let mut legacy_complete=false;let mut saved_legacy=vec![];let mut lens_complete=false;let mut saved_lens=vec![];
+ if combined{
+    let body=&supplied["body"];
+    if supplied["digest"]!=digest("control.cross-source-combined-discovery.cursor",body)?||body["originalSourceCorpusDigest"]!=corpus||body["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact combined native source abstraction continuation changed".into());}
+    old_cursor=body["originalSourceDiscoveryCheckpoint"].clone();lens_cursor=body["structuralSourceLensCheckpoint"].clone();
+    legacy_complete=body["actualOriginalSourceDiscoveryComplete"]==true;lens_complete=body["actualStructuralLensDiscoveryComplete"]==true;
+    saved_legacy=body["actualRetainedOriginalSourceArtifacts"].as_array().cloned().ok_or("E_INTEGRITY: exact combined retained original source artifacts")?;
+    saved_lens=body["actualRetainedStructuralLensArtifacts"].as_array().cloned().ok_or("E_INTEGRITY: exact combined retained source lens artifacts")?;
+ }
+ let steps=b.remaining_steps()/8;let primitive=b.remaining_primitive()/8;
+ if steps<512||primitive<16384{return Ok((vec![],vec![],json!({"actualCrossSourceAbstractionAcquisitionUnresolved":"remaining native acquisition grant insufficient","crossSourceAbstractionCheckpoint":supplied})));}
+ let mut task=q.clone();if !task["grant"].is_object(){task["grant"]=json!({});}task["grant"]["steps"]=json!(steps);task["grant"]["primitiveWork"]=json!(primitive);
+ task["crossSourceAbstractionCheckpoint"]=old_cursor;
+ let mut child=Budget::new(&task)?;
+ let lens_possible=!lens_complete&&donors.iter().enumerate().any(|(i,a)|donors.iter().skip(i+1).any(|z|disjoint(a,z)&&(a.names.len()!=z.names.len()||common_output(&a.return_shape,&z.return_shape,0).is_none()||
+       a.names.iter().any(|(_,t)|!z.names.iter().any(|(_,s)|shape_intersection(t,s,0).is_some()))||
+       z.names.iter().any(|(_,t)|!a.names.iter().any(|(_,s)|shape_intersection(t,s,0).is_some())))));
+ let legacy_capacity=if lens_possible&&capacity>1{capacity-1}else{capacity};
+ let legacy=if legacy_complete{
+    match reopen(&json!(saved_legacy),donors,&mut child,c){
+        Ok(ds)=>Ok((ds,saved_legacy.clone(),json!({"actualRetainedOriginalSourceAbstractionsReopened":true,"crossSourceAbstractionCheckpoint":Value::Null}))),
+        Err(e)if e.starts_with("E_RESOURCE")=>Ok((vec![],saved_legacy.clone(),json!({"actualRetainedOriginalSourceAbstractionsRenewalRequired":e,"crossSourceAbstractionCheckpoint":Value::Null}))),
+        Err(e)=>Err(e)
+    }
+ }else{acquire_under_grant(&task,donors,legacy_capacity,&mut child,c)};
+ let legacy_used=child.receipt();b.settle_investigation(&child)?;
+ let (mut admitted,legacy_artifacts,mut report)=legacy?;
+ if !report.is_object(){report=json!({});}
+ let old_cursor=report["crossSourceAbstractionCheckpoint"].clone();
+ legacy_complete=old_cursor.is_null();
+ let legacy_reopen_pending=report["actualRetainedOriginalSourceAbstractionsRenewalRequired"].is_string();
+ let remaining_capacity=capacity.saturating_sub(legacy_artifacts.len());
+ // Continue the same source-abstraction path for differently grouped
+ // structural records that the original top-level typed alignment cannot
+ // admit. Isolate real acquisition computation from the target task.
+ let lens_trial=if lens_complete{
+    match b.investigation_slice(8){
+        Ok(mut child)=>{let r=reopen(&json!(saved_lens),donors,&mut child,c);let used=child.receipt();b.settle_investigation(&child)?;
+            match r{Ok(ds)=>Ok((ds,saved_lens.clone(),json!({"actualStructuralSourceLensArtifactsReopened":true,"actualStructuralSourceLensSearchIncomplete":false,"actualResourceReceipt":used,"structuralSourceLensCheckpoint":Value::Null}))),Err(e)=>Err(e)}},
+        Err(e)=>Err(e)
+    }
+ }else if remaining_capacity>0{
+    match b.investigation_slice(8){
+        Ok(mut child)=>{let result=structural_lenses::acquire(q,donors,remaining_capacity,&lens_cursor,&mut child,c);let used=child.receipt();b.settle_investigation(&child)?;
+            result.map(|(ds,artifacts,mut r)|{if r.is_object(){r["actualResourceReceipt"]=used;}(ds,artifacts,r)})},
+        Err(e)=>Err(e)
+    }
+ }else{Ok((vec![],saved_lens.clone(),json!({"actualStructuralSourceLensSearchIncomplete":true,"actualNativeSourceRoleCapacityRenewalRequired":true,"structuralSourceLensCheckpoint":lens_cursor})))};
+ let previously_lens_complete=lens_complete;
+ let (lens_donors,lens_artifacts,lens_report)=match lens_trial{
+    Ok(r)=>r,
+    Err(e)if e.starts_with("E_RESOURCE")=>(vec![],saved_lens,json!({"actualStructuralSourceLensRenewalRequired":e,"actualStructuralSourceLensSearchIncomplete":!previously_lens_complete,"actualStructuralSourceLensReopenPending":previously_lens_complete,"structuralSourceLensCheckpoint":lens_cursor})),
+    Err(e)=>return Err(e)
+ };
+ let lens_cursor=lens_report["structuralSourceLensCheckpoint"].clone();
+ lens_complete=lens_report["actualStructuralSourceLensSearchIncomplete"]!=true&&lens_cursor.is_null();
+ admitted.extend(lens_donors);
+ let mut artifacts=legacy_artifacts.clone();artifacts.extend(lens_artifacts.iter().cloned());
+ let pending=if !legacy_complete||!lens_complete||legacy_reopen_pending||lens_report["actualStructuralSourceLensReopenPending"]==true{
+    let body=json!({"schema":"asterion.control.cross-source-combined-discovery-cursor/1","originalSourceCorpusDigest":corpus,
+      "originalSourceDiscoveryCheckpoint":old_cursor,"actualOriginalSourceDiscoveryComplete":legacy_complete,"actualRetainedOriginalSourceArtifacts":if legacy_complete{legacy_artifacts}else{vec![]},
+      "structuralSourceLensCheckpoint":lens_cursor,"actualStructuralLensDiscoveryComplete":lens_complete,"actualRetainedStructuralLensArtifacts":if lens_complete{lens_artifacts}else{vec![]},"externalEffectsAuthorized":false});
+    b.memory(&body)?;json!({"digest":digest("control.cross-source-combined-discovery.cursor",&body)?,"body":body})
+ }else{Value::Null};
+ report["actualBoundedNativeAcquisitionReceipt"]=legacy_used;
+ report["actualStructuralSourceLensAcquisition"]=lens_report;
+ report["actualAdmittedExecutableAbstractionCount"]=json!(admitted.len());
+ report["actualSourceRoleSearchIncomplete"]=json!(!legacy_complete||!lens_complete||legacy_reopen_pending||report["actualStructuralSourceLensAcquisition"]["actualStructuralSourceLensReopenPending"]==true);
+ report["crossSourceAbstractionCheckpoint"]=pending;
+ Ok((admitted,artifacts,report))
 }
 fn acquire_under_grant(q:&Value,donors:&[Donor],capacity:usize,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Donor>,Vec<Value>,Value),String>{if capacity==0||donors.len()<2||q["grant"]["disableCrossSourceAbstractionAcquisition"]==true{return Ok((vec![],vec![],Value::Null));}
  let mut pairs=vec![];for i in 0..donors.len(){for j in i+1..donors.len(){let a=&donors[i];let z=&donors[j];if !disjoint(a,z)||a.names.len()!=z.names.len()||common_output(&a.return_shape,&z.return_shape,0).is_none(){continue;}let score=a.names.iter().filter(|(name,t)|z.names.iter().any(|(n,s)|n==name&&shape_intersection(t,s,0).is_some())).count();pairs.push((usize::from(a.language!=z.language),score,i,j));}}
@@ -89,14 +263,20 @@ fn acquire_under_grant(q:&Value,donors:&[Donor],capacity:usize,b:&mut Budget,c:&
  if pending_alignment.is_some(){for row in checkpoint["body"]["pendingProbeRows"].as_array().into_iter().flatten(){let source=nonempty(row,"sourceProgramDigest")?;let input=nonempty(row,"inputJson")?;if pairs.get(pair_index).is_none_or(|(_,_,i,j)|source!=donors[*i].pin&&source!=donors[*j].pin)||serde_json::from_str::<Value>(&input).is_err(){return Err("E_INTEGRITY: pending source abstraction observation identity".into());}cache.rows.insert((source,input),row.get("nativeOutcome").filter(|v|!v.is_null()).cloned());}}
  'pairs:while pair_index<pairs.len()&&artifacts.len()<max&&work>0&&cache.remaining>0{let (_,_,i,j)=pairs[pair_index];let a=&donors[i];let z=&donors[j];
  while !cursor.done||pending_alignment.is_some(){if cache.remaining==0||work==0||serde_json::to_vec(&viable).map_err(|e|e.to_string())?.len()as u64>memory/8{break 'pairs;}let alignment=match pending_alignment.take(){Some(a)=>a,None=>match next_alignment(a,z,&mut cursor,&mut work,b,c)?{Some(a)=>a,None=>{if cursor.done{break;}else{break 'pairs;}}}};let align_retry=alignment.clone();let result=(||->Result<Option<Value>,String>{let fuel=(work.min(memory/128)).max(1)as usize;let normal_a=normalized(a,&alignment,0,fuel);let normal_z=normalized(z,&alignment,1,fuel);let mut anti=Anti{vars:vec![],shared:0,fuel};let shared=normal_a.as_ref().zip(normal_z.as_ref()).and_then(|(a,z)|anti.unify(a,z,0)).filter(|_|anti.shared>=2);
- let rows=observe(a,z,&alignment,0..18,&BTreeSet::new(),5,&mut cache,b,c)?;if rows.len()<3||rows.iter().flat_map(|r|r.outputs.iter().map(Value::to_string)).collect::<BTreeSet<_>>().len()<2{return Ok(None);}
+ let require_coordinates=q["actualStructuralSourceLensRequiresCoordinateCoverage"]==true;
+ let rows=if require_coordinates{observe_coordinates(a,z,&alignment,0,&BTreeSet::new(),3,&mut cache,b,c)?}else{observe(a,z,&alignment,0..18,&BTreeSet::new(),5,&mut cache,b,c)?};
+ let coordinate_fit=if require_coordinates{let Some(v)=coordinate_coverage(&alignment,&rows.iter().map(|r|r.input.clone()).collect::<Vec<_>>())else{return Ok(None);};v}else{Value::Null};
+ if rows.len()<3||rows.iter().flat_map(|r|r.outputs.iter().map(Value::to_string)).collect::<BTreeSet<_>>().len()<2{return Ok(None);}
  let mut mechanism=Value::Null;let mut auxiliary_original_mechanisms=vec![];let mut vars=vec![];let mut route=Value::Null;let mut development_replay=None;
  if let Some(body)=shared{let p=program(body,&BTreeMap::new());if analysis::pure_closed(&p).is_ok(){if let Some(replay)=assess(&p,&alignment,&anti.vars,&rows,b,c)?{development_replay=Some(replay);mechanism=p;vars=anti.vars;route=json!({"kind":"source-structural-semantic-anti-unification","preservedInteriorOperationCount":anti.shared,"abstractedTypedSourceLiteralRelations":vars.len(),"differentSourceLexicalAndCallStructuresNormalized":true});}}}
  if mechanism.is_null()&&rows.iter().all(|r|r.outputs[0]==r.outputs[1]){let ins=rows.iter().map(|r|r.input.clone()).collect::<Vec<_>>();let outs=rows.iter().map(|r|r.outputs[0].clone()).collect::<Vec<_>>();let mut task=q.clone();for key in ["actualUnifiedExperienceDeficiency","hostOriginalUnifiedExperienceDeficiencyRevalidated","independentEvaluationDocument","independentEffectWorkflowDocument"]{if let Some(o)=task.as_object_mut(){o.remove(key);}}task["sourceRoot"]=json!(format!("source-equivalence-construction:{}:{}",a.pin,z.pin));task["grant"]["maxSharedTypedSynthesisSteps"]=json!(q["grant"]["maxSharedTypedSynthesisSteps"].as_u64().unwrap_or(1024));let mut auxiliary:Vec<Donor>=vec![];for d in donors{if disjoint(a,d)&&disjoint(z,d)&&auxiliary.iter().all(|other|disjoint(other,d)){auxiliary.push(d.clone());}}let term=repository_shared_synthesis_kernel::search(&ins,&outs,&auxiliary,&task,"Construct the common executable input-output relation observed from distinct original source implementations",b,c)?;if let Some(t)=term.filter(|t|!t.ambiguous){let mut defs=BTreeMap::new();for i in &t.sources{for(k,v)in &auxiliary[*i].link{if defs.insert(k.clone(),v.clone()).is_some_and(|old|old!=*v){return Err("E_INTEGRITY: independent auxiliary source callable collision".into());}}}let p=program(t.code,&defs);if analysis::pure_closed(&p).is_ok(){if let Some(replay)=assess(&p,&alignment,&[],&rows,b,c)?{development_replay=Some(replay);mechanism=p;auxiliary_original_mechanisms=auxiliary.iter().map(identity).collect();route=json!({"kind":"independent-common-typed-program-synthesis-from-different-source-implementations","actualNativeSynthesis":t.description,"actualAuxiliaryOriginalSourceOperatorCallsReused":!t.sources.is_empty(),"originalComparedSourceOperatorCallsReused":false});}}}}
  if mechanism.is_null(){gaps.push(json!({"actualOriginalSourceImplementations":[identity(a),identity(z)],"actualTypedRoleAlignment":map_report(&alignment),"actualDifferingSourceMechanismStructure":normal_a!=normal_z,"actualCommonObservedBehavior":rows.iter().all(|r|r.outputs[0]==r.outputs[1]),"actualOriginalSourceMechanismAbstractionUnresolved":true,"requiredNativeSemanticAcquisition":"new typed executable operator or common structural relation","actualCurrentObjectiveHoldoutUsed":false}));return Ok(None);}
  let development=development_replay.ok_or("E_INTEGRITY: actual source abstraction development replay absent")?;let excluded=rows.iter().map(|r|r.input.to_string()).collect::<BTreeSet<_>>();let frozen=digest("control.target-source-program",&mechanism)?;
- let reserved=observe(a,z,&alignment,19..43,&excluded,4,&mut cache,b,c)?;if reserved.len()<2{return Ok(None);}let Some(reserved_replay)=assess(&mechanism,&alignment,&vars,&reserved,b,c)?else{return Ok(None);};let mut fields=alignment.fields.iter().map(|(r,_,_,t)|(r.clone(),t.clone())).collect::<BTreeMap<_,_>>();for v in &vars{fields.insert(v.role.clone(),v.shape.clone());}let Some(output_shape)=common_output(&a.return_shape,&z.return_shape,0)else{return Ok(None);};
- let body=json!({"schema":"asterion.control.cross-source-executable-abstraction/1","sourceImplementations":[identity(a),identity(z)],"auxiliaryOriginalMechanisms":auxiliary_original_mechanisms,"sourceRoleAlignment":map_report(&alignment),"variationRoles":vars.iter().map(|v|json!({"abstractRole":v.role,"shape":v.shape,"firstOriginalSourceLiteral":v.first,"secondOriginalSourceLiteral":v.second})).collect::<Vec<_>>(),"actualNormalizedSourceProgramDigests":[normal_a.as_ref().map(|v|digest("control.source-abstraction.normalized",v)).transpose()?,normal_z.as_ref().map(|v|digest("control.source-abstraction.normalized",v)).transpose()?],"actualConstructionRoute":route,"program":mechanism,"frozenProgramDigest":frozen,"inputShape":{"kind":"record","fields":fields,"additional":false},"outputShape":output_shape,"sourceDevelopmentReplay":development,"sourceDerivedReservedReplay":reserved_replay,"actualSourceDerivedReservedReplayMatched":true,"reservedSourceInputsAreIndependentOriginalTargetAcceptance":false,"actualIndependentOriginalTargetMeaningEstablished":false,"originalTargetFitOrHoldoutUsed":false,"universalSourceEquivalenceProven":false,"externalEffectsAuthorized":false});let artifact=json!({"digest":digest("control.cross-source-executable-abstraction",&body)?,"body":body});Ok(Some(artifact))})();match result{Ok(Some(artifact))=>{viable.push(artifact);assessed_alignment_count+=1;},Ok(None)if cache.remaining==0=>{pending_alignment=Some(align_retry);break 'pairs;},Ok(None)=>{assessed_alignment_count+=1;},Err(e)if e.starts_with("E_RESOURCE")=>{pending_alignment=Some(align_retry);break 'pairs;},Err(e)=>return Err(e)}}
+ let reserved=if require_coordinates{observe_coordinates(a,z,&alignment,19,&excluded,2,&mut cache,b,c)?}else{observe(a,z,&alignment,19..43,&excluded,4,&mut cache,b,c)?};
+ let coordinate_reserved=if require_coordinates{let Some(v)=coordinate_coverage(&alignment,&reserved.iter().map(|r|r.input.clone()).collect::<Vec<_>>())else{return Ok(None);};v}else{Value::Null};
+ if reserved.len()<2{return Ok(None);}let Some(reserved_replay)=assess(&mechanism,&alignment,&vars,&reserved,b,c)?else{return Ok(None);};let mut fields=alignment.fields.iter().map(|(r,_,_,t)|(r.clone(),t.clone())).collect::<BTreeMap<_,_>>();for v in &vars{fields.insert(v.role.clone(),v.shape.clone());}let Some(output_shape)=common_output(&a.return_shape,&z.return_shape,0)else{return Ok(None);};
+ let mut body=json!({"schema":"asterion.control.cross-source-executable-abstraction/1","sourceImplementations":[identity(a),identity(z)],"auxiliaryOriginalMechanisms":auxiliary_original_mechanisms,"sourceRoleAlignment":map_report(&alignment),"variationRoles":vars.iter().map(|v|json!({"abstractRole":v.role,"shape":v.shape,"firstOriginalSourceLiteral":v.first,"secondOriginalSourceLiteral":v.second})).collect::<Vec<_>>(),"actualNormalizedSourceProgramDigests":[normal_a.as_ref().map(|v|digest("control.source-abstraction.normalized",v)).transpose()?,normal_z.as_ref().map(|v|digest("control.source-abstraction.normalized",v)).transpose()?],"actualConstructionRoute":route,"program":mechanism,"frozenProgramDigest":frozen,"inputShape":{"kind":"record","fields":fields,"additional":false},"outputShape":output_shape,"sourceDevelopmentReplay":development,"sourceDerivedReservedReplay":reserved_replay,"actualSourceDerivedReservedReplayMatched":true,"reservedSourceInputsAreIndependentOriginalTargetAcceptance":false,"actualIndependentOriginalTargetMeaningEstablished":false,"originalTargetFitOrHoldoutUsed":false,"universalSourceEquivalenceProven":false,"externalEffectsAuthorized":false});if require_coordinates{body["actualIndependentSourceInputCoordinateDevelopmentCoverage"]=coordinate_fit;body["actualIndependentSourceInputCoordinateReservedCoverage"]=coordinate_reserved;}
+ let artifact=json!({"digest":digest("control.cross-source-executable-abstraction",&body)?,"body":body});Ok(Some(artifact))})();match result{Ok(Some(artifact))=>{viable.push(artifact);assessed_alignment_count+=1;},Ok(None)if cache.remaining==0=>{pending_alignment=Some(align_retry);break 'pairs;},Ok(None)=>{assessed_alignment_count+=1;},Err(e)if e.starts_with("E_RESOURCE")=>{pending_alignment=Some(align_retry);break 'pairs;},Err(e)=>return Err(e)}}
  // Do not arbitrarily choose between equally observable yet distinct role
  // mappings. Retain alternatives as a semantic acquisition gap.
  if viable.len()==1{artifacts.push(viable.remove(0));}else if !viable.is_empty(){let first=&viable[0]["body"];if viable.iter().all(|r|r["body"]["frozenProgramDigest"]==first["frozenProgramDigest"]&&r["body"]["variationRoles"]==first["variationRoles"]){artifacts.push(viable.remove(0));}else{gaps.push(json!({"actualOriginalSourceImplementations":[identity(a),identity(z)],"competingActualSourceRoleAbstractionDigests":viable.iter().map(|r|r["digest"].clone()).collect::<Vec<_>>(),"actualRetainedCompetingSourceRoleAbstractions":viable,"actualSourceRoleGeneralizationAmbiguous":true}));}}pair_index+=1;cursor=AlignmentCursor::default();assessed_alignment_count=0;viable=vec![];
@@ -105,7 +285,7 @@ fn acquire_under_grant(q:&Value,donors:&[Donor],capacity:usize,b:&mut Budget,c:&
  // Previously retained evidence, if supplied, must be replayed against the
  // exact original source before any mechanism can enter the current corpus.
  let role_work=initial_work-work;let admitted=if checkpoint.is_null(){artifacts.iter().map(donor).collect::<Result<Vec<_>,_>>()?}else{match reopen(&json!(artifacts),donors,b,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>vec![],Err(e)=>return Err(e)}};let admitted_count=admitted.len();Ok((admitted,artifacts,json!({"schema":"asterion.control.cross-source-abstraction-acquisition/1","actualAdmittedExecutableAbstractionCount":admitted_count,"actualDistinctOriginalSourceProbeExecutions":cache.executions,"actualSourceProbeCacheEntries":cache.rows.len(),"actualRemainingSourceProbeGrant":cache.remaining,"actualMissingSharedOperatorOrRoleEvidence":gaps,"actualTargetFitOrIndependentLabelsUsed":false,"actualNativeSourceMechanismsIndependentlyObserved":true,"actualOriginalTargetBehaviorEstablished":false,"actualSourceRoleSearchIncomplete":incomplete,"actualResumedDiscoveryHypothesesRevalidatedBeforeAdmission":!checkpoint.is_null(),"actualRoleFrontierWork":role_work,"actualCompletedSourcePairCount":pair_index,"actualCandidateSourcePairCount":pairs.len(),"crossSourceAbstractionCheckpoint":retained})))}
-pub(super) fn reopen(artifacts:&Value,originals:&[Donor],b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let mut out=vec![];if artifacts.is_null(){return Ok(out);}let artifacts=artifacts.as_array().ok_or("E_INTEGRITY: retained actual source abstractions")?;for artifact in artifacts{let body=&artifact["body"];let d=donor(artifact)?;let source=body["sourceImplementations"].as_array().filter(|a|a.len()==2).ok_or("E_INTEGRITY: actual abstraction original source pair")?;let find=|s:&Value|originals.iter().find(|d|identity(d)==*s);let a=find(&source[0]).ok_or("E_PROVENANCE: source abstraction first actual original closure unavailable")?;let z=find(&source[1]).ok_or("E_PROVENANCE: source abstraction second actual original closure unavailable")?;if !disjoint(a,z){return Err("E_PROVENANCE: source abstraction prior source disjointness changed".into());}let mut auxiliaries=Vec::<&Donor>::new();let mut original_defs=BTreeMap::new();for row in body["auxiliaryOriginalMechanisms"].as_array().into_iter().flatten(){let extra=find(row).ok_or("E_PROVENANCE: exact original auxiliary source mechanism unavailable")?;if !disjoint(a,extra)||!disjoint(z,extra)||auxiliaries.iter().any(|d|!disjoint(d,extra)){return Err("E_PROVENANCE: source abstraction auxiliary original scope overlaps comparison sources".into());}auxiliaries.push(extra);for(k,v)in &extra.link{if original_defs.insert(k.clone(),v.clone()).is_some_and(|old|old!=*v){return Err("E_INTEGRITY: exact auxiliary callable identity collision".into());}}}if d.program["functions"].as_object().is_none_or(|defs|defs.iter().any(|(k,v)|original_defs.get(k)!=Some(v))){return Err("E_INTEGRITY: retained auxiliary callable source closure changed".into());}let alignment=read_alignment(&body["sourceRoleAlignment"]).ok_or("E_INTEGRITY: exact retained original typed input alignment")?;if !validate_alignment(a,z,&alignment){return Err("E_INTEGRITY: retained original typed source alignment changed".into());}let vars=body["variationRoles"].as_array().ok_or("E_INTEGRITY: actual source variation extent")?.iter().map(|r|{let role=nonempty(r,"abstractRole")?;let first=r["firstOriginalSourceLiteral"].clone();let second=r["secondOriginalSourceLiteral"].clone();let ty=shape(&[first.clone(),second.clone()]);if first==second||ty!=r["shape"]||ty["kind"]=="any"{return Err("E_INTEGRITY: exact typed source variation changed".into());}Ok(Variation{role,first,second,shape:ty})}).collect::<Result<Vec<_>,String>>()?;let mut fields=alignment.fields.iter().map(|(r,_,_,t)|(r.clone(),t.clone())).collect::<BTreeMap<_,_>>();for v in &vars{if fields.insert(v.role.clone(),v.shape.clone()).is_some(){return Err("E_INTEGRITY: original abstraction variation role collision".into());}}if body["inputShape"]!=json!({"kind":"record","fields":fields,"additional":false})||common_output(&a.return_shape,&z.return_shape,0).as_ref()!=Some(&body["outputShape"]){return Err("E_INTEGRITY: original abstraction typed interface changed".into());}let mut used=BTreeSet::new();for key in ["sourceDevelopmentReplay","sourceDerivedReservedReplay"]{let rows=body[key].as_array().filter(|r|r.len()>=4).ok_or("E_INTEGRITY: actual prior source abstraction behavior evidence absent")?;let mut section=BTreeMap::<String,BTreeSet<usize>>::new();for row in rows{let side=row["actualSourcePairIndex"].as_u64().filter(|i|*i<2).ok_or("E_INTEGRITY: original abstraction source operand identity")?as usize;let input=mapped(&alignment,&row["anonymousSourceProbe"],side).ok_or("E_INTEGRITY: original abstraction role binding changed")?;if row["actualOriginalSourceInput"]!=input||row["actualAbstractionInput"]!=varied_input(&row["anonymousSourceProbe"],&vars,side)||used.contains(&row["anonymousSourceProbe"].to_string()){return Err("E_PROVENANCE: source abstraction original development/assessment source roles overlap or changed".into());}let original=b.run(if side==0{&a.program}else{&z.program},&input,c)?;let derived=b.run(&d.program,&row["actualAbstractionInput"],c)?;if original["output"]!=row["actualOriginalSourceOutput"]||derived["output"]!=original["output"]||row["matched"]!=true{return Err("E_EVIDENCE: exact original source abstraction behavior changed".into());}if !section.entry(row["anonymousSourceProbe"].to_string()).or_default().insert(side){return Err("E_INTEGRITY: duplicate source abstraction witness".into());}}if section.len()<2||section.values().any(|s|s.len()!=2){return Err("E_INTEGRITY: actual source pair witness coverage changed".into());}used.extend(section.into_keys());}out.push(d);}Ok(out)}
+pub(super) fn reopen(artifacts:&Value,originals:&[Donor],b:&mut Budget,c:&AtomicBool)->Result<Vec<Donor>,String>{let mut out=vec![];if artifacts.is_null(){return Ok(out);}let artifacts=artifacts.as_array().ok_or("E_INTEGRITY: retained actual source abstractions")?;for artifact in artifacts{let body=&artifact["body"];if body["actualOriginalStructuralSourceLens"].is_object(){out.push(structural_lenses::reopen_lensed(artifact,originals,b,c)?);continue;}let d=donor(artifact)?;let source=body["sourceImplementations"].as_array().filter(|a|a.len()==2).ok_or("E_INTEGRITY: actual abstraction original source pair")?;let find=|s:&Value|originals.iter().find(|d|identity(d)==*s);let a=find(&source[0]).ok_or("E_PROVENANCE: source abstraction first actual original closure unavailable")?;let z=find(&source[1]).ok_or("E_PROVENANCE: source abstraction second actual original closure unavailable")?;if !disjoint(a,z){return Err("E_PROVENANCE: source abstraction prior source disjointness changed".into());}let mut auxiliaries=Vec::<&Donor>::new();let mut original_defs=BTreeMap::new();for row in body["auxiliaryOriginalMechanisms"].as_array().into_iter().flatten(){let extra=find(row).ok_or("E_PROVENANCE: exact original auxiliary source mechanism unavailable")?;if !disjoint(a,extra)||!disjoint(z,extra)||auxiliaries.iter().any(|d|!disjoint(d,extra)){return Err("E_PROVENANCE: source abstraction auxiliary original scope overlaps comparison sources".into());}auxiliaries.push(extra);for(k,v)in &extra.link{if original_defs.insert(k.clone(),v.clone()).is_some_and(|old|old!=*v){return Err("E_INTEGRITY: exact auxiliary callable identity collision".into());}}}if d.program["functions"].as_object().is_none_or(|defs|defs.iter().any(|(k,v)|original_defs.get(k)!=Some(v))){return Err("E_INTEGRITY: retained auxiliary callable source closure changed".into());}let alignment=read_alignment(&body["sourceRoleAlignment"]).ok_or("E_INTEGRITY: exact retained original typed input alignment")?;if !validate_alignment(a,z,&alignment){return Err("E_INTEGRITY: retained original typed source alignment changed".into());}let vars=body["variationRoles"].as_array().ok_or("E_INTEGRITY: actual source variation extent")?.iter().map(|r|{let role=nonempty(r,"abstractRole")?;let first=r["firstOriginalSourceLiteral"].clone();let second=r["secondOriginalSourceLiteral"].clone();let ty=shape(&[first.clone(),second.clone()]);if first==second||ty!=r["shape"]||ty["kind"]=="any"{return Err("E_INTEGRITY: exact typed source variation changed".into());}Ok(Variation{role,first,second,shape:ty})}).collect::<Result<Vec<_>,String>>()?;let mut fields=alignment.fields.iter().map(|(r,_,_,t)|(r.clone(),t.clone())).collect::<BTreeMap<_,_>>();for v in &vars{if fields.insert(v.role.clone(),v.shape.clone()).is_some(){return Err("E_INTEGRITY: original abstraction variation role collision".into());}}if body["inputShape"]!=json!({"kind":"record","fields":fields,"additional":false})||common_output(&a.return_shape,&z.return_shape,0).as_ref()!=Some(&body["outputShape"]){return Err("E_INTEGRITY: original abstraction typed interface changed".into());}let mut used=BTreeSet::new();for key in ["sourceDevelopmentReplay","sourceDerivedReservedReplay"]{let rows=body[key].as_array().filter(|r|r.len()>=4).ok_or("E_INTEGRITY: actual prior source abstraction behavior evidence absent")?;let mut section=BTreeMap::<String,BTreeSet<usize>>::new();for row in rows{let side=row["actualSourcePairIndex"].as_u64().filter(|i|*i<2).ok_or("E_INTEGRITY: original abstraction source operand identity")?as usize;let input=mapped(&alignment,&row["anonymousSourceProbe"],side).ok_or("E_INTEGRITY: original abstraction role binding changed")?;if row["actualOriginalSourceInput"]!=input||row["actualAbstractionInput"]!=varied_input(&row["anonymousSourceProbe"],&vars,side)||used.contains(&row["anonymousSourceProbe"].to_string()){return Err("E_PROVENANCE: source abstraction original development/assessment source roles overlap or changed".into());}let original=b.run(if side==0{&a.program}else{&z.program},&input,c)?;let derived=b.run(&d.program,&row["actualAbstractionInput"],c)?;if original["output"]!=row["actualOriginalSourceOutput"]||derived["output"]!=original["output"]||row["matched"]!=true{return Err("E_EVIDENCE: exact original source abstraction behavior changed".into());}if !section.entry(row["anonymousSourceProbe"].to_string()).or_default().insert(side){return Err("E_INTEGRITY: duplicate source abstraction witness".into());}}if section.len()<2||section.values().any(|s|s.len()!=2){return Err("E_INTEGRITY: actual source pair witness coverage changed".into());}used.extend(section.into_keys());}out.push(d);}Ok(out)}
 
 fn roots(v:&Value,out:&mut BTreeSet<String>,depth:usize){if depth>10{return;}match v{Value::Object(o)=>for(k,v)in o{if matches!(k.as_str(),"sourceRoot"|"sourceId"|"actualOriginalSourceRoot"|"originalObjectiveSourceRoot"|"objectiveSourceRoot"|"independentSourceRoot"){if let Some(s)=v.as_str().filter(|s|!s.is_empty()){out.insert(s.into());}}else if matches!(k.as_str(),"sourceDependencies"|"derivedSkillSources"|"inheritedOriginalSourceIdentities"){for s in v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s|!s.is_empty()&&!hex(s)){out.insert(s.into());}}else if !matches!(k.as_str(),"program"|"input"|"output"){roots(v,out,depth+1);}},Value::Array(a)=>for v in a{roots(v,out,depth+1)},_=>{}}}
 pub(super) fn lineage(d:&Donor)->(Vec<String>,Vec<String>){let mut source=BTreeSet::new();pins(&d.source_binding,&mut source,0);let mut original_roots=BTreeSet::from([d.root.clone()]);roots(&d.source_binding,&mut original_roots,0);(original_roots.into_iter().collect(),source.into_iter().collect())}

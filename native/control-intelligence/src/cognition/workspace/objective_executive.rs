@@ -191,7 +191,8 @@ pub(super) fn active_read_reconsideration(s:&Interaction)->bool{s.executive.as_r
 /// Applicability comes from actual native interpretation and original
 /// structural request scope rather than arbitrary words in owner text.
 pub(super) fn actual_read_objective(s:&Interaction)->bool{
- if read_only_scope(s)||compound::is_read_only(&s.meaning){return true;}
+ if read_only_scope(s)||compound::is_read_only(&s.meaning)||
+    s.meaning["act"]=="native-mixed-discourse"&&s.meaning["actualIndependentSpeechActOperations"].as_array().is_some_and(|ops|!ops.is_empty()&&ops.iter().all(|op|op["originalSpeechAct"]=="query")){return true;}
  if s.executive.as_ref().and_then(|e|e.common_parse_result.as_ref()).is_some_and(|r|{
     let candidates=r["interpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);!candidates.is_empty()&&candidates.iter().all(|i|compound::is_read_only(&i["meaning"]))
  }){return true;}
@@ -224,17 +225,27 @@ pub(super) fn local_partial_experience(s:&Interaction,gap:Value)->Value{
 /// returned status or closure flag alone cannot certify supported/refuted
 /// original content; source-specific conditional graphs use their own
 /// independently pinned obligation ledgers instead.
+struct QueryProofIndex<'a>{beliefs:BTreeMap<&'a str,&'a semantic::Belief>,grounded:BTreeSet<String>}
+impl<'a> QueryProofIndex<'a>{
+    fn new(s:&'a Interaction)->Self{
+        let beliefs=s.knowledge.beliefs.iter().flatten().filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional()).map(|b|(b.id.as_str(),b)).collect::<BTreeMap<_,_>>();
+        let grounded=beliefs.values().map(|b|b.atom.key()).collect();
+        Self{beliefs,grounded}
+    }
+}
 fn closed_query_proof(s:&Interaction,status:&str)->bool{
-    let a=&s.answers;let act=s.meaning["act"].as_str().unwrap_or("");
-    if a["closureComplete"]!=true||!matches!(act,"query"|"count-query"|"alternative-query"){return false;}
     let Ok(queries)=super::atoms(&s.meaning)else{return false;};
-    if !s.knowledge.query_complete(&queries){return false;}
-    let beliefs=s.knowledge.beliefs.iter().flatten().filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional()).map(|b|(b.id.as_str(),b)).collect::<BTreeMap<_,_>>();
-    let exact=|row:&Value,wanted:&Atom|row["belief"].as_str().and_then(|id|beliefs.get(id).copied()).is_some_and(|b|
+    let index=QueryProofIndex::new(s);
+    closed_query_witness(s,&index,&queries,s.meaning["act"].as_str().unwrap_or(""),&s.answers,s.meaning.get("excludedBinding"),status)
+}
+fn closed_query_witness(s:&Interaction,index:&QueryProofIndex<'_>,queries:&[Atom],act:&str,a:&Value,excluded:Option<&Value>,status:&str)->bool{
+    if a["closureComplete"]!=true||!matches!(act,"query"|"count-query"|"alternative-query"){return false;}
+    if !s.knowledge.query_complete(queries){return false;}
+    let exact=|row:&Value,wanted:&Atom|row["belief"].as_str().and_then(|id|index.beliefs.get(id).copied()).is_some_and(|b|
         &b.atom==wanted&&decode::<Atom>(&row["atom"],"actual native query belief").is_ok_and(|atom|atom==b.atom)&&decode::<BTreeSet<String>>(&row["sources"],"actual native query source roots").is_ok_and(|roots|roots==b.sources));
-    // Opposite evidence is checked against the live native closure, not
-    // inferred from an empty response field or dropped candidate.
-    let grounded=beliefs.values().map(|b|b.atom.key()).collect::<BTreeSet<_>>();
+    // The same current belief and opposite-polarity index serves every
+    // independent component without repeatedly enumerating the world.
+    let grounded=&index.grounded;
     let determined=|row:&Value,q:&Atom,positive:bool|{
         if q.validate(true).is_err()||row["query"]!=json!(q){return false;}
         let (want,opposite,field)=if positive{(q.clone(),q.opposite(),"positive")}else{(q.opposite(),q.clone(),"negative")};
@@ -244,7 +255,7 @@ fn closed_query_proof(s:&Interaction,status:&str)->bool{
         let Some(rows)=a["alternatives"].as_array()else{return false;};
         if a["queryOperator"]!="or"||rows.len()!=queries.len(){return false;}
         let mut supported=0usize;
-        for(row,q)in rows.iter().zip(&queries){match row["status"].as_str(){
+        for(row,q)in rows.iter().zip(queries){match row["status"].as_str(){
             Some("supported") if determined(row,q,true)=>supported+=1,
             Some("refuted") if determined(row,q,false)=>{},
             _=>return false
@@ -252,8 +263,8 @@ fn closed_query_proof(s:&Interaction,status:&str)->bool{
         return a["alternativesSupported"]==json!(supported)&&a["alternativesRefuted"]==json!(queries.len()-supported)&&(status=="supported"&&supported>0||status=="refuted"&&supported==0);
     }
     let Some(conjuncts)=a["conjuncts"].as_array()else{return false;};
-    if conjuncts.len()!=queries.len()||conjuncts.iter().zip(&queries).any(|(r,q)|r["query"]!=json!(q)){return false;}
-    if status=="refuted"{return act=="query"&&conjuncts.iter().zip(&queries).any(|(r,q)|r["status"]=="refuted"&&determined(r,q,false));}
+    if conjuncts.len()!=queries.len()||conjuncts.iter().zip(queries).any(|(r,q)|r["query"]!=json!(q)){return false;}
+    if status=="refuted"{return act=="query"&&conjuncts.iter().zip(queries).any(|(r,q)|r["status"]=="refuted"&&determined(r,q,false));}
     if status!="supported"||a["conflicts"].as_array().is_some_and(|v|!v.is_empty()){return false;}
     let Some(rows)=a["solutions"].as_array().filter(|v|!v.is_empty())else{return false;};
     let variables=queries.iter().flat_map(|q|q.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();
@@ -261,7 +272,7 @@ fn closed_query_proof(s:&Interaction,status:&str)->bool{
     for row in rows{
         let Ok(binding)=decode::<Bindings>(&row["bindings"],"actual native query joined binding")else{return false;};
         if binding.keys().cloned().collect::<BTreeSet<_>>()!=variables||binding.values().any(|v|!semantic::variables(v).is_empty()){return false;}
-        if s.meaning.get("excludedBinding").is_some_and(|excluded|binding.values().any(|v|v==excluded||excluded.as_array().is_some_and(|set|set.contains(v)))){return false;}
+        if excluded.is_some_and(|excluded|binding.values().any(|v|v==excluded||excluded.as_array().is_some_and(|set|set.contains(v)))){return false;}
         let Some(witnesses)=row["evidence"].as_array().filter(|v|v.len()==queries.len())else{return false;};
         for(q,witness)in queries.iter().zip(witnesses){
             let Ok(want)=semantic::substitute_atom(q,&binding)else{return false;};
@@ -271,13 +282,133 @@ fn closed_query_proof(s:&Interaction,status:&str)->bool{
     }
     if act=="count-query"{!variables.is_empty()&&a["aggregate"]["operation"]=="count-distinct-bindings"&&a["aggregate"]["verifiedMatchesOnly"]==true&&a["aggregate"]["count"]==json!(distinct.len())}else{true}
 }
+/// Prove each factorized question against the actual native world. An
+/// independently refuted question is answered, not an unresolved task;
+/// no Cartesian result is invented and no component may be dropped.
+#[derive(Clone)]
+struct FactorizedScopeProof{indices:Vec<usize>,pin:String}
+fn factorized_qualified_components(s:&Interaction)->Option<Vec<FactorizedScopeProof>>{
+    let a=&s.answers;let factor=&a["actualFactorizedJointAnswer"];
+    if s.meaning["act"]!="query"||s.meaning.get("excludedBinding").is_some_and(|v|!v.is_null())||
+        factor["actualOriginalMeaning"]!=s.meaning["actualFactorizedJointDiscourse"]||
+        factor["actualIndependentComponentsNotCartesianExpanded"]!=true||factor["actualJointSolutionsNotInvented"]!=true{return None;}
+    let all=super::atoms(&s.meaning).ok()?;
+    let groups=decode::<Vec<Vec<usize>>>(&factor["actualOriginalQueryComponents"],"exact independent question components").ok()?;
+    let answers=factor["actualVerifiedComponentAnswers"].as_array()?;
+    if groups.len()<2||groups.len()!=answers.len(){return None;}
+    let mut seen=BTreeSet::new();let mut variable_scopes=BTreeSet::new();
+    for indices in &groups{
+        if indices.is_empty()||indices.iter().any(|j|*j>=all.len()||!seen.insert(*j)){return None;}
+        let variables=indices.iter().flat_map(|i|all[*i].arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();
+        if !variables.is_disjoint(&variable_scopes){return None;}variable_scopes.extend(variables);
+    }
+    if seen.len()!=all.len(){return None;}
+    let responses=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    if responses.trim().is_empty(){return None;}
+    let proof_index=QueryProofIndex::new(s);
+    let native=factor["actualNativeRealizations"].as_array();
+    let receipt=&a["actualResumableProofDiscourseProgram"];let program=&receipt["program"];
+    let mut proven=Vec::new();
+    for(i,(indices,answer))in groups.iter().zip(answers).enumerate(){
+        let queries=indices.iter().map(|j|all[*j].clone()).collect::<Vec<_>>();
+        let status=answer["status"].as_str().unwrap_or("");
+        if !matches!(status,"supported"|"refuted")||!closed_query_witness(s,&proof_index,&queries,"query",answer,None,status){continue;}
+        let delivered=if let Some(rows)=native{
+            let relevant=rows.iter().filter(|r|r["component"]==json!(i)&&r["actualComponentStatus"]==status&&r["text"].as_str().is_some_and(|v|!v.is_empty()&&responses.contains(v))).collect::<Vec<_>>();
+            if status=="supported"{
+                answer["solutions"].as_array().is_some_and(|solutions|!solutions.is_empty()&&solutions.iter().all(|solution|{
+                    let Ok(bindings)=decode::<Bindings>(&solution["bindings"],"factorized delivered binding")else{return false;};
+                    let Ok(grounded)=queries.iter().map(|q|semantic::substitute_atom(q,&bindings)).collect::<Result<Vec<_>,_>>()else{return false;};
+                    relevant.iter().any(|r|r["exactBindingTuple"]==solution["bindings"]&&r["actualVerifiedPropositions"]==json!(grounded)&&r["actualWitnesses"]==solution["evidence"])
+                }))
+            }else{
+                let opposites=answer["conjuncts"].as_array().into_iter().flatten().filter(|row|row["status"]=="refuted").filter_map(|row|decode::<Atom>(&row["query"],"factorized contrary original query").ok().map(|a|a.opposite()).filter(|a|a.validate(true).is_ok())).collect::<Vec<_>>();
+                !opposites.is_empty()&&relevant.iter().any(|r|r["actualWitnesses"]==answer["conjuncts"]&&r["actualVerifiedPropositions"]==json!(opposites))
+            }
+        }else{
+            // The common proof-discourse renderer is an alternative
+            // delivery of these same verified native components.
+            if receipt["actualAllOriginalAnswerGroupsPreserved"]!=true||receipt["newWorldFactsAsserted"]!=false||
+                program["source"]!=s.source||program["stage"]!="complete"||program["queryOutcome"]["actualIndependentOriginalComponentOutcomes"].as_array().is_none_or(|v|v.len()!=groups.len()){false}else{
+                let relevant=program["groups"].as_array().into_iter().flatten().filter(|g|g["scope"]["actualOriginalQueryComponentIndex"]==json!(i)&&g["scope"]["actualOriginalQueryIndices"]==json!(indices)).collect::<Vec<_>>();
+                !relevant.is_empty()&&relevant.iter().all(|g|program["paragraphs"].as_array().into_iter().flatten().any(|p|p["group"]==g["identity"]&&p["text"].as_str().is_some_and(|v|!v.is_empty()&&responses.contains(v))))
+            }
+        };
+        if delivered{
+            let pin=digest("control.exact-delivered-factorized-original-component",&json!([s.source,s.knowledge.revision,indices,queries,answer,sha(&responses)])).ok()?;
+            proven.push(FactorizedScopeProof{indices:indices.clone(),pin});
+        }
+    }
+    Some(proven)
+}
+fn factorized_question_proof(s:&Interaction)->bool{
+    s.answers["closureComplete"]==true&&factorized_qualified_components(s).is_some_and(|p|
+        !p.is_empty()&&p.len()==s.answers["actualFactorizedJointAnswer"]["actualOriginalQueryComponents"].as_array().map_or(0,Vec::len))
+}
+/// Apply only native source factor roles whose original atom remains the
+/// exact current query after the declared occurrence binding (including
+/// alpha-renaming the one open answer variable). This enables a later
+/// unresolved independent question to continue without re-answering an
+/// already delivered one or certifying a constraint from query success.
+fn apply_factorized_scopes(e:&mut Executive,meaning:&Value,proofs:&[FactorizedScopeProof])->Result<(),String>{
+    let d=&meaning["actualFactorizedJointDiscourse"];
+    if d["originalSource"]!=e.original_source||d["originalTextSha256"]!=e.original_text_sha256{return Ok(());}
+    let Some(factors)=d["actualSelectedSourceClauseFactors"].as_array()else{return Ok(());};
+    let Ok(atoms)=super::atoms(meaning)else{return Ok(());};
+    if factors.len()!=atoms.len(){return Ok(());}
+    let bindings=decode::<Bindings>(&d["actualResolvedOccurrenceBindings"],"original factorized occurrence bindings").unwrap_or_default();
+    let alpha=|atom:&Atom|->Option<Atom>{
+        let vars=atom.arguments.iter().flat_map(semantic::variables).collect::<BTreeSet<_>>();
+        if vars.len()!=1{return Some(atom.clone());}
+        let key=vars.into_iter().next()?;let mut replacement=Bindings::new();replacement.insert(key,json!({"var":"__owner_query_answer_scope"}));
+        semantic::substitute_atom(atom,&replacement).ok()
+    };
+    for proof in proofs{
+        for &i in &proof.indices{
+            let(Some(f),Some(current))=(factors.get(i),atoms.get(i))else{continue;};
+            let Ok(raw)=super::atoms(&f["meaning"])else{continue;};
+            let [raw]=raw.as_slice()else{continue;};
+            let Ok(bound)=semantic::substitute_atom(raw,&bindings)else{continue;};
+            if bound!=*current&&!alpha(&bound).zip(alpha(current)).is_some_and(|(a,b)|a==b){continue;}
+            let role=&f["sourceRoles"];
+            let Some(predicate)=bounds(&e.original_text,&role["predicateSpan"])else{continue;};
+            let span=if let Some(s)=bounds(&e.original_text,&f["actualOriginalSentenceSpan"]){
+                if f["actualOriginalSentenceSha256"].as_str().is_some_and(|p|p!=sha(&e.original_text[s[0]..s[1]])){continue;}s
+            }else{
+                let sides=["subjectSpan","predicateSpan","objectSpan"].iter().filter_map(|k|bounds(&e.original_text,&role[*k])).collect::<Vec<_>>();
+                let(Some(a),Some(b))=(sides.iter().map(|s|s[0]).min(),sides.iter().map(|s|s[1]).max())else{continue;};[a,b]
+            };
+            let contained=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&span[0]<=o.original_span[0]&&o.original_span[1]<=span[1]).map(|(i,_)|i).collect::<Vec<_>>();
+            for(j,o)in e.obligations.iter_mut().enumerate(){
+                if !o.required||o.kind=="constraint"||o.state=="conflicting"{continue;}
+                let exact= bounds(&e.original_text,&o.meaning["predicateSpan"])==Some(predicate);
+                if exact||contained.len()==1&&contained[0]==j{
+                    let pin=digest("control.exact-delivered-factorized-source-scope",&json!([proof.pin,f,current,o.original_span,o.original_clause_sha256]))?;
+                    o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}
+                }
+            }
+        }
+    }Ok(())
+}
 pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if s.phase!="done"||actual_partial(&s.answers)||s.answers["objectiveComplete"]==false{return false;}
     let a=&s.answers;let status=a["status"].as_str().unwrap_or("");
     if status=="compound-answered"{return a["allAnswered"]==true&&a["containsSourceInferredReadings"]!=true;}
+    if a["actualFactorizedJointAnswer"].is_object(){return factorized_question_proof(s);}
     if matches!(s.meaning["composition"].as_str(),Some(SOURCE_REFERENCE|"independently-learned-semantic-frame/1")){return false;}
     // Existing proven computation routes keep their result. A query also
     // needs a closed proof scope; supported text alone is not its witness.
+    if status=="supported"&&s.meaning["act"]=="assert"{
+        // Completion of an original assertion is exact attribution and
+        // retention, not external verification of the statement's truth.
+        // Previously every acquired assertion entered the query-only
+        // closure check, which necessarily rejected its speech act.
+        let Ok(atoms)=super::atoms(&s.meaning)else{return false;};
+        return a["closureComplete"]==true&&s.responses.iter().any(|r|r["text"].as_str().is_some_and(|v|!v.trim().is_empty()))&&
+            atoms.into_iter().all(|atom|super::owner_statement_fact(s,atom).is_ok_and(|wanted|
+                s.knowledge.bases.iter().any(|f| f.id==wanted.id&&f.atom==wanted.atom&&f.sources==wanted.sources&&
+                    f.epistemic==Epistemic::Trusted&&f.valid.contains(s.time))));
+    }
     if matches!(status,"supported"|"refuted"){return closed_query_proof(s,status);}
     if status=="formal-computed"{return a["receipt"].is_object()||a["formalEntailment"].is_object()&&s.responses.iter().any(|r|r["formalEntailment"]==a["formalEntailment"]);}
     if status=="linear-solved"{return a["matrixInput"].is_object()&&a["result"]["verification"]["certificate_recomputed"]==true;}
@@ -343,6 +474,12 @@ fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
         admitted+=1;groups.entry([a,b]).or_default().push((row,state,pins));
     }
     let complete=l["actualAllOriginalSourceObligationsFulfilled"]==true&&admitted==rows.len()&&!groups.is_empty()&&groups.values().flatten().all(|(_,state,_)|*state=="fulfilled");
+    let full_original_partition=complete&&offset==0&&e.active_scope.is_none()&&{
+        let mut end=0usize;let mut valid=true;
+        for &[a,b] in groups.keys(){if a>end&&e.original_text.get(end..a).is_none_or(|v|!v.trim().is_empty()){valid=false;break;}end=end.max(b);}
+        valid&&e.original_text.get(end..).is_some_and(|v|v.trim().is_empty())
+    };
+    let partition_pins=if full_original_partition{groups.values().flatten().flat_map(|(_,_,pins)|pins.iter().cloned()).collect::<BTreeSet<_>>()}else{BTreeSet::new()};
     for ([a,b],group) in groups{
         let raw=&e.original_text[a..b];
         let state=if group.iter().any(|(_,v,_)|*v=="conflicting"){"conflicting"}
@@ -373,6 +510,11 @@ fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
             let evidence=Value::Array(group.iter().map(|(r,_,_)|(*r).clone()).collect());
             let mut item=obligation(&e.original_source,&e.original_text,[a,b],"source-qualified-obligation",true,evidence)?;
             item.state=state.into();item.evidence_digests=pins.into_iter().collect();e.obligations.push(item);
+        }
+    }
+    if full_original_partition&&!partition_pins.is_empty(){
+        for o in e.obligations.iter_mut().filter(|o|o.kind=="whole-objective"&&o.required&&o.state!="conflicting"){
+            o.state="fulfilled".into();for p in &partition_pins{if !o.evidence_digests.contains(p){o.evidence_digests.push(p.clone());}}
         }
     }
     Ok(complete)
@@ -435,7 +577,16 @@ fn gap_report(s:&Interaction,e:&Executive)->Value{
     drop(add);if hypotheses.is_empty()&&!unresolved.is_empty(){hypotheses.push(json!({"dimension":"undetermined","observedBasis":{"meaningAvailable":!s.meaning.is_null(),"sourceCoverageAvailable":ledger(a).is_some()},"proposedAlternative":"retain-unresolved-objective","causeEstablished":false}));}
     json!({"schema":"asterion.control.actual-objective-gap/1","originalObjectiveSha256":e.original_text_sha256,"unresolvedObligations":unresolved,"hypotheses":hypotheses,"externalEffectsAuthorityChanged":false})
 }
+fn mixed_assertion_operated(s:&Interaction)->bool{
+    s.answers["actualMixedDialogueResults"].as_array().into_iter().flatten().any(|r|
+        r["actualOriginalOperation"]["originalSpeechAct"]=="assert"&&r["actualDeferredOriginalDependencyOperation"]!=true)
+}
 fn admits_reconsideration(s:&Interaction,e:&Executive)->bool{
+    // A mixed stream has already sequenced its actual source revisions.
+    // Reconsidering the complete original after one failed operation must
+    // not replay already accepted statements/corrections. Its independent
+    // read scopes are handled by the native mixed continuation itself.
+    if mixed_assertion_operated(s){return false;}
     if e.ordinary_reconsideration_attempted||!s.objective_analysis_authorized||!s.objective_analysis.is_null()||!matches!(s.phase.as_str(),"done"|"blocked"){return false;}
     let gap=gap_report(s,e);let hypotheses=gap["hypotheses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     if hypotheses.iter().any(|h|matches!(h["dimension"].as_str(),Some("authority"|"physical-computation"))){return false;}
@@ -447,12 +598,13 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     ensure(s)?;refresh(s)?;
     let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
-    let source_evidence=substantive_evidence(a);
+    let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
+    let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty();
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
     let useful=!answer.trim().is_empty()&&(proof||combined||source_evidence)&&s.phase!="deleted";
-    {let e=s.executive.as_mut().unwrap();let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;}
+    {let e=s.executive.as_mut().unwrap();let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;apply_factorized_scopes(e,&s.meaning,&factorized_scopes)?;}
     let e=s.executive.as_mut().unwrap();
     let required=e.obligations.iter().filter(|o|o.required).count();
     // A proven single complete original operation retains its exact native
@@ -781,6 +933,7 @@ pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bo
 /// remain in this same Interaction. Identical unresolved states do not
 /// trigger an endless tour of every legacy specialist.
 fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:bool)->Result<bool,String>{
+    if mixed_assertion_operated(s){return Ok(false);}
     // A composed native query that could not acquire adequate evidence is
     // itself an ordinary candidate. It must not bypass all other source or
     // context mechanisms merely because its first route was not a specialist.
@@ -789,8 +942,9 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:b
     if !matches!(s.phase.as_str(),"done"|"blocked")||(!read_alternative&&ledger(&s.answers).is_none())||!super::source_agenda::remaining(s){return Ok(false);}
     if matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(false);}
     let a=s.executive.as_ref().and_then(|e|e.active_scope).map_or(0,|scope|scope[0]);
+    let factorized_scopes=if s.answers["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
     let e=s.executive.as_mut().unwrap();
-    apply_ledger(e,&s.answers,a)?;apply_compound(e,&s.answers)?;
+    apply_ledger(e,&s.answers,a)?;apply_compound(e,&s.answers)?;apply_factorized_scopes(e,&s.meaning,&factorized_scopes)?;
     // A native mechanism may have proven its computation while another
     // requested scope or constraint remains unaddressed. Only a genuinely
     // single-scope proof or the exact already-covered objective may stop

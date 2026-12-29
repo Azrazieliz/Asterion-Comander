@@ -30,7 +30,9 @@ fn make_operation(rows:&[Value],scope:&Value,source_body:&Value,refs:&[Value],bi
 // sequence. Adjacent questions with shared result variables retain one
 // joined query; independent language groups can use their own realization.
 pub(super) fn begin(s:&mut Interaction,source_body:&Value,scope:&Value,clauses:Vec<Value>,refs:&[Value],bindings:&Bindings,roots:&BTreeSet<String>)->Result<(),String>{
- let mut groups=Vec::<Vec<Value>>::new();for row in clauses{let join=groups.last().is_some_and(|g|{let prev=g.last().unwrap();prev["act"]==row["act"]&&(row["act"]=="assert"||prev["actualOriginalClauseLanguage"]==row["actualOriginalClauseLanguage"]||g.iter().any(|v|!vars(v).is_disjoint(&vars(&row))))});if join{groups.last_mut().unwrap().push(row);}else{groups.push(vec![row]);}}
+ let mut groups=Vec::<Vec<Value>>::new();for row in clauses{let join=groups.last().is_some_and(|g|{let prev=g.last().unwrap();prev["act"]==row["act"]&&(row["act"]=="assert"||
+        prev["actualOriginalSentenceSpan"].is_array()&&prev["actualOriginalSentenceSpan"]==row["actualOriginalSentenceSpan"]||
+        g.iter().any(|v|!vars(v).is_disjoint(&vars(&row))))});if join{groups.last_mut().unwrap().push(row);}else{groups.push(vec![row]);}}
  let operations=groups.iter().map(|g|make_operation(g,scope,source_body,refs,bindings,roots)).collect::<Result<Vec<_>,_>>()?;if operations.is_empty(){return Err("E_STATE: mixed original dialogue operations".into());}
  let b=json!({"schema":SCHEMA,"originalSource":source_body["source"],"originalText":source_body["text"],"originalTextSha256":source_body["textSha256"],"actualOriginalScope":scope,"requestSource":s.source,"requestText":s.text,"requestTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"requestOffset":s.source_text_origin_offset,"requestLanguage":s.language,"projectIdentity":super::super::meaning_context::project_identity(s),"operations":operations,"cursor":0,"results":[],"actualSourceSequenceNotReordered":true,"externalEffectsAuthorized":false});
  load(s,b,0)
@@ -47,13 +49,104 @@ fn load(s:&mut Interaction,mut b:Value,index:usize)->Result<(),String>{
 }
 pub(super) fn valid(s:&Interaction)->bool{let Ok(Some(b))=body(s)else{return !s.discourse.get(FIELD).is_some();};let i=b["cursor"].as_u64().unwrap_or(u64::MAX)as usize;let op=&b["operations"][i];if b["requestSource"]!=s.source||b["projectIdentity"]!=json!(super::super::meaning_context::project_identity(s))||op["operationDigest"]!=s.meaning["actualMixedSourceOperationDigest"]{return false;}
  let request=b["requestText"].as_str().unwrap_or("");let original=b["originalText"].as_str().unwrap_or("");let base=b["requestOffset"].as_u64().unwrap_or(0);if b["requestSource"]==b["originalSource"]&&request==original{if let Some([a,z])=span(&op["actualOriginalOperationSpan"]){return original.get(a as usize..z as usize)==Some(s.text.as_str())&&s.source_text_origin_offset==base.saturating_add(a);}}request==s.text&&s.source_text_origin_offset==base}
+fn relation(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
+fn exact_atoms(op:&Value)->Vec<Atom>{
+    let mut out=decode::<Vec<Atom>>(&op["meaning"]["atoms"],"mixed operation exact dependencies").unwrap_or_default();
+    for row in op["meaning"]["supersedesFacts"].as_array().into_iter().flatten(){
+        for key in ["priorAtom","replacementAtom"]{if let Ok(atom)=decode::<Atom>(&row[key],"mixed correction dependence"){out.push(atom);}}
+    }
+    out
+}
+fn entities(atoms:&[Atom])->BTreeSet<String>{
+    fn values(v:&Value,out:&mut BTreeSet<String>){
+        match v{Value::String(text)=>{out.insert(text.clone());},
+            Value::Array(a)=>for item in a{values(item,out);},
+            Value::Object(o)if !o.contains_key("var")=>for item in o.values(){values(item,out);},_=>{}}
+    }
+    let mut out=BTreeSet::new();for a in atoms{for v in &a.arguments{values(v,&mut out);}}out
+}
+/// Later independent read-only questions may still be evaluated against
+/// the actual retained context when an earlier assertion fails. Never
+/// assume the failed statement, correction or its dependent conclusion.
+fn prior_failed_dependencies(s:&Interaction,b:&Value,op:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+    let failed=b["results"].as_array().into_iter().flatten().filter(|r|r["resolved"]!=true&&r["actualOriginalOperation"]["originalSpeechAct"]=="assert").collect::<Vec<_>>();
+    if failed.is_empty(){return Ok(vec![]);}
+    if op["originalSpeechAct"]!="query"{return Ok(failed.iter().map(|r|json!({"actualFailedOperationDigest":r["operationDigest"],"actualReason":"subsequent-statement-after-unresolved-revision"})).collect());}
+    let current=exact_atoms(op);if current.is_empty(){return Ok(failed.iter().map(|r|json!({"actualFailedOperationDigest":r["operationDigest"],"actualReason":"unresolved-current-query-representation"})).collect());}
+    let entities_now=entities(&current);
+    let mut required=current.iter().map(relation).collect::<BTreeSet<_>>();
+    let mut work=required.iter().cloned().collect::<Vec<_>>();
+    let mut by_conclusion=BTreeMap::<(String,usize),Vec<&Rule>>::new();
+    for rule in &s.knowledge.rules{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: mixed original dependency selection".into());}
+        by_conclusion.entry(relation(&rule.conclusion)).or_default().push(rule);
+    }
+    while let Some(sig)=work.pop(){
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: mixed original dependency selection".into());}
+        for r in by_conclusion.get(&sig).into_iter().flatten(){for premise in &r.premises{
+            let dep=relation(premise);if required.insert(dep.clone()){work.push(dep);}
+        }}
+    }
+    let has_current_reference=op["actualOriginalResolvedClauses"].as_array().into_iter().flatten().any(|cl|{
+        cl["sourcePragmaticRoleReferences"].as_array().into_iter().flatten().any(|r|r["sourceRoots"].as_array().into_iter().flatten().any(|v|v==&b["originalSource"]))||
+        cl["multilingualDiscourseReferences"].as_array().into_iter().flatten().any(|r|r["evidence"]["sourceRoots"].as_array().into_iter().flatten().any(|v|v==&b["originalSource"]))
+    });
+    let mut blocked=Vec::new();
+    for row in failed{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: mixed original dependency selection".into());}
+        let atoms=exact_atoms(&row["actualOriginalOperation"]);let source_entities=entities(&atoms);
+        let same_entity=entities_now.intersection(&source_entities).cloned().collect::<Vec<_>>();
+        let needed=atoms.iter().map(relation).filter(|r|required.contains(r)).collect::<BTreeSet<_>>();
+        if atoms.is_empty()||has_current_reference||!same_entity.is_empty()||!needed.is_empty(){
+            blocked.push(json!({"actualFailedOperationDigest":row["operationDigest"],"actualSharedOriginalEntityRoles":same_entity,
+                "actualRequiredNativeRelationSignatures":needed,"actualOriginalContextReferencePresent":has_current_reference,
+                "actualFailedStatementNeverAssumed":true}));
+        }
+    }
+    Ok(blocked)
+}
+fn scope_ledger(b:&Value,rows:&[Value],halted:bool)->Result<Value,String>{
+    let original=b["originalText"].as_str().ok_or("E_INTEGRITY: exact mixed original objective")?;
+    let mut ledger=Vec::new();
+    for row in rows{
+        let op=&row["actualOriginalOperation"];
+        let Some([a,z])=span(&op["actualOriginalOperationSpan"])else{continue;};
+        let Some(text)=original.get(a as usize..z as usize)else{continue;};
+        let verified=row["resolved"]==true&&row["actualNativeOperationProofDigest"].as_str().is_some_and(|p|
+            digest("control.mixed-native-original-operation-outcome",&json!([row["operationDigest"],row["meaning"],row["answer"],row["actualOperationKnowledgeRevision"],row["revision"],row["responses"]])).is_ok_and(|pin|pin==p));
+        let state=if verified{"fulfilled"}else if row["answer"]["status"]=="conditional"{"conditional"}else if row["actualDeferredOriginalDependencyOperation"]==true{"deferred"}else{"unresolved"};
+        ledger.push(json!({"originalSpan":[a,z],"originalClauseSha256":asterion_store::persistence::hash(text.as_bytes()),
+            "nativeMeaningDigest":digest("control.exact-mixed-operation-meaning",&row["meaning"])?,
+            "state":state,"originalEvidenceDigests":if verified{json!([row["actualNativeOperationProofDigest"]])}else{json!([])},
+            "actualOriginalOperationDigest":row["operationDigest"],"actualOriginalOperationProofAtItsOriginalTurn":true,
+            "actualOriginalOperationOutcomeNotExternalWorldTruth":true}));
+    }
+    let complete=!halted&&ledger.len()==b["operations"].as_array().map_or(0,Vec::len)&&!ledger.is_empty()&&ledger.iter().all(|r|r["state"]=="fulfilled");
+    Ok(json!({"schema":"asterion.control.native-original-source-obligation-outcomes/1",
+        "actualOriginalObjectiveSource":b["originalSource"],"actualOriginalObjectiveSha256":b["originalTextSha256"],
+        "actualOriginalSourceObligationOutcomes":ledger,"actualAllOriginalSourceObligationsFulfilled":complete,
+        "actualOriginalMixedProofIsSourceAtTime":true,"externalEffectsAuthorized":false}))
+}
 fn finish(s:&mut Interaction,b:&Value,halted:bool)->Result<(),String>{
  let rows=b["results"].as_array().ok_or("E_STATE: source mixed results")?;let mut responses=Vec::new();for row in rows{for r in row["responses"].as_array().into_iter().flatten(){if r["text"].as_str().is_some(){responses.push(r.clone());}}}
- if halted{responses.push(json!({"text":"I did not continue the later clauses because the preceding correction or statement was not fully established."}));}
+ if halted{responses.push(json!({"text":"I did not continue the later clauses because they would require an unresolved effect or authorization."}));}
+ let ledger=scope_ledger(b,rows,halted)?;
+ let deferred=rows.iter().filter(|r|r["actualDeferredOriginalDependencyOperation"]==true).count();
+ if deferred>0{let original=b["originalText"].as_str().unwrap_or("");let unresolved=rows.iter().filter(|r|r["actualDeferredOriginalDependencyOperation"]==true)
+    .filter_map(|r|span(&r["actualOriginalOperation"]["actualOriginalOperationSpan"]).and_then(|[a,z]|original.get(a as usize..z as usize))).collect::<Vec<_>>();
+    let detail=unresolved.join(" | ");
+    let text=match b["requestLanguage"].as_str(){Some("fr")=>format!("Je n’ai pas supposé la correction ou l’affirmation non résolue pour les passages suivants : {detail}"),
+      Some("de")=>format!("Für die folgenden Abschnitte habe ich die ungeklärte Aussage oder Korrektur nicht vorausgesetzt: {detail}"),
+      Some("ja")=>format!("未解決の訂正や発言を前提にせず、次の部分を保留しました：{detail}"),_=>format!("I didn't assume the unresolved earlier statement for these parts: {detail}")};
+    responses.push(json!({"text":text,"basis":"exact-mixed-unresolved-original-dependencies"}));
+ }
  if responses.is_empty(){responses.push(json!({"text":"I could not produce a verified response to these original clauses."}));}
  let revisions=rows.iter().filter(|r|!r["revision"].is_null()).map(|r|r["revision"].clone()).collect::<Vec<_>>();s.text=b["requestText"].as_str().unwrap_or("").into();s.source_text_origin_offset=b["requestOffset"].as_u64().unwrap_or(0);s.language=b["requestLanguage"].as_str().unwrap_or("en").into();s.meaning=json!({"act":"native-mixed-discourse","actualOriginalSource":b["originalSource"],"actualOriginalTextSha256":b["originalTextSha256"],"actualOriginalScope":b["actualOriginalScope"],"actualIndependentSpeechActOperations":b["operations"],"actualSourceSequenceNotReordered":true});s.interpretations=Value::Array(rows.iter().map(|r|json!({"meaning":r["meaning"],"actualOperationDigest":r["operationDigest"]})).collect());
  s.answers=json!({"status":if !halted&&rows.iter().all(|r|r["resolved"]==true){"mixed-discourse-answered"}else{"mixed-discourse-partial"},"actualMixedDialogueResults":rows,"allOriginalOperationsResolved":!halted&&rows.len()==b["operations"].as_array().map_or(0,Vec::len)&&rows.iter().all(|r|r["resolved"]==true),"actualLaterOperationsDeferred":if halted{b["operations"].as_array().map(|r|r.len().saturating_sub(rows.len())).unwrap_or(0)}else{0},"actualCorrectionReceipts":revisions,"actualSourceSequenceNotReordered":true,"externalEffectsAuthorized":false});
- s.revision_receipt=json!({"actualMixedSourceRevisions":revisions});s.responses=responses;s.response_meanings.clear();s.response_index=0;s.pending=None;s.blocker=Value::Null;s.phase="done".into();clear(s);Ok(())
+ if b["requestSource"]==b["originalSource"]&&b["requestText"]==b["originalText"]{s.answers["actualOriginalSourceObligationOutcomeLedger"]=ledger;}
+ else{s.answers["actualRetainedOriginalMixedOutcomeLedger"]=ledger;}
+ s.answers["actualDependentOriginalOperationsDeferred"]=json!(deferred);
+ s.revision_receipt=json!({"actualMixedSourceRevisions":revisions});s.responses=responses;s.response_meanings.clear();s.response_index=0;s.pending=None;s.blocker=Value::Null;if halted{s.plan=Value::Null;s.capability_plans=Value::Null;}s.phase="done".into();clear(s);Ok(())
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){return Ok(());}let Some(mut b)=body(s)?else{return Ok(());};if !valid(s){return Err("E_INTEGRITY: mixed source operation continuation changed".into());}
@@ -61,8 +154,25 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  // Each actual accepted source operation contributes to the same retained
  // meaning graph before a later source operation is interpreted.
  super::super::meaning_context::observe(s,grant,c);dialogue::retain_mixed_operation_history(s);if act=="assert"{dialogue::source_revision_observe(s);}
- let resolved=phase=="done"&&if act=="assert"{s.answers["status"]=="supported"&&s.answers["closureComplete"]==true}else{matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"counted"|"alternatives"|"conditional"))||s.answers["allAnswered"]==true||s.answers["actualFactorizedJointAnswer"]["actualVerifiedComponentAnswers"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["closureComplete"]==true&&matches!(r["status"].as_str(),Some("supported"|"refuted"))))};
- let row=json!({"operationDigest":op["operationDigest"],"actualOriginalOperation":op,"meaning":s.meaning,"answer":s.answers,"responses":s.responses,"phase":phase,"resolved":resolved,"revision":s.revision_receipt,"blocker":s.blocker,"externalEffectsAuthorized":false});b["results"].as_array_mut().ok_or("E_STATE: mixed result cursor")?.push(row);
- if act=="assert"&&!resolved||phase=="awaiting-action"{return finish(s,&b,true);}if i+1>=b["operations"].as_array().map_or(0,Vec::len){finish(s,&b,false)}else{load(s,b,i+1)}
+ let resolved=phase=="done"&&super::super::objective_executive::local_proof_complete(s);
+ let proof=if resolved{json!(digest("control.mixed-native-original-operation-outcome",&json!([op["operationDigest"],s.meaning,s.answers,s.knowledge.revision,s.revision_receipt,s.responses]))?)}else{Value::Null};
+ let row=json!({"operationDigest":op["operationDigest"],"actualOriginalOperation":op,"meaning":s.meaning,"answer":s.answers,"responses":s.responses,"phase":phase,"resolved":resolved,"actualNativeOperationProofDigest":proof,"actualOperationKnowledgeRevision":s.knowledge.revision,"revision":s.revision_receipt,"blocker":s.blocker,"actualUnexecutedOperationPlan":if phase=="awaiting-action"{s.plan.clone()}else{Value::Null},"externalEffectsAuthorized":false});
+ b["results"].as_array_mut().ok_or("E_STATE: mixed result cursor")?.push(row);
+ if phase=="awaiting-action"{return finish(s,&b,true);}
+ let total=b["operations"].as_array().map_or(0,Vec::len);
+ for next in i+1..total{
+     if c.load(Ordering::Acquire){return Err("E_CANCELLED: mixed original continuation".into());}
+     let operation=b["operations"][next].clone();
+     let blocked=prior_failed_dependencies(s,&b,&operation,c)?;
+     if blocked.is_empty(){return load(s,b,next);}
+     // Preserve an exact original deferred row. Later independent read
+     // questions still run against the actual native world state.
+     b["results"].as_array_mut().ok_or("E_STATE: mixed result cursor")?.push(json!({
+       "operationDigest":operation["operationDigest"],"actualOriginalOperation":operation,"meaning":operation["meaning"],
+       "answer":{"status":"mixed-original-dependent-scope-deferred","actualUnresolvedOriginalDependencies":blocked},
+       "responses":[],"phase":"deferred","resolved":false,"actualDeferredOriginalDependencyOperation":true,
+       "actualOperationKnowledgeRevision":s.knowledge.revision,"revision":Value::Null,"externalEffectsAuthorized":false}));
+ }
+ finish(s,&b,false)
 }
 pub(super) fn clear(s:&mut Interaction){s.discourse.as_object_mut().map(|d|d.remove(FIELD));}
