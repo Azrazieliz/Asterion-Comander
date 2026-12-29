@@ -22,6 +22,12 @@ pub(super) fn archived_current_source_bindings(s:&mut Interaction,obs:&Value,his
  }
  let active=admitted.iter().filter(|p|p["actualOriginalRepresentationRetentionRole"]=="activeQualifiedCandidateDigest").filter_map(|p|p["actualIndependentQualification"]["recoverablePredecessorRuleDigest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
  admitted.retain(|p|p["actualOriginalRepresentationRetentionRole"]=="activeQualifiedCandidateDigest"||p["actualIndependentQualification"]["recoverablePredecessorRuleDigest"].as_str().is_some_and(|r|!active.contains(r)));
+ // Live independently qualified computed relations are productive reusable
+ // concepts even when this conversation has never encountered the old
+ // predecessor. The common current-source binder restores original owner
+ // references, rather than routing from a fixed historical predicate.
+ for state in history.iter().filter(|h|valid(h,STATE)){admitted.extend(computed_relation::current_role_binding_proofs(&state["body"]["computedRelationEvolution"]));}
+
  // No additional machinery is needed on unrelated turns without a read
  // objective and exact original structured source observations.
  if admitted.is_empty()||obs.as_array().is_none_or(Vec::is_empty)||s.meaning["act"]!="query"&&!s.text.trim_end().ends_with('?')&&!s.objective_analysis["structure"]["tokens"].as_array().into_iter().flatten().any(|t|t["tag"].as_str().is_some_and(|tag|tag.contains("PronType=Int")||tag.contains("Mood=Int"))){return Ok((Vec::new(),json!({"actualArchivedRepresentationSearchComplete":true}),Value::Null,true));}

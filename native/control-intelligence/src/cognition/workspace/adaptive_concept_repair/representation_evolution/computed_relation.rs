@@ -28,17 +28,18 @@ fn key(row:&Value,paths:&[String])->Option<String>{Some(json!(paths.iter().map(|
 struct Inventory{roles:Vec<Role>,groups:Vec<Vec<usize>>,pairs:Vec<(usize,usize)>,identity:String,extent:u64}
 fn field_paths(v:&Value,paths:&mut BTreeSet<String>,work:&mut u64,c:&AtomicBool)->R<()>{let mut agenda=vec![(String::new(),v)];while let Some((path,node))=agenda.pop(){stop(c)?;if *work==0{return Err("E_RESOURCE: native computed relation source role inventory".into());}*work-=1;if !path.is_empty()&&!node.is_null()&&!node.is_object(){paths.insert(path.clone());}if let Some(row)=node.as_object(){for(k,v)in row{agenda.push((format!("{path}/{}",esc(k)),v));}}}Ok(())}
 fn grammar_type(shape:&Value)->Option<&'static str>{match shape["kind"].as_str(){Some("integer")=>Some("integer"),Some("number")=>Some("number"),Some("string")=>Some("string"),Some("boolean")=>Some("boolean"),Some("array")=>Some("array"),_=>None}}
-fn inventory(src:&Source,step:&Step,work:&mut u64,memory:u64,c:&AtomicBool)->R<Option<Inventory>>{
- let mut all=BTreeSet::new();let mut groups=BTreeMap::<String,Vec<usize>>::new();for(i,row)in src.rows.iter().enumerate(){stop(c)?;let Some(base)=key(row,&step.input)else{continue;};groups.entry(base).or_default().push(i);if all.is_empty(){field_paths(row,&mut all,work,c)?;}}
+fn inventory_scoped(src:&Source,step:&Step,only:Option<&BTreeSet<String>>,work:&mut u64,memory:u64,c:&AtomicBool)->R<Option<Inventory>>{
+ let mut all=only.cloned().unwrap_or_default();let mut groups=BTreeMap::<String,Vec<usize>>::new();for(i,row)in src.rows.iter().enumerate(){stop(c)?;let Some(base)=key(row,&step.input)else{continue;};groups.entry(base).or_default().push(i);if all.is_empty(){field_paths(row,&mut all,work,c)?;}}
  let groups=groups.into_values().collect::<Vec<_>>();let members=groups.iter().flatten().copied().collect::<Vec<_>>();if members.is_empty(){return Ok(None);}
  let mut roles=Vec::new();for path in all{if overlaps(&path,&step.output)||step.input.iter().any(|p|overlaps(p,&path)){continue;}stop(c)?;let charge=(members.len()as u64).div_ceil(16).max(1);if *work<charge{return Err("E_RESOURCE: native computed relation input role signatures".into());}*work-=charge;
   let Some(values)=members.iter().map(|i|cell(&src.rows[*i],&path)).collect::<Option<Vec<_>>>()else{continue;};let Ok(shape)=native_skill::shape(&values)else{continue;};let Some(kind)=grammar_type(&shape)else{continue;};if shape["optional"]==true||shape["nullable"]==true{continue;}
   let mut varies=false;for g in &groups{let distinct=g.iter().filter_map(|i|cell(&src.rows[*i],&path)).map(Value::to_string).collect::<BTreeSet<_>>();varies|=distinct.len()>1;}
   if !varies{continue;}let descriptor=json!({"actualAnonymousValueKind":kind,"variesWithinIncumbentContext":true,"actualWholeCollectionRole":kind=="array"});roles.push(Role{path,descriptor,kind:kind.into(),shape});
  }
- if roles.is_empty(){return Ok(None);}let mut pairs=Vec::new();let mut extent=0u64;for group in &groups{for a in group{for b in group{stop(c)?;if pairs.len()%64==0{if *work==0{return Err("E_RESOURCE: native computed relation pair inventory".into());}*work-=1;}pairs.push((*a,*b));extent=extent.saturating_add(32);if extent>memory/3{return Err("E_RESOURCE: original computed relation pair inventory needs additional resident memory".into());}}}}
+ if roles.is_empty()||only.is_some_and(|p|p.len()!=roles.len()){return Ok(None);}let mut pairs=Vec::new();let mut extent=0u64;for group in &groups{for a in group{for b in group{stop(c)?;if pairs.len()%64==0{if *work==0{return Err("E_RESOURCE: native computed relation pair inventory".into());}*work-=1;}pairs.push((*a,*b));extent=extent.saturating_add(32);if extent>memory/3{return Err("E_RESOURCE: original computed relation pair inventory needs additional resident memory".into());}}}}
  let identity=hash(&json!([source_key(src),step.rule,roles.iter().map(|r|json!([r.path,r.descriptor])).collect::<Vec<_>>(),pairs]).to_string());Ok(Some(Inventory{roles,groups,pairs,identity,extent}))
 }
+fn inventory(src:&Source,step:&Step,work:&mut u64,memory:u64,c:&AtomicBool)->R<Option<Inventory>>{inventory_scoped(src,step,None,work,memory,c)}
 fn pair_input(src:&Source,roles:&[Role],binding:&[usize],a:usize,b:usize)->Option<Value>{let mut m=BTreeMap::new();for(i,ix)in binding.iter().enumerate(){let role=roles.get(*ix)?;m.insert(format!("l{i}"),cell(&src.rows[a],&role.path)?.clone());m.insert(format!("r{i}"),cell(&src.rows[b],&role.path)?.clone());}Some(json!(m))}
 fn pair_label(src:&Source,step:&Step,a:usize,b:usize)->Option<bool>{Some(cell(&src.rows[a],&step.output)?==cell(&src.rows[b],&step.output)?)}
 /// A large original peer table may exceed one fitting allocation. Construct a
@@ -104,6 +105,15 @@ fn assessment(src:&Source,step:&Step,inv:&Inventory,matched:&Matched)->Value{
  let complete=positive>=2&&negative>=2&&wrong_pairs==0&&compared>=4&&variants.len()>=2&&regressed==0&&unresolved==0;let literal=literal_key_counterexample(src,step,inv);
  json!({"actualOriginalLiteralCoordinateClassCounterexample":literal,"actualLiteralEqualityKeyInadequate":literal.is_some(),"actualComputedPeerRelationPairLabelsCompared":pair_proof.len(),"actualComputedPeerRelationCounterexamples":wrong_pairs,"actualComputedPeerRelationPositiveOriginalPairs":positive,"actualComputedPeerRelationNegativeOriginalPairs":negative,"actualInputOnlyEquivalentRoleBindings":matched.equivalent_mappings,"actualComputedPeerPairComparisonDigest":hash(&json!(pair_proof).to_string()),"actualComparedRows":compared,"actualRepairedRows":repaired,"actualPreservedRows":preserved,"actualRegressedRows":regressed,"actualNeitherResolvedRows":unresolved,"actualMaskedOutcomeComparisonDigest":hash(&json!(case_proof).to_string()),"candidateQualifiedOnCurrentOriginalSource":complete&&repaired>=2&&literal.is_some(),"actualCurrentConditionalSourceRowsCompletelySupported":complete,"actualCurrentComputedPeerRelationCounterexample":wrong_pairs>0||regressed>0,"currentConditionalRepairedInferences":inferences,"predictionSearchComplete":true})
 }
+/// Execute a retained anonymous relation on a *new* exact role hypothesis
+/// derived from owner references and current source fields. No historical
+/// result or local predecessor vocabulary enters the computation.
+pub(super) fn conditional_binding(src:&Source,step:&Step,extra:&[String],spec:&Value,prior:&Value,work:&mut u64,memory:u64,c:&AtomicBool)->R<(Option<Value>,Value,bool)>{
+ if !spec_valid(spec)||extra.len()!=spec["actualAnonymousInputRoleDescriptors"].as_array().map_or(0,Vec::len){return Ok((None,Value::Null,true));}
+ let only=extra.iter().cloned().collect::<BTreeSet<_>>();if only.len()!=extra.len(){return Ok((None,Value::Null,true));}
+ let inventory=match inventory_scoped(src,step,Some(&only),work,memory/3,c){Ok(Some(v))=>v,Ok(None)=>return Ok((None,Value::Null,true)),Err(e)if e.starts_with("E_RESOURCE")=>return Ok((None,prior.clone(),false)),Err(e)=>return Err(e)};
+ let(matched,next,done)=match_relation(src,&inventory,spec,prior,work,memory,c)?;let result=matched.map(|m|assessment(src,step,&inventory,&m));Ok((result,next,done))
+}
 fn compact(v:&Value)->Value{let mut r=v.clone();r.as_object_mut().unwrap().remove("currentConditionalRepairedInferences");r}
 fn state(s:&mut Value){if s.is_null(){*s=json!({"fit":[],"frozen":[],"held":[],"active":null,"predecessor":null});}}
 fn source_body(src:&Source,step:&Step,schema:&str,id:&Value)->Value{let deps=step.roots.iter().cloned().chain(std::iter::once(src.id.clone())).collect::<BTreeSet<_>>();let role_names=src.rows.iter().flat_map(|r|r.as_object().into_iter().flatten().map(|(k,v)|json!([k,category(v)]).to_string())).collect::<BTreeSet<_>>();json!({"schema":schema,"candidateDigest":id,"predecessorRuleDigest":step.rule,"originalSourceIdentity":source_key(src),"originalSourceId":src.id,"originalSourceContentPins":src.pins,"originalSourceSha256":source_pin(src),"originalSourceScopeDigest":src.scope,"originalSourceDomain":hash(&json!([src.domain,step.input,step.output,role_names]).to_string()),"sourceDependencies":deps,"historicalValuesRetained":false,"externalEffectsAuthorized":false,"activationAuthorized":false})}
@@ -132,6 +142,12 @@ pub(super) fn still_qualified(s:&Value,artifact:&Value)->bool{s["frozen"].as_arr
 pub(super) fn retained(s:&Value)->Vec<Value>{let mut out=Vec::new();for role in ["active","predecessor"]{if let Some(c)=s["frozen"].as_array().into_iter().flatten().find(|r|r["body"]["candidateDigest"]==s[role]){if let Some(q)=qualified(s,c,None){out.push(json!({"actualQualifiedRepresentation":q,"actualRetentionRole":role}));}}}out}
 /// Reopen prior qualified pure mechanisms only. The original source
 /// partition still independently adjudicates the destination candidate.
+pub(super) fn current_role_binding_proofs(s:&Value)->Vec<Value>{
+ let rows=retained(s);let active=rows.iter().any(|r|r["actualRetentionRole"]=="active");let mut out=Vec::new();
+ for row in rows{if active&&row["actualRetentionRole"]!="active"{continue;}let q=&row["actualQualifiedRepresentation"];let proof=hash(&json!([q["candidateDigest"],q["actualFrozenRepresentationDigest"],q["fitOutcomeWitnessDigests"],q["independentHeldOutcomeWitnessDigests"],q["actualAllQualificationContentPins"],q["sourceDependencies"]]).to_string());
+  out.push(json!({"actualCurrentLiveComputedPeerProof":true,"actualOriginalRepresentationWitnessDigest":proof,"actualOriginalRepresentationRetentionRole":row["actualRetentionRole"],"actualOriginalSourceRoots":q["sourceDependencies"],"actualCompleteOriginalSourceContentPins":q["actualAllQualificationContentPins"],"actualIndependentQualification":q,"actualNewIndependentQualificationClaimed":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false}));
+ }out
+}
 pub(super) fn retained_peer_operands<'a>(states:impl Iterator<Item=&'a Value>)->R<Vec<Value>>{
  let mut out=Vec::new();for state in states{for record in retained(state){if let Some(v)=retained_operators::peer(&record["actualQualifiedRepresentation"])?{out.push(v);}}}Ok(out)
 }
