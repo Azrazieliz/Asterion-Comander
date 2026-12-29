@@ -78,10 +78,23 @@ pub(in super::super) fn rebind_expression(v:&Value,public:&Value,stage:&impl Fn(
 /// Pair only unique observations on exact shared named source identities;
 /// equal row position, arbitrary value coincidence, and held labels never
 /// create a source relationship.
-fn source_rows(m:&Mechanism)->Vec<(Value,Value,Value)>{
- let local=&m.source["actualSharedNativeSourceConstraintAcquisition"]["actualCheckedDevelopmentReplay"];
+pub(super) fn source_rows(m:&Mechanism)->Vec<(Value,Value,Value)>{
+ let acquisition=&m.source["actualSharedNativeSourceConstraintAcquisition"];
+ let local=&acquisition["actualCheckedDevelopmentReplay"];
  let behavioral=&m.source["actualSharedNativeBehavioralMechanismSynthesis"]["actualOriginalFeatureFitExecution"];
- local.as_array().into_iter().flatten().map(|r|(r["input"].clone(),r["actualOutput"].clone(),r["actualReceipt"].clone())).chain(behavioral.as_array().into_iter().flatten().filter(|r|r["matched"]==true).map(|r|(r["input"].clone(),r["actual"].clone(),r["receipt"].clone()))).filter(|(i,_,receipt)|i.is_object()&&!receipt.is_null()).collect()
+ // Only original development witnesses supply adapter fitting rows.
+ // Separate reserved guarded assessments remain held; a rejection is not
+ // a returned source value, and no generated output invents a source label.
+ let admitted=acquisition["actualSourceQualifiedDevelopmentWitnesses"].as_array().into_iter().flatten().filter_map(|row|{
+    let body=&row["body"];let pin=digest("control.original-contract-admissible-witness",body).ok()?;
+    if row["witnessDigest"]!=pin||body["actualOriginalExecutablePostconditionsPassed"]!=true{return None;}
+    Some(json!([body.get("input")?,body.get("sourcePredicateAdmissibleOutputWitness")?]).to_string())
+ }).collect::<BTreeSet<_>>();
+ local.as_array().into_iter().flatten().filter_map(|r|{
+    let i=r.get("input")?;let o=r.get("actualOutput")?;let receipt=r.get("actualReceipt")?;
+    admitted.contains(&json!([i,o]).to_string()).then(||(i.clone(),o.clone(),receipt.clone()))
+ }).chain(behavioral.as_array().into_iter().flatten().filter(|r|r["matched"]==true&&r.get("expected").is_none_or(|expected|r["actual"]==*expected)).filter_map(|r|Some((r.get("input")?.clone(),r.get("actual")?.clone(),r.get("receipt")?.clone()))))
+ .filter(|(i,o,receipt)|i.is_object()&&receipt.is_object()&&source_projection::matches_value_shape(&m.input,i).unwrap_or(false)&&source_projection::matches_value_shape(&m.output,o).unwrap_or(false)).collect()
 }
 fn paired_source_observations(producer:&Mechanism,consumer:&Mechanism,role:&str)->Vec<Value>{
  let first=source_rows(producer);let second=source_rows(consumer);let Some(a)=producer.input["fields"].as_object()else{return vec![];};let Some(z)=consumer.input["fields"].as_object()else{return vec![];};let shared=a.iter().filter(|(k,t)|k.as_str()!=role&&z.get(*k).is_some_and(|s|compatible_shape(t,s,0)||compatible_shape(s,t,0))).map(|(k,_)|k.clone()).collect::<Vec<_>>();if shared.is_empty(){return vec![];}

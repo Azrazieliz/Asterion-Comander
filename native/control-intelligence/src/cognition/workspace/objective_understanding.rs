@@ -188,6 +188,146 @@ fn independent_original_question(s:&Interaction,original:&str,offset:u64,model:&
  if accepted{return Ok((Some(json!({"meaning":temp.meaning,"actualOriginalScopeAcquisition":evidence,"actualOriginalClauseSha256":asterion_store::persistence::hash(original.as_bytes()),"actualNativeSourceLanguage":temp.language,"actualIndependentSourceStructureComplete":true,"originalReadOnlyScopeIndependentlyAdmitted":true})),evidence));}
  Ok((None,evidence))
 }
+/// Reuse the actual selected source language's structural model instead of
+/// decoding a foreign original objective with the English structure pack.
+/// Its English capability descriptions are a *separate* source graph,
+/// aligned through original cross-language lexical sense identities.
+fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    use control_language_structure::{embedded,embedded_boundary,discourse,multilingual_pack};
+    let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let own=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let load=multilingual_pack::required_memory(language)?.ok_or("E_SCOPE: original language pack unavailable")?;
+    let required=own.saturating_add(load).saturating_add((s.text.len() as u64).saturating_mul(32)).saturating_add(2<<20);
+    if required>available{
+        s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"actual original language structural model and exact objective scope"});
+        return Ok(());
+    }
+    let old=s.objective_analysis.clone();
+    let reconsideration=old.get("reconsideration").cloned();
+    let catalog=if reconsideration.is_some(){None}else{catalog(s)?.cloned()};
+    let already_loaded=multilingual_pack::loaded(language);
+    let pack=multilingual_pack::get(language,available.saturating_sub(own))?.ok_or("E_SCOPE: native original language model absent")?;
+    let model=&pack.model;
+    if s.language=="auto"{s.language=language.to_owned();}
+    let foreign_resident=if already_loaded{0}else{control_language_structure::resident_bytes(model)};
+    let working=available.saturating_sub(own).saturating_sub(foreign_resident);
+    let boundary=embedded_boundary::model(working/4).ok();
+    // Reconstruct metadata from current exact retained capability identities.
+    // The ordered inventory includes the later-acquired skills, not its first
+    // arbitrary 24 entries. It contains no executable authority.
+    let mut descriptors=catalog.as_ref().and_then(|r|r["descriptors"].as_array()).cloned().unwrap_or_default();
+    if reconsideration.is_none(){
+        let skills=project_competence_dialogue::skills(s);
+        let mut ids=descriptors.iter().filter_map(|r|r["id"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+        for(name,cap)in skills.as_object().into_iter().flatten(){
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current foreign capability inventory".into());}
+            if !ids.insert(name.clone()){continue;}
+            let capability=crate::cognition::goal_workflow_discovery::capability(name,cap)?;
+            descriptors.push(json!({"id":capability.id,"title":capability.title,
+                "description":format!("{} Produces typed roles {}.",capability.purpose,capability.outputs.iter().map(|p|p.path.as_str()).collect::<Vec<_>>().join(", ")),
+                "inputFields":["objective"],"sourceKind":"exact-reviewed-native-skill","pure":true,"publicationAuthorized":false,
+                "actualOriginalRetainedCapsuleDigest":cap["digest"]}));
+        }
+    }
+    let catalog_pin=digest("control.current-foreign-source-capability-inventory",&json!(descriptors))?;
+    let request_pin=asterion_store::persistence::hash(s.text.as_bytes());
+    let saved=&old["actualForeignObjectiveWorkingGraph"];
+    let valid=saved["actualOriginalSource"]==s.source&&saved["actualOriginalObjectiveSha256"]==request_pin&&
+        saved["actualForeignStructureRevision"]==model.revision&&saved["actualCapabilityInventoryDigest"]==catalog_pin&&
+        saved["actualBoundaryRevision"]==json!(boundary.map(|b|&b.revision))&&saved["actualWorkingGraphDigest"].as_str().is_some_and(|pin|
+            digest("control.foreign-objective-working-graph",&saved["structure"]).is_ok_and(|v|v==pin))&&
+        saved["actualAccumulatedHypothesesDigest"].as_str().is_some_and(|pin|digest("control.foreign-objective-hypotheses",&saved["hypotheses"]).is_ok_and(|v|v==pin));
+    let graph=if valid{saved["structure"].clone()}else if let Some(b)=boundary{
+        discourse::analyze_document(model,b,&s.text,working/2,cancel)?
+    }else{control_language_structure::analyze(model,&s.text,working/2,cancel)?};
+    let mut contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&Value::Null)?;
+    contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,s.text.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
+    super::objective_executive::reconcile_analyzed_contract(s,&contract)?;
+    let mut hypotheses=if valid{saved["hypotheses"].as_array().cloned().unwrap_or_default()}else{vec![]};
+    let start=if valid{saved["nextDescriptor"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v<=descriptors.len()).unwrap_or(0)}else{0};
+    let mut next=start;let mut deferred=Value::Null;
+    let work=grant["work"].as_u64().unwrap_or(4096);
+    if start<descriptors.len(){
+        // Loading an unrelated English source semantic network is not
+        // necessary. Its separate structural model is only used to read
+        // the capability descriptions, not reinterpret the owner's words.
+        let english_required=embedded::required_memory();
+        if english_required<=working{
+            let english_loaded=embedded::loaded();
+            let english=embedded::model(working)?;
+            let extra=if english_loaded{0}else{control_language_structure::resident_bytes(english)};
+            let retrieval_memory=working.saturating_sub(extra);
+            if retrieval_memory>0&&work>0{
+                let page=control_language_structure::objective::multilingual_retrieval::page(model,english,boundary,&s.text,&graph,&descriptors,start,work,retrieval_memory,cancel)?;
+                next=page["nextDescriptor"].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_INTEGRITY: foreign objective descriptor cursor")?;
+                if next<start||next>descriptors.len(){return Err("E_INTEGRITY: foreign objective descriptor cursor extent".into());}
+                hypotheses.extend(page["hypotheses"].as_array().cloned().unwrap_or_default());
+                deferred=page["deferred"].clone();
+                s.total_work=s.total_work.saturating_add(page["actualSourceDescriptorWorkExtent"].as_u64().unwrap_or(0).min(work));
+            }else{deferred=json!({"reason":"actual-current-lexical-search-grant"});}
+        }else{deferred=json!({"reason":"separate-capability-description-structural-memory","minimumMemoryBytes":own.saturating_add(foreign_resident).saturating_add(english_required)});}
+    }
+    if next<descriptors.len()&&next>start&&deferred.is_null(){
+        // Renew using the exact current source graph and accumulated actual
+        // retrieval hypotheses; prior positive rows are not refit or rescored.
+        let checkpoint=json!({"actualOriginalSource":s.source,"actualOriginalObjectiveSha256":request_pin,
+            "actualForeignStructureRevision":model.revision,"actualCapabilityInventoryDigest":catalog_pin,"actualBoundaryRevision":boundary.map(|b|&b.revision),
+            "structure":graph,"actualWorkingGraphDigest":digest("control.foreign-objective-working-graph",&graph)?,
+            "hypotheses":hypotheses,"actualAccumulatedHypothesesDigest":digest("control.foreign-objective-hypotheses",&json!(hypotheses))?,
+            "nextDescriptor":next,"actualNoEffectAuthority":true});
+        let retained=crate::cognition::engineering::resident_bytes(&checkpoint)?.saturating_mul(2);
+        if retained.saturating_add(own)<=available.saturating_mul(3)/4{
+            s.objective_analysis["actualForeignObjectiveWorkingGraph"]=checkpoint;
+            s.phase="objective-understand".into();s.blocker=Value::Null;return Ok(());
+        }
+        deferred=json!({"reason":"actual-renewable-objective-checkpoint-residence","bytes":retained});
+    }
+    if next<descriptors.len(){for h in &mut hypotheses{h["actualOriginalDescriptorSearchIncomplete"]=json!(true);h["actualReviewableBeforeCompleteDescriptorSearch"]=h["readyForReview"].clone();h["readyForReview"]=json!(false);}}
+    hypotheses.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)).then(a["capability"].as_str().cmp(&b["capability"].as_str())));
+    let result=json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"actualOriginalSourceLanguage":language,
+        "originalObjective":s.text,"originalSha256":request_pin,"structure":graph,"semanticGraph":Value::Null,"sourceObligationContract":contract,
+        "hypotheses":hypotheses,"actualForeignOriginalClauseStructureNotEnglishSubstitution":true,"actualOriginalCapabilityDescriptorInventoryDigest":catalog_pin,
+        "actualExaminedOriginalCapabilityDescriptorCount":next,"actualOriginalCapabilityDescriptorCount":descriptors.len(),
+        "actualCompleteCurrentCapabilityDescriptorSearch":next==descriptors.len(),"actualDeferredCapabilitySearch":deferred,
+        "actualCrossLanguageConceptOverlapNotIntentProof":true,"meaningEstablished":false,"candidateSelectionRequired":true,"externalEffectsAuthorized":false});
+    s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
+    // Exact cross-language candidate identity is never treated as authority.
+    // Use the ordinary authenticated catalog confirmation, not a second
+    // foreign action mechanism.
+    if let Some(catalog)=catalog{
+        let options=ready(&result,&catalog,&s.text);
+        if !options.is_empty()&&next==descriptors.len(){
+            let mut dependencies=catalog["sourceRoots"].as_array().unwrap().clone();dependencies.push(json!(s.source));
+            let body=json!({"schema":SCHEMA,"originalSource":s.source,"originalTextSha256":request_pin,
+                "catalogDigest":digest("control.general-objective-catalog",&catalog)?,"modelRevision":s.model["revision"],
+                "structureRevision":model.revision,"actualForeignStructureLanguage":language,
+                "contextualSemanticRevision":Value::Null,"discourseBoundaryRevision":boundary.map(|b|&b.revision),
+                "sourceDependencies":dependencies,"options":options});
+            let pin=digest("control.general-objective-confirmation",&body)?;
+            if !s.discourse.is_object(){s.discourse=json!({});}
+            semantic_choice::clear(s);goal_input::clear(s);lexical_context::clear_pending(s);
+            s.discourse[PENDING]=json!({"body":body,"digest":pin});
+            let options=options.iter().enumerate().map(|(i,r)|json!({"option":i+1,"label":r["label"]})).collect::<Vec<_>>();
+            s.answers=json!({"status":"native-objective-proposal","options":options,"originalObjectivePreserved":true,
+                "actualOriginalCrossLanguageCandidateRequiresReview":true,"meaningEstablished":false,"externalEffectsAuthorized":false});
+            s.responses.clear();s.response_meanings.clear();s.response_index=0;s.meaning=Value::Null;s.interpretations=Value::Null;
+            let response=match language{"fr"=>"J’ai trouvé des possibilités pour l’objectif original. Choisissez le travail prévu avant que j’utilise la source autorisée. Aucune modification n’a été effectuée.",
+                "de"=>"Ich habe mögliche Ansätze für das ursprüngliche Ziel gefunden. Wählen Sie die beabsichtigte Arbeit aus, bevor ich die geprüfte Quelle verwende. Es wurden keine Änderungen vorgenommen.",
+                "ja"=>"元の目的に対する候補が見つかりました。確認済みの情報源を使用する前に、意図した作業を選択してください。変更は行っていません。",
+                _=>"I found possible approaches to the original objective. Select the intended work before I use the reviewed source. No changes were made."};
+            s.responses.push(json!({"text":response}));
+            reject(s,"native-objective-confirmation",json!({"originalObjectivePreserved":true,"structureRevision":model.revision}));return Ok(());
+        }
+    }
+    if let Some(prior)=reconsideration{return restore_reconsideration(s,&prior);}
+    if dialogue::conceptual_turn(s,grant,cancel)?{return Ok(());}
+    if autonomous_goal_dialogue::consider(s,&result,grant,cancel)?{return Ok(());}
+    let _=super::meaning_context::admit(s)?;
+    if super::meaning_frontier::communicate(s,grant,cancel)?{return Ok(());}
+    reject(s,"linguistic-or-formal-evidence",json!({"actualOriginalLanguageStructureAvailable":true,
+        "actualOriginalCapabilitySearchComplete":next==descriptors.len(),"actualMeaningKnown":false,
+        "actualDeferredCapabilitySearch":deferred}));Ok(())
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse};
@@ -198,6 +338,10 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         let mut receipt=compound_receipt.take().unwrap();let complete=receipt["clauses"].as_array().is_some_and(|rows|rows.iter().all(|row|(row["verifiedSingleMeaning"]==true||row["sourceInferredSingleMeaning"]==true)&&row["interpretations"].as_array().is_some_and(|r|r.len()==1)&&compound::is_read_only(&row["interpretations"][0]["meaning"])));
         receipt["allReadOnlyClausesInterpretable"]=json!(complete);receipt["containsSourceInferredReadings"]=json!(receipt["clauses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["sourceInferredSingleMeaning"]==true)));receipt["actualAllIndependentOriginalScopeRecoveryAttemptsComplete"]=json!(true);
         if !super::visual_render_review::recover_compound_source(s,&receipt,grant,cancel)?{compound::retain_partial(s,receipt)?;}return Ok(());
+    }
+    if compound_receipt.is_none(){
+        let candidate=super::source_requested_operation::language_for_structure(s,grant)?;
+        if matches!(candidate.as_str(),"fr"|"de"|"ja"){return foreign_advance(s,&candidate,grant,cancel);}
     }
     let source_bank_active=matches!(s.language.as_str(),"auto"|"en")&&s.learning.source_semantic.active_independent_bank(&s.model["revision"]);
     // A pure independent original read-only scope does not require
@@ -354,6 +498,14 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }else{s.phase="blocked".into();s.blocker=old["priorBlocker"].clone();}
     Ok(())
 }
+fn current_confirmation_structure(body:&Value,grant:&Value)->Result<bool,String>{
+    if let Some(language)=body["actualForeignStructureLanguage"].as_str(){
+        if !matches!(language,"fr"|"de"|"ja"){return Ok(false);}
+        let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+        return Ok(control_language_structure::multilingual_pack::get(language,memory/2)?.is_some_and(|p|body["structureRevision"]==p.model.revision));
+    }
+    Ok(body["structureRevision"]==control_language_structure::embedded::MODEL_REVISION)
+}
 pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};
     let titles=labels(&record);let index=if confirm(&s.text)&&titles.len()==1{Some(0)}else{dialogue::select_option(&s.text,&titles)};
@@ -361,7 +513,7 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
     let body=&record["body"];let Some(catalog)=catalog(s)?else{reject(s,"native-objective-source-revoked",json!({"needsReviewedRepository":true}));clear(s);return Ok(true);};
     if s.objective_parent.as_deref()!=Some(digest("control.general-objective-parent",&record)?.as_str())||
         record["digest"]!=digest("control.general-objective-confirmation",body)?||body["schema"]!=SCHEMA||body["modelRevision"]!=s.model["revision"]||
-        body["structureRevision"]!=control_language_structure::embedded::MODEL_REVISION||(!body["contextualSemanticRevision"].is_null()&&body["contextualSemanticRevision"]!=control_language_structure::embedded_semantic::MODEL_REVISION)||(!body["discourseBoundaryRevision"].is_null()&&body["discourseBoundaryRevision"]!=control_language_structure::embedded_boundary::MODEL_REVISION)||body["catalogDigest"]!=digest("control.general-objective-catalog",catalog)?{
+        !current_confirmation_structure(body,grant)?||(!body["contextualSemanticRevision"].is_null()&&body["contextualSemanticRevision"]!=control_language_structure::embedded_semantic::MODEL_REVISION)||(!body["discourseBoundaryRevision"].is_null()&&body["discourseBoundaryRevision"]!=control_language_structure::embedded_boundary::MODEL_REVISION)||body["catalogDigest"]!=digest("control.general-objective-catalog",catalog)?{
         clear(s);reject(s,"native-objective-source-revoked",json!({"needsNewRequest":true}));return Ok(true);
     }
     let selected=body["options"][index]["plan"].clone();let original=selected["inputs"]["objective"].as_str().ok_or("E_SCOPE: original objective text")?;

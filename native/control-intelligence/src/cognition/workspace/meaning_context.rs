@@ -322,15 +322,22 @@ fn build_retained_typed_inquiry(s:&Interaction)->Result<Option<(MeaningGraph,Vec
 /// independently acquired current grammar reading supplies a supporting link.
 fn add_current_role_priors(s:&Interaction,graph:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{
  let rows=s.evidence.current_qualified_native_role_priors(&s.text)?;
- let chosen=&s.meaning["actualNativeRoleConditionedGrammarProposal"];let chosen_partial=matches!(chosen["actualNumericalInferenceRoleFactorBranch"].as_str(),Some("part-of-speech"|"dependency-relation"));
+ let chosen=&s.meaning["actualNativeRoleConditionedGrammarProposal"];let chosen_partial=matches!(chosen["actualNumericalInferenceRoleFactorBranch"].as_str(),Some("part-of-speech"|"dependency-relation"|"composed-role-factors"));let composed_factors=chosen["actualNumericalInferenceRoleFactorBranch"]=="composed-role-factors";
  let combined=chosen["actualContributingRoleSources"].as_array().filter(|v|!v.is_empty());
  // A composed learned reading is not itself a qualified model. Reopen
  // every independently qualified member and the exact role constraints it
  // supplied before allowing the proposed integrated meaning to survive.
  let mut combined_roots=BTreeSet::<String>::new();
+ let mut expected_combined_factors=BTreeSet::<String>::new();
+ // Derive the exact independent factor scope from the original role label.
+ // A POS+relation conjunction is not itself a qualified full joint label.
+ let factor_scope=|label:&Value|->Option<&'static str>{
+  let mut parts=label.as_str()?.split(':');if parts.next()!=Some("ud"){return None;}let pos=parts.next()?;let role=parts.next()?;if parts.next().is_some()||pos.is_empty()||role.is_empty(){return None;}
+  match(pos,role){("*","*")=>None,("*",_)=>Some("dependency-relation"),(_,"*")=>Some("part-of-speech"),_=>Some("joint")}
+ };
  if let Some(bindings)=combined{
-  if bindings.len()<2||chosen["actualOriginalFullSourceSha256"]!=hash(&s.text)||chosen["actualOriginalNativeGrammarScoresUnmodified"]!=true||chosen["actualRoleTruthEstablished"]!=false{return Err("E_INTEGRITY: combined learned role proposal scope".into());}
-  let mut expected=BTreeSet::<String>::new();let mut checkpoints=BTreeSet::<String>::new();
+  if (!composed_factors&&bindings.len()<2)||chosen["actualOriginalFullSourceSha256"]!=hash(&s.text)||chosen["actualOriginalNativeGrammarScoresUnmodified"]!=true||chosen["actualRoleTruthEstablished"]!=false||composed_factors&&chosen["actualComposedJointRoleIndependentlyQualified"]!=false{return Err("E_INTEGRITY: combined learned role proposal scope".into());}
+  let mut expected=BTreeSet::<String>::new();let mut checkpoints=BTreeSet::<String>::new();let mut component_scopes=BTreeSet::<String>::new();let mut compatible=BTreeMap::<[u64;2],(Option<String>,Option<String>)>::new();
   for binding in bindings{
    let root=binding["sourceRoot"].as_str().ok_or("E_INTEGRITY: combined role source")?;
    let checkpoint=binding["exactCheckpointSha256"].as_str().ok_or("E_INTEGRITY: combined role checkpoint")?;
@@ -341,14 +348,28 @@ fn add_current_role_priors(s:&Interaction,graph:&mut MeaningGraph,roots:&[String
    let constraints=binding["actualContributedRoleConstraints"].as_array().filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: empty combined role member")?;
    for constraint in constraints{
     let span=&constraint["exactOriginalFullSourceSpan"];let label=&constraint["actualIndependentLearnedRole"];
-    if !prior["actualQualifiedNativeRolePriors"].as_array().into_iter().flatten().any(|r|r["originalByteSpan"]==*span&&r["actualPredictedOriginalStructuralRole"]==*label&&r["actualInferenceContextBranch"].as_str().unwrap_or("legacy-current-only")==chosen["actualNumericalInferenceContextBranch"].as_str().unwrap_or("")&&r["actualInferencePrefixSha256"].as_str().unwrap_or("")==chosen["actualNumericalInferencePrefixSha256"].as_str().unwrap_or("")){return Err("E_SCOPE: combined role original observation no longer available".into());}
-    expected.insert(json!([span,label]).to_string());
+    let role_scope=factor_scope(label).ok_or("E_INTEGRITY: malformed independently learned role factor")?;
+    if constraint["actualRoleFactorScope"].as_str().unwrap_or(role_scope)!=role_scope||constraint["actualCompleteJointRoleConstraint"].as_bool().is_some_and(|v|v!=(role_scope=="joint"))||(!composed_factors&&chosen["actualNumericalInferenceRoleFactorBranch"]!=role_scope){return Err("E_INTEGRITY: independently qualified role factor scope changed".into());}
+    if !prior["actualQualifiedNativeRolePriors"].as_array().into_iter().flatten().any(|r|r["originalByteSpan"]==*span&&r["actualPredictedOriginalStructuralRole"]==*label&&r["actualRoleFactorScope"].as_str().unwrap_or("joint")==role_scope&&r["actualInferenceContextBranch"].as_str().unwrap_or("legacy-current-only")==chosen["actualNumericalInferenceContextBranch"].as_str().unwrap_or("")&&r["actualInferencePrefixSha256"].as_str().unwrap_or("")==chosen["actualNumericalInferencePrefixSha256"].as_str().unwrap_or("")){return Err("E_SCOPE: combined role original observation no longer available".into());}
+    let current=decode::<[u64;2]>(span,"exact combined role factor span")?;
+    let fields=label.as_str().unwrap().split(':').collect::<Vec<_>>();
+    let pair=compatible.entry(current).or_default();
+    for(target,value)in [(&mut pair.0,fields[1]),(&mut pair.1,fields[2])]{if value=="*"{continue;}if target.as_deref().is_some_and(|known|known!=value){return Err("E_INTEGRITY: incompatible independently learned role factors conjoined".into());}*target=Some(value.into());}
+    component_scopes.insert(role_scope.into());
+    expected.insert(json!([span,label,role_scope]).to_string());
+    expected_combined_factors.insert(json!([root,span,label,role_scope]).to_string());
    }
   }
-  let projected=chosen["actualRoleConstraintWitnesses"].as_array().into_iter().flatten().map(|w|json!([w["exactOriginalFullSourceSpan"],w["actualIndependentLearnedRole"]]).to_string()).collect::<BTreeSet<_>>();
+  if composed_factors&&(component_scopes.len()<2||chosen["actualIndependentComponentScopes"]!=json!(component_scopes)){return Err("E_INTEGRITY: independent component conjunction scope changed".into());}
+  let projected=chosen["actualRoleConstraintWitnesses"].as_array().into_iter().flatten().filter_map(|w|{
+   let role_scope=factor_scope(&w["actualIndependentLearnedRole"])?;
+   if w["actualRoleFactorScope"].as_str().unwrap_or(role_scope)!=role_scope||w["actualCompleteJointRoleConstraint"].as_bool().is_some_and(|v|v!=(role_scope=="joint")){return None;}
+   Some(json!([w["exactOriginalFullSourceSpan"],w["actualIndependentLearnedRole"],role_scope]).to_string())
+  }).collect::<BTreeSet<_>>();
   if expected!=projected{return Err("E_INTEGRITY: combined role constraint completeness changed".into());}
  }
- if rows.is_empty(){if chosen_partial{return Err("E_SCOPE: selected learned partial-role source unavailable".into());}return Ok(());}let before=graph.clone();let retained_role_context=retained(s)?;let chosen_context=s.meaning["actualNativeRoleConditionedGrammarProposal"]["actualNumericalInferenceContextBranch"]=="exact-context-conditioned";let mut selected_context_bound=false;let mut selected_factor_bound=false;let mut combined_pins=BTreeSet::new();let mut reopened_combined=BTreeSet::<String>::new();let result=(||->Result<(),String>{
+ if composed_factors&&combined.is_none(){return Err("E_INTEGRITY: missing composed role source bindings".into());}
+ if rows.is_empty(){if chosen_partial{return Err("E_SCOPE: selected learned partial-role source unavailable".into());}return Ok(());}let before=graph.clone();let retained_role_context=retained(s)?;let chosen_context=s.meaning["actualNativeRoleConditionedGrammarProposal"]["actualNumericalInferenceContextBranch"]=="exact-context-conditioned";let mut selected_context_bound=false;let mut selected_factor_bound=false;let mut combined_pins=BTreeSet::new();let mut reopened_combined=BTreeSet::<String>::new();let mut reopened_combined_factors=BTreeSet::<String>::new();let result=(||->Result<(),String>{
   for source in rows{let prior=&source["actualCurrentQualifiedNativeRoleProjection"];let Some(language)=prior["sourceLanguage"].as_str()else{continue;};let Some(root)=source["sourceRoot"].as_str()else{continue;};let receipt=digest("control.meaning.current-independent-source-role-projection",prior)?;let work_pin=graph.add_source(SourcePin{root:root.into(),modality:Modality::StructuredWork,sha256:source["sourceSha256"].as_str().map(str::to_owned),sha256_kind:Some("reviewed-current-source-role-projection".into()),scope_digest:source["sourceRevision"].as_str().map(str::to_owned),original_byte_span:None,original_time_interval_us:None,model_revision:prior["exactCheckpointSha256"].as_str().map(str::to_owned),receipt_digest:Some(receipt.clone())})?;
    let sc=scope(s,ScopeMode::Unresolved,&s.source,&receipt,language,s.time)?;let selected_combined=combined_roots.contains(root);if selected_combined{combined_pins.insert(work_pin.clone());reopened_combined.insert(root.into());}let base_pins=BTreeSet::from([owner.into(),work_pin]);for row in prior["actualQualifiedNativeRolePriors"].as_array().into_iter().flatten(){let Some([a,b])=decode::<[u64;2]>(&row["originalByteSpan"],"exact current role span").ok()else{continue;};let Some(label)=row["actualPredictedOriginalStructuralRole"].as_str()else{continue;};let surface=row["originalSurface"].as_str().unwrap_or("");let branch=row["actualInferenceContextBranch"].as_str().unwrap_or("legacy-current-only");if branch=="caller-supplied-context"{continue;}let mut pins=base_pins.clone();let mut original_context_pins=BTreeSet::new();
     if branch=="exact-context-conditioned"{
@@ -365,16 +386,22 @@ fn add_current_role_priors(s:&Interaction,graph:&mut MeaningGraph,roots:&[String
     let reading=graph.add_expression(&sc,Expression::SourceRole{predicate:"native-independently-measured-contextual-grammatical-role-hypothesis".into(),roles:vec![SourceRole{role:"actual-current-original-token".into(),term:word,original_span:Some(original),span_coordinate:"original-owner-utterance-byte".into()},SourceRole{role:"conditional-acquired-structural-role".into(),term:role,original_span:None,span_coordinate:"original-source-independent-annotation-role".into()}],original_scope_digest:digest("control.meaning.exact-current-structural-role-witness",row)?},Qualification::CompetingInterpretation,pins.clone())?;
     let agrees=s.objective_analysis["structure"]["tokens"].as_array().into_iter().flatten().any(|token|token["byteSpan"]==json!([a,b])&&token["surface"]==surface&&token["partOfSpeech"].as_str().zip(token["relation"].as_str()).is_some_and(|(pos,rel)|{let relation=rel.split(':').next().unwrap_or(rel);match row["actualRoleFactorScope"].as_str().unwrap_or("joint"){"part-of-speech"=>format!("ud:{pos}:*")==label,"dependency-relation"=>format!("ud:*:{relation}")==label,"joint"=>format!("ud:{pos}:{relation}")==label,_=>false}}));
     let chosen=&s.meaning["actualNativeRoleConditionedGrammarProposal"];let selected_source=if let Some(bindings)=combined{bindings.iter().any(|member|member["sourceRoot"]==root&&member["sourceRevision"]==source["sourceRevision"]&&member["sourceSha256"]==source["sourceSha256"]&&member["actualContributedRoleConstraints"].as_array().into_iter().flatten().any(|r|r["exactOriginalFullSourceSpan"]==json!([a,b])&&r["actualIndependentLearnedRole"]==label))}else{chosen["sourceRoot"]==root&&chosen["sourceRevision"]==source["sourceRevision"]&&chosen["sourceSha256"]==source["sourceSha256"]};let admitted_source_agreement=selected_source&&chosen["actualOriginalFullSourceSha256"]==hash(&s.text)&&(chosen["actualNumericalInferenceContextBranch"].is_null()||chosen["actualNumericalInferenceContextBranch"]==branch&&chosen["actualNumericalInferencePrefixSha256"]==row["actualInferencePrefixSha256"])&&chosen["actualOriginalNativeGrammarScoresUnmodified"]==true&&chosen["actualRoleTruthEstablished"]==false&&chosen["actualRoleConstraintWitnesses"].as_array().into_iter().flatten().any(|w|w["exactOriginalFullSourceSpan"]==json!([a,b])&&w["actualIndependentLearnedRole"]==label&&w["state"]=="independently-agreeing-native-role");
+    if selected_combined&&language==s.language&&chosen["actualNumericalInferenceContextBranch"].as_str().unwrap_or("")==branch&&chosen["actualNumericalInferencePrefixSha256"].as_str().unwrap_or("")==row["actualInferencePrefixSha256"].as_str().unwrap_or(""){
+     if let Some(role_scope)=factor_scope(&row["actualPredictedOriginalStructuralRole"]){
+      let key=json!([root,[a,b],label,role_scope]).to_string();
+      if expected_combined_factors.contains(&key){reopened_combined_factors.insert(key);combined_pins.extend(pins.iter().cloned());}
+     }
+    }
     if (agrees||admitted_source_agreement)&&language==s.language{for root in roots{
      // Selected contextual interpretation requires the original earlier
      // utterances; independently agreeing incumbent grammar merely gets
      // supporting evidence, without retroactive dependence.
-     if admitted_source_agreement&&branch=="exact-context-conditioned"{graph.require_source_dependencies(root,&pins)?;selected_context_bound=true;}if admitted_source_agreement&&chosen_partial&&row["actualRoleFactorScope"]==chosen["actualNumericalInferenceRoleFactorBranch"]{graph.require_source_dependencies(root,&pins)?;selected_factor_bound=true;}
+     if admitted_source_agreement&&branch=="exact-context-conditioned"{graph.require_source_dependencies(root,&pins)?;selected_context_bound=true;}if admitted_source_agreement&&chosen_partial&&(row["actualRoleFactorScope"]==chosen["actualNumericalInferenceRoleFactorBranch"]||composed_factors&&matches!(row["actualRoleFactorScope"].as_str(),Some("part-of-speech"|"dependency-relation"))){graph.require_source_dependencies(root,&pins)?;selected_factor_bound=true;}
      graph.link(root,&reading,ContextLinkKind::SupportingEvidence,pins.clone())?;
     }}
    }
   }
-  if combined.is_some(){if reopened_combined!=combined_roots{return Err("E_SCOPE: combined learned role source dependency unavailable".into());}for root in roots{graph.require_source_dependencies(root,&combined_pins)?;}}
+  if combined.is_some(){if reopened_combined!=combined_roots||reopened_combined_factors!=expected_combined_factors{return Err("E_SCOPE: combined learned role source or independently qualified component dependency unavailable".into());}for root in roots{graph.require_source_dependencies(root,&combined_pins)?;}}
   if chosen_context&&!selected_context_bound{return Err("E_SCOPE: selected numerical contextual role proof was not revalidated".into());}if chosen_partial&&!selected_factor_bound{return Err("E_SCOPE: selected numerical partial-role proof was not revalidated".into());}Ok(())})();match result{Err(e)if e.starts_with("E_RESOURCE")&&!chosen_context&&!chosen_partial&&combined.is_none()=>*graph=before,Err(e)=>return Err(e),Ok(())=>if !serialized_extent(&graph).is_ok_and(|n|n<=graph_budget(s).saturating_sub(8192)){if chosen_context||chosen_partial||combined.is_some(){return Err("E_RESOURCE: selected numerical meaning dependencies exceed graph grant".into());}*graph=before;}}Ok(())
 }
 fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{

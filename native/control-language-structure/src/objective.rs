@@ -6,6 +6,7 @@
 use super::{analyze,hash,StructureModel,Result,cancelled,semantic_graph::SemanticGraphModel,boundary::BoundaryModel,discourse};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::AtomicBool};
+#[path="objective/multilingual_retrieval.rs"]pub mod multilingual_retrieval;
 #[derive(Clone,Debug)]
 struct Term{word:String,role:String,pos:String,span:Value,semantic:Value}
 #[derive(Clone,Debug)]

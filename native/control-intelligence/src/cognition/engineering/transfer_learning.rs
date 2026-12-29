@@ -48,6 +48,8 @@ impl Budget {
  /// settled against the original budget; no additional execution authority.
  pub(super) fn investigation_slice(&self,divisor:u64)->Result<Self,String>{let n=divisor.max(1);let steps=self.steps/n;let primitive=self.primitive/n;if steps==0||primitive==0{return Err("E_RESOURCE: native source investigation quantum unavailable".into());}Ok(Self{steps,primitive,memory:self.memory,consumed:0,native_work:0})}
  pub(super) fn settle_investigation(&mut self,child:&Self)->Result<(),String>{self.spend(child.consumed,child.native_work)}
+ pub(super) fn remaining_steps(&self)->u64{self.steps}
+ pub(super) fn memory_limit(&self)->u64{self.memory}
  pub(super) fn remaining_primitive(&self)->u64{self.primitive}
  pub(super) fn receipt(&self)->Value{json!({"nativeSteps":self.consumed,"nativePrimitiveWork":self.native_work,"candidateExecutionAuthority":"pure owned native program; no ambient effects"})}
 }
