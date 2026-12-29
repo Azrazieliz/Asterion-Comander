@@ -9,7 +9,7 @@ use semantic::meaning_graph::{Expression,MeaningGraph,ContextLinkKind};
 pub(super) fn interrupted_native_delivery_context(s:&Interaction)->Value{let spoken=source_native_delivery_continuity::interrupted(s);if spoken.is_null(){source_native_realtime_voice_transition::context(s)}else{spoken}}
 pub(super) fn resume_interrupted_native_delivery(s:&mut Interaction,witness:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{if source_native_delivery_continuity::resume(s,witness,grant,c)?{return Ok(true);}source_native_realtime_voice_transition::resume(s,witness,grant,c)}
 pub(super) fn revise_interrupted_ordinary_response(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicBool)->Result<Value,String>{source_native_realtime_voice_transition::revise(s,answer,grant,c)}
-pub(super) fn retained_delivery_roots(s:&Interaction)->BTreeSet<String>{source_native_delivery_continuity::roots(s)}
+pub(super) fn retained_delivery_roots(s:&Interaction)->BTreeSet<String>{let mut roots=source_native_delivery_continuity::roots(s);roots.extend(source_native_realtime_voice_transition::roots(s));roots}
 
 fn hash(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}
 fn prose(source:&str)->String{

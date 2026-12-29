@@ -8,6 +8,7 @@
 use super::*;
 #[path="source_predicate_affine_invention.rs"] mod affine_invention;
 #[path="source_predicate_collection_invention.rs"] mod collection_invention;
+#[path="source_predicate_conditional_invention.rs"] mod conditional_invention;
 pub(super) fn isolate_unit_integer_equation(eq:&Value,path:&str)->Option<Value>{affine_invention::isolate_unit(eq,path)}
 
 type R<T>=Result<T,String>;
@@ -260,17 +261,7 @@ pub(super) fn normalize_original_source(program_value:&Value,b:&mut Budget,c:&At
   Err(_)=>Ok(None)
  }
 }
-/// A complete output structure is required before materialization. Unknown
-/// constraints and absent output fields never become arbitrary defaults.
-pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
- analysis::pure_closed(post)?;
- let empty=serde_json::Map::new();let functions=post["functions"].as_object().unwrap_or(&empty);
- let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,all_inputs:false,work:b,cancel:c};
- let symbolic=match normalizer.walk(&post["body"],&BTreeMap::new(),0){
-  Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)
- };
- b.memory(&symbolic)?;
- let mut eq=equations(&symbolic,true,b,c)?;let (linear,linear_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=affine_invention::eliminate(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))};eq.merge(linear);let (collections,collection_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=collection_invention::derive(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))};eq.merge(collections);
+fn materialize_equations(eq:&Equations,output_shape:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
  let mut known=BTreeMap::<String,String>::new();
  let mut binds=vec![];
  let mut provenance=vec![];
@@ -279,7 +270,7 @@ pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicB
   for(path,alternatives)in &eq.assignments{
    if lookup(&known,path).is_some()||shape_at(output_shape,path).is_none(){continue;}
    for rhs in alternatives{
-    b.spend(1,1)?;
+    if c.load(Ordering::Acquire){return Err("E_CANCELLED: original output equation materialization".into());}b.spend(1,1)?;
     // A direct self-reference cannot bind an unknown output field.
     let Some(expression)=rewrite(rhs,&known)else{continue;};
     let name=format!("predicate_constructed_output_{}",binds.len());
@@ -292,10 +283,31 @@ pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicB
  }
  let Some(body)=result_value("/output",output_shape,&known)else{return Ok(None);};
  if binds.is_empty(){return Ok(None);}
- let p=program(json!({"op":"let","bindings":binds,"body":body}),&functions.iter().map(|(k,v)|(k.clone(),v.clone())).collect());
+ Ok(Some((json!({"op":"let","bindings":binds,"body":body}),json!(provenance))))
+}
+/// A complete output structure is required before materialization. Unknown
+/// constraints and absent output fields never become arbitrary defaults.
+pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
+ analysis::pure_closed(post)?;
+ let empty=serde_json::Map::new();let functions=post["functions"].as_object().unwrap_or(&empty);
+ let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,all_inputs:false,work:b,cancel:c};
+ let symbolic=match normalizer.walk(&post["body"],&BTreeMap::new(),0){
+  Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)
+ };
+ b.memory(&symbolic)?;
+ let mut eq=equations(&symbolic,true,b,c)?;let (linear,linear_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=affine_invention::eliminate(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))};eq.merge(linear);let (collections,collection_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=collection_invention::derive(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))};eq.merge(collections);
+ let direct=materialize_equations(&eq,output_shape,b,c)?;
+ let mut actual_functions=functions.iter().map(|(k,v)|(k.clone(),v.clone())).collect::<BTreeMap<_,_>>();
+ let (body,provenance,conditional_proof)=if let Some((body,proof))=direct{(body,proof,Value::Null)}else{
+  let conditional=match b.investigation_slice(2){Ok(mut child)=>{let actual=conditional_invention::construct(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>None}},Err(_)=>None};
+  let Some((body,new_functions,proof))=conditional else{return Ok(None);};
+  for(name,value)in new_functions{if actual_functions.insert(name,value).is_some(){return Err("E_INTEGRITY: new original conditional callable namespace collision".into());}}
+  (body,Value::Null,proof)
+ };
+ let p=program(body,&actual_functions);
  analysis::pure_closed(&p)?;
  b.memory(&p)?;
- let proof=json!({"actualOriginalLinkedPostconditionDigest":digest("control.source-predicate-constructive-postcondition",post)?,"actualOriginalSymbolicPredicate":symbolic,"actualExplicitSourceOutputEquationGraph":provenance,"actualOriginalCoupledAffineConstraintConstruction":linear_proof,"actualOriginalQuantifiedCollectionConstruction":collection_proof,"actualGeneratedConstructiveProgramDigest":digest("control.source-predicate-constructive-core",&p)?,"actualAllOutputRolesConstructed":true,"actualOriginalPostconditionStillRequiresExecution":true,"actualIndependentAuthoredOuterObjectiveEvidenceEstablished":false,"actualDevelopmentLabelSearchUsed":false});
+ let proof=json!({"actualOriginalLinkedPostconditionDigest":digest("control.source-predicate-constructive-postcondition",post)?,"actualOriginalSymbolicPredicate":symbolic,"actualExplicitSourceOutputEquationGraph":provenance,"actualOriginalCoupledAffineConstraintConstruction":linear_proof,"actualOriginalQuantifiedCollectionConstruction":collection_proof,"actualOriginalConditionalAlgorithmConstruction":conditional_proof,"actualGeneratedConstructiveProgramDigest":digest("control.source-predicate-constructive-core",&p)?,"actualAllOutputRolesConstructed":true,"actualOriginalPostconditionStillRequiresExecution":true,"actualIndependentAuthoredOuterObjectiveEvidenceEstablished":false,"actualDevelopmentLabelSearchUsed":false});
  b.memory(&proof)?;
  Ok(Some((p,proof)))
 }

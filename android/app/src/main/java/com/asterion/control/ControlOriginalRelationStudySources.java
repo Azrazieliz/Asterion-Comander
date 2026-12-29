@@ -54,6 +54,32 @@ final class ControlOriginalRelationStudySources {
         if(text.getBytes(StandardCharsets.UTF_8).length>512*1024)return null;
         return new JSONObject().put("sourceJson",text).put("sourceKind",sourceKind).put("sourceSha256",sha(text)).put("originalIndependentWitnessSha256s",new JSONArray(witnesses));
     }
+    /** A live selected language study supplies only compact contextual
+     * lexical observations; original corpora remain in their exact Work
+     * request. No ordinary source permission or rule is created. */
+    static JSONObject parallelContextAttachment(ControlCognitiveTasks tasks,ControlWorkEvidence.Lease lease)throws Exception{
+        if(!LANG.equals(lease.request().optString("operation"))||!lease.current())return null;
+        JSONObject task=tasks.task(lease.id()),request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        require(lease.digest().equals(pin(result))&&"completed".equals(task.optString("status"))&&"asterion.control.parallel-role-lexical-acquisition/1".equals(result.optString("schema"))&&
+            "structural-role".equals(request.optString("method","structural-role"))&&Boolean.TRUE.equals(result.opt("fitFrozenBeforeHeldout"))&&Boolean.TRUE.equals(result.opt("originalDocumentDisjoint"))&&Boolean.FALSE.equals(result.opt("heldoutParametersUpdated"))&&Boolean.FALSE.equals(result.opt("semanticTruthQualified"))&&Boolean.FALSE.equals(result.opt("externalModel")),"Original contextual language Work identity changed.");
+        String left=request.getString("sourceConllu"),right=request.getString("targetConllu");
+        require(left.length()+right.length()<=16*1024*1024&&sha(left).equals(result.optString("sourceOriginalSha256"))&&sha(right).equals(result.optString("targetOriginalSha256"))&&!result.optString("sourceOriginalSha256").equals(result.optString("targetOriginalSha256"))&&request.getString("sourceLanguage").equals(result.optString("sourceLanguage"))&&request.getString("targetLanguage").equals(result.optString("targetLanguage"))&&pin(request.getJSONObject("provenance")).equals(pin(result.getJSONObject("provenance"))),"Original contextual parallel source bytes or language changed.");
+        JSONArray contextual=result.optJSONArray("contextualCorrespondences");if(contextual==null)return null;
+        HashSet<String> fit=new HashSet<>(),held=new HashSet<>();JSONArray fitRows=result.getJSONArray("fitDocuments"),heldRows=result.getJSONArray("heldoutDocuments");
+        for(int i=0;i<fitRows.length();i++)require(fit.add(fitRows.getString(i)),"Duplicate original fitting document.");
+        for(int i=0;i<heldRows.length();i++)require(held.add(heldRows.getString(i)),"Duplicate original independent document.");
+        require(fit.size()>=2&&held.size()>=2&&Collections.disjoint(fit,held),"Original contextual source partitions overlap.");
+        JSONArray compact=new JSONArray();long bytes=0;
+        for(int i=0;i<contextual.length();i++){JSONObject row=contextual.getJSONObject(i);if(!"source-disjoint-contextual-structural-correspondence-hypothesis".equals(row.optString("status")))continue;
+            require(Boolean.FALSE.equals(row.opt("semanticTruthQualified"))&&Boolean.FALSE.equals(row.opt("worldFactsAsserted")),"Original learned context promoted to facts.");
+            JSONObject selected=new JSONObject();for(String key:List.of("sourceLemma","sourcePartOfSpeech","targetLemma","targetPartOfSpeech","sourceContext","targetContext","fitSupport","fitAlternativeSupport","fitDistinctDocuments","inverseFitSupport","inverseFitAlternatives","heldoutSupport","heldoutAlternativeSupport","inverseHeldoutSupport","inverseHeldoutAlternativeSupport","heldoutDistinctDocuments","status","semanticTruthQualified","worldFactsAsserted"))selected.put(key,row.get(key));
+            JSONArray fitting=selected.getJSONArray("fitDistinctDocuments"),independent=selected.getJSONArray("heldoutDistinctDocuments");HashSet<String> a=new HashSet<>(),b=new HashSet<>();for(int j=0;j<fitting.length();j++)a.add(fitting.getString(j));for(int j=0;j<independent.length();j++)b.add(independent.getString(j));
+            require(a.size()>=2&&b.size()>=2&&fit.containsAll(a)&&held.containsAll(b)&&Collections.disjoint(a,b),"Original contextual correspondence document witness changed.");
+            bytes=Math.addExact(bytes,selected.toString().getBytes(StandardCharsets.UTF_8).length);if(bytes>480*1024)return null;compact.put(selected);
+        }
+        if(compact.length()==0||!lease.current())return null;
+        return new JSONObject().put("schema","asterion.control.reviewed-native-contextual-parallel-lexicon/1").put("taskId",lease.id()).put("resultDigest",lease.digest()).put("sourceLanguage",result.getString("sourceLanguage")).put("targetLanguage",result.getString("targetLanguage")).put("sourceOriginalSha256",result.getString("sourceOriginalSha256")).put("targetOriginalSha256",result.getString("targetOriginalSha256")).put("fitDocuments",fitRows).put("heldoutDocuments",heldRows).put("actualQualifiedContextualCorrespondences",compact).put("hostOriginalParallelCorpusBytesRevalidated",true).put("fitFrozenBeforeHeldout",true).put("originalDocumentDisjoint",true).put("heldoutParametersUpdated",false).put("semanticTruthQualified",false).put("worldFactsAsserted",false).put("externalEffectsAuthorized",false);
+    }
     static JSONObject select(ControlCognitiveTasks tasks,String project,String conversation,String id,String resultPin,String pointer)throws Exception{
         require(tasks.reviewedResultCurrent(id,resultPin,project,conversation),"Original native relation Work unavailable.");JSONObject task=tasks.task(id),request=task.getJSONObject("request"),result=task.getJSONObject("result");require(resultPin.equals(pin(result))&&supportedOperation(request.optString("operation")),"Original native relation Work identity changed.");
         JSONObject out=scoped(request,result,pointer);if(out==null)return null;String scope=pin(new JSONObject().put("taskId",id).put("resultPin",resultPin).put("pointer",pointer).put("sourceSha256",out.getString("sourceSha256")).put("originalIndependentWitnessSha256s",out.getJSONArray("originalIndependentWitnessSha256s")));

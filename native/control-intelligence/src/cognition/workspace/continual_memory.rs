@@ -231,10 +231,20 @@ pub(super) fn retain_selected_work(s:&mut Interaction,c:&AtomicBool)->R<()>{
  if rows.is_empty()&&!ordinary_old{return Ok(());}
  let mut profiles=s.discourse["sourceRelationalPrincipleProfiles"].as_array().cloned().unwrap_or_default();
  for w in rows.values(){if w["kind"]=="native-qualified-observed-principle"{let p=&w["originalEvidenceReceipt"]["qualifiedPrincipleStudyProfile"];if !sealed(p)||p["body"]["sourceDependencies"]!=w["sourceDependencies"]{return Err("E_INTEGRITY: restored observed principle source scope changed".into());}if !profiles.iter().any(|x|x["digest"]==p["digest"]){profiles.push(p.clone());}}}
- if !profiles.is_empty(){if profiles.len()>8{profiles.drain(0..profiles.len()-8);}if !s.discourse.is_object(){s.discourse=json!({});}s.discourse["sourceRelationalPrincipleProfiles"]=json!(profiles);}
+ if !profiles.is_empty(){
+    // Profile selection is a physical live-context reservation, not the
+    // old permanent eight-profile competence ceiling. Freshly reopened
+    // original sources enter before retained alternatives; each source
+    // scope still requires its separate native transfer evidence.
+    let profile_bytes=if s.meaning_memory_grant==0{64*1024}else{(s.meaning_memory_grant/64).min(usize::MAX as u64)as usize};let total=profiles.len();let mut used=0usize;let mut selected=Vec::new();
+    let current_pins=rows.values().filter(|w|w["kind"]=="native-qualified-observed-principle").filter_map(|w|w["originalEvidenceReceipt"]["qualifiedPrincipleStudyProfile"]["digest"].as_str()).collect::<BTreeSet<_>>();
+    profiles.sort_by_key(|r|(!r["digest"].as_str().is_some_and(|p|current_pins.contains(p)),std::cmp::Reverse(strings(&r["body"]["sourceDependencies"]).intersection(&live).count())));
+    for p in profiles{if !sealed(&p){continue;}let bytes=p.to_string().len();if bytes>profile_bytes.saturating_sub(used){continue;}used=used.saturating_add(bytes);selected.push(p);}
+    if !s.discourse.is_object(){s.discourse=json!({});}s.discourse["sourceRelationalPrincipleProfileRetention"]=json!({"considered":total,"retained":selected.len(),"actualContextResourceBytes":used,"actualPhysicalExtentIncomplete":selected.len()<total,"durableSourceEvidenceNotDeleted":true});s.discourse["sourceRelationalPrincipleProfiles"]=json!(selected);
+ }
 
  if valid_memory(&s.discourse[KEY]){for r in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if admissible_row(r)&&ordinary_scope_available(r,&live,&rows){rows.entry(r["experienceId"].as_str().unwrap_or("").into()).or_insert_with(||migrated_row(r));}}}
- let incomplete=s.discourse[KEY]["body"]["boundedExtentIncomplete"]==true;let value=bounded_build(rows.into_values().collect(),&live_set(s),incomplete,s.meaning_memory_grant,s.discourse[KEY]["body"]["actualSelectiveMechanismCompetition"]["body"]["actualCoverageTransportIncomplete"]!=true);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;Ok(())
+ let incomplete=s.discourse[KEY]["body"]["boundedExtentIncomplete"]==true;let value=bounded_build(rows.into_values().collect(),&live_set(s),incomplete,s.meaning_memory_grant,&s.discourse[KEY]["body"],s.discourse[KEY].is_null()||valid_memory(&s.discourse[KEY]));if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;Ok(())
 }
 fn current_ordinary_reopenings(s:&Interaction)->BTreeSet<String>{
  let archives=s.evidence.reopened_ordinary_native_comparisons().unwrap_or_default();if archives.is_empty(){return BTreeSet::new();}
@@ -395,22 +405,80 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,c:&AtomicBool){
  if budget<128||c.load(Ordering::Acquire){return;}let extent=(budget.min(usize::MAX as u64) as usize/4).max(1);
  let mut rows=BTreeMap::new();if valid_memory(&s.discourse[KEY]){let live=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();let reopened=current_ordinary_reopenings(s);let artifacts=live_set(s);for r in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if admissible_row(r)&&historical_row(r)&&ordinary_view_current(r,&live,&reopened,&artifacts){rows.insert(r["experienceId"].as_str().unwrap_or("").into(),migrated_row(r));}}}
  let semantic_incomplete=semantic_objects(s,&mut rows,extent);if c.load(Ordering::Acquire){return;}existing_experience(s,&mut rows);if selected_work(s,&mut rows).is_err(){return;}
- let provisional=seal(json!({"witnesses":rows.values().collect::<Vec<_>>()}));if let Err(detail)=document_concept_proof_reuse::observe(s,&provisional,budget/4,c){if s.answers.is_object(){s.answers["documentConceptProofReuseUnresolved"]=json!(detail);}}remember_current_relational_comparisons(s,&mut rows);remember_current_executable_relational_comparisons(s,&mut rows);transferred_retention::consolidate(&mut rows);remember_document_proof_obligations(s,&mut rows);let too_many=semantic_incomplete;let value=bounded_build(rows.into_values().collect(),&live_set(s),too_many,s.meaning_memory_grant,s.discourse[KEY]["body"]["actualSelectiveMechanismCompetition"]["body"]["actualCoverageTransportIncomplete"]!=true);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;
+ let provisional=seal(json!({"witnesses":rows.values().collect::<Vec<_>>()}));if let Err(detail)=document_concept_proof_reuse::observe(s,&provisional,budget/4,c){if s.answers.is_object(){s.answers["documentConceptProofReuseUnresolved"]=json!(detail);}}remember_current_relational_comparisons(s,&mut rows);remember_current_executable_relational_comparisons(s,&mut rows);transferred_retention::consolidate(&mut rows);remember_document_proof_obligations(s,&mut rows);let too_many=semantic_incomplete;let value=bounded_build(rows.into_values().collect(),&live_set(s),too_many,s.meaning_memory_grant,&s.discourse[KEY]["body"],s.discourse[KEY].is_null()||valid_memory(&s.discourse[KEY]));if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;
 }
-fn bounded_build(values:Vec<Value>,live:&BTreeSet<String>,mut incomplete:bool,memory_grant:u64,previous_coverage_complete:bool)->Value{
- // This is the existing bounded context transport, not a count limit on
- // acquired mechanisms. The durable per-witness Work store retains separate
- // evidence while this live view schedules coherent support/counterexample
- // bundles within the current memory reservation.
- let physical=if memory_grant==0{1024*1024}else{(memory_grant/16).min(usize::MAX as u64)as usize};let row_budget=physical/4;let full_case_coverage=crate::cognition::experience_kernel::selective_competence::cumulative_case_coverage_pin(&values);let selection=continual_retention::select(values,live);let mut accepted=Vec::<Vec<Value>>::new();let mut bytes=0usize;
+type CoverageComponents=BTreeMap<String,BTreeSet<BTreeSet<String>>>;
+/// The exact value-free coverage manifest keeps known deferred source
+/// obligations recoverable instead of permanently poisoning every future
+/// competition with a sticky incomplete-transport boolean.
+fn restore_coverage_manifest(previous:&Value)->(CoverageComponents,bool,Option<String>){
+ let receipt=&previous["actualSourceEvidenceRetentionCoverage"]["actualRecoverableCoverageManifest"];
+ if receipt["schema"]!="asterion.control.original-qualified-coverage-manifest/1"{
+    return (BTreeMap::new(),previous["actualSelectiveMechanismCompetition"]["body"]["actualCoverageTransportIncomplete"]!=true,None);
+ }
+ let cohorts=receipt["sourceDependencyCohorts"].as_object();let mut entries=CoverageComponents::new();let mut valid=true;
+ for(key,groups)in receipt["caseCoverageComponents"].as_object().into_iter().flatten(){if !hex(key){valid=false;continue;}
+    for group in groups.as_array().into_iter().flatten().filter_map(Value::as_str){let roots=cohorts.and_then(|m|m.get(group)).map(strings).unwrap_or_default();if roots.is_empty()||hash(&json!(roots))!=group{valid=false;continue;}entries.entry(key.clone()).or_default().insert(roots);}
+ }
+ let complete=valid&&receipt["actualCompleteExpectedCaseManifestRetained"]==true&&receipt["actualExpectedCaseManifestDigest"]==hash(&json!(entries.keys().collect::<Vec<_>>()));
+ let expected=receipt["actualExpectedCaseManifestDigest"].as_str().filter(|p|hex(p)).map(str::to_owned);(entries,complete,expected)
+}
+fn coverage_key_digest(components:&CoverageComponents)->String{hash(&json!(components.keys().collect::<Vec<_>>()))}
+fn retain_coverage_manifest(components:&CoverageComponents,complete:bool,budget:usize,prior:&CoverageComponents,expected_unknown:Option<&str>)->Value{
+ let mut cohorts=BTreeMap::<String,BTreeSet<String>>::new();let mut entries=BTreeMap::<String,BTreeSet<String>>::new();let mut used=256usize;let mut all=complete;
+ // Prior acquired scopes compete first. Nothing about the current query's
+ // vocabulary can erase an earlier independently validated case identity.
+ for key in prior.keys().chain(components.keys().filter(|k|!prior.contains_key(*k))){let Some(alternatives)=components.get(key)else{continue;};
+    let mut ids=BTreeSet::new();for roots in alternatives{let id=hash(&json!(roots));let added=if cohorts.contains_key(&id){0}else{serde_json::to_string(roots).map(|v|v.len()).unwrap_or(usize::MAX).saturating_add(id.len()+16)};
+       let required=added.saturating_add(id.len()+8).saturating_add(if ids.is_empty(){key.len()+16}else{0});if used.saturating_add(required)>budget{all=false;continue;}used=used.saturating_add(required);cohorts.entry(id.clone()).or_insert_with(||roots.clone());ids.insert(id);
+    }if !ids.is_empty(){entries.insert(key.clone(),ids);}else{all=false;}
+ }
+ json!({"schema":"asterion.control.original-qualified-coverage-manifest/1","caseCoverageComponents":entries,"sourceDependencyCohorts":cohorts,"actualExpectedCaseManifestDigest":if complete{json!(coverage_key_digest(components))}else{json!(expected_unknown)},"actualCompleteExpectedCaseManifestRetained":all,"actualExpectedKnownComponentCount":components.len(),"actualRetainedComponentCount":entries.len(),"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false})
+}
+fn bounded_build(values:Vec<Value>,live:&BTreeSet<String>,mut incomplete:bool,memory_grant:u64,previous:&Value,previous_valid:bool)->Value{
+ let physical=if memory_grant==0{1024*1024}else{(memory_grant/16).min(usize::MAX as u64)as usize};let row_budget=physical/4;
+ let input_digest=hash(&json!(values.iter().map(|r|hash(r)).collect::<Vec<_>>()));let live_digest=hash(&json!(live));let input_incomplete=incomplete;
+ let prior_retention=&previous["actualSourceEvidenceRetentionCoverage"];
+ // All source rows have already been re-opened/revalidated by the caller.
+ // Exact unchanged rows, live executable set and resource extent are the
+ // same native competition, so do not repeat graph construction and all
+ // historical candidate comparisons on ordinary unrelated turns.
+ if previous_valid&&prior_retention["actualInputWitnessInventoryDigest"]==input_digest&&prior_retention["actualLiveExecutableArtifactSetDigest"]==live_digest&&prior_retention["actualTransportBudgetBytes"]==json!(physical)&&prior_retention["actualInputExtentIncomplete"]==json!(input_incomplete){return seal(previous.clone());}
+ let current=crate::cognition::experience_kernel::selective_competence::cumulative_case_coverage_components(&values);
+ let (prior,prior_complete,unknown)=if previous_valid{restore_coverage_manifest(previous)}else{(BTreeMap::new(),false,None)};
+ // New observations can extend a known inventory. If older transport lost
+ // even its exact manifest, only reopening its original full key digest
+ // recovers coverage; the current producer cannot simply declare it reset.
+ let recovered_unknown=!prior_complete&&unknown.as_ref().is_some_and(|pin|*pin==coverage_key_digest(&current));
+ let expected_complete=prior_complete||recovered_unknown;let prior_reopened=prior.keys().all(|key|current.contains_key(key));
+ let mut expected=prior.clone();for(key,cohorts)in &current{expected.entry(key.clone()).or_default().extend(cohorts.iter().cloned());}
+ let manifest=retain_coverage_manifest(&expected,expected_complete,physical/4,&prior,unknown.as_deref());
+ let manifest_roots=manifest["sourceDependencyCohorts"].as_object().into_iter().flatten().flat_map(|(_,v)|strings(v)).collect::<BTreeSet<_>>();
+ let selection=continual_retention::select(values,live);let mut accepted=Vec::<Vec<Value>>::new();let mut bytes=0usize;
  for unit in selection.units{let n=unit.iter().map(|r|r.to_string().len()).sum::<usize>();if bytes+n<=row_budget{bytes+=n;accepted.push(unit);}else{incomplete=true;let counter=unit.into_iter().filter(continual_retention::negative).collect::<Vec<_>>();let n=counter.iter().map(|r|r.to_string().len()).sum::<usize>();if !counter.is_empty()&&bytes+n<=row_budget{bytes+=n;accepted.push(counter);}}}
- let mut value;loop{let rows=accepted.iter().flatten().cloned().collect::<Vec<_>>();let retained=rows.len();let omitted=selection.total_rows.saturating_sub(retained);let actual_incomplete=incomplete||omitted>selection.redundant_rows;let coverage_complete=previous_coverage_complete&&full_case_coverage==crate::cognition::experience_kernel::selective_competence::cumulative_case_coverage_pin(&rows);value=build(rows,live,actual_incomplete,coverage_complete);let mut body=value["body"].clone();body["actualSourceEvidenceRetentionCoverage"]=json!({"actualOriginalWitnessCountConsidered":selection.total_rows,"actualCumulativeQualifiedCaseCoverageTransportComplete":coverage_complete,"actualRetainedWitnessCount":retained,"actualOmittedOrRedundantWitnessCount":omitted,"actualRedundantWitnessCount":selection.redundant_rows,"actualNonredundantOmittedWitnessCount":omitted.saturating_sub(selection.redundant_rows),"actualQualifiedArtifactCountConsidered":selection.qualified_artifacts,"actualConflictingArtifactCountConsidered":selection.actual_conflicting_artifacts,"actualTransportBudgetBytes":physical,"pairedSupportAndCounterevidencePreservedWhenAdmitted":true,"historicalSourceScopesRemainDistinct":true,"globalReplacementAuthorized":false});value=seal(body);if value.to_string().len()<=physical||accepted.is_empty(){break;}accepted.pop();incomplete=true;}
+ let mut value;loop{let rows=accepted.iter().flatten().cloned().collect::<Vec<_>>();let retained=rows.len();let omitted=selection.total_rows.saturating_sub(retained);let actual_incomplete=incomplete||omitted>selection.redundant_rows;
+   let retained_components=crate::cognition::experience_kernel::selective_competence::cumulative_case_coverage_components(&rows);
+   let coverage_complete=expected_complete&&prior_reopened&&current.keys().eq(retained_components.keys());
+   value=build(rows,live,actual_incomplete,coverage_complete);let mut body=value["body"].clone();let mut deps=strings(&body["sourceDependencies"]);deps.extend(manifest_roots.iter().cloned());body["sourceDependencies"]=json!(deps);
+   body["actualSourceEvidenceRetentionCoverage"]=json!({"actualOriginalWitnessCountConsidered":selection.total_rows,"actualCumulativeQualifiedCaseCoverageTransportComplete":coverage_complete,"actualRetainedWitnessCount":retained,"actualOmittedOrRedundantWitnessCount":omitted,"actualRedundantWitnessCount":selection.redundant_rows,"actualNonredundantOmittedWitnessCount":omitted.saturating_sub(selection.redundant_rows),"actualQualifiedArtifactCountConsidered":selection.qualified_artifacts,"actualConflictingArtifactCountConsidered":selection.actual_conflicting_artifacts,"actualTransportBudgetBytes":physical,"actualInputWitnessInventoryDigest":input_digest,"actualLiveExecutableArtifactSetDigest":live_digest,"actualInputExtentIncomplete":input_incomplete,"actualPreviouslyKnownCoverageReopened":prior_reopened&&expected_complete,"actualPreviouslyUnrecordedFullCoverageRecovered":recovered_unknown,"actualRecoverableCoverageManifest":manifest,"pairedSupportAndCounterevidencePreservedWhenAdmitted":true,"historicalSourceScopesRemainDistinct":true,"globalReplacementAuthorized":false});value=seal(body);let actual_bytes=value.to_string().len();if actual_bytes<=physical||accepted.is_empty(){break;}
+   // Shrink the retained fair evidence prefix according to actual encoded
+   // size, not one row at a time with repeated full competition rebuilding.
+   let target=accepted.len().saturating_mul(physical).checked_div(actual_bytes.max(1)).unwrap_or(0).min(accepted.len().saturating_sub(1));accepted.truncate(target);incomplete=true;
+ }
  value
 }
 
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[KEY]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)}
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
- if !valid_memory(&s.discourse[KEY]){return;}let old=&s.discourse[KEY]["body"];let surviving=old["witnesses"].as_array().into_iter().flatten().filter(|r|admissible_row(r)&&strings(&r["sourceDependencies"]).is_disjoint(removed)).cloned().collect::<Vec<_>>();let revised=build(surviving,&live_set(s),old["boundedExtentIncomplete"]==true,old["actualSelectiveMechanismCompetition"]["body"]["actualCoverageTransportIncomplete"]!=true);s.discourse[KEY]=revised;
+ if !valid_memory(&s.discourse[KEY]){return;}let old=&s.discourse[KEY]["body"];let surviving=old["witnesses"].as_array().into_iter().flatten().filter(|r|admissible_row(r)&&strings(&r["sourceDependencies"]).is_disjoint(removed)).cloned().collect::<Vec<_>>();
+ let(mut expected,complete,unknown)=restore_coverage_manifest(old);for cohorts in expected.values_mut(){cohorts.retain(|roots|roots.is_disjoint(removed));}expected.retain(|_,cohorts|!cohorts.is_empty());
+ let mut previous=old.clone();let physical=if s.meaning_memory_grant==0{1024*1024}else{(s.meaning_memory_grant/16).min(usize::MAX as u64)as usize};
+ // The old digest can no longer certify an unknown omitted scope following
+ // deletion. Preserve known surviving dependencies, and do not resurrect
+ // any retired source merely by seeing a previously stored digest again.
+ previous["actualSourceEvidenceRetentionCoverage"]["actualInputWitnessInventoryDigest"]=Value::Null;
+ previous["actualSourceEvidenceRetentionCoverage"]["actualRecoverableCoverageManifest"]=retain_coverage_manifest(&expected,complete,physical/4,&expected,if removed.is_empty(){unknown.as_deref()}else{None});
+ s.discourse[KEY]=bounded_build(surviving,&live_set(s),old["boundedExtentIncomplete"]==true,s.meaning_memory_grant,&previous,true);
 }
 pub(super) fn snapshot(s:&Interaction)->Value{
  let v=&s.discourse[KEY];if !valid_memory(v){return Value::Null;}
@@ -421,5 +489,5 @@ pub(super) fn snapshot(s:&Interaction)->Value{
  if current.len()==rows.len(){return v.clone();}
  // Recompute the actual competition on the available source scopes;
  // stale archived conclusions must not survive through a cached winner.
- bounded_build(current,&live_set(s),true,s.meaning_memory_grant,false)
+ bounded_build(current,&live_set(s),true,s.meaning_memory_grant,&v["body"],true)
 }

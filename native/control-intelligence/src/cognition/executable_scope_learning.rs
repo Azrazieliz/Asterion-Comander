@@ -203,12 +203,13 @@ fn learn_kind(rows:&[Value],macro_carrier:bool)->Vec<Value>{
 }
 /// Transport completeness for carrier-context evidence, distinct from
 /// independently qualified executable substitution or macro causation.
-pub(in crate::cognition) fn macro_case_coverage_pin(rows:&[Value])->String{
+pub(in crate::cognition) fn macro_case_coverage_components(rows:&[Value])->BTreeSet<String>{
  let mut inventory=BTreeSet::new();for w in rows{if w["kind"]!="native-abstract-production-carrier-outcome"||w["independentQualificationEstablished"]!=true||w["externalEffectsAuthorized"]!=false||w["historicalValuesRetained"]!=false{continue;}let e=&w["originalEvidenceReceipt"];if e["actualCarrierAssociationEvidenceOnly"]!=true||e["standaloneMacroCausalAttributionEstablished"]!=false{continue;}
   let Some(id)=w["artifactIdentity"].as_str().filter(|x|hex(x))else{continue;};let Some(carrier)=e["actualCarrierWholeProgramDigest"].as_str().filter(|x|hex(x))else{continue;};let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);
   for row in e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten(){if row["actualEvaluatedProgramDigest"]!=carrier{continue;}if let Some((pin,source,passed))=super::executable_case_identity::verified_pin(row,&fit,&held){inventory.insert(hash(&json!([id,carrier,pin,source,passed,row["actualAnonymousInputStructuralFeatureDigest"]])));}}
- }hash(&json!(inventory))
+ }inventory
 }
+pub(in crate::cognition) fn macro_case_coverage_pin(rows:&[Value])->String{hash(&json!(macro_case_coverage_components(rows)))}
 /// Return source-qualified applicability only when every admitted alternative
 /// agrees on every current construction input. Unresolved/boundary structure
 /// never blocks exploration, guesses an outcome, or changes authorization.

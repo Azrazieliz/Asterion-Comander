@@ -120,6 +120,27 @@ fn cross_context_competition(rows:&[Value])->Value{
  let candidates=cs.iter().map(|(id,c)|json!({"artifactIdentity":id,"actualOriginalRetrievalContractDigests":contracts.get(id),"actualCumulativeIndependentSupportedCasePins":c.pass.iter().filter(|k|c.exact_case_sources.contains_key(*k)).collect::<Vec<_>>(),"actualCumulativeIndependentCounterexampleCasePins":c.fail.iter().filter(|k|c.exact_case_sources.contains_key(*k)).collect::<Vec<_>>(),"actualHistoricallyPreservedCasePins":c.retention_contexts.iter().filter_map(|(k,p)|p.then_some(k)).collect::<Vec<_>>(),"actualHistoricalRegressionCasePins":c.retention_contexts.iter().filter_map(|(k,p)|(!*p).then_some(k)).collect::<Vec<_>>(),"actualHistoricalRetentionCountsAsNewIndependentGain":false,"actualConflictingSameCasePins":c.conflict,"actualDirectlyDominatedOnRecordedCrossContextScope":dominated.contains(id),"actualKnownContradictionsRequireScopeRevision":!c.fail.is_empty()||!c.conflict.is_empty()||c.retention_contexts.values().any(|p|!*p)})).collect::<Vec<_>>();
  json!({"schema":"asterion.control.cumulative-exact-source-mechanism-competition/1","actualMechanismCandidates":candidates,"actualPairedCrossContextComparisons":comparisons,"actualRecoverablePredecessorProposals":predecessors,"actualPreviouslySupportedSourceScopesNeverReplacedWithoutExactCoverage":true,"globalReplacementAuthorized":false,"externalEffectsAuthorized":false})
 }
+/// Value-free, independently verified coverage components. Each component
+/// retains the alternative exact source dependency cohorts that established
+/// it. Unlike an opaque aggregate digest, this inventory supports recovery
+/// of previously deferred evidence and precise retirement after deletion.
+/// Conflicts are represented by their distinct observed outcome components;
+/// reopening both automatically restores the original competing evidence.
+pub(in crate::cognition) fn cumulative_case_coverage_components(rows:&[Value])->BTreeMap<String,BTreeSet<BTreeSet<String>>>{
+ let mut out=BTreeMap::<String,BTreeSet<BTreeSet<String>>>::new();
+ for w in qualified_set(rows){
+    let Some(id)=w["artifactIdentity"].as_str().filter(|v|hex(v))else{continue;};let roots=strings(&w["sourceDependencies"]);if roots.is_empty(){continue;}
+    let mut keys=BTreeSet::new();
+    if cumulative_eligible(w){let mut c=Candidate::default();evidence(w,&mut c);
+      for key in &c.pass{keys.insert(hash(&json!([id,"supported",key])));}for key in &c.fail{keys.insert(hash(&json!([id,"opposed",key])));}
+      for(key,sources)in &c.exact_case_sources{for source in sources{keys.insert(hash(&json!([id,"original-exact-case",key,source])));}}
+      for(key,passed)in &c.retention_contexts{keys.insert(hash(&json!([id,"historical-retention",key,passed])));}
+      for(key,sources)in &c.retention_sources{for source in sources{keys.insert(hash(&json!([id,"historical-retention-source",key,source])));}}
+    }
+    for key in super::executable_scope_learning::macro_case_coverage_components(std::slice::from_ref(w)){keys.insert(hash(&json!(["carrier-case",key])));}
+    for key in keys{out.entry(key).or_default().insert(roots.clone());}
+ }out
+}
 pub(in crate::cognition) fn cumulative_case_coverage_pin(rows:&[Value])->String{
  let mut cs=BTreeMap::<String,Candidate>::new();for w in qualified_set(rows).into_iter().filter(|w|cumulative_eligible(w)){if let Some(id)=w["artifactIdentity"].as_str(){evidence(w,cs.entry(id.into()).or_default());}}
  hash(&json!([cs.into_iter().map(|(id,c)|json!([id,c.pass,c.fail,c.conflict,c.exact_case_sources,c.retention_contexts,c.retention_sources])).collect::<Vec<_>>(),super::executable_scope_learning::macro_case_coverage_pin(rows)]))

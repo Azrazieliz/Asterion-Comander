@@ -765,6 +765,17 @@ impl Evidence{
        if exact&&!rows.is_empty(){out.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"actualCurrentQualifiedNativeRoleProjection":prior}));}
       }Ok(out)
     }
+    /// Reopen only an exact live reviewed original multilingual source
+    /// acquisition. This does not admit generated labels as knowledge.
+    pub(super) fn reviewed_contextual_parallel_lexicons(&self)->Result<Vec<Value>,String>{
+      let mut out=Vec::new();
+      for source in self.sources.iter(){if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.contains("asterion.control.reviewed-native-contextual-parallel-lexicon/1"){continue;}let row:Value=serde_json::from_str(&source.text).map_err(|_|"E_INTEGRITY: reviewed contextual lexical source")?;
+       let id=row["taskId"].as_str().filter(|v|!v.is_empty()).ok_or("E_SCOPE: original lexical Work identity")?;let digest=row["resultDigest"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_SCOPE: original lexical Work result pin")?;
+       let expected=format!("reviewed-work:{}",asterion_store::persistence::hash(json!({"id":id,"digest":digest}).to_string().as_bytes()));
+       if row["schema"]!="asterion.control.reviewed-native-contextual-parallel-lexicon/1"||source.source_root!=expected||row["sourceRoot"]!=expected||source.source_revision!=digest||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||row["hostOriginalParallelCorpusBytesRevalidated"]!=true||row["fitFrozenBeforeHeldout"]!=true||row["originalDocumentDisjoint"]!=true||row["heldoutParametersUpdated"]!=false||row["semanticTruthQualified"]!=false||row["worldFactsAsserted"]!=false||row["externalEffectsAuthorized"]!=false||!source.facts.is_empty()||!source.rules.is_empty()||!["sourceOriginalSha256","targetOriginalSha256"].iter().all(|name|row[*name].as_str().is_some_and(|pin|pin.len()==64&&pin.bytes().all(|b|b.is_ascii_hexdigit())))||row["sourceOriginalSha256"]==row["targetOriginalSha256"]{return Err("E_INTEGRITY: reviewed original multilingual source evidence changed".into());}
+       out.push(row);
+      }Ok(out)
+    }
     pub(super) fn original_source_snapshot(&self)->OriginalSourceSnapshot{OriginalSourceSnapshot(self.sources.clone())}
     pub(super) fn source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref().filter(|scope|source_packet_cache::scope_current(scope))}
     pub(super) fn declared_source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref()}

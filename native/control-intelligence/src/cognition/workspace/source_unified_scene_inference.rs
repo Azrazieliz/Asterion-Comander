@@ -26,6 +26,20 @@ impl Problem{
 }
 fn set(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn words0(s:&str)->BTreeSet<String>{token(s).into_iter().filter(|x|x.len()>1&&!matches!(x.as_str(),"the"|"and"|"with"|"from"|"source"|"region"|"actual"|"conditional")).collect()}
+/// A held-qualified acquired relational composition proposes a conclusion
+/// only under the exact original semantic premise choices. Its model
+/// observer association alone is not the selected meaning of those roles.
+pub(super) fn composition_dependencies(scene:&Scene,h:&SemanticHypothesis)->BTreeSet<String>{
+ let mut out=BTreeSet::new();for rid in &h.model_source_evidence_relations{let Some(r)=scene.relations.get(rid)else{continue;};for w in &r.source_attributes{
+  if w["conditionalQualifiedCurrentSourceModelRelationEvidence"]!=true||w["actualIndependentNativeVisualRelationalCompositionModelId"].as_str()!=h.prior_transfer_id.as_deref()||w["actualConditionalConclusionRoleOccurrences"]!=json!(h.subjects)||w["conditionalComposedSourceRelationPredicate"]!=h.predicate||w["conditionalComposedSourceRelationNegativePolarity"]!=h.negative||w["actualConditionalComposedSemanticHypothesisId"].as_str().is_some_and(|id|id!=h.id){continue;}
+  out.extend(w["actualCurrentSourcePremiseHypothesisIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+ }}out
+}
+pub(super) fn composition_world_qualified(scene:&Scene,world:&Value,h:&SemanticHypothesis)->bool{
+ let selected=world["actualConditionalMeaningAssignments"].as_array().into_iter().flatten().filter_map(|x|x["conditionalChosenSemanticHypothesisId"].as_str()).collect::<BTreeSet<_>>();
+ let mut pending=vec![h.id.clone()];let mut visited=BTreeSet::new();while let Some(id)=pending.pop(){if !visited.insert(id.clone()){continue;}let Some(p)=scene.hypotheses.iter().find(|h|h.id==id)else{return false;};for d in composition_dependencies(scene,p){if d==id||!selected.contains(d.as_str())||!scene.hypotheses.iter().any(|h|h.id==d){return false;}pending.push(d);}}
+ true
+}
 fn concept_compatibility_refs(rows:&[&Value])->Vec<SourceRef>{let mut refs=rows.iter().flat_map(|r|r["actualOriginalSourceFactReferences"].as_array().into_iter().flatten().filter_map(|x|serde_json::from_value::<SourceRef>(x.clone()).ok())).collect::<Vec<_>>();refs.sort();refs.dedup();refs}
 fn concept_compatibility_weight(r:&Value)->f64{r["actualSourceConceptGraphCompatibilityWeight"].as_f64().filter(|x|x.is_finite()&&*x>0.&&*x<=0.50).unwrap_or(0.)}
 fn exact_role_phrase(a:&str,b:&str)->bool{token(a)==token(b)}
@@ -209,7 +223,7 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
  // both, with exact comparable time bounds where available.
  let mut cross=scene.relations.values().filter(|r|matches!(r.relation,RelationKind::EventParticipation|RelationKind::SemanticProposition|RelationKind::SourceConnection)&&lookup.contains_key(&r.from)&&lookup.contains_key(&r.to)).collect::<Vec<_>>();
  cross.sort_by_key(|r|std::cmp::Reverse((usize::from(r.source_relation.contains("surviving native acoustic-prefix")||r.source_relation.contains("same-lease")),usize::from(r.relation==RelationKind::SemanticProposition),r.source_facts.len().min(4))));
- let mut used_cross=BTreeSet::new();let mut model_domains=BTreeMap::<String,usize>::new();for r in cross.into_iter(){stop(c)?;let a=lookup[&r.from];let b=lookup[&r.to];if a==b||!used_cross.insert((a.min(b),a.max(b),r.relation,r.source_relation.clone())){continue;}let x=&scene.occurrences[&r.from];let y=&scene.occurrences[&r.to];
+ let mut used_cross=BTreeSet::new();let mut model_domains=BTreeMap::<String,usize>::new();for r in cross.into_iter(){stop(c)?;let a=lookup[&r.from];let b=lookup[&r.to];let proof_key=if r.source_attributes.iter().any(|a|a["actualRequiresAllExactCurrentSemanticPremisesInSameWorld"]==true){format!("{}:{}",r.source_relation,r.id)}else{r.source_relation.clone()};if a==b||!used_cross.insert((a.min(b),a.max(b),r.relation,proof_key)){continue;}let x=&scene.occurrences[&r.from];let y=&scene.occurrences[&r.to];
   let symbol=r.source_relation=="conditional original source text or symbol and projected region attachment";let lexical=r.relation==RelationKind::SemanticProposition&&(r.source_relation.contains("lexical")||r.source_relation.contains("attention")||symbol);
   let actual_overlap=if x.scope==y.scope{if let(Some(a),Some(b))=(&x.source_interval,&y.source_interval){let ga=i64::try_from(a.guard).unwrap_or(i64::MAX);let gb=i64::try_from(b.guard).unwrap_or(i64::MAX);if a.end.saturating_sub(ga)>b.start.saturating_add(gb)&&a.start.saturating_add(ga)<b.end.saturating_sub(gb){Some(true)}else if a.end.saturating_add(ga)<b.start.saturating_sub(gb)||b.end.saturating_add(gb)<a.start.saturating_sub(ga){Some(false)}else{None}}else{None}}else{None};
   let native_final_role=r.source_relation.starts_with("conditional final native parsed constituent and exact same-lease")&&r.source_attributes.iter().any(|a|a["actualFinalOriginalNativeRoleConstituent"].is_object()&&a["actualConditionalOriginalSourceRoleBindings"].as_array().is_some_and(|v|!v.is_empty())&&a["physicalReferenceEstablished"]==false);let native_timed_role=native_final_role&&r.source_attributes.iter().any(|a|a["actualConditionalVisualSampleWithinNativeRoleAcousticAlignment"]==true&&a["actualNativeRoleAcousticConstituentAlignment"]["nativeAcousticPathNotIndependentlyObservedWordTimingOrOwnerReference"]==true);let native_composition=matches!(r.source_relation.as_str(),"source-conditional-native-compositional-role-relation"|"source-conditional-native-compositional-role-relation-role-agnostic"|"source-conditional-native-semantic-part"|"source-conditional-native-independently-learned-relational-concept"|"source-conditional-native-independently-measured-rule-semantic-relation")&&r.source_attributes.iter().any(|a|a["conditionalQualifiedCurrentSourceModelRelationEvidence"]==true);let support=if native_timed_role{1.15}else if native_final_role{if r.source_attributes.iter().any(|a|a["actualCompetingSourceOccurrenceCount"].as_u64()==Some(1)){0.9}else{0.55}}else if native_composition{0.78}else if symbol{if r.source_attributes.iter().any(|a|a["conditionalUniqueStructurallyCorroboratedProjectedTarget"]==true){1.0}else{0.3}}else if r.source_relation.contains("overlap"){match actual_overlap{Some(true)=>1.15,Some(false)=>-1.6,None=>0.15}}else if lexical&&r.source_relation.contains("surviving native acoustic-prefix"){0.9}else if lexical{0.6}else if r.status==Status::Measured{0.7}else{0.2};
@@ -263,6 +277,14 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
   let cells=vars.iter().fold(1usize,|x,i|x.saturating_mul(p.sizes[*i]));
   if anchors.is_empty()||cells>p.remaining_factor_cells{p.factor(vec![v],"deferred-schema-prediction-without-admitted-anchor",refs,relations,|x|if x[&v]==state{None}else{Some(0.)});continue;}
   p.factor(vars,"independent-original-source-schema-prediction-requires-observed-anchor",refs,relations,|x|if x[&v]!=state{Some(0.)}else if anchors.iter().any(|(a,b)|x[a]==*b){Some(0.35)}else{None});
+ }}
+ // Link every learned compositional conclusion to the exact selected
+ // semantic premises, including the dependencies of earlier inferred
+ // links. Each binary implication preserves the unknown alternative.
+ for h in &scene.hypotheses{let Some((v,state))=meaning_domains.get(&h.id).copied()else{continue;};for d in composition_dependencies(scene,h){stop(c)?;
+  let Some((pv,ps))=meaning_domains.get(&d).copied()else{p.factor(vec![v],"deferred-learned-composition-semantic-premise",h.source_facts.clone(),h.model_source_evidence_relations.clone(),|x|if x[&v]==state{None}else{Some(0.)});continue;};
+  if pv==v&&ps!=state{p.factor(vec![v],"incompatible-learned-composition-same-semantic-domain",h.source_facts.clone(),h.model_source_evidence_relations.clone(),|x|if x[&v]==state{None}else{Some(0.)});continue;}
+  if pv==v{continue;}p.factor(vec![v,pv],"exact-learned-composition-current-semantic-premise",h.source_facts.clone(),h.model_source_evidence_relations.clone(),|x|if x[&v]==state&&x[&pv]!=ps{None}else{Some(0.)});
  }}
  // A contextually acquired role is a genuine new alternative, but its
  // source relation and independently recognized neighbor witnesses cannot

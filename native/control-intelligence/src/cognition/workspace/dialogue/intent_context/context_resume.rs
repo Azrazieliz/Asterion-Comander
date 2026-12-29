@@ -284,10 +284,14 @@ fn resolve_propositional(s:&mut Interaction,witness:Value,grant:&Value,cancel:&A
  }
 }
 fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,document_only:bool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
- if !document_only{if let Some(witness)=super::proposition_alignment::pending_witness(s){return resolve_propositional(s,witness,grant,cancel);}else{super::proposition_alignment::clear(s);}}
+ let live=!registered_utterance(&s.source);
+ if !s.meaning.is_null()||live&&(document_only||!super::super::turn_synthesis::live_expression_source(s,&s.source)){return Ok(false);}
+ if !document_only&&!live{if let Some(witness)=super::proposition_alignment::pending_witness(s){return resolve_propositional(s,witness,grant,cancel);}else{super::proposition_alignment::clear(s);}}
  let interrupted_delivery=if document_only{Value::Null}else{crate::cognition::workspace::source_speech_expression::interrupted_native_delivery_context(s)};
- if rows(s).is_empty()&&interrupted_delivery.is_null(){return Ok(false);}
+ // A volatile Elysium turn can resume only the already verified interrupted
+ // read-only native delivery/query. No ordinary stored action or project
+ // intent is activated by widening this old durable-statement guard.
+ if interrupted_delivery.is_null()&&(live||rows(s).is_empty()){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if (s.text.len()as u64).saturating_mul(64)>memory/4||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let language=if matches!(s.language.as_str(),"fr"|"de"|"ja"){s.language.clone()}else if s.language=="auto"{automatic_language::candidates(s,grant)?.languages.first().cloned().unwrap_or_else(||"en".into())}else{"en".into()};
  let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory)?};let model=if let Some(pack)=pack{&pack.model}else{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}};
@@ -295,7 +299,7 @@ fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,document_only:b
  let mut cache=ContextConceptCache::default();let Some(first)=source_reading(s,&language,model,&graph,&interrupted_delivery,&mut cache,&mut english,&mut dictionary,memory,cancel)?else{return Ok(false);};let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let key=|v:&Value|json!([v["operation"],v["conditional"]["assumptions"],v["temporalReferenceScope"],super::proposition_alignment::reading_key(&v["actualPropositionalReferenceContent"]),v["sourceNominalSpans"].as_array().into_iter().flatten().filter(|r|r["genericContextReference"]!=true).map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();let mut readings=BTreeMap::from([(key(&first),first)]);
  for row in lattice["hypotheses"].as_array().into_iter().flatten(){if let Some(r)=source_reading(s,&language,model,&row["graph"],&interrupted_delivery,&mut cache,&mut english,&mut dictionary,memory,cancel)?{readings.entry(key(&r)).or_insert(r);}}
- if readings.len()!=1{return Ok(false);}let witness=readings.into_values().next().unwrap();if witness["actualPropositionalReferenceContent"].is_object(){if document_only{return Ok(false);}return resolve_propositional(s,witness,grant,cancel);}if !document_only&&crate::cognition::workspace::source_speech_expression::resume_interrupted_native_delivery(s,&witness,grant,cancel)?{return Ok(true);}let choices=candidates(s,&witness,&mut english,&mut dictionary,cancel)?;if choices.is_empty()||document_only&&choices.iter().any(|r|r["record"]["kind"]!="document-question"){return Ok(false);}
+ if readings.len()!=1{return Ok(false);}let witness=readings.into_values().next().unwrap();if witness["actualPropositionalReferenceContent"].is_object(){if document_only||live{return Ok(false);}return resolve_propositional(s,witness,grant,cancel);}if !document_only&&crate::cognition::workspace::source_speech_expression::resume_interrupted_native_delivery(s,&witness,grant,cancel)?{return Ok(true);}if live{return Ok(false);}let choices=candidates(s,&witness,&mut english,&mut dictionary,cancel)?;if choices.is_empty()||document_only&&choices.iter().any(|r|r["record"]["kind"]!="document-question"){return Ok(false);}
  if witness["operation"]=="compare"&&choices.len()==2{return compare(s,&choices.iter().map(|r|r["record"].clone()).collect::<Vec<_>>(),&witness,grant,cancel);}
  if choices.len()==1&&choices[0]["sourceLexicalTopicProposals"].as_array().is_none_or(|v|v.is_empty()){return replay(s,&choices[0]["record"],&witness,grant,cancel);}
  offer(s,witness,choices)

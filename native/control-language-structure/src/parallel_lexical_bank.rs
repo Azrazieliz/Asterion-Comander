@@ -30,3 +30,31 @@ pub fn lookup(source:&str,target:&str,lemma:&str,pos:Option<&str>)->Result<Value
  results.sort_by(|a,b|a["sourceAlignmentPath"].as_array().map(Vec::len).cmp(&b["sourceAlignmentPath"].as_array().map(Vec::len)).then(a["targetLemma"].as_str().cmp(&b["targetLemma"].as_str())));let mut seen=BTreeSet::new();results.retain(|r|seen.insert(json!([r["sourceLanguage"],r["sourcePartOfSpeech"],r["targetLemma"],r["targetPartOfSpeech"]]).to_string()));
  Ok(json!({"schema":"asterion.control.source-parallel-lexical-lookup/1","sourceLanguage":source,"targetLanguage":target,"sourceLemma":lemma,"candidates":results,"generalTranslationQualified":false,"semanticTruthQualified":false,"worldFactsAsserted":false,"externalModel":false}))
 }
+
+/// Exact role-path and dependent-frame correspondence from a currently
+/// reviewed original parallel source. No report can create a world fact,
+/// unconditional lexical identity, or a target relation. Each candidate
+/// carries its own actual source-disjoint opposing-outcome counts.
+pub fn contextual_lookup(reports:&[Value],source:&str,target:&str,lemma:&str,pos:&str,context:&Value)->Result<Vec<Value>>{
+ let Some(path)=context["rolePath"].as_str()else{return Ok(vec![]);};let shape=context["dependentRoleShape"].as_array();let lemma=lemma.to_lowercase();let mut result=vec![];
+ for report in reports{
+  if report["schema"]!="asterion.control.reviewed-native-contextual-parallel-lexicon/1"||report["hostOriginalParallelCorpusBytesRevalidated"]!=true||report["fitFrozenBeforeHeldout"]!=true||report["originalDocumentDisjoint"]!=true||report["heldoutParametersUpdated"]!=false||report["semanticTruthQualified"]!=false||report["worldFactsAsserted"]!=false||report["externalEffectsAuthorized"]!=false{continue;}
+  let first=report["sourceLanguage"].as_str().unwrap_or("");let second=report["targetLanguage"].as_str().unwrap_or("");let forward=first==source&&second==target;let reverse=first==target&&second==source;if !forward&&!reverse{continue;}
+  let fit=report["fitDocuments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();let held=report["heldoutDocuments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+  if fit.len()<2||held.len()<2||!fit.is_disjoint(&held){return Err("E_INTEGRITY: original multilingual contextual source partitions".into());}
+  for row in report["actualQualifiedContextualCorrespondences"].as_array().into_iter().flatten(){
+   if row["status"]!="source-disjoint-contextual-structural-correspondence-hypothesis"||row["semanticTruthQualified"]!=false||row["worldFactsAsserted"]!=false{continue;}
+   let(a,b,ap,bp,ac,bc)=if forward{("sourceLemma","targetLemma","sourcePartOfSpeech","targetPartOfSpeech","sourceContext","targetContext")}else{("targetLemma","sourceLemma","targetPartOfSpeech","sourcePartOfSpeech","targetContext","sourceContext")};
+   if row[a]!=lemma||row[ap]!=pos||row[ac]["rolePath"]!=path{continue;}
+   let granularity=row[ac]["contextGranularity"].as_str().unwrap_or("");
+   if granularity=="dependency-frame"{if shape.is_none()||row[ac]["dependentRoleShape"].as_array()!=shape{continue;}}else if granularity!="dependency-path"||!row[ac]["dependentRoleShape"].is_null(){continue;}
+   let fit_docs=row["fitDistinctDocuments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();let held_docs=row["heldoutDistinctDocuments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+   let count=|field:&str|row[field].as_u64().unwrap_or(0);let yes=count("heldoutSupport");let other=count("heldoutAlternativeSupport");let iy=count("inverseHeldoutSupport");let io=count("inverseHeldoutAlternativeSupport");
+   if fit_docs.len()<2||held_docs.len()<2||!fit_docs.is_subset(&fit)||!held_docs.is_subset(&held)||!fit_docs.is_disjoint(&held_docs)||count("fitSupport")<3||count("fitSupport")<=count("fitAlternativeSupport")||count("inverseFitSupport")==0||yes<2||yes<=other||iy<2||iy<=io{return Err("E_INTEGRITY: original multilingual contextual correspondence measurement".into());}
+   if row[b].as_str().is_none_or(str::is_empty)||row[bp].as_str().is_none_or(str::is_empty){continue;}
+   result.push(json!({"sourceLanguage":source,"targetLanguage":target,"sourceLemma":lemma,"targetLemma":row[b],"sourcePartOfSpeech":row[ap],"targetPartOfSpeech":row[bp],"actualMatchedCurrentDependencyContext":row[ac],"actualOriginalTargetDependencyContext":row[bc],"actualOriginalCurrentGrammarContext":context,"actualOriginalSourceContextualCorrespondence":row,"actualReverseSourceDirection":reverse,"actualOriginalReviewedWorkSourceRoot":report["sourceRoot"],"actualOriginalReviewedWorkResultDigest":report["resultDigest"],"actualOriginalCorpusPins":[report["sourceOriginalSha256"],report["targetOriginalSha256"]],"actualIndependentlyObservedStructuralContextCorrespondence":true,"semanticTruthQualified":false,"worldFactsAsserted":false}));
+  }
+ }
+ result.sort_by(|a,b|(b["actualMatchedCurrentDependencyContext"]["contextGranularity"]=="dependency-frame").cmp(&(a["actualMatchedCurrentDependencyContext"]["contextGranularity"]=="dependency-frame")).then(a["targetLemma"].as_str().cmp(&b["targetLemma"].as_str())).then(a["actualOriginalReviewedWorkSourceRoot"].as_str().cmp(&b["actualOriginalReviewedWorkSourceRoot"].as_str())));
+ Ok(result)
+}
