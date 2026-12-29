@@ -5,6 +5,7 @@
 //! rational domains are represented by explicit inverse equations, not erased.
 use super::*;
 use std::collections::BTreeSet;
+#[path="polynomial_system/real_shape.rs"]mod real_shape;
 
 const SCHEMA:&str="asterion.control.exact-polynomial-system/1";
 type Certificate=BTreeMap<usize,Poly>;
@@ -167,12 +168,25 @@ pub(super) fn execute(q:&Value,b:&mut Budget)->Result<Value,String>{
  while state.phase!="complete"{
   match state.step(b){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"renewable-resource-grant"},"detail":e,"budgetPreventsCurrentStepNotExpressivity":true});break;},Err(e)=>return Err(e)}
  }
- state.total_work=state.total_work.saturating_add(b.used.min(b.work));
- if state.phase!="complete"{let val=state.value();return Ok(json!({"schema":SCHEMA,"state":"suspended","phase":state.phase,"basisSize":state.basis.len(),"originalConstraints":state.origins,"blocker":blocker,"checkpoint":{"digest":checkpoint_pin(&val)?,"state":val},"totalWork":state.total_work,"exactWorkThisGrant":b.used.min(b.work),"complete":false,"proofEstablished":false,"externalEffectsAuthorized":false}));}
+ if state.phase!="complete"{state.total_work=state.total_work.saturating_add(b.used.min(b.work));let val=state.value();return Ok(json!({"schema":SCHEMA,"state":"suspended","phase":state.phase,"basisSize":state.basis.len(),"originalConstraints":state.origins,"blocker":blocker,"checkpoint":{"digest":checkpoint_pin(&val)?,"state":val},"totalWork":state.total_work,"exactWorkThisGrant":b.used.min(b.work),"complete":false,"proofEstablished":false,"externalEffectsAuthorized":false}));}
  let excluded=state.eliminate.iter().chain(&state.auxiliary).cloned().collect::<BTreeSet<_>>();
  let elimination=state.basis.iter().filter(|l|!l.p.keys().any(|m|m.iter().any(|(k,_)|excluded.contains(k)))).map(|l|json!({"polynomial":poly_json(&l.p),"expression":poly_text(&l.p)})).collect::<Vec<_>>();
  let unit=state.basis.iter().any(|l|l.p.len()==1&&l.p.first_key_value().is_some_and(|(m,c)|m.is_empty()&&!c.is_zero()));
+ let real=if !unit&&q["attemptRealParametrization"]==true{
+    match real_shape::analyze(&state,q,b){
+        Ok(v)=>v,
+        Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{
+            state.total_work=state.total_work.saturating_add(b.used.min(b.work));let val=state.value();
+            return Ok(json!({"schema":SCHEMA,"state":"suspended","phase":"real-coordinate-reconstruction","basisSize":state.basis.len(),"originalConstraints":state.origins,
+                "blocker":{"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"renewable-resource-grant"},"detail":e,
+                    "actualVerifiedOriginalBasisRetained":true,"actualSupplementalRealAnalysisRequiresRenewal":true,"minimumNextExecutionSteps":b.used.max(b.work.saturating_add(1))},
+                "checkpoint":{"digest":checkpoint_pin(&val)?,"state":val},"totalWork":state.total_work,"exactWorkThisGrant":b.used.min(b.work),
+                "complete":false,"proofEstablished":false,"externalEffectsAuthorized":false}));
+        },Err(e)=>return Err(e)
+    }
+ }else{None};
+ state.total_work=state.total_work.saturating_add(b.used.min(b.work));
  Ok(json!({"schema":SCHEMA,"state":"certified-exact-polynomial-system-analysis","complete":true,"inputPin":state.input_pin,"sourceRoot":state.input["sourceRoot"],"originalConstraints":state.origins,"originalNonzeroDomains":state.domains.iter().map(poly_json).collect::<Vec<_>>(),"auxiliaryDomainVariables":state.auxiliary,"lexicographicVariableOrder":state.order,"eliminatedVariables":excluded,
  "generatorPolynomials":state.originals.iter().map(poly_json).collect::<Vec<_>>(),"basis":state.basis.iter().map(|l|json!({"polynomial":poly_json(&l.p),"expression":poly_text(&l.p),"exactGeneratorCertificate":label_value(l)["certificate"]})).collect::<Vec<_>>(),"eliminationConstraints":elimination,"originalGeneratorsVerified":state.verified_rows,"buchbergerPairsIndependentlyVerified":state.verified_pairs,"basisCertificatesVerified":true,"constraintIdealEqualityVerified":true,
- "noSolutionEvenOverComplexNumbers":unit,"realFeasibilityEstablished":false,"targetExpression":state.input["targetExpression"],"targetRemainder":state.target_remainder.as_ref().map(poly_json),"targetVanishingProvedOnOriginalAndTargetDomain":state.target_remainder.as_ref().is_some_and(Poly::is_empty)&&!unit,"targetOriginalNonzeroDomains":state.target_domains.iter().map(poly_json).collect::<Vec<_>>(),"nonzeroRemainderDoesNotProveSemanticCounterexample":true,"totalWork":state.total_work,"exactWorkThisGrant":b.used.min(b.work),"proofEstablished":true,"floatingApproximationUsed":false,"externalEffectsAuthorized":false}))
+ "noSolutionEvenOverComplexNumbers":unit,"realFeasibilityEstablished":real.as_ref().is_some_and(|v|v["realFeasibilityEstablished"]==true),"actualRealFeasibilityDecisionEstablished":unit||real.is_some(),"actualCertifiedRealCoordinateSystem":real,"targetExpression":state.input["targetExpression"],"targetRemainder":state.target_remainder.as_ref().map(poly_json),"targetVanishingProvedOnOriginalAndTargetDomain":state.target_remainder.as_ref().is_some_and(Poly::is_empty)&&!unit,"targetOriginalNonzeroDomains":state.target_domains.iter().map(poly_json).collect::<Vec<_>>(),"nonzeroRemainderDoesNotProveSemanticCounterexample":true,"totalWork":state.total_work,"exactWorkThisGrant":b.used.min(b.work),"proofEstablished":true,"floatingApproximationUsed":false,"externalEffectsAuthorized":false}))
 }

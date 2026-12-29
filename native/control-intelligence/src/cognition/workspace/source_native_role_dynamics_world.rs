@@ -5,6 +5,7 @@
 //! samples the source may remain unresolved; no hidden pixels, physical
 //! identity, camera model or occlusion cause are invented.
 use super::*;
+#[path="source_native_tracklet_reassociation.rs"]pub(super) mod tracklet_reassociation;
 
 #[derive(Clone,Debug)]
 struct Seen{root:String,fact:String,ordinal:u64,pin:String,ids:Vec<String>,lo:[f64;2],hi:[f64;2],half:[f64;2],refs:Vec<SourceRef>}

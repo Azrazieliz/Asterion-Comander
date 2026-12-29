@@ -91,6 +91,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     private int inputChannels,inputRate;
     private long observedPrefixFrames;
     private long expressionEpoch;private String expressionPhraseClock;
+    private long completedExpressionEpoch;private String completedExpressionReceipt;
     private Input inputSource;
     private NativeId nativeId;
     private State state = State.STOPPED;
@@ -124,6 +125,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                 synchronized (gate) {
                     if (token != playbackEpoch || !live(epoch)) return;
                     turn = epoch;
+                    rememberCompletedExpression(turn,token);
                 }
                 terminate(turn, State.STOPPED, "completed");
             }
@@ -471,6 +473,45 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             return new org.json.JSONObject().put("actualNativeExpressionReceiptSha256",clock.getString("actualExpressionReceiptSha256")).put("actualSpeakableTextSha256",clock.getString("actualSpeakableTextSha256")).put("actualPlaybackFramePosition",played).put("actualCompletePlannedPhraseFrameCount",completed).put("actualRenderedSourceByteBoundary",through).put("heardWordsOrUnderstandingEstablished",false);
         }catch(Exception invalid){return null;}}
     }
+    /** Only the actual native expression plan and fully drained existing
+     * device stream can create a completed delivery witness. No acoustic
+     * perception, word alignment or owner understanding is assumed. */
+    private void rememberCompletedExpression(long turn,long output){
+        completedExpressionEpoch=0;completedExpressionReceipt=null;
+        if(turn!=epoch||turn!=expressionEpoch||output!=playbackEpoch||expressionPhraseClock==null)return;
+        try{
+            NativeVoicePlayback.Snapshot actual=playback.snapshot();NativeVoicePlayback.Presentation p=playback.presentation();
+            if(actual.epoch()!=output||p.epoch()!=output||!"drained".equals(actual.state())||actual.acceptedFrames()<=0||
+                actual.acceptedFrames()!=actual.writtenFrames()||actual.writtenFrames()!=actual.playedFrames()||actual.droppedFrames()!=0||p.playedFrames()!=actual.playedFrames())return;
+            org.json.JSONObject clock=new org.json.JSONObject(expressionPhraseClock);
+            if(!"asterion.control.native-expression-phrase-clock/1".equals(clock.optString("schema"))||
+                !Boolean.FALSE.equals(clock.opt("actualPlaybackOrSpeechComprehensionEstablished"))||clock.getInt("actualOutputSampleRateHz")!=p.sampleRate()||
+                clock.getLong("actualOutputTotalPcmFrames")!=actual.playedFrames())return;
+            org.json.JSONArray planned=clock.getJSONArray("actualPlannedPhrasePcmExtents"),extents=new org.json.JSONArray();long end=0;
+            if(planned.length()==0||clock.getInt("actualAppliedSemanticPhraseCount")!=planned.length())return;
+            for(int i=0;i<planned.length();i++){
+                org.json.JSONObject row=planned.getJSONObject(i);long a=row.getLong("actualSourceStartByte"),b=row.getLong("actualSourceEndByte"),
+                    fa=row.getLong("actualPlannedFirstPcmFrame"),fb=row.getLong("actualPlannedEndExclusivePcmFrame");
+                if(a<0||b<=a||a<end||fa<0||fb<=fa||fb>actual.playedFrames())return;
+                end=b;extents.put(new org.json.JSONArray().put(a).put(b));
+            }
+            completedExpressionReceipt=new org.json.JSONObject().put("schema","asterion.control.native-observed-complete-expression-device-delivery/1")
+                .put("actualNativeExpressionReceiptSha256",clock.getString("actualExpressionReceiptSha256")).put("actualSpeakableTextSha256",clock.getString("actualSpeakableTextSha256"))
+                .put("actualPlaybackSourceHostTurnEpoch",turn).put("actualPlaybackSampleRateHz",p.sampleRate()).put("actualAcceptedPcmFrames",actual.acceptedFrames())
+                .put("actualWrittenPcmFrames",actual.writtenFrames()).put("actualPlayedPcmFrames",actual.playedFrames()).put("actualDroppedPcmFrames",actual.droppedFrames())
+                .put("actualCompletedPlannedPhraseSourceByteSpans",extents).put("actualRenderedSourceByteBoundary",end)
+                .put("actualNativePlannedDeviceStreamDrained",true).put("actualPlaybackDeviceClosed",true).put("heardWordsOrUnderstandingEstablished",false)
+                .put("rawPcmOrAnswerRetained",false).put("newCaptureOrExternalExecutionAuthorized",false).toString();
+            completedExpressionEpoch=turn;
+        }catch(Exception invalid){completedExpressionEpoch=0;completedExpressionReceipt=null;}
+    }
+    public org.json.JSONObject completedExpressionDelivery(long expectedEpoch){
+        synchronized(gate){try{
+            if(expectedEpoch!=epoch||expectedEpoch!=completedExpressionEpoch||state!=State.STOPPED||!"completed".equals(reason)||
+                activeCapture||captureUncertain||completedExpressionReceipt==null)return null;
+            return new org.json.JSONObject(completedExpressionReceipt);
+        }catch(Exception invalid){return null;}}
+    }
     public NativeVoicePlayback.Snapshot playbackStatus() { return playback.snapshot(); }
     public NativeVoicePlayback.Presentation presentation(long expectedEpoch) {
         synchronized (gate) {
@@ -488,7 +529,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             if(retiringEpoch!=0)throw new IllegalStateException("Previous audio device teardown is still in progress");
             if (listenerFailed) throw new IllegalStateException("Voice callback delivery unavailable; recreate the host binding before restarting");
             if (captureUncertain) throw new IllegalStateException("Microphone stop is unverified; device recovery required");
-            epoch++; language = selectedLanguage; reason = ""; replyOrigin = "none";
+            epoch++; completedExpressionEpoch=0;completedExpressionReceipt=null; language = selectedLanguage; reason = ""; replyOrigin = "none";
             ended = false; pendingReply = false; queuedInputSamples = 0; nativeId = null; playbackEpoch = 0; inputSource = null;
             return epoch;
         }

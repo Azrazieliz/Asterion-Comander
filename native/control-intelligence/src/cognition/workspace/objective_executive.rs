@@ -410,6 +410,7 @@ pub(super) fn local_proof_complete(s:&Interaction)->bool{
                     f.epistemic==Epistemic::Trusted&&f.valid.contains(s.time))));
     }
     if matches!(status,"supported"|"refuted"){return closed_query_proof(s,status);}
+    if status=="formal-computed"&&a["actualNativeExactAlgebraProof"].is_object(){return super::formal_discourse::verified_outcome(s);}
     if status=="formal-computed"{return a["receipt"].is_object()||a["formalEntailment"].is_object()&&s.responses.iter().any(|r|r["formalEntailment"]==a["formalEntailment"]);}
     if status=="linear-solved"{return a["matrixInput"].is_object()&&a["result"]["verification"]["certificate_recomputed"]==true;}
     if status=="grounded-concept-computed"{
@@ -599,7 +600,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
     let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
-    let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty();
+    let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());

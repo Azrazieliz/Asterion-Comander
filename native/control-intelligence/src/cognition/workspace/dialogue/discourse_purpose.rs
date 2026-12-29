@@ -43,6 +43,14 @@ pub(super) fn repair_purposes(s:&Interaction)->Vec<Value>{
   ))).filter(|r|valid(r)).cloned().collect::<Vec<_>>();
  let mut unique=vec![];for row in rows{if !unique.iter().any(|r|same_question_occurrence(r,&row)){unique.push(row);}}unique
 }
+/// Explicit rejected-operand anchors can name an older inquiry even after
+/// unrelated conversation. Return all surviving candidates, not an earlier
+/// answer or a recency-selected interpretation; the current exact source
+/// anchor must still identify the selected semantic role independently.
+pub(super) fn anchored_repair_possible(s:&Interaction)->bool{s.discourse[FIELD].as_array().is_some_and(|rows|!rows.is_empty())}
+pub(super) fn anchored_repair_purposes(s:&Interaction)->Vec<Value>{
+ let retained=entries(s);let mut out=vec![];for r in &retained{if r["queryIntentSupersededBy"].is_string()||retained.iter().any(|other|other["queryIntentSupersededBy"].is_string()&&same_question_occurrence(other,r))||r["query"]["exactNativeQueryScopeVerified"]!=true||r["originalTime"]!=json!(s.time)||absolute_question_span(r).is_none(){continue;}if !out.iter().any(|old|same_question_occurrence(old,r)){out.push(r.clone());}}out
+}
 /// Retained exact original questions are correction witnesses, not new
 /// mutation authority. Unlike immediate pragmatic inquiry repair, this
 /// read-only operation can refer to an older source occurrence after
@@ -125,17 +133,22 @@ fn capture_scoped(s:&Interaction,meaning:&Value,answer:&Value,text:&str,span:Val
 }
 fn original_query_roles(s:&Interaction,meaning:&Value)->Vec<Value>{
  let mut out=meaning["sourceRoleParticipants"].as_array().cloned().unwrap_or_default();if let Some(case)=meaning["foreignRoleShape"]["case"].as_str(){for role in &mut out{if role["role"]=="object"{role["actualOriginalSourceCaseMarker"]=json!(case);}}}
- let continuation=&meaning["actualPragmaticQuestionContinuation"];if continuation["actualOriginalInquiryNotSuperseded"]!=true{return out;}
- let prior=&continuation["priorOriginalNativeQuery"];let Ok(prior_atoms)=decode::<Vec<Atom>>(&prior["atoms"],"prior original query role witnesses")else{return out;};
+ for row in &mut out{if row["actualOriginalSourceLanguage"].is_null(){row["actualOriginalSourceLanguage"]=json!(s.language);}}
+ let continuation=&meaning["actualPragmaticQuestionContinuation"];let revision=&meaning["actualPragmaticQuestionRevision"];let is_revision=revision["actualPriorInquiryIntentRevised"]==true;
+ let inherited=if continuation["actualOriginalInquiryNotSuperseded"]==true{continuation}else if is_revision{revision}else{return out;};
+ let prior=&inherited["priorOriginalNativeQuery"];let Ok(prior_atoms)=decode::<Vec<Atom>>(&prior["atoms"],"prior original query role witnesses")else{return out;};
  let Ok(current_atoms)=decode::<Vec<Atom>>(&meaning["atoms"],"continued current query role witnesses")else{return out;};
- let changed=continuation["actualChangedArgumentOccurrences"].as_array().into_iter().flatten().filter_map(|v|Some((v[0].as_u64()?as usize,v[1].as_u64()?as usize))).collect::<BTreeSet<_>>();
- for role in continuation["actualPriorOriginalQueryRoleWitnesses"].as_array().into_iter().flatten(){let slot=match role["role"].as_str(){Some("subject")=>0,Some("object")=>1,_=>continue,};let entity=&role["entity"];
+ let changed=inherited["actualChangedArgumentOccurrences"].as_array().into_iter().flatten().filter_map(|v|Some((v[0].as_u64()?as usize,v[1].as_u64()?as usize))).collect::<BTreeSet<_>>();
+ for role in inherited["actualPriorOriginalQueryRoleWitnesses"].as_array().into_iter().flatten(){let slot=match role["role"].as_str(){Some("subject")=>0,Some("object")=>1,_=>continue,};let entity=&role["entity"];
   if prior_atoms.iter().enumerate().any(|(i,a)|!changed.contains(&(i,slot))&&a.arguments.get(slot)==Some(entity)&&current_atoms.get(i).and_then(|a|a.arguments.get(slot))==Some(entity)){
-   let mut row=role.clone();row["actualInheritedOriginalQueryRoleWitness"]=json!(true);if row["actualOriginalSource"].is_null(){row["actualOriginalSource"]=continuation["priorQuestionSource"].clone();}if !out.contains(&row){out.push(row);}
+   let mut row=role.clone();row["actualInheritedOriginalQueryRoleWitness"]=json!(true);if row["actualOriginalSource"].is_null(){row["actualOriginalSource"]=inherited["priorQuestionSource"].clone();}if row["actualOriginalSourceLanguage"].is_null(){row["actualOriginalSourceLanguage"]=inherited["priorOriginalQuestionLanguage"].clone();}if !out.contains(&row){out.push(row);}
   }
  }
- let fragment=&continuation["actualOriginalContinuationFragment"];let root=&fragment["actualOriginalFragmentRoot"];let source_case=&fragment["actualOriginalSourceCase"];
- for (i,j) in changed{let Some(entity)=current_atoms.get(i).and_then(|a|a.arguments.get(j))else{continue;};let label=match j{0=>"subject",1=>"object",_=>continue,};let witness=json!({"entity":entity,"role":label,"sourceHeadTag":root["tag"],"sourceHeadSurface":root["surface"],"originalSourceSpan":fragment["actualOriginalFragmentSpan"],"actualOriginalSource":continuation["actualOriginalOwnerContinuationSource"],"actualInheritedPredicateRoleOccurrence":[i,j],"actualCurrentFragmentGrammaticalCase":source_case,"actualOriginalScopeNotFullNewClause":true});if !out.contains(&witness){out.push(witness);}
+ let fragment=if is_revision{&inherited["actualOriginalRepairFragment"]}else{&inherited["actualOriginalContinuationFragment"]};let root=&fragment["actualOriginalFragmentRoot"];let source_case=&fragment["actualOriginalSourceCase"];
+ // A fragment contributes the exact expression that actually changed.
+ // In the next turn the retained predicate roles can be used without
+ // pretending that this new fragment was a full copy of the old question.
+ for (i,j) in changed{let Some(entity)=current_atoms.get(i).and_then(|a|a.arguments.get(j))else{continue;};let label=match j{0=>"subject",1=>"object",_=>continue,};let witness=json!({"entity":entity,"role":label,"sourceHeadTag":root["tag"],"sourceHeadSurface":root["surface"],"originalSourceSpan":fragment["actualOriginalFragmentSpan"],"actualOriginalSource":if is_revision{&inherited["actualOriginalOwnerRepairSource"]}else{&inherited["actualOriginalOwnerContinuationSource"]},"actualOriginalSourceLanguage":fragment["actualSourceLanguage"],"actualInheritedPredicateRoleOccurrence":[i,j],"actualCurrentFragmentGrammaticalCase":source_case,"actualOriginalScopeNotFullNewClause":true});if !out.contains(&witness){out.push(witness);}
  }
  out
 }

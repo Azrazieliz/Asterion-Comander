@@ -201,9 +201,81 @@ fn sign_render(intent:&Value,result:&Value)->Option<String>{let chart=&result["s
  else{for r in regions{let a=r["leftBoundaryIndex"].as_u64().and_then(|i|labels.get(i as usize)).map(String::as_str).unwrap_or("−∞");let b=r["rightBoundaryIndex"].as_u64().and_then(|i|labels.get(i as usize)).map(String::as_str).unwrap_or("+∞");lines.push(format!("({a}, {b}): {}",r["constantSignOnOpenRegion"].as_str()?));}for(i,b)in boundaries.iter().enumerate(){lines.push(format!("{}: {}",labels[i],if b["originalDomainExcluded"]==true{"excluded from the original domain"}else if b["admissibleZero"]==true{"zero"}else{"admitted boundary"}));}}
  for(i,b)in boundaries.iter().enumerate(){if b["root"]["kind"]!="exact-rational"{lines.push(format!("{} = {}.",labels[i],rendered_root(&b["root"])?));}}
  lines.push("Every real numerator/domain boundary is isolated exactly; signs are checked at rational samples between them.".into());Some(lines.join("\n"))}
+// A complete system solution is distinct from a certified elimination
+// ideal. The coordinate certificate binds every original variable, every
+// equality and every excluded denominator to a complete real root set.
+fn complete_real_coordinates(intent:&Value,result:&Value)->bool{
+ let r=&result["actualCertifiedRealCoordinateSystem"];
+ let Some(count)=r["certifiedDistinctRealSolutionCount"].as_u64()else{return false;};
+ let Some(coords)=r["actualOriginalVariableCoordinates"].as_array()else{return false;};
+ let names=coords.iter().filter_map(|row|row["originalVariable"].as_str()).collect::<BTreeSet<_>>();
+ let original=intent["actualOriginalSystemVariables"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let roots=&r["realPivotRootAnalysis"];
+ r["schema"]=="asterion.control.certified-original-real-coordinate-system/1"&&r["state"]=="certified-complete-real-parametrization"&&
+ matches!(intent["domain"].as_str(),Some("real"|"real-or-formal-rational-domain"))&&
+ !original.is_empty()&&names==original&&coords.len()==names.len()&&
+ r["pivotVariable"].as_str().is_some_and(|v|names.contains(v))&&
+ r["actualAllOriginalAssignmentsRepresentedByCertifiedCoordinateShape"]==true&&r["actualAllAdmissiblePivotRootsSatisfyOriginalEquations"]==true&&
+ r["actualAllOriginalDomainExclusionsRetained"]==true&&r["actualCoordinatePolynomialRelationsDerivedFromVerifiedBasis"]==true&&
+ r["actualOriginalEquationRemainders"].as_array().is_some_and(|v|Some(v.len())==intent["equations"].as_array().map(Vec::len)&&v.iter().all(|p|p.as_array().is_some_and(Vec::is_empty)))&&
+ r["actualOriginalDomainSubstitutions"].as_array().map(Vec::len)==result["originalNonzeroDomains"].as_array().map(Vec::len)&&
+ roots["certifiedDistinctRealRootCount"].as_u64()==Some(count)&&roots["originalDomainPreserved"]==true&&
+ (roots["rootCompletenessProvedBySturmCount"]==true&&roots["realRoots"].as_array().is_some_and(|v|v.len() as u64==count)||
+ count==0&&roots["rootCompletenessProvedByOriginalDomain"]==true)&&
+ r["externalEffectsAuthorized"]==false&&r["floatingApproximationUsed"]==false
+}
+fn complete_result(intent:&Value,result:&Value)->bool{
+ match intent["mode"].as_str(){
+ Some("polynomial-system")=>result["noSolutionEvenOverComplexNumbers"]==true||complete_real_coordinates(intent,result),
+ Some("eliminate")=>intent["eliminateVariables"].as_array().is_some_and(|vars|!vars.is_empty()&&vars.iter().all(|v|result["eliminatedVariables"].as_array().is_some_and(|r|r.contains(v))))&&result["eliminationConstraints"].is_array(),
+ Some("normalize")=>result["result"]["expression"].is_string(),
+ Some("differentiate"|"gradient")=>{
+ let requested=intent["variables"].as_array().cloned().or_else(||intent["variable"].as_str().map(|v|vec![json!(v)])).unwrap_or_default();
+ !requested.is_empty()&&result["derivatives"].as_array().is_some_and(|rows|rows.len()==requested.len()&&requested.iter().all(|v|rows.iter().any(|r|r["variable"]==*v&&r["result"]["expression"].is_string())))
+ },
+ Some("integrate")=>result["antiderivative"]["exactDerivativeIdentityVerified"]==true&&
+ (intent["lower"].is_null()&&intent["upper"].is_null()||result["definiteIntegral"]["exactOnOriginalProvenIntervalDomain"]==true),
+ Some("identity")=>result["identityHoldsOnCommonOriginalDomain"].is_boolean()&&result["exactCrossPolynomialDifference"].is_array(),
+ Some("roots")=>{let r=&result["realRootAnalysis"];r["originalDomainPreserved"]==true&&(r["allRealInDomainAreSolutions"]==true||r["rootCompletenessProvedBySturmCount"]==true)},
+ Some("limit")=>{let r=&result["limitAnalysis"];r["originalDomainPreserved"]==true&&(r["puncturedDomainCertified"]==true||r["asymptoticDomainNonzeroCertified"]==true)},
+ Some("sign-chart")=>result["signAnalysis"]["allSignChangingOrDomainBoundariesIsolated"]==true&&result["signAnalysis"]["originalDomainPreserved"]==true,
+ _=>false
+ }
+}
+/// Revalidate the exact source binding and rendered proof when the common
+/// executive classifies the outcome, rather than authorizing a status string.
+pub(super) fn verified_analysis(s:&Interaction)->bool{
+ let a=&s.answers;let result=&a["actualNativeExactAlgebraProof"];
+ let Ok(Some(intent))=validated_intent(s)else{return false;};
+ if a["actualOriginalFormalIntent"]!=intent||intent["originalScopeFullySpecified"]!=true||result["sourceRoot"]!=s.source||result["externalEffectsAuthorized"]!=false{return false;}
+ let context=&s.discourse[FIELD];let body=&context["body"];
+ if body["originalOwnerSource"]!=s.source||body["originalOwnerSourceSha256"]!=hash(&s.text)||
+ context["digest"].as_str()!=digest("control.meaning.exact-formal-context",body).ok().as_deref()||
+ body["actualNativeResultDigest"].as_str()!=digest("control.meaning.exact-formal-result",result).ok().as_deref(){return false;}
+ let bound=if matches!(intent["mode"].as_str(),Some("polynomial-system"|"eliminate")){
+ let original=result["originalConstraints"].as_array().map(|rows|rows.iter().map(|r|json!({"left":r["left"],"right":r["right"]})).collect::<Vec<_>>());
+ result["schema"]=="asterion.control.exact-polynomial-system/1"&&result["complete"]==true&&result["constraintIdealEqualityVerified"]==true&&result["basisCertificatesVerified"]==true&&original.map(|r|json!(r))==Some(intent["equations"].clone())
+ }else{
+ result["schema"]=="asterion.control.native-exact-symbolic-algebra/1"&&result["originalExpression"]==intent["actualOriginalFormula"]["nativeFormalProjection"]&&result["exactArbitraryPrecisionRationalArithmetic"]==true&&result["originalDomainPreserved"]==true
+ };
+ bound&&math_answer(&intent,result).is_some_and(|text|s.responses.iter().any(|r|r["text"]==text&&r["basis"]=="exact-original-formal-meaning-native-symbolic-proof"))
+}
+pub(super) fn verified_outcome(s:&Interaction)->bool{
+ verified_analysis(s)&&complete_result(&s.answers["actualOriginalFormalIntent"],&s.answers["actualNativeExactAlgebraProof"])
+}
+fn render_real_coordinates(result:&Value)->Option<String>{
+ let r=&result["actualCertifiedRealCoordinateSystem"];let count=r["certifiedDistinctRealSolutionCount"].as_u64()?;
+ if count==0{return Some("The original system has no admissible real solutions. The exact coordinate reduction and original domain exclusions establish completeness.".into());}
+ let pivot=r["pivotVariable"].as_str()?;
+ let roots=r["realPivotRootAnalysis"]["realRoots"].as_array()?.iter().map(rendered_root).collect::<Option<Vec<_>>>()?;
+ let coordinates=r["actualOriginalVariableCoordinates"].as_array()?.iter().filter(|row|row["originalVariable"]!=pivot).map(|row|Some(format!("{} = {}",row["originalVariable"].as_str()?,row["expression"].as_str()?))).collect::<Option<Vec<_>>>()?;
+ let exclusions=r["actualOriginalDomainSubstitutions"].as_array()?.iter().filter_map(|row|row["expression"].as_str()).collect::<Vec<_>>();
+ Some(format!("All {count} distinct real solutions are represented by {pivot} satisfying {} = 0, with admissible roots: {}.\n{}{}\nThe exact original equation substitutions and complete root isolation certify this solution set.",r["actualAdmissibleDefiningExpression"].as_str()?,roots.join("; "),coordinates.join("\n"),if exclusions.is_empty(){String::new()}else{format!("\nOriginal domain: {}.",exclusions.join(", "))}))
+}
 fn math_answer(intent:&Value,result:&Value)->Option<String>{let mode=intent["mode"].as_str()?;let body=match mode{
  "polynomial-system"|"eliminate"=>{
   if result["noSolutionEvenOverComplexNumbers"]==true{"The original equations and their nonzero-domain constraints are inconsistent, even over the complex numbers. The exact generator certificates prove this.".into()}
+  else if mode=="polynomial-system"&&complete_real_coordinates(intent,result){render_real_coordinates(result)?}
   else{let rows=if mode=="eliminate"{&result["eliminationConstraints"]}else{&result["basis"]};let expressions=rows.as_array()?.iter().map(|r|Some(format!("{} = 0",r["expression"].as_str()?))).collect::<Option<Vec<_>>>()?;
    if mode=="eliminate"{format!("The exact elimination constraints are:\n{}\nThese equations describe the elimination ideal; they do not alone prove every point has a real extension.",if expressions.is_empty(){"No nonzero polynomial condition on the retained variables was derived.".into()}else{expressions.join("\n")})}
    else{format!("Equivalent exact polynomial constraints, with original domain restrictions represented by auxiliary inverse variables:\n{}\nGenerator certificates and all required pair reductions verify the algebraic basis. This is not yet a complete enumeration of real solutions.",if expressions.is_empty(){"No nonzero polynomial constraint remains.".into()}else{expressions.join("\n")})}
@@ -223,22 +295,23 @@ pub(super) fn execute(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  let mode=intent["mode"].as_str().ok_or("E_SCOPE: exact formal mode")?;let source=intent["actualOriginalFormula"]["nativeFormalProjection"].as_str().ok_or("E_SCOPE: original math expression")?;let work=grant["executionSteps"].as_u64().or_else(||grant["work"].as_u64()).unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let mut q=json!({"operation":"cognition.science.exact_algebra","sourceRoot":s.source,"expression":source,"mode":mode,"grant":{"steps":work,"memoryBytes":memory}});
  for name in ["variable","variables","otherExpression","lower","upper","at","equations","eliminateVariables","targetExpression"]{if let Some(value)=intent.get(name).filter(|v|!v.is_null()){q[name]=value.clone();}}
- let system=matches!(mode,"polynomial-system"|"eliminate");if system{if let Some(cursor)=&s.pending{q["checkpoint"]=cursor.clone();}}
+ let system=matches!(mode,"polynomial-system"|"eliminate");if mode=="polynomial-system"&&matches!(intent["domain"].as_str(),Some("real"|"real-or-formal-rational-domain")){q["attemptRealParametrization"]=json!(true);}if system{if let Some(cursor)=&s.pending{q["checkpoint"]=cursor.clone();}}
  let result=super::super::science::execute_cancelable(&q,c);let result=match result{Ok(r)=>r,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"primitive-grant","detail":e,"renewableByPrimitiveGrant":true,"exactOriginalFormalStateRetained":true,"wholeOperationRestartRequired":true});return Ok(());},Err(e)=>{s.answers=json!({"status":"formal-proof-unresolved","actualOriginalFormalIntent":intent,"actualNativeProofBlocker":e,"externalEffectsAuthorized":false});let detail=e.split_once(": ").map(|(_,v)|v).unwrap_or(&e);s.responses.push(json!({"text":format!("The exact original mathematical scope is retained, but this operation is not established by the current proof engine: {detail}."),"basis":"actual-native-formal-proof-blocker"}));reject(s,"native-exact-formal-proof-unresolved",json!({"detail":e,"exactOriginalSourcePreserved":true}));return Ok(());}};
  if system&&result["state"]=="suspended"{
   if result["schema"]!="asterion.control.exact-polynomial-system/1"||!result["checkpoint"].is_object(){return Err("E_INTEGRITY: original polynomial continuation receipt".into());}
   let used=result["exactWorkThisGrant"].as_u64().unwrap_or(0);experience(s,"science.native-polynomial-system",used,None,Value::Null);
   s.pending=Some(result["checkpoint"].clone());s.answers=json!({"status":"formal-constraint-proof-pending","actualOriginalFormalIntent":intent,"basisSize":result["basisSize"],"actualProofPhase":result["phase"],"exactNativeCheckpointRetained":true,"externalEffectsAuthorized":false});
-  let detail=result["blocker"]["detail"].as_str().unwrap_or("renewable exact polynomial grant");s.blocker=if result["blocker"]["kind"]=="interrupted"{json!({"kind":"interrupted"})}else if detail.contains("memory"){json!({"kind":"formal-primitive-admission","detail":detail,"renewableByPrimitiveGrant":true})}else if used==0{json!({"kind":"formal-primitive-admission","detail":"execution budget too small for next exact polynomial proof step","renewableByPrimitiveGrant":true})}else{Value::Null};return Ok(());
+  let detail=result["blocker"]["detail"].as_str().unwrap_or("renewable exact polynomial grant");s.blocker=if result["blocker"]["kind"]=="interrupted"{json!({"kind":"interrupted"})}else if result["phase"]=="real-coordinate-reconstruction"{json!({"kind":"formal-primitive-admission","detail":detail,"requestedExecutionSteps":result["blocker"]["minimumNextExecutionSteps"],"renewableByPrimitiveGrant":true,"actualVerifiedOriginalBasisRetained":true})}else if detail.contains("memory"){json!({"kind":"formal-primitive-admission","detail":detail,"renewableByPrimitiveGrant":true})}else if used==0{json!({"kind":"formal-primitive-admission","detail":"execution budget too small for next exact polynomial proof step","renewableByPrimitiveGrant":true})}else{Value::Null};return Ok(());
  }
  if system{
   let original=result["originalConstraints"].as_array().map(|rows|rows.iter().map(|r|json!({"left":r["left"],"right":r["right"]})).collect::<Vec<_>>());
   if result["schema"]!="asterion.control.exact-polynomial-system/1"||result["sourceRoot"]!=s.source||result["complete"]!=true||result["constraintIdealEqualityVerified"]!=true||result["basisCertificatesVerified"]!=true||result["externalEffectsAuthorized"]!=false||original.map(|r|json!(r))!=Some(intent["equations"].clone()){return Err("E_INTEGRITY: native polynomial system proof returned another scope".into());}
  }else if result["schema"]!="asterion.control.native-exact-symbolic-algebra/1"||result["originalExpression"]!=source||result["sourceRoot"]!=s.source||result["exactArbitraryPrecisionRationalArithmetic"]!=true||result["originalDomainPreserved"]!=true||result["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact formal proof returned another scope".into());}
  let Some(text)=math_answer(&intent,&result)else{reject(s,"native-exact-formal-result-unrealized",json!({"actualNativeProof":result,"originalSourcePreserved":true}));return Ok(());};
- experience(s,"science.native-exact-formal-language",result["exactAlgebraWorkConsumed"].as_u64().or_else(||result["exactWorkThisGrant"].as_u64()).unwrap_or(1),Some(true),Value::Null);let context=json!({"originalOwnerSource":s.source,"originalOwnerSourceSha256":hash(&s.text),"originalProjectIdentity":super::meaning_context::project_identity(s),"originalResponseLanguage":s.language,"originalExpressionSource":intent["actualOriginalExpressionSource"],"originalExpressionSourceSha256":intent["actualOriginalExpressionSourceSha256"],"actualOriginalFormula":intent["actualOriginalFormula"],"actualCompletedNativeOperation":mode,"actualOriginalEquationScopes":intent["actualOriginalEquationScopes"],"actualOriginalVariable":intent["variable"],"actualOriginalDomain":intent["domain"],"actualNativeResultDigest":digest("control.meaning.exact-formal-result",&result)?,"worldFactsAsserted":false,"externalEffectsAuthorized":false});let pin=digest("control.meaning.exact-formal-context",&context)?;
+ let fulfilled=complete_result(&intent,&result);
+ experience(s,"science.native-exact-formal-language",result["exactAlgebraWorkConsumed"].as_u64().or_else(||result["exactWorkThisGrant"].as_u64()).unwrap_or(1),fulfilled.then_some(true),Value::Null);let context=json!({"originalOwnerSource":s.source,"originalOwnerSourceSha256":hash(&s.text),"originalProjectIdentity":super::meaning_context::project_identity(s),"originalResponseLanguage":s.language,"originalExpressionSource":intent["actualOriginalExpressionSource"],"originalExpressionSourceSha256":intent["actualOriginalExpressionSourceSha256"],"actualOriginalFormula":intent["actualOriginalFormula"],"actualCompletedNativeOperation":mode,"actualOriginalEquationScopes":intent["actualOriginalEquationScopes"],"actualOriginalVariable":intent["variable"],"actualOriginalDomain":intent["domain"],"actualNativeResultDigest":digest("control.meaning.exact-formal-result",&result)?,"worldFactsAsserted":false,"externalEffectsAuthorized":false});let pin=digest("control.meaning.exact-formal-context",&context)?;
  s.discourse[FIELD]=json!({"body":context,"digest":pin});if let Some(d)=s.discourse.as_object_mut(){for key in ["lastValue","lastQuantity","lastValueSource","lastValueSources","lastGroundedValue","exactValueSource","lastInvocation"]{d.remove(key);}}
- s.answers=json!({"status":if system&&mode!="eliminate"&&result["noSolutionEvenOverComplexNumbers"]!=true{"formal-constraints-analyzed"}else{"formal-computed"},"actualOriginalFormalIntent":intent,"actualNativeExactAlgebraProof":result,"naturalLanguageAcquired":true,"allOriginalMathematicalScopesRetained":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});s.responses.push(json!({"state":"computed","text":text,"basis":"exact-original-formal-meaning-native-symbolic-proof"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
+ s.answers=json!({"status":if fulfilled{"formal-computed"}else if system{"formal-constraints-analyzed"}else{"formal-proof-unresolved"},"actualOriginalFormalIntent":intent,"actualNativeExactAlgebraProof":result,"naturalLanguageAcquired":true,"allOriginalMathematicalScopesRetained":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});s.responses.push(json!({"state":"computed","text":text,"basis":"exact-original-formal-meaning-native-symbolic-proof"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
 }
 
 /// Continue an actual pending source scope only from an overt exact answer

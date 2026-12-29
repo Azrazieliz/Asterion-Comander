@@ -74,3 +74,29 @@ pub fn continuity(roles:&[Value],c:&AtomicBool)->R<Value>{let mut all=Vec::<View
   comparisons.push(json!({"actualEarlierOriginalSourceOrdinal":a.ordinal,"actualLaterOriginalSourceOrdinal":b.ordinal,"actualDirectOriginalResolutionRoleStructureComparison":actual,"actualForwardDistinctSourceAlternativeCount":forward.len(),"actualReverseDistinctSourceAlternativeCount":reverse.len(),"actualUnresolvedForwardDistinctSourceAlternativeCount":forward_unresolved,"actualUnresolvedReverseDistinctSourceAlternativeCount":reverse_unresolved,"actualDirectOriginalForwardAlternativeMargin":fm,"actualDirectOriginalReverseAlternativeMargin":rm,"actualLeadingCompetingLaterSourceRegionComparisons":forward.into_iter().filter(|r|fm.is_some_and(|m|r.0-distance<=m+0.035)).map(|r|r.1).collect::<Vec<_>>(),"actualLeadingCompetingEarlierSourceRegionComparisons":reverse.into_iter().filter(|r|rm.is_some_and(|m|r.0-distance<=m+0.035)).map(|r|r.1).collect::<Vec<_>>(),"conditionalIndependentMeasuredSourceStructurePersistenceSupported":persistence,"conditionalReciprocalClassIndependentOriginalStructureCorrespondenceSupported":condition,"actualReciprocalUniqueSourceCorrespondenceUnresolved":!condition,"derivedTrackHypothesisAndOriginalStructuralAppearanceEvidenceKeptSeparate":true,"physicalIdentityOrMotionEstablished":false}));}
   if !comparisons.is_empty(){let supported=comparisons.iter().filter(|r|r["conditionalReciprocalClassIndependentOriginalStructureCorrespondenceSupported"]==true).count();let persisted=comparisons.iter().filter(|r|r["conditionalIndependentMeasuredSourceStructurePersistenceSupported"]==true).count();rows.push(json!({"derivedEpochId":epoch,"derivedRoleId":role,"actualDirectOriginalSourceRoleContinuityComparisons":comparisons,"actualReciprocalStructureSupportedEndpointPairCount":supported,"actualIndependentlyMeasuredStructurePersistentEndpointPairCount":persisted,"sourceScopeRoleContinuityNotEquivalentToPhysicalIdentity":true}));}}
  Ok(json!({"schema":"asterion.control.direct-original-highres-role-structure-continuity/2","actualDirectOriginalRoleViewCount":all.len(),"actualExactOriginalLocalPartComparisonMemoReuseCount":memo_reuses,"actualOriginalSourceRoleLocalCompositionContinuity":rows,"classLabelsAndSemanticRankingsNeverUsedForComparison":true,"physicalObjectIdentityOrIntentEstablished":false,"uninspectedFineStructureNotAssumedAbsent":true}))}
+
+/// Compare independently inspected original-resolution role views without
+/// requiring their derived tracker identities to agree. The comparison
+/// uses the same fitted and separately held local structure mechanism as
+/// the original continuity receipt. The caller must retain exact original
+/// source authority and compare actual competing endpoint roles; this API
+/// neither establishes physical identity nor invents missing observations.
+pub fn compare_independent_original_role_views(
+    first_epoch:u64,first_role:u64,first:&Value,
+    second_epoch:u64,second_role:u64,second:&Value,c:&AtomicBool,
+)->R<Option<Value>>{
+    check(c)?;
+    let(Some(a),Some(b))=(view(first_epoch,first_role,first),view(second_epoch,second_role,second))else{return Ok(None);};
+    let pin=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
+    if a.ordinal>=b.ordinal||a.pin==b.pin||!pin(&json!(a.pin))||!pin(&json!(b.pin))||
+       !pin(&a.receipt["actualOriginalResolutionRoleCropSha256"])||!pin(&b.receipt["actualOriginalResolutionRoleCropSha256"]){return Ok(None);}
+    let Some((distance,receipt))=compare_aligned(&a,&b)else{return Ok(None);};check(c)?;
+    Ok(Some(json!({"schema":"asterion.control.independent-original-role-view-structure-comparison/1",
+        "actualFirstOriginalDerivedEpochAndRole":[first_epoch,first_role],"actualSecondOriginalDerivedEpochAndRole":[second_epoch,second_role],
+        "actualOriginalRoleViewReceiptDigests":[digest(first)?,digest(second)?],
+        "actualClassIndependentDirectOriginalStructureDistance":distance,
+        "actualOriginalDirectStructureComparison":receipt,
+        "actualDerivedTrackerIdentityNotUsedAsComparisonEvidence":true,
+        "actualCompetingOriginalSourceRoleComparisonStillRequired":true,
+        "physicalObjectIdentityExtentOcclusionOrMotionEstablished":false})))
+}
