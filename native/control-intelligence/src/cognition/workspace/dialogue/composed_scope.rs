@@ -8,6 +8,7 @@ mod source_rules;
 mod flat_query;
 mod binding_delivery;
 mod binding_proof;
+mod scope_surface;
 
 
 #[derive(Clone,Serialize,Deserialize)]
@@ -425,39 +426,6 @@ fn render_atom(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option
 fn operator(lang:&str,kind:&str)->&'static str{match(lang,kind){
  ("fr","all")=>" et ",("fr","any")=>" ou ",("fr","given")=>"si ",("fr","then")=>", alors ",("fr","not")=>"non pas ",("de","all")=>" und ",("de","any")=>" oder ",("de","given")=>"wenn ",("de","then")=>", dann ",("de","not")=>"nicht ",("ja","all")=>"、かつ ",("ja","any")=>"、または ",("ja","given")=>"もし ",("ja","then")=>" なら、",("ja","not")=>"否定：",(_,"all")=>" and ",(_,"any")=>" or ",(_,"given")=>"if ",(_,"then")=>", then ",_=>"not "
 }}
-fn render_expr(s:&Interaction,expr:&Expr,grant:&Value,c:&AtomicBool,depth:usize)->Result<Option<String>,String>{
-
- // The original scoped logical tree supplies the relation; a native
- // multilingual surface may compose complete clauses only after the actual
- // combined source grammar and exact target-role replay agree.
- if matches!(s.language.as_str(),"fr"|"de")&&grant["work"].as_u64().unwrap_or(0)>=128{
-  use multilingual_discourse::Relation;
-  fn leaf(expr:&Expr)->Option<&Atom>{if let Expr::Ground{atoms,..}=expr{if let [a]=atoms.as_slice(){return Some(a);}}None}
-  let pair=match expr{
-   Expr::Ground{atoms,..}=>if let [a,b]=atoms.as_slice(){Some((a,b,Relation::All))}else{None},
-   Expr::All{children,..}|Expr::Any{children,..}=>if let [a,b]=children.as_slice(){leaf(a).zip(leaf(b)).map(|(a,b)|(a,b,if matches!(expr,Expr::All{..}){Relation::All}else{Relation::Any}))}else{None},
-   Expr::Given{guard,then,..}=>leaf(then).zip(leaf(guard)).map(|(a,b)|(a,b,Relation::Conditional)),_=>None};
-  if let Some((a,b,relation))=pair{if let (Some(left),Some(right))=(surface_graph::realize_multilingual(s,a,grant,c)?,surface_graph::realize_multilingual(s,b,grant,c)?){let mut scoped=grant.clone();scoped["work"]=json!(grant["work"].as_u64().unwrap_or(0).min(256));let witness=json!({"exactOriginalLogicalScope":expr.semantic_key(),"hypotheticalOrLogicalExpressionOnly":true,"worldFactsAsserted":false});if let Some(row)=multilingual_discourse::compose(s,&left,&right,relation,&witness,&scoped,c)?{return Ok(row["text"].as_str().map(|t|t.trim_end_matches(['.','!','?']).to_owned()));}
-    // Preserve the incumbent explicit logical presentation without running
-    // the same two independent leaf realizations again when composition
-    // fails its exact structural or scope check.
-    if let(Some(left),Some(right))=(left["text"].as_str(),right["text"].as_str()){let a=left.trim_end_matches(['.','!','?']);let b=right.trim_end_matches(['.','!','?']);let text=if relation==Relation::Conditional{format!("{}{}{}{}",operator(&s.language,"given"),b,operator(&s.language,"then"),a)}else{format!("{}{}{}",a,operator(&s.language,if relation==Relation::Any{"any"}else{"all"}),b)};return Ok(Some(text));}
-   }}
- }
- match expr{
- Expr::Ground{atoms,evidence}=>{let mut rows=vec![];for a in atoms{let t=if let Some(t)=render_atom(s,a,grant,c)?{t}else if a.predicate=="source_scoped_predication"&&evidence["actualOriginalScopedClauseLanguage"]==s.language{let Some(t)=evidence["actualOriginalScopedClauseSurface"].as_str()else{return Ok(None);};t.to_owned()}else{super::proof_discourse_program::describe_semantic_scope(s,a,false,grant,c)?["text"].as_str().unwrap_or("").to_owned()};rows.push(t.trim_end_matches(['.','!','?','。','！','？']).to_owned());}Ok(Some(rows.join(operator(&s.language,"all"))))}
- Expr::Quantified{source_surface,..}|Expr::Event{source_surface,..}|Expr::BindingQuery{source_surface,..}=>Ok(Some(source_surface.trim_end_matches(['.','!','?']).to_owned())),
- Expr::All{children,..}|Expr::Any{children,..}=>{let mut out=vec![];for child in children{let Some(text)=render_expr(s,child,grant,c,depth+1)?else{return Ok(None);};out.push(if matches!(child,Expr::Ground{..}){text}else{format!("({text})")});}Ok(Some(out.join(operator(&s.language,if matches!(expr,Expr::All{..}){"all"}else{"any"}))))}
- Expr::Given{guard,then,..}=>{let Some(a)=render_expr(s,guard,grant,c,depth+1)?else{return Ok(None);};let Some(b)=render_expr(s,then,grant,c,depth+1)?else{return Ok(None);};Ok(Some(format!("{}{}{}{}",operator(&s.language,"given"),a,operator(&s.language,"then"),b)))}
- Expr::Unresolved{children,source_operator}=>{
-  let mut parts=vec![];for child in children{if let Some(text)=render_expr(s,child,grant,c,depth+1)?{parts.push(text);}else{let exact=json!(child);parts.push(exact["sourceSurface"].as_str().unwrap_or("").to_owned());}}
-  let marker=source_operator["actualCompleteOperatorTokenScope"]["actualOriginalOperatorSurface"].as_str().unwrap_or("");
-  let intro=match s.language.as_str(){"fr"=>"Lien entre propositions à préciser","de"=>"Verbindung zwischen den Aussagen noch zu klären","ja"=>"命題間の関係は未確定",_=>"Relationship between clauses still needs clarification"};
-  Ok(Some(format!("{intro}{}: {}",if marker.is_empty(){String::new()}else{format!(" ({marker})")},parts.iter().filter(|t|!t.is_empty()).map(|t|format!("({t})")).collect::<Vec<_>>().join("; "))))
- }
- Expr::Not{child,..}=>Ok(render_expr(s,child,grant,c,depth+1)?.map(|t|format!("{}({t})",operator(&s.language,"not")))),
- }
-}
 fn status_label(lang:&str,kind:&str)->&'static str{match(lang,kind){
  ("fr","supported")=>"Les éléments établis étayent cette conclusion.",("fr","refuted")=>"Les éléments établis étayent le contraire.",("fr","inconsistent")=>"Les éléments établis se contredisent.",("fr",_)=>"Les éléments actuels ne permettent pas de trancher.",
  ("de","supported")=>"Die belegten Informationen stützen diese Schlussfolgerung.",("de","refuted")=>"Die belegten Informationen stützen das Gegenteil.",("de","inconsistent")=>"Die belegten Informationen widersprechen sich.",("de",_)=>"Die vorliegenden Informationen reichen nicht für eine eindeutige Antwort.",
@@ -475,7 +443,7 @@ fn quantified_explanation(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool
 fn owner_rule_explanations(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool,out:&mut Vec<String>,budget:&mut u64)->Result<(),String>{
  let mut agenda=vec![proof];let mut rules=BTreeSet::new();
  while let Some(node)=agenda.pop(){if *budget==0||c.load(Ordering::Acquire){break;}*budget-=1;
-  if let Some(rows)=node["actualOwnerConditionalRuleWitnesses"].as_array(){for witness in rows{let Some(id)=witness["actualOriginalOwnerConditionalRule"]["id"].as_str()else{continue;};if !rules.insert(id){continue;}let Ok(expression)=decode::<Expr>(&witness["actualOriginalOwnerConditionalExpression"],"original independently admitted owner conditional rule")else{continue;};let Some(text)=render_expr(s,&expression,grant,c,0)?else{continue;};
+  if let Some(rows)=node["actualOwnerConditionalRuleWitnesses"].as_array(){for witness in rows{let Some(id)=witness["actualOriginalOwnerConditionalRule"]["id"].as_str()else{continue;};if !rules.insert(id){continue;}let Ok(expression)=decode::<Expr>(&witness["actualOriginalOwnerConditionalExpression"],"original independently admitted owner conditional rule")else{continue;};let mut local=grant.clone();local["work"]=json!(*budget);let rendered=scope_surface::render(s,&expression,&local,c)?;*budget=(*budget).saturating_sub(rendered.work);let Some(text)=rendered.text else{continue;};
     let lead=match s.language.as_str(){"fr"=>"J’applique aussi la condition que vous aviez formulée :", "de"=>"Dabei verwende ich auch die von dir angegebene Bedingung:", "ja"=>"以前示された条件も適用しています：", _=>"This uses the condition you previously stated:"};out.push(format!("{lead} {text}."));
   }}
   match node{Value::Object(m)=>agenda.extend(m.values().filter(|v|v.is_object()||v.is_array())),Value::Array(a)=>agenda.extend(a.iter().filter(|v|v.is_object()||v.is_array())),_=>{}}
@@ -664,25 +632,36 @@ fn render_finished(s:&mut Interaction,expressions:Vec<Expr>,language:String,gran
  let statuses=rows.iter().filter_map(|r|r["status"].as_str()).collect::<BTreeSet<_>>();
  let unresolved_count=expressions.iter().filter(|v|contains_unresolved(v)).count();let invariant=statuses.len()==1&&unresolved_count==0;let status=if unresolved_count>0{if expressions.len()>1{"ambiguous"}else{"unknown"}}else if invariant{statuses.first().copied().unwrap_or("unknown")}else{"ambiguous"};
  let previous=std::mem::replace(&mut s.language,language.clone());
- let result=(||->Result<(String,u64),String>{
+ let result=(||->Result<(String,u64,Vec<Value>,bool),String>{
   let mut output=if unresolved_count>0{match language.as_str(){"fr"=>"J’ai identifié les propositions, mais le lien exact entre elles reste à préciser.","de"=>"Die einzelnen Aussagen sind erkannt, aber ihre genaue Verknüpfung ist noch ungeklärt.","ja"=>"個々の命題は識別できましたが、それらの正確な関係は未確定です。",_=>"I identified the clauses, but their exact relationship still needs clarification."}.to_owned()}else if invariant{if expressions.iter().any(contains_given){match (language.as_str(),status){
    ("fr","supported")=>"Sous les hypothèses indiquées, les règles et éléments établissent la conclusion.",("fr","refuted")=>"Sous les hypothèses indiquées, les éléments établissent le contraire.",("fr",_)=>"Sous les hypothèses indiquées, la conclusion n'est pas établie sans ambiguïté.",
    ("de","supported")=>"Unter den genannten Annahmen folgt die Schlussfolgerung aus den Regeln und Belegen.",("de","refuted")=>"Unter den genannten Annahmen ist das Gegenteil belegt.",("de",_)=>"Unter den genannten Annahmen ist die Schlussfolgerung nicht eindeutig belegt.",
    ("ja","supported")=>"述べられた仮定の下では、規則と証拠が結論を裏付けています。",("ja","refuted")=>"述べられた仮定の下では、反対の結論が証拠によって裏付けられています。",("ja",_)=>"述べられた仮定の下でも、結論は一意に確定できません。",(_,"supported")=>"Under the stated assumptions, the rules and evidence support the conclusion.",(_,"refuted")=>"Under the stated assumptions, the evidence supports the opposite.",_=>"Under the stated assumptions, the conclusion is not unambiguously established."
   }}else{status_label(&language,status)}.to_owned()}else{match language.as_str(){"fr"=>"Les lectures possibles n'ont pas la même réponse.","de"=>"Die möglichen Lesarten führen zu unterschiedlichen Antworten.","ja"=>"考えられる解釈によって答えが異なります。",_=>"The possible readings lead to different answers."}.to_owned()};
-  // Explain the actually composed scopes, not generic proof labels alone.
-  // Show different readings only when they materially change the answer.
-  let mut displayed=BTreeSet::new();let mut represented=BTreeSet::new();let initial_surface=grant["work"].as_u64().unwrap_or(0);let mut surface_budget=initial_surface;
-  for(expr,row)in expressions.iter().zip(&rows){let outcome=json!([row["status"],contains_unresolved(expr)]).to_string();if represented.contains(&outcome)||surface_budget<16{continue;}surface_budget-=16;
-   let Some(text)=render_expr(s,expr,grant,c,0)?else{continue;};
-   if displayed.insert((text.clone(),row["status"].to_string())){represented.insert(outcome);output.push_str("\n");output.push_str(&text);output.push_str(". ");if !invariant{output.push_str(status_label(&language,if contains_unresolved(expr){"unknown"}else{row["status"].as_str().unwrap_or("unknown")}));}}
+  // Preserve the actual distinct logical readings, rather than treating
+  // a common truth status as equivalent semantic coverage.
+  let mut displayed=BTreeSet::new();let mut represented=BTreeSet::new();let mut receipts=vec![];let mut presentation_complete=true;
+  let initial_surface=grant["work"].as_u64().unwrap_or(0);let mut surface_budget=initial_surface;
+  for(index,(expr,row))in expressions.iter().zip(&rows).enumerate(){
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: composed original scope response".into());}
+   let identity=digest("control.exact-original-scope-surface-meaning",&json!([expr,row["status"],contains_unresolved(expr)]))?;
+   if represented.contains(&identity){continue;}if surface_budget==0{presentation_complete=false;continue;}
+   surface_budget-=1;let mut local=grant.clone();local["work"]=json!(surface_budget);
+   let rendered=scope_surface::render(s,expr,&local,c)?;surface_budget=surface_budget.saturating_sub(rendered.work);
+   let mut receipt=rendered.proof;receipt["actualOriginalReadingIndex"]=json!(index);receipt["actualScopeProofOutcome"]=row["status"].clone();
+   if rendered.complete{represented.insert(identity);}else{presentation_complete=false;}
+   if let Some(text)=rendered.text{
+    if displayed.insert((text.clone(),row["status"].to_string())){output.push_str("\n");output.push_str(&text);output.push_str(". ");if !invariant{output.push_str(status_label(&language,if contains_unresolved(expr){"unknown"}else{row["status"].as_str().unwrap_or("unknown")}));}}
+   }
+   receipts.push(receipt);
   }
+  if !presentation_complete{output.push_str(match language.as_str(){"fr"=>" Les éléments affichés ne couvrent pas encore toute la portée logique d’origine.","de"=>" Die dargestellten Aussagen decken noch nicht den gesamten ursprünglichen logischen Geltungsbereich ab.","ja"=>" 表示された内容は、元の論理的範囲のすべてをまだ表現していません。",_=>" The displayed explanation does not yet express the complete original logical scope."});}
   if invariant&&expressions.len()==1{let mut explanation=vec![];owner_rule_explanations(s,&rows[0]["actualIndependentScopeProof"],grant,c,&mut explanation,&mut surface_budget)?;explain_proof(s,&rows[0]["actualIndependentScopeProof"],grant,c,&mut explanation,&mut surface_budget)?;if !explanation.is_empty(){output.push_str("\n");output.push_str(&explanation.join(" "));}}
-  Ok((output,initial_surface.saturating_sub(surface_budget)))
+  Ok((output,initial_surface.saturating_sub(surface_budget),receipts,presentation_complete))
  })();
- let(mut response,surface_work)=match result{Ok(v)=>v,Err(e)=>{s.language=previous;return Err(e);}};if reference["actualDesiredConditionsNotAsserted"]==true{response.push_str(match language.as_str(){"fr"=>" Cette évaluation concerne les conditions souhaitées, et non l’exécution de l’objectif.","de"=>" Diese Bewertung betrifft die gewünschten Bedingungen, nicht die Ausführung des Ziels.","ja"=>"これは望ましい条件の評価であり、目標の実行ではありません。",_=>" This assesses the desired conditions under those assumptions, not execution of the goal."});}if response.is_empty(){s.language=previous;return Ok(false);}s.total_work=s.total_work.saturating_add(surface_work);let scoped_complete=unresolved_count==0&&rows.iter().all(|r|scope_proof_complete(&r["actualIndependentScopeProof"]));
+ let(mut response,surface_work,scope_surfaces,scope_presentation_complete)=match result{Ok(v)=>v,Err(e)=>{s.language=previous;return Err(e);}};if reference["actualDesiredConditionsNotAsserted"]==true{response.push_str(match language.as_str(){"fr"=>" Cette évaluation concerne les conditions souhaitées, et non l’exécution de l’objectif.","de"=>" Diese Bewertung betrifft die gewünschten Bedingungen, nicht die Ausführung des Ziels.","ja"=>"これは望ましい条件の評価であり、目標の実行ではありません。",_=>" This assesses the desired conditions under those assumptions, not execution of the goal."});}if response.is_empty(){s.language=previous;return Ok(false);}s.total_work=s.total_work.saturating_add(surface_work);let scoped_complete=unresolved_count==0&&rows.iter().all(|r|scope_proof_complete(&r["actualIndependentScopeProof"]));
  s.meaning=json!({"act":"source-composed-scope-query","composition":"asterion.control.composed-source-scope/1","originalUtteranceSource":s.source,"actualIndependentCompleteScopeCount":expressions.len().saturating_sub(unresolved_count),"actualRetainedUnresolvedScopeCount":unresolved_count,"actualSourceSemanticScopeComplete":unresolved_count==0,"actualOriginalScopes":expressions,"actualPreviousComposedScopeReference":reference,"allSourceTokensAccountedFor":true,"externalEffectsAuthorized":false});
- s.answers=json!({"status":status,"actualScopeReadings":rows,"answerInvariantAcrossCompleteReadings":invariant&&unresolved_count==0,"actualUnresolvedScopeReadingCount":unresolved_count,"closureComplete":scoped_complete,"actualGlobalFactualClosureComplete":s.knowledge.complete(),"actualExactOriginalScopeProofComplete":scoped_complete,"actualEvaluationWork":used,"actualNativeScopeSurfaceWork":surface_work,"actualEvaluationTime":s.time,"boundedScopeEvaluation":rows.iter().any(|r|r["actualIndependentScopeProof"]["boundedIncomplete"]==true),"absenceIsFalse":false,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":status,"actualScopeReadings":rows,"answerInvariantAcrossCompleteReadings":invariant&&unresolved_count==0,"actualUnresolvedScopeReadingCount":unresolved_count,"closureComplete":scoped_complete,"actualGlobalFactualClosureComplete":s.knowledge.complete(),"actualExactOriginalScopeProofComplete":scoped_complete,"actualEvaluationWork":used,"actualNativeScopeSurfaceWork":surface_work,"actualNativeScopeSurfacePrograms":scope_surfaces,"actualCompleteOriginalScopePresentation":scope_presentation_complete,"actualEvaluationTime":s.time,"boundedScopeEvaluation":rows.iter().any(|r|r["actualIndependentScopeProof"]["boundedIncomplete"]==true),"absenceIsFalse":false,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  if reference["actualDesiredConditionsNotAsserted"]==true{s.answers["actualOriginalDesiredGoalConditionAssessmentOnly"]=json!(true);s.answers["actualGoalExecutionEstablished"]=json!(false);s.answers["actualWholeObjectiveFulfillmentEstablished"]=json!(false);} s.responses.push(json!({"text":response,"basis":"actual-composed-source-scope-proof"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
 

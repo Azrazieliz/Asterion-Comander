@@ -5,7 +5,7 @@
 //! role, negation, or connective-scope failures.
 use super::*;
 mod group;
-pub(super) use group::{compose_group,GroupResult};
+pub(super) use group::{compose_group,compose_tree,TreeNode,GroupResult};
 #[derive(Clone,Copy,PartialEq,Eq)]pub(super) enum Relation{All,Any,Conditional,Explanation,Contrast,Before,After,Overlap}
 impl Relation{
  fn label(self)->&'static str{match self{Self::All=>"conjunction",Self::Any=>"disjunction",Self::Conditional=>"conditional-trigger",Self::Explanation=>"logical-proof-explanation",Self::Contrast=>"reported-contrast",Self::Before=>"main-before-subordinate",Self::After=>"subordinate-before-main",Self::Overlap=>"temporal-overlap"}}
