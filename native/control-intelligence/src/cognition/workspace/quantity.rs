@@ -250,3 +250,41 @@ pub(super) fn source(s:&Interaction,cancel:&AtomicBool)->Option<Calculation>{
     if !witnesses.is_empty(){quantity["actualSourceUnitDefinitionWitnesses"]=json!(witnesses);quantity["actualOriginalSourceUnitMeaningConditional"]=json!(true);quantity["actualPhysicalUnitTruthIndependentlyEstablished"]=json!(false);}
     Some(Calculation{source:factor(&value.base,&selected.scale,"/"),inputs,french,percent:false,quantity:Some(quantity)})
 }
+
+/// Shared dimension/normalization adapter for source-bound numerical
+/// formula reasoning. It exposes the existing exact dimensional algebra
+/// and current source-unit registry, not a second unit interpretation.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(in crate::cognition::workspace) struct SourceFormulaDimension(Dim);
+impl SourceFormulaDimension{
+    pub(in crate::cognition::workspace) fn scalar()->Self{Self(Dim::default())}
+    pub(in crate::cognition::workspace) fn wire(&self)->Value{self.0.wire()}
+    pub(in crate::cognition::workspace) fn multiply(&self,other:&Self)->Option<Self>{dimension(&self.0,&other.0,false).map(Self)}
+    pub(in crate::cognition::workspace) fn divide(&self,other:&Self)->Option<Self>{dimension(&self.0,&other.0,true).map(Self)}
+    pub(in crate::cognition::workspace) fn power(&self,n:i32)->Option<Self>{if n==0{return Some(Self::scalar());}let mut d=self.0.clone();d.pow(n)?;Some(Self(d))}
+}
+
+pub(in crate::cognition::workspace) struct SourceFormulaNormalizedUnit{
+    pub label:String,pub dimension:SourceFormulaDimension,pub scale:num_rational::BigRational,pub witnesses:Vec<Value>
+}
+pub(in crate::cognition::workspace) struct SourceFormulaUnitRegistry(UnitRegistry);
+impl SourceFormulaUnitRegistry{
+    pub(in crate::cognition::workspace) fn acquire(s:&Interaction,cancel:&AtomicBool)->Option<Self>{
+        UnitRegistry::acquire(s,cancel).map(|(registry,_)|Self(registry))
+    }
+    pub(in crate::cognition::workspace) fn resolve(&self,label:&str,steps:u64,memory:u64,cancel:&AtomicBool)->Result<Option<SourceFormulaNormalizedUnit>,String>{
+        // Percent is an exact dimensionless ratio, not a guessed physical
+        // unit or a calibrated pixel measurement.
+        if label=="%"{return Ok(Some(SourceFormulaNormalizedUnit{label:label.into(),dimension:SourceFormulaDimension::scalar(),scale:num_rational::BigRational::new(1.into(),100.into()),witnesses:vec![]}));}
+        let Some(u)=unit(label,&self.0)else{return Ok(None);};
+        let e=super::evaluate(&u.scale,cancel,steps,memory)?;
+        let n=e["receipt"]["numerator"].as_str().and_then(|v|v.parse::<num_bigint::BigInt>().ok()).ok_or("E_SCOPE: exact source unit scale numerator")?;
+        let d=e["receipt"]["denominator"].as_str().and_then(|v|v.parse::<num_bigint::BigInt>().ok()).ok_or("E_SCOPE: exact source unit scale denominator")?;
+        if d==num_bigint::BigInt::from(0)||n<=num_bigint::BigInt::from(0){return Ok(None);}
+        let witnesses=self.0.witnesses(&u.proofs);if witnesses.len()!=u.proofs.len(){return Ok(None);}
+        Ok(Some(SourceFormulaNormalizedUnit{label:u.label,dimension:SourceFormulaDimension(u.dim),scale:num_rational::BigRational::new(n,d),witnesses}))
+    }
+    pub(in crate::cognition::workspace) fn base_label(&self,dimension:&SourceFormulaDimension)->Option<(String,Vec<Value>)>{
+        let unit=base_unit(dimension.0.clone(),&self.0)?;let witnesses=self.0.witnesses(&unit.proofs);(witnesses.len()==unit.proofs.len()).then_some((unit.label,witnesses))
+    }
+}

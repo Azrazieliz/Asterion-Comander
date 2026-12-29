@@ -376,6 +376,11 @@ fn mapping_path_still_admitted(s:&Interaction,path:&Value)->bool{
  let Some(rows)=path.as_array().filter(|v|!v.is_empty())else{return false;};rows.iter().all(|edge|{let map=&edge["mapping"];let(Some(predicate),Some(arity))=(map["sourcePredicate"].as_str(),map["arity"].as_u64())else{return false;};let key=json!([predicate,arity]).to_string();s.discourse[FIELD]["entries"][&key]["variants"].as_object().into_iter().flat_map(|m|m.values()).any(|entry|entry["mapping"]==*map&&validated_entry(&s.discourse[FIELD],entry)&&live_entry_origins(s,entry)&&explicit_concept_scope(entry).is_none_or(|scope|edge["actualSourceSenseConstraint"]==scope["source"]&&edge["actualTargetSenseConstraint"]==scope["target"])&&[("fitSources","fit"),("heldoutSources","heldout")].into_iter().all(|(from,to)|edge[from].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|r|entry[to].as_array().into_iter().flatten().any(|pair|pair["source"]==*r)))))})
 }
 
+/// Revalidate an exact source role permutation used by a proposed repair.
+/// Both the algebraic path and every original independently admitted
+/// mapping source must be live; a target label alone is insufficient.
+pub(super) fn qualified_mapping_path_live(s:&Interaction,original:&Atom,target:&Atom,path:&Value)->bool{replays_mapping_path(original,target,path)&&mapping_path_still_admitted(s,path)}
+
 /// Recover the actual original proposition used by a live learned
 /// lexical-proof rule, never an association selected by answer text.
 pub(super) fn live_equivalent_source_propositions(s:&Interaction,a:&Atom,belief_id:&str)->Vec<Atom>{

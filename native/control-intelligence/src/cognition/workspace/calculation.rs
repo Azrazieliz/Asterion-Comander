@@ -4,6 +4,7 @@
 use super::*;
 #[path="quantity.rs"]
 mod quantity;
+pub(super) use quantity::{SourceFormulaDimension,SourceFormulaUnitRegistry};
 
 fn numeric_literal(text:&str)->bool{
     let digits=|s:&str|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_digit());

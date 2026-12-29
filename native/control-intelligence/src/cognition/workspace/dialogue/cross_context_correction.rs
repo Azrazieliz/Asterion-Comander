@@ -52,7 +52,12 @@ fn still_valid(s:&Interaction,row:&Value)->bool{
  if row["actualSourceClassConceptMapping"]==true{let revision=&row["sourceLexicalMapping"]["actualOriginalConceptIdentityEvidence"]["interlingualSourcePackRevision"];if control_language_structure::interlingual_bank::status().ok().is_none_or(|v|v["revision"]!=*revision){return false;}}
  let Ok(prior)=decode::<Atom>(&row["priorAtom"],"actual original correction target")else{return false;};
  if !s.knowledge.bases.iter().any(|f|owner_target(f,s)&&f.id.as_str()==row["priorFactId"].as_str().unwrap_or("")&&f.atom==prior&&json!(f.sources)==row["priorSources"]){return false;}
- if row["actualScopedDiscourseReplacement"].is_object()&&!row["actualScopedDiscourseReplacement"]["actualImmediatelyPrecedingOwnerPropositionGroups"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|g|super::super::meaning_context::proposition_group_available(s,g))){return false;}
+ if row["actualScopedDiscourseReplacement"].is_object(){let scope=&row["actualScopedDiscourseReplacement"];let Some(groups)=scope["actualPersistentEarlierOwnerPropositionGroups"].as_array().filter(|v|!v.is_empty()).or_else(||scope["actualImmediatelyPrecedingOwnerPropositionGroups"].as_array().filter(|v|!v.is_empty()))else{return false;};let roots=scope["actualIndependentlySelectedOriginalSourceRoots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  if roots.is_empty()||scope["actualOriginalPriorOwnerFactId"]!=row["priorFactId"]||scope["actualSourceScopedStatementReplacement"]!=true||!groups.iter().all(|g|super::super::meaning_context::proposition_group_available(s,g)&&g["actualOriginalSource"].as_str().is_some_and(|root|roots.iter().any(|r|r==root))&&g["actualGroundedPropositions"].as_array().is_some_and(|v|v.iter().any(|p|p["atom"]==row["priorAtom"]))){return false;}
+  if scope["actualOlderSourceStatementNotResumedByRecencyAlone"]==true{
+   let refs=&scope["actualExactCurrentSourceReferenceWitnesses"];if refs.as_array().is_none_or(Vec::is_empty)||!referent_context::correction_references_live(s,&json!({"multilingualDiscourseReferences":refs})){return false;}
+  }
+ }
  prior.opposite()==atom||prior.predicate==atom.predicate&&!prior.negative&&!atom.negative&&prior.arguments.len()==atom.arguments.len()&&prior.arguments.len()>1&&prior.arguments.iter().zip(&atom.arguments).filter(|(x,y)|x!=y).count()==1
 }
 fn choose(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<bool,String>{
@@ -307,7 +312,26 @@ fn independent_only(s:&mut Interaction,record:&Value,plan:&Value)->Result<bool,S
  meaning["clarifiedBy"]=json!({"kind":"owner-selected-independent-repair-statement","source":source,"referenceSources":roots,"ownerSelectionSource":s.source});
  s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"actualOwnerConfirmedOriginalSourceAssertionScope":true,"externalEffectsAuthorized":false}]);s.discourse.as_object_mut().map(|d|{d.remove(ACQUIRE_FIELD);d.remove(FIELD);});s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;s.language=record["language"].as_str().unwrap_or("en").into();Ok(true)
 }
+/// Renewable computational work is not a request for the owner to choose
+/// between candidates whose global feasibility has not yet been searched.
+/// Retain the complete original clause factors and exact owner selections.
+fn suspend_joint_assignment(s:&mut Interaction,mut plan:Value,work:u64,memory:u64)->Result<bool,String>{
+ plan["actualJointAssignmentMinimumWork"]=json!(work);plan["actualJointAssignmentMinimumMemory"]=json!(memory);
+ if plan["originalSource"]!=s.source{
+  let owner_selected=plan["ownerConfirmedClauses"].as_array().is_some_and(|v|!v.is_empty())||plan["domains"].as_array().into_iter().flatten().any(|d|d["actualOwnerConfirmedIndependentAssertion"]==true);
+  if !owner_selected||!registered_utterance(&s.source){return Err("E_AUTHORITY: renewed source correction has no exact owner selection".into());}
+  plan["actualResolutionInvocation"]=json!({"source":s.source,"textSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceOffset":s.source_text_origin_offset,"projectIdentity":scope(s),"knowledgeRevision":s.knowledge.revision,"originalRepairSource":plan["originalSource"],"originalRepairTextSha256":plan["originalTextSha256"],"ownerSelectionPreserved":true});
+ }
+ save_plan(s,&plan)?;s.discourse.as_object_mut().map(|d|d.remove(FIELD));s.phase="cross-context-correction-resolve".into();s.pending=None;s.blocker=json!({"kind":if memory>0{"memory"}else{"renewable-work-grant"},"minimumWork":work,"minimumMemoryBytes":memory,"actualOriginalJointClauseFactorsRetained":true,"actualConstraintSearchNotOwnerAmbiguity":true,"earlierFactsPreserved":true});Ok(true)
+}
+fn resolution_invocation_live(s:&Interaction,plan:&Value)->bool{
+ if plan["originalSource"]==s.source&&plan["originalSourceTextOffset"].as_u64()==Some(s.source_text_origin_offset)&&plan["originalTextSha256"]==asterion_store::persistence::hash(s.text.as_bytes()){return true;}
+ let invocation=&plan["actualResolutionInvocation"];let record=&plan["record"];let owner_selected=plan["ownerConfirmedClauses"].as_array().is_some_and(|v|!v.is_empty())||plan["domains"].as_array().into_iter().flatten().any(|d|d["actualOwnerConfirmedIndependentAssertion"]==true);
+ owner_selected&&registered_utterance(&s.source)&&invocation["ownerSelectionPreserved"]==true&&invocation["source"]==s.source&&invocation["textSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&invocation["sourceOffset"].as_u64()==Some(s.source_text_origin_offset)&&invocation["projectIdentity"]==scope(s)&&invocation["knowledgeRevision"]==s.knowledge.revision&&invocation["originalRepairSource"]==plan["originalSource"]&&invocation["originalRepairTextSha256"]==plan["originalTextSha256"]&&record["originalSource"]==plan["originalSource"]&&record["originalText"].as_str().is_some_and(|text|plan["originalTextSha256"]==asterion_store::persistence::hash(text.as_bytes()))
+}
 fn finish_plan(s:&mut Interaction,mut plan:Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let floor=plan["actualJointAssignmentMinimumWork"].as_u64().unwrap_or(0);let memory_floor=plan["actualJointAssignmentMinimumMemory"].as_u64().unwrap_or(0);let supplied=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ if supplied<floor||memory<memory_floor{return suspend_joint_assignment(s,plan,floor,memory_floor);}plan.as_object_mut().map(|m|{m.remove("actualJointAssignmentMinimumWork");m.remove("actualJointAssignmentMinimumMemory");});
  let record=plan["record"].clone();let atoms=decode::<Vec<Atom>>(&plan["originalAtoms"],"original independently understood correction clauses")?;
  let has_exact=plan["domains"].as_array().is_some_and(|d|d.iter().any(|d|d["candidates"].as_array().is_some_and(|v|v.iter().any(opposing))));
  let all_exact=plan["domains"].as_array().is_some_and(|d|!d.is_empty()&&d.iter().all(|d|d["candidates"].as_array().is_some_and(|v|v.iter().any(opposing))));
@@ -345,6 +369,7 @@ fn finish_plan(s:&mut Interaction,mut plan:Value,grant:&Value,cancel:&AtomicBool
   s.discourse.as_object_mut().map(|d|d.remove(ACQUIRE_FIELD));reject(s,"source-correction-assignment-unresolved",json!({"actualOriginalSourceReading":record,"actualAllOriginalClauseFactors":plan["domains"],"earlierFactsPreserved":true}));return Ok(true);
  };
  s.total_work=s.total_work.saturating_add(next.work_used);
+ if next.resource_incomplete&&!next.domains.is_empty(){return if next.work_used>=supplied.saturating_sub(1){suspend_joint_assignment(s,plan,supplied.saturating_mul(2).max(1),0)}else{suspend_joint_assignment(s,plan,0,memory.saturating_mul(2).max(1))};}
  if next.domains.is_empty(){
   let targets=assignment::selected_targets(&plan,&next);if targets.is_empty(){return Err("E_STATE: source correction plan has no target".into());}
   let independent=plan["domains"].as_array().into_iter().flatten().filter(|d|d["independentAssertion"]==true).map(|d|d["originalAtom"].clone()).collect::<Vec<_>>();
@@ -371,7 +396,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  if super::scoped_predication::scoped_choice_active(s){return super::scoped_predication::advance_scoped_choice(s,grant,cancel);}
  if super::scoped_predication::revision_active(s){return super::scoped_predication::advance_revision(s,grant,cancel);}
  if pragmatic_revision::advance_continuation(s,grant,cancel)?{return Ok(());}
- let mut plan=s.discourse[ACQUIRE_FIELD].clone();if plan["schema"]!=PLAN_SCHEMA||!valid("control.source-correction-acquisition",&plan)||plan["originalSource"]!=s.source||plan["originalSourceTextOffset"].as_u64()!=Some(s.source_text_origin_offset)||plan["originalTextSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||plan["projectIdentity"]!=scope(s)||plan["knowledgeRevision"]!=s.knowledge.revision{return Err("E_INTEGRITY: exact ongoing correction source plan changed".into());}
+ let mut plan=s.discourse[ACQUIRE_FIELD].clone();if plan["schema"]!=PLAN_SCHEMA||!valid("control.source-correction-acquisition",&plan)||!resolution_invocation_live(s,&plan)||plan["projectIdentity"]!=scope(s)||plan["knowledgeRevision"]!=s.knowledge.revision{return Err("E_INTEGRITY: exact ongoing correction source plan changed".into());}
  let atoms=decode::<Vec<Atom>>(&plan["originalAtoms"],"original correction source factors")?;let next=plan["nextClause"].as_u64().unwrap_or(0)as usize;
  if next>=atoms.len(){finish_plan(s,plan,grant,cancel)?;return Ok(());}
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: source correction plan".into());}
