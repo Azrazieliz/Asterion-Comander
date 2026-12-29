@@ -56,8 +56,26 @@ final class ElysiumInitiative {
         String operation=row.optString("operation"),state=result.optString("state"),title,detail;
         JSONObject assessment=result.optJSONObject("detail"),answers=result.optJSONObject("answers"),
             gap=answers==null?null:answers.optJSONObject("evidenceGap"),acquisition=answers==null?null:answers.optJSONObject("acquisitionObjective"),plans=result.optJSONObject("capabilityPlans");
+        ControlObjectiveOutcome.View unified=ControlObjectiveOutcome.inspect(result);
+        if(unified.present()&&!unified.valid())return null;
         ControlReviewedGoalOutcome.State outcome=ControlReviewedGoalOutcome.classify(result);
-        if(outcome==ControlReviewedGoalOutcome.State.ESTABLISHED){
+        if(unified.present()){
+            if(unified.suspended()||"deleted".equals(unified.fulfillment()))return null;
+            String extent=unified.fulfilled()+" of "+unified.required()+" required original obligations have an established result.";
+            if(unified.objectiveComplete()){
+                title="Your original Work objective is fulfilled";
+                detail=extent+" Review the exact source outcome; owner satisfaction and independent capability qualification are separate.";
+            }else if(unified.awaitingAction()){
+                title="Your original Work objective awaits review";
+                detail=extent+" Any result requiring action still needs its separate authorization; no new action is authorized by this suggestion.";
+            }else if(unified.partiallyAnswered()){
+                title="I have a partial result for your original Work";
+                detail=extent+" Review the established evidence and the remaining original requirement.";
+            }else{
+                title="Your original Work objective remains unresolved";
+                detail=extent+" The exact outstanding requirements and their current evidence are available for review.";
+            }
+        }else if(outcome==ControlReviewedGoalOutcome.State.ESTABLISHED){
             title="A candidate solved your original objective";
             detail="The native model candidate independently replayed the exact typed goal. It is ready to review, not automatically activated.";
         }else if(outcome==ControlReviewedGoalOutcome.State.UNESTABLISHED){
@@ -228,7 +246,7 @@ final class ElysiumInitiative {
             // boundary; an unresolved objective is not automatically fulfilled.
             boolean complete=result.optBoolean("objectiveComplete");
             title=complete?"A native Work result is ready to review":"An unresolved Work objective is ready to review";
-            detail=complete?"Control recorded a completed local objective result. Review its original source evidence and observed scope.":"Control retained the source evidence and unresolved result. Review what was observed and what still remains.";
+            detail=complete?"The native mechanism reports completion; an exact unified original-obligation outcome was not retained. Review the source evidence before treating the objective as fulfilled.":"Control retained the source evidence and unresolved result. Review what was observed and what still remains.";
         }else return null;
         return new Candidate(index,id,created,row.optInt("priority",0),updated,title,detail,result);
     }
@@ -313,6 +331,58 @@ final class ElysiumInitiative {
         }
         return (link.optJSONObject("actualSourceDependencyReadinessReasoning")==null||currentReadinessProof(snapshot,origin,link.optJSONObject("actualSourceDependencyReadinessReasoning")))&&prior!=null&&!"completed".equals(prior.optString("status"))&&prior.getString("objective").equals(link.optString("objective"))&&prior.getString("project").equals(link.optString("project"))&&prior.getString("status").equals(link.optString("status"))&&prior.getLong("priority")==link.optLong("priority",Long.MIN_VALUE);
     }
+    /** Exact, current ordinary native outcome and its original meaning
+     * obligations. No topic labels invented by presentation. The native
+     * selector derives role-shape similarity from this already validated
+     * source; only that abstract similarity can affect review preference.
+     * Raw source content is never included in the eventual suggestion. */
+    private static String semanticScope(JSONObject result,String resultDigest)throws Exception{
+        ControlObjectiveOutcome.View view=ControlObjectiveOutcome.inspect(result);
+        if(!view.present()||!view.valid()||"deleted".equals(view.processing()))return null;
+        JSONObject nativeResult=ControlObjectiveOutcome.interaction(result),outcome=nativeResult.optJSONObject("hostObjectiveOutcome");
+        if(outcome==null)outcome=nativeResult.optJSONObject("objectiveOutcome");if(outcome==null)return null;
+        JSONArray original=outcome.getJSONArray("obligations"),rows=new JSONArray();
+        for(int i=0;i<original.length();i++){
+            JSONObject row=original.getJSONObject(i),meaning=row.optJSONObject("meaning");
+            JSONObject structural=new JSONObject();
+            if(meaning!=null){
+                // Preserve original typed native roles and operators, but do
+                // not transport raw entity strings, prose or literal values
+                // as learned owner preference across project scopes.
+                for(String property:new String[]{"act","originalPredicate","parentRelation","directiveMorphology","negativeDirectiveSignal","meaningEstablished","actualStructuralMeaningEstablished"}){
+                    Object value=meaning.opt(property);if(value instanceof String||value instanceof Boolean)structural.put(property,value);
+                }
+                JSONArray roles=meaning.optJSONArray("originalArgumentRoles"),roleRows=new JSONArray();
+                for(int j=0;roles!=null&&j<roles.length();j++){
+                    JSONObject r=roles.optJSONObject(j);if(r==null)continue;JSONObject role=new JSONObject();
+                    for(String key:new String[]{"role","dependentRole","partOfSpeech","parentRelation"})if(r.opt(key) instanceof String value)role.put(key,value);
+                    if(role.length()>0)roleRows.put(role);
+                }
+                if(roleRows.length()>0)structural.put("originalArgumentRoles",roleRows);
+                JSONArray atoms=meaning.optJSONArray("atoms"),atomRows=new JSONArray();
+                for(int j=0;atoms!=null&&j<atoms.length();j++){
+                    JSONObject atom=atoms.optJSONObject(j);if(atom==null||!(atom.opt("predicate") instanceof String predicate)||!(atom.opt("negative") instanceof Boolean negative))continue;
+                    JSONArray args=atom.optJSONArray("arguments");if(args==null)continue;JSONArray shapes=new JSONArray();HashMap<String,Integer> variables=new HashMap<>();
+                    for(int k=0;k<args.length();k++){Object arg=args.opt(k);String shape=arg instanceof String?"entity":arg instanceof Number?"number":arg instanceof Boolean?"boolean":arg instanceof JSONArray?"sequence":arg instanceof JSONObject?"structured":"unknown";
+                        if(arg instanceof JSONObject v&&v.opt("var") instanceof String variable)shape="variable:"+variables.computeIfAbsent(variable,ignored->variables.size());
+                        shapes.put(shape);
+                    }atomRows.put(new JSONObject().put("predicate",predicate).put("negative",negative).put("argumentRoleShapes",shapes));
+                }
+                if(atomRows.length()>0)structural.put("actualNativeAtomRoleShapes",atomRows);
+            }
+            rows.put(new JSONObject().put("id",row.getString("id")).put("originalSpan",row.getJSONArray("originalSpan")).put("originalClauseSha256",row.getString("originalClauseSha256"))
+                .put("required",row.getBoolean("required")).put("state",row.getString("state")).put("kind",row.optString("kind","unresolved-original-role")).put("meaning",structural));
+        }
+        return new JSONObject().put("schema","asterion.control.reviewed-semantic-work-initiative-scope/1").put("actualResultDigest",resultDigest)
+            .put("actualOriginalOutcomeSha256",ControlCognitiveTasks.requestSha256(outcome)).put("actualOriginalOwnerTextSha256",outcome.getString("originalTextSha256"))
+            .put("processing",view.processing()).put("answerState",view.answerState()).put("fulfillment",view.fulfillment()).put("effect",view.effect()).put("qualification",view.qualification())
+            .put("actualRequiredObligations",view.required()).put("actualFulfilledObligations",view.fulfilled()).put("actualOriginalObligations",rows)
+            .put("actualOnlyNativeOutcomeRoleShapes",true).put("externalEffectsAuthorized",false).toString();
+    }
+    private static void attachSemanticScope(JSONObject descriptor,String encoded)throws Exception{
+        if(encoded==null)return;
+        descriptor.put("semanticScopeEncoded",encoded).put("semanticScopeSha256",NexusLibraryProtocol.hash(encoded.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
     /** All actual current candidate descriptors and all surviving explicit
      * owner review observations enter one shared native deliberation. No
      * separate Java preference decision or new action authorization. */
@@ -323,13 +393,18 @@ final class ElysiumInitiative {
             HashMap<String,Integer> ids=new HashMap<>();
             for(int i=0;i<tasks.length();i++){JSONObject row=tasks.optJSONObject(i);if(row!=null&&row.opt("id") instanceof String id)ids.merge(id,1,Integer::sum);}
             JSONArray descriptors=new JSONArray();HashMap<Integer,Proposal> actual=new HashMap<>();
+            HashMap<String,String> semanticScopes=new HashMap<>(),semanticResultPins=new HashMap<>();HashMap<String,Integer> semanticTaskIndices=new HashMap<>();
+            long available=Math.max(0,Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()));
+            long semanticBudget=available/16,semanticUsed=0;
             for(int i=0;i<tasks.length();i++){JSONObject row=tasks.optJSONObject(i);Candidate candidate=candidate(i,row);if(candidate==null||ids.getOrDefault(candidate.id,0)!=1)continue;
-                String digest=ControlCognitiveTasks.requestSha256(candidate.result);
+                String digest=ControlCognitiveTasks.requestSha256(candidate.result),scope=semanticScope(candidate.result,digest);
+                if(scope!=null){long bytes=8L*scope.length();if(bytes<=semanticBudget-semanticUsed){semanticUsed+=bytes;semanticScopes.put(candidate.id,scope);semanticResultPins.put(candidate.id,digest);semanticTaskIndices.put(candidate.id,i);}else scope=null;}
                 if(reviewed!=null&&digest.equals(reviewed.opt(candidate.id)))continue;
                 actual.put(i,new Proposal(i,candidate.id,candidate.created,digest,candidate.title,candidate.detail));
-                descriptors.put(new JSONObject().put("index",i).put("id",candidate.id).put("resultDigest",digest)
+                JSONObject descriptor=new JSONObject().put("index",i).put("id",candidate.id).put("resultDigest",digest)
                     .put("project",project(row)).put("operation",row.getString("operation")).put("status",row.getString("status"))
-                    .put("priority",candidate.priority).put("createdMs",candidate.created).put("updatedMs",candidate.updated));
+                    .put("priority",candidate.priority).put("createdMs",candidate.created).put("updatedMs",candidate.updated);
+                attachSemanticScope(descriptor,scope);descriptors.put(descriptor);
             }
             if(actual.isEmpty())return null;
             JSONArray feedback=new JSONArray();JSONObject records=snapshot.optJSONObject("records");
@@ -337,9 +412,17 @@ final class ElysiumInitiative {
                 if(row==null||!"world".equals(row.optString("category"))||!"initiative_review_feedback".equals(row.optString("predicate"))
                     ||!"Elysium".equals(row.optString("subject"))||!"observation".equals(row.optString("epistemic"))||!row.optBoolean("active",true))continue;
                 JSONObject value=row.optJSONObject("value");if(value==null||!(value.opt("opened") instanceof Boolean)||!row.optString("project").equals(value.optString("project")))continue;
-                feedback.put(new JSONObject().put("recordId",id).put("taskId",value.getString("taskId")).put("resultDigest",value.getString("resultDigest"))
+                String taskId=value.getString("taskId"),resultPin=value.getString("resultDigest");
+                JSONObject observation=new JSONObject().put("recordId",id).put("taskId",taskId).put("resultDigest",resultPin)
                     .put("project",value.getString("project")).put("operation",value.getString("operation"))
-                    .put("status",value.getString("status")).put("opened",value.getBoolean("opened")).put("observedMs",row.getLong("created_ms")));
+                    .put("status",value.getString("status")).put("opened",value.getBoolean("opened")).put("observedMs",row.getLong("created_ms"));
+                if(resultPin.equals(semanticResultPins.get(taskId))){
+                    JSONObject exactTask=tasks.optJSONObject(semanticTaskIndices.getOrDefault(taskId,-1));
+                    // A stale feedback record cannot acquire newer semantics.
+                    if(exactTask!=null&&project(exactTask).equals(value.getString("project"))&&exactTask.optString("operation").equals(value.getString("operation"))&&exactTask.optString("status").equals(value.getString("status")))
+                        attachSemanticScope(observation,semanticScopes.get(taskId));
+                }
+                feedback.put(observation);
             }
             JSONObject value=nativeSelector.select(new JSONObject().put("operation","cognition.presence.initiative")
                 .put("quiet",false).put("observedAtMs",snapshot.optLong("observed_at_ms",System.currentTimeMillis())).put("grant",new JSONObject().put("memoryBytes",Math.max(1L,Runtime.getRuntime().maxMemory()/4L)))

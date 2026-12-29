@@ -594,10 +594,88 @@ fn admits_reconsideration(s:&Interaction,e:&Executive)->bool{
     let genuine_read_or_reviewed_goal=s.meaning["act"]=="query"||ledger(&s.answers).is_some()||!s.objective_catalog.is_null()||e.obligations.iter().filter(|o|o.required).count()>1;
     genuine_read_or_reviewed_goal&&hypotheses.iter().any(|h|matches!(h["dimension"].as_str(),Some("representation"|"knowledge-or-operation"|"competing-evidence"|"source-proof-coverage"|"execution-or-construction"|"objective-composition")))
 }
+/// Preserve the independently evaluated output before optional observers and
+/// rhetorical planners run. A renderer may propose a nicer expression, but
+/// it cannot erase an original proof surface merely by returning text.
+pub(super) struct OriginalDelivery {source:String,objective:String,meaning:String,surfaces:Vec<(usize,String,String)>}
+pub(super) fn capture_original_delivery(s:&Interaction)->Option<OriginalDelivery>{
+ if s.phase!="done"{return None;}
+ let original=s.responses.iter().filter_map(|row|row["text"].as_str()).collect::<Vec<_>>().join("\n");
+ if !(local_proof_complete(s)||combined_scope_proof_valid(s,&original)||substantive_evidence(&s.answers)||super::formal_discourse::verified_analysis(s)){return None;}
+ let surfaces=s.responses.iter().enumerate().filter_map(|(i,row)|{
+   let text=row["text"].as_str().filter(|v|!v.trim().is_empty())?;
+   Some((i,text.to_owned(),digest("control.source-turn-response",row).ok()?))
+ }).collect::<Vec<_>>();
+ if surfaces.is_empty(){return None;}
+ Some(OriginalDelivery{source:s.source.clone(),objective:sha(&s.text),meaning:digest("control.delivery-original-meaning",&s.meaning).ok()?,surfaces})
+}
+impl OriginalDelivery{
+ pub(super) fn current_for_delivery(&self,s:&Interaction)->bool{
+  self.source==s.source&&self.objective==sha(&s.text)&&digest("control.delivery-original-meaning",&s.meaning).is_ok_and(|v|v==self.meaning)&&
+  self.surfaces.iter().all(|(ordinal,text,pin)|s.responses.get(*ordinal).is_some_and(|row|row["text"]==*text&&digest("control.source-turn-response",row).ok().as_ref()==Some(pin)))
+ }
+ /// Retain the exact source proof as primary when a competing presentation
+ /// omitted it. Do not copy previous utterances into a corrected objective;
+ /// this contract is only about current input and current producer output.
+ pub(super) fn preserve(&self,s:&Interaction,answer:&mut String)->bool{
+  if !self.current_for_delivery(s){return false;}
+  let missing=self.surfaces.iter().any(|(_,v,_)|!answer.contains(v.as_str()));
+  if !missing{return false;}
+  let mut original=self.surfaces.iter().map(|(_,text,_)|text.clone()).collect::<Vec<_>>().join("\n");
+  // An argument, correction, clarification or additional reasoning can
+  // be useful but is not an independent replacement for the source result.
+  // Keep the alternate when it actually adds material, not a second copy.
+  let proposed=answer.trim();
+  if !proposed.is_empty()&&!original.contains(proposed)&&(
+       s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||
+       s.meaning["conversationIntent"]["explanatoryPurpose"]==true||
+       s.revision_receipt["replacementSource"]==s.source||
+       s.answers["actualUnresolvedOriginalScopes"].as_array().is_some_and(|v|!v.is_empty())||
+       s.answers["actualNativeConditionalAcousticClarification"].is_object()){
+    original.push_str("\n\n");original.push_str(proposed);
+  }
+  // Additional native response rows from the observers retain their own
+  // exact text and are not lost when the primary result is restored.
+  for row in &s.responses{
+    if let Some(text)=row["text"].as_str().filter(|v|!v.trim().is_empty()&&!original.contains(*v)){
+      original.push('\n');original.push_str(text);
+    }
+  }
+  *answer=original;true
+ }
+ pub(super) fn receipt(&self,s:&Interaction,answer:&str,restored:bool)->Result<Value,String>{
+  let current=self.current_for_delivery(s);
+  let rows=self.surfaces.iter().map(|(ordinal,text,pin)|{
+   let span=answer.find(text.as_str()).map(|a|[a,a+text.len()]);
+   json!({"actualOriginalResponseOrdinal":ordinal,"actualOriginalResponseDigest":pin,"actualOriginalSurfaceSha256":sha(text),"actualFinalAnswerByteSpan":span})
+  }).collect::<Vec<_>>();
+  let all=current&&!rows.is_empty()&&rows.iter().all(|r|r["actualFinalAnswerByteSpan"].is_array());
+  let body=json!({"schema":"asterion.control.original-native-response-delivery/1","originalSource":self.source,"originalTextSha256":self.objective,
+    "actualOriginalMeaningDigest":self.meaning,"actualFinalAnswerSha256":sha(answer),"actualOriginalProofSurfaces":rows,
+    "actualAllCurrentOriginalSurfacesTransported":all,"actualSourceProofSurfaceRestored":restored,
+    "meaningOrCompetenceEstablishedByTransport":false,"externalEffectsAuthorized":false});
+  Ok(json!({"digest":digest("control.original-native-response-delivery",&body)?,"body":body}))
+ }
+}
+fn valid_original_delivery(s:&Interaction,answer:&str)->bool{
+ let record=&s.answers["actualOriginalNativeResponseDelivery"];
+ if record.is_null(){return true;} // legacy/unqualified routes keep their own independently checked proof contracts
+ let b=&record["body"];
+ if b["schema"]!="asterion.control.original-native-response-delivery/1"||b["originalSource"]!=s.source||b["originalTextSha256"]!=sha(&s.text)||
+  b["actualOriginalMeaningDigest"].as_str()!=digest("control.delivery-original-meaning",&s.meaning).ok().as_deref()||
+  b["actualFinalAnswerSha256"]!=sha(answer)||b["externalEffectsAuthorized"]!=false||
+  record["digest"].as_str()!=digest("control.original-native-response-delivery",b).ok().as_deref()||b["actualAllCurrentOriginalSurfacesTransported"]!=true{return false;}
+ b["actualOriginalProofSurfaces"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|{
+  let Some(response)=row["actualOriginalResponseOrdinal"].as_u64().and_then(|i|usize::try_from(i).ok()).and_then(|i|s.responses.get(i))else{return false;};
+  let Some(text)=response["text"].as_str()else{return false;};
+  row["actualOriginalResponseDigest"].as_str()==digest("control.source-turn-response",response).ok().as_deref()&&row["actualOriginalSurfaceSha256"]==sha(text)&&
+  bounds(answer,&row["actualFinalAnswerByteSpan"]).and_then(|[a,b]|answer.get(a..b))==Some(text)
+ }))
+}
 pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Value,String>{
     if s.phase=="deleted"{return Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"phase":"deleted","processingState":"deleted","answerState":"none","fulfillmentState":"deleted","objectiveComplete":false,"meaningfulAnswerDelivered":false,"answerSha256":Value::Null,"originalSource":"","originalTextSha256":sha(""),"obligations":[],"effectState":"none","verifiedExternalEffect":false,"qualificationState":"unqualified","independentlyDemonstratedCompetence":false,"successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"externalEffectsAuthorityChanged":false}));}
     ensure(s)?;refresh(s)?;
-    let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
+    let delivered=valid_original_delivery(s,answer);let delivery_receipt_present=s.answers["actualOriginalNativeResponseDelivery"].is_object();let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
     let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
     let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s);
@@ -616,7 +694,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
         for o in e.obligations.iter_mut().filter(|o|o.required&&o.state!="conflicting"&&o.kind!="constraint"&&
             (o.kind!="uninterpreted-question-scope"||original.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|v.trim()==original.trim()))){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
     }
-    let complete=s.phase=="done"&&(!partial||combined)&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
+    let complete=s.phase=="done"&&delivered&&(!partial||combined)&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
     let fulfillment=if s.phase=="deleted"{"deleted"}else if s.phase=="awaiting-action"{"awaiting-action"}else if !matches!(s.phase.as_str(),"done"|"blocked"){"in-progress"}else if complete{"complete"}else if useful||e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){"partial"}else{"unresolved"};
     let effect=if s.phase=="awaiting-action"||s.plan.is_object()&&s.plan["kind"].is_string(){"planned"}else{"none"};
     let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else if surface_available{"partial"}else{"none"};
@@ -629,7 +707,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let e=s.executive.as_ref().unwrap();
     Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"originalSource":e.original_source,"originalTextSha256":e.original_text_sha256,"phase":s.phase,
         "processingState":processing,"answerState":answer_state,"fulfillmentState":fulfillment,"objectiveComplete":complete,
-        "answerSha256":if answer.is_empty(){Value::Null}else{json!(sha(answer))},"meaningfulAnswerDelivered":useful,
+        "answerSha256":if answer.is_empty(){Value::Null}else{json!(sha(answer))},"meaningfulAnswerDelivered":useful,"actualOriginalProofSurfaceDeliveryVerified":delivered&&delivery_receipt_present,
         "effectState":effect,"verifiedExternalEffect":false,"qualificationState":"unqualified","independentlyDemonstratedCompetence":false,
         "successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"obligations":e.obligations,
         "originalStructuralContractDigest":e.structural_contract_digest,"actualSelectedMechanism":e.selected_mechanism,

@@ -42,11 +42,15 @@ fn hypothesis_bindings(s:&Interaction,r:&Value,h:&Value,class_identity:&Value,or
   let direct=query(s,&class_atom,b)?;if direct["status"]!="unknown"||direct["closureComplete"]!=true{continue;}
   let bindings=Bindings::from([("entity".into(),json!(name))]);
   let mut witnessed=vec![];let mut all=true;let mut independent=true;
-  for feature in &features{let atom=semantic::substitute_atom(feature,&bindings)?;if atom.validate(true).is_err(){all=false;break;}
+  if relational_features::generalized(&features){
+   let (bound,used)=relational_features::current_positive(s,&features,&name,&prior_sources,false,b.maximum.saturating_sub(b.work),b.memory.saturating_sub(b.extent),c)?;
+   b.take(used)?;all=bound.is_some();
+   if let Some(rows)=bound{independent=rows.iter().all(|v|v["actualIndependentCurrentFeatureWitnesses"].as_array().is_some_and(|p|!p.is_empty()));witnessed=rows;}
+  }else{for feature in &features{let atom=semantic::substitute_atom(feature,&bindings)?;if atom.validate(true).is_err(){all=false;break;}
    let proof=query(s,&atom,b)?;if proof["status"]!="supported"||proof["closureComplete"]!=true{all=false;break;}
    let fresh=independent_proofs(&proof,&prior_sources);independent&=!fresh.is_empty();
    witnessed.push(json!({"actualGroundFeature":atom,"actualCurrentProof":proof,"actualIndependentCurrentFeatureWitnesses":fresh}));
-  }
+  }}
   if !all||witnessed.len()!=features.len()||features.is_empty(){continue;}
   let prior_entity=r["actualSourceConnectedPartition"].as_array().into_iter().flatten().flat_map(|group|group["actualOriginalEntityLabels"].as_array().into_iter().flatten()).any(|entity|entity.as_str()==Some(name.as_str()));
   let row=json!({"actualGroundConditionalClass":class_atom,"actualOriginalQueryClass":original,"actualSourceConceptRecord":r["conceptSource"],"actualFrozenFitOnlyDefinitionDigest":h["actualFrozenFitOnlyDefinitionDigest"],"actualExactCurrentCrossLanguageClassIdentity":class_identity,"actualOriginalDefinitionDependencies":[h["fitSourceRoots"],h["heldoutSourceRoots"]],"actualCurrentGroundFeatureProofs":witnessed,"actualCurrentConditionalMembershipPredicted":true,"actualCurrentFeatureEvidenceDisjointFromFrozenFitAndHeldout":independent,"actualEntityAbsentFromFrozenFitAndHeldout":!prior_entity,"actualFreshSourceQualifiedMechanismApplication":independent&&!prior_entity,"actualIndependentCurrentMembershipOutcomeObserved":false,"actualDirectCurrentClassProof":direct,"membershipFactEstablished":false,"transferSuccessIndependentlyEstablished":false});

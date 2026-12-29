@@ -7,8 +7,9 @@ use super::*;
 const SCHEMA:&str="asterion.control.native-concept-induction/1";
 const CATALOG:&str="nativeConceptHypotheses";
 mod inductive_search;
+mod relational_features;
 mod application;
-#[derive(Clone,Default,Serialize,Deserialize)]struct Entity{features:BTreeMap<String,(Atom,Vec<Value>)>,class_positive:Vec<Value>,class_negative:Vec<Value>,sources:BTreeSet<String>}
+#[derive(Clone,Default,Serialize,Deserialize)]struct Entity{features:BTreeMap<String,(Atom,Vec<Value>)>,#[serde(default,skip_serializing_if="BTreeMap::is_empty")]relational_context:BTreeMap<String,(Atom,Vec<Value>)>,class_positive:Vec<Value>,class_negative:Vec<Value>,sources:BTreeSet<String>}
 fn witness(f:&Fact)->Value{json!({"fact":f.id,"atom":f.atom,"sources":f.sources,"epistemic":f.epistemic,"valid":f.valid})}
 fn normalized_words(text:&str)->Vec<String>{text.split(|c:char|!c.is_alphanumeric()&&c!='-').filter(|v|!v.is_empty()).map(str::to_lowercase).collect()}
 fn lexical_ids(language:&str,forms:&BTreeSet<String>,part:&str,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,c:&AtomicBool)->Result<BTreeMap<String,Value>,String>{let mut out=BTreeMap::new();for form in forms{if language=="en"{for (id,_)in english.original_candidates(form,part,c)?{if let Some(row)=english.original_concept(&id,c)?{out.insert(id,row);}}}else{for row in foreign.english_senses(language,form,Some(part),c)?{if let Some(id)=row["englishSourceSynset"].as_str(){out.insert(id.into(),row);}}}}Ok(out)}

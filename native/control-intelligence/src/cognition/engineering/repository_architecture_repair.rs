@@ -13,6 +13,8 @@ mod rust_typed_dependency_repair;
 pub(super) fn rust_original_typed_dependency_repair(snapshot:&Value,index:&Value,objective:&str,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{rust_typed_dependency_repair::propose(snapshot,index,objective,memory,b,c)}
 #[path="repository_semantic_dependency_repair.rs"]
 mod semantic_dependency_repair;
+#[path="repository_source_dependency_evidence.rs"] mod source_dependency_evidence;
+pub(super) fn structural_call_links(index:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{source_dependency_evidence::call_links(index,c)}
 use super::{digest,nonempty,repository,repository_autodiscovery::words,repository_investigation,source_port_inventory,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet,VecDeque},sync::atomic::{AtomicBool,Ordering}};
 use syn::spanned::Spanned;use quote::ToTokens;
@@ -35,9 +37,9 @@ fn actual_index(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{let 
 fn source_graph(index:&Value,c:&AtomicBool)->Result<(BTreeMap<String,Symbol>,BTreeMap<String,Vec<(String,Value)>>,Vec<Value>),String>{
  let mut symbols=BTreeMap::new();for unit in index["units"].as_array().ok_or("E_SCOPE: actual original source index units")?{let path=nonempty(unit,"path")?;let language=nonempty(unit,"language")?;if unit["status"]!="indexed"{continue;}for raw in unit["file"]["symbols"].as_array().into_iter().flatten().filter(|s|s["kind"]=="function"&&s["has_body"]==true){let id=nonempty(raw,"id")?;let name=nonempty(raw,"name")?;if symbols.insert(id.clone(),Symbol{id,name,path:path.clone(),language:language.clone(),raw:raw.clone()}).is_some(){return Err("E_INTEGRITY: duplicate actual original source symbol identity".into());}}}
  let mut edges=BTreeMap::<String,Vec<(String,Value)>>::new();let mut ambiguous=vec![];
- for link in index["links"].as_array().ok_or("E_SCOPE: actual original source index links")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original repository architecture graph".into());}if link["kind"]!="call-site"{continue;}let Some(caller)=link["caller"].as_str().filter(|s|symbols.contains_key(*s))else{continue};let candidates=link["candidateSymbols"].as_array().into_iter().flatten().filter_map(|v|v["symbol"].as_str().filter(|s|symbols.contains_key(*s))).collect::<BTreeSet<_>>();
- if candidates.len()==1&&link["resolution"]!="ambiguous"{let target=candidates.into_iter().next().unwrap();edges.entry(caller.into()).or_default().push((target.into(),json!({"sourcePath":link["path"],"line":link["line"],"originalCallTarget":link["target"],"originalQualifier":link["qualifier"],"actualCandidateBinding":link["resolution"],"runtimeBindingEstablished":false})));}
- else if !candidates.is_empty(){ambiguous.push(json!({"callerSymbolId":caller,"originalSourcePath":link["path"],"originalCallLine":link["line"],"originalTarget":link["target"],"candidateSymbolIds":candidates}));}}
+ for link in &structural_call_links(index,c)?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original repository architecture graph".into());}if link["kind"]!="call-site"{continue;}let Some(caller)=link["caller"].as_str().filter(|s|symbols.contains_key(*s))else{continue};let candidates=link["candidateSymbols"].as_array().into_iter().flatten().filter_map(|v|v["symbol"].as_str().filter(|s|symbols.contains_key(*s))).collect::<BTreeSet<_>>();
+ if candidates.len()==1&&link["resolution"]!="ambiguous"{let target=candidates.into_iter().next().unwrap();edges.entry(caller.into()).or_default().push((target.into(),json!({"sourcePath":link["path"],"line":link["line"],"originalCallTarget":link["target"],"originalQualifier":link["qualifier"],"actualCandidateBinding":link["resolution"],"actualReconciledStaticSourceBindingEvidence":link["actualReconciledStaticSourceBindingEvidence"],"actualUnselectedOriginalIndexCandidateSymbols":link["actualUnselectedOriginalIndexCandidateSymbols"],"runtimeBindingEstablished":false})));}
+ else if !candidates.is_empty(){ambiguous.push(json!({"callerSymbolId":caller,"originalSourcePath":link["path"],"originalCallLine":link["line"],"originalTarget":link["target"],"candidateSymbolIds":candidates,"actualReconciledStaticSourceBindingEvidence":link["actualReconciledStaticSourceBindingEvidence"],"actualUnselectedOriginalIndexCandidateSymbols":link["actualUnselectedOriginalIndexCandidateSymbols"]}));}}
  Ok((symbols,edges,ambiguous))
 }
 fn path(edges:&BTreeMap<String,Vec<(String,Value)>>,start:&str,goal:&str)->Option<Vec<Value>>{let mut queue=VecDeque::from([start.to_owned()]);let mut parents=BTreeMap::<String,(String,Value)>::new();let mut visited=BTreeSet::from([start.to_owned()]);
@@ -184,14 +186,24 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
 pub(super) fn recover_original_requirement_connections(snapshot:&Value,index:&Value,roles:&Value,objective:&str,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  repository::validate_completed_index(snapshot,index,c)?;
  let (symbols,existing,_)=source_graph(index,c)?;
- let mut bindings=BTreeMap::<u64,Vec<String>>::new();
+ let mut bindings=BTreeMap::<u64,Vec<String>>::new();let mut contextual_bindings=BTreeMap::<u64,Value>::new();
  for row in roles["actualOriginalUnexecutedSourceRoleBindings"].as_array().into_iter().flatten(){
   let req=&row["originalRequirement"];
   let Some(clause)=req["sourceClauseId"].as_u64()else{continue;};
   if req["negativeDirectiveSignal"]!=false||!req["actionHypotheses"].as_array().is_some_and(|v|v.iter().any(|a|a=="original-predicted-action")){continue;}
   let Some(best)=row["actualOriginalCandidateRoleBindings"].as_array().and_then(|v|v.first()).map(|r|&r["rank"])else{continue;};
-  let candidates=row["actualOriginalCandidateRoleBindings"].as_array().into_iter().flatten().take_while(|r|&r["rank"]==best)
+  let mut candidates=row["actualOriginalCandidateRoleBindings"].as_array().into_iter().flatten().take_while(|r|&r["rank"]==best)
    .filter_map(|r|r["actualOriginalSourceRoleIdentity"].as_str()).filter(|id|symbols.contains_key(*id)).map(str::to_owned).collect::<Vec<_>>();
+  // Preserve the full competing roles in the evidence. When an otherwise
+  // lexical tie has independent positive source connectivity to an existing
+  // requirement anchor, its preferred hypothesis can direct an isolated
+  // source proposal. It remains unverified, never owner intent or dispatch.
+  let context=&row["actualContextualStructuralRoleDisambiguation"];
+  if context["actualIndependentLexicalAnchorCount"].as_u64().unwrap_or(0)>0&&context["actualRuntimeBindingEstablished"]==false{
+   if let Some(selected)=context["actualSelectedSourceRoleHypothesis"].as_str().filter(|id|candidates.iter().any(|v|v==*id)){
+    contextual_bindings.insert(clause,context.clone());candidates.retain(|v|v==selected);
+   }
+  }
   if !candidates.is_empty(){bindings.insert(clause,candidates);}
  }
  let mut possible=BTreeMap::<String,Vec<(Edit,Value)>>::new();
@@ -211,7 +223,7 @@ pub(super) fn recover_original_requirement_connections(snapshot:&Value,index:&Va
    let (Some(source),Some(target))=(symbols.get(from),symbols.get(to))else{continue;};
    let result=construct(snapshot,source,target,memory,c);
    match result{
-    Ok(Some(edit))=>{count+=1;let witness=json!({"originalRequirementDependency":evidence,"actualOriginalSourceRole":symbol_row(source),"actualOriginalTargetRole":symbol_row(target),"actualTypedSourceEditEvidence":edit.reason,"actualRequirementCallDirectionIndependentlyEstablished":false});possible.entry(from.clone()).or_default().push((edit,witness));},
+    Ok(Some(edit))=>{count+=1;let witness=json!({"originalRequirementDependency":evidence,"actualOriginalSourceRole":symbol_row(source),"actualOriginalTargetRole":symbol_row(target),"actualTypedSourceEditEvidence":edit.reason,"actualContextualSourceRoleHypotheses":evidence["fromRequirement"].as_u64().into_iter().chain(evidence["toRequirement"].as_u64()).filter_map(|id|contextual_bindings.get(&id)).collect::<Vec<_>>(),"actualRequirementCallDirectionIndependentlyEstablished":false});possible.entry(from.clone()).or_default().push((edit,witness));},
     Ok(None)=>{},
     Err(e) if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")||e.starts_with("E_RESOURCE")=>return Err(e),
     Err(e)=>unresolved.push(json!({"originalRequirementDependency":evidence,"actualSourceRole":from,"actualTargetRole":to,"actualStaticSourceConstructionUnresolved":e}))

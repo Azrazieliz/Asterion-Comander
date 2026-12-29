@@ -2589,6 +2589,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         resource_hint(&mut s,&grant);
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
+    let original_delivery=objective_executive::capture_original_delivery(&s);
     let observer_started=std::time::Instant::now();let observe_terminal_turn=matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")&&objective_executive::terminal_content_observers_needed(&s);
     if observe_terminal_turn{
     let feedback_budget=limit.saturating_sub(s.total_work-before).min(8192) as usize;
@@ -2643,6 +2644,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if let Some(text)=s.responses.iter().find(|r|r["basis"]=="source-qualified-hypothesis-transfer").and_then(|r|r["text"].as_str()).filter(|v|!v.is_empty()&&!answer.contains(v)){
         if !answer.is_empty(){answer.push('\n');}answer.push_str(text);
     }
+    let mut delivery=original_delivery;
+    if delivery.as_ref().is_none_or(|d|!d.current_for_delivery(&s)){
+        delivery=objective_executive::capture_original_delivery(&s);
+    }
+    let restored=delivery.as_ref().is_some_and(|d|d.preserve(&s,&mut answer));
     if !answer.is_empty()&&s.answers["reviewedSourceQuery"].is_object(){
         let contrary=s.answers["conditionalSolutions"].as_array().into_iter().flatten().any(|row|
             row["contraryEvidence"].as_array().is_some_and(|e|!e.is_empty()))||
@@ -2657,6 +2663,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if let Err(error)=source_presence_state::revise_interrupted_ordinary_response(&mut s,&mut answer,&grant,cancel){
         if error.starts_with("E_CANCELLED"){return Err(error);}
         s.answers["actualNativeRealtimeFormingResponseTransition"]=json!({"state":"native-original-interruption-revision-unresolved","actualBlocker":error,"oldResponseReplayed":false});
+    }
+    if let Some(d)=delivery{
+        let receipt=d.receipt(&s,&answer,restored)?;
+        if s.answers.is_object(){s.answers["actualOriginalNativeResponseDelivery"]=receipt;}
     }
     let original_objective_answer=answer.clone();
     let native_presence_plan=match source_presence_state::plan(&mut s,&mut answer,&grant,cancel){Ok(v)if answer==original_objective_answer||v["actualIntegratedSpokenInitiative"]==true&&answer.starts_with(&original_objective_answer)=>v,_=>{answer=original_objective_answer.clone();Value::Null}};
