@@ -544,9 +544,21 @@ final class ControlSequenceWork {
     }
     static JSONObject run(Context app,ControlCognitiveStore store,ControlCognitiveTasks tasks,JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel kernel)throws Exception{
         JSONObject admittedScope=request.getJSONObject("sequenceScope");long admittedBytes=Math.max(admittedScope.getLong("sourceBytes"),admittedScope.optLong("resourceSourceBytes",0));JSONObject admittedConfig=admittedScope.getJSONObject("configuration");
-        long memory=nativeReservation(admittedConfig,admittedBytes),total=reservation(admittedConfig,admittedBytes);
-        if(request.optLong("memory_bytes",0)<total)throw new IllegalStateException("Insufficient admitted native and transport memory for sequence Work.");
+        long memory=nativeReservation(admittedConfig,admittedBytes),managed=managedReservation(admittedConfig,admittedBytes),total=add(memory,managed);
+        long ownerAdmitted=request.optLong("memory_bytes",0);
+        if(ownerAdmitted<total)throw new IllegalStateException("Insufficient admitted native and transport memory for sequence Work.");
         JSONObject scope=request.getJSONObject("sequenceScope"),envelope=execution.checkpoint(),nativeWork=envelope.optJSONObject("nativeComputation");JSONObject checkpoint=nativeWork==null?new JSONObject():nativeWork.getJSONObject("checkpoint");
+        // A real native allocation blocker is not a request for more
+        // compute. Preserve the completed durable cursor and grow only
+        // the needed native reservation within the already reviewed
+        // physical and managed envelope. Cached model memory is not
+        // counted a second time against the currently available growth.
+        long minimumFitMemory=checkpoint.optBoolean("fitComplete")?0:Math.max(0,checkpoint.optLong("actualNativeFitMinimumNextMemory",0));
+        if(minimumFitMemory>memory){
+            long admittedNativeLimit=ownerAdmitted-managed,extra=minimumFitMemory-memory;
+            if(minimumFitMemory>admittedNativeLimit||extra>physicalModelBudget(app,true))throw new IllegalStateException("Native adaptive fit requires "+minimumFitMemory+" bytes for its next actual source span; the completed original checkpoint remains retained. Renew the physical memory reservation rather than increasing work.");
+            memory=minimumFitMemory;
+        }
         JSONObject predecessor=currentPredecessor(tasks,scope,false);checkpoint.put("architecturePredecessorRequired",predecessor!=null);checkpoint.put("empiricalReferenceRequired",scope.optBoolean("empiricalReferenceRequired",false));
         JSONObject corpus=restoreCorpus(app,store,request,kernel,scope,checkpoint,memory);
         String corpusPin=checkpoint.getString("corpusPin");
@@ -566,27 +578,38 @@ final class ControlSequenceWork {
         if(!checkpoint.optBoolean("fitComplete")){
             JSONObject fitConfig=new JSONObject(scope.getJSONObject("configuration").toString());if(scope.optBoolean("originalStructuralRoleCapacityAdmitted")){JSONArray labels=checkpoint.getJSONArray("actualOriginalFitStructuralRoleLabels");int capacity=fitConfig.getInt("structural_role_classes");if(labels.length()==0||labels.length()>capacity)throw new IllegalStateException("Exact original fitting structural role inventory does not fit the reviewed physical capacity.");fitConfig.put("structural_role_classes",labels.length());checkpoint.put("actualOriginalStructuralRoleConfiguration",fitConfig);}
             JSONObject fit=new JSONObject().put("rows",corpus.getJSONArray("train")).put("config",fitConfig).put("balanceOriginalLanguageContribution",scope.optBoolean("balanceOriginalLanguageContribution",false)).put("epochs",scope.getLong("epochs")).put("learningRate",scope.getDouble("learningRate")).put("checkpointFormat","packed-f32");
+            if(scope.has("adaptiveContiguousTrainingSpan"))fit.put("adaptiveContiguousTrainingSpan",scope.getBoolean("adaptiveContiguousTrainingSpan"));
             if(checkpoint.has("checkpointPacked"))fit.put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",checkpoint.getString("checkpointSha256"));
-            long quantum=Math.max(adaptiveQuantum(scope.getJSONObject("configuration"),true),checkpoint.optLong("actualNativeFitMinimumNextWork",0));if(!checkpoint.has("checkpointPacked")){long bytes=Math.max(scope.getLong("sourceBytes"),scope.optLong("resourceSourceBytes",0));quantum=Math.max(quantum,add(mul(bytes,320),mul(parameterCount(admittedConfig),8),mul(admittedConfig.getLong("vocabulary"),96)));}JSONObject result=null;
+            long quantum=Math.max(Math.max(adaptiveQuantum(scope.getJSONObject("configuration"),true),checkpoint.optLong("actualNativeFitMinimumNextWork",0)),checkpoint.optLong("actualNativeFitSuggestedNextWork",0));if(!checkpoint.has("checkpointPacked")){long bytes=Math.max(scope.getLong("sourceBytes"),scope.optLong("resourceSourceBytes",0));quantum=Math.max(quantum,add(mul(bytes,320),mul(parameterCount(admittedConfig),8),mul(admittedConfig.getLong("vocabulary"),96)));}JSONObject result=null;
             if(checkpoint.optBoolean("actualNativeFitStateCacheRetained")&&checkpoint.has("checkpointSha256")&&checkpoint.has("nativeFitSourceRowsPin")&&checkpoint.has("nativeFitTransportCachePin")){
                 // The exact host Work checkpoint remains encrypted/durable. A
                 // trusted current source review can reuse its native resident
                 // state without sending the entire prior/corpus across JNI.
                 JSONObject compact=new JSONObject().put("config",fit.getJSONObject("config")).put("balanceOriginalLanguageContribution",fit.getBoolean("balanceOriginalLanguageContribution")).put("epochs",fit.getLong("epochs")).put("learningRate",fit.getDouble("learningRate")).put("checkpointFormat","packed-f32").put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("nativeFitSourceRowsPin",checkpoint.getString("nativeFitSourceRowsPin")).put("nativeFitTransportCachePin",checkpoint.getString("nativeFitTransportCachePin"));
+                if(fit.has("adaptiveContiguousTrainingSpan"))compact.put("adaptiveContiguousTrainingSpan",fit.getBoolean("adaptiveContiguousTrainingSpan"));
                 try{result=call(kernel,request,compact,"fit_cached",memory,quantum);}catch(IllegalStateException error){if(error.getMessage()==null||!error.getMessage().contains("E_CURSOR_CACHE_MISS:"))throw error;}
             }
             if(result==null)result=call(kernel,request,fit,"fit_cached",memory,quantum);
             long replayed=result.optLong("actualOriginalSourcePrefixReplayTokensThisRun",0),rebased=result.optLong("actualOriginalSourcePrefixRebasesThisRun",0),minimum=result.optLong("actualNativeFitMinimumNextWork",0);
+            long requiredMemory=Math.max(0,result.optLong("actualNativeFitMinimumNextMemory",0)),suggestedWork=Math.max(0,result.optLong("actualNativeFitSuggestedNextWork",0));
+            boolean memoryBlocked=requiredMemory>memory;
             boolean actualProgress=result.optLong("consumedTokensThisRun")>0||replayed>0;
-            boolean renewable=!actualProgress&&result.optBoolean("trainingInterruptedByWorkGrant")&&result.optBoolean("actualWeightConsistentSourceCarryThisRun")&&minimum>0;
+            boolean renewable=!actualProgress&&result.optBoolean("trainingInterruptedByWorkGrant")&&result.optBoolean("actualWeightConsistentSourceCarryThisRun")&&(minimum>0||memoryBlocked);
             if(!Boolean.FALSE.equals(result.opt("candidateActivated"))||(!actualProgress&&!renewable))throw new SecurityException("Native fit lacks actual progress, a renewable source-prefix grant, or attempted activation.");
-            if(renewable)minimum=Math.max(minimum,plusSat(quantum,Math.max(1,minimum)));
+            if(renewable&&!memoryBlocked)minimum=Math.max(minimum,plusSat(quantum,Math.max(1,minimum)));
             checkpoint.put("actualNativeFitMinimumNextWork",minimum)
+                .put("actualNativeFitMinimumNextMemory",requiredMemory)
+                .put("actualNativeFitSuggestedNextWork",suggestedWork)
+                .put("actualNativeFitCurrentReservationBytes",memory)
+                .put("actualAdaptiveContiguousTrainingSpan",result.optBoolean("actualAdaptiveContiguousTrainingSpan"))
+                .put("actualLongestDifferentiableSourceSpan",Math.max(checkpoint.optLong("actualLongestDifferentiableSourceSpan"),result.optLong("actualLongestDifferentiableSourceSpanThisRun")))
+                .put("actualSpansLongerThanAttentionWindow",plusSat(checkpoint.optLong("actualSpansLongerThanAttentionWindow"),result.optLong("actualSpansLongerThanAttentionWindowThisRun")))
+                .put("actualForwardOnlyOriginalPrefixTokens",plusSat(checkpoint.optLong("actualForwardOnlyOriginalPrefixTokens"),result.optLong("actualForwardOnlyOriginalPrefixTokensThisRun")))
                 .put("actualWeightConsistentSourceCarry",result.optBoolean("actualWeightConsistentSourceCarryThisRun"))
                 .put("actualOriginalSourcePrefixReplayTokens",plusSat(checkpoint.optLong("actualOriginalSourcePrefixReplayTokens"),replayed))
                 .put("actualOriginalSourcePrefixRebases",plusSat(checkpoint.optLong("actualOriginalSourcePrefixRebases"),rebased));
             verifySources(app,store,request);retainLanguageUpdateExposure(checkpoint,result);checkpoint.put("corpusPin",corpusPin).put("checkpointPacked",result.getString("checkpointPacked")).put("checkpointSha256",result.getString("checkpointSha256")).put("checkpointFormat",result.optString("checkpointFormat","ASTSEQ01-f32")).put("parameterCount",result.getLong("parameterCount")).put("fitComplete",!result.optBoolean("trainingInterruptedByWorkGrant")).put("trainedTokens",checkpoint.optLong("trainedTokens")+result.optLong("trainedTokensThisRun")).put("evaluatedTargetTokens",checkpoint.optLong("evaluatedTargetTokens")+result.optLong("evaluatedTargetTokensThisRun",result.optLong("trainedTokensThisRun"))).put("confidentTargetsWithoutGradient",checkpoint.optLong("confidentTargetsWithoutGradient")+result.optLong("confidentTargetsWithoutGradientThisRun")).put("zeroGradientReverseStepsSkipped",checkpoint.optLong("zeroGradientReverseStepsSkipped")+result.optLong("zeroGradientReverseStepsSkipped")).put("selectiveTargetProbability",result.optDouble("selectiveTargetProbability",0.0)).put("actualExactNativeFitStateReuseQuanta",checkpoint.optLong("actualExactNativeFitStateReuseQuanta")+(result.optBoolean("actualExactNativeFitStateReusedWithoutCheckpointDecodeOrSourceReparse")?1:0)).put("actualNativeFitStateCacheRetained",result.optBoolean("actualNativeFitStateCacheRetained"));if(result.has("nativeFitSourceRowsPin"))checkpoint.put("nativeFitSourceRowsPin",result.getString("nativeFitSourceRowsPin"));if(result.has("nativeFitTransportCachePin"))checkpoint.put("nativeFitTransportCachePin",result.getString("nativeFitTransportCachePin"));
-            envelope.put("nativeComputation",new JSONObject().put("checkpoint",checkpoint));execution.checkpointCompletedQuantum(envelope);execution.yieldNativeQuantum();return new JSONObject().put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("state",checkpoint.optBoolean("fitComplete")?"fit-complete-awaiting-evaluation":"fit-checkpointed").put("trainedTokens",checkpoint.getLong("trainedTokens")).put("parameterCount",checkpoint.getLong("parameterCount")).put("candidateActivated",false);
+            envelope.put("nativeComputation",new JSONObject().put("checkpoint",checkpoint));execution.checkpointCompletedQuantum(envelope);execution.yieldNativeQuantum();return new JSONObject().put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("state",checkpoint.optBoolean("fitComplete")?"fit-complete-awaiting-evaluation":memoryBlocked?"fit-checkpointed-awaiting-native-memory":"fit-checkpointed").put("trainedTokens",checkpoint.getLong("trainedTokens")).put("parameterCount",checkpoint.getLong("parameterCount")).put("actualNativeMinimumNextMemory",requiredMemory).put("actualNativeSuggestedNextWork",suggestedWork).put("actualLongestDifferentiableSourceSpan",checkpoint.optLong("actualLongestDifferentiableSourceSpan")).put("candidateActivated",false);
         }
         if(predecessor==null&&checkpoint.optBoolean("empiricalReferenceRequired")&&!checkpoint.has("sparseContextExpertConstruction")&&!checkpoint.has("selectionAssessment")){
             // Acquire reusable conditional token statistics exclusively from

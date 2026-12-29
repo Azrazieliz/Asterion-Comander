@@ -41,7 +41,7 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
         return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
     }
     if request.get("nativeLiveAcousticSource").is_some()&&(!host_continuation||operation!="cognition.interact"){return Err("E_PERMISSION: current authenticated foreground acoustic scope required".into());}
-    if operation=="cognition.voice.live_prefix_understanding"&&!host_continuation{return Err("E_PERMISSION: authenticated live accepted acoustic source required".into());}
+    if matches!(operation,"cognition.voice.live_prefix_understanding"|"cognition.elysium.live_observation_demand")&&!host_continuation{return Err("E_PERMISSION: authenticated live accepted acoustic source required".into());}
     // Native source caches are an optional, host-authenticated acceleration
     // of an already consented ephemeral Elysium source lease. Opening one
     // supplies no observations or sensor/action authority; retiring it drops

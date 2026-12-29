@@ -45,7 +45,7 @@ fn phrase_affinity(a:&str,b:&str)->f64{
 // or a previously acquired independent-source concept/qualifier assessment.
 // Different crops of the same pixels are correlated; keep the strongest
 // verified localization, never sum the number of views or source labels.
-fn localized_role_weight(scene:&Scene,c:&ConceptCandidate)->Option<f64>{
+pub(super) fn localized_role_weight(scene:&Scene,c:&ConceptCandidate)->Option<f64>{
  let o=scene.occurrences.get(&c.occurrence)?;
  let Scope::Raster{pin,..}=&o.scope else{return None};let bounds=o.normalized_bounds?;
  let mut strongest:Option<f64>=None;
@@ -252,7 +252,65 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
  // target relation is manufactured from an analogous donor arrangement.
  let mut relation_schemas=BTreeMap::<(usize,usize),Vec<(usize,usize,&Value)>>::new();for o in scene.occurrences.values(){for r in o.source_attributes.iter().filter_map(|x|x.get("actualNativeContextualRelationSchemaCompatibility")){if r["actualExistingCurrentSourceSemanticAlternativeOnly"]!=true||!r["actualNativeContextualRelationSchemaId"].as_str().is_some_and(valid_pin){continue;}let(Some(a),Some(b))=(r["actualCurrentSourceAnchoringSemanticHypothesisId"].as_str().and_then(|id|meaning_domains.get(id)),r["actualCurrentSourceCompanionSemanticHypothesisId"].as_str().and_then(|id|meaning_domains.get(id)))else{continue};if a.0==b.0{continue;}let(a,b)=if a.0<b.0{(a,b)}else{(b,a)};relation_schemas.entry((a.0,b.0)).or_default().push((a.1,b.1,r));}}
  for((a,b),rows)in relation_schemas{stop(c)?;let witnesses=rows.iter().map(|(_,_,r)|*r).collect::<Vec<_>>();let refs=concept_compatibility_refs(&witnesses);let relations=witnesses.iter().flat_map(|r|r["actualCurrentSourceStructuralConstraintRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();p.factor(vec![a,b],"independent-original-source-contextual-relation-schema-meaning-compatibility",refs,relations,|v|Some(rows.iter().filter(|(i,j,_)|v[&a]==*i&&v[&b]==*j).filter_map(|(_,_,r)|r["actualCurrentContextualRelationSchemaCompatibilityWeight"].as_f64().filter(|x|x.is_finite()&&*x>0.0&&*x<=0.38)).fold(0.,f64::max)));}
+ // A contextually acquired role is a genuine new alternative, but its
+ // source relation and independently recognized neighbor witnesses cannot
+ // be silently detached during the joint solve. At least one validated
+ // complementary cue combination must be consistent in this same world.
+ // Competing unknown and previously localized role alternatives remain.
+ for (occ,&i) in &lookup{stop(c)?;let ids=match &p.vars[i]{Domain::Roles{choices,..}=>choices.clone(),_=>continue};
+  for(j,id)in ids.iter().enumerate(){let Some(candidate)=scene.concepts.iter().find(|x|x.id==*id&&x.authority=="conditional-native-compositional-learned-original-source-role")else{continue;};
+   let witnesses=scene.occurrences[occ].source_attributes.iter().filter_map(|a|a.get("actualNativeSourceContextualRoleProposal")).filter(|r|r["actualCurrentOriginalSourceOccurrence"]==occ.as_str()&&r["conditionalNewSourceRolePhrase"].as_str().is_some_and(|label|exact_role_phrase(label,&candidate.phrase))&&r["actualRoleCandidateRemainsConditionalAndCompetesWithUnknown"]==true&&r["actualCurrentOwnerSourceRoleCorrectionOpposesProposal"]!=true).collect::<Vec<_>>();
+   let mut clauses=Vec::<(BTreeMap<usize,usize>,f64)>::new();let mut dependencies=BTreeSet::<String>::new();let mut facts=Vec::new();let mut deferred=false;
+   for witness in witnesses{if !witness["actualOriginalSourceContextualRoleProposalId"].as_str().is_some_and(valid_pin){continue;}facts.extend(witness["actualOriginalSourceFactReferences"].as_array().into_iter().flatten().filter_map(|v|serde_json::from_value::<SourceRef>(v.clone()).ok()));
+    for pair in witness["actualIndependentOrJointHeldSourceRoleCueCombinations"].as_array().into_iter().flatten(){stop(c)?;let models=set(&pair["actualFirstAndSecondHeldQualifiedAssociationIds"]);if models.len()!=2||!models.iter().all(|id|valid_pin(id))||pair["actualIndependentAssociationSourceBasesDisjoint"]!=true&&pair["actualJointIndependentHeldSourceConjunctionWitnesses"].as_array().is_none_or(|a|a.len()<2){continue;}
+     let mut requirements=BTreeMap::<usize,usize>::new();let mut valid=true;
+     for h in pair["actualRequiredCurrentConditionalSemanticHypothesisIds"].as_array().into_iter().flatten().filter_map(Value::as_str){let Some(&(v,state))=meaning_domains.get(h)else{deferred=true;valid=false;break;};if requirements.insert(v,state).is_some_and(|old|old!=state){valid=false;break;}if let Some(h)=scene.hypotheses.iter().find(|x|x.id==h){dependencies.extend(h.support_relations.iter().chain(&h.model_source_evidence_relations).chain(&h.conditional_reference_relations).cloned());}}
+     if !valid{continue;}
+     for partner in pair["actualOriginalLinkedPartnerRoleEvidence"].as_array().into_iter().flatten(){let(Some(id),Some(label))=(partner[0].as_str(),partner[1].as_str())else{continue;};let w=&partner[2];if !w.is_object()||w["actualIndependentPartnerRoleWitnesses"].as_array().is_some_and(|v|!v.is_empty()){continue;}
+      // A printed original reference is already present in the source;
+      // a *learned* neighboring role is conditional on its selected world.
+      if w["actualIndependentPartnerLearnedRoleWitnesses"].as_array().is_none_or(Vec::is_empty){continue;}
+      let Some(&v)=lookup.get(id)else{valid=false;deferred=true;break;};let Domain::Roles{choices,..}=&p.vars[v]else{valid=false;break;};
+      let Some(state)=choices.iter().position(|cid|scene.concepts.iter().any(|c|c.id==*cid&&exact_role_phrase(label,&c.phrase))).map(|x|x+1)else{valid=false;deferred=true;break;};
+      if requirements.insert(v,state).is_some_and(|old|old!=state){valid=false;break;}
+     }
+     if valid{let first=pair["actualPerAssociationIndependentHeldSelectionCounts"][0].as_u64().unwrap_or(0);let second=pair["actualPerAssociationIndependentHeldSelectionCounts"][1].as_u64().unwrap_or(0);let held=first.min(second)as f64;if held<2.0{continue;}let direct=pair["actualCurrentDirectSourceCueCount"].as_u64().unwrap_or(0).min(2)as f64;
+      // This is a conservative relative source preference, not a class
+      // probability. Multiple combinations on shared original pixels do
+      // not accumulate as independent votes: only the strongest compatible
+      // held-qualified conjunction contributes.
+      let shared=pair["actualOriginalCurrentCueEvidenceSharedSourceFact"]==true;let weight=(0.30+0.14*held/(held+2.0)+0.03*direct-if shared{0.04}else{0.0}).min(0.50);
+      if let Some((_,existing))=clauses.iter_mut().find(|(r,_)|r==&requirements){*existing=existing.max(weight);}else{clauses.push((requirements,weight));}
+     }
+    }
+   }
+   let role_state=j+1;
+   // If a valid pair has no conditional relation/partner dependencies it
+   // is directly available from original measured/attributed properties.
+   // Otherwise restrict the conjunctive lexical role to the admitted
+   // alternative requirements. Omitted alternatives stay resource-deferred.
+   clauses.sort_by(|(a,aw),(b,bw)|a.len().cmp(&b.len()).then(bw.total_cmp(aw)));let mut admitted=Vec::new();let mut vars=BTreeSet::from([i]);
+   for (clause,weight) in clauses{let mut next=vars.clone();next.extend(clause.keys().copied());let cells=next.iter().try_fold(1usize,|x,&v|x.checked_mul(p.sizes[v]));if cells.is_some_and(|n|n<=p.remaining_factor_cells){vars=next;admitted.push((clause,weight));}else{deferred=true;}}
+   if deferred||admitted.is_empty(){p.deferred.push(json!({"kind":"conditional-contextual-role-cue-world-composition","actualOriginalSourceOccurrence":occ,"actualOriginalCandidateRoleId":id,"actualUnadmittedSourceRoleAlternativesRemainConditional":true}));}
+   if admitted.is_empty(){
+    // The existing unary evidence factor is already allocated. Do not
+    // silently select a new role if its joint source conditions could not
+    // be admitted; preserve it in the deferred evidence inventory.
+    if let Some(f)=p.factors.iter_mut().find(|f|f.kind=="competing-source-role-evidence"&&f.vars==vec![i]){if let Some(score)=f.scores.get_mut(role_state){*score=None;}}continue;
+   }
+   let factor_kind=format!("source-acquired-contextual-role-conjunctive-world-qualification:{}",candidate.id);p.factor(vars.into_iter().collect(),&factor_kind,facts,dependencies.into_iter().collect(),|v|if v[&i]!=role_state{Some(0.)}else{admitted.iter().filter(|(clause,_)|clause.iter().all(|(idx,state)|v.get(idx)==Some(state))).map(|(_,weight)|*weight).max_by(f64::total_cmp)});
+  }
+ }
  Ok(p)
+}
+/// A contextual class-role proposal is usable as selected source meaning
+/// only after its own conjunction factor actually contributes in this
+/// source interpretation. A deferred or merely available candidate is
+/// not equivalent to a qualified current role assignment.
+pub(super) fn contextual_role_qualified(world:&Value,c:&ConceptCandidate)->bool{
+ if c.authority!="conditional-native-compositional-learned-original-source-role"{return true;}
+ let factor=format!("source-acquired-contextual-role-conjunctive-world-qualification:{}",c.id);
+ world["actualRoleAssignments"].as_array().into_iter().flatten().any(|r|r["actualSourceOccurrenceId"]==c.occurrence&&r["conditionalChosenSourceRoleCandidateId"]==c.id)&&world["actualContributingFactors"].as_array().into_iter().flatten().any(|r|r["factorKind"]==factor&&r["heuristicEvidenceContribution"].as_f64().is_some_and(|v|v>0.0&&v<=0.50))
 }
 fn assignment(v:&Value)->Option<Vec<usize>>{if v["state"]!="maximum"||v["globalMaximumEstablishedForSuppliedFactors"]!=true{return None;}serde_json::from_value(v["assignment"].clone()).ok()}
 fn describe(p:&Problem,scene:&Scene,states:&[usize],score:f64)->Value{

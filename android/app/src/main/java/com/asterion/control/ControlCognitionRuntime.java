@@ -2562,6 +2562,18 @@ public final class ControlCognitionRuntime {
             return observed;
         }finally{conversationalCancellation.remove();}
     }
+    /** Native structural source-demand proposal only; the foreground lease
+     * remains the sole admission authority for any already published frame. */
+    JSONObject liveObservationDemand(String exact,String acousticHint,JSONObject prior,java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(exact==null||exact.isBlank()||cancelled.getAsBoolean())return null;
+        JSONObject request=new JSONObject().put("operation","cognition.elysium.live_observation_demand").put("requestId","elysium-live-demand:"+java.util.UUID.randomUUID()).put("text",exact);
+        if(acousticHint!=null)request.put("actualAcousticSourceLanguageHint",acousticHint);if(prior!=null)request.put("actualPriorNativeVisualContext",prior);
+        long reservation=resourceReservation(request);if(reservation<=0)return null;
+        updateDeviceHealth();long available=health.optLong("available_memory_bytes",Runtime.getRuntime().maxMemory());reservation=Math.max(reservation,Math.min(768L<<20,Math.max(0,available/4)));
+        request.put("memory_bytes",reservation).put("grant",new JSONObject().put("memoryBytes",reservation/4).put("work",20000));conversationalCancellation.set(cancelled);
+        try{JSONObject result=cognitiveQuantum(request);if(cancelled.getAsBoolean()||!"asterion.control.native-live-observation-demand/1".equals(result.optString("schema"))||!NexusLibraryProtocol.hash(exact.getBytes(StandardCharsets.UTF_8)).equals(result.optString("actualOriginalObjectiveSha256"))||!Boolean.FALSE.equals(result.opt("newCaptureOrExternalExecutionAuthorized")))return null;return result;}
+        finally{conversationalCancellation.remove();}
+    }
     private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
         updateDeviceHealth();return nativeCall(request,true);
     }
@@ -3134,12 +3146,20 @@ public final class ControlCognitionRuntime {
         }
     }
     private static void validateElysiumVoiceVisualClockScope(JSONArray sources,String originalRoot)throws Exception{
-        Long frozen=null,generation=null;Integer width=null,height=null;java.util.HashSet<String> voiceTurns=new java.util.HashSet<>();
+        Long frozen=null,generation=null;Integer width=null,height=null;java.util.HashSet<String> voiceTurns=new java.util.HashSet<>();java.util.Map<String,JSONObject> pcmSources=new java.util.HashMap<>();java.util.List<JSONObject> pairedEndpoints=new java.util.ArrayList<>();
         for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);String root=source.optString("sourceRoot");JSONObject clock=null;
-            if(root.startsWith("reviewed-elysium-voice:")){clock=new JSONObject(source.getString("text"));JSONObject recognition=clock.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");if(!voiceTurns.add(recognition.getString("actualNativeUtteranceSource"))||clock.getJSONObject("actualForegroundPcmCaptureReceipt").getLong("actualCaptureClosedElapsedMs")>android.os.SystemClock.elapsedRealtime())throw new SecurityException("elysium_voice_turn_source_scope");}
+            if(root.startsWith("reviewed-elysium-voice:")){clock=new JSONObject(source.getString("text"));JSONObject recognition=clock.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");if(!voiceTurns.add(recognition.getString("actualNativeUtteranceSource"))||clock.getJSONObject("actualForegroundPcmCaptureReceipt").getLong("actualCaptureClosedElapsedMs")>android.os.SystemClock.elapsedRealtime())throw new SecurityException("elysium_voice_turn_source_scope");JSONObject pcm=clock.getJSONObject("actualForegroundPcmCaptureReceipt");String pcmIdentity=pcm.getString("actualPcm16LittleEndianSha256")+":"+pcm.getLong("actualNativeVoiceTurnEpoch");if(pcmSources.putIfAbsent(pcmIdentity,pcm)!=null)throw new SecurityException("duplicate accepted acoustic source identity");}
             else if(root.startsWith("reviewed-preview:")){JSONArray facts=source.getJSONArray("facts");for(int k=0;k<facts.length();k++){JSONObject atom=facts.getJSONObject(k).getJSONObject("atom");if("preview_original_same_lease_clock_receipt".equals(atom.optString("predicate"))){JSONObject exact=atom.getJSONArray("arguments").getJSONObject(1);if(exact.has("actualFrozenPreviewElapsedMs"))clock=exact;}}}
-            if(clock==null)continue;long t=clock.getLong("actualFrozenPreviewElapsedMs"),g=clock.getLong("actualCaptureGeneration");int w=clock.getInt("actualNativeWidth"),h=clock.getInt("actualNativeHeight");
+            if(clock==null)continue;if(clock.has("actualAcceptedVoiceWindowEndpointBinding"))pairedEndpoints.add(clock);long t=clock.getLong("actualFrozenPreviewElapsedMs"),g=clock.getLong("actualCaptureGeneration");int w=clock.getInt("actualNativeWidth"),h=clock.getInt("actualNativeHeight");
             if(!originalRoot.equals(clock.getString("reviewedFrozenOriginalRasterRoot"))||frozen!=null&&(frozen!=t||generation!=g||width!=w||height!=h))throw new SecurityException("elysium_voice_visual_same_lease_clock_changed");frozen=t;generation=g;width=w;height=h;
+        }
+        for(JSONObject clock:pairedEndpoints){JSONObject b=clock.getJSONObject("actualAcceptedVoiceWindowEndpointBinding");long opened=b.getLong("actualAcceptedCaptureOpenedElapsedMs"),closed=b.getLong("actualAcceptedCaptureClosedElapsedMs"),sample=b.getLong("actualObservedExistingPreviewElapsedMs"),epoch=b.getLong("actualAcceptedNativeVoiceEpoch");String hash=b.getString("actualAcceptedPcmSha256");
+            if(!"asterion.control.same-lease-accepted-voice-preview-endpoint/1".equals(b.optString("schema"))||!hash.matches("[a-f0-9]{64}")||epoch<=0||opened<0||closed<opened||sample<opened||sample>closed||sample!=clock.getLong("actualLaterPreviewElapsedMs")||!Boolean.TRUE.equals(b.opt("actualExistingPreviewCapturedWithinAcceptedHostEnvelope"))||!Boolean.FALSE.equals(b.opt("wordOrPhysicalEventIdentityEstablished"))||!Boolean.FALSE.equals(b.opt("newCaptureOrExternalExecutionAuthorized")))throw new SecurityException("elysium_accepted_voice_window_endpoint_scope");
+            // An independently retained visual endpoint remains valid after
+            // its old acoustic source retires. It cannot then establish a
+            // cross-modal association; the native reader reopens the exact
+            // currently available PCM receipt before comparing it.
+            JSONObject pcm=pcmSources.get(hash+":"+epoch);if(pcm!=null&&(pcm.getLong("actualCaptureOpenedElapsedMs")!=opened||pcm.getLong("actualCaptureClosedElapsedMs")!=closed))throw new SecurityException("elysium_accepted_voice_window_clock_changed");
         }
     }
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled)throws Exception{

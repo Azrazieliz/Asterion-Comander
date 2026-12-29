@@ -225,6 +225,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(closed||runtime==null)return;
         boolean current=false;try{current=visible()&&binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app)));}catch(RuntimeException revoked){}
         if(!current){stop();view.state("Visual voice session retired with the foreground or source.");return;}
+        if(runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&runtime.status().microphoneActive())lease.observeVoicePreview(epoch);
         if(pausedReply!=null&&!lease.resumeAvailable()){PausedReply retired=pausedReply;pausedReply=null;view.resumable(false);retired.reply().failed("original_source_checkpoint_revoked");return;}
         ui.postDelayed(monitor,150);
     }

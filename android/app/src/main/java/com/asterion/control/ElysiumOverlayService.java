@@ -605,6 +605,9 @@ public final class ElysiumOverlayService extends Service {
                 if(current!=null&&current.optJSONObject("screenLanguagePin")!=null&&!reuse)return null;
                 return runtime.liveVoicePrefixUnderstanding(source,invocation,reuse?selected.project():"Control",reuse?selected.conversation():"",current,reuse,null,cancelled);
             }
+            public JSONObject observeLiveDemand(String exact,String acousticHint,JSONObject prior,java.util.function.BooleanSupplier cancelled)throws Exception{
+                return runtime.liveObservationDemand(exact,acousticHint,prior,cancelled);
+            }
             public JSONObject ask(JSONObject request,JSONObject context,java.util.Set<String> turns,java.util.function.BooleanSupplier cancelled)throws Exception{
                 return runtime.answerElysiumVisualJob(request,context,turns,cancelled,selected);
             }

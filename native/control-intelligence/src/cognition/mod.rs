@@ -48,6 +48,7 @@ pub(crate) mod binary_compatibility;
 mod binary_wasm;
 mod binary_reconstruction;
 mod source_visual_objective;
+mod source_live_observation_demand;
 mod binary_flow;
 mod binary_objective;
 mod objective_audit;
@@ -117,6 +118,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.original_scene_motion"{return control_perception_core::original_scene_motion::run(request,cancel);}
     if op=="cognition.vision.resolve_source_objective"{return source_visual_objective::resolve(request,cancel);}
+    if op=="cognition.elysium.live_observation_demand"{return source_live_observation_demand::run(request,cancel); }
     if op=="cognition.vision.autonomous_scene_events"{return control_perception_core::autonomous_scene_events::run(request,cancel);}
     if op=="cognition.vision.autonomous_scene_continuity"{return control_perception_core::scene_continuity::run(request,cancel);}
     if op=="cognition.vision.original_highres_video_context"{return control_perception_core::highres_video::run(request,cancel);}

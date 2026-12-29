@@ -65,7 +65,7 @@ fn text_occurrence(o:&Value)->bool{
     let kind=o["observationKind"].as_str().unwrap_or("");
     kind.contains("glyph")||kind.contains("text")||kind.contains("label")||kind.contains("role-mention")||kind.contains("axis-tick")||kind.contains("legend")||kind.contains("heading")
 }
-fn name_index(scene:&Value,roots:&BTreeSet<String>,c:&AtomicBool)->Result<(BTreeMap<String,NamedRole>,BTreeSet<String>),String>{
+fn name_index(scene:&Value,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,c:&AtomicBool)->Result<(BTreeMap<String,NamedRole>,BTreeSet<String>),String>{
     let mut names=BTreeMap::<String,NamedRole>::new();
     for (id,o) in scene["occurrences"].as_object().into_iter().flatten(){
         stopped(c)?;if !exact(o,roots)||!supports(&o["sourceFacts"],roots)||crate::cognition::workspace::visual_context_graph::source_identity_is_prose_content(o){continue;}
@@ -90,18 +90,17 @@ fn name_index(scene:&Value,roots:&BTreeSet<String>,c:&AtomicBool)->Result<(BTree
     }
     for q in scene["conceptCandidates"].as_array().into_iter().flatten(){stopped(c)?;
         let (Some(id),Some(cid),Some(phrase))=(q["occurrence"].as_str(),q["id"].as_str(),q["phrase"].as_str().filter(|v|safe(v)))else{continue;};
-        let Some(n)=names.get_mut(id)else{continue;};if !supports(&q["sourceFacts"],roots){continue;}
-        let a=q["authority"].as_str().unwrap_or("");
+        let Some(n)=names.get_mut(id)else{continue;};let a=q["authority"].as_str().unwrap_or("");let contextual=a=="conditional-native-compositional-learned-original-source-role";let candidate_roots=if contextual{all_roots}else{roots};if !supports(&q["sourceFacts"],candidate_roots){continue;}
         if a=="conditional-native-original-source-lexical-glyph-reading"{let o=&scene["occurrences"][id];let valid=o["sourceAttributes"].as_array().into_iter().flatten().any(|r|r["actualOriginalGlyphOccurrence"]==id&&r["actualConditionalFullSourceLabel"]==phrase&&r["originalObjectiveVocabularyUsed"]==false&&r["actualPrintedTextIdentityEstablished"]==false&&r["actualPhysicalRoleOrClassEstablished"]==false&&r["actualOriginalGlyphWordReadings"].as_array().is_some_and(|x|!x.is_empty()&&x.iter().all(|w|w["actualCloseAlternativeSearchCompleted"]==true&&w["actualUniqueConditionalLexicalReading"]==true))&&r["actualOriginalGlyphSourceDigest"].as_str().is_some_and(|pin0|o["sourceAttributes"].as_array().into_iter().flatten().any(|a|{let e=&a["actualOriginalPixelGlyphSequenceEvidence"];e["schema"]=="asterion.control.owned-generic-source-glyph-sequence/1"&&hash(e)==pin0})));if valid{n.read_text.entry(phrase.into()).or_default().extend(source_refs(&q["sourceFacts"],roots));}continue;}
         if a=="conditional-native-learned-original-source-property-value"||a.contains("glyph")||a.contains("source-symbol-attachment-role")||a.contains("document-text")||a.contains("serialized-source-text"){continue;}
         let o=&scene["occurrences"][id];let local=localized(o,phrase);
-        let qualified=q["qualifiedPriorReference"].is_string()||a.contains("owner-attributed")||a.contains("learned-original-source-role")||a.contains("independent-measured-rule");
-        let compatible=chosen.get(&(id.to_owned(),cid.to_owned())).cloned().unwrap_or_default();
+        let mut compatible=chosen.get(&(id.to_owned(),cid.to_owned())).cloned().unwrap_or_default();if contextual{let factor=format!("source-acquired-contextual-role-conjunctive-world-qualification:{cid}");let verified=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten().filter(|w|w["actualContributingFactors"].as_array().into_iter().flatten().any(|f|f["factorKind"]==factor&&f["heuristicEvidenceContribution"].as_f64().is_some_and(|x|x>0.0&&x<=0.50))).filter_map(|w|w["conditionalSceneInterpretationId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();n.unknown_worlds.extend(compatible.difference(&verified).cloned());compatible=compatible.intersection(&verified).cloned().collect();}
+        let qualified=if contextual{!compatible.is_empty()}else{q["qualifiedPriorReference"].is_string()||a.contains("owner-attributed")||a.contains("learned-original-source-role")||a.contains("independent-measured-rule")};
         // Weak/unlocalized labels can remain alternatives when they were
         // actually selected in a source interpretation, but do not by
         // themselves create a foreground participant for a broad question.
         if !local&&!qualified&&compatible.is_empty(){continue;}
-        let entry=n.candidates.entry(phrase.into()).or_default();entry.local|=local;entry.qualified|=qualified;entry.worlds.extend(compatible);entry.candidate_ids.insert(cid.into());entry.source_facts.extend(source_refs(&q["sourceFacts"],roots));
+        let entry=n.candidates.entry(phrase.into()).or_default();entry.local|=local;entry.qualified|=qualified;entry.worlds.extend(compatible);entry.candidate_ids.insert(cid.into());entry.source_facts.extend(source_refs(&q["sourceFacts"],candidate_roots));
     }
     // Resolve *represented* role labels through original text-to-region
     // attachments, not class similarity. A glyph label may be provisional;
@@ -497,6 +496,30 @@ fn attachment_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTree
   if targets.is_empty(){continue;}let mut roles=targets.clone();roles.insert(origin.into());add(all,Claim{class:"unresolved-source-label-binding",atom:atom("unresolved_represented_role_label",vec![json!(origin),json!(text),json!(targets)],false),role_ids:roles,relations:BTreeSet::new(),worlds:BTreeSet::new(),refs:dedup(refs),original,counter:false,strength:4});
  }Ok(())
 }
+/// Explain a newly acquired contextual role only when the exact original
+/// source interpretation selected its own held-qualified conjunction.
+/// An unadmitted/competing learned label remains an alternative, not a
+/// user-facing assertion of class or physical object identity.
+fn compositional_role_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,all_roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ let mut work=grant["work"].as_u64().unwrap_or(10000)/12;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/30;let mut resident=0u64;
+ for world in scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten(){let Some(wid)=world["conditionalSceneInterpretationId"].as_str()else{continue;};
+  for assignment in world["actualRoleAssignments"].as_array().into_iter().flatten(){stopped(c)?;if work==0{return Ok(());}work-=1;let(Some(id),Some(candidate))=(assignment["actualSourceOccurrenceId"].as_str(),assignment["conditionalChosenSourceRoleCandidateId"].as_str())else{continue;};let Some(label)=assignment["conditionalRolePhrase"].as_str().filter(|p|safe(p))else{continue;};
+   if !names.contains_key(id){continue;}let factor=format!("source-acquired-contextual-role-conjunctive-world-qualification:{candidate}");if !world["actualContributingFactors"].as_array().into_iter().flatten().any(|f|f["factorKind"]==factor&&f["heuristicEvidenceContribution"].as_f64().is_some_and(|v|v>0.0&&v<=0.50)){continue;}
+   for a in scene["occurrences"][id]["sourceAttributes"].as_array().into_iter().flatten(){let r=&a["actualNativeSourceContextualRoleProposal"];if r["actualCurrentOriginalSourceOccurrence"]!=id||r["conditionalNewSourceRolePhrase"]!=label||r["actualRoleCandidateRemainsConditionalAndCompetesWithUnknown"]!=true||!supports(&r["actualOriginalSourceFactReferences"],all_roots){continue;}
+    let selected=world["actualConditionalMeaningAssignments"].as_array().into_iter().flatten().filter_map(|x|x["conditionalChosenSemanticHypothesisId"].as_str()).collect::<BTreeSet<_>>();let mut cues=Vec::new();let mut roles=BTreeSet::from([id.to_owned()]);
+    for pair in r["actualIndependentOrJointHeldSourceRoleCueCombinations"].as_array().into_iter().flatten(){if !pair["actualRequiredCurrentConditionalSemanticHypothesisIds"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|h|selected.contains(h)){continue;}
+     let mut compatible=true;for partner in pair["actualOriginalLinkedPartnerRoleEvidence"].as_array().into_iter().flatten(){let(Some(p),Some(role))=(partner[0].as_str(),partner[1].as_str())else{continue;};let w=&partner[2];if !w.is_object()||w["actualIndependentPartnerRoleWitnesses"].as_array().is_some_and(|x|!x.is_empty()){continue;}if w["actualIndependentPartnerLearnedRoleWitnesses"].as_array().is_some_and(|v|!v.is_empty())&&!world["actualRoleAssignments"].as_array().into_iter().flatten().any(|x|x["actualSourceOccurrenceId"]==p&&x["conditionalRolePhrase"].as_str().is_some_and(|x|normalized(x)==normalized(role))){compatible=false;break;}}
+     if !compatible{continue;}for partner in pair["actualOriginalLinkedPartnerRoleEvidence"].as_array().into_iter().flatten(){if let Some(p)=partner[0].as_str().filter(|p|names.contains_key(*p)){roles.insert(p.into());}}
+     cues.push(json!({"actualCurrentTypedPropertyOrRelationKeys":pair["actualCurrentTypedPropertyOrRelationKeys"],"actualOriginalLinkedPartnerRoleEvidence":pair["actualOriginalLinkedPartnerRoleEvidence"],"actualNativeHeldSourceAssociationIds":pair["actualFirstAndSecondHeldQualifiedAssociationIds"],"actualJointIndependentHeldSourceConjunctionWitnesses":pair["actualJointIndependentHeldSourceConjunctionWitnesses"],"actualCurrentCueEvidenceSharedSourceFact":pair["actualOriginalCurrentCueEvidenceSharedSourceFact"]}));
+    }
+    if cues.is_empty(){continue;}let original=json!({"actualOriginalSourceContextualRoleProposalId":r["actualOriginalSourceContextualRoleProposalId"],"actualExactSelectedSourceRoleCandidateId":candidate,"actualCompatibleCurrentConjunctionWitnesses":cues,"actualIndependentSourceRoleProposalNotPhysicalIdentity":true});
+    let cost=crate::cognition::engineering::resident_bytes(&original)?.saturating_mul(2);if resident.saturating_add(cost)>memory{continue;}resident+=cost;
+    add(all,Claim{class:"source-contextually-recognized-role",atom:atom("source_contextually_recognized_role",vec![json!(id),json!(label)],false),role_ids:roles,relations:BTreeSet::new(),worlds:BTreeSet::from([wid.to_owned()]),refs:source_refs(&r["actualOriginalSourceFactReferences"],all_roots),original:vec![original],counter:false,strength:9});
+   }
+  }
+ }
+ Ok(())
+}
 fn local_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,focus:&BTreeSet<String>,c:&AtomicBool)->Result<(),String>{
     for(id,n)in names{stopped(c)?;let o=&scene["occurrences"][id];let occurrence_refs=source_refs(&o["sourceFacts"],roots);if occurrence_refs.is_empty(){continue;}
         // A unit is a single source occurrence with a *set* of compatible
@@ -593,6 +616,7 @@ fn render_claim(q:&Claim,scene:&Value,names:&BTreeMap<String,NamedRole>,worlds:&
     // elsewhere in the source. Unknown names retain measured position.
     let world=if q.worlds.is_empty(){worlds}else{&q.worlds};let args=q.atom["arguments"].as_array()?;let first=args.first()?.as_str();
     let pos=first.map(|id|source_position(&scene["occurrences"][id]));let mut text=match q.class{
+        "source-contextually-recognized-role"=>{let id=args.first()?.as_str()?;let label=args.get(1)?.as_str()?;let source=source_position(&scene["occurrences"][id]);let mut observed=BTreeSet::new();for witness in &q.original{for pair in witness["actualCompatibleCurrentConjunctionWitnesses"].as_array().into_iter().flatten(){for cue in pair["actualCurrentTypedPropertyOrRelationKeys"].as_array().into_iter().flatten(){if let Some(predicate)=cue["predicate"].as_str(){let mut phrase=surface_name(predicate);if let Some(v)=cue["literal"].as_str().filter(|v|!v.is_empty()){phrase.push(' ');phrase.push_str(v);}if cue["negative"]==true{phrase=format!("not {phrase}");}observed.insert(phrase);}}}}let evidence=observed.into_iter().take(4).collect::<Vec<_>>().join("; ");format!("The {source} has the conditional represented role ‘{label}’. Independently held source-role associations agree through the current evidence ({evidence}), rather than relying on a previously available local class label. This remains a source-grounded semantic role hypothesis, not a confirmed physical identity.")},
         "conditional-source-participant"=>{let id=first?;let n=&names[id];let (mut v,complete)=names_for(n,worlds);for(p,r)in &n.candidates{if (r.local||r.qualified)&&!v.contains(&p.as_str()){v.push(p.as_str());}}if v.is_empty(){return None;}
             let colour=member_colour(&scene["occurrences"][id]).map(|(a,_)|format!(" Predominantly {a} source pixels support its proposed extent.")).unwrap_or_default();
             if v.len()==1{format!("The {} is provisionally interpreted as ‘{}’.{}{}",pos?,v[0],colour,if complete{""}else{" Its identity is not yet resolved."})}
@@ -692,10 +716,10 @@ fn coverage_score(q:&Claim,cl:&Clause,scene:&Value,names:&BTreeMap<String,NamedR
 /// claims can be represented. Exact questions/quantifiers retain their
 /// separate native bindings and proof obligations in the caller.
 pub(super) fn answer(s:&Interaction,scene:&Value,cl:&Clause,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,focus:&BTreeSet<String>,relevant:&BTreeSet<String>,grant:&Value,c:&AtomicBool)->Result<Option<(Value,String)>,String>{
-    let (names,worlds)=name_index(scene,roots,c)?;if names.is_empty(){return Ok(None);}
+    let (names,worlds)=name_index(scene,roots,all_roots,c)?;if names.is_empty(){return Ok(None);}
     let mut all=BTreeMap::<String,Claim>::new();
     event_claims(scene,roots,all_roots,&mut all,c)?;semantic_claims(scene,&names,roots,&mut all,c)?;infer_claims(scene,roots,all_roots,&mut all,c)?;
-    composed_paths(scene,&names,roots,&mut all,c)?;visual_group_claims(scene,&names,roots,&mut all,c)?;hierarchical_claims(scene,&names,roots,&mut all,c)?;topology_claims(scene,&names,roots,&mut all,c)?;unlocalized_context_claims(scene,&names,roots,&mut all,c)?;contextual_claims(scene,&names,roots,&mut all,c)?;attachment_claims(scene,&names,roots,&mut all,c)?;local_claims(scene,&names,roots,all_roots,&mut all,focus,c)?;relation_claims(scene,&names,roots,&mut all,focus,c)?;observer_relation_claims(scene,&names,roots,&mut all,c)?;trajectory_claims(scene,&names,roots,&mut all,grant,c)?;observed_role_context_claims(scene,&names,roots,&mut all,focus,grant,c)?;
+    composed_paths(scene,&names,roots,&mut all,c)?;visual_group_claims(scene,&names,roots,&mut all,c)?;hierarchical_claims(scene,&names,roots,&mut all,c)?;topology_claims(scene,&names,roots,&mut all,c)?;unlocalized_context_claims(scene,&names,roots,&mut all,c)?;contextual_claims(scene,&names,roots,&mut all,c)?;attachment_claims(scene,&names,roots,&mut all,c)?;local_claims(scene,&names,roots,all_roots,&mut all,focus,c)?;compositional_role_claims(scene,&names,all_roots,&mut all,grant,c)?;relation_claims(scene,&names,roots,&mut all,focus,c)?;observer_relation_claims(scene,&names,roots,&mut all,c)?;trajectory_claims(scene,&names,roots,&mut all,grant,c)?;observed_role_context_claims(scene,&names,roots,&mut all,focus,grant,c)?;
     // The occurrence lexicon contains actual admissible role/region
     // observations. A proof mentioning only an original prose statement
     // may remain in the canonical scene but cannot masquerade as a visual
