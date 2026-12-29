@@ -89,16 +89,95 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
   }
  }
  let count=groups.iter().map(|g|g.units.len()).sum::<usize>();let distinct=groups.iter().flat_map(|g|g.units.iter().map(|u|u.atom.key())).collect::<BTreeSet<_>>().len();let work=grant["work"].as_u64().unwrap_or(0);if count==0||work<(distinct as u64).saturating_mul(16){return Ok(false);}
- let mut records=Vec::new();let mut paragraphs=Vec::new();let mut reported=false;let mut retained_bytes=0u64;let mut comp_remaining=if distinct>1&&work>=768{work/8}else{0};let mut group_count=groups.len();let mut cache=surface_cache::Cache::new(grant,work.saturating_sub(comp_remaining),if explanation{distinct.saturating_mul(2)}else{distinct});
- for group in groups{let group_share=comp_remaining/group_count.max(1)as u64;group_count=group_count.saturating_sub(1);let mut group_comp=group_share;
-  let mut claims=Vec::new();for unit in &group.units{reported|=unit.witness["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|root|!registered_utterance(root));let Some(r)=cache.native(s,&unit.atom,c)?else{return Ok(false);};if r["text"].as_str().is_none_or(|t|t.trim().is_empty()){return Ok(false);}claims.push(surface(s,unit,r));}
-  let optional=if explanation{group_comp/2}else{group_comp};let composition=if claims.len()>1&&optional>=192{group_comp-=optional;comp_remaining=comp_remaining.saturating_sub(optional);let mut scoped=grant.clone();scoped["work"]=json!(optional);if s.language=="en"{surface_graph::compose_joined(s,&claims,&scoped,c)?}else{let pair=json!({"exactJoinedBinding":group.bindings,"leftProof":claims[0]["exactLiveProof"],"rightProof":claims[1]["exactLiveProof"],"sameOriginalAnswerExpression":group.identity,"noNewCausalRelation":true});
-    if let Some(row)=multilingual_discourse::compose(s,&claims[0]["nativeRealization"],&claims[1]["nativeRealization"],multilingual_discourse::Relation::All,&pair,&scoped,c)?{let mut body=row["text"].as_str().unwrap_or("").to_owned();for claim in claims.iter().skip(2){append_sentence(&mut body,claim["text"].as_str().unwrap_or(""),&s.language);}Some((body,row))}else{None}
+ let mut records=Vec::new();let mut paragraphs=Vec::new();let mut reported=false;let mut retained_bytes=0u64;
+ // Reserve a shared realization frontier only for actual connected proof
+ // clauses. Unused composition work is returned to subsequent groups,
+ // rather than consuming a fixed allowance regardless of actual progress.
+ let mut comp_remaining=if (distinct>1||explanation)&&work>=768{work/3}else{0};
+ let composition_initial=comp_remaining;let mut group_count=groups.len();
+ let mut cache=surface_cache::Cache::new(grant,work.saturating_sub(comp_remaining),if explanation{distinct.saturating_mul(2)}else{distinct});
+ for group in groups{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: whole semantic answer group".into());}
+  let group_share=comp_remaining/group_count.max(1)as u64;group_count=group_count.saturating_sub(1);let mut group_comp=group_share;
+  let mut claims=Vec::new();
+  for unit in &group.units{reported|=unit.witness["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|root|!registered_utterance(root));let Some(r)=cache.native(s,&unit.atom,c)?else{return Ok(false);};if r["text"].as_str().is_none_or(|t|t.trim().is_empty()){return Ok(false);}claims.push(surface(s,unit,r));}
+  let optional=if explanation{group_comp/2}else{group_comp};
+  let mut composition=None;
+  if claims.len()>1&&optional>0{
+   let mut scoped=grant.clone();scoped["work"]=json!(optional);
+   let exact=claims.iter().map(|claim|&claim["nativeRealization"]).collect::<Vec<_>>();
+   let witness=json!({"actualOriginalAnswerExpression":group.identity,"actualExactJoinedBinding":group.bindings,"actualAllOriginalAnswerClaims":claims.iter().map(|claim|json!({"actualOriginalMeaning":claim["sourceMeaningExpression"],"actualExactLiveProof":claim["exactLiveProof"],"atom":claim["atom"]})).collect::<Vec<_>>(),"actualOriginalConjunctiveQueryBinding":true,"novelCausalRelationEstablished":false});
+   let result=multilingual_discourse::compose_group(s,&exact,multilingual_discourse::Relation::All,&witness,&scoped,c)?;
+   group_comp=group_comp.saturating_sub(result.work);comp_remaining=comp_remaining.saturating_sub(result.work);
+   if let Some(row)=result.surface{if let Some(text)=row["text"].as_str(){composition=Some((text.to_owned(),row));}}
+   // Retain the incumbent independently verified English contextual
+   // pronoun/partial-clause realization, but only as a distinct fallback
+   // with unconsumed grant. Do not label it whole-group grammar.
+   if composition.is_none()&&s.language=="en"{
+    let remaining=optional.saturating_sub(result.work);if remaining>=192{
+     scoped["work"]=json!(remaining);
+     if let Some((text,mut row))=surface_graph::compose_joined(s,&claims,&scoped,c)?{row["text"]=json!(text);row["actualCompleteGroupGrammarQualified"]=json!(false);row["actualOriginalStandaloneClaimsRetained"]=json!(true);composition=Some((text,row));}
+     group_comp=group_comp.saturating_sub(remaining);comp_remaining=comp_remaining.saturating_sub(remaining);
+    }
    }
-  }else{None};
+  }
   let (mut text,syntax)=if let Some((t,r))=composition{(t,r)}else{let mut t=String::new();for row in &claims{append_sentence(&mut t,row["text"].as_str().unwrap_or(""),&s.language);}(t,Value::Null)};
-  let mut explanations=Vec::new();if explanation{let mut visited=BTreeSet::new();for unit in &group.units{if let Some((receipt,premises))=proof_premises(s,unit)?{if !visited.insert(receipt["rule"].to_string()){continue;}let mut body=String::new();let mut replay=Vec::new();for atom in premises{let Some(r)=cache.native(s,&atom,c)?else{return Ok(false);};let Some(t)=r["text"].as_str()else{return Ok(false);};append_sentence(&mut body,t,&s.language);replay.push(json!({"atom":atom,"surface":r}));}if !body.is_empty(){let optional=group_comp;let joined=if group.units.len()==1&&replay.len()==1&&matches!(s.language.as_str(),"fr"|"de")&&optional>=192{group_comp-=optional;comp_remaining=comp_remaining.saturating_sub(optional);let mut scoped=grant.clone();scoped["work"]=json!(optional);multilingual_discourse::compose(s,&claims[0]["nativeRealization"],&replay[0]["surface"],multilingual_discourse::Relation::Explanation,&receipt,&scoped,c)?
-   }else{None};if let Some(row)=joined.as_ref(){text=row["text"].as_str().unwrap_or(&text).to_owned();}else{if s.language!="ja"{text.push(' ');}text.push_str(reason_intro(&s.language));append_sentence(&mut text,&body,&s.language);}explanations.push(json!({"actualRuleReplay":receipt,"actualPremiseRealizations":replay,"actualNativeExplanationComposition":joined}));}}}if explanations.is_empty(){return Ok(false);}}
+  let mut explanations=Vec::new();
+  if explanation{
+   let mut visited=BTreeSet::new();
+   for(unit_index,unit)in group.units.iter().enumerate(){
+    if c.load(Ordering::Acquire){return Err("E_CANCELLED: source-bound explanation composition".into());}
+    let Some((receipt,premises))=proof_premises(s,unit)?else{
+     // Direct source evidence is an explanation of the knowledge basis,
+     // not a fabricated derivation. A derived fact whose exact premises
+     // could not be reopened stays an explicitly partial explanation.
+     let current=s.knowledge.live_relation_beliefs(&unit.atom.predicate,unit.atom.arguments.len(),s.time).find(|b|b.id==unit.witness["belief"].as_str().unwrap_or("")&&b.atom==unit.atom&&!b.epistemic.conditional());
+     let direct=current.is_some_and(|b|b.rule.is_none()&&b.parents.is_empty());
+     let owner=direct&&unit.witness["sources"].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|r|r.as_str().is_some_and(registered_utterance)));
+     let lead=match s.language.as_str(){"fr"=>"Pour cette conclusion :","de"=>"Zu dieser Schlussfolgerung:","ja"=>"この結論について：",_=>"For this conclusion:"};
+     let note=match(s.language.as_str(),direct,owner){
+      ("fr",true,true)=>"Elle repose directement sur une déclaration antérieure, pas sur une déduction.",("fr",true,false)=>"Elle repose directement sur une source enregistrée, pas sur une déduction.",("fr",false,_)=>"Je n’ai pas encore pu restituer ses prémisses exactes.",
+      ("de",true,true)=>"Sie beruht unmittelbar auf einer früheren Aussage, nicht auf einer Ableitung.",("de",true,false)=>"Sie beruht unmittelbar auf einer erfassten Quelle, nicht auf einer Ableitung.",("de",false,_)=>"Ihre genauen Prämissen konnte ich noch nicht vollständig darstellen.",
+      ("ja",true,true)=>"推論ではなく、以前の発言を直接の根拠としています。",("ja",true,false)=>"推論ではなく、記録された情報源を直接の根拠としています。",("ja",false,_)=>"正確な前提をまだすべて提示できていません。",
+      (_,true,true)=>"It rests directly on an earlier statement, not on a deduction.",(_,true,false)=>"It rests directly on a recorded source, not on a deduction.",_=>"I have not yet been able to express its exact premises."
+     };
+     let mut delivered=String::new();if group.units.len()>1{delivered.push_str(lead);append_sentence(&mut delivered,claims[unit_index]["text"].as_str().unwrap_or(""),&s.language);if s.language!="ja"{delivered.push(' ');}}delivered.push_str(note);
+     if s.language!="ja"{text.push(' ');}text.push_str(&delivered);
+     explanations.push(json!({"actualOriginalConclusion":unit.atom,"actualOriginalConclusionExpression":unit.expression,"actualExactLiveSourceWitness":unit.witness,"actualDirectEvidenceExplanation":direct,"actualOwnerUtteranceSourceBasis":owner,"actualExactDerivedPremisesNotReopened":!direct,"actualExactExplanatorySurface":delivered,"actualAllOriginalPremiseScopesPreserved":direct}));continue;
+    };
+    // One rule may be instantiated with different original role bindings,
+    // producing different conclusions or required premise witnesses.
+    // Deduplicate only the exact grounded proof, never the rule name.
+    let identity=digest("control.exact-grounded-communicative-rule-instance",&receipt)?;if !visited.insert(identity){continue;}
+    let mut body=String::new();let mut replay=Vec::new();
+    for atom in premises{let Some(r)=cache.native(s,&atom,c)?else{return Ok(false);};let Some(t)=r["text"].as_str()else{return Ok(false);};append_sentence(&mut body,t,&s.language);replay.push(json!({"atom":atom,"surface":r}));}
+    if body.is_empty(){continue;}
+    let mut joined=None;let optional=group_comp/(group.units.len().saturating_sub(unit_index).max(1)as u64);
+    if optional>0{
+     let mut scoped=grant.clone();scoped["work"]=json!(optional);
+     let surfaces=std::iter::once(&claims[unit_index]["nativeRealization"]).chain(replay.iter().map(|p|&p["surface"])).collect::<Vec<_>>();
+     let witness=json!({"actualExactBoundRuleInstance":receipt,"actualOriginalConclusionExpression":unit.expression,"actualOriginalAnswerBinding":group.bindings,"actualAllPremisesJointlyRequired":true,"logicalRuleNotCausalIdentification":true});
+     let result=multilingual_discourse::compose_group(s,&surfaces,multilingual_discourse::Relation::Explanation,&witness,&scoped,c)?;
+     group_comp=group_comp.saturating_sub(result.work);comp_remaining=comp_remaining.saturating_sub(result.work);joined=result.surface;
+    }
+    let mut delivered=String::new();
+    if let Some(row)=joined.as_ref(){if let Some(surface)=row["text"].as_str(){delivered=surface.to_owned();}}
+    if delivered.is_empty(){
+     // Explicitly bind the explanatory premises to their own conclusion.
+     // Generic "because" across neighboring claims would create a new
+     // dependence. This fallback preserves the exact grounded rule scope.
+     if group.units.len()>1{
+      let lead=match s.language.as_str(){"fr"=>"Conclusion concernée :","de"=>"Betroffene Schlussfolgerung:","ja"=>"対象の結論：",_=>"Conclusion in question:"};
+      delivered.push_str(lead);append_sentence(&mut delivered,claims[unit_index]["text"].as_str().unwrap_or(""),&s.language);if s.language!="ja"{delivered.push(' ');}
+     }
+     delivered.push_str(reason_intro(&s.language));append_sentence(&mut delivered,&body,&s.language);
+    }
+    if group.units.len()==1&&joined.is_some()&&explanations.is_empty(){text=delivered.clone();}
+    else{if s.language!="ja"{text.push(' ');}text.push_str(&delivered);}
+    explanations.push(json!({"actualOriginalConclusion":unit.atom,"actualOriginalConclusionExpression":unit.expression,"actualRuleReplay":receipt,"actualPremiseRealizations":replay,"actualNativeExplanationComposition":joined,"actualExactExplanatorySurface":delivered,"actualAllOriginalPremiseScopesPreserved":true}));
+   }
+   if explanations.is_empty(){return Ok(false);}
+  }
   let record=json!({"answerExpression":group.identity,"actualBinding":group.bindings,"actualClaimRealizations":claims,"actualSyntaxComposition":syntax,"actualExplanation":explanations});retained_bytes=retained_bytes.saturating_add(crate::cognition::workspace::serialized_extent(&record)?.saturating_mul(4)).saturating_add(text.len()as u64);if retained_bytes>memory/4{return Ok(false);}paragraphs.push(text);records.push(record);
  }
  let body=paragraphs.join(if s.language=="ja"{"\n"}else{"\n\n"});if body.trim().is_empty(){return Ok(false);}
@@ -107,9 +186,9 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  // on the basis of an assumed conversational delivery.
  let delivery=super::super::meaning_context::current_voice_delivery(s)?;
  let text=if reported{format!("{}{}{}",attributed_intro(&s.language),if s.language=="ja"{""}else{" "},body)}else{body};
- let result=json!({"schema":"asterion.control.meaning-driven-communicative-program/1","originalRequestExpression":root,"actualAnswerGroups":records,"actualKnowledgeRevision":s.knowledge.revision,"allCurrentAnswerBindingsRealized":true,"allOriginalQueryRelationsRealized":true,"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"sourceTruthIndependentlyEstablished":false,"novelCausalRelationEstablished":false,"externalEffectsAuthorized":false});
+ let result=json!({"schema":"asterion.control.meaning-driven-communicative-program/1","originalRequestExpression":root,"actualAnswerGroups":records,"actualKnowledgeRevision":s.knowledge.revision,"allCurrentAnswerBindingsRealized":true,"allOriginalQueryRelationsRealized":true,"actualRequestedExplanationsComplete":!explanation||records.iter().all(|group|group["actualClaimRealizations"].as_array().is_some_and(|claims|claims.iter().all(|claim|group["actualExplanation"].as_array().is_some_and(|proofs|proofs.iter().any(|proof|proof["actualOriginalConclusion"]==claim["atom"]&&proof["actualOriginalConclusionExpression"]==claim["sourceMeaningExpression"]&&proof["actualAllOriginalPremiseScopesPreserved"]==true))))),"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"sourceTruthIndependentlyEstablished":false,"novelCausalRelationEstablished":false,"externalEffectsAuthorized":false});
  if crate::cognition::workspace::serialized_extent(&result)?.saturating_mul(4)>memory/4{return Ok(false);}
- s.answers["actualMeaningCommunicativeProgram"]=result;s.responses.push(json!({"text":text,"basis":"source-qualified-meaning-graph-native-grammar-realization"}));s.phase="done".into();s.blocker=Value::Null;Ok(true)
+ s.total_work=s.total_work.saturating_add(cache.work_used()).saturating_add(composition_initial.saturating_sub(comp_remaining));s.answers["actualMeaningCommunicativeProgram"]=result;s.responses.push(json!({"text":text,"basis":"source-qualified-meaning-graph-native-grammar-realization"}));s.phase="done".into();s.blocker=Value::Null;Ok(true)
 }
 
 /// An actual committed owner revision deserves a new-state answer, not an
