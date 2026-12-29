@@ -9,6 +9,7 @@ type R<T>=Result<T,String>;
 #[path="principle_inference_dialogue.rs"] mod principle_inference_dialogue;
 #[path="principle_proof_plans.rs"] mod principle_proof_plans;
 #[path="adaptive_concept_repair.rs"] pub(super) mod adaptive_concept_repair;
+#[path="source_process_transfer.rs"] mod source_process_transfer;
 const KEY:&str="pendingAutonomousSourceGoal";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn cue(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),
@@ -22,7 +23,7 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
 /// mechanism dependency being retired invalidates the search and review.
 pub(super) fn after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Option<Value>{let record=&s.discourse[KEY];let b=&record["body"];if b.is_null()||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return None;}if roots(s).any(|root|removed.contains(root)){return None;}Some(record.clone())}
 const PREPARATION:&str="ordinary-native-goal-search-preparation";
-pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}super::objective_executive::retain_source_work(s,PREPARATION,None);}
+pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}super::objective_executive::retain_source_work(s,PREPARATION,None);source_process_transfer::clear(s);}
 pub(super) fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
  let (mut original,mut scopes)=s.evidence.goal_workflow_sources()?;
  // An earlier authorized connector read already admitted its exact payload
@@ -137,6 +138,15 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  };
  let profiles=&prep["profiles"];let principle_checks=&prep["principleChecks"];let principle_credibility=&prep["principleCredibility"];
  let composed_proofs=&prep["composedProofs"];let adaptive_repairs=&prep["adaptiveRepairs"];let strategy_checks=&prep["strategyChecks"];let unified_experience=&prep["unifiedExperience"];
+ // The common source-proof agenda compares acquired native process
+ // mechanisms only for one exact read-only original source objective.
+ // Reserve real computation before generic dependency discovery so a
+ // renewable pure transition comparison cannot be starved indefinitely.
+ let process_work=grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(start_work));
+ let process_study=if source_process_transfer::applicable(s,objective,root,analysis,&observations){
+    let mut pg=grant.clone();let reservation=(process_work/3).max(1).min(process_work);pg["work"]=json!(reservation);pg["steps"]=json!(reservation);
+    source_process_transfer::study(s,objective,root,analysis,&observations,&pg,c)?
+ }else{Value::Null};
  let mut planning_grant=grant.clone();let work=grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(start_work));planning_grant["work"]=json!(work);planning_grant["steps"]=json!(work.min(grant["steps"].as_u64().unwrap_or(work)));
  let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"actualCurrentRetainedProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"sourceObservations":observations,"sourceScopes":scopes,
     "originalExplanatoryDocuments":documents,"grant":planning_grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks,"priorUnifiedExperienceGraph":unified_experience,"acceptedMeaningExperienceProjection":unified_experience["body"]["acceptedMeaningExperienceProjection"],"actualContinualExperienceMemory":super::continual_memory::snapshot(s)});
@@ -166,7 +176,8 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
   Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,profiles,c)?,
   None=>goal_workflow_adapter::discover_with_source_profiles(&q,c,false,profiles)?
  };
- let goal=&discovery["draft"];if !goal["body"].is_object(){return Ok(false);}
+ let unavailable_goal=json!({"body":{"status":"no-native-dependency-candidate","externalEffectsAuthorized":false},"digest":sha("no-native-dependency-candidate")});
+ let goal=if discovery["draft"]["body"].is_object(){&discovery["draft"]}else if matches!(process_study["state"].as_str(),Some("pending"|"unique-conditional-outcome"|"competing-conditional-outcomes")){&unavailable_goal}else{return Ok(false);};
  let search_work=goal["body"]["actualNativeDependencySearchWorkConsumed"].as_u64().or_else(||goal["body"]["actualRenewableDependencySearchCursor"]["actualGrantStepsConsumed"].as_u64()).unwrap_or(0);
  if search_work>work{return Err("E_RESOURCE: native original dependency search exceeded remaining work grant".into());}s.total_work=s.total_work.saturating_add(search_work);
  let after_search=work.saturating_sub(search_work);q["grant"]["work"]=json!(after_search);q["grant"]["steps"]=json!(after_search);
@@ -182,6 +193,20 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  if goal["body"]["status"]!="review-source-derived-workflow"&&adaptive_concept_repair::answer(s,objective,root,analysis,&adaptive_repairs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(true);}
  if goal["body"]["status"]!="review-source-derived-workflow"&&principle_proof_plans::answer(s,objective,root,analysis,&composed_proofs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(true);}
  if goal["body"]["status"]!="review-source-derived-workflow"&&principle_inference_dialogue::answer(s,objective,root,analysis,&principle_checks,&observations)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(true);}
+ // A previously acquired process can answer a missing observed state
+ // conditionally, but cannot supersede a stronger original proof or an
+ // independently reviewable requested workflow.
+ if goal["body"]["status"]!="review-source-derived-workflow"&&source_process_transfer::present(s,&process_study)?{clear(s);return Ok(true);}
+ if goal["body"]["status"]!="review-source-derived-workflow"&&process_study["state"]=="pending"{
+    let mut roots=BTreeSet::<String>::from([root.to_owned()]);roots.extend(observations.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));
+    let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"actualNativeSearchStillInProgress":true,"actualOriginalAcceptedReadMeaning":read_seed,"actualContinuationOwnerSource":s.source,"actualContinuationUtteranceSha256":sha(&s.text),"actualCurrentNativeSourceProcessTransferPending":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+    if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
+    s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
+    s.answers=json!({"status":"ordinary-original-source-goal-search-suspended","actualNativeGoalPlan":discovery,"actualCurrentNativeSourceProcessTransferStudy":process_study,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+    let blocker=&process_study["actualCurrentProcessResourceBlocker"];let memory_limited=blocker["kind"]=="memory";let current_memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    s.phase="source-goal-dependency-search".into();s.pending=None;s.blocker=json!({"kind":if memory_limited{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":if memory_limited{Some(blocker["actualMinimumHostMemoryBytes"].as_u64().or_else(||blocker["minimumMemoryBytes"].as_u64().map(|n|n.saturating_mul(4))).unwrap_or(current_memory.saturating_add(current_memory/4).saturating_add(1)).max(current_memory.saturating_add(1)))}else{None},"minimumWork":1,"actualOriginalDependencySearchContinuationRetained":true,"actualOwnerReconfirmationNeededForPhysicalWork":false,"externalEffectsAuthorized":false});return Ok(true);
+ }
+ if !process_study.is_null(){source_process_transfer::clear(s);}
  let frontier=&goal["body"]["actualRenewableDependencySearchCursor"];
  if (directive||read_seed.is_some())&&frontier.is_object()&&frontier["historicalValuesRetained"]==false&&frontier["exactOriginalInputsRehydratedBeforeSearchReuse"]==true{
   let mut roots=BTreeSet::<String>::from([root.to_owned()]);roots.extend(scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(documents.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(unified_experience["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(frontier["actualCurrentSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned));
@@ -285,6 +310,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
  s.answers=json!({"status":"ordinary-original-source-goal-discovery","actualNativeGoalPlan":discovery,
   "candidateNextDiscovery":next,"sourcePrinciplePlanningChecks":principle_checks,"currentUnifiedNativeExperience":unified_experience,"sourceComposedPrincipleProofPlans":composed_proofs,"sourceAdaptiveConceptRepairs":adaptive_repairs,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
+ if process_study["state"]=="no-supported-process-transfer"{s.answers["actualCurrentNativeSourceProcessTransferStudy"]=process_study;}
  s.responses.push(json!({"text":text}));super::objective_executive::retain_source_work(s,PREPARATION,None);s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  Ok(true)
 }

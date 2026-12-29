@@ -185,7 +185,7 @@ fn finish_child_acquisition(mut c:Interaction,span:&Span,grant:&Value,cancel:&At
   if !acquired&&c.meaning.is_null(){acquired=interpret(&mut c,&local,cancel)?;}
   if !acquired&&c.meaning.is_null(){let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)=>return Err(e)};let graph=control_language_structure::analyze(model,&c.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&c.text,6,8,memory/4,cancel)?;let _=open_dialogue::recover_with_grant(&mut c,model,&graph,&lattice,memory,Some(&local),cancel)?;}
   if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=turn_synthesis::conceptual(&mut c,&local,cancel)?;}
-  if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=social_act::recover(&mut c,memory,cancel)?;}
+  if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=social_act::recover(&mut c,&local,cancel)?;}
   Ok(())
  })();if let Err(e)=recovered{if (e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED"))&&cross_context_correction::admitted_continuation_pending(&c){*measured=c.total_work.saturating_sub(work_before);return Ok(Some(c));}if (e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED"))&&c.meaning.is_null(){c.phase="parse-native".into();c.pending=None;let receipt=acquisition_receipt(&c,&dispatch,"fallback");c.discourse[ACQUISITION]=receipt;c.blocker=json!({"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"resource"},"detail":e,"actualExhaustedNativeParserBoundaryRetained":true});*measured=c.total_work.saturating_sub(work_before);return Ok(Some(c));}return Err(e);}
  c.discourse.as_object_mut().map(|m|m.remove(ACQUISITION));

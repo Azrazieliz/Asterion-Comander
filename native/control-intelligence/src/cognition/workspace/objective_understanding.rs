@@ -349,7 +349,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse};
     let reconsideration=s.objective_analysis.get("reconsideration").cloned();
     let mut compound_receipt=if reconsideration.is_none(){s.objective_analysis.get("compoundReadOnlyRecovery").cloned().or_else(||s.objective_analysis.get("acquiredCompoundReceipt").cloned()).filter(|row|compound::eligible_read_only_recovery(s,row))}else{None};
-    if compound_receipt.is_none()&&reconsideration.is_none()&&social_act::recover(s,available.saturating_div(4),cancel)?{return Ok(());}
+    if compound_receipt.is_none()&&reconsideration.is_none()&&social_act::recover(s,grant,cancel)?{return Ok(());}
     if compound_receipt.as_ref().is_some_and(|r|r["clauses"].as_array().is_some_and(|rows|rows.iter().all(|row|row["verifiedSingleMeaning"]==true||row["sourceInferredSingleMeaning"]==true||row["actualIndependentMeaningRecoveryAttempted"]==true))){
         let mut receipt=compound_receipt.take().unwrap();let complete=receipt["clauses"].as_array().is_some_and(|rows|rows.iter().all(|row|(row["verifiedSingleMeaning"]==true||row["sourceInferredSingleMeaning"]==true)&&row["interpretations"].as_array().is_some_and(|r|r.len()==1)&&compound::is_read_only(&row["interpretations"][0]["meaning"])));
         receipt["allReadOnlyClausesInterpretable"]=json!(complete);receipt["containsSourceInferredReadings"]=json!(receipt["clauses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["sourceInferredSingleMeaning"]==true)));receipt["actualAllIndependentOriginalScopeRecoveryAttemptsComplete"]=json!(true);
